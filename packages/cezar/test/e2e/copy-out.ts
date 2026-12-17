@@ -37,8 +37,7 @@ export function cleanChildEnv(homeDir: string, extra: Record<string, string> = {
     Object.entries(process.env).filter(([name]) =>
       !['VITEST', 'NODE_TEST_CONTEXT', 'JEST_WORKER_ID', 'NODE_OPTIONS', 'NODE_PATH'].includes(name)
       && !name.startsWith('STRYKER_')
-      && !name.startsWith('CEZ_')
-      && !name.startsWith('HSQ_')),
+      && !/^(?:CEZ|HSQ)_/i.test(name)),
   );
   return { ...base, NODE_OPTIONS: '', NODE_PATH: '', HSQ_HOME: homeDir, ...extra };
 }

@@ -1,7 +1,7 @@
 /**
  * The bundled Preview feature (spec 2026-12-12-empty-layer-baseline, S1): a task's live preview of
  * its dev servers and the browser the agent drives (#781, hearsay-tools/cezarion#784). On by
- * default; `HSQ_PREVIEW` (else `CEZ_PREVIEW`) other than `1` turns it off. It registers solely
+ * default; `HSQ_PREVIEW` other than `1` turns it off. It registers solely
  * through `SquawkPluginApi`; nothing outside this folder imports it, so the core runs without it.
  *
  * - `squawk_preview_serve` / `squawk_preview_stop`, after the core tools and before the session task tools

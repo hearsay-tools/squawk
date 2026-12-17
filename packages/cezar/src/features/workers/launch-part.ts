@@ -4,7 +4,6 @@ import { sessionPromptLaunchPart } from '../../core/launch-registry.ts';
 import { RUNNER_FACTS } from '../../core/runner-facts.ts';
 import { isRegisteredRunner, runnersSealed } from '../../core/runner-registry.ts';
 import { WORKERS_OFF } from '../../core/task-actor-policy.ts';
-import { commandText } from '../../home/command.ts';
 import type { LaunchPartDefinition, LaunchRunSnapshot } from '@hearsay-tools/squawk/plugin';
 import type { SpawnGrant } from '@hearsay-tools/squawk/plugin/contract/delegation';
 import { workspaceKind } from './workspace-kinds.ts';
@@ -82,7 +81,7 @@ function workerRolePrompt(run: LaunchRunSnapshot, workerCmd: string, allowNative
     ...(notice ? [notice] : []),
     workerSpawnSentence(run, workerCmd),
     `You cannot control peers, merge automatically, or accept your own review.`,
-    commandText(`Follow your assigned task and selected input context. ${parentAskGuidance} Do not wait for a human when your parent can decide.`),
+    `Follow your assigned task and selected input context. ${parentAskGuidance} Do not wait for a human when your parent can decide.`,
     ...(allowNativeSubagents ? [`You may use native subagents for research, code reading and focused analysis.`] : []),
     `Commit reviewed work before your parent deliberately integrates it; report the summary, commits, tests and remaining concerns.`,
     `When you park before finishing while your parent waits on you, Squawk tells your parent what you wait on and quotes your last message: end such a turn by saying what you wait on and what you have done.`,

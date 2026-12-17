@@ -101,7 +101,7 @@ export interface ThreadImage {
 }
 
 /**
- * A structured AskUser question the agent posed via `CEZ:ASK` (#473, v2
+ * A structured AskUser question the agent posed via `HSQ:ASK` (#473, v2
  * `ask.requested`). The cockpit renders it as clickable option chips. Resolution
  * is client-side: the next `user-message` for the run flips `resolved` and
  * records the reply as `answer`, so a reloaded thread reconstructs the same
@@ -283,40 +283,40 @@ export function threadFooter(status: RunStatus, error?: string, thread?: ThreadS
 
 // ---- the fold -----------------------------------------------------------------------------
 
-/** The engine's turn-end markers (`CEZ:DONE`, `CEZ:MONITORING` from #490) plus the in-band
- *  task-reference marker lines (`CEZ:PR=` / `CEZ:ISSUE=` / `CEZ:TITLE=`, spec
+/** The engine's turn-end markers (`HSQ:DONE`, `HSQ:MONITORING` from #490) plus the in-band
+ *  task-reference marker lines (`HSQ:PR=` / `HSQ:ISSUE=` / `HSQ:TITLE=`, spec
  *  2026-07-18-task-ref-markers). v1 `text` lines arrive pre-stripped by the server; v2 message
  *  items carry the raw text, so display strips them here. Named `stripDoneMarker` for
- *  continuity — it now strips every protocol marker. Mirrors `stripTaskMarkers` in
+ *  continuity — it now strips every protocol marker. Also reads historical CEZ markers. Mirrors `stripTaskMarkers` in
  *  `src/runs/task-markers.ts`.
  *
- *  `stripAsk` gates the `CEZ:ASK` strip on the turn actually holding an ask card (#473): the
+ *  `stripAsk` gates the `HSQ:ASK` strip on the turn actually holding an ask card (#473): the
  *  card is the only other place the questions exist, so a marker whose card never materialized
  *  (invalid payload, or the session died before turn-end) must stay visible as raw text — the
  *  user can still read the question and answer via the composer. Hiding it would delete the
  *  question from the thread entirely. */
 function stripDoneMarker(text: string, stripAsk: boolean): string {
   let trailing = text
-    .replace(/\s*CEZ:DONE\s*$/, '')
-    .replace(/\s*CEZ:MONITORING\s*$/, '')
+    .replace(/\s*(?:HSQ|CEZ):DONE\s*$/, '')
+    .replace(/\s*(?:HSQ|CEZ):MONITORING\s*$/, '')
   if (stripAsk) {
     const trimmed = trailing.trimEnd()
     const lineStart = trimmed.lastIndexOf('\n') + 1
-    if (/^CEZ:ASK[ \t]+.+$/.test(trimmed.slice(lineStart))) {
+    if (/^(?:HSQ|CEZ):ASK[ \t]+.+$/.test(trimmed.slice(lineStart))) {
       trailing = trimmed.slice(0, lineStart).trimEnd()
     }
   }
-  if (!trailing.includes('CEZ:')) return trailing
+  if (!trailing.includes('HSQ:') && !trailing.includes('CEZ:')) return trailing
   return trailing
     .split('\n')
-    .filter((line) => !/^CEZ:(?:PR=\d+|ISSUE=\d+|TITLE=.+)\s*$/.test(line))
+    .filter((line) => !/^(?:HSQ|CEZ):(?:PR=\d+|ISSUE=\d+|TITLE=.+)\s*$/.test(line))
     .join('\n')
 }
 
-/** A trailing line that is still becoming a protocol marker: `C`, `CE`, `CEZ`, a cut `CEZ:DONE`, `CEZ:PR=4`. */
-const PARTIAL_MARKER_LINE = /\s*(?:^|\n)C(?:E(?:Z(?::.*)?)?)?$/
-/** An inline turn-end marker still arriving after prose: a cut `CEZ:DONE` after `… done.`. */
-const PARTIAL_INLINE_MARKER = /[ \t]+CEZ(?::[A-Z]*)?$/
+/** A trailing line that is still becoming a protocol marker: `H`, `HS`, `HSQ`, a cut `HSQ:DONE`, `HSQ:PR=4`. */
+const PARTIAL_MARKER_LINE = /\s*(?:^|\n)(?:H(?:S(?:Q(?::.*)?)?)?|C(?:E(?:Z(?::.*)?)?)?)$/
+/** An inline turn-end marker still arriving after prose: a cut `HSQ:DONE` after `… done.`. */
+const PARTIAL_INLINE_MARKER = /[ \t]+(?:HSQ|CEZ)(?::[A-Z]*)?$/
 
 /** Hide a half-streamed marker on an open message, so it does not flash before its strip. */
 function stripPartialMarkerTail(text: string): string {
@@ -332,7 +332,7 @@ function stripPartialMarkerTail(text: string): string {
  * concatenation reassembles a v2 message of the turn (or all of them in order, when v1 tool
  * suppression made several messages adjacent) is dropped as a whole; the v2 twin renders.
  * The comparison ignores whitespace — the server dropped whitespace-only deltas at persist
- * time — and strips markers on the CONCATENATION, catching `CEZ:DONE` split across tokens,
+ * time — and strips markers on the CONCATENATION, catching `HSQ:DONE` split across tokens,
  * which per-event stripping let through. A run that reassembles nothing is kept untouched.
  */
 interface OpenV2Message {

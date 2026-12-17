@@ -88,13 +88,13 @@ export const describeWorkflowAsk = workflowAsk((backend, row) => async () => {
 
       if (row.id === 'Q5') {
         store.persistence.flush();
-        const dataDir = join(repoRoot, '.ai/cezar');
+        const dataDir = join(repoRoot, '.ai/squawk');
         const checkpoint = readPersistedRuns(dataDir);
         // Preserve the exact disk boundary while stopping test-owned processes.
         await drainFixtureManagers(repoRoot);
         store.close();
         seedRuns(dataDir, checkpoint);
-        store = RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true });
+        store = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true });
         manager = createFixtureManager(store, repoRoot);
         await manager.recover();
         expect(run().status).toBe('waiting');

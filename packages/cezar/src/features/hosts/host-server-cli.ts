@@ -17,7 +17,6 @@ import {
   hostServerStopResultSchema,
   hostStarterInstallIdSchema,
 } from '@hearsay-tools/squawk/plugin/contract/hosts';
-import { commandText } from '../../home/command.ts';
 import type { Home } from '../../home/home.ts';
 import { HostServerStoreError } from '../../host-server-store.ts';
 import {
@@ -42,19 +41,19 @@ import {
   type RuntimeInstallDeps,
 } from './runtime-archive.ts';
 
-export const HOST_SERVER_CLI_USAGE = commandText(`usage:
-  cez host-server ensure --starter-id <id> [--port <n>] [--timeout-ms <n>] [--json]
+export const HOST_SERVER_CLI_USAGE = `usage:
+  hsq host-server ensure --starter-id <id> [--port <n>] [--timeout-ms <n>] [--json]
                             adopt or start the remote hosted Squawk server
-  cez host-server status [--starter-id <id>] [--port <n>] [--json]
+  hsq host-server status [--starter-id <id>] [--port <n>] [--json]
                             inspect the start claim, pause state, and live cockpit leases
-  cez host-server stop --starter-id <id> [--grace-ms <n>] [--json]
+  hsq host-server stop --starter-id <id> [--grace-ms <n>] [--json]
                             record a pause for <id> and stop its managed server if live
-  cez host-server resume --starter-id <id> [--json]
+  hsq host-server resume --starter-id <id> [--json]
                             remove the pause record for <id>
-  cez host-server install-runtime --version <ver> --staged <dir> [--json]
+  hsq host-server install-runtime --version <ver> --staged <dir> [--json]
                             verify and activate a staged remote runtime folder
-  cez host-server active-tasks --port <n> [--json]
-                            count active tasks on the local hosted server at <n>`);
+  hsq host-server active-tasks --port <n> [--json]
+                            count active tasks on the local hosted server at <n>`;
 
 export interface HostServerCliDeps {
   home?: () => Home;

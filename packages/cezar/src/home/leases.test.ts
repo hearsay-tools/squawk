@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { Home, homePaths } from './home.ts';
+import { Home } from './home.ts';
 import { prepareHomeLifecycle } from './entry.ts';
 import { readCockpitLeases } from './leases.ts';
 import { HomeStore } from './store.ts';
@@ -23,8 +23,7 @@ afterEach(async () => {
 });
 
 it('prepares embedded server homes and keeps their lease until close', async () => {
-  const root = storeRoot();
-  const home = homePaths(root, join(root, 'cache'), root);
+  const home = Home.sandbox(storeRoot());
   const server = createServer();
   prepareHomeLifecycle(home)(server);
   expect(cliCommandsSealed()).toBe(true);

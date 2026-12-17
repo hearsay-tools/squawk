@@ -114,7 +114,7 @@ describe('AppShell mobile tab bar (#621)', () => {
     expect(tabBar()!.querySelectorAll('[data-tab]')).toHaveLength(4)
   })
 
-  it.each(['/p/cezarion/tasks/abc', '/p/cezarion/tasks/abc/changes', '/tasks/abc/files'])(
+  it.each(['/p/cezarion/tasks/abc', '/p/cezarion/tasks/abc/changes', '/p/cezarion/tasks/abc/files'])(
     'hides the tab bar on pushed route %s',
     (entry) => {
       renderShell(entry)
@@ -122,7 +122,7 @@ describe('AppShell mobile tab bar (#621)', () => {
     },
   )
 
-  it.each(['/p/cezarion/git?view=repo', '/p/cezarion/git/not-landed', '/p/cezarion/git/cleanup', '/git/branches'])(
+  it.each(['/p/cezarion/git?view=repo', '/p/cezarion/git/not-landed', '/p/cezarion/git/cleanup', '/p/cezarion/git/branches'])(
     'keeps the tab bar on the Git section screen %s (hearsay-tools/squawk#4915)',
     (entry) => {
       renderShell(entry)

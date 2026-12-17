@@ -675,10 +675,10 @@ export class ClaudeCliRunner implements AgentRunner {
  * from stdin; `--output-format stream-json --verbose` gives per-event NDJSON;
  * `--permission-mode dontAsk` keeps headless runs non-interactive: tools in
  * `--allowedTools` proceed and everything else is denied instead of prompting.
- * `CEZ_CLAUDE_PERMISSION_MODE` selects `dontAsk` / `acceptEdits` / `bypass`
+ * `HSQ_CLAUDE_PERMISSION_MODE` selects `dontAsk` / `acceptEdits` / `bypass`
  * (`bypass` emits `--dangerously-skip-permissions` instead). Unset or unknown
- * keeps today's path: `CEZ_APPROVAL_GATE=1` opts into `acceptEdits` (#435).
- * `CEZ_CLAUDE_SETTING_SOURCES` optionally adds `--setting-sources`.
+ * keeps today's path: `HSQ_APPROVAL_GATE=1` opts into `acceptEdits` (#435).
+ * `HSQ_CLAUDE_SETTING_SOURCES` optionally adds `--setting-sources`.
  */
 /** Optional CLI flags Squawk feature-detects, because an older CLI rejects unknown options
  * at startup. `--replay-user-messages` is the read signal (#505); without it, result

@@ -114,8 +114,8 @@ describe('hsq mcp token CLI and installer lifecycle (hearsay-tools/squawk#4402)'
     expect(hasConfiguredMcpTokens({}, 4323, home)).toBe(false);
   });
 
-  it('refuses `hsq mcp` and `hsq mcp token` inside a Squawk task even if HSQ_TASK_ID is empty and CEZ_TASK_ID is set', async () => {
-    for (const env of [{ HSQ_TASK_ID: 'task-1' }, { HSQ_TASK_ID: '', CEZ_TASK_ID: 'task-1' }]) {
+  it('refuses `hsq mcp` and `hsq mcp token` inside a Squawk task', async () => {
+    for (const env of [{ HSQ_TASK_ID: 'task-1' }]) {
       for (const argv of [['token', 'list'], []]) {
         const out: string[] = [];
         const err: string[] = [];

@@ -131,7 +131,7 @@ function buildThreadBlocks(allEntries: readonly ThreadEntry[]): ThreadBlock[] {
   // lists, and the always-rendered `thread-row` wrapper, which would otherwise reserve a blank
   // ~3rem gap. A live item that is still empty simply appears once its first delta lands.
   // Blank messages go too: a streaming `item.started` carries `text: ''`, and a message whose
-  // only text was a stripped protocol marker (`CEZ:DONE`, a provisional `CEZ:ASK`) is empty.
+  // only text was a stripped protocol marker (`HSQ:DONE`, a provisional `HSQ:ASK`) is empty.
   const entries = allEntries.filter(
     (entry) =>
       !(entry.kind === 'tool' && entry.toolKind === 'plan') &&

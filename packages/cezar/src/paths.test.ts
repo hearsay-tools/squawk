@@ -25,14 +25,14 @@ for (const runner of [claudeRunner, codexRunner, opencodeRunner, piRunner, ompRu
 sealTestRunners();
 
 describe('paths', () => {
-  const original = env.CEZ_HOME;
+  const original = env.HSQ_HOME;
   afterEach(() => {
-    if (original === undefined) delete env.CEZ_HOME;
-    else env.CEZ_HOME = original;
+    if (original === undefined) delete env.HSQ_HOME;
+    else env.HSQ_HOME = original;
   });
 
   it('the default instance keeps the legacy un-suffixed paths', () => {
-    env.CEZ_HOME = '/tmp/cez-home-test';
+    env.HSQ_HOME = '/tmp/cez-home-test';
     expect(serverStatePath(DEFAULT_SERVER_INSTANCE, testHome())).toBe('/tmp/cez-home-test/server.json');
     expect(serverLockPath(DEFAULT_SERVER_INSTANCE, testHome())).toBe('/tmp/cez-home-test/server.install.lock');
   });

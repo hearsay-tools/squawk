@@ -39,7 +39,7 @@ let baseUrl: string
 let bootProject: string
 
 /** A flat route target under this server's own project prefix (multi-project spec, step 3.2):
- *  every cockpit link is scoped, and every legacy flat URL redirects onto its scoped twin. */
+ *  every project link is scoped. */
 const scoped = (path: string) => `/p/${bootProject}${path}`
 
 /** The slots of every visible 'Draft PR' button or link, sampled only once the lazy review
@@ -63,15 +63,15 @@ beforeAll(async () => {
   writeFileSync(join(dataRoot, 'README.md'), '# changes-tab e2e fixture repo\n', 'utf8')
   git('add', '.')
   git('commit', '-qm', 'init')
-  // A github.com remote matches the GitHub forge in the forge registry; under CEZ_DRY_RUN its
+  // A github.com remote matches the GitHub forge in the forge registry; under HSQ_DRY_RUN its
   // detect() answers available without touching the network. Nothing ever pushes to it.
   git('remote', 'add', 'origin', 'git@github.com:acme/changes-e2e.git')
 
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'],
-    // CEZ_REVIEW_GATE=1 because this spec is ABOUT the gate: it is opt-in (#489, default OFF),
+    // HSQ_REVIEW_GATE=1 because this spec is ABOUT the gate: it is opt-in (#489, default OFF),
     // so pinning it here is what makes the parked-at-review fixture reproducible instead of
     // depending on whatever the operator happens to export.
-    { env: fixtureServeEnv(dataRoot, { CEZ_REVIEW_GATE: '1' }), stdio: 'ignore' },
+    { env: fixtureServeEnv(dataRoot, { HSQ_REVIEW_GATE: '1' }), stdio: 'ignore' },
   )
   baseUrl = await waitForFixtureServer(server)
   bootProject = await bootProjectId(baseUrl)

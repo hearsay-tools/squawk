@@ -65,16 +65,16 @@ describe('ContinuationSession rematerialize after merged-branch sweep (hearsay-t
   let homeDir: string;
   let home: Home;
   let store: RunStore;
-  const savedDryRun = process.env.CEZ_DRY_RUN;
-  const savedReviewGate = process.env.CEZ_REVIEW_GATE;
-  const savedAutoname = process.env.CEZ_AUTONAME;
-  const savedHome = process.env.CEZ_HOME;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
+  const savedReviewGate = process.env.HSQ_REVIEW_GATE;
+  const savedAutoname = process.env.HSQ_AUTONAME;
+  const savedHome = process.env.HSQ_HOME;
 
   beforeEach(() => {
     setHostScope({ backend: 'groups', reason: 'continuation-rematerialize-test' });
-    process.env.CEZ_DRY_RUN = '1';
-    process.env.CEZ_REVIEW_GATE = '0';
-    process.env.CEZ_AUTONAME = '0';
+    process.env.HSQ_DRY_RUN = '1';
+    process.env.HSQ_REVIEW_GATE = '0';
+    process.env.HSQ_AUTONAME = '0';
     homeDir = mkdtempSync(join(tmpdir(), 'cez-cont-remat-home-'));
     home = Home.sandbox(homeDir);
     useTestHome(home);
@@ -94,10 +94,10 @@ describe('ContinuationSession rematerialize after merged-branch sweep (hearsay-t
     store.close();
     setHostScope(undefined);
     for (const [key, value] of [
-      ['CEZ_DRY_RUN', savedDryRun],
-      ['CEZ_REVIEW_GATE', savedReviewGate],
-      ['CEZ_AUTONAME', savedAutoname],
-      ['CEZ_HOME', savedHome],
+      ['HSQ_DRY_RUN', savedDryRun],
+      ['HSQ_REVIEW_GATE', savedReviewGate],
+      ['HSQ_AUTONAME', savedAutoname],
+      ['HSQ_HOME', savedHome],
     ] as const) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;

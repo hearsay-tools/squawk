@@ -58,7 +58,7 @@ describe('CI wait recovery and conversations', { timeout: 30_000 }, () => {
     let committed: { waits?: Wait[]; agentInputs?: Array<{ id: string; text: string }> } | undefined;
     const observe = (row: { id: string; waits?: Wait[] | undefined }) => {
       if (row.id === run.id && row.waits?.some(wait => wait.id === receipt.id && wait.phase === 'resolved')) {
-        committed = readPersistedRuns(join(root, '.ai/cezar')).find(row => row.id === run.id);
+        committed = readPersistedRuns(join(root, '.ai/squawk')).find(row => row.id === run.id);
       }
     };
     const stopObserve = onRunWrite(store.lifecycle, observe);

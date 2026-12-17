@@ -73,7 +73,7 @@ export function completionRepliesCells(runners: string[], it: typeof registerTes
       const reply = repliesDoneAgain();
       const { p, w } = await parentWithWorker(runner);
       const wakes = store.getRun(p.id)?.automaticWakes ?? 0;
-      const commits = recordCommits(join(root, '.ai/cezar'));
+      const commits = recordCommits(join(root, '.ai/squawk'));
       sessionOf(p.id).end();
       const refusal = liveRefusal(w);
       const refusals = () => store.getRun(p.id)?.agentInputs?.filter(input => input.text.includes(refusal)) ?? [];

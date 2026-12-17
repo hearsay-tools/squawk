@@ -53,7 +53,7 @@ let health: Health
 let bootProject: string
 
 /** A flat route target under this server's own project prefix (multi-project spec, step 3.2):
- *  every cockpit link is scoped, and every legacy flat URL redirects onto its scoped twin. */
+ *  every project link is scoped. */
 const scoped = (path: string) => `/p/${bootProject}${path}`
 
 const TRIGGER = '[data-slot="tools-menu-trigger"]'
@@ -128,7 +128,7 @@ describe('tools menu', () => {
       const row = rows.find((r) => r.name === check.name)
       expect(row?.available).toBe(String(check.available))
       if (check.available) {
-        if (check.version && /\b(?:CEZ|HSQ)_DRY_RUN\b/.test(check.version)) {
+        if (check.version && /\bHSQ_DRY_RUN\b/.test(check.version)) {
           expect(row?.dryRun).toBe('Dry run')
           expect(row?.dryRunTitle).toBe(check.version)
         } else {

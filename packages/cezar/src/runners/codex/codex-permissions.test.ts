@@ -29,7 +29,7 @@ async function observe(requirements: unknown, resume: boolean, extraEnv: Record<
   const dir = mkdtempSync(join(tmpdir(), 'cez-permissions-')); directories.push(dir);
   const record = join(dir, 'wire.ndjson');
   const obs = await driveSeam('codex', 'baseline', {
-    spec: { resume, sessionId: 'th_mock_1', env: { CEZ_MOCK_ARGS_FILE: record, MOCK_CODEX_REQUIREMENTS: JSON.stringify(requirements), ...extraEnv } },
+    spec: { resume, sessionId: 'th_mock_1', env: { HSQ_MOCK_ARGS_FILE: record, MOCK_CODEX_REQUIREMENTS: JSON.stringify(requirements), ...extraEnv } },
     whileOpen: async (session, { v1 }) => {
       for (let completed = 1; completed <= 3; completed++) {
         await waitFor(() => v1.filter(e => e.type === 'turn-end').length >= completed);
@@ -45,7 +45,7 @@ async function observeMinimal(requirements: unknown, resume: boolean, extraEnv: 
   const dir = mkdtempSync(join(tmpdir(), 'cez-permissions-')); directories.push(dir);
   const record = join(dir, 'wire.ndjson');
   await driveSeam('codex', 'baseline', {
-    spec: { minimal: true, resume, sessionId: 'th_mock_1', env: { CEZ_MOCK_ARGS_FILE: record, MOCK_CODEX_REQUIREMENTS: JSON.stringify(requirements), ...extraEnv } },
+    spec: { minimal: true, resume, sessionId: 'th_mock_1', env: { HSQ_MOCK_ARGS_FILE: record, MOCK_CODEX_REQUIREMENTS: JSON.stringify(requirements), ...extraEnv } },
     sessionOptions: { autoEndAfterFirstTurn: true },
     whileOpen: async session => { await session.result; },
   });
@@ -101,7 +101,7 @@ describe('Codex managed permissions (#708)', () => {
     const record = join(dir, 'wire.ndjson');
     await driveSeam('codex', 'baseline', {
       spec: { resume: true, sessionId: 'th_mock_1', env: {
-        CEZ_MOCK_ARGS_FILE: record, MOCK_CODEX_PERSISTED_PROFILE: ':read-only',
+        HSQ_MOCK_ARGS_FILE: record, MOCK_CODEX_PERSISTED_PROFILE: ':read-only',
         MOCK_CODEX_REQUIREMENTS: JSON.stringify({ allowedPermissionProfiles: { ':read-only': true, ':workspace': true }, defaultPermissions: ':workspace' }),
       } },
       sessionOptions: { autoEndAfterFirstTurn: true },
@@ -117,24 +117,24 @@ describe('Codex managed permissions (#708)', () => {
     expect(thread).not.toHaveProperty('approvalPolicy');
   });
   it.each([false, true])('retains explicit network restriction (resume=%s)', async resume => {
-    vi.stubEnv('CEZ_CODEX_NETWORK', '0');
+    vi.stubEnv('HSQ_CODEX_NETWORK', '0');
     const { thread } = await observe(null, resume);
     expect(thread.sandbox).toBe('workspace-write');
     expect(thread.config['sandbox_workspace_write.network_access']).toBe(false);
   });
   it('does not turn a managed read-only policy into workspace-write for network=0', async () => {
-    vi.stubEnv('CEZ_CODEX_NETWORK', '0');
+    vi.stubEnv('HSQ_CODEX_NETWORK', '0');
     const { thread } = await observe({ allowedSandboxModes: ['read-only'] }, true);
     expect(thread).not.toHaveProperty('sandbox');
   });
   it('refuses an unconfirmed explicit network restriction before starting a model turn', async () => {
-    vi.stubEnv('CEZ_CODEX_NETWORK', '0');
+    vi.stubEnv('HSQ_CODEX_NETWORK', '0');
     const dir = mkdtempSync(join(tmpdir(), 'cez-permissions-')); directories.push(dir);
     const record = join(dir, 'wire.ndjson');
     await driveSeam('codex', 'baseline', { spec: { env: {
-      CEZ_MOCK_ARGS_FILE: record, MOCK_CODEX_REQUIREMENTS: JSON.stringify({ defaultPermissions: 'locked' }), MOCK_CODEX_MANAGED_NETWORK: '1',
+      HSQ_MOCK_ARGS_FILE: record, MOCK_CODEX_REQUIREMENTS: JSON.stringify({ defaultPermissions: 'locked' }), MOCK_CODEX_MANAGED_NETWORK: '1',
     } }, whileOpen: async session => {
-      await expect(session.result).rejects.toThrow('CEZ_CODEX_NETWORK=0');
+      await expect(session.result).rejects.toThrow('HSQ_CODEX_NETWORK=0');
     } });
     expect(readFileSync(record, 'utf8')).not.toContain('"method":"turn/start"');
   });

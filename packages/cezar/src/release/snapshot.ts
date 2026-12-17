@@ -23,7 +23,7 @@ export interface SnapshotContext {
    *  stable `latest` releases stay owner-driven (see stable.ts). The nightly
    *  channel below also cuts from `main` but never moves `latest` either. */
   refName: string;
-  /** `CEZ_RELEASE_CHANNEL` — a channel asked for by name rather than derived from
+  /** `HSQ_RELEASE_CHANNEL` — a channel asked for by name rather than derived from
    *  the event. Only `.github/workflows/nightly.yml` sets it (to `nightly`); every
    *  other caller leaves it empty and gets the event-derived channel. Opt-in by
    *  name is what keeps a `workflow_dispatch` of ci.yml from cutting a nightly by
@@ -63,7 +63,7 @@ export function computeSnapshot(ctx: SnapshotContext): SnapshotPlan | null {
     ? `.${ctx.runAttempt}`
     : '';
   // A nightly is named after the day it was cut — `0.1.5-nightly.20260813.126` —
-  // so `npm view cezarion versions` reads as a calendar and a user can tell at a
+  // so `npm view @hearsay-tools/squawk versions` reads as a calendar and a user can tell at a
   // glance how old their build is. The run number still trails the date, because a
   // manual re-cut on the same day must not collide with the scheduled one. Both are
   // plain numeric semver identifiers, so the ordering stays chronological.

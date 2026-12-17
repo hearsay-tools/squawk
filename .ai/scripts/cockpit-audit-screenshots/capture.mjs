@@ -118,7 +118,7 @@ function currentCommit(repoRoot) {
 
 class AuditCockpit {
   static async start({ repo, env, logFile, cli }) {
-    ensureTestInstallMarker(env.CEZ_HOME);
+    ensureTestInstallMarker(env.HSQ_HOME);
     const child = spawn(process.execPath, [cli, 'serve', '--repo', repo, '--port', '0', '--no-open'], {
       env,
       detached: true,
@@ -348,8 +348,8 @@ async function runCapture(options, { browserBin, work, log }) {
       XDG_DATA_HOME: join(work, 'xdg-data'),
       XDG_STATE_HOME: join(work, 'xdg-state'),
       XDG_CACHE_HOME: join(work, 'xdg-cache'),
-      CEZ_HOME: cezHome,
-      CEZ_CLAUDE_BIN: claudePath,
+      HSQ_HOME: cezHome,
+      HSQ_CLAUDE_BIN: claudePath,
     },
   });
 

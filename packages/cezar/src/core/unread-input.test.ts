@@ -34,7 +34,7 @@ describe('unread agent input is resubmitted (#505)', () => {
       ![...fixtureWork(manager).pending.values()].includes('recordTurnEnd');
   };
 
-  /** A test-owned steer window: CEZ_MOCK_STEER_GATE holds the mock's steering window (the
+  /** A test-owned steer window: HSQ_MOCK_STEER_GATE holds the mock's steering window (the
    * steer-late tail, the steer-tool hold) open until `release`, so a mock timer never ends the
    * turn before the steer lands (hearsay-tools/squawk#3196). `gate` is the env value; `wire` is a
    * scratch file for mocks that record their requests. */
@@ -67,7 +67,7 @@ describe('unread agent input is resubmitted (#505)', () => {
         await waitFor(() => echoes().length > 0, 15_000);
         await waitFor(() => settled(store, manager, runId), 15_000);
         expect(echoes()).toHaveLength(1);
-      }, { env: { CEZ_MOCK_STEER_GATE: gate } });
+      }, { env: { HSQ_MOCK_STEER_GATE: gate } });
     } finally { cleanup(); }
   }, 60_000);
 
@@ -94,7 +94,7 @@ describe('unread agent input is resubmitted (#505)', () => {
         expect(closed === -1 || closed > echoed).toBe(true);
         const reads = store.eventLog.readEvents(runId).filter(e => e.type === 'text' && String(e.text).includes('late parent guidance'));
         expect(reads).toHaveLength(1);
-      }, { env: { CEZ_MOCK_STEER_GATE: gate } });
+      }, { env: { HSQ_MOCK_STEER_GATE: gate } });
     } finally { adapter.scenarios['steer-late'] = original; cleanup(); }
   }, 60_000);
 
@@ -129,12 +129,12 @@ describe('unread agent input is resubmitted (#505)', () => {
         await waitFor(() => echoes().length > 0, 15_000);
         await waitFor(() => settled(store, manager, runId), 15_000);
         expect(echoes()).toHaveLength(1);
-      }, { env: { CEZ_MOCK_STEER_GATE: gate } });
+      }, { env: { HSQ_MOCK_STEER_GATE: gate } });
     } finally { cleanup(); }
   }, 60_000);
 
   it('codex returns input to the queue when its turn fails before anything read it (#505 review)', async () => {
-    const saved = process.env.CEZ_MOCK_CODEX_NO_USER_ITEM; process.env.CEZ_MOCK_CODEX_NO_USER_ITEM = '1';
+    const saved = process.env.HSQ_MOCK_CODEX_NO_USER_ITEM; process.env.HSQ_MOCK_CODEX_NO_USER_ITEM = '1';
     try {
       await withOwnedInputRun('codex', 'baseline', async ({ store, manager, runId, parentRunId }) => {
         manager.enqueueOwnedRun(runId);
@@ -146,7 +146,7 @@ describe('unread agent input is resubmitted (#505)', () => {
         // Never reported read: it is queued again, not shown as delivered.
         expect(store.getRun(runId)?.agentInputs).toEqual([input]);
       });
-    } finally { if (saved === undefined) delete process.env.CEZ_MOCK_CODEX_NO_USER_ITEM; else process.env.CEZ_MOCK_CODEX_NO_USER_ITEM = saved; }
+    } finally { if (saved === undefined) delete process.env.HSQ_MOCK_CODEX_NO_USER_ITEM; else process.env.HSQ_MOCK_CODEX_NO_USER_ITEM = saved; }
   }, 60_000);
 
   it('opencode resubmits input its lost-wake report retired while the POST was still unacknowledged (#505 review)', async () => {
@@ -157,13 +157,13 @@ describe('unread agent input is resubmitted (#505)', () => {
         await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes('late window')));
         manager.steerWorker(runId, late(parentRunId));
         // The steer POST is on the mock's request wire while the gated window still holds the
-        // turn; its acknowledgement is deliberately still pending (CEZ_MOCK_OPENCODE_STEER_ACK_MS),
+        // turn; its acknowledgement is deliberately still pending,
         // so the delivery checkpoint cannot be the release signal here.
         await waitFor(() => existsSync(wire) && readFileSync(wire, 'utf8').includes('late parent guidance'), 10_000);
         release();
         await waitFor(() => !!store.getRun(runId)?.agentInputs?.[0]?.consumedAt, 20_000);
         await waitFor(() => store.getRun(runId)?.status === 'waiting', 20_000);
-      }, { env: { CEZ_MOCK_OPENCODE_STEER_ACK_MS: '3000', CEZ_MOCK_STEER_GATE: gate, CEZ_MOCK_ARGS_FILE: wire } });
+      }, { env: { HSQ_MOCK_OPENCODE_STEER_ACK_MS: '3000', HSQ_MOCK_STEER_GATE: gate, HSQ_MOCK_ARGS_FILE: wire } });
     } finally { cleanup(); }
   }, 60_000);
 
@@ -189,7 +189,7 @@ describe('unread agent input is resubmitted (#505)', () => {
         await waitFor(() => !manager.isActive(runId), 15_000);
         expect(store.getRun(runId)?.status).toBe('failed');
         expect(store.eventLog.readEvents(runId).some(e => e.type === 'error' && String(e.message).includes('requeue'))).toBe(true);
-      }, { env: { CEZ_MOCK_STEER_GATE: gate } });
+      }, { env: { HSQ_MOCK_STEER_GATE: gate } });
     } finally { adapter.scenarios['steer-late'] = original; vi.restoreAllMocks(); cleanup(); }
   }, 60_000);
 });

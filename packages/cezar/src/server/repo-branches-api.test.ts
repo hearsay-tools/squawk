@@ -42,8 +42,8 @@ describe('the repo branches API', () => {
   let app: Hono;
   let manager: RunManager;
   let forgeCalls: number;
-  const savedHome = process.env.CEZ_HOME;
-  const savedDryRun = process.env.CEZ_DRY_RUN;
+  const savedHome = process.env.HSQ_HOME;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
 
   const forge: BranchForge = {
     async prStates() {
@@ -69,8 +69,8 @@ describe('the repo branches API', () => {
     await git(repoRoot, 'commit', '-q', '-m', 'base');
     // A remote exists (so the forge is consulted) but is never contacted.
     await git(repoRoot, 'remote', 'add', 'origin', 'https://github.com/acme/demo.git');
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     forgeCalls = 0;
     // A real manager: a delete claims the owning runs through it, the claim Continue is refused by.
     manager = new RunManager(store, repoRoot, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
@@ -88,8 +88,8 @@ describe('the repo branches API', () => {
     store.persistence.flush();
     if (savedHome === undefined) useTestHome(undefined);
     else useTestHome(savedHome ? Home.sandbox(savedHome) : undefined);
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedDryRun;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedDryRun;
     rmSync(repoRoot, { recursive: true, force: true });
     rmSync(cezHome, { recursive: true, force: true });
   });
@@ -180,7 +180,7 @@ describe('the repo branches API', () => {
   });
 
   it('holds Continue off while a confirmed delete removes its task\'s branch', async () => {
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
     const { id, branch } = await finishedTask(1);
     store.addStep(id, { id: 'task', name: 'Task', kind: STEP_KIND.agent });
     store.updateStep(id, 'task', { status: STEP_STATUS.done, iterations: 1, tokensUsed: 0, sessionId: 'sess-1', backend: 'claude' });
@@ -272,8 +272,8 @@ describe('the repo branches API', () => {
     expect((await del({})).status).toBe(400);
   });
 
-  it('works under CEZ_DRY_RUN=1 with the default forge — no gh, PR state still known', async () => {
-    process.env.CEZ_DRY_RUN = '1';
+  it('works under HSQ_DRY_RUN=1 with the default forge — no gh, PR state still known', async () => {
+    process.env.HSQ_DRY_RUN = '1';
     app = createApp({ home: testHome(), repoRoot, store, manager: { isActive: () => false } as unknown as RunManager, version: '0.0.0-test' });
     const task = await finishedTask(1);
     const body = await branches();
@@ -284,8 +284,8 @@ describe('the repo branches API', () => {
   it('answers an empty list outside a repository', async () => {
     const plain = mkdtempSync(join(tmpdir(), 'cez-branchapi-plain-'));
     try {
-      mkdirSync(join(plain, '.ai/cezar'), { recursive: true });
-      const plainStore = RunStore.open(join(plain, '.ai/cezar'));
+      mkdirSync(join(plain, '.ai/squawk'), { recursive: true });
+      const plainStore = RunStore.open(join(plain, '.ai/squawk'));
       app = createApp({ home: testHome(), repoRoot: plain, store: plainStore, manager: { isActive: () => false } as unknown as RunManager, version: '0.0.0-test' });
       expect(await branches()).toEqual({ base: '', prStateKnown: false, branches: [], counts: { notLanded: 0, cleanup: 0 } });
       plainStore.persistence.flush();

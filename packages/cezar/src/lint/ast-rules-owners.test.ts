@@ -69,16 +69,16 @@ ruleCases(AST_RULES.find(rule => rule.name === "e2e-raw-run-seed")!, {
   "file": "packages/web/e2e/fixture.e2e.ts",
   "valid": [
     "seedRuns(root, [{ id: 'fixture', status: RUN_STATUS.done }])",
-    "writeFileSync(join(root, '.ai/cezar/config.json'), JSON.stringify(config))",
-    "readFileSync(join(root, '.ai/cezar/runs.json'), 'utf8')",
+    "writeFileSync(join(root, '.ai/squawk/config.json'), JSON.stringify(config))",
+    "readFileSync(join(root, '.ai/squawk/runs.json'), 'utf8')",
     "writeFileSync('notes.txt', 'runs.json')"
   ],
   "invalid": [
-    "writeFileSync(join(root, '.ai/cezar/runs.json'), JSON.stringify([run]))",
-    "fs.writeFileSync(join(root, '.ai', 'cezar', 'runs.json'), '[]', 'utf8')",
+    "writeFileSync(join(root, '.ai/squawk/runs.json'), JSON.stringify([run]))",
+    "fs.writeFileSync(join(root, '.ai', 'squawk', 'runs.json'), '[]', 'utf8')",
     "await writeFile(join(root, 'runs.json'), JSON.stringify(runs))",
-    "await fs.promises.writeFile(`${root}/.ai/cezar/runs.json`, '[]')",
-    "const file = join(root, '.ai/cezar/runs.json'); writeFileSync(file, '[]')",
+    "await fs.promises.writeFile(`${root}/.ai/squawk/runs.json`, '[]')",
+    "const file = join(root, '.ai/squawk/runs.json'); writeFileSync(file, '[]')",
     "const file = 'runs.json'; appendFileSync(file, '[]')",
     "const file = join(root, 'runs.json'); createWriteStream(file)"
   ]
@@ -147,7 +147,7 @@ ruleCases(AST_RULES.find(rule => rule.name === "handoff-written-outside-handoff-
   "invalid": [
     "appendFileSync(handoffPath(this.dataDir, runId), `- ${at} — turn complete\\n`)",
     "writeFileSync(handoffFile, text)",
-    "await fs.promises.writeFile(process.env.CEZ_HANDOFF_FILE!, text)",
+    "await fs.promises.writeFile(process.env.HSQ_HANDOFF_FILE!, text)",
     "renameSync(tmp, this.handoffPath(id))"
   ]
 });

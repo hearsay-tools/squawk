@@ -48,7 +48,7 @@ export async function readWorkspaceUiState(path: string, home?: Home): Promise<W
  * degrading is the caller's policy, per house rules.
  *
  * Path resolved once, before the `await`, for the same reason as
- * `mergeWriteWorkspaceConfig`: a `CEZ_HOME` that changes mid-flight must not be
+ * `mergeWriteWorkspaceConfig`: a `HSQ_HOME` that changes mid-flight must not be
  * able to send the read and the write to two different files.
  */
 export async function mergeWriteWorkspaceUiState(

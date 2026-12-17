@@ -2,13 +2,13 @@ import { assertRunSlotsSealed, deletionRefusal, directoryDeletionRefusal } from 
 import { legacyRunsBeside, runDataDir } from '../legacy-runs.ts';
 /**
  * Task-owned temp directories with real-byte write probes and a Unix socket path budget. Prefer
- * short repo-local paths; fall back to marked digest directories. CEZ_AGENT_TMPDIR=0 bypasses
+ * short repo-local paths; fall back to marked digest directories. HSQ_AGENT_TMPDIR=0 bypasses
  * the mechanism, and an absolute path selects a base directory for the fallback directories.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { checkpointFallbackRemoval, fallbackIdentity, readFallbackRemovals, type FallbackRemoval } from './agent-tmpdir-removal.ts';
 import { workerEvidenceRunIds } from './worker-execution.ts';
-import { dataReadDirs } from '../project-paths.ts';
+import { projectLockDirectories } from '../project-paths.ts';
 import { gitSync } from '../git-command.ts';
 import { agentTmpDirEnabled, agentTmpSetting, normalizedBase, type AgentTmpSetting } from './agent-tmpdir-setting.ts';
 import type { Dirent } from 'node:fs';
@@ -362,7 +362,7 @@ function ownerDataDirGone(dir: string, owner: string): boolean {
     return false;
   }
   if (!isAbsolute(dataDir) || dataDirOwner(dataDir) !== owner) return false;
-  return dataReadDirs(dataDir).every((path) => {
+  return projectLockDirectories(dataDir).every((path) => {
     try {
       lstatSync(path);
       return false;

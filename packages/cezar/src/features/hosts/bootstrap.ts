@@ -182,8 +182,8 @@ export function resolveMeta(deps: HostBootstrapDeps): { packageRoot: string; mai
 const REMOTE_PROBE_JS = [
   "const fs=require('node:fs'),os=require('node:os'),path=require('node:path');",
   'const v=process.argv[1],e=process.env,h=os.homedir(),p=process.platform;',
-  "const hsq=(e.HSQ_HOME||'').trim(),cez=(e.CEZ_HOME||'').trim(),ld=path.join(h,'.cezar');",
-  "const ov=hsq||(cez&&path.resolve(cez)!==path.resolve(ld)?cez:'');",
+  "const ov=(e.HSQ_HOME||'').trim();",
+  "if(!ov&&e.CEZ_HOME)throw Error('Set HSQ_HOME before connecting');",
   'let cfg,dat;',
   "if(ov){cfg=path.join(ov,'config');dat=path.join(ov,'data');}",
   "else if(p==='darwin'){const s=path.join(h,'Library','Application Support','Hearsay Squawk');cfg=path.join(s,'config');dat=path.join(s,'data');}",
@@ -191,7 +191,7 @@ const REMOTE_PROBE_JS = [
   "const rd=path.join(dat,'runtime',v),re=path.join(rd,'dist','hsq.js');",
   "let ri=false;try{ri=JSON.parse(fs.readFileSync(path.join(rd,'package.json'),'utf8')).version===v&&fs.existsSync(re);}catch{}",
   "const rid=(d)=>{try{const m=JSON.parse(fs.readFileSync(path.join(d,'install.json'),'utf8'));return typeof m.installId==='string'&&m.installId?m.installId:null;}catch{return null;}};",
-  'const id=rid(cfg)||(!ov?rid(ld):null);',
+  'const id=rid(cfg);',
   'console.log(JSON.stringify({ok:true,nodePath:process.execPath,nodeVersion:process.versions.node,platform:p,dataDir:dat,configDir:cfg,runtimeDir:rd,runtimeEntry:re,runtimeInstalled:ri,installId:id}));',
 ].join('');
 

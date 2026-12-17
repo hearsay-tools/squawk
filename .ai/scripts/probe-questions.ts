@@ -3,7 +3,7 @@ import { registerBuiltInTools, sealBuiltInTools } from '../../packages/cezar/src
 import { spawnCapacityRefusal } from '../../packages/cezar/src/runs/task-capacity.ts';
 import { resolveHome } from '../../packages/cezar/src/home/resolve.ts';
 import { setRunStatus } from '../../packages/cezar/src/runs/run-store.testkit.ts';
-// Manual real-harness probe for #505 PR B: a worker's CEZ:ASK question travels to its
+// Manual real-harness probe for #505 PR B: a worker's HSQ:ASK question travels to its
 // parent, and the parent's reply answers it on the real harness.
 //
 // Spends ONE paid worker session on the named backend. Never run by CI or `npm test`, and
@@ -49,7 +49,7 @@ const home = resolveHome({ purpose: 'cli' });
 const [backend, model] = process.argv.slice(2) as [string, string | undefined];
 if (!backend) { console.error('usage: probe-questions.ts <backend> [model]'); process.exit(2); }
 delete process.env.CEZ_DRY_RUN; delete process.env.HSQ_DRY_RUN;
-process.env.HSQ_AUTONAME = process.env.CEZ_AUTONAME = '0';
+process.env.HSQ_AUTONAME = '0';
 const repoRoot = mkdtempSync(join(tmpdir(), `probe-questions-${backend}-`));
 const git = (...args: string[]) => execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8' }).trim();
 git('init', '-q', '-b', 'main'); git('config', 'user.name', 'probe'); git('config', 'user.email', 'probe@local');
@@ -57,12 +57,12 @@ writeFileSync(join(repoRoot, 'README.md'), 'probe\n'); git('add', '-A'); git('co
 const t0 = Date.now();
 const rec = (kind: string, detail: unknown = '') => console.log(JSON.stringify({ t: ((Date.now() - t0) / 1000).toFixed(1), kind, detail }));
 
-const store = RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true });
+const store = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true });
 const parent = store.createRun({ title: 'parent', task: 'parent', workflow: 'quick-task', steps: [] });
 setRunStatus(store, parent.id, 'waiting');
 store.commitDelegation([{ id: parent.id, delegation: { role: 'root', permissions: ['spawn', 'wait', 'steer'], receipts: [] } }]);
 const MARKER = JSON.stringify({ questions: [{ header: 'Color', question: 'Which color should the probe report?', options: [{ label: 'Teal' }, { label: 'Amber' }] }] });
-const TASK = `Do not run any tools. First, ask which color to report: reply with one short sentence, then end your reply with this exact final line:\nCEZ:ASK ${MARKER}\nWhen you later receive the answer, reply with exactly "COLOR IS <the answer>" and nothing else.`;
+const TASK = `Do not run any tools. First, ask which color to report: reply with one short sentence, then end your reply with this exact final line:\nHSQ:ASK ${MARKER}\nWhen you later receive the answer, reply with exactly "COLOR IS <the answer>" and nothing else.`;
 const workerId = randomUUID();
 const workspace = await planOwnedWorkspace(repoRoot, workerId, git('rev-parse', 'HEAD'));
 store.createOwnedRun({ title: 'worker', task: TASK, workflow: 'quick-task', runner: backend, ...(model ? { model } : {}),

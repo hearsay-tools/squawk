@@ -40,7 +40,7 @@ const { createApp } = await import('./server.ts');
 const providerAuth = (disconnected: ProviderId[] = []) => new ProviderAuthService({
   platform: 'linux',
   runCommand: async (executable) => {
-    if (executable === (process.env.CEZ_OMP_BIN ?? 'omp')) return { stdout: '{"models":[{"provider":"xai","id":"grok"}]}', stderr: '', exitCode: 0 };
+    if (executable === (process.env.HSQ_OMP_BIN ?? 'omp')) return { stdout: '{"models":[{"provider":"xai","id":"grok"}]}', stderr: '', exitCode: 0 };
     const provider = executable === 'claude'
       ? 'claude'
       : executable === 'codex'
@@ -85,26 +85,26 @@ describe('POST /api/v1/runs/:id/open-in — agent CLI resume vs fresh launch', (
   let repoRoot: string;
   let home: string;
   let store: RunStore;
-  const savedRemote = process.env.CEZ_REMOTE;
-  const savedHome = process.env.CEZ_HOME;
+  const savedRemote = process.env.HSQ_REMOTE;
+  const savedHome = process.env.HSQ_HOME;
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(realpathSync(tmpdir()), 'cez-open-in-cli-'));
     // The account resolution behind the handoff (spec 2026-07-29-agent-profiles) reads
-    // `~/.cezar/agent-accounts.json`, so this suite must own one — without `CEZ_HOME` it would read the
+    // `~/.cezar/agent-accounts.json`, so this suite must own one — without `HSQ_HOME` it would read the
     // developer's real workspace and its answers would depend on who ran it.
     home = mkdtempSync(join(realpathSync(tmpdir()), 'cez-open-in-cli-home-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
-    delete process.env.CEZ_REMOTE;
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
+    delete process.env.HSQ_REMOTE;
     mockOpenInTerminal.mockClear();
   });
 
   afterEach(() => {
     store.persistence.flush();
     for (const dir of [repoRoot, home]) rmSync(dir, { recursive: true, force: true });
-    if (savedRemote === undefined) delete process.env.CEZ_REMOTE;
-    else process.env.CEZ_REMOTE = savedRemote;
+    if (savedRemote === undefined) delete process.env.HSQ_REMOTE;
+    else process.env.HSQ_REMOTE = savedRemote;
     if (savedHome === undefined) useTestHome(undefined);
     else useTestHome(savedHome ? Home.sandbox(savedHome) : undefined);
   });
@@ -208,7 +208,7 @@ describe('POST /api/v1/runs/:id/open-in — agent CLI resume vs fresh launch', (
   });
 
   it.each(['omp'] as const)('open-in-cli refuses an unusable %s executable on a fresh launch', async (backend) => {
-    vi.stubEnv('CEZ_OMP_BIN', 'invalid\nexecutable');
+    vi.stubEnv('HSQ_OMP_BIN', 'invalid\nexecutable');
     try {
       const run = makeRun(backend, 'sess-1');
       setRunStatus(store, run.id, RUN_STATUS.running);
@@ -241,8 +241,8 @@ describe('POST /api/v1/runs/:id/open-in — agent CLI resume vs fresh launch', (
     expect(await foreign.json()).toMatchObject({ command: runner });
   });
 
-  it('exposes the configured OMP resume command, quoting a CEZ_OMP_BIN override', async () => {
-    vi.stubEnv('CEZ_OMP_BIN', '/opt/Oh My Pi/omp');
+  it('exposes the configured OMP resume command, quoting a HSQ_OMP_BIN override', async () => {
+    vi.stubEnv('HSQ_OMP_BIN', '/opt/Oh My Pi/omp');
     try {
       const run = makeRun('omp', 'sess-1');
       const response = await apiRequest(app(), `/api/v1/runs/${run.id}`);
@@ -325,8 +325,8 @@ describe('POST /api/v1/runs/:id/open-in — agent CLI resume vs fresh launch', (
     expect(((await res.json()) as { command: string }).command).toBe('claude --resume sess-1');
   });
 
-  it('hosted mode (CEZ_REMOTE=1) 409s before any session lookup, CLI or not', async () => {
-    process.env.CEZ_REMOTE = '1';
+  it('hosted mode (HSQ_REMOTE=1) 409s before any session lookup, CLI or not', async () => {
+    process.env.HSQ_REMOTE = '1';
     const run = makeRun('claude', 'sess-1');
     const res = await openIn(run.id, 'cli:claude');
     expect(res.status).toBe(409);

@@ -4,7 +4,7 @@
  * adoption of a dead owner's family or a fallback family, and the fallback source. `RunStore` keeps
  * one of these as `store.claims`.
  */
-import { dataReadDirs, runDataDir } from '../project-paths.ts';
+import { runDataDir } from '../project-paths.ts';
 import { projectWriteRefused } from '../server/cockpit-ownership.ts';
 import { claimStoreFamilies } from './claim-families.ts';
 import type { ColdReadCache, StoredRow } from './cold-reads.ts';
@@ -82,7 +82,7 @@ export class RunClaimsTopic implements RunAccess, RunClaims {
   private get keepLive(): boolean { return this.state.keepLive(); }
 
   /** Every sidecar for a run follows the winning record, never file-by-file fallback. */
-  sourceDataDir(id: string): string { return this.isFallbackRun(id) ? dataReadDirs(this.dataDir)[1]! : runDataDir(this.dataDir, id); }
+  sourceDataDir(id: string): string { return runDataDir(this.dataDir, id); }
   isFallbackRun(id: string): boolean { return this.db?.isFallback(id) ?? false; }
   hasFallbackRun(id: string): boolean { return this.db?.hasFallback(id) ?? false; }
   /**

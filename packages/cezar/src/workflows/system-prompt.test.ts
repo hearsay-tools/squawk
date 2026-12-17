@@ -133,9 +133,9 @@ describe('skill-aware task naming (#432)', () => {
 });
 
 /**
- * End-to-end through the real engine with CEZ_DRY_RUN=1: the config default
+ * End-to-end through the real engine with HSQ_DRY_RUN=1: the config default
  * and the per-run override must reach the claude CLI's argv verbatim
- * (`--append-system-prompt`, captured via the mock's CEZ_MOCK_ARGS_FILE hook)
+ * (`--append-system-prompt`, captured via the mock's HSQ_MOCK_ARGS_FILE hook)
  * and be echoed on the RunRecord.
  */
 describe('systemPrompt end-to-end (dry run)', () => {
@@ -158,7 +158,7 @@ describe('systemPrompt end-to-end (dry run)', () => {
     writeFileSync(join(root, 'a.txt'), 'one\n');
     await run('git', ['add', '-A'], { cwd: root });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: root });
-    mkdirSync(join(root, '.ai/cezar'), { recursive: true });
+    mkdirSync(join(root, '.ai/squawk'), { recursive: true });
     mkdirSync(join(root, '.ai/skills/om-auto-review-pr'), { recursive: true });
     writeFileSync(
       join(root, '.ai/skills/om-auto-review-pr/SKILL.md'),
@@ -166,7 +166,7 @@ describe('systemPrompt end-to-end (dry run)', () => {
       'utf8',
     );
     writeFileSync(
-      join(root, '.ai/cezar', 'config.json'),
+      join(root, '.ai/squawk', 'config.json'),
       JSON.stringify({ systemPrompt: CONFIG_PROMPT }),
       'utf8',
     );
@@ -176,15 +176,15 @@ describe('systemPrompt end-to-end (dry run)', () => {
   beforeAll(async () => {
     repoRoot = await seedRepo('cez-sysprompt-');
     argsFile = join(repoRoot, 'mock-args.ndjson');
-    savedEnv.CEZ_DRY_RUN = process.env.CEZ_DRY_RUN;
-    savedEnv.CEZ_MOCK_ARGS_FILE = process.env.CEZ_MOCK_ARGS_FILE;
-    savedEnv.CEZ_AUTONAME = process.env.CEZ_AUTONAME;
-    process.env.CEZ_DRY_RUN = '1';
+    savedEnv.HSQ_DRY_RUN = process.env.HSQ_DRY_RUN;
+    savedEnv.HSQ_MOCK_ARGS_FILE = process.env.HSQ_MOCK_ARGS_FILE;
+    savedEnv.HSQ_AUTONAME = process.env.HSQ_AUTONAME;
+    process.env.HSQ_DRY_RUN = '1';
     // Dry-run skips naming by default (canned titles would clobber honest
     // heuristics in demos/e2e); '1' forces the mock path for these tests.
-    process.env.CEZ_AUTONAME = '1';
-    process.env.CEZ_MOCK_ARGS_FILE = argsFile;
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    process.env.HSQ_AUTONAME = '1';
+    process.env.HSQ_MOCK_ARGS_FILE = argsFile;
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     // Cap 1 (workspace-level since step 2.5) serializes the suite's runs.
     manager = createFixtureManager(store, repoRoot, { home: testHome(),
       skillCatalog: fixedSkillCatalog([{ id: 'om-auto-review-pr', name: 'Review PR', description: SKILL_DESCRIPTION, path: join(repoRoot, '.ai/skills/om-auto-review-pr/SKILL.md'), scope: 'repo' }]),
@@ -279,12 +279,12 @@ describe('systemPrompt end-to-end (dry run)', () => {
 
     beforeAll(async () => {
       seamRoot = await seedRepo('cez-sysprompt-seams-');
-      seamStore = RunStore.open(join(seamRoot, '.ai/cezar'));
+      seamStore = RunStore.open(join(seamRoot, '.ai/squawk'));
       seamManager = createFixtureManager(seamStore, seamRoot, { home: testHome(),
         work: seamWork,
         semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 } }),
       });
-      const context: RunModuleContext = { createRunner, home: testHome(), store: seamStore, repoRoot: seamRoot, dataDir: join(seamRoot, '.ai/cezar'),
+      const context: RunModuleContext = { createRunner, home: testHome(), store: seamStore, repoRoot: seamRoot, dataDir: join(seamRoot, '.ai/squawk'),
         semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 } }), work: seamWork, disposed: () => false };
       bookkeeper = new TurnBookkeeper(context, { isDisposedDelegatedRun: () => false,
         sessionSkills: () => [], reviveWorkflow: async () => skillWorkflow,
@@ -307,32 +307,32 @@ describe('systemPrompt end-to-end (dry run)', () => {
       expect(after?.prNumber).toBe(437);
     }, 30_000);
 
-    it('turn-end refresh skips under CEZ_DRY_RUN and when the toggle or ownership forbids it', async () => {
+    it('turn-end refresh skips under HSQ_DRY_RUN and when the toggle or ownership forbids it', async () => {
       const seam = bookkeeper;
       const record = seamManager.startRun(skillWorkflow, { task: '437' });
 
-      // Dry-run guard (without the CEZ_AUTONAME=1 force): no key is recorded,
+      // Dry-run guard (without the HSQ_AUTONAME=1 force): no key is recorded,
       // the namer is never consulted.
-      const forced = process.env.CEZ_AUTONAME;
-      delete process.env.CEZ_AUTONAME;
+      const forced = process.env.HSQ_AUTONAME;
+      delete process.env.HSQ_AUTONAME;
       await seam.maybeRefreshTitle(record.id, 'made real progress on the fix');
       expect(seamMemory.read(record.id, 'namerKey')).toBeUndefined();
-      process.env.CEZ_AUTONAME = forced;
+      process.env.HSQ_AUTONAME = forced;
 
       // Outside dry-run, a fast-failing fake binary guards against real spawns.
-      const savedDry = process.env.CEZ_DRY_RUN;
-      const savedBin = process.env.CEZ_CLAUDE_BIN;
-      const savedToggle = process.env.CEZ_TITLE_UPDATES;
-      delete process.env.CEZ_DRY_RUN;
-      process.env.CEZ_CLAUDE_BIN = '/nonexistent/cez-test-claude';
+      const savedDry = process.env.HSQ_DRY_RUN;
+      const savedBin = process.env.HSQ_CLAUDE_BIN;
+      const savedToggle = process.env.HSQ_TITLE_UPDATES;
+      delete process.env.HSQ_DRY_RUN;
+      process.env.HSQ_CLAUDE_BIN = '/nonexistent/cez-test-claude';
       try {
         // Env default OFF → skip before any runner call.
-        process.env.CEZ_TITLE_UPDATES = '0';
+        process.env.HSQ_TITLE_UPDATES = '0';
         await seam.maybeRefreshTitle(record.id, 'more progress');
         expect(seamMemory.read(record.id, 'namerKey')).toBeUndefined();
 
         // Toggle ON but the title is user-owned → skip.
-        process.env.CEZ_TITLE_UPDATES = '1';
+        process.env.HSQ_TITLE_UPDATES = '1';
         seamStore.updateRun(record.id, { title: 'Mine', titleSummary: 'Mine', titleOrigin: 'user' });
         await seam.maybeRefreshTitle(record.id, 'even more progress');
         expect(seamMemory.read(record.id, 'namerKey')).toBeUndefined();
@@ -344,18 +344,18 @@ describe('systemPrompt end-to-end (dry run)', () => {
         await seam.maybeRefreshTitle(record.id, 'progress worth naming');
         expect(seamMemory.read(record.id, 'namerKey')).toContain('progress worth naming');
       } finally {
-        if (savedDry === undefined) delete process.env.CEZ_DRY_RUN;
-        else process.env.CEZ_DRY_RUN = savedDry;
-        if (savedBin === undefined) delete process.env.CEZ_CLAUDE_BIN;
-        else process.env.CEZ_CLAUDE_BIN = savedBin;
-        if (savedToggle === undefined) delete process.env.CEZ_TITLE_UPDATES;
-        else process.env.CEZ_TITLE_UPDATES = savedToggle;
+        if (savedDry === undefined) delete process.env.HSQ_DRY_RUN;
+        else process.env.HSQ_DRY_RUN = savedDry;
+        if (savedBin === undefined) delete process.env.HSQ_CLAUDE_BIN;
+        else process.env.HSQ_CLAUDE_BIN = savedBin;
+        if (savedToggle === undefined) delete process.env.HSQ_TITLE_UPDATES;
+        else process.env.HSQ_TITLE_UPDATES = savedToggle;
       }
     }, 30_000);
 
     it('marker declarations outrank the namer (spec 2026-07-18-task-ref-markers)', async () => {
       const record = seamManager.startRun(skillWorkflow, { task: '437' });
-      await bookkeeper.recordTurnEnd(record.id, 'Working on it.\nCEZ:PR=500\nCEZ:TITLE=implementing marker refs');
+      await bookkeeper.recordTurnEnd(record.id, 'Working on it.\nHSQ:PR=500\nHSQ:TITLE=implementing marker refs');
       let after = seamStore.getRun(record.id);
       expect(after?.prNumber).toBe(500);
       expect(after?.titleSummary).toBe('500: implementing marker refs');
@@ -374,14 +374,14 @@ describe('systemPrompt end-to-end (dry run)', () => {
 
     it('keeps explicit PR precedence when the prompt also names an issue', async () => {
       const record = seamManager.startRun(skillWorkflow, { task: 'Review PR #900 for issue #1200' });
-      await bookkeeper.recordTurnEnd(record.id, 'CEZ:TITLE=reviewing the change');
+      await bookkeeper.recordTurnEnd(record.id, 'HSQ:TITLE=reviewing the change');
       expect(seamStore.getRun(record.id)?.titleSummary).toBe('900: reviewing the change');
     }, 30_000);
 
     it('keeps the originating issue in a follow-up title marker', async () => {
       const record = seamManager.startRun(skillWorkflow, { task: 'Fix issue #1200' });
-      await bookkeeper.recordTurnEnd(record.id, 'CEZ:ISSUE=1200\nCEZ:PR=1210');
-      await bookkeeper.recordTurnEnd(record.id, 'CEZ:ISSUE=1216\nCEZ:TITLE=fixing issue attribution');
+      await bookkeeper.recordTurnEnd(record.id, 'HSQ:ISSUE=1200\nHSQ:PR=1210');
+      await bookkeeper.recordTurnEnd(record.id, 'HSQ:ISSUE=1216\nHSQ:TITLE=fixing issue attribution');
       const after = seamStore.getRun(record.id);
       expect(after?.issueNumber).toBe(1200);
       expect(after?.titleSummary).toBe('1200: fixing issue attribution');
@@ -404,7 +404,7 @@ describe('systemPrompt end-to-end (dry run)', () => {
     const textEvents = store.eventLog.readEvents(id).filter((e) => e.type === 'text');
     expect(textEvents.length).toBeGreaterThan(0);
     for (const event of textEvents) {
-      expect(String(event.text)).not.toMatch(/^CEZ:(?:PR|ISSUE|TITLE)=/m);
+      expect(String(event.text)).not.toMatch(/^HSQ:(?:PR|ISSUE|TITLE)=/m);
     }
   }, 30_000);
 
@@ -471,23 +471,23 @@ describe('handoff journal system prompt (dry run)', () => {
   beforeAll(async () => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-followup-gate-'));
     argsFile = join(repoRoot, 'mock-args.ndjson');
-    savedEnv.CEZ_DRY_RUN = process.env.CEZ_DRY_RUN;
-    savedEnv.CEZ_MOCK_ARGS_FILE = process.env.CEZ_MOCK_ARGS_FILE;
-    process.env.CEZ_DRY_RUN = '1';
-    process.env.CEZ_MOCK_ARGS_FILE = argsFile;
+    savedEnv.HSQ_DRY_RUN = process.env.HSQ_DRY_RUN;
+    savedEnv.HSQ_MOCK_ARGS_FILE = process.env.HSQ_MOCK_ARGS_FILE;
+    process.env.HSQ_DRY_RUN = '1';
+    process.env.HSQ_MOCK_ARGS_FILE = argsFile;
     await run('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
     await run('git', ['config', 'gc.auto', '0'], { cwd: repoRoot });
     await run('git', ['config', 'maintenance.auto', 'false'], { cwd: repoRoot });
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await run('git', ['add', '-A'], { cwd: repoRoot });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
     writeFileSync(
-      join(repoRoot, '.ai/cezar', 'config.json'),
+      join(repoRoot, '.ai/squawk', 'config.json'),
       JSON.stringify({ systemPrompt: CONFIG_PROMPT }),
       'utf8',
     );
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     // Cap 1 (workspace-level since step 2.5) serializes the suite's runs.
     manager = createFixtureManager(store, repoRoot, { home: testHome(),
       semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 1 } }),
@@ -531,17 +531,17 @@ describe('handoff journal system prompt (dry run)', () => {
 
   it('keeps the per-task handoff journal and lifecycle tools', async () => {
     const id = await runToEnd({ task: 'do the thing mock:cezar-done' });
-    expect(capturedSystemPrompt()).toContain('CEZ_HANDOFF_FILE');
+    expect(capturedSystemPrompt()).toContain('HSQ_HANDOFF_FILE');
     // hearsay-tools/cezarion#1234: the lifecycle rides in the same contract, as Squawk tool calls.
     expect(capturedSystemPrompt()).toContain('call squawk_done');
     expect(capturedSystemPrompt()).toContain('kind "timer" to re-check later');
     // The task-reference markers too (spec 2026-07-18-task-ref-markers).
-    expect(capturedSystemPrompt()).toContain('CEZ:PR=<number>');
+    expect(capturedSystemPrompt()).toContain('HSQ:PR=<number>');
     expect(capturedSystemPrompt()).toContain('Declare each PR this task opens, even when it opens several.');
     expect(capturedSystemPrompt()).toContain('Earlier declarations remain associated with the task; the last declaration selects the current subject.');
-    expect(capturedSystemPrompt()).toContain('CEZ:ISSUE=<number>');
-    expect(capturedSystemPrompt()).toContain('CEZ:TITLE=');
-    expect(readFileSync(join(repoRoot, '.ai/cezar/runs', `${id}.handoff.md`), 'utf8')).toContain(
+    expect(capturedSystemPrompt()).toContain('HSQ:ISSUE=<number>');
+    expect(capturedSystemPrompt()).toContain('HSQ:TITLE=');
+    expect(readFileSync(join(repoRoot, '.ai/squawk/runs', `${id}.handoff.md`), 'utf8')).toContain(
       'mock: implemented the change',
     );
   }, 30_000);

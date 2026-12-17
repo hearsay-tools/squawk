@@ -2,7 +2,7 @@ import '../cli-boot.testkit.ts';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { homePaths } from './home.ts';
+import { kindHomePaths } from './home.ts';
 import { operatorHomeEntry, prepareOperatorHome } from './entry.ts';
 import { readInstallMarker } from './install-marker.ts';
 import { HomeStore } from './store.ts';
@@ -14,7 +14,7 @@ const conditional = ['projects', 'remote-settings', 'server-install', 'server-de
 
 it.each(conditional)('the %s entry and reads leave an empty home untouched', command => {
   const root = storeRoot();
-  const home = homePaths(root, join(root, 'cache'), root);
+  const home = kindHomePaths({ config: root, state: root, runtime: root, data: root, cache: join(root, 'cache') }, 'split', process.platform);
   prepareOperatorHome(home, command);
   expect(() => new HomeStore(home).read(home.workspaceConfig)).toThrow(/ENOENT/);
   expect(readdirSync(root)).toEqual([]);
@@ -25,8 +25,8 @@ it.each(conditional)('the %s entry and reads leave an empty home untouched', com
 
 it.each(conditional)('the first %s write seeds and writes inside one lock', command => {
   const root = storeRoot();
-  const home = homePaths(root, join(root, 'cache'), root);
-  prepareOperatorHome(home, command, {});
+  const home = kindHomePaths({ config: root, state: root, runtime: root, data: root, cache: join(root, 'cache') }, 'split', process.platform);
+  prepareOperatorHome(home, command);
   const original = VersionLog.prototype.replace;
   const replace = vi.spyOn(VersionLog.prototype, 'replace').mockImplementation(function(this: VersionLog, path, bytes) {
     expect(readInstallMarker(root)?.kind).toBe('test');
@@ -41,7 +41,7 @@ it.each(conditional)('the first %s write seeds and writes inside one lock', comm
 
 it.each(conditional)('the %s entry seeds an existing install without changing its registry', command => {
   const root = storeRoot();
-  const home = homePaths(root, join(root, 'cache'), root);
+  const home = kindHomePaths({ config: root, state: root, runtime: root, data: root, cache: join(root, 'cache') }, 'split', process.platform);
   const bytes = '{"saved":true}\n';
   writeFileSync(home.agentAccounts, bytes); // Pre-marker install input.
   prepareOperatorHome(home, command);
@@ -52,7 +52,7 @@ it.each(conditional)('the %s entry seeds an existing install without changing it
 
 it('keeps backup listing and invalid restore input read-only, and a valid restore unconditional', () => {
   const root = storeRoot();
-  const home = homePaths(root, join(root, 'cache'), root);
+  const home = kindHomePaths({ config: root, state: root, runtime: root, data: root, cache: join(root, 'cache') }, 'split', process.platform);
   prepareOperatorHome(home, operatorHomeEntry(['backup', 'list']));
   expect(readdirSync(root)).toEqual([]);
   prepareOperatorHome(home, operatorHomeEntry(['backup', 'restore']));

@@ -5,10 +5,7 @@ import { resumeProjectMigration, type ProjectMigrationResult } from './engine.ts
 /**
  * Early recovery of an unfinished project migration (P4b3, hearsay-tools/cezarion#3089). Every
  * entry that opens a project calls it before its first ordinary read: cockpit boot, lazy context
- * builds, the archive and completion ticks, cold run reads, CLI project commands and
- * `migrate-project`. It does not depend on the release switch: only the switch-gated command or a
- * newer binary writes a journal, and once written the journal must finish before anything reads
- * the project.
+ * builds, the archive and completion ticks, cold run reads and CLI project commands.
  */
 
 /** The journal could not be finished: it stays, and admission keeps refusing the project. */

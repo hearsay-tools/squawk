@@ -27,7 +27,7 @@ const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); vi.restoreAllMocks(); });
 function build(modelCatalog = new RunnerModelCatalog({ adapters: {} }), extra: Partial<ServerDeps> = {}) {
   const root = mkdtempSync(join(tmpdir(), 'cez-nonblocking-')); roots.push(root);
-  return createApp({ home: testHome(), repoRoot: root, store: RunStore.open(join(root, '.ai/cezar')), manager: {} as RunManager, version: 'test', modelCatalog, detectEnvironment, ...extra });
+  return createApp({ home: testHome(), repoRoot: root, store: RunStore.open(join(root, '.ai/squawk')), manager: {} as RunManager, version: 'test', modelCatalog, detectEnvironment, ...extra });
 }
 
 // hearsay-tools/cezarion#974: the full Node 24.15 run took 1734ms against 1500ms.

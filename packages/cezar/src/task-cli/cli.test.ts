@@ -329,7 +329,7 @@ describe('cez task', () => {
       writeFileSync(join(wt.path, 'change.txt'), 'added line\n'.repeat(20));
       execFileSync('git', ['-C', wt.path, 'add', 'change.txt']);
       execFileSync('git', ['-C', wt.path, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'work']);
-      const dataDir = join(ctx.harness.repoRoot, '.ai/cezar');
+      const dataDir = join(ctx.harness.repoRoot, '.ai/squawk');
       const reportPath = join(ctx.harness.repoRoot, 'notes.txt');
       writeFileSync(reportPath, 'published artifact\n');
       await publishArtifact(artifactDirectory(dataDir, rec.id), rec.id, reportPath);
@@ -626,9 +626,9 @@ describe('cez task', () => {
       const validUrl = 'http://127.0.0.1:45123/api/v1/delegation';
       for (const env of [
         { HSQ_TASK_ID: 'task-1', HSQ_DELEGATION_URL: validUrl, HSQ_DELEGATION_TOKEN: validToken },
-        { CEZ_TASK_ID: 'task-1' },
+        { HSQ_TASK_ID: 'task-1' },
         { HSQ_DELEGATION_URL: validUrl },
-        { CEZ_DELEGATION_TOKEN: validToken },
+        { HSQ_DELEGATION_TOKEN: validToken },
       ]) {
         for (const argv of [
           ['--url', 'http://127.0.0.1:4321', 'list'],
@@ -643,13 +643,8 @@ describe('cez task', () => {
 
       for (const badEnv of [
         { HSQ_TASK_ID: 'task-1' },
-        { CEZ_TASK_ID: 'task-1' },
         { HSQ_DELEGATION_URL: validUrl },
-        { CEZ_DELEGATION_URL: validUrl },
         { HSQ_DELEGATION_TOKEN: validToken },
-        { CEZ_DELEGATION_TOKEN: validToken },
-        { HSQ_DELEGATION_URL: '', CEZ_DELEGATION_URL: validUrl },
-        { HSQ_DELEGATION_TOKEN: '', CEZ_DELEGATION_TOKEN: validToken },
         { HSQ_DELEGATION_URL: validUrl, HSQ_DELEGATION_TOKEN: 'too-short' },
         { HSQ_DELEGATION_URL: 'https://evil.example/api/v1', HSQ_DELEGATION_TOKEN: validToken },
       ]) {
@@ -659,7 +654,7 @@ describe('cez task', () => {
       expect(ctx.discoveries).toBe(0);
 
       // Explicitly cleared empty delegation vars outside a task still use operator discovery.
-      expect(await runTaskCommand(['list'], { CEZ_DELEGATION_URL: '', CEZ_DELEGATION_TOKEN: '' }, io())).toBe(0);
+      expect(await runTaskCommand(['list'], { HSQ_DELEGATION_URL: '', HSQ_DELEGATION_TOKEN: '' }, io())).toBe(0);
       expect(ctx.discoveries).toBe(1);
     });
 

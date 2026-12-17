@@ -22,7 +22,7 @@ describe('hidden CI reruns across native harnesses', {timeout:30_000},()=>{
  useWorkerWaitFixture({ acquireCiResources });
  for(const runner of GROUPS[group]) {
   it(`${runner} R85 ${recovered?'recovered without a session':'fresh'} keeps partial green pending until rerun checks return`,async()=>{
-   process.env.CEZ_DRY_RUN='0';
+   process.env.HSQ_DRY_RUN='0';
    process.env[HARNESS_ADAPTERS[runner]!.binEnv]=HARNESS_ADAPTERS[runner]!.mockBin;
    const state=join(root,'rerun-state');writeFileSync(state,'hidden');
    // The forge builds its GitHub client when a wait reads, after this test turned dry run off.

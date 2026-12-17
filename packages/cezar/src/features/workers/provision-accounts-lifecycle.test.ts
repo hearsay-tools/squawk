@@ -65,7 +65,7 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
       await launchAccepted(a, mode); await until(() => sessions.length === 2);
       sessions[1]!.finish(); expect(await f.manager.awaitRunTermination(a.child.workerId, 15000)).toBe(true);
     }
-    vi.stubEnv('CEZ_AGENT_MODELS_LOCKED', '1');
+    vi.stubEnv('HSQ_AGENT_MODELS_LOCKED', '1');
     if (mode === 'continue') {
       expect(f.manager.continueRun(a.child.workerId, { text: 'again' })).toMatchObject({ ok: false, error: expect.stringContaining('locked') });
     } else {
@@ -81,7 +81,7 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
       await launchAccepted(a, mode); await until(() => sessions.length === 2);
       sessions[1]!.finish(); expect(await f.manager.awaitRunTermination(a.child.workerId, 15000)).toBe(true);
     }
-    const path = join(f.root, '.ai/cezar/runs', `${a.child.workerId}.identity.json`);
+    const path = join(f.root, '.ai/squawk/runs', `${a.child.workerId}.identity.json`);
     if (damage === 'missing') rmSync(path, { force: true }); else writeFileSync(path, '{', { mode: 0o600 });
     if (mode === 'continue') expect(f.manager.continueRun(a.child.workerId, { text: 'again' })).toMatchObject({ ok: false, error: expect.stringContaining('identity') });
     else {
@@ -94,7 +94,7 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
   });
   it('leaves an accepted native/default model and effort unspecified under model lock', async () => {
     const a = await acceptIdentityWorker({});
-    vi.stubEnv('CEZ_AGENT_MODELS_LOCKED', '1');
+    vi.stubEnv('HSQ_AGENT_MODELS_LOCKED', '1');
     await launchAccepted(a, 'queued'); await until(() => sessions.length === 2);
     expect(sessions[1]!.spec.model).toBeUndefined(); expect(sessions[1]!.spec.effort).toBeUndefined();
     expect(f.store.getRun(a.child.workerId)?.modelIdentity).toBeUndefined();
@@ -134,7 +134,7 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
     f.manager.enqueueOwnedRun(worker.id); await until(() => sessions.length === 1);
     expect(sessions[0]!.spec.env?.CLAUDE_CONFIG_DIR).toBeUndefined();
     sessions[0]!.finish(); expect(await f.manager.awaitRunTermination(worker.id, 15000)).toBe(true);
-    rmSync(join(f.root, '.ai/cezar/runs', `${worker.id}.identity.json`));
+    rmSync(join(f.root, '.ai/squawk/runs', `${worker.id}.identity.json`));
     expect(f.manager.continueRun(worker.id, { text: 'again' })).toMatchObject({ ok: false, error: expect.stringContaining('identity') });
     expect(sessions).toHaveLength(1);
   });
@@ -160,9 +160,9 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
     const first = await controller.service.spawn(caller, { task: 'first', baseline: 'HEAD', requestId: randomUUID() });
     sessions[0]!.finish(); await until(() => owesRefusal(parent.id));
     expect(admission).toHaveBeenCalled(); admission.mockRestore(); await f.releaseAdmission();
-    await until(() => sessions.some(s => s !== sessions[0] && s.spec.env?.CEZ_TASK_ID === parent.id));
+    await until(() => sessions.some(s => s !== sessions[0] && s.spec.env?.HSQ_TASK_ID === parent.id));
     const resumedAdmission = vi.spyOn(WorkspaceSemaphore.prototype, 'maxParallel').mockReturnValue(0);
-    const continued = sessions.find(s => s !== sessions[0] && s.spec.env?.CEZ_TASK_ID === parent.id)!;
+    const continued = sessions.find(s => s !== sessions[0] && s.spec.env?.HSQ_TASK_ID === parent.id)!;
     const nextCaller = controller.credentials.authenticate(delegationToken(continued.spec))!;
     const second = await controller.service.spawn(nextCaller, { task: 'second', baseline: 'HEAD', requestId: randomUUID() });
     expect(resumedAdmission).toHaveBeenCalled();
@@ -188,12 +188,12 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
     f.store.addStep(worker.id, { id: 'continue-2', name: 'Continue', kind: STEP_KIND.agent, synthetic: 'continuation' });
     setRunStatus(f.store, worker.id, RUN_STATUS.queued, { finishedAt: undefined, currentStepId: undefined, continuationMessage: { id: 'continue-2', text: 'recover legacy', origin: 'human', createdAt: new Date().toISOString() } });
     setRunStatus(f.store, f.parent.id, RUN_STATUS.waiting); f.store.close(); f.manager.dispose();
-    const store = openTestRunStore(join(f.root, '.ai/cezar'), { keepLive: true }); recoveredStores.push(store);
+    const store = openTestRunStore(join(f.root, '.ai/squawk'), { keepLive: true }); recoveredStores.push(store);
     expect(store.getRun(worker.id)?.systemPrompt).toBe(legacyPrompt);
     const manager = createFixtureManager(store, f.root); recoveredManagers.push(manager);
     controller.attachProject({ home: testHome(), id: 'restarted-legacy', root: f.root, store, manager });
     await manager.recover(); await until(() => sessions.length === 3);
-    expect(sessions[2]!.spec.env?.CEZ_TASK_ID).toBe(worker.id);
+    expect(sessions[2]!.spec.env?.HSQ_TASK_ID).toBe(worker.id);
     assertInlinePrompt(sessions[2]!.spec);
     expect(store.getRun(worker.id)?.systemPrompt).toBe(legacyPrompt);
     sessions[2]!.finish(); expect(await manager.awaitRunTermination(worker.id, 15000)).toBe(true);
@@ -213,14 +213,14 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
     const worker = f.store.getRun(child.workerId)!;
     expect(worker).toMatchObject({ model: 'haiku', agentProfile: settings.agentProfile, systemPrompt: 'parent restriction', workflowDef: { steps: [{ allowedTools: ['Read', 'Bash'], bashAllowlist: ['git status'] }] } });
     f.store.updateRun(run.id, { model: 'sonnet', systemPrompt: 'changed parent' }); f.store.persistence.flush();
-    const reopened = RunStore.open(join(f.root, '.ai/cezar'), { keepLive: true });
+    const reopened = RunStore.open(join(f.root, '.ai/squawk'), { keepLive: true });
     expect(reopened.getRun(child.workerId)).toMatchObject({ model: 'haiku', systemPrompt: 'parent restriction', workflowDef: { steps: [{ allowedTools: ['Read', 'Bash'], bashAllowlist: ['git status'] }] } }); reopened.persistence.flush();
     first.finish(); await until(() => owesRefusal(run.id));
     expect(controller.credentials.authenticate(token)).toBeUndefined();
     expect(admission).toHaveBeenCalled(); admission.mockRestore(); await f.releaseAdmission();
     await until(() => sessions.some(s => s !== first && s.spec.cwd === f.root));
     const second = sessions.find(s => s !== first && s.spec.cwd === f.root)!;
-    expect(second.spec.env?.CEZ_DELEGATION_TOKEN).not.toBe(token);
+    expect(second.spec.env?.HSQ_DELEGATION_TOKEN).not.toBe(token);
     expect(controller.credentials.authenticate(delegationToken(second.spec))).toMatchObject({ runId: run.id });
     second.finish(); await until(() => controller.credentials.authenticate(delegationToken(second.spec)) === undefined);
   });
@@ -231,7 +231,7 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
     const token = delegationToken(sessions[0]!.spec);
     const admission = vi.spyOn(WorkspaceSemaphore.prototype, 'maxParallel').mockReturnValue(0);
     const child = await controller.service.spawn(controller.credentials.authenticate(token)!, { task: 'child', baseline: 'HEAD', requestId: randomUUID() });
-    writeFileSync(join(f.root, '.ai/cezar/config.json'), JSON.stringify({ systemPrompt: 'later config must not enter accepted worker' }));
+    writeFileSync(join(f.root, '.ai/squawk/config.json'), JSON.stringify({ systemPrompt: 'later config must not enter accepted worker' }));
     expect(admission).toHaveBeenCalled(); admission.mockRestore();
     await f.releaseAdmission();
     await until(() => sessions.length === 2);
@@ -302,8 +302,8 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
     try {
       const context = await contexts.context('lazy');
       await until(() => sessions.length >= 1);
-      const recovered = sessions.find(s => s.spec.env?.CEZ_TASK_ID === run.id)!;
-      expect(recovered.spec.env?.CEZ_DELEGATION_TOKEN).toBeTypeOf('string');
+      const recovered = sessions.find(s => s.spec.env?.HSQ_TASK_ID === run.id)!;
+      expect(recovered.spec.env?.HSQ_DELEGATION_TOKEN).toBeTypeOf('string');
       expect(controller.credentials.authenticate(delegationToken(recovered.spec))).toMatchObject({ projectId: 'lazy', runId: run.id });
       recovered.finish(); await until(() => !context.manager.isActive(run.id));
     } finally { contexts.disposeAll(); }

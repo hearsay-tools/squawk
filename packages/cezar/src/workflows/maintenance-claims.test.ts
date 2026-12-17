@@ -23,7 +23,7 @@ describe('claims that admit work on a finished run', () => {
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'cez-maintenance-claims-'));
-    dataDir = join(root, '.ai/cezar');
+    dataDir = join(root, '.ai/squawk');
     mkdirSync(dataDir, { recursive: true });
   });
 

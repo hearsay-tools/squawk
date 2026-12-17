@@ -124,8 +124,6 @@ describe('Copy as CLI round-trips through a real shell into the automation reque
     const { argv, env } = shellRun(cliOf(draft, ADDRESS))
     expect(argv[0]).toBe(form)
     expect(env).toEqual({
-      CEZ_COCKPIT_URL: ADDRESS.origin,
-      CEZ_PROJECT_ID: ADDRESS.projectId,
       HSQ_COCKPIT_URL: ADDRESS.origin,
       HSQ_PROJECT_ID: ADDRESS.projectId,
     })

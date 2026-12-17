@@ -255,12 +255,12 @@ async function withSkillResumeRun(
   const argsFile = join(repoRoot, 'wire.args.ndjson');
   const stdinFile = join(repoRoot, 'wire.stdin.ndjson');
   remember(adapter.binEnv, adapter.mockBin);
-  remember('CEZ_AUTONAME', '0');
-  remember('CEZ_MOCK_ARGS_FILE', argsFile);
-  remember('CEZ_MOCK_STDIN_FILE', stdinFile);
-  const dry = process.env.CEZ_DRY_RUN;
-  saved.push(['CEZ_DRY_RUN', dry]);
-  delete process.env.CEZ_DRY_RUN;
+  remember('HSQ_AUTONAME', '0');
+  remember('HSQ_MOCK_ARGS_FILE', argsFile);
+  remember('HSQ_MOCK_STDIN_FILE', stdinFile);
+  const dry = process.env.HSQ_DRY_RUN;
+  saved.push(['HSQ_DRY_RUN', dry]);
+  delete process.env.HSQ_DRY_RUN;
   let store: RunStore | undefined;
   let manager: RunManager | undefined;
   let releaseIdle: (() => void) | undefined;
@@ -271,9 +271,9 @@ async function withSkillResumeRun(
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await execFileAsync('git', ['add', '-A'], { cwd: repoRoot });
     await execFileAsync('git', [...GIT_IDENTITY, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    mkdirSync(join(repoRoot, '.ai/cezar/skills', SKILL_NAME), { recursive: true });
-    writeFileSync(join(repoRoot, '.ai/cezar/skills', SKILL_NAME, 'SKILL.md'), skillMarkdown());
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    mkdirSync(join(repoRoot, '.ai/squawk/skills', SKILL_NAME), { recursive: true });
+    writeFileSync(join(repoRoot, '.ai/squawk/skills', SKILL_NAME, 'SKILL.md'), skillMarkdown());
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot, { skillCatalog: fixedSkillCatalog([{ id: SKILL_NAME, name: SKILL_NAME, path: join(repoRoot, 'SKILL.md'), scope: 'repo' }]) });
     releaseIdle = observeIdle(manager, store);
     const started = manager.startRun(plannedWorkflow(skillTaskSteps(SKILL_NAME)), {
@@ -290,7 +290,7 @@ async function withSkillResumeRun(
     const mark = () => markWire(argsFile, stdinFile);
     const restart = async () => {
       store!.persistence.flush();
-      const dataDir = join(repoRoot, '.ai/cezar');
+      const dataDir = join(repoRoot, '.ai/squawk');
       const checkpoint = readPersistedRuns(dataDir);
       await drainFixtureManagers(repoRoot);
       store!.close();

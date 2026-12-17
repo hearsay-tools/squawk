@@ -154,9 +154,9 @@ export function persistentWakeFailure(root: string, runner: string, { usageLimit
 function nativeFailureControl(root: string, runner: string, options: FailureControlOptions) {
   const control = createFailureControl(root, options);
   const adapter = HARNESS_ADAPTERS[runner]!;
-  process.env.CEZ_DRY_RUN = '0';
+  process.env.HSQ_DRY_RUN = '0';
   process.env[adapter.binEnv]! = adapter.mockBin;
-  process.env.CEZ_MOCK_FAILURE_CONTROL = control.path;
+  process.env.HSQ_MOCK_FAILURE_CONTROL = control.path;
   return control;
 }
 

@@ -44,16 +44,14 @@ npx -p @hearsay-tools/squawk hsq server-install --platform macosx-ngrok
 | **Verify** | Looks for a public URL in the local ngrok API. A missing URL produces a warning. This does not test Basic Auth. |
 
 Old installs keep `ai.cezar.cockpit` and `ai.cezar.ngrok` until migration.
-Until then the cockpit and every command keep the old home and print one
-notice to run `hsq server-migrate`. Run `hsq server-migrate --dry-run`, then
-`hsq server-migrate`; see the [migration guide](../migration.md#installed-servers).
+Before upgrading, migrate with the pinned CLI in the [migration guide](../migration.md#installed-servers).
 It stops the owned agents with `launchctl bootout`, moves the home, writes and
 bootstraps the `tools.hearsay.squawk.*` agents and keeps each old plist as a
 private `*.plist.migrated`. Its health check waits for the cockpit on its
 loopback port, then for the ngrok tunnel (about 30 s). On any failure it
 tries to restore the old plists and labels and rolls the home back. A plist it
 cannot restore leaves that agent stopped and the rollback journal in place: fix
-the reported error and re-run `hsq server-migrate`. A restored agent that fails
+the reported error and re-run `npx -p @hearsay-tools/squawk@0.19.0 hsq server-migrate`. A restored agent that fails
 its start check is reported as a warning. Foreign plists
 stay untouched, and a foreign destination plist causes a refusal. Uninstall
 and deploy use the recorded label and path, including for pre-switch installs.

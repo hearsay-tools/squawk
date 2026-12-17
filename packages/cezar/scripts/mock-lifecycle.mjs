@@ -44,12 +44,12 @@ export function stall(prompt, { closeInput } = {}) {
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 export async function waitForRelease(fallbackMs, suffix = '') {
-  const release = process.env.CEZ_MOCK_RELEASE_FILE;
+  const release = process.env.HSQ_MOCK_RELEASE_FILE;
   const file = release && `${release}${suffix}`;
   if (!file) { if (fallbackMs) await sleep(fallbackMs); return; }
   const deadline = Date.now() + 15_000;
   while (!existsSync(file)) {
-    if (Date.now() > deadline) throw new Error('CEZ_MOCK_RELEASE_FILE was not created');
+    if (Date.now() > deadline) throw new Error('HSQ_MOCK_RELEASE_FILE was not created');
     await sleep(10);
   }
 }

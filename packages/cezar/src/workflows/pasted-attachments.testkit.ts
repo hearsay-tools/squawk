@@ -66,7 +66,7 @@ export async function crashAfterContinue(repoRoot: string, dataDir: string, runI
     sealBuiltInStepKinds();
     await loadBundledRunners();
     sealRunners();
-    const home = Home.sandbox(process.env.CEZ_HOME);
+    const home = Home.sandbox(process.env.HSQ_HOME);
     const input = JSON.parse(process.argv[1]);
     const store = RunStore.open(input.dataDir, { keepLive: true });
     const semaphore = new WorkspaceSemaphore({ home, initial: { maxParallel: 0 } });
@@ -120,8 +120,8 @@ export interface PastedAttachmentsFixture {
 }
 
 /**
- * End-to-end through the real engine with CEZ_DRY_RUN=1 (open-mercato/cezar#357): one git repo, one store and one
- * manager per describe block, with the mock's CEZ_MOCK_STDIN_FILE hook capturing the untruncated
+ * End-to-end through the real engine with HSQ_DRY_RUN=1 (open-mercato/cezar#357): one git repo, one store and one
+ * manager per describe block, with the mock's HSQ_MOCK_STDIN_FILE hook capturing the untruncated
  * inbound text.
  */
 export function usePastedAttachmentsFixture(): PastedAttachmentsFixture {
@@ -147,15 +147,15 @@ export function usePastedAttachmentsFixture(): PastedAttachmentsFixture {
 
   beforeAll(async () => {
     fx.repoRoot = mkdtempSync(join(tmpdir(), 'cez-pasted-'));
-    fx.dataDir = join(fx.repoRoot, '.ai/cezar');
+    fx.dataDir = join(fx.repoRoot, '.ai/squawk');
     fx.argsFile = join(fx.repoRoot, 'mock-args.ndjson');
     fx.stdinFile = join(fx.repoRoot, 'mock-stdin.ndjson');
-    savedEnv.CEZ_DRY_RUN = process.env.CEZ_DRY_RUN;
-    savedEnv.CEZ_MOCK_ARGS_FILE = process.env.CEZ_MOCK_ARGS_FILE;
-    savedEnv.CEZ_MOCK_STDIN_FILE = process.env.CEZ_MOCK_STDIN_FILE;
-    process.env.CEZ_DRY_RUN = '1';
-    process.env.CEZ_MOCK_ARGS_FILE = fx.argsFile;
-    process.env.CEZ_MOCK_STDIN_FILE = fx.stdinFile;
+    savedEnv.HSQ_DRY_RUN = process.env.HSQ_DRY_RUN;
+    savedEnv.HSQ_MOCK_ARGS_FILE = process.env.HSQ_MOCK_ARGS_FILE;
+    savedEnv.HSQ_MOCK_STDIN_FILE = process.env.HSQ_MOCK_STDIN_FILE;
+    process.env.HSQ_DRY_RUN = '1';
+    process.env.HSQ_MOCK_ARGS_FILE = fx.argsFile;
+    process.env.HSQ_MOCK_STDIN_FILE = fx.stdinFile;
     await run('git', ['init', '-q', '-b', 'main'], { cwd: fx.repoRoot });
     await run('git', ['config', 'gc.auto', '0'], { cwd: fx.repoRoot });
     await run('git', ['config', 'maintenance.auto', 'false'], { cwd: fx.repoRoot });

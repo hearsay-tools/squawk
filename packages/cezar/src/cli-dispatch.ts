@@ -1,7 +1,8 @@
 import { cliCommand, cliCommandsSealed, commandNeedsRuntime, registeredCliCommands } from './core/cli-registry.ts';
 import { bootColdCli, bootRuntime, hostPluginsDir } from './boot.ts';
 import { builtInCliCommand } from './built-in-cli-commands.ts';
-import { commandText, oldCommandNotice } from './home/command.ts';
+import { assertStartupEnv } from './core/product-env.ts';
+import { createLegacyEnvWarning } from './home/deprecation.ts';
 import { parseArgs } from 'node:util';
 import { resolve } from 'node:path';
 import { hostStarterInstallIdSchema } from '@open-mercato/cezar-contract/hosts';
@@ -79,8 +80,8 @@ Options:
 
 Zero config: uses your logged-in \`claude\` CLI (and \`gh\` for GitHub bits).
 Skills live in .ai/skills/, .ai/squawk/skills/ and your team skills repos
-workflows in .ai/squawk/workflows/. A project also reads .ai/cezar/, the old folder name.
-Bundled features and plugins in <config>/plugins/ can add commands: run \`cez plugins\` to list them.`;
+workflows in .ai/squawk/workflows/.
+Bundled features and plugins in <config>/plugins/ can add commands: run \`hsq plugins\` to list them.`;
 }
 
 const ROOT_OPTIONS = {
@@ -158,12 +159,6 @@ async function admitProjectCommand(command: string, repoRoot: string): Promise<v
   assertProjectAdmitted(dataDir);
 }
 
-export async function main(deps: CliDeps): Promise<void> {
-  const notice = oldCommandNotice(deps.process.argv[1]);
-  if (notice) deps.console.error(notice);
-  return dispatch(deps);
-}
-
 function validateServeFlags(
   command: string,
   values: { 'no-project'?: boolean; repo?: string; 'start-claim'?: string; workers?: boolean; 'no-workers'?: boolean; messaging?: boolean; 'no-messaging'?: boolean },
@@ -194,10 +189,11 @@ function printCliMetadata(deps: CliDeps, values: { version?: boolean; help?: boo
   return false;
 }
 
-async function dispatch(deps: CliDeps): Promise<void> {
+export async function main(deps: CliDeps): Promise<void> {
+  assertStartupEnv(deps.process.env);
   await bootCli(deps, deps.process.argv.slice(2));
   // Help reads resolved paths only. Task commands and version output never need a Home.
-  const help = () => commandText(cliHelp(), deps.process.argv[1]);
+  const help = cliHelp;
   let resolvedHome: Home | undefined;
   let homeEntry = deps.operatorHomeEntry(deps.process.argv.slice(2));
   // Dispatch task commands without invoking this factory or giving them a Home.
@@ -225,6 +221,7 @@ async function dispatch(deps: CliDeps): Promise<void> {
   if (printCliMetadata(deps, values, help)) return;
 
   const command = positionals[0] ?? 'serve';
+  if (command === 'serve') createLegacyEnvWarning()(deps.process.env, { warn: line => deps.console.error(line) });
   const flagError = validateServeFlags(command, values);
   if (flagError !== undefined) {
     deps.console.error(flagError);

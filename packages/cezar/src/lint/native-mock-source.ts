@@ -24,7 +24,7 @@ export const nativeMockSource: AstRule = {
   description: 'Tests run the real native mocks; they never read, splice or swap mock source (hearsay-tools/cezarion#1479).',
   applies: file => SCANNED.some(dir => file.startsWith(dir)) && file.endsWith('.ts') && !file.includes('/node_modules/') && file !== SELF,
   create(report) {
-    const found = (node: EsNode, rule: MockRule) => report(node, `Test ${rule}. Change a mock through its own control (CEZ_MOCK_FAILURE_CONTROL, CEZ_MOCK_DELIVERY_CONTROL) or a native scenario token, or write a standalone fake (hearsay-tools/cezarion#1479).`);
+    const found = (node: EsNode, rule: MockRule) => report(node, `Test ${rule}. Change a mock through its own control (HSQ_MOCK_FAILURE_CONTROL, HSQ_MOCK_DELIVERY_CONTROL) or a native scenario token, or write a standalone fake (hearsay-tools/cezarion#1479).`);
     return {
       CallExpression(node) {
         const callee = unwrap(child(node, 'callee'));

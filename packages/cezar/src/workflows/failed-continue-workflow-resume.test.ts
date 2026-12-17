@@ -37,8 +37,8 @@ describe('a failed Continue on a root parked at an earlier workflow step', () =>
   const stepStatus = (id: string, stepId: string) => store.getRun(id)?.steps.find(step => step.id === stepId)?.status;
 
   beforeEach(async () => {
-    dryRun = process.env.CEZ_DRY_RUN;
-    process.env.CEZ_DRY_RUN = '1';
+    dryRun = process.env.HSQ_DRY_RUN;
+    process.env.HSQ_DRY_RUN = '1';
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-failed-continue-'));
     // bound: five local git commands; 10 s each covers a loaded host.
     const git = (args: string[]) => run('git', args, { cwd: repoRoot, timeout: 10_000 });
@@ -46,15 +46,15 @@ describe('a failed Continue on a root parked at an earlier workflow step', () =>
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await git(['add', '-A']);
     await git([...GIT_ID, 'commit', '-q', '-m', 'base']);
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
   }, 60_000);
 
   afterEach(async () => {
     await drainFixtureManagers(repoRoot);
     manager?.dispose();
     manager = undefined;
-    if (dryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = dryRun;
+    if (dryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = dryRun;
     store.persistence.flush();
     rmSync(repoRoot, { recursive: true, force: true });
   });

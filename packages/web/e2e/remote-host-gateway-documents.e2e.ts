@@ -145,8 +145,8 @@ beforeAll(async () => {
   mkdirSync(remoteData, { recursive: true })
   initFixtureGitRepo(mainRepo, 'Main Server Project')
 
-  const remoteEnv = fixtureServeEnv(remoteData, { HSQ_REMOTE: '1', CEZ_AUTONAME: '0' })
-  writePlugin(Home.sandbox(remoteEnv.CEZ_HOME!).plugins, 'remote-doc-probe', { 'index.mjs': REMOTE_DOC_PLUGIN })
+  const remoteEnv = fixtureServeEnv(remoteData, { HSQ_REMOTE: '1', HSQ_AUTONAME: '0' })
+  writePlugin(Home.sandbox(remoteEnv.HSQ_HOME!).plugins, 'remote-doc-probe', { 'index.mjs': REMOTE_DOC_PLUGIN })
 
   const remoteRepo = join(remoteEnv.HOME!, 'projects', 'remote-repo')
   mkdirSync(remoteRepo, { recursive: true })
@@ -158,7 +158,7 @@ beforeAll(async () => {
   writeFileSync(reportSource, INTERACTIVE_REPORT_HTML, 'utf8')
   const published = JSON.parse(execFileSync(process.execPath, [squawkCli, 'artifact', 'publish', reportSource], {
     cwd: remoteRepo,
-    env: { ...remoteEnv, CEZ_TASK_ID: remoteRunId, CEZ_ARTIFACTS_DIR: join(remoteRepo, '.ai/squawk/runs', `${remoteRunId}-artifacts`) },
+    env: { ...remoteEnv, HSQ_TASK_ID: remoteRunId, HSQ_ARTIFACTS_DIR: join(remoteRepo, '.ai/squawk/runs', `${remoteRunId}-artifacts`) },
     encoding: 'utf8',
   })) as { id: string }
   reportArtifactId = published.id
@@ -187,9 +187,9 @@ beforeAll(async () => {
   }))
   writeFakeSshBinary(fakeBinDir, fakeSshConfigPath)
 
-  const mainEnv = fixtureServeEnv(mainRepo, { CEZ_AUTONAME: '0' })
+  const mainEnv = fixtureServeEnv(mainRepo, { HSQ_AUTONAME: '0' })
   mainEnv.PATH = `${fakeBinDir}:${mainEnv.PATH ?? ''}`
-  writePlugin(Home.sandbox(mainEnv.CEZ_HOME!).plugins, 'main-probe', { 'index.mjs': MAIN_PROBE_PLUGIN })
+  writePlugin(Home.sandbox(mainEnv.HSQ_HOME!).plugins, 'main-probe', { 'index.mjs': MAIN_PROBE_PLUGIN })
 
   mainServer = spawnFixtureServer([squawkCli, 'serve', '--repo', mainRepo, '--port', '0', '--no-open'], { env: mainEnv, stdio: 'ignore' })
   mainOrigin = await waitForFixtureServer(mainServer)

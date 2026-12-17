@@ -14,12 +14,12 @@ for (const backend of BUILT_IN_RUNNER_IDS) {
     const dir = mkdtempSync(join(tmpdir(), 'cez-child-home-'));
     try {
       useTestHome(Home.sandbox(testHome().rootOverride ?? testHome().root));
-      vi.stubEnv('CEZ_AGENT_ENV_FULL', full);
-      vi.stubEnv('CEZ_ENV_PASSTHROUGH', 'CEZ_HOME');
-      const recording = mockEnvRecording(dir, ['CEZ_HOME']);
+      vi.stubEnv('HSQ_AGENT_ENV_FULL', full);
+      vi.stubEnv('HSQ_ENV_PASSTHROUGH', 'HSQ_HOME');
+      const recording = mockEnvRecording(dir, ['HSQ_HOME']);
       const obs = await driveSeam(backend, 'baseline', { spec: { env: recording.env } });
       expect(obs.v1.filter(event => event.type === 'error')).toEqual([]);
-      expect(recording.seenByMock(backend)).toEqual({ CEZ_HOME: null });
+      expect(recording.seenByMock(backend)).toEqual({ HSQ_HOME: null });
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }, 30_000); // bound: native mock startup and runner teardown on a loaded host.
 }

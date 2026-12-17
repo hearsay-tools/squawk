@@ -82,7 +82,7 @@ describe('conversation reconciler participant', () => {
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'cez-conv-reconcile-'));
-    store = RunStore.open(join(root, '.ai/cezar'), { keepLive: true });
+    store = RunStore.open(join(root, '.ai/squawk'), { keepLive: true });
     manager = new RunManager(store, root, {
       acquireCiResources: acquireInertCiResources,
       createRunner,
@@ -267,7 +267,7 @@ describe('conversation reconciler participant', () => {
 
     // Advance past `overdue` while the process is down, then reopen and re-attach.
     vi.setSystemTime(new Date('2026-12-04T12:00:15.000Z'));
-    store = RunStore.open(join(root, '.ai/cezar'), { keepLive: true });
+    store = RunStore.open(join(root, '.ai/squawk'), { keepLive: true });
     manager = new RunManager(store, root, {
       acquireCiResources: acquireInertCiResources,
       createRunner,

@@ -330,7 +330,7 @@ describe('taskPrUrl', () => {
   })
 
   it('does not adopt an incidental PR for an issue-subject run that declared no PR (#526)', () => {
-    // om-prepare-issue for #524: CEZ:ISSUE declared, no CEZ:PR — #454 was only incidental
+    // om-prepare-issue for #524: HSQ:ISSUE declared, no HSQ:PR — #454 was only incidental
     // transcript text and must never surface as "the run's PR".
     const r = run({
       markerRefs: { issue: 524 },
@@ -513,7 +513,7 @@ describe('taskIssueUrl', () => {
     expect(taskIssueUrl(run({ issueNumber: 544 }))).toBeUndefined()
   })
 
-  it('synthesizes the issue link from the CEZ:ISSUE marker + the project repo (#526)', () => {
+  it('synthesizes the issue link from the HSQ:ISSUE marker + the project repo (#526)', () => {
     // The om-prepare-issue #524 record: issue known via the marker, but no `…/issues/524`
     // link was ever scanned. The cockpit's own repo makes the created issue reachable.
     const r = run({
@@ -680,7 +680,7 @@ describe('taskItemTabs', () => {
     expect(taskItemTabs(run({ pullRequestUrl: reference.url }), BASE)).toEqual([prTab(5)])
   })
 
-  it('includes an uncorroborated CEZ:PR declaration', () => {
+  it('includes an uncorroborated HSQ:PR declaration', () => {
     expect(taskItemTabs(run({ markerRefs: { pr: 9 } }), BASE)).toEqual([prTab(9)])
   })
 

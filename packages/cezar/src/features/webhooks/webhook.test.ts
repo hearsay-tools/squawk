@@ -639,18 +639,18 @@ describe('TaskWebhook', () => {
 describe('TaskWebhooks', () => {
   let dataDir: string;
   let root: string;
-  const savedDryRun = process.env.CEZ_DRY_RUN;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
   beforeEach(() => {
     root = realpathSync(mkdtempSync(join(tmpdir(), 'cez-webhooks-')));
-    dataDir = join(root, '.ai/cezar');
-    delete process.env.CEZ_DRY_RUN;
+    dataDir = join(root, '.ai/squawk');
+    delete process.env.HSQ_DRY_RUN;
   });
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     rmSync(root, { recursive: true, force: true });
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedDryRun;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedDryRun;
   });
 
   it('holds recovery-time deliveries until the origin is known, and resolves the default alias by root', async () => {

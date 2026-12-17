@@ -28,7 +28,7 @@ const UNKNOWN_FUTURE_INSTALLER_STATUS = 'running';
 
 describe('server state', () => {
   let home: string;
-  const original = process.env.CEZ_HOME;
+  const original = process.env.HSQ_HOME;
 
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), 'cez-state-'));

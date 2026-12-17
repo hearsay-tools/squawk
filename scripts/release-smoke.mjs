@@ -49,8 +49,8 @@ export function bootEnv(env, home) {
   const userHome = join(home, 'user');
   return {
     ...clean, HOME: userHome, USERPROFILE: userHome,
-    CEZ_HOME: productHome, HSQ_HOME: productHome,
-    CEZ_DRY_RUN: '1', HSQ_DRY_RUN: '1', CEZ_AUTONAME: '0', HSQ_AUTONAME: '0', CEZ_REMOTE: '0', HSQ_REMOTE: '0',
+    HSQ_HOME: productHome,
+    HSQ_DRY_RUN: '1', HSQ_AUTONAME: '0', HSQ_REMOTE: '0',
   };
 }
 
@@ -185,7 +185,7 @@ async function relayed(exec, args, timeout, log) {
   }
 }
 
-// The dependencies a version pins to its own version, such as an alias's runtime packages:
+// The dependencies a version pins to its own version, if any:
 // the same publish adds them, so the registry serves them as late as the version itself.
 async function pinnedDependencies(spec, version, exec, timeout, log) {
   let shown;
@@ -224,8 +224,8 @@ export async function registryInstall(prefix, spec, { exec = runNpm, now = Date.
 function binary(prefix, name) {
   const dir = join(prefix, 'node_modules', ...name.split('/'));
   const bin = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).bin;
-  const entry = typeof bin === 'string' ? bin : bin?.hsq ?? bin?.cez ?? Object.values(bin ?? {})[0];
-  if (!entry) throw new Error(`${name} declares no binary`);
+  const entry = bin?.hsq;
+  if (!entry) throw new Error(`${name} declares no hsq binary`);
   return join(dir, entry);
 }
 

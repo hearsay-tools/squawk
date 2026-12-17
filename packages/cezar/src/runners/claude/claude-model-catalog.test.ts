@@ -287,9 +287,9 @@ process.stdin.on('end', () => process.exit(0));
 
 it('discovers through the bundled dry-run CLI without synthesizing a model turn', async () => {
   const root = mkdtempSync(join(tmpdir(), 'cez-claude-dry-'));
-  vi.stubEnv('CEZ_DRY_RUN', '1');
-  vi.stubEnv('CEZ_CLAUDE_BIN', undefined);
-  vi.stubEnv('CEZ_MOCK_STDIN_FILE', join(root, 'turns.ndjson'));
+  vi.stubEnv('HSQ_DRY_RUN', '1');
+  vi.stubEnv('HSQ_CLAUDE_BIN', undefined);
+  vi.stubEnv('HSQ_MOCK_STDIN_FILE', join(root, 'turns.ndjson'));
   try {
     const models = await discoverClaudeModels({ cwd: root, timeoutMs: 1_000 });
     expect(models.map(model => model.id)).toEqual(['opus', 'sonnet', 'haiku']);

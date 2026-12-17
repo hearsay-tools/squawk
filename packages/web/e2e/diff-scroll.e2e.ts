@@ -93,7 +93,7 @@ function buildFixtureRepo(dir: string): void {
 
 /** Load the requested mode and wait for its rendered diff. */
 function openChanges(mode: 'flat' | 'virtual') {
-  browser.goto(`${baseUrl}/git/changes?diff=${mode}`)
+  browser.goto(`${baseUrl}/p/default/git/changes?diff=${mode}`)
   browser.waitForFunction(
     `document.querySelector('[data-slot="diff-files"]')?.dataset.virtualized === '${mode === 'virtual'}'`,
   )

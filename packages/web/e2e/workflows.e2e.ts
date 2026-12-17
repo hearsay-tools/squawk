@@ -73,7 +73,7 @@ function closeMoreMenu(): void {
 }
 
 function openEmptyWorkflow(): void {
-  browser.goto(`${baseUrl}/workflows`)
+  browser.goto(`${baseUrl}/p/default/workflows`)
   browser.waitForFunction(`document.querySelector('${palettePill(ALPHA)}') !== null`)
   browser.click('[data-slot="wb-new"]')
   browser.waitForFunction(`document.querySelectorAll('[data-slot="wb-step"]').length === 0`)
@@ -121,7 +121,7 @@ function importWorkflow(): void {
 
 describe('workflow builder against the live dry-run server', () => {
   it('builds a small workflow from the palette and previews the portable YAML', () => {
-    browser.goto(`${baseUrl}/workflows`)
+    browser.goto(`${baseUrl}/p/default/workflows`)
     browser.waitForFunction(`document.querySelector('${palettePill(ALPHA)}') !== null`)
 
     // Start from a clean canvas: whatever the repo's first saved workflow is, "+ new" resets.

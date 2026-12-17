@@ -7,7 +7,7 @@ export const DESIGN_SAMPLES: Record<string, string> = {
   'no-raw-black-white': 'bg-white',
   'no-native-dialogs': 'confirm()',
   'no-dark-variant': 'dark:bg-surface',
-  'fixture-serve-must-pin-cez-home': 'CEZ_DRY_RUN',
+  'fixture-serve-must-pin-hsq-home': 'HSQ_DRY_RUN',
   'no-100vh': 'h-screen',
   'no-micro-font-size': 'text-[11px]',
   'no-undefined-warning-token': 'text-warning',

@@ -203,7 +203,7 @@ async function recoverWithReplacement({ store, manager, runId, repoRoot, adoptCo
   // bound: the holder must move its real cwd before replacement-manager recovery.
   await waitFor(() => readlinkSync(`/proc/${holder!}/cwd`) === bin);
   manager.dispose(); store.close();
-  const reopened = RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true });
+  const reopened = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true });
   const replacement = { store: reopened, manager: createFixtureManager(reopened, repoRoot) };
   setReplacement(replacement);
   await adoptContext(replacement);
@@ -282,7 +282,7 @@ export function describeAutosaveSettlement(outcome: 'failed' | 'cancelled' | 'su
                   await interception.saveTask;
                   if (replacement) {
                     // bound: replacement-manager recovery must remove the persisted cleanup proof.
-                    await waitFor(() => !existsSync(join(repoRoot, '.ai/cezar/runs', `${runId}.autosave-cleanup.json`)));
+                    await waitFor(() => !existsSync(join(repoRoot, '.ai/squawk/runs', `${runId}.autosave-cleanup.json`)));
                     const release = replacement.manager.claimForPublish(runId);
                     expect(release).not.toBeNull(); release?.();
                   }

@@ -41,7 +41,7 @@ export function registerRestartGroup(group: keyof typeof RESTART_GROUPS): void {
   if (group === 'starting-proof') {
 it.each(RESTART_RUNNERS.r60)('%s R60 cold terminal starting-proof recovery repairs execution without a synchronous facts join', async runner => {
     // Explicit opt-in: this recovery fixture seeds an inactive parent and registers the rebuilt runtime.
-    process.env.CEZ_DRY_RUN = '0';
+    process.env.HSQ_DRY_RUN = '0';
     const adapter = HARNESS_ADAPTERS[runner]!; process.env[adapter.binEnv]! = adapter.mockBin;
     const p = store.createRun({ title: 'parent', task: 'parent', workflow: 'quick-task', steps: [] });
     setRunStatus(store, p.id, RUN_STATUS.waiting, { delegation: { role: 'root', permissions: ['spawn', 'inspect'], receipts: [] } });
@@ -59,7 +59,7 @@ it.each(RESTART_RUNNERS.r60)('%s R60 cold terminal starting-proof recovery repai
     setRunStatus(store, w.id, RUN_STATUS.done, { stopping: undefined });
     setRunStatus(store, p.id, RUN_STATUS.done);
     for (const id of [p.id, w.id]) expect(isLiveRecord(store.getRun(id)!)).toBe(false);
-    const dataDir = join(root, '.ai/cezar'); const files = join(dataDir, 'runs');
+    const dataDir = join(root, '.ai/squawk'); const files = join(dataDir, 'runs');
     const before = store.eventLog.readEvents(w.id);
     expect(before.length).toBeGreaterThan(0);
     store.persistence.flush(); store.close();
@@ -88,7 +88,7 @@ it.each(RESTART_RUNNERS.r60)('%s R60 cold terminal starting-proof recovery repai
 }
   if (group === 'starting-proof') {
     it.each(RESTART_RUNNERS.r47)('%s Continue after a controller crash stops the recorded processes the old generation left, then starts the next one', async runner => {
-      process.env.CEZ_DRY_RUN = '0';
+      process.env.HSQ_DRY_RUN = '0';
       const adapter = HARNESS_ADAPTERS[runner]!; process.env[adapter.binEnv]! = adapter.mockBin;
       const p = store.createRun({ title: 'parent', task: 'parent', workflow: 'quick-task', steps: [] });
       setRunStatus(store, p.id, RUN_STATUS.waiting, { delegation: { role: 'root', permissions: ['spawn', 'inspect'], receipts: [] } });
@@ -103,7 +103,7 @@ it.each(RESTART_RUNNERS.r60)('%s R60 cold terminal starting-proof recovery repai
       await Promise.all(executions.splice(0)); await Promise.all(bookkeeping.splice(0)); manager.dispose();
       const workspace = w.delegation?.role === 'worker' ? ownedWorkspace(w.delegation.workspace) : undefined;
       if (!workspace) throw Error('missing workspace');
-      const files = join(root, '.ai/cezar/runs');
+      const files = join(root, '.ai/squawk/runs');
       writeFileSync(join(files, `${w.id}.execution.json`), JSON.stringify(proof));
       // The crashed controller left a recorded group leader running; another process works in the
       // worktree outside the worker's scope.
@@ -133,7 +133,7 @@ it.each(RESTART_RUNNERS.r60)('%s R60 cold terminal starting-proof recovery repai
       } finally { await survivor.close(); await outside.close(); }
     });
     it.each(RESTART_RUNNERS.r47)('%s Continue after a crash that recovery already settled still stops what the crash left in the scope', async runner => {
-      process.env.CEZ_DRY_RUN = '0';
+      process.env.HSQ_DRY_RUN = '0';
       const adapter = HARNESS_ADAPTERS[runner]!; process.env[adapter.binEnv]! = adapter.mockBin;
       const p = store.createRun({ title: 'parent', task: 'parent', workflow: 'quick-task', steps: [] });
       setRunStatus(store, p.id, RUN_STATUS.waiting, { delegation: { role: 'root', permissions: ['spawn', 'inspect'], receipts: [] } });
@@ -145,7 +145,7 @@ it.each(RESTART_RUNNERS.r60)('%s R60 cold terminal starting-proof recovery repai
       if (typeof recorded === 'string') throw Error('missing native process ledger');
       manager.requestWorkerStop(w.id); expect(await manager.awaitRunTermination(w.id, 15_000)).toBe(true);
       await Promise.all(executions.splice(0)); await Promise.all(bookkeeping.splice(0)); manager.dispose();
-      const files = join(root, '.ai/cezar/runs');
+      const files = join(root, '.ai/squawk/runs');
       writeFileSync(join(files, `${w.id}.execution.json`), JSON.stringify(proof));
       // The crash left a service the worker's setup started, in its scope only; its sessions are gone.
       const service = await orphanedGroupHolder(root);
@@ -172,7 +172,7 @@ it.each(RESTART_RUNNERS.r60)('%s R60 cold terminal starting-proof recovery repai
   if (group === 'destroy-absent-ledger' || group === 'destroy-incomplete-ledger') {
    const ledgerKind = group === 'destroy-absent-ledger' ? 'absent' : 'incomplete';
     it.each(RESTART_RUNNERS.r47)(`%s destroy ends the worker's scope and leaves outside holders running (${ledgerKind} ledger)`, async runner => {
-      process.env.CEZ_DRY_RUN = '0';
+      process.env.HSQ_DRY_RUN = '0';
       const adapter = HARNESS_ADAPTERS[runner]!; process.env[adapter.binEnv]! = adapter.mockBin;
       const p = store.createRun({ title: 'parent', task: 'parent', workflow: 'quick-task', steps: [] });
       setRunStatus(store, p.id, RUN_STATUS.waiting, { delegation: { role: 'root', permissions: ['spawn', 'inspect'], receipts: [] } });
@@ -187,9 +187,9 @@ it.each(RESTART_RUNNERS.r60)('%s R60 cold terminal starting-proof recovery repai
       await Promise.all(executions.splice(0)); await Promise.all(bookkeeping.splice(0)); manager.dispose();
       const workspace = w.delegation?.role === 'worker' ? ownedWorkspace(w.delegation.workspace) : undefined;
       if (!workspace) throw Error('missing workspace');
-      const scratch = agentTmpDir(join(root, '.ai/cezar'), w.id);
+      const scratch = agentTmpDir(join(root, '.ai/squawk'), w.id);
       mkdirSync(scratch, { recursive: true }); writeFileSync(join(scratch, 'retained'), 'scratch');
-      const files = join(root, '.ai/cezar/runs');
+      const files = join(root, '.ai/squawk/runs');
       writeFileSync(join(files, `${w.id}.execution.json`), JSON.stringify(proof));
       if (ledgerKind === 'absent') rmSync(join(files, `${w.id}.processes.json`));
       else {
@@ -224,7 +224,7 @@ it.each(RESTART_RUNNERS.r60)('%s R60 cold terminal starting-proof recovery repai
  }
  if (group === 'same-boot-crash-lock') {
 it.each(RESTART_RUNNERS.r47)('%s settles a same-boot crash as gone once recorded processes exit, whatever outside process runs, and keeps cleanup locks bounded', async runner => {
-    process.env.CEZ_DRY_RUN = '0';
+    process.env.HSQ_DRY_RUN = '0';
     const adapter = HARNESS_ADAPTERS[runner]!; process.env[adapter.binEnv]! = adapter.mockBin;
     const p = store.createRun({ title: 'parent', task: 'parent', workflow: 'quick-task', steps: [{ id: 'task', kind: STEP_KIND.agent, name: 'Task' }] });
     setRunStatus(store, p.id, RUN_STATUS.waiting, { currentStepId: 'task', delegation: { role: 'root', permissions: ['spawn', 'inspect'], receipts: [] } });
@@ -239,9 +239,9 @@ it.each(RESTART_RUNNERS.r47)('%s settles a same-boot crash as gone once recorded
     await Promise.all(executions.splice(0)); await Promise.all(bookkeeping.splice(0)); manager.dispose();
     const workspace = w.delegation?.role === 'worker' ? ownedWorkspace(w.delegation.workspace) : undefined;
     if (!workspace) throw Error('missing workspace');
-    const scratch = agentTmpDir(join(root, '.ai/cezar'), w.id);
+    const scratch = agentTmpDir(join(root, '.ai/squawk'), w.id);
     mkdirSync(scratch, { recursive: true }); writeFileSync(join(scratch, 'retained'), 'scratch');
-    const files = join(root, '.ai/cezar/runs');
+    const files = join(root, '.ai/squawk/runs');
     const boot = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
     const ledger = { ...recorded, controller: { pid: ABSENT_PROCESS_PID, startToken: `${boot}:100` } };
     writeFileSync(join(files, `${w.id}.execution.json`), JSON.stringify(proof));

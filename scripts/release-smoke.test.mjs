@@ -14,10 +14,10 @@ const { causesForStep, sanitize } = createRequire(import.meta.url)('../.github/s
 test('the smoke takes a package, an exact version and an optional upgrade source', () => {
   assert.deepEqual(parseArgs(['--package', '@hearsay-tools/squawk', '--version', '1.2.1-rc.1']),
     { name: '@hearsay-tools/squawk', version: '1.2.1-rc.1', upgradeFrom: undefined });
-  assert.deepEqual(parseArgs(['--package', 'cezarion', '--version', '1.2.1', '--upgrade-from', '1.2.0']),
-    { name: 'cezarion', version: '1.2.1', upgradeFrom: '1.2.0' });
-  assert.throws(() => parseArgs(['--package', 'cezarion']), /--version is required/);
-  assert.throws(() => parseArgs(['--package', 'cezarion', '--version', 'latest']), /Invalid version/);
+  assert.deepEqual(parseArgs(['--package', '@hearsay-tools/squawk', '--version', '1.2.1', '--upgrade-from', '1.2.0']),
+    { name: '@hearsay-tools/squawk', version: '1.2.1', upgradeFrom: '1.2.0' });
+  assert.throws(() => parseArgs(['--package', '@hearsay-tools/squawk']), /--version is required/);
+  assert.throws(() => parseArgs(['--package', '@hearsay-tools/squawk', '--version', 'latest']), /Invalid version/);
   assert.throws(() => parseArgs(['--package', 'x; rm -rf /', '--version', '1.0.0']), /Invalid package name/);
   assert.throws(() => parseArgs(['--tag', 'next']), /Usage/);
 });
@@ -33,7 +33,7 @@ test('no ambient product setting reaches the booted package', () => {
   assert.equal(env.CEZ_PREVIEW, undefined);
   assert.equal(env.hsq_task_id, undefined);
   assert.equal(env.HSQ_HOME, '/tmp/h/product');
-  assert.equal(env.CEZ_HOME, '/tmp/h/product');
+  assert.deepEqual(Object.keys(env).filter(key => /^CEZ_/i.test(key)), []);
   assert.equal(env.HOME, '/tmp/h/user');
   assert.equal(env.HSQ_DRY_RUN, '1');
 });
@@ -317,16 +317,21 @@ const server = createServer((req, res) => {
 server.listen(Number(arg('--port')), '127.0.0.1', () => console.log('cockpit → http://127.0.0.1:' + server.address().port));
 `;
 
-function fakeInstall({ forget = [] } = {}) {
+function fakeInstall({ forget = [], bin = { hsq: 'cli.js' } } = {}) {
   return async (prefix, spec) => {
     const at = spec.lastIndexOf('@');
     const [name, version] = [spec.slice(0, at), spec.slice(at + 1)];
     const dir = join(prefix, 'node_modules', ...name.split('/'));
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name, version, type: 'module', bin: { hsq: 'cli.js' }, forget: forget.includes(version) }));
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name, version, type: 'module', bin, forget: forget.includes(version) }));
     writeFileSync(join(dir, 'cli.js'), fakeServer);
   };
 }
+
+test('smoke verification refuses a package that exposes only an old command', async () => {
+  await assert.rejects(run({ name: 'fake', version: '1.2.1' }, { install: fakeInstall({ bin: { cez: 'cli.js' } }) }),
+    /declares no hsq binary/);
+});
 
 test('an upgrade boots the old version, saves a project, and the new version keeps it', async () => {
   await run({ name: '@scope/fake', version: '1.2.1-rc.1', upgradeFrom: '1.2.0' }, { install: fakeInstall() });

@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { isFallbackProjectPath, projectPaths } from '../project-paths.ts';
 // Count-based worktree retention (#483). A busy cockpit leaves one full repo
 // checkout per finished task under `.ai/cezar/worktrees/<runId>`; nothing bounds
@@ -279,7 +280,7 @@ export async function reclaimWorktrees(
   const scoped = allowedIds ? selected.filter((id) => allowedIds.has(id)) : selected;
   const readonly = (id: string) => Boolean(byId.get(id) && readOnlyWorktree(repoRoot, store, byId.get(id)!));
   const skipped = scoped.filter(readonly).length;
-  if (skipped) console.info(`[hsq] Worktree retention skipped ${skipped} read-only fallback item(s) under ${projectPaths(repoRoot).reads[1]}.`);
+  if (skipped) console.info(`[hsq] Worktree retention skipped ${skipped} read-only fallback item(s) under ${join(repoRoot, '.ai/cezar')}.`);
   for (const id of scoped.filter(id => !readonly(id))) {
     const run = byId.get(id);
     if (run && (await reclaimWorktree(repoRoot, store, run, opts))) reclaimed.push(id);

@@ -2,7 +2,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
-import { dirname, join, sep } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { projectMovedMarker } from '../project-paths.ts';
 import { createOwnedWorkspace } from './workspace.ts';
@@ -181,10 +181,9 @@ describe('removeOwnedWorkspace refusals that keep every resource', { timeout: WO
   });
   it('keeps a worker workspace left in the read-only data of a moved project', async () => {
     const { root, first } = await fixture();
-    // A project that still wrote .ai/cezar/ when the worker was provisioned, then moved to .ai/squawk/.
-    await mkdir(join(root, '.ai', 'cezar'), { recursive: true });
-    const workspace = await createOwnedWorkspace(root, randomUUID(), first);
-    expect(workspace.path.split(sep)).toContain('cezar');
+    const current = await createOwnedWorkspace(root, randomUUID(), first);
+    const workspace = { ...current, path: join(root, '.ai/cezar/worktrees', current.ownerRunId) };
+    await mkdir(workspace.path, { recursive: true });
     const marker = projectMovedMarker(root)!;
     await mkdir(dirname(marker.path), { recursive: true });
     await writeFile(marker.path, JSON.stringify({ root: marker.root }));

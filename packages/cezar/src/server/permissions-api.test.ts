@@ -16,7 +16,7 @@ describe('permission decision API (hearsay-tools/cezarion#1049)', () => {
   const respondPermission = vi.fn();
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'cez-permissions-'));
-    store = RunStore.open(join(root, '.ai/cezar'));
+    store = RunStore.open(join(root, '.ai/squawk'));
     id = store.createRun({ title: 'approval', workflow: 'quick-task', task: 'approval', steps: [] }).id;
     respondPermission.mockReset().mockReturnValue(true);
   });

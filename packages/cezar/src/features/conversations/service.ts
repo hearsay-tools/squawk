@@ -42,7 +42,6 @@ import { defaultRootDelegation, type SessionProject } from '../../core/session-c
 import type { SessionRouteHost } from '../../core/session-route-registry.ts';
 import { authorizeTaskCancelWait, requireWorkersAllowed } from '../../core/task-actor-policy.ts';
 import { catalogModelChecker } from '../../discovery/choices.ts';
-import { commandText } from '../../home/command.ts';
 import type { Home } from '../../home/home.ts';
 import { assertConversationIdFree, ConversationIdInUseError } from '../../runs/conversation-identity.ts';
 import { acceptedRequest, conversationHeader } from '../../runs/conversation-ledger.ts';
@@ -372,7 +371,7 @@ export class ConversationsService {
       messages,
       outcomes,
       ...(older ? { nextBefore: encodeConversationCursor(messages[0]!) } : {}),
-      ...(unread ? { hint: commandText('This history includes unread messages. Run cez message inbox to receive and mark them delivered. Inbox will show them again intentionally; after acknowledgement, Squawk will not queue them again for normal end-of-turn delivery.') } : {}),
+      ...(unread ? { hint: 'This history includes unread messages. Run hsq message inbox to receive and mark them delivered. Inbox will show them again intentionally; after acknowledgement, Squawk will not queue them again for normal end-of-turn delivery.' } : {}),
     };
   }
 

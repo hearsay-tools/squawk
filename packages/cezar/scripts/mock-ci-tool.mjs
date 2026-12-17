@@ -7,7 +7,7 @@ import { basename } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { productEnv } from './product-env.mjs';
 
-export async function probeCiTool(backend, wire, pr = process.env.CEZ_MOCK_CI_PR) {
+export async function probeCiTool(backend, wire, pr = process.env.HSQ_MOCK_CI_PR) {
   if (!pr) return;
   return probeSquawkTool(backend, wire, 'squawk_wait', { kind: 'pr', pr });
 }
@@ -20,7 +20,7 @@ export async function probeSquawkTool(backend, wire, name, args, record = true) 
     : backend === 'pi' || backend === 'omp'
       ? await probeExtensionTool(backend, wire, name, args)
       : await probeMcpTool(mcpServerOf(backend, wire), name, args);
-  if (record && process.env.CEZ_MOCK_CI_RESULT) publishFile(process.env.CEZ_MOCK_CI_RESULT, JSON.stringify(result));
+  if (record && process.env.HSQ_MOCK_CI_RESULT) publishFile(process.env.HSQ_MOCK_CI_RESULT, JSON.stringify(result));
   return result;
 }
 

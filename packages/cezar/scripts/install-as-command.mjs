@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // `npm run install-as-command` (+ `:global` and the `uninstall-as-command`
-// counterpart): build this checkout and put a global `cezarion`/`cez`
+// counterpart): build this checkout and put a global `hsq`
 // command on PATH pointing at THIS working tree — the local-dev equivalent of
-// `npx cezarion`, with no publish and no `npx` download. Spec 013.
+// `npx -p @hearsay-tools/squawk hsq`, with no publish and no `npx` download. Spec 013.
 //
 //   --mode link       build → `npm link`             (live; `npm run build` refreshes it)
 //   --mode global     build → `npm install --global .` (self-contained snapshot)
@@ -51,7 +51,7 @@ function npm(args, { capture = false } = {}) {
 const distDir = path.join(repoRoot, 'dist');
 const build = mode !== 'uninstall' && !noBuild;
 
-if (mode !== 'uninstall' && noBuild && !existsSync(path.join(distDir, 'index.js'))) {
+if (mode !== 'uninstall' && noBuild && !['hsq.js', 'index.js'].every(entry => existsSync(path.join(distDir, entry)))) {
   console.error('install-as-command: --no-build was set but dist/ is missing — run once without --no-build first.');
   process.exit(1);
 }
@@ -96,11 +96,11 @@ for (const step of steps) {
 }
 
 if (mode === 'uninstall') {
-  console.log(`install-as-command: global ${planner?.BIN_NAMES.join(' / ') ?? 'cezarion / cez'} removed.`);
+  console.log(`install-as-command: global ${planner?.BIN_NAMES.join(' / ') ?? productIdentity().command} removed.`);
   process.exit(0);
 }
 
-const commandName = planner?.COMMAND_NAME ?? 'cez';
+const commandName = planner?.COMMAND_NAME ?? productIdentity().command;
 
 // Verify the shims and print a PATH hint.
 let prefix = '';

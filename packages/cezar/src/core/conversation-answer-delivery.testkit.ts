@@ -93,7 +93,7 @@ export const answerDeliveryCells = answerDeliveryFamilies({
   },
   steering: (backend, steer) => async () => {
     // Long enough that a held message cannot reach the tool before it returns.
-    await withAnsweredWorker(backend, { CEZ_MOCK_STEER_MS: '1500' }, async ({ store, runId, askSeq, send, answer }) => {
+    await withAnsweredWorker(backend, { HSQ_MOCK_STEER_MS: '1500' }, async ({ store, runId, askSeq, send, answer }) => {
       const start = lastSeq(store, runId);
       const answerText = `Vitest ${promptFor(backend, steer.scenario)}`;
       const wake = await answer(answerText);
@@ -124,7 +124,7 @@ export const answerDeliveryCells = answerDeliveryFamilies({
   declaredDelivery: (backend, declared) => async () => {
     const releaseFile = join(tmpdir(), `cez-5226-release-${randomUUID()}`);
     try {
-      await withAnsweredWorker(backend, { CEZ_MOCK_RELEASE_FILE: releaseFile }, async ({ store, runId, askSeq, send, answer }) => {
+      await withAnsweredWorker(backend, { HSQ_MOCK_RELEASE_FILE: releaseFile }, async ({ store, runId, askSeq, send, answer }) => {
         const mode = inputDeliveryOf(await createRunner(backend)).mode;
         const start = lastSeq(store, runId);
         const answerText = `Vitest ${promptFor(backend, declared.scenario)}`;

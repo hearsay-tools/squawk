@@ -57,7 +57,7 @@ function records(options: RetentionBenchOptions, root: string): RunRecord[] {
     rows.push(makeRunRecord({ id: parentId, status: 'done', archived: true, task: parentTask, createdAt: at(family * 10), finishedAt: at(family * 10 + 9),
       delegation: { role: 'root', permissions: ['spawn'], receipts: [] } }));
     for (let i = 0; i < options.workersPerParent && made < options.workers; i++, made++) {
-      const id = randomUUID(), path = join(root, '.ai/cezar/worktrees', id), branch = `cez/${id.slice(0, 8)}`;
+      const id = randomUUID(), path = join(root, '.ai/squawk/worktrees', id), branch = `cez/${id.slice(0, 8)}`;
       rows.push(makeRunRecord({ id, status: 'done', archived: true, task: workerTask, createdAt: at(family * 10 + 1), finishedAt: at(family * 10 + 2),
         worktreePath: path, branch,
         delegation: { role: 'worker', permissions: [], parentRunId: parentId,
@@ -66,7 +66,7 @@ function records(options: RetentionBenchOptions, root: string): RunRecord[] {
     }
   }
   for (let i = 0; i < options.liveRoots; i++) {
-    const id = randomUUID(), worktreePath = join(root, '.ai/cezar/worktrees', id);
+    const id = randomUUID(), worktreePath = join(root, '.ai/squawk/worktrees', id);
     mkdirSync(worktreePath, { recursive: true });
     rows.push(makeRunRecord({ id, status: 'done', task: workerTask, createdAt: at(1e6 + i), finishedAt: at(1e6 + i + 1), worktreePath, branch: `cez/${id.slice(0, 8)}` }));
   }

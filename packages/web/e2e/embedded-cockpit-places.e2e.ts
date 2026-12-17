@@ -110,9 +110,9 @@ function publishBrief(
     encoding: 'utf8',
     env: {
       ...env,
-      CEZ_PROJECT_ID: projectId,
-      CEZ_TASK_ID: runId,
-      CEZ_ARTIFACTS_DIR: join(runsDir, `${runId}-artifacts`),
+      HSQ_PROJECT_ID: projectId,
+      HSQ_TASK_ID: runId,
+      HSQ_ARTIFACTS_DIR: join(runsDir, `${runId}-artifacts`),
     },
   })) as { id: string }
   return id
@@ -159,8 +159,8 @@ beforeAll(async () => {
   initFixtureGitRepo(mainRepo, 'Main Embedded Places Project')
 
   // Remote server: has qa-places host plugin installed; HSQ_AUTOMATIONS=0 isolates plugin filter.
-  const remoteEnv = fixtureServeEnv(remoteData, { HSQ_REMOTE: '1', HSQ_AUTOMATIONS: '0', CEZ_AUTONAME: '0' })
-  const remoteHome = Home.sandbox(remoteEnv.CEZ_HOME!)
+  const remoteEnv = fixtureServeEnv(remoteData, { HSQ_REMOTE: '1', HSQ_AUTOMATIONS: '0', HSQ_AUTONAME: '0' })
+  const remoteHome = Home.sandbox(remoteEnv.HSQ_HOME!)
   writeHostPlugin(remoteHome.plugins)
 
   const remoteRepo = join(remoteEnv.HOME!, 'projects', 'remote-repo')
@@ -200,9 +200,9 @@ beforeAll(async () => {
   writeFakeSshBinary(fakeBinDir, fakeSshConfigPath)
 
   // Main server: boots with the bundled automations feature folder absent and qa-places installed.
-  mainEnv = fixtureServeEnv(mainRepo, { CEZ_AUTONAME: '0' })
+  mainEnv = fixtureServeEnv(mainRepo, { HSQ_AUTONAME: '0' })
   mainEnv.PATH = `${fakeBinDir}:${mainEnv.PATH ?? ''}`
-  const mainHome = Home.sandbox(mainEnv.CEZ_HOME!)
+  const mainHome = Home.sandbox(mainEnv.HSQ_HOME!)
   mainPluginDir = writeHostPlugin(mainHome.plugins)
   mainServeWrapper = writeServeWithoutAutomationsWrapper(root, mainHome.plugins)
   localArtifactId = publishBrief(root, mainRepo, mainEnv, 'main-proj', QA_LOCAL_ID, 'Local QA Brief Content')

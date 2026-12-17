@@ -155,7 +155,7 @@ afterEach(() => {
 
 describe('the General page', () => {
   it('keeps task archiving available for an unregistered boot project', async () => {
-    renderAt('/settings', { registry: [] })
+    renderAt('/p/boot/settings', { registry: [] })
     await waitFor(() => expect(document.querySelector('[data-route="settings"]')).not.toBeNull())
     expect(await screen.findByLabelText('Archive tasks after PRs merge')).not.toBeNull()
     expect(document.querySelector('[data-action="project-general-remove"]')).toBeNull()

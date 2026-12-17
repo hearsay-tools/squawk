@@ -185,7 +185,7 @@ afterEach(() => {
 describe('cross-state hits stay open across a real route navigation (#730)', () => {
   it('/github → /github/issues/:n keeps the clicked hit', async () => {
     stubServer('issue')
-    renderApp('/github')
+    renderApp('/p/boot/github')
     // Wait for the lazy route's search input, then for the actual cross-state result link.
     await waitFor(() => expect(searchBox()).not.toBeNull(), ROUTE_WAIT)
 
@@ -217,7 +217,7 @@ describe('cross-state hits stay open across a real route navigation (#730)', () 
 
   it('/github/prs → /github/prs/:n keeps the clicked hit', async () => {
     stubServer('pr')
-    renderApp('/github/prs')
+    renderApp('/p/boot/github/prs')
     // Wait for the lazy route's search input, then for the actual cross-state result link.
     await waitFor(() => expect(searchBox()).not.toBeNull(), ROUTE_WAIT)
 

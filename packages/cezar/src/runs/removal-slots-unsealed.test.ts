@@ -33,7 +33,7 @@ it('starts unsealed', () => {
 });
 
 it('a deletion throws and removes no row, history, artifact or tmp directory', () => {
-  const dataDir = join(scratch('cez-unsealed-delete-'), '.ai/cezar');
+  const dataDir = join(scratch('cez-unsealed-delete-'), '.ai/squawk');
   const store = RunStore.open(dataDir);
   const run = store.createRun({ title: 'kept', task: 'kept', workflow: 'quick-task', steps: [] });
   store.eventLog.appendEvent(run.id, { type: 'note', message: 'kept history' });
@@ -56,10 +56,10 @@ it('a deletion throws and removes no row, history, artifact or tmp directory', (
 });
 
 it('a reclaim throws and keeps the worktree and the run unstamped', async () => {
-  const savedHome = process.env.CEZ_HOME;
+  const savedHome = process.env.HSQ_HOME;
   const paths = await worktreesRepo();
   cleanups.push(() => removeWorktreesRepo(paths, savedHome));
-  const store = RunStore.open(join(paths.repoRoot, '.ai/cezar'));
+  const store = RunStore.open(join(paths.repoRoot, '.ai/squawk'));
   cleanups.unshift(() => store.close());
   const id = await seedWorktreeRun(paths.repoRoot, store, randomUUID(), 'done', '2026-01-01T00:00:00.000Z');
   const run = store.getRun(id)!;
@@ -70,10 +70,10 @@ it('a reclaim throws and keeps the worktree and the run unstamped', async () => 
 });
 
 it('a worktree removal throws and keeps the checkout', async () => {
-  const savedHome = process.env.CEZ_HOME;
+  const savedHome = process.env.HSQ_HOME;
   const paths = await worktreesRepo();
   cleanups.push(() => removeWorktreesRepo(paths, savedHome));
-  const store = RunStore.open(join(paths.repoRoot, '.ai/cezar'));
+  const store = RunStore.open(join(paths.repoRoot, '.ai/squawk'));
   cleanups.unshift(() => store.close());
   const id = await seedWorktreeRun(paths.repoRoot, store, randomUUID(), 'done');
   const run = store.getRun(id)!;
@@ -98,7 +98,7 @@ it('a family archive throws and keeps the family unarchived with its tmp directo
 });
 
 it('a terminal scratch reap throws before it reads anything and keeps the tmp directory', () => {
-  const dataDir = join(scratch('cez-unsealed-reap-'), '.ai/cezar');
+  const dataDir = join(scratch('cez-unsealed-reap-'), '.ai/squawk');
   const tmp = join(dataDir, 'tmp', 'ended-run');
   mkdirSync(tmp, { recursive: true });
   type Args = ConstructorParameters<typeof RunSettlement>;
@@ -112,7 +112,7 @@ it('a terminal scratch reap throws before it reads anything and keeps the tmp di
 });
 
 it('the startup orphan sweep throws and keeps the orphan tmp directory', () => {
-  const dataDir = join(scratch('cez-unsealed-sweep-'), '.ai/cezar');
+  const dataDir = join(scratch('cez-unsealed-sweep-'), '.ai/squawk');
   const orphan = join(dataDir, 'tmp', randomUUID());
   mkdirSync(orphan, { recursive: true });
 

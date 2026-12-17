@@ -1,11 +1,10 @@
-import { commandText } from '../home/command.ts';
 import { parseArgs } from 'node:util';
 import type { Home } from '../home/home.ts';
 import { prepareHome } from '../home/entry.ts';
 import { runServerMigrate, type ServerMigrateOptions } from './group-migrate.ts';
 import type { Runner, Ui } from './types.ts';
 
-const USAGE = commandText(`Usage: cez server-migrate [--dry-run] [--yes]
+const USAGE = `Usage: hsq server-migrate [--dry-run] [--yes]
 Move every server install recorded in the legacy home to the new unit, launchd agent, site and home
 names, as one group. It stops every instance that shares the home, copies the home, moves each unit,
 launchd agent and site, then starts each instance and checks its health. The new home stays pending
@@ -13,7 +12,7 @@ launchd agent and site, then starts each instance and checks its health. The new
 leaves the legacy home in use.
   --dry-run   print that plan: every unit, agent, site, file and environment line it would change and each
               health check; change nothing, not even the legacy home
-  --yes       accept safe defaults (privileged commands still need passwordless sudo or your paste)`);
+  --yes       accept safe defaults (privileged commands still need passwordless sudo or your paste)`;
 
 export interface ServerMigrateHomes {
   legacy: Home;
@@ -23,7 +22,7 @@ export interface ServerMigrateHomes {
   strategy?: ServerMigrateOptions['strategy'];
 }
 
-/** `cez server-migrate`, registered only while the release switch is on. Exit 0 means no change is pending. */
+/** `hsq server-migrate`, registered only while the release switch is on. Exit 0 means no change is pending. */
 export async function runServerMigrateCommand(argv: string[], env: NodeJS.ProcessEnv, homes: ServerMigrateHomes): Promise<number> {
   try {
     const { values } = parseArgs({ args: argv, options: {
@@ -44,7 +43,7 @@ export async function runServerMigrateCommand(argv: string[], env: NodeJS.Proces
     });
     return ['migrated', 'unchanged', 'planned'].includes(result.status) ? 0 : 1;
   } catch (error) {
-    console.error(`${commandText('[hsq] server-migrate failed:')} ${error instanceof Error ? error.message : String(error)}`);
+    console.error(`${'[hsq] server-migrate failed:'} ${error instanceof Error ? error.message : String(error)}`);
     return 1;
   }
 }

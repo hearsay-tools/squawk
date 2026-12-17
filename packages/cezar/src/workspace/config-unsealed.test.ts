@@ -15,14 +15,14 @@ import { loadWorkspaceConfig, mergeWriteWorkspaceConfig } from './config.ts';
  * seals at module scope.
  */
 describe('workspace and repo config before the runner registry is sealed', () => {
-  const originalHome = process.env.CEZ_HOME;
+  const originalHome = process.env.HSQ_HOME;
   let home: string;
   let repoRoot: string;
 
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), 'cez-config-unsealed-home-'));
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-config-unsealed-repo-'));
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
     useTestHome(Home.sandbox(home));
   });
 
@@ -110,7 +110,7 @@ describe('workspace and repo config before the runner registry is sealed', () =>
       },
     });
     writeFileSync(
-      join(repoRoot, '.ai/cezar/config.json'),
+      join(repoRoot, '.ai/squawk/config.json'),
       JSON.stringify({ defaultRunner: 'ghost', defaultModels: { codex: 'o3' } }),
       'utf8',
     );

@@ -81,9 +81,9 @@ export function registerDelegationIntegrationGroup(group: 'reviewed-integration'
     const wire = join(root, 'agent.mjs');
     writeFileSync(wire, `#!${process.execPath}\nimport { runWire } from ${JSON.stringify(new URL('./__fixtures__/delegation-wire.mjs', import.meta.url).href)};\nrunWire(${JSON.stringify(control)});\n`, { mode: 0o755 });
     const claudeHome = join(root, 'claude'); const codexHome = join(root, 'codex'); mkdirSync(claudeHome); mkdirSync(codexHome);
-    for (const [name, value] of Object.entries({ CEZ_HOME: join(root, 'home'), CEZ_DRY_RUN: '0', CEZ_AUTONAME: '0', CEZ_REVIEW_GATE: '1',
-      CEZ_CLAUDE_BIN: wire, CEZ_CODEX_BIN: wire, CLAUDE_CONFIG_DIR: claudeHome, CODEX_HOME: codexHome })) vi.stubEnv(name, value);
-    store = RunStore.open(join(repo, '.ai/cezar'), { keepLive: true });
+    for (const [name, value] of Object.entries({ HSQ_HOME: join(root, 'home'), HSQ_DRY_RUN: '0', HSQ_AUTONAME: '0', HSQ_REVIEW_GATE: '1',
+      HSQ_CLAUDE_BIN: wire, HSQ_CODEX_BIN: wire, CLAUDE_CONFIG_DIR: claudeHome, CODEX_HOME: codexHome })) vi.stubEnv(name, value);
+    store = RunStore.open(join(repo, '.ai/squawk'), { keepLive: true });
     manager = createFixtureManager(store, repo, { home: testHome(), semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 3 } }) }); track();
     controller = await startTaskSessionController({ cleanup }); controller.attachProject({ home: testHome(), id: 'integration', root: repo, dataDir: projectPaths(repo).write, store, manager: manager as unknown as SessionRunManager });
   });
@@ -119,12 +119,6 @@ export function registerDelegationIntegrationGroup(group: 'reviewed-integration'
 
   async function command<T = Record<string, unknown>>(id: string, args: string[], code = 0): Promise<T> {
     const env: NodeJS.ProcessEnv = { ...process.env, ...environments.get(id), PATH: '' };
-    for (const name of Object.keys(env)) {
-      if (!name.startsWith('CEZ_')) continue;
-      const preferred = 'HSQ_' + name.slice(4);
-      env[preferred] = env[name];
-      delete env[name];
-    }
     const result = await execFile(process.execPath, [cli.entry, 'worker', ...args], {
       cwd: root, env, timeout: 45_000,
     }).then(value => ({ ...value, code: 0 }), (error: { stdout: string; stderr: string; code: number }) => error);
@@ -181,8 +175,8 @@ if (group === 'reviewed-integration') {
       expect(existsSync(join(path, 'untracked-parent.txt'))).toBe(false);
     }
     rmSync(join(parentPath, 'untracked-parent.txt'));
-    expect(environments.get(a)?.CEZ_DELEGATION_TOKEN).not.toBe(environments.get(p.id)?.CEZ_DELEGATION_TOKEN);
-    expect(environments.get(b)?.CEZ_DELEGATION_TOKEN).not.toBe(environments.get(a)?.CEZ_DELEGATION_TOKEN);
+    expect(environments.get(a)?.HSQ_DELEGATION_TOKEN).not.toBe(environments.get(p.id)?.HSQ_DELEGATION_TOKEN);
+    expect(environments.get(b)?.HSQ_DELEGATION_TOKEN).not.toBe(environments.get(a)?.HSQ_DELEGATION_TOKEN);
 
     reply(p.id, 1, { text: 'Attempted completion before observing workers', done: true });
     // hearsay-tools/cezarion#1301, hearsay-tools/cezarion#2397: squawk_done answers the blocked done
@@ -251,7 +245,7 @@ if (group === 'reviewed-integration') {
     expect(store.getRun(p.id)?.status).toBe(RUN_STATUS.review);
     await fixtureWorkSettled(repo);
     manager.dispose(); store.close(); await controller.close();
-    store = RunStore.open(join(repo, '.ai/cezar'), { keepLive: true });
+    store = RunStore.open(join(repo, '.ai/squawk'), { keepLive: true });
     manager = createFixtureManager(store, repo); track();
     controller = await startTaskSessionController({ cleanup }); controller.attachProject({ home: testHome(), id: 'integration', root: repo, dataDir: projectPaths(repo).write, store, manager: manager as unknown as SessionRunManager });
     await manager.recover();
@@ -268,7 +262,7 @@ if (group === 'reviewed-integration') {
       const response = await app.request(`http://127.0.0.1/api/v1/runs/${id}`, { method: 'DELETE', headers: { host: '127.0.0.1' } });
       expect(response.status, await response.text()).toBe(200);
       expect(store.getRun(id)).toBeUndefined();
-      expect(existsSync(join(repo, '.ai/cezar/runs', `${id}.ndjson`))).toBe(false);
+      expect(existsSync(join(repo, '.ai/squawk/runs', `${id}.ndjson`))).toBe(false);
       expect(await collect(p.id, id)).toMatchObject({ outcome: workerCollectedResultSchema.shape.outcome.enum.destroyed, settled: true, cleanup: 'complete', workspace: { state: 'deleted' }, summary: { state: 'available' }, diff: { state: 'available' }, head: { state: 'deleted' } });
     }
     expect(store.workerResults.readWorkerResultDiff(p.id, a)).toContain('+alpha');
@@ -276,7 +270,7 @@ if (group === 'reviewed-integration') {
     expect(git(parentPath, 'show', 'HEAD:shared.txt')).toBe('alpha');
     expect(git(parentPath, 'rev-parse', 'HEAD')).toBe(integratedHead);
     const publicState = JSON.stringify([store.queries.listRuns(), ...store.queries.listRuns().map(run => store.eventLog.readEvents(run.id))]);
-    for (const env of environments.values()) expect(publicState).not.toContain(env.CEZ_DELEGATION_TOKEN!);
+    for (const env of environments.values()) expect(publicState).not.toContain(env.HSQ_DELEGATION_TOKEN!);
     reply(p.id, 1, { text: 'Reviewed alpha integration; beta conflict deliberately aborted.', done: true });
     await until(() => store.getRun(p.id)?.status === RUN_STATUS.review, 'collected deleted workers permit honest parent review');
   }, 120_000);

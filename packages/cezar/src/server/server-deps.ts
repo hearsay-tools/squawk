@@ -205,7 +205,7 @@ function cockpitHost(bindHost: string | undefined): string {
   return bindHost.includes(':') ? `[${bindHost}]` : bindHost;
 }
 
-/** The origin a local client reaches this cockpit at: `CEZ_COCKPIT_URL` and thread links (hearsay-tools/cezarion#774, hearsay-tools/cezarion#594). */
+/** The origin a local client reaches this cockpit at: `HSQ_COCKPIT_URL` and thread links (hearsay-tools/cezarion#774, hearsay-tools/cezarion#594). */
 export function cockpitOriginFor(bindHost: string | undefined, port: number): string {
   return `http://${cockpitHost(bindHost)}:${port}`;
 }

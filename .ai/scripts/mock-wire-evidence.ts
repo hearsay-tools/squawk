@@ -118,7 +118,7 @@ function observeExits(file: string) {
   const spy = vi.spyOn(childProcess, 'spawn').mockImplementation((...args: Parameters<typeof spawn>) => {
     const child = spawn(...args);
     const options = args[2];
-    if (options?.env?.CEZ_MOCK_WIRE_FILE === file) child.once('exit', (code, signal) => {
+    if (options?.env?.HSQ_MOCK_WIRE_FILE === file) child.once('exit', (code, signal) => {
       exits.push({ code, signal });
     });
     return child;
@@ -253,10 +253,10 @@ async function recordRecipe(runner: string, scenario: string) {
       sessionId: PINNED_SESSION_ID, timeoutMs: 0,
       // The real tool transport returns a stable unavailable receipt without a controller.
       squawkTools: { name: 'squawk_00000000000000000000000000000001', command: process.execPath, args: [fileURLToPath(new URL('../../packages/cezar/scripts/mock-wire-tools.mjs', import.meta.url))] },
-      env: { CEZ_MOCK_WIRE_FILE: file, CEZ_MOCK_NOTES: '0', CEZ_MOCK_RELEASE_FILE: join(cwd, 'release'),
-        CEZ_MOCK_STEER_MS: '2000',
-        CEZ_MOCK_STEER_LINES: scenario === 'steer-tool' ? '1' : '0',
-        CEZ_HANDOFF_FILE: '', CEZ_TODOS_FILE: '', CEZ_TOOL_SOCKET: '', CEZ_TOOL_TOKEN: '',
+      env: { HSQ_MOCK_WIRE_FILE: file, HSQ_MOCK_NOTES: '0', HSQ_MOCK_RELEASE_FILE: join(cwd, 'release'),
+        HSQ_MOCK_STEER_MS: '2000',
+        HSQ_MOCK_STEER_LINES: scenario === 'steer-tool' ? '1' : '0',
+        HSQ_HANDOFF_FILE: '', HSQ_TODOS_FILE: '', HSQ_TOOL_SOCKET: '', HSQ_TOOL_TOKEN: '',
         NODE_V8_COVERAGE: process.env.NODE_V8_COVERAGE ?? '' },
     }, event => events.push(event), { onActivity: () => { activity += 1; }, onUiEvent: event => { if (event.type === 'ask.requested') asked = true; } });
     const settled = session.result.catch(() => undefined);

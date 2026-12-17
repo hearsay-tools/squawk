@@ -9,12 +9,6 @@
     {
       "file": "packages/cezar/src/features/mcp/cli.ts",
       "kind": "import",
-      "target": "packages/cezar/src/home/command.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/mcp/cli.ts",
-      "kind": "import",
       "target": "packages/cezar/src/home/home.ts",
       "count": 1
     },
@@ -70,12 +64,6 @@
       "file": "packages/cezar/src/features/mcp/stdio.ts",
       "kind": "package",
       "target": "@modelcontextprotocol/sdk/server/stdio.js",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/mcp/token-cli.ts",
-      "kind": "import",
-      "target": "packages/cezar/src/home/command.ts",
       "count": 1
     },
     {

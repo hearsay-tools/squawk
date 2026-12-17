@@ -779,7 +779,7 @@ describe('WorkspaceAutomationScheduler', () => {
     async function workspace() {
       const root = await mkdtemp(join(tmpdir(), 'cezar-scheduler-ws-')); dirs.push(root);
       const coordinator = new AutomationCoordinator({ listProjects: async () => [{ id: 'p', root, status: 'ok' }] });
-      return { root, dataDir: join(root, '.ai/cezar'), coordinator };
+      return { root, dataDir: join(root, '.ai/squawk'), coordinator };
     }
 
     it('arms and fires a schedule another process enabled while this one had nothing armed', async () => {
@@ -833,7 +833,7 @@ describe('WorkspaceAutomationScheduler', () => {
         try {
           await scheduler.start();
           expect(coordinator.ids()).toEqual(['a']);
-          AutomationStore.open(join(second, '.ai/cezar')).create({ name: 'Nightly', enabled: true, kind: 'schedule', schedule: { type: 'daily', hour: 4, minute: 0 }, task: { prompt: 'x' } }, 'nightly');
+          AutomationStore.open(join(second, '.ai/squawk')).create({ name: 'Nightly', enabled: true, kind: 'schedule', schedule: { type: 'daily', hour: 4, minute: 0 }, task: { prompt: 'x' } }, 'nightly');
           await vi.advanceTimersByTimeAsync(WORKSPACE_TIMER_CAP_MS);
           expect(coordinator.ids()).toEqual(['a', 'b']);
           await vi.advanceTimersByTimeAsync(Date.parse('2026-09-14T04:00:00Z') - Date.now());
@@ -961,7 +961,7 @@ describe('WorkspaceAutomationScheduler', () => {
           expect(coordinator.ids()).toEqual([]);
           expect(scheduler.hasTimer()).toBe(true);
           // Another cockpit creates and enables the first automation, then is gone.
-          AutomationStore.open(join(root, '.ai/cezar')).create({ name: 'Nightly', enabled: true, kind: 'schedule', schedule: { type: 'daily', hour: 4, minute: 0 }, task: { prompt: 'x' } }, 'nightly');
+          AutomationStore.open(join(root, '.ai/squawk')).create({ name: 'Nightly', enabled: true, kind: 'schedule', schedule: { type: 'daily', hour: 4, minute: 0 }, task: { prompt: 'x' } }, 'nightly');
           await vi.advanceTimersByTimeAsync(WORKSPACE_TIMER_CAP_MS);
           expect(coordinator.ids()).toEqual(['p']);
           await vi.advanceTimersByTimeAsync(Date.parse('2026-09-14T04:00:00Z') - Date.now());

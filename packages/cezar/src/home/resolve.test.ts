@@ -36,7 +36,7 @@ const cases = [
     serverLock: '/home/operator/.cezar/server.install.lock', namedServerLock: '/home/operator/.cezar/server-instances/example-com.install.lock',
     bareSkills: '/home/operator/.cache/cez/skills/team__skills', skillFiles: '/home/operator/.cache/cez/skill-files/team__skills',
   } },
-  { name: 'override', env: { CEZ_HOME: '/srv/cockpit' }, expected: {
+  { name: 'override', env: { HSQ_HOME: '/srv/cockpit' }, expected: {
     root: '/srv/cockpit', workspaceConfig: '/srv/cockpit/config.json',
     workspaceUiState: '/srv/cockpit/ui-state.json', agentAccounts: '/srv/cockpit/agent-accounts.json',
     remoteSettings: '/srv/cockpit/remote-settings', serverInstances: '/srv/cockpit/server-instances',
@@ -75,7 +75,7 @@ describe('legacy Home layout (the migration source)', () => {
 
   it('reads only HOME_LOCATING_ENV from the supplied env object', () => {
     const read: string[] = [];
-    const env = new Proxy({ CEZ_HOME: '/srv/cockpit' }, { get(target, key) {
+    const env = new Proxy({ HSQ_HOME: '/srv/cockpit' }, { get(target, key) {
       read.push(String(key));
       if (!HOME_LOCATING_ENV.includes(String(key))) throw new Error(`Unexpected env read: ${String(key)}`);
       return Reflect.get(target, key);
@@ -85,15 +85,15 @@ describe('legacy Home layout (the migration source)', () => {
   });
 
   it.each(['relative/home', '  ', "/srv/operator's home"])(
-    'keeps env-object root semantics for CEZ_HOME=%s', CEZ_HOME => {
-      const env = { CEZ_HOME, HOME: '/ignored', HSQ_HOME: '/ignored', XDG_CACHE_HOME: '/ignored' };
-      const root = CEZ_HOME;
+    'keeps env-object root semantics for HSQ_HOME=%s', HSQ_HOME => {
+      const env = { HSQ_HOME, HOME: '/ignored', XDG_CACHE_HOME: '/ignored' };
+      const root = HSQ_HOME;
       expect(resolveHome({ purpose: 'cli', env, layout: 'legacy' }).root.replaceAll('\\', '/')).toBe(root); // test-home-read: pure resolution; result only compared or used by read-only helpers
       expect(resolveHome({ purpose: 'cli', env, layout: 'legacy' }).cache.replaceAll('\\', '/')).toBe('/home/operator/.cache/cez'); // test-home-read: pure resolution; result only compared or used by read-only helpers
     });
 
-  it.each([undefined, ''])('uses the default ~/.cezar as the source only when neither home is set (CEZ_HOME=%s)', CEZ_HOME => {
-    const root = resolveHome({ purpose: 'cli', env: { CEZ_HOME, HOME: '/ignored', XDG_CACHE_HOME: '/ignored' }, layout: 'legacy' }).root; // test-home-read: pure resolution; result only compared or used by read-only helpers
+  it.each([undefined, ''])('uses the default ~/.cezar as the source only when neither home is set (HSQ_HOME=%s)', HSQ_HOME => {
+    const root = resolveHome({ purpose: 'cli', env: { HSQ_HOME, HOME: '/ignored', XDG_CACHE_HOME: '/ignored' }, layout: 'legacy' }).root; // test-home-read: pure resolution; result only compared or used by read-only helpers
     expect(root.replaceAll('\\', '/')).toBe('/home/operator/.cezar');
   });
 
@@ -104,8 +104,8 @@ describe('legacy Home layout (the migration source)', () => {
     expect(resolveHome({ purpose: 'cli', env, layout: 'legacy' }).root.replaceAll('\\', '/')).toBe('/srv/scratch'); // test-home-read: pure resolution; result only compared or used by read-only helpers
   });
 
-  it('keeps agent home and tilde paths independent of CEZ_HOME', () => {
-    expect(slashPaths({ ...agentHomePaths({ CEZ_HOME: '/srv/cockpit' }) })).toEqual({
+  it('keeps agent home and tilde paths independent of HSQ_HOME', () => {
+    expect(slashPaths({ ...agentHomePaths({ HSQ_HOME: '/srv/cockpit' }) })).toEqual({
       claude: '/home/operator/.claude', codex: '/home/operator/.codex', opencodeConfig: '/home/operator/.config/opencode',
       pi: '/home/operator/.pi/agent', omp: '/home/operator/.omp/agent',
     });

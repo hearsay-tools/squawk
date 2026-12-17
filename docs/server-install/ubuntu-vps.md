@@ -8,8 +8,7 @@ Host the Squawk cockpit on a bare Ubuntu/Debian server, reachable over the
 internet, behind a login and (optionally) HTTPS.
 
 **How it's wired:** Squawk itself stays **loopback-bound** (`127.0.0.1:4321`,
-`HSQ_REMOTE=1` or `CEZ_REMOTE=1`). Either flag enables remote mode, even if the
-other is `0`. **nginx** is the only public surface — it terminates TLS,
+`HSQ_REMOTE=1`). **nginx** is the only public surface — it terminates TLS,
 requires HTTP Basic Auth for the cockpit and proxies to Squawk. A systemd
 service keeps Squawk running and restarts it on boot.
 
@@ -272,7 +271,7 @@ until migration. New installs use `hearsay-squawk[-<slug>].service`, the nginx s
 Uninstall and deploy act on the names an install recorded, so an install made
 before v0.18.0 keeps working.
 
-`hsq server-migrate [--dry-run]` moves every
+`npx -p @hearsay-tools/squawk@0.19.0 hsq server-migrate [--dry-run]` moves every
 install recorded in one home as one group: it stops them all, stages the new
 home, copies each unit and starts it on the same port. For an install that owns
 its nginx site, it copies the site file with only its name and
@@ -286,7 +285,7 @@ every instance passes. Any failure stops the group, restores the old units and
 sites and renames the new home's `install.json` to `install.json.failed`, so the
 next run starts again from the untouched legacy home. A unit or site that cannot
 be restored leaves its instance stopped and the rollback journal in place: fix
-the reported error and re-run `hsq server-migrate`. A restored service that fails
+the reported error and re-run `npx -p @hearsay-tools/squawk@0.19.0 hsq server-migrate`. A restored service that fails
 its start check is reported as a warning. After success, old unit
 files stay as `*.migrated`. `--dry-run` prints that plan and changes nothing,
 not even the legacy home: the stop, every unit, site, file and `Environment=`
@@ -294,11 +293,7 @@ line it would change (it shows only the legacy source `CEZ_HOME` value and
 redacts other environment values), each health check, the group, the pending
 marker and the rollback. See [migration and rollback](../migration.md#installed-servers).
 
-Until `server-migrate` succeeds, the server and every other command keep using
-the old home `~/.cezar` (or `CEZ_HOME`) and print one notice to run
-`hsq server-migrate`. They never migrate a home that records a server install with group migration support.
-Both Ubuntu and macOS + ngrok installs have that support; a local install keeps its boot
-migration.
+Complete migration before upgrading. The new cockpit refuses unmoved homes.
 
 ---
 

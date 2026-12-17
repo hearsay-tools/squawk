@@ -16,8 +16,8 @@ const BUDGET_MS = 50;
 const root = mkdtempSync(join(process.platform === 'win32' ? tmpdir() : '/tmp', 'cez-facts-health-'));
 // The experiment has no external peers, credentials, background updater, or real home.
 for (const key of Object.keys(process.env)) if (/^(CEZ|HSQ)_/.test(key)) delete process.env[key];
-process.env.HSQ_HOME = process.env.CEZ_HOME = join(root, 'home');
-process.env.HSQ_DRY_RUN = process.env.CEZ_DRY_RUN = '1';
+process.env.HSQ_HOME = join(root, 'home');
+process.env.HSQ_DRY_RUN = '1';
 const runtime = { url: new URL('../dist/', import.meta.url), ext: 'js' };
 const timedOpen = await prepareOpenTiming(runtime);
 let openTiming;

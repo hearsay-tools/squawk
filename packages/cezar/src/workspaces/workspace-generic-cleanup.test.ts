@@ -46,7 +46,7 @@ describe('owned resources bypass generic cleanup', { timeout: WORKSPACE_TEST_TIM
     expect(await removeOwnedWorkspace(root, workspace)).toMatchObject({ remaining: ['branch'] }); await rm(lock);
     const collidingId = workspace.ownerRunId.slice(0, 8) + randomUUID().slice(8);
     await expect(createWorktree(root, collidingId, first)).rejects.toThrow();
-    expect(existsSync(join(root, '.ai/cezar/worktrees', collidingId))).toBe(false);
+    expect(existsSync(join(root, '.ai/squawk/worktrees', collidingId))).toBe(false);
   });
 
   it('does not infer permission from a symlinked receipt directory', async () => {

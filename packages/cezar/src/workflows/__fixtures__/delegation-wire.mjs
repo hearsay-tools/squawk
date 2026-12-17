@@ -16,7 +16,7 @@ export function publishJson(path, value) {
 const NO_WAIT_NUDGE = 'Your turn ended without a wait or done.';
 
 export function runWire(control) {
-  const id = process.env.CEZ_TASK_ID;
+  const id = process.env.HSQ_TASK_ID;
   const codex = process.argv.includes('app-server');
   const emit = value => process.stdout.write(JSON.stringify(value) + '\n');
   const threadId = id;

@@ -130,7 +130,7 @@ function agentClient(url: string) {
 it('navigates the page the pane streams, and cannot close the browser', async () => {
   let phase = 'launch'
   onTestFailed(() => console.error(`preview-agent-cdp: failed in phase "${phase}"`))
-  vi.stubEnv('CEZ_PREVIEW', '1')
+  vi.stubEnv('HSQ_PREVIEW', '1')
   const dataDir = mkdtempSync(join(tmpdir(), 'cez-agent-cdp-'))
   cleanups.push(() => rmSync(dataDir, { recursive: true, force: true }))
   const homeDir = join(dataDir, 'home')
@@ -157,7 +157,7 @@ it('navigates the page the pane streams, and cannot close the browser', async ()
   }
   const ctx: RunContext = { runId: 'run-1', title: 'Agent drives', worktreePath: dataDir, dataDir, store: store as unknown as RunContext['store'] }
   // Whether the resolved Chromium can use its sandbox depends on the host (live-preview.e2e.ts).
-  const env = { ...process.env, CEZ_PREVIEW_NO_SANDBOX: '1' }
+  const env = { ...process.env, HSQ_PREVIEW_NO_SANDBOX: '1' }
   const host = new PreviewHost({ home: Home.sandbox(homeDir), env })
   // Release waits until the browser and its helpers are gone, so none writes the removed profile.
   cleanups.push(async () => { await host.release('run-1', { deleteProfile: true }); await host.close() })

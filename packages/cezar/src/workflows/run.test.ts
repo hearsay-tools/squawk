@@ -43,11 +43,11 @@ describe('appendTurnText', () => {
     'preserves a marker boundary before later commentary',
     () => {
       const turnText = appendTurnText(
-        'Issue claimed.\n\nCEZ:PR=635\nCEZ:TITLE=linking per-project limits',
+        'Issue claimed.\n\nHSQ:PR=635\nHSQ:TITLE=linking per-project limits',
         'The verification gate confirms the defect.',
       );
 
-      expect(turnText).toContain('CEZ:TITLE=linking per-project limits\nThe verification');
+      expect(turnText).toContain('HSQ:TITLE=linking per-project limits\nThe verification');
       expect(turnText).not.toContain('limitsThe');
       expect(parseTaskMarkers(turnText).title).toBe('linking per-project limits');
     },
@@ -67,7 +67,7 @@ describe('RunManager directional usage accounting', () => {
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-usage-accounting-'));
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot, { home: testHome(),
       semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 } }),
     });
@@ -162,14 +162,14 @@ describe('RunManager directional usage accounting', () => {
     const persistedAtSink: Array<{ type: string; persisted: StepState | undefined }> = [];
     store.lifecycle.subscribe({ 'run.event': ({ runId, event }) => {
       if (event.type !== 'turn.started' && event.type !== 'turn.completed') return;
-      const persisted = RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true }).getRun(runId)?.steps[0];
+      const persisted = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true }).getRun(runId)?.steps[0];
       persistedAtSink.push({ type: event.type, persisted });
     } });
     runnerHook.runner = {
       backend: 'claude', specSupport: CLAUDE_SPEC_SUPPORT, systemPromptOnResume: 'resent',
       run: async () => ({ text: '', toolCalls: [], tokensUsed: 0 }), interrupt: async () => undefined,
       startSession: (_spec, _onEvent, options) => {
-        const persisted = RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true }).getRun(record.id)?.steps[0];
+        const persisted = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true }).getRun(record.id)?.steps[0];
         expect(persisted).toMatchObject({ usageInvocationsStarted: 1 });
         options?.onUiEvent?.({ type: 'turn.started', turnId: 'turn_1' });
         options?.onUiEvent?.({ type: 'turn.completed', turnId: 'turn_1', stopReason: 'end_turn', usage: { input: 8, output: 2, total: 10 } });
@@ -214,13 +214,13 @@ describe('RunManager directional usage accounting', () => {
 });
 
 describe('TurnBookkeeper.recordTurnEnd', () => {
-  const savedAutoname = process.env.CEZ_AUTONAME;
+  const savedAutoname = process.env.HSQ_AUTONAME;
   beforeAll(() => {
-    process.env.CEZ_AUTONAME = '0';
+    process.env.HSQ_AUTONAME = '0';
   });
   afterAll(() => {
-    if (savedAutoname === undefined) delete process.env.CEZ_AUTONAME;
-    else process.env.CEZ_AUTONAME = savedAutoname;
+    if (savedAutoname === undefined) delete process.env.HSQ_AUTONAME;
+    else process.env.HSQ_AUTONAME = savedAutoname;
   });
   let repoRoot: string;
   let store: RunStore;
@@ -234,8 +234,8 @@ describe('TurnBookkeeper.recordTurnEnd', () => {
     writeFileSync(join(repoRoot, 'a.txt'), 'one\ntwo\nthree\n');
     await run('git', ['add', '-A'], { cwd: repoRoot });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
-    bookkeeper = new TurnBookkeeper({ createRunner: noRunners, home: testHome(), store, repoRoot, dataDir: join(repoRoot, '.ai/cezar'),
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
+    bookkeeper = new TurnBookkeeper({ createRunner: noRunners, home: testHome(), store, repoRoot, dataDir: join(repoRoot, '.ai/squawk'),
       work: new TrackedWork(), semaphore: new WorkspaceSemaphore({ home: testHome() }), disposed: () => false,
     }, unused<ConstructorParameters<typeof TurnBookkeeper>[1]>('TurnBookkeeper.host', { isDisposedDelegatedRun: () => false }), new RunMemory());
   });
@@ -332,11 +332,11 @@ describe('TurnBookkeeper.recordTurnEnd', () => {
     await expect(bookkeeper.recordTurnEnd('nope', TURN_TEXT)).resolves.toBeUndefined();
   });
 
-  it('applies in-band CEZ markers from the turn text (spec 2026-07-18-task-ref-markers)', async () => {
+  it('applies in-band HSQ markers from the turn text (spec 2026-07-18-task-ref-markers)', async () => {
     const record = store.createRun({ title: 't', workflow: 'w', task: 'implement comment threads', steps: [] });
     await bookkeeper.recordTurnEnd(
       record.id,
-      'Progress so far.\nCEZ:PR=500\nCEZ:ISSUE=433\nCEZ:TITLE=implementing comment threads\nMore to come.',
+      'Progress so far.\nHSQ:PR=500\nHSQ:ISSUE=433\nHSQ:TITLE=implementing comment threads\nMore to come.',
     );
     const after = store.getRun(record.id);
     expect(after?.prNumber).toBe(500);
@@ -350,16 +350,16 @@ describe('TurnBookkeeper.recordTurnEnd', () => {
   it('a marker title never overwrites a user rename — but the numbers still land', async () => {
     const record = store.createRun({ title: 't', workflow: 'w', task: 'task', steps: [] });
     store.updateRun(record.id, { title: 'My name', titleSummary: 'My name', titleOrigin: 'user' });
-    await bookkeeper.recordTurnEnd(record.id, 'CEZ:PR=500\nCEZ:TITLE=implementing comment threads');
+    await bookkeeper.recordTurnEnd(record.id, 'HSQ:PR=500\nHSQ:TITLE=implementing comment threads');
     const after = store.getRun(record.id);
     expect(after?.titleSummary).toBe('My name');
     expect(after?.titleOrigin).toBe('user');
     expect(after?.prNumber).toBe(500);
   });
 
-  it('a junk CEZ:TITLE never blanks the title', async () => {
+  it('a junk HSQ:TITLE never blanks the title', async () => {
     const record = store.createRun({ title: 't', workflow: 'w', task: 'task', steps: [] });
-    await bookkeeper.recordTurnEnd(record.id, 'CEZ:PR=500\nCEZ:TITLE=...');
+    await bookkeeper.recordTurnEnd(record.id, 'HSQ:PR=500\nHSQ:TITLE=...');
     const after = store.getRun(record.id);
     expect(after?.titleSummary).toBeUndefined();
     expect(after?.titleOrigin).toBeUndefined();
@@ -368,7 +368,7 @@ describe('TurnBookkeeper.recordTurnEnd', () => {
 
   it('prose that merely mentions a marker changes nothing', async () => {
     const record = store.createRun({ title: 't', workflow: 'w', task: 'task', steps: [] });
-    await bookkeeper.recordTurnEnd(record.id, 'I will emit CEZ:PR=442 once the PR exists.');
+    await bookkeeper.recordTurnEnd(record.id, 'I will emit HSQ:PR=442 once the PR exists.');
     const after = store.getRun(record.id);
     expect(after?.markerRefs).toBeUndefined();
     expect(after?.prNumber).toBeUndefined();
@@ -377,14 +377,14 @@ describe('TurnBookkeeper.recordTurnEnd', () => {
 });
 
 describe('RunSettlement.settleSuccess — optional review gate', () => {
-  const savedGate = process.env.CEZ_REVIEW_GATE;
-  const savedAutoname = process.env.CEZ_AUTONAME;
+  const savedGate = process.env.HSQ_REVIEW_GATE;
+  const savedAutoname = process.env.HSQ_AUTONAME;
   let repoRoot: string;
   let store: RunStore;
   let manager: RunManager;
 
   beforeAll(async () => {
-    process.env.CEZ_AUTONAME = '0';
+    process.env.HSQ_AUTONAME = '0';
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-reviewgate-'));
     await run('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
     await run('git', ['config', 'gc.auto', '0'], { cwd: repoRoot });
@@ -392,7 +392,7 @@ describe('RunSettlement.settleSuccess — optional review gate', () => {
     writeFileSync(join(repoRoot, 'a.txt'), 'one\ntwo\nthree\n');
     await run('git', ['add', '-A'], { cwd: repoRoot });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot);
   });
 
@@ -400,16 +400,16 @@ describe('RunSettlement.settleSuccess — optional review gate', () => {
     await drainFixtureManagers(repoRoot);
     store.persistence.flush();
     rmSync(repoRoot, { recursive: true, force: true });
-    if (savedGate === undefined) delete process.env.CEZ_REVIEW_GATE;
-    else process.env.CEZ_REVIEW_GATE = savedGate;
-    if (savedAutoname === undefined) delete process.env.CEZ_AUTONAME;
-    else process.env.CEZ_AUTONAME = savedAutoname;
+    if (savedGate === undefined) delete process.env.HSQ_REVIEW_GATE;
+    else process.env.HSQ_REVIEW_GATE = savedGate;
+    if (savedAutoname === undefined) delete process.env.HSQ_AUTONAME;
+    else process.env.HSQ_AUTONAME = savedAutoname;
   });
 
   afterEach(() => {
-    delete process.env.CEZ_REVIEW_GATE;
+    delete process.env.HSQ_REVIEW_GATE;
     // Reset the config file each test so config.reviewGate never leaks across cases.
-    rmSync(join(repoRoot, '.ai/cezar', 'config.json'), { force: true });
+    rmSync(join(repoRoot, '.ai/squawk', 'config.json'), { force: true });
   });
 
   /** A fresh run + worktree holding a real diff (edit + new file) vs main. */
@@ -447,21 +447,21 @@ describe('RunSettlement.settleSuccess — optional review gate', () => {
   });
 
   it('gate on (env) + non-autonomous + changes → review', async () => {
-    process.env.CEZ_REVIEW_GATE = '1';
+    process.env.HSQ_REVIEW_GATE = '1';
     const record = await changedRun();
     await settle(record.id);
     expect(store.getRun(record.id)?.status).toBe('review');
   });
 
   it('gate on + autonomous + changes → done (autonomous wins — the #489 fix)', async () => {
-    process.env.CEZ_REVIEW_GATE = '1';
+    process.env.HSQ_REVIEW_GATE = '1';
     const record = await changedRun(true);
     await settle(record.id);
     expect(store.getRun(record.id)?.status).toBe('done');
   });
 
   it('gate on + no changes → done (the diff check stays first)', async () => {
-    process.env.CEZ_REVIEW_GATE = '1';
+    process.env.HSQ_REVIEW_GATE = '1';
     const record = await cleanRun();
     await settle(record.id);
     expect(store.getRun(record.id)?.status).toBe('done');
@@ -476,15 +476,15 @@ describe('a chain of 2 selected skills runs BOTH steps, in order (#410)', () => 
 
   beforeAll(async () => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-410-'));
-    savedEnv.CEZ_DRY_RUN = process.env.CEZ_DRY_RUN;
-    process.env.CEZ_DRY_RUN = '1';
+    savedEnv.HSQ_DRY_RUN = process.env.HSQ_DRY_RUN;
+    process.env.HSQ_DRY_RUN = '1';
     await run('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
     await run('git', ['config', 'gc.auto', '0'], { cwd: repoRoot });
     await run('git', ['config', 'maintenance.auto', 'false'], { cwd: repoRoot });
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await run('git', ['add', '-A'], { cwd: repoRoot });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot, { skillCatalog: fixedSkillCatalog(['om-auto-review-pr', 'om-auto-verify-pr-ui'].map(id => ({ id, name: id, scope: 'repo' }))) });
   });
 
@@ -556,15 +556,15 @@ describe('a single agent step plus a check step gets NO chain note (#410)', () =
 
   beforeAll(async () => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-410-single-'));
-    savedEnv.CEZ_DRY_RUN = process.env.CEZ_DRY_RUN;
-    process.env.CEZ_DRY_RUN = '1';
+    savedEnv.HSQ_DRY_RUN = process.env.HSQ_DRY_RUN;
+    process.env.HSQ_DRY_RUN = '1';
     await run('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
     await run('git', ['config', 'gc.auto', '0'], { cwd: repoRoot });
     await run('git', ['config', 'maintenance.auto', 'false'], { cwd: repoRoot });
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await run('git', ['add', '-A'], { cwd: repoRoot });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot, { skillCatalog: fixedSkillCatalog(['project-conventions'].map(id => ({ id, name: id, scope: 'repo' }))) });
   });
 
@@ -614,8 +614,8 @@ describe('RunManager waiting recovery', () => {
   const fixture = setupMonitoringFixture();
   const { SINGLE_STEP, waitFor } = fixture;
   it('does not Continue or Finish an inactive wait without durable idle-close proof', async () => {
-    process.env.CEZ_DRY_RUN = '0';
-    process.env.CEZ_CODEX_BIN = join(import.meta.dirname, '../runners/codex/__fixtures__/mock-codex-app-server.mjs');
+    process.env.HSQ_DRY_RUN = '0';
+    process.env.HSQ_CODEX_BIN = join(import.meta.dirname, '../runners/codex/__fixtures__/mock-codex-app-server.mjs');
     const record = fixture.manager.startRun(SINGLE_STEP, { task: 'plain markerless turn', runner: 'codex', worktree: false });
     fixture.currentId = record.id;
     await waitFor(record.id, candidate => candidate?.status === 'waiting');
@@ -629,8 +629,8 @@ describe('RunManager waiting recovery', () => {
   }, 30_000);
 
   it('does not answer an inactive pending ask while its disposed session process is still registered', async () => {
-    process.env.CEZ_DRY_RUN = '0';
-    process.env.CEZ_CODEX_BIN = join(import.meta.dirname, '../runners/codex/__fixtures__/mock-codex-app-server.mjs');
+    process.env.HSQ_DRY_RUN = '0';
+    process.env.HSQ_CODEX_BIN = join(import.meta.dirname, '../runners/codex/__fixtures__/mock-codex-app-server.mjs');
     const record = fixture.manager.startRun(SINGLE_STEP, { task: 'plain markerless turn', runner: 'codex', worktree: false });
     fixture.currentId = record.id;
     await waitFor(record.id, candidate => candidate?.status === 'waiting');
@@ -799,7 +799,7 @@ describe('RunManager workflow remainder opening', () => {
     });
     fixture.currentId = record.id;
     fixture.store.updateStep(record.id, 'preflight', { status: STEP_STATUS.done, iterations: 1 });
-    const imageDir = join(fixture.repoRoot, '.ai/cezar/runs', `${record.id}-images`);
+    const imageDir = join(fixture.repoRoot, '.ai/squawk/runs', `${record.id}-images`);
     mkdirSync(imageDir, { recursive: true });
     writeFileSync(join(imageDir, 'pasted-1.png'), Buffer.from('aW1hZ2U=', 'base64'));
     fixture.store.updateStep(record.id, 'task', { status: STEP_STATUS.pending });
@@ -820,13 +820,13 @@ describe('AttachmentWriter.persistAttachment without a session (#472)', () => {
 
   const persist = (id: string, prefix?: string) =>
     attachments.persistAttachment(id, 'image/png', PNG, prefix);
-  const imagesDir = (id: string) => join(repoRoot, '.ai/cezar', 'runs', `${id}-images`);
+  const imagesDir = (id: string) => join(repoRoot, '.ai/squawk', 'runs', `${id}-images`);
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-persist-'));
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     memory = new RunMemory();
-    attachments = new AttachmentWriter({ createRunner: noRunners, home: testHome(), store, repoRoot, dataDir: join(repoRoot, '.ai/cezar'),
+    attachments = new AttachmentWriter({ createRunner: noRunners, home: testHome(), store, repoRoot, dataDir: join(repoRoot, '.ai/squawk'),
       work: new TrackedWork(), semaphore: new WorkspaceSemaphore({ home: testHome() }), disposed: () => false,
     }, unused('AttachmentWriter.host'), memory);
   });
@@ -900,7 +900,7 @@ describe('RunManager queued-stack mutators (#472)', () => {
     store.updateRun(record.id, { title: 't' });
     return store.getRun(record.id)!;
   };
-  const imagesDir = (id: string) => join(repoRoot, '.ai/cezar', 'runs', `${id}-images`);
+  const imagesDir = (id: string) => join(repoRoot, '.ai/squawk', 'runs', `${id}-images`);
 
   beforeEach(async () => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-stack-'));
@@ -910,7 +910,7 @@ describe('RunManager queued-stack mutators (#472)', () => {
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
     capacity = 0;
     semaphore = new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 }, load: async () => ({ maxParallel: capacity, memoryLimitMb: null }) });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot, { home: testHome(), semaphore });
   });
 
@@ -938,7 +938,7 @@ describe('RunManager queued-stack mutators (#472)', () => {
     manager.enqueueMessage(r.id, [{ type: 'file', mediaType: 'application/pdf', data: 'YQ==' }]);
     expect(store.eventLog.readEvents(r.id).some((e) => e.type === 'note' && String(e.message).includes('could not be saved'))).toBe(true);
     store.persistence.flush();
-    const reopened = RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true });
+    const reopened = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true });
     expect(reopened.getRun(r.id)?.queuedMessages?.[0]?.text).toContain('could not be saved');
   });
 
@@ -1162,7 +1162,7 @@ describe('RunManager queued-stack mutators (#472)', () => {
     const r = seedQueued();
     let accepts = false;
     const delivered: Array<Parameters<RunManager['sendMessage']>[1]> = [];
-    const queuedInput = new QueuedInput({ createRunner: noRunners, home: testHome(), store, repoRoot, dataDir: join(repoRoot, '.ai/cezar'),
+    const queuedInput = new QueuedInput({ createRunner: noRunners, home: testHome(), store, repoRoot, dataDir: join(repoRoot, '.ai/squawk'),
       work: new TrackedWork(), semaphore, disposed: () => false,
     }, unused<ConstructorParameters<typeof QueuedInput>[1]>('QueuedInput.host', {
       startingHas: () => true, activeGet: () => undefined,
@@ -1209,8 +1209,8 @@ describe('QueuedInput.hydrateQueuedInput (#472)', () => {
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-hydrate-'));
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
-    queuedInput = new QueuedInput({ createRunner: noRunners, home: testHome(), store, repoRoot, dataDir: join(repoRoot, '.ai/cezar'),
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
+    queuedInput = new QueuedInput({ createRunner: noRunners, home: testHome(), store, repoRoot, dataDir: join(repoRoot, '.ai/squawk'),
       work: new TrackedWork(), semaphore: new WorkspaceSemaphore({ home: testHome() }), disposed: () => false,
     }, unused('QueuedInput.host'), new RunMemory());
   });
@@ -1258,7 +1258,7 @@ describe('QueuedInput.hydrateQueuedInput (#472)', () => {
 
   it('re-encodes stacked attachments from disk into stackedImages', () => {
     const r = store.createRun({ title: 't', workflow: 'w', task: 'look at this', steps: [] });
-    const dir = join(repoRoot, '.ai/cezar', 'runs', `${r.id}-images`);
+    const dir = join(repoRoot, '.ai/squawk', 'runs', `${r.id}-images`);
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'pasted-1.png'), 'the-bytes');
     stack(r.id, { text: 'see the mock', images: [`/api/v1/runs/${r.id}/images/pasted-1.png`] });
@@ -1273,7 +1273,7 @@ describe('QueuedInput.hydrateQueuedInput (#472)', () => {
 
   it.each(['pasted-1.png', 'pasted-1.pdf'])('excludes outside symlinks from restart hydration: %s', (name) => {
     const r = store.createRun({ title: 't', workflow: 'w', task: 'keep text', steps: [] });
-    const dir = join(repoRoot, '.ai/cezar/runs', `${r.id}-images`);
+    const dir = join(repoRoot, '.ai/squawk/runs', `${r.id}-images`);
     mkdirSync(dir, { recursive: true });
     const outside = join(repoRoot, 'outside');
     writeFileSync(outside, 'outside-secret');
@@ -1287,12 +1287,12 @@ describe('QueuedInput.hydrateQueuedInput (#472)', () => {
 
   it('notes an unreadable document instead of advertising its path on recovery', () => {
     const r = store.createRun({ title: 't', workflow: 'w', task: 'keep text', steps: [] });
-    const dir = join(repoRoot, '.ai/cezar/runs', `${r.id}-images`);
+    const dir = join(repoRoot, '.ai/squawk/runs', `${r.id}-images`);
     mkdirSync(dir, { recursive: true });
     const path = join(dir, 'pasted-1.pdf');
     // A directory is never a document, including for users that bypass file permissions.
     mkdirSync(path);
-    expect(resolveAttachmentPath(join(repoRoot, '.ai/cezar'), r.id, 'pasted-1.pdf')).toBeNull();
+    expect(resolveAttachmentPath(join(repoRoot, '.ai/squawk'), r.id, 'pasted-1.pdf')).toBeNull();
     store.updateRun(r.id, { taskImages: [`/api/v1/runs/${r.id}/images/pasted-1.pdf`] });
     expect(hydrate(r.id, r.task).task).toBe('keep text');
     expect(store.eventLog.readEvents(r.id).some((e) => e.type === 'note' && String(e.message).includes('pasted-1.pdf'))).toBe(true);
@@ -1300,7 +1300,7 @@ describe('QueuedInput.hydrateQueuedInput (#472)', () => {
 
   it('re-encodes initial task images from disk after a queued-run restart (#612)', () => {
     const r = store.createRun({ title: 't', workflow: 'w', task: 'look at this', steps: [] });
-    const dir = join(repoRoot, '.ai/cezar', 'runs', `${r.id}-images`);
+    const dir = join(repoRoot, '.ai/squawk', 'runs', `${r.id}-images`);
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'pasted-1.png'), 'the-task-bytes');
     store.updateRun(r.id, { taskImages: [`/api/v1/runs/${r.id}/images/pasted-1.png`] });
@@ -1325,7 +1325,7 @@ describe('QueuedInput.hydrateQueuedInput (#472)', () => {
    */
   it('never re-encodes a non-image attachment into an image block on restart', () => {
     const r = store.createRun({ title: 't', workflow: 'w', task: 'read the brief', steps: [] });
-    const dir = join(repoRoot, '.ai/cezar', 'runs', `${r.id}-images`);
+    const dir = join(repoRoot, '.ai/squawk', 'runs', `${r.id}-images`);
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'pasted-1.png'), 'the-task-bytes');
     writeFileSync(join(dir, 'pasted-2.pdf'), '%PDF-1.4 the-document-bytes');
@@ -1380,17 +1380,17 @@ describe('queued stacking reaches the backend (#472)', () => {
 
   beforeAll(async () => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-472-e2e-'));
-    savedEnv.CEZ_DRY_RUN = process.env.CEZ_DRY_RUN;
-    process.env.CEZ_DRY_RUN = '1';
+    savedEnv.HSQ_DRY_RUN = process.env.HSQ_DRY_RUN;
+    process.env.HSQ_DRY_RUN = '1';
     await run('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
     await run('git', ['config', 'gc.auto', '0'], { cwd: repoRoot });
     await run('git', ['config', 'maintenance.auto', 'false'], { cwd: repoRoot });
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await run('git', ['add', '-A'], { cwd: repoRoot });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
     semaphore = new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 1 } });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot, { home: testHome(), semaphore });
   });
 
@@ -1458,7 +1458,7 @@ describe('recover() carries the queued stack exactly once (#472)', () => {
     writeFileSync(join(repoRoot, 'base.txt'), 'base');
     await run('git', ['add', 'base.txt'], { cwd: repoRoot });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true });
+    store = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true });
   });
 
   afterEach(async () => {
@@ -1513,33 +1513,33 @@ describe('native Codex requestUserInput parks and resumes the run (#565)', () =>
   let store: RunStore;
   let manager: RunManager;
   let runId: string | undefined;
-  const savedDryRun = process.env.CEZ_DRY_RUN;
-  const savedCodexBin = process.env.CEZ_CODEX_BIN;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
+  const savedCodexBin = process.env.HSQ_CODEX_BIN;
   const workflow: WorkflowDef = {
     name: 'quick-task', source: 'built-in', steps: [{ id: 'task', name: 'Task', prompt: '{{task}}' }],
   };
 
   beforeEach(async () => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-565-'));
-    delete process.env.CEZ_DRY_RUN;
+    delete process.env.HSQ_DRY_RUN;
     // Resolved from this file, not the cwd: the fixture is a sibling of the source under test,
     // so the path holds wherever vitest is invoked from and survives the tree moving.
-    process.env.CEZ_CODEX_BIN = join(import.meta.dirname, '../runners/codex/__fixtures__/mock-codex-app-server.mjs');
+    process.env.HSQ_CODEX_BIN = join(import.meta.dirname, '../runners/codex/__fixtures__/mock-codex-app-server.mjs');
     await run('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
     await run('git', ['config', 'gc.auto', '0'], { cwd: repoRoot });
     await run('git', ['config', 'maintenance.auto', 'false'], { cwd: repoRoot });
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await run('git', ['add', '-A'], { cwd: repoRoot });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot);
   });
 
   afterEach(async () => {
     await drainFixtureManagers(repoRoot);
     if (runId) manager.cancel(runId);
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN; else process.env.CEZ_DRY_RUN = savedDryRun;
-    if (savedCodexBin === undefined) delete process.env.CEZ_CODEX_BIN; else process.env.CEZ_CODEX_BIN = savedCodexBin;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN; else process.env.HSQ_DRY_RUN = savedDryRun;
+    if (savedCodexBin === undefined) delete process.env.HSQ_CODEX_BIN; else process.env.HSQ_CODEX_BIN = savedCodexBin;
     store.persistence.flush();
     rmSync(repoRoot, { recursive: true, force: true });
   });
@@ -1552,7 +1552,7 @@ describe('native Codex requestUserInput parks and resumes the run (#565)', () =>
     });
     runId = record.id;
     await waitFor(() => store.getRun(record.id)?.status === 'waiting');
-    const eventsPath = join(repoRoot, '.ai/cezar/runs', `${record.id}.ndjson`);
+    const eventsPath = join(repoRoot, '.ai/squawk/runs', `${record.id}.ndjson`);
     expect(readFileSync(eventsPath, 'utf8')).toContain('"type":"ask.requested"');
     expect(manager.sendMessage(record.id, [{ type: 'text', text: 'Library: Vitest' }])).toBe(false);
     expect(manager.answerPendingQuestion(record.id, { text: 'Library: Vitest', source: 'user' })).toMatchObject({ ok: true, state: 'delivered' });

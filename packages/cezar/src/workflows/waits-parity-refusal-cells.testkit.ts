@@ -67,7 +67,7 @@ export function refusalCells(runners: string[], it: typeof registerTest = regist
         expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'note' && String(event.message).startsWith(COMPLETION_NUDGE_NOTE)))
           .toEqual([expect.objectContaining({ message: `${COMPLETION_NUDGE_NOTE} (${wakes + 1}/${MAX_AUTO_CONTINUES}): ${settledWorker ? 'workers_uncollected' : 'workers_outstanding'}` })]);
         // The turn end writes nothing to the handoff file (hearsay-tools/cezarion#1809).
-        expect(readFileSync(handoffPath(join(root, '.ai/cezar'), p.id), 'utf8')).not.toMatch(/turn complete|status=/);
+        expect(readFileSync(handoffPath(join(root, '.ai/squawk'), p.id), 'utf8')).not.toMatch(/turn complete|status=/);
         // The nudge turn's own end follows the ordinary rule; the run still finishes nothing.
         await until(() => store.getRun(p.id)?.status === 'waiting');
         expect(waitOf(store.getRun(p.id))).toBeUndefined();
@@ -173,7 +173,7 @@ export function refusalCells(runners: string[], it: typeof registerTest = regist
     it(`${runner} R13 open sent requests refuse done, park without a wait deadline, and a reply wakes the root`, async () => {
       // The reply's squawk_done is refused by the tool again; a second refusal while requests are
       // outstanding is a done its turn end takes to the second step (recordRequestRefusal).
-      process.env.CEZ_MOCK_COMPLETION_REPLY = `${toolCall('squawk_done', {})} ${thenSay('Still done.')}`;
+      process.env.HSQ_MOCK_COMPLETION_REPLY = `${toolCall('squawk_done', {})} ${thenSay('Still done.')}`;
       const p = await parentOn(runner);
       const peer = await parentOn(runner);
       const request = await blockedDone(p.id, () => seedCompletionRequest(p.id, peer.id));
@@ -200,7 +200,7 @@ export function refusalCells(runners: string[], it: typeof registerTest = regist
 
     it(`${runner} R17 incoming requests refuse once then complete and settle the requester obligation`, async () => {
       // The reply's squawk_done is accepted: an incoming request refuses a done once per cycle.
-      process.env.CEZ_MOCK_COMPLETION_REPLY = `${toolCall('squawk_done', {})} ${thenSay('Finish without replying.')}`;
+      process.env.HSQ_MOCK_COMPLETION_REPLY = `${toolCall('squawk_done', {})} ${thenSay('Finish without replying.')}`;
       const p = await parentOn(runner);
       const peer = await parentOn(runner);
       const request = await blockedDone(p.id, () => seedCompletionRequest(peer.id, p.id));

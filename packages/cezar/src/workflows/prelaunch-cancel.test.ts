@@ -64,7 +64,7 @@ describe('Stop during CI-tool prelaunch setup (#493)', { timeout: 30_000 }, () =
 
   function project(semaphore: WorkspaceSemaphore) {
     const root = mkdtempSync(join(tmpdir(), 'cez-prelaunch-cancel-'));
-    const store = RunStore.open(join(root, '.ai/cezar'));
+    const store = RunStore.open(join(root, '.ai/squawk'));
     const manager = createFixtureManager(store, root, { home: testHome(), semaphore });
     const result = { root, store, manager, semaphore };
     projects.push(result);
@@ -91,8 +91,8 @@ describe('Stop during CI-tool prelaunch setup (#493)', { timeout: 30_000 }, () =
   }
 
   beforeEach(async () => {
-    vi.stubEnv('CEZ_DRY_RUN', '1');
-    vi.stubEnv('CEZ_AUTONAME', '0');
+    vi.stubEnv('HSQ_DRY_RUN', '1');
+    vi.stubEnv('HSQ_AUTONAME', '0');
     controller = await CiToolController.start();
     const gate = new Promise<void>(resolve => { releaseSetup = resolve; });
     // Delay only external resource startup; provisioning, scheduling and the

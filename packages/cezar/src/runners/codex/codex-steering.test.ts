@@ -25,7 +25,7 @@ const start = (prompt: string, opts: SessionOptions = {}, env: Record<string, st
   const rpcLog = join(dir, 'rpc.ndjson');
   const events: AgentEvent[] = [];
   const session = new CodexAppServerRunner({ bin: mockBin, timeoutMs: 0 }).startSession(
-    { toolGrant: UNSET_TOOL_GRANT, userPrompt: prompt, cwd: dir, env: { CEZ_MOCK_ARGS_FILE: rpcLog, ...env } }, event => events.push(event), opts);
+    { toolGrant: UNSET_TOOL_GRANT, userPrompt: prompt, cwd: dir, env: { HSQ_MOCK_ARGS_FILE: rpcLog, ...env } }, event => events.push(event), opts);
   const requests = () => readFileSync(rpcLog, 'utf8').trim().split('\n').map(line => JSON.parse(line) as { method?: string; params?: Record<string, unknown> });
   return { session, events, requests };
 };
@@ -112,7 +112,7 @@ describe('codex agent input steering (#505)', () => {
 
   it('counts a turn/start submission as read when its turn completes without a userMessage item', async () => {
     const consumed: string[][] = [];
-    const { session, events } = start('inspect the working tree', { onAgentInputConsumed: ids => consumed.push([...ids]) }, { CEZ_MOCK_CODEX_NO_USER_ITEM: '1' });
+    const { session, events } = start('inspect the working tree', { onAgentInputConsumed: ids => consumed.push([...ids]) }, { HSQ_MOCK_CODEX_NO_USER_ITEM: '1' });
     await waitUntil(() => events.some(e => e.type === 'turn-end'));
     await session.sendAgentMessage([{ type: 'text', text: 'mock:agent-echo idle start' }], ['in-idle']);
     await waitUntil(() => events.filter(e => e.type === 'turn-end').length === 2);
@@ -123,7 +123,7 @@ describe('codex agent input steering (#505)', () => {
 
   it('reports a turn/start submission unread when its turn fails (#505 review)', async () => {
     const consumed: string[][] = [];
-    const { session, events } = start('inspect the working tree', { onAgentInputConsumed: ids => consumed.push([...ids]) }, { CEZ_MOCK_CODEX_NO_USER_ITEM: '1' });
+    const { session, events } = start('inspect the working tree', { onAgentInputConsumed: ids => consumed.push([...ids]) }, { HSQ_MOCK_CODEX_NO_USER_ITEM: '1' });
     await waitUntil(() => events.some(e => e.type === 'turn-end'));
     await session.sendAgentMessage([{ type: 'text', text: 'mock:provider-error after guidance' }], ['in-failed']);
     await waitUntil(() => events.filter(e => e.type === 'turn-end').length === 2);
@@ -133,7 +133,7 @@ describe('codex agent input steering (#505)', () => {
   });
 
   it('rejects a steer whose transport closed unanswered, without retrying it as turn/start (#505 review)', async () => {
-    const { session, events, requests } = start('mock:steer-tool', {}, { CEZ_MOCK_CODEX_EXIT_ON_STEER: '1' });
+    const { session, events, requests } = start('mock:steer-tool', {}, { HSQ_MOCK_CODEX_EXIT_ON_STEER: '1' });
     await waitUntil(() => events.some(e => e.type === 'tool-call'));
     const ack = session.sendAgentMessage([{ type: 'text', text: 'ambiguous' }], ['in-ambiguous']);
     expect(ack).not.toBe(false);
@@ -164,7 +164,7 @@ describe('codex agent input steering (#505)', () => {
   it('credits a turn/start submission whose response arrives after its turn completed (#505 review)', async () => {
     const consumed: string[][] = [];
     const { session, events } = start('inspect the working tree', { onAgentInputConsumed: ids => consumed.push([...ids]) },
-      { CEZ_MOCK_CODEX_NO_USER_ITEM: '1', CEZ_MOCK_CODEX_LATE_START_ACK: '1' });
+      { HSQ_MOCK_CODEX_NO_USER_ITEM: '1', HSQ_MOCK_CODEX_LATE_START_ACK: '1' });
     await waitUntil(() => events.some(e => e.type === 'turn-end'));
     await session.sendAgentMessage([{ type: 'text', text: 'mock:agent-echo idle start' }], ['late-ack']);
     await waitUntil(() => events.filter(e => e.type === 'turn-end').length === 2);

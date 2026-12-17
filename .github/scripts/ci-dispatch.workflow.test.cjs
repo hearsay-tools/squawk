@@ -88,7 +88,7 @@ test('dispatch validates the live release PR and runs the trusted version-stamp 
 });
 
 test('dispatch refuses alias manifests: the new identity has no alias package', () => {
-  // npm refuses the unscoped name `hsq`; the old `cezarion` alias ships as a compatibility package.
+  // npm refuses the unscoped name `hsq`.
   for (const alias of ['alias-cezarion', 'alias-hsq']) {
     assert.equal(classify('classify-pr', { files: [{ filename: `${alias}/package.json` }] }).bump_pr, 'false');
   }

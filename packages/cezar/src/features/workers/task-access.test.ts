@@ -77,7 +77,7 @@ describe('task access', () => {
     });
     it('an explicit choice survives a store reload', () => {
       access(f.parent.id, { allowWorkers: false, allowMessaging: false });
-      const reopened = RunStore.open(join(f.root, '.ai/cezar'), { keepLive: true });
+      const reopened = RunStore.open(join(f.root, '.ai/squawk'), { keepLive: true });
       expect(reopened.getRun(f.parent.id)).toMatchObject({ allowWorkers: false, allowMessaging: false });
       reopened.persistence.flush();
     });

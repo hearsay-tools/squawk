@@ -32,7 +32,7 @@ describe('project reports', () => {
   let root: string, dataDir: string, store: RunStore;
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'cez-reports-'));
-    dataDir = join(root, '.ai/cezar');
+    dataDir = join(root, '.ai/squawk');
     store = RunStore.open(dataDir);
   });
   afterEach(() => { vi.restoreAllMocks(); store.close(); rmSync(root, { recursive: true, force: true }); });
@@ -395,7 +395,7 @@ describe('project reports', () => {
     setRunStatus(store, run.id, RUN_STATUS.done); store.persistence.flush(); store.close();
     const alias = root + '-alias'; symlinkSync(root, alias, 'dir');
     try {
-      dataDir = join(alias, '.ai/cezar'); store = RunStore.open(dataDir);
+      dataDir = join(alias, '.ai/squawk'); store = RunStore.open(dataDir);
       expect((await page()).reports.map(row => row.id)).toEqual([artifact.id]);
       const raw = new DatabaseSync(join(dataDir, 'runs.db'), { readOnly: true });
       try { expect(raw.prepare('SELECT value FROM meta WHERE key = ?').get(ARTIFACTS_BACKFILL_KEY)).toBeTruthy(); }
@@ -408,7 +408,7 @@ describe('project reports', () => {
       expect(await readArtifact(artifactDirectory(dataDir, run.id), run.id, artifact.id)).toBeNull();
       rmSync(runs); renameSync(saved, runs);
       expect((await page()).reports.map(row => row.id)).toEqual([artifact.id]);
-    } finally { store.close(); rmSync(alias); dataDir = join(root, '.ai/cezar'); store = RunStore.open(dataDir); }
+    } finally { store.close(); rmSync(alias); dataDir = join(root, '.ai/squawk'); store = RunStore.open(dataDir); }
   });
 
   it('keeps an indeterminate row reachable and all cursor pages complete before and after recovery', async () => {

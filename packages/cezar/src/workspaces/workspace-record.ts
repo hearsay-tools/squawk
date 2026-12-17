@@ -1,5 +1,5 @@
 /** The owned-workspace record: receipt and cleanup checkpoint schemas, identity files and the intent check, on top of the Git layer. */
-import { projectPaths } from '../project-paths.ts';
+import { projectPaths, runDataDir } from '../project-paths.ts';
 import { cachedRecord, receiptCache, receiptSchema, RECEIPT_CAP, type Receipt } from './receipt-cache.ts';
 import { identityFileStore } from './identity-file-store.ts';
 import { entryExists as exists } from './entry-exists.ts';
@@ -21,7 +21,7 @@ export async function replaceIdentityFile(path: string, content: string, assertC
 export async function validateIntent(repoRoot: string, value: OwnedWorkerWorkspace): Promise<OwnedWorkerWorkspace> {
   const workspace = ownedWorkspaceSchema.parse(value);
   const root = await realpath(repoRoot);
-  if (!projectPaths(root).reads.some(directory => workspace.path === join(directory, 'worktrees', workspace.ownerRunId)) || workspace.branch !== branchFor(workspace.ownerRunId)) {
+  if (workspace.path !== join(runDataDir(projectPaths(root).write, workspace.ownerRunId), 'worktrees', workspace.ownerRunId) || workspace.branch !== branchFor(workspace.ownerRunId)) {
     throw new Error('Owned workspace identity does not match the managed resource');
   }
   // Do not let a symlinked managed-path prefix redirect creation into another tree.

@@ -136,17 +136,17 @@ describe('ompTools', () => {
   });
 
   it('squawkTools admits the preview tools by default, as the extension registers them, and drops them when Preview is off', () => {
-    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: { CEZ_AUTOMATIONS: '0' } }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_preview_serve', 'squawk_preview_stop']);
-    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: { HSQ_PREVIEW: '0', CEZ_PREVIEW: '1', CEZ_AUTOMATIONS: '0' } }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action']);
-    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: { CEZ_PREVIEW: '1', CEZ_AUTOMATIONS: '0' } }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_preview_serve', 'squawk_preview_stop']);
-    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: { CEZ_PREVIEW: '0' } }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
-    expect(ompTools(explicitToolGrant(['Read']), { env: { CEZ_PREVIEW: '1' } }).tools).toEqual(['read']);
+    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: { HSQ_AUTOMATIONS: '0' } }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_preview_serve', 'squawk_preview_stop']);
+    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: { HSQ_PREVIEW: '0', HSQ_AUTOMATIONS: '0' } }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action']);
+    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: { HSQ_PREVIEW: '1', HSQ_AUTOMATIONS: '0' } }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_preview_serve', 'squawk_preview_stop']);
+    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: { HSQ_PREVIEW: '0' } }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
+    expect(ompTools(explicitToolGrant(['Read']), { env: { HSQ_PREVIEW: '1' } }).tools).toEqual(['read']);
   });
 
   // hearsay-tools/cezarion#1465: the schedule tools are present by default and honor the opt-out.
-  it('squawkTools admits schedule tools by default and honors CEZ_AUTOMATIONS=0', () => {
+  it('squawkTools admits schedule tools by default and honors HSQ_AUTOMATIONS=0', () => {
     expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: {} }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_preview_serve', 'squawk_preview_stop', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
-    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: { CEZ_AUTOMATIONS: '0' } }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_preview_serve', 'squawk_preview_stop']);
+    expect(ompTools(explicitToolGrant(['Read']), { squawkTools: true, env: { HSQ_AUTOMATIONS: '0' } }).tools).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_preview_serve', 'squawk_preview_stop']);
   });
 
   // hearsay-tools/squawk#4808: task_* session tools match GET /api/v1/tools and gate on task credentials.
@@ -154,7 +154,7 @@ describe('ompTools', () => {
     const withCreds = ompTools(explicitToolGrant(['Read']), {
       squawkTools: true,
       env: {
-        CEZ_AUTOMATIONS: '0',
+        HSQ_AUTOMATIONS: '0',
         HSQ_DELEGATION_URL: 'http://127.0.0.1:43210/api/v1/delegation',
         HSQ_DELEGATION_TOKEN: 'a'.repeat(43),
       },
@@ -167,7 +167,7 @@ describe('ompTools', () => {
     ]);
     const withoutCreds = ompTools(explicitToolGrant(['Read']), {
       squawkTools: true,
-      env: { CEZ_AUTOMATIONS: '0' },
+      env: { HSQ_AUTOMATIONS: '0' },
     }).tools;
     expect(withoutCreds).toEqual(['read', 'squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_preview_serve', 'squawk_preview_stop']);
   });
@@ -308,9 +308,9 @@ describe('OmpRunner session over the mock', () => {
     timeoutMs: 20_000,
     ...extra,
     env: {
-      CEZ_MOCK_OMP_COMMANDS_FILE: join(cwd, 'commands.ndjson'),
-      CEZ_MOCK_STDIN_FILE: join(cwd, 'stdin.ndjson'),
-      CEZ_MOCK_ARGS_FILE: join(cwd, 'args.ndjson'),
+      HSQ_MOCK_OMP_COMMANDS_FILE: join(cwd, 'commands.ndjson'),
+      HSQ_MOCK_STDIN_FILE: join(cwd, 'stdin.ndjson'),
+      HSQ_MOCK_ARGS_FILE: join(cwd, 'args.ndjson'),
       ...extra.env,
     },
   });
@@ -391,7 +391,7 @@ describe('OmpRunner session over the mock', () => {
 
   it('warns once when a fresh step unexpectedly restores conversation history', async () => {
     const { events, ui, result } = await runSession(spec('inspect the working tree', {
-      env: { CEZ_MOCK_OMP_AUTO_RESUME: '1' },
+      env: { HSQ_MOCK_OMP_AUTO_RESUME: '1' },
     }));
     const warnings = ui.filter(event => event.type === 'session.error');
     expect(warnings).toEqual([{
@@ -410,7 +410,7 @@ describe('OmpRunner session over the mock', () => {
   it.each([false, true])('explicit resume remains quiet with autoResume=%s', async (autoResume) => {
     const { events, ui, result } = await runSession(spec('inspect the working tree', {
       resume: true, sessionId: 'requested-session',
-      env: { CEZ_MOCK_OMP_AUTO_RESUME: autoResume ? '1' : '0' },
+      env: { HSQ_MOCK_OMP_AUTO_RESUME: autoResume ? '1' : '0' },
     }));
     expect(ui.some(event => event.type === 'session.error')).toBe(false);
     expect(events.filter(event => event.type === 'note' || event.type === 'error')).toEqual([]);
@@ -962,7 +962,7 @@ process.exit(2);
     it('respawns once without --add-dir and names the dropped directories', async () => {
       const { events, result } = await runSession(spec('inspect the working tree', {
         additionalDirectories: ['/srv/a', '/srv/b'],
-        env: { CEZ_MOCK_OMP_UNKNOWN_FLAGS: '--add-dir' },
+        env: { HSQ_MOCK_OMP_UNKNOWN_FLAGS: '--add-dir' },
       }));
       const argvs = lines('args.ndjson') as unknown as string[][];
       expect(argvs).toHaveLength(2);
@@ -980,7 +980,7 @@ process.exit(2);
       const { events } = await runSession(spec('inspect the working tree', {
         toolGrant: UNSET_TOOL_GRANT,
         additionalDirectories: ['/srv/a'],
-        env: { CEZ_MOCK_OMP_UNKNOWN_FLAGS: '--add-dir' },
+        env: { HSQ_MOCK_OMP_UNKNOWN_FLAGS: '--add-dir' },
       }));
       expect(lines('args.ndjson')).toHaveLength(2);
       expect(turnEnds(events)).toBe(1);
@@ -990,7 +990,7 @@ process.exit(2);
       const { events } = await runSession(spec('inspect the working tree', {
         toolGrant: explicitToolGrant(['Read', 'TodoWrite']),
         additionalDirectories: ['/srv/a'],
-        env: { CEZ_MOCK_OMP_UNKNOWN_FLAGS: '--add-dir', CEZ_MOCK_OMP_DISABLED_TOOLS: 'todo' },
+        env: { HSQ_MOCK_OMP_UNKNOWN_FLAGS: '--add-dir', HSQ_MOCK_OMP_DISABLED_TOOLS: 'todo' },
       }));
       const argvs = lines('args.ndjson') as unknown as string[][];
       expect(argvs).toHaveLength(3);
@@ -1002,7 +1002,7 @@ process.exit(2);
     it('any other unknown flag stays fatal, with no retry', async () => {
       await expect(new OmpRunner({ bin: MOCK }).run(spec('x', {
         effort: 'high',
-        env: { CEZ_MOCK_OMP_UNKNOWN_FLAGS: '--thinking' },
+        env: { HSQ_MOCK_OMP_UNKNOWN_FLAGS: '--thinking' },
       }))).rejects.toThrow('omp CLI exited with code 2 — Error: unknown flag: --thinking');
       expect(lines('args.ndjson')).toHaveLength(1);
     });
@@ -1012,7 +1012,7 @@ process.exit(2);
     it('respawns once without the passed MCP names OMP did not know, with one v1 note', async () => {
       const { events, ui, result } = await runSession(spec('inspect the working tree', {
         toolGrant: explicitToolGrant(['Read', 'mcp__github__create_issue', 'mcp__slow_server__query']),
-        env: { CEZ_MOCK_OMP_MCP_TOOLS: 'mcp__github_create_issue' },
+        env: { HSQ_MOCK_OMP_MCP_TOOLS: 'mcp__github_create_issue' },
       }));
       const argvs = lines('args.ndjson') as unknown as string[][];
       expect(argvs).toHaveLength(2);
@@ -1029,7 +1029,7 @@ process.exit(2);
     it('drops settings-disabled built-ins and unregistered MCP names reported in one exit with one respawn', async () => {
       const { events } = await runSession(spec('inspect the working tree', {
         toolGrant: explicitToolGrant(['Read', 'TodoWrite', 'mcp__slow__query']),
-        env: { CEZ_MOCK_OMP_DISABLED_TOOLS: 'todo' },
+        env: { HSQ_MOCK_OMP_DISABLED_TOOLS: 'todo' },
       }));
       const argvs = lines('args.ndjson') as unknown as string[][];
       expect(argvs).toHaveLength(2);
@@ -1088,7 +1088,7 @@ process.exit(2);
     ])('respawns once without the names OMP refused: %s', async (_label, allowedTools, disabled, first, second, named) => {
       const { events, ui, result } = await runSession(spec('inspect the working tree', {
         toolGrant: explicitToolGrant(allowedTools),
-        env: { CEZ_MOCK_OMP_DISABLED_TOOLS: disabled },
+        env: { HSQ_MOCK_OMP_DISABLED_TOOLS: disabled },
       }));
       const argvs = lines('args.ndjson') as unknown as string[][];
       expect(argvs).toHaveLength(2);
@@ -1199,7 +1199,7 @@ await import(${JSON.stringify(MOCK)});
     };
     const pids = (): number[] => readPids(join(cwd, 'pids.txt'));
     const refused = (prompt: string, extra: Partial<AgentRunSpec> = {}): AgentRunSpec =>
-      spec(prompt, { toolGrant: explicitToolGrant(['Read', 'TodoWrite']), ...extra, env: { CEZ_MOCK_OMP_DISABLED_TOOLS: 'todo', ...extra.env } });
+      spec(prompt, { toolGrant: explicitToolGrant(['Read', 'TodoWrite']), ...extra, env: { HSQ_MOCK_OMP_DISABLED_TOOLS: 'todo', ...extra.env } });
     const prompts = () => lines('commands.ndjson').filter(command => command.type === 'prompt');
 
     it('a human message sent right after start survives the respawn and reaches the second child once, in order', async () => {
@@ -1323,7 +1323,7 @@ await import(${JSON.stringify(MOCK)});
 
   it('an unauthenticated omp surfaces its no-models reason, not the setup hints after it', async () => {
     const events: AgentEvent[] = [];
-    const failed = new OmpRunner({ bin: MOCK }).run(spec('x', { env: { CEZ_MOCK_OMP_NO_AUTH: '1' } }), event => events.push(event));
+    const failed = new OmpRunner({ bin: MOCK }).run(spec('x', { env: { HSQ_MOCK_OMP_NO_AUTH: '1' } }), event => events.push(event));
     await expect(failed).rejects.toThrow(
       'omp CLI exited with code 1 — No models available. Use /login or set an API key environment variable. Then use /model to select a model.',
     );
@@ -1388,8 +1388,8 @@ await import(${JSON.stringify(MOCK)});
   });
 
   it('dry-run selects the bundled mock and ends with done', async () => {
-    vi.stubEnv('CEZ_DRY_RUN', '1');
-    vi.stubEnv('CEZ_OMP_BIN', undefined);
+    vi.stubEnv('HSQ_DRY_RUN', '1');
+    vi.stubEnv('HSQ_OMP_BIN', undefined);
     const events: AgentEvent[] = [];
     await new OmpRunner().run({ toolGrant: UNSET_TOOL_GRANT, cwd, userPrompt: 'investigate the login redirect bug', timeoutMs: 20_000 }, event => events.push(event));
     expect(events.map(event => event.type)).toEqual(expect.arrayContaining(['text', 'tool-call', 'tool-result', 'turn-end']));

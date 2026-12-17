@@ -110,7 +110,7 @@ it.each([undefined, 'work'])('allows hosted sign-in for account %s only while it
   const home = testHome();
   const port = 4357;
   await enableRemoteSettings(port, {}, new Date(), home);
-  const caps = () => resolveCapabilities({ CEZ_REMOTE: '1' }, '127.0.0.1', port, home);
+  const caps = () => resolveCapabilities({ HSQ_REMOTE: '1' }, '127.0.0.1', port, home);
   const native = { url: 'https://accounts.google.com/o/oauth2/auth?state=fixture', completion: new Promise<void>(() => {}),
     redirect: vi.fn(async () => {}), close: vi.fn(async () => {}) };
   const create = vi.fn(async (_home?: string) => native);

@@ -1,4 +1,4 @@
-import { noticeLegacyProject, projectPaths } from '../project-paths.ts';
+import { projectPaths } from '../project-paths.ts';
 import { productEnv } from '../core/product-env.ts';
 import type { Home } from '../home/home.ts';
 import { projectRepositoryDiscovery, resolveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
@@ -75,7 +75,7 @@ export interface ProjectWarmCandidate extends ProjectContextSource {
   lastOpenedAt?: string;
 }
 
-/** The background warm-up (#667) is on unless `CEZ_PROJECT_WARMUP` is exactly `0`. */
+/** The background warm-up (#667) is on unless `HSQ_PROJECT_WARMUP` is exactly `0`. */
 export function projectWarmupEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return productEnv('PROJECT_WARMUP', env) !== '0';
 }
@@ -239,7 +239,6 @@ export class ProjectContexts {
   private async coldMaintenance<T>(projectId: string, work: (store: RunStore, current: () => boolean) => Promise<T>, current: () => boolean, finish: () => void): Promise<T | undefined> {
     const project = (await this.deps.listProjects()).find(project => project.id === projectId);
     if (!project || project.status === 'missing' || !current()) return undefined;
-    noticeLegacyProject(project.root);
     const dataDir = projectPaths(project.root).write;
     if (ownedByAnotherCockpit(dataDir)) return undefined;
     const maintain = this.maintainColdStore.bind(this);
@@ -256,8 +255,7 @@ export class ProjectContexts {
     let imported: boolean;
     try { imported = reader?.getMeta(RUNS_IMPORT_COMPLETE_KEY) !== undefined; }
     finally { reader?.close(); }
-    if (!imported && !existsSync(join(dataDir, 'runs.json')) &&
-        !projectPaths(root).reads.slice(1).some(directory => existsSync(join(directory, RUNS_DB_FILE)) || existsSync(join(directory, 'runs.json')))) return undefined;
+    if (!imported && !existsSync(join(dataDir, 'runs.json'))) return undefined;
     const temporaryOwnership = new CockpitOwnership();
     let store: RunStore | undefined;
     try {
@@ -297,8 +295,11 @@ export class ProjectContexts {
       if (project.status === 'missing' || this.contexts.has(project.id) || this.building.has(project.id)) continue;
       const dataDir = projectPaths(project.root).write;
       // An unfinished migration journal alone does not skip: the build finishes it first.
-      if (ownedByAnotherCockpit(dataDir) || (projectAdmissionRefusal(dataDir)?.reason ?? 'journal') !== 'journal') continue;
+      if (ownedByAnotherCockpit(dataDir)) continue;
+      const refusal = projectAdmissionRefusal(dataDir);
+      if (refusal?.reason === 'migrating' || refusal?.reason === 'unreadable') continue;
       try {
+        if (refusal && refusal.reason !== 'journal') throw refusal;
         await this.context(project.id);
         warmed.push(project.id);
       } catch (err) {
@@ -456,11 +457,8 @@ export class ProjectContexts {
     if (!createManager) throw new Error('ProjectContexts needs a createManager factory to build a project context');
 
     // An unfinished migration finishes first, before any read; this build then keeps the claim it took.
-    // With the release switch, an idle legacy project then moves before its first read or task start.
     await prepareProject(project.root, { ownership: this.deps.ownership, homes: [this.deps.home], keep: true });
     if (stale()) throw new ProjectContextsClosedError();
-    noticeLegacyProject(project.root);
-    // Asked after the move: a moved project's write root is `.ai/squawk/`.
     const dataDir = projectPaths(project.root).write;
     return withProjectAdmission(dataDir, this.open.bind(this, project, dataDir, stale, createManager), (error) => { throw error; });
   }

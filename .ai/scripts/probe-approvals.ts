@@ -9,16 +9,16 @@ import { scrubProbeSessionEnv } from '../../packages/cezar/scripts/probe-session
 // packages/). Usage, from the repo root:
 //   node_modules/.bin/tsx .ai/scripts/probe-approvals.ts [--answer allow|session|always|decline] [--model <id>]
 // --answer picks the option for each MCP tool approval (default allow, "Allow once"); every other
-// approval gets "Decline and continue". CEZ_CODEX_BIN picks the binary, as it does for Squawk.
+// approval gets "Decline and continue". HSQ_CODEX_BIN picks the binary, as it does for Squawk.
 //
 // Isolation: one scratch root (printed first) holds codex-home/, project/ and the logs. The probe
-// drops the session's own CEZ_* and CLAUDE_CODE_* variables first. It keeps CEZ_ENV_PASSTHROUGH and
-// CEZ_AGENT_ENV_FULL, which carry the provider key on some hosts (hearsay-tools/cezarion#1296), and
-// CEZ_CODEX_BIN. codex-home/config.toml copies only model_provider, model, model_catalog_json and
+// drops the session's own HSQ_* and CLAUDE_CODE_* variables first. It keeps HSQ_ENV_PASSTHROUGH and
+// HSQ_AGENT_ENV_FULL, which carry the provider key on some hosts (hearsay-tools/cezarion#1296), and
+// HSQ_CODEX_BIN. codex-home/config.toml copies only model_provider, model, model_catalog_json and
 // the selected [model_providers.<name>] table from the user's $CODEX_HOME/config.toml (or
 // ~/.codex/config.toml), and adds the probe_marker server. It holds no approval_policy, so the
 // thread runs under Codex's default, and there is no auth.json: the provider's env_key must reach
-// Codex through Squawk's env allowlist or CEZ_ENV_PASSTHROUGH.
+// Codex through Squawk's env allowlist or HSQ_ENV_PASSTHROUGH.
 //
 // The run uses Squawk's own pieces: CodexAppServerRunner, CiToolController (its socket, token and
 // ci-wait/mcp.ts server, with stub handlers that record each call) and respondPermission. The
@@ -75,7 +75,7 @@ If a call is refused, still make the next one. Then reply with one line naming e
 const HANG_GUARD_MS = 240_000; // bound: a turn that never ends still prints what it saw
 const END_GRACE_MS = 15_000; // bound: an ended session that never settles still exits
 const TEXT_LIMIT = 200;
-// The session's own wiring (CEZ_TOOL_SOCKET, CEZ_HANDOFF_FILE, CLAUDE_CODE_SESSION_ID, …) must not
+// The session's own wiring (HSQ_TOOL_SOCKET, HSQ_HANDOFF_FILE, CLAUDE_CODE_SESSION_ID, …) must not
 // reach the run. These host settings stay, as Squawk would read them.
 
 // smol-toml is Squawk's dependency. It is installed under packages/cezar, which the resolution of a

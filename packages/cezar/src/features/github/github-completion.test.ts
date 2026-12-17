@@ -20,7 +20,7 @@ let workflowPage: unknown;
 const mutations = () => calls.filter(args => args[1] === 'ready' || args.includes('PUT'));
 
 beforeEach(() => {
-  vi.stubEnv('CEZ_DRY_RUN', '0');
+  vi.stubEnv('HSQ_DRY_RUN', '0');
   evictGithubProjectCaches(root);
   mergedPullRequestObservations.clear();
   pr = {
@@ -202,7 +202,7 @@ describe('ready-for-review through gh', () => {
   });
 
   it('supports dry-run ready and strict merging without gh', async () => {
-    vi.stubEnv('CEZ_DRY_RUN', '1');
+    vi.stubEnv('HSQ_DRY_RUN', '1');
     const dry = createGithubDriver('/dry', null);
     const expected = { expectedHeadSha: '0123456789abcdef0123456789abcdef01234567', expectedHeadRef: 'feat/dry-run' };
     expect((await dry.readyPR!(42, expected)).available).toBe(true);

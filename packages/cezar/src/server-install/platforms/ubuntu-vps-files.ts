@@ -44,9 +44,9 @@ export async function repairUnitEnv(ctx: InstallContext, scope: 'user' | 'system
   if (next === current.stdout || ctx.dryRun) return;
   if (scope === 'user') writeFileSync(path, next, 'utf8');
   else await sudoStep(ctx, {
-    description: 'Add the preferred hosted-mode environment pin to the existing service.',
+    description: 'Apply the hosted-mode environment pin to the existing service.',
     // Keep operator env values out of the displayed privileged command.
-    command: `sed -i ${shquote('/^Environment=HSQ_REMOTE=/d; /^Environment=CEZ_REMOTE=1$/a Environment=HSQ_REMOTE=1')} ${shquote(path)}`,
+    command: `sed -i ${shquote('/^Environment=HSQ_REMOTE=/d; s/^Environment=CEZ_REMOTE=1$/Environment=HSQ_REMOTE=1/')} ${shquote(path)}`,
     verify: async c => (await c.runner.capture('cat', [path])).stdout === next,
   });
 }

@@ -1,4 +1,3 @@
-import { commandText } from '../home/command.ts';
 import { BINARY_NAMES, NPM_LAUNCH_PACKAGES, productIdentity } from '../home/identity.ts';
 import { readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -8,7 +7,7 @@ import type { InstallContext } from './types.ts';
 
 const OFFICIAL_CLI_PKG = productIdentity().npmPackage;
 
-const DEFAULT_RECONFIGURE_HINT = commandText(`  cez server-install --platform ubuntu-vps --reconfigure autostart`);
+const DEFAULT_RECONFIGURE_HINT = `  hsq server-install --platform ubuntu-vps --reconfigure autostart`;
 
 /** The npx package cache root for the user the service runs as (this is the
  *  same user that runs `server-deploy`). Honors an `npm_config_cache` override,

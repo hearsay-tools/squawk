@@ -1,7 +1,6 @@
 import { markFreshProject } from './project-migration/fresh.ts';
-import { noticeLegacyProject, projectPaths } from './project-paths.ts';
-import { fallbackWorkflowPath } from './workflows/load.ts';
-import { commandText } from './home/command.ts';
+import { projectPaths } from './project-paths.ts';
+import { existingWorkflowPath } from './workflows/load.ts';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { armRepoHandle } from './runs/arm-repo-handle.ts';
@@ -16,7 +15,7 @@ import { admittedWrite } from './server/cockpit-ownership.ts';
  * first project write.
  */
 
-/** `cez init`: scaffold the starter workflow. */
+/** `hsq init`: scaffold the starter workflow. */
 export async function initCommand(repoRoot: string): Promise<void> {
   const workflowsDir = join(projectPaths(repoRoot).write, 'workflows');
   const dataDir = projectPaths(repoRoot).write;
@@ -25,7 +24,7 @@ export async function initCommand(repoRoot: string): Promise<void> {
   const examples: Array<{ path: string; fallback: () => Promise<string | undefined>; content: string }> = [
     {
       path: join(workflowsDir, 'fix-and-verify.yaml'),
-      fallback: () => fallbackWorkflowPath(repoRoot, 'fix-and-verify'),
+      fallback: () => existingWorkflowPath(repoRoot, 'fix-and-verify'),
       content: `name: fix-and-verify
 description: Implement the task, then run your test command; on failure the agent retries with the failing output.
 steps:
@@ -43,7 +42,7 @@ steps:
   ];
 
   for (const example of examples) {
-    // A starter with the same name under .ai/squawk/ is the user's: a legacy copy would hide it.
+    // A starter with the same name under .ai/squawk/ is the user's: another copy would hide it.
     const fallback = existsSync(example.path) ? undefined : await example.fallback();
     if (existsSync(example.path)) {
       console.log(`  = ${example.path} (exists, left untouched)`);
@@ -56,13 +55,12 @@ steps:
     }
   }
   admittedWrite(dataDir, () => ensureDataGitignore(repoRoot));
-  console.log(commandText('\nDone. Start the cockpit with: npx cezarion'));
+  console.log('\nDone. Start the cockpit with: npx -p @hearsay-tools/squawk hsq');
 }
 
 /** The project's run store, at the start of a process: a busy database is waited out
  *  (`retryBusy`), and a store that cannot open throws its `RunStoreOpenError`. */
 export function openStore(repoRoot: string, opts?: { keepLive?: boolean; repoHandleSignal?: AbortSignal }): RunStore {
-  noticeLegacyProject(repoRoot);
   const dataDir = projectPaths(repoRoot).write;
   // First: an open that fails may already have created the database and the history backups.
   // No await between the check and the open; later store writes pass the store's own backstop.

@@ -18,7 +18,7 @@ describe('CI wait retry', { timeout: 30_000 }, () => {
   it.each(BUILT_IN_RUNNER_IDS)('%s retries a refused settled CI observation without human input', async runner => {
     const external = githubByPr();
     vi.spyOn(semaphore, 'maxMonitoringSessions').mockReturnValue(1);
-    process.env.CEZ_DRY_RUN = '0';
+    process.env.HSQ_DRY_RUN = '0';
     const adapter = HARNESS_ADAPTERS[runner]!;
     process.env[adapter.binEnv]! = adapter.mockBin;
     const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: adapter.scenarios.hold!, runner });

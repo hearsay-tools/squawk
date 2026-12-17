@@ -27,7 +27,7 @@ describe('explicit owned worker context', () => {
   let f: ReturnType<typeof fixture>;
   const input = (context: WorkerSpawnRequest['context']) => ({ task: 'inspect', baseline: 'parent-head', requestId: randomUUID(), context });
   const attachment = (name = 'document.txt', content: string | Buffer = 'parent document') => {
-    const dir = join(f.root, '.ai/cezar/runs', `${f.parent.id}-images`); mkdirSync(dir, { recursive: true });
+    const dir = join(f.root, '.ai/squawk/runs', `${f.parent.id}-images`); mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, name), content); return join(dir, name);
   };
   beforeEach(() => { f = fixture(); });
@@ -47,7 +47,7 @@ describe('explicit owned worker context', () => {
   };
   it('refuses parent-attachment preparation through an ancestor swapped during the read', async () => {
     const source = attachment();
-    const dataDir = join(f.root, '.ai/cezar');
+    const dataDir = join(f.root, '.ai/squawk');
     const before = readdirSync(join(dataDir, 'runs')).sort();
     const workspace = await planOwnedWorkspace(f.root, randomUUID(), f.sha);
     swapAttachmentAncestorDuringOpen(source, 'outside document');
@@ -66,7 +66,7 @@ describe('explicit owned worker context', () => {
     if (worker.delegation?.role !== 'worker') throw Error('worker');
     const { context, workspace, parentRunId } = worker.delegation;
     const snapshot = context!.inputs[0]!.path;
-    const dataDir = join(f.root, '.ai/cezar');
+    const dataDir = join(f.root, '.ai/squawk');
     rmSync(snapshot);
     // Identical outside bytes pass the hash check: only descriptor identity can refuse them.
     swapAttachmentAncestorDuringOpen(source, 'parent document');
@@ -103,18 +103,18 @@ describe('explicit owned worker context', () => {
     const copy = context!.inputs[0]!.path;
     const missingTarget = join(f.root, 'missing-target');
     rmSync(copy); symlinkSync(missingTarget, copy);
-    await expect(verifyWorkerContext({ dataDir: join(f.root, '.ai/cezar'), parentId: parentRunId, workspace, context })).rejects.toMatchObject({ code: 'invalid_input' });
+    await expect(verifyWorkerContext({ dataDir: join(f.root, '.ai/squawk'), parentId: parentRunId, workspace, context })).rejects.toMatchObject({ code: 'invalid_input' });
     expect(lstatSync(copy).isSymbolicLink()).toBe(true);
     expect(readlinkSync(copy)).toBe(missingTarget);
   });
   it('removes prepared copies when later validation or durable acceptance fails', async () => {
     attachment();
-    const before = readdirSync(join(f.root, '.ai/cezar/runs')).sort();
+    const before = readdirSync(join(f.root, '.ai/squawk/runs')).sort();
     await expect(f.service.spawn(f.caller, input({ artifacts: [{ kind: 'parent-attachment', id: 'document.txt' }, { kind: 'baseline-file', path: 'absent' }] }))).rejects.toThrow();
-    expect(readdirSync(join(f.root, '.ai/cezar/runs')).sort()).toEqual(before);
+    expect(readdirSync(join(f.root, '.ai/squawk/runs')).sort()).toEqual(before);
     vi.spyOn(f.store, 'createOwnedRun').mockImplementation(() => { throw Error('disk failure'); });
     await expect(f.service.spawn(f.caller, input({ artifacts: [{ kind: 'parent-attachment', id: 'document.txt' }] }))).rejects.toThrow('disk failure');
-    expect(readdirSync(join(f.root, '.ai/cezar/runs')).sort()).toEqual(before);
+    expect(readdirSync(join(f.root, '.ai/squawk/runs')).sort()).toEqual(before);
   });
   it('rejects known credential bytes in binary attachments before publishing copies', async () => {
     f.store.redaction.registerSessionSecret(f.token);
@@ -159,7 +159,7 @@ describe('parent-file references', () => {
   const write = (path: string, content: string | Buffer) => {
     mkdirSync(dirname(join(f.root, path)), { recursive: true }); writeFileSync(join(f.root, path), content);
   };
-  const runsDir = () => readdirSync(join(f.root, '.ai/cezar/runs')).sort();
+  const runsDir = () => readdirSync(join(f.root, '.ai/squawk/runs')).sort();
   const workerOf = (workerId: string) => {
     const worker = f.store.getRun(workerId)!;
     if (worker.delegation?.role !== 'worker') throw Error('worker');
@@ -186,7 +186,7 @@ describe('parent-file references', () => {
     expect(inspected.inputs?.map(entry => entry.path)).toEqual([join(delegation.workspace.path, 'qa/1149/brief.md'), join(delegation.workspace.path, 'qa/notes.txt')]);
     expect(worker.task).toContain(JSON.stringify(join(delegation.workspace.path, 'qa/1149/brief.md')));
     expect(worker.task).toContain(JSON.stringify(join(delegation.workspace.path, 'qa/notes.txt')));
-    const dataDir = join(f.root, '.ai/cezar');
+    const dataDir = join(f.root, '.ai/squawk');
     const brief = await parentFileSnapshotPath(dataDir, delegation.workspace, 0);
     expect(brief).toContain(`${worker.id}-images`);
     expect(readFileSync(brief, 'utf8')).toBe('the brief');
@@ -212,7 +212,7 @@ describe('parent-file references', () => {
     write('qa/.GitIgnore', '!x\n');
     const before = runsDir();
     const workspace = await planOwnedWorkspace(f.root, randomUUID(), f.sha);
-    await expect(prepareWorkerContext({ repoRoot: f.root, dataDir: join(f.root, '.ai/cezar'), parentId: f.parent.id, workspace, parentCwd: f.root,
+    await expect(prepareWorkerContext({ repoRoot: f.root, dataDir: join(f.root, '.ai/squawk'), parentId: f.parent.id, workspace, parentCwd: f.root,
       context: files('qa/.GitIgnore'), containsSecret: () => false }))
       .rejects.toMatchObject({ code: 'invalid_input', message: '--attach cannot attach a .gitignore: qa/.GitIgnore; ignore rules must come from the baseline' });
     expect(runsDir()).toEqual(before);
@@ -255,7 +255,7 @@ describe('parent-file references', () => {
     write('qa/brief.md', 'same bytes'); write('elsewhere/brief.md', 'same bytes');
     const { workerId } = await f.service.spawn(f.caller, input(files('qa/brief.md')));
     const { context, workspace, parentRunId } = workerOf(workerId).delegation;
-    const dataDir = join(f.root, '.ai/cezar');
+    const dataDir = join(f.root, '.ai/squawk');
     const snapshot = await parentFileSnapshotPath(dataDir, workspace, 0);
     rmSync(snapshot);
     swapAncestorDuringOpen('brief.md');
@@ -271,7 +271,7 @@ describe('parent-file references', () => {
     write('qa/brief.md', 'brief'); write('qa/notes.md', 'notes');
     const { workerId } = await f.service.spawn(f.caller, input(files('qa/brief.md', 'qa/notes.md')));
     const { context, workspace, parentRunId } = workerOf(workerId).delegation;
-    const dataDir = join(f.root, '.ai/cezar');
+    const dataDir = join(f.root, '.ai/squawk');
     rmSync(await parentFileSnapshotPath(dataDir, workspace, 1));
     rmSync(join(f.root, 'qa/notes.md'));
     await expect(verifyWorkerContext({ dataDir, parentId: parentRunId, workspace, context, parentCwd: f.root }))
@@ -280,7 +280,7 @@ describe('parent-file references', () => {
 
   it('shares the 8 MiB budget and refuses credentials', async () => {
     commit('.gitignore', 'qa/\n');
-    const images = join(f.root, '.ai/cezar/runs', `${f.parent.id}-images`); mkdirSync(images, { recursive: true });
+    const images = join(f.root, '.ai/squawk/runs', `${f.parent.id}-images`); mkdirSync(images, { recursive: true });
     writeFileSync(join(images, 'large.bin'), Buffer.alloc(5 * 1024 * 1024));
     write('qa/large.bin', Buffer.alloc(4 * 1024 * 1024));
     const before = runsDir();
@@ -307,7 +307,7 @@ describe('parent-file references', () => {
     const { workerId } = await f.service.spawn(f.caller, input(files('qa/brief.md')));
     const { delegation } = workerOf(workerId);
     const { context, workspace, parentRunId } = delegation;
-    const dataDir = join(f.root, '.ai/cezar');
+    const dataDir = join(f.root, '.ai/squawk');
     expect(() => lstatSync(context!.inputs[0]!.path)).toThrow();
     await expect(verifyWorkerContext({ dataDir, parentId: parentRunId, workspace, context })).resolves.toBeUndefined();
     // A missing snapshot is rebuilt only from identical parent-worktree bytes, and only when the parent cwd is known.

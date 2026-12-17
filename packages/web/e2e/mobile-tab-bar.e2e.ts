@@ -66,7 +66,7 @@ beforeAll(async () => {
     record(RUN_ID, RUN_STATUS.done, { diffStat: { adds: 12, dels: 3, files: 3 } }),
   ])
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], {
-    env: fixtureServeEnv(root, { CEZ_AUTOMATIONS: '1' }), stdio: 'ignore',
+    env: fixtureServeEnv(root, { HSQ_AUTOMATIONS: '1' }), stdio: 'ignore',
   })
   base = await waitForFixtureServer(server)
   project = await bootProjectId(base)

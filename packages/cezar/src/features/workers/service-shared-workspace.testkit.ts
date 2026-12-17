@@ -13,7 +13,7 @@ export const shared = () => ({ task: 'review the change', workspace: 'shared' as
 
 /** The parent's own worktree, one commit ahead of the base: the directory a shared worker runs in. */
 export function parentWorktree(f: { root: string; store: RunStore; parent: RunRecord; manager: { delegationExecutionSettings(runId: string): DelegationExecutionSettings } }): { host: string; hostHead: string } {
-  const added = join(f.root, '.ai/cezar/worktrees', f.parent.id);
+  const added = join(f.root, '.ai/squawk/worktrees', f.parent.id);
   git(f.root, 'worktree', 'add', '-q', '-b', 'parent-branch', added);
   writeFileSync(join(added, 'parent-work.txt'), 'committed by the parent\n');
   git(added, 'add', '.'); git(added, '-c', 'user.name=test', '-c', 'user.email=test@local', 'commit', '-qm', 'parent work');

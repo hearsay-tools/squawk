@@ -39,7 +39,7 @@ describe('macOS launchd migration', () => {
           if (program === 'test') return { code: existsSync(args[1]!) ? 0 : 1, stdout: '', stderr: '' };
           if (args[0] === 'bootout') { loaded.delete(name); return { code: 0, stdout: '', stderr: '' }; }
           if (args[0] === 'print') return { code: loaded.has(name) ? 0 : 113, stdout: '', stderr: '' };
-          return { code: 0, stdout: program === 'curl' ? 'public_url' : program === 'bash' ? '/usr/local/bin/cezarion' : '', stderr: '' };
+          return { code: 0, stdout: program === 'curl' ? 'public_url' : program === 'bash' ? '/usr/local/bin/hsq' : '', stderr: '' };
         },
         interactive: async (program, args) => {
           commands.push([program, ...args]);
@@ -56,7 +56,7 @@ describe('macOS launchd migration', () => {
   });
   afterEach(() => rmSync(root, { force: true, recursive: true }));
 
-  function plant(agent: 'cockpit' | 'ngrok', owned = true, argv = ['/n/npx', '--yes', 'cezarion']): StepArtifact {
+  function plant(agent: 'cockpit' | 'ngrok', owned = true, argv = ['/n/npx', '--yes', '@hearsay-tools/squawk']): StepArtifact {
     const name = `ai.cezar.${agent}`;
     const path = join(dir, `${name}.plist`);
     writeFileSync(path, legacyLabel(agent === 'cockpit' ? squawkLaunchdPlist('/repo', 4321, argv) : launchdPlist(4321, 'ops:secret', undefined, '/opt/homebrew/bin/ngrok')), { mode: 0o600 });
@@ -130,12 +130,12 @@ describe('macOS launchd migration', () => {
   });
 
   it.each([
-    { argv: ['/usr/bin/node', '/usr/local/bin/cezarion'], owned: true },
-    { argv: ['/usr/bin/node', '/usr/local/bin/cez'], owned: true },
+    { argv: ['/usr/bin/node', '/usr/local/bin/hsq'], owned: true },
+    { argv: ['/usr/bin/node', '/usr/local/bin/cez'], owned: false },
     { argv: ['/n/npx', '--yes', 'cezarion-other'], owned: false },
     { argv: ['/usr/bin/node', '/other/dist/index.js'], owned: false },
     { argv: ['/usr/bin/node'], owned: false },
-    { argv: ['/other/program', '/usr/local/bin/cezarion'], owned: false },
+    { argv: ['/other/program', '/usr/local/bin/hsq'], owned: false },
   ])('proves launcher ownership for $argv: $owned', async ({ argv, owned }) => {
     plant('cockpit', false, argv);
     const report = await strategy.migrate!(ctx);
@@ -287,7 +287,7 @@ describe('macOS launchd migration', () => {
   });
 
   it('checks, deploys and uninstalls a pre-switch ledger with the new labels selected', async () => {
-    const oldCockpit = plant('cockpit', true, ['/usr/bin/node', '/usr/local/bin/cezarion']);
+    const oldCockpit = plant('cockpit', true, ['/usr/bin/node', '/usr/local/bin/hsq']);
     const oldNgrok = plant('ngrok');
     const steps = strategy.steps(ctx);
     for (const id of ['autostart', 'ngrok']) {
@@ -306,7 +306,7 @@ describe('macOS launchd migration', () => {
   });
 
   it('checks, deploys and uninstalls legacy agents when pre-switch check() recorded created:null', async () => {
-    const oldCockpit = plant('cockpit', false, ['/usr/bin/node', '/usr/local/bin/cezarion']);
+    const oldCockpit = plant('cockpit', false, ['/usr/bin/node', '/usr/local/bin/hsq']);
     const oldNgrok = plant('ngrok', false);
     const steps = strategy.steps(ctx);
     for (const id of ['autostart', 'ngrok']) {
@@ -354,7 +354,7 @@ describe('macOS launchd migration', () => {
     const old = plant(agent, false);
     const legacyXml = readFileSync(old.path!, 'utf8');
     const path = join(dir, `tools.hearsay.squawk.${agent}.plist`);
-    writeFileSync(path, agent === 'cockpit' ? squawkLaunchdPlist('/repo', 4321, ['/n/npx', '--yes', 'cezarion']) : launchdPlist(4321, 'ops:secret', undefined, '/n/ngrok'));
+    writeFileSync(path, agent === 'cockpit' ? squawkLaunchdPlist('/repo', 4321, ['/n/npx', '--yes', '@hearsay-tools/squawk']) : launchdPlist(4321, 'ops:secret', undefined, '/n/ngrok'));
     loaded.add(`tools.hearsay.squawk.${agent}`);
     const step = strategy.steps(ctx).find((s) => s.id === (agent === 'cockpit' ? 'autostart' : 'ngrok'))!;
     await step.check(ctx);
@@ -373,7 +373,7 @@ describe('macOS launchd migration', () => {
     const name = `tools.hearsay.squawk.${agent}`;
     const path = join(dir, `${name}.plist`);
     writeFileSync(path, agent === 'cockpit'
-      ? squawkLaunchdPlist('/repo', 4321, ['/n/npx', '--yes', 'cezarion'])
+      ? squawkLaunchdPlist('/repo', 4321, ['/n/npx', '--yes', '@hearsay-tools/squawk'])
       : launchdPlist(4321, 'ops:secret', undefined, '/n/ngrok'));
     loaded.add(name);
     const stepId = agent === 'cockpit' ? 'autostart' : 'ngrok';
@@ -408,7 +408,7 @@ describe('macOS launchd migration', () => {
     const installDir = join(root, 'install-home', 'LaunchAgents');
     mkdirSync(installDir, { recursive: true });
     const path = join(installDir, `${name}.plist`);
-    writeFileSync(path, squawkLaunchdPlist('/repo', 4321, ['/n/npx', '--yes', 'cezarion']));
+    writeFileSync(path, squawkLaunchdPlist('/repo', 4321, ['/n/npx', '--yes', '@hearsay-tools/squawk']));
     loaded.add(name);
     const created = { artifacts: [{ kind: 'owned' as const, type: 'launchd', name, path }] };
     ctx.state.steps.autostart = { status: STEP_STATUSES[1], created };
@@ -422,7 +422,7 @@ describe('macOS launchd migration', () => {
     ctx.ui = { ...ctx.ui, password: async () => 'secret', text: async (opts) => opts.message.includes('domain') ? '' : 'ops' };
     const capture = ctx.runner.capture;
     ctx.runner.capture = async (program, args) => program === 'bash'
-      ? { code: 0, stdout: '/usr/local/bin/cezarion', stderr: '' } : capture(program, args);
+      ? { code: 0, stdout: '/usr/local/bin/hsq', stderr: '' } : capture(program, args);
     const stepId = agent === 'cockpit' ? 'autostart' : 'ngrok';
     ctx.reconfigure = new Set([stepId]);
     const created = await strategy.steps(ctx).find((s) => s.id === stepId)!.run(ctx);
@@ -460,7 +460,7 @@ describe('macOS launchd migration', () => {
     plant('cockpit');
     const name = 'tools.hearsay.squawk.cockpit';
     const path = join(dir, `${name}.plist`);
-    writeFileSync(path, squawkLaunchdPlist('/repo', 4321, ['/n/npx', '--yes', 'cezarion']));
+    writeFileSync(path, squawkLaunchdPlist('/repo', 4321, ['/n/npx', '--yes', '@hearsay-tools/squawk']));
     loaded.add(name);
     const created = await strategy.steps(ctx).find((s) => s.id === 'autostart')!.run(ctx);
     expect(created!.artifacts[0]!.name).toBe(name);
@@ -530,7 +530,7 @@ describe('macOS launchd migration', () => {
     ctx.ui = { ...ctx.ui, password: async () => 'secret', text: async (opts) => opts.message.includes('domain') ? '' : 'ops' };
     const capture = ctx.runner.capture;
     ctx.runner.capture = async (program, args) => program === 'bash'
-      ? { code: 0, stdout: '/usr/local/bin/cezarion', stderr: '' } : capture(program, args);
+      ? { code: 0, stdout: '/usr/local/bin/hsq', stderr: '' } : capture(program, args);
     for (const id of ['autostart', 'ngrok']) {
       const created = await strategy.steps(ctx).find((s) => s.id === id)!.run(ctx);
       const artifact = created!.artifacts.find((a) => a.type === 'launchd')!;
@@ -538,7 +538,7 @@ describe('macOS launchd migration', () => {
       expect(readFileSync(artifact.path!, 'utf8')).toContain(`<string>${artifact.name}</string>`);
       expect(statSync(artifact.path!).mode & 0o777).toBe(0o600);
     }
-    expect(squawkLaunchdPlist('/repo', 4321, ['/n/npx', '--yes', 'cezarion'])).toContain('<string>tools.hearsay.squawk.cockpit</string>');
+    expect(squawkLaunchdPlist('/repo', 4321, ['/n/npx', '--yes', '@hearsay-tools/squawk'])).toContain('<string>tools.hearsay.squawk.cockpit</string>');
     expect(launchdPlist(4321, 'ops:secret', undefined, '/n/ngrok')).toContain('<string>tools.hearsay.squawk.ngrok</string>');
   });
 });

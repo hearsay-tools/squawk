@@ -19,12 +19,7 @@ import { CODEX_MOCK } from './mock.ts';
 
 sealTestRunners(codexRunner);
 
-const originalBin = process.env.CEZ_CODEX_BIN;
-
-afterEach(() => {
-  if (originalBin === undefined) delete process.env.CEZ_CODEX_BIN;
-  else process.env.CEZ_CODEX_BIN = originalBin;
-});
+afterEach(() => vi.unstubAllEnvs());
 
 function fakeChild(): { child: ChildProcessWithoutNullStreams; writes: string[] } {
   const stdin = new PassThrough();
@@ -39,39 +34,25 @@ function fakeChild(): { child: ChildProcessWithoutNullStreams; writes: string[] 
 
 describe('Codex app-server transport', () => {
   it('resolves an explicit executable before the environment fallback', () => {
-    process.env.CEZ_CODEX_BIN = '/host/codex';
+    vi.stubEnv('HSQ_CODEX_BIN', '/host/codex');
     expect(resolveCodexExecutable('/configured/codex')).toBe('/configured/codex');
     expect(resolveCodexExecutable()).toBe('/host/codex');
   });
 
   it('resolves the dry-run mock via nativeMockPath when DRY_RUN is enabled', () => {
-    const previousDryRun = process.env.HSQ_DRY_RUN;
-    const previousCezDryRun = process.env.CEZ_DRY_RUN;
-    const previousHsqBin = process.env.HSQ_CODEX_BIN;
-    delete process.env.HSQ_CODEX_BIN;
-    delete process.env.CEZ_CODEX_BIN;
-    delete process.env.CEZ_DRY_RUN;
-    try {
-      process.env.HSQ_DRY_RUN = '1';
-      expect(resolveCodexExecutable()).toBe(nativeMockPath(CODEX_MOCK));
-      delete process.env.HSQ_DRY_RUN;
-      expect(resolveCodexExecutable()).toBe('codex');
-    } finally {
-      if (previousDryRun === undefined) delete process.env.HSQ_DRY_RUN;
-      else process.env.HSQ_DRY_RUN = previousDryRun;
-      if (previousCezDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-      else process.env.CEZ_DRY_RUN = previousCezDryRun;
-      if (previousHsqBin === undefined) delete process.env.HSQ_CODEX_BIN;
-      else process.env.HSQ_CODEX_BIN = previousHsqBin;
-    }
+    vi.stubEnv('HSQ_CODEX_BIN', undefined);
+    vi.stubEnv('HSQ_DRY_RUN', '1');
+    expect(resolveCodexExecutable()).toBe(nativeMockPath(CODEX_MOCK));
+    vi.stubEnv('HSQ_DRY_RUN', undefined);
+    expect(resolveCodexExecutable()).toBe('codex');
   });
 
   it('uses the Codex child-env sanitizer and preserves per-run values', () => {
     const previousSecret = process.env.UNRELATED_TRANSPORT_SECRET;
     process.env.UNRELATED_TRANSPORT_SECRET = 'do-not-copy';
     try {
-      const env = buildCodexAppServerEnv({ CEZ_TASK_ID: 'task-1' });
-      expect(env.CEZ_TASK_ID).toBe('task-1');
+      const env = buildCodexAppServerEnv({ HSQ_TASK_ID: 'task-1' });
+      expect(env.HSQ_TASK_ID).toBe('task-1');
       expect(env.UNRELATED_TRANSPORT_SECRET).toBeUndefined();
     } finally {
       if (previousSecret === undefined) delete process.env.UNRELATED_TRANSPORT_SECRET;

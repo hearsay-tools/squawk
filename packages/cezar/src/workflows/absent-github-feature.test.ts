@@ -19,12 +19,9 @@ describe('boot and task execution with the bundled GitHub feature absent (hearsa
   beforeEach(async () => {
     vi.resetModules();
     vi.stubEnv('HSQ_REVIEW_GATE', '0');
-    vi.stubEnv('CEZ_REVIEW_GATE', '0');
     vi.stubEnv('HSQ_AUTONAME', '0');
-    vi.stubEnv('CEZ_AUTONAME', '0');
     // Keeps the health route's runner checks off the network.
     vi.stubEnv('HSQ_DRY_RUN', '1');
-    vi.stubEnv('CEZ_DRY_RUN', '1');
     root = mkdtempSync(join(tmpdir(), 'hsq-absent-github-'));
     emptyFeatures = mkdtempSync(join(root, 'features-'));
     emptyHost = mkdtempSync(join(root, 'host-'));
@@ -63,7 +60,7 @@ describe('boot and task execution with the bundled GitHub feature absent (hearsa
 
     const { testHome } = await import('../home/test-home.testkit.ts');
     const { RunStore } = await import('../runs/store.ts');
-    const store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    const store = RunStore.open(join(repoRoot, '.ai/squawk'));
 
     // The cockpit hides the PR features: health names no forge, and the GitHub routes answer
     // unavailable in their own shape.

@@ -20,8 +20,8 @@ export function mockEnvRecording(dir: string, names: readonly string[]) {
   return {
     env: {
       NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${RECORDER}`.trim(),
-      CEZ_MOCK_ENV_RECORD: record,
-      CEZ_MOCK_ENV_RECORD_NAMES: names.join(','),
+      HSQ_MOCK_ENV_RECORD: record,
+      HSQ_MOCK_ENV_RECORD_NAMES: names.join(','),
     },
     /** The values the runner's own native process (its `RunnerMock.script`) saw, not a helper it started. */
     seenByMock(backend: string): Readonly<Record<string, string | null>> {

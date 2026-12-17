@@ -57,7 +57,7 @@ function githubByPr(): FakeGithub {
 
 /** The registry and engine one run manager would hold over `store`, with these active runs. */
 function modules(store: RunStore, root: string, active: Map<string, ActiveRun>, supervisor: Supervisor, semaphore: WorkspaceSemaphore, disposed: () => boolean) {
-  const context = unused<RunModuleContext>('context', { store, repoRoot: root, dataDir: join(root, '.ai/cezar'), semaphore, disposed });
+  const context = unused<RunModuleContext>('context', { store, repoRoot: root, dataDir: join(root, '.ai/squawk'), semaphore, disposed });
   const stopped = (id: string) => workerExecutionStopped(store, id, () => false);
   const countAutomaticWakes = (id: string) => automaticWakes(store, active, id);
   let registry!: WaitRegistry;
@@ -106,7 +106,7 @@ export interface WaitRegistryFixture {
  *  reads the registered forges; `github` then sees no call. */
 export function waitRegistryFixture({ monitoringWakeIntervalMinutes = 5, supervisor }: { monitoringWakeIntervalMinutes?: number | null; supervisor?: Supervisor } = {}): WaitRegistryFixture {
   const root = mkdtempSync(join(tmpdir(), 'cez-wait-registry-'));
-  let store = RunStore.open(join(root, '.ai/cezar'));
+  let store = RunStore.open(join(root, '.ai/squawk'));
   const run = store.createRun({ title: 'registration', task: 'guard', workflow: 'quick-task', steps: [] });
   setRunStatus(store, run.id, RUN_STATUS.running);
   store.commitDelegation([{ id: run.id, delegation: { role: 'root', permissions: ['spawn', 'wait'], receipts: [] } }]);
@@ -132,7 +132,7 @@ export function waitRegistryFixture({ monitoringWakeIntervalMinutes = 5, supervi
     dispose: () => { disposed = true; current.registry.dispose(); },
     restart: () => {
       current.close(); store.close();
-      store = RunStore.open(join(root, '.ai/cezar'));
+      store = RunStore.open(join(root, '.ai/squawk'));
       active.clear();
       current = modules(store, root, active, ciSupervisor, semaphore, () => disposed);
     },

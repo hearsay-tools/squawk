@@ -37,7 +37,7 @@ it('renders and dispatches a custom command without core edits', async () => {
   registerBuiltInCliCommands();
   const handler = vi.fn(async () => 7);
   const load = vi.fn(async () => handler);
-  registerCliCommand({ name: 'fixture', usage: ['  cez fixture             custom fixture command'],
+  registerCliCommand({ name: 'fixture', usage: ['  hsq fixture             custom fixture command'],
     parseMode: 'subcommand', homeMode: 'none', runtimeMode: 'none', load });
   sealCliCommands();
   const { main, defaultCliDeps } = await import('../cli-dispatch.ts');
@@ -72,7 +72,7 @@ it('passes root arguments to runtime predicates before loading the command', asy
     expect(registeredRunners().length).toBeGreaterThan(0);
     expect(runSlotsSealed()).toBe(true);
   });
-  registerCliCommand({ name: 'fixture-root', usage: ['  cez fixture-root'],
+  registerCliCommand({ name: 'fixture-root', usage: ['  hsq fixture-root'],
     parseMode: 'root', homeMode: 'none', runtimeMode: predicate, load: async () => handler });
   sealCliCommands();
   const { main, defaultCliDeps } = await import('../cli-dispatch.ts');

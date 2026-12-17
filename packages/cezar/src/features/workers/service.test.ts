@@ -54,7 +54,7 @@ describe('delegation service durable authority', () => {
     execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@local', 'commit', '--allow-empty', '-qm', 'moved'], { cwd: f.root });
     expect(await f.service.spawn(f.caller, request)).toEqual(a);
     expect(f.store.workerExecutions.readWorkerExecution(worker.id)).toEqual(proof);
-    const reopened = RunStore.open(join(f.root, '.ai/cezar'), { keepLive: true });
+    const reopened = RunStore.open(join(f.root, '.ai/squawk'), { keepLive: true });
     expect(reopened.getRun(f.parent.id)?.delegation).toMatchObject({ receipts: [{ workerId: a.workerId }] });
     expect(reopened.getRun(a.workerId)?.delegation).toEqual(worker.delegation); reopened.persistence.flush();
     await expect(f.service.spawn(f.caller, { ...request, task: 'different' })).rejects.toMatchObject({ code: 'incompatible_state' });
@@ -93,7 +93,7 @@ describe('delegation service durable authority', () => {
     const pinned = await f.service.spawn(f.caller, mixed);
     expect(f.store.getRun(pinned.workerId)).toMatchObject({ runner: 'codex', effort: 'max' });
     await expect(f.service.spawn(f.caller, { ...input(), effort: 'nope' })).rejects.toMatchObject({ code: 'invalid_input' });
-    vi.stubEnv('CEZ_AGENT_MODELS_LOCKED', '1');
+    vi.stubEnv('HSQ_AGENT_MODELS_LOCKED', '1');
     await expect(f.service.spawn(f.caller, { ...input(), backend: 'codex', effort: 'high' })).rejects.toMatchObject({ code: 'invalid_input' });
     expect(f.store.queries.listRuns().some(run => run.effort === 'nope')).toBe(false);
   });
@@ -104,7 +104,7 @@ describe('delegation service durable authority', () => {
     }
     vi.stubEnv('CODEX_HOME', join(f.root, 'absent'));
     await expect(f.service.spawn(f.caller, { ...input(), backend: 'codex' })).rejects.toMatchObject({ code: 'invalid_input' });
-    vi.stubEnv('CEZ_AGENT_MODELS_LOCKED', '1');
+    vi.stubEnv('HSQ_AGENT_MODELS_LOCKED', '1');
     await expect(f.service.spawn(f.caller, { ...input(), model: 'sonnet' })).rejects.toMatchObject({ code: 'invalid_input' });
     expect(f.store.queries.listRuns()).toHaveLength(1);
   });
@@ -158,7 +158,7 @@ describe('delegation service durable authority', () => {
       expect(f.store.queries.listRuns()).toHaveLength(1);
     });
     it('validates skills for a shared-workspace worker against the parent worktree directory, not project root', async () => {
-      const hostPath = join(f.root, '.ai/cezar/worktrees/parent-wt');
+      const hostPath = join(f.root, '.ai/squawk/worktrees/parent-wt');
       execFileSync('git', ['worktree', 'add', '-q', '-b', 'parent-skill-wt', hostPath], { cwd: f.root });
       const host = realpathSync(hostPath);
       f.store.updateRun(f.parent.id, { worktreePath: host, branch: 'parent-skill-wt' });
@@ -223,7 +223,7 @@ describe('delegation service durable authority', () => {
   });
   describe('catalog workflow on spawn (#451)', () => {
     const catalog = (name: string, yaml: string) => {
-      const dir = join(f.root, '.ai/cezar/workflows'); mkdirSync(dir, { recursive: true });
+      const dir = join(f.root, '.ai/squawk/workflows'); mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, `${name}.yaml`), yaml);
     };
     const review = () => catalog('review', [
@@ -318,7 +318,7 @@ describe('delegation service durable authority', () => {
         vi.mocked(f.manager.delegationExecutionSettings).mockReturnValue({ cwd: f.root, runner: 'claude', agentProfile: 'default', accountBinding: { provider: 'claude', profileId: 'default', homePath: f.root, claudeLayout: { kind: 'relocated' } } });
         catalog('plain', ['name: plain', 'steps:', '  - id: a', '    prompt: "{{task}}"'].join('\n'));
         catalog('pinned', ['name: pinned', 'steps:', '  - id: a', '    prompt: "{{task}}"', '  - id: b', '    prompt: "{{task}}"', '    model: sonnet'].join('\n'));
-        vi.stubEnv('CEZ_AGENT_MODELS_LOCKED', '1');
+        vi.stubEnv('HSQ_AGENT_MODELS_LOCKED', '1');
         await expect(f.service.spawn(f.caller, { ...input(), workflow: 'plain' })).resolves.toMatchObject({ workerId: expect.any(String) });
         await expect(f.service.spawn(f.caller, { ...input(), workflow: 'pinned' })).rejects.toMatchObject({ code: 'invalid_input' });
         expect(f.store.queries.listRuns()).toHaveLength(2);
@@ -352,7 +352,7 @@ describe('delegation service durable authority', () => {
     const account = { provider: 'claude', profileId: 'default', homePath: f.root, claudeLayout: { kind: 'relocated' } };
     expect(publishedIdentity).toEqual({ kind: 'accepted', grants: {}, account, model: 'opus', effort: 'high',
       steps: [{ stepId: 'task', account, grants: {}, model: 'opus', effort: 'high' }] });
-    const path = join(f.root, '.ai/cezar/runs', `${worker.workerId}.identity.json`);
+    const path = join(f.root, '.ai/squawk/runs', `${worker.workerId}.identity.json`);
     const before = readFileSync(path, 'utf8');
     vi.mocked(f.manager.delegationExecutionSettings).mockReturnValue({ cwd: f.root, runner: 'claude', agentProfile: 'other', accountBinding: { provider: 'claude', profileId: 'other', homePath: '/different', claudeLayout: { kind: 'relocated' } } });
     expect(await f.service.spawn(f.caller, request)).toEqual(worker); expect(readFileSync(path, 'utf8')).toBe(before);
@@ -368,13 +368,13 @@ describe('delegation service durable authority', () => {
     const writer = f.store.workerExecutions;
     const write = writer.writeWorkerIdentity.bind(writer);
     vi.spyOn(writer, 'writeWorkerIdentity').mockImplementation((id, identity) => {
-      mkdirSync(join(f.root, '.ai/cezar/runs', `${id}.identity.json`), { recursive: true });
+      mkdirSync(join(f.root, '.ai/squawk/runs', `${id}.identity.json`), { recursive: true });
       write(id, identity);
     });
     await expect(f.service.spawn(f.caller, input())).rejects.toThrow();
     expect(f.store.queries.listRuns()).toHaveLength(1); expect(f.parent.delegation).toMatchObject({ receipts: [] });
     f.store.close(); // a restart: the old store must not still own the parent's family
-    const reopened = RunStore.open(join(f.root, '.ai/cezar'), { keepLive: true });
+    const reopened = RunStore.open(join(f.root, '.ai/squawk'), { keepLive: true });
     expect(reopened.queries.listRuns()).toHaveLength(1); expect(reopened.getRun(f.parent.id)?.delegation).toMatchObject({ receipts: [] }); reopened.persistence.flush();
   });
   it('authorizes before replay and rejects copied caller, wrong project, and worker credentials', async () => {

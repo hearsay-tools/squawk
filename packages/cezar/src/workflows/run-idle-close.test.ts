@@ -48,7 +48,7 @@ describe('RunManager idle close', () => {
 
     // Resolved, not hand-built: a deep sandbox checkout falls back to the short
     // OS-temp location (#387), and idle-close must preserve THAT directory.
-    const scratch = resolveAgentTmpDir(join(fixture.repoRoot, '.ai/cezar'), record.id);
+    const scratch = resolveAgentTmpDir(join(fixture.repoRoot, '.ai/squawk'), record.id);
     expect(existsSync(scratch)).toBe(true);
     await idleClose(clock, record.id, fixture.manager, fixture.store, predicate => waitFor(record.id, predicate));
 

@@ -35,9 +35,7 @@ export async function probe({ Client, StdioClientTransport, CiToolController, cr
   assert.deepEqual(process.execArgv, []);
   assert.equal(process.env.NODE_OPTIONS, '');
   // Live preview is on by default: the default and opt-out assertions below must not depend on the caller's environment.
-  delete process.env.CEZ_PREVIEW;
   delete process.env.HSQ_PREVIEW;
-  delete process.env.CEZ_AUTOMATIONS;
   delete process.env.HSQ_AUTOMATIONS;
   const controller = await CiToolController.start();
   let count = 0;
@@ -75,9 +73,8 @@ export async function probe({ Client, StdioClientTransport, CiToolController, cr
      assert.deepEqual((await optedOutClient.listTools()).tools.map(tool => tool.name), [...coreTools, ...previewTools]);
    } finally { await optedOutClient.close(); }
    assert.equal(count, 0);
-   // Preview off: neither preview tool appears in the listing or in the instructions. An explicit
-   // empty HSQ_PREVIEW wins over a legacy CEZ_PREVIEW=1.
-   for (const off of [{ HSQ_PREVIEW: '0' }, { HSQ_PREVIEW: '', CEZ_PREVIEW: '1' }]) {
+   // Preview off: neither preview tool appears in the listing or in the instructions.
+   for (const off of [{ HSQ_PREVIEW: '0' }, { HSQ_PREVIEW: '' }]) {
      const previewOffClient = new Client({ name:'installed-preview-off-smoke', version:'1' });
      try {
        Object.assign(process.env, off);
@@ -88,7 +85,7 @@ export async function probe({ Client, StdioClientTransport, CiToolController, cr
        assert.deepEqual(names, [...coreTools, ...automationTools]);
        assert.ok(!(previewOffClient.getInstructions() ?? '').includes('squawk_preview_'));
        assert.equal(previewOff.env.HSQ_PREVIEW, '0');
-       assert.equal(previewOff.env.CEZ_PREVIEW, '0');
+       assert.ok(!Object.keys(previewOff.env).some(key => /^CEZ_/i.test(key)));
      } finally { await previewOffClient.close(); }
    }
    const opened = await client.callTool({ name:'squawk_wait', arguments:{ kind:scenario.kind, pr:wait.prUrl } });
@@ -114,10 +111,10 @@ export async function probe({ Client, StdioClientTransport, CiToolController, cr
    const ompResult = await ompRegistered[0]!.execute('omp-call', {kind:scenario.kind, pr:wait.prUrl});
    assert.notEqual(ompResult.isError, true);
    assert.equal(count, 3);
-   process.env.CEZ_DRY_RUN = '1';
-   delete process.env.CEZ_CODEX_BIN;
-   delete process.env.CEZ_OPENCODE_BIN;
-   delete process.env.CEZ_OMP_BIN;
+   process.env.HSQ_DRY_RUN = '1';
+   delete process.env.HSQ_CODEX_BIN;
+   delete process.env.HSQ_OPENCODE_BIN;
+   delete process.env.HSQ_OMP_BIN;
    for (const backend of ['codex', 'opencode', 'omp'] as const) {
      const events: AgentEvent[] = [];
      await (await createRunner(backend)).run({ cwd:process.cwd(), userPrompt:'mock:ci-wait ' + wait.prUrl, toolGrant:{kind:'unset'}, squawkTools:session.descriptor, env:session.env, timeoutMs:10_000 }, event => events.push(event));

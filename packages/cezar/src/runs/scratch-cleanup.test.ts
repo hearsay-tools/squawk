@@ -40,7 +40,7 @@ describe('durable scratch cleanup evidence', () => {
     const run = await worker(parent.id);
     const generation = store.workerExecutions.commitWorkerExecutionStart(run.id);
     setRunStatus(store, run.id, RUN_STATUS.cancelled); store.workerExecutions.commitWorkerExecutionComplete(run.id, generation);
-    const dataDir = join(root, '.ai/cezar'), scratch = location === 'local' ? agentTmpDir(dataDir, run.id) : agentTmpEnv(dataDir, run.id, {}).TMPDIR!;
+    const dataDir = join(root, '.ai/squawk'), scratch = location === 'local' ? agentTmpDir(dataDir, run.id) : agentTmpEnv(dataDir, run.id, {}).TMPDIR!;
     if (location === 'fallback') {
       expect(scratch).not.toBe(agentTmpDir(dataDir, run.id));
       expect(existsSync(join(scratch, '.cez-owner'))).toBe(true);
@@ -271,7 +271,7 @@ describe('durable scratch cleanup evidence', () => {
     setRunStatus(store, parent.id, RUN_STATUS.waiting, { delegation: { role: 'root', permissions: ['spawn'], receipts: [] } });
     const run = await worker(parent.id);
     if (run.delegation?.role !== 'worker') throw Error('missing worker');
-    const scratch = agentTmpDir(join(root, '.ai/cezar'), run.id);
+    const scratch = agentTmpDir(join(root, '.ai/squawk'), run.id);
     const generation = store.workerExecutions.commitWorkerExecutionStart(run.id);
     setRunStatus(store, run.id, RUN_STATUS.cancelled); store.workerExecutions.commitWorkerExecutionComplete(run.id, generation);
     mkdirSync(scratch, { recursive: true }); writeFileSync(join(scratch, 'retained'), 'task files');
@@ -327,7 +327,7 @@ describe('durable scratch cleanup evidence', () => {
     } finally { chmodSync(dirname(scratch), 0o700); cleanup.pause(); vi.useRealTimers(); }
   });
   it('respects injected autosaveCleanupIds: spares listed ids and defers sweep when enumeration fails', async () => {
-    const dataDir = join(root, '.ai/cezar');
+    const dataDir = join(root, '.ai/squawk');
     const kept = agentTmpDir(dataDir, 'autosave-kept');
     const orphan = agentTmpDir(dataDir, 'ordinary-orphan');
     mkdirSync(kept, { recursive: true });
@@ -358,7 +358,7 @@ describe('scratch reprobe cadence (hearsay-tools/cezarion#879)', () => {
     const run = await worker(parent.id);
     const generation = store.workerExecutions.commitWorkerExecutionStart(run.id);
     setRunStatus(store, run.id, RUN_STATUS.cancelled); store.workerExecutions.commitWorkerExecutionComplete(run.id, generation);
-    const dataDir = join(root, '.ai/cezar'), scratch = agentTmpDir(dataDir, run.id);
+    const dataDir = join(root, '.ai/squawk'), scratch = agentTmpDir(dataDir, run.id);
     mkdirSync(scratch, { recursive: true }); writeFileSync(join(scratch, 'keep'), 'durable');
     return { run, dataDir, scratch };
   }
@@ -450,7 +450,7 @@ describe('universal plain-task scratch cleanup (E4 S5)', () => {
     const generation = store.taskExecutions.commitTaskExecutionStart(run.id);
     setRunStatus(store, run.id, RUN_STATUS.done);
     expect(store.taskExecutions.commitTaskExecutionComplete(run.id, generation)).toBe(true);
-    const dataDir = join(root, '.ai/cezar');
+    const dataDir = join(root, '.ai/squawk');
     const scratch = agentTmpDir(dataDir, run.id);
     mkdirSync(scratch, { recursive: true });
     writeFileSync(join(scratch, 'keep'), 'plain-durable');
@@ -518,7 +518,7 @@ describe('universal plain-task scratch cleanup (E4 S5)', () => {
   it.runIf(process.platform === 'linux')('retains scope-only plain-task scratch while its scope is non-empty and removes it once empty', async () => {
     const run = store.createRun({ title: 'scope-only', task: 'scope-only', workflow: 'quick-task', steps: [], worktree: false });
     setRunStatus(store, run.id, RUN_STATUS.done);
-    const dataDir = join(root, '.ai/cezar');
+    const dataDir = join(root, '.ai/squawk');
     const scratch = agentTmpDir(dataDir, run.id);
     mkdirSync(scratch, { recursive: true });
     writeFileSync(join(scratch, 'keep'), 'scope-only-durable');

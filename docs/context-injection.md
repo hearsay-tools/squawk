@@ -22,7 +22,7 @@ context. Native compaction inside a session does not add it again.
 
 ## The handoff block
 
-The first block is always the run's own handoff file (`HSQ_HANDOFF_FILE` (`CEZ_HANDOFF_FILE` fallback)), complete: Goal,
+The first block is always the run's own handoff file (`HSQ_HANDOFF_FILE`), complete: Goal,
 Progress log, Resume notes and Squawk's records block, which the launch first renders from the run
 store (hearsay-tools/cezarion#1809). It needs no configuration, and it cannot be
 turned off or replaced. A worker gets its own handoff, never its parent's.
@@ -34,19 +34,18 @@ The agent still has to keep the Progress log and the Resume notes up to date in 
 
 ## Project rules: `context.yaml` and `context.local.yaml`
 
-Add project context with two optional YAML files in the project root (`.ai/squawk/` in a project
-that starts there or has moved; `.ai/cezar/` in a project that has not):
+Add project context with two optional YAML files under `.ai/squawk/`:
 
 - **`context.yaml`** (shared): committable team rules tracked in Git. Squawk’s own `.gitignore`
   does not list it.
 - **`context.local.yaml`** (local): host-only rules and overrides. Squawk ignores it automatically
-  in `.ai/squawk/.gitignore`, `.ai/cezar/.gitignore`, and `.git/info/exclude`, so local edits never
+  in `.ai/squawk/.gitignore` and `.git/info/exclude`, so local edits never
   dirty `git status`.
 
 Squawk reads both files from the project root (the checkout Squawk runs in), never from the task
 worktree, while `{{file:…}}` paths inside templates resolve inside each task’s worktree. A missing
 file means no rules from that layer, with no warning. When your repository ignores the whole
-`.ai/cezar/` or `.ai/squawk/` directory, ignore its contents instead and re-include `context.yaml`;
+`.ai/squawk/` directory, ignore its contents instead and re-include `context.yaml`;
 Git cannot re-include a file inside an ignored directory:
 
 ```gitignore
@@ -162,7 +161,7 @@ never cut, and the later blocks are still tried.
 ## What the agent sees
 
 ```text
-<cezar-context id="handoff" source="/path/to/.ai/cezar/runs/<run>.handoff.md">
+<cezar-context id="handoff" source="/path/to/.ai/squawk/runs/<run>.handoff.md">
 # Handoff — …
 </cezar-context>
 

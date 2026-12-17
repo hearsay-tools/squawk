@@ -559,9 +559,9 @@ describe('server-migrate dry run and environment', () => {
   });
 
 
-  it('carries a custom CEZ_HOME line and lists every unit, site, file and environment line without changing anything', async () => {
+  it('carries a custom HSQ_HOME line and lists every unit, site, file and environment line without changing anything', async () => {
     const f = serverFixture();
-    installInstance(f, { instance: 'default', port: 4321, environment: ['Environment=CEZ_HOME=/srv/cez-home', 'Environment=GH_TOKEN=do-not-print'] });
+    installInstance(f, { instance: 'default', port: 4321, environment: ['Environment=HSQ_HOME=/srv/cez-home', 'Environment=GH_TOKEN=do-not-print'] });
     const result = await serverMigrate(f, { dryRun: true });
     expect(result.status).toBe('planned');
     const lines = result.lines.join('\n');
@@ -570,7 +570,7 @@ describe('server-migrate dry run and environment', () => {
       'default: site /etc/nginx/sites-available/cezar → /etc/nginx/sites-available/hearsay-squawk (copied; auth_basic_user_file /etc/cezar/htpasswd → /etc/hearsay-squawk/htpasswd)',
       'default: enabled site /etc/nginx/sites-enabled/cezar → /etc/nginx/sites-enabled/hearsay-squawk',
       'default: file /etc/cezar/htpasswd → /etc/hearsay-squawk/htpasswd (copied; old file kept)',
-      'default: environment CEZ_HOME=/srv/cez-home carried',
+      'default: environment HSQ_HOME=/srv/cez-home carried',
       'default: environment GH_TOKEN carried (value not shown)',
     ]) expect(lines).toContain(line);
     // Each move prints once: the platform's detail line replaces the raw move line.
@@ -580,6 +580,6 @@ describe('server-migrate dry run and environment', () => {
     expect(f.host.commands).toEqual([]);
     expect(readInstallMarker(f.target.config)?.state).toBeUndefined();
     await expect(serverMigrate(f)).resolves.toMatchObject({ status: 'migrated' });
-    expect(readFileSync(userUnit(f, 'hearsay-squawk.service'), 'utf8')).toContain('Environment=CEZ_HOME=/srv/cez-home\n');
+    expect(readFileSync(userUnit(f, 'hearsay-squawk.service'), 'utf8')).toContain('Environment=HSQ_HOME=/srv/cez-home\n');
   });
 });

@@ -35,8 +35,8 @@ beforeAll(async () => {
     mkdirSync(join(project, '.ai/squawk/runs'), { recursive: true })
   }
   const env = fixtureServeEnv(boot)
-  mkdirSync(env.CEZ_HOME!, { recursive: true })
-  const home = Home.sandbox(env.CEZ_HOME!)
+  mkdirSync(env.HSQ_HOME!, { recursive: true })
+  const home = Home.sandbox(env.HSQ_HOME!)
   Home.seedBytes(home, home.workspaceConfig, Buffer.from(JSON.stringify({ projects: [
     { id: 'boot', root: boot }, { id: 'owner', root: owner },
   ] })))
@@ -45,7 +45,7 @@ beforeAll(async () => {
   const publish = (project: string, runId: string) => JSON.parse(execFileSync(process.execPath,
     [squawkCli, 'artifact', 'publish', source], {
       // Deliberately publish from the boot cwd even when the owner is the other project.
-      cwd: boot, env: { ...env, CEZ_PROJECT_ID: basename(project), CEZ_TASK_ID: runId, CEZ_ARTIFACTS_DIR: join(project, '.ai/squawk/runs', `${runId}-artifacts`) },
+      cwd: boot, env: { ...env, HSQ_PROJECT_ID: basename(project), HSQ_TASK_ID: runId, HSQ_ARTIFACTS_DIR: join(project, '.ai/squawk/runs', `${runId}-artifacts`) },
       encoding: 'utf8',
     }))
   publication = publish(owner, ownerRun)
@@ -105,25 +105,20 @@ it('reopens the copied publication URL without task context', () => {
   expectOwnerPreview()
 })
 
-it('opens boot publications and supported legacy flat URLs', () => {
+it('opens boot publications', () => {
   expect(bootPublication.link).toBe(`/p/boot/tasks/${bootRun}/files?artifact=${bootPublication.id}`)
-  for (const link of [bootPublication.link, `/tasks/${bootRun}/files?artifact=${bootPublication.id}`]) {
-    browser.goto(baseUrl + link)
-    const text = browser.waitForValue<string>(`document.querySelector('[data-slot="file-preview"]')?.textContent`, value => typeof value === 'string' && value.includes('Published outside both project roots.'))
-    expect(text).toContain('Owning project snapshot')
-    expect(browser.url()).toBe(baseUrl + bootPublication.link)
-  }
+  browser.goto(baseUrl + bootPublication.link)
+  const text = browser.waitForValue<string>(`document.querySelector('[data-slot="file-preview"]')?.textContent`, value => typeof value === 'string' && value.includes('Published outside both project roots.'))
+  expect(text).toContain('Owning project snapshot')
+  expect(browser.url()).toBe(baseUrl + bootPublication.link)
 })
 
-// #925: a legacy flat URL names a RUN, and the run belongs to the project whose store holds it —
-// not necessarily the boot one. The redirect must resolve that owner from the cross-project
-// runs index instead of sending the link to a boot project that honestly answers 404 for it.
-it('resolves a legacy flat URL of a non-boot-owned run to the owning project', () => {
-  browser.goto(`${baseUrl}/p/boot/`)
-  pathShown(browser, `/p/boot/needs-you`)
-  browser.goto(`${baseUrl}/tasks/${ownerRun}/files?artifact=${publication.id}`)
-
-  expectOwnerPreview()
-  settleVisual(browser, '[data-slot="file-preview"]')
-  browser.screenshot(join(evidenceDir, 'owner-flat-preview.png'))
+it.each([bootRun, ownerRun])('shows Not Found for a flat publication URL for %s', run => {
+  const id = run === bootRun ? bootPublication.id : publication.id
+  const url = `${baseUrl}/tasks/${run}/files?artifact=${id}`
+  browser.goto(url)
+  settleVisual(browser, '[data-route="not-found"]')
+  expect(browser.url()).toBe(url)
+  expect(browser.text('[data-route="not-found"]')).toContain('Page not found')
+  browser.screenshot(join(evidenceDir, `${run}-flat-not-found.png`))
 })

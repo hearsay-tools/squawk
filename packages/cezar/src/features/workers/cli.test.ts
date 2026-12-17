@@ -36,7 +36,7 @@ describe('bundled worker CLI', { timeout: 20_000 }, () => {
     controller.attachProject({ home: testHome(), id: 'project', root: f.root, dataDir: projectPaths(f.root).write, store: f.store, manager: f.manager as unknown as SessionRunManager });
     url = controller.url!;
     const token = controller.credentials.issue('project', f.parent.id, randomUUID());
-    env = { CEZ_DELEGATION_URL: url, CEZ_DELEGATION_TOKEN: token };
+    env = { HSQ_DELEGATION_URL: url, HSQ_DELEGATION_TOKEN: token };
     output = vi.spyOn(console, 'log').mockImplementation(() => {});
   });
   afterEach(async () => { await controller?.close(); await f?.close(); vi.restoreAllMocks(); vi.unstubAllEnvs(); });
@@ -349,7 +349,7 @@ describe('bundled worker CLI', { timeout: 20_000 }, () => {
     expect(json().code).toBe('invalid_input');
   });
   it('spawns a catalog workflow with --workflow and names the flag on an invalid value (#451)', async () => {
-    const dir = join(f.root, '.ai/cezar/workflows'); mkdirSync(dir, { recursive: true });
+    const dir = join(f.root, '.ai/squawk/workflows'); mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'review.yaml'), 'name: review\nsteps:\n  - id: inspect\n    prompt: "{{task}}"\n  - id: verify\n    command: "true"\n');
     expect(await runWorkerCommand(['spawn', '--baseline', 'parent-head', '--request-id', randomUUID(), '--workflow', 'review', 'work'], env)).toBe(0);
     expect(f.store.getRun(json().workerId)).toMatchObject({ workflow: 'review', steps: [{ id: 'inspect', kind: STEP_KIND.agent }, { id: 'verify', kind: STEP_KIND.check }] });
@@ -611,7 +611,7 @@ describe('bundled worker CLI', { timeout: 20_000 }, () => {
     expect(await runWorkerCommand(argv, env)).toBe(1); expect(json().code).toBe('invalid_input');
   });
   it.each(['https://127.0.0.1:123/api/v1/delegation', 'http://example.com:123/api/v1/delegation', 'http://127.evil.example:123/api/v1/delegation', 'http://127.0.0.1:123/api/v1/delegation?token=x', 'http://user:pass@127.0.0.1:123/api/v1/delegation', 'http://127.0.0.1:123/api/v1/runs'])('rejects unprovisionable endpoint %s', async url => {
-    expect(await runWorkerCommand(['inspect', randomUUID()], { ...env, CEZ_DELEGATION_URL: url })).toBe(1); expect(json().code).toBe('unavailable_transport');
+    expect(await runWorkerCommand(['inspect', randomUUID()], { ...env, HSQ_DELEGATION_URL: url })).toBe(1); expect(json().code).toBe('unavailable_transport');
   });
   it('rejects missing credentials without printing inherited secrets', async () => {
     expect(await runWorkerCommand(['inspect', randomUUID()], {})).toBe(1); expect(json().code).toBe('unavailable_transport');

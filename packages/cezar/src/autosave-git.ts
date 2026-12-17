@@ -8,7 +8,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { watchAutosaveHolders, type AutosaveHolders } from './autosave-holders.ts';
 import { watchWindowsAutosave } from './autosave-windows.ts';
 
-/** The legacy marker stays present for process-attribution readers during the rename. */
+/** Discard stale owner markers before assigning this process group. */
 export function autosaveOwnerEnv(marker: string, source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const kept = Object.fromEntries(Object.entries(source).filter(([name]) => !/^(CEZ|HSQ)_AUTOSAVE_OWNER$/i.test(name)));
   return { ...kept, ...productEnvEntries('AUTOSAVE_OWNER', marker) };

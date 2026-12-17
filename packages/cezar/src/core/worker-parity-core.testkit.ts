@@ -74,26 +74,26 @@ function prepareOwnedInputEnvironment(backend: string, scenario: ScenarioName, o
   const savedBin = process.env[adapter.binEnv]!;
   const savedExtraBins = (options.extraBackends ?? []).map(extra => [HARNESS_ADAPTERS[extra]!.binEnv, process.env[HARNESS_ADAPTERS[extra]!.binEnv]] as const);
   for (const extra of options.extraBackends ?? []) process.env[HARNESS_ADAPTERS[extra]!.binEnv] = HARNESS_ADAPTERS[extra]!.mockBin;
-  const savedDry = process.env.CEZ_DRY_RUN;
-  const savedAutoName = process.env.CEZ_AUTONAME;
+  const savedDry = process.env.HSQ_DRY_RUN;
+  const savedAutoName = process.env.HSQ_AUTONAME;
   // The worker ignores Squawk's no-wait nudge (hearsay-tools/cezarion#1234) and reaches its plain
   // park, so input delivery is what these fixtures decide. `options.env` may opt back in.
-  const env = { CEZ_MOCK_NUDGE_REPLY: 'plain', ...adapter.scenarioEnv?.[scenario], ...options.env };
+  const env = { HSQ_MOCK_NUDGE_REPLY: 'plain', ...adapter.scenarioEnv?.[scenario], ...options.env };
   const savedEnv = Object.keys(env).map(name => [name, process.env[name]] as const);
   Object.assign(process.env, env);
   // Naming is a separate auxiliary invocation, not part of input delivery.
-  process.env.CEZ_AUTONAME = '0';
+  process.env.HSQ_AUTONAME = '0';
   process.env[adapter.binEnv]! = options.mockBin ?? adapter.mockBin;
-  delete process.env.CEZ_DRY_RUN;
+  delete process.env.HSQ_DRY_RUN;
   return () => {
     if (savedBin === undefined) delete process.env[adapter.binEnv];
     else process.env[adapter.binEnv]! = savedBin;
     for (const [name, saved] of savedExtraBins) {
       if (saved === undefined) delete process.env[name]; else process.env[name] = saved;
     }
-    if (savedDry !== undefined) process.env.CEZ_DRY_RUN = savedDry;
-    if (savedAutoName === undefined) delete process.env.CEZ_AUTONAME;
-    else process.env.CEZ_AUTONAME = savedAutoName;
+    if (savedDry !== undefined) process.env.HSQ_DRY_RUN = savedDry;
+    if (savedAutoName === undefined) delete process.env.HSQ_AUTONAME;
+    else process.env.HSQ_AUTONAME = savedAutoName;
     for (const [name, saved] of savedEnv) {
       if (saved === undefined) delete process.env[name]; else process.env[name] = saved;
     }
@@ -156,7 +156,7 @@ async function restartOwnedInputRun(
   beforeOpen?: (dataDir: string) => void,
 ): Promise<{ store: RunStore; manager: RunManager }> {
   state.store!.persistence.flush();
-  const dataDir = join(repoRoot, '.ai/cezar');
+  const dataDir = join(repoRoot, '.ai/squawk');
   const index = readPersistedRuns(dataDir);
   // The transcripts belong to the checkpoint too: the cancel that stops the processes below
   // writes its own events (a worker's question closes when it stops,
@@ -176,8 +176,8 @@ async function restartOwnedInputRun(
     else writeFileSync(path, content);
   }
   for (const id of [parentRunId, state.runId!]) rmSync(historyPaths(dataDir, id).facts, { force: true });
-  beforeOpen?.(join(repoRoot, '.ai/cezar'));
-  state.store = RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true });
+  beforeOpen?.(join(repoRoot, '.ai/squawk'));
+  state.store = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true });
   state.manager = createFixtureManager(state.store, repoRoot, options);
   if (!taskSpawnGatesSealed() || !registeredTaskSpawnWorkspaces()) state.manager.setWorkerWorkspaces(coreWorkerWorkspacePort);
   state.drainBookkeeping = trackTurnBookkeeping(state.manager);
@@ -242,7 +242,7 @@ export async function withOwnedInputRun(
   const state: OwnedInputState = { store: undefined, manager: undefined, runId: undefined, drainBookkeeping: async () => {} };
   try {
     const sha = await createOwnedInputRepository(repoRoot);
-    state.store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    state.store = RunStore.open(join(repoRoot, '.ai/squawk'));
     const parent = createOwnedInputParent(state.store);
     state.runId = randomUUID();
     await createOwnedInputWorker(state.store, repoRoot, state.runId, parent.id, sha, backend, scenario, options);
@@ -276,11 +276,11 @@ export async function withSkillParentRun(
   // Supply an empty test-owned home rather than relying on an installed host login.
   const accountHome = join(repoRoot, 'account');
   mkdirSync(accountHome);
-  const overrides = { ...env, ...profileEnv(backend, accountHome), CEZ_HOME: join(repoRoot, 'workspace-home'),
-    [adapter.binEnv]: adapter.mockBin, CEZ_AUTONAME: '0' };
-  const saved = Object.keys({ ...overrides, CEZ_DRY_RUN: '' }).map(name => [name, process.env[name]] as const);
+  const overrides = { ...env, ...profileEnv(backend, accountHome), HSQ_HOME: join(repoRoot, 'workspace-home'),
+    [adapter.binEnv]: adapter.mockBin, HSQ_AUTONAME: '0' };
+  const saved = Object.keys({ ...overrides, HSQ_DRY_RUN: '' }).map(name => [name, process.env[name]] as const);
   Object.assign(process.env, overrides);
-  delete process.env.CEZ_DRY_RUN;
+  delete process.env.HSQ_DRY_RUN;
   let store: RunStore | undefined;
   let manager: RunManager | undefined;
   let controller: CoreSessionController | undefined;
@@ -292,7 +292,7 @@ export async function withSkillParentRun(
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await execFileAsync('git', ['add', '-A'], { cwd: repoRoot });
     await execFileAsync('git', [...GIT_IDENTITY, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot, { skillCatalog: fixedSkillCatalog([{
       id: 'probe-project', name: 'probe-project', scope: 'repo', path: join(repoRoot, '.agents/skills/probe-project/SKILL.md'),
     }]) });

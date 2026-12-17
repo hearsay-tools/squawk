@@ -150,7 +150,7 @@ function clickThreadControl(selector: string): void {
 
 describe('the Agents dock against a replayed fan-out', () => {
   it('docks both sub-agents with odometer, type badge, activity and tool count', () => {
-    browser.goto(`${baseUrl}/tasks/${RUN_ID}`)
+    browser.goto(`${baseUrl}/p/default/tasks/${RUN_ID}`)
     // The section mounts only once the replay has produced the fan-out.
     revealSubagentSection()
     expect(browser.evaluate(`document.querySelector('${DOCK} > button').getAttribute('aria-expanded')`)).toBe('false')
@@ -180,7 +180,7 @@ describe('the Agents dock against a replayed fan-out', () => {
   }, 120_000)
 
   it('a row opens that agent inside Activity with its output and nobody else’s; the back row returns to the list (hearsay-tools/squawk#4712)', () => {
-    browser.goto(`${baseUrl}/tasks/${RUN_ID}`)
+    browser.goto(`${baseUrl}/p/default/tasks/${RUN_ID}`)
     revealSubagentSection()
     clickThreadControl(`${DOCK} > button`)
     browser.waitForFunction(`document.querySelectorAll('${ROW}').length === 2`)
@@ -210,7 +210,7 @@ describe('the Agents dock against a replayed fan-out', () => {
   // Rule: .ai/specs/2026-07-21-shared-session-renderer.md (scroll ownership).
   it('the long agent panel scrolls, detaches from follow-tail, and exposes the jump pill', () => {
     // The agent's own route: a refresh or a shared link opens the same view.
-    browser.goto(`${baseUrl}/tasks/${RUN_ID}/overview/agent/toolu_task_a_1`)
+    browser.goto(`${baseUrl}/p/default/tasks/${RUN_ID}/overview/agent/toolu_task_a_1`)
     browser.waitForFunction(`document.querySelector('${AGENT} [data-slot="transcript-viewport"]') !== null`)
     // The shared transcript folds completed streaks; open the actual earlier-tools
     // disclosure before measuring a deliberately long child transcript.
@@ -246,7 +246,7 @@ describe('the Agents dock against a replayed fan-out', () => {
   }, 120_000)
 
   it('collapses to a one-line odometer', () => {
-    browser.goto(`${baseUrl}/tasks/${RUN_ID}`)
+    browser.goto(`${baseUrl}/p/default/tasks/${RUN_ID}`)
     revealSubagentSection()
     clickThreadControl(`${DOCK} > button`)
     browser.waitForFunction(`document.querySelectorAll('${ROW}').length === 2`)

@@ -3,7 +3,7 @@ import { productEnv, type RunnerDetection } from '@hearsay-tools/squawk/plugin';
 /** How the host probe finds the Claude CLI. Data only: the definition reads it and core runs the probe. */
 export const CLAUDE_DETECTION = {
   binary: 'claude',
-  // `CEZ_CLAUDE_BIN` like every other claude call site (the runner, provider-auth,
+  // `HSQ_CLAUDE_BIN` like every other claude call site (the runner, provider-auth,
   // open-in-app). Probing a bare `claude` reported "not installed" for a host whose
   // only install is at a custom path — which drops claude from the composer and the
   // installer's dependency step even though runs would have worked fine.

@@ -35,9 +35,9 @@ const HANG_GUARD_MS = 15_000;
  */
 describe('agent profiles API', () => {
   const saved = {
-    home: process.env.CEZ_HOME,
-    remote: process.env.CEZ_REMOTE,
-    dryRun: process.env.CEZ_DRY_RUN,
+    home: process.env.HSQ_HOME,
+    remote: process.env.HSQ_REMOTE,
+    dryRun: process.env.HSQ_DRY_RUN,
   };
   let home: string;
   let repoRoot: string;
@@ -47,10 +47,10 @@ describe('agent profiles API', () => {
     home = mkdtempSync(join(realpathSync(tmpdir()), 'cez-profiles-home-'));
     repoRoot = mkdtempSync(join(realpathSync(tmpdir()), 'cez-profiles-repo-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
-    delete process.env.CEZ_REMOTE;
+    delete process.env.HSQ_REMOTE;
     // Deterministic on any machine: no real agent CLIs are probed.
-    process.env.CEZ_DRY_RUN = '1';
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    process.env.HSQ_DRY_RUN = '1';
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     clearProjectProbeCache();
   });
 
@@ -58,9 +58,9 @@ describe('agent profiles API', () => {
     store.persistence.flush();
     for (const dir of [home, repoRoot]) rmSync(dir, { recursive: true, force: true });
     for (const [key, value] of [
-      ['CEZ_HOME', saved.home],
-      ['CEZ_REMOTE', saved.remote],
-      ['CEZ_DRY_RUN', saved.dryRun],
+      ['HSQ_HOME', saved.home],
+      ['HSQ_REMOTE', saved.remote],
+      ['HSQ_DRY_RUN', saved.dryRun],
     ] as const) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
@@ -148,7 +148,7 @@ describe('agent profiles API', () => {
         provider: 'claude',
         configDir: claudeDir('claude-klaudiusz'),
       });
-      // Under CEZ_DRY_RUN the peek answers from its own short-circuit, so assert the SHAPE
+      // Under HSQ_DRY_RUN the peek answers from its own short-circuit, so assert the SHAPE
       // contract instead: whatever the listing carries, the dedicated route is what probes.
       const res = await apiRequest(
         makeApp(),
@@ -531,7 +531,7 @@ describe('agent profiles API', () => {
     // Dry-run short-circuits provider auth entirely, which would make "no spawns" true for the
     // wrong reason. These two cases need the real probe path, with an injected command runner.
     beforeEach(() => {
-      delete process.env.CEZ_DRY_RUN;
+      delete process.env.HSQ_DRY_RUN;
     });
 
     it('probes NOTHING while building the listing', async () => {
@@ -659,9 +659,9 @@ describe('agent profiles API', () => {
     }
   });
 
-  describe('hosted mode (CEZ_REMOTE)', () => {
+  describe('hosted mode (HSQ_REMOTE)', () => {
     beforeEach(() => {
-      process.env.CEZ_REMOTE = '1';
+      process.env.HSQ_REMOTE = '1';
     });
 
     it('lists configured accounts without host paths and exposes project-id selections', async () => {
@@ -769,7 +769,7 @@ describe('agent profiles API', () => {
 
     it('allows full account management and returns copyable CLI connect commands when remote-settings is granted', async () => {
       await enableRemoteSettings(4321, process.env, new Date(), testHome());
-      delete process.env.CEZ_DRY_RUN;
+      delete process.env.HSQ_DRY_RUN;
       const providerAuth = new ProviderAuthService({
         platform: 'linux',
         runCommand: async () => ({ stdout: '{"loggedIn":false}', stderr: '', exitCode: 1 }),
@@ -838,7 +838,7 @@ describe('agent profiles API', () => {
       // ten minutes. Without an eviction, Connect after a `claude /logout` opens nothing and says
       // "already connected" — and contradicts this module's own claim that opening a login is an
       // explicit invalidation point rather than something that waits out a window.
-      delete process.env.CEZ_DRY_RUN;
+      delete process.env.HSQ_DRY_RUN;
       let loggedIn = true;
       let spawns = 0;
       const providerAuth = new ProviderAuthService({
@@ -882,7 +882,7 @@ describe('agent profiles API', () => {
         provider: 'claude',
         configDir: claudeDir('claude-klaudiusz'),
       });
-      process.env.CEZ_REMOTE = '1';
+      process.env.HSQ_REMOTE = '1';
       for (const profileId of [created.profile.id, 'no-such-account']) {
         const res = await apiRequest(makeApp(), '/api/v1/providers/connect', {
           method: 'POST',

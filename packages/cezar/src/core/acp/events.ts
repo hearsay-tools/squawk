@@ -275,13 +275,13 @@ export class AcpEvents {
   }
 }
 
-const MARKER = 'CEZ:';
+const MARKER = 'HSQ:';
 
 /**
  * Where an early v1 release may end. The server strips protocol markers per v1 event, line by line
  * (`stripTaskMarkers`), and joins events into the turn text with a newline (`appendTurnText`).
- * So an open line that holds, or may still grow into, `CEZ:` is held whole until it ends: a
- * split would leak a marker's tail, or turn prose before `CEZ:` into a marker line.
+ * So an open line that holds, or may still grow into, `HSQ:` is held whole until it ends: a
+ * split would leak a marker's tail, or turn prose before `HSQ:` into a marker line.
  */
 function markerSafeEnd(text: string, released: number): number {
   const lineStart = text.lastIndexOf('\n') + 1;

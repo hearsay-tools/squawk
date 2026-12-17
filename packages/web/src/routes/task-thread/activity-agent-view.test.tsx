@@ -3,7 +3,7 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ApiRun, RunEvent, UiToolItem } from '@open-mercato/cezar-api-client'
@@ -58,7 +58,7 @@ const toolChild = (id: string, title: string): UiToolItem => ({
 const textChild = (id: string, text: string): ThreadEntry => ({ kind: 'message', id, role: 'assistant', text, parentItemId: 'agent-1' })
 
 function wrap(ui: ReactNode) {
-  return <QueryClientProvider client={seedRunners(createQueryClient())}><MemoryRouter initialEntries={['/tasks/r1/overview/agent/agent-1']}>{ui}</MemoryRouter></QueryClientProvider>
+  return <QueryClientProvider client={seedRunners(createQueryClient())}><MemoryRouter initialEntries={['/p/demo/tasks/r1/overview/agent/agent-1']}><Routes><Route path="/p/:projectId/tasks/:id/*" element={ui} /></Routes></MemoryRouter></QueryClientProvider>
 }
 const view = (entries: readonly ThreadEntry[], over: Partial<SubagentSummary> = {}, record = run()) =>
   wrap(<ActivityAgentView run={record} agent={agent(over)} entries={entries} />)
@@ -69,7 +69,7 @@ const state = () => document.querySelector('[data-slot="activity-agent-state"]')
 describe('the agent view inside Activity (hearsay-tools/squawk#4712) — the back row', () => {
   it('leads back to the Activity list and names the agent, its kind and its state', () => {
     render(view([], { agentType: 'general-purpose' }))
-    expect(screen.getByRole('link', { name: 'Overview' }).getAttribute('href')).toBe('/tasks/r1/overview')
+    expect(screen.getByRole('link', { name: 'Overview' }).getAttribute('href')).toBe('/p/demo/tasks/r1/overview')
     expect(screen.getByRole('heading', { level: 2 }).textContent).toContain('Audit the auth flow')
     // The state is words, never a hue alone: a glyph does not survive a screen reader.
     expect(state()).toBe('general-purpose · running')
@@ -120,9 +120,9 @@ describe('the agent view inside Activity — the transcript', () => {
   })
 
   it("sends a report card to the report's tab", () => {
-    render(view([textChild('report', '[findings](/tasks/r1/files?artifact=11111111-1111-4111-8111-111111111111)')]))
+    render(view([textChild('report', '[findings](/p/demo/tasks/r1/files?artifact=11111111-1111-4111-8111-111111111111)')]))
     expect(screen.getByRole('link', { name: 'Read report' }).getAttribute('href'))
-      .toBe('/tasks/r1/report/11111111-1111-4111-8111-111111111111')
+      .toBe('/p/demo/tasks/r1/report/11111111-1111-4111-8111-111111111111')
   })
 
   it("renders the subagent's pending question in place, with its answer controls", () => {

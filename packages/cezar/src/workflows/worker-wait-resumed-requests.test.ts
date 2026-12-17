@@ -13,8 +13,8 @@ describe('parent and worker conversation waits through RunManager', { timeout: 3
   useWorkerWaitFixture();
   for (const runner of BUILT_IN_RUNNER_IDS) {
     it(`${runner} WP2 preserves a resumed request for 45 minutes and delivers its late reply amendment`, async () => {
-      process.env.CEZ_DRY_RUN = '0';
-      process.env.CEZ_CLAUDE_BIN = HARNESS_ADAPTERS.claude!.mockBin;
+      process.env.HSQ_DRY_RUN = '0';
+      process.env.HSQ_CLAUDE_BIN = HARNESS_ADAPTERS.claude!.mockBin;
       process.env[HARNESS_ADAPTERS[runner]!.binEnv] = HARNESS_ADAPTERS[runner]!.mockBin;
       const f = await conversationPair(runner);
       const release = join(root, 'resume-receipt-release');
@@ -24,7 +24,7 @@ describe('parent and worker conversation waits through RunManager', { timeout: 3
           kind: 'request', text: 'Still active', resume: true, timeoutSeconds: 7201 })).rejects.toMatchObject({ code: 'incompatible_state' });
         manager.finish(f.w.id);
         await until(() => !manager.isActive(f.w.id));
-        process.env.CEZ_MOCK_RELEASE_FILE = release;
+        process.env.HSQ_MOCK_RELEASE_FILE = release;
         const boundaries = turnEnds(f.w.id);
         const started = Date.now();
         const sent = await f.service.send(f.parentCaller, { id: randomUUID(), recipientRunId: f.w.id,

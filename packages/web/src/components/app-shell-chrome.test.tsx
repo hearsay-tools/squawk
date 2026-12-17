@@ -83,10 +83,10 @@ describe('desktop breadcrumb', () => {
   })
 
   it('names the active view, and Cezarion where no view is active', () => {
-    renderShell('/skills')
+    renderShell('/p/demo/skills')
     expect(slot('desktop-breadcrumb')?.textContent).toBe('Skills')
     cleanup()
-    renderShell('/new')
+    renderShell('/p/demo/new')
     expect(slot('desktop-breadcrumb')?.textContent).toBe(`Squawk`)
   })
 })
@@ -166,10 +166,10 @@ describe('desktop sidebar slots', () => {
   })
 
   it('hides the Needs you count when zero', () => {
-    renderShell('/skills', { needsYou: 2 })
+    renderShell('/p/demo/skills', { needsYou: 2 })
     expect(slot('count', sidebar())).not.toBeNull()
     cleanup()
-    renderShell('/skills', { needsYou: 0 })
+    renderShell('/p/demo/skills', { needsYou: 0 })
     expect(slot('count', sidebar())).toBeNull()
   })
 })

@@ -45,7 +45,7 @@ function fakeHost(opts: { refuse?: string; ready?: Promise<void> } = {}) {
 }
 
 async function listen(host: PreviewCdpHost | undefined, cockpitOrigin?: string): Promise<number> {
-  vi.stubEnv('CEZ_PREVIEW', '1');
+  vi.stubEnv('HSQ_PREVIEW', '1');
   const socket = createPreviewCdpSocket({ host, cockpitOrigin: () => cockpitOrigin });
   closeSocket = socket.close;
   server = createServer((_req, res) => res.end());

@@ -90,7 +90,7 @@ hsq --port 4322                                     # run a second repo on anoth
 
 > **Want to explore without an agent login?** Run `HSQ_DRY_RUN=1 npx -p @hearsay-tools/squawk hsq` to try the full cockpit offline with bundled mock agents.
 
-> **Upgrading from Cezarion?** Read the [migration guide](docs/migration.md) before moving a server or custom-home install. An idle project's state moves automatically from `.ai/cezar/` to `.ai/squawk/` on startup.
+> **Upgrading from Cezarion?** Read the [migration guide](docs/migration.md) before moving a server or custom-home install. Use the pinned migration commands before upgrading an unmoved project. Only `hsq` and `HSQ_*` settings are supported.
 
 ---
 

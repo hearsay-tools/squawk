@@ -28,15 +28,14 @@ let dataDir: string;
 let server: ChildProcess | undefined;
 
 const env = () => {
-  const vars: NodeJS.ProcessEnv = { ...process.env, CEZ_DRY_RUN: '1', HSQ_DRY_RUN: '1', CEZ_HOME: join(root, 'home'), HSQ_HOME: join(root, 'home') };
-  delete vars.CEZ_AUTOMATIONS;
+  const vars: NodeJS.ProcessEnv = { ...process.env, HSQ_DRY_RUN: '1', HSQ_HOME: join(root, 'home') };
   delete vars.HSQ_AUTOMATIONS;
   return vars;
 };
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'cez-unavailable-cli-'));
-  dataDir = join(root, '.ai/cezar');
+  dataDir = join(root, '.ai/squawk');
   execFileSync('git', ['init', '-q', '-b', 'main', root]);
   execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init']);
   mkdirSync(dataDir, { recursive: true });
@@ -87,7 +86,7 @@ it('serve boots with the boot project unavailable, and prunes, sweeps and recove
   for (const [name, text] of Object.entries(DAMAGED)) {
     expect.soft(existsSync(join(dataDir, name)) && readFileSync(join(dataDir, name), 'utf8') === text, name).toBe(true);
   }
-  expect.soft(runDataIgnored(), 'not in .ai/cezar/.gitignore').toEqual([]);
+  expect.soft(runDataIgnored(), 'not in .ai/squawk/.gitignore').toEqual([]);
 
   expect.soft(stderr).toMatch(/runs\.db is damaged/);
   const summaries = await fetch(`${url}/api/v1/run-summaries`);
@@ -103,7 +102,7 @@ it('headless run refuses to start, says why, and leaves every file as it was', a
   expect(result.code).toBe(1);
   expect(result.stderr).toMatch(new RegExp(`runs\\.db is damaged \\(.*\\)\\. Squawk left it and its -wal and -shm files exactly as they are`));
   damagedFilesUnchanged();
-  expect(runDataIgnored(), 'not in .ai/cezar/.gitignore').toEqual([]);
+  expect(runDataIgnored(), 'not in .ai/squawk/.gitignore').toEqual([]);
   expect(existsSync(join(dataDir, 'worktrees', RUN_ID, 'work-in-progress.txt'))).toBe(true);
   expect(readdirSync(join(dataDir, 'worktrees'))).toEqual([RUN_ID]);
 }, 60_000);

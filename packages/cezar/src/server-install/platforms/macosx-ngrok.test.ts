@@ -22,7 +22,7 @@ const okRunner: Runner = { capture: async () => ({ code: 0, stdout: '', stderr: 
 
 describe('macosx-ngrok', () => {
   let home: string;
-  const original = process.env.CEZ_HOME;
+  const original = process.env.HSQ_HOME;
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), 'cez-mac-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
@@ -55,7 +55,8 @@ describe('macosx-ngrok', () => {
     expect(p).toContain('<string>--no-open</string>');
     expect(p).toContain('<string>4321</string>');
     expect(p).toContain('<string>/repo</string>');
-    expect(p).toContain('<key>CEZ_REMOTE</key>');
+    expect(p).toContain('<key>HSQ_REMOTE</key>');
+    expect(p).not.toContain('CEZ_REMOTE');
     expect(p).toContain('<string>tools.hearsay.squawk.cockpit</string>');
   });
 
@@ -92,7 +93,7 @@ describe('macosx-ngrok', () => {
 
 describe('macosx-ngrok review fixes (PR #423)', () => {
   let home: string;
-  const original = process.env.CEZ_HOME;
+  const original = process.env.HSQ_HOME;
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), 'cez-mac-fix-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
@@ -263,10 +264,10 @@ describe('macosx-ngrok redeploy npx-cache refresh (#32)', () => {
   }
 
   function plantSquawkCache(): string {
-    const entry = join(cache, '_npx', 'aaaa', 'node_modules', 'cezarion');
+    const entry = join(cache, '_npx', 'aaaa', 'node_modules', '@hearsay-tools/squawk');
     mkdirSync(entry, { recursive: true });
     writeFileSync(join(entry, 'x'), '');
-    writeFileSync(join(cache, '_npx', 'aaaa', 'package.json'), JSON.stringify({ dependencies: { cezarion: '^0.17.0' } }));
+    writeFileSync(join(cache, '_npx', 'aaaa', 'package.json'), JSON.stringify({ dependencies: { '@hearsay-tools/squawk': '^0.17.0' } }));
     return join(cache, '_npx', 'aaaa');
   }
 
@@ -306,9 +307,9 @@ describe('macosx-ngrok redeploy npx-cache refresh (#32)', () => {
   }
 
   it('repairs an old plist once and recognizes it on the next install check', async () => {
-    writeCockpitPlist(['/usr/bin/node', '/usr/local/bin/cezarion']);
+    writeCockpitPlist(['/usr/bin/node', '/usr/local/bin/hsq']);
     const path = join(home, 'Library', 'LaunchAgents', 'tools.hearsay.squawk.cockpit.plist');
-    const current = readFileSync(path, 'utf8').replace(/      <key>HSQ_REMOTE<\/key>\n      <string>1<\/string>\n/, '');
+    const current = readFileSync(path, 'utf8').replace('HSQ_REMOTE', 'CEZ_REMOTE');
     writeFileSync(path, current);
     const { interactive, calls } = recordingInteractive();
     const ctx = ctxFor(interactive);
@@ -317,7 +318,7 @@ describe('macosx-ngrok redeploy npx-cache refresh (#32)', () => {
     await macosxNgrok.redeploy!(ctx);
     const repaired = readFileSync(path, 'utf8');
     expect(repaired).toContain('<key>HSQ_REMOTE</key>');
-    expect(repaired.replace(/      <key>HSQ_REMOTE<\/key>\n      <string>1<\/string>\n/, '')).toBe(current);
+    expect(repaired.replace('HSQ_REMOTE', 'CEZ_REMOTE')).toBe(current);
     expect(await step.check(ctx)).toBe(true);
     expect(calls.filter(call => call.args[0] === 'bootstrap')).toHaveLength(1);
     await macosxNgrok.redeploy!(ctx);
@@ -326,9 +327,9 @@ describe('macosx-ngrok redeploy npx-cache refresh (#32)', () => {
   });
 
   it('loads the repaired plist on retry after bootstrap failed', async () => {
-    writeCockpitPlist(['/usr/bin/node', '/usr/local/bin/cezarion']);
+    writeCockpitPlist(['/usr/bin/node', '/usr/local/bin/hsq']);
     const path = join(home, 'Library', 'LaunchAgents', 'tools.hearsay.squawk.cockpit.plist');
-    writeFileSync(path, readFileSync(path, 'utf8').replace(/      <key>HSQ_REMOTE<\/key>\n      <string>1<\/string>\n/, ''));
+    writeFileSync(path, readFileSync(path, 'utf8').replace('HSQ_REMOTE', 'CEZ_REMOTE'));
     let loaded = true;
     let bootstraps = 0;
     const ctx = ctxFor(async (program, args) => {
@@ -357,8 +358,8 @@ describe('macosx-ngrok redeploy npx-cache refresh (#32)', () => {
     expect(loaded).toBe(true);
   });
 
-  it('clears the cached cezarion build before kickstart when the agent is an npx launch', async () => {
-    writeCockpitPlist(['/n/npx', '--yes', 'cezarion']);
+  it('clears the cached Squawk build before kickstart when the agent is an npx launch', async () => {
+    writeCockpitPlist(['/n/npx', '--yes', '@hearsay-tools/squawk']);
     const cached = plantSquawkCache();
     const { interactive, calls } = recordingInteractive();
 
@@ -380,7 +381,7 @@ describe('macosx-ngrok redeploy npx-cache refresh (#32)', () => {
   });
 
   it('does not clear the npx cache for a global-bin agent', async () => {
-    writeCockpitPlist(['/usr/bin/node', '/usr/local/bin/cezarion']);
+    writeCockpitPlist(['/usr/bin/node', '/usr/local/bin/hsq']);
     const cached = plantSquawkCache();
     const { interactive, calls } = recordingInteractive();
 
@@ -391,7 +392,7 @@ describe('macosx-ngrok redeploy npx-cache refresh (#32)', () => {
   });
 
   it('aborts before kickstart when the npx cache cannot be read', async () => {
-    writeCockpitPlist(['/n/npx', '--yes', 'cezarion']);
+    writeCockpitPlist(['/n/npx', '--yes', '@hearsay-tools/squawk']);
     writeFileSync(join(cache, '_npx'), 'not a directory');
     const { interactive, calls } = recordingInteractive();
 

@@ -1,7 +1,5 @@
 import { productIdentity } from '../../home/identity.ts';
-import { commandText } from '../../home/command.ts';
 import { repairUnitEnv, writeFileStep } from './ubuntu-vps-files.ts';
-import { productEnvEntries } from '../../core/product-env.ts';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { homedir, userInfo } from 'node:os';
@@ -478,7 +476,7 @@ const sslStep = (): InstallStep => ({
 });
 
 /**
- * systemd unit that runs Squawk loopback-bound with CEZ_REMOTE=1.
+ * systemd unit that runs Squawk loopback-bound with HSQ_REMOTE=1.
  *
  * `execStart` must be an ABSOLUTE command — systemd resolves the ExecStart
  * executable against its OWN compiled-in PATH (/usr/local/bin:/usr/bin:…), NOT
@@ -517,7 +515,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 ${userLine}WorkingDirectory=${repoRoot}
-${Object.entries(productEnvEntries('REMOTE', '1')).reverse().map(([key, value]) => `Environment=${key}=${value}`).join('\n')}
+Environment=HSQ_REMOTE=1
 Environment=PATH=${sysd(pathDirs.join(':'))}
 ExecStart=${sysd(execStart)} serve --no-open --port ${port}${sysd(bind)}
 Restart=on-failure
@@ -809,7 +807,7 @@ const identityStep = (): InstallStep => ({
       if (!https) {
         ctx.ui.warn(
           'This cockpit is HTTP-only (no domain/SSL configured). To serve it over HTTPS with this same auth, ' +
-            commandText('re-run: cez server-install --platform ubuntu-vps --reconfigure ssl'),
+            're-run: hsq server-install --platform ubuntu-vps --reconfigure ssl',
         );
       }
       return { artifacts: [] };
@@ -870,7 +868,7 @@ export function createUbuntuVps(): PlatformStrategy {
             `Port 80 is already served by "${holder}" on this host.\n` +
               `Squawk's ubuntu-vps install wants :80/:443 for its own nginx, so these will collide.\n\n` +
               `If that is a reverse proxy you rely on (Dokploy/Traefik, Coolify, Caddy), re-run with:\n` +
-              commandText(`  cez server-install --platform ubuntu-vps --external-proxy${ctx.state.domain ? ` --domain ${ctx.state.domain}` : ''} [--bind-host 172.17.0.1]\n`) +
+              `  hsq server-install --platform ubuntu-vps --external-proxy${ctx.state.domain ? ` --domain ${ctx.state.domain}` : ''} [--bind-host 172.17.0.1]\n` +
               `That installs the Squawk service only and lets your proxy front it.`,
           );
         }

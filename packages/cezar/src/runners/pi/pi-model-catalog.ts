@@ -39,7 +39,7 @@ export function resolvePiExecutable(bin?: string): string {
  * a model cap.
  */
 export async function discoverPiModels(options: PiModelDiscoveryOptions): Promise<ModelOption[]> {
-  // `PiRunner` swaps in the bundled mock under CEZ_DRY_RUN=1. Without an explicit binary, skip
+  // `PiRunner` swaps in the bundled mock under HSQ_DRY_RUN=1. Without an explicit binary, skip
   // both host probes so an offline dry-run cockpit never shells out to a real `pi`.
   if (options.bin === undefined && productEnv('PI_BIN') === undefined && productEnv('DRY_RUN') === '1') {
     return [];

@@ -37,7 +37,7 @@ describe('a plain message and open question cards (spec R4)', () => {
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-question-messages-'));
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     record = store.createRun({ title: 't', workflow: '(planned)', task: 'the task', steps: [] });
     setRunStatus(store, record.id, RUN_STATUS.queued);
     answerPendingQuestion.mockClear();

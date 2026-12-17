@@ -80,7 +80,7 @@ describe('ProjectContexts.warmAll', () => {
 
   it('leaves a project another live cockpit owns alone', async () => {
     const owned = root();
-    const dataDir = join(owned, '.ai/cezar');
+    const dataDir = join(owned, '.ai/squawk');
     mkdirSync(dataDir, { recursive: true });
     const other = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)'], { stdio: 'ignore' });
     children.push(other);
@@ -101,7 +101,7 @@ describe('ProjectContexts.warmAll', () => {
     const broken = root();
     // A data dir that is a file: the store cannot open.
     mkdirSync(join(broken, '.ai'), { recursive: true });
-    writeFileSync(join(broken, '.ai/cezar'), 'not a directory');
+    writeFileSync(join(broken, '.ai/squawk'), 'not a directory');
     const projects: ProjectWarmCandidate[] = [
       { id: 'broken', root: broken, status: 'not-git', lastOpenedAt: '2026-10-12T00:00:00.000Z' },
       { id: 'fine', root: root(), status: 'not-git', lastOpenedAt: '2026-10-11T00:00:00.000Z' },
@@ -112,7 +112,7 @@ describe('ProjectContexts.warmAll', () => {
       expect(warn.mock.calls.filter(([message]: unknown[]) => String(message).includes('broken'))).toHaveLength(1);
       expect(contexts.peek('broken')).toBeUndefined();
 
-      rmSync(join(broken, '.ai/cezar'));
+      rmSync(join(broken, '.ai/squawk'));
       expect((await contexts.context('broken')).id).toBe('broken');
     } finally {
       contexts.disposeAll();

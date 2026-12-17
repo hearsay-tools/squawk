@@ -14,7 +14,7 @@ import { installLaunchGuard, throwLaunchRefusals } from './src/test-launch-guard
 
 import { createTestSandbox, hideHostCommands, linkSharedOmpNatives, removeTestSandboxes } from '../../scripts/test-sandbox.mjs'
 
-// Squawk task worktrees pin TMPDIR under the repo (`.ai/cezar/tmp/<runId>`). That
+// Squawk task worktrees pin TMPDIR under the repo (`.ai/squawk/tmp/<runId>`). That
 // makes `os.tmpdir()` land inside a git worktree, so suites that mkdtemp a
 // "non-repo" path still resolve `git rev-parse --show-toplevel` to the host
 // project. Pin temp to a real OS temp sandbox first, before anything else that
@@ -58,7 +58,7 @@ if (process.platform !== 'win32') {
 }
 
 // Nothing in this suite may write to the developer's own `~/.cezar`. Most cases pin
-// `CEZ_HOME` themselves, but the pin is one global for the whole worker and their
+// `HSQ_HOME` themselves, but the pin is one global for the whole worker and their
 // `afterEach` deletes it — so a write that outlives its test (a timeout is enough)
 // used to resolve the real home and replace the project registry with the fixture's.
 //
@@ -98,55 +98,26 @@ const pinSandboxUserHome = testHome.pinUserHome
 // host values so a suite run inside a task worktree matches CI. Cases that set
 // an override themselves still win: this hook runs before theirs.
 const HOST_BIN_AND_MODE_KEYS = [
-  'CEZ_CLAUDE_BIN', // Use the default Claude executable, not the host wrapper.
-  'CEZ_CODEX_BIN', // Use the default Codex executable, not the host wrapper.
-  'CEZ_OPENCODE_BIN', // Use the default OpenCode executable, not the host wrapper.
-  'CEZ_PI_BIN', // Use the default Pi executable, not the host wrapper.
-  'CEZ_OMP_BIN', // Use the default OMP executable, not the host wrapper.
-  'CEZ_REMOTE', // Keep local-mode capabilities unless the test opts into hosted mode.
-  'CEZ_AUTOMATIONS', // Restore default-on automations unless the test opts out.
-  'HSQ_PREVIEW', // Restore default-on Preview unless the test opts out; HSQ_ wins over CEZ_.
-  'CEZ_PREVIEW',
-  'CEZ_HIDE_TOKEN_METRICS', // Keep token and cost metrics shown unless the test hides them.
-  'CEZ_HIDE_TOKEN_USAGE',
-  'CEZ_HIDE_COST',
+  'HSQ_CLAUDE_BIN', // Use the default Claude executable, not the host wrapper.
+  'HSQ_CODEX_BIN', // Use the default Codex executable, not the host wrapper.
+  'HSQ_OPENCODE_BIN', // Use the default OpenCode executable, not the host wrapper.
+  'HSQ_PI_BIN', // Use the default Pi executable, not the host wrapper.
+  'HSQ_OMP_BIN', // Use the default OMP executable, not the host wrapper.
+  'HSQ_REMOTE', // Keep local-mode capabilities unless the test opts into hosted mode.
+  'HSQ_AUTOMATIONS', // Restore default-on automations unless the test opts out.
+  'HSQ_PREVIEW', // Restore default-on Preview unless the test opts out.
+  'HSQ_HIDE_TOKEN_METRICS', // Keep token and cost metrics shown unless the test hides them.
+  'HSQ_HIDE_TOKEN_USAGE',
+  'HSQ_HIDE_COST',
   'HSQ_AGENT_TMPDIR', // Keep the repo-local task temp directory unless the test sets a base.
-  'CEZ_AGENT_TMPDIR',
 ] as const
 
 const clearHostBinAndModeOverrides = (): void => {
   for (const key of HOST_BIN_AND_MODE_KEYS) delete process.env[key]
 }
 
-// The other flags `resolveCapabilities` reads. Like the task keys below, these are
-// cleared once per test file, not per test: `system-prompt.test.ts` sets both in
-// `beforeAll` for the whole file.
-const HOST_FILE_MODE_KEYS = [
-  'CEZ_FOLLOWUPS', // Keep the follow-up inbox opt-in for each file.
-  'CEZ_DRY_RUN', // Run the real runner paths unless the file opts into the mocks.
-] as const
-
-for (const key of HOST_FILE_MODE_KEYS) delete process.env[key]
-
-// A task session's own context (hearsay-tools/cezarion#953). Inherited, it pointed the
-// suite at the LIVE task: the mocks appended to its handoff file, and fixtures could reach
-// its delegation API and tool socket. Unlike the keys above, these are cleared once per
-// test file, not per test, so a suite that simulates a nested Squawk in `beforeAll`
-// (`system-prompt.test.ts` sets CEZ_TODOS_FILE) keeps its value.
-const HOST_TASK_KEYS = [
-  'CEZ_ARTIFACTS_DIR',
-  'CEZ_HANDOFF_FILE',
-  'CEZ_TODOS_FILE',
-  'CEZ_TASK_ID',
-  'CEZ_PROJECT_ROOT', // Set for worktree setup commands.
-  'CEZ_DELEGATION_URL',
-  'CEZ_DELEGATION_TOKEN',
-  'CEZ_TOOL_SOCKET',
-  'CEZ_TOOL_TOKEN',
-] as const
-
-for (const key of HOST_TASK_KEYS) delete process.env[key]
-
+// configureTestHome already cleared both prefixes once per file. Do not clear task
+// keys, DRY_RUN or FOLLOWUPS per test: suites can set them in beforeAll.
 const pinSandboxTemp = (): void => {
   process.env.TMPDIR = sandboxTemp
   process.env.TMP = sandboxTemp

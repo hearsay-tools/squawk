@@ -24,7 +24,7 @@ workers it already started. Older tasks with no saved values count as on.
 For a top-level `hsq task start` or `hsq run`, pass `--no-workers` / `--workers` or `--no-messaging` / `--messaging`.
 For automations, set `task.allowWorkers` or `task.allowMessaging` to `true` or `false`.
 To change the project defaults for new tasks, set `allowWorkers`, `allowMessaging`, or a bounded `spawnGrant` (up to 3 delegation hops / 4 task layers: root → L1 → L2 → L3) in `.ai/squawk/config.json` (or via `PUT /api/v1/config`). Per-task flags and the new-task composer override those project defaults.
-`CEZ_DELEGATION` no longer has any effect. Neither switch changes native subagents.
+Neither switch changes native subagents.
 These settings control cooperation, not process isolation.
 
 ## From start to cleanup
@@ -212,8 +212,7 @@ messages per worker.
 ## Workflows, runners and accounts
 
 Use `--workflow <name>` to select a workflow by name. The default is `quick-task`.
-Put `.yaml` or `.yml` files in `.ai/squawk/workflows/` for new projects. Squawk
-also reads `.ai/cezar/workflows/` for [projects that are moving](migration.md#project-folders).
+Put `.yaml` or `.yml` files in `.ai/squawk/workflows/`.
 A worker runs the workflow’s agent and check steps, native `skill:` triggers and
 `onFail` loops. See [Skill lists and accounts](configuration.md#skill-lists-and-accounts).
 

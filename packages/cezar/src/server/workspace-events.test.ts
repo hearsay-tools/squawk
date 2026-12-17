@@ -39,9 +39,9 @@ sealTestRunners(claudeRunner, codexRunner, opencodeRunner);
  * byte-identical shape (protected).
  */
 describe('GET /api/v1/workspace/events', () => {
-  const savedHome = process.env.CEZ_HOME;
-  const savedRemote = process.env.CEZ_REMOTE;
-  const savedDryRun = process.env.CEZ_DRY_RUN;
+  const savedHome = process.env.HSQ_HOME;
+  const savedRemote = process.env.HSQ_REMOTE;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
   let home: string;
   let repoRoot: string;
   let otherRoot: string;
@@ -57,13 +57,13 @@ describe('GET /api/v1/workspace/events', () => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-wsev-boot-'));
     otherRoot = mkdtempSync(join(tmpdir(), 'cez-wsev-other-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
-    delete process.env.CEZ_REMOTE;
-    process.env.CEZ_DRY_RUN = '1';
+    delete process.env.HSQ_REMOTE;
+    process.env.HSQ_DRY_RUN = '1';
     for (const root of [repoRoot, otherRoot]) {
-      mkdirSync(join(root, '.ai/cezar'), { recursive: true });
+      mkdirSync(join(root, '.ai/squawk'), { recursive: true });
     }
     clearProjectProbeCache();
-    store = RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true });
+    store = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true });
     contexts = new ProjectContexts({ createRunner, createManager: createFakeRunManager, home: testHome(), listProjects: () => listProjects(testHome())});
     bus = new WorkspaceEventBus();
     bootId = (await registerProject(repoRoot, undefined, testHome())).id;
@@ -87,10 +87,10 @@ describe('GET /api/v1/workspace/events', () => {
     for (const dir of [home, repoRoot, otherRoot]) rmSync(dir, { recursive: true, force: true });
     if (savedHome === undefined) useTestHome(undefined);
     else useTestHome(savedHome ? Home.sandbox(savedHome) : undefined);
-    if (savedRemote === undefined) delete process.env.CEZ_REMOTE;
-    else process.env.CEZ_REMOTE = savedRemote;
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedDryRun;
+    if (savedRemote === undefined) delete process.env.HSQ_REMOTE;
+    else process.env.HSQ_REMOTE = savedRemote;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedDryRun;
   });
 
   /** Register the other project and build its context via a first API touch. */
@@ -296,7 +296,7 @@ describe('GET /api/v1/workspace/events', () => {
     await ws.readUntil('event: ping');
 
     try {
-      delete process.env.CEZ_DRY_RUN;
+      delete process.env.HSQ_DRY_RUN;
       const run = other.store.createRun({
         title: 'auth',
         workflow: 'quick-task',
@@ -325,7 +325,7 @@ describe('GET /api/v1/workspace/events', () => {
         authFailureId: 'auth-incident-1',
       }]);
     } finally {
-      process.env.CEZ_DRY_RUN = '1';
+      process.env.HSQ_DRY_RUN = '1';
     }
   });
 
@@ -360,13 +360,13 @@ describe('GET /api/v1/workspace/events', () => {
     });
 
     try {
-      delete process.env.CEZ_DRY_RUN;
+      delete process.env.HSQ_DRY_RUN;
       store.eventLog.appendEvent(run.id, {
         type: 'error',
         message: 'Failed to authenticate. API Error: 401 OAuth access token has been revoked.',
       });
       await ws.readUntil('event: provider-status');
-      process.env.CEZ_DRY_RUN = '1';
+      process.env.HSQ_DRY_RUN = '1';
 
       const response = await apiRequest(app, '/api/v1/providers/claude/retry', {
         method: 'POST',
@@ -382,7 +382,7 @@ describe('GET /api/v1/workspace/events', () => {
         enabled: true,
       });
     } finally {
-      process.env.CEZ_DRY_RUN = '1';
+      process.env.HSQ_DRY_RUN = '1';
     }
   });
 
@@ -486,7 +486,7 @@ describe('GET /api/v1/workspace/events', () => {
   });
 
   it('serves both live streams in remote mode through a proxy that keeps its own Host (hearsay-tools/squawk#4014)', async () => {
-    process.env.CEZ_REMOTE = '1';
+    process.env.HSQ_REMOTE = '1';
     // Header names the live proxy sends; the shared worker's requests carry the page's cookies.
     const proxy = {
       host: 'cockpit.example.com',

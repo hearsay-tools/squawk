@@ -5,7 +5,7 @@
 import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 
-const ENV = 'CEZ_MOCK_DELIVERY_CONTROL';
+const ENV = 'HSQ_MOCK_DELIVERY_CONTROL';
 const KINDS = ['reject', 'hold-ack', 'hold-response'];
 
 function validate(config) {
@@ -34,7 +34,7 @@ export function createDeliveryControl(root, options) {
  * through to an ordinary native turn. Absence is handled by each mock before
  * importing, so its ordinary scheduling stays unchanged. */
 export function readDeliveryControl(supportedKinds) {
-  const path = process.env.CEZ_MOCK_DELIVERY_CONTROL;
+  const path = process.env.HSQ_MOCK_DELIVERY_CONTROL;
   let config;
   try {
     if (!path || !isAbsolute(path)) throw new Error('expected an absolute control path');

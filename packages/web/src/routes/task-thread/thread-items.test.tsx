@@ -560,13 +560,13 @@ describe('conversation message surfaces', () => {
     it('keeps breaks and task-file links together inside task file context', () => {
       render(
         <MemoryRouter>
-          <TaskFileContext.Provider value={{ runId: 'task-one' }}>
+          <TaskFileContext.Provider value={{ projectId: 'owner', runId: 'task-one' }}>
             <AssistantMessage text={'See [ADR](/tmp/decision.md)\nthen continue'} />
           </TaskFileContext.Provider>
         </MemoryRouter>,
       )
       expect(agent().querySelectorAll('br')).toHaveLength(1)
-      expect(screen.getByRole('link', { name: 'ADR' }).getAttribute('href')).toContain('/files?path=%2Ftmp%2Fdecision.md')
+      expect(screen.getByRole('link', { name: 'ADR' }).getAttribute('href')).toBe('/p/owner/tasks/task-one/files?path=%2Ftmp%2Fdecision.md')
     })
 
     it('user bubbles keep breaking lines', () => {

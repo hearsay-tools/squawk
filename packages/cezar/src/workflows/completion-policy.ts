@@ -1,4 +1,3 @@
-import { commandText } from '../home/command.ts';
 import { transitionTurnBoundary } from './run/turn-boundary.ts';
 import type { DoneErrorCode, SquawkDoneAnswer } from '@open-mercato/cezar-contract';
 import { WAIT_MESSAGE_MAX } from '@open-mercato/cezar-contract/wait-limits';
@@ -29,13 +28,13 @@ export function rootCompletionRefusal({ questions, blockers }: {
     const allLegacy = questions.every((q): q is { workerId: string; messageId: string } => q.messageId !== undefined);
     const allHaveAskSeq = questions.every((q): q is { workerId: string; askSeq: number } => q.askSeq !== undefined);
     const full = allLegacy
-      ? commandText(`Your workers asked questions you have not answered. Answer each (${questions.map(q => `\`cez message reply ${q.workerId} '<answer>' --id <new-UUID> --request-id ${q.messageId}\``).join(', ')}), then call squawk_done again.`)
+      ? `Your workers asked questions you have not answered. Answer each (${questions.map(q => `\`hsq message reply ${q.workerId} '<answer>' --id <new-UUID> --request-id ${q.messageId}\``).join(', ')}), then call squawk_done again.`
       : allHaveAskSeq
-        ? commandText(`Your supervised tasks asked questions you have not answered. Answer each (${questions.map(q => `\`cez worker answer ${q.workerId} --ask ${q.askSeq} '<answer>'\``).join(', ')}), then call squawk_done again.`)
-        : commandText(`Your supervised tasks asked questions you have not answered (${questions.map(q => q.workerId).join(', ')}). Answer each (\`cez worker answer <worker-id> --ask <askSeq> '<answer>'\`), then call squawk_done again.`);
+        ? `Your supervised tasks asked questions you have not answered. Answer each (${questions.map(q => `\`hsq worker answer ${q.workerId} --ask ${q.askSeq} '<answer>'\``).join(', ')}), then call squawk_done again.`
+        : `Your supervised tasks asked questions you have not answered (${questions.map(q => q.workerId).join(', ')}). Answer each (\`hsq worker answer <worker-id> --ask <askSeq> '<answer>'\`), then call squawk_done again.`;
     const general = allLegacy
-      ? commandText(`Your workers asked ${questions.length} questions you have not answered; \`workers\` lists the workers and \`cez message inbox\` shows each question. Answer each (\`cez message reply <worker-id> '<answer>' --id <new-UUID> --request-id <question-id>\`), then call squawk_done again.`)
-      : commandText(`Your supervised tasks asked ${questions.length} questions you have not answered; \`workers\` lists them. Answer each (\`cez worker answer <worker-id> --ask <askSeq> '<answer>'\`), then call squawk_done again.`);
+      ? `Your workers asked ${questions.length} questions you have not answered; \`workers\` lists the workers and \`hsq message inbox\` shows each question. Answer each (\`hsq message reply <worker-id> '<answer>' --id <new-UUID> --request-id <question-id>\`), then call squawk_done again.`
+      : `Your supervised tasks asked ${questions.length} questions you have not answered; \`workers\` lists them. Answer each (\`hsq worker answer <worker-id> --ask <askSeq> '<answer>'\`), then call squawk_done again.`;
     return {
       code: 'worker_questions',
       message: fit(full, general),

@@ -28,15 +28,15 @@ import '../built-in-run-slots.testkit.ts';
 describe('a crashed owner\'s claim on a settled family', () => {
   let root: string;
   let dataDir: string;
-  const savedDryRun = process.env.CEZ_DRY_RUN;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
 
   beforeEach(() => {
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
     root = mkdtempSync(join(tmpdir(), 'cez-dead-owner-'));
     execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root });
     execFileSync('git', ['config', 'gc.auto', '0'], { cwd: root });
     execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@local', 'commit', '--allow-empty', '-qm', 'base'], { cwd: root });
-    dataDir = join(root, '.ai/cezar');
+    dataDir = join(root, '.ai/squawk');
     mkdirSync(dataDir, { recursive: true });
   });
 
@@ -44,8 +44,8 @@ describe('a crashed owner\'s claim on a settled family', () => {
     vi.restoreAllMocks();
     await drainFixtureManagers(root);
     rmSync(root, { recursive: true, force: true });
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedDryRun;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedDryRun;
   });
 
   it('is free at the next boot, so every repair and cleanup reaches it', async () => {

@@ -138,7 +138,7 @@ async function benchmark() {
     }
     const plain = join(fixture, 'plain'); mkdirSync(plain);
     child = fork(fileURLToPath(import.meta.url), ['--fixture-server'], {
-      env: { ...process.env, CEZ_HOME: join(fixture, 'home'), HSQ_HOME: join(fixture, 'home') }, stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+      env: { ...process.env, HSQ_HOME: join(fixture, 'home') }, stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
     });
     const missing = join(fixture, 'missing');
     for (let repeat = 0; repeat < repeats; repeat++) {

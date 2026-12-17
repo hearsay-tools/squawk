@@ -67,7 +67,7 @@ function acquireReplayCiResources(workspace: object) {
 const pr = 'https://github.com/acme/repo/pull/12';
 const open = (id: string) => store.getRun(id)?.waits?.find(wait => wait.kind === 'pr');
 const last = (id: string) => store.getRun(id)?.lastWaits?.find(wait => wait.kind === 'pr');
-const disk = (id: string) => readPersistedRuns(join(root, '.ai/cezar')).find(row => row.id === id);
+const disk = (id: string) => readPersistedRuns(join(root, '.ai/squawk')).find(row => row.id === id);
 const mergeReads = (log: string) => existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(line => line.includes('state,mergedAt')).length : 0;
 
 // This module case reaches the registry guard itself. A settled wait must return
@@ -77,7 +77,7 @@ function assertIgnoredResolution(runId: string, waitId: string, result: CiWaitRe
   const host: Host = new Proxy(Object.create(null), {
     get(_target, property) { throw new Error(`Settled wait consulted ${String(property)}`); },
   });
-  const registry = new WaitEngine({ createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/cezar'), semaphore, work, disposed: () => false }, host, 10);
+  const registry = new WaitEngine({ createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/squawk'), semaphore, work, disposed: () => false }, host, 10);
   const before = structuredClone(store.getRun(runId));
   registry.resolveWait(runId, waitId, result);
   expect(store.getRun(runId)).toEqual(before);
@@ -91,10 +91,10 @@ describe('native PR merge wait parity', { timeout: 35_000 }, () => {
   for (const mode of ['fresh', 'continued', 'recovered'] as const) for (const runner of parityRunners('pr-merge-wait', mode === 'fresh' ? 'R97' : mode === 'continued' ? 'R98' : 'R99')) {
     const cell = mode === 'fresh' ? 'R97' : mode === 'continued' ? 'R98' : 'R99';
     it(`${runner} ${cell} delivers one committed merge observation in ${mode} mode`, async () => {
-      process.env.CEZ_DRY_RUN = '0';
+      process.env.HSQ_DRY_RUN = '0';
       process.env[HARNESS_ADAPTERS[runner]!.binEnv] = HARNESS_ADAPTERS[runner]!.mockBin;
-      process.env.CEZ_MOCK_ARGS_FILE = join(root, 'args');
-      process.env.CEZ_MOCK_STDIN_FILE = join(root, 'stdin');
+      process.env.HSQ_MOCK_ARGS_FILE = join(root, 'args');
+      process.env.HSQ_MOCK_STDIN_FILE = join(root, 'stdin');
       const gate = join(root, 'pr'), log = join(root, 'gh-queries.ndjson');
       resources.github = new GithubCiClient({ command: { file: process.execPath,
         args: [fileURLToPath(new URL('./ci-merge-gh.testkit.mjs', import.meta.url)), gate, log] } });

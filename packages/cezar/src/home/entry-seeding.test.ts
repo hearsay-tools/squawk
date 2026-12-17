@@ -2,7 +2,7 @@ import '../cli-boot.testkit.ts';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { Home, homePaths } from './home.ts';
+import { Home, kindHomePaths } from './home.ts';
 import { prepareHome, prepareOperatorHome } from './entry.ts';
 import { HomeStore } from './store.ts';
 import { VersionLog } from './version-log.ts';
@@ -13,7 +13,7 @@ afterEach(() => { vi.restoreAllMocks(); cleanStoreRoots(); });
 
 it.each(['later entry', 'later write'])('seeds other files after a read failure and retries at a %s', retry => {
   const root = storeRoot();
-  const home = homePaths(root, join(root, 'cache'), root);
+  const home = kindHomePaths({ config: root, state: root, runtime: root, data: root, cache: join(root, 'cache') }, 'split', process.platform);
   writeFileSync(home.workspaceConfig, '{"saved":"config"}'); // Existing install before its marker.
   writeFileSync(home.agentAccounts, '{"saved":"accounts"}');
   const original = HomeStore.prototype.read;
@@ -41,7 +41,7 @@ it.each(['later entry', 'later write'])('seeds other files after a read failure 
 
 it('seeds on the first authorized write even if a marker already exists', () => {
   const root = storeRoot();
-  const home = homePaths(root, join(root, 'cache'), root);
+  const home = kindHomePaths({ config: root, state: root, runtime: root, data: root, cache: join(root, 'cache') }, 'split', process.platform);
   prepareOperatorHome(home, 'projects');
   Home.sandbox(root); // Another caller creates the marker after entry authorization.
   writeFileSync(home.agentAccounts, '{"saved":true}'); // Pre-journal registry input.
@@ -53,7 +53,7 @@ it('seeds on the first authorized write even if a marker already exists', () => 
 
 it('holds the same claim from marker publication through every seeded HEAD', () => {
   const root = storeRoot();
-  const home = homePaths(root, join(root, 'cache'), root);
+  const home = kindHomePaths({ config: root, state: root, runtime: root, data: root, cache: join(root, 'cache') }, 'split', process.platform);
   writeFileSync(home.workspaceConfig, '{"saved":true}'); // Pre-marker install input.
   const claims = () => readdirSync(join(root, '.locks/write.lock')).filter(name => name.endsWith('.json'));
   const replace = files.replacePrivate;

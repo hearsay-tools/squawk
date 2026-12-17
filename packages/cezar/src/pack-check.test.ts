@@ -9,26 +9,32 @@ import { CONTRACT_ENTRIES } from './plugin/contract-modules.ts';
 import { PLUGIN_ENTRY_SUBPATHS } from './plugin/resolve-hook.ts';
 import { copyRunnerAssets, listRunnerAssets } from '../scripts/copy-runner-assets.mjs';
 
-const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { exports: Record<string, unknown> };
+const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { bin: unknown; exports: Record<string, unknown> };
 
 const RUNNERS = ['alpha', 'beta'];
 const RUNNER_ENTRIES = RUNNERS.map(id => `dist/runners/${id}/index.js`);
 /** `files` plus every plugin and runner entry, so a case about the UI sees only UI gaps. */
 const pure = ['automation-constants', 'automation-schedule-math', 'reports-constants', 'zoned-time'];
-const withEntries = (files: readonly string[]) => [...files, ...PLUGIN_ENTRY_FILES, ...RUNNER_ENTRIES];
+const withEntries = (files: readonly string[]) => [...files, 'dist/index.js', 'dist/hsq.js', ...PLUGIN_ENTRY_FILES, ...RUNNER_ENTRIES];
 
 // The decision behind `npm run check:pack` (scripts/check-pack.mjs): would the
 // npm tarball ship a working cockpit? Pins the R1 "npm pack shipped no UI" bug.
 describe('findPackGaps', () => {
   const goodPack = withEntries([
     'README.md',
-    'dist/index.js',
     'scripts/mock-claude.mjs',
     'web/dist/cezarion-mark-dark.svg',
     'web/dist/index.html',
     'web/dist/assets/index-Ck3fQ2ab.js',
     'web/dist/assets/index-B9dL0xyz.css',
   ]);
+
+  it('ships only hsq and requires its launcher and implementation', () => {
+    expect(packageJson.bin).toEqual({ hsq: 'dist/hsq.js' });
+    for (const entry of ['dist/hsq.js', 'dist/index.js']) {
+      expect(findPackGaps(goodPack.filter(file => file !== entry), RUNNERS)).toEqual([expect.stringContaining(entry)]);
+    }
+  });
 
   it('accepts a tarball with the built shell and at least one asset', () => {
     expect(findPackGaps(goodPack, RUNNERS)).toEqual([]);

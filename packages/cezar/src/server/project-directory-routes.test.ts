@@ -1,3 +1,4 @@
+import { markFreshProject } from '../project-migration/fresh.ts';
 import '../built-in-wait-kinds.testkit.ts';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,7 +13,7 @@ import { apiRequest } from './loopback-request.testkit.ts';
 let root: string, store: RunStore;
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'project-routes-'));
-  store = RunStore.open(join(root, '.ai/cezar'));
+  store = RunStore.open(join(root, '.ai/squawk'));
 });
 afterEach(() => { store.close(); rmSync(root, { recursive: true, force: true }); });
 function workflow(directory: string, name: string) {
@@ -25,17 +26,13 @@ function workflow(directory: string, name: string) {
 const remove = (name: string) => apiRequest(createApp({ home: testHome(), repoRoot: root, store,
   manager: {} as RunManager, version: 'test' }), `/api/v1/workflows/${name}`, { method: 'DELETE' });
 
-it.each([false, true])('refuses deleting fallback workflow names, including legacy duplicates (%s)', async duplicate => {
-  const path = workflow('squawk', 'saved');
-  if (duplicate) workflow('cezar', 'saved');
+it.each([false, true])('deletes only current workflows even with a legacy copy (current=%s)', async current => {
+  mkdirSync(join(root, '.git'));
+  markFreshProject(root);
+  const path = workflow('cezar', 'saved');
+  if (current) workflow('squawk', 'saved');
   const before = readFileSync(path);
   const response = await remove('saved');
-  expect(response.status).toBe(409);
-  expect(await response.json()).toMatchObject({ error: expect.stringMatching(/\.ai\/squawk.*binary that migrated/) });
+  expect(response.status).toBe(current ? 200 : 404);
   expect(readFileSync(path)).toEqual(before);
-});
-
-it('keeps legacy-only workflow deletion unchanged', async () => {
-  workflow('cezar', 'saved');
-  expect((await remove('saved')).status).toBe(200);
 });

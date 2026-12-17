@@ -10,18 +10,18 @@ import { createDeliveryControl, type DeliveryControlOptions } from '../../script
 import { HARNESS_ADAPTERS } from './harness-parity-core.testkit.ts';
 
 /** Run `body` with a Native delivery control set for the fixture: the real native mock
- * reads it (`CEZ_MOCK_DELIVERY_CONTROL`); nothing rewrites mock source. Every
+ * reads it; nothing rewrites mock source. Every
  * environment value this sets is restored afterwards, absence included. */
 async function withDeliveryControl<T>(runner: string, options: DeliveryControlOptions,
   body: (control: ReturnType<typeof createDeliveryControl>) => Promise<T>): Promise<T> {
   const root = mkdtempSync(join(tmpdir(), 'cez-delivery-'));
   const adapter = HARNESS_ADAPTERS[runner]!;
-  const keys = ['CEZ_MOCK_DELIVERY_CONTROL', 'CEZ_DRY_RUN', adapter.binEnv];
+  const keys = ['HSQ_MOCK_DELIVERY_CONTROL', 'HSQ_DRY_RUN', adapter.binEnv];
   const saved = keys.map(key => process.env[key]);
   try {
     const control = createDeliveryControl(root, options);
-    process.env.CEZ_MOCK_DELIVERY_CONTROL = control.path;
-    process.env.CEZ_DRY_RUN = '0';
+    process.env.HSQ_MOCK_DELIVERY_CONTROL = control.path;
+    process.env.HSQ_DRY_RUN = '0';
     process.env[adapter.binEnv]! = adapter.mockBin;
     return await body(control);
   } finally {

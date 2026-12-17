@@ -13,11 +13,11 @@ export function configureTestHome({ userHome, squawkHome = join(userHome, '.ceza
     if (/^(?:CEZ|HSQ)_/.test(key.toUpperCase())) delete env[key]
   }
   const select = root => {
-    if (root === undefined) { delete env.CEZ_HOME; delete env.HSQ_HOME }
-    else env.CEZ_HOME = env.HSQ_HOME = root
+    if (root === undefined) delete env.HSQ_HOME
+    else env.HSQ_HOME = root
   }
   const pinHome = () => {
-    if (!env.CEZ_HOME) {
+    if (!env.HSQ_HOME) {
       ensureTestInstallMarker(squawkHome)
       select(squawkHome)
     }
@@ -27,7 +27,6 @@ export function configureTestHome({ userHome, squawkHome = join(userHome, '.ceza
     // Every other home override still points into their private sandbox.
     if (!keepHostHome) env.HOME = env.USERPROFILE = userHome
     for (const key of AGENT_HOME_KEYS) delete env[key]
-    env.HSQ_HOME = env.CEZ_HOME || squawkHome
     env.APPDATA = join(userHome, 'AppData', 'Roaming')
     env.LOCALAPPDATA = join(userHome, 'AppData', 'Local')
     env.XDG_CONFIG_HOME = join(userHome, '.config')

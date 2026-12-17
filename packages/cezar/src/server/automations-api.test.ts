@@ -68,13 +68,13 @@ describe('GitHub automation API', () => {
   let store: RunStore;
   // The automation family can be disabled. This suite exercises enabled routes
   // with an explicit flag; what they answer while the flag is off is `automations-gate.test.ts`.
-  const savedAutomations = process.env.CEZ_AUTOMATIONS;
+  const savedAutomations = process.env.HSQ_AUTOMATIONS;
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'cezar-automation-api-'));
     home = mkdtempSync(join(tmpdir(), 'cezar-automation-home-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
-    process.env.CEZ_AUTOMATIONS = '1';
+    process.env.HSQ_AUTOMATIONS = '1';
     mkdirSync(join(projectPaths(root).write), { recursive: true });
     store = RunStore.open(join(projectPaths(root).write));
   });
@@ -84,8 +84,8 @@ describe('GitHub automation API', () => {
     rmSync(root, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });
     useTestHome(undefined);
-    if (savedAutomations === undefined) delete process.env.CEZ_AUTOMATIONS;
-    else process.env.CEZ_AUTOMATIONS = savedAutomations;
+    if (savedAutomations === undefined) delete process.env.HSQ_AUTOMATIONS;
+    else process.env.HSQ_AUTOMATIONS = savedAutomations;
   });
 
   const input = {
@@ -264,15 +264,15 @@ describe('GitHub automation API', () => {
     const bin = mkdtempSync(join(tmpdir(), 'cezar-fake-gh-'));
     writeFileSync(join(bin, 'gh'), '#!/bin/sh\necho \'{"nameWithOwner":"acme/demo"}\'\n', { mode: 0o755 });
     const savedPath = process.env.PATH;
-    const savedDry = process.env.CEZ_DRY_RUN;
-    delete process.env.CEZ_DRY_RUN;
+    const savedDry = process.env.HSQ_DRY_RUN;
+    delete process.env.HSQ_DRY_RUN;
     process.env.PATH = `${bin}:${savedPath}`;
     try {
       const first = await apiRequest(app(), '/api/v1/automations');
       expect(((await first.json()) as any)).toMatchObject({ available: true });
     } finally {
       process.env.PATH = savedPath;
-      if (savedDry !== undefined) process.env.CEZ_DRY_RUN = savedDry;
+      if (savedDry !== undefined) process.env.HSQ_DRY_RUN = savedDry;
       rmSync(bin, { recursive: true, force: true });
     }
   });
@@ -732,8 +732,8 @@ describe('GitHub automation API', () => {
    * hands back what happened. `remote: false` is a git checkout with no remote at all.
    */
   const bootIdlePoll = async (remote: boolean) => {
-    const savedDryRun = process.env.CEZ_DRY_RUN;
-    process.env.CEZ_DRY_RUN = '1';
+    const savedDryRun = process.env.HSQ_DRY_RUN;
+    process.env.HSQ_DRY_RUN = '1';
     vi.stubEnv('HSQ_DRY_RUN', '1');
     if (remote) withGithubRemote(root);
     else {
@@ -781,8 +781,8 @@ describe('GitHub automation API', () => {
       timer.restore();
       vi.restoreAllMocks();
       vi.unstubAllEnvs();
-      if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-      else process.env.CEZ_DRY_RUN = savedDryRun;
+      if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+      else process.env.HSQ_DRY_RUN = savedDryRun;
     }
   };
 
@@ -812,8 +812,8 @@ describe('GitHub automation API', () => {
   // past-due schedule on a project with no remote at all launches one ordinary run at boot, and
   // the occurrence's durable receipt stops a second boot that finds the same due instant.
   it('boot fires a past-due schedule on a project without a remote, once across two boots', async () => {
-    const savedDryRun = process.env.CEZ_DRY_RUN;
-    process.env.CEZ_DRY_RUN = '1';
+    const savedDryRun = process.env.HSQ_DRY_RUN;
+    process.env.HSQ_DRY_RUN = '1';
     vi.stubEnv('HSQ_DRY_RUN', '1');
     execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root, stdio: 'ignore' });
     execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'init'], { cwd: root, stdio: 'ignore' });
@@ -872,8 +872,8 @@ describe('GitHub automation API', () => {
     } finally {
       vi.restoreAllMocks();
       vi.unstubAllEnvs();
-      if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-      else process.env.CEZ_DRY_RUN = savedDryRun;
+      if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+      else process.env.HSQ_DRY_RUN = savedDryRun;
     }
   }, 30_000);
 
@@ -921,8 +921,8 @@ describe('GitHub automation API', () => {
   // building it reconciles receipts. The reservation this process is launching right now is not a
   // crash leftover: it must neither flip to launch-error nor log a false `failed`.
   it('the first launch in a non-boot project whose context is not built yet logs no failure', async () => {
-    const savedDryRun = process.env.CEZ_DRY_RUN;
-    process.env.CEZ_DRY_RUN = '1';
+    const savedDryRun = process.env.HSQ_DRY_RUN;
+    process.env.HSQ_DRY_RUN = '1';
     vi.stubEnv('HSQ_DRY_RUN', '1');
     const other = mkdtempSync(join(tmpdir(), 'cezar-automation-other-'));
     const gitInit = (dir: string) => {
@@ -933,7 +933,7 @@ describe('GitHub automation API', () => {
     gitInit(other);
     const created = new Date(Date.now() - 86_400_000).toISOString();
     const occurrenceAt = new Date(Date.now() - 3 * 60_000).toISOString();
-    const dataDir = join(other, '.ai/cezar');
+    const dataDir = join(other, '.ai/squawk');
     mkdirSync(dataDir, { recursive: true });
     writeFileSync(join(dataDir, 'automations.json'), JSON.stringify({
       version: 1,
@@ -994,8 +994,8 @@ describe('GitHub automation API', () => {
       contexts.disposeAll();
       vi.restoreAllMocks();
       rmSync(other, { recursive: true, force: true });
-      if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-      else process.env.CEZ_DRY_RUN = savedDryRun;
+      if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+      else process.env.HSQ_DRY_RUN = savedDryRun;
     }
   }, 30_000);
 
@@ -1018,16 +1018,13 @@ describe('GitHub automation API', () => {
     expect(listed.counts).toEqual({ matches: 2, launched: 3, duplicates: 1, errors: 3 });
   });
 
-  it('pages both log sources to the end with positive cursors while legacy entries are appended', async () => {
-    const legacy = join(root, '.ai/cezar');
-    const fallback = join(root, '.ai/squawk');
-    mkdirSync(legacy, { recursive: true }); // Select the legacy project before seeding either log source.
-    mkdirSync(fallback, { recursive: true });
-    const rows = (automationId: string) => Array.from({ length: 4 }, (_, index) => JSON.stringify({
+  it('pages the project log to the end with positive cursors while legacy entries are appended', async () => {
+    const legacy = join(root, '.ai/squawk');
+    mkdirSync(legacy, { recursive: true });
+    const rows = (automationId: string) => Array.from({ length: 8 }, (_, index) => JSON.stringify({
       automationId, revision: 1, seq: index + 1, ts: new Date().toISOString(), result: 'skipped', reason: `${automationId}-${index + 1}`,
     })).join('\n') + '\n';
     writeFileSync(join(legacy, 'automation-log.ndjson'), rows('legacy'));
-    writeFileSync(join(fallback, 'automation-log.ndjson'), rows('fallback'));
     const automationStore = AutomationStore.open(legacy);
     const server = app({ automationStore });
     const read = async (cursor?: number) => {

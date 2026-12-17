@@ -37,7 +37,6 @@ import {
 } from '../../core/session-cli.ts';
 import { boundedJson, boundedText } from '../../core/session-http.ts';
 import { gitSync } from '../../git-command.ts';
-import { commandText } from '../../home/command.ts';
 import { productIdentity } from '../../home/identity.ts';
 import { runnerFlag, skillFlagIssue, skillTaskSteps } from '../../workflows/types.ts';
 import { readBoundedContextFile } from './context.ts';
@@ -109,11 +108,11 @@ function workerHelp(operation?: string): string {
     `${productIdentity().displayName} worker — manage owned coding workers`, '', 'Usage:',
     ...names.flatMap(name => {
       const help = WORKER_HELP[name]!;
-      return [commandText(`  cez worker ${name} ${help.args}`), `    ${help.description}`];
+      return [`  hsq worker ${name} ${help.args}`, `    ${help.description}`];
     }), '', 'Options:',
     ...flags.map(flag => `  ${flag} ${workerFlagHelp()[flag]}`),
     '  -h, --help                       Show help without a session.', '',
-    commandText('Use cez worker <operation> --help for operation help.'),
+    'Use hsq worker <operation> --help for operation help.',
     TASK_ADDRESS_HELP,
     'Commands require an active Squawk session credential and return JSON.',
   ].join('\n');
@@ -544,10 +543,10 @@ function checkWorkerPreconditions(argv: string[]): { earlyExit?: number; operati
   }
   const flags = optionArguments(argv);
   if (argv[0] === 'wait' && flags.some(arg => arg === '--request' || arg.startsWith('--request='))) {
-    return { earlyExit: cliUsageFailure(commandText('Use cez message wait --request <UUID>.')) };
+    return { earlyExit: cliUsageFailure('Use hsq message wait --request <UUID>.') };
   }
   if (argv[0] === 'wait' && flags.some(arg => arg === '--peer' || arg.startsWith('--peer='))) {
-    return { earlyExit: cliUsageFailure(commandText('Use cez message wait --peer <task-id>.')) };
+    return { earlyExit: cliUsageFailure('Use hsq message wait --peer <task-id>.') };
   }
   const operation = argv[0]!;
   if (!WORKER_OPERATIONS.includes(operation)) {

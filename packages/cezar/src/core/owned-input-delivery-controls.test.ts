@@ -18,17 +18,17 @@ describe('delivery control wrappers', () => {
   };
   it.each(Object.keys(wrappers) as Array<keyof typeof wrappers>)('%s scopes the control to its body and restores the environment', async name => {
     const bin = HARNESS_ADAPTERS.codex!.binEnv;
-    vi.stubEnv('CEZ_DRY_RUN', '1');
+    vi.stubEnv('HSQ_DRY_RUN', '1');
     vi.stubEnv(bin, '/prior/codex');
-    delete process.env.CEZ_MOCK_DELIVERY_CONTROL;
+    delete process.env.HSQ_MOCK_DELIVERY_CONTROL;
     const restored = () => {
-      expect(process.env.CEZ_MOCK_DELIVERY_CONTROL).toBeUndefined();
-      expect(process.env.CEZ_DRY_RUN).toBe('1');
+      expect(process.env.HSQ_MOCK_DELIVERY_CONTROL).toBeUndefined();
+      expect(process.env.HSQ_DRY_RUN).toBe('1');
       expect(process.env[bin]).toBe('/prior/codex');
     };
     await wrappers[name](async () => {
-      expect(existsSync(process.env.CEZ_MOCK_DELIVERY_CONTROL!)).toBe(true);
-      expect(process.env.CEZ_DRY_RUN).toBe('0');
+      expect(existsSync(process.env.HSQ_MOCK_DELIVERY_CONTROL!)).toBe(true);
+      expect(process.env.HSQ_DRY_RUN).toBe('0');
       expect(process.env[bin]!).toBe(HARNESS_ADAPTERS.codex!.mockBin);
     });
     restored();

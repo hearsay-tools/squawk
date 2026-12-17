@@ -1,5 +1,4 @@
 import { automationsScreen, bundledNavigation } from '@/test/navigation.testkit'
-import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRoutesFromElements, MemoryRouter, useLocation, useNavigate, type RouteObject } from 'react-router'
@@ -8,7 +7,7 @@ import { cockpitScreenSchema, RESERVED_SCREEN_SEGMENTS } from '@open-mercato/cez
 
 import { createQueryClient } from './api/query-client'
 import { queryKeys, workspaceQueryKeys } from './api/queries'
-import type { ProjectsResponse, RunsIndexResponse, WorkspaceUiState } from '@open-mercato/cezar-api-client'
+import type { ProjectsResponse, WorkspaceUiState } from '@open-mercato/cezar-api-client'
 import { AppearanceProvider } from './components/appearance-provider'
 import { SidebarOriginProvider } from './components/sidebar-origin-filter'
 import { ThemeProvider } from './components/theme-provider'
@@ -51,7 +50,7 @@ function rememberLocation(lastLocation: unknown): void {
 }
 
 /** The boot project (multi-project spec, step 3.2) — what `/api/v1/health.bootProject` and
- *  `/api/v1/projects.bootProject` name, and where every legacy flat URL redirects. */
+ *  `/api/v1/projects.bootProject` name, used for root landing. */
 const BOOT = 'boot'
 
 /** A full-enough `/api/v1/health` answer: the redirect gate reads `bootProject`, and the routes
@@ -118,7 +117,7 @@ function ProjectNavigationProbe() {
 /** Cold-load the router at a URL, exactly as a pasted deep link would — under the same providers
  *  the app shell supplies. With `seed` (the default) the health and registry answers the redirect
  *  gates need are already cached, the way a warm app has them (plus the workspace UI-state the
- *  appearance provider reads, and the cross-project runs index the task-link redirect reads);
+ *  appearance provider reads);
  *  `seed: false` is the cold state where the boot id is still unknown. Passing `null` skips an
  *  individual seed so error and pending behavior can be exercised without replacing the shared
  *  harness. The remembered location is NOT seeded here — it is per-browser now, so
@@ -130,23 +129,20 @@ function renderAt(
     health = HEALTH,
     registry = REGISTRY,
     uiState = {},
-    runsIndex,
   }: {
     seed?: boolean
     health?: (Omit<typeof HEALTH, 'bootProject' | 'repoRoot'> & { bootProject: string | null; repoRoot: string | null }) | null
     registry?: ProjectsResponse | null
     uiState?: WorkspaceUiState | Record<string, unknown> | null
-    runsIndex?: RunsIndexResponse | null
   } = {},
 ) {
   const client = createQueryClient()
   if (seed) {
     // Scope is unset while seeding, so `queryKeys.health` is the unscoped `['default','health']`
-    // key the legacy-redirect gate reads.
+    // key the root landing gate reads.
     if (health !== null) client.setQueryData(queryKeys.health, health)
     if (registry !== null) client.setQueryData(workspaceQueryKeys.projects, registry)
     if (uiState !== null) client.setQueryData(workspaceQueryKeys.uiState, uiState)
-    if (runsIndex !== undefined && runsIndex !== null) client.setQueryData(workspaceQueryKeys.runsIndex, runsIndex)
   }
   render(
     <QueryClientProvider client={client}>
@@ -193,7 +189,10 @@ describe('pageTitleContext', () => {
     ['/needs-you', 'Needs you'],
     ['/working', 'Working'],
     ['/finished', 'Finished'],
-    ['/new', 'New task'],
+    ['/p/cezar/new', 'New task'],
+    ['/new', null],
+    ['/settings', null],
+    ['/tasks/run-1', null],
     ['/p/cezar/git', 'Git'],
     ['/p/cezar/git/commits/abc123', 'Git'],
     ['/p/cezar/github/issues/543', 'GitHub / #543'],
@@ -472,19 +471,8 @@ describe('the global settings area (/settings/global)', () => {
     expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/automations'))).toBe(false)
   })
 
-  // A moved section's old URL, in both spellings a bookmark can have it.
+  // A moved section's old URL, within the project.
   for (const id of ['appearance', 'preferences', 'resources']) {
-    it(`/settings/${id} carries query AND hash through BOTH redirect hops`, async () => {
-      // The legacy flat URL takes two hops — `LegacyPathRedirect` into the boot project, then
-      // the moved-section redirect out to the global twin. `settingsSectionPath` returns a bare
-      // pathname, so the second hop is exactly where a bookmark's `?…#…` used to disappear.
-      renderAt(`/settings/${id}?tab=x&y=a%2Fb#anchor`)
-      expect(currentPathname()).toBe(`/settings/global/${id}`)
-      await waitFor(() => expect(routeName()).toBe(`settings-global-${id}`))
-      expect(currentSearch()).toBe('?tab=x&y=a%2Fb')
-      expect(currentHash()).toBe('#anchor')
-    })
-
     it(`/p/${BOOT}/settings/${id} carries query AND hash on the single hop`, async () => {
       renderAt(`/p/${BOOT}/settings/${id}?tab=x#anchor`)
       expect(currentPathname()).toBe(`/settings/global/${id}`)
@@ -495,9 +483,28 @@ describe('the global settings area (/settings/global)', () => {
   }
 })
 
-/** Legacy flat URLs: every pre-multi-project path redirects to the
- *  boot project's scoped twin with params intact — old bookmarks keep landing. */
-describe('legacy flat URLs redirect to the boot project', () => {
+describe('workspace routing', () => {
+  it.each([
+    ...ROUTE_CASES.map(([path]) => path).filter(path => !['/', '/needs-you', '/working', '/finished'].includes(path)),
+    '/tasks/11111111-2222-3333-4444-555555555555/files', '/p', '/settings/appearance',
+    '/settings/skills', '/automations/new', '/definitely-not-a-route',
+  ])('shows Not Found in place for %s without looking up a task owner', path => {
+    rememberLocation({ projectId: 'other', pathname: '/p/other/tasks/run-1' })
+    renderAt(`${path}?key=a%2Fb#section`)
+    expect(routeName()).toBe('not-found')
+    expect(currentPathname()).toBe(path)
+    expect(currentSearch()).toBe('?key=a%2Fb')
+    expect(currentHash()).toBe('#section')
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/runs'))).toBe(false)
+  })
+
+  it('opens a workspace plugin without a project prefix', async () => {
+    const screenItem = { ...automationsScreen, scope: 'workspace' as const, route: '/workspace-plugin' }
+    renderAt('/workspace-plugin/new', { health: { ...HEALTH, cockpitScreens: [screenItem] } })
+    expect(await screen.findByText('Fixture screen')).toBeTruthy()
+    expect(currentPathname()).toBe('/workspace-plugin/new')
+  })
+
   it('restores the last settled project page from the exact bare root', () => {
     rememberLocation({
       projectId: 'other',
@@ -511,97 +518,6 @@ describe('legacy flat URLs redirect to the boot project', () => {
     expect(currentSearch()).toBe('?file=x')
     expect(currentHash()).toBe('#L2')
     expect(routeName()).toBe('task-changes')
-  })
-
-  // #925: a flat task link names a run that may belong to a project other than the boot one.
-  // The redirect resolves the owner from the cross-project runs index — the same one-request
-  // snapshot the global Tasks page and the palette read — so the link lands in the store that
-  // owns the run instead of a boot project that honestly answers 404 for it.
-  const OWNER_RUN = '11111111-2222-3333-4444-555555555555'
-  const indexFor = (rows: Array<{ id: string; projectId: string }>): RunsIndexResponse => ({
-    runs: rows.map((row) => ({
-      ...row,
-      title: `Task ${row.id}`,
-      status: RUN_STATUS.done,
-      createdAt: '2026-10-08T08:00:00Z',
-      archived: false,
-      workflow: 'quick-task',
-      workflowLabel: 'quick-task',
-      runner: 'claude',
-      tokensUsed: 0,
-    })),
-    referenceStatuses: {},
-    perProjectLimit: 50,
-    truncated: [],
-    generation: 'test-generation',
-    eventSeq: 0,
-  })
-
-  it('resolves the owning project for a flat task link of a non-boot run', () => {
-    renderAt(`/tasks/${OWNER_RUN}/files?path=docs%2Fdesign.md`, {
-      runsIndex: indexFor([{ id: OWNER_RUN, projectId: 'other' }]),
-    })
-
-    expect(currentPathname()).toBe(`/p/other/tasks/${OWNER_RUN}/files`)
-    expect(currentSearch()).toBe('?path=docs%2Fdesign.md')
-    expect(routeName()).toBe('task-files')
-  })
-
-  it('keeps a boot-owned flat task link on the boot project', () => {
-    renderAt(`/tasks/${OWNER_RUN}/files?path=docs%2Fdesign.md`, {
-      runsIndex: indexFor([{ id: OWNER_RUN, projectId: BOOT }]),
-    })
-
-    expect(currentPathname()).toBe(`/p/${BOOT}/tasks/${OWNER_RUN}/files`)
-    expect(currentSearch()).toBe('?path=docs%2Fdesign.md')
-  })
-
-  it('falls back to the boot project when neither the loaded index nor the search knows the run', async () => {
-    vi.stubGlobal('fetch', searchAnswer([]))
-    renderAt(`/tasks/${OWNER_RUN}/files?path=x.md`, {
-      runsIndex: indexFor([{ id: '99999999-2222-3333-4444-555555555555', projectId: 'other' }]),
-    })
-
-    await waitFor(() => expect(currentPathname()).toBe(`/p/${BOOT}/tasks/${OWNER_RUN}/files`), { timeout: 5000 })
-  })
-
-  // The index is a capped window: each project's unarchived roots plus its newest archived
-  // ones. A run older than that window is omitted with the project marked truncated — the
-  // review's case — and the redirect must reach past the window through the workspace runs
-  // search (#864) instead of sending the link to a boot project that cannot find the run.
-  const searchAnswer = (rows: Array<{ id: string; projectId: string }>) =>
-    vi.fn((input: RequestInfo | URL) => {
-      const url = String(input)
-      const body = url.includes('runs-search')
-        ? { runs: indexFor(rows).runs, truncated: [] }
-        : new Promise<never>(() => {})
-      return Promise.resolve(typeof body === 'object' ? new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } }) : (body as never))
-    })
-
-  it('resolves an index-omitted run through the workspace runs search before falling back to boot', async () => {
-    vi.stubGlobal('fetch', searchAnswer([{ id: OWNER_RUN, projectId: 'other' }]))
-    renderAt(`/tasks/${OWNER_RUN}/files?path=old.md`, {
-      runsIndex: indexFor([]),
-    })
-
-    await waitFor(() => expect(currentPathname()).toBe(`/p/other/tasks/${OWNER_RUN}/files`), { timeout: 5000 })
-    expect(currentSearch()).toBe('?path=old.md')
-  })
-
-  it('falls back to the boot project when the runs index cannot answer', async () => {
-    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('server down'))))
-    renderAt(`/tasks/${OWNER_RUN}`)
-
-    await waitFor(() => expect(currentPathname()).toBe(`/p/${BOOT}/tasks/${OWNER_RUN}`), { timeout: 5000 })
-  })
-
-  it('keeps an explicit legacy deep link even when another location was saved', () => {
-    rememberLocation({ projectId: 'other', pathname: '/p/other/tasks/run-1' })
-    renderAt('/tasks/run-2?file=y#L3')
-
-    expect(currentPathname()).toBe('/p/boot/tasks/run-2')
-    expect(currentSearch()).toBe('?file=y')
-    expect(currentHash()).toBe('#L3')
   })
 
   it('treats query or hash on / as an explicit boot-project URL', () => {
@@ -767,61 +683,13 @@ describe('legacy flat URLs redirect to the boot project', () => {
     )
   })
 
-  for (const [url, route] of ROUTE_CASES.filter(([u]) => u !== '/needs-you' && u !== '/working' && u !== '/finished')) {
-    it(`${url} → /p/${BOOT}${url}`, async () => {
-      renderAt(url)
-      await vi.dynamicImportSettled()
-      await waitFor(() => expect(routeName()).toBe(route))
-      expect(currentPathname()).toBe(`/p/${BOOT}${url === '/' ? '/needs-you' : url}`)
-    })
-  }
-
-  it('preserves a query byte-for-byte across the redirect', () => {
-    // /skills keeps its `?skill=` selection in the URL, so the address bar itself proves the
-    // redirect carried the query untouched (the /new composer consumes-then-clears its own).
-    const search = '?skill=om-code-review&x=a%2Fb'
-    renderAt(`/skills${search}`)
-    expect(currentPathname()).toBe(`/p/${BOOT}/skills`)
-    expect(currentSearch()).toBe(search)
-    expect(routeName()).toBe('skills')
-  })
-
-  it('preserves the hash too — /settings/skills through both hops', () => {
-    // `/settings/skills` moved to `/skills`, so a legacy flat link redirects twice. Query
-    // survival was already asserted; the hash is the half that was silently dropped.
-    renderAt('/settings/skills?skill=om-code-review#usage')
-    expect(currentPathname()).toBe(`/p/${BOOT}/skills`)
-    expect(currentSearch()).toBe('?skill=om-code-review')
-    expect(currentHash()).toBe('#usage')
-    expect(routeName()).toBe('skills')
-  })
-
   it('delivers the prefill query into the composer', () => {
-    renderAt('/new?skill=om-code-review&ref=https%3A%2F%2Fgithub.com%2Fo%2Fr%2Fpull%2F1')
+    renderAt('/p/boot/new?skill=om-code-review&ref=https%3A%2F%2Fgithub.com%2Fo%2Fr%2Fpull%2F1')
     expect(currentPathname()).toBe(`/p/${BOOT}/new`)
     expect(routeName()).toBe('new')
     expect((screen.getByLabelText('Describe a task for the agent') as HTMLTextAreaElement).value).toBe(
       'https://github.com/o/r/pull/1',
     )
-  })
-
-  it('renders the quiet resolving state while the boot id is unknown — never a wrong screen', () => {
-    renderAt('/tasks/abc123', { seed: false })
-    expect(routeName()).toBe('scope-resolving')
-    expect(currentPathname()).toBe('/tasks/abc123')
-  })
-
-  it('an unknown legacy path still ends at the scoped 404', () => {
-    renderAt('/definitely-not-a-route')
-    expect(routeName()).toBe('not-found')
-    expect(currentPathname()).toBe(`/p/${BOOT}/definitely-not-a-route`)
-  })
-
-  it('a bare /p names no project and lands on the boot project home', async () => {
-    renderAt('/p')
-    await vi.dynamicImportSettled()
-    await waitFor(() => expect(routeName()).toBe('needs-you'))
-    expect(currentPathname()).toBe(`/p/${BOOT}/needs-you`)
   })
 })
 
@@ -925,14 +793,12 @@ describe('unknown project ids', () => {
   })
 })
 
-/** The `/new?skill=&ref=` prefill through the flat-path redirect (the full matrix lives in
- *  routes/new-task.test.tsx). */
 describe('/new query params', () => {
   const textarea = () =>
     screen.getByLabelText('Describe a task for the agent') as HTMLTextAreaElement
 
   it('renders an empty composer without params', () => {
-    renderAt('/new')
+    renderAt('/p/boot/new')
     expect(routeName()).toBe('new')
     expect(textarea().value).toBe('')
   })

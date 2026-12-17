@@ -13,11 +13,11 @@ import { ignoreTermSource } from '../packages/cezar/src/stubborn-child.testkit.t
 // A stand-in for the e2e build: `dist/index.js` answers like `hsq serve` does for the checks
 // qa-fixture makes. It records its argv and environment, and keeps a child in its own process
 // group, so a test can see what reached the server and that `down` stops the whole group.
-// CEZ_STUB_MODE (passed through --server-env) picks a failure, or `hang`, a boot that never
-// prints its banner; CEZ_STUB_BANNER_DELAY_MS delays the banner, so stub.json exists for that
-// long while up still waits for the boot; CEZ_STUB_CHILD=stubborn makes
-// the child ignore SIGTERM until its owner, the pid in CEZ_STUB_OWNER, is gone (hearsay-tools/squawk#3941),
-// and CEZ_STUB_CHILD=zombie makes it leave the group without reaping
+// HSQ_STUB_MODE (passed through --server-env) picks a failure, or `hang`, a boot that never
+// prints its banner; HSQ_STUB_BANNER_DELAY_MS delays the banner, so stub.json exists for that
+// long while up still waits for the boot; HSQ_STUB_CHILD=stubborn makes
+// the child ignore SIGTERM until its owner, the pid in HSQ_STUB_OWNER, is gone (hearsay-tools/squawk#3941),
+// and HSQ_STUB_CHILD=zombie makes it leave the group without reaping
 // the process it forked, which then stays in the group as a zombie.
 const STUB_SERVER = `
 import { spawn } from 'node:child_process';
@@ -27,17 +27,17 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 const args = process.argv.slice(2);
 const repo = realpathSync(args[args.indexOf('--repo') + 1]);
-const mode = process.env.CEZ_STUB_MODE ?? 'serve';
+const mode = process.env.HSQ_STUB_MODE ?? 'serve';
 if (mode === 'exit') process.exit(3);
 // Squawk creates its home on first write, as here. The stubborn child writes child-ready into it.
-mkdirSync(process.env.CEZ_HOME, { recursive: true });
+mkdirSync(process.env.HSQ_HOME, { recursive: true });
 // A stubborn child says so once its SIGTERM handler is in place, so a test signals it only then.
-const ready = "require('node:fs').writeFileSync(require('node:path').join(process.env.CEZ_HOME, 'child-ready'), ''); ";
-const childScript = (process.env.CEZ_STUB_CHILD === 'stubborn' ? ignoreTermSource(Number(process.env.CEZ_STUB_OWNER)) + ' ' + ready : '') + 'setInterval(() => {}, 1000)';
-const child = process.env.CEZ_STUB_CHILD === 'zombie'
+const ready = "require('node:fs').writeFileSync(require('node:path').join(process.env.HSQ_HOME, 'child-ready'), ''); ";
+const childScript = (process.env.HSQ_STUB_CHILD === 'stubborn' ? ignoreTermSource(Number(process.env.HSQ_STUB_OWNER)) + ' ' + ready : '') + 'setInterval(() => {}, 1000)';
+const child = process.env.HSQ_STUB_CHILD === 'zombie'
   ? spawn('sh', ['-c', 'true & exec setsid sleep 1000'], { stdio: 'ignore' })
   : spawn(process.execPath, ['-e', childScript], { stdio: 'ignore' });
-writeFileSync(join(process.env.CEZ_HOME, 'stub.json'), JSON.stringify({ args, env: process.env, child: child.pid }));
+writeFileSync(join(process.env.HSQ_HOME, 'stub.json'), JSON.stringify({ args, env: process.env, child: child.pid }));
 const projects = mode === 'unregistered' ? [] : [{ id: 'qa-repo', root: repo }];
 const server = createServer((req, res) => {
   if (req.url === '/exit') { res.end(); process.exit(0); }
@@ -46,7 +46,7 @@ const server = createServer((req, res) => {
 });
 const listen = () => server.listen(0, '127.0.0.1', () => console.log('\\n  cockpit → http://127.0.0.1:' + server.address().port + '\\n'));
 if (mode === 'hang') setInterval(() => {}, 1000);
-else setTimeout(listen, Number(process.env.CEZ_STUB_BANNER_DELAY_MS ?? 0));
+else setTimeout(listen, Number(process.env.HSQ_STUB_BANNER_DELAY_MS ?? 0));
 process.on('SIGTERM', () => process.exit(0));
 `;
 
@@ -131,7 +131,7 @@ async function until(predicate, what) {
 test('up serves a registered project and down leaves no process or directory behind', async (t) => {
   const f = fixture(t);
   const ambient = { ...process.env, CEZ_AMBIENT: 'leak', HSQ_AMBIENT: 'leak', HSQ_DRY_RUN: '0', GIT_DIR: '/nowhere' };
-  await up(f.options({ args: ['--server-env=CEZ_STUB_MODE=serve'], env: ambient }));
+  await up(f.options({ args: ['--server-env=HSQ_STUB_MODE=serve'], env: ambient }));
 
   const out = values(f.stdout.text);
   assert.equal(out.QA_FIXTURE_STATUS, 'running');
@@ -149,14 +149,12 @@ test('up serves a registered project and down leaves no process or directory beh
 
   const stub = JSON.parse(readFileSync(join(root, 'home/stub.json'), 'utf8'));
   assert.deepEqual(stub.args, ['serve', '--repo', join(root, 'repo'), '--port', '0', '--no-open']);
-  assert.equal(stub.env.CEZ_DRY_RUN, '1');
-  assert.equal(stub.env.CEZ_HOME, join(root, 'home'));
-  assert.equal(stub.env.CEZ_STUB_MODE, 'serve');
+  assert.equal(stub.env.HSQ_DRY_RUN, '1');
+  assert.equal(stub.env.HSQ_HOME, join(root, 'home'));
+  assert.equal(stub.env.HSQ_STUB_MODE, 'serve');
   assert.equal(stub.env.CEZ_AMBIENT, undefined, 'an ambient CEZ_* reached the server');
   assert.equal(stub.env.HSQ_AMBIENT, undefined);
-  assert.equal(stub.env.HSQ_DRY_RUN, '1');
-  assert.equal(stub.env.HSQ_HOME, stub.env.CEZ_HOME);
-  assert.equal(stub.env.HSQ_STUB_MODE, 'serve');
+  assert.equal(Object.keys(stub.env).some(key => /^CEZ_/i.test(key)), false);
   assert.equal(stub.env.GIT_DIR, undefined, 'an ambient GIT_* reached the server');
   assert.equal(stub.env.GIT_CONFIG_GLOBAL, join(root, 'gitconfig'));
 
@@ -181,11 +179,11 @@ test('up serves a registered project and down leaves no process or directory beh
 /** A stand-in for the audit seed: one repository under the root, and a marker in the environment. */
 function stubSeeder(calls) {
   return async ({ root, buildDir, env }) => {
-    calls.push({ root, buildDir, built: existsSync(join(buildDir, 'dist/index.js')), home: env.CEZ_HOME });
+    calls.push({ root, buildDir, built: existsSync(join(buildDir, 'dist/index.js')), home: env.HSQ_HOME });
     const repo = join(root, 'projects/acme-api');
     mkdirSync(repo, { recursive: true });
     execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo, env });
-    return { repo, env: { ...env, CEZ_SEEDED: 'audit' } };
+    return { repo, env: { ...env, HSQ_SEEDED: 'audit' } };
   };
 }
 
@@ -202,8 +200,8 @@ test('up --seed=audit serves the seeded repository with the seed environment, af
   assert.equal(existsSync(join(root, 'repo')), false, 'a seeded fixture also made the empty repository');
   const stub = JSON.parse(readFileSync(join(root, 'home/stub.json'), 'utf8'));
   assert.deepEqual(stub.args, ['serve', '--repo', join(root, 'projects/acme-api'), '--port', '0', '--no-open']);
-  assert.equal(stub.env.CEZ_SEEDED, 'audit');
-  assert.equal(stub.env.CEZ_DRY_RUN, '1');
+  assert.equal(stub.env.HSQ_SEEDED, 'audit');
+  assert.equal(stub.env.HSQ_DRY_RUN, '1');
   assert.match(f.stderr.text, /seeding the audit projects/);
 });
 
@@ -233,7 +231,7 @@ test('up replaces a fixture that is already running', async (t) => {
 
 test('a server that exits during boot fails up and leaves nothing behind', async (t) => {
   const f = fixture(t);
-  await assert.rejects(up(f.options({ args: ['--server-env=CEZ_STUB_MODE=exit'] })), /exited during boot/);
+  await assert.rejects(up(f.options({ args: ['--server-env=HSQ_STUB_MODE=exit'] })), /exited during boot/);
   assert.deepEqual(readdirSync(f.tmp), []);
   assert.equal(existsSync(descriptorPath(f.worktree)), false);
   assert.equal(f.stdout.text, '');
@@ -241,7 +239,7 @@ test('a server that exits during boot fails up and leaves nothing behind', async
 
 test('a project the server did not register fails up with the TMPDIR hint', async (t) => {
   const f = fixture(t);
-  await assert.rejects(up(f.options({ args: ['--server-env=CEZ_STUB_MODE=unregistered'] })), /not registered.*TMPDIR/s);
+  await assert.rejects(up(f.options({ args: ['--server-env=HSQ_STUB_MODE=unregistered'] })), /not registered.*TMPDIR/s);
   assert.deepEqual(readdirSync(f.tmp), []);
   assert.equal(existsSync(descriptorPath(f.worktree)), false);
 });
@@ -333,7 +331,7 @@ test('the watcher stops what is left of a server that exited on its own, then cl
 
 test('down kills a group member that outlives the server and ignores SIGTERM', async (t) => {
   const f = fixture(t);
-  await up(f.options({ args: ['--server-env=CEZ_STUB_CHILD=stubborn', `--server-env=CEZ_STUB_OWNER=${process.pid}`] }));
+  await up(f.options({ args: ['--server-env=HSQ_STUB_CHILD=stubborn', `--server-env=HSQ_STUB_OWNER=${process.pid}`] }));
   const { root, server } = descriptor(f.worktree);
   const { child } = JSON.parse(readFileSync(join(root, 'home/stub.json'), 'utf8'));
   await down(f.options({ stdout: sink(), stopGraceMs: 300 }));
@@ -351,7 +349,7 @@ test('the stubborn child ignores SIGTERM while its owner lives, and exits once t
   const owner = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
   await new Promise((done) => owner.once('spawn', done));
   t.after(() => owner.kill('SIGKILL'));
-  await up(f.options({ args: ['--server-env=CEZ_STUB_CHILD=stubborn', `--server-env=CEZ_STUB_OWNER=${owner.pid}`] }));
+  await up(f.options({ args: ['--server-env=HSQ_STUB_CHILD=stubborn', `--server-env=HSQ_STUB_OWNER=${owner.pid}`] }));
   const { root, server, watcher } = descriptor(f.worktree);
   const { child } = JSON.parse(readFileSync(join(root, 'home/stub.json'), 'utf8'));
   t.after(() => { if (alive(child)) process.kill(child, 'SIGKILL'); });
@@ -382,7 +380,7 @@ const groupStates = (pgid) => readdirSync('/proc').filter((name) => /^\d+$/.test
 
 test('down treats a process group of zombies only as stopped, while other processes start and exit', { skip: process.platform !== 'linux' && 'reads /proc' }, async (t) => {
   const f = fixture(t);
-  await up(f.options({ args: ['--server-env=CEZ_STUB_CHILD=zombie'] }));
+  await up(f.options({ args: ['--server-env=HSQ_STUB_CHILD=zombie'] }));
   const { root, server } = descriptor(f.worktree);
   const stub = JSON.parse(readFileSync(join(root, 'home/stub.json'), 'utf8'));
   // A busy host: the process list changes while down scans it (CI run 40158867000 attempt 1,
@@ -421,7 +419,7 @@ test('the watcher stops the server when up is interrupted during boot', async (t
   };
   // Only a failing run leaves a group behind: nothing names it once up's process is gone.
   t.after(() => started.filter(groupAlive).forEach((pid) => process.kill(-pid, 'SIGKILL')));
-  const booting = up(f.options({ args: ['--server-env=CEZ_STUB_MODE=hang'], starter: starter.identity, readIdentity, watchIntervalMs: 100, bootTimeoutMs: 120_000 }));
+  const booting = up(f.options({ args: ['--server-env=HSQ_STUB_MODE=hang'], starter: starter.identity, readIdentity, watchIntervalMs: 100, bootTimeoutMs: 120_000 }));
   // The watcher removes the root right after it stops the server, so up's boot wait sees either.
   const failed = assert.rejects(booting, /the server exited during boot|ENOENT: no such file or directory, open '.*server\.log'/);
   // up is in its boot wait once it has started the watcher, the second process it reads.
@@ -460,7 +458,7 @@ test('the watcher stops the seeding server when up is interrupted during the see
     },
   };
   // The banner comes late, so the seeding server exists well before up's boot wait ends.
-  const args = ['--seed=audit', '--server-env=CEZ_STUB_BANNER_DELAY_MS=2000'];
+  const args = ['--seed=audit', '--server-env=HSQ_STUB_BANNER_DELAY_MS=2000'];
   const failed = assert.rejects(up(f.options({ args, seeders, starter: starter.identity, readIdentity, watchIntervalMs: 100 })), /seed interrupted/);
   await seeding;
   // What Ctrl-C or a SIGKILL does to up's process: none of its cleanup runs.
@@ -477,18 +475,19 @@ test('up refuses a bad flag before it creates anything', async (t) => {
   for (const [args, message] of [
     [['--force'], /unknown flag: --force/],
     [['--server-env=FOO=1'], /invalid --server-env: FOO=1/],
-    [['--server-env=CEZ_HOME=/x'], /CEZ_DRY_RUN and CEZ_HOME are pinned/],
-    [['--server-env=CEZ_DRY_RUN=0'], /CEZ_DRY_RUN and CEZ_HOME are pinned/],
-    [['--server-env=CEZ_X=a b'], /no whitespace/],
-    [['--server-env=CEZ_X=1', '--server-env=CEZ_X=2'], /CEZ_X is given twice/],
+    [['--server-env=CEZ_X=1'], /want HSQ_NAME=value/],
+    [['--server-env=HSQ_HOME=/x'], /HSQ_DRY_RUN and HSQ_HOME are pinned/],
+    [['--server-env=HSQ_DRY_RUN=0'], /HSQ_DRY_RUN and HSQ_HOME are pinned/],
+    [['--server-env=HSQ_X=a b'], /no whitespace/],
+    [['--server-env=HSQ_X=1', '--server-env=HSQ_X=2'], /HSQ_X is given twice/],
     [['--seed=demo'], /invalid --seed: demo \(want audit\)/],
     [['--seed=audit', '--seed=audit'], /--seed: it is given twice/],
   ]) {
     await assert.rejects(up(f.options({ args })), message);
   }
   assert.deepEqual(readdirSync(f.tmp), []);
-  assert.deepEqual(parseUpArgs(['--server-env=CEZ_AUTOMATIONS=1', '--server-env=CEZ_PREVIEW=']), { optIns: { CEZ_AUTOMATIONS: '1', CEZ_PREVIEW: '' }, seed: undefined });
-  assert.deepEqual(parseUpArgs(['--seed=audit', '--server-env=CEZ_AUTOMATIONS=1']), { optIns: { CEZ_AUTOMATIONS: '1' }, seed: 'audit' });
+  assert.deepEqual(parseUpArgs(['--server-env=HSQ_AUTOMATIONS=1', '--server-env=HSQ_PREVIEW=']), { optIns: { HSQ_AUTOMATIONS: '1', HSQ_PREVIEW: '' }, seed: undefined });
+  assert.deepEqual(parseUpArgs(['--seed=audit', '--server-env=HSQ_AUTOMATIONS=1']), { optIns: { HSQ_AUTOMATIONS: '1' }, seed: 'audit' });
 });
 
 test('down acts on no descriptor that the temporary root it names does not confirm', async (t) => {

@@ -212,7 +212,7 @@ describe('GitHub merge requirements', () => {
   let calls: string[][];
 
   beforeEach(() => {
-    vi.stubEnv('CEZ_DRY_RUN', '0');
+    vi.stubEnv('HSQ_DRY_RUN', '0');
     evictGithubProjectCaches(root);
     currentPr = { ...pr };
     rules = [[reviewRule, checkRule]];
@@ -619,7 +619,7 @@ const ghByAccount = () => ghAs((opts) => ((opts?.env ?? process.env).GH_CONFIG_D
 
 describe('fetchGithub per-project list-cache isolation (step 2.6)', () => {
   beforeEach(() => {
-    vi.stubEnv('CEZ_DRY_RUN', ''); // dry-run would short-circuit the cache path we're testing
+    vi.stubEnv('HSQ_DRY_RUN', ''); // dry-run would short-circuit the cache path we're testing
     execFileMock.mockReset();
     ghByCwd();
   });
@@ -650,7 +650,7 @@ describe('fetchGithub per-project list-cache isolation (step 2.6)', () => {
 
 describe('fetchGithubComments per-project cache isolation (step 2.6)', () => {
   beforeEach(() => {
-    vi.stubEnv('CEZ_DRY_RUN', '');
+    vi.stubEnv('HSQ_DRY_RUN', '');
     execFileMock.mockReset();
     ghByCwd();
     __clearCommentsCacheForTests();
@@ -696,7 +696,7 @@ describe('fetchGithubComments per-project cache isolation (step 2.6)', () => {
 // must not share an item, comment thread, checks glyph or availability answer.
 describe('forge caches are scoped by GitHub context, not only by repository root', () => {
   beforeEach(() => {
-    vi.stubEnv('CEZ_DRY_RUN', '');
+    vi.stubEnv('HSQ_DRY_RUN', '');
     execFileMock.mockReset();
     ghByAccount();
     __clearCommentsCacheForTests();
@@ -780,7 +780,7 @@ describe('detectGithubCached', () => {
     });
 
   beforeEach(() => {
-    vi.stubEnv('CEZ_DRY_RUN', ''); // dry-run would short-circuit the cache path we're testing
+    vi.stubEnv('HSQ_DRY_RUN', ''); // dry-run would short-circuit the cache path we're testing
     vi.useFakeTimers();
     vi.setSystemTime(0);
     execFileMock.mockReset();
@@ -1243,7 +1243,7 @@ describe('fetchGithubComments timeline integration (#525)', () => {
   const commented = (id: number) => ({ event: 'commented', ...comment(id) });
 
   beforeEach(() => {
-    vi.stubEnv('CEZ_DRY_RUN', '');
+    vi.stubEnv('HSQ_DRY_RUN', '');
     execFileMock.mockReset();
     __clearCommentsCacheForTests();
     __clearRepoHandleCacheForTests();
@@ -1732,7 +1732,7 @@ describe('fetchPrChecks (#664)', () => {
  *  the rollup field and that PR rows come back with `checks: null` (hydrated lazily elsewhere). */
 describe('fetchGithub omits statusCheckRollup from the list call (#664)', () => {
   beforeEach(() => {
-    vi.stubEnv('CEZ_DRY_RUN', ''); // dry-run would short-circuit the gh path we are asserting on
+    vi.stubEnv('HSQ_DRY_RUN', ''); // dry-run would short-circuit the gh path we are asserting on
     execFileMock.mockReset();
   });
   afterEach(() => {
@@ -1770,7 +1770,7 @@ describe('fetchGithub omits statusCheckRollup from the list call (#664)', () => 
  */
 describe('paged GitHub list (#1183)', () => {
   beforeEach(() => {
-    vi.stubEnv('CEZ_DRY_RUN', '');
+    vi.stubEnv('HSQ_DRY_RUN', '');
     execFileMock.mockReset();
   });
   afterEach(() => vi.unstubAllEnvs());
@@ -1991,7 +1991,7 @@ describe('searchGithubItems (#730)', () => {
   });
 
   beforeEach(() => {
-    vi.stubEnv('CEZ_DRY_RUN', '');
+    vi.stubEnv('HSQ_DRY_RUN', '');
     execFileMock.mockReset();
     __clearRepoHandleCacheForTests();
   });
@@ -2052,14 +2052,14 @@ describe('searchGithubItems (#730)', () => {
     ['issue', 'MOCK', [142, 139, 135]],
     ['pr', 'mock', [128, 124]],
   ] as const)('dry-run searches %s author/body for %s', async (kind, query, numbers) => {
-    vi.stubEnv('CEZ_DRY_RUN', '1');
+    vi.stubEnv('HSQ_DRY_RUN', '1');
     const result = await searchGithubItems('/repo/dry-fields', kind, query);
     expect(result.items.map(item => item.number)).toEqual(numbers);
     expect(execFileMock).not.toHaveBeenCalled();
   });
 
   it('dry-run search defers PR checks to hydration without changing mock glyphs or caps', async () => {
-    vi.stubEnv('CEZ_DRY_RUN', '1');
+    vi.stubEnv('HSQ_DRY_RUN', '1');
     const result = await searchGithubItems('/repo/dry-checks', 'pr', 'mock');
     expect(result.items.map(item => ({ number: item.number, checks: item.checks }))).toEqual([
       { number: 128, checks: null }, { number: 124, checks: null },
@@ -2292,8 +2292,8 @@ describe('searchGithubItems (#730)', () => {
     expect(search?.[search.indexOf('--limit') + 1]).toBe(String(GH_SEARCH_MAX));
   });
 
-  it('honours `limit` and flags `truncated` in CEZ_DRY_RUN too, on the live rule (#838)', async () => {
-    vi.stubEnv('CEZ_DRY_RUN', '1');
+  it('honours `limit` and flags `truncated` in HSQ_DRY_RUN too, on the live rule (#838)', async () => {
+    vi.stubEnv('HSQ_DRY_RUN', '1');
 
     // '1' appears in every fixture issue number (142 / 139 / 135), so the cap has something to bite
     // on. Before #838 the dry-run branch returned ahead of `capped` and shipped all three unflagged
@@ -3161,7 +3161,7 @@ describe('fetchRefStatuses', () => {
  *  an in-payload degrade when `gh` is missing. Driven through `execFileMock` so no `gh` runs. */
 describe('fetchGithubRefStatus', () => {
   beforeEach(() => {
-    vi.stubEnv('CEZ_DRY_RUN', ''); // dry-run would short-circuit the gh path under test
+    vi.stubEnv('HSQ_DRY_RUN', ''); // dry-run would short-circuit the gh path under test
     execFileMock.mockReset();
     __clearRefStatusCacheForTests();
     __clearRepoHandleCacheForTests();
@@ -3623,7 +3623,7 @@ describe('fetchGithubItem (#692)', () => {
   const views = (argvs: string[][]) => argvs.filter((a) => a[0] !== 'repo' && a[1] === 'view').length;
 
   beforeEach(() => {
-    vi.stubEnv('CEZ_DRY_RUN', '');
+    vi.stubEnv('HSQ_DRY_RUN', '');
     execFileMock.mockReset();
   });
   afterEach(() => {
@@ -3756,7 +3756,7 @@ describe('fetchGithubItem (#692)', () => {
   });
 
   it('in dry-run answers from the mock pools', async () => {
-    vi.stubEnv('CEZ_DRY_RUN', '1');
+    vi.stubEnv('HSQ_DRY_RUN', '1');
     expect(await fetchGithubItem('/repo/item-dry', 'pr', 128)).toMatchObject({
       available: true,
       item: { kind: githubItemSchema.shape.kind.enum.pr, number: 128 },
@@ -3774,7 +3774,7 @@ describe('fetchGithubItem (#692)', () => {
 
 describe('comment counts and the detail tier (hearsay-tools/cezarion#1183)', () => {
   beforeEach(() => {
-    vi.stubEnv('CEZ_DRY_RUN', '');
+    vi.stubEnv('HSQ_DRY_RUN', '');
     execFileMock.mockReset();
     __clearCommentsCacheForTests();
   });

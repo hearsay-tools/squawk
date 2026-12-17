@@ -38,7 +38,7 @@ describe('Antigravity permission-wait steer deferral (hearsay-tools/squawk#4181)
     let readyCount = 0;
     let ack: Promise<void> | false = false;
     const session = new AntigravityRunner({ bin }).startSession(
-      { cwd, toolGrant: { kind: 'unset' }, userPrompt: 'mock:approval', env: { HSQ_APPROVAL_GATE: '1', CEZ_MOCK_STDIN_FILE: wire } },
+      { cwd, toolGrant: { kind: 'unset' }, userPrompt: 'mock:approval', env: { HSQ_APPROVAL_GATE: '1', HSQ_MOCK_STDIN_FILE: wire } },
       event => events.push(event),
       {
         autoEndAfterFirstTurn: true,
@@ -213,7 +213,7 @@ describe('Antigravity permission-wait steer deferral (hearsay-tools/squawk#4181)
       const cwd = await workspace();
       const events: AgentEvent[] = [];
       const session = new AntigravityRunner({ bin }).startSession(
-        { cwd, toolGrant: { kind: 'unset' }, userPrompt: 'mock:steer-tool', env: { CEZ_MOCK_STEER_GATE: join(cwd, 'release') } },
+        { cwd, toolGrant: { kind: 'unset' }, userPrompt: 'mock:steer-tool', env: { HSQ_MOCK_STEER_GATE: join(cwd, 'release') } },
         event => events.push(event),
         {},
       );

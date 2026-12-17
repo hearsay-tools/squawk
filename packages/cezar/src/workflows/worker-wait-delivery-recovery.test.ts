@@ -27,7 +27,7 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
     // and upgrade-on-read reads the run as resumed.
     store.persistence.flush();
     const now = new Date().toISOString();
-    const disk = (readPersistedRuns(join(root, '.ai/cezar')) as RunRecord[]).map(run => {
+    const disk = (readPersistedRuns(join(root, '.ai/squawk')) as RunRecord[]).map(run => {
       if (run.id !== p.id || run.delegation?.role !== 'root') return run;
       const { waits: _waits, ...legacy } = run;
       return { ...legacy, delegation: { ...run.delegation, wait: { ...wait, phase: 'wake-pending', reason: 'timeout', wakeId: wait.id } },
@@ -53,7 +53,7 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
     const wait = register(p.id, [w.id]);
     await until(() => waitOf(store.getRun(p.id))?.phase === 'parked');
     store.persistence.flush();
-    const disk = (readPersistedRuns(join(root, '.ai/cezar')) as RunRecord[]).map(run => {
+    const disk = (readPersistedRuns(join(root, '.ai/squawk')) as RunRecord[]).map(run => {
       if (run.id !== p.id || run.delegation?.role !== 'root') return run;
       const { waits: _waits, ...legacy } = run;
       return { ...legacy, delegation: { ...run.delegation, wait: legacyWait(wait) }, agentInputs: inputs(p, w, wait) };
@@ -116,7 +116,7 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
     store.commitOutcome = (...args) => {
       const committed = commit(...args);
       if (args[0] === p.id && !image && [args[1]].flat().some(outcome => outcome.kind === 'delivered') &&
-        store.getRun(p.id)?.lastWaits?.some(wait => wait.phase === 'delivered')) image = readPersistedRuns(join(root, '.ai/cezar'));
+        store.getRun(p.id)?.lastWaits?.some(wait => wait.phase === 'delivered')) image = readPersistedRuns(join(root, '.ai/squawk'));
       return committed;
     };
     fixtureUpdateRun(w.id, { status: RUN_STATUS.done });

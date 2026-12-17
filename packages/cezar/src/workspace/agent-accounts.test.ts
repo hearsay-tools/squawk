@@ -42,7 +42,7 @@ sealTestRunners(claudeRunner, codexRunner, opencodeRunner, piRunner, ompRunner);
  * version's schema. Here they cannot be touched by a version that does not know about them.
  */
 describe('agent accounts store', () => {
-  const originalHome = process.env.CEZ_HOME;
+  const originalHome = process.env.HSQ_HOME;
   let home: string;
 
   beforeEach(() => {

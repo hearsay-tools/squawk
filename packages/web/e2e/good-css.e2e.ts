@@ -33,7 +33,7 @@ beforeAll(async () => {
   writeFileSync(join(root, 'comments.ts'), '// The updated comment remains readable.\n')
   for (let i = 0; i < 30; i++) mkdirSync(join(root, `folder-${i}`))
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], {
-    env: fixtureServeEnv(root, { CEZ_BROWSE_ROOT: root }), stdio: 'ignore',
+    env: fixtureServeEnv(root, { HSQ_BROWSE_ROOT: root }), stdio: 'ignore',
   })
   baseUrl = await waitForFixtureServer(server)
   browser = AgentBrowser.open(`good-css-${process.pid}`)
@@ -63,7 +63,7 @@ async function withMedia(features: { name: string; value: string }[], work: () =
 // Forced colors replace every theme colour with system colours, so one theme proves the rule.
 it('keyboard focus on a button survives forced colors at desktop widths', async () => {
   const selector = '[data-slot="wb-new"]'
-  open('/workflows', selector)
+  open('/p/default/workflows', selector)
   await withMedia([{ name: 'forced-colors', value: 'active' }], () => {
     expect(browser.evaluate(`matchMedia('(forced-colors: active)').matches`)).toBe(true)
     focusWithKeyboard(browser, selector)
@@ -79,14 +79,14 @@ it('keyboard focus on a button survives forced colors at desktop widths', async 
 
 it('mobile workflow editable text stays at least 16px despite route styles', () => {
   const selector = '[data-slot="wb-description"]'
-  open('/workflows', selector, 390, 844)
+  open('/p/default/workflows', selector, 390, 844)
   const size = waitForSettledSample<number>(browser, `parseFloat(getComputedStyle(document.querySelector('${selector}')).fontSize)`)
   expect(size).toBeGreaterThanOrEqual(16)
 })
 
 for (const theme of ['light', 'dark']) {
   it(`${theme}: editor metrics, keyboard focus and syntax comments remain readable`, async () => {
-    open('/settings/agent-config', '[data-slot="agent-config-agent"][data-agent="codex"]', 390, 844)
+    open('/p/default/settings/agent-config', '[data-slot="agent-config-agent"][data-agent="codex"]', 390, 844)
     browser.click('[data-slot="agent-config-agent"][data-agent="codex"]')
     browser.waitForFunction(`document.querySelector('[data-slot="agent-config-agent"][data-agent="codex"]').getAttribute('aria-selected') === 'true'`)
     browser.evaluate(`[...document.querySelectorAll('[data-slot="agent-config-file"]')].find(el => el.textContent.trim() === '.codex/config.toml').click()`)
@@ -148,7 +148,7 @@ it('a switch keeps a 12px round-ended track and its off outline on a phone', () 
 })
 
 it('touch-capable tablets reserve real button boxes at every density', async () => {
-  open('/workflows', '[data-slot="wb-new"]', 1024, 768)
+  open('/p/default/workflows', '[data-slot="wb-new"]', 1024, 768)
   const url = browser.url()
   await browser.withCdp(async request => {
     const { targetInfos } = await request('Target.getTargets')
@@ -180,7 +180,7 @@ for (const theme of ['light', 'dark']) {
   for (const width of [390, 1440]) {
     it(`${theme} ${width}px: composer focus stays outside its task label`, async () => {
       const selector = '[data-slot="composer-editor"] > textarea'
-      open('/new', selector, width, 900)
+      open('/p/default/new', selector, width, 900)
       browser.waitForFunction(`!document.querySelector('${selector}').disabled`)
       browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
       focusWithKeyboard(browser, selector)
@@ -229,7 +229,7 @@ for (const theme of ['light', 'dark']) {
 
 it('composer rewraps on resize without losing its draft or focus', () => {
   const selector = '[data-slot="composer"] textarea'
-  open('/new', selector, 1440, 900)
+  open('/p/default/new', selector, 1440, 900)
   const draft = 'A task description with enough words to grow on a narrow screen. '.repeat(5)
   browser.fill(selector, draft)
   const before = waitForSettledSample<number>(browser, `document.querySelector('${selector}').getBoundingClientRect().height`)
@@ -267,7 +267,7 @@ it('folder dialog keeps its actions inside a short viewport with enlarged text',
 
 it('older-browser composer fallback responds to width changes and keeps focus', () => {
   const selector = '[data-slot="composer"] textarea'
-  open('/new', selector, 1440, 900)
+  open('/p/default/new', selector, 1440, 900)
   // Navigation restores the previous test's draft. Clear it through React-observed
   // keyboard input before fill: direct value clearing can retain controlled state.
   clearWithKeyboard(browser, selector)
@@ -293,7 +293,7 @@ for (const theme of ['light', 'dark']) {
   it(`${theme}: syntax comments pass AA on actual diff word highlights`, () => {
     const add = '[data-word="add"][style*="--syn-com"]'
     const del = '[data-word="del"][style*="--syn-com"]'
-    open('/git/changes', add)
+    open('/p/default/git/changes', add)
     browser.waitForFunction(`document.querySelector('${del}') !== null`)
     browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
     for (const selector of [add, del]) {

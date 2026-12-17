@@ -65,7 +65,7 @@ describe('the completion gate outside a turn end', () => {
   }
   const settleBoundary = vi.fn(() => true);
   function modules() {
-    const context: RunModuleContext = { createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/cezar'), work: new TrackedWork(),
+    const context: RunModuleContext = { createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/squawk'), work: new TrackedWork(),
       semaphore: new WorkspaceSemaphore({ home: testHome() }), disposed: () => false };
     gateHost = unused<CompletionGateHost>('gateHost', { active, pendingHumanAskSeq: () => undefined,
       parentCompletionBlockers: vi.fn(() => []), unansweredQuestions: () => [] });
@@ -85,7 +85,7 @@ describe('the completion gate outside a turn end', () => {
   let session: AgentSession;
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), 'cez-gate-entry-'));
-    store = RunStore.open(join(root, '.ai/cezar'));
+    store = RunStore.open(join(root, '.ai/squawk'));
     id = store.createRun({ title: 'gate', task: 'work', workflow: 'quick-task', steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent }] }).id;
     setRunStatus(store, id, RUN_STATUS.running, { currentStepId: 'task' });
     store.updateStep(id, 'task', { status: STEP_STATUS.running });

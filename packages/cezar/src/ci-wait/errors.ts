@@ -73,7 +73,7 @@ const waitMessages: Partial<Record<WaitErrorCode, string>> = {
   messaging_off: MESSAGING_OFF,
   denied_scope: 'This run cannot wait on those tasks or requests: wait only on workers you own (a parent with the wait permission), on peer root tasks of this project without mixing supervised and peer ids, or on requests you sent that are still accepted.',
   // hearsay-tools/cezarion#1446: process waits.
-  exit_file_outside: `exit_file must be the \`exitFile\` that \`hsq job start\` printed for this pid, or inside the task worktree or the Squawk temp directory that $TMPDIR names, with no symlink leading out. If $TMPDIR is not under .ai/cezar or a cez-agent directory, use a git-ignored path in the worktree. For a command that writes its own status file somewhere else, leave exit_file out: wait on pid alone, and read that file after the wake.`,
+  exit_file_outside: `exit_file must be the \`exitFile\` that \`hsq job start\` printed for this pid, or inside the task worktree or the Squawk temp directory that $TMPDIR names, with no symlink leading out. If $TMPDIR is not under .ai/squawk or a cez-agent directory, use a git-ignored path in the worktree. For a command that writes its own status file somewhere else, leave exit_file out: wait on pid alone, and read that file after the wake.`,
   process_not_allowed: `Squawk cannot wait on that PID: it is Squawk itself or an agent session, which ends only with the session. Pass the \`pid\` that the job start command printed for the background command.`,
   process_not_owned: `That PID belongs to another user, so Squawk cannot tell whether it is the process you started. Pass the PID of a command you started yourself.`,
 };

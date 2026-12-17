@@ -17,7 +17,7 @@ const script = join(repoRoot, 'scripts', 'release-snapshot.mjs');
 // packaged-CLI e2e) runs after `npm run build` — both locally in the gate order
 // and in CI's verify job.
 
-/** A miniature of the real workspace: the three publishable manifests, in their real
+/** A miniature of the real workspace: two publishable manifests, in their real
  *  directories, with the same intra-release dependency edges the pipeline has to re-pin. */
 async function makeFixture(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'cezar-release-snapshot-'));
@@ -48,6 +48,7 @@ async function makeFixture(): Promise<string> {
     `${JSON.stringify(
       {
         name: '@scope/fake-root',
+        bin: { hsq: 'index.js' },
         version: '0.9.9',
         files: ['index.js'],
         devDependencies: { '@scope/fake-client': '^0.9.9' },
@@ -74,7 +75,6 @@ async function makeFixture(): Promise<string> {
     )}\n`,
   );
 
-  // The compatibility packages copy the built cockpit from the service.
   await mkdir(join(root, 'packages', 'cezar', 'web', 'dist'), { recursive: true });
   await writeFile(join(root, 'packages', 'cezar', 'web', 'dist', 'index.html'), 'cockpit\n');
   return root;
@@ -90,7 +90,7 @@ const readPkg = async (root: string, ...segments: string[]) =>
 function runScript(fixtureRoot: string, extraEnv: Record<string, string>, args: string[] = []) {
   const env: Record<string, string | undefined> = {
     ...process.env,
-    CEZ_SNAPSHOT_ROOT: fixtureRoot,
+    HSQ_SNAPSHOT_ROOT: fixtureRoot,
     GITHUB_OUTPUT: join(fixtureRoot, 'github-output.txt'),
     NODE_AUTH_TOKEN: '',
     GITHUB_ACTIONS: '',
@@ -190,7 +190,7 @@ test('the nightly channel stamps a dated version and publishes under the nightly
         GITHUB_REF_NAME: 'main',
         GITHUB_REPOSITORY: 'open-mercato/cezar',
         GITHUB_RUN_NUMBER: '12',
-        CEZ_RELEASE_CHANNEL: 'nightly',
+        HSQ_RELEASE_CHANNEL: 'nightly',
         // Pinned so the assertion below is not a race with the wall clock.
         NIGHTLY_DATE: '20260813',
       },
@@ -224,7 +224,7 @@ test('a nightly re-run stamps the attempt onto the version so it cannot collide'
         GITHUB_REPOSITORY: 'open-mercato/cezar',
         GITHUB_RUN_NUMBER: '12',
         GITHUB_RUN_ATTEMPT: '2',
-        CEZ_RELEASE_CHANNEL: 'nightly',
+        HSQ_RELEASE_CHANNEL: 'nightly',
         NIGHTLY_DATE: '20260813',
       },
       ['--dry-run'],
@@ -270,7 +270,7 @@ for (const [event, ref] of [['schedule', 'main'], ['push', 'feat/some-branch']] 
       GITHUB_EVENT_NAME: 'pull_request_target', PR_NUMBER: '77',
       PR_HEAD_REPO: 'o/n', GITHUB_REPOSITORY: 'o/n', GITHUB_RUN_NUMBER: '5',
     }, ['--pack-only']);
-    for (const key of ['apiClient', 'cezar', 'legacyScoped', 'legacyAlias']) {
+    for (const key of ['apiClient', 'cezar']) {
       const file = join(root, 'snapshot-artifacts', `${key}.tgz`);
       const { stdout } = await execFile('tar', ['-xOf', file, 'package/package.json']);
       assert.equal(JSON.parse(stdout).version, '0.9.9-pr77.5');
@@ -278,7 +278,6 @@ for (const [event, ref] of [['schedule', 'main'], ['push', 'feat/some-branch']] 
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-// Alias selection is checked through the real script after the package build.
 test('preferred snapshot root and channel override legacy settings', async () => {
   const root = await makeFixture();
   try {

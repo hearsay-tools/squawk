@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { compatibilityEntry, COMPATIBILITY_ENTRIES } = require('../../packages/cezar/src/release/compatibility.ts');
+
 const { productIdentity } = require('../../packages/cezar/src/home/identity.ts');
 const positive = n => Number.isSafeInteger(n) && n > 0;
 const successful = job => job?.status === 'completed' && job.conclusion === 'success';
@@ -109,16 +109,6 @@ async function resolveSnapshot({ github, owner, repo, trigger }) {
   return { pr: pull.number, head: run.head_sha, runId: run.id, runNumber: run.run_number, attempt: run.run_attempt, artifactId: artifact.id };
 }
 
-function validateForwardingArchive(pkg, expected, file, options) {
-  const same = (left, right) => JSON.stringify(Object.entries(left || {}).sort()) === JSON.stringify(Object.entries(right || {}).sort());
-  if (pkg.type !== 'module' || !same(pkg.bin, expected.bin) || !same(pkg.exports, expected.exports)
-    || !same(pkg.dependencies, Object.fromEntries(Object.keys(expected.dependencies).map(name => [name, pkg.version])))) throw new Error('Invalid forwarding manifest');
-  for (const entry of COMPATIBILITY_ENTRIES) {
-    const bytes = execFileSync('tar', ['--ignore-zeros', '-xOzf', file, `package/${entry}`], options);
-    if (bytes !== compatibilityEntry()) throw new Error('Invalid forwarding entry');
-  }
-}
-
 // #371: inspect the entire stream, including data after zero blocks. GNU tar
 // and npm disagree on archive termination and path aliases. Only canonical,
 // unique, regular-file/directory paths are accepted; publishing repacks those
@@ -144,8 +134,8 @@ function validateArchives({ artifacts, manifests, plan }) {
     if (pkg.name !== manifests[key].name || pkg.private === true ||
         typeof pkg.version !== 'string' || !pkg.version.endsWith(suffix) ||
         !/^\d+\.\d+\.\d+$/.test(pkg.version.slice(0, -suffix.length))) throw new Error('Unexpected snapshot package identity');
+    if (key === 'cezar' && JSON.stringify(pkg.bin) !== JSON.stringify(manifests.cezar.bin)) throw new Error('Unexpected snapshot binary');
     if (pkg.publishConfig && Object.entries(pkg.publishConfig).some(([k, v]) => k !== 'access' || v !== 'public')) throw new Error('Unsafe publishConfig');
-    if (key === 'legacyScoped' || key === 'legacyAlias') validateForwardingArchive(pkg, manifests[key], file, options);
     return { key, file, pkg };
   });
   const version = entries[0]?.pkg.version;

@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { ProjectScopeProvider } from '@/api/project-scope-context'
-import { Link, pathnameProjectId, scopeTo, stripProjectPrefix } from './project-router'
+import { WorkspaceProjectContext, Link, pathnameProjectId, scopeTo, stripProjectPrefix } from './project-router'
 
 afterEach(cleanup)
 
@@ -49,8 +49,12 @@ describe('scopeTo', () => {
     })
   })
 
-  it('is the identity when unscoped', () => {
-    expect(scopeTo(null, '/new')).toBe('/new')
+  it('scopes project-only targets with the workspace project, not workspace links', () => {
+    expect(scopeTo(null, '/new', 'default')).toBe('/p/default/new')
+    expect(scopeTo(null, { pathname: '/tasks/x' }, 'default')).toEqual({ pathname: '/p/default/tasks/x' })
+    for (const to of ['/', '/working', '/needs-you', '/finished', '/tools', '/settings/global/projects', '/custom']) {
+      expect(scopeTo(null, to, 'default')).toBe(to)
+    }
   })
 
   it('leaves relative and already-scoped targets alone', () => {
@@ -84,12 +88,12 @@ describe('Link', () => {
     expect(screen.getByRole('link', { name: 'New task' }).getAttribute('href')).toBe('/p/cezar/new')
   })
 
-  it('is the plain react-router Link on a flat URL (component tests, mid-redirect)', () => {
+  it('links to the selected fallback project from a workspace page', () => {
     render(
-      <MemoryRouter initialEntries={['/git']}>
-        <Link to="/new">New task</Link>
+      <MemoryRouter initialEntries={['/tools']}>
+        <WorkspaceProjectContext.Provider value="demo"><Link to="/new">New task</Link></WorkspaceProjectContext.Provider>
       </MemoryRouter>,
     )
-    expect(screen.getByRole('link', { name: 'New task' }).getAttribute('href')).toBe('/new')
+    expect(screen.getByRole('link', { name: 'New task' }).getAttribute('href')).toBe('/p/demo/new')
   })
 })

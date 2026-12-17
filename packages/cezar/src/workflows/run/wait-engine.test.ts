@@ -31,7 +31,7 @@ function deferred<T>() {
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'cez-wait-engine-'));
-  const store = RunStore.open(join(root, '.ai/cezar'));
+  const store = RunStore.open(join(root, '.ai/squawk'));
   const run = store.createRun({ title: 'engine', task: 'work', workflow: 'quick-task', steps: [{ id: 'step', name: 'Step', kind: STEP_KIND.agent }] });
   store.move(run.id, 'start');
   // A live peer: a peer wait on it stays open until its deadline.
@@ -42,7 +42,7 @@ function fixture() {
   const watchSignals: AbortSignal[] = [];
   const wakes = { count: 0 };
   const releaseStandingWatch = vi.fn();
-  const context = unused<RunModuleContext>('context', { store, repoRoot: root, dataDir: join(root, '.ai/cezar'), disposed: () => false });
+  const context = unused<RunModuleContext>('context', { store, repoRoot: root, dataDir: join(root, '.ai/squawk'), disposed: () => false });
   const host = unused<ConstructorParameters<typeof WaitEngine>[1]>('engine host', {
     active: () => undefined,
     canProceedWithRun: (_id, record): record is NonNullable<typeof record> => record?.status === RUN_STATUS.running,

@@ -13,7 +13,7 @@ import { setRunStatus } from '../src/runs/run-store.testkit.ts';
  *
  * Method:
  * - One process builds what `serve` builds for a project: `RunStore` (keepLive), `RunManager` and
- *   `DelegationService`, on a temp Git repo, with `CEZ_DRY_RUN=1` and production cadence (no
+ *   `DelegationService`, on a temp Git repo, with `HSQ_DRY_RUN=1` and production cadence (no
  *   timer is overridden).
  * - Each worker is settled the way a finished worker is: a complete execution checkpoint, status
  *   `review`, a real owned worktree and a local scratch dir. Its worktree is locked
@@ -40,7 +40,7 @@ import { noRunners } from '../src/core/runners-under-test.testkit.ts';
 
 prepareBenchmarkRuntime();
 
-// The repo's own sandbox for ~/.cezar, so a benchmark never touches the user's registry; one this
+// The repo's own sandbox for Squawk, so a benchmark never touches the user's registry; one this
 // run creates is removed with the rest of its teardown.
 const ownHome = prepareBenchmarkEnv();
 

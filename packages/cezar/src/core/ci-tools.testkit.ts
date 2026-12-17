@@ -78,16 +78,16 @@ describe('wait tool definitions', () => {
 describe('CI tool injection', () => {
   it('never inherits another session authority, including full-env mode', () => {
     for (const backend of BUILT_IN_RUNNER_IDS) for (const full of ['0', '1']) {
-      const source = { CEZ_TOOL_TOKEN: 'parent', CEZ_TOOL_SOCKET: 'parent.sock', CEZ_AGENT_ENV_FULL: full };
+      const source = { HSQ_TOOL_TOKEN: 'parent', HSQ_TOOL_SOCKET: 'parent.sock', HSQ_AGENT_ENV_FULL: full };
       const clean = buildChildEnv({ backend, source });
-      expect(clean.CEZ_TOOL_TOKEN).toBeUndefined();
-      expect(clean.CEZ_TOOL_SOCKET).toBeUndefined();
-      expect(buildChildEnv({ backend, source, extraEnv: { CEZ_TOOL_TOKEN: 'child' } }).CEZ_TOOL_TOKEN).toBe('child');
+      expect(clean.HSQ_TOOL_TOKEN).toBeUndefined();
+      expect(clean.HSQ_TOOL_SOCKET).toBeUndefined();
+      expect(buildChildEnv({ backend, source, extraEnv: { HSQ_TOOL_TOKEN: 'child' } }).HSQ_TOOL_TOKEN).toBe('child');
     }
   });
   it('Claude admits only the generated tool and preserves user settings', () => {
     const args = buildClaudeArgs({ ...spec, toolGrant: { kind: 'explicit', tools: ['Read'] } });
-    expect(JSON.parse(args[args.indexOf('--mcp-config') + 1]!)).toEqual({ mcpServers: { [descriptor.name]: { command: descriptor.command, args: descriptor.args, env: { CEZ_TOOL_TOKEN: '${CEZ_TOOL_TOKEN}', CEZ_TOOL_SOCKET: '${CEZ_TOOL_SOCKET}', CEZ_AUTOMATIONS: '${CEZ_AUTOMATIONS}' } } } });
+    expect(JSON.parse(args[args.indexOf('--mcp-config') + 1]!)).toEqual({ mcpServers: { [descriptor.name]: { command: descriptor.command, args: descriptor.args, env: { HSQ_TOOL_TOKEN: '${HSQ_TOOL_TOKEN}', HSQ_TOOL_SOCKET: '${HSQ_TOOL_SOCKET}', HSQ_AUTOMATIONS: '${HSQ_AUTOMATIONS}' } } } });
     expect(args[args.indexOf('--allowedTools') + 1]).toBe('Read,mcp__squawk_test__squawk_wait,mcp__squawk_test__squawk_ask,mcp__squawk_test__squawk_cancel_wait,mcp__squawk_test__squawk_done,mcp__squawk_test__squawk_action,mcp__squawk_test__squawk_schedule_task,mcp__squawk_test__squawk_automation,mcp__squawk_test__squawk_scheduled_tasks');
     expect(args).not.toContain('--strict-mcp-config');
   });
@@ -137,7 +137,7 @@ describe('CI tool injection', () => {
       try {
         const file = join(dir, 'wire');
         if (resume) seedMockSession(backend, file);
-        const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: descriptor, resume, restrictCrossSessionMessaging: true, env: { CEZ_MOCK_ARGS_FILE: file, CEZ_HANDOFF_FILE: '', } } });
+        const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: descriptor, resume, restrictCrossSessionMessaging: true, env: { HSQ_MOCK_ARGS_FILE: file, HSQ_HANDOFF_FILE: '', } } });
         expect(obs.v1.filter(event => event.type === 'error')).toEqual([]);
         const rows = readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line) as WireRow);
         sessionWire(backend).expectCiWire(rows, { descriptor, resume, governed: true, backend });
@@ -169,7 +169,7 @@ describe('CI H1 executable harness parity', () => {
         const resultFile = join(dir, 'result');
         const file = join(dir, 'wire');
         if (resume) seedMockSession(backend, file);
-        const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: session.descriptor, resume, userPrompt: `mock:ci-wait ${valid ? wait.prUrl : 'https://github.com/owner/repo/issues/1'}`, env: { ...session.env, CEZ_MOCK_ARGS_FILE: file, CEZ_MOCK_CI_RESULT: resultFile, CEZ_HANDOFF_FILE: '', } } });
+        const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: session.descriptor, resume, userPrompt: `mock:ci-wait ${valid ? wait.prUrl : 'https://github.com/owner/repo/issues/1'}`, env: { ...session.env, HSQ_MOCK_ARGS_FILE: file, HSQ_MOCK_CI_RESULT: resultFile, HSQ_HANDOFF_FILE: '', } } });
         expect(obs.v1.filter(event => event.type === 'error')).toEqual([]);
         expect(registrations).toBe(valid ? 1 : 0);
         const result = JSON.parse(readFileSync(resultFile, 'utf8'));
@@ -181,9 +181,9 @@ describe('CI H1 executable harness parity', () => {
           expect(result.response.isError).toBe(true);
           expect(JSON.stringify(result.response)).toContain('invalid_request');
         }
-        expect(JSON.stringify(result)).not.toContain(session.env.CEZ_TOOL_TOKEN);
-        expect(readFileSync(join(dir, 'wire'), 'utf8')).not.toContain(session.env.CEZ_TOOL_TOKEN);
-        expect(readFileSync(join(dir, 'wire'), 'utf8')).not.toContain(session.env.CEZ_TOOL_SOCKET);
+        expect(JSON.stringify(result)).not.toContain(session.env.HSQ_TOOL_TOKEN);
+        expect(readFileSync(join(dir, 'wire'), 'utf8')).not.toContain(session.env.HSQ_TOOL_TOKEN);
+        expect(readFileSync(join(dir, 'wire'), 'utf8')).not.toContain(session.env.HSQ_TOOL_SOCKET);
       } finally { await controller.close(); rmSync(dir, { recursive: true, force: true }); }
     }, 20000);
   }
@@ -257,7 +257,7 @@ describe('U0 wait tools on every native wire', () => {
         const resultFile = join(dir, 'result');
         const file = join(dir, 'wire');
         if (resume) seedMockSession(backend, file);
-        const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: session.descriptor, resume, toolGrant, restrictCrossSessionMessaging: true, userPrompt: call(tool, args), env: { ...session.env, CEZ_MOCK_ARGS_FILE: file, CEZ_MOCK_CI_RESULT: resultFile, CEZ_HANDOFF_FILE: '', } } });
+        const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: session.descriptor, resume, toolGrant, restrictCrossSessionMessaging: true, userPrompt: call(tool, args), env: { ...session.env, HSQ_MOCK_ARGS_FILE: file, HSQ_MOCK_CI_RESULT: resultFile, HSQ_HANDOFF_FILE: '', } } });
         expect(obs.v1.filter(event => event.type === 'error')).toEqual([]);
         const result = JSON.parse(readFileSync(resultFile, 'utf8'));
         expect(result.names).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
@@ -285,7 +285,7 @@ describe('U0 wait tools on every native wire', () => {
           serverName: session.descriptor.name,
           expectedTools: ['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action'],
         });
-        expect(readFileSync(file, 'utf8')).not.toContain(session.env.CEZ_TOOL_TOKEN);
+        expect(readFileSync(file, 'utf8')).not.toContain(session.env.HSQ_TOOL_TOKEN);
       } finally { await controller.close(); rmSync(dir, { recursive: true, force: true }); }
     }, 20000);
   }

@@ -53,8 +53,8 @@ describe('skill resume continuation follow-ups (#790 review)', { timeout: 20_000
 
   beforeEach(async () => {
     restoreProcesses = scopeFixtureProcesses();
-    vi.stubEnv('CEZ_DRY_RUN', '1');
-    vi.stubEnv('CEZ_AUTONAME', '0');
+    vi.stubEnv('HSQ_DRY_RUN', '1');
+    vi.stubEnv('HSQ_AUTONAME', '0');
 
     launches = [];
     sessions = [];
@@ -65,7 +65,7 @@ describe('skill resume continuation follow-ups (#790 review)', { timeout: 20_000
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await execFileAsync('git', ['add', '-A'], { cwd: repoRoot });
     await execFileAsync('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true });
+    store = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true });
     semaphore = new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 1 },
       load: async () => ({ maxParallel: 1, memoryLimitMb: null }) });
     manager = createFixtureManager(store, repoRoot, { semaphore });
@@ -116,7 +116,7 @@ describe('skill resume continuation follow-ups (#790 review)', { timeout: 20_000
 
   /** Give a run its own task worktree, so Continue rematerializes into it (#1024). */
   async function attachWorktree(runId: string): Promise<string> {
-    const path = join(repoRoot, '.ai/cezar/worktrees', runId);
+    const path = join(repoRoot, '.ai/squawk/worktrees', runId);
     const branch = `cez/${runId.slice(0, 8)}`;
     await execFileAsync('git', ['worktree', 'add', '-q', '-b', branch, path], { cwd: repoRoot });
     store.updateRun(runId, { worktreePath: path, branch });
@@ -327,7 +327,7 @@ describe('skill resume continuation follow-ups (#790 review)', { timeout: 20_000
 
   it.each([true, false])('Continue command keeps context only in the fresh fallback (resumed=%s)', async resumed => {
     manager.setSkillCatalog(fixedSkillCatalog([{ id: TEAM_SKILL, name: TEAM_SKILL, scope: 'repo' }]));
-    writeFileSync(join(repoRoot, '.ai/cezar/context.yaml'), 'version: 1\nrules:\n  - id: fallback-command\n    on: session_start\n    target: both\n    template: FALLBACK-COMMAND-CONTEXT\n');
+    writeFileSync(join(repoRoot, '.ai/squawk/context.yaml'), 'version: 1\nrules:\n  - id: fallback-command\n    on: session_start\n    target: both\n    template: FALLBACK-COMMAND-CONTEXT\n');
     const id = terminalSkillRun(TEAM_SKILL);
     expect(manager.continueRun(id, { text: '/compact' })).toEqual({ ok: true });
     // bound: the launch spec is captured before any adapter can send native input.

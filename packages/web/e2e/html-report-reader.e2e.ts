@@ -212,14 +212,14 @@ beforeAll(async () => {
   execFileSync('git', ['init', '-q', '-b', 'main', project])
   mkdirSync(join(project, '.ai/squawk/runs'), { recursive: true })
   const env = fixtureServeEnv(project)
-  mkdirSync(env.CEZ_HOME!, { recursive: true })
-  const home = Home.sandbox(env.CEZ_HOME!)
+  mkdirSync(env.HSQ_HOME!, { recursive: true })
+  const home = Home.sandbox(env.HSQ_HOME!)
   Home.seedBytes(home, home.workspaceConfig, Buffer.from(JSON.stringify({ projects: [{ id: 'reader', root: project }] })))
   const publish = (name: string, html: string) => {
     const source = join(root, name)
     writeFileSync(source, html)
     const published = JSON.parse(execFileSync(process.execPath, [squawkCli, 'artifact', 'publish', source], {
-      cwd: project, env: { ...env, CEZ_PROJECT_ID: 'reader', CEZ_TASK_ID: runId, CEZ_ARTIFACTS_DIR: join(project, '.ai/squawk/runs', `${runId}-artifacts`) }, encoding: 'utf8',
+      cwd: project, env: { ...env, HSQ_PROJECT_ID: 'reader', HSQ_TASK_ID: runId, HSQ_ARTIFACTS_DIR: join(project, '.ai/squawk/runs', `${runId}-artifacts`) }, encoding: 'utf8',
     }))
     rmSync(source)
     return published
@@ -321,16 +321,16 @@ it('scrolls an anchor inside the report without requesting the cockpit or an aut
   })
 })
 
-it('opens the report tab from a cold flat publication link, replacing the link in history', async () => {
+it('opens the report tab from a cold scoped publication link, replacing the link in history', async () => {
   const originalUrl = browser.url()
   await browser.withCdp(async request => {
     const { targetInfos } = await request('Target.getTargets')
     const original = targetInfos.find((target: { type: string; url: string }) => target.type === 'page' && target.url === originalUrl)
-    // A fresh tab: the flat link is its first entry, and each redirect replaces it.
+    // A fresh tab: the scoped link is its first entry, and each redirect replaces it.
     const fresh = browser.newTab()
     try {
       browser.switchTab(fresh)
-      browser.goto(`${baseUrl}/tasks/${runId}/report?artifact=${publication.id}`)
+      browser.goto(`${baseUrl}/p/default/tasks/${runId}/report?artifact=${publication.id}`)
       browser.waitForFunction(`document.querySelector(${JSON.stringify(FRAME)}) !== null && location.pathname === ${JSON.stringify(tabPath())}`)
       // One entry for the link: the project redirect and the reader's both replace it.
       expect(browser.evaluate('navigation.entries().map(entry => new URL(entry.url).pathname)')).toEqual([tabPath()])

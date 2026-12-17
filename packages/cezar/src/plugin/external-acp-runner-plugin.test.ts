@@ -32,7 +32,7 @@ let repo: string;
 let plugin: string;
 
 async function hsq(extraEnv: Record<string, string>, ...args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
-  const env: NodeJS.ProcessEnv = { ...process.env, HSQ_HOME: homeDir, CEZ_HOME: homeDir, ...extraEnv };
+  const env: NodeJS.ProcessEnv = { ...process.env, HSQ_HOME: homeDir, ...extraEnv };
   for (const key of Object.keys(env)) {
     if (/^(?:CEZ|HSQ)_(?:TOOL_|TASK_|DELEGATION|HANDOFF_|ARTIFACTS_|PROJECT_|COCKPIT_|DRY_RUN|AGENT_MODELS_LOCKED|REVIEW_GATE|REMOTE)/.test(key) || key.startsWith('EXT_ACP_')) delete env[key];
   }
@@ -95,7 +95,7 @@ describe('an external plain-JS ACP runner plugin in <config>/plugins/', { timeou
       expect.objectContaining({ name: RUNNER, path: plugin, contributions: expect.objectContaining({ runners: [RUNNER] }) }),
     ]);
 
-    const result = await hsq({ CEZ_MOCK_NUDGE_REPLY: 'done' }, 'run', 'mock:acp-runtime-workspace', '--repo', repo);
+    const result = await hsq({ HSQ_MOCK_NUDGE_REPLY: 'done' }, 'run', 'mock:acp-runtime-workspace', '--repo', repo);
     expect(result.code, `${result.stdout}\n${result.stderr}`).toBe(0);
     expect(result.stdout).toContain(`runner: ${RUNNER}`);
     expect(result.stdout).toContain('run review');

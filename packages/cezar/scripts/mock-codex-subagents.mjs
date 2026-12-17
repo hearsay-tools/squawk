@@ -26,7 +26,7 @@ export async function replyWithBackgroundSubagents(turnText, { emit, afterParity
     emit({ method: 'thread/status/changed', params: { threadId: child.threadId, status: { type: 'active', activeFlags: [] } } });
     emit({ method: 'turn/started', params: { threadId: child.threadId, turn: { id: child.turnId, rootTurnId: parentTurn, items: [], status: 'inProgress' } } });
   }
-  const marker = turnText.includes('mock:monitoring') ? '\nCEZ:MONITORING' : turnText.includes('mock:done') ? '\nCEZ:DONE' : '';
+  const marker = turnText.includes('mock:monitoring') ? '\nHSQ:MONITORING' : turnText.includes('mock:done') ? '\nHSQ:DONE' : '';
   const parked = `SPAWNED ${count}${marker}`;
   emit({ method: 'item/completed', params: onParent({ type: 'agentMessage', id: 'bg-parent', text: parked, phase: 'final_answer' }) });
   emit({ method: 'thread/status/changed', params: { threadId: 'th_mock_1', status: { type: 'idle' } } });

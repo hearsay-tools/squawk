@@ -66,7 +66,7 @@ describe('fallback question checkpoints (hearsay-tools/squawk#4779)', { timeout:
     expect(store.transcriptFacts.transcriptFacts(f.w.id).pendingAsk?.seq).toBe(f.askSeq);
     expect(store.getRun(f.w.id)?.waits).toEqual([expect.objectContaining({ via: WAIT_VIA['no-wait'], askSeq: f.askSeq })]);
     store.persistence.flush();
-    const disk = readPersistedRuns(join(root, '.ai/cezar'));
+    const disk = readPersistedRuns(join(root, '.ai/squawk'));
     await restart(false, disk, eventCheckpoint());
     expect(eventsOf(f.w.id, 'human-ask-closed')).toEqual([expect.objectContaining({ askSeq: f.askSeq, reason: 'superseded' })]);
     const remaining = store.getRun(f.p.id)?.agentInputs?.find(input => input.id === f.requestId);

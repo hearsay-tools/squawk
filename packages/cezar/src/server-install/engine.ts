@@ -1,4 +1,3 @@
-import { commandText } from '../home/command.ts';
 import type { Home } from '../home/home.ts';
 import { loadWorkspaceConfig } from '../workspace/config.ts';
 import { disableRemoteSettings, isGranted, readRemoteSettings } from '../remote-settings.ts';
@@ -90,7 +89,7 @@ function reconcileDryRun(state: ServerState, opts: RunOptions, ui: Ui): { persis
     return { persist: false };
   }
   if (!opts.dryRun && state.dryRun) {
-    ui.info('The recorded state came from a CEZ_DRY_RUN preview — starting from a clean slate.');
+    ui.info('The recorded state came from a HSQ_DRY_RUN preview — starting from a clean slate.');
     state.steps = {};
     state.installed = false;
     state.platform = undefined;
@@ -141,7 +140,7 @@ async function withdrawRemoteSettings(ctx: InstallContext, port: number, why: st
     return;
   }
   await disableRemoteSettings(process.env, port, ctx.home);
-  ctx.ui.info(commandText(`Withdrew the remote settings grant for port ${port} (${why}). \`cez remote-settings enable --port ${port}\` grants it again.`));
+  ctx.ui.info(`Withdrew the remote settings grant for port ${port} (${why}). \`hsq remote-settings enable --port ${port}\` grants it again.`);
 }
 
 /**
@@ -157,7 +156,7 @@ async function withdrawMcpTokens(ctx: InstallContext, port: number, why: string,
     return;
   }
   if (clearMcpTokensForPort(port, ctx.home)) {
-    ctx.ui.info(commandText(`Removed MCP bearer tokens for port ${port} (${why}). \`cez mcp token create --port ${port}\` creates a new token.`));
+    ctx.ui.info(`Removed MCP bearer tokens for port ${port} (${why}). \`hsq mcp token create --port ${port}\` creates a new token.`);
   }
 }
 

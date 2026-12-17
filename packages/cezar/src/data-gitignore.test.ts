@@ -46,9 +46,8 @@ it('uses the common Git exclude in linked worktrees and leaves authored inputs c
     git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty', '-m', 'fixture');
     const linked = join(root, 'linked');
     git('worktree', 'add', '-b', 'linked', linked);
-    mkdirSync(join(linked, '.ai/cezar'), { recursive: true });
     ensureDataGitignore(linked);
-    expect(existsSync(join(linked, '.ai/squawk'))).toBe(false);
+    expect(existsSync(join(linked, '.ai/cezar'))).toBe(false);
     const exclude = readFileSync(join(root, '.git/info/exclude'), 'utf8');
     expect(exclude).toContain('/.ai/squawk/runs.db-shm');
     expect(exclude).toContain('/.ai/cezar/context.local.yaml');

@@ -50,7 +50,7 @@ describe('automations on a server with no boot project (hearsay-tools/squawk#453
   });
 
   it('boots cleanly with zero projects, returns named 409 unscoped, and serves scoped routes after adding a project', async () => {
-    const home = testHome({ CEZ_HOME: makeTempDir('hsq-auto-no-boot-home-') });
+    const home = testHome({ HSQ_HOME: makeTempDir('hsq-auto-no-boot-home-') });
     const repo = makeGitRepo('auto-proj');
     const server = startServer({
       home,

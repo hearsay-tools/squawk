@@ -1,12 +1,11 @@
 #!/usr/bin/env node
-import { productEnvEntries } from '../../../packages/cezar/src/core/product-env.ts';
 import { ensureTestInstallMarker } from '../../../scripts/test-install-marker.mjs';
 // Recapture the README gallery (hearsay-tools/cezarion#1456). See docs/screenshots/README.md.
 //
-// Two cockpits boot from this checkout's build, each with a scratch HOME and CEZ_HOME under a
-// /tmp work directory, so the live cockpit's `.ai/cezar` and the host's global skills never
+// Two cockpits boot from this checkout's build, each with a scratch HOME and HSQ_HOME under a
+// /tmp work directory, so the live cockpit's `.ai/squawk` and the host's global skills never
 // reach an image. The GitHub cell comes from a boot without dry run that runs no task and reads
-// public data through the caller's `gh` login. The other cells come from a CEZ_DRY_RUN=1 boot
+// public data through the caller's `gh` login. The other cells come from an HSQ_DRY_RUN=1 boot
 // whose agent is demo-agent.mjs. The images replace the files in `--out` only when every
 // selected cell was captured.
 import { execFileSync, spawn } from 'node:child_process';
@@ -73,7 +72,7 @@ export function ghConfigDir(env = process.env) {
 }
 
 /**
- * The environment a cockpit boots with: the caller's, without its CEZ_* and GIT_* settings,
+ * The environment a cockpit boots with: the caller's, without its HSQ_*, CEZ_* and GIT_* settings,
  * plus a scratch HOME, an empty Git config with a fixed identity, and `extra`.
  */
 export function serverEnv(base, { home, gitConfig, extra }) {
@@ -91,8 +90,8 @@ export function serverEnv(base, { home, gitConfig, extra }) {
     GIT_AUTHOR_EMAIL: 'cezarion@users.noreply.github.com',
     GIT_COMMITTER_NAME: 'Cezarion',
     GIT_COMMITTER_EMAIL: 'cezarion@users.noreply.github.com',
-    ...productEnvEntries('PROJECT_WARMUP', '0', true),
-    ...Object.assign({}, ...Object.entries(extra).map(([name, value]) => name.startsWith('CEZ_') ? productEnvEntries(name.slice(4), value, true) : { [name]: value })),
+    HSQ_PROJECT_WARMUP: '0',
+    ...extra,
   };
 }
 
@@ -132,7 +131,7 @@ export async function waitUntil(probe, what, timeoutMs, interval = 500) {
 /** A cockpit server this command started, in its own process group. */
 export class Cockpit {
   static async start({ repo, env, logFile, cli = join(REPO_ROOT, 'packages/cezar/dist/index.js') }) {
-    ensureTestInstallMarker(env.CEZ_HOME);
+    ensureTestInstallMarker(env.HSQ_HOME);
     const child = spawn(process.execPath, [cli, 'serve', '--repo', repo, '--port', '0', '--no-open'], { env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const cockpit = new Cockpit(child);
     open.add(cockpit);
@@ -358,7 +357,7 @@ async function capture(options, { browserBin, work, log }) {
   // Both boots run the demo agent as Claude: the GitHub boot runs no task, and an accidental
   // start there still spends no tokens.
   const agent = writeAgentLauncher(work);
-  const env = (extra) => serverEnv(process.env, { home, gitConfig, extra: { CEZ_HOME: join(work, 'cez-home'), CEZ_CLAUDE_BIN: agent, ...extra } });
+  const env = (extra) => serverEnv(process.env, { home, gitConfig, extra: { HSQ_HOME: join(work, 'cez-home'), HSQ_CLAUDE_BIN: agent, ...extra } });
   // Under the scratch HOME, as a developer's checkouts are; the header shows `…ome/code/cezarion`.
   const repos = createDemoRepos({ source: REPO_ROOT, root: home, env: env({}) });
   const shots = join(work, 'shots');
@@ -368,7 +367,7 @@ async function capture(options, { browserBin, work, log }) {
   const github = options.cells.filter((cell) => cell.boot === 'github');
   if (github.length) await captureBoot({ ...common, name: 'github', cells: github, env: env({ GH_CONFIG_DIR: ghConfigDir() }), prepare: async () => ({}) });
   const demo = options.cells.filter((cell) => cell.boot === 'demo');
-  if (demo.length) await captureBoot({ ...common, name: 'demo', cells: demo, env: env({ CEZ_DRY_RUN: '1' }), prepare: (cockpit) => seedDemo(cockpit, repos, log) });
+  if (demo.length) await captureBoot({ ...common, name: 'demo', cells: demo, env: env({ HSQ_DRY_RUN: '1' }), prepare: (cockpit) => seedDemo(cockpit, repos, log) });
   mkdirSync(options.out, { recursive: true });
   for (const cell of options.cells) copyFileSync(join(shots, `${cell.name}.png`), join(options.out, `${cell.name}.png`));
 }

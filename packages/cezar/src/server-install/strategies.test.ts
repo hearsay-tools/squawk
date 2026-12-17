@@ -46,7 +46,7 @@ describe('nginxVhost', () => {
 
 describe('ubuntu-vps dry-run', () => {
   let home: string;
-  const original = process.env.CEZ_HOME;
+  const original = process.env.HSQ_HOME;
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), 'cez-ubuntu-'));
     useTestHome(home ? Home.sandbox(home) : undefined);

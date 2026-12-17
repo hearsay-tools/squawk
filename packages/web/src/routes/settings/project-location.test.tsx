@@ -103,7 +103,7 @@ afterEach(() => {
 
 describe('the project folder in settings', () => {
   it('the General page names the absolute root, in full', async () => {
-    renderAt('/settings')
+    renderAt('/p/boot/settings')
     const field = await waitFor(() => {
       const el = document.querySelector('[data-slot="project-location"][data-variant="field"]')
       expect(el).not.toBeNull()
@@ -116,7 +116,7 @@ describe('the project folder in settings', () => {
   it('copies the path to the clipboard', async () => {
     const writeText = vi.fn(async () => {})
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
-    renderAt('/settings')
+    renderAt('/p/boot/settings')
     const copy = await screen.findByTitle('Copy the project folder path')
 
     fireEvent.click(copy)
@@ -125,14 +125,14 @@ describe('the project folder in settings', () => {
   })
 
   it('"Open with" lists the machine\'s apps, minus the agent CLIs', async () => {
-    renderAt('/settings')
+    renderAt('/p/boot/settings')
     // `cli:claude` is detected and offered for a task worktree, but opening the CHECKOUT in an
     // agent CLI is exactly what worktrees exist to avoid — the server 400s it too.
     expect(await openWithMenu()).toEqual(['finder', 'vscode'])
   })
 
   it('a pick opens the project folder through the server — the path never travels', async () => {
-    renderAt('/settings')
+    renderAt('/p/boot/settings')
     await openWithMenu()
 
     fireEvent.click(document.querySelector('[data-target="vscode"]')!)
@@ -146,7 +146,7 @@ describe('the project folder in settings', () => {
 
   it('hosted mode has no apps to offer, so no menu is rendered', async () => {
     serve([])
-    renderAt('/settings')
+    renderAt('/p/boot/settings')
     await waitFor(() => {
       expect(document.querySelector('[data-slot="project-location"]')).not.toBeNull()
     })

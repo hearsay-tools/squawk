@@ -4,7 +4,6 @@
  * Prints one JSON object per invocation; exit 0 ok, 2 refused, 64 invalid input.
  */
 import { parseArgs } from 'node:util';
-import { commandText } from '../../home/command.ts';
 import type { Home } from '../../home/home.ts';
 import {
   createMcpToken,
@@ -14,7 +13,7 @@ import {
 } from '../../mcp-tokens.ts';
 import { COCKPIT_PORTS } from '../../task-cli/discovery.ts';
 
-export const MCP_TOKEN_USAGE = commandText(`cez mcp token — manage per-port bearer tokens for POST /api/v1/mcp.
+export const MCP_TOKEN_USAGE = `hsq mcp token — manage per-port bearer tokens for POST /api/v1/mcp.
 One JSON object per invocation; exit 0 ok, 2 refused, 64 usage.
 
   create [--name <label>] [--port <n>] [--project <id>]
@@ -25,7 +24,7 @@ One JSON object per invocation; exit 0 ok, 2 refused, 64 usage.
                          revoke one token by id (resolving across ports when --port is omitted),
                          or revoke all tokens for --port <n> with --all.
 
-Takes effect on the next request; no restart. Run on the host as the cockpit user.`);
+Takes effect on the next request; no restart. Run on the host as the cockpit user.`;
 
 const PROBE_TIMEOUT_MS = 800; // bound: one loopback health check per port; a silent port is not a cockpit
 

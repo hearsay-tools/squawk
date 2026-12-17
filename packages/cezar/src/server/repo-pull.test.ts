@@ -32,7 +32,7 @@ describe('project checkout pull', () => {
   const active = new Set<string>();
 
   beforeEach(() => {
-    vi.stubEnv('CEZ_DRY_RUN', '0');
+    vi.stubEnv('HSQ_DRY_RUN', '0');
     dir = mkdtempSync(join(tmpdir(), 'cez-pull-'));
     root = join(dir, 'checkout');
     remote = join(dir, 'remote.git');
@@ -60,7 +60,7 @@ describe('project checkout pull', () => {
     git(source, 'push');
     remoteHead = git(source, 'rev-parse', 'HEAD');
     active.clear();
-    store = RunStore.open(join(root, '.ai/cezar'), { keepLive: true });
+    store = RunStore.open(join(root, '.ai/squawk'), { keepLive: true });
     app = createApp({ home: testHome(), repoRoot: root, store,
       manager: { isActive: (id: string) => active.has(id) } as RunManager,
       version: 'test' });
@@ -74,8 +74,8 @@ describe('project checkout pull', () => {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
   });
   function baseBranch(branch: string) {
-    mkdirSync(join(root, '.ai/cezar'), { recursive: true });
-    writeFileSync(join(root, '.ai/cezar/config.json'), JSON.stringify({ baseBranch: branch }));
+    mkdirSync(join(root, '.ai/squawk'), { recursive: true });
+    writeFileSync(join(root, '.ai/squawk/config.json'), JSON.stringify({ baseBranch: branch }));
   }
 
   it('pulls the checked-out branch with no extra confirmation when clean and idle', async () => {
@@ -345,7 +345,7 @@ describe('project checkout pull', () => {
     expect(git(root, 'rev-parse', 'HEAD')).toBe(initialHead);
   });
   it('dry-run reports success without changing the checkout or contacting its remote', async () => {
-    vi.stubEnv('CEZ_DRY_RUN', '1');
+    vi.stubEnv('HSQ_DRY_RUN', '1');
     git(root, 'branch', '--track', 'feature', 'origin/main');
     git(root, 'remote', 'set-url', 'origin', join(dir, 'unreachable'));
     const res = await post({ branch: 'feature' });

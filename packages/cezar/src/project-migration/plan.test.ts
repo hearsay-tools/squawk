@@ -8,7 +8,6 @@ import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-fac
 import { RUNS_DB_FILE, RunDatabase } from '../runs/run-database.ts';
 import { overwriteRunColumns, seedRuns } from '../runs/run-store.testkit.ts';
 import { openClaimSession, closeClaimSession } from '../runs/run-claims.ts';
-import { moveProjectWhenIdle } from './auto.ts';
 import { projectForeignTasksOffline, projectKeptRunIds } from './live.ts';
 import { gitMvCommands, gitReportedPath, handoffWorktreeLine, pathMapper, planProjectMigration, redirectedComponent, rewriteHandoffWorktreeLine } from './plan.ts';
 
@@ -120,7 +119,6 @@ describe('offline run inspection', () => {
       expect(projectKeptRunIds(root)).toEqual(new Set(['kept', 'claimed']));
       expect((await planProjectMigration(root)).blockers).toEqual([]);
       expect(parse.mock.calls.map(([text]) => text)).not.toContain(JSON.stringify(history));
-      expect(await moveProjectWhenIdle(root, { homes: [], log: vi.fn() })).toMatchObject({ status: 'blocked', reason: expect.stringContaining('task claimed') });
     } finally { closeClaimSession(owner.session); }
   });
 
@@ -139,7 +137,7 @@ describe('offline run inspection', () => {
     expect(() => projectKeptRunIds(root)).toThrow('marked live but their records cannot be read: live');
   });
 
-  it('opens one private WAL snapshot on automatic conflict; a dry run still reports evidence and rewrites', async () => {
+  it('reports evidence and rewrites from a private WAL snapshot', async () => {
     const { root, source } = repository();
     const staging = scratch();
     seedRuns(staging, [makeRunRecord({ id: 'old', archived: true })]);
@@ -153,13 +151,6 @@ describe('offline run inspection', () => {
     for (const dir of [source, join(root, '.ai/squawk')]) writeFileSync(join(dir, 'config.json'), '{}');
     mkdirSync(join(source, 'runs'));
     writeFileSync(join(source, 'runs/bad.execution.json'), '{');
-    const open = vi.spyOn(RunDatabase, 'openReadOnly');
-    const scan = vi.spyOn(RunDatabase.prototype, 'listWhere');
-    const result = await moveProjectWhenIdle(root, { homes: [], log: vi.fn() });
-    expect(result).toEqual({ status: 'blocked', reason: `${join(root, '.ai/squawk/config.json')}: ${join(source, 'config.json')} would replace an existing path` });
-    expect(open).toHaveBeenCalledTimes(1);
-    expect(open.mock.calls[0]?.[0]).not.toBe(join(source, RUNS_DB_FILE));
-    expect(scan).not.toHaveBeenCalled();
     const plan = await planProjectMigration(root);
     expect(plan.conflicts).toHaveLength(1);
     expect(plan.blockers).toEqual([expect.stringContaining('bad.execution.json')]);

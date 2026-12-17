@@ -1,4 +1,4 @@
-import { dataReadDirs, pathPresent } from '../project-paths.ts';
+import { projectLockDirectories, pathPresent } from '../project-paths.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync, linkSync, mkdirSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -94,7 +94,7 @@ export class ProjectMigrationBusyError extends Error {
 /** The live cockpit other than this process that owns `dataDir`, if any: its pid and, once it
  *  listens, its URL. Read-only: nothing is claimed. */
 export function anotherCockpitOwner(dataDir: string): { pid: number; url?: string } | undefined {
-  for (const directory of dataReadDirs(dataDir)) {
+  for (const directory of projectLockDirectories(dataDir)) {
     const owner = readOwner(join(directory, 'cockpit.lock'));
     if (owner === undefined || owner.pid === process.pid || !alive(owner)) continue;
     return { pid: owner.pid, ...(owner.url ? { url: owner.url } : {}) };
@@ -173,7 +173,7 @@ export class CockpitOwnership {
     const paths = migrationFencePaths(dataDir);
     if (!paths) throw new Error(`Not a project data directory: ${dataDir}`);
     // The directory that exists, so resuming after the move never recreates the old name.
-    const target = dataReadDirs(resolve(dataDir)).find(pathPresent) ?? dataDir;
+    const target = projectLockDirectories(resolve(dataDir)).find(pathPresent) ?? dataDir;
     if (!this.owns(target)) await this.claimProject(target, true);
     const owner: Owner = { ...newOwner(), ...(this.url ? { url: this.url } : {}) };
     if (!claim(paths.lock, owner)) throw projectAdmissionRefusal(dataDir) ?? new ProjectMigrationFencedError('migrating', paths.lock);
@@ -203,7 +203,7 @@ export class CockpitOwnership {
 
   /** A live owner under the project's other directory name; the claimed directory is not checked. */
   private checkFallbackOwner(dataDir: string): void {
-    for (const fallback of dataReadDirs(dataDir)) {
+    for (const fallback of projectLockDirectories(dataDir)) {
       if (resolve(fallback) === resolve(dataDir)) continue;
       const path = join(fallback, 'cockpit.lock');
       if (!existsSync(path)) continue;

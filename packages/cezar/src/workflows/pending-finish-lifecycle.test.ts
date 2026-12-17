@@ -495,7 +495,7 @@ describe('Pending Finish end-to-end lifecycle, blocking cards, non-merge wakes, 
     expect(stagedCursor?.digest).toBeUndefined();
     expect(stagedCursor?.commentIds).toEqual([]);
     expect(stagedCursor?.baseRefName).toBe('main');
-    const persisted = readPersistedRuns(join(root, '.ai/cezar')).find((r) => r.id === run.id);
+    const persisted = readPersistedRuns(join(root, '.ai/squawk')).find((r) => r.id === run.id);
     expect(persisted?.doneAccepted?.summary).toBe('Queued for merge');
     expect(persisted?.pendingFinish).toBeUndefined();
     // Bounded retry recovers once the transient checkpoint failure clears, without throwing into the runner callback.

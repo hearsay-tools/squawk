@@ -1,7 +1,7 @@
 import { RunnerSkillCatalog } from './core/runner-skill-catalog.ts';
 import { hostSkillCatalogAdapters } from './core/host-skill-catalog.ts';
 import { projectPaths } from './project-paths.ts';
-import { npmPackageIdentity, scopedNpxCommand } from './home/identity.ts';
+import { npxCommand } from './home/identity.ts';
 import { once } from 'node:events';
 import { createHostDiscovery } from './discovery/catalog.ts';
 import { CoreSessionController } from './core/session-controller.ts';
@@ -25,8 +25,7 @@ import { openUrl } from './open-url.ts';
 import { reconcileServeWorktrees, recoverServeProject, warnServeBind, printServeBanner, stopServe } from './serve-boot.ts';
 import { CockpitOwnership, withProjectAdmission } from './server/cockpit-ownership.ts';
 import { createSessionRunsRouter, sessionRunsDepsFromDiscovery } from './server/session-runs-mount.ts';
-import { recoverProjectMigration } from './project-migration/recovery.ts';
-import { moveProjectWhenIdle } from './project-migration/auto.ts';
+import { prepareProject } from './project-migration/auto.ts';
 import { acquireServeListener, onTerminal, ignoreHangupOffTerminal, waitForHealth } from './serve-listener.ts';
 import { installServeStop, partialServe, type ServeStop } from './serve-stop.ts';
 import { claimHostServerStart, markHostServerRunning } from './host-server-store.ts';
@@ -37,14 +36,8 @@ export interface ServeCommandOptions {
   startClaim?: string | undefined;
 }
 
-/** The new scoped package has no binary named after it, so npx needs its `hsq` binary named. */
-function restartCommand(pkgName: string): string {
-  const identity = npmPackageIdentity(pkgName);
-  return identity?.npmPackage === pkgName ? scopedNpxCommand(identity, 'latest') : `npx ${pkgName}@latest`;
-}
-
 export const defaultServeDeps = {
-  CockpitOwnership, recoverProjectMigration, moveProjectWhenIdle, acquireServeListener, WorkspaceSemaphore, notifyProjectStoreOpened, bootServeHooks,
+  CockpitOwnership, prepareProject, acquireServeListener, WorkspaceSemaphore, notifyProjectStoreOpened, bootServeHooks,
   cockpitOriginFor, RunManager, createRunner, sweepMergedBranches, CoreSessionController,
   ProviderAuthService, createHostDiscovery, WorkspaceEventBus, ProviderRuntimeAuthObserver, detectEnvironment,
   getRepoInfo, reconcileServeWorktrees, recoverServeProject, checkForUpdate, warnServeBind, startServer, once, printServeBanner, stopServe, onTerminal, ignoreHangupOffTerminal,
@@ -54,7 +47,6 @@ export const defaultServeDeps = {
 export type ServeDeps = typeof defaultServeDeps & {
   initWorkspace: (repoRoot: string | undefined, home: Home) => Promise<string | undefined>;
   openBootStore: (repoRoot: string) => RunStore;
-  readOwnName: () => string;
   readOwnVersion: () => string;
   /** The process entry's task cleanup, so session and delegation controllers can destroy workers. */
   workerCleanup: TaskCleanupFactory;
@@ -127,9 +119,7 @@ async function claimBootProject(
   if (repoRoot === undefined) return;
   // An unfinished project migration finishes before anything reads the project; the claim it
   // takes is the one boot keeps. A failure ends the boot with why.
-  await deps.recoverProjectMigration(repoRoot, { ownership, keep: true });
-  // With the release switch, an idle legacy project moves to .ai/squawk/ before anything serves it.
-  await deps.moveProjectWhenIdle(repoRoot, { ownership, homes: [home] });
+  await deps.prepareProject(repoRoot, { ownership, keep: true, homes: [home] });
   await ownership.acquire(projectPaths(repoRoot).write);
 }
 
@@ -290,12 +280,11 @@ async function bootServe(
 
   // Update discovery (#368) — fire-and-forget; the banner prints whenever the
   // registry answers and /api/v1/health reports it as `latestVersion`.
-  const pkgName = deps.readOwnName();
   const update: { latest?: string } = {};
   void deps.checkForUpdate(version).then((latest) => {
     if (!latest) return;
     update.latest = latest;
-    deps.console.log(`\n  ⬆ Squawk ${latest} is available (running ${version}) — restart with: ${restartCommand(pkgName)}\n`);
+    deps.console.log(`\n  ⬆ Squawk ${latest} is available (running ${version}) — restart with: ${npxCommand('latest')}\n`);
   });
 
   const port = preferredPort;

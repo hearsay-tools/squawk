@@ -7,7 +7,7 @@ import { Home } from './home.ts';
 import { readInstallMarker } from './install-marker.ts';
 import * as migration from './migrate.ts';
 import { migrateLegacyHome, prepareMigrationHome } from '../home-migration.ts';
-import { json, migrationFixture } from './migration.testkit.ts';
+import { json, migrationFixture, rawJson } from './migration.testkit.ts';
 import { cleanStoreRoots } from './store.testkit.ts';
 
 const restoreModes: Array<() => void> = [];
@@ -39,15 +39,23 @@ describe('a committed custom home launched with only HSQ_HOME', () => {
   });
 });
 
+it('never treats a failed marker with no recorded source as permission to import legacy data', () => {
+  const f = migrationFixture();
+  rawJson(join(f.target.config, 'install.json.failed'), { state: 'pending' });
+  expect(() => prepareMigrationHome(f.target, f.env, { legacy: f.legacy })).toThrow('hsq migrate');
+  expect(existsSync(f.target.workspaceConfig)).toBe(false);
+});
+
 describe('a first boot that cannot write a home', () => {
-  it.each(['EROFS', 'EACCES', 'EPERM'])('serves the legacy home on %s before the commit', code => {
+  it.each(['EROFS', 'EACCES', 'EPERM'])('never falls back to legacy on %s before the commit', code => {
     const f = migrationFixture();
+    expect(() => migrateLegacyHome(f.legacy, f.target, { onStep(step) { if (step === 'pending') throw errno(code); } })).toThrow(code);
     vi.spyOn(migration, 'migrateLegacyHome').mockImplementation(() => { throw errno(code); });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    expect(prepareOperatorHome(f.target, 'serve', f.env, { legacy: f.legacy })).toBe(f.legacy);
+    expect(() => prepareOperatorHome(f.target, 'serve', f.env, { legacy: f.legacy })).toThrow('@hearsay-tools/squawk@0.19.0 hsq migrate');
     expect(json(f.legacy.workspaceConfig).saved).toBe('original');
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`serving ${f.legacy.root} until both homes are writable`));
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it('serves the migrated home when only a step after the commit fails', () => {
@@ -62,20 +70,21 @@ describe('a first boot that cannot write a home', () => {
 
   it('still fails on an error that is not about write access', () => {
     const f = migrationFixture();
+    migrateLegacyHome(f.legacy, f.target);
     vi.spyOn(migration, 'migrateLegacyHome').mockImplementation(() => { throw errno('EIO'); });
     expect(() => prepareOperatorHome(f.target, 'serve', f.env, { legacy: f.legacy })).toThrow('EIO: injected');
   });
 
   // Permission bits do not stop root or Windows writers, so the real read-only case runs elsewhere only.
-  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('boots from a real read-only legacy home', () => {
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('refuses a real read-only legacy home', () => {
     const f = migrationFixture();
     chmodSync(f.legacy.root, 0o555);
     restoreModes.push(() => chmodSync(f.legacy.root, 0o755));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    expect(prepareOperatorHome(f.target, 'serve', f.env, { legacy: f.legacy })).toBe(f.legacy);
+    expect(() => prepareOperatorHome(f.target, 'serve', f.env, { legacy: f.legacy })).toThrow('@hearsay-tools/squawk@0.19.0 hsq migrate');
     expect(json(f.legacy.workspaceConfig).saved).toBe('original');
     expect(readInstallMarker(f.target.config)?.state).not.toBe('committed');
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('until both homes are writable'));
+    expect(warn).not.toHaveBeenCalled();
   });
 });

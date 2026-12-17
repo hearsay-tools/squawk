@@ -91,7 +91,7 @@ for (const role of ['root', 'worker'] as const) {
       if (role === 'root') setRunStatus(store, w.id, RUN_STATUS.queued, { finishedAt: undefined });
       // The transcripts belong to the crash checkpoint too: the cancel below closes a worker's
       // question as it stops (hearsay-tools/cezarion#2410), which a crash never writes.
-      store.persistence.flush(); const checkpoint = readPersistedRuns(join(root, '.ai/cezar')); const events = eventCheckpoint();
+      store.persistence.flush(); const checkpoint = readPersistedRuns(join(root, '.ai/squawk')); const events = eventCheckpoint();
       await until(() => manager.isActive(target.id) && store.getRun(target.id)?.steps.some(step => !!step.sessionId) === true);
       // The real wire received the answer but cannot reply until released.
       await until(() => wire.received() === 1, () => `${wire.received()} human answers reached the wire; wire processes:\n${wire.inputs()}\n${timeline(target.id)}`);

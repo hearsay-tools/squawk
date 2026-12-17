@@ -34,7 +34,7 @@ const timer = (overrides: Partial<TimerWaitEntry> = {}): Wait => makeTimerWait({
 const human = (): Wait => makeHumanWait({ id: randomUUID(), registeredAt: at });
 
 beforeEach(() => {
-  directory = join(mkdtempSync(join(tmpdir(), 'cez-outcome-')), '.ai/cezar');
+  directory = join(mkdtempSync(join(tmpdir(), 'cez-outcome-')), '.ai/squawk');
   store = openTestRunStore(directory, { keepLive: true });
   id = store.createRun({ title: 'outcomes', workflow: 'quick-task', task: 'wait', steps: [{ id: 'main', name: 'main', kind: STEP_KIND.agent }] }).id;
   store.persistence.flush();

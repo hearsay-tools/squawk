@@ -465,7 +465,7 @@ export async function seedApiState({ cockpit, repos }) {
 function findDataDir(repoRoot) {
   const squawkDir = join(repoRoot, '.ai/squawk');
   if (existsSync(join(squawkDir, 'runs.db'))) return squawkDir;
-  const cezarDir = join(repoRoot, '.ai/cezar');
+  const cezarDir = join(repoRoot, '.ai/squawk');
   if (existsSync(join(cezarDir, 'runs.db'))) return cezarDir;
   mkdirSync(squawkDir, { recursive: true });
   return squawkDir;
@@ -1002,8 +1002,8 @@ function publishSampleReports({ work, apiDataDir, cli, env }) {
     execFileSync(process.execPath, [cli, 'artifact', 'publish', srcPath], {
       env: {
         ...env,
-        ...productEnvEntries('ARTIFACTS_DIR', artifactsDir, true),
-        ...productEnvEntries('TASK_ID', RUN_IDS.review, true),
+        ...productEnvEntries('ARTIFACTS_DIR', artifactsDir),
+        ...productEnvEntries('TASK_ID', RUN_IDS.review),
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });

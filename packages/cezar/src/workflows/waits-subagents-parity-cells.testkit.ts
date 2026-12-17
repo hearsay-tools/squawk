@@ -34,7 +34,7 @@ export { SUBAGENT_CRITERIA };
 const SCENARIO: Partial<Record<string, string>> = { claude: 'mock:subagent-background', codex: 'mock:subagent-background' };
 
 function nativeWire(runner: string) {
-  process.env.CEZ_DRY_RUN = '0';
+  process.env.HSQ_DRY_RUN = '0';
   process.env[HARNESS_ADAPTERS[runner]!.binEnv] = HARNESS_ADAPTERS[runner]!.mockBin;
 }
 

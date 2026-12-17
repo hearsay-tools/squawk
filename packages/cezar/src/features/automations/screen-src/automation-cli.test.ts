@@ -130,9 +130,7 @@ describe('Copy as CLI for an addressed project', () => {
 
   it.each(drafts)('%s', (_name, draft, form) => {
     const line = cliOf(draft, address)
-    const prefix = ['CEZ', 'HSQ'].map(name =>
-      `${name}_COCKPIT_URL=${shellQuote(address.origin)} ${name}_PROJECT_ID=${shellQuote(address.projectId)}`,
-    ).join(' ')
+    const prefix = `HSQ_COCKPIT_URL=${shellQuote(address.origin)} HSQ_PROJECT_ID=${shellQuote(address.projectId)}`
     expect(line.startsWith(`${prefix} ${productCommand()} automation ${form} `)).toBe(true)
     if (form === 'create') {
       expect(line.endsWith(`--json ${shellQuote(JSON.stringify(toCreateBody(draft)))}`)).toBe(true)

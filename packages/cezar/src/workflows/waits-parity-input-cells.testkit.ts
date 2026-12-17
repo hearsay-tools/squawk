@@ -108,7 +108,7 @@ export function inputCells(runners: string[], it: typeof registerTest = register
         const wait = waitOfKind(parked.id, kind)!;
         // The only regular slot goes to a turn held open until this test releases it.
         const release = join(root, 'u8-release');
-        process.env.CEZ_MOCK_RELEASE_FILE = release;
+        process.env.HSQ_MOCK_RELEASE_FILE = release;
         // parkedOn above proves the first child already inherited its own store path.
         useSessionStore(runner, join(root, 'u8-blocker-sessions.json'));
         const blocker = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS[runner]!.scenarios['hold-gated']!, runner });
@@ -141,7 +141,7 @@ export function inputCells(runners: string[], it: typeof registerTest = register
       sessionOf(parked.id).end();
       await until(() => !manager.isActive(parked.id) && store.getRun(parked.id)?.status === 'waiting');
       const release = join(root, 'u8l-release');
-      process.env.CEZ_MOCK_RELEASE_FILE = release;
+      process.env.HSQ_MOCK_RELEASE_FILE = release;
       let task: { id: string } | undefined;
       try {
         const restoreSessionStore = useSessionStore(runner, join(root, 'u8l-blocker-sessions.json'));

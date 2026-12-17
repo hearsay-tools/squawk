@@ -56,7 +56,7 @@ describe('durable conversations', () => {
       continuationMessage: { origin: 'lifecycle', agentInputId: request.id, text: expect.stringContaining(request.text) },
       agentInputs: [{ id: request.id, conversation: { senderRunId: f.parent.id, recipientRunId: w.id } }] });
     expect(f.store.getRun(w.id)?.steps.filter(step => step.synthetic === 'continuation')).toHaveLength(1);
-    const reopened = RunStore.open(join(f.root, '.ai/cezar'), { keepLive: true });
+    const reopened = RunStore.open(join(f.root, '.ai/squawk'), { keepLive: true });
     expect(reopened.getRun(w.id)?.continuationMessage).toEqual(f.store.getRun(w.id)?.continuationMessage);
     expect(reopened.getRun(f.parent.id)?.delegation).toMatchObject({ conversation: { messages: [a.message] } }); reopened.persistence.flush();
   });
@@ -152,7 +152,7 @@ describe('durable conversations', () => {
     f.store.commitOutcome(w.id, { kind: 'opening-handled', inputId: request.id, at });
     expect(f.store.getRun(w.id)?.continuationMessage).toBeUndefined();
     expect(f.store.getRun(w.id)?.agentInputs).toEqual(inputs);
-    const reopened = RunStore.open(join(f.root, '.ai/cezar'), { keepLive: true });
+    const reopened = RunStore.open(join(f.root, '.ai/squawk'), { keepLive: true });
     expect(reopened.getRun(w.id)?.continuationMessage).toBeUndefined(); reopened.persistence.flush();
   });
   it('uses the new instruction when explicitly resuming a failed continuation', async () => {

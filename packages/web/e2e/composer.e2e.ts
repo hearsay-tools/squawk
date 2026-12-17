@@ -13,7 +13,7 @@ import { waitForStatus } from './poll'
 
 /**
  * The composer (R3 Step 2.1) end-to-end, against a LIVE dry-run session — not a replayed
- * fixture: a real `cezar` (CEZ_DRY_RUN=1) on a real tmp git repo runs a real task through the
+ * fixture: a real `cezar` (HSQ_DRY_RUN=1) on a real tmp git repo runs a real task through the
  * mock claude, whose reply makes no squawk_done call, so the run parks at `waiting` — the
  * exact state the composer exists for. What this spec proves is the full loop: type a reply
  * (with a `/` skill completion from the mock runner's list), send, and watch the
@@ -78,7 +78,7 @@ beforeEach(async () => {
   runId = created.id
   await waitForStatus(baseUrl, runId, ['waiting'])
 
-  browser.goto(`${baseUrl}/tasks/${runId}`)
+  browser.goto(`${baseUrl}/p/default/tasks/${runId}`)
   browser.waitForFunction(`document.querySelector('[data-slot="composer"] textarea') !== null && window.__cezIdle === true`)
   // When the dry-run no-wait nudge parks on a structured question card, switch the unified
   // decision surface into free-text reply mode so the live composer is open for input.
@@ -206,7 +206,7 @@ describe('the thread composer against a live waiting session', () => {
       await waitForStatus(baseUrl, runId, ['done'], { deadline })
     }
 
-    browser.goto(`${baseUrl}/tasks/${runId}`)
+    browser.goto(`${baseUrl}/p/default/tasks/${runId}`)
     // The run has a session to resume, so the composer stays live: the draft becomes the
     // prompt the reopened session starts on, and its send button IS Continue.
     browser.waitForFunction(

@@ -38,7 +38,6 @@ import {
   type TaskSummaryPage,
 } from '@open-mercato/cezar-contract/task-result';
 import { runsIndexResponseSchema } from '@open-mercato/cezar-contract/workspace-events';
-import { commandText } from '../home/command.ts';
 import { skillFlagIssue, skillTaskSteps } from '../workflows/types.ts';
 import {
   cockpitForProject,
@@ -393,7 +392,7 @@ export async function sendTaskMessage(
       id: input.id,
       delivery: 'not-delivered',
       reason: 'session closed',
-      next: commandText(`cez task send ${input.id} '…' --resume`),
+      next: `hsq task send ${input.id} '…' --resume`,
     };
   }
   const resumed = await request(cockpit, `${path}/continue`, { signal: input.signal, body: continueBody(input) });

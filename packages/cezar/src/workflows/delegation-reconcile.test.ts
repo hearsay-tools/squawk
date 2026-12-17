@@ -14,12 +14,12 @@ import {
 } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { TrackedWork } from './run/tracked-work.ts';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { setRunStatus, readPersistedRuns, seedRuns } from '../runs/run-store.testkit.ts';
+import { setRunStatus, readPersistedRuns } from '../runs/run-store.testkit.ts';
 import { historyPaths } from '../runs/history-file.ts';
 import { TranscriptFactsQueue } from '../runs/transcript-facts-queue.ts';
 import { RunStore } from '../runs/store.ts';
@@ -54,7 +54,7 @@ describe('terminal delegation checkpoint reconciliation (#661)', () => {
 
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     root = mkdtempSync(join(tmpdir(), 'cez-reconcile-'));
-    store = RunStore.open(join(root, '.ai/cezar'));
+    store = RunStore.open(join(root, '.ai/squawk'));
     a = seedSettledFamily(store, root); b = seedSettledFamily(store, root);
     openManager();
   });
@@ -84,7 +84,7 @@ describe('terminal delegation checkpoint reconciliation (#661)', () => {
 
   const reopen = () => {
     manager.dispose(); store.close();
-    store = RunStore.open(join(root, '.ai/cezar'), { keepLive: true });
+    store = RunStore.open(join(root, '.ai/squawk'), { keepLive: true });
     openManager();
     return vi.spyOn(store.transcriptFacts, 'prepareRecoveryFacts');
   };
@@ -130,7 +130,7 @@ describe('terminal delegation checkpoint reconciliation (#661)', () => {
 
   it.each(['plain', 'facts', 'damaged facts'] as const)('rechecks a verified family after losing %s', async which => {
     await verifySettled();
-    const paths = historyPaths(join(root, '.ai/cezar'), a.workerId);
+    const paths = historyPaths(join(root, '.ai/squawk'), a.workerId);
     if (which === 'damaged facts') writeFileSync(paths.facts, 'invalid');
     else rmSync(paths[which]);
     const prepare = reopen();
@@ -158,78 +158,9 @@ describe('terminal delegation checkpoint reconciliation (#661)', () => {
     }
   });
 
-  it('leaves fallback conversation families readable and unchanged during boot recovery', async () => {
-    manager.dispose(); store.close();
-    renameSync(join(root, '.ai/cezar'), join(root, '.ai/squawk'));
-    mkdirSync(join(root, '.ai/cezar'), { recursive: true }); // Keep Squawk as fallback.
-    store = RunStore.open(join(root, '.ai/cezar'), { keepLive: true });
-    openManager();
-    const writes = vi.spyOn(store, 'commitConversation');
-    const prepare = vi.spyOn(store.transcriptFacts, 'prepareRecoveryFacts');
-    const before = store.eventLog.readEvents(a.parentId);
-    await manager.recover();
-    store.persistence.flush();
-    expect(store.getRun(a.parentId)).toBeDefined();
-    expect(store.eventLog.readEvents(a.parentId)).toEqual(before);
-    expect(writes).not.toHaveBeenCalled();
-    expect(prepare.mock.calls).not.toContainEqual([a.parentId]);
-    expect(existsSync(join(root, '.ai/cezar/runs.db'))).toBe(false);
-    expect(store.claims.isFallbackRun(a.parentId)).toBe(true);
-    expect(store.claims.isFallbackRun(a.workerId)).toBe(true);
-  });
-
-  it('leaves a mixed legacy/fallback family untouched at boot until an explicit control adopts it', async () => {
-    manager.dispose();
-    setRunStatus(store, a.parentId, RUN_STATUS.running);
-    setRunStatus(store, a.workerId, RUN_STATUS.running);
-    store.close();
-    const primary = join(root, '.ai/cezar');
-    const fallback = join(root, '.ai/squawk');
-    const records = readPersistedRuns(primary);
-    const worker = records.find(run => run.id === a.workerId)!;
-    seedRuns(primary, records.filter(run => run.id !== a.workerId));
-    seedRuns(fallback, [worker]);
-    const history = join(fallback, 'runs', `${a.workerId}.ndjson`);
-    // Seed evidence through the public history layout, without opening a fallback store.
-    mkdirSync(join(fallback, 'runs'), { recursive: true });
-    writeFileSync(history, '{"seq":1,"type":"text","text":"fallback evidence"}\n');
-    const databaseBytes = readFileSync(join(fallback, RUNS_DB_FILE));
-    const historyBytes = readFileSync(history);
-    const rootRow = () => {
-      const db = new DatabaseSync(join(primary, RUNS_DB_FILE), { readOnly: true });
-      try { return db.prepare('SELECT data, revision FROM runs WHERE id = ?').get(a.parentId); } finally { db.close(); }
-    };
-    const rootBefore = rootRow();
-    store = RunStore.open(primary, { keepLive: true });
-    openManager();
-    vi.spyOn(manager, 'continueRun').mockReturnValue({ ok: false, error: 'fixture stops agent launch' });
-    expect(store.queries.listWorkersOf(a.parentId).map(run => run.id)).toContain(a.workerId);
-    await manager.recover();
-    store.persistence.flush();
-    // Automatic recovery treats the whole family as read only: both runs keep their stored status.
-    expect(store.claims.runOwnership(a.parentId)).toBe('fallback');
-    expect(store.getRun(a.parentId)?.status).toBe(RUN_STATUS.running);
-    expect(store.getRun(a.workerId)?.status).toBe(RUN_STATUS.running);
-    expect(store.queries.listRuns().map(run => run.id)).toEqual([]);
-    expect(rootRow()).toEqual(rootBefore);
-    const db = new DatabaseSync(join(primary, RUNS_DB_FILE), { readOnly: true });
-    try { expect(db.prepare('SELECT id FROM runs WHERE id = ?').get(a.workerId)).toBeUndefined(); }
-    finally { db.close(); }
-    expect(readFileSync(join(fallback, RUNS_DB_FILE))).toEqual(databaseBytes);
-    expect(readFileSync(history)).toEqual(historyBytes);
-    // An explicit control adopts the family, then the existing orphan adoption recovers it.
-    expect(store.claims.adoptFallbackFamily(a.parentId)).toBe(true);
-    expect(await manager.adoptOrphanedRun(a.parentId, { stop: true })).toBe(true);
-    store.persistence.flush();
-    expect(store.claims.isFallbackRun(a.workerId)).toBe(false);
-    expect(store.getRun(a.parentId)?.status).not.toBe(RUN_STATUS.running);
-    expect(readFileSync(join(fallback, RUNS_DB_FILE))).toEqual(databaseBytes);
-    expect(readFileSync(history)).toEqual(historyBytes);
-  });
-
   it.each(['boot', 'adopt'] as const)('%s recovery awaits cold family facts before projections', async mode => {
     manager.dispose(); store.close();
-    const dataDir = join(root, '.ai/cezar');
+    const dataDir = join(root, '.ai/squawk');
     for (const family of [a, b]) for (const id of [family.parentId, family.workerId]) {
       rmSync(historyPaths(dataDir, id).facts, { force: true });
     }
@@ -273,7 +204,7 @@ describe('terminal delegation checkpoint reconciliation (#661)', () => {
 
   it.each(['dispose', 'failure', 'ready'] as const)('holds reconciliation until readiness and releases the recovery guard on %s', async outcome => {
     manager.dispose(); store.close();
-    const dataDir = join(root, '.ai/cezar');
+    const dataDir = join(root, '.ai/squawk');
     store = RunStore.open(dataDir, { keepLive: true });
     openManager();
     let release!: () => void;
@@ -305,7 +236,7 @@ describe('terminal delegation checkpoint reconciliation (#661)', () => {
     manager.dispose();
     const generation = store.workerExecutions.commitWorkerExecutionStart(a.workerId);
     store.persistence.flush(); store.close();
-    const dataDir = join(root, '.ai/cezar');
+    const dataDir = join(root, '.ai/squawk');
     // Prior-boot proof makes exit conclusive, independent of ambient process enumeration.
     writeFileSync(join(dataDir, 'runs', `${a.workerId}.processes.json`), JSON.stringify({
       generation, controller: { pid: 2147483001, startToken: 'old-boot:100' }, processes: [],
@@ -382,7 +313,7 @@ describe('terminal delegation checkpoint reconciliation (#661)', () => {
 describe('restart repairs on a settled family without a conversation (#779)', () => {
   let root: string;
   let dataDir: string;
-  beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'cez-settled-repair-')); dataDir = join(root, '.ai/cezar'); });
+  beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'cez-settled-repair-')); dataDir = join(root, '.ai/squawk'); });
   afterEach(async () => { await drainFixtureManagers(root); rmSync(root, { recursive: true, force: true }); });
 
   /** A cancelled root with a finished worker, `leftover` written on the root's delegation. */

@@ -1,5 +1,5 @@
 import { productIdentityPlugin } from './product-identity.ts'
-import { preferredBuildEnv, e2eBuildEnabled } from './src/lib/build-env.ts'
+import { e2eBuildEnabled } from './src/lib/build-env.ts'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
@@ -11,9 +11,9 @@ const packagesDir = resolve(appDir, '..')
 
 // The cockpit server (packages/cezar/src/server/server.ts) owns /api and serves the built app.
 // `npm run dev` (scripts/dev.mjs) picks a free port and pins both processes to it via
-// CEZ_API_PORT, so a stray cockpit already sitting on 4321 (another repo, an older install)
+// HSQ_API_PORT, so a stray cockpit already sitting on 4321 (another repo, an older install)
 // can never end up behind the proxy. Standalone `npm run dev:web` keeps the 4321 default.
-const API_TARGET = `http://127.0.0.1:${preferredBuildEnv(process.env.HSQ_API_PORT, process.env.CEZ_API_PORT) ?? 4321}`
+const API_TARGET = `http://127.0.0.1:${process.env.HSQ_API_PORT ?? 4321}`
 
 // React DOM is large enough to push the otherwise route-split entry chunk over Vite's 500 kB
 // warning threshold. Keep the tightly coupled React runtime in one stable, cacheable chunk
@@ -31,7 +31,7 @@ export function e2eBuildMarker(): Plugin {
     apply: 'build' as const,
     configResolved(config) {
       // Read Vite's resolved env, the same value compiled into isCockpitE2e().
-      e2eBuild = e2eBuildEnabled(config.env.VITE_HSQ_E2E, config.env.VITE_CEZ_E2E)
+      e2eBuild = e2eBuildEnabled(config.env.VITE_HSQ_E2E)
     },
     generateBundle() {
       // hearsay-tools/cezarion#649: the e2e bootstrap reuses only a bundle carrying this proof

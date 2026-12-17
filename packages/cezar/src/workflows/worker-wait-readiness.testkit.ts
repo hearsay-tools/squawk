@@ -30,7 +30,7 @@ beforeEach(() => {
   sessions = captureSessions({ env: id => {
     const answer = join(responses, `${id}.json`);
     answers.set(id, answer);
-    return { CEZ_MOCK_CI_RESULT: answer };
+    return { HSQ_MOCK_CI_RESULT: answer };
   } });
 });
 

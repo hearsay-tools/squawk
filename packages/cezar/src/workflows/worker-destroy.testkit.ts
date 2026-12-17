@@ -33,15 +33,15 @@ export const releases: Array<() => void> = [];
 export function useWorkerDestroyFixture(): void {
   beforeEach(() => {
     scopeFixtureProcesses();
-    vi.stubEnv('CEZ_DRY_RUN', '1'); vi.stubEnv('CEZ_AUTONAME', '0');
+    vi.stubEnv('HSQ_DRY_RUN', '1'); vi.stubEnv('HSQ_AUTONAME', '0');
     // Workers ignore the no-wait nudge and reach their plain park (hearsay-tools/cezarion#1234).
-    vi.stubEnv('CEZ_MOCK_NUDGE_REPLY', 'plain');
+    vi.stubEnv('HSQ_MOCK_NUDGE_REPLY', 'plain');
     root = mkdtempSync(join(tmpdir(), 'cez-worker-destroy-'));
     execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root });
     execFileSync('git', ['config', 'gc.auto', '0'], { cwd: root });
     execFileSync('git', ['config', 'maintenance.auto', 'false'], { cwd: root });
     execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@local', 'commit', '--allow-empty', '-qm', 'base'], { cwd: root });
-    store = RunStore.open(join(root, '.ai/cezar'), { keepLive: true });
+    store = RunStore.open(join(root, '.ai/squawk'), { keepLive: true });
     manager = createFixtureManager(store, root, { home: testHome(), semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 1 } }) });
 
     parent = store.createRun({ title: 'parent', task: 'parent', workflow: 'quick-task', steps: [] });

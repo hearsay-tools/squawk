@@ -115,7 +115,7 @@ describe('RunDatabase', () => {
       upserts: [
         row('a', {
           finishedAt: '2026-10-05T01:00:00.000Z', parentRunId: 'p', live: true, clientRequestId: 'req-1', groupId: 'g',
-          worktreePath: '/repo/.ai/cezar/worktrees/a', branch: 'cez/a', baseBranch: 'main',
+          worktreePath: '/repo/.ai/squawk/worktrees/a', branch: 'cez/a', baseBranch: 'main',
         }),
         row('bb', { archived: true, status: RUN_STATUS.failed }),
       ],
@@ -132,7 +132,7 @@ describe('RunDatabase', () => {
       parentRunId: 'p',
       clientRequestId: 'req-1',
       groupId: 'g',
-      worktreePath: '/repo/.ai/cezar/worktrees/a',
+      worktreePath: '/repo/.ai/squawk/worktrees/a',
       branch: 'cez/a',
       baseBranch: 'main',
       revision: 1,

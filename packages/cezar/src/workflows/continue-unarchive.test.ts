@@ -19,7 +19,7 @@ const roots: string[] = [];
 const stores: RunStore[] = [];
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'cez-unarchive-')); roots.push(root);
-  const store = RunStore.open(join(root, '.ai/cezar')); stores.push(store);
+  const store = RunStore.open(join(root, '.ai/squawk')); stores.push(store);
   const manager = acceptanceOver(store, root);
   return { store, manager };
 }

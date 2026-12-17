@@ -51,7 +51,6 @@ describe('webhooks server hook lifecycle', () => {
     useTestHome(Home.sandbox(homeDir));
     clearProjectProbeCache();
     vi.stubEnv('HSQ_DRY_RUN', '0');
-    vi.stubEnv('CEZ_DRY_RUN', '0');
     store = RunStore.open(projectPaths(repoRoot).write);
     projectId = (await registerProject(repoRoot, undefined, testHome())).id;
     await mergeWriteWorkspaceConfig((config) => {
@@ -132,9 +131,7 @@ describe('bundled webhooks feature present vs absent', () => {
     repoRoot = join(root, 'repo');
     mkdirSync(projectPaths(repoRoot).write, { recursive: true });
     vi.stubEnv('HSQ_DRY_RUN', '1');
-    vi.stubEnv('CEZ_DRY_RUN', '1');
     vi.stubEnv('HSQ_REMOTE', '');
-    vi.stubEnv('CEZ_REMOTE', '');
   });
 
   afterEach(() => {

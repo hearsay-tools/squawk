@@ -4,7 +4,7 @@
 import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 
-const ENV = 'CEZ_MOCK_FAILURE_CONTROL';
+const ENV = 'HSQ_MOCK_FAILURE_CONTROL';
 const GATED_PROMPTS = ['mock:auth-error', 'mock:provider-error', 'CI wait observation '];
 const FAILURES = ['provider', 'usage-limit', 'unread'];
 
@@ -33,7 +33,7 @@ export function createFailureControl(root, options) {
  * through to a successful native turn. Absence is handled by each mock before
  * importing, so its ordinary scheduling stays unchanged. */
 export function readFailureControl(supportedFailures = ['provider']) {
-  const path = process.env.CEZ_MOCK_FAILURE_CONTROL;
+  const path = process.env.HSQ_MOCK_FAILURE_CONTROL;
   let config;
   try {
     if (!path || !isAbsolute(path)) throw new Error('expected an absolute control path');

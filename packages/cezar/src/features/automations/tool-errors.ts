@@ -2,7 +2,7 @@ import type { ScheduledTaskRefusalCode } from '@hearsay-tools/squawk/plugin/cont
 import type { z } from '@hearsay-tools/squawk/plugin';
 // hearsay-tools/cezarion#1465: `squawk_schedule_task` and `squawk_scheduled_tasks` refusals.
 const scheduleMessages: Record<Extract<ScheduledTaskRefusalCode, 'automations_off' | 'unavailable'>, string> = {
-  automations_off: `Automations are off in this cockpit (CEZ_AUTOMATIONS=0), so Squawk cannot schedule a task. Tell the user.`,
+  automations_off: `Automations are off in this cockpit (HSQ_AUTOMATIONS=0), so Squawk cannot schedule a task. Tell the user.`,
   unavailable: `Squawk could not reach its scheduler for this session. Tell the user; scheduling needs a running cockpit.`,
 };
 export function scheduleRefusal(code: ScheduledTaskRefusalCode, message?: string): { ok: false; code: ScheduledTaskRefusalCode; message: string } {

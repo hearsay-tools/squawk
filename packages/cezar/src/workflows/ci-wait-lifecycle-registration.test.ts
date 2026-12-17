@@ -38,7 +38,7 @@ describe('CI wait registration', { timeout: 30_000 }, () => {
     await until(wire.initialReceived);
     const receipt = await register(run.id);
     expect(receipt.phase).toBe('open');
-    const persisted = readPersistedRuns(join(root, '.ai/cezar')) as Array<{ id: string; waits?: Wait[] }>;
+    const persisted = readPersistedRuns(join(root, '.ai/squawk')) as Array<{ id: string; waits?: Wait[] }>;
     expect(persisted.find(row => row.id === run.id)?.waits?.find(entry => entry.kind === 'pr')?.id).toBe(receipt.id);
     writeFileSync(gate, 'end');
     await until(() => parked(run.id));

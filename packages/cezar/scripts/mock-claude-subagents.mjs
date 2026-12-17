@@ -7,7 +7,7 @@
 // - `subagent-status=completed|failed|stopped`: each notification's status (default completed);
 // - `subagent-duplicate`: send each notification twice;
 // - `subagent-resume`: after the notifications, run an unprompted parent turn (system/init,
-//   parent text, result) with no stdin line; `subagent-resume-done` ends that turn with CEZ:DONE.
+//   parent text, result) with no stdin line; `subagent-resume-done` ends that turn with HSQ:DONE.
 // - `mock:monitoring` / `mock:done`: the parking turn's text ends with that marker.
 // The parking turn returns at once, so stdin lines written while the children run are answered.
 export async function replyWithBackgroundSubagents(userText, { emit, afterParityPark }) {
@@ -28,7 +28,7 @@ export async function replyWithBackgroundSubagents(userText, { emit, afterParity
       text: `Async agent launched successfully.\nagentId: ${taskId}\nThe agent is working in the background. You will be notified automatically when it completes.` }] }] },
       tool_use_result: { isAsync: true, status: 'async_launched', agentId: taskId, description, outputFile: `/tmp/tasks/${taskId}.output`, canReadOutputFile: true } });
   }
-  const marker = userText.includes('mock:monitoring') ? '\n\nCEZ:MONITORING' : userText.includes('mock:done') ? '\n\nCEZ:DONE' : '';
+  const marker = userText.includes('mock:monitoring') ? '\n\nHSQ:MONITORING' : userText.includes('mock:done') ? '\n\nHSQ:DONE' : '';
   const parked = `Started ${count === 1 ? 'a background agent' : `${count} background agents`}; I will continue when ${count === 1 ? 'it reports' : 'they report'}.${marker}`;
   emit({ type: 'assistant', ...parent, message: { role: 'assistant', content: [{ type: 'text', text: parked }] } });
   emit({ type: 'result', subtype: 'success', is_error: false, result: parked, usage: { input_tokens: 10, output_tokens: 5 } });
@@ -43,7 +43,7 @@ export async function replyWithBackgroundSubagents(userText, { emit, afterParity
       if (userText.includes('subagent-duplicate')) emit(notification);
     }
     if (!userText.includes('subagent-resume')) return;
-    const resumed = `The background ${count === 1 ? 'agent' : 'agents'} reported ${status}.${userText.includes('subagent-resume-done') ? '\n\nCEZ:DONE' : ''}`;
+    const resumed = `The background ${count === 1 ? 'agent' : 'agents'} reported ${status}.${userText.includes('subagent-resume-done') ? '\n\nHSQ:DONE' : ''}`;
     emit({ type: 'system', subtype: 'init' });
     emit({ type: 'assistant', ...parent, message: { role: 'assistant', content: [{ type: 'text', text: resumed }] } });
     emit({ type: 'result', subtype: 'success', is_error: false, result: resumed, usage: { input_tokens: 10, output_tokens: 5 } });

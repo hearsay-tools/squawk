@@ -41,7 +41,7 @@ const steers = [];
 let mcpTurns = 0;
 let pendingAsk;
 const recordedArgs = process.argv.slice(2);
-if (process.env.CEZ_MOCK_ARGS_FILE) appendFileSync(process.env.CEZ_MOCK_ARGS_FILE, `${JSON.stringify(recordedArgs)}\n`);
+if (process.env.HSQ_MOCK_ARGS_FILE) appendFileSync(process.env.HSQ_MOCK_ARGS_FILE, `${JSON.stringify(recordedArgs)}\n`);
 let serverId = 0;
 const pending = new Map();
 const update = value => write({ method: 'session/update', params: { sessionId, update: value } });
@@ -323,7 +323,7 @@ async function runPrompt(text, turn) {
     return;
   }
   if (scheduleWakeup(text)) return;
-  if (process.env.CEZ_MOCK_PERMISSION_PROBE === '1') await policyProbe();
+  if (process.env.HSQ_MOCK_PERMISSION_PROBE === '1') await policyProbe();
   if (text.includes('mock:acp-extended-updates')) extendedUpdates();
   if (/mock:(?:ask-native|ask-bad)/.test(text)) return askQuestion(text);
   // A resumed process holds no open question: the answer arrives as the opening prompt (or card barrier wake).
@@ -332,7 +332,7 @@ async function runPrompt(text, turn) {
   }
   if (/mock:(?:acp-permission|acp-ask|approval|permission-default)/.test(text)) return permissionPrompt(text, turn);
   if (text.startsWith('/probe-')) { content('agent_message_chunk', `${SKILL_TOKEN} ${text}`); return; }
-  if (process.env.CEZ_MOCK_CI_PR) await probeCiTool('acp', sessionParams);
+  if (process.env.HSQ_MOCK_CI_PR) await probeCiTool('acp', sessionParams);
   const scenario = scenarioFor(text, context);
   const wire = encoder(turn);
   if (scenario) {
@@ -557,8 +557,8 @@ function setConfig(frame) {
 }
 
 async function handle(frame) {
-  if (process.env.CEZ_MOCK_STDIN_FILE) appendFileSync(process.env.CEZ_MOCK_STDIN_FILE, `${recorded(frame)}\n`);
-  if (process.env.CEZ_MOCK_ARGS_FILE) appendFileSync(process.env.CEZ_MOCK_ARGS_FILE, `${recorded(frame)}\n`);
+  if (process.env.HSQ_MOCK_STDIN_FILE) appendFileSync(process.env.HSQ_MOCK_STDIN_FILE, `${recorded(frame)}\n`);
+  if (process.env.HSQ_MOCK_ARGS_FILE) appendFileSync(process.env.HSQ_MOCK_ARGS_FILE, `${recorded(frame)}\n`);
   if (['session/new', 'session/resume', 'session/load'].includes(frame.method)) {
     antigravity = Boolean(frame.params._meta?.antigravity) || process.argv.includes('acp');
   }

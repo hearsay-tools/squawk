@@ -1,4 +1,4 @@
-/** The shipped identity. Its unscoped alias package makes `npx cezarion` work. */
+/** Historical identity for native build tooling and source workspace names. */
 export type LegacyProductIdentity = {
   rebrand: false;
   displayName: 'Cezarion';
@@ -25,7 +25,7 @@ export type RebrandProductIdentity = {
 /** Shared product names for the CLI and the browser. */
 export type ProductIdentity = LegacyProductIdentity | RebrandProductIdentity;
 
-/** The new identity by default; `false` names the old one, which compatibility packages still carry. */
+/** The new identity by default; `false` names the old one, for native builds only. */
 export function productIdentity(rebrand?: true): RebrandProductIdentity;
 export function productIdentity(rebrand: false): LegacyProductIdentity;
 export function productIdentity(rebrand: boolean): ProductIdentity;
@@ -51,19 +51,13 @@ export function npxCommand(version?: string): string {
   return scopedNpxCommand(productIdentity(), version);
 }
 
-/** Additive binary names. Package aliases have separate ownership rules. */
-export const BINARY_NAMES = ['cezarion', 'cez', 'hsq'] as const;
+/** The command and package accepted by current launchers. */
+export const BINARY_NAMES = [productIdentity().command] as const;
 export type BinaryName = typeof BINARY_NAMES[number];
-
-/** Accepted launch identities during the package deprecation window. */
-export const NPM_LAUNCH_PACKAGES = [
-  productIdentity(false).npmPackage, productIdentity(false).npmAlias, productIdentity(true).npmPackage,
-] as const;
-
+export const NPM_LAUNCH_PACKAGES = [productIdentity().npmPackage] as const;
 export type NpmLaunchPackage = typeof NPM_LAUNCH_PACKAGES[number];
 
-/** The scoped runtime belonging to an installed scoped package or the old alias. */
-export function npmPackageIdentity(name: string): ProductIdentity | undefined {
-  return [productIdentity(false), productIdentity(true)]
-    .find(identity => name === identity.npmPackage || (identity.npmAlias !== null && name === identity.npmAlias));
+export function npmPackageIdentity(name: string): RebrandProductIdentity | undefined {
+  const identity = productIdentity();
+  return name === identity.npmPackage ? identity : undefined;
 }

@@ -28,10 +28,9 @@ export function reportReferences(text: string, context: TaskFileContextValue): R
     if (!href) continue
     const target = new URL(href, 'https://cockpit.invalid')
     const match = /^\/p\/([^/]+)\/tasks\/([^/]+)\/report$/.exec(target.pathname)
-    const flat = /^\/tasks\/([^/]+)\/report$/.exec(target.pathname)
     const artifactId = target.searchParams.get('artifact')
-    if (!artifactId || (match ? decodeURIComponent(match[1]!) !== context.projectId : !flat)) continue
-    const runId = decodeURIComponent(match ? match[2]! : flat![1]!)
+    if (!artifactId || !match || decodeURIComponent(match[1]!) !== context.projectId) continue
+    const runId = decodeURIComponent(match[2]!)
     const key = `${runId}:${artifactId}`
     if (!references.has(key)) references.set(key, { runId, artifactId, label: link.label, href })
   }

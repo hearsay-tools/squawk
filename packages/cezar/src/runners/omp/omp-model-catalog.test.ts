@@ -202,10 +202,10 @@ describe('parseOmpModels', () => {
 });
 
 describe('discoverOmpModels', () => {
-  const saved = { dry: process.env.CEZ_DRY_RUN, bin: process.env.CEZ_OMP_BIN };
+  const saved = { dry: process.env.HSQ_DRY_RUN, bin: process.env.HSQ_OMP_BIN };
   afterEach(() => {
     vi.useRealTimers();
-    for (const [key, value] of [['CEZ_DRY_RUN', saved.dry], ['CEZ_OMP_BIN', saved.bin]] as const) {
+    for (const [key, value] of [['HSQ_DRY_RUN', saved.dry], ['HSQ_OMP_BIN', saved.bin]] as const) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
@@ -277,16 +277,16 @@ describe('discoverOmpModels', () => {
     await expect(promise).resolves.toHaveLength(1_500);
   });
 
-  it('returns [] under CEZ_DRY_RUN=1 without spawning', async () => {
-    process.env.CEZ_DRY_RUN = '1';
-    delete process.env.CEZ_OMP_BIN;
+  it('returns [] under HSQ_DRY_RUN=1 without spawning', async () => {
+    process.env.HSQ_DRY_RUN = '1';
+    delete process.env.HSQ_OMP_BIN;
     const spawn = vi.fn();
     await expect(discoverOmpModels({ cwd: '/repo', spawn })).resolves.toEqual([]);
     expect(spawn).not.toHaveBeenCalled();
   });
 
-  it('still discovers under CEZ_DRY_RUN=1 when a binary is named explicitly', async () => {
-    process.env.CEZ_DRY_RUN = '1';
+  it('still discovers under HSQ_DRY_RUN=1 when a binary is named explicitly', async () => {
+    process.env.HSQ_DRY_RUN = '1';
     const { promise } = discover((fake) => {
       fake.say(RECORDED);
       fake.close(0);
@@ -296,17 +296,17 @@ describe('discoverOmpModels', () => {
 });
 
 describe('resolveOmpExecutable', () => {
-  const saved = process.env.CEZ_OMP_BIN;
+  const saved = process.env.HSQ_OMP_BIN;
   afterEach(() => {
-    if (saved === undefined) delete process.env.CEZ_OMP_BIN;
-    else process.env.CEZ_OMP_BIN = saved;
+    if (saved === undefined) delete process.env.HSQ_OMP_BIN;
+    else process.env.HSQ_OMP_BIN = saved;
   });
 
-  it('prefers the argument, then CEZ_OMP_BIN, then omp on PATH', () => {
-    process.env.CEZ_OMP_BIN = '/opt/omp';
+  it('prefers the argument, then HSQ_OMP_BIN, then omp on PATH', () => {
+    process.env.HSQ_OMP_BIN = '/opt/omp';
     expect(resolveOmpExecutable('/x/omp')).toBe('/x/omp');
     expect(resolveOmpExecutable()).toBe('/opt/omp');
-    delete process.env.CEZ_OMP_BIN;
+    delete process.env.HSQ_OMP_BIN;
     expect(resolveOmpExecutable()).toBe('omp');
   });
 });

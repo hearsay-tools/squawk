@@ -1,4 +1,3 @@
-import { commandText } from '../../home/command.ts';
 import type { AgentInput, ConversationMessage, ConversationSendRequest, RequestOutcome } from '@hearsay-tools/squawk/plugin/contract';
 import type { ConversationLedger } from '../../runs/ports.ts';
 import { acceptedRequest } from '../../runs/conversation-ledger.ts';
@@ -29,7 +28,7 @@ export function assertReplyDirection(ledger: ConversationLedger, rootId: string,
   if (request.kind !== 'reply' || !request.requestId) return;
   const original = acceptedRequest(ledger.findMessage(rootId, request.requestId));
   if (original && original.senderRunId === sender.id && original.recipientRunId === recipient.id) throw new DelegationPolicyError('incompatible_state',
-    commandText(`Cannot reply to your own request. Use cez message follow-up ${recipient.id} "<text>" --id <new-message-UUID> --request-id ${original.id}; for a new request, use cez message request ${recipient.id} "<text>" --id <new-message-UUID>.`));
+    `Cannot reply to your own request. Use hsq message follow-up ${recipient.id} "<text>" --id <new-message-UUID> --request-id ${original.id}; for a new request, use hsq message request ${recipient.id} "<text>" --id <new-message-UUID>.`);
 }
 function recipientNeedsResume(pair: ConversationPair, request: ConversationSendRequest): { closed: boolean; resumable: boolean } {
   const { recipient, relationship } = pair;

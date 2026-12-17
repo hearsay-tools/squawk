@@ -36,15 +36,16 @@ test('the repository inputs file is valid and pins an agent-browser release', ()
 test('the digest is of the bytes, so any edit to the inputs changes it', () => {
   const root = checkout(valid);
   const before = readTestEnvInputs(root).sha256;
-  writeFileSync(join(root, TEST_ENV_INPUTS), JSON.stringify({ ...valid, server: { env: ['CEZ_X=1'] } }));
+  writeFileSync(join(root, TEST_ENV_INPUTS), JSON.stringify({ ...valid, server: { env: ['HSQ_X=1'] } }));
   assert.notEqual(readTestEnvInputs(root).sha256, before);
 });
 
 for (const [name, inputs, message] of [
   ['an unknown version', { ...valid, version: 2 }, /version must be 1/],
-  ['a pinned server variable', { ...valid, server: { env: ['CEZ_HOME=/elsewhere'] } }, /CEZ_DRY_RUN and CEZ_HOME are pinned/],
-  ['a non-CEZ variable', { ...valid, server: { env: ['PATH=/x'] } }, /is not CEZ_NAME=value/],
-  ['a value with whitespace', { ...valid, server: { env: ['CEZ_X=a b'] } }, /is not CEZ_NAME=value/],
+  ['a pinned server variable', { ...valid, server: { env: ['HSQ_HOME=/elsewhere'] } }, /HSQ_DRY_RUN and HSQ_HOME are pinned/],
+  ['a legacy variable', { ...valid, server: { env: ['CEZ_X=1'] } }, /is not HSQ_NAME=value/],
+  ['a non-HSQ variable', { ...valid, server: { env: ['PATH=/x'] } }, /is not HSQ_NAME=value/],
+  ['a value with whitespace', { ...valid, server: { env: ['HSQ_X=a b'] } }, /is not HSQ_NAME=value/],
   ['a floating browser release', { ...valid, browser: { agentBrowserVersion: 'latest' } }, /must be a release version/],
   ['invalid JSON', '{', /test-env\.inputs\.json: /],
 ]) {
@@ -80,10 +81,10 @@ test('agent-browser --version output yields its release, or nothing', () => {
 });
 
 test('the CLI describes the inputs for test-env-up.sh and refuses a malformed file', () => {
-  const root = checkout({ ...valid, server: { env: ['CEZ_X=1'] } });
+  const root = checkout({ ...valid, server: { env: ['HSQ_X=1'] } });
   const described = spawnSync(process.execPath, [module, 'describe', root], { encoding: 'utf8' });
   assert.equal(described.status, 0, described.stderr);
-  assert.deepEqual(JSON.parse(described.stdout), { sha256: readTestEnvInputs(root).sha256, agentBrowserVersion: '1.2.3', serverEnv: ['CEZ_X=1'] });
+  assert.deepEqual(JSON.parse(described.stdout), { sha256: readTestEnvInputs(root).sha256, agentBrowserVersion: '1.2.3', serverEnv: ['HSQ_X=1'] });
   const version = spawnSync(process.execPath, [module, 'version-of'], { encoding: 'utf8', input: 'agent-browser 0.39.4\n' });
   assert.equal(version.stdout, '0.39.4');
   const bad = spawnSync(process.execPath, [module, 'describe', checkout('{')], { encoding: 'utf8' });

@@ -14,7 +14,7 @@ import { registeredRunners, isRegisteredRunner, runnerDefinition } from './runne
  *    markers were written alongside the golden fixtures. The adapter maps a
  *    shared name onto whatever a backend already calls it, so the matrix
  *    renames nothing and churns no passing runner test.
- *  - **the transport is an explicit `CEZ_*_BIN`, never `CEZ_DRY_RUN`.** A row's
+ *  - **the transport is an explicit `HSQ_*_BIN`, never `HSQ_DRY_RUN`.** A row's
  *    transport is then visible in the adapter instead of implied by a global,
  *    and a backend with no dry-run short-circuit is driven the same way as one
  *    that has it.
@@ -58,11 +58,11 @@ const HERE = dirname(fileURLToPath(import.meta.url));
  * | `provider-credit` | a spent credit balance in its native error shape; the run holds |
  * | `approval` | a native permission request Squawk routes to the cockpit; no turn end until it is answered |
  * | `permission-default` | a native built-in default permission ask Squawk answers itself, then call `squawk_done` (#1266) |
- * | `approval-resolved` | the `approval` request, which the backend settles itself once `CEZ_MOCK_RELEASE_FILE` exists, then `squawk_done` |
- * | `approval-turn-end` | the `approval` request, still pending when the turn ends after `squawk_done` once `CEZ_MOCK_RELEASE_FILE` exists |
+ * | `approval-resolved` | the `approval` request, which the backend settles itself once `HSQ_MOCK_RELEASE_FILE` exists, then `squawk_done` |
+ * | `approval-turn-end` | the `approval` request, still pending when the turn ends after `squawk_done` once `HSQ_MOCK_RELEASE_FILE` exists |
  * | `approval-reply-fails` | the `approval` request, whose first answer the backend refuses to accept; a later answer ends the turn |
  * | `approval-malformed` | a malformed native permission request; the backend calls `squawk_done` and ends the turn once it is refused |
- * | `permission-classify` | a request the backend settles while Squawk reads its config, then a marker request (`CEZ_MOCK_RELEASE_FILE` gates) |
+ * | `permission-classify` | a request the backend settles while Squawk reads its config, then a marker request (`HSQ_MOCK_RELEASE_FILE` gates) |
  * | `permission-late` | the turn ends after `squawk_done`, then a native permission request from a run the server started; its answer resumes that run, which calls `squawk_done` |
  * | `ask` | an ask — native where the wire has one (Codex, OpenCode), a `squawk_ask` call (`mock:cezar-ask`) otherwise |
  * | `ask-resume` | accept one human answer, then call `squawk_done` without another prompt (`mock:resume-cezar-done`) |
@@ -708,7 +708,7 @@ export interface DriveSeamOptions {
  *
  * The bin env var is set and restored around the call the same way
  * `pi-runner.test.ts` and `workflows/run.test.ts` already do it, and
- * `CEZ_DRY_RUN` is cleared so the mock named by the adapter is the only
+ * `HSQ_DRY_RUN` is cleared so the mock named by the adapter is the only
  * transport in play.
  */
 /** Declared resume session id for mocks that require a fixed native id, or the fallback when unset. */
@@ -726,9 +726,9 @@ export async function driveSeam(
   const started = Date.now();
   const adapter = HARNESS_ADAPTERS[backend]!;
   const savedBin = process.env[adapter.binEnv]!;
-  const savedDry = process.env.CEZ_DRY_RUN;
+  const savedDry = process.env.HSQ_DRY_RUN;
   process.env[adapter.binEnv]! = adapter.mockBin;
-  delete process.env.CEZ_DRY_RUN;
+  delete process.env.HSQ_DRY_RUN;
   const cwd = mkdtempSync(join(tmpdir(), `cez-parity-${backend}-`));
   // A failed spawn has no native wire. Exercise the real OS boundary through
   // the adapter's binary setting, leaving runtime scenarios on their own mocks.
@@ -750,7 +750,7 @@ export async function driveSeam(
         sessionId: PINNED_SESSION_ID,
         // The claude mock writes to these when set; empty keeps a row from
         // touching a handoff file it does not own.
-        env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: '',
+        env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '',
           // The variables the mock reads for a scenario no prompt can drive (`mock.scenarioEnv`).
           ...Object.fromEntries(Object.entries(adapter.scenarioEnv?.[scenario] ?? {}).map(([name, value]) => [name, value.replaceAll('{cwd}', cwd)])),
         },
@@ -776,7 +776,7 @@ export async function driveSeam(
     session?.interrupt();
     if (savedBin === undefined) delete process.env[adapter.binEnv];
     else process.env[adapter.binEnv]! = savedBin;
-    if (savedDry !== undefined) process.env.CEZ_DRY_RUN = savedDry;
+    if (savedDry !== undefined) process.env.HSQ_DRY_RUN = savedDry;
     rmSync(cwd, { force: true, recursive: true });
   }
 }

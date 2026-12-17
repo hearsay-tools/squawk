@@ -1,5 +1,4 @@
 import { BINARY_NAMES, productIdentity, scopedNpxCommand, type BinaryName } from '../home/identity.ts';
-import { shellQuote as quoteShellWord } from '../core/shell-env.ts';
 import type { Home } from '../home/home.ts';
 /**
  * The launchers in `<bin>/` and the one-line PATH hook that made `cezar` a command, as
@@ -21,45 +20,37 @@ const PATH_MARKER = '# cezar managed install';
 const shellQuote = (value: string) => "'" + value.replaceAll("'", "'\"'\"'") + "'";
 
 export function posixLauncher(env: NodeJS.ProcessEnv, home: Home, name?: BinaryName): string {
-  // `CEZ_HOME` is honoured at run time too, so a launcher written under the default home keeps
-  // working when the user later sets it — the launcher recomputes, it does not bake the path in.
-  const homeExpr = home.layout === 'split' ? shellQuote(home.data)
-    : home.rootOverride ? shellQuote(home.rootOverride) : '"${CEZ_HOME:-$HOME/.cezar}"';
+  const homeExpr = shellQuote(home.data);
   const identity = productIdentity();
-  const packageName = '$CEZ_PACKAGE';
-  const packageChoice = `CEZ_PACKAGE=${shellQuote(identity.npmPackage)}
-if [ ! -f "$CEZ_VERSIONS/${CURRENT_LINK}/node_modules/$CEZ_PACKAGE/dist/index.js" ]; then CEZ_PACKAGE=${shellQuote(PACKAGE_NAME)}; fi
+  const packageName = '$HSQ_PACKAGE';
+  const packageChoice = `HSQ_PACKAGE=${shellQuote(identity.npmPackage)}
+if [ ! -f "$HSQ_VERSIONS/${CURRENT_LINK}/node_modules/$HSQ_PACKAGE/dist/index.js" ]; then HSQ_PACKAGE=${shellQuote(PACKAGE_NAME)}; fi
 `;
-  const useTarget = `[ ! -f "$CEZ_VERSIONS/$2/node_modules/${identity.npmPackage}/dist/index.js" ] && `;
-  const useNotice = name ? `  NOTICE_ENTRY="$CEZ_VERSIONS/${CURRENT_LINK}/node_modules/${packageName}/dist/use-command-notice.js"
-  if [ -f "$NOTICE_ENTRY" ] && command -v node >/dev/null 2>&1; then
-    node "$NOTICE_ENTRY" ${quoteShellWord(name)}
-  fi
-` : '';
-  const namedEntry = name ? `NAMED_ENTRY="$CEZ_VERSIONS/${CURRENT_LINK}/node_modules/${packageName}/dist/${name}.js"\nif [ -f "$NAMED_ENTRY" ]; then ENTRY="$NAMED_ENTRY"; fi\n` : '';
+  const useTarget = `[ ! -f "$HSQ_VERSIONS/$2/node_modules/${identity.npmPackage}/dist/index.js" ] && `;
+  const namedEntry = name ? `NAMED_ENTRY="$HSQ_VERSIONS/${CURRENT_LINK}/node_modules/${packageName}/dist/${name}.js"\nif [ -f "$NAMED_ENTRY" ]; then ENTRY="$NAMED_ENTRY"; fi\n` : '';
   return `#!/bin/sh
 # ${identity.command} managed install — do not edit; \`${identity.command} install\` regenerates this file.
-CEZ_MANAGED_HOME=${homeExpr}
-CEZ_VERSIONS="$CEZ_MANAGED_HOME/versions"
-${packageChoice}ENTRY="$CEZ_VERSIONS/${CURRENT_LINK}/node_modules/${packageName}/dist/index.js"
+HSQ_MANAGED_HOME=${homeExpr}
+HSQ_VERSIONS="$HSQ_MANAGED_HOME/versions"
+${packageChoice}ENTRY="$HSQ_VERSIONS/${CURRENT_LINK}/node_modules/${packageName}/dist/index.js"
 
 # \`${identity.command} use <id>\` flips the active version without starting cezar — works even when the
 # active version has no idea what a managed install is.
 if [ "$1" = "use" ] && [ -n "$2" ]; then
-${useNotice}  if ${useTarget}[ ! -f "$CEZ_VERSIONS/$2/node_modules/${PACKAGE_NAME}/dist/index.js" ]; then
-    echo "cezar: version '$2' is not installed under $CEZ_VERSIONS" >&2
+  if ${useTarget}[ ! -f "$HSQ_VERSIONS/$2/node_modules/${PACKAGE_NAME}/dist/index.js" ]; then
+    echo "cezar: version '$2' is not installed under $HSQ_VERSIONS" >&2
     echo "installed:" >&2
-    ls -1 "$CEZ_VERSIONS" 2>/dev/null | grep -v '^${CURRENT_LINK}$' | grep -v '^\\.' | sed 's/^/  /' >&2
+    ls -1 "$HSQ_VERSIONS" 2>/dev/null | grep -v '^${CURRENT_LINK}$' | grep -v '^\\.' | sed 's/^/  /' >&2
     exit 1
   fi
   # \`ln -sfn\` replaces the link itself; a \`mv\` onto a symlink-to-directory would move INTO it.
-  ln -sfn "$2" "$CEZ_VERSIONS/${CURRENT_LINK}" || exit 1
+  ln -sfn "$2" "$HSQ_VERSIONS/${CURRENT_LINK}" || exit 1
   echo "cezar: now using $2"
   exit 0
 fi
 
 if [ ! -f "$ENTRY" ]; then
-  echo "cezar: no active version under $CEZ_VERSIONS — run: ${scopedNpxCommand(identity)} install" >&2
+  echo "cezar: no active version under $HSQ_VERSIONS — run: ${scopedNpxCommand(identity)} install" >&2
   exit 1
 fi
 if ! command -v node >/dev/null 2>&1; then
@@ -75,10 +66,10 @@ export function windowsLauncher(env: NodeJS.ProcessEnv, home: Home, name?: Binar
   const root = path(home.data, 'versions', CURRENT_LINK, 'node_modules');
   const legacy = path(root, ...PACKAGE_NAME.split('/'), 'dist', 'index.js').replaceAll('%', '%%');
   const active = path(root, ...productIdentity().npmPackage.split('/'), 'dist', 'index.js').replaceAll('%', '%%');
-  const entry = '%CEZ_ENTRY%';
-  const header = `@echo off\r\nrem # ${productIdentity().command} managed install\r\nset "CEZ_ENTRY=${active}"\r\nif not exist "%CEZ_ENTRY%" set "CEZ_ENTRY=${legacy}"\r\n`;
+  const entry = '%HSQ_ENTRY%';
+  const header = `@echo off\r\nrem # ${productIdentity().command} managed install\r\nset "HSQ_ENTRY=${active}"\r\nif not exist "%HSQ_ENTRY%" set "HSQ_ENTRY=${legacy}"\r\n`;
   if (name) {
-    const namedEntry = `%CEZ_ENTRY:index.js=${name}.js%`;
+    const namedEntry = `%HSQ_ENTRY:index.js=${name}.js%`;
     return `${header}if exist "${namedEntry}" (\r\n  node "${namedEntry}" %*\r\n) else (\r\n  node "${entry}" %*\r\n)\r\n`;
   }
   return `${header}node "${entry}" %*\r\n`;

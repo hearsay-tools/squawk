@@ -145,7 +145,7 @@ describe('record write paths without a database', () => {
 
   // hearsay-tools/cezarion#2325: the redact hook owns the opt-out, so patches always reach it.
   it.each(['0', '1'])('leaves the opt-out to the redact hook on text and patch paths with opt-out=%s', setting => {
-    vi.stubEnv('CEZ_REDACT_SECRETS', setting);
+    vi.stubEnv('HSQ_REDACT_SECRETS', setting);
     const host = vi.fn(() => ['host-secret-value']);
     const text = redactText('session-secret-value host-secret-value', ['session-secret-value'], host);
     expect(text).not.toContain('session-secret-value');

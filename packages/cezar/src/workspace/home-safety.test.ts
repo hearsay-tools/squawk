@@ -20,14 +20,14 @@ vi.mock('node:os', async (importOriginal) => {
 /**
  * The registry-clobber regression. A Squawk test run used to be able to replace
  * the developer's real `~/.cezar/config.json` with a fixture's projects: the
- * `CEZ_HOME` pin lives in `process.env`, a timing-out test drops it in
+ * `HSQ_HOME` pin lives in `process.env`, a timing-out test drops it in
  * `afterEach` while a merge-write is still in flight, and the write then
  * resolved a different home than the read. These cases lock in the two
  * defences — one resolved path per merge-write, and a hard refusal to write
  * into the real Squawk home from a test process.
  */
 describe('Squawk home write safety', () => {
-  const originalCezHome = process.env.CEZ_HOME;
+  const originalCezHome = process.env.HSQ_HOME;
   const originalHome = process.env.HOME;
   let pinned: string;
   let elsewhere: string;
@@ -50,7 +50,7 @@ describe('Squawk home write safety', () => {
     for (const dir of [pinned, elsewhere, fakeUserHome]) rmSync(dir, { recursive: true, force: true });
   });
 
-  it('keeps a merge-write inside one file when CEZ_HOME moves mid-flight', async () => {
+  it('keeps a merge-write inside one file when HSQ_HOME moves mid-flight', async () => {
     await mergeWriteWorkspaceConfig((config) => {
       // Exactly what a test's afterEach does to an orphaned write: the pin is
       // gone by the time the write runs. The write must still land where the
@@ -82,7 +82,7 @@ describe('Squawk home write safety', () => {
     const target = workspaceConfigPath(undefined, testHome());
 
     expect(target).toBe(join(fakeUserHome, '.cezar', 'config.json'));
-    expect(() => atomicWriteJsonSync(target, { projects: [] })).toThrow(/CEZ_HOME is not pinned/);
+    expect(() => atomicWriteJsonSync(target, { projects: [] })).toThrow(/HSQ_HOME is not pinned/);
     expect(existsSync(join(fakeUserHome, '.cezar'))).toBe(false);
   });
 
@@ -105,7 +105,7 @@ describe('Squawk home write safety', () => {
   it('survives a real, timing-out suite run: the home registry is never created', () => {
     // The reproduction from the bug report, run for real: part of the workspace
     // CLI suite with a timeout short enough that every case is killed mid-write,
-    // pointed at a throwaway HOME and started with no CEZ_HOME at all — the way
+    // pointed at a throwaway HOME and started with no HSQ_HOME at all — the way
     // `npm test` runs on a developer's machine. Run against the code as it was
     // before this change, that command wrote `<home>/.cezar/config.json` holding
     // the fixture's projects on 5 runs out of 5; the `remove` cases are the
@@ -130,7 +130,7 @@ describe('Squawk home write safety', () => {
       GITHUB_WORKSPACE: packageRoot,
       HOME: fakeUserHome,
     };
-    delete env.CEZ_HOME;
+    delete env.HSQ_HOME;
     delete env.GITHUB_STEP_SUMMARY;
     delete env.VITEST;
 

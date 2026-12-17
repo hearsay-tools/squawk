@@ -47,12 +47,8 @@ let cez: ChildProcess | undefined;
 const agents: number[] = [];
 
 const env = () => {
-  const vars: NodeJS.ProcessEnv = { ...process.env, CEZ_DRY_RUN: '1', CEZ_HOME: join(root, 'home'),
-    CEZ_CLAUDE_BIN: join(root, 'stalling-agent.mjs') };
-  for (const [key, value] of Object.entries(vars)) {
-    if (key.startsWith('CEZ_')) vars[`HSQ_${key.slice(4)}`] = value;
-  }
-  delete vars.CEZ_AUTOMATIONS;
+  const vars: NodeJS.ProcessEnv = { ...process.env, HSQ_DRY_RUN: '1', HSQ_HOME: join(root, 'home'),
+    HSQ_CLAUDE_BIN: join(root, 'stalling-agent.mjs') };
   delete vars.HSQ_AUTOMATIONS;
   return vars;
 };

@@ -22,10 +22,11 @@ afterEach(() => { vi.restoreAllMocks(); cleanStoreRoots(); });
 
 function fixture(nested = false) {
   const dir = storeRoot();
-  const env = { CEZ_HOME: join(dir, 'legacy'), HSQ_HOME: join(dir, nested ? 'legacy' : 'new') };
-  const legacy = resolveHome({ purpose: 'cli', env, layout: 'legacy' }); // test-home-read: both overrides are scratch paths.
+  const env = { HSQ_HOME: join(dir, nested ? 'legacy' : 'new') };
+  const legacy = resolveHome({ purpose: 'cli', env: { HSQ_HOME: join(dir, 'legacy') }, layout: 'legacy' }); // test-home-read: both overrides are scratch paths.
   const home = resolveHome({ purpose: 'cli', env, layout: 'split' }); // test-home-read: absent-home behavior requires no marker.
-  return { dir, env, legacy, home, prepareOperatorHome, operatorHomeEntry };
+  return { dir, env, legacy, home, prepareOperatorHome: (selected: typeof home, command: string | undefined, settings: typeof env) =>
+    prepareOperatorHome(selected, command, settings, { legacy }), operatorHomeEntry };
 }
 
 it('leaves absent homes untouched for conditional reads and invalid commands', () => {
@@ -55,7 +56,7 @@ it.each(['serve', 'init', 'run', 'backup', 'projects'])('only the %s writer prep
   expect(getHomeRecovery(f.home).files.some(file => file.reason === 'legacy-change')).toBe(true);
 });
 
-it('lists unmigrated legacy backups without writing', async () => {
+it('ignores unmigrated legacy backups without writing', async () => {
   const f = fixture();
   mkdirSync(f.legacy.root, { recursive: true }); // Intentional old-binary fixture.
   writeFileSync(`${f.legacy.workspaceConfig}.bak`, '{"projects":[]}'); // Intentional pre-migration fixture.
@@ -64,17 +65,16 @@ it('lists unmigrated legacy backups without writing', async () => {
   const { loadSubcommand } = await import('../subcommands.ts');
   const run = await loadSubcommand('backup', () => f.home);
   expect(await run!(['list'], f.env)).toBe(0);
-  expect(JSON.parse(output.mock.calls[0]![0])).toEqual(expect.arrayContaining([expect.objectContaining({ file: 'config.json' })]));
+  expect(JSON.parse(output.mock.calls[0]![0])).toEqual([]);
   expect(readdirSync(f.legacy.root)).toEqual(before);
   expect(existsSync(f.home.config)).toBe(false);
 });
 
-it('keeps the existing-empty legacy decision and MOVED canary publication', () => {
+it('leaves an empty legacy directory alone', () => {
   const f = fixture();
   mkdirSync(f.legacy.root, { recursive: true }); // Intentional empty legacy install.
   f.prepareOperatorHome(f.home, 'projects', f.env);
-  expect(JSON.parse(readFileSync(join(f.home.config, 'install.json'), 'utf8'))).toMatchObject({ state: 'committed', migratedFrom: f.legacy.root });
-  expect(existsSync(join(f.legacy.root, 'MOVED.json'))).toBe(true);
+  expect(readdirSync(f.dir)).toEqual(['legacy']);
 });
 
 const readJson = (path: string): unknown => JSON.parse(readFileSync(path, 'utf8'));
@@ -93,19 +93,30 @@ it('takes an explicit HSQ_HOME alone as its own source: a fresh home defers its 
   expect(existsSync(home.workspaceConfig) ? readJson(home.workspaceConfig) : {}).not.toHaveProperty('projects.0');
 });
 
-it('migrates a one-root legacy home in place when only HSQ_HOME names it', () => {
+it('refuses an unmigrated one-root home before creating split state', () => {
   const dir = storeRoot();
   const env = { HSQ_HOME: join(dir, 'custom') };
   const legacy = resolveHome({ purpose: 'cli', env, layout: 'legacy' }); // test-home-read: scratch override.
   mkdirSync(legacy.root); // Intentional pre-migration fixture: a home an old binary wrote with CEZ_HOME.
   writeFileSync(legacy.workspaceConfig, '{"projects":[{"path":"/srv/repo"}]}'); // Intentional pre-migration fixture.
   const home = resolveHome({ purpose: 'cli', env, layout: 'split' }); // test-home-read: scratch override.
-  prepareOperatorHome(home, 'serve', env);
-  expect(readJson(home.workspaceConfig)).toMatchObject({ projects: [{ path: '/srv/repo' }] });
+  expect(() => prepareOperatorHome(home, 'serve', env)).toThrow('@hearsay-tools/squawk@0.19.0 hsq migrate');
+  expect(readdirSync(legacy.root)).toEqual(['config.json']);
+  expect(readJson(legacy.workspaceConfig)).toMatchObject({ projects: [{ path: '/srv/repo' }] });
+});
+
+it.each(['config.json.bak', 'versions/current/package.json', 'tracker-connections/work.json'])('refuses a legacy %s before the first split write', file => {
+  const f = fixture(true);
+  rawJson(join(f.legacy.root, file), { kept: true });
+  expect(() => prepareOperatorHome(f.home, 'projects', f.env)).toThrow('@hearsay-tools/squawk@0.19.0 hsq migrate');
+  expect(existsSync(f.home.config)).toBe(false);
+  expect(existsSync(f.home.state)).toBe(false);
+  expect(existsSync(join(f.legacy.root, 'install.json'))).toBe(false);
 });
 
 it('does not mistake the new nested split directories for a pre-existing legacy install', () => {
   const f = fixture(true);
+  f.prepareOperatorHome(f.home, 'serve', f.env);
   f.prepareOperatorHome(f.home, 'serve', f.env);
   expect(existsSync(join(f.legacy.root, 'MOVED.json'))).toBe(false);
 });
@@ -141,12 +152,10 @@ it.each(['installed', 'rolled-back'])('refuses the deferred split write when an 
   // Another binary installs a server in the legacy home before this command's first write.
   rawJson(f.legacy.serverState(), { schema: 1, instance: 'default', installed: true, platform: 'ubuntu-vps', primaryPort: 4321, steps: {} });
   if (state === 'rolled-back') rawJson(join(f.home.config, 'install.json.failed'), { kind: 'live', state: 'pending' });
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const { HomeStore } = await import('./store.ts');
   const write = () => new HomeStore(f.home).writeJson(f.home.workspaceConfig, { projects: [], saved: true });
-  expect(write).toThrow(/Run hsq server-migrate/);
-  expect(write).toThrow(/Run hsq server-migrate/);
-  expect(warn).toHaveBeenCalledWith(expect.stringContaining('hsq server-migrate'));
+  expect(write).toThrow('@hearsay-tools/squawk@0.19.0 hsq server-migrate');
+  expect(write).toThrow('@hearsay-tools/squawk@0.19.0 hsq server-migrate');
   expect(existsSync(join(f.home.config, 'install.json'))).toBe(false);
   expect(existsSync(f.home.workspaceConfig)).toBe(false);
   expect(existsSync(join(f.legacy.root, 'MOVED.json'))).toBe(false);
@@ -171,7 +180,7 @@ it('invalid backup restore input prepares nothing', async () => {
   expect(f.operatorHomeEntry(['backup', 'restore', 'config.json', '--at', '2026-11-10T00:00:00Z'])).toBe('backup');
 });
 
-it('lists only legacy backups inside the legacy home', async () => {
+it('does not follow legacy backup links', async () => {
   const f = fixture();
   const outside = join(f.dir, 'outside');
   mkdirSync(outside); // Intentional escape target.
@@ -191,7 +200,7 @@ it('lists only legacy backups inside the legacy home', async () => {
   const run = await loadSubcommand('backup', () => f.home);
   expect(await run!(['list'], f.env)).toBe(0);
   const listed: Array<{ file: string; path: string }> = JSON.parse(output.mock.calls[0]![0]);
-  expect(listed).toEqual([expect.objectContaining({ file: 'config.json', path: join(f.legacy.backups, 'config.json', snapshot(inner)) })]);
+  expect(listed).toEqual([]);
 });
 
 it('takes the fresh decision before seeding split files that have no marker', async () => {
@@ -235,7 +244,7 @@ it('refuses the deferred split write when another process stages a server group 
   const staged = readFileSync(f.home.workspaceConfig);
   const { HomeStore } = await import('./store.ts');
   const write = () => new HomeStore(f.home).writeJson(f.home.workspaceConfig, { projects: [], saved: 'split' });
-  expect(write).toThrow(/Run hsq server-migrate/);
+  expect(write).toThrow('@hearsay-tools/squawk@0.19.0 hsq server-migrate');
   expect(readFileSync(f.home.workspaceConfig)).toEqual(staged);
   expect(JSON.parse(readFileSync(join(f.home.config, 'install.json'), 'utf8')).state).toBe('pending');
 });

@@ -20,7 +20,7 @@ if (argv.join(' ') === 'skill list --json') {
   process.exit(0);
 }
 
-if (process.env.CEZ_MOCK_ARGS_FILE) appendFileSync(process.env.CEZ_MOCK_ARGS_FILE, `${JSON.stringify(argv)}\n`);
+if (process.env.HSQ_MOCK_ARGS_FILE) appendFileSync(process.env.HSQ_MOCK_ARGS_FILE, `${JSON.stringify(argv)}\n`);
 
 // OMP reports SIGTERM as 128 + 15 (real binary, 2026-10-05).
 process.on('SIGTERM', () => process.exit(143));
@@ -38,13 +38,13 @@ function startupError(code, message) {
 }
 
 // No import or await on the ordinary mock path.
-const wireRecorder = process.env.CEZ_MOCK_WIRE_FILE === undefined ? undefined
+const wireRecorder = process.env.HSQ_MOCK_WIRE_FILE === undefined ? undefined
   : await import('./mock-wire-recorder.mjs');
 wireRecorder?.installWireRecorder();
 const flags = new Map();
 const extensions = [];
-// An older or different omp build without some flag: CEZ_MOCK_OMP_UNKNOWN_FLAGS=--add-dir.
-const missingFlags = new Set((process.env.CEZ_MOCK_OMP_UNKNOWN_FLAGS ?? '').split(',').filter(Boolean));
+// An older or different omp build without some flag: HSQ_MOCK_OMP_UNKNOWN_FLAGS=--add-dir.
+const missingFlags = new Set((process.env.HSQ_MOCK_OMP_UNKNOWN_FLAGS ?? '').split(',').filter(Boolean));
 const unknownFlags = [];
 for (let i = 0; i < argv.length; i++) {
   const flag = argv[i];
@@ -62,12 +62,12 @@ if (unknownFlags.length > 0) {
 let tools = flags.has('--no-tools') ? [] : DEFAULT_TOOLS;
 if (typeof flags.get('--tools') === 'string') {
   tools = flags.get('--tools').split(',');
-  // The CI extension registers Squawk's tools (the preview tools unless Preview is off: unset or exactly 1 is on; the schedule tools unless CEZ_AUTOMATIONS=0); an MCP name needs a configured server, which the mock
-  // takes from CEZ_MOCK_OMP_MCP_TOOLS (none by default, like a home without .omp/mcp.json).
-  const mcpTools = (process.env.CEZ_MOCK_OMP_MCP_TOOLS ?? '').split(',').filter(Boolean);
+  // The CI extension registers Squawk's tools (the preview tools unless Preview is off: unset or exactly 1 is on; the schedule tools unless HSQ_AUTOMATIONS=0); an MCP name needs a configured server, which the mock
+  // takes from HSQ_MOCK_OMP_MCP_TOOLS (none by default, like a home without .omp/mcp.json).
+  const mcpTools = (process.env.HSQ_MOCK_OMP_MCP_TOOLS ?? '').split(',').filter(Boolean);
   // Tools a user setting disabled (`todo.enabled: false`, `lsp.enabled: false`, ...) are built-ins
   // missing from the session, exactly like the settings-gated ones.
-  const disabled = (process.env.CEZ_MOCK_OMP_DISABLED_TOOLS ?? '').split(',').filter(Boolean);
+  const disabled = (process.env.HSQ_MOCK_OMP_DISABLED_TOOLS ?? '').split(',').filter(Boolean);
   const isValidTaskSession = () => {
     const rawUrl = productEnv('DELEGATION_URL');
     const token = productEnv('DELEGATION_TOKEN');
@@ -102,19 +102,19 @@ if (typeof flags.get('--tools') === 'string') {
   if (lines.length > 0) startupError(2, `Error: ${lines.join('\n')}`);
 }
 
-if (process.env.CEZ_MOCK_OMP_NO_AUTH === '1') {
+if (process.env.HSQ_MOCK_OMP_NO_AUTH === '1') {
   process.stderr.write('No models available. Use /login or set an API key environment variable. Then use /model to select a model.\n\nSet an API key environment variable:\n  ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, etc.\n\nOr create ~/.omp/agent/models.yml\n');
   process.exit(1);
 }
 
 // The extension loads while OMP starts: with a CI target the mock lists and calls its tools now.
-if (process.env.CEZ_MOCK_CI_PR) { const { probeCiTool } = await import('./mock-ci-tool.mjs'); await probeCiTool('omp', argv); }
+if (process.env.HSQ_MOCK_CI_PR) { const { probeCiTool } = await import('./mock-ci-tool.mjs'); await probeCiTool('omp', argv); }
 
 // OMP v18.6.1 main.ts createSessionManager can implicitly continueRecent when autoResume
 // is enabled. rpc-mode.ts get_state reports the restored conversation's messageCount.
-const autoResume = process.env.CEZ_MOCK_OMP_AUTO_RESUME === '1';
+const autoResume = process.env.HSQ_MOCK_OMP_AUTO_RESUME === '1';
 // OMP forks a resumed session whose last transfer marker is departed (session-transfer.ts).
-const sessionId = process.env.CEZ_MOCK_OMP_RESUME_MOVED === '1' ? '019a0000-0000-7000-8000-0000000000cc'
+const sessionId = process.env.HSQ_MOCK_OMP_RESUME_MOVED === '1' ? '019a0000-0000-7000-8000-0000000000cc'
   : typeof flags.get('--resume') === 'string' ? flags.get('--resume')
   : autoResume ? '019a0000-0000-7000-8000-0000000000bb' : '019a0000-0000-7000-8000-0000000000aa';
 let steeringMode = 'one-at-a-time';
@@ -123,8 +123,8 @@ const write = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const record = (value) => {
-  if (!process.env.CEZ_MOCK_STDIN_FILE) return;
-  try { appendFileSync(process.env.CEZ_MOCK_STDIN_FILE, `${JSON.stringify(value)}\n`); } catch { /* best effort */ }
+  if (!process.env.HSQ_MOCK_STDIN_FILE) return;
+  try { appendFileSync(process.env.HSQ_MOCK_STDIN_FILE, `${JSON.stringify(value)}\n`); } catch { /* best effort */ }
 };
 /** OMP expands a skill token anywhere; text around the token becomes its arguments (T3 probe). */
 function ompTrigger(text) {
@@ -142,7 +142,7 @@ const localResult = (command, status, error) => write({ type: 'prompt_result', .
 const respond = (command, data) => write({ ...(command.id ? { id: command.id } : {}), type: 'response', command: command.type, success: true, ...(data === undefined ? {} : { data }) });
 
 // A real broken input pipe before ready exercises the queued startup writes.
-if (process.env.CEZ_MOCK_OMP_CLOSED_INPUT === '1') {
+if (process.env.HSQ_MOCK_OMP_CLOSED_INPUT === '1') {
   closeSync(0);
   write({ type: 'ready' });
   setTimeout(() => process.exit(0), 300);
@@ -270,7 +270,7 @@ const rl = readline.createInterface({ input: process.stdin });
 let queue = Promise.resolve();
 rl.on('line', (line) => {
   // Every raw command, in arrival order, for tests that pin what the runner wrote.
-  if (process.env.CEZ_MOCK_OMP_COMMANDS_FILE) appendFileSync(process.env.CEZ_MOCK_OMP_COMMANDS_FILE, `${line}\n`);
+  if (process.env.HSQ_MOCK_OMP_COMMANDS_FILE) appendFileSync(process.env.HSQ_MOCK_OMP_COMMANDS_FILE, `${line}\n`);
   const command = stripCommandMessage(JSON.parse(line));
   // hearsay-tools/cezarion#1112: a late-ack steer is admitted after the turn's last model call.
   // OMP acknowledges it now and, never settling with a queued message, reads it in a further

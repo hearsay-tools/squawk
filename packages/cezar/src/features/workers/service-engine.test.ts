@@ -74,13 +74,13 @@ describe('delegation service durable authority', () => {
     const { workerId } = await f.service.spawn(f.caller, input());
     const generation = f.store.workerExecutions.commitWorkerExecutionStart(workerId);
     setRunStatus(f.store, workerId, RUN_STATUS.failed, { finishedAt: new Date().toISOString() });
-    const record = join(f.root, '.ai/cezar/runs', `${workerId}.processes.json`);
+    const record = join(f.root, '.ai/squawk/runs', `${workerId}.processes.json`);
     const dead = spawn(process.execPath, ['-e', '']); await new Promise(resolve => dead.once('exit', resolve));
     writeFileSync(record, JSON.stringify({ ...JSON.parse(readFileSync(record, 'utf8')), controller: { pid: dead.pid, startToken: '1' } }));
     // The restart: the old manager and store go with the process.
     f.manager.dispose(); f.store.close();
     // The restarted cezar: a fresh manager owns no execution or queue entry for the worker.
-    const reopened = RunStore.open(join(f.root, '.ai/cezar'), { keepLive: true }); const manager = createFixtureManager(reopened, f.root);
+    const reopened = RunStore.open(join(f.root, '.ai/squawk'), { keepLive: true }); const manager = createFixtureManager(reopened, f.root);
     f.service.registerProject({ home: testHome(), id: 'project', root: f.root, store: reopened, manager });
     try {
       // Under full-suite load the host-wide process scan can transiently return alive/unknown.

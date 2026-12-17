@@ -1,8 +1,6 @@
-import { legacyIndexRows } from './legacy-run-rows.ts';
 import { RunCodesTopic } from './run-codes.ts';
-import { assertProjectWritable } from '../project-fence.ts';
+import { assertProjectAdmitted, assertProjectWritable } from '../project-fence.ts';
 import { decodeRunRow, parseRunRecords, type RunRecord, type StepState } from './run-decode.ts';
-import { addRunSource, fallbackRunSource } from './project-run-sources.ts';
 import { registeredWaitRecord, registeredReceiptRecord } from './wait-registration-write.ts';
 import { stageDurableUpdate, stageDebouncedUpdate, stageConversation, stageStepUpdate, stepTotals, redactPatch, type RecordPatch } from './record-write-rules.ts';
 import { RunLifecycle, snapshotRun, type RunLifecycleSource } from './lifecycle.ts';
@@ -10,7 +8,7 @@ import { attachRunLifecycleListeners } from './lifecycle-registry.ts';
 import type { WorkerExecutionRecords, WorkerExecutions } from './ports.ts';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { existsSync, mkdirSync, realpathSync } from 'node:fs';
+import { mkdirSync, realpathSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
 import {
@@ -42,7 +40,7 @@ export { ciWaitEntry, holdsWorkerWait, upgradeLegacyWaits, workerWaitEntry } fro
 import { ExitEvents } from './exit-events.ts';
 import { RunRetentionTopic } from './run-retention.ts';
 import type { StoredRow } from './cold-reads.ts';
-import { LEGACY_INDEX_FILE, LegacyWriterError } from './legacy-index.ts';
+import { LegacyWriterError } from './legacy-index.ts';
 import { RunStoreOpenError, toRunStoreOpenError } from './store-open-error.ts';
 import { importLegacyIndex, OPEN_RETRY_DELAYS_MS, sleepSync } from './store-open.ts';
 import { RunClaimsTopic, RunWriteRefusedError } from './run-claims-topic.ts';
@@ -214,8 +212,8 @@ export class RunStore {
       listRunIds: () => this.queries.listRunIds(),
     });
     this.taskResults = new TaskResultsTopic(dataDir, {
-      peek: (id) => this.rows.peek(id), hasRun: (id) => this.rows.hasRun(id), isFallbackRun: (id) => this.claims.isFallbackRun(id),
-      hasFallbackRun: (id) => this.claims.hasFallbackRun(id), writeDir: (id) => this.claims.writeDir(id), sourceDataDir: (id) => this.claims.sourceDataDir(id),
+      peek: (id) => this.rows.peek(id), hasRun: (id) => this.rows.hasRun(id),
+      writeDir: (id) => this.claims.writeDir(id), sourceDataDir: (id) => this.claims.sourceDataDir(id),
       redactTaskResult: (result) => this.redaction.redact({ type: 'task-result', seq: 0, ts: result.observedAt, result }).result,
       redactWorkerResult: (result) => this.redaction.redact({ type: 'worker-result', seq: 0, ts: result.observedAt, result }).result,
       redactText: (text) => this.redaction.redactText(text),
@@ -318,16 +316,13 @@ export class RunStore {
     }
   }
   private static openOnce(dataDir: string, path: string, keepLive: boolean, maintenance: boolean, persist?: RunStorePersistence): RunStore {
-    const source = fallbackRunSource(dataDir, bytes => legacyIndexRows(bytes, parseRunRecords)?.rows);
-    const deferred = source && !existsSync(path) && !existsSync(join(dataDir, LEGACY_INDEX_FILE));
-    if (!deferred) mkdirSync(join(dataDir, 'runs'), { recursive: true });
+    assertProjectAdmitted(dataDir);
+    mkdirSync(join(dataDir, 'runs'), { recursive: true });
     const store = new RunStore(dataDir, persist);
     store.keepLive = keepLive;
-    let db = RunDatabase.open(deferred ? ':memory:' : path);
+    const db = RunDatabase.open(path);
     try {
-      if (deferred) db.transaction({ upserts: [], deletes: [], meta: { [RUNS_IMPORT_COMPLETE_KEY]: 'none' } });
-      else if (db.getMeta(RUNS_IMPORT_COMPLETE_KEY) === undefined) importLegacyIndex(db, dataDir, parseRunRecords);
-      if (source) db = addRunSource(db, dataDir, source);
+      if (db.getMeta(RUNS_IMPORT_COMPLETE_KEY) === undefined) importLegacyIndex(db, dataDir, parseRunRecords);
       store.db = db;
       store.owner = openClaimSession();
       if (!maintenance) {

@@ -14,13 +14,12 @@ test('node:test replaces inherited home and task context before a case runs', ()
     const assert = require('node:assert/strict');
     const { homedir, userInfo } = require('node:os');
     test('sandbox is already pinned', () => {
-      assert.notEqual(process.env.CEZ_HOME, '/home/developer/.cezar');
+      assert.equal(process.env.CEZ_HOME, undefined);
       assert.notEqual(process.env.HSQ_HOME, '/home/developer/squawk');
-      assert.equal(process.env.HSQ_HOME, process.env.CEZ_HOME);
       assert.notEqual(process.env.HOME, userInfo().homedir);
       assert.equal(process.env.HOME, process.env.USERPROFILE);
       assert.equal(homedir(), process.env.HOME);
-      assert.equal(process.env.CEZ_HOME, require('node:path').join(process.env.HOME, '.cezar'));
+      assert.equal(process.env.HSQ_HOME, require('node:path').join(process.env.HOME, '.cezar'));
       for (const key of ['CEZ_REMOTE', 'CEZ_TASK_ID', 'HSQ_REMOTE', 'HSQ_TASK_ID', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME',
         'PI_CODING_AGENT_DIR', 'PI_CONFIG_DIR', 'OMP_PROFILE', 'PI_PROFILE']) assert.equal(process.env[key], undefined, key);
       for (const [key, suffix] of Object.entries({ XDG_CONFIG_HOME: '.config', XDG_DATA_HOME: '.local/share',

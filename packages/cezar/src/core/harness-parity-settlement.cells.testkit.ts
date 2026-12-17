@@ -37,7 +37,7 @@ function observeSettlements(manager: RunManager) {
 
 /** R28, R29 and R30: a multi-Continue run finishes as done, review or cancelled and closes every live step. */
 const multiContinueCell = (backend: string, status: 'done' | 'review' | 'cancelled') => async () => {
-  vi.stubEnv('CEZ_REVIEW_GATE', status === 'review' ? '1' : '0');
+  vi.stubEnv('HSQ_REVIEW_GATE', status === 'review' ? '1' : '0');
   try {
     await driveObservedRun(backend, 'baseline', record => record?.status === 'waiting', 30_000,
       async ({ store, manager, runId, repoRoot, idle }) => {
@@ -130,7 +130,7 @@ const supersededCell = (backend: string, queued: boolean) => async () => {
 
 /** R31 and R32: an accepted fresh or Continue Finish settles when the manager is disposed during diff I/O. */
 const disposalCell = (backend: string, continuation: boolean) => async () => {
-  vi.stubEnv('CEZ_REVIEW_GATE', '0');
+  vi.stubEnv('HSQ_REVIEW_GATE', '0');
   try {
     await driveObservedRun(backend, 'baseline', record => record?.status === 'waiting', 30_000,
       async ({ store, manager, runId, repoRoot, idle }) => {
@@ -195,8 +195,8 @@ const SETTLEMENT_CELLS: SettlementCells = {
   R22: backend => async () => {
     await driveObservedRun(backend, 'baseline', record => record?.status === 'waiting', 30_000,
       async ({ store, manager, runId, repoRoot, idle }) => {
-        const original = resolveAgentTmpDir(join(repoRoot, '.ai/cezar'), runId);
-        const dirs = new Set([agentTmpDir(join(repoRoot, '.ai/cezar'), runId), original]);
+        const original = resolveAgentTmpDir(join(repoRoot, '.ai/squawk'), runId);
+        const dirs = new Set([agentTmpDir(join(repoRoot, '.ai/squawk'), runId), original]);
         const nextRoot = mkdtempSync(join(realpathSync('/tmp'), 'cez-next-'));
         const keys = ['TMPDIR', 'TEMP', 'TMP'] as const;
         const previous = keys.map(key => process.env[key]);
@@ -211,7 +211,7 @@ const SETTLEMENT_CELLS: SettlementCells = {
             await waitFor(() => !manager.isActive(runId));
             expect(store.getRun(runId)?.status).toBe('waiting');
             for (const dir of dirs) expect(readFileSync(join(dir, 'notes'), 'utf8')).toBe('keep across turns');
-            expect(resolveAgentTmpDir(join(repoRoot, '.ai/cezar'), runId)).toBe(original);
+            expect(resolveAgentTmpDir(join(repoRoot, '.ai/squawk'), runId)).toBe(original);
             expect(manager.continueRun(runId, { text: promptFor(backend, 'baseline') }).ok).toBe(true);
             await waitFor(() => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting');
             for (const dir of dirs) expect(readFileSync(join(dir, 'notes'), 'utf8')).toBe('keep across turns');
@@ -244,7 +244,7 @@ const SETTLEMENT_CELLS: SettlementCells = {
           manager.enqueueOwnedRun(runId);
           // bound: the public native or portable ask frame identifies the parked question.
           await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'ask.requested'));
-          const scratch = resolveAgentTmpDir(join(repoRoot, '.ai/cezar'), runId);
+          const scratch = resolveAgentTmpDir(join(repoRoot, '.ai/squawk'), runId);
           writeFileSync(join(scratch, 'notes'), 'pending answer');
           // bound: the parked question, native or portable, arms its shipped idle timer.
           await waitFor(() => idle.pending > 0);

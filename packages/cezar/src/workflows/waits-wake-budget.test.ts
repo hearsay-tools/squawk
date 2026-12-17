@@ -41,7 +41,7 @@ describe('wakes beside questions, footers and slots (hearsay-tools/cezarion#1233
   it('claude two waits resolved before one boundary are delivered in one submission and charged once', async () => {
     nativeWire('claude');
     const release = join(root, 'turn-release');
-    process.env.CEZ_MOCK_RELEASE_FILE = release;
+    process.env.HSQ_MOCK_RELEASE_FILE = release;
     const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios['hold-gated']!, runner: 'claude' });
     await until(() => turnStarted(run.id));
     const first = await openWait(run.id, { kind: WAIT_KIND.timer, seconds: 60, note: 'first' });
@@ -101,7 +101,7 @@ describe('wakes beside questions, footers and slots (hearsay-tools/cezarion#1233
     const external = github();
     nativeWire('claude');
     const release = join(root, 'turn-release');
-    process.env.CEZ_MOCK_RELEASE_FILE = release;
+    process.env.HSQ_MOCK_RELEASE_FILE = release;
     const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios['hold-gated']!, runner: 'claude' });
     await until(() => turnStarted(run.id));
     const timer = await openWait(run.id, { kind: WAIT_KIND.timer, seconds: 60, note: 'owed' });
@@ -164,7 +164,7 @@ describe('wakes beside questions, footers and slots (hearsay-tools/cezarion#1233
     await until(() => prompted('claude', `Timer ${second.id} fired`).length === 1);
     expect(store.getRun(run.id)?.agentInputs?.find(input => input.id === second.id)?.deliveredAt).toBeUndefined();
     store.persistence.flush();
-    const beforeAck = readPersistedRuns(join(root, '.ai/cezar'));
+    const beforeAck = readPersistedRuns(join(root, '.ai/squawk'));
     expect(beforeAck.find(row => row.id === run.id)?.automaticWakes).toBe(1);
     release();
     await restart(false, beforeAck);

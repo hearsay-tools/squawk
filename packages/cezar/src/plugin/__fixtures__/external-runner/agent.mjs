@@ -22,7 +22,7 @@ const flag = name => {
   const index = args.indexOf(name);
   return index === -1 ? undefined : args[index + 1];
 };
-const env = name => process.env[`HSQ_${name}`] ?? process.env[`CEZ_${name}`];
+const env = name => process.env[`HSQ_${name}`];
 const write = frame => { process.stdout.write(`${JSON.stringify(frame)}\n`); };
 
 function callTool(name, input) {

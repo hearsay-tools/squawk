@@ -10,7 +10,7 @@ import { waitForSettledSample } from './visual-ready'
  * px — the narrowest common Android width. Each view must not scroll sideways, and each leaves a
  * screenshot in the e2e artifacts dir for review.
  *
- * The shared env runs under CEZ_DRY_RUN=1, where every provider reports `connected`. The picker
+ * The shared env runs under HSQ_DRY_RUN=1, where every provider reports `connected`. The picker
  * case serves a provider status with missing CLIs through Chrome's network layer, so the
  * "Install in Settings" links have something to show.
  */

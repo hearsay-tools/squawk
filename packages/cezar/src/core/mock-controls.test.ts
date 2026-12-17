@@ -12,11 +12,11 @@ describe('mock controls', () => {
     for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   });
 
-  it('appends this process pid to CEZ_MOCK_PID_FILE, one line per call', async () => {
+  it('appends this process pid to HSQ_MOCK_PID_FILE, one line per call', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'cez-mock-pid-'));
     dirs.push(dir);
     const file = join(dir, 'pids');
-    vi.stubEnv('CEZ_MOCK_PID_FILE', file);
+    vi.stubEnv('HSQ_MOCK_PID_FILE', file);
     await loadControls();
     await loadControls();
     expect(readFileSync(file, 'utf8')).toBe(`${process.pid}\n${process.pid}\n`);

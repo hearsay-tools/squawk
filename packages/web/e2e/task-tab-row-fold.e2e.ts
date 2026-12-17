@@ -18,9 +18,9 @@ import { waitForSettledSample } from './visual-ready'
  * The desktop task tab row stays on one line (hearsay-tools/squawk#4799): a task with the fixed
  * tabs, Preview, the Needs you tab and three linked items folds the linked items that do not fit
  * into "+N", keeps the active one inline, and shows them all where they fit. jsdom has no layout,
- * so the row's tops, ends and the fold are measured here. Preview is on by default (the boot pins `CEZ_PREVIEW=1`); the
+ * so the row's tops, ends and the fold are measured here. Preview is on by default (the boot pins `HSQ_PREVIEW=1`); the
  * seeded open question shows Needs you; the github.com `origin` makes the PRs and the issue own-repo
- * tabs, and `CEZ_DRY_RUN` (the fixture default) answers their reads from the mock.
+ * tabs, and `HSQ_DRY_RUN` (the fixture default) answers their reads from the mock.
  */
 
 // real-clock: the seeded records need a fixed createdAt; no check reads a date or an age.
@@ -81,7 +81,7 @@ beforeAll(async () => {
     waitingRun(FIVE, [128, 129, 130, 131], 'a0000000-0000-4000-8000-000000004800'),
   ])
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'], {
-    env: fixtureServeEnv(dataRoot, { CEZ_PREVIEW: '1', CEZ_AUTONAME: '0' }),
+    env: fixtureServeEnv(dataRoot, { HSQ_PREVIEW: '1', HSQ_AUTONAME: '0' }),
     stdio: 'ignore',
   })
   baseUrl = await waitForFixtureServer(server)

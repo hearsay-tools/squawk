@@ -37,7 +37,7 @@ export function taskCliFixture(createManager?: RunManagerFactory) {
     open: () => {},
   });
   const run = (argv: string[], stdin?: string) => runTaskCommand(argv, {}, io(stdin));
-  /** Register the harness repo with a task webhook (#589); CEZ_HOME is a per-worker sandbox. */
+  /** Register the harness repo with a task webhook (#589); HSQ_HOME is a per-worker sandbox. */
   const withWebhook = async () => {
     const entry = await registerProject(harness.repoRoot, undefined, testHome());
     await mergeWriteWorkspaceConfig((config) => {

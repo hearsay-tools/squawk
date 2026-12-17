@@ -23,7 +23,7 @@ sealTestRunners();
 describe('recover() with tied runs in a one-slot project', () => {
   let repoRoot: string;
   let store: RunStore;
-  const savedDryRun = process.env.CEZ_DRY_RUN;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
 
   const record = (id: string) => ({
     id, title: `run ${id}`, workflow: 'quick-task', task: 'pick me up', status: RUN_STATUS.running,
@@ -34,12 +34,12 @@ describe('recover() with tied runs in a one-slot project', () => {
   });
 
   beforeEach(() => {
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
     // The restart Continue does not repeat the task (hearsay-tools/squawk#3882); the resumed turn
     // answers the no-wait nudge with squawk_done, so the first run frees the slot.
-    vi.stubEnv('CEZ_MOCK_NUDGE_REPLY', 'done');
+    vi.stubEnv('HSQ_MOCK_NUDGE_REPLY', 'done');
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-recovery-order-'));
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
   });
 
   afterEach(async () => {
@@ -47,16 +47,16 @@ describe('recover() with tied runs in a one-slot project', () => {
     store.persistence.flush();
     rmSync(repoRoot, { recursive: true, force: true });
     vi.unstubAllEnvs();
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedDryRun;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedDryRun;
   });
 
   it('continues them in runs.json order: the first takes the slot, the second queues', async () => {
     // File order is not id order: by id, the second would go first.
     const first = 'eeeeeeee-1111-4222-8333-ffffffffffff';
     const second = 'cccccccc-1111-4222-8333-dddddddddddd';
-    writeFileSync(join(repoRoot, '.ai/cezar/runs.json'), JSON.stringify([record(first), record(second)]));
-    store = RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true });
+    writeFileSync(join(repoRoot, '.ai/squawk/runs.json'), JSON.stringify([record(first), record(second)]));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true });
     const manager = createFixtureManager(store, repoRoot, { home: testHome(), semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 1 } }) });
 
     // The order the two leave the queue: recovery requeues both, then the pump starts them.

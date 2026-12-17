@@ -30,14 +30,14 @@ beforeAll(async () => {
   const dir = join(project, '.ai/squawk/runs')
   mkdirSync(dir, { recursive: true })
   const env = fixtureServeEnv(project)
-  mkdirSync(env.CEZ_HOME!, { recursive: true })
-  const home = Home.sandbox(env.CEZ_HOME!)
+  mkdirSync(env.HSQ_HOME!, { recursive: true })
+  const home = Home.sandbox(env.HSQ_HOME!)
   Home.seedBytes(home, home.workspaceConfig, Buffer.from(JSON.stringify({ projects: [{ id: 'shelf', root: project }] })))
   const publish = (name: string, content: string) => {
     const source = join(root, name)
     writeFileSync(source, content)
     return (JSON.parse(execFileSync(process.execPath, [squawkCli, 'artifact', 'publish', source], {
-      cwd: project, env: { ...env, CEZ_PROJECT_ID: 'shelf', CEZ_TASK_ID: runId, CEZ_ARTIFACTS_DIR: join(dir, `${runId}-artifacts`) }, encoding: 'utf8',
+      cwd: project, env: { ...env, HSQ_PROJECT_ID: 'shelf', HSQ_TASK_ID: runId, HSQ_ARTIFACTS_DIR: join(dir, `${runId}-artifacts`) }, encoding: 'utf8',
     })) as { id: string }).id
   }
   report = publish('quarterly.html', '<title>Quarterly report</title><h1>Published results</h1><h2 id="section-2">Section two</h2>')

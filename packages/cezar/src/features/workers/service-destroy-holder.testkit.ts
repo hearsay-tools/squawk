@@ -78,7 +78,7 @@ function initRepository(root: string): void {
 export function fixture(cleanup: WorkerCleanupFactory = workerCleanups()): HolderFixture {
   const root = mkdtempSync(join(tmpdir(), 'cez-destroy-holder-'));
   initRepository(root);
-  const store = openTestRunStore(join(root, '.ai/cezar'), { keepLive: true });
+  const store = openTestRunStore(join(root, '.ai/squawk'), { keepLive: true });
   const manager = fakeManager(store, root);
   const parent = store.createRun({ title: 'parent', task: 'parent', workflow: 'quick-task', runner: 'claude', model: 'opus', effort: 'high', steps: [] });
   setRunStatus(store, parent.id, RUN_STATUS.running, { worktreePath: root, delegation: { role: 'root', permissions: ['spawn', 'inspect', 'steer', 'stop', 'destroy', 'diff', 'wait'], receipts: [] } });

@@ -443,6 +443,13 @@ describe('Views group', () => {
     expect(targets).not.toContain('/activity')
   })
 
+  it('scopes a project plugin selected from the workspace to the boot project', async () => {
+    renderPalette({ entry: '/tools', projects: [project({ id: 'shop' })] })
+    openWith({ metaKey: true })
+    fireEvent.click(await screen.findByRole('option', { name: 'Reports' }))
+    expect(location()).toBe('/p/shop/reports')
+  })
+
   it('navigates to the selected view and closes', async () => {
     renderPalette()
     openWith({ metaKey: true })
@@ -450,7 +457,7 @@ describe('Views group', () => {
 
     fireEvent.click(document.querySelector('[data-nav-to="/workflows"]') as HTMLElement)
 
-    expect(location()).toBe('/workflows')
+    expect(location()).toBe('/p/default/workflows')
     await waitFor(() => expect(dialog()).toBeNull())
   })
 
@@ -1102,7 +1109,7 @@ describe('Actions group', () => {
 
     fireEvent.click(document.querySelector('[data-nav-to="/new"]') as HTMLElement)
 
-    expect(location()).toBe('/new')
+    expect(location()).toBe('/p/default/new')
     await waitFor(() => expect(dialog()).toBeNull())
   })
 })
@@ -1163,7 +1170,7 @@ describe('Skills group', () => {
 
     fireEvent.click(document.querySelector('[data-skill="project-review"]') as HTMLElement)
 
-    expect(location()).toBe('/new?skill=project-review&skillPath='+encodeURIComponent('/skills/repo/project-review.md')+'&runner=claude')
+    expect(location()).toBe('/p/default/new?skill=project-review&skillPath='+encodeURIComponent('/skills/repo/project-review.md')+'&runner=claude')
     await waitFor(() => expect(dialog()).toBeNull())
   })
 })

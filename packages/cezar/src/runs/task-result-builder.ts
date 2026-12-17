@@ -25,7 +25,6 @@ import { diffFromMergeBase, resolveTaskDiffAnchor } from '../git-diff-base.ts';
 import { withPrivateIndex } from '../git-private-index.ts';
 import { isSafeGitRef } from '../git-refs.ts';
 import { DIFF_CAP } from '../git-worktree.ts';
-import { commandText } from '../home/command.ts';
 import { runDataDir } from '../legacy-runs.ts';
 import { projectPaths } from '../project-paths.ts';
 import { artifactContentPath, artifactDirectory, listArtifacts, readArtifactStatus } from '../task-files/artifact-kind.ts';
@@ -370,7 +369,7 @@ function toWorkerSummary(runId: string, summary: StoredTaskResult['summary']): W
   if (summary.state !== 'available') return summary;
   return {
     ...summary,
-    ...(summary.truncated ? { fullCommand: commandText(`cez worker summary ${runId}`) } : {}),
+    ...(summary.truncated ? { fullCommand: `hsq worker summary ${runId}` } : {}),
   };
 }
 

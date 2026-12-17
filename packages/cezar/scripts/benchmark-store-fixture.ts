@@ -19,7 +19,7 @@ export const median = (samples: readonly number[]) => [...samples].sort((a, b) =
 export async function withSeededStore<T>(prefix: string, records: (root: string) => RunRecord[], measure: (store: RunStore, root: string) => Promise<T>): Promise<T> {
   const root = mkdtempSync(join(tmpdir(), prefix));
   try {
-    const dataDir = join(root, '.ai/cezar');
+    const dataDir = join(root, '.ai/squawk');
     seedRuns(dataDir, records(root));
     const store = RunStore.open(dataDir, { keepLive: true });
     try { return await measure(store, root); } finally { store.close(); }

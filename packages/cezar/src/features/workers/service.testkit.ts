@@ -101,7 +101,7 @@ export function fixture(cleanup?: TaskCleanupFactory, home: Home = testHome()): 
 } {
   const root = mkdtempSync(join(tmpdir(), 'cez-delegation-service-'));
   const sha = copyServiceRepository(root);
-  const store = openTestRunStore(join(root, '.ai/cezar'), { keepLive: true });
+  const store = openTestRunStore(join(root, '.ai/squawk'), { keepLive: true });
   const manager = fakeRunManager(store, root, home);
   const parent = store.createRun({ title: 'parent', task: 'parent', workflow: 'quick-task', runner: 'claude', model: 'opus', effort: 'high', steps: [] });
   setRunStatus(store, parent.id, RUN_STATUS.running, {

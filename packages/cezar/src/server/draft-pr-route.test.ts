@@ -42,9 +42,9 @@ describe('the Draft PR route', () => {
     claims = 0;
     draft.published = 0;
     dir = mkdtempSync(join(tmpdir(), 'cez-draft-pr-'));
-    mkdirSync(join(dir, '.ai/cezar'), { recursive: true });
+    mkdirSync(join(dir, '.ai/squawk'), { recursive: true });
     mkdirSync(join(dir, 'worktree'));
-    store = RunStore.open(join(dir, '.ai/cezar'));
+    store = RunStore.open(join(dir, '.ai/squawk'));
     app = createApp({ home: testHome(), repoRoot: dir, store, manager, version: '0.0.0-test', projectForge: projectForgeOf(fakeForge()) });
   });
   afterEach(() => {

@@ -45,7 +45,7 @@ describe('wakes beside questions, footers and slots (hearsay-tools/cezarion#1233
     nativeWire('claude');
     // hearsay-tools/squawk#5226: a nudge answered with `squawk_ask` leaves a question card whose
     // barrier is an open wait in the footer. Squawk's own no-wait question is not one.
-    process.env.CEZ_MOCK_NUDGE_REPLY = 'plain';
+    process.env.HSQ_MOCK_NUDGE_REPLY = 'plain';
     const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
     await until(() => store.getRun(run.id)?.status === 'waiting');
     expect(manager.sendMessage(run.id, [{ type: 'text', text: 'first message' }])).toBe(true);
@@ -167,7 +167,7 @@ describe('wakes beside questions, footers and slots (hearsay-tools/cezarion#1233
     nativeWire('claude');
     persistentWakeFailure(root, 'claude', { usageLimit: true });
     // Far out, so the resume never fires during the test.
-    process.env.CEZ_MOCK_LIMIT_RESET_SECONDS = '3600';
+    process.env.HSQ_MOCK_LIMIT_RESET_SECONDS = '3600';
     const { run, timer } = await timerOwedWithoutSession();
     fireTimer(timer.id);
     // The usage-limit resume is scheduled as the failed session is dropped; the run waits for it
@@ -186,7 +186,7 @@ describe('wakes beside questions, footers and slots (hearsay-tools/cezarion#1233
     const resume = observationClock(() => /\bat (?:[^ (\n]+\.)?armAutoResume \(/.test(new Error().stack ?? ''));
     nativeWire('claude');
     persistentWakeFailure(root, 'claude', { usageLimit: true });
-    process.env.CEZ_MOCK_LIMIT_RESET_SECONDS = '3600';
+    process.env.HSQ_MOCK_LIMIT_RESET_SECONDS = '3600';
     const { run, timer } = await timerOwedWithoutSession();
     fireTimer(timer.id);
     await until(() => store.getRun(run.id)?.status === 'waiting' && !manager.isActive(run.id) && !!store.getRun(run.id)?.autoResumeAt);
@@ -208,7 +208,7 @@ describe('wakes beside questions, footers and slots (hearsay-tools/cezarion#1233
   it('claude Stop on a usage-limited run without waits is refused and leaves its automatic resume armed', async () => {
     const resume = observationClock(() => /\bat (?:[^ (\n]+\.)?armAutoResume \(/.test(new Error().stack ?? ''));
     nativeWire('claude');
-    process.env.CEZ_MOCK_LIMIT_RESET_SECONDS = '3600';
+    process.env.HSQ_MOCK_LIMIT_RESET_SECONDS = '3600';
     // A usage-limited first turn fails the run without any wait.
     const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: 'mock:limit ship it', runner: 'claude' });
     await until(() => store.getRun(run.id)?.status === 'waiting' && !manager.isActive(run.id) && !!store.getRun(run.id)?.autoResumeAt);
@@ -235,8 +235,8 @@ describe('wakes beside questions, footers and slots (hearsay-tools/cezarion#1233
   it('claude a usage limit or provider error during a Continue with an open standing PR watch holds for auto-resume instead of parking on the PR', async () => {
     standingPrGithub();
     nativeWire('claude');
-    process.env.CEZ_MOCK_NUDGE_REPLY = 'plain';
-    process.env.CEZ_MOCK_LIMIT_RESET_SECONDS = '3600';
+    process.env.HSQ_MOCK_NUDGE_REPLY = 'plain';
+    process.env.HSQ_MOCK_LIMIT_RESET_SECONDS = '3600';
 
     const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
     await until(() => store.getRun(run.id)?.status === 'waiting');
@@ -279,8 +279,8 @@ describe('wakes beside questions, footers and slots (hearsay-tools/cezarion#1233
   it('claude a usage limit mid-turn on an initial run with an open standing PR watch holds for auto-resume instead of parking on the PR', async () => {
     standingPrGithub();
     nativeWire('claude');
-    process.env.CEZ_MOCK_NUDGE_REPLY = 'plain';
-    process.env.CEZ_MOCK_LIMIT_RESET_SECONDS = '3600';
+    process.env.HSQ_MOCK_NUDGE_REPLY = 'plain';
+    process.env.HSQ_MOCK_LIMIT_RESET_SECONDS = '3600';
 
     const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });
     await until(() => store.getRun(run.id)?.status === 'waiting');

@@ -28,7 +28,7 @@ export interface MonitoringWebhookProbe {
 export function createMonitoringWebhookProbe(store: RunStore, root: string): MonitoringWebhookProbe {
   const calls: TaskWebhookPayload[] = [];
   const hook = new TaskWebhook(store.lifecycle, store, {
-    dataDir: join(root, '.ai/cezar'),
+    dataDir: join(root, '.ai/squawk'),
     dryRun: false,
     // Every state: these rows pin what a delivery says, not which states send one (#1356).
     resolveProject: async () => ({

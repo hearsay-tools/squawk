@@ -43,7 +43,7 @@ function waitForCalls(select: () => Call[], count: number): Promise<void> {
   });
 }
 beforeEach(() => {
-  vi.stubEnv('CEZ_DRY_RUN', '');
+  vi.stubEnv('HSQ_DRY_RUN', '');
   __clearRepoHandleCacheForTests(); __clearRefStatusCacheForTests();
   calls = [];
   callWaiters.clear();

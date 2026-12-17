@@ -2,6 +2,17 @@
 
 Normative runner contract lives in code (`packages/cezar/src/core/runner-definition.ts`, `packages/cezar/src/core/agent-runner.ts`, `packages/cezar/src/core/ui-events.ts`, `.ai/specs/2026-09-04-harness-parity-matrix.md`).
 
+## Task reference markers
+
+The main agent can declare the task subject in its own message text. Put each marker on a
+separate line outside code fences. Use `HSQ:PR=42` for a pull request, `HSQ:ISSUE=17` for an
+issue and `HSQ:TITLE=updating docs` for a short title (at most 40 characters). Declare each
+pull request the task opens. The last declaration selects the current pull request.
+
+Runners must keep marker lines intact in text events. Squawk reads declarations from the
+whole turn, never from tool output. Saved transcripts can still contain `CEZ:` markers.
+Those markers do not declare references in new turns.
+
 ## Adding a new runner
 
 A runner is one definition in its own folder, which one call registers

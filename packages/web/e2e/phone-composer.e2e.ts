@@ -138,9 +138,9 @@ function expectTouchSized(controls: DockSample['controls']) {
 
 function openTask(id: string, width: number, height: number, theme: 'light' | 'dark' = 'dark') {
   browser.setViewport(width, height)
-  browser.goto(`${baseUrl}/tasks/${id}`)
+  browser.goto(`${baseUrl}/p/default/tasks/${id}`)
   browser.evaluate(`localStorage.setItem('cez-theme', '${theme}')`)
-  browser.goto(`${baseUrl}/tasks/${id}`)
+  browser.goto(`${baseUrl}/p/default/tasks/${id}`)
   browser.waitForFunction(`document.querySelector('[data-slot="composer"] textarea') !== null && window.__cezIdle === true`)
 }
 

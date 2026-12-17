@@ -1,13 +1,13 @@
 import { expect } from 'vitest';
 
-// What a runner's mock records on its wire (`CEZ_MOCK_ARGS_FILE` and `CEZ_MOCK_STDIN_FILE`, one
+// What a runner's mock records on its wire (`HSQ_MOCK_ARGS_FILE` and `HSQ_MOCK_STDIN_FILE`, one
 // JSON row per line), and the shape of the reader each runner keeps in
 // `runners/<id>/session-wire.testkit.ts`. `runner-session-wires.testkit.ts` loads the readers.
 
 /** One recorded row: an argv array (a launch) or an object (a JSON-RPC or HTTP request, or a stdin message). */
 export type WireRow = Record<string, unknown> | unknown[];
 
-/** Both files a mock records: `args` (`CEZ_MOCK_ARGS_FILE`) and `stdin` (`CEZ_MOCK_STDIN_FILE`). */
+/** Both files a mock records: `args` and `stdin`. */
 export interface NativeRecording {
   readonly args: WireRow[];
   readonly stdin: WireRow[];

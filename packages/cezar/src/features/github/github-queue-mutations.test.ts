@@ -74,7 +74,7 @@ let clock = Date.parse('2026-11-01T10:00:00Z');
 beforeEach(() => {
   clock += 30 * 60_000;
   vi.useFakeTimers({ now: clock, toFake: ['Date'] });
-  vi.stubEnv('CEZ_DRY_RUN', '0');
+  vi.stubEnv('HSQ_DRY_RUN', '0');
   evictGithubProjectCaches(root);
   mergedPullRequestObservations.clear();
   githubRequestGate.record(false);
@@ -258,7 +258,7 @@ describe('merge-queue state discovery and GraphQL mutations', () => {
     const client = githubForge.open({ repoRoot: root, remote: { host: 'github.com', owner: 'org', repo: 'repo' } });
     expect(client.enqueuePR).toBeTypeOf('function');
     expect(client.enableAutoMerge).toBeTypeOf('function');
-    vi.stubEnv('CEZ_DRY_RUN', '1');
+    vi.stubEnv('HSQ_DRY_RUN', '1');
     const dry = createGithubDriver('/dry', null);
     const expectedSha = '0123456789abcdef0123456789abcdef01234567';
     expect(await dry.enqueuePR!(42, { expectedHeadSha: expectedSha, expectedHeadRef: 'feat/dry-run' })).toMatchObject({ queued: true, number: 42 });

@@ -56,10 +56,10 @@ const spellings = (bootId: string, path: string): [string, string, string] => [
 ];
 
 describe('project-route alias parity (unprefixed vs /api/v1/p/<boot> vs /api/v1/p/default)', () => {
-  const savedHome = process.env.CEZ_HOME;
-  const savedRemote = process.env.CEZ_REMOTE;
-  const savedAutomations = process.env.CEZ_AUTOMATIONS;
-  const savedDryRun = process.env.CEZ_DRY_RUN;
+  const savedHome = process.env.HSQ_HOME;
+  const savedRemote = process.env.HSQ_REMOTE;
+  const savedAutomations = process.env.HSQ_AUTOMATIONS;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
   let home: string;
   let repoRoot: string;
   let otherRoot: string;
@@ -74,18 +74,18 @@ describe('project-route alias parity (unprefixed vs /api/v1/p/<boot> vs /api/v1/
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-parity-boot-'));
     otherRoot = mkdtempSync(join(tmpdir(), 'cez-parity-other-'));
     useTestHome(home ? Home.sandbox(home) : undefined); // paths.ts sends all workspace paths here
-    delete process.env.CEZ_REMOTE;
+    delete process.env.HSQ_REMOTE;
     // #801: automations can be disabled, and this suite compares the REAL answers of every mirrored
     // route. If disabled, the whole `/automations*` family would answer an identical 409 under all
     // three spellings — parity would pass while testing nothing about those routes.
-    process.env.CEZ_AUTOMATIONS = '1';
+    process.env.HSQ_AUTOMATIONS = '1';
     // Deterministic on any machine: no network, no real agent CLIs.
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
     for (const root of [repoRoot, otherRoot]) {
-      mkdirSync(join(root, '.ai/cezar'), { recursive: true });
+      mkdirSync(join(root, '.ai/squawk'), { recursive: true });
     }
     clearProjectProbeCache();
-    store = RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true });
+    store = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true });
     runId = store.createRun({
       title: 'parity',
       workflow: 'quick-task',
@@ -113,12 +113,12 @@ describe('project-route alias parity (unprefixed vs /api/v1/p/<boot> vs /api/v1/
     for (const dir of [home, repoRoot, otherRoot]) rmSync(dir, { recursive: true, force: true });
     if (savedHome === undefined) useTestHome(undefined);
     else useTestHome(savedHome ? Home.sandbox(savedHome) : undefined);
-    if (savedRemote === undefined) delete process.env.CEZ_REMOTE;
-    else process.env.CEZ_REMOTE = savedRemote;
-    if (savedAutomations === undefined) delete process.env.CEZ_AUTOMATIONS;
-    else process.env.CEZ_AUTOMATIONS = savedAutomations;
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedDryRun;
+    if (savedRemote === undefined) delete process.env.HSQ_REMOTE;
+    else process.env.HSQ_REMOTE = savedRemote;
+    if (savedAutomations === undefined) delete process.env.HSQ_AUTOMATIONS;
+    else process.env.HSQ_AUTOMATIONS = savedAutomations;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedDryRun;
   });
 
   /** Substitute representative values for a manifest path's params. */
@@ -276,7 +276,7 @@ describe('project-route alias parity (unprefixed vs /api/v1/p/<boot> vs /api/v1/
   it('pins through every boot alias and isolates colliding IDs in another project', async () => {
     setRunStatus(store, runId, RUN_STATUS.done);
     store.persistence.flush();
-    seedRuns(join(otherRoot, '.ai/cezar'), [store.getRun(runId)!]);
+    seedRuns(join(otherRoot, '.ai/squawk'), [store.getRun(runId)!]);
     const other = await registerProject(otherRoot, undefined, testHome());
     for (const path of spellings(bootId, `/runs/${runId}/pin`)) {
       const response = await apiRequest(app, path, { method: 'POST' });

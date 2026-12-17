@@ -9,8 +9,8 @@ import { createInstallMarker, readInstallMarker, underTestRunner, writeMigration
 import { claimMigration, removeStaleMigrationClaim } from './migration-claim.ts';
 import { copyMigrationAccounts } from './migration-accounts.ts';
 import { insideDirectory, migrationFiles, migrationPrivacy, replacePrivateTree, writeLegacyArchive } from './migration-files.ts';
-import { archiveExcludes, isSquawkMigrationJson, migrationRecordFor, planLegacyMigration, type MigrationPlan } from './migration-plan.ts';
-import { migrationRecordSchema, movedHomeSchema, readMigrationRecord, writeMigrationRecord, type MigrationFile, type MigrationRecord } from './migration-record.ts';
+import { archiveExcludes, isSquawkMigrationJson, migrationRecordFor, planLegacyMigration } from './migration-plan.ts';
+import { migrationRoots, migrationRecordSchema, movedHomeSchema, readMigrationRecord, writeMigrationRecord, type MigrationFile, type MigrationRecord } from './migration-record.ts';
 import { registryFiles } from './entry-authorization.ts';
 import { privateDirectory, protectPrivatePath, replacePrivate, syncDirectory } from './private-files.ts';
 import { readCockpitLeases } from './leases.ts';
@@ -238,17 +238,24 @@ function assertNoAbandonedCopy(target: Home): void {
 
 /** An empty legacy home commits an explicit decision with an empty inventory. Later legacy
  *  writes by older binaries then belong to the canary (P2b-2), never to another migration. */
-function recordFreshDecision(install: ManagedInstall, legacy: Home, target: Home, plan: MigrationPlan, env: NodeJS.ProcessEnv | undefined): MigrationRecord {
-  assertNoAbandonedCopy(target);
+function recordFreshDecision(install: ManagedInstall, legacy: Home, target: Home, env: NodeJS.ProcessEnv | undefined): MigrationRecord {
   const legacyExisted = existsSync(legacy.root);
+  const record = prepareFreshHome(legacy, target);
+  if (legacyExisted) commitLegacyMigration(install, target, env);
+  return record;
+}
+
+/** A fresh boot records an empty inventory without scanning, copying or writing the old tree. */
+export function prepareFreshHome(legacy: Home, target: Home): MigrationRecord {
+  assertNoAbandonedCopy(target);
   createInstallMarker(target.config, underTestRunner() ? 'test' : 'live');
-  const record: MigrationRecord = { ...migrationRecordFor(plan), files: [], backup: '', deferredAccounts: [], notMoved: [] };
+  const record: MigrationRecord = { version: 1, legacyRoot: resolve(legacy.root), roots: migrationRoots(target),
+    createdAt: new Date().toISOString(), files: [], backup: '', deferredAccounts: [], notMoved: [] };
   // The record publishes before the committed marker: a committed home always has a record.
   withHomeLock(target.config, () => withHomeLock(target.state, () => {
     writeMigrationRecord(target, record);
     writeMigrationMarker(target.config, resolve(legacy.root), 'committed');
   }));
-  if (legacyExisted) commitLegacyMigration(install, target, env);
   return record;
 }
 
@@ -267,7 +274,7 @@ export function migrateLegacyHome(install: ManagedInstall, legacy: Home, target:
   recoverLegacyConfig(legacy);
   options.onStep?.('recovered', 0);
   const plan = planLegacyMigration(legacy, target);
-  if (plan.empty) return { status: 'fresh', record: recordFreshDecision(install, legacy, target, plan, options.env) };
+  if (plan.empty) return { status: 'fresh', record: recordFreshDecision(install, legacy, target, options.env) };
   createInstallMarker(legacy.root, underTestRunner() ? 'test' : 'live');
   assertHomeReadable(legacy.root);
   return withMigration(legacy.root, () => {

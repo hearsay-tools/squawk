@@ -1,4 +1,3 @@
-import { productIdentity } from './home/identity.ts';
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, isAbsolute, relative, resolve } from 'node:path';
@@ -69,30 +68,36 @@ export function canStartFreshProject(root: string): boolean {
   return !pathPresent(join(root, '.ai/cezar')) && projectDestinationAvailable(join(root, '.ai/squawk'));
 }
 
-/**
- * The one rule for a project's write root. A moved project writes `.ai/squawk/` and reads
- * `.ai/cezar/` as its fallback. A fresh project (no legacy path) does the same from its first use
- * when the destination is absent or a real directory; every existing legacy project writes
- * `.ai/cezar/` and reads `.ai/squawk/` as its fallback. Reads never create a marker.
- */
+/** Ordinary reads and writes have exactly one root. Recorded task paths are resolved separately. */
 export function projectPaths(repoRoot: string) {
-  const legacy = join(repoRoot, '.ai', 'cezar');
-  const moved = join(repoRoot, '.ai', 'squawk');
-  const write = projectMoveMarked(repoRoot) || canStartFreshProject(repoRoot) ? moved : legacy;
-  return { write, reads: [write, write === legacy ? moved : legacy] as readonly string[] };
+  const write = join(repoRoot, '.ai', 'squawk');
+  return { write, reads: [write] as readonly string[] };
 }
 
-/** Non-project data directories (including callers' fixtures) keep their old meaning. */
+export function projectNeedsMigration(root: string): boolean {
+  return pathPresent(join(root, '.ai/cezar')) && !projectMoveMarked(root);
+}
+
+export function projectDataDirectory(path: string): boolean {
+  return basename(dirname(path)) === '.ai' && ['cezar', 'squawk'].includes(basename(path));
+}
+
+/** Only migration and ownership checks need both names, never ordinary data readers. */
+export function projectLockDirectories(dataDir: string): readonly string[] {
+  if (!projectDataDirectory(dataDir)) return [dataDir];
+  const parent = dirname(dataDir);
+  return [join(parent, 'squawk'), join(parent, 'cezar')];
+}
+
 export function dataReadDirs(dataDir: string): readonly string[] {
-  if (basename(dirname(dataDir)) !== '.ai' || !['cezar', 'squawk'].includes(basename(dataDir))) return [dataDir];
-  return projectPaths(dirname(dirname(dataDir))).reads;
+  return [dataWriteDir(dataDir)];
 }
 
 export function dataWriteDir(dataDir: string): string {
-  return dataReadDirs(dataDir)[0]!;
+  return projectDataDirectory(dataDir) ? join(dirname(dataDir), 'squawk') : dataDir;
 }
 
-/** Only absence permits fallback. A damaged, unreadable or dangling legacy item still wins. */
+/** Only ENOENT proves absence. A dangling symlink or an unreadable entry still counts. */
 export function pathPresent(path: string): boolean {
   try { lstatSync(path); return true; }
   catch (error) {
@@ -102,15 +107,14 @@ export function pathPresent(path: string): boolean {
 }
 
 export function readDataPath(dataDir: string, ...parts: string[]): string {
-  const roots = dataReadDirs(dataDir);
-  return roots.map(root => join(root, ...parts)).find(pathPresent) ?? join(roots[0]!, ...parts);
+  return join(dataWriteDir(dataDir), ...parts);
 }
 
 export function readProjectPath(repoRoot: string, ...parts: string[]): string {
   return readDataPath(projectPaths(repoRoot).write, ...parts);
 }
 
-/** The `config.json` this project reads: `.ai/squawk/config.json`, or `.ai/cezar/config.json` before the move. */
+/** The `config.json` this project reads: `.ai/squawk/config.json`. */
 export function projectConfigFile(repoRoot: string): string {
   return readProjectPath(repoRoot, 'config.json');
 }
@@ -121,7 +125,7 @@ export const MANAGED_WORKTREE = /(?:^|\/)\.ai\/(?:cezar|squawk)\/worktrees\//;
 /** Guard every destructive path, including rows already copied to the write root's database. An
  *  item a task kept in `.ai/cezar/` at the project move (`legacy-runs.ts`) is not guarded. */
 export function isFallbackProjectPath(repoRoot: string, path: string): boolean {
-  const inside = relative(resolve(projectPaths(repoRoot).reads[1]!), resolve(path));
+  const inside = relative(resolve(repoRoot, '.ai/cezar'), resolve(path));
   const fallback = inside === '' || (inside !== '..' && !inside.startsWith('../') && !inside.startsWith('..\\')) && !isAbsolute(inside);
   return fallback && !legacyRunItem(repoRoot, path);
 }
@@ -135,7 +139,7 @@ export function fallbackProjectWriteError(path: string): string | undefined {
   for (const match of path.matchAll(/(?:^|[\\/])\.ai[\\/](cezar|squawk)(?=[\\/]|$)/g)) {
     const root = path.slice(0, match.index) || '.';
     if (!pathPresent(root)) continue;
-    if (basename(projectPaths(root).reads[1]!) !== match[1]) continue;
+    if (match[1] !== 'cezar') continue;
     // A kept task's own items stay in `.ai/cezar/` after the move, and stay writable.
     if (match[1] === 'cezar' && legacyRunItem(root, path)) continue;
     return `Cannot write read-only project data in ${path}. Use the binary that migrated the project.`;
@@ -147,7 +151,7 @@ export function fallbackProjectWriteError(path: string): string | undefined {
  * Where a project migration moved `path`, a path under `<root>/.ai/cezar/`: the first component
  * that is gone from the old directory and present under `.ai/squawk/` marks the move. Undefined
  * when nothing moved it. A CLI write to a path it was handed before the migration (a task's
- * `CEZ_ARTIFACTS_DIR`) checks this first, so it never recreates a moved directory.
+ * `HSQ_ARTIFACTS_DIR`) checks this first, so it never recreates a moved directory.
  */
 export function movedProjectPath(path: string): string | undefined {
   const parts = resolve(path).split(/[\\/]/);
@@ -159,19 +163,4 @@ export function movedProjectPath(path: string): string | undefined {
     return pathPresent(moved) ? [...parts.slice(0, at), 'squawk', ...parts.slice(at + 1)].join('/') : undefined;
   }
   return undefined;
-}
-
-const noticedProjects = new Set<string>();
-/** A project still served from `.ai/cezar/`, once per process; with a `reason`, a move that waits,
- *  each time: also for a moved project whose leftover items in `.ai/cezar/` could not move. */
-export function noticeLegacyProject(repoRoot: string, options: { reason?: string; warn?: (message: string) => void } = {}): void {
-  const legacy = join(repoRoot, '.ai', 'cezar');
-  const moved = projectPaths(repoRoot).write !== legacy;
-  if (!pathPresent(legacy) || (!options.reason && (moved || noticedProjects.has(repoRoot)))) return;
-  noticedProjects.add(repoRoot);
-  const prefix = productIdentity().command;
-  const message = !options.reason ? `Legacy project directory ${legacy} is still in use; both project directories remain readable.`
-    : moved ? `Project ${repoRoot} keeps items in .ai/cezar/ that did not move: ${options.reason}. They stay readable there; the move runs again at the next start.`
-      : `Project ${repoRoot} keeps its state in .ai/cezar/ for now: ${options.reason}. It is served from both folders; the move runs again at the next start.`;
-  (options.warn ?? console.warn)(`[${prefix}] ${message}`);
 }

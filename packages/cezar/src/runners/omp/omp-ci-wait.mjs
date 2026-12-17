@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 // oxlint-disable-next-line cez/product-env-read -- Runs in OMP's own process without Squawk's module resolver; HSQ_TOOL_CLIENT is the bootstrap URL.
-const rawUrl = process.env.HSQ_TOOL_CLIENT ?? process.env.CEZ_TOOL_CLIENT;
+const rawUrl = process.env.HSQ_TOOL_CLIENT;
 if (!rawUrl) {
   throw new Error('HSQ_TOOL_CLIENT is not set; Squawk must provide the tool client URL in the session environment.');
 }

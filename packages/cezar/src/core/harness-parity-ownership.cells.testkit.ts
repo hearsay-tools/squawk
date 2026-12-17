@@ -66,7 +66,7 @@ const OWNERSHIP_CELLS: OwnershipCells = {
       await driveObservedRun(backend, 'cezar-done', record => TERMINAL.includes(record?.status ?? ''), 30_000,
         async ({ store, manager, runId, repoRoot }) => {
           await waitFor(() => !manager.isActive(runId));
-          const dataDir = join(repoRoot, '.ai/cezar');
+          const dataDir = join(repoRoot, '.ai/squawk');
           store.persistence.flush();
           const records = readPersistedRuns(dataDir);
           await drainFixtureManagers(repoRoot);
@@ -111,7 +111,7 @@ const OWNERSHIP_CELLS: OwnershipCells = {
       await driveObservedRun(backend, 'hold', record => record?.status === 'running' && record.steps.some((step) => step.sessionId !== undefined), 30_000,
         async ({ store, manager, runId, repoRoot }) => {
           await waitFor(() => [...fixtureWork(manager).liveSessions].some(session => session.open));
-          const dataDir = join(repoRoot, '.ai/cezar');
+          const dataDir = join(repoRoot, '.ai/squawk');
           store.persistence.flush();
           // This cockpit was already running beside the owner, which then crashed mid-session.
           const cockpit = RunStore.open(dataDir, { keepLive: true });
@@ -162,7 +162,7 @@ const OWNERSHIP_CELLS: OwnershipCells = {
       await driveObservedRun(backend, 'hold', record => record?.status === 'running' && record.steps.some((step) => step.sessionId !== undefined), 30_000,
         async ({ store, manager, runId, repoRoot }) => {
           await waitFor(() => [...fixtureWork(manager).liveSessions].some(session => session.open));
-          const dataDir = join(repoRoot, '.ai/cezar');
+          const dataDir = join(repoRoot, '.ai/squawk');
           store.persistence.flush();
           const cockpit = RunStore.open(dataDir, { keepLive: true });
           try {

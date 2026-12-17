@@ -9,8 +9,8 @@ import type { CliCommandDefinition, HttpRouteDefinition, SquawkPluginApi } from 
 export const mcpCliCommand: CliCommandDefinition = {
   name: 'mcp',
   usage: [
-    '  cez mcp [--url <origin>] [--repo <dir>]  serve Squawk task tools over MCP stdio (see: mcp --help)',
-    '  cez mcp token <create|list|revoke>       manage bearer tokens for POST /api/v1/mcp',
+    '  hsq mcp [--url <origin>] [--repo <dir>]  serve Squawk task tools over MCP stdio (see: mcp --help)',
+    '  hsq mcp token <create|list|revoke>       manage bearer tokens for POST /api/v1/mcp',
   ],
   parseMode: 'subcommand',
   homeMode: 'conditional',

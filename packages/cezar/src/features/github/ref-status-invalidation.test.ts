@@ -41,7 +41,7 @@ import { createApp } from '../../server/server.ts';
  * just watched this server merge. These tests pin the wiring; `forge/github.test.ts` pins what
  * `forgetRefStatus` and `refNumberFromUrl` actually do.
  *
- * Mutations use `CEZ_DRY_RUN=1`; item-cache reads use a mocked subprocess. Assertions pin
+ * Mutations use `HSQ_DRY_RUN=1`; item-cache reads use a mocked subprocess. Assertions pin
  * the cache effect after success and retention after refusal, through the real driver.
  */
 
@@ -52,28 +52,28 @@ describe('a reference Squawk changes itself is forgotten, not waited out', () =>
     kind: 'pr', status: 'ready',
   }]));
   const primeItem = async () => {
-    process.env.CEZ_DRY_RUN = '0';
+    process.env.HSQ_DRY_RUN = '0';
     execFileMock.mockClear();
     expect(await fetchGithubItem(repoRoot, 'pr', 128)).toEqual({ available: true, item: null });
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
     execFileMock.mockClear();
   };
   const expectItemRead = async (refetched: boolean) => {
-    process.env.CEZ_DRY_RUN = '0';
+    process.env.HSQ_DRY_RUN = '0';
     await fetchGithubItem(repoRoot, 'pr', 128);
     expect(execFileMock.mock.calls.length > 0).toBe(refetched);
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
   };
   let store: RunStore;
   let app: Hono;
-  const previousDryRun = process.env.CEZ_DRY_RUN;
+  const previousDryRun = process.env.HSQ_DRY_RUN;
 
   beforeAll(() => {
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
   });
   afterAll(() => {
-    if (previousDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = previousDryRun;
+    if (previousDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = previousDryRun;
   });
 
   beforeEach(() => {
@@ -82,13 +82,13 @@ describe('a reference Squawk changes itself is forgotten, not waited out', () =>
       callback(args[0] === 'repo' || args[0] === 'auth' ? null : new Error('no pull requests found'), { stdout: '{}', stderr: '' });
     });
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-refinvalidate-'));
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
     execFileSync('git', ['init', '-b', 'main'], { cwd: repoRoot });
     execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repoRoot });
     execFileSync('git', ['config', 'user.name', 'Test'], { cwd: repoRoot });
     execFileSync('git', ['commit', '--allow-empty', '-m', 'init'], { cwd: repoRoot });
     execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/acme/demo.git'], { cwd: repoRoot });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     app = createApp({ home: testHome(),
       repoRoot,
       store,
@@ -140,7 +140,7 @@ describe('a reference Squawk changes itself is forgotten, not waited out', () =>
   it('forgets the pull request it opened', async () => {
     seed(777, 129);
     // A number asked about BEFORE the pull request existed is cached as "this repository has no
-    // such number" — exactly what a `CEZ:PR=N` marker declared ahead of the push looks like.
+    // such number" — exactly what an `HSQ:PR=N` marker declared ahead of the push looks like.
     const worktree = mkdtempSync(join(tmpdir(), 'cez-refinvalidate-wt-'));
     execFileSync('git', ['init', '-b', 'cez/abc'], { cwd: worktree });
     execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: worktree });

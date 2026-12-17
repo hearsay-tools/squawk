@@ -13,7 +13,7 @@ import { runnerFieldIssues } from '../core/runner-fields.ts';
 import { knownStepKinds, stepKindDefinition } from './step-kind-registry.ts';
 import { knownRunnerIds } from '../core/runner-registry.ts';
 
-export const WORKFLOWS_DIR = '.ai/cezar/workflows';
+export const WORKFLOWS_DIR = '.ai/squawk/workflows';
 
 export interface WorkflowLoadIssue {
   path: string;
@@ -22,7 +22,7 @@ export interface WorkflowLoadIssue {
 
 /**
  * Load the workflow catalog: the built-in `quick-task` plus every
- * `.ai/cezar/workflows/*.{yaml,yml}` in the repo. File workflows win name
+ * `.ai/squawk/workflows/*.{yaml,yml}` in the repo. File workflows win name
  * collisions with built-ins. Invalid files are reported, never fatal.
  */
 export async function loadWorkflows(
@@ -31,9 +31,9 @@ export async function loadWorkflows(
   return loadWorkflowDirs(projectPaths(repoRoot).reads.map(root => join(root, 'workflows')));
 }
 
-/** Inspect the fallback separately so deleting a legacy duplicate cannot reveal it. */
-export async function fallbackWorkflowPath(repoRoot: string, name: string): Promise<string | undefined> {
-  const { workflows } = await loadWorkflowDirs([join(projectPaths(repoRoot).reads[1]!, 'workflows')]);
+/** Avoid scaffolding over an authored workflow with a different filename. */
+export async function existingWorkflowPath(repoRoot: string, name: string): Promise<string | undefined> {
+  const { workflows } = await loadWorkflows(repoRoot);
   return workflows.find(workflow => workflow.source === 'file' && workflow.name === name)?.path;
 }
 

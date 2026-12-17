@@ -24,7 +24,7 @@ function mockGh(viewerFail = false) {
     return cb(new Error('unexpected gh call'), null);
   });
 }
-beforeEach(() => { vi.stubEnv('CEZ_DRY_RUN', ''); run.mockReset(); });
+beforeEach(() => { vi.stubEnv('HSQ_DRY_RUN', ''); run.mockReset(); });
 afterEach(() => vi.unstubAllEnvs());
 it('delivers assignees and the viewer through the list contract', async () => {
   mockGh();
@@ -41,7 +41,7 @@ it('viewer failure preserves the issue list and its assignees', async () => {
   expect(data.viewerLogin).toBeUndefined();
 });
 it('dry run includes a usable assignment fixture without a subprocess', async () => {
-  vi.stubEnv('CEZ_DRY_RUN', '1');
+  vi.stubEnv('HSQ_DRY_RUN', '1');
   const data = githubDataSchema.parse(await fetchGithub('/dry-filters'));
   expect(data.viewerLogin).toBeTruthy();
   expect(data.issues.some(i => i.assignees?.includes(data.viewerLogin!))).toBe(true);

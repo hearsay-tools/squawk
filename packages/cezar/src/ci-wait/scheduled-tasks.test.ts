@@ -21,9 +21,9 @@ async function session(overrides: Partial<SquawkToolHandlers> = {}) {
   return owner.provision({ registerWait: notUsed, ask: notUsed, cancelWait: notUsed, finishTurn: notUsed, ...overrides });
 }
 // One connection per call, as client.ts does: see raw() in controller.test.ts (hearsay-tools/cezarion#1484).
-function post(env: Record<string, string>, route: string, body: string, token = env.CEZ_TOOL_TOKEN!) {
+function post(env: Record<string, string>, route: string, body: string, token = env.HSQ_TOOL_TOKEN!) {
   return new Promise<{ status: number; body: string }>((resolve, reject) => {
-    const req = request({ socketPath: env.CEZ_TOOL_SOCKET, agent: false, path: `/api/v1/tools/${route}`, method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' } }, res => {
+    const req = request({ socketPath: env.HSQ_TOOL_SOCKET, agent: false, path: `/api/v1/tools/${route}`, method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' } }, res => {
       let text = ''; res.on('data', chunk => text += chunk); res.on('end', () => resolve({ status: res.statusCode!, body: text }));
     }); req.on('error', reject); req.end(body);
   });
@@ -32,7 +32,7 @@ const valid = { name: 'Check the rollout', prompt: 'Check it', delay: '7d' };
 
 describe('schedule-task route', () => {
   it('forwards a valid schedule-task call and answers the handler\'s result', async () => {
-    vi.stubEnv('CEZ_AUTOMATIONS', undefined);
+    vi.stubEnv('HSQ_AUTOMATIONS', undefined);
     const scheduleTask = vi.fn(async () => created);
     const { env } = await session({ scheduleTask });
     await expect(callScheduleTask(valid, env)).resolves.toEqual(created);
@@ -43,7 +43,7 @@ describe('schedule-task route', () => {
   // Review of #1465: the cap is in bytes, the prompt limit in characters. A prompt of 100 000
   // three-byte or JSON-escaped characters is valid and must reach the handler, on create and update.
   it.each([['ASCII', 'x'], ['CJK', '漢'], ['escaped control', '\u0001']])('accepts a 100 000-character %s prompt on create and update', async (_kind, char) => {
-    vi.stubEnv('CEZ_AUTOMATIONS', undefined);
+    vi.stubEnv('HSQ_AUTOMATIONS', undefined);
     const scheduleTask = vi.fn(async () => created);
     const scheduledTasks = vi.fn(async () => listed);
     const { env } = await session({ scheduleTask, scheduledTasks });
@@ -55,7 +55,7 @@ describe('schedule-task route', () => {
   });
 
   it('refuses at plus delay with invalid_request naming the field', async () => {
-    vi.stubEnv('CEZ_AUTOMATIONS', undefined);
+    vi.stubEnv('HSQ_AUTOMATIONS', undefined);
     const scheduleTask = vi.fn(async () => created);
     const { env } = await session({ scheduleTask });
     const answer = await callScheduleTask({ ...valid, at: '2026-10-29T09:00Z' }, env);
@@ -67,7 +67,7 @@ describe('schedule-task route', () => {
   });
 
   it('answers unavailable when the handler is absent', async () => {
-    vi.stubEnv('CEZ_AUTOMATIONS', '1');
+    vi.stubEnv('HSQ_AUTOMATIONS', '1');
     const { env } = await session();
     await expect(callScheduleTask(valid, env)).resolves.toMatchObject({ ok: false, code: 'unavailable' });
     await expect(callScheduledTasks({ action: 'list' }, env)).resolves.toMatchObject({ ok: false, code: 'unavailable' });
@@ -76,7 +76,7 @@ describe('schedule-task route', () => {
   it('answers automations_off only for the explicit opt-out', async () => {
     const scheduleTask = vi.fn(async () => created);
     const scheduledTasks = vi.fn(async () => listed);
-    vi.stubEnv('CEZ_AUTOMATIONS', '0');
+    vi.stubEnv('HSQ_AUTOMATIONS', '0');
     const { env } = await session({ scheduleTask, scheduledTasks });
     await expect(callScheduleTask(valid, env)).resolves.toMatchObject({ ok: false, code: 'automations_off' });
     await expect(callScheduledTasks({ action: 'list' }, env)).resolves.toMatchObject({ ok: false, code: 'automations_off' });
@@ -85,7 +85,7 @@ describe('schedule-task route', () => {
   });
 
   it('refuses an unknown token with 401', async () => {
-    vi.stubEnv('CEZ_AUTOMATIONS', undefined);
+    vi.stubEnv('HSQ_AUTOMATIONS', undefined);
     const scheduleTask = vi.fn(async () => created);
     const { env } = await session({ scheduleTask });
     expect((await post(env, 'schedule-task', JSON.stringify(valid), 'invalid')).status).toBe(401);
@@ -96,7 +96,7 @@ describe('schedule-task route', () => {
 
 describe('scheduled-tasks route', () => {
   it('forwards one action to the handler and answers its result', async () => {
-    vi.stubEnv('CEZ_AUTOMATIONS', '1');
+    vi.stubEnv('HSQ_AUTOMATIONS', '1');
     const scheduledTasks = vi.fn(async () => listed);
     const { env } = await session({ scheduledTasks });
     await expect(callScheduledTasks({ action: 'list', archived: 'include' }, env)).resolves.toEqual(listed);
@@ -108,7 +108,7 @@ describe('scheduled-tasks route', () => {
 
   // A full list passes the 32 KiB answer cap the other tools keep.
   it('answers a list of 50 tasks with long names in full', async () => {
-    vi.stubEnv('CEZ_AUTOMATIONS', '1');
+    vi.stubEnv('HSQ_AUTOMATIONS', '1');
     const many: ScheduledTasksAnswer = { ok: true, tasks: Array.from({ length: 50 }, (_, index) => ({ ...task, id: `a${index}`, name: 'n'.repeat(200), url: `http://127.0.0.1:4100/p/cezar/automations/${'u'.repeat(500)}` })) };
     const { env } = await session({ scheduledTasks: async () => many });
     await expect(callScheduledTasks({ action: 'list' }, env)).resolves.toEqual(many);

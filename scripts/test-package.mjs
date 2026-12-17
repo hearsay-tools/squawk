@@ -49,10 +49,10 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 
 function fingerprints(repo, env) {
   const inputs = buildInputs(repo).sort().map(file => [relative(repo, file), digest(readFileSync(file))]);
-  // Vite exposes VITE_* and NODE_ENV to the bundle. CEZ_API_PORT is read by
+  // Vite exposes VITE_* and NODE_ENV to the bundle. HSQ_API_PORT is read by
   // vite.config.ts. npm_execpath only chooses the npm binary in check:pack.
   // Hash values so the stamp never stores URLs or other environment contents.
-  const environment = ['NODE_ENV', 'CEZ_API_PORT', ...Object.keys(env).filter(key => key.startsWith('VITE_'))]
+  const environment = ['NODE_ENV', 'HSQ_API_PORT', ...Object.keys(env).filter(key => key.startsWith('VITE_'))]
     .sort().map(key => [key, env[key] ?? null]);
   return { inputs: digest(JSON.stringify(inputs)), environment: digest(JSON.stringify(environment)) };
 }

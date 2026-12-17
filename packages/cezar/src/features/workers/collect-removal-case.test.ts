@@ -33,7 +33,7 @@ describe('worker collect during a pending history deletion', { timeout: 15_000 }
     });
     expect(f.store.retention.deleteRun(workerId)).toBe(false);
     fault.mockRestore();
-    const dataDir = join(f.root, '.ai/cezar');
+    const dataDir = join(f.root, '.ai/squawk');
     retainAutosaveCleanup(dataDir, workerId, f.root, 'autosave cleanup pending', { processes: [], groups: [], uncertain: false });
 
     await expect(f.service.collect(f.caller, { workerId })).rejects.toMatchObject({

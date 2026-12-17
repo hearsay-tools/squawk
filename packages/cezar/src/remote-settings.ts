@@ -2,7 +2,7 @@ import { assertHomeWritable } from './home/install-marker.ts';
 /**
  * The host grants for remote settings administration (hearsay-tools/cezarion#2428).
  *
- * A remote cockpit (`CEZ_REMOTE=1`) keeps Agent config and worktree setup read-only, because both
+ * A remote cockpit (`HSQ_REMOTE=1`) keeps Agent config and worktree setup read-only, because both
  * persist commands the host runs outside an agent's tool permissions. The host operator can grant
  * those settings and browser sign-in (which writes host credentials) to the users one cockpit admits by running `cez remote-settings enable`, which
  * writes `~/.cezar/remote-settings/<port>.json` for that cockpit's listen port. The grant names a

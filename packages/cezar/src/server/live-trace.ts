@@ -47,7 +47,7 @@ function digest(data: unknown): { sha256: string; bytes: number; preview: string
 }
 
 /**
- * The trace `HSQ_LIVE_TRACE` (`CEZ_LIVE_TRACE` fallback) asks for, or `undefined` when it is
+ * The trace `HSQ_LIVE_TRACE` asks for, or `undefined` when it is
  * unset. The value is an absolute file path. Lines go through one buffered write stream, so a
  * publish never waits for the disk. Each boot starts the files empty. When one file reaches
  * `fileBytes`, the trace continues in the other file and empties it first, so the trace keeps

@@ -16,7 +16,7 @@ import { z } from 'zod';
 import { runDataDir } from '../project-paths.ts';
 import { upgradeRemovedRunnerResult } from './legacy-run-rows.ts';
 import type { TaskResults } from './ports.ts';
-import { bindTaskResultPath, bindWorkerResultPath, taskResultsDirectory, workerResultsDirectory } from './project-run-sources.ts';
+import { taskResultsDirectory, workerResultsDirectory } from './project-run-sources.ts';
 import type { CommitSource } from './run-persistence.ts';
 import { commitStoreTaskResult } from './task-result-commit.ts';
 import { commitStoreWorkerResult } from './worker-result-commit.ts';
@@ -28,8 +28,6 @@ type WorkerResultFile = z.infer<typeof workerResultFileSchema>;
 export interface TaskResultsState {
   peek(id: string): RunRecord | undefined;
   hasRun(id: string): boolean;
-  isFallbackRun(id: string): boolean;
-  hasFallbackRun(id: string): boolean;
   writeDir(id: string): string;
   sourceDataDir(id: string): string;
   redactTaskResult(value: StoredTaskResult): StoredTaskResult;
@@ -76,17 +74,8 @@ export class TaskResultsTopic implements TaskResults {
   constructor(private readonly dataDir: string, private readonly state: TaskResultsState) {}
 
   private taskResultsDir(runId: string, write = false, familyId?: string): string {
-    let baseDir: string;
-    if (write) {
-      // Assert the owning family is writable before touching disk, then use the task's own dir.
-      this.state.writeDir(familyId && !this.state.hasRun(runId) ? familyId : runId);
-      baseDir = runDataDir(this.dataDir, runId);
-    } else if (!this.state.hasRun(runId) && familyId) {
-      baseDir = this.state.isFallbackRun(familyId) ? this.state.sourceDataDir(familyId) : runDataDir(this.dataDir, runId);
-    } else {
-      baseDir = this.state.sourceDataDir(runId);
-    }
-    return taskResultsDirectory(baseDir, runId, write);
+    if (write) this.state.writeDir(familyId && !this.state.hasRun(runId) ? familyId : runId);
+    return taskResultsDirectory(runDataDir(this.dataDir, runId), runId, write);
   }
 
   private legacyWorkerResultsDir(parentId: string): string {
@@ -108,8 +97,7 @@ export class TaskResultsTopic implements TaskResults {
       const raw = readBoundedRegularFile(path);
       if (raw === undefined) return undefined;
       const file = taskResultFileSchema.parse(upgradeRemovedRunnerResult(JSON.parse(raw)));
-      const fallbackCheckId = familyId && !this.state.hasRun(runId) ? familyId : runId;
-      if (!bindTaskResultPath(file.result.diff, this.dataDir, this.state.hasFallbackRun(fallbackCheckId), runId, path)) return undefined;
+      if (file.result.diff.state === 'available' && file.result.diff.path !== undefined && file.result.diff.path !== path) return undefined;
       if (!matchesTaskPointer(file, runId, reference)) return undefined;
       return file;
     } catch {
@@ -128,7 +116,7 @@ export class TaskResultsTopic implements TaskResults {
       const raw = readBoundedRegularFile(path);
       if (raw === undefined) return undefined;
       const file = workerResultFileSchema.parse(upgradeRemovedRunnerResult(JSON.parse(raw)));
-      if (!bindWorkerResultPath(file.result.diff, this.dataDir, this.state.hasFallbackRun(parentId), parentId, path)) return undefined;
+      if (file.result.diff.state === 'available' && file.result.diff.path !== path) return undefined;
       if (file.result.parentRunId !== parentId || file.result.workerId !== workerId || file.result.workspace.ownerRunId !== workerId ||
         file.result.revision !== reference.revision || file.result.observedAt !== reference.observedAt ||
         (file.result.diff.state === 'available' && (file.result.diff.snapshotId !== reference.snapshotId || file.diffSnapshot === undefined))) {

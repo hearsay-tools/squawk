@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { realpathSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
-import { dataReadDirs, runDataDir } from '../project-paths.ts';
+import { runDataDir } from '../project-paths.ts';
 import type { WorkerProcessRecord } from '../core/process-stat.ts';
 import { agentTmpDirMayExist, removeAgentTmpDir } from './agent-tmpdir.ts';
 import { guardedJsonSql } from './guarded-json-sql.ts';
@@ -235,7 +235,7 @@ export class RunRetentionTopic implements RunRetention {
       return run && !this.state.hasFallbackRun(id) && RETENTION_RUN_RULE.matches(run) ? [id] : [];
     });
     const skipped = overflow.filter(id => this.state.hasFallbackRun(id)).length;
-    if (skipped) console.info(`[hsq] Retention skipped ${skipped} read-only fallback run(s) under ${dataReadDirs(this.dataDir)[1]}.`);
+    if (skipped) console.info(`[hsq] Retention skipped ${skipped} read-only fallback run(s) under ${resolve(this.dataDir, '../cezar')}.`);
     const cold = overflow.filter((id) => !this.state.held.has(id) && !this.state.hasFallbackRun(id));
     if (cold.length > 0) {
       // Another process's runs are its own to keep or archive (#779, plan step 3).

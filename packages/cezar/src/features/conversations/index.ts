@@ -22,7 +22,7 @@ import { conversationsSessionRoute } from './routes.ts';
 /** `hsq message`: task conversations CLI over `/api/v1/conversations/*`. */
 export const messageCliCommand: CliCommandDefinition = {
   name: 'message',
-  usage: ["  cez message               message tasks (see: message --help)"],
+  usage: ["  hsq message               message tasks (see: message --help)"],
   parseMode: 'subcommand',
   homeMode: 'none',
   runtimeMode: 'none',

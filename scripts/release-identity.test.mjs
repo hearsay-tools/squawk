@@ -11,7 +11,6 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
 const { releasePackages, packChecks, cleanupTags } = require('../.github/scripts/release-packages.cjs');
 const { RELEASE_BUMP_FILE_RE, releaseBumpPaths } = require('../.github/scripts/release-bump-pr.cjs');
-const { compatibilityEntry, COMPATIBILITY_ENTRIES } = require('../packages/cezar/src/release/compatibility.ts');
 const { validateArchives } = require('../.github/scripts/pr-snapshot.cjs');
 
 function fixture() {
@@ -22,7 +21,7 @@ function fixture() {
   };
   put('package.json', '{"private":true,"type":"module"}\n');
   for (const module of ['home/identity.ts', 'release/manifests.ts', 'release/publication.ts',
-    'release/compatibility.ts', 'release/stable.ts', 'release/snapshot.ts', 'core/product-env.ts', 'git-command.ts',
+    'release/stable.ts', 'release/snapshot.ts', 'core/product-env.ts', 'git-command.ts',
     'detached-process.ts', 'core/process-stat.ts']) {
     put(`packages/cezar/src/${module}`, readFileSync(join(root, 'packages/cezar/src', module)));
   }
@@ -35,6 +34,7 @@ function fixture() {
   for (const [key, name] of Object.entries(names)) {
     const folder = key === 'apiClient' ? 'api-client' : key;
     const pkg = { name, version: '1.2.3', private: key !== 'cezar', files: ['entry.js'] };
+    if (key === 'cezar') pkg.bin = { hsq: 'entry.js' };
     if (key === 'web') pkg.devDependencies = { '@wjarka/cezarion': '^1.2.3' };
     put(`packages/${folder}/package.json`, `${JSON.stringify(pkg, null, 2)}\n`);
     put(`packages/${folder}/entry.js`, 'export {};\n');
@@ -85,33 +85,25 @@ function releaseSnapshot(dir, calls) {
 }
 
 for (const [name, channel] of Object.entries(channels)) {
-  test(`${name} release publishes the new package and the compatibility packages`, () => {
+  test(`${name} release publishes only the scoped package`, () => {
     const dir = fixture();
     try {
       const stdout = run(dir, channel);
       const calls = readFileSync(join(dir, 'calls.ndjson'), 'utf8').trim().split('\n').map(JSON.parse);
-      // npm refuses the unscoped name `hsq`, so the new identity publishes no alias package.
-      assert.deepEqual(calls.map(c => c.pkg.name), ['@hearsay-tools/squawk', '@wjarka/cezarion', 'cezarion']);
-      assert.deepEqual(calls.map(c => c.args), Array(3).fill(['publish', '--tag', channel.tag, '--access', 'public', '--ignore-scripts', '--dry-run']));
+      assert.deepEqual(calls.map(c => c.pkg.name), ['@hearsay-tools/squawk']);
+      assert.deepEqual(calls[0].args, ['publish', '--tag', channel.tag, '--access', 'public', '--ignore-scripts', '--dry-run']);
       const range = name === 'stable' ? `^${channel.version}` : channel.version;
       assert.equal(calls[0].pkg.version, channel.version);
       const result = JSON.parse(stdout.match(/result: (\{.*\})$/m)[1]);
       const command = `npx -p @hearsay-tools/squawk@${channel.version} hsq`;
       if (name === 'stable') assert.equal(result.runCommand, command);
       else assert.ok(result.installLines.every(line => line.startsWith(`${command} `)), result.installLines.join('\n'));
-      for (const call of calls.slice(1)) {
-        assert.deepEqual(call.pkg.dependencies, { [calls[0].pkg.name]: channel.version,
-          ...(call.pkg.name === 'cezarion' ? { '@wjarka/cezarion': channel.version } : {}) });
-        assert.deepEqual(call.pkg.bin, { cezarion: 'dist/index.js', cez: 'dist/index.js', hsq: 'dist/hsq.js' });
-      }
       const source = readFileSync(join(dir, 'packages/cezar/package.json'), 'utf8');
       assert.equal(JSON.parse(source).name, '@wjarka/cezarion');
       assert.equal(JSON.parse(readFileSync(join(dir, 'packages/web/package.json'))).devDependencies['@wjarka/cezarion'], range);
       const snapshot = releaseSnapshot(dir, calls.map(call => {
         const { gitHead: _source, ...pkg } = call.pkg;
-        const cwd = pkg.name === '@hearsay-tools/squawk' ? join(dir, '<publication>')
-          : join(dir, '<compatibility>', pkg.name === 'cezarion' ? 'legacyAlias' : 'legacyScoped');
-        return { ...call, pkg, cwd };
+        return { ...call, pkg, cwd: join(dir, '<publication>') };
       }));
       const file = join(root, 'scripts/fixtures/release-identity', `${name}.json`);
       if (process.env.UPDATE_RELEASE_SNAPSHOTS === '1') writeFileSync(file, `${JSON.stringify(snapshot, null, 2)}\n`);
@@ -158,40 +150,21 @@ test('trusted PR archives accept only the projected identity', () => {
       const version = '1.2.3-pr7.9';
       const artifacts = join(dir, 'archives');
       mkdirSync(artifacts);
-      const pack = (key, pkg, entry, missing) => {
+      const pack = (key, pkg) => {
         const folder = join(dir, key);
         rmSync(folder, { recursive: true, force: true });
         mkdirSync(join(folder, 'package'), { recursive: true });
         writeFileSync(join(folder, 'package/package.json'), JSON.stringify(pkg));
-        if (key.startsWith('legacy')) {
-          mkdirSync(join(folder, 'package/dist'), { recursive: true });
-          for (const file of COMPATIBILITY_ENTRIES) {
-            if (file !== missing) writeFileSync(join(folder, 'package', file), entry ?? compatibilityEntry());
-          }
-        }
         execFileSync('tar', ['-czf', join(artifacts, `${key}.tgz`), '-C', folder, 'package']);
       };
-      pack('cezar', { name: manifests.cezar.name, version });
-      for (const key of ['legacyScoped', 'legacyAlias']) {
-        if (manifests[key]) {
-          const pkg = { ...manifests[key], version, dependencies: Object.fromEntries(Object.keys(manifests[key].dependencies).map(name => [name, version])) };
-          pack(key, pkg);
-        }
-      }
+      pack('cezar', { name: manifests.cezar.name, version, bin: manifests.cezar.bin });
       const options = { artifacts, manifests, plan: { pr: 7, runNumber: 9, attempt: 1 } };
       assert.deepEqual(validateArchives(options).map(e => e.pkg.name), Object.values(manifests).filter(pkg => !pkg.private).map(pkg => pkg.name));
-      const pkg = { ...manifests.legacyScoped, version, dependencies: { [manifests.cezar.name]: version } };
-      pack('legacyScoped', { ...pkg, dependencies: { [manifests.cezar.name]: `^${version}` } });
-      assert.throws(() => validateArchives(options), /Invalid forwarding manifest/);
-      pack('legacyScoped', pkg, 'console.error("second notice");');
-      assert.throws(() => validateArchives(options), /Invalid forwarding entry/);
-      pack('legacyScoped', pkg);
-      const alias = { ...manifests.legacyAlias, version, dependencies: Object.fromEntries(Object.keys(manifests.legacyAlias.dependencies).map(name => [name, version])) };
-      pack('legacyAlias', { ...alias, dependencies: { [manifests.cezar.name]: version } });
-      assert.throws(() => validateArchives(options), /Invalid forwarding manifest/);
-      pack('legacyAlias', alias, undefined, 'bin.js');
-      assert.throws(() => validateArchives(options), /Command failed/);
-      pack('legacyAlias', alias);
+      pack('legacyAlias', { name: 'cezarion', version });
+      assert.throws(() => validateArchives(options), /Unexpected snapshot archive set/);
+      rmSync(join(artifacts, 'legacyAlias.tgz'));
+      pack('cezar', { name: manifests.cezar.name, version, bin: { ...manifests.cezar.bin, cez: 'dist/index.js' } });
+      assert.throws(() => validateArchives(options), /Unexpected snapshot binary/);
       // The source workspace name is not a publication identity.
       pack('cezar', { name: '@wjarka/cezarion', version });
       assert.throws(() => validateArchives(options), /Unexpected snapshot package identity/);
@@ -203,31 +176,30 @@ test('PR pack paths and artifact names', () => {
   try {
     run(dir, channels.pr, true);
     const calls = readFileSync(join(dir, 'calls.ndjson'), 'utf8').trim().split('\n').map(JSON.parse);
-    assert.deepEqual(calls.map(c => c.pkg.name), ['@hearsay-tools/squawk', '@wjarka/cezarion', 'cezarion']);
-    assert.deepEqual(calls.map(c => c.args), Array(3).fill(['pack', '--ignore-scripts', '--json', '--pack-destination', join(dir, 'snapshot-artifacts')]));
+    assert.deepEqual(calls.map(c => c.pkg.name), ['@hearsay-tools/squawk']);
+    assert.deepEqual(calls[0].args, ['pack', '--ignore-scripts', '--json', '--pack-destination', join(dir, 'snapshot-artifacts')]);
     assert.equal(readFileSync(join(dir, 'snapshot-artifacts/cezar.tgz'), 'utf8'), 'stub');
     assert.deepEqual(require('node:fs').readdirSync(join(dir, 'snapshot-artifacts')).sort(),
-      ['cezar', 'legacyScoped', 'legacyAlias'].map(key => `${key}.tgz`).sort());
+      ['cezar.tgz']);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('CI packs and cleanup use the new identity and the compatibility packages', () => {
+test('CI packs and cleanup use the scoped identity without forwarding packages', () => {
   const dir = fixture();
   try {
     const calls = [];
     packChecks({ root: dir, execute: (cmd, args, options) => calls.push({ cmd, args, options, bytes: readFileSync(join(options.cwd, 'package.json'), 'utf8') }) });
-    assert.equal(calls.length, 3);
+    assert.equal(calls.length, 1);
     assert.equal(calls[0].cmd, 'npm');
     assert.deepEqual(calls[0].args, ['pack', '--dry-run', '--ignore-scripts']);
     assert.equal(JSON.parse(calls[0].bytes).name, '@hearsay-tools/squawk');
-    assert.deepEqual(calls[1].args, ['pack', '--dry-run', '--ignore-scripts']);
     assert.equal('alias' in releasePackages(dir).dirs, false);
     assert.equal(RELEASE_BUMP_FILE_RE.test('alias-cezarion/package.json'), false);
     assert.equal(RELEASE_BUMP_FILE_RE.test('packages/cezar/package.json'), true);
     assert.deepEqual(releaseBumpPaths(), ['packages/*/package.json', 'pnpm-lock.yaml']);
     const cleanup = [];
     const names = cleanupTags({ root: dir, tag: 'pr-7', execute: (cmd, args) => cleanup.push({ cmd, args }) });
-    assert.deepEqual(names, ['@hearsay-tools/squawk', '@open-mercato/cezar-api-client', '@wjarka/cezarion', 'cezarion']);
+    assert.deepEqual(names, ['@hearsay-tools/squawk', '@open-mercato/cezar-api-client']);
     assert.deepEqual(cleanup.map(c => c.args), names.map(pkg => ['dist-tag', 'rm', pkg, 'pr-7']));
     assert.deepEqual(cleanupTags({ root: dir, tag: 'pr-7', dryRun: true, execute: () => assert.fail('dry cleanup executed npm') }), names);
   } finally { rmSync(dir, { recursive: true, force: true }); }

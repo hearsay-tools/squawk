@@ -21,13 +21,13 @@ async function listening(child: ChildProcessWithoutNullStreams): Promise<string>
 async function fixture(persistent = false) {
   const cwd = mkdtempSync(join(tmpdir(), 'opencode-dispatch-'));
   const env = { ...process.env };
-  for (const key of Object.keys(env)) if (key.startsWith('CEZ_') || key === 'OPENCODE_CONFIG_CONTENT') delete env[key];
+  for (const key of Object.keys(env)) if (key.startsWith('HSQ_') || key === 'OPENCODE_CONFIG_CONTENT') delete env[key];
   // Preserve coverage for the native mock process in the quality measurement.
   env.NODE_V8_COVERAGE = process.env.NODE_V8_COVERAGE;
   if (persistent) {
     const control = join(cwd, 'failure.json');
     writeFileSync(control, JSON.stringify({ mode: 'persistent', opening: 'fail-this', failure: 'provider' }));
-    env.CEZ_MOCK_FAILURE_CONTROL = control;
+    env.HSQ_MOCK_FAILURE_CONTROL = control;
   }
   const child = spawn(process.execPath, [fileURLToPath(new URL('../../scripts/mock-opencode-serve.mjs', import.meta.url))], { cwd, env, stdio: 'pipe' });
   child.stderr.resume();

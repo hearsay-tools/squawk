@@ -17,9 +17,9 @@ async function nativePrompt(prompt: string, gatedFailure: boolean) {
   const control = join(dir, 'failure.json');
   if (gatedFailure) writeFileSync(control, JSON.stringify({ mode: 'gated-once' }));
   const env = { ...process.env };
-  delete env.CEZ_MOCK_FAILURE_CONTROL;
-  delete env.CEZ_MOCK_DELIVERY_CONTROL;
-  if (gatedFailure) env.CEZ_MOCK_FAILURE_CONTROL = control;
+  delete env.HSQ_MOCK_FAILURE_CONTROL;
+  delete env.HSQ_MOCK_DELIVERY_CONTROL;
+  if (gatedFailure) env.HSQ_MOCK_FAILURE_CONTROL = control;
   const child = spawn(process.execPath, [new URL('../../scripts/mock-omp-rpc.mjs', import.meta.url).pathname], {
     cwd: dir,
     env,

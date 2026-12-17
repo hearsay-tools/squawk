@@ -125,19 +125,12 @@ export class CiToolController {
     // before overlaying the per-session env from launch parts so GET /api/v1/tools matches squawkToolNames(spec.env).
     const capabilityEnv: NodeJS.ProcessEnv = { ...process.env };
     for (const key of [
-      'CEZ_DELEGATION_URL', 'HSQ_DELEGATION_URL',
-      'CEZ_DELEGATION_TOKEN', 'HSQ_DELEGATION_TOKEN',
-      'CEZ_PROJECT_ID', 'HSQ_PROJECT_ID',
-      'CEZ_COCKPIT_URL', 'HSQ_COCKPIT_URL',
+      'HSQ_DELEGATION_URL',
+      'HSQ_DELEGATION_TOKEN',
+      'HSQ_PROJECT_ID',
+      'HSQ_COCKPIT_URL',
     ]) delete capabilityEnv[key];
     if (sessionEnv) {
-      for (const key of Object.keys(sessionEnv)) {
-        const suffix = key.replace(/^(?:CEZ|HSQ)_/, '');
-        if (suffix !== key) {
-          delete capabilityEnv[`CEZ_${suffix}`];
-          delete capabilityEnv[`HSQ_${suffix}`];
-        }
-      }
       Object.assign(capabilityEnv, sessionEnv);
     }
     const capability: Capability = { ...handlers, lifetime: new AbortController(), env: capabilityEnv };

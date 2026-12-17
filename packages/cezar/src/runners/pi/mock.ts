@@ -3,7 +3,7 @@ import { COMMON_MOCK_SCENARIOS, PROVIDER_ERROR_MOCK_SCENARIOS, STDIO_ASK_MOCK_SC
 /** The pi runner's native mock and its scenario adapter (the `mock` part). Data only. */
 export const PI_MOCK = {
   askResumeCases: [{ kind: 'squawk_ask', scenario: 'ask-resume', answer: 'Library: Vitest' }],
-  binEnv: 'CEZ_PI_BIN',
+  binEnv: 'HSQ_PI_BIN',
   script: 'mock-pi-rpc.mjs',
   defaultToolsBypassAllowlist: true,
   // scripts/mock-pi-rpc.mjs: an empty session file holds no session, so the resume opens a fresh one.

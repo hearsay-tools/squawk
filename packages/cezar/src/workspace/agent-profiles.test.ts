@@ -33,7 +33,7 @@ sealTestRunners(claudeRunner, codexRunner, opencodeRunner, piRunner, ompRunner);
  * does not. They differ on purpose — see the assertions.
  */
 describe('agent profile resolution', () => {
-  const originalHome = process.env.CEZ_HOME;
+  const originalHome = process.env.HSQ_HOME;
   let home: string;
 
   beforeEach(() => {

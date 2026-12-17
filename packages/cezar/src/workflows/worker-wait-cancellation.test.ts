@@ -23,7 +23,7 @@ it('cancels before park durably without releasing an executing parent slot', asy
     const cancelled = manager.cancelWorkerWait(p.id, wait.id);
     expect(cancelled).toMatchObject({ id: wait.id, phase: 'wake-pending', reason: 'cancelled', wakeId: wait.id });
     expect(semaphore.busy()).toBe(1); expect(store.getRun(w.id)?.status).toBe('queued');
-    const disk = readPersistedRuns(join(root, '.ai/cezar')) as RunRecord[];
+    const disk = readPersistedRuns(join(root, '.ai/squawk')) as RunRecord[];
     // hearsay-tools/cezarion#1235: a cancelled wait moves to lastWaits and queues no wake.
     expect(lastWaitOf(disk.find(run => run.id === p.id))).toMatchObject({ id: wait.id, reason: 'cancelled' });
     expect(store.getRun(p.id)?.agentInputs?.some(input => input.deliveredAt)).not.toBe(true);
@@ -41,7 +41,7 @@ it('answers a cancelled wait from the entry its commit settled, and never one th
     commit.mockRestore();
     expect(store.getRun(p.id)?.waits?.find(entry => entry.id === wait.id)?.phase).toBe('open');
     const cancelled = manager.cancelWorkerWait(p.id, wait.id);
-    expect(cancelled).toEqual(lastWaitOf(readPersistedRuns(join(root, '.ai/cezar')).find(run => run.id === p.id)));
+    expect(cancelled).toEqual(lastWaitOf(readPersistedRuns(join(root, '.ai/squawk')).find(run => run.id === p.id)));
     expect(cancelled).toMatchObject({ id: wait.id, reason: 'cancelled' });
     writeFileSync(release, 'release');
     await until(() => !waitOf(store.getRun(p.id)));
@@ -68,7 +68,7 @@ it('restarts a cancelled wait and retains its receipt across restarts without a 
     const release = join(root, 'release-recovered-turn'); const wire = controlledWire({ firstResultGate: release });
     const p = await parent(); await until(wire.initialReceived); const w = await worker(p.id);
     const wait = register(p.id, [w.id]); manager.cancelWorkerWait(p.id, wait.id);
-    const disk = readPersistedRuns(join(root, '.ai/cezar'));
+    const disk = readPersistedRuns(join(root, '.ai/squawk'));
     writeFileSync(release, 'release');
     await restart(false, disk);
     await until(() => !waitOf(store.getRun(p.id)));
@@ -81,7 +81,7 @@ it('restarts a cancelled wait and retains its receipt across restarts without a 
   });
 it('failed cancellation checkpoint publishes no wake and keeps the original wait retryable', async () => {
     const p = await parent('mock:slow'); const w = await worker(p.id); const wait = register(p.id, [w.id]);
-    store.persistence.flush(); const release = blockRunWrites(join(root, '.ai/cezar'));
+    store.persistence.flush(); const release = blockRunWrites(join(root, '.ai/squawk'));
     try {
       expect(() => manager.cancelWorkerWait(p.id, wait.id)).toThrow();
       expect(waitOf(store.getRun(p.id))).toEqual(wait);

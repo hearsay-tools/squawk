@@ -19,10 +19,10 @@ export { RESUME_DIAGNOSTICS_GROUPS } from './resume-diagnostics-rows.testkit.ts'
 // saved message over the restart explanation, must fail on every native input wire.
 function native(runner: string) {
   const adapter = HARNESS_ADAPTERS[runner]!;
-  vi.stubEnv('CEZ_DRY_RUN', '0');
+  vi.stubEnv('HSQ_DRY_RUN', '0');
   vi.stubEnv(adapter.binEnv, adapter.mockBin);
-  vi.stubEnv('CEZ_MOCK_ARGS_FILE', join(root, 'args'));
-  vi.stubEnv('CEZ_MOCK_STDIN_FILE', join(root, 'stdin'));
+  vi.stubEnv('HSQ_MOCK_ARGS_FILE', join(root, 'args'));
+  vi.stubEnv('HSQ_MOCK_STDIN_FILE', join(root, 'stdin'));
   return () => ciNativeMessages(runner, root).map(text => {
     // In-thread runners prepend their system instructions to the native input.
     const separator = '\n\n---\n\n';
@@ -54,7 +54,7 @@ const RESUME_DIAGNOSTICS_CELLS: ResumeDiagnosticsCells = {
         const before = messages().length;
         expect(manager.continueRun(id, { text })).toEqual({ ok: true });
         // Read the committed row before async startup: error clearing must not lose the cause.
-        const disk = readPersistedRuns(join(root, '.ai/cezar')).find(run => run.id === id)!;
+        const disk = readPersistedRuns(join(root, '.ai/squawk')).find(run => run.id === id)!;
         expect(disk.error).toBeUndefined();
         expect(disk.continuationMessage).toMatchObject({
           text: text || 'Continue.',
@@ -105,7 +105,7 @@ const RESUME_DIAGNOSTICS_CELLS: ResumeDiagnosticsCells = {
   R91: (runner) => async () => {
       const messages = native(runner);
       const id = await start(runner, 'cezar-done');
-      const text = `The Squawk process restarted while you were working on this task. Read the handoff file (CEZ_HANDOFF_FILE) to recover context, then continue the task from where you left off.`;
+      const text = `The Squawk process restarted while you were working on this task. Read the handoff file to recover context, then continue the task from where you left off.`;
       const before = messages().length;
       expect(manager.continueRun(id, { text })).toEqual({ ok: true });
       await until(() => messages().length > before);
@@ -120,13 +120,13 @@ const RESUME_DIAGNOSTICS_CELLS: ResumeDiagnosticsCells = {
       expect(manager.continueRun(id, {
         text, images: [{ type: 'file', mediaType: 'application/pdf', data: Buffer.from('brief-1380').toString('base64') }],
       }, true)).toEqual({ ok: true });
-      const accepted = readPersistedRuns(join(root, '.ai/cezar')).find(run => run.id === id)!;
+      const accepted = readPersistedRuns(join(root, '.ai/squawk')).find(run => run.id === id)!;
       expect(accepted.continuationMessage.images).toHaveLength(1);
       const url = accepted.continuationMessage.images[0] as string;
-      const path = join(root, '.ai/cezar/runs', `${id}-images`, url.split('/').at(-1)!);
+      const path = join(root, '.ai/squawk/runs', `${id}-images`, url.split('/').at(-1)!);
       const before = messages().length;
       await restart();
-      const recovered = readPersistedRuns(join(root, '.ai/cezar')).find(run => run.id === id)!;
+      const recovered = readPersistedRuns(join(root, '.ai/squawk')).find(run => run.id === id)!;
       expect(recovered.continuationMessage).toMatchObject({ text, images: [url], resumeContext: {
         failure: { stepId: failed.id, error: failed.error }, restarted: true,
       } });
@@ -148,7 +148,7 @@ const RESUME_DIAGNOSTICS_CELLS: ResumeDiagnosticsCells = {
       const before = messages().length;
       const held = vi.spyOn(semaphore, 'maxParallel').mockReturnValue(0);
       await restart();
-      const checkpoint = readPersistedRuns(join(root, '.ai/cezar')).find(run => run.id === id)!;
+      const checkpoint = readPersistedRuns(join(root, '.ai/squawk')).find(run => run.id === id)!;
       expect(checkpoint.continuationMessage).toMatchObject({ text: 'Continue.', origin: 'lifecycle', resumeContext: { restarted: true } });
       await restart();
       held.mockRestore();
@@ -172,7 +172,7 @@ const RESUME_DIAGNOSTICS_CELLS: ResumeDiagnosticsCells = {
       const held = vi.spyOn(semaphore, 'maxParallel').mockReturnValue(0);
       await restart();
       await restart();
-      const disk = readPersistedRuns(join(root, '.ai/cezar')).find(run => run.id === id)!;
+      const disk = readPersistedRuns(join(root, '.ai/squawk')).find(run => run.id === id)!;
       expect(disk.continuationMessage).toMatchObject({ text, resumeContext: { restarted: true } });
       held.mockRestore();
       await semaphore.release();

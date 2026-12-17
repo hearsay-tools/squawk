@@ -17,13 +17,14 @@ function write(root, rel, text = rel) {
   fs.writeFileSync(path.join(root, rel), text);
 }
 
-const BIN = { cezarion: 'dist/index.js', cez: 'dist/index.js', hsq: 'dist/hsq.js' };
-const REQUIRED = ['packages/cezar/dist/index.js', 'packages/cezar/dist/hsq.js', 'packages/cezar/web/dist/index.html', 'packages/cezar/README.md'];
+const BIN = { hsq: 'dist/hsq.js' };
+const REQUIRED = ['packages/cezar/dist/hsq.js', 'packages/cezar/web/dist/index.html', 'packages/cezar/README.md'];
 
 function fixture(t, bin = BIN) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'release-build-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const source = path.join(root, 'source');
+  write(source, 'packages/cezar/dist/index.js');
   for (const file of new Set(Object.values(bin))) write(source, `packages/cezar/${file}`);
   for (const file of ['packages/cezar/web/dist/index.html', 'packages/cezar/README.md', 'packages/cezar/web/dist/assets/app.js']) write(source, file);
   const manifest = JSON.stringify({ name: '@wjarka/cezarion', bin });

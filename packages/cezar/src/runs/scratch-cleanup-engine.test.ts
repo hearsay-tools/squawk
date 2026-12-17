@@ -24,7 +24,7 @@ describe('durable scratch cleanup evidence', () => {
     const generation = store.workerExecutions.commitWorkerExecutionStart(run.id);
     setRunStatus(store, run.id, RUN_STATUS.cancelled); store.workerExecutions.commitWorkerExecutionComplete(run.id, generation);
     manager.pauseWorkerCleanup();
-    const dataDir = join(root, '.ai/cezar'), scratch = location === 'local' ? agentTmpDir(dataDir, run.id) : agentTmpEnv(dataDir, run.id, {}).TMPDIR!;
+    const dataDir = join(root, '.ai/squawk'), scratch = location === 'local' ? agentTmpDir(dataDir, run.id) : agentTmpEnv(dataDir, run.id, {}).TMPDIR!;
     if (location === 'fallback') {
       expect(scratch).not.toBe(agentTmpDir(dataDir, run.id));
       expect(existsSync(join(scratch, '.cez-owner'))).toBe(true);

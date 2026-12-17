@@ -60,7 +60,7 @@ describe('cez discover', () => {
     if (server) { if ('closeAllConnections' in server) server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
     await f?.close(); vi.restoreAllMocks(); vi.unstubAllEnvs();
   });
-  const env = () => ({ CEZ_DELEGATION_URL: privateUrl, CEZ_DELEGATION_TOKEN: privateToken });
+  const env = () => ({ HSQ_DELEGATION_URL: privateUrl, HSQ_DELEGATION_TOKEN: privateToken });
   const run = (args: string[], environment: NodeJS.ProcessEnv = {}) => runDiscoverCommand(args, environment, { stdout: line => output.push(line), discover: async () => ({ origin, projectId: 'default', api: `${origin}/api/v1/p/default` }) });
   const last = () => JSON.parse(output.at(-1)!);
   it('gives operators and parents the same model rows, preserving unknown versus empty effort metadata', async () => {
@@ -87,7 +87,7 @@ describe('cez discover', () => {
     expect(last()).toMatchObject({ runner: 'pi', models: [], source: 'unavailable', reason: expect.any(String) });
   });
   it('never falls back to the cockpit on stale or partial delegation credentials', async () => {
-    for (const bad of [{ ...env(), CEZ_DELEGATION_TOKEN: 'x'.repeat(43) }, { CEZ_DELEGATION_URL: privateUrl }, { CEZ_DELEGATION_TOKEN: f.token }]) {
+    for (const bad of [{ ...env(), HSQ_DELEGATION_TOKEN: 'x'.repeat(43) }, { HSQ_DELEGATION_URL: privateUrl }, { HSQ_DELEGATION_TOKEN: f.token }]) {
       expect(await run(['runners'], bad)).not.toBe(0);
       expect(last()).not.toHaveProperty('runners');
       expect(output.at(-1)).not.toContain(f.token);
@@ -99,10 +99,10 @@ describe('cez discover', () => {
     const { workerId } = await f.service.spawn(f.caller, { task: 'child', baseline: 'HEAD', requestId: randomUUID() });
     const token = controller.credentials.issue('project', workerId, randomUUID());
     setRunStatus(f.store, workerId, RUN_STATUS.running);
-    expect(await run(['runners'], { ...env(), CEZ_DELEGATION_TOKEN: token })).toBe(0);
+    expect(await run(['runners'], { ...env(), HSQ_DELEGATION_TOKEN: token })).toBe(0);
     const { spawnGrant: _grant, ...ungranted } = f.store.getRun(workerId)!.delegation as Record<string, unknown>;
     f.store.commitDelegation([{ id: workerId, delegation: ungranted as never }]);
-    expect(await run(['runners'], { ...env(), CEZ_DELEGATION_TOKEN: token })).not.toBe(0);
+    expect(await run(['runners'], { ...env(), HSQ_DELEGATION_TOKEN: token })).not.toBe(0);
     expect(last().code).toBe('denied_scope');
   });
   it.each([['models'], ['models', '--runner=bogus'], ['runners', '--runner=codex'], ['effort-levels'], ['models', '--runner=codex', '--backend=codex']])('rejects invalid usage %j', async (...args) => {
@@ -113,14 +113,14 @@ describe('cez discover', () => {
   // so it refuses; a worktree setup command (task id, no endpoint) still reaches the cockpit.
   it('refuses a task session that holds the endpoint alone, and lets a setup command use the cockpit', async () => {
     const discover = vi.fn(async () => ({ origin, projectId: 'default', api: `${origin}/api/v1` }));
-    expect(await runDiscoverCommand(['runners'], { CEZ_TASK_ID: 'task', CEZ_DELEGATION_URL: privateUrl }, { stdout: line => output.push(line), discover })).toBe(2);
+    expect(await runDiscoverCommand(['runners'], { HSQ_TASK_ID: 'task', HSQ_DELEGATION_URL: privateUrl }, { stdout: line => output.push(line), discover })).toBe(2);
     expect(last()).toMatchObject({ code: 'unavailable_transport' });
     expect(discover).not.toHaveBeenCalled();
-    expect(await runDiscoverCommand(['runners'], { CEZ_TASK_ID: 'task' }, { stdout: line => output.push(line), discover })).toBe(0);
+    expect(await runDiscoverCommand(['runners'], { HSQ_TASK_ID: 'task' }, { stdout: line => output.push(line), discover })).toBe(0);
     expect(discover).toHaveBeenCalledOnce();
   });
   it('prints help without a controller or catalog', async () => {
-    expect(await run(['--help'], { CEZ_DELEGATION_TOKEN: 'bad' })).toBe(0);
+    expect(await run(['--help'], { HSQ_DELEGATION_TOKEN: 'bad' })).toBe(0);
     expect(output.join('\n')).toContain('models --runner');
   });
 });

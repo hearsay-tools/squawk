@@ -35,7 +35,7 @@ it('runs two accounts side by side with separate Gemini and secret-storage homes
     const env = profileEnv('antigravity', account);
     expect(env).toEqual({ GEMINI_HOME: account, HOME: join(account, '.squawk-home'), USERPROFILE: join(account, '.squawk-home'), XDG_CONFIG_HOME: join(account, '.squawk-home/.config') });
     const result = await new AntigravityRunner({ bin }).run({ cwd, toolGrant: { kind: 'unset' }, userPrompt: 'mock:account-homes',
-      env: { ...env, CEZ_MOCK_STDIN_FILE: wire } });
+      env: { ...env, HSQ_MOCK_STDIN_FILE: wire } });
     const record = JSON.parse(result.text);
     return record;
   }));

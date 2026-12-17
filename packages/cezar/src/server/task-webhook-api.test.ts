@@ -35,7 +35,7 @@ const HANG_GUARD_MS = 15_000;
  * `notify` opt-in on `POST /runs`, `POST /runs/:id/notify`, and "Send test".
  */
 describe('task webhook API', () => {
-  const saved = { home: process.env.CEZ_HOME, dryRun: process.env.CEZ_DRY_RUN };
+  const saved = { home: process.env.HSQ_HOME, dryRun: process.env.HSQ_DRY_RUN };
   let home: string;
   let repoRoot: string;
   let store: RunStore;
@@ -52,9 +52,9 @@ describe('task webhook API', () => {
     home = mkdtempSync(join(realpathSync(tmpdir()), 'cez-webhook-home-'));
     repoRoot = mkdtempSync(join(realpathSync(tmpdir()), 'cez-webhook-repo-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
     clearProjectProbeCache();
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     projectId = (await registerProject(repoRoot, undefined, testHome())).id;
     started = [];
     posted = [];
@@ -65,7 +65,7 @@ describe('task webhook API', () => {
     useWebhookFetch(undefined);
     store.persistence.flush();
     for (const dir of [home, repoRoot]) rmSync(dir, { recursive: true, force: true });
-    for (const [key, env] of [['home', 'CEZ_HOME'], ['dryRun', 'CEZ_DRY_RUN']] as const) {
+    for (const [key, env] of [['home', 'HSQ_HOME'], ['dryRun', 'HSQ_DRY_RUN']] as const) {
       if (saved[key] === undefined) delete process.env[env];
       else process.env[env] = saved[key];
     }
@@ -218,7 +218,7 @@ describe('task webhook API', () => {
     });
 
     it('POSTs task.subscribed with the Bearer token when not in dry run', async () => {
-      delete process.env.CEZ_DRY_RUN;
+      delete process.env.HSQ_DRY_RUN;
       await setWebhook({ url: 'https://bot.example/hook', token: 'secret-token' });
       const { id } = run();
       await send(`/api/v1/runs/${id}/notify`, 'POST', { notify: true, message: 'note' });
@@ -249,7 +249,7 @@ describe('task webhook API', () => {
 
   describe('startServer origin (#594 review)', () => {
     it('links threads to the port the listener actually bound, not the requested 0', async () => {
-      delete process.env.CEZ_DRY_RUN;
+      delete process.env.HSQ_DRY_RUN;
       // Straight into the registry: `setWebhook` builds a second app, whose own subscriber would
       // also attach to this store and deliver with that app's empty origin.
       await mergeWriteWorkspaceConfig((config) => {
@@ -270,7 +270,7 @@ describe('task webhook API', () => {
 
   describe('POST /projects/:id/webhook/test', () => {
     it('sends one task.test delivery and reports the status', async () => {
-      delete process.env.CEZ_DRY_RUN;
+      delete process.env.HSQ_DRY_RUN;
       await setWebhook({ url: 'https://bot.example/hook', token: 'secret-token' });
       const res = await send(`/api/v1/projects/${projectId}/webhook/test`, 'POST');
       expect(res.body).toEqual({ ok: true, status: 204 });

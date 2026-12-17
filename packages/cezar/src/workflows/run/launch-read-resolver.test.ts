@@ -33,7 +33,7 @@ let id: string;
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'cez-launch-read-'));
   useTestHome(join(root, 'home') ? Home.sandbox(join(root, 'home')) : undefined);
-  vi.stubEnv('CEZ_AGENT_MODELS_LOCKED', '0');
+  vi.stubEnv('HSQ_AGENT_MODELS_LOCKED', '0');
   store = RunStore.open(root);
   context = { createRunner: noRunners, home: testHome(), store, dataDir: root, repoRoot: root, semaphore: new WorkspaceSemaphore({ home: testHome() }), work: new TrackedWork(), disposed: () => false };
   id = store.createRun({ title: 'Launch', workflow: 'accepted', task: 'original', steps: [{ id: 'first', name: 'First', kind: STEP_KIND.agent }] }).id;
@@ -172,8 +172,8 @@ it('P6-30 P6-31 keeps lock and invalid authored effort errors in their original 
   const invalid = { id: 'first', effort: 'invalid' };
   expect(() => atStepOpen.effort(store, id, invalid, input, undefined, false)).toThrow('Invalid effort');
   expect(atContinue.effort(root, store.getRun(id), invalid, undefined, testHome())).toBe('Invalid effort');
-  mkdirSync(join(root, '.ai/cezar'), { recursive: true });
-  writeFileSync(join(root, '.ai/cezar/config.json'), JSON.stringify({ modelsLocked: true }));
+  mkdirSync(join(root, '.ai/squawk'), { recursive: true });
+  writeFileSync(join(root, '.ai/squawk/config.json'), JSON.stringify({ modelsLocked: true }));
   expect(await atStepOpen.model(store, root, id, state, invalid, input, 'claude', undefined, testHome())).toBe(AGENT_MODELS_LOCKED_ERROR);
   expect(atContinue.effort(root, store.getRun(id), invalid, undefined, testHome())).toBe(AGENT_MODELS_LOCKED_ERROR);
   expect(atContinue.effort(root, store.getRun(id), { id: 'first', effort: '' }, undefined, testHome())).toEqual({ effort: undefined });
@@ -214,16 +214,16 @@ it('a pool hold blocks a queued run in another pool only while the models lock i
   const run = makeRunRecord({ status: RUN_STATUS.queued, model: 'g-fast', workflowDef: { name: 'quick-task', source: 'file', steps: [{ id: 'task' }] } });
   const holds = () => ({ deadline: new Set(['pooled-runner:default\u001fother']), inFlight: new Set<string>() });
   expect(atTaskHead.heldAccount(run, 'pooled-runner', holds, { repoRoot: root, home: testHome() })).toBe(false);
-  mkdirSync(join(root, '.ai/cezar'), { recursive: true });
-  writeFileSync(join(root, '.ai/cezar/config.json'), JSON.stringify({ modelsLocked: true }));
+  mkdirSync(join(root, '.ai/squawk'), { recursive: true });
+  writeFileSync(join(root, '.ai/squawk/config.json'), JSON.stringify({ modelsLocked: true }));
   expect(atTaskHead.heldAccount(run, 'pooled-runner', holds, { repoRoot: root, home: testHome() })).toBe(true);
 });
 
 it('P6-25 task metadata reads the current model lock after input acceptance', async () => {
   const input = atTaskHead.acceptInput(root, { task: 'accepted', model: 'anthropic/claude-sonnet-4-6' }, testHome());
   expect(await atTaskHead.modelIdentity(root, 'claude', bindLaunchSource(input), testHome())).toBe('anthropic/claude-sonnet-4-6');
-  mkdirSync(join(root, '.ai/cezar'), { recursive: true });
-  writeFileSync(join(root, '.ai/cezar/config.json'), JSON.stringify({ modelsLocked: true }));
+  mkdirSync(join(root, '.ai/squawk'), { recursive: true });
+  writeFileSync(join(root, '.ai/squawk/config.json'), JSON.stringify({ modelsLocked: true }));
   expect(await atTaskHead.modelIdentity(root, 'claude', bindLaunchSource(input), testHome())).toBeUndefined();
 });
 

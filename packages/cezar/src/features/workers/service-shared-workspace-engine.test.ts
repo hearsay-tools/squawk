@@ -54,7 +54,7 @@ async function runSession(workerId: string, act: (cwd: string) => void = () => {
 }
 
 beforeEach(() => {
-  vi.stubEnv('CEZ_DRY_RUN', '1'); vi.stubEnv('CEZ_AUTONAME', '0');
+  vi.stubEnv('HSQ_DRY_RUN', '1'); vi.stubEnv('HSQ_AUTONAME', '0');
   onTestFinished(scopeFixtureProcesses());
   mutationLock.taken = 0; sessions.length = 0; onSession = () => {};
   f = fixture(workerCleanups());
@@ -218,7 +218,7 @@ describe('a worker in a shared workspace (hearsay-tools/squawk#3819)', { timeout
   });
 
   it('holds a shared worker off its host\'s worktree while autosave cleanup evidence marks it unsafe: no launch, and a Continue refused in the host\'s words', async () => {
-    const dataDir = join(f.root, '.ai/cezar'), blocker = 'autosave unsuccessful in the host worktree; worktree reuse blocked';
+    const dataDir = join(f.root, '.ai/squawk'), blocker = 'autosave unsuccessful in the host worktree; worktree reuse blocked';
     const { workerId: settled } = await f.service.spawn(f.caller, shared());
     await runSession(settled);
     await f.holdAdmission();

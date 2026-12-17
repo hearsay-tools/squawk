@@ -32,7 +32,7 @@ beforeAll(async () => {
   initFixtureGitRepo(mainRepo, 'Main Server Project')
 
   // Server B: remote hosted server with preview enabled so we prove preview still hides under /h/<id>.
-  const remoteEnv = fixtureServeEnv(remoteData, { HSQ_REMOTE: '1', HSQ_PREVIEW: '1', CEZ_AUTONAME: '0' })
+  const remoteEnv = fixtureServeEnv(remoteData, { HSQ_REMOTE: '1', HSQ_PREVIEW: '1', HSQ_AUTONAME: '0' })
   // Hosted mode restricts POST /api/v1/projects to folders inside the server's HOME.
   const remoteRepo = join(remoteEnv.HOME!, 'projects', 'remote-repo')
   mkdirSync(remoteRepo, { recursive: true })
@@ -73,7 +73,7 @@ beforeAll(async () => {
   writeFakeSshBinary(fakeBinDir, fakeSshConfigPath)
 
   // Server A: main server with our fake `ssh` first on PATH.
-  const mainEnv = fixtureServeEnv(mainRepo, { CEZ_AUTONAME: '0' })
+  const mainEnv = fixtureServeEnv(mainRepo, { HSQ_AUTONAME: '0' })
   mainEnv.PATH = `${fakeBinDir}:${mainEnv.PATH ?? ''}`
   mainServer = spawnFixtureServer([squawkCli, 'serve', '--repo', mainRepo, '--port', '0', '--no-open'], {
     env: mainEnv,

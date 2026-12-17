@@ -111,10 +111,10 @@ describe('AutomationStore', () => {
     expect(store.logs().map(row => row.seq)).toEqual([3]);
   });
 
-  it('tracks both fallback log paths and preserves projected cursor and filter semantics', async () => {
+  it('ignores legacy logs and preserves projected cursor and filter semantics', async () => {
     const root = await directory();
-    const primary = join(root, '.ai', 'cezar');
-    const fallback = join(root, '.ai', 'squawk');
+    const primary = join(root, '.ai', 'squawk');
+    const fallback = join(root, '.ai', 'cezar');
     mkdirSync(primary, { recursive: true });
     mkdirSync(fallback, { recursive: true });
     const store = AutomationStore.open(primary);
@@ -123,11 +123,9 @@ describe('AutomationStore', () => {
     write(primary, [row]);
     expect(store.logs()[0]!.seq).toBe(10);
     write(fallback, [{ ...row, seq: 20, ts: '2026-11-02T00:00:00.000Z', result: 'error' }]);
-    expect(store.logs().map(row => row.seq)).toEqual([2, 1]);
-    expect(store.logs({ automationId: 'a', result: 'launched', event: 'pull_request.opened', cursor: 2, limit: 1 })).toEqual([{ ...row, seq: 1 }]);
-    expect(store.logs({ since: '2026-11-02', limit: 1 })[0]!.seq).toBe(2);
+    expect(store.logs().map(row => row.seq)).toEqual([10]);
     write(primary, [row, { ...row, seq: 30, ts: '2026-11-03T00:00:00.000Z' }]);
-    expect(store.logs().map(row => row.seq)).toEqual([3, 2, 1]);
+    expect(store.logs().map(row => row.seq)).toEqual([30, 10]);
     write(fallback, []);
     expect(store.logs().map(row => row.seq)).toEqual([30, 10]);
   });

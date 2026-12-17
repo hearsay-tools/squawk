@@ -41,7 +41,7 @@ it('discovers and invokes a custom capability over authenticated IPC and MCP', a
     const catalog = await fetchToolCatalog(session.env);
     expect(catalog.tools.at(-2)).toMatchObject({ name: 'fixture_echo', label: 'Fixture echo', description: 'Echo fixture input' });
     expect(catalog.instructions).toContain('- fixture_echo: load to echo fixture input.');
-    await expect(fetchToolCatalog({ ...session.env, HSQ_TOOL_TOKEN: 'wrong', CEZ_TOOL_TOKEN: 'wrong' })).rejects.toThrow(/catalog unavailable/);
+    await expect(fetchToolCatalog({ ...session.env, HSQ_TOOL_TOKEN: 'wrong' })).rejects.toThrow(/catalog unavailable/);
     expect((await invokeRemoteTool('fixture_echo', { text: 'hello' }, session.env)).details).toEqual({ text: 'hello' });
     expect((await invokeRemoteTool('fixture_echo', { wrong: true }, session.env)).details).toEqual({ error: 'invalid fixture input' });
     expect((await invokeRemoteTool('fixture_echo', { text: 'x'.repeat(101) }, session.env)).details).toEqual({ error: 'fixture body too large' });

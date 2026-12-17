@@ -35,7 +35,7 @@ export function fixture(cleanup?: TaskCleanupFactory, home: Home = testHome()): 
 } {
   const root = mkdtempSync(join(tmpdir(), 'cez-conversations-service-'));
   const sha = copyConversationRepository(root);
-  const store = openTestRunStore(join(root, '.ai/cezar'), { keepLive: true });
+  const store = openTestRunStore(join(root, '.ai/squawk'), { keepLive: true });
   let admissionHeld = true;
   const semaphore = new WorkspaceSemaphore({
     home,

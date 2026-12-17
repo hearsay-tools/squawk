@@ -16,7 +16,7 @@ let project: string
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'cez-automations-disabled-'))
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], {
-    env: fixtureServeEnv(root, { CEZ_AUTOMATIONS: '0' }), stdio: 'ignore',
+    env: fixtureServeEnv(root, { HSQ_AUTOMATIONS: '0' }), stdio: 'ignore',
   })
   base = await waitForFixtureServer(server)
   project = await bootProjectId(base)
@@ -33,9 +33,9 @@ afterAll(async () => {
 it('hides automations and refuses its API only with the explicit opt-out', async () => {
   browser.goto(`${base}/p/${project}/automations`)
   browser.waitForFunction(`document.body.textContent.includes('Automations are off')`)
-  expect(browser.text('main')).toContain('Unset CEZ_AUTOMATIONS')
+  expect(browser.text('main')).toContain('Unset HSQ_AUTOMATIONS')
   expect(browser.count('[data-slot="sidebar"] a[href$="/automations"]')).toBe(0)
   const refused = await fetch(`${base}/api/v1/automations`)
   expect(refused.status).toBe(409)
-  expect(((await refused.json()) as { error: string }).error).toContain('unset CEZ_AUTOMATIONS')
+  expect(((await refused.json()) as { error: string }).error).toContain('unset HSQ_AUTOMATIONS')
 }, 60_000)

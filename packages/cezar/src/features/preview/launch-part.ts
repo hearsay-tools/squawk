@@ -5,7 +5,7 @@ import { previewRuntime } from './runtime.ts';
 
 /**
  * The agent's preview browser address (hearsay-tools/cezarion#784, spec
- * 2026-10-26-preview-agent-cdp): `CEZ_PREVIEW_CDP_URL` / `HSQ_PREVIEW_CDP_URL` for one session,
+ * 2026-10-26-preview-agent-cdp): `HSQ_PREVIEW_CDP_URL` for one session,
  * only with a Preview host, a bound cockpit origin (none under `hsq run`) and a worktree. The grant
  * ends with the session's tools, a failed launch or a late launch after cancellation, which closes
  * the agent's browser sockets. Nothing starts until the agent connects.

@@ -54,7 +54,7 @@ it('refuses the project-probe fixture command before it can modify an inherited 
   const before = readFileSync(path);
   const script = fileURLToPath(new URL('../../scripts/benchmark-project-probes.mjs', import.meta.url));
   const result = spawnSync(process.execPath, ['--import', 'tsx', script, '--fixture-server'], {
-    env: childEnv({ HSQ_HOME: root, CEZ_HOME: root }), encoding: 'utf8',
+    env: childEnv({ HSQ_HOME: root }), encoding: 'utf8',
     timeout: 10_000, // bound: a regression may start a server that never exits instead of refusing.
   });
   expect(result.status).toBe(1);
@@ -106,10 +106,10 @@ it.each(['run', 'projects', 'remote-settings', 'backup', 'update'])('authorizes 
 
 it.each(['serve', 'init'])('uses dev for dry %s and test under a runner', entry => {
   const dir = storeRoot();
-  storeChild(dir, 'prepare', entry, childEnv({ CEZ_DRY_RUN: '1' }));
+  storeChild(dir, 'prepare', entry, childEnv({ HSQ_DRY_RUN: '1' }));
   expect(readInstallMarker(dir)?.kind).toBe('dev');
   const testDir = storeRoot();
-  storeChild(testDir, 'prepare', entry, childEnv({ CEZ_DRY_RUN: '1', JEST_WORKER_ID: '1' }));
+  storeChild(testDir, 'prepare', entry, childEnv({ HSQ_DRY_RUN: '1', JEST_WORKER_ID: '1' }));
   expect(readInstallMarker(testDir)?.kind).toBe('test');
 });
 
@@ -142,17 +142,17 @@ it('serializes two independent writers without losing either update', async () =
 it('benchmark controls override conflicting preferred values and preserve unrelated env', () => {
   const env = { HSQ_DRY_RUN: '0', CEZ_DRY_RUN: '', HSQ_AUTONAME: '1', CEZ_HOME: '/chosen', KEEP: '' };
   setBenchmarkEnv(env);
-  expect(env).toEqual({ HSQ_DRY_RUN: '1', CEZ_DRY_RUN: '1', HSQ_AUTONAME: '0', CEZ_AUTONAME: '0', CEZ_HOME: '/chosen', KEEP: '' });
+  expect(env).toEqual({ HSQ_DRY_RUN: '1', CEZ_DRY_RUN: '', HSQ_AUTONAME: '0', CEZ_HOME: '/chosen', KEEP: '' });
 });
 
-it('benchmark home preparation retains explicit legacy selection and pins owned homes under both names', () => {
+it('benchmark home preparation retains HSQ_HOME and pins owned homes under that name only', () => {
   const selected = { CEZ_HOME: '/selected', HSQ_HOME: '/preferred' };
   expect(prepareBenchmarkEnv(selected)).toBeUndefined();
-  expect(selected).toMatchObject({ CEZ_HOME: '/selected', HSQ_HOME: '/selected' });
-  const env: NodeJS.ProcessEnv = { HSQ_HOME: '/inherited' };
+  expect(selected).toMatchObject({ CEZ_HOME: '/selected', HSQ_HOME: '/preferred' });
+  const env: NodeJS.ProcessEnv = {};
   const ownHome = prepareBenchmarkEnv(env);
   try {
     expect(ownHome).toBeDefined();
-    expect(env).toMatchObject({ HSQ_HOME: ownHome, CEZ_HOME: ownHome, HSQ_DRY_RUN: '1', CEZ_DRY_RUN: '1' });
+    expect(env).toMatchObject({ HSQ_HOME: ownHome, HSQ_DRY_RUN: '1' });
   } finally { if (ownHome) rmSync(ownHome, { recursive: true, force: true }); }
 });

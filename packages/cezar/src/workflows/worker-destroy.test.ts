@@ -46,7 +46,7 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
     expect(manager.requestWorkerStop(w.id)).toEqual({ workerId: w.id, state: 'terminated' });
     expect(await manager.awaitRunTermination(w.id, 10)).toBe(true);
     expect(manager.requestWorkerStop(w.id).state).toBe('terminated');
-    store.close(); const reopened = RunStore.open(join(root, '.ai/cezar'), { keepLive: true });
+    store.close(); const reopened = RunStore.open(join(root, '.ai/squawk'), { keepLive: true });
     expect(reopened.getRun(w.id)?.status).toBe('cancelled');
     expect(reopened.workerExecutions.readWorkerExecution(w.id)).toMatchObject({ phase: 'complete' });
     expect(JSON.stringify(reopened.getRun(w.id))).not.toMatch(/execution|generation/);
@@ -92,7 +92,7 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
   it('destroy of a never-started queued worker completes with no deletions across restart and repeats (hearsay-tools/cezarion#892)', async () => {
     const w = await worker(); manager.requestWorkerStop(w.id);
     expect(await manager.awaitRunTermination(w.id, 10)).toBe(true);
-    manager.dispose(); store.close(); const reopened = RunStore.open(join(root, '.ai/cezar'), { keepLive: true });
+    manager.dispose(); store.close(); const reopened = RunStore.open(join(root, '.ai/squawk'), { keepLive: true });
     const other = new RunManager(reopened, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
     const service = new DelegationService(workerCleanups()); const detach = service.registerProject({ home: testHome(), id: 'reopened', root, store: reopened, manager: other });
     try {
@@ -124,7 +124,7 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
     const w = await worker(); destroy(w); manager.requestWorkerStop(w.id);
     const proof = store.workerExecutions.readWorkerExecution(w.id)!;
     expect(proof.neverMaterialized).toBe(true);
-    writeFileSync(join(root, '.ai/cezar/runs', `${w.id}.execution.json`), JSON.stringify({ ...proof, abandoned: true }), { mode: 0o600 });
+    writeFileSync(join(root, '.ai/squawk/runs', `${w.id}.execution.json`), JSON.stringify({ ...proof, abandoned: true }), { mode: 0o600 });
     expect(store.workerExecutions.readWorkerExecution(w.id)).toBeUndefined();
     // #878: nothing was materialized, so absence alone still completes bookkeeping.
     expect(await removeOwnedWorkspace(root, workspace(w))).toMatchObject({ state: 'complete', remaining: [] });
@@ -134,7 +134,7 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
     const w = await worker();
     const generation = store.workerExecutions.commitWorkerExecutionStart(w.id);
     setRunStatus(store, w.id, RUN_STATUS.cancelled); expect(store.workerExecutions.commitWorkerExecutionComplete(w.id, generation)).toBe(true);
-    const path = join(root, '.ai/cezar/runs', `${w.id}.execution.json`);
+    const path = join(root, '.ai/squawk/runs', `${w.id}.execution.json`);
     writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), abandoned: true }), { mode: 0o600 });
     expect(store.workerExecutions.readWorkerExecution(w.id)).toMatchObject({ generation, phase: 'complete', abandoned: true });
     expect(() => store.workerExecutions.commitWorkerExecutionStart(w.id)).toThrow(/abandoned/);
@@ -147,8 +147,8 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
     expect(store.workerExecutions.readWorkerExecution(w.id)).toMatchObject({ phase: 'complete', neverMaterialized: true });
     manager.dispose(); store.close();
     // The schema refuses the flag outside `complete`, so this generation's termination is never proven.
-    writeFileSync(join(root, '.ai/cezar/runs', `${w.id}.execution.json`), JSON.stringify({ generation: randomUUID(), phase: 'starting', neverMaterialized: true }), { mode: 0o600 });
-    const reopened = RunStore.open(join(root, '.ai/cezar'), { keepLive: true }); const other = new RunManager(reopened, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
+    writeFileSync(join(root, '.ai/squawk/runs', `${w.id}.execution.json`), JSON.stringify({ generation: randomUUID(), phase: 'starting', neverMaterialized: true }), { mode: 0o600 });
+    const reopened = RunStore.open(join(root, '.ai/squawk'), { keepLive: true }); const other = new RunManager(reopened, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
     const service = new DelegationService(workerCleanups({ terminationTimeoutMs: 50 })); const detach = service.registerProject({ home: testHome(), id: 'reopened', root, store: reopened, manager: other });
     try {
       expect(reopened.workerExecutions.readWorkerExecution(w.id)).toBeUndefined();
@@ -245,7 +245,7 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
 
   it('terminal status without a private completion checkpoint never proves termination after restart', async () => {
     const w = await worker(); setRunStatus(store, w.id, RUN_STATUS.cancelled, { startedAt: new Date().toISOString() }); store.persistence.flush();
-    rmSync(join(root, '.ai/cezar/runs', `${w.id}.execution.json`));
+    rmSync(join(root, '.ai/squawk/runs', `${w.id}.execution.json`));
     expect(await manager.awaitRunTermination(w.id, 10)).toBe(false);
     expect(manager.requestWorkerStop(w.id).state).toBe('stopping');
     expect(await manager.awaitRunTermination(w.id, 10)).toBe(false);
@@ -269,11 +269,11 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
     const prior = store.workerExecutions.readWorkerExecution(w.id)!;
     // Resolved, not hand-built: the run's scratch lives wherever the socket-safe
     // resolver (#387) put it, and the recovery barrier must see that location.
-    const scratchDir = resolveAgentTmpDir(join(root, '.ai/cezar'), w.id);
+    const scratchDir = resolveAgentTmpDir(join(root, '.ai/squawk'), w.id);
     mkdirSync(scratchDir, { recursive: true });
     const scratch = join(scratchDir, 'retained.txt'); writeFileSync(scratch, 'old process scratch');
     manager.dispose(); setRunStatus(store, w.id, status); store.persistence.flush();
-    store.close(); const reopened = RunStore.open(join(root, '.ai/cezar'), { keepLive: true }); const other = new RunManager(reopened, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
+    store.close(); const reopened = RunStore.open(join(root, '.ai/squawk'), { keepLive: true }); const other = new RunManager(reopened, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
     try {
       await other.recover();
       await until(() => !other.isActive(w.id) && reopened.getRun(w.id)?.status !== 'queued');
@@ -292,7 +292,7 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
   });
 
   it.each(['missing', 'malformed', 'starting'] as const)('cannot replace %s private execution evidence with a fresh generation', async shape => {
-    const w = await worker(); const path = join(root, '.ai/cezar/runs', `${w.id}.execution.json`);
+    const w = await worker(); const path = join(root, '.ai/squawk/runs', `${w.id}.execution.json`);
     if (shape === 'missing') rmSync(path);
     else if (shape === 'malformed') writeFileSync(path, '{broken');
     else store.workerExecutions.commitWorkerExecutionStart(w.id);
@@ -318,7 +318,7 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
 
   it('private checkpoint failure or symlink substitution fails closed without publishing proof', async () => {
     const w = await worker(); const generation = store.workerExecutions.commitWorkerExecutionStart(w.id);
-    const path = join(root, '.ai/cezar/runs', `${w.id}.execution.json`);
+    const path = join(root, '.ai/squawk/runs', `${w.id}.execution.json`);
     expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({ generation, phase: 'starting' });
     const original = readFileSync(path, 'utf8'); rmSync(path); symlinkSync(join(root, 'outside'), path);
     writeFileSync(join(root, 'outside'), original);
@@ -356,10 +356,10 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
 
   it('queued destruction recovery never launches and missing or stale private evidence remains incomplete', async () => {
     const w = await worker(); destroy(w);
-    manager.dispose(); store.close(); const reopened = RunStore.open(join(root, '.ai/cezar'), { keepLive: true }); const other = new RunManager(reopened, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
+    manager.dispose(); store.close(); const reopened = RunStore.open(join(root, '.ai/squawk'), { keepLive: true }); const other = new RunManager(reopened, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
     await other.recover(); expect(reopened.getRun(w.id)?.status).toBe('queued');
     expect(other.isActive(w.id)).toBe(false); expect(existsSync(workspace(w).path)).toBe(false);
-    rmSync(join(root, '.ai/cezar/runs', `${w.id}.execution.json`));
+    rmSync(join(root, '.ai/squawk/runs', `${w.id}.execution.json`));
     expect(other.requestWorkerStop(w.id).state).toBe('stopping');
     expect(await other.awaitRunTermination(w.id, 10)).toBe(false); other.dispose(); reopened.persistence.flush();
   });

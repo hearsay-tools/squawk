@@ -278,7 +278,7 @@ function SandboxFailed({ state, actions }: StageProps<'sandbox-failed'>) {
         </Button>
       </Actions>
       <a className="text-sm font-medium text-accent-text underline-offset-2 hover:underline" href={PREVIEW_DOCS_URL} target="_blank" rel="noopener noreferrer">
-        Docs: running without the sandbox (CEZ_PREVIEW_NO_SANDBOX=1)
+        Docs: running without the sandbox (HSQ_PREVIEW_NO_SANDBOX=1)
       </a>
     </Shell>
   )

@@ -47,7 +47,7 @@ describe('PreviewHost.settle', () => {
     await host.open(ctx, viewer, { port: 5173 });
     await host.run('run-1', 5173);
     await host.settle('run-unknown', ctx.dataDir, 0);
-    await host.settle('run-1', '/another/project/.ai/cezar', 0);
+    await host.settle('run-1', '/another/project/.ai/squawk', 0);
     expect(devServers[0]!.stop).not.toHaveBeenCalled();
     expect(stages(viewer)).not.toContain('settled');
   });

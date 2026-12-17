@@ -41,7 +41,7 @@ describe('RunManager monitoring timers', () => {
     // hearsay-tools/cezarion#1233: with re-checks off no timer is registered; the run parks and
     // says why. hearsay-tools/cezarion#1234: it parks on a human wait, not a plain one.
     await waitFor(record.id, (r) => r?.status === 'waiting');
-    await waitFor(record.id, () => readFileSync(join(fixture.repoRoot, '.ai/cezar/runs', `${record.id}.ndjson`), 'utf8').includes('automatic re-checks are off; waiting for you'));
+    await waitFor(record.id, () => readFileSync(join(fixture.repoRoot, '.ai/squawk/runs', `${record.id}.ndjson`), 'utf8').includes('automatic re-checks are off; waiting for you'));
     expect(fixture.store.getRun(record.id)?.waits ?? []).toMatchObject([{ kind: WAIT_KIND.human, via: WAIT_VIA['monitoring-line'], source: WAIT_SOURCE.agent, phase: WAIT_PHASE.open }]);
     expect(monitoringWakeOf(fixture.store.getRun(record.id))).toBeUndefined();
     expect(monitoringTimerWait(fixture.store.getRun(record.id))).toBeUndefined();
@@ -69,7 +69,7 @@ describe('RunManager monitoring timers', () => {
     monitoringLimit.mockRestore();
 
     await waitFor(record.id, () => {
-      const events = readFileSync(join(fixture.repoRoot, '.ai/cezar/runs', `${record.id}.ndjson`), 'utf8');
+      const events = readFileSync(join(fixture.repoRoot, '.ai/squawk/runs', `${record.id}.ndjson`), 'utf8');
       return events.includes(eventNeedle);
     });
 
@@ -86,7 +86,7 @@ describe('RunManager monitoring timers', () => {
     // The closed timer owes no wake: it never resolves and nothing is delivered.
     expect(fixture.store.getRun(record.id)?.waits?.some(entry => entry.id === wait.id)).not.toBe(true);
     expect(fixture.store.getRun(record.id)?.lastWaits?.some(entry => entry.phase === 'delivered')).not.toBe(true);
-    const events = readFileSync(join(fixture.repoRoot, '.ai/cezar/runs', `${record.id}.ndjson`), 'utf8');
+    const events = readFileSync(join(fixture.repoRoot, '.ai/squawk/runs', `${record.id}.ndjson`), 'utf8');
     expect(events.includes(eventNeedle)).toBe(true);
   }, 30_000);
 
@@ -108,7 +108,7 @@ describe('RunManager monitoring timers', () => {
     expect(wakes.captured).toBe(1);
     wakes.fire(0);
     await waitFor(record.id, () => {
-      const events = readFileSync(join(fixture.repoRoot, '.ai/cezar/runs', `${record.id}.ndjson`), 'utf8');
+      const events = readFileSync(join(fixture.repoRoot, '.ai/squawk/runs', `${record.id}.ndjson`), 'utf8');
       return events.includes('automatic monitoring wake-up (1/40)');
     });
     const events = fixture.store.eventLog.readEvents(record.id);

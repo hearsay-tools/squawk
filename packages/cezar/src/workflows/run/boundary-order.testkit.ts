@@ -50,7 +50,7 @@ interface BoundaryOrderFixture {
 export function boundaryOrderFixture(autonomous = false): BoundaryOrderFixture {
   const root = mkdtempSync(join(tmpdir(), 'cez-boundary-order-'));
   const log: string[] = [];
-  const store = RunStore.open(join(root, '.ai/cezar'));
+  const store = RunStore.open(join(root, '.ai/squawk'));
   const run = store.createRun({ title: 'boundary', task: 'work', workflow: 'quick-task', steps: [{ id: 'step', name: 'Step', kind: STEP_KIND.agent }] });
   store.move(run.id, 'start');
   store.updateStep(run.id, 'step', { status: STEP_STATUS.running });
@@ -65,7 +65,7 @@ export function boundaryOrderFixture(autonomous = false): BoundaryOrderFixture {
   vi.spyOn(store.eventLog, 'appendEvent').mockImplementation((id, event) => { log.push(`event:${event.type}`); return append(id, event); });
   const flush = store.persistence.flush.bind(store.persistence);
   vi.spyOn(store.persistence, 'flush').mockImplementation(() => { log.push('flush'); flush(); });
-  const context = unused<RunModuleContext>('context', { store, repoRoot: root, dataDir: join(root, '.ai/cezar'), disposed: () => false,
+  const context = unused<RunModuleContext>('context', { store, repoRoot: root, dataDir: join(root, '.ai/squawk'), disposed: () => false,
     semaphore: unused<WorkspaceSemaphore>('semaphore', { monitoringWakeIntervalMinutes: () => 1, memoryLimitMb: () => 1 }) });
   const waitEngine = new WaitEngine(context, unused<ConstructorParameters<typeof WaitEngine>[1]>('engine', {
     withdrawSquawkHumanWaits: id => humanWaits.withdrawSquawkHumanWaits(id),

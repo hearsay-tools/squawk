@@ -40,7 +40,7 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
   R6: backend => async () => {
     await withOwnedInputRun(backend, 'ask', async ({ store, manager, repoRoot, runId, parentRunId }) => {
       // A real registry entry must NOT expand agent-originated slash text.
-      const skills = join(repoRoot, '.ai/cezar/skills');
+      const skills = join(repoRoot, '.ai/squawk/skills');
       mkdirSync(skills, { recursive: true });
       writeFileSync(join(skills, 'owned-skill.md'), '---\nname: owned-skill\n---\nEXPANDED HUMAN SKILL');
       const first = agentInput(parentRunId);
@@ -278,7 +278,7 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       // The input supersedes that question with a write to the parent's conversation first; the
       // failure this cell injects is the input's own delivery checkpoint, after it.
       const failAfterEnqueue = ({ event }: { event: { type: string; reason?: unknown } }) => {
-        if (event.type === 'human-ask-closed' && event.reason === 'superseded') unblock ??= blockRunWrites(join(repoRoot, '.ai/cezar'));
+        if (event.type === 'human-ask-closed' && event.reason === 'superseded') unblock ??= blockRunWrites(join(repoRoot, '.ai/squawk'));
       };
       const stopFailAfterEnqueue = store.lifecycle.subscribe({ 'run.event': failAfterEnqueue });
       const input = agentInput(parentRunId, 'mock:hold');
@@ -323,7 +323,7 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
     await withOwnedInputRun(backend, 'hold', async fixture => {
       const { runId, parentRunId, repoRoot } = fixture;
       fixture.store.persistence.flush();
-      const unblock = blockRunWrites(join(repoRoot, '.ai/cezar'));
+      const unblock = blockRunWrites(join(repoRoot, '.ai/squawk'));
       try {
         expect(() => fixture.manager.steerWorker(runId, agentInput(parentRunId))).toThrow();
         expect(fixture.store.getRun(runId)?.agentInputs).toBeUndefined();

@@ -34,7 +34,7 @@ describe('usage owner encapsulation', () => {
   let store: RunStore;
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'cez-usage-owner-'));
-    store = RunStore.open(join(root, '.ai/cezar'));
+    store = RunStore.open(join(root, '.ai/squawk'));
   });
   afterEach(() => { store.persistence.flush(); rmSync(root, { recursive: true, force: true }); });
 

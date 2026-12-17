@@ -8,7 +8,7 @@ import {
 import { z } from 'zod';
 import { readProjectPath } from '../project-paths.ts';
 
-/** Per-project task grant settings read from `.ai/squawk/config.json` (falling back to legacy `.ai/cezar/config.json`). */
+/** Per-project task grant settings read from `.ai/squawk/config.json`. */
 export interface ProjectTaskGrants {
   readonly allowWorkers: boolean;
   readonly allowMessaging: boolean;
@@ -31,7 +31,7 @@ function parseRawObject(repoRoot: string): Record<string, unknown> | undefined {
 
 /**
  * Synchronously read project-level task grant defaults from `.ai/squawk/config.json`
- * (via `readProjectPath`, preserving legacy `.ai/cezar/config.json` fallback).
+ * (via `readProjectPath`).
  *
  * Zero-config and additive-safe: missing/unreadable files degrade to built-in defaults, and
  * an invalid key degrades only itself without affecting sibling keys.

@@ -30,18 +30,18 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
       await f.manager.recover();
     } else run = f.manager.startRun(workflow, { task: 'parent', runner: backend, worktree: false, ...(mode === 'off' ? { allowWorkers: false, allowMessaging: false } : {}) });
     await until(() => sessions.length === 1);
-    const initial = sessions[0]!.spec.env?.CEZ_DELEGATION_TOKEN;
+    const initial = sessions[0]!.spec.env?.HSQ_DELEGATION_TOKEN;
     if (mode === 'continue') {
       sessions[0]!.finish(); await until(() => !f.manager.isActive(run.id));
       expect(f.manager.continueRun(run.id, { text: 'continue' }).ok).toBe(true);
       await until(() => sessions.length === 2);
-      expect(sessions[1]!.spec.env?.CEZ_DELEGATION_TOKEN).not.toBe(initial);
+      expect(sessions[1]!.spec.env?.HSQ_DELEGATION_TOKEN).not.toBe(initial);
     }
     const spec = sessions.at(-1)!.spec;
     if (mode === 'off') {
       // hearsay-tools/cezarion#2784: both switches off issue no credential; the governed-session cross-session controls stay.
       expect(spec.restrictCrossSessionMessaging).toBe(true);
-      expect(spec.env?.CEZ_DELEGATION_TOKEN).toBeUndefined();
+      expect(spec.env?.HSQ_DELEGATION_TOKEN).toBeUndefined();
       expect(spec.systemPrompt).toContain('Squawk workers are off for this task');
       expect(spec.systemPrompt).toContain('Task messaging is off for this task');
     } else {
@@ -58,7 +58,7 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
     await until(() => !f.manager.isActive(run.id));
   });
   it('executes a catalog workflow in the worker: a failing check loops back once, then the chain settles (#451)', async () => {
-    const dir = join(f.root, '.ai/cezar/workflows'); mkdirSync(dir, { recursive: true });
+    const dir = join(f.root, '.ai/squawk/workflows'); mkdirSync(dir, { recursive: true });
     // The check fails on its first invocation only, from inside the worker's own worktree.
     writeFileSync(join(dir, 'review.yaml'), [
       'name: review', 'steps:',
@@ -90,7 +90,7 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
   // hearsay-tools/cezarion#1620: an earlier step that ends without done settles the worker as a
   // single-step task's close does, keeps the step open, and a parent resume re-enters it.
   it('settles a worker whose earlier step ends without done, and a parent resume re-enters that step', async () => {
-    const dir = join(f.root, '.ai/cezar/workflows'); mkdirSync(dir, { recursive: true });
+    const dir = join(f.root, '.ai/squawk/workflows'); mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'review.yaml'), [
       'name: review', 'steps:',
       '  - id: inspect', '    name: Inspect', '    prompt: "Review: {{task}}"',
@@ -115,7 +115,7 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
     expect(f.store.eventLog.readEvents(child.workerId).filter(event => event.type === 'check-output')).toHaveLength(1);
   });
   it.each(PROVISION_ROWS.catalogMutation)('refuses a catalog worker whose public workflow definition was edited after acceptance on %s (#451)', async mode => {
-    const dir = join(f.root, '.ai/cezar/workflows'); mkdirSync(dir, { recursive: true });
+    const dir = join(f.root, '.ai/squawk/workflows'); mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'review.yaml'), 'name: review\nsteps:\n  - id: inspect\n    prompt: "Review: {{task}}"\n  - id: verify\n    command: "true"\n');
     const a = await acceptIdentityWorker(undefined, undefined, { workflow: 'review' });
     expect(readWorkerIdentity(f.store.workerExecutions, a.child.workerId)).toMatchObject({ workflowHash: expect.stringMatching(/^[0-9a-f]{64}$/) });
@@ -153,7 +153,7 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
     expect(await controller.service.collect(a.caller, { workerId: a.child.workerId })).toMatchObject({ revision: 0, settled: true, summary: { state: 'available', text: 'Initial result-only summary' } });
     expect(f.manager.continueRun(a.child.workerId, { text: 'again' }).ok).toBe(true);
     expect(f.store.getRun(a.child.workerId)?.delegation).toMatchObject({ executionRevision: 1 });
-    const disk = openTestRunStore(join(f.root, '.ai/cezar'), { keepLive: true });
+    const disk = openTestRunStore(join(f.root, '.ai/squawk'), { keepLive: true });
     expect(disk.getRun(a.child.workerId)?.delegation).toMatchObject({ executionRevision: 1 }); disk.persistence.flush();
     await until(() => sessions.length === 3);
     sessions[2]!.finish('Continuation result-only summary');

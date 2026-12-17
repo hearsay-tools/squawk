@@ -103,11 +103,11 @@ export const DESIGN_RULES: Rule[] = [
     applies: styleSources,
   },
   {
-    name: 'fixture-serve-must-pin-cez-home',
-    why: "a spec-owned `hsq serve` takes its env from fixtureServeEnv(dataRoot) — a hand-rolled { CEZ_DRY_RUN } leaves CEZ_HOME at the developer's real ~/.cezar, so every run appends a dead /tmp fixture to their project registry",
-    // Line-level: a CEZ_DRY_RUN that is not accompanied by a CEZ_HOME on the same line. Both
+    name: 'fixture-serve-must-pin-hsq-home',
+    why: "a spec-owned `hsq serve` takes its env from fixtureServeEnv(dataRoot) — a hand-rolled { HSQ_DRY_RUN } can leave the server using the developer's real Squawk home, so every run appends a dead /tmp fixture to their project registry",
+    // Line-level: an HSQ_DRY_RUN that is not accompanied by an HSQ_HOME on the same line. Both
     // fixtureServeEnv() and the specs that spell the pair inline satisfy it.
-    pattern: /^(?![^\n]*CEZ_HOME)[^\n]*\bCEZ_DRY_RUN\b/g,
+    pattern: /^(?![^\n]*HSQ_HOME)[^\n]*\bHSQ_DRY_RUN\b/g,
     applies: (f) => f.isE2e,
   },
   {
@@ -296,7 +296,7 @@ export const designGuardian: AstRule = {
   create(report, context) {
     const file = guardianFile(context.file, '')!;
     const active = DESIGN_RULES.filter(rule => rule.applies(file) && !rule.allowed?.(file.rel));
-    const fixtureRule = active.find(rule => rule.name === 'fixture-serve-must-pin-cez-home');
+    const fixtureRule = active.find(rule => rule.name === 'fixture-serve-must-pin-hsq-home');
     const nativeRule = active.find(rule => rule.name === 'no-native-dialogs');
     const fixtureLines = new Map<number, { node: EsNode; offset: number; home: boolean; dry: boolean }>();
     const emitted = new Set<string>();
@@ -332,15 +332,15 @@ export const designGuardian: AstRule = {
     };
     const fixtureToken = (node: EsNode, value: string) => {
       // A line without either name changes nothing.
-      if (!fixtureRule || (!value.includes('CEZ_HOME') && !value.includes('CEZ_DRY_RUN'))) return;
+      if (!fixtureRule || (!value.includes('HSQ_HOME') && !value.includes('HSQ_DRY_RUN'))) return;
       const firstLine = guardianLocation(node).line;
       let offset = 0;
       value.split('\n').forEach((line, index) => {
-        const home = /\bCEZ_HOME\b/.test(line);
-        const dry = /\bCEZ_DRY_RUN\b/.test(line);
+        const home = /\bHSQ_HOME\b/.test(line);
+        const dry = /\bHSQ_DRY_RUN\b/.test(line);
         if (!home && !dry) { offset += line.length + 1; return; }
         const previous = fixtureLines.get(firstLine + index);
-        fixtureLines.set(firstLine + index, { node: dry ? node : previous?.node ?? node, offset: dry ? offset + line.indexOf('CEZ_DRY_RUN') : previous?.offset ?? offset, home: home || previous?.home === true, dry: dry || previous?.dry === true });
+        fixtureLines.set(firstLine + index, { node: dry ? node : previous?.node ?? node, offset: dry ? offset + line.indexOf('HSQ_DRY_RUN') : previous?.offset ?? offset, home: home || previous?.home === true, dry: dry || previous?.dry === true });
         offset += line.length + 1;
       });
     };
@@ -381,7 +381,7 @@ export const designGuardian: AstRule = {
       },
       'Program:exit'() {
         if (!fixtureRule) return;
-        for (const { node, offset, dry, home } of fixtureLines.values()) if (dry && !home) emit(fixtureRule, node, 'CEZ_DRY_RUN', offset);
+        for (const { node, offset, dry, home } of fixtureLines.values()) if (dry && !home) emit(fixtureRule, node, 'HSQ_DRY_RUN', offset);
       },
     };
   },

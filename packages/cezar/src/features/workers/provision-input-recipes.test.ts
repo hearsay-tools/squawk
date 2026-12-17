@@ -44,7 +44,7 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
   it.each(PROVISION_ROWS.contextArtifacts)('verifies or rebuilds explicit context with $damage on $mode', async ({ mode, damage }) => {
     let original = '';
     const a = await acceptIdentityWorker(undefined, undefined, { context: { artifacts: [{ kind: 'parent-attachment', id: 'document.txt' }] } }, parentId => {
-      const dir = join(f.root, '.ai/cezar/runs', `${parentId}-images`); mkdirSync(dir);
+      const dir = join(f.root, '.ai/squawk/runs', `${parentId}-images`); mkdirSync(dir);
       original = join(dir, 'document.txt'); writeFileSync(original, 'accepted document');
     });
     const inspected = await controller.service.inspect(a.caller, { workerId: a.child.workerId });

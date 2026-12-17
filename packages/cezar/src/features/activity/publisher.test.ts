@@ -160,7 +160,7 @@ describe('the activity publisher', () => {
 
   it('reads no claims of a project while a migration fence holds it', async () => {
     const project = mkdtempSync(join(realpathSync(tmpdir()), 'cez-activity-fence-'));
-    const dataDir = join(project, '.ai', 'cezar');
+    const dataDir = join(project, '.ai', 'squawk');
     const migrator = new CockpitOwnership();
     try {
       const { store } = liveStore([makeRoot({ title: 'task' })], { held: [] });

@@ -1,4 +1,4 @@
-import { dataReadDirs, pathPresent } from './project-paths.ts';
+import { projectDataDirectory, projectNeedsMigration, projectDestinationAvailable, pathPresent } from './project-paths.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
@@ -32,16 +32,19 @@ export const MIGRATION_JOURNAL_FILE = 'squawk-migration.json';
 
 /** A project's fence and journal paths; none for a data directory that is not `<root>/.ai/{cezar,squawk}`. */
 export function migrationFencePaths(dataDir: string): { lock: string; journal: string } | undefined {
-  const directories = dataReadDirs(resolve(dataDir));
-  if (directories.length < 2) return undefined;
-  const parent = dirname(directories[0]!);
+  const directory = resolve(dataDir);
+  if (!projectDataDirectory(directory)) return undefined;
+  const parent = dirname(directory);
   return { lock: join(parent, MIGRATION_FENCE_FILE), journal: join(parent, MIGRATION_JOURNAL_FILE) };
 }
 
 export class ProjectMigrationFencedError extends Error {
-  constructor(readonly reason: 'migrating' | 'journal' | 'unreadable', readonly path: string, owner?: Owner) {
+  constructor(readonly reason: 'migrating' | 'journal' | 'unreadable' | 'unmigrated' | 'unsafe', readonly path: string, owner?: Owner) {
     const project = dirname(dirname(path));
-    super(reason === 'journal'
+    super(reason === 'unmigrated'
+      ? `Project ${project} still uses ${path}. Stop all cockpits and tasks. From the project root run offline: npx --package=@hearsay-tools/squawk@0.19.0 hsq migrate-project. Move tracked files as instructed, then retry.`
+      : reason === 'unsafe' ? `${path} exists and is not a directory. Refusing to open ${project}.`
+      : reason === 'journal'
       ? `An unfinished project migration (${path}) blocks ${project}. Finish it with the binary that migrated the project`
       : reason === 'unreadable'
         ? `Cannot read the project migration lock ${path}; a migration of another binary may hold ${project}. Remove the file only if no migration runs for this project`
@@ -52,7 +55,7 @@ export class ProjectMigrationFencedError extends Error {
 
 /**
  * Why no new operation may touch the project of `dataDir`: a live or unreadable fence (this
- * process's own fence included) or an unfinished journal. Dormant cost: two `lstat` calls.
+ * process's own fence included) an unfinished journal or an unsafe or unmigrated layout.
  * A dead owner without a journal admits; the next fence claim reclaims its file.
  */
 export function projectAdmissionRefusal(dataDir: string): ProjectMigrationFencedError | undefined {
@@ -68,7 +71,17 @@ export function projectAdmissionRefusal(dataDir: string): ProjectMigrationFenced
       return new ProjectMigrationFencedError('migrating', paths.lock, owner);
     }
   }
-  return pathPresent(paths.journal) ? new ProjectMigrationFencedError('journal', paths.journal) : undefined;
+  if (pathPresent(paths.journal)) return new ProjectMigrationFencedError('journal', paths.journal);
+  return projectLayoutRefusal(dirname(paths.journal));
+}
+
+function projectLayoutRefusal(parent: string): ProjectMigrationFencedError | undefined {
+  const legacy = join(parent, 'cezar');
+  if (projectNeedsMigration(dirname(parent))) return new ProjectMigrationFencedError('unmigrated', legacy);
+  for (const path of [parent, join(parent, 'squawk')]) {
+    if (!projectDestinationAvailable(path)) return new ProjectMigrationFencedError('unsafe', path);
+  }
+  return undefined;
 }
 
 export function assertProjectAdmitted(dataDir: string): void {
@@ -84,7 +97,7 @@ const writeSkipsLogged = new Set<string>();
  * refuses this project, outside the fence holder's own work. Offline, the migration CLI refuses
  * while any cockpit it can see serves the project; this stops the writes of one it cannot see (a
  * cockpit of another home that has the project registered). A skipped write is logged once per
- * fence. Dormant cost: two `lstat` calls.
+ * fence.
  */
 export function projectWriteRefused(dataDir: string): boolean {
   const lock = migrationFencePaths(dataDir)?.lock;

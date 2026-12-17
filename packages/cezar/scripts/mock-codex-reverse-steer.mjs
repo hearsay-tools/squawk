@@ -7,9 +7,9 @@
 // then the steer response; this wrapper would hold that response until a later turn.
 //
 // Default (unread): drop the in-turn userMessage/agentMessage echo of the held
-// steer so the follow-up was accepted and never read. CEZ_MOCK_REVERSE_ECHO=1
+// steer so the follow-up was accepted and never read. HSQ_MOCK_REVERSE_ECHO=1
 // keeps those echoes (read-in-turn) and still delays the steer response.
-// CEZ_MOCK_DELAY_TURN_STARTED_MS holds stdout after a follow-up turn/start
+// HSQ_MOCK_DELAY_TURN_STARTED_MS holds stdout after a follow-up turn/start
 // response so turn/started arrives later (review round 4).
 //
 // A steer that lands after this turn already completed (release() before the
@@ -19,8 +19,8 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
-const echoInTurn = process.env.CEZ_MOCK_REVERSE_ECHO === '1';
-const delayTurnStartedMs = Number.parseInt(process.env.CEZ_MOCK_DELAY_TURN_STARTED_MS ?? '0', 10) || 0;
+const echoInTurn = process.env.HSQ_MOCK_REVERSE_ECHO === '1';
+const delayTurnStartedMs = Number.parseInt(process.env.HSQ_MOCK_DELAY_TURN_STARTED_MS ?? '0', 10) || 0;
 const child = spawn(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), 'mock-codex-app-server.mjs'), ...process.argv.slice(2)], {
   stdio: ['pipe', 'pipe', 'inherit'],
   env: process.env,

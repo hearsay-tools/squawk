@@ -49,7 +49,7 @@ describe('resolveServerDeps', () => {
 
   it('falls back to the real default for every service that is absent', async () => {
     const root = mkdtempSync(join(tmpdir(), 'cez-default-services-'));
-    const home = testHome({ CEZ_HOME: root });
+    const home = testHome({ HSQ_HOME: root });
     const resolved = resolveServerDeps({ home }, process.cwd());
     expect(resolved.modelCatalog).toBeInstanceOf(RunnerModelCatalog);
     expect(resolved.providerAuth).toBeInstanceOf(ProviderAuthService);
@@ -147,7 +147,7 @@ describe('createBootContext', () => {
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'cez-server-deps-'));
-    dataDir = join(root, '.ai/cezar');
+    dataDir = join(root, '.ai/squawk');
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -208,7 +208,7 @@ describe('context listeners', () => {
     let store: RunStore;
     beforeEach(() => {
       root = mkdtempSync(join(tmpdir(), 'cez-server-deps-app-'));
-      store = RunStore.open(join(root, '.ai/cezar'));
+      store = RunStore.open(join(root, '.ai/squawk'));
     });
     afterEach(() => {
       store.persistence.flush();

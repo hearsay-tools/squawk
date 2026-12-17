@@ -344,20 +344,20 @@ describe('discoverPiModels', () => {
     ]);
   });
 
-  it('does not spawn the host CLI under CEZ_DRY_RUN=1', async () => {
-    const savedDry = process.env.CEZ_DRY_RUN;
-    const savedBin = process.env.CEZ_PI_BIN;
-    process.env.CEZ_DRY_RUN = '1';
-    delete process.env.CEZ_PI_BIN;
+  it('does not spawn the host CLI under HSQ_DRY_RUN=1', async () => {
+    const savedDry = process.env.HSQ_DRY_RUN;
+    const savedBin = process.env.HSQ_PI_BIN;
+    process.env.HSQ_DRY_RUN = '1';
+    delete process.env.HSQ_PI_BIN;
     try {
       const spawn = vi.fn();
       await expect(discoverPiModels({ cwd: '/repo', spawn })).resolves.toEqual([]);
       expect(spawn).not.toHaveBeenCalled();
     } finally {
-      if (savedDry === undefined) delete process.env.CEZ_DRY_RUN;
-      else process.env.CEZ_DRY_RUN = savedDry;
-      if (savedBin === undefined) delete process.env.CEZ_PI_BIN;
-      else process.env.CEZ_PI_BIN = savedBin;
+      if (savedDry === undefined) delete process.env.HSQ_DRY_RUN;
+      else process.env.HSQ_DRY_RUN = savedDry;
+      if (savedBin === undefined) delete process.env.HSQ_PI_BIN;
+      else process.env.HSQ_PI_BIN = savedBin;
     }
   });
 

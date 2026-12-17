@@ -32,7 +32,7 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
       sessions[1]!.finish(); expect(await f.manager.awaitRunTermination(a.child.workerId, 15000)).toBe(true);
     }
     // Simulate exactly the public on-disk salvage boundary, keeping private identity intact.
-    f.store.persistence.flush(); const dataDir = join(f.root, '.ai/cezar');
+    f.store.persistence.flush(); const dataDir = join(f.root, '.ai/squawk');
     const records = readPersistedRuns(dataDir);
     const record = records.find((r: { id: string }) => r.id === a.child.workerId)!;
     if (damage === 'missing') delete record.workflowDef;
@@ -41,7 +41,7 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
     f.store.close(); // a restart: the old store must not still own the family it reloads
     seedRuns(dataDir, records);
     f.manager.dispose(); sessions[0]!.finish();
-    const store = openTestRunStore(join(f.root, '.ai/cezar'), { keepLive: true });
+    const store = openTestRunStore(join(f.root, '.ai/squawk'), { keepLive: true });
     const manager = createFixtureManager(store, f.root); recoveredManagers.push(manager); recoveredStores.push(store);
     // Keep root live without restarting its old session; this case concerns only the worker.
     setRunStatus(store, a.parent.id, RUN_STATUS.waiting);
@@ -58,7 +58,7 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
       await launchAccepted(a, mode); await until(() => sessions.length === 2);
       sessions[1]!.finish(); expect(await f.manager.awaitRunTermination(a.child.workerId, 15000)).toBe(true);
     }
-    const path = join(f.root, '.ai/cezar/runs', `${a.child.workerId}.identity.json`);
+    const path = join(f.root, '.ai/squawk/runs', `${a.child.workerId}.identity.json`);
     const identity = JSON.parse(readFileSync(path, 'utf8'));
     if (damage === 'missing') delete identity.grants; else identity.grants = { allowedTools: 'Read' };
     writeFileSync(path, JSON.stringify(identity));

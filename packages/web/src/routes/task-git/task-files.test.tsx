@@ -121,7 +121,7 @@ function HistoryBack() {
 
 function GoToReader() {
   const navigate = useNavigate()
-  return <button onClick={() => void navigate('/tasks/r1/report?path=report.html')}>Go to reader</button>
+  return <button onClick={() => void navigate('/p/demo/tasks/r1/report?path=report.html')}>Go to reader</button>
 }
 
 /** The shell's scroller, with its reset on every pathname change (AppShell's layout effect). */
@@ -143,12 +143,12 @@ function SidePane({ children }: { children: ReactNode }) {
 function renderFilesRoute(search = '', { reader = <p>reader</p>, sidePane = false }: { reader?: ReactNode; sidePane?: boolean } = {}): QueryClient {
   const client = createQueryClient()
   const routes = <Routes>
-    <Route path="/tasks/:id/files" element={<TaskFilesRoute />} />
-    <Route path="/tasks/:id/report" element={reader} />
+    <Route path="/p/:projectId/tasks/:id/files" element={<TaskFilesRoute />} />
+    <Route path="/p/:projectId/tasks/:id/report" element={reader} />
   </Routes>
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[`/tasks/r1/files${search}`]}>
+      <MemoryRouter initialEntries={[`/p/demo/tasks/r1/files${search}`]}>
         <HistoryBack />
         <GoToReader />
         <ShellMain>
@@ -382,7 +382,6 @@ describe('the Files tab route', () => {
   })
 
   it.each([
-    ['/tasks/r1', '/tasks/r1/report?path=report.html'],
     ['/p/demo/tasks/r1', '/p/demo/tasks/r1/report?path=report.html'],
     ['/p/tasks/tasks/r1', '/p/tasks/tasks/r1/report?path=report.html'],
     ['/p/tasks/tasks/r1/files', '/p/tasks/tasks/r1/report?path=report.html'],
@@ -393,7 +392,6 @@ describe('the Files tab route', () => {
         <MemoryRouter initialEntries={[`${at}?path=report.html`]}>
           <ShellMain>
             <Routes>
-              <Route path="/tasks/:id" element={<TaskFilesRoute />} />
               <Route path="/p/:projectId/tasks/:id" element={<TaskFilesRoute />} />
               <Route path="/p/:projectId/tasks/:id/files" element={<TaskFilesRoute />} />
             </Routes>
@@ -408,7 +406,7 @@ describe('the Files tab route', () => {
     stubFetch()
     renderFilesRoute('?path=report.html')
     await waitFor(() => expect(document.querySelector('[data-slot="html-report-frame"]')?.getAttribute('srcdoc')).toContain('<h1>Quarterly</h1>'))
-    expect(screen.getByRole('link', { name: 'Open reader' }).getAttribute('href')).toBe('/tasks/r1/report?path=report.html')
+    expect(screen.getByRole('link', { name: 'Open reader' }).getAttribute('href')).toBe('/p/demo/tasks/r1/report?path=report.html')
     fireEvent.click(screen.getByRole('button', { name: 'View source' }))
     expect(document.querySelector('[data-slot="file-preview-code"]')?.textContent).toContain('<h1>Quarterly</h1>')
     expect(document.querySelector('[data-slot="html-report-frame"]')).toBeNull()
@@ -447,9 +445,9 @@ describe('the Files tab route', () => {
     // renders none of its own.
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <MemoryRouter initialEntries={['/tasks/r1/files']}>
+        <MemoryRouter initialEntries={['/p/demo/tasks/r1/files']}>
           <Routes>
-            <Route path="/tasks/:id" element={<TaskPreviewLayout />}>
+            <Route path="/p/:projectId/tasks/:id" element={<TaskPreviewLayout />}>
               <Route path="files" element={<TaskFilesRoute />} />
             </Route>
           </Routes>
@@ -662,7 +660,7 @@ describe('the task\'s selected file on the Files tab', () => {
   function renderFromElsewhere() {
     function GoToFiles() {
       const navigate = useNavigate()
-      return <button onClick={() => void navigate('/tasks/r1/files')}>Go to Files</button>
+      return <button onClick={() => void navigate('/p/demo/tasks/r1/files')}>Go to Files</button>
     }
     render(
       <QueryClientProvider client={createQueryClient()}>
@@ -673,7 +671,7 @@ describe('the task\'s selected file on the Files tab', () => {
           <ShellMain>
             <Routes>
               <Route path="/elsewhere" element={<p>elsewhere</p>} />
-              <Route path="/tasks/:id/files" element={<TaskFilesRoute />} />
+              <Route path="/p/:projectId/tasks/:id/files" element={<TaskFilesRoute />} />
             </Routes>
           </ShellMain>
         </MemoryRouter>
@@ -689,7 +687,7 @@ describe('the task\'s selected file on the Files tab', () => {
     renderFromElsewhere()
 
     await waitFor(() => expect(document.querySelector('[data-slot="file-preview-code"]')?.textContent).toContain("export const hi = 'world'"))
-    expect(location().textContent).toBe('/tasks/r1/files?path=hello.ts')
+    expect(location().textContent).toBe('/p/demo/tasks/r1/files?path=hello.ts')
     expect(location().getAttribute('data-navigation')).toBe('REPLACE')
     fireEvent.click(screen.getByRole('button', { name: 'History Back' }))
     await screen.findByText('elsewhere')
@@ -700,7 +698,7 @@ describe('the task\'s selected file on the Files tab', () => {
     stubFetch()
     renderFromElsewhere()
 
-    await waitFor(() => expect(location().textContent).toBe('/tasks/r1/files?path=src%2Fnested.md'))
+    await waitFor(() => expect(location().textContent).toBe('/p/demo/tasks/r1/files?path=src%2Fnested.md'))
   })
 
   it('keeps the file a URL names over the selected file', async () => {

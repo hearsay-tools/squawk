@@ -41,7 +41,7 @@ const TOOL_STATUS = activityToolSchema.shape.status.enum;
 
 /** `GET /api/v1/workspace/activity`: the live activity view's snapshot over HTTP. */
 describe('workspace activity API', () => {
-  const saved = { home: process.env.CEZ_HOME, dryRun: process.env.CEZ_DRY_RUN };
+  const saved = { home: process.env.HSQ_HOME, dryRun: process.env.HSQ_DRY_RUN };
   let home: string;
   let repoRoot: string;
   let otherRoot: string;
@@ -52,15 +52,15 @@ describe('workspace activity API', () => {
     repoRoot = mkdtempSync(join(realpathSync(tmpdir()), 'cez-activity-boot-'));
     otherRoot = mkdtempSync(join(realpathSync(tmpdir()), 'cez-activity-other-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
-    process.env.CEZ_DRY_RUN = '1';
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    process.env.HSQ_DRY_RUN = '1';
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     clearProjectProbeCache();
   });
 
   afterEach(() => {
     store.close();
     for (const dir of [home, repoRoot, otherRoot]) rmSync(dir, { recursive: true, force: true });
-    for (const [key, value] of [['CEZ_HOME', saved.home], ['CEZ_DRY_RUN', saved.dryRun]] as const) {
+    for (const [key, value] of [['HSQ_HOME', saved.home], ['HSQ_DRY_RUN', saved.dryRun]] as const) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
@@ -128,8 +128,8 @@ describe('workspace activity API', () => {
   it('reports a boot store that cannot open as the failure, never as an empty project', async () => {
     const boot = await registerProject(repoRoot, undefined, testHome());
     store.close();
-    const failure = new RunStoreOpenError('unsupported-schema', join(repoRoot, '.ai/cezar', RUNS_DB_FILE), 'runs.db was written by a newer cezar.');
-    store = RunStore.unavailable(join(repoRoot, '.ai/cezar'), failure);
+    const failure = new RunStoreOpenError('unsupported-schema', join(repoRoot, '.ai/squawk', RUNS_DB_FILE), 'runs.db was written by a newer cezar.');
+    store = RunStore.unavailable(join(repoRoot, '.ai/squawk'), failure);
 
     const res = await get('/api/v1/workspace/activity');
 
@@ -174,8 +174,8 @@ describe('workspace activity API', () => {
     expect(loaded.projects.map((project) => [project.projectId, project.name, project.loaded, project.tasks.map((task) => task.runId)]))
       .toEqual([['shop', 'shop', true, [run.id]]]);
 
-    const failure = new RunStoreOpenError('corrupt', join(repoRoot, '.ai/cezar', RUNS_DB_FILE), 'runs.db is damaged');
-    const broken = activitySnapshotSchema.parse(await (await routesWith(boot({ store: RunStore.unavailable(join(repoRoot, '.ai/cezar'), failure) }))
+    const failure = new RunStoreOpenError('corrupt', join(repoRoot, '.ai/squawk', RUNS_DB_FILE), 'runs.db is damaged');
+    const broken = activitySnapshotSchema.parse(await (await routesWith(boot({ store: RunStore.unavailable(join(repoRoot, '.ai/squawk'), failure) }))
       .request('/workspace/activity')).json());
     expect(broken.projects).toEqual([{ projectId: 'shop', name: 'shop', loaded: true, unavailable, inReview: 0, tasks: [], requests: [], closed: [] }]);
   });
@@ -217,7 +217,7 @@ describe('workspace activity API', () => {
   // publish there, and the read of that project must read it there.
   it('reads each project’s check progress from its own manager', async () => {
     const demand = new ActivityDemand();
-    const otherStore = RunStore.open(join(otherRoot, '.ai/cezar'));
+    const otherStore = RunStore.open(join(otherRoot, '.ai/squawk'));
     try {
       const pending = [{ name: 'build', state: 'PENDING', link: '', bucket: 'pending' as const }];
       const seeded = (runs: RunStore, title: string) => {

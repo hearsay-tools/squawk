@@ -69,8 +69,6 @@
       "built-in-tools.ts",
       "built-in-tool-definitions.ts",
       "built-in-wait-kinds.ts",
-      "cez.ts",
-      "cezarion.ts",
       "cli-dispatch.ts",
       "headless-run.ts",
       "home/entry.ts",
@@ -83,8 +81,7 @@
       "serve-listener.ts",
       "serve-stop.ts",
       "server-command.ts",
-      "subcommands.ts",
-      "use-command-notice.ts"
+      "subcommands.ts"
     ],
     "tooling": [
       "lint/"

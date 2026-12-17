@@ -14,7 +14,7 @@ describe('optional native wire evidence', () => {
       const script = `const r = await import(${JSON.stringify(recorder)});
         r.installWireRecorder(); process.stdout.write('out\\n'); process.stderr.write('err\\n');`;
       const output = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
-        env: { ...process.env, CEZ_MOCK_WIRE_FILE: file }, stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, HSQ_MOCK_WIRE_FILE: file }, stdio: ['ignore', 'pipe', 'pipe'],
       });
       expect(output.toString()).toBe('out\n');
       expect(readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line))).toEqual([
@@ -42,7 +42,7 @@ describe('optional native wire evidence', () => {
         await (await fetch(url + '/event')).text();
         server.closeAllConnections(); await new Promise(resolve => server.close(resolve));`;
       execFileSync(process.execPath, ['--input-type=module', '-e', script], {
-        env: { ...process.env, CEZ_MOCK_WIRE_FILE: file },
+        env: { ...process.env, HSQ_MOCK_WIRE_FILE: file },
       });
       const records = readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line));
       expect(records).toEqual([

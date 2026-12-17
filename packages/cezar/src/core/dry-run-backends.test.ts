@@ -18,10 +18,10 @@ sealTestRunners(claudeRunner, codexRunner, opencodeRunner, ompRunner);
 
 afterEach(() => vi.unstubAllEnvs());
 it('selects bundled Codex, OpenCode and OMP mocks in dry runs without host binaries', () => {
-  vi.stubEnv('CEZ_DRY_RUN', '1');
-  vi.stubEnv('CEZ_CODEX_BIN', undefined);
-  vi.stubEnv('CEZ_OPENCODE_BIN', undefined);
-  vi.stubEnv('CEZ_OMP_BIN', undefined);
+  vi.stubEnv('HSQ_DRY_RUN', '1');
+  vi.stubEnv('HSQ_CODEX_BIN', undefined);
+  vi.stubEnv('HSQ_OPENCODE_BIN', undefined);
+  vi.stubEnv('HSQ_OMP_BIN', undefined);
   const codex = resolveCodexExecutable();
   const opencode = (new OpencodeServerRunner() as unknown as { bin: string }).bin;
   const omp = (new OmpRunner() as unknown as { bin: string }).bin;
@@ -33,10 +33,10 @@ it('selects bundled Codex, OpenCode and OMP mocks in dry runs without host binar
   expect(existsSync(omp)).toBe(true);
 });
 it('preserves explicit binary overrides during dry runs', () => {
-  vi.stubEnv('CEZ_DRY_RUN', '1');
-  vi.stubEnv('CEZ_CODEX_BIN', '/configured/codex');
-  vi.stubEnv('CEZ_OPENCODE_BIN', '/configured/opencode');
-  vi.stubEnv('CEZ_OMP_BIN', '/configured/omp');
+  vi.stubEnv('HSQ_DRY_RUN', '1');
+  vi.stubEnv('HSQ_CODEX_BIN', '/configured/codex');
+  vi.stubEnv('HSQ_OPENCODE_BIN', '/configured/opencode');
+  vi.stubEnv('HSQ_OMP_BIN', '/configured/omp');
   expect(resolveCodexExecutable()).toBe('/configured/codex');
   expect(resolveCodexExecutable('/explicit/codex')).toBe('/explicit/codex');
   expect((new OpencodeServerRunner() as unknown as { bin: string }).bin).toBe('/configured/opencode');
@@ -44,7 +44,7 @@ it('preserves explicit binary overrides during dry runs', () => {
   expect((new OmpRunner() as unknown as { bin: string }).bin).toBe('/configured/omp');
   expect((new OmpRunner({ bin: '/explicit/omp' }) as unknown as { bin: string }).bin).toBe('/explicit/omp');
 });
-it('dry-run OpenCode Continue in the same cwd resumes without CEZ_MOCK_ARGS_FILE', async () => {
+it('dry-run OpenCode Continue in the same cwd resumes without HSQ_MOCK_ARGS_FILE', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'cez-dry-opencode-cwd-'));
   const store = join(tmpdir(), `cez-mock-opencode-sessions-${createHash('sha256').update(dir).digest('hex')}.json`);
   try {

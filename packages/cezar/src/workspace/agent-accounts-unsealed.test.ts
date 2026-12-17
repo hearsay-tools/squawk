@@ -14,7 +14,7 @@ import { loadAgentAccounts, mergeWriteAgentAccounts } from './agent-accounts.ts'
  * defaults must load and survive merge-writes without being treated as corrupt.
  */
 describe('agent accounts before the runner registry is sealed', () => {
-  const originalHome = process.env.CEZ_HOME;
+  const originalHome = process.env.HSQ_HOME;
   let home: string;
 
   beforeEach(() => {

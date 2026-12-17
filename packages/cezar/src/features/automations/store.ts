@@ -1,5 +1,4 @@
-import { dataReadDirs, readDataPath } from '../../project-paths.ts';
-import { mergeProjectAutomationFiles, mergeProjectAutomationLog } from './project-files.ts';
+import { dataWriteDir } from '../../project-paths.ts';
 import {
   closeSync,
   existsSync,
@@ -106,28 +105,19 @@ export class AutomationStore {
   private readonly secrets = collectSecretValues();
 
   static open(dataDir: string, options: AutomationStoreOptions = {}): AutomationStore {
-    const store = new AutomationStore(dataDir, options);
+    const store = new AutomationStore(dataWriteDir(dataDir), options);
     store.load();
     return store;
   }
 
   /** Read `automationId -> name` (including archived definitions) without creating files or reading state. */
   static readNames(dataDir: string): Map<string, string> {
-    const values: DefinitionsFile[] = [];
-    for (const directory of dataReadDirs(dataDir)) {
-      const path = join(directory, DEFINITIONS);
-      if (!existsSync(path)) continue;
-      try {
-        const parsed = automationDefinitionsFileSchema.safeParse(JSON.parse(readFileSync(path, 'utf8')));
-        if (parsed.success) values.push(parsed.data);
-      } catch {
-        // Ignore corrupt/unreadable definitions file when projecting row labels.
-      }
-    }
-    if (values.length === 0) return new Map();
-    const merged = mergeProjectAutomationFiles(DEFINITIONS, values);
+    const path = join(dataWriteDir(dataDir), DEFINITIONS);
+    let definitions: DefinitionsFile;
+    try { definitions = automationDefinitionsFileSchema.parse(JSON.parse(readFileSync(path, 'utf8'))); }
+    catch { return new Map(); }
     const names = new Map<string, string>();
-    for (const raw of merged.automations) {
+    for (const raw of definitions.automations) {
       const parsed = automationDefinitionSchema.safeParse(raw);
       if (parsed.success && runnerFieldIssues(parsed.data, AUTOMATION_RUNNER_FIELDS, knownRunnerIds).length === 0) {
         names.set(parsed.data.id, parsed.data.name);
@@ -279,13 +269,11 @@ export class AutomationStore {
   }
 
   delete(id: string): boolean {
-    this.assertLegacyDelete(id);
     return this.withWriteLock(DEFINITIONS_LOCK, DEFINITIONS_RECLAIM, () => this.deleteLocked(id));
   }
 
   private deleteLocked(id: string): boolean {
     this.refreshDefinitions();
-    this.assertLegacyDelete(id);
     if (!this.definitions.delete(id)) return false;
     this.definitionsFile.tombstones = {
       ...this.definitionsFile.tombstones,
@@ -293,15 +281,6 @@ export class AutomationStore {
     };
     this.persistDefinitions();
     return true;
-  }
-
-  private assertLegacyDelete(id: string): void {
-    const fallback = dataReadDirs(this.dataDir)[1];
-    if (!fallback || !existsSync(join(fallback, DEFINITIONS))) return;
-    const source = this.readJsonAt(fallback, DEFINITIONS, automationDefinitionsFileSchema);
-    if (!source || source.automations.some(raw => { const parsed = automationDefinitionSchema.safeParse(raw); return parsed.success && parsed.data.id === id; })) {
-      throw new Error(`Cannot delete read-only project data in ${join(fallback, DEFINITIONS)}. Use the binary that migrated the project.`);
-    }
   }
 
   /**
@@ -334,18 +313,18 @@ export class AutomationStore {
 
   /** Whether this project carries the optional definitions file at all. */
   hasDefinitionsFile(): boolean {
-    return existsSync(readDataPath(this.dataDir, DEFINITIONS));
+    return existsSync(join(this.dataDir, DEFINITIONS));
   }
 
   private signature(): string {
-    return dataReadDirs(this.dataDir).flatMap(directory => [DEFINITIONS, STATE].map((filename) => {
+    return [DEFINITIONS, STATE].map((filename) => {
       try {
-        const stat = statSync(join(directory, filename));
+        const stat = statSync(join(this.dataDir, filename));
         return `${stat.ino}:${stat.mtimeMs}:${stat.size}`;
       } catch {
         return '-';
       }
-    })).join('|');
+    }).join('|');
   }
 
   /** A crashed writer can leave runtime and committed definition revisions inconsistent.
@@ -477,20 +456,14 @@ export class AutomationStore {
   }
 
   private cachedLogs() {
-    const directories = dataReadDirs(this.dataDir);
     // Stat before reading: a concurrent write can cause an extra refresh, never a stale signature.
-    const signature = JSON.stringify(directories.map((directory) => {
-      const path = join(directory, LOG);
-      try {
-        const { dev, ino, size, mtimeMs, ctimeMs } = statSync(path);
-        return [path, dev, ino, size, mtimeMs, ctimeMs];
-      } catch {
-        return [path, null];
-      }
-    }));
+    let signature: string;
+    try {
+      const { dev, ino, size, mtimeMs, ctimeMs } = statSync(join(this.dataDir, LOG));
+      signature = JSON.stringify([dev, ino, size, mtimeMs, ctimeMs]);
+    } catch { signature = 'missing'; }
     if (this.logCache?.signature === signature) return this.logCache;
-    const rows = mergeProjectAutomationLog(LOG,
-      directories.map(directory => this.readNdjsonAt(directory, LOG, automationLogRecordSchema)), true);
+    const rows = this.readNdjson(LOG, automationLogRecordSchema);
     const byAutomation = new Map<string, AutomationLogRecord[]>();
     for (const row of rows) {
       const bucket = byAutomation.get(row.automationId) ?? [];
@@ -504,7 +477,7 @@ export class AutomationStore {
     if (!existsSync(this.dataDir)) return;
     const cutoff = this.now().getTime() - RETENTION_MS;
     const issues = new Set<string>();
-    const latest = [...new Map(this.readNdjsonAt(this.dataDir, RECEIPTS, automationReceiptSchema).map(row => [row.receiptKey, row])).values()].filter((row) => {
+    const latest = [...new Map(this.readNdjson(RECEIPTS, automationReceiptSchema).map(row => [row.receiptKey, row])).values()].filter((row) => {
       // Event history expires; the first reservation of an issue must not. Keep one
       // durable issue reservation so a new label months later cannot launch it again.
       const issue = row.status !== 'released' && row.candidate?.event.startsWith('issue.')
@@ -516,7 +489,7 @@ export class AutomationStore {
     });
     this.rewriteNdjson(RECEIPTS, latest);
     await this.withLogLease(() => {
-      const logs = this.readNdjsonAt(this.dataDir, LOG, automationLogRecordSchema);
+      const logs = this.readNdjson(LOG, automationLogRecordSchema);
       // Failed durable reservations need a visible Retry task even after the bounded
       // activity history rolls over. Keep their latest entry, repairing legacy gaps.
       const retryLogs = new Map<string, AutomationLogRecord>();
@@ -774,17 +747,8 @@ export class AutomationStore {
     schema: { safeParse(value: unknown): { success: boolean; data?: T } },
     fallback: T,
   ): T {
-    const values: T[] = [];
-    for (const directory of dataReadDirs(this.dataDir)) {
-      if (!existsSync(join(directory, filename))) continue;
-      const value = this.readJsonAt(directory, filename, schema);
-      if (value === undefined) {
-        if (values.length) continue;
-        return fallback;
-      }
-      values.push(value);
-    }
-    return values.length ? mergeProjectAutomationFiles(filename, values) : fallback;
+    if (!existsSync(join(this.dataDir, filename))) return fallback;
+    return this.readJsonAt(this.dataDir, filename, schema) ?? fallback;
   }
 
   private readJsonAt<T>(directory: string, filename: string,
@@ -803,14 +767,8 @@ export class AutomationStore {
   private readNdjson<T>(
     filename: string,
     schema: { safeParse(value: unknown): { success: boolean; data?: T } },
-    page = false,
   ): T[] {
-    return mergeProjectAutomationLog(filename, dataReadDirs(this.dataDir).map(directory => this.readNdjsonAt(directory, filename, schema)), page);
-  }
-
-  private readNdjsonAt<T>(directory: string, filename: string,
-    schema: { safeParse(value: unknown): { success: boolean; data?: T } }): T[] {
-    const path = join(directory, filename);
+    const path = join(this.dataDir, filename);
     if (!existsSync(path)) return [];
     const rows: T[] = [];
     for (const line of readFileSync(path, 'utf8').split('\n')) {

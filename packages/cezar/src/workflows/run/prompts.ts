@@ -35,7 +35,7 @@ export function composeSystemPrompt(...parts: Array<string | undefined>): string
  * folder that holds its handoff file, plus its own temp directory when this run
  * got one (#785). Handing an agent a `TMPDIR` its file tools are not allowed to
  * write would trade one silent failure for another, so the two travel together;
- * under `CEZ_AGENT_TMPDIR=0` there is no per-run directory and the list is
+ * under `HSQ_AGENT_TMPDIR=0` there is no per-run directory and the list is
  * exactly what it always was.
  */
 export function agentDirectories(runsDir: string, env: Record<string, string>): string[] {
@@ -48,7 +48,7 @@ export function resumeNotice(message: RunRecord['continuationMessage']): string 
   const context = message?.resumeContext;
   if (!context?.failure && !context?.restarted) return undefined;
   const parts: string[] = [];
-  if (context.restarted) parts.push(`The Squawk process restarted while you were working on this task. Read the handoff file (HSQ_HANDOFF_FILE (CEZ_HANDOFF_FILE fallback)) to recover context.`);
+  if (context.restarted) parts.push(`The Squawk process restarted while you were working on this task. Read the handoff file (HSQ_HANDOFF_FILE) to recover context.`);
   if (context.failure) {
     const { stepId, error } = context.failure;
     // Error messages can contain newlines; keep the diagnostic on one line without changing

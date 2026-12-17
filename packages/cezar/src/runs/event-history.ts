@@ -150,13 +150,14 @@ function flushCanonicalTurn(scan: CanonicalScan): void {
     }
     for (const event of scan.v1Texts) upsertCanonicalItem(scan.items, `v1-text:${scan.turn}:${event.seq}`, event);
   } else if (scan.v2Texts.length > 0) {
+    // Saved v2 messages can contain either generation of task markers; v1 twins omit them.
     const normalize = (text: string) =>
       text
         .replace(/\s*CEZ:DONE\s*$/, '')
         .replace(/\s*CEZ:MONITORING\s*$/, '')
         .replace(/\s*CEZ:ASK[ \t]+\{[\s\S]*\}\s*$/, '')
         .split('\n')
-        .filter((line) => !/^CEZ:(?:PR=\d+|ISSUE=\d+|TITLE=.+)\s*$/.test(line))
+        .filter((line) => !/^(?:HSQ|CEZ):(?:PR=\d+|ISSUE=\d+|TITLE=.+)\s*$/.test(line))
         .join('\n')
         .replace(/\s+/g, '');
     const v2Normalized = new Set(scan.v2Texts.map(normalize));

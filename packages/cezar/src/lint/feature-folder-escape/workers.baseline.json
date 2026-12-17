@@ -39,12 +39,6 @@
     {
       "file": "packages/cezar/src/features/workers/cli.ts",
       "kind": "import",
-      "target": "packages/cezar/src/home/command.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/workers/cli.ts",
-      "kind": "import",
       "target": "packages/cezar/src/home/identity.ts",
       "count": 1
     },
@@ -124,12 +118,6 @@
       "file": "packages/cezar/src/features/workers/launch-part.ts",
       "kind": "import",
       "target": "packages/cezar/src/core/task-actor-policy.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/workers/launch-part.ts",
-      "kind": "import",
-      "target": "packages/cezar/src/home/command.ts",
       "count": 1
     },
     {

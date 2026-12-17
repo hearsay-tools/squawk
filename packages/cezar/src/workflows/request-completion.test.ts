@@ -45,7 +45,7 @@ function obligation(senderRunId: string, recipientRunId: string, kind: 'request'
     createdAt: new Date().toISOString(), deadline: new Date(Date.now() + 600_000).toISOString(), state: 'accepted' as const, requestHash: 'a'.repeat(64) };
 }
 function completionRefusalFor(id: string) {
-  const context: RunModuleContext = { createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/cezar'),
+  const context: RunModuleContext = { createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/squawk'),
     work: new TrackedWork(), semaphore: new WorkspaceSemaphore({ home: testHome() }), disposed: () => false };
   const host = unused<CompletionGateHost>('completionHost', { active: new Map(),
     unansweredQuestions: () => [], parentCompletionBlockers: () => [] });

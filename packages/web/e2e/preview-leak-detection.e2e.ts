@@ -78,7 +78,7 @@ describe('launchChromium leak-detection Chromium regression (hearsay-tools/cezar
     const profile = join(dir, 'profile')
     // Whether the resolved Chromium can use its sandbox depends on the host (live-preview.e2e.ts).
     // The launch waits for the pipe's first answer under the product's own limits.
-    const { proc, browser } = await launchChromium(bin, profile, { CEZ_PREVIEW_NO_SANDBOX: '1' })
+    const { proc, browser } = await launchChromium(bin, profile, { HSQ_PREVIEW_NO_SANDBOX: '1' })
     procs.push(proc)
     const root = browser.session(undefined)
     const { targetInfos } = await root.send<{ targetInfos: Array<{ type: string; targetId: string; url: string }> }>('Target.getTargets')

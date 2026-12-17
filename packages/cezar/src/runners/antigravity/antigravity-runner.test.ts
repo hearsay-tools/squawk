@@ -25,7 +25,7 @@ it('saves system instructions on session/new, prepends them to a resumed opening
   const cwd = await workspace(); const wire = join(cwd, 'wire');
   const result = await new AntigravityRunner({ bin }).run({ cwd, toolGrant: { kind: 'unset' }, userPrompt: 'inspect the working tree',
     resume: true, sessionId: 'saved-session', systemPrompt: 'Follow these instructions', model: 'custom-model', effort: 'high',
-    additionalDirectories: ['/extra'], env: { CEZ_MOCK_STDIN_FILE: wire } });
+    additionalDirectories: ['/extra'], env: { HSQ_MOCK_STDIN_FILE: wire } });
   expect(result).toMatchObject({ sessionId: 'saved-session', tokensUsed: 7 });
   const frames = (await readFile(wire, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   const opening = frames.find(frame => frame.method === 'session/resume').params;
@@ -39,7 +39,7 @@ it('saves system instructions on session/new, prepends them to a resumed opening
     { sessionId: 'saved-session', configId: 'thought_level', value: 'high' },
   ]);
   const fresh = join(cwd, 'fresh');
-  await new AntigravityRunner({ bin }).run({ cwd, toolGrant: { kind: 'unset' }, userPrompt: 'inspect', systemPrompt: 'Follow these instructions', env: { CEZ_MOCK_STDIN_FILE: fresh } });
+  await new AntigravityRunner({ bin }).run({ cwd, toolGrant: { kind: 'unset' }, userPrompt: 'inspect', systemPrompt: 'Follow these instructions', env: { HSQ_MOCK_STDIN_FILE: fresh } });
   const created = (await readFile(fresh, 'utf8')).trim().split('\n').map(line => JSON.parse(line)).find(frame => frame.method === 'session/new').params;
   expect(created._meta).toEqual({ antigravity: { systemPrompt: { append: 'Follow these instructions' } } });
 });
@@ -50,7 +50,7 @@ it('continues a session the CLI cannot resume in a fresh session with the full s
   const result = await new AntigravityRunner({ bin }).run({ cwd, toolGrant: { kind: 'unset' }, userPrompt: 'continue the work',
     resume: true, sessionId: 'registry-session', systemPrompt: 'Shared tail', resumeFallbackSystemPrompt: 'Skill text\n\nShared tail',
     resumeFallbackContextPrefix: contextPrefix,
-    resumeFallbackSkill: { id: 'probe-alpha', args: '' }, env: { CEZ_MOCK_STDIN_FILE: wire } }, event => events.push(event));
+    resumeFallbackSkill: { id: 'probe-alpha', args: '' }, env: { HSQ_MOCK_STDIN_FILE: wire } }, event => events.push(event));
   expect(result.sessionId).not.toBe('registry-session');
   const frames = (await readFile(wire, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   expect(frames.find(frame => frame.method === 'session/new').params._meta).toEqual({ antigravity: { systemPrompt: { append: 'Skill text\n\nShared tail' } } });
@@ -65,7 +65,7 @@ it('omits resumeFallbackContextPrefix on a successful session/resume and injects
   await new AntigravityRunner({ bin }).run({
     cwd, toolGrant: { kind: 'unset' }, userPrompt: 'keep going',
     resume: true, sessionId: 'saved-session', systemPrompt: 'Follow these instructions',
-    resumeFallbackContextPrefix: contextPrefix, env: { CEZ_MOCK_STDIN_FILE: resumedWire },
+    resumeFallbackContextPrefix: contextPrefix, env: { HSQ_MOCK_STDIN_FILE: resumedWire },
   });
   const resumedFrames = (await readFile(resumedWire, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   expect(resumedFrames.find(frame => frame.method === 'session/prompt').params.prompt).toEqual([
@@ -76,7 +76,7 @@ it('omits resumeFallbackContextPrefix on a successful session/resume and injects
   await new AntigravityRunner({ bin }).run({
     cwd, toolGrant: { kind: 'unset' }, userPrompt: 'keep going',
     resume: true, sessionId: 'registry-session', systemPrompt: 'Follow these instructions',
-    resumeFallbackContextPrefix: contextPrefix, env: { CEZ_MOCK_STDIN_FILE: fallbackWire },
+    resumeFallbackContextPrefix: contextPrefix, env: { HSQ_MOCK_STDIN_FILE: fallbackWire },
   });
   const fallbackFrames = (await readFile(fallbackWire, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   expect(fallbackFrames.find(frame => frame.method === 'session/prompt').params.prompt).toEqual([
@@ -217,7 +217,7 @@ it('keeps an accepted done when the CLI reports a provider error afterwards, and
 it('shows ask_question as a card and sends the chosen answer as the next prompt', async () => {
   const cwd = await workspace(); const events: AgentEvent[] = []; const asks: UiEvent[] = []; const wire = join(cwd, 'wire');
   const runner = new AntigravityRunner({ bin });
-  const session = runner.startSession({ cwd, toolGrant: { kind: 'unset' }, userPrompt: 'mock:ask-native', env: { CEZ_MOCK_STDIN_FILE: wire } }, event => events.push(event), {
+  const session = runner.startSession({ cwd, toolGrant: { kind: 'unset' }, userPrompt: 'mock:ask-native', env: { HSQ_MOCK_STDIN_FILE: wire } }, event => events.push(event), {
     autoEndAfterFirstTurn: true, onUiEvent: event => {
       if (event.type !== 'ask.requested') return;
       asks.push(event);
@@ -243,7 +243,7 @@ it('keeps a completed ask_question pending until answered and uses a redaction-s
   const cwd = await workspace(); const events: AgentEvent[] = []; const asks: UiEvent[] = []; const wire = join(cwd, 'wire');
   let answered = false;
   const session = new AntigravityRunner({ bin }).startSession(
-    { cwd, toolGrant: { kind: 'unset' }, userPrompt: 'mock:ask-native', env: { CEZ_MOCK_STDIN_FILE: wire } },
+    { cwd, toolGrant: { kind: 'unset' }, userPrompt: 'mock:ask-native', env: { HSQ_MOCK_STDIN_FILE: wire } },
     event => events.push(event),
     {
       autoEndAfterFirstTurn: true,
@@ -273,7 +273,7 @@ it('shows no card for a malformed ask_question and still ends the turn', async (
 it.each([false, true].flatMap(resume => ['mock-no-thinking', 'mock-low-thinking'].map(model => ({ resume, model }))))('ignores an effort absent from $model options and completes (resume=$resume)', async ({ resume, model }) => {
   const cwd = await workspace(); const wire = join(cwd, 'wire'); const events: AgentEvent[] = [];
   const result = await new AntigravityRunner({ bin }).run({ cwd, toolGrant: { kind: 'unset' }, userPrompt: 'inspect the working tree',
-    model, effort: 'high', ...(resume ? { resume: true, sessionId: 'saved' } : {}), env: { CEZ_MOCK_STDIN_FILE: wire } }, event => events.push(event));
+    model, effort: 'high', ...(resume ? { resume: true, sessionId: 'saved' } : {}), env: { HSQ_MOCK_STDIN_FILE: wire } }, event => events.push(event));
   expect(result.text).not.toBe('');
   expect(events).toContainEqual({ type: 'note', message: `Antigravity model ${model} ${model === 'mock-no-thinking' ? 'has no effort setting' : 'does not offer effort high'}; ignoring requested effort high.` });
   expect(events.some(event => event.type === 'error')).toBe(false);
@@ -304,7 +304,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   const name = 'squawk_fixture';
   await new AntigravityRunner({ bin }).run({ cwd, toolGrant: { kind: 'unset' }, userPrompt: 'mock:acp-eager-done',
     ...(resume ? { resume: true, sessionId: 'saved' } : {}),
-    squawkTools: { name, command: process.execPath, args: [server, receipt] }, env: { CEZ_MOCK_STDIN_FILE: wire } });
+    squawkTools: { name, command: process.execPath, args: [server, receipt] }, env: { HSQ_MOCK_STDIN_FILE: wire } });
   expect(await readFile(receipt, 'utf8')).toBe('squawk_done');
   const frames = (await readFile(wire, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   expect(frames.find(frame => frame.method === (resume ? 'session/resume' : 'session/new')).params.mcpServers).toEqual([expect.objectContaining({ type: 'http', name: 'squawk' })]);
@@ -314,7 +314,7 @@ it.each([false, true])('uses the task cwd and writes no native skill into it (re
   const cwd = await workspace(); const wire = join(cwd, 'wire'); const ui: UiEvent[] = [];
   await new AntigravityRunner({ bin }).startSession({ cwd, toolGrant: { kind: 'unset' }, userPrompt: 'mock:acp-runtime-workspace',
     ...(resume ? { resume: true, sessionId: 'saved' } : {}),
-    additionalDirectories: ['/repo/.ai/squawk/runs', '/repo/.ai/squawk/t/task'], env: { CEZ_MOCK_STDIN_FILE: wire } }, undefined, { autoEndAfterFirstTurn: true, onUiEvent: event => ui.push(event) }).result;
+    additionalDirectories: ['/repo/.ai/squawk/runs', '/repo/.ai/squawk/t/task'], env: { HSQ_MOCK_STDIN_FILE: wire } }, undefined, { autoEndAfterFirstTurn: true, onUiEvent: event => ui.push(event) }).result;
   const proof = JSON.parse(await readFile(join(cwd, 'workspace-proof'), 'utf8'));
   expect(proof.sessionCwd).toBe(cwd);
   expect(proof).not.toHaveProperty('additionalDirectories');
@@ -406,7 +406,7 @@ it('reports native execution errors as a failed turn and a failed result', async
 it('holds a steered human message until the response that ends its turn', async () => {
   const cwd = await workspace(); const gate = join(cwd, 'release'); const events: AgentEvent[] = [];
   const session = new AntigravityRunner({ bin }).startSession({ cwd, toolGrant: { kind: 'unset' },
-    userPrompt: 'mock:steer-tool', env: { CEZ_MOCK_STEER_GATE: gate } }, event => events.push(event), { autoEndAfterFirstTurn: true });
+    userPrompt: 'mock:steer-tool', env: { HSQ_MOCK_STEER_GATE: gate } }, event => events.push(event), { autoEndAfterFirstTurn: true });
   try {
     await waitFor(() => events.some(event => event.type === 'tool-call'));
     expect(session.sendMessage([{ type: 'text', text: 'human steer' }])).toBe(true);
@@ -423,7 +423,7 @@ it.each(['discard', 'close', 'reject'] as const)('releases a human hold on %s', 
   await withRejectedInput('antigravity', async () => {
     const cwd = await workspace(); const events: AgentEvent[] = []; let ready = 0;
     const session = new AntigravityRunner({ bin }).startSession({ cwd, toolGrant: { kind: 'unset' },
-      userPrompt: 'mock:steer-tool', env: { CEZ_MOCK_STEER_GATE: join(cwd, 'release') } }, event => events.push(event),
+      userPrompt: 'mock:steer-tool', env: { HSQ_MOCK_STEER_GATE: join(cwd, 'release') } }, event => events.push(event),
     { onAgentInputReady: () => { ready++; } });
     const settled = session.result.catch(() => undefined);
     try {

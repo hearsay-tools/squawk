@@ -58,11 +58,11 @@ describe('task-grants-config', () => {
     expect(projectRootSpawnGrant(repo)).toEqual(threeHop);
   });
 
-  it('preserves fallback read of legacy .ai/cezar/config.json for unmigrated repos', () => {
+  it('ignores legacy .ai/cezar/config.json and reads only .ai/squawk/config.json', () => {
     const repo = makeRepo();
-    writeProjectConfig(repo, '.ai/cezar', { allowWorkers: false, allowMessaging: true });
+    writeProjectConfig(repo, '.ai/cezar', { allowWorkers: false, allowMessaging: false });
     expect(readProjectTaskGrantsSync(repo)).toEqual({
-      allowWorkers: false,
+      allowWorkers: true,
       allowMessaging: true,
       spawnGrant: undefined,
     });

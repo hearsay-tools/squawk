@@ -58,7 +58,7 @@ describe('POST /api/v1/runs/:id/waits/:waitId/actions (stop-watching)', () => {
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-wait-row-actions-api-'));
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     progress = new CiProgressRegistry();
     supervisor = new CiWatcherSupervisor({ port: silentStandingPort(), progress });
     const home = testHome();

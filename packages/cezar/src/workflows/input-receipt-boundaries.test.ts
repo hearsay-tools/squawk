@@ -36,13 +36,13 @@ let closeSession: (() => void) | undefined;
 const workflow = { source: 'built-in' as const, name: 'receipts', steps: [{ id: 'work', name: 'work', prompt: '{{task}}' }] };
 
 beforeEach(() => {
-  vi.stubEnv('CEZ_AUTONAME', '0');
+  vi.stubEnv('HSQ_AUTONAME', '0');
   root = mkdtempSync(join(tmpdir(), 'cez-receipt-boundary-'));
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root });
   writeFileSync(join(root, 'file.txt'), 'base');
   execFileSync('git', ['add', 'file.txt'], { cwd: root });
   execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@local', 'commit', '-qm', 'base'], { cwd: root });
-  store = RunStore.open(join(root, '.ai/cezar'));
+  store = RunStore.open(join(root, '.ai/squawk'));
   manager = createFixtureManager(store, root);
 });
 afterEach(async () => {
@@ -79,7 +79,7 @@ function launch(mode: 'fresh' | 'continuation') {
   return record.id;
 }
 
-const saved = (id: string) => { store.persistence.flush(); return readPersistedRuns(join(root, '.ai/cezar')).find(run => run.id === id)!; };
+const saved = (id: string) => { store.persistence.flush(); return readPersistedRuns(join(root, '.ai/squawk')).find(run => run.id === id)!; };
 
 it.each(['fresh', 'continuation'] as const)('%s reads the session at callback time before and after startSession returns', async mode => {
   let id = '';

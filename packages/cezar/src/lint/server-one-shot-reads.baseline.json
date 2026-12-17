@@ -544,12 +544,6 @@
     {
       "file": "workflows/run-schedule-wakeup.test.ts",
       "rule": "one-shot-read",
-      "site": "const events = readFileSync(join(fixture.repoRoot, '.ai/cezar/runs', `${record.id}.ndjson`), 'utf8');",
-      "count": 1
-    },
-    {
-      "file": "workflows/run-schedule-wakeup.test.ts",
-      "rule": "one-shot-read",
       "site": "expect(deriveAttention(fixture.store.getRun(record.id)!).label).toBe('needs you');",
       "count": 1
     },

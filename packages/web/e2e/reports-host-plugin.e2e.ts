@@ -31,7 +31,7 @@ function publish(repo: string, env: NodeJS.ProcessEnv) {
   writeFileSync(source, '<title>Quarterly report</title><h1>Published results</h1>')
   const { id } = JSON.parse(execFileSync(process.execPath, [squawkCli, 'artifact', 'publish', source], {
     cwd: repo, encoding: 'utf8',
-    env: { ...env, CEZ_PROJECT_ID: 'shop', CEZ_TASK_ID: runId, CEZ_ARTIFACTS_DIR: join(dir, `${runId}-artifacts`) },
+    env: { ...env, HSQ_PROJECT_ID: 'shop', HSQ_TASK_ID: runId, HSQ_ARTIFACTS_DIR: join(dir, `${runId}-artifacts`) },
   })) as { id: string }
   seedRuns(repo, [makeRunRecord({ id: runId, title: 'Review sales', task: 'Review sales', status: RUN_STATUS.done })])
   return { runId, id }
@@ -61,7 +61,7 @@ it('loads the Reports screen and reads a published snapshot from a standalone ho
   mkdirSync(repo)
   const env = fixtureServeEnv(repo)
   execFileSync('git', ['init', '-q', '-b', 'main', repo], { env })
-  const home = Home.sandbox(env.CEZ_HOME!)
+  const home = Home.sandbox(env.HSQ_HOME!)
   Home.seedBytes(home, home.workspaceConfig, Buffer.from(JSON.stringify({ projects: [{ id: 'shop', root: repo }] })))
   const { runId, id } = publish(repo, env)
   const wrapper = installReports(home.plugins)
