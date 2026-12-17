@@ -122,6 +122,20 @@
     "no-obj-calls": "error",
     "no-self-assign": "error",
     "no-setter-return": "error",
+    "no-restricted-imports": [
+      "error",
+      {
+        "paths": [
+          {
+            "name": "react-router",
+            "importNames": [
+              "Navigate"
+            ],
+            "message": "Use Redirect or Navigate from @/lib/project-router: they yield to a navigation already made (hearsay-tools/squawk#5503). Plugin screens import react-router, which the cockpit maps to that guarded Navigate."
+          }
+        ]
+      }
+    ],
     "no-shadow-restricted-names": "error",
     "no-sparse-arrays": "error",
     "no-this-before-super": "error",
@@ -204,6 +218,14 @@
     "**/dist/**"
   ],
   "overrides": [
+    {
+      "files": [
+        "packages/cezar/src/features/*/screen-src/**"
+      ],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    },
     {
       "files": [
         "**/mock-*.mjs"
