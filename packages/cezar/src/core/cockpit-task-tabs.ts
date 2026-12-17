@@ -8,7 +8,7 @@ import {
   type CockpitTaskTab,
   type CockpitTaskTabGroup,
 } from '@open-mercato/cezar-contract/cockpit-items';
-import { createKeyedRegistry, runPluginSeam } from './registry.ts';
+import { createKeyedRegistry, runPluginSeam, runPluginSeamAsync } from './registry.ts';
 import type { ServerPluginContext, ServerProjectHandle } from './server-hook-registry.ts';
 
 export const COCKPIT_TASK_TAB_TIMEOUT_MS = 5_000;
@@ -128,7 +128,7 @@ function incompleteGroup(definition: CockpitTaskTabDefinition): CockpitTaskTabGr
   return definition.targetKind === 'artifact' ? buildGroup(definition, [], { incomplete: true }) : null;
 }
 
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number, id: string): Promise<T> {
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`timed out after ${timeoutMs}ms`)), timeoutMs);
     timer.unref?.();
@@ -136,8 +136,6 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, id: string): Pro
       value => { clearTimeout(timer); resolve(value); },
       error => { clearTimeout(timer); reject(error); },
     );
-  }).catch(error => {
-    throw error instanceof Error ? error : new Error(`Cockpit task tab '${id}' failed: ${String(error)}`);
   });
 }
 
@@ -180,18 +178,17 @@ function parseProviderTabs(
 function checkEnabled(entry: TaskTabEntry, env: NodeJS.ProcessEnv): 'enabled' | 'disabled' | 'failed' {
   const { enabled, id } = entry.definition;
   if (!enabled) return 'enabled';
-  try {
+  return runPluginSeam<'enabled' | 'disabled' | 'failed'>('Cockpit task tab', id, () => {
     const show = enabled(env);
     if (isAsyncResult(show)) {
       console.warn(`Cockpit task tab '${id}' enabled returned a Promise`);
       return 'failed';
     }
     return show === true ? 'enabled' : 'disabled';
-  } catch (error) {
-    console.warn(`Cockpit task tab '${id}' failed:`, error instanceof Error ? error.message : String(error));
-    return 'failed';
-  }
+  }, 'failed');
 }
+
+const TABS_FAILED = Symbol('tabs-failed');
 
 async function evaluateTaskTabProvider(
   entry: TaskTabEntry,
@@ -202,17 +199,13 @@ async function evaluateTaskTabProvider(
   timeoutMs: number,
 ): Promise<CockpitTaskTabGroup | null> {
   const { definition } = entry;
-  let rawTabs: unknown;
-  try {
-    rawTabs = await withTimeout(
-      Promise.resolve().then(() => definition.tabs(project, summary, env)),
-      timeoutMs,
-      definition.id,
-    );
-  } catch (error) {
-    console.warn(`Cockpit task tab '${definition.id}' failed:`, error instanceof Error ? error.message : String(error));
-    return incompleteGroup(definition);
-  }
+  const rawTabs = await runPluginSeamAsync<unknown>(
+    'Cockpit task tab',
+    definition.id,
+    () => withTimeout(Promise.resolve().then(() => definition.tabs(project, summary, env)), timeoutMs),
+    TABS_FAILED,
+  );
+  if (rawTabs === TABS_FAILED) return incompleteGroup(definition);
   const parsed = parseProviderTabs(entry, rawTabs, servesCockpitLink);
   if (!parsed) {
     console.warn(`Cockpit task tab '${definition.id}' returned invalid tabs`);

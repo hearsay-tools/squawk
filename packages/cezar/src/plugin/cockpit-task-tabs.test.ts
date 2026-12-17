@@ -269,3 +269,38 @@ it('starts enabled task-tab watches, isolates throws, and disposes idempotently'
   expect(warn).toHaveBeenCalledWith(expect.stringContaining("'broken-watch' failed"));
   expect(warn).toHaveBeenCalledWith(expect.stringContaining("'broken-dispose' failed"));
 });
+
+it('redacts credentials and strips control characters from task-tab enabled() and tabs() errors', async () => {
+  const { runPluginSetup, sealCockpitItems, cockpitTaskTabGroups } = await fresh();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+  await runPluginSetup(api => {
+    api.registerCockpitTaskTab({
+      id: 'enabled-secret',
+      order: 1,
+      targetKind: 'artifact',
+      enabled: () => { throw new Error('auth failed\nBearer super-secret-enabled-token'); },
+      tabs: () => [],
+    });
+    api.registerCockpitTaskTab({
+      id: 'tabs-secret',
+      order: 2,
+      targetKind: 'artifact',
+      tabs: async () => { throw new Error('upstream 401\r\nBearer super-secret-tabs-token'); },
+    });
+  });
+  sealCockpitItems();
+
+  const groups = await cockpitTaskTabGroups(project, run, {}, undefined, 50);
+  expect(groups).toEqual([
+    { id: 'enabled-secret', targetKind: 'artifact', incomplete: true, tabs: [] },
+    { id: 'tabs-secret', targetKind: 'artifact', incomplete: true, tabs: [] },
+  ]);
+  const logged = warn.mock.calls.map(call => call.map(String).join(' ')).join('\n');
+  expect(logged).toContain('Bearer [redacted]');
+  expect(logged).not.toContain('super-secret-enabled-token');
+  expect(logged).not.toContain('super-secret-tabs-token');
+  for (const call of warn.mock.calls) {
+    expect(String(call[0])).not.toMatch(/[\r\n]/);
+  }
+});
