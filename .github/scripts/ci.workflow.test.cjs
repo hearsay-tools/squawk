@@ -879,27 +879,46 @@ test('the test line budget runs next to the baseline check from the same trusted
   assert.deepEqual(await baselineGateSources(check.with.script, 'workflow_dispatch'), sources.map(s => `HEAD:${s}`));
 });
 
-test('the auto-merge qualification gate runs next to the test line budget from the same trusted commit', async () => {
+test('the auto-merge qualification gate runs next to the test line budget from the same trusted commit with a pinned SDLC evaluator', async () => {
   const { runInNewContext } = require('node:vm');
-  const job = workflow().jobs['pr-label-gates'];
+  const ci = workflow();
+  const job = ci.jobs['pr-label-gates'];
   const budgetIndex = job.steps.findIndex(step => step.name === 'Check the test line budget');
-  const check = job.steps[budgetIndex + 1];
+  const sdlcCheckout = job.steps[budgetIndex + 1];
+  const check = job.steps[budgetIndex + 2];
+  assert.equal(sdlcCheckout.name, 'Check out pinned SDLC evaluator');
   assert.equal(check.name, 'Check auto-merge qualification');
-  const evalIf = (event, valid, checkout, history, cancelled = false) => runInNewContext(check.if, {
+  const { PINNED_SDLC_COMMIT } = await import(require('node:url').pathToFileURL(path.join(repoRoot, '.ai/skills/auto-merge/check.mjs')).href);
+  for (const [label, step] of [
+    ['pr-label-gates', sdlcCheckout],
+    ['queue-admission', ci.jobs['queue-admission'].steps.find(s => s.name === 'Check out pinned SDLC evaluator')],
+    ['unit-tests', ci.jobs['unit-tests'].steps.find(s => s.name === 'Check out pinned SDLC evaluator')],
+  ]) {
+    assert.ok(step, `${label} checks out pinned SDLC evaluator`);
+    assert.match(step.uses ?? '', /^actions\/checkout@[a-f0-9]{40}$/, label);
+    assert.equal(step.with.repository, 'apptension/apptension-sdlc', label);
+    assert.equal(step.with.ref, PINNED_SDLC_COMMIT, label);
+    assert.equal(step.with['sparse-checkout'], 'plugins/apptension-sdlc/tools/sdlc-tools', label);
+    assert.equal(step.with['persist-credentials'], false, label);
+    assert.equal(step.with['fetch-depth'], 1, label);
+  }
+  const evalIf = (expr, event, valid, checkout, history, sdlcTools = 'success', cancelled = false) => runInNewContext(expr, {
     cancelled: () => cancelled,
     github: { event_name: event },
     steps: {
       checkout: { outcome: checkout },
       history: { outcome: history },
+      'sdlc-tools': { outcome: sdlcTools },
       'resolve-dispatch': { outputs: { valid } },
     },
   });
-  assert.equal(evalIf('pull_request', '', 'success', 'success'), true);
-  assert.equal(evalIf('workflow_dispatch', 'true', 'success', 'success'), true);
-  assert.equal(evalIf('workflow_dispatch', '', 'skipped', 'skipped'), false);
-  assert.equal(evalIf('pull_request', '', 'failure', 'skipped'), false);
-  assert.equal(evalIf('pull_request', '', 'success', 'failure'), false);
-  assert.equal(evalIf('pull_request', '', 'success', 'success', true), false);
+  assert.equal(evalIf(check.if, 'pull_request', '', 'success', 'success', 'success'), true);
+  assert.equal(evalIf(check.if, 'workflow_dispatch', 'true', 'success', 'success', 'success'), true);
+  assert.equal(evalIf(check.if, 'workflow_dispatch', '', 'skipped', 'skipped', 'skipped'), false);
+  assert.equal(evalIf(check.if, 'pull_request', '', 'failure', 'skipped', 'skipped'), false);
+  assert.equal(evalIf(check.if, 'pull_request', '', 'success', 'failure', 'skipped'), false);
+  assert.equal(evalIf(check.if, 'pull_request', '', 'success', 'success', 'failure'), false);
+  assert.equal(evalIf(check.if, 'pull_request', '', 'success', 'success', 'success', true), false);
 
   const runScript = async (eventName, { hasGate = true, validCommit = true, hasOverlay = true } = {}) => {
     const shown = [];
@@ -914,7 +933,7 @@ test('the auto-merge qualification gate runs next to the test line budget from t
             if (!validCommit) throw new Error('bad commit');
             return '';
           }
-          if (args[0] === 'ls-tree') return hasOverlay ? '.ai/sdlc/overlay.yaml' : '';
+          if (args[0] === 'ls-tree') return hasOverlay ? '.ai/sdlc/overlay.yaml\n' : '';
           if (args[0] === 'cat-file') {
             if (!hasGate) throw new Error('missing');
             return '';
@@ -931,7 +950,7 @@ test('the auto-merge qualification gate runs next to the test line budget from t
       { eventName, sha: 'workflow-sha', payload: { pull_request: { base: { ref: 'main' } } } },
       {},
       { info: msg => infos.push(msg) },
-      { env: { RUNNER_TEMP: os.tmpdir() } },
+      { env: { RUNNER_TEMP: os.tmpdir(), GITHUB_WORKSPACE: '/workspace' } },
     );
     return { shown, checkedWith, infos };
   };
@@ -943,6 +962,7 @@ test('the auto-merge qualification gate runs next to the test line budget from t
   const prRun = await runScript('pull_request');
   assert.deepEqual(prRun.shown, sources.map(s => `refs/remotes/origin/main:${s}`));
   assert.ok(prRun.checkedWith.script.endsWith(path.join('.ai', 'skills', 'auto-merge', 'check.mjs')));
+  assert.equal(prRun.checkedWith.sdlcTools, path.join('/workspace', '.sdlc-tools-checkout', 'plugins', 'apptension-sdlc', 'tools', 'sdlc-tools'));
 
   const dispatchRun = await runScript('workflow_dispatch');
   assert.deepEqual(dispatchRun.shown, sources.map(s => `HEAD:${s}`));

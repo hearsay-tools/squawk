@@ -16,22 +16,29 @@ Commit everything, then run from the repository root:
 
 ```bash
 git fetch origin main
-node .ai/skills/auto-merge/check.mjs --title "<PR title>"
+node .ai/skills/auto-merge/check.mjs --title "<PR title>" --body-file <pr-body.md>
 ```
 
 Without `--head` the script reads the `HEAD` of your checkout. That is right
-only before the PR opens. For an open PR, run the decision on its head:
-`git fetch origin main pull/<n>/head`, then
-`node .ai/skills/auto-merge/check.mjs --title "<PR title>" --head <headRefOid>`
+only before the PR opens. For an open PR, run the decision on its head and live
+title and body:
+`git fetch origin main pull/<n>/head`, save the PR body (`gh pr view <n> --json body -q .body > "$TMPDIR/pr-body.md"`), then
+`node .ai/skills/auto-merge/check.mjs --title "<PR title>" --body-file "$TMPDIR/pr-body.md" --head <headRefOid>`
 ([`references/follow.md`](references/follow.md)).
 
-The [SDLC overlay](../../sdlc/overlay.yaml) sets the size limits, blocked title
-types and static paths. `protected` needs owner approval; `auto_merge.never`
-blocks auto-merge without requiring approval to edit. Use `check.mjs --paths`
-for planned edits: it also checks aliases and conditional paths. Keep the
-quoted path layout for the dependency-free CI reader. `check.mjs` adds the
-breaking-title, diff and conditional rules. The `Auto-merge` binding disables
-only SDLC's own arming loop. Use this skill for Squawk's queue.
+The [SDLC overlay](../../sdlc/overlay.yaml) sets the risk ceiling (`extends`,
+allowing `Composes` and `Extends` while refusing missing or `One-way door`
+tiers), size limits, blocked title types, breaking-title and binary-file blocks,
+extra test-file globs and static paths. `check.mjs` delegates those standard
+checks to `sdlc-tools pr auto-merge check --policy-only` (keeping `Auto-merge`
+`off` in `AGENTS.md` so Squawk owns the merge queue) and fails closed if
+`sdlc-tools` is missing or outdated. `protected` needs owner approval;
+`auto_merge.never` blocks auto-merge without requiring approval to edit. Use
+`check.mjs --paths` for planned edits: it checks aliases and conditional paths
+without requiring a PR body or `sdlc-tools`. Keep the quoted path layout for
+the dependency-free reader. `check.mjs` adds Squawk's conditional path rules,
+ratchet baseline limits and Squawk-specific content rules. The `Auto-merge`
+binding disables only SDLC's own arming loop. Use this skill for Squawk's queue.
 
 Then confirm the rules the script cannot see:
 

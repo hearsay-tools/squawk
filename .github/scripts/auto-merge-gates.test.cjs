@@ -298,17 +298,31 @@ test('the dependency-free trusted gate reads the same paths and limits as the SD
   const { readPolicy, needsOwnerApproval } = await policy;
   const text = read('.ai/sdlc/overlay.yaml');
   const { protected: protectedPaths, auto_merge: merge } = yaml.parse(text);
-  const { rules, maxFiles, maxLines, blockedTypes } = readPolicy(text);
+  const { rules, ceiling, maxFiles, maxLines, blockedTypes, blockBreaking, blockBinary, testFiles } = readPolicy(text);
   const paths = owner => rules.filter(rule => rule.owner === owner).flatMap(rule => rule.globs);
   assert.deepEqual(paths(true), protectedPaths.map(entry => entry.path));
   assert.deepEqual(paths(false), merge.never.map(entry => entry.path));
-  assert.deepEqual([maxFiles, maxLines, blockedTypes], [merge.max_files, merge.max_lines, merge.blocked_types]);
+  assert.deepEqual(
+    [ceiling, maxFiles, maxLines, blockedTypes, blockBreaking, blockBinary, testFiles],
+    [merge.ceiling, merge.max_files, merge.max_lines, merge.blocked_types, merge.block_breaking, merge.block_binary, merge.test_files],
+  );
+  assert.equal(ceiling, 'extends');
+  assert.equal(blockBreaking, true);
+  assert.equal(blockBinary, true);
+  assert.deepEqual(testFiles, ['**/*.e2e.*', '**/*.testkit.*']);
+  assert.deepEqual(
+    readPolicy(`${text}\nevidence:\n  review:\n    block_label: "pre-pr-review"\n`),
+    readPolicy(text),
+    'additional top-level overlay sections must not break readPolicy',
+  );
   assert.equal(needsOwnerApproval('.ai/sdlc/overlay.yaml'), true);
   assert.equal(needsOwnerApproval('.hidden/AGENTS.md'), true);
   assert.equal(needsOwnerApproval('xai/sdlc/overlay.yaml'), false);
   assert.equal(needsOwnerApproval('packages/cezar/src/paths.ts'), false);
   assert.throws(() => readPolicy(text.replace('  - path:', '  - typo:')));
   assert.throws(() => readPolicy(text.replace('max_lines:', 'line_limit:')));
+  assert.throws(() => readPolicy(text.replace('ceiling: extends', 'ceiling: one-way-door')));
+  assert.throws(() => readPolicy(text.replace('block_binary: true', 'block_binary: maybe')));
 });
 
 test('every gate file a workflow or npm script runs is on the auto-merge never-list', async () => {

@@ -15,6 +15,8 @@ const {
 } = require('./auto-merge-check.cjs');
 
 const CHECK_SCRIPT = path.resolve(__dirname, '../../.ai/skills/auto-merge/check.mjs');
+const COMPOSES_BODY = '## Merge danger & rollback\n\n- **Tier:** Composes — isolated fix.\n';
+const EXTENDS_BODY = '## Merge danger & rollback\n\n- **Tier:** Extends — adds non-breaking option.\n';
 
 function makeRepo(t, filesToAdd = [{ path: 'packages/cezar/src/sample.ts', content: 'export const x = 2;\n' }]) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'auto-merge-check-'));
@@ -108,26 +110,29 @@ test('hasAutoMergeLabel matches string and object labels safely', () => {
   assert.equal(hasAutoMergeLabel(undefined), false);
 });
 
-test('a qualifying PR with the auto-merge label passes checkPullRequest', async t => {
+test('a qualifying Composes or Extends PR with the auto-merge label passes checkPullRequest', async t => {
   const repo = makeRepo(t);
-  const pr = {
-    number: 10,
-    title: 'fix: tighten check',
-    labels: [{ name: 'auto-merge' }],
-    base: { sha: repo.base, ref: 'main' },
-    head: { sha: repo.head },
-  };
-  const h = fakeContext(pr);
-  const res = await checkPullRequest({ github: h.github, context: h.context, core: h.core, cwd: repo.checkout, script: CHECK_SCRIPT });
-  assert.equal(res.checked, true);
-  assert.equal(res.qualifies, true);
-  assert.deepEqual(h.failures, []);
-  assert.match(h.logs.join('\n'), /QUALIFIES/);
-  assert.match(h.summaries.join('\n'), /QUALIFIES/);
+  for (const body of [COMPOSES_BODY, EXTENDS_BODY]) {
+    const pr = {
+      number: 10,
+      title: 'fix: tighten check',
+      body,
+      labels: [{ name: 'auto-merge' }],
+      base: { sha: repo.base, ref: 'main' },
+      head: { sha: repo.head },
+    };
+    const h = fakeContext(pr);
+    const res = await checkPullRequest({ github: h.github, context: h.context, core: h.core, cwd: repo.checkout, script: CHECK_SCRIPT });
+    assert.equal(res.checked, true);
+    assert.equal(res.qualifies, true, res.output);
+    assert.deepEqual(h.failures, []);
+    assert.match(h.logs.join('\n'), /QUALIFIES/);
+    assert.match(h.summaries.join('\n'), /QUALIFIES/);
+  }
 });
 
 test('a non-qualifying PR with the auto-merge label fails and prints check.mjs reasons', async t => {
-  // 11 files exceeds MAX_FILES (10), plus a feat title exceeds allowed types.
+  // 11 files exceeds max_files (10), feat title is blocked, and missing Merge danger & rollback fails tier check.
   const elevenFiles = Array.from({ length: 11 }, (_, i) => ({
     path: `packages/cezar/src/file-${i}.ts`,
     content: `export const n = ${i};\n`,
@@ -136,6 +141,7 @@ test('a non-qualifying PR with the auto-merge label fails and prints check.mjs r
   const pr = {
     number: 5020,
     title: 'feat: grow past limit',
+    body: '## Summary\n\nMissing risk section.\n',
     labels: [{ name: 'auto-merge' }],
     base: { sha: repo.base, ref: 'main' },
     head: { sha: repo.head },
@@ -146,9 +152,10 @@ test('a non-qualifying PR with the auto-merge label fails and prints check.mjs r
   assert.equal(res.qualifies, false);
   assert.equal(h.failures.length, 1);
   assert.match(h.failures[0], /DOES NOT QUALIFY/);
-  assert.match(h.failures[0], /the title type is feat/);
-  assert.match(h.failures[0], /changes 11 files \(limit 10\)/);
-  assert.match(h.summaries.join('\n'), /changes 11 files \(limit 10\)/);
+  assert.match(h.failures[0], /Merge danger & rollback/);
+  assert.match(h.failures[0], /Conventional Commit type `feat` is in blocked_types/);
+  assert.match(h.failures[0], /11 changed files exceeds max_files \(10\)/);
+  assert.match(h.summaries.join('\n'), /11 changed files exceeds max_files \(10\)/);
 });
 
 test('a non-qualifying PR without the auto-merge label is not affected', async t => {
@@ -174,10 +181,10 @@ test('a non-qualifying PR without the auto-merge label is not affected', async t
 
 test('a dash-prefixed or empty title is passed safely to check.mjs and fails with title reason', t => {
   const repo = makeRepo(t);
-  for (const title of ['--paths', '--help', '', null]) {
-    const res = runAutoMergeCheck({ cwd: repo.work, script: CHECK_SCRIPT, title, base: repo.base, head: repo.head });
+  for (const title of ['--paths', '--help', '-h', '--schema', '--', '', null]) {
+    const res = runAutoMergeCheck({ cwd: repo.work, script: CHECK_SCRIPT, title, body: COMPOSES_BODY, base: repo.base, head: repo.head });
     assert.equal(res.qualifies, false, String(title));
-    assert.match(res.output, /the title is not a Conventional Commits title/);
+    assert.match(res.output, /PR title has no Conventional Commit type/);
   }
 });
 
@@ -186,7 +193,7 @@ test('checkQueuePullRequest fetches the queue head, admits qualifying PRs, rejec
   const admitted = checkQueuePullRequest({
     cwd: okRepo.checkout,
     script: CHECK_SCRIPT,
-    pr: { title: 'fix: small bug', labels: [{ name: 'auto-merge' }] },
+    pr: { title: 'fix: small bug', body: COMPOSES_BODY, labels: [{ name: 'auto-merge' }] },
     base: okRepo.base,
     head: okRepo.head,
   });
@@ -202,13 +209,13 @@ test('checkQueuePullRequest fetches the queue head, admits qualifying PRs, rejec
     () => checkQueuePullRequest({
       cwd: badRepo.checkout,
       script: CHECK_SCRIPT,
-      pr: { title: 'fix: too many files', labels: [{ name: 'auto-merge' }] },
+      pr: { title: 'fix: too many files', body: COMPOSES_BODY, labels: [{ name: 'auto-merge' }] },
       base: badRepo.base,
       head: badRepo.head,
     }),
     error => {
       assert.match(error.message, /DOES NOT QUALIFY/);
-      assert.match(error.message, /changes 12 files \(limit 10\)/);
+      assert.match(error.message, /12 changed files exceeds max_files \(10\)/);
       return true;
     },
   );
@@ -225,23 +232,37 @@ test('checkQueuePullRequest fetches the queue head, admits qualifying PRs, rejec
   assert.equal(skipped.qualifies, true);
 });
 
-test('auto-merge check fails closed on missing script, invalid revisions, never-list files, and invalid queue SHAs', async t => {
+test('auto-merge check fails closed on missing script, missing sdlc-tools, invalid revisions, never-list files, and invalid queue SHAs', async t => {
   const repo = makeRepo(t, [{ path: '.github/workflows/ci.yml', content: 'name: CI\n' }]);
 
   const neverPath = runAutoMergeCheck({
     cwd: repo.work,
     script: CHECK_SCRIPT,
     title: 'ci: touch workflow',
+    body: COMPOSES_BODY,
     base: repo.base,
     head: repo.head,
   });
   assert.equal(neverPath.qualifies, false);
-  assert.match(neverPath.output, /gate or test harness: \.github\/workflows\/ci\.yml/);
+  assert.match(neverPath.output, /protected: changed overlay protected path\(s\): \.github\/workflows\/ci\.yml/);
+
+  const missingTools = runAutoMergeCheck({
+    cwd: repo.work,
+    script: CHECK_SCRIPT,
+    title: 'fix: valid title',
+    body: COMPOSES_BODY,
+    base: repo.base,
+    head: repo.head,
+    sdlcTools: '/nonexistent/sdlc-tools',
+  });
+  assert.equal(missingTools.qualifies, false);
+  assert.match(missingTools.output, /invalid --sdlc-tools directory/);
 
   const badRev = runAutoMergeCheck({
     cwd: repo.work,
     script: CHECK_SCRIPT,
     title: 'fix: valid title',
+    body: COMPOSES_BODY,
     base: '--bad-flag',
     head: repo.head,
   });
@@ -252,6 +273,7 @@ test('auto-merge check fails closed on missing script, invalid revisions, never-
     cwd: repo.work,
     script: path.join(repo.work, 'does-not-exist.mjs'),
     title: 'fix: valid title',
+    body: COMPOSES_BODY,
     base: repo.base,
     head: repo.head,
   });
@@ -261,7 +283,7 @@ test('auto-merge check fails closed on missing script, invalid revisions, never-
     () => checkQueuePullRequest({
       cwd: repo.checkout,
       script: CHECK_SCRIPT,
-      pr: { title: 'fix: bad sha', labels: [{ name: 'auto-merge' }] },
+      pr: { title: 'fix: bad sha', body: COMPOSES_BODY, labels: [{ name: 'auto-merge' }] },
       base: 'not-a-sha',
       head: repo.head,
     }),
