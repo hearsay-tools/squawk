@@ -5,7 +5,6 @@ export const CONTROL_LOCATIONS = {
   providers: ['Settings', 'Agent defaults', 'Providers'],
   projects: ['Settings', 'Projects'],
   worktrees: ['Settings', 'Worktrees'],
-  sidebar: ['Settings', 'Sidebar'],
 } as const;
 
 export function controlLocation(

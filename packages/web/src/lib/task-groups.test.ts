@@ -10,14 +10,12 @@ import type { RunRecord, RunSummary, RunStatus } from '@open-mercato/cezar-api-c
 import {
   BUCKET_ORDER,
   bucketOf,
-  capBuckets,
   groupRuns,
   listCounts,
   parseSectionParam,
   queuePositions,
   refPrefixMatches,
   runTitle,
-  sectionTasksPath,
   SIDEBAR_BUCKET_ORDER,
   sidebarActiveRunId,
   sortRuns,
@@ -278,7 +276,7 @@ describe('groupRuns', () => {
     expect(BUCKET_ORDER).toEqual(['Needs you', 'Working', 'Finished', 'Archived'])
   })
 
-  it('orders the sidebar sections Needs you, Working, Finished and caps them in that order (hearsay-tools/squawk#4883)', () => {
+  it('orders the sidebar and page sections Needs you, Working, Finished (hearsay-tools/squawk#4883)', () => {
     expect(SIDEBAR_BUCKET_ORDER).toEqual(['Needs you', 'Working', 'Finished', 'Archived'])
     expect([...SIDEBAR_BUCKET_ORDER].sort()).toEqual([...BUCKET_ORDER].sort())
     const runs = [
@@ -288,8 +286,7 @@ describe('groupRuns', () => {
     ]
     const sidebar = groupRuns(runs, 'active', undefined, SIDEBAR_BUCKET_ORDER)
     expect(shape(sidebar)).toEqual(['Needs you: waiting', 'Working: running', 'Finished: done'])
-    expect(shape(capBuckets(sidebar, 2))).toEqual(['Needs you: waiting', 'Working: running'])
-    // The Tasks pages share it (hearsay-tools/squawk#4911).
+    // Working and Finished pages keep unpinned tasks in groupRuns (hearsay-tools/squawk#5453, hearsay-tools/squawk#5454).
     expect(shape(groupRuns(runs, 'active'))).toEqual(['Needs you: waiting', 'Working: running', 'Finished: done'])
   })
 
@@ -409,7 +406,7 @@ describe('listCounts', () => {
 })
 
 describe('status sections (#811)', () => {
-  it('keeps pins first inside their status and allocates the shared budget to Working before Finished', () => {
+  it('keeps pins first inside their status and preserves unpinned Working and Finished rows for the pages', () => {
     const runs = [
       run({ id: 'work', status: RUN_STATUS.running }),
       run({ id: 'pin-work', status: RUN_STATUS.queued, pinned: true }),
@@ -420,9 +417,6 @@ describe('status sections (#811)', () => {
     ]
     expect(shape(groupRuns(runs, 'active'))).toEqual([
       'Needs you: pin-ask, ask', 'Working: pin-work, work', 'Finished: pin-done, done',
-    ])
-    expect(shape(capBuckets(groupRuns(runs, 'active'), 2))).toEqual([
-      'Needs you: pin-ask, ask', 'Working: pin-work, work', 'Finished: pin-done',
     ])
     expect(shape(groupRuns(runs.map(r => r.id === 'pin-work' ? { ...r, status: RUN_STATUS.done } : r), 'active'))).toEqual([
       'Needs you: pin-ask, ask', 'Working: work', 'Finished: pin-work, pin-done, done',
@@ -501,46 +495,6 @@ describe('pinned tasks (#935)', () => {
 
   })
 
-  describe('capBuckets', () => {
-    const bucketRows = (n: number, prefix: string) =>
-      Array.from({ length: n }, (_, index) => ({
-        kind: 'run' as const,
-        run: run({ id: `${prefix}${index}` }),
-        queuePosition: null,
-      }))
-
-    it('trims across buckets in order and drops the ones the cap empties', () => {
-      const capped = capBuckets(
-        [
-          { label: 'Needs you', rows: bucketRows(2, 'n') },
-          { label: 'Working', rows: bucketRows(3, 'w') },
-          { label: 'Finished', rows: bucketRows(4, 'r') },
-        ],
-        4,
-      )
-      expect(capped.map((bucket) => `${bucket.label}:${bucket.rows.length}`)).toEqual([
-        'Needs you:2',
-        'Working:2',
-      ])
-    })
-
-    it('never trims pins, and spends none of the budget on them', () => {
-      // A pin is an explicit request for that row to be on screen — and the ten rows still go
-      // to the other buckets, so pinning three tasks cannot hide what needs you.
-      const capped = capBuckets(
-        [
-          { label: 'Needs you', rows: bucketRows(3, 'n') },
-          { label: 'Finished', rows: bucketRows(12, 'p').map(row => ({ ...row, run: { ...row.run, pinned: true } })) },
-        ],
-        10,
-      )
-      expect(capped.map((bucket) => `${bucket.label}:${bucket.rows.length}`)).toEqual([
-        'Needs you:3',
-        'Finished:12',
-      ])
-    })
-  })
-
   it('does not change the tab counts — those count by status, never by bucket', () => {
     const runs = [pinned({ status: RUN_STATUS.waiting }), run({ status: RUN_STATUS.done }), run({ archived: true })]
     expect(listCounts(runs)).toEqual({ active: 2, archived: 1, waiting: 1 })
@@ -617,25 +571,6 @@ describe('owned workers are not list rows (#312)', () => {
     expect(listCounts(runs)).toEqual({ active: 1, archived: 1, waiting: 0 })
   })
 
-  it('does not let workers spend the capBuckets row budget', () => {
-    const parents = Array.from({ length: 10 }, (_, i) =>
-      run({ id: `p${i}`, status: RUN_STATUS.done, createdAt: `2026-07-14T10:${String(i).padStart(2, '0')}:00.000Z` }),
-    )
-    const workers = Array.from({ length: 20 }, (_, i) =>
-      ownedWorker({
-        id: `w${i}`,
-        status: RUN_STATUS.running,
-        createdAt: `2026-07-14T12:${String(i).padStart(2, '0')}:00.000Z`,
-      }),
-    )
-    const capped = capBuckets(groupRuns([...parents, ...workers], 'active'), 10)
-    const ids = capped.flatMap((bucket) =>
-      bucket.rows.map((row) => row.run.id),
-    )
-    expect(ids).toHaveLength(10)
-    expect(ids).toEqual(parents.map((parent) => parent.id).reverse())
-  })
-
   it('maps a worker currentRunId to its parent', () => {
     const parent = run({ id: 'parent' })
     const child = ownedWorker({ id: 'child' }, 'parent')
@@ -655,63 +590,8 @@ describe('owned workers are not list rows (#312)', () => {
   })
 })
 
-it('keeps attentive pins after the cap is exhausted without spending ordinary row budget', () => {
-  const buckets = groupRuns([
-    run({ id: 'plain-wait', status: RUN_STATUS.waiting }),
-    run({ id: 'pin-review', status: RUN_STATUS.review, pinned: true }),
-    run({ id: 'work', status: RUN_STATUS.running }),
-  ], 'active')
-  expect(shape(capBuckets(buckets, 0))).toEqual(['Needs you: pin-review'])
-  expect(shape(capBuckets(buckets, 2))).toEqual(['Needs you: pin-review, plain-wait', 'Working: work'])
-})
-
-it('does not exempt a stale archived pin from the row cap', () => {
-  expect(capBuckets(groupRuns([run({ archived: true, pinned: true })], 'archived'), 0)).toEqual([])
-})
-
-describe('project sidebar combined limits (#810)', () => {
-  const records = () => ['waiting', 'done', 'running'].flatMap((status, section) =>
-    Array.from({ length: 5 }, (_, i) => run({ id: `${section}-${i}`, status: status as RunStatus })))
-  it('defaults to ten overall with unlimited sections', () => {
-    expect(shape(capBuckets(groupRuns(records(), 'active')))).toEqual([
-      'Needs you: 0-0, 0-1, 0-2, 0-3, 0-4', 'Working: 2-0, 2-1, 2-2, 2-3, 2-4',
-    ])
-  })
-  it.each([
-    [{ overall: 4, needsYou: 1, finished: 2, working: 3 }, ['Needs you: 0-0', 'Working: 2-0, 2-1, 2-2']],
-    [{ overall: null, needsYou: 1, finished: 1, working: 1 }, ['Needs you: 0-0', 'Working: 2-0', 'Finished: 1-0']],
-    [{ overall: 6, needsYou: null, finished: 1, working: null }, ['Needs you: 0-0, 0-1, 0-2, 0-3, 0-4', 'Working: 2-0']],
-  ])('combines overall and independent section constraints: %j', (limits, expected) => {
-    expect(shape(capBuckets(groupRuns(records(), 'active'), limits))).toEqual(expected)
-  })
-  it('exempts pins from both budgets', () => {
-    const rows = [
-      run({ id: 'c', status: RUN_STATUS.done, pinned: true }),
-      run({ id: 'pin', status: RUN_STATUS.running, pinned: true }), ...records(),
-    ]
-    expect(shape(capBuckets(groupRuns(rows, 'active'), { overall: 1, needsYou: 1, finished: 1, working: 1 })))
-      .toEqual(['Needs you: 0-0', 'Working: pin', 'Finished: c'])
-  })
-  it('Archived ignores section caps and denies stale pin exemptions', () => {
-    const rows = records().map(row => ({ ...row, archived: true, pinned: true }))
-    expect(capBuckets(groupRuns(rows, 'archived'), { overall: 3, needsYou: 1, finished: 1, working: 1 })[0]?.rows).toHaveLength(3)
-    expect(capBuckets(groupRuns(rows, 'archived'), { overall: null, needsYou: 1, finished: 1, working: 1 })[0]?.rows).toHaveLength(15)
-  })
-})
-
-it.each([null, [], 'broken', { overall: -1 }, { overall: 'unlimited' }].map(value => [value]))('applies shipped defaults to malformed stored limits %j', limits => {
-  const buckets = groupRuns(Array.from({ length: 12 }, (_, i) => run({ id: `malformed-${i}` })), 'active')
-  expect(capBuckets(buckets, limits as never).flatMap(bucket => bucket.rows)).toHaveLength(10)
-})
-
-describe('sectionTasksPath / parseSectionParam', () => {
-  it('opens each section on its dedicated view and keeps origin on Working and Finished (hearsay-tools/squawk#5453)', () => {
-    expect(sectionTasksPath('Needs you')).toBe('/needs-you')
-    expect(sectionTasksPath('Needs you', 'direct')).toBe('/needs-you')
-    expect(sectionTasksPath('Working')).toBe('/working')
-    expect(sectionTasksPath('Working', 'automations')).toBe('/working?origin=automations')
-    expect(sectionTasksPath('Finished')).toBe('/finished')
-    expect(sectionTasksPath('Finished', 'direct')).toBe('/finished?origin=direct')
+describe('parseSectionParam', () => {
+  it('parses active section slugs and rejects unknown values', () => {
     expect(parseSectionParam('needs-you')).toBe('Needs you')
     expect(parseSectionParam('working')).toBe('Working')
     expect(parseSectionParam('finished')).toBe('Finished')

@@ -37,8 +37,10 @@ it.each([
   const stateBrowser = AgentBrowser.open(`${sessionId}-pr-${state}-${width}-${theme}`)
   try {
     stateBrowser.setViewport(width, state === 'not-required' ? 640 : 1000)
-    stateBrowser.goto(`${baseUrl}${scoped('/')}`)
-    stateBrowser.waitForFunction(`document.querySelector('[data-slot="main"]') !== null`)
+    // Open the resolved project home directly so ProjectIndexRedirect (/ -> /needs-you) cannot
+    // race the synthetic pushState below onto /github/prs/:number.
+    stateBrowser.goto(`${baseUrl}${scoped('/needs-you')}`)
+    stateBrowser.waitForFunction(`document.querySelector('[data-slot="main"]') !== null && location.pathname === ${JSON.stringify(scoped('/needs-you'))}`)
     const mergeState = {
       available: true,
       mergeState: {
