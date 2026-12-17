@@ -8,7 +8,7 @@ import {
   type HttpRouteContext,
   type HttpRouteDefinition,
 } from '../core/http-route-registry.ts';
-import { settingsRoutePolicy } from '../core/cockpit-settings.ts';
+import { overlapsSettingsPath, settingsRoutePolicy } from '../core/cockpit-settings.ts';
 import type { ServerPluginContext } from '../core/server-hook-registry.ts';
 import type { Home } from '../home/home.ts';
 import { pluginLoadReport } from '../plugin/loader.ts';
@@ -203,7 +203,12 @@ export function mountPluginHttpRoutes(input: MountPluginHttpHandlersInput): (pat
       if (policy?.admin && !routeContext.settingsAdmin()) return c.json({ error: 'Run hsq remote-settings enable on the host.' }, 409);
       return route.handle(c.req.raw, routeContext);
     };
-    mounted.set(key, handler);
+    // Bundles are mounted only after setup. Unlike a navigation link, a
+    // project section must reach this handler for every possible project id.
+    const shadowed = policy?.project && input.routed.routes.some(earlier =>
+      earlier.handler.length < 2 && (earlier.method === route.method || earlier.method === 'ALL')
+      && overlapsSettingsPath(earlier.path, route.path));
+    if (!shadowed) mounted.set(key, handler);
     if (route.managesBodyLimit) input.onManagedBodyLimitMounted?.(handler);
     if (route.skipCompression) input.onSkipCompressionMounted?.(handler);
     if (route.method === 'ALL') input.routed.all(route.path, handler);

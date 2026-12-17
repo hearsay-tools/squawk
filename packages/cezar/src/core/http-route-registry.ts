@@ -72,7 +72,7 @@ const routes = createKeyedRegistry<string, HttpRouteDefinition>({
 
 const claimedPaths = new Map<string, HttpHandlerRouteDefinition>();
 
-export function httpHandlerPathClaimed(path: string): boolean { return claimedPaths.has(path); }
+export function claimedHttpHandlers(): HttpHandlerRouteDefinition[] { return [...claimedPaths.values()]; }
 
 function checkHandlerShape(route: HttpHandlerRouteDefinition): void {
   if (!(HTTP_ROUTE_METHODS as readonly string[]).includes(route.method)) {

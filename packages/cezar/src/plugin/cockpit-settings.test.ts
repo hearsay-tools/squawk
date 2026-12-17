@@ -76,3 +76,26 @@ it('requires explicit GET and PATCH or PUT on distinct owned paths', async () =>
     api.registerCockpitSettingsSection(section);
   })).rejects.toThrow(/path/);
 });
+
+it.each([read, write])('rejects a $method handler shadowing just the shop project and rolls back both generic handlers', async handler => {
+  const { runPluginSetup, sealCockpitSettings, cockpitSettingsSections } = await fresh();
+  await runPluginSetup(api => api.registerHttpRoute({ ...handler, id: 'foreign', path: handler.path.replace(':projectId', 'shop') }));
+  await expect(runPluginSetup(api => {
+    routes(api);
+    api.registerCockpitSettingsSection(section);
+  })).rejects.toThrow(/settings/i);
+  await runPluginSetup(routes);
+  sealCockpitSettings();
+  expect(cockpitSettingsSections({})).toEqual([]);
+});
+
+it('publishes the stronger grant on every section sharing a guarded write, even if its owner is hidden', async () => {
+  const { runPluginSetup, sealCockpitSettings, cockpitSettingsSections } = await fresh();
+  await runPluginSetup(api => {
+    routes(api);
+    api.registerCockpitSettingsSection(section);
+    api.registerCockpitSettingsSection({ ...section, id: 'guard', requiresSettingsAdmin: true, enabled: () => false });
+  });
+  sealCockpitSettings();
+  expect(cockpitSettingsSections({})).toEqual([{ ...section, writeMethod: 'PATCH', requiresSettingsAdmin: true }]);
+});
