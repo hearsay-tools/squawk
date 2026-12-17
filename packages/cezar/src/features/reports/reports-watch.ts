@@ -15,6 +15,7 @@ export class ReportsWatch {
   private generation = 0;
   private metadataGeneration = 0;
   private listeners = new Set<(frame: ReportsFrame) => void>();
+  private contentListeners = new Set<(runId?: string) => void>();
   private demand = 0;
   private tick?: ReturnType<typeof setInterval>;
   private lease?: ReturnType<typeof setTimeout>;
@@ -32,12 +33,20 @@ export class ReportsWatch {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
   }
+  onContentChange(listener: (runId?: string) => void): () => void {
+    this.contentListeners.add(listener);
+    return () => { this.contentListeners.delete(listener); };
+  }
   private emit(frame: ReportsFrame): void { for (const listener of this.listeners) listener(frame); }
-  content(): void { this.generation++; this.emit({ type: 'content', ...this.state() }); }
+  content(runId?: string): void {
+    this.generation++;
+    this.emit({ type: 'content', ...this.state() });
+    for (const listener of this.contentListeners) listener(runId);
+  }
   seed(id: string, key?: string): void { this.owners.add(id); if (key !== undefined) this.metadata.set(id, key); }
   forget(id: string): void { this.owners.delete(id); this.metadata.delete(id); }
   deleted(id: string): void {
-    if (this.owners.has(id)) { this.forget(id); this.content(); }
+    if (this.owners.has(id)) { this.forget(id); this.content(id); }
     this.lastEvent.delete(id); this.lastScan.delete(id);
     this.cancelPending(id);
   }
@@ -102,6 +111,6 @@ export class ReportsWatch {
   close(): void {
     this.closed = true; clearInterval(this.tick); clearTimeout(this.lease);
     for (const timer of this.pending.values()) clearTimeout(timer);
-    this.pending.clear(); this.listeners.clear();
+    this.pending.clear(); this.listeners.clear(); this.contentListeners.clear();
   }
 }

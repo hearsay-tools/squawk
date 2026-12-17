@@ -56,21 +56,6 @@ export function useAutomationsAvailable(): boolean {
 }
 
 /**
- * The one browser-side reading of `capabilities.reports` (hearsay-tools/squawk#4570).
- * Reports has no off switch: a health payload with `reports: true` is `available`, any other
- * health payload is `absent`, and no payload yet is `unknown`.
- */
-export function reportsAvailability(health: HealthCapabilities): FeatureAvailability {
-  if (!health) return 'unknown'
-  return health.capabilities?.reports === true ? 'available' : 'absent'
-}
-
-/** Reports availability from the last committed health payload. */
-export function useReportsAvailability(): FeatureAvailability {
-  return reportsAvailability(useHostHealth(useHealth().data))
-}
-
-/**
  * The one browser-side reading of `capabilities.activity` (hearsay-tools/squawk#5313).
  * Activity has no off switch: a health payload with `activity: true` is `available`, any other
  * health payload is `absent`, and no payload yet is `unknown`. An Activity view waits on `unknown`

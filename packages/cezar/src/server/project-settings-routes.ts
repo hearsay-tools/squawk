@@ -46,6 +46,7 @@ import { agentProfileRefusal } from './start-run-options.ts';
 import { jsonZodValidator, paramZodValidator, queryZodValidator } from './validators.ts';
 import { deleteSavedWorkflow } from './workflow-files.ts';
 import { currentRecord, type RunWrite } from './workspace-run-feed.ts';
+import type { ProjectContext } from './project-context.ts';
 import { withCardUis } from './runs-routes-helpers.ts';
 
 export interface SkillsRouteDeps {
@@ -267,14 +268,17 @@ export function createAgentConfigRoutes(capabilities: ServerCapabilitiesFn) {
     });
 }
 
-export function createSseRoutes() {
+export function createSseRoutes(options?: {
+  onTaskStream?: ((project: ProjectContext) => () => void) | undefined;
+}) {
   return new Hono<ProjectApiEnv>()
     .get(
       '/runs/:id/events',
       paramZodValidator(runIdParamSchema),
       queryZodValidator(runEventsQuerySchema),
       async (c) => {
-        const { store, dataDir } = c.get('project');
+        const project = c.get('project');
+        const { store, dataDir } = project;
         const { id } = c.req.valid('param');
         if (!store.getRun(id)) return c.json({ error: 'not found' }, 404);
         const query = c.req.valid('query');
@@ -298,9 +302,13 @@ export function createSseRoutes() {
             if (write.run.id === id) void stream.writeSSE({ event: 'run', data: JSON.stringify(withCardUis(currentRecord(store, write), store)) });
           };
           const unsubscribe = store.lifecycle.subscribe({ 'run.created': onRun, 'run.updated': onRun });
-          stream.onAbort(() => { stop(); unsubscribe(); });
+          const releaseWatch = options?.onTaskStream?.(project);
+          const cleanup = () => { stop(); unsubscribe(); releaseWatch?.(); };
+          stream.onAbort(cleanup);
+          c.req.raw.signal.addEventListener('abort', cleanup, { once: true });
+          if (c.req.raw.signal.aborted) cleanup();
           const feed = subscribeRunFeed({ store, dataDir }, {
-            projectId: c.get('project').id, runId: id, afterSeq: requestedAfter,
+            projectId: project.id, runId: id, afterSeq: requestedAfter,
             ...(query.cursor ? { cursor: query.cursor } : {}),
           }, {
             snapshot: async event => { await stream.writeSSE({ event: 'ui-event', data: JSON.stringify(event) }); },
@@ -317,8 +325,8 @@ export function createSseRoutes() {
               await stream.sleep(15_000);
             }
           } finally {
-            stop();
-            unsubscribe();
+            cleanup();
+            c.req.raw.signal.removeEventListener('abort', cleanup);
             await feed;
           }
         });

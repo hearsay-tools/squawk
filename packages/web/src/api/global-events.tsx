@@ -163,9 +163,10 @@ function reconcile(queryClient: QueryClient, signal?: AbortSignal, periodic = fa
   signal?.addEventListener('abort', cancel, { once: true })
   return trackSseReconcile(() => {
     // Warm invalidation already replaces a running GET. Cold invalidation reuses it, so cancel
-    // only that uncovered case for lists and the active project's task lines.
+    // only that uncovered case for lists and the active project's task lines and artifact lists.
     for (const query of queryClient.getQueryCache().findAll({ predicate: ({ queryKey }) =>
-      isRunListQueryKey(queryKey) || (queryKey[0] === queryScope() && queryKey[1] === 'runs' && queryKey[2] === 'cockpit-items'),
+      isRunListQueryKey(queryKey)
+      || (queryKey[0] === queryScope() && queryKey[1] === 'runs' && (queryKey[2] === 'cockpit-items' || queryKey[2] === 'artifacts')),
     })) {
       if (query.state.data === undefined && query.state.fetchStatus !== 'idle') {
         void queryClient.cancelQueries({ queryKey: query.queryKey, exact: true })
@@ -173,7 +174,7 @@ function reconcile(queryClient: QueryClient, signal?: AbortSignal, periodic = fa
     }
     return [
       queryClient.invalidateQueries({ queryKey: queryKeys.runs.all,
-        ...(periodic ? { predicate: query => ['list', 'detail', 'relationships', 'archived', 'cockpit-items'].includes(String(query.queryKey[2])) } : {}),
+        ...(periodic ? { predicate: query => ['list', 'detail', 'relationships', 'archived', 'cockpit-items', 'artifacts'].includes(String(query.queryKey[2])) } : {}),
       }),
       // Sidebar groups keep per-project list caches. `queryKeys.runs.all` is scope-led, so a
       // reconnect would otherwise leave an expanded non-active group's patched list stale (#129).

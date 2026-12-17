@@ -61,7 +61,13 @@ export type {
   CockpitTaskRowLabelProject,
   CockpitTaskRowLabelResolver,
   CockpitTaskSummary,
+  CockpitTaskTabDefinition,
 } from '../core/cockpit-items.ts';
+export type {
+  CockpitTaskTab,
+  CockpitTaskTabGroup,
+  CockpitTaskTabTarget,
+} from '@open-mercato/cezar-contract/cockpit-items';
 export type {
   HttpBundleRouteDefinition,
   HttpHandlerRouteDefinition,

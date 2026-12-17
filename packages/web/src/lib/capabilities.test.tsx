@@ -8,12 +8,10 @@ import { queryKeys } from '@/api/queries'
 import {
   conversationsAvailability,
   conversationsAvailable,
-  reportsAvailability,
   useAutomationsAvailability,
   useAutomationsAvailable,
   useCapabilityAvailability,
   useConversationsAvailability,
-  useReportsAvailability,
   useWebhooksAvailability,
   useWorkersAvailability,
   webhooksAvailability,
@@ -72,12 +70,6 @@ describe('useAutomationsAvailability', () => {
 })
 
 describe.each([
-  {
-    name: 'reports',
-    availabilityOf: reportsAvailability,
-    availableOf: undefined,
-    useAvailability: useReportsAvailability,
-  },
   {
     name: 'webhooks',
     availabilityOf: webhooksAvailability,

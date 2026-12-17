@@ -7,6 +7,25 @@ import {
 import type { RegisteredScreen } from './cockpit-screen-registry.ts';
 import type { HttpRouteDefinition } from './http-route-registry.ts';
 import { createKeyedRegistry, runPluginSeam } from './registry.ts';
+import {
+  COCKPIT_TASK_TAB_TIMEOUT_MS,
+  cockpitTaskTabGroups,
+  commitTaskTabs,
+  freezeTaskSummary,
+  isAsyncResult,
+  isSyncFunction,
+  sealTaskTabs,
+  stageTaskTabs,
+  startCockpitTaskTabWatches,
+  type CockpitTaskTabDefinition,
+} from './cockpit-task-tabs.ts';
+
+export {
+  COCKPIT_TASK_TAB_TIMEOUT_MS,
+  cockpitTaskTabGroups,
+  startCockpitTaskTabWatches,
+  type CockpitTaskTabDefinition,
+};
 
 export const MAX_COCKPIT_TASK_FILTERS = 16;
 
@@ -56,26 +75,22 @@ export interface PreparedCockpitTaskRowLabels {
   project(run: CockpitTaskSummary): CockpitTaskRowLabel[] | undefined;
 }
 
-function synchronous(value: unknown): boolean {
-  return typeof value === 'function' && value.constructor?.name !== 'AsyncFunction';
-}
-
 const navigationSchema = cockpitNavigationItemSchema.extend({
-  enabled: z.custom<NonNullable<CockpitNavigationDefinition['enabled']>>(synchronous, 'expected synchronous enabled function').optional(),
+  enabled: z.custom<NonNullable<CockpitNavigationDefinition['enabled']>>(isSyncFunction, 'expected synchronous enabled function').optional(),
 });
 const providerSchema = z.strictObject({
   id: cockpitItemIdSchema,
-  render: z.custom<CockpitTaskLineDefinition['render']>(synchronous, 'expected synchronous render function'),
+  render: z.custom<CockpitTaskLineDefinition['render']>(isSyncFunction, 'expected synchronous render function'),
 });
 const taskFilterSchema = cockpitTaskFilterItemSchema.extend({
-  enabled: z.custom<NonNullable<CockpitTaskFilterDefinition['enabled']>>(synchronous, 'expected synchronous enabled function').optional(),
-  matches: z.custom<CockpitTaskFilterDefinition['matches']>(synchronous, 'expected synchronous matches function'),
+  enabled: z.custom<NonNullable<CockpitTaskFilterDefinition['enabled']>>(isSyncFunction, 'expected synchronous enabled function').optional(),
+  matches: z.custom<CockpitTaskFilterDefinition['matches']>(isSyncFunction, 'expected synchronous matches function'),
 });
 const taskRowLabelSchema = z.strictObject({
   id: cockpitItemIdSchema,
   order: z.int(),
-  enabled: z.custom<NonNullable<CockpitTaskRowLabelDefinition['enabled']>>(synchronous, 'expected synchronous enabled function').optional(),
-  prepare: z.custom<CockpitTaskRowLabelDefinition['prepare']>(synchronous, 'expected synchronous prepare function'),
+  enabled: z.custom<NonNullable<CockpitTaskRowLabelDefinition['enabled']>>(isSyncFunction, 'expected synchronous enabled function').optional(),
+  prepare: z.custom<CockpitTaskRowLabelDefinition['prepare']>(isSyncFunction, 'expected synchronous prepare function'),
 });
 
 type Entry =
@@ -155,6 +170,7 @@ export function prepareCockpitItems(staged: {
   httpRoutes: HttpRouteDefinition[];
   cockpitNavigation: CockpitNavigationDefinition[];
   cockpitTaskLines: CockpitTaskLineDefinition[];
+  cockpitTaskTabs?: CockpitTaskTabDefinition[];
   cockpitTaskFilters?: CockpitTaskFilterDefinition[];
   cockpitTaskRowLabels?: CockpitTaskRowLabelDefinition[];
 }, screens: readonly RegisteredScreen[]): () => void {
@@ -173,30 +189,20 @@ export function prepareCockpitItems(staged: {
     if (!result.success) throw new Error(`Cockpit task line: ${result.error.message}`);
     add(result.data.id, { provider: result.data, paths, pages });
   }
+  const pendingTabs = stageTaskTabs(staged.cockpitTaskTabs ?? [], paths, pages);
   const pendingFilters = stageTaskFilters(staged.cockpitTaskFilters ?? []);
   const pendingRowLabels = stageTaskRowLabels(staged.cockpitTaskRowLabels ?? []);
   return () => {
     for (const [id, entry] of pending) items.register(id, entry);
+    commitTaskTabs(pendingTabs);
     for (const [id, entry] of pendingFilters) taskFilters.register(id, entry);
     for (const [id, entry] of pendingRowLabels) taskRowLabels.register(id, entry);
     for (const destination of claimed) destinations.add(destination);
   };
 }
 
-export function sealCockpitItems(): void { items.seal(); taskFilters.seal(); taskRowLabels.seal(); }
+export function sealCockpitItems(): void { items.seal(); sealTaskTabs(); taskFilters.seal(); taskRowLabels.seal(); }
 export function cockpitItemsSealed(): boolean { return items.isSealed(); }
-
-// A non-async function can still return a promise. Consume its rejection before omitting the item.
-function isAsyncResult(value: unknown): boolean {
-  if (!value || typeof value !== 'object' || !('then' in value) || typeof value.then !== 'function') return false;
-  void Promise.resolve(value).catch(() => undefined);
-  return true;
-}
-
-function freezeTaskSummary(run: CockpitTaskSummary): Readonly<CockpitTaskSummary> {
-  const { id, status, archived, automationId } = run;
-  return Object.freeze({ id, status, archived, automationId });
-}
 
 export function activeTaskFilters(env: NodeJS.ProcessEnv): ActiveCockpitTaskFilters {
   if (!taskFilters.isSealed()) return [];

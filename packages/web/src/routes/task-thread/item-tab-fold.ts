@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import type { TaskItemTab } from '@/lib/tasks-table'
-import type { ItemTab, ReportTabRef } from './run-header'
+import type { ItemTab, PluginTabRef } from './task-tab-groups'
 
 /**
  * The most linked items the tab row shows inline, whatever its room (hearsay-tools/cezarion#692).
@@ -10,9 +10,9 @@ import type { ItemTab, ReportTabRef } from './run-header'
  */
 export const MAX_INLINE_ITEM_TABS = 3
 
-/** One key per linked item: a report by its id, an issue or PR by its number. */
-export const itemKey = (tab: TaskItemTab | ReportTabRef) => (tab.kind === 'report' ? `report:${tab.id}` : `${tab.kind}#${tab.number}`)
-export const sameItemTab = (a: TaskItemTab | ReportTabRef, b: TaskItemTab | ReportTabRef) => itemKey(a) === itemKey(b)
+/** One key per linked item: a plugin tab by group+id, an issue or PR by its number. */
+export const itemKey = (tab: TaskItemTab | PluginTabRef) => (tab.kind === 'tab' ? `tab:${tab.groupId}:${tab.id}` : `${tab.kind}#${tab.number}`)
+export const sameItemTab = (a: TaskItemTab | PluginTabRef, b: TaskItemTab | PluginTabRef) => itemKey(a) === itemKey(b)
 
 /**
  * The item tabs split into what shows inline and what goes into the "+N" menu. The first `max`
@@ -21,7 +21,7 @@ export const sameItemTab = (a: TaskItemTab | ReportTabRef, b: TaskItemTab | Repo
  */
 export function visibleItemTabs<Tab extends ItemTab>(
   tabs: Tab[],
-  active: TaskItemTab | ReportTabRef | null,
+  active: TaskItemTab | PluginTabRef | null,
   max = MAX_INLINE_ITEM_TABS,
 ): { inline: Tab[]; overflow: Tab[] } {
   const activeIndex = active ? tabs.findIndex((tab) => sameItemTab(tab, active)) : -1
@@ -58,7 +58,7 @@ const SLACK = 0.5
  */
 export function fittingItemCount<Tab extends ItemTab>(
   tabs: Tab[],
-  active: TaskItemTab | ReportTabRef | null,
+  active: TaskItemTab | PluginTabRef | null,
   room: TabRowRoom,
   cap = MAX_INLINE_ITEM_TABS,
 ): number {
@@ -69,7 +69,7 @@ export function fittingItemCount<Tab extends ItemTab>(
   return floor
 }
 
-function rowWidth<Tab extends ItemTab>(tabs: Tab[], active: TaskItemTab | ReportTabRef | null, room: TabRowRoom, max: number): number {
+function rowWidth<Tab extends ItemTab>(tabs: Tab[], active: TaskItemTab | PluginTabRef | null, room: TabRowRoom, max: number): number {
   const { inline, overflow } = visibleItemTabs(tabs, active, max)
   const parts = [...room.fixed, ...inline.map((tab) => room.items.get(itemKey(tab)) ?? 0), ...(overflow.length > 0 ? [room.more] : [])]
   return parts.reduce((sum, width) => sum + width, 0) + room.gap * Math.max(0, parts.length - 1)
@@ -128,11 +128,11 @@ function partsWidth(row: HTMLElement): number {
 export function useItemTabFit<Tab extends ItemTab>(
   row: RefObject<HTMLElement | null>,
   tabs: Tab[],
-  active: TaskItemTab | ReportTabRef | null,
+  active: TaskItemTab | PluginTabRef | null,
   layout: string,
   enabled: boolean,
 ): { max: number; measuring: boolean; scrolls: boolean } {
-  const key = `${tabs.map((tab) => (tab.kind === 'report' ? `${itemKey(tab)}:${tab.title}` : itemKey(tab))).join(',')}|${active ? itemKey(active) : ''}|${layout}`
+  const key = `${tabs.map((tab) => (tab.kind === 'tab' ? `${itemKey(tab)}:${tab.title}` : itemKey(tab))).join(',')}|${active ? itemKey(active) : ''}|${layout}`
   const [fit, setFit] = useState<Fit | null>(null)
   const fitRef = useRef(fit)
   fitRef.current = fit

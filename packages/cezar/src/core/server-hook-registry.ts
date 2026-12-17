@@ -127,6 +127,12 @@ export interface ServerPluginContext {
   readonly workspaceSummaryFeed: ServerWorkspaceSummaryFeedPort;
   /** Notify connected cockpits that projected task-row labels changed for `projectId`. */
   notifyCockpitTaskRowLabelsChanged(projectId: string): void;
+  /** Notify connected cockpits that task cockpit items changed for `projectId` (optionally scoped to `runId`). */
+  notifyCockpitTaskItemsChanged(
+    projectId: string,
+    runId?: string,
+    options?: { invalidateArtifacts?: boolean },
+  ): void;
   readonly projects: {
     /** Boot project handle, or `undefined` on a server started with no boot project. */
     readonly boot?: ServerProjectHandle | undefined;

@@ -21,6 +21,7 @@ const SEAL_ALLOWLIST = new Set([
   'core/card-kind-registry.ts',
   'core/cli-registry.ts',
   'core/cockpit-items.ts',
+  'core/cockpit-task-tabs.ts',
   'core/cockpit-screen-registry.ts',
   'core/completion-obligation-registry.ts',
   'core/family-reconcile-registry.ts',
@@ -459,6 +460,7 @@ it('loads the shipped reports feature as a bundled plugin with its routes, live 
   expect(reports?.path).toBe(join(bundledFeaturesDir(), 'reports'));
   expect(reports?.contributions).toMatchObject({
     httpRoutes: ['reports'],
+    cockpitTaskTabs: ['reports'],
     liveTopics: ['reports'],
     serverHooks: ['reports'],
     capabilities: ['reports'],

@@ -1,5 +1,15 @@
 import { expect, it } from 'vitest';
-import { builtInPage, cockpitScreenSchema, cockpitNavigationItemSchema, cockpitTaskLineSchema } from './cockpit-items.ts';
+import {
+  builtInPage,
+  cockpitNavigationItemSchema,
+  cockpitScreenSchema,
+  cockpitTaskItemsSchema,
+  cockpitTaskLineSchema,
+  cockpitTaskTabGroupSchema,
+  cockpitTaskTabSchema,
+  MAX_COCKPIT_TASK_TAB_MATCH_IDS,
+  MAX_COCKPIT_TASK_TABS,
+} from './cockpit-items.ts';
 
 const item = {
   id: 'notes', scope: 'project', icon: 'unknown', order: 75, label: 'Notes',
@@ -35,4 +45,50 @@ it('lets plugins own the Reports and Automations pages and reserves /needs-you',
   expect(cockpitScreenSchema.shape.route.safeParse('/needs-you').success).toBe(false);
   expect(cockpitScreenSchema.shape.route.safeParse('/needs-you/sub').success).toBe(false);
   expect(cockpitScreenSchema.shape.route.safeParse('/needs-you-extra').success).toBe(true);
+});
+
+it('validates task tab targets, bounds, and defaults tabGroups to empty on legacy payloads', () => {
+  expect(cockpitTaskItemsSchema.parse({ lines: [] })).toEqual({ lines: [], tabGroups: [] });
+  const artifactTab = {
+    id: '0b7f3c1e-1d2a-4c55-9a10-6f8e2b9c4d21',
+    title: 'Quarterly report',
+    matchIds: ['0b7f3c1e-1d2a-4c55-9a10-6f8e2b9c4d21', '11111111-1111-4111-8111-111111111111'],
+    target: { kind: 'artifact' as const, artifactId: '0b7f3c1e-1d2a-4c55-9a10-6f8e2b9c4d21' },
+  };
+  expect(cockpitTaskTabSchema.safeParse(artifactTab).success).toBe(true);
+  expect(cockpitTaskTabSchema.safeParse({
+    id: 'screen-tab',
+    title: 'Inspect',
+    target: { kind: 'page', path: '/notes/detail' },
+  }).success).toBe(true);
+  expect(cockpitTaskTabSchema.safeParse({
+    id: 'route-tab',
+    title: 'Raw',
+    target: { kind: 'route', path: '/api/v1/notes' },
+  }).success).toBe(true);
+  expect(cockpitTaskTabSchema.safeParse({
+    id: 'bad-page',
+    title: 'Bad',
+    target: { kind: 'page', path: '/activity' },
+  }).success).toBe(false);
+  expect(cockpitTaskTabSchema.safeParse({
+    ...artifactTab,
+    title: 'x'.repeat(121),
+  }).success).toBe(false);
+  expect(cockpitTaskTabSchema.safeParse({
+    ...artifactTab,
+    matchIds: Array.from({ length: MAX_COCKPIT_TASK_TAB_MATCH_IDS + 1 }, (_, i) => `m-${i}`),
+  }).success).toBe(false);
+  expect(cockpitTaskTabGroupSchema.safeParse({
+    id: 'reports',
+    label: 'Reports',
+    icon: 'file-text',
+    targetKind: 'artifact',
+    truncated: true,
+    tabs: Array.from({ length: MAX_COCKPIT_TASK_TABS }, (_, i) => ({ ...artifactTab, id: `t-${i}` })),
+  }).success).toBe(true);
+  expect(cockpitTaskTabGroupSchema.safeParse({
+    id: 'reports',
+    tabs: Array.from({ length: MAX_COCKPIT_TASK_TABS + 1 }, (_, i) => ({ ...artifactTab, id: `t-${i}` })),
+  }).success).toBe(false);
 });

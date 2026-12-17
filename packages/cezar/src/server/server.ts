@@ -13,7 +13,6 @@ import { bodyLimit } from 'hono/body-limit';
 import { matchedRoutes } from 'hono/route';
 // A contract VALUE, like `workspaceUiStateSchema` in workspace/migrations.ts — the request
 // schema this route validates with is the same one the client compiles against.
-import { registeredRunners } from '../core/runner-registry.ts';
 import type { RunnerFactory } from '../core/agent-runner.ts';
 import type { HttpRouteDefinition } from '../core/http-route-registry.ts';
 import type { LiveTopicDefinition } from '../core/live-topic-registry.ts';
@@ -26,7 +25,7 @@ import {
 import { mountPluginLiveTopics } from './plugin-live-topics.ts';
 import { attachServerAppLifecycle, createServerPluginHost } from './plugin-server-hooks.ts';
 import { environmentStamp, type detectEnvironment } from '../core/backend-detect.ts';
-import { ProviderAuthService, type ProviderId } from '../core/provider-auth.ts';
+import { ProviderAuthService } from '../core/provider-auth.ts';
 import { RunnerModelCatalog } from '../core/runner-model-catalog.ts';
 import { createModelsRoutes } from './models-routes.ts';
 import { createProviderSignInRoutes } from './provider-sign-in-routes.ts';
@@ -39,13 +38,12 @@ import { authorityOfHost, authorityOfOrigin, hostnameOfHost, hostnameOfOrigin } 
 import { createCockpitScreenRoutes } from './cockpit-screen-serve.ts';
 import { screenHealth } from '../core/cockpit-screen-registry.ts';
 import { cockpitHealthItems } from './cockpit-items-routes.ts';
+import { createTaskTabDemandTracker } from './cockpit-task-tab-watch.ts';
 import { pluginHealth, pluginLoadReport } from '../plugin/loader.ts';
 import { createBackendChecks } from './backend-checks.ts';
 import { type BranchForge } from './repo-branches.ts';
 import { healthConfig } from '../config.ts';
 import { defaultWorkspaceConfig, loadWorkspaceConfig, mergeWriteWorkspaceConfig } from '../workspace/config.ts';
-import { DEFAULT_AGENT_ACCOUNT_ID, defaultAgentAccountStore, loadAgentAccounts, type AgentAccount } from '../workspace/agent-accounts.ts';
-import { defaultAgentProfile, listAgentProfiles, resolveStoredProfile, type ResolvedAgentProfile } from '../workspace/agent-profiles.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { type CloneRunner } from './checkout.ts';
 import { type CommandRunner } from './create-project.ts';
@@ -60,7 +58,7 @@ import { prepareProject, prepareProjects } from '../project-migration/auto.ts';
 import { openInTerminal } from './open-in-terminal.ts';
 import { openFileInDefaultApp, openInApp } from './open-in-app.ts';
 import { ProviderRuntimeAuthObserver } from './provider-auth-runtime.ts';
-import { attachLoadedProjects, createOptionalBootContext, createProviderStatus, resolveServerDeps, resolveWebDir, watchProviderRuntimeAuth } from './server-deps.ts';
+import { attachLoadedProjects, createOptionalBootContext, createProviderStatus, createResolveWorkspaceProfile, resolveServerDeps, resolveWebDir, warmAgentKnowledge, watchProviderRuntimeAuth } from './server-deps.ts';
 import {
   ASSET_CACHE_CONTROL,
   BUILD_HINT_HTML,
@@ -646,62 +644,12 @@ export function createApp(deps: ServerDeps): AppType {
   // fills while the browser is still downloading the bundle, so its first
   // `GET /api/health` reads a warm value instead of the cold ~1 s compute.
   if (deps.socketHub) void refreshHealth();
-  /**
-   * Warm the whole of Squawk's agent knowledge — the three discovered defaults AND every extra
-   * account — so no reader ever pays the first shell-out.
-   *
-   * Which login each agent is signed into is operating knowledge, not a settings-page detail: the
-   * composer, the action gate, the accounts pane and every run resolution ask for it. So the server
-   * learns it once, at boot, and keeps it (see the asymmetric cache lifetime in
-   * `core/provider-auth.ts`); on-demand refresh rides on `?refresh=1` and on the explicit
-   * invalidations — connect, repoint, remove, runtime rejection.
-   *
-   * Extra accounts are warmed ONE AT A TIME, after the defaults. Each is a CLI spawn, and a machine
-   * with several accounts would otherwise fan out a spawn storm at exactly the moment the browser is
-   * fetching the bundle; nothing is waiting on this, so sequential costs nothing that matters.
-   */
-  const warmAgentKnowledge = async (): Promise<void> => {
-    await providerAuth.status().catch(() => {});
-    const store = await loadAgentAccounts(deps.home).catch(() => defaultAgentAccountStore());
-    for (const account of listAgentProfiles(store, registeredRunners().map(({ id }) => id))) {
-      if (account.isDefault) continue; // covered by `status()` above
-      await providerAuth
-        .profileStatus(account.provider, { id: account.id, configDir: account.path })
-        .catch(() => {});
-    }
-  };
   // Same gate as `refreshHealth`, same reason (startServer injects the hub; a bare app in tests does
   // not, so tests never spawn probes here). Fire-and-forget: a probe that fails leaves that row
   // cold, which is exactly the state every reader already handles.
-  if (deps.socketHub) void warmAgentKnowledge();
+  if (deps.socketHub) void warmAgentKnowledge(providerAuth, deps.home);
 
-
-  /**
-   * Resolve `profileId` (absent = the discovered default) into a concrete account for `provider`.
-   *
-   * A dangling id is an ERROR here rather than the silent fall-back to the default that run
-   * resolution performs. The difference is who is asking: a run is replaying a stored reference
-   * and the default is the only safe answer it can act on, whereas a route is answering a user
-   * who just named an account — telling them "unknown account" is honest, and quietly connecting
-   * or reporting on a different one is not.
-   */
-  const resolveWorkspaceProfile = async (
-    provider: ProviderId,
-    profileId?: string,
-  ): Promise<{ profile: ResolvedAgentProfile } | { error: string }> => {
-    if (profileId === undefined || profileId === DEFAULT_AGENT_ACCOUNT_ID) {
-      return { profile: defaultAgentProfile(provider) };
-    }
-    let accounts: readonly AgentAccount[];
-    try {
-      accounts = (await loadAgentAccounts(deps.home)).accounts;
-    } catch {
-      return { error: `unknown ${provider} account: ${profileId}` };
-    }
-    const stored = accounts.find((a) => a.id === profileId && a.provider === provider);
-    if (!stored) return { error: `unknown ${provider} account: ${profileId}` };
-    return { profile: resolveStoredProfile(stored) };
-  };
+  const resolveWorkspaceProfile = createResolveWorkspaceProfile(deps.home);
 
   /** A registered project's realpath'd root, or null when the id is unknown. */
   const projectRootFor = async (projectId: string): Promise<string | null> => {
@@ -811,6 +759,13 @@ export function createApp(deps: ServerDeps): AppType {
       notifyCockpitTaskRowLabelsChanged: (projectId) => {
         workspaceEvents.emit('cockpit-row-labels-changed', { projectId });
       },
+      notifyCockpitTaskItemsChanged: (projectId, runId, options) => {
+        workspaceEvents.emit('cockpit-items-changed', {
+          projectId,
+          ...(runId !== undefined ? { runId } : {}),
+          ...(options?.invalidateArtifacts ? { invalidateArtifacts: true } : {}),
+        });
+      },
       projects: {
         boot: bootContext,
         list: () => workspaceProjects.listProjects(),
@@ -832,12 +787,16 @@ export function createApp(deps: ServerDeps): AppType {
       },
     },
   });
+  const taskTabWatches = createTaskTabDemandTracker(serverPluginHost.context);
   serverPluginHost.runOnAppCreated();
   attachLoadedProjects(bootContext, contexts, (project) => {
     serverPluginHost.runOnProjectStoreOpened(project);
     serverPluginHost.runOnProjectContextBuilt(project);
   });
-  contexts.onContextDisposed((project) => serverPluginHost.runOnProjectContextDisposed(project));
+  contexts.onContextDisposed((project) => {
+    taskTabWatches.disposeProject(project);
+    serverPluginHost.runOnProjectContextDisposed(project);
+  });
 
   const runsRoutes = createRunsRoutes({
     servesCockpitLink: path => servesCockpitLink(path),
@@ -861,7 +820,9 @@ export function createApp(deps: ServerDeps): AppType {
 
   const worktreesRoutes = createWorktreesRoutes({ home: deps.home });
 
-  const sseRoutes = createSseRoutes();
+  const sseRoutes = createSseRoutes({
+    onTaskStream: (project) => taskTabWatches.acquire(project),
+  });
 
   const workspaceEventsRoutes = createWorkspaceEventsRoutes({
     serverGeneration,
@@ -914,6 +875,7 @@ export function createApp(deps: ServerDeps): AppType {
   const liveRoutes = createWorkspaceLiveRoutes({ serverGeneration, resolveBootProject,
     projectFailure: workspaceProjects.projectFailure,
     resolveProject: (id) => workspaceProjects.resolveLiveProject(id),
+    onTaskStream: (project) => taskTabWatches.acquire(project),
   }, { ...deps, version, localHandoff: () => capabilities().localHandoff });
   mountPluginLiveTopics({ socketHub: deps.socketHub, workspaceProjects, server: serverPluginHost.context, liveTopics: deps.liveTopics });
   const workspaceV1 = new Hono()
@@ -988,7 +950,10 @@ export function createApp(deps: ServerDeps): AppType {
 
   attachServerAppLifecycle(routed, {
     onServerStart: (start) => serverPluginHost.runOnServerStart(start),
-    onServerStop: () => serverPluginHost.runOnServerStop(),
+    onServerStop: () => {
+      taskTabWatches.disposeAll();
+      serverPluginHost.runOnServerStop();
+    },
   });
 
   return routed;
