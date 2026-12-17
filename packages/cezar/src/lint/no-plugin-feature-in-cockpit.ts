@@ -63,7 +63,7 @@ const BLOCKED_CAPABILITIES = new Set(['automations', 'reports']);
 const BLOCKED_FEATURE_IDS = new Set(['automations', 'automation', 'reports']);
 const CAPABILITY_HOOKS = new Set(['useCapabilityAvailability', 'useCapabilityAvailable']);
 
-const SCOPE_NODES = ['BlockStatement', 'FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'] as const;
+const SCOPE_NODES = ['BlockStatement', 'FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression', 'CatchClause'] as const;
 const WRAPPER_TYPES = new Set([
   'TSAsExpression',
   'TSSatisfiesExpression',
@@ -96,6 +96,7 @@ const BLOCKED_PATHS: ReadonlyArray<{ label: string; pattern: RegExp }> = [
 const REASON = 'Use embedded cockpit places or plugin screens instead (ADR 0084, hearsay-tools/squawk#5463).';
 
 type AliasPredicate = (name: string) => boolean;
+type BindingKind = 'capabilities' | 'barrel' | 'other';
 
 export const applies = (file: string): boolean =>
   file.startsWith(WEB_SRC)
@@ -103,29 +104,62 @@ export const applies = (file: string): boolean =>
   && !file.startsWith(`${WEB_SRC}test/`)
   && !TEST_OR_TESTKIT.test(file);
 
-function createCapabilitiesTracker() {
-  const scopes: Map<string, boolean>[] = [new Map()];
+function collectBindingNames(pattern: EsNode | undefined, out: string[]): void {
+  if (!pattern) return;
+  if (pattern.type === 'Identifier') {
+    const name = nameOf(pattern);
+    if (name) out.push(name);
+    return;
+  }
+  if (pattern.type === 'AssignmentPattern') { collectBindingNames(child(pattern, 'left'), out); return; }
+  if (pattern.type === 'RestElement') { collectBindingNames(child(pattern, 'argument'), out); return; }
+  if (pattern.type === 'TSParameterProperty') { collectBindingNames(child(pattern, 'parameter'), out); return; }
+  if (pattern.type === 'ObjectPattern') {
+    for (const prop of children(pattern, 'properties')) {
+      collectBindingNames(prop.type === 'RestElement' ? prop : child(prop, 'value'), out);
+    }
+    return;
+  }
+  if (pattern.type === 'ArrayPattern') {
+    for (const element of children(pattern, 'elements')) collectBindingNames(element, out);
+  }
+}
+
+function createBindingTracker() {
+  const scopes: Map<string, BindingKind>[] = [new Map()];
   const current = () => scopes[scopes.length - 1]!;
-  const enter = () => { scopes.push(new Map()); };
+  const declare = (name: string, kind: BindingKind) => { current().set(name, kind); };
+  const declarePattern = (pattern: EsNode | undefined, kind: BindingKind) => {
+    const names: string[] = [];
+    collectBindingNames(pattern, names);
+    for (const name of names) declare(name, kind);
+  };
+  const enter = (node: EsNode) => {
+    scopes.push(new Map());
+    for (const param of children(node, 'params')) declarePattern(param, 'other');
+    const catchParam = child(node, 'param');
+    if (catchParam) declarePattern(catchParam, 'other');
+  };
   const exit = () => { if (scopes.length > 1) scopes.pop(); };
-  const declare = (name: string, value: boolean) => { current().set(name, value); };
-  const assign = (name: string, value: boolean) => {
+  const assign = (name: string, kind: BindingKind) => {
     for (let i = scopes.length - 1; i >= 0; i -= 1) {
       if (scopes[i]!.has(name)) {
-        scopes[i]!.set(name, value);
+        scopes[i]!.set(name, kind);
         return;
       }
     }
-    current().set(name, value);
+    current().set(name, kind);
   };
-  const isAlias: AliasPredicate = (name) => {
+  const kindOf = (name: string): BindingKind | undefined => {
     for (let i = scopes.length - 1; i >= 0; i -= 1) {
       const found = scopes[i]!.get(name);
       if (found !== undefined) return found;
     }
-    return false;
+    return undefined;
   };
-  return { enter, exit, declare, assign, isAlias };
+  const isAlias: AliasPredicate = (name) => kindOf(name) === 'capabilities';
+  const isBarrelNamespace: AliasPredicate = (name) => kindOf(name) === 'barrel';
+  return { enter, exit, declare, declarePattern, assign, isAlias, isBarrelNamespace };
 }
 
 function outerExpression(node: EsNode): EsNode {
@@ -411,8 +445,25 @@ function tsIndexedString(node: EsNode | undefined): string | undefined {
   return node?.type === 'TSLiteralType' ? stringOf(child(node, 'literal')) : undefined;
 }
 
+function checkBarrelPattern(pattern: EsNode | undefined, namespace: string, report: Report): void {
+  if (pattern?.type !== 'ObjectPattern') return;
+  for (const prop of children(pattern, 'properties')) {
+    if (prop.type !== 'Property') continue;
+    const key = propKey(prop);
+    if (key && isBlockedImportName(key, true)) {
+      report(prop, `Cockpit source must not import \`${key}\` via barrel namespace \`${namespace}\`. ${REASON}`);
+    }
+  }
+}
+
+function barrelNamespaceOf(node: EsNode | undefined, isBarrelNamespace: AliasPredicate): string | undefined {
+  const expr = unwrap(node);
+  const name = expr?.type === 'Identifier' ? nameOf(expr) : expr?.type === 'JSXIdentifier' ? jsxName(expr) : undefined;
+  return name && isBarrelNamespace(name) ? name : undefined;
+}
+
 export function noPluginFeatureInCockpitVisitors(report: Report, file: string): Visitors {
-  const aliases = createCapabilitiesTracker();
+  const bindings = createBindingTracker();
 
   const checkImport = (node: EsNode) => {
     const spec = extractImportSource(node);
@@ -420,11 +471,19 @@ export function noPluginFeatureInCockpitVisitors(report: Report, file: string): 
       report(node, `Cockpit source must not import \`${spec}\`. ${REASON}`);
       return;
     }
-    checkImportSpecifiers(node, report, isFeatureBarrelSource(file, spec));
+    const fromBarrel = isFeatureBarrelSource(file, spec);
+    if (fromBarrel && node.type === 'ImportDeclaration') {
+      for (const s of children(node, 'specifiers')) {
+        if (s.type !== 'ImportNamespaceSpecifier') continue;
+        const local = nameOf(child(s, 'local'));
+        if (local) bindings.declare(local, 'barrel');
+      }
+    }
+    checkImportSpecifiers(node, report, fromBarrel);
   };
 
   return {
-    ...Object.fromEntries(SCOPE_NODES.flatMap(type => [[type, aliases.enter], [`${type}:exit`, aliases.exit]])),
+    ...Object.fromEntries(SCOPE_NODES.flatMap(type => [[type, bindings.enter], [`${type}:exit`, bindings.exit]])),
     ...Object.fromEntries(IMPORT_NODE_TYPES.map(type => [type, checkImport])),
 
     CallExpression: node => checkCallExpression(node, file, report),
@@ -432,7 +491,12 @@ export function noPluginFeatureInCockpitVisitors(report: Report, file: string): 
     MemberExpression(node) {
       const key = memberKey(node);
       if (!key) return;
-      if (BLOCKED_CAPABILITIES.has(key) && isCapabilitiesObject(child(node, 'object'), aliases.isAlias)) {
+      const barrel = barrelNamespaceOf(child(node, 'object'), bindings.isBarrelNamespace);
+      if (barrel && isBlockedImportName(key, true)) {
+        report(node, `Cockpit source must not import \`${key}\` via barrel namespace \`${barrel}\`. ${REASON}`);
+        return;
+      }
+      if (BLOCKED_CAPABILITIES.has(key) && isCapabilitiesObject(child(node, 'object'), bindings.isAlias)) {
         report(node, `Cockpit source must not read \`capabilities.${key}\`. ${REASON}`);
         return;
       }
@@ -443,14 +507,26 @@ export function noPluginFeatureInCockpitVisitors(report: Report, file: string): 
 
     JSXMemberExpression(node) {
       const key = jsxName(child(node, 'property'));
-      if (key && BLOCKED_CAPABILITIES.has(key) && isCapabilitiesObject(child(node, 'object'), aliases.isAlias)) {
+      if (!key) return;
+      const barrel = barrelNamespaceOf(child(node, 'object'), bindings.isBarrelNamespace);
+      if (barrel && isBlockedImportName(key, true)) {
+        report(node, `Cockpit source must not import \`${key}\` via barrel namespace \`${barrel}\`. ${REASON}`);
+        return;
+      }
+      if (BLOCKED_CAPABILITIES.has(key) && isCapabilitiesObject(child(node, 'object'), bindings.isAlias)) {
         report(node, `Cockpit source must not read \`capabilities.${key}\`. ${REASON}`);
       }
     },
 
     TSQualifiedName(node) {
       const key = nameOf(child(node, 'right'));
-      if (key && BLOCKED_CAPABILITIES.has(key) && isCapabilitiesObject(child(node, 'left'), aliases.isAlias)) {
+      if (!key) return;
+      const barrel = barrelNamespaceOf(child(node, 'left'), bindings.isBarrelNamespace);
+      if (barrel && isBlockedImportName(key, true)) {
+        report(node, `Cockpit source must not import \`${key}\` via barrel namespace \`${barrel}\`. ${REASON}`);
+        return;
+      }
+      if (BLOCKED_CAPABILITIES.has(key) && isCapabilitiesObject(child(node, 'left'), bindings.isAlias)) {
         report(node, `Cockpit source must not read \`capabilities.${key}\`. ${REASON}`);
       }
     },
@@ -470,24 +546,29 @@ export function noPluginFeatureInCockpitVisitors(report: Report, file: string): 
     VariableDeclarator(node) {
       const id = child(node, 'id');
       const init = child(node, 'init');
-      const isCaps = isCapabilitiesObject(init, aliases.isAlias);
+      const isCaps = isCapabilitiesObject(init, bindings.isAlias);
+      const barrel = barrelNamespaceOf(init, bindings.isBarrelNamespace);
       const idName = nameOf(id);
       if (idName) {
-        aliases.declare(idName, isCaps);
+        bindings.declare(idName, isCaps ? 'capabilities' : barrel ? 'barrel' : 'other');
         return;
       }
+      bindings.declarePattern(id, 'other');
+      if (barrel) checkBarrelPattern(id, barrel, report);
       if (isCaps) checkCapabilitiesPattern(id, report);
     },
 
     AssignmentExpression(node) {
       const left = child(node, 'left');
       const right = child(node, 'right');
-      const isCaps = isCapabilitiesObject(right, aliases.isAlias);
+      const isCaps = isCapabilitiesObject(right, bindings.isAlias);
+      const barrel = barrelNamespaceOf(right, bindings.isBarrelNamespace);
       const leftName = nameOf(left);
       if (leftName) {
-        if (node.operator === '=') aliases.assign(leftName, isCaps);
+        if (node.operator === '=') bindings.assign(leftName, isCaps ? 'capabilities' : barrel ? 'barrel' : 'other');
         return;
       }
+      if (barrel) checkBarrelPattern(left, barrel, report);
       if (isCaps) checkCapabilitiesPattern(left, report);
     },
 
@@ -498,7 +579,7 @@ export function noPluginFeatureInCockpitVisitors(report: Report, file: string): 
         const val = child(node, 'value');
         const target = val?.type === 'AssignmentPattern' ? child(val, 'left') : val;
         const aliasName = nameOf(target);
-        if (aliasName && aliasName !== 'capabilities') aliases.declare(aliasName, true);
+        if (aliasName && aliasName !== 'capabilities') bindings.declare(aliasName, 'capabilities');
         else checkCapabilitiesPattern(target, report);
       }
       if ((node.computed || child(node, 'key')?.type === 'Literal') && BLOCKED_IDENTIFIERS.has(key)) {
@@ -514,7 +595,7 @@ export function noPluginFeatureInCockpitVisitors(report: Report, file: string): 
 
     Literal(node) {
       if (typeof node.value !== 'string' || isInsideStaticConcat(node)) return;
-      if (isHandledStringPosition(node, node.value, aliases.isAlias)) return;
+      if (isHandledStringPosition(node, node.value, bindings.isAlias)) return;
       checkFeatureText(node, node.value, node.value, report);
     },
 
@@ -527,14 +608,14 @@ export function noPluginFeatureInCockpitVisitors(report: Report, file: string): 
       });
       const text = parts.join('\0');
       const exact = children(node, 'expressions').length === 0 ? parts[0] : undefined;
-      if (isHandledStringPosition(node, exact, aliases.isAlias)) return;
+      if (isHandledStringPosition(node, exact, bindings.isAlias)) return;
       checkFeatureText(node, text, exact, report);
     },
 
     BinaryExpression(node) {
       if (node.operator !== '+' || isInsideStaticConcat(node)) return;
       const text = staticString(node);
-      if (text === undefined || isHandledStringPosition(node, text, aliases.isAlias)) return;
+      if (text === undefined || isHandledStringPosition(node, text, bindings.isAlias)) return;
       checkFeatureText(node, text, text, report);
     },
   };

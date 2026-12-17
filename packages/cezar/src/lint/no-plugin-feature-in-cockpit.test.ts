@@ -40,6 +40,9 @@ describe('cez/no-plugin-feature-in-cockpit', () => {
     "type U = import('@open-mercato/cezar-api-client/contract/reports').Report;",
     "type V = import('@open-mercato/cezar-api-client').ReportsState;",
     "type W = import('@open-mercato/cezar-contract').AutomationDefinition;",
+    "import type * as Contract from '@open-mercato/cezar-contract'; type A = Contract.Automation;",
+    "import * as Api from '@open-mercato/cezar-api-client'; const fn = Api.findReportById;",
+    "import * as Api from '@open-mercato/cezar-api-client'; const { ReportsResponse } = Api;",
   ])('blocks plugin feature import: %s', (code) => {
     expect(checkRule(noPluginFeatureInCockpit, PROD, code)).toHaveLength(1);
   });
@@ -150,6 +153,9 @@ describe('cez/no-plugin-feature-in-cockpit', () => {
       "const cap = health.capabilities.webhooks;",
       'const caps = health?.capabilities ?? {}; const ok = caps.webhooks; const { localHandoff } = caps;',
       'function shadowed(h: any, other: any) { const caps = h.capabilities; { const caps = other; return caps.automations; } }',
+      'function shadowedParam(h: any) { const caps = h.capabilities; function read(caps: { reports: number }) { return caps.reports; } return read({ reports: 1 }); }',
+      'function shadowedDestructuredParam(h: any) { const caps = h.capabilities; const fn = ({ caps }: { caps: { automations: boolean } }) => caps.automations; return fn({ caps: { automations: true } }); }',
+      "import type * as Contract from '@open-mercato/cezar-contract'; type H = Contract.HealthResponse;",
       "const cap2 = useCapabilityAvailable('webhooks');",
       'const text = "Set up automations or read your report";',
     ].join('\n');
