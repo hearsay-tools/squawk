@@ -37,7 +37,7 @@ export const CORE_WORKSPACE_EVENT_NAMES = [
   'hosts-changed',
 ] as const;
 const coreWorkspaceEventSet = new Set<string>(CORE_WORKSPACE_EVENT_NAMES);
-const reservedSubRouteParams = new Set(['screenId', 'path', 'projectId']);
+const reservedSubRouteParams = new Set(['screenId', 'path', 'projectId', '__proto__', 'constructor', 'prototype']);
 
 function hasValidSubRouteParams(path: string): boolean {
   const seen = new Set<string>();

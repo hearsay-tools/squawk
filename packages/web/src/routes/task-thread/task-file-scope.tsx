@@ -1,27 +1,36 @@
-import { QueryClientContext } from '@tanstack/react-query'
-import { useContext, useMemo, type ReactNode } from 'react'
+import type { HealthResponse } from '@open-mercato/cezar-api-client'
+import { QueryClientContext, type QueryClient } from '@tanstack/react-query'
+import { useCallback, useContext, useMemo, useSyncExternalStore, type ReactNode } from 'react'
 import { useInRouterContext, useParams } from 'react-router'
-import { useCockpitScreens } from '@/lib/capabilities'
+import { queryKeys } from '@/api/query-keys'
 import { TaskFileContext } from './file-links'
 
 type ScopeProps = { runId: string; projectId?: string | undefined; screenRoutes?: readonly string[] | undefined; children: ReactNode }
 
-export function TaskFileScope({ runId, projectId, children }: { runId: string; projectId?: string | undefined; children: ReactNode }) {
-  return useContext(QueryClientContext) !== undefined
-    ? <TaskFileScopeWithScreens runId={runId} projectId={projectId}>{children}</TaskFileScopeWithScreens>
-    : <TaskFileScopeRoute runId={runId} projectId={projectId}>{children}</TaskFileScopeRoute>
+const NOOP_UNSUBSCRIBE = () => {}
+
+function readCachedScreens(queryClient: QueryClient | undefined): HealthResponse['cockpitScreens'] {
+  return queryClient?.getQueryData<HealthResponse>(queryKeys.health)?.cockpitScreens
 }
 
-function TaskFileScopeWithScreens({ runId, projectId, children }: Omit<ScopeProps, 'screenRoutes'>) {
-  const screens = useCockpitScreens()
+export function TaskFileScope({ runId, projectId, children }: { runId: string; projectId?: string | undefined; children: ReactNode }) {
+  const queryClient = useContext(QueryClientContext)
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (!queryClient) return NOOP_UNSUBSCRIBE
+      return queryClient.getQueryCache().subscribe((event) => {
+        const key = event.query.queryKey
+        if (key.length === 2 && key[1] === 'health') onStoreChange()
+      })
+    },
+    [queryClient],
+  )
+  const getSnapshot = useCallback(() => readCachedScreens(queryClient), [queryClient])
+  const screens = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
   const screenRoutes = useMemo(() => {
     const routes = screens?.map((screen) => screen.route)
     return routes && routes.length > 0 ? routes : undefined
   }, [screens])
-  return <TaskFileScopeRoute runId={runId} projectId={projectId} screenRoutes={screenRoutes}>{children}</TaskFileScopeRoute>
-}
-
-function TaskFileScopeRoute({ runId, projectId, screenRoutes, children }: ScopeProps) {
   return useInRouterContext() && !projectId
     ? <ScopedTaskFiles runId={runId} screenRoutes={screenRoutes}>{children}</ScopedTaskFiles>
     : <ProvideTaskFiles runId={runId} projectId={projectId} screenRoutes={screenRoutes}>{children}</ProvideTaskFiles>

@@ -1,8 +1,8 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 import { useContext } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ProjectScopeContext } from '@/api/project-scope-context'
 import { queryKeys } from '@/api/queries'
@@ -96,29 +96,41 @@ describe('TaskFileScope project ownership (#925)', () => {
     expect(JSON.parse(screen.getByTestId('context').textContent ?? 'null')).toEqual({ runId: 'run-1' })
   })
 
-  it('populates screenRoutes from health.cockpitScreens when mounted inside QueryClientProvider', () => {
+  it('populates screenRoutes reactively from cached health.cockpitScreens without fetching health', () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
     const client = createQueryClient()
-    client.setQueryData(queryKeys.health, { cockpitScreens: [reportsScreen, automationsScreen] })
-    render(
-      <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={['/p/cezar/tasks/run-1']}>
-          <Routes>
-            <Route
-              path="/p/:projectId/tasks/:id"
-              element={
-                <TaskFileScope runId="run-1">
-                  <ContextProbe />
-                </TaskFileScope>
-              }
-            />
-          </Routes>
-        </MemoryRouter>
-      </QueryClientProvider>,
-    )
-    expect(JSON.parse(screen.getByTestId('context').textContent ?? 'null')).toEqual({
-      runId: 'run-1',
-      projectId: 'cezar',
-      screenRoutes: ['/reports', '/automations'],
-    })
+    try {
+      render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={['/p/cezar/tasks/run-1']}>
+            <Routes>
+              <Route
+                path="/p/:projectId/tasks/:id"
+                element={
+                  <TaskFileScope runId="run-1">
+                    <ContextProbe />
+                  </TaskFileScope>
+                }
+              />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      )
+      expect(fetchSpy).not.toHaveBeenCalled()
+      expect(JSON.parse(screen.getByTestId('context').textContent ?? 'null')).toEqual({
+        runId: 'run-1',
+        projectId: 'cezar',
+      })
+      act(() => {
+        client.setQueryData(queryKeys.health, { cockpitScreens: [reportsScreen, automationsScreen] })
+      })
+      expect(JSON.parse(screen.getByTestId('context').textContent ?? 'null')).toEqual({
+        runId: 'run-1',
+        projectId: 'cezar',
+        screenRoutes: ['/reports', '/automations'],
+      })
+    } finally {
+      fetchSpy.mockRestore()
+    }
   })
 })
