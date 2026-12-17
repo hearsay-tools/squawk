@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
 import type { Runner } from '@open-mercato/cezar-api-client'
 import { RUNNER_IDS, RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
+import { makeHealthResponse } from '@/test/multi-host.testkit'
 import { EFFORT_OPTIONS } from '@/routes/new-task-form'
 
 import { EnginePills, engineBody, engineRunBody, type EnginePick, type ResolvedEngine, useResolvedEngine } from './engine-pills'
@@ -92,6 +93,7 @@ function stubResolverFetch({
       if (path === RUNNERS_PATH) return jsonResponse(RUNNERS_RESPONSE)
       if (path === '/api/v1/health') {
         return jsonResponse({
+          ...makeHealthResponse('default'),
           defaultRunner: bootDefault,
           checks: [{ name: 'claude', available: true }],
         })

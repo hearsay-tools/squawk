@@ -216,7 +216,9 @@ describe('Reports shelf', () => {
     vi.stubGlobal('fetch', vi.fn(() => {
       attempts += 1
       if (attempts === 1) return Promise.reject(new Error('Server unreachable'))
-      return Promise.resolve(new Response(JSON.stringify({ capabilities: { reports: true } }), {
+      return Promise.resolve(new Response(JSON.stringify({
+        version: '0.0.0', repoRoot: '/repo', repo: null, checks: [], defaultRunner: 'claude', forge: null, projects: [], bootProject: 'shop', capabilities: { reports: true },
+      }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       }))
