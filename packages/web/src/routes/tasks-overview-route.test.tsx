@@ -187,18 +187,20 @@ describe('TasksOverviewRoute — wired to the app', () => {
     expect(screen.queryByRole('button', { name: 'Show older archived' })).toBeNull()
   })
 
-  it('names an automation whose task is only on an older archived page (hearsay-tools/cezarion#1616)', { timeout: 30_000 }, async () => {
+  it('renders server-projected row labels on older archived pages without calling GET /automations (hearsay-tools/squawk#5460)', { timeout: 30_000 }, async () => {
     const window = Array.from({ length: 200 }, (_, i) => run({ id: `win-${i}`, archived: true, createdAt: ago(1_000_000 + i * 1000) }))
-    const older = { ...run({ id: 'older-auto', archived: true, createdAt: ago(9_000_000) }), automationId: 'nightly' }
+    const older = {
+      ...run({ id: 'older-auto', archived: true, createdAt: ago(9_000_000) }),
+      cockpitRowLabels: [{ id: 'automation', text: 'Nightly sweep', icon: 'zap', title: 'Automation: Nightly sweep', sidebarMark: true }],
+    }
+    const asked: string[] = []
     fetchMock.mockImplementation(async (input) => {
       const url = String(input)
+      asked.push(url)
       if (url === '/api/v1/health') return json({ capabilities: { automations: true } })
       if (url === '/api/v1/run-summaries?archived=recent') return json(window)
       if (url === '/api/v1/run-summaries/archived?limit=200') return json({ runs: window, nextCursor: 'c1', total: 201 })
       if (url === '/api/v1/run-summaries/archived?before=c1&limit=200') return json({ runs: [older], nextCursor: null, total: 201 })
-      if (url.includes('/automations')) {
-        return json({ available: true, timeZone: 'UTC', scheduler: { state: 'idle' }, automations: [{ id: 'nightly', name: 'Nightly sweep', counts: {} }] })
-      }
       return json([])
     })
     render(
@@ -210,6 +212,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Show older archived' }))
     await waitFor(() => expect(tableRow('older-auto')).not.toBeNull())
     await waitFor(() => expect(tableRow('older-auto')!.textContent).toContain('Nightly sweep'))
+    expect(asked.some((url) => url.includes('/automations'))).toBe(false)
   })
 
   it('keeps a tab switched while the typed search is still on its way to the URL (hearsay-tools/cezarion#1616)', async () => {

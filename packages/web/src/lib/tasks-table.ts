@@ -90,18 +90,25 @@ export function workflowLabel(run: Pick<RunSummary, 'workflow'> & { workflowLabe
  * raw `title` hidden behind a summary: matching on text the table never displays makes rows
  * appear for no visible reason. `matchesRunSearch` decides, in its `shown` scope.
  */
+/** Searchable text contributed by server-projected task-row labels. */
+export function rowLabelSearchTexts(run: Pick<RunSummary, 'cockpitRowLabels'>): string[] {
+  return (run.cockpitRowLabels ?? []).map((label) => label.searchText ?? label.text)
+}
+
 export function filterRuns(
   runs: readonly RunSummary[],
   query: string,
-  /** Text the row shows outside these fields, such as its automation's name (#1616). */
-  extraText: (run: RunSummary) => string = () => '',
 ): RunSummary[] {
   const listed = runs.filter((run) => !isOwnedWorker(run))
   if (!query.trim()) return [...listed]
   return listed.filter((run) =>
     matchesRunSearch(run, query, {
       scope: 'shown',
-      extras: { displayTitle: runTitle(run), automation: extraText(run), references: () => shownReferenceNumbers(run) },
+      extras: {
+        displayTitle: runTitle(run),
+        rowLabels: rowLabelSearchTexts(run),
+        references: () => shownReferenceNumbers(run),
+      },
     }),
   )
 }

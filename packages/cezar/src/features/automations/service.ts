@@ -50,6 +50,8 @@ export interface AutomationServiceDeps {
   discovery?: HostDiscovery;
   scheduleHandle: (project: AutomationServiceProject) => ScheduleRunnerHandle;
   emitChange: (project: AutomationServiceProject, automationId: string, revision: number, deleted?: boolean) => void;
+  /** Optional callback after an automation is created, updated, or deleted so row labels refresh live. */
+  onLabelsChanged?: (project: AutomationServiceProject) => void;
   changed: () => void;
   /** The forge's settled availability for the list; never throws. */
   githubAvailability: (root: string) => Promise<ForgeAvailability>;
@@ -290,6 +292,7 @@ export function createAutomationService(deps: AutomationServiceDeps) {
       try {
         const automation = automationStore.create({ ...input, kind: resolved.kind, enabled: enable === true }, undefined, enable ? armAutomationFromNow : undefined);
         changed(project, automation);
+        deps.onLabelsChanged?.(project);
         return { ok: true as const, automation };
       } catch (error) {
         return fail(400, error instanceof Error ? error.message : String(error));
@@ -338,6 +341,7 @@ export function createAutomationService(deps: AutomationServiceDeps) {
             return once;
           });
           changed(project, automation);
+          deps.onLabelsChanged?.(project);
           return { ok: true as const, automation };
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
@@ -355,6 +359,7 @@ export function createAutomationService(deps: AutomationServiceDeps) {
       const remove = (definition: AutomationDefinition) => {
         if (!store.delete(id)) return fail(404, 'not found');
         deps.emitChange(project, id, definition.revision, true);
+        deps.onLabelsChanged?.(project);
         deps.changed();
         return { ok: true as const };
       };
@@ -384,6 +389,7 @@ export function createAutomationService(deps: AutomationServiceDeps) {
           // A schedule has no backlog to baseline against: it arms its next occurrence from now.
           const automation = store.update(current.id, current.revision, { ...editableAutomation(current), enabled: true }, armAutomationFromNow);
           changed(project, automation);
+          deps.onLabelsChanged?.(project);
           return { ok: true as const, automation };
         }
         if (!isGithubAutomation(current)) return fail(409, 'automation definition is incomplete');
@@ -405,6 +411,7 @@ export function createAutomationService(deps: AutomationServiceDeps) {
         try {
           const automation = store.update(definition.id, definition.revision, { ...editableAutomation(definition), enabled: false }, armAutomationFromNow);
           changed(project, automation);
+          deps.onLabelsChanged?.(project);
           return { ok: true as const, automation };
         } catch (error) {
           return toggleFailure(error);

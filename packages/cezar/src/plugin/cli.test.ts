@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PluginLoadReport } from './loader.ts';
 
-const none = { runners: [], agentTools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], cockpitScreens: [], cockpitNavigation: [], cockpitTaskLines: [], cockpitTaskFilters: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], removalSlots: 0, runLifecycleListeners: 0, launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [] };
+const none = { runners: [], agentTools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], cockpitScreens: [], cockpitNavigation: [], cockpitTaskLines: [], cockpitTaskFilters: [], cockpitTaskRowLabels: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], removalSlots: 0, runLifecycleListeners: 0, launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [] };
 const report: PluginLoadReport = {
   folders: ['/squawk/dist/runners/', '/cfg/plugins'],
   loaded: [
@@ -9,7 +9,7 @@ const report: PluginLoadReport = {
     { name: 'github', source: 'bundled', path: '/squawk/dist/features/github', contributions: { ...none, forges: ['github'] } },
     { name: 'reports', source: 'bundled', path: '/squawk/dist/features/reports', contributions: { ...none, httpRoutes: ['reports'], liveTopics: ['reports'], serverHooks: ['reports'], capabilities: ['reports'] } },
     { name: 'webhooks', source: 'bundled', path: '/squawk/dist/features/webhooks', contributions: { ...none, cliCommands: ['webhook'], launchParts: ['webhooks'], httpRoutes: ['agent-webhooks', 'project-webhooks'], serverHooks: ['webhooks'], capabilities: ['webhooks'] } },
-    { name: 'greeter', source: 'host', path: '/cfg/plugins/greeter', contributions: { ...none, cliCommands: ['greet'], cockpitNavigation: ['hello'], cockpitTaskLines: ['greeting'], cockpitTaskFilters: ['nightly'], runners: ['echo'], cardKinds: ['manual'], removalSlots: 1, launchParts: ['greeting', 'motd'] } },
+    { name: 'greeter', source: 'host', path: '/cfg/plugins/greeter', contributions: { ...none, cliCommands: ['greet'], cockpitNavigation: ['hello'], cockpitTaskLines: ['greeting'], cockpitTaskFilters: ['nightly'], cockpitTaskRowLabels: ['badge'], runners: ['echo'], cardKinds: ['manual'], removalSlots: 1, launchParts: ['greeting', 'motd'] } },
   ],
   failed: [{ name: 'broken', source: 'host', path: '/cfg/plugins/broken', reason: 'missing-entry', error: 'missing index.mjs or index.js' }],
 };
@@ -50,6 +50,7 @@ describe('hsq plugins', () => {
       '    cockpit navigation: hello',
       '    cockpit task lines: greeting',
       '    cockpit task filters: nightly',
+      '    cockpit task row labels: badge',
       '    runners: echo',
       '    card kinds: manual',
       '    removal slots: 1',

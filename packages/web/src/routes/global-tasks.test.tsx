@@ -1398,9 +1398,17 @@ describe('global tasks — status groups and origin (hearsay-tools/cezarion#1616
   })
 
   const automated: RunIndexEntry = {
-    ...RUNS[2]!, projectId: 'web', id: 'nightly-run', title: 'Nightly health', automationId: 'health', cockpitFilters: ['automations'], status: RUN_STATUS.done, createdAt: '2026-07-14T07:00:00Z',
+    ...RUNS[2]!,
+    projectId: 'web',
+    id: 'nightly-run',
+    title: 'Nightly health',
+    automationId: 'health',
+    cockpitFilters: ['automations'],
+    cockpitRowLabels: [{ id: 'automation', text: 'health', icon: 'zap', title: 'Automation: health', sidebarMark: true, searchText: 'health' }],
+    status: RUN_STATUS.done,
+    createdAt: '2026-07-14T07:00:00Z',
   }
-  const automationBadges = () => [...document.querySelectorAll('[data-slot="global-task-row"] [data-slot="task-automation-badge"]')].map((line) => line.textContent)
+  const rowLabelBadges = () => [...document.querySelectorAll('[data-slot="global-task-row"] [data-slot="task-row-label"]')].map((line) => line.textContent)
   const projectBadges = () => [...document.querySelectorAll('[data-slot="global-task-row"] [data-slot="task-project"]')].map((line) => line.textContent)
 
   it('groups by status, and filters by origin through the URL', async () => {
@@ -1449,14 +1457,26 @@ describe('global tasks — status groups and origin (hearsay-tools/cezarion#1616
     const projectOf = (id: string) => PROJECTS.find((entry) => entry.id === id)!.name
     // Working (the direct task) sorts above Finished (the automation one).
     expect(projectBadges()).toEqual([projectOf('api'), projectOf('web')])
-    expect(automationBadges()).toEqual(['health'])
+    expect(rowLabelBadges()).toEqual(['health'])
     expect(document.querySelector('[data-slot="global-tasks-table"]')?.textContent).not.toContain('Direct task')
   })
 
-  it('reads automation names when the host has automations on, and searches them', async () => {
-    stubFetch({ runs: [RUNS[0]!, automated], automations: { web: [{ id: 'health', name: 'Daily project health' }] } })
+  it('renders server-projected row labels without calling GET /automations, and searches them', async () => {
+    const labeled: RunIndexEntry = {
+      ...automated,
+      cockpitRowLabels: [{
+        id: 'automation',
+        text: 'Daily project health',
+        icon: 'zap',
+        title: 'Automation: Daily project health',
+        sidebarMark: true,
+        searchText: 'Daily project health',
+      }],
+    }
+    stubFetch({ runs: [RUNS[0]!, labeled], automations: {} })
     renderPage()
-    await waitFor(() => expect(automationBadges()[0]).toBe('Daily project health'))
+    await waitFor(() => expect(rowLabelBadges()[0]).toBe('Daily project health'))
+    expect(sent.some((request) => request.path.includes('/automations'))).toBe(false)
     fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks across projects' }), { target: { value: 'daily project' } })
     await waitFor(() => expect(rowIds()).toEqual(['nightly-run']))
     // The facet counts read the same match as the list. The menu measures itself and scrolls its

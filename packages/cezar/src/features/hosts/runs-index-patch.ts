@@ -930,6 +930,7 @@ export function parseWorkspaceSseEvent(sse: ParsedSseEvent): ParsedWorkspaceSseE
       return typeof id === 'string' && id.length > 0 ? { type: 'project-added' } : { type: 'ignore' };
     }
     case 'project-ready':
+    case 'cockpit-row-labels-changed':
       return { type: 'project-refresh' };
     default:
       return { type: 'ignore' };

@@ -125,6 +125,8 @@ export interface ServerPluginContext {
   readonly providerStatus: (options?: { refresh?: boolean }) => Promise<ProviderStatusResponse>;
   readonly workspaceEvents: ServerWorkspaceEventsPort;
   readonly workspaceSummaryFeed: ServerWorkspaceSummaryFeedPort;
+  /** Notify connected cockpits that projected task-row labels changed for `projectId`. */
+  notifyCockpitTaskRowLabelsChanged(projectId: string): void;
   readonly projects: {
     /** Boot project handle, or `undefined` on a server started with no boot project. */
     readonly boot?: ServerProjectHandle | undefined;

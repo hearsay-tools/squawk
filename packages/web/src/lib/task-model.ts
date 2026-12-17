@@ -1,4 +1,5 @@
 import type {
+  CockpitTaskRowLabel,
   DiffStat,
   HostState,
   ProcessUsage,
@@ -80,8 +81,8 @@ export interface TaskRowModel {
   scheduled?: { label: string; title: string } | undefined
   pinned: boolean
   queuePosition: number | null
-  /** Present ONLY for automation-launched runs (replaces repetitive "Direct task" copy). */
-  automationBadge?: { id: string; label: string } | undefined
+  /** Server-projected plugin task-row labels rendered as pills on this row. */
+  rowLabels: readonly CockpitTaskRowLabel[]
   /** Canonical Runner · Model metadata line. */
   runnerModel?: string | undefined
   /** Concise 1-line preview for urgent (`Needs you`) or failed runs. */
@@ -184,7 +185,6 @@ export interface ProjectTaskModelOptions {
   run: RunSummary
   queuePosition?: number | null
   runners?: RunnersResponse | undefined
-  automationName?: ((automationId: string) => string | undefined) | undefined
   repoBase?: string | undefined
   now?: number | undefined
   showTokens?: boolean
@@ -195,7 +195,6 @@ export function projectRunToTaskModel({
   run,
   queuePosition = null,
   runners,
-  automationName,
   repoBase,
   now,
   showTokens = true,
@@ -205,7 +204,6 @@ export function projectRunToTaskModel({
   const status = runStatusPresentation(run, attention)
   const scheduled = scheduledResume(run, now === undefined ? undefined : new Date(now))
   const usage = formatUsageSummary(run, run.usage, { showTokens, showCost })
-  const automationId = run.automationId
   const openCards = run.archived ? [] : openCardsOf(run)
   const leadCard = openCards.find((card) => card.blocking)
     ?? openCards.find((card) => card.authority === 'operator')
@@ -228,9 +226,7 @@ export function projectRunToTaskModel({
     scheduled,
     pinned: Boolean(run.pinned),
     queuePosition,
-    automationBadge: automationId === undefined
-      ? undefined
-      : { id: automationId, label: automationName?.(automationId) ?? automationId },
+    rowLabels: run.cockpitRowLabels ?? [],
     runnerModel: formatRunnerModel(run, runners),
     statePreview: resolveStatePreview(run, attention),
     workflow: workflowLabel(run),
@@ -252,7 +248,6 @@ export interface GlobalTaskModelOptions {
   task: GlobalTask
   queuePosition?: number | null
   runners?: RunnersResponse | undefined
-  automationName?: ((task: GlobalTask) => string | undefined) | undefined
   now?: number | undefined
   showTokens?: boolean
   showCost?: boolean
@@ -265,7 +260,6 @@ function toPathString(to: ReturnType<typeof scopeTo>): string {
 interface CachedGlobalTaskModel {
   queuePosition: number | null
   runners: RunnersResponse | undefined
-  autoLabel: string | undefined
   showTokens: boolean
   showCost: boolean
   dayKey: string
@@ -287,7 +281,6 @@ function cachedGlobalModelMatches(
     cached &&
     cached.queuePosition === inputs.queuePosition &&
     cached.runners === inputs.runners &&
-    cached.autoLabel === inputs.autoLabel &&
     cached.showTokens === inputs.showTokens &&
     cached.showCost === inputs.showCost &&
     cached.dayKey === inputs.dayKey,
@@ -309,16 +302,14 @@ export function globalTaskToTaskModel({
   task,
   queuePosition = null,
   runners,
-  automationName,
   now,
   showTokens = true,
   showCost = true,
 }: GlobalTaskModelOptions): TaskRowModel {
   const run: RunIndexEntry = task.run
-  const autoLabel = run.automationId === undefined ? undefined : automationName?.(task)
   const effectiveNow = isUsageLimitHold(run) ? (now ?? Date.now()) : undefined
   const dayKey = effectiveNow === undefined ? '' : localDayKey(effectiveNow)
-  const inputs = { queuePosition, runners, autoLabel, showTokens, showCost, dayKey }
+  const inputs = { queuePosition, runners, showTokens, showCost, dayKey }
   const cached = globalTaskModelCache.get(task)
   if (cachedGlobalModelMatches(cached, inputs)) return cached.model
 
@@ -326,7 +317,6 @@ export function globalTaskToTaskModel({
     run,
     queuePosition,
     runners,
-    automationName: autoLabel === undefined ? undefined : () => autoLabel,
     repoBase: task.project?.repoUrl,
     now: effectiveNow,
     showTokens,

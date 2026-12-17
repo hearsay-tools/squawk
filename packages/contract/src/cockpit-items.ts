@@ -62,3 +62,14 @@ export const cockpitTaskFilterItemSchema = z.strictObject({
   order: z.int(),
 });
 export type CockpitTaskFilterItem = z.infer<typeof cockpitTaskFilterItemSchema>;
+
+export const MAX_COCKPIT_TASK_ROW_LABELS = 4;
+export const cockpitTaskRowLabelSchema = z.strictObject({
+  id: cockpitItemIdSchema,
+  text: text(80),
+  icon: text(80).optional(),
+  title: text(160).optional(),
+  sidebarMark: z.boolean().optional(),
+  searchText: text(160).optional(),
+});
+export type CockpitTaskRowLabel = z.infer<typeof cockpitTaskRowLabelSchema>;

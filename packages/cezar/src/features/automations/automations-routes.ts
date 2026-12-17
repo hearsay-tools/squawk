@@ -328,6 +328,7 @@ export function createAutomationsRouteBundles(deps: AutomationsRouteDeps) {
     discovery: { models: context.modelCatalog, providers: () => context.providerStatus() },
     scheduleHandle,
     emitChange: emitAutomationChange,
+    onLabelsChanged: (project) => context.notifyCockpitTaskRowLabelsChanged(project.id),
     changed: automationsChanged,
     // GitHub polling stays GitHub-only: a project on another forge has no GitHub remote.
     githubAvailability: async (root) => {

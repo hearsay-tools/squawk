@@ -308,18 +308,25 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
     expect(rowIds()).toEqual(['/tasks/old'])
   })
 
-  it('shows an automation badge only on automation tasks, falling back to the recorded automation id', () => {
-    renderOverview({ runs: [run({ id: 'mine' }), automated({ id: 'named' })], automationName: () => undefined }, false)
-    const badges = [...document.querySelectorAll('[data-slot="task-summary-row"] [data-slot="task-automation-badge"]')].map((line) => line.textContent)
-    expect(badges).toEqual(['nightly'])
+  it('shows projected row label pills only on rows that carry them', () => {
+    const fallbackLabel = { id: 'automation', text: 'nightly', icon: 'zap', title: 'Automation: nightly', sidebarMark: true }
+    renderOverview({ runs: [run({ id: 'mine' }), { ...automated({ id: 'named' }), cockpitRowLabels: [fallbackLabel] }] }, false)
+    const badges = [...document.querySelectorAll('[data-slot="task-summary-row"] [data-slot="task-row-label"]')].map((line) => ({
+      id: line.getAttribute('data-label-id'),
+      text: line.textContent,
+      title: line.getAttribute('title'),
+    }))
+    expect(badges).toEqual([{ id: 'automation', text: 'nightly', title: 'Automation: nightly' }])
     expect(document.querySelector('[data-slot="tasks-summary"]')?.textContent).not.toContain('Direct task')
     cleanup()
-    renderOverview({ runs: [automated()], automationName: (id) => (id === 'nightly' ? 'Nightly health' : undefined) }, false)
-    expect(document.querySelector('[data-slot="task-automation-badge"]')?.textContent).toBe('Nightly health')
+    const namedLabel = { id: 'automation', text: 'Nightly health', icon: 'zap', title: 'Automation: Nightly health', sidebarMark: true }
+    renderOverview({ runs: [{ ...automated(), cockpitRowLabels: [namedLabel] }] }, false)
+    expect(document.querySelector('[data-slot="task-row-label"][data-label-id="automation"]')?.textContent).toBe('Nightly health')
   })
 
-  it('finds a task by its automation name', () => {
-    renderOverview({ runs: [run({ id: 'mine' }), automated({ id: 'auto' })], automationName: () => 'Nightly health' }, false)
+  it('finds a task by its projected row label text', () => {
+    const namedLabel = { id: 'automation', text: 'Nightly health', icon: 'zap', searchText: 'Nightly health' }
+    renderOverview({ runs: [run({ id: 'mine' }), { ...automated({ id: 'auto' }), cockpitRowLabels: [namedLabel] }] }, false)
     fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks' }), { target: { value: 'nightly' } })
     expect(rowIds()).toEqual(['/tasks/auto'])
   })

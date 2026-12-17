@@ -56,7 +56,13 @@ export interface RunQueries {
   listAllRunsForLegacyRoute(): RunRecord[];
   listPeerTaskSummaries(options: PeerTaskPageOptions): { runs: RunSummary[]; nextOffset?: number };
   listRunSummaries(options?: { archivedWindow?: number | undefined; roots?: boolean }): { runs: RunSummary[]; truncated: boolean };
-  listArchivedRuns(options: { before?: string; limit: number; q?: string; automationNames?: AutomationNames }): ArchivedRunsResponse | { error: string };
+  listArchivedRuns(options: {
+    before?: string;
+    limit: number;
+    q?: string;
+    automationNames?: AutomationNames;
+    rowLabels?: (run: RunSummary) => readonly string[];
+  }): ArchivedRunsResponse | { error: string };
   searchRunSummaries(query: string, limit: number): { runs: RunSummary[]; truncated: boolean };
   heldIds(): string[];
   listWorkerIds(): string[];

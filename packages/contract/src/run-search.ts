@@ -17,6 +17,7 @@ import type { RunSummary } from './runs.ts';
 /** The fields of a run the search reads. A list row, an index row and a full record all fit. */
 export type RunSearchRun = Pick<RunSummary,
   | 'id' | 'squawkCode' | 'title' | 'titleSummary' | 'branch' | 'workflow' | 'workflowLabel' | 'automationId'
+  | 'cockpitRowLabels'
   | 'pullRequestUrl' | 'referencedPullRequestUrl' | 'referencedIssueUrl' | 'pullRequests'
   | 'prNumber' | 'issueNumber' | 'markerRefs'>;
 
@@ -42,18 +43,23 @@ export type AutomationNames = ReadonlyMap<string, string>;
 export interface RunSearchExtras {
   /** The title the row prints. */
   displayTitle?: string | undefined;
-  /** The origin line's automation: its name, or its recorded id. */
-  automation?: string | undefined;
+  /** Plugin-projected task-row label texts shown on the row (or resolved stored origin names). */
+  rowLabels?: readonly string[] | undefined;
   projectName?: string | undefined;
   tags?: readonly string[] | undefined;
   /** The reference numbers the row shows. Called only when a token is a number. */
   references?: (() => readonly number[]) | undefined;
 }
 
-/** The server's reach. Without `automationNames` the automation is not searched. */
+/** The server's reach. Without `automationNames` or `rowLabels` the reader-supplied labels are not searched. */
 export interface StoredRunSearch {
   scope?: 'stored';
   automationNames?: AutomationNames | undefined;
+  /** Projected row-label search texts (`searchText ?? text`) for `run` in stored scope. */
+  rowLabels?: readonly string[] | undefined;
+  /** True when stored search evaluates projected row labels whose texts are not known ahead of
+   *  time, so `sqlPrefilterTokens` widens instead of dropping rows that match only by label. */
+  dynamicRowLabels?: boolean | undefined;
 }
 
 /** A list's reach: what it prints, from `extras`. */
@@ -120,8 +126,8 @@ export const RUN_SEARCH_FIELDS = [
   { id: 'workflow', kind: 'text', scopes: ['stored', 'shown'], source: 'summary', texts: (run) => [run.workflow] },
   { id: 'workflowLabel', kind: 'text', scopes: ['stored', 'shown'], source: 'summary', texts: (run) => [run.workflowLabel] },
   {
-    id: 'automation', kind: 'text', scopes: ['stored', 'shown'], source: 'reader',
-    texts: (_run, extras) => [extras.automation],
+    id: 'rowLabels', kind: 'text', scopes: ['stored', 'shown'], source: 'reader',
+    texts: (_run, extras) => extras.rowLabels ?? [],
     universe: (options) => [...(options.automationNames?.values() ?? [])],
   },
   { id: 'projectName', kind: 'text', scopes: ['shown'], source: 'reader', texts: (_run, extras) => [extras.projectName] },
@@ -149,6 +155,19 @@ function storedOrigin(run: RunSearchRun, names: AutomationNames | undefined): st
   return names && run.automationId !== undefined ? names.get(run.automationId) ?? run.automationId : undefined;
 }
 
+/** Reader-supplied and projected row-label texts searchable in stored scope. */
+function storedRowLabels(run: RunSearchRun, options: StoredRunSearch): readonly string[] | undefined {
+  const origin = storedOrigin(run, options.automationNames);
+  const projected = run.cockpitRowLabels?.map((label) => label.searchText ?? label.text);
+  const extra = options.rowLabels;
+  if (origin === undefined && !extra?.length && !projected?.length) return undefined;
+  return [
+    ...(origin === undefined ? [] : [origin]),
+    ...(extra ?? []),
+    ...(projected ?? []),
+  ];
+}
+
 interface SearchText {
   /** Lowercased text fields. */
   prose: string[];
@@ -163,8 +182,9 @@ interface SearchText {
 
 function searchText(run: RunSearchRun, options: RunSearchOptions): SearchText {
   const scope = options.scope ?? 'stored';
+  const storedLabels = options.scope === 'shown' ? undefined : storedRowLabels(run, options);
   const extras: RunSearchExtras = options.scope === 'shown'
-    ? options.extras : { automation: storedOrigin(run, options.automationNames) };
+    ? options.extras : storedLabels === undefined ? {} : { rowLabels: storedLabels };
   const prose: string[] = [];
   const ids: string[] = [];
   const links: string[] = [];
@@ -225,6 +245,7 @@ export function matchesRunSearch(run: RunSearchRun, query: string, options: RunS
  * reach `matchesRunSearch`. Pass the same options to both.
  */
 export function sqlPrefilterTokens(query: string, options: StoredRunSearch = {}): string[] {
+  if (options.dynamicRowLabels) return [];
   const outside = FIELDS
     .filter((field) => field.scopes.includes('stored') && field.source === 'reader')
     .flatMap((field) => field.universe?.(options) ?? [])

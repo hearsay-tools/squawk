@@ -1,5 +1,7 @@
 import type { Context, Next } from 'hono';
-import type { ApiRun, RunSummary, TaskRemoveResult, WaitDisplay } from '@open-mercato/cezar-contract';
+import type { ApiRun, ArchivedRunsResponse, RunSummary, TaskRemoveResult, WaitDisplay } from '@open-mercato/cezar-contract';
+import { ARCHIVED_RUNS_PAGE_DEFAULT } from '@open-mercato/cezar-contract/run-limits';
+import type { AutomationNames } from '@open-mercato/cezar-contract/run-search';
 import { cardUiDescriptorSchema, isOpenCardPhase, type CardUiDescriptor } from '@open-mercato/cezar-contract/cards';
 import { latestSession } from '@open-mercato/cezar-contract/run-predicates';
 import { removedRunnerMessage } from '@open-mercato/cezar-contract/runner';
@@ -7,7 +9,14 @@ import { loadConfig } from '../config.ts';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../core/agent-model-policy.ts';
 import { profileEnv } from '../core/agent-profiles.ts';
 import { cardKind, cardKindsSealed } from '../core/card-kind-registry.ts';
-import { activeTaskFilters, projectCockpitTaskFilters, type ActiveCockpitTaskFilters } from '../core/cockpit-items.ts';
+import {
+  activeTaskFilters,
+  prepareCockpitTaskRowLabels,
+  projectCockpitTaskFilters,
+  type ActiveCockpitTaskFilters,
+  type CockpitTaskRowLabelProject,
+  type PreparedCockpitTaskRowLabels,
+} from '../core/cockpit-items.ts';
 import { delegationFailure } from '../core/delegation-error.ts';
 import { currentUsage } from '../core/process-usage.ts';
 import type { ProviderId } from '../core/provider-auth.ts';
@@ -69,29 +78,69 @@ export function foldedLength(task: string, stack: Array<{ text: string }>): numb
     .join('\n\n').length;
 }
 
-function withRunSummaryProjections(summary: RunSummary, active: ActiveCockpitTaskFilters): RunSummary {
+function withRunSummaryProjections(
+  summary: RunSummary,
+  active: ActiveCockpitTaskFilters,
+  rowLabels: PreparedCockpitTaskRowLabels | undefined,
+): RunSummary {
   const usage = currentUsage(summary.id);
   const projected = projectCockpitTaskFilters(summary, process.env, active);
-  if (!usage && !projected.cockpitFilters && !projected.cockpitFilterUnknown) {
-    if (summary.cockpitFilters === undefined && summary.cockpitFilterUnknown === undefined) return summary;
-    const { cockpitFilters: _filters, cockpitFilterUnknown: _unknown, ...rest } = summary;
+  const cockpitRowLabels = rowLabels?.project(summary);
+  if (!usage && !projected.cockpitFilters && !projected.cockpitFilterUnknown && !cockpitRowLabels) {
+    if (
+      summary.cockpitFilters === undefined
+      && summary.cockpitFilterUnknown === undefined
+      && summary.cockpitRowLabels === undefined
+    ) return summary;
+    const { cockpitFilters: _filters, cockpitFilterUnknown: _unknown, cockpitRowLabels: _labels, ...rest } = summary;
     return rest;
   }
-  const { cockpitFilters: _filters, cockpitFilterUnknown: _unknown, ...base } = summary;
+  const { cockpitFilters: _filters, cockpitFilterUnknown: _unknown, cockpitRowLabels: _labels, ...base } = summary;
   return {
     ...base,
     ...(usage ? { usage } : {}),
     ...projected,
+    ...(cockpitRowLabels ? { cockpitRowLabels } : {}),
   };
 }
 
-export function withLiveUsage(summary: RunSummary): RunSummary {
-  return withRunSummaryProjections(summary, activeTaskFilters(process.env));
+export function withLiveUsage(
+  summary: RunSummary,
+  project?: CockpitTaskRowLabelProject,
+): RunSummary {
+  const rowLabels = project ? prepareCockpitTaskRowLabels(project, process.env) : undefined;
+  return withRunSummaryProjections(summary, activeTaskFilters(process.env), rowLabels);
 }
 
-export function withLiveUsageList(summaries: readonly RunSummary[]): RunSummary[] {
+export function withLiveUsageList(
+  summaries: readonly RunSummary[],
+  project?: CockpitTaskRowLabelProject,
+  preparedLabels?: PreparedCockpitTaskRowLabels,
+): RunSummary[] {
+  if (summaries.length === 0) return [];
   const active = activeTaskFilters(process.env);
-  return summaries.map((summary) => withRunSummaryProjections(summary, active));
+  const rowLabels = preparedLabels ?? (project ? prepareCockpitTaskRowLabels(project, process.env) : undefined);
+  return summaries.map((summary) => withRunSummaryProjections(summary, active, rowLabels));
+}
+
+export function listProjectedArchivedRuns(
+  project: ProjectContext,
+  query: { before?: string | undefined; limit?: number | undefined; q?: string | undefined },
+  automationNames: AutomationNames,
+): ArchivedRunsResponse | { error: string } {
+  const projectInfo: CockpitTaskRowLabelProject = { id: project.id, root: project.root, dataDir: project.dataDir };
+  const preparedLabels = query.q?.trim() ? prepareCockpitTaskRowLabels(projectInfo, process.env) : undefined;
+  const page = project.store.queries.listArchivedRuns({
+    limit: query.limit ?? ARCHIVED_RUNS_PAGE_DEFAULT,
+    automationNames,
+    ...(preparedLabels?.hasProviders
+      ? { rowLabels: (run) => preparedLabels.project(run)?.map((label) => label.searchText ?? label.text) ?? [] }
+      : {}),
+    ...(query.before !== undefined ? { before: query.before } : {}),
+    ...(query.q !== undefined ? { q: query.q } : {}),
+  });
+  if ('error' in page) return page;
+  return { ...page, runs: withLiveUsageList(page.runs, projectInfo, preparedLabels) };
 }
 
 export function projectCardUis(run: RunRecord): Record<string, CardUiDescriptor> | undefined {
