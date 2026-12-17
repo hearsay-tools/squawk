@@ -153,11 +153,21 @@ function narrowProjectByDirectMatches(
   }
 }
 
+function filterWorkingProject(project: ActivityProject): ActivityProject {
+  if (projectNotice(project) !== undefined) return project
+  if (project.tasks.every(isActivityWorkingRoot)) return project
+  const directMatchedIds = new Set(
+    project.tasks.filter(isActivityWorkingRoot).map((task) => task.runId),
+  )
+  return narrowProjectByDirectMatches(project, directMatchedIds)
+}
+
 /**
  * Narrow one project's `ActivityProject` snapshot by search text and origin filter using all
  * unarchived root run summaries (including completed parents that still own live workers).
- * Preserves transitive awaited-peer context for every matched root. Unfiltered calls return the
- * project unchanged.
+ * Enforces `isActivityWorkingRoot` both with and without filters so completed tasks with
+ * non-blocking open cards never appear as Waiting outside while preserving transitive awaited-peer
+ * context for every Working root.
  */
 export function filterProjectActivity(
   project: ActivityProject,
@@ -167,7 +177,7 @@ export function filterProjectActivity(
 ): { project: ActivityProject; hasFilter: boolean } {
   const needle = query.trim()
   const hasFilter = needle !== '' || origin !== 'all'
-  if (!hasFilter) return { project, hasFilter: false }
+  if (!hasFilter) return { project: filterWorkingProject(project), hasFilter: false }
 
   const activeIds = new Set(project.tasks.filter(isActivityWorkingRoot).map((task) => task.runId))
   const rootRuns = runs?.filter((run) => !run.archived && !isOwnedWorker(run))
@@ -265,7 +275,13 @@ export function filterWorkspaceActivity({
   const selectedHosts = filters.hosts ?? []
   const includeLocal = selectedHosts.length === 0 || selectedHosts.includes(LOCAL_HOST_FILTER)
 
-  if (!hasFilter) return { projects: [...projects], includeLocal: true, hasFilter: false }
+  if (!hasFilter) {
+    return {
+      projects: projects.map(filterWorkingProject),
+      includeLocal: true,
+      hasFilter: false,
+    }
+  }
   if (!includeLocal) return { projects: [], includeLocal: false, hasFilter: true }
 
   const allowedProjects = allowedLocalProjectIds(registry, filters)

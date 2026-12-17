@@ -450,4 +450,58 @@ describe('WorkspaceWorkingRoute', () => {
     expect(await screen.findByRole('heading', { level: 3, name: 'Active worker run' })).toBeTruthy()
     expect(document.querySelector('[data-slot="origin-filter"] [data-origin="all"]')?.textContent).toContain('2')
   })
+
+  it('ignores an unregistered URL origin filter on project Working once health answers', async () => {
+    serve({
+      projectRuns: [
+        summaryOf({ id: 'a1', title: 'Porting upstream SSE', status: RUN_STATUS.running, workflow: 'quick-task', task: 'a1', createdAt: iso(-10_000), tokensUsed: 0, archived: false, steps: [] } as never),
+      ],
+    })
+    // Health has no registered plugin taskFilters (automations removed): ?origin=automations falls back to 'all'.
+    renderWorking('/p/alpha/working?origin=automations', { health: 'pending' })
+    expect(await screen.findByRole('heading', { level: 3, name: 'Porting upstream SSE' })).toBeTruthy()
+  })
+
+  it('groups remote host working rows by project when /working?group=project is active', async () => {
+    const remoteAlpha = { ...registryEntry('r-alpha'), name: 'Remote Alpha' }
+    const remoteBeta = { ...registryEntry('r-beta'), name: 'Remote Beta' }
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(String(input), 'http://cockpit.test')
+      if (url.pathname === '/api/v1/workspace/activity') return jsonResponse(SNAPSHOT)
+      if (url.pathname === '/api/v1/projects') {
+        return jsonResponse({ projects: [registryEntry('alpha')], bootProject: 'alpha', projectsDir: '~/projects' })
+      }
+      if (url.pathname === '/api/v1/workspace/runs-index') {
+        return jsonResponse({ runs: INDEX_RUNS, truncated: [], unread: [] })
+      }
+      if (url.pathname === '/api/v1/hosts/projects') {
+        return jsonResponse({
+          local: { projects: [registryEntry('alpha')], bootProject: 'alpha' },
+          hosts: [{ id: 'h1', label: 'Build Box', state: 'connected', projects: [remoteAlpha, remoteBeta] }],
+        })
+      }
+      if (url.pathname === '/api/v1/hosts/runs-index') {
+        return jsonResponse({
+          hosts: [{ id: 'h1', label: 'Build Box', state: 'connected', loaded: true, stale: false, truncated: [], referenceStatuses: {} }],
+          runs: [
+            { ...summaryOf({ id: 'ra-1', title: 'Remote alpha job', status: RUN_STATUS.running, workflow: 'quick-task', task: 'a', createdAt: iso(-5_000), tokensUsed: 0, archived: false, steps: [] } as never), hostId: 'h1', projectId: 'r-alpha' },
+            { ...summaryOf({ id: 'rb-1', title: 'Remote beta job', status: RUN_STATUS.running, workflow: 'quick-task', task: 'b', createdAt: iso(-4_000), tokensUsed: 0, archived: false, steps: [] } as never), hostId: 'h1', projectId: 'r-beta' },
+          ],
+          generation: 'g1',
+          eventSeq: 1,
+        })
+      }
+      if (url.pathname === '/api/v1/runners') return jsonResponse({ runners: [] })
+      if (url.pathname === '/api/v1/workspace/ui-state') return jsonResponse({})
+      return jsonResponse({ capabilities: BUNDLED_FEATURE_CAPABILITIES, cockpitTaskFilters: [] })
+    })
+
+    renderWorking('/working?group=project')
+    expect(await screen.findByText('Remote alpha job')).toBeTruthy()
+    expect(await screen.findByText('Remote beta job')).toBeTruthy()
+    const remoteGroups = Array.from(
+      document.querySelectorAll('[data-slot="working-table-fallback"] [data-slot="task-group"] [data-slot="group-project-link"]'),
+    ).map((el) => el.textContent)
+    expect(remoteGroups).toEqual(['Remote Alpha', 'Remote Beta'])
+  })
 })

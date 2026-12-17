@@ -63,6 +63,7 @@ import {
   TasksLoading,
   answeredOnce,
   tasksSearchPlaceholder,
+  useOriginOrOwn,
 } from '@/routes/task-list-parts'
 import { useTasksUrlState, useUrlQuery } from '@/routes/tasks-overview-url-state'
 import {
@@ -480,7 +481,8 @@ export function ProjectWorkingRoute() {
   const rawTaskFilters = useCockpitTaskFilters()
   const taskFilters = rawTaskFilters ?? EMPTY_TASK_FILTERS
   const originsKnown = rawTaskFilters !== undefined || answeredOnce(health)
-  const { origin, setOrigin, urlQuery, writeQuery } = useTasksUrlState()
+  const { origin: urlOrigin, setOrigin: setUrlOrigin, urlQuery, writeQuery } = useTasksUrlState()
+  const [origin, setOrigin] = useOriginOrOwn(urlOrigin, setUrlOrigin, taskFilters, originsKnown)
   const [query, setQuery] = useUrlQuery(urlQuery, writeQuery)
   const desktop = useIsDesktop()
   const taskTableColumns = useTaskTableColumns()

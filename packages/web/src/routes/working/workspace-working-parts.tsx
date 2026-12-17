@@ -17,7 +17,7 @@ import {
 import { ReferenceStatusProvider } from '@/components/reference-status'
 import { TaskTable } from '@/components/task-table'
 import { Button } from '@/components/ui/button'
-import type { GlobalTask, GroupBy, TaskGroup } from '@/lib/global-tasks'
+import { groupGlobalTasks, type GlobalTask, type GroupBy, type TaskGroup } from '@/lib/global-tasks'
 import { hostProjectHref } from '@/lib/host-context'
 import { scopeTo } from '@/lib/project-router'
 import type { NormalizedExpandedColumns } from '@/lib/task-columns'
@@ -389,6 +389,10 @@ export function WorkspaceWorkingLiveBody({
     extraHitsCount,
   })
   const showSupervision = includeLocal && (activeProjects.length > 0 || (!hasFilter && feed.length > 0))
+  const remoteProjectGroups = React.useMemo(
+    () => (groupBy === 'project' ? groupGlobalTasks(visibleRemoteWorking, 'project') : undefined),
+    [groupBy, visibleRemoteWorking],
+  )
 
   return (
     <>
@@ -431,7 +435,8 @@ export function WorkspaceWorkingLiveBody({
         <WorkingTasksTableSection
           heading="Remote hosts"
           tasks={visibleRemoteWorking}
-          groupBy="none"
+          {...(remoteProjectGroups ? { groups: remoteProjectGroups } : {})}
+          groupBy={groupBy === 'project' ? 'project' : 'none'}
           desktop={desktop}
           expandedColumns={expandedColumns}
           now={now}

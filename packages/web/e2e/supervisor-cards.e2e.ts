@@ -293,8 +293,10 @@ describe('Supervisor Cards S1b', () => {
     const shownRunIds = Object.entries(shown.run)
       .filter(([key]) => key !== 'questionStack')
       .map(([, id]) => id)
+    const completedRunIds = [shown.run.barrier, shown.run.opOnly, shown.run.manualDone, shown.run.activityCard]
     const order = waitForSettledSample(browser, `(() => {
       const own = new Set(${JSON.stringify(shownRunIds)});
+      const completed = new Set(${JSON.stringify(completedRunIds)});
       const count = (els, selector) => els.reduce((n, el) => n + el.querySelectorAll(selector).length, 0);
       const bucket = document.querySelector('[data-slot="quick-list-bucket"][data-bucket="Needs you"]');
       if (!bucket) return null;
@@ -303,8 +305,8 @@ describe('Supervisor Cards S1b', () => {
       const pageGroups = [...document.querySelectorAll('[data-slot="needs-you-group"]')]
         .map(g => {
           const href = g.querySelector('[data-slot="needs-you-group-header"] a[href]')?.getAttribute('href') ?? '';
-          const match = href.match(/\\/tasks\\/([^/?#]+)/);
-          return { id: match ? decodeURIComponent(match[1]) : '', doneDot: Boolean(g.querySelector('[data-slot="needs-you-group-header"] [data-slot="status-dot"][data-tone="success"]')) };
+          const match = href.match(/\\/tasks\\/(?<id>[^/?#]+)/);
+          return { id: match?.groups?.id ? decodeURIComponent(match.groups.id) : '', doneDot: Boolean(g.querySelector('[data-slot="needs-you-group-header"] [data-slot="status-dot"][data-tone="success"]')) };
         })
         .filter(g => own.has(g.id));
       if (sidebarRows.length < own.size || pageGroups.length < own.size) return null;
@@ -313,15 +315,15 @@ describe('Supervisor Cards S1b', () => {
         sidebarIds: sidebarRows.map(r => r.getAttribute('data-run-id')),
         pageIds: pageGroups.map(g => g.id),
         sidebarBadges: count(sidebarRows, '[data-slot="task-card-badge"]'),
-        doneDotCount: pageGroups.filter(g => g.doneDot).length,
+        doneDotCount: pageGroups.filter(g => completed.has(g.id) && g.doneDot).length,
       };
     })()`) as { tone: string | null; sidebarIds: string[]; pageIds: string[]; sidebarBadges: number; doneDotCount: number }
 
     expect(order.tone).toBe('pending')
     expect(order.sidebarIds).toEqual([shown.run.askQuestion, shown.run.barrier, shown.run.review, shown.run.opOnly, shown.run.activityCard, shown.run.manualDone])
-    expect(order.pageIds).toEqual([shown.run.askQuestion, shown.run.barrier, shown.run.review, shown.run.opOnly, shown.run.manualDone, shown.run.activityCard])
+    expect(order.pageIds).toEqual([shown.run.barrier, shown.run.askQuestion, shown.run.review, shown.run.opOnly, shown.run.activityCard, shown.run.manualDone])
     expect(order.sidebarBadges).toBe(5)
-    expect(order.doneDotCount).toBeGreaterThanOrEqual(4)
+    expect(order.doneDotCount).toBe(4)
 
     snap('tasks-desktop-dark', '[data-slot="quick-list-bucket"][data-bucket="Needs you"]', 'dark')
     snap('tasks-desktop-light', '[data-slot="quick-list-bucket"][data-bucket="Needs you"]', 'light')

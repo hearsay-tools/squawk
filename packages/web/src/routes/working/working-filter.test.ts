@@ -344,4 +344,42 @@ describe('Working root membership state model (B4 class fix)', () => {
     )
     expect(out.project.tasks).toEqual([])
   })
+
+  it('excludes completed tasks with non-blocking open cards from Working even when unfiltered in both scopes', () => {
+    const nonBlockingCard = {
+      id: 'c-nb',
+      kind: 'manual',
+      title: 'Follow-up note',
+      authority: 'supervisor' as const,
+      blocking: false,
+      notify: 'while-open' as const,
+      phase: cardOpenPhaseSchema.enum.open,
+      createdAt: iso(-500),
+    }
+    const doneWithCard = activityRun({
+      runId: 'done-nb',
+      title: 'Completed with non-blocking card',
+      status: RUN_STATUS.done,
+      rung: 'done',
+      openCards: [nonBlockingCard],
+    })
+    const liveTask = activityRun({ runId: 'live-1', title: 'Live task', status: RUN_STATUS.running, rung: 'running' })
+    const proj = project({ projectId: 'alpha', name: 'alpha', tasks: [doneWithCard, liveTask] })
+
+    const unfilteredProject = filterProjectActivity(proj, undefined, '', 'all')
+    expect(unfilteredProject.hasFilter).toBe(false)
+    expect(unfilteredProject.project.tasks.map((t) => t.runId)).toEqual(['live-1'])
+    expect(buildFlow([unfilteredProject.project]).outside).toEqual([])
+
+    const unfilteredWorkspace = filterWorkspaceActivity({
+      projects: [proj],
+      registry: [registryEntry('alpha')],
+      allLocalWorking: [],
+      visibleLocalWorking: [],
+      filters: NO_FILTERS,
+    })
+    expect(unfilteredWorkspace.hasFilter).toBe(false)
+    expect(unfilteredWorkspace.projects[0]?.tasks.map((t) => t.runId)).toEqual(['live-1'])
+    expect(buildFlow(unfilteredWorkspace.projects).outside).toEqual([])
+  })
 })
