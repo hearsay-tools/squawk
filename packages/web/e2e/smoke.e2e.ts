@@ -432,7 +432,9 @@ describe('mobile shell', () => {
 
     expect(browser.waitForValue(visibilitySampleExpression('[data-slot="sidebar"]'), (visible: boolean | null) => visible === false)).toBe(false)
     expect(browser.isVisible('[data-slot="mobile-top-bar"]')).toBe(true)
-    expect(browser.text('[data-slot="mobile-top-bar"]')).toContain('Needs you')
+    // `/p/<id>/` titles nothing: its index redirects to Needs you only once the project registry
+    // answers, so wait for the bar's title, not the first paint.
+    expect(browser.waitForValue(`document.querySelector('[data-slot="mobile-top-bar"] [data-slot="mobile-route-title"]')?.textContent ?? null`, (title: string | null) => title === 'Needs you')).toBe('Needs you')
 
     const bar = waitForSettledSample(browser, `(() => {
       const top = document.querySelector('[data-slot="mobile-top-bar"]')
