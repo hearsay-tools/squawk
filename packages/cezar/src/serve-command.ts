@@ -1,7 +1,7 @@
 import { RunnerSkillCatalog } from './core/runner-skill-catalog.ts';
 import { hostSkillCatalogAdapters } from './core/host-skill-catalog.ts';
 import { projectPaths } from './project-paths.ts';
-import { npmPackageIdentity, scopedNpxCommand } from './home/identity.ts';
+import { npxCommand } from './home/identity.ts';
 import { once } from 'node:events';
 import { createHostDiscovery } from './discovery/catalog.ts';
 import { CoreSessionController } from './core/session-controller.ts';
@@ -36,12 +36,6 @@ export interface ServeCommandOptions {
   startClaim?: string | undefined;
 }
 
-/** The new scoped package has no binary named after it, so npx needs its `hsq` binary named. */
-function restartCommand(pkgName: string): string {
-  const identity = npmPackageIdentity(pkgName);
-  return identity?.npmPackage === pkgName ? scopedNpxCommand(identity, 'latest') : `npx ${pkgName}@latest`;
-}
-
 export const defaultServeDeps = {
   CockpitOwnership, prepareProject, acquireServeListener, WorkspaceSemaphore, notifyProjectStoreOpened, bootServeHooks,
   cockpitOriginFor, RunManager, createRunner, sweepMergedBranches, CoreSessionController,
@@ -53,7 +47,6 @@ export const defaultServeDeps = {
 export type ServeDeps = typeof defaultServeDeps & {
   initWorkspace: (repoRoot: string | undefined, home: Home) => Promise<string | undefined>;
   openBootStore: (repoRoot: string) => RunStore;
-  readOwnName: () => string;
   readOwnVersion: () => string;
   /** The process entry's task cleanup, so session and delegation controllers can destroy workers. */
   workerCleanup: TaskCleanupFactory;
@@ -287,12 +280,11 @@ async function bootServe(
 
   // Update discovery (#368) — fire-and-forget; the banner prints whenever the
   // registry answers and /api/v1/health reports it as `latestVersion`.
-  const pkgName = deps.readOwnName();
   const update: { latest?: string } = {};
   void deps.checkForUpdate(version).then((latest) => {
     if (!latest) return;
     update.latest = latest;
-    deps.console.log(`\n  ⬆ Squawk ${latest} is available (running ${version}) — restart with: ${restartCommand(pkgName)}\n`);
+    deps.console.log(`\n  ⬆ Squawk ${latest} is available (running ${version}) — restart with: ${npxCommand('latest')}\n`);
   });
 
   const port = preferredPort;

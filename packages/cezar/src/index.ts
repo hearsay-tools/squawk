@@ -87,17 +87,6 @@ async function runCommand(
 
 // ---- helpers -----------------------------------------------------------------
 
-/** Own package name — for the npm-registry update check (#368). */
-function readOwnName(): string {
-  try {
-    const here = dirname(fileURLToPath(import.meta.url));
-    const pkg = JSON.parse(readFileSync(join(here, '..', 'package.json'), 'utf8')) as { name?: string };
-    return pkg.name ?? '@hearsay-tools/squawk';
-  } catch {
-    return '@hearsay-tools/squawk';
-  }
-}
-
 function readOwnVersion(): string {
   try {
     const here = dirname(fileURLToPath(import.meta.url));
@@ -141,7 +130,7 @@ main({
         return RunStore.unavailable(projectPaths(repoRoot).write, error);
       }
     };
-    return serveCommand(home, root, port, open, bindHost, { ...defaultServeDeps, initWorkspace, openBootStore, readOwnName, readOwnVersion, workerCleanup: taskCleanups() }, options);
+    return serveCommand(home, root, port, open, bindHost, { ...defaultServeDeps, initWorkspace, openBootStore, readOwnVersion, workerCleanup: taskCleanups() }, options);
   },
 }).catch((err: unknown) => {
   console.error(err instanceof Error ? err.message : String(err));

@@ -68,12 +68,12 @@ To give each instance a separate registry, config and server state, use a
 separate home. For example, set `Environment=HSQ_HOME=/srv/squawk-homes/shop`
 in the systemd unit or set `HSQ_HOME` in the launchd environment. With only
 `HSQ_HOME` set, a fresh home does **not** import projects from `~/.cezar`.
-Set `CEZ_HOME` as well only to select a different migration source. See
+See
 [Custom homes and containers](../migration.md#custom-homes-and-containers).
 
 ## Upgrading an old installation
 
-Use `hsq server-migrate --dry-run`, then `hsq server-migrate`, to move every
+Use the pinned migration CLI before upgrading. Move every
 instance that shares an old home as one group, on Ubuntu and on macOS + ngrok. See the [migration guide](../migration.md#installed-servers)
 for backups, health checks and rollback. Deploy and uninstall keep using the
 names recorded for installations that have not migrated.

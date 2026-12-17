@@ -525,10 +525,10 @@ Missing `NPM_TOKEN` produces an explicit dry run. The publisher serializes each
 PR's snapshots without cancelling an active publish and rechecks eligibility
 after waiting.
 
-Cockpit shards run on separate VMs, each owning its server, `CEZ_HOME`, test-env descriptor and browser namespace. The browser sequencer uses measured durations in `.github/cockpit-test-durations.json` to select each slice; `fileParallelism: false` keeps tests sequential within each shard. The matrix uses `fail-fast: false` so a failure does not cancel evidence from the other shards. The aggregate waits on the entire matrix and requires its result to be `success` on merge groups, unproved `main` pushes and manual dispatches (pull requests accept `skipped`).
+Cockpit shards run on separate VMs, each owning its server, test-env descriptor and browser namespace. The browser sequencer uses measured durations in `.github/cockpit-test-durations.json` to select each slice; `fileParallelism: false` keeps tests sequential within each shard. The matrix uses `fail-fast: false` so a failure does not cancel evidence from the other shards. The aggregate waits on the entire matrix and requires its result to be `success` on merge groups, unproved `main` pushes and manual dispatches (pull requests accept `skipped`).
 
 Local `npm run test:e2e:local` builds once and runs four duration-weighted shards
-concurrently, with separate worktrees, app ports, `CEZ_HOME` directories, descriptors,
+concurrently, with separate worktrees, app ports directories, descriptors,
 and browser namespaces. It is the final local full-suite gate and retains lane logs
 under `.ai/qa/local-runs/`. A skipped browser exits nonzero there, since it did not
 verify the full suite. CI keeps eight separate serial shards on its matrix.
@@ -1403,7 +1403,7 @@ Without `--allow-escape-sequences`, `gh api` exits 1 and writes no log.
 Quote the full error line verbatim, with nothing cut, including any list after
 its `;`. Name the stack frame that throws the error, rather than an operation
 named in the message. Give the full log location: the originating repo's
-`.ai/cezar/runs/<runId>.ndjson` (or `.ndjson.br`), `squeal why <check>`
+`.ai/squawk/runs/<runId>.ndjson` (or `.ndjson.br`), `squeal why <check>`
 with the check identifier and its worktree path, or the CI run, attempt and
 job IDs.
 
