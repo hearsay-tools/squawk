@@ -3,7 +3,7 @@ import { assertProjectWritable, projectAdmissionRefusal } from './project-fence.
 import type { Home } from './home/home.ts';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { configuredSpawnGrantSchema } from '@open-mercato/cezar-contract/delegation';
+import { configuredSpawnGrantSchema } from '@open-mercato/cezar-contract/spawn-grant';
 import { z } from 'zod';
 import { loadWorkspaceConfig, type WorkspaceConfig } from './workspace/config.ts';
 import { knownRunnerIds } from './core/runner-registry.ts';

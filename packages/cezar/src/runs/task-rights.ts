@@ -1,5 +1,6 @@
 import type { ConversationState, DelegationState, WorkerOperation } from '@open-mercato/cezar-contract';
-import { DEFAULT_ROOT_SPAWN_GRANT, workerOperationSchema, type SpawnGrant, type WorkerWorkspace } from '@open-mercato/cezar-contract/delegation';
+import { workerOperationSchema, type WorkerWorkspace } from '@open-mercato/cezar-contract/delegation';
+import { DEFAULT_ROOT_SPAWN_GRANT, type SpawnGrant } from '@open-mercato/cezar-contract/spawn-grant';
 import type { RunRecord } from './store.ts';
 
 /**

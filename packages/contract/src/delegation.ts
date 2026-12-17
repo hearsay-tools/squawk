@@ -6,8 +6,18 @@ import { runnerSchema } from './runner.ts';
 import { workerOutcomeSchema, workerWaitModeSchema } from './worker-outcome.ts';
 import { modelChoicesSchema } from './model-choices.ts';
 import { commitShaSchema } from './task-workspace.ts';
+import { spawnGrantSchema } from './spawn-grant.ts';
 
 export { agentInputSchema, inboxClaimSchema, type AgentInput, type InboxClaim } from './agent-input.ts';
+export {
+  SPAWN_GRANT_MAX_DEPTH,
+  spawnGrantSchema,
+  configuredSpawnGrantSchema,
+  DEFAULT_ROOT_SPAWN_GRANT,
+  spawnGrantDepth,
+  type SpawnGrant,
+  type ConfiguredSpawnGrant,
+} from './spawn-grant.ts';
 export { workerOutcomeSchema, workerWaitModeSchema, type WorkerOutcome } from './worker-outcome.ts';
 
 /** Owned workers (spec 2026-09-06). No import from runs: runs embeds this metadata. */
@@ -67,52 +77,6 @@ export function ownedWorkspace(workspace: WorkerWorkspace): OwnedWorkerWorkspace
 }
 /** The text every refused directory action of such a worker starts with. */
 export const SHARED_WORKSPACE_REFUSAL = 'this worker runs in its parent\'s worktree';
-
-/** Maximum nesting of a project-configured spawn grant chain: 3 grant levels = 3 delegation hops = 4 task layers (Root -> L1 -> L2 -> L3). */
-export const SPAWN_GRANT_MAX_DEPTH = 3;
-
-const spawnGrantKindsSchema = z.array(z.enum(['owned-isolated', 'shared'])).max(2).refine(kinds => new Set(kinds).size === kinds.length);
-const spawnGrantLiveSchema = z.number().int().min(0).max(32);
-
-/**
- * What a task may spawn: the workspace kinds it may start, how many outstanding workers it may
- * have itself, and the grant each worker it starts gets. No `children` means its workers may spawn
- * nothing. Absent on a stored record, the grant is the default of the record's role.
- */
-export const spawnGrantSchema = z.strictObject({
-  kinds: spawnGrantKindsSchema,
-  live: spawnGrantLiveSchema,
-  get children() { return spawnGrantSchema.optional(); },
-});
-export type SpawnGrant = z.infer<typeof spawnGrantSchema>;
-
-/** Finite 3-hop (4 task-layer: Root -> L1 -> L2 -> L3) spawn grant schema for `.ai/squawk/config.json` and `/config` API. */
-const spawnGrantHop3Schema = z.strictObject({ kinds: spawnGrantKindsSchema, live: spawnGrantLiveSchema });
-const spawnGrantHop2Schema = z.strictObject({ kinds: spawnGrantKindsSchema, live: spawnGrantLiveSchema, children: spawnGrantHop3Schema.optional() });
-export const configuredSpawnGrantSchema = z.strictObject({
-  kinds: spawnGrantKindsSchema,
-  live: spawnGrantLiveSchema,
-  children: spawnGrantHop2Schema.optional(),
-});
-export type ConfiguredSpawnGrant = z.infer<typeof configuredSpawnGrantSchema>;
-
-/** Built-in root spawn grant when a project config sets none: isolated/shared up to 32, children get 1 shared. */
-export const DEFAULT_ROOT_SPAWN_GRANT: ConfiguredSpawnGrant = {
-  kinds: ['owned-isolated', 'shared'],
-  live: 32,
-  children: { kinds: ['shared'], live: 1 },
-};
-
-/** Count the number of grant levels (delegation hops) in a spawn grant chain (1 = Root->L1, 2 = Root->L1->L2, 3 = Root->L1->L2->L3). */
-export function spawnGrantDepth(grant: SpawnGrant): number {
-  let depth = 1;
-  let current = grant.children;
-  while (current !== undefined) {
-    depth += 1;
-    current = current.children;
-  }
-  return depth;
-}
 
 export const workerWaitSchema = z.object({
   id: z.uuid(),

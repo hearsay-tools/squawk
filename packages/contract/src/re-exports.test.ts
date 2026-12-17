@@ -3,6 +3,7 @@ import * as agentInput from './agent-input.ts';
 import * as attention from './attention.ts';
 import * as attentionConstants from './attention-constants.ts';
 import * as delegation from './delegation.ts';
+import * as spawnGrant from './spawn-grant.ts';
 import * as waitLimits from './wait-limits.ts';
 import * as waitingOn from './waiting-on.ts';
 import * as waits from './waits.ts';
@@ -18,6 +19,7 @@ describe('the modules split from delegation.ts, waits.ts and attention.ts', () =
   it.each([
     { old: 'attention.ts', moved: 'attention-constants.ts', oldModule: attention, movedModule: attentionConstants },
     { old: 'delegation.ts', moved: 'agent-input.ts', oldModule: delegation, movedModule: agentInput },
+    { old: 'delegation.ts', moved: 'spawn-grant.ts', oldModule: delegation, movedModule: spawnGrant },
     { old: 'delegation.ts', moved: 'worker-outcome.ts', oldModule: delegation, movedModule: workerOutcome },
     { old: 'waits.ts', moved: 'wait-limits.ts', oldModule: waits, movedModule: waitLimits },
     { old: 'waits.ts', moved: 'waiting-on.ts', oldModule: waits, movedModule: waitingOn },

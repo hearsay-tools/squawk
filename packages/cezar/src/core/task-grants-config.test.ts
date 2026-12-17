@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { configuredSpawnGrantSchema, DEFAULT_ROOT_SPAWN_GRANT, SPAWN_GRANT_MAX_DEPTH, spawnGrantDepth, type ConfiguredSpawnGrant } from '@open-mercato/cezar-contract/delegation';
+import { configuredSpawnGrantSchema, DEFAULT_ROOT_SPAWN_GRANT, SPAWN_GRANT_MAX_DEPTH, spawnGrantDepth, type ConfiguredSpawnGrant } from '@open-mercato/cezar-contract/spawn-grant';
 import { afterEach, describe, expect, it } from 'vitest';
 import { projectRootSpawnGrant, readProjectTaskGrantsSync, resolveProjectSpawnGrant, resolveProjectTaskAccess } from './task-grants-config.ts';
 

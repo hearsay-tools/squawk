@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { configuredSpawnGrantSchema } from './delegation.ts';
+import { configuredSpawnGrantSchema } from './spawn-grant.ts';
 import { perRunnerOptionalStrings } from './per-runner-optional-strings.ts';
 import { runnerModelOptionSchema } from './model-choices.ts';
 import { type Runner, runnerSchema } from './runner.ts';

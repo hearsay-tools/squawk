@@ -4,7 +4,7 @@ import {
   DEFAULT_ROOT_SPAWN_GRANT,
   type ConfiguredSpawnGrant,
   type SpawnGrant,
-} from '@open-mercato/cezar-contract/delegation';
+} from '@open-mercato/cezar-contract/spawn-grant';
 import { z } from 'zod';
 import { readProjectPath } from '../project-paths.ts';
 
