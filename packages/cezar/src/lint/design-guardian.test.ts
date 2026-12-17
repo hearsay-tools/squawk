@@ -16,7 +16,7 @@ function guardianFindings(file: string, source: string) {
     let code = source;
     // Allowed-path fixtures historically supplied a token rather than a JS statement.
     if (Object.values(DESIGN_SAMPLES).includes(source)) code = JSON.stringify(source);
-    if (source === 'CEZ_DRY_RUN CEZ_HOME') code = 'const pair = { CEZ_DRY_RUN, CEZ_HOME };';
+    if (source === 'HSQ_DRY_RUN HSQ_HOME') code = 'const pair = { HSQ_DRY_RUN, HSQ_HOME };';
     const findings = checkRule(designGuardian, file, code);
     expect(findings).toHaveLength(expected.length);
     for (const [index, finding] of findings.entries()) expect(finding.message).toContain(expected[index]!.message.split(' — ')[0]!);
@@ -24,7 +24,7 @@ function guardianFindings(file: string, source: string) {
   return expected;
 }
 
-const sampleFile = (name: string) => name === 'fixture-serve-must-pin-cez-home' ? 'packages/web/e2e/sample.e2e.ts' : 'packages/web/src/sample.tsx';
+const sampleFile = (name: string) => name === 'fixture-serve-must-pin-hsq-home' ? 'packages/web/e2e/sample.e2e.ts' : 'packages/web/src/sample.tsx';
 
 describe('design guardian scanner', () => {
   it.each(Object.entries(DESIGN_SAMPLES))('%s reports its original name and real line', (name, token) => {
@@ -53,7 +53,7 @@ describe('design guardian scanner', () => {
     const findings = checkRule(designGuardian, 'packages/web/src/sample.tsx', source);
     expect(findings.map(finding => finding.line)).toEqual([2, 3]);
     expect(findings.every(finding => finding.message.startsWith('no-amber-text —'))).toBe(true);
-    const fixture = checkRule(designGuardian, 'packages/web/e2e/sample.e2e.ts', 'const env = `safe\nCEZ_DRY_RUN`;');
+    const fixture = checkRule(designGuardian, 'packages/web/e2e/sample.e2e.ts', 'const env = `safe\nHSQ_DRY_RUN`;');
     expect(fixture.map(finding => finding.line)).toEqual([2]);
   });
 
@@ -80,7 +80,7 @@ describe('design guardian scanner', () => {
     expect(guardianFindings('packages/web/src/design-guardian.test.ts', 'confirm()')).toEqual([]);
     expect(guardianFindings('packages/cezar/src/sample.ts', 'confirm()')).toEqual([]);
     expect(guardianFindings('packages/web/src/sample.test.ts', 'confirm()')).toHaveLength(1);
-    expect(guardianFindings('packages/web/e2e/sample.e2e.ts', 'CEZ_DRY_RUN CEZ_HOME')).toEqual([]);
+    expect(guardianFindings('packages/web/e2e/sample.e2e.ts', 'HSQ_DRY_RUN HSQ_HOME')).toEqual([]);
   });
 
   it('recognizes every direct fill-accent ink spelling the cockpit supports', () => {

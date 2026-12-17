@@ -102,13 +102,13 @@ function homeWriteTarget(node: EsNode | undefined): boolean {
   });
   if (target.type === 'AssignmentPattern') return homeWriteTarget(field(target, 'left'));
   if (target.type === 'RestElement') return homeWriteTarget(field(target, 'argument'));
-  return isMember(target) && property(target) === 'CEZ_HOME' && processEnv(field(target, 'object'));
+  return isMember(target) && property(target) === 'HSQ_HOME' && processEnv(field(target, 'object'));
 }
 
 function homeProperty(node: EsNode): boolean {
   const source = unwrapped(node);
   return source.type === 'ObjectExpression' && children(source, 'properties').some(entry => {
-    return entry.type === 'Property' && (entry.computed ? staticKey(field(entry, 'key')) : name(field(entry, 'key'))) === 'CEZ_HOME';
+    return entry.type === 'Property' && (entry.computed ? staticKey(field(entry, 'key')) : name(field(entry, 'key'))) === 'HSQ_HOME';
   });
 }
 
@@ -116,13 +116,13 @@ function selectsHomeCall(node: EsNode): boolean {
   const callee = unwrapped(field(node, 'callee')!);
   const method = property(callee);
   const args = children(node, 'arguments');
-  if (method === 'stubEnv') return staticKey(bare(args[0])) === 'CEZ_HOME';
+  if (method === 'stubEnv') return staticKey(bare(args[0])) === 'HSQ_HOME';
   if (!isMember(callee)) return false;
   if (!processEnv(bare(args[0]))) return false;
   const owner = name(unwrapped(field(callee, 'object')!));
   if (owner === 'Object' && method === 'assign') return args.slice(1).some(arg => homeProperty(bare(arg)!));
   return ['Reflect.set', 'Reflect.defineProperty', 'Object.defineProperty'].includes(`${owner}.${method}`)
-    && staticKey(bare(args[1])) === 'CEZ_HOME';
+    && staticKey(bare(args[1])) === 'HSQ_HOME';
 }
 
 type Site = HomeSite & { node: EsNode; order: number };

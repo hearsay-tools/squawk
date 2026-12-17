@@ -45,9 +45,9 @@ EOF
 SKIP_EXIT=3
 FORCE=
 FORCE_REBUILD=
-# --server-env=CEZ_NAME=value opt-ins for the shared server (hearsay-tools/cezarion#1045);
+# --server-env=HSQ_NAME=value opt-ins for the shared server (hearsay-tools/cezarion#1045);
 # They are space-joined below, so one carrying whitespace is refused HERE: flattened first, a
-# quoted '--server-env=CEZ_X=1 --force-rebuild' would reach test-env-up.sh as two valid flags.
+# quoted '--server-env=HSQ_X=1 --force-rebuild' would reach test-env-up.sh as two valid flags.
 # test-env-up.sh validates the rest of the shape.
 SERVER_ENV=
 FORWARD_ONLY=0

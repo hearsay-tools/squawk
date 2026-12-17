@@ -6,7 +6,7 @@
 # an e2e one (hearsay-tools/cezarion#649).
 #
 #   .ai/qa/build/cezar/dist/       tsc output + inlined contract + runner assets (real files)
-#   .ai/qa/build/cezar/web/dist/   vite output with VITE_CEZ_E2E=1 (real files)
+#   .ai/qa/build/cezar/web/dist/   vite output with VITE_HSQ_E2E=1 (real files)
 #   .ai/qa/build/cezar/scripts      -> packages/cezar/scripts       (mock CLIs, helpers)
 #   .ai/qa/build/cezar/package.json -> packages/cezar/package.json  ("type": "module", version)
 #   .ai/qa/build/cezar/node_modules -> packages/cezar/node_modules  (zod, hono, …)
@@ -47,7 +47,7 @@ npm exec -w @wjarka/cezarion -- tsc -p tsconfig.json --outDir "$OUT/dist"
 node packages/cezar/scripts/inline-contract.mjs "$OUT/dist"
 node packages/cezar/scripts/copy-runner-assets.mjs "$REPO_ROOT/packages/cezar/src/runners" "$OUT/dist/runners"
 node packages/cezar/scripts/build-plugin-screens.mjs "$OUT/dist"
-# VITE_CEZ_E2E=1 is the cockpit e2e mode (hearsay-tools/cezarion#415): it pins useNow and
+# VITE_HSQ_E2E=1 is the cockpit e2e mode (hearsay-tools/cezarion#415): it pins useNow and
 # every refetchInterval in the bundle, and makes Vite emit the `.cez-e2e-build` marker the
 # bootstrap checks.
 #
@@ -63,4 +63,5 @@ node packages/cezar/scripts/build-plugin-screens.mjs "$OUT/dist"
 # (`touch` this file, then `npm exec -- vitest run --config packages/web/e2e/vitest.config.ts`).
 # Pinned here, on the bundle step only, so every caller gets the production bundle CI tests.
 # Not exported: `pnpm install` before this script must still install devDependencies.
-NODE_ENV=production VITE_CEZ_E2E=1 VITE_HSQ_E2E=1 npm run build -w @open-mercato/cezar-web -- --outDir "$OUT/web/dist"
+unset VITE_CEZ_E2E
+NODE_ENV=production VITE_HSQ_E2E=1 npm run build -w @open-mercato/cezar-web -- --outDir "$OUT/web/dist"

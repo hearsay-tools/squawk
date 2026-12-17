@@ -106,7 +106,7 @@ const VIOLATIONS: Record<string, [string, string]> = {
   'active-run-literal': ['packages/cezar/src/literal.ts', 'const state: ActiveRun = {};'],
   'active-run-map-write': ['packages/cezar/src/workflows/map.ts', 'host.active.set(id, state);'],
   'launch-read-outside-resolver': ['packages/cezar/src/workflows/run/launch-read-violation.ts', 'input.model;\n'],
-  'product-env-read': ['packages/cezar/src/env-reader.ts', 'const flag = process.env.CEZ_DRY_RUN;\n'],
+  'product-env-read': ['packages/cezar/src/env-reader.ts', 'const flag = process.env.HSQ_DRY_RUN;\n'],
   'test-home-write': ['packages/web/src/ambient-home.test.ts', "writeFileSync(join(cezarHomeDir(), 'config.json'), '{}');\n"],
   'home-boundary': ['packages/cezar/src/ambient-home.ts', 'cezarHomeDir();\n'],
   'unit-wait-discipline': ['packages/web/src/wait-violation.test.tsx', 'await sleep(5);\n'],
@@ -128,7 +128,7 @@ const VIOLATIONS: Record<string, [string, string]> = {
   'runner-fact-combination': ['packages/cezar/src/workflows/run/fact-pair.ts', "function f(runner, id) {\n  return runner.systemPromptOnResume === 'resent' && RUNNER_FACTS[id].nativeAsk === 'none';\n}\n"],
   'runner-id-branch': ['packages/web/src/routes/runner-branch.ts', "export const held = (runner: string) => runner === 'omp';\n"],
   'runner-roster-literal': ['packages/web/src/lib/runner-roster.test.ts', `const all = [${ROSTER}];\n`],
-  'undocumented-env-name': ['packages/cezar/scripts/e.mjs', "process.env.CEZ_NOT_DOCUMENTED_ANYWHERE = '1';\n"],
+  'undocumented-env-name': ['packages/cezar/scripts/e.mjs', "process.env.HSQ_NOT_DOCUMENTED_ANYWHERE = '1';\n"],
   'child-killed-read': ['packages/cezar/src/core/watchdog-killed.ts', "if (!child.killed) child.kill('SIGKILL');\n"],
   'run-store-testkit-import': ['packages/cezar/src/runs/kit-import.ts', "import { setRunStatus } from './run-store.testkit.ts';\n"],
   'runner-core-import': ['packages/cezar/src/runners/claude/kit-escape.ts', "// oxlint-disable-next-line cez/runner-folder-escape\nimport { productEnv } from '../../core/product-env.ts';\n"],
@@ -146,11 +146,11 @@ const APPROVED: Record<string, string> = {
   'packages/cezar/src/lint/plain-text.test.ts': "const prose = /264 test files import the changed files/;\n",
   'packages/cezar/src/port-approved.test.ts': '// oxlint-disable-next-line cez/probe-release-port -- deliberate syntax fixture\nfunction port() { const s = createServer(); s.listen(0); const { port } = s.address(); s.close(); return port; }',
   'packages/cezar/src/workflows/run/launch-read-resolver.ts': 'const skills = state.skills.catalog;\n',
-  'packages/cezar/src/env-approved.ts': "productEnv('DRY_RUN'); delete process.env.CEZ_DRY_RUN;",
+  'packages/cezar/src/env-approved.ts': "productEnv('DRY_RUN'); delete process.env.HSQ_DRY_RUN;",
   'packages/web/src/sandbox-home.test.ts': "writeFileSync(join(Home.sandbox(dir).root, 'config.json'), '{}');\n",
   'packages/cezar/src/paths.ts': 'homedir();',
   'packages/cezar/src/index.ts': 'resolveHome({ purpose: "cli" });',
-  'packages/cezar/vitest.setup.ts': 'process.env.CEZ_HOME = dir;',
+  'packages/cezar/vitest.setup.ts': 'process.env.HSQ_HOME = dir;',
 
   'packages/cezar/scripts/mock-scenario-approved.mjs': "import { play } from './mock-scenario.mjs';\nconst x = 'mock:backend-resume';\n",
   'packages/web/src/wait-approved.test.tsx': 'await sleep(5); // bound: a negative window\n',
@@ -203,8 +203,8 @@ const APPROVED: Record<string, string> = {
   'packages/web/src/clock-pinned.test.ts': "vi.setSystemTime(Date.parse('2026-10-27'));\n",
   'packages/web/src/clock-real.test.ts': "// real-clock: compares two fixed dates only\nconst at = new Date(Date.now() - 1000);\n",
   // undocumented-env-name: a documented name, a mock control, and a test.
-  'packages/cezar/src/j.ts': "process.env.CEZ_DRY_RUN = '1'; env.CEZ_MOCK_ANYTHING = '1';\n",
-  'packages/cezar/src/k.test.ts': 'const c = process.env.CEZ_NOT_DOCUMENTED_ANYWHERE;\n',
+  'packages/cezar/src/j.ts': "process.env.HSQ_DRY_RUN = '1'; env.HSQ_MOCK_ANYTHING = '1';\n",
+  'packages/cezar/src/k.test.ts': 'const c = process.env.HSQ_NOT_DOCUMENTED_ANYWHERE;\n',
   // capability-read-outside-owner, live-transport-outside-owner, no-json-stringify-shell, no-plugin-feature-in-cockpit, package-boundary-import
   'packages/web/src/lib/capabilities.ts': 'const a = health.capabilities.activity; const w = health.capabilities.webhooks;\n',
   'packages/web/src/lib/prompt-templates.ts': "const drop = 'create-automation'; const path = '/tasks/1/report/r1'; const hook = 'webhook.report'; const ui = 'data-reports-dirty';\n",
@@ -301,30 +301,30 @@ describe('the cez rules under oxlint', () => {
       return ['packages/cezar/src/ambient.ts', source];
     }),
     ...[
-      "process.env.CEZ_HOME = dir",
-      "process.env[\"CEZ_HOME\"] = dir",
-      "process[\"env\"].CEZ_HOME ||= dir",
-      "(process.env.CEZ_HOME as string) = dir",
-      "delete process.env.CEZ_HOME",
-      "process.env.CEZ_HOME++",
-      "vi.stubEnv(\"CEZ_HOME\", dir)",
-      "vi[\"stubEnv\"](\"CEZ_HOME\", dir)",
-      "vi.stubEnv?.('CEZ_HOME', dir)",
-      "vi?.stubEnv('CEZ_HOME', dir)",
-      "[process.env.CEZ_HOME] = [dir]",
-      "({ a: process.env.CEZ_HOME } = source)",
-      "({ a: [process.env.CEZ_HOME = dir] } = source)",
-      "[...process.env.CEZ_HOME] = dirs",
-      "({ ...process.env.CEZ_HOME } = source)",
-      "for (process.env.CEZ_HOME of dirs) {}",
-      "for (process.env.CEZ_HOME in dirs) {}",
-      "for ([process.env[\"CEZ_HOME\"]] of dirs) {}",
-      "delete process?.env?.[\"CEZ_HOME\"]",
-      "Object.assign(process.env, { CEZ_HOME })",
-      "Object.assign(process[\"env\"], {}, { [\"CEZ_HOME\"]: dir })",
-      "Reflect.set(process.env, \"CEZ_HOME\", dir)",
-      "Reflect.defineProperty(process.env, \"CEZ_HOME\", { value: dir })",
-      "Object.defineProperty(process.env, \"CEZ_HOME\", { value: dir })",
+      "process.env.HSQ_HOME = dir",
+      "process.env[\"HSQ_HOME\"] = dir",
+      "process[\"env\"].HSQ_HOME ||= dir",
+      "(process.env.HSQ_HOME as string) = dir",
+      "delete process.env.HSQ_HOME",
+      "process.env.HSQ_HOME++",
+      "vi.stubEnv(\"HSQ_HOME\", dir)",
+      "vi[\"stubEnv\"](\"HSQ_HOME\", dir)",
+      "vi.stubEnv?.('HSQ_HOME', dir)",
+      "vi?.stubEnv('HSQ_HOME', dir)",
+      "[process.env.HSQ_HOME] = [dir]",
+      "({ a: process.env.HSQ_HOME } = source)",
+      "({ a: [process.env.HSQ_HOME = dir] } = source)",
+      "[...process.env.HSQ_HOME] = dirs",
+      "({ ...process.env.HSQ_HOME } = source)",
+      "for (process.env.HSQ_HOME of dirs) {}",
+      "for (process.env.HSQ_HOME in dirs) {}",
+      "for ([process.env[\"HSQ_HOME\"]] of dirs) {}",
+      "delete process?.env?.[\"HSQ_HOME\"]",
+      "Object.assign(process.env, { HSQ_HOME })",
+      "Object.assign(process[\"env\"], {}, { [\"HSQ_HOME\"]: dir })",
+      "Reflect.set(process.env, \"HSQ_HOME\", dir)",
+      "Reflect.defineProperty(process.env, \"HSQ_HOME\", { value: dir })",
+      "Object.defineProperty(process.env, \"HSQ_HOME\", { value: dir })",
     ].map((source): [string, string] => {
       return ['packages/cezar/src/ambient.test.ts', source];
     }),
@@ -332,7 +332,7 @@ describe('the cez rules under oxlint', () => {
     expect(findingsFor(file)).toEqual([expect.stringContaining('cez(home-boundary)')]);
   }, OXLINT_TIMEOUT_MS);
 
-  it.each(fixtureCases(['"CEZ_HOME"', '`CEZ_HOME`', '"CEZ_" + "HOME"'].flatMap(key => {
+  it.each(fixtureCases(['"HSQ_HOME"', '`HSQ_HOME`', '"HSQ_" + "HOME"'].flatMap(key => {
     return [
       `vi.stubEnv(${key}, dir)`,
       `process.env[${key}] = dir`,
@@ -360,21 +360,21 @@ describe('the cez rules under oxlint', () => {
   }, OXLINT_TIMEOUT_MS);
 
   it.each(fixtureCases([
-    'vi[`stubEnv`]("CEZ_HOME", dir)',
-    'vi["stub" + "Env"]("CEZ_HOME", dir)',
-    'process[`env`].CEZ_HOME = dir',
-    'process["en" + "v"].CEZ_HOME = dir',
+    'vi[`stubEnv`]("HSQ_HOME", dir)',
+    'vi["stub" + "Env"]("HSQ_HOME", dir)',
+    'process[`env`].HSQ_HOME = dir',
+    'process["en" + "v"].HSQ_HOME = dir',
   ].map(source => ['packages/cezar/src/ambient.test.ts', source])))('oxlint rejects static selection path keys in %s: %s', file => {
     expect(findingsFor(file)).toEqual([expect.stringContaining('cez(home-boundary)')]);
   }, OXLINT_TIMEOUT_MS);
 
   it.each(fixtureCases([
     'process.env[name] = dir',
-    'process.env[`CEZ_${suffix}`] = dir',
-    'process.env["CEZ_" + suffix] = dir',
+    'process.env[`HSQ_${suffix}`] = dir',
+    'process.env["HSQ_" + suffix] = dir',
     'Reflect.set(process.env, name, dir)',
     'Object.assign(process.env, { [name]: dir })',
-    'vi.stubEnv(CEZ_HOME, dir)',
+    'vi.stubEnv(HSQ_HOME, dir)',
   ].map(source => ['packages/cezar/src/ambient.test.ts', source])))('oxlint leaves unresolved keys outside the static rule in %s: %s', file => {
     expect(findingsFor(file)).toEqual([]);
   }, OXLINT_TIMEOUT_MS);
@@ -486,7 +486,7 @@ describe('stale entries', () => {
 
 // Each original guardian rule runs through the real oxlint adapter, including e2e scope.
 it.each(Object.entries(DESIGN_SAMPLES).map(([name, token]) => {
-  const file = name === 'fixture-serve-must-pin-cez-home' ? 'packages/web/e2e/design.e2e.ts' : 'packages/web/src/design.tsx';
+  const file = name === 'fixture-serve-must-pin-hsq-home' ? 'packages/web/e2e/design.e2e.ts' : 'packages/web/src/design.tsx';
   return [name, ...registerFixture(file, `// first line\nconst token = "${token}";`)] as const;
 }))('oxlint runs guardian %s', (name, file) => {
   const result = findingsFor(file);

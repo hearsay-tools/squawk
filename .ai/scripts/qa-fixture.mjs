@@ -1,13 +1,12 @@
-import { productEnvEntries } from '../../packages/cezar/src/core/product-env.ts';
 // A registered throwaway project for a manual UI check (hearsay-tools/cezarion#1406).
 //
-//   node .ai/scripts/qa-fixture.mjs up [--seed=audit] [--server-env=CEZ_NAME=value]...
+//   node .ai/scripts/qa-fixture.mjs up [--seed=audit] [--server-env=HSQ_NAME=value]...
 //   node .ai/scripts/qa-fixture.mjs down
 //
-// `up` builds the VITE_CEZ_E2E=1 cockpit into a temporary root and serves it under
-// CEZ_DRY_RUN=1 on a new Git repository with its own CEZ_HOME. The repository is a registered
+// `up` builds the VITE_HSQ_E2E=1 cockpit into a temporary root and serves it under
+// HSQ_DRY_RUN=1 on a new Git repository with its own HSQ_HOME. The repository is a registered
 // project, so every project setting is reachable. The shared test env cannot do this from a
-// task worktree: the clone it serves sits under `.ai/cezar/worktrees/`, where
+// task worktree: the clone it serves sits under `.ai/squawk/worktrees/`, where
 // `shouldRegisterProject` suppresses registration. This script does not go through
 // test-env-up.sh either. That script holds the test-env lease, which Squeal's browser tier
 // keeps while its specs run, and every rebuild replaces its build directory.
@@ -47,7 +46,7 @@ const log = (stderr, message) => stderr.write(`[qa-fixture] ${message}\n`);
 
 const SEEDS = ['audit'];
 
-/** The `--seed` choice, and the `--server-env` opt-ins by test-env-up.sh's rule: CEZ_NAME=value,
+/** The `--seed` choice, and the `--server-env` opt-ins by test-env-up.sh's rule: HSQ_NAME=value,
  *  no whitespace, one per name, and never the two variables this script pins. */
 export function parseUpArgs(args) {
   const optIns = {};
@@ -63,8 +62,8 @@ export function parseUpArgs(args) {
     if (!arg.startsWith('--server-env=')) throw new Error(`unknown flag: ${arg}`);
     const assignment = arg.slice('--server-env='.length);
     const name = assignment.split('=', 1)[0];
-    if (!/^CEZ_[A-Z0-9_]+=\S*$/.test(assignment) || name === 'CEZ_DRY_RUN' || name === 'CEZ_HOME') {
-      throw new Error(`invalid --server-env: ${assignment} (want CEZ_NAME=value, no whitespace; CEZ_DRY_RUN and CEZ_HOME are pinned)`);
+    if (!/^HSQ_[A-Z0-9_]+=\S*$/.test(assignment) || name === 'HSQ_DRY_RUN' || name === 'HSQ_HOME') {
+      throw new Error(`invalid --server-env: ${assignment} (want HSQ_NAME=value, no whitespace; HSQ_DRY_RUN and HSQ_HOME are pinned)`);
     }
     if (name in optIns) throw new Error(`invalid --server-env: ${name} is given twice`);
     optIns[name] = assignment.slice(name.length + 1);
@@ -72,7 +71,7 @@ export function parseUpArgs(args) {
   return { optIns, seed };
 }
 
-/** No ambient CEZ_* or GIT_* reaches the server (hearsay-tools/cezarion#1045): an agent's shell
+/** No ambient HSQ_*, CEZ_* or GIT_* reaches the server (hearsay-tools/cezarion#1045): an agent's shell
  *  carries the live cockpit's opt-ins and its per-task plumbing. */
 function serverEnv(ambient, root, optIns) {
   ensureTestInstallMarker(join(root, 'home'));
@@ -86,8 +85,8 @@ function serverEnv(ambient, root, optIns) {
     GIT_AUTHOR_EMAIL: 'tests@cezar.invalid',
     GIT_COMMITTER_NAME: 'Cezar Tests',
     GIT_COMMITTER_EMAIL: 'tests@cezar.invalid',
-    ...Object.assign({}, ...Object.entries(optIns).map(([name, value]) => productEnvEntries(name.slice(4), value, true))),
-    ...productEnvEntries('DRY_RUN', '1', true), ...productEnvEntries('HOME', join(root, 'home'), true),
+    ...optIns,
+    HSQ_DRY_RUN: '1', HSQ_HOME: join(root, 'home'),
   };
 }
 
@@ -120,8 +119,8 @@ async function seedAudit({ root, buildDir, env, serve }) {
     XDG_DATA_HOME: join(user, '.local/share'),
     XDG_STATE_HOME: join(user, '.local/state'),
     XDG_CACHE_HOME: join(user, '.cache'),
-    ...productEnvEntries('CLAUDE_BIN', claudePath, true),
-    ...productEnvEntries('PROJECT_WARMUP', '0', true),
+    HSQ_CLAUDE_BIN: claudePath,
+    HSQ_PROJECT_WARMUP: '0',
   };
   mkdirSync(user);
   const repos = createAuditRepos({ root, env: seeded });
@@ -192,7 +191,7 @@ async function registeredProject(baseUrl, repo) {
   const root = realpathSync(repo);
   const project = projects.find((entry) => entry.root === root);
   // Squawk never registers a folder inside a task worktree, and the root comes from TMPDIR.
-  if (!project) throw new Error(`the served project is not registered: ${root} is inside .ai/cezar/worktrees/. Set TMPDIR outside it, for example TMPDIR=/tmp`);
+  if (!project) throw new Error(`the served project is not registered: ${root} is inside .ai/squawk/worktrees/. Set TMPDIR outside it, for example TMPDIR=/tmp`);
   return project.id;
 }
 
@@ -372,7 +371,7 @@ async function main([command, ...args]) {
       repoRoot: worktree, root, server: { pid: Number(pid), start }, starter: { pid: Number(starterPid), start: starterStart }, intervalMs: Number(intervalMs),
     });
   }
-  throw new Error('usage: node .ai/scripts/qa-fixture.mjs up [--seed=audit] [--server-env=CEZ_NAME=value]... | down');
+  throw new Error('usage: node .ai/scripts/qa-fixture.mjs up [--seed=audit] [--server-env=HSQ_NAME=value]... | down');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

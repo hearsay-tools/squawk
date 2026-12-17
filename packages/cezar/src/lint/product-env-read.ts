@@ -353,7 +353,7 @@ export const nonSettingEnvReads = [
 
 export const mockEnvReadExemption = {
   path: /^packages\/cezar\/scripts\/mock-[^/]+\.mjs$/,
-  name: /^CEZ_MOCK_[A-Z0-9_]+$/,
+  name: /^HSQ_MOCK_[A-Z0-9_]+$/,
   reason: 'Native mock controls are test fixtures, never operator product settings.',
 };
 

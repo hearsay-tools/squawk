@@ -19,8 +19,8 @@ test('one script-only setup removes inherited context and pins all home paths', 
   const home = configureTestHome({ userHome }, env)
   assert.equal(env.HOME, userHome)
   assert.equal(env.USERPROFILE, userHome)
-  assert.equal(env.CEZ_HOME, join(userHome, '.cezar'))
-  assert.equal(JSON.parse(readFileSync(join(env.CEZ_HOME, 'install.json'), 'utf8')).kind, 'test')
+  assert.equal(env.CEZ_HOME, undefined)
+  assert.equal(JSON.parse(readFileSync(join(env.HSQ_HOME, 'install.json'), 'utf8')).kind, 'test')
   for (const key of ['CEZ_TASK_ID', 'cez_remote', 'hsq_remote', 'HSQ_TASK_ID', 'CODEX_HOME', 'XDG_RUNTIME_DIR']) assert.equal(env[key], undefined)
   for (const [key, suffix] of Object.entries(paths)) {
     assert.equal(env[key], join(userHome, suffix))
@@ -29,23 +29,24 @@ test('one script-only setup removes inherited context and pins all home paths', 
     assert.equal(isAbsolute(relative(userHome, env[key])), false)
   }
   // Per-test repair preserves beforeAll flags and the P1b explicit selector.
-  env.CEZ_DRY_RUN = 'file-owned'
+  env.HSQ_DRY_RUN = 'file-owned'
   home.select(join(userHome, 'explicit'))
   home.pinHome()
-  assert.equal(env.CEZ_HOME, join(userHome, 'explicit'))
+  assert.equal(env.CEZ_HOME, undefined)
   assert.equal(env.HSQ_HOME, join(userHome, 'explicit'))
   home.select(undefined)
   home.pinHome()
   home.pinUserHome()
-  assert.equal(env.CEZ_HOME, join(userHome, '.cezar'))
-  assert.equal(env.CEZ_DRY_RUN, 'file-owned')
+  assert.equal(env.HSQ_HOME, join(userHome, '.cezar'))
+  assert.equal(env.CEZ_HOME, undefined)
+  assert.equal(env.HSQ_DRY_RUN, 'file-owned')
 })
 
 test('browser worker preload keeps host HOME and USERPROFILE but isolates other homes', () => {
   const preload = fileURLToPath(new URL('./test-browser-home-env.mjs', import.meta.url))
   const keys = ['HOME', 'USERPROFILE', 'CEZ_HOME', 'CEZ_TASK_ID', 'XDG_RUNTIME_DIR', ...Object.keys(paths)]
   const probe = `console.log(JSON.stringify({ env: Object.fromEntries(${JSON.stringify(keys)}.map(key => [key, process.env[key]])),
-    kind: JSON.parse(require('node:fs').readFileSync(require('node:path').join(process.env.CEZ_HOME, 'install.json'), 'utf8')).kind }))`
+    kind: JSON.parse(require('node:fs').readFileSync(require('node:path').join(process.env.HSQ_HOME, 'install.json'), 'utf8')).kind }))`
   const result = spawnSync(process.execPath, ['--import', preload, '-e', probe], {
     encoding: 'utf8', env: { ...process.env, HOME: '/host-browser', USERPROFILE: 'C:\\host-browser',
       CEZ_HOME: '/host/live', CEZ_TASK_ID: 'host-task', XDG_RUNTIME_DIR: '/host/run',
@@ -56,13 +57,14 @@ test('browser worker preload keeps host HOME and USERPROFILE but isolates other 
   assert.equal(kind, 'test')
   assert.equal(env.HOME, '/host-browser')
   assert.equal(env.USERPROFILE, 'C:\\host-browser')
-  const userHome = join(env.CEZ_HOME, '..')
+  const userHome = join(env.HSQ_HOME, '..')
   assert.notEqual(userHome, env.HOME)
   for (const [key, suffix] of Object.entries(paths)) {
     assert.equal(env[key], join(userHome, suffix))
     assert.notEqual(env[key], '/host/' + key)
   }
   assert.equal(env.XDG_RUNTIME_DIR, undefined)
+  assert.equal(env.CEZ_HOME, undefined)
   assert.equal(env.CEZ_TASK_ID, undefined)
   // Both POSIX and Windows roots stay recognizable in the exception.
   assert.equal(win32.isAbsolute(env.USERPROFILE), true)

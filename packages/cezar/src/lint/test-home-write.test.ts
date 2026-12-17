@@ -58,7 +58,7 @@ describe('test writes use explicit sandbox paths', () => {
     const root = mkdtempSync(join(tmpdir(), 'cez-external-home-rule-'));
     try {
       mkdirSync(join(root, '.github/scripts'), { recursive: true });
-      writeFileSync(join(root, '.github/scripts/unsafe.test.cjs'), "writeFileSync(join(cezarHomeDir(), 'config.json'), '{}'); process.env.CEZ_HOME = '/host';");
+      writeFileSync(join(root, '.github/scripts/unsafe.test.cjs'), "writeFileSync(join(cezarHomeDir(), 'config.json'), '{}'); process.env.HSQ_HOME = '/host';");
       writeFileSync(join(root, '.github/scripts/mutants-file.cjs'), 'mkdirSync(homedir())');
       const problems = externalTestHomeProblems(root, ['.github/scripts/unsafe.test.cjs', '.github/scripts/mutants-file.cjs', 'deleted.test.mjs']);
       expect(problems).toEqual([expect.stringContaining('cez/home-boundary'), expect.stringContaining('cez/test-home-write')]);
@@ -71,7 +71,7 @@ describe('test writes use explicit sandbox paths', () => {
     const root = mkdtempSync(join(tmpdir(), 'cez-jsx-home-rule-'));
     const file = `unsafe.testkit.${extension}`;
     try {
-      writeFileSync(join(root, file), "const view = <div>{homedir()}</div>; process.env.CEZ_HOME = '/host';");
+      writeFileSync(join(root, file), "const view = <div>{homedir()}</div>; process.env.HSQ_HOME = '/host';");
       expect(externalTestHomeProblems(root, [file])).toEqual([
         expect.stringContaining('cez/home-boundary'), expect.stringContaining('cez/test-home-write'),
       ]);
@@ -160,7 +160,7 @@ describe('test writes use explicit sandbox paths', () => {
     "const {homedir: {call: read}} = require('node:os'); read(null)",
     "const {homedir: [read = fallback]} = source; read()",
     "const {default: {homedir: read}, ...rest} = source; read()",
-    "writeFileSync(resolveHome({purpose: 'cli', env: {CEZ_HOME: '/host/live'}}).workspaceConfig, '{}')",
+    "writeFileSync(resolveHome({purpose: 'cli', env: {HSQ_HOME: '/host/live'}}).workspaceConfig, '{}')",
     "import {resolveHome as select} from '../home/resolve.ts'; select({purpose: 'cli'})",
     "const {resolveHome: select = fallback} = require('../home/resolve.cjs'); select({purpose: 'cli'})",
     "import {homedir} from 'node:os'; homedir()",

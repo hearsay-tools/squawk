@@ -103,10 +103,12 @@ test('a deleted transitive module invalidates a completed build', t => {
 test('Vite environment and dotenv changes invalidate a completed build', t => {
   const { root, put } = fixture(t);
   for (const file of ['dist/index.js', 'dist/contract/index.js', 'web/dist/index.html', 'README.md']) put(`packages/cezar/${file}`, 2000);
-  const env = { VITE_CEZ_API_BASE: 'https://first.example' };
+  const env = { VITE_HSQ_API_BASE: 'https://first.example' };
   recordBuild(root, env);
   assert.equal(needsBuild(root, env), false);
-  assert.equal(needsBuild(root, { VITE_CEZ_API_BASE: 'https://second.example' }), true);
+  assert.equal(needsBuild(root, { VITE_HSQ_API_BASE: 'https://second.example' }), true);
+  assert.equal(needsBuild(root, { ...env, HSQ_API_PORT: '8080' }), true);
+  assert.equal(needsBuild(root, { ...env, CEZ_API_PORT: '8080' }), false);
   for (const file of ['.env', '.env.local', '.env.production', '.env.production.local']) {
     put(`packages/web/${file}`);
     assert.equal(needsBuild(root, env), true);
