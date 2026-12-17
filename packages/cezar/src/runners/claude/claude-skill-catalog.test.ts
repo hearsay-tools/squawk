@@ -23,9 +23,8 @@ describe('claude native skill metadata', () => {
   });
 });
 
-it.each(['HSQ', 'CEZ'])('%s user-only sources match the session argv', async prefix => {
-  vi.stubEnv('HSQ_CLAUDE_SETTING_SOURCES', prefix === 'HSQ' ? 'user' : undefined);
-  vi.stubEnv('CEZ_CLAUDE_SETTING_SOURCES', prefix === 'HSQ' ? 'project' : 'user');
+it('user-only sources match the session argv', async () => {
+  vi.stubEnv('HSQ_CLAUDE_SETTING_SOURCES', 'user');
   const session = buildClaudeArgs({ cwd: '/repo', userPrompt: '', toolGrant: { kind: 'unset' } });
   let probe: readonly string[] = [];
   await expect(discoverClaudeSkills({ cwd: '/repo', spawn: (_bin, args) => {

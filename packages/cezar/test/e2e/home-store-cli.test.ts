@@ -8,12 +8,12 @@ import test from 'node:test';
 import { Home } from '../../src/home/home.ts';
 
 function cleanEnv(home: string): NodeJS.ProcessEnv {
-  return { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !['VITEST', 'NODE_TEST_CONTEXT', 'JEST_WORKER_ID', 'NODE_OPTIONS'].includes(name) && !name.startsWith('STRYKER_') && !name.startsWith('CEZ_') && !name.startsWith('HSQ_'))), CEZ_HOME: home, CEZ_DRY_RUN: '1' };
+  return { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !['VITEST', 'NODE_TEST_CONTEXT', 'JEST_WORKER_ID', 'NODE_OPTIONS'].includes(name) && !name.startsWith('STRYKER_') && !/^(?:CEZ|HSQ)_/i.test(name))), HSQ_HOME: home, HSQ_DRY_RUN: '1' };
 }
 
 test('operator commands bootstrap unmarked homes and retain their write contracts', () => {
   const root = mkdtempSync(join(tmpdir(), 'cez-home-cli-'));
-  const cli = resolve('dist/index.js');
+  const cli = resolve('dist/hsq.js');
   const repo = join(root, 'repo');
   mkdirSync(repo);
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo });
@@ -56,7 +56,7 @@ test('operator commands bootstrap unmarked homes and retain their write contract
 
 test('read-only and invalid conditional commands leave a fresh home untouched', () => {
   const root = mkdtempSync(join(tmpdir(), 'cez-home-cli-read-'));
-  const cli = resolve('dist/index.js');
+  const cli = resolve('dist/hsq.js');
   const commands = [
     ['projects', 'list'], ['remote-settings', '--help'], ['install', '--invalid-option'],
     ['update', '--channel', 'invalid'], ['use'], ['link', join(root, 'missing')], ['unlink'],

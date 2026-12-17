@@ -3,7 +3,7 @@ import { COMMON_MOCK_SCENARIOS, MOCK_BASELINE_PROMPT, NATIVE_APPROVAL_MOCK_SCENA
 /** The opencode runner's native mock and its scenario adapter (the `mock` part). Data only. */
 export const OPENCODE_MOCK = {
   askResumeCases: [{ kind: 'question.asked', scenario: 'ask-resume', answer: 'Library: Vitest' }],
-  binEnv: 'CEZ_OPENCODE_BIN',
+  binEnv: 'HSQ_OPENCODE_BIN',
   script: 'mock-opencode-serve.mjs',
   approvalDecisions: [
     { pick: 'reject', echo: 'Approval response: {"reply":"reject"}' },
@@ -12,10 +12,10 @@ export const OPENCODE_MOCK = {
   malformedApprovalEcho: 'Approval response: {"reply":"reject"}',
   selfSettledApprovalEcho: 'OpenCode settled the ask itself.',
   // scripts/mock-opencode-serve.mjs sessionStorePath(): GET /session/<id> finds only a stored session.
-  sessionStore: { env: 'CEZ_MOCK_OPENCODE_SESSIONS_FILE', argsFileSuffix: '.opencode-sessions.json' },
+  sessionStore: { env: 'HSQ_MOCK_OPENCODE_SESSIONS_FILE', argsFileSuffix: '.opencode-sessions.json' },
   missingSession: { session: 'unknown-id' },
   // scripts/mock-opencode-serve.mjs: the server exits before listening on its first start.
-  scenarioEnv: { 'serve-start-exit': { CEZ_MOCK_OPENCODE_SERVE_FAIL_STARTS: '1', CEZ_MOCK_OPENCODE_SERVE_FAIL_FILE: '{cwd}/serve-starts' } },
+  scenarioEnv: { 'serve-start-exit': { HSQ_MOCK_OPENCODE_SERVE_FAIL_STARTS: '1', HSQ_MOCK_OPENCODE_SERVE_FAIL_FILE: '{cwd}/serve-starts' } },
   scenarios: {
     ...COMMON_MOCK_SCENARIOS,
     ...PROVIDER_ERROR_MOCK_SCENARIOS,

@@ -14,7 +14,7 @@ import { COCKPIT_PORTS } from '../../src/task-cli/discovery.ts';
 
 const execFile = promisify(execFileCallback);
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const cli = join(packageRoot, 'dist/index.js');
+const cli = join(packageRoot, 'dist/hsq.js');
 
 // This fixture needs automatic discovery, so select a free non-default port in
 // its supported range. Leave 4321 to serve-port.test.ts's default refusal fixture:
@@ -38,11 +38,11 @@ async function freeDiscoveryPort(): Promise<number> {
 interface Result { code: number; stdout: string; stderr: string; json: Record<string, unknown> }
 
 /**
- * `cez task` (#504) through the BUILT CLI against a real `CEZ_DRY_RUN=1` cockpit: discovery by
+ * `hsq task` (#504) through the BUILT CLI against a real `HSQ_DRY_RUN=1` cockpit: discovery by
  * this checkout's root on the default port range, idempotent start, waiting, steering and
  * stopping — and, with the cockpit gone, the `no-cockpit` exit 2.
  */
-test('built cez task drives a dry-run cockpit it discovers from the checkout', { timeout: 180_000 }, async (t) => {
+test('built hsq task drives a dry-run cockpit it discovers from the checkout', { timeout: 180_000 }, async (t) => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'cez-task-e2e-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const repo = join(root, 'repo');
@@ -51,9 +51,9 @@ test('built cez task drives a dry-run cockpit it discovers from the checkout', {
   await execFile('git', ['-c', 'user.name=test', '-c', 'user.email=test@local', 'commit', '--allow-empty', '-qm', 'base'], { cwd: repo });
   // The mock answers the no-wait nudge in plain text (hearsay-tools/cezarion#1234), so a turn that
   // ends without a marker parks on Squawk's own wait with no card, as #609 below pins.
-  const env: NodeJS.ProcessEnv = { ...process.env, CEZ_HOME: join(root, 'home'), CEZ_DRY_RUN: '1', CEZ_AUTONAME: '0',
-    CEZ_REMOTE: '0', CEZ_URL: '', CEZ_DELEGATION_URL: '', CEZ_DELEGATION_TOKEN: '', CEZ_MOCK_NUDGE_REPLY: 'plain' };
-  delete env.CEZ_TASK_ID; // These commands represent an operator outside a task.
+  const env: NodeJS.ProcessEnv = { ...process.env, HSQ_HOME: join(root, 'home'), HSQ_DRY_RUN: '1', HSQ_AUTONAME: '0',
+    HSQ_REMOTE: '0', HSQ_URL: '', HSQ_DELEGATION_URL: '', HSQ_DELEGATION_TOKEN: '', HSQ_MOCK_NUDGE_REPLY: 'plain' };
+  delete env.HSQ_TASK_ID; // These commands represent an operator outside a task.
   const task = async (args: string[]): Promise<Result> => {
     const result = await execFile(process.execPath, [cli, 'task', ...args], { cwd: repo, env, timeout: 150_000 })
       .then((ok) => ({ ...ok, code: 0 }), (error) => ({ stdout: String(error.stdout ?? ''), stderr: String(error.stderr ?? ''), code: Number(error.code) }));
@@ -184,7 +184,7 @@ test('built cez task drives a dry-run cockpit it discovers from the checkout', {
     assert.equal((await task(['stop', String(parked.json.id)])).code, 0);
 
     const headless = await execFile(process.execPath, [cli, 'run', 'mock:cezar-done', '--repo', repo], { cwd: repo, env, timeout: 60_000 });
-    assert.match(headless.stderr, /a cockpit is running at http:\/\/127\.0\.0\.1:\d+; use "cez task start"/);
+    assert.match(headless.stderr, /a cockpit is running at http:\/\/127\.0\.0\.1:\d+; use "hsq task start"/);
   } finally {
     await stopChild(server, 'cockpit server');
   }
@@ -194,7 +194,7 @@ test('built cez task drives a dry-run cockpit it discovers from the checkout', {
   assert.equal(gone.json.code, 'no-cockpit');
   const help = await task(['--help']);
   assert.equal(help.code, 0);
-  assert.match(help.stdout, /cez task start/);
+  assert.match(help.stdout, /hsq task start/);
   const usage = await task(['nope']);
   assert.equal(usage.code, 64);
   assert.equal(usage.json.code, 'invalid_input');

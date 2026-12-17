@@ -11,9 +11,9 @@ import { pathToFileURL } from 'node:url';
 // Exercise the built CLI dispatch and writer path with a pre-change JSON file.
 test('backup list and restore work without a cockpit', async () => {
   const home = mkdtempSync(join(tmpdir(), 'cez-backup-cli-'));
-  const env = { ...process.env, CEZ_HOME: home, HSQ_HOME: home };
+  const env = { ...process.env, HSQ_HOME: home };
   try {
-    const cli = resolve('dist/index.js');
+    const cli = resolve('dist/hsq.js');
     const call = (...args: string[]) => execFileSync(process.execPath, [cli, 'backup', ...args], { env, encoding: 'utf8' });
     assert.deepEqual(JSON.parse(call('list')), []);
     const sandbox = Home.sandbox(home);

@@ -154,7 +154,7 @@ server() {
 const http = require('node:http');
 const port = Number(process.argv[process.argv.indexOf('--port') + 1]);
 require('node:fs').writeFileSync('.ai/app-argv', process.argv.slice(2).join('\\n'));
-require('node:fs').writeFileSync('.ai/app-cez-env', Object.keys(process.env).filter((key) => key.startsWith('CEZ_')).sort().map((key) => key + '=' + process.env[key]).join('\\n'));
+require('node:fs').writeFileSync('.ai/app-product-env', Object.keys(process.env).filter((key) => /^(?:HSQ|CEZ)_/i.test(key)).sort().map((key) => key + '=' + process.env[key]).join('\\n'));
 // A member of the app's process group that ignores SIGTERM, as a dev server's child can.
 if (process.env.FIXTURE_APP_MEMBER) {
   const member = ${JSON.stringify(`${ignoreTermSource()} const fs = require('node:fs'); fs.writeFileSync('.ai/app-member.pid.tmp', String(process.pid)); fs.renameSync('.ai/app-member.pid.tmp', '.ai/app-member.pid'); setInterval(() => {}, 1000);`)};
@@ -171,7 +171,7 @@ web() {
   mkdir -p "$1"
   rm -f "$1/.cez-e2e-build"
   printf '<!doctype html>' > "$1/index.html"
-  if [ "\${VITE_CEZ_E2E-}" = 1 ]; then
+  if [ "\${VITE_HSQ_E2E-}" = 1 ]; then
     printf 'e2e\\n' > "$1/.cez-e2e-build"
   fi
 }
@@ -188,7 +188,7 @@ case "$*" in
     ;;
   'exec -w @wjarka/cezarion -- tsc '*) server "\${out:-packages/cezar/dist}" ;;
   'run build -w @open-mercato/cezar-web'*)
-    printf '%s\\n' "\${VITE_CEZ_E2E:-production}" >> .ai/build-invocations
+    printf '%s\\n' "\${VITE_HSQ_E2E:-production}" >> .ai/build-invocations
     printf '%s\\n' "\${NODE_ENV-unset}" >> .ai/build-node-env
     web "\${out:-packages/cezar/web/dist}"
     ;;
@@ -225,7 +225,7 @@ done
   symlinkSync('npm', join(root, 'bin/pnpm'));
   // The served project is a clone of this checkout, so the fixture is a repository whose
   // generated state is ignored the way the real one's is.
-  writeFileSync(join(root, '.gitignore'), '/.ai/qa/\n/bin/\nnode_modules/\n/packages/cezar/dist/\n/packages/cezar/web/\n/.ai/build-invocations\n/.ai/build-node-env\n/.ai/inline-contract-dist\n/.ai/build-plugin-screens-dist\n/.ai/copy-runner-assets-args\n/.ai/app-argv\n/.ai/app-cez-env\n/app.pid\n');
+  writeFileSync(join(root, '.gitignore'), '/.ai/qa/\n/bin/\nnode_modules/\n/packages/cezar/dist/\n/packages/cezar/web/\n/.ai/build-invocations\n/.ai/build-node-env\n/.ai/inline-contract-dist\n/.ai/build-plugin-screens-dist\n/.ai/copy-runner-assets-args\n/.ai/app-argv\n/.ai/app-product-env\n/app.pid\n');
   const git = (...args: string[]) => fixtureGit(root, ...args);
   git('init', '-q', '-b', 'main');
   git('add', '-A');
@@ -558,16 +558,16 @@ test('a cold boot serves an isolated clone of the checkout, never the checkout i
 
 // hearsay-tools/cezarion#1045: an agent's shell inherits the live cockpit's opt-ins. The shared
 // server boots with none of them unless the run asks with --server-env, which is the reuse key.
-test('ambient CEZ_* never reaches the shared server; --server-env does and keys reuse', () => {
+test('ambient HSQ_* never reaches the shared server; --server-env does and keys reuse', () => {
   const fixture = makeFixture(false);
   const env = {
     ...fixtureEnv, PATH: fixture.path, E2E_PREBUILT_ASSETS: '1',
-    CEZ_PREVIEW: '1', CEZ_AUTOMATIONS: '1', CEZ_FOLLOWUPS: '1', CEZ_TASK_ID: 'ambient',
+    HSQ_PREVIEW: '1', HSQ_AUTOMATIONS: '1', HSQ_FOLLOWUPS: '1', HSQ_TASK_ID: 'ambient', CEZ_TASK_ID: 'legacy', cez_preview: 'legacy',
   };
   prebuildE2e(fixture, env);
   const up = join(fixture.root, '.ai/scripts/test-env-up.sh');
-  const appEnv = () => readFileSync(join(fixture.root, '.ai/app-cez-env'), 'utf8').split('\n')
-    .filter((line) => !line.startsWith('CEZ_HOME='));
+  const appEnv = () => readFileSync(join(fixture.root, '.ai/app-product-env'), 'utf8').split('\n')
+    .filter((line) => !/^HSQ_(?:HOME|LIVE_TRACE)=/.test(line));
   const boot = (...args: string[]) => {
     const result = spawnSync('/bin/sh', [up, ...args], { encoding: 'utf8', env, timeout: 20_000 });
     assert.equal(result.status, 0, result.stderr);
@@ -576,22 +576,22 @@ test('ambient CEZ_* never reaches the shared server; --server-env does and keys 
   };
 
   boot();
-  assert.deepEqual(appEnv(), ['CEZ_DRY_RUN=1']);
+  assert.deepEqual(appEnv(), ['HSQ_DRY_RUN=1']);
   const plain = JSON.parse(readFileSync(join(fixture.root, '.ai/qa/test-env.json'), 'utf8')) as { environment: unknown };
   assert.deepEqual(plain.environment, { serverEnv: 'none', watch: 'idle=30 interval=30', serverHome: '.ai/qa/server-home', serverUserProfile: '.ai/qa/server-home' });
 
-  const opted = boot('--server-env=CEZ_FOLLOWUPS=1', '--server-env=CEZ_AUTOMATIONS=1');
+  const opted = boot('--server-env=HSQ_FOLLOWUPS=1', '--server-env=HSQ_AUTOMATIONS=1');
   assert.match(opted.stdout, /TEST_ENV_REUSED=0/);
   assert.match(opted.stderr, /--server-env set changed/);
-  assert.deepEqual(appEnv(), ['CEZ_AUTOMATIONS=1', 'CEZ_DRY_RUN=1', 'CEZ_FOLLOWUPS=1']);
-  assert.match(descriptor(fixture.root).app.startCommand, /^CEZ_AUTOMATIONS=1 CEZ_FOLLOWUPS=1 CEZ_DRY_RUN=1 /);
+  assert.deepEqual(appEnv(), ['HSQ_AUTOMATIONS=1', 'HSQ_DRY_RUN=1', 'HSQ_FOLLOWUPS=1']);
+  assert.match(descriptor(fixture.root).app.startCommand, /^HSQ_AUTOMATIONS=1 HSQ_FOLLOWUPS=1 HSQ_DRY_RUN=1 /);
   // Order does not matter; the same set reuses the running server.
-  assert.match(boot('--server-env=CEZ_AUTOMATIONS=1', '--server-env=CEZ_FOLLOWUPS=1').stdout, /TEST_ENV_REUSED=1/);
+  assert.match(boot('--server-env=HSQ_AUTOMATIONS=1', '--server-env=HSQ_FOLLOWUPS=1').stdout, /TEST_ENV_REUSED=1/);
 
   for (const bad of [
-    ['--server-env=CEZ_HOME=/elsewhere'], ['--server-env=PATH=/x'], ['--server-env=CEZ_X=a b'],
+    ['--server-env=HSQ_HOME=/elsewhere'], ['--server-env=CEZ_X=1'], ['--server-env=PATH=/x'], ['--server-env=HSQ_X=a b'],
     // Same name twice: a sorted key could not tell the two orders apart.
-    ['--server-env=CEZ_X=0', '--server-env=CEZ_X=1'],
+    ['--server-env=HSQ_X=0', '--server-env=HSQ_X=1'],
   ]) {
     const refused = spawnSync('/bin/sh', [up, ...bad], { encoding: 'utf8', env, timeout: 20_000 });
     assert.equal(refused.status, 2, bad.join(' '));
@@ -633,29 +633,29 @@ test('a restart keeps the inputs digest; a changed input refuses reuse and boots
   assert.equal(readFileSync(inputsFile, 'utf8'), committed);
 
   // A changed input: the seam refuses the running env, and the next bootstrap replaces it.
-  writeInputs(fixture.root, { serverEnv: ['CEZ_FOLLOWUPS=1'] });
+  writeInputs(fixture.root, { serverEnv: ['HSQ_FOLLOWUPS=1'] });
   assert.throws(() => readTestEnvDescriptor(fixture.root), /booted from other settings than \.ai\/scripts\/test-env\.inputs\.json/);
   const changed = boot();
   assert.match(changed.stdout, /TEST_ENV_REUSED=0/);
   assert.match(changed.stderr, /not reusing: the env was booted from other settings/);
-  assert.deepEqual(readFileSync(join(fixture.root, '.ai/app-cez-env'), 'utf8').split('\n').filter((line) => !line.startsWith('CEZ_HOME=')),
-    ['CEZ_DRY_RUN=1', 'CEZ_FOLLOWUPS=1']);
-  assert.equal(JSON.parse(readFileSync(join(fixture.root, '.ai/qa/test-env.json'), 'utf8')).environment.serverEnv, 'CEZ_FOLLOWUPS=1');
+  assert.deepEqual(readFileSync(join(fixture.root, '.ai/app-product-env'), 'utf8').split('\n').filter((line) => !/^HSQ_(?:HOME|LIVE_TRACE)=/.test(line)),
+    ['HSQ_DRY_RUN=1', 'HSQ_FOLLOWUPS=1']);
+  assert.equal(JSON.parse(readFileSync(join(fixture.root, '.ai/qa/test-env.json'), 'utf8')).environment.serverEnv, 'HSQ_FOLLOWUPS=1');
   assert.equal(testEnvInputsMismatch(fixture.root, descriptor(fixture.root)), undefined);
   // The default is given as --server-env is, so a flag cannot set the same name to another value.
-  const twice = spawnSync('/bin/sh', [up, '--server-env=CEZ_FOLLOWUPS=0'], { encoding: 'utf8', env, timeout: 20_000 });
+  const twice = spawnSync('/bin/sh', [up, '--server-env=HSQ_FOLLOWUPS=0'], { encoding: 'utf8', env, timeout: 20_000 });
   assert.equal(twice.status, 2);
-  assert.match(twice.stderr, /CEZ_FOLLOWUPS is given twice/);
+  assert.match(twice.stderr, /HSQ_FOLLOWUPS is given twice/);
   down();
 });
 
 test('a malformed inputs file is refused before anything boots', () => {
   const fixture = makeFixture(false);
   const env = { ...fixtureEnv, PATH: fixture.path, E2E_PREBUILT_ASSETS: '1' };
-  writeInputs(fixture.root, { serverEnv: ['CEZ_DRY_RUN=0'] });
+  writeInputs(fixture.root, { serverEnv: ['HSQ_DRY_RUN=0'] });
   const result = spawnSync('/bin/sh', [join(fixture.root, '.ai/scripts/test-env-up.sh')], { encoding: 'utf8', env, timeout: 20_000 });
   assert.equal(result.status, 2);
-  assert.match(result.stderr, /test-env\.inputs\.json: server\.env: "CEZ_DRY_RUN=0"/);
+  assert.match(result.stderr, /test-env\.inputs\.json: server\.env: "HSQ_DRY_RUN=0"/);
   assert.equal(existsSync(join(fixture.root, '.ai/app-argv')), false);
 });
 

@@ -9,7 +9,7 @@ import test from 'node:test';
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 // Source override supports the red/green regression proof before the release build.
-const cli = process.env.TEST_COCKPIT_SOURCE_CLI === '1' ? join(packageRoot, 'src/index.ts') : join(packageRoot, 'dist/index.js');
+const cli = process.env.TEST_COCKPIT_SOURCE_CLI === '1' ? join(packageRoot, 'src/hsq.ts') : join(packageRoot, 'dist/hsq.js');
 
 test('cockpit ownership rejects live duplicates, recovers after death, and isolates repositories', { timeout: 120_000 }, async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'cez-ownership-')));
@@ -23,7 +23,7 @@ test('cockpit ownership rejects live duplicates, recovers after death, and isola
     execFileSync('git', ['commit', '--allow-empty', '-qm', 'fixture'], { cwd: directory });
   }
   const start = (directory: string) => {
-    // CEZ_PROJECT_WARMUP=0 (hearsay-tools/cezarion#1025): every cockpit here shares CEZ_HOME, so
+    // HSQ_PROJECT_WARMUP=0 (hearsay-tools/cezarion#1025): every cockpit here shares HSQ_HOME, so
     // `repo` is registered for the `other` cockpit too. Warm-up claims each project it builds for
     // the process lifetime and skips only projects a LIVE cockpit owns; a warm-up that reached
     // `repo` after the first cockpit died took its lock, and both restarted contenders refused in
@@ -36,7 +36,7 @@ test('cockpit ownership rejects live duplicates, recovers after death, and isola
     // https://github.com/hearsay-tools/cezarion/issues/2048#issuecomment-6479171131
     const child = spawn(process.execPath, ['--single-threaded', '--import', 'tsx', cli, '--repo', directory, '--port', '0', '--no-open'], {
       cwd: packageRoot,
-      env: { ...process.env, CEZ_HOME: join(root, 'home'), CEZ_DRY_RUN: '1', CEZ_AUTONAME: '0', CEZ_REMOTE: '0', CEZ_PROJECT_WARMUP: '0' },
+      env: { ...process.env, HSQ_HOME: join(root, 'home'), HSQ_DRY_RUN: '1', HSQ_AUTONAME: '0', HSQ_REMOTE: '0', HSQ_PROJECT_WARMUP: '0' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     children.push(child);

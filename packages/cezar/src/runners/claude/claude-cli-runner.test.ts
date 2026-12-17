@@ -116,7 +116,7 @@ describe('buildClaudeArgs approval gate', () => {
   });
 
   it('enables Claude approval prompts only when explicitly requested', () => {
-    const args = buildClaudeArgs(spec, { CEZ_APPROVAL_GATE: '1' });
+    const args = buildClaudeArgs(spec, { HSQ_APPROVAL_GATE: '1' });
     const idx = args.indexOf('--permission-mode');
     expect(args[idx + 1]).toBe('acceptEdits');
   });
@@ -145,8 +145,8 @@ describe('buildClaudeArgs governed native messaging', () => {
   describe.each([false, true])('resume=%s', resume => {
     describe.each(['dontAsk', 'acceptEdits', 'bypass'])('permission mode=%s', mode => {
       it.each(TOOL_GRANT_CASES)('sends the ordinary argv for $id under delegation', entry => {
-        const ordinary = buildClaudeArgs({ ...spec, resume, toolGrant: entry.grant('claude') }, { CEZ_CLAUDE_PERMISSION_MODE: mode });
-        const governed = buildClaudeArgs({ ...spec, resume, toolGrant: entry.grant('claude'), restrictCrossSessionMessaging: true }, { CEZ_CLAUDE_PERMISSION_MODE: mode });
+        const ordinary = buildClaudeArgs({ ...spec, resume, toolGrant: entry.grant('claude') }, { HSQ_CLAUDE_PERMISSION_MODE: mode });
+        const governed = buildClaudeArgs({ ...spec, resume, toolGrant: entry.grant('claude'), restrictCrossSessionMessaging: true }, { HSQ_CLAUDE_PERMISSION_MODE: mode });
         expect(governed).toEqual(ordinary);
       });
     });
@@ -180,7 +180,7 @@ describe('buildClaudeArgs empty tool list', () => {
   const toolFlags = (args: string[]) => args.flatMap((arg, i) => (arg === '--tools' || arg === '--allowedTools' ? [arg, args[i + 1]] : []));
 
   it.each(['dontAsk', 'acceptEdits', 'bypass'])('removes every built-in tool in permission mode %s', mode => {
-    expect(toolFlags(buildClaudeArgs(empty, { CEZ_CLAUDE_PERMISSION_MODE: mode }))).toEqual(['--tools', '']);
+    expect(toolFlags(buildClaudeArgs(empty, { HSQ_CLAUDE_PERMISSION_MODE: mode }))).toEqual(['--tools', '']);
   });
 
   it('pre-approves the Squawk tools', () => {
@@ -198,25 +198,25 @@ describe('buildClaudeArgs permission mode', () => {
   const spec = { userPrompt: 'do it', cwd: '/tmp', toolGrant: UNSET_TOOL_GRANT };
 
   it('selects bypass with --dangerously-skip-permissions and no --permission-mode', () => {
-    const args = buildClaudeArgs(spec, { CEZ_CLAUDE_PERMISSION_MODE: 'bypass' });
+    const args = buildClaudeArgs(spec, { HSQ_CLAUDE_PERMISSION_MODE: 'bypass' });
     expect(args).toContain('--dangerously-skip-permissions');
     expect(args).not.toContain('--permission-mode');
   });
 
-  it('honours an explicit mode over CEZ_APPROVAL_GATE', () => {
+  it('honours an explicit mode over HSQ_APPROVAL_GATE', () => {
     const args = buildClaudeArgs(spec, {
-      CEZ_CLAUDE_PERMISSION_MODE: 'dontAsk',
-      CEZ_APPROVAL_GATE: '1',
+      HSQ_CLAUDE_PERMISSION_MODE: 'dontAsk',
+      HSQ_APPROVAL_GATE: '1',
     });
     const idx = args.indexOf('--permission-mode');
     expect(args[idx + 1]).toBe('dontAsk');
     expect(args).not.toContain('--dangerously-skip-permissions');
   });
 
-  it('passes --setting-sources when CEZ_CLAUDE_SETTING_SOURCES is set', () => {
+  it('passes --setting-sources when HSQ_CLAUDE_SETTING_SOURCES is set', () => {
     const args = buildClaudeArgs(spec, {
-      CEZ_CLAUDE_PERMISSION_MODE: 'bypass',
-      CEZ_CLAUDE_SETTING_SOURCES: 'user,project,local',
+      HSQ_CLAUDE_PERMISSION_MODE: 'bypass',
+      HSQ_CLAUDE_SETTING_SOURCES: 'user,project,local',
     });
     expect(args).toContain('--dangerously-skip-permissions');
     const idx = args.indexOf('--setting-sources');
@@ -225,29 +225,29 @@ describe('buildClaudeArgs permission mode', () => {
 
   it('omits --setting-sources when the env var is unset or empty', () => {
     expect(buildClaudeArgs(spec, {})).not.toContain('--setting-sources');
-    expect(buildClaudeArgs(spec, { CEZ_CLAUDE_SETTING_SOURCES: '' })).not.toContain(
+    expect(buildClaudeArgs(spec, { HSQ_CLAUDE_SETTING_SOURCES: '' })).not.toContain(
       '--setting-sources',
     );
   });
 
-  it('falls back to dontAsk when CEZ_CLAUDE_PERMISSION_MODE is unknown', () => {
-    const args = buildClaudeArgs(spec, { CEZ_CLAUDE_PERMISSION_MODE: 'manual' });
+  it('falls back to dontAsk when HSQ_CLAUDE_PERMISSION_MODE is unknown', () => {
+    const args = buildClaudeArgs(spec, { HSQ_CLAUDE_PERMISSION_MODE: 'manual' });
     const idx = args.indexOf('--permission-mode');
     expect(args[idx + 1]).toBe('dontAsk');
     expect(args).not.toContain('--dangerously-skip-permissions');
   });
 
-  it('keeps CEZ_APPROVAL_GATE when CEZ_CLAUDE_PERMISSION_MODE is unknown', () => {
+  it('keeps HSQ_APPROVAL_GATE when HSQ_CLAUDE_PERMISSION_MODE is unknown', () => {
     const args = buildClaudeArgs(spec, {
-      CEZ_CLAUDE_PERMISSION_MODE: 'manual',
-      CEZ_APPROVAL_GATE: '1',
+      HSQ_CLAUDE_PERMISSION_MODE: 'manual',
+      HSQ_APPROVAL_GATE: '1',
     });
     const idx = args.indexOf('--permission-mode');
     expect(args[idx + 1]).toBe('acceptEdits');
   });
 
-  it('selects acceptEdits without CEZ_APPROVAL_GATE', () => {
-    const args = buildClaudeArgs(spec, { CEZ_CLAUDE_PERMISSION_MODE: 'acceptEdits' });
+  it('selects acceptEdits without HSQ_APPROVAL_GATE', () => {
+    const args = buildClaudeArgs(spec, { HSQ_CLAUDE_PERMISSION_MODE: 'acceptEdits' });
     const idx = args.indexOf('--permission-mode');
     expect(args[idx + 1]).toBe('acceptEdits');
   });
@@ -494,8 +494,8 @@ describe('ClaudeCliRunner token usage', () => {
           userPrompt: 'fix the login redirect',
           cwd,
           env: {
-            CEZ_HANDOFF_FILE: '',
-            CEZ_MOCK_ARGS_FILE: '',
+            HSQ_HANDOFF_FILE: '',
+            HSQ_MOCK_ARGS_FILE: '',
           },
           sessionId: '5f701b42-382a-4a6e-b831-0ab9e56eff58',
         },
@@ -525,7 +525,7 @@ it('steers non-human input behind a queued human turn', async () => {
   const release = join(gate, 'release');
   try {
     await driveSeam('claude', 'hold', {
-      spec: { env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: '', CEZ_MOCK_RELEASE_FILE: release } },
+      spec: { env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '', HSQ_MOCK_RELEASE_FILE: release } },
       whileOpen: async (session, { v1 }) => {
         try {
           // Hold the queued human turn on `release` so it cannot end before waitFor observes the first turn-end.
@@ -739,7 +739,7 @@ describe('Claude auto-end with a prompt turn still pending (#146)', () => {
       { toolGrant: UNSET_TOOL_GRANT,
         userPrompt: 'mock:hold opening',
         cwd,
-        env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: '', },
+        env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '', },
         sessionId: '5f701b42-382a-4a6e-b831-0ab9e56eff58',
       },
       (event) => {
@@ -781,7 +781,7 @@ describe('agent input steering (#505)', () => {
   const start = (opts: Parameters<ClaudeCliRunner['startSession']>[2] = {}) => {
     const log = agentEventLog();
     const session = new ClaudeCliRunner({ bin: mockBin, timeoutMs: 0 }).startSession(
-      { toolGrant: UNSET_TOOL_GRANT, userPrompt: 'mock:steer-tool', cwd: process.cwd(), sessionId: '0e5f1a7c-1c3e-4d2a-9b64-2f7a5c8d1e90', env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_NOTES: '0' } },
+      { toolGrant: UNSET_TOOL_GRANT, userPrompt: 'mock:steer-tool', cwd: process.cwd(), sessionId: '0e5f1a7c-1c3e-4d2a-9b64-2f7a5c8d1e90', env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_NOTES: '0' } },
       log.push, opts);
     void session.result.catch(() => undefined).finally(log.settle);
     const { events } = log;
@@ -845,7 +845,7 @@ describe('agent input written after the last model call (#505)', () => {
   it('reports a line the CLI ran as its next queued turn as consumed then', async () => {
     const log = agentEventLog(); const { events } = log; const consumed: string[][] = []; const ui: UiEvent[] = [];
     const session = new ClaudeCliRunner({ bin: mockBin, timeoutMs: 0 }).startSession(
-      { toolGrant: UNSET_TOOL_GRANT, userPrompt: 'mock:hold', cwd: process.cwd(), sessionId: '0e5f1a7c-1c3e-4d2a-9b64-2f7a5c8d1e90', env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_NOTES: '0' } },
+      { toolGrant: UNSET_TOOL_GRANT, userPrompt: 'mock:hold', cwd: process.cwd(), sessionId: '0e5f1a7c-1c3e-4d2a-9b64-2f7a5c8d1e90', env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_NOTES: '0' } },
       log.push, { onAgentInputConsumed: ids => consumed.push([...ids]), onUiEvent: event => ui.push(event) });
     void session.result.catch(() => undefined).finally(log.settle);
     // The mock answers each stdin line as its own queued turn outside mock:steer-tool.
@@ -987,7 +987,7 @@ describe('Claude failed result (#505 review)', () => {
   it('never marks a line read by an error result', async () => {
     const log = agentEventLog(); const { events } = log; const consumed: string[][] = [];
     const session = new ClaudeCliRunner({ bin: mockBin, timeoutMs: 0 }).startSession(
-      { toolGrant: UNSET_TOOL_GRANT, userPrompt: 'inspect the working tree', cwd: process.cwd(), sessionId: '0e5f1a7c-1c3e-4d2a-9b64-2f7a5c8d1e90', env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_NOTES: '0', CEZ_MOCK_CLAUDE_NO_REPLAY: '1' } },
+      { toolGrant: UNSET_TOOL_GRANT, userPrompt: 'inspect the working tree', cwd: process.cwd(), sessionId: '0e5f1a7c-1c3e-4d2a-9b64-2f7a5c8d1e90', env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_NOTES: '0', HSQ_MOCK_CLAUDE_NO_REPLAY: '1' } },
       log.push, { onAgentInputConsumed: ids => consumed.push([...ids]) });
     void session.result.catch(() => undefined).finally(log.settle);
     await log.until(() => events.some(e => e.type === 'turn-end'), 'the opening turn end');
@@ -1045,7 +1045,7 @@ describe('Claude queued-turn announcement with a synchronous follow-up (#505 loc
     const ends = () => log.events.filter(e => e.type === 'turn-end').length;
     let session!: ReturnType<ClaudeCliRunner['startSession']>;
     session = new ClaudeCliRunner({ bin: mockBin, timeoutMs: 0 }).startSession(
-      { toolGrant: UNSET_TOOL_GRANT, userPrompt: 'inspect the working tree', cwd: process.cwd(), sessionId: '0e5f1a7c-1c3e-4d2a-9b64-2f7a5c8d1e90', env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_NOTES: '0' } },
+      { toolGrant: UNSET_TOOL_GRANT, userPrompt: 'inspect the working tree', cwd: process.cwd(), sessionId: '0e5f1a7c-1c3e-4d2a-9b64-2f7a5c8d1e90', env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_NOTES: '0' } },
       event => { log.push(event); if (event.type === 'turn-end' && ends() === 1) session.sendMessage([{ type: 'text', text: 'mock:agent-echo nudge' }]); },
       { onUiEvent: event => ui.push(event) });
     void session.result.catch(() => undefined).finally(log.settle);

@@ -70,7 +70,7 @@ export interface CodexRunnerOptions {
  * agent inherits managed permissions; confirmed unmanaged sessions keep Squawk's
  * full-access default. Approval policy always belongs to the app-server.
  * Codex has no per-tool allowlist, so
- * `spec.toolGrant` is ignored. `CEZ_CODEX_NETWORK=0` requires a confirmed
+ * `spec.toolGrant` is ignored. `HSQ_CODEX_NETWORK=0` requires a confirmed
  * network restriction without replacing managed filesystem rules.
  */
 export class CodexAppServerRunner implements AgentRunner {
@@ -643,7 +643,7 @@ class CodexSession implements AgentSession {
     // Named managed profiles may ignore legacy sandbox settings. Do not silently
     // run with network enabled, or replace their filesystem rules to disable it.
     if (restrictNetwork && !codexNetworkIsRestricted(threadResponse)) {
-      throw new Error('CEZ_CODEX_NETWORK=0 requires a network-restricted Codex permission policy; the thread did not confirm one');
+      throw new Error('HSQ_CODEX_NETWORK=0 requires a network-restricted Codex permission policy; the thread did not confirm one');
     }
     if (this.threadId) {
       this.emit({ type: 'session', sessionId: this.threadId, resumed });

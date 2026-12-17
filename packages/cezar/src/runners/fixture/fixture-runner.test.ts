@@ -49,8 +49,8 @@ describe('a task on the fixture runner', () => {
 
   it('runs to the review gate', async () => {
     vi.stubEnv(FIXTURE_BIN_ENV, harnessAdapter(fixtureRunner).mockBin);
-    vi.stubEnv('CEZ_REVIEW_GATE', '1');
-    vi.stubEnv('CEZ_DRY_RUN', '');
+    vi.stubEnv('HSQ_REVIEW_GATE', '1');
+    vi.stubEnv('HSQ_DRY_RUN', '');
     const record = f.manager.startRun(f.SINGLE_STEP, { task: 'inspect the working tree', runner: 'fixture', worktree: true });
     f.currentId = record.id;
     await waitForProduct(f.manager, f.store, () => f.store.getRun(record.id)?.status === RUN_STATUS.waiting);

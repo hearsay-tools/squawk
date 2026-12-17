@@ -30,7 +30,7 @@ const UNMAPPED = 'The fixture mock reads JSON prompt lines and nothing else';
 export const FIXTURE_SPEC_SUPPORT: AgentRunSpecSupport = {
   ...SQUAWK_SIDE_SPEC_SUPPORT,
   systemPrompt: { honored: true, via: '--append-system-prompt' },
-  squawkTools: { honored: true, via: 'direct Squawk tool IPC over CEZ_TOOL_SOCKET' },
+  squawkTools: { honored: true, via: 'direct Squawk tool IPC over HSQ_TOOL_SOCKET' },
   userPrompt: { honored: true, via: 'stdin line {"type":"prompt","text":...}' },
   skill: { honored: false, reason: UNMAPPED },
   resumeFallbackSkill: { honored: false, reason: UNMAPPED },

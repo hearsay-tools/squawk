@@ -37,7 +37,7 @@ export function resolveOmpExecutable(bin?: string): string {
  * cut, never refused.
  */
 export async function discoverOmpModels(options: OmpModelDiscoveryOptions): Promise<ModelOption[]> {
-  // `OmpRunner` swaps in the bundled mock under CEZ_DRY_RUN=1. Without an explicit binary, skip
+  // `OmpRunner` swaps in the bundled mock under HSQ_DRY_RUN=1. Without an explicit binary, skip
   // the host probe so an offline dry-run cockpit never shells out to a real `omp`.
   if (options.bin === undefined && productEnv('OMP_BIN') === undefined && productEnv('DRY_RUN') === '1') {
     return [];

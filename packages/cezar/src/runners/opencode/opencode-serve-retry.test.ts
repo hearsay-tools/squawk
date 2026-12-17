@@ -61,7 +61,7 @@ function startAgainstMock(failStarts: number, timeoutMs = 0) {
       userPrompt: 'inspect the working tree',
       cwd: dir,
       timeoutMs,
-      env: { CEZ_MOCK_OPENCODE_SERVE_FAIL_STARTS: String(failStarts), CEZ_MOCK_OPENCODE_SERVE_FAIL_FILE: counter },
+      env: { HSQ_MOCK_OPENCODE_SERVE_FAIL_STARTS: String(failStarts), HSQ_MOCK_OPENCODE_SERVE_FAIL_FILE: counter },
     },
     event => events.push(event),
     { onPidChange: pid => pids.push(pid) },

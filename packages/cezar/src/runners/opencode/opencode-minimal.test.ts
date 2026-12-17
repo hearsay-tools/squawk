@@ -19,7 +19,7 @@ async function recordedWire(minimal: boolean): Promise<Array<Record<string, unkn
   const dir = mkdtempSync(join(tmpdir(), 'cez-opencode-minimal-')); directories.push(dir);
   const record = join(dir, 'wire.ndjson');
   await driveSeam('opencode', 'baseline', {
-    spec: { minimal, env: { CEZ_MOCK_ARGS_FILE: record } },
+    spec: { minimal, env: { HSQ_MOCK_ARGS_FILE: record } },
     sessionOptions: { autoEndAfterFirstTurn: true },
     whileOpen: async session => { await session.result; },
   });
@@ -48,7 +48,7 @@ describe('OpenCode minimal session on the wire', () => {
     const record = join(dir, 'wire.ndjson');
     seedMockSession('opencode', record);
     await driveSeam('opencode', 'baseline', {
-      spec: { minimal: true, resume: true, sessionId: PINNED_SESSION_ID, env: { CEZ_MOCK_ARGS_FILE: record } },
+      spec: { minimal: true, resume: true, sessionId: PINNED_SESSION_ID, env: { HSQ_MOCK_ARGS_FILE: record } },
       sessionOptions: { autoEndAfterFirstTurn: true },
       whileOpen: async session => { await session.result; },
     });

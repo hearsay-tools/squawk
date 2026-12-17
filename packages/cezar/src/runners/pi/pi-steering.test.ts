@@ -25,7 +25,7 @@ const start = (prompt: string, opts: SessionOptions = {}, extraEnv: Record<strin
   const stdinLog = join(dir, 'stdin.ndjson');
   const events: AgentEvent[] = [];
   const session = new PiRunner({ bin: mockBin, timeoutMs: 0 }).startSession(
-    { toolGrant: UNSET_TOOL_GRANT, userPrompt: prompt, cwd: dir, env: { CEZ_MOCK_STDIN_FILE: stdinLog, ...extraEnv } }, event => events.push(event), opts);
+    { toolGrant: UNSET_TOOL_GRANT, userPrompt: prompt, cwd: dir, env: { HSQ_MOCK_STDIN_FILE: stdinLog, ...extraEnv } }, event => events.push(event), opts);
   const stdin = () => readFileSync(stdinLog, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line) as Record<string, unknown>);
   const prompts = () => stdin().filter(row => typeof row.userText === 'string') as Array<{ userText: string; streamingBehavior?: string }>;
   return { session, events, prompts, stdin };
@@ -101,7 +101,7 @@ describe('pi agent input steering (#505)', () => {
     const consumed: string[][] = [];
     const dir = mkdtempSync(join(tmpdir(), 'cez-pi-steer-fail-')); dirs.push(dir);
     const events: AgentEvent[] = [];
-    const session = new PiRunner({ bin: mockBin, timeoutMs: 0 }).startSession({ toolGrant: UNSET_TOOL_GRANT, userPrompt: 'inspect the working tree', cwd: dir, env: { CEZ_MOCK_PI_NO_USER_START: '1' } },
+    const session = new PiRunner({ bin: mockBin, timeoutMs: 0 }).startSession({ toolGrant: UNSET_TOOL_GRANT, userPrompt: 'inspect the working tree', cwd: dir, env: { HSQ_MOCK_PI_NO_USER_START: '1' } },
       event => events.push(event), { onAgentInputConsumed: ids => consumed.push([...ids]) });
     await waitUntil(() => events.some(e => e.type === 'turn-end'));
     await session.sendAgentMessage([{ type: 'text', text: 'mock:provider-error guidance' }], ['in-failed']);
@@ -156,7 +156,7 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
 
   it('sends set_steering_mode all at session start so a burst shares the next step (#551)', async () => {
     const consumed: string[][] = [];
-    const { session, events, stdin } = start('mock:steer-tool', { onAgentInputConsumed: ids => consumed.push([...ids]) }, { CEZ_MOCK_STEER_MS: '2000' });
+    const { session, events, stdin } = start('mock:steer-tool', { onAgentInputConsumed: ids => consumed.push([...ids]) }, { HSQ_MOCK_STEER_MS: '2000' });
     await waitUntil(() => events.some(e => e.type === 'tool-call'));
     await session.sendAgentMessage([{ type: 'text', text: 'burst-one' }], ['b1']);
     await session.sendAgentMessage([{ type: 'text', text: 'burst-two' }], ['b2']);

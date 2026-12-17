@@ -27,7 +27,7 @@ it.each(['human', 'agent'] as const)('correlates a pi expanded mid-turn %s trigg
   let consumedAtReply: string[] = [];
   try {
     const obs = await driveSeam('pi', 'steer-tool', {
-      spec: { env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_STEER_GATE: gate, CEZ_MOCK_STDIN_FILE: stdin } },
+      spec: { env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_STEER_GATE: gate, HSQ_MOCK_STDIN_FILE: stdin } },
       sessionOptions: { onAgentInputConsumed: ids => consumed.push(...ids) },
       onEvent: entry => {
         if ('v1' in entry && entry.v1.type === 'text' && entry.v1.text.includes('TRIGGER-FIXTURE')) {
@@ -66,14 +66,14 @@ it('omits resumeFallbackContextPrefix on a resumed pi session and injects it whe
   const contextPrefix = '<cezar-context id="handoff">\n# Handoff\n</cezar-context>\n\n<cezar-context id="vision">\nPI-FALLBACK\n</cezar-context>\n\n---\n\n';
   try {
     const first = await driveSeam('pi', 'baseline', {
-      spec: { cwd: dir, userPrompt: 'start task', env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile } },
+      spec: { cwd: dir, userPrompt: 'start task', env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile } },
     });
     for (const file of [argsFile, stdinFile]) writeFileSync(file, '');
     const resumed = await driveSeam('pi', 'baseline', {
       spec: {
         cwd: dir, userPrompt: 'keep going', resume: true, sessionId: first.result.sessionId,
         resumeFallbackContextPrefix: contextPrefix,
-        env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile },
+        env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile },
       },
     });
     expect(resumed.v1.filter(event => event.type === 'session')).toEqual([{ type: 'session', sessionId: first.result.sessionId, resumed: true }]);
@@ -86,7 +86,7 @@ it('omits resumeFallbackContextPrefix on a resumed pi session and injects it whe
       spec: {
         cwd: dir, userPrompt: 'keep going', resume: true, sessionId: join(dir, 'empty-session.jsonl'),
         resumeFallbackContextPrefix: contextPrefix,
-        env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile },
+        env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile },
       },
     });
     expect(fallback.v1.filter(event => event.type === 'session')).toEqual([{ type: 'session', sessionId: fallback.result.sessionId, resumed: false }]);
@@ -100,7 +100,7 @@ it('omits resumeFallbackContextPrefix on a resumed pi session and injects it whe
       spec: {
         cwd: dir, userPrompt: 'continue opening', resume: true, sessionId: first.result.sessionId,
         resumeFallbackContextPrefix: contextPrefix,
-        env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile },
+        env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile },
       },
       whileOpen: async (session, { v1 }) => {
         expect(session.sendMessage([{ type: 'text', text: 'immediate human follow-up' }])).toBe(true);

@@ -7,9 +7,9 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 
 // hearsay-tools/cezarion#3097: the built CLI starts its supervisor from `dist`, without tsx.
-test('the packaged cez job start outlives its starter and records the exit code', { skip: process.platform === 'win32' }, async () => {
+test('the packaged hsq job start outlives its starter and records the exit code', { skip: process.platform === 'win32' }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'cez-job-package-'));
-  const cli = resolve('dist/index.js');
+  const cli = resolve('dist/hsq.js');
   const call = (...args: string[]) => JSON.parse(execFileSync(process.execPath, [cli, 'job', ...args], { encoding: 'utf8', env: { ...process.env, TMPDIR: dir } }));
   let pid: number | undefined;
   try {
