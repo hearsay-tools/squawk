@@ -162,7 +162,19 @@ export function radarApi(project: string, options: RadarFixtureOptions) {
       squawkCode: '0801.1',
       title: 'Owned helper worker',
       titleSummary: 'Owned helper worker',
-      delegation: { role: 'worker', parentRunId: records[0].id, workspace: 'owned', createdAt: ago(10) },
+      delegation: {
+        role: 'worker',
+        parentRunId: records[0].id,
+        permissions: [],
+        workspace: {
+          ownerRunId: records[0].id,
+          resourceId: 'ws-1',
+          kind: 'shared',
+          path: '/tmp/fixture',
+          hostRunId: records[0].id,
+          baselineSha: '0000000000000000000000000000000000000000',
+        },
+      },
     }))
   }
   if (options.includeQueued) {

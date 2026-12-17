@@ -238,7 +238,7 @@ describe('Clear skies radar', () => {
       runningTask(1, { squawkCode: '0814', title: 'Fix auth timeout' }),
       runningTask(2, { id: 'abcdef123456', squawkCode: undefined, title: 'Legacy run without code' }),
       runningTask(3, { squawkCode: '0815', archived: true, title: 'Archived running' }),
-      runningTask(4, { squawkCode: '0816', delegation: { role: 'worker' }, title: 'Owned worker' }),
+      runningTask(4, { squawkCode: '0816', delegation: { role: 'worker', parentRunId: 'run-1' }, title: 'Owned worker' }),
       makeHostRunSummary('queued-1', { squawkCode: '0817', status: RUN_STATUS.queued, title: 'Queued task' }),
       makeHostRunSummary('done-1', { squawkCode: '0818', status: RUN_STATUS.done, title: 'Done task' }),
       makeHostRunSummary('cancelled-1', { squawkCode: '0819', status: RUN_STATUS.cancelled, title: 'Cancelled task' }),

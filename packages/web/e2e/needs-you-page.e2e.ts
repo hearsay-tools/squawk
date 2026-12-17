@@ -133,10 +133,7 @@ it('shows the centered 160px radar, enforces caps, updates live without reload, 
   browser.waitForFunction(`document.querySelector('[data-slot="clear-skies-radar"]') !== null`)
   browser.evaluate(`window.__noReloadToken = 'alive'`)
 
-  const metrics = browser.evaluate<{
-    dialW: number; dialH: number; ariaHidden: string | null; dotCount: number;
-    headingCentered: boolean; sweepAnimation: string; text: string; firstAriaLabel: string | null;
-  }>(`(() => {
+  const metrics = browser.evaluate(`(() => {
     const dial = document.querySelector('[data-slot="clear-skies-radar-dial"]');
     const dialRect = dial.getBoundingClientRect();
     const pageRect = document.querySelector('${page}').getBoundingClientRect();
@@ -155,7 +152,10 @@ it('shows the centered 160px radar, enforces caps, updates live without reload, 
       text: document.querySelector('[data-slot="clear-skies-empty"]').innerText,
       firstAriaLabel: dots[0]?.getAttribute('aria-label') ?? null,
     };
-  })()`)
+  })()`) as {
+    dialW: number; dialH: number; ariaHidden: string | null; dotCount: number;
+    headingCentered: boolean; sweepAnimation: string; text: string; firstAriaLabel: string | null;
+  }
 
   expect(Math.abs(metrics.dialW - 160)).toBeLessThanOrEqual(1)
   expect(Math.abs(metrics.dialH - 160)).toBeLessThanOrEqual(1)
@@ -174,7 +174,7 @@ it('shows the centered 160px radar, enforces caps, updates live without reload, 
     const { sessionId } = await request('Target.attachToTarget', { targetId: target.targetId, flatten: true })
     try {
       await request('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, sessionId)
-      const reducedAnim = browser.evaluate<string>(`getComputedStyle(document.querySelector('[data-slot="clear-skies-radar-sweep"]')).animationName`)
+      const reducedAnim = browser.evaluate(`getComputedStyle(document.querySelector('[data-slot="clear-skies-radar-sweep"]')).animationName`) as string
       expect(reducedAnim).toBe('none')
     } finally {
       await request('Emulation.setEmulatedMedia', { features: [] }, sessionId)
@@ -223,9 +223,7 @@ it.each([[1440, 1000], [360, 640]] as const)('plots 16 non-overlapping radar dot
   for (const theme of ['dark', 'light'] as const) {
     browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
     settleVisual(browser, page, { theme, idle: true })
-    const layout = browser.evaluate<{
-      count: number; overlaps: Array<[number, number]>; clipped: boolean; overflow: boolean;
-    }>(`(() => {
+    const layout = browser.evaluate(`(() => {
       const labels = Array.from(document.querySelectorAll('[data-slot="clear-skies-dot-label"]')).map(el => el.getBoundingClientRect());
       const overlaps = [];
       for (let i = 0; i < labels.length; i += 1) {
@@ -239,7 +237,7 @@ it.each([[1440, 1000], [360, 640]] as const)('plots 16 non-overlapping radar dot
         || (empty ? empty.scrollWidth > empty.clientWidth + 1 : true);
       const overflow = document.documentElement.scrollWidth > window.innerWidth + 1;
       return { count: labels.length, overlaps, clipped, overflow };
-    })()`)
+    })()`) as { count: number; overlaps: Array<[number, number]>; clipped: boolean; overflow: boolean }
     expect(layout).toEqual({ count: 16, overlaps: [], clipped: false, overflow: false })
     browser.screenshot(resolve(artifacts, `radar-16-${width}x${height}-${theme}.png`))
   }
