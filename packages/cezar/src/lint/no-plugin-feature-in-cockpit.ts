@@ -304,16 +304,25 @@ function checkImportSpecifiers(node: EsNode, report: Report, fromBarrel: boolean
   }
 }
 
-function checkCapabilitiesPattern(pattern: EsNode | undefined, report: Report): void {
+function checkObjectPatternKeys(
+  pattern: EsNode | undefined,
+  matches: (key: string) => boolean,
+  describe: (key: string) => string,
+  report: Report,
+): void {
   if (pattern?.type !== 'ObjectPattern') return;
   for (const prop of children(pattern, 'properties')) {
     if (prop.type !== 'Property') continue;
     const key = propKey(prop);
-    if (key && BLOCKED_CAPABILITIES.has(key)) {
-      report(prop, `Cockpit source must not destructure \`capabilities.${key}\`. ${REASON}`);
-    }
+    if (key && matches(key)) report(prop, `${describe(key)} ${REASON}`);
   }
 }
+
+const checkCapabilitiesPattern = (pattern: EsNode | undefined, report: Report): void =>
+  checkObjectPatternKeys(pattern, key => BLOCKED_CAPABILITIES.has(key), key => `Cockpit source must not destructure \`capabilities.${key}\`.`, report);
+
+const checkBarrelPattern = (pattern: EsNode | undefined, namespace: string, report: Report): void =>
+  checkObjectPatternKeys(pattern, key => isBlockedImportName(key, true), key => `Cockpit source must not import \`${key}\` via barrel namespace \`${namespace}\`.`, report);
 
 function isImportSourceLiteral(outer: EsNode): boolean {
   const parent = outer.parent;
@@ -443,17 +452,6 @@ function isDuplicateIdentifier(node: EsNode, name: string, file: string): boolea
 
 function tsIndexedString(node: EsNode | undefined): string | undefined {
   return node?.type === 'TSLiteralType' ? stringOf(child(node, 'literal')) : undefined;
-}
-
-function checkBarrelPattern(pattern: EsNode | undefined, namespace: string, report: Report): void {
-  if (pattern?.type !== 'ObjectPattern') return;
-  for (const prop of children(pattern, 'properties')) {
-    if (prop.type !== 'Property') continue;
-    const key = propKey(prop);
-    if (key && isBlockedImportName(key, true)) {
-      report(prop, `Cockpit source must not import \`${key}\` via barrel namespace \`${namespace}\`. ${REASON}`);
-    }
-  }
 }
 
 function barrelNamespaceOf(node: EsNode | undefined, isBarrelNamespace: AliasPredicate): string | undefined {
