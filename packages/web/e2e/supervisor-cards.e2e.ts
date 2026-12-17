@@ -107,6 +107,7 @@ function cardRuns(f: FixtureIds, age: number, askSeq: number): (Partial<RunRecor
   return [
     mkRun(f.run.barrier, 'Release cutover checklist', {
       createdAt: ts(-500 - age),
+      finishedAt: ts(-120 - age),
       cards: [
         mkCard(f.card.blk1, f.run.barrier, { blocking: true, title: 'Approve database migration plan' }),
         mkCard(f.card.blk2, f.run.barrier, { blocking: true, title: 'Confirm rollback window' }),
@@ -124,6 +125,7 @@ function cardRuns(f: FixtureIds, age: number, askSeq: number): (Partial<RunRecor
     mkRun(f.run.review, 'Audit webhook retry headers', { status: RUN_STATUS.review, createdAt: ts(-400 - age) }),
     mkRun(f.run.opOnly, 'Provision staging queue', {
       createdAt: ts(-300 - age),
+      finishedAt: ts(-90 - age),
       cards: [mkCard(f.card.opOnly, f.run.opOnly, {
         kind: 'start_task', authority: 'operator', title: 'Launch queue worker',
         context: 'The staging queue is provisioned. **Start** to launch a new top-level worker task that bootstraps the queue worker, verifies its health checks, and reports the first processed message back to this thread.',
@@ -132,6 +134,7 @@ function cardRuns(f: FixtureIds, age: number, askSeq: number): (Partial<RunRecor
     }),
     mkRun(f.run.manualDone, 'Publish release notes', {
       createdAt: ts(-200 - age),
+      finishedAt: ts(-80 - age),
       cards: [
         mkCard(f.card.doneAlways, f.run.manualDone, { notify: 'always', title: 'Confirm release notes published', payload: { url: 'https://example.com/releases', linkLabel: 'Release notes' } }),
         mkCard(f.card.doneDismiss, f.run.manualDone, { notify: 'while-open', title: 'Archive old release draft' }),
@@ -139,6 +142,7 @@ function cardRuns(f: FixtureIds, age: number, askSeq: number): (Partial<RunRecor
     }),
     mkRun(f.run.activityCard, 'Verify billing alerts', {
       createdAt: ts(-100 - age),
+      finishedAt: ts(-50 - age),
       cards: [mkCard(f.card.actCard, f.run.activityCard, { notify: 'while-open', title: 'Confirm billing alert routing' })],
     }),
     mkRun(f.run.questionStack, 'Cutover decision and checks', {
@@ -269,7 +273,18 @@ beforeAll(async () => {
   // Keep 6 `shown` runs (using `askQuestion` as the tier-1 question run) so all 6 stay inside
   // the sidebar's 10-row Needs you cut alongside the older `live` runs.
   const shownRuns = cardRuns(shown, 0, shownAskSeq).filter(run => run.id !== shown.run.questionStack)
-  const liveRuns = cardRuns(live, LIVE_AGE_SEC, liveAskSeq).filter(run => run.id !== live.run.review)
+  // Keep `shown.run.activityCard` completed for the honest done-dot assertion, while `live.run.activityCard`
+  // waits on a timer so it stays on Working and verifies the non-blocking action link in both scopes.
+  const liveRuns = cardRuns(live, LIVE_AGE_SEC, liveAskSeq)
+    .filter(run => run.id !== live.run.review)
+    .map(run => run.id === live.run.activityCard
+      ? {
+          ...run,
+          status: RUN_STATUS.waiting,
+          finishedAt: undefined,
+          waits: [{ id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: ts(-100 - LIVE_AGE_SEC), phase: WAIT_PHASE.open, turnId: 'turn-1', seconds: 3600, deadline: ts(3600) }],
+        }
+      : run)
   seedRuns(root, [...shownRuns, ...liveRuns])
 
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'],
@@ -321,7 +336,7 @@ describe('Supervisor Cards S1b', () => {
 
     expect(order.tone).toBe('pending')
     expect(order.sidebarIds).toEqual([shown.run.askQuestion, shown.run.barrier, shown.run.review, shown.run.opOnly, shown.run.activityCard, shown.run.manualDone])
-    expect(order.pageIds).toEqual([shown.run.barrier, shown.run.askQuestion, shown.run.review, shown.run.opOnly, shown.run.activityCard, shown.run.manualDone])
+    expect(order.pageIds).toEqual([shown.run.barrier, shown.run.askQuestion, shown.run.review, shown.run.opOnly, shown.run.manualDone, shown.run.activityCard])
     expect(order.sidebarBadges).toBe(5)
     expect(order.doneDotCount).toBe(4)
 
