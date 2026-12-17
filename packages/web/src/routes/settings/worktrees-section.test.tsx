@@ -61,6 +61,7 @@ function serve(config: Partial<ConfigResponse> = {}) {
     worktreeSetupIssue: null,
     worktreeTeardown: null,
     worktreeTeardownIssue: null,
+    configPath: '/host/boot/.ai/squawk/config.json',
     ...config,
   }
   const json = (payload: unknown, status = 200) =>
@@ -73,7 +74,8 @@ function serve(config: Partial<ConfigResponse> = {}) {
       const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined
       requests.push({ method, url, body })
       if (url === '/api/v1/health' && liveHealth !== undefined) return json(liveHealth)
-      if ((url === '/api/v1/config' || url === '/api/v1/p/other/config') && method === 'GET') return json(state)
+      if (url === '/api/v1/config' && method === 'GET') return json(state)
+      if (url === '/api/v1/p/other/config' && method === 'GET') return json({ ...state, configPath: '/host/other project/.ai/cezar/config.json' })
       if (url === '/api/v1/config' && method === 'PUT') {
         if (body?.worktreeRetention !== undefined) {
           state.worktreeRetention = body.worktreeRetention as number
@@ -233,12 +235,12 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
     expect(saveDisabled()).toBe(true)
   })
 
-  it('remote mode names the active host project config, rather than the boot project', async () => {
+  it('remote mode names the config path the active project reads, rather than the boot project', async () => {
     serve()
     renderAt('/p/other/settings/worktrees', { localHandoff: false })
     await waitFor(() => expect(commandsBox()).not.toBeNull())
     const readonly = document.querySelector('[data-slot="worktree-setup-readonly"]')?.textContent
-    expect(readonly).toContain('/host/other project/.ai/squawk/config.json')
+    expect(readonly).toContain('/host/other project/.ai/cezar/config.json')
     expect(readonly).toContain(`on the machine running Squawk`)
     expect(screen.queryByText('/host/boot/.ai/squawk/config.json')).toBeNull()
   })

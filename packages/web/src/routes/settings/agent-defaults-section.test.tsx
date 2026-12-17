@@ -172,6 +172,7 @@ function serve({
     worktreeSetupIssue: null,
     worktreeTeardown: null,
     worktreeTeardownIssue: null,
+    configPath: '/repo/.ai/squawk/config.json',
     ...config,
   }
   const json = (payload: unknown, status = 200) =>

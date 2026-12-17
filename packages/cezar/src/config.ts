@@ -1,4 +1,4 @@
-import { projectPaths, readDataPath, readProjectPath } from './project-paths.ts';
+import { projectConfigFile, projectPaths, readDataPath } from './project-paths.ts';
 import { assertProjectWritable, projectAdmissionRefusal } from './project-fence.ts';
 import type { Home } from './home/home.ts';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
@@ -10,7 +10,7 @@ import { storedRunnerIdSchema } from './core/runner-id-schema.ts';
 import { DEFAULT_RUNNER_ID } from './core/runner-ids.ts';
 
 /**
- * Optional advanced config at `.ai/squawk/config.json`. Zero-config rule:
+ * Optional advanced config at `.ai/squawk/config.json` (`.ai/cezar/config.json` before the project moves). Zero-config rule:
  * a missing file behaves exactly like the default below, an unreadable or
  * invalid file degrades to the default too (never blocks startup); a bad value drops only its
  * own key.
@@ -174,7 +174,7 @@ export async function loadConfig(repoRoot: string, home: Home): Promise<CezConfi
   const machine = (await loadWorkspaceConfig(home.workspaceConfig)).agentDefaults;
   let raw: unknown = {};
   try {
-    raw = JSON.parse(await readFile(readProjectPath(repoRoot, 'config.json'), 'utf8'));
+    raw = JSON.parse(await readFile(projectConfigFile(repoRoot), 'utf8'));
   } catch {
     // A missing file or malformed JSON degrades to the default.
   }
@@ -304,7 +304,7 @@ export function updateConfigFile<T>(
 async function ownWorktreeRetention(repoRoot: string): Promise<number | undefined> {
   let raw: string;
   try {
-    raw = await readFile(readProjectPath(repoRoot, 'config.json'), 'utf8');
+    raw = await readFile(projectConfigFile(repoRoot), 'utf8');
   } catch {
     return undefined; // no file — nothing set
   }

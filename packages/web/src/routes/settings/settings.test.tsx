@@ -80,6 +80,7 @@ const AGENTS_CONFIG = {
   worktreeSetupIssue: null,
   worktreeTeardown: null,
   worktreeTeardownIssue: null,
+  configPath: '/acme-api/.ai/squawk/config.json',
 }
 
 /** Seeds the step-3.2 route gates — boot id (legacy redirect) + registry (known-check) — so a

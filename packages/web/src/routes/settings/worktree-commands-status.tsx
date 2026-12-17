@@ -7,7 +7,7 @@ interface WorktreeCommandsStatusProps {
   copy: WorktreeCommandsCopy
   savedCommandCount: number
   settingsAdmin: boolean | undefined
-  configPath: string | null
+  configPath: string
   issue: string | null
   invalid: string | null
   children: ReactNode
@@ -29,11 +29,7 @@ export function WorktreeCommandsStatus({
       {settingsAdmin === false ? (
         <p data-slot={`${slot}-readonly`} className="text-xs text-foreground">
           Edit <code>{copy.key}.commands</code> in{' '}
-          {configPath === null ? (
-            <>the project’s <code>.ai/squawk/config.json</code></>
-          ) : (
-            <code className="break-all">{configPath}</code>
-          )}{' '}
+          <code className="break-all">{configPath}</code>{' '}
           on the machine running Squawk. {copy.fileEditApplies} No restart is needed. To edit
           here, the host operator runs <code>{REMOTE_SETTINGS_ENABLE_COMMAND}</code>.
         </p>

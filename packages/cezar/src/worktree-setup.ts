@@ -59,7 +59,6 @@ const OUTPUT_CAP = 20_000;
 const AGENT_OUTPUT_CHARS = 4_000;
 /** Commands are shortened to this many characters in notes. */
 const NOTE_COMMAND_CHARS = 120;
-const CONFIG_LABEL = 'worktreeSetup in .ai/squawk/config.json';
 const MISSING_HINT = 'Dependencies or generated files may be missing. Fix the cause or run the setup yourself before tests or builds.';
 
 export interface WorktreeSetupCommandResult {
@@ -181,16 +180,17 @@ function failurePhrase(outcome: Extract<WorktreeSetupOutcome, { status: 'failed'
   return `${command} exited ${outcome.failed.exitCode} after ${formatSetupDuration(outcome.failed.durationMs)}`;
 }
 
-export function worktreeSetupStartNote(commandCount: number): string {
-  return `preparing the worktree — ${commandCount} command${commandCount === 1 ? '' : 's'} from ${CONFIG_LABEL}`;
+/** `configFile`: the project's config path from `projectConfigFile`, relative to the repo root. */
+export function worktreeSetupStartNote(commandCount: number, configFile: string): string {
+  return `preparing the worktree — ${commandCount} command${commandCount === 1 ? '' : 's'} from worktreeSetup in ${configFile}`;
 }
 
-export function worktreeSetupEndNote(outcome: WorktreeSetupOutcome): string {
+export function worktreeSetupEndNote(outcome: WorktreeSetupOutcome, configFile: string): string {
   switch (outcome.status) {
     case 'done': return `worktree setup done in ${formatSetupDuration(outcome.durationMs)}`;
     case 'failed': return `worktree setup failed — ${failurePhrase(outcome)}; starting the agent anyway`;
     case 'stopped': return 'worktree setup stopped';
-    case 'invalid': return `worktree setup skipped — ${CONFIG_LABEL} is invalid (${outcome.issue})`;
+    case 'invalid': return `worktree setup skipped — worktreeSetup in ${configFile} is invalid (${outcome.issue})`;
   }
 }
 
@@ -206,7 +206,7 @@ function fenced(text: string): string {
  * the install a repo's own instructions ask for; on failure it carries what went wrong. A stopped
  * setup has no agent to tell.
  */
-export function worktreeSetupAgentNote(outcome: WorktreeSetupOutcome): string | undefined {
+export function worktreeSetupAgentNote(outcome: WorktreeSetupOutcome, configFile: string): string | undefined {
   switch (outcome.status) {
     case 'done':
       return `Squawk prepared this worktree before your session started: ${outcome.commands.map(quoted).join(', ')} (${formatSetupDuration(outcome.durationMs)}). Dependencies are installed; do not repeat this setup.`;
@@ -217,7 +217,7 @@ export function worktreeSetupAgentNote(outcome: WorktreeSetupOutcome): string | 
       return `Squawk's worktree setup did not complete before your session started: ${failurePhrase(outcome)}.${skipped}\n\nIts last output:\n\n${fenced(outcome.failed.output.slice(-AGENT_OUTPUT_CHARS))}\n\n${MISSING_HINT}`;
     }
     case 'invalid':
-      return `Squawk's worktree setup did not run: ${CONFIG_LABEL} is invalid (${outcome.issue}). ${MISSING_HINT}`;
+      return `Squawk's worktree setup did not run: worktreeSetup in ${configFile} is invalid (${outcome.issue}). ${MISSING_HINT}`;
     case 'stopped':
       return undefined;
   }

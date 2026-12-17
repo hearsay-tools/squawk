@@ -340,6 +340,9 @@ export type WorktreeSetupConfig = z.infer<typeof worktreeSetupConfigSchema>;
 
 /** `GET /api/v1/config` — every Settings → Agent defaults knob in one read. */
 export const configResponseSchema = z.object({
+  /** The absolute path of the `config.json` this project reads: `.ai/squawk/config.json`, or
+   *  `.ai/cezar/config.json` in a project that has not moved yet. */
+  configPath: z.string(),
   archiveOnMerge: z.boolean().nullable(),
   effectiveArchiveOnMerge: z.boolean(),
   archiveOnMergeSource: z.enum(['project', 'global', 'environment', 'default']),
