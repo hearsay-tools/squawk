@@ -223,6 +223,7 @@ describe('the config API', () => {
     expect(raw.defaultRunner).toBeUndefined();
     expect(raw.plannerModel).toBeUndefined();
     expect(await (await get()).json()).toEqual({
+      configPath: configPath(),
       archiveOnMerge: null,
       effectiveArchiveOnMerge: false,
       archiveOnMergeSource: 'default',
