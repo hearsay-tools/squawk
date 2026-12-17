@@ -37,14 +37,14 @@ async function readText(ctx: InstallContext, path: string, scope?: string): Prom
   return result.stdout;
 }
 
-/** Name every operator Environment= assignment; show only CEZ_HOME's value, a path. */
+/** Name every operator Environment= assignment; show only HSQ_HOME's value, a path. */
 export function environmentDetails(unit: string): string[] {
   const details: string[] = [];
   for (const line of unit.split('\n')) {
     if (!line.startsWith('Environment=')) continue;
     for (const [, name, value] of line.slice('Environment='.length).matchAll(/"?([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|\S*)/g)) {
       if (!name || INSTALLER_ENV.has(name)) continue;
-      details.push(name === 'CEZ_HOME' ? `environment CEZ_HOME=${value!.replace(/"/g, '')} carried` : `environment ${name} carried (value not shown)`);
+      details.push(name === 'HSQ_HOME' ? `environment HSQ_HOME=${value!.replace(/"/g, '')} carried` : `environment ${name} carried (value not shown)`);
     }
   }
   return details;

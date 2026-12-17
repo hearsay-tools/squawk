@@ -4,16 +4,14 @@ import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Home } from './home.ts';
 import { homeFileLocation } from './file-location.ts';
-import { runMigrationCommand } from '../home-migration.ts';
+import { migrateLegacyHome, runMigrationCommand } from '../home-migration.ts';
 import { LEGACY_RECOVERY_COMMAND } from './migration-cli.ts';
-import { prepareOperatorHome } from './entry.ts';
 import { readInstallMarker } from './install-marker.ts';
 import { getHomeRecovery } from './recovery.ts';
 import { HomeStore } from './store.ts';
 import { json, migrationFixture, rawJson } from './migration.testkit.ts';
 import { cleanStoreRoots } from './store.testkit.ts';
 import { listBackups } from '../workspace/backups.ts';
-import { loadSubcommand } from '../subcommands.ts';
 import * as migrationPlan from './migration-plan.ts';
 
 afterEach(() => { vi.restoreAllMocks(); cleanStoreRoots(); });
@@ -28,7 +26,7 @@ it.each([
   if (reason === 'reset') new HomeStore(legacy).writeJson(legacy.workspaceConfig, { projects: [] });
   else rawJson(legacy.workspaceConfig, { projects: [], outside: true });
   const current = readFileSync(legacy.workspaceConfig);
-  expect(() => prepareOperatorHome(target, 'serve', env, { legacy }))
+  expect(() => migrateLegacyHome(legacy, target))
     .toThrow(`config.json (${reason}). Run ${LEGACY_RECOVERY_COMMAND}.`);
   expect(existsSync(target.workspaceConfig)).toBe(false);
   const output = vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -46,24 +44,12 @@ it.each([
   expect(readFileSync(target.workspaceConfig)).toEqual(action === 'restore' ? pinned : current);
 });
 
-it('the dispatcher resolves the legacy home, not HSQ_HOME or the target factory', async () => {
-  const { legacy, target, env } = migrationFixture();
-  rawJson(legacy.workspaceConfig, { outside: true });
-  const targetFactory = vi.fn(() => target);
-  const run = await loadSubcommand('migrate', targetFactory);
-  vi.spyOn(console, 'log').mockImplementation(() => {});
-  expect(await run!(['--resolve-legacy', 'config.json', 'restore'], { ...env, CEZ_HOME: legacy.root, HSQ_HOME: target.root })).toBe(0);
-  expect(json(legacy.workspaceConfig).saved).toBe('original');
-  expect(existsSync(target.workspaceConfig)).toBe(false);
-  expect(targetFactory).not.toHaveBeenCalled();
-});
-
 it.each(['restore', 'accept'])('resolves a backup-derived reset with %s after a report-only migration refusal', async action => {
   const { legacy, target, env } = migrationFixture();
   rawJson(`${legacy.workspaceConfig}.bak`, { projects: [{ id: 'kept', root: '/kept' }] });
   const pinned = readFileSync(`${legacy.workspaceConfig}.bak`);
   const current = readFileSync(legacy.workspaceConfig);
-  expect(() => prepareOperatorHome(target, 'serve', env, { legacy })).toThrow('config.json (reset)');
+  expect(() => migrateLegacyHome(legacy, target)).toThrow('config.json (reset)');
   expect(existsSync(join(legacy.config, '.versions/config.json/RESET'))).toBe(false);
   vi.spyOn(console, 'log').mockImplementation(() => {});
   expect(await runMigrationCommand(['--resolve-legacy', 'config.json', action], env, target, legacy)).toBe(0);
@@ -137,7 +123,7 @@ it.each([
   const root = join(directory, 'untouched');
   const output = vi.spyOn(console, 'log').mockImplementation(() => {});
   const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-  expect(await runMigrationCommand(argv, { CEZ_HOME: root })).toBe(1);
+  expect(await runMigrationCommand(argv, { HSQ_HOME: root })).toBe(1);
   expect(output).not.toHaveBeenCalled();
   expect(error).toHaveBeenCalledWith(expect.stringContaining('migration failed'));
   expect(existsSync(root)).toBe(false);
@@ -147,7 +133,7 @@ it('lists recovery help without creating a home', async () => {
   const { directory } = migrationFixture();
   const root = join(directory, 'untouched');
   const output = vi.spyOn(console, 'log').mockImplementation(() => {});
-  expect(await runMigrationCommand(['--help'], { CEZ_HOME: root })).toBe(0);
+  expect(await runMigrationCommand(['--help'], { HSQ_HOME: root })).toBe(0);
   expect(output).toHaveBeenCalledWith(expect.stringContaining(LEGACY_RECOVERY_COMMAND));
   expect(existsSync(root)).toBe(false);
 });

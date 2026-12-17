@@ -133,11 +133,11 @@ async function runCli(args: string[]): Promise<{ logs: string[]; errors: string[
   const argv = process.argv;
   const previousPath = process.env.PATH;
   const previousExitCode: number | undefined = typeof process.exitCode === 'number' ? process.exitCode : undefined;
-  const previousDryRun = process.env.CEZ_DRY_RUN;
+  const previousDryRun = process.env.HSQ_DRY_RUN;
   let result: { logs: string[]; errors: string[]; exitCode: number | undefined };
   try {
     process.argv = [process.execPath, 'cez', ...args];
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
     vi.resetModules();
     await import('../index.ts');
     // main() is fire-and-forget at the entry, so the import resolves before the
@@ -157,8 +157,8 @@ async function runCli(args: string[]): Promise<{ logs: string[]; errors: string[
   } finally {
     process.argv = argv;
     process.env.PATH = previousPath;
-    if (previousDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = previousDryRun;
+    if (previousDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = previousDryRun;
     process.exitCode = previousExitCode;
     log.mockRestore();
     error.mockRestore();

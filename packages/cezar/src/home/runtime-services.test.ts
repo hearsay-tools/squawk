@@ -28,7 +28,7 @@ sealTestRunners(claudeRunner, codexRunner);
 
 it('delivers task webhooks from the selected registry', async () => {
   const { root, selected } = runtimeHomes();
-  vi.stubEnv('CEZ_DRY_RUN', '0');
+  vi.stubEnv('HSQ_DRY_RUN', '0');
   await mergeWriteWorkspaceConfig(config => { config.projects[0]!.webhook = { url: 'https://selected.invalid/hook' }; }, selected);
   const store = RunStore.open(join(root, 'runs'));
   const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status: 204 }));
@@ -85,7 +85,7 @@ it('opens a fresh terminal CLI with the selected account', async () => {
 
 it('checks the failing account from the observer Home', async () => {
   const { root, selected } = runtimeHomes();
-  vi.stubEnv('CEZ_DRY_RUN', '0');
+  vi.stubEnv('HSQ_DRY_RUN', '0');
   const store = RunStore.open(join(root, 'runs'));
   const auth = new ProviderAuthService();
   let resolveChecked!: (profile: unknown) => void;

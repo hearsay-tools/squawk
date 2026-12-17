@@ -74,8 +74,9 @@ describe('environment lines in the migration plan', () => {
 
   it.each([
     ['an installer unit names nothing', [], []],
-    ['a custom home shows its path', ['Environment=CEZ_HOME=/srv/cez-home'], ['environment CEZ_HOME=/srv/cez-home carried']],
-    ['a quoted home with a space shows the whole path', ['Environment=CEZ_HOME="/srv/my home"'], ['environment CEZ_HOME=/srv/my home carried']],
+    ['a legacy home hides its path', ['Environment=CEZ_HOME=/srv/old'], ['environment CEZ_HOME carried (value not shown)']],
+    ['a custom home shows its path', ['Environment=HSQ_HOME=/srv/cez-home'], ['environment HSQ_HOME=/srv/cez-home carried']],
+    ['a quoted home with a space shows the whole path', ['Environment=HSQ_HOME="/srv/my home"'], ['environment HSQ_HOME=/srv/my home carried']],
     ['each assignment on one line is named without its value', ['Environment="GH_TOKEN=secret" "HTTPS_PROXY=http://proxy:3128"'],
       ['environment GH_TOKEN carried (value not shown)', 'environment HTTPS_PROXY carried (value not shown)']],
     ['installer variables set again by the operator stay unnamed', ['Environment=PATH=/opt/bin', 'Environment=HSQ_REMOTE=1 CEZ_REMOTE=1'], []],

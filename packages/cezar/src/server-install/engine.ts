@@ -90,7 +90,7 @@ function reconcileDryRun(state: ServerState, opts: RunOptions, ui: Ui): { persis
     return { persist: false };
   }
   if (!opts.dryRun && state.dryRun) {
-    ui.info('The recorded state came from a CEZ_DRY_RUN preview — starting from a clean slate.');
+    ui.info('The recorded state came from a HSQ_DRY_RUN preview — starting from a clean slate.');
     state.steps = {};
     state.installed = false;
     state.platform = undefined;

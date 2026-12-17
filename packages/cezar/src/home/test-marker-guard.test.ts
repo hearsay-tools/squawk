@@ -87,7 +87,9 @@ it('migration from a legacy test marker to an absent target writes a live marker
   const target = kindHomePaths(oneRootKinds(targetRoot, nativePathPlatform), 'split', nativePathPlatform, targetRoot);
   expect(readInstallMarker(legacy.root)?.kind).toBe('test');
   expect(existsSync(targetRoot)).toBe(false);
-  expect(prepareOperatorHome(target, 'projects', { HOME: fixture, SHELL: '/bin/bash' }, { legacy })).toBe(target);
+  expect(() => prepareOperatorHome(target, 'projects', {}, { legacy })).toThrow('hsq migrate');
+  expect(existsSync(targetRoot)).toBe(false);
+  migrateLegacyHome(legacy, target);
   expect(readInstallMarker(target.config)).toMatchObject({ kind: 'live', state: 'committed' });
 });
 

@@ -9,7 +9,8 @@ import { HomeStore } from './store.ts';
 import { homeFileLocation } from './file-location.ts';
 import { restorePinnedRecovery } from '../workspace/backup-cli.ts';
 
-export const LEGACY_RECOVERY_COMMAND = commandText('hsq migrate --resolve-legacy <file> restore|accept');
+export const MIGRATION_CLI = 'npx -p @hearsay-tools/squawk@0.19.0 hsq';
+export const LEGACY_RECOVERY_COMMAND = `${MIGRATION_CLI} migrate --resolve-legacy <file> restore|accept`;
 const HELP = commandText(`Usage: hsq migrate [--dry-run]
        ${LEGACY_RECOVERY_COMMAND}
 Inspect or migrate the legacy home into the split layout.

@@ -1,6 +1,5 @@
 import { bootColdCli } from '../boot.ts';
 import { knownCliCommand } from '../core/cli-registry.ts';
-import { commandText } from './command.ts';
 import { productEnv } from '../core/product-env.ts';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -30,7 +29,6 @@ export function prepareOperatorHome(home: Home, command: string | undefined, env
   const unconditional = definition.homeMode === 'unconditional';
   const boot = prepareMigrationHome(home, env, { ...migration, deferFresh: !unconditional });
   if (boot.kind === 'staged') return home;
-  if (boot.kind === 'legacy') home = boot.home;
   const beforeWrite = boot.kind === 'fresh' ? boot.prepare : undefined;
   authorizeHomeEntry(home, command, markerKind(command, env), beforeWrite);
   try {
@@ -66,14 +64,11 @@ export function serverInstanceForPort(home: Home, port: number): string {
   return 'default';
 }
 
-/** Refuse a changed Home before server consumers read; hold presence for the listener's lifetime. */
+/** Prepare the Home before server consumers read; hold presence for the listener's lifetime. */
 export function prepareHomeLifecycle(home: Home, instance?: string): (server: ServerType) => void {
   // Embedded servers enter here without the CLI executable boot.
   bootColdCli();
   const preparedHome = prepareOperatorHome(home, 'serve', process.env);
-  if (preparedHome !== home) {
-    throw new Error(commandText(`[hsq] refusing to serve home ${home.root}: preparation selected ${preparedHome.root}. Prepare the home before starting the server.`));
-  }
   return server => {
     const listening = () => {
       const address = server.address();

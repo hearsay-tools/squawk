@@ -9,7 +9,7 @@ import { migrateLegacyHome, prepareMigrationHome } from '../home-migration.ts';
 import { readMigrationRecord } from './migration-record.ts';
 import { HomeStore } from './store.ts';
 import { getHomeRecovery } from './recovery.ts';
-import { resolveHome } from './resolve.ts'; // test-home-read: injected CEZ_HOME selects only the sandbox.
+import { resolveHome } from './resolve.ts'; // test-home-read: injected HSQ_HOME selects only the sandbox.
 import { writeLaunchers } from '../managed-install/launcher.ts';
 import { RunStore } from '../runs/store.ts';
 import { loadAgentAccounts } from '../workspace/agent-accounts.ts';
@@ -251,9 +251,9 @@ it('step 7: accounts outside the legacy realpath keep their configDir', () => {
   expect(existsSync(join(target.data, 'accounts'))).toBe(false);
 });
 
-it('a custom CEZ_HOME migrates in place into one-root kind directories', () => {
+it('a custom HSQ_HOME migrates in place into one-root kind directories', () => {
   const { legacy } = migrationFixture();
-  const target = resolveHome({ purpose: 'cli', env: { CEZ_HOME: legacy.root }, layout: 'split' }); // test-home-read: injected sandbox root.
+  const target = resolveHome({ purpose: 'cli', env: { HSQ_HOME: legacy.root }, layout: 'split' }); // test-home-read: injected sandbox root.
   migrateLegacyHome(legacy, target);
   expect(target.config).toBe(join(legacy.root, 'config'));
   expect(target.state).toBe(join(legacy.root, 'state'));
@@ -271,17 +271,17 @@ it.skipIf(process.platform === 'win32')('managed install copies offline, replace
   writeFileSync(jsonc, '{ // vendor JSONC\n "compilerOptions": {},\n}');
   symlinkSync('v1', join(legacy.versions, 'current'));
   writeLaunchers({}, legacy);
-  const oldLauncher = readFileSync(join(legacy.bin, 'cez'));
+  const oldLauncher = readFileSync(join(legacy.bin, 'hsq'));
   writeFileSync(join(directory, '.bashrc'), `# user setting\nexport PATH='${legacy.bin}':"$PATH" # cezar managed install\n`);
   migrateLegacyHome(legacy, target, { env });
   expect(readFileSync(join(target.versions, 'current/node_modules/@wjarka/cezarion/dist/index.js'))).toEqual(readFileSync(entry));
   expect(readFileSync(join(target.versions, 'current/tsconfig.json'))).toEqual(readFileSync(jsonc));
-  expect(readFileSync(join(legacy.bin, 'cez'))).toEqual(oldLauncher);
+  expect(readFileSync(join(legacy.bin, 'hsq'))).toEqual(oldLauncher);
   expect(readFileSync(join(directory, '.bashrc'), 'utf8')).toContain(target.bin);
   expect(readFileSync(join(directory, '.bashrc'), 'utf8')).toContain('# user setting');
   expect(statSync(target.bin).mode & 0o777).toBe(0o700);
   for (const name of BINARY_NAMES) expect(statSync(join(target.bin, name)).mode & 0o777, name).toBe(0o700);
-  for (const bin of [legacy.bin, target.bin]) expect(execFileSync(join(bin, 'cez'), [], { env: { ...process.env, ...env }, encoding: 'utf8' })).toBe('launcher-ok');
+  for (const bin of [legacy.bin, target.bin]) expect(execFileSync(join(bin, 'hsq'), [], { env: { ...process.env, ...env }, encoding: 'utf8' })).toBe('launcher-ok');
 });
 
 it.skipIf(process.platform === 'win32').each(['matched', 'mismatched', 'unmanifested', 'checkout-less', 'other package', 'nested package'])(
@@ -302,7 +302,7 @@ it.skipIf(process.platform === 'win32').each(['matched', 'mismatched', 'unmanife
     if (kind === 'matched') {
       migrateLegacyHome(legacy, target, { env });
       expect(readlinkSync(join(target.versions, 'v1/node_modules/@wjarka/cezarion'))).toBe(checkout);
-      expect(execFileSync(join(target.bin, 'cez'), [], { env: { ...process.env, ...env }, encoding: 'utf8' })).toBe('same-checkout');
+      expect(execFileSync(join(target.bin, 'hsq'), [], { env: { ...process.env, ...env }, encoding: 'utf8' })).toBe('same-checkout');
     } else expect(() => migrateLegacyHome(legacy, target, { env })).toThrow(/escapes source/);
     expect(readFileSync(join(checkout, 'dist/index.js'), 'utf8')).toContain('same-checkout');
   });

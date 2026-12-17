@@ -1,7 +1,6 @@
 import { productIdentity } from '../../home/identity.ts';
 import { commandText } from '../../home/command.ts';
 import { repairUnitEnv, writeFileStep } from './ubuntu-vps-files.ts';
-import { productEnvEntries } from '../../core/product-env.ts';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { homedir, userInfo } from 'node:os';
@@ -478,7 +477,7 @@ const sslStep = (): InstallStep => ({
 });
 
 /**
- * systemd unit that runs Squawk loopback-bound with CEZ_REMOTE=1.
+ * systemd unit that runs Squawk loopback-bound with HSQ_REMOTE=1.
  *
  * `execStart` must be an ABSOLUTE command — systemd resolves the ExecStart
  * executable against its OWN compiled-in PATH (/usr/local/bin:/usr/bin:…), NOT
@@ -517,7 +516,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 ${userLine}WorkingDirectory=${repoRoot}
-${Object.entries(productEnvEntries('REMOTE', '1')).reverse().map(([key, value]) => `Environment=${key}=${value}`).join('\n')}
+Environment=HSQ_REMOTE=1
 Environment=PATH=${sysd(pathDirs.join(':'))}
 ExecStart=${sysd(execStart)} serve --no-open --port ${port}${sysd(bind)}
 Restart=on-failure

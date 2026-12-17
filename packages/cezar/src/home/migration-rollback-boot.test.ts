@@ -1,6 +1,4 @@
 import '../cli-boot.testkit.ts';
-import { once } from 'node:events';
-import { createServer } from 'node:http';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -57,35 +55,7 @@ function targetSnapshot(home: Home) {
     migrationFiles(root).sort().map(path => [root, path, readFileSync(join(root, path)).toString('base64')]));
 }
 
-it('a rolled-back group serves legacy through both serve preparations, with one warning and a legacy lease', async () => {
-  const f = sharedHome();
-  f.host.unhealthy.add('hearsay-squawk-shop.service');
-  await expect(serverMigrate(f)).resolves.toMatchObject({ status: 'rolled-back' });
-  const before = targetSnapshot(f.target);
-  const legacyBytes = readFileSync(f.legacy.workspaceConfig);
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  // index.ts selects the Home that startServer then passes to prepareHomeLifecycle.
-  const served = prepareOperatorHome(f.target, 'serve', f.env, { legacy: f.legacy });
-  expect(served).toBe(f.legacy);
-  const server = createServer();
-  prepareHomeLifecycle(served, 'shop')(server);
-  server.listen(0, '127.0.0.1');
-  try {
-    await once(server, 'listening');
-    expect(readCockpitLeases(served)).toEqual([expect.objectContaining({ instance: 'shop' })]);
-    expect(existsSync(join(f.target.config, '.locks/cockpits'))).toBe(false);
-    expect(readFileSync(served.workspaceConfig)).toEqual(legacyBytes);
-    expect(targetSnapshot(f.target)).toEqual(before);
-    expect(readInstallMarker(f.target.config)).toBeUndefined();
-    expect(existsSync(join(f.legacy.root, 'MOVED.json'))).toBe(false);
-    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('hsq server-migrate'));
-  } finally {
-    const closed = once(server, 'close');
-    server.close();
-    await closed;
-  }
-  expect(readCockpitLeases(served)).toEqual([]);
-});
+const serverHint = '@hearsay-tools/squawk@0.19.0 hsq server-migrate';
 
 it('direct server preparation refuses a rolled-back target before its consumers or lease can use it', async () => {
   const f = sharedHome();
@@ -95,9 +65,7 @@ it('direct server preparation refuses a rolled-back target before its consumers 
   useTestHome(f.legacy);
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   // startServer calls this synchronously before constructing consumers of deps.home.
-  expect(() => prepareHomeLifecycle(f.target, undefined)).toThrow(
-    `[hsq] refusing to serve home ${f.target.root}: preparation selected ${f.legacy.root}. Prepare the home before starting the server.`,
-  );
+  expect(() => prepareHomeLifecycle(f.target, undefined)).toThrow(serverHint);
   expect(targetSnapshot(f.target)).toEqual(before);
   expect(readInstallMarker(f.target.config)).toBeUndefined();
   expect(existsSync(join(f.target.config, '.locks/cockpits'))).toBe(false);
@@ -110,8 +78,7 @@ it.each(['default', 'shop'])('recognizes a completed %s server record after roll
   migrateLegacyHome(f.legacy, f.target, { commit: false });
   rollbackLegacyMigration(f.target);
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  expect(prepareMigrationHome(f.target, f.env, { legacy: f.legacy }))
-    .toEqual({ kind: 'legacy', home: f.legacy });
+  expect(() => prepareMigrationHome(f.target, f.env, { legacy: f.legacy })).toThrow(serverHint);
 });
 
 it('server-migrate after rollback and boot recopies the current legacy data and clears the boot skip', async () => {
@@ -119,7 +86,7 @@ it('server-migrate after rollback and boot recopies the current legacy data and 
   f.host.unhealthy.add('hearsay-squawk.service');
   await expect(serverMigrate(f)).resolves.toMatchObject({ status: 'rolled-back' });
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  expect(prepareOperatorHome(f.target, 'serve', f.env, { legacy: f.legacy })).toBe(f.legacy);
+  expect(() => prepareOperatorHome(f.target, 'serve', f.env, { legacy: f.legacy })).toThrow(serverHint);
   Home.seed(f.legacy, f.legacy.workspaceConfig, { projects: [], saved: 'after rollback' });
   rawJson(f.target.workspaceConfig, { saved: 'failed target' });
   f.host.unhealthy.clear();
@@ -139,7 +106,7 @@ it('explicit migrate recopies legacy and clears the skip without removing the fa
   const before = targetSnapshot(f.target);
   expect(await runMigrationCommand(['--dry-run'], f.env, f.target, f.legacy)).toBe(0);
   expect(targetSnapshot(f.target)).toEqual(before);
-  expect(prepareOperatorHome(f.target, 'serve', f.env, { legacy: f.legacy })).toBe(f.legacy);
+  expect(() => prepareOperatorHome(f.target, 'serve', f.env, { legacy: f.legacy })).toThrow(serverHint);
   Home.seed(f.legacy, f.legacy.workspaceConfig, { projects: [], saved: 'explicit retry' });
   expect(await runMigrationCommand([], f.env, f.target, f.legacy)).toBe(0);
   expect(json(f.target.workspaceConfig).saved).toBe('explicit retry');
@@ -187,41 +154,28 @@ describe('a legacy home that records an installed server migrates only through s
     expect(existsSync(join(f.legacy.root, 'MOVED.json'))).toBe(false);
   };
 
-  it('an ordinary CLI command keeps the legacy home and prints one notice to run server-migrate', () => {
+  it('an ordinary CLI command refuses the legacy home', () => {
     const f = unmigratedServer();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(prepareOperatorHome(f.target, 'projects', f.env, { legacy: f.legacy })).toBe(f.legacy);
+    expect(() => prepareOperatorHome(f.target, 'projects', f.env, { legacy: f.legacy })).toThrow(serverHint);
     notMigrated(f);
-    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Run hsq server-migrate.'));
+    expect(warn).not.toHaveBeenCalled();
     expect(json(f.legacy.workspaceConfig).saved).toBe('original');
   });
 
-  it('the cockpit boot serves the legacy home and refuses a direct serve of the target', async () => {
+  it('refuses a direct serve of either home without taking a lease', () => {
     const f = unmigratedServer();
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const served = prepareOperatorHome(f.target, 'serve', f.env, { legacy: f.legacy });
-    expect(served).toBe(f.legacy);
-    const server = createServer();
-    prepareHomeLifecycle(served, 'shop')(server);
-    server.listen(0, '127.0.0.1');
-    try {
-      await once(server, 'listening');
-      expect(readCockpitLeases(served)).toEqual([expect.objectContaining({ instance: 'shop' })]);
-    } finally {
-      const closed = once(server, 'close');
-      server.close();
-      await closed;
-    }
-    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('hsq server-migrate'));
     useTestHome(f.legacy);
-    expect(() => prepareHomeLifecycle(f.target, undefined)).toThrow(`preparation selected ${f.legacy.root}`);
+    expect(() => prepareHomeLifecycle(f.target)).toThrow(serverHint);
+    expect(() => prepareHomeLifecycle(f.legacy)).toThrow(serverHint);
+    expect(readCockpitLeases(f.legacy)).toEqual([]);
     notMigrated(f);
   });
 
   it('server-migrate still migrates the group, and the next boot uses the committed target without a notice', async () => {
     const f = unmigratedServer();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(prepareOperatorHome(f.target, 'projects', f.env, { legacy: f.legacy })).toBe(f.legacy);
+    expect(() => prepareOperatorHome(f.target, 'projects', f.env, { legacy: f.legacy })).toThrow(serverHint);
     await expect(serverMigrate(f)).resolves.toMatchObject({ status: 'migrated' });
     warn.mockClear();
     expect(prepareOperatorHome(f.target, 'serve', f.env, { legacy: f.legacy })).toBe(f.target);
@@ -230,14 +184,14 @@ describe('a legacy home that records an installed server migrates only through s
   });
 });
 
-it.each(['projects', 'serve'])('%s keeps an installed default server home and prints one notice', command => {
+it.each(['projects', 'serve'])('%s refuses an installed default server home', command => {
   const f = serverFixture();
   try {
     installInstance(f, { instance: 'default', port: 4321 });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(prepareOperatorHome(f.target, command, f.env, { legacy: f.legacy })).toBe(f.legacy);
+    expect(() => prepareOperatorHome(f.target, command, f.env, { legacy: f.legacy })).toThrow(serverHint);
     expect(existsSync(join(f.legacy.root, 'MOVED.json'))).toBe(false);
-    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Run hsq server-migrate.'));
+    expect(warn).not.toHaveBeenCalled();
   } finally { cleanStoreRoots(); }
 });
 
@@ -246,19 +200,19 @@ it.each([
   { installed: false, platform: 'ubuntu-vps' },
   { installed: true, dryRun: true, platform: 'ubuntu-vps' },
   { installed: true, platform: 'future-platform' },
-])('does migrate a home with only an incomplete or unsupported server record %j', record => {
+])('refuses a home with only an incomplete or unsupported server record %j', record => {
   const f = serverFixture();
   try {
     Home.seed(f.legacy, f.legacy.serverState(), { schema: 1, primaryPort: 4321, steps: {}, ...record });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(prepareOperatorHome(f.target, 'projects', f.env, { legacy: f.legacy })).toBe(f.target);
-    expect(existsSync(join(f.legacy.root, 'MOVED.json'))).toBe(true);
+    expect(() => prepareOperatorHome(f.target, 'projects', f.env, { legacy: f.legacy })).toThrow('@hearsay-tools/squawk@0.19.0 hsq migrate');
+    expect(existsSync(join(f.legacy.root, 'MOVED.json'))).toBe(false);
     expect(warn).not.toHaveBeenCalled();
   } finally { cleanStoreRoots(); }
 });
 
 
-it.each(['projects', 'serve'])('%s keeps an installed macOS server home and prints one server-migrate notice', command => {
+it.each(['projects', 'serve'])('%s refuses an installed macOS server home', command => {
   const f = serverFixture();
   try {
     Home.seed(f.legacy, f.legacy.serverState(), {
@@ -266,10 +220,10 @@ it.each(['projects', 'serve'])('%s keeps an installed macOS server home and prin
     });
     const before = targetSnapshot(f.target);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(prepareOperatorHome(f.target, command, f.env, { legacy: f.legacy })).toBe(f.legacy);
+    expect(() => prepareOperatorHome(f.target, command, f.env, { legacy: f.legacy })).toThrow(serverHint);
     expect(targetSnapshot(f.target)).toEqual(before);
     expect(readInstallMarker(f.target.config)?.state).toBeUndefined();
     expect(existsSync(join(f.legacy.root, 'MOVED.json'))).toBe(false);
-    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Run hsq server-migrate.'));
+    expect(warn).not.toHaveBeenCalled();
   } finally { cleanStoreRoots(); }
 });

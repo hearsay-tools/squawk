@@ -31,14 +31,16 @@ it.skipIf(process.platform === 'win32')('executes the matching named entry, then
   }
 });
 
-it.skipIf(process.platform === 'win32')('keeps the use escape hatch silent when the active build has no notice entry or Node is absent', () => {
+it.skipIf(process.platform === 'win32')('switches versions without Node or a command notice', () => {
   const home = sandbox();
   const entry = join(home.data, `versions/old/node_modules/${productIdentity().npmPackage}/dist/index.js`);
   mkdirSync(dirname(entry), { recursive: true });
   writeFileSync(entry, '');
   for (const name of BINARY_NAMES) {
     const script = join(home.root, name);
-    writeFileSync(script, posixLauncher({}, home, name));
+    const launcher = posixLauncher({}, home, name);
+    expect(launcher).not.toContain('use-command-notice');
+    writeFileSync(script, launcher);
     const result = execFileSync('sh', ['-c', 'exec sh "$1" use old 2>&1', 'test', script], { encoding: 'utf8' });
     expect(result).not.toContain('is deprecated');
     expect(result).toContain('now using old');
@@ -47,7 +49,7 @@ it.skipIf(process.platform === 'win32')('keeps the use escape hatch silent when 
   mkdirSync(tools);
   symlinkSync('/bin/ln', join(tools, 'ln'));
   writeFileSync(join(dirname(entry), 'use-command-notice.js'), 'throw new Error("must not start without Node");');
-  const script = join(home.root, 'cez');
+  const script = join(home.root, 'hsq');
   const withoutNode = execFileSync('/bin/sh', [script, 'use', 'old'], { encoding: 'utf8', env: { PATH: tools } });
   expect(withoutNode).toContain('now using old');
 });
@@ -62,9 +64,9 @@ it.each(['', 'single%', 'paired%PATH%'])('generates Windows named and fallback l
     const entry = join(dist, `${name}.js`);
     const script = windowsLauncher({}, home, name);
     expect(script).toContain('\r\n');
-    const escapedEntry = productIdentity().rebrand ? `%CEZ_ENTRY:index.js=${name}.js%` : entry.replaceAll('%', '%%');
-    const escapedIndex = productIdentity().rebrand ? '%CEZ_ENTRY%' : index.replaceAll('%', '%%');
-    if (productIdentity().rebrand) expect(script).toContain(`set "CEZ_ENTRY=${win32.join(dist, 'index.js').replaceAll('%', '%%')}"`);
+    const escapedEntry = `%HSQ_ENTRY:index.js=${name}.js%`;
+    const escapedIndex = '%HSQ_ENTRY%';
+    expect(script).toContain(`set "HSQ_ENTRY=${win32.join(dist, 'index.js').replaceAll('%', '%%')}"`);
     expect(script).toContain(`if exist "${escapedEntry}"`);
     expect(script).toContain(`node "${escapedEntry}" %*`);
     expect(script).toContain(`node "${escapedIndex}" %*`);

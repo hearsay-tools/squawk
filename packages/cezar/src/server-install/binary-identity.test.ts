@@ -28,11 +28,11 @@ afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); roots.splice(0).forE
 describe('exact npm launch ownership', () => {
   // Preserve the VPS systemd launch shapes alongside the shared ownership cases.
   it.each([
-    ['/home/u/.nvm/versions/node/v24/bin/npx --yes cezarion serve --no-open --port 4321', true, false],
+    ['/home/u/.nvm/versions/node/v24/bin/npx --yes cezarion serve --no-open --port 4321', false, true],
     ['/usr/bin/node /home/cezar/cezar/dist/index.js serve --no-open --port 4321', false, false],
     ['/usr/bin/node /usr/bin/cezarion serve --no-open --port 4321', false, false],
     ['/n/npx --yes cezar-cli serve --no-open --port 4321', false, true],
-    ['/n/npx --yes cezarion serve --no-open --port 4321', true, false],
+    ['/n/npx --yes cezarion serve --no-open --port 4321', false, true],
     ['/usr/bin/node /home/cezar/cezar/dist/index.js serve --port 4321', false, false],
     ['/usr/bin/node /usr/bin/cezarion serve --port 4321', false, false],
     ['/usr/bin/node /home/u/.npm/_npx/ab/node_modules/cezarion/dist/index.js', false, false],
@@ -60,10 +60,10 @@ describe('exact npm launch ownership', () => {
   });
   it.each([
     { dependencies: { foreign: '^1.0.0' } },
-    { dependencies: { '@wjarka/cezarion': 'npm:foreign@1.0.0' } },
-    { dependencies: { '@wjarka/cezarion': 'file:/foreign' } },
-    { dependencies: { '@wjarka/cezarion': '^0.17.0', foreign: '^1.0.0' } },
-    { dependencies: { '@wjarka/cezarion': '' } },
+    { dependencies: { '@hearsay-tools/squawk': 'npm:foreign@1.0.0' } },
+    { dependencies: { '@hearsay-tools/squawk': 'file:/foreign' } },
+    { dependencies: { '@hearsay-tools/squawk': '^0.17.0', foreign: '^1.0.0' } },
+    { dependencies: { '@hearsay-tools/squawk': '' } },
     { dependencies: null },
     null,
   ])('preserves unowned roots even when our scoped package is hoisted: %j', manifest => {
@@ -71,9 +71,9 @@ describe('exact npm launch ownership', () => {
     const cache = join(ctx.home.root, 'npm');
     const root = join(cache, '_npx/foreign');
     vi.stubEnv('npm_config_cache', cache);
-    mkdirSync(join(root, 'node_modules/@wjarka/cezarion'), { recursive: true });
+    mkdirSync(join(root, 'node_modules/@hearsay-tools/squawk'), { recursive: true });
     writeFileSync(join(root, 'package.json'), JSON.stringify(manifest));
-    refreshNpxCacheForRedeploy(ctx, '/usr/bin/npx --yes @wjarka/cezarion serve');
+    refreshNpxCacheForRedeploy(ctx, '/usr/bin/npx --yes @hearsay-tools/squawk serve');
     expect(existsSync(root)).toBe(true);
   });
   it('preserves roots with missing or malformed request metadata', () => {
@@ -81,11 +81,11 @@ describe('exact npm launch ownership', () => {
     const cache = join(ctx.home.root, 'npm');
     const root = join(cache, '_npx/unknown');
     vi.stubEnv('npm_config_cache', cache);
-    mkdirSync(join(root, 'node_modules/@wjarka/cezarion'), { recursive: true });
-    refreshNpxCacheForRedeploy(ctx, '/usr/bin/npx --yes @wjarka/cezarion serve');
+    mkdirSync(join(root, 'node_modules/@hearsay-tools/squawk'), { recursive: true });
+    refreshNpxCacheForRedeploy(ctx, '/usr/bin/npx --yes @hearsay-tools/squawk serve');
     expect(existsSync(root)).toBe(true);
     writeFileSync(join(root, 'package.json'), '{');
-    refreshNpxCacheForRedeploy(ctx, '/usr/bin/npx --yes @wjarka/cezarion serve');
+    refreshNpxCacheForRedeploy(ctx, '/usr/bin/npx --yes @hearsay-tools/squawk serve');
     expect(existsSync(root)).toBe(true);
   });
   it.each(['hsq', 'hsq@latest'])('rejects the unpublished unscoped name %s', pkg => {
@@ -101,10 +101,10 @@ describe('exact npm launch ownership', () => {
       writeFileSync(join(cache, '_npx', String(index), 'package.json'), JSON.stringify({ dependencies: { [candidate]: '^0.18.0' } }));
     }
     for (const command of ['/usr/bin/npx --yes -p @hearsay-tools/squawk hsq serve', '/usr/bin/npx -p @hearsay-tools/squawk@0.18.0 hsq serve',
-      '/usr/bin/npx --package @hearsay-tools/squawk cez serve']) {
+      '/usr/bin/npx --package @hearsay-tools/squawk hsq serve']) {
       expect(isNpxExecStart(command)).toBe(true);
     }
-    for (const command of ['/usr/bin/npx --yes -p @hearsay-tools/squawk foreign serve', '/usr/bin/npx --yes -p foreign hsq serve', '/usr/bin/npx --yes -p @hearsay-tools/squawk']) {
+    for (const command of ['/usr/bin/npx --package @hearsay-tools/squawk cez serve', '/usr/bin/npx --yes -p @hearsay-tools/squawk foreign serve', '/usr/bin/npx --yes -p foreign hsq serve', '/usr/bin/npx --yes -p @hearsay-tools/squawk']) {
       expect(isNpxExecStart(command)).toBe(false);
       expect(isForeignNpxExecStart(command)).toBe(true);
     }
@@ -127,7 +127,7 @@ describe('exact npm launch ownership', () => {
 const legacyLabel = (xml: string) => xml.replaceAll('tools.hearsay.squawk.', 'ai.cezar.');
 
 describe('launchd ownership and selected command generation', () => {
-  it('accepts new and old package forms while rejecting unrelated launchers', () => {
+  it('accepts the scoped package while rejecting unrelated launchers', () => {
     const ctx = context();
     const artifact = { kind: 'owned', type: 'launchd', name: 'ai.cezar.cockpit', path: '/tmp/cockpit.plist' } as const;
     for (const pkg of [...NPM_LAUNCH_PACKAGES, 'cez', 'cezar-cli', 'foreign-cezarion']) {
@@ -142,7 +142,7 @@ describe('launchd ownership and selected command generation', () => {
     const entry = fileURLToPath(new URL('../../dist/hsq.js', import.meta.url));
     for (const script of [entry, '/usr/local/bin/hsq', '/usr/local/bin/cez', '/usr/local/bin/cezarion', '/foreign/dist/hsq.js', '/usr/local/bin/cezar-cli']) {
       const xml = legacyLabel(squawkLaunchdPlist('/repo', 4321, ['/usr/bin/node', script]));
-      expect(ownsLaunchdPlist(ctx, artifact, xml)).toBe(!script.includes('/foreign/') && !script.endsWith('cezar-cli'));
+      expect(ownsLaunchdPlist(ctx, artifact, xml)).toBe(script === entry || script === '/usr/local/bin/hsq');
     }
   });
   it('selects the service entry and package', async () => {
@@ -158,6 +158,7 @@ describe('launchd ownership and selected command generation', () => {
     expect(ownedNpxPackage(`${npx} serve --no-open`)).toBe('@hearsay-tools/squawk');
     const unit = systemdUnit('/repo', 4321, 'user', selected);
     expect(unit).toContain(`ExecStart=${selected} serve --no-open --port 4321`);
-    expect(unit).toContain('Environment=CEZ_REMOTE=1\nEnvironment=HSQ_REMOTE=1');
+    expect(unit).toContain('Environment=HSQ_REMOTE=1');
+    expect(unit).not.toContain('CEZ_REMOTE');
   });
 });

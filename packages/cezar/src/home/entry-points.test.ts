@@ -32,9 +32,9 @@ it.each(['artifact', 'job', 'message', 'worker', 'task', 'automation', 'webhook'
   });
 
 it('uses the resolved operator home even if the supplied env changed after resolution', async () => {
-  const env = { CEZ_HOME: '/resolved/home', CEZ_URL: 'http://127.0.0.1:4321' };
+  const env = { HSQ_HOME: '/resolved/home', HSQ_URL: 'http://127.0.0.1:4321' };
   const home = resolveHome({ purpose: 'cli', env }); // test-home-read: pure resolution; downstream services and writes are mocked
-  env.CEZ_HOME = '/later/home';
+  env.HSQ_HOME = '/later/home';
   const getHome = vi.fn(() => home);
   const log = vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 404 })));
@@ -46,7 +46,7 @@ it('uses the resolved operator home even if the supplied env changed after resol
 });
 
 it('passes the resolved boot home to migrations', async () => {
-  const home = resolveHome({ purpose: 'server', env: { CEZ_HOME: '/resolved/home' } }); // test-home-read: pure resolution; downstream services and writes are mocked
+  const home = resolveHome({ purpose: 'server', env: { HSQ_HOME: '/resolved/home' } }); // test-home-read: pure resolution; downstream services and writes are mocked
   const run = vi.fn(async () => {});
   await runMigrations({ bootRepoRoot: '/repo', home }, [{ id: 'test', to: 1, run }]);
   expect(run).toHaveBeenCalledWith({ home: home.root, bootRepoRoot: '/repo' }, home);

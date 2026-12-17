@@ -56,7 +56,7 @@ function stepById(id: string): InstallStep {
 
 describe('ubuntu-vps ssl step', () => {
   let home: string;
-  const original = process.env.CEZ_HOME;
+  const original = process.env.HSQ_HOME;
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), 'cez-ssl-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
@@ -307,7 +307,7 @@ describe('ubuntu-vps HTTP/2 install wiring', () => {
   it('can collect this suite when GNU sed is unavailable', () => {
     expect(hasGnuSed(() => { throw new Error('BSD sed has no --version'); })).toBe(false);
     // This is test orchestration, not an application flag: vitest.setup.ts
-    // deliberately removes every inherited CEZ_* value.
+    // deliberately removes every inherited HSQ_* value.
     if (process.env.TEST_NO_GNU_SED === '1') {
       expect(gnuSed).toBe(false);
       return;
@@ -506,9 +506,10 @@ describe('systemdUnit', () => {
     return { keys, env };
   }
 
-  it('runs cezar serve loopback with CEZ_REMOTE=1 and the port, as the user unit\'s own user', () => {
+  it('runs cezar serve loopback with HSQ_REMOTE=1 and the port, as the user unit\'s own user', () => {
     const { keys, env } = unitFields(systemdUnit('/srv/app', 4321, 'user', '/usr/local/bin/cezar'));
-    expect(env.get('CEZ_REMOTE')).toBe('1');
+    expect(env.has('CEZ_REMOTE')).toBe(false);
+    expect(env.get('HSQ_REMOTE')).toBe('1');
     expect(keys.get('ExecStart')).toEqual(['/usr/local/bin/cezar serve --no-open --port 4321']);
     expect(keys.get('WorkingDirectory')).toEqual(['/srv/app']);
     expect(keys.get('User')).toBeUndefined();
@@ -580,9 +581,9 @@ describe('ubuntu-vps redeploy npx-cache refresh (#696)', () => {
   }
 
   it('reports clearing the npx cache before restarting an npx-based unit', async () => {
-    const { ctx, infos } = recordingCtx('/n/npx --yes cezarion serve --no-open --port 4321');
+    const { ctx, infos } = recordingCtx('/n/npx --yes -p @hearsay-tools/squawk hsq serve --no-open --port 4321');
     await ubuntuVps.redeploy!(ctx);
-    expect(infos.some((message) => /clear cached cezarion|npx refetch/i.test(message))).toBe(true);
+    expect(infos.some((message) => /clear cached Squawk|npx refetch/i.test(message))).toBe(true);
   });
 
   it('warns instead of silently skipping an upstream `npx cezar-cli` unit (#23)', () => {
@@ -613,17 +614,17 @@ describe('ubuntu-vps redeploy npx-cache refresh (#696)', () => {
     expect(infos.some((message) => /npx/i.test(message))).toBe(false);
   });
 
-  it('really deletes only the cezarion entries in the npx cache', () => {
+  it('really deletes only the Squawk entries in the npx cache', () => {
     const cache = mkdtempSync(join(tmpdir(), 'cez-npx-'));
     const prev = process.env.npm_config_cache;
     process.env.npm_config_cache = cache;
     try {
-      mkdirSync(join(cache, '_npx', 'aaaa', 'node_modules', 'cezarion'), { recursive: true });
-      writeFileSync(join(cache, '_npx', 'aaaa', 'node_modules', 'cezarion', 'x'), '');
-      writeFileSync(join(cache, '_npx', 'aaaa', 'package.json'), JSON.stringify({ dependencies: { cezarion: '^0.17.0' } }));
+      mkdirSync(join(cache, '_npx', 'aaaa', 'node_modules', '@hearsay-tools/squawk'), { recursive: true });
+      writeFileSync(join(cache, '_npx', 'aaaa', 'node_modules', '@hearsay-tools/squawk', 'x'), '');
+      writeFileSync(join(cache, '_npx', 'aaaa', 'package.json'), JSON.stringify({ dependencies: { '@hearsay-tools/squawk': '^0.17.0' } }));
       mkdirSync(join(cache, '_npx', 'bbbb', 'node_modules', 'prettier'), { recursive: true });
 
-      refreshNpxCacheForRedeploy(ctxWith({}), '/n/npx --yes cezarion serve --port 4321');
+      refreshNpxCacheForRedeploy(ctxWith({}), '/n/npx --yes -p @hearsay-tools/squawk hsq serve --port 4321');
 
       expect(existsSync(join(cache, '_npx', 'aaaa'))).toBe(false);
       expect(existsSync(join(cache, '_npx', 'bbbb'))).toBe(true);
@@ -641,7 +642,7 @@ describe('ubuntu-vps redeploy npx-cache refresh (#696)', () => {
     writeFileSync(join(cache, '_npx'), 'not a directory');
     const capture = vi.fn(async () => ({
       code: 0,
-      stdout: '/n/npx --yes cezarion serve --port 4321',
+      stdout: '/n/npx --yes -p @hearsay-tools/squawk hsq serve --port 4321',
       stderr: '',
     }));
     const interactive = vi.fn(async () => 0);
@@ -726,7 +727,7 @@ describe('ubuntu-vps redeploy restart verification (#430)', () => {
     const root = mkdtempSync(join(tmpdir(), 'unit-env-drift-'));
     const path = join(root, 'cezar.service');
     const old = systemdUnit('/repo', 4321, 'user', '/custom/node /custom/entry.js')
-      .replace('Environment=HSQ_REMOTE=1\n', '') + '# operator annotation\n';
+      .replace('HSQ_REMOTE', 'CEZ_REMOTE') + '# operator annotation\n';
     writeFileSync(path, old);
     try {
       const withUnit = () => {
@@ -742,7 +743,7 @@ describe('ubuntu-vps redeploy restart verification (#430)', () => {
       await ubuntuVps.redeploy!(first.ctx);
       const repaired = readFileSync(path, 'utf8');
       expect(repaired).toContain('Environment=HSQ_REMOTE=1');
-      expect(repaired.replace('Environment=HSQ_REMOTE=1\n', '')).toBe(old);
+      expect(repaired.replace('HSQ_REMOTE', 'CEZ_REMOTE')).toBe(old);
       await ubuntuVps.redeploy!(withUnit());
       expect(readFileSync(path, 'utf8')).toBe(repaired);
     } finally { rmSync(root, {recursive: true, force: true}); }
