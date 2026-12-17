@@ -67,11 +67,29 @@ export interface TaskAccessDefaults {
   allowMessaging?: boolean | undefined
 }
 
+export function resolveAccessDefaults(defaults?: TaskAccessDefaults): { allowWorkers: boolean; allowMessaging: boolean } {
+  return {
+    allowWorkers: defaults?.allowWorkers ?? true,
+    allowMessaging: defaults?.allowMessaging ?? true,
+  }
+}
+
+function resolveDraftTaskAccess(
+  allowWorkers: boolean | undefined,
+  allowMessaging: boolean | undefined,
+  defaults?: TaskAccessDefaults,
+): { allowWorkers: boolean; allowMessaging: boolean } {
+  const fallback = resolveAccessDefaults(defaults)
+  return {
+    allowWorkers: allowWorkers ?? fallback.allowWorkers,
+    allowMessaging: allowMessaging ?? fallback.allowMessaging,
+  }
+}
+
 export function fromDefinition(source: DraftSource = {}, defaults?: TaskAccessDefaults): AutomationDraft {
   const { prompt, workflow, runner, model, autonomous, archiveWhenDone, autoMergePr, allowWorkers, allowMessaging, ...taskExtra } = writableAutomationTask(source.task ?? { prompt: '' })
   const fresh = source.task === undefined
-  const defaultWorkers = defaults?.allowWorkers ?? true
-  const defaultMessaging = defaults?.allowMessaging ?? true
+  const access = resolveDraftTaskAccess(allowWorkers, allowMessaging, defaults)
   return {
     name: source.name ?? '',
     description: source.description ?? '',
@@ -88,8 +106,8 @@ export function fromDefinition(source: DraftSource = {}, defaults?: TaskAccessDe
     autonomous: autonomous ?? true,
     archiveWhenDone: archiveWhenDone ?? false,
     autoMergePr: autoMergePr ?? false,
-    allowWorkers: allowWorkers ?? defaultWorkers,
-    allowMessaging: allowMessaging ?? defaultMessaging,
+    allowWorkers: access.allowWorkers,
+    allowMessaging: access.allowMessaging,
     enabled: source.enabled ?? source.enable ?? false,
     taskExtra,
   }

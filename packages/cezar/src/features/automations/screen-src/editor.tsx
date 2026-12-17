@@ -35,7 +35,7 @@ import type { AutomationDefinition, AutomationKind } from '@hearsay-tools/squawk
 
 import { createAutomation, deleteAutomation, setAutomationEnabled, updateAutomation } from './automation-api'
 import { CopyAsCliCard } from './copy-as-cli-card'
-import { fromDefinition, toCreateBody, toUpdateBody, type AutomationDraft } from './editor-draft'
+import { fromDefinition, resolveAccessDefaults, toCreateBody, toUpdateBody, type AutomationDraft, type TaskAccessDefaults } from './editor-draft'
 import { GithubFields, historySentence, pollSentence } from './editor-github-fields'
 import { ScheduleFields } from './editor-schedule-fields'
 import { NextRunsPreview } from './next-runs-preview'
@@ -222,6 +222,30 @@ function ExecutionFields({ draft, patch, saving, automation }: {
   )
 }
 
+function useProjectTaskAccessDefaults(): { allowWorkers: boolean; allowMessaging: boolean } {
+  const config = useConfig()
+  return resolveAccessDefaults({
+    allowWorkers: config.data?.effectiveAllowWorkers,
+    allowMessaging: config.data?.effectiveAllowMessaging,
+  })
+}
+
+function resolveEffectiveDraft(
+  draft: AutomationDraft,
+  automation: AutomationDefinition | undefined,
+  touched: { allowWorkers?: boolean; allowMessaging?: boolean },
+  defaults: TaskAccessDefaults,
+): AutomationDraft {
+  const fallback = resolveAccessDefaults(defaults)
+  const keepWorkers = Boolean(touched.allowWorkers) || automation?.task.allowWorkers !== undefined
+  const keepMessaging = Boolean(touched.allowMessaging) || automation?.task.allowMessaging !== undefined
+  return {
+    ...draft,
+    allowWorkers: keepWorkers ? draft.allowWorkers : fallback.allowWorkers,
+    allowMessaging: keepMessaging ? draft.allowMessaging : fallback.allowMessaging,
+  }
+}
+
 export function AutomationEditor({ automation, forge, timeZone, onSaved, onReload }: {
   automation?: AutomationDefinition
   forge: { available: boolean; reason?: string | undefined }
@@ -229,11 +253,7 @@ export function AutomationEditor({ automation, forge, timeZone, onSaved, onReloa
   onSaved: () => void
   onReload?: () => void
 }) {
-  const config = useConfig()
-  const accessDefaults = {
-    allowWorkers: config.data?.effectiveAllowWorkers ?? true,
-    allowMessaging: config.data?.effectiveAllowMessaging ?? true,
-  }
+  const accessDefaults = useProjectTaskAccessDefaults()
   const [draft, setDraft] = useState<AutomationDraft>(() => fromDefinition(automation, accessDefaults))
   const [touchedAccess, setTouchedAccess] = useState<{ allowWorkers?: boolean; allowMessaging?: boolean }>({})
   const [revision, setRevision] = useState(automation?.revision)
@@ -249,11 +269,7 @@ export function AutomationEditor({ automation, forge, timeZone, onSaved, onReloa
     }
     setDraft((current) => ({ ...current, ...next }))
   }
-  const effectiveDraft: AutomationDraft = {
-    ...draft,
-    allowWorkers: touchedAccess.allowWorkers || automation?.task.allowWorkers !== undefined ? draft.allowWorkers : accessDefaults.allowWorkers,
-    allowMessaging: touchedAccess.allowMessaging || automation?.task.allowMessaging !== undefined ? draft.allowMessaging : accessDefaults.allowMessaging,
-  }
+  const effectiveDraft = resolveEffectiveDraft(draft, automation, touchedAccess, accessDefaults)
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
