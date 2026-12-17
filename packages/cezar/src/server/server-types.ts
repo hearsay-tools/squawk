@@ -38,6 +38,7 @@ export type CoreWorkspaceEventName =
   | 'health'
   | 'provider-status'
   | 'project-ready'
+  | 'cockpit-items-changed'
   | 'cockpit-row-labels-changed';
 
 /** Workspace-level event names carried ONLY on `GET /api/workspace/events` (open to plugin events). */

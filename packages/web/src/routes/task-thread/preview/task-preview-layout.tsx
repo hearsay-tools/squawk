@@ -2,18 +2,18 @@ import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRe
 import { Outlet, useLocation, useParams } from 'react-router'
 
 import type { ApiRun, HealthResponse } from '@open-mercato/cezar-api-client'
-import { findReportById, type Report } from '@open-mercato/cezar-api-client/contract/reports'
+import type { CockpitTaskTabGroup } from '@open-mercato/cezar-api-client/contract/cockpit-items'
 
+import { findMatchingArtifactTab, useCockpitTaskTabs } from '@/api/cockpit-task-tabs'
 import { useHealth, useRun } from '@/api/queries'
-import { useTaskReports } from '@/api/reports'
 import { useSessionLayoutOwner } from '@/components/shell-contexts'
-import { previewAvailable, useReportsAvailability } from '@/lib/capabilities'
+import { previewAvailable } from '@/lib/capabilities'
 import { useNavigate } from '@/lib/project-router'
 
 import { activityView } from '../activity-route'
 import { worktreeRelative } from '../file-links'
 import { showsReviewGate } from '../review-gate'
-import type { ItemTab, ReportItemTab, RunTab } from '../run-header'
+import type { RunTab } from '../run-header'
 import { SessionHeaderContext, useSessionHeaderSlots, type SessionHeaderRegister } from '../session-header'
 import { ThreadLoading } from '../thread-loading'
 import { GitTabLoading } from '../../task-git/git-tab-loading'
@@ -99,16 +99,12 @@ export function TaskPreviewLayout() {
   const location = useLocation()
   const wide = useMediaQuery(SIDE_PANE_QUERY, false)
   const prefs = useSidePanePrefs()
-  const reportId = reportRouteId(location.pathname)
-  const reports = useTaskReports(id ?? '', reportId)
-  const reportsAbsent = useReportsAvailability() === 'absent'
+  const artifactId = artifactRouteId(location.pathname)
+  const taskTabs = useCockpitTaskTabs(id ?? '', artifactId)
   const preview = previewCapability({ run: run.data, runFailed: run.isError, health: health.data, healthFailed: health.isError })
   const { items, available: needsYou } = needsYouState(run.data, run.isError)
   const route = taskRouteTab(location.pathname)
-  // Only a whole-list read that started after the route named the report answers; unknown while
-  // the list loads, after a failed read, and with Reports absent, where the report's own read
-  // decides (hearsay-tools/squawk#4744).
-  const report = reportsAbsent ? undefined : reports.has
+  const report = taskTabs.hasArtifact
   const page = deriveTaskPage({ route, sidePane: prefs.sidePane, savedSideTab: prefs.sideTab, wide, preview, report, needsYou })
   // The redirect for a report the task does not have says why (hearsay-tools/squawk#4800).
   useReportMissingNotice(reportMissing({ route, report }), location)
@@ -136,7 +132,7 @@ export function TaskPreviewLayout() {
       <SplitWorkbenchContext.Provider value={workbench}>
         <PreviewProvider id={id} enabled={enabled} pane={pane} removed={run.data ? worktreeRemoved(run.data) : false} shown={page.preview !== null} openPane={navigation.openPreview}>
           <div data-slot="task-layout" data-task-route={page.route} data-session-layout={locked ? '' : undefined}>
-            <TaskHeaderFrame run={run.data} page={page} item={itemTab(location.pathname, reports.reports)} reportTabs={reportTabs(reports.reports)} preview={preview === true} items={items} onSwitch={workbench.setOn}>
+            <TaskHeaderFrame run={run.data} page={page} item={itemTab(location.pathname, taskTabs.tabGroups)} tabGroups={taskTabs.tabGroups} preview={preview === true} items={items} onSwitch={workbench.setOn}>
               <PreviewSplit kind={page.side} pane={side} percent={width.percent} setPercent={width.setPercent} sessionLayout={locked}>
                 {main}
               </PreviewSplit>
@@ -285,27 +281,20 @@ function sidePaneContent(page: TaskPage, run: ApiRun | undefined, livePreview: R
 /** A side pane that scrolls on its own. */
 const PANE_SCROLLER = 'h-full overflow-y-auto overscroll-contain'
 
-/** The report `/tasks/:id/report/:reportId` names, or undefined on another route. */
-function reportRouteId(pathname: string): string | undefined {
-  const [kind, reportId] = taskRouteSegments(pathname)
-  return kind?.toLowerCase() === 'report' ? reportId : undefined
+/** The artifact `/tasks/:id/report/:artifactId` names, or undefined on another route. */
+function artifactRouteId(pathname: string): string | undefined {
+  const [kind, artifactId] = taskRouteSegments(pathname)
+  return kind?.toLowerCase() === 'report' ? artifactId : undefined
 }
 
-/** One tab per report, newest first, after the linked PRs and issues. */
-function reportTabs(reports: readonly Report[]): ReportItemTab[] {
-  return [...reports]
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .map(report => ({ kind: 'report', id: report.id, title: report.title }))
-}
-
-/** The linked item a route names, for the tab row's underline. Any version in a report group
- *  activates that group's single report tab (keyed by its latest snapshot id). */
-function itemTab(pathname: string, reports: readonly Report[]): Exclude<RunTab, string> | null {
+/** The linked item a route names, for the tab row's underline. Any version in a tab's `matchIds`
+ *  activates that group's single tab. */
+function itemTab(pathname: string, tabGroups: readonly CockpitTaskTabGroup[]): Exclude<RunTab, string> | null {
   const [kind, key] = taskRouteSegments(pathname)
   const lower = kind?.toLowerCase()
   if (lower === 'report' && key !== undefined) {
-    const group = findReportById(reports, key)
-    return { kind: 'report', id: group?.id ?? key }
+    const matched = findMatchingArtifactTab(tabGroups, key)
+    return matched ? { kind: 'tab', groupId: matched.group.id, id: matched.tab.id } : { kind: 'tab', groupId: '', id: key }
   }
   if ((lower !== 'pr' && lower !== 'issue') || key === undefined || !/^\d+$/.test(key)) return null
   return { kind: lower, number: Number(key) }
@@ -321,11 +310,11 @@ function headerTab(page: TaskPage, item: Exclude<RunTab, string> | null): RunTab
 
 /** The run header above the split, once the run has loaded (the routes show their own loading and
  *  error states below it). Session portals its Activity trigger into the header's status slot. */
-function TaskHeaderFrame({ run, page, item, reportTabs, preview, items, onSwitch, children }: {
+function TaskHeaderFrame({ run, page, item, tabGroups, preview, items, onSwitch, children }: {
   run: ApiRun | undefined
   page: TaskPage
   item: Exclude<RunTab, string> | null
-  reportTabs: ItemTab[]
+  tabGroups: readonly CockpitTaskTabGroup[]
   preview: boolean
   items: NeedsYouTab | undefined
   onSwitch: (on: boolean) => void
@@ -340,7 +329,7 @@ function TaskHeaderFrame({ run, page, item, reportTabs, preview, items, onSwitch
   // push the tab down when the header arrives.
   return <SessionHeaderContext.Provider value={slots.value}>
     <Suspense fallback={page.main === 'session' ? <ThreadLoading /> : null}>
-      {header && run ? <TaskHeader run={run} page={page} item={item} reportTabs={reportTabs} preview={preview} items={items} onSwitch={onSwitch} register={slots.register} onMarkedUnread={() => slots.value.markedUnread.current?.()} /> : null}
+      {header && run ? <TaskHeader run={run} page={page} item={item} tabGroups={tabGroups} preview={preview} items={items} onSwitch={onSwitch} register={slots.register} onMarkedUnread={() => slots.value.markedUnread.current?.()} /> : null}
       {children}
       {header ? <RunHeaderGate /> : null}
     </Suspense>
@@ -348,11 +337,11 @@ function TaskHeaderFrame({ run, page, item, reportTabs, preview, items, onSwitch
 }
 
 /** The run header, once its chunk has loaded; the gate holds the boundary until then. */
-function TaskHeader({ run, page, item, reportTabs, preview, items, onSwitch, register, onMarkedUnread }: {
+function TaskHeader({ run, page, item, tabGroups, preview, items, onSwitch, register, onMarkedUnread }: {
   run: ApiRun
   page: TaskPage
   item: Exclude<RunTab, string> | null
-  reportTabs: ItemTab[]
+  tabGroups: readonly CockpitTaskTabGroup[]
   preview: boolean
   items: NeedsYouTab | undefined
   onSwitch: (on: boolean) => void
@@ -381,7 +370,7 @@ function TaskHeader({ run, page, item, reportTabs, preview, items, onSwitch, reg
       sidePane={page.switch === 'hidden' ? undefined : { on: page.switch === 'on', onChange: onSwitch }}
       previewTab={preview}
       needsYouTab={items}
-      reportTabs={reportTabs}
+      tabGroups={tabGroups}
     />
     {page.main !== 'session' && TaskHeaderActivity ? (
       <TaskHeaderActivity key={`activity:${run.id}`} run={run} interactive={interactive} />

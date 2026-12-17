@@ -10,11 +10,12 @@ import { withProjectAdmission } from './cockpit-ownership.ts';
 import { LiveFeedReset, readFiniteRunFeed, subscribeRunFeed } from './run-event-feed.ts';
 
 type ResolvedProject = Pick<ProjectContext, 'id' | 'store' | 'dataDir'>;
-interface LiveRouteDeps {
-  resolveProject(id: string): Promise<ResolvedProject>;
+export interface LiveRouteDeps<P extends ResolvedProject = ResolvedProject> {
+  resolveProject(id: string): Promise<P>;
   serverGeneration: string;
   resolveBootProject(): Promise<string | null>;
   projectFailure: (error: unknown, projectId: string) => ProjectFailureAnswer;
+  onTaskStream?: ((project: P) => () => void) | undefined;
 }
 type ProjectFailureAnswer = { error: string; status: 404 | 409 | 503; code?: string | undefined };
 
@@ -33,10 +34,16 @@ function failure(demand: LiveRunDemand, error: unknown): Exclude<LiveRunBatchRes
   return { ...identity, type: 'error', status: 503, error: 'run feed unavailable' };
 }
 
-export function createLiveRoutes({ resolveProject, serverGeneration, resolveBootProject, projectFailure }: LiveRouteDeps) {
+export function createLiveRoutes<P extends ResolvedProject = ResolvedProject>({
+  resolveProject,
+  serverGeneration,
+  resolveBootProject,
+  projectFailure,
+  onTaskStream,
+}: LiveRouteDeps<P>) {
   const resolve = async (demand: LiveRunDemand, signal: AbortSignal) => {
     signal.throwIfAborted();
-    let project: ResolvedProject;
+    let project: P;
     try {
       project = await resolveProject(demand.projectId);
     } catch (error) {
@@ -106,6 +113,11 @@ export function createLiveRoutes({ resolveProject, serverGeneration, resolveBoot
           return writes;
         };
         const feeds: Promise<void>[] = [];
+        const watchReleases: Array<() => void> = [];
+        const releaseWatches = () => {
+          for (const release of watchReleases.splice(0)) release();
+        };
+        controller.signal.addEventListener('abort', releaseWatches, { once: true });
         try {
           for (const raw of demands) {
             let demand = raw;
@@ -117,6 +129,9 @@ export function createLiveRoutes({ resolveProject, serverGeneration, resolveBoot
                 continue;
               }
               const { projectId, runId } = demand;
+              if (onTaskStream && !controller.signal.aborted) {
+                watchReleases.push(onTaskStream(resolved.project));
+              }
               feeds.push(subscribeRunFeed(resolved.project, demand, {
                 snapshot: event => send({ type: 'snapshot', projectId, runId, name: 'ui-event', event }),
                 event: event => send({ type: 'event', projectId, runId, name: isV2WireEventType(event.type) ? 'ui-event' : 'run-event', event }),
@@ -139,6 +154,7 @@ export function createLiveRoutes({ resolveProject, serverGeneration, resolveBoot
           }
         } finally {
           stop();
+          releaseWatches();
           await Promise.allSettled(feeds);
           c.req.raw.signal.removeEventListener('abort', stop);
         }

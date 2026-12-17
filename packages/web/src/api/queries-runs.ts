@@ -166,6 +166,8 @@ export function useCockpitTaskItems(id: string) {
   return useQuery({
     queryKey: key,
     queryFn: ({ signal }) => getCockpitTaskItems(address, { signal }),
+    enabled: Boolean(id),
+    staleTime: 0,
     retry: false,
   })
 }

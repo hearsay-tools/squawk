@@ -66,8 +66,9 @@ export interface TaskPageInput {
   /** Preview can show: the run has a worktree and the host can preview. `undefined` while the run
    *  or the health payload loads. */
   preview: boolean | undefined
-  /** The task has the report that `/tasks/:id/report/:reportId` names. `undefined` while the
-   *  report list loads, after a failed read, or when the Reports feature is absent. */
+  /** The task has the artifact that `/tasks/:id/report/:reportId` names. `undefined` while
+   *  cockpit items load, after a failed read, when a provider is truncated or incomplete, or
+   *  when no artifact tab provider is loaded. */
   report: boolean | undefined
   /** An open card or standalone ask exists. `undefined` while the run loads. */
   needsYou: boolean | undefined
@@ -110,10 +111,11 @@ function previewPlace(side: PaneTab | null, main: TaskPage['main'], route: TaskR
   return main === 'route' && route === 'preview' ? 'main' : null
 }
 
-/** The route names a report the task does not have, by a whole-list read that answered without
+/** The route names an artifact the task does not have, by a fresh read that answered without
  *  it. The page goes to `/tasks/:id`, and a notice says the report is missing or deleted
- *  (hearsay-tools/squawk#4800). Never while the list loads, after a failed read, or with the
- *  Reports feature absent: `report` is `undefined` then. */
+ *  (hearsay-tools/squawk#4800). Never while items load, after a failed read, when any artifact
+ *  group is truncated or incomplete, or with no artifact tab provider loaded: `report` is
+ *  `undefined` then. */
 export function reportMissing(input: Pick<TaskPageInput, 'route' | 'report'>): boolean {
   return input.route === 'report' && input.report === false
 }

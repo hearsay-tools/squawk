@@ -75,11 +75,20 @@ it('loads the Reports screen and reads a published snapshot from a standalone ho
   ])
   browser = AgentBrowser.open(`host-reports-${process.pid}`)
   browser.setViewport(1440, 900)
+  // Prove the external host plugin contributes the task report tab on the task page.
+  browser.goto(`${base}/p/shop/tasks/${runId}`)
+  const reportTab = `[data-slot="plugin-tab"][href="/p/shop/tasks/${runId}/report/${id}"]`
+  expect(browser.waitForValue(`document.querySelector('${reportTab} [data-slot="plugin-tab-title"]')?.textContent?.trim()`)).toBe('Quarterly report')
+  browser.click(reportTab)
+  pathShown(browser, `/p/shop/tasks/${runId}/report/${id}`)
+  expect(browser.waitForValue(`document.querySelector('${reportTab}')?.getAttribute('aria-current')`)).toBe('page')
+  const frame = '[data-route="task-report"] [data-slot="html-report-frame"]'
+  expect(browser.waitForValue(`document.querySelector('${frame}')?.getAttribute('srcdoc')`)).toContain('Published results')
+  // Prove the external host plugin also serves the Reports screen and links to the same report tab.
   browser.goto(`${base}/p/shop/reports`)
   const row = `[data-slot="report-row"] [data-report-id="${id}"]`
   expect(browser.waitForValue(`document.querySelector('${row}')?.textContent`)).toBe('Quarterly report')
   browser.click(row)
   pathShown(browser, `/p/shop/tasks/${runId}/report/${id}`)
-  const frame = '[data-route="task-report"] [data-slot="html-report-frame"]'
   expect(browser.waitForValue(`document.querySelector('${frame}')?.getAttribute('srcdoc')`)).toContain('Published results')
 }, 60_000)

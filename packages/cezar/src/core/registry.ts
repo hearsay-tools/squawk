@@ -96,6 +96,28 @@ export function createSingleRegistry<V>(options: RegistryOptions) {
   };
 }
 
+function formatSeamError(error: unknown): string {
+  try {
+    return error instanceof Error ? error.message : String(error);
+  } catch {
+    return '[unprintable error]';
+  }
+}
+
+function warnPluginSeamError(seam: string, id: string, error: unknown): void {
+  try {
+    const raw = formatSeamError(error);
+    const safe = redactSecrets(raw, collectSecretValues())
+      .replace(/\bBearer\s+\S+/gi, 'Bearer [redacted]')
+      .replace(/[\r\n\x00-\x1f\x7f]+/g, ' ')
+      .trim()
+      .slice(0, 240);
+    console.warn(`${seam} '${id}' failed${safe ? `: ${safe}` : ''}`);
+  } catch {
+    console.warn(`${seam} '${id}' failed`);
+  }
+}
+
 /**
  * Invoke one plugin-registered seam callback through a single error boundary.
  * Logs redacted failure diagnostics without exposing secrets and returns `fallback`.
@@ -104,13 +126,25 @@ export function runPluginSeam<T>(seam: string, id: string, fn: () => T, fallback
   try {
     return fn();
   } catch (error) {
-    const raw = error instanceof Error ? error.message : String(error);
-    const safe = redactSecrets(raw, collectSecretValues())
-      .replace(/\bBearer\s+\S+/gi, 'Bearer [redacted]')
-      .replace(/[\r\n\x00-\x1f\x7f]+/g, ' ')
-      .trim()
-      .slice(0, 240);
-    console.warn(`${seam} '${id}' failed${safe ? `: ${safe}` : ''}`);
+    warnPluginSeamError(seam, id, error);
+    return fallback;
+  }
+}
+
+/**
+ * Invoke one async plugin-registered seam callback through the same redacted error boundary.
+ * Catches synchronous throws and rejected promises, logs redacted diagnostics, and returns `fallback`.
+ */
+export async function runPluginSeamAsync<T>(
+  seam: string,
+  id: string,
+  fn: () => Promise<T>,
+  fallback: T,
+): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    warnPluginSeamError(seam, id, error);
     return fallback;
   }
 }

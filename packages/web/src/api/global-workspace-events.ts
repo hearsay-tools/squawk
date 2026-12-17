@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type { HostsProjectsResponse } from '@open-mercato/cezar-api-client'
 
+import { getActiveHostId } from '@/lib/host-context'
 import { mainQueryKeys, shouldRefreshHostsProjects } from './hosts'
 import { bootProjectOf } from './project-cache'
 import { workspaceQueryKeys } from './query-keys'
@@ -18,38 +19,76 @@ export const WORKSPACE_EVENT_NAMES = [
   'checkout-progress',
   'automation-change',
   'project-ready',
+  'cockpit-items-changed',
   'cockpit-row-labels-changed',
 ] as const
 
 export type WorkspaceEventName = (typeof WORKSPACE_EVENT_NAMES)[number]
 
-function invalidateRowLabelLists(
-  queryClient: QueryClient,
-  indexSync: RunsIndexSync,
-  payload: unknown,
-): void {
-  const rawId = (payload as { projectId?: unknown } | null)?.projectId
+function projectScopesOf(queryClient: QueryClient, rawId: unknown): Set<string> | undefined {
   const projectId = typeof rawId === 'string' && rawId !== '' ? rawId : undefined
+  if (projectId === undefined) return undefined
   const bootProject = bootProjectOf(queryClient)
-  const scopes = projectId === undefined
-    ? undefined
-    : new Set([projectId, ...(bootProject === undefined || bootProject === projectId ? ['default'] : [])])
-  const predicate = ({ queryKey }: { queryKey: readonly unknown[] }) =>
-    queryKey[1] === 'runs'
-    && (queryKey[2] === 'list' || queryKey[2] === 'archived')
-    && (scopes === undefined || scopes.has(String(queryKey[0])))
+  return new Set([
+    projectId,
+    ...(projectId === 'default' && bootProject !== undefined ? [bootProject] : []),
+    ...(bootProject === undefined || bootProject === projectId ? ['default'] : []),
+  ])
+}
+
+function invalidateWithColdCancel(
+  queryClient: QueryClient,
+  predicate: (query: { queryKey: readonly unknown[] }) => boolean,
+): void {
   const isColdInFlight = (query: { queryKey: readonly unknown[]; state: { data: unknown; fetchStatus: string } }) =>
     predicate(query) && query.state.data === undefined && query.state.fetchStatus !== 'idle'
   if (queryClient.getQueryCache().findAll({ predicate: isColdInFlight }).length > 0) {
     // With no cached data, invalidation reuses an in-flight cold request; cancel it first so the
-    // list fetches post-event labels instead of settling with the pre-event response.
+    // query fetches post-event data instead of settling with the pre-event response.
     void queryClient.cancelQueries({ predicate: isColdInFlight }).then(() =>
       queryClient.invalidateQueries({ predicate }),
     )
   } else {
     void queryClient.invalidateQueries({ predicate })
   }
+}
+
+function invalidateRowLabelLists(
+  queryClient: QueryClient,
+  indexSync: RunsIndexSync,
+  payload: unknown,
+): void {
+  const scopes = projectScopesOf(queryClient, (payload as { projectId?: unknown } | null)?.projectId)
+  const predicate = ({ queryKey }: { queryKey: readonly unknown[] }) =>
+    queryKey[1] === 'runs'
+    && (queryKey[2] === 'list' || queryKey[2] === 'archived')
+    && (scopes === undefined || scopes.has(String(queryKey[0])))
+  invalidateWithColdCancel(queryClient, predicate)
   void indexSync.reconcile({ hold: true })
+}
+
+function invalidateCockpitItems(queryClient: QueryClient, payload: unknown): void {
+  const record = payload && typeof payload === 'object' ? payload as {
+    projectId?: unknown
+    runId?: unknown
+    invalidateArtifacts?: unknown
+  } : null
+  const scopes = projectScopesOf(queryClient, record?.projectId)
+  const runId = typeof record?.runId === 'string' && record.runId !== '' ? record.runId : undefined
+  const hostId = getActiveHostId()
+  const invalidateArtifacts = record?.invalidateArtifacts === true
+  const predicate = ({ queryKey }: { queryKey: readonly unknown[] }) => {
+    if (queryKey[1] !== 'runs') return false
+    if (scopes !== undefined && !scopes.has(String(queryKey[0]))) return false
+    if (queryKey[2] === 'cockpit-items') {
+      return (runId === undefined || queryKey[3] === runId) && queryKey[4] === hostId
+    }
+    if (invalidateArtifacts && queryKey[2] === 'artifacts') {
+      return runId === undefined || queryKey[3] === runId
+    }
+    return false
+  }
+  invalidateWithColdCancel(queryClient, predicate)
 }
 
 function invalidateProjectsCache(queryClient: QueryClient): void {
@@ -70,6 +109,10 @@ export function applyWorkspaceStreamEvent(
     // Recovery ran before any stream listened to that project's store, so the index still
     // holds the cold read: runs the restart interrupted, shown as failed (#667).
     void indexSync.reconcile({ hold: true })
+    return
+  }
+  if (name === 'cockpit-items-changed') {
+    invalidateCockpitItems(queryClient, payload)
     return
   }
   if (name === 'cockpit-row-labels-changed') {

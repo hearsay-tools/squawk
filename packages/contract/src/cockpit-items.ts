@@ -48,7 +48,37 @@ export const cockpitTaskLineSchema = z.strictObject({
   link: z.strictObject({ label: text(240), target: cockpitTaskTargetSchema }).optional(),
 }).refine(line => !line.link || [...line.text, ' ', ...line.link.label].length <= 240);
 export type CockpitTaskLine = z.infer<typeof cockpitTaskLineSchema>;
-export const cockpitTaskItemsSchema = z.object({ lines: z.array(cockpitTaskLineSchema) });
+
+export const MAX_COCKPIT_TASK_TABS = 100;
+export const MAX_COCKPIT_TASK_TAB_MATCH_IDS = 64;
+export const cockpitTaskTabTargetSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('artifact'), artifactId: text(80) }),
+  z.strictObject({ kind: z.literal('page'), path: z.union([cockpitScreenSchema.shape.route, screenChild]) }),
+  route,
+]);
+export type CockpitTaskTabTarget = z.infer<typeof cockpitTaskTabTargetSchema>;
+export const cockpitTaskTabSchema = z.strictObject({
+  id: text(80),
+  title: text(120),
+  matchIds: z.array(text(80)).max(MAX_COCKPIT_TASK_TAB_MATCH_IDS).optional(),
+  target: cockpitTaskTabTargetSchema,
+});
+export type CockpitTaskTab = z.infer<typeof cockpitTaskTabSchema>;
+export const cockpitTaskTabGroupSchema = z.strictObject({
+  id: cockpitItemIdSchema,
+  label: text(80).optional(),
+  icon: text(80).optional(),
+  targetKind: z.literal('artifact').optional(),
+  truncated: z.boolean().optional(),
+  incomplete: z.boolean().optional(),
+  tabs: z.array(cockpitTaskTabSchema).max(MAX_COCKPIT_TASK_TABS),
+});
+export type CockpitTaskTabGroup = z.infer<typeof cockpitTaskTabGroupSchema>;
+export const cockpitTaskItemsSchema = z.object({
+  lines: z.array(cockpitTaskLineSchema),
+  tabGroups: z.array(cockpitTaskTabGroupSchema).default([]),
+});
+export type CockpitTaskItems = z.infer<typeof cockpitTaskItemsSchema>;
 
 export const RESERVED_TASK_FILTER_IDS = ['all', 'direct'] as const;
 export const cockpitTaskFilterIdSchema = cockpitItemIdSchema.refine(
