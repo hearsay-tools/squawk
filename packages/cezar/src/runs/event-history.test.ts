@@ -78,6 +78,16 @@ describe('canonicalSessionItems', () => {
     ]);
   });
 
+  it.each(['CEZ', 'HSQ'])('suppresses v1 twins of saved %s marker messages', prefix => {
+    const text = `Opened.\n${prefix}:PR=42\n${prefix}:ISSUE=7\n${prefix}:TITLE=updating docs`;
+    const events = [
+      { seq: 1, ts: 'x', type: 'turn.started', turnId: 't1' },
+      { seq: 2, ts: 'x', type: 'item.completed', item: { kind: 'message', id: 'm', role: 'assistant', text } },
+      { seq: 3, ts: 'x', type: 'text', text: 'Opened.' },
+    ] satisfies RunEvent[];
+    expect(canonicalSessionItems(events).map(({ key }) => key)).toEqual(['v2::m']);
+  });
+
   it('suppresses exact and fragmented v1 text twins using the reducer evidence', () => {
     const events = [
       { seq: 1, ts: 'x', type: 'turn.started', turnId: 't1' },

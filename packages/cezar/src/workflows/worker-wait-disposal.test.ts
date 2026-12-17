@@ -65,7 +65,7 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
     const host = unused<ConstructorParameters<typeof TurnBookkeeper>[1]>('TurnBookkeeperHost', { isDisposedDelegatedRun: disposed });
     const bookkeeper = new TurnBookkeeper(context, host, new RunMemory());
     const snapshot = structuredClone(store.getRun(run.id));
-    await bookkeeper.recordTurnEnd(run.id, 'CEZ:TITLE=late disposed callback');
+    await bookkeeper.recordTurnEnd(run.id, 'HSQ:TITLE=late disposed callback');
     expect(store.getRun(run.id)).toEqual(snapshot);
   });
 

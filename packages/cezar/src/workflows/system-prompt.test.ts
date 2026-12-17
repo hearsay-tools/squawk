@@ -355,7 +355,7 @@ describe('systemPrompt end-to-end (dry run)', () => {
 
     it('marker declarations outrank the namer (spec 2026-07-18-task-ref-markers)', async () => {
       const record = seamManager.startRun(skillWorkflow, { task: '437' });
-      await bookkeeper.recordTurnEnd(record.id, 'Working on it.\nCEZ:PR=500\nCEZ:TITLE=implementing marker refs');
+      await bookkeeper.recordTurnEnd(record.id, 'Working on it.\nHSQ:PR=500\nHSQ:TITLE=implementing marker refs');
       let after = seamStore.getRun(record.id);
       expect(after?.prNumber).toBe(500);
       expect(after?.titleSummary).toBe('500: implementing marker refs');
@@ -374,14 +374,14 @@ describe('systemPrompt end-to-end (dry run)', () => {
 
     it('keeps explicit PR precedence when the prompt also names an issue', async () => {
       const record = seamManager.startRun(skillWorkflow, { task: 'Review PR #900 for issue #1200' });
-      await bookkeeper.recordTurnEnd(record.id, 'CEZ:TITLE=reviewing the change');
+      await bookkeeper.recordTurnEnd(record.id, 'HSQ:TITLE=reviewing the change');
       expect(seamStore.getRun(record.id)?.titleSummary).toBe('900: reviewing the change');
     }, 30_000);
 
     it('keeps the originating issue in a follow-up title marker', async () => {
       const record = seamManager.startRun(skillWorkflow, { task: 'Fix issue #1200' });
-      await bookkeeper.recordTurnEnd(record.id, 'CEZ:ISSUE=1200\nCEZ:PR=1210');
-      await bookkeeper.recordTurnEnd(record.id, 'CEZ:ISSUE=1216\nCEZ:TITLE=fixing issue attribution');
+      await bookkeeper.recordTurnEnd(record.id, 'HSQ:ISSUE=1200\nHSQ:PR=1210');
+      await bookkeeper.recordTurnEnd(record.id, 'HSQ:ISSUE=1216\nHSQ:TITLE=fixing issue attribution');
       const after = seamStore.getRun(record.id);
       expect(after?.issueNumber).toBe(1200);
       expect(after?.titleSummary).toBe('1200: fixing issue attribution');
@@ -404,7 +404,7 @@ describe('systemPrompt end-to-end (dry run)', () => {
     const textEvents = store.eventLog.readEvents(id).filter((e) => e.type === 'text');
     expect(textEvents.length).toBeGreaterThan(0);
     for (const event of textEvents) {
-      expect(String(event.text)).not.toMatch(/^CEZ:(?:PR|ISSUE|TITLE)=/m);
+      expect(String(event.text)).not.toMatch(/^HSQ:(?:PR|ISSUE|TITLE)=/m);
     }
   }, 30_000);
 
@@ -536,11 +536,11 @@ describe('handoff journal system prompt (dry run)', () => {
     expect(capturedSystemPrompt()).toContain('call squawk_done');
     expect(capturedSystemPrompt()).toContain('kind "timer" to re-check later');
     // The task-reference markers too (spec 2026-07-18-task-ref-markers).
-    expect(capturedSystemPrompt()).toContain('CEZ:PR=<number>');
+    expect(capturedSystemPrompt()).toContain('HSQ:PR=<number>');
     expect(capturedSystemPrompt()).toContain('Declare each PR this task opens, even when it opens several.');
     expect(capturedSystemPrompt()).toContain('Earlier declarations remain associated with the task; the last declaration selects the current subject.');
-    expect(capturedSystemPrompt()).toContain('CEZ:ISSUE=<number>');
-    expect(capturedSystemPrompt()).toContain('CEZ:TITLE=');
+    expect(capturedSystemPrompt()).toContain('HSQ:ISSUE=<number>');
+    expect(capturedSystemPrompt()).toContain('HSQ:TITLE=');
     expect(readFileSync(join(repoRoot, '.ai/squawk/runs', `${id}.handoff.md`), 'utf8')).toContain(
       'mock: implemented the change',
     );

@@ -3,13 +3,17 @@ import { parseTaskMarkers, stripTaskMarkers } from './task-markers.ts';
 
 /** Spec 2026-07-18-task-ref-markers — the in-band declaration layer above the fuzzy tiers. */
 describe('parseTaskMarkers', () => {
+  it('does not apply the old prefix to new turns', () => {
+    expect(parseTaskMarkers('CEZ:PR=1\nCEZ:ISSUE=2\nCEZ:TITLE=old')).toEqual({});
+  });
+
   it('retains distinct explicit declarations in source order and keeps the last subject', () => {
-    expect(parseTaskMarkers('CEZ:PR=812\nCEZ:PR=813\nCEZ:PR=814\nCEZ:PR=815\nCEZ:PR=816\nCEZ:PR=812\nPR: #999 (link: https://github.com/o/r/pull/999)'))
+    expect(parseTaskMarkers('HSQ:PR=812\nHSQ:PR=813\nHSQ:PR=814\nHSQ:PR=815\nHSQ:PR=816\nHSQ:PR=812\nPR: #999 (link: https://github.com/o/r/pull/999)'))
       .toMatchObject({ pr: 812, prs: [812, 813, 814, 815, 816] });
   });
 
   it('reads each marker off its own line', () => {
-    expect(parseTaskMarkers('Working on it.\nCEZ:PR=442\nCEZ:ISSUE=433\nCEZ:TITLE=fixing plan rendering\ndone soon')).toEqual({
+    expect(parseTaskMarkers('Working on it.\nHSQ:PR=442\nHSQ:ISSUE=433\nHSQ:TITLE=fixing plan rendering\ndone soon')).toEqual({
       pr: 442,
       prs: [442],
       issue: 433,
@@ -18,28 +22,28 @@ describe('parseTaskMarkers', () => {
   });
 
   it('the last occurrence of a marker wins', () => {
-    expect(parseTaskMarkers('CEZ:PR=1\nsome progress\nCEZ:PR=500')).toEqual({ pr: 500, prs: [1, 500] });
-    expect(parseTaskMarkers('CEZ:TITLE=first guess\nCEZ:TITLE=implementing comment threads')).toEqual({
+    expect(parseTaskMarkers('HSQ:PR=1\nsome progress\nHSQ:PR=500')).toEqual({ pr: 500, prs: [1, 500] });
+    expect(parseTaskMarkers('HSQ:TITLE=first guess\nHSQ:TITLE=implementing comment threads')).toEqual({
       title: 'implementing comment threads',
     });
   });
 
   it('is line-anchored — prose mentions and inline text never parse', () => {
-    expect(parseTaskMarkers('I will emit CEZ:PR=442 when the PR exists')).toEqual({});
-    expect(parseTaskMarkers('  CEZ:PR=442')).toEqual({});
-    expect(parseTaskMarkers('CEZ:PR=442 (the review PR)')).toEqual({});
+    expect(parseTaskMarkers('I will emit HSQ:PR=442 when the PR exists')).toEqual({});
+    expect(parseTaskMarkers('  HSQ:PR=442')).toEqual({});
+    expect(parseTaskMarkers('HSQ:PR=442 (the review PR)')).toEqual({});
   });
 
   it('the instruction placeholder and junk values are inert', () => {
-    expect(parseTaskMarkers('CEZ:PR=<number>')).toEqual({});
-    expect(parseTaskMarkers('CEZ:PR=')).toEqual({});
-    expect(parseTaskMarkers('CEZ:PR=0')).toEqual({});
-    expect(parseTaskMarkers('CEZ:PR=99999999999')).toEqual({});
-    expect(parseTaskMarkers('CEZ:TITLE=   ')).toEqual({});
+    expect(parseTaskMarkers('HSQ:PR=<number>')).toEqual({});
+    expect(parseTaskMarkers('HSQ:PR=')).toEqual({});
+    expect(parseTaskMarkers('HSQ:PR=0')).toEqual({});
+    expect(parseTaskMarkers('HSQ:PR=99999999999')).toEqual({});
+    expect(parseTaskMarkers('HSQ:TITLE=   ')).toEqual({});
   });
 
   it('tolerates trailing whitespace and CRLF line endings', () => {
-    expect(parseTaskMarkers('CEZ:PR=7  \r\nCEZ:ISSUE=9\r\n')).toEqual({ pr: 7, prs: [7], issue: 9 });
+    expect(parseTaskMarkers('HSQ:PR=7  \r\nHSQ:ISSUE=9\r\n')).toEqual({ pr: 7, prs: [7], issue: 9 });
   });
 
   it('finds nothing in plain prose', () => {
@@ -60,12 +64,12 @@ describe('parseTaskMarkers — report-tier reference lines', () => {
     expect(parseTaskMarkers(report)).toEqual({ pr: 442, prs: [442], issue: 433 });
   });
 
-  it('a CEZ declaration in the same turn outranks a report line', () => {
+  it('an HSQ declaration in the same turn outranks a report line', () => {
     expect(
-      parseTaskMarkers('CEZ:PR=7\nPR: #442 (link: https://github.com/o/r/pull/442)'),
+      parseTaskMarkers('HSQ:PR=7\nPR: #442 (link: https://github.com/o/r/pull/442)'),
     ).toEqual({ pr: 7, prs: [7] });
     expect(
-      parseTaskMarkers('Issue: #9 (link: https://github.com/o/r/issues/9)\nCEZ:ISSUE=3'),
+      parseTaskMarkers('Issue: #9 (link: https://github.com/o/r/issues/9)\nHSQ:ISSUE=3'),
     ).toEqual({ issue: 3 });
   });
 
@@ -100,22 +104,22 @@ describe('parseTaskMarkers — report-tier reference lines', () => {
 
 describe('stripTaskMarkers', () => {
   it('removes complete marker lines and keeps the surrounding text', () => {
-    expect(stripTaskMarkers('Opened the PR.\nCEZ:PR=442\nCEZ:TITLE=fixing plan rendering\nNext: tests.')).toBe(
+    expect(stripTaskMarkers('Opened the PR.\nHSQ:PR=442\nHSQ:TITLE=fixing plan rendering\nNext: tests.')).toBe(
       'Opened the PR.\nNext: tests.',
     );
   });
 
   it('leaves prose mentions and non-marker lines alone', () => {
-    const text = 'I will emit CEZ:PR=442 later\nnormal line';
+    const text = 'I will emit HSQ:PR=442 later\nnormal line';
     expect(stripTaskMarkers(text)).toBe(text);
   });
 
-  it('is a no-op on text without any CEZ prefix', () => {
+  it('is a no-op on text without any HSQ prefix', () => {
     expect(stripTaskMarkers('plain progress update')).toBe('plain progress update');
   });
 
   it('leaves report-tier reference lines visible — they are human-readable by design', () => {
-    const text = 'PR: #442 (link: https://github.com/o/r/pull/442)\nCEZ:PR=442\ndone';
+    const text = 'PR: #442 (link: https://github.com/o/r/pull/442)\nHSQ:PR=442\ndone';
     expect(stripTaskMarkers(text)).toBe('PR: #442 (link: https://github.com/o/r/pull/442)\ndone');
   });
 });

@@ -43,11 +43,11 @@ describe('appendTurnText', () => {
     'preserves a marker boundary before later commentary',
     () => {
       const turnText = appendTurnText(
-        'Issue claimed.\n\nCEZ:PR=635\nCEZ:TITLE=linking per-project limits',
+        'Issue claimed.\n\nHSQ:PR=635\nHSQ:TITLE=linking per-project limits',
         'The verification gate confirms the defect.',
       );
 
-      expect(turnText).toContain('CEZ:TITLE=linking per-project limits\nThe verification');
+      expect(turnText).toContain('HSQ:TITLE=linking per-project limits\nThe verification');
       expect(turnText).not.toContain('limitsThe');
       expect(parseTaskMarkers(turnText).title).toBe('linking per-project limits');
     },
@@ -332,11 +332,11 @@ describe('TurnBookkeeper.recordTurnEnd', () => {
     await expect(bookkeeper.recordTurnEnd('nope', TURN_TEXT)).resolves.toBeUndefined();
   });
 
-  it('applies in-band CEZ markers from the turn text (spec 2026-07-18-task-ref-markers)', async () => {
+  it('applies in-band HSQ markers from the turn text (spec 2026-07-18-task-ref-markers)', async () => {
     const record = store.createRun({ title: 't', workflow: 'w', task: 'implement comment threads', steps: [] });
     await bookkeeper.recordTurnEnd(
       record.id,
-      'Progress so far.\nCEZ:PR=500\nCEZ:ISSUE=433\nCEZ:TITLE=implementing comment threads\nMore to come.',
+      'Progress so far.\nHSQ:PR=500\nHSQ:ISSUE=433\nHSQ:TITLE=implementing comment threads\nMore to come.',
     );
     const after = store.getRun(record.id);
     expect(after?.prNumber).toBe(500);
@@ -350,16 +350,16 @@ describe('TurnBookkeeper.recordTurnEnd', () => {
   it('a marker title never overwrites a user rename — but the numbers still land', async () => {
     const record = store.createRun({ title: 't', workflow: 'w', task: 'task', steps: [] });
     store.updateRun(record.id, { title: 'My name', titleSummary: 'My name', titleOrigin: 'user' });
-    await bookkeeper.recordTurnEnd(record.id, 'CEZ:PR=500\nCEZ:TITLE=implementing comment threads');
+    await bookkeeper.recordTurnEnd(record.id, 'HSQ:PR=500\nHSQ:TITLE=implementing comment threads');
     const after = store.getRun(record.id);
     expect(after?.titleSummary).toBe('My name');
     expect(after?.titleOrigin).toBe('user');
     expect(after?.prNumber).toBe(500);
   });
 
-  it('a junk CEZ:TITLE never blanks the title', async () => {
+  it('a junk HSQ:TITLE never blanks the title', async () => {
     const record = store.createRun({ title: 't', workflow: 'w', task: 'task', steps: [] });
-    await bookkeeper.recordTurnEnd(record.id, 'CEZ:PR=500\nCEZ:TITLE=...');
+    await bookkeeper.recordTurnEnd(record.id, 'HSQ:PR=500\nHSQ:TITLE=...');
     const after = store.getRun(record.id);
     expect(after?.titleSummary).toBeUndefined();
     expect(after?.titleOrigin).toBeUndefined();
@@ -368,7 +368,7 @@ describe('TurnBookkeeper.recordTurnEnd', () => {
 
   it('prose that merely mentions a marker changes nothing', async () => {
     const record = store.createRun({ title: 't', workflow: 'w', task: 'task', steps: [] });
-    await bookkeeper.recordTurnEnd(record.id, 'I will emit CEZ:PR=442 once the PR exists.');
+    await bookkeeper.recordTurnEnd(record.id, 'I will emit HSQ:PR=442 once the PR exists.');
     const after = store.getRun(record.id);
     expect(after?.markerRefs).toBeUndefined();
     expect(after?.prNumber).toBeUndefined();

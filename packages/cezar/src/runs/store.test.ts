@@ -1714,7 +1714,7 @@ describe('RunStore — referenced-issue discovery (spec 2026-07-21-report-ref-di
     );
   });
 
-  it('a declared CEZ:ISSUE filters the candidates and owns issueNumber', () => {
+  it('a declared HSQ:ISSUE filters the candidates and owns issueNumber', () => {
     const { store, run } = freshRun();
     store.eventLog.appendEvent(run.id, {
       type: 'result',
@@ -2155,7 +2155,7 @@ describe("RunStore — a task never adopts another repository's ref (#945)", () 
     );
   });
 
-  it('vetoes a foreign URL a CEZ:PR marker declared', () => {
+  it('vetoes a foreign URL an HSQ:PR marker declared', () => {
     // The marker owns the resolution, but it can only ever pick from the candidate list — and a
     // foreign candidate is not adoptable, so the chip stays empty rather than pointing away.
     const { store, run } = scopedRun('task');
@@ -2230,7 +2230,7 @@ describe("RunStore — a task never adopts another repository's ref (#945)", () 
     });
 
     it('leaves an issueNumber it did NOT seed alone', () => {
-      // The prompt, the namer or a CEZ:ISSUE marker owns that number — dropping the foreign URL
+      // The prompt, the namer or an HSQ:ISSUE marker owns that number — dropping the foreign URL
       // must not take it with them.
       const { after } = reopenArmed({
         task: 'fix issue 42',

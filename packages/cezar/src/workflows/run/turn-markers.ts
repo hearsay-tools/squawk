@@ -29,7 +29,7 @@ export function isRunnerActivity(event: UiEvent): boolean {
  * Preserve boundaries between complete assistant text blocks while a turn is
  * accumulated for its task-reference markers (`parseTaskMarkers`). The runners
  * join these same v1 blocks with newlines in `AgentRunResult`; matching that
- * contract here prevents a trailing `CEZ:TITLE=` block from absorbing later
+ * contract here prevents a trailing `HSQ:TITLE=` block from absorbing later
  * commentary (#623).
  */
 export function appendTurnText(current: string, next: string): string {

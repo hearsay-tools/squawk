@@ -117,7 +117,7 @@ export function parkingTurn(events: readonly RunEvent[]): { startedAt?: string; 
 
 /** The task's own words, without Squawk's control lines, cut to `PARK_NOTICE_EXCERPT_MAX`. */
 export function parkNoticeExcerpt(text: string): string | undefined {
-  const prose = text.split('\n').filter(line => !line.trim().startsWith('CEZ:')).join('\n').trim();
+  const prose = text.split('\n').filter(line => !/^(?:HSQ|CEZ):/.test(line.trim())).join('\n').trim();
   if (!prose) return undefined;
   return prose.length > PARK_NOTICE_EXCERPT_MAX ? `${prose.slice(0, PARK_NOTICE_EXCERPT_MAX)}…` : prose;
 }

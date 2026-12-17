@@ -140,7 +140,7 @@ describe('a reference Squawk changes itself is forgotten, not waited out', () =>
   it('forgets the pull request it opened', async () => {
     seed(777, 129);
     // A number asked about BEFORE the pull request existed is cached as "this repository has no
-    // such number" — exactly what a `CEZ:PR=N` marker declared ahead of the push looks like.
+    // such number" — exactly what an `HSQ:PR=N` marker declared ahead of the push looks like.
     const worktree = mkdtempSync(join(tmpdir(), 'cez-refinvalidate-wt-'));
     execFileSync('git', ['init', '-b', 'cez/abc'], { cwd: worktree });
     execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: worktree });
