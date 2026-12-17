@@ -5,15 +5,17 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { ProjectListEntry, RunRecord, SidebarLimits } from '@open-mercato/cezar-api-client'
 import { createQueryClient } from '@/api/query-client'
+import { makeHealthResponse } from '@/test/multi-host.testkit'
+import { summaryOf } from '@/test/run-summary-fixture'
 import { SidebarOriginProvider } from './sidebar-origin-filter'
 import { AppShell } from './app-shell'
 import { ThemeProvider } from './theme-provider'
 import { TaskQuickListContainer } from './task-quick-list'
 
 const project: ProjectListEntry = { id: 'boot', name: 'Boot', root: '/boot', addedAt: '2026-07-01T00:00:00Z', lastOpenedAt: '2026-07-01T00:00:00Z', source: 'local', status: 'ok', repoUrl: 'https://github.com/o/r' }
-const runs: RunRecord[] = ['waiting', 'done', 'running'].flatMap((status, section) => Array.from({ length: 4 }, (_, index) => {
+const runs = ['waiting', 'done', 'running'].flatMap((status, section) => Array.from({ length: 4 }, (_, index) => {
   const number = section * 10 + index + 1
-  return { id: `r${number}`, title: `Row ${number}`, workflow: 'default', task: 'task', status: status as RunRecord['status'], createdAt: '2026-07-14T10:00:00Z', tokensUsed: 0, archived: false, steps: [], referencedIssueUrl: `https://github.com/o/r/issues/${number}` }
+  return summaryOf({ id: `r${number}`, title: `Row ${number}`, workflow: 'default', task: 'task', status: status as RunRecord['status'], createdAt: '2026-07-14T10:00:00Z', tokensUsed: 0, archived: false, steps: [], referencedIssueUrl: `https://github.com/o/r/issues/${number}` })
 }))
 beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
@@ -39,7 +41,7 @@ it.each([['desktop', true], ['mobile', true], ['desktop', false], ['mobile', fal
   const requested: string[] = []
   vi.stubGlobal('fetch', vi.fn(async input => {
     const url = String(input).replace('?archived=recent', ''); requested.push(url)
-    const body = url.endsWith('/projects') ? { projects: [{ ...project, id: projectId }], bootProject: 'boot' } : url.endsWith('/run-summaries') ? runs : url.endsWith('/health') ? { bootProject: 'boot' } : url.includes('/ref-status') ? { available: true, prs: {}, issues: {}, conflicts: [], recheckAfterMs: null } : {}
+    const body = url.endsWith('/projects') ? { projects: [{ ...project, id: projectId }], bootProject: 'boot' } : url.endsWith('/run-summaries') ? runs : url.endsWith('/health') ? makeHealthResponse('boot') : url.includes('/ref-status') ? { available: true, prs: {}, issues: {}, conflicts: [], recheckAfterMs: null } : {}
     return new Response(JSON.stringify(body), { status: 200 })
   }))
   const visible = renderSidebar(client, surface, projectId, boot)

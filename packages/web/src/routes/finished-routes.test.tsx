@@ -46,7 +46,7 @@ describe('ProjectFinishedRoute (/p/:projectId/finished)', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = new URL(String(input), 'http://cockpit.test')
       if (url.pathname === '/api/v1/p/acme/run-summaries') return jsonResponse([RUNNING, DONE, FAILED, ARCHIVED])
-      if (url.pathname === '/api/v1/health') return jsonResponse({ capabilities: {}, taskFilters: [] })
+      if (url.pathname === '/api/v1/health') return jsonResponse({ ...makeHealthResponse('acme'), capabilities: {} })
       if (url.pathname === '/api/v1/projects') return jsonResponse({ projects: [{ id: 'acme', name: 'Acme', root: '/work/acme', addedAt: '', lastOpenedAt: '', source: 'local', status: 'ok' }], bootProject: 'acme', projectsDir: '/work' })
       if (url.pathname === '/api/v1/runners') return jsonResponse({ runners: [] })
       if (url.pathname === '/api/v1/workspace/ui-state') return jsonResponse({})
@@ -93,7 +93,7 @@ describe('WorkspaceFinishedRoute (/finished)', () => {
   it('shows Finished and Archived sub-tabs across projects, excludes running tasks, and preserves unread project notices', async () => {
     fetchMock.mockImplementation(async (input) => {
       const url = new URL(String(input), 'http://cockpit.test')
-      if (url.pathname === '/api/v1/health') return jsonResponse({ capabilities: {}, taskFilters: [] })
+      if (url.pathname === '/api/v1/health') return jsonResponse({ ...makeHealthResponse('acme'), capabilities: {} })
       if (url.pathname === '/api/v1/projects') {
         return jsonResponse({
           projects: [

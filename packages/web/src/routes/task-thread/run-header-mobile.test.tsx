@@ -12,6 +12,7 @@ import { ThemeProvider } from '@/components/theme-provider'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 
 import { BUNDLED_FEATURE_CAPABILITIES, seedHealthCapabilities } from '@/test/capabilities.testkit'
+import { makeHealthResponse } from '@/test/multi-host.testkit'
 
 import { RunHeader, type RunTab } from './run-header'
 import { SessionHeaderPortal } from './session-header'
@@ -380,7 +381,7 @@ describe('RunHeader below md on a pushed task screen', () => {
       const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
       if (String(input) === '/api/v1/health') {
         await new Promise<void>((resolve) => { releaseHealth = resolve })
-        return json({ repo: { remote: 'git@github.com:acme/demo.git' } })
+        return json({ ...makeHealthResponse('acme'), repo: { root: '/work/acme', branch: 'main', remote: 'git@github.com:acme/demo.git' } })
       }
       return json({})
     }))
@@ -539,7 +540,7 @@ describe('the webhook on a phone (hearsay-tools/squawk#4581)', () => {
       const path = String(input).replace('?archived=recent', '')
       const method = init.method ?? 'GET'
       sent.push({ path, method, body: typeof init.body === 'string' ? JSON.parse(init.body) as unknown : undefined })
-      if (path === '/api/v1/health') return json({ capabilities })
+      if (path === '/api/v1/health') return json({ ...makeHealthResponse('demo'), capabilities })
       if (path === '/api/v1/projects') {
         return json({
           projects: [{ id: 'demo', name: 'demo', root: '/repo', addedAt: '', lastOpenedAt: '', source: 'local', status: 'ok', webhooks }],

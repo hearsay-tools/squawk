@@ -2,10 +2,12 @@ import { expect, it } from 'vitest';
 import {
   cockpitNavigationItemSchema,
   cockpitScreenSchema,
+  cockpitTaskFilterIdSchema,
   cockpitTaskItemsSchema,
   cockpitTaskLineSchema,
   cockpitTaskTabGroupSchema,
   cockpitTaskTabSchema,
+  MAX_COCKPIT_TASK_FILTERS,
   MAX_COCKPIT_TASK_TAB_MATCH_IDS,
   MAX_COCKPIT_TASK_TABS,
 } from './cockpit-items.ts';
@@ -90,4 +92,11 @@ it('validates task tab targets, bounds, and defaults tabGroups to empty on legac
     id: 'reports',
     tabs: Array.from({ length: MAX_COCKPIT_TASK_TABS + 1 }, (_, i) => ({ ...artifactTab, id: `t-${i}` })),
   }).success).toBe(false);
+});
+
+it('exports the task filter limit and rejects reserved filter ids', () => {
+  expect(MAX_COCKPIT_TASK_FILTERS).toBe(16);
+  expect(cockpitTaskFilterIdSchema.safeParse('automations').success).toBe(true);
+  expect(cockpitTaskFilterIdSchema.safeParse('all').success).toBe(false);
+  expect(cockpitTaskFilterIdSchema.safeParse('direct').success).toBe(false);
 });
