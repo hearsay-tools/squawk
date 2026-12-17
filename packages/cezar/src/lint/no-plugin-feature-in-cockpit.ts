@@ -480,6 +480,20 @@ export function noPluginFeatureInCockpitVisitors(report: Report, file: string): 
     checkImportSpecifiers(node, report, fromBarrel);
   };
 
+  const checkMemberAccess = (node: EsNode, target: EsNode | undefined, key: string | undefined): boolean => {
+    if (!key) return false;
+    const barrel = barrelNamespaceOf(target, bindings.isBarrelNamespace);
+    if (barrel && isBlockedImportName(key, true)) {
+      report(node, `Cockpit source must not import \`${key}\` via barrel namespace \`${barrel}\`. ${REASON}`);
+      return true;
+    }
+    if (BLOCKED_CAPABILITIES.has(key) && isCapabilitiesObject(target, bindings.isAlias)) {
+      report(node, `Cockpit source must not read \`capabilities.${key}\`. ${REASON}`);
+      return true;
+    }
+    return false;
+  };
+
   return {
     ...Object.fromEntries(SCOPE_NODES.flatMap(type => [[type, bindings.enter], [`${type}:exit`, bindings.exit]])),
     ...Object.fromEntries(IMPORT_NODE_TYPES.map(type => [type, checkImport])),
@@ -488,45 +502,18 @@ export function noPluginFeatureInCockpitVisitors(report: Report, file: string): 
 
     MemberExpression(node) {
       const key = memberKey(node);
-      if (!key) return;
-      const barrel = barrelNamespaceOf(child(node, 'object'), bindings.isBarrelNamespace);
-      if (barrel && isBlockedImportName(key, true)) {
-        report(node, `Cockpit source must not import \`${key}\` via barrel namespace \`${barrel}\`. ${REASON}`);
-        return;
-      }
-      if (BLOCKED_CAPABILITIES.has(key) && isCapabilitiesObject(child(node, 'object'), bindings.isAlias)) {
-        report(node, `Cockpit source must not read \`capabilities.${key}\`. ${REASON}`);
-        return;
-      }
-      if (node.computed && BLOCKED_IDENTIFIERS.has(key)) {
+      if (checkMemberAccess(node, child(node, 'object'), key)) return;
+      if (key && node.computed && BLOCKED_IDENTIFIERS.has(key)) {
         report(node, `Cockpit source must not access plugin feature field \`${key}\`. ${REASON}`);
       }
     },
 
-    JSXMemberExpression(node) {
-      const key = jsxName(child(node, 'property'));
-      if (!key) return;
-      const barrel = barrelNamespaceOf(child(node, 'object'), bindings.isBarrelNamespace);
-      if (barrel && isBlockedImportName(key, true)) {
-        report(node, `Cockpit source must not import \`${key}\` via barrel namespace \`${barrel}\`. ${REASON}`);
-        return;
-      }
-      if (BLOCKED_CAPABILITIES.has(key) && isCapabilitiesObject(child(node, 'object'), bindings.isAlias)) {
-        report(node, `Cockpit source must not read \`capabilities.${key}\`. ${REASON}`);
-      }
+    JSXMemberExpression: node => {
+      checkMemberAccess(node, child(node, 'object'), jsxName(child(node, 'property')));
     },
 
-    TSQualifiedName(node) {
-      const key = nameOf(child(node, 'right'));
-      if (!key) return;
-      const barrel = barrelNamespaceOf(child(node, 'left'), bindings.isBarrelNamespace);
-      if (barrel && isBlockedImportName(key, true)) {
-        report(node, `Cockpit source must not import \`${key}\` via barrel namespace \`${barrel}\`. ${REASON}`);
-        return;
-      }
-      if (BLOCKED_CAPABILITIES.has(key) && isCapabilitiesObject(child(node, 'left'), bindings.isAlias)) {
-        report(node, `Cockpit source must not read \`capabilities.${key}\`. ${REASON}`);
-      }
+    TSQualifiedName: node => {
+      checkMemberAccess(node, child(node, 'left'), nameOf(child(node, 'right')));
     },
 
     TSIndexedAccessType(node) {
