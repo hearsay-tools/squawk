@@ -1,5 +1,5 @@
 # Let plugins fill embedded cockpit places as data
-Status: active
+Status: done
 
 Spec and plan for epic hearsay-tools/squawk#5450 ([roadmap step 6](2026-11-18-plugin-core-roadmap.md#step-6-cockpit-slots)), written under hearsay-tools/squawk#5451 and recorded in [ADR 0084](../../docs/adr/0084-embedded-cockpit-places.md). Builds on [cockpit items](2026-12-15-cockpit-items.md) ([ADR 0082](../../docs/adr/0082-cockpit-items.md)) and [plugin screen components](2026-12-15-plugin-screen-components.md) ([ADR 0083](../../docs/adr/0083-plugin-screen-components.md)).
 
