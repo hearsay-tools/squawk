@@ -1,7 +1,7 @@
 import { posix } from 'node:path';
 import { child, children, nameOf, stringOf, type AstRule, type EsNode, type Report, type Visitors } from './ast-rule.ts';
 import { unwrap } from './ast-syntax.ts';
-import { IMPORT_NODE_TYPES } from './layer-import.ts';
+import { IMPORT_NODE_TYPES, importSpecifier } from './layer-import.ts';
 
 /**
  * Cockpit source in `packages/web/src` must not hardcode Reports-feature or Automations names
@@ -109,17 +109,12 @@ function isCapabilitiesObject(node: EsNode | undefined): boolean {
 }
 
 function extractImportSource(node: EsNode): string | undefined {
-  if (node.type === 'TSImportEqualsDeclaration') {
-    const ref = child(node, 'moduleReference');
-    return ref?.type === 'TSExternalModuleReference' ? stringOf(child(ref, 'expression')) : undefined;
-  }
-  if (node.type === 'TSImportType') {
-    const source = child(node, 'source') ?? child(node, 'argument');
-    if (!source) return undefined;
-    return source.type === 'TSLiteralType' ? stringOf(child(source, 'literal')) : stringOf(source);
-  }
+  const direct = importSpecifier(node);
+  if (direct !== undefined) return direct;
   if (node.type === 'ImportExpression') return staticString(child(node, 'source'));
-  return stringOf(child(node, 'source'));
+  if (node.type !== 'TSImportType') return undefined;
+  const arg = child(node, 'argument');
+  return arg?.type === 'TSLiteralType' ? stringOf(child(arg, 'literal')) : stringOf(arg);
 }
 
 function isBlockedImportSource(file: string, specifier: string): boolean {
