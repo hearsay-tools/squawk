@@ -92,7 +92,7 @@ for (const workload of workloads) {
         }
         const initialPublishers = await fixture.control()
         const coldStart = performance.now()
-        await Promise.all(pages.map((page, index) => request('Page.navigate', { url: `${fixture.origin}${workload === 'overview' ? '/tasks' : `/p/${selected[index]!.projectId}/tasks/${selected[index]!.runId}`}` }, page.sessionId)))
+        await Promise.all(pages.map((page, index) => request('Page.navigate', { url: `${fixture.origin}${workload === 'overview' ? '/finished' : `/p/${selected[index]!.projectId}/tasks/${selected[index]!.runId}`}` }, page.sessionId)))
         await request('Target.activateTarget', { targetId: pages[0]!.targetId })
         await pause(warmupMs)
         const pageState = async () => Promise.all(pages.map(async page => {

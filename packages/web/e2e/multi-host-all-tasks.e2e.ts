@@ -92,7 +92,7 @@ describe('multi-host All tasks page (hearsay-tools/squawk#4541)', () => {
     const localRunId = await createFinishedRun(mainOrigin, sharedProjectId, 'mock:cezar-done Local shared task')
     const remoteRunId = await createFinishedRun(remoteOrigin, sharedProjectId, 'mock:cezar-done Remote shared task')
 
-    browser.goto(`${mainOrigin}/tasks`)
+    browser.goto(`${mainOrigin}/finished`)
     browser.waitForFunction(`document.querySelector('[data-slot="global-task-row"][data-run-id="${localRunId}"]:not([data-host-id])') !== null`)
     browser.waitForFunction(`document.querySelector('[data-slot="global-task-row"][data-host-id="remote-b"][data-run-id="${remoteRunId}"]') !== null`)
 
@@ -102,7 +102,7 @@ describe('multi-host All tasks page (hearsay-tools/squawk#4541)', () => {
     expect(remoteHref).toBe(`/h/remote-b/p/${sharedProjectId}/tasks/${remoteRunId}`)
 
     // Filter to Remote Lab only and run bulk Archive finished -> remote run archives, local stays active!
-    browser.goto(`${mainOrigin}/tasks?host=remote-b`)
+    browser.goto(`${mainOrigin}/finished?host=remote-b`)
     browser.waitForFunction(`document.querySelectorAll('[data-slot="global-task-row"]').length === 1`)
     browser.waitForFunction(`document.querySelector('[data-slot="archive-finished"]') !== null`)
     browser.click('[data-slot="archive-finished"]')
@@ -114,7 +114,7 @@ describe('multi-host All tasks page (hearsay-tools/squawk#4541)', () => {
     expect((await getJson<{ archived: boolean }>(`${mainOrigin}/api/v1/p/${sharedProjectId}/runs/${localRunId}`)).archived).toBe(false)
 
     // Filter to This server only and run bulk Archive finished -> local archives while remote is untouched.
-    browser.goto(`${mainOrigin}/tasks?host=local`)
+    browser.goto(`${mainOrigin}/finished?host=local`)
     browser.waitForFunction(`document.querySelector('[data-slot="global-task-row"][data-run-id="${localRunId}"]') !== null`)
     browser.waitForFunction(`document.querySelector('[data-slot="archive-finished"]') !== null`)
     browser.click('[data-slot="archive-finished"]')
@@ -126,7 +126,7 @@ describe('multi-host All tasks page (hearsay-tools/squawk#4541)', () => {
 
     // Create a fresh live remote run, drop tunnel -> row becomes stale without reload, then recovers.
     const liveRemoteId = await createFinishedRun(remoteOrigin, sharedProjectId, 'mock:cezar-done Remote live recovery')
-    browser.goto(`${mainOrigin}/tasks`)
+    browser.goto(`${mainOrigin}/finished`)
     browser.waitForFunction(`document.querySelector('[data-slot="global-task-row"][data-host-id="remote-b"][data-run-id="${liveRemoteId}"]') !== null`)
     writeFileSync(downFile, 'down', 'utf8')
     browser.waitForFunction(`document.querySelector('[data-slot="global-task-row"][data-host-id="remote-b"][data-run-id="${liveRemoteId}"]')?.getAttribute('data-host-stale') === 'true'`)

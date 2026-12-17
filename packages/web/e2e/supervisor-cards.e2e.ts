@@ -596,7 +596,7 @@ describe('Supervisor Cards S1b', () => {
   it('links non-blocking actions to Needs you in the current Activity scope', () => {
     const badge = `[data-activity-row="${live.run.activityCard}"] [data-slot="activity-actions"]`
     for (const scope of [`/p/${encodeURIComponent(project)}`, '']) {
-      browser.goto(`${base}${scope}/activity`)
+      browser.goto(`${base}${scope}/working`)
       const action = browser.waitForValue(`(() => {
         const link = document.querySelector('${badge}');
         return link ? { href: link.getAttribute('href'), text: link.textContent } : null;
@@ -626,10 +626,10 @@ describe('Supervisor Cards S1b', () => {
     browser.click(`[data-card-id="${live.card.opOnly}"] [data-action="card-submit"]`)
     browser.waitForFunction(`document.querySelector('[data-card-id="${live.card.opOnly}"]') === null`)
 
-    // Open the newly created task from Tasks list and verify provenance line + link back
-    browser.goto(`${base}/p/${encodeURIComponent(project)}/`)
+    // Open the newly created task from the sidebar quick list and verify provenance line + link back
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/needs-you`)
     const launchedId = waitForSettledSample(browser, `(() => {
-      const rows = [...document.querySelectorAll('[data-task-row="true"]')];
+      const rows = [...document.querySelectorAll('[data-slot="task-row"], [data-task-row="true"]')];
       const match = rows.find((r) => r.textContent?.includes('Operator-edited queue worker'));
       return match?.getAttribute('data-run-id') ?? null;
     })()`) as string

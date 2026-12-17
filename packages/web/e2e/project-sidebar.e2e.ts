@@ -40,9 +40,9 @@ const hasForge = (projectId: string) => projectId === bootProject && forgeAvaila
 /** Every view is one labeled row in NAV_ITEMS order (hearsay-tools/squawk#5162). */
 function expectedNavHrefs(projectId: string): string[] {
   return [
-    scoped(projectId, '/'),
     scoped(projectId, '/needs-you'),
-    scoped(projectId, '/activity'),
+    scoped(projectId, '/working'),
+    scoped(projectId, '/finished'),
     scoped(projectId, '/git'),
     ...(hasForge(projectId) ? [scoped(projectId, '/github')] : []),
     ...(automationsAvailable ? [scoped(projectId, '/automations')] : []),

@@ -295,17 +295,16 @@ it('shows unavailable parent with retry, successful empty state, worker wait and
   expect(browser.count('[data-slot="ask-card"]')).toBe(0)
   // The real server derives attention from the seeded human wait.
   // Visit both lists before the ask detail so its history cannot prime attention.
-  browser.goto(`${base}/p/${project}/`)
+  browser.goto(`${base}/p/${project}/needs-you`)
   const projectAsk = `[data-slot="task-row"][data-run-id="${askId}"]`
   browser.waitForFunction(`document.querySelector('${projectAsk} [aria-label="Needs you"]') !== null`)
   expect(browser.count(`${projectAsk} [aria-label="Needs you"]`)).toBe(1)
   // Since #817 list rows carry the awaited worker ids, so a parked root reads "Waiting for N
   // worker(s)": match the whole family, not only the uncounted spelling.
   expect(browser.count(`${projectAsk} [aria-label^="Waiting for"]`)).toBe(0)
-  browser.goto(`${base}/tasks`)
-  const globalAsk = `[data-slot="global-task-row"][data-run-id="${askId}"]`
-  browser.waitForFunction(`document.querySelector('${globalAsk}')?.textContent.includes('Needs you')`)
-  expect(browser.text(globalAsk)).not.toMatch(/Waiting for (\d+ )?workers?/i)
+  browser.goto(`${base}/needs-you`)
+  browser.waitForFunction(`document.querySelector('[data-route="needs-you"]')?.textContent?.includes('Which implementation should I use?') === true`)
+  expect(browser.text('[data-route="needs-you"]')).not.toMatch(/Waiting for (\d+ )?workers?/i)
   observations.push({ pendingHumanAsk: 'project and global lists need you before detail history loads' })
   open(askId)
   browser.waitForFunction(`document.body.textContent.includes('Which implementation should I use?')`)
@@ -364,12 +363,12 @@ it('retains known IDs during loading, request error and offline pause, then retr
   observations.push({ loading: 'known ID retained', error: 'known ID retained; real retry succeeds', offline: 'paused; reconnect fetch succeeds' })
 })
 
-it('global Tasks and cross-project palette keep parked-root status without listing workers', () => {
-  browser.goto(`${base}/tasks`)
-  browser.waitForFunction(`document.querySelector('[data-slot="global-task-row"][data-run-id="${waitingId}"]') !== null`)
-  // The index row is the run summary since #817, which carries the awaited worker ids: counted.
-  expect(browser.text(`[data-slot="global-task-row"][data-run-id="${waitingId}"]`)).toContain('Waiting for 1 worker')
-  expect(browser.text('body')).not.toContain('Worker')
+it('global Working and cross-project palette keep parked-root status without listing workers as top-level rows', () => {
+  browser.goto(`${base}/working`)
+  const waitingRow = `[data-activity-row="${waitingId}"]`
+  browser.waitForFunction(`document.querySelector('${waitingRow}') !== null`)
+  expect(browser.text(waitingRow)).toContain('Waiting for workers')
+  expect(browser.evaluate(`document.querySelector('[data-activity-row="${ids[0]}"]')`)).toBeNull()
   browser.press('Control+k')
   browser.fill('[cmdk-input]', 'Waiting root fixture')
   browser.waitForFunction(`document.querySelector('[cmdk-list]')?.textContent.includes('Waiting root fixture')`)
@@ -413,11 +412,11 @@ it('keeps request waits consistent in threads, global tasks and the palette at p
       observations.push({ requestWait: id === requestWorkerId ? 'worker' : 'parent', width, height, theme, label, overflow: false })
     }
   }
-  browser.goto(`${base}/tasks`)
-  const parentRow = `[data-slot="global-task-row"][data-run-id="${requestParentId}"]`
-  const workerRow = `[data-slot="global-task-row"][data-run-id="${requestWorkerId}"]`
+  browser.goto(`${base}/working`)
+  const parentRow = `[data-activity-row="${requestParentId}"]`
+  const workerRow = `[data-activity-row="${requestWorkerId}"]`
   browser.waitForFunction(`document.querySelector('${parentRow}') !== null`)
-  expect(browser.text(parentRow)).toContain('Waiting for worker replies')
+  expect(browser.text(parentRow)).toContain('Waiting for workers')
   expect(browser.text(parentRow)).not.toContain('Needs you')
   expect(browser.evaluate(`document.querySelector('${workerRow}')`)).toBeNull()
   browser.press('Control+k')

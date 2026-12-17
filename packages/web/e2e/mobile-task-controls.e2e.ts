@@ -67,7 +67,7 @@ beforeEach(async () => {
   }
   browser.setReducedMotion(false)
   browser.setViewport(360, 640)
-  browser.goto(`${baseUrl}/p/${project}/`)
+  browser.goto(`${baseUrl}/p/${project}/finished`)
   browser.waitForFunction(`document.querySelector('[data-slot="task-card"]') !== null`)
 })
 
@@ -135,7 +135,7 @@ describe('mobile Tasks controls', () => {
       for (const width of [360, 1440]) {
         browser.setViewport(width, width === 360 ? 640 : 900)
         const bounds = waitForSettledSample(browser, `(() => {
-          const header = document.querySelector('[data-route="tasks"] header');
+          const header = document.querySelector('[data-route="finished"] header');
           const nodes = [...header.querySelectorAll('input, button')].filter(el => el.checkVisibility());
           return {
             overflow: document.documentElement.scrollWidth > innerWidth,

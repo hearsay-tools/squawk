@@ -48,9 +48,9 @@ afterAll(async () => {
   if (dataRoot) rmSync(dataRoot, { recursive: true, force: true })
 })
 
-describe('tasks overview — no tasks yet', () => {
+describe('finished tasks — no tasks yet', () => {
   beforeEach(() => {
-    browser.goto(`${baseUrl}${scoped('/')}`)
+    browser.goto(`${baseUrl}${scoped('/finished')}`)
     // The empty state is async: it may render only after /api/v1/runs has answered [].
     browser.waitForFunction(`document.querySelector('[data-slot="tasks-empty"]') !== null`)
   })
@@ -86,7 +86,7 @@ describe('the 404 route', () => {
 
     browser.screenshot(`${artifactsDir}/not-found.png`)
     browser.click(`[data-route="not-found"] a[href="${scoped('/')}"]`)
-    browser.waitForFunction(`location.pathname === '${scoped('/')}' && document.querySelector('[data-route="tasks"]') !== null`)
-    expect(browser.count('[data-route="tasks"]')).toBe(1)
+    browser.waitForFunction(`location.pathname === '${scoped('/needs-you')}' && document.querySelector('[data-route="needs-you"]') !== null`)
+    expect(browser.count('[data-route="needs-you"]')).toBe(1)
   })
 })

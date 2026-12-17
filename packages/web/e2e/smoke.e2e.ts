@@ -353,10 +353,13 @@ describe('cockpit app shell', () => {
     browser.waitForFunction('window.__cezIdle === true')
     browser.evaluate(`localStorage.removeItem('cez-last-location'); localStorage.removeItem('cez-project-locations')`)
     browser.goto(baseUrl + '/')
-    expect(settleAt(scoped('/'), 'Tasks')).toEqual(['Tasks'])
+    expect(settleAt(scoped('/needs-you'), 'Needs you')).toEqual(['Needs you'])
 
-    browser.goto(baseUrl + scoped('/activity'))
-    expect(settleAt(scoped('/activity'), 'Activity')).toEqual(['Activity'])
+    browser.goto(baseUrl + scoped('/working'))
+    expect(settleAt(scoped('/working'), 'Working')).toEqual(['Working'])
+
+    browser.goto(baseUrl + scoped('/finished'))
+    expect(settleAt(scoped('/finished'), 'Finished')).toEqual(['Finished'])
 
     // The nested Settings area: the more specific item wins, and only it. `/settings/skills`
     // is itself a redirect onto the top-level catalog, so this asserts both hops.
@@ -584,9 +587,9 @@ describe('mobile shell', () => {
       // Wait for bootstrap before tapping: it can replace the initial navigation tree.
       browser.waitForFunction('window.__cezIdle === true')
       // The views the drawer used to list: a tab is one tap from any list screen (#621).
-      browser.click(`[data-slot="mobile-tab-bar"] a[data-tab="/activity"]`)
-      pathShown(browser, scoped('/activity'))
-      browser.waitForFunction(`document.querySelector('[data-slot="mobile-top-bar"]')?.textContent.includes('Activity')`)
+      browser.click(`[data-slot="mobile-tab-bar"] a[data-tab="/working"]`)
+      pathShown(browser, scoped('/working'))
+      browser.waitForFunction(`document.querySelector('[data-slot="mobile-top-bar"]')?.textContent.includes('Working')`)
     })
 
     it('closes when the backdrop is tapped, without navigating', () => {
@@ -599,7 +602,7 @@ describe('mobile shell', () => {
       browser.waitForFunction(GONE)
 
       expect(browser.count(DRAWER)).toBe(0)
-      expect(browser.url()).toBe(baseUrl + scoped('/'))
+      expect(browser.url()).toBe(baseUrl + scoped('/needs-you'))
     })
 
     it('closes on Escape', () => {

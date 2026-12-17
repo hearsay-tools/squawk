@@ -24,7 +24,7 @@ const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/ph
 const PHONE = { width: 390, height: 844 }
 const RUN_ID = 'gesture-task'
 const DRAWER = '[data-slot="mobile-nav-drawer"]'
-const CARD = `[data-route="tasks"] [data-slot="task-card"][data-run-id="${RUN_ID}"] a[href]`
+const CARD = `[data-route="finished"] [data-slot="task-card"][data-run-id="${RUN_ID}"] a[href]`
 
 let root: string
 let base: string
@@ -61,9 +61,9 @@ afterAll(async () => {
 
 async function openList(theme: 'light' | 'dark'): Promise<void> {
   browser.setViewport(PHONE.width, PHONE.height)
-  browser.goto(`${base}/p/${project}/`)
+  browser.goto(`${base}/p/${project}/finished`)
   browser.evaluate(`localStorage.setItem('cez-theme', '${theme}')`)
-  browser.goto(`${base}/p/${project}/`)
+  browser.goto(`${base}/p/${project}/finished`)
   browser.waitForFunction(`document.querySelector(${JSON.stringify(CARD)}) !== null && window.__cezIdle === true`)
   await browser.enableTouch()
 }

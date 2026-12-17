@@ -40,9 +40,9 @@ describe('Settings view sidebar (#622)', () => {
       browser.waitForFunction(`document.querySelector('${sidebar} [data-section="appearance"][aria-current="page"]') !== null`)
       // A global page shows no project group, and links the workspace pages (hearsay-tools/squawk#5163).
       // The core rows mount before health supplies the workspace plugin links.
-      expect(browser.waitForValue(`document.querySelector('${sidebar} [data-slot="settings-workspace-nav"] a[href="/activity"]') && JSON.stringify({ groups: [...document.querySelectorAll('${sidebar} [data-slot="settings-nav"]')].map(n => n.dataset.scope),
+      expect(browser.waitForValue(`document.querySelector('${sidebar} [data-slot="settings-workspace-nav"] a[href="/working"]') && JSON.stringify({ groups: [...document.querySelectorAll('${sidebar} [data-slot="settings-nav"]')].map(n => n.dataset.scope),
         workspace: [...document.querySelectorAll('${sidebar} [data-slot="settings-workspace-nav"] a')].map(a => a.getAttribute('href')) })`))
-        .toBe(JSON.stringify({ groups: ['global'], workspace: ['/tasks', '/needs-you', '/activity', '/tools'] }))
+        .toBe(JSON.stringify({ groups: ['global'], workspace: ['/needs-you', '/working', '/finished', '/tools'] }))
       browser.goto(`${base}/settings/agent-defaults`)
       browser.waitForFunction(`document.querySelector('${sidebar} [data-section="agent-defaults"][aria-current="page"]') !== null`)
       // The project index has its own sidebar row, General, and the Settings view tab lands there too.
@@ -53,7 +53,7 @@ describe('Settings view sidebar (#622)', () => {
       browser.waitForFunction(`document.querySelector('[data-route="settings-agent-defaults"]') !== null`)
       browser.click('[data-slot="view-tabs"] a[aria-label="Settings"]')
       expect(browser.waitForValue(`document.querySelector('[data-route="settings"]') && document.querySelector('${sidebar} [aria-current="page"]')?.dataset.section`)).toBe('general')
-      browser.click('[data-slot="view-tabs"] a[aria-label="Tasks"]')
+      browser.click('[data-slot="view-tabs"] a[aria-label="Needs you"]')
       browser.waitForFunction(`document.querySelector('[data-slot="task-quick-list"]') !== null && document.querySelector('${sidebar}') === null`)
     })
   }

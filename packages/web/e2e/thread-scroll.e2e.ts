@@ -110,8 +110,8 @@ function parkAt(target: string) {
 /** Load the thread and wait until the SSE replay has finished growing it (the last turn's
  *  note is rendered) — every measurement below is over the complete transcript. */
 function openThread(query = '', runId = RUN_ID) {
-  browser.goto(`${baseUrl}${scoped('/')}`)
-  browser.waitForFunction(`document.querySelector('[data-route="tasks"]') !== null`)
+  browser.goto(`${baseUrl}${scoped('/finished')}`)
+  browser.waitForFunction(`document.querySelector('[data-route="finished"]') !== null`)
   // This suite measures complete-session virtualization. Exercise the supported
   // full-replay fallback; progressive-history.e2e.ts covers the paginated default.
   // Only the optimized history request fails; actual server/SSE replay stays real.

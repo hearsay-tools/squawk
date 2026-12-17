@@ -714,8 +714,8 @@ describe('GitHub phone list with filter pills at 360x640 (hearsay-tools/squawk#5
 
   it('leaves the other phone views on their own screens', () => {
     browser.setViewport(PHONE.width, PHONE.height)
-    browser.goto(`${base}${scoped('/')}`)
-    browser.waitForFunction(`document.querySelector('[data-route="tasks"]') !== null`)
+    browser.goto(`${base}${scoped('/finished')}`)
+    browser.waitForFunction(`document.querySelector('[data-route="finished"]') !== null`)
     expect(browser.count(PILLS)).toBe(0)
     expect(browser.count(SIDEBAR)).toBe(0)
     browser.goto(`${base}/settings/global/appearance`)

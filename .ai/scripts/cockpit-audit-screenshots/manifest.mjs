@@ -42,16 +42,16 @@ function shot(index, slug, route, pageGroup, theme, viewportKey, description, ac
 
 export const SHOTS = Object.freeze([
   // --- Desktop Dark (01-32): full cockpit surface ---
-  shot(1, 'tasks-overview-dark', `${P}/`, 'tasks', 'dark', 'desktop', 'Project tasks overview (acme-api) in dark theme'),
-  shot(2, 'global-tasks-dark', '/tasks', 'tasks', 'dark', 'desktop', 'Global multi-project tasks list in dark theme'),
+  shot(1, 'tasks-overview-dark', `${P}/finished`, 'tasks', 'dark', 'desktop', 'Project finished tasks (acme-api) in dark theme'),
+  shot(2, 'global-tasks-dark', '/finished', 'tasks', 'dark', 'desktop', 'Global multi-project finished tasks list in dark theme'),
   shot(3, 'new-task-dark', `${P}/new`, 'new-task', 'dark', 'desktop', 'New task composer in dark theme'),
   shot(4, 'task-thread-waiting-dark', `${P}/tasks/${RUN_IDS.waiting}`, 'task-detail', 'dark', 'desktop', 'Waiting task thread with rich transcript and pending human question in dark theme'),
   shot(5, 'task-thread-review-dark', `${P}/tasks/${RUN_IDS.review}`, 'task-detail', 'dark', 'desktop', 'Review task thread with completed workflow steps in dark theme'),
   shot(6, 'task-changes-dark', `${P}/tasks/${RUN_IDS.review}/changes`, 'task-git', 'dark', 'desktop', 'Review task changes diff view in dark theme'),
   shot(7, 'task-files-dark', `${P}/tasks/${RUN_IDS.review}/files?path=src/auth/token-rotation.ts`, 'task-git', 'dark', 'desktop', 'Review task file browser with TypeScript source open in dark theme'),
   shot(8, 'task-commits-dark', `${P}/tasks/${RUN_IDS.review}/commits`, 'task-git', 'dark', 'desktop', 'Review task commits list in dark theme'),
-  shot(9, 'activity-project-dark', `${P}/activity`, 'activity', 'dark', 'desktop', 'Project live activity view (acme-api) in dark theme'),
-  shot(10, 'activity-global-dark', '/activity', 'activity', 'dark', 'desktop', 'Global live activity view across acme-api and acme-web in dark theme'),
+  shot(9, 'activity-project-dark', `${P}/working`, 'activity', 'dark', 'desktop', 'Project live working view (acme-api) in dark theme'),
+  shot(10, 'activity-global-dark', '/working', 'activity', 'dark', 'desktop', 'Global live working view across acme-api and acme-web in dark theme'),
   shot(11, 'git-main-dark', `${P}/git`, 'repo-git', 'dark', 'desktop', 'Repository Git main branch history in dark theme'),
   shot(12, 'git-branches-dark', `${P}/git/branches`, 'repo-git', 'dark', 'desktop', 'Repository Git branches list in dark theme'),
   shot(13, 'git-changes-dark', `${P}/git/changes`, 'repo-git', 'dark', 'desktop', 'Repository uncommitted working tree changes in dark theme'),
@@ -76,7 +76,7 @@ export const SHOTS = Object.freeze([
   shot(32, 'not-found-dark', `${P}/does-not-exist`, 'error', 'dark', 'desktop', '404 Not Found route in dark theme'),
 
   // --- Desktop Light (33-38): theme parity check ---
-  shot(33, 'tasks-overview-light', `${P}/`, 'tasks', 'light', 'desktop', 'Project tasks overview (acme-api) in light theme'),
+  shot(33, 'tasks-overview-light', `${P}/finished`, 'tasks', 'light', 'desktop', 'Project finished tasks (acme-api) in light theme'),
   shot(34, 'new-task-light', `${P}/new`, 'new-task', 'light', 'desktop', 'New task composer in light theme'),
   shot(35, 'task-thread-waiting-light', `${P}/tasks/${RUN_IDS.waiting}`, 'task-detail', 'light', 'desktop', 'Waiting task thread with pending human question in light theme'),
   shot(36, 'task-changes-light', `${P}/tasks/${RUN_IDS.review}/changes`, 'task-git', 'light', 'desktop', 'Review task changes diff view in light theme'),
@@ -84,21 +84,21 @@ export const SHOTS = Object.freeze([
   shot(38, 'settings-global-agents-light', '/settings/global/agents', 'settings-global', 'light', 'desktop', 'Global settings: agents and accounts in light theme'),
 
   // --- Mobile Dark Core (39-43): preserved baseline slots ---
-  shot(39, 'tasks-overview-mobile', `${P}/`, 'tasks', 'dark', 'mobile', 'Project tasks overview (acme-api) on mobile dark'),
+  shot(39, 'tasks-overview-mobile', `${P}/finished`, 'tasks', 'dark', 'mobile', 'Project finished tasks (acme-api) on mobile dark'),
   shot(40, 'new-task-mobile', `${P}/new`, 'new-task', 'dark', 'mobile', 'New task composer on mobile dark'),
   shot(41, 'task-thread-waiting-mobile', `${P}/tasks/${RUN_IDS.waiting}`, 'task-detail', 'dark', 'mobile', 'Waiting task thread with pending question on mobile dark'),
   shot(42, 'task-changes-mobile', `${P}/tasks/${RUN_IDS.review}/changes`, 'task-git', 'dark', 'mobile', 'Review task changes diff view on mobile dark'),
   shot(43, 'settings-global-appearance-mobile', '/settings/global/appearance', 'settings-global', 'dark', 'mobile', 'Global settings: appearance on mobile dark'),
 
   // --- Mobile Dark Expanded (44-68): every major cockpit page group ---
-  shot(44, 'global-tasks-mobile', '/tasks', 'tasks', 'dark', 'mobile', 'Global multi-project tasks list on mobile dark'),
+  shot(44, 'global-tasks-mobile', '/finished', 'tasks', 'dark', 'mobile', 'Global multi-project finished tasks list on mobile dark'),
   shot(45, 'task-thread-review-mobile', `${P}/tasks/${RUN_IDS.review}`, 'task-detail', 'dark', 'mobile', 'Review task thread with completed workflow steps on mobile dark'),
   shot(46, 'task-question-mobile', `${P}/tasks/${RUN_IDS.waiting}/question`, 'task-detail', 'dark', 'mobile', 'Task Question tab with pending human ask on mobile dark'),
   shot(47, 'task-activity-mobile', `${P}/tasks/${RUN_IDS.parent}/overview`, 'task-detail', 'dark', 'mobile', 'Task Overview tab showing parent and worker activity on mobile dark'),
   shot(48, 'task-files-mobile', `${P}/tasks/${RUN_IDS.review}/files?path=src/auth/token-rotation.ts`, 'task-git', 'dark', 'mobile', 'Review task file browser on mobile dark'),
   shot(49, 'task-commits-mobile', `${P}/tasks/${RUN_IDS.review}/commits`, 'task-git', 'dark', 'mobile', 'Review task commits list on mobile dark'),
-  shot(50, 'activity-project-mobile', `${P}/activity`, 'activity', 'dark', 'mobile', 'Project live activity view on mobile dark'),
-  shot(51, 'activity-global-mobile', '/activity', 'activity', 'dark', 'mobile', 'Global live activity view across projects on mobile dark'),
+  shot(50, 'activity-project-mobile', `${P}/working`, 'activity', 'dark', 'mobile', 'Project live working view on mobile dark'),
+  shot(51, 'activity-global-mobile', '/working', 'activity', 'dark', 'mobile', 'Global live working view across projects on mobile dark'),
   shot(52, 'git-main-mobile', `${P}/git`, 'repo-git', 'dark', 'mobile', 'Repository Git main branch history on mobile dark'),
   shot(53, 'git-branches-mobile', `${P}/git/branches`, 'repo-git', 'dark', 'mobile', 'Repository Git branches list on mobile dark'),
   shot(54, 'git-changes-mobile', `${P}/git/changes`, 'repo-git', 'dark', 'mobile', 'Repository uncommitted working tree changes on mobile dark'),

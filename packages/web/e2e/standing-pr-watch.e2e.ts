@@ -231,7 +231,7 @@ afterAll(async () => {
 describe('Standing PR Watch cockpit UI (S4)', () => {
   it('renders Waiting for feedback, Pending Finish, and live watch facts under Activity Waiting outside across desktop and mobile light/dark', () => {
     browser.setViewport(1280, 800)
-    browser.goto(`${base}/p/${encodeURIComponent(project)}/activity`)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/working`)
     const summary = waitForSettledSample(browser, `(() => {
       const outside = document.querySelector('[data-slot="activity-outside"]');
       const working = document.querySelector('[data-slot="activity-working"]');

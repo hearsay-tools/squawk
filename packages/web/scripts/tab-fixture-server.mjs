@@ -70,7 +70,7 @@ const seed = (dir, projectId) => {
   const archived = sizes?.archived ?? (taskList === 'project' ? 1000 : taskList === 'global' ? 200 : 0)
   for (let i = 0; i < active + archived; i++) {
     const run = store.createRun({ title: `Tab task ${i}`, task: `Tab task ${i}`, workflow: 'quick-task', steps: [] })
-    store.updateRun(run.id, taskList ? { createdAt: new Date(Date.now() - (active + archived - i) * 1000).toISOString(), status: i < active ? 'running' : 'done', archived: i >= active, inputTokens: 12345, outputTokens: 678, costUsd: 0.12, ...(i >= active ? { finishedAt: new Date().toISOString() } : {}) } : { status: 'done' })
+    store.updateRun(run.id, taskList ? { createdAt: new Date(Date.now() - (active + archived - i) * 1000).toISOString(), status: 'done', archived: i >= active, inputTokens: 12345, outputTokens: 678, costUsd: 0.12, finishedAt: new Date(Date.now() - (active + archived - i) * 1000).toISOString() } : { status: 'done' })
     store.eventLog.appendEvent(run.id, { type: 'item.completed', item: { kind: 'message', id: 'initial', role: 'assistant', text: `Tab fixture transcript ${run.id}` } })
   }
   return store
@@ -114,11 +114,12 @@ const indexCommand = command => {
 // Fixture-only insertion seam: deterministic seed times permit a middle insert as well as a prepend.
 function insertTask(command) {
   if (!command) return
-  const { projectId = 'boot', title, beforeTitle } = command
+  const { projectId = 'boot', title, beforeTitle, status = 'done' } = command
   const target = stores.get(projectId)
   const before = beforeTitle && target.queries.listRunIds().map(id => target.getRun(id)).find(run => run.title === beforeTitle)
   const run = target.createRun({ title, task: title, workflow: 'quick-task', steps: [] })
-  target.updateRun(run.id, { status: 'running', ...(before ? { createdAt: new Date(Date.parse(before.createdAt) + 500).toISOString() } : {}) })
+  const createdAt = before ? new Date(Date.parse(before.createdAt) + 500).toISOString() : undefined
+  target.updateRun(run.id, { status, ...(status === 'done' ? { finishedAt: createdAt ?? new Date().toISOString() } : {}), ...(createdAt ? { createdAt } : {}) })
 }
 function startStreams(command) {
   if (command.streaming) {

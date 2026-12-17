@@ -120,7 +120,7 @@ it.each([false, true])('ten mixed tabs (separate visible windows: %s) share work
       }
       const selected = pages.map((_, index) => fixture.runs[(index % 2) * 10 + Math.floor(index / 2)]!)
       await Promise.all(pages.map((page, i) => request('Page.navigate', {
-        url: `${fixture.origin}${!windows && i % 3 === 0 ? '/tasks' : `/p/${selected[i]!.projectId}/tasks/${selected[i]!.runId}`}`,
+        url: `${fixture.origin}${!windows && i % 3 === 0 ? '/finished' : `/p/${selected[i]!.projectId}/tasks/${selected[i]!.runId}`}`,
       }, page.sessionId)))
       for (const [i, page] of pages.entries()) {
         if (!windows) await request('Target.activateTarget', { targetId: page.targetId })
