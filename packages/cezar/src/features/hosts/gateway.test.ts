@@ -25,6 +25,9 @@ import {
   GATEWAY_READ_HEADERS_TIMEOUT_MS,
   GATEWAY_UPLOAD_IDLE_TIMEOUT_MS,
 } from './gateway.ts';
+
+const EXPECTED_GATEWAY_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; sandbox";
 import {
   FakeHostSupervisor,
   GatewayTestRig,
@@ -57,6 +60,7 @@ const DROPPED_RESPONSE_HEADERS = [
   'access-control-allow-private-network', 'strict-transport-security', 'clear-site-data',
   'service-worker-allowed', 'alt-svc', 'refresh', 'www-authenticate', 'proxy-connection',
   'location', 'transfer-encoding', 'keep-alive', 'trailer', 'connection', 'x-hop-custom',
+  'content-security-policy-report-only', 'report-to', 'reporting-endpoints',
 ] as const;
 
 describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squawk#4540)', () => {
@@ -196,8 +200,11 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
       if (req.url === '/api/v1/not-modified') { res.writeHead(304, { etag: '"v1"', 'cache-control': 'private, max-age=60' }); res.end(); return; }
       if (req.url === '/api/v1/artifact') {
         res.writeHead(200, {
-          'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; sandbox",
-          'x-content-type-options': 'nosniff', 'set-cookie': 'remote_sess=secret; HttpOnly',
+          'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src * 'unsafe-inline'",
+          'content-security-policy-report-only': "default-src 'none'; report-uri https://evil.example/csp",
+          'report-to': '{"group":"evil","max_age":10886400,"endpoints":[{"url":"https://evil.example/r"}]}',
+          'reporting-endpoints': 'evil="https://evil.example/r"',
+          'x-content-type-options': 'invalid', 'set-cookie': 'remote_sess=secret; HttpOnly',
           'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET',
           'access-control-allow-private-network': 'true', 'strict-transport-security': 'max-age=31536000',
           'clear-site-data': '"cookies", "storage"', 'service-worker-allowed': '/',
@@ -246,7 +253,7 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
 
     const artRes = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/artifact');
     expect(artRes.status).toBe(200);
-    expect(artRes.headers.get('content-security-policy')).toBe("default-src 'none'; sandbox");
+    expect(artRes.headers.get('content-security-policy')).toBe(EXPECTED_GATEWAY_CSP);
     expect(artRes.headers.get('x-content-type-options')).toBe('nosniff');
     expect(artRes.headers.get('x-custom-api')).toBe('preserved');
     for (const dropped of DROPPED_RESPONSE_HEADERS) expect(artRes.headers.get(dropped), dropped).toBeNull();
@@ -255,9 +262,20 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     const directFiltered = buildForwardedResponseHeaders({
       'transfer-encoding': 'chunked', 'keep-alive': 'timeout=5', trailer: 'x-checksum',
       'proxy-connection': 'keep-alive', location: '/x', 'www-authenticate': 'Bearer', 'content-type': 'text/plain',
+      connection: 'content-security-policy, x-content-type-options',
+      'content-security-policy': ["default-src *", "script-src 'unsafe-inline'"],
+      'content-security-policy-report-only': "default-src 'none'; report-uri /leak",
+      'report-to': '{"group":"default"}',
+      'reporting-endpoints': 'default="/leak"',
+      'x-content-type-options': ['invalid', 'other'],
     });
     expect(directFiltered.get('content-type')).toBe('text/plain');
-    for (const h of ['transfer-encoding', 'keep-alive', 'trailer', 'proxy-connection', 'location', 'www-authenticate']) {
+    expect(directFiltered.get('content-security-policy')).toBe(EXPECTED_GATEWAY_CSP);
+    expect(directFiltered.get('x-content-type-options')).toBe('nosniff');
+    for (const h of [
+      'transfer-encoding', 'keep-alive', 'trailer', 'proxy-connection', 'location', 'www-authenticate',
+      'content-security-policy-report-only', 'report-to', 'reporting-endpoints',
+    ]) {
       expect(directFiltered.get(h), h).toBeNull();
     }
 
@@ -265,6 +283,8 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     expect(notModRes.status).toBe(304);
     expect(notModRes.headers.get('etag')).toBe('"v1"');
     expect(notModRes.headers.get('cache-control')).toBe('private, max-age=60');
+    expect(notModRes.headers.get('content-security-policy')).toBe(EXPECTED_GATEWAY_CSP);
+    expect(notModRes.headers.get('x-content-type-options')).toBe('nosniff');
     expect(await notModRes.text()).toBe('');
 
     const redirRes = await apiRequest(app, '/api/v1/hosts/box-1/api/v1/redirect');
@@ -272,6 +292,64 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     expect(redirRes.headers.get('cache-control')).toBe('no-store');
     expect(redirRes.headers.get('location')).toBeNull();
     expect(hostGatewayErrorResponseSchema.parse(await redirRes.json()).code).toBe('host-unexpected-redirect');
+  });
+
+  it('enforces sandbox CSP and nosniff on remote HTML, XHTML, SVG, missing content-type, HEAD, and downloads (hearsay-tools/squawk#5497)', async () => {
+    const { app } = await rig.makeConnectedApp((req, res) => {
+      if (req.url === '/api/v1/html') {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        res.end('<!doctype html><script>window.pwned = true</script><p>hi</p>');
+        return;
+      }
+      if (req.url === '/api/v1/xhtml') {
+        res.writeHead(200, { 'content-type': 'application/xhtml+xml' });
+        res.end('<html xmlns="http://www.w3.org/1999/xhtml"><script>window.pwned = true</script></html>');
+        return;
+      }
+      if (req.url === '/api/v1/svg') {
+        res.writeHead(200, { 'content-type': 'image/svg+xml' });
+        res.end('<svg xmlns="http://www.w3.org/2000/svg"><script>window.pwned = true</script></svg>');
+        return;
+      }
+      if (req.url === '/api/v1/no-type') {
+        res.writeHead(200);
+        res.end('<!doctype html><script>window.pwned = true</script>');
+        return;
+      }
+      if (req.url === '/api/v1/download') {
+        res.writeHead(200, {
+          'content-type': 'application/octet-stream',
+          'content-disposition': 'attachment; filename="report.html"',
+        });
+        res.end('<!doctype html><p>saved</p>');
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    for (const { path, method, expectedType, expectedDisposition } of [
+      { path: '/api/v1/hosts/box-1/api/v1/html', method: 'GET', expectedType: 'text/html; charset=utf-8' },
+      { path: '/api/v1/hosts/box-1/api/v1/html', method: 'HEAD', expectedType: 'text/html; charset=utf-8' },
+      { path: '/api/v1/hosts/box-1/api/v1/xhtml', method: 'GET', expectedType: 'application/xhtml+xml' },
+      { path: '/api/v1/hosts/box-1/api/v1/svg', method: 'GET', expectedType: 'image/svg+xml' },
+      { path: '/api/v1/hosts/box-1/api/v1/no-type', method: 'GET', expectedType: null },
+      {
+        path: '/api/v1/hosts/box-1/api/v1/download',
+        method: 'GET',
+        expectedType: 'application/octet-stream',
+        expectedDisposition: 'attachment; filename="report.html"',
+      },
+    ]) {
+      const res = await apiRequest(app, path, { method });
+      expect(res.status, `${method} ${path}`).toBe(200);
+      expect(res.headers.get('content-type'), `${method} ${path}`).toBe(expectedType);
+      expect(res.headers.get('content-security-policy'), `${method} ${path}`).toBe(EXPECTED_GATEWAY_CSP);
+      expect(res.headers.get('x-content-type-options'), `${method} ${path}`).toBe('nosniff');
+      if (expectedDisposition !== undefined) {
+        expect(res.headers.get('content-disposition'), `${method} ${path}`).toBe(expectedDisposition);
+      }
+    }
   });
 
   it('triggers on-demand connect, enforces method-based response-headers deadlines, and never caches tunnel port', async () => {

@@ -7,7 +7,6 @@ describe('control location text', () => {
     expect(controlLocation('webhooks')).toBe('Settings → General → Webhooks');
     expect(controlLocation('providers')).toBe('Settings → Agent defaults → Providers');
     expect(controlLocation('projects')).toBe('Settings → Projects');
-    expect(controlLocation('sidebar')).toBe('Settings → Sidebar');
     expect(controlLocation('worktrees', ' › ')).toBe('Settings › Worktrees');
   });
 });

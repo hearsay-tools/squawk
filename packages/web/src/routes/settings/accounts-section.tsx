@@ -468,7 +468,7 @@ function AgentCard({
 
 /**
  * The runner and model a project that has chosen nothing runs. On this page because it is the same
- * subject as the agents above. DEFAULTS, never overrides: a project's own `.ai/cezar/config.json`
+ * subject as the agents above. DEFAULTS, never overrides: a project's own `.ai/squawk/config.json`
  * still wins key by key. Which account a project uses is that project's own setting.
  */
 function DefaultsForNewProjects({ runners }: { runners: RunnersResponse }) {

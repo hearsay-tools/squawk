@@ -43,7 +43,7 @@ function asObject(value: unknown): Record<string, unknown> | null {
 }
 
 /**
- * The boot repo's `.ai/cezar/config.json` resource keys, read RAW (not through
+ * The boot repo's `.ai/squawk/config.json` resource keys, read RAW (not through
  * `loadConfig`) so only values the user explicitly set are imported — a
  * defaulted value must not masquerade as a preference. Bounds mirror the
  * workspace `resources` schema; out-of-range values are simply not imported.

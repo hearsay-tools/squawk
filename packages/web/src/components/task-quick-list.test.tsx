@@ -10,12 +10,11 @@ import { queryKeys } from '@/api/queries'
 import type { CockpitTaskFilterItem, RunRecord, RunSummary } from '@open-mercato/cezar-api-client'
 import { SidebarOriginProvider } from '@/components/sidebar-origin-filter'
 import { ReferenceStatusProvider, ReferenceStatusRegistry } from '@/components/reference-status'
-import { QuickListBuckets, TaskQuickList, TaskQuickListContainer } from '@/components/task-quick-list'
+import { TaskQuickList, TaskQuickListContainer } from '@/components/task-quick-list'
 import type { StatusDotTone } from '@/components/status-dot'
 import { SEMANTIC_TEXT_CLASS } from '@/lib/status-semantics'
 import { UNREAD_ROW_CLASS } from '@/components/unread-mark'
 import { resetSwipeStore } from '@/components/use-swipe-to-archive'
-import { groupRuns } from '@/lib/task-groups'
 import {
   RUN_STATUS,
 } from '@open-mercato/cezar-api-client/contract/test-factories.testkit';
@@ -64,6 +63,9 @@ function run(over: Partial<RunRecord> = {}): RunSummary {
     workflow: 'default',
     task: `task ${seq}`,
     status: RUN_STATUS.done,
+    // Working and Finished list only pinned rows in the sidebar; tests that exercise unpinned
+    // behavior pass `pinned: false` (or a Needs you status) explicitly.
+    pinned: true,
     createdAt: ago(60_000),
     tokensUsed: 0,
     archived: false,
@@ -194,10 +196,51 @@ describe('status section folding (#811)', () => {
       }
       expect(document.activeElement).toBe(document.body)
     })
+    it('moves keyboard focus cleanly when unpinning a Working or Finished row removes it from the sidebar', () => {
+      const n1 = run({ id: 'n1', status: RUN_STATUS.waiting, pinned: false })
+      const w1 = run({ id: 'w1', status: RUN_STATUS.running, pinned: true, createdAt: ago(120_000) })
+      const w2 = run({ id: 'w2', status: RUN_STATUS.running, pinned: true, createdAt: ago(60_000) })
+      const f1 = run({ id: 'f1', status: RUN_STATUS.done, pinned: true })
+      const list = (runs: RunSummary[]) => (
+        <QueryClientProvider client={createQueryClient()}>
+          <MemoryRouter>
+            <TaskQuickList projectId="unpin-focus" runs={runs} origin="all" taskFilters={AUTO_FILTERS} onOriginChange={() => {}} onTogglePin={() => {}} />
+          </MemoryRouter>
+        </QueryClientProvider>
+      )
+
+      // 1. Unpinning the first Working row moves focus to the next sibling row in Working.
+      const { rerender } = render(list([n1, w1, w2, f1]))
+      act(() => control('[data-run-id="w2"] [data-slot="pin-toggle"]').focus())
+      rerender(list([n1, w1, { ...w2, pinned: false }, f1]))
+      expect(row('w2')).toBeNull()
+      expect(document.activeElement).toBe(control('[data-run-id="w1"] a'))
+
+      // 2. Unpinning the last remaining Working row drops the Working bucket and moves focus to the next group's toggle (Finished).
+      act(() => control('[data-run-id="w1"] [data-slot="pin-toggle"]').focus())
+      rerender(list([n1, { ...w1, pinned: false }, { ...w2, pinned: false }, f1]))
+      expect(row('w1')).toBeNull()
+      expect(document.querySelector('[data-bucket="Working"]')).toBeNull()
+      expect(document.activeElement).toBe(control('[data-bucket="Finished"] [data-slot="section-toggle"]'))
+
+      // 3. Unpinning the only remaining Finished row moves focus to the previous group's toggle (Needs you).
+      act(() => control('[data-run-id="f1"] [data-slot="pin-toggle"]').focus())
+      rerender(list([n1, { ...w1, pinned: false }, { ...w2, pinned: false }, { ...f1, pinned: false }]))
+      expect(row('f1')).toBeNull()
+      expect(document.querySelector('[data-bucket="Finished"]')).toBeNull()
+      expect(document.activeElement).toBe(control('[data-bucket="Needs you"] [data-slot="section-toggle"]'))
+
+      // 4. When the final remaining row leaves the sidebar (no buckets left), focus lands on the list heading rather than document.body.
+      act(() => control('[data-run-id="n1"] a').focus())
+      rerender(list([{ ...n1, status: RUN_STATUS.done }, { ...w1, pinned: false }, { ...w2, pinned: false }, { ...f1, pinned: false }]))
+      expect(row('n1')).toBeNull()
+      expect(document.activeElement).toBe(control('[data-slot="quick-list-heading"]'))
+      expect(document.activeElement).not.toBe(document.body)
+    })
   })
 
   it('starts expanded, folds independently, and remembers each section after remount', () => {
-    const runs = [run({ id: 'ask', status: RUN_STATUS.waiting }), run({ id: 'done' }), run({ id: 'work', status: RUN_STATUS.running })]
+    const runs = [run({ id: 'ask', status: RUN_STATUS.waiting, pinned: false }), run({ id: 'done', pinned: true }), run({ id: 'work', status: RUN_STATUS.running, pinned: true })]
     renderList({ runs })
     const toggle = screen.getByRole('button', { name: 'Finished 1' })
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
@@ -214,58 +257,23 @@ describe('status section folding (#811)', () => {
     expect(row('done')).not.toBeNull()
   })
 
-  it('shows full task counts and live attention for folded sections, including capped rows', () => {
-    const runs = [run({ id: 'a', status: RUN_STATUS.waiting }), run({ id: 'b', status: RUN_STATUS.waiting }), run({ id: 'c' })]
-    renderList({ runs, rowLimit: 1 })
-    const toggle = screen.getByRole('button', { name: 'Needs you 2' })
+  it('shows full uncapped counts and live attention for folded sections without cut links or Archive all', () => {
+    const runs = [
+      ...Array.from({ length: 12 }, (_, i) => run({ id: `need-${i}`, status: RUN_STATUS.waiting, pinned: false, createdAt: ago(60_000 + i) })),
+      run({ id: 'pin-done', pinned: true }),
+    ]
+    renderList({ runs })
+    expect(document.querySelectorAll('[data-bucket="Needs you"] [data-slot="task-row"]')).toHaveLength(12)
+    expect(document.querySelector('[data-slot="section-cut-link"]')).toBeNull()
+    expect(document.querySelector('[data-action="archive-group"]')).toBeNull()
+    const toggle = screen.getByRole('button', { name: 'Needs you 12' })
     fireEvent.click(toggle)
     expect(toggle.querySelector('[data-slot="status-dot"]')?.getAttribute('data-tone')).toBe('pending')
     expect(screen.getByRole('button', { name: 'Finished 1' })).toBeTruthy()
     cleanup()
-    renderList({ runs: [...runs, run({ id: 'new', status: RUN_STATUS.review })], rowLimit: 1 })
-    expect(screen.getByRole('button', { name: 'Needs you 3' }).getAttribute('aria-expanded')).toBe('false')
-    expect(row('a')).toBeNull()
-  })
-
-  it('shows "shown of total" on a cut open section and links to that section on the Tasks page', () => {
-    const runs = Array.from({ length: 4 }, (_, i) => run({ id: `f${i}`, createdAt: ago(60_000 + i) }))
-    renderList({ runs, rowLimit: 2 })
-    const link = screen.getByRole('link', { name: 'Finished: showing 2 of 4, see all' })
-    expect(link.textContent).toBe('2 of 4')
-    expect(link.getAttribute('href')).toBe('/finished')
-    expect(link.getAttribute('title')).toMatch(/2 of 4/)
-    // The toggle keeps the full count, and the link stays out of the heading the sweep reads.
-    expect(screen.getByRole('button', { name: 'Finished 4' })).toBeTruthy()
-    expect(link.closest('h2')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Finished 4' }))
-    expect(document.querySelector('[data-slot="section-cut-link"]')).toBeNull()
-  })
-
-  it('links an automations section to the automations origin, and says 0 of N when the budget is spent', () => {
-    // Working comes before Finished, so it spends the one-row budget first (hearsay-tools/squawk#4883).
-    renderList({ runs: [auto({ id: 'w', status: RUN_STATUS.running }), auto({ id: 'd1' }), auto({ id: 'd2' })], origin: 'automations', rowLimit: 1 })
-    const link = screen.getByRole('link', { name: 'Finished: showing 0 of 2, see all' })
-    expect(link.getAttribute('href')).toBe('/finished?origin=automations')
-    expect(screen.queryByRole('link', { name: /^Working:/ })).toBeNull()
-  })
-
-  it('counts pinned rows as shown, and keeps the plain count on a section the budget does not cut', () => {
-    // The pin bypasses the budget, so 2 of 3 rows show.
-    renderList({ runs: [run({ id: 'a' }), run({ id: 'b', pinned: true }), run({ id: 'c' })], rowLimit: 1 })
-    expect(screen.getByRole('link', { name: 'Finished: showing 2 of 3, see all' })).toBeTruthy()
-    cleanup()
-    renderList({ runs: [run({ id: 'a' }), run({ id: 'b' })] })
-    expect(screen.getByRole('button', { name: 'Finished 2' }).textContent).toBe('Finished 2')
-    expect(document.querySelector('[data-slot="section-cut-link"]')).toBeNull()
-  })
-
-  it('offers only the unpinned Finished sweep even when folded and every row is capped', () => {
-    const onSweep = vi.fn()
-    renderList({ runs: [run({ id: 'plain' }), run({ id: 'pin', pinned: true })], rowLimit: 0, onSweep })
-    fireEvent.click(screen.getByRole('button', { name: 'Finished 2' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Archive all' }))
-    expect(onSweep).toHaveBeenCalledExactlyOnceWith('unpinned')
-    expect(document.querySelector('[data-scope="pinned"]')).toBeNull()
+    renderList({ runs: [...runs, run({ id: 'new', status: RUN_STATUS.review, pinned: false })] })
+    expect(screen.getByRole('button', { name: 'Needs you 13' }).getAttribute('aria-expanded')).toBe('false')
+    expect(row('need-0')).toBeNull()
   })
 
   it('moves live updates into saved folded sections without duplication, retaining attention and focus', () => {
@@ -303,37 +311,26 @@ describe('status section folding (#811)', () => {
 })
 
 describe('TaskQuickList', () => {
-  it('renders the buckets in the sidebar order, active work above finished work, with their runs', () => {
+  it('renders Needs you (pinned or unpinned) and only pinned Working and Finished rows, without duplicating pinned attention tasks', () => {
     renderList({
       runs: [
         run({ id: 'a', title: 'Structured changes endpoint', status: RUN_STATUS.review, pinned: true }),
-        run({ id: 'pin', title: 'Kept', pinned: true }),
-        run({ id: 'b', title: 'Normalize agent-event protocol', status: RUN_STATUS.running }),
-        run({ id: 'c', title: 'README parallel-agents tagline', status: RUN_STATUS.done }),
+        run({ id: 'u', title: 'Unpinned needs you', status: RUN_STATUS.waiting, pinned: false }),
+        run({ id: 'pin-work', title: 'Pinned working', status: RUN_STATUS.running, pinned: true }),
+        run({ id: 'b', title: 'Normalize agent-event protocol', status: RUN_STATUS.running, pinned: false }),
+        run({ id: 'pin', title: 'Kept', status: RUN_STATUS.done, pinned: true }),
+        run({ id: 'c', title: 'README parallel-agents tagline', status: RUN_STATUS.done, pinned: false }),
       ],
     })
 
     const headers = [...document.querySelectorAll('[data-slot="quick-list-bucket"] h2')].map((h) => h.textContent)
-    expect(headers).toEqual(['Needs you 1', 'Working 1', 'Finished 2'])
-    expect(rowsIn('Needs you')).toEqual(['Structured changes endpointNeeds review · 1m'])
-    expect(rowsIn('Working')).toEqual(['Normalize agent-event protocol1m'])
-    expect(rowsIn('Finished')).toEqual(['Kept1m', 'README parallel-agents tagline1m'])
-  })
-
-  it('spends an overall row budget on Working before Finished', () => {
-    renderList({
-      runs: [
-        run({ id: 'done', title: 'Finished task', status: RUN_STATUS.done }),
-        run({ id: 'work', title: 'Working task', status: RUN_STATUS.running }),
-      ],
-      sidebarLimits: { overall: 1 },
-    })
-
-    const headers = [...document.querySelectorAll('[data-slot="quick-list-bucket"] h2')].map((h) => h.textContent)
-    expect(headers[0]).toBe('Working 1')
-    expect(document.querySelector('[data-run-id="work"]')).not.toBeNull()
-    expect(document.querySelector('[data-run-id="done"]')).toBeNull()
-    expect(screen.getByRole('link', { name: 'Finished: showing 0 of 1, see all' })).toBeTruthy()
+    expect(headers).toEqual(['Needs you 2', 'Working 1', 'Finished 1'])
+    expect(rowsIn('Needs you')).toEqual(['Structured changes endpointNeeds review · 1m', 'Unpinned needs you1m'])
+    expect(rowsIn('Working')).toEqual(['Pinned working1m'])
+    expect(rowsIn('Finished')).toEqual(['Kept1m'])
+    expect(row('b')).toBeNull()
+    expect(row('c')).toBeNull()
+    expect(document.querySelectorAll('[data-run-id="a"]')).toHaveLength(1)
   })
 
   it('puts the code in the status column above the indicator, in the status ink, and out of the metadata line', () => {
@@ -406,6 +403,7 @@ describe('TaskQuickList', () => {
           id: 'pr1',
           title: 'Has a PR',
           status: RUN_STATUS.review,
+          pinned: false,
           pullRequestUrl: 'https://github.com/o/r/pull/7',
         }),
       ],
@@ -818,10 +816,10 @@ describe('TaskQuickList', () => {
       expect(bucket('Needs you').querySelector('[data-run-id="kept"]')).toBeNull()
     })
 
-    it('offers Pin on an ordinary row and Unpin on a pinned one, reporting the state asked for', () => {
+    it('offers Pin on an unpinned Needs you row and Unpin on a pinned one, reporting the state asked for', () => {
       const onTogglePin = vi.fn()
       renderList({
-        runs: [run({ id: 'plain', status: RUN_STATUS.done }), run({ id: 'kept', status: RUN_STATUS.done, pinned: true })],
+        runs: [run({ id: 'plain', status: RUN_STATUS.waiting, pinned: false }), run({ id: 'kept', status: RUN_STATUS.done, pinned: true })],
         onTogglePin,
       })
 
@@ -836,12 +834,12 @@ describe('TaskQuickList', () => {
     // Rule: A row control is never hidden: it can be found without a pointer over the row.
     it('is always painted: quiet while unpinned, amber and full strength while pinned', () => {
       renderList({
-        runs: [run({ id: 'plain', status: RUN_STATUS.done }), run({ id: 'kept', status: RUN_STATUS.done, pinned: true })],
+        runs: [run({ id: 'plain', status: RUN_STATUS.waiting, pinned: false }), run({ id: 'kept', status: RUN_STATUS.done, pinned: true })],
         onTogglePin: vi.fn(),
         onArchiveRun: vi.fn(),
       })
       const pinOf = (id: string) => row(id)?.querySelector('[data-slot="pin-toggle"]') as HTMLElement
-      for (const control of [pinOf('plain'), row('plain')?.querySelector('[data-action="archive-run"]') as HTMLElement]) {
+      for (const control of [pinOf('plain'), row('kept')?.querySelector('[data-action="archive-run"]') as HTMLElement]) {
         expect(control.className).not.toMatch(/(^|\s)opacity-0(\s|$)/)
         expect(control.className).toContain('opacity-70')
         expect(control.className).toContain('group-hover/task-row:opacity-100')
@@ -1052,6 +1050,12 @@ describe('TaskQuickList', () => {
       expect(document.querySelectorAll('[data-slot="task-row"]')).toHaveLength(0)
     })
 
+    it('says nothing needs you or is pinned when only unpinned Working or Finished tasks exist', () => {
+      renderList({ runs: [run({ status: RUN_STATUS.running, pinned: false }), run({ status: RUN_STATUS.done, pinned: false })] })
+      expect(screen.getByText('No tasks need you or are pinned.')).not.toBeNull()
+      expect(document.querySelectorAll('[data-slot="task-row"]')).toHaveLength(0)
+    })
+
     it('uses the registered filter emptyText for an empty plugin origin', () => {
       renderList({ runs: [run({ status: RUN_STATUS.done }), auto({ archived: true })], origin: 'automations' })
       expect(screen.getByText('No automation started a task here.')).not.toBeNull()
@@ -1137,7 +1141,7 @@ describe('TaskQuickListContainer', () => {
     )
   })
 
-  it('pins a row through POST /pin, in the active project scope (#935)', async () => {
+  it('pins an unpinned Needs you row through POST /pin, in the active project scope (#935)', async () => {
     const sent: Array<{ path: string; body: unknown }> = []
     fetchMock.mockImplementation(async (input: RequestInfo | URL, init: RequestInit = {}) => {
       const path = String(input).replace('?archived=recent', '')
@@ -1145,7 +1149,7 @@ describe('TaskQuickListContainer', () => {
         sent.push({ path, body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined })
         return new Response('{}', { status: 200 })
       }
-      return new Response(JSON.stringify([run({ id: 'live', title: 'A real run', status: RUN_STATUS.running })]), {
+      return new Response(JSON.stringify([run({ id: 'live', title: 'A real run', status: RUN_STATUS.waiting, pinned: false })]), {
         status: 200,
       })
     })
@@ -1164,62 +1168,22 @@ describe('TaskQuickListContainer', () => {
     )
   })
 
-  it('caps sidebar history at ten rows while retaining every pinned task', async () => {
+  it('shows every Needs you task uncapped and only pinned Finished tasks', async () => {
     renderContainer([
-      ...Array.from({ length: 14 }, (_, i) => run({ id: `recent-${i}`, title: `Recent ${i}`, status: RUN_STATUS.done })),
+      ...Array.from({ length: 14 }, (_, i) => run({ id: `need-${i}`, title: `Need ${i}`, status: RUN_STATUS.waiting, pinned: false })),
+      run({ id: 'unpinned-done', title: 'Unpinned history', status: RUN_STATUS.done, pinned: false }),
       run({ id: 'pinned', title: 'Pinned history', status: RUN_STATUS.done, pinned: true }),
       run({ id: 'attention-pin', title: 'Pinned attention', status: RUN_STATUS.waiting, pinned: true }),
     ])
     await screen.findByText('Pinned history')
-    expect(document.querySelectorAll('[data-slot="task-row"]')).toHaveLength(12)
+    expect(document.querySelectorAll('[data-slot="task-row"]')).toHaveLength(16)
     expect(screen.getByText('Pinned attention')).toBeTruthy()
-  })
-
-  it('sweeps only the finished tasks of the origin the list shows', async () => {
-    const rows = [run({ id: 'manual-done' }), auto({ id: 'auto-done' })]
-    const sweeps: unknown[] = []
-    fetchMock.mockImplementation(async (input, init) => {
-      if (String(input).includes('archive-finished')) {
-        sweeps.push(JSON.parse(String(init?.body)))
-        return new Response(JSON.stringify({ archived: 0, ids: [], pinnedIds: [] }), { status: 200 })
-      }
-      return new Response(JSON.stringify(rows), { status: 200 })
-    })
-    render(<QueryClientProvider client={healthClient()}><MemoryRouter><SidebarOriginProvider>
-      <TaskQuickListContainer />
-    </SidebarOriginProvider></MemoryRouter></QueryClientProvider>)
-    const finished = () => within(document.querySelector('[data-bucket="Finished"]') as HTMLElement)
-    await waitFor(() => expect(row('auto-done')).not.toBeNull())
-    expect(finished().getByRole('heading', { name: 'Finished 2' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Archive all' }))
-    await waitFor(() => expect(sweeps).toEqual([{ scope: 'unpinned' }]))
-
-    await pickOrigin('Automations')
-    await waitFor(() => expect(row('manual-done')).toBeNull())
-    // The origin's own count: one finished automation task, not the project's two.
-    expect(finished().getByRole('heading', { name: 'Finished 1' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Archive all' }))
-    await waitFor(() => expect(sweeps).toHaveLength(2))
-    expect(sweeps[1]).toEqual({ scope: 'unpinned', filter: 'automations' })
-
-    await pickOrigin('Direct')
-    await waitFor(() => expect(row('manual-done')).not.toBeNull())
-    expect(row('auto-done')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Archive all' }))
-    await waitFor(() => expect(sweeps).toHaveLength(3))
-    expect(sweeps[2]).toEqual({ scope: 'unpinned', filter: 'direct' })
+    expect(screen.queryByText('Unpinned history')).toBeNull()
   })
 
   it('lists every origin, without the control, when task filters turn off (hearsay-tools/squawk#5459)', async () => {
-    const rows = [run({ id: 'manual-done' }), auto({ id: 'auto-done' })]
-    const sweeps: unknown[] = []
-    fetchMock.mockImplementation(async (input, init) => {
-      if (String(input).includes('archive-finished')) {
-        sweeps.push(JSON.parse(String(init?.body)))
-        return new Response(JSON.stringify({ archived: 0, ids: [], pinnedIds: [] }), { status: 200 })
-      }
-      return new Response(JSON.stringify(rows), { status: 200 })
-    })
+    const rows = [run({ id: 'manual-done', pinned: true }), auto({ id: 'auto-done', pinned: true })]
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify(rows), { status: 200 }))
     const client = healthClient(AUTO_FILTERS)
     render(<QueryClientProvider client={client}><MemoryRouter><SidebarOriginProvider>
       <TaskQuickListContainer />
@@ -1231,8 +1195,6 @@ describe('TaskQuickListContainer', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Task origin/ })).toBeNull())
     expect(row('manual-done')).not.toBeNull()
     expect(row('auto-done')).not.toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Archive all' }))
-    await waitFor(() => expect(sweeps).toEqual([{ scope: 'unpinned' }]))
   })
 
   it('drives the origin filter and stores the pick', async () => {
@@ -1515,14 +1477,12 @@ function stubMedia({ noHover, desktop }: { noHover: boolean; desktop: boolean })
   }))
 }
 
-it('shows the count of every task, the filter that is on and a project-scoped All link in the header', () => {
+it('shows the count of every task and the filter that is on in the header, without an All link', () => {
   renderList({ runs: [run(), auto(), auto(), auto({ archived: true })], origin: 'automations' }, '/p/project/tasks/task')
   const header = document.querySelector('[data-slot="quick-list-header"]') as HTMLElement
   expect(header).not.toBeNull()
-  expect(header.textContent).toBe('Tasks3AutomationsAll')
-  expect(within(header).getByRole('link', { name: 'All' }).getAttribute('href')).toBe('/p/project/needs-you')
-  fireEvent.click(within(header).getByRole('link', { name: 'All' }))
-  expect(location()).toBe('/p/project/needs-you')
+  expect(header.textContent).toBe('Tasks3Automations')
+  expect(within(header).queryByRole('link', { name: 'All' })).toBeNull()
 })
 
 describe('notifying glyph and age-first overflow on the meta line (#729)', () => {
@@ -1881,30 +1841,30 @@ describe('notifying glyph and age-first overflow on the meta line (#729)', () =>
 describe('sidebar archive (#780)', () => {
   afterEach(() => vi.unstubAllGlobals())
   const archiveButtons = () => Array.from(document.querySelectorAll<HTMLElement>('[data-action="archive-run"]'))
-  const groupButton = (scope: string) => document.querySelector<HTMLElement>(`[data-action="archive-group"][data-scope="${scope}"]`)
 
-  it('puts the archive button on finished rows only, Finished and Pinned alike', () => {
+  it('puts the archive button on pinned finished rows only, and renders no sidebar Archive all sweep button', () => {
     renderList({
       runs: [
-        run({ id: 'fin', title: 'Done one', status: RUN_STATUS.done }),
+        run({ id: 'fin', title: 'Done one', status: RUN_STATUS.done, pinned: true }),
+        run({ id: 'unpinned-fin', title: 'Unpinned done', status: RUN_STATUS.done, pinned: false }),
         run({ id: 'pinned-fin', title: 'Pinned done', status: RUN_STATUS.failed, pinned: true }),
-        run({ id: 'live', status: RUN_STATUS.running }),
-        run({ id: 'ask', status: RUN_STATUS.waiting }),
-        run({ id: 'sched', status: RUN_STATUS.waiting, autoResumeAt: new Date(NOW + 600_000).toISOString() }),
+        run({ id: 'live', status: RUN_STATUS.running, pinned: false }),
+        run({ id: 'ask', status: RUN_STATUS.waiting, pinned: false }),
+        run({ id: 'sched', status: RUN_STATUS.waiting, pinned: true, autoResumeAt: new Date(NOW + 600_000).toISOString() }),
         run({ id: 'pinned-live', status: RUN_STATUS.running, pinned: true }),
       ],
       onTogglePin: vi.fn(),
       onArchiveRun: vi.fn(),
     })
-    expect(archiveButtons().map((b) => b.closest('[data-slot="task-row"]')?.getAttribute('data-run-id'))).toEqual(['pinned-fin', 'fin'])
-    const button = archiveButtons()[1]!
-    expect(button.getAttribute('aria-label')).toBe('Archive Done one')
-    expect(within(row('fin') as HTMLElement).getByRole('button', { name: 'Pin task' })).toBeTruthy()
+    expect(archiveButtons().map((b) => b.closest('[data-slot="task-row"]')?.getAttribute('data-run-id'))).toEqual(['fin', 'pinned-fin'])
+    expect(archiveButtons()[0]!.getAttribute('aria-label')).toBe('Archive Done one')
+    expect(within(row('fin') as HTMLElement).getByRole('button', { name: 'Unpin task' })).toBeTruthy()
+    expect(document.querySelectorAll('[data-action="archive-group"]')).toHaveLength(0)
   })
 
   it('archives on click with no dialog and without opening the row', () => {
     const onArchiveRun = vi.fn()
-    renderList({ runs: [run({ id: 'fin' })], onArchiveRun })
+    renderList({ runs: [run({ id: 'fin', pinned: true })], onArchiveRun })
     fireEvent.click(archiveButtons()[0]!)
     expect(onArchiveRun).toHaveBeenCalledOnce()
     expect(onArchiveRun.mock.calls[0]![0]).toMatchObject({ id: 'fin' })
@@ -1914,71 +1874,8 @@ describe('sidebar archive (#780)', () => {
 
   it('renders nothing where the swipe replaces the button', () => {
     stubMedia({ noHover: true, desktop: false })
-    renderList({ runs: [run({ id: 'fin' })], onArchiveRun: vi.fn(), onSweep: vi.fn() })
+    renderList({ runs: [run({ id: 'fin', pinned: true })], onArchiveRun: vi.fn() })
     expect(archiveButtons()).toHaveLength(0)
-  })
-
-  it('shows "Archive all" on Finished only while it has rows, and sweeps unpinned', () => {
-    const onSweep = vi.fn()
-    renderList({ runs: [run({ id: 'a' }), run({ id: 'b', pinned: true })], onSweep, onTogglePin: vi.fn() })
-    const finished = document.querySelector('[data-bucket="Finished"]') as HTMLElement
-    const button = within(finished).getByRole('button', { name: 'Archive all' })
-    expect(button).toBe(groupButton('unpinned'))
-    // The heading includes both tasks; the sweep button sits beside it.
-    expect(within(finished).getByRole('heading', { name: 'Finished 2' })).toBeTruthy()
-    fireEvent.click(button)
-    expect(onSweep).toHaveBeenCalledWith('unpinned')
-    cleanup()
-    renderList({ runs: [run({ id: 'live', status: RUN_STATUS.running })], onSweep })
-    expect(groupButton('unpinned')).toBeNull()
-  })
-
-  it('counts the whole unpinned set for "Archive all", rows the cap hides included', () => {
-    const runs = Array.from({ length: 6 }, (_, i) => run({ id: `f${i}`, createdAt: ago(60_000 + i) }))
-    renderList({ runs, rowLimit: 2, onSweep: vi.fn() })
-    expect(document.querySelectorAll('[data-bucket="Finished"] [data-slot="task-row"]')).toHaveLength(2)
-    expect(groupButton('unpinned')).not.toBeNull()
-  })
-
-  it('offers no sweep when only pins or scheduled runs are present', () => {
-    const onSweep = vi.fn()
-    renderList({ runs: [run({ id: 'p1', pinned: true, status: RUN_STATUS.done }), run({ id: 'p2', pinned: true, status: RUN_STATUS.running })], onSweep, onTogglePin: vi.fn() })
-    expect(document.querySelectorAll('[data-action="archive-group"]')).toHaveLength(0)
-    cleanup()
-    // Review Focus 3: a pinned run that is only waiting out a usage limit has nothing to sweep.
-    renderList({
-      runs: [
-        run({ id: 'p3', pinned: true, status: RUN_STATUS.running }),
-        run({ id: 'p4', pinned: true, status: RUN_STATUS.waiting, autoResumeAt: new Date(NOW + 600_000).toISOString() }),
-      ],
-      onSweep,
-    })
-    expect(document.querySelector('[data-bucket="Working"]')).not.toBeNull()
-    expect(groupButton('pinned')).toBeNull()
-  })
-
-  it('disables the running sweep with aria-busy', () => {
-    renderList({ runs: [run({ id: 'a' }), run({ id: 'b', pinned: true })], onSweep: vi.fn(), sweeping: 'unpinned' })
-    const busy = groupButton('unpinned') as HTMLButtonElement
-    expect(busy.disabled).toBe(true)
-    expect(busy.getAttribute('aria-busy')).toBe('true')
-    expect(groupButton('pinned')).toBeNull()
-  })
-
-  it('names the group button with its visible text first, then the project', () => {
-    renderList({ runs: [run({ id: 'a' })], onSweep: vi.fn() })
-    expect(groupButton('unpinned')!.getAttribute('aria-describedby')).toBe(
-      document.querySelector('[data-bucket="Finished"] h2')!.id,
-    )
-    cleanup()
-    render(
-      <QueryClientProvider client={createQueryClient()}>
-        <MemoryRouter>
-          <QuickListBuckets buckets={groupRuns([run({ id: 'a' })], 'active')} sweepCounts={{ unpinned: 1, pinned: 0 }} onSweep={vi.fn()} projectName="shop" />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    )
-    expect(groupButton('unpinned')!.getAttribute('aria-label')).toBe('Archive all, shop')
   })
 })
 

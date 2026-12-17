@@ -168,7 +168,7 @@ beforeAll(async () => {
   initFixtureGitRepo(remoteRepo, 'Remote Embedded Places Project')
   remoteArtifactId = publishBrief(root, remoteRepo, remoteEnv, 'remote-proj', QA_REMOTE_ID, 'Remote QA Brief Content')
   seedRuns(remoteRepo, [
-    { id: QA_REMOTE_ID, title: 'QA remote task', task: 'QA remote task', status: RUN_STATUS.done },
+    { id: QA_REMOTE_ID, title: 'QA remote task', task: 'QA remote task', status: RUN_STATUS.done, pinned: true },
     { id: PLAIN_REMOTE_ID, title: 'Plain remote task', task: 'Plain remote task', status: RUN_STATUS.done },
   ])
 
@@ -207,13 +207,14 @@ beforeAll(async () => {
   mainServeWrapper = writeServeWithoutAutomationsWrapper(root, mainHome.plugins)
   localArtifactId = publishBrief(root, mainRepo, mainEnv, 'main-proj', QA_LOCAL_ID, 'Local QA Brief Content')
   seedRuns(mainRepo, [
-    { id: QA_LOCAL_ID, title: 'QA local task', task: 'QA local task', status: RUN_STATUS.done },
+    { id: QA_LOCAL_ID, title: 'QA local task', task: 'QA local task', status: RUN_STATUS.done, pinned: true },
     { id: PLAIN_LOCAL_ID, title: 'Plain local task', task: 'Plain local task', status: RUN_STATUS.done },
     {
       id: AUTO_LOCAL_ID,
       title: 'Automation local task',
       task: 'Automation local task',
       status: RUN_STATUS.done,
+      pinned: true,
       automationTrigger: {
         automationId: 'nightly-auto',
         automationRevision: 1,

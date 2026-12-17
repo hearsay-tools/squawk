@@ -1,9 +1,7 @@
 import { SquawkCode } from '@/components/squawk-code'
 import { projectAddress } from '@/api/run-address'
-import { ArchiveIcon, ChevronRightIcon } from '@/components/design-icons'
 import { SendIcon } from 'lucide-react'
 import * as React from 'react'
-import { controlLocation } from '@open-mercato/cezar-api-client/contract/control-locations'
 import { openCardsOf } from '@open-mercato/cezar-api-client/contract/cards'
 import { isSweepable } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
@@ -11,9 +9,9 @@ import { cockpitIcon } from '@/components/nav-items'
 import { useSidebarArchive } from '@/components/sidebar-archive'
 import { useSidebarNavigate } from '@/components/shell-contexts'
 import { useSwipeToArchive } from '@/components/use-swipe-to-archive'
-import { useHealth, usePinRun, useProjectUiState, useProjectRuns, useProjectRepoBase, useReferenceProjectId } from '@/api/queries'
+import { useHealth, usePinRun, useProjectRuns, useProjectRepoBase, useReferenceProjectId } from '@/api/queries'
 import { Link, scopeTo, useNavigate, useProjectMatch } from '@/lib/project-router'
-import type { ArchiveFinishedScope, CockpitTaskFilterItem, CockpitTaskRowLabel, RunSummary, SidebarLimits } from '@open-mercato/cezar-api-client'
+import type { CockpitTaskFilterItem, CockpitTaskRowLabel, RunSummary } from '@open-mercato/cezar-api-client'
 import { DiffStatLabel } from '@/components/diff-stat'
 import { ReferenceList } from '@/components/reference-overflow'
 import { useReferenceScope, ReferenceStatusProvider } from '@/components/reference-status'
@@ -32,29 +30,31 @@ import { useNoHover } from '@/lib/use-no-hover'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { isUnread } from '@/lib/read-state'
 import { runRowMeta, runRowTitle, type RunRowMeta } from '@/lib/run-row-meta'
-import { sidebarBuckets, sidebarHidesRun, sidebarSectionPath, sidebarSweepRuns } from '@/lib/sidebar-origin'
+import { sidebarBuckets, sidebarHidesRun } from '@/lib/sidebar-origin'
 import {
-  capBuckets,
+  SIDEBAR_BUCKET_ORDER,
   sidebarActiveRunId,
+  type BucketLabel,
   type SidebarSection,
   type QuickListBucket,
   type QuickListRow,
 } from '@/lib/task-groups'
-import { groupTone, originCounts, originEmptyText, originFilterParam, type TaskOrigin } from '@/lib/task-origin'
-import { sweepableRunCount, isOwnRepoReference, taskReferences } from '@/lib/tasks-table'
+import { groupTone, originCounts, originEmptyText, type TaskOrigin } from '@/lib/task-origin'
+import { isOwnRepoReference, taskReferences } from '@/lib/tasks-table'
 import { useNow } from '@/lib/use-now'
 import { useSidebarSections } from '@/lib/use-sidebar-sections'
 import { cn } from '@/lib/utils'
 
 /**
- * The sidebar's task quick-list (spec, "App shell & navigation"): the header with the origin
- * filter, then every unarchived run grouped Needs you / Working / Finished. An automation task
- * wears a zap on its meta line. The filter removes rows from Working and Finished only
- * (`lib/sidebar-origin.ts`).
+ * The sidebar's task quick-list (spec, "App shell & navigation", D8): the header with the origin
+ * filter, then every Needs you task (uncapped, any origin) plus pinned-only Working and Finished
+ * tasks. An automation task wears a zap on its meta line. The origin filter narrows pinned Working
+ * and Finished rows only (`lib/sidebar-origin.ts`).
  *
  * Presentational — every decision it paints (which bucket, which order, which dot) is made by
- * `lib/task-groups.ts` and `lib/attention.ts`, which are pure and table-tested. What is left here
- * is markup, the router, and the section folding.
+ * `lib/task-groups.ts`, `lib/sidebar-origin.ts` and `lib/attention.ts`, which are pure and
+ * table-tested. What is left here is markup, the router, section folding and keyboard focus
+ * recovery.
  */
 export function TaskQuickList({
   runs,
@@ -66,11 +66,7 @@ export function TaskQuickList({
   now = Date.now(),
   onTogglePin,
   onArchiveRun,
-  onSweep,
-  sweeping = null,
   showViewControls = true,
-  rowLimit,
-  sidebarLimits,
   projectId = null,
 }: {
   runs: RunSummary[]
@@ -90,50 +86,45 @@ export function TaskQuickList({
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
   /** Archive one finished row (#780). Like the pin, the container owns the mutation. */
   onArchiveRun?: ((run: RunSummary) => void | Promise<unknown>) | undefined
-  /** Sweep unpinned finished rows across the full project list. */
-  onSweep?: ((scope: ArchiveFinishedScope) => void) | undefined
-  /** The sweep in flight, so its button reads busy. */
-  sweeping?: ArchiveFinishedScope | null
   showViewControls?: boolean
-  rowLimit?: number
-  sidebarLimits?: SidebarLimits
   /** Canonical project id for browser-local section folding; null while discovery is pending. */
   projectId?: string | null | undefined
 }) {
-  const onNavigate = useSidebarNavigate()
   const counts = originCounts(runs, 'active', taskFilters)
-  const allBuckets = sidebarBuckets(runs, origin)
-  const buckets = capBuckets(allBuckets, sidebarLimits ?? rowLimit ?? { overall: null })
-  // From the origin's FULL list, not the capped buckets: "Archive all" sweeps rows the cap hides,
-  // so its visibility must not depend on which of them are painted. The container scopes the
-  // sweep itself to the same origin.
-  const sweepCounts = onSweep ? sweepCountsOf(sidebarSweepRuns(runs, origin)) : undefined
+  const buckets = sidebarBuckets(runs, origin)
   // The filter has a use only when at least one unarchived task matches a registered plugin filter.
   // A filter that is on keeps its control, so the user can always read it and clear it.
   const hasFilteredTask = taskFilters.some((filter) => (counts[filter.id] ?? 0) > 0)
   const showFilter = showViewControls && taskFilters.length > 0 && (hasFilteredTask || origin !== 'all')
-  const filteredRowFocus = useFilteredRowFocus(runs, origin)
+  const focusRecovery = useQuickListFocusRecovery(runs, buckets, origin)
 
   return (
-    <div data-slot="quick-list" {...filteredRowFocus}>
-      {/* Sticky, not scrolled away: the header names a filter that is on, and a long Finished list
-          must not be able to hide that Working and Finished are filtered. The count is every
-          unarchived task, the Tasks page's Active count, whatever the filter. */}
+    <div data-slot="quick-list" {...focusRecovery}>
+      {/* Sticky, not scrolled away: the header names a filter that is on, and a long list must not
+          hide that Working and Finished are filtered. The count is every unarchived task in the
+          project, whatever the filter. */}
       <div data-slot="quick-list-header" className="sticky top-0 z-10 flex min-h-tap items-center gap-1.5 bg-sidebar pr-[6px] pb-2 pl-[10px] md:min-h-[34px]">
-        <h2 className="text-sm font-semibold text-foreground">Tasks</h2>
+        <h2
+          data-slot="quick-list-heading"
+          tabIndex={-1}
+          className="rounded-[2px] text-sm font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link-foreground"
+        >
+          Tasks
+        </h2>
         <span data-slot="quick-list-count" className="text-xs text-soft-foreground">{counts.all ?? 0}</span>
-        <span className="ml-auto flex items-center gap-2">
-          {showFilter ? <SidebarOriginFilter origin={origin} counts={counts} taskFilters={taskFilters} onChange={onOriginChange} /> : null}
-          <Link to="/needs-you" onClick={onNavigate} className="flex min-h-tap items-center gap-0.5 text-[12px] text-soft-foreground hover:text-foreground md:min-h-[26px]">
-            All<ChevronRightIcon className="size-[13px]" aria-hidden="true" />
-          </Link>
-        </span>
+        {showFilter ? (
+          <span className="ml-auto flex items-center gap-2">
+            <SidebarOriginFilter origin={origin} counts={counts} taskFilters={taskFilters} onChange={onOriginChange} />
+          </span>
+        ) : null}
       </div>
 
-      {allBuckets.length === 0 ? (
+      {buckets.length === 0 ? (
         <p className="px-3 py-3.5 text-xs text-soft-foreground">
           {origin === 'all'
-            ? 'No tasks yet — describe one.'
+            ? (counts.all ?? 0) > 0
+              ? 'No tasks need you or are pinned.'
+              : 'No tasks yet — describe one.'
             : origin === 'direct'
               ? 'No direct tasks.'
               : originEmptyText(origin, taskFilters)}
@@ -141,16 +132,11 @@ export function TaskQuickList({
       ) : (
         <QuickListBuckets
           buckets={buckets}
-          allBuckets={allBuckets}
           sectionProjectId={projectId}
           currentRunId={sidebarActiveRunId(currentRunId, runs)}
           now={now}
           onTogglePin={onTogglePin}
           onArchiveRun={onArchiveRun}
-          onSweep={onSweep}
-          sweeping={sweeping}
-          sweepCounts={sweepCounts}
-          origin={origin}
           webhooks={webhooks}
         />
       )}
@@ -168,34 +154,112 @@ function useFocusedRow() {
     },
     onBlurCapture(event: React.FocusEvent<HTMLDivElement>) {
       // An intentional exit (including blur to body) must not be restored by a later update.
-      // Removing a focused row does not emit blur; that is the status-move path.
+      // Removing a focused row does not emit blur; that is the move/unpin path.
       if (!event.currentTarget.contains(event.relatedTarget as Node | null)) focusedRow.current = null
     },
   }), [])
   return [focusedRow, handlers] as const
 }
 
-/**
- * A focused Needs you row leaves the list when its status moves and the origin filter hides its
- * new section. Focus then goes to the filter's control, which names what hid the row, not to the
- * body. Returns the props of the list's root element.
- */
-function useFilteredRowFocus(runs: readonly RunSummary[], origin: TaskOrigin) {
-  const ref = React.useRef<HTMLDivElement>(null)
-  const [focusedRow, handlers] = useFocusedRow()
-  React.useLayoutEffect(() => {
-    const previous = focusedRow.current
-    if (!previous || previous.element.isConnected) return
-    focusedRow.current = null
-    if (document.activeElement !== document.body || !sidebarHidesRun(runs, origin, previous.id)) return
-    ref.current?.querySelector<HTMLElement>('[data-slot="sidebar-origin-filter"]')?.focus({ preventScroll: true })
-  })
-  return { ref, ...handlers }
+function findBucketElement(root: HTMLElement, label: BucketLabel): HTMLElement | null {
+  return Array.from(root.querySelectorAll<HTMLElement>('[data-slot="quick-list-bucket"]'))
+    .find((el) => el.dataset.bucket === label) ?? null
 }
 
-/** How many runs each group sweep would take: the same predicate the server sweeps with. */
-export function sweepCountsOf(runs: readonly RunSummary[]): { unpinned: number; pinned: number } {
-  return { unpinned: sweepableRunCount(runs, 'unpinned'), pinned: sweepableRunCount(runs, 'pinned') }
+function findRowLink(container: ParentNode | null | undefined, runId: string): HTMLElement | null {
+  const row = Array.from(container?.querySelectorAll<HTMLElement>('[data-slot="task-row"]') ?? [])
+    .find((el) => el.dataset.runId === runId)
+  return row?.querySelector<HTMLElement>('a') ?? null
+}
+
+function pickRemovalFocusTarget(
+  root: HTMLElement,
+  prevBucket: QuickListBucket | undefined,
+  removedId: string,
+  buckets: readonly QuickListBucket[],
+): HTMLElement | null {
+  if (prevBucket) {
+    const currentBucketEl = findBucketElement(root, prevBucket.label)
+    if (currentBucketEl) {
+      const prevIndex = prevBucket.rows.findIndex((row) => row.run.id === removedId)
+      const candidates = [
+        ...prevBucket.rows.slice(prevIndex + 1),
+        ...prevBucket.rows.slice(0, Math.max(0, prevIndex)).reverse(),
+      ]
+      for (const candidate of candidates) {
+        const link = findRowLink(currentBucketEl, candidate.run.id)
+        if (link) return link
+      }
+      const toggle = currentBucketEl.querySelector<HTMLElement>('[data-slot="section-toggle"]')
+      if (toggle) return toggle
+    }
+    const orderIndex = SIDEBAR_BUCKET_ORDER.indexOf(prevBucket.label)
+    const remainingBuckets = [
+      ...buckets.filter((bucket) => SIDEBAR_BUCKET_ORDER.indexOf(bucket.label) > orderIndex),
+      ...buckets.filter((bucket) => SIDEBAR_BUCKET_ORDER.indexOf(bucket.label) < orderIndex).reverse(),
+    ]
+    for (const bucket of remainingBuckets) {
+      const toggle = findBucketElement(root, bucket.label)?.querySelector<HTMLElement>('[data-slot="section-toggle"]')
+      if (toggle) return toggle
+    }
+  }
+  const firstToggle = root.querySelector<HTMLElement>('[data-slot="section-toggle"]')
+  if (firstToggle) return firstToggle
+  return root.querySelector<HTMLElement>('[data-slot="quick-list-heading"]')
+}
+
+/**
+ * Keeps keyboard focus inside the sidebar list when a focused row moves or leaves without being
+ * archived/removed:
+ *  1. Status move within the sidebar -> the moved row's link, or its folded section toggle.
+ *  2. Pinned run hidden by the active origin filter -> the origin filter control.
+ *  3. Unpinned Working/Finished row (or unpinned Needs you row leaving Needs you) -> the next or
+ *     previous sibling row in the same group, else a group toggle, else the list heading (`Tasks`).
+ *  4. Archived or deleted runs -> left to `useSidebarArchive` or the caller.
+ */
+function useQuickListFocusRecovery(
+  runs: readonly RunSummary[],
+  buckets: readonly QuickListBucket[],
+  origin: TaskOrigin,
+) {
+  const ref = React.useRef<HTMLDivElement>(null)
+  const [focusedRow, handlers] = useFocusedRow()
+  const previousBuckets = React.useRef<readonly QuickListBucket[]>(buckets)
+
+  React.useLayoutEffect(() => {
+    const prevBuckets = previousBuckets.current
+    previousBuckets.current = buckets
+    const previous = focusedRow.current
+    if (!previous || previous.element.isConnected) return
+    // A disconnected control gets one recovery attempt, never a claim on future focus after
+    // removal or navigation. A successful focus below captures the newly mounted control.
+    focusedRow.current = null
+    if (document.activeElement !== document.body) return
+    const root = ref.current
+    if (!root) return
+
+    const destination = buckets.find((bucket) => bucket.rows.some((row) => row.run.id === previous.id))
+    if (destination) {
+      const bucketEl = findBucketElement(root, destination.label)
+      const rowTarget = findRowLink(bucketEl, previous.id)
+      const target = rowTarget ?? bucketEl?.querySelector<HTMLElement>('[data-slot="section-toggle"]')
+      target?.focus({ preventScroll: true })
+      return
+    }
+
+    const currentRun = runs.find((run) => run.id === previous.id)
+    if (!currentRun || currentRun.archived) return
+
+    if (sidebarHidesRun(runs, origin, previous.id)) {
+      root.querySelector<HTMLElement>('[data-slot="sidebar-origin-filter"]')?.focus({ preventScroll: true })
+      return
+    }
+
+    const prevBucket = prevBuckets.find((bucket) => bucket.rows.some((row) => row.run.id === previous.id))
+    pickRemovalFocusTarget(root, prevBucket, previous.id, buckets)?.focus({ preventScroll: true })
+  })
+
+  return { ref, ...handlers }
 }
 
 
@@ -213,78 +277,33 @@ export function QuickListBuckets({
   scope = null,
   onTogglePin,
   onArchiveRun,
-  onSweep,
-  sweeping = null,
-  sweepCounts,
-  projectName,
-  allBuckets = buckets,
   sectionProjectId = scope,
-  origin = 'all',
   webhooks = true,
 }: {
   buckets: QuickListBucket[]
-  /** Full sections retain honest task counts/attention even when the row budget is exhausted. */
-  allBuckets?: QuickListBucket[]
   sectionProjectId?: string | null
   currentRunId?: string | null
   now?: number
   scope?: string | null
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
   onArchiveRun?: ((run: RunSummary) => void | Promise<unknown>) | undefined
-  onSweep?: ((scope: ArchiveFinishedScope) => void) | undefined
-  sweeping?: ArchiveFinishedScope | null
-  /** What each group sweep would take, from the whole list. Absent = no group buttons. */
-  sweepCounts?: { unpinned: number; pinned: number } | undefined
-  /** Names the project in a group button's accessible name, where several lists share a page. */
-  projectName?: string | undefined
-  /** The origin filter, so a cut section's "3 of 24" opens the Tasks page on the same origin. */
-  origin?: TaskOrigin
   /** `useWebhooksAvailability() !== 'absent'`: false hides the task-row webhook notify glyph. */
   webhooks?: boolean
 }) {
   const headingId = React.useId()
   const sections = useSidebarSections(sectionProjectId)
-  const listRef = React.useRef<HTMLDivElement>(null)
-  const [focusedRow, focusHandlers] = useFocusedRow()
-  React.useLayoutEffect(() => {
-    const previous = focusedRow.current
-    if (!previous || previous.element.isConnected) return
-    // A disconnected control gets one recovery attempt, never a claim on future focus after
-    // removal or navigation. A successful focus below captures the newly mounted control.
-    focusedRow.current = null
-    if (document.activeElement !== document.body) return
-    const destination = allBuckets.find(bucket => bucket.rows.some(row => row.run.id === previous.id))
-    // Removal belongs to the archive controller. A status move belongs to this list; if its
-    // destination is folded, focus the disclosure rather than silently unfolding the section.
-    if (!destination) return
-    const bucket = Array.from(listRef.current?.children ?? []).find(el => (el as HTMLElement).dataset.bucket === destination.label)
-    const row = Array.from(bucket?.querySelectorAll<HTMLElement>('[data-slot="task-row"]') ?? [])
-      .find(el => el.dataset.runId === previous.id)
-    const rowTarget = row?.querySelector<HTMLElement>('a')
-    const target = rowTarget ?? bucket?.querySelector<HTMLElement>('[data-slot="section-toggle"]')
-    target?.focus({ preventScroll: true })
-  })
   const renderRow = (row: QuickListRow, inWorkingGroup = false) => <RunRow inWorkingGroup={inWorkingGroup} run={row.run} queuePosition={row.queuePosition} currentRunId={currentRunId} now={now} scope={scope} webhooks={webhooks} onTogglePin={onTogglePin} onArchiveRun={onArchiveRun} />
 
   return (
-    <div ref={listRef} className="flex flex-col gap-3" {...focusHandlers}>
-      {allBuckets.map((bucket) => {
-        const archived = bucket.label === 'Archived'
+    <div className="flex flex-col gap-3">
+      {buckets.map((bucket) => {
         const collapsed = sections.isCollapsed(bucket.label)
-        const rows = buckets.find(({ label }) => label === bucket.label)?.rows ?? []
-        const count = bucket.rows.length
-        // The row budget cut this open section: the count says so and links to the rest.
-        const cut = !archived && !collapsed && rows.length < count
         const id = `${headingId}-${bucket.label.replaceAll(' ', '-')}`
         return (
         // -mx-px: the card's border sits outside the list's width, so a row is as wide as before.
         <TaskSectionCard as="div" key={bucket.label} data-slot="quick-list-bucket" data-bucket={bucket.label} className="-mx-px">
           <TaskSectionStrip open={!collapsed} className="justify-between pr-[6px]">
-            <SectionHeading id={id} bucket={bucket} collapsed={collapsed} cut={cut} onToggle={sections.toggle} />
-            {/* Outside the heading for the same reason as the sweep button below. */}
-            {cut ? <SectionCutLink section={bucket.label as SidebarSection} shown={rows.length} total={count} scope={scope} origin={origin} /> : null}
-            {/* A sibling of the heading, so its accessible name stays `Finished 3`. */}
-            {onSweep && sweepCounts ? <GroupSweepButton label={bucket.label} headingId={id} projectName={projectName} counts={sweepCounts} onSweep={onSweep} sweeping={sweeping} /> : null}
+            <SectionHeading id={id} bucket={bucket} collapsed={collapsed} onToggle={sections.toggle} />
           </TaskSectionStrip>
           {/* Needs you is one warm block, the Tasks table's tint for a task that waits on you;
               a row's hover and the open task take the neutral fills' steps in that amber
@@ -294,7 +313,7 @@ export function QuickListBuckets({
               the dark amber fill a half-strength blue reads as amber. Other tones keep their pulse,
               and the light fill keeps the blue, so light still pulses. */}
           <div id={`${id}-rows`} hidden={collapsed} className={cn(bucket.label === 'Needs you' && cn('bg-pending/[0.07] [&_[data-slot=task-row-meta]]:text-muted-foreground [&_[data-slot=task-row]:not([data-active]):hover]:bg-sidebar-row-hover-pending [&_[data-slot=task-row][data-active]]:bg-sidebar-row-selected-pending', NEEDS_YOU_OPEN_DOT_STILL))}>
-          {!collapsed && rows.map((row) => (
+          {!collapsed && bucket.rows.map((row) => (
             <div key={row.run.id}>
               {renderRow(row, bucket.label === 'Working')}
             </div>
@@ -310,39 +329,11 @@ export function QuickListBuckets({
 const ACTIVE_ROW_CLASS = 'bg-sidebar-row-selected shadow-[inset_2px_0_0_var(--accent-text),inset_0_0_0_1px_var(--border)] hover:bg-sidebar-row-selected'
 const NEEDS_YOU_OPEN_DOT_STILL = '[:root:not(.light)_&_[data-slot=task-row][data-active]_[data-slot=status-dot][data-tone=info]]:animate-none'
 
-/**
- * A cut section's count, `3 of 24`: the sidebar shows 3 of the section's 24 tasks. It opens the
- * Tasks page with only this section unfolded; the tooltip names the setting that sets the cut.
- */
-function SectionCutLink({ section, shown, total, scope, origin }: {
-  section: SidebarSection
-  shown: number
-  total: number
-  scope: string | null
-  origin: TaskOrigin
-}) {
-  const onNavigate = useSidebarNavigate()
-  return (
-    <Link
-      to={scopeTo(scope, sidebarSectionPath(section, origin))}
-      onClick={onNavigate}
-      data-slot="section-cut-link"
-      aria-label={`${section}: showing ${shown} of ${total}, see all`}
-      title={`The sidebar shows ${shown} of ${total} ${section} tasks. Click to see all of them. Change the limit in ${controlLocation('sidebar')}.`}
-      className="mr-auto -ml-1 flex min-h-[44px] min-w-[44px] shrink-0 items-center rounded-[4px] px-1 text-xs font-normal text-soft-foreground tabular-nums underline decoration-dotted underline-offset-[3px] hover:text-foreground focus-visible:outline-2 focus-visible:outline-link-foreground md:min-h-[26px] md:min-w-0 no-hover:min-h-[44px] no-hover:min-w-[44px]"
-    >
-      {shown} of {total}
-    </Link>
-  )
-}
-
 /** A section's heading: Archived is a plain label; a status section is its fold toggle. */
-function SectionHeading({ id, bucket, collapsed, cut, onToggle }: {
+function SectionHeading({ id, bucket, collapsed, onToggle }: {
   id: string
   bucket: QuickListBucket
   collapsed: boolean
-  /** The count moves out to `SectionCutLink`, beside the heading. */
-  cut: boolean
   onToggle: (label: SidebarSection) => void
 }) {
   const label = bucket.label
@@ -356,16 +347,15 @@ function SectionHeading({ id, bucket, collapsed, cut, onToggle }: {
       id={id}
       label={label}
       count={members.length}
-      countShown={!cut}
       tone={tone}
       unread={collapsed && members.some(isUnread)}
-      className={cut ? 'shrink-0' : 'flex-1'}
+      className="flex-1"
       toggle={{
         slot: 'section-toggle',
         collapsed,
         controls: `${id}-rows`,
         onToggle: () => onToggle(label),
-        className: cn('min-h-[44px] px-[10px] md:min-h-[32px] no-hover:min-h-[44px]', cut && 'pr-[4px]'),
+        className: 'min-h-[44px] px-[10px] md:min-h-[32px] no-hover:min-h-[44px]',
       }}
     />
   )
@@ -781,46 +771,6 @@ function RunRowMetaLine({
   )
 }
 
-/** The section sweep: Finished only, always protecting pins (#811). */
-function GroupSweepButton({
-  label,
-  headingId,
-  projectName,
-  counts,
-  onSweep,
-  sweeping,
-}: {
-  label: QuickListBucket['label']
-  headingId: string
-  projectName?: string | undefined
-  counts: { unpinned: number; pinned: number }
-  onSweep: (scope: ArchiveFinishedScope) => void
-  sweeping: ArchiveFinishedScope | null
-}) {
-  const scope = label === 'Finished' ? 'unpinned' : null
-  if (!scope || counts[scope] === 0) return null
-  const busy = sweeping === scope
-  const text = 'Archive all'
-  return (
-    <button
-      type="button"
-      data-action="archive-group"
-      data-scope={scope}
-      disabled={busy}
-      aria-busy={busy ? 'true' : undefined}
-      // The name starts with the visible words; the project (or, failing that, the group's
-      // heading) says WHICH list, since a sidebar can show several of these buttons at once.
-      aria-label={projectName ? `${text}, ${projectName}` : undefined}
-      aria-describedby={headingId}
-      onClick={() => onSweep(scope)}
-      className="relative inline-flex shrink-0 items-center gap-1 rounded-[4px] px-1.5 py-0.5 font-sans text-xs leading-[1.4] text-muted-foreground hover:bg-sidebar-row-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-link-foreground disabled:opacity-60 max-md:before:absolute max-md:before:top-1/2 max-md:before:left-0 max-md:before:h-tap max-md:before:w-full max-md:before:-translate-y-1/2 max-md:before:content-[''] no-hover:before:absolute no-hover:before:top-1/2 no-hover:before:left-0 no-hover:before:h-tap no-hover:before:w-full no-hover:before:-translate-y-1/2 no-hover:before:content-['']"
-    >
-      <ArchiveIcon className="size-[11px]" aria-hidden="true" />
-      {text}
-    </button>
-  )
-}
-
 /**
  * The quick-list wired to live data: `useRuns()` for the list (kept fresh by the global SSE
  * stream, Step 3.2), the router for which row is open, and the sidebar's origin filter —
@@ -830,8 +780,6 @@ export function TaskQuickListContainer({ showViewControls = true, projectId: exp
   const onNavigate = useSidebarNavigate()
   const scope = explicitProjectId ?? queryScope()
   const runs = useProjectRuns(scope, enabled, boot)
-  const uiState = useProjectUiState(scope, enabled, boot)
-  const sidebarLimits = uiState.data?.sidebarLimits ?? {}
   const pin = usePinRun(projectAddress({ projectId: scope, boot }))
   const archive = useSidebarArchive(projectAddress({ projectId: scope, boot }), onNavigate)
   const health = useHealth()
@@ -846,7 +794,7 @@ export function TaskQuickListContainer({ showViewControls = true, projectId: exp
   const referenceProjectId = useReferenceProjectId()
   const projectId = explicitProjectId ?? referenceProjectId
   const repoBase = useProjectRepoBase(projectId)
-  const buckets = capBuckets(sidebarBuckets(runs.data ?? [], origin), sidebarLimits)
+  const buckets = sidebarBuckets(runs.data ?? [], origin)
   const referenceRequests = projectId === undefined ? [] : buckets.flatMap(bucket =>
     bucket.rows.flatMap(({ run }) =>
       taskReferences(run, repoBase).filter(ref => isOwnRepoReference(ref, repoBase)).map(
@@ -863,7 +811,6 @@ export function TaskQuickListContainer({ showViewControls = true, projectId: exp
     <ReferenceStatusProvider projectId={projectId} repoBase={repoBase} requests={referenceRequests}>
       <TaskQuickList
         showViewControls={showViewControls}
-        sidebarLimits={sidebarLimits}
         projectId={projectId === 'default' ? health.data?.bootProject ?? null : projectId ?? null}
         runs={runs.data}
         origin={origin}
@@ -878,9 +825,6 @@ export function TaskQuickListContainer({ showViewControls = true, projectId: exp
           pin.mutate({ id: run.id, pinned })
         }
         onArchiveRun={archive.archiveOne}
-        // The sweep takes only the finished tasks of the origin the list shows.
-        onSweep={(scope) => archive.sweep(scope, originFilterParam(origin))}
-        sweeping={archive.sweeping}
       />
     </ReferenceStatusProvider>
   )

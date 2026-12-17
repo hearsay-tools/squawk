@@ -1,3 +1,4 @@
+import { relative } from 'node:path';
 import type { WaitEngine } from './wait-engine.ts';
 import { waitPolicyForWait } from './wait-kinds.ts';
 import { withoutHomeEnv } from '../../core/agent-env.ts';
@@ -12,6 +13,7 @@ import type { ExitCall, RunExitId } from '../../runs/run-exits.ts';
 import { getHeadCommit, getRepoInfo } from '../../core/git.ts';
 import { seedAgentConfigLocalLayer } from '../../agent-config/seed.ts';
 import { AgentTempDirError, agentTmpEnv } from '../../runs/agent-tmpdir.ts';
+import { projectConfigFile } from '../../project-paths.ts';
 import { resolveWorktreeSetup, runWorktreeSetup, worktreeSetupAgentNote, worktreeSetupEndNote, worktreeSetupEnv, worktreeSetupRecordError, worktreeSetupStartNote, type WorktreeSetupOutcome } from '../../worktree-setup.ts';
 import { taskModelIdentity } from './launch-settings.ts';
 import { canonicalProjectRoot, executionBaseRef, openExecutionWorktree, executionSeedFiles, runOwnsDirectory } from './run-workspace.ts';
@@ -226,6 +228,7 @@ export class StepLoop {
     if (!interrupted && !fresh && trigger !== 'rematerialized') return undefined;
 
     const startedAt = new Date().toISOString();
+    const configFile = relative(this.context.repoRoot, projectConfigFile(this.context.repoRoot));
     let outcome: WorktreeSetupOutcome;
     if (plan.kind === 'invalid') {
       outcome = { status: 'invalid', issue: plan.issue };
@@ -234,7 +237,7 @@ export class StepLoop {
       // interrupted here, instead of failing it with no agent session to resume.
       this.context.store.updateRun(runId, { worktreeSetup: { status: 'running', startedAt } });
       this.context.store.persistence.flush();
-      emit({ type: 'note', message: worktreeSetupStartNote(plan.commands.length) });
+      emit({ type: 'note', message: worktreeSetupStartNote(plan.commands.length, configFile) });
       let tmpEnv: Record<string, string> = {};
       try {
         tmpEnv = agentTmpEnv(this.context.dataDir, runId);
@@ -267,9 +270,9 @@ export class StepLoop {
         ...(error !== undefined ? { error } : {}),
       },
     });
-    const endNote = worktreeSetupEndNote(outcome);
+    const endNote = worktreeSetupEndNote(outcome, configFile);
     emit({ type: 'note', message: endNote });
-    return worktreeSetupAgentNote(outcome);
+    return worktreeSetupAgentNote(outcome, configFile);
   }
 
   /**

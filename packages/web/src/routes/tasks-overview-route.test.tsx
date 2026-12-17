@@ -237,9 +237,9 @@ describe('TasksOverviewRoute — wired to the app', () => {
 
   it('keeps the sidebar origin filter and the table Active/Archived tabs independent', async () => {
     renderApp([
-      run({ id: 'act', status: RUN_STATUS.running }),
+      run({ id: 'act', status: RUN_STATUS.running, pinned: true }),
       run({ id: 'arc', status: RUN_STATUS.done, archived: true }),
-      { ...run({ id: 'auto', status: RUN_STATUS.done }), automationId: 'auto-1', cockpitFilters: ['automations'] },
+      { ...run({ id: 'auto', status: RUN_STATUS.done, pinned: true }), automationId: 'auto-1', cockpitFilters: ['automations'] },
     ])
     await waitFor(() => expect(tableRow('act')).not.toBeNull())
     await waitFor(() => expect(sidebarFilter()).not.toBeNull())
