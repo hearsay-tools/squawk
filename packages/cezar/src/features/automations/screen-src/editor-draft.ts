@@ -61,9 +61,17 @@ type DraftSource = Partial<{
   enable: boolean | undefined
 }>
 
-export function fromDefinition(source: DraftSource = {}): AutomationDraft {
+/** Project defaults for task access switches (`GET /api/v1/config`). */
+export interface TaskAccessDefaults {
+  allowWorkers?: boolean | undefined
+  allowMessaging?: boolean | undefined
+}
+
+export function fromDefinition(source: DraftSource = {}, defaults?: TaskAccessDefaults): AutomationDraft {
   const { prompt, workflow, runner, model, autonomous, archiveWhenDone, autoMergePr, allowWorkers, allowMessaging, ...taskExtra } = writableAutomationTask(source.task ?? { prompt: '' })
   const fresh = source.task === undefined
+  const defaultWorkers = defaults?.allowWorkers ?? true
+  const defaultMessaging = defaults?.allowMessaging ?? true
   return {
     name: source.name ?? '',
     description: source.description ?? '',
@@ -80,8 +88,8 @@ export function fromDefinition(source: DraftSource = {}): AutomationDraft {
     autonomous: autonomous ?? true,
     archiveWhenDone: archiveWhenDone ?? false,
     autoMergePr: autoMergePr ?? false,
-    allowWorkers: allowWorkers !== false,
-    allowMessaging: allowMessaging !== false,
+    allowWorkers: allowWorkers ?? defaultWorkers,
+    allowMessaging: allowMessaging ?? defaultMessaging,
     enabled: source.enabled ?? source.enable ?? false,
     taskExtra,
   }
@@ -104,7 +112,9 @@ function scheduleBody(schedule: NormalizedSchedule): AutomationSchedule {
   }
 }
 
-function taskBody(draft: AutomationDraft): TaskInput {
+function taskBody(draft: AutomationDraft, defaults?: TaskAccessDefaults): TaskInput {
+  const defaultWorkers = defaults?.allowWorkers ?? true
+  const defaultMessaging = defaults?.allowMessaging ?? true
   return {
     ...draft.taskExtra,
     prompt: draft.prompt,
@@ -114,13 +124,13 @@ function taskBody(draft: AutomationDraft): TaskInput {
     autonomous: draft.autonomous,
     ...(draft.archiveWhenDone ? { archiveWhenDone: true } : {}),
     ...(draft.autoMergePr ? { autoMergePr: true } : {}),
-    ...(draft.allowWorkers ? {} : { allowWorkers: false }),
-    ...(draft.allowMessaging ? {} : { allowMessaging: false }),
+    ...(draft.allowWorkers !== defaultWorkers ? { allowWorkers: draft.allowWorkers } : {}),
+    ...(draft.allowMessaging !== defaultMessaging ? { allowMessaging: draft.allowMessaging } : {}),
   }
 }
 
 /** The keys both bodies share: the active kind's trigger, never the other kind's. */
-function commonBody(draft: AutomationDraft) {
+function commonBody(draft: AutomationDraft, defaults?: TaskAccessDefaults) {
   return {
     name: draft.name.trim(),
     ...(draft.description.trim() ? { description: draft.description.trim() } : {}),
@@ -128,12 +138,12 @@ function commonBody(draft: AutomationDraft) {
     ...(draft.kind === 'schedule'
       ? { schedule: scheduleBody(draft.schedule) }
       : { events: draft.events, intervalSeconds: draft.intervalSeconds, filters: draft.filters }),
-    task: taskBody(draft),
+    task: taskBody(draft, defaults),
   }
 }
 
-export function toCreateBody(draft: AutomationDraft): CreateAutomationInput {
-  return { ...commonBody(draft), enable: draft.enabled }
+export function toCreateBody(draft: AutomationDraft, defaults?: TaskAccessDefaults): CreateAutomationInput {
+  return { ...commonBody(draft, defaults), enable: draft.enabled }
 }
 
 export function toUpdateBody(draft: AutomationDraft, revision: number): UpdateAutomationInput {

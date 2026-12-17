@@ -12,6 +12,7 @@ import type { LaunchRunSnapshot } from '../../core/launch-registry.ts';
 import * as runners from '../../core/runner-registry.ts';
 import '../../core/created-runners.testkit.ts';
 import type { Caller } from '../../core/session-credentials.ts';
+import { attachLaunchSession } from '../../core/session-controller.ts';
 import { NO_SPAWN_GRANT } from '../../core/task-actor-policy.ts';
 import { CLAUDE_SPEC_SUPPORT } from '../../runners/claude/spec-support.ts';
 import { hostsLiveSharedWorker } from '../../runs/shared-hosts.ts';
@@ -43,6 +44,7 @@ beforeEach(() => {
   onTestFinished(scopeFixtureProcesses());
   sessions.length = 0;
   f = fixture(workerCleanups());
+  attachLaunchSession({ id: 'project', root: f.root, store: f.store, manager: f.manager }, 'http://127.0.0.1:4321/api/v1', f.credentials);
   vi.spyOn(runners, 'createRunner').mockImplementation(async backend => ({
     backend: backend ?? 'claude',
     specSupport: CLAUDE_SPEC_SUPPORT,

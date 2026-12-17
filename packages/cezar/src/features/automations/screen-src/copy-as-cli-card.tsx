@@ -12,7 +12,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { cliOf, shellQuote } from './automation-cli'
 
 import { cliLines } from './cli-lines'
-import type { AutomationDraft } from './editor-draft'
+import type { AutomationDraft, TaskAccessDefaults } from './editor-draft'
 
 /**
  * "Copy as CLI" (#774, port of upstream #985): what the form holds, as the `hsq automation` line
@@ -23,16 +23,18 @@ import type { AutomationDraft } from './editor-draft'
  * inside the card instead of clipping it at the right edge. The sentence under the box names the
  * primary button by its current label (hearsay-tools/squawk#4511).
  */
-export function CopyAsCliCard({ draft, saveLabel, editing }: { draft: AutomationDraft; saveLabel: string; editing: boolean }) {
+export function CopyAsCliCard({ draft, saveLabel, editing, accessDefaults }: { draft: AutomationDraft; saveLabel: string; editing: boolean; accessDefaults?: TaskAccessDefaults }) {
   const projectId = useActiveProjectId()
   const hostPrefixed = isHostPrefixed()
   const origin = window.location.origin
+  const defaultWorkers = accessDefaults?.allowWorkers
+  const defaultMessaging = accessDefaults?.allowMessaging
   const line = useMemo(() => {
-    const command = cliOf(draft)
+    const command = cliOf(draft, undefined, defaultWorkers === undefined && defaultMessaging === undefined ? undefined : { allowWorkers: defaultWorkers, allowMessaging: defaultMessaging })
     return projectId
       ? `HSQ_COCKPIT_URL=${shellQuote(origin)} HSQ_PROJECT_ID=${shellQuote(projectId)} ${command}`
       : command
-  }, [draft, origin, projectId])
+  }, [defaultMessaging, defaultWorkers, draft, origin, projectId])
   const shown = useMemo(() => cliLines(line), [line])
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const [open, setOpen] = useState(false)

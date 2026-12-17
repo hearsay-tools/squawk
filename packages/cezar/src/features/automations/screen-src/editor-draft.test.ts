@@ -28,6 +28,19 @@ describe('fromDefinition', () => {
     expect(toUpdateBody({ ...off, allowWorkers: true }, 2).task).toMatchObject({ allowWorkers: true, allowMessaging: false })
   })
 
+  it('inherits false project access defaults and preserves explicit true overrides on create', () => {
+    const projectOff = { allowWorkers: false, allowMessaging: false }
+    const fresh = fromDefinition({}, projectOff)
+    expect(fresh).toMatchObject({ allowWorkers: false, allowMessaging: false })
+    expect(toCreateBody(fresh, projectOff).task).not.toHaveProperty('allowWorkers')
+    expect(toCreateBody(fresh, projectOff).task).not.toHaveProperty('allowMessaging')
+
+    const enabled = fromDefinition({ task: { prompt: 'Ship', allowWorkers: true, allowMessaging: true } }, projectOff)
+    expect(enabled).toMatchObject({ allowWorkers: true, allowMessaging: true })
+    expect(toCreateBody(enabled, projectOff).task).toMatchObject({ allowWorkers: true, allowMessaging: true })
+    expect(fromDefinition(toCreateBody(enabled, projectOff), projectOff)).toMatchObject({ allowWorkers: true, allowMessaging: true })
+  })
+
   it('starts a new draft as a paused daily 04:00 schedule that runs autonomously', () => {
     expect(fromDefinition()).toMatchObject({
       name: '',
