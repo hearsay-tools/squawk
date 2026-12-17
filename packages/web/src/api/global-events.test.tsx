@@ -1938,6 +1938,54 @@ describe('useGlobalEvents — reconcile doctrine', () => {
     await waitFor(() => expect(view.result.current.data?.tabGroups[0]?.tabs[0]?.id).toBe('a1'))
   })
 
+  it.each(['cold', 'warm'] as const)(
+    'refetches an in-flight %s artifact list when cockpit-items-changed invalidates artifacts',
+    async (mode) => {
+      const { source } = mount()
+      await act(async () => source.open())
+      const artifactsKey = [BOOT, 'runs', 'artifacts', 'r1'] as const
+      if (mode === 'warm') client.setQueryData(artifactsKey, { artifacts: ['v0'] })
+
+      let resolveStarted!: () => void
+      const started = new Promise<void>((resolve) => { resolveStarted = resolve })
+      let resolveFirst!: (value: { artifacts: string[] }) => void
+      const first = new Promise<{ artifacts: string[] }>((resolve) => { resolveFirst = resolve })
+      let resolveSecond!: (value: { artifacts: string[] }) => void
+      const second = new Promise<{ artifacts: string[] }>((resolve) => { resolveSecond = resolve })
+
+      let calls = 0
+      const observer = new QueryObserver<{ artifacts: string[] }>(client, {
+        queryKey: artifactsKey,
+        staleTime: Infinity,
+        queryFn: async () => {
+          calls += 1
+          if (calls === 1) {
+            resolveStarted()
+            return first
+          }
+          return second
+        },
+      })
+      const unsubscribe = observer.subscribe(() => {})
+      try {
+        if (mode === 'warm') void observer.refetch()
+        await started
+        expect(calls).toBe(1)
+
+        source.emit('cockpit-items-changed', JSON.stringify({ projectId: BOOT, runId: 'r1', invalidateArtifacts: true }))
+        await waitFor(() => expect(calls).toBe(2))
+
+        // Resolve the stale pre-event response before the post-event refetch; the observer must settle on post-event data.
+        resolveFirst({ artifacts: ['v1'] })
+        resolveSecond({ artifacts: ['v1', 'v2'] })
+        await waitFor(() => expect(observer.getCurrentResult().data?.artifacts).toEqual(['v1', 'v2']))
+        expect(calls).toBe(2)
+      } finally {
+        unsubscribe()
+      }
+    },
+  )
+
   it('refetches the authoritative endpoints on reconnect', async () => {
     const { source } = mount()
     await act(async () => source.open())

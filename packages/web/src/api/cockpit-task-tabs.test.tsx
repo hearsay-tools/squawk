@@ -129,3 +129,31 @@ it('never treats a stale pre-mount cache or offline pause as authoritative until
   expect(fetcher).toHaveBeenCalledTimes(1)
   client.clear()
 })
+
+it('does not treat a manual live cache patch after a failed read as authoritative until a real read succeeds', async () => {
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'store unavailable' }), { status: 409 }))
+    .mockResolvedValueOnce(body([group([artifactTab(B_ID, 'B')])]))
+  vi.stubGlobal('fetch', fetcher)
+  const { client, wrapper } = setupClient()
+  const key = queryKeys.runs.cockpitItems(runId)
+  client.setQueryData(key, { lines: [], tabGroups: [group([artifactTab(B_ID, 'B')])] })
+
+  const { result } = renderHook(() => useCockpitTaskTabs(runId, C_ID), { wrapper })
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1))
+  await waitFor(() => expect(client.getQueryState(key)?.status).toBe('error'))
+  expect(result.current.hasArtifact).toBeUndefined()
+
+  // A manual cache patch clears TanStack Query's error status, but is not a fresh server read.
+  act(() => {
+    client.setQueryData(key, { lines: [], tabGroups: [group([artifactTab(B_ID, 'B (patched)')])] })
+  })
+  await waitFor(() => expect(result.current.tabGroups[0]?.tabs[0]?.title).toBe('B (patched)'))
+  expect(result.current.hasArtifact).toBeUndefined()
+  expect(fetcher).toHaveBeenCalledTimes(1)
+
+  await act(async () => { await client.refetchQueries({ queryKey: key }) })
+  await waitFor(() => expect(result.current.hasArtifact).toBe(false))
+  expect(fetcher).toHaveBeenCalledTimes(2)
+  client.clear()
+})

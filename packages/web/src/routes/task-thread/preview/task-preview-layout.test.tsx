@@ -1561,7 +1561,7 @@ describe('a report tab (hearsay-tools/squawk#4744)', () => {
     }
   })
 
-  it('one tab per report, newest first; a published or deleted report adds or drops its tab without a reload', async () => {
+  it('renders one tab per report in provider order and updates when tabs change', async () => {
     const view = renderAt('/tasks/r1')
     await screen.findByTestId('header')
     expect(header().dataset.reportTabs).toBe('Release findings|Older findings')
