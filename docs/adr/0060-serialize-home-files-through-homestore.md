@@ -93,7 +93,7 @@ caller's existing failure contract.
 
 The reader sweep covers the existing five store modules, workspace migrations,
 model policy, scripts, CLI tests, browser source and e2e fixtures. Project-scoped
-`.ai/cezar/config.json` and `.ai/cezar/ui-state.json` remain separate stores.
+`.ai/squawk/config.json` and `.ai/squawk/ui-state.json` remain separate stores.
 Fixtures use Home sandbox seed helpers. Before-build JS tools use
 `scripts/test-install-marker.mjs`, which keeps a local copy of the account-home guard
 and refuses before its first read or write. Benchmarks that retain an inherited `CEZ_HOME`

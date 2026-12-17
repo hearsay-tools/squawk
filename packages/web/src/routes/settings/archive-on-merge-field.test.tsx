@@ -15,7 +15,7 @@ const config = {
   archiveOnMerge: null, effectiveArchiveOnMerge: false, archiveOnMergeSource: 'default',
   baseBranch: null, defaultRunner: 'claude', systemPrompt: null, defaultModels: {}, modelsLocked: false,
   maxParallel: 2, memoryLimitMb: null, worktreeRetention: 10, liveTitleUpdates: null,
-  reviewGate: null, worktreeSetup: null, worktreeSetupIssue: null, worktreeTeardown: null, worktreeTeardownIssue: null,
+  reviewGate: null, worktreeSetup: null, worktreeSetupIssue: null, worktreeTeardown: null, worktreeTeardownIssue: null, configPath: '/repo/.ai/squawk/config.json',
 } satisfies Awaited<ReturnType<typeof putConfig>>
 function mount(global = false) {
   vi.mocked(useConfig).mockReturnValue({ isPending: false, isError: false, data: config } as ReturnType<typeof useConfig>)

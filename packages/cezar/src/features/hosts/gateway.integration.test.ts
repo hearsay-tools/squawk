@@ -18,6 +18,9 @@ import { registerBuiltInCardKinds } from '../../core/manual-card.ts';
 import { registerQuestionCardKind } from '../../core/question-card.ts';
 import { GatewayTestRig, TINY_PNG, waitForRunCondition, type RunView } from './gateway.testkit.ts';
 
+const EXPECTED_GATEWAY_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; sandbox";
+
 // The servers' completion gate reads card kinds (a question card closes on Finish), sealed as boot
 // does: a squawk_ask question is a card (hearsay-tools/squawk#5226).
 if (!cardKindsSealed()) {
@@ -144,21 +147,27 @@ describe('two-server host gateway integration (hearsay-tools/squawk#4540)', () =
       expect(diffRes.status).toBe(200);
       expect(await diffRes.text()).toContain('notes.md');
 
-      // 6. Sandboxed worktree image and HTML artifact keep exact CSP and nosniff headers.
+      // 6. Forwarded worktree images, report previews, and HTML artifact downloads carry gateway sandbox CSP and nosniff.
       writeFileSync(join(finishedRun.worktreePath!, 'shot.png'), TINY_PNG);
       const rawFileRes = await fetch(`${gwBase}/p/${remoteProject.id}/runs/${runId}/files?path=shot.png&raw=1`);
       expect(rawFileRes.status).toBe(200);
       expect(rawFileRes.headers.get('content-type')).toBe('image/png');
       expect(rawFileRes.headers.get('x-content-type-options')).toBe('nosniff');
-      expect(rawFileRes.headers.get('content-security-policy')).toBe("default-src 'none'; style-src 'unsafe-inline'; sandbox");
+      expect(rawFileRes.headers.get('content-security-policy')).toBe(EXPECTED_GATEWAY_CSP);
 
       const htmlSource = join(rig.makeTempDir('hsq-gw-artifact-'), 'report.html');
       writeFileSync(htmlSource, '<!doctype html><script>alert(1)</script>', 'utf8');
       const published = await publishArtifact(artifactDirectory(projectPaths(remoteRepo).write, runId), runId, htmlSource);
+      const previewRes = await fetch(`${gwBase}/p/${remoteProject.id}/runs/${runId}/artifacts/${published.id}`);
+      expect(previewRes.status).toBe(200);
+      expect(previewRes.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(previewRes.headers.get('content-security-policy')).toBe(EXPECTED_GATEWAY_CSP);
+      expect(await previewRes.json()).toMatchObject({ type: 'file', content: '<!doctype html><script>alert(1)</script>' });
+
       const artifactRes = await fetch(`${gwBase}/p/${remoteProject.id}/runs/${runId}/artifacts/${published.id}/download`);
       expect(artifactRes.status).toBe(200);
       expect(artifactRes.headers.get('x-content-type-options')).toBe('nosniff');
-      expect(artifactRes.headers.get('content-security-policy')).toBe("default-src 'none'; sandbox");
+      expect(artifactRes.headers.get('content-security-policy')).toBe(EXPECTED_GATEWAY_CSP);
       expect(await artifactRes.text()).toContain('<script>alert(1)</script>');
 
       // 7. Zero requests reached Server A's own task routes.

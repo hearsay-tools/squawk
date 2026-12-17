@@ -59,7 +59,7 @@ export const workspaceConfigResponseSchema = z.object({
    * Both keys are OPTIONAL on the wire, and that is load-bearing rather than lax: absent means
    * "this machine has no opinion, the built-in default applies", and it has to stay distinguishable
    * from a value someone chose or the fallback collapses into "always claude". Consulted only where
-   * the repo's own `.ai/cezar/config.json` is silent — a repo that chose is never overruled.
+   * the repo's own `.ai/squawk/config.json` is silent — a repo that chose is never overruled.
    */
   agentDefaults: z.object({
     runner: runnerSchema.optional(),
@@ -145,7 +145,7 @@ export function normalizeSidebarLimits(value: unknown): Required<SidebarLimits> 
 }
 
 /**
- * `GET/PUT /api/v1/ui-state` — the per-repo GUI prefs in `.ai/cezar/ui-state.json`.
+ * `GET/PUT /api/v1/ui-state` — the per-repo GUI prefs in `.ai/squawk/ui-state.json`.
  *
  * An OPEN bag on purpose: unknown keys round-trip untouched, so a
  * newer cockpit's prefs survive an older server and a future pref needs no server change. Hence
@@ -318,7 +318,7 @@ export const runnerModelsSchema = perRunnerOptionalStrings();
 export type RunnerModels = z.infer<typeof runnerModelsSchema>;
 
 /**
- * `.ai/cezar/config.json` → `worktreeSetup` (#917, spec `.ai/specs/2026-10-07-worktree-setup.md`):
+ * `.ai/squawk/config.json` → `worktreeSetup` (#917, spec `.ai/specs/2026-10-07-worktree-setup.md`):
  * the commands that prepare a new task or worker worktree before the agent's first turn. Strict, so
  * a typo such as `command` is reported instead of silently running nothing. The service parses it
  * apart from the rest of `config.json`, so an invalid value never resets the other keys.
@@ -340,6 +340,8 @@ export type WorktreeSetupConfig = z.infer<typeof worktreeSetupConfigSchema>;
 
 /** `GET /api/v1/config` — every Settings → Agent defaults knob in one read. */
 export const configResponseSchema = z.object({
+  /** The absolute path of the `config.json` this project reads: `.ai/squawk/config.json`. */
+  configPath: z.string(),
   archiveOnMerge: z.boolean().nullable(),
   effectiveArchiveOnMerge: z.boolean(),
   archiveOnMergeSource: z.enum(['project', 'global', 'environment', 'default']),

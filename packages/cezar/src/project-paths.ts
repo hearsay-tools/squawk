@@ -114,6 +114,11 @@ export function readProjectPath(repoRoot: string, ...parts: string[]): string {
   return readDataPath(projectPaths(repoRoot).write, ...parts);
 }
 
+/** The `config.json` this project reads: `.ai/squawk/config.json`. */
+export function projectConfigFile(repoRoot: string): string {
+  return readProjectPath(repoRoot, 'config.json');
+}
+
 /** Recognize either managed worktree name without changing Git-based repo discovery. */
 export const MANAGED_WORKTREE = /(?:^|\/)\.ai\/(?:cezar|squawk)\/worktrees\//;
 

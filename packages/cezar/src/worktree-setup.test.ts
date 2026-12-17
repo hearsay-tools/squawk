@@ -18,6 +18,7 @@ import { z } from 'zod';
 import { WORKTREE_SETUP_STATUSES } from './worktree-setup.ts';
 
 const SETUP_STATUS = z.enum(WORKTREE_SETUP_STATUSES).enum;
+const CONFIG_FILE = '.ai/squawk/config.json';
 
 
 /**
@@ -162,35 +163,35 @@ describe('worktree setup copy', () => {
   });
 
   it('writes the start note', () => {
-    expect(worktreeSetupStartNote(1)).toBe('preparing the worktree — 1 command from worktreeSetup in .ai/squawk/config.json');
-    expect(worktreeSetupStartNote(2)).toBe('preparing the worktree — 2 commands from worktreeSetup in .ai/squawk/config.json');
+    expect(worktreeSetupStartNote(1, CONFIG_FILE)).toBe('preparing the worktree — 1 command from worktreeSetup in .ai/squawk/config.json');
+    expect(worktreeSetupStartNote(2, CONFIG_FILE)).toBe('preparing the worktree — 2 commands from worktreeSetup in .ai/squawk/config.json');
   });
 
   it('writes the end notes', () => {
-    expect(worktreeSetupEndNote(done)).toBe('worktree setup done in 41s');
-    expect(worktreeSetupEndNote(exited)).toBe('worktree setup failed — `npm ci` exited 1 after 12s; starting the agent anyway');
-    expect(worktreeSetupEndNote(timedOut)).toBe('worktree setup failed — `npm ci` timed out after 900s; starting the agent anyway');
-    expect(worktreeSetupEndNote(spawn)).toBe('worktree setup failed — `npm ci` could not start (spawn bash ENOENT); starting the agent anyway');
-    expect(worktreeSetupEndNote({ status: 'stopped', durationMs: 3 })).toBe('worktree setup stopped');
-    expect(worktreeSetupEndNote(invalid)).toBe(
+    expect(worktreeSetupEndNote(done, CONFIG_FILE)).toBe('worktree setup done in 41s');
+    expect(worktreeSetupEndNote(exited, CONFIG_FILE)).toBe('worktree setup failed — `npm ci` exited 1 after 12s; starting the agent anyway');
+    expect(worktreeSetupEndNote(timedOut, CONFIG_FILE)).toBe('worktree setup failed — `npm ci` timed out after 900s; starting the agent anyway');
+    expect(worktreeSetupEndNote(spawn, CONFIG_FILE)).toBe('worktree setup failed — `npm ci` could not start (spawn bash ENOENT); starting the agent anyway');
+    expect(worktreeSetupEndNote({ status: 'stopped', durationMs: 3 }, CONFIG_FILE)).toBe('worktree setup stopped');
+    expect(worktreeSetupEndNote(invalid, CONFIG_FILE)).toBe(
       'worktree setup skipped — worktreeSetup in .ai/squawk/config.json is invalid (commands: Expected array, received string)',
     );
   });
 
   it('tells the agent setup is done', () => {
-    expect(worktreeSetupAgentNote(done)).toBe(
+    expect(worktreeSetupAgentNote(done, CONFIG_FILE)).toBe(
       `Squawk prepared this worktree before your session started: \`npm ci\`, \`cp a b\` (41s). Dependencies are installed; do not repeat this setup.`,
     );
   });
 
   it('shortens long commands in notes to 120 characters', () => {
     const long = 'x'.repeat(200);
-    const note = worktreeSetupAgentNote({ status: SETUP_STATUS.done, commands: [long], durationMs: 1000 })!;
+    const note = worktreeSetupAgentNote({ status: SETUP_STATUS.done, commands: [long], durationMs: 1000 }, CONFIG_FILE)!;
     expect(note).toContain(`\`${'x'.repeat(119)}…\``);
   });
 
   it('tells the agent setup failed, with the skipped commands and the output', () => {
-    expect(worktreeSetupAgentNote(exited)).toBe(
+    expect(worktreeSetupAgentNote(exited, CONFIG_FILE)).toBe(
       `Squawk's worktree setup did not complete before your session started: \`npm ci\` exited 1 after 12s. ` +
         'The remaining commands did not run: `cp a b`.\n\nIts last output:\n\n```text\nnpm ERR! boom\n```\n\n' +
         'Dependencies or generated files may be missing. Fix the cause or run the setup yourself before tests or builds.',
@@ -198,32 +199,32 @@ describe('worktree setup copy', () => {
   });
 
   it('phrases a timeout and a spawn failure like the end note', () => {
-    expect(worktreeSetupAgentNote(timedOut)).toContain('`npm ci` timed out after 900s.');
-    expect(worktreeSetupAgentNote(spawn)).toContain('`npm ci` could not start (spawn bash ENOENT).');
-    expect(worktreeSetupAgentNote(timedOut)).not.toContain('The remaining commands');
+    expect(worktreeSetupAgentNote(timedOut, CONFIG_FILE)).toContain('`npm ci` timed out after 900s.');
+    expect(worktreeSetupAgentNote(spawn, CONFIG_FILE)).toContain('`npm ci` could not start (spawn bash ENOENT).');
+    expect(worktreeSetupAgentNote(timedOut, CONFIG_FILE)).not.toContain('The remaining commands');
   });
 
   it('tells the agent an invalid setting skipped setup', () => {
-    expect(worktreeSetupAgentNote(invalid)).toBe(
+    expect(worktreeSetupAgentNote(invalid, CONFIG_FILE)).toBe(
       `Squawk's worktree setup did not run: worktreeSetup in .ai/squawk/config.json is invalid (commands: Expected array, received string). ` +
         'Dependencies or generated files may be missing. Fix the cause or run the setup yourself before tests or builds.',
     );
   });
 
   it('says nothing to the agent when setup was stopped', () => {
-    expect(worktreeSetupAgentNote({ status: 'stopped', durationMs: 1 })).toBeUndefined();
+    expect(worktreeSetupAgentNote({ status: 'stopped', durationMs: 1 }, CONFIG_FILE)).toBeUndefined();
   });
 
   it('the agent note fence survives backticks in the output', () => {
     const note = worktreeSetupAgentNote({
       ...exited,
       failed: failedResult({ output: 'a ``` b ```` c' }),
-    })!;
+    }, CONFIG_FILE)!;
     expect(note).toContain('`````text\na ``` b ```` c\n`````');
   });
 
   it('the agent note keeps only the last 4000 characters of output', () => {
-    const note = worktreeSetupAgentNote({ ...exited, failed: failedResult({ output: `HEAD${'y'.repeat(5000)}TAIL` }) })!;
+    const note = worktreeSetupAgentNote({ ...exited, failed: failedResult({ output: `HEAD${'y'.repeat(5000)}TAIL` }) }, CONFIG_FILE)!;
     expect(note).not.toContain('HEAD');
     expect(note).toContain(`${'y'.repeat(3996)}TAIL`);
   });

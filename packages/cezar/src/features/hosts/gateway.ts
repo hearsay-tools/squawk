@@ -13,8 +13,11 @@
  * - Response headers use a denylist (dropping hop-by-hop headers including `proxy-connection`,
  *   Connection-nominated headers, `set-cookie`, every `access-control-*` header,
  *   `strict-transport-security`, `clear-site-data`, `service-worker-allowed`, `alt-svc`,
- *   `refresh`, `www-authenticate`, and `location`) so security headers such as
- *   `content-security-policy` and `x-content-type-options` are never lost.
+ *   `refresh`, `www-authenticate`, `location`, `content-security-policy`,
+ *   `content-security-policy-report-only`, `report-to`, `reporting-endpoints`, and
+ *   `x-content-type-options`) and unconditionally set `content-security-policy` to
+ *   `GATEWAY_RESPONSE_CSP` plus `x-content-type-options: nosniff` so no forwarded response can
+ *   run scripts or act on the main origin.
  * - 3xx responses from the remote other than `304 Not Modified` are refused
  *   (`502 host-unexpected-redirect`).
  * - Cockpit screen asset paths (`/api/v1/cockpit/screens/...`) are refused with `404` before any
@@ -93,17 +96,26 @@ export const GATEWAY_HOP_BY_HOP_HEADERS: ReadonlySet<string> = new Set([
   'upgrade',
 ]);
 
-/** Origin-affecting response headers dropped so a remote cannot act on the main origin. */
+/** Sandbox CSP enforced by the gateway on every forwarded response so no remote document can run scripts or act on the main origin. */
+export const GATEWAY_RESPONSE_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; sandbox";
+
+/** Origin-affecting and policy-override response headers dropped so a remote cannot act on the main origin or weaken gateway isolation. */
 export const GATEWAY_RESPONSE_HEADER_DENYLIST: ReadonlySet<string> = new Set([
   'alt-svc',
   'clear-site-data',
+  'content-security-policy',
+  'content-security-policy-report-only',
   'location',
   'proxy-connection',
   'refresh',
+  'report-to',
+  'reporting-endpoints',
   'service-worker-allowed',
   'set-cookie',
   'strict-transport-security',
   'www-authenticate',
+  'x-content-type-options',
 ]);
 
 const METHODS_WITH_OPTIONAL_BODY = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -377,8 +389,8 @@ function isDroppedResponseHeader(lowerName: string, connectionTokens: ReadonlySe
 }
 
 /**
- * Copy every remote response header except the denylisted transport/origin headers.
- * Adds zero headers of its own.
+ * Copy every remote response header except the denylisted transport/origin/policy headers,
+ * then enforce the gateway's sandbox CSP and `nosniff` header unconditionally.
  */
 export function buildForwardedResponseHeaders(rawHeaders: IncomingHttpHeaders): Headers {
   const connectionTokens = parseConnectionTokens(rawHeaders.connection);
@@ -393,6 +405,8 @@ export function buildForwardedResponseHeaders(rawHeaders: IncomingHttpHeaders): 
       headers.append(lower, value);
     }
   }
+  headers.set('content-security-policy', GATEWAY_RESPONSE_CSP);
+  headers.set('x-content-type-options', 'nosniff');
   return headers;
 }
 
