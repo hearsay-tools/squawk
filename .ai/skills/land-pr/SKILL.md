@@ -62,10 +62,10 @@ Each item must hold at the same current head:
    ([merge-queue-admission.cjs](../../../.github/scripts/merge-queue-admission.cjs)).
    `needs-qa` has `qa-approved` when present.
 6. **Owner paths:** fetch `H`, then run
-   `TITLE=$(gh pr view <n> --json title -q .title); node .ai/skills/auto-merge/check.mjs --title "$TITLE" --head <H>`.
-   Always pass `--head`: without it the script reads the `HEAD` of your own
-   checkout, not the PR. Pass the title as a quoted variable, never inside
-   single quotes. A "gate or test harness" result or an `AGENTS.md` edit needs
+   `TITLE=$(gh pr view <n> --repo hearsay-tools/squawk --json title -q .title); gh pr view <n> --repo hearsay-tools/squawk --json body -q .body > "$TMPDIR/pr-body.md"; node .ai/skills/auto-merge/check.mjs --title "$TITLE" --body-file "$TMPDIR/pr-body.md" --head <H>`.
+   Always pass `--head` and `--body-file`: without `--head` the script reads the `HEAD` of your own
+   checkout, not the PR, and without `--body-file` SDLC refuses on the missing `Merge danger & rollback` tier. Pass the title as a quoted variable, never inside
+   single quotes. A `protected:` or `gate or test harness` result or an `AGENTS.md` edit needs
    explicit owner approval even within a campaign merge grant. Apply any
    stricter repo or user rule too. A nonqualifying result alone neither grants
    nor removes explicit manual merge authority.
