@@ -31,7 +31,7 @@ beforeAll(async () => {
   mkdirSync(artifacts, { recursive: true })
   const now = Date.now()
   const futureResume = new Date(now + 86_400_000).toISOString()
-  const runs: Array<Partial<RunRecord>> = [
+  const runs: Array<Partial<RunRecord> & { id: string }> = [
     // 11 unpinned Needs you rows + 1 pinned Needs you row (= 12 total, >10, never capped, pinned appears once).
     ...Array.from({ length: 11 }, (_, i) => ({
       id: `need-plain-${i}`,
