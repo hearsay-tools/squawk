@@ -1,4 +1,4 @@
-import { useId, useState, type ChangeEvent } from 'react'
+import { useId, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   cockpitSettingsReadSchema, validSettingsNumber,
@@ -21,7 +21,10 @@ import { SettingsField } from './settings-field'
 import { useSettingsDraft } from './settings-save-bar'
 
 type Values = Record<string, string | boolean | number | null>
-type Drafts = Record<string, string>
+// A number editor reports '' for both an incomplete number and an intentional
+// clear. Keep validity alongside the text until the next input or Discard.
+type Draft = { value: string; badInput: boolean }
+type Drafts = Record<string, Draft>
 type TypedField = Extract<Field, { type: 'number' | 'text' }>
 type Source = { section: Section; read: string; write: string }
 
@@ -91,11 +94,17 @@ function validation(field: TypedField, value: string) {
 
 function typedChanges(fields: Field[], saved: Values, drafts: Drafts) {
   const values: Values = {}
-  const errors: Drafts = {}
+  const errors: Record<string, string> = {}
   for (const field of fields) {
     if (field.type !== 'number' && field.type !== 'text') continue
-    const value = drafts[field.id]
-    if (value === undefined || value === String(saved[field.id] ?? '')) continue
+    const draft = drafts[field.id]
+    if (!draft) continue
+    if (draft.badInput) {
+      errors[field.id] = 'Enter a valid number.'
+      continue
+    }
+    const { value } = draft
+    if (value === String(saved[field.id] ?? '')) continue
     const error = validation(field, value)
     if (error) errors[field.id] = error
     values[field.id] = field.type === 'text' ? value : value === '' ? null : Number(value)
@@ -136,13 +145,13 @@ function SettingsForm({ fields, initial, disabled, save }: {
     if (field.type === 'toggle' || field.type === 'select') {
       return <Instant key={field.id} field={field} disabled={locked} saved={saved} save={persist} />
     }
-    return <Typed key={field.id} field={field} disabled={locked} value={drafts[field.id] ?? String(saved[field.id] ?? '')}
+    return <Typed key={field.id} field={field} disabled={locked} value={drafts[field.id]?.value ?? String(saved[field.id] ?? '')}
       error={errors[field.id]} edit={value => { setDrafts({ ...drafts, [field.id]: value }); setFailure('') }} />
   }
   const advanced = fields.filter(f => f.advanced)
   return <div className="flex flex-col gap-4 md:gap-5">
     {fields.some(f => f.type === 'number' || f.type === 'text') && (
-      <DraftRegistration dirty={Object.keys(values).length > 0} busy={busy} invalid={disabled || Object.keys(errors).length > 0} save={submit} discard={discard} />
+      <DraftRegistration dirty={Object.keys(values).length > 0 || Object.keys(errors).length > 0} busy={busy} invalid={disabled || Object.keys(errors).length > 0} save={submit} discard={discard} />
     )}
     {fields.filter(f => !f.advanced).map(row)}
     {advanced.length > 0 && <Disclosure>
@@ -180,14 +189,16 @@ function Instant({ field, saved, disabled, save }: {
 }
 
 function Typed({ field, disabled, value, error, edit }: {
-  field: TypedField; disabled: boolean; value: string; error: string | undefined; edit: (value: string) => void
+  field: TypedField; disabled: boolean; value: string; error: string | undefined; edit: (draft: Draft) => void
 }) {
   const id = useId()
   const hintId = `${id}-hint`
   const props = {
     id, value, disabled, required: field.required, placeholder: field.placeholder, 'aria-invalid': !!error,
     'aria-describedby': error ? `${hintId} ${id}-error` : hintId,
-    onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => edit(event.target.value),
+    // onChange misses invalid to cleared: the DOM value did not change.
+    onInput: ({ currentTarget }: { currentTarget: HTMLInputElement | HTMLTextAreaElement }) =>
+      edit({ value: currentTarget.value, badInput: currentTarget.validity.badInput }),
   }
   return <SettingsField title={field.label} hint={field.hint} more={field.more} controlId={id} hintId={hintId} reportsDirty>
     {field.type === 'number'

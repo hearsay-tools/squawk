@@ -17,6 +17,7 @@ const sample: CockpitSettingsSection = {
     { id: 'active', type: 'toggle', label: 'Active', hint: 'Use it.' },
     { id: 'mode', type: 'select', label: 'Mode', hint: 'Choose one.', options: [{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }] },
     { id: 'count', type: 'number', label: 'Count', hint: 'How many.', min: 1, max: 5, integer: true, required: true },
+    { id: 'limit', type: 'number', label: 'Limit', hint: 'Optional.', min: 1, max: 5 },
     { id: 'note', type: 'text', label: 'Note', hint: 'What to say.', maxLength: 10, advanced: true, multiline: true },
   ],
 }
@@ -48,13 +49,13 @@ function openSection(admin = false, values: unknown = { active: false, mode: 'a'
 it('keeps folded drafts through instant saves, validates, retains failed writes and discards to the last success', async () => {
   const state = openSection()
   const count = await screen.findByLabelText('Count')
-  fireEvent.change(count, { target: { value: '6' } })
+  fireEvent.input(count, { target: { value: '6' } })
   const save = () => screen.getByRole('button', { name: 'Save' })
   expect(save().matches(':disabled')).toBe(true)
-  fireEvent.change(count, { target: { value: '3' } })
+  fireEvent.input(count, { target: { value: '3' } })
   const fold = screen.getByText('More options')
   fireEvent.click(fold)
-  fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'hello' } })
+  fireEvent.input(screen.getByLabelText('Note'), { target: { value: 'hello' } })
   fireEvent.click(fold)
   fireEvent.click(screen.getByRole('switch'))
   await screen.findByText('Saved')
@@ -68,7 +69,7 @@ it('keeps folded drafts through instant saves, validates, retains failed writes 
   fireEvent.click(save())
   await screen.findByText('All changes saved')
   expect(state.writes.at(-1)).toEqual({ values: { count: 3, note: 'hello' } })
-  fireEvent.change(count, { target: { value: '4' } })
+  fireEvent.input(count, { target: { value: '4' } })
   fireEvent.click(screen.getByText('Discard'))
   expect((count as HTMLInputElement).value).toBe('3')
 })
@@ -106,4 +107,23 @@ it('accepts only scoped handler paths and uses registered project routes and tit
   expect(matchProjectRoute(path, [], [sample])).toBeNull()
   expect(pageTitleContext(path, [], [], [project]).pageLabel).toBe('Settings / Sample')
   expect(pageTitleContext('/settings/global/sample', [], [], [sample]).pageLabel).toBe('Settings / Sample')
+})
+
+it('blocks incomplete optional numbers but saves an intentional clear even when both input events report empty', async () => {
+  const state = openSection(false, { limit: 3 })
+  const input = await screen.findByLabelText('Limit')
+  // DOM emulators do not implement the number editor's incomplete '-' or '1e' state.
+  const validity = { badInput: true }
+  Object.defineProperty(input, 'validity', { value: validity })
+  fireEvent.input(input, { target: { value: '' } })
+  expect(screen.getByText('Enter a valid number.')).toBeTruthy()
+  const save = screen.getByRole('button', { name: 'Save' })
+  expect(save.matches(':disabled')).toBe(true)
+  expect(state.writes).toEqual([])
+  validity.badInput = false
+  fireEvent.input(input, { target: { value: '' } })
+  expect(screen.queryByText('Enter a valid number.')).toBeNull()
+  fireEvent.click(save)
+  await screen.findByText('All changes saved')
+  expect(state.writes).toEqual([{ values: { limit: null } }])
 })
