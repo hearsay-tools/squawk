@@ -46,7 +46,7 @@ beforeAll(async () => {
   const createdAt = new Date(Date.now() - 5 * 60_000).toISOString()
   seedRuns(root, [({
     id: runId, title: 'Touch target fixture', task: 'Touch target fixture', workflow: 'quick-task',
-    runner: 'claude', status: RUN_STATUS.done, archived: false, createdAt, tokensUsed: 0,
+    runner: 'claude', status: RUN_STATUS.done, pinned: true, archived: false, createdAt, tokensUsed: 0,
     // Both references (#617 01b): the sidebar row shows them as plain text on touch, and the
     // Workspace carries them as the real 44px links.
     pullRequestUrl: 'https://github.com/o/r/pull/594', referencedIssueUrl: 'https://github.com/o/r/issues/451',

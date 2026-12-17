@@ -2,7 +2,8 @@ import { workspaceReadyEventSchema, workspaceRunDeletedEventSchema, workspaceRun
 import { toRunSummary, type ProcessUsage, type RunSummary } from '@open-mercato/cezar-contract/runs';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { makeTimerWait } from '@open-mercato/cezar-contract/wait-factories.testkit';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { CockpitTaskRowLabelProject, PreparedCockpitTaskRowLabels } from '../core/cockpit-items.ts';
 import { publishRunWrite, RunLifecycle, snapshotRun } from '../runs/lifecycle.ts';
 import { lifecycleListeners } from '../runs/lifecycle-listeners.testkit.ts';
 import type { RunRecord } from '../runs/store.ts';
@@ -259,5 +260,94 @@ describe('workspace run feed (hearsay-tools/cezarion#2730)', () => {
     expect(h.feed.seq()).toBe(2);
     summary.detach();
     expect(h.feed.hasSummarySubscribers()).toBe(false);
+  });
+
+  it('prepares row labels once per project across 100 live updates, skips full-only connections, and clears on invalidation or reconnect', () => {
+    const boot = new FakeStore();
+    const other = new FakeStore();
+    const built = new Map<string, { id: string; store: FakeStore; root: string; dataDir: string }>([
+      ['other', { id: 'other', store: other, root: '/repo/other', dataDir: '/repo/other/.ai/squawk' }],
+    ]);
+    const busListeners = new Set<(event: string, data: unknown) => void>();
+    const versions = new Map<string, string>([['boot-slug', 'v1'], ['other', 'v1']]);
+    const prepareRowLabels = vi.fn((project: CockpitTaskRowLabelProject): PreparedCockpitTaskRowLabels => {
+      const version = versions.get(project.id) ?? 'v0';
+      return {
+        hasProviders: true,
+        project: () => [{ id: 'tier', text: `${project.id}:${version}` }],
+      };
+    });
+    const feed = createWorkspaceRunFeed({
+      bootStore: boot,
+      bootProject: { root: '/repo/boot', dataDir: '/repo/boot/.ai/squawk' },
+      contexts: {
+        ids: () => [...built.keys()],
+        peek: (id) => built.get(id),
+        onContextBuilt: () => () => {},
+      },
+      onWorkspaceEvent: (listener) => { busListeners.add(listener); return () => busListeners.delete(listener); },
+      onUsage: () => () => {},
+      allUsage: () => ({}),
+      prepareRowLabels,
+      withLiveUsage: (summary, _project, preparedLabels) => {
+        const cockpitRowLabels = preparedLabels?.project(summary);
+        return cockpitRowLabels ? { ...summary, cockpitRowLabels } : summary;
+      },
+    });
+    const emitBus = (event: string, data: unknown) => {
+      for (const listener of busListeners) listener(event, data);
+    };
+
+    // 1. full-only connection never invokes prepareRowLabels.
+    const fullFrames: Array<{ event: string; data: string }> = [];
+    const detachFull = feed.connect('boot-slug', 'full', (event, data) => fullFrames.push({ event, data }));
+    boot.put(record('r-boot'));
+    other.put(record('r-other'));
+    expect(prepareRowLabels).not.toHaveBeenCalled();
+    detachFull();
+
+    // 2. 100 live run.updated events across 2 projects prepare once per project.
+    const summaryFrames: Array<{ event: string; data: string }> = [];
+    const detachSummary = feed.connect('boot-slug', 'summary', (event, data) => summaryFrames.push({ event, data }));
+    for (let i = 1; i <= 100; i++) {
+      boot.put(record('r-boot', { title: `boot-${i}` }));
+      other.put(record('r-other', { title: `other-${i}` }));
+    }
+    expect(prepareRowLabels).toHaveBeenCalledTimes(2);
+    expect(prepareRowLabels.mock.calls.map(([project]) => project.id)).toEqual(['boot-slug', 'other']);
+    const lastBoot = JSON.parse(summaryFrames.at(-2)!.data) as { run: RunSummary };
+    const lastOther = JSON.parse(summaryFrames.at(-1)!.data) as { run: RunSummary };
+    expect(lastBoot.run.cockpitRowLabels).toEqual([{ id: 'tier', text: 'boot-slug:v1' }]);
+    expect(lastOther.run.cockpitRowLabels).toEqual([{ id: 'tier', text: 'other:v1' }]);
+
+    // 3. cockpit-row-labels-changed with 'default' invalidates the boot project only.
+    versions.set('boot-slug', 'v2');
+    versions.set('other', 'v2');
+    emitBus('cockpit-row-labels-changed', { projectId: 'default' });
+    boot.put(record('r-boot', { title: 'boot-after-default' }));
+    other.put(record('r-other', { title: 'other-still-cached' }));
+    expect(prepareRowLabels).toHaveBeenCalledTimes(3);
+    expect((JSON.parse(summaryFrames.at(-2)!.data) as { run: RunSummary }).run.cockpitRowLabels).toEqual([{ id: 'tier', text: 'boot-slug:v2' }]);
+    expect((JSON.parse(summaryFrames.at(-1)!.data) as { run: RunSummary }).run.cockpitRowLabels).toEqual([{ id: 'tier', text: 'other:v1' }]);
+
+    // 4. cockpit-row-labels-changed with a missing projectId clears all attached projects.
+    versions.set('boot-slug', 'v3');
+    versions.set('other', 'v3');
+    emitBus('cockpit-row-labels-changed', {});
+    boot.put(record('r-boot', { title: 'boot-after-wildcard' }));
+    other.put(record('r-other', { title: 'other-after-wildcard' }));
+    expect(prepareRowLabels).toHaveBeenCalledTimes(5);
+    expect((JSON.parse(summaryFrames.at(-2)!.data) as { run: RunSummary }).run.cockpitRowLabels).toEqual([{ id: 'tier', text: 'boot-slug:v3' }]);
+    expect((JSON.parse(summaryFrames.at(-1)!.data) as { run: RunSummary }).run.cockpitRowLabels).toEqual([{ id: 'tier', text: 'other:v3' }]);
+
+    // 5. Disconnect + reconnect clears cached preparedLabels and prepares fresh.
+    detachSummary();
+    versions.set('boot-slug', 'v4');
+    const reconnectFrames: Array<{ event: string; data: string }> = [];
+    const detachReconnect = feed.connect('boot-slug', 'summary', (event, data) => reconnectFrames.push({ event, data }));
+    boot.put(record('r-boot', { title: 'boot-after-reconnect' }));
+    expect(prepareRowLabels).toHaveBeenCalledTimes(6);
+    expect((JSON.parse(reconnectFrames.at(-1)!.data) as { run: RunSummary }).run.cockpitRowLabels).toEqual([{ id: 'tier', text: 'boot-slug:v4' }]);
+    detachReconnect();
   });
 });

@@ -18,6 +18,7 @@ import {
   makeHostsProjectsResponse,
   makeHostsRunsIndexResponse,
   makeHostsSignalsResponse,
+  makeHealthResponse,
   makeProject,
 } from '@/test/multi-host.testkit'
 import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
@@ -32,7 +33,7 @@ const INDEX: RunsIndexResponse = {
   referenceStatuses: {}, perProjectLimit: 200, truncated: ['b'], generation: 'g1', eventSeq: 0,
 }
 
-const HEALTH = { bootProject: 'a', capabilities: {} }
+const HEALTH = makeHealthResponse('a')
 
 let client: QueryClient
 /** What `GET /workspace/projects` answers: the registry ids of the moment. */

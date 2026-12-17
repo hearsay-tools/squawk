@@ -16,7 +16,7 @@ import type { RunSummary } from './runs.ts';
 
 /** The fields of a run the search reads. A list row, an index row and a full record all fit. */
 export type RunSearchRun = Pick<RunSummary,
-  | 'id' | 'squawkCode' | 'title' | 'titleSummary' | 'branch' | 'workflow' | 'workflowLabel' | 'automationId'
+  | 'id' | 'squawkCode' | 'title' | 'titleSummary' | 'branch' | 'workflow' | 'workflowLabel'
   | 'cockpitRowLabels'
   | 'pullRequestUrl' | 'referencedPullRequestUrl' | 'referencedIssueUrl' | 'pullRequests'
   | 'prNumber' | 'issueNumber' | 'markerRefs'>;
@@ -30,20 +30,11 @@ export type RunSearchRun = Pick<RunSummary,
  */
 export type RunSearchScope = 'stored' | 'shown';
 
-/**
- * Automation display names by automation id, for a search whose list shows each task's origin line
- * (hearsay-tools/cezarion#1616). With a lookup, a task an automation launched also matches by that
- * automation's name, or by its recorded id when no definition names it, as the cockpit's own
- * filter does. Without one, the automation is not searched: the ⌘K palette shows no origin line,
- * and a match with no visible reason is noise.
- */
-export type AutomationNames = ReadonlyMap<string, string>;
-
 /** What a `shown` reader knows that the run does not carry. A field it leaves out is not searched. */
 export interface RunSearchExtras {
   /** The title the row prints. */
   displayTitle?: string | undefined;
-  /** Plugin-projected task-row label texts shown on the row (or resolved stored origin names). */
+  /** Plugin-projected task-row label texts shown on the row. */
   rowLabels?: readonly string[] | undefined;
   projectName?: string | undefined;
   tags?: readonly string[] | undefined;
@@ -51,10 +42,9 @@ export interface RunSearchExtras {
   references?: (() => readonly number[]) | undefined;
 }
 
-/** The server's reach. Without `automationNames` or `rowLabels` the reader-supplied labels are not searched. */
+/** The server's reach. Without `rowLabels` (or projected `cockpitRowLabels`) reader-supplied labels are not searched. */
 export interface StoredRunSearch {
   scope?: 'stored';
-  automationNames?: AutomationNames | undefined;
   /** Projected row-label search texts (`searchText ?? text`) for `run` in stored scope. */
   rowLabels?: readonly string[] | undefined;
   /** True when stored search evaluates projected row labels whose texts are not known ahead of
@@ -128,7 +118,7 @@ export const RUN_SEARCH_FIELDS = [
   {
     id: 'rowLabels', kind: 'text', scopes: ['stored', 'shown'], source: 'reader',
     texts: (_run, extras) => extras.rowLabels ?? [],
-    universe: (options) => [...(options.automationNames?.values() ?? [])],
+    universe: (options) => options.rowLabels ?? [],
   },
   { id: 'projectName', kind: 'text', scopes: ['shown'], source: 'reader', texts: (_run, extras) => [extras.projectName] },
   { id: 'tags', kind: 'text', scopes: ['shown'], source: 'reader', texts: (_run, extras) => extras.tags ?? [] },
@@ -150,19 +140,12 @@ export function searchTokens(query: string): string[] {
   return query.trim().toLowerCase().split(/\s+/).filter((token) => token !== '');
 }
 
-/** The origin a row prints for an automation task: its name, else its recorded id. */
-function storedOrigin(run: RunSearchRun, names: AutomationNames | undefined): string | undefined {
-  return names && run.automationId !== undefined ? names.get(run.automationId) ?? run.automationId : undefined;
-}
-
 /** Reader-supplied and projected row-label texts searchable in stored scope. */
 function storedRowLabels(run: RunSearchRun, options: StoredRunSearch): readonly string[] | undefined {
-  const origin = storedOrigin(run, options.automationNames);
   const projected = run.cockpitRowLabels?.map((label) => label.searchText ?? label.text);
   const extra = options.rowLabels;
-  if (origin === undefined && !extra?.length && !projected?.length) return undefined;
+  if (!extra?.length && !projected?.length) return undefined;
   return [
-    ...(origin === undefined ? [] : [origin]),
     ...(extra ?? []),
     ...(projected ?? []),
   ];
@@ -208,8 +191,8 @@ function searchText(run: RunSearchRun, options: RunSearchOptions): SearchText {
 }
 
 /**
- * Whether every token of `query` matches `run`, under `options` (stored scope and no automation
- * names when omitted). A blank query matches nothing: a list that shows every row for a blank
+ * Whether every token of `query` matches `run`, under `options` (stored scope and no reader-supplied
+ * row labels when omitted). A blank query matches nothing: a list that shows every row for a blank
  * query decides that itself.
  */
 export function matchesRunSearch(run: RunSearchRun, query: string, options: RunSearchOptions = {}): boolean {
@@ -240,9 +223,9 @@ export function matchesRunSearch(run: RunSearchRun, query: string, options: RunS
  * through one of them is dropped here. Closing it would change case folding for every reader, or
  * leave the ASCII tokens `k` and `i` out of the prefilter (hearsay-tools/squawk#1884).
  *
- * A token inside a text a `reader` field could hold is left out too (today, an automation's name):
- * the summary holds the automation's id, not its name, so the row it should find would never
- * reach `matchesRunSearch`. Pass the same options to both.
+ * A token inside a text a `reader` field could hold is left out too (or every token when
+ * `dynamicRowLabels` is set): the stored summary does not hold projected row labels, so a row that
+ * matches only by label would otherwise never reach `matchesRunSearch`. Pass the same options to both.
  */
 export function sqlPrefilterTokens(query: string, options: StoredRunSearch = {}): string[] {
   if (options.dynamicRowLabels) return [];

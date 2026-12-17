@@ -2,7 +2,6 @@ import { deriveAttention, needsYou } from './attention'
 import { hasBlockingOpenCard, openCardsOf } from '@open-mercato/cezar-api-client/contract/cards'
 import { isUnread } from '@open-mercato/cezar-api-client/contract/run-predicates'
 import { isUsageLimitHold } from '@open-mercato/cezar-api-client/contract/waits'
-import { normalizeSidebarLimits, type SidebarLimits } from '@open-mercato/cezar-api-client/contract/workspace'
 import type { RunSummary } from '@open-mercato/cezar-api-client'
 
 /**
@@ -22,9 +21,9 @@ export type ListView = 'active' | 'archived'
 export type BucketLabel = 'Needs you' | 'Working' | 'Finished' | 'Archived'
 
 /** The section order every task list shares: the Tasks pages and the sidebar quick-list
- *  (hearsay-tools/squawk#4883, hearsay-tools/squawk#4911). Active work sits above finished work. `capBuckets` spends
- *  the row budget in this order. Also the exhaustive set — `groupRuns` emits a subset of these, in
- *  this order, unless the caller passes another order. */
+ *  (hearsay-tools/squawk#4883, hearsay-tools/squawk#4911). Active work sits above finished work.
+ *  Also the exhaustive set — `groupRuns` emits a subset of these, in this order, unless the caller
+ *  passes another order. */
 export const BUCKET_ORDER: readonly BucketLabel[] = ['Needs you', 'Working', 'Finished', 'Archived']
 
 /** The sidebar quick-list's order: the same as the Tasks pages. */
@@ -107,7 +106,6 @@ export interface QuickListBucket {
  * `runs.json`, and even then history is what that view is showing.
  *
  * Pins change ordering within the status section, never the section itself (#811).
- * They retain their exemption from the sidebar row cap.
  */
 export function bucketOf(run: RunSummary, view: ListView): BucketLabel {
   if (view === 'archived') return 'Archived'
@@ -310,39 +308,6 @@ export function groupRuns(
 }
 
 /**
- * Apply the overall and per-section row budgets in bucket order. Missing preferences keep
- * ten rows overall with unlimited sections; null disables only its corresponding constraint.
- * Buckets emptied by the cap are dropped, like `groupRuns` drops empty ones.
- *
- * Pinned rows are EXEMPT, including attentive pins in Needs you.
- * They spend none of the budget the other rows share (#935). A pin is an
- * explicit request for that row to be on screen, so trimming one is the one thing this cap must
- * not do — and the alternative, letting pins eat the ten rows, would let three pins hide every
- * task that needs you. The pathological case (thirty pins in one project) is one the user built
- * themselves, one click at a time, and can undo the same way.
- */
-export function capBuckets(buckets: readonly QuickListBucket[], limits: SidebarLimits | number = {}): QuickListBucket[] {
-  const preferences: SidebarLimits = typeof limits === 'number' ? { overall: limits } : normalizeSidebarLimits(limits)
-  const sectionKeys = { 'Needs you': 'needsYou', Finished: 'finished', Working: 'working' } as const
-  const capped: QuickListBucket[] = []
-  let remaining = preferences.overall === undefined ? 10 : preferences.overall ?? Infinity
-  for (const bucket of buckets) {
-    let sectionRemaining = bucket.label === 'Archived' ? Infinity : preferences[sectionKeys[bucket.label]] ?? Infinity
-    const rows = bucket.rows.filter((row) => {
-      const pinned = row.run.pinned
-      // Archived records cannot use stale pin flags to escape the history cap.
-      if (bucket.label !== 'Archived' && pinned) return true
-      if (remaining <= 0 || sectionRemaining <= 0) return false
-      remaining -= 1
-      sectionRemaining -= 1
-      return true
-    })
-    if (rows.length) capped.push({ label: bucket.label, rows })
-  }
-  return capped
-}
-
-/**
  * How many archived root runs the project's run list carries (#864): the server's `ARCHIVED_WINDOW`
  * (`packages/cezar/src/runs/store.ts`), which `GET /run-summaries?archived=recent` applies. A list
  * holding this many may have older archived runs past it, which page in from
@@ -389,7 +354,7 @@ export function listCounts(runs: readonly RunSummary[]): {
   return { active, archived, waiting }
 }
 
-/** The sidebar's status sections, the ones a row budget can cut. */
+/** The sidebar's status sections. */
 export type SidebarSection = Exclude<BucketLabel, 'Archived'>
 
 const SECTION_SLUGS: Record<SidebarSection, string> = { 'Needs you': 'needs-you', Finished: 'finished', Working: 'working' }
@@ -398,17 +363,6 @@ export const SIDEBAR_SECTIONS = Object.keys(SECTION_SLUGS) as SidebarSection[]
 
 /** The Tasks page query parameter that opens one section with the others folded. */
 export const SECTION_PARAM = 'section'
-
-/**
- * Where a cut sidebar section's "3 of 24" goes: that section's own page (`/needs-you`,
- * `/working`, or `/finished`), filtered to `origin` on Working and Finished when the section lists
- * one origin, so the page lists the same tasks.
- */
-export function sectionTasksPath(section: SidebarSection, origin?: string): string {
-  const path = `/${SECTION_SLUGS[section]}`
-  if (section === 'Needs you' || origin === undefined || origin === 'all') return path
-  return `${path}?origin=${encodeURIComponent(origin)}`
-}
 
 export function parseSectionParam(value: string | null): SidebarSection | null {
   return SIDEBAR_SECTIONS.find((section) => SECTION_SLUGS[section] === value) ?? null

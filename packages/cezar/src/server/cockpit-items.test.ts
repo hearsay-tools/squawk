@@ -387,6 +387,19 @@ it('projects Automations row labels across list, archived, open+cold runs-index,
         if (chunk.done) break;
         buffer += decoder.decode(chunk.value, { stream: true });
       }
+      store.updateRun(streamed.id, { title: 'streamed-after-rename' });
+      while (!buffer.includes('streamed-after-rename')) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+      }
+      const renamedRunLine = buffer.split('\n').filter(line => line.startsWith('data: ') && line.includes('streamed-after-rename')).at(-1);
+      expect(JSON.parse(renamedRunLine!.slice(6))).toMatchObject({
+        run: {
+          id: streamed.id,
+          cockpitRowLabels: [{ id: 'automation', text: 'Morning sweep', icon: 'zap', title: 'Automation: Morning sweep', sidebarMark: true, searchText: 'Morning sweep' }],
+        },
+      });
       const renamedSummaries = await (await apiRequest(app, '/api/v1/run-summaries')).json() as RunSummary[];
       expect(renamedSummaries.find(r => r.id === run.id)?.cockpitRowLabels?.[0]?.text).toBe('Morning sweep');
     } finally {
@@ -524,6 +537,63 @@ it('searches archived tasks beyond the recent window by projected custom row-lab
   }
 });
 
+it('searches archived tasks by Automation name with a single AutomationStore.readNames read', async () => {
+  const { app, store, repoRoot, run } = await fixture(false, undefined, 'demo');
+  const { AutomationStore } = await import('../features/automations/store.ts');
+  const readNamesSpy = vi.spyOn(AutomationStore, 'readNames');
+  const listSpy = vi.spyOn(AutomationStore.prototype, 'list');
+  try {
+    const autoStore = AutomationStore.open(join(repoRoot, '.ai/squawk'));
+    const auto = autoStore.create({
+      name: 'Dependency audit',
+      kind: 'schedule',
+      enabled: false,
+      schedule: { type: 'daily', hour: 6, minute: 0 },
+      task: { prompt: 'Audit deps' },
+    }, 'dep-audit');
+    const matchedRun = store.createRun({
+      title: 'plain-archived-task',
+      workflow: 'quick-task',
+      task: 'audit',
+      steps: [],
+      automationTrigger: {
+        automationId: auto.id,
+        automationRevision: 1,
+        receiptId: 'r-dep',
+        trigger: 'schedule',
+        occurrenceAt: run.createdAt,
+      },
+    });
+    const otherRun = store.createRun({ title: 'other-archived-task', workflow: 'quick-task', task: 'other', steps: [] });
+    for (const id of [run.id, matchedRun.id, otherRun.id]) {
+      setRunStatus(store, id, 'done');
+      store.archive.setArchived(id, true);
+    }
+
+    readNamesSpy.mockClear();
+    listSpy.mockClear();
+    const res = await apiRequest(app, '/api/v1/run-summaries/archived?q=Dependency%20audit');
+    expect(res.status).toBe(200);
+    const page = await res.json() as { runs: RunSummary[]; total: number };
+    expect(page.total).toBe(1);
+    expect(page.runs.map(r => r.id)).toEqual([matchedRun.id]);
+    expect(page.runs[0]?.cockpitRowLabels).toEqual([{
+      id: 'automation',
+      text: 'Dependency audit',
+      icon: 'zap',
+      title: 'Automation: Dependency audit',
+      sidebarMark: true,
+      searchText: 'Dependency audit',
+    }]);
+    expect(readNamesSpy).toHaveBeenCalledTimes(1);
+    expect(listSpy).not.toHaveBeenCalled();
+  } finally {
+    readNamesSpy.mockRestore();
+    listSpy.mockRestore();
+    store.close();
+  }
+});
+
 it('publishes screen metadata and page actions in health and answers GET /cockpit/screen-entity cleanly', async () => {
   const { app, store, repoRoot } = await fixture();
   try {
@@ -625,6 +695,117 @@ it('omits shadowed route page actions and returns { exists: null } when a plugin
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("'notes' failed"));
   } finally {
     warn.mockRestore();
+    store.close();
+  }
+});
+
+it('bounds live-feed row-label prepare() across 100 run.updated events per project and refreshes on invalidation or reconnect', async () => {
+  const { app, store, run } = await fixture(true, `
+    globalThis.__liveFeedPrepareCalls = [];
+    globalThis.__liveFeedLabelVersion = 'v1';
+    export default function setup(api) {
+      api.registerCockpitTaskRowLabel({
+        id: 'live-tier',
+        order: 5,
+        prepare(project) {
+          globalThis.__liveFeedPrepareCalls.push(project.id);
+          const version = globalThis.__liveFeedLabelVersion;
+          return () => ({ text: project.id + ':' + version });
+        },
+      });
+    }
+  `, 'demo');
+  const g = globalThis as { __liveFeedPrepareCalls?: string[]; __liveFeedLabelVersion?: string };
+  const calls = g.__liveFeedPrepareCalls!;
+  try {
+    // 1. full-only connection never invokes prepare().
+    const fullController = new AbortController();
+    const fullRes = await apiRequest(app, '/api/v1/workspace/events', { signal: fullController.signal });
+    expect(fullRes.status).toBe(200);
+    const fullReader = fullRes.body!.getReader();
+    const decoder = new TextDecoder();
+    let fullBuffer = '';
+    try {
+      while (!fullBuffer.includes('event: ready')) {
+        const chunk = await fullReader.read();
+        if (chunk.done) break;
+        fullBuffer += decoder.decode(chunk.value, { stream: true });
+      }
+      calls.length = 0;
+      store.updateRun(run.id, { title: 'full-only-update' });
+      while (!fullBuffer.includes('full-only-update')) {
+        const chunk = await fullReader.read();
+        if (chunk.done) break;
+        fullBuffer += decoder.decode(chunk.value, { stream: true });
+      }
+      expect(calls).toEqual([]);
+    } finally {
+      fullController.abort();
+      await fullReader.cancel().catch(() => {});
+    }
+
+    // 2. 100 live run.updated events on a summary subscriber prepare once.
+    const controller = new AbortController();
+    const sseRes = await apiRequest(app, '/api/v1/workspace/events?runs=summary', { signal: controller.signal });
+    expect(sseRes.status).toBe(200);
+    const reader = sseRes.body!.getReader();
+    let buffer = '';
+    try {
+      while (!buffer.includes('event: ready')) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+      }
+      calls.length = 0;
+      for (let i = 1; i <= 100; i++) {
+        store.updateRun(run.id, { title: `update-${i}` });
+      }
+      while (!buffer.includes('update-100')) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+      }
+      expect(calls).toHaveLength(1);
+      const line100 = buffer.split('\n').filter(line => line.startsWith('data: ') && line.includes('update-100')).at(-1);
+      expect(JSON.parse(line100!.slice(6))).toMatchObject({
+        run: { id: run.id, cockpitRowLabels: [{ id: 'live-tier', text: `${calls[0]}:v1` }] },
+      });
+    } finally {
+      controller.abort();
+      await reader.cancel().catch(() => {});
+    }
+
+    // 3. Reconnecting prepares fresh labels.
+    g.__liveFeedLabelVersion = 'v2';
+    const reconnectController = new AbortController();
+    const reconnectRes = await apiRequest(app, '/api/v1/workspace/events?runs=summary', { signal: reconnectController.signal });
+    expect(reconnectRes.status).toBe(200);
+    const reconnectReader = reconnectRes.body!.getReader();
+    let reconnectBuffer = '';
+    try {
+      while (!reconnectBuffer.includes('event: ready')) {
+        const chunk = await reconnectReader.read();
+        if (chunk.done) break;
+        reconnectBuffer += decoder.decode(chunk.value, { stream: true });
+      }
+      store.updateRun(run.id, { title: 'after-reconnect' });
+      while (!reconnectBuffer.includes('after-reconnect')) {
+        const chunk = await reconnectReader.read();
+        if (chunk.done) break;
+        reconnectBuffer += decoder.decode(chunk.value, { stream: true });
+      }
+      expect(calls).toHaveLength(2);
+      const reconnectLine = reconnectBuffer.split('\n').filter(line => line.startsWith('data: ') && line.includes('after-reconnect')).at(-1);
+      expect(JSON.parse(reconnectLine!.slice(6))).toMatchObject({
+        run: { id: run.id, cockpitRowLabels: [{ id: 'live-tier', text: `${calls[1]}:v2` }] },
+      });
+    } finally {
+      reconnectController.abort();
+      await reconnectReader.cancel().catch(() => {});
+    }
+  } finally {
+    delete g.__liveFeedPrepareCalls;
+    delete g.__liveFeedLabelVersion;
     store.close();
   }
 });

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { PluginHealthEntry, PluginsHealth } from '@open-mercato/cezar-contract';
 import { markBundledCapability } from '../core/capability-registry.ts';
-import { runPluginSetup, type PluginContributions, type SquawkPlugin } from './api.ts';
+import { runPluginSetup, type PluginContributions, type PluginSetupOwner, type SquawkPlugin } from './api.ts';
 import { bundledFeatureFolders, bundledFeaturesDir } from './bundled-features.ts';
 import { bundledRunnerFolders, bundledRunnersDir } from './bundled-runners.ts';
 import { installPluginResolveHook } from './resolve-hook.ts';
@@ -117,19 +117,19 @@ function pluginFolders(dir: string, warn: (line: string) => void): string[] {
 }
 
 /** Import one plugin folder's entry and run its setup. Throws the reason the plugin is skipped. */
-async function loadOne(path: string): Promise<PluginContributions> {
+async function loadOne(path: string, pluginName: string): Promise<PluginContributions> {
   const entry = PLUGIN_ENTRY_FILES.map(file => join(path, file)).find(isFile);
   if (!entry) throw new PluginLoadFailure('missing-entry', `missing ${PLUGIN_ENTRY_FILES.join(' or ')}`);
-  return loadEntry(path, entry);
+  return loadEntry(path, entry, { pluginName });
 }
 
 /** Import `entry`, the entry file of the plugin folder `path`, and run its setup. */
-async function loadEntry(path: string, entry: string, bundledFeature?: string): Promise<PluginContributions> {
+async function loadEntry(path: string, entry: string, owner: PluginSetupOwner = {}): Promise<PluginContributions> {
   const entryModule = await import(pathToFileURL(entry).href).catch((error: unknown) => {
     throw new PluginLoadFailure('import', errorText(error));
   }) as { default?: unknown };
   if (typeof entryModule.default !== 'function') throw new PluginLoadFailure('no-setup', `${entry.slice(path.length + 1)} has no default-exported setup function`);
-  return runPluginSetup(entryModule.default as SquawkPlugin, { bundledFeature }).catch((error: unknown) => {
+  return runPluginSetup(entryModule.default as SquawkPlugin, owner).catch((error: unknown) => {
     throw new PluginLoadFailure('setup', errorText(error));
   });
 }
@@ -146,7 +146,7 @@ export async function loadPluginFolder({ dir, source, warn = line => { process.s
   for (const name of names) {
     const path = join(dir, name);
     try {
-      loaded.push(Object.freeze({ name, source, path, contributions: await loadOne(path) }));
+      loaded.push(Object.freeze({ name, source, path, contributions: await loadOne(path, name) }));
     } catch (error) {
       const reason = error instanceof PluginLoadFailure ? error.reason : 'setup';
       const failure = Object.freeze({ name, source, path, reason, error: errorText(error) });
@@ -188,7 +188,15 @@ async function loadBundledEntries(
   const loaded: LoadedPlugin[] = [];
   for (const { id, path, entry } of folders) {
     try {
-      loaded.push(Object.freeze({ name: id, source: 'bundled' as const, path, contributions: await loadEntry(path, entry, kind === 'feature' ? id : undefined) }));
+      loaded.push(Object.freeze({
+        name: id,
+        source: 'bundled' as const,
+        path,
+        contributions: await loadEntry(path, entry, {
+          pluginName: id,
+          ...(kind === 'feature' ? { bundledFeature: id } : {}),
+        }),
+      }));
     } catch (error) {
       throw new Error(`Bundled ${kind} "${id}" failed to load: ${errorText(error)}`, { cause: error });
     }

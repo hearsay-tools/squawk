@@ -59,7 +59,7 @@ beforeAll(async () => {
   }))
   rmSync(source)
   const records = [[runId, 'Report card source'], [otherRunId, 'Other conversation'], [agentRunId, 'Agent report conversation']].map(([id, title]) => makeRunRecord({
-    id: id!, title: title!, task: 'Review the published results.', status: RUN_STATUS.done, createdAt: '2026-11-01T08:00:00Z',
+    id: id!, title: title!, task: 'Review the published results.', status: RUN_STATUS.done, pinned: true, createdAt: '2026-11-01T08:00:00Z',
   }))
   seedRuns(project, records)
   const text = `The answer stays in the conversation. ${publication.markdown}\n\nRepeated reference: ${publication.markdown}`

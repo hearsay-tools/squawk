@@ -275,7 +275,11 @@ describe('HostOfflineBanner gateway rules and main-server version reload', () =>
       const url = String(input)
       if (url === '/api/v1/hosts') { mainHostsCalls += 1; return jsonResponse(makeHostsListResponse([makeHostSummary('remote-b', hostMode === 'ok' ? 'connected' : 'paused', 'Build Box')])) }
       remoteCalls += 1
-      const res = hostMode === 'paused' ? jsonResponse({ code: 'host-paused', error: 'Host is paused.' }, 409) : jsonResponse({ type: 'file', path: 'README.md', content: remoteBody, size: 18, binary: false, tooLarge: false })
+      const res = hostMode === 'paused'
+        ? jsonResponse({ code: 'host-paused', error: 'Host is paused.' }, 409)
+        : url.endsWith('/health')
+          ? jsonResponse(makeHealthResponse('demo'))
+          : jsonResponse({ type: 'file', path: 'README.md', content: remoteBody, size: 18, binary: false, tooLarge: false })
       Object.defineProperty(res, 'url', { value: `http://127.0.0.1:4173${url}` }); return res
     }))
     let runMutation!: () => Promise<unknown>

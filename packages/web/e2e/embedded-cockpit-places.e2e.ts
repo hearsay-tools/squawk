@@ -1,7 +1,9 @@
+// real-clock: the seeded automationTrigger needs an ISO occurrenceAt timestamp; no assertion depends on the clock.
 import { execFileSync, type ChildProcess } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
@@ -16,6 +18,7 @@ import { settleVisual } from './visual-ready'
 
 const QA_LOCAL_ID = '11111111-1111-4111-8111-000000000001'
 const PLAIN_LOCAL_ID = '22222222-2222-4222-8222-000000000001'
+const AUTO_LOCAL_ID = '33333333-3333-4333-8333-000000000001'
 const QA_REMOTE_ID = '11111111-1111-4111-8111-000000000002'
 const PLAIN_REMOTE_ID = '22222222-2222-4222-8222-000000000002'
 
@@ -62,6 +65,34 @@ function writeHostPlugin(pluginsDir: string): string {
   return dir
 }
 
+function writeServeWithoutAutomationsWrapper(rootDir: string, pluginsDir: string): string {
+  const distDir = dirname(squawkCli)
+  const featuresSrc = join(distDir, 'features')
+  const bundledFeaturesDir = join(rootDir, 'bundled-features-no-automations')
+  mkdirSync(bundledFeaturesDir, { recursive: true })
+  for (const entry of readdirSync(featuresSrc, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name === 'automations') continue
+    const targetDir = join(bundledFeaturesDir, entry.name)
+    mkdirSync(targetDir, { recursive: true })
+    // Re-export the built feature from dist so relative imports (e.g. ../../workflows/...)
+    // resolve inside dist while preserving real directories for bundledFeatureFolders().
+    writeFileSync(
+      join(targetDir, 'index.mjs'),
+      `export { default } from ${JSON.stringify(pathToFileURL(join(featuresSrc, entry.name, 'index.js')).href)};\n`,
+      'utf8',
+    )
+  }
+  const wrapper = join(rootDir, 'serve-without-automations.mjs')
+  writeFileSync(
+    wrapper,
+    `import { bootRuntime } from ${JSON.stringify(pathToFileURL(join(distDir, 'boot.js')).href)};\n`
+      + `await bootRuntime(${JSON.stringify({ bundledFeaturesDir, pluginsDir })});\n`
+      + `await import(${JSON.stringify(pathToFileURL(squawkCli).href)});\n`,
+    'utf8',
+  )
+  return wrapper
+}
+
 function publishBrief(
   rootDir: string,
   repo: string,
@@ -94,6 +125,7 @@ function tabByTitleSelector(title: string): string {
 let root: string
 let mainRepo: string
 let mainEnv: NodeJS.ProcessEnv
+let mainServeWrapper: string
 let mainPluginDir: string
 let mainServer: ChildProcess | undefined
 let remoteServer: ChildProcess | undefined
@@ -107,7 +139,7 @@ let browser: AgentBrowser
 
 async function startMainServer(origin?: string): Promise<string> {
   const port = origin ? new URL(origin).port : '0'
-  mainServer = spawnFixtureServer([squawkCli, 'serve', '--repo', mainRepo, '--port', port, '--no-open'], {
+  mainServer = spawnFixtureServer([mainServeWrapper, 'serve', '--repo', mainRepo, '--port', port, '--no-open'], {
     env: mainEnv,
     stdio: 'ignore',
   })
@@ -136,7 +168,7 @@ beforeAll(async () => {
   initFixtureGitRepo(remoteRepo, 'Remote Embedded Places Project')
   remoteArtifactId = publishBrief(root, remoteRepo, remoteEnv, 'remote-proj', QA_REMOTE_ID, 'Remote QA Brief Content')
   seedRuns(remoteRepo, [
-    { id: QA_REMOTE_ID, title: 'QA remote task', task: 'QA remote task', status: RUN_STATUS.done },
+    { id: QA_REMOTE_ID, title: 'QA remote task', task: 'QA remote task', status: RUN_STATUS.done, pinned: true },
     { id: PLAIN_REMOTE_ID, title: 'Plain remote task', task: 'Plain remote task', status: RUN_STATUS.done },
   ])
 
@@ -167,15 +199,30 @@ beforeAll(async () => {
   }))
   writeFakeSshBinary(fakeBinDir, fakeSshConfigPath)
 
-  // Main server: starts with qa-places host plugin installed; HSQ_AUTOMATIONS=0 isolates plugin filter.
-  mainEnv = fixtureServeEnv(mainRepo, { HSQ_AUTOMATIONS: '0', CEZ_AUTONAME: '0' })
+  // Main server: boots with the bundled automations feature folder absent and qa-places installed.
+  mainEnv = fixtureServeEnv(mainRepo, { CEZ_AUTONAME: '0' })
   mainEnv.PATH = `${fakeBinDir}:${mainEnv.PATH ?? ''}`
   const mainHome = Home.sandbox(mainEnv.CEZ_HOME!)
   mainPluginDir = writeHostPlugin(mainHome.plugins)
+  mainServeWrapper = writeServeWithoutAutomationsWrapper(root, mainHome.plugins)
   localArtifactId = publishBrief(root, mainRepo, mainEnv, 'main-proj', QA_LOCAL_ID, 'Local QA Brief Content')
   seedRuns(mainRepo, [
-    { id: QA_LOCAL_ID, title: 'QA local task', task: 'QA local task', status: RUN_STATUS.done },
+    { id: QA_LOCAL_ID, title: 'QA local task', task: 'QA local task', status: RUN_STATUS.done, pinned: true },
     { id: PLAIN_LOCAL_ID, title: 'Plain local task', task: 'Plain local task', status: RUN_STATUS.done },
+    {
+      id: AUTO_LOCAL_ID,
+      title: 'Automation local task',
+      task: 'Automation local task',
+      status: RUN_STATUS.done,
+      pinned: true,
+      automationTrigger: {
+        automationId: 'nightly-auto',
+        automationRevision: 1,
+        receiptId: 'r-auto-1',
+        trigger: 'schedule',
+        occurrenceAt: '2026-10-04T09:00:00.000Z',
+      },
+    },
   ])
 
   mainOrigin = await startMainServer()
@@ -196,12 +243,15 @@ describe('embedded cockpit places from host-folder plugin and remote host (hears
   it('renders task tab, filter chip, and row label when loaded, hides all three when absent, and serves them as pure data over a remote gateway', async () => {
     const localPrefix = `/p/${mainProjectId}`
 
-    // 1. Loaded from <config>/plugins/qa-places/
+    // 1. Loaded from <config>/plugins/qa-places/ (while bundled automations is absent)
     const loadedHealth = await getJson<{
+      capabilities: Record<string, boolean | undefined>
       plugins: { loaded: Array<{ name: string; source: string }> }
       cockpitTaskFilters?: Array<{ id: string; label: string }>
     }>(`${mainOrigin}/api/v1/health`)
     expect(loadedHealth.plugins.loaded).toContainEqual(expect.objectContaining({ name: 'qa-places', source: 'host' }))
+    expect(loadedHealth.plugins.loaded.map(plugin => plugin.name)).not.toContain('automations')
+    expect(Object.hasOwn(loadedHealth.capabilities, 'automations')).toBe(false)
     expect(loadedHealth.cockpitTaskFilters).toContainEqual(expect.objectContaining({ id: 'qa-flagged', label: 'QA Flagged' }))
 
     browser.goto(`${mainOrigin}${localPrefix}/finished`)
@@ -229,18 +279,51 @@ describe('embedded cockpit places from host-folder plugin and remote host (hears
     settleVisual(browser, frame, { idle: true })
     browser.screenshot(join(artifactsDir, 'loaded-task-tab.png'), { viewport: true })
 
-    // 2. Absent: remove host plugin folder and restart main server.
+    // 2. Absent: remove host plugin folder and restart main server (automations folder stays absent).
     browser.goto('about:blank')
     await stopFixtureServer(mainServer)
     rmSync(mainPluginDir, { recursive: true, force: true })
     await startMainServer(mainOrigin)
 
+    const absentHealth = await getJson<{
+      capabilities: Record<string, boolean | undefined>
+      plugins: { loaded: Array<{ name: string; source: string }> }
+      cockpitTaskFilters?: Array<{ id: string; label: string }>
+    }>(`${mainOrigin}/api/v1/health`)
+    expect(absentHealth.plugins.loaded.map(plugin => plugin.name)).not.toContain('automations')
+    expect(absentHealth.plugins.loaded.map(plugin => plugin.name)).not.toContain('qa-places')
+    expect(Object.hasOwn(absentHealth.capabilities, 'automations')).toBe(false)
+    expect(absentHealth.cockpitTaskFilters ?? []).toEqual([])
+
+    // 2a. Project Tasks (/p/:id/finished): automation-started task renders with no origin filter or row labels.
     browser.goto(`${mainOrigin}${localPrefix}/finished`)
-    settleVisual(browser, `[data-run-id="${QA_LOCAL_ID}"]`, { idle: true })
+    settleVisual(browser, `[data-slot="task-status-group"] [data-run-id="${AUTO_LOCAL_ID}"]`, { idle: true })
+    expect(browser.count(`[data-slot="task-status-group"] [data-run-id="${AUTO_LOCAL_ID}"]`)).toBe(1)
+    expect(browser.count(`[data-slot="task-status-group"] [data-run-id="${QA_LOCAL_ID}"]`)).toBe(1)
     expect(browser.count('[data-slot="origin-filter"]')).toBe(0)
-    expect(browser.count('[data-slot="task-row-label"][data-label-id="qa-badge"]')).toBe(0)
+    expect(browser.count('[data-slot="task-row-label"]')).toBe(0)
+    expect(browser.count('[data-slot="task-row-automation"]')).toBe(0)
     expect(browser.count('[data-slot="task-row-qa-badge"]')).toBe(0)
+
+    // 2b. Sidebar quick list: automation-started task renders with no origin filter or sidebar marks.
+    browser.waitForFunction(`document.querySelector('[data-slot="sidebar"] [data-run-id="${AUTO_LOCAL_ID}"]') !== null`)
+    expect(browser.count('[data-slot="sidebar"] [data-slot="sidebar-origin-filter"]')).toBe(0)
+    expect(browser.count('[data-slot="sidebar"] [data-slot="origin-filter"]')).toBe(0)
+    expect(browser.count('[data-slot="sidebar"] [data-slot="task-row-label"]')).toBe(0)
+    expect(browser.count('[data-slot="sidebar"] [data-slot="task-row-automation"]')).toBe(0)
+    expect(browser.count('[data-slot="sidebar"] [data-slot="task-row-qa-badge"]')).toBe(0)
     browser.screenshot(join(artifactsDir, 'absent-tasks-list.png'), { viewport: true })
+
+    // 2c. All Tasks (/finished): automation-started task renders with no origin filter or row labels/marks.
+    browser.goto(`${mainOrigin}/finished`)
+    settleVisual(browser, `[data-slot="global-task-row"][data-run-id="${AUTO_LOCAL_ID}"]`, { idle: true })
+    expect(browser.count(`[data-slot="global-task-row"][data-run-id="${AUTO_LOCAL_ID}"]`)).toBe(1)
+    expect(browser.count('[data-slot="origin-filter"]')).toBe(0)
+    expect(browser.count('[data-slot="sidebar-origin-filter"]')).toBe(0)
+    expect(browser.count('[data-slot="task-row-label"]')).toBe(0)
+    expect(browser.count('[data-slot="task-row-automation"]')).toBe(0)
+    expect(browser.count('[data-slot="task-row-qa-badge"]')).toBe(0)
+    browser.screenshot(join(artifactsDir, 'absent-all-tasks.png'), { viewport: true })
 
     browser.goto(`${mainOrigin}${localPrefix}/tasks/${QA_LOCAL_ID}`)
     settleVisual(browser, '[data-slot="run-tabs"]', { idle: true })

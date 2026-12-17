@@ -12,7 +12,7 @@ import { hasCardArchiveBlocker, hasOpenCard } from '@open-mercato/cezar-contract
 import { CARD_WAIT_KIND } from '@open-mercato/cezar-contract/waits';
 import { hasOpenCardWait } from '@open-mercato/cezar-contract/waiting-on';
 import type { ArchivedRunsResponse, RunSummary } from '@open-mercato/cezar-contract';
-import { matchesRunSearch, sqlPrefilterTokens, type AutomationNames } from '@open-mercato/cezar-contract/run-search';
+import { matchesRunSearch, sqlPrefilterTokens } from '@open-mercato/cezar-contract/run-search';
 import { listBranchOwners, type BranchOwner } from './branch-owners.ts';
 import type { ColdReadCache, StoredRow } from './cold-reads.ts';
 import { guardedJsonSql } from './guarded-json-sql.ts';
@@ -204,9 +204,8 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
    * One page of archived ROOT runs, newest first (#864): `GET /run-summaries/archived`, the
    * archived runs past the window. Held runs list by their record, as in `listRunSummaries`.
    * `before` is the previous page's `nextCursor`; with `q`, only runs `matchesRunSearch` keeps, and
-   * `total` counts those. `automationNames` lets `q` match a task by its automation's name, as the
-   * list's origin line shows it (hearsay-tools/cezarion#1616). A cursor this store did not write
-   * answers `{ error }`.
+   * `total` counts those. `rowLabels` lets `q` match a task by its projected row labels (such as
+   * its automation's name). A cursor this store did not write answers `{ error }`.
    *
    * Ranking reads every archived root's key (id, created_at, seq: no record, no summary), so the
    * page and `total` agree with the held overlay; only the page's own rows are read in full.
@@ -215,7 +214,6 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
     before?: string;
     limit: number;
     q?: string;
-    automationNames?: AutomationNames;
     rowLabels?: (run: RunSummary) => readonly string[];
   }): ArchivedRunsResponse | { error: string } {
     let after: ListOrder | undefined;
@@ -224,8 +222,8 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
       if (!after) return { error: 'before is not a cursor this server wrote' };
     }
     const q = options.q?.trim() ?? '';
-    const ranked = this.rankArchivedRows(q, options.automationNames, options.rowLabels);
-    this.overlayHeldArchived(ranked, q, options.automationNames, options.rowLabels);
+    const ranked = this.rankArchivedRows(q, options.rowLabels);
+    this.overlayHeldArchived(ranked, q, options.rowLabels);
     const ordered = [...ranked.entries()].sort(([, a], [, b]) => newestFirst(a, b));
     return this.archivedPage(ordered, after, options.limit);
   }
@@ -236,7 +234,6 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
    *  `overlayHeldArchived`. */
   private rankArchivedRows(
     q: string,
-    automationNames: AutomationNames | undefined,
     rowLabels: ((run: RunSummary) => readonly string[]) | undefined,
   ): Map<string, ArchivedKey> {
     const skipped = (id: string) => this.deleted.has(id) || this.held.has(id) || this.unreadable.has(id);
@@ -244,14 +241,13 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
     if (q === '') {
       for (const key of this.db?.listKeysWhere(ARCHIVED_ROOT) ?? []) if (!skipped(key.id)) ranked.set(key.id, key);
     } else {
-      const prefilter = sqlPrefilterTokens(q, { automationNames, ...(rowLabels ? { dynamicRowLabels: true } : {}) });
+      const prefilter = sqlPrefilterTokens(q, rowLabels ? { dynamicRowLabels: true } : {});
       for (const row of this.db?.searchRootSummaries(prefilter) ?? []) {
         if (skipped(row.id)) continue;
         const summary = parseStoredSummary(row.summary) ?? this.coldSummary(row.id);
-        if (summary?.archived && matchesRunSearch(summary, q, {
-          automationNames,
-          ...(rowLabels ? { rowLabels: rowLabels(summary) } : {}),
-        })) ranked.set(row.id, { ...row, summary });
+        if (summary?.archived && matchesRunSearch(summary, q, rowLabels ? { rowLabels: rowLabels(summary) } : {})) {
+          ranked.set(row.id, { ...row, summary });
+        }
       }
     }
     return ranked;
@@ -262,16 +258,14 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
   private overlayHeldArchived(
     ranked: Map<string, ArchivedKey>,
     q: string,
-    automationNames: AutomationNames | undefined,
     rowLabels: ((run: RunSummary) => readonly string[]) | undefined,
   ): void {
     for (const [id, run] of this.held) {
       if (!run.archived || run.delegation?.role === 'worker') continue;
       const summary = toRunSummary(run);
-      if (q === '' || matchesRunSearch(summary, q, {
-        automationNames,
-        ...(rowLabels ? { rowLabels: rowLabels(summary) } : {}),
-      })) ranked.set(id, { ...this.listOrder(run), summary });
+      if (q === '' || matchesRunSearch(summary, q, rowLabels ? { rowLabels: rowLabels(summary) } : {})) {
+        ranked.set(id, { ...this.listOrder(run), summary });
+      }
     }
   }
 

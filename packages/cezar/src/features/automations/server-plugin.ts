@@ -26,7 +26,7 @@ export const automationChecksHttpRoute: HttpBundleRouteDefinition = {
   createRoutes: (context) => automationsBundles(context).automationChecksRoutes,
 };
 
-/** Server lifecycle hook owning coordinator, scheduler, tool-service attachment, and search labels. */
+/** Server lifecycle hook owning coordinator, scheduler, and tool-service attachment. */
 export const automationsServerHook: ServerHookDefinition = {
   id: 'automations',
   onAppCreated: (context) => { getAutomationsServerRuntime(context); },
@@ -34,5 +34,4 @@ export const automationsServerHook: ServerHookDefinition = {
   onProjectContextDisposed: (project, context) => getAutomationsServerRuntime(context).onProjectContextDisposed(project),
   onServerStart: (context, start) => getAutomationsServerRuntime(context).onServerStart(start),
   onServerStop: (context) => getAutomationsServerRuntime(context).onServerStop(),
-  runSearchLabels: (project, context) => getAutomationsServerRuntime(context).runSearchLabels(project),
 };

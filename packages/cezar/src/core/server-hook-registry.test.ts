@@ -31,7 +31,6 @@ describe('server hook registry', () => {
     expect(() => registry.registerServerHook({ id: 'bad-cb', onAppCreated: 123 } as never)).toThrow(/must be a function/);
     expect(() => registry.registerServerHook({ id: 'async-cb', onProjectContextBuilt: async () => {} } as never)).toThrow(/must be synchronous/);
     expect(() => registry.registerServerHook({ id: 'async-open', onProjectStoreOpened: async () => {} } as never)).toThrow(/must be synchronous/);
-    expect(() => registry.registerServerHook({ id: 'async-labels', runSearchLabels: async () => new Map() } as never)).toThrow(/must be synchronous/);
   });
 
   it('creates isolated keyed per-project plugin state maps', async () => {

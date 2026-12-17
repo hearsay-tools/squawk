@@ -40,6 +40,7 @@ const RUN = ({
   titleSummary: 'Progressively page a long session',
   task: 'Inspect a long session without downloading the archive.',
   status: RUN_STATUS.running,
+  pinned: true,
   finishedAt: undefined,
   // Same local day as the rewritten event `ts` below. The record fixture's createdAt is
   // 2026-07-14; events are restamped to 2026-07-30. After #435 that 16-day gap inserted a

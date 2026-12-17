@@ -36,9 +36,10 @@ beforeAll(async () => {
   mkdirSync(join(root, '.ai/squawk'), { recursive: true })
   seedRuns(root, [
     fixture('review', 'review'),
-    fixture('done', 'done'),
+    fixture('done', 'done', { pinned: true }),
     fixture('failed', 'failed'),
     fixture('nightly', 'done', {
+      pinned: true,
       automationTrigger: { automationId: 'nightly-sweep', automationRevision: 1, receiptId: 'r1', trigger: 'schedule', occurrenceAt: '2026-10-20T04:00:00Z' },
     }),
     fixture('old', 'done', { archived: true }),

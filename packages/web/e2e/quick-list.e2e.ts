@@ -121,6 +121,8 @@ const FIXTURE = [
     // below open this task, which marks it read on the shared server. A fixed read state keeps the
     // row order the same in any test order (--sequence.shuffle, hearsay-tools/squawk#5084).
     seenAt: ago(2 * 3_600_000),
+    pinned: true,
+    pinnedAt: ago(2 * 3_600_000),
     tokensUsed: 12_000,
     diffStat: { adds: 9, dels: 2, files: 1 },
     archived: false,
@@ -228,12 +230,12 @@ describe('task quick-list', () => {
     )
   })
 
-  it('groups attention before finished outcomes while retaining independent status rows', () => {
+  it('groups attention before pinned finished outcomes while omitting unpinned finished rows from the sidebar', () => {
     // Sample the complete grouping at the assertion, after any setup-time remount.
     const expectedBuckets = ['Needs you', 'Finished']
     // Historical variant runs are ordinary rows since the compare page was retired
-    // (hearsay-tools/cezarion#1760).
-    const expectedRows = ['fix-var-a', 'fix-var-b', 'fix-review-pr', 'fix-done', 'fix-failed']
+    // (hearsay-tools/cezarion#1760). Unpinned `fix-failed` lives on /finished, not the sidebar.
+    const expectedRows = ['fix-var-a', 'fix-var-b', 'fix-review-pr', 'fix-done']
     const title = 'Structured changes endpoint for the git view'
     const sample = browser.waitForValue<{ buckets: string[]; rows: string[]; text: string }>(`(() => {
       const buckets = [...document.querySelectorAll('[data-slot="quick-list-bucket"]')]
@@ -248,12 +250,13 @@ describe('task quick-list', () => {
     expect(sample.buckets).toEqual(expectedBuckets)
     expect(sample.rows).toEqual(expectedRows)
     expect(sample.text).toContain(title)
+    expect(browser.count(`${ROW}[data-run-id="fix-failed"]`)).toBe(0)
   })
 
   // Rule: Accessibility rules (contrast; styles/accessibility.css).
   it('keeps selected and hovered sidebar task metadata AA-readable', () => {
     const selectedRow = '[data-slot="task-row"][data-run-id="fix-done"]'
-    const hoveredRow = '[data-slot="task-row"][data-run-id="fix-failed"]'
+    const hoveredRow = '[data-slot="task-row"][data-run-id="fix-var-b"]'
     const age = (row: string) => `${row} [data-slot="task-row-age"]`
     const code = (row: string) => `${row} [data-slot="squawk-code"]`
 
@@ -320,15 +323,14 @@ describe('task quick-list', () => {
         const dot = document.querySelector('[data-run-id="' + id + '"] [data-slot="status-dot"]')
         return dot && { tone: dot.dataset.tone, pulses: getComputedStyle(dot).animationName !== 'none' }
       }
-      const review = of('fix-review-pr'), done = of('fix-done'), failed = of('fix-failed')
-      return review && done && failed ? { review, done, failed } : null
+      const review = of('fix-review-pr'), done = of('fix-done')
+      return review && done ? { review, done } : null
     })()`) as Record<string, { tone: string; pulses: boolean }>
 
     // Review is info blue since the #617 status key (it used to be brand teal, which read as done).
     expect(tones.review).toEqual({ tone: 'info', pulses: true })
     // Terminal rows are still — the pulse means "transitioning", and these are not.
     expect(tones.done).toEqual({ tone: 'success', pulses: false })
-    expect(tones.failed).toEqual({ tone: 'danger', pulses: false })
   })
 
   it('links a row to its task, and the PR chip to the PR', () => {
@@ -678,6 +680,7 @@ describe('the tasks table under worst-case row content', () => {
       workflow: 'workflow-name-that-is-deliberately-too-long-for-its-column',
       task: 'review the shared prefix',
       status: RUN_STATUS.waiting,
+      pinned: true,
       createdAt: ago(50 * 60_000),
       inputTokens: 999_900,
       outputTokens: 888_800,
@@ -1124,6 +1127,7 @@ describe('a row under width contention, in a column the user can widen', () => {
             workflow: 'default',
             task: 'implement comment threads',
             status: RUN_STATUS.done,
+            pinned: true,
             createdAt: ago(4 * 3_600_000),
             // Finished and never opened, so the row also wears the unread marker — the fourth
             // element that used to compete with the name.
@@ -1448,15 +1452,19 @@ describe('persistent task pins (#93)', () => {
     expect(browser.url()).toContain(scoped('/finished'))
     browser.setViewport(1280, 800)
     browser.goto(`${baseUrl}${scoped('/finished')}`)
-    // The pin lifts the run to the top of its status section (#935).
+    // Both pinned finished rows appear in Finished with no separate Pinned section.
     expect(browser.waitForValue(`[...document.querySelectorAll('[data-bucket="Finished"] [data-slot="task-row"]')].map(x => x.dataset.runId)`,
-      (ids: string[]) => ids.length === 2)).toEqual(['fix-failed', 'fix-done'])
+      (ids: string[]) => ids.length === 2)).toEqual(['fix-done', 'fix-failed'])
+    // Wait for ProjectScopeRoute (/api/v1/projects) and the lazy /finished route to mount before unpinning.
+    browser.waitForFunction(`document.querySelector('[data-route="finished"] [data-task-row="true"][data-run-id="fix-failed"]') !== null`)
     const runs = await (await fetch(`${baseUrl}/api/v1/runs`)).json() as Array<{ id: string; pinned?: boolean; pinnedAt?: string }>
-    expect(runs.find(r => r.id === 'fix-done')).not.toHaveProperty('pinned')
+    expect(runs.find(r => r.id === 'fix-done')).toMatchObject({ pinned: true })
     expect(runs.find(r => r.id === 'fix-failed')).toMatchObject({ pinned: true, pinnedAt: expect.any(String) })
-    browser.click('[data-bucket="Finished"] [data-run-id="fix-failed"] [data-slot="pin-toggle"]')
-    browser.waitForFunction(`document.querySelector('[data-bucket="Finished"] [data-run-id="fix-failed"] [data-slot="pin-toggle"]')?.getAttribute('aria-pressed') === 'false'`)
-    expect(browser.count('[data-bucket="Pinned"]')).toBe(0)
+    // Unpinning fix-failed removes its sidebar row while leaving it accessible on /finished.
+    browser.click('[data-slot="sidebar"] [data-bucket="Finished"] [data-run-id="fix-failed"] [data-slot="pin-toggle"]')
+    browser.waitForFunction(`document.querySelector('[data-slot="sidebar"] [data-bucket="Finished"] [data-run-id="fix-failed"]') === null`)
+    expect(browser.count('[data-slot="sidebar"] [data-bucket="Pinned"]')).toBe(0)
+    expect(browser.count('[data-route="finished"] [data-task-row="true"][data-run-id="fix-failed"]')).toBe(1)
     const unpinned = await (await fetch(`${baseUrl}/api/v1/runs/fix-failed`)).json()
     expect(unpinned).not.toHaveProperty('pinned')
     expect(unpinned).not.toHaveProperty('pinnedAt')
@@ -1489,10 +1497,10 @@ describe('archive from the sidebar (#780)', () => {
   const ARCHIVE_FIXTURE = [
     finishedRun('arc-review', 'Review the release checklist', 5, { status: RUN_STATUS.review }),
     // Two title lines in any column; `arc-b`, the next row, has one in a 320px column.
-    finishedRun('arc-a', 'Tidy the release notes for the next minor version and its changelog entries', 10),
-    finishedRun('arc-b', 'Rename the config loader', 20),
+    finishedRun('arc-a', 'Tidy the release notes for the next minor version and its changelog entries', 10, { pinned: true, pinnedAt: ago(10 * 60_000) }),
+    finishedRun('arc-b', 'Rename the config loader', 20, { pinned: true, pinnedAt: ago(20 * 60_000) }),
     finishedRun('arc-pinned', 'Pinned and finished', 30, { pinned: true, pinnedAt: ago(5 * 60_000) }),
-    finishedRun('arc-scheduled', 'Waiting out a usage limit', 40, { status: RUN_STATUS.waiting, finishedAt: undefined, autoResumeAt: new Date(Date.now() + 86_400_000).toISOString() }),
+    finishedRun('arc-scheduled', 'Waiting out a usage limit', 40, { status: RUN_STATUS.waiting, pinned: true, pinnedAt: ago(40 * 60_000), finishedAt: undefined, autoResumeAt: new Date(Date.now() + 86_400_000).toISOString() }),
   ]
   const rowSel = (id: string) => `${ROW}[data-run-id="${id}"]`
   const archiveBtn = (id: string) => `${rowSel(id)} [data-action="archive-run"]`
@@ -1582,7 +1590,7 @@ describe('archive from the sidebar (#780)', () => {
     expect(long.lines).toBe(2)
     expect(short.lines).toBe(1)
     expect(long.height).toBeGreaterThan(short.height)
-    expect(ids('Finished')).toEqual(['arc-pinned', 'arc-a', 'arc-b'])
+    expect(ids('Finished')).toEqual(['arc-a', 'arc-b', 'arc-pinned'])
     // On the first line: one offset from the row's top in both rows.
     expect(short.archive.y - short.top).toBe(long.archive.y - long.top)
     expect(short.pin.y - short.top).toBe(long.pin.y - long.top)
@@ -1617,7 +1625,7 @@ describe('archive from the sidebar (#780)', () => {
       `[...document.querySelectorAll('[data-bucket="Finished"] ${ROW}')].map((row) => row.dataset.runId)`,
       (rows) => rows.includes('arc-pinned'),
     )
-    expect(finished).toEqual(['arc-pinned', 'arc-a', 'arc-b'])
+    expect(finished).toEqual(['arc-a', 'arc-b', 'arc-pinned'])
     browser.hover(rowSel('arc-pinned'))
     browser.click(archiveBtn('arc-pinned'))
     browser.waitForFunction(`document.querySelector('${rowSel('arc-pinned')}') === null`)
@@ -1628,28 +1636,15 @@ describe('archive from the sidebar (#780)', () => {
     expect(back.pinned).toBe(true)
   })
 
-  it('"Archive all" takes the Finished rows only, and Undo restores them', async () => {
-    browser.click('[data-action="archive-group"][data-scope="unpinned"]')
-    browser.waitForFunction(`document.querySelectorAll('[data-bucket="Finished"] ${ROW}').length === 1`)
-    expect(browser.waitForValue(`document.querySelector('[data-slot="toast"]')?.textContent ?? null`)).toContain('Archived 2 tasks')
-    // The pin is untouched, and so is the scheduled run (Working keeps its resume).
-    expect(ids('Finished')).toEqual(['arc-pinned'])
-    expect((await stored('arc-scheduled')).archived).toBeFalsy()
-    expect((await stored('arc-scheduled')).autoResumeAt).toBeTruthy()
-    browser.click('[data-slot="toast-action"]')
-    browser.waitForFunction(`document.querySelectorAll('[data-bucket="Finished"] ${ROW}').length === 3`)
-  })
-
-  it('offers Archive all only in Finished, never a pinned sweep', async () => {
+  it('omits the sidebar Archive all sweep button (Finished holds only pinned rows)', () => {
     expect(waitForSettledSample(browser, `(() => {
       if (window.__cezIdle !== true) return null
-      return Array.from(document.querySelectorAll('[data-action="archive-group"]')).map(el => [el.closest('[data-bucket]').dataset.bucket, el.dataset.scope])
-    })()`)).toEqual([['Finished', 'unpinned']])
-    expect((await stored('arc-pinned')).pinned).toBe(true)
+      return document.querySelectorAll('[data-action="archive-group"]').length
+    })()`)).toBe(0)
   })
 
   // Rule: Accessibility rules (contrast; styles/accessibility.css).
-  it('keeps the row button and Finished sweep readable, at rest and hovered, in both themes', () => {
+  it('keeps the row archive button readable, at rest and hovered, in both themes', () => {
     try {
       for (const variant of contrastQaVariants.filter(({ viewport }) => viewport.width === 1440)) {
         applyContrastQaVariant(browser, variant)
@@ -1657,19 +1652,6 @@ describe('archive from the sidebar (#780)', () => {
         browser.waitForValue(`getComputedStyle(document.querySelector('${archiveBtn('arc-a')}')).opacity`, (v) => v === '1')
         const icon = browser.evaluate(contrastSampleExpression(`${archiveBtn('arc-a')} svg`, 'color', 'parent')) as ContrastSample
         expect(icon.ratio, `${variant.id} row button: ${icon.foreground} on ${icon.background}`).toBeGreaterThanOrEqual(3)
-        for (const scope of ['unpinned']) {
-          const group = `[data-action="archive-group"][data-scope="${scope}"]`
-          browser.moveTo(0, 0)
-          // Held, so a hover wash left by the previous pointer position has cleared before it is the baseline.
-          const rest = waitForSettledSample<ContrastSample>(browser, contrastSampleExpression(group, 'color', 'parent'))
-          expect(rest.ratio, `${variant.id} ${scope} rest: ${rest.foreground} on ${rest.background}`).toBeGreaterThanOrEqual(4.5)
-          browser.hover(group)
-          const hovered = browser.waitForValue<ContrastSample>(
-            contrastSampleExpression(group),
-            (sample) => sample.background !== rest.background,
-          )
-          expect(hovered.ratio, `${variant.id} ${scope} hover: ${hovered.foreground} on ${hovered.background}`).toBeGreaterThanOrEqual(4.5)
-        }
       }
     } finally {
       restoreContrastQaDefaults(browser)
@@ -1754,7 +1736,7 @@ describe('swipe to archive on touch (#780 §7)', () => {
     // Not finished as far as the sidebar is concerned: it sits in Working, waiting out a usage
     // limit. (A `running` record would not survive the store's boot-time reconcile.)
     swipeRun('sw-live', 'Waiting out a usage limit', 1, { status: RUN_STATUS.waiting, finishedAt: undefined, pinned: true, autoResumeAt: new Date(Date.now() + 86_400_000).toISOString() }),
-    ...Array.from({ length: 10 }, (_, i) => swipeRun(`sw-${i}`, `Finished task ${i}`, 10 + i)),
+    ...Array.from({ length: 10 }, (_, i) => swipeRun(`sw-${i}`, `Finished task ${i}`, 10 + i, { pinned: true })),
   ]
   const rowSel = (id: string) => `${ROW}[data-run-id="${id}"]`
   const SWIPE = '[data-slot="task-row-swipe"][data-swipe="on"]'

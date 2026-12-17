@@ -1,4 +1,5 @@
 import { AUTOMATIONS_FILTER, ago, run, tableRow as detailedTableRow } from './tasks-overview.testkit'
+import { makeHealthResponse } from '@/test/multi-host.testkit'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -37,7 +38,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input).replace('?archived=recent', '')
       if (url === '/api/v1/run-summaries') return new Response(JSON.stringify(runs), { status: 200 })
-      if (url === '/api/v1/health') return new Response(JSON.stringify({ capabilities: { automations: true }, cockpitTaskFilters: [AUTOMATIONS_FILTER] }), { status: 200 })
+      if (url === '/api/v1/health') return new Response(JSON.stringify({ ...makeHealthResponse('boot'), capabilities: { automations: true }, cockpitTaskFilters: [AUTOMATIONS_FILTER] }), { status: 200 })
       if (url === '/api/v1/runs/archive-finished')
         return new Response(JSON.stringify({ archived: 1 }), { status: 200 })
       return new Response('[]', { status: 200 })
@@ -197,7 +198,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input)
       asked.push(url)
-      if (url === '/api/v1/health') return json({ capabilities: { automations: true } })
+      if (url === '/api/v1/health') return json({ ...makeHealthResponse('boot'), capabilities: { automations: true } })
       if (url === '/api/v1/run-summaries?archived=recent') return json(window)
       if (url === '/api/v1/run-summaries/archived?limit=200') return json({ runs: window, nextCursor: 'c1', total: 201 })
       if (url === '/api/v1/run-summaries/archived?before=c1&limit=200') return json({ runs: [older], nextCursor: null, total: 201 })
@@ -236,9 +237,9 @@ describe('TasksOverviewRoute — wired to the app', () => {
 
   it('keeps the sidebar origin filter and the table Active/Archived tabs independent', async () => {
     renderApp([
-      run({ id: 'act', status: RUN_STATUS.running }),
+      run({ id: 'act', status: RUN_STATUS.running, pinned: true }),
       run({ id: 'arc', status: RUN_STATUS.done, archived: true }),
-      { ...run({ id: 'auto', status: RUN_STATUS.done }), automationId: 'auto-1', cockpitFilters: ['automations'] },
+      { ...run({ id: 'auto', status: RUN_STATUS.done, pinned: true }), automationId: 'auto-1', cockpitFilters: ['automations'] },
     ])
     await waitFor(() => expect(tableRow('act')).not.toBeNull())
     await waitFor(() => expect(sidebarFilter()).not.toBeNull())
@@ -280,7 +281,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input).replace('?archived=recent', '')
       if (url === '/api/v1/run-summaries') return json([run({ id: 'act', status: RUN_STATUS.running })])
-      if (url === '/api/v1/health') return json({ bootProject: 'boot', capabilities: { automations: true } })
+      if (url === '/api/v1/health') return json({ ...makeHealthResponse('boot'), bootProject: 'boot', capabilities: { automations: true } })
       if (url === '/api/v1/projects') {
         await projectsHeld
         return json({
@@ -319,7 +320,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
       if (url === '/api/v1/run-summaries') return json([run({ id: 'act', status: RUN_STATUS.running })])
       if (url === '/api/v1/health') {
         await healthHeld
-        return json({ bootProject: 'boot', capabilities: { automations: true }, cockpitTaskFilters: [AUTOMATIONS_FILTER] })
+        return json({ ...makeHealthResponse('boot'), bootProject: 'boot', capabilities: { automations: true }, cockpitTaskFilters: [AUTOMATIONS_FILTER] })
       }
       if (url === '/api/v1/projects') return json({ projects: [], bootProject: 'boot', projectsDir: '/projects' })
       return json([])
@@ -371,7 +372,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input).replace('?archived=recent', '')
       if (url === '/api/v1/run-summaries') return json([run({ id: 'act', status: RUN_STATUS.running })])
-      if (url === '/api/v1/health') return json({ bootProject: 'boot', capabilities: { automations: true } })
+      if (url === '/api/v1/health') return json({ ...makeHealthResponse('boot'), bootProject: 'boot', capabilities: { automations: true } })
       if (url === '/api/v1/projects') {
         projectCalls += 1
         if (registry === 'unnamed') return json({ projects: [], bootProject: 'other', projectsDir: '/projects' })
@@ -397,7 +398,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input).replace('?archived=recent', '')
       if (url === '/api/v1/run-summaries') return json([run({ id: 'act', status: RUN_STATUS.running })])
-      if (url === '/api/v1/health') return json({ bootProject: 'boot', capabilities: { automations: true } })
+      if (url === '/api/v1/health') return json({ ...makeHealthResponse('boot'), bootProject: 'boot', capabilities: { automations: true } })
       if (url === '/api/v1/projects') {
         projectCalls += 1
         if (projectCalls === 1) return json({ error: 'registry unreadable' }, 500)

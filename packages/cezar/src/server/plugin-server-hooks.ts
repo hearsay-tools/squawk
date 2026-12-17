@@ -51,17 +51,6 @@ function bundledServerHookIds(): ReadonlySet<string> {
   return ids;
 }
 
-function isReadonlyMap(value: unknown): value is ReadonlyMap<unknown, unknown> {
-  if (value instanceof Map) return true;
-  if ((typeof value !== 'object' && typeof value !== 'function') || value === null) return false;
-  const candidate = value as Record<PropertyKey, unknown>;
-  return typeof candidate.size === 'number'
-    && typeof candidate.get === 'function'
-    && typeof candidate.has === 'function'
-    && typeof candidate.entries === 'function'
-    && typeof candidate[Symbol.iterator] === 'function';
-}
-
 function consumeThenable(value: unknown, hookId: string, phase: string): void {
   if ((typeof value === 'object' || typeof value === 'function') && value !== null && typeof (value as PromiseLike<unknown>).then === 'function') {
     // Consume any rejection from a plain-JS plugin that returned a Promise from a synchronous hook.
@@ -220,7 +209,6 @@ export interface ServerPluginHost {
   runOnProjectContextDisposed(project: ServerProjectHandle): void;
   runOnServerStart(start: ServerStartContext): void;
   runOnServerStop(): void;
-  collectRunSearchLabels(project: ServerProjectHandle): Map<string, string>;
 }
 
 export interface CreateServerPluginHostInput {
@@ -311,30 +299,6 @@ export function createServerPluginHost(input: CreateServerPluginHostInput): Serv
           invokeSync(hook, 'onProjectContextDisposed', () => hook.onProjectContextDisposed!(boot, input.context));
         }
       }
-    },
-
-    collectRunSearchLabels(project: ServerProjectHandle): Map<string, string> {
-      const merged = new Map<string, string>();
-      for (const hook of hooks) {
-        if (!hook.runSearchLabels) continue;
-        invokeSync(hook, 'runSearchLabels', () => {
-          const labels: unknown = hook.runSearchLabels!(project, input.context);
-          if (labels === undefined) return undefined;
-          if ((typeof labels === 'object' || typeof labels === 'function') && labels !== null && typeof (labels as PromiseLike<unknown>).then === 'function') {
-            return labels;
-          }
-          if (!isReadonlyMap(labels)) {
-            throw new Error(`Server hook '${hook.id}' runSearchLabels must return a ReadonlyMap or undefined.`);
-          }
-          for (const entry of labels.entries()) {
-            if (!Array.isArray(entry) || entry.length < 2) continue;
-            const [id, label] = entry;
-            if (typeof id === 'string' && typeof label === 'string') merged.set(id, label);
-          }
-          return undefined;
-        });
-      }
-      return merged;
     },
   };
 }

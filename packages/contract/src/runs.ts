@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { agentInputSchema } from './agent-input.ts';
 import {
-  cockpitItemIdSchema,
+  cockpitTaskFilterIdSchema,
   cockpitTaskRowLabelSchema,
+  MAX_COCKPIT_TASK_FILTERS,
   MAX_COCKPIT_TASK_ROW_LABELS,
   type CockpitTaskRowLabel,
 } from './cockpit-items.ts';
@@ -653,7 +654,7 @@ export const runSummarySchema = z.object({
   /** Present while a `running` run also has an open Standing PR Watch armed (independent of `waitingOn`). */
   watchingPrNumber: z.number().int().positive().optional(),
   /** Active plugin task-list filter IDs matched by this run; projected in memory, never persisted. */
-  cockpitFilters: z.array(cockpitItemIdSchema).optional(),
+  cockpitFilters: z.array(cockpitTaskFilterIdSchema).max(MAX_COCKPIT_TASK_FILTERS).optional(),
   /** Present when at least one active task-list filter predicate failed for this run; projected in memory, never persisted. */
   cockpitFilterUnknown: z.boolean().optional(),
   /** Active plugin task-row labels for this run; projected in memory, never persisted. */
@@ -664,6 +665,8 @@ type RunSummaryShape = z.infer<typeof runSummarySchema>;
 export interface RunSummary extends Omit<RunSummaryShape, 'cockpitRowLabels'> {
   cockpitRowLabels?: CockpitTaskRowLabel[] | undefined;
 }
+export const runSummariesResponseSchema = z.array(runSummarySchema);
+export type RunSummariesResponse = z.infer<typeof runSummariesResponseSchema>;
 
 /** The workspace index row: a run summary plus the project it belongs to.
  *
