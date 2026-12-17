@@ -241,7 +241,10 @@ export function validSettingsNumber(field: Extract<CockpitSettingsField, { type:
   if (!Number.isFinite(value) || value < field.min || value > field.max || (field.integer && !Number.isSafeInteger(value))) return false;
   if (!field.step) return true;
   const steps = (value - field.min) / field.step;
-  return Math.abs(Math.round(steps) - steps) < 1e-8;
+  // Rounding grows with the step count. Bound the allowance so it cannot
+  // swallow a meaningful fraction of a step on a very large grid.
+  const tolerance = Math.min(1e-4, Math.max(1e-8, Math.abs(steps) * Number.EPSILON * 2));
+  return Math.abs(Math.round(steps) - steps) < tolerance;
 }
 
 /** A partial read is valid. Only supplied keys can become saved values. */

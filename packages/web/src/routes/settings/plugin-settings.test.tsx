@@ -2,7 +2,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { CockpitSettingsSection } from '@open-mercato/cezar-api-client/contract/cockpit-items'
+import { cockpitSettingsReadSchema, type CockpitSettingsSection } from '@open-mercato/cezar-api-client/contract/cockpit-items'
 import { healthPayloadSchema } from '@/api/health-payload'
 import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
@@ -159,4 +159,11 @@ it('ignores a stale read that completes after a successful save', async () => {
   fireEvent.input(count, { target: { value: '3' } })
   fireEvent.click(screen.getByText('Discard'))
   expect(count.value).toBe('4')
+})
+
+it('accepts large fractional step counts without accepting off-grid reads', () => {
+  const schema = cockpitSettingsReadSchema([{ id: 'amount', type: 'number', label: 'Amount', hint: 'Total.', min: 0, max: 1_000_000, step: 0.001 }])
+  const accepts = (amount: number) => schema.safeParse({ values: { amount } }).success
+  expect(accepts(999999.999)).toBe(true)
+  expect(accepts(999999.9995)).toBe(false)
 })
