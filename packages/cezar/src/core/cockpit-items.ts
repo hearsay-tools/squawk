@@ -11,6 +11,9 @@ import {
   COCKPIT_TASK_TAB_TIMEOUT_MS,
   cockpitTaskTabGroups,
   commitTaskTabs,
+  freezeTaskSummary,
+  isAsyncResult,
+  isSyncFunction,
   sealTaskTabs,
   stageTaskTabs,
   startCockpitTaskTabWatches,
@@ -72,26 +75,22 @@ export interface PreparedCockpitTaskRowLabels {
   project(run: CockpitTaskSummary): CockpitTaskRowLabel[] | undefined;
 }
 
-function synchronous(value: unknown): boolean {
-  return typeof value === 'function' && value.constructor?.name !== 'AsyncFunction';
-}
-
 const navigationSchema = cockpitNavigationItemSchema.extend({
-  enabled: z.custom<NonNullable<CockpitNavigationDefinition['enabled']>>(synchronous, 'expected synchronous enabled function').optional(),
+  enabled: z.custom<NonNullable<CockpitNavigationDefinition['enabled']>>(isSyncFunction, 'expected synchronous enabled function').optional(),
 });
 const providerSchema = z.strictObject({
   id: cockpitItemIdSchema,
-  render: z.custom<CockpitTaskLineDefinition['render']>(synchronous, 'expected synchronous render function'),
+  render: z.custom<CockpitTaskLineDefinition['render']>(isSyncFunction, 'expected synchronous render function'),
 });
 const taskFilterSchema = cockpitTaskFilterItemSchema.extend({
-  enabled: z.custom<NonNullable<CockpitTaskFilterDefinition['enabled']>>(synchronous, 'expected synchronous enabled function').optional(),
-  matches: z.custom<CockpitTaskFilterDefinition['matches']>(synchronous, 'expected synchronous matches function'),
+  enabled: z.custom<NonNullable<CockpitTaskFilterDefinition['enabled']>>(isSyncFunction, 'expected synchronous enabled function').optional(),
+  matches: z.custom<CockpitTaskFilterDefinition['matches']>(isSyncFunction, 'expected synchronous matches function'),
 });
 const taskRowLabelSchema = z.strictObject({
   id: cockpitItemIdSchema,
   order: z.int(),
-  enabled: z.custom<NonNullable<CockpitTaskRowLabelDefinition['enabled']>>(synchronous, 'expected synchronous enabled function').optional(),
-  prepare: z.custom<CockpitTaskRowLabelDefinition['prepare']>(synchronous, 'expected synchronous prepare function'),
+  enabled: z.custom<NonNullable<CockpitTaskRowLabelDefinition['enabled']>>(isSyncFunction, 'expected synchronous enabled function').optional(),
+  prepare: z.custom<CockpitTaskRowLabelDefinition['prepare']>(isSyncFunction, 'expected synchronous prepare function'),
 });
 
 type Entry =
@@ -204,18 +203,6 @@ export function prepareCockpitItems(staged: {
 
 export function sealCockpitItems(): void { items.seal(); sealTaskTabs(); taskFilters.seal(); taskRowLabels.seal(); }
 export function cockpitItemsSealed(): boolean { return items.isSealed(); }
-
-// A non-async function can still return a promise. Consume its rejection before omitting the item.
-function isAsyncResult(value: unknown): boolean {
-  if (!value || typeof value !== 'object' || !('then' in value) || typeof value.then !== 'function') return false;
-  void Promise.resolve(value).catch(() => undefined);
-  return true;
-}
-
-function freezeTaskSummary(run: CockpitTaskSummary): Readonly<CockpitTaskSummary> {
-  const { id, status, archived, automationId } = run;
-  return Object.freeze({ id, status, archived, automationId });
-}
 
 export function activeTaskFilters(env: NodeJS.ProcessEnv): ActiveCockpitTaskFilters {
   if (!taskFilters.isSealed()) return [];

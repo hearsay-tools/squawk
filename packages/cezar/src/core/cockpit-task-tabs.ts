@@ -44,17 +44,18 @@ type TaskTabEntry = {
   pages: readonly string[];
 };
 
-function synchronous(value: unknown): boolean {
+export function isSyncFunction(value: unknown): boolean {
   return typeof value === 'function' && value.constructor?.name !== 'AsyncFunction';
 }
 
-function isAsyncResult(value: unknown): boolean {
+// A non-async function can still return a promise. Consume its rejection before omitting the item.
+export function isAsyncResult(value: unknown): boolean {
   if (!value || typeof value !== 'object' || !('then' in value) || typeof value.then !== 'function') return false;
   void Promise.resolve(value).catch(() => undefined);
   return true;
 }
 
-function freezeSummary(run: CockpitTaskTabRunSummary): Readonly<CockpitTaskTabRunSummary> {
+export function freezeTaskSummary<T extends CockpitTaskTabRunSummary>(run: T): Readonly<CockpitTaskTabRunSummary> {
   const { id, status, archived, automationId } = run;
   return Object.freeze({ id, status, archived, automationId });
 }
@@ -65,9 +66,9 @@ const taskTabSchema = z.strictObject({
   groupLabel: cockpitTaskTabGroupSchema.shape.label,
   icon: cockpitTaskTabGroupSchema.shape.icon,
   targetKind: cockpitTaskTabGroupSchema.shape.targetKind,
-  enabled: z.custom<NonNullable<CockpitTaskTabDefinition['enabled']>>(synchronous, 'expected synchronous enabled function').optional(),
+  enabled: z.custom<NonNullable<CockpitTaskTabDefinition['enabled']>>(isSyncFunction, 'expected synchronous enabled function').optional(),
   tabs: z.custom<CockpitTaskTabDefinition['tabs']>(value => typeof value === 'function', 'expected tabs function'),
-  watch: z.custom<NonNullable<CockpitTaskTabDefinition['watch']>>(synchronous, 'expected synchronous watch function').optional(),
+  watch: z.custom<NonNullable<CockpitTaskTabDefinition['watch']>>(isSyncFunction, 'expected synchronous watch function').optional(),
 });
 
 const taskTabs = createKeyedRegistry<string, TaskTabEntry>({
@@ -107,16 +108,24 @@ function sortedEntries(): TaskTabEntry[] {
   );
 }
 
-function incompleteGroup(definition: CockpitTaskTabDefinition): CockpitTaskTabGroup | null {
-  if (definition.targetKind !== 'artifact') return null;
+function buildGroup(
+  definition: CockpitTaskTabDefinition,
+  tabs: CockpitTaskTab[],
+  flags: { truncated?: boolean; incomplete?: boolean } = {},
+): CockpitTaskTabGroup {
   return {
     id: definition.id,
     ...(definition.groupLabel !== undefined ? { label: definition.groupLabel } : {}),
     ...(definition.icon !== undefined ? { icon: definition.icon } : {}),
-    targetKind: 'artifact',
-    incomplete: true,
-    tabs: [],
+    ...(definition.targetKind !== undefined ? { targetKind: definition.targetKind } : {}),
+    ...(flags.truncated ? { truncated: true } : {}),
+    ...(flags.incomplete ? { incomplete: true } : {}),
+    tabs,
   };
+}
+
+function incompleteGroup(definition: CockpitTaskTabDefinition): CockpitTaskTabGroup | null {
+  return definition.targetKind === 'artifact' ? buildGroup(definition, [], { incomplete: true }) : null;
 }
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, id: string): Promise<T> {
@@ -210,14 +219,7 @@ async function evaluateTaskTabProvider(
     return incompleteGroup(definition);
   }
   if (parsed.tabs.length === 0 && definition.targetKind !== 'artifact') return null;
-  return {
-    id: definition.id,
-    ...(definition.groupLabel !== undefined ? { label: definition.groupLabel } : {}),
-    ...(definition.icon !== undefined ? { icon: definition.icon } : {}),
-    ...(definition.targetKind !== undefined ? { targetKind: definition.targetKind } : {}),
-    ...(parsed.truncated ? { truncated: true } : {}),
-    tabs: parsed.tabs,
-  };
+  return buildGroup(definition, parsed.tabs, parsed.truncated ? { truncated: true } : undefined);
 }
 
 /**
@@ -236,7 +238,7 @@ export async function cockpitTaskTabGroups(
   if (!taskTabs.isSealed()) return [];
   const entries = sortedEntries();
   if (entries.length === 0) return [];
-  const summary = freezeSummary(run);
+  const summary = freezeTaskSummary(run);
   const outcomes = await Promise.allSettled(entries.map(async (entry) => {
     const state = checkEnabled(entry, env);
     if (state === 'disabled') return null;
