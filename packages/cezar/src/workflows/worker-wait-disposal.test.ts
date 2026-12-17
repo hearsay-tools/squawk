@@ -61,7 +61,7 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
   it('disposed turn bookkeeping leaves durable fields unchanged before applying title markers', async () => {
     const run = store.createRun({ title: 'disposed root', task: 'task', workflow: 'quick-task', steps: [] });
     const disposed = () => true;
-    const context = { createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/cezar'), semaphore, work, disposed };
+    const context = { createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/squawk'), semaphore, work, disposed };
     const host = unused<ConstructorParameters<typeof TurnBookkeeper>[1]>('TurnBookkeeperHost', { isDisposedDelegatedRun: disposed });
     const bookkeeper = new TurnBookkeeper(context, host, new RunMemory());
     const snapshot = structuredClone(store.getRun(run.id));

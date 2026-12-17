@@ -15,7 +15,7 @@ describe('supervised task question recovery (hearsay-tools/squawk#4779)', { time
     const f = await askedPair();
     f.close();
     const events = eventCheckpoint();
-    const disk = readPersistedRuns(join(root, '.ai/cezar')) as Array<{ id: string; status: string }>;
+    const disk = readPersistedRuns(join(root, '.ai/squawk')) as Array<{ id: string; status: string }>;
     for (const run of disk) if (run.id === f.p.id) run.status = 'cancelled';
     await restart(false, disk, events);
     await until(() => closedAs(f.w.id).length === 1 && store.getRun(f.w.id)?.status === 'cancelled' && !manager.isActive(f.w.id));
@@ -28,7 +28,7 @@ describe('supervised task question recovery (hearsay-tools/squawk#4779)', { time
     const f = await askedPair();
     f.close();
     const events = eventCheckpoint();
-    const disk = readPersistedRuns(join(root, '.ai/cezar')) as Array<{ id: string; status: string }>;
+    const disk = readPersistedRuns(join(root, '.ai/squawk')) as Array<{ id: string; status: string }>;
     for (const run of disk) if (run.id === f.p.id) run.status = 'failed';
     await restart(false, disk, events);
     await until(() => closedAs(f.w.id).length === 1);
@@ -54,7 +54,7 @@ describe('supervised task question recovery (hearsay-tools/squawk#4779)', { time
     f.close();
     queueAcceptedAnswer(f, 'mock:agent-echo Use the parser');
     const events = eventCheckpoint();
-    const disk = readPersistedRuns(join(root, '.ai/cezar')) as Array<{ id: string; status: string }>;
+    const disk = readPersistedRuns(join(root, '.ai/squawk')) as Array<{ id: string; status: string }>;
     for (const run of disk) if (run.id === f.p.id) run.status = 'cancelled';
     await restart(false, disk, events);
     await until(() => closedAs(f.w.id).length === 1 && store.getRun(f.w.id)?.status === 'cancelled' && !manager.isActive(f.w.id));

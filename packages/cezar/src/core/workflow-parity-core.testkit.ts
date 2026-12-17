@@ -76,7 +76,7 @@ export async function driveRun(
     semaphore?: WorkspaceSemaphore;
     workflowDef?: WorkflowDef;
     /** Called with the fresh store and manager before the run starts (to observe either), and
-     *  the repo root, so a row can write the project's `.ai/cezar/config.json` (#917). */
+     *  the repo root, so a row can write the project's `.ai/squawk/config.json` (#917). */
     beforeStart?: (context: { store: RunStore; manager: RunManager; repoRoot: string }) => void;
     /** Restore a test-controlled clock before teardown measures its real cleanup bounds. */
     beforeCleanup?: () => void;
@@ -125,7 +125,7 @@ export async function driveRun(
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await execFileAsync('git', ['add', '-A'], { cwd: repoRoot });
     await execFileAsync('git', [...GIT_IDENTITY, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot, optionalSemaphore(semaphore));
     beforeStart?.({ store, manager, repoRoot });
     const started = manager.startRun(runOptions.workflowDef ?? SINGLE_STEP, {
@@ -173,7 +173,7 @@ export async function driveRun(
 function readRunEvents(repoRoot: string, runId: string): Record<string, unknown>[] {
   let raw: string;
   try {
-    raw = readFileSync(join(repoRoot, '.ai/cezar/runs', `${runId}.ndjson`), 'utf8');
+    raw = readFileSync(join(repoRoot, '.ai/squawk/runs', `${runId}.ndjson`), 'utf8');
   } catch {
     return [];
   }

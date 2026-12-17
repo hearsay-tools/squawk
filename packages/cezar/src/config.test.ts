@@ -28,7 +28,7 @@ describe('loadConfig systemPrompt', () => {
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-config-'));
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
   });
 
   afterEach(() => {
@@ -36,7 +36,7 @@ describe('loadConfig systemPrompt', () => {
   });
 
   const write = (value: unknown) =>
-    writeFileSync(join(repoRoot, '.ai/cezar', 'config.json'), JSON.stringify(value), 'utf8');
+    writeFileSync(join(repoRoot, '.ai/squawk', 'config.json'), JSON.stringify(value), 'utf8');
 
   it('is undefined when no config file exists (zero-config default)', async () => {
     const config = await loadConfig(repoRoot, testHome());
@@ -60,7 +60,7 @@ describe('loadConfig systemPrompt', () => {
     expect(config).not.toHaveProperty('skillsRepos');
     expect(config.maxParallel).toBe(5);
     expect(config.reviewGate).toBe(true);
-    expect(JSON.parse(readFileSync(join(repoRoot, '.ai/cezar/config.json'), 'utf8'))).toHaveProperty('skillsRepos');
+    expect(JSON.parse(readFileSync(join(repoRoot, '.ai/squawk/config.json'), 'utf8'))).toHaveProperty('skillsRepos');
   });
 
   it('roundtrips a configured prompt, trimmed', async () => {
@@ -91,7 +91,7 @@ describe('loadConfig systemPrompt', () => {
   });
 
   it('malformed JSON degrades to the full default (never throws)', async () => {
-    writeFileSync(join(repoRoot, '.ai/cezar', 'config.json'), '{not json', 'utf8');
+    writeFileSync(join(repoRoot, '.ai/squawk', 'config.json'), '{not json', 'utf8');
     const config = await loadConfig(repoRoot, testHome());
     expect(config.systemPrompt).toBeUndefined();
     expect(config.maxParallel).toBe(2);
@@ -136,7 +136,7 @@ describe('loadConfig systemPrompt', () => {
 
   it('keeps an unregistered defaultRunner and model key on disk across an unrelated settings write', async () => {
     write({ defaultRunner: 'ghost', defaultModels: { claude: 'opus', ghost: 'gpt-x' } });
-    const dataDir = join(repoRoot, '.ai/cezar');
+    const dataDir = join(repoRoot, '.ai/squawk');
     expect(await writeMergedConfig(dataDir, { maxParallel: 4 })).toBeUndefined();
     expect(await writeMergedConfig(dataDir, { defaultModels: { codex: 'o3' } })).toBeUndefined();
     const raw = JSON.parse(readFileSync(join(dataDir, 'config.json'), 'utf8')) as Record<string, unknown>;
@@ -197,7 +197,7 @@ describe('resolveWorktreeRetention', () => {
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-retention-'));
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
     // Pinned so the suite never reads (or writes) the developer's real ~/.cezar.
     cezHome = mkdtempSync(join(tmpdir(), 'cez-home-'));
     useTestHome(cezHome ? Home.sandbox(cezHome) : undefined);
@@ -211,7 +211,7 @@ describe('resolveWorktreeRetention', () => {
   });
 
   const writeRepo = (value: unknown) =>
-    writeFileSync(join(repoRoot, '.ai/cezar', 'config.json'), JSON.stringify(value), 'utf8');
+    writeFileSync(join(repoRoot, '.ai/squawk', 'config.json'), JSON.stringify(value), 'utf8');
   const writeWorkspace = (value: unknown) =>
     Home.seedBytes(Home.sandbox(cezHome), Home.sandbox(cezHome).workspaceConfig, Buffer.from(JSON.stringify(value)));
 
@@ -221,7 +221,7 @@ describe('resolveWorktreeRetention', () => {
   });
 
   it('inherits it when the repo has no config file at all', async () => {
-    rmSync(join(repoRoot, '.ai/cezar'), { recursive: true, force: true });
+    rmSync(join(repoRoot, '.ai/squawk'), { recursive: true, force: true });
     writeWorkspace({ resources: { worktreeRetentionDefault: 7 } });
     expect(await resolveWorktreeRetention(repoRoot, testHome())).toBe(7);
   });
@@ -271,7 +271,7 @@ describe('resolveWorktreeRetention', () => {
   });
 
   it('treats a malformed repo config as unset', async () => {
-    writeFileSync(join(repoRoot, '.ai/cezar', 'config.json'), '{ nope', 'utf8');
+    writeFileSync(join(repoRoot, '.ai/squawk', 'config.json'), '{ nope', 'utf8');
     writeWorkspace({ resources: { worktreeRetentionDefault: 8 } });
     expect(await resolveWorktreeRetention(repoRoot, testHome())).toBe(8);
   });
@@ -294,7 +294,7 @@ describe('loadConfig machine-wide agent defaults', () => {
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-machine-defaults-'));
     cezHome = mkdtempSync(join(tmpdir(), 'cez-machine-home-'));
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
     useTestHome(cezHome ? Home.sandbox(cezHome) : undefined);
   });
 
@@ -305,7 +305,7 @@ describe('loadConfig machine-wide agent defaults', () => {
   });
 
   const writeRepo = (value: unknown) =>
-    writeFileSync(join(repoRoot, '.ai/cezar', 'config.json'), JSON.stringify(value), 'utf8');
+    writeFileSync(join(repoRoot, '.ai/squawk', 'config.json'), JSON.stringify(value), 'utf8');
   const writeMachine = (agentDefaults: unknown) =>
     Home.seedBytes(Home.sandbox(cezHome), Home.sandbox(cezHome).workspaceConfig, Buffer.from(JSON.stringify({ agentDefaults })));
 
@@ -380,7 +380,7 @@ describe('loadConfig worktreeSetup', () => {
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-config-setup-'));
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
   });
 
   afterEach(() => {
@@ -389,7 +389,7 @@ describe('loadConfig worktreeSetup', () => {
 
   it('an invalid worktreeSetup keeps every other key', async () => {
     writeFileSync(
-      join(repoRoot, '.ai/cezar', 'config.json'),
+      join(repoRoot, '.ai/squawk', 'config.json'),
       JSON.stringify({ systemPrompt: 'keep me', worktreeSetup: { commands: 'npm ci' } }),
       'utf8',
     );

@@ -790,11 +790,8 @@ async function pruneOrphansLocked(repoRoot: string, validIds: ReadonlySet<string
   try {
     entries = await readdir(join(projectPaths(repoRoot).write, 'worktrees'), { withFileTypes: true });
   } catch {
-    entries = []; // Fallback paths still need the read-only cleanup count.
+    return [];
   }
-  const fallbackEntries = await readdir(join(projectPaths(repoRoot).reads[1]!, 'worktrees'), { withFileTypes: true }).catch(() => []);
-  const skipped = fallbackEntries.filter(entry => entry.isDirectory() && !validIds.has(entry.name)).length;
-  if (skipped) console.info(`[hsq] Orphan cleanup skipped ${skipped} read-only fallback worktree(s) under ${projectPaths(repoRoot).reads[1]}.`);
   // A missing run record alone never permits a delete (hearsay-tools/cezarion#2272): the store may
   // simply have been reset. A directory goes only on the reclaim rule (clean, HEAD kept by a ref),
   // and its branch goes only when another ref holds its tip, as the branch sweep's `empty` rule

@@ -32,7 +32,7 @@ describe('GET /runs/:id/handoff', () => {
     repoRoot = mkdtempSync(join(realpathSync(tmpdir()), 'cez-handoff-repo-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
     clearProjectProbeCache();
-    dataDir = join(repoRoot, '.ai/cezar');
+    dataDir = join(repoRoot, '.ai/squawk');
     store = RunStore.open(dataDir);
     projectId = (await registerProject(repoRoot, undefined, testHome())).id;
   });

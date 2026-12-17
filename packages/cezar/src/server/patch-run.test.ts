@@ -24,7 +24,7 @@ describe('PATCH /api/v1/runs/:id', () => {
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-patch-'));
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     app = createApp({ home: testHome(),
       repoRoot,
       store,
@@ -104,7 +104,7 @@ describe('PATCH /api/v1/runs/:id', () => {
     const res = await patch(run.id, { allowWorkers: false, allowMessaging: false });
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ allowWorkers: false, allowMessaging: false });
-    const reopened = RunStore.open(join(repoRoot, '.ai/cezar'));
+    const reopened = RunStore.open(join(repoRoot, '.ai/squawk'));
     expect(reopened.getRun(run.id)).toMatchObject({ allowWorkers: false, allowMessaging: false });
     reopened.persistence.flush();
     expect(await (await patch(run.id, { allowWorkers: true })).json()).toMatchObject({ allowWorkers: true, allowMessaging: false });

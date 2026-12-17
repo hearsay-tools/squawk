@@ -1,4 +1,4 @@
-import { dataReadDirs, pathPresent } from './project-paths.ts';
+import { projectDataDirectory, projectNeedsMigration, projectDestinationAvailable, pathPresent } from './project-paths.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
@@ -32,16 +32,19 @@ export const MIGRATION_JOURNAL_FILE = 'squawk-migration.json';
 
 /** A project's fence and journal paths; none for a data directory that is not `<root>/.ai/{cezar,squawk}`. */
 export function migrationFencePaths(dataDir: string): { lock: string; journal: string } | undefined {
-  const directories = dataReadDirs(resolve(dataDir));
-  if (directories.length < 2) return undefined;
-  const parent = dirname(directories[0]!);
+  const directory = resolve(dataDir);
+  if (!projectDataDirectory(directory)) return undefined;
+  const parent = dirname(directory);
   return { lock: join(parent, MIGRATION_FENCE_FILE), journal: join(parent, MIGRATION_JOURNAL_FILE) };
 }
 
 export class ProjectMigrationFencedError extends Error {
-  constructor(readonly reason: 'migrating' | 'journal' | 'unreadable', readonly path: string, owner?: Owner) {
+  constructor(readonly reason: 'migrating' | 'journal' | 'unreadable' | 'unmigrated' | 'unsafe', readonly path: string, owner?: Owner) {
     const project = dirname(dirname(path));
-    super(reason === 'journal'
+    super(reason === 'unmigrated'
+      ? `Project ${project} still uses ${path}. Stop all cockpits and tasks. From the project root run offline: npx --package=@hearsay-tools/squawk@0.19.0 hsq migrate-project. Move tracked files as instructed, then retry.`
+      : reason === 'unsafe' ? `${path} exists and is not a directory. Refusing to open ${project}.`
+      : reason === 'journal'
       ? `An unfinished project migration (${path}) blocks ${project}. Finish it with the binary that migrated the project`
       : reason === 'unreadable'
         ? `Cannot read the project migration lock ${path}; a migration of another binary may hold ${project}. Remove the file only if no migration runs for this project`
@@ -68,7 +71,17 @@ export function projectAdmissionRefusal(dataDir: string): ProjectMigrationFenced
       return new ProjectMigrationFencedError('migrating', paths.lock, owner);
     }
   }
-  return pathPresent(paths.journal) ? new ProjectMigrationFencedError('journal', paths.journal) : undefined;
+  if (pathPresent(paths.journal)) return new ProjectMigrationFencedError('journal', paths.journal);
+  return projectLayoutRefusal(dirname(paths.journal));
+}
+
+function projectLayoutRefusal(parent: string): ProjectMigrationFencedError | undefined {
+  const legacy = join(parent, 'cezar');
+  if (projectNeedsMigration(dirname(parent))) return new ProjectMigrationFencedError('unmigrated', legacy);
+  for (const path of [parent, join(parent, 'squawk')]) {
+    if (!projectDestinationAvailable(path)) return new ProjectMigrationFencedError('unsafe', path);
+  }
+  return undefined;
 }
 
 export function assertProjectAdmitted(dataDir: string): void {

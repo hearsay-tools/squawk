@@ -135,7 +135,7 @@ async function startHttpCockpit(): Promise<HttpCockpit> {
   const entryA = await registerProject(repoA, 'local', home);
   const entryB = await registerProject(repoB, 'local', home);
 
-  let storeA = RunStore.open(join(repoA, '.ai/cezar'));
+  let storeA = RunStore.open(join(repoA, '.ai/squawk'));
   let managerA = createFakeRunManager(storeA, repoA, {
     createRunner,
     home,
@@ -180,7 +180,7 @@ async function startHttpCockpit(): Promise<HttpCockpit> {
     async restart() {
       const samePort = boundPort;
       await stopListener();
-      storeA = RunStore.open(join(repoA, '.ai/cezar'));
+      storeA = RunStore.open(join(repoA, '.ai/squawk'));
       managerA = createFakeRunManager(storeA, repoA, {
         createRunner,
         home,

@@ -41,7 +41,7 @@ export function useWorkerDestroyFixture(): void {
     execFileSync('git', ['config', 'gc.auto', '0'], { cwd: root });
     execFileSync('git', ['config', 'maintenance.auto', 'false'], { cwd: root });
     execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@local', 'commit', '--allow-empty', '-qm', 'base'], { cwd: root });
-    store = RunStore.open(join(root, '.ai/cezar'), { keepLive: true });
+    store = RunStore.open(join(root, '.ai/squawk'), { keepLive: true });
     manager = createFixtureManager(store, root, { home: testHome(), semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 1 } }) });
 
     parent = store.createRun({ title: 'parent', task: 'parent', workflow: 'quick-task', steps: [] });

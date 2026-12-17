@@ -54,7 +54,7 @@ describe('task webhook API', () => {
     useTestHome(home ? Home.sandbox(home) : undefined);
     process.env.HSQ_DRY_RUN = '1';
     clearProjectProbeCache();
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     projectId = (await registerProject(repoRoot, undefined, testHome())).id;
     started = [];
     posted = [];

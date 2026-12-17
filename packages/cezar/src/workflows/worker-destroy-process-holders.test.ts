@@ -103,7 +103,7 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
 
     it.each(['worktree', 'scratch'] as const)("a process outside the worker's scope whose cwd is in the %s blocks nothing and is never signalled", async location => {
       const { w, service, detach } = await settled();
-      const cwd = location === 'worktree' ? workspace(w).path : agentTmpDir(join(root, '.ai/cezar'), w.id);
+      const cwd = location === 'worktree' ? workspace(w).path : agentTmpDir(join(root, '.ai/squawk'), w.id);
       mkdirSync(cwd, { recursive: true });
       const outsider = spawn(process.execPath, ['-e', "console.log('ready'); setInterval(()=>{},1000)"], { cwd, stdio: ['ignore', 'pipe', 'ignore'] });
       const exited = new Promise(resolve => outsider.once('exit', resolve));
@@ -124,7 +124,7 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
   // group, and leaves one member working in the worktree.
   describe('agent session process groups (hearsay-tools/cezarion#890)', () => {
     type Entry = { pid: number; startToken?: string; pgid?: number };
-    const recordPath = (id: string) => join(root, '.ai/cezar/runs', `${id}.processes.json`);
+    const recordPath = (id: string) => join(root, '.ai/squawk/runs', `${id}.processes.json`);
     const readRecord = (id: string) => JSON.parse(readFileSync(recordPath(id), 'utf8')) as { generation: string; controller: Entry; processes: Entry[] };
     const branchExists = (branch: string) => execFileSync('git', ['branch', '--list', branch], { cwd: root, encoding: 'utf8' }).includes(branch);
     /** A zombie has exited; only its reaper's wait remains. */
@@ -229,7 +229,7 @@ console.log(String(m.pid)); ${opts.leader === 'exit' ? "m.unref(); process.stdin
       // Only the leader dies: its member keeps the group, and the worktree, alive.
       const gone = new Promise(resolve => leader.once('exit', resolve)); process.kill(leader.pid!, 'SIGKILL'); await gone;
       expect(alive(member)).toBe(true);
-      store.close(); const reopened = RunStore.open(join(root, '.ai/cezar'), { keepLive: true }); const other = new RunManager(reopened, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
+      store.close(); const reopened = RunStore.open(join(root, '.ai/squawk'), { keepLive: true }); const other = new RunManager(reopened, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
       try {
         expect(await service(reopened, other).destroyForHuman('p', w.id)).toMatchObject({ state: 'complete', remaining: [] });
         expect(alive(member)).toBe(false);

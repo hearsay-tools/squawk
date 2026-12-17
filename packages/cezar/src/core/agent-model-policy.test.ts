@@ -26,15 +26,15 @@ describe('agentModelsLocked', () => {
     const repoRoot = mkdtempSync(join(tmpdir(), 'cez-model-policy-'));
     const home = mkdtempSync(join(tmpdir(), 'cez-model-policy-home-'));
     roots.push(repoRoot, home);
-    mkdirSync(join(repoRoot, '.ai', 'cezar'), { recursive: true });
+    mkdirSync(join(repoRoot, '.ai', 'squawk'), { recursive: true });
 
-    writeFileSync(join(repoRoot, '.ai', 'cezar', 'config.json'), '{"modelsLocked":true}\n');
+    writeFileSync(join(repoRoot, '.ai', 'squawk', 'config.json'), '{"modelsLocked":true}\n');
     expect(agentModelsLocked(repoRoot, { HSQ_HOME: home }, testHome({ HSQ_HOME: home }))).toBe(true);
 
-    writeFileSync(join(repoRoot, '.ai', 'cezar', 'config.json'), '{"modelsLocked":false}\n');
+    writeFileSync(join(repoRoot, '.ai', 'squawk', 'config.json'), '{"modelsLocked":false}\n');
     expect(agentModelsLocked(repoRoot, { HSQ_HOME: home }, testHome({ HSQ_HOME: home }))).toBe(false);
 
-    writeFileSync(join(repoRoot, '.ai', 'cezar', 'config.json'), '{broken');
+    writeFileSync(join(repoRoot, '.ai', 'squawk', 'config.json'), '{broken');
     expect(agentModelsLocked(repoRoot, { HSQ_HOME: home }, testHome({ HSQ_HOME: home }))).toBe(false);
   });
 

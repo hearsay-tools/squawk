@@ -58,7 +58,7 @@ describe('RunManager — task-scoped agent TMPDIR (#785)', () => {
   beforeEach(async () => {
     home = mkdtempSync(join(realpathSync(tmpdir()), 'cez-agent-tmpdir-home-'));
     repoRoot = mkdtempSync(join(realpathSync(tmpdir()), 'cez-agent-tmpdir-repo-'));
-    dataDir = join(repoRoot, '.ai/cezar');
+    dataDir = join(repoRoot, '.ai/squawk');
     useTestHome(home ? Home.sandbox(home) : undefined);
     store = RunStore.open(dataDir);
     manager = createFixtureManager(store, repoRoot);
@@ -378,7 +378,7 @@ describe('RunManager — deep checkout falls back to a socket-safe TMPDIR (#387)
     // Deep enough that the repo-local per-run path crosses the socket cap —
     // the shape Squawk's own nested task worktrees produce.
     repoRoot = join(realpathSync(tmpdir()), `cez-deep-tmp-${'r'.repeat(80)}`, 'repo');
-    dataDir = join(repoRoot, '.ai/cezar');
+    dataDir = join(repoRoot, '.ai/squawk');
     useTestHome(home ? Home.sandbox(home) : undefined);
     store = RunStore.open(dataDir);
     manager = createFixtureManager(store, repoRoot);

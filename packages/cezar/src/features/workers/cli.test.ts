@@ -349,7 +349,7 @@ describe('bundled worker CLI', { timeout: 20_000 }, () => {
     expect(json().code).toBe('invalid_input');
   });
   it('spawns a catalog workflow with --workflow and names the flag on an invalid value (#451)', async () => {
-    const dir = join(f.root, '.ai/cezar/workflows'); mkdirSync(dir, { recursive: true });
+    const dir = join(f.root, '.ai/squawk/workflows'); mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'review.yaml'), 'name: review\nsteps:\n  - id: inspect\n    prompt: "{{task}}"\n  - id: verify\n    command: "true"\n');
     expect(await runWorkerCommand(['spawn', '--baseline', 'parent-head', '--request-id', randomUUID(), '--workflow', 'review', 'work'], env)).toBe(0);
     expect(f.store.getRun(json().workerId)).toMatchObject({ workflow: 'review', steps: [{ id: 'inspect', kind: STEP_KIND.agent }, { id: 'verify', kind: STEP_KIND.check }] });

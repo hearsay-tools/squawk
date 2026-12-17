@@ -144,7 +144,7 @@ describe('second task file kind through the unchanged core store', () => {
 
   it('removes both the artifact folder and the second kind folder via the one removal cleanup', async () => {
     const root = scratchRoot();
-    const dataDir = join(root, '.ai/cezar');
+    const dataDir = join(root, '.ai/squawk');
     const store = RunStore.open(dataDir);
     const run = store.createRun({ title: 'cleanup', task: 'cleanup', workflow: 'quick-task', steps: [] });
 

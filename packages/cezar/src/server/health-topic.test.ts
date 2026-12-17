@@ -61,7 +61,7 @@ describe('health topic + cache (live-server path)', () => {
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-health-topic-'));
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     // Keeps the CLI/forge probes off the network so the payload is deterministic.
     process.env.HSQ_DRY_RUN = '1';
     // Health's `repoRoot` is trimmed in hosted mode, so an ambient HSQ_REMOTE on the dev box
@@ -91,11 +91,11 @@ describe('health topic + cache (live-server path)', () => {
     vi.restoreAllMocks();
   });
 
-  /** `defaultRunner` comes from `.ai/cezar/config.json`, so writing it is a cheap way to
+  /** `defaultRunner` comes from `.ai/squawk/config.json`, so writing it is a cheap way to
    *  change what a fresh snapshot would say without touching git or the CLI probes. */
   const setRunner = (runner: string): void => {
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
-    writeFileSync(join(repoRoot, '.ai/cezar/config.json'), JSON.stringify({ defaultRunner: runner }));
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
+    writeFileSync(join(repoRoot, '.ai/squawk/config.json'), JSON.stringify({ defaultRunner: runner }));
   };
 
   const build = (over: Partial<ServerDeps> = {}) => {

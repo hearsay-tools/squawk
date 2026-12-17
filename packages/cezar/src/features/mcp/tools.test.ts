@@ -65,7 +65,7 @@ async function startRegisteredCockpit(createManager: RunManagerFactory = createF
   const home = testHome();
   const repoRoot = mkdtempSync(join(tmpdir(), 'hsq-mcp-tools-'));
   const entry = await registerProject(repoRoot, 'local', home);
-  const store = RunStore.open(join(repoRoot, '.ai/cezar'));
+  const store = RunStore.open(join(repoRoot, '.ai/squawk'));
   const manager = createManager(store, repoRoot, {
     createRunner,
     home,
@@ -207,7 +207,7 @@ describe('orchestrator MCP tools (hearsay-tools/squawk#4401)', () => {
     expect(retry.isError).toBe(false);
     expect(retry.data).toMatchObject({ id, project, created: false, requestId });
 
-    const hPath = handoffPath(join(harness.repoRoot, '.ai/cezar'), id);
+    const hPath = handoffPath(join(harness.repoRoot, '.ai/squawk'), id);
     mkdirSync(dirname(hPath), { recursive: true });
     writeFileSync(hPath, `# Handoff\n${'A'.repeat(200)}`);
     const statusRes = await call('task_status', { project, id, includeHandoff: true, maxChars: 50 });
@@ -317,7 +317,7 @@ describe('orchestrator MCP tools (hearsay-tools/squawk#4401)', () => {
     writeFileSync(join(wt.path, 'feature.txt'), 'mcp result line\n'.repeat(15));
     execFileSync('git', ['-C', wt.path, 'add', 'feature.txt']);
     execFileSync('git', ['-C', wt.path, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'work']);
-    const dataDir = join(harness.repoRoot, '.ai/cezar');
+    const dataDir = join(harness.repoRoot, '.ai/squawk');
     const notePath = join(harness.repoRoot, 'summary.txt');
     writeFileSync(notePath, 'artifact text\n');
     await publishArtifact(artifactDirectory(dataDir, run.id), run.id, notePath);

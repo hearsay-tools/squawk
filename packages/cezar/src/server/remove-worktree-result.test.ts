@@ -26,7 +26,7 @@ describe('POST /runs/:id/remove-worktree result capture (E2 S2)', { timeout: 30_
 
   beforeEach(async () => {
     ({ repoRoot, cezHome } = await worktreesRepo());
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     app = createApp({ home: testHome(), repoRoot, store, manager: claimsManager(store), version: '0.0.0-test' });
   });
 
@@ -118,7 +118,7 @@ describe('POST /runs/:id/remove-worktree result capture (E2 S2)', { timeout: 30_
   });
 
   it('returns 409 for an unreadable runs.db row', async () => {
-    const dataDir = join(repoRoot, '.ai/cezar');
+    const dataDir = join(repoRoot, '.ai/squawk');
     const rec = store.createRun({ title: 'corrupt', workflow: 'quick-task', task: 'edit', steps: [] });
     setRunStatus(store, rec.id, RUN_STATUS.done);
     store.close();

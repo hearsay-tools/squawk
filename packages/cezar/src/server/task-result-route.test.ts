@@ -2,7 +2,7 @@
 import '../built-in-run-slots.testkit.ts';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,7 +17,6 @@ import { RUNS_DB_FILE, RunDatabase } from '../runs/run-database.ts';
 import { overwriteRunColumns, setRunStatus } from '../runs/run-store.testkit.ts';
 import { reclaimWorktree } from '../runs/retention.ts';
 import { RunStore } from '../runs/store.ts';
-import { captureTaskResultBeforeRemoval } from '../runs/task-result-preparation.ts';
 import { artifactDirectory, publishArtifact } from '../task-files/artifact-kind.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 import { createApp } from './server.ts';
@@ -43,7 +42,7 @@ describe('GET /runs/:id/result (E2 S3)', { timeout: 30_000 }, () => {
 
   beforeEach(async () => {
     ({ repoRoot, cezHome } = await worktreesRepo());
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = claimsManager(store);
     app = createApp({ home: testHome(), repoRoot, store, manager, version: '0.0.0-test' });
   });
@@ -61,7 +60,7 @@ describe('GET /runs/:id/result (E2 S3)', { timeout: 30_000 }, () => {
     execFileSync('git', ['add', 'live.txt'], { cwd: wt.path });
     execFileSync('git', [...GIT_ID, 'commit', '-q', '-m', 'live work'], { cwd: wt.path });
     const headSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: wt.path, encoding: 'utf8' }).trim();
-    const dataDir = join(repoRoot, '.ai/cezar');
+    const dataDir = join(repoRoot, '.ai/squawk');
     const sourceReport = join(repoRoot, 'report.txt');
     writeFileSync(sourceReport, 'artifact body\n');
     await publishArtifact(artifactDirectory(dataDir, rec.id), rec.id, sourceReport);
@@ -188,7 +187,7 @@ describe('GET /runs/:id/result (E2 S3)', { timeout: 30_000 }, () => {
     expect(missing.status).toBe(404);
     expect(await missing.json()).toEqual({ error: 'not found' });
 
-    const dataDir = join(repoRoot, '.ai/cezar');
+    const dataDir = join(repoRoot, '.ai/squawk');
     const corrupt = store.createRun({ title: 'corrupt', workflow: 'quick-task', task: 'x', steps: [] });
     setRunStatus(store, corrupt.id, RUN_STATUS.done);
     store.close();
@@ -224,57 +223,8 @@ describe('GET /runs/:id/result (E2 S3)', { timeout: 30_000 }, () => {
     }
   });
 
-  it('reads a fallback run with zero writes to primary or fallback stores', async () => {
-    const primary = join(repoRoot, '.ai/cezar');
-    const fallback = join(repoRoot, '.ai/squawk');
-    store.close();
-    rmSync(primary, { recursive: true, force: true });
-
-    const fbStore = RunStore.open(fallback);
-    const rec = fbStore.createRun({ title: 'fallback run', workflow: 'quick-task', task: 'fb', steps: [] });
-    const wt = await createWorktree(repoRoot, rec.id, 'main');
-    writeFileSync(join(wt.path, 'fb.txt'), 'fallback diff line\n');
-    execFileSync('git', ['add', 'fb.txt'], { cwd: wt.path });
-    execFileSync('git', [...GIT_ID, 'commit', '-q', '-m', 'fb work'], { cwd: wt.path });
-    fbStore.eventLog.appendEvent(rec.id, { type: 'text', text: 'Fallback summary.' });
-    setRunStatus(fbStore, rec.id, RUN_STATUS.done, {
-      finishedAt: '2026-12-01T10:00:00.000Z',
-      worktreePath: wt.path,
-      branch: wt.branch,
-      baseBranch: 'main',
-    });
-    await captureTaskResultBeforeRemoval(repoRoot, fbStore, fbStore.getRun(rec.id)!);
-    rmSync(wt.path, { recursive: true, force: true });
-    fbStore.persistence.flush();
-    fbStore.close();
-
-    mkdirSync(primary, { recursive: true });
-    const fallbackDbBefore = readFileSync(join(fallback, RUNS_DB_FILE));
-
-    store = RunStore.open(primary);
-    manager = claimsManager(store);
-    app = createApp({ home: testHome(), repoRoot, store, manager, version: '0.0.0-test' });
-    expect(store.claims.runOwnership(rec.id)).toBe('fallback');
-
-    const res = await apiRequest(app, `/api/v1/runs/${rec.id}/result?includeDiff=1`);
-    expect(res.status).toBe(200);
-    const body = taskResultSchema.parse(await res.json());
-    expect(body).toMatchObject({
-      taskId: rec.id,
-      source: 'stored',
-      summary: { state: 'available', text: 'Fallback summary.' },
-      diff: { state: 'available', patch: expect.stringContaining('+fallback diff line') },
-    });
-    assertNoHostPaths(body);
-
-    // Zero writes: primary DB was never created, fallback DB is byte-identical, ownership stayed fallback.
-    expect(existsSync(join(primary, RUNS_DB_FILE))).toBe(false);
-    expect(readFileSync(join(fallback, RUNS_DB_FILE))).toEqual(fallbackDbBefore);
-    expect(store.claims.runOwnership(rec.id)).toBe('fallback');
-  });
-
   it('reads a foreign-owned run without taking run_claims or MaintenanceClaims', async () => {
-    const dataDir = join(repoRoot, '.ai/cezar');
+    const dataDir = join(repoRoot, '.ai/squawk');
     const rec = store.createRun({ title: 'foreign run', workflow: 'quick-task', task: 'work', steps: [] });
     setRunStatus(store, rec.id, RUN_STATUS.done);
     store.persistence.flush();
@@ -339,7 +289,7 @@ describe('GET /runs/:id/result (E2 S3)', { timeout: 30_000 }, () => {
           ownerRunId: workerId,
           resourceId: randomUUID(),
           kind: 'owned-isolated',
-          path: join(repoRoot, '.ai/cezar/worktrees', workerId),
+          path: join(repoRoot, '.ai/squawk/worktrees', workerId),
           branch: `cez/${workerId.slice(0, 8)}`,
           baselineSha,
         },

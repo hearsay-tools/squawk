@@ -56,7 +56,7 @@ describe.runIf(process.platform === 'linux' && process.getuid?.() !== 0)('R43 or
     expect(await manager.awaitRunTermination(run.id, 15_000)).toBe(true);
     await Promise.all(executions.splice(0)); await Promise.all(bookkeeping.splice(0));
     manager.dispose(); store.persistence.flush(); reopenRuntime();
-    const dataDir = join(root, '.ai/cezar');
+    const dataDir = join(root, '.ai/squawk');
     writeFileSync(join(dataDir, 'runs', `${run.id}.execution.json`), JSON.stringify(proof));
     writeFileSync(join(dataDir, 'runs', `${run.id}.processes.json`), JSON.stringify({
       ...processes, controller: { pid: 2147483001, startToken: '100' },

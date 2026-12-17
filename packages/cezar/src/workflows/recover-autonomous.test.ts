@@ -40,14 +40,14 @@ describe('recover() and the autonomous flag (#489)', () => {
 
   beforeEach(async () => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-recover-auto-'));
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
     await run('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
     await run('git', ['config', 'gc.auto', '0'], { cwd: repoRoot });
     await run('git', ['config', 'maintenance.auto', 'false'], { cwd: repoRoot });
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await run('git', ['add', '-A'], { cwd: repoRoot });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
   });
 
   const frozen = () => new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 } });
@@ -111,7 +111,7 @@ describe('recover() and the autonomous flag (#489)', () => {
       manager.dispose();
       store.close();
     }
-    store = RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true });
+    store = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true });
     const semaphore = frozen();
     const recovered = createFixtureManager(store, repoRoot, { home: testHome(), semaphore });
     try {
@@ -137,7 +137,7 @@ describe('recover() and the autonomous flag (#489)', () => {
       }), expect.any(Function), expect.any(Object));
       expect(store.getRun(id)?.steps.at(-1)?.id).toBe('continue-1');
       store.persistence.flush();
-      expect(RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true }).getRun(id)?.autonomous)
+      expect(RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true }).getRun(id)?.autonomous)
         .toBe(autonomous);
     } finally {
       recovered.dispose();

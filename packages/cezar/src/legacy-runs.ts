@@ -40,14 +40,13 @@ const cache = new Map<string, ReadonlySet<string>>();
 /**
  * `legacy-runs.json` exists but cannot be read or validated. Which tasks keep their items in
  * `.ai/cezar/` is then unknown: a reader that guessed `.ai/squawk/` could miss a kept task's
- * history and write a second copy beside it, so every per-run path refuses until the project's
- * next move rewrites the file from the run store.
+ * history and write a second copy beside it, so every per-run path refuses until the file is restored.
  */
 export class LegacyRunsUnreadableError extends Error {
   readonly file: string;
   constructor(file: string, cause: unknown) {
     super(`Cannot read ${file}: ${cause instanceof Error ? cause.message : String(cause)}. `
-      + 'It names the tasks whose files stayed in .ai/cezar/; the next cockpit start or migrate-project rewrites it', { cause });
+      + 'It names the tasks whose files stayed in .ai/cezar/; restore the file before resuming tasks', { cause });
     this.file = file;
   }
 }

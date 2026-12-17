@@ -71,7 +71,7 @@ describe('watchProviderRuntimeAuthFailures', () => {
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'cez-provider-auth-runtime-'));
-    store = RunStore.open(join(root, '.ai/cezar'));
+    store = RunStore.open(join(root, '.ai/squawk'));
     delete process.env.HSQ_DRY_RUN;
     const runCommand = vi.fn<RunProviderCommand>(async (executable) => ({
       stdout: CONNECTED_OUTPUT[providerForExecutable(executable)]!,

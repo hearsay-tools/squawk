@@ -104,7 +104,7 @@ export function setupMonitoringFixture() {
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await run('git', ['add', '-A'], { cwd: repoRoot });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     semaphore = new WorkspaceSemaphore({ home: testHome() });
     manager = createFixtureManager(store, repoRoot, { home: testHome(), semaphore });
     currentId = undefined;
@@ -146,7 +146,7 @@ export function setupMonitoringFixture() {
     r?.waits?.find((wait): wait is TimerWaitEntry => wait.kind === 'timer' && wait.phase === 'open');
 
   const persistedRun = (id: string): RunRecord => {
-    const records = readPersistedRuns(join(repoRoot, '.ai/cezar')) as RunRecord[];
+    const records = readPersistedRuns(join(repoRoot, '.ai/squawk')) as RunRecord[];
     const record = records.find((candidate) => candidate.id === id);
     if (!record) throw new Error(`persisted run ${id} missing`);
     return record;

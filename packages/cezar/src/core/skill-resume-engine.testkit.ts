@@ -271,9 +271,9 @@ async function withSkillResumeRun(
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await execFileAsync('git', ['add', '-A'], { cwd: repoRoot });
     await execFileAsync('git', [...GIT_IDENTITY, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    mkdirSync(join(repoRoot, '.ai/cezar/skills', SKILL_NAME), { recursive: true });
-    writeFileSync(join(repoRoot, '.ai/cezar/skills', SKILL_NAME, 'SKILL.md'), skillMarkdown());
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    mkdirSync(join(repoRoot, '.ai/squawk/skills', SKILL_NAME), { recursive: true });
+    writeFileSync(join(repoRoot, '.ai/squawk/skills', SKILL_NAME, 'SKILL.md'), skillMarkdown());
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot, { skillCatalog: fixedSkillCatalog([{ id: SKILL_NAME, name: SKILL_NAME, path: join(repoRoot, 'SKILL.md'), scope: 'repo' }]) });
     releaseIdle = observeIdle(manager, store);
     const started = manager.startRun(plannedWorkflow(skillTaskSteps(SKILL_NAME)), {
@@ -290,7 +290,7 @@ async function withSkillResumeRun(
     const mark = () => markWire(argsFile, stdinFile);
     const restart = async () => {
       store!.persistence.flush();
-      const dataDir = join(repoRoot, '.ai/cezar');
+      const dataDir = join(repoRoot, '.ai/squawk');
       const checkpoint = readPersistedRuns(dataDir);
       await drainFixtureManagers(repoRoot);
       store!.close();

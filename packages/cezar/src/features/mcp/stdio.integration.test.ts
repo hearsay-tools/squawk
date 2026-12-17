@@ -56,7 +56,7 @@ async function startIntegrationCockpit(): Promise<IntegrationCockpit> {
   const home = testHome();
   const repoRoot = mkdtempSync(join(tmpdir(), 'hsq-mcp-stdio-'));
   const entry = await registerProject(repoRoot, 'local', home);
-  const store = RunStore.open(join(repoRoot, '.ai/cezar'));
+  const store = RunStore.open(join(repoRoot, '.ai/squawk'));
   const manager = createFakeRunManager(store, repoRoot, {
     createRunner,
     home,

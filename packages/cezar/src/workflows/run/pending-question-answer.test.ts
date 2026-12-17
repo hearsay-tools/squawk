@@ -40,7 +40,7 @@ let dir: string;
 let store: RunStore;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'cez-stale-answer-'));
-  store = openTestRunStore(join(dir, '.ai/cezar'));
+  store = openTestRunStore(join(dir, '.ai/squawk'));
 });
 afterEach(() => { store.close(); rmSync(dir, { recursive: true, force: true }); });
 

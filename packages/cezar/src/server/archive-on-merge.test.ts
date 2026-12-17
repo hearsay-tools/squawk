@@ -15,7 +15,7 @@ const dirs: string[] = [], stores: RunStore[] = [];
 afterEach(() => { stores.splice(0).forEach(s => s.close()); dirs.splice(0).forEach(d => rmSync(d, { recursive: true, force: true })); });
 function fixture(families = 1, prs = 1) {
   const root = mkdtempSync(join(tmpdir(), 'cez-archive-coordinator-')); dirs.push(root);
-  const ids = Array.from({ length: families }, () => randomUUID()); const id = ids[0]!; const dataDir = join(root, '.ai/cezar');
+  const ids = Array.from({ length: families }, () => randomUUID()); const id = ids[0]!; const dataDir = join(root, '.ai/squawk');
   seedRuns(dataDir, ids.map(id => ({ id, task: 'task', title: 'task', workflow: 'quick-task', status: RUN_STATUS.review, steps: [], createdAt: '2026-01-01T00:00:00.000Z', archived: false, tokensUsed: 0, pullRequests: Array.from({ length: prs }, (_, i) => ({ number: 42 + i, source: 'declared' })) })));
   const store = RunStore.open(dataDir, { keepLive: true, maintenance: true }); stores.push(store);
   let enabled = true;

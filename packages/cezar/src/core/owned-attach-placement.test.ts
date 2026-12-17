@@ -64,7 +64,7 @@ describe('attached parent files in the worker worktree', { timeout: 30_000 }, ()
     const { workerId } = await spawn(paths);
     const { worker, delegation } = workerOf(workerId);
     const workspace = await ensureOwnedWorkspace(f.root, worker);
-    return { worker, workspace, options: { dataDir: join(f.root, '.ai/cezar'), workspace: delegation.workspace, context: delegation.context! } };
+    return { worker, workspace, options: { dataDir: join(f.root, '.ai/squawk'), workspace: delegation.workspace, context: delegation.context! } };
   };
   afterEach(async () => {
     openHook.current = undefined; rmHook.current = undefined;
@@ -77,7 +77,7 @@ describe('attached parent files in the worker worktree', { timeout: 30_000 }, ()
     const { workerId } = await spawn(Object.keys(ATTACHED));
     const { worker, delegation } = workerOf(workerId);
     const workspace = await ensureOwnedWorkspace(f.root, worker);
-    await placeWorkerAttachments({ dataDir: join(f.root, '.ai/cezar'), workspace: delegation.workspace, context: delegation.context });
+    await placeWorkerAttachments({ dataDir: join(f.root, '.ai/squawk'), workspace: delegation.workspace, context: delegation.context });
     for (const [path, content] of Object.entries(ATTACHED)) expect(readFileSync(join(workspace.path, path), 'utf8')).toBe(content);
     // A real change beside them, so the diff and the autosave have something to carry.
     writeFileSync(join(workspace.path, 'work.txt'), 'worker change\n');
@@ -188,7 +188,7 @@ describe('attached parent files in the worker worktree', { timeout: 30_000 }, ()
     const { workerId } = await spawn(Object.keys(ATTACHED));
     const { worker, delegation } = workerOf(workerId);
     const workspace = await ensureOwnedWorkspace(f.root, worker);
-    const options = { dataDir: join(f.root, '.ai/cezar'), workspace: delegation.workspace, context: delegation.context };
+    const options = { dataDir: join(f.root, '.ai/squawk'), workspace: delegation.workspace, context: delegation.context };
     await placeWorkerAttachments(options);
     writeFileSync(join(workspace.path, 'qa/1149/brief.md'), 'edited by the worker');
     await placeWorkerAttachments(options);
@@ -203,7 +203,7 @@ describe('attached parent files in the worker worktree', { timeout: 30_000 }, ()
     const { workerId } = await spawn(['qa/evidence.log']);
     const { worker, delegation } = workerOf(workerId);
     const workspace = await ensureOwnedWorkspace(f.root, worker);
-    await expect(placeWorkerAttachments({ dataDir: join(f.root, '.ai/cezar'), workspace: delegation.workspace, context: delegation.context }))
+    await expect(placeWorkerAttachments({ dataDir: join(f.root, '.ai/squawk'), workspace: delegation.workspace, context: delegation.context }))
       .rejects.toMatchObject({ code: 'invalid_input', message: expect.stringMatching(/not ignored by the worker baseline: qa\/evidence\.log.*commit/) });
     expect(existsSync(join(workspace.path, 'qa'))).toBe(false);
   });
@@ -225,7 +225,7 @@ describe('attached parent files in the worker worktree', { timeout: 30_000 }, ()
       const { worker, delegation } = workerOf(workerId);
       const workspace = await ensureOwnedWorkspace(f.root, worker);
       expect(lstatSync(join(workspace.path, 'qa')).isSymbolicLink()).toBe(true);
-      await expect(placeWorkerAttachments({ dataDir: join(f.root, '.ai/cezar'), workspace: delegation.workspace, context: delegation.context }))
+      await expect(placeWorkerAttachments({ dataDir: join(f.root, '.ai/squawk'), workspace: delegation.workspace, context: delegation.context }))
         .rejects.toMatchObject({ code: 'invalid_input', message: expect.stringContaining('qa/x') });
       expect(existsSync(join(elsewhere, 'x'))).toBe(false);
     } finally { rmSync(elsewhere, { recursive: true, force: true }); }

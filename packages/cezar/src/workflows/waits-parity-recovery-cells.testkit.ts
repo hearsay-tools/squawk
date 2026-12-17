@@ -106,7 +106,7 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
       await until(() => store.getRun(f.p.id)?.waitDeliveryFailures === 1 && retryClock.pending > 0 && !manager.isActive(f.p.id));
       expect(store.getRun(f.p.id)?.status).toBe('waiting');
       f.failure.lift();
-      const commits = recordCommits(join(root, '.ai/cezar'));
+      const commits = recordCommits(join(root, '.ai/squawk'));
       await retryClock.advance(WAKE_RETRY_BACKOFF.fastMs);
       await until(() => delivered(f.p.id, id) && store.getRun(f.p.id)?.agentInputs?.find(input => input.id === id)?.awaitingRead !== true);
       expect(store.getRun(f.p.id)?.waitDeliveryFailures).toBeUndefined();
@@ -174,7 +174,7 @@ export function recoveryCells(runners: string[], it: typeof registerTest = regis
       const wait = workerWaits(p.id)[0]!;
       if (wait.kind !== WAIT_KIND.task) throw Error(`expected task wait, got ${wait.kind}`);
       store.persistence.flush();
-      const disk = readPersistedRuns(join(root, '.ai/cezar')).map(row => {
+      const disk = readPersistedRuns(join(root, '.ai/squawk')).map(row => {
         if (row.id !== p.id) return row;
         const { waits: _waits, ...rest } = row;
         return { ...rest, delegation: { ...row.delegation, wait: legacy(wait), ...(completion ? { completion: { phase: 'waiting', waitId: wait.id } } : {}) }, agentInputs: inputs(p.id, w.id, wait) };

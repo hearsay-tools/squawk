@@ -63,8 +63,8 @@ it('keeps migration reads, imports, UI state and schemaVersion in the injected H
   const uiBefore = readFileSync(ambient.workspaceUiState, 'utf8');
   const ambientFiles = readdirSync(ambient.root);
   const repo = join(root, 'repo');
-  writeProjectJson(join(repo, '.ai/cezar/config.json'), { maxParallel: 5, memoryLimitMb: 1024 });
-  writeProjectJson(join(repo, '.ai/cezar/ui-state.json'), { appearance: { accent: 'violet' }, notifications: { enabled: false } });
+  writeProjectJson(join(repo, '.ai/squawk/config.json'), { maxParallel: 5, memoryLimitMb: 1024 });
+  writeProjectJson(join(repo, '.ai/squawk/ui-state.json'), { appearance: { accent: 'violet' }, notifications: { enabled: false } });
   useTestHome(ambient);
 
   await runMigrations({ bootRepoRoot: repo, home: selected });

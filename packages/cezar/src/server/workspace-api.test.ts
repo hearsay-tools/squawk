@@ -48,8 +48,8 @@ describe('the workspace settings API (step 2.7)', () => {
     delete process.env.HSQ_AUTONOMOUS_DEFAULT;
     delete process.env.HSQ_WORKTREE_DEFAULT;
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-workspace-api-repo-'));
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     // The REAL semaphore with its production loader (which reads the HSQ_HOME
     // config), so the PUT → refresh() → cached-limits chain is observed end to
     // end. The routes never touch the manager — an empty stub is honest.

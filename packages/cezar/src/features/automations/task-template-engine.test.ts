@@ -12,7 +12,7 @@ import { candidate, definition, occurrence, scheduled } from './task-template.te
 describe('automation task templates', () => {
   it.each(['github', 'schedule', 'once'])('copies completion controls to a %s task and ignores a saved variant count greater than one', async (kind) => {
     const root = await mkdtemp(join(tmpdir(), 'cezar-completion-template-'));
-    const store = RunStore.open(join(root, '.ai/cezar'));
+    const store = RunStore.open(join(root, '.ai/squawk'));
     const manager = createFixtureManager(store, root, { home: testHome(), semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 } }) });
     // These queued tasks exercise saved options, without invoking the title model.
     vi.stubEnv('HSQ_AUTONAME', '0');
@@ -55,7 +55,7 @@ describe('automation task templates', () => {
   it('commits the receipt provenance in the task row that creates the run (#1465)', async () => {
     const root = await mkdtemp(join(tmpdir(), 'cezar-template-'));
     try {
-      const store = RunStore.open(join(root, '.ai/cezar'));
+      const store = RunStore.open(join(root, '.ai/squawk'));
       const manager = createFixtureManager(store, root);
       const created = vi.spyOn(store, 'createRun');
       // Every later write fails: the process "crashes" right after the creating commit.
@@ -81,7 +81,7 @@ describe('automation task templates', () => {
   it('a write that throws after the creating commit still leaves the answered run queued', async () => {
     const root = await mkdtemp(join(tmpdir(), 'cezar-template-'));
     try {
-      const store = RunStore.open(join(root, '.ai/cezar'));
+      const store = RunStore.open(join(root, '.ai/squawk'));
       const manager = createFixtureManager(store, root);
       vi.spyOn(store, 'updateRun').mockImplementationOnce(() => { throw new Error('crash after create'); });
       const { runId } = await launchScheduledRun({ root, manager, store, definition: scheduled, occurrence, receiptId: 'receipt', projectName: 'demo', timeZone: 'UTC' });

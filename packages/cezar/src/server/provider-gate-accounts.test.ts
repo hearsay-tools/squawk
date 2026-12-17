@@ -39,7 +39,7 @@ describe('the start gate checks the account the task runs on', () => {
     delete process.env.HSQ_DRY_RUN;
     repoRoot = realpathSync(mkdtempSync(join(tmpdir(), 'cez-gate-accounts-')));
     workDir = join(repoRoot, 'claude-work');
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     plannedRunners = [];
     startRun = vi.fn((_workflow: WorkflowDef, input: StartRunInput) => store.createRun({
       title: 'Task',
@@ -184,8 +184,8 @@ describe('the start gate checks the account the task runs on', () => {
     // Dry-run reports every registered account connected, so the gate tests the resolved id, not sign-in.
     process.env.HSQ_DRY_RUN = '1';
     const app = setup(true);
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
-    writeFileSync(join(repoRoot, '.ai/cezar/config.json'), JSON.stringify({ defaultRunner: 'ghost' }));
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
+    writeFileSync(join(repoRoot, '.ai/squawk/config.json'), JSON.stringify({ defaultRunner: 'ghost' }));
     const response = await plan(app);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ fallback: true });
@@ -204,8 +204,8 @@ describe('the start gate checks the account the task runs on', () => {
       providerAuth: new ProviderAuthService({ platform: 'linux', runCommand: async () => ({ stdout: '', stderr: '', exitCode: 0 }) }),
       workspaceConfig: memoryWorkspaceConfig(['claude']),
     });
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
-    writeFileSync(join(repoRoot, '.ai/cezar/config.json'), JSON.stringify({ defaultRunner: 'ghost' }));
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
+    writeFileSync(join(repoRoot, '.ai/squawk/config.json'), JSON.stringify({ defaultRunner: 'ghost' }));
     const response = await apiRequest(app, '/api/v1/runs', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -220,8 +220,8 @@ describe('the start gate checks the account the task runs on', () => {
 
   it('checks a named account on the resolved runner when the stored default is not registered', async () => {
     const app = setup(false);
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
-    writeFileSync(join(repoRoot, '.ai/cezar/config.json'), JSON.stringify({ defaultRunner: 'ghost' }));
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
+    writeFileSync(join(repoRoot, '.ai/squawk/config.json'), JSON.stringify({ defaultRunner: 'ghost' }));
     const response = await apiRequest(app, '/api/v1/runs', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

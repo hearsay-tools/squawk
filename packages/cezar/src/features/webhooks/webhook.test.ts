@@ -642,7 +642,7 @@ describe('TaskWebhooks', () => {
   const savedDryRun = process.env.HSQ_DRY_RUN;
   beforeEach(() => {
     root = realpathSync(mkdtempSync(join(tmpdir(), 'cez-webhooks-')));
-    dataDir = join(root, '.ai/cezar');
+    dataDir = join(root, '.ai/squawk');
     delete process.env.HSQ_DRY_RUN;
   });
   afterEach(() => {

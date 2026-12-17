@@ -45,7 +45,7 @@ function acquireReplayCiResources(workspace: object) {
 const pr = 'https://github.com/acme/repo/pull/12';
 const open = (id: string) => store.getRun(id)?.waits?.find(wait => wait.kind === 'pr');
 const last = (id: string) => store.getRun(id)?.lastWaits?.find(wait => wait.kind === 'pr');
-const disk = (id: string) => readPersistedRuns(join(root, '.ai/cezar')).find(row => row.id === id);
+const disk = (id: string) => readPersistedRuns(join(root, '.ai/squawk')).find(row => row.id === id);
 
 // This module case reaches the registry guard itself. A settled wait must return
 // before it reads a live session or queues another input; every host read is a fault.
@@ -54,7 +54,7 @@ function assertIgnoredResolution(runId: string, waitId: string, result: CiWaitRe
   const host: Host = new Proxy(Object.create(null), {
     get(_target, property) { throw new Error(`Settled wait consulted ${String(property)}`); },
   });
-  const registry = new WaitEngine({ createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/cezar'), semaphore, work, disposed: () => false }, host, 10);
+  const registry = new WaitEngine({ createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/squawk'), semaphore, work, disposed: () => false }, host, 10);
   const before = structuredClone(store.getRun(runId));
   registry.resolveWait(runId, waitId, result);
   expect(store.getRun(runId)).toEqual(before);

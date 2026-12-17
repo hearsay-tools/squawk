@@ -38,7 +38,7 @@ describe('the worktrees API on the real engine', { timeout: 30_000 }, () => {
 
   beforeEach(async () => {
     ({ repoRoot, cezHome } = await worktreesRepo());
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     // A real manager: the reclaim routes claim through it, the same claim Continue is refused by.
     manager = createFixtureManager(store, repoRoot);
     app = createApp({ home: testHome(), repoRoot, store, manager, version: '0.0.0-test' });
@@ -141,13 +141,13 @@ describe('the worktrees API on the real engine', { timeout: 30_000 }, () => {
   it('a replacement manager refuses reuse and deletion under persisted autosave cleanup', async () => {
     const id = await seed(randomUUID(), 'done');
     const path = store.getRun(id)!.worktreePath!;
-    const evidence = join(repoRoot, '.ai/cezar/runs', `${id}.autosave-cleanup.json`);
+    const evidence = join(repoRoot, '.ai/squawk/runs', `${id}.autosave-cleanup.json`);
     writeFileSync(evidence, JSON.stringify({
       version: 1, cwd: path, controller: { pid: process.pid, startToken: processStartToken(process.pid) },
       processes: [], groups: [], uncertain: false, message: 'cleanup pending',
     }));
     manager.dispose(); store.close();
-    store = RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true });
+    store = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true });
     manager = createFixtureManager(store, repoRoot);
     app = createApp({ home: testHome(), repoRoot, store, manager, version: '0.0.0-test' });
     expect(manager.continueRun(id, { text: 'continue' }).ok).toBe(false);

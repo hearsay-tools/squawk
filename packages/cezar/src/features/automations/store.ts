@@ -279,13 +279,11 @@ export class AutomationStore {
   }
 
   delete(id: string): boolean {
-    this.assertLegacyDelete(id);
     return this.withWriteLock(DEFINITIONS_LOCK, DEFINITIONS_RECLAIM, () => this.deleteLocked(id));
   }
 
   private deleteLocked(id: string): boolean {
     this.refreshDefinitions();
-    this.assertLegacyDelete(id);
     if (!this.definitions.delete(id)) return false;
     this.definitionsFile.tombstones = {
       ...this.definitionsFile.tombstones,
@@ -293,15 +291,6 @@ export class AutomationStore {
     };
     this.persistDefinitions();
     return true;
-  }
-
-  private assertLegacyDelete(id: string): void {
-    const fallback = dataReadDirs(this.dataDir)[1];
-    if (!fallback || !existsSync(join(fallback, DEFINITIONS))) return;
-    const source = this.readJsonAt(fallback, DEFINITIONS, automationDefinitionsFileSchema);
-    if (!source || source.automations.some(raw => { const parsed = automationDefinitionSchema.safeParse(raw); return parsed.success && parsed.data.id === id; })) {
-      throw new Error(`Cannot delete read-only project data in ${join(fallback, DEFINITIONS)}. Use the binary that migrated the project.`);
-    }
   }
 
   /**
@@ -774,17 +763,8 @@ export class AutomationStore {
     schema: { safeParse(value: unknown): { success: boolean; data?: T } },
     fallback: T,
   ): T {
-    const values: T[] = [];
-    for (const directory of dataReadDirs(this.dataDir)) {
-      if (!existsSync(join(directory, filename))) continue;
-      const value = this.readJsonAt(directory, filename, schema);
-      if (value === undefined) {
-        if (values.length) continue;
-        return fallback;
-      }
-      values.push(value);
-    }
-    return values.length ? mergeProjectAutomationFiles(filename, values) : fallback;
+    if (!existsSync(join(this.dataDir, filename))) return fallback;
+    return this.readJsonAt(this.dataDir, filename, schema) ?? fallback;
   }
 
   private readJsonAt<T>(directory: string, filename: string,

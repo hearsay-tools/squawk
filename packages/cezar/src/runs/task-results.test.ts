@@ -98,7 +98,7 @@ describe('task-owned result storage (E2 S1)', () => {
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'hsq-task-results-'));
-    dataDir = join(root, '.ai', 'cezar');
+    dataDir = join(root, '.ai', 'squawk');
     store = RunStore.open(dataDir, { keepLive: true });
   });
 
@@ -284,41 +284,6 @@ describe('task-owned result storage (E2 S1)', () => {
     // Legacy file stays untouched on disk and no new `<workerId>-results/` directory is created on read.
     expect(existsSync(legacyPath)).toBe(true);
     expect(existsSync(join(dataDir, 'runs', `${workerId}-results`))).toBe(false);
-  });
-
-  it('rebinds fallback paths for task-owned results and keeps them readable before and after adoption', () => {
-    store.close();
-    const fallbackDir = join(root, '.ai', 'squawk');
-    const runId = randomUUID();
-    const snapshotId = randomUUID();
-    const fallbackSnapshotDir = join(fallbackDir, 'runs', `${runId}-results`);
-    mkdirSync(fallbackSnapshotDir, { recursive: true });
-    const fallbackSnapshotPath = join(fallbackSnapshotDir, `${snapshotId}.json`);
-    const stored = makeStoredTaskResult(runId, {
-      diff: { state: 'available', snapshotId, path: fallbackSnapshotPath, truncated: false, bytes: 11 },
-    });
-    writeFileSync(fallbackSnapshotPath, JSON.stringify({ result: stored, diffSnapshot: '+fallback\n' }));
-    const runRecord = {
-      id: runId, title: 'fallback task', workflow: 'quick-task', task: 'work', status: RUN_STATUS.review,
-      createdAt: T0, tokensUsed: 0, archived: false, steps: [],
-      result: { revision: 0, snapshotId, observedAt: T1, lastExecutionOutcome: 'review-ready' as const },
-    };
-    const db = RunDatabase.open(join(fallbackDir, RUNS_DB_FILE));
-    db.transaction({ upserts: [encodeRunRow(runRecord)], deletes: [], meta: { [RUNS_IMPORT_COMPLETE_KEY]: 'fixture' } });
-    db.close();
-
-    store = RunStore.open(dataDir, { keepLive: true });
-    expect(store.taskResults.readTaskResult(runId)).toMatchObject({
-      result: { taskId: runId, diff: { path: fallbackSnapshotPath } },
-      diffSnapshot: '+fallback\n',
-    });
-
-    expect(store.claims.adoptFallbackFamily(runId)).toBe(true);
-    const adoptedPath = join(dataDir, 'runs', `${runId}-results`, `${snapshotId}.json`);
-    expect(store.taskResults.readTaskResult(runId)).toMatchObject({
-      result: { taskId: runId, diff: { path: adoptedPath } },
-      diffSnapshot: '+fallback\n',
-    });
   });
 
   it('retains a deleted worker snapshot under <workerId>-results/ via parent.delegation.results[] until root deletion', () => {

@@ -54,7 +54,7 @@ beforeEach(async () => {
   const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: 'pipe' });
   git('init', '-q', '-b', 'main'); git('config', 'user.name', 'test'); git('config', 'user.email', 'test@local');
   writeFileSync(join(root, 'shared.txt'), 'baseline\n'); git('add', '.'); git('commit', '-qm', 'base');
-  store = openTestRunStore(join(root, '.ai/cezar'), { keepLive: true });
+  store = openTestRunStore(join(root, '.ai/squawk'), { keepLive: true });
   const parent = store.createRun({ title: 'parent', task: 'Coordinate independent implementations', workflow: 'quick-task', runner: 'claude', steps: [] });
   setRunStatus(store, parent.id, RUN_STATUS.running, { worktreePath: root, delegation: { role: 'root', permissions: ['spawn', 'inspect', 'steer', 'stop', 'destroy', 'diff', 'wait'], receipts: [] } });
   selections = []; enqueued = [];

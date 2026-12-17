@@ -62,7 +62,7 @@ describe('closed-session refusal effects through public recovery', () => {
   let workerId: string;
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'cez-refusal-decision-'));
-    store = RunStore.open(join(root, '.ai/cezar'));
+    store = RunStore.open(join(root, '.ai/squawk'));
     const parent = store.createRun({ title: 'legacy parent', task: 'history', workflow: 'quick-task',
       workflowDef: QUICK_TASK_WORKFLOW, runner: 'claude', steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent }] });
     id = parent.id;

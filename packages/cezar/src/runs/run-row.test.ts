@@ -17,7 +17,7 @@ function record(overrides: Partial<RunRecord> = {}): RunRecord {
 
 const worker = (extra: Record<string, unknown> = {}) => ({
   role: 'worker', parentRunId: 'parent-1',
-  workspace: { ownerRunId: ID, resourceId: 'r', kind: 'owned-isolated', path: `/repo/.ai/cezar/worktrees/${ID}`, branch: 'cez/0123abcd', baselineSha: 'a'.repeat(40) },
+  workspace: { ownerRunId: ID, resourceId: 'r', kind: 'owned-isolated', path: `/repo/.ai/squawk/worktrees/${ID}`, branch: 'cez/0123abcd', baselineSha: 'a'.repeat(40) },
   ...extra,
 }) as unknown as RunRecord['delegation'];
 
@@ -144,7 +144,7 @@ describe('encodeRunRow', () => {
 
   it("gives a worker in its host's directory no branch and no worktree column (hearsay-tools/squawk#3819)", () => {
     const shared = { role: 'worker', parentRunId: 'parent-1',
-      workspace: { ownerRunId: ID, resourceId: 'r', kind: 'shared', path: '/repo/.ai/cezar/worktrees/host', hostRunId: 'parent-1', baselineSha: 'a'.repeat(40) } } as unknown as RunRecord['delegation'];
+      workspace: { ownerRunId: ID, resourceId: 'r', kind: 'shared', path: '/repo/.ai/squawk/worktrees/host', hostRunId: 'parent-1', baselineSha: 'a'.repeat(40) } } as unknown as RunRecord['delegation'];
     expect(encodeRunRow(record({ delegation: shared, baseBranch: 'a'.repeat(40) }))).toMatchObject({ branch: null, worktreePath: null, parentRunId: 'parent-1' });
   });
 

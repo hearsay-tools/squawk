@@ -94,7 +94,7 @@ describe('autonomous nudge priority and lifecycle guards', () => {
   let session: AgentSession;
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), 'cez-autonomous-guards-'));
-    store = RunStore.open(join(root, '.ai/cezar'));
+    store = RunStore.open(join(root, '.ai/squawk'));
     id = store.createRun({ title: 'guard', task: 'work', workflow: 'quick-task', autonomous: true, steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent }] }).id;
     setRunStatus(store, id, RUN_STATUS.running);
     // Worker startup belongs to fixture setup, before policy tests replace timers.
@@ -104,7 +104,7 @@ describe('autonomous nudge priority and lifecycle guards', () => {
     submit.mockReturnValue(true); charge.mockReturnValue(40); count.mockReturnValue(0);
     stopped.mockReturnValue(false); blocked.mockReturnValue(false); queued.mockReturnValue(false);
     settle.mockReturnValue(true); canContinue.mockReturnValue(true); readySubmit.mockReturnValue(true);
-    context = { createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/cezar'), work: new TrackedWork(),
+    context = { createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/squawk'), work: new TrackedWork(),
       semaphore: new WorkspaceSemaphore({ home: testHome() }), disposed: () => disposed };
     type Args = ConstructorParameters<typeof TurnNudges>;
     nudges = new TurnNudges(context, unused<Args[1]>('nudgeHumanWaits'),
@@ -362,7 +362,7 @@ describe('nudge bounds through a live runner', () => {
     expect(session.sendAgentMessage).toHaveBeenLastCalledWith([{ type: 'text', text: AUTONOMOUS_NUDGE }], []);
     expect(session.sendAgentMessage).toHaveBeenCalledTimes(2);
     expect(f.store.getRun(id)).toMatchObject({ status: RUN_STATUS.running, automaticWakes: 40 });
-    expect(readPersistedRuns(join(f.repoRoot, '.ai/cezar')).find(record => record.id === id)?.automaticWakes).toBe(40);
+    expect(readPersistedRuns(join(f.repoRoot, '.ai/squawk')).find(record => record.id === id)?.automaticWakes).toBe(40);
     expect(session.sendMessage).not.toHaveBeenCalled();
     // The retried nudge's turn starts, so its answer bound ends (hearsay-tools/squawk#3741); the
     // refused nudge's idle bound must be gone too.

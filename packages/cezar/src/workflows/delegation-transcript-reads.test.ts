@@ -36,7 +36,7 @@ describe('delegation paths read no transcript (#880)', () => {
     // This index-only fixture seeds a settled family; it must not start a parent session.
 
     root = mkdtempSync(join(tmpdir(), 'cez-transcript-reads-'));
-    store = RunStore.open(join(root, '.ai/cezar'));
+    store = RunStore.open(join(root, '.ai/squawk'));
     family = seedSettledFamily(store, root);
     // A worker that asked, and routed the ask, before it settled.
     const ask = store.eventLog.appendEvent(family.workerId, { type: 'ask.requested', requestId: 'q', questions });
@@ -102,7 +102,7 @@ describe('delegation paths read no transcript (#880)', () => {
 
   it('collectWorkerEvidence reads an archived worker asynchronously', async () => {
     store.eventLog.appendEvent(family.workerId, { type: 'text', text: 'the worker summary' });
-    const paths = historyPaths(join(root, '.ai/cezar'), family.workerId);
+    const paths = historyPaths(join(root, '.ai/squawk'), family.workerId);
     writeFileSync(paths.compressed, brotliCompressSync(readFileSync(paths.plain)));
     rmSync(paths.plain);
     const reads = countTranscriptReads(familyPaths);

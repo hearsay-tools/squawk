@@ -264,7 +264,7 @@ describe('Standing PR Watch integration, SC2/SC3, and idle-close resume', { time
     expect(openBefore).toMatchObject({ watchId: entry.watchId, watchWakeCount: 1 });
     store.persistence.flush();
 
-    const disk = readPersistedRuns(join(root, '.ai/cezar'));
+    const disk = readPersistedRuns(join(root, '.ai/squawk'));
     await restart(false, disk);
     expect(manager.isActive(run.id)).toBe(false);
     const reloaded = prEntries(run.id).find(w => w.phase === WAIT_PHASE.open);
@@ -273,7 +273,7 @@ describe('Standing PR Watch integration, SC2/SC3, and idle-close resume', { time
     expect(store.getRun(run.id)?.agentInputs?.filter(i => i.id === entry.id)).toHaveLength(1);
 
     // Foreign RunStore cannot mutate a family owned by this process (RunWriteRefusedError).
-    const foreign = RunStore.open(join(root, '.ai/cezar'), { keepLive: true });
+    const foreign = RunStore.open(join(root, '.ai/squawk'), { keepLive: true });
     try {
       expect(foreign.claims.runOwnership(run.id)).toBe('foreign');
       expect(() => foreign.commitOutcome(run.id, { kind: 'cancelled', waitIds: [openBefore.id] })).toThrow(RunWriteRefusedError);

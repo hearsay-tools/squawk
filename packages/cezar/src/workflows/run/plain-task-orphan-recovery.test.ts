@@ -74,7 +74,7 @@ describe('plain-task orphan recovery and stopCrashedGeneration (E4 S5)', { timeo
   function makeRepo(): { root: string; dataDir: string; store: RunStore } {
     const root = mkdtempSync(join(tmpdir(), 'cez-plain-orphan-'));
     dirs.push(root);
-    const dataDir = join(root, '.ai/cezar');
+    const dataDir = join(root, '.ai/squawk');
     const store = RunStore.open(dataDir, { keepLive: true });
     stores.push(store);
     return { root, dataDir, store };

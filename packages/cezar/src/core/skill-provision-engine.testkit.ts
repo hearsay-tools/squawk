@@ -80,7 +80,7 @@ const ENGINE_CELLS: SkillProvisionEngineCells = {
         workflowDef: plannedWorkflow(skillTaskSteps('probe-project')),
         env: { HSQ_MOCK_STDIN_FILE: wireFile, HSQ_MOCK_ARGS_FILE: argsFile },
         beforeStart: ({ manager, repoRoot }) => {
-          writeFileSync(join(repoRoot, '.ai/cezar/context.yaml'), 'version: 1\nrules:\n  - id: native-opening\n    on: session_start\n    target: both\n    template: CONTEXT-RULE-NATIVE-SENTINEL\n');
+          writeFileSync(join(repoRoot, '.ai/squawk/context.yaml'), 'version: 1\nrules:\n  - id: native-opening\n    on: session_start\n    target: both\n    template: CONTEXT-RULE-NATIVE-SENTINEL\n');
           manager.setSkillCatalog(new RunnerSkillCatalog({ adapters: hostSkillCatalogAdapters({ [runner]: HARNESS_ADAPTERS[runner]!.mockBin }) }));
         },
       });

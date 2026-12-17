@@ -84,7 +84,7 @@ describe('boot and task execution with bundled jobs feature absent (hearsay-tool
     const specs: AgentRunSpec[] = [];
     const { RunManager } = await import('./run.ts');
     const { acquireCiResources } = await import('../ci-wait/resources.ts');
-    const store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    const store = RunStore.open(join(repoRoot, '.ai/squawk'));
     const manager = new RunManager(store, repoRoot, {
       home: testHome(),
       acquireCiResources,

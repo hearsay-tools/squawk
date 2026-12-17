@@ -43,8 +43,7 @@ function fixture() {
   const effects = {
     ...defaultServeDeps,
     CockpitOwnership: vi.fn(function () { return ownership; }),
-    recoverProjectMigration: vi.fn().mockResolvedValue(undefined),
-    moveProjectWhenIdle: vi.fn().mockResolvedValue(undefined),
+    prepareProject: vi.fn().mockResolvedValue(undefined),
     acquireServeListener: vi.fn().mockResolvedValue(listener),
     initWorkspace: vi.fn().mockResolvedValue('boot-id'),
     WorkspaceSemaphore: vi.fn(function () { return semaphore; }),
@@ -252,7 +251,7 @@ describe('serveCommand', () => {
   it('installs the stop before the first boot step', async () => {
     const f = fixture();
     let listenersAtFirstStep: number[] = [];
-    f.effects.recoverProjectMigration.mockImplementation(async () => {
+    f.effects.prepareProject.mockImplementation(async () => {
       listenersAtFirstStep = (['SIGINT', 'SIGTERM', 'SIGHUP'] as const).map((signal) => f.processStub.listenerCount(signal));
     });
     await f.run();
@@ -408,8 +407,7 @@ describe('serveCommand', () => {
     const f = fixture();
     f.effects.initWorkspace.mockResolvedValue(undefined);
     await serveCommand(f.home, undefined, 0, false, undefined, f.deps);
-    expect(f.effects.recoverProjectMigration).not.toHaveBeenCalled();
-    expect(f.effects.moveProjectWhenIdle).not.toHaveBeenCalled();
+    expect(f.effects.prepareProject).not.toHaveBeenCalled();
     expect(f.ownership.acquire).not.toHaveBeenCalled();
     expect(f.effects.initWorkspace).toHaveBeenCalledExactlyOnceWith(undefined, f.home);
     expect(f.effects.openBootStore).not.toHaveBeenCalled();

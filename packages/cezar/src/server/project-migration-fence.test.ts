@@ -73,7 +73,7 @@ const none = { liveTasks: () => [] };
 function project() {
   const root = mkdtempSync(join(realpathSync(tmpdir()), 'cez-fence-'));
   roots.push(root);
-  return { root, dataDir: join(root, '.ai/cezar'), legacy: join(root, '.ai/squawk'), ai: join(root, '.ai') };
+  return { root, dataDir: join(root, '.ai/squawk'), legacy: join(root, '.ai/squawk'), ai: join(root, '.ai') };
 }
 
 function owner(): CockpitOwnership {

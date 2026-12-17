@@ -59,7 +59,7 @@ it.each(RESTART_RUNNERS.r60)('%s R60 cold terminal starting-proof recovery repai
     setRunStatus(store, w.id, RUN_STATUS.done, { stopping: undefined });
     setRunStatus(store, p.id, RUN_STATUS.done);
     for (const id of [p.id, w.id]) expect(isLiveRecord(store.getRun(id)!)).toBe(false);
-    const dataDir = join(root, '.ai/cezar'); const files = join(dataDir, 'runs');
+    const dataDir = join(root, '.ai/squawk'); const files = join(dataDir, 'runs');
     const before = store.eventLog.readEvents(w.id);
     expect(before.length).toBeGreaterThan(0);
     store.persistence.flush(); store.close();
@@ -103,7 +103,7 @@ it.each(RESTART_RUNNERS.r60)('%s R60 cold terminal starting-proof recovery repai
       await Promise.all(executions.splice(0)); await Promise.all(bookkeeping.splice(0)); manager.dispose();
       const workspace = w.delegation?.role === 'worker' ? ownedWorkspace(w.delegation.workspace) : undefined;
       if (!workspace) throw Error('missing workspace');
-      const files = join(root, '.ai/cezar/runs');
+      const files = join(root, '.ai/squawk/runs');
       writeFileSync(join(files, `${w.id}.execution.json`), JSON.stringify(proof));
       // The crashed controller left a recorded group leader running; another process works in the
       // worktree outside the worker's scope.
@@ -145,7 +145,7 @@ it.each(RESTART_RUNNERS.r60)('%s R60 cold terminal starting-proof recovery repai
       if (typeof recorded === 'string') throw Error('missing native process ledger');
       manager.requestWorkerStop(w.id); expect(await manager.awaitRunTermination(w.id, 15_000)).toBe(true);
       await Promise.all(executions.splice(0)); await Promise.all(bookkeeping.splice(0)); manager.dispose();
-      const files = join(root, '.ai/cezar/runs');
+      const files = join(root, '.ai/squawk/runs');
       writeFileSync(join(files, `${w.id}.execution.json`), JSON.stringify(proof));
       // The crash left a service the worker's setup started, in its scope only; its sessions are gone.
       const service = await orphanedGroupHolder(root);
@@ -187,9 +187,9 @@ it.each(RESTART_RUNNERS.r60)('%s R60 cold terminal starting-proof recovery repai
       await Promise.all(executions.splice(0)); await Promise.all(bookkeeping.splice(0)); manager.dispose();
       const workspace = w.delegation?.role === 'worker' ? ownedWorkspace(w.delegation.workspace) : undefined;
       if (!workspace) throw Error('missing workspace');
-      const scratch = agentTmpDir(join(root, '.ai/cezar'), w.id);
+      const scratch = agentTmpDir(join(root, '.ai/squawk'), w.id);
       mkdirSync(scratch, { recursive: true }); writeFileSync(join(scratch, 'retained'), 'scratch');
-      const files = join(root, '.ai/cezar/runs');
+      const files = join(root, '.ai/squawk/runs');
       writeFileSync(join(files, `${w.id}.execution.json`), JSON.stringify(proof));
       if (ledgerKind === 'absent') rmSync(join(files, `${w.id}.processes.json`));
       else {
@@ -239,9 +239,9 @@ it.each(RESTART_RUNNERS.r47)('%s settles a same-boot crash as gone once recorded
     await Promise.all(executions.splice(0)); await Promise.all(bookkeeping.splice(0)); manager.dispose();
     const workspace = w.delegation?.role === 'worker' ? ownedWorkspace(w.delegation.workspace) : undefined;
     if (!workspace) throw Error('missing workspace');
-    const scratch = agentTmpDir(join(root, '.ai/cezar'), w.id);
+    const scratch = agentTmpDir(join(root, '.ai/squawk'), w.id);
     mkdirSync(scratch, { recursive: true }); writeFileSync(join(scratch, 'retained'), 'scratch');
-    const files = join(root, '.ai/cezar/runs');
+    const files = join(root, '.ai/squawk/runs');
     const boot = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
     const ledger = { ...recorded, controller: { pid: ABSENT_PROCESS_PID, startToken: `${boot}:100` } };
     writeFileSync(join(files, `${w.id}.execution.json`), JSON.stringify(proof));

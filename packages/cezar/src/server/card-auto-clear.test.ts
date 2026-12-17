@@ -83,7 +83,7 @@ describe('PR-merge auto-clear sweep and archiveOnMerge card-PR matching', () => 
 
   beforeEach(() => {
     rootDir = mkdtempSync(join(tmpdir(), 'hsq-card-autoclear-'));
-    dataDir = join(rootDir, '.ai', 'cezar');
+    dataDir = join(rootDir, '.ai', 'squawk');
     store = RunStore.open(dataDir, { keepLive: true });
   });
 

@@ -10,7 +10,7 @@ import { z } from 'zod';
  *
  * Every cezar-managed launch — a fresh step, a check retry, Continue, recovery, an owned
  * worker — opens with a prefix of labeled blocks before the task: the run's whole handoff
- * first, then the project's optional `.ai/cezar/context.yaml` rules in file order. Inputs are
+ * first, then the project's optional `.ai/squawk/context.yaml` rules in file order. Inputs are
  * read again for each launch; the rendered prefix is fixed for that launch. Nothing here
  * throws: every failure skips the block it affects and says why in the reports.
  */
@@ -18,9 +18,9 @@ import { z } from 'zod';
 /** The complete injection prefix — labels and separators included — counted in UTF-8 bytes. */
 export const SESSION_CONTEXT_LIMIT_BYTES = 65_536;
 /** Shared project rules, relative to the project root. Optional: absent means no shared rules. */
-export const SESSION_CONTEXT_FILE = '.ai/cezar/context.yaml';
+export const SESSION_CONTEXT_FILE = '.ai/squawk/context.yaml';
 /** Host-local project rules, relative to the project root (gitignored). Optional. */
-export const SESSION_CONTEXT_LOCAL_FILE = '.ai/cezar/context.local.yaml';
+export const SESSION_CONTEXT_LOCAL_FILE = '.ai/squawk/context.local.yaml';
 /** The built-in handoff block's id; a custom rule cannot take it. */
 export const HANDOFF_CONTEXT_ID = 'handoff';
 /** Divides the prefix from the opening message. */

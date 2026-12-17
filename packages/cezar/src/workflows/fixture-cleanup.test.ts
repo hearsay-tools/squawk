@@ -64,7 +64,7 @@ function fixture() {
   execFileSync('git', ['config', 'maintenance.auto', 'false'], { cwd: root });
   execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@local', 'commit', '--allow-empty', '-qm', 'base'], { cwd: root });
   vi.stubEnv('HSQ_DRY_RUN', '1'); vi.stubEnv('HSQ_AUTONAME', '0');
-  const store = RunStore.open(join(root, '.ai/cezar'));
+  const store = RunStore.open(join(root, '.ai/squawk'));
   const manager = createFixtureManager(store, root);
   return { root, store, manager };
 }
@@ -238,7 +238,7 @@ it('records disposal and shares owned work across restart', () => {
 
 /** These are module contracts: no public manager call invokes just one owned wrapper. */
 function moduleContext(root: string, store: RunStore, manager: RunManager, work: TrackedWork): RunModuleContext {
-  return { createRunner: noRunners, home: testHome(), repoRoot: root, dataDir: join(root, '.ai/cezar'), store, semaphore: new WorkspaceSemaphore({ home: testHome() }), work, disposed: () => managerDisposed(manager) };
+  return { createRunner: noRunners, home: testHome(), repoRoot: root, dataDir: join(root, '.ai/squawk'), store, semaphore: new WorkspaceSemaphore({ home: testHome() }), work, disposed: () => managerDisposed(manager) };
 }
 
 function settlementModule(context: RunModuleContext): RunSettlement {

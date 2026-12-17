@@ -84,7 +84,7 @@ describe('workspace runs index API', () => {
     otherRoot = mkdtempSync(join(realpathSync(tmpdir()), 'cez-runs-index-other-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
     process.env.HSQ_DRY_RUN = '1';
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     clearProjectProbeCache();
   });
 
@@ -108,8 +108,8 @@ describe('workspace runs index API', () => {
 
   /** Give `root` persisted runs without ever opening a store on it — a genuinely COLD project. */
   const seedColdProject = (root: string, runs: unknown[]) => {
-    mkdirSync(join(root, '.ai/cezar'), { recursive: true });
-    seedRuns(join(root, '.ai/cezar'), runs);
+    mkdirSync(join(root, '.ai/squawk'), { recursive: true });
+    seedRuns(join(root, '.ai/squawk'), runs);
   };
 
   it('answers an empty index for an empty registry — never a 404', async () => {
@@ -165,12 +165,12 @@ describe('workspace runs index API', () => {
     // Valid summaries, records this schema rejects: only decoding finds out.
     const steps = [{ id: 's1', name: 'work', kind: STEP_KIND.agent, status: 'bogus', iterations: 1, tokensUsed: 0 }];
     store.close();
-    seedRuns(join(repoRoot, '.ai/cezar'), [
+    seedRuns(join(repoRoot, '.ai/squawk'), [
       storedRun({ id: 'ok', title: 'Readable' }),
       storedRun({ id: 'live-bad', title: 'Live', status: RUN_STATUS.running, steps }),
       storedRun({ id: 'done-bad', title: 'Done', steps }),
     ]);
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     const ids = async () => (await getIndex()).runs.map((run) => run.id).sort();
     // The live row was read at open; a finished one is served from its summary until it is read.
     expect(await ids()).toEqual(['done-bad', 'ok']);
@@ -209,7 +209,7 @@ describe('workspace runs index API', () => {
       referencedIssueUrl: foreignIssue, issueNumber: 43, referencedIssueNumberSeeded: true,
       referencedPrCandidates: [foreignPr], referencedIssueCandidates: [foreignIssue],
     })]);
-    const original = readPersistedText(join(otherRoot, '.ai/cezar'));
+    const original = readPersistedText(join(otherRoot, '.ai/squawk'));
     let finish!: (handle: { owner: string; name: string }) => void;
     resolveRepoHandle.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
     const contexts = new ProjectContexts({ createRunner, home: testHome(), listProjects: () => listProjects(testHome())});
@@ -231,8 +231,8 @@ describe('workspace runs index API', () => {
     expect(row?.issueNumber).toBeUndefined();
     expect(contexts.peek(other.id)).toBeUndefined();
     expect(contexts.ids()).toEqual([]);
-    expect(existsSync(join(otherRoot, '.ai/cezar/runs'))).toBe(false);
-    expect(readPersistedText(join(otherRoot, '.ai/cezar'))).toBe(original);
+    expect(existsSync(join(otherRoot, '.ai/squawk/runs'))).toBe(false);
+    expect(readPersistedText(join(otherRoot, '.ai/squawk'))).toBe(original);
     contexts.disposeAll();
   });
 
@@ -417,9 +417,9 @@ describe('workspace runs index API', () => {
     // which the read upgrades into one (phase 4b, hearsay-tools/cezarion#1236).
     store.commitWait(live.id, { id: '00000000-0000-4000-8000-0000000000ac', kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_ask, registeredAt: '2026-09-05T00:00:00.000Z', phase: WAIT_PHASE.open, turnId: 'turn-1' });
     seedColdProject(otherRoot, [storedRun({ id: 'cold-question', title: 'Cold question', status: RUN_STATUS.waiting, delegation, hasPendingHumanAsk: true })]);
-    mkdirSync(join(otherRoot, '.ai/cezar/runs'));
-    writeFileSync(join(otherRoot, '.ai/cezar/runs/cold-question.ndjson'), JSON.stringify({ ...question, seq: 1, ts: new Date().toISOString() }) + '\n');
-    const before = readPersistedText(join(otherRoot, '.ai/cezar'));
+    mkdirSync(join(otherRoot, '.ai/squawk/runs'));
+    writeFileSync(join(otherRoot, '.ai/squawk/runs/cold-question.ndjson'), JSON.stringify({ ...question, seq: 1, ts: new Date().toISOString() }) + '\n');
+    const before = readPersistedText(join(otherRoot, '.ai/squawk'));
     const contexts = new ProjectContexts({ createRunner, home: testHome(), listProjects: () => listProjects(testHome())});
     const app = makeApp({ contexts });
     try {
@@ -433,7 +433,7 @@ describe('workspace runs index API', () => {
       expect(full.waits).toEqual([expect.objectContaining({ kind: WAIT_KIND.human, phase: WAIT_PHASE.open })]);
       expect(full).not.toHaveProperty('hasPendingHumanAsk');
       expect(contexts.peek(other.id)).toBeUndefined();
-      expect(readPersistedText(join(otherRoot, '.ai/cezar'))).toBe(before);
+      expect(readPersistedText(join(otherRoot, '.ai/squawk'))).toBe(before);
     } finally { contexts.disposeAll(); }
   });
 
@@ -496,9 +496,9 @@ describe('workspace runs index API', () => {
   it('degrades a corrupt cold index to no rows without losing the boot project', async () => {
     await registerProject(repoRoot, undefined, testHome());
     const other = await registerProject(otherRoot, undefined, testHome());
-    mkdirSync(join(otherRoot, '.ai/cezar'), { recursive: true });
+    mkdirSync(join(otherRoot, '.ai/squawk'), { recursive: true });
     // Never migrated, so the legacy file is what the cold reader parses.
-    writeFileSync(join(otherRoot, '.ai/cezar/runs.json'), '{ not json', 'utf8');
+    writeFileSync(join(otherRoot, '.ai/squawk/runs.json'), '{ not json', 'utf8');
     const live = store.createRun({ title: 'Boot task', workflow: 'build', task: 't', steps: [] });
 
     const body = await getIndex();
@@ -607,8 +607,8 @@ describe('workspace runs index API', () => {
     it('keeps an old waiting root of the owned boot project too', async () => {
       const boot = await registerProject(repoRoot, undefined, testHome());
       store.close();
-      seedRuns(join(repoRoot, '.ai/cezar'), incident());
-      store = RunStore.open(join(repoRoot, '.ai/cezar'));
+      seedRuns(join(repoRoot, '.ai/squawk'), incident());
+      store = RunStore.open(join(repoRoot, '.ai/squawk'));
       expectWindow(await getIndex(), boot.id);
     });
   });
@@ -673,8 +673,8 @@ describe('workspace runs index API', () => {
     it('degrades an unreadable project to no rows, never a 500', async () => {
       await registerProject(repoRoot, undefined, testHome());
       await registerProject(otherRoot, undefined, testHome());
-      mkdirSync(join(otherRoot, '.ai/cezar'), { recursive: true });
-      writeFileSync(join(otherRoot, '.ai/cezar/runs.db'), 'not a database');
+      mkdirSync(join(otherRoot, '.ai/squawk'), { recursive: true });
+      writeFileSync(join(otherRoot, '.ai/squawk/runs.db'), 'not a database');
       const run = store.createRun({ title: 'Still here', workflow: 'build', task: 't', steps: [] });
       expect(ids((await search('?q=still')).body)).toEqual([run.id]);
     });

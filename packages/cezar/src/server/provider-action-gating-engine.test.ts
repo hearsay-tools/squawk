@@ -34,7 +34,7 @@ describe('provider action gating', () => {
     delete process.env.HSQ_AGENT_MODELS_LOCKED;
     process.env.HSQ_DRY_RUN = '1';
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-provider-action-gating-'));
-    dataDir = join(repoRoot, '.ai/cezar');
+    dataDir = join(repoRoot, '.ai/squawk');
     store = RunStore.open(dataDir);
   });
 
@@ -88,7 +88,7 @@ describe('provider availability preserves existing execution', () => {
       '../runners/codex/__fixtures__/mock-codex-app-server.mjs',
     );
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-provider-continuity-'));
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     semaphore = new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 }, load: async () => ({ maxParallel: 1, memoryLimitMb: 0 }) });
     manager = createFixtureManager(store, repoRoot, { home: testHome(), semaphore });
   });

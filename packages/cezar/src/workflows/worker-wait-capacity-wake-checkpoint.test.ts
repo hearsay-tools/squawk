@@ -53,7 +53,7 @@ describe("worker waits through RunManager", { timeout: 30_000 }, () => {
         const checkpoint = vi.spyOn(store.eventLog, 'appendEvent').mockImplementation((id, event) => {
           // The charge precedes its note. Read before forwarding so this event cannot flush it.
           if (id === p.id && event.type === 'note' && String(event.message).startsWith(NO_WAIT_NUDGE_NOTE)) {
-            disk = (readPersistedRuns(join(root, '.ai/cezar')) as RunRecord[]).find(run => run.id === p.id);
+            disk = (readPersistedRuns(join(root, '.ai/squawk')) as RunRecord[]).find(run => run.id === p.id);
           }
           return append(id, event);
         });

@@ -33,9 +33,9 @@ describe('the versioned API surface', () => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-v1-boot-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
     process.env.HSQ_DRY_RUN = '1';
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
     clearProjectProbeCache();
-    store = RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true });
+    store = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true });
     contexts = new ProjectContexts({ createRunner, home: testHome(), listProjects: () => listProjects(testHome())});
     await registerProject(repoRoot, undefined, testHome());
     app = createApp({ home: testHome(),

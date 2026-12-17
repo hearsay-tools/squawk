@@ -63,7 +63,7 @@ describe('boot and task execution with the bundled GitHub feature absent (hearsa
 
     const { testHome } = await import('../home/test-home.testkit.ts');
     const { RunStore } = await import('../runs/store.ts');
-    const store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    const store = RunStore.open(join(repoRoot, '.ai/squawk'));
 
     // The cockpit hides the PR features: health names no forge, and the GitHub routes answer
     // unavailable in their own shape.

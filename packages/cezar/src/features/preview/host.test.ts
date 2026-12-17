@@ -27,21 +27,20 @@ describe('PreviewHost', () => {
 
   it('refuses a preview server start in a fallback worktree without spawning a server', async () => {
     const { host, ctx, store, devServers, dataDir } = make();
-    mkdirSync(join(dataDir, '.ai/cezar'), { recursive: true });
-    ctx.worktreePath = join(dataDir, '.ai/squawk/worktrees/task');
+    ctx.worktreePath = join(dataDir, '.ai/cezar/worktrees/task');
     mkdirSync(ctx.worktreePath, { recursive: true });
     Object.assign(store.getRun('run-1')!, { worktreePath: ctx.worktreePath });
     const viewer = fakeViewer();
     await host.open(ctx, viewer, { port: 5173 });
     await host.run(ctx.runId, 5173);
     expect(devServers).toEqual([]);
-    expect(viewer.messages.at(-1)).toMatchObject({ t: 'state', stage: 'server-exited', logTail: expect.stringMatching(/\.ai\/squawk.*binary that migrated/) });
+    expect(viewer.messages.at(-1)).toMatchObject({ t: 'state', stage: 'server-exited', logTail: expect.stringMatching(/\.ai\/cezar.*binary that migrated/) });
     await host.close();
   });
 
   it('refuses a start for a run this store may not write before reserving a port, and other tasks start', async () => {
     const { host, ctx, devServers, store } = make();
-    const refusal = 'Cannot write read-only project data in /repo/.ai/squawk. Use the binary that migrated the project.';
+    const refusal = 'Cannot write read-only project data in /repo/.ai/cezar. Use the binary that migrated the project.';
     ctx.store = { ...ctx.store, claims: { writeRefusal: (id: string) => id === 'run-1' ? refusal : undefined } };
     const viewer = fakeViewer();
     await host.open(ctx, viewer, { port: 5173 });

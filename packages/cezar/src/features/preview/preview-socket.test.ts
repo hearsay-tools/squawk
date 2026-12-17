@@ -146,7 +146,7 @@ describe('the preview WebSocket', () => {
 
   it('closes an open pane instead of acting while its project is under a migration fence', async () => {
     const { host, calls } = fakeHost();
-    const dataDir = join(worktree, 'repo', '.ai', 'cezar');
+    const dataDir = join(worktree, 'repo', '.ai', 'squawk');
     const { url } = await boot({ host, dataDir });
     const { status, ws } = await connect(url(SCOPED));
     expect(status).toBe('open');
@@ -272,7 +272,7 @@ describe('an upgrade still resolving its project', () => {
 describe('startServer routes both sockets through one upgrade listener', () => {
   it('serves the bus, the scoped preview path and its boot alias, and destroys the rest', async () => {
     const repoRoot = realpathSync(mkdtempSync(join(tmpdir(), 'cez-preview-boot-')));
-    const store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    const store = RunStore.open(join(repoRoot, '.ai/squawk'));
     const run = store.createRun({ title: 'With a worktree', workflow: 'quick-task', task: 't', steps: [] });
     mkdirSync(join(repoRoot, 'wt'));
     store.updateRun(run.id, { worktreePath: join(repoRoot, 'wt') });
@@ -280,7 +280,7 @@ describe('startServer routes both sockets through one upgrade listener', () => {
     const previewHost = { ...host, release: vi.fn(async () => undefined), close: vi.fn(async () => undefined) } as unknown as PreviewHost;
     // The serve process: its one runtime, and the boot store armed as `serve-command.ts` arms it.
     startPreviewRuntime({ home: testHome(), env: {}, cockpitPort: () => undefined }, () => previewHost);
-    previewServerHook.onProjectStoreOpened!({ home: testHome(), id: 'boot', root: repoRoot, dataDir: join(repoRoot, '.ai/cezar'), store });
+    previewServerHook.onProjectStoreOpened!({ home: testHome(), id: 'boot', root: repoRoot, dataDir: join(repoRoot, '.ai/squawk'), store });
     const server = startServer({ home: testHome(), repoRoot, store, manager: {} as RunManager, version: '0.0.0-test', bootProjectId: 'boot', serverHooks: [previewServerHook] }, 0);
     try {
       if (!server.listening) await once(server, 'listening');
@@ -299,7 +299,7 @@ describe('startServer routes both sockets through one upgrade listener', () => {
       expect((await connect(`${base}/api/v1/p/default/runs/nope/preview/ws`)).status).toBe(404);
       await expect(connect(`${base}/api/v1/other`)).rejects.toThrow();
       store.retention.deleteRun(run.id);
-      expect(previewHost.release).toHaveBeenCalledWith(run.id, { deleteProfile: true, dataDir: join(repoRoot, '.ai/cezar'), store });
+      expect(previewHost.release).toHaveBeenCalledWith(run.id, { deleteProfile: true, dataDir: join(repoRoot, '.ai/squawk'), store });
     } finally {
       await new Promise(done => server.close(done));
       rmSync(repoRoot, { recursive: true, force: true });

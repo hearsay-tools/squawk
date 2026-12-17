@@ -47,7 +47,7 @@ describe('Stop before the first Codex turn (#493)', { timeout: 15_000 }, () => {
 
   function project(semaphore: WorkspaceSemaphore) {
     const root = mkdtempSync(join(tmpdir(), 'cez-codex-startup-'));
-    const store = RunStore.open(join(root, '.ai/cezar'));
+    const store = RunStore.open(join(root, '.ai/squawk'));
     const work = new TrackedWork();
     const manager = new RunManager(store, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome(), semaphore, work });
     const result = { root, store, manager, work };

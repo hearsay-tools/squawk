@@ -22,7 +22,7 @@ const cleanup: Array<() => void> = [];
 afterEach(() => cleanup.splice(0).forEach(fn => fn()));
 
 function fixture(client: Partial<ForgeProjectClient> = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'cez-complete-forge-')), dir = join(root, '.ai/cezar');
+  const root = mkdtempSync(join(tmpdir(), 'cez-complete-forge-')), dir = join(root, '.ai/squawk');
   const id = randomUUID();
   const record: Partial<RunRecord> = { id, title: 'task', task: 'task', workflow: 'quick-task', steps: [], status: RUN_STATUS.done, tokensUsed: 0,
     createdAt: CREATED_AT, archived: false, archiveWhenDone: true, autoMergePr: true,

@@ -306,7 +306,7 @@ describe('non-worker executionEnded marker and final autosave timing', () => {
       // A second process reading the same DB sees ownership === 'foreign' and isActive === false,
       // yet still reports not ended because executionEnded lags executionRevision.
       f.store.persistence.flush();
-      observerStore = RunStore.open(join(f.repoRoot, '.ai/cezar'), { keepLive: true });
+      observerStore = RunStore.open(join(f.repoRoot, '.ai/squawk'), { keepLive: true });
       const foreignMid = observerStore.getRun(id)!;
       expect(observerStore.claims.runOwnership(id)).toBe('foreign');
       expect(foreignMid.status).toBe(RUN_STATUS.done);

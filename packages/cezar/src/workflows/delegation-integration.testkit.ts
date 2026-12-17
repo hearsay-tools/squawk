@@ -83,7 +83,7 @@ export function registerDelegationIntegrationGroup(group: 'reviewed-integration'
     const claudeHome = join(root, 'claude'); const codexHome = join(root, 'codex'); mkdirSync(claudeHome); mkdirSync(codexHome);
     for (const [name, value] of Object.entries({ HSQ_HOME: join(root, 'home'), HSQ_DRY_RUN: '0', HSQ_AUTONAME: '0', HSQ_REVIEW_GATE: '1',
       HSQ_CLAUDE_BIN: wire, HSQ_CODEX_BIN: wire, CLAUDE_CONFIG_DIR: claudeHome, CODEX_HOME: codexHome })) vi.stubEnv(name, value);
-    store = RunStore.open(join(repo, '.ai/cezar'), { keepLive: true });
+    store = RunStore.open(join(repo, '.ai/squawk'), { keepLive: true });
     manager = createFixtureManager(store, repo, { home: testHome(), semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 3 } }) }); track();
     controller = await startTaskSessionController({ cleanup }); controller.attachProject({ home: testHome(), id: 'integration', root: repo, dataDir: projectPaths(repo).write, store, manager: manager as unknown as SessionRunManager });
   });
@@ -251,7 +251,7 @@ if (group === 'reviewed-integration') {
     expect(store.getRun(p.id)?.status).toBe(RUN_STATUS.review);
     await fixtureWorkSettled(repo);
     manager.dispose(); store.close(); await controller.close();
-    store = RunStore.open(join(repo, '.ai/cezar'), { keepLive: true });
+    store = RunStore.open(join(repo, '.ai/squawk'), { keepLive: true });
     manager = createFixtureManager(store, repo); track();
     controller = await startTaskSessionController({ cleanup }); controller.attachProject({ home: testHome(), id: 'integration', root: repo, dataDir: projectPaths(repo).write, store, manager: manager as unknown as SessionRunManager });
     await manager.recover();
@@ -268,7 +268,7 @@ if (group === 'reviewed-integration') {
       const response = await app.request(`http://127.0.0.1/api/v1/runs/${id}`, { method: 'DELETE', headers: { host: '127.0.0.1' } });
       expect(response.status, await response.text()).toBe(200);
       expect(store.getRun(id)).toBeUndefined();
-      expect(existsSync(join(repo, '.ai/cezar/runs', `${id}.ndjson`))).toBe(false);
+      expect(existsSync(join(repo, '.ai/squawk/runs', `${id}.ndjson`))).toBe(false);
       expect(await collect(p.id, id)).toMatchObject({ outcome: workerCollectedResultSchema.shape.outcome.enum.destroyed, settled: true, cleanup: 'complete', workspace: { state: 'deleted' }, summary: { state: 'available' }, diff: { state: 'available' }, head: { state: 'deleted' } });
     }
     expect(store.workerResults.readWorkerResultDiff(p.id, a)).toContain('+alpha');

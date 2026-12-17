@@ -12,11 +12,12 @@ import { gitSync } from './git-command.ts';
  * history backups an open creates are ignored even when that open then fails.
  */
 export function ensureDataGitignore(repoRoot: string): void {
-  const { write, reads } = projectPaths(repoRoot);
-  const fallback = reads[1]!;
+  const { write } = projectPaths(repoRoot);
+  const fallback = join(repoRoot, '.ai/cezar');
   if (projectWriteRefused(write)) return;
   const path = join(write, '.gitignore');
   const wanted = [
+    'legacy-runs.json',
     'runs.json',
     'runs.json.tmp',
     'runs.json.pre-sqlite.bak', // the exact runs.json the run database was imported from (#779)

@@ -329,7 +329,7 @@ describe('cez task', () => {
       writeFileSync(join(wt.path, 'change.txt'), 'added line\n'.repeat(20));
       execFileSync('git', ['-C', wt.path, 'add', 'change.txt']);
       execFileSync('git', ['-C', wt.path, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'work']);
-      const dataDir = join(ctx.harness.repoRoot, '.ai/cezar');
+      const dataDir = join(ctx.harness.repoRoot, '.ai/squawk');
       const reportPath = join(ctx.harness.repoRoot, 'notes.txt');
       writeFileSync(reportPath, 'published artifact\n');
       await publishArtifact(artifactDirectory(dataDir, rec.id), rec.id, reportPath);

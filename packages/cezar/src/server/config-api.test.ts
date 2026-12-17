@@ -49,9 +49,9 @@ describe('the config API', () => {
     process.env.CODEX_HOME = join(homeRoot, '.codex');
     process.env.XDG_CONFIG_HOME = join(homeRoot, '.config');
     delete process.env.HSQ_AGENT_MODELS_LOCKED;
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
     mkdirSync(join(homeRoot, 'cezar-sandbox'), { recursive: true });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     // The config routes never touch the manager — an empty stub is honest.
     app = createApp({ home: testHome(), repoRoot, store, manager: {} as RunManager, version: '0.0.0-test', squawkPort: () => 4321 });
   });
@@ -72,7 +72,7 @@ describe('the config API', () => {
     else process.env.HSQ_AGENT_MODELS_LOCKED = savedModelsLocked;
   });
 
-  const configPath = () => join(repoRoot, '.ai/cezar', 'config.json');
+  const configPath = () => join(repoRoot, '.ai/squawk', 'config.json');
   const rawFile = () => JSON.parse(readFileSync(configPath(), 'utf8')) as Record<string, unknown>;
 
   const get = () => apiRequest(app, '/api/v1/config');
@@ -334,7 +334,7 @@ describe('the config API', () => {
     writeFileSync(configPath(), '{ "baseBranch": "develop", oops');
     const res = await put({ reviewGate: true });
     expect(res.status).toBe(409);
-    expect(((await res.json()) as { error: string }).error).toMatch(/^\.ai\/cezar\/config\.json cannot be read: /);
+    expect(((await res.json()) as { error: string }).error).toMatch(/^\.ai\/squawk\/config\.json cannot be read: /);
     expect(readFileSync(configPath(), 'utf8')).toBe('{ "baseBranch": "develop", oops');
   });
 
@@ -395,8 +395,8 @@ describe('liveTitleUpdates round-trip (task auto-naming spec)', () => {
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-configapi-title-'));
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     app = createApp({ home: testHome(), repoRoot, store, manager: {} as RunManager, version: '0.0.0-test' });
   });
 
@@ -412,7 +412,7 @@ describe('liveTitleUpdates round-trip (task auto-naming spec)', () => {
       body: JSON.stringify(body),
     });
   const rawFile = () =>
-    JSON.parse(readFileSync(join(repoRoot, '.ai/cezar', 'config.json'), 'utf8')) as Record<string, unknown>;
+    JSON.parse(readFileSync(join(repoRoot, '.ai/squawk', 'config.json'), 'utf8')) as Record<string, unknown>;
 
   it('sets, answers and clears the key (null → env default decides)', async () => {
     const off = (await (await put({ liveTitleUpdates: false })).json()) as Record<string, unknown>;
@@ -432,8 +432,8 @@ describe('reviewGate round-trip (optional review gate, #489)', () => {
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-configapi-gate-'));
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     app = createApp({ home: testHome(), repoRoot, store, manager: {} as RunManager, version: '0.0.0-test' });
   });
 
@@ -449,7 +449,7 @@ describe('reviewGate round-trip (optional review gate, #489)', () => {
       body: JSON.stringify(body),
     });
   const rawFile = () =>
-    JSON.parse(readFileSync(join(repoRoot, '.ai/cezar', 'config.json'), 'utf8')) as Record<string, unknown>;
+    JSON.parse(readFileSync(join(repoRoot, '.ai/squawk', 'config.json'), 'utf8')) as Record<string, unknown>;
 
   it('GET exposes reviewGate; PUT true/false/null round-trips and clears the raw key', async () => {
     // Default (no config key) is null — the HSQ_REVIEW_GATE env (OFF) decides.

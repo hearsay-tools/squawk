@@ -55,8 +55,8 @@ describe('GET /api/v1/fs/browse (step 4.1)', () => {
     symlinkSync(join(home, 'projects/repo'), join(home, 'link-inside'));
 
     const repoRoot = join(home, 'boot');
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     app = createApp({ home: testHome(),
       repoRoot,
       store,

@@ -21,7 +21,7 @@ describe("worker questions route to the parent (hearsay-tools/cezarion#505)", { 
     f.close();
     const askSeq = eventsOf(f.w.id, 'ask.requested')[0]!.seq;
     const events = eventCheckpoint();
-    const disk = readPersistedRuns(join(root, '.ai/cezar')) as Array<{ id: string; status: string }>;
+    const disk = readPersistedRuns(join(root, '.ai/squawk')) as Array<{ id: string; status: string }>;
     for (const run of disk) if (run.id === f.p.id) run.status = 'unknown-status';
     await restart(false, disk, events);
     expect(store.isUnreadable(f.p.id)).toBe(true);
@@ -42,7 +42,7 @@ describe("worker questions route to the parent (hearsay-tools/cezarion#505)", { 
     const id = f.answerInputId;
     queueAcceptedAnswer(f, 'mock:agent-echo Use the parser');
     const events = eventCheckpoint();
-    const disk = readPersistedRuns(join(root, '.ai/cezar')) as Array<{ id: string; status: string }>;
+    const disk = readPersistedRuns(join(root, '.ai/squawk')) as Array<{ id: string; status: string }>;
     for (const run of disk) if (run.id === f.p.id) run.status = 'unknown-status';
     await restart(false, disk, events);
     await until(() => squawkAnswered(f.w.id).length >= 1);

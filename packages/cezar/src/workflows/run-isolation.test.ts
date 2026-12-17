@@ -47,7 +47,7 @@ afterEach(async () => {
 describe('RunManager repository-root isolation', () => {
   it('fails closed without executing a workflow step when worktree creation fails', async () => {
     const root = fixtureRepo();
-    const store = RunStore.open(join(root, '.ai/cezar'));
+    const store = RunStore.open(join(root, '.ai/squawk'));
     const manager = createFixtureManager(store, root);
     const workflow: WorkflowDef = {
       name: 'must-not-run-in-root',
@@ -74,9 +74,9 @@ describe('RunManager repository-root isolation', () => {
     process.env.HSQ_DISABLE_REPO_LOCK = '1';
     try {
       const root = fixtureRepo();
-      const store = RunStore.open(join(root, '.ai/cezar'));
+      const store = RunStore.open(join(root, '.ai/squawk'));
       const manager = createFixtureManager(store, root);
-      const gate = join(root, '.ai/cezar', 'unsafe-release');
+      const gate = join(root, '.ai/squawk', 'unsafe-release');
       // bound: release the check processes on a failed assertion instead of holding them forever.
       const hold = 'const fs=require("node:fs"); const end=Date.now()+20000; '
         + 'const poll=()=>{if(fs.existsSync(process.argv[1]))return; '

@@ -65,7 +65,7 @@ describe('RunStore history compression', () => {
   it('continue on an archived run appends after the old events', async () => {
     const root = mkdtempSync(join(tmpdir(), 'cez-history-continue-'));
     roots.push(root);
-    const store = RunStore.open(join(root, '.ai/cezar'));
+    const store = RunStore.open(join(root, '.ai/squawk'));
     stores.push(store);
     const manager = createFixtureManager(store, root, { home: testHome(), semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 } }) });
     managers.push(manager);
@@ -78,7 +78,7 @@ describe('RunStore history compression', () => {
     setRunStatus(store, run.id, RUN_STATUS.done, { finishedAt: new Date().toISOString() });
     store.archive.setArchived(run.id, true);
     await store.archive.historyIdle();
-    const { plain, compressed } = historyPaths(join(root, '.ai/cezar'), run.id);
+    const { plain, compressed } = historyPaths(join(root, '.ai/squawk'), run.id);
     expect(existsSync(compressed)).toBe(true);
 
     expect(manager.continueRun(run.id, { text: 'keep going' })).toEqual({ ok: true });

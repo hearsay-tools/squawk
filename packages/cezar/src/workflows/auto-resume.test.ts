@@ -110,7 +110,7 @@ describe('a run stopped by a usage limit resumes itself', () => {
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await setupGit(['add', '-A']);
     await setupGit([...GIT_ID, 'commit', '-q', '-m', 'base']);
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
   }, 5 * setupGitTimeoutMs + 5_000);
 
   afterEach(async () => {
@@ -260,7 +260,7 @@ describe('a run stopped by a usage limit resumes itself', () => {
     expect(store.getRun(record.id)?.autoResumeReason).toBe('provider-error');
     expect(manager.continueRun(record.id, { text: 'mock:cezar-done take it from here' }, true)).toEqual({ ok: true });
     // A restart before the Continue starts must not take it for the automatic retry.
-    expect(readPersistedRuns(join(repoRoot, '.ai/cezar')).find(run => run.id === record.id)?.autoResumeReason).toBeUndefined();
+    expect(readPersistedRuns(join(repoRoot, '.ai/squawk')).find(run => run.id === record.id)?.autoResumeReason).toBeUndefined();
   }, 30_000);
 
   it('plans no hold for a run a Stop already cancelled', () => {
@@ -731,7 +731,7 @@ describe('a run stopped by a usage limit resumes itself', () => {
     const record = manager.startRun(workflow, { task: 'mock:limit ship it', worktree: false });
     await settle(record.id);
     store.persistence.flush();
-    const committed = () => readPersistedRuns(join(repoRoot, '.ai/cezar')).find((row) => row.id === record.id);
+    const committed = () => readPersistedRuns(join(repoRoot, '.ai/squawk')).find((row) => row.id === record.id);
     expect(committed()).toMatchObject({ status: RUN_STATUS.waiting, autoResumeAt: expect.any(String) });
 
     expect(manager.cancelAutoResume(record.id)).toBe(true);

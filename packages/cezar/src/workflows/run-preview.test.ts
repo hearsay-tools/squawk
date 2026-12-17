@@ -68,7 +68,7 @@ describe('preview registration (open-mercato/cezar#781)', { timeout: 30_000 }, (
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await run('git', ['add', '-A'], { cwd: repoRoot });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot, { acquireCiResources: acquireInertCiResources, home: testHome() });
   });
 

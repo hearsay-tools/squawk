@@ -1,3 +1,4 @@
+import './legacy-layout.testkit.ts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
 import { removeOwnedWorkspace } from '../workspaces/workspace-removal.ts';

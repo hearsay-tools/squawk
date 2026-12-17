@@ -20,7 +20,7 @@ let root: string;
 let store: RunStore;
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'cez-cost-custom-'));
-  store = RunStore.open(join(root, '.ai/cezar'));
+  store = RunStore.open(join(root, '.ai/squawk'));
 });
 afterEach(() => { store.persistence.flush(); rmSync(root, { recursive: true, force: true }); });
 

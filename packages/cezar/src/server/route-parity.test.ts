@@ -82,10 +82,10 @@ describe('project-route alias parity (unprefixed vs /api/v1/p/<boot> vs /api/v1/
     // Deterministic on any machine: no network, no real agent CLIs.
     process.env.HSQ_DRY_RUN = '1';
     for (const root of [repoRoot, otherRoot]) {
-      mkdirSync(join(root, '.ai/cezar'), { recursive: true });
+      mkdirSync(join(root, '.ai/squawk'), { recursive: true });
     }
     clearProjectProbeCache();
-    store = RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true });
+    store = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true });
     runId = store.createRun({
       title: 'parity',
       workflow: 'quick-task',
@@ -276,7 +276,7 @@ describe('project-route alias parity (unprefixed vs /api/v1/p/<boot> vs /api/v1/
   it('pins through every boot alias and isolates colliding IDs in another project', async () => {
     setRunStatus(store, runId, RUN_STATUS.done);
     store.persistence.flush();
-    seedRuns(join(otherRoot, '.ai/cezar'), [store.getRun(runId)!]);
+    seedRuns(join(otherRoot, '.ai/squawk'), [store.getRun(runId)!]);
     const other = await registerProject(otherRoot, undefined, testHome());
     for (const path of spellings(bootId, `/runs/${runId}/pin`)) {
       const response = await apiRequest(app, path, { method: 'POST' });

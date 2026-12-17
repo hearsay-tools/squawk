@@ -64,7 +64,7 @@ describe('Stop during CI-tool prelaunch setup (#493)', { timeout: 30_000 }, () =
 
   function project(semaphore: WorkspaceSemaphore) {
     const root = mkdtempSync(join(tmpdir(), 'cez-prelaunch-cancel-'));
-    const store = RunStore.open(join(root, '.ai/cezar'));
+    const store = RunStore.open(join(root, '.ai/squawk'));
     const manager = createFixtureManager(store, root, { home: testHome(), semaphore });
     const result = { root, store, manager, semaphore };
     projects.push(result);

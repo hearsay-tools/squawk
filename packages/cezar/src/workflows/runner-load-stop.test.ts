@@ -30,7 +30,7 @@ it.each(['fresh', 'Continue'] as const)('%s: a Stop during the runner load launc
   vi.stubEnv('HSQ_AUTONAME', '0');
   const root = mkdtempSync(join(tmpdir(), 'cez-runner-load-stop-'));
   roots.push(root);
-  const store = RunStore.open(join(root, '.ai/cezar'));
+  const store = RunStore.open(join(root, '.ai/squawk'));
   let release!: () => void;
   const loaded = new Promise<void>(resolve => { release = resolve; });
   let enterLoad!: () => void;

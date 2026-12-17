@@ -933,7 +933,7 @@ describe('GitHub automation API', () => {
     gitInit(other);
     const created = new Date(Date.now() - 86_400_000).toISOString();
     const occurrenceAt = new Date(Date.now() - 3 * 60_000).toISOString();
-    const dataDir = join(other, '.ai/cezar');
+    const dataDir = join(other, '.ai/squawk');
     mkdirSync(dataDir, { recursive: true });
     writeFileSync(join(dataDir, 'automations.json'), JSON.stringify({
       version: 1,
@@ -1018,16 +1018,13 @@ describe('GitHub automation API', () => {
     expect(listed.counts).toEqual({ matches: 2, launched: 3, duplicates: 1, errors: 3 });
   });
 
-  it('pages both log sources to the end with positive cursors while legacy entries are appended', async () => {
-    const legacy = join(root, '.ai/cezar');
-    const fallback = join(root, '.ai/squawk');
-    mkdirSync(legacy, { recursive: true }); // Select the legacy project before seeding either log source.
-    mkdirSync(fallback, { recursive: true });
-    const rows = (automationId: string) => Array.from({ length: 4 }, (_, index) => JSON.stringify({
+  it('pages the project log to the end with positive cursors while legacy entries are appended', async () => {
+    const legacy = join(root, '.ai/squawk');
+    mkdirSync(legacy, { recursive: true });
+    const rows = (automationId: string) => Array.from({ length: 8 }, (_, index) => JSON.stringify({
       automationId, revision: 1, seq: index + 1, ts: new Date().toISOString(), result: 'skipped', reason: `${automationId}-${index + 1}`,
     })).join('\n') + '\n';
     writeFileSync(join(legacy, 'automation-log.ndjson'), rows('legacy'));
-    writeFileSync(join(fallback, 'automation-log.ndjson'), rows('fallback'));
     const automationStore = AutomationStore.open(legacy);
     const server = app({ automationStore });
     const read = async (cursor?: number) => {

@@ -20,7 +20,7 @@ let previous: boolean;
 beforeEach(() => {
   previous = strictRunExits(true);
   directory = mkdtempSync(join(tmpdir(), 'cez-wait-phases-'));
-  store = openTestRunStore(join(directory, '.ai/cezar'), { keepLive: true });
+  store = openTestRunStore(join(directory, '.ai/squawk'), { keepLive: true });
   id = store.createRun({ title: 'phases', workflow: 'quick-task', task: 'wait', steps: [] }).id;
 });
 afterEach(() => {

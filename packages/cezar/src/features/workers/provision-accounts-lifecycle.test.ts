@@ -81,7 +81,7 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
       await launchAccepted(a, mode); await until(() => sessions.length === 2);
       sessions[1]!.finish(); expect(await f.manager.awaitRunTermination(a.child.workerId, 15000)).toBe(true);
     }
-    const path = join(f.root, '.ai/cezar/runs', `${a.child.workerId}.identity.json`);
+    const path = join(f.root, '.ai/squawk/runs', `${a.child.workerId}.identity.json`);
     if (damage === 'missing') rmSync(path, { force: true }); else writeFileSync(path, '{', { mode: 0o600 });
     if (mode === 'continue') expect(f.manager.continueRun(a.child.workerId, { text: 'again' })).toMatchObject({ ok: false, error: expect.stringContaining('identity') });
     else {
@@ -134,7 +134,7 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
     f.manager.enqueueOwnedRun(worker.id); await until(() => sessions.length === 1);
     expect(sessions[0]!.spec.env?.CLAUDE_CONFIG_DIR).toBeUndefined();
     sessions[0]!.finish(); expect(await f.manager.awaitRunTermination(worker.id, 15000)).toBe(true);
-    rmSync(join(f.root, '.ai/cezar/runs', `${worker.id}.identity.json`));
+    rmSync(join(f.root, '.ai/squawk/runs', `${worker.id}.identity.json`));
     expect(f.manager.continueRun(worker.id, { text: 'again' })).toMatchObject({ ok: false, error: expect.stringContaining('identity') });
     expect(sessions).toHaveLength(1);
   });
@@ -188,7 +188,7 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
     f.store.addStep(worker.id, { id: 'continue-2', name: 'Continue', kind: STEP_KIND.agent, synthetic: 'continuation' });
     setRunStatus(f.store, worker.id, RUN_STATUS.queued, { finishedAt: undefined, currentStepId: undefined, continuationMessage: { id: 'continue-2', text: 'recover legacy', origin: 'human', createdAt: new Date().toISOString() } });
     setRunStatus(f.store, f.parent.id, RUN_STATUS.waiting); f.store.close(); f.manager.dispose();
-    const store = openTestRunStore(join(f.root, '.ai/cezar'), { keepLive: true }); recoveredStores.push(store);
+    const store = openTestRunStore(join(f.root, '.ai/squawk'), { keepLive: true }); recoveredStores.push(store);
     expect(store.getRun(worker.id)?.systemPrompt).toBe(legacyPrompt);
     const manager = createFixtureManager(store, f.root); recoveredManagers.push(manager);
     controller.attachProject({ home: testHome(), id: 'restarted-legacy', root: f.root, store, manager });
@@ -213,7 +213,7 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
     const worker = f.store.getRun(child.workerId)!;
     expect(worker).toMatchObject({ model: 'haiku', agentProfile: settings.agentProfile, systemPrompt: 'parent restriction', workflowDef: { steps: [{ allowedTools: ['Read', 'Bash'], bashAllowlist: ['git status'] }] } });
     f.store.updateRun(run.id, { model: 'sonnet', systemPrompt: 'changed parent' }); f.store.persistence.flush();
-    const reopened = RunStore.open(join(f.root, '.ai/cezar'), { keepLive: true });
+    const reopened = RunStore.open(join(f.root, '.ai/squawk'), { keepLive: true });
     expect(reopened.getRun(child.workerId)).toMatchObject({ model: 'haiku', systemPrompt: 'parent restriction', workflowDef: { steps: [{ allowedTools: ['Read', 'Bash'], bashAllowlist: ['git status'] }] } }); reopened.persistence.flush();
     first.finish(); await until(() => owesRefusal(run.id));
     expect(controller.credentials.authenticate(token)).toBeUndefined();
@@ -231,7 +231,7 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
     const token = delegationToken(sessions[0]!.spec);
     const admission = vi.spyOn(WorkspaceSemaphore.prototype, 'maxParallel').mockReturnValue(0);
     const child = await controller.service.spawn(controller.credentials.authenticate(token)!, { task: 'child', baseline: 'HEAD', requestId: randomUUID() });
-    writeFileSync(join(f.root, '.ai/cezar/config.json'), JSON.stringify({ systemPrompt: 'later config must not enter accepted worker' }));
+    writeFileSync(join(f.root, '.ai/squawk/config.json'), JSON.stringify({ systemPrompt: 'later config must not enter accepted worker' }));
     expect(admission).toHaveBeenCalled(); admission.mockRestore();
     await f.releaseAdmission();
     await until(() => sessions.length === 2);

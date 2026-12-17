@@ -46,7 +46,7 @@ describe('attachment routes (#950)', () => {
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-attachments-'));
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     captured = undefined;
     delivered = undefined;
     const manager = {
@@ -186,7 +186,7 @@ describe('attachment routes (#950)', () => {
 
   describe('GET /api/v1/runs/:id/images/:file', () => {
     const seed = (id: string, name: string, body: string) => {
-      const dir = join(repoRoot, '.ai/cezar', 'runs', `${id}-images`);
+      const dir = join(repoRoot, '.ai/squawk', 'runs', `${id}-images`);
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, name), body);
     };
@@ -196,7 +196,7 @@ describe('attachment routes (#950)', () => {
       seed(run.id, 'regular.txt', 'inside');
       const outside = join(repoRoot, 'secret.txt');
       writeFileSync(outside, 'outside-secret');
-      symlinkSync(outside, join(repoRoot, '.ai/cezar/runs', `${run.id}-images`, name));
+      symlinkSync(outside, join(repoRoot, '.ai/squawk/runs', `${run.id}-images`, name));
       const res = await apiRequest(app, `/api/v1/runs/${run.id}/images/${name}`);
       expect(res.status).toBe(404);
       expect(await res.text()).not.toContain('outside-secret');
@@ -207,7 +207,7 @@ describe('attachment routes (#950)', () => {
       const outside = join(repoRoot, 'outside');
       mkdirSync(outside);
       writeFileSync(join(outside, 'pasted-1.pdf'), 'outside-secret');
-      symlinkSync(outside, join(repoRoot, '.ai/cezar/runs', `${run.id}-images`));
+      symlinkSync(outside, join(repoRoot, '.ai/squawk/runs', `${run.id}-images`));
       const res = await apiRequest(app, `/api/v1/runs/${run.id}/images/pasted-1.pdf`);
       expect(res.status).toBe(404);
     });

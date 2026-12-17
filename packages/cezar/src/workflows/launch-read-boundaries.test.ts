@@ -52,11 +52,11 @@ const delivered: Array<string | ContentBlock[]> = [];
 const agentDelivered: ContentBlock[][] = [];
 const transportTrace: Array<'agent' | 'human'> = [];
 const acceptedWorkflow: WorkflowDef = { name: 'accepted', source: 'built-in', steps: [{ id: 'work', prompt: 'ACCEPTED {{task}}' }] };
-const config = (values: object) => writeFileSync(join(root, '.ai/cezar/config.json'), JSON.stringify(values));
+const config = (values: object) => writeFileSync(join(root, '.ai/squawk/config.json'), JSON.stringify(values));
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'cez-launch-boundary-'));
-  mkdirSync(join(root, '.ai/cezar'), { recursive: true });
+  mkdirSync(join(root, '.ai/squawk'), { recursive: true });
   useTestHome(join(root, 'home') ? Home.sandbox(join(root, 'home')) : undefined);
   vi.stubEnv('HSQ_AUTONAME', '0');
   vi.stubEnv('HSQ_DRY_RUN', '1');
@@ -82,7 +82,7 @@ beforeEach(() => {
       return session;
     },
   };
-  store = RunStore.open(join(root, '.ai/cezar'));
+  store = RunStore.open(join(root, '.ai/squawk'));
   semaphore = new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 1 } });
   manager = createFixtureManager(store, root, { home: testHome(), semaphore });
 });
@@ -113,7 +113,7 @@ async function releaseHead(head: string): Promise<AgentRunSpec> {
 it.each(['edit', 'remove'] as const)('P6-01 task head keeps the accepted ad-hoc workflow after catalog %s', async change => {
   const head = await heldHead();
   manager.startRun(acceptedWorkflow, { task: 'target', worktree: false });
-  const dir = join(root, '.ai/cezar/workflows');
+  const dir = join(root, '.ai/squawk/workflows');
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'accepted.yaml'), 'name: accepted\nsteps:\n  - id: replacement\n    prompt: REPLACEMENT\n');
   if (change === 'remove') rmSync(join(dir, 'accepted.yaml'));
@@ -254,7 +254,7 @@ it('P6-02 P6-06 P6-10 P6-18 P6-22 later step keeps accepted recipe after the fir
   expect(store.getRun(target.id)?.error).toBeUndefined();
   expect(opened).toHaveLength(1);
   store.updateRun(target.id, { task: 'later amendment' });
-  const catalog = join(root, '.ai/cezar/workflows');
+  const catalog = join(root, '.ai/squawk/workflows');
   mkdirSync(catalog, { recursive: true });
   writeFileSync(join(catalog, 'chain.yaml'), 'name: chain\nsteps:\n  - id: first\n    prompt: FIRST {{task}}\n  - id: second\n    prompt: REPLACED {{task}}\n');
   config({ defaultRunner: 'pi', systemPrompt: 'later default' });
@@ -368,7 +368,7 @@ it('P6-13 P6-14 held queued attachments use replacement bytes and reach only the
   const queued = manager.enqueueMessage(target.id, [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: Buffer.from('old bytes').toString('base64') } }]);
   expect(queued?.images).toHaveLength(1);
   const name = queued!.images![0]!.split('/').pop()!;
-  writeFileSync(join(root, '.ai/cezar/runs', `${target.id}-images`, name), 'current bytes');
+  writeFileSync(join(root, '.ai/squawk/runs', `${target.id}-images`, name), 'current bytes');
   const first = await releaseHead(head);
   expect(first.images).toEqual([{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: Buffer.from('current bytes').toString('base64') } }]);
   await completeStep(1);
@@ -520,7 +520,7 @@ it.each(['changed', 'deleted'] as const)('P6-35 Continue retains recorded-accoun
 });
 
 function disableTeamSkill(kind: 'skill' | 'source'): void {
-  if (kind === 'skill') writeFileSync(join(root, '.ai/cezar/ui-state.json'), JSON.stringify({ disabledTeamSkills: [{ repo: 'fixture/launch-skills', name: 'team-playbook' }] }));
+  if (kind === 'skill') writeFileSync(join(root, '.ai/squawk/ui-state.json'), JSON.stringify({ disabledTeamSkills: [{ repo: 'fixture/launch-skills', name: 'team-playbook' }] }));
   else config({ skillsRepos: [{ repo: 'fixture/launch-skills', ref: 'main', enabled: false }] });
 }
 
@@ -601,7 +601,7 @@ async function liveSlashAtBoundary(kind: 'skill' | 'source', order: 'before' | '
 
 const pastedImage = (body: string) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/png', data: Buffer.from(body).toString('base64') } });
 function removeImage(id: string, url: string): void {
-  rmSync(join(root, '.ai/cezar/runs', `${id}-images`, url.split('/').pop()!));
+  rmSync(join(root, '.ai/squawk/runs', `${id}-images`, url.split('/').pop()!));
 }
 
 it('P6-15 queued Continue omits an image deleted before task-head hydration', async () => {
@@ -660,7 +660,7 @@ it('P6-03 P6-27 Continue keeps the stored authored model after the catalog defin
   const first = await waitForOpen(target.id, 1);
   expect(first.model).toBe('claude-sonnet-4-6');
   await finishInitial(target.id);
-  const dir = join(root, '.ai/cezar/workflows');
+  const dir = join(root, '.ai/squawk/workflows');
   mkdirSync(dir, { recursive: true });
   const file = join(dir, 'authored.yaml');
   writeFileSync(file, 'name: authored\nsteps:\n  - id: work\n    prompt: REPLACED\n');
@@ -671,7 +671,7 @@ it('P6-03 P6-27 Continue keeps the stored authored model after the catalog defin
 });
 
 it.each([true, false])('P6-01 restart uses persisted definition=%s and retains legacy catalog fallback', async persisted => {
-  const dir = join(root, '.ai/cezar/workflows');
+  const dir = join(root, '.ai/squawk/workflows');
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'accepted.yaml'), 'name: accepted\nsteps:\n  - id: work\n    prompt: CATALOG {{task}}\n');
   const target = store.createRun({ title: 'recovery', task: 'recovered', workflow: 'accepted', worktree: false,
@@ -684,7 +684,7 @@ it.each([true, false])('P6-01 restart uses persisted definition=%s and retains l
 it('P6-13 recovery without live blocks reads current persisted bytes and reports deleted files', async () => {
   const target = store.createRun({ title: 'recovery', task: 'recovered', workflow: 'accepted', workflowDef: acceptedWorkflow,
     worktree: false, steps: [{ id: 'work', name: 'work', kind: STEP_KIND.agent }] });
-  const dir = join(root, '.ai/cezar/runs', `${target.id}-images`);
+  const dir = join(root, '.ai/squawk/runs', `${target.id}-images`);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'current.png'), 'replacement');
   store.updateRun(target.id, { taskImages: [`/images/current.png`, '/images/deleted.png'] });
@@ -792,7 +792,7 @@ function holdAccount(runner: 'claude' | 'codex'): string {
 
 it('P6-14 opening attachments are selected after awaited worktree setup', async () => {
   initGit();
-  config({ worktreeSetup: { commands: ['rm "$HSQ_PROJECT_ROOT/.ai/cezar/runs/$HSQ_TASK_ID-images/pasted-1.png"'] } });
+  config({ worktreeSetup: { commands: ['rm "$HSQ_PROJECT_ROOT/.ai/squawk/runs/$HSQ_TASK_ID-images/pasted-1.png"'] } });
   const target = manager.startRun(acceptedWorkflow, { task: 'target', images: [pastedImage('live bytes')] });
   const launched = await waitForOpen(target.id, 1);
   expect(store.getRun(target.id)?.worktreeSetup?.status).toBe('done');

@@ -49,7 +49,7 @@ describe('startServer project warm-up', () => {
     home = mkdtempSync(join(tmpdir(), 'cez-warmup-home-'));
     bootRoot = mkdtempSync(join(tmpdir(), 'cez-warmup-boot-'));
     otherRoot = mkdtempSync(join(tmpdir(), 'cez-warmup-other-'));
-    mkdirSync(join(bootRoot, '.ai/cezar'), { recursive: true });
+    mkdirSync(join(bootRoot, '.ai/squawk'), { recursive: true });
     useTestHome(home ? Home.sandbox(home) : undefined);
     process.env.HSQ_DRY_RUN = '1';
     delete process.env.HSQ_PROJECT_WARMUP;
@@ -69,7 +69,7 @@ describe('startServer project warm-up', () => {
   const boot = async (): Promise<{ contexts: ProjectContexts; bootId: string; otherId: string; close: () => void }> => {
     const bootId = (await registerProject(bootRoot, undefined, testHome())).id;
     const otherId = (await registerProject(otherRoot, undefined, testHome())).id;
-    const store = RunStore.open(join(bootRoot, '.ai/cezar'), { keepLive: true });
+    const store = RunStore.open(join(bootRoot, '.ai/squawk'), { keepLive: true });
     const contexts = new ProjectContexts({ createRunner, createManager: createFakeRunManager, home: testHome(), listProjects: () => listProjects(testHome())});
     const server = startServer({ home: testHome(),
       repoRoot: bootRoot,
@@ -122,7 +122,7 @@ describe('startServer project warm-up', () => {
     const warmAll = vi.spyOn(ProjectContexts.prototype, 'warmAll');
     const bootId = (await registerProject(bootRoot, undefined, testHome())).id;
     const otherId = (await registerProject(otherRoot, undefined, testHome())).id;
-    const store = RunStore.open(join(bootRoot, '.ai/cezar'), { keepLive: true });
+    const store = RunStore.open(join(bootRoot, '.ai/squawk'), { keepLive: true });
     const contexts = new ProjectContexts({ createRunner, createManager: createFakeRunManager, home: testHome(), listProjects: () => listProjects(testHome())});
     const server = startServer({ home: testHome(),
       repoRoot: bootRoot,

@@ -26,20 +26,20 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'cez-session-context-'));
   project = join(root, 'project');
   worktree = join(root, 'worktree');
-  mkdirSync(join(project, '.ai/cezar/runs'), { recursive: true });
+  mkdirSync(join(project, '.ai/squawk/runs'), { recursive: true });
   mkdirSync(worktree, { recursive: true });
-  handoff = join(project, '.ai/cezar/runs/run-1.handoff.md');
+  handoff = join(project, '.ai/squawk/runs/run-1.handoff.md');
   writeFileSync(handoff, '# Handoff\n\n## Progress log\n\n## Resume notes\nNext: tests.\n');
 });
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 function rules(yaml: string): void {
-  writeFileSync(join(project, '.ai/cezar/context.yaml'), yaml);
+  writeFileSync(join(project, '.ai/squawk/context.yaml'), yaml);
 }
 
 function localRules(yaml: string): void {
-  writeFileSync(join(project, '.ai/cezar/context.local.yaml'), yaml);
+  writeFileSync(join(project, '.ai/squawk/context.local.yaml'), yaml);
 }
 
 function input(overrides: Partial<SessionContextInput> = {}): SessionContextInput {
@@ -182,7 +182,7 @@ describe('session context: configuration', () => {
   });
 
   it('skips a context.yaml that is not readable', () => {
-    mkdirSync(join(project, '.ai/cezar/context.yaml'));
+    mkdirSync(join(project, '.ai/squawk/context.yaml'));
     expect(loadSessionContextRules(project).reports).toEqual([
       expect.objectContaining({ id: 'context.yaml', status: REPORT_STATUS.skipped, reason: expect.stringContaining('is a directory') }),
     ]);
@@ -305,11 +305,11 @@ describe('session context: templates', () => {
 // stalled read would freeze this worker too, so the case runs only where `mkfifo` exists.
 describe.skipIf(process.platform === 'win32')('session context: special files', () => {
   it('refuses a FIFO as context.yaml, as an included file and as the handoff, without blocking', () => {
-    execFileSync('mkfifo', [join(project, '.ai/cezar/context.yaml')]);
+    execFileSync('mkfifo', [join(project, '.ai/squawk/context.yaml')]);
     expect(loadSessionContextRules(project).reports).toEqual([
       expect.objectContaining({ id: 'context.yaml', status: REPORT_STATUS.skipped, reason: 'not a regular file; custom rules skipped' }),
     ]);
-    rmSync(join(project, '.ai/cezar/context.yaml'));
+    rmSync(join(project, '.ai/squawk/context.yaml'));
     execFileSync('mkfifo', [join(worktree, 'pipe')]);
     rules(`version: 1\nrules:\n${rule('pipe', '{{file:pipe}}')}`);
     rmSync(handoff);

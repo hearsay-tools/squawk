@@ -132,7 +132,7 @@ describe('attached parent files in the worker worktree', { timeout: 30_000 }, ()
   it('a worker re-queued past its first step does not get a deleted attachment back', async () => {
     commit('.gitignore', 'qa/\n');
     for (const [path, content] of Object.entries(ATTACHED)) write(path, content);
-    const dir = join(f.root, '.ai/cezar/workflows'); mkdirSync(dir, { recursive: true });
+    const dir = join(f.root, '.ai/squawk/workflows'); mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'two-step.yaml'), ['name: two-step', 'steps:', '  - id: first', '    prompt: "{{task}}"', '  - id: second', '    prompt: "again"'].join('\n'));
     const { workerId } = await f.service.spawn(f.caller, { task: 'inspect', baseline: 'parent-head', requestId: randomUUID(), workflow: 'two-step',
       context: { artifacts: Object.keys(ATTACHED).map(path => ({ kind: 'parent-file' as const, path })) } });

@@ -54,7 +54,7 @@ describe('removal cases on a real repository', () => {
 
   beforeEach(async () => {
     ({ repoRoot, cezHome } = await worktreesRepo());
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     app = createApp({ home: testHome(), repoRoot, store, manager: claimsManager(store), version: '0.0.0-test' });
   });
 

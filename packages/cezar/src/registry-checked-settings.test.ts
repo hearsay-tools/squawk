@@ -28,7 +28,7 @@ describe('registry-checked stored settings with every built-in registered', () =
     homeDir = mkdtempSync(join(tmpdir(), 'cez-checked-settings-'));
     useTestHome(Home.sandbox(homeDir));
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-checked-repo-'));
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
   });
 
   afterEach(() => {
@@ -40,13 +40,13 @@ describe('registry-checked stored settings with every built-in registered', () =
 
   it('project config keeps every built-in defaultRunner, and a raw-merge write keeps the file value', async () => {
     for (const id of BUILT_IN_RUNNER_IDS) {
-      writeFileSync(join(repoRoot, '.ai/cezar', 'config.json'), JSON.stringify({ defaultRunner: id }), 'utf8');
+      writeFileSync(join(repoRoot, '.ai/squawk', 'config.json'), JSON.stringify({ defaultRunner: id }), 'utf8');
       expect((await loadConfig(repoRoot, testHome())).defaultRunner, id).toBe(id);
     }
-    writeFileSync(join(repoRoot, '.ai/cezar', 'config.json'), JSON.stringify({ defaultRunner: 'pi' }), 'utf8');
-    await updateConfigFile(join(repoRoot, '.ai/cezar'), (current) =>
+    writeFileSync(join(repoRoot, '.ai/squawk', 'config.json'), JSON.stringify({ defaultRunner: 'pi' }), 'utf8');
+    await updateConfigFile(join(repoRoot, '.ai/squawk'), (current) =>
       current.ok ? { write: { ...current.raw, plannerModel: 'haiku' }, result: undefined } : { refuse: undefined });
-    expect(JSON.parse(readFileSync(join(repoRoot, '.ai/cezar', 'config.json'), 'utf8')).defaultRunner).toBe('pi');
+    expect(JSON.parse(readFileSync(join(repoRoot, '.ai/squawk', 'config.json'), 'utf8')).defaultRunner).toBe('pi');
     expect((await loadConfig(repoRoot, testHome())).defaultRunner).toBe('pi');
   });
 

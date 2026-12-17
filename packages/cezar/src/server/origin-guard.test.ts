@@ -33,7 +33,7 @@ describe('request-origin guard (#426)', () => {
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-guard-'));
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     delete process.env.HSQ_REMOTE;
     process.env.HSQ_DRY_RUN = '1'; // keeps the /api/v1/health probe off the network
     // Capturing stub (the start-run.test.ts pattern) — the guard runs before
@@ -309,7 +309,7 @@ describe('request-origin guard — hosted mode (#426)', () => {
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-guard-hosted-'));
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     process.env.HSQ_REMOTE = '1';
     const manager = {
       startRun: (_workflow: WorkflowDef, input: StartRunInput) =>

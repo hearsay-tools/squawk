@@ -14,7 +14,7 @@ describe('recover() reads legacy generated-inbox records — hearsay-tools/cezar
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'cez-recover-'));
-    dataDir = join(root, '.ai/cezar');
+    dataDir = join(root, '.ai/squawk');
     store = RunStore.open(dataDir);
   });
 

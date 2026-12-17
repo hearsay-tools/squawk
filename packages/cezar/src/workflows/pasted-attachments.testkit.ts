@@ -147,7 +147,7 @@ export function usePastedAttachmentsFixture(): PastedAttachmentsFixture {
 
   beforeAll(async () => {
     fx.repoRoot = mkdtempSync(join(tmpdir(), 'cez-pasted-'));
-    fx.dataDir = join(fx.repoRoot, '.ai/cezar');
+    fx.dataDir = join(fx.repoRoot, '.ai/squawk');
     fx.argsFile = join(fx.repoRoot, 'mock-args.ndjson');
     fx.stdinFile = join(fx.repoRoot, 'mock-stdin.ndjson');
     savedEnv.HSQ_DRY_RUN = process.env.HSQ_DRY_RUN;

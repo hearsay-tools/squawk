@@ -36,7 +36,7 @@ describe('a crashed owner\'s claim on a settled family', () => {
     execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root });
     execFileSync('git', ['config', 'gc.auto', '0'], { cwd: root });
     execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@local', 'commit', '--allow-empty', '-qm', 'base'], { cwd: root });
-    dataDir = join(root, '.ai/cezar');
+    dataDir = join(root, '.ai/squawk');
     mkdirSync(dataDir, { recursive: true });
   });
 

@@ -65,7 +65,7 @@ describe('Git rediscovery for a project opened before its first commit (hearsay-
     const root = mkdtempSync(join(parent, 'project-'));
     roots.push(root);
     prepare(root);
-    const store = RunStore.open(join(root, '.ai/cezar'));
+    const store = RunStore.open(join(root, '.ai/squawk'));
     const semaphore = new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 16, ...limitsFor(root) } });
     const work = new TrackedWork();
     const original = globalThis.setInterval;

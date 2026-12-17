@@ -17,7 +17,7 @@ describe('bounded peer discovery pages', () => {
   const tasks = async (all = false, offset = 0) => discoveredTasksSchema.parse(await f.service.discover(f.caller, { kind: 'tasks', all, offset }));
 
   it('does not materialize archived history for the default page or later all-history pages', async () => {
-    const db = RunDatabase.open(join(f.root, '.ai/cezar/runs.db'));
+    const db = RunDatabase.open(join(f.root, '.ai/squawk/runs.db'));
     try {
       const records = Array.from({ length: 5040 }, (_, index) => makeRunRecord({
         id: randomUUID(), title: `History ${index}`, status: RUN_STATUS.done, archived: index >= 40,
@@ -46,7 +46,7 @@ describe('bounded peer discovery pages', () => {
   });
 
   it('skips malformed cold JSON without losing readable peers', async () => {
-    const db = RunDatabase.open(join(f.root, '.ai/cezar/runs.db'));
+    const db = RunDatabase.open(join(f.root, '.ai/squawk/runs.db'));
     try {
       const broken = makeRunRecord({ id: randomUUID(), status: RUN_STATUS.done });
       const healthy = makeRunRecord({ id: randomUUID(), status: RUN_STATUS.done });
@@ -61,7 +61,7 @@ describe('bounded peer discovery pages', () => {
   });
 
   it('keeps offsets stable when schema-invalid cold roots become unreadable', async () => {
-    const db = RunDatabase.open(join(f.root, '.ai/cezar/runs.db'));
+    const db = RunDatabase.open(join(f.root, '.ai/squawk/runs.db'));
     try {
       const records = Array.from({ length: 72 }, (_, index) => makeRunRecord({
         id: randomUUID(), status: RUN_STATUS.done,
@@ -84,7 +84,7 @@ describe('bounded peer discovery pages', () => {
   });
 
   it('keeps held roots in their proper rank without duplicating their stored rows', async () => {
-    const db = RunDatabase.open(join(f.root, '.ai/cezar/runs.db'));
+    const db = RunDatabase.open(join(f.root, '.ai/squawk/runs.db'));
     try {
       const records = Array.from({ length: 70 }, (_, index) => makeRunRecord({ id: randomUUID(), createdAt: new Date(Date.UTC(2020, 0, 1) + index * 2000).toISOString() }));
       db.transaction({ upserts: records.map(run => encodeRunRow(run)), deletes: [] });

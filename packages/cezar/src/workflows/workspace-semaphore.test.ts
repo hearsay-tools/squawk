@@ -120,7 +120,7 @@ describe('workspace semaphore across RunManagers (step 2.5)', () => {
     semaphore: WorkspaceSemaphore,
   ): { store: RunStore; manager: RunManager; root: string } {
     const root = fixtureRepo(prefix, roots);
-    const store = RunStore.open(join(root, '.ai/cezar'));
+    const store = RunStore.open(join(root, '.ai/squawk'));
     const manager = createFixtureManager(store, root, { home: testHome(), semaphore });
     stores.push(store);
     managers.push(manager);
@@ -358,7 +358,7 @@ describe('workspace semaphore across RunManagers (step 2.5)', () => {
 
   it('applies the owning project cap when the manager runs from a Squawk task worktree', async () => {
     const ownerRoot = fixtureRepo('cez-wsem-owner-cap-', roots);
-    const taskRoot = join(ownerRoot, '.ai/cezar/worktrees/task-run');
+    const taskRoot = join(ownerRoot, '.ai/squawk/worktrees/task-run');
     // The manager runs from taskRoot: teardown drains it there before it removes ownerRoot (hearsay-tools/cezarion#1804).
     roots.push(taskRoot);
     mkdirSync(taskRoot, { recursive: true });
@@ -373,7 +373,7 @@ describe('workspace semaphore across RunManagers (step 2.5)', () => {
         projectLimits: new Map([[realpathSync(ownerRoot), 4]]),
       },
     });
-    const store = RunStore.open(join(taskRoot, '.ai/cezar'));
+    const store = RunStore.open(join(taskRoot, '.ai/squawk'));
     const manager = createFixtureManager(store, taskRoot, { home: testHome(), semaphore });
     stores.push(store);
     managers.push(manager);
@@ -404,7 +404,7 @@ describe('workspace semaphore across RunManagers (step 2.5)', () => {
       initial: { maxParallel: 3 },
     });
     await semaphore.refresh();
-    const store = RunStore.open(join(root, '.ai/cezar'), { keepLive: true });
+    const store = RunStore.open(join(root, '.ai/squawk'), { keepLive: true });
     const firstManager = createFixtureManager(store, root, { home: testHome(), semaphore });
     stores.push(store);
 
@@ -511,7 +511,7 @@ describe('workspace semaphore across RunManagers (step 2.5)', () => {
   it('restart continuation releases its starting slot after becoming active', async () => {
     const root = fixtureRepo('cez-wsem-recover-starting-', roots);
     const semaphore = new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 1 } });
-    const store = RunStore.open(join(root, '.ai/cezar'), { keepLive: true });
+    const store = RunStore.open(join(root, '.ai/squawk'), { keepLive: true });
     const manager = createFixtureManager(store, root, { home: testHome(), semaphore });
     stores.push(store);
     managers.push(manager);

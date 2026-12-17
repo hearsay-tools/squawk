@@ -192,7 +192,7 @@ export function deliveryCells(runners: string[], it: typeof registerTest = regis
         expect(settled(run.id, timer.id)).toBeUndefined();
         const [card] = openQuestionCards(run.id);
         store.updateRun(run.id, { waitDeliveryFailures: 2 });
-        const commits = recordCommits(join(root, '.ai/cezar'));
+        const commits = recordCommits(join(root, '.ai/squawk'));
         expect(answerQuestion(run.id, card!, answerOf(run.id))).toMatchObject({ ok: true, askSeq });
         commits.stop();
         expect(store.getRun(run.id)?.automaticWakes).toBe(0);
@@ -265,7 +265,7 @@ export function deliveryCells(runners: string[], it: typeof registerTest = regis
       store.updateRun(run.id, { waitDeliveryFailures: 2 });
       store.persistence.flush();
       const unmute = muteLockedDatabaseLogs();
-      const unblock = blockRunWrites(join(root, '.ai/cezar'));
+      const unblock = blockRunWrites(join(root, '.ai/squawk'));
       try {
         expect(manager.finish(run.id)).toBe(true);
         await until(() => !manager.isActive(run.id));

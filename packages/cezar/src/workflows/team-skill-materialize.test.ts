@@ -44,11 +44,11 @@ describe('native skills do not materialize Squawk copies', () => {
     await run('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
     await run('git', ['config', 'gc.auto', '0'], { cwd: repoRoot });
     await run('git', ['config', 'maintenance.auto', 'false'], { cwd: repoRoot });
-    mkdirSync(join(repoRoot, '.ai/cezar/skills'), { recursive: true });
-    writeFileSync(join(repoRoot, '.ai/cezar/skills', `${LEGACY}.md`), BODY);
+    mkdirSync(join(repoRoot, '.ai/squawk/skills'), { recursive: true });
+    writeFileSync(join(repoRoot, '.ai/squawk/skills', `${LEGACY}.md`), BODY);
     await run('git', ['add', '-A'], { cwd: repoRoot });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot, { skillCatalog: fixedSkillCatalog([{
       id: NATIVE, name: NATIVE, scope: 'user', path: join(repoRoot, 'account-skills', NATIVE, 'SKILL.md'),
     }]) });

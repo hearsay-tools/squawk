@@ -50,7 +50,7 @@ describe('agent profiles API', () => {
     delete process.env.HSQ_REMOTE;
     // Deterministic on any machine: no real agent CLIs are probed.
     process.env.HSQ_DRY_RUN = '1';
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     clearProjectProbeCache();
   });
 
@@ -659,7 +659,7 @@ describe('agent profiles API', () => {
     }
   });
 
-  describe('hosted mode', () => {
+  describe('hosted mode (HSQ_REMOTE)', () => {
     beforeEach(() => {
       process.env.HSQ_REMOTE = '1';
     });

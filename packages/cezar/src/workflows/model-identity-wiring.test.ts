@@ -53,9 +53,9 @@ describe('model identity wiring (dry run)', () => {
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await run('git', ['add', '-A'], { cwd: repoRoot });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
-    writeFileSync(join(repoRoot, '.ai/cezar', 'config.json'), JSON.stringify({ maxParallel: 1 }), 'utf8');
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
+    writeFileSync(join(repoRoot, '.ai/squawk', 'config.json'), JSON.stringify({ maxParallel: 1 }), 'utf8');
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
   });
 
   beforeEach(() => {
@@ -176,7 +176,7 @@ describe('model identity wiring (dry run)', () => {
       steps: workflow.steps.map((step) => step.id === 'work' ? { ...step, effort } : step),
     };
     writeFileSync(
-      join(repoRoot, '.ai/cezar', 'config.json'),
+      join(repoRoot, '.ai/squawk', 'config.json'),
       JSON.stringify({ maxParallel: 1, modelsLocked: true }),
       'utf8',
     );
@@ -189,7 +189,7 @@ describe('model identity wiring (dry run)', () => {
       );
     } finally {
       writeFileSync(
-        join(repoRoot, '.ai/cezar', 'config.json'),
+        join(repoRoot, '.ai/squawk', 'config.json'),
         JSON.stringify({ maxParallel: 1 }),
         'utf8',
       );

@@ -1,6 +1,6 @@
 import { markFreshProject } from './project-migration/fresh.ts';
-import { noticeLegacyProject, projectPaths } from './project-paths.ts';
-import { fallbackWorkflowPath } from './workflows/load.ts';
+import { projectPaths } from './project-paths.ts';
+import { existingWorkflowPath } from './workflows/load.ts';
 import { commandText } from './home/command.ts';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -25,7 +25,7 @@ export async function initCommand(repoRoot: string): Promise<void> {
   const examples: Array<{ path: string; fallback: () => Promise<string | undefined>; content: string }> = [
     {
       path: join(workflowsDir, 'fix-and-verify.yaml'),
-      fallback: () => fallbackWorkflowPath(repoRoot, 'fix-and-verify'),
+      fallback: () => existingWorkflowPath(repoRoot, 'fix-and-verify'),
       content: `name: fix-and-verify
 description: Implement the task, then run your test command; on failure the agent retries with the failing output.
 steps:
@@ -43,7 +43,7 @@ steps:
   ];
 
   for (const example of examples) {
-    // A starter with the same name under .ai/squawk/ is the user's: a legacy copy would hide it.
+    // A starter with the same name under .ai/squawk/ is the user's: another copy would hide it.
     const fallback = existsSync(example.path) ? undefined : await example.fallback();
     if (existsSync(example.path)) {
       console.log(`  = ${example.path} (exists, left untouched)`);
@@ -62,7 +62,6 @@ steps:
 /** The project's run store, at the start of a process: a busy database is waited out
  *  (`retryBusy`), and a store that cannot open throws its `RunStoreOpenError`. */
 export function openStore(repoRoot: string, opts?: { keepLive?: boolean; repoHandleSignal?: AbortSignal }): RunStore {
-  noticeLegacyProject(repoRoot);
   const dataDir = projectPaths(repoRoot).write;
   // First: an open that fails may already have created the database and the history backups.
   // No await between the check and the open; later store writes pass the store's own backstop.

@@ -20,7 +20,7 @@ describe('scheduler repository probe budget (#364)', () => {
 
   function fixture() {
     const root = mkdtempSync(join(tmpdir(), 'cez-pump-repo-'));
-    const store = RunStore.open(join(root, '.ai/cezar'));
+    const store = RunStore.open(join(root, '.ai/squawk'));
     const semaphore = new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 } });
     const manager = new RunManager(store, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome(), semaphore });
     fixtures.push({ root, store, manager });

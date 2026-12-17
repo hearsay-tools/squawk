@@ -147,7 +147,7 @@ describe('createBootContext', () => {
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'cez-server-deps-'));
-    dataDir = join(root, '.ai/cezar');
+    dataDir = join(root, '.ai/squawk');
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -208,7 +208,7 @@ describe('context listeners', () => {
     let store: RunStore;
     beforeEach(() => {
       root = mkdtempSync(join(tmpdir(), 'cez-server-deps-app-'));
-      store = RunStore.open(join(root, '.ai/cezar'));
+      store = RunStore.open(join(root, '.ai/squawk'));
     });
     afterEach(() => {
       store.persistence.flush();

@@ -31,7 +31,7 @@ describe('POST /api/v1/runs systemPrompt', () => {
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-startrun-'));
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     captured = undefined;
     // #471: these assertions are about systemPrompt, so pin the inbox on and
     // let the dedicated suite below own the gate's behavior.
@@ -105,7 +105,7 @@ describe('POST /api/v1/runs systemPrompt', () => {
 
   it('rejects a model override from repository lock config but still accepts a runner choice', async () => {
     writeFileSync(
-      join(repoRoot, '.ai', 'cezar', 'config.json'),
+      join(repoRoot, '.ai', 'squawk', 'config.json'),
       JSON.stringify({ modelsLocked: true }),
       'utf8',
     );
@@ -127,7 +127,7 @@ describe('POST /api/v1/runs systemPrompt', () => {
     expect(captured?.effort).toBe('high');
 
     writeFileSync(
-      join(repoRoot, '.ai', 'cezar', 'config.json'),
+      join(repoRoot, '.ai', 'squawk', 'config.json'),
       JSON.stringify({ modelsLocked: true }),
       'utf8',
     );

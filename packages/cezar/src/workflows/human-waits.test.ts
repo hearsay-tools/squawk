@@ -206,7 +206,7 @@ describe('human waits (hearsay-tools/cezarion#1234)', { timeout: 45_000 }, () =>
     if (!registered.ok) throw Error('registration refused');
     // The process dies mid-turn, after the registration and before its turn end.
     const events = eventCheckpoint();
-    const disk = readPersistedRuns(join(root, '.ai/cezar'));
+    const disk = readPersistedRuns(join(root, '.ai/squawk'));
     await restart(false, disk, events);
     await until(() => needsYou(run.id));
     // hearsay-tools/cezarion#1458: the context survives the restart, read from the card.

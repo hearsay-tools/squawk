@@ -39,7 +39,7 @@ describe('recover() with tied runs in a one-slot project', () => {
     // answers the no-wait nudge with squawk_done, so the first run frees the slot.
     vi.stubEnv('HSQ_MOCK_NUDGE_REPLY', 'done');
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-recovery-order-'));
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
   });
 
   afterEach(async () => {
@@ -55,8 +55,8 @@ describe('recover() with tied runs in a one-slot project', () => {
     // File order is not id order: by id, the second would go first.
     const first = 'eeeeeeee-1111-4222-8333-ffffffffffff';
     const second = 'cccccccc-1111-4222-8333-dddddddddddd';
-    writeFileSync(join(repoRoot, '.ai/cezar/runs.json'), JSON.stringify([record(first), record(second)]));
-    store = RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true });
+    writeFileSync(join(repoRoot, '.ai/squawk/runs.json'), JSON.stringify([record(first), record(second)]));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true });
     const manager = createFixtureManager(store, repoRoot, { home: testHome(), semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 1 } }) });
 
     // The order the two leave the queue: recovery requeues both, then the pump starts them.

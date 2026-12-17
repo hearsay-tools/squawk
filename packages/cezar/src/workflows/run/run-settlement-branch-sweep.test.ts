@@ -25,11 +25,11 @@ function fixture(retention?: number) {
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root });
   execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@local', 'commit', '--allow-empty', '-qm', 'base'], { cwd: root });
   if (retention !== undefined) {
-    mkdirSync(join(root, '.ai/cezar'), { recursive: true });
-    writeFileSync(join(root, '.ai/cezar/config.json'), JSON.stringify({ worktreeRetention: retention }));
+    mkdirSync(join(root, '.ai/squawk'), { recursive: true });
+    writeFileSync(join(root, '.ai/squawk/config.json'), JSON.stringify({ worktreeRetention: retention }));
   }
   vi.stubEnv('HSQ_DRY_RUN', '1');
-  const made = { root, store: RunStore.open(join(root, '.ai/cezar')) };
+  const made = { root, store: RunStore.open(join(root, '.ai/squawk')) };
   fixtures.push(made);
   return made;
 }
@@ -38,7 +38,7 @@ function fixture(retention?: number) {
 function settlement(root: string, store: RunStore, sweepBranches?: (keep: number) => void) {
   const work = new TrackedWork();
   const semaphore = new WorkspaceSemaphore({ home: testHome() });
-  const context = { createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/cezar'), work, semaphore, disposed: () => false, sweepBranches };
+  const context = { createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/squawk'), work, semaphore, disposed: () => false, sweepBranches };
   const host = unused<ConstructorParameters<typeof RunSettlement>[8]>('RunSettlement.host', { claimWorktreeReclaim: () => null });
   return new RunSettlement(context, unused('HumanWaits'), unused('WorkerQuestions'), unused('WorktreeAutosave'),
     unused('RunLine'), unused('AutoResumeScheduler'), unused('WorkerExecutions'),

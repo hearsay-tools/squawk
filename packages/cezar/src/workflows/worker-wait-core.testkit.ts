@@ -144,7 +144,7 @@ export function useWorkerWaitFixture(options: { processScope?: false; nudgeReply
     cpSync(repository!, root, { recursive: true });
     work = new TrackedWork(); toolGenerations.clear();
     semaphore = new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 1 } });
-    store = RunStore.open(join(root, '.ai/cezar'), { keepLive: true });
+    store = RunStore.open(join(root, '.ai/squawk'), { keepLive: true });
     manager = new RunManager(store, root, { acquireCiResources: ciResources, createRunner: fixtureRunners, semaphore, work, ...(options.unreadInputGraceMs === undefined ? {} : { unreadInputGraceMs: options.unreadInputGraceMs }),
       ...(options.subagentGraceMs === undefined ? { home: testHome(),} : { home: testHome(), subagentGraceMs: options.subagentGraceMs }),
       ...(options.subagentDeadlineMs === undefined ? { home: testHome(),} : { home: testHome(), subagentDeadlineMs: options.subagentDeadlineMs }) }); track();
@@ -379,7 +379,7 @@ export function register(parentId: string, ids: string[], seconds = 600) {
   return manager.registerWorkerWait(parentId, workerWaitRequestSchema.parse({ workerIds: ids, timeoutSeconds: seconds }));
 }
 function runFiles(suffix: string): Map<string, string> {
-  const dir = join(root, '.ai/cezar/runs');
+  const dir = join(root, '.ai/squawk/runs');
   return new Map(readdirSync(dir).filter(name => name.endsWith(suffix)).map(name => [join(dir, name), readFileSync(join(dir, name), 'utf8')]));
 }
 /** Event logs (`<id>.ndjson`) as they stand now, for `restart`'s `events`. */
@@ -397,7 +397,7 @@ export function eventCheckpoint(): Map<string, string> {
  * Every other file stays as the stop wrote it, the event logs too when `events` is not given. */
 export async function restart(fakeClock = false, diskCheckpoint?: readonly unknown[], events?: Map<string, string>) {
   checkpoint('restart-stop-start');
-  store.persistence.flush(); const disk = diskCheckpoint ?? readPersistedRuns(join(root, '.ai/cezar'));
+  store.persistence.flush(); const disk = diskCheckpoint ?? readPersistedRuns(join(root, '.ai/squawk'));
   const workerRecords = [...runFiles('.execution.json'), ...[...runFiles('.processes.json')].map(([path, content]) => {
     const record = JSON.parse(content) as { controller: object };
     return [path, JSON.stringify({ ...record, controller: { ...record.controller, pid: ABSENT_PROCESS_PID } })] as const;
@@ -406,10 +406,10 @@ export async function restart(fakeClock = false, diskCheckpoint?: readonly unkno
   await until(() => store.queries.listRunIds().every(id => !manager.isActive(id)));
   await Promise.all(executions.splice(0));
   await Promise.all(bookkeeping.splice(0)); manager.dispose(); store.close(); checkpoint('restart-stopped');
-  seedRuns(join(root, '.ai/cezar'), disk);
+  seedRuns(join(root, '.ai/squawk'), disk);
   // The store reads a worker record only when no other user can read or write it.
   for (const [path, content] of [...workerRecords, ...events ?? []]) writeFileSync(path, content, { mode: 0o600 });
-  store = RunStore.open(join(root, '.ai/cezar'), { keepLive: true });
+  store = RunStore.open(join(root, '.ai/squawk'), { keepLive: true });
   if (fakeClock) vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
   manager = new RunManager(store, root, { acquireCiResources: ciResources, createRunner: fixtureRunners, home: testHome(), semaphore, work }); track(); checkpoint('restart-recover-start');
   await manager.recover(); checkpoint('restart-recovered');
@@ -458,10 +458,10 @@ export function reopenRuntime() {
   store.close();
   // As `serve` boots: a store that cannot open is kept as `RunStore.unavailable` (#779).
   try {
-    store = RunStore.open(join(root, '.ai/cezar'), { keepLive: true });
+    store = RunStore.open(join(root, '.ai/squawk'), { keepLive: true });
   } catch (error) {
     if (!(error instanceof RunStoreOpenError)) throw error;
-    store = RunStore.unavailable(join(root, '.ai/cezar'), error);
+    store = RunStore.unavailable(join(root, '.ai/squawk'), error);
   }
   manager = new RunManager(store, root, { acquireCiResources: ciResources, createRunner: fixtureRunners, home: testHome(), semaphore, work });
   track();

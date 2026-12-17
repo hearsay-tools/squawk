@@ -85,7 +85,7 @@ describe('discoverCockpit', () => {
 
   it('resolves a task worktree to its parent project', async () => {
     const repo = gitRepo();
-    const worktree = join(repo, '.ai/cezar/worktrees/abc');
+    const worktree = join(repo, '.ai/squawk/worktrees/abc');
     execFileSync('git', ['-C', repo, 'worktree', 'add', '-q', '-b', 'cez/abc', worktree]);
     expect(await checkoutRoot(worktree)).toBe(repo);
     const port = await cockpit([project('mine', repo)]);
@@ -97,7 +97,7 @@ describe('discoverCockpit', () => {
     const superproject = gitRepo();
     execFileSync('git', ['-C', superproject, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', source, 'nested module']);
     const module = join(superproject, 'nested module');
-    const worktree = join(module, '.ai/cezar/worktrees/abc');
+    const worktree = join(module, '.ai/squawk/worktrees/abc');
     execFileSync('git', ['-C', module, 'worktree', 'add', '-q', '-b', 'cez/abc', worktree]);
     expect(await checkoutRoot(module)).toBe(module);
     expect(await checkoutRoot(worktree)).toBe(module);

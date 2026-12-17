@@ -34,8 +34,8 @@ describe('harness parity — worktree setup note (#917)', () => {
         worktree: true,
         env: { HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile },
         beforeStart: ({ repoRoot }) => {
-          mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
-          writeFileSync(join(repoRoot, '.ai/cezar', 'config.json'), JSON.stringify({ worktreeSetup: { commands: ['echo r58-setup'] } }));
+          mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
+          writeFileSync(join(repoRoot, '.ai/squawk', 'config.json'), JSON.stringify({ worktreeSetup: { commands: ['echo r58-setup'] } }));
         },
       });
       const traffic = readOrEmpty(argsFile) + readOrEmpty(stdinFile);

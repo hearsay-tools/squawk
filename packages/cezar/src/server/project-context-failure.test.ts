@@ -39,9 +39,9 @@ describe('project context failures over HTTP and live feeds', () => {
     otherRoot = mkdtempSync(join(tmpdir(), 'cez-ctx-fail-other-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
     vi.stubEnv('HSQ_DRY_RUN', '1');
-    for (const root of [bootRoot, otherRoot]) mkdirSync(join(root, '.ai/cezar'), { recursive: true });
+    for (const root of [bootRoot, otherRoot]) mkdirSync(join(root, '.ai/squawk'), { recursive: true });
     clearProjectProbeCache();
-    store = RunStore.open(join(bootRoot, '.ai/cezar'));
+    store = RunStore.open(join(bootRoot, '.ai/squawk'));
     contexts = new ProjectContexts({ createRunner, home: testHome(), listProjects: () => listProjects(testHome())});
     bootProjectId = (await registerProject(bootRoot, undefined, testHome())).id;
     otherId = (await registerProject(otherRoot, undefined, testHome())).id;

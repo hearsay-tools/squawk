@@ -463,7 +463,7 @@ describe('POST /api/v1/projects/checkout', () => {
     process.env.HSQ_DRY_RUN = '1';
     delete process.env.HSQ_PROJECTS_DIR;
     delete process.env.HSQ_REMOTE;
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     clearProjectProbeCache();
   });
 

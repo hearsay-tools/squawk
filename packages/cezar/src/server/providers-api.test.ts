@@ -64,7 +64,7 @@ describe('workspace provider API', () => {
       for (const [name, value] of Object.entries(golden.connectedEnv ?? {})) vi.stubEnv(name, value);
     }
     root = mkdtempSync(join(tmpdir(), 'cez-providers-api-'));
-    store = RunStore.open(join(root, '.ai/cezar'));
+    store = RunStore.open(join(root, '.ai/squawk'));
     delete process.env.HSQ_AGENT_MODELS_LOCKED;
     delete process.env.HSQ_DRY_RUN;
     delete process.env.HSQ_REMOTE;
@@ -425,7 +425,7 @@ describe('workspace provider API', () => {
 
   it('observes a lazy-project auth failure emitted during recovery', async () => {
     const lazyRoot = mkdtempSync(join(tmpdir(), 'cez-providers-lazy-'));
-    const lazyStore = RunStore.open(join(lazyRoot, '.ai/cezar'), { keepLive: true });
+    const lazyStore = RunStore.open(join(lazyRoot, '.ai/squawk'), { keepLive: true });
     const run = lazyStore.createRun({
       title: 'lazy recovery',
       workflow: 'quick-task',

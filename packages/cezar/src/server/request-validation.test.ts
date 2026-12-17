@@ -38,7 +38,7 @@ describe('request validation bounds (#429)', () => {
   beforeEach(() => {
     delete process.env.HSQ_REMOTE;
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-reqval-'));
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     captured = undefined;
     continueText = undefined;
     const manager = {
@@ -351,7 +351,7 @@ describe('request validation bounds (#429)', () => {
   it('persists sidebar budgets on disk and reloads them through the default alias', async () => {
     const sidebarLimits = { overall: null, needsYou: 3, finished: 2, working: null };
     expect((await putJson('/api/v1/ui-state', { sidebarLimits })).status).toBe(200);
-    expect(JSON.parse(readFileSync(join(repoRoot, '.ai/cezar/ui-state.json'), 'utf8')).sidebarLimits).toEqual(sidebarLimits);
+    expect(JSON.parse(readFileSync(join(repoRoot, '.ai/squawk/ui-state.json'), 'utf8')).sidebarLimits).toEqual(sidebarLimits);
     const reopened = createApp({ home: testHome(), repoRoot, store, manager: {} as RunManager, version: 'test', providerAuth: connectedProviderAuth() });
     expect(await (await apiRequest(reopened, '/api/v1/p/default/ui-state')).json()).toMatchObject({ sidebarLimits });
   });
@@ -361,7 +361,7 @@ describe('request validation bounds (#429)', () => {
     expect(res.status).toBe(200);
     const merged = (await res.json()) as Record<string, unknown>;
     expect(merged.someFuturePref).toBe('keep-me');
-    const onDisk = JSON.parse(readFileSync(join(repoRoot, '.ai/cezar/ui-state.json'), 'utf8'));
+    const onDisk = JSON.parse(readFileSync(join(repoRoot, '.ai/squawk/ui-state.json'), 'utf8'));
     expect(onDisk.someFuturePref).toBe('keep-me');
   });
 

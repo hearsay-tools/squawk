@@ -34,7 +34,7 @@ describe('POST /api/v1/runs clientRequestId', () => {
   beforeEach(() => {
     process.env.HSQ_DRY_RUN = '1';
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-idempotent-'));
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = new RunManager(store, repoRoot, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome(), semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 } }) });
     app = createApp({ home: testHome(), repoRoot, store, manager, version: '0.0.0-test', providerAuth: connectedProviderAuth() });
   });
@@ -82,7 +82,7 @@ describe('POST /api/v1/runs clientRequestId', () => {
   });
 
   it('replays an existing start after its workflow is removed, but validates new starts', async () => {
-    const workflowDir = join(repoRoot, '.ai/cezar/workflows');
+    const workflowDir = join(repoRoot, '.ai/squawk/workflows');
     mkdirSync(workflowDir, { recursive: true });
     const workflowFile = join(workflowDir, 'temporary.yaml');
     writeFileSync(workflowFile, 'name: temporary\nsteps:\n  - id: work\n    prompt: "{{task}}"\n');

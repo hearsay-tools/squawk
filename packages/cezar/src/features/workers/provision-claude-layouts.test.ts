@@ -83,7 +83,7 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
   });
   it('checks native Claude layout against merged session env, not only the host env', async () => {
     const a = await acceptClaudeLayout('native');
-    const launchContext = { home: testHome(), store: f.store, repoRoot: f.root, dataDir: join(f.root, '.ai/cezar') };
+    const launchContext = { home: testHome(), store: f.store, repoRoot: f.root, dataDir: join(f.root, '.ai/squawk') };
     const host = { workerStep: (id: string, stepId: string | undefined) => workerStep(launchContext, id, stepId),
       agentEnv: () => ({ CLAUDE_CONFIG_DIR: a.home }) };
     await expect(agentEnvForStep(launchContext, host, a.child.workerId, 'claude', { stepId: 'task' })).rejects.toThrow(/layout/);
@@ -96,7 +96,7 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
       await launchAccepted(a, mode); await until(() => sessions.length === 2);
       sessions[1]!.finish(); expect(await f.manager.awaitRunTermination(a.child.workerId, 15000)).toBe(true);
     }
-    const path = join(f.root, '.ai/cezar/runs', `${a.child.workerId}.identity.json`);
+    const path = join(f.root, '.ai/squawk/runs', `${a.child.workerId}.identity.json`);
     const evidence = JSON.parse(readFileSync(path, 'utf8')) as { account: { claudeLayout?: unknown } };
     delete evidence.account.claudeLayout; writeFileSync(path, JSON.stringify(evidence));
     if (mode === 'continue') expect(f.manager.continueRun(a.child.workerId, { text: 'again' })).toMatchObject({ ok: false, error: expect.stringContaining('identity') });

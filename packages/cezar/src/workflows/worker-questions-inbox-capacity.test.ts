@@ -38,7 +38,7 @@ describe('supervised task question inbox capacity (hearsay-tools/squawk#4779)', 
       await until(() => said(f.w.id, 'Use the parser'));
       await until(() => held.every(entry => !!store.getRun(f.w.id)?.agentInputs?.find(input => input.id === entry.id)?.consumedAt));
       // hearsay-tools/squawk#5226: the answer submits the question card, so no inbox slot admits it.
-      const disk = (readPersistedRuns(join(root, '.ai/cezar')) as Array<typeof f.p>).find(run => run.id === f.w.id);
+      const disk = (readPersistedRuns(join(root, '.ai/squawk')) as Array<typeof f.p>).find(run => run.id === f.w.id);
       // oxlint-disable-next-line cez/test-enum-literal -- a card phase; cards export no phase constants
       expect(disk?.cards?.find(card => card.payload.askSeq === f.askSeq)).toMatchObject({ kind: 'question', phase: 'submitted', resolvedBy: 'parent' });
       expect(disk?.agentInputs?.some(input => input.id === f.answerInputId) ?? false).toBe(false);

@@ -69,8 +69,8 @@ describe('the repo branches API', () => {
     await git(repoRoot, 'commit', '-q', '-m', 'base');
     // A remote exists (so the forge is consulted) but is never contacted.
     await git(repoRoot, 'remote', 'add', 'origin', 'https://github.com/acme/demo.git');
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     forgeCalls = 0;
     // A real manager: a delete claims the owning runs through it, the claim Continue is refused by.
     manager = new RunManager(store, repoRoot, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
@@ -284,8 +284,8 @@ describe('the repo branches API', () => {
   it('answers an empty list outside a repository', async () => {
     const plain = mkdtempSync(join(tmpdir(), 'cez-branchapi-plain-'));
     try {
-      mkdirSync(join(plain, '.ai/cezar'), { recursive: true });
-      const plainStore = RunStore.open(join(plain, '.ai/cezar'));
+      mkdirSync(join(plain, '.ai/squawk'), { recursive: true });
+      const plainStore = RunStore.open(join(plain, '.ai/squawk'));
       app = createApp({ home: testHome(), repoRoot: plain, store: plainStore, manager: { isActive: () => false } as unknown as RunManager, version: '0.0.0-test' });
       expect(await branches()).toEqual({ base: '', prStateKnown: false, branches: [], counts: { notLanded: 0, cleanup: 0 } });
       plainStore.persistence.flush();

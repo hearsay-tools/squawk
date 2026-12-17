@@ -39,7 +39,7 @@ describe('family reconcile decodes each cold run once per pass', () => {
   beforeEach(() => {
 
     root = mkdtempSync(join(tmpdir(), 'cez-reconcile-decodes-'));
-    const seeding = RunStore.open(join(root, '.ai/cezar'));
+    const seeding = RunStore.open(join(root, '.ai/squawk'));
     family = seedSettledFamily(seeding, root);
     const conversation = seeding.getRun(family.parentId)!.delegation;
     if (conversation?.role !== 'root' || !conversation.conversation) throw new Error('expected a conversation root');
@@ -52,7 +52,7 @@ describe('family reconcile decodes each cold run once per pass', () => {
     seeding.commitConversation(family.parentId, { messages, outcomes: [] });
     seeding.close();
     // Reopened, nothing is held: every member of the settled family is a cold row.
-    store = RunStore.open(join(root, '.ai/cezar'));
+    store = RunStore.open(join(root, '.ai/squawk'));
     manager = new RunManager(store, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
     detachReconciler = attachConversationReconciler({ store, manager });
     decodes.clear();

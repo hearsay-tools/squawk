@@ -1,3 +1,4 @@
+import { markFreshProject } from '../project-migration/fresh.ts';
 import '../built-in-wait-kinds.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { Home } from '../home/home.ts';
@@ -34,7 +35,7 @@ describe('run open-in target dispatch and refusals', () => {
     useTestHome(join(root, 'home') ? Home.sandbox(join(root, 'home')) : undefined);
     vi.stubEnv('HSQ_REMOTE', '0');
     vi.stubEnv('HSQ_AGENT_MODELS_LOCKED', '1');
-    store = RunStore.open(join(root, '.ai/cezar'));
+    store = RunStore.open(join(root, '.ai/squawk'));
     runId = store.createRun({ title: 't', task: 't', workflow: 'quick-task', steps: [] }).id;
     vi.clearAllMocks();
   });
@@ -146,7 +147,9 @@ describe('run open-in target dispatch and refusals', () => {
   });
 
   it('refuses an agent terminal in a worktree under the data folder this binary has not migrated to', async () => {
-    const worktree = join(root, '.ai/squawk/worktrees', runId);
+    mkdirSync(join(root, '.git'));
+    markFreshProject(root);
+    const worktree = join(root, '.ai/cezar/worktrees', runId);
     mkdirSync(worktree, { recursive: true });
     store.updateRun(runId, { worktreePath: worktree });
     const refusal = fallbackProjectWriteError(worktree);

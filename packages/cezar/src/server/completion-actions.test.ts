@@ -25,7 +25,7 @@ function fixture(
   repository = 'https://github.com/o/r',
   capabilities: { enqueue?: boolean; enableAutoMerge?: boolean; merge?: boolean } = {},
 ) {
-  const root = mkdtempSync(join(tmpdir(), 'cez-complete-actions-')), dir = join(root, '.ai/cezar');
+  const root = mkdtempSync(join(tmpdir(), 'cez-complete-actions-')), dir = join(root, '.ai/squawk');
   const id = randomUUID(), token = randomUUID(), sha = 'a'.repeat(40), branch = 'cez/task';
   const record = { id, title: 'task', task: 'task', workflow: 'quick-task', steps: [], status: RUN_STATUS.done, tokensUsed: 0,
     createdAt: '2026-01-01T00:00:00.000Z', archived: false, archiveWhenDone: true, autoMergePr: true,

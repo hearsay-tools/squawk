@@ -39,9 +39,9 @@ export async function startTestCockpit(createManager: RunManagerFactory = create
   const savedDryRun = process.env.HSQ_DRY_RUN;
   process.env.HSQ_DRY_RUN = '1';
   const repoRoot = mkdtempSync(join(tmpdir(), 'cez-task-cli-'));
-  const store = RunStore.open(join(repoRoot, '.ai/cezar'));
+  const store = RunStore.open(join(repoRoot, '.ai/squawk'));
   const manager = createManager(store, repoRoot, { createRunner, home: testHome(), semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 } }) });
-  const bootProjectState = options.bootProjectState?.(join(repoRoot, '.ai/cezar'));
+  const bootProjectState = options.bootProjectState?.(join(repoRoot, '.ai/squawk'));
   const app = createApp({ home: testHome(), repoRoot, store, manager, bootProjectState, version: '0.0.0-test', providerAuth: connectedProviderAuth() });
   const server = await new Promise<ServerType>((resolve) => {
     const started = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' }, () => resolve(started));

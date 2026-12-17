@@ -35,7 +35,7 @@ describe('startServer cockpit address', () => {
     home = mkdtempSync(join(tmpdir(), 'cez-address-home-'));
     bootRoot = mkdtempSync(join(tmpdir(), 'cez-address-boot-'));
     otherRoot = mkdtempSync(join(tmpdir(), 'cez-address-other-'));
-    mkdirSync(join(bootRoot, '.ai/cezar'), { recursive: true });
+    mkdirSync(join(bootRoot, '.ai/squawk'), { recursive: true });
     useTestHome(home ? Home.sandbox(home) : undefined);
     process.env.HSQ_DRY_RUN = '1';
     delete process.env.HSQ_PROJECT_WARMUP;
@@ -54,7 +54,7 @@ describe('startServer cockpit address', () => {
   it('addresses the boot manager and every built project with the bound port and its own id', async () => {
     const bootId = (await registerProject(bootRoot, undefined, testHome())).id;
     const otherId = (await registerProject(otherRoot, undefined, testHome())).id;
-    const store = RunStore.open(join(bootRoot, '.ai/cezar'), { keepLive: true });
+    const store = RunStore.open(join(bootRoot, '.ai/squawk'), { keepLive: true });
     const contexts = new ProjectContexts({ createRunner, createManager: createFakeRunManager, home: testHome(), listProjects: () => listProjects(testHome())});
     const setCockpitAddress = vi.fn();
     const server = startServer({ home: testHome(),
@@ -82,7 +82,7 @@ describe('startServer cockpit address', () => {
   it('addresses a project context built before the cockpit listens', async () => {
     const bootId = (await registerProject(bootRoot, undefined, testHome())).id;
     const otherId = (await registerProject(otherRoot, undefined, testHome())).id;
-    const store = RunStore.open(join(bootRoot, '.ai/cezar'), { keepLive: true });
+    const store = RunStore.open(join(bootRoot, '.ai/squawk'), { keepLive: true });
     const contexts = new ProjectContexts({ createRunner, createManager: createFakeRunManager, home: testHome(), listProjects: () => listProjects(testHome())});
     const built = await contexts.context(otherId);
     const server = startServer({ home: testHome(), repoRoot: bootRoot, bootProjectId: bootId, store,
@@ -99,7 +99,7 @@ describe('startServer cockpit address', () => {
 
   it('addresses the requested port when the supplied listener is bound to a socket path', async () => {
     const bootId = (await registerProject(bootRoot, undefined, testHome())).id;
-    const store = RunStore.open(join(bootRoot, '.ai/cezar'), { keepLive: true });
+    const store = RunStore.open(join(bootRoot, '.ai/squawk'), { keepLive: true });
     const manager = createFakeRunManager(store, bootRoot, { home: testHome(), createRunner });
     const socketDir = mkdtempSync(join(tmpdir(), 'cez-address-socket-'));
     const listener = createServer();

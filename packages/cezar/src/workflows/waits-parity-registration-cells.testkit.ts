@@ -191,7 +191,7 @@ export function registrationCells(runners: string[], it: typeof registerTest = r
       const first = await open(60, 'u10 first'), second = await open(61, 'u10 second'), last = await open(62, 'u10 last');
       store.updateRun(run.id, { automaticWakes: 39, waitDeliveryFailures: 2 });
       // What a crash after any commit would leave (hearsay-tools/cezarion#1805): every committed row.
-      const commits = recordCommits(join(root, '.ai/cezar'));
+      const commits = recordCommits(join(root, '.ai/squawk'));
       // Two timers resolve before one boundary: one admitted turn carries both and spends one wake.
       fireTimer(first.id); fireTimer(second.id);
       await until(() => store.getRun(run.id)?.waits?.filter(wait => wait.phase === 'resolved').length === 2);
@@ -315,7 +315,7 @@ export function registrationCells(runners: string[], it: typeof registerTest = r
       expect(deriveAttention(store.getRun(run.id)!).label).toBe('needs you');
       expect(manager.isActive(run.id)).toBe(false);
       const [budget] = humanOpen(run.id);
-      const commits = recordCommits(join(root, '.ai/cezar'));
+      const commits = recordCommits(join(root, '.ai/squawk'));
       expect(manager.continueRun(run.id, { text: 'carry on' }).ok).toBe(true);
       await until(() => settled(run.id, budget!.id)?.phase === 'delivered');
       expect(store.getRun(run.id)?.automaticWakes ?? 0).toBe(0);

@@ -31,7 +31,7 @@ export async function completedWorker(f: Fixture) {
   f.store.eventLog.appendEvent(workerId, { type: 'text', text: 'Completed implementation' });
   setRunStatus(f.store, workerId, RUN_STATUS.review, { worktreePath: workspace.path, branch: workspace.branch });
   expect(f.store.workerExecutions.commitWorkerExecutionComplete(workerId, generation)).toBe(true);
-  const files = join(f.root, '.ai/cezar/runs');
+  const files = join(f.root, '.ai/squawk/runs');
   mkdirSync(join(files, `${workerId}-images`));
   writeFileSync(join(files, `${workerId}-images/worker-context-0.input`), 'copied input');
   writeFileSync(join(files, `${workerId}.handoff.md`), 'handoff');

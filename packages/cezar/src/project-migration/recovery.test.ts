@@ -49,15 +49,15 @@ import { createRunManager } from '../server/engine-run-manager.testkit.ts';
 const roots: string[] = [];
 const owners: CockpitOwnership[] = [];
 const disposers: Array<() => void> = [];
-const savedHome = process.env.CEZ_HOME;
-const savedDryRun = process.env.CEZ_DRY_RUN;
+const savedHome = process.env.HSQ_HOME;
+const savedDryRun = process.env.HSQ_DRY_RUN;
 const TASK = '70000000-0000-4000-8000-000000000007';
 
 beforeEach(() => {
   const home = mkdtempSync(join(realpathSync(tmpdir()), 'cez-recovery-home-'));
   roots.push(home);
   useTestHome(Home.sandbox(home));
-  process.env.CEZ_DRY_RUN = '1';
+  process.env.HSQ_DRY_RUN = '1';
   clearProjectProbeCache();
 });
 
@@ -66,15 +66,15 @@ afterEach(() => {
   for (const owner of owners.splice(0)) owner.releaseAll();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
   useTestHome(savedHome ? Home.sandbox(savedHome) : undefined);
-  if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-  else process.env.CEZ_DRY_RUN = savedDryRun;
+  if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+  else process.env.HSQ_DRY_RUN = savedDryRun;
 });
 
 /** A project with one finished task and an unfinished journal; `broken` writes one no binary can read. */
 function journaled(options: { broken?: boolean } = {}) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), 'cez-recovery-'));
   roots.push(root);
-  const dataDir = join(root, '.ai/cezar');
+  const dataDir = join(root, '.ai/squawk');
   seedRuns(dataDir, [makeRunRecord({ id: TASK, title: 'kept', status: RUN_STATUS.done })]);
   const journal = writeSettledJournal(root);
   if (options.broken) writeFileSync(journal, '{"version":2}\n');
@@ -120,7 +120,7 @@ describe('early recovery of an unfinished project migration', () => {
     expect(existsSync(join(root, '.ai'))).toBe(false);
 
     const { dataDir, journal } = journaled();
-    const result = await recoverProjectMigration(realpathSync(dataDir.replace(/\/\.ai\/cezar$/, '')));
+    const result = await recoverProjectMigration(realpathSync(dataDir.replace(/\/\.ai\/squawk$/, '')));
     expect(result?.resumed).toBe(true);
     expect(existsSync(journal)).toBe(false);
     expect(existsSync(join(dataDir, 'cockpit.lock'))).toBe(false);
@@ -255,7 +255,7 @@ describe('early recovery of an unfinished project migration', () => {
     writeFileSync(file, '<title>r</title>');
     mkdirSync(join(dataDir, 'runs', `${TASK}-artifacts`), { recursive: true });
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    const code = await runArtifactCommand(['publish', file], { CEZ_ARTIFACTS_DIR: join(dataDir, 'runs', `${TASK}-artifacts`), CEZ_TASK_ID: TASK });
+    const code = await runArtifactCommand(['publish', file], { HSQ_ARTIFACTS_DIR: join(dataDir, 'runs', `${TASK}-artifacts`), HSQ_TASK_ID: TASK });
     log.mockRestore();
     expect(code).toBe(0);
     expect(existsSync(journal)).toBe(false);

@@ -95,7 +95,7 @@ describe('POST /api/v1/runs/:id/open-in — agent CLI resume vs fresh launch', (
     // developer's real workspace and its answers would depend on who ran it.
     home = mkdtempSync(join(realpathSync(tmpdir()), 'cez-open-in-cli-home-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     delete process.env.HSQ_REMOTE;
     mockOpenInTerminal.mockClear();
   });

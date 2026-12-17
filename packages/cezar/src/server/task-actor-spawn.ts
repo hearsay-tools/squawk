@@ -110,7 +110,7 @@ async function resolveTaskWorkflow(root: string, body: ParsedCreateRunInput): Pr
   if (body.workflow === undefined || body.workflow === QUICK_TASK_WORKFLOW.name) return QUICK_TASK_WORKFLOW;
   const workflow = await findWorkflow(root, body.workflow);
   if (!workflow) {
-    throw new DelegationPolicyError('invalid_input', `Unknown workflow "${body.workflow}"; the catalog holds the built-in quick-task and .ai/cezar/workflows/*.yaml`);
+    throw new DelegationPolicyError('invalid_input', `Unknown workflow "${body.workflow}"; the catalog holds the built-in quick-task and .ai/squawk/workflows/*.yaml`);
   }
   if (!workflow.steps.some(step => stepKind(step) === 'agent')) {
     throw new DelegationPolicyError('invalid_input', `Workflow "${body.workflow}" has no agent step for a supervised task to run`);

@@ -23,14 +23,14 @@ const record = (id: string, extra: Record<string, unknown> = {}) => ({
   id, title: id, task: id, workflow: 'quick-task', steps: [], status: RUN_STATUS.done, tokensUsed: 0, archived: false,
   createdAt: '2026-01-01T00:00:00.000Z', ...extra,
 });
-const legacyDir = (root: string) => join(root, '.ai', 'cezar');
+const currentDir = (root: string) => join(root, '.ai', 'squawk');
 
 function writeIndex(dataDir: string, runs: unknown[]): void {
   mkdirSync(dataDir, { recursive: true });
   writeFileSync(join(dataDir, 'runs.json'), JSON.stringify(runs));
 }
 
-/** A completed project move: `.ai/squawk/` is written, `.ai/cezar/` is the read fallback. */
+/** A completed project move: `.ai/squawk/` is written, `.ai/cezar/` is not read. */
 function markMoved(root: string): void {
   mkdirSync(join(root, '.git'));
   const marker = projectMovedMarker(root)!;
@@ -75,13 +75,13 @@ describe('ProjectContexts.withMaintenanceStore', () => {
 
   it.each<[string, (root: string) => void, boolean]>([
     ['no project folder', () => undefined, false],
-    ['a project folder without history', root => { mkdirSync(legacyDir(root), { recursive: true }); writeFileSync(join(legacyDir(root), 'config.json'), '{}'); }, false],
-    ['a run database whose first import never committed', root => { mkdirSync(legacyDir(root), { recursive: true }); RunDatabase.open(join(legacyDir(root), RUNS_DB_FILE)).close(); }, false],
-    ['an imported run database', root => seedRuns(legacyDir(root), [record('kept')]), true],
-    ['only runs.json', root => writeIndex(legacyDir(root), [record('kept')]), true],
-    ['a moved project whose run database is still in .ai/cezar', root => { markMoved(root); seedRuns(legacyDir(root), [record('kept')]); }, true],
-    ['a moved project whose runs.json is still in .ai/cezar', root => { markMoved(root); writeIndex(legacyDir(root), [record('kept')]); }, true],
-    ['a moved project whose .ai/cezar holds no history', root => { markMoved(root); mkdirSync(join(legacyDir(root), 'worktrees'), { recursive: true }); }, false],
+    ['a project folder without history', root => { mkdirSync(currentDir(root), { recursive: true }); writeFileSync(join(currentDir(root), 'config.json'), '{}'); }, false],
+    ['a run database whose first import never committed', root => { mkdirSync(currentDir(root), { recursive: true }); RunDatabase.open(join(currentDir(root), RUNS_DB_FILE)).close(); }, false],
+    ['an imported run database', root => seedRuns(currentDir(root), [record('kept')]), true],
+    ['only runs.json', root => writeIndex(currentDir(root), [record('kept')]), true],
+    ['a moved project whose run database is still in .ai/cezar', root => { markMoved(root); seedRuns(join(root, '.ai/cezar'), [record('kept')]); }, false],
+    ['a moved project whose runs.json is still in .ai/cezar', root => { markMoved(root); writeIndex(join(root, '.ai/cezar'), [record('kept')]); }, false],
+    ['a moved project whose .ai/cezar holds no history', root => { markMoved(root); mkdirSync(join(join(root, '.ai/cezar'), 'worktrees'), { recursive: true }); }, false],
   ])('over %s: opens a store only where history exists', async (_layout, layout, opens) => {
     layout(root);
     const write = projectPaths(root).write;
@@ -99,47 +99,47 @@ describe('ProjectContexts.withMaintenanceStore', () => {
     ['an id the registry does not hold', () => []],
     ['a project whose folder is missing', root => [{ id: 'p', root, status: 'missing' }]],
   ])('skips %s and writes nothing', async (_case, projects) => {
-    writeIndex(legacyDir(root), [record('kept')]);
+    writeIndex(currentDir(root), [record('kept')]);
     const contexts = makeContexts(projects(root));
 
     expect(await contexts.withMaintenanceStore('p', async () => 'ran')).toBeUndefined();
-    expect(listing(legacyDir(root))).toEqual(['runs.json']);
+    expect(listing(currentDir(root))).toEqual(['runs.json']);
   });
 
   it('leaves a project another live cockpit owns alone', async () => {
-    writeIndex(legacyDir(root), [record('kept')]);
+    writeIndex(currentDir(root), [record('kept')]);
     const other = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)'], { stdio: 'ignore' });
     children.push(other);
     const startToken = processStartToken(other.pid!);
-    writeFileSync(join(legacyDir(root), 'cockpit.lock'), JSON.stringify({
+    writeFileSync(join(currentDir(root), 'cockpit.lock'), JSON.stringify({
       pid: other.pid, token: randomUUID(), ...(startToken ? { startToken } : {}), url: 'http://127.0.0.1:1/',
     }));
     const contexts = makeContexts();
 
     expect(await contexts.withMaintenanceStore('p', async () => 'ran')).toBeUndefined();
-    expect(listing(legacyDir(root))).toEqual(['cockpit.lock', 'runs.json']);
+    expect(listing(currentDir(root))).toEqual(['cockpit.lock', 'runs.json']);
   });
 
   it('tells the operator a legacy folder is in use and keeps the run database out of git', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    writeIndex(legacyDir(root), [record('kept')]);
+    writeIndex(currentDir(root), [record('kept')]);
 
     expect(await makeContexts().withMaintenanceStore('p', async store => store.getRun('kept')?.title)).toBe('kept');
 
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`Legacy project directory ${legacyDir(root)} is still in use`));
-    expect(readFileSync(join(legacyDir(root), '.gitignore'), 'utf8').split('\n')).toEqual(expect.arrayContaining([RUNS_DB_FILE, 'runs.json']));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`Legacy project directory ${currentDir(root)} is still in use`));
+    expect(readFileSync(join(currentDir(root), '.gitignore'), 'utf8').split('\n')).toEqual(expect.arrayContaining([RUNS_DB_FILE, 'runs.json']));
   });
 
   it.runIf(process.platform === 'linux')('saves the work, leaves live runs to recovery and keeps no handle on the database', async () => {
     const stopped = record('stopped', { status: RUN_STATUS.running, stopping: true });
-    seedRuns(legacyDir(root), [stopped, record('finished')]);
-    const database = realpathSync(join(legacyDir(root), RUNS_DB_FILE));
+    seedRuns(currentDir(root), [stopped, record('finished')]);
+    const database = realpathSync(join(currentDir(root), RUNS_DB_FILE));
 
     await makeContexts().withMaintenanceStore('p', async store => {
       store.updateRun('finished', { title: 'renamed by maintenance' });
     });
 
-    const saved = readPersistedRuns(legacyDir(root));
+    const saved = readPersistedRuns(currentDir(root));
     expect(saved.find(run => run.id === 'finished')?.title).toBe('renamed by maintenance');
     // A Stop accepted before a crash is the next context's recovery to settle, not maintenance's.
     expect(saved.find(run => run.id === 'stopped')).toMatchObject({ status: RUN_STATUS.running, stopping: true });
@@ -165,7 +165,7 @@ describe('ProjectContexts.withMaintenanceStore', () => {
   });
 
   it('refuses a second lease while one runs, and any lease while the project is being built', async () => {
-    seedRuns(legacyDir(root), [record('kept')]);
+    seedRuns(currentDir(root), [record('kept')]);
     const contexts = makeContexts();
     let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
@@ -186,7 +186,7 @@ describe('ProjectContexts.withMaintenanceStore', () => {
   });
 
   it.each(['dispose', 'disposeAll'] as const)('a cold lease turns stale on %s, and ends with its work', async (removal) => {
-    seedRuns(legacyDir(root), []);
+    seedRuns(currentDir(root), []);
     const contexts = makeContexts();
     let lease!: () => boolean;
     await contexts.withMaintenanceStore('p', async (_store, current) => {
@@ -204,10 +204,10 @@ describe('ProjectContexts.withMaintenanceStore', () => {
   });
 
   it('drops a lease whose project is removed while it waits for the project claim', async () => {
-    writeIndex(legacyDir(root), [record('kept')]);
+    writeIndex(currentDir(root), [record('kept')]);
     // Another claim in this process holds the project: the lease retries until it is released.
     const other = new CockpitOwnership();
-    await other.acquire(legacyDir(root));
+    await other.acquire(currentDir(root));
     const contexts = makeContexts();
     const claim = CockpitOwnership.prototype.acquire;
     let claiming!: () => void;
@@ -224,6 +224,6 @@ describe('ProjectContexts.withMaintenanceStore', () => {
     other.releaseAll();
 
     expect(await lease).toBeUndefined();
-    expect(existsSync(join(legacyDir(root), RUNS_DB_FILE))).toBe(false);
+    expect(existsSync(join(currentDir(root), RUNS_DB_FILE))).toBe(false);
   });
 });

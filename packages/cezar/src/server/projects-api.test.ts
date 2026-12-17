@@ -81,7 +81,7 @@ describe('workspace projects API', () => {
     repoRoot = mkdtempSync(join(realpathSync(tmpdir()), 'cez-projects-boot-'));
     otherRoot = mkdtempSync(join(realpathSync(tmpdir()), 'cez-projects-other-'));
     useTestHome(home ? Home.sandbox(home) : undefined); // paths.ts sends all workspace paths here
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     delete process.env.HSQ_REMOTE;
     delete process.env.HSQ_AUTOMATIONS;
     // Deterministic on any machine: no network, no real agent CLIs.
@@ -412,10 +412,10 @@ describe('workspace projects API', () => {
       // A realistic project: source, git metadata, and its own Squawk state — the three things a
       // user would be devastated to lose behind a button labelled "Remove".
       mkdirSync(join(otherRoot, '.git'), { recursive: true });
-      mkdirSync(join(otherRoot, '.ai/cezar/runs'), { recursive: true });
+      mkdirSync(join(otherRoot, '.ai/squawk/runs'), { recursive: true });
       writeFileSync(join(otherRoot, 'README.md'), '# keep me\n', 'utf8');
       writeFileSync(join(otherRoot, '.git/HEAD'), 'ref: refs/heads/main\n', 'utf8');
-      seedRuns(join(otherRoot, '.ai/cezar'), []);
+      seedRuns(join(otherRoot, '.ai/squawk'), []);
       clearProjectProbeCache();
       const other = await registerProject(otherRoot, undefined, testHome());
       const before = snapshot(otherRoot);
@@ -474,7 +474,7 @@ describe('workspace projects API', () => {
       // used to find no context, count no running tasks, dispose nothing, and leave the build to
       // register a removed project's store and manager afterwards.
       // A live run the build will load: only a removal that waits for the build can count it.
-      const seeded = RunStore.open(join(otherRoot, '.ai/cezar'));
+      const seeded = RunStore.open(join(otherRoot, '.ai/squawk'));
       seeded.createRun({ title: 'live', workflow: 'quick-task', task: 'x', steps: [] });
       seeded.close();
       // Recovery would launch it; the count only needs it loaded.

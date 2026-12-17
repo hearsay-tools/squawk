@@ -71,7 +71,7 @@ describe('archive-on-merge on a custom forge host', () => {
 
   function fixture(url: string, lookup: ConstructorParameters<typeof ArchiveOnMergeCoordinator>[0]['lookup']) {
     const root = mkdtempSync(join(tmpdir(), 'cez-archive-forges-')); dirs.push(root);
-    const id = randomUUID(), dataDir = join(root, '.ai/cezar');
+    const id = randomUUID(), dataDir = join(root, '.ai/squawk');
     seedRuns(dataDir, [{ id, task: 'task', title: 'task', workflow: 'quick-task', status: RUN_STATUS.review, steps: [], createdAt: '2026-11-01T00:00:00.000Z',
       archived: false, tokensUsed: 0, pullRequestUrl: url, pullRequests: [{ number: 7, url, source: 'created' }] }]);
     const store = RunStore.open(dataDir, { keepLive: true, maintenance: true }); stores.push(store);

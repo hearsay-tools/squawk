@@ -51,7 +51,7 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
       return { proc, exited };
     };
     const deadPid = async () => { const proc = spawn(process.execPath, ['-e', '']); await new Promise(resolve => proc.once('exit', resolve)); return proc.pid!; };
-    const recordPath = (id: string) => join(root, '.ai/cezar/runs', `${id}.processes.json`);
+    const recordPath = (id: string) => join(root, '.ai/squawk/runs', `${id}.processes.json`);
     const readRecord = (id: string) => JSON.parse(readFileSync(recordPath(id), 'utf8')) as { generation: string; controller: { pid: number; startToken?: string }; processes: { pid: number; startToken?: string }[] };
     const setController = (id: string, controller: { pid: number; startToken?: string }) => writeFileSync(recordPath(id), JSON.stringify({ ...readRecord(id), controller }));
     const branchExists = (branch: string) => execFileSync('git', ['branch', '--list', branch], { cwd: root, encoding: 'utf8' }).includes(branch);
@@ -79,7 +79,7 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
       expect(readRecord(w.id)).toMatchObject({ generation: prior.generation, controller: { pid: process.pid }, processes: [{ pid: first!.proc.pid }] });
       manager.dispose(); setRunStatus(store, w.id, status); store.persistence.flush();
       setController(w.id, { pid: await deadPid(), startToken: '1' });
-      store.close(); const reopened = RunStore.open(join(root, '.ai/cezar'), { keepLive: true }); const other = new RunManager(reopened, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
+      store.close(); const reopened = RunStore.open(join(root, '.ai/squawk'), { keepLive: true }); const other = new RunManager(reopened, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
       const service = new DelegationService(workerCleanups()); service.registerProject({ home: testHome(), id: 'reopened', root, store: reopened, manager: other });
       return { w, child: first!, prior, reopened, other, service, launches: () => launches };
     }
@@ -180,7 +180,7 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
 
     it('recovery preserves a live worker scratchpad after finalizing its dead generation (#515)', async () => {
       const { w, child, reopened, other } = await crashed('waiting');
-      const scratch = resolveAgentTmpDir(join(root, '.ai/cezar'), w.id);
+      const scratch = resolveAgentTmpDir(join(root, '.ai/squawk'), w.id);
       mkdirSync(scratch, { recursive: true });
       writeFileSync(join(scratch, 'notes'), 'answer still needed');
       // The question waits for the parent's answer (hearsay-tools/cezarion#2410): a parent that may
@@ -200,7 +200,7 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
 
     it("a process outside the worker's scope working in its scratch neither keeps a dead generation alive nor is signalled", async () => {
       const { w, child, reopened, other } = await crashed('failed');
-      const scratch = resolveAgentTmpDir(join(root, '.ai/cezar'), w.id); mkdirSync(scratch, { recursive: true });
+      const scratch = resolveAgentTmpDir(join(root, '.ai/squawk'), w.id); mkdirSync(scratch, { recursive: true });
       const holder = await spawnReady(scratch);
       const kills = vi.spyOn(process, 'kill'); const own = vi.spyOn(holder.proc, 'kill');
       try {
@@ -248,7 +248,7 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
         holders.push(holder); ids.push(w.id);
       }
       // This case owns one small module: only its retry cadence matters.
-      const cadence = new TaskOrphans({ createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/cezar'),
+      const cadence = new TaskOrphans({ createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/squawk'),
         semaphore: new WorkspaceSemaphore({ home: testHome() }), work: fixtureWork(root), disposed: () => false }, {
         holds: () => false, reapTerminalScratch: () => {},
         settleOrphanedWorkerExecution: (id, options) => cadence.settleOrphanedWorkerExecution(id, options),
@@ -278,7 +278,7 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
       store.workerExecutions.commitWorkerExecutionStart(w.id); setRunStatus(store, w.id, RUN_STATUS.failed); store.persistence.flush();
       manager.dispose(); store.close(); rmSync(recordPath(w.id)); // an absent legacy ledger leaves the scan as the only evidence
       const holder = await nonDumpableHolder(workspace(w).path);
-      const reopened = RunStore.open(join(root, '.ai/cezar'), { keepLive: true }); const other = new RunManager(reopened, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
+      const reopened = RunStore.open(join(root, '.ai/squawk'), { keepLive: true }); const other = new RunManager(reopened, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
       const service = new DelegationService(workerCleanups({ terminationTimeoutMs: 1_500 })); const detach = service.registerProject({ home: testHome(), id: 'reopened', root, store: reopened, manager: other });
       try {
         expect(await service.destroyForHuman('reopened', w.id)).toMatchObject({ state: 'complete', remaining: [] });

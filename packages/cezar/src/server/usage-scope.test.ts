@@ -49,10 +49,10 @@ describe('usage SSE fan-out is scoped per project', () => {
     delete process.env.HSQ_REMOTE;
     process.env.HSQ_DRY_RUN = '1';
     for (const root of [repoRoot, otherRoot]) {
-      mkdirSync(join(root, '.ai/cezar'), { recursive: true });
+      mkdirSync(join(root, '.ai/squawk'), { recursive: true });
     }
     clearProjectProbeCache();
-    store = RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true });
+    store = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true });
     bootRunId = store.createRun({
       title: 'boot',
       workflow: 'quick-task',

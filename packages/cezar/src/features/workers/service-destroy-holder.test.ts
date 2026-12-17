@@ -142,7 +142,7 @@ describe('destroy backoff holder', { timeout: 30_000 }, () => {
     const { workerId, workspace } = await settled(false);
     // A malformed fallback pointer leaves scratch ownership unproven: held, with no process to name and
     // nothing in the scratch directory's own stamp to show the repair.
-    const scratch = agentTmpDir(join(f.root, '.ai/cezar'), workerId);
+    const scratch = agentTmpDir(join(f.root, '.ai/squawk'), workerId);
     mkdirSync(scratch, { recursive: true }); writeFileSync(join(scratch, '.cez-fallback'), '{not a pointer');
     expect(await f.service.destroy(f.caller, { workerId })).toMatchObject({ state: 'incomplete', remaining: ['worktree', 'branch'] });
     await vi.waitFor(() => expect(destroyOf(workerId)?.retry?.attempts).toBeGreaterThanOrEqual(2), { timeout: 10_000 });

@@ -613,8 +613,8 @@ describe('POST /api/v1/p/:projectId/runs/wait (HTTP route)', () => {
     homeDir = mkdtempSync(join(tmpdir(), 'cez-wait-home-'));
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-wait-repo-'));
     useTestHome(Home.sandbox(homeDir));
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true });
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
+    store = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true });
     activeIds = new Set<string>();
     app = createApp({
       home: testHome(),

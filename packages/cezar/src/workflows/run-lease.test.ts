@@ -95,11 +95,11 @@ function fixtureRepo(): Fixture {
   execFileSync('git', ['config', 'gc.auto', '0'], { cwd: root });
   execFileSync('git', ['config', 'maintenance.auto', 'false'], { cwd: root });
   execFileSync('git', [...GIT_ID, 'commit', '--allow-empty', '-q', '-m', 'base'], { cwd: root });
-  const store = RunStore.open(join(root, '.ai/cezar'));
+  const store = RunStore.open(join(root, '.ai/squawk'));
   const manager = createFixtureManager(store, root);
-  // Under `.ai/cezar` on purpose: nothing treats that directory as repository
+  // Under `.ai/squawk` on purpose: nothing treats that directory as repository
   // content, so the gate can never turn up in a worktree diff or the review gate.
-  const gate = join(root, '.ai/cezar', 'lease-gate');
+  const gate = join(root, '.ai/squawk', 'lease-gate');
   const started: string[] = [];
   const fixture: Fixture = {
     root,

@@ -40,7 +40,7 @@ describe('project webhooks API', () => {
     useTestHome(home ? Home.sandbox(home) : undefined);
     delete process.env.HSQ_DRY_RUN;
     clearProjectProbeCache();
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     projectId = (await registerProject(repoRoot, undefined, testHome())).id;
     posted = [];
     useWebhookFetch(fakeFetch);

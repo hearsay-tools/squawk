@@ -10,7 +10,7 @@ import type { SpawnScope } from './core/spawn-scope.ts';
 
 /**
  * Worktree setup (#917, spec `.ai/specs/2026-10-07-worktree-setup.md`): the commands a project
- * declares in `.ai/cezar/config.json` to prepare a new task or worker worktree before the agent's
+ * declares in `.ai/squawk/config.json` to prepare a new task or worker worktree before the agent's
  * first turn — a dependency install, generated code, a copied `.env`.
  */
 
@@ -59,7 +59,7 @@ const OUTPUT_CAP = 20_000;
 const AGENT_OUTPUT_CHARS = 4_000;
 /** Commands are shortened to this many characters in notes. */
 const NOTE_COMMAND_CHARS = 120;
-const CONFIG_LABEL = 'worktreeSetup in .ai/cezar/config.json';
+const CONFIG_LABEL = 'worktreeSetup in .ai/squawk/config.json';
 const MISSING_HINT = 'Dependencies or generated files may be missing. Fix the cause or run the setup yourself before tests or builds.';
 
 export interface WorktreeSetupCommandResult {

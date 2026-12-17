@@ -44,15 +44,15 @@ function native(runner: string) {
 
 /** The project's rules and vision, committed so an owned worker's worktree has them too. */
 function projectContext(vision = 'VISION-V1') {
-  mkdirSync(join(root, '.ai/cezar'), { recursive: true });
+  mkdirSync(join(root, '.ai/squawk'), { recursive: true });
   mkdirSync(join(root, 'docs'), { recursive: true });
-  writeFileSync(join(root, '.ai/cezar/context.yaml'), CONTEXT_YAML);
+  writeFileSync(join(root, '.ai/squawk/context.yaml'), CONTEXT_YAML);
   writeFileSync(join(root, 'docs/vision.md'), `${vision}\n`);
-  execFileSync('git', ['add', '-f', '.ai/cezar/context.yaml', 'docs/vision.md'], { cwd: root });
+  execFileSync('git', ['add', '-f', '.ai/squawk/context.yaml', 'docs/vision.md'], { cwd: root });
   execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@local', 'commit', '-qm', 'context'], { cwd: root });
 }
 
-const handoffBlock = (id: string) => `<cezar-context id="handoff" source="${handoffPath(join(root, '.ai/cezar'), id)}">`;
+const handoffBlock = (id: string) => `<cezar-context id="handoff" source="${handoffPath(join(root, '.ai/squawk'), id)}">`;
 const count = (text: string, needle: string) => text.split(needle).length - 1;
 const contextLines = (id: string) => store.eventLog.readEvents(id)
   .filter((event) => event.type === 'lifecycle' && String(event.message).startsWith('session context: '))
@@ -93,7 +93,7 @@ const SESSION_CONTEXT_CELLS: SessionContextCells = {
 
         writeFileSync(join(root, 'docs/vision.md'), 'VISION-V2\n');
         // The agent's own line since the first launch; Squawk writes none at a turn end (hearsay-tools/cezarion#1809).
-        const handoff = handoffPath(join(root, '.ai/cezar'), run.id);
+        const handoff = handoffPath(join(root, '.ai/squawk'), run.id);
         writeFileSync(handoff, readFileSync(handoff, 'utf8').replace('## Progress log\n\n', '## Progress log\n\n- 10:00 — R120 progress\n'));
         // A record the store committed before a crash, which never reached the file: the launch shows it.
         store.updateRun(run.id, { handoffRecords: { autosave: [{ at: '2026-10-25T10:00:00.000Z', note: 'turn end: R120 record' }] } });

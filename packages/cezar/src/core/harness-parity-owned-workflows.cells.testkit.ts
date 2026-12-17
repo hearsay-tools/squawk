@@ -15,7 +15,7 @@ import { withOwnedInputRun, withSkillParentRun } from './worker-parity-core.test
 
 const OWNED_WORKFLOWS_CELLS: OwnedWorkflowsCells = {
   R13: backend => async () => {
-    const workflowDef = { name: 'review', source: 'file' as const, path: '.ai/cezar/workflows/review.yaml', steps: [
+    const workflowDef = { name: 'review', source: 'file' as const, path: '.ai/squawk/workflows/review.yaml', steps: [
       { id: 'inspect', name: 'Inspect', prompt: '{{task}}', runner: backend },
       // Runs in the worker's own worktree, never the parent checkout.
       { id: 'verify', command: 'test -f a.txt && test "$(git rev-parse --show-toplevel)" = "$PWD" && printf %s "$PWD" > "$HSQ_PARITY_CWD"' },
@@ -94,7 +94,7 @@ const OWNED_WORKFLOWS_CELLS: OwnedWorkflowsCells = {
       const homePath = join(homes, provider); mkdirSync(homePath, { recursive: true });
       return { provider, profileId: 'default', homePath, ...(provider === 'claude' ? { claudeLayout: { kind: 'relocated' } } : {}) };
     };
-    const workflowDef: WorkflowDef = { name: 'mixed', source: 'file', path: '.ai/cezar/workflows/mixed.yaml', steps: [
+    const workflowDef: WorkflowDef = { name: 'mixed', source: 'file', path: '.ai/squawk/workflows/mixed.yaml', steps: [
       { id: 'first', prompt: promptFor(backend, 'cezar-done'), runner: backend, agentProfile: 'default' },
       { id: 'second', prompt: promptFor(other, 'cezar-done'), runner: other, agentProfile: 'default' },
     ] };

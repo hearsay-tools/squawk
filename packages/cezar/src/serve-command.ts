@@ -25,8 +25,7 @@ import { openUrl } from './open-url.ts';
 import { reconcileServeWorktrees, recoverServeProject, warnServeBind, printServeBanner, stopServe } from './serve-boot.ts';
 import { CockpitOwnership, withProjectAdmission } from './server/cockpit-ownership.ts';
 import { createSessionRunsRouter, sessionRunsDepsFromDiscovery } from './server/session-runs-mount.ts';
-import { recoverProjectMigration } from './project-migration/recovery.ts';
-import { moveProjectWhenIdle } from './project-migration/auto.ts';
+import { prepareProject } from './project-migration/auto.ts';
 import { acquireServeListener, onTerminal, ignoreHangupOffTerminal, waitForHealth } from './serve-listener.ts';
 import { installServeStop, partialServe, type ServeStop } from './serve-stop.ts';
 import { claimHostServerStart, markHostServerRunning } from './host-server-store.ts';
@@ -44,7 +43,7 @@ function restartCommand(pkgName: string): string {
 }
 
 export const defaultServeDeps = {
-  CockpitOwnership, recoverProjectMigration, moveProjectWhenIdle, acquireServeListener, WorkspaceSemaphore, notifyProjectStoreOpened, bootServeHooks,
+  CockpitOwnership, prepareProject, acquireServeListener, WorkspaceSemaphore, notifyProjectStoreOpened, bootServeHooks,
   cockpitOriginFor, RunManager, createRunner, sweepMergedBranches, CoreSessionController,
   ProviderAuthService, createHostDiscovery, WorkspaceEventBus, ProviderRuntimeAuthObserver, detectEnvironment,
   getRepoInfo, reconcileServeWorktrees, recoverServeProject, checkForUpdate, warnServeBind, startServer, once, printServeBanner, stopServe, onTerminal, ignoreHangupOffTerminal,
@@ -127,9 +126,7 @@ async function claimBootProject(
   if (repoRoot === undefined) return;
   // An unfinished project migration finishes before anything reads the project; the claim it
   // takes is the one boot keeps. A failure ends the boot with why.
-  await deps.recoverProjectMigration(repoRoot, { ownership, keep: true });
-  // With the release switch, an idle legacy project moves to .ai/squawk/ before anything serves it.
-  await deps.moveProjectWhenIdle(repoRoot, { ownership, homes: [home] });
+  await deps.prepareProject(repoRoot, { ownership, keep: true, homes: [home] });
   await ownership.acquire(projectPaths(repoRoot).write);
 }
 

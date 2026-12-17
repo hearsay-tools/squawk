@@ -191,7 +191,7 @@ describe('durable conversations', () => {
     ['an unfinished checkpoint', (id: string) => { f.store.workerExecutions.commitWorkerExecutionStart(id); },
       'the previous execution is not proven finished (checkpoint starting)', `retry the same command after it ends; if this repeats, ${spawnNext}`],
     ['an abandoned execution', (id: string) => {
-      const path = join(f.root, '.ai/cezar/runs', `${id}.execution.json`);
+      const path = join(f.root, '.ai/squawk/runs', `${id}.execution.json`);
       writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), abandoned: true }), { mode: 0o600 });
     }, 'the worker execution was abandoned', spawnNext],
     ['a destroy request', (id: string) => {
@@ -269,7 +269,7 @@ describe('durable conversations', () => {
       const later = await f.service.reply(w.caller, { ...request, id: randomUUID() });
       expect(later.outcome?.replyId).toBe(request.id);
       expect((await f.service.conversation(f.caller, { recipientRunId: w.id })).outcomes).toEqual([reply.outcome]);
-      const reopened = RunStore.open(join(f.root, '.ai/cezar'), { keepLive: true });
+      const reopened = RunStore.open(join(f.root, '.ai/squawk'), { keepLive: true });
       expect(reopened.getRun(f.parent.id)?.delegation).toMatchObject({ conversation: { outcomes: [reply.outcome] } });
       reopened.persistence.flush();
       for (const id of [f.parent.id, w.id]) {
@@ -285,7 +285,7 @@ describe('durable conversations', () => {
     const [a, b] = await Promise.all([f.service.send(f.caller, request), f.service.send(f.caller, request)]);
     expect(b).toEqual({ ...a, effect: 'unchanged' }); expect(f.store.getRun(w.id)?.agentInputs).toHaveLength(1);
     await expect(f.service.send(f.caller, { ...request, text: 'changed' })).rejects.toMatchObject({ code: 'invalid_input' });
-    const reopened = RunStore.open(join(f.root, '.ai/cezar'), { keepLive: true });
+    const reopened = RunStore.open(join(f.root, '.ai/squawk'), { keepLive: true });
     expect(reopened.getRun(f.parent.id)?.delegation).toMatchObject({ conversation: { messages: [a.message], outcomes: [] } });
     // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     expect(reopened.getRun(w.id)?.agentInputs?.[0]).toMatchObject({ id: request.id, conversation: { senderRunId: f.parent.id, recipientRunId: w.id, kind: 'request' } }); reopened.persistence.flush();
@@ -376,7 +376,7 @@ describe('durable conversations', () => {
     expect(inspected.messages[0]?.text).toBe('Inspect [REDACTED]');
     expect(f.store.getRun(w.id)?.agentInputs?.[0]?.text).toBe('Inspect [REDACTED]');
     const surfaces = [f.store.getRun(f.parent.id)?.delegation, f.store.getRun(w.id)?.agentInputs, sent, inspected,
-      f.store.eventLog.readEvents(f.parent.id), f.store.eventLog.readEvents(w.id), readPersistedText(join(f.root, '.ai/cezar'))];
+      f.store.eventLog.readEvents(f.parent.id), f.store.eventLog.readEvents(w.id), readPersistedText(join(f.root, '.ai/squawk'))];
     for (const surface of surfaces) { expect(JSON.stringify(surface)).not.toContain(token); expect(JSON.stringify(surface)).toContain('[REDACTED]'); }
   });
 

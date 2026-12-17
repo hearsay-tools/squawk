@@ -63,7 +63,7 @@ describe('provider action gating', () => {
     delete process.env.HSQ_AGENT_MODELS_LOCKED;
     process.env.HSQ_DRY_RUN = '1';
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-provider-action-gating-'));
-    dataDir = join(repoRoot, '.ai/cezar');
+    dataDir = join(repoRoot, '.ai/squawk');
     store = RunStore.open(dataDir);
     startRun = vi.fn((_workflow: WorkflowDef, input: StartRunInput) => makeRun(input));
     sendMessage = vi.fn(() => true);
@@ -287,7 +287,7 @@ describe('the gate verifies before it refuses', () => {
     // be off or these would pass without exercising anything.
     delete process.env.HSQ_DRY_RUN;
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-gate-verify-'));
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     startRun = vi.fn((_workflow: WorkflowDef, input: StartRunInput) => store.createRun({
       title: 'Task',
       workflow: 'quick-task',

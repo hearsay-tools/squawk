@@ -38,7 +38,7 @@ afterEach(() => {
 function project(): { root: string; dataDir: string } {
   const root = mkdtempSync(join(tmpdir(), 'cez-boot-sweep-'));
   roots.push(root);
-  return { root, dataDir: join(root, '.ai/cezar') };
+  return { root, dataDir: join(root, '.ai/squawk') };
 }
 
 /** A detached stand-in dev server with its pid record, as a crashed Squawk leaves it. */

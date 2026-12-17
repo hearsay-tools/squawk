@@ -30,7 +30,7 @@ describe('RunManager.continueRun override', () => {
     writeFileSync(join(repoRoot, 'base.txt'), 'base');
     await run('git', ['add', 'base.txt'], { cwd: repoRoot });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot);
     launches.length = 0;
     runnerHook.runner = {
@@ -301,7 +301,7 @@ describe('native /skill triggers survive a continuation (#811)', () => {
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await run('git', ['add', '-A'], { cwd: repoRoot });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot, { skillCatalog: fixedSkillCatalog([{
       id: 'probe-project', name: 'probe-project', scope: 'repo',
       path: join(repoRoot, '.agents/skills/probe-project/SKILL.md'),
@@ -319,7 +319,7 @@ describe('native /skill triggers survive a continuation (#811)', () => {
   });
 
   const eventsOf = (id: string) =>
-    readFileSync(join(repoRoot, '.ai/cezar/runs', `${id}.ndjson`), 'utf8')
+    readFileSync(join(repoRoot, '.ai/squawk/runs', `${id}.ndjson`), 'utf8')
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line) as { type: string; text?: string; stepId?: string });
@@ -409,7 +409,7 @@ describe("native /skill triggers on a fresh run's opening prompt (#87)", () => {
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await run('git', ['add', '-A'], { cwd: repoRoot });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot, { skillCatalog: fixedSkillCatalog([{
       id: 'probe-project', name: 'probe-project', scope: 'repo',
       path: join(repoRoot, '.agents/skills/probe-project/SKILL.md'),
@@ -434,7 +434,7 @@ describe("native /skill triggers on a fresh run's opening prompt (#87)", () => {
   const eventsOf = (id: string) => {
     let raw: string;
     try {
-      raw = readFileSync(join(repoRoot, '.ai/cezar/runs', `${id}.ndjson`), 'utf8').trim();
+      raw = readFileSync(join(repoRoot, '.ai/squawk/runs', `${id}.ndjson`), 'utf8').trim();
     } catch {
       return [] as { type: string; text?: string; stepId?: string }[];
     }

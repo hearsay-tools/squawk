@@ -31,7 +31,7 @@ it.each(['Continue', 'recovery'])('%s uses the current repo after its old root i
   const current = join(scratch, 'current');
   mkdirSync(oldRoot);
   execFileSync('git', ['init', '-q', '-b', 'main', oldRoot]);
-  const oldData = join(oldRoot, '.ai/cezar');
+  const oldData = join(oldRoot, '.ai/squawk');
   mkdirSync(oldData, { recursive: true });
   const source = RunStore.open(oldData, { keepLive: true });
   const title = entry === 'Continue' ? 'manual' : 'recovery';
@@ -73,7 +73,7 @@ it.each([false, true])('still refuses a legacy checkout inside a real migrated p
   writeFileSync(marker.path, JSON.stringify({ root: marker.root }));
   const store = RunStore.open(projectPaths(current).write, { keepLive: true });
   const run = store.createRun({ title: 'legacy', task: 'keep read only', workflow: 'quick-task', steps: [] });
-  const worktreePath = join(current, '.ai/cezar/worktrees', run.id);
+  const worktreePath = join(current, '.ai/squawk/worktrees', run.id);
   if (checkoutExists) mkdirSync(worktreePath, { recursive: true });
   store.updateRun(run.id, { worktreePath });
   setRunStatus(store, run.id, RUN_STATUS.failed);

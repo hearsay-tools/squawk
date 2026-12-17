@@ -29,7 +29,7 @@ it('names the product in an API refusal and installer label without changing the
   const listing = await listAgentConfig('/unused', {}, false);
   expect(listing.files.find(file => file.readOnlyReason)?.readOnlyReason).toContain(`run \`${command} remote-settings enable\``);
   const root = mkdtempSync(join(tmpdir(), 'display-server-'));
-  const store = RunStore.open(join(root, '.ai/cezar'));
+  const store = RunStore.open(join(root, '.ai/squawk'));
   try {
     const app = createApp({ home: testHome(), repoRoot: root, store, manager: {} as RunManager, version: 'test' });
     const response = await apiRequest(app, '/api/v1/projects', {

@@ -117,7 +117,7 @@ function collectTasks(root: string, stores: QuiescentStores): LiveRunReads & {
   const add = (run: RunRecord | undefined) => { if (run && !runs.has(run.id)) runs.set(run.id, run); };
   const candidates = new Set<string>();
   const sources: (RunDatabase | RunRecord[])[] = [];
-  for (const directory of projectPaths(root).reads) {
+  for (const directory of [join(root, '.ai/cezar'), join(root, '.ai/squawk')]) {
     const database = join(directory, RUNS_DB_FILE);
     if (pathPresent(database)) {
       const db = stores.open(database);
@@ -227,7 +227,7 @@ function taskFacts(db: RunDatabase, id: string, facts: TaskFacts): void {
 export function keptAmong(root: string, ids: ReadonlySet<string>): ReadonlySet<string> | undefined {
   const facts = new Map([...ids].map(id => [id, { unparsed: false, live: false, foreign: false } as TaskFacts]));
   try {
-    for (const directory of projectPaths(root).reads) {
+    for (const directory of [join(root, '.ai/cezar'), join(root, '.ai/squawk')]) {
       const database = join(directory, RUNS_DB_FILE);
       if (!pathPresent(database)) {
         if (pathPresent(join(directory, 'runs.json'))) return undefined;

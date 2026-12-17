@@ -60,7 +60,7 @@ describe('project checkout pull', () => {
     git(source, 'push');
     remoteHead = git(source, 'rev-parse', 'HEAD');
     active.clear();
-    store = RunStore.open(join(root, '.ai/cezar'), { keepLive: true });
+    store = RunStore.open(join(root, '.ai/squawk'), { keepLive: true });
     app = createApp({ home: testHome(), repoRoot: root, store,
       manager: { isActive: (id: string) => active.has(id) } as RunManager,
       version: 'test' });
@@ -74,8 +74,8 @@ describe('project checkout pull', () => {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
   });
   function baseBranch(branch: string) {
-    mkdirSync(join(root, '.ai/cezar'), { recursive: true });
-    writeFileSync(join(root, '.ai/cezar/config.json'), JSON.stringify({ baseBranch: branch }));
+    mkdirSync(join(root, '.ai/squawk'), { recursive: true });
+    writeFileSync(join(root, '.ai/squawk/config.json'), JSON.stringify({ baseBranch: branch }));
   }
 
   it('pulls the checked-out branch with no extra confirmation when clean and idle', async () => {

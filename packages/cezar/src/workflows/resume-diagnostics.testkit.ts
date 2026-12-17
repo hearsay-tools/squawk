@@ -54,7 +54,7 @@ const RESUME_DIAGNOSTICS_CELLS: ResumeDiagnosticsCells = {
         const before = messages().length;
         expect(manager.continueRun(id, { text })).toEqual({ ok: true });
         // Read the committed row before async startup: error clearing must not lose the cause.
-        const disk = readPersistedRuns(join(root, '.ai/cezar')).find(run => run.id === id)!;
+        const disk = readPersistedRuns(join(root, '.ai/squawk')).find(run => run.id === id)!;
         expect(disk.error).toBeUndefined();
         expect(disk.continuationMessage).toMatchObject({
           text: text || 'Continue.',
@@ -120,13 +120,13 @@ const RESUME_DIAGNOSTICS_CELLS: ResumeDiagnosticsCells = {
       expect(manager.continueRun(id, {
         text, images: [{ type: 'file', mediaType: 'application/pdf', data: Buffer.from('brief-1380').toString('base64') }],
       }, true)).toEqual({ ok: true });
-      const accepted = readPersistedRuns(join(root, '.ai/cezar')).find(run => run.id === id)!;
+      const accepted = readPersistedRuns(join(root, '.ai/squawk')).find(run => run.id === id)!;
       expect(accepted.continuationMessage.images).toHaveLength(1);
       const url = accepted.continuationMessage.images[0] as string;
-      const path = join(root, '.ai/cezar/runs', `${id}-images`, url.split('/').at(-1)!);
+      const path = join(root, '.ai/squawk/runs', `${id}-images`, url.split('/').at(-1)!);
       const before = messages().length;
       await restart();
-      const recovered = readPersistedRuns(join(root, '.ai/cezar')).find(run => run.id === id)!;
+      const recovered = readPersistedRuns(join(root, '.ai/squawk')).find(run => run.id === id)!;
       expect(recovered.continuationMessage).toMatchObject({ text, images: [url], resumeContext: {
         failure: { stepId: failed.id, error: failed.error }, restarted: true,
       } });
@@ -148,7 +148,7 @@ const RESUME_DIAGNOSTICS_CELLS: ResumeDiagnosticsCells = {
       const before = messages().length;
       const held = vi.spyOn(semaphore, 'maxParallel').mockReturnValue(0);
       await restart();
-      const checkpoint = readPersistedRuns(join(root, '.ai/cezar')).find(run => run.id === id)!;
+      const checkpoint = readPersistedRuns(join(root, '.ai/squawk')).find(run => run.id === id)!;
       expect(checkpoint.continuationMessage).toMatchObject({ text: 'Continue.', origin: 'lifecycle', resumeContext: { restarted: true } });
       await restart();
       held.mockRestore();
@@ -172,7 +172,7 @@ const RESUME_DIAGNOSTICS_CELLS: ResumeDiagnosticsCells = {
       const held = vi.spyOn(semaphore, 'maxParallel').mockReturnValue(0);
       await restart();
       await restart();
-      const disk = readPersistedRuns(join(root, '.ai/cezar')).find(run => run.id === id)!;
+      const disk = readPersistedRuns(join(root, '.ai/squawk')).find(run => run.id === id)!;
       expect(disk.continuationMessage).toMatchObject({ text, resumeContext: { restarted: true } });
       held.mockRestore();
       await semaphore.release();

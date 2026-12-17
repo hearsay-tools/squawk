@@ -35,7 +35,7 @@ describe('RunManager agent-profile resolution', () => {
   let store: RunStore;
 
   const resolveStepEnv = (runId: string, backend: Parameters<typeof agentEnvForStep>[3], options?: Parameters<typeof agentEnvForStep>[4]) => {
-    const context = { home: testHome(), store, repoRoot, dataDir: join(repoRoot, '.ai/cezar') };
+    const context = { home: testHome(), store, repoRoot, dataDir: join(repoRoot, '.ai/squawk') };
     return agentEnvForStep(context, { agentEnv: id => agentEnv(context, undefined, id), workerStep: () => undefined }, runId, backend, options);
   };
 
@@ -43,7 +43,7 @@ describe('RunManager agent-profile resolution', () => {
     home = mkdtempSync(join(realpathSync(tmpdir()), 'cez-profile-wiring-home-'));
     repoRoot = mkdtempSync(join(realpathSync(tmpdir()), 'cez-profile-wiring-repo-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     await registerProject(repoRoot, undefined, testHome());
   });
 

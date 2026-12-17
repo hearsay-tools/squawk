@@ -50,7 +50,7 @@ describe('new-project routes', () => {
     useTestHome(home ? Home.sandbox(home) : undefined);
     delete process.env.HSQ_REMOTE;
     process.env.HSQ_DRY_RUN = '1';
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     calls = [];
     clearProjectProbeCache();
     await mergeWriteWorkspaceConfig((config) => {

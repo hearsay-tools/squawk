@@ -46,7 +46,7 @@ describe('a failed Continue on a root parked at an earlier workflow step', () =>
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await git(['add', '-A']);
     await git([...GIT_ID, 'commit', '-q', '-m', 'base']);
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
   }, 60_000);
 
   afterEach(async () => {

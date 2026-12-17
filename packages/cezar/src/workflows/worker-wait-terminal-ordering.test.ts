@@ -98,7 +98,7 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
     expect(manager.continueRun(p.id, { text: 'internal restart' }, true).ok).toBe(true);
     expect(store.getRun(p.id)?.continuationMessage).toMatchObject({ origin: 'lifecycle' });
     store.persistence.flush();
-    const reopened = RunStore.open(join(root, '.ai/cezar'), { keepLive: true });
+    const reopened = RunStore.open(join(root, '.ai/squawk'), { keepLive: true });
     expect(reopened.getRun(p.id)?.continuationMessage).toMatchObject({ origin: 'lifecycle' });
     reopened.persistence.flush();
     manager.cancel(blocker.id);
@@ -125,7 +125,7 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
     register(p.id, [w.id]); store.persistence.flush();
     const emit = runnerTurnEvents.get(store.getRun(p.id)!.worktreePath!);
     if (!emit) throw Error('parent runner turn channel missing');
-    const release = blockRunWrites(join(root, '.ai/cezar'));
+    const release = blockRunWrites(join(root, '.ai/squawk'));
     try {
       expect(() => emit({ type: 'turn-end' })).toThrow();
       // Check after the entire turn handler unwinds: a caller must not catch the

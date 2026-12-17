@@ -156,7 +156,7 @@ async function restartOwnedInputRun(
   beforeOpen?: (dataDir: string) => void,
 ): Promise<{ store: RunStore; manager: RunManager }> {
   state.store!.persistence.flush();
-  const dataDir = join(repoRoot, '.ai/cezar');
+  const dataDir = join(repoRoot, '.ai/squawk');
   const index = readPersistedRuns(dataDir);
   // The transcripts belong to the checkpoint too: the cancel that stops the processes below
   // writes its own events (a worker's question closes when it stops,
@@ -176,8 +176,8 @@ async function restartOwnedInputRun(
     else writeFileSync(path, content);
   }
   for (const id of [parentRunId, state.runId!]) rmSync(historyPaths(dataDir, id).facts, { force: true });
-  beforeOpen?.(join(repoRoot, '.ai/cezar'));
-  state.store = RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true });
+  beforeOpen?.(join(repoRoot, '.ai/squawk'));
+  state.store = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true });
   state.manager = createFixtureManager(state.store, repoRoot, options);
   if (!taskSpawnGatesSealed() || !registeredTaskSpawnWorkspaces()) state.manager.setWorkerWorkspaces(coreWorkerWorkspacePort);
   state.drainBookkeeping = trackTurnBookkeeping(state.manager);
@@ -242,7 +242,7 @@ export async function withOwnedInputRun(
   const state: OwnedInputState = { store: undefined, manager: undefined, runId: undefined, drainBookkeeping: async () => {} };
   try {
     const sha = await createOwnedInputRepository(repoRoot);
-    state.store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    state.store = RunStore.open(join(repoRoot, '.ai/squawk'));
     const parent = createOwnedInputParent(state.store);
     state.runId = randomUUID();
     await createOwnedInputWorker(state.store, repoRoot, state.runId, parent.id, sha, backend, scenario, options);
@@ -292,7 +292,7 @@ export async function withSkillParentRun(
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await execFileAsync('git', ['add', '-A'], { cwd: repoRoot });
     await execFileAsync('git', [...GIT_IDENTITY, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot, { skillCatalog: fixedSkillCatalog([{
       id: 'probe-project', name: 'probe-project', scope: 'repo', path: join(repoRoot, '.agents/skills/probe-project/SKILL.md'),
     }]) });

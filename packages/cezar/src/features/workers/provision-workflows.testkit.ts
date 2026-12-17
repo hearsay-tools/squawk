@@ -140,7 +140,7 @@ export function provisionWorkflowFixture() {
       // A restart: the old store goes too, or it would still own the parent's family.
       f.manager.dispose(); sessions[0]!.finish();
       setRunStatus(f.store, accepted.parent.id, RUN_STATUS.waiting); f.store.close();
-      const store = openTestRunStore(join(f.root, '.ai/cezar'), { keepLive: true });
+      const store = openTestRunStore(join(f.root, '.ai/squawk'), { keepLive: true });
       const manager = createFixtureManager(store, f.root); recoveredManagers.push(manager); recoveredStores.push(store);
       observeTools(manager);
       controller.attachProject({ home: testHome(), id: 'restarted', root: f.root, store, manager });

@@ -50,7 +50,7 @@ describe('POST /api/v1/runs/:id/continue override', () => {
     home = mkdtempSync(join(realpathSync(tmpdir()), 'cez-continue-home-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-continue-'));
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     captured = undefined;
     runId = store.createRun({
       title: 't',
@@ -113,7 +113,7 @@ describe('POST /api/v1/runs/:id/continue override', () => {
 
   it('rejects a model override while locked but still permits switching runners', async () => {
     writeFileSync(
-      join(repoRoot, '.ai', 'cezar', 'config.json'),
+      join(repoRoot, '.ai', 'squawk', 'config.json'),
       JSON.stringify({ modelsLocked: true }),
       'utf8',
     );

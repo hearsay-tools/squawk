@@ -213,7 +213,7 @@ export function doneCells(runners: string[], it: typeof registerTest = registerT
       rmSync(answers, { force: true });
       store.updateRun(run.id, { automaticWakes: MAX_AUTO_CONTINUES, waitDeliveryFailures: 2 });
       // What a crash after any commit would leave (hearsay-tools/cezarion#1805): every committed row.
-      const commits = recordCommits(join(root, '.ai/cezar'));
+      const commits = recordCommits(join(root, '.ai/squawk'));
       const answer = toolCall('squawk_done', { summary: 'answered and shipped' });
       expect(answerQuestion(run.id, card!, answer)).toMatchObject({ ok: true, askSeq: askSeqOf(card!) });
       // File creation precedes write completion in the mock child. Read its response only

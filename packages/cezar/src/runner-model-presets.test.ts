@@ -40,8 +40,8 @@ describe('planner and namer model presets per default runner', () => {
   });
 
   function useDefaultRunner(runner: string): void {
-    mkdirSync(join(repoRoot, '.ai', 'cezar'), { recursive: true });
-    writeFileSync(join(repoRoot, '.ai', 'cezar', 'config.json'), JSON.stringify({ defaultRunner: runner }), 'utf8');
+    mkdirSync(join(repoRoot, '.ai', 'squawk'), { recursive: true });
+    writeFileSync(join(repoRoot, '.ai', 'squawk', 'config.json'), JSON.stringify({ defaultRunner: runner }), 'utf8');
   }
 
   it.each(BUILT_IN_RUNNER_IDS)('plans on %s with its preset model or none', async (runner) => {

@@ -39,8 +39,8 @@ describe('host-header guard (DNS rebinding)', () => {
     repoRoot = mkdtempSync(join(realpathSync(tmpdir()), 'cez-hostguard-repo-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
     delete process.env.HSQ_REMOTE;
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
   });
 
   afterEach(() => {

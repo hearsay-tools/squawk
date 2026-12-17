@@ -59,7 +59,7 @@ describe('run memory release (hearsay-tools/squawk#2064)', () => {
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
     capacity = 0;
     semaphore = new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 }, load: async () => ({ maxParallel: capacity, memoryLimitMb: null }) });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     memory = new RunMemory();
     manager = createFixtureManager(store, repoRoot, { home: testHome(), semaphore, memory });
   });

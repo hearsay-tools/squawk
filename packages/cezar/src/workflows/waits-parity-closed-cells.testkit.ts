@@ -278,7 +278,7 @@ export function closedCells(runners: string[], it: typeof registerTest = registe
         const capture = ({ runId, event }: { runId: string; event: { type: string; message?: unknown } }) => {
           if (runId !== p.id || disk || event.type !== 'note' || !String(event.message).startsWith(COMPLETION_NUDGE_NOTE)) return;
           events = eventCheckpoint();
-          disk = readPersistedRuns(join(root, '.ai/cezar'));
+          disk = readPersistedRuns(join(root, '.ai/squawk'));
         };
         const stopCapture = store.lifecycle.subscribe({ 'run.event': capture });
         sessionOf(p.id).end();
@@ -359,7 +359,7 @@ export function closedCells(runners: string[], it: typeof registerTest = registe
       const wakes = store.getRun(w.id)?.automaticWakes ?? 0;
       const parentCaller = callerFor(p.id);
       const fallback = humanOpen(w.id)[0]!.id;
-      const commits = recordCommits(join(root, '.ai/cezar'));
+      const commits = recordCommits(join(root, '.ai/squawk'));
       const replyId = questionAnswerInputId(w.id, askSeq);
       await service.answer(parentCaller, { workerId: w.id }, { askSeq, text: `${WORKER_FALLBACK_HEADER}: cez-dev` });
       await until(() => store.eventLog.readEvents(w.id).some(event => event.type === 'human-input-delivered' && event.source === 'parent' && event.askSeq === askSeq));
@@ -396,7 +396,7 @@ export function closedCells(runners: string[], it: typeof registerTest = registe
       await until(() => !manager.isActive(w.id) && store.getRun(w.id)?.status === 'waiting');
       expect(openQuestionCards(w.id).map(card => card.id)).toEqual([question!.id]);
       expect(humanOpen(w.id)).toEqual([]);
-      const commits = recordCommits(join(root, '.ai/cezar'));
+      const commits = recordCommits(join(root, '.ai/squawk'));
       await service.answer(callerFor(p.id), { workerId: w.id }, { askSeq, text: 'Choice: Parser' });
       await until(() => store.eventLog.readEvents(w.id).some(event => event.type === 'human-input-delivered' && event.source === 'parent' && event.askSeq === askSeq));
       expect(questionCards(w.id).find(card => card.id === question!.id)).toMatchObject({ phase: 'submitted', resolvedBy: 'parent' });

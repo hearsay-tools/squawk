@@ -36,7 +36,7 @@ describe('Pi provider failure survives teardown (#73)', () => {
     execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@local', 'commit', '--allow-empty', '-qm', 'base'], { cwd: root });
     vi.stubEnv('HSQ_DRY_RUN', '1');
     vi.stubEnv('HSQ_PI_BIN', new URL('../runners/pi/__fixtures__/stub-sigterm.mjs', import.meta.url).pathname);
-    store = RunStore.open(join(root, '.ai/cezar'));
+    store = RunStore.open(join(root, '.ai/squawk'));
     manager = new RunManager(store, root, { skillCatalog: fixedSkillCatalog(), acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
   });
   afterEach(() => {

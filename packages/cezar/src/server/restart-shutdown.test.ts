@@ -44,7 +44,7 @@ describe('restart shutdown', () => {
     home = mkdtempSync(join(tmpdir(), 'cez-restart-home-'));
     bootRoot = realpathSync(mkdtempSync(join(tmpdir(), 'cez-restart-boot-')));
     otherRoot = mkdtempSync(join(tmpdir(), 'cez-restart-other-'));
-    mkdirSync(join(bootRoot, '.ai/cezar'), { recursive: true });
+    mkdirSync(join(bootRoot, '.ai/squawk'), { recursive: true });
     useTestHome(Home.sandbox(home));
     vi.stubEnv('HSQ_DRY_RUN', '1');
     vi.stubEnv('HSQ_PREVIEW', '1');
@@ -73,7 +73,7 @@ describe('restart shutdown', () => {
     const otherId = (await registerProject(otherRoot, undefined, testHome())).id;
     const contexts = new ProjectContexts({ createRunner, createManager: createFakeRunManager, home: testHome(), listProjects: () => listProjects(testHome()) });
     await contexts.context(otherId);
-    const dataDir = join(bootRoot, '.ai/cezar');
+    const dataDir = join(bootRoot, '.ai/squawk');
     const store = RunStore.open(dataDir, { keepLive: true });
     const run = store.createRun({ title: 'With a worktree', workflow: 'quick-task', task: 't', steps: [] });
     mkdirSync(join(bootRoot, 'wt'));
@@ -126,7 +126,7 @@ describe('restart shutdown', () => {
   });
 
   it('ends open event streams and releases every run claim for the replacement process', async () => {
-    const dataDir = join(bootRoot, '.ai/cezar');
+    const dataDir = join(bootRoot, '.ai/squawk');
     const store = RunStore.open(dataDir, { keepLive: true });
     const run = store.createRun({ title: 'Running across the restart', workflow: 'quick-task', task: 't', steps: [] });
     store.move(run.id, 'start');

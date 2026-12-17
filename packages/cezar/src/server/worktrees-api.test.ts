@@ -49,7 +49,7 @@ describe('the worktrees API', { timeout: 30_000 }, () => {
 
   beforeEach(async () => {
     ({ repoRoot, cezHome } = await worktreesRepo());
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = claimsManager(store);
     app = createApp({ home: testHome(), repoRoot, store, manager, version: '0.0.0-test', projectForge: projectForgeOf(fakeForge()) });
   });
@@ -107,7 +107,7 @@ describe('the worktrees API', { timeout: 30_000 }, () => {
   });
 
   it('lists a task whose worktree a live shared worker works in as the enforcer treats it: not reclaimable, not past keep (hearsay-tools/squawk#3819)', async () => {
-    writeFileSync(join(repoRoot, '.ai/cezar/config.json'), JSON.stringify({ worktreeRetention: 1 }), 'utf8');
+    writeFileSync(join(repoRoot, '.ai/squawk/config.json'), JSON.stringify({ worktreeRetention: 1 }), 'utf8');
     const hostId = await seed('44444444-4444-4444-8444-444444444444', 'done', '2026-07-01T00:00:00Z');
     await seed('55555555-5555-4555-8555-555555555555', 'done', '2026-07-02T00:00:00Z');
     store.commitDelegation([{ id: hostId, delegation: { role: 'root', permissions: [], receipts: [] } }]);
@@ -128,12 +128,12 @@ describe('the worktrees API', { timeout: 30_000 }, () => {
     Home.seed(testHome(), testHome().workspaceConfig, { resources: { worktreeRetentionDefault: 4 } });
     expect((await getWorktrees()).keep).toBe(4);
     // A repo that sets its own still wins — the workspace value only seeds.
-    writeFileSync(join(repoRoot, '.ai/cezar/config.json'), JSON.stringify({ worktreeRetention: 2 }), 'utf8');
+    writeFileSync(join(repoRoot, '.ai/squawk/config.json'), JSON.stringify({ worktreeRetention: 2 }), 'utf8');
     expect((await getWorktrees()).keep).toBe(2);
   });
 
   it('POST /reclaim reclaims down to the limit and returns the reclaimed ids', async () => {
-    writeFileSync(join(repoRoot, '.ai/cezar/config.json'), JSON.stringify({ worktreeRetention: 1 }), 'utf8');
+    writeFileSync(join(repoRoot, '.ai/squawk/config.json'), JSON.stringify({ worktreeRetention: 1 }), 'utf8');
     const oldId = await seed('44444444-4444-4444-8444-444444444444', 'done', '2026-07-01T00:00:00Z');
     const newId = await seed('55555555-5555-4555-8555-555555555555', 'done', '2026-07-09T00:00:00Z');
     const reviewId = await seed('77777777-7777-4777-8777-777777777777', 'review', '2026-06-01T00:00:00Z');
@@ -177,7 +177,7 @@ describe('the worktrees API', { timeout: 30_000 }, () => {
     expect((await getWorktrees()).worktrees.map((w) => w.runId)).not.toContain(id);
   });
   it('lists a finished worker as reclaimable and Reclaim now frees it when over keep (#575)', async () => {
-    writeFileSync(join(repoRoot, '.ai/cezar/config.json'), JSON.stringify({ worktreeRetention: 1 }), 'utf8');
+    writeFileSync(join(repoRoot, '.ai/squawk/config.json'), JSON.stringify({ worktreeRetention: 1 }), 'utf8');
     const parent = store.createRun({ title: 'parent', task: 'parent', workflow: 'quick-task', steps: [] });
     setRunStatus(store, parent.id, RUN_STATUS.done, { finishedAt: '2026-07-09T00:00:00Z', delegation: { role: 'root', permissions: ['spawn'], receipts: [] } });
     const sha = (await run('git', ['rev-parse', 'HEAD'], { cwd: repoRoot })).stdout.trim();
@@ -292,7 +292,7 @@ describe('the worktrees API', { timeout: 30_000 }, () => {
     });
 
     it('refuses a checkout with uncommitted work, in the row reclaim and in Reclaim now', async () => {
-      writeFileSync(join(repoRoot, '.ai/cezar/config.json'), JSON.stringify({ worktreeRetention: 1 }), 'utf8');
+      writeFileSync(join(repoRoot, '.ai/squawk/config.json'), JSON.stringify({ worktreeRetention: 1 }), 'utf8');
       const dirty = await seed(randomUUID(), 'done', '2026-07-01T00:00:00Z');
       const untracked = await seed(randomUUID(), 'done', '2026-07-02T00:00:00Z');
       await seed(randomUUID(), 'done', '2026-07-09T00:00:00Z');
@@ -353,7 +353,7 @@ describe('the worktrees API', { timeout: 30_000 }, () => {
     });
 
     it('reports dirty, detached-HEAD, and broken-directory blockers in GET /worktrees and allows explicit discardWork reclaim while keeping branches', async () => {
-      writeFileSync(join(repoRoot, '.ai/cezar/config.json'), JSON.stringify({ worktreeRetention: 1 }), 'utf8');
+      writeFileSync(join(repoRoot, '.ai/squawk/config.json'), JSON.stringify({ worktreeRetention: 1 }), 'utf8');
       const dirtyId = await seed(randomUUID(), 'done', '2026-07-01T00:00:00Z');
       const detachedId = await seed(randomUUID(), 'done', '2026-07-02T00:00:00Z');
       const brokenId = await seed(randomUUID(), 'done', '2026-07-03T00:00:00Z');
@@ -582,7 +582,7 @@ describe('the worktrees API', { timeout: 30_000 }, () => {
     const id = await seed(randomUUID(), 'done');
     const path = store.getRun(id)!.worktreePath!;
     writeFileSync(join(path, 'untracked.txt'), 'preserve this\n');
-    const evidence = join(repoRoot, '.ai/cezar/runs', `${id}.autosave-cleanup.json`);
+    const evidence = join(repoRoot, '.ai/squawk/runs', `${id}.autosave-cleanup.json`);
     writeFileSync(evidence, JSON.stringify({
       version: 1, cwd: path, controller: { pid: process.pid, startToken: processStartToken(process.pid) },
       processes: [], groups: [], uncertain: false, message: 'cleanup pending',

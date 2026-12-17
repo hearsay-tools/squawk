@@ -45,7 +45,7 @@ describe('controls on a run another Squawk process owns', () => {
   beforeEach(() => {
     process.env.HSQ_DRY_RUN = '1';
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-run-ownership-'));
-    dataDir = join(repoRoot, '.ai/cezar');
+    dataDir = join(repoRoot, '.ai/squawk');
     mkdirSync(dataDir, { recursive: true });
     owner = RunStore.open(dataDir, { keepLive: true });
     runId = owner.createRun({ title: 'theirs', workflow: 'quick-task', task: 'theirs', steps: [] }).id;
@@ -141,7 +141,7 @@ describe('adopting a dead owner\'s run for a control', () => {
     process.env.HSQ_DRY_RUN = '1';
     process.env.HSQ_AUTONAME = '0';
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-run-adoption-'));
-    dataDir = join(repoRoot, '.ai/cezar');
+    dataDir = join(repoRoot, '.ai/squawk');
     mkdirSync(dataDir, { recursive: true });
     store = RunStore.open(dataDir, { keepLive: true });
     manager = createFixtureManager(store, repoRoot, { home: testHome(), semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 1 } }) });

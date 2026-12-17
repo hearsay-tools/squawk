@@ -67,7 +67,7 @@ export function refusalCells(runners: string[], it: typeof registerTest = regist
         expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'note' && String(event.message).startsWith(COMPLETION_NUDGE_NOTE)))
           .toEqual([expect.objectContaining({ message: `${COMPLETION_NUDGE_NOTE} (${wakes + 1}/${MAX_AUTO_CONTINUES}): ${settledWorker ? 'workers_uncollected' : 'workers_outstanding'}` })]);
         // The turn end writes nothing to the handoff file (hearsay-tools/cezarion#1809).
-        expect(readFileSync(handoffPath(join(root, '.ai/cezar'), p.id), 'utf8')).not.toMatch(/turn complete|status=/);
+        expect(readFileSync(handoffPath(join(root, '.ai/squawk'), p.id), 'utf8')).not.toMatch(/turn complete|status=/);
         // The nudge turn's own end follows the ordinary rule; the run still finishes nothing.
         await until(() => store.getRun(p.id)?.status === 'waiting');
         expect(waitOf(store.getRun(p.id))).toBeUndefined();

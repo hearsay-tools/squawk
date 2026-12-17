@@ -37,7 +37,7 @@ describe('run summaries API', () => {
     home = mkdtempSync(join(realpathSync(tmpdir()), 'cez-run-summaries-home-'));
     repoRoot = mkdtempSync(join(realpathSync(tmpdir()), 'cez-run-summaries-repo-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
   });
 
   afterEach(() => {
@@ -92,7 +92,7 @@ describe('run summaries API', () => {
     /** 1 unarchived root and 250 archived roots; arch-1 and arch-2 share a createdAt. */
     const reseed = (extra: unknown[] = []) => {
       store.close();
-      const dataDir = join(repoRoot, '.ai/cezar');
+      const dataDir = join(repoRoot, '.ai/squawk');
       seedRuns(dataDir, [
         run('active', 0, { archived: false }),
         ...Array.from({ length: 250 }, (_, i) => run(`arch-${i + 1}`, i < 2 ? 10 : 10 + i, i === 0 ? { title: 'Bound the run lists', issueNumber: 864 } : {})),
@@ -169,7 +169,7 @@ describe('run summaries API', () => {
       reseed([run('nightly', 300, { automationTrigger: {
         automationId: 'auto-7f3', automationRevision: 1, receiptId: 'r1', trigger: 'schedule', occurrenceAt: at(300),
       } })]);
-      const automationStore = AutomationStore.open(join(repoRoot, '.ai/cezar'));
+      const automationStore = AutomationStore.open(join(repoRoot, '.ai/squawk'));
       automationStore.create({
         name: 'Dependency bump', kind: 'schedule', enabled: false,
         schedule: { type: 'daily', hour: 4, minute: 0 }, task: { prompt: 'Bump deps' },

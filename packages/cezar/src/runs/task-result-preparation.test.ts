@@ -28,7 +28,7 @@ function initRepo(): { root: string; dataDir: string; baseSha: string } {
   execFileSync('git', ['add', '-A'], { cwd: root });
   execFileSync('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: root });
   const baseSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
-  const dataDir = join(root, '.ai', 'cezar');
+  const dataDir = join(root, '.ai', 'squawk');
   mkdirSync(dataDir, { recursive: true });
   return { root, dataDir, baseSha };
 }

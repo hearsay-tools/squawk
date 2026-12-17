@@ -35,7 +35,7 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
     store.commitDelegation([{ id: w.id, delegation: { ...delegation,
       destroy: { requestedAt: new Date().toISOString(), phase: 'complete', remaining: [] } } }]);
     store.persistence.flush();
-    const disk = readPersistedRuns(join(root, '.ai/cezar'));
+    const disk = readPersistedRuns(join(root, '.ai/squawk'));
     await restart(false, disk);
     await until(() => store.getRun(p.id)?.agentInputs?.some(input => input.id === wait.id && !!input.deliveredAt) === true);
     expect(waitOf(store.getRun(p.id))).toBeUndefined();
@@ -54,7 +54,7 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
     await until(() => waitOf(store.getRun(p.id))?.phase === 'parked');
     store.persistence.flush();
     const replyId = randomUUID(); const body = 'The parser module, reply body marker';
-    const disk = readPersistedRuns(join(root, '.ai/cezar')).map(row => {
+    const disk = readPersistedRuns(join(root, '.ai/squawk')).map(row => {
       if (row.id !== p.id) return row;
       const entry = row.waits.find((found: { id: string }) => found.id === wait.id);
       return { ...row, waits: row.waits.filter((found: { id: string }) => found.id !== wait.id),
@@ -87,7 +87,7 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
     const wait = register(p.id, [w.id], 1); // registered: still counts as an executing turn
     const busy = semaphore.busy(); const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    store.persistence.flush(); const dataDir = join(root, '.ai/cezar'); const disk = readPersistedText(dataDir);
+    store.persistence.flush(); const dataDir = join(root, '.ai/squawk'); const disk = readPersistedText(dataDir);
     const unblock = blockRunWrites(dataDir);
     try {
       await vi.advanceTimersByTimeAsync(1_000);
@@ -124,7 +124,7 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
     expect(store.getRun(p.id)?.status).toBe('queued'); expect(semaphore.busy()).toBe(1);
     expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'human-input-delivered')).toEqual([]);
     store.persistence.flush();
-    const reopened = RunStore.open(join(root, '.ai/cezar'), { keepLive: true });
+    const reopened = RunStore.open(join(root, '.ai/squawk'), { keepLive: true });
     expect(reopened.getRun(p.id)?.continuationMessage?.origin).toBe('human'); reopened.persistence.flush();
     manager.cancel(w.id);
     await until(() => store.getRun(p.id)?.status === 'waiting');
@@ -138,7 +138,7 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
   it('a failed queued human message checkpoint publishes no wait, wake, message or admission changes', async () => {
     const { p } = await queuedWake(); store.persistence.flush();
     const snapshot = JSON.stringify(store.getRun(p.id));
-    const release = blockRunWrites(join(root, '.ai/cezar'));
+    const release = blockRunWrites(join(root, '.ai/squawk'));
     try {
       expect(() => manager.enqueueMessage(p.id, [{ type: 'text', text: 'must not be accepted' }])).toThrow();
       expect(JSON.stringify(store.getRun(p.id))).toBe(snapshot);
@@ -164,12 +164,12 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
           { type: 'file', mediaType: 'application/pdf', data: 'YQ==' }])).toBe(true);
         expect(waitOf(store.getRun(p.id))).toMatchObject({ id: wait.id, phase: 'wake-pending' });
         expect(store.getRun(p.id)?.queuedMessages?.at(-1)?.text).toBe('startup human update');
-        store.persistence.flush(); checkpoint = readPersistedRuns(join(root, '.ai/cezar'));
+        store.persistence.flush(); checkpoint = readPersistedRuns(join(root, '.ai/squawk'));
         if (crash === 'checkpoint-failure') {
           const commit = store.commitOutcome.bind(store);
           store.commitOutcome = (...args) => {
             if (![args[1]].flat().some(outcome => outcome.kind === 'message-delivered')) return commit(...args);
-            const unblock = blockRunWrites(join(root, '.ai/cezar'));
+            const unblock = blockRunWrites(join(root, '.ai/squawk'));
             try { return commit(...args); } finally { unblock(); }
           };
         }
@@ -186,7 +186,7 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
       }
       if (crash === 'after-delivery') {
         expect(store.getRun(p.id)?.queuedMessages?.some(message => message.text === 'startup human update')).not.toBe(true);
-        store.persistence.flush(); checkpoint = readPersistedRuns(join(root, '.ai/cezar'));
+        store.persistence.flush(); checkpoint = readPersistedRuns(join(root, '.ai/squawk'));
       }
       const eventStart = store.eventLog.readEvents(p.id).length;
       await restart(false, checkpoint!);

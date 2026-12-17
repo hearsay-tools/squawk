@@ -29,8 +29,8 @@ describe('planChain skill catalog', () => {
     for (const key of ['OMP_PROFILE', 'PI_PROFILE', 'PI_CONFIG_DIR', 'PI_CODING_AGENT_DIR']) vi.stubEnv(key, undefined);
     // The discovered omp home follows these, so the host's values must not reach the plan.
     vi.stubEnv('HOME', join(home, 'user'));
-    mkdirSync(join(repoRoot, '.ai', 'cezar'), { recursive: true });
-    writeFileSync(join(repoRoot, '.ai', 'cezar', 'config.json'), JSON.stringify({ defaultRunner: 'omp' }), 'utf8');
+    mkdirSync(join(repoRoot, '.ai', 'squawk'), { recursive: true });
+    writeFileSync(join(repoRoot, '.ai', 'squawk', 'config.json'), JSON.stringify({ defaultRunner: 'omp' }), 'utf8');
     run.mockClear();
   });
 

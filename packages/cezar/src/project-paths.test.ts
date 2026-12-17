@@ -11,7 +11,7 @@ import { loadWorkflows } from './workflows/load.ts';
 import { loadSessionContextRules } from './session-context.ts';
 import { mergeWriteProjectUiState, readProjectUiStateSync } from './ui-state.ts';
 
-describe('project directory reads before P5', () => {
+describe('project directory reads after migration', () => {
   let repo: string;
   beforeEach(() => { repo = mkdtempSync(join(tmpdir(), 'project-paths-')); });
   afterEach(() => rmSync(repo, { recursive: true, force: true }));
@@ -31,7 +31,8 @@ describe('project directory reads before P5', () => {
     expect(dataReadDirs(join(repo, 'custom'))).toEqual([join(repo, 'custom')]);
   });
 
-  it.each(['cezar', 'squawk'] as const)('reads singleton files from %s alone', async root => {
+  it('reads singleton files from squawk alone', async () => {
+    const root = 'squawk';
     seed(root, 'config.json', JSON.stringify({ baseBranch: root, skillsRepos: [{ repo: 'team/skills' }] }));
     seed(root, 'context.yaml', 'version: 1\nrules: []\n');
     seed(root, 'ui-state.json', '{"disabledTeamSkills":[{"repo":"team/skills","name":"ship"}]}');
@@ -39,34 +40,31 @@ describe('project directory reads before P5', () => {
     expect((await readRawConfig(projectPaths(repo).write)).ok).toBe(true);
     expect(loadSessionContextRules(repo)).toEqual({ rules: [], reports: [] });
     expect(readProjectUiStateSync(repo).disabledTeamSkills).toHaveLength(1);
-    expect(existsSync(join(repo, '.ai', root === 'cezar' ? 'squawk' : 'cezar'))).toBe(false);
+    expect(existsSync(join(repo, '.ai', 'cezar'))).toBe(false);
   });
 
-  it('uses whole legacy files, including damaged files, before fallback', async () => {
-    seed('squawk', 'config.json', '{"baseBranch":"fallback"}');
-    const legacy = seed('cezar', 'config.json', '{"defaultRunner":"codex"}');
+  it('does not read legacy config or preferences', async () => {
+    seed('cezar', 'config.json', '{"baseBranch":"old"}');
+    seed('cezar', 'ui-state.json', '{"openFiles":["old"]}');
     expect((await loadConfig(repo, testHome())).baseBranch).toBeUndefined();
-    writeFileSync(legacy, '{broken');
-    expect(readProjectPath(repo, 'config.json')).toBe(legacy);
-    expect((await readRawConfig(projectPaths(repo).write)).ok).toBe(false);
-    expect((await loadConfig(repo, testHome())).baseBranch).toBeUndefined();
+    expect(readProjectUiStateSync(repo)).toEqual({});
+    expect(readProjectPath(repo, 'config.json')).toBe(join(repo, '.ai/squawk/config.json'));
+    expect(existsSync(join(repo, '.ai/squawk'))).toBe(false);
   });
 
-  it('preserves fallback config and preferences when writing legacy counterparts', async () => {
-    mkdirSync(join(repo, '.ai/cezar'), { recursive: true }); // Keep Squawk as fallback.
-    const fallback = seed('squawk', 'config.json', '{"baseBranch":"fallback","unknown":7}');
+  it('preserves preferences and unknown config values', async () => {
+    seed('squawk', 'config.json', '{"baseBranch":"fallback","unknown":7}');
     seed('squawk', 'ui-state.json', '{"openFiles":["a.ts"]}');
     await updateConfigFile(projectPaths(repo).write, current => {
       if (!current.ok) throw new Error(current.issue);
       return { write: { ...current.raw, defaultRunner: 'codex' }, result: true };
     });
     expect(JSON.parse(readFileSync(join(projectPaths(repo).write, 'config.json'), 'utf8'))).toEqual({ baseBranch: 'fallback', unknown: 7, defaultRunner: 'codex' });
-    expect(readFileSync(fallback, 'utf8')).toBe('{"baseBranch":"fallback","unknown":7}');
     await mergeWriteProjectUiState(repo, current => ({ ...current, focusedFile: 'a.ts' }));
     expect(readProjectUiStateSync(repo)).toEqual({ openFiles: ['a.ts'], focusedFile: 'a.ts' });
   });
 
-  it('unions workflow names with legacy precedence', async () => {
+  it('loads only Squawk workflows', async () => {
     for (const root of ['cezar', 'squawk'] as const) {
       seed(root, 'workflows/shared.yaml', `name: shared\ndescription: ${root}\nsteps:\n  - id: task\n    prompt: test\n`);
       seed(root, `workflows/${root}.yaml`, `name: ${root}\nsteps:\n  - id: task\n    prompt: test\n`);
@@ -74,25 +72,24 @@ describe('project directory reads before P5', () => {
       seed(root, `skills/${root}.md`, root);
     }
     const workflows = (await loadWorkflows(repo)).workflows;
-    expect(workflows.map(w => w.name)).toEqual(['cezar', 'quick-task', 'shared', 'squawk']);
-    expect(workflows.find(w => w.name === 'shared')?.description).toBe('cezar');
+    expect(workflows.map(w => w.name)).toEqual(['quick-task', 'shared', 'squawk']);
+    expect(workflows.find(w => w.name === 'shared')?.description).toBe('squawk');
   });
 
   it('keeps same-directory duplicate workflow names unchanged', async () => {
-    seed('cezar', 'workflows/first.yaml', 'name: same\nskills: [one]\n');
-    seed('cezar', 'workflows/second.yaml', 'name: same\nskills: [two]\n');
-    seed('squawk', 'workflows/third.yaml', 'name: same\nskills: [three]\n');
+    seed('squawk', 'workflows/first.yaml', 'name: same\nskills: [one]\n');
+    seed('squawk', 'workflows/second.yaml', 'name: same\nskills: [two]\n');
+    seed('cezar', 'workflows/third.yaml', 'name: same\nskills: [three]\n');
     const workflows = (await loadWorkflows(repo)).workflows.filter(w => w.name === 'same');
     expect(workflows).toHaveLength(2);
     expect(workflows.map(w => w.steps[0]?.skill).sort()).toEqual(['one', 'two']);
   });
 
   it('adds fallback ignore rules without creating the fallback directory', () => {
-    mkdirSync(join(repo, '.ai/cezar'), { recursive: true }); // Keep Squawk as fallback.
     execFileSync('git', ['init', repo], { stdio: 'ignore' });
-    writeFileSync(join(repo, '.git', 'info', 'exclude'), '/.ai/cezar/\n');
+    writeFileSync(join(repo, '.git', 'info', 'exclude'), '/.ai/squawk/\n');
     ensureDataGitignore(repo);
-    expect(existsSync(join(repo, '.ai', 'squawk'))).toBe(false);
+    expect(existsSync(join(repo, '.ai', 'cezar'))).toBe(false);
     const shared = readFileSync(join(repo, '.git', 'info', 'exclude'), 'utf8');
     expect(shared).toContain('/.ai/squawk/runs.db-wal\n');
     expect(shared).toContain('/.ai/squawk/runs/\n');

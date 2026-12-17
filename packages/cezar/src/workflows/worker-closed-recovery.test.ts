@@ -20,7 +20,7 @@ describe('restart recovery of a closed waiting worker', () => {
   let dataDir: string;
   let store: RunStore;
   beforeEach(() => {
-    dataDir = join(mkdtempSync(join(tmpdir(), 'cez-closed-worker-')), '.ai/cezar');
+    dataDir = join(mkdtempSync(join(tmpdir(), 'cez-closed-worker-')), '.ai/squawk');
     store = RunStore.open(dataDir);
   });
   afterEach(() => {

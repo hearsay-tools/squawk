@@ -47,7 +47,7 @@ it('starts no process on a health refresh while nothing changed, and still shows
   });
   // Before the app: its gates read the clock, and the ticks below must reach them.
   vi.useFakeTimers({ toFake: ['Date'] });
-  const app = createApp({ home: testHome(), repoRoot: root, store: RunStore.open(join(root, '.ai/cezar')), manager: {} as RunManager, version: 'test', detectEnvironment });
+  const app = createApp({ home: testHome(), repoRoot: root, store: RunStore.open(join(root, '.ai/squawk')), manager: {} as RunManager, version: 'test', detectEnvironment });
   const health = async () => await (await apiRequest(app, '/api/v1/health')).json() as { checks: BackendCheck[]; repo: { branch: string } };
 
   await health();

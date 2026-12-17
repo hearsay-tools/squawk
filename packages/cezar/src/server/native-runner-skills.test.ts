@@ -33,8 +33,8 @@ describe('runner-native skills API', () => {
     root = mkdtempSync(join(tmpdir(), 'cez-native-skills-api-'));
     homeRoot = mkdtempSync(join(tmpdir(), 'cez-native-skills-home-'));
     useTestHome(Home.sandbox(homeRoot));
-    mkdirSync(join(root, '.ai/cezar'), { recursive: true });
-    store = RunStore.open(join(root, '.ai/cezar'));
+    mkdirSync(join(root, '.ai/squawk'), { recursive: true });
+    store = RunStore.open(join(root, '.ai/squawk'));
     calls = [];
     catalog = new RunnerSkillCatalog({ adapters: Object.fromEntries(BUILT_IN_RUNNER_IDS.map(runner => [runner, {
       discover: async (query: SkillCatalogQuery) => {

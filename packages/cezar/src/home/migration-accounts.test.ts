@@ -96,7 +96,7 @@ it('D1: a crash after deferred configDir publication repairs the record without 
   const { legacy, target, account, env } = accountFixture();
   const project = storeRoot();
   Home.seed(legacy, legacy.workspaceConfig, { projects: [{ id: 'project', root: project }] });
-  const store = RunStore.open(join(project, '.ai', 'cezar'), { keepLive: true });
+  const store = RunStore.open(join(project, '.ai', 'squawk'), { keepLive: true });
   const run = store.createRun({ title: 'defer account', workflow: 'quick-task', task: 'test', steps: [], agentProfile: account.id });
   store.move(run.id, 'start'); store.persistence.flush();
   try { migrateLegacyHome(legacy, target); } finally { store.close(); }
@@ -199,7 +199,7 @@ it('step 7: a live registered run defers its account; the next boot copies it af
   const { legacy, target, account, env } = accountFixture();
   const project = storeRoot();
   Home.seed(legacy, legacy.workspaceConfig, { projects: [{ id: 'project', root: project }] });
-  const store = RunStore.open(join(project, '.ai', 'cezar'), { keepLive: true });
+  const store = RunStore.open(join(project, '.ai', 'squawk'), { keepLive: true });
   const run = store.createRun({ title: 'live account', workflow: 'quick-task', task: 'test', steps: [], agentProfile: account.id });
   store.move(run.id, 'start');
   store.persistence.flush();
@@ -224,12 +224,12 @@ it('a deferred account stays deferred while a project registered only in the mig
   const { legacy, target, account, env } = accountFixture();
   const legacyProject = storeRoot(), targetProject = storeRoot();
   Home.seed(legacy, legacy.workspaceConfig, { projects: [{ id: 'legacy-project', root: legacyProject }] });
-  const first = RunStore.open(join(legacyProject, '.ai', 'cezar'), { keepLive: true });
+  const first = RunStore.open(join(legacyProject, '.ai', 'squawk'), { keepLive: true });
   const run = first.createRun({ title: 'defer', workflow: 'quick-task', task: 'test', steps: [], agentProfile: account.id });
   first.move(run.id, 'start'); first.persistence.flush();
   try { migrateLegacyHome(legacy, target); } finally { first.close(); }
   new HomeStore(target).writeJson(target.workspaceConfig, { ...json(target.workspaceConfig), projects: [{ id: 'new-project', root: targetProject }] });
-  const second = RunStore.open(join(targetProject, '.ai', 'cezar'), { keepLive: true });
+  const second = RunStore.open(join(targetProject, '.ai', 'squawk'), { keepLive: true });
   const live = second.createRun({ title: 'live in migrated home', workflow: 'quick-task', task: 'test', steps: [], agentProfile: account.id });
   second.move(live.id, 'start'); second.persistence.flush();
   try {

@@ -44,8 +44,8 @@ describe('invoked binary identity', () => {
     expect(commandText('Usage: cez run\nRun hsq migrate', entry)).toBe('Usage: cez run\nRun cez migrate');
   });
   it.each(['cez', 'cezarion', 'hsq'])('renders %s help without renaming paths or product prose', name => {
-    const text = 'cezar — cockpit\nUsage: cez run\nRun hsq migrate\n.ai/cezar/config.json';
-    expect(commandText(text, `/pkg/${name}.js`)).toBe(`cezar — cockpit\nUsage: ${name} run\nRun ${name} migrate\n.ai/cezar/config.json`);
+    const text = 'cezar — cockpit\nUsage: cez run\nRun hsq migrate\n.ai/squawk/config.json';
+    expect(commandText(text, `/pkg/${name}.js`)).toBe(`cezar — cockpit\nUsage: ${name} run\nRun ${name} migrate\n.ai/squawk/config.json`);
     expect(commandText('cezarion', `/pkg/${name}.js`)).toBe(name);
     expect(oldCommandNotice(name)).toBe(name === 'hsq' ? undefined : `[${name}] '${name}' is deprecated; use 'hsq' instead.`);
   });

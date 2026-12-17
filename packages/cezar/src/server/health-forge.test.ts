@@ -50,7 +50,7 @@ describe('GET /api/v1/health — forge + capabilities', () => {
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-health-'));
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     delete process.env.HSQ_REMOTE;
     // #801: clear any ambient automation opt-out so the suite sees the default.
     delete process.env.HSQ_AUTOMATIONS;
@@ -278,7 +278,7 @@ describe('POST /api/v1/runs/:id/open-in-cli — hosted-mode defense in depth', (
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-handoff-'));
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     runId = store.createRun({ title: 't', workflow: 'quick-task', task: 'do it', steps: [] }).id;
     delete process.env.HSQ_REMOTE;
   });

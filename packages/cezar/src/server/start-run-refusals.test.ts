@@ -59,7 +59,7 @@ describe('POST /api/v1/runs refusals', () => {
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-startrun-refusals-'));
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = new RunManager(store, repoRoot, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome(), semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 } }) });
     app = createApp({ home: testHome(),
       repoRoot,
@@ -85,7 +85,7 @@ describe('POST /api/v1/runs refusals', () => {
       body: JSON.stringify(body),
     });
   const lockModels = () =>
-    writeFileSync(join(repoRoot, '.ai/cezar/config.json'), JSON.stringify({ modelsLocked: true }), 'utf8');
+    writeFileSync(join(repoRoot, '.ai/squawk/config.json'), JSON.stringify({ modelsLocked: true }), 'utf8');
   const answer = async (res: Response) => ({ status: res.status, body: await res.json() });
 
   const task = { task: 'do the thing' };
@@ -135,7 +135,7 @@ describe('POST /api/v1/runs refusals', () => {
     });
 
     it('gates the configured default runner when the body names none', async () => {
-      writeFileSync(join(repoRoot, '.ai/cezar/config.json'), JSON.stringify({ defaultRunner: 'codex' }), 'utf8');
+      writeFileSync(join(repoRoot, '.ai/squawk/config.json'), JSON.stringify({ defaultRunner: 'codex' }), 'utf8');
       expect(await answer(await post(quickTask))).toEqual({ status: 409, body: { error: DISABLED_MESSAGE } });
       expect(store.queries.listRuns()).toHaveLength(0);
     });

@@ -45,7 +45,7 @@ describe('per-step worker identity across mixed-runner chains', { timeout: 15_00
   it.each(PROVISION_ROWS.mixedChain)('runs a mixed-runner chain with each agent step under its own account, model and grants on %s (#452)', async mode => {
     const codexHome = join(f.root, 'codex-account'); mkdirSync(codexHome); vi.stubEnv('CODEX_HOME', codexHome);
     writeFileSync(join(codexHome, 'config.toml'), 'model = "gpt-5.1-codex"');
-    const dir = join(f.root, '.ai/cezar/workflows'); mkdirSync(dir, { recursive: true });
+    const dir = join(f.root, '.ai/squawk/workflows'); mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'mixed.yaml'), ['name: mixed', 'steps:',
       '  - id: implement', '    prompt: "Implement: {{task}}"', '    runner: codex', '    allowedTools: [Read]',
       '  - id: review', '    prompt: "Review: {{task}}"', '    runner: claude'].join('\n'));
@@ -95,7 +95,7 @@ describe('per-step worker identity across mixed-runner chains', { timeout: 15_00
   it('continues a mixed chain whose codex step ended before its session event as that step, in a fresh session', async () => {
     const codexHome = join(f.root, 'codex-account'); mkdirSync(codexHome); vi.stubEnv('CODEX_HOME', codexHome);
     writeFileSync(join(codexHome, 'config.toml'), 'model = "gpt-5.1-codex"');
-    const dir = join(f.root, '.ai/cezar/workflows'); mkdirSync(dir, { recursive: true });
+    const dir = join(f.root, '.ai/squawk/workflows'); mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'mixed.yaml'), ['name: mixed', 'steps:',
       '  - id: implement', '    prompt: "Implement: {{task}}"', '    runner: codex', '    allowedTools: [Read]',
       '  - id: review', '    prompt: "Review: {{task}}"', '    runner: claude'].join('\n'));
@@ -120,7 +120,7 @@ describe('per-step worker identity across mixed-runner chains', { timeout: 15_00
   it('continues a crashed synthetic continuation of a mixed chain\'s codex step as that step', async () => {
     const codexHome = join(f.root, 'codex-account'); mkdirSync(codexHome); vi.stubEnv('CODEX_HOME', codexHome);
     writeFileSync(join(codexHome, 'config.toml'), 'model = "gpt-5.1-codex"');
-    const dir = join(f.root, '.ai/cezar/workflows'); mkdirSync(dir, { recursive: true });
+    const dir = join(f.root, '.ai/squawk/workflows'); mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'mixed.yaml'), ['name: mixed', 'steps:',
       '  - id: implement', '    prompt: "Implement: {{task}}"', '    runner: codex', '    allowedTools: [Read]',
       '  - id: review', '    prompt: "Review: {{task}}"', '    runner: claude'].join('\n'));
@@ -152,7 +152,7 @@ describe('per-step worker identity across mixed-runner chains', { timeout: 15_00
   it('continues a mixed chain as review after a continuation of implement advanced it', async () => {
     const codexHome = join(f.root, 'codex-account'); mkdirSync(codexHome); vi.stubEnv('CODEX_HOME', codexHome);
     writeFileSync(join(codexHome, 'config.toml'), 'model = "gpt-5.1-codex"');
-    const dir = join(f.root, '.ai/cezar/workflows'); mkdirSync(dir, { recursive: true });
+    const dir = join(f.root, '.ai/squawk/workflows'); mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'mixed.yaml'), ['name: mixed', 'steps:',
       '  - id: implement', '    prompt: "Implement: {{task}}"', '    runner: codex', '    allowedTools: [Read]',
       '  - id: review', '    prompt: "Review: {{task}}"', '    runner: claude'].join('\n'));
@@ -185,7 +185,7 @@ describe('per-step worker identity across mixed-runner chains', { timeout: 15_00
   // `resume` cursor, which keeps that attempt failed, and the chain went on to `verify`. A later
   // Continue of that session must not run `verify` again.
   it('does not run the rest of a chain again after a continuation of a recovered failed step', async () => {
-    const dir = join(f.root, '.ai/cezar/workflows'); mkdirSync(dir, { recursive: true });
+    const dir = join(f.root, '.ai/squawk/workflows'); mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'checked.yaml'), ['name: checked', 'steps:',
       '  - id: implement', '    prompt: "Implement: {{task}}"', '  - id: verify', '    command: "true"'].join('\n'));
     const a = await acceptIdentityWorker(undefined, undefined, { workflow: 'checked' });
@@ -215,7 +215,7 @@ describe('per-step worker identity across mixed-runner chains', { timeout: 15_00
   // as, never the workflow position. A Continue after a recovered failed final step leaves that
   // attempt failed and starts nothing.
   it('leaves a recovered failed final step failed after a later continuation of it', async () => {
-    const dir = join(f.root, '.ai/cezar/workflows'); mkdirSync(dir, { recursive: true });
+    const dir = join(f.root, '.ai/squawk/workflows'); mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'single.yaml'), ['name: single', 'steps:', '  - id: implement', '    prompt: "Implement: {{task}}"'].join('\n'));
     const a = await acceptIdentityWorker(undefined, undefined, { workflow: 'single' });
     const workerId = a.child.workerId;
@@ -243,7 +243,7 @@ describe('per-step worker identity across mixed-runner chains', { timeout: 15_00
   }, 60_000);
   it('launches a later step under its own account even after the first step\'s account home is gone (#465 review)', async () => {
     const codexHome = join(f.root, 'codex-account'); mkdirSync(codexHome); vi.stubEnv('CODEX_HOME', codexHome);
-    const dir = join(f.root, '.ai/cezar/workflows'); mkdirSync(dir, { recursive: true });
+    const dir = join(f.root, '.ai/squawk/workflows'); mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'mixed.yaml'), ['name: mixed', 'steps:',
       '  - id: implement', '    prompt: "Implement: {{task}}"', '    runner: codex',
       '  - id: review', '    prompt: "Review: {{task}}"', '    runner: claude'].join('\n'));
@@ -262,7 +262,7 @@ describe('per-step worker identity across mixed-runner chains', { timeout: 15_00
   // and recover into its LAST step's account, live and across a restart.
   async function finishedMixedChain() {
     const codexHome = join(f.root, 'codex-account'); mkdirSync(codexHome); vi.stubEnv('CODEX_HOME', codexHome);
-    const dir = join(f.root, '.ai/cezar/workflows'); mkdirSync(dir, { recursive: true });
+    const dir = join(f.root, '.ai/squawk/workflows'); mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'mixed.yaml'), ['name: mixed', 'steps:',
       '  - id: implement', '    prompt: "Implement: {{task}}"', '    runner: codex',
       '  - id: review', '    prompt: "Review: {{task}}"', '    runner: claude'].join('\n'));
@@ -294,7 +294,7 @@ describe('per-step worker identity across mixed-runner chains', { timeout: 15_00
     setRunStatus(f.store, worker.id, RUN_STATUS.queued, { finishedAt: undefined, continuationMessage: { id: 'continue-1', text: 'again', origin: 'human', createdAt: new Date().toISOString() } });
     f.manager.dispose(); sessions[0]!.finish();
     setRunStatus(f.store, a.parent.id, RUN_STATUS.waiting); f.store.close();
-    const store = openTestRunStore(join(f.root, '.ai/cezar'), { keepLive: true });
+    const store = openTestRunStore(join(f.root, '.ai/squawk'), { keepLive: true });
     const manager = createFixtureManager(store, f.root); recoveredManagers.push(manager); recoveredStores.push(store);
     controller.attachProject({ home: testHome(), id: 'restarted', root: f.root, store, manager });
     await manager.recover();
@@ -309,7 +309,7 @@ describe('per-step worker identity across mixed-runner chains', { timeout: 15_00
   it.each(PROVISION_ROWS.legacyIdentity)('still runs a single-runner worker whose identity evidence predates per-step entries on %s (#452)', async mode => {
     const a = await acceptIdentityWorker();
     // Evidence written before #452 carries only the run-level fields.
-    const path = join(f.root, '.ai/cezar/runs', `${a.child.workerId}.identity.json`);
+    const path = join(f.root, '.ai/squawk/runs', `${a.child.workerId}.identity.json`);
     const { steps: _steps, ...legacy } = JSON.parse(readFileSync(path, 'utf8'));
     expect(_steps).toHaveLength(1); writeFileSync(path, JSON.stringify(legacy));
     expect(readWorkerIdentity(f.store.workerExecutions, a.child.workerId)).not.toHaveProperty('steps');
@@ -397,7 +397,7 @@ describe('per-step worker identity across mixed-runner chains', { timeout: 15_00
     sessions[0]!.finish();
     setRunStatus(f.store, a.parent.id, RUN_STATUS.waiting);
     f.store.close();
-    const restartedStore = openTestRunStore(join(f.root, '.ai/cezar'), { keepLive: true });
+    const restartedStore = openTestRunStore(join(f.root, '.ai/squawk'), { keepLive: true });
     const restartedManager = createFixtureManager(restartedStore, f.root);
     recoveredStores.push(restartedStore);
     recoveredManagers.push(restartedManager);
@@ -415,7 +415,7 @@ describe('per-step worker identity across mixed-runner chains', { timeout: 15_00
   it('targets the first agent step when overriding an untouched cancelled multi-step worker', async () => {
     const codexHome = join(f.root, 'codex-untouched'); mkdirSync(codexHome); vi.stubEnv('CODEX_HOME', codexHome);
     writeFileSync(join(codexHome, 'config.toml'), 'model = "gpt-5.1-codex"');
-    const dir = join(f.root, '.ai/cezar/workflows'); mkdirSync(dir, { recursive: true });
+    const dir = join(f.root, '.ai/squawk/workflows'); mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'mixed-untouched.yaml'), ['name: mixed-untouched', 'steps:',
       '  - id: implement', '    prompt: "Implement: {{task}}"', '    runner: codex',
       '  - id: review', '    prompt: "Review: {{task}}"', '    runner: claude', '    model: opus'].join('\n'));

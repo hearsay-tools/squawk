@@ -1,40 +1,34 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
-import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { noticeLegacyProject, projectMoveMarked, projectPaths } from './project-paths.ts';
-import { moveProjectWhenIdle } from './project-migration/auto.ts';
-import { initCommand } from './project-commands.ts';
+import { expect, it } from 'vitest';
+import { projectMoveMarked, projectPaths } from './project-paths.ts';
+import { prepareProject } from './project-migration/auto.ts';
+import { initCommand, openStore } from './project-commands.ts';
 import { CockpitOwnership } from './server/cockpit-ownership.ts';
-import { seedRuns } from './runs/run-store.testkit.ts';
-import { RunStore } from './runs/store.ts';
 
-describe('project reads of an unmoved project', () => {
-  it('reads both trees, writes legacy, and prints one notice', () => {
-    const repo = mkdtempSync(join(tmpdir(), 'project-switch-'));
-    mkdirSync(join(repo, '.ai/cezar'), { recursive: true });
-    const paths = projectPaths(repo);
-    const old = makeRunRecord({ status: RUN_STATUS.done, title: 'legacy' });
-    const fallback = makeRunRecord({ status: RUN_STATUS.done, title: 'fallback' });
-    seedRuns(paths.write, [old]);
-    seedRuns(paths.reads[1]!, [fallback]);
-    const warnings: string[] = [];
-    let store: RunStore | undefined;
-    try {
-      noticeLegacyProject(repo, { warn: line => warnings.push(line) });
-      noticeLegacyProject(repo, { warn: line => warnings.push(line) });
-      expect(warnings).toHaveLength(1);
-      expect(warnings[0]).toMatch(/^\[hsq\]/);
-      store = RunStore.open(paths.write, { keepLive: true });
-      expect(new Set(store.queries.listRunIds())).toEqual(new Set([old.id, fallback.id]));
-      const run = store.createRun({ title: 'new', task: 'new', workflow: 'quick-task', steps: [] });
-      store.persistence.flush();
-      expect(store.claims.sourceDataDir(run.id)).toBe(paths.write);
-      expect(existsSync(join(repo, '.ai/squawk-migration.json'))).toBe(false);
-    } finally { store?.close(); rmSync(repo, { recursive: true, force: true }); }
-  });
+it.each(['empty', 'history', 'both'])('refuses an unmarked %s project before any write', async kind => {
+  const repo = mkdtempSync(join(tmpdir(), 'unmoved-'));
+  const ownership = new CockpitOwnership();
+  try {
+    execFileSync('git', ['init', '-q', repo]);
+    const legacy = join(repo, '.ai/cezar');
+    const current = join(repo, '.ai/squawk');
+    mkdirSync(legacy, { recursive: true });
+    if (kind !== 'empty') writeFileSync(join(legacy, 'runs.json'), '[]');
+    if (kind === 'both') mkdirSync(current);
+    const hint = /@hearsay-tools\/squawk@0\.19\.0 hsq migrate-project/;
+    await expect(prepareProject(repo, { homes: [] })).rejects.toThrow(hint);
+    await expect(initCommand(repo)).rejects.toThrow(hint);
+    expect(() => openStore(repo)).toThrow(hint);
+    await expect(ownership.acquire(current)).rejects.toThrow(hint);
+    expect(projectMoveMarked(repo)).toBe(false);
+    expect(existsSync(current)).toBe(kind === 'both');
+    if (kind === 'both') expect(readdirSync(current)).toEqual([]);
+    expect(readdirSync(legacy)).toEqual(kind === 'empty' ? [] : ['runs.json']);
+    expect(existsSync(join(repo, '.ai/squawk-migration.json'))).toBe(false);
+  } finally { ownership.releaseAll(); rmSync(repo, { recursive: true, force: true }); }
 });
 
 it('starts a fresh project in squawk without creating legacy state', async () => {
@@ -56,7 +50,7 @@ it('prepares a fresh cockpit project once before its first ownership claim', asy
   const repo = mkdtempSync(join(tmpdir(), 'fresh-cockpit-switch-'));
   try {
     execFileSync('git', ['init', '-q', repo]);
-    expect(await moveProjectWhenIdle(repo, { homes: [] })).toEqual({ status: 'nothing' });
+    await prepareProject(repo, { homes: [] });
     expect(projectMoveMarked(repo)).toBe(true);
     const ownership = new CockpitOwnership();
     try {
@@ -65,38 +59,11 @@ it('prepares a fresh cockpit project once before its first ownership claim', asy
     } finally { ownership.releaseAll(); }
     expect(projectPaths(repo).write).toBe(join(repo, '.ai/squawk'));
     expect(existsSync(join(repo, '.ai/cezar'))).toBe(false);
-    expect(await moveProjectWhenIdle(repo, { homes: [] })).toEqual({ status: 'nothing' });
+    await prepareProject(repo, { homes: [] });
   } finally { rmSync(repo, { recursive: true, force: true }) }
 });
 
-it('prints one notice when the automatic move must wait', async () => {
-  const repo = mkdtempSync(join(tmpdir(), 'busy-project-switch-'));
-  const warnings: string[] = [];
-  const warn = vi.spyOn(console, 'warn').mockImplementation(line => { warnings.push(String(line)); });
-  try {
-    execFileSync('git', ['init', '-q', repo]);
-    mkdirSync(join(repo, '.ai/cezar'), { recursive: true });
-    writeFileSync(join(repo, '.ai/cezar/runs.json'), JSON.stringify([makeRunRecord({ status: RUN_STATUS.running, title: 'busy task' })]));
-    expect((await moveProjectWhenIdle(repo, { homes: [] })).status).toBe('blocked');
-    noticeLegacyProject(repo);
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toMatch(/^\[hsq\] Project /);
-    expect(warnings[0]).toContain('has not been imported into a run store');
-  } finally { warn.mockRestore(); rmSync(repo, { recursive: true, force: true }) }
-});
-
-it('moves past a live task: a running task alone never blocks the automatic move', async () => {
-  const repo = mkdtempSync(join(tmpdir(), 'live-task-switch-'));
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-  try {
-    execFileSync('git', ['init', '-q', repo]);
-    seedRuns(join(repo, '.ai/cezar'), [makeRunRecord({ status: RUN_STATUS.running, title: 'busy task' })]);
-    expect((await moveProjectWhenIdle(repo, { homes: [] })).status).toBe('moved');
-    expect(projectPaths(repo).write).toBe(join(repo, '.ai/squawk'));
-  } finally { warn.mockRestore(); rmSync(repo, { recursive: true, force: true }) }
-});
-
-it.each(['symlink', 'dangling symlink', 'file'])('keeps a fresh project on legacy paths when squawk is a %s', async kind => {
+it.each(['symlink', 'dangling symlink', 'file'])('refuses a fresh project when squawk is a %s', async kind => {
   const repo = mkdtempSync(join(tmpdir(), 'unsafe-fresh-project-'));
   const outside = mkdtempSync(join(tmpdir(), 'outside-fresh-project-'));
   try {
@@ -105,17 +72,9 @@ it.each(['symlink', 'dangling symlink', 'file'])('keeps a fresh project on legac
     const destination = join(repo, '.ai/squawk');
     if (kind === 'file') writeFileSync(destination, 'keep');
     else symlinkSync(kind === 'symlink' ? outside : join(outside, 'missing'), destination, 'dir');
-    expect(projectPaths(repo).write).toBe(join(repo, '.ai/cezar'));
-    await initCommand(repo);
-    // The notice names what the operator must fix, as the plan words it, not a failure to read through it.
-    const lines: string[] = [];
-    expect(await moveProjectWhenIdle(repo, { homes: [], log: line => lines.push(line) }))
-      .toEqual({ status: 'blocked', reason: `${destination} exists and is not a directory` });
-    expect(lines).toEqual([`[hsq] Project ${repo} keeps its state in .ai/cezar/ for now: ${destination} exists and is not a directory. `
-      + 'It is served from both folders; the move runs again at the next start.']);
+    await expect(initCommand(repo)).rejects.toThrow(/not a directory/);
     expect(projectMoveMarked(repo)).toBe(false);
-    expect(projectPaths(repo).write).toBe(join(repo, '.ai/cezar'));
-    expect(existsSync(join(repo, '.ai/cezar/workflows/fix-and-verify.yaml'))).toBe(true);
+    expect(existsSync(join(repo, '.ai/cezar'))).toBe(false);
     expect(existsSync(join(outside, 'workflows'))).toBe(false);
     expect(existsSync(join(outside, 'skills'))).toBe(false);
   } finally {

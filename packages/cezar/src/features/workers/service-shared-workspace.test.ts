@@ -48,7 +48,7 @@ describe('a worker in a shared workspace (hearsay-tools/squawk#3819)', { timeout
       workspace: { ownerRunId: run.id, resourceId: expect.any(String), kind: 'shared', path: host, hostRunId: f.parent.id, baselineSha: hostHead } });
     expect(run.delegation?.role === 'worker' && 'branch' in run.delegation.workspace).toBe(false);
     expect(run.worktreePath).toBeUndefined(); expect(run.branch).toBeUndefined();
-    expect(existsSync(join(f.root, '.ai/cezar/worktrees', run.id))).toBe(false);
+    expect(existsSync(join(f.root, '.ai/squawk/worktrees', run.id))).toBe(false);
     expect(git(f.root, 'branch', '--list', `cez/${run.id.slice(0, 8)}`)).toBe('');
     expect(await ownedWorkspaceReceipts(f.root)).toEqual([]);
     expect(mutationLock.taken).toBe(0);

@@ -19,8 +19,7 @@ const root = mkdtempSync(join(tmpdir(), 'cez-run-checkout-'));
 const live = join(root, 'live');
 const gone = join(root, 'gone');
 mkdirSync(live);
-const fallback = join(root, '.ai', 'squawk', 'worktrees', 'fallback');
-mkdirSync(join(root, '.ai/cezar'), { recursive: true }); // Exercise fallback admission in both states.
+const fallback = join(root, '.ai', 'cezar', 'worktrees', 'fallback');
 mkdirSync(fallback, { recursive: true });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
@@ -28,7 +27,7 @@ const baseRun: RunRecord = makeRunRecord({ id: '43d2b279-0dd9-49b5-aecb-1060c302
 const notFound = { status: 404, body: { error: 'not found' } };
 const noWorktree = { status: 409, body: { error: 'no worktree — this task ran directly in the repo working tree' } };
 const fallbackError = { status: 409, body: { error: fallbackProjectWriteError(fallback)! } };
-const fallbackGone = join(root, '.ai', 'squawk', 'worktrees', 'gone');
+const fallbackGone = join(root, '.ai', 'cezar', 'worktrees', 'gone');
 const stillWorking = { status: 409, body: { error: 'the agent is still working in this worktree' } };
 const autosave = { status: 409, body: { error: 'autosave cleanup pending' } };
 

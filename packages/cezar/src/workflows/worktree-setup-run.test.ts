@@ -63,7 +63,7 @@ interface Fixture { repoRoot: string; dataDir: string; stdinFile: string; store:
 async function fixture(config?: unknown): Promise<Fixture> {
   const repoRoot = mkdtempSync(join(tmpdir(), 'cez-wsetup-'));
   roots.push(repoRoot);
-  const dataDir = join(repoRoot, '.ai/cezar');
+  const dataDir = join(repoRoot, '.ai/squawk');
   const stdinFile = join(repoRoot, '.mock-stdin.ndjson');
   writeFileSync(stdinFile, '');
   process.env.HSQ_MOCK_STDIN_FILE = stdinFile;
@@ -143,7 +143,7 @@ describe('worktree setup on task start (#917)', () => {
   it('an invalid worktreeSetup is reported and skipped', async () => {
     const f = await fixture({ worktreeSetup: { commands: 'npm ci' } });
     const id = await runToEnd(f, 'do the thing');
-    expect(messages(f, id).some((m) => m.startsWith('worktree setup skipped — worktreeSetup in .ai/cezar/config.json is invalid (commands:'))).toBe(true);
+    expect(messages(f, id).some((m) => m.startsWith('worktree setup skipped — worktreeSetup in .ai/squawk/config.json is invalid (commands:'))).toBe(true);
     expect(f.store.eventLog.readEvents(id).filter((e) => e.type === 'check-output' && (e as { stepId?: unknown }).stepId === undefined)).toHaveLength(0);
     expect(openingMessages(f)[0]).toContain(`Squawk's worktree setup did not run`);
     expect(f.store.getRun(id)?.worktreeSetup?.status).toBe('failed');
@@ -276,8 +276,8 @@ describe('worktree setup on Continue (#917)', () => {
 describe('worktree setup in an owned worker (#917)', () => {
   it('a worker runs setup in its owned worktree', async () => {
     await withOwnedInputRun('claude', 'baseline', async ({ repoRoot, store, manager, runId }) => {
-      mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
-      writeFileSync(join(repoRoot, '.ai/cezar', 'config.json'), JSON.stringify({ worktreeSetup: { commands: ['echo worker-setup'] } }));
+      mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
+      writeFileSync(join(repoRoot, '.ai/squawk', 'config.json'), JSON.stringify({ worktreeSetup: { commands: ['echo worker-setup'] } }));
       manager.enqueueOwnedRun(runId);
       await waitFor(() => store.getRun(runId)?.worktreeSetup?.status === 'done', 'the worker setup to finish', 30_000);
       expect(store.eventLog.readEvents(runId).some((e) => e.type === 'check-output' && (e as { command?: unknown }).command === 'echo worker-setup')).toBe(true);

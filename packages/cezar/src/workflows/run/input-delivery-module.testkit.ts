@@ -77,7 +77,7 @@ function fakeWire(wire: WireControls): AgentSession {
  *  functions over a real store, with no `RunManager`. */
 export function inputDeliveryModule(policy: InputDeliveryPolicy): InputDeliveryModule {
   const root = mkdtempSync(join(tmpdir(), 'cez-input-delivery-'));
-  const store = RunStore.open(join(root, '.ai/cezar'));
+  const store = RunStore.open(join(root, '.ai/squawk'));
   const runId = store.createRun({ title: 'input', task: 'work', workflow: 'quick-task', steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent }] }).id;
   store.move(runId, 'start');
   store.updateStep(runId, 'task', { status: STEP_STATUS.running });
@@ -88,7 +88,7 @@ export function inputDeliveryModule(policy: InputDeliveryPolicy): InputDeliveryM
   const session = fakeWire(wire);
   state.inputState.declareDelivery(policy); state.inputState.resetUnreadInputs(); state.inputState.resetEarlyConsumption();
   state.liveSession.attachSession(session); state.liveSession.selectStep('task');
-  const context = unused<RunModuleContext>('context', { store, repoRoot: root, dataDir: join(root, '.ai/cezar'), disposed: () => false });
+  const context = unused<RunModuleContext>('context', { store, repoRoot: root, dataDir: join(root, '.ai/squawk'), disposed: () => false });
   const receiptHost: inputReceipts.InputReceiptsHost = {
     reconcileWorkerWaits: () => undefined, isCurrentState: (id, current) => active.get(id) === current,
     openDeliveryScope: (...args) => delivery.openDeliveryScope(...args), flushAgentInputs: id => { delivery.flushAgentInputs(id); },

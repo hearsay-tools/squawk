@@ -104,7 +104,7 @@ describe('launch system prompt at both sites (#1632)', () => {
         url: 'https://friction.example/hook', token: 'never-in-a-prompt', tasks: false,
       }];
     }, testHome());
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot, { skillCatalog: fixedSkillCatalog([{
       id: SKILL.name, name: SKILL.name, description: SKILL.description, scope: 'repo',
       path: join(repoRoot, '.ai/skills', SKILL.name, 'SKILL.md'),

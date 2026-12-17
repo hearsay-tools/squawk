@@ -48,7 +48,7 @@ describe('ProjectContexts', () => {
   }
 
   it('leases a cold store without recovery, and context build waits for its release', async () => {
-    const dataDir = join(rootA, '.ai/cezar');
+    const dataDir = join(rootA, '.ai/squawk');
     seedRuns(dataDir, [{ id: 'interrupted', title: 'task', task: 'task', workflow: 'quick-task', steps: [], status: RUN_STATUS.running, tokensUsed: 0, archived: false, createdAt: '2026-01-01T00:00:00.000Z' }]);
     const prepared = vi.fn();
     const contexts = new ProjectContexts({ createRunner, createManager, home: testHome(), listProjects: async () => [{ id: 'a', root: rootA, status: 'not-git' }], prepareManager: prepared });
@@ -76,7 +76,7 @@ describe('ProjectContexts', () => {
   });
 
   it('imports a legacy-only cold store without normalizing live work or building a manager', async () => {
-    const dataDir = join(rootA, '.ai/cezar');
+    const dataDir = join(rootA, '.ai/squawk');
     mkdirSync(dataDir, { recursive: true });
     const legacy = [{ id: 'interrupted', title: 'task', task: 'task', workflow: 'quick-task', steps: [], status: RUN_STATUS.running, tokensUsed: 0, archived: false, createdAt: '2026-01-01T00:00:00.000Z' }];
     writeFileSync(join(dataDir, 'runs.json'), JSON.stringify(legacy));
@@ -101,15 +101,15 @@ describe('ProjectContexts', () => {
     ]);
 
     // Construction instantiated nothing — no store dir.
-    expect(existsSync(join(rootA, '.ai/cezar'))).toBe(false);
-    expect(existsSync(join(rootB, '.ai/cezar'))).toBe(false);
+    expect(existsSync(join(rootA, '.ai/squawk'))).toBe(false);
+    expect(existsSync(join(rootB, '.ai/squawk'))).toBe(false);
     expect(contexts.ids()).toEqual([]);
 
     const first = await contexts.context('a');
     expect(first.id).toBe('a');
     expect(first.dataDir).toBe(projectPaths(rootA).write);
     // Only the accessed project was built.
-    expect(existsSync(join(rootB, '.ai/cezar'))).toBe(false);
+    expect(existsSync(join(rootB, '.ai/squawk'))).toBe(false);
     expect(contexts.ids()).toEqual(['a']);
 
     const second = await contexts.context('a');
@@ -160,7 +160,7 @@ describe('ProjectContexts', () => {
     });
     // Not built, and nothing written under the root.
     expect(contexts.peek('gone')).toBeUndefined();
-    expect(existsSync(join(rootA, '.ai/cezar'))).toBe(false);
+    expect(existsSync(join(rootA, '.ai/squawk'))).toBe(false);
   });
 
   it('throws unknown-project for an id the registry does not hold', async () => {

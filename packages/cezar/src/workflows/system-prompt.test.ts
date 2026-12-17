@@ -158,7 +158,7 @@ describe('systemPrompt end-to-end (dry run)', () => {
     writeFileSync(join(root, 'a.txt'), 'one\n');
     await run('git', ['add', '-A'], { cwd: root });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: root });
-    mkdirSync(join(root, '.ai/cezar'), { recursive: true });
+    mkdirSync(join(root, '.ai/squawk'), { recursive: true });
     mkdirSync(join(root, '.ai/skills/om-auto-review-pr'), { recursive: true });
     writeFileSync(
       join(root, '.ai/skills/om-auto-review-pr/SKILL.md'),
@@ -166,7 +166,7 @@ describe('systemPrompt end-to-end (dry run)', () => {
       'utf8',
     );
     writeFileSync(
-      join(root, '.ai/cezar', 'config.json'),
+      join(root, '.ai/squawk', 'config.json'),
       JSON.stringify({ systemPrompt: CONFIG_PROMPT }),
       'utf8',
     );
@@ -184,7 +184,7 @@ describe('systemPrompt end-to-end (dry run)', () => {
     // heuristics in demos/e2e); '1' forces the mock path for these tests.
     process.env.HSQ_AUTONAME = '1';
     process.env.HSQ_MOCK_ARGS_FILE = argsFile;
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     // Cap 1 (workspace-level since step 2.5) serializes the suite's runs.
     manager = createFixtureManager(store, repoRoot, { home: testHome(),
       skillCatalog: fixedSkillCatalog([{ id: 'om-auto-review-pr', name: 'Review PR', description: SKILL_DESCRIPTION, path: join(repoRoot, '.ai/skills/om-auto-review-pr/SKILL.md'), scope: 'repo' }]),
@@ -279,12 +279,12 @@ describe('systemPrompt end-to-end (dry run)', () => {
 
     beforeAll(async () => {
       seamRoot = await seedRepo('cez-sysprompt-seams-');
-      seamStore = RunStore.open(join(seamRoot, '.ai/cezar'));
+      seamStore = RunStore.open(join(seamRoot, '.ai/squawk'));
       seamManager = createFixtureManager(seamStore, seamRoot, { home: testHome(),
         work: seamWork,
         semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 } }),
       });
-      const context: RunModuleContext = { createRunner, home: testHome(), store: seamStore, repoRoot: seamRoot, dataDir: join(seamRoot, '.ai/cezar'),
+      const context: RunModuleContext = { createRunner, home: testHome(), store: seamStore, repoRoot: seamRoot, dataDir: join(seamRoot, '.ai/squawk'),
         semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 } }), work: seamWork, disposed: () => false };
       bookkeeper = new TurnBookkeeper(context, { isDisposedDelegatedRun: () => false,
         sessionSkills: () => [], reviveWorkflow: async () => skillWorkflow,
@@ -481,13 +481,13 @@ describe('handoff journal system prompt (dry run)', () => {
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await run('git', ['add', '-A'], { cwd: repoRoot });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
     writeFileSync(
-      join(repoRoot, '.ai/cezar', 'config.json'),
+      join(repoRoot, '.ai/squawk', 'config.json'),
       JSON.stringify({ systemPrompt: CONFIG_PROMPT }),
       'utf8',
     );
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     // Cap 1 (workspace-level since step 2.5) serializes the suite's runs.
     manager = createFixtureManager(store, repoRoot, { home: testHome(),
       semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 1 } }),
@@ -541,7 +541,7 @@ describe('handoff journal system prompt (dry run)', () => {
     expect(capturedSystemPrompt()).toContain('Earlier declarations remain associated with the task; the last declaration selects the current subject.');
     expect(capturedSystemPrompt()).toContain('CEZ:ISSUE=<number>');
     expect(capturedSystemPrompt()).toContain('CEZ:TITLE=');
-    expect(readFileSync(join(repoRoot, '.ai/cezar/runs', `${id}.handoff.md`), 'utf8')).toContain(
+    expect(readFileSync(join(repoRoot, '.ai/squawk/runs', `${id}.handoff.md`), 'utf8')).toContain(
       'mock: implemented the change',
     );
   }, 30_000);

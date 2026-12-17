@@ -63,7 +63,7 @@ describe('peer conversations', () => {
     expect(ledger(b.id)).toBeUndefined();
     expect(f.store.getRun(f.parent.id)?.agentInputs?.map(input => input.id)).toEqual([reply.message.id]);
     // Restart: the ledger reloads, and replaying projections adds no input and no event.
-    const reopened = RunStore.open(join(f.root, '.ai/cezar'), { keepLive: true });
+    const reopened = RunStore.open(join(f.root, '.ai/squawk'), { keepLive: true });
     expect(reopened.getRun(f.parent.id)?.delegation).toMatchObject({ conversation: { messages: [request.message, reply.message], outcomes: [reply.outcome] } });
     reopened.persistence.flush();
     const before = { a: projections(f.parent.id), b: projections(b.id) };

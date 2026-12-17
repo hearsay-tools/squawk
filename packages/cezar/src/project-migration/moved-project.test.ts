@@ -1,3 +1,4 @@
+import './legacy-layout.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -6,32 +7,21 @@ import { dirname, join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
 import { ensureDataGitignore } from '../data-gitignore.ts';
-import { createRunner } from '../core/runner-registry.ts';
 import { createOwnedWorkspace } from '../workspaces/workspace.ts';
 import { removeOwnedWorkspace } from '../workspaces/workspace-removal.ts';
 import { Home } from '../home/home.ts';
-import { testHome, useTestHome } from '../home/test-home.testkit.ts';
-import { CockpitOwnership } from '../server/cockpit-ownership.ts';
-import { ProjectContexts } from '../server/project-context.ts';
+import { useTestHome } from '../home/test-home.testkit.ts';
 import { worktreePathFor } from '../git-worktree.ts';
 import { fallbackProjectWriteError, projectMovedMarker, projectMoveMarked, projectPaths } from '../project-paths.ts';
 import { RUNS_DB_FILE } from '../runs/run-database.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { RunStore } from '../runs/store.ts';
-import { migrationAnswer, migrationAnswerText } from './answer.ts';
-import { moveProjectWhenIdle } from './auto.ts';
 import { crashAt, fence, migrate, moved, TIMEOUT } from './engine.testkit.ts';
 import { migrateProject, resumeProjectMigration } from './engine.ts';
 import { planProjectMigration } from './plan.ts';
 import { buildMigrationProject, git, projectSnapshot, removeMigrationProject, TASK, WORKER, type MigrationProject } from './project-migration.testkit.ts';
-import { createFakeRunManager } from '../server/fake-run-manager.testkit.ts';
 
 sealTestRunners(claudeRunner);
-
-/**
- * The write root of a moved project (hearsay-tools/cezarion#3150): the completed migration's marker makes `projectPaths` write `.ai/squawk/`
- * and read `.ai/cezar/` as the fallback; an unmoved project keeps writing `.ai/cezar/`.
- */
 
 async function checkpoint(root: string, workspace: OwnedWorkerWorkspace): Promise<void> {
   await removeOwnedWorkspace(root, workspace, undefined, async () => { throw new Error('stopped after the checkpoint'); }).catch(() => undefined);
@@ -54,7 +44,7 @@ describe('a moved project', { timeout: TIMEOUT }, () => {
   let project: MigrationProject;
   beforeAll(async () => { project = await buildMigrationProject({ linked: false, checkpoint }); }, TIMEOUT);
   afterAll(() => { if (project) removeMigrationProject(project); });
-  const savedHome = process.env.CEZ_HOME;
+  const savedHome = process.env.HSQ_HOME;
   const homes: string[] = [];
   beforeEach(() => {
     project.restore();
@@ -69,7 +59,7 @@ describe('a moved project', { timeout: TIMEOUT }, () => {
   it('writes a new task to .ai/squawk/runs.db and creates no .ai/cezar/runs.db', async () => {
     await migrate(project);
     expect(projectMoveMarked(project.root)).toBe(true);
-    expect(projectPaths(project.root)).toEqual({ write: project.newDir, reads: [project.newDir, project.dataDir] });
+    expect(projectPaths(project.root)).toEqual({ write: project.newDir, reads: [project.newDir] });
     newTask(project.root);
     expect(existsSync(join(project.newDir, RUNS_DB_FILE))).toBe(true);
     expect(existsSync(join(project.dataDir, RUNS_DB_FILE))).toBe(false);
@@ -108,50 +98,9 @@ describe('a moved project', { timeout: TIMEOUT }, () => {
     expect(again.alreadyMoved).toBe(true);
     expect(projectSnapshot(project)).toEqual(before);
     expect(existsSync(join(project.root, '.ai/squawk-migration.json'))).toBe(false);
-    const text = migrationAnswerText(migrationAnswer(again));
-    expect(text).toContain('Already moved: a completed migration marked this project');
-    expect(text).toContain("git mv -- '.ai/cezar/workflows/flow.yaml' '.ai/squawk/workflows/flow.yaml'");
-    expect(text.endsWith('The project was already moved; nothing changed. Run the git mv commands above and commit them.')).toBe(true);
   });
 
-  it('keeps an unmoved project writing .ai/cezar/ until its move, which then completes cleanly', async () => {
-    expect(projectPaths(project.root).write).toBe(project.dataDir);
-    const before = newTask(project.root);
-    expect(existsSync(join(project.newDir, RUNS_DB_FILE))).toBe(false);
-    const result = await migrate(project);
-    expect(result.alreadyMoved).toBe(false);
-    expect(result.journal.moves.map(move => move.from)).toContain(join(project.dataDir, RUNS_DB_FILE));
-    expect(projectPaths(project.root).write).toBe(project.newDir);
-    const after = newTask(project.root);
-    const store = RunStore.open(projectPaths(project.root).write, { keepLive: true });
-    try {
-      expect(store.claims.writeRefusal(before)).toBeUndefined();
-      expect(store.getRun(after)).toBeDefined();
-    } finally { store.close(); }
-    expect(existsSync(join(project.dataDir, RUNS_DB_FILE))).toBe(false);
-  });
-
-  it('moves an unmoved project at its first idle open, writes the context to .ai/squawk/, and skips a marked one', async () => {
-    newTask(project.root);
-    const ownership = new CockpitOwnership();
-    const contexts = new ProjectContexts({ createRunner, createManager: createFakeRunManager, home: testHome(), ownership, listProjects: async () => [{ id: 'p', root: project.root, status: 'ok' as const }] });
-    try {
-      const context = await contexts.context('p');
-      expect(projectMoveMarked(project.root)).toBe(true);
-      expect(context.dataDir).toBe(project.newDir);
-      const run = context.store.createRun({ title: 'after', task: 'after', workflow: 'quick-task', steps: [] });
-      context.store.persistence.flush();
-      expect(context.store.claims.sourceDataDir(run.id)).toBe(project.newDir);
-      expect(context.store.claims.writeRefusal(TASK)).toBeUndefined();
-    } finally { await contexts.disposeAll(); ownership.releaseAll(); }
-    expect(existsSync(join(project.dataDir, RUNS_DB_FILE))).toBe(false);
-    // The next cockpit run finds the marker: nothing to move, no plan, no journal.
-    const next = new CockpitOwnership();
-    try { expect(await moveProjectWhenIdle(project.root, { ownership: next, homes: [testHome()] })).toEqual({ status: 'nothing' }); }
-    finally { next.releaseAll(); }
-  });
-
-  it('never counts a marker a repository can ship or forge, and still moves the project', async () => {
+  it('never counts a marker a repository can ship or forge', async () => {
     // A committed marker where an earlier design kept it, and a forged one naming another root.
     mkdirSync(join(project.newDir), { recursive: true });
     writeFileSync(join(project.newDir, 'moved.json'), '{}\n');
@@ -162,14 +111,8 @@ describe('a moved project', { timeout: TIMEOUT }, () => {
     mkdirSync(dirname(marker.path), { recursive: true });
     writeFileSync(marker.path, `${JSON.stringify({ version: 1, root: '/elsewhere' })}\n`);
     expect(projectMoveMarked(project.root)).toBe(false);
-    expect(projectPaths(project.root).write).toBe(project.dataDir);
     expect((await planProjectMigration(project.root)).alreadyMoved).toBe(false);
-    const ownership = new CockpitOwnership();
-    try { expect((await moveProjectWhenIdle(project.root, { ownership, homes: [testHome()] })).status).toBe('moved'); }
-    finally { ownership.releaseAll(); }
-    expect(projectMoveMarked(project.root)).toBe(true);
-    expect(JSON.parse(readFileSync(marker.path, 'utf8'))).toMatchObject({ root: realpathSync(project.root) });
-    expect(projectPaths(project.root).write).toBe(project.newDir);
+    expect(projectMoveMarked(project.root)).toBe(false);
   });
 
   it('keys the marker by the project root, so a linked checkout of the same repository has its own', () => {

@@ -27,7 +27,7 @@ describe('task file links', () => {
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'cez-file-link-'));
     working = join(root, 'worktree'); mkdirSync(working);
-    dataDir = join(root, '.ai/cezar'); store = RunStore.open(dataDir);
+    dataDir = join(root, '.ai/squawk'); store = RunStore.open(dataDir);
     runId = store.createRun({ title: 'Files', workflow: 'quick-task', task: 'read files', steps: [] }).id;
     store.updateRun(runId, { worktreePath: working });
     writeFileSync(join(working, 'ADR space.md'), '# working copy');
