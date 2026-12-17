@@ -4,6 +4,7 @@ import { automationsCapabilityReadOutsideOwner } from './automations-capability-
 import { capabilityReadOutsideOwner } from './capability-read-outside-owner.ts';
 import { liveTransportOutsideOwner } from './live-transport-outside-owner.ts';
 import { noJsonStringifyShell } from './no-json-stringify-shell.ts';
+import { noPluginFeatureInCockpit } from './no-plugin-feature-in-cockpit.ts';
 import { packageBoundaryImport } from './package-boundary-import.ts';
 import { subagentChildrenOutsideDock } from './subagent-children-outside-dock.ts';
 import { testEnumLiteral } from './test-enum-literal.ts';
@@ -60,7 +61,7 @@ export const AST_RULES: AstRule[] = [
   runnerIdBranch, runnerRosterLiteral, undocumentedEnvName,
   childKilledRead, runStoreTestkitImport, runnerCoreImport, runnerFolderEscape, featureFolderEscape, bundledFeatureImport, launchReadOutsideResolver,
   attentionBucketCompareOutsideOwner, automationsCapabilityReadOutsideOwner, capabilityReadOutsideOwner,
-  liveTransportOutsideOwner, noJsonStringifyShell, packageBoundaryImport,
+  liveTransportOutsideOwner, noJsonStringifyShell, noPluginFeatureInCockpit, packageBoundaryImport,
   subagentChildrenOutsideDock, testEnumLiteral, stubbornTestChild, testUnpinnedClockDate,
   activeRunLiteral, activeRunMapWrite, ...activeRunWriteRules, testWaitDiscipline, unitWaitDiscipline, zodSchemaInFunction,
   ...PROCESS_OWNER_RULES, ...STATE_OWNER_RULES, ...READER_OWNER_RULES,

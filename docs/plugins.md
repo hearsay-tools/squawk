@@ -22,7 +22,10 @@ the core task file store, live WebSocket topics (`registerLiveTopic`), and bundl
 supervision over `/runs*`, the shared `task_*` / `squawk_*` tool surfaces, and bundled `workers`
 and `conversations`; and
 [ADR 0081](adr/0081-expose-the-running-contract-through-mirrored-plugin-subpaths.md) records how
-plugins share the running contract.
+plugins share the running contract; [ADR 0082](adr/0082-cockpit-items.md) records navigation and
+task-line data items; [ADR 0083](adr/0083-plugin-screen-components.md) records browser screen
+modules; and [ADR 0084](adr/0084-embedded-cockpit-places.md) records embedded cockpit data places
+and the remote-host rule.
 
 ## Trust: a plugin runs as Squawk
 
@@ -71,7 +74,10 @@ The fields of each registration are in the types that `@hearsay-tools/squawk/plu
 (`packages/cezar/src/plugin/index.ts`). The API object has `registerRunner`,
 `registerAgentTool`, `registerWaitKind`, `registerStepKind`, `registerCliCommand`,
 `registerHttpRoute`, `registerLiveTopic`, `registerServerHook`, `registerCapability`,
-`registerCockpitScreen`, `registerCockpitNavigation`, `registerCockpitTaskLine`, `registerForge`, `registerRemovalSlots`, `registerLaunchPart`, `registerCompletionObligation`,
+`registerCockpitScreen`, `registerCockpitNavigation`, `registerCockpitTaskLine`,
+`registerCockpitTaskTab`, `registerCockpitTaskFilter`, `registerCockpitTaskRowLabel`,
+`registerCockpitPageAction`, `registerForge`, `registerRemovalSlots`, `registerLaunchPart`,
+`registerCompletionObligation`,
 `registerTaskSpawnGate`, `registerActivityRequestReader`, `registerSessionRoute`,
 `registerFamilyReconcileParticipant` and `onRunLifecycle`. The setup function may be `async`.
 
@@ -118,6 +124,22 @@ found. To keep bookmarks working while a feature is disabled, register the
 screen and gate only its navigation. The host shows a loading message while
 it imports the module and waits up to three seconds for CSS. A load or render
 error offers Retry. The host removes the stylesheet on exit or a host switch.
+In-app task links automatically recognize every registered screen `route` prefix.
+
+A screen registration may also declare optional metadata:
+
+- **`subRoutes`** (max 16 per screen): array of `{ path, title?, checkEntity? }` where `path` is a
+  relative literal or `:param` path (up to 160 characters; rejects reserved params `screenId`,
+  `path`, `projectId`, `__proto__`, `constructor`, `prototype`, and duplicate names) and `title` is
+  an optional page title suffix (up to 80 characters).
+- **`entityExists(project, params, env)`**: required on project-scoped screens whenever any sub-route
+  sets `checkEntity: true` (rejected on workspace-scoped screens). Returns `boolean | null` (or a
+  Promise, 5 s timeout) and backs `GET /api/v1/p/:projectId/cockpit/screen-entity` during project
+  switches (`true` keeps the sub-route, `false` falls back, `null` treats availability as unknown).
+- **`workspaceEvents`** (max 16 per screen): array of workspace SSE event IDs
+  (`cockpitItemIdSchema`, forbidding core workspace event names) that the cockpit forwards to
+  `onWorkspaceEvent` listeners without invalidating project lists.
+
 **Install only trusted code.** A screen shares the cockpit origin, DOM and API
 session. It has no iframe or Shadow DOM boundary. Agent HTML still belongs in
 the sandboxed reader, never in the screen DOM.
@@ -292,6 +314,56 @@ optional `automationId`. Return `null` to omit the line or `{ text, link? }` to 
 Use plain text, at most 240 characters including the space before the link and its label.
 If a provider throws or returns an invalid line, other lines still appear. Removing the plugin
 and restarting removes both items without editing any task. See [ADR 0082](adr/0082-cockpit-items.md).
+
+### Embedded cockpit places
+
+Plugins fill embedded places inside core cockpit screens with validated server-described data
+([ADR 0084](adr/0084-embedded-cockpit-places.md)). Each place owns its own unique-ID namespace
+(`taskTab`, `taskFilter`, `taskRowLabel`, `pageAction`, separate from navigation/task lines),
+validates atomically inside `setup`, and seals at boot. Invalid, colliding, or unowned
+registrations roll back the whole plugin setup. All text fields are trimmed, nonblank,
+control-character-free plain text rendered as text.
+
+- **`registerCockpitTaskTab({ id, order, groupLabel?, icon?, targetKind?, enabled?, tabs, watch? })`**
+  contributes per-task tab groups on `GET /api/v1/p/:projectId/runs/:id/cockpit-items` (`tabGroups`).
+  `tabs(project, run, env)` may be sync or async (5 s timeout; isolated per provider). Each tab has
+  `id` (<= 80 chars), `title` (<= 120 chars), optional `matchIds` (max 64 entries), and `target`:
+  `{ kind: 'artifact', artifactId }` (opens core `ReportReader`), `{ kind: 'page', path }` (a
+  project screen owned by the plugin), or `{ kind: 'route', path }` (a literal `GET` handler owned
+  by the plugin). At most 100 tabs per provider per run and 64 `matchIds` per tab; overflow
+  truncates deterministically and sets `truncated: true`. A failing or timed-out `targetKind: 'artifact'`
+  provider emits `incomplete: true` so the cockpit suppresses false missing-target redirects.
+  Optional sync `watch(project, context)` runs while task pages are open and returns a disposer;
+  call `context.notifyCockpitTaskItemsChanged(projectId, runId?, opts?)` to push live updates.
+  Groups with 1 tab (or without `groupLabel`) render inline in the task header; labeled groups with
+  2+ tabs render as a `<groupLabel> · N` dropdown.
+- **`registerCockpitTaskFilter({ id, label, emptyText?, order, enabled?, matches })`** adds a
+  server-applied task-list origin filter chip (`health.cockpitTaskFilters`, max 16 per host) and
+  bulk-route filter predicate (`POST /runs/archive-finished` and `POST /runs/read-all` accept
+  `{ filter?: string }`, returning HTTP 400 on unknown or disabled IDs). `id` forbids reserved
+  `'all'` and `'direct'`; `label` <= 40 chars; `emptyText` <= 160 chars. Sync `matches(run, env)`
+  projects `RunSummary.cockpitFilters` in memory; if a predicate throws on a run, that run is
+  marked `cockpitFilterUnknown: true` and excluded from `direct` and that filter's bulk sweeps.
+  With no active plugin filters, the origin filter strip hides automatically.
+- **`registerCockpitTaskRowLabel({ id, order, enabled?, prepare })`** projects batch task-row
+  labels onto `RunSummary.cockpitRowLabels` (max 4 per row, sorted by `(order, id)`) with zero
+  extra client HTTP requests. Sync `prepare(project, env)` runs once per project (open or cold)
+  per list response and returns `(run) => { text, icon?, title?, sidebarMark?, searchText? } | null`
+  (`text` <= 80 chars, `icon` <= 80 chars, `title` <= 160 chars, `searchText` <= 160 chars). Labels
+  power task-table pills, sidebar marks (`sidebarMark: true`), and list search text. Call
+  `context.notifyCockpitTaskRowLabelsChanged(projectId)` to refresh open lists after entity renames.
+- **`registerCockpitPageAction({ id, page, label, order, target, enabled? })`** adds masthead
+  action links published in `health.cockpitPageActions` (max 8 per page, sorted by `(order, id)`).
+  `page` is a lowercase route path such as `/github`, `label` <= 60 chars, and `target` (`page` or
+  `route`) must be owned by the same plugin.
+
+**Remote-host pure-data rule (hearsay-tools/squawk#5446).** Because every embedded cockpit place
+(`registerCockpitNavigation`, `registerCockpitTaskLine`, `registerCockpitTaskTab`,
+`registerCockpitTaskFilter`, `registerCockpitTaskRowLabel`, `registerCockpitPageAction`, and
+`entityExists` via `/cockpit/screen-entity`) exchanges only validated JSON over project or
+workspace HTTP endpoints — never under `/api/v1/cockpit/screens/` — a cockpit viewing a remote
+host (`/h/<hostId>/…`) renders remote hosts' embedded items transparently without requesting or
+executing remote plugin JavaScript or CSS.
 
 ## Feature routes and contract schemas
 
