@@ -1455,6 +1455,8 @@ describe('persistent task pins (#93)', () => {
     // Both pinned finished rows appear in Finished with no separate Pinned section.
     expect(browser.waitForValue(`[...document.querySelectorAll('[data-bucket="Finished"] [data-slot="task-row"]')].map(x => x.dataset.runId)`,
       (ids: string[]) => ids.length === 2)).toEqual(['fix-done', 'fix-failed'])
+    // Wait for ProjectScopeRoute (/api/v1/projects) and the lazy /finished route to mount before unpinning.
+    browser.waitForFunction(`document.querySelector('[data-route="finished"] [data-task-row="true"][data-run-id="fix-failed"]') !== null`)
     const runs = await (await fetch(`${baseUrl}/api/v1/runs`)).json() as Array<{ id: string; pinned?: boolean; pinnedAt?: string }>
     expect(runs.find(r => r.id === 'fix-done')).toMatchObject({ pinned: true })
     expect(runs.find(r => r.id === 'fix-failed')).toMatchObject({ pinned: true, pinnedAt: expect.any(String) })
