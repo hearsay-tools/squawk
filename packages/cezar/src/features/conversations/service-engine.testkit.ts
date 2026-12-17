@@ -7,7 +7,7 @@ import { setRunStatus } from '../../runs/run-store.testkit.ts';
 import { openTestRunStore } from '../../runs/run-store-open.testkit.ts';
 import { WorkspaceSemaphore } from '../../workspace/semaphore.ts';
 import { defaultWorkspaceConfig } from '../../workspace/config.ts';
-import { createFixtureManager, drainFixtureManagers, managerDisposed } from '../../workflows/fixture-claude.testkit.ts';
+import { createFixtureManager, drainFixtureManagers, waitForOwnedWork } from '../../workflows/fixture-claude.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,13 +20,6 @@ import type { TaskCleanupFactory } from '../../workspaces/task-cleanup.ts';
 import { TaskSessionClient } from '../../server/task-session-client.testkit.ts';
 import { copyConversationRepository } from './service.testkit.ts';
 
-async function waitForOwnedWork(manager: RunManager, store: RunStore): Promise<void> {
-  if (managerDisposed(manager)) return;
-  for (const id of store.queries.listWorkerIds().filter(id => manager.isActive(id))) {
-    manager.cancel(id);
-    if (!await manager.awaitRunTermination(id, 8_000)) throw new Error(`Worker did not terminate: ${id}`);
-  }
-}
 
 export function fixture(cleanup?: TaskCleanupFactory, home: Home = testHome()): {
   root: string; sha: string; store: RunStore; manager: RunManager; parent: RunRecord;
