@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import type { SquawkPluginApi } from '@hearsay-tools/squawk/plugin';
 import { reportsCapability } from './capability.ts';
 import { reportsLiveTopic } from './live-topic.ts';
+import { reportsIndex } from './reports-index.ts';
 import { reportsHttpRoute } from './routes.ts';
 import { reportsServerHook } from './server-hook.ts';
 
@@ -34,5 +35,20 @@ export default function setup(api: SquawkPluginApi): void {
   api.registerCockpitNavigation({
     id: 'reports', label: 'Reports', icon: 'file-text', scope: 'project', order: 80,
     target: { kind: 'page', path: '/reports' },
+  });
+  api.registerCockpitTaskTab({
+    id: 'reports',
+    order: 10,
+    groupLabel: 'Reports',
+    icon: 'file-text',
+    targetKind: 'artifact',
+    tabs(project, run) {
+      if (project.store.unavailable) return [];
+      return reportsIndex(project.store).taskTabs(run.id);
+    },
+    watch(project) {
+      if (project.store.unavailable) return undefined;
+      return reportsIndex(project.store).watch();
+    },
   });
 }

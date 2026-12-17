@@ -7,6 +7,22 @@ import {
 import type { RegisteredScreen } from './cockpit-screen-registry.ts';
 import type { HttpRouteDefinition } from './http-route-registry.ts';
 import { createKeyedRegistry, runPluginSeam } from './registry.ts';
+import {
+  COCKPIT_TASK_TAB_TIMEOUT_MS,
+  cockpitTaskTabGroups,
+  commitTaskTabs,
+  sealTaskTabs,
+  stageTaskTabs,
+  startCockpitTaskTabWatches,
+  type CockpitTaskTabDefinition,
+} from './cockpit-task-tabs.ts';
+
+export {
+  COCKPIT_TASK_TAB_TIMEOUT_MS,
+  cockpitTaskTabGroups,
+  startCockpitTaskTabWatches,
+  type CockpitTaskTabDefinition,
+};
 
 export const MAX_COCKPIT_TASK_FILTERS = 16;
 
@@ -155,6 +171,7 @@ export function prepareCockpitItems(staged: {
   httpRoutes: HttpRouteDefinition[];
   cockpitNavigation: CockpitNavigationDefinition[];
   cockpitTaskLines: CockpitTaskLineDefinition[];
+  cockpitTaskTabs?: CockpitTaskTabDefinition[];
   cockpitTaskFilters?: CockpitTaskFilterDefinition[];
   cockpitTaskRowLabels?: CockpitTaskRowLabelDefinition[];
 }, screens: readonly RegisteredScreen[]): () => void {
@@ -173,17 +190,19 @@ export function prepareCockpitItems(staged: {
     if (!result.success) throw new Error(`Cockpit task line: ${result.error.message}`);
     add(result.data.id, { provider: result.data, paths, pages });
   }
+  const pendingTabs = stageTaskTabs(staged.cockpitTaskTabs ?? [], paths, pages);
   const pendingFilters = stageTaskFilters(staged.cockpitTaskFilters ?? []);
   const pendingRowLabels = stageTaskRowLabels(staged.cockpitTaskRowLabels ?? []);
   return () => {
     for (const [id, entry] of pending) items.register(id, entry);
+    commitTaskTabs(pendingTabs);
     for (const [id, entry] of pendingFilters) taskFilters.register(id, entry);
     for (const [id, entry] of pendingRowLabels) taskRowLabels.register(id, entry);
     for (const destination of claimed) destinations.add(destination);
   };
 }
 
-export function sealCockpitItems(): void { items.seal(); taskFilters.seal(); taskRowLabels.seal(); }
+export function sealCockpitItems(): void { items.seal(); sealTaskTabs(); taskFilters.seal(); taskRowLabels.seal(); }
 export function cockpitItemsSealed(): boolean { return items.isSealed(); }
 
 // A non-async function can still return a promise. Consume its rejection before omitting the item.

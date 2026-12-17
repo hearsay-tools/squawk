@@ -20,14 +20,26 @@ import {
 } from '../core/provider-auth.ts';
 import type { ProviderStatusResponse } from '@open-mercato/cezar-contract/workspace';
 import { applyProviderEnablement } from '../core/provider-availability.ts';
+import { registeredRunners } from '../core/runner-registry.ts';
 import { RunnerModelCatalog } from '../core/runner-model-catalog.ts';
+import {
+  DEFAULT_AGENT_ACCOUNT_ID,
+  defaultAgentAccountStore,
+  loadAgentAccounts,
+  type AgentAccount,
+} from '../workspace/agent-accounts.ts';
+import {
+  defaultAgentProfile,
+  listAgentProfiles,
+  resolveStoredProfile,
+  type ResolvedAgentProfile,
+} from '../workspace/agent-profiles.ts';
 import { loadWorkspaceConfig, mergeWriteWorkspaceConfig } from '../workspace/config.ts';
 import { openFileInDefaultApp, openInApp } from './open-in-app.ts';
 import { openInTerminal } from './open-in-terminal.ts';
 import type { ProjectContext, ProjectContexts } from './project-context.ts';
 import { unavailableProviderMessage } from './provider-action-gate.ts';
 import { probeNamedAccounts, scopeRunAccounts, type AccountScope } from './run-accounts.ts';
-import type { ResolvedAgentProfile } from '../workspace/agent-profiles.ts';
 import type { Home } from '../home/home.ts';
 import { projectPaths } from '../project-paths.ts';
 import type { ProviderRuntimeAuthObserver } from './provider-auth-runtime.ts';
@@ -202,4 +214,58 @@ export function resolveWebDir(): string {
   const here = dirname(fileURLToPath(import.meta.url));
   // here = <pkg>/dist/server (built) or <pkg>/src/server (tsx dev).
   return join(here, '..', '..', 'web');
+}
+
+/**
+ * Warm the whole of Squawk's agent knowledge — the three discovered defaults AND every extra
+ * account — so no reader ever pays the first shell-out.
+ *
+ * Which login each agent is signed into is operating knowledge, not a settings-page detail: the
+ * composer, the action gate, the accounts pane and every run resolution ask for it. So the server
+ * learns it once, at boot, and keeps it (see the asymmetric cache lifetime in
+ * `core/provider-auth.ts`); on-demand refresh rides on `?refresh=1` and on the explicit
+ * invalidations — connect, repoint, remove, runtime rejection.
+ *
+ * Extra accounts are warmed ONE AT A TIME, after the defaults. Each is a CLI spawn, and a machine
+ * with several accounts would otherwise fan out a spawn storm at exactly the moment the browser is
+ * fetching the bundle; nothing is waiting on this, so sequential costs nothing that matters.
+ */
+export async function warmAgentKnowledge(providerAuth: ProviderAuthService, home: Home): Promise<void> {
+  await providerAuth.status().catch(() => {});
+  const store = await loadAgentAccounts(home).catch(() => defaultAgentAccountStore());
+  for (const account of listAgentProfiles(store, registeredRunners().map(({ id }) => id))) {
+    if (account.isDefault) continue; // covered by `status()` above
+    await providerAuth
+      .profileStatus(account.provider, { id: account.id, configDir: account.path })
+      .catch(() => {});
+  }
+}
+
+/**
+ * Resolve `profileId` (absent = the discovered default) into a concrete account for `provider`.
+ *
+ * A dangling id is an ERROR here rather than the silent fall-back to the default that run
+ * resolution performs. The difference is who is asking: a run is replaying a stored reference
+ * and the default is the only safe answer it can act on, whereas a route is answering a user
+ * who just named an account — telling them "unknown account" is honest, and quietly connecting
+ * or reporting on a different one is not.
+ */
+export function createResolveWorkspaceProfile(home: Home) {
+  return async (
+    provider: ProviderId,
+    profileId?: string,
+  ): Promise<{ profile: ResolvedAgentProfile } | { error: string }> => {
+    if (profileId === undefined || profileId === DEFAULT_AGENT_ACCOUNT_ID) {
+      return { profile: defaultAgentProfile(provider) };
+    }
+    let accounts: readonly AgentAccount[];
+    try {
+      accounts = (await loadAgentAccounts(home)).accounts;
+    } catch {
+      return { error: `unknown ${provider} account: ${profileId}` };
+    }
+    const stored = accounts.find((a) => a.id === profileId && a.provider === provider);
+    if (!stored) return { error: `unknown ${provider} account: ${profileId}` };
+    return { profile: resolveStoredProfile(stored) };
+  };
 }

@@ -1,7 +1,15 @@
 import { ReportsWatch, reportMetadataKey } from './reports-watch.ts';
-import { z } from '@hearsay-tools/squawk/plugin';
+import { z, type CockpitTaskTab } from '@hearsay-tools/squawk/plugin';
 import { artifactIndex, matchesRunSearch, type IndexedArtifact, type ArtifactVersionGroup, type ArtifactCursor } from '@hearsay-tools/squawk/plugin/feature';
 import { reportTitle, type ReportsQuery, type ReportsResponse, type Report } from './contract.ts';
+
+const MAX_TAB_TITLE_CHARS = 120;
+
+function tabTitle(row: ArtifactVersionGroup): string {
+  const cleaned = reportTitle(row).replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').trim();
+  const trimmed = [...cleaned].slice(0, MAX_TAB_TITLE_CHARS).join('').trim();
+  return trimmed || row.id;
+}
 
 const suffixes = ['.htm', '.html'];
 const html = (row: IndexedArtifact) => suffixes.some(suffix => row.name.toLowerCase().endsWith(suffix));
@@ -38,6 +46,7 @@ export class ReportsIndex {
   watch() { return this.changes.watch(); }
   markRead() { this.changes.markRead(); }
   onChange(listener: Parameters<ReportsWatch['onChange']>[0]) { return this.changes.onChange(listener); }
+  onContentChange(listener: Parameters<ReportsWatch['onContentChange']>[0]) { return this.changes.onContentChange(listener); }
 
   constructor(readonly store: Source) {
     const artifacts = this.artifacts = artifactIndex(store);
@@ -60,7 +69,7 @@ export class ReportsIndex {
       closed: () => changes.close(),
       scanned: id => changes.scanned(id),
       changed(id, previous, current, summary) {
-        if (signature(previous) !== signature(current)) changes.content();
+        if (signature(previous) !== signature(current)) changes.content(id);
         if (!current.some(html)) changes.forget(id);
         else if (summary) changes.updateMetadata(summary);
         else changes.seed(id);
@@ -125,5 +134,32 @@ export class ReportsIndex {
       else if (row.versionCount > 1) return true;
     }
     return false;
+  }
+  async taskTabs(runId: string): Promise<CockpitTaskTab[]> {
+    this.markRead();
+    await this.artifacts.refresh(runId);
+    for (;;) {
+      const rows = [...this.artifacts.groups(suffixes, runId)];
+      const tabs: CockpitTaskTab[] = [];
+      let promoted = false;
+      for (const row of rows) {
+        const alive = await this.artifacts.present(row);
+        if (alive === false) {
+          if (row.versionCount > 1) {
+            promoted = true;
+            break;
+          }
+          continue;
+        }
+        tabs.push({
+          id: row.id,
+          title: tabTitle(row),
+          // Newest version first so deterministic truncation preserves the newest 64 IDs.
+          matchIds: [...row.versionIds].reverse(),
+          target: { kind: 'artifact', artifactId: row.id },
+        });
+      }
+      if (!promoted) return tabs;
+    }
   }
 }
