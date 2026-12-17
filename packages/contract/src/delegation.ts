@@ -6,7 +6,7 @@ import { runnerSchema } from './runner.ts';
 import { workerOutcomeSchema, workerWaitModeSchema } from './worker-outcome.ts';
 import { modelChoicesSchema } from './model-choices.ts';
 import { commitShaSchema } from './task-workspace.ts';
-import { spawnGrantSchema } from './spawn-grant.ts';
+import { spawnGrantSchema, type SpawnGrant } from './spawn-grant.ts';
 
 export { agentInputSchema, inboxClaimSchema, type AgentInput, type InboxClaim } from './agent-input.ts';
 export {
