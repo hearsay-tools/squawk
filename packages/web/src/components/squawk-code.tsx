@@ -1,4 +1,5 @@
 import { toast } from '@/components/ui/toaster'
+import { statusToneInk, type StatusDotTone } from '@/components/status-dot'
 import { cn } from '@/lib/utils'
 
 async function copyCode(code: string) {
@@ -10,14 +11,24 @@ async function copyCode(code: string) {
   }
 }
 
-/** Keep the code separate from editable titles. Only a heading owns a copy action. */
-export function SquawkCode({ code, heading, mention, className }: {
+/**
+ * Keep the code separate from editable titles. Only a heading owns a copy action.
+ *
+ * `tone` is the sidebar task row's form: digits without a chip, in the row's status ink, centred in
+ * the row's status column. A worker's code breaks after its parent's part, so neither line is
+ * wider than a four-digit code. The ink steps toward the foreground on a
+ * hovered row and, with `active`, on the selected fill, as the row's title does.
+ */
+export function SquawkCode({ code, heading, mention, tone, active, className }: {
   code: string | undefined
   heading?: boolean
   mention?: boolean
+  tone?: StatusDotTone
+  active?: boolean
   className?: string
 }) {
   if (!code) return null
+  if (tone) return <GutterCode code={code} tone={tone} active={active} className={className} />
   const base = 'shrink-0 font-mono font-medium tracking-[0.035em] whitespace-nowrap text-accent-text tabular-nums'
   if (!heading) return (
     <span
@@ -46,6 +57,33 @@ export function SquawkCode({ code, heading, mention, className }: {
         {code}
       </span>
     </button>
+  )
+}
+
+function GutterCode({ code, tone, active, className }: {
+  code: string
+  tone: StatusDotTone
+  active: boolean | undefined
+  className: string | undefined
+}) {
+  const dot = code.indexOf('.')
+  const own = dot < 0 ? code : code.slice(0, dot)
+  const worker = dot < 0 ? null : code.slice(dot)
+  return (
+    <span className={cn('flex shrink-0 justify-center', statusToneInk[tone], className)}>
+      <span
+        data-slot="squawk-code"
+        className={cn(
+          'flex flex-col items-center font-mono text-xs leading-[13px] font-medium tracking-tight whitespace-nowrap tabular-nums',
+          // `--danger` is under 4.5:1 on the hover and selected fills.
+          'group-hover/task-row:text-[color-mix(in_oklab,currentColor_70%,var(--foreground))]',
+          active && 'text-[color-mix(in_oklab,currentColor_70%,var(--foreground))]',
+        )}
+      >
+        <span>{own}</span>
+        {worker ? <span>{worker}</span> : null}
+      </span>
+    </span>
   )
 }
 

@@ -289,11 +289,11 @@ export function QuickListBuckets({
           {/* Needs you is one warm block, the Tasks table's tint for a task that waits on you;
               a row's hover and the open task take the neutral fills' steps in that amber
               (`--sidebar-row-*-pending`). On the tint the meta line steps up one ink, as it does
-              on the selected fill, to keep 4.5:1. In the dark theme the open task's blue dot (Needs
+              on the selected fill, to keep 4.5:1, and so does the code's status ink. In the dark theme the open task's blue dot (Needs
               review, Needs permission) holds still: a pulsing dot fades to half strength, and over
               the dark amber fill a half-strength blue reads as amber. Other tones keep their pulse,
               and the light fill keeps the blue, so light still pulses. */}
-          <div id={`${id}-rows`} hidden={collapsed} className={cn(bucket.label === 'Needs you' && cn('bg-pending/[0.07] [&_[data-slot=task-row-meta]]:text-muted-foreground [&_[data-slot=task-row]:not([data-active]):hover]:bg-sidebar-row-hover-pending [&_[data-slot=task-row][data-active]]:bg-sidebar-row-selected-pending', NEEDS_YOU_OPEN_DOT_STILL))}>
+          <div id={`${id}-rows`} hidden={collapsed} className={cn(bucket.label === 'Needs you' && cn('bg-pending/[0.07] [&_[data-slot=task-row-meta]]:text-muted-foreground [&_[data-slot=task-row-dot]_[data-slot=squawk-code]]:text-[color-mix(in_oklab,currentColor_70%,var(--foreground))] [&_[data-slot=task-row]:not([data-active]):hover]:bg-sidebar-row-hover-pending [&_[data-slot=task-row][data-active]]:bg-sidebar-row-selected-pending', NEEDS_YOU_OPEN_DOT_STILL))}>
           {!collapsed && rows.map((row) => (
             <div key={row.run.id}>
               {renderRow(row, bucket.label === 'Working')}
@@ -406,9 +406,13 @@ function MetaSeparator() {
 /**
  * One run — a title of one or two lines, then one meta line:
  *
- *   [dot slot] [title .................] [unread] [pin][archive]
- *              [title, second line ....]
- *              [state word · references · age] [+N] [diff]
+ *   [code] [title .................] [unread] [pin][archive]
+ *          [title, second line ....]
+ *   [dot]  [state word · references · age] [+N] [diff]
+ *
+ * The first line is the task's identity: its Squawk code and its title. The last line is its
+ * status: the indicator, then the state word. The code's numbers and the references' numbers are
+ * never on one line.
  *
  * The controls a person clicks row after row (pin, archive) sit on the FIRST line, so they are at
  * the same offset from the row's top whatever the title's length: when a row leaves the list, the
@@ -511,7 +515,7 @@ function RunRow({
         {...(swipeable ? swipe.bind : {})}
         style={swipe.offset ? { transform: `translateX(${swipe.offset}px)` } : undefined}
         className={cn(
-          'selection-row group/task-row flex cursor-pointer items-start gap-2.5 py-1.5 pr-2 pl-2.5 hover:bg-sidebar-row-hover',
+          'selection-row group/task-row flex cursor-pointer items-start gap-[6px] py-1.5 pr-2 pl-[6px] hover:bg-sidebar-row-hover',
           // No native text selection mid-swipe (a mouse in the narrow shell would select instead).
           swipeable && 'select-none',
           // The finger moves the row 1:1; only the snap back or out animates, and only for users who
@@ -527,11 +531,16 @@ function RunRow({
       >
         {/* Line boxes and slots are fixed px, not spacing units: `ultra` density shrinks
             `--spacing`, which would clip the 16px meta line and squeeze the 12px robot.
-            The dot slot: 12px wide so the 12px robot fits, 19px tall so a 7px dot and the robot
-            both centre on the title line and every title starts at the same x. Not a control — a
-            click on it is a row click. */}
-        <span data-slot="task-row-dot" className="flex h-[19px] w-[12px] shrink-0 items-center justify-center">
-          <StatusDot tone={attention.tone} shape={attention.shape} pulse={attention.pulse} aria-label={runStatusPresentation(run, attention).label} title={runStatusPresentation(run, attention).label} role="img" />
+            The status column is 28px wide: four 12px code digits, so every title starts at the
+            same x. The Squawk code is the task's identity and centres on the title's first 19px
+            line. The row's left padding and gap are 6px to give that width back to the title. The
+            status indicator centres on the 16px meta line, before the state word. Not a control:
+            a click on it is a row click. */}
+        <span data-slot="task-row-dot" className="flex w-[28px] shrink-0 flex-col items-center self-stretch">
+          <SquawkCode code={run.squawkCode} tone={attention.tone} active={isActive} className="min-h-[19px] items-center" />
+          <span className="mt-auto flex h-[16px] items-center justify-center">
+            <StatusDot tone={attention.tone} shape={attention.shape} pulse={attention.pulse} aria-label={runStatusPresentation(run, attention).label} title={runStatusPresentation(run, attention).label} role="img" />
+          </span>
         </span>
         <div className="relative flex min-w-0 flex-1 flex-col">
           {/* Line 1: the title, then the action group where a pointer can hover. */}
@@ -685,11 +694,6 @@ function RunRowTitleLink({
   )
 }
 
-function RowMetaCode({ code, spaced }: { code: string | undefined; spaced: boolean }) {
-  if (!code) return null
-  return <><SquawkCode code={code} className={spaced ? 'mr-0.5 align-[0.5px]' : 'align-[0.5px]'} />{spaced ? ' ' : null}</>
-}
-
 /**
  * The row's meta line: one line, truncated, never wrapped. References are plain muted links
  * here (#617) — no chip border, no teal — but keep their status panel and their name.
@@ -721,7 +725,7 @@ function RunRowMetaLine({
   const showNotify = webhooks && run.notify === true
   const sidebarMarks = (run.cockpitRowLabels ?? []).filter((label) => label.sidebarMark === true)
   const openCards = run.archived ? [] : openCardsOf(run)
-  const metaKey = [key, run.squawkCode, showNotify, sidebarMarks.map((label) => label.id).join(','), openCards.length].join('|')
+  const metaKey = [key, showNotify, sidebarMarks.map((label) => label.id).join(','), openCards.length].join('|')
   const referenceScope = useReferenceScope()
   // Width priority on the meta line, every row (#729): the age is the least important item and
   // goes first, whole and with its separator, before anything is ellipsized. The hand-off glyph
@@ -739,7 +743,7 @@ function RunRowMetaLine({
     plain inertInline={inertReferences} fitContainer overflowContainer={overflowContainer} />)
   if (age && !ageDropped) parts.push(<span key="age" data-slot="task-row-age" className="tabular-nums">{age}</span>)
 
-  const hasLead = Boolean(run.squawkCode) || showNotify || sidebarMarks.length > 0
+  const hasLead = showNotify || sidebarMarks.length > 0
 
   return (
     <div
@@ -772,7 +776,6 @@ function RunRowMetaLine({
           <SendIcon aria-hidden="true" className="size-[10px]" />
         </span>
       ) : null}
-      <RowMetaCode code={run.squawkCode} spaced={parts.length > 0} />
       {parts.length ? parts.flatMap((part, index) => (index ? [<MetaSeparator key={`sep-${index}`} />, part] : [part])) : hasLead ? null : ' '}
     </div>
   )

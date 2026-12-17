@@ -20,6 +20,14 @@ it('keeps leading zeroes, prefixes only mentions, and omits unavailable codes', 
   expect(container.childElementCount).toBe(0)
 })
 
+it('draws the task-row form in the status ink and breaks a worker code after its parent part', () => {
+  const { container } = render(<SquawkCode code="3529.2.1" tone="running" />)
+  const code = container.querySelector('[data-slot="squawk-code"]') as HTMLElement
+  expect([...code.children].map(part => part.textContent)).toEqual(['3529', '.2.1'])
+  expect(code.parentElement?.className).toContain('text-status-running')
+  expect(code.className).not.toContain('inset-ring')
+})
+
 it.each([true, false])('copies a heading as a mention when clipboard is available: %s', async available => {
   const writeText = vi.fn().mockResolvedValue(undefined)
   vi.stubGlobal('navigator', available ? { clipboard: { writeText } } : {})

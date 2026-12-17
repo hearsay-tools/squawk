@@ -7,7 +7,8 @@ import { cn } from "@/lib/utils"
 
 /* The 7px status dot — the design system's single carrier of status color.
  * Rows, pills and nav items stay neutral; the dot is what's tinted. See the mockups' `.dot-*` classes.
- * The one exception is a status section's name, which takes its section's ink (`task-section-card.tsx`).
+ * Two exceptions take the same ink: a status section's name (`task-section-card.tsx`), and a
+ * sidebar task row's Squawk code (`SquawkCode` with `tone`), which sits in the dot's column.
  * `pulse` marks a transitioning state (running / waiting) and uses Tailwind's stock `animate-pulse`
  * rather than a bespoke keyframe, per the design system's "quiet motion" rule.
  *
@@ -17,6 +18,17 @@ import { cn } from "@/lib/utils"
  * workers. The tone maps to a fill, a stroke or an ink depending on the shape, so one tone name
  * paints all three.
  */
+/** A tone as a text ink: the `workers` glyph, and text that takes its row's status colour. */
+export const statusToneInk = {
+  success: "text-success",
+  pending: "text-pending-strong",
+  danger: "text-danger",
+  accent: "text-accent-icon",
+  info: "text-info",
+  running: "text-status-running",
+  neutral: "text-soft-foreground",
+} as const
+
 const statusDotVariants = cva("inline-block shrink-0", {
   variants: {
     tone: {
@@ -56,13 +68,13 @@ const statusDotVariants = cva("inline-block shrink-0", {
     { shape: "ring", tone: "info", className: "border-info" },
     { shape: "ring", tone: "running", className: "border-status-running" },
     { shape: "ring", tone: "neutral", className: "border-soft-foreground" },
-    { shape: "workers", tone: "success", className: "text-success" },
-    { shape: "workers", tone: "pending", className: "text-pending-strong" },
-    { shape: "workers", tone: "danger", className: "text-danger" },
-    { shape: "workers", tone: "accent", className: "text-accent-icon" },
-    { shape: "workers", tone: "info", className: "text-info" },
-    { shape: "workers", tone: "running", className: "text-status-running" },
-    { shape: "workers", tone: "neutral", className: "text-soft-foreground" },
+    { shape: "workers", tone: "success", className: statusToneInk.success },
+    { shape: "workers", tone: "pending", className: statusToneInk.pending },
+    { shape: "workers", tone: "danger", className: statusToneInk.danger },
+    { shape: "workers", tone: "accent", className: statusToneInk.accent },
+    { shape: "workers", tone: "info", className: statusToneInk.info },
+    { shape: "workers", tone: "running", className: statusToneInk.running },
+    { shape: "workers", tone: "neutral", className: statusToneInk.neutral },
   ],
   defaultVariants: {
     tone: "neutral",
