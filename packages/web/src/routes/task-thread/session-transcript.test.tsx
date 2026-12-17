@@ -27,6 +27,7 @@ import {
   type TranscriptSection,
 } from './session-transcript'
 import { createQueryClient } from '@/api/query-client'
+import { makeHealthResponse } from '@/test/multi-host.testkit'
 import { orderedUnique, type RunHistoryState } from '@/api/run-history'
 import { openQuestionCardAskSeqs } from '@open-mercato/cezar-api-client/contract/pending-ask'
 import { cardPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
@@ -809,7 +810,7 @@ describe('SessionTranscript', () => {
       )
     function renderPreview(capable: boolean, pane: PreviewPane | null) {
       vi.stubGlobal('fetch', vi.fn(async () =>
-        new Response(JSON.stringify({ capabilities: { localHandoff: true, settingsAdmin: true, remoteSettingsAdmin: false, tokenMetrics: true, preview: capable } }), {
+        new Response(JSON.stringify({ ...makeHealthResponse('default'), capabilities: { localHandoff: true, settingsAdmin: true, remoteSettingsAdmin: false, tokenMetrics: true, preview: capable } }), {
           status: 200,
           headers: { 'content-type': 'application/json' },
         })))
@@ -834,7 +835,7 @@ describe('SessionTranscript', () => {
       const openPane = vi.fn()
       const stopped: ThreadEntry = { ...preview, state: 'stopped' } as ThreadEntry
       vi.stubGlobal('fetch', vi.fn(async () =>
-        new Response(JSON.stringify({ capabilities: { localHandoff: true, settingsAdmin: true, remoteSettingsAdmin: false, tokenMetrics: true, preview: true } }), {
+        new Response(JSON.stringify({ ...makeHealthResponse('default'), capabilities: { localHandoff: true, settingsAdmin: true, remoteSettingsAdmin: false, tokenMetrics: true, preview: true } }), {
           status: 200,
           headers: { 'content-type': 'application/json' },
         })))
