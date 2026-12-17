@@ -39,6 +39,7 @@ export interface MountPluginRouteBundlesInput extends MountPluginHttpRoutesBaseI
 
 export interface MountPluginHttpHandlersInput extends MountPluginHttpRoutesBaseInput {
   routed: Hono;
+  settingsMiddleware?: ReadonlySet<unknown>;
   onProjectRouteMounted?: (entry: string) => void;
   /** Shared cockpit server context forwarded to handler routes. */
   server?: ServerPluginContext | undefined;
@@ -192,7 +193,7 @@ export function mountPluginHttpRoutes(input: MountPluginHttpHandlersInput): (pat
   const pluginHttpRoutes = input.httpRoutes ?? (httpRoutesSealed() ? registeredHttpRoutes() : []);
   const handlers = pluginHttpRoutes.filter((route) => !isHttpBundleRoute(route));
   if (handlers.length === 0) return () => false;
-  const mounted = new Map<string, unknown>();
+  const mounted = new Map<string, { handler: unknown; settings: boolean }>();
 
   const routeContext = buildRouteContext(input.routed, input, input.server);
   for (const route of handlers) {
@@ -206,21 +207,23 @@ export function mountPluginHttpRoutes(input: MountPluginHttpHandlersInput): (pat
     // Bundles are mounted only after setup. Unlike a navigation link, a
     // project section must reach this handler for every possible project id.
     const shadowed = policy?.project && input.routed.routes.some(earlier =>
-      earlier.handler.length < 2 && (earlier.method === route.method || earlier.method === 'ALL')
+      !input.settingsMiddleware?.has(earlier.handler) && (earlier.method === route.method || earlier.method === 'ALL')
       && overlapsSettingsPath(earlier.path, route.path));
-    if (!shadowed) mounted.set(key, handler);
+    if (!shadowed) mounted.set(key, { handler, settings: !!policy });
     if (route.managesBodyLimit) input.onManagedBodyLimitMounted?.(handler);
     if (route.skipCompression) input.onSkipCompressionMounted?.(handler);
     if (route.method === 'ALL') input.routed.all(route.path, handler);
     else input.routed.on(route.method, route.path, handler);
   }
   // Resolve only after mounting finishes: Hono freezes its router on the first match.
-  // Use the same terminal-handler rule as the middleware gates, including earlier
-  // parameterized and wildcard routes. Never dispatch a request to test ownership.
+  // Hono wraps sub-app error boundaries in two-argument handlers. For settings
+  // skip only known middleware; leave navigation's existing matching rule intact.
   return (path, method = 'GET') => {
     const expected = mounted.get(`${method} ${path}`);
     if (!expected) return false;
     const matches = input.routed.router.match(method, path.replace('/:projectId/', '/default/'))[0];
-    return matches.find(([[handler]]) => handler.length < 2)?.[0][0] === expected;
+    const first = matches.find(([[handler]]) => expected.settings
+      ? !input.settingsMiddleware?.has(handler) : handler.length < 2);
+    return first?.[0][0] === expected.handler;
   };
 }

@@ -430,6 +430,9 @@ export function createApp(deps: ServerDeps): AppType {
     c.set('project', project);
     return servesProjectRoute(c) ? withProjectAdmission(project.dataDir, next, (error) => c.json({ error: error.message }, 409)) : next();
   };
+  // Only the global guards above and the project resolver are known to pass
+  // admitted API requests through. Capture them before mounting route families.
+  const settingsMiddleware = new Set<unknown>([...app.routes.map(route => route.handler), resolveProjectScope]);
   /** Every method+path of the project table, under both prefixes; filled once `v1` and project plugin bundles mount. */
   const projectRoutePaths = new Set<string>();
   const servesProjectRoute = (c: Context): boolean =>
@@ -938,6 +941,7 @@ export function createApp(deps: ServerDeps): AppType {
 
   const servesCockpitLink = mountPluginHttpRoutes({
     routed,
+    settingsMiddleware,
     home: deps.home,
     version,
     squawkPort: deps.squawkPort,
