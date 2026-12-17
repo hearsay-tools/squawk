@@ -8,7 +8,7 @@ import {
   type CockpitTaskTab,
   type CockpitTaskTabGroup,
 } from '@open-mercato/cezar-contract/cockpit-items';
-import { createKeyedRegistry, runPluginSeam, runPluginSeamAsync } from './registry.ts';
+import { createKeyedRegistry, runPluginSeam, runPluginSeamAsync, withPluginTimeout } from './registry.ts';
 import type { ServerPluginContext, ServerProjectHandle } from './server-hook-registry.ts';
 
 export const COCKPIT_TASK_TAB_TIMEOUT_MS = 5_000;
@@ -128,17 +128,6 @@ function incompleteGroup(definition: CockpitTaskTabDefinition): CockpitTaskTabGr
   return definition.targetKind === 'artifact' ? buildGroup(definition, [], { incomplete: true }) : null;
 }
 
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`timed out after ${timeoutMs}ms`)), timeoutMs);
-    timer.unref?.();
-    promise.then(
-      value => { clearTimeout(timer); resolve(value); },
-      error => { clearTimeout(timer); reject(error); },
-    );
-  });
-}
-
 function parseProviderTabs(
   entry: TaskTabEntry,
   rawTabs: unknown,
@@ -205,7 +194,7 @@ async function evaluateTaskTabProvider(
   const rawTabs = await runPluginSeamAsync<unknown>(
     'Cockpit task tab',
     definition.id,
-    () => withTimeout(Promise.resolve().then(() => definition.tabs(project, summary, env)), timeoutMs),
+    () => withPluginTimeout(Promise.resolve().then(() => definition.tabs(project, summary, env)), timeoutMs),
     TABS_FAILED,
   );
   if (rawTabs === TABS_FAILED) return incompleteGroup(definition);

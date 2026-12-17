@@ -56,6 +56,17 @@ describe('task file links', () => {
   it('resolves document relative links against its directory', () => {
     expect(taskFileHref('next.md', { ...context, basePath: '/repo/docs/ADR.md' })).toBe('/p/project/tasks/task/files?path=%2Frepo%2Fdocs%2Fnext.md')
   })
+  it('treats registered screenRoutes as in-app paths at segment boundaries only', () => {
+    const withScreens = { ...context, screenRoutes: ['/automations', '/notes/all'] }
+    for (const href of ['/automations', '/automations/new', '/automations?archived=only', '/automations#log', '/notes/all', '/notes/all/42']) {
+      expect(taskFileHref(href, withScreens)).toBeNull()
+    }
+    expect(taskFileHref('/automations-guide.md', withScreens)).toBe('/p/project/tasks/task/files?path=%2Fautomations-guide.md')
+    expect(taskFileHref('/notes/all-docs.md', withScreens)).toBe('/p/project/tasks/task/files?path=%2Fnotes%2Fall-docs.md')
+    // Without screenRoutes, neither removed feature paths nor obsolete /inbox are hardcoded as cockpit paths.
+    expect(taskFileHref('/automations/spec.md', context)).toBe('/p/project/tasks/task/files?path=%2Fautomations%2Fspec.md')
+    expect(taskFileHref('/inbox/todo.md', context)).toBe('/p/project/tasks/task/files?path=%2Finbox%2Ftodo.md')
+  })
 })
 
 describe('worktreeRelative', () => {

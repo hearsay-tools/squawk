@@ -575,7 +575,12 @@ export function createApp(deps: ServerDeps): AppType {
   const inCurrentMode = (payload: Awaited<ReturnType<typeof healthSnapshot>>) => {
     const caps = capabilities();
     const repoRoot = bootRoot === undefined ? null : (caps.localHandoff ? bootRoot : basename(bootRoot));
-    const { navigation: _previous, cockpitTaskFilters: _previousFilters, ...snapshot } = payload;
+    const {
+      navigation: _previous,
+      cockpitTaskFilters: _previousFilters,
+      cockpitPageActions: _previousPageActions,
+      ...snapshot
+    } = payload;
     return {
       ...snapshot,
       ...cockpitHealthItems(servesCockpitLink),

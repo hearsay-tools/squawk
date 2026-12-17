@@ -51,9 +51,10 @@ export type {
 /** Throw it from a forge's PR wait method to choose the wait error code. */
 export { PrWaitError } from '../core/forge-pr-wait.ts';
 export type { CliCommandDefinition, RootCommandContext, SubcommandRunner } from '../core/cli-registry.ts';
-export type { CockpitScreenDefinition } from '../core/cockpit-screen-registry.ts';
+export type { CockpitScreenDefinition, CockpitScreenEntityExists } from '../core/cockpit-screen-registry.ts';
 export type {
   CockpitNavigationDefinition,
+  CockpitPageActionDefinition,
   CockpitTaskFilterDefinition,
   CockpitTaskLineDefinition,
   CockpitTaskRowLabelDefinition,
@@ -64,6 +65,8 @@ export type {
   CockpitTaskTabDefinition,
 } from '../core/cockpit-items.ts';
 export type {
+  CockpitPageAction,
+  CockpitScreenSubRoute,
   CockpitTaskTab,
   CockpitTaskTabGroup,
   CockpitTaskTabTarget,

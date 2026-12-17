@@ -95,3 +95,117 @@ it('rejects .ts and .tsx entries in a built package even for bundled features', 
   const staged = prepareCockpitScreens([{ ...screen, entryPath: tsxEntry }], 'reports', { sourceCheckout: true });
   expect(staged.entries).toHaveLength(1);
 });
+
+it('validates screen subRoutes, entityExists requirement, and workspaceEvents with atomic rollback', async () => {
+  const { runPluginSetup, sealCockpitItems, sealCockpitScreens, cockpitNavigation, cockpitScreens } = await fresh();
+  const tooManySubRoutes = Array.from({ length: 17 }, (_, i) => ({ path: `sub-${i}` }));
+  const tooManyEvents = Array.from({ length: 17 }, (_, i) => `ev-${i}`);
+
+  for (const patch of [
+    { subRoutes: [{ path: '' }] },
+    { subRoutes: [{ path: '/leading' }] },
+    { subRoutes: [{ path: 'trailing/' }] },
+    { subRoutes: [{ path: '../escape' }] },
+    { subRoutes: [{ path: 'a//b' }] },
+    { subRoutes: [{ path: 'a?q=1' }] },
+    { subRoutes: [{ path: 'a#hash' }] },
+    { subRoutes: [{ path: 'bad\npath' }] },
+    { subRoutes: [{ path: 'x'.repeat(161) }] },
+    { subRoutes: [{ path: ':id/:id' }] },
+    { subRoutes: [{ path: ':screenId' }] },
+    { subRoutes: [{ path: ':path' }] },
+    { subRoutes: [{ path: ':projectId' }] },
+    { subRoutes: [{ path: ':__proto__' }] },
+    { subRoutes: [{ path: ':constructor' }] },
+    { subRoutes: [{ path: ':prototype' }] },
+    { subRoutes: [{ path: 'dup' }, { path: 'dup' }] },
+    { subRoutes: [{ path: 'new', title: 'x'.repeat(81) }] },
+    { subRoutes: [{ path: 'new', title: 'bad\ntitle' }] },
+    { subRoutes: tooManySubRoutes },
+    // checkEntity: true requires entityExists handler and project scope
+    { subRoutes: [{ path: ':noteId', checkEntity: true }] },
+    { scope: 'workspace' as const, subRoutes: [{ path: ':noteId', checkEntity: true }], entityExists: () => true },
+    // workspaceEvents bounds, syntax, duplicates, and reserved core event names
+    { workspaceEvents: tooManyEvents },
+    { workspaceEvents: ['Bad Event'] },
+    { workspaceEvents: ['dup-event', 'dup-event'] },
+    ...[
+      'project-added', 'project-updated', 'project-removed', 'checkout-progress',
+      'project-ready', 'cockpit-items-changed', 'cockpit-row-labels-changed',
+      'health', 'provider-status', 'run-summary', 'run-deleted',
+    ].map(name => ({ workspaceEvents: [name] })),
+  ]) {
+    await expect(runPluginSetup(api => {
+      api.registerCockpitNavigation({ ...nav, target: { kind: 'page', path: '/activity' } });
+      api.registerCockpitScreen({ ...screen, ...patch });
+    })).rejects.toThrow();
+  }
+  sealCockpitScreens();
+  sealCockpitItems();
+  expect(cockpitScreens()).toEqual([]);
+  expect(cockpitNavigation({})).toEqual([]);
+});
+
+it('publishes subRoutes and workspaceEvents snapshots and evaluates checkCockpitScreenEntity through the redacted seam', async () => {
+  const { runPluginSetup, sealCockpitScreens, cockpitScreens, checkCockpitScreenEntity } = await fresh();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const seenParams: Array<Readonly<Record<string, string>>> = [];
+  const subRoutes = [
+    { path: 'new', title: 'New note' },
+    { path: ':noteId', title: 'Edit note', checkEntity: true },
+    { path: ':noteId/revisions/:rev', checkEntity: true },
+  ];
+  const workspaceEvents = ['notes-change'];
+
+  await runPluginSetup(api => {
+    api.registerCockpitScreen({
+      ...screen,
+      subRoutes,
+      workspaceEvents,
+      async entityExists(_project, params, env) {
+        seenParams.push(params);
+        if (env.NOTES_OFF === '1') return null;
+        if (params.noteId === 'boom') throw new Error('Authorization: Bearer top-secret-token');
+        if (params.noteId === 'slow') return await new Promise<boolean>(() => {});
+        if (params.noteId === 'invalid') return 'yes' as unknown as boolean;
+        return params.noteId === 'exists';
+      },
+    });
+  });
+
+  // Mutating input arrays after registration does not affect stored snapshots.
+  subRoutes.push({ path: 'mutated', title: 'Mutated' });
+  workspaceEvents.push('mutated-event');
+  sealCockpitScreens();
+
+  expect(cockpitScreens()).toEqual([{
+    id: 'notes',
+    scope: 'project',
+    title: 'Notes',
+    route: '/notes',
+    entryUrl: '/api/v1/cockpit/screens/notes/entry.mjs',
+    subRoutes: [
+      { path: 'new', title: 'New note' },
+      { path: ':noteId', title: 'Edit note', checkEntity: true },
+      { path: ':noteId/revisions/:rev', checkEntity: true },
+    ],
+    workspaceEvents: ['notes-change'],
+  }]);
+
+  const fakeProject = { id: 'p1', root: '/repo', dataDir: '/repo/.ai/squawk' } as never;
+  expect(await checkCockpitScreenEntity('notes', ':noteId', { noteId: 'exists', ignored: 'x' }, fakeProject, {})).toBe(true);
+  expect(seenParams[0]).toEqual({ noteId: 'exists' });
+  expect(Object.isFrozen(seenParams[0])).toBe(true);
+  expect(await checkCockpitScreenEntity('notes', ':noteId', { noteId: 'missing' }, fakeProject, {})).toBe(false);
+  expect(await checkCockpitScreenEntity('notes', ':noteId', { noteId: 'exists' }, fakeProject, { NOTES_OFF: '1' })).toBeNull();
+  expect(await checkCockpitScreenEntity('notes', ':noteId', { noteId: 'boom' }, fakeProject, {})).toBeNull();
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining('Bearer [redacted]'));
+  expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('top-secret-token'));
+  expect(await checkCockpitScreenEntity('notes', ':noteId', { noteId: 'slow' }, fakeProject, {}, 25)).toBeNull();
+  expect(await checkCockpitScreenEntity('notes', ':noteId', { noteId: 'invalid' }, fakeProject, {})).toBeNull();
+  // Unknown screen, non-checkEntity sub-route, or missing declared param all answer null without throwing.
+  expect(await checkCockpitScreenEntity('unknown', ':noteId', { noteId: 'exists' }, fakeProject, {})).toBeNull();
+  expect(await checkCockpitScreenEntity('notes', 'new', {}, fakeProject, {})).toBeNull();
+  expect(await checkCockpitScreenEntity('notes', ':noteId/revisions/:rev', { noteId: 'exists' }, fakeProject, {})).toBeNull();
+  warn.mockRestore();
+});

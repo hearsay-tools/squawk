@@ -10,7 +10,7 @@ vi.mock('@/api/client', async (importOriginal) => ({
   getRunCommit: vi.fn(),
   getGithubItem: vi.fn(),
   getWorkflows: vi.fn(),
-  getAutomations: vi.fn(),
+  getCockpitScreenEntity: vi.fn(),
 }))
 
 import * as client from '@/api/client'
@@ -413,27 +413,52 @@ describe('resolveProjectSwitch: the answer for each entity kind', () => {
     })
   })
 
-  describe.each(['/p/other/automations/a1', '/p/other/automations/a1/log'])('automation %s', (pathname) => {
-    it('keeps a listed automation', async () => {
-      vi.mocked(client.getAutomations).mockResolvedValue({ available: true, automations: [{ id: 'a1' }] } as never)
+  describe.each([
+    ['/p/other/automations/a1', ':automationId'],
+    ['/p/other/automations/a1/log', ':automationId/log'],
+  ])('screen entity %s', (pathname, subRoutePath) => {
+    it('keeps a confirmed screen entity', async () => {
+      vi.mocked(client.getCockpitScreenEntity).mockResolvedValue({ exists: true })
       expect(await landing(pathname)).toBe('kept')
-      expect(client.getAutomations).toHaveBeenCalledWith(targetOf)
+      expect(client.getCockpitScreenEntity).toHaveBeenCalledWith('automations', subRoutePath, { automationId: 'a1' }, targetOf)
     })
 
-    it('goes home when the list lacks it', async () => {
-      vi.mocked(client.getAutomations).mockResolvedValue({ available: true, automations: [{ id: 'a2' }] } as never)
+    it('goes home when the screen entity does not exist', async () => {
+      vi.mocked(client.getCockpitScreenEntity).mockResolvedValue({ exists: false })
       expect(await landing(pathname)).toBe('home')
     })
 
-    it('keeps the page while automations are unavailable', async () => {
-      vi.mocked(client.getAutomations).mockResolvedValue({ available: false, automations: [] } as never)
+    it('keeps the page when the screen entity check is indeterminate (null)', async () => {
+      vi.mocked(client.getCockpitScreenEntity).mockResolvedValue({ exists: null })
       expect(await landing(pathname)).toBe('kept')
     })
 
-    it.each(FAILURES)('answers a list request that fails with %s', async (_label, error, expected) => {
-      vi.mocked(client.getAutomations).mockRejectedValue(error)
+    it.each(FAILURES)('answers a screen entity request that fails with %s', async (_label, error, expected) => {
+      vi.mocked(client.getCockpitScreenEntity).mockRejectedValue(error)
       expect(await landing(pathname)).toBe(expected)
     })
+  })
+
+  it('verifies only sub-routes declaring checkEntity: true on arbitrary plugin screens', async () => {
+    const notesScreen = {
+      id: 'notes',
+      title: 'Notes',
+      scope: 'project' as const,
+      route: '/notes',
+      entryUrl: '/api/v1/cockpit/screens/notes/entry.mjs',
+      subRoutes: [
+        { path: 'new', title: 'New note' },
+        { path: ':noteId', title: 'Edit note', checkEntity: true },
+        { path: 'preview/:noteId' },
+      ],
+    }
+    const notesCtx = { ...ctx, screens: [notesScreen] }
+    expect(projectSwitchTarget('other', saved('/p/other/notes/new'), notesCtx)).toEqual({ href: '/p/other/notes/new', verify: false })
+    expect(projectSwitchTarget('other', saved('/p/other/notes/preview/n1'), notesCtx)).toEqual({ href: '/p/other/notes/preview/n1', verify: false })
+    expect(projectSwitchTarget('other', saved('/p/other/notes/n1'), notesCtx)).toEqual({ href: '/p/other/notes/n1', verify: true })
+    vi.mocked(client.getCockpitScreenEntity).mockResolvedValue({ exists: false })
+    await expect(resolveProjectSwitch('other', saved('/p/other/notes/n1'), notesCtx)).resolves.toBe('/p/other/')
+    expect(client.getCockpitScreenEntity).toHaveBeenCalledWith('notes', ':noteId', { noteId: 'n1' }, targetOf)
   })
 
   describe('the abort signal', () => {
@@ -443,7 +468,7 @@ describe('resolveProjectSwitch: the answer for each entity kind', () => {
       ...vi.mocked(client.getRepoCommit).mock.calls.map(([, opts]) => opts?.signal),
       ...vi.mocked(client.getGithubItem).mock.calls.map(([, , , opts]) => opts?.signal),
       ...vi.mocked(client.getWorkflows).mock.calls.map(([opts]) => opts?.signal),
-      ...vi.mocked(client.getAutomations).mock.calls.map(([opts]) => opts?.signal),
+      ...vi.mocked(client.getCockpitScreenEntity).mock.calls.map(([, , , opts]) => opts?.signal),
     ]
 
     it.each([
@@ -462,7 +487,7 @@ describe('resolveProjectSwitch: the answer for each entity kind', () => {
       vi.mocked(client.getRepoCommit).mockResolvedValue({} as never)
       vi.mocked(client.getGithubItem).mockResolvedValue({ available: true, item: { number: 1 } } as never)
       vi.mocked(client.getWorkflows).mockResolvedValue({ workflows: [{ name: 'deploy' }], issues: [] } as never)
-      vi.mocked(client.getAutomations).mockResolvedValue({ available: true, automations: [{ id: 'a1' }] } as never)
+      vi.mocked(client.getCockpitScreenEntity).mockResolvedValue({ exists: true })
       expect(await landing(pathname, withRepo)).toBe('kept')
       const signals = requestSignals()
       expect(signals).toHaveLength(requests)

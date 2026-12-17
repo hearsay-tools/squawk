@@ -162,7 +162,12 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
 
     const apiRes = await apiRequest(app, '/api/v1/hosts/host-a/api/v1/cockpit/other');
     expect(apiRes.status).toBe(200);
-    expect(receivedPaths).toEqual(['/api/v1/cockpit/other']);
+    const entityRes = await apiRequest(app, '/api/v1/hosts/host-a/api/v1/p/demo/cockpit/screen-entity?screenId=automations&path=:automationId&automationId=a1');
+    expect(entityRes.status).toBe(200);
+    expect(receivedPaths).toEqual([
+      '/api/v1/cockpit/other',
+      '/api/v1/p/demo/cockpit/screen-entity?screenId=automations&path=:automationId&automationId=a1',
+    ]);
   });
 
   it.each([

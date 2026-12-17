@@ -27,7 +27,6 @@ import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { toast } from '@/components/ui/toaster'
 import { cn } from '@/lib/utils'
-import { useAutomationsAvailable } from '@/lib/capabilities'
 
 import { IssueLinkedTasks } from './issue-linked-tasks'
 import { allLabels, labelDotStyle } from './github-filter'
@@ -118,9 +117,6 @@ export function GithubRoute({
   const isDesktop = useIsDesktop()
   // Paged (hearsay-tools/cezarion#1183): `list` is the infinite query, `gh` every loaded page.
   const { pages: list, data: gh } = useGithubPages(GITHUB_PAGE_SIZE)
-  // #801: the cross-link into automations exists exactly while the server says the feature does —
-  // otherwise this tab would advertise a page that only says "off".
-  const automationsAvailable = useAutomationsAvailable()
   const saveGithubView = useSaveGithubView()
   const handToAgent = useHandToAgentState()
   const uiState = useUiState()
@@ -211,7 +207,7 @@ export function GithubRoute({
     activeFilter,
     isDesktop,
     gh,
-    actions: { automationsAvailable, refreshing: refresh.isPending, onRefresh },
+    actions: { refreshing: refresh.isPending, onRefresh },
   })
 
   // A detail URL is a page of its own: the item at full width, with Back to the same list. The
@@ -235,8 +231,8 @@ export function GithubRoute({
           changes={changes}
           handToAgent={handToAgent}
           // The detail keeps only a quiet icon Refresh on its Back line at every width: list-level
-          // actions (Set up automations) stay on the list, so Hand to agent is the one strong action.
-          pageActions={<GithubPageActions automationsAvailable={false} refreshing={refresh.isPending} onRefresh={onRefresh} compact />}
+          // actions stay on the list, so Hand to agent is the one strong action.
+          pageActions={<GithubPageActions refreshing={refresh.isPending} onRefresh={onRefresh} compact />}
         />
       </TablePage>
     )

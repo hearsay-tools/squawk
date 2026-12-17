@@ -29,7 +29,7 @@ import { matchProjectRoute } from '@/routes'
 vi.mock('@/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/client')>()),
   getRun: vi.fn(),
-  getAutomations: vi.fn(),
+  getCockpitScreenEntity: vi.fn(),
 }))
 
 const entry = (id: string) => ({
@@ -194,7 +194,7 @@ describe('switch intent', () => {
     ['/p/other/automations/a/log', 'palette'],
   ] as const)('restores %s when health answers after a %s switch', async (pathname, control) => {
     localStorage.setItem(PROJECT_LOCATIONS_STORAGE_KEY, JSON.stringify({ other: remember('other', pathname) }))
-    vi.mocked(client.getAutomations).mockResolvedValue({ available: true, automations: [{ id: 'a' }] } as never)
+    vi.mocked(client.getCockpitScreenEntity).mockResolvedValue({ exists: true })
     const cache = mount('/p/boot/skills')
     if (control === 'rail') {
       fireEvent.click(document.querySelector('[data-slot="rail-project"][data-project-id="other"] a') as HTMLElement)

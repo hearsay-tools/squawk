@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
-import type { HostsProjectsResponse } from '@open-mercato/cezar-api-client'
+import type { HealthResponse, HostsProjectsResponse } from '@open-mercato/cezar-api-client'
+import { CORE_WORKSPACE_EVENT_NAMES } from '@open-mercato/cezar-api-client/contract/cockpit-items'
 
 import { getActiveHostId } from '@/lib/host-context'
 import { mainQueryKeys, shouldRefreshHostsProjects } from './hosts'
@@ -17,13 +18,33 @@ export const WORKSPACE_EVENT_NAMES = [
   'project-updated',
   'project-removed',
   'checkout-progress',
-  'automation-change',
   'project-ready',
   'cockpit-items-changed',
   'cockpit-row-labels-changed',
 ] as const
 
-export type WorkspaceEventName = (typeof WORKSPACE_EVENT_NAMES)[number]
+export type CoreWorkspaceEventName = (typeof WORKSPACE_EVENT_NAMES)[number]
+export type WorkspaceEventName = CoreWorkspaceEventName | (string & {})
+
+const RESERVED_STREAM_EVENTS = new Set<string>([
+  ...CORE_WORKSPACE_EVENT_NAMES,
+  'open',
+  'error',
+  'reconnect',
+  'disconnect',
+])
+
+/** Deduplicated plugin workspace event names declared by registered screens, excluding core stream events. */
+export function screenWorkspaceEventNames(screens: HealthResponse['cockpitScreens']): string[] {
+  if (!screens?.length) return []
+  const seen = new Set<string>()
+  for (const screen of screens) {
+    for (const name of screen.workspaceEvents ?? []) {
+      if (!RESERVED_STREAM_EVENTS.has(name)) seen.add(name)
+    }
+  }
+  return [...seen]
+}
 
 function projectScopesOf(queryClient: QueryClient, rawId: unknown): Set<string> | undefined {
   const projectId = typeof rawId === 'string' && rawId !== '' ? rawId : undefined
@@ -102,7 +123,7 @@ function invalidateProjectsCache(queryClient: QueryClient): void {
 export function applyWorkspaceStreamEvent(
   queryClient: QueryClient,
   indexSync: RunsIndexSync,
-  name: WorkspaceEventName,
+  name: CoreWorkspaceEventName,
   payload: unknown,
 ): void {
   if (name === 'project-ready') {
@@ -119,7 +140,7 @@ export function applyWorkspaceStreamEvent(
     invalidateRowLabelLists(queryClient, indexSync, payload)
     return
   }
-  if (name === 'checkout-progress' || name === 'automation-change') return
+  if (name === 'checkout-progress') return
   invalidateProjectsCache(queryClient)
   if (name === 'project-added') {
     const id = (payload as { project?: { id?: unknown } } | null)?.project?.id

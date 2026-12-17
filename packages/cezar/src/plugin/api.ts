@@ -13,6 +13,7 @@ import { prepareCockpitScreens, type CockpitScreenDefinition } from '../core/coc
 import {
   prepareCockpitItems,
   type CockpitNavigationDefinition,
+  type CockpitPageActionDefinition,
   type CockpitTaskFilterDefinition,
   type CockpitTaskLineDefinition,
   type CockpitTaskRowLabelDefinition,
@@ -54,6 +55,8 @@ export interface SquawkPluginApi {
   registerCockpitTaskFilter(filter: CockpitTaskFilterDefinition): void;
   /** Add a per-project batch task-row label provider projected onto outgoing `RunSummary` rows. */
   registerCockpitTaskRowLabel(provider: CockpitTaskRowLabelDefinition): void;
+  /** Add a page-level action link targeting your own project screen or literal GET handler. */
+  registerCockpitPageAction(action: CockpitPageActionDefinition): void;
   registerLiveTopic(topic: LiveTopicDefinition): void;
   registerServerHook(hook: ServerHookDefinition): void;
   registerCapability(capability: CapabilityDefinition): void;
@@ -168,6 +171,7 @@ interface StagedPlugin {
   cockpitTaskTabs: CockpitTaskTabDefinition[];
   cockpitTaskFilters: CockpitTaskFilterDefinition[];
   cockpitTaskRowLabels: CockpitTaskRowLabelDefinition[];
+  cockpitPageActions: CockpitPageActionDefinition[];
   liveTopics: LiveTopicDefinition[];
   serverHooks: ServerHookDefinition[];
   capabilities: CapabilityDefinition[];
@@ -304,6 +308,7 @@ function stagingApi(staged: StagedPlugin, open: () => boolean): SquawkPluginApi 
     registerCockpitTaskTab: stage(staged.cockpitTaskTabs),
     registerCockpitTaskFilter: stage(staged.cockpitTaskFilters),
     registerCockpitTaskRowLabel: stage(staged.cockpitTaskRowLabels),
+    registerCockpitPageAction: stage(staged.cockpitPageActions),
     registerLiveTopic: stage(staged.liveTopics),
     registerServerHook: stage(staged.serverHooks),
     registerCapability: stage(staged.capabilities),
@@ -334,6 +339,7 @@ export interface PluginContributions {
   cockpitTaskTabs: string[];
   cockpitTaskFilters: string[];
   cockpitTaskRowLabels: string[];
+  cockpitPageActions: string[];
   liveTopics: string[];
   serverHooks: string[];
   capabilities: string[];
@@ -363,6 +369,7 @@ function contributions(staged: StagedPlugin): PluginContributions {
     cockpitTaskTabs: staged.cockpitTaskTabs.map(value => value.id),
     cockpitTaskFilters: staged.cockpitTaskFilters.map(value => value.id),
     cockpitTaskRowLabels: staged.cockpitTaskRowLabels.map(value => value.id),
+    cockpitPageActions: staged.cockpitPageActions.map(value => value.id),
     liveTopics: [...new Set(staged.liveTopics.map(value => value.id))],
     serverHooks: staged.serverHooks.map(value => value.id),
     capabilities: staged.capabilities.map(value => value.name),
@@ -386,7 +393,7 @@ function contributions(staged: StagedPlugin): PluginContributions {
  * rethrows that error. The api refuses calls once setup has ended. Returns what it committed.
  */
 export async function runPluginSetup(plugin: SquawkPlugin, owner: PluginSetupOwner = {}): Promise<PluginContributions> {
-  const staged: StagedPlugin = { runners: [], tools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], cockpitScreens: [], cockpitNavigation: [], cockpitTaskLines: [], cockpitTaskTabs: [], cockpitTaskFilters: [], cockpitTaskRowLabels: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [], removalSlots: [], lifecycle: [] };
+  const staged: StagedPlugin = { runners: [], tools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], cockpitScreens: [], cockpitNavigation: [], cockpitTaskLines: [], cockpitTaskTabs: [], cockpitTaskFilters: [], cockpitTaskRowLabels: [], cockpitPageActions: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [], removalSlots: [], lifecycle: [] };
   let open = true;
   try {
     await plugin(stagingApi(staged, () => open));

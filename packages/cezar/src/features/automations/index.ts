@@ -51,12 +51,35 @@ export default function setup(api: SquawkPluginApi): void {
   const entryPath = join(directory, source ? 'screen-src/index.tsx' : 'screen.mjs');
   const stylePath = join(directory, 'style.css');
   api.registerCockpitScreen({
-    id: 'automations', scope: 'project', route: '/automations', title: 'Automations', entryPath,
+    id: 'automations',
+    scope: 'project',
+    route: '/automations',
+    title: 'Automations',
+    entryPath,
     ...(!source && existsSync(stylePath) ? { stylePath } : {}),
+    subRoutes: [
+      { path: 'new', title: 'New automation' },
+      { path: ':automationId', title: 'Edit automation', checkEntity: true },
+      { path: ':automationId/log', checkEntity: true },
+    ],
+    entityExists(project, params, env) {
+      if (!automationsEnabled(env)) return null;
+      const id = params.automationId;
+      return typeof id === 'string' && id.length > 0 ? AutomationStore.readNames(project.dataDir).has(id) : false;
+    },
+    workspaceEvents: ['automation-change'],
   });
   api.registerCockpitNavigation({
     id: 'automations', label: 'Automations', icon: 'zap', scope: 'project', order: 50, mobile: 'secondary',
     target: { kind: 'page', path: '/automations' }, enabled: automationsEnabled,
+  });
+  api.registerCockpitPageAction({
+    id: 'github-setup-automations',
+    page: '/github',
+    label: 'Set up automations',
+    order: 10,
+    target: { kind: 'page', path: '/automations/new' },
+    enabled: automationsEnabled,
   });
   api.registerCockpitTaskFilter({
     id: 'automations',

@@ -8,10 +8,9 @@ import { queryKeys } from '@/api/queries'
 import {
   conversationsAvailability,
   conversationsAvailable,
-  useAutomationsAvailability,
-  useAutomationsAvailable,
   useCapabilityAvailability,
   useConversationsAvailability,
+  usePageActions,
   useWebhooksAvailability,
   useWorkersAvailability,
   webhooksAvailability,
@@ -35,37 +34,26 @@ it('reads arbitrary plugin capabilities from the active health response', async 
   }
 })
 
-describe('useAutomationsAvailability', () => {
-  function mount(health?: unknown) {
-    // Health that is not cached never answers: the query stays pending.
+describe('usePageActions', () => {
+  function mount(page: string, health?: unknown) {
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)))
     const client = createQueryClient()
     if (health !== undefined) client.setQueryData(queryKeys.health, health)
     const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    const hook = renderHook(() => ({ availability: useAutomationsAvailability(), available: useAutomationsAvailable() }), { wrapper })
+    const hook = renderHook(() => usePageActions(page), { wrapper })
     return { client, hook }
   }
 
-  it('is unknown, and so unavailable, until health has answered', () => {
-    const { hook } = mount()
-    expect(hook.result.current).toEqual({ availability: 'unknown', available: false })
-  })
-
-  it('follows the payload once it has answered, distinguishing disabled and absent', async () => {
-    const { client, hook } = mount({ capabilities: { automations: false } })
-    expect(hook.result.current).toEqual({ availability: 'disabled', available: false })
-    act(() => { client.setQueryData(queryKeys.health, { capabilities: {} }) })
-    await waitFor(() => expect(hook.result.current).toEqual({ availability: 'absent', available: false }))
-    act(() => { client.setQueryData(queryKeys.health, { capabilities: { automations: true } }) })
-    await waitFor(() => expect(hook.result.current).toEqual({ availability: 'available', available: true }))
-  })
-
-  it('keeps the last known answer while the health payload is gone', () => {
-    const { client, hook } = mount({ capabilities: { automations: true } })
+  it('returns empty until health answers and filters actions by page while keeping last known health', async () => {
+    const githubAction = { id: 'gh-a', page: '/github', label: 'Action A', order: 10, target: { kind: 'page', path: '/notes/new' } } as const
+    const gitAction = { id: 'git-a', page: '/git', label: 'Git action', order: 10, target: { kind: 'page', path: '/notes' } } as const
+    const { client, hook } = mount('/github')
+    expect(hook.result.current).toEqual([])
+    act(() => { client.setQueryData(queryKeys.health, { cockpitPageActions: [githubAction, gitAction] }) })
+    await waitFor(() => expect(hook.result.current).toEqual([githubAction]))
     act(() => { client.removeQueries({ queryKey: queryKeys.health }) })
     hook.rerender()
-    expect(client.getQueryData(queryKeys.health)).toBeUndefined()
-    expect(hook.result.current).toEqual({ availability: 'available', available: true })
+    expect(hook.result.current).toEqual([githubAction])
   })
 })
 

@@ -4,7 +4,12 @@ import { isHtmlPath } from '@/lib/html-report'
 /** The project a file link may be stamped with is the run's OWNER — never a viewer/boot project
  * (#925). `TaskFileScope` fills it from the matched `/p/:projectId` route; publish ownership and
  * the legacy-flat redirect are the other two owner sources. */
-export type TaskFileContextValue = { runId: string; projectId?: string | undefined; basePath?: string }
+export type TaskFileContextValue = {
+  runId: string
+  projectId?: string | undefined
+  basePath?: string
+  screenRoutes?: readonly string[] | undefined
+}
 export const TaskFileContext = createContext<TaskFileContextValue | null>(null)
 
 const ARTIFACT_ID = /^[0-9a-f-]{36}$/i
@@ -25,7 +30,20 @@ function publicationHref(href: string, files: string, reader: string): string | 
   return scoped && onlyArtifact(scoped[2]!) ? `${scoped[1]}/report?${scoped[2]}` : undefined
 }
 
-const COCKPIT_PATH = /^\/(?:api|p|tasks|new|settings|skills|workflows|git|github|inbox|automations)(?:\/|[?#]|$)/
+const COCKPIT_PATH = /^\/(?:api|p|tasks|new|settings|skills|workflows|git|github)(?:\/|[?#]|$)/
+
+function matchesScreenRoute(href: string, screenRoutes: readonly string[] | undefined): boolean {
+  if (!screenRoutes?.length) return false
+  for (const route of screenRoutes) {
+    if (route.length <= 1 || !route.startsWith('/') || route.endsWith('/')) continue
+    if (href === route) return true
+    if (href.startsWith(route)) {
+      const next = href[route.length]
+      if (next === '/' || next === '?' || next === '#') return true
+    }
+  }
+  return false
+}
 
 /** The literal file path a non-cockpit destination names, or null when it names none. */
 function localPath(href: string, basePath: string | undefined): string | null {
@@ -54,7 +72,7 @@ export function taskFileHref(destination: string, context: TaskFileContextValue)
   const reader = `/tasks/${encodeURIComponent(context.runId)}/report`
   const publication = publicationHref(href, files, prefix + reader)
   if (publication !== undefined) return publication === null ? null : publication + fragment
-  if (COCKPIT_PATH.test(href)) return null
+  if (COCKPIT_PATH.test(href) || matchesScreenRoute(href, context.screenRoutes)) return null
   const path = localPath(href, context.basePath)
   if (path === null) return null
   return `${prefix}${isHtmlPath(path) ? reader : files}?path=${encodeURIComponent(path)}${fragment}`

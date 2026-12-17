@@ -1,6 +1,6 @@
 import { matchScreen } from './lib/plugin-screens'
 import { PluginScreenHost } from './routes/plugin-screens/plugin-screen-host'
-import { WORKSPACE_PLUGIN_PAGE } from './lib/project-route-matcher'
+import { WORKSPACE_PLUGIN_PAGE, type ProjectRouteMatch } from './lib/project-route-matcher'
 import { CircleAlertIcon } from 'lucide-react'
 import { CenteredState } from './components/centered-state'
 import { Button } from './components/ui/button'
@@ -738,26 +738,36 @@ function projectScopeRoute() {
 export function matchProjectRoute(
   pathname: string,
   screens?: ReturnType<typeof useCockpitScreens>,
-): { pattern: string; navigationPage?: string; params: Record<string, string | undefined> } | null {
+): ProjectRouteMatch | null {
   const matches = matchRoutes(createRoutesFromElements(projectScopeRoute()), pathname)
   const leaf = matches?.at(-1)
   if (!matches || !leaf) return null
   if (leaf.route.path === '*') {
     const path = stripProjectPrefix(pathname)
     const screen = matchScreen(path, 'project', screens)
-    // Project switching still checks saved automation ids against the destination project.
-    if (screen?.route === '/automations' && screen.id === 'automations') {
-      const entity = matchRoutes([
-        { path: '/automations/new' },
-        { path: '/automations/:automationId' },
-        { path: '/automations/:automationId/log' },
-      ], path)?.[0]
-      if (entity?.params.automationId) return {
-        pattern: entity.route.path, navigationPage: screen.route,
-        params: { projectId: leaf.params.projectId, automationId: entity.params.automationId },
+    if (!screen) return null
+    if (screen.subRoutes?.length) {
+      const subMatch = matchRoutes(
+        screen.subRoutes.map((subRoute) => ({ path: `${screen.route}/${subRoute.path}`, subRoute })),
+        path,
+      )?.[0]
+      if (subMatch) {
+        const subRoute = subMatch.route.subRoute
+        const entityParams: Record<string, string> = {}
+        for (const [key, value] of Object.entries(subMatch.params)) {
+          if (typeof value === 'string' && value.length > 0) entityParams[key] = value
+        }
+        return {
+          pattern: `${screen.route}/${subRoute.path}`,
+          params: { projectId: leaf.params.projectId, ...subMatch.params },
+          pluginScreen: true,
+          ...(subRoute.checkEntity ? {
+            screenEntity: { screenId: screen.id, path: subRoute.path, params: entityParams },
+          } : {}),
+        }
       }
     }
-    return screen ? { pattern: screen.route, params: { projectId: leaf.params.projectId } } : null
+    return { pattern: screen.route, params: { projectId: leaf.params.projectId }, pluginScreen: true }
   }
   const pattern = matches
     .slice(1)
