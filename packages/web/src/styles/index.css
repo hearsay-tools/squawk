@@ -727,6 +727,24 @@
 .thread-markdown [data-streamdown='code-block'] code > span {
   display: block;
 }
+/* Fenced diff/patch blocks: move inline padding onto each line so green/red row tints span the
+ * full scroll width without horizontal-overflow clipping or negative-margin scrollbars. */
+.thread-markdown [data-streamdown='code-block-body']:is([data-language='diff' i], [data-language='patch' i]) {
+  padding-inline: 0;
+}
+.thread-markdown [data-streamdown='code-block-body']:is([data-language='diff' i], [data-language='patch' i]) code {
+  display: block;
+  min-inline-size: max-content;
+}
+.thread-markdown [data-streamdown='code-block-body']:is([data-language='diff' i], [data-language='patch' i]) code > span {
+  padding-inline: calc(var(--spacing) * 4);
+}
+.thread-markdown [data-streamdown='code-block-body']:is([data-language='diff' i], [data-language='patch' i]) code > span:has(> [data-diff-line='add']) {
+  background-color: var(--diff-add-bg);
+}
+.thread-markdown [data-streamdown='code-block-body']:is([data-language='diff' i], [data-language='patch' i]) code > span:has(> [data-diff-line='del']) {
+  background-color: var(--diff-del-bg);
+}
 
 /* ---------- diff Markdown preview (hearsay-tools/cezarion#1012) ----------
  * Reading scale for a whole Markdown FILE in the Changes diff, layered on the chat rules above

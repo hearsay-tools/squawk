@@ -278,4 +278,22 @@ describe('cockpit design token contrast (dark & light)', () => {
       expect(ratio, `${theme.name} --accent-text on --task-brand-selected (${ratio.toFixed(2)}:1)`).toBeGreaterThanOrEqual(4.5)
     }
   })
+
+  it('keeps Markdown diff fence ink AA-readable on its row tints in both themes', () => {
+    const pairs = [
+      ['syn-str', 'diff-add-bg'],
+      ['syn-num', 'diff-del-bg'],
+    ] as const
+    for (const theme of THEMES) {
+      const base = parseOklch(resolveToken('background', theme.tokens, theme.fallback))
+      for (const [fgName, bgName] of pairs) {
+        const fg = parseOklch(resolveToken(fgName, theme.tokens, theme.fallback))
+        const rowBg = compositeOver(parseOklch(resolveToken(bgName, theme.tokens, theme.fallback)), base)
+        const l1 = luminance(compositeOver(fg, rowBg))
+        const l2 = luminance(rowBg)
+        const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
+        expect(ratio, `${theme.name} --${fgName} on --${bgName} (${ratio.toFixed(2)}:1)`).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  })
 })

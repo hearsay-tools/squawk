@@ -8,12 +8,72 @@ import {
   type LinkSafetyConfig,
 } from 'streamdown'
 
-import { SYN_THEME, highlight, highlightSync, supportedLanguages } from '@/lib/highlighter'
+import { SYN_THEME, canonicalLang, highlight, highlightSync, supportedLanguages, type SynHighlight } from '@/lib/highlighter'
 
 import { LinkSafetyDialog } from './link-safety-dialog'
 import { TaskFileContext, taskFileHref } from './file-links'
 import { markTaskMentions, mentionCodes, TaskMention } from './task-mention'
 import { TaskLink } from './task-link'
+
+const UNIFIED_HUNK_HEADER = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/
+
+function diffLineKind(color: string | undefined): 'add' | 'del' | null {
+  if (color === 'var(--syn-str)') return 'add'
+  if (color === 'var(--syn-num)') return 'del'
+  return null
+}
+
+function hunkLineKind(lineText: string, state: { oldRem: number; newRem: number }): 'add' | 'del' | null {
+  const header = UNIFIED_HUNK_HEADER.exec(lineText)
+  if (header) {
+    state.oldRem = header[1] === undefined ? 1 : Number(header[1])
+    state.newRem = header[2] === undefined ? 1 : Number(header[2])
+    return null
+  }
+  if (state.oldRem === 0 && state.newRem === 0) return null
+  if (lineText.startsWith('+') && state.newRem > 0) {
+    state.newRem -= 1
+    return 'add'
+  }
+  if (lineText.startsWith('-') && state.oldRem > 0) {
+    state.oldRem -= 1
+    return 'del'
+  }
+  if (lineText.startsWith('\\')) return null
+  if ((lineText === '' || lineText.startsWith(' ')) && state.oldRem > 0 && state.newRem > 0) {
+    state.oldRem -= 1
+    state.newRem -= 1
+    return null
+  }
+  state.oldRem = 0
+  state.newRem = 0
+  return null
+}
+
+function markDiffLine(line: SynHighlight['tokens'][number], kind: 'add' | 'del') {
+  const color = kind === 'add' ? 'var(--syn-str)' : 'var(--syn-num)'
+  return line.map((token, index) => ({
+    ...token,
+    color,
+    ...(index === 0 ? { htmlAttrs: { 'data-diff-line': kind } } : {}),
+  }))
+}
+
+function annotateDiffLines(result: SynHighlight, language: string) {
+  if (canonicalLang(language) !== 'diff') return result
+  const hunk = { oldRem: 0, newRem: 0 }
+  return {
+    ...result,
+    tokens: result.tokens.map((line) => {
+      const first = line[0]
+      if (!first) return line
+      const lineText = line.map((token) => token.content).join('')
+      const inHunk = hunk.oldRem > 0 || hunk.newRem > 0
+      const kind = hunkLineKind(lineText, hunk) ?? (inHunk ? null : diffLineKind(first.color))
+      return kind ? markDiffLine(line, kind) : line
+    }),
+  }
+}
 
 /**
  * Streamdown code-highlighter plugin over the shared Shiki instance. Return resident tokens
@@ -28,9 +88,10 @@ const shikiPlugin: CodeHighlighterPlugin = {
   getSupportedLanguages: () => supportedLanguages() as never[],
   supportsLanguage: (language) => supportedLanguages().includes(String(language).toLowerCase()),
   highlight: ({ code, language }, callback) => {
-    const resident = highlightSync(code, String(language))
-    if (resident) return resident
-    void highlight(code, String(language)).then((result) => callback?.(result))
+    const lang = String(language)
+    const resident = highlightSync(code, lang)
+    if (resident) return annotateDiffLines(resident, lang)
+    void highlight(code, lang).then((result) => callback?.(annotateDiffLines(result, lang)))
     return null
   },
 }

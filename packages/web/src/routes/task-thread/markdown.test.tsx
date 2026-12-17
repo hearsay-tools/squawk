@@ -206,6 +206,44 @@ describe('Markdown', () => {
       },
       { timeout: 10_000 },
     )
+    expect(document.querySelector('[data-diff-line]')).toBeNull()
+  }, 15_000)
+
+  it.each(['diff', 'patch'])('styles %s fences with diff colors and add/del line markers only on changed lines', async (fence) => {
+    const patch = [
+      `\`\`\`${fence}`,
+      '--- a/app.sql',
+      '+++ b/app.sql',
+      '@@ -1,2 +1,2 @@',
+      ' select 1;',
+      '--- note',
+      '+++ value',
+      '--- a/other.sql',
+      '+++ b/other.sql',
+      '@@ -1 +1 @@',
+      '-old',
+      '+new',
+      '```',
+    ].join('\n')
+    render(<Markdown>{patch}</Markdown>)
+
+    await waitFor(
+      () => {
+        const added = [...document.querySelectorAll('[data-diff-line="add"]')]
+        const deleted = [...document.querySelectorAll('[data-diff-line="del"]')]
+        expect(added.map((el) => el.parentElement?.textContent)).toEqual(['+++ value', '+new'])
+        expect(deleted.map((el) => el.parentElement?.textContent)).toEqual(['--- note', '-old'])
+        expect((added[0] as HTMLElement).style.getPropertyValue('--sdm-c')).toBe('var(--syn-str)')
+        expect((deleted[0] as HTMLElement).style.getPropertyValue('--sdm-c')).toBe('var(--syn-num)')
+        const spans = [...document.querySelectorAll('[data-streamdown="code-block-body"] span')]
+        const colors = spans.map((s) => (s as HTMLElement).style.getPropertyValue('--sdm-c')).filter(Boolean)
+        expect(colors).toContain('var(--syn-str)')
+        expect(colors).toContain('var(--syn-num)')
+        expect(colors).toContain('var(--syn-fn)')
+        expect(colors).toContain('var(--syn-com)')
+      },
+      { timeout: 10_000 },
+    )
   }, 15_000)
 
   it('renders an unknown fence language as plaintext — no crash, chip kept honest', async () => {
