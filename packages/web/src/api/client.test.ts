@@ -794,27 +794,13 @@ describe('explicit project actions', () => {
 describe('place payload validation at the boundary (hearsay-tools/squawk#5498)', () => {
   const makeFilter = (i: number) => ({ id: `filter-${i}`, label: `Filter ${i}`, order: i })
   const makeAction = (page: string, i: number) => ({
-    id: `action-${i}`,
-    page,
-    label: `Action ${i}`,
-    order: i,
-    target: { kind: 'route' as const, path: `/api/v1/action-${i}` },
+    id: `action-${i}`, page, label: `Action ${i}`, order: i, target: { kind: 'route' as const, path: `/api/v1/action-${i}` },
   })
-  const validScreen = {
-    id: 'notes',
-    scope: 'project' as const,
-    title: 'Notes',
-    route: '/notes',
-    entryUrl: '/api/v1/cockpit/screens/notes/entry.mjs',
-  }
-  const validNavItem = {
-    id: 'notes',
-    scope: 'project' as const,
-    label: 'Notes',
-    icon: 'book',
-    order: 50,
-    target: { kind: 'page' as const, path: '/notes' },
-  }
+  const validScreen = { id: 'notes', scope: 'project' as const, title: 'Notes', route: '/notes', entryUrl: '/api/v1/cockpit/screens/notes/entry.mjs' }
+  const validNavItem = { id: 'notes', scope: 'project' as const, label: 'Notes', icon: 'book', order: 50, target: { kind: 'page' as const, path: '/notes' } }
+  const makeIndex = (row: Record<string, unknown>) => ({
+    runs: [{ ...row, projectId: 'proj-a' }], referenceStatuses: {}, perProjectLimit: 50, truncated: [], generation: 'gen-1', eventSeq: 1,
+  })
 
   it('passes valid health payloads including place data and older-server payloads with partial capabilities and no plugins', async () => {
     const withPlaces = {
@@ -829,7 +815,6 @@ describe('place payload validation at the boundary (hearsay-tools/squawk#5498)',
     }
     reply(withPlaces)
     await expect(getHealth()).resolves.toEqual(withPlaces)
-
     reply(withPlaces)
     await expect(getHostHealth('remote-1')).resolves.toEqual(withPlaces)
     expect(lastCall().path).toBe('/api/v1/hosts/remote-1/api/v1/health')
@@ -841,52 +826,14 @@ describe('place payload validation at the boundary (hearsay-tools/squawk#5498)',
   })
 
   it.each([
-    [
-      'more than 16 cockpitTaskFilters',
-      {
-        ...VALID_HEALTH,
-        cockpitTaskFilters: Array.from({ length: MAX_COCKPIT_TASK_FILTERS + 1 }, (_, i) => makeFilter(i)),
-      },
-    ],
-    [
-      'reserved filter id "direct"',
-      {
-        ...VALID_HEALTH,
-        cockpitTaskFilters: [{ id: 'direct', label: 'Direct', order: 0 }],
-      },
-    ],
-    [
-      'more than 8 cockpitPageActions on one page',
-      {
-        ...VALID_HEALTH,
-        cockpitPageActions: Array.from(
-          { length: MAX_COCKPIT_PAGE_ACTIONS_PER_PAGE + 1 },
-          (_, i) => makeAction('/tasks', i),
-        ),
-      },
-    ],
-    [
-      'reserved cockpitScreens route',
-      {
-        ...VALID_HEALTH,
-        cockpitScreens: [{ ...validScreen, route: '/settings' }],
-      },
-    ],
-    [
-      'control characters in cockpitScreens title',
-      {
-        ...VALID_HEALTH,
-        cockpitScreens: [{ ...validScreen, title: 'Bad\u0007title' }],
-      },
-    ],
-    [
-      'malformed navigation target',
-      {
-        ...VALID_HEALTH,
-        navigation: [{ ...validNavItem, target: { kind: 'route', path: '/api/v1/../secret' } }],
-      },
-    ],
-  ])('getHealth and getHostHealth reject %s and preserve status and hostId on ApiError', async (_label, body) => {
+    ['more than 16 cockpitTaskFilters', { cockpitTaskFilters: Array.from({ length: MAX_COCKPIT_TASK_FILTERS + 1 }, (_, i) => makeFilter(i)) }],
+    ['reserved filter id "direct"', { cockpitTaskFilters: [{ id: 'direct', label: 'Direct', order: 0 }] }],
+    ['more than 8 cockpitPageActions on one page', { cockpitPageActions: Array.from({ length: MAX_COCKPIT_PAGE_ACTIONS_PER_PAGE + 1 }, (_, i) => makeAction('/tasks', i)) }],
+    ['reserved cockpitScreens route', { cockpitScreens: [{ ...validScreen, route: '/settings' }] }],
+    ['control characters in cockpitScreens title', { cockpitScreens: [{ ...validScreen, title: 'Bad\u0007title' }] }],
+    ['malformed navigation target', { navigation: [{ ...validNavItem, target: { kind: 'route', path: '/api/v1/../secret' } }] }],
+  ])('getHealth and getHostHealth reject %s and preserve status and hostId on ApiError', async (_label, patch) => {
+    const body = { ...VALID_HEALTH, ...patch }
     reply(body)
     const localError = (await getHealth().catch((e: unknown) => e)) as ApiError
     expect(localError).toBeInstanceOf(ApiError)
@@ -906,80 +853,30 @@ describe('place payload validation at the boundary (hearsay-tools/squawk#5498)',
     const summaryWithPlaces = {
       ...VALID_RUN_SUMMARY,
       cockpitFilters: Array.from({ length: MAX_COCKPIT_TASK_FILTERS }, (_, i) => `filter-${i}`),
-      cockpitRowLabels: Array.from({ length: MAX_COCKPIT_TASK_ROW_LABELS }, (_, i) => ({
-        id: `label-${i}`,
-        text: `Tag ${i}`,
-      })),
+      cockpitRowLabels: Array.from({ length: MAX_COCKPIT_TASK_ROW_LABELS }, (_, i) => ({ id: `label-${i}`, text: `Tag ${i}` })),
     }
     reply([summaryWithPlaces])
     await expect(getRuns(projectAddress())).resolves.toEqual([summaryWithPlaces])
-
-    const indexPayload = {
-      runs: [{ ...summaryWithPlaces, projectId: 'proj-a' }],
-      referenceStatuses: {},
-      perProjectLimit: 50,
-      truncated: [],
-      generation: 'gen-1',
-      eventSeq: 1,
-    }
+    const indexPayload = makeIndex(summaryWithPlaces)
     reply(indexPayload)
     await expect(getRunsIndex()).resolves.toEqual(indexPayload)
   })
 
   it.each([
-    [
-      'more than 4 cockpitRowLabels',
-      {
-        ...VALID_RUN_SUMMARY,
-        cockpitRowLabels: Array.from({ length: MAX_COCKPIT_TASK_ROW_LABELS + 1 }, (_, i) => ({
-          id: `label-${i}`,
-          text: `Tag ${i}`,
-        })),
-      },
-    ],
-    [
-      'cockpitRowLabels text longer than 80 characters',
-      {
-        ...VALID_RUN_SUMMARY,
-        cockpitRowLabels: [{ id: 'long', text: 'a'.repeat(81) }],
-      },
-    ],
-    [
-      'control characters in cockpitRowLabels text',
-      {
-        ...VALID_RUN_SUMMARY,
-        cockpitRowLabels: [{ id: 'ctrl', text: 'bad\u0007label' }],
-      },
-    ],
-    [
-      'reserved filter id "all" in cockpitFilters',
-      {
-        ...VALID_RUN_SUMMARY,
-        cockpitFilters: ['all'],
-      },
-    ],
-    [
-      'more than 16 entries in cockpitFilters',
-      {
-        ...VALID_RUN_SUMMARY,
-        cockpitFilters: Array.from({ length: MAX_COCKPIT_TASK_FILTERS + 1 }, (_, i) => `filter-${i}`),
-      },
-    ],
-  ])('getRuns and getRunsIndex reject %s with ApiError', async (_label, badRow) => {
+    ['more than 4 cockpitRowLabels', { cockpitRowLabels: Array.from({ length: MAX_COCKPIT_TASK_ROW_LABELS + 1 }, (_, i) => ({ id: `label-${i}`, text: `Tag ${i}` })) }],
+    ['cockpitRowLabels text longer than 80 characters', { cockpitRowLabels: [{ id: 'long', text: 'a'.repeat(81) }] }],
+    ['control characters in cockpitRowLabels text', { cockpitRowLabels: [{ id: 'ctrl', text: 'bad\u0007label' }] }],
+    ['reserved filter id "all" in cockpitFilters', { cockpitFilters: ['all'] }],
+    ['more than 16 entries in cockpitFilters', { cockpitFilters: Array.from({ length: MAX_COCKPIT_TASK_FILTERS + 1 }, (_, i) => `filter-${i}`) }],
+  ])('getRuns and getRunsIndex reject %s with ApiError', async (_label, patch) => {
+    const badRow = { ...VALID_RUN_SUMMARY, ...patch }
     reply([badRow])
     const runsError = (await getRuns(projectAddress()).catch((e: unknown) => e)) as ApiError
     expect(runsError).toBeInstanceOf(ApiError)
     expect(runsError.status).toBe(200)
     expect(runsError.message).toBe('the Squawk server answered /run-summaries with an unexpected body')
 
-    reply({
-      runs: [{ ...badRow, projectId: 'proj-a' }],
-      referenceStatuses: {},
-      perProjectLimit: 50,
-      truncated: [],
-      generation: 'gen-1',
-      eventSeq: 1,
-    })
+    reply(makeIndex(badRow))
     const indexError = (await getRunsIndex().catch((e: unknown) => e)) as ApiError
     expect(indexError).toBeInstanceOf(ApiError)
     expect(indexError.status).toBe(200)

@@ -5,7 +5,7 @@ import { IMPORT_NODE_TYPES, importSpecifier } from './layer-import.ts';
 
 /**
  * Cockpit source in `packages/web/src` must not hardcode Reports-feature or Automations names
- * (ADR 0084, spec 2026-12-16-embedded-cockpit-places §7, hearsay-tools/squawk#5463, #5498).
+ * (ADR 0084, spec 2026-12-16-embedded-cockpit-places §7, hearsay-tools/squawk#5463, hearsay-tools/squawk#5498).
  *
  * Scope: all non-test, non-testkit `.ts`/`.tsx` files under `packages/web/src/` (excluding
  * `*.test.*`, `*.spec.*`, `*.testkit.*`, and `packages/web/src/test/**`).
