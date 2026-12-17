@@ -8,6 +8,7 @@ import { Command, CommandItem, CommandList } from '@/components/ui/command'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 
 import { useNow } from '@/lib/use-now'
+import { submitShortcutHint } from '@/lib/use-submit-shortcut'
 import { cn } from '@/lib/utils'
 import { SquawkCode } from '@/components/squawk-code'
 import { filters, type useMentions } from './task-mentions'
@@ -211,6 +212,7 @@ export function ComposerSubmitRow({
             size={composerSubmitSize(mode, emptySubmitLabel)}
             variant={mode.hasContent ? 'primary' : emptySubmitVariant ?? 'primary'}
             aria-label={mode.submitLabel}
+            title={mode.executionOptions ? `${mode.submitLabel} (${submitShortcutHint()})` : undefined}
             aria-busy={composerAriaBusy(mode.busy, mode.stopPending)}
             disabled={composerSendDisabled(mode)}
             className={composerSubmitClass(mode, emptySubmitLabel)}

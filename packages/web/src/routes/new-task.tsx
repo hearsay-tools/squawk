@@ -34,7 +34,6 @@ import {
   skillKeywords,
   skillKey,
 } from '@/lib/skills'
-import { submitShortcutHint } from '@/lib/use-submit-shortcut'
 import { orderProjects } from '@/lib/project-order'
 import { useProjectOrder } from '@/lib/use-project-order'
 import { cn } from '@/lib/utils'
@@ -59,7 +58,6 @@ import {
   AgentOptions,
   ComposerFooterEnd,
   ExecutionSettings,
-  NewTaskQuickPrompts,
 } from './new-task-sections'
 import { RunOnArrivalDialog, RunOnLeaveBehindDialog, RunOnPill, useRunOnHost } from './new-task-run-on'
 import { PlanReview } from './plan-review'
@@ -70,14 +68,12 @@ const TASK_PLACEHOLDER = 'Describe a task — / for skills, @ for tasks and file
 /** What the composer says and does in each run mode (`Start | Plan first`, #383). */
 const COMPOSER_MODE = {
   start: {
-    note: 'Start immediately with the selected configuration.',
     pendingLabel: 'Starting task…',
     failureHint: undefined,
     clearOnSuccess: true,
     sendAriaLabel: 'Start task',
   },
   plan: {
-    note: 'Review the plan before starting the task.',
     pendingLabel: 'Planning task…',
     failureHint: 'Could not create the plan. Your draft is kept. Please retry.',
     clearOnSuccess: false,
@@ -185,10 +181,8 @@ export function NewTaskRoute() {
   // A pending check is not a reason to hide the prompt: the textarea keeps its normal placeholder
   // and only a settled "not ready" answer replaces it (hearsay-tools/squawk#4944).
   const unavailableReason = providers.isPending ? TASK_PLACEHOLDER : providerUnavailableReason(providers)
+  const runModeNote = composerRunModeNote({ worktree: runMode.worktree, hasGit })
   const view = newTaskViewState({
-    plan,
-    draftText: draft.text,
-    providersReady,
     starting,
     planning,
     submittingDraft,
@@ -199,11 +193,10 @@ export function NewTaskRoute() {
   return (
     <FormPage
       route="new"
-      density={view.isSparseDraft ? 'sparse' : 'full'}
+      density="full"
       rootProps={{ 'data-plan-review': plan !== null ? 'true' : undefined }}
       className="relative isolate overflow-x-clip pb-16"
       header={newTaskHeader(plan !== null)}
-      sparseFooter={newTaskSparseFooter(view.isSparseDraft, templates, composerRef)}
     >
       <div
         data-slot="new-task-layout"
@@ -218,22 +211,16 @@ export function NewTaskRoute() {
           onSubmit={submit}
           retainDraftUntilSuccess
           idleFeedback={
-            // Inside the composer grid, so the notes sit right under the Start button on every
-            // width instead of after the tallest card.
-            // Two lines at most: what Start does (or what it still needs), then where the run lands.
-            <div data-slot="new-task-idle-feedback" className="flex flex-col gap-1">
-              <div data-slot="new-task-mode-note" className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-                {view.showStartHint ? (
-                  <span data-slot="new-task-start-hint">Describe a task above to start.</span>
-                ) : (
-                  <span>{mode.note}</span>
-                )}
-                <kbd className="hidden font-sans md:inline">{submitShortcutHint()}</kbd>
-              </div>
-              <p data-slot="run-mode-note" className="text-xs text-muted-foreground">
-                {composerRunModeNote({ worktree: runMode.worktree, hasGit })}
+            // Inside the composer grid, quiet for the safe isolated-worktree default; surfaces
+            // only when the run will edit the checkout directly or has no git repository.
+            runModeNote ? (
+              <p
+                data-slot="run-mode-note"
+                className={cn('text-xs', hasGit ? 'text-semantic-amber' : 'text-muted-foreground')}
+              >
+                {runModeNote}
               </p>
-            </div>
+            ) : undefined
           }
           pendingLabel={mode.pendingLabel}
           failureHint={mode.failureHint}
@@ -344,19 +331,13 @@ export function NewTaskRoute() {
 }
 
 function newTaskViewState(input: {
-  plan: unknown
-  draftText: string
-  providersReady: boolean
   starting: boolean
   planning: boolean
   submittingDraft: boolean
   arrivalError: string | null
   moveError: string | null
 }) {
-  const empty = input.draftText.trim() === ''
   return {
-    isSparseDraft: input.plan === null && empty,
-    showStartHint: input.providersReady && !input.starting && empty,
     submitting: input.starting || input.planning || input.submittingDraft,
     externalError: input.arrivalError ?? input.moveError,
   }
@@ -381,20 +362,6 @@ function newTaskHeader(reviewingPlan: boolean) {
     subtitleSlot: 'page-description',
     hideSubtitleOnMobile: true,
   }
-}
-
-function newTaskSparseFooter(
-  isSparseDraft: boolean,
-  templates: readonly PromptTemplate[],
-  composerRef: { current: ComposerHandle | null },
-) {
-  if (!isSparseDraft) return undefined
-  return (
-    <NewTaskQuickPrompts
-      templates={templates}
-      onInsert={(text) => composerRef.current?.insertAtCaret(text)}
-    />
-  )
 }
 
 /** Project, template and source pickers at the head of the composer footer. */
