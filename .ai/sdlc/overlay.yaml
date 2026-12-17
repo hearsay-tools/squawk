@@ -81,9 +81,15 @@ protected:
   - path: "**/AGENTS.md"
   - path: "**/CLAUDE.md"
 auto_merge:
+  ceiling: extends
   max_files: 10
   max_lines: 400
   blocked_types: [feat]
+  block_breaking: true
+  block_binary: true
+  test_files:
+    - "**/*.e2e.*"
+    - "**/*.testkit.*"
   never:
     # agent instructions or contracts
     - path: "VISION.md"

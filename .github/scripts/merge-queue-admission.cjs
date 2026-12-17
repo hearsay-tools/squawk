@@ -112,7 +112,7 @@ function samePull(initial, current, fullName, entry) {
   if (!validPull(current, fullName, entry)) return false;
   const wasAutoMerge = hasAutoMergeLabel(initial.labels);
   if (hasAutoMergeLabel(current.labels) !== wasAutoMerge) return false;
-  return !wasAutoMerge || current.title === initial.title;
+  return !wasAutoMerge || (current.title === initial.title && (current.body ?? '') === (initial.body ?? ''));
 }
 const NATIVE_PR_EVENTS = ['pull_request', 'pull_request_target'];
 function matchesPullAssociation(run, fullName, pr) {
@@ -158,7 +158,7 @@ function requireStableRun(run, finalRun, finalLatest, eligible) {
   if (!eligible(finalRun) || finalRun.id !== run.id || finalRun.run_attempt !== run.run_attempt
     || finalLatest?.id !== run.id || finalLatest.run_attempt !== run.run_attempt || !eligible(finalLatest)) throw new Error('Native CI changed');
 }
-async function mergeQueueAdmission({ github, owner, repo, group, now = Date.now, sleep, allowInProgress = false, diagnostics = {}, checkAutoMerge = checkQueuePullRequest }) {
+async function mergeQueueAdmission({ github, owner, repo, group, now = Date.now, sleep, allowInProgress = false, diagnostics = {}, sdlcTools, checkAutoMerge = checkQueuePullRequest }) {
   startDiagnostics(diagnostics, group);
   requireGroup(group);
   github = diagnosticGithub(github, diagnostics);
@@ -180,7 +180,11 @@ async function mergeQueueAdmission({ github, owner, repo, group, now = Date.now,
   const pr = await pull(); const fullName = `${owner}/${repo}`;
   if (!validPull(pr, fullName, entry)) throw new Error('PR head is no longer eligible');
   diagnostics.check = 'auto-merge qualification';
-  if (hasAutoMergeLabel(pr.labels)) await checkAutoMerge({ pr, base: group.base_sha, head: group.head_sha });
+  if (hasAutoMergeLabel(pr.labels)) {
+    const autoMergeArgs = { pr, base: group.base_sha, head: group.head_sha };
+    if (sdlcTools !== undefined) autoMergeArgs.sdlcTools = sdlcTools;
+    await checkAutoMerge(autoMergeArgs);
+  }
   diagnostics.check = 'native workflow identity';
   const workflow = await read('GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}', { workflow_id: 'ci.yml' });
   if (!positive(workflow?.id) || workflow.path !== CI_PATH || workflow.state !== 'active') throw new Error('CI workflow unavailable');

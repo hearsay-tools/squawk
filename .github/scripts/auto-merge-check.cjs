@@ -2,6 +2,8 @@
 // Trusted CI code: run the base branch's `.ai/skills/auto-merge/check.mjs` against
 // a PR's live title and Git diff when the PR carries the `auto-merge` label.
 // The PR head is read from Git objects and is never checked out or executed.
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { resolvePullRequest } = require('./baseline-growth.cjs');
@@ -22,16 +24,25 @@ function extractReasons(stdout) {
   return stdout.split(/\r?\n/).filter(line => line.startsWith('- ')).map(line => line.slice(2));
 }
 
-function runAutoMergeCheck({ cwd = process.cwd(), script = DEFAULT_SCRIPT, title, base, head }) {
+function spawnAutoMergeCheck({ cwd, script, title, body, base, head, sdlcTools }) {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'auto-merge-body-'));
+  try {
+    const bodyFile = path.join(tmpDir, 'pr-body.md');
+    fs.writeFileSync(bodyFile, typeof body === 'string' ? body : '', 'utf8');
+    const args = [script, `--title=${title ?? ''}`, `--body-file=${bodyFile}`, `--base=${base}`, `--head=${head}`];
+    if (sdlcTools !== undefined) args.push(`--sdlc-tools=${sdlcTools}`);
+    return spawnSync(process.execPath, args, { cwd, encoding: 'utf8', maxBuffer: 64 << 20 });
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+function runAutoMergeCheck({ cwd = process.cwd(), script = DEFAULT_SCRIPT, title, body = '', base, head, sdlcTools }) {
   if (!validRev(base) || !validRev(head)) {
     const reason = 'invalid base or head commit for auto-merge qualification';
     return { qualifies: false, status: 2, output: `DOES NOT QUALIFY\n- ${reason}`, reasons: [reason] };
   }
-  const result = spawnSync(
-    process.execPath,
-    [script, `--title=${title ?? ''}`, `--base=${base}`, `--head=${head}`],
-    { cwd, encoding: 'utf8', maxBuffer: 64 << 20 },
-  );
+  const result = spawnAutoMergeCheck({ cwd, script, title, body, base, head, sdlcTools });
   if (result.error) {
     const reason = `the check failed to run: ${result.error.message}`;
     return { qualifies: false, status: result.status, output: `DOES NOT QUALIFY\n- ${reason}`, reasons: [reason] };
@@ -70,7 +81,7 @@ function ensureQueueHead(cwd, head) {
   if (fetched !== head) throw new Error('Fetched queue head does not match merge group');
 }
 
-async function checkPullRequest({ github, context, core, cwd = process.cwd(), script = DEFAULT_SCRIPT, runner = runAutoMergeCheck }) {
+async function checkPullRequest({ github, context, core, cwd = process.cwd(), script = DEFAULT_SCRIPT, sdlcTools, runner = runAutoMergeCheck }) {
   const resolved = await resolvePullRequest({ github, context, cwd });
   if (!resolved) return { checked: false, qualifies: true };
   const { pr, head, mergeBase } = resolved;
@@ -78,7 +89,7 @@ async function checkPullRequest({ github, context, core, cwd = process.cwd(), sc
     core.info('PR does not carry the auto-merge label; skipping qualification check.');
     return { checked: false, qualifies: true };
   }
-  const result = runner({ cwd, script, title: pr.title, base: mergeBase, head });
+  const result = runner({ cwd, script, title: pr.title, body: pr.body ?? '', base: mergeBase, head, sdlcTools });
   await core.summary.addRaw(`## Auto-merge qualification\n\n${result.output}\n`).write();
   if (result.qualifies) {
     core.info(result.output);
@@ -88,13 +99,13 @@ async function checkPullRequest({ github, context, core, cwd = process.cwd(), sc
   return { checked: true, ...result };
 }
 
-function checkQueuePullRequest({ cwd = process.cwd(), script = DEFAULT_SCRIPT, pr, base, head, runner = runAutoMergeCheck }) {
+function checkQueuePullRequest({ cwd = process.cwd(), script = DEFAULT_SCRIPT, pr, base, head, sdlcTools, runner = runAutoMergeCheck }) {
   if (!hasAutoMergeLabel(pr?.labels)) return { checked: false, qualifies: true };
   if (!SHA_PATTERN.test(base ?? '') || !SHA_PATTERN.test(head ?? '')) {
     throw new Error('Invalid queue commits for auto-merge qualification');
   }
   ensureQueueHead(cwd, head);
-  const result = runner({ cwd, script, title: pr.title, base, head });
+  const result = runner({ cwd, script, title: pr.title, body: pr.body ?? '', base, head, sdlcTools });
   if (!result.qualifies) throw new Error(`Auto-merge PR does not qualify:\n${result.output}`);
   return { checked: true, ...result };
 }

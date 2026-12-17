@@ -11,7 +11,55 @@ REPO_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)
 INPUTS_SCRIPT="$SCRIPT_DIR/test-env-inputs.mjs"
 LAUNCH_SCRIPT="$SCRIPT_DIR/resolve-browser-launch.mjs"
 
+SDLC_CHECK_SCRIPT="$REPO_ROOT/.ai/skills/auto-merge/check.mjs"
+
 log() { echo "[squeal-remote-setup] $*" >&2; }
+
+ensure_pinned_sdlc_tools() {
+  if [ ! -f "$SDLC_CHECK_SCRIPT" ]; then
+    return 0
+  fi
+  SDLC_PIN=$(node -e '
+    const fs = require("node:fs");
+    const text = fs.readFileSync(process.argv[1], "utf8");
+    const match = /export const PINNED_SDLC_COMMIT = '\''([a-f0-9]{40})'\''/.exec(text);
+    if (!match) process.exit(1);
+    process.stdout.write(match[1]);
+  ' "$SDLC_CHECK_SCRIPT")
+  SDLC_CACHE="$HOME/.cache/squawk-sdlc-tools"
+  SDLC_TARGET="$SDLC_CACHE/$SDLC_PIN"
+  SDLC_ENTRY="$SDLC_TARGET/plugins/apptension-sdlc/tools/sdlc-tools/src/sdlc_tools/__main__.py"
+  if [ -f "$SDLC_ENTRY" ]; then
+    return 0
+  fi
+  mkdir -p "$SDLC_CACHE"
+  SDLC_TMP_ARCHIVE="$SDLC_CACHE/archive.$$.tgz"
+  SDLC_TMP_DIR="$SDLC_CACHE/tmp.$$"
+  rm -rf "$SDLC_TMP_ARCHIVE" "$SDLC_TMP_DIR"
+  mkdir -p "$SDLC_TMP_DIR"
+  SDLC_URL="https://codeload.github.com/apptension/apptension-sdlc/tar.gz/$SDLC_PIN"
+  log "downloading pinned apptension-sdlc sdlc-tools ($SDLC_PIN)"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fL --retry 3 --connect-timeout 30 --max-time 180 -o "$SDLC_TMP_ARCHIVE" "$SDLC_URL"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -T 30 -t 3 -O "$SDLC_TMP_ARCHIVE" "$SDLC_URL"
+  else
+    log "no curl or wget available to download sdlc-tools"
+    rm -rf "$SDLC_TMP_ARCHIVE" "$SDLC_TMP_DIR"
+    return 1
+  fi
+  tar --strip-components=1 -xzf "$SDLC_TMP_ARCHIVE" -C "$SDLC_TMP_DIR" --wildcards '*/plugins/apptension-sdlc/tools/sdlc-tools/*'
+  rm -f "$SDLC_TMP_ARCHIVE"
+  if [ ! -f "$SDLC_TMP_DIR/plugins/apptension-sdlc/tools/sdlc-tools/src/sdlc_tools/__main__.py" ]; then
+    log "downloaded apptension-sdlc archive lacks sdlc-tools"
+    rm -rf "$SDLC_TMP_DIR"
+    return 1
+  fi
+  rm -rf "$SDLC_TARGET"
+  mv "$SDLC_TMP_DIR" "$SDLC_TARGET"
+}
+
+ensure_pinned_sdlc_tools
 
 INPUTS=$(node "$INPUTS_SCRIPT" describe "$REPO_ROOT")
 BROWSER_PIN=$(printf '%s' "$INPUTS" | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).agentBrowserVersion)')
