@@ -10,7 +10,6 @@ const ProjectsSection = lazy(() => import('./projects-section').then((m) => ({ d
 const PromptTemplatesSection = lazy(() => import('./prompt-templates-section').then((m) => ({ default: m.PromptTemplatesSection })))
 const ResourcesSection = lazy(() => import('./resources-section').then((m) => ({ default: m.ResourcesSection })))
 const SessionContextSection = lazy(() => import('./session-context-section').then((m) => ({ default: m.SessionContextSection })))
-const SidebarSection = lazy(() => import('./sidebar-section').then((m) => ({ default: m.SidebarSection })))
 const WorktreesSection = lazy(() => import('./worktrees-section').then((m) => ({ default: m.WorktreesSection })))
 
 const PreferencesSection = lazy(() => import('./preferences-section').then((m) => ({ default: m.PreferencesSection })))
@@ -29,7 +28,6 @@ const PreferencesSection = lazy(() => import('./preferences-section').then((m) =
  */
 
 export type SettingsSectionId =
-  | 'sidebar'
   | 'appearance'
   | 'agents'
   | 'agent-defaults'
@@ -56,14 +54,6 @@ export interface SettingsSection {
 }
 
 export const SETTINGS_SECTIONS: SettingsSection[] = [
-  {
-    id: 'sidebar',
-    title: 'Sidebar',
-    description: 'Overall and per-section task limits for this project.',
-    icon: GaugeIcon,
-    component: SidebarSection,
-    scope: 'project',
-  },
   // ---- project scope (`/p/<projectId>/settings/…`) — settings that describe THIS repo -------
   {
     id: 'agent-defaults',

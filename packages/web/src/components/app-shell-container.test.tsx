@@ -408,8 +408,8 @@ describe('sidebar wiring', () => {
   })
 
   it('keeps the origin filter beside the current project tasks', async () => {
-    const active = run({ id: 'active-session', titleSummary: 'Current session' })
-    const archived = { ...run({ id: 'archived-session', titleSummary: 'Nightly sweep', status: RUN_STATUS.done }), automationId: 'auto-1', cockpitFilters: ['automations'] }
+    const active = run({ id: 'active-session', titleSummary: 'Current session', pinned: true })
+    const archived = { ...run({ id: 'archived-session', titleSummary: 'Nightly sweep', status: RUN_STATUS.done, pinned: true }), automationId: 'auto-1', cockpitFilters: ['automations'] }
     serve({
       '/api/v1/health': {
         ...HEALTH,
@@ -443,8 +443,8 @@ describe('sidebar wiring', () => {
   })
 
   it('hides every Automations entry, and lists automation tasks in Active, while automations are off (hearsay-tools/squawk#1401)', async () => {
-    const active = run({ id: 'active-session', titleSummary: 'Current session' })
-    const scheduled = { ...run({ id: 'scheduled-session', titleSummary: 'Nightly sweep', status: RUN_STATUS.done }), automationId: 'auto-1' }
+    const active = run({ id: 'active-session', titleSummary: 'Current session', pinned: true })
+    const scheduled = { ...run({ id: 'scheduled-session', titleSummary: 'Nightly sweep', status: RUN_STATUS.done, pinned: true }), automationId: 'auto-1' }
     serve({
       '/api/v1/health': { ...HEALTH, bootProject: 'cezar' },
       '/api/v1/projects': { projects: [PROJECT], bootProject: 'cezar', projectsDir: '/projects' },
@@ -463,7 +463,7 @@ describe('sidebar wiring', () => {
     { held: '/api/v1/health', route: '/p/cezar/new', below: '[data-run-id="boot-task"]', issue: 'hearsay-tools/squawk#5177' },
     { held: '/api/v1/projects', route: '/p/cezar/settings/agent-defaults', below: '[data-slot="settings-nav"]', issue: 'hearsay-tools/squawk#5211' },
   ])('holds the list below the views until $held answers last ($issue)', async ({ held, route, below }) => {
-    const boot = run({ id: 'boot-task', titleSummary: 'Boot task' })
+    const boot = run({ id: 'boot-task', titleSummary: 'Boot task', pinned: true })
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
     let release!: () => void
     const answer = new Promise<void>(resolve => { release = resolve })
@@ -519,7 +519,7 @@ describe('sidebar wiring', () => {
 
   it('counts only current-project sessions in the task list header', async () => {
     localStorage.setItem('cez-sidebar-collapsed', JSON.stringify({ shop: false }))
-    const bootActive = run({ id: 'boot-active', titleSummary: 'Boot active' })
+    const bootActive = run({ id: 'boot-active', titleSummary: 'Boot active', pinned: true })
     const shopWaiting = run({ id: 'shop-wait', titleSummary: 'Shop waiting', status: RUN_STATUS.waiting })
     serve({
       '/api/v1/health': { ...HEALTH, bootProject: 'cezar', navigation: bundledNavigation(), capabilities: { ...HEALTH.capabilities, automations: true } },
@@ -1179,7 +1179,7 @@ it('shows the project and global Settings groups instead of tasks on a project s
   expect(within(group).getByRole('link', { name: 'Agent defaults' }).getAttribute('href')).toBe('/p/shop/settings/agent-defaults')
   // The project group leads with General, the project index.
   expect(within(group).getByRole('link', { name: 'General' }).getAttribute('href')).toBe('/p/shop/settings')
-  expect([...group.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['General', 'Sidebar', 'Agent defaults', 'Agent config', 'Session context', 'Worktrees', 'Prompt templates'])
+  expect([...group.querySelectorAll('a')].map((a) => a.textContent)).toEqual(['General', 'Agent defaults', 'Agent config', 'Session context', 'Worktrees', 'Prompt templates'])
   await expectGlobalSettingsGroup('/p/shop/settings/agent-defaults')
   // A project page keeps "This project" first (hearsay-tools/squawk#4934).
   const order = [...document.querySelectorAll('[data-slot="settings-nav"]')].map((nav) => nav.getAttribute('data-scope'))
