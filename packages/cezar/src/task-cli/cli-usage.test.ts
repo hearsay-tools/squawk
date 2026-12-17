@@ -32,7 +32,7 @@ describe('cez task', () => {
       const argv = position === 'before' ? [...globals, ...command] : [...command, ...globals];
       const fetchSpy = vi.spyOn(globalThis, 'fetch');
       try {
-        expect(await runTaskCommand(argv, flag === 'url' ? { CEZ_URL: 'http://127.0.0.1:1' } : {}, {
+        expect(await runTaskCommand(argv, flag === 'url' ? { HSQ_URL: 'http://127.0.0.1:1' } : {}, {
           ...io(),
           discover: async (options) => {
             expect(options).toEqual({
@@ -203,7 +203,7 @@ describe('cez task', () => {
     });
 
     it('never prints delegation credentials', async () => {
-      const env = { CEZ_DELEGATION_TOKEN: 'secret-token-value', CEZ_DELEGATION_URL: 'http://127.0.0.1:9/api/v1/delegation' };
+      const env = { HSQ_DELEGATION_TOKEN: 'secret-token-value', HSQ_DELEGATION_URL: 'http://127.0.0.1:9/api/v1/delegation' };
       await runTaskCommand(['start', 'x'], env, io());
       await runTaskCommand(['status', 'bogus'], env, io());
       expect(ctx.out.join('\n')).not.toContain('secret-token-value');

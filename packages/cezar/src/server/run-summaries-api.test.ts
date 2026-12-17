@@ -28,7 +28,7 @@ await registerBundledRunners();
 sealRunners();
 
 describe('run summaries API', () => {
-  const savedHome = process.env.CEZ_HOME;
+  const savedHome = process.env.HSQ_HOME;
   let home: string;
   let repoRoot: string;
   let store: RunStore;
@@ -181,18 +181,18 @@ describe('run summaries API', () => {
         expect(res.status).toBe(200);
         return archivedRunsResponseSchema.parse(await res.json()).runs.map((row) => row.id);
       };
-      const saved = process.env.CEZ_AUTOMATIONS;
+      const saved = process.env.HSQ_AUTOMATIONS;
       try {
-        process.env.CEZ_AUTOMATIONS = '1';
+        process.env.HSQ_AUTOMATIONS = '1';
         expect(await search('dependency')).toEqual(['nightly']);
         expect(await search('bump nightly')).toEqual(['nightly']);
         expect(await search('dependency missing')).toEqual([]);
-        process.env.CEZ_AUTOMATIONS = '0';
+        process.env.HSQ_AUTOMATIONS = '0';
         expect(await search('dependency')).toEqual([]);
         expect(await search('auto-7f3')).toEqual(['nightly']);
       } finally {
-        if (saved === undefined) delete process.env.CEZ_AUTOMATIONS;
-        else process.env.CEZ_AUTOMATIONS = saved;
+        if (saved === undefined) delete process.env.HSQ_AUTOMATIONS;
+        else process.env.HSQ_AUTOMATIONS = saved;
       }
     });
   });

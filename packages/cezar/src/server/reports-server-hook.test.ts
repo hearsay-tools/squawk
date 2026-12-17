@@ -166,9 +166,9 @@ describe('bundled reports feature present vs absent', () => {
     emptyFeatures = mkdtempSync(join(root, 'empty-features-'));
     repoRoot = join(root, 'repo');
     mkdirSync(projectPaths(repoRoot).write, { recursive: true });
-    vi.stubEnv('CEZ_DRY_RUN', '1');
+    vi.stubEnv('HSQ_DRY_RUN', '1');
     vi.stubEnv('HSQ_REMOTE', '');
-    vi.stubEnv('CEZ_REMOTE', '');
+    vi.stubEnv('HSQ_REMOTE', '');
   });
 
   afterEach(() => {

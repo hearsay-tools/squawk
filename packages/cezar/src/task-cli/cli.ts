@@ -1,5 +1,5 @@
 import { commandText } from '../home/command.ts';
-import { hasNonEmptyProductEnv, inTaskContext, productEnv, productEnvValues } from '../core/product-env.ts';
+import { hasNonEmptyProductEnv, inTaskContext, productEnv } from '../core/product-env.ts';
 import { open as openFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -62,7 +62,7 @@ export interface TaskIo {
 type FlagSpec = { type: 'string' | 'boolean'; multiple?: boolean; help: string };
 
 const COMMON: Record<string, FlagSpec> = {
-  url: { type: 'string', help: '<origin>          Cockpit to use instead of discovery (also CEZ_URL).' },
+  url: { type: 'string', help: '<origin>          Cockpit to use instead of discovery (also HSQ_URL).' },
   repo: { type: 'string', help: '<dir>            Checkout whose cockpit to find (default: cwd).' },
   help: { type: 'boolean', help: '                 Show help; needs no cockpit.' },
 };
@@ -790,10 +790,10 @@ function hasTaskSessionEnv(env: NodeJS.ProcessEnv): boolean {
 }
 
 function createRedactingPrinter(env: NodeJS.ProcessEnv, stdout: (line: string) => void): Printer {
-  const tokens = productEnvValues('DELEGATION_TOKEN', env);
+  const token = productEnv('DELEGATION_TOKEN', env);
   return (value) => {
     let line = JSON.stringify(value);
-    for (const token of tokens) line = line.replaceAll(token, '[REDACTED]');
+    if (token) line = line.replaceAll(token, '[REDACTED]');
     stdout(line);
   };
 }

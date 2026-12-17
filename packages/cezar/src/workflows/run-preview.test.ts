@@ -217,7 +217,7 @@ describe('preview registration (open-mercato/cezar#781)', { timeout: 30_000 }, (
   it.each([['0'], ['false'], ['']])('answers preview_disabled and starts no host when the served HSQ_PREVIEW is %j', async (value) => {
     await closePreviewRuntime();
     const create = vi.fn();
-    startPreviewRuntime({ home: testHome(), env: { HSQ_PREVIEW: value, CEZ_PREVIEW: '1' }, cockpitPort: () => 4321 }, create);
+    startPreviewRuntime({ home: testHome(), env: { HSQ_PREVIEW: value }, cockpitPort: () => 4321 }, create);
     const provision = vi.spyOn(CiToolController.prototype, 'provision');
     const record = manager!.startRun(QUICK_TASK_WORKFLOW, { task: 'build the members page' });
     const register = await callbackAt(provision, 0);

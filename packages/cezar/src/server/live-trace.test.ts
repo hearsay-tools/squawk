@@ -27,7 +27,7 @@ describe('createLiveTrace', () => {
 
   it('refuses a relative path with one warning', () => {
     const warnings: string[] = [];
-    expect(createLiveTrace({ CEZ_LIVE_TRACE: 'trace.ndjson' }, message => warnings.push(message))).toBeUndefined();
+    expect(createLiveTrace({ HSQ_LIVE_TRACE: 'trace.ndjson' }, message => warnings.push(message))).toBeUndefined();
     expect(warnings).toEqual([expect.stringContaining('must be an absolute file path')]);
   });
 

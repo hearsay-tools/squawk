@@ -36,8 +36,8 @@ export interface TestCockpitOptions {
 }
 
 export async function startTestCockpit(createManager: RunManagerFactory = createFakeRunManager, options: TestCockpitOptions = {}): Promise<TestCockpit> {
-  const savedDryRun = process.env.CEZ_DRY_RUN;
-  process.env.CEZ_DRY_RUN = '1';
+  const savedDryRun = process.env.HSQ_DRY_RUN;
+  process.env.HSQ_DRY_RUN = '1';
   const repoRoot = mkdtempSync(join(tmpdir(), 'cez-task-cli-'));
   const store = RunStore.open(join(repoRoot, '.ai/cezar'));
   const manager = createManager(store, repoRoot, { createRunner, home: testHome(), semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 } }) });
@@ -57,8 +57,8 @@ export async function startTestCockpit(createManager: RunManagerFactory = create
       manager.dispose();
       store.close();
       rmSync(repoRoot, { recursive: true, force: true });
-      if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-      else process.env.CEZ_DRY_RUN = savedDryRun;
+      if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+      else process.env.HSQ_DRY_RUN = savedDryRun;
     },
   };
 }

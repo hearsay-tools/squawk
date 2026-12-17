@@ -159,7 +159,7 @@ export class WorktreeAutosave {
   }
 
   /** Autosave-commit the worktree every 90 s while the run lives (spec 006).
-   *  Opt-in via CEZ_AUTOSAVE=1 (open-mercato/cezar#471) — see periodicAutosaveEnabled. */
+   *  Opt-in via HSQ_AUTOSAVE=1 (open-mercato/cezar#471) — see periodicAutosaveEnabled. */
   armAutosave(runId: string, state: ActiveRun): void {
     if (!periodicAutosaveEnabled()) return;
     if (state.liveSession.cwd === this.context.repoRoot || state.autosave.autosaveTimer || state.liveSession.sharesDirectory) return;

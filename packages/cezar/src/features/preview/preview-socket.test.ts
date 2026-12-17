@@ -41,8 +41,8 @@ const sockets: PreviewSocket[] = [];
 let worktree: string;
 
 beforeEach(() => {
-  vi.stubEnv('CEZ_PREVIEW', '1');
-  vi.stubEnv('CEZ_REMOTE', '');
+  vi.stubEnv('HSQ_PREVIEW', '1');
+  vi.stubEnv('HSQ_REMOTE', '');
   worktree = mkdtempSync(join(tmpdir(), 'cez-preview-ws-'));
 });
 
@@ -114,7 +114,7 @@ describe('the preview WebSocket', () => {
   it('follows the served bit: a later process env change neither closes nor opens the path', async () => {
     const { url } = await boot({ host: fakeHost().host });
     vi.stubEnv('HSQ_PREVIEW', '0');
-    vi.stubEnv('CEZ_PREVIEW', '');
+    vi.stubEnv('HSQ_PREVIEW', '');
     const { status, ws } = await connect(url(SCOPED));
     expect(status).toBe('open');
     ws.close();

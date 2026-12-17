@@ -58,34 +58,34 @@ describe('session provisioning', () => {
   it('delegation emits matching controller authority aliases', async () => {
     const session = (await provision(f.parent.id))!;
     for (const suffix of ['DELEGATION_URL', 'DELEGATION_TOKEN']) {
-      expect(session.env[`CEZ_${suffix}`]).toBeDefined();
-      expect(session.env[`HSQ_${suffix}`]).toBe(session.env[`CEZ_${suffix}`]);
+      expect(session.env[`HSQ_${suffix}`]).toBeDefined();
+      expect(session.env[`HSQ_${suffix}`]).toBe(session.env[`HSQ_${suffix}`]);
     }
-    expect(f.credentials.authenticate(session.env.CEZ_DELEGATION_TOKEN!)).toBeDefined();
-    session.revoke(); expect(f.credentials.authenticate(session.env.CEZ_DELEGATION_TOKEN!)).toBeUndefined();
+    expect(f.credentials.authenticate(session.env.HSQ_DELEGATION_TOKEN!)).toBeDefined();
+    session.revoke(); expect(f.credentials.authenticate(session.env.HSQ_DELEGATION_TOKEN!)).toBeUndefined();
   });
   it('rotates session identity, revokes on teardown, and never includes a token in instructions/events', async () => {
-    const first = (await provision())!; const old = f.credentials.authenticate(first.env.CEZ_DELEGATION_TOKEN!)!;
-    expect(first.instructions).toContain('worker spawn'); expect(first.instructions).toContain('--effort'); expect(first.instructions).toContain('wait --request'); expect(first.instructions).not.toContain(first.env.CEZ_DELEGATION_TOKEN!);
+    const first = (await provision())!; const old = f.credentials.authenticate(first.env.HSQ_DELEGATION_TOKEN!)!;
+    expect(first.instructions).toContain('worker spawn'); expect(first.instructions).toContain('--effort'); expect(first.instructions).toContain('wait --request'); expect(first.instructions).not.toContain(first.env.HSQ_DELEGATION_TOKEN!);
     expect(first.instructions).toContain('Destroy also accepts a running worker: it requests stop, waits up to 30 seconds for termination, stops the worker scope, then removes the worktree and branch.');
     const second = (await provision())!;
-    expect(f.credentials.authenticate(first.env.CEZ_DELEGATION_TOKEN!)).toBeUndefined();
-    expect(f.credentials.authenticate(second.env.CEZ_DELEGATION_TOKEN!)).toMatchObject({ runId: f.parent.id });
+    expect(f.credentials.authenticate(first.env.HSQ_DELEGATION_TOKEN!)).toBeUndefined();
+    expect(f.credentials.authenticate(second.env.HSQ_DELEGATION_TOKEN!)).toMatchObject({ runId: f.parent.id });
     // Finishing the previous wrapper must not revoke the newer session.
-    first.revoke(); expect(f.credentials.authenticate(second.env.CEZ_DELEGATION_TOKEN!)).toBeDefined();
-    f.store.eventLog.appendEvent(f.parent.id, { type: 'text', text: `echo ${second.env.CEZ_DELEGATION_TOKEN}` });
-    expect(JSON.stringify(f.store.eventLog.readEvents(f.parent.id))).not.toContain(second.env.CEZ_DELEGATION_TOKEN!);
-    vi.stubEnv('CEZ_REDACT_SECRETS', '0');
-    f.store.eventLog.appendEvent(f.parent.id, { type: 'text', text: `echo ${second.env.CEZ_DELEGATION_TOKEN}` });
-    expect(JSON.stringify(f.store.eventLog.readEvents(f.parent.id))).not.toContain(second.env.CEZ_DELEGATION_TOKEN!);
-    second.revoke(); expect(f.credentials.authenticate(second.env.CEZ_DELEGATION_TOKEN!)).toBeUndefined();
+    first.revoke(); expect(f.credentials.authenticate(second.env.HSQ_DELEGATION_TOKEN!)).toBeDefined();
+    f.store.eventLog.appendEvent(f.parent.id, { type: 'text', text: `echo ${second.env.HSQ_DELEGATION_TOKEN}` });
+    expect(JSON.stringify(f.store.eventLog.readEvents(f.parent.id))).not.toContain(second.env.HSQ_DELEGATION_TOKEN!);
+    vi.stubEnv('HSQ_REDACT_SECRETS', '0');
+    f.store.eventLog.appendEvent(f.parent.id, { type: 'text', text: `echo ${second.env.HSQ_DELEGATION_TOKEN}` });
+    expect(JSON.stringify(f.store.eventLog.readEvents(f.parent.id))).not.toContain(second.env.HSQ_DELEGATION_TOKEN!);
+    second.revoke(); expect(f.credentials.authenticate(second.env.HSQ_DELEGATION_TOKEN!)).toBeUndefined();
     expect(old.runId).toBe(f.parent.id);
   });
   it.each(BUILT_IN_RUNNER_IDS.flatMap(backend => ['0', '1'].map(full => ({ backend, full }))))('passes only session-specific env to $backend with full-env=$full', async ({ backend, full }) => {
     const session = (await provision())!;
-    const env = buildChildEnv({ backend, source: { CEZ_HOME: '/live/home', CEZ_ENV_PASSTHROUGH: 'CEZ_HOME', CEZ_AGENT_ENV_FULL: full, CEZ_DELEGATION_TOKEN: 'parent-token', CEZ_DELEGATION_URL: 'http://evil' }, extraEnv: session.env });
-    expect(env.CEZ_HOME).toBeUndefined();
-    expect(env.CEZ_DELEGATION_TOKEN).toBe(session.env.CEZ_DELEGATION_TOKEN); expect(env.CEZ_DELEGATION_URL).toBe('http://127.0.0.1:12345/api/v1/delegation');
+    const env = buildChildEnv({ backend, source: { HSQ_HOME: '/live/home', HSQ_ENV_PASSTHROUGH: 'HSQ_HOME', HSQ_AGENT_ENV_FULL: full, HSQ_DELEGATION_TOKEN: 'parent-token', HSQ_DELEGATION_URL: 'http://evil' }, extraEnv: session.env });
+    expect(env.HSQ_HOME).toBeUndefined();
+    expect(env.HSQ_DELEGATION_TOKEN).toBe(session.env.HSQ_DELEGATION_TOKEN); expect(env.HSQ_DELEGATION_URL).toBe('http://127.0.0.1:12345/api/v1/delegation');
   });
   it('teaches runner selection and live message delivery in the parent instructions', async () => {
     const { instructions } = (await provision())!;
@@ -193,7 +193,7 @@ describe('session provisioning', () => {
     expect(root.instructions).toContain('A worker may start one shared-workspace worker of its own at a time.');
     expect(root.instructions).toContain('Workers cannot message peers.');
     setRunStatus(f.store, workerId, RUN_STATUS.running);
-    await expect(f.service.spawn(f.credentials.authenticate(worker.env.CEZ_DELEGATION_TOKEN!)!, { task: 'no', workspace: 'isolated', baseline: 'HEAD', requestId: randomUUID() }))
+    await expect(f.service.spawn(f.credentials.authenticate(worker.env.HSQ_DELEGATION_TOKEN!)!, { task: 'no', workspace: 'isolated', baseline: 'HEAD', requestId: randomUUID() }))
       .rejects.toMatchObject({ code: 'denied_scope', message: expect.stringContaining('Allowed: --workspace shared') });
     // A worker another worker started: its parent is that worker, and its questions notify that worker too.
     const direct = f.store.getRun(workerId)!.delegation!;
@@ -230,7 +230,7 @@ describe('session provisioning', () => {
   });
   it('always starts the listener; one failed listener leaves ordinary execution unprovisioned and logs once without secrets', async () => {
     const listen = vi.spyOn(transport, 'startSessionTransport'); const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.stubEnv('CEZ_DELEGATION', '0'); const on = await CoreSessionController.start(); expect(listen).toHaveBeenCalledTimes(1); expect(on.url).toBeDefined(); await on.close();
+    vi.stubEnv('HSQ_DELEGATION', '0'); const on = await CoreSessionController.start(); expect(listen).toHaveBeenCalledTimes(1); expect(on.url).toBeDefined(); await on.close();
     listen.mockRejectedValue(Error('unavailable'));
     const broken = await CoreSessionController.start();
     broken.attachProject({ home: testHome(), id: 'project', root: f.root, dataDir: projectPaths(f.root).write, store: f.store, manager: f.manager as unknown as SessionRunManager });
@@ -243,14 +243,14 @@ describe('session provisioning', () => {
     it('a record with no saved choice gets workers and messaging', async () => {
       const legacy = root({});
       const session = (await provision(legacy.id))!;
-      expect(session.env.CEZ_DELEGATION_TOKEN).toBeTypeOf('string');
+      expect(session.env.HSQ_DELEGATION_TOKEN).toBeTypeOf('string');
       expect(session.instructions).toContain(' spawn --baseline parent-head');
       expect(session.instructions).not.toContain('off for this task');
       expect(f.store.getRun(legacy.id)?.delegation).toMatchObject({ role: 'root' });
     });
     it('workers off keeps messaging and teaches no spawn', async () => {
       const session = (await provision(root({ allowWorkers: false, allowMessaging: true }).id))!;
-      expect(session.env.CEZ_DELEGATION_TOKEN).toBeTypeOf('string');
+      expect(session.env.HSQ_DELEGATION_TOKEN).toBeTypeOf('string');
       expect(session.instructions).toContain(`Squawk workers are off for this task. A human can turn them on in the task menu.`);
       expect(session.instructions).not.toContain(' spawn --baseline parent-head');
       expect(session.instructions).not.toContain('You still manage the workers you own');
@@ -266,8 +266,8 @@ describe('session provisioning', () => {
       const run = root({ allowWorkers: false, allowMessaging: false });
       const session = (await provision(run.id))!;
       // The endpoint without a token: discovery refuses rather than reach the cockpit.
-      expect(session).toMatchObject({ restrictCrossSessionMessaging: true, env: { CEZ_DELEGATION_URL: 'http://127.0.0.1:12345/api/v1/delegation' } });
-      expect(session.env).not.toHaveProperty('CEZ_DELEGATION_TOKEN');
+      expect(session).toMatchObject({ restrictCrossSessionMessaging: true, env: { HSQ_DELEGATION_URL: 'http://127.0.0.1:12345/api/v1/delegation' } });
+      expect(session.env).not.toHaveProperty('HSQ_DELEGATION_TOKEN');
       expect(session.instructions).toContain('Squawk workers are off for this task');
       expect(session.instructions).toContain('Task messaging is off for this task');
       expect(session.instructions).toContain('they reach you at your next session');
@@ -280,7 +280,7 @@ describe('session provisioning', () => {
       await f.service.send(f.caller, { id: randomUUID(), recipientRunId: lone.id, kind: 'request', text: 'Check this', timeoutSeconds: 600 });
       f.store.updateRun(lone.id, { allowWorkers: false, allowMessaging: false });
       const session = (await provision(lone.id))!;
-      expect(session.env.CEZ_DELEGATION_TOKEN).toBeTypeOf('string');
+      expect(session.env.HSQ_DELEGATION_TOKEN).toBeTypeOf('string');
       expect(session.instructions).toContain('message reply');
       expect(session.instructions).toContain('Task messaging is off for this task');
     });
@@ -288,7 +288,7 @@ describe('session provisioning', () => {
       await f.service.spawn(f.caller, { task: 'worker', baseline: 'HEAD', requestId: randomUUID() });
       f.store.updateRun(f.parent.id, { allowWorkers: false, allowMessaging: false });
       const session = (await provision())!;
-      expect(session.env.CEZ_DELEGATION_TOKEN).toBeTypeOf('string');
+      expect(session.env.HSQ_DELEGATION_TOKEN).toBeTypeOf('string');
       expect(session.instructions).toContain('You still manage the workers you own');
       expect(session.instructions).toContain('Message, steer and diff apply to workers you started yourself; a worker that one of your workers started is reached through that worker.');
       expect(session.instructions).toContain(`Squawk workers are off for this task.`);

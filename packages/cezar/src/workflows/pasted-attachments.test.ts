@@ -143,12 +143,12 @@ describe('attachment media types, extensions and blocks (#950)', () => {
 });
 
 /**
- * End-to-end through the real engine with CEZ_DRY_RUN=1 (#357): a pasted
+ * End-to-end through the real engine with HSQ_DRY_RUN=1 (#357): a pasted
  * screenshot must land as a real file under `.ai/cezar/runs/<id>-images/`
  * (named `pasted-<n>.<ext>`, never `screenshot-<n>.<ext>` — that prefix stays
  * reserved for the agent's own tool screenshots) and its absolute path must
  * reach the agent in the prompt/message text — verified via the mock's
- * CEZ_MOCK_STDIN_FILE hook, which captures the untruncated inbound text.
+ * HSQ_MOCK_STDIN_FILE hook, which captures the untruncated inbound text.
  */
 describe('pasted screenshots materialize to disk and reach the agent as file paths', () => {
   const fx = usePastedAttachmentsFixture();

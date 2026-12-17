@@ -4,7 +4,7 @@ import { makeRunRecord } from '@open-mercato/cezar-contract/test-factories.testk
 import { runMessageCommand } from './cli.ts';
 import { runWorkerCommand } from '../workers/cli.ts';
 
-const env = { CEZ_DELEGATION_URL: 'http://127.0.0.1:12345/api/v1/delegation', CEZ_DELEGATION_TOKEN: 'a'.repeat(43) };
+const env = { HSQ_DELEGATION_URL: 'http://127.0.0.1:12345/api/v1/delegation', HSQ_DELEGATION_TOKEN: 'a'.repeat(43) };
 describe('message CLI transport effects', () => {
   let output: ReturnType<typeof vi.spyOn>;
   beforeEach(() => { output = vi.spyOn(console, 'log').mockImplementation(() => {}); });

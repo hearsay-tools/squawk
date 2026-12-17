@@ -39,7 +39,7 @@ describe('GET /runs/:id/result (E2 S3)', { timeout: 30_000 }, () => {
   let store: RunStore;
   let manager: ReturnType<typeof claimsManager>;
   let app: Hono;
-  const savedHome = process.env.CEZ_HOME;
+  const savedHome = process.env.HSQ_HOME;
 
   beforeEach(async () => {
     ({ repoRoot, cezHome } = await worktreesRepo());

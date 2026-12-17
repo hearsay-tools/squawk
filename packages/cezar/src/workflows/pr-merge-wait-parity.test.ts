@@ -91,10 +91,10 @@ describe('native PR merge wait parity', { timeout: 35_000 }, () => {
   for (const mode of ['fresh', 'continued', 'recovered'] as const) for (const runner of parityRunners('pr-merge-wait', mode === 'fresh' ? 'R97' : mode === 'continued' ? 'R98' : 'R99')) {
     const cell = mode === 'fresh' ? 'R97' : mode === 'continued' ? 'R98' : 'R99';
     it(`${runner} ${cell} delivers one committed merge observation in ${mode} mode`, async () => {
-      process.env.CEZ_DRY_RUN = '0';
+      process.env.HSQ_DRY_RUN = '0';
       process.env[HARNESS_ADAPTERS[runner]!.binEnv] = HARNESS_ADAPTERS[runner]!.mockBin;
-      process.env.CEZ_MOCK_ARGS_FILE = join(root, 'args');
-      process.env.CEZ_MOCK_STDIN_FILE = join(root, 'stdin');
+      process.env.HSQ_MOCK_ARGS_FILE = join(root, 'args');
+      process.env.HSQ_MOCK_STDIN_FILE = join(root, 'stdin');
       const gate = join(root, 'pr'), log = join(root, 'gh-queries.ndjson');
       resources.github = new GithubCiClient({ command: { file: process.execPath,
         args: [fileURLToPath(new URL('./ci-merge-gh.testkit.mjs', import.meta.url)), gate, log] } });

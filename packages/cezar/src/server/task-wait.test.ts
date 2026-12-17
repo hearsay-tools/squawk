@@ -602,7 +602,7 @@ describe('holdTaskWait (unit)', () => {
 });
 
 describe('POST /api/v1/p/:projectId/runs/wait (HTTP route)', () => {
-  const savedHome = process.env.CEZ_HOME;
+  const savedHome = process.env.HSQ_HOME;
   let homeDir: string;
   let repoRoot: string;
   let store: RunStore;

@@ -75,7 +75,7 @@ export interface ProjectWarmCandidate extends ProjectContextSource {
   lastOpenedAt?: string;
 }
 
-/** The background warm-up (#667) is on unless `CEZ_PROJECT_WARMUP` is exactly `0`. */
+/** The background warm-up (#667) is on unless `HSQ_PROJECT_WARMUP` is exactly `0`. */
 export function projectWarmupEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return productEnv('PROJECT_WARMUP', env) !== '0';
 }

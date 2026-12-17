@@ -22,7 +22,7 @@ describe('POST /runs/:id/remove-worktree result capture (E2 S2)', { timeout: 30_
   let cezHome: string;
   let store: RunStore;
   let app: Hono;
-  const savedHome = process.env.CEZ_HOME;
+  const savedHome = process.env.HSQ_HOME;
 
   beforeEach(async () => {
     ({ repoRoot, cezHome } = await worktreesRepo());

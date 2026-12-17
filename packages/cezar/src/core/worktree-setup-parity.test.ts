@@ -32,7 +32,7 @@ describe('harness parity — worktree setup note (#917)', () => {
       const stdinFile = join(wire, 'stdin.ndjson');
       const obs = await driveRun(backend, 'baseline', (record) => record?.status === 'waiting', 30_000, undefined, {
         worktree: true,
-        env: { CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile },
+        env: { HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile },
         beforeStart: ({ repoRoot }) => {
           mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
           writeFileSync(join(repoRoot, '.ai/cezar', 'config.json'), JSON.stringify({ worktreeSetup: { commands: ['echo r58-setup'] } }));

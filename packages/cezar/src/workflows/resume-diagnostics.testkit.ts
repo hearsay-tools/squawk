@@ -19,10 +19,10 @@ export { RESUME_DIAGNOSTICS_GROUPS } from './resume-diagnostics-rows.testkit.ts'
 // saved message over the restart explanation, must fail on every native input wire.
 function native(runner: string) {
   const adapter = HARNESS_ADAPTERS[runner]!;
-  vi.stubEnv('CEZ_DRY_RUN', '0');
+  vi.stubEnv('HSQ_DRY_RUN', '0');
   vi.stubEnv(adapter.binEnv, adapter.mockBin);
-  vi.stubEnv('CEZ_MOCK_ARGS_FILE', join(root, 'args'));
-  vi.stubEnv('CEZ_MOCK_STDIN_FILE', join(root, 'stdin'));
+  vi.stubEnv('HSQ_MOCK_ARGS_FILE', join(root, 'args'));
+  vi.stubEnv('HSQ_MOCK_STDIN_FILE', join(root, 'stdin'));
   return () => ciNativeMessages(runner, root).map(text => {
     // In-thread runners prepend their system instructions to the native input.
     const separator = '\n\n---\n\n';
@@ -105,7 +105,7 @@ const RESUME_DIAGNOSTICS_CELLS: ResumeDiagnosticsCells = {
   R91: (runner) => async () => {
       const messages = native(runner);
       const id = await start(runner, 'cezar-done');
-      const text = `The Squawk process restarted while you were working on this task. Read the handoff file (CEZ_HANDOFF_FILE) to recover context, then continue the task from where you left off.`;
+      const text = `The Squawk process restarted while you were working on this task. Read the handoff file to recover context, then continue the task from where you left off.`;
       const before = messages().length;
       expect(manager.continueRun(id, { text })).toEqual({ ok: true });
       await until(() => messages().length > before);

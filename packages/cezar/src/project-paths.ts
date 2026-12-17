@@ -142,7 +142,7 @@ export function fallbackProjectWriteError(path: string): string | undefined {
  * Where a project migration moved `path`, a path under `<root>/.ai/cezar/`: the first component
  * that is gone from the old directory and present under `.ai/squawk/` marks the move. Undefined
  * when nothing moved it. A CLI write to a path it was handed before the migration (a task's
- * `CEZ_ARTIFACTS_DIR`) checks this first, so it never recreates a moved directory.
+ * `HSQ_ARTIFACTS_DIR`) checks this first, so it never recreates a moved directory.
  */
 export function movedProjectPath(path: string): string | undefined {
   const parts = resolve(path).split(/[\\/]/);

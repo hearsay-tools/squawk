@@ -23,17 +23,17 @@ it.each([
   [{ HSQ_PREVIEW: '0', CEZ_PREVIEW: '1' }, false],
   [{ HSQ_PREVIEW: ' 1' }, false],
   [{ CEZ_PREVIEW: '1' }, true],
-  [{ CEZ_PREVIEW: '0' }, false],
-  [{ CEZ_PREVIEW: 'true' }, false],
+  [{ CEZ_PREVIEW: '0' }, true],
+  [{ CEZ_PREVIEW: 'true' }, true],
   [{}, true],
 ])('capabilities and native tools share preview precedence: %j', (env, expected) => {
   expect(resolveCapabilities(env).preview).toBe(expected);
   expect(previewToolEnabled(env)).toBe(expected);
 });
 
-it('keeps D8 hosted mode pinned while ordinary preferred clears still win', () => {
+it('ignores legacy settings after startup validation', () => {
   const caps = resolveCapabilities({HSQ_REMOTE: '', CEZ_REMOTE: '1', HSQ_HIDE_TOKEN_METRICS: '', CEZ_HIDE_TOKEN_METRICS: '1'});
-  expect(caps).toMatchObject({localHandoff: false, tokenMetrics: true});
+  expect(caps).toMatchObject({localHandoff: true, tokenMetrics: true});
   expect(resolveCapabilities({HSQ_REMOTE: '1', CEZ_REMOTE: '0', HSQ_HIDE_COST: '1'})).toMatchObject({localHandoff: false, costMetrics: false, tokenUsageMetrics: true});
 });
 
@@ -47,7 +47,7 @@ it('keeps automations opt-out and archive opt-in distinct with the same env prec
 it('reads the preferred native model lock for both auth and model policy', () => {
   const root = mkdtempSync(join(tmpdir(), 'env-policy-')); roots.push(root);
   const home = Home.sandbox(root);
-  for (const env of [{HSQ_AGENT_MODELS_LOCKED: '1', CEZ_AGENT_MODELS_LOCKED: '0'}, {CEZ_AGENT_MODELS_LOCKED: '1'}]) {
+  for (const env of [{HSQ_AGENT_MODELS_LOCKED: '1', CEZ_AGENT_MODELS_LOCKED: '0'}, {HSQ_AGENT_MODELS_LOCKED: '1'}]) {
     expect(agentModelsLocked(undefined, env, home)).toBe(true);
     expect(providerAuthChecksDisabled(env)).toBe(true);
   }

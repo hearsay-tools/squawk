@@ -364,7 +364,7 @@ describe('durable conversations', () => {
   });
 
   it('redacts recognizable secrets before the ledger, queue, receipts, inspection, disk and event projections', async () => {
-    vi.stubEnv('CEZ_REDACT_SECRETS', '1');
+    vi.stubEnv('HSQ_REDACT_SECRETS', '1');
     const w = await worker(); const token = 'ghp_' + 'syntheticTokenForRedaction'.repeat(2);
     // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
     const request = { id: randomUUID(), recipientRunId: w.id, kind: 'request' as const, text: `Inspect ${token}`, timeoutSeconds: 600 };

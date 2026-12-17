@@ -109,7 +109,7 @@ describe('core:session-credential launch part', () => {
     const result = coreSessionCredentialLaunchPart.contribute(context);
     expect(result).toEqual({
       restrictCrossSessionMessaging: true,
-      env: { HSQ_DELEGATION_URL: LOOPBACK_URL, CEZ_DELEGATION_URL: LOOPBACK_URL },
+      env: { HSQ_DELEGATION_URL: LOOPBACK_URL },
     });
     expect(issueCredential).not.toHaveBeenCalled();
     expect(ensureRootDelegation).not.toHaveBeenCalled();
@@ -127,9 +127,8 @@ describe('core:session-credential launch part', () => {
     expect(ensureRoot).toHaveBeenCalledTimes(1);
     expect(contribution.restrictCrossSessionMessaging).toBe(true);
     expect(contribution.env.HSQ_DELEGATION_URL).toBe(LOOPBACK_URL);
-    expect(contribution.env.CEZ_DELEGATION_URL).toBe(LOOPBACK_URL);
     const token = contribution.env.HSQ_DELEGATION_TOKEN!;
-    expect(contribution.env.CEZ_DELEGATION_TOKEN).toBe(token);
+    expect(contribution.env.CEZ_DELEGATION_TOKEN).toBeUndefined();
     expect(first.secrets).toEqual([token]);
     expect(first.credentials.authenticate(token)).toMatchObject({ projectId: 'project-1', runId: first.run!.id });
     contribution.revoke();

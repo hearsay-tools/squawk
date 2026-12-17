@@ -15,7 +15,7 @@ import { invalidResponse, refuse, request, TaskCliError, type Cockpit, type Http
 /**
  * `cez webhook` (hearsay-tools/cezarion#1576): list the project webhooks the owner exposed to
  * agents, and send one report through one of them. Inside a task it reaches the cockpit through
- * `CEZ_COCKPIT_URL` and `CEZ_PROJECT_ID`, and names the reporting task with `CEZ_TASK_ID`.
+ * `HSQ_COCKPIT_URL` and `HSQ_PROJECT_ID`, and names the reporting task with `HSQ_TASK_ID`.
  */
 
 export interface WebhookIo {
@@ -32,9 +32,9 @@ One JSON object per invocation; exit 0 ok, 1 not delivered, 2 refused or no cock
   list                                     the exposed webhooks: id, name and what each is for
   send <name|id> (--message <text> | --message-file <path>) [--title <text>] [--data '<json object>']
                                            POST one report (Markdown message) to that webhook; the
-                                           report names this task when CEZ_TASK_ID is set
+                                           report names this task when HSQ_TASK_ID is set
 
-Address: CEZ_COCKPIT_URL + CEZ_PROJECT_ID (set inside a task). --url <origin> or --repo <dir> look
+Address: HSQ_COCKPIT_URL + HSQ_PROJECT_ID (set inside a task). --url <origin> or --repo <dir> look
 for a cockpit instead.`);
 
 const NO_COCKPIT = 'no cockpit address — this command works inside a task run by a cockpit';

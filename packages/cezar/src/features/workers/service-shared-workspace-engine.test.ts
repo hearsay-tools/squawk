@@ -54,7 +54,7 @@ async function runSession(workerId: string, act: (cwd: string) => void = () => {
 }
 
 beforeEach(() => {
-  vi.stubEnv('CEZ_DRY_RUN', '1'); vi.stubEnv('CEZ_AUTONAME', '0');
+  vi.stubEnv('HSQ_DRY_RUN', '1'); vi.stubEnv('HSQ_AUTONAME', '0');
   onTestFinished(scopeFixtureProcesses());
   mutationLock.taken = 0; sessions.length = 0; onSession = () => {};
   f = fixture(workerCleanups());

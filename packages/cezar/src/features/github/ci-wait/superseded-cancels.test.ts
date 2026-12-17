@@ -59,7 +59,7 @@ it('reads nothing extra when no row is cancelled or the only cancel is a status 
 });
 
 it('reads nothing extra in a dry run', async () => {
-  const client = new Client(page(cancelled(), passing), ok(extraRuns(replacement)), { ...process.env, CEZ_DRY_RUN: '1' });
+  const client = new Client(page(cancelled(), passing), ok(extraRuns(replacement)), { ...process.env, HSQ_DRY_RUN: '1' });
   expect((await read(client)).checks.map(check => check.bucket)).toEqual(['cancel', 'pass']);
   expect(client.calls).toHaveLength(1);
 });

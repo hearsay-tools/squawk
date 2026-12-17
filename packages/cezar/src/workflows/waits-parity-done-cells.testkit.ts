@@ -30,7 +30,7 @@ export function doneCells(runners: string[], it: typeof registerTest = registerT
       const external = github();
       nativeWire(runner);
       const answers = join(root, 'done-answers');
-      process.env.CEZ_MOCK_CI_RESULT = answers;
+      process.env.HSQ_MOCK_CI_RESULT = answers;
       const p = await parent(HARNESS_ADAPTERS[runner]!.scenarios.baseline!, runner);
       await until(() => store.getRun(p.id)?.status === 'waiting');
       const w = await worker(p.id, undefined, 'fixture');
@@ -154,7 +154,7 @@ export function doneCells(runners: string[], it: typeof registerTest = registerT
     it(`${runner} U6s squawk_done in a workflow step that is not the last completes that step, and the next step runs`, async () => {
       nativeWire(runner);
       const answers = join(root, 'done-answers');
-      process.env.CEZ_MOCK_CI_RESULT = answers;
+      process.env.HSQ_MOCK_CI_RESULT = answers;
       const chain = workflowDefSchema.parse({ name: 'done-chain', source: 'file', steps: [
         { id: 'implement', prompt: '{{task}}' },
         { id: 'review', name: 'Review', prompt: HARNESS_ADAPTERS[runner]!.scenarios.baseline! },
@@ -203,7 +203,7 @@ export function doneCells(runners: string[], it: typeof registerTest = registerT
     it(`${runner} U7d an answer to the question card finishes through squawk_done in its wake turn`, async () => {
       nativeWire(runner);
       const answers = join(root, 'done-answers');
-      process.env.CEZ_MOCK_CI_RESULT = answers;
+      process.env.HSQ_MOCK_CI_RESULT = answers;
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('squawk_ask', { context: ASK_CONTEXT, questions }), runner });
       await until(() => parkedOnQuestion(run.id));
       const [card] = openQuestionCards(run.id);

@@ -255,12 +255,12 @@ async function withSkillResumeRun(
   const argsFile = join(repoRoot, 'wire.args.ndjson');
   const stdinFile = join(repoRoot, 'wire.stdin.ndjson');
   remember(adapter.binEnv, adapter.mockBin);
-  remember('CEZ_AUTONAME', '0');
-  remember('CEZ_MOCK_ARGS_FILE', argsFile);
-  remember('CEZ_MOCK_STDIN_FILE', stdinFile);
-  const dry = process.env.CEZ_DRY_RUN;
-  saved.push(['CEZ_DRY_RUN', dry]);
-  delete process.env.CEZ_DRY_RUN;
+  remember('HSQ_AUTONAME', '0');
+  remember('HSQ_MOCK_ARGS_FILE', argsFile);
+  remember('HSQ_MOCK_STDIN_FILE', stdinFile);
+  const dry = process.env.HSQ_DRY_RUN;
+  saved.push(['HSQ_DRY_RUN', dry]);
+  delete process.env.HSQ_DRY_RUN;
   let store: RunStore | undefined;
   let manager: RunManager | undefined;
   let releaseIdle: (() => void) | undefined;

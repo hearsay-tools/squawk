@@ -100,7 +100,7 @@ describe('a parked worker tells its waiting supervisor why (hearsay-tools/squawk
   });
 
   it('sends one hold notice for a worker on an auto-resume hold, reports held multi-step settings, and recovery does not duplicate it', async () => {
-    vi.stubEnv('CEZ_MOCK_LIMIT_RESET_SECONDS', '3600');
+    vi.stubEnv('HSQ_MOCK_LIMIT_RESET_SECONDS', '3600');
     const { p } = await family();
     const w = await worker(p.id, 'mock:limit Waiting on the account.');
     const wait = register(p.id, [w.id]);

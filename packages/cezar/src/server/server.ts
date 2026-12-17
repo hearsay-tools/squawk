@@ -131,13 +131,13 @@ export interface ServerDeps {
    *  the app (tests, future CLI hooks). */
   workspaceEvents?: WorkspaceEventBus | undefined;
   /** How `POST /api/projects/checkout` (step 4.3) actually clones. Defaults to
-   *  `gh repo clone` (or the `CEZ_DRY_RUN=1` fake) — injected by tests so the
+   *  `gh repo clone` (or the `HSQ_DRY_RUN=1` fake) — injected by tests so the
    *  route's guards, cleanup and error surfacing are exercised for real
    *  against real temp dirs, without a network or a `gh` binary. */
   cloneRunner?: CloneRunner;
   /** How `POST /api/v1/projects/create` and `GET /api/v1/projects/github-owners`
    *  run `git`/`gh` (spec 2026-10-15-create-new-project). Defaults to real
-   *  commands (or the `CEZ_DRY_RUN=1` fake); injected by tests. */
+   *  commands (or the `HSQ_DRY_RUN=1` fake); injected by tests. */
   projectCommandRunner?: CommandRunner;
   /** What the Git view's branch classifier asks GitHub (issue 08). Defaults to the ref-status
    *  cache plus one cached `gh pr list`; tests inject a fake forge. */
@@ -285,7 +285,7 @@ export function createApp(deps: ServerDeps): AppType {
     }
   };
   // Hosted-mode gate (spec §"Deployment modes") — read per request so
-  // CEZ_REMOTE flips take effect live (and tests can toggle it).
+  // HSQ_REMOTE flips take effect live (and tests can toggle it).
   const capabilities = () => resolveCapabilities(process.env, bindHost, deps.squawkPort?.(), deps.home);
   // Inbox live updates (spec 007). Opt-in (#471): no capability, no watcher —
   // and since step 2.3 the per-dataDir watch is created lazily by the first

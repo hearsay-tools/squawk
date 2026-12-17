@@ -486,14 +486,14 @@ describe('launchChromium (#781)', () => {
   };
   const posix = process.platform !== 'win32';
 
-  it('requests host graphics, and --no-sandbox only for CEZ_PREVIEW_NO_SANDBOX=1, even as root', () => {
+  it('requests host graphics, and --no-sandbox only for HSQ_PREVIEW_NO_SANDBOX=1, even as root', () => {
     vi.spyOn(process, 'getuid').mockReturnValue(0);
     const base = ['--headless=new', '--enable-gpu', '--remote-debugging-pipe', '--user-data-dir=/p', '--no-first-run', '--no-default-browser-check', '--proxy-server=direct://', 'about:blank'];
     expect(chromiumArgs('/p', {})).toEqual(base);
-    expect(chromiumArgs('/p', { CEZ_PREVIEW_NO_SANDBOX: '0' })).toEqual(base);
-    expect(chromiumArgs('/p', { CEZ_PREVIEW_NO_SANDBOX: 'true' })).toEqual(base);
+    expect(chromiumArgs('/p', { HSQ_PREVIEW_NO_SANDBOX: '0' })).toEqual(base);
+    expect(chromiumArgs('/p', { HSQ_PREVIEW_NO_SANDBOX: 'true' })).toEqual(base);
     expect(chromiumArgs('/p', { CDP_NO_SANDBOX: '1' })).toEqual(base);
-    expect(chromiumArgs('/p', { CEZ_PREVIEW_NO_SANDBOX: '1' })).toEqual(['--no-sandbox', ...base]);
+    expect(chromiumArgs('/p', { HSQ_PREVIEW_NO_SANDBOX: '1' })).toEqual(['--no-sandbox', ...base]);
   });
 
   it('requests headless GPU discovery without choosing a backend or disabling software fallback', () => {
@@ -523,10 +523,10 @@ ${ANSWER_PIPE}
 setInterval(()=>{},1000);`,
     );
     const profile = join(dir, 'profile');
-    const { proc, browser } = await launchChromium(bin, profile, { CEZ_PREVIEW_NO_SANDBOX: '1' });
+    const { proc, browser } = await launchChromium(bin, profile, { HSQ_PREVIEW_NO_SANDBOX: '1' });
     try {
       expect(await browser.call('Browser.getVersion', {}, undefined)).toMatchObject({ result: { product: 'Fake' } });
-      expect(JSON.parse(readFileSync(argvFile, 'utf8'))).toEqual(chromiumArgs(profile, { CEZ_PREVIEW_NO_SANDBOX: '1' }));
+      expect(JSON.parse(readFileSync(argvFile, 'utf8'))).toEqual(chromiumArgs(profile, { HSQ_PREVIEW_NO_SANDBOX: '1' }));
     } finally {
       proc.kill();
     }

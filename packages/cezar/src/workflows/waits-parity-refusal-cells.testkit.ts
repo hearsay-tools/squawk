@@ -173,7 +173,7 @@ export function refusalCells(runners: string[], it: typeof registerTest = regist
     it(`${runner} R13 open sent requests refuse done, park without a wait deadline, and a reply wakes the root`, async () => {
       // The reply's squawk_done is refused by the tool again; a second refusal while requests are
       // outstanding is a done its turn end takes to the second step (recordRequestRefusal).
-      process.env.CEZ_MOCK_COMPLETION_REPLY = `${toolCall('squawk_done', {})} ${thenSay('Still done.')}`;
+      process.env.HSQ_MOCK_COMPLETION_REPLY = `${toolCall('squawk_done', {})} ${thenSay('Still done.')}`;
       const p = await parentOn(runner);
       const peer = await parentOn(runner);
       const request = await blockedDone(p.id, () => seedCompletionRequest(p.id, peer.id));
@@ -200,7 +200,7 @@ export function refusalCells(runners: string[], it: typeof registerTest = regist
 
     it(`${runner} R17 incoming requests refuse once then complete and settle the requester obligation`, async () => {
       // The reply's squawk_done is accepted: an incoming request refuses a done once per cycle.
-      process.env.CEZ_MOCK_COMPLETION_REPLY = `${toolCall('squawk_done', {})} ${thenSay('Finish without replying.')}`;
+      process.env.HSQ_MOCK_COMPLETION_REPLY = `${toolCall('squawk_done', {})} ${thenSay('Finish without replying.')}`;
       const p = await parentOn(runner);
       const peer = await parentOn(runner);
       const request = await blockedDone(p.id, () => seedCompletionRequest(peer.id, p.id));

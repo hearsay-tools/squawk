@@ -26,7 +26,7 @@ describe('the session-context API', () => {
   let repoRoot: string;
   let store: RunStore;
   let app: Hono;
-  const prevRemote = process.env.CEZ_REMOTE;
+  const prevRemote = process.env.HSQ_REMOTE;
 
   /** `legacy` keeps project data in `.ai/cezar/`; `fresh` starts it in `.ai/squawk/`. */
   function boot(layout: 'legacy' | 'fresh') {
@@ -37,14 +37,14 @@ describe('the session-context API', () => {
   }
 
   beforeEach(() => {
-    delete process.env.CEZ_REMOTE;
+    delete process.env.HSQ_REMOTE;
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-session-context-api-'));
   });
   afterEach(() => {
     store.persistence.flush();
     rmSync(repoRoot, { recursive: true, force: true });
-    if (prevRemote === undefined) delete process.env.CEZ_REMOTE;
-    else process.env.CEZ_REMOTE = prevRemote;
+    if (prevRemote === undefined) delete process.env.HSQ_REMOTE;
+    else process.env.HSQ_REMOTE = prevRemote;
   });
 
   const get = async () => (await (await apiRequest(app, '/api/v1/session-context')).json()) as SessionContextState;
@@ -189,7 +189,7 @@ describe('the session-context API', () => {
 
   it('lets a remote cockpit without settings administration save', async () => {
     boot('legacy');
-    process.env.CEZ_REMOTE = '1';
+    process.env.HSQ_REMOTE = '1';
     const health = (await (await apiRequest(app, '/api/v1/health')).json()) as { capabilities: { settingsAdmin: boolean } };
     expect(health.capabilities.settingsAdmin).toBe(false);
     expect((await put({ content: VALID, version: null })).status).toBe(200);

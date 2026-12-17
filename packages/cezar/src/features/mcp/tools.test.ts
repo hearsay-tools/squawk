@@ -60,8 +60,8 @@ interface RegisteredCockpit {
 }
 
 async function startRegisteredCockpit(createManager: RunManagerFactory = createFakeRunManager): Promise<RegisteredCockpit> {
-  const savedDryRun = process.env.CEZ_DRY_RUN;
-  process.env.CEZ_DRY_RUN = '1';
+  const savedDryRun = process.env.HSQ_DRY_RUN;
+  process.env.HSQ_DRY_RUN = '1';
   const home = testHome();
   const repoRoot = mkdtempSync(join(tmpdir(), 'hsq-mcp-tools-'));
   const entry = await registerProject(repoRoot, 'local', home);
@@ -96,8 +96,8 @@ async function startRegisteredCockpit(createManager: RunManagerFactory = createF
       store.close();
       await removeProject(entry.id, home).catch(() => {});
       rmSync(repoRoot, { recursive: true, force: true });
-      if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-      else process.env.CEZ_DRY_RUN = savedDryRun;
+      if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+      else process.env.HSQ_DRY_RUN = savedDryRun;
     },
   };
 }

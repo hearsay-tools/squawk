@@ -29,11 +29,11 @@ sealTestRunners();
  * single-mount, never under `/api/v1/p/`.
  */
 describe('the workspace settings API (step 2.7)', () => {
-  const savedHome = process.env.CEZ_HOME;
-  const savedBrowseRoot = process.env.CEZ_BROWSE_ROOT;
-  const savedProjectsDir = process.env.CEZ_PROJECTS_DIR;
-  const savedAutonomousDefault = process.env.CEZ_AUTONOMOUS_DEFAULT;
-  const savedWorktreeDefault = process.env.CEZ_WORKTREE_DEFAULT;
+  const savedHome = process.env.HSQ_HOME;
+  const savedBrowseRoot = process.env.HSQ_BROWSE_ROOT;
+  const savedProjectsDir = process.env.HSQ_PROJECTS_DIR;
+  const savedAutonomousDefault = process.env.HSQ_AUTONOMOUS_DEFAULT;
+  const savedWorktreeDefault = process.env.HSQ_WORKTREE_DEFAULT;
   let home: string;
   let repoRoot: string;
   let store: RunStore;
@@ -43,14 +43,14 @@ describe('the workspace settings API (step 2.7)', () => {
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), 'cez-workspace-api-'));
     useTestHome(home ? Home.sandbox(home) : undefined); // paths.ts sends all workspace paths here
-    delete process.env.CEZ_BROWSE_ROOT;
-    delete process.env.CEZ_PROJECTS_DIR;
-    delete process.env.CEZ_AUTONOMOUS_DEFAULT;
-    delete process.env.CEZ_WORKTREE_DEFAULT;
+    delete process.env.HSQ_BROWSE_ROOT;
+    delete process.env.HSQ_PROJECTS_DIR;
+    delete process.env.HSQ_AUTONOMOUS_DEFAULT;
+    delete process.env.HSQ_WORKTREE_DEFAULT;
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-workspace-api-repo-'));
     mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
     store = RunStore.open(join(repoRoot, '.ai/cezar'));
-    // The REAL semaphore with its production loader (which reads the CEZ_HOME
+    // The REAL semaphore with its production loader (which reads the HSQ_HOME
     // config), so the PUT → refresh() → cached-limits chain is observed end to
     // end. The routes never touch the manager — an empty stub is honest.
     semaphore = new WorkspaceSemaphore({ home: testHome() });
@@ -67,14 +67,14 @@ describe('the workspace settings API (step 2.7)', () => {
     store.persistence.flush();
     if (savedHome === undefined) useTestHome(undefined);
     else useTestHome(savedHome ? Home.sandbox(savedHome) : undefined);
-    if (savedBrowseRoot === undefined) delete process.env.CEZ_BROWSE_ROOT;
-    else process.env.CEZ_BROWSE_ROOT = savedBrowseRoot;
-    if (savedProjectsDir === undefined) delete process.env.CEZ_PROJECTS_DIR;
-    else process.env.CEZ_PROJECTS_DIR = savedProjectsDir;
-    if (savedAutonomousDefault === undefined) delete process.env.CEZ_AUTONOMOUS_DEFAULT;
-    else process.env.CEZ_AUTONOMOUS_DEFAULT = savedAutonomousDefault;
-    if (savedWorktreeDefault === undefined) delete process.env.CEZ_WORKTREE_DEFAULT;
-    else process.env.CEZ_WORKTREE_DEFAULT = savedWorktreeDefault;
+    if (savedBrowseRoot === undefined) delete process.env.HSQ_BROWSE_ROOT;
+    else process.env.HSQ_BROWSE_ROOT = savedBrowseRoot;
+    if (savedProjectsDir === undefined) delete process.env.HSQ_PROJECTS_DIR;
+    else process.env.HSQ_PROJECTS_DIR = savedProjectsDir;
+    if (savedAutonomousDefault === undefined) delete process.env.HSQ_AUTONOMOUS_DEFAULT;
+    else process.env.HSQ_AUTONOMOUS_DEFAULT = savedAutonomousDefault;
+    if (savedWorktreeDefault === undefined) delete process.env.HSQ_WORKTREE_DEFAULT;
+    else process.env.HSQ_WORKTREE_DEFAULT = savedWorktreeDefault;
     for (const dir of [home, repoRoot]) rmSync(dir, { recursive: true, force: true });
   });
 
@@ -128,8 +128,8 @@ describe('the workspace settings API (step 2.7)', () => {
   });
 
   it('GET resolves both zero-config roots from the environment', async () => {
-    process.env.CEZ_BROWSE_ROOT = '~/source';
-    process.env.CEZ_PROJECTS_DIR = '~/clones';
+    process.env.HSQ_BROWSE_ROOT = '~/source';
+    process.env.HSQ_PROJECTS_DIR = '~/clones';
     const body = (await (await getConfig()).json()) as WorkspaceConfigResponse;
     expect(body).toMatchObject({ browseRoot: '~/source', projectsDir: '~/clones' });
   });
@@ -238,8 +238,8 @@ describe('the workspace settings API (step 2.7)', () => {
   });
 
   it('PUT stores and independently clears composer defaults while exposing env inheritance', async () => {
-    process.env.CEZ_AUTONOMOUS_DEFAULT = '1';
-    process.env.CEZ_WORKTREE_DEFAULT = '0';
+    process.env.HSQ_AUTONOMOUS_DEFAULT = '1';
+    process.env.HSQ_WORKTREE_DEFAULT = '0';
     const inherited = (await (await getConfig()).json()) as WorkspaceConfigResponse;
     expect(inherited.composerDefaults).toEqual({
       autonomous: null,

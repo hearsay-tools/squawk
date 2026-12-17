@@ -35,7 +35,7 @@ describe('the ui-state API — skillUsage (#408)', () => {
   let home: string;
 
   beforeEach(() => {
-    // A home of its own: an inherited CEZ_HOME keeps a real workspace ui-state this must not touch.
+    // A home of its own: an inherited HSQ_HOME keeps a real workspace ui-state this must not touch.
     home = mkdtempSync(join(tmpdir(), 'cez-uistateapi-home-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
     workspaceUiStatePath(testHome());

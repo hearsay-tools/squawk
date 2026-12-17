@@ -32,8 +32,8 @@ describe('run open-in target dispatch and refusals', () => {
   beforeEach(() => {
     root = mkdtempSync(join(realpathSync(tmpdir()), 'cez-open-targets-'));
     useTestHome(join(root, 'home') ? Home.sandbox(join(root, 'home')) : undefined);
-    vi.stubEnv('CEZ_REMOTE', '0');
-    vi.stubEnv('CEZ_AGENT_MODELS_LOCKED', '1');
+    vi.stubEnv('HSQ_REMOTE', '0');
+    vi.stubEnv('HSQ_AGENT_MODELS_LOCKED', '1');
     store = RunStore.open(join(root, '.ai/cezar'));
     runId = store.createRun({ title: 't', task: 't', workflow: 'quick-task', steps: [] }).id;
     vi.clearAllMocks();
@@ -157,8 +157,8 @@ describe('run open-in target dispatch and refusals', () => {
     expect(openTerminal).not.toHaveBeenCalled();
   });
 
-  it('refuses an unsafe CEZ_OMP_BIN executable before launching', async () => {
-    vi.stubEnv('CEZ_OMP_BIN', '/unsafe\nexecutable');
+  it('refuses an unsafe HSQ_OMP_BIN executable before launching', async () => {
+    vi.stubEnv('HSQ_OMP_BIN', '/unsafe\nexecutable');
     const res = await post('cli:omp');
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: 'the configured OMP executable cannot be used in a terminal command' });

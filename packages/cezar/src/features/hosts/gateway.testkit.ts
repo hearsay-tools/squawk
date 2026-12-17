@@ -155,11 +155,9 @@ export class GatewayTestRig {
   readonly squawkServers: Array<ReturnType<typeof startServer>> = [];
   readonly stores: RunStore[] = [];
   private readonly prevHsqRemote = process.env.HSQ_REMOTE;
-  private readonly prevCezRemote = process.env.CEZ_REMOTE;
 
   resetRemoteEnv(): void {
     delete process.env.HSQ_REMOTE;
-    delete process.env.CEZ_REMOTE;
   }
 
   makeTempDir(prefix: string): string {
@@ -384,8 +382,6 @@ export class GatewayTestRig {
     while (this.dirs.length > 0) rmSync(this.dirs.pop()!, { recursive: true, force: true });
     if (this.prevHsqRemote === undefined) delete process.env.HSQ_REMOTE;
     else process.env.HSQ_REMOTE = this.prevHsqRemote;
-    if (this.prevCezRemote === undefined) delete process.env.CEZ_REMOTE;
-    else process.env.CEZ_REMOTE = this.prevCezRemote;
   }
 }
 

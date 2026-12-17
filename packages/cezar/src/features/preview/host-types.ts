@@ -22,7 +22,7 @@ export type PreviewTarget = { port: number } | { url: string } | { agent: true }
 
 /**
  * One agent session's right to drive its run's browser (hearsay-tools/cezarion#784). The token is
- * the secret in `CEZ_PREVIEW_CDP_URL`; `revoke` (the session's tool capability ending) closes every
+ * the secret in `HSQ_PREVIEW_CDP_URL`; `revoke` (the session's tool capability ending) closes every
  * socket it opened. `context` is read at each connection: undefined (no worktree) refuses it.
  */
 export type AgentGrant = { token: string; revoke(): void };

@@ -30,7 +30,7 @@ describe('hosts HTTP routes and ADR 0055 trust rules (hearsay-tools/squawk#4537)
   let home: Home;
   let app: Hono;
   const prevHome = process.env.HOME;
-  const prevCezRemote = process.env.CEZ_REMOTE;
+  const prevCezRemote = process.env.HSQ_REMOTE;
   const prevHsqRemote = process.env.HSQ_REMOTE;
 
   const buildCockpit = (targetHome: Home, port = 4321) =>
@@ -44,7 +44,6 @@ describe('hosts HTTP routes and ADR 0055 trust rules (hearsay-tools/squawk#4537)
     });
 
   beforeEach(() => {
-    delete process.env.CEZ_REMOTE;
     delete process.env.HSQ_REMOTE;
     repoRoot = mkdtempSync(join(tmpdir(), 'hsq-hosts-repo-'));
     sshHome = mkdtempSync(join(tmpdir(), 'hsq-hosts-ssh-'));
@@ -69,8 +68,8 @@ describe('hosts HTTP routes and ADR 0055 trust rules (hearsay-tools/squawk#4537)
     cleanStoreRoots();
     if (prevHome === undefined) delete process.env.HOME;
     else process.env.HOME = prevHome;
-    if (prevCezRemote === undefined) delete process.env.CEZ_REMOTE;
-    else process.env.CEZ_REMOTE = prevCezRemote;
+    if (prevCezRemote === undefined) delete process.env.HSQ_REMOTE;
+    else process.env.HSQ_REMOTE = prevCezRemote;
     if (prevHsqRemote === undefined) delete process.env.HSQ_REMOTE;
     else process.env.HSQ_REMOTE = prevHsqRemote;
   });

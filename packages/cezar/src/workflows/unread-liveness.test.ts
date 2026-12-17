@@ -26,7 +26,7 @@ describe('unread input liveness bound (#505)', { timeout: 45_000 }, () => {
   const parked = (runId: string) => store.getRun(runId)?.status === 'waiting';
 
   it('resubmits input the harness accepted and silently dropped, then it is read', async () => {
-    vi.stubEnv('CEZ_MOCK_DROP_LINES', 'drop-me'); vi.stubEnv('CEZ_MOCK_DROP_ONCE', '1');
+    vi.stubEnv('HSQ_MOCK_DROP_LINES', 'drop-me'); vi.stubEnv('HSQ_MOCK_DROP_ONCE', '1');
     const { p, id } = await sendDropped('drop-me once');
     await until(() => !!inputOf(p.id, id)?.consumedAt);
     expect(store.eventLog.readEvents(p.id).some(event => event.type === 'note' && String(event.message).includes('did not read'))).toBe(true);
@@ -34,7 +34,7 @@ describe('unread input liveness bound (#505)', { timeout: 45_000 }, () => {
   });
 
   it('stops tracking input the harness never reads, and the run parks normally', async () => {
-    vi.stubEnv('CEZ_MOCK_DROP_LINES', 'drop-me');
+    vi.stubEnv('HSQ_MOCK_DROP_LINES', 'drop-me');
     const { p, id } = await sendDropped('drop-me always');
     await until(() => store.eventLog.readEvents(p.id).some(event => event.type === 'note' && String(event.message).includes('did not confirm')));
     expect(inputOf(p.id, id)).toMatchObject({ deliveredAt: expect.any(String) });

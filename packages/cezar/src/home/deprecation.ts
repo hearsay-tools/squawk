@@ -8,8 +8,6 @@ export function createLegacyEnvWarning() {
     const names = legacyEnvNames(env);
     if (names.length === 0) return;
     warned = true;
-    warn(`[hsq] Legacy environment names are set: ${names.join(', ')}. Use the matching HSQ_* names. CEZ_HOME remains supported.`);
+    warn(`[hsq] Ignored environment names: ${names.join(', ')}. Use the matching HSQ_* names.`);
   };
 }
-
-export const warnLegacyEnv = createLegacyEnvWarning();

@@ -28,7 +28,7 @@ sealTestRunners();
  * still passes — and the ui-state passthrough policy.
  */
 describe('request validation bounds (#429)', () => {
-  const savedRemote = process.env.CEZ_REMOTE;
+  const savedRemote = process.env.HSQ_REMOTE;
   let repoRoot: string;
   let store: RunStore;
   let app: Hono;
@@ -36,7 +36,7 @@ describe('request validation bounds (#429)', () => {
   let continueText: string | undefined;
 
   beforeEach(() => {
-    delete process.env.CEZ_REMOTE;
+    delete process.env.HSQ_REMOTE;
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-reqval-'));
     store = RunStore.open(join(repoRoot, '.ai/cezar'));
     captured = undefined;
@@ -65,8 +65,8 @@ describe('request validation bounds (#429)', () => {
   afterEach(() => {
     store.persistence.flush();
     rmSync(repoRoot, { recursive: true, force: true });
-    if (savedRemote === undefined) delete process.env.CEZ_REMOTE;
-    else process.env.CEZ_REMOTE = savedRemote;
+    if (savedRemote === undefined) delete process.env.HSQ_REMOTE;
+    else process.env.HSQ_REMOTE = savedRemote;
   });
 
   const postJson = (path: string, body: unknown) =>

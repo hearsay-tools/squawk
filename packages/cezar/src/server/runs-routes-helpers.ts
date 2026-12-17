@@ -198,7 +198,7 @@ export function openHandoffCheckout(c: Context<ProjectApiEnv>, capabilities: Ser
   const checkout = runCheckout(c.get('project'), c.req.param('id')!, 'open');
   if ('status' in checkout) return checkout;
   return !capabilities().localHandoff
-    ? { status: 409 as const, body: { error: `local handoff is disabled — this cockpit runs in hosted mode (CEZ_REMOTE)${suffix}` } }
+    ? { status: 409 as const, body: { error: `local handoff is disabled — this cockpit runs in hosted mode${suffix}` } }
     : checkout;
 }
 

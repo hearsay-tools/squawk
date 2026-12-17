@@ -32,7 +32,7 @@ describe('project checkout pull', () => {
   const active = new Set<string>();
 
   beforeEach(() => {
-    vi.stubEnv('CEZ_DRY_RUN', '0');
+    vi.stubEnv('HSQ_DRY_RUN', '0');
     dir = mkdtempSync(join(tmpdir(), 'cez-pull-'));
     root = join(dir, 'checkout');
     remote = join(dir, 'remote.git');
@@ -345,7 +345,7 @@ describe('project checkout pull', () => {
     expect(git(root, 'rev-parse', 'HEAD')).toBe(initialHead);
   });
   it('dry-run reports success without changing the checkout or contacting its remote', async () => {
-    vi.stubEnv('CEZ_DRY_RUN', '1');
+    vi.stubEnv('HSQ_DRY_RUN', '1');
     git(root, 'branch', '--track', 'feature', 'origin/main');
     git(root, 'remote', 'set-url', 'origin', join(dir, 'unreachable'));
     const res = await post({ branch: 'feature' });

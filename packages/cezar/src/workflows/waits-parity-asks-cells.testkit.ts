@@ -198,7 +198,7 @@ export function asksCells(runners: string[], it: typeof registerTest = registerT
 
     it(`${runner} U5a a nudge the agent answers with squawk_ask parks on that question after one extra turn`, async () => {
       nativeWire(runner);
-      delete process.env.CEZ_MOCK_NUDGE_REPLY;
+      delete process.env.HSQ_MOCK_NUDGE_REPLY;
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { runner, task: HARNESS_ADAPTERS[runner]!.scenarios.baseline! });
       await until(() => parkedOnQuestion(run.id));
       expect(prompted(runner, noWaitNudge())).toHaveLength(1);
@@ -227,7 +227,7 @@ export function asksCells(runners: string[], it: typeof registerTest = registerT
       expect(manager.finishBlockedReason(plain.id)).toBeUndefined();
       expect(manager.finish(plain.id)).toBe(true);
       await until(() => store.getRun(plain.id)?.status === 'done' && !manager.isActive(plain.id));
-      delete process.env.CEZ_MOCK_NUDGE_REPLY;
+      delete process.env.HSQ_MOCK_NUDGE_REPLY;
       const asked = asRoot(HARNESS_ADAPTERS[runner]!.scenarios.baseline!, true);
       // hearsay-tools/squawk#5226: the agent's question is an open blocking question card.
       await until(() => parkedOnQuestion(asked.id));
@@ -264,7 +264,7 @@ export function asksCells(runners: string[], it: typeof registerTest = registerT
     // instead of leaving an answerable card that hides the one-click Continue, with or without a session.
     it(`${runner} U18 Finish on a run parked on an agent question closes the question without answering it`, async () => {
       nativeWire(runner);
-      delete process.env.CEZ_MOCK_NUDGE_REPLY;
+      delete process.env.HSQ_MOCK_NUDGE_REPLY;
       // With a live session, fresh or continued, Finish ends the task at the parked step and a later
       // step stays pending. Without one, Finish before the last step is refused, so that pass runs
       // the one-step task.

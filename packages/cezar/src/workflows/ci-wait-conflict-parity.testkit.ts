@@ -71,10 +71,10 @@ describe('native conflict observation durability and wake parity', { timeout: 35
   for (const runner of GROUPS[mode]) {
     const cell = CONFLICT_ROWS[mode];
     it(`${runner} ${cell} delivers one committed conflict observation in ${mode} mode`, async () => {
-      process.env.CEZ_DRY_RUN = '0';
+      process.env.HSQ_DRY_RUN = '0';
       process.env[HARNESS_ADAPTERS[runner]!.binEnv] = HARNESS_ADAPTERS[runner]!.mockBin;
-      process.env.CEZ_MOCK_ARGS_FILE = join(root, 'args');
-      process.env.CEZ_MOCK_STDIN_FILE = join(root, 'stdin');
+      process.env.HSQ_MOCK_ARGS_FILE = join(root, 'args');
+      process.env.HSQ_MOCK_STDIN_FILE = join(root, 'stdin');
       const gate = join(root, 'release-checks'), log = join(root, 'gh-queries.ndjson');
       const github = createGithubClient({ command: { file: process.execPath,
         args: [fileURLToPath(new URL('./ci-conflict-gh.testkit.mjs', import.meta.url)), gate, log] } });

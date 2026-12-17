@@ -66,7 +66,7 @@ describe('shared ACP session over the native mock wire', () => {
       sessionParams: () => ({ _meta: { fixture: { systemPrompt: { append: 'Test instruction' } } } }),
       normalizeTool: () => ({ name: 'Read', toolKind: 'read' }),
       normalizeOptions: value => options.push(value),
-    } }, { CEZ_MOCK_STDIN_FILE: wire });
+    } }, { HSQ_MOCK_STDIN_FILE: wire });
     await session.initialize();
     await session.open({ cwd: dir });
     expect(events[0]).toEqual({ type: 'session', sessionId: expect.stringMatching(/^mock-acp-/), resumed: false });
@@ -167,7 +167,7 @@ describe('shared ACP session over the native mock wire', () => {
           expect(session.respondPermission(event.requestId, 'allow-once')).toBe(true);
         });
       },
-    }, { CEZ_MOCK_STDIN_FILE: wire });
+    }, { HSQ_MOCK_STDIN_FILE: wire });
     await session.initialize();
     await session.open({ cwd: dir });
     expect(session.hasPendingPermission).toBe(false);
@@ -255,7 +255,7 @@ it('applies update filtering and provider usage to a prompt without mutating map
 async function heldResponse(match: string) {
   const dir = await mkdtemp(join(tmpdir(), 'squawk-acp-ack-')); dirs.push(dir);
   const control = createDeliveryControl(dir, { kind: 'hold-ack', match });
-  return { control, env: { CEZ_MOCK_DELIVERY_CONTROL: control.path } };
+  return { control, env: { HSQ_MOCK_DELIVERY_CONTROL: control.path } };
 }
 
 /** Wait until the child holds the prompt response AND the parent has read the expected wire frames,
@@ -343,7 +343,7 @@ describe('acknowledging a prompt that opens a turn', () => {
   it('never acknowledges a prompt whose only work is a provider failure', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'squawk-acp-fail-')); dirs.push(dir);
     const control = createFailureControl(dir, { mode: 'persistent', opening: 'fail-this-turn', failure: 'provider' });
-    const { session } = start({ hooks: { updateError: providerFailure } }, { CEZ_MOCK_FAILURE_CONTROL: control.path });
+    const { session } = start({ hooks: { updateError: providerFailure } }, { HSQ_MOCK_FAILURE_CONTROL: control.path });
     await session.initialize(); await session.open({ cwd: tmpdir() });
     let acknowledged = false;
     await expect(session.prompt([{ type: 'text', text: 'fail-this-turn' }], () => { acknowledged = true; })).rejects.toThrow(/agent executor error/);

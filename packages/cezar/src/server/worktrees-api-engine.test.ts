@@ -34,7 +34,7 @@ describe('the worktrees API on the real engine', { timeout: 30_000 }, () => {
   let store: RunStore;
   let app: Hono;
   let manager: RunManager;
-  const savedHome = process.env.CEZ_HOME;
+  const savedHome = process.env.HSQ_HOME;
 
   beforeEach(async () => {
     ({ repoRoot, cezHome } = await worktreesRepo());
@@ -84,11 +84,11 @@ describe('the worktrees API on the real engine', { timeout: 30_000 }, () => {
       setRunStatus(store, rec.id, RUN_STATUS.done, { finishedAt: '2026-07-01T00:00:00Z', worktreePath: wt.path, branch: wt.branch, workspace: undefined });
       return rec.id;
     };
-    const savedDryRun = process.env.CEZ_DRY_RUN;
-    beforeEach(() => { process.env.CEZ_DRY_RUN = '1'; });
+    const savedDryRun = process.env.HSQ_DRY_RUN;
+    beforeEach(() => { process.env.HSQ_DRY_RUN = '1'; });
     afterEach(() => {
-      if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-      else process.env.CEZ_DRY_RUN = savedDryRun;
+      if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+      else process.env.HSQ_DRY_RUN = savedDryRun;
     });
 
     it('holds Continue off for the whole removal, and admits it again once the directory is gone', async () => {

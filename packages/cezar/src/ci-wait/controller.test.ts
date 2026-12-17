@@ -41,18 +41,18 @@ afterEach(async () => { vi.unstubAllEnvs(); await Promise.all(controllers.splice
 async function controller() { const value = await CiToolController.start(); controllers.push(value); return value; }
 // One connection per call, as client.ts does (hearsay-tools/cezarion#1484): the server closes a
 // connection after it refuses an oversized body, and a pooled keep-alive socket then resets the next call.
-function raw(env: Record<string,string>, body: string, token = env.CEZ_TOOL_TOKEN, route = 'squawk_wait') {
+function raw(env: Record<string,string>, body: string, token = env.HSQ_TOOL_TOKEN, route = 'squawk_wait') {
   return new Promise<{status:number;body:string}>((resolve, reject) => {
-    const req = request({ socketPath: env.CEZ_TOOL_SOCKET, agent: false, path: `/api/v1/tools/${route.includes('_') ? route : `squawk_${route.replaceAll('-', '_')}`}`, method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' } }, res => {
+    const req = request({ socketPath: env.HSQ_TOOL_SOCKET, agent: false, path: `/api/v1/tools/${route.includes('_') ? route : `squawk_${route.replaceAll('-', '_')}`}`, method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' } }, res => {
       let body = ''; res.on('data', chunk => body += chunk); res.on('end', () => resolve({ status: res.statusCode!, body }));
     }); req.on('error', reject); req.end(body);
   });
 }
 describe('private CI controller', () => {
   it.each([undefined, '0', '1'])('passes an explicit automation state to its MCP adapter: %j', async (value) => {
-    vi.stubEnv('CEZ_AUTOMATIONS', value);
+    vi.stubEnv('HSQ_AUTOMATIONS', value);
     const session = (await controller()).provision(handlers());
-    expect(session.env.CEZ_AUTOMATIONS).toBe(value === '0' ? '0' : '1');
+    expect(session.env.HSQ_AUTOMATIONS).toBe(value === '0' ? '0' : '1');
     const client = new Client({ name: 'automation-state-test', version: '1' });
     try {
       await client.connect(new StdioClientTransport({ ...session.descriptor, env: session.env, stderr: 'pipe' }));
@@ -65,10 +65,10 @@ describe('private CI controller', () => {
   it('has a private IPC endpoint, secret-free descriptor, and removes resources on close', async () => {
     const owner = await controller(); const session = owner.provision(handlers());
     expect(session.descriptor.name).toMatch(/^squawk_[0-9a-f]{32}$/);
-    expect(JSON.stringify(session.descriptor)).not.toContain(session.env.CEZ_TOOL_TOKEN);
+    expect(JSON.stringify(session.descriptor)).not.toContain(session.env.HSQ_TOOL_TOKEN);
     if (process.platform !== 'win32') {
-      expect((await stat(dirname(session.env.CEZ_TOOL_SOCKET!))).mode & 0o777).toBe(0o700);
-      expect((await stat(session.env.CEZ_TOOL_SOCKET!)).mode & 0o777).toBe(0o600);
+      expect((await stat(dirname(session.env.HSQ_TOOL_SOCKET!))).mode & 0o777).toBe(0o700);
+      expect((await stat(session.env.HSQ_TOOL_SOCKET!)).mode & 0o777).toBe(0o600);
     }
     const answer = await callSquawkWait({ kind: WAIT_KIND.pr, pr: wait.prUrl }, session.env);
     expect(answer).toMatchObject({ ok: true, wait_id: wait.id });
@@ -76,7 +76,7 @@ describe('private CI controller', () => {
     expect(answer).not.toHaveProperty('turnId');
     await owner.close();
     await expect(callSquawkWait({ kind: WAIT_KIND.pr, pr: wait.prUrl }, session.env)).resolves.toMatchObject({ ok: false, code: 'outcome_unknown' });
-    if (process.platform !== 'win32') await expect(access(dirname(session.env.CEZ_TOOL_SOCKET!))).rejects.toThrow();
+    if (process.platform !== 'win32') await expect(access(dirname(session.env.HSQ_TOOL_SOCKET!))).rejects.toThrow();
   });
   it('rejects unknown/invalid/oversized bodies and unknown capabilities before registration', async () => {
     const register = vi.fn(async () => registered); const session = (await controller()).provision(handlers({ registerWait: register }));
@@ -105,7 +105,7 @@ describe('private CI controller', () => {
     try {
       process.env.TMPDIR = nested;
       const session = (await controller()).provision(handlers());
-      expect(Buffer.byteLength(session.env.CEZ_TOOL_SOCKET!)).toBeLessThan(100);
+      expect(Buffer.byteLength(session.env.HSQ_TOOL_SOCKET!)).toBeLessThan(100);
       await expect(callSquawkWait({kind: WAIT_KIND.pr,pr:wait.prUrl}, session.env)).resolves.toMatchObject({ok:true,wait_id:wait.id});
     } finally { if (previous === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = previous; await rm(base, {recursive:true,force:true}); }
   });
@@ -144,7 +144,7 @@ describe('private CI controller', () => {
       const closed = new Promise<void>(resolve => { client.onclose = resolve; });
       child.kill('SIGKILL');
       await closed;
-    } finally { child.kill('SIGKILL'); await client.close(); if (process.platform !== 'win32') await rm(dirname(session.env.CEZ_TOOL_SOCKET!), { recursive: true, force: true }); }
+    } finally { child.kill('SIGKILL'); await client.close(); if (process.platform !== 'win32') await rm(dirname(session.env.HSQ_TOOL_SOCKET!), { recursive: true, force: true }); }
   }, 10000);
 
   it('bundled MCP negotiates, lists the wait tools without registering, and invokes real IPC', async () => {
@@ -482,15 +482,15 @@ it('says nothing was created when no local tool capability exists before dispatc
   expect(await callSquawkWait({ kind: WAIT_KIND.timer, seconds: 60 }, {})).toMatchObject({ ok: false, effect: 'refused', message: expect.stringContaining('Nothing was created') });
 });
 
-it('controller emits matching generated env names', async () => {
+it('controller emits only HSQ names', async () => {
   vi.stubEnv('HSQ_PREVIEW', '1'); vi.stubEnv('HSQ_AUTOMATIONS', '0');
   const session = (await controller()).provision(handlers());
   for (const suffix of ['TOOL_TOKEN', 'TOOL_SOCKET', 'TOOL_CLIENT', 'PREVIEW', 'AUTOMATIONS']) {
-    expect(session.env[`CEZ_${suffix}`]).toBeDefined();
-    expect(session.env[`HSQ_${suffix}`]).toBe(session.env[`CEZ_${suffix}`]);
+    expect(session.env[`HSQ_${suffix}`]).toBeDefined();
+    expect(session.env[`CEZ_${suffix}`]).toBeUndefined();
   }
-  expect(session.env.CEZ_AUTOMATIONS).toBe('0');
-  expect(session.env.CEZ_PREVIEW).toBe('1');
+  expect(session.env.HSQ_AUTOMATIONS).toBe('0');
+  expect(session.env.HSQ_PREVIEW).toBe('1');
 });
 
 it('resolves the running tool client URL for source and built layouts and exports registerRemoteSquawkTools', async () => {
@@ -500,7 +500,7 @@ it('resolves the running tool client URL for source and built layouts and export
 
   const session = (await controller()).provision(handlers());
   expect(session.env.HSQ_TOOL_CLIENT).toBe(new URL('./client.ts', import.meta.url).href);
-  expect(session.env.CEZ_TOOL_CLIENT).toBe(session.env.HSQ_TOOL_CLIENT);
+  expect(session.env.CEZ_TOOL_CLIENT).toBeUndefined();
   const loaded = await import(session.env.HSQ_TOOL_CLIENT!) as { registerRemoteSquawkTools?: unknown };
   expect(loaded.registerRemoteSquawkTools).toBe(registerRemoteSquawkTools);
 });

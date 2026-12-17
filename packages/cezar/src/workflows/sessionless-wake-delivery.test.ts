@@ -90,10 +90,10 @@ describe('sessionless single-turn wake delivery (hearsay-tools/squawk#4689)', { 
   useWaitsWakeFixture();
   // The baseline answers its no-wait reminder in plain text, so the run waits on Squawk's own wait
   // and not on a question card, whose barrier is an open wait of its own (hearsay-tools/squawk#5226).
-  beforeEach(() => { vi.stubEnv('CEZ_MOCK_NUDGE_REPLY', 'plain'); });
+  beforeEach(() => { vi.stubEnv('HSQ_MOCK_NUDGE_REPLY', 'plain'); });
   afterEach(() => {
     vi.unstubAllEnvs();
-    delete process.env.CEZ_MOCK_RELEASE_FILE;
+    delete process.env.HSQ_MOCK_RELEASE_FILE;
     for (const proc of children.splice(0)) if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL');
   });
 
@@ -374,7 +374,7 @@ describe('sessionless single-turn wake delivery (hearsay-tools/squawk#4689)', { 
     await until(() => !manager.isActive(run.id));
 
     const release = join(root, `opening-peer-release-${randomUUID()}`);
-    process.env.CEZ_MOCK_RELEASE_FILE = release;
+    process.env.HSQ_MOCK_RELEASE_FILE = release;
     const holdPrompt = HARNESS_ADAPTERS.claude!.scenarios['hold-gated']!;
     const promptsBefore = ciNativeMessages('claude', root).length;
     const turnsBefore = turnEnds(run.id);
@@ -417,7 +417,7 @@ describe('sessionless single-turn wake delivery (hearsay-tools/squawk#4689)', { 
     expect(waitById(run.id, parkedWaitId)?.phase).toBe(WAIT_PHASE.open);
 
     // 3. Only a new message from the peer resolves the parked wait.
-    delete process.env.CEZ_MOCK_RELEASE_FILE;
+    delete process.env.HSQ_MOCK_RELEASE_FILE;
     const secondMessageId = sendPeerProgress(run.id, peer.id, 'second peer update');
     await until(() => settled(run.id, parkedWaitId)?.phase === WAIT_PHASE.delivered);
     expect(settled(run.id, parkedWaitId)).toMatchObject({

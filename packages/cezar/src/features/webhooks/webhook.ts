@@ -79,7 +79,7 @@ export interface TaskWebhookOptions {
   ready?: () => Promise<void>;
   /** Where the run's NDJSON lives, for the pending question. */
   dataDir: string;
-  /** `CEZ_DRY_RUN=1` by default: log the payload as a run event, send nothing. */
+  /** `HSQ_DRY_RUN=1` by default: log the payload as a run event, send nothing. */
   dryRun?: boolean;
   fetch?: typeof fetch | undefined;
   sleep?: (ms: number) => Promise<void>;

@@ -25,14 +25,14 @@ export { runnerHook };
 // Naming has its own suite; no background LLM call may outlive these fixtures. The mocks answer
 // Squawk's no-wait nudge in plain text (hearsay-tools/cezarion#1234), so a turn end with no wait
 // reaches Squawk's own wait, not a question the mock made up.
-const fixtureAutoname = process.env.CEZ_AUTONAME;
-const fixtureNudgeReply = process.env.CEZ_MOCK_NUDGE_REPLY;
-beforeEach(() => { process.env.CEZ_AUTONAME = '0'; process.env.CEZ_MOCK_NUDGE_REPLY = 'plain'; });
+const fixtureAutoname = process.env.HSQ_AUTONAME;
+const fixtureNudgeReply = process.env.HSQ_MOCK_NUDGE_REPLY;
+beforeEach(() => { process.env.HSQ_AUTONAME = '0'; process.env.HSQ_MOCK_NUDGE_REPLY = 'plain'; });
 afterAll(() => {
-  if (fixtureNudgeReply === undefined) delete process.env.CEZ_MOCK_NUDGE_REPLY;
-  else process.env.CEZ_MOCK_NUDGE_REPLY = fixtureNudgeReply;
-  if (fixtureAutoname === undefined) delete process.env.CEZ_AUTONAME;
-  else process.env.CEZ_AUTONAME = fixtureAutoname;
+  if (fixtureNudgeReply === undefined) delete process.env.HSQ_MOCK_NUDGE_REPLY;
+  else process.env.HSQ_MOCK_NUDGE_REPLY = fixtureNudgeReply;
+  if (fixtureAutoname === undefined) delete process.env.HSQ_AUTONAME;
+  else process.env.HSQ_AUTONAME = fixtureAutoname;
 });
 
 export const run = promisify(execFile);
@@ -95,9 +95,9 @@ export function setupMonitoringFixture() {
 
   beforeEach(async () => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-490-'));
-    savedEnv.CEZ_DRY_RUN = process.env.CEZ_DRY_RUN;
-    savedEnv.CEZ_CODEX_BIN = process.env.CEZ_CODEX_BIN;
-    process.env.CEZ_DRY_RUN = '1';
+    savedEnv.HSQ_DRY_RUN = process.env.HSQ_DRY_RUN;
+    savedEnv.HSQ_CODEX_BIN = process.env.HSQ_CODEX_BIN;
+    process.env.HSQ_DRY_RUN = '1';
     await run('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
     await run('git', ['config', 'gc.auto', '0'], { cwd: repoRoot });
     await run('git', ['config', 'maintenance.auto', 'false'], { cwd: repoRoot });

@@ -37,7 +37,7 @@ import { retryAutomationLogReceipt } from './automation-log-retry.ts';
 import { withProjectAdmission } from '../../project-fence.ts';
 import { getRepoInfo } from '../../core/git.ts';
 
-const AUTOMATIONS_OFF = 'Automations are disabled — unset CEZ_AUTOMATIONS or set it to 1 and restart to enable them';
+const AUTOMATIONS_OFF = 'Automations are disabled — unset HSQ_AUTOMATIONS or set it to 1 and restart to enable them';
 
 /** Per-project plugin state key for an explicitly injected `AutomationStore` (tests). */
 export const AUTOMATIONS_STORE_STATE_KEY = 'automations:store';

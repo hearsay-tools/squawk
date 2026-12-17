@@ -24,7 +24,7 @@ export function registerAttentionGroup(group: AttentionGroup): void {
  for (const backend of PARITY_ROSTER.filter(id => rows.some(row => row.backend === id))) describe(`${backend} worker parent attention`, { timeout: 30_000 }, () => {
   useWorkerWaitFixture();
 const native = () => {
-    process.env.CEZ_DRY_RUN = '0';
+    process.env.HSQ_DRY_RUN = '0';
     process.env[HARNESS_ADAPTERS[backend]!.binEnv] = HARNESS_ADAPTERS[backend]!.mockBin;
   };
 const capacity = (id: string) => {
@@ -43,7 +43,7 @@ if(row.family === 'progress') {
  // progress message starts parks on the monitoring timer the live worker opens.
 it(`${mode} ${mode === 'fresh' ? 'M26' : 'M27'} worker progress through an input ACK keeps monitoring with live workers (${transport === 'pipe-write' ? 'pipe-write ACK exemption: acceptance precedes provider response' : transport === 'protocol' ? 'delayed ACK' : 'ordinary ACK'})`, async () => {
         const exercise = async (release: () => void, responseHeld?: () => boolean) => {
-          process.env.CEZ_DRY_RUN = '0';
+          process.env.HSQ_DRY_RUN = '0';
           process.env[HARNESS_ADAPTERS[backend]!.binEnv] = HARNESS_ADAPTERS[backend]!.mockBin;
           const { p, service, callerFor, close } = await delegatingParent({ runner: backend, permissions: ['spawn', 'wait'] });
           await until(() => store.getRun(p.id)?.status === 'waiting');
@@ -107,7 +107,7 @@ it(`${mode} ${mode === 'fresh' ? 'M26' : 'M27'} worker progress through an input
 if(row.family === 'spawn-ask') {
  const {mode} = row;
 it(`${mode} spawn without wait parks as monitoring and a real ASK still wins`, async () => {
-      process.env.CEZ_DRY_RUN = '0';
+      process.env.HSQ_DRY_RUN = '0';
       process.env[HARNESS_ADAPTERS[backend]!.binEnv] = HARNESS_ADAPTERS[backend]!.mockBin;
       const p = manager.startRun(QUICK_TASK_WORKFLOW, { task: 'mock:hold', runner: backend });
       store.commitDelegation([{ id: p.id, delegation: { role: 'root', permissions: ['spawn', 'wait'], receipts: [] } }]);

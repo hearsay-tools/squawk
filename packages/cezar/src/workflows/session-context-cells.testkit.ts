@@ -35,10 +35,10 @@ rules:
 
 function native(runner: string) {
   const adapter = HARNESS_ADAPTERS[runner]!;
-  vi.stubEnv('CEZ_DRY_RUN', '0');
+  vi.stubEnv('HSQ_DRY_RUN', '0');
   vi.stubEnv(adapter.binEnv, adapter.mockBin);
-  vi.stubEnv('CEZ_MOCK_ARGS_FILE', join(root, 'args'));
-  vi.stubEnv('CEZ_MOCK_STDIN_FILE', join(root, 'stdin'));
+  vi.stubEnv('HSQ_MOCK_ARGS_FILE', join(root, 'args'));
+  vi.stubEnv('HSQ_MOCK_STDIN_FILE', join(root, 'stdin'));
   return () => ciNativeMessages(runner, root);
 }
 

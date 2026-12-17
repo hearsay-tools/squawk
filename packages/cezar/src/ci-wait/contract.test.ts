@@ -112,7 +112,7 @@ it.each([
 // tools, ahead of the preview tools.
 describe('squawk_done tool contract', () => {
   it('lists squawk_ask and squawk_done with the wait tools and gives each a trigger line', () => {
-    for (const env of [{}, { CEZ_PREVIEW: '1' }]) {
+    for (const env of [{}, { HSQ_PREVIEW: '1' }]) {
       expect(squawkTools(env).map(tool => tool.definition.name).slice(0, 4)).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done']);
       expect(squawkServerInstructions(env)).toContain('- squawk_done: load when the task is complete and verified.');
       expect(squawkServerInstructions(env)).toContain('- squawk_ask: load for a user decision or missing input');
@@ -135,9 +135,9 @@ describe('private preview-serve route', () => {
     return owner.provision({ registerWait: notWait, ask: notWait, cancelWait: notWait, finishTurn: notWait, registerPreview });
   }
   // One connection per call, as client.ts does: see raw() in controller.test.ts (hearsay-tools/cezarion#1484).
-  function post(env: Record<string, string>, body: string, token = env.CEZ_TOOL_TOKEN!, toolName = 'squawk_preview_serve') {
+  function post(env: Record<string, string>, body: string, token = env.HSQ_TOOL_TOKEN!, toolName = 'squawk_preview_serve') {
     return new Promise<{ status: number; body: string }>((resolve, reject) => {
-      const req = request({ socketPath: env.CEZ_TOOL_SOCKET, agent: false, path: `/api/v1/tools/${toolName}`, method: 'POST', headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' } }, res => {
+      const req = request({ socketPath: env.HSQ_TOOL_SOCKET, agent: false, path: `/api/v1/tools/${toolName}`, method: 'POST', headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' } }, res => {
         let text = ''; res.on('data', chunk => text += chunk); res.on('end', () => resolve({ status: res.statusCode!, body: text }));
       }); req.on('error', reject); req.end(body);
     });
@@ -145,7 +145,7 @@ describe('private preview-serve route', () => {
   const valid = { command: 'npm run dev -- --port 5173 --strictPort', port: 5173 };
 
   it('answers an invalid body 200 with invalid_input naming the field and a valid example call', async () => {
-    vi.stubEnv('CEZ_PREVIEW', '1');
+    vi.stubEnv('HSQ_PREVIEW', '1');
     const registerPreview = vi.fn(async () => ({ ok: true, code: 'registered' as const, message: 'm', hint: 'h' }));
     const { env } = await session(registerPreview);
     const response = await post(env, JSON.stringify({ port: 'x' }));
@@ -162,7 +162,7 @@ describe('private preview-serve route', () => {
   });
 
   it('refuses a missing or unknown token with 401 before anything else', async () => {
-    vi.stubEnv('CEZ_PREVIEW', '1');
+    vi.stubEnv('HSQ_PREVIEW', '1');
     const registerPreview = vi.fn(async () => ({ ok: true, code: 'registered' as const, message: 'm', hint: 'h' }));
     const { env } = await session(registerPreview);
     expect((await post(env, JSON.stringify(valid), '')).status).toBe(401);
@@ -194,15 +194,15 @@ describe('private preview-serve route', () => {
       const { CiToolController } = await import('./controller.ts');
       const owner = await CiToolController.start(); controllers.push(owner);
       const notWait = async (): Promise<never> => { throw new Error('not a CI test'); };
-      const off = owner.provision({ registerWait: notWait, ask: notWait, cancelWait: notWait, finishTurn: notWait, registerPreview }, { HSQ_PREVIEW: '1', CEZ_PREVIEW: '1' });
-      expect(off.env).toMatchObject({ HSQ_PREVIEW: '0', CEZ_PREVIEW: '0' });
+      const off = owner.provision({ registerWait: notWait, ask: notWait, cancelWait: notWait, finishTurn: notWait, registerPreview }, { HSQ_PREVIEW: '1' });
+      expect(off.env).toMatchObject({ HSQ_PREVIEW: '0' });
       expect(previewServeResultSchema.parse(JSON.parse((await post(off.env, JSON.stringify(valid))).body))).toMatchObject({ ok: false, code: 'preview_disabled' });
       await closePreviewRuntime();
       // Served on: turning the process env off afterwards changes nothing for a new session.
       startPreviewRuntime({ home: testHome(), env: {}, cockpitPort: () => 4321 }, fakeHost);
       vi.stubEnv('HSQ_PREVIEW', '0');
       const on = owner.provision({ registerWait: notWait, ask: notWait, cancelWait: notWait, finishTurn: notWait, registerPreview }, { HSQ_PREVIEW: '0' });
-      expect(on.env).toMatchObject({ HSQ_PREVIEW: '1', CEZ_PREVIEW: '1' });
+      expect(on.env).toMatchObject({ HSQ_PREVIEW: '1' });
       expect(JSON.parse((await post(on.env, JSON.stringify(valid))).body)).toMatchObject({ ok: true, code: 'registered' });
       expect(registerPreview).toHaveBeenCalledOnce();
     } finally {
@@ -211,13 +211,13 @@ describe('private preview-serve route', () => {
   });
 
   it('answers headless when the session has no preview registration', async () => {
-    vi.stubEnv('CEZ_PREVIEW', '1');
+    vi.stubEnv('HSQ_PREVIEW', '1');
     const { env } = await session();
     expect(previewServeResultSchema.parse(JSON.parse((await post(env, JSON.stringify(valid))).body))).toMatchObject({ ok: false, code: 'headless', hint: expect.stringMatching(/Do not retry/) });
   });
 
   it('hands the parsed request to registerPreview and returns its result; a failure is unavailable', async () => {
-    vi.stubEnv('CEZ_PREVIEW', '1');
+    vi.stubEnv('HSQ_PREVIEW', '1');
     const registered = { ok: true, code: 'registered' as const, message: 'Registered `:5173` (npm) for this task.', hint: 'Continue your work.' };
     const registerPreview = vi.fn(async () => registered);
     const { env } = await session(registerPreview);
@@ -232,31 +232,31 @@ describe('private preview-serve route', () => {
   });
 
   it('the MCP adapter returns the result as JSON plus the hint, isError when not ok', async () => {
-    vi.stubEnv('CEZ_PREVIEW', '1');
+    vi.stubEnv('HSQ_PREVIEW', '1');
     const { invokePreviewTool } = await import('../features/preview/tools.ts');
     const { env } = await session();
-    vi.stubEnv('CEZ_TOOL_SOCKET', env.CEZ_TOOL_SOCKET!); vi.stubEnv('CEZ_TOOL_TOKEN', env.CEZ_TOOL_TOKEN!);
+    vi.stubEnv('HSQ_TOOL_SOCKET', env.HSQ_TOOL_SOCKET!); vi.stubEnv('HSQ_TOOL_TOKEN', env.HSQ_TOOL_TOKEN!);
     const result = await invokePreviewTool(valid);
     expect(result.isError).toBe(true);
     const [json, hint] = result.content[0]!.text.split('\n');
     expect(JSON.parse(json!)).toMatchObject({ ok: false, code: 'headless' });
     expect(hint).toBe(JSON.parse(json!).hint);
-    vi.stubEnv('CEZ_TOOL_SOCKET', '');
+    vi.stubEnv('HSQ_TOOL_SOCKET', '');
     const unavailable = await invokePreviewTool(valid);
     expect(unavailable.isError).toBe(true);
     expect(JSON.parse(unavailable.content[0]!.text.split('\n')[0]!)).toMatchObject({ code: 'unavailable', hint: expect.stringMatching(/Retry once/) });
   });
 
   it('refuses every removed cezar_* tool name with 404 unknown_tool and no runtime alias', async () => {
-    vi.stubEnv('CEZ_PREVIEW', '1');
-    vi.stubEnv('CEZ_AUTOMATIONS', '1');
+    vi.stubEnv('HSQ_PREVIEW', '1');
+    vi.stubEnv('HSQ_AUTOMATIONS', '1');
     const { env } = await session();
     for (const removed of [
       'cezar_wait', 'cezar_ask', 'cezar_cancel_wait', 'cezar_done',
       'cezar_preview_serve', 'cezar_preview_stop',
       'cezar_schedule_task', 'cezar_scheduled_tasks', 'cezar_automation',
     ]) {
-      const response = await post(env, '{}', env.CEZ_TOOL_TOKEN!, removed);
+      const response = await post(env, '{}', env.HSQ_TOOL_TOKEN!, removed);
       expect(response.status, removed).toBe(404);
       expect(JSON.parse(response.body), removed).toEqual({ code: 'unknown_tool', message: 'Unknown tool' });
     }
@@ -321,23 +321,23 @@ it('accepts old observations and the new bounded conflict metadata', () => {
 
 // hearsay-tools/cezarion#1465: the Anthropic tool API refuses a top-level union in an input schema.
 it('advertises every cezar tool input as one flat object', () => {
-  for (const { definition } of squawkTools({ CEZ_AUTOMATIONS: '1', CEZ_PREVIEW: '1' })) {
+  for (const { definition } of squawkTools({ HSQ_AUTOMATIONS: '1', HSQ_PREVIEW: '1' })) {
     expect(definition.inputSchema.type, definition.name).toBe('object');
     for (const key of ['oneOf', 'anyOf', 'allOf']) expect(definition.inputSchema, definition.name).not.toHaveProperty(key);
   }
-  const scheduled = squawkTools({ CEZ_AUTOMATIONS: '1' }).find(tool => tool.definition.name === 'squawk_scheduled_tasks')!.definition.inputSchema;
+  const scheduled = squawkTools({ HSQ_AUTOMATIONS: '1' }).find(tool => tool.definition.name === 'squawk_scheduled_tasks')!.definition.inputSchema;
   expect((scheduled.properties as Record<string, { enum?: string[] }>).action!.enum).toEqual(['list', 'show', 'update', 'pause', 'enable', 'cancel']);
   expect(scheduled.required).toEqual(['action']);
 });
 
-it('forwards CEZ_AUTOMATIONS including the explicit opt-out to adapters', () => {
-  expect(squawkToolEnvNames({ CEZ_AUTOMATIONS: '1' })).toContain('CEZ_AUTOMATIONS');
-  expect(squawkToolEnvNames({})).toContain('CEZ_AUTOMATIONS');
-  expect(squawkToolEnvNames({ CEZ_AUTOMATIONS: '0' })).toContain('CEZ_AUTOMATIONS');
+it('forwards HSQ_AUTOMATIONS including the explicit opt-out to adapters', () => {
+  expect(squawkToolEnvNames({ HSQ_AUTOMATIONS: '1' })).toContain('HSQ_AUTOMATIONS');
+  expect(squawkToolEnvNames({})).toContain('HSQ_AUTOMATIONS');
+  expect(squawkToolEnvNames({ HSQ_AUTOMATIONS: '0' })).toContain('HSQ_AUTOMATIONS');
 });
 
 it('tells the agent when to enable a scheduled task and which ones to change', () => {
-  const tools = squawkTools({ CEZ_AUTOMATIONS: '1' });
+  const tools = squawkTools({ HSQ_AUTOMATIONS: '1' });
   expect(tools.find(tool => tool.definition.name === 'squawk_schedule_task')!.definition.description).toMatch(/enable: true only when the user/);
   expect(tools.find(tool => tool.definition.name === 'squawk_scheduled_tasks')!.definition.description).toMatch(/only the schedules the user asked you to manage/);
 });

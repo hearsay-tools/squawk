@@ -13,12 +13,12 @@ import { runProjectsCommand, type ProjectsCommandIo } from './projects-cli.ts';
 
 /**
  * `hsq projects` (spec 2026-07-20-multi-project-workspace, step 5.2): the
- * offline registry CLI. Every test pins `CEZ_HOME` to a temp dir — these cases
+ * offline registry CLI. Every test pins `HSQ_HOME` to a temp dir — these cases
  * register and remove projects for real, and must never touch the developer's
  * own `~/.cezar`.
  */
 describe('cezar projects CLI', () => {
-  const originalHome = process.env.CEZ_HOME;
+  const originalHome = process.env.HSQ_HOME;
   let home: string;
   let repos: string;
   let io: ProjectsCommandIo & { out: string[]; err: string[] };

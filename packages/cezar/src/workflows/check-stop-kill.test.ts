@@ -13,7 +13,7 @@ sealTestRunners();
 
 
 // These fixtures exercise checks and Git, never the auxiliary LLM namer.
-beforeEach(() => vi.stubEnv('CEZ_AUTONAME', '0'));
+beforeEach(() => vi.stubEnv('HSQ_AUTONAME', '0'));
 afterEach(() => vi.unstubAllEnvs());
 
 const roots: string[] = [];

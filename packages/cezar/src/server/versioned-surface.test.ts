@@ -20,8 +20,8 @@ sealTestRunners(claudeRunner);
 
 /** The versioned surface (spec 2026-07-23-independent-server-web-packages): everything lives under `/api/v1`. */
 describe('the versioned API surface', () => {
-  const savedHome = process.env.CEZ_HOME;
-  const savedDryRun = process.env.CEZ_DRY_RUN;
+  const savedHome = process.env.HSQ_HOME;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
   let home: string;
   let repoRoot: string;
   let store: RunStore;
@@ -32,7 +32,7 @@ describe('the versioned API surface', () => {
     home = mkdtempSync(join(tmpdir(), 'cez-v1-home-'));
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-v1-boot-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
     mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
     clearProjectProbeCache();
     store = RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true });
@@ -54,8 +54,8 @@ describe('the versioned API surface', () => {
     rmSync(repoRoot, { recursive: true, force: true });
     if (savedHome === undefined) useTestHome(undefined);
     else useTestHome(savedHome ? Home.sandbox(savedHome) : undefined);
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedDryRun;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedDryRun;
   });
 
   const answer = async (path: string): Promise<{ status: number; body: string }> => {

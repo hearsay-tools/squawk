@@ -137,7 +137,7 @@ export function describeCodexCoalesced(registration = { describe, it }) {
           followUpConsumedBeforeClose(events);
         }, {
           mockBin: COALESCE_BIN,
-          env: { CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile, CEZ_MOCK_RELEASE_FILE: releaseFile },
+          env: { HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile, HSQ_MOCK_RELEASE_FILE: releaseFile },
           during: async ({ manager, runId, store }) => {
             await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
             expect(manager.sendMessage(runId, [{ type: 'text', text: `${KEEP} mock:cezar-done` }])).toBe(true);
@@ -165,7 +165,7 @@ export function describeCodexReverseOrder(registration = { describe, it }) {
           followUpConsumedBeforeClose(store.eventLog.readEvents(runId));
         }, {
           mockBin: REVERSE_BIN,
-          env: { CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile, CEZ_MOCK_RELEASE_FILE: releaseFile },
+          env: { HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile, HSQ_MOCK_RELEASE_FILE: releaseFile },
           during: async ({ manager, runId, store }) => {
             await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
             expect(manager.sendMessage(runId, [{ type: 'text', text: `${KEEP} mock:cezar-done` }])).toBe(true);
@@ -187,8 +187,8 @@ export function describeCodexReverseOrder(registration = { describe, it }) {
         }, {
           mockBin: REVERSE_BIN,
           env: {
-            CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile, CEZ_MOCK_RELEASE_FILE: releaseFile,
-            CEZ_MOCK_REVERSE_ECHO: '1',
+            HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile, HSQ_MOCK_RELEASE_FILE: releaseFile,
+            HSQ_MOCK_REVERSE_ECHO: '1',
           },
           during: async ({ manager, runId, store }) => {
             await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
@@ -218,7 +218,7 @@ export function describeCodexReverseOrder(registration = { describe, it }) {
           expect(store.getRun(runId)?.status).toBe('waiting');
         }, {
           mockBin: REVERSE_BIN,
-          env: { CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile, CEZ_MOCK_RELEASE_FILE: releaseFile },
+          env: { HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile, HSQ_MOCK_RELEASE_FILE: releaseFile },
           during: async ({ manager, runId, store }) => {
             await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
             expect(manager.sendMessage(runId, [{ type: 'text', text: KEEP }])).toBe(true);
@@ -280,8 +280,8 @@ export function describeCodexDelayedStart(registration = { describe, it }) {
         }, {
           mockBin: REVERSE_BIN,
           env: {
-            CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile, CEZ_MOCK_RELEASE_FILE: releaseFile,
-            CEZ_MOCK_DELAY_TURN_STARTED_MS: '800',
+            HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile, HSQ_MOCK_RELEASE_FILE: releaseFile,
+            HSQ_MOCK_DELAY_TURN_STARTED_MS: '800',
           },
           during: async ({ manager, runId, store }) => {
             await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
@@ -307,8 +307,8 @@ export function describeCodexDelayedStart(registration = { describe, it }) {
         }, {
           mockBin: REVERSE_BIN,
           env: {
-            CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile, CEZ_MOCK_RELEASE_FILE: releaseFile,
-            CEZ_MOCK_DELAY_TURN_STARTED_MS: '800',
+            HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile, HSQ_MOCK_RELEASE_FILE: releaseFile,
+            HSQ_MOCK_DELAY_TURN_STARTED_MS: '800',
           },
           during: async ({ manager, runId, store }) => {
             await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
@@ -371,8 +371,8 @@ export function describeCodexAdmission(registration = { describe, it }) {
           followUpConsumedBeforeClose(store.eventLog.readEvents(runId));
         }, {
           env: {
-            CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile, CEZ_MOCK_RELEASE_FILE: releaseFile,
-            CEZ_MOCK_CODEX_NO_STEER_ECHO: '1',
+            HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile, HSQ_MOCK_RELEASE_FILE: releaseFile,
+            HSQ_MOCK_CODEX_NO_STEER_ECHO: '1',
           },
           during: async ({ manager, runId, store }) => {
             await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
@@ -393,7 +393,7 @@ export function describeCodexAdmission(registration = { describe, it }) {
           expect(turnStartsCarryingKeep(files)).toBe(0);
           followUpConsumedBeforeClose(store.eventLog.readEvents(runId));
         }, {
-          env: { CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile, CEZ_MOCK_RELEASE_FILE: releaseFile },
+          env: { HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile, HSQ_MOCK_RELEASE_FILE: releaseFile },
           during: async ({ manager, runId, store }) => {
             await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
             expect(manager.sendMessage(runId, [{ type: 'text', text: `${KEEP} mock:cezar-done` }])).toBe(true);
@@ -415,7 +415,7 @@ export function describeCodexAdmission(registration = { describe, it }) {
           expect(turnStartsCarryingKeep(files)).toBe(1);
           followUpConsumedBeforeClose(store.eventLog.readEvents(runId));
         }, {
-          env: { CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile, CEZ_MOCK_RELEASE_FILE: releaseFile },
+          env: { HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile, HSQ_MOCK_RELEASE_FILE: releaseFile },
           during: async ({ manager, runId, store }) => {
             await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'tool-call'));
             expect(manager.sendMessage(runId, [{ type: 'text', text: `${KEEP} mock:cezar-done` }])).toBe(true);
@@ -437,7 +437,7 @@ export const describeWorkflowFollowup = workflowFollowup({
           expect(mockLog(files)).toContain(FOLLOW_UP);
           if (row.id === 'H2') expect(store.getRun(runId)?.status).toBe('waiting');
         }, {
-          env: { CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile, CEZ_MOCK_RELEASE_FILE: releaseFile },
+          env: { HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile, HSQ_MOCK_RELEASE_FILE: releaseFile },
           during: async ({ manager, runId, store }) => {
             await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
             expect(manager.sendMessage(runId, [{ type: 'text', text: FOLLOW_UP }])).toBe(true);
@@ -448,7 +448,7 @@ export const describeWorkflowFollowup = workflowFollowup({
   },
   row: (backend, row, mode, lateStart) => async () => {
     await withMockLogs(async ({ argsFile, stdinFile, releaseFile, files, release }) => {
-      const env = { CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile, CEZ_MOCK_RELEASE_FILE: releaseFile };
+      const env = { HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile, HSQ_MOCK_RELEASE_FILE: releaseFile };
       if (row.id === 'H1') {
         await driveRun(backend, 'hold-cezar-done', run =>
           ['done', 'review', 'failed'].includes(run?.status ?? ''), 30_000,

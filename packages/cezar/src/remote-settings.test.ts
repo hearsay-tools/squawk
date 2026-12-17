@@ -11,7 +11,7 @@ let env: NodeJS.ProcessEnv;
 
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'cez-remote-settings-'));
-  env = { CEZ_HOME: home };
+  env = { HSQ_HOME: home };
 });
 afterEach(async () => {
   await rm(home, { recursive: true, force: true });

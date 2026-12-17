@@ -147,7 +147,7 @@ export function refStatusGraphql(repoRoot: string, context = githubContext(repoR
   };
 }
 
-/** CEZ_DRY_RUN=1 — a small fixed catalog so the GitHub tab is demoable offline. */
+/** HSQ_DRY_RUN=1 — a small fixed catalog so the GitHub tab is demoable offline. */
 export function mockGithub(): GithubData {
   const mk = (over: Partial<GithubItem> & Pick<GithubItem, 'kind' | 'number' | 'title' | 'body'>): GithubItem => ({
     author: 'mock',

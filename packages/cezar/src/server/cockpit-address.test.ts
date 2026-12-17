@@ -26,7 +26,7 @@ sealTestRunners(claudeRunner);
  * cockpit and never probes ports. A project built after listening gets it too.
  */
 describe('startServer cockpit address', () => {
-  const saved = { home: process.env.CEZ_HOME, dryRun: process.env.CEZ_DRY_RUN, warmup: process.env.CEZ_PROJECT_WARMUP };
+  const saved = { home: process.env.HSQ_HOME, dryRun: process.env.HSQ_DRY_RUN, warmup: process.env.HSQ_PROJECT_WARMUP };
   let home: string;
   let bootRoot: string;
   let otherRoot: string;
@@ -37,15 +37,15 @@ describe('startServer cockpit address', () => {
     otherRoot = mkdtempSync(join(tmpdir(), 'cez-address-other-'));
     mkdirSync(join(bootRoot, '.ai/cezar'), { recursive: true });
     useTestHome(home ? Home.sandbox(home) : undefined);
-    process.env.CEZ_DRY_RUN = '1';
-    delete process.env.CEZ_PROJECT_WARMUP;
+    process.env.HSQ_DRY_RUN = '1';
+    delete process.env.HSQ_PROJECT_WARMUP;
     clearProjectProbeCache();
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
     for (const dir of [home, bootRoot, otherRoot]) rmSync(dir, { recursive: true, force: true });
-    for (const [key, value] of [['CEZ_HOME', saved.home], ['CEZ_DRY_RUN', saved.dryRun], ['CEZ_PROJECT_WARMUP', saved.warmup]] as const) {
+    for (const [key, value] of [['HSQ_HOME', saved.home], ['HSQ_DRY_RUN', saved.dryRun], ['HSQ_PROJECT_WARMUP', saved.warmup]] as const) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }

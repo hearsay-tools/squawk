@@ -45,7 +45,7 @@ describe('the worktrees API', { timeout: 30_000 }, () => {
   let store: RunStore;
   let app: Hono;
   let manager: RunManager;
-  const savedHome = process.env.CEZ_HOME;
+  const savedHome = process.env.HSQ_HOME;
 
   beforeEach(async () => {
     ({ repoRoot, cezHome } = await worktreesRepo());
@@ -284,11 +284,11 @@ describe('the worktrees API', { timeout: 30_000 }, () => {
       expect((await reclaimOne(randomUUID())).status).toBe(404);
     });
 
-    const savedDryRun = process.env.CEZ_DRY_RUN;
-    beforeEach(() => { process.env.CEZ_DRY_RUN = '1'; });
+    const savedDryRun = process.env.HSQ_DRY_RUN;
+    beforeEach(() => { process.env.HSQ_DRY_RUN = '1'; });
     afterEach(() => {
-      if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-      else process.env.CEZ_DRY_RUN = savedDryRun;
+      if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+      else process.env.HSQ_DRY_RUN = savedDryRun;
     });
 
     it('refuses a checkout with uncommitted work, in the row reclaim and in Reclaim now', async () => {

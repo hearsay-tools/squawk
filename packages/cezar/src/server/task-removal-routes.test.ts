@@ -42,7 +42,7 @@ describe('HTTP task removal routes — Behavior change A (E4 S3)', { timeout: 30
   let cezHome: string;
   let store: RunStore;
   let app: Hono;
-  const savedHome = process.env.CEZ_HOME;
+  const savedHome = process.env.HSQ_HOME;
   const liveChildren: ChildProcess[] = [];
 
   beforeEach(async () => {

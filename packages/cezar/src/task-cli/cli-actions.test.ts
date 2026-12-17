@@ -17,16 +17,16 @@ describe('cez task', () => {
   describe('send', () => {
     // E6 S2 (hearsay-tools/squawk#4806): inside a task, `hsq task send` binds to the session
     // credential instead of refusing unconditionally, and fails closed without one (never calling
-    // cockpit discovery). Outside-a-task empty `CEZ_TASK_ID` behavior below is preserved.
+    // cockpit discovery). Outside-a-task empty `HSQ_TASK_ID` behavior below is preserved.
     it.each([[[]], [['--resume']], [['--notify']]])('fails closed without a session token inside a task for %j', async (flags) => {
-      expect(await runTaskCommand(['send', 'target', 'hello', ...flags], { CEZ_TASK_ID: 'sender' }, io())).toBe(2);
+      expect(await runTaskCommand(['send', 'target', 'hello', ...flags], { HSQ_TASK_ID: 'sender' }, io())).toBe(2);
       expect(last()).toMatchObject({ code: 'unauthenticated' });
       expect(ctx.discoveries).toBe(0);
     });
 
     it.each(['', '   '])('treats an empty task ID as outside a task: %j', async (taskId) => {
       const id = await start();
-      expect(await runTaskCommand(['send', id, 'hello'], { CEZ_TASK_ID: taskId }, io())).toBe(0);
+      expect(await runTaskCommand(['send', id, 'hello'], { HSQ_TASK_ID: taskId }, io())).toBe(0);
       expect(ctx.store.getRun(id)?.queuedMessages?.[0]?.text).toBe('hello');
     });
 

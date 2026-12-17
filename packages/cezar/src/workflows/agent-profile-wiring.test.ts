@@ -29,7 +29,7 @@ sealTestRunners(claudeRunner, codexRunner, piRunner);
  * neither (the mock CLI does not echo its environment).
  */
 describe('RunManager agent-profile resolution', () => {
-  const savedHome = process.env.CEZ_HOME;
+  const savedHome = process.env.HSQ_HOME;
   let home: string;
   let repoRoot: string;
   let store: RunStore;
@@ -87,8 +87,8 @@ describe('RunManager agent-profile resolution', () => {
     // temp directory (#785). Launch parts (artifacts) add theirs at launch. No ACCOUNT
     // variable, which is this test's subject.
     expect(Object.keys(env).sort()).toEqual([
-      'CEZ_HANDOFF_FILE',
-      'CEZ_TASK_ID',
+      'HSQ_HANDOFF_FILE',
+      'HSQ_TASK_ID',
       'HSQ_HANDOFF_FILE', 'HSQ_TASK_ID',
       'TEMP',
       'TMP',
@@ -106,7 +106,7 @@ describe('RunManager agent-profile resolution', () => {
     expect(profileId).toBe('work');
     expect(env.CLAUDE_CONFIG_DIR).toBe(join(home, 'claude-klaudiusz'));
     // The handoff plumbing still rides along — the account is additive, not a replacement.
-    expect(env.CEZ_TASK_ID).toBe(run.id);
+    expect(env.HSQ_TASK_ID).toBe(run.id);
   });
 
   it('resolves each step of a MIXED-backend workflow against its own provider', async () => {

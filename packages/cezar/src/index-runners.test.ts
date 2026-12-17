@@ -22,8 +22,8 @@ it.each([
     }});
     delete process.env.HSQ_DELEGATION_URL;
     delete process.env.HSQ_DELEGATION_TOKEN;
-    delete process.env.CEZ_DELEGATION_URL;
-    delete process.env.CEZ_DELEGATION_TOKEN;
+    delete process.env.HSQ_DELEGATION_URL;
+    delete process.env.HSQ_DELEGATION_TOKEN;
     process.argv = [process.execPath, '/bin/hsq', ...${JSON.stringify(argv)}];
     await import(${JSON.stringify(entry)});
   `;
@@ -49,7 +49,7 @@ it('renders runner help after registration even when imported before it', async 
 });
 
 
-it('migrates legacy accounts before remote-settings status in a cold process', () => {
+it('opens migrated accounts for remote-settings status in a cold process', () => {
   const root = mkdtempSync(join(tmpdir(), 'hsq-cli-migration-'));
   const script = `
     import { strict as assert } from 'node:assert';
@@ -65,6 +65,8 @@ it('migrates legacy accounts before remote-settings status in a cold process', (
     mkdirSync(account.configDir);
     Home.seed(legacy, legacy.workspaceConfig, { agentProfiles: [account],
       projects: [{ root: '/project', agentProfile: { claude: 'work' } }] });
+    const { migrateLegacyHome } = await import('./packages/cezar/src/home-migration.ts');
+    migrateLegacyHome(legacy, target);
     // The boot loads every bundled feature, so their parts are in the tables cli-boot seals.
     installPluginResolveHook();
     await import('./packages/cezar/src/features/automations/boot.testkit.ts');

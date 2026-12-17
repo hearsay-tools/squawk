@@ -133,8 +133,8 @@ describe('worktreeSetupEnv', () => {
     expect(env.GITHUB_TOKEN).toBeUndefined();
     expect(env.ANTHROPIC_API_KEY).toBeUndefined();
     expect(env.PATH).toBe('/usr/bin');
-    expect(env.CEZ_PROJECT_ROOT).toBe('/repo');
-    expect(env.CEZ_TASK_ID).toBe('run-1');
+    expect(env.HSQ_PROJECT_ROOT).toBe('/repo');
+    expect(env.HSQ_TASK_ID).toBe('run-1');
     expect(env.TMPDIR).toBe('/repo/.ai/cezar/tmp/run-1');
   });
 });
@@ -240,7 +240,7 @@ describe('worktree setup copy', () => {
 
 it.each(['0', '1'])('worktree setup removes the cockpit home in full-env=%s', (full) => {
   const env = worktreeSetupEnv({ projectRoot: '/project', runId: 'task', tmpEnv: { TMPDIR: '/task/tmp' },
-    source: { CEZ_HOME: '/live/home', CEZ_AGENT_ENV_FULL: full, CEZ_ENV_PASSTHROUGH: 'CEZ_HOME,KEEP', KEEP: 'yes' } });
-  expect(env.CEZ_HOME).toBeUndefined();
-  expect(env).toMatchObject({ KEEP: 'yes', CEZ_PROJECT_ROOT: '/project', CEZ_TASK_ID: 'task', TMPDIR: '/task/tmp' });
+    source: { HSQ_HOME: '/live/home', HSQ_AGENT_ENV_FULL: full, HSQ_ENV_PASSTHROUGH: 'HSQ_HOME,KEEP', KEEP: 'yes' } });
+  expect(env.HSQ_HOME).toBeUndefined();
+  expect(env).toMatchObject({ KEEP: 'yes', HSQ_PROJECT_ROOT: '/project', HSQ_TASK_ID: 'task', TMPDIR: '/task/tmp' });
 });

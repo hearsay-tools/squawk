@@ -116,7 +116,7 @@ describe('core:session-credential launch part lifecycle', () => {
     blocking.afterRevoke = vi.fn();
     blocking.afterRan = vi.fn();
     blocking.observedRunners = [];
-    vi.stubEnv('CEZ_AUTONAME', '0');
+    vi.stubEnv('HSQ_AUTONAME', '0');
     repoRoot = mkdtempSync(join(tmpdir(), 'hsq-launch-part-cancel-'));
     await git('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
     writeFileSync(join(repoRoot, 'a.txt'), 'a\n');

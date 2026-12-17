@@ -133,9 +133,9 @@ describe('skill-aware task naming (#432)', () => {
 });
 
 /**
- * End-to-end through the real engine with CEZ_DRY_RUN=1: the config default
+ * End-to-end through the real engine with HSQ_DRY_RUN=1: the config default
  * and the per-run override must reach the claude CLI's argv verbatim
- * (`--append-system-prompt`, captured via the mock's CEZ_MOCK_ARGS_FILE hook)
+ * (`--append-system-prompt`, captured via the mock's HSQ_MOCK_ARGS_FILE hook)
  * and be echoed on the RunRecord.
  */
 describe('systemPrompt end-to-end (dry run)', () => {
@@ -176,14 +176,14 @@ describe('systemPrompt end-to-end (dry run)', () => {
   beforeAll(async () => {
     repoRoot = await seedRepo('cez-sysprompt-');
     argsFile = join(repoRoot, 'mock-args.ndjson');
-    savedEnv.CEZ_DRY_RUN = process.env.CEZ_DRY_RUN;
-    savedEnv.CEZ_MOCK_ARGS_FILE = process.env.CEZ_MOCK_ARGS_FILE;
-    savedEnv.CEZ_AUTONAME = process.env.CEZ_AUTONAME;
-    process.env.CEZ_DRY_RUN = '1';
+    savedEnv.HSQ_DRY_RUN = process.env.HSQ_DRY_RUN;
+    savedEnv.HSQ_MOCK_ARGS_FILE = process.env.HSQ_MOCK_ARGS_FILE;
+    savedEnv.HSQ_AUTONAME = process.env.HSQ_AUTONAME;
+    process.env.HSQ_DRY_RUN = '1';
     // Dry-run skips naming by default (canned titles would clobber honest
     // heuristics in demos/e2e); '1' forces the mock path for these tests.
-    process.env.CEZ_AUTONAME = '1';
-    process.env.CEZ_MOCK_ARGS_FILE = argsFile;
+    process.env.HSQ_AUTONAME = '1';
+    process.env.HSQ_MOCK_ARGS_FILE = argsFile;
     store = RunStore.open(join(repoRoot, '.ai/cezar'));
     // Cap 1 (workspace-level since step 2.5) serializes the suite's runs.
     manager = createFixtureManager(store, repoRoot, { home: testHome(),
@@ -307,32 +307,32 @@ describe('systemPrompt end-to-end (dry run)', () => {
       expect(after?.prNumber).toBe(437);
     }, 30_000);
 
-    it('turn-end refresh skips under CEZ_DRY_RUN and when the toggle or ownership forbids it', async () => {
+    it('turn-end refresh skips under HSQ_DRY_RUN and when the toggle or ownership forbids it', async () => {
       const seam = bookkeeper;
       const record = seamManager.startRun(skillWorkflow, { task: '437' });
 
-      // Dry-run guard (without the CEZ_AUTONAME=1 force): no key is recorded,
+      // Dry-run guard (without the HSQ_AUTONAME=1 force): no key is recorded,
       // the namer is never consulted.
-      const forced = process.env.CEZ_AUTONAME;
-      delete process.env.CEZ_AUTONAME;
+      const forced = process.env.HSQ_AUTONAME;
+      delete process.env.HSQ_AUTONAME;
       await seam.maybeRefreshTitle(record.id, 'made real progress on the fix');
       expect(seamMemory.read(record.id, 'namerKey')).toBeUndefined();
-      process.env.CEZ_AUTONAME = forced;
+      process.env.HSQ_AUTONAME = forced;
 
       // Outside dry-run, a fast-failing fake binary guards against real spawns.
-      const savedDry = process.env.CEZ_DRY_RUN;
-      const savedBin = process.env.CEZ_CLAUDE_BIN;
-      const savedToggle = process.env.CEZ_TITLE_UPDATES;
-      delete process.env.CEZ_DRY_RUN;
-      process.env.CEZ_CLAUDE_BIN = '/nonexistent/cez-test-claude';
+      const savedDry = process.env.HSQ_DRY_RUN;
+      const savedBin = process.env.HSQ_CLAUDE_BIN;
+      const savedToggle = process.env.HSQ_TITLE_UPDATES;
+      delete process.env.HSQ_DRY_RUN;
+      process.env.HSQ_CLAUDE_BIN = '/nonexistent/cez-test-claude';
       try {
         // Env default OFF → skip before any runner call.
-        process.env.CEZ_TITLE_UPDATES = '0';
+        process.env.HSQ_TITLE_UPDATES = '0';
         await seam.maybeRefreshTitle(record.id, 'more progress');
         expect(seamMemory.read(record.id, 'namerKey')).toBeUndefined();
 
         // Toggle ON but the title is user-owned → skip.
-        process.env.CEZ_TITLE_UPDATES = '1';
+        process.env.HSQ_TITLE_UPDATES = '1';
         seamStore.updateRun(record.id, { title: 'Mine', titleSummary: 'Mine', titleOrigin: 'user' });
         await seam.maybeRefreshTitle(record.id, 'even more progress');
         expect(seamMemory.read(record.id, 'namerKey')).toBeUndefined();
@@ -344,12 +344,12 @@ describe('systemPrompt end-to-end (dry run)', () => {
         await seam.maybeRefreshTitle(record.id, 'progress worth naming');
         expect(seamMemory.read(record.id, 'namerKey')).toContain('progress worth naming');
       } finally {
-        if (savedDry === undefined) delete process.env.CEZ_DRY_RUN;
-        else process.env.CEZ_DRY_RUN = savedDry;
-        if (savedBin === undefined) delete process.env.CEZ_CLAUDE_BIN;
-        else process.env.CEZ_CLAUDE_BIN = savedBin;
-        if (savedToggle === undefined) delete process.env.CEZ_TITLE_UPDATES;
-        else process.env.CEZ_TITLE_UPDATES = savedToggle;
+        if (savedDry === undefined) delete process.env.HSQ_DRY_RUN;
+        else process.env.HSQ_DRY_RUN = savedDry;
+        if (savedBin === undefined) delete process.env.HSQ_CLAUDE_BIN;
+        else process.env.HSQ_CLAUDE_BIN = savedBin;
+        if (savedToggle === undefined) delete process.env.HSQ_TITLE_UPDATES;
+        else process.env.HSQ_TITLE_UPDATES = savedToggle;
       }
     }, 30_000);
 
@@ -471,10 +471,10 @@ describe('handoff journal system prompt (dry run)', () => {
   beforeAll(async () => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-followup-gate-'));
     argsFile = join(repoRoot, 'mock-args.ndjson');
-    savedEnv.CEZ_DRY_RUN = process.env.CEZ_DRY_RUN;
-    savedEnv.CEZ_MOCK_ARGS_FILE = process.env.CEZ_MOCK_ARGS_FILE;
-    process.env.CEZ_DRY_RUN = '1';
-    process.env.CEZ_MOCK_ARGS_FILE = argsFile;
+    savedEnv.HSQ_DRY_RUN = process.env.HSQ_DRY_RUN;
+    savedEnv.HSQ_MOCK_ARGS_FILE = process.env.HSQ_MOCK_ARGS_FILE;
+    process.env.HSQ_DRY_RUN = '1';
+    process.env.HSQ_MOCK_ARGS_FILE = argsFile;
     await run('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
     await run('git', ['config', 'gc.auto', '0'], { cwd: repoRoot });
     await run('git', ['config', 'maintenance.auto', 'false'], { cwd: repoRoot });
@@ -531,7 +531,7 @@ describe('handoff journal system prompt (dry run)', () => {
 
   it('keeps the per-task handoff journal and lifecycle tools', async () => {
     const id = await runToEnd({ task: 'do the thing mock:cezar-done' });
-    expect(capturedSystemPrompt()).toContain('CEZ_HANDOFF_FILE');
+    expect(capturedSystemPrompt()).toContain('HSQ_HANDOFF_FILE');
     // hearsay-tools/cezarion#1234: the lifecycle rides in the same contract, as Squawk tool calls.
     expect(capturedSystemPrompt()).toContain('call squawk_done');
     expect(capturedSystemPrompt()).toContain('kind "timer" to re-check later');

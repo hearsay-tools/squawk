@@ -42,7 +42,7 @@ describe('forge dispatch through a fake forge', () => {
 
   beforeEach(() => {
     vi.stubEnv('HSQ_DRY_RUN', '');
-    vi.stubEnv('CEZ_DRY_RUN', '');
+    vi.stubEnv('HSQ_DRY_RUN', '');
     __clearPullRequestStatusesForTests();
     dir = mkdtempSync(join(tmpdir(), 'cez-forge-dispatch-'));
     mkdirSync(join(dir, '.ai/cezar'), { recursive: true });

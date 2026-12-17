@@ -23,11 +23,11 @@ describe('boot, HTTP, WebSocket, CLI and task execution with bundled reports and
   beforeEach(async () => {
     vi.resetModules();
     vi.stubEnv('HSQ_REVIEW_GATE', '0');
-    vi.stubEnv('CEZ_REVIEW_GATE', '0');
+    vi.stubEnv('HSQ_REVIEW_GATE', '0');
     vi.stubEnv('HSQ_AUTONAME', '0');
-    vi.stubEnv('CEZ_AUTONAME', '0');
+    vi.stubEnv('HSQ_AUTONAME', '0');
     vi.stubEnv('HSQ_DRY_RUN', '1');
-    vi.stubEnv('CEZ_DRY_RUN', '1');
+    vi.stubEnv('HSQ_DRY_RUN', '1');
     root = mkdtempSync(join(realpathSync(tmpdir()), 'hsq-absent-rw-'));
     emptyFeatures = mkdtempSync(join(root, 'features-'));
     emptyHost = mkdtempSync(join(root, 'host-'));

@@ -77,7 +77,7 @@ describe('closed-session refusal effects through public recovery', () => {
     // Recovery must reach the gate, while owned capacity prevents later continuation launches.
     const semaphore = new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 }, load: async () => ({ maxParallel: 0, memoryLimitMb: null }) });
     manager = createFixtureManager(store, root, { home: testHome(), semaphore });
-    vi.stubEnv('CEZ_AUTONAME', '0');
+    vi.stubEnv('HSQ_AUTONAME', '0');
   });
   afterEach(async () => {
     manager.dispose();

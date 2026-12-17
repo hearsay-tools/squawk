@@ -100,7 +100,7 @@ async function observeFollowOn(backend: string): Promise<FollowOnObservation> {
   const consumed: string[] = [];
   const obs = await driveSeam(backend, 'steer-tool', {
     // The OpenCode mock answers steers in a follow-on run 300 ms after the idle; other mocks ignore it.
-    spec: { env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: '', CEZ_MOCK_OPENCODE_FOLLOW_ON_MS: '300' } },
+    spec: { env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '', HSQ_MOCK_OPENCODE_FOLLOW_ON_MS: '300' } },
     sessionOptions: { onAgentInputConsumed: ids => { consumed.push(...ids); } },
     whileOpen: async (session, { v1 }) => {
       const turnEnded = () => v1.some(e => e.type === 'turn-end');
@@ -244,7 +244,7 @@ export const SESSION_GROUPS = {
           it(`${backend} S14 ${resume ? 'resumes' : 'starts'} and completes repeated human messages under provider policy`, async () => {
             const resumeSessionId = resumeSessionIdFor(backend);
             const obs = await driveSeam(backend, 'baseline', {
-              spec: { resume, ...(resumeSessionId ? { sessionId: resumeSessionId } : {}), env: { MOCK_CODEX_REQUIREMENTS: JSON.stringify({ allowedSandboxModes: ['read-only', 'workspace-write'] }), CEZ_HANDOFF_FILE: '', } },
+              spec: { resume, ...(resumeSessionId ? { sessionId: resumeSessionId } : {}), env: { MOCK_CODEX_REQUIREMENTS: JSON.stringify({ allowedSandboxModes: ['read-only', 'workspace-write'] }), HSQ_HANDOFF_FILE: '', } },
               whileOpen: async (session, { v1 }) => {
                 for (let count = 1; count <= 3; count++) {
                   await waitFor(() => v1.filter(e => e.type === 'turn-end').length >= count);
@@ -402,7 +402,7 @@ export const SESSION_GROUPS = {
                   cwd: dir, resume, toolGrant: explicitToolGrant(['Read', 'Bash'], ['git status']),
                   systemPrompt: 'Use native subagents for research; use Squawk workers for work that needs a worktree.',
                   ...(governed ? { restrictCrossSessionMessaging: true } : {}),
-                  env: { CEZ_MOCK_ARGS_FILE: path, CEZ_HANDOFF_FILE: '', },
+                  env: { HSQ_MOCK_ARGS_FILE: path, HSQ_HANDOFF_FILE: '', },
                 } });
                 expect(obs.v1.filter(event => event.type === 'error')).toEqual([]);
                 expect(obs.v1.at(-1)?.type).toBe('done');
@@ -434,7 +434,7 @@ export const SESSION_GROUPS = {
               });
               const obs = await driveSeam(backend, 'baseline', { spec: {
                 cwd: dir, resume: true, restrictCrossSessionMessaging: true,
-                env: { CEZ_MOCK_ARGS_FILE: path, CEZ_HANDOFF_FILE: '', },
+                env: { HSQ_MOCK_ARGS_FILE: path, HSQ_HANDOFF_FILE: '', },
               } });
               expect(obs.v1.filter(event => event.type === 'error')).toEqual([]);
               const rows = readMockRecords<HttpRequestRow>(path);
@@ -450,7 +450,7 @@ export const SESSION_GROUPS = {
             try {
               const obs = await driveSeam(backend, 'baseline', { spec: {
                 cwd: dir, resume: true, restrictCrossSessionMessaging: true,
-                env: { CEZ_MOCK_ARGS_FILE: path, CEZ_HANDOFF_FILE: '', },
+                env: { HSQ_MOCK_ARGS_FILE: path, HSQ_HANDOFF_FILE: '', },
               } });
               expect(obs.v1.filter(event => event.type === 'error')).toEqual([]);
               const rows = readMockRecords<HttpRequestRow>(path);
@@ -484,7 +484,7 @@ export const SESSION_GROUPS = {
               if (resume) seedMockSession(backend, path);
               const obs = await driveSeam(backend, 'baseline', { spec: {
                 cwd: dir, resume,
-                env: { CEZ_MOCK_ARGS_FILE: path, CEZ_HANDOFF_FILE: '', },
+                env: { HSQ_MOCK_ARGS_FILE: path, HSQ_HANDOFF_FILE: '', },
               } });
               expect(obs.v1.filter(event => event.type === 'error')).toEqual([]);
               expect(obs.v1.at(-1)?.type).toBe('done');
@@ -551,7 +551,7 @@ export const SESSION_GROUPS = {
               const policy = runnerDefinition(backend).mock.toolGrantObservation === 'permission-policy';
               const obs = await driveSeam(backend, 'baseline', {
                 ...(policy ? { whileOpen: allowProbePermissions } : {}),
-                spec: { cwd: dir, sessionId: undefined, ...spec, env: { ...probeEnv(name), ...(policy ? { CEZ_MOCK_PERMISSION_PROBE: '1' } : {}), ...spec.env } },
+                spec: { cwd: dir, sessionId: undefined, ...spec, env: { ...probeEnv(name), ...(policy ? { HSQ_MOCK_PERMISSION_PROBE: '1' } : {}), ...spec.env } },
               });
               expect(obs.v1.filter((e) => e.type === 'error')).toEqual([]);
               recordings.set(key, readRecording(dir, name));
@@ -618,11 +618,11 @@ export const SESSION_GROUPS = {
   // forwarded env, OpenCode's runtime config, Pi's extension and tool admission),
   // and each mock lists the tools through the real bundled adapter.
   // The injected Preview feature's tools are listed unless its flag is off (`scope.preview`, default on),
-  // and `squawk_schedule_task` and `squawk_scheduled_tasks` unless `CEZ_AUTOMATIONS=0` (hearsay-tools/cezarion#1465).
+  // and `squawk_schedule_task` and `squawk_scheduled_tasks` unless `HSQ_AUTOMATIONS=0` (hearsay-tools/cezarion#1465).
   // Exercise the default and both explicit states of both flags on every native wire.
   tools(r: HarnessRegistrar) {
     const { describeRunners, runners, it, scope } = r;
-    describeRunners('tools', 'harness parity — squawkTools list behind HSQ_PREVIEW and CEZ_AUTOMATIONS', () => {
+    describeRunners('tools', 'harness parity — squawkTools list behind HSQ_PREVIEW and HSQ_AUTOMATIONS', () => {
       const wait = { id: '11111111-1111-4111-8111-111111111111', generation: 'gen', turnId: 'turn', timeoutSeconds: 1800, until: 'checks' as const, wakeOnConflict: true, prUrl: 'https://github.com/owner/repo/pull/1', repository: 'owner/repo', prNumber: 1, headSha: 'a'.repeat(40), registeredAt: '2026-09-22T00:00:00.000Z', deadline: '2026-09-22T00:30:00.000Z', phase: 'registered' as const };
       // hearsay-tools/cezarion#1305: runners whose step-default bypasses the CLI allowlist also
       // run the default list, which admits extension tools through no allowlist.
@@ -633,15 +633,15 @@ export const SESSION_GROUPS = {
           : []),
       ];
       for (const backend of runners) for (const value of [undefined, '1', '0']) for (const { label, toolGrant } of lists(backend)) {
-        it(`${backend} R35 lists tools with HSQ_PREVIEW and CEZ_AUTOMATIONS ${value ?? 'unset'}${label}`, async () => {
+        it(`${backend} R35 lists tools with HSQ_PREVIEW and HSQ_AUTOMATIONS ${value ?? 'unset'}${label}`, async () => {
           vi.stubEnv('HSQ_PREVIEW', value);
-          vi.stubEnv('CEZ_AUTOMATIONS', value);
+          vi.stubEnv('HSQ_AUTOMATIONS', value);
           const { CiToolController } = await import('../ci-wait/controller.ts');
           const controller = await CiToolController.start();
           const dir = mkdtempSync(join(tmpdir(), 'cez-tools-list-'));
           try {
             const session = controller.provision({ registerWait: async () => ({ answer: { ok: true, wait_id: wait.id, kind: WAIT_KIND.pr, deadline: wait.deadline, open_waits: [] }, wait: { ...wait, kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, phase: WAIT_PHASE.open } }), ask: async () => ({ ok: false, code: 'unavailable', message: 'none' }), cancelWait: async () => ({ cancelled: false, code: 'not_found', message: 'none' }), finishTurn: async () => ({ ok: true, finishes: 'at_turn_end', completes: 'task', open_waits: [] }) });
-            const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: session.descriptor, toolGrant, env: { ...session.env, CEZ_MOCK_ARGS_FILE: join(dir, 'wire'), CEZ_MOCK_CI_PR: wait.prUrl, CEZ_MOCK_CI_RESULT: join(dir, 'result'), CEZ_HANDOFF_FILE: '', } } });
+            const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: session.descriptor, toolGrant, env: { ...session.env, HSQ_MOCK_ARGS_FILE: join(dir, 'wire'), HSQ_MOCK_CI_PR: wait.prUrl, HSQ_MOCK_CI_RESULT: join(dir, 'result'), HSQ_HANDOFF_FILE: '', } } });
             expect(obs.v1.filter((event) => event.type === 'error')).toEqual([]);
             const waits = ['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action'];
             const preview = scope !== 'once' && scope.preview ? scope.preview.toolNames : [];
@@ -664,7 +664,7 @@ export const SESSION_GROUPS = {
   },
 
   // hearsay-tools/cezarion#784: the agent drives the task's preview browser through
-  // `agent-browser --cdp "$CEZ_PREVIEW_CDP_URL"`, so the address must reach each runner's own native
+  // `agent-browser --cdp "$HSQ_PREVIEW_CDP_URL"`, so the address must reach each runner's own native
   // process, which the agent's Bash inherits. The session comes from the real tool controller and
   // the injected Preview feature's launch part (`scope.preview`). `mock-env-record.mjs`, preloaded
   // through NODE_OPTIONS, records each mock's own process env. Without the feature, no cell runs.
@@ -674,7 +674,7 @@ export const SESSION_GROUPS = {
     describeRunners('cdp', 'harness parity — preview CDP address in the agent env', () => {
       if (!preview) return;
       for (const backend of runners) for (const enabled of [true, false]) {
-        it(`${backend} R125 ${enabled ? 'carries' : 'omits'} CEZ_PREVIEW_CDP_URL with Preview ${enabled ? 'on by default' : 'off'}`, async () => {
+        it(`${backend} R125 ${enabled ? 'carries' : 'omits'} HSQ_PREVIEW_CDP_URL with Preview ${enabled ? 'on by default' : 'off'}`, async () => {
           // Every step that can throw runs inside the try, so the cleanup ends what it started.
           let controller: { close(): Promise<void> } | undefined;
           let session: { close(): Promise<void> } | undefined;
@@ -688,15 +688,15 @@ export const SESSION_GROUPS = {
             const provisioned = started.provision({ registerWait: async () => ({ answer: { ok: false, code: 'unavailable', message: 'none' } }), ask: async () => ({ ok: false, code: 'unavailable', message: 'none' }), cancelWait: async () => ({ cancelled: false, code: 'not_found', message: 'none' }), finishTurn: async () => ({ ok: true, finishes: 'at_turn_end', completes: 'task', open_waits: [] }) });
             const cdp = await preview.cdpSession(provisioned, { runId: 'run-r125', cockpitOrigin: 'http://127.0.0.1:4321' });
             session = cdp;
-            const recording = mockEnvRecording(dir, ['CEZ_PREVIEW_CDP_URL']);
-            const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: provisioned.descriptor, env: { ...cdp.env, ...recording.env, CEZ_HANDOFF_FILE: '', } } });
+            const recording = mockEnvRecording(dir, ['HSQ_PREVIEW_CDP_URL']);
+            const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: provisioned.descriptor, env: { ...cdp.env, ...recording.env, HSQ_HANDOFF_FILE: '', } } });
             expect(obs.v1.filter((event) => event.type === 'error')).toEqual([]);
             const seen = recording.seenByMock(backend);
             if (!enabled) {
-              expect(seen.CEZ_PREVIEW_CDP_URL).toBeNull();
+              expect(seen.HSQ_PREVIEW_CDP_URL).toBeNull();
               return;
             }
-            const url = new URL(seen.CEZ_PREVIEW_CDP_URL!);
+            const url = new URL(seen.HSQ_PREVIEW_CDP_URL!);
             expect(`${url.protocol}//${url.host}`).toBe('ws://127.0.0.1:4321');
             const token = url.pathname.replace('/api/v1/preview/cdp/', '');
             expect(token).toMatch(/^[0-9a-f]{64}$/);

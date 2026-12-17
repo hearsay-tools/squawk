@@ -40,10 +40,10 @@ export function github() {
 }
 
 export function nativeWire(runner: string) {
-  process.env.CEZ_DRY_RUN = '0';
+  process.env.HSQ_DRY_RUN = '0';
   process.env[HARNESS_ADAPTERS[runner]!.binEnv] = HARNESS_ADAPTERS[runner]!.mockBin;
-  process.env.CEZ_MOCK_ARGS_FILE = join(root, 'args');
-  process.env.CEZ_MOCK_STDIN_FILE = join(root, 'stdin');
+  process.env.HSQ_MOCK_ARGS_FILE = join(root, 'args');
+  process.env.HSQ_MOCK_STDIN_FILE = join(root, 'stdin');
 }
 
 export const session = () => [...work.liveSessions].find(session => session.open)!;
@@ -92,7 +92,7 @@ export const notes = (id: string, text: string) => store.eventLog.readEvents(id)
 export async function questionBesideCi(runner: string) {
   nativeWire(runner);
   const release = join(root, 'ask-release');
-  process.env.CEZ_MOCK_RELEASE_FILE = release;
+  process.env.HSQ_MOCK_RELEASE_FILE = release;
   const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS[runner]!.scenarios['hold-cezar-ask']!, runner });
   await until(() => turnStarted(run.id));
   const ci = await openWait(run.id, { kind: WAIT_KIND.pr, pr, timeout_seconds: 600 });

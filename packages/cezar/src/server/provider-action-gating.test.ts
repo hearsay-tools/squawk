@@ -30,8 +30,8 @@ describe('provider action gating', () => {
   let startRun: ReturnType<typeof vi.fn>;
   let sendMessage: ReturnType<typeof vi.fn>;
   let continueRun: ReturnType<typeof vi.fn>;
-  const savedModelsLocked = process.env.CEZ_AGENT_MODELS_LOCKED;
-  const savedDryRun = process.env.CEZ_DRY_RUN;
+  const savedModelsLocked = process.env.HSQ_AGENT_MODELS_LOCKED;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
 
   const makeRun = (input: StartRunInput): RunRecord => store.createRun({
     title: 'Task',
@@ -60,8 +60,8 @@ describe('provider action gating', () => {
   };
 
   beforeEach(() => {
-    delete process.env.CEZ_AGENT_MODELS_LOCKED;
-    process.env.CEZ_DRY_RUN = '1';
+    delete process.env.HSQ_AGENT_MODELS_LOCKED;
+    process.env.HSQ_DRY_RUN = '1';
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-provider-action-gating-'));
     dataDir = join(repoRoot, '.ai/cezar');
     store = RunStore.open(dataDir);
@@ -82,10 +82,10 @@ describe('provider action gating', () => {
   afterEach(() => {
     store.persistence.flush();
     rmSync(repoRoot, { recursive: true, force: true });
-    if (savedModelsLocked === undefined) delete process.env.CEZ_AGENT_MODELS_LOCKED;
-    else process.env.CEZ_AGENT_MODELS_LOCKED = savedModelsLocked;
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedDryRun;
+    if (savedModelsLocked === undefined) delete process.env.HSQ_AGENT_MODELS_LOCKED;
+    else process.env.HSQ_AGENT_MODELS_LOCKED = savedModelsLocked;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedDryRun;
   });
 
   const expectDisabled = async (response: Response) => {
@@ -109,7 +109,7 @@ describe('provider action gating', () => {
   });
 
   it('keeps every runner selectable under the explicit model lock despite provider preferences', async () => {
-    process.env.CEZ_AGENT_MODELS_LOCKED = '1';
+    process.env.HSQ_AGENT_MODELS_LOCKED = '1';
     const response = await apiRequest(app, '/api/v1/runs', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -280,12 +280,12 @@ describe('the gate verifies before it refuses', () => {
   let repoRoot: string;
   let store: RunStore;
   let startRun: ReturnType<typeof vi.fn>;
-  const savedDryRun = process.env.CEZ_DRY_RUN;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
 
   beforeEach(() => {
     // The whole point is the real probe path, so dry-run (which reports everything connected) must
     // be off or these would pass without exercising anything.
-    delete process.env.CEZ_DRY_RUN;
+    delete process.env.HSQ_DRY_RUN;
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-gate-verify-'));
     store = RunStore.open(join(repoRoot, '.ai/cezar'));
     startRun = vi.fn((_workflow: WorkflowDef, input: StartRunInput) => store.createRun({
@@ -300,8 +300,8 @@ describe('the gate verifies before it refuses', () => {
   afterEach(() => {
     store.persistence.flush();
     rmSync(repoRoot, { recursive: true, force: true });
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedDryRun;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedDryRun;
   });
 
   /** A claude whose login state the test controls, with a clock it can advance. */

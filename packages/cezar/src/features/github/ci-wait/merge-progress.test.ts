@@ -61,7 +61,7 @@ it('uses the validated PR identity and requests only the latest lifecycle event'
 });
 
 it('supports dry-run progress without a network request', async () => {
-  const github = new GithubCiClient({ env: { ...process.env, CEZ_DRY_RUN: '1' } });
+  const github = new GithubCiClient({ env: { ...process.env, HSQ_DRY_RUN: '1' } });
   expect(await github.mergeProgress(pr, new AbortController().signal)).toMatchObject({ state: 'MERGED' });
 });
 

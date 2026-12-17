@@ -179,7 +179,7 @@ export function registrationCells(runners: string[], it: typeof registerTest = r
     it(`${runner} U10 timer wakes stop at the automatic-wake budget; one admitted turn is charged once`, async () => {
       nativeWire(runner);
       const release = join(root, 'u10-release');
-      process.env.CEZ_MOCK_RELEASE_FILE = release;
+      process.env.HSQ_MOCK_RELEASE_FILE = release;
       const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS[runner]!.scenarios['hold-gated']!, runner });
       await until(() => store.eventLog.readEvents(run.id).some(event => event.type === 'turn.started'));
       const tools = manager.squawkToolHandlers(run.id, toolGenerationOf(run.id));

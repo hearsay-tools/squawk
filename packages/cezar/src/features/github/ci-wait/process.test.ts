@@ -45,7 +45,7 @@ it('limits short queries to four and removes an aborted queued query',async()=>{
  for(const c of cs)c.abort();await Promise.all(queries);
 });
 it('uses the same structured commands in dry run without gh or credentials',async()=>{
- const client=new GithubCiClient({env:{CEZ_DRY_RUN:'1'}});const signal=new AbortController().signal;
+ const client=new GithubCiClient({env:{HSQ_DRY_RUN:'1'}});const signal=new AbortController().signal;
  const pr=await client.resolve('https://github.com/org/repo/pull/12',signal);expect(pr).toMatchObject({repository:'org/repo',prNumber:12});
  expect((await client.observe(pr,signal)).checks).toEqual([{name:'Dry-run checks',state:'SUCCESS',bucket:'pass',link:'',workflow:'CI',startedAt:'2026-01-01T00:00:00Z',required:false}]);
  await expect(client.watch(pr,signal)).resolves.toBeUndefined();

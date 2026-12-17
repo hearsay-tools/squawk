@@ -29,7 +29,7 @@ import type { RunManager } from '../../workflows/run.ts';
 export { PROVISION_ROWS } from './provision-rows.testkit.ts';
 
 export function delegationToken(spec: AgentRunSpec): string {
-  const token = spec.env?.CEZ_DELEGATION_TOKEN;
+  const token = spec.env?.HSQ_DELEGATION_TOKEN;
   expect(token).toBeDefined();
   return token!;
 }
@@ -62,7 +62,7 @@ export function provisionWorkflowFixture() {
   const recoveredStores: RunStore[] = [];
   const sessions: Array<{ spec: AgentRunSpec; session: AgentSession; emit(event: AgentEvent): void; finish(text?: string): void }> = [];
   beforeEach(async () => {
-    vi.stubEnv('CEZ_DRY_RUN', '1'); vi.stubEnv('CEZ_AUTONAME', '0');
+    vi.stubEnv('HSQ_DRY_RUN', '1'); vi.stubEnv('HSQ_AUTONAME', '0');
     f = fixture(); await f.releaseAdmission(); vi.restoreAllMocks();
     toolSessions.clear(); observeTools(f.manager);
     onTestFinished(scopeFixtureProcesses());
@@ -133,7 +133,7 @@ export function provisionWorkflowFixture() {
     await Promise.all([...fixtureWork(f.manager).pending].filter(([, label]) => label === 'pump').map(([promise]) => promise));
     expect(f.store.getRun(workerId)?.status).toBe('queued');
     expect(f.store.workerExecutions.readWorkerExecution(workerId)?.phase).toBe('queued');
-    expect(sessions.some(entry => entry.spec.env?.CEZ_TASK_ID === workerId)).toBe(false);
+    expect(sessions.some(entry => entry.spec.env?.HSQ_TASK_ID === workerId)).toBe(false);
   }
   async function launchAccepted(accepted: Awaited<ReturnType<typeof acceptIdentityWorker>>, mode: 'queued' | 'restart' | 'continue') {
     if (mode === 'restart') {
@@ -153,7 +153,7 @@ export function provisionWorkflowFixture() {
   /** The fake session calls squawk_done, then its turn ends, which completes an earlier workflow step
    *  (hearsay-tools/cezarion#1620, hearsay-tools/cezarion#2397). */
   const doneTurn = (entry: { spec: AgentRunSpec; emit(event: AgentEvent): void }, text: string) => void (async () => {
-    const runId = entry.spec.env!.CEZ_TASK_ID!;
+    const runId = entry.spec.env!.HSQ_TASK_ID!;
     const tools = toolSessions.get(runId);
     if (!tools) throw new Error(`no tool launch for ${runId}`);
     const answer = await tools.manager.squawkToolHandlers(runId, tools.generation).finishTurn({}, new AbortController().signal);

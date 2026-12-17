@@ -53,8 +53,8 @@ describe('skill resume continuation follow-ups (#790 review)', { timeout: 20_000
 
   beforeEach(async () => {
     restoreProcesses = scopeFixtureProcesses();
-    vi.stubEnv('CEZ_DRY_RUN', '1');
-    vi.stubEnv('CEZ_AUTONAME', '0');
+    vi.stubEnv('HSQ_DRY_RUN', '1');
+    vi.stubEnv('HSQ_AUTONAME', '0');
 
     launches = [];
     sessions = [];

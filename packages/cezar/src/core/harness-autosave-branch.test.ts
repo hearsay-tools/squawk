@@ -83,7 +83,7 @@ describe('harness parity — autosave on an agent-checked-out branch (#1004)', (
     // coalesced handoff line is what a resumed session reads.
     it(`${backend} R79 continuation periodic commit followed by a clean turn end is reported`, async () => {
 
-      vi.stubEnv('CEZ_AUTOSAVE', '1');
+      vi.stubEnv('HSQ_AUTOSAVE', '1');
       const intervals = vi.spyOn(globalThis, 'setInterval');
       try {
         await withOwnedInputRun(backend, 'baseline', async ({ repoRoot, store, manager, runId }) => {

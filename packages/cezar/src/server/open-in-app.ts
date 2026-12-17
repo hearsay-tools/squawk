@@ -10,7 +10,7 @@ import { isWsl, translateToWindowsPath } from './wsl.ts';
 /**
  * "Open in…" session takeover (#open-in): detect the editors / file managers / terminals on THIS
  * machine, and open a run's worktree in the one the user picks — the desktop-app equivalent of
- * the "cd <path>" hint. Local-only; the server gates these behind `localHandoff` (CEZ_REMOTE).
+ * the "cd <path>" hint. Local-only; the server gates these behind `localHandoff`.
  *
  * Detection is best-effort and cross-platform: an editor counts as present if its CLI is on PATH
  * or (macOS) its .app bundle is installed. Finder/file-manager and Terminal are always offered.

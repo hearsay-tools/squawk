@@ -36,7 +36,7 @@ let closeSession: (() => void) | undefined;
 const workflow = { source: 'built-in' as const, name: 'receipts', steps: [{ id: 'work', name: 'work', prompt: '{{task}}' }] };
 
 beforeEach(() => {
-  vi.stubEnv('CEZ_AUTONAME', '0');
+  vi.stubEnv('HSQ_AUTONAME', '0');
   root = mkdtempSync(join(tmpdir(), 'cez-receipt-boundary-'));
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root });
   writeFileSync(join(root, 'file.txt'), 'base');

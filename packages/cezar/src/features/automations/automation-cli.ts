@@ -74,7 +74,7 @@ One JSON object per invocation; exit 0 ok, 1 check failed, 2 refused or no cockp
                                            list adds "failing" (the last error and retry time) to an
                                            enabled GitHub poll after ${AUTOMATION_FAILURE_NOTICE_AFTER} checks fail in a row
 
-Address: CEZ_COCKPIT_URL + CEZ_PROJECT_ID (set inside a task). --url <origin>, --repo <dir> or CEZ_URL look
+Address: HSQ_COCKPIT_URL + HSQ_PROJECT_ID (set inside a task). --url <origin>, --repo <dir> or HSQ_URL look
 for a cockpit instead.`);
 
 const NO_COCKPIT = 'no cockpit address — this command works inside a task run by a cockpit with automations on; stop and report that automations are unavailable';

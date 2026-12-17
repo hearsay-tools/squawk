@@ -20,7 +20,7 @@ import { workerAccountBindingSchema } from './core/execution-identity.ts';
 // one-way door the PR body names.
 
 describe('registry-checked stored settings with every built-in registered', () => {
-  const originalHome = process.env.CEZ_HOME;
+  const originalHome = process.env.HSQ_HOME;
   let homeDir: string;
   let repoRoot: string;
 

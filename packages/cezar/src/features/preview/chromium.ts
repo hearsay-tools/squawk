@@ -17,7 +17,7 @@ import { LAUNCH_HANG_GUARD_MS, watchChromiumLaunch, type chromiumProcessProgress
 /**
  * The preview's Chromium: find one, download Chrome for Testing when there is none, launch it
  * headless with a per-task profile (#781, spec 2026-10-02-live-preview-v1). Sandboxing is never
- * relaxed here on its own: `--no-sandbox` is added only for `CEZ_PREVIEW_NO_SANDBOX=1`.
+ * relaxed here on its own: `--no-sandbox` is added only for `HSQ_PREVIEW_NO_SANDBOX=1`.
  */
 
 export type ChromiumFs = {

@@ -47,7 +47,7 @@ export function describeNativeSkillTriggers(runner: string): void {
       const stdinFile = join(dir, 'stdin.ndjson');
       const wire = () => nativeRecording(argsFile, stdinFile);
       const skill = { id: row === 'unknown' ? 'probe-missing' : SKILL, path: join(dir, 'SKILL.md'), args: ARGS };
-      const base: Partial<AgentRunSpec> = { cwd: dir, userPrompt: '', env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile } };
+      const base: Partial<AgentRunSpec> = { cwd: dir, userPrompt: '', env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile } };
       try {
         if (row === 'fallback-fresh') {
           const obs = await driveSeam(runner, 'baseline', { spec: { ...base, userPrompt: CONTINUE, resumeFallbackSkill: { ...skill, args: '' } } });

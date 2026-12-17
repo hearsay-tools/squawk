@@ -38,7 +38,7 @@ describe('project context failures over HTTP and live feeds', () => {
     bootRoot = mkdtempSync(join(tmpdir(), 'cez-ctx-fail-boot-'));
     otherRoot = mkdtempSync(join(tmpdir(), 'cez-ctx-fail-other-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
-    vi.stubEnv('CEZ_DRY_RUN', '1');
+    vi.stubEnv('HSQ_DRY_RUN', '1');
     for (const root of [bootRoot, otherRoot]) mkdirSync(join(root, '.ai/cezar'), { recursive: true });
     clearProjectProbeCache();
     store = RunStore.open(join(bootRoot, '.ai/cezar'));

@@ -79,7 +79,7 @@ it('readiness settled uncollected completion sends the collect refusal without t
     expect(waitOf(store.getRun(p.id))).toBeUndefined();
     expect(store.getRun(p.id)?.agentInputs?.filter(input => input.source === 'lifecycle') ?? []).toEqual([]);
     await collect(w.id);
-    process.env.CEZ_REVIEW_GATE = '1';
+    process.env.HSQ_REVIEW_GATE = '1';
     writeFileSync(join(store.getRun(p.id)!.worktreePath!, 'parent-result.txt'), 'parent result');
     sessionOf(p.id).sendMessage([{ type: 'text', text: toolCall('squawk_done', {}) }]);
     await until(() => !manager.isActive(p.id));

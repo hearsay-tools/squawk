@@ -9,7 +9,7 @@ import { sessionId, unsafeSessionIds } from '../../test/fixtures/resume-commands
 // The golden take-over command of every runner is in its own folder (`runner-golden.testkit.ts`).
 
 describe('resume commands — shared golden parity across BUILT_IN_RUNNER_IDS', () => {
-  beforeEach(() => { vi.stubEnv('CEZ_OMP_BIN', undefined); });
+  beforeEach(() => { vi.stubEnv('HSQ_OMP_BIN', undefined); });
   afterEach(() => vi.unstubAllEnvs());
 
   it.each(BUILT_IN_RUNNER_IDS)('matches the golden take-over command for %s', (runner) => {
@@ -67,7 +67,7 @@ describe('terminalExecutable — PATH name or the configured executable', () => 
   afterEach(() => vi.unstubAllEnvs());
 
   it('starts a path-name runner by its PATH name, even in dry-run', () => {
-    vi.stubEnv('CEZ_DRY_RUN', '1');
+    vi.stubEnv('HSQ_DRY_RUN', '1');
     for (const runner of BUILT_IN_RUNNER_IDS) {
       const executable = runnerDefinition(runner).cli.terminalExecutable;
       if (runnerDefinition(runner).cli.interactive === false) { expect(terminalExecutable(runner)).toBeNull(); continue; }

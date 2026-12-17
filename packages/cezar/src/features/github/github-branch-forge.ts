@@ -255,7 +255,7 @@ async function lookupKeys(
 }
 
 /** The default forge: the ref-status cache for created PRs, and per-head GraphQL lookups with a
- *  one-minute cache per head. `CEZ_DRY_RUN=1` never shells out. */
+ *  one-minute cache per head. `HSQ_DRY_RUN=1` never shells out. */
 /** The GitHub branch forge: every listing a branch row reads. */
 export type GithubBranchForge = BranchForge & Required<Pick<BranchForge, 'openPrs' | 'prsForCommits'>>;
 

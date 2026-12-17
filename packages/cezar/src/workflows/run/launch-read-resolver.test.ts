@@ -33,7 +33,7 @@ let id: string;
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'cez-launch-read-'));
   useTestHome(join(root, 'home') ? Home.sandbox(join(root, 'home')) : undefined);
-  vi.stubEnv('CEZ_AGENT_MODELS_LOCKED', '0');
+  vi.stubEnv('HSQ_AGENT_MODELS_LOCKED', '0');
   store = RunStore.open(root);
   context = { createRunner: noRunners, home: testHome(), store, dataDir: root, repoRoot: root, semaphore: new WorkspaceSemaphore({ home: testHome() }), work: new TrackedWork(), disposed: () => false };
   id = store.createRun({ title: 'Launch', workflow: 'accepted', task: 'original', steps: [{ id: 'first', name: 'First', kind: STEP_KIND.agent }] }).id;

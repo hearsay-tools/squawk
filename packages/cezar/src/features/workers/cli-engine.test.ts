@@ -32,7 +32,7 @@ describe('bundled worker CLI', { timeout: 20_000 }, () => {
     controller.attachProject({ home: testHome(), id: 'project', root: f.root, dataDir: projectPaths(f.root).write, store: f.store, manager: f.manager as unknown as SessionRunManager });
     url = controller.url!;
     const token = controller.credentials.issue('project', f.parent.id, randomUUID());
-    env = { CEZ_DELEGATION_URL: url, CEZ_DELEGATION_TOKEN: token };
+    env = { HSQ_DELEGATION_URL: url, HSQ_DELEGATION_TOKEN: token };
     output = vi.spyOn(console, 'log').mockImplementation(() => {});
   });
   afterEach(async () => { await controller?.close(); await f?.close(); vi.restoreAllMocks(); vi.unstubAllEnvs(); });

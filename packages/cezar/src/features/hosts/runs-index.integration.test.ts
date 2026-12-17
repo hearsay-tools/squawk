@@ -79,8 +79,8 @@ describe('two-server host task index and search integration (hearsay-tools/squaw
     { timeout: 45_000 },
     async () => {
       vi.stubEnv('HSQ_DRY_RUN', '1');
-      vi.stubEnv('CEZ_DRY_RUN', '1');
-      vi.stubEnv('CEZ_AUTONAME', '0');
+      vi.stubEnv('HSQ_DRY_RUN', '1');
+      vi.stubEnv('HSQ_AUTONAME', '0');
       vi.stubEnv('HSQ_REMOTE', '1');
 
       const mainHome = Home.sandbox(rig.makeTempDir('hsq-s5a-main-'));

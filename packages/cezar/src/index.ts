@@ -3,7 +3,6 @@ import { commandText } from './home/command.ts';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { warnLegacyEnv } from './home/deprecation.ts';
 import { resolveHome } from './home/resolve.ts';
 import type { Home } from './home/home.ts';
 import { main, defaultCliDeps } from './cli-dispatch.ts';
@@ -14,8 +13,6 @@ import { installWindowsIdentityStore } from './workspaces/windows-identity-store
 
 // Workspace receipts and markers use the host's identity store (ADR 0032).
 installWindowsIdentityStore();
-
-warnLegacyEnv(process.env);
 
 // ---- workspace boot ----------------------------------------------------------
 
@@ -95,9 +92,9 @@ function readOwnName(): string {
   try {
     const here = dirname(fileURLToPath(import.meta.url));
     const pkg = JSON.parse(readFileSync(join(here, '..', 'package.json'), 'utf8')) as { name?: string };
-    return pkg.name ?? '@wjarka/cezarion';
+    return pkg.name ?? '@hearsay-tools/squawk';
   } catch {
-    return '@wjarka/cezarion';
+    return '@hearsay-tools/squawk';
   }
 }
 

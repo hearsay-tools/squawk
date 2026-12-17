@@ -55,9 +55,9 @@ const memoryWorkspaceConfig = (disabledProviders: ProviderId[] = []) => {
 describe('workspace provider API', () => {
   let root: string;
   let store: RunStore;
-  const savedModelsLocked = process.env.CEZ_AGENT_MODELS_LOCKED;
-  const savedDryRun = process.env.CEZ_DRY_RUN;
-  const savedRemote = process.env.CEZ_REMOTE;
+  const savedModelsLocked = process.env.HSQ_AGENT_MODELS_LOCKED;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
+  const savedRemote = process.env.HSQ_REMOTE;
 
   beforeEach(() => {
     for (const golden of Object.values(GOLDENS)) {
@@ -65,21 +65,21 @@ describe('workspace provider API', () => {
     }
     root = mkdtempSync(join(tmpdir(), 'cez-providers-api-'));
     store = RunStore.open(join(root, '.ai/cezar'));
-    delete process.env.CEZ_AGENT_MODELS_LOCKED;
-    delete process.env.CEZ_DRY_RUN;
-    delete process.env.CEZ_REMOTE;
+    delete process.env.HSQ_AGENT_MODELS_LOCKED;
+    delete process.env.HSQ_DRY_RUN;
+    delete process.env.HSQ_REMOTE;
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
     store.persistence.flush();
     rmSync(root, { recursive: true, force: true });
-    if (savedModelsLocked === undefined) delete process.env.CEZ_AGENT_MODELS_LOCKED;
-    else process.env.CEZ_AGENT_MODELS_LOCKED = savedModelsLocked;
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedDryRun;
-    if (savedRemote === undefined) delete process.env.CEZ_REMOTE;
-    else process.env.CEZ_REMOTE = savedRemote;
+    if (savedModelsLocked === undefined) delete process.env.HSQ_AGENT_MODELS_LOCKED;
+    else process.env.HSQ_AGENT_MODELS_LOCKED = savedModelsLocked;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedDryRun;
+    if (savedRemote === undefined) delete process.env.HSQ_REMOTE;
+    else process.env.HSQ_REMOTE = savedRemote;
   });
 
   const service = (
@@ -167,7 +167,7 @@ describe('workspace provider API', () => {
   });
 
   it('GET /api/v1/providers/status skips probes and provider preferences under the explicit model lock', async () => {
-    process.env.CEZ_AGENT_MODELS_LOCKED = '1';
+    process.env.HSQ_AGENT_MODELS_LOCKED = '1';
     const runCommand = vi.fn<RunProviderCommand>();
     const workspaceConfig = memoryWorkspaceConfig(PROVIDER_IDS.slice(0, -1));
     const response = await apiRequest(app({

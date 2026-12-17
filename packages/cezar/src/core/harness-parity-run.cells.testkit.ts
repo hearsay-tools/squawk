@@ -80,8 +80,8 @@ const assertRules = (text: string, rules: readonly string[]) => {
 };
 const recording = async (body: (dir: string) => Promise<void>) => {
   const dir = mkdtempSync(join(tmpdir(), 'cez-monitoring-prompt-'));
-  vi.stubEnv('CEZ_MOCK_ARGS_FILE', join(dir, 'args'));
-  vi.stubEnv('CEZ_MOCK_STDIN_FILE', join(dir, 'stdin'));
+  vi.stubEnv('HSQ_MOCK_ARGS_FILE', join(dir, 'args'));
+  vi.stubEnv('HSQ_MOCK_STDIN_FILE', join(dir, 'stdin'));
   try { await body(dir); }
   finally { vi.unstubAllEnvs(); rmSync(dir, { recursive: true, force: true }); }
 };

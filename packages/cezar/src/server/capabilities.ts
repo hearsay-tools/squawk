@@ -7,12 +7,12 @@ import { productEnv, remoteEnvEnabled } from '../core/product-env.ts';
  * `localHandoff` (cockpit-ui redesign spec §"Deployment modes — local vs
  * hosted"): the default deployment is `npx cezarion` on localhost, where
  * handing a session off to a local terminal/editor makes sense. On a VPS/remote
- * box it doesn't: `CEZ_REMOTE=1` (or binding a non-loopback host) switches to
+ * box it doesn't: `HSQ_REMOTE=1` (or binding a non-loopback host) switches to
  * hosted mode — the UI hides every local-machine affordance and the open-in-*
  * endpoints 409.
  *
  * `automations` (spec 2026-07-25-github-automations, #801): GitHub automations
- * are on by default; only `CEZ_AUTOMATIONS=0` disables them. Off, the
+ * are on by default; only `HSQ_AUTOMATIONS=0` disables them. Off, the
  * `Automations` nav item is gone everywhere it is rendered, the
  * `/automations*` endpoints refuse, and the workspace scheduler never polls
  * GitHub or fires schedules. The flag removes the behavior, not only the UI.
@@ -32,8 +32,8 @@ import { productEnv, remoteEnvEnabled } from '../core/product-env.ts';
  * application launches stay local-only.
  *
  * Usage presentation: token counts and monetary cost stay visible by default.
- * `CEZ_HIDE_TOKEN_USAGE=1` and `CEZ_HIDE_COST=1` hide them independently;
- * legacy `CEZ_HIDE_TOKEN_METRICS=1` remains the master hide-all switch. None
+ * `HSQ_HIDE_TOKEN_USAGE=1` and `HSQ_HIDE_COST=1` hide them independently;
+ * legacy `HSQ_HIDE_TOKEN_METRICS=1` remains the master hide-all switch. None
  * changes collection, persistence, events, or API run records.
  */
 
@@ -128,8 +128,8 @@ export function isLoopbackHostHeader(host: string | null | undefined): boolean {
   return isLoopbackName(normalizeHostname(host));
 }
 
-/** `CEZ_REMOTE=1` or a non-loopback bind host ⇒ hosted mode (no local handoff).
- *  `CEZ_AUTOMATIONS=0` ⇒ automations are disabled.
+/** `HSQ_REMOTE=1` or a non-loopback bind host ⇒ hosted mode (no local handoff).
+ *  `HSQ_AUTOMATIONS=0` ⇒ automations are disabled.
  *  `preview` is the bundled Preview feature's registration (#781); `false` while it is absent.
  *
  *  Read per request. The automations flag is a boot-time setting: the workspace scheduler is

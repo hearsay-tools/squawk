@@ -57,7 +57,7 @@ describe('native runner asks as question cards (hearsay-tools/squawk#5233)', () 
       const runner = await create(...args);
       const start = runner.startSession.bind(runner);
       vi.spyOn(runner, 'startSession').mockImplementation((spec, onEvent, options) => {
-        const taskId = spec.env!.CEZ_TASK_ID!;
+        const taskId = spec.env!.HSQ_TASK_ID!;
         callbacks.set(taskId, options ?? {});
         const session = start(spec, onEvent, options);
         const respond = vi.fn<NonNullable<AgentSession['respondQuestion']>>(() => true);

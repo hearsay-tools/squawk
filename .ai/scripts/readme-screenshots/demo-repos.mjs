@@ -76,9 +76,9 @@ export function writeTree(root, files) {
 /** The Squawk workflows and skills both demo repositories carry. */
 export function squawkFiles() {
   const files = {};
-  for (const [name, text] of Object.entries(DEMO_WORKFLOWS)) files[`.ai/cezar/workflows/${name}`] = text;
+  for (const [name, text] of Object.entries(DEMO_WORKFLOWS)) files[`.ai/squawk/workflows/${name}`] = text;
   for (const [name, description] of Object.entries(DEMO_SKILLS)) {
-    files[`.ai/cezar/skills/${name}.md`] = `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n\n${description}\n`;
+    files[`.ai/squawk/skills/${name}.md`] = `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n\n${description}\n`;
   }
   return files;
 }

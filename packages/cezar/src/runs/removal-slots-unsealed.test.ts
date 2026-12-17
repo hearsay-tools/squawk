@@ -56,7 +56,7 @@ it('a deletion throws and removes no row, history, artifact or tmp directory', (
 });
 
 it('a reclaim throws and keeps the worktree and the run unstamped', async () => {
-  const savedHome = process.env.CEZ_HOME;
+  const savedHome = process.env.HSQ_HOME;
   const paths = await worktreesRepo();
   cleanups.push(() => removeWorktreesRepo(paths, savedHome));
   const store = RunStore.open(join(paths.repoRoot, '.ai/cezar'));
@@ -70,7 +70,7 @@ it('a reclaim throws and keeps the worktree and the run unstamped', async () => 
 });
 
 it('a worktree removal throws and keeps the checkout', async () => {
-  const savedHome = process.env.CEZ_HOME;
+  const savedHome = process.env.HSQ_HOME;
   const paths = await worktreesRepo();
   cleanups.push(() => removeWorktreesRepo(paths, savedHome));
   const store = RunStore.open(join(paths.repoRoot, '.ai/cezar'));

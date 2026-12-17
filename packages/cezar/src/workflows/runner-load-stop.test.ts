@@ -26,8 +26,8 @@ afterEach(async () => {
 });
 
 it.each(['fresh', 'Continue'] as const)('%s: a Stop during the runner load launches nothing and provisions nothing', async mode => {
-  vi.stubEnv('CEZ_DRY_RUN', '1');
-  vi.stubEnv('CEZ_AUTONAME', '0');
+  vi.stubEnv('HSQ_DRY_RUN', '1');
+  vi.stubEnv('HSQ_AUTONAME', '0');
   const root = mkdtempSync(join(tmpdir(), 'cez-runner-load-stop-'));
   roots.push(root);
   const store = RunStore.open(join(root, '.ai/cezar'));

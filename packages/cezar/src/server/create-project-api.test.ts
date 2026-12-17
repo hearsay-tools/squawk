@@ -25,9 +25,9 @@ import { WorkspaceEventBus, createApp, type ServerDeps } from './server.ts';
 
 describe('new-project routes', () => {
   const saved = {
-    home: process.env.CEZ_HOME,
-    remote: process.env.CEZ_REMOTE,
-    dryRun: process.env.CEZ_DRY_RUN,
+    home: process.env.HSQ_HOME,
+    remote: process.env.HSQ_REMOTE,
+    dryRun: process.env.HSQ_DRY_RUN,
   };
   let home: string;
   let repoRoot: string;
@@ -48,8 +48,8 @@ describe('new-project routes', () => {
     repoRoot = mkdtempSync(join(realpathSync(tmpdir()), 'cez-create-boot-'));
     projectsDir = join(home, 'projects');
     useTestHome(home ? Home.sandbox(home) : undefined);
-    delete process.env.CEZ_REMOTE;
-    process.env.CEZ_DRY_RUN = '1';
+    delete process.env.HSQ_REMOTE;
+    process.env.HSQ_DRY_RUN = '1';
     store = RunStore.open(join(repoRoot, '.ai/cezar'));
     calls = [];
     clearProjectProbeCache();
@@ -65,9 +65,9 @@ describe('new-project routes', () => {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     };
-    restore('CEZ_HOME', saved.home);
-    restore('CEZ_REMOTE', saved.remote);
-    restore('CEZ_DRY_RUN', saved.dryRun);
+    restore('HSQ_HOME', saved.home);
+    restore('HSQ_REMOTE', saved.remote);
+    restore('HSQ_DRY_RUN', saved.dryRun);
   });
 
   const makeApp = (over: Partial<ServerDeps> = {}) =>
@@ -116,7 +116,7 @@ describe('new-project routes', () => {
   });
 
   it('hosted mode refuses GitHub creation before anything runs, and owners never call gh', async () => {
-    process.env.CEZ_REMOTE = '1';
+    process.env.HSQ_REMOTE = '1';
     await mergeWriteWorkspaceConfig((config) => {
       config.browseRoot = home;
     }, testHome());
@@ -133,7 +133,7 @@ describe('new-project routes', () => {
   });
 
   it('hosted mode still creates a local project inside the browse root', async () => {
-    process.env.CEZ_REMOTE = '1';
+    process.env.HSQ_REMOTE = '1';
     await mergeWriteWorkspaceConfig((config) => {
       config.browseRoot = home;
     }, testHome());
@@ -143,7 +143,7 @@ describe('new-project routes', () => {
   });
 
   it('hosted mode refuses a checkout root outside the browse root before anything is created', async () => {
-    process.env.CEZ_REMOTE = '1';
+    process.env.HSQ_REMOTE = '1';
     const browseRoot = join(home, 'browse');
     mkdirSync(browseRoot);
     await mergeWriteWorkspaceConfig((config) => {
@@ -157,7 +157,7 @@ describe('new-project routes', () => {
   });
 
   it('hosted mode refuses a checkout root that escapes the browse root through a symlink', async () => {
-    process.env.CEZ_REMOTE = '1';
+    process.env.HSQ_REMOTE = '1';
     const browseRoot = join(home, 'browse');
     const outside = mkdtempSync(join(realpathSync(tmpdir()), 'cez-create-outside-'));
     mkdirSync(browseRoot);

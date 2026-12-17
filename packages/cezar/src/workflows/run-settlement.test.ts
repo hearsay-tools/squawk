@@ -37,7 +37,7 @@ describe('successful run settlement (#473)', () => {
     store = RunStore.open(join(root, '.ai/cezar'));
     settle = (id, durable) => policy(new Map(), false, true).settleSuccess(id, durable);
     vi.mocked(worktreeDiff).mockResolvedValue('a changed file');
-    vi.stubEnv('CEZ_REVIEW_GATE', '0');
+    vi.stubEnv('HSQ_REVIEW_GATE', '0');
   });
 
   afterEach(() => {
@@ -51,7 +51,7 @@ describe('successful run settlement (#473)', () => {
   for (const durable of [false, true]) {
     for (const status of ['done', 'review'] as const) {
       it(`${durable ? 'durable root' : 'ordinary'} ${status} closes only live steps and preserves timestamps`, async () => {
-        vi.stubEnv('CEZ_REVIEW_GATE', status === 'review' ? '1' : '0');
+        vi.stubEnv('HSQ_REVIEW_GATE', status === 'review' ? '1' : '0');
         vi.useFakeTimers({ toFake: ['Date'] });
         const id = seed(durable);
         const untouched = structuredClone(store.getRun(id)!.steps.filter(step => preservedStatuses.includes(step.status as typeof preservedStatuses[number])));

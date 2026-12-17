@@ -28,8 +28,8 @@ let dataDir: string;
 let server: ChildProcess | undefined;
 
 const env = () => {
-  const vars: NodeJS.ProcessEnv = { ...process.env, CEZ_DRY_RUN: '1', HSQ_DRY_RUN: '1', CEZ_HOME: join(root, 'home'), HSQ_HOME: join(root, 'home') };
-  delete vars.CEZ_AUTOMATIONS;
+  const vars: NodeJS.ProcessEnv = { ...process.env, HSQ_DRY_RUN: '1', HSQ_HOME: join(root, 'home') };
+  delete vars.HSQ_AUTOMATIONS;
   delete vars.HSQ_AUTOMATIONS;
   return vars;
 };

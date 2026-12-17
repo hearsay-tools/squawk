@@ -22,10 +22,10 @@ import type { RunManager } from './run.ts';
 describe('claims that admit work on a finished run', () => {
   let root: string;
   let dataDir: string;
-  const savedDryRun = process.env.CEZ_DRY_RUN;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
 
   beforeEach(() => {
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
     root = mkdtempSync(join(tmpdir(), 'cez-maintenance-claims-'));
     execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root });
     execFileSync('git', ['config', 'gc.auto', '0'], { cwd: root });
@@ -38,8 +38,8 @@ describe('claims that admit work on a finished run', () => {
     vi.restoreAllMocks();
     await drainFixtureManagers(root);
     rmSync(root, { recursive: true, force: true });
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedDryRun;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedDryRun;
   });
 
   function settledRun(store: RunStore): string {

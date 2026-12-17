@@ -12,8 +12,8 @@ describe("worker waits through RunManager", { timeout: 30_000 }, () => {
 it.each(['codex', 'opencode', 'pi', 'omp'].flatMap(backend => ['agent', 'check'].map(next => ({ backend: backend as 'codex' | 'opencode' | 'pi' | 'omp', next }))))(
     '$backend keeps a completed wake and following $next held until its real transport ACK at cap one', async ({ backend, next }) => {
       await withHeldAck(backend, async release => {
-        process.env.CEZ_DRY_RUN = '0';
-        process.env.CEZ_CLAUDE_BIN = HARNESS_ADAPTERS.claude!.mockBin;
+        process.env.HSQ_DRY_RUN = '0';
+        process.env.HSQ_CLAUDE_BIN = HARNESS_ADAPTERS.claude!.mockBin;
         process.env[HARNESS_ADAPTERS[backend]!.binEnv] = HARNESS_ADAPTERS[backend]!.mockBin;
         const run = manager.startRun({ name: 'ACK held chain', source: 'built-in', steps: [
           { id: 'first', prompt: 'mock:hold' },

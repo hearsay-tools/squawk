@@ -22,7 +22,7 @@ sealTestRunners();
  * Worktree setup through the real engine (#917, spec `.ai/specs/2026-10-07-worktree-setup.md`):
  * a new task's isolated worktree runs `worktreeSetup` before the first agent turn, the thread
  * shows it, the agent is told, and a restart during setup requeues the run instead of stranding
- * it. The dry-run claude mock records each opening message through CEZ_MOCK_STDIN_FILE.
+ * it. The dry-run claude mock records each opening message through HSQ_MOCK_STDIN_FILE.
  */
 const execFileAsync = promisify(execFile);
 const GIT_ID = ['-c', 'user.name=test', '-c', 'user.email=test@local'];
@@ -44,9 +44,9 @@ const roots: string[] = [];
 const saved: Record<string, string | undefined> = {};
 
 beforeEach(() => {
-  for (const key of ['CEZ_DRY_RUN', 'CEZ_MOCK_STDIN_FILE', 'CEZ_AUTONAME']) saved[key] = process.env[key];
-  process.env.CEZ_DRY_RUN = '1';
-  process.env.CEZ_AUTONAME = '0';
+  for (const key of ['HSQ_DRY_RUN', 'HSQ_MOCK_STDIN_FILE', 'HSQ_AUTONAME']) saved[key] = process.env[key];
+  process.env.HSQ_DRY_RUN = '1';
+  process.env.HSQ_AUTONAME = '0';
 });
 
 afterEach(async () => {
@@ -66,7 +66,7 @@ async function fixture(config?: unknown): Promise<Fixture> {
   const dataDir = join(repoRoot, '.ai/cezar');
   const stdinFile = join(repoRoot, '.mock-stdin.ndjson');
   writeFileSync(stdinFile, '');
-  process.env.CEZ_MOCK_STDIN_FILE = stdinFile;
+  process.env.HSQ_MOCK_STDIN_FILE = stdinFile;
   for (const args of [['init', '-q', '-b', 'main'], ['config', 'gc.auto', '0'], ['config', 'maintenance.auto', 'false']]) {
     await execFileAsync('git', args, { cwd: repoRoot });
   }
@@ -105,7 +105,7 @@ const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catc
 
 describe('worktree setup on task start (#917)', () => {
   it('runs worktreeSetup in the task worktree before the first agent turn', async () => {
-    const f = await fixture({ worktreeSetup: { commands: ['pwd > "$CEZ_PROJECT_ROOT/.setup-cwd"'] } });
+    const f = await fixture({ worktreeSetup: { commands: ['pwd > "$HSQ_PROJECT_ROOT/.setup-cwd"'] } });
     const id = await runToEnd(f, 'do the thing');
     const record = f.store.getRun(id)!;
     expect(realpathSync(readFileSync(join(f.repoRoot, '.setup-cwd'), 'utf8').trim())).toBe(realpathSync(record.worktreePath!));
@@ -123,7 +123,7 @@ describe('worktree setup on task start (#917)', () => {
     expect(typeof record.worktreeSetup?.durationMs).toBe('number');
     const [opening] = openingMessages(f);
     expect(opening).toContain(`Squawk prepared this worktree before your session started:`);
-    expect(opening).toContain('`pwd > "$CEZ_PROJECT_ROOT/.setup-cwd"`');
+    expect(opening).toContain('`pwd > "$HSQ_PROJECT_ROOT/.setup-cwd"`');
   }, 60_000);
 
   it('a failing setup still starts the agent and tells it', async () => {
@@ -182,7 +182,7 @@ describe('worktree setup on task start (#917)', () => {
 
   it('a restart during setup requeues the run and reruns setup', async () => {
     const f = await fixture({
-      worktreeSetup: { commands: ['echo x >> "$CEZ_PROJECT_ROOT/.setup-count"; while [ ! -f "$CEZ_PROJECT_ROOT/.gate" ]; do sleep 0.05; done'] },
+      worktreeSetup: { commands: ['echo x >> "$HSQ_PROJECT_ROOT/.setup-count"; while [ ! -f "$HSQ_PROJECT_ROOT/.gate" ]; do sleep 0.05; done'] },
     });
     const countLines = () => (existsSync(join(f.repoRoot, '.setup-count')) ? readFileSync(join(f.repoRoot, '.setup-count'), 'utf8').split('\n').filter(Boolean).length : 0);
     const record = f.manager.startRun(WORKFLOW, { task: 'do the thing' });
@@ -215,7 +215,7 @@ describe('worktree setup on task start (#917)', () => {
 
   it('an interrupted setup whose config was removed is cleared', async () => {
     const f = await fixture({
-      worktreeSetup: { commands: ['echo x >> "$CEZ_PROJECT_ROOT/.setup-count"; while [ ! -f "$CEZ_PROJECT_ROOT/.gate" ]; do sleep 0.05; done'] },
+      worktreeSetup: { commands: ['echo x >> "$HSQ_PROJECT_ROOT/.setup-count"; while [ ! -f "$HSQ_PROJECT_ROOT/.gate" ]; do sleep 0.05; done'] },
     });
     const countLines = () => (existsSync(join(f.repoRoot, '.setup-count')) ? readFileSync(join(f.repoRoot, '.setup-count'), 'utf8').split('\n').filter(Boolean).length : 0);
     const record = f.manager.startRun(WORKFLOW, { task: 'do the thing' });
@@ -240,7 +240,7 @@ describe('worktree setup on task start (#917)', () => {
 });
 
 describe('worktree setup on Continue (#917)', () => {
-  const COMMAND = 'echo again >> "$CEZ_PROJECT_ROOT/.setup-count"';
+  const COMMAND = 'echo again >> "$HSQ_PROJECT_ROOT/.setup-count"';
   const countLines = (f: Fixture) =>
     (existsSync(join(f.repoRoot, '.setup-count')) ? readFileSync(join(f.repoRoot, '.setup-count'), 'utf8').split('\n').filter(Boolean).length : 0);
 

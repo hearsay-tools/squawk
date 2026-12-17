@@ -18,7 +18,7 @@ export function assertSquawkHomeWriteIsSandboxed(path: string, _env: NodeJS.Proc
     || Object.keys(process.env).some((key) => key.startsWith('STRYKER_'));
   if (!testing) return;
   assertOutsideAccountHome(path, () => new Error(
-    `[hsq] refusing to write ${path} from a test run — CEZ_HOME is not pinned to a sandbox. ` +
+    `[hsq] refusing to write ${path} from a test run — HSQ_HOME is not pinned to a sandbox. ` +
       `Pin it to a test sandbox so the suite never touches the real Squawk home.`,
   ));
 }
@@ -68,7 +68,7 @@ export function serverStatePath(instance: string = DEFAULT_SERVER_INSTANCE, home
 /**
  * Per-user workspace config (spec 2026-07-20-multi-project-workspace): schema
  * version, global defaults, and the project registry — every repo Squawk has
- * been booted in. The legacy layout keeps it under `Home.root`, so the `CEZ_HOME`
+ * been booted in. The legacy layout keeps it under `Home.root`, so the `HSQ_HOME`
  * override applies (tests/containers never touch a real home dir).
  */
 export function workspaceConfigPath(env: NodeJS.ProcessEnv = process.env, home: Home): string {

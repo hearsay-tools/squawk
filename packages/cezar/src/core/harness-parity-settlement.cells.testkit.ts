@@ -37,7 +37,7 @@ function observeSettlements(manager: RunManager) {
 
 /** R28, R29 and R30: a multi-Continue run finishes as done, review or cancelled and closes every live step. */
 const multiContinueCell = (backend: string, status: 'done' | 'review' | 'cancelled') => async () => {
-  vi.stubEnv('CEZ_REVIEW_GATE', status === 'review' ? '1' : '0');
+  vi.stubEnv('HSQ_REVIEW_GATE', status === 'review' ? '1' : '0');
   try {
     await driveObservedRun(backend, 'baseline', record => record?.status === 'waiting', 30_000,
       async ({ store, manager, runId, repoRoot, idle }) => {
@@ -130,7 +130,7 @@ const supersededCell = (backend: string, queued: boolean) => async () => {
 
 /** R31 and R32: an accepted fresh or Continue Finish settles when the manager is disposed during diff I/O. */
 const disposalCell = (backend: string, continuation: boolean) => async () => {
-  vi.stubEnv('CEZ_REVIEW_GATE', '0');
+  vi.stubEnv('HSQ_REVIEW_GATE', '0');
   try {
     await driveObservedRun(backend, 'baseline', record => record?.status === 'waiting', 30_000,
       async ({ store, manager, runId, repoRoot, idle }) => {

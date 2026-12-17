@@ -78,7 +78,7 @@ describe('a run stopped by a usage limit resumes itself', () => {
   /** The resumed turn, which no longer repeats the task (hearsay-tools/squawk#3882), answers
    *  Squawk's no-wait nudge with squawk_done. */
   function resumedTurnFinishes(): void {
-    vi.stubEnv('CEZ_MOCK_NUDGE_REPLY', 'done');
+    vi.stubEnv('HSQ_MOCK_NUDGE_REPLY', 'done');
   }
 
   /** Every turn whose prompt names the usage limit meets it: the first turn's task and the
@@ -88,7 +88,7 @@ describe('a run stopped by a usage limit resumes itself', () => {
     const dir = join(repoRoot, '..', `${basename(repoRoot)}-control`);
     mkdirSync(dir, { recursive: true });
     controlDirs.push(dir);
-    vi.stubEnv('CEZ_MOCK_FAILURE_CONTROL', createFailureControl(dir, { mode: 'persistent', opening: 'usage limit', failure: 'usage-limit' }).path);
+    vi.stubEnv('HSQ_MOCK_FAILURE_CONTROL', createFailureControl(dir, { mode: 'persistent', opening: 'usage limit', failure: 'usage-limit' }).path);
   }
 
   // hearsay-tools/cezarion#974: full Node 24.15 setup exceeded the default 10s
@@ -98,11 +98,11 @@ describe('a run stopped by a usage limit resumes itself', () => {
   const setupGit = (args: string[]) => run('git', args, { cwd: repoRoot, timeout: setupGitTimeoutMs });
 
   beforeEach(async () => {
-    savedEnv.CEZ_DRY_RUN = process.env.CEZ_DRY_RUN;
-    savedEnv.CEZ_MOCK_LIMIT_RESET_SECONDS = process.env.CEZ_MOCK_LIMIT_RESET_SECONDS;
-    process.env.CEZ_DRY_RUN = '1';
+    savedEnv.HSQ_DRY_RUN = process.env.HSQ_DRY_RUN;
+    savedEnv.HSQ_MOCK_LIMIT_RESET_SECONDS = process.env.HSQ_MOCK_LIMIT_RESET_SECONDS;
+    process.env.HSQ_DRY_RUN = '1';
     // Far enough out that the schedule is unambiguous and the timer never fires mid-test.
-    process.env.CEZ_MOCK_LIMIT_RESET_SECONDS = '3600';
+    process.env.HSQ_MOCK_LIMIT_RESET_SECONDS = '3600';
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-auto-resume-'));
     await setupGit(['init', '-q', '-b', 'main']);
     await setupGit(['config', 'gc.auto', '0']);

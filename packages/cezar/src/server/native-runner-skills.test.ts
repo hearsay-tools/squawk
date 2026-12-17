@@ -29,7 +29,7 @@ describe('runner-native skills API', () => {
   let setSkillCatalog: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    vi.stubEnv('CEZ_DRY_RUN', '1');
+    vi.stubEnv('HSQ_DRY_RUN', '1');
     root = mkdtempSync(join(tmpdir(), 'cez-native-skills-api-'));
     homeRoot = mkdtempSync(join(tmpdir(), 'cez-native-skills-home-'));
     useTestHome(Home.sandbox(homeRoot));
@@ -95,7 +95,7 @@ describe('runner-native skills API', () => {
 
   it('allows explicit configured and default accounts in hosted mode and refuses unknown accounts', async () => {
     const path = await addAccount();
-    vi.stubEnv('CEZ_REMOTE', '1');
+    vi.stubEnv('HSQ_REMOTE', '1');
     expect((await request('runner=claude&account=missing')).status).toBe(400);
     expect(calls).toEqual([]);
     await list('runner=claude&account=work');

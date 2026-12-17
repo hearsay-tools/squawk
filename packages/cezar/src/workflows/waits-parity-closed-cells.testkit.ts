@@ -42,21 +42,21 @@ function expectDeliveryCap(id: string) {
  *  (hearsay-tools/squawk#4689). Runners whose prompt response ends the turn (`promptResponseEndsTurn`,
  *  ACP) cannot hold open on `mock:ack-only` and instead gate the tool turn until `open()` or EOF. */
 function holdRefusalTurns(runner: string, reply?: string) {
-  const previous = process.env.CEZ_MOCK_COMPLETION_REPLY;
+  const previous = process.env.HSQ_MOCK_COMPLETION_REPLY;
   const restore = () => {
-    if (reply !== undefined) process.env.CEZ_MOCK_COMPLETION_REPLY = reply;
-    else if (previous === undefined) delete process.env.CEZ_MOCK_COMPLETION_REPLY;
-    else process.env.CEZ_MOCK_COMPLETION_REPLY = previous;
+    if (reply !== undefined) process.env.HSQ_MOCK_COMPLETION_REPLY = reply;
+    else if (previous === undefined) delete process.env.HSQ_MOCK_COMPLETION_REPLY;
+    else process.env.HSQ_MOCK_COMPLETION_REPLY = previous;
   };
   if (runnerDefinition(runner).mock.promptResponseEndsTurn) {
     const path = join(root, `hold-refusal-${randomUUID()}`);
-    process.env.CEZ_MOCK_COMPLETION_REPLY = `${gate(path)} ${reply ?? refusedDoneReply()}`;
+    process.env.HSQ_MOCK_COMPLETION_REPLY = `${gate(path)} ${reply ?? refusedDoneReply()}`;
     return {
       releaseNext: restore,
       open: () => { restore(); writeFileSync(path, ''); },
     };
   }
-  process.env.CEZ_MOCK_COMPLETION_REPLY = 'mock:ack-only';
+  process.env.HSQ_MOCK_COMPLETION_REPLY = 'mock:ack-only';
   return { releaseNext: restore, open: restore };
 }
 
@@ -97,14 +97,14 @@ async function refusalDeliveryBound(runner: string, id: string, cell: string, re
  *  it; later sessions answer nudges as before. Call it before the parent starts: a mock reads
  *  its environment when spawned. Returns the parked run's id. */
 function closeAtOpeningPark(release: () => void): () => string {
-  const reply = process.env.CEZ_MOCK_NUDGE_REPLY;
-  process.env.CEZ_MOCK_NUDGE_REPLY = 'ack-only';
+  const reply = process.env.HSQ_MOCK_NUDGE_REPLY;
+  process.env.HSQ_MOCK_NUDGE_REPLY = 'ack-only';
   let parked: string | undefined;
   const park = (run: RunRecord) => {
     if (parked || run.status !== 'waiting') return;
     parked = run.id;
-    if (reply === undefined) delete process.env.CEZ_MOCK_NUDGE_REPLY;
-    else process.env.CEZ_MOCK_NUDGE_REPLY = reply;
+    if (reply === undefined) delete process.env.HSQ_MOCK_NUDGE_REPLY;
+    else process.env.HSQ_MOCK_NUDGE_REPLY = reply;
     queueMicrotask(() => { sessionOf(run.id).end(); release(); });
   };
   const stopPark = onRunWrite(store.lifecycle, park);

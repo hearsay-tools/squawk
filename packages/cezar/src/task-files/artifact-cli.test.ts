@@ -23,11 +23,11 @@ it('returns immutable metadata, a task-relative link and escaped Markdown', asyn
   try {
     await writeFile(source, 'original');
     const output = vi.spyOn(console, 'log').mockImplementation(() => {});
-    expect(await runArtifactCommand(['publish', source], { CEZ_HOME: join(root, 'home'), CEZ_ARTIFACTS_DIR: dir, CEZ_TASK_ID: runId })).toBe(0);
+    expect(await runArtifactCommand(['publish', source], { HSQ_HOME: join(root, 'home'), HSQ_ARTIFACTS_DIR: dir, HSQ_TASK_ID: runId })).toBe(0);
     const result = JSON.parse(String(output.mock.calls[0]?.[0]));
     expect(result).toMatchObject({ runId, sourcePath: source, name: 'report [final] <v2>\\.md', size: 8 });
     expect(result.sha256).toBe('0682c5f2076f099c34cfdd15a9e063849ed437a49677e6fcc5b4198c76575be5');
-    expect(result.link).toBe(`/tasks/${runId}/files?artifact=${result.id}`);
+    expect(result.link).toBe(`/p/default/tasks/${runId}/files?artifact=${result.id}`);
     expect(result.markdown).toContain('\\[final\\]');
     expect(result.markdown).toContain('\\<v2\\>');
     expect(result.markdown).toContain(`](${result.link})`);
@@ -57,11 +57,11 @@ it.each([undefined, 'owner'])('publishes with project context %s without reading
     const runId = randomUUID();
     const output = vi.spyOn(console, 'log').mockImplementation(() => {});
     expect(await runArtifactCommand(['publish', source], {
-      CEZ_HOME: home, CEZ_PROJECT_ID: projectId, CEZ_TASK_ID: runId,
-      CEZ_ARTIFACTS_DIR: artifactDirectory(root, runId),
+      HSQ_HOME: home, HSQ_PROJECT_ID: projectId, HSQ_TASK_ID: runId,
+      HSQ_ARTIFACTS_DIR: artifactDirectory(root, runId),
     })).toBe(0);
     const result = JSON.parse(String(output.mock.calls[0]?.[0]));
-    expect(result.link).toBe(`${projectId ? `/p/${projectId}` : ''}/tasks/${runId}/files?artifact=${result.id}`);
+    expect(result.link).toBe(`/p/${projectId || 'default'}/tasks/${runId}/files?artifact=${result.id}`);
     expect(result.markdown).toBe(`[report\\.md](${result.link})`);
     expect(result.groupKey).toBe(`path:${source}`);
   } finally { await rm(root, { recursive: true, force: true }); }
@@ -71,7 +71,7 @@ it('supports explicit --key flags (before/after path, = form, and --) and reject
   const root = await mkdtemp(join(tmpdir(), 'cez-artifact-key-'));
   const runId = randomUUID();
   const dir = artifactDirectory(root, runId);
-  const env = { CEZ_HOME: join(root, 'home'), CEZ_ARTIFACTS_DIR: dir, CEZ_TASK_ID: runId };
+  const env = { HSQ_HOME: join(root, 'home'), HSQ_ARTIFACTS_DIR: dir, HSQ_TASK_ID: runId };
   const first = join(root, 'plan-v1.html');
   const second = join(root, 'plan-v2.html');
   const dashed = join(root, '-dash.html');

@@ -41,10 +41,10 @@ describe('bench:workspace-events', () => {
   it('removes its temporary state and restores the environment when a run fails', async () => {
     const leftovers = () => readdirSync(tmpdir()).filter((name) => name.startsWith('cez-bench-wsev-'));
     const before = leftovers();
-    const home = process.env.CEZ_HOME;
+    const home = process.env.HSQ_HOME;
     // Refused after the run created its directories.
     await expect(runWorkspaceEventsBenchmark(['--children', '0'])).rejects.toThrow('--children');
     expect(leftovers()).toEqual(before);
-    expect(process.env.CEZ_HOME).toBe(home);
+    expect(process.env.HSQ_HOME).toBe(home);
   });
 });

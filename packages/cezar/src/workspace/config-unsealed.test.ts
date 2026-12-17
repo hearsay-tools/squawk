@@ -15,7 +15,7 @@ import { loadWorkspaceConfig, mergeWriteWorkspaceConfig } from './config.ts';
  * seals at module scope.
  */
 describe('workspace and repo config before the runner registry is sealed', () => {
-  const originalHome = process.env.CEZ_HOME;
+  const originalHome = process.env.HSQ_HOME;
   let home: string;
   let repoRoot: string;
 

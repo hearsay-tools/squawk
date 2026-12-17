@@ -42,8 +42,8 @@ describe('the repo branches API', () => {
   let app: Hono;
   let manager: RunManager;
   let forgeCalls: number;
-  const savedHome = process.env.CEZ_HOME;
-  const savedDryRun = process.env.CEZ_DRY_RUN;
+  const savedHome = process.env.HSQ_HOME;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
 
   const forge: BranchForge = {
     async prStates() {
@@ -88,8 +88,8 @@ describe('the repo branches API', () => {
     store.persistence.flush();
     if (savedHome === undefined) useTestHome(undefined);
     else useTestHome(savedHome ? Home.sandbox(savedHome) : undefined);
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedDryRun;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedDryRun;
     rmSync(repoRoot, { recursive: true, force: true });
     rmSync(cezHome, { recursive: true, force: true });
   });
@@ -180,7 +180,7 @@ describe('the repo branches API', () => {
   });
 
   it('holds Continue off while a confirmed delete removes its task\'s branch', async () => {
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
     const { id, branch } = await finishedTask(1);
     store.addStep(id, { id: 'task', name: 'Task', kind: STEP_KIND.agent });
     store.updateStep(id, 'task', { status: STEP_STATUS.done, iterations: 1, tokensUsed: 0, sessionId: 'sess-1', backend: 'claude' });
@@ -272,8 +272,8 @@ describe('the repo branches API', () => {
     expect((await del({})).status).toBe(400);
   });
 
-  it('works under CEZ_DRY_RUN=1 with the default forge — no gh, PR state still known', async () => {
-    process.env.CEZ_DRY_RUN = '1';
+  it('works under HSQ_DRY_RUN=1 with the default forge — no gh, PR state still known', async () => {
+    process.env.HSQ_DRY_RUN = '1';
     app = createApp({ home: testHome(), repoRoot, store, manager: { isActive: () => false } as unknown as RunManager, version: '0.0.0-test' });
     const task = await finishedTask(1);
     const body = await branches();

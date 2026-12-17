@@ -72,9 +72,9 @@ export const describeSkillResumeParity = skillResumeParity({
           cwd: dir,
           systemPrompt: 'SENTINEL-790-SYSTEM',
           env: {
-            CEZ_MOCK_ARGS_FILE: `${freshName}.args.ndjson`,
-            CEZ_MOCK_STDIN_FILE: `${freshName}.stdin.ndjson`,
-            CEZ_HANDOFF_FILE: '',
+            HSQ_MOCK_ARGS_FILE: `${freshName}.args.ndjson`,
+            HSQ_MOCK_STDIN_FILE: `${freshName}.stdin.ndjson`,
+            HSQ_HANDOFF_FILE: '',
           },
         },
       });
@@ -87,9 +87,9 @@ export const describeSkillResumeParity = skillResumeParity({
           resume: true,
           systemPrompt: 'SENTINEL-790-SYSTEM',
           env: {
-            CEZ_MOCK_ARGS_FILE: `${resumeName}.args.ndjson`,
-            CEZ_MOCK_STDIN_FILE: `${resumeName}.stdin.ndjson`,
-            CEZ_HANDOFF_FILE: '',
+            HSQ_MOCK_ARGS_FILE: `${resumeName}.args.ndjson`,
+            HSQ_MOCK_STDIN_FILE: `${resumeName}.stdin.ndjson`,
+            HSQ_HANDOFF_FILE: '',
           },
         },
       });

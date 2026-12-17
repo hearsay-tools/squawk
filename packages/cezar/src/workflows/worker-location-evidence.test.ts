@@ -39,7 +39,7 @@ describe.runIf(process.platform === 'linux' && process.getuid?.() !== 0)('R43 or
   for (const damage of cases) it.each(BUILT_IN_RUNNER_IDS)(`%s settles a crashed generation beside an outside fallback holder, keeping scratch while ${damage}`, async runner => {
     // Explicit opt-in: this recovery fixture seeds an inactive parent and registers the rebuilt runtime.
     const adapter = HARNESS_ADAPTERS[runner]!;
-    process.env.CEZ_DRY_RUN = '0'; process.env[adapter.binEnv]! = adapter.mockBin;
+    process.env.HSQ_DRY_RUN = '0'; process.env[adapter.binEnv]! = adapter.mockBin;
     const parent = store.createRun({ title: 'parent', task: 'parent', workflow: 'quick-task', steps: [{ id: 'task', kind: STEP_KIND.agent, name: 'Task' }] });
     setRunStatus(store, parent.id, RUN_STATUS.waiting, { currentStepId: 'task', delegation: { role: 'root', permissions: ['spawn', 'inspect'], receipts: [] } });
     const priorTmpdir = process.env.TMPDIR, oldRoot = mkdtempSync('/tmp/cez-old-');

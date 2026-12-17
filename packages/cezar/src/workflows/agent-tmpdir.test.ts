@@ -43,7 +43,7 @@ const HANG_GUARD_MS = 15_000;
  * prove nothing (the mock CLI does not echo its environment).
  */
 describe('RunManager — task-scoped agent TMPDIR (#785)', () => {
-  const savedHome = process.env.CEZ_HOME;
+  const savedHome = process.env.HSQ_HOME;
   let home: string;
   let repoRoot: string;
   let dataDir: string;
@@ -108,8 +108,8 @@ describe('RunManager — task-scoped agent TMPDIR (#785)', () => {
   it.each(['done', 'review', 'failed', 'cancelled'] as const)('reaps the directory when a %s run leaves the active registry', async status => {
     execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
     execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@local', 'commit', '--allow-empty', '-qm', 'base'], { cwd: repoRoot });
-    vi.stubEnv('CEZ_DRY_RUN', '1'); vi.stubEnv('CEZ_AUTONAME', '0'); vi.stubEnv('CEZ_MOCK_NOTES', '0');
-    vi.stubEnv('CEZ_REVIEW_GATE', status === 'review' ? '1' : '0');
+    vi.stubEnv('HSQ_DRY_RUN', '1'); vi.stubEnv('HSQ_AUTONAME', '0'); vi.stubEnv('HSQ_MOCK_NOTES', '0');
+    vi.stubEnv('HSQ_REVIEW_GATE', status === 'review' ? '1' : '0');
     const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: 'mock:cezar-ask' });
     // bound: the native tool's pending question is the safe input boundary.
     await vi.waitFor(() => expect(store.getRun(run.id)?.status).toBe('waiting'), { timeout: HANG_GUARD_MS });
@@ -306,14 +306,14 @@ describe('RunManager — task-scoped agent TMPDIR (#785)', () => {
     }
   });
 
-  describe('CEZ_AGENT_TMPDIR=0', () => {
-    const saved = process.env.CEZ_AGENT_TMPDIR;
+  describe('HSQ_AGENT_TMPDIR=0', () => {
+    const saved = process.env.HSQ_AGENT_TMPDIR;
     beforeEach(() => {
-      process.env.CEZ_AGENT_TMPDIR = '0';
+      process.env.HSQ_AGENT_TMPDIR = '0';
     });
     afterEach(() => {
-      if (saved === undefined) delete process.env.CEZ_AGENT_TMPDIR;
-      else process.env.CEZ_AGENT_TMPDIR = saved;
+      if (saved === undefined) delete process.env.HSQ_AGENT_TMPDIR;
+      else process.env.HSQ_AGENT_TMPDIR = saved;
     });
 
     it('restores the pre-#785 environment: no override, no directory', async () => {
@@ -323,7 +323,7 @@ describe('RunManager — task-scoped agent TMPDIR (#785)', () => {
       // Nothing minted at either location the resolver may choose.
       expect(existsSync(resolveAgentTmpDir(dataDir, run.id))).toBe(false);
       // The handoff contract is untouched by the opt-out.
-      expect(env.CEZ_TASK_ID).toBe(run.id);
+      expect(env.HSQ_TASK_ID).toBe(run.id);
     });
 
     // A run that started before #785 must still start with the hatch set — the
@@ -334,7 +334,7 @@ describe('RunManager — task-scoped agent TMPDIR (#785)', () => {
       mkdirSync(dirname(resolved), { recursive: true });
       writeFileSync(resolved, 'not a directory', 'utf8');
       await expect(resolveStepEnv(run.id, 'claude')).resolves.toMatchObject({
-        env: { CEZ_TASK_ID: run.id },
+        env: { HSQ_TASK_ID: run.id },
       });
     });
   });
@@ -361,7 +361,7 @@ describe('agentDirectories (#785)', () => {
  * directory at the spawn seam, and its fallback must reap like any other.
  */
 describe('RunManager — deep checkout falls back to a socket-safe TMPDIR (#387)', () => {
-  const savedHome = process.env.CEZ_HOME;
+  const savedHome = process.env.HSQ_HOME;
   let home: string;
   let repoRoot: string;
   let dataDir: string;

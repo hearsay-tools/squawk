@@ -2,7 +2,7 @@ import { assertRunSlotsSealed, deletionRefusal, directoryDeletionRefusal } from 
 import { legacyRunsBeside, runDataDir } from '../legacy-runs.ts';
 /**
  * Task-owned temp directories with real-byte write probes and a Unix socket path budget. Prefer
- * short repo-local paths; fall back to marked digest directories. CEZ_AGENT_TMPDIR=0 bypasses
+ * short repo-local paths; fall back to marked digest directories. HSQ_AGENT_TMPDIR=0 bypasses
  * the mechanism, and an absolute path selects a base directory for the fallback directories.
  */
 import { createHash, randomUUID } from 'node:crypto';

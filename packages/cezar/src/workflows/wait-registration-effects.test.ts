@@ -59,7 +59,7 @@ describe('wait registration effects', () => {
     });
     onTestFinished(async () => { server.closeAllConnections(); await new Promise<void>(done => server.close(() => done())); await rm(directory, { recursive: true, force: true }); });
     await new Promise<void>(done => server.listen(address, done));
-    const answer = await callSquawkWait({ kind: WAIT_KIND.pr, pr, timeout_seconds: 30 }, { CEZ_TOOL_SOCKET: address, CEZ_TOOL_TOKEN: 'test-only' });
+    const answer = await callSquawkWait({ kind: WAIT_KIND.pr, pr, timeout_seconds: 30 }, { HSQ_TOOL_SOCKET: address, HSQ_TOOL_TOKEN: 'test-only' });
     expect(answer).toMatchObject({ ok: true, effect: 'unchanged', replayed: true });
     expect(ids).toHaveLength(2); expect(ids[0]).toBe(ids[1]);
     expect(store.getRun(run.id)?.waitRegistrations).toHaveLength(1);

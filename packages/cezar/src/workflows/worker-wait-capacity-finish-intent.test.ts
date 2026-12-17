@@ -19,7 +19,7 @@ for (const review of [false, true]) {
       const w = await worker(p.id);
       manager.requestWorkerStop(w.id); expect(await manager.awaitRunTermination(w.id, 15000)).toBe(true); await collect(w.id);
       await restart();
-      process.env.CEZ_REVIEW_GATE = review ? '1' : '0';
+      process.env.HSQ_REVIEW_GATE = review ? '1' : '0';
       writeFileSync(join(store.getRun(p.id)!.worktreePath!, 'review-change.txt'), 'review me');
       const diff = gitWorktree.worktreeDiff;
       let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });

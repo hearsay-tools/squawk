@@ -46,10 +46,10 @@ describe('restart shutdown', () => {
     otherRoot = mkdtempSync(join(tmpdir(), 'cez-restart-other-'));
     mkdirSync(join(bootRoot, '.ai/cezar'), { recursive: true });
     useTestHome(Home.sandbox(home));
-    vi.stubEnv('CEZ_DRY_RUN', '1');
-    vi.stubEnv('CEZ_PREVIEW', '1');
-    vi.stubEnv('CEZ_REMOTE', '');
-    vi.stubEnv('CEZ_PROJECT_WARMUP', '0');
+    vi.stubEnv('HSQ_DRY_RUN', '1');
+    vi.stubEnv('HSQ_PREVIEW', '1');
+    vi.stubEnv('HSQ_REMOTE', '');
+    vi.stubEnv('HSQ_PROJECT_WARMUP', '0');
     clearProjectProbeCache();
   });
 

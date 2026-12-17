@@ -64,7 +64,7 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
   let homeDir: string;
   let home: Home;
   let store: RunStore;
-  const savedHome = process.env.CEZ_HOME;
+  const savedHome = process.env.HSQ_HOME;
   const liveChildren: ChildProcess[] = [];
 
   beforeEach(() => {
@@ -713,8 +713,8 @@ describe('workspaces/task-removal (E4 S3)', { timeout: WORKSPACE_TEST_TIMEOUT_MS
     const extraDirs: string[] = [];
 
     beforeEach(() => {
-      vi.stubEnv('CEZ_DRY_RUN', '1');
-      vi.stubEnv('CEZ_AUTONAME', '0');
+      vi.stubEnv('HSQ_DRY_RUN', '1');
+      vi.stubEnv('HSQ_AUTONAME', '0');
     });
 
     afterEach(async () => {

@@ -28,17 +28,17 @@ sealTestRunners();
  * `GET/PUT /api/v1/agent-config` (spec #404). The contract under test: files are
  * addressed by catalog id (unknown → 404); reads work in every mode; and the
  * load-bearing security property — EVERY write 409s in hosted mode
- * (`CEZ_REMOTE`), including a repo-LOCAL file whose hooks would otherwise be a
+ *, including a repo-LOCAL file whose hooks would otherwise be a
  * remote code-execution primitive.
  */
 describe('the agent-config API', () => {
   let repoRoot: string;
   let store: RunStore;
   let app: Hono;
-  const prevRemote = process.env.CEZ_REMOTE;
+  const prevRemote = process.env.HSQ_REMOTE;
 
   beforeEach(() => {
-    delete process.env.CEZ_REMOTE;
+    delete process.env.HSQ_REMOTE;
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-agentcfg-'));
     mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
     store = RunStore.open(join(repoRoot, '.ai/cezar'));
@@ -53,8 +53,8 @@ describe('the agent-config API', () => {
   afterEach(() => {
     store.persistence.flush();
     rmSync(repoRoot, { recursive: true, force: true });
-    if (prevRemote === undefined) delete process.env.CEZ_REMOTE;
-    else process.env.CEZ_REMOTE = prevRemote;
+    if (prevRemote === undefined) delete process.env.HSQ_REMOTE;
+    else process.env.HSQ_REMOTE = prevRemote;
   });
 
   const put = (id: string, body: unknown) =>
@@ -201,7 +201,7 @@ describe('the agent-config API', () => {
   // The regression test for the hooks RCE hole: a repo-LOCAL file must 409 in
   // hosted mode, not just a user-scope one. settings.json defines hooks.
   it('hosted mode: EVERY write 409s — including a repo-local settings file', async () => {
-    process.env.CEZ_REMOTE = '1';
+    process.env.HSQ_REMOTE = '1';
     const local = await put('claude.project.settings', {
       content: '{"hooks":{}}',
       version: null,
@@ -218,7 +218,7 @@ describe('the agent-config API', () => {
   });
 
   it('hosted mode: repo-file reads work, home-dir file reads are withheld, userMcp is null', async () => {
-    process.env.CEZ_REMOTE = '1';
+    process.env.HSQ_REMOTE = '1';
     const res = await apiRequest(app, '/api/v1/agent-config');
     const body = (await res.json()) as {
       editable: boolean;
@@ -243,7 +243,7 @@ describe('the agent-config API', () => {
     });
 
     it('enabled on the host: the listing is editable, home files are served and writes land', async () => {
-      process.env.CEZ_REMOTE = '1';
+      process.env.HSQ_REMOTE = '1';
       await enableRemoteSettings(4321, undefined, undefined, testHome());
       const body = (await (await apiRequest(app, '/api/v1/agent-config')).json()) as { editable: boolean; userMcp: unknown };
       expect(body.editable).toBe(true);
@@ -255,7 +255,7 @@ describe('the agent-config API', () => {
     });
 
     it('disabled again: the next request is refused without a restart', async () => {
-      process.env.CEZ_REMOTE = '1';
+      process.env.HSQ_REMOTE = '1';
       await enableRemoteSettings(4321, undefined, undefined, testHome());
       expect((await put('claude.project.settings', { content: '{}', version: null })).status).toBe(200);
       await disableRemoteSettings(undefined, undefined, testHome());
@@ -267,7 +267,7 @@ describe('the agent-config API', () => {
     });
 
     it('enabled on the host: a cross-origin browser write is still rejected', async () => {
-      process.env.CEZ_REMOTE = '1';
+      process.env.HSQ_REMOTE = '1';
       await enableRemoteSettings(4321, undefined, undefined, testHome());
       const res = await apiRequest(app, '/api/v1/agent-config/claude.project.settings', {
         method: 'PUT',
@@ -278,9 +278,9 @@ describe('the agent-config API', () => {
       expect(() => readFileSync(join(repoRoot, '.claude', 'settings.json'), 'utf8')).toThrow();
     });
 
-    // The multi-domain installer runs one cockpit per domain under one user and CEZ_HOME.
+    // The multi-domain installer runs one cockpit per domain under one user and HSQ_HOME.
     it('a grant for one cockpit leaves another cockpit sharing the home read-only', async () => {
-      process.env.CEZ_REMOTE = '1';
+      process.env.HSQ_REMOTE = '1';
       await enableRemoteSettings(4322, undefined, undefined, testHome());
       const body = (await (await apiRequest(app, '/api/v1/agent-config')).json()) as { editable: boolean };
       expect(body.editable).toBe(false);
@@ -296,7 +296,7 @@ describe('the agent-config API', () => {
     });
 
     it('a non-loopback bind never takes the switch', async () => {
-      process.env.CEZ_REMOTE = '1';
+      process.env.HSQ_REMOTE = '1';
       await enableRemoteSettings(4321, undefined, undefined, testHome());
       const exposed = createApp({ home: testHome(), repoRoot, store, manager: {} as RunManager, version: '0.0.0-test', bindHost: '172.17.0.1', squawkPort: () => 4321 });
       const res = await apiRequest(exposed, '/api/v1/agent-config/claude.project.settings', {

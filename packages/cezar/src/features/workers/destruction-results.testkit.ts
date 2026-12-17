@@ -41,7 +41,7 @@ export async function completedWorker(f: Fixture) {
 
 /** The finished parent's history deletion fails once, leaving its retry marker. */
 export function interruptParentDeletion(f: Fixture): void {
-  vi.stubEnv('CEZ_DRY_RUN', '1'); vi.stubEnv('CEZ_AUTONAME', '0');
+  vi.stubEnv('HSQ_DRY_RUN', '1'); vi.stubEnv('HSQ_AUTONAME', '0');
   f.store.addStep(f.parent.id, { id: 'task', name: 'Task', kind: STEP_KIND.agent });
   f.store.updateStep(f.parent.id, 'task', { status: STEP_STATUS.done, sessionId: 'mock-prior', backend: 'claude' });
   setRunStatus(f.store, f.parent.id, RUN_STATUS.done, { workflowDef: QUICK_TASK_WORKFLOW, task: 'mock:cezar-done', worktreePath: undefined });

@@ -34,25 +34,25 @@ sealTestRunners(claudeRunner, codexRunner, opencodeRunner);
  * dropping each other's registrations.
  */
 describe('workspace config', () => {
-  const originalHome = process.env.CEZ_HOME;
-  const originalBrowseRoot = process.env.CEZ_BROWSE_ROOT;
-  const originalProjectsDir = process.env.CEZ_PROJECTS_DIR;
+  const originalHome = process.env.HSQ_HOME;
+  const originalBrowseRoot = process.env.HSQ_BROWSE_ROOT;
+  const originalProjectsDir = process.env.HSQ_PROJECTS_DIR;
   let home: string;
 
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), 'cez-workspace-'));
     useTestHome(home ? Home.sandbox(home) : undefined); // paths.ts sends all workspace paths here
-    delete process.env.CEZ_BROWSE_ROOT;
-    delete process.env.CEZ_PROJECTS_DIR;
+    delete process.env.HSQ_BROWSE_ROOT;
+    delete process.env.HSQ_PROJECTS_DIR;
   });
 
   afterEach(() => {
     if (originalHome === undefined) useTestHome(undefined);
     else useTestHome(originalHome ? Home.sandbox(originalHome) : undefined);
-    if (originalBrowseRoot === undefined) delete process.env.CEZ_BROWSE_ROOT;
-    else process.env.CEZ_BROWSE_ROOT = originalBrowseRoot;
-    if (originalProjectsDir === undefined) delete process.env.CEZ_PROJECTS_DIR;
-    else process.env.CEZ_PROJECTS_DIR = originalProjectsDir;
+    if (originalBrowseRoot === undefined) delete process.env.HSQ_BROWSE_ROOT;
+    else process.env.HSQ_BROWSE_ROOT = originalBrowseRoot;
+    if (originalProjectsDir === undefined) delete process.env.HSQ_PROJECTS_DIR;
+    else process.env.HSQ_PROJECTS_DIR = originalProjectsDir;
     rmSync(home, { recursive: true, force: true });
     vi.restoreAllMocks();
   });
@@ -141,8 +141,8 @@ describe('workspace config', () => {
   });
 
   it('takes zero-config roots from the environment while explicit stored values win', async () => {
-    process.env.CEZ_BROWSE_ROOT = '~/source';
-    process.env.CEZ_PROJECTS_DIR = '~/checkouts';
+    process.env.HSQ_BROWSE_ROOT = '~/source';
+    process.env.HSQ_PROJECTS_DIR = '~/checkouts';
     expect(defaultWorkspaceConfig()).toMatchObject({
       browseRoot: '~/source',
       projectsDir: '~/checkouts',

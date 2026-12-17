@@ -24,7 +24,7 @@ vi.mock('../git-worktree.js', async (importOriginal) => {
 
 
 // These fixtures exercise checks and Git, never the auxiliary LLM namer.
-beforeEach(() => vi.stubEnv('CEZ_AUTONAME', '0'));
+beforeEach(() => vi.stubEnv('HSQ_AUTONAME', '0'));
 afterEach(() => vi.unstubAllEnvs());
 
 const roots: string[] = [];
@@ -70,8 +70,8 @@ describe('RunManager repository-root isolation', () => {
   });
 
   it('allows explicitly unsafe root runs to overlap when the repository lock is disabled', async () => {
-    const previous = process.env.CEZ_DISABLE_REPO_LOCK;
-    process.env.CEZ_DISABLE_REPO_LOCK = '1';
+    const previous = process.env.HSQ_DISABLE_REPO_LOCK;
+    process.env.HSQ_DISABLE_REPO_LOCK = '1';
     try {
       const root = fixtureRepo();
       const store = RunStore.open(join(root, '.ai/cezar'));
@@ -111,8 +111,8 @@ describe('RunManager repository-root isolation', () => {
         expect(notes.some((event) => String(event.message).includes('exclusive access'))).toBe(false);
       }
     } finally {
-      if (previous === undefined) delete process.env.CEZ_DISABLE_REPO_LOCK;
-      else process.env.CEZ_DISABLE_REPO_LOCK = previous;
+      if (previous === undefined) delete process.env.HSQ_DISABLE_REPO_LOCK;
+      else process.env.HSQ_DISABLE_REPO_LOCK = previous;
     }
   // bound: two real Git/check processes may use the per-transition 15-second hang guards.
   }, 30_000);

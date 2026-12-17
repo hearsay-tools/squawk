@@ -156,7 +156,7 @@ const ROW_CELLS: Record<string, (backend: string) => CellBody> = {
         } finally { stopOnRun(); }
         expect(nudgeNotes(store.eventLog.readEvents(runId).slice(startSeq))).toHaveLength(1);
         expect(noReplyNotes(store.eventLog.readEvents(runId).slice(startSeq))).toHaveLength(1);
-      }, { semaphore, noWaitNudgeReplyMs: 300, env: { CEZ_MOCK_RELEASE_FILE: release } });
+      }, { semaphore, noWaitNudgeReplyMs: 300, env: { HSQ_MOCK_RELEASE_FILE: release } });
     } finally { rmSync(gateRoot, { recursive: true, force: true }); }
   },
   F11: backend => async () => {
@@ -181,7 +181,7 @@ const ROW_CELLS: Record<string, (backend: string) => CellBody> = {
         await waitFor(() => store.getRun(runId)?.status === 'done');
         expect(nudgeNotes(store.eventLog.readEvents(runId).slice(startSeq))).toHaveLength(1);
         expect(noReplyNotes(store.eventLog.readEvents(runId).slice(startSeq))).toHaveLength(1);
-      }, { semaphore, noWaitNudgeReplyMs: 300, env: { CEZ_MOCK_RELEASE_FILE: release } });
+      }, { semaphore, noWaitNudgeReplyMs: 300, env: { HSQ_MOCK_RELEASE_FILE: release } });
     } finally { rmSync(gateRoot, { recursive: true, force: true }); }
   },
   F10: backend => async () => {

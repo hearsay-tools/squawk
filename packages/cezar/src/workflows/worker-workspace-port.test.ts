@@ -35,7 +35,7 @@ function managerWithoutPort(store: RunStore, root: string) {
 
 describe('a worker run with no registered worker workspace port', { timeout: WORKSPACE_TEST_TIMEOUT_MS }, () => {
   it('fails its launch and gets no worktree, its own or an ordinary task one', async () => {
-    vi.stubEnv('CEZ_DRY_RUN', '1');
+    vi.stubEnv('HSQ_DRY_RUN', '1');
     const { root, second } = await fixture();
     const worktreesBefore = git(root, 'worktree', 'list', '--porcelain');
     const workspace = await planOwnedWorkspace(root, randomUUID(), second);
@@ -51,7 +51,7 @@ describe('a worker run with no registered worker workspace port', { timeout: WOR
   });
 
   it('fails its Continue before a session starts, with its workspace intact', async () => {
-    vi.stubEnv('CEZ_DRY_RUN', '1');
+    vi.stubEnv('HSQ_DRY_RUN', '1');
     const { root, second } = await fixture();
     const workspace = await createOwnedWorkspace(root, randomUUID(), second);
     const { run, store } = durableRun(root, workspace);

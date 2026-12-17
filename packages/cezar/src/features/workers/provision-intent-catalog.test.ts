@@ -30,18 +30,18 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
       await f.manager.recover();
     } else run = f.manager.startRun(workflow, { task: 'parent', runner: backend, worktree: false, ...(mode === 'off' ? { allowWorkers: false, allowMessaging: false } : {}) });
     await until(() => sessions.length === 1);
-    const initial = sessions[0]!.spec.env?.CEZ_DELEGATION_TOKEN;
+    const initial = sessions[0]!.spec.env?.HSQ_DELEGATION_TOKEN;
     if (mode === 'continue') {
       sessions[0]!.finish(); await until(() => !f.manager.isActive(run.id));
       expect(f.manager.continueRun(run.id, { text: 'continue' }).ok).toBe(true);
       await until(() => sessions.length === 2);
-      expect(sessions[1]!.spec.env?.CEZ_DELEGATION_TOKEN).not.toBe(initial);
+      expect(sessions[1]!.spec.env?.HSQ_DELEGATION_TOKEN).not.toBe(initial);
     }
     const spec = sessions.at(-1)!.spec;
     if (mode === 'off') {
       // hearsay-tools/cezarion#2784: both switches off issue no credential; the governed-session cross-session controls stay.
       expect(spec.restrictCrossSessionMessaging).toBe(true);
-      expect(spec.env?.CEZ_DELEGATION_TOKEN).toBeUndefined();
+      expect(spec.env?.HSQ_DELEGATION_TOKEN).toBeUndefined();
       expect(spec.systemPrompt).toContain('Squawk workers are off for this task');
       expect(spec.systemPrompt).toContain('Task messaging is off for this task');
     } else {

@@ -40,10 +40,10 @@ describe('controls on a run another Squawk process owns', () => {
   let manager: RunManager;
   let app: Hono;
   let runId: string;
-  const savedDryRun = process.env.CEZ_DRY_RUN;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
 
   beforeEach(() => {
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-run-ownership-'));
     dataDir = join(repoRoot, '.ai/cezar');
     mkdirSync(dataDir, { recursive: true });
@@ -60,8 +60,8 @@ describe('controls on a run another Squawk process owns', () => {
     store.close();
     owner.close();
     rmSync(repoRoot, { recursive: true, force: true });
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedDryRun;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedDryRun;
   });
 
   /** Every route that is not a read of one run, from the app's own registrations, so a route
@@ -134,12 +134,12 @@ describe('adopting a dead owner\'s run for a control', () => {
   let manager: RunManager;
   let app: Hono;
   let started: string[];
-  const savedDryRun = process.env.CEZ_DRY_RUN;
-  const savedAutoName = process.env.CEZ_AUTONAME;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
+  const savedAutoName = process.env.HSQ_AUTONAME;
 
   beforeEach(() => {
-    process.env.CEZ_DRY_RUN = '1';
-    process.env.CEZ_AUTONAME = '0';
+    process.env.HSQ_DRY_RUN = '1';
+    process.env.HSQ_AUTONAME = '0';
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-run-adoption-'));
     dataDir = join(repoRoot, '.ai/cezar');
     mkdirSync(dataDir, { recursive: true });
@@ -159,10 +159,10 @@ describe('adopting a dead owner\'s run for a control', () => {
     await drainFixtureManagers(repoRoot);
     store.close();
     rmSync(repoRoot, { recursive: true, force: true });
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedDryRun;
-    if (savedAutoName === undefined) delete process.env.CEZ_AUTONAME;
-    else process.env.CEZ_AUTONAME = savedAutoName;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedDryRun;
+    if (savedAutoName === undefined) delete process.env.HSQ_AUTONAME;
+    else process.env.HSQ_AUTONAME = savedAutoName;
   });
 
   /** A run a `cez run` process left behind when it crashed: never started, or mid-turn. */

@@ -35,7 +35,7 @@ it('rejects malformed merge timestamps without publishing them', async () => {
 });
 
 it('does not publish the synthetic merge time from a dry-run client', async () => {
-  const dry = new GithubCiClient({ env: { ...process.env, CEZ_DRY_RUN: '1' } });
+  const dry = new GithubCiClient({ env: { ...process.env, HSQ_DRY_RUN: '1' } });
   expect(await dry.mergeState(pr, new AbortController().signal)).toMatchObject({ state: 'MERGED' });
   expect(mergedPullRequestObservations.get(identity)).toBeUndefined();
 });

@@ -12,7 +12,7 @@ import type { RunLookup, RunWrites } from './runs/ports.ts';
  * Per-task handoff journal (spec 007): `.ai/cezar/runs/<runId>.handoff.md`,
  * next to the run's NDJSON events and outside the task worktree — it survives
  * worktree removal. Cez seeds the skeleton; the agent (told via
- * CEZ_HANDOFF_FILE + the system-prompt fragment below) keeps the "Progress log"
+ * HSQ_HANDOFF_FILE + the system-prompt fragment below) keeps the "Progress log"
  * and "Resume notes" sections up to date. Squawk's own records, the autosave
  * reports, live in the run store (`RunRecord.handoffRecords`) and reach the file
  * as ONE block that Squawk rewrites whole (hearsay-tools/cezarion#1809), so Squawk
@@ -202,7 +202,7 @@ const HANDOFF_INJECTED_STEP = `1. Its contents as of this launch open your first
 
 const handoffJournal = (injected: boolean) => `## Handoff (Squawk)
 
-HSQ_HANDOFF_FILE (CEZ_HANDOFF_FILE fallback) (env) is the absolute path to this task's rolling handoff file. Treat it like a HANDOFF.md:
+HSQ_HANDOFF_FILE (env) is the absolute path to this task's rolling handoff file. Treat it like a HANDOFF.md:
 ${injected ? HANDOFF_INJECTED_STEP : HANDOFF_READ_STEP}
 2. After every meaningful milestone (passing tests, a commit, a PR, a scope decision), append one terse timestamped line under "## Progress log", newest at the top.
 3. Before finishing or pausing, update "## Resume notes" with what's done, what's next and any blockers. Leave it empty only when the task is truly complete.`;

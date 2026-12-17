@@ -41,42 +41,42 @@ interface HealthBody {
 describe('GET /api/v1/health — forge + capabilities', () => {
   let repoRoot: string;
   let store: RunStore;
-  const savedRemote = process.env.CEZ_REMOTE;
-  const savedAutomations = process.env.CEZ_AUTOMATIONS;
-  const savedHideTokenMetrics = process.env.CEZ_HIDE_TOKEN_METRICS;
-  const savedHideTokenUsage = process.env.CEZ_HIDE_TOKEN_USAGE;
-  const savedHideCost = process.env.CEZ_HIDE_COST;
-  const savedDryRun = process.env.CEZ_DRY_RUN;
+  const savedRemote = process.env.HSQ_REMOTE;
+  const savedAutomations = process.env.HSQ_AUTOMATIONS;
+  const savedHideTokenMetrics = process.env.HSQ_HIDE_TOKEN_METRICS;
+  const savedHideTokenUsage = process.env.HSQ_HIDE_TOKEN_USAGE;
+  const savedHideCost = process.env.HSQ_HIDE_COST;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-health-'));
     store = RunStore.open(join(repoRoot, '.ai/cezar'));
-    delete process.env.CEZ_REMOTE;
+    delete process.env.HSQ_REMOTE;
     // #801: clear any ambient automation opt-out so the suite sees the default.
-    delete process.env.CEZ_AUTOMATIONS;
-    delete process.env.CEZ_HIDE_TOKEN_METRICS;
-    delete process.env.CEZ_HIDE_TOKEN_USAGE;
-    delete process.env.CEZ_HIDE_COST;
+    delete process.env.HSQ_AUTOMATIONS;
+    delete process.env.HSQ_HIDE_TOKEN_METRICS;
+    delete process.env.HSQ_HIDE_TOKEN_USAGE;
+    delete process.env.HSQ_HIDE_COST;
     // Dry-run keeps the forge probe (and the claude check) off the network,
     // so the assertions are deterministic on any machine.
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
   });
 
   afterEach(() => {
     store.persistence.flush();
     rmSync(repoRoot, { recursive: true, force: true });
-    if (savedRemote === undefined) delete process.env.CEZ_REMOTE;
-    else process.env.CEZ_REMOTE = savedRemote;
-    if (savedAutomations === undefined) delete process.env.CEZ_AUTOMATIONS;
-    else process.env.CEZ_AUTOMATIONS = savedAutomations;
-    if (savedHideTokenMetrics === undefined) delete process.env.CEZ_HIDE_TOKEN_METRICS;
-    else process.env.CEZ_HIDE_TOKEN_METRICS = savedHideTokenMetrics;
-    if (savedHideTokenUsage === undefined) delete process.env.CEZ_HIDE_TOKEN_USAGE;
-    else process.env.CEZ_HIDE_TOKEN_USAGE = savedHideTokenUsage;
-    if (savedHideCost === undefined) delete process.env.CEZ_HIDE_COST;
-    else process.env.CEZ_HIDE_COST = savedHideCost;
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedDryRun;
+    if (savedRemote === undefined) delete process.env.HSQ_REMOTE;
+    else process.env.HSQ_REMOTE = savedRemote;
+    if (savedAutomations === undefined) delete process.env.HSQ_AUTOMATIONS;
+    else process.env.HSQ_AUTOMATIONS = savedAutomations;
+    if (savedHideTokenMetrics === undefined) delete process.env.HSQ_HIDE_TOKEN_METRICS;
+    else process.env.HSQ_HIDE_TOKEN_METRICS = savedHideTokenMetrics;
+    if (savedHideTokenUsage === undefined) delete process.env.HSQ_HIDE_TOKEN_USAGE;
+    else process.env.HSQ_HIDE_TOKEN_USAGE = savedHideTokenUsage;
+    if (savedHideCost === undefined) delete process.env.HSQ_HIDE_COST;
+    else process.env.HSQ_HIDE_COST = savedHideCost;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedDryRun;
   });
 
   const makeApp = (over: Partial<ServerDeps> = {}) =>
@@ -145,8 +145,8 @@ describe('GET /api/v1/health — forge + capabilities', () => {
     expect(body.forge).toBeNull();
   });
 
-  it('hosted mode via CEZ_REMOTE=1: localHandoff:false', async () => {
-    process.env.CEZ_REMOTE = '1';
+  it('hosted mode via HSQ_REMOTE=1: localHandoff:false', async () => {
+    process.env.HSQ_REMOTE = '1';
     const body = await health();
     expect(body.capabilities).toEqual({
       localHandoff: false,
@@ -166,7 +166,7 @@ describe('GET /api/v1/health — forge + capabilities', () => {
     const realRoot = realpathSync(repoRoot);
     expect((localBody.repo as { root: string }).root).toBe(realRoot);
 
-    process.env.CEZ_REMOTE = '1';
+    process.env.HSQ_REMOTE = '1';
     const body = await health();
     // The absolute checkout path (with the developer's username) must not be exposed to a
     // site/host that reads the CORS-open health endpoint in hosted mode.
@@ -220,13 +220,13 @@ remoteSettingsAdmin: false,
   // #801 — the automations capability rides the same payload, and is what the cockpit's nav gate
   // reads. Asserted as a whole object so a capability leaking on by accident cannot pass.
 
-  it('reports automations:false with CEZ_AUTOMATIONS=0', async () => {
-    process.env.CEZ_AUTOMATIONS = '0';
+  it('reports automations:false with HSQ_AUTOMATIONS=0', async () => {
+    process.env.HSQ_AUTOMATIONS = '0';
     expect((await health()).capabilities.automations).toBe(false);
   });
 
-  it('reports automations:true with CEZ_AUTOMATIONS=1', async () => {
-    process.env.CEZ_AUTOMATIONS = '1';
+  it('reports automations:true with HSQ_AUTOMATIONS=1', async () => {
+    process.env.HSQ_AUTOMATIONS = '1';
     expect((await health()).capabilities).toEqual({
       localHandoff: true,
       settingsAdmin: true,
@@ -239,8 +239,8 @@ remoteSettingsAdmin: false,
     });
   });
 
-  it('reports tokenMetrics:false with CEZ_HIDE_TOKEN_METRICS=1', async () => {
-    process.env.CEZ_HIDE_TOKEN_METRICS = '1';
+  it('reports tokenMetrics:false with HSQ_HIDE_TOKEN_METRICS=1', async () => {
+    process.env.HSQ_HIDE_TOKEN_METRICS = '1';
     expect((await health()).capabilities).toEqual({
       localHandoff: true,
       settingsAdmin: true,
@@ -254,14 +254,14 @@ remoteSettingsAdmin: false,
   });
 
   it('reports independent token-only and cost-only presentation policies', async () => {
-    process.env.CEZ_HIDE_TOKEN_USAGE = '1';
+    process.env.HSQ_HIDE_TOKEN_USAGE = '1';
     expect((await health()).capabilities).toMatchObject({
       tokenMetrics: false,
       tokenUsageMetrics: false,
       costMetrics: true,
     });
-    delete process.env.CEZ_HIDE_TOKEN_USAGE;
-    process.env.CEZ_HIDE_COST = '1';
+    delete process.env.HSQ_HIDE_TOKEN_USAGE;
+    process.env.HSQ_HIDE_COST = '1';
     expect((await health()).capabilities).toMatchObject({
       tokenMetrics: false,
       tokenUsageMetrics: true,
@@ -274,20 +274,20 @@ describe('POST /api/v1/runs/:id/open-in-cli — hosted-mode defense in depth', (
   let repoRoot: string;
   let store: RunStore;
   let runId: string;
-  const savedRemote = process.env.CEZ_REMOTE;
+  const savedRemote = process.env.HSQ_REMOTE;
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-handoff-'));
     store = RunStore.open(join(repoRoot, '.ai/cezar'));
     runId = store.createRun({ title: 't', workflow: 'quick-task', task: 'do it', steps: [] }).id;
-    delete process.env.CEZ_REMOTE;
+    delete process.env.HSQ_REMOTE;
   });
 
   afterEach(() => {
     store.persistence.flush();
     rmSync(repoRoot, { recursive: true, force: true });
-    if (savedRemote === undefined) delete process.env.CEZ_REMOTE;
-    else process.env.CEZ_REMOTE = savedRemote;
+    if (savedRemote === undefined) delete process.env.HSQ_REMOTE;
+    else process.env.HSQ_REMOTE = savedRemote;
   });
 
   const post = (over: Partial<ServerDeps> = {}) =>
@@ -297,8 +297,8 @@ describe('POST /api/v1/runs/:id/open-in-cli — hosted-mode defense in depth', (
       { method: 'POST' },
     );
 
-  it('409s with a human reason when CEZ_REMOTE=1 — before any session lookup', async () => {
-    process.env.CEZ_REMOTE = '1';
+  it('409s with a human reason when HSQ_REMOTE=1 — before any session lookup', async () => {
+    process.env.HSQ_REMOTE = '1';
     const res = await post();
     expect(res.status).toBe(409);
     const body = (await res.json()) as { error: string };
@@ -319,7 +319,7 @@ describe('POST /api/v1/runs/:id/open-in-cli — hosted-mode defense in depth', (
   });
 
   it('unknown runs still 404 first', async () => {
-    process.env.CEZ_REMOTE = '1';
+    process.env.HSQ_REMOTE = '1';
     const app = createApp({ home: testHome(), repoRoot, store, manager: {} as RunManager, version: '0.0.0-test' });
     const res = await apiRequest(app, '/api/v1/runs/nope/open-in-cli', { method: 'POST' });
     expect(res.status).toBe(404);

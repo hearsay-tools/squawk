@@ -43,7 +43,7 @@ function controlledSessions() {
       const session: AgentSession = { result, get open() { return open; },
         sendMessage: () => true, sendAgentMessage: () => Promise.resolve(),
         discardQueuedMessages() {}, holdsHumanInput: () => false, end: close, interrupt: close };
-      launched.push({ id: spec.env!.CEZ_TASK_ID!, endTurn: () => event?.({ type: 'turn-end' }), session });
+      launched.push({ id: spec.env!.HSQ_TASK_ID!, endTurn: () => event?.({ type: 'turn-end' }), session });
       queueMicrotask(() => options?.onUiEvent?.({ type: 'session.started', backend: 'claude', sessionId: spec.sessionId! }));
       return session;
     },
@@ -66,7 +66,7 @@ describe('account holds read the execution account', () => {
     store = RunStore.open(join(repoRoot, '.ai/cezar'));
     semaphore = new WorkspaceSemaphore({ home: testHome() });
     manager = createFixtureManager(store, repoRoot, { home: testHome(), semaphore });
-    vi.stubEnv('CEZ_AUTONAME', '0');
+    vi.stubEnv('HSQ_AUTONAME', '0');
   });
   afterEach(async () => {
     await drainFixtureManagers(repoRoot);
@@ -139,7 +139,7 @@ describe('a held wake does not advertise itself to the workspace line', () => {
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-held-wake-'));
     initRepo(repoRoot);
-    vi.stubEnv('CEZ_AUTONAME', '0');
+    vi.stubEnv('HSQ_AUTONAME', '0');
     store = RunStore.open(join(repoRoot, '.ai/cezar'));
     manager = createFixtureManager(store, repoRoot);
   });

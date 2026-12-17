@@ -54,8 +54,8 @@ describe('plain-task orphan recovery and stopCrashedGeneration (E4 S5)', { timeo
 
   beforeEach(() => {
     setHostScope({ backend: 'groups', reason: 'test' });
-    vi.stubEnv('CEZ_REVIEW_GATE', '0');
-    vi.stubEnv('CEZ_AUTONAME', '0');
+    vi.stubEnv('HSQ_REVIEW_GATE', '0');
+    vi.stubEnv('HSQ_AUTONAME', '0');
   });
 
   afterEach(() => {

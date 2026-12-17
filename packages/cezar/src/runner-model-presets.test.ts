@@ -29,7 +29,7 @@ describe('planner and namer model presets per default runner', () => {
     repoRoot = realpathSync(mkdtempSync(join(tmpdir(), 'cez-model-presets-repo-')));
     useTestHome(Home.sandbox(home));
     vi.stubEnv('HOME', join(home, 'user'));
-    vi.stubEnv('CEZ_DRY_RUN', undefined);
+    vi.stubEnv('HSQ_DRY_RUN', undefined);
     vi.stubEnv('HSQ_DRY_RUN', undefined);
     run.mockClear();
   });

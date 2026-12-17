@@ -33,9 +33,9 @@ export const releases: Array<() => void> = [];
 export function useWorkerDestroyFixture(): void {
   beforeEach(() => {
     scopeFixtureProcesses();
-    vi.stubEnv('CEZ_DRY_RUN', '1'); vi.stubEnv('CEZ_AUTONAME', '0');
+    vi.stubEnv('HSQ_DRY_RUN', '1'); vi.stubEnv('HSQ_AUTONAME', '0');
     // Workers ignore the no-wait nudge and reach their plain park (hearsay-tools/cezarion#1234).
-    vi.stubEnv('CEZ_MOCK_NUDGE_REPLY', 'plain');
+    vi.stubEnv('HSQ_MOCK_NUDGE_REPLY', 'plain');
     root = mkdtempSync(join(tmpdir(), 'cez-worker-destroy-'));
     execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root });
     execFileSync('git', ['config', 'gc.auto', '0'], { cwd: root });

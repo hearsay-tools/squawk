@@ -28,7 +28,7 @@ let hostHead: string;
 const worker = (workerId: string) => f.store.getRun(workerId)!;
 
 beforeEach(() => {
-  vi.stubEnv('CEZ_DRY_RUN', '1'); vi.stubEnv('CEZ_AUTONAME', '0');
+  vi.stubEnv('HSQ_DRY_RUN', '1'); vi.stubEnv('HSQ_AUTONAME', '0');
   onTestFinished(scopeFixtureProcesses());
   mutationLock.taken = 0;
   f = fixture(workerCleanups());

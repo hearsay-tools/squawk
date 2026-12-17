@@ -19,7 +19,7 @@ import {
  *
  * It talks to `~/.cezar/config.json` through `./projects.js` directly, NOT over
  * HTTP: the whole point is that it works with no server running, on a box where
- * the cockpit is behind an nginx login. `CEZ_HOME` therefore selects which
+ * the cockpit is behind an nginx login. `HSQ_HOME` therefore selects which
  * workspace it operates on, exactly as it does for `serve`.
  */
 

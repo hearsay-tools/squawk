@@ -50,7 +50,7 @@ describe('removal cases on a real repository', () => {
   let cezHome: string;
   let store: RunStore;
   let app: Hono;
-  const savedHome = process.env.CEZ_HOME;
+  const savedHome = process.env.HSQ_HOME;
 
   beforeEach(async () => {
     ({ repoRoot, cezHome } = await worktreesRepo());

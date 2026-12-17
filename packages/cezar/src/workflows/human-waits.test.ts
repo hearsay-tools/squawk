@@ -33,15 +33,15 @@ sealTestRunners(claudeRunner);
 const card = (question: string) => [{ header: 'Choice', question, options: [{ label: 'Parser' }, { label: 'Runner' }] }];
 
 function claudeWire() {
-  process.env.CEZ_DRY_RUN = '0';
-  process.env.CEZ_CLAUDE_BIN = HARNESS_ADAPTERS.claude!.mockBin;
+  process.env.HSQ_DRY_RUN = '0';
+  process.env.HSQ_CLAUDE_BIN = HARNESS_ADAPTERS.claude!.mockBin;
 }
 
 /** A turn the mock holds until `release()`: registrations in it land mid-turn. */
 async function heldTurn(options: { autonomous?: boolean } = {}) {
   claudeWire();
   const gate = join(root, 'release');
-  process.env.CEZ_MOCK_RELEASE_FILE = gate;
+  process.env.HSQ_MOCK_RELEASE_FILE = gate;
   const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios['hold-gated']!, runner: 'claude', ...options });
   await until(() => manager.isActive(run.id) && turnStarted(run.id));
   return { run, release: () => writeFileSync(gate, '') };
@@ -163,7 +163,7 @@ describe('human waits (hearsay-tools/cezarion#1234)', { timeout: 45_000 }, () =>
   it('a refusal reaches the agent through the wire with its own code and message', async () => {
     claudeWire();
     const answers = join(root, 'answers');
-    process.env.CEZ_MOCK_CI_RESULT = answers;
+    process.env.HSQ_MOCK_CI_RESULT = answers;
     const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: toolCall('squawk_ask', { context: 'c', questions: card('Which module?') }), runner: 'claude', autonomous: true });
     await until(() => existsSync(answers));
     const answer = JSON.parse(JSON.parse(readFileSync(answers, 'utf8')).response.content[0].text.split('\n')[0]);
@@ -177,7 +177,7 @@ describe('human waits (hearsay-tools/cezarion#1234)', { timeout: 45_000 }, () =>
     const { p, service, callerFor, close } = await delegatingParent({ permissions: ['spawn', 'wait', 'steer'] });
     await until(() => store.getRun(p.id)?.status === 'waiting');
     const gate = join(root, 'release');
-    process.env.CEZ_MOCK_RELEASE_FILE = gate;
+    process.env.HSQ_MOCK_RELEASE_FILE = gate;
     const w = await worker(p.id, HARNESS_ADAPTERS.claude!.scenarios['hold-gated']!);
     manager.enqueueOwnedRun(w.id);
     await until(() => manager.isActive(w.id) && turnStarted(w.id));
@@ -250,7 +250,7 @@ describe('the lifecycle prompt teaches the Squawk tools', { timeout: 45_000 }, (
     .map(argv => argv[argv.indexOf('--append-system-prompt') + 1]!) : [];
   function wire() {
     claudeWire();
-    process.env.CEZ_MOCK_ARGS_FILE = join(root, 'args');
+    process.env.HSQ_MOCK_ARGS_FILE = join(root, 'args');
   }
   const opened = async () => {
     const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: HARNESS_ADAPTERS.claude!.scenarios.baseline!, runner: 'claude' });

@@ -67,10 +67,10 @@ interface HealthBody {
 }
 
 describe('workspace projects API', () => {
-  const savedHome = process.env.CEZ_HOME;
-  const savedRemote = process.env.CEZ_REMOTE;
-  const savedAutomations = process.env.CEZ_AUTOMATIONS;
-  const savedDryRun = process.env.CEZ_DRY_RUN;
+  const savedHome = process.env.HSQ_HOME;
+  const savedRemote = process.env.HSQ_REMOTE;
+  const savedAutomations = process.env.HSQ_AUTOMATIONS;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
   let home: string;
   let repoRoot: string;
   let otherRoot: string;
@@ -82,10 +82,10 @@ describe('workspace projects API', () => {
     otherRoot = mkdtempSync(join(realpathSync(tmpdir()), 'cez-projects-other-'));
     useTestHome(home ? Home.sandbox(home) : undefined); // paths.ts sends all workspace paths here
     store = RunStore.open(join(repoRoot, '.ai/cezar'));
-    delete process.env.CEZ_REMOTE;
-    delete process.env.CEZ_AUTOMATIONS;
+    delete process.env.HSQ_REMOTE;
+    delete process.env.HSQ_AUTOMATIONS;
     // Deterministic on any machine: no network, no real agent CLIs.
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
     clearProjectProbeCache();
   });
 
@@ -94,12 +94,12 @@ describe('workspace projects API', () => {
     for (const dir of [home, repoRoot, otherRoot]) rmSync(dir, { recursive: true, force: true });
     if (savedHome === undefined) useTestHome(undefined);
     else useTestHome(savedHome ? Home.sandbox(savedHome) : undefined);
-    if (savedRemote === undefined) delete process.env.CEZ_REMOTE;
-    else process.env.CEZ_REMOTE = savedRemote;
-    if (savedAutomations === undefined) delete process.env.CEZ_AUTOMATIONS;
-    else process.env.CEZ_AUTOMATIONS = savedAutomations;
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedDryRun;
+    if (savedRemote === undefined) delete process.env.HSQ_REMOTE;
+    else process.env.HSQ_REMOTE = savedRemote;
+    if (savedAutomations === undefined) delete process.env.HSQ_AUTOMATIONS;
+    else process.env.HSQ_AUTOMATIONS = savedAutomations;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedDryRun;
   });
 
   const makeApp = (over: Partial<ServerDeps> = {}) =>
@@ -308,7 +308,7 @@ describe('workspace projects API', () => {
       await mergeWriteWorkspaceConfig((config) => {
         config.browseRoot = checkoutRoot;
       }, testHome());
-      process.env.CEZ_REMOTE = '1';
+      process.env.HSQ_REMOTE = '1';
       const refused = await post({ root: otherRoot });
       expect(refused.status).toBe(400);
       // The message must not name the root it is protecting (fs-browse's rule).
@@ -328,7 +328,7 @@ describe('workspace projects API', () => {
       await mergeWriteWorkspaceConfig((config) => {
         config.browseRoot = checkoutRoot;
       }, testHome());
-      process.env.CEZ_REMOTE = '1';
+      process.env.HSQ_REMOTE = '1';
       const exists = await post({ root: otherRoot }); // real folder, outside
       const absent = await post({ root: join(otherRoot, 'nope') }); // never existed
       expect(exists.status).toBe(400);
@@ -350,7 +350,7 @@ describe('workspace projects API', () => {
       await mergeWriteWorkspaceConfig((config) => {
         config.browseRoot = checkoutRoot;
       }, testHome());
-      process.env.CEZ_REMOTE = '1';
+      process.env.HSQ_REMOTE = '1';
       const typo = join(checkoutRoot, 'my-porject');
       const answer = await post({ root: typo });
       expect(answer.status).toBe(400);
@@ -368,7 +368,7 @@ describe('workspace projects API', () => {
       }, testHome());
       const escape = join(checkoutRoot, 'escape');
       symlinkSync(otherRoot, escape);
-      process.env.CEZ_REMOTE = '1';
+      process.env.HSQ_REMOTE = '1';
       const answer = await post({ root: escape });
       expect(answer.status).toBe(400);
       expect(answer.body.error).toBe('folder is outside the browsable root');
@@ -748,10 +748,10 @@ describe('workspace projects API', () => {
       expect(raw).not.toContain(otherRoot);
     });
 
-    it('hosted mode (CEZ_REMOTE=1): no absolute root at all — boot repo included (#431)', async () => {
+    it('hosted mode (HSQ_REMOTE=1): no absolute root at all — boot repo included (#431)', async () => {
       const boot = await registerProject(repoRoot, undefined, testHome());
       const other = await registerProject(otherRoot, undefined, testHome());
-      process.env.CEZ_REMOTE = '1';
+      process.env.HSQ_REMOTE = '1';
       const body = await getHealth();
       expect(body.repoRoot).toBe(basename(repoRoot)); // existing trim, untouched
       const raw = JSON.stringify(body);

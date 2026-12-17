@@ -117,7 +117,7 @@ export async function planChain(repoRoot: string, task: string, catalog: RunnerS
   };
 }
 
-/** The `[cez-planner]` marker lets the CEZ_DRY_RUN mock recognize a planning call. */
+/** The `[cez-planner]` marker lets the HSQ_DRY_RUN mock recognize a planning call. */
 function buildPlannerPrompt(task: string, skills: RunnerSkill[], verifyCommands: string[]): string {
   const catalog = skills.length
     ? skills.map((s) => `- ${s.id} — ${s.description ?? ''}`).join('\n')

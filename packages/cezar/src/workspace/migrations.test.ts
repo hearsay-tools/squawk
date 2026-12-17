@@ -17,7 +17,7 @@ import { runMigrations, type WorkspaceMigration } from './migrations.ts';
  * one warning, never throws).
  */
 describe('workspace migrations', () => {
-  const originalHome = process.env.CEZ_HOME;
+  const originalHome = process.env.HSQ_HOME;
   let home: string;
   let repoRoot: string;
 

@@ -37,7 +37,7 @@ describe('task message command family', () => {
     controller.attachProject({ home: testHome(), id: 'project', root: f.root, dataDir: projectPaths(f.root).write, store: f.store, manager: f.manager as unknown as SessionRunManager });
     url = controller.url!;
     const token = controller.credentials.issue('project', f.parent.id, randomUUID());
-    env = { CEZ_DELEGATION_URL: url, CEZ_DELEGATION_TOKEN: token };
+    env = { HSQ_DELEGATION_URL: url, HSQ_DELEGATION_TOKEN: token };
     output = vi.spyOn(console, 'log').mockImplementation(() => {});
   });
   afterEach(async () => { await controller.close(); await f.close(); vi.restoreAllMocks(); vi.unstubAllEnvs(); });
@@ -80,7 +80,7 @@ describe('task message command family', () => {
     const token = controller.credentials.issue('project', workerId, randomUUID());
     const target = peer();
     for (const address of [target.squawkCode!, '9999999999']) {
-      expect(await message(['progress', address, 'hello', '--id', randomUUID()], { ...env, CEZ_DELEGATION_TOKEN: token })).toBe(1);
+      expect(await message(['progress', address, 'hello', '--id', randomUUID()], { ...env, HSQ_DELEGATION_TOKEN: token })).toBe(1);
       expect(json()).toEqual({ code: 'denied_scope', error: 'Worker scope denied' });
     }
   });
@@ -146,7 +146,7 @@ describe('task message command family', () => {
   it('denies discovery to a worker', async () => {
     const { workerId } = await f.service.spawn(f.caller, { task: 'worker', baseline: 'parent-head', requestId: randomUUID() });
     const token = controller.credentials.issue('project', workerId, randomUUID());
-    expect(await message(['tasks'], { ...env, CEZ_DELEGATION_TOKEN: token })).toBe(1);
+    expect(await message(['tasks'], { ...env, HSQ_DELEGATION_TOKEN: token })).toBe(1);
     expect(json().code).toBe('denied_scope');
   });
   it('teaches messages only through the message family and worker resume separately', () => {

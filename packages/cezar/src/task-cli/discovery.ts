@@ -67,7 +67,7 @@ async function probe(origin: string, timeoutMs: number, signal?: AbortSignal, fe
 }
 
 export interface DiscoverOptions {
-  /** `--url` / `CEZ_URL`: skip the probe. */
+  /** `--url` / `HSQ_URL`: skip the probe. */
   url?: string | undefined;
   repoDir: string;
   ports?: readonly number[];
@@ -116,7 +116,7 @@ export async function discoverCockpit(options: DiscoverOptions): Promise<Cockpit
 }
 
 export interface DiscoverOriginOptions {
-  /** Explicit `--url` or `HSQ_URL` / `CEZ_URL`. */
+  /** Explicit `--url` or `HSQ_URL`. */
   url?: string | undefined;
   /** Checkout directory to match first (defaults to cwd when omitted). */
   repoDir?: string | undefined;
@@ -193,7 +193,7 @@ export async function resolveCockpit(
   if (address && projectId) {
     let origin: string;
     try { origin = new URL(address).origin; } catch {
-      throw new TaskCliError(2, { code: 'no-cockpit', error: `CEZ_COCKPIT_URL is not a URL: ${address}` });
+      throw new TaskCliError(2, { code: 'no-cockpit', error: `HSQ_COCKPIT_URL is not a URL: ${address}` });
     }
     return { origin, projectId, api: `${origin}/api/v1/p/${encodeURIComponent(projectId)}` };
   }

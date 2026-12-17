@@ -15,7 +15,7 @@ describe('automation task templates', () => {
     const store = RunStore.open(join(root, '.ai/cezar'));
     const manager = createFixtureManager(store, root, { home: testHome(), semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 } }) });
     // These queued tasks exercise saved options, without invoking the title model.
-    vi.stubEnv('CEZ_AUTONAME', '0');
+    vi.stubEnv('HSQ_AUTONAME', '0');
     try {
       const choices: Array<{ archiveWhenDone?: boolean; autoMergePr?: boolean; allowWorkers?: boolean; allowMessaging?: boolean }> = [{}, { archiveWhenDone: true }, { autoMergePr: true }, { archiveWhenDone: true, autoMergePr: true }, { archiveWhenDone: false, autoMergePr: false },
         { allowWorkers: false }, { allowMessaging: false }];

@@ -98,7 +98,7 @@ describe('recover() and the autonomous flag (#489)', () => {
 
   it.each([true, false, undefined])('preserves saved %s through deferred Continue and restart (#458)', async (autonomous) => {
     // Changing the composer seed after launch must not re-resolve an existing run's mode.
-    vi.stubEnv('CEZ_AUTONOMOUS_DEFAULT', autonomous ? '0' : '1');
+    vi.stubEnv('HSQ_AUTONOMOUS_DEFAULT', autonomous ? '0' : '1');
     const id = queuedRun(autonomous);
     store.updateStep(id, 'work', { status: STEP_STATUS.done, sessionId: 'previous-session', backend: 'claude' });
     setRunStatus(store, id, RUN_STATUS.done, { runner: 'claude' });

@@ -39,14 +39,14 @@ describe('the github item API', () => {
   let repoRoot: string;
   let store: RunStore;
   let app: Hono;
-  const previousDryRun = process.env.CEZ_DRY_RUN;
+  const previousDryRun = process.env.HSQ_DRY_RUN;
 
   beforeAll(() => {
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
   });
   afterAll(() => {
-    if (previousDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = previousDryRun;
+    if (previousDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = previousDryRun;
   });
 
   beforeEach(() => {

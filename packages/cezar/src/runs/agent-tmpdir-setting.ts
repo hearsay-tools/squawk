@@ -40,7 +40,7 @@ export function agentTmpSetting(env: NodeJS.ProcessEnv = process.env): AgentTmpS
 }
 
 /** Opt-out spelling matches the house style for default-on behaviour
- *  (`CEZ_AUTONAME=0`): only an exact `0` disables. Every other value, an invalid one
+ *  (`HSQ_AUTONAME=0`): only an exact `0` disables. Every other value, an invalid one
  *  included, leaves the mechanism on so the spawn can fail with the setting error. */
 export function agentTmpDirEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return agentTmpSetting(env).mode !== 'off';

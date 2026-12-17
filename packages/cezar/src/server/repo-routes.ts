@@ -45,7 +45,7 @@ export function createOpenTargetsRoutes(deps: OpenTargetsRouteDeps) {
       const { root } = c.get('project');
       if (!capabilities().localHandoff) {
         return c.json(
-          { error: 'local handoff is disabled — this cockpit runs in hosted mode (CEZ_REMOTE)' },
+          { error: 'local handoff is disabled — this cockpit runs in hosted mode' },
           409,
         );
       }

@@ -202,7 +202,7 @@ function singleRunnerCells(): void {
   // hearsay-tools/cezarion#1301: only an accepted squawk_done in the nudge's reply turn takes the
   // second step. A squawk_done refused mid-turn is no done: the turn ended with no wait.
   it('a tool-refused done in the nudge\'s reply turn takes the no-wait rule', async () => {
-    process.env.CEZ_MOCK_COMPLETION_REPLY = `${toolCall('squawk_done', {})} ${thenSay('I will collect it next.')}`;
+    process.env.HSQ_MOCK_COMPLETION_REPLY = `${toolCall('squawk_done', {})} ${thenSay('I will collect it next.')}`;
     const p = await workerParent(runner);
     // Uncollected only: with live workers the ordinary rule would open the implicit re-check timer.
     const w = await blockedDone(p.id, () => blockingWorker(p.id, { uncollected: true }));
@@ -214,8 +214,8 @@ function singleRunnerCells(): void {
 
   it('workers settled during the nudge turn let the done finish', async () => {
     const release = join(root, 'release-u21');
-    process.env.CEZ_MOCK_RELEASE_FILE = release;
-    process.env.CEZ_MOCK_COMPLETION_REPLY = 'mock:hold-cezar-done';
+    process.env.HSQ_MOCK_RELEASE_FILE = release;
+    process.env.HSQ_MOCK_COMPLETION_REPLY = 'mock:hold-cezar-done';
     const p = await workerParent(runner);
     const w = await blockedDone(p.id, () => blockingWorker(p.id));
     await until(() => prompted(runner, liveRefusal(w)).length > 0);

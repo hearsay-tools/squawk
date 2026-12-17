@@ -30,35 +30,35 @@ import { squawkLaunchdPlist } from '../server-install/platforms/macosx-ngrok.ts'
 const roots: string[] = [];
 afterEach(() => { vi.unstubAllEnvs(); for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true}); });
 
-it('launch context and continuation env generate matching names', async () => {
+it('launch context and continuation env generate only HSQ names', async () => {
   const root = mkdtempSync(join(tmpdir(), 'env-launch-')); roots.push(root);
   const context = {dataDir: root, repoRoot: root, home: Home.sandbox(join(root, 'home'))} as Parameters<typeof agentEnv>[0];
   const cockpit = {origin: 'http://127.0.0.1:4321', projectId: 'project'};
   const artifacts = await artifactsLaunchPart.contribute({...context, runId: 'run-id', cockpit, env: {}});
   const generated = {...agentEnv(context, cockpit, 'run-id'), ...artifacts?.env};
   for (const suffix of ['ARTIFACTS_DIR', 'HANDOFF_FILE', 'TASK_ID', 'COCKPIT_URL', 'PROJECT_ID']) {
-    expect(generated[`CEZ_${suffix}`]).toBeDefined();
-    expect(generated[`HSQ_${suffix}`]).toBe(generated[`CEZ_${suffix}`]);
+    expect(generated[`CEZ_${suffix}`]).toBeUndefined();
+    expect(generated[`HSQ_${suffix}`]).toBeDefined();
   }
   expect(agentEnv(context, undefined, 'run-id').CEZ_COCKPIT_URL).toBeUndefined();
   for (const full of ['0', '1']) {
     const env = buildChildEnv({backend: 'codex', source: {CEZ_HOME: '/host', HSQ_HOME: '/host-new', HSQ_AGENT_ENV_FULL: full, HSQ_ENV_PASSTHROUGH: 'HSQ_PROJECT_ID,HSQ_TOOL_TOKEN', HSQ_PROJECT_ID: 'wrong', HSQ_TOOL_TOKEN: 'parent'}, extraEnv: generated});
-    expect(env.CEZ_PROJECT_ID).toBe('project');
+    expect(env.CEZ_PROJECT_ID).toBeUndefined();
     expect(env.HSQ_PROJECT_ID).toBe('project');
     expect(env.HSQ_TOOL_TOKEN).toBeUndefined(); expect(env.CEZ_HOME).toBeUndefined(); expect(env.HSQ_HOME).toBeUndefined();
   }
 });
 
-it('worktree setup owns both aliases and keeps command auth curated', () => {
+it('worktree setup owns the task environment and keeps command auth curated', () => {
   const env = worktreeSetupEnv({projectRoot: '/project', runId: 'task', tmpEnv: {TMPDIR: '/scratch'},
     source: {HSQ_TASK_ID: 'parent', HSQ_PROJECT_ROOT: '/parent', GITHUB_TOKEN: 'host', HSQ_HOME: '/host', PATH: '/bin'}});
-  expect(env).toMatchObject({CEZ_TASK_ID: 'task', CEZ_PROJECT_ROOT: '/project', TMPDIR: '/scratch', PATH: '/bin'});
+  expect(env).toMatchObject({TMPDIR: '/scratch', PATH: '/bin'});
   expect(env.HSQ_TASK_ID).toBe('task');
   expect(env.HSQ_PROJECT_ROOT).toBe('/project');
   expect(env.GITHUB_TOKEN).toBeUndefined(); expect(env.HSQ_HOME).toBeUndefined();
 });
 
-it('preview CDP address binds matching aliases and its grant ends with the session', async () => {
+it('preview CDP address binds only the current name and its grant ends with the session', async () => {
   const grant = {token: 'preview-token', revoke: vi.fn()};
   let usable = true;
   const host = {grantAgent: vi.fn(() => grant), admits: vi.fn(() => usable), close: async () => undefined};
@@ -66,8 +66,8 @@ it('preview CDP address binds matching aliases and its grant ends with the sessi
   try {
     const part = await previewLaunchPart.contribute({runId: 'task', dataDir: '/data', repoRoot: '/repo', home: testHome(), env: {},
       store: {getRun: () => ({worktreePath: '/wt'})} as never, cockpit: {origin: 'https://cockpit.example', projectId: 'p'}});
-    expect(part?.env?.CEZ_PREVIEW_CDP_URL).toBe('wss://cockpit.example/api/v1/preview/cdp/preview-token');
-    expect(part?.env?.HSQ_PREVIEW_CDP_URL).toBe(part?.env?.CEZ_PREVIEW_CDP_URL);
+    expect(part?.env?.HSQ_PREVIEW_CDP_URL).toBe('wss://cockpit.example/api/v1/preview/cdp/preview-token');
+    expect(part?.env?.CEZ_PREVIEW_CDP_URL).toBeUndefined();
     expect(part?.endsWithSession).toBe(true);
     part?.revoke?.(); expect(grant.revoke).toHaveBeenCalledOnce();
     // A checkout that is gone or under removal gets no address and no grant.
@@ -84,18 +84,18 @@ it('preview CDP address binds matching aliases and its grant ends with the sessi
 
 it('generated intentional clears and native adapter allowlists preserve preferred empty values', () => {
   expect(squawkToolEnvNames({CEZ_AUTOMATIONS: '0', HSQ_AUTOMATIONS: '', HSQ_TOOL_TOKEN: 'token'})).toEqual([
-    'CEZ_TOOL_TOKEN', 'HSQ_TOOL_TOKEN', 'CEZ_TOOL_SOCKET', 'CEZ_AUTOMATIONS', 'HSQ_AUTOMATIONS', 'CEZ_PREVIEW',
+    'HSQ_TOOL_TOKEN', 'HSQ_TOOL_SOCKET', 'HSQ_AUTOMATIONS', 'HSQ_PREVIEW',
   ]);
 });
 
-it('service installers emit matching REMOTE env names', () => {
-  const unit = systemdUnit('/repo', 4321, 'user', '/bin/cez', undefined);
-  expect(unit).toContain('Environment=CEZ_REMOTE=1');
+it('service installers emit only HSQ_REMOTE', () => {
+  const unit = systemdUnit('/repo', 4321, 'user', '/bin/hsq', undefined);
+  expect(unit).not.toContain('Environment=CEZ_REMOTE=1');
   expect(unit).toContain('Environment=HSQ_REMOTE=1');
   const installed = Object.fromEntries([...unit.matchAll(/^Environment=(\w+)=(.*)$/gm)].map(match => [match[1]!, match[2]!]));
   expect(resolveCapabilities({HSQ_REMOTE: '0', ...installed}, '127.0.0.1')).toMatchObject({localHandoff: false, settingsAdmin: false});
-  const plist = squawkLaunchdPlist('/repo', 4321, ['/bin/cez']);
-  expect(plist).toContain('<key>CEZ_REMOTE</key>\n      <string>1</string>');
+  const plist = squawkLaunchdPlist('/repo', 4321, ['/bin/hsq']);
+  expect(plist).not.toContain('<key>CEZ_REMOTE</key>\n      <string>1</string>');
   expect(plist).toContain('<key>HSQ_REMOTE</key>\n      <string>1</string>');
   const agent = Object.fromEntries([...plist.matchAll(/<key>((?:CEZ|HSQ)_REMOTE)<\/key>\s*<string>([^<]*)<\/string>/g)].map(match => [match[1]!, match[2]!]));
   expect(resolveCapabilities({HSQ_REMOTE: '0', ...agent}, '127.0.0.1')).toMatchObject({localHandoff: false, settingsAdmin: false});
@@ -106,5 +106,5 @@ it('approval probes drop both session prefixes and retain matching operator auth
     CEZ_ENV_PASSTHROUGH: 'KEY', HSQ_ENV_PASSTHROUGH: 'OTHER', CEZ_AGENT_ENV_FULL: '1', HSQ_AGENT_ENV_FULL: '0',
     CEZ_CODEX_BIN: '/legacy', HSQ_CODEX_BIN: '/preferred', PATH: '/bin'};
   scrubProbeSessionEnv(env);
-  expect(env).toEqual({CEZ_ENV_PASSTHROUGH: 'KEY', HSQ_ENV_PASSTHROUGH: 'OTHER', CEZ_AGENT_ENV_FULL: '1', HSQ_AGENT_ENV_FULL: '0', CEZ_CODEX_BIN: '/legacy', HSQ_CODEX_BIN: '/preferred', PATH: '/bin'});
+  expect(env).toEqual({HSQ_ENV_PASSTHROUGH: 'OTHER', HSQ_AGENT_ENV_FULL: '0', HSQ_CODEX_BIN: '/preferred', PATH: '/bin'});
 });

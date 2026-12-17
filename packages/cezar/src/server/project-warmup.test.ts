@@ -36,11 +36,11 @@ async function warmupDecided(): Promise<void> {
 /**
  * Boot warm-up (#667), asserted at `startServer` because that is where it is wired: once the
  * server listens, every registered project other than the boot one gets its context built with
- * no request, so the first click on it finds the project ready. `CEZ_PROJECT_WARMUP=0` turns it
+ * no request, so the first click on it finds the project ready. `HSQ_PROJECT_WARMUP=0` turns it
  * off and leaves every project lazy, as before. The server binds an ephemeral loopback port.
  */
 describe('startServer project warm-up', () => {
-  const saved = { home: process.env.CEZ_HOME, dryRun: process.env.CEZ_DRY_RUN, warmup: process.env.CEZ_PROJECT_WARMUP };
+  const saved = { home: process.env.HSQ_HOME, dryRun: process.env.HSQ_DRY_RUN, warmup: process.env.HSQ_PROJECT_WARMUP };
   let home: string;
   let bootRoot: string;
   let otherRoot: string;
@@ -51,8 +51,8 @@ describe('startServer project warm-up', () => {
     otherRoot = mkdtempSync(join(tmpdir(), 'cez-warmup-other-'));
     mkdirSync(join(bootRoot, '.ai/cezar'), { recursive: true });
     useTestHome(home ? Home.sandbox(home) : undefined);
-    process.env.CEZ_DRY_RUN = '1';
-    delete process.env.CEZ_PROJECT_WARMUP;
+    process.env.HSQ_DRY_RUN = '1';
+    delete process.env.HSQ_PROJECT_WARMUP;
     clearProjectProbeCache();
     vi.mocked(prepareProjects).mockClear();
   });
@@ -60,7 +60,7 @@ describe('startServer project warm-up', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     for (const dir of [home, bootRoot, otherRoot]) rmSync(dir, { recursive: true, force: true });
-    for (const [key, value] of [['CEZ_HOME', saved.home], ['CEZ_DRY_RUN', saved.dryRun], ['CEZ_PROJECT_WARMUP', saved.warmup]] as const) {
+    for (const [key, value] of [['HSQ_HOME', saved.home], ['HSQ_DRY_RUN', saved.dryRun], ['HSQ_PROJECT_WARMUP', saved.warmup]] as const) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
@@ -103,8 +103,8 @@ describe('startServer project warm-up', () => {
     }
   }, 15_000);
 
-  it('leaves every project lazy under CEZ_PROJECT_WARMUP=0', async () => {
-    process.env.CEZ_PROJECT_WARMUP = '0';
+  it('leaves every project lazy under HSQ_PROJECT_WARMUP=0', async () => {
+    process.env.HSQ_PROJECT_WARMUP = '0';
     const warmAll = vi.spyOn(ProjectContexts.prototype, 'warmAll');
     const { contexts, otherId, close } = await boot();
     try {

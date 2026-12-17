@@ -58,8 +58,8 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'cez-launch-boundary-'));
   mkdirSync(join(root, '.ai/cezar'), { recursive: true });
   useTestHome(join(root, 'home') ? Home.sandbox(join(root, 'home')) : undefined);
-  vi.stubEnv('CEZ_AUTONAME', '0');
-  vi.stubEnv('CEZ_DRY_RUN', '1');
+  vi.stubEnv('HSQ_AUTONAME', '0');
+  vi.stubEnv('HSQ_DRY_RUN', '1');
   opened.length = 0;
   sessions.length = 0;
   events.length = 0;
@@ -227,8 +227,8 @@ it('P6-04 P6-12 P6-20 P6-24 P6-28 P6-32 P6-36 live input keeps the open session 
 async function completeStep(index: number): Promise<void> {
   const env = opened[index]!.env!;
   const answer = await new Promise<{ ok: boolean }>((resolve, reject) => {
-    const call = request({ socketPath: env.CEZ_TOOL_SOCKET, path: '/api/v1/tools/squawk_done', method: 'POST',
-      headers: { authorization: `Bearer ${env.CEZ_TOOL_TOKEN}`, 'content-type': 'application/json' } }, response => {
+    const call = request({ socketPath: env.HSQ_TOOL_SOCKET, path: '/api/v1/tools/squawk_done', method: 'POST',
+      headers: { authorization: `Bearer ${env.HSQ_TOOL_TOKEN}`, 'content-type': 'application/json' } }, response => {
       let body = '';
       response.setEncoding('utf8');
       response.on('data', part => { body += part; });
@@ -792,7 +792,7 @@ function holdAccount(runner: 'claude' | 'codex'): string {
 
 it('P6-14 opening attachments are selected after awaited worktree setup', async () => {
   initGit();
-  config({ worktreeSetup: { commands: ['rm "$CEZ_PROJECT_ROOT/.ai/cezar/runs/$CEZ_TASK_ID-images/pasted-1.png"'] } });
+  config({ worktreeSetup: { commands: ['rm "$HSQ_PROJECT_ROOT/.ai/cezar/runs/$HSQ_TASK_ID-images/pasted-1.png"'] } });
   const target = manager.startRun(acceptedWorkflow, { task: 'target', images: [pastedImage('live bytes')] });
   const launched = await waitForOpen(target.id, 1);
   expect(store.getRun(target.id)?.worktreeSetup?.status).toBe('done');

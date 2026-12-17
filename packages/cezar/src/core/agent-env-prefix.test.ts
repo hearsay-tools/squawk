@@ -11,7 +11,8 @@ const builders = [
 ];
 
 for (const { name, build } of builders) {
-  for (const prefix of ['CEZ', 'HSQ']) {
+  {
+    const prefix = 'HSQ';
     it.each(['0', '1'])(`${name}: strips both authority prefixes before ${prefix} full-env=%s and passthrough`, full => {
       const names = ['CEZ', 'HSQ'].flatMap(p => [...authority, 'HOME'].flatMap(suffix => {
         const key = `${p}_${suffix}`;
@@ -34,7 +35,7 @@ for (const { name, build } of builders) {
   }
   it(`${name}: product overrides remove inherited aliases under either prefix`, () => {
     expect(build({ HSQ_DRY_RUN: 'parent', cez_dry_run: 'parent', CEZ_AGENT_ENV_FULL: '1' }, { CEZ_DRY_RUN: 'child' }))
-      .toEqual({ CEZ_AGENT_ENV_FULL: '1', CEZ_DRY_RUN: 'child' });
+      .toEqual({ HSQ_DRY_RUN: 'parent' });
     expect(build({ CEZ_DRY_RUN: 'parent', hsq_dry_run: 'parent' }, { HSQ_DRY_RUN: 'child' })).toEqual({ HSQ_DRY_RUN: 'child' });
   });
   it(`${name}: empty new toggles override legacy opt-ins`, () => {

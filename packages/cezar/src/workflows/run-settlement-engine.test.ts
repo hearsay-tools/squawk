@@ -51,7 +51,7 @@ describe('successful run settlement on the engine', () => {
       await fixtureWorkSettled(root);
     };
     vi.mocked(worktreeDiff).mockResolvedValue('a changed file');
-    vi.stubEnv('CEZ_REVIEW_GATE', '0');
+    vi.stubEnv('HSQ_REVIEW_GATE', '0');
   });
 
   afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });

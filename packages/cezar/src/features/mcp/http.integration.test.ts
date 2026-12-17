@@ -127,8 +127,8 @@ interface HttpCockpit {
 }
 
 async function startHttpCockpit(): Promise<HttpCockpit> {
-  const savedDryRun = process.env.CEZ_DRY_RUN;
-  process.env.CEZ_DRY_RUN = '1';
+  const savedDryRun = process.env.HSQ_DRY_RUN;
+  process.env.HSQ_DRY_RUN = '1';
   const home = testHome();
   const repoA = mkdtempSync(join(tmpdir(), 'hsq-mcp-http-a-'));
   const repoB = mkdtempSync(join(tmpdir(), 'hsq-mcp-http-b-'));
@@ -195,8 +195,8 @@ async function startHttpCockpit(): Promise<HttpCockpit> {
       await removeProject(entryB.id, home).catch(() => {});
       rmSync(repoA, { recursive: true, force: true });
       rmSync(repoB, { recursive: true, force: true });
-      if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-      else process.env.CEZ_DRY_RUN = savedDryRun;
+      if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+      else process.env.HSQ_DRY_RUN = savedDryRun;
     },
   };
 }
@@ -206,13 +206,11 @@ describe('Streamable HTTP /api/v1/mcp auth matrix and lifecycle (hearsay-tools/s
 
   beforeEach(async () => {
     delete process.env.HSQ_MCP_TOKEN;
-    delete process.env.CEZ_MCP_TOKEN;
     cockpit = await startHttpCockpit();
   });
 
   afterEach(async () => {
     delete process.env.HSQ_MCP_TOKEN;
-    delete process.env.CEZ_MCP_TOKEN;
     await cockpit.close();
   });
 
@@ -516,8 +514,8 @@ describe('Streamable HTTP /api/v1/mcp auth matrix and lifecycle (hearsay-tools/s
     expect(localResult.data.url).toBe(`${cockpit.origin}/p/${cockpit.projectA}/tasks/${localResult.data.id}`);
 
     // Hosted mode uses X-Forwarded-Proto + X-Forwarded-Host / Host for returned task links.
-    const savedRemote = process.env.CEZ_REMOTE;
-    process.env.CEZ_REMOTE = '1';
+    const savedRemote = process.env.HSQ_REMOTE;
+    process.env.HSQ_REMOTE = '1';
     try {
       const hostedRes = await startReq({ 'x-forwarded-proto': 'https', 'x-forwarded-host': 'cockpit.example.com' });
       expect(hostedRes.status).toBe(200);
@@ -525,8 +523,8 @@ describe('Streamable HTTP /api/v1/mcp auth matrix and lifecycle (hearsay-tools/s
       expect(hostedResult.isError).toBe(false);
       expect(hostedResult.data.url).toBe(`https://cockpit.example.com/p/${cockpit.projectA}/tasks/${hostedResult.data.id}`);
     } finally {
-      if (savedRemote === undefined) delete process.env.CEZ_REMOTE;
-      else process.env.CEZ_REMOTE = savedRemote;
+      if (savedRemote === undefined) delete process.env.HSQ_REMOTE;
+      else process.env.HSQ_REMOTE = savedRemote;
     }
   });
 });

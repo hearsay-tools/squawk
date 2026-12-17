@@ -8,7 +8,7 @@ import { productEnv } from '../core/product-env.ts';
  * with the OPPOSITE default: OFF unless explicitly turned on.
  *
  * Precedence: the `config.reviewGate` Settings toggle wins when set; otherwise the
- * `CEZ_REVIEW_GATE` env decides — enabled ONLY by the exact string `'1'` (anything
+ * `HSQ_REVIEW_GATE` env decides — enabled ONLY by the exact string `'1'` (anything
  * else, including `'true'`/`'yes'`/unset, is off); otherwise off.
  *
  * Autonomy is applied by the callers, not here: a run parks at `review` only when

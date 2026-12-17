@@ -649,20 +649,20 @@ describe('the live-task check under the fence', () => {
 });
 
 describe('admission sweep', () => {
-  const savedHome = process.env.CEZ_HOME;
-  const savedDryRun = process.env.CEZ_DRY_RUN;
+  const savedHome = process.env.HSQ_HOME;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
   beforeEach(() => {
     const home = mkdtempSync(join(realpathSync(tmpdir()), 'cez-fence-home-'));
     roots.push(home);
     useTestHome(Home.sandbox(home));
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
     clearProjectProbeCache();
   });
   afterEach(() => {
     if (savedHome === undefined) useTestHome(undefined);
     else useTestHome(savedHome ? Home.sandbox(savedHome) : undefined);
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedDryRun;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedDryRun;
   });
 
   /**
@@ -768,7 +768,7 @@ describe('admission sweep', () => {
       'cli run': () => { return cli(['run', 'task']); },
       'cli init': () => { return cli(['init']); },
       'artifact publish': async () => {
-        const code = await runArtifactCommand(['publish', join(cold.root, 'missing.txt')], { CEZ_ARTIFACTS_DIR: join(cold.dataDir, 'runs', 'task-artifacts'), CEZ_TASK_ID: 'task' });
+        const code = await runArtifactCommand(['publish', join(cold.root, 'missing.txt')], { HSQ_ARTIFACTS_DIR: join(cold.dataDir, 'runs', 'task-artifacts'), HSQ_TASK_ID: 'task' });
         return code === 1 && String(artifactError.mock.calls.at(-1)?.[0]).includes('project migration') && !existsSync(join(cold.dataDir, 'runs'));
       },
     };

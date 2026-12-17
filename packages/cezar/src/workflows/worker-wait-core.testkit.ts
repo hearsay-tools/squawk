@@ -137,9 +137,9 @@ export function useWorkerWaitFixture(options: { processScope?: false; nudgeReply
     if (options.processScope !== false) onTestFinished(scopeFixtureProcesses());
     saved = { ...process.env }; began = performance.now(); checkpoints = []; failureState = undefined; checkpoint('setup');
     onTestFailed(() => console.error('WORKER_WAIT_FAILURE_STATE', JSON.stringify(failureState ?? captureState())));
-    process.env.CEZ_DRY_RUN = '1'; process.env.CEZ_AUTONAME = '0'; process.env.NODE_COMPILE_CACHE = compileCache!;
-    if (options.nudgeReply === 'card') delete process.env.CEZ_MOCK_NUDGE_REPLY; else process.env.CEZ_MOCK_NUDGE_REPLY = 'plain';
-    if (options.mockNotes) delete process.env.CEZ_MOCK_NOTES; else process.env.CEZ_MOCK_NOTES = '0';
+    process.env.HSQ_DRY_RUN = '1'; process.env.HSQ_AUTONAME = '0'; process.env.NODE_COMPILE_CACHE = compileCache!;
+    if (options.nudgeReply === 'card') delete process.env.HSQ_MOCK_NUDGE_REPLY; else process.env.HSQ_MOCK_NUDGE_REPLY = 'plain';
+    if (options.mockNotes) delete process.env.HSQ_MOCK_NOTES; else process.env.HSQ_MOCK_NOTES = '0';
     root = mkdtempSync(join(tmpdir(), 'cez-worker-wait-'));
     cpSync(repository!, root, { recursive: true });
     work = new TrackedWork(); toolGenerations.clear();
@@ -205,7 +205,7 @@ export function controlledWire(options: { firstResultGate?: string; humanAnswerG
 const fs = require('node:fs'); const rl = require('node:readline').createInterface({ input: process.stdin });
 const emit = value => console.log(JSON.stringify(value)); let first = true; let queue = Promise.resolve();
 const options = ${JSON.stringify(options)}; const received = ${JSON.stringify(received)};
-const log = (event, text = '') => fs.appendFileSync(${JSON.stringify(inputLog)}, JSON.stringify({ at: new Date().toISOString(), pid: process.pid, task: process.env.HSQ_TASK_ID ?? process.env.CEZ_TASK_ID, event, text: text.replace(/\s+/g, ' ').slice(-80) }) + '\n');
+const log = (event, text = '') => fs.appendFileSync(${JSON.stringify(inputLog)}, JSON.stringify({ at: new Date().toISOString(), pid: process.pid, task: process.env.HSQ_TASK_ID ?? process.env.HSQ_TASK_ID, event, text: text.replace(/\s+/g, ' ').slice(-80) }) + '\n');
 log('start');
 // The process's end, logged even when teardown already removed the log's directory.
 const note = (event, text) => { try { log(event, text); } catch {} };
@@ -241,7 +241,7 @@ emit({ type: 'result', subtype: 'success', result: reply, usage: { input_tokens:
 }); });
 rl.on('close', () => process.exit(0));
 `); chmodSync(wire, 0o755);
-  process.env.CEZ_DRY_RUN = '0'; process.env.CEZ_CLAUDE_BIN = wire;
+  process.env.HSQ_DRY_RUN = '0'; process.env.HSQ_CLAUDE_BIN = wire;
   return { initialReceived: () => existsSync(initial), received: () => existsSync(received) ? readFileSync(received, 'utf8').trim().split('\n').length : 0,
     inputs: () => existsSync(inputLog) ? readFileSync(inputLog, 'utf8').trim().split('\n').map(line => {
       const entry = JSON.parse(line) as { at: string; pid: number; task?: string; event: string; text: string };

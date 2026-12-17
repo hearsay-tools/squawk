@@ -62,11 +62,11 @@ export function processes() {
 }
 
 export function nativeWire(runner: string) {
-  process.env.CEZ_DRY_RUN = '0';
+  process.env.HSQ_DRY_RUN = '0';
   process.env[HARNESS_ADAPTERS[runner]!.binEnv] = HARNESS_ADAPTERS[runner]!.mockBin;
   // The prompts each native mock admitted, read back by `ciNativeMessages`.
-  process.env.CEZ_MOCK_ARGS_FILE = join(root, 'args');
-  process.env.CEZ_MOCK_STDIN_FILE = join(root, 'stdin');
+  process.env.HSQ_MOCK_ARGS_FILE = join(root, 'args');
+  process.env.HSQ_MOCK_STDIN_FILE = join(root, 'stdin');
 }
 
 export const waitOfKind = (id: string, kind: Wait['kind']) => store.getRun(id)?.waits?.find(wait => wait.kind === kind);
@@ -98,7 +98,7 @@ function boundaryRunners(inner: RunnerFactory): RunnerFactory {
     const runner = await inner(...args);
     const start = runner.startSession.bind(runner);
     runner.startSession = (spec, ...rest) => {
-      const runId = spec.env!.CEZ_TASK_ID!;
+      const runId = spec.env!.HSQ_TASK_ID!;
       const sessionsFile = runnerBoundary.sessionFiles.get(runId);
       const restore = sessionsFile ? useSessionStore(runner.backend, sessionsFile) : undefined;
       try {
@@ -285,14 +285,14 @@ export async function blockingWorker(parentId: string, { uncollected = false, ta
 export const liveRefusal = (w: { id: string }) => `Workers are still live: ${w.id}.`;
 export const uncollectedRefusal = (w: { id: string }) => `Settled worker results are not collected yet. Collect each (\`worker collect ${w.id}\`)`;
 
-/** The nudge's reply turn (`CEZ_MOCK_COMPLETION_REPLY`) ends on a done its turn end refuses again:
+/** The nudge's reply turn ends on a done its turn end refuses again:
  *  the second step (hearsay-tools/cezarion#1301). The tool refuses a done the first blocker still
  *  blocks, so the reply holds at `clear` until the test settled and collected that blocker, its
  *  squawk_done is accepted, and it holds at `block` until the test added the next blocker. A mock
  *  reads its environment when it is spawned: call it before the parent starts. */
 export function repliesDoneAgain() {
   const clear = turnGate('reply-clear'), block = turnGate('reply-block');
-  process.env.CEZ_MOCK_COMPLETION_REPLY = `${clear.token} ${toolCall('squawk_done', {})} ${block.token} ${thenSay('Still done.')}`;
+  process.env.HSQ_MOCK_COMPLETION_REPLY = `${clear.token} ${toolCall('squawk_done', {})} ${block.token} ${thenSay('Still done.')}`;
   return { clear, block };
 }
 type DoneReply = ReturnType<typeof repliesDoneAgain>;
@@ -340,7 +340,7 @@ export const noReplyNotes = (id: string) => store.eventLog.readEvents(id).filter
  *  record before starting the shortened 300 ms reply window, including after a late ACK rearms it. */
 export function silenceRefusals() {
   const clock = observationClock(delay => delay === NO_WAIT_NUDGE_REPLY_MS && /\bat TurnNudges\./.test(new Error().stack ?? ''));
-  process.env.CEZ_MOCK_COMPLETION_REPLY = 'mock:ack-only';
+  process.env.HSQ_MOCK_COMPLETION_REPLY = 'mock:ack-only';
   return Object.assign(async (runner: string, refusal: string, { after = 0 }: { after?: number } = {}) => {
     // bound: until's 15 s guards a missing mock record or a reply timer that never arms.
     await until(() => prompted(runner, refusal).length > after && clock.pending > 0);

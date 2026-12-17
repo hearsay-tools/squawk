@@ -41,9 +41,9 @@ describe('Git rediscovery for a project opened before its first commit (hearsay-
 
   beforeEach(() => {
     parent = realpathSync(mkdtempSync(join(tmpdir(), 'cez-rediscover-')));
-    saved.CEZ_DRY_RUN = process.env.CEZ_DRY_RUN;
+    saved.HSQ_DRY_RUN = process.env.HSQ_DRY_RUN;
     saved.GIT_CEILING_DIRECTORIES = process.env.GIT_CEILING_DIRECTORIES;
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
     // A task TMPDIR can sit inside a checkout: stop Git discovery at the fixture parent.
     process.env.GIT_CEILING_DIRECTORIES = parent;
   });

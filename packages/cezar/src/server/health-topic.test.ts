@@ -56,17 +56,17 @@ function stubHub() {
 describe('health topic + cache (live-server path)', () => {
   let repoRoot: string;
   let store: RunStore;
-  const savedDryRun = process.env.CEZ_DRY_RUN;
-  const savedRemote = process.env.CEZ_REMOTE;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
+  const savedRemote = process.env.HSQ_REMOTE;
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-health-topic-'));
     store = RunStore.open(join(repoRoot, '.ai/cezar'));
     // Keeps the CLI/forge probes off the network so the payload is deterministic.
-    process.env.CEZ_DRY_RUN = '1';
-    // Health's `repoRoot` is trimmed in hosted mode, so an ambient CEZ_REMOTE on the dev box
+    process.env.HSQ_DRY_RUN = '1';
+    // Health's `repoRoot` is trimmed in hosted mode, so an ambient HSQ_REMOTE on the dev box
     // must not decide what these assertions see.
-    delete process.env.CEZ_REMOTE;
+    delete process.env.HSQ_REMOTE;
     // The cache's whole policy is clock arithmetic — `Date.now() - healthCache.at` against the
     // TTL and the staleness ceiling — so the clock is the thing these cases need to steer, and
     // vitest's fake-timer API is how you steer it. `toFake: ['Date']` is deliberate and is the
@@ -84,10 +84,10 @@ describe('health topic + cache (live-server path)', () => {
     vi.useRealTimers();
     store.persistence.flush();
     rmSync(repoRoot, { recursive: true, force: true });
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedDryRun;
-    if (savedRemote === undefined) delete process.env.CEZ_REMOTE;
-    else process.env.CEZ_REMOTE = savedRemote;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedDryRun;
+    if (savedRemote === undefined) delete process.env.HSQ_REMOTE;
+    else process.env.HSQ_REMOTE = savedRemote;
     vi.restoreAllMocks();
   });
 
@@ -215,7 +215,7 @@ describe('health topic + cache (live-server path)', () => {
   // hearsay-tools/cezarion#2428: `cez remote-settings status` and the cockpit read the switch through
   // health, so a cached payload must not hide an enable or disable for up to the staleness ceiling.
   it('serves the current capabilities from a cached payload', async () => {
-    process.env.CEZ_REMOTE = '1';
+    process.env.HSQ_REMOTE = '1';
     const { app } = build();
     currentApp = app;
     await settle();

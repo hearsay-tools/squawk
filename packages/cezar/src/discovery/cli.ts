@@ -30,7 +30,7 @@ Usage:
   cez discover models --runner <${knownRunnerIds().join('|')}>
 
 Options:
-  --url <origin>  Cockpit to use (also CEZ_URL); operators only.
+  --url <origin>  Cockpit to use (also HSQ_URL); operators only.
   --repo <dir>    Checkout whose cockpit to find (default cwd); operators only.
   -h, --help     Show help without contacting a controller.
 

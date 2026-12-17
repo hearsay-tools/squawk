@@ -86,7 +86,7 @@ describe('launch system prompt at both sites (#1632)', () => {
   beforeEach(async () => {
     launched.specs.length = 0;
     launched.resume = 'resent';
-    vi.stubEnv('CEZ_AUTOMATIONS', '1');
+    vi.stubEnv('HSQ_AUTOMATIONS', '1');
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-launch-system-prompt-'));
     await run('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
     await run('git', ['config', 'gc.auto', '0'], { cwd: repoRoot });
@@ -173,7 +173,7 @@ describe('launch system prompt at both sites (#1632)', () => {
     const snap = launchRunSnapshot(store, runId)!;
     return [
       EXTRA, automationsPrompt(automationCliCommand()), workersInstructions(snap, 'claude', true), webhooks!, conversationsInstructions(snap, 'claude', true),
-      artifactInstructions(spec.env?.CEZ_ARTIFACTS_DIR), jobInstructions(), handoffInstructions({ handoffInjected, nativeSubagents: true }),
+      artifactInstructions(spec.env?.HSQ_ARTIFACTS_DIR), jobInstructions(), handoffInstructions({ handoffInjected, nativeSubagents: true }),
     ];
   }
 
@@ -183,8 +183,8 @@ describe('launch system prompt at both sites (#1632)', () => {
     expect(partIds.indexOf('core:session-credential')).toBeLessThan(partIds.indexOf('workers'));
     expect(partIds.indexOf('workers')).toBeLessThan(partIds.indexOf('conversations'));
     const [runId, opening, continued] = await startAndContinue();
-    expect(opening.env?.CEZ_DELEGATION_TOKEN).toBe('session-token-1');
-    expect(continued.env?.CEZ_DELEGATION_TOKEN).toBe('session-token-2');
+    expect(opening.env?.HSQ_DELEGATION_TOKEN).toBe('session-token-1');
+    expect(continued.env?.HSQ_DELEGATION_TOKEN).toBe('session-token-2');
     expect(opening.restrictCrossSessionMessaging).toBe(true);
     expect(continued.restrictCrossSessionMessaging).toBe(true);
     for (const part of await tail(opening, runId)) expect(part.trim()).not.toBe('');

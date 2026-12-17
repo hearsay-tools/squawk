@@ -146,7 +146,7 @@ export async function runWorktreeSetup(opts: {
 
 /**
  * The environment setup commands run with: the curated host-command env the live preview gives a
- * dev server (no backend auth, no `gh` token; `CEZ_ENV_PASSTHROUGH` still applies), the run's own
+ * dev server (no backend auth, no `gh` token; `HSQ_ENV_PASSTHROUGH` still applies), the run's own
  * temp directory, its task id, and the project root so a command can copy an untracked `.env`.
  */
 export function worktreeSetupEnv(opts: {

@@ -240,7 +240,7 @@ export function readRecording(dir: string, name: string): string[] {
  *  resolves them against ITS cwd, so a recording that lands in `dir` is
  *  evidence for `cwd` and `env` in one stroke (the `process` probes). */
 export const probeEnv = (name: string) => ({
-  CEZ_MOCK_ARGS_FILE: `${name}.args.ndjson`,
-  CEZ_MOCK_STDIN_FILE: `${name}.stdin.ndjson`,
-  CEZ_HANDOFF_FILE: '',
+  HSQ_MOCK_ARGS_FILE: `${name}.args.ndjson`,
+  HSQ_MOCK_STDIN_FILE: `${name}.stdin.ndjson`,
+  HSQ_HANDOFF_FILE: '',
 });

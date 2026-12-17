@@ -44,8 +44,8 @@ export class TurnBookkeeper {
     task: string,
     live?: { turnText?: string; diffStat?: string | undefined },
   ): Promise<void> {
-    // CEZ_AUTONAME=0 kills all LLM naming; dry-run skips it too unless
-    // CEZ_AUTONAME=1 forces the mock path — see autoNamingActive.
+    // HSQ_AUTONAME=0 kills all LLM naming; dry-run skips it too unless
+    // HSQ_AUTONAME=1 forces the mock path — see autoNamingActive.
     if (!autoNamingActive()) return;
     try {
       let skillDescription: string | undefined;
@@ -154,7 +154,7 @@ export class TurnBookkeeper {
   /**
    * Live title refresh (task auto-naming spec, step 3): re-run the namer with
    * the turn's context. Skips: toggle off (`liveTitleUpdates` config over
-   * `CEZ_TITLE_UPDATES` env, default ON), user-owned title, marker-owned title
+   * `HSQ_TITLE_UPDATES` env, default ON), user-owned title, marker-owned title
    * (the agent declares via `CEZ:TITLE` — the token-saving fast path), dry-run
    * mocks (canned answers add nothing), empty turn text, unchanged namer inputs.
    */

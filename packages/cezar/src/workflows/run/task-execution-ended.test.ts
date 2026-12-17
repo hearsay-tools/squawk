@@ -254,7 +254,7 @@ describe('non-worker executionEnded marker and final autosave timing', () => {
         holdsHumanInput: () => false,
       }),
     };
-    vi.stubEnv('CEZ_REVIEW_GATE', '0');
+    vi.stubEnv('HSQ_REVIEW_GATE', '0');
   });
 
   afterEach(() => {

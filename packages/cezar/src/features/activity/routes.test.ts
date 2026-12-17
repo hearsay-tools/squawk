@@ -41,7 +41,7 @@ const TOOL_STATUS = activityToolSchema.shape.status.enum;
 
 /** `GET /api/v1/workspace/activity`: the live activity view's snapshot over HTTP. */
 describe('workspace activity API', () => {
-  const saved = { home: process.env.CEZ_HOME, dryRun: process.env.CEZ_DRY_RUN };
+  const saved = { home: process.env.HSQ_HOME, dryRun: process.env.HSQ_DRY_RUN };
   let home: string;
   let repoRoot: string;
   let otherRoot: string;
@@ -52,7 +52,7 @@ describe('workspace activity API', () => {
     repoRoot = mkdtempSync(join(realpathSync(tmpdir()), 'cez-activity-boot-'));
     otherRoot = mkdtempSync(join(realpathSync(tmpdir()), 'cez-activity-other-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
     store = RunStore.open(join(repoRoot, '.ai/cezar'));
     clearProjectProbeCache();
   });
@@ -60,7 +60,7 @@ describe('workspace activity API', () => {
   afterEach(() => {
     store.close();
     for (const dir of [home, repoRoot, otherRoot]) rmSync(dir, { recursive: true, force: true });
-    for (const [key, value] of [['CEZ_HOME', saved.home], ['CEZ_DRY_RUN', saved.dryRun]] as const) {
+    for (const [key, value] of [['HSQ_HOME', saved.home], ['HSQ_DRY_RUN', saved.dryRun]] as const) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }

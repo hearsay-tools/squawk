@@ -56,7 +56,7 @@ describe('attached parent files in the worker worktree', { timeout: 30_000 }, ()
     return { worker, delegation: worker.delegation };
   };
   beforeEach(() => {
-    vi.stubEnv('CEZ_DRY_RUN', '1'); vi.stubEnv('CEZ_AUTONAME', '0');
+    vi.stubEnv('HSQ_DRY_RUN', '1'); vi.stubEnv('HSQ_AUTONAME', '0');
     f = fixture();
   });
   /** Accept `paths` through the service, materialize the worker worktree, and return placement's options. */

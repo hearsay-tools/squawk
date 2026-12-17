@@ -61,7 +61,7 @@ export const TOOL_GRANT_CASES: readonly ToolGrantCase[] = [
     id: 'extra-mcp',
     name: 'TG6 the default plus an mcp__ name',
     grant: backend => ({ kind: 'explicit', tools: [...stepDefault(backend), 'mcp__docs__search'] }),
-    env: { CEZ_MOCK_OMP_MCP_TOOLS: 'mcp__docs_search' },
+    env: { HSQ_MOCK_OMP_MCP_TOOLS: 'mcp__docs_search' },
   },
   { id: 'narrowed', name: 'TG7 a narrowed list', grant: () => ({ kind: 'explicit', tools: ['Read', 'Grep'] }) },
   { id: 'empty', name: 'TG8 an empty list', grant: () => ({ kind: 'explicit', tools: [] }) },
@@ -148,7 +148,7 @@ export function describeToolGrantParity(scope: string | 'once', featureTools: re
         const policy = runnerDefinition(backend).mock.toolGrantObservation === 'permission-policy';
         const obs = await driveSeam(backend, 'baseline', { ...(policy ? { whileOpen: allowProbePermissions } : {}), spec: {
           cwd: dir, sessionId: undefined, toolGrant: entry.grant(backend), squawkTools: DESCRIPTOR,
-          env: { CEZ_MOCK_ARGS_FILE: `${entry.id}.args.ndjson`, CEZ_MOCK_STDIN_FILE: `${entry.id}.stdin.ndjson`, CEZ_HANDOFF_FILE: '', ...(policy ? { CEZ_MOCK_PERMISSION_PROBE: '1' } : {}), ...entry.env },
+          env: { HSQ_MOCK_ARGS_FILE: `${entry.id}.args.ndjson`, HSQ_MOCK_STDIN_FILE: `${entry.id}.stdin.ndjson`, HSQ_HANDOFF_FILE: '', ...(policy ? { HSQ_MOCK_PERMISSION_PROBE: '1' } : {}), ...entry.env },
         } });
         errors.set(entry.id, obs.v1.filter(event => event.type === 'error'));
         recordings.set(entry.id, readRecording(dir, entry.id));

@@ -28,7 +28,7 @@ function fixture(retention?: number) {
     mkdirSync(join(root, '.ai/cezar'), { recursive: true });
     writeFileSync(join(root, '.ai/cezar/config.json'), JSON.stringify({ worktreeRetention: retention }));
   }
-  vi.stubEnv('CEZ_DRY_RUN', '1');
+  vi.stubEnv('HSQ_DRY_RUN', '1');
   const made = { root, store: RunStore.open(join(root, '.ai/cezar')) };
   fixtures.push(made);
   return made;

@@ -64,7 +64,7 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
   const stores: RunStore[] = [];
   const managers: HostRunsIndexManager[] = [];
   const prevHsqRemote = process.env.HSQ_REMOTE;
-  const prevCezRemote = process.env.CEZ_REMOTE;
+  const prevCezRemote = process.env.HSQ_REMOTE;
 
   const makeTempDir = (prefix: string) => {
     const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -74,7 +74,6 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
 
   beforeEach(() => {
     delete process.env.HSQ_REMOTE;
-    delete process.env.CEZ_REMOTE;
   });
 
   afterEach(() => {
@@ -85,8 +84,8 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
     cleanStoreRoots();
     if (prevHsqRemote === undefined) delete process.env.HSQ_REMOTE;
     else process.env.HSQ_REMOTE = prevHsqRemote;
-    if (prevCezRemote === undefined) delete process.env.CEZ_REMOTE;
-    else process.env.CEZ_REMOTE = prevCezRemote;
+    if (prevCezRemote === undefined) delete process.env.HSQ_REMOTE;
+    else process.env.HSQ_REMOTE = prevCezRemote;
   });
 
   const setupIndex = (options: ConstructorParameters<typeof HostRunsIndexManager>[3] = {}) => {

@@ -28,28 +28,28 @@ const connectedResults: Record<string, ProviderCommandResult> = Object.fromEntri
 const ompUnauthenticated: ProviderCommandResult = { stdout: '{"models":[]}\n', stderr: '', exitCode: 0 };
 
 const originalEnv = {
-  CEZ_AGENT_MODELS_LOCKED: process.env.CEZ_AGENT_MODELS_LOCKED,
-  CEZ_DRY_RUN: process.env.CEZ_DRY_RUN,
-  CEZ_CLAUDE_BIN: process.env.CEZ_CLAUDE_BIN,
-  CEZ_CODEX_BIN: process.env.CEZ_CODEX_BIN,
-  CEZ_OPENCODE_BIN: process.env.CEZ_OPENCODE_BIN,
-  CEZ_PI_BIN: process.env.CEZ_PI_BIN,
-  CEZ_CLAUDE_PERMISSION_MODE: process.env.CEZ_CLAUDE_PERMISSION_MODE,
-  CEZ_CLAUDE_SETTING_SOURCES: process.env.CEZ_CLAUDE_SETTING_SOURCES,
+  HSQ_AGENT_MODELS_LOCKED: process.env.HSQ_AGENT_MODELS_LOCKED,
+  HSQ_DRY_RUN: process.env.HSQ_DRY_RUN,
+  HSQ_CLAUDE_BIN: process.env.HSQ_CLAUDE_BIN,
+  HSQ_CODEX_BIN: process.env.HSQ_CODEX_BIN,
+  HSQ_OPENCODE_BIN: process.env.HSQ_OPENCODE_BIN,
+  HSQ_PI_BIN: process.env.HSQ_PI_BIN,
+  HSQ_CLAUDE_PERMISSION_MODE: process.env.HSQ_CLAUDE_PERMISSION_MODE,
+  HSQ_CLAUDE_SETTING_SOURCES: process.env.HSQ_CLAUDE_SETTING_SOURCES,
 };
 
 beforeEach(() => {
   for (const golden of Object.values(goldens)) {
     for (const [name, value] of Object.entries(golden.connectedEnv ?? {})) vi.stubEnv(name, value);
   }
-  delete process.env.CEZ_AGENT_MODELS_LOCKED;
-  delete process.env.CEZ_DRY_RUN;
-  delete process.env.CEZ_CLAUDE_BIN;
-  delete process.env.CEZ_CODEX_BIN;
-  delete process.env.CEZ_OPENCODE_BIN;
-  delete process.env.CEZ_PI_BIN;
-  delete process.env.CEZ_CLAUDE_PERMISSION_MODE;
-  delete process.env.CEZ_CLAUDE_SETTING_SOURCES;
+  delete process.env.HSQ_AGENT_MODELS_LOCKED;
+  delete process.env.HSQ_DRY_RUN;
+  delete process.env.HSQ_CLAUDE_BIN;
+  delete process.env.HSQ_CODEX_BIN;
+  delete process.env.HSQ_OPENCODE_BIN;
+  delete process.env.HSQ_PI_BIN;
+  delete process.env.HSQ_CLAUDE_PERMISSION_MODE;
+  delete process.env.HSQ_CLAUDE_SETTING_SOURCES;
 });
 
 afterEach(() => {
@@ -540,13 +540,13 @@ describe('omp provider status (omp models --json)', () => {
       "process.stdout.write(JSON.stringify({ models }) + '\\n');",
     ].join('\n'));
     chmodSync(bin, 0o755);
-    const keys = ['CEZ_CLAUDE_BIN', 'CEZ_CODEX_BIN', 'CEZ_OPENCODE_BIN', 'CEZ_PI_BIN', 'CEZ_OMP_BIN'] as const;
+    const keys = ['HSQ_CLAUDE_BIN', 'HSQ_CODEX_BIN', 'HSQ_OPENCODE_BIN', 'HSQ_PI_BIN', 'HSQ_OMP_BIN'] as const;
     const previous = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
     try {
       // Every other provider points at a path that cannot exist, so this case never spawns a
       // real CLI from the developer's PATH.
       for (const key of keys) process.env[key] = join(dir, 'missing', key);
-      process.env.CEZ_OMP_BIN = bin;
+      process.env.HSQ_OMP_BIN = bin;
       const service = new ProviderAuthService();
       await expect(statuses(service)).resolves.toMatchObject({ omp: { status: 'connected' } });
     } finally {
@@ -557,15 +557,15 @@ describe('omp provider status (omp models --json)', () => {
     }
   });
 
-  it('builds its login command from CEZ_OMP_BIN and the `login` subcommand', () => {
-    const previous = process.env.CEZ_OMP_BIN;
+  it('builds its login command from HSQ_OMP_BIN and the `login` subcommand', () => {
+    const previous = process.env.HSQ_OMP_BIN;
     try {
-      delete process.env.CEZ_OMP_BIN;
+      delete process.env.HSQ_OMP_BIN;
       expect(new ProviderAuthService({ platform: 'linux' }).loginCommand('omp')).toBe("'omp' login");
-      process.env.CEZ_OMP_BIN = '/tools/omp custom';
+      process.env.HSQ_OMP_BIN = '/tools/omp custom';
       expect(new ProviderAuthService({ platform: 'linux' }).loginCommand('omp')).toBe("'/tools/omp custom' login");
     } finally {
-      if (previous === undefined) delete process.env.CEZ_OMP_BIN; else process.env.CEZ_OMP_BIN = previous;
+      if (previous === undefined) delete process.env.HSQ_OMP_BIN; else process.env.HSQ_OMP_BIN = previous;
     }
   });
 });
@@ -1336,7 +1336,7 @@ describe('ProviderAuthService', () => {
       expect(runCommand).not.toHaveBeenCalled();
     });
 
-    it.each(['CEZ_DRY_RUN', 'CEZ_AGENT_MODELS_LOCKED'])(
+    it.each(['HSQ_DRY_RUN', 'HSQ_AGENT_MODELS_LOCKED'])(
       'probes nothing under %s=1',
       async (variable) => {
         const runCommand = runner();
@@ -1371,8 +1371,8 @@ describe('ProviderAuthService', () => {
     });
   });
 
-  it('keeps exact CEZ_AGENT_MODELS_LOCKED=1 connected without credential probes or runtime invalidation', async () => {
-    process.env.CEZ_AGENT_MODELS_LOCKED = '1';
+  it('keeps exact HSQ_AGENT_MODELS_LOCKED=1 connected without credential probes or runtime invalidation', async () => {
+    process.env.HSQ_AGENT_MODELS_LOCKED = '1';
     const runCommand = runner();
     const createAuthFailureId = vi.fn(() => 'unused-incident');
     const service = new ProviderAuthService({ runCommand, createAuthFailureId });
@@ -1386,10 +1386,10 @@ describe('ProviderAuthService', () => {
     expect(createAuthFailureId).not.toHaveBeenCalled();
   });
 
-  it('reads every named account connected under CEZ_AGENT_MODELS_LOCKED=1, as status() does', async () => {
+  it('reads every named account connected under HSQ_AGENT_MODELS_LOCKED=1, as status() does', async () => {
     const runCommand = runner();
     const service = new ProviderAuthService({ runCommand });
-    process.env.CEZ_AGENT_MODELS_LOCKED = '1';
+    process.env.HSQ_AGENT_MODELS_LOCKED = '1';
 
     // A named account must not read signed out while its provider reads connected
     // (hearsay-tools/squawk#4116): the cockpit would drop it and the start would switch accounts.
@@ -1400,9 +1400,9 @@ describe('ProviderAuthService', () => {
   });
 
   it.each(['0', 'true', 'yes', ''])(
-    'does not disable provider checks for CEZ_AGENT_MODELS_LOCKED=%j',
+    'does not disable provider checks for HSQ_AGENT_MODELS_LOCKED=%j',
     (value) => {
-      process.env.CEZ_AGENT_MODELS_LOCKED = value;
+      process.env.HSQ_AGENT_MODELS_LOCKED = value;
       expect(providerAuthChecksDisabled()).toBe(false);
     },
   );
@@ -1452,9 +1452,9 @@ describe('ProviderAuthService', () => {
     });
   });
 
-  it('uses CEZ_CODEX_BIN and CEZ_OPENCODE_BIN for both probe and login commands', async () => {
-    process.env.CEZ_CODEX_BIN = '/tools/codex custom';
-    process.env.CEZ_OPENCODE_BIN = '/tools/opencode custom';
+  it('uses HSQ_CODEX_BIN and HSQ_OPENCODE_BIN for both probe and login commands', async () => {
+    process.env.HSQ_CODEX_BIN = '/tools/codex custom';
+    process.env.HSQ_OPENCODE_BIN = '/tools/opencode custom';
     const runCommand = runner();
     const service = new ProviderAuthService({ runCommand, platform: 'linux' });
 
@@ -1465,8 +1465,8 @@ describe('ProviderAuthService', () => {
     expect(service.loginCommand('opencode')).toBe("'/tools/opencode custom' auth login");
   });
 
-  it('uses CEZ_PI_BIN for the model-availability probe and interactive login', async () => {
-    process.env.CEZ_PI_BIN = '/tools/pi custom';
+  it('uses HSQ_PI_BIN for the model-availability probe and interactive login', async () => {
+    process.env.HSQ_PI_BIN = '/tools/pi custom';
     const runCommand = runner((executable) =>
       executable === '/tools/pi custom' ? connectedResults.pi! : resultFor(executable));
     const service = new ProviderAuthService({ runCommand, platform: 'linux' });
@@ -1477,8 +1477,8 @@ describe('ProviderAuthService', () => {
   });
 
   it('leaves Claude verification argv unchanged when permission env vars are set', async () => {
-    process.env.CEZ_CLAUDE_PERMISSION_MODE = 'bypass';
-    process.env.CEZ_CLAUDE_SETTING_SOURCES = 'user,project,local';
+    process.env.HSQ_CLAUDE_PERMISSION_MODE = 'bypass';
+    process.env.HSQ_CLAUDE_SETTING_SOURCES = 'user,project,local';
     const runCommand = runner();
     const service = new ProviderAuthService({ runCommand, platform: 'linux' });
 
@@ -1487,8 +1487,8 @@ describe('ProviderAuthService', () => {
     expect(service.loginCommand('claude')).toBe("'claude' auth login");
   });
 
-  it('uses the documented CEZ_CLAUDE_BIN override for both probe and login commands', async () => {
-    process.env.CEZ_CLAUDE_BIN = '/tools/claude custom';
+  it('uses the documented HSQ_CLAUDE_BIN override for both probe and login commands', async () => {
+    process.env.HSQ_CLAUDE_BIN = '/tools/claude custom';
     const runCommand = runner((executable) =>
       executable === '/tools/claude custom' ? connectedResults.claude! : resultFor(executable));
     const service = new ProviderAuthService({ runCommand, platform: 'linux' });
@@ -1499,8 +1499,8 @@ describe('ProviderAuthService', () => {
   });
 
   it('renders POSIX and Windows login commands safely for executable special characters', () => {
-    process.env.CEZ_CODEX_BIN = "a path/'codex'";
-    process.env.CEZ_OPENCODE_BIN = 'C:\\Program Files\\op%en&co!de".exe';
+    process.env.HSQ_CODEX_BIN = "a path/'codex'";
+    process.env.HSQ_OPENCODE_BIN = 'C:\\Program Files\\op%en&co!de".exe';
 
     expect(new ProviderAuthService({ platform: 'linux' }).loginCommand('codex'))
       .toBe("'a path/'\\''codex'\\''' login");
@@ -1508,8 +1508,8 @@ describe('ProviderAuthService', () => {
       .toBe('"C:\\Program Files\\op^%en^&co^!de^".exe" auth login');
   });
 
-  it('reports every provider connected in CEZ_DRY_RUN without executing a command', async () => {
-    process.env.CEZ_DRY_RUN = '1';
+  it('reports every provider connected in HSQ_DRY_RUN without executing a command', async () => {
+    process.env.HSQ_DRY_RUN = '1';
     const runCommand = runner();
     const createAuthFailureId = vi.fn(() => 'unused-incident');
     const service = new ProviderAuthService({ runCommand, createAuthFailureId });
@@ -1656,8 +1656,8 @@ describe('ProviderAuthService', () => {
       expect(calls).toBe(4);
     });
 
-    it('answers connected per account in CEZ_DRY_RUN without executing a command', async () => {
-      process.env.CEZ_DRY_RUN = '1';
+    it('answers connected per account in HSQ_DRY_RUN without executing a command', async () => {
+      process.env.HSQ_DRY_RUN = '1';
       const runCommand = runner();
       const service = new ProviderAuthService({ runCommand });
       await expect(service.profileStatus('claude', { id: 'work', configDir: '/work' })).resolves.toEqual({

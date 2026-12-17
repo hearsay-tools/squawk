@@ -94,27 +94,27 @@ export async function driveRun(
   const { beforeStart, beforeCleanup, during, env: extraEnv, mockBin, worktree, semaphore, ...runOptions } = options;
   const adapter = HARNESS_ADAPTERS[backend]!;
   const savedBin = process.env[adapter.binEnv]!;
-  const savedDry = process.env.CEZ_DRY_RUN;
-  const savedAutoName = process.env.CEZ_AUTONAME;
+  const savedDry = process.env.HSQ_DRY_RUN;
+  const savedAutoName = process.env.HSQ_AUTONAME;
   // The mock answers Squawk's no-wait nudge in plain text (hearsay-tools/cezarion#1234), so a row
   // that ends a turn with no wait reaches Squawk's own wait rather than a question the mock made
   // up. `options.env` may opt back in to the card.
-  const env = { CEZ_MOCK_NUDGE_REPLY: 'plain', ...scenarioEnvironment(adapter, scenario), ...extraEnv };
+  const env = { HSQ_MOCK_NUDGE_REPLY: 'plain', ...scenarioEnvironment(adapter, scenario), ...extraEnv };
   const savedEnv = Object.keys(env).map(name => [name, process.env[name]] as const);
   const restoreEnvironment = () => {
     if (savedBin === undefined) delete process.env[adapter.binEnv];
     else process.env[adapter.binEnv]! = savedBin;
-    if (savedDry !== undefined) process.env.CEZ_DRY_RUN = savedDry;
-    if (savedAutoName === undefined) delete process.env.CEZ_AUTONAME;
-    else process.env.CEZ_AUTONAME = savedAutoName;
+    if (savedDry !== undefined) process.env.HSQ_DRY_RUN = savedDry;
+    if (savedAutoName === undefined) delete process.env.HSQ_AUTONAME;
+    else process.env.HSQ_AUTONAME = savedAutoName;
     for (const [name, saved] of savedEnv) {
       if (saved === undefined) delete process.env[name]; else process.env[name] = saved;
     }
   };
   Object.assign(process.env, env);
-  process.env.CEZ_AUTONAME = '0';
+  process.env.HSQ_AUTONAME = '0';
   process.env[adapter.binEnv]! = mockBin ?? adapter.mockBin;
-  delete process.env.CEZ_DRY_RUN;
+  delete process.env.HSQ_DRY_RUN;
   const repoRoot = mkdtempSync(join(tmpdir(), `cez-parity-run-${backend}-`));
   let store: RunStore | undefined;
   let manager: RunManager | undefined;

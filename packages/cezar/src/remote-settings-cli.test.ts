@@ -12,7 +12,7 @@ let env: NodeJS.ProcessEnv;
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'cez-remote-settings-cli-'));
-  env = { CEZ_HOME: home };
+  env = { HSQ_HOME: home };
 });
 afterEach(() => {
   rmSync(home, { recursive: true, force: true });
@@ -81,7 +81,7 @@ describe('cez remote-settings', () => {
         url: 'http://127.0.0.1:4322',
         remote: true,
         settingsAdmin: false,
-        effect: 'remote cockpit: granted, but settings stay read-only because it binds a non-loopback host, or it reads another CEZ_HOME',
+        effect: 'remote cockpit: granted, but settings stay read-only because it binds a non-loopback host, or it reads another HSQ_HOME',
       },
       { url: 'http://127.0.0.1:4323', remote: true, settingsAdmin: false, effect: 'remote cockpit: not granted, settings are read-only' },
       { url: 'http://127.0.0.1:4324', remote: false, settingsAdmin: true, effect: 'local cockpit: settings are editable without a grant' },

@@ -40,7 +40,7 @@ describe('per-step worker identity across mixed-runner chains', { timeout: 15_00
     expect(sessions.at(-1)!.spec).toMatchObject({ restrictCrossSessionMessaging: true, model: 'gpt-5.1-codex', toolGrant: { kind: 'inherited', tools: [], bashAllowlist: [] } });
     expect(sessions.at(-1)!.spec.effort).toBeUndefined();
     expect(sessions.at(-1)!.spec.env?.CODEX_HOME).toBe(home);
-    expect(sessions.at(-1)!.spec.env?.CEZ_DELEGATION_TOKEN).not.toBe(sessions[0]!.spec.env?.CEZ_DELEGATION_TOKEN);
+    expect(sessions.at(-1)!.spec.env?.HSQ_DELEGATION_TOKEN).not.toBe(sessions[0]!.spec.env?.HSQ_DELEGATION_TOKEN);
   });
   it.each(PROVISION_ROWS.mixedChain)('runs a mixed-runner chain with each agent step under its own account, model and grants on %s (#452)', async mode => {
     const codexHome = join(f.root, 'codex-account'); mkdirSync(codexHome); vi.stubEnv('CODEX_HOME', codexHome);
@@ -407,8 +407,8 @@ describe('per-step worker identity across mixed-runner chains', { timeout: 15_00
     expect(readWorkerIdentity(restartedStore.workerExecutions, a.child.workerId)).toMatchObject({ model: 'haiku', effort: 'high' });
     expect(readWorkerIdentity(restartedStore.workerExecutions, a.child.workerId)).not.toHaveProperty('pending');
     expect(restartedManager.continueRun(a.child.workerId, { text: 'retry after restart', model: 'sonnet', effort: 'low' })).toEqual({ ok: true });
-    await until(() => sessions.some(entry => entry.spec.env?.CEZ_TASK_ID === a.child.workerId));
-    const launched = sessions.find(entry => entry.spec.env?.CEZ_TASK_ID === a.child.workerId)!;
+    await until(() => sessions.some(entry => entry.spec.env?.HSQ_TASK_ID === a.child.workerId));
+    const launched = sessions.find(entry => entry.spec.env?.HSQ_TASK_ID === a.child.workerId)!;
     expect(launched.spec).toMatchObject({ model: 'sonnet', effort: 'low' });
   });
 

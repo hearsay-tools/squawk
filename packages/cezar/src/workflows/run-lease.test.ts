@@ -14,7 +14,7 @@ sealTestRunners();
 const SETTLED = ['done', 'failed', 'cancelled', 'review'];
 
 // These fixtures exercise checks and Git, never the auxiliary LLM namer.
-beforeEach(() => vi.stubEnv('CEZ_AUTONAME', '0'));
+beforeEach(() => vi.stubEnv('HSQ_AUTONAME', '0'));
 afterEach(() => vi.unstubAllEnvs());
 
 const GIT_ID = ['-c', 'user.name=test', '-c', 'user.email=test@local'];

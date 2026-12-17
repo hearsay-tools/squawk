@@ -23,7 +23,7 @@ async function heldTrigger(runner: string): Promise<void> {
   const release = join(dir, 'release');
   try {
     await driveRun(runner, 'hold-gated', run => run?.status === 'waiting', 30_000, undefined, {
-      env: { CEZ_MOCK_STDIN_FILE: wire, CEZ_MOCK_RELEASE_FILE: release },
+      env: { HSQ_MOCK_STDIN_FILE: wire, HSQ_MOCK_RELEASE_FILE: release },
       beforeStart: ({ manager }) => manager.setSkillCatalog(fixedSkillCatalog([{ id: 'probe-project', name: 'Probe', path: '/listed/SKILL.md', scope: 'repo' }])),
       during: async ({ store, manager, runId }) => {
         await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'turn.started'));
@@ -49,7 +49,7 @@ const ENGINE_CELLS: SkillProvisionEngineCells = {
     const wireFile = join(dir, 'wire.ndjson');
     try {
       const result = await driveRun('claude', { prompt: '/compact' }, run => run?.status === 'waiting', 30_000, undefined, {
-        env: { CEZ_MOCK_STDIN_FILE: wireFile },
+        env: { HSQ_MOCK_STDIN_FILE: wireFile },
         beforeStart: ({ manager }) => manager.setSkillCatalog(fixedSkillCatalog()),
       });
       const first = JSON.parse(read(wireFile).trim().split('\n')[0]!);
@@ -62,7 +62,7 @@ const ENGINE_CELLS: SkillProvisionEngineCells = {
     const wireFile = join(dir, 'wire.ndjson');
     try {
       const result = await driveRun('claude', { prompt: '/probe-project typed arguments' }, run => run?.status === 'waiting', 30_000, undefined, {
-        env: { CEZ_MOCK_STDIN_FILE: wireFile },
+        env: { HSQ_MOCK_STDIN_FILE: wireFile },
         beforeStart: ({ manager }) => manager.setSkillCatalog(fixedSkillCatalog([{ id: 'probe-project', name: 'Probe', scope: 'repo' }])),
       });
       const first = JSON.parse(read(wireFile).trim().split('\n')[0]!);
@@ -78,7 +78,7 @@ const ENGINE_CELLS: SkillProvisionEngineCells = {
     try {
       const result = await driveRun(runner, { prompt: 'native step arguments' }, run => run?.status === 'waiting' || run?.status === 'failed', 30_000, undefined, {
         workflowDef: plannedWorkflow(skillTaskSteps('probe-project')),
-        env: { CEZ_MOCK_STDIN_FILE: wireFile, CEZ_MOCK_ARGS_FILE: argsFile },
+        env: { HSQ_MOCK_STDIN_FILE: wireFile, HSQ_MOCK_ARGS_FILE: argsFile },
         beforeStart: ({ manager, repoRoot }) => {
           writeFileSync(join(repoRoot, '.ai/cezar/context.yaml'), 'version: 1\nrules:\n  - id: native-opening\n    on: session_start\n    target: both\n    template: CONTEXT-RULE-NATIVE-SENTINEL\n');
           manager.setSkillCatalog(new RunnerSkillCatalog({ adapters: hostSkillCatalogAdapters({ [runner]: HARNESS_ADAPTERS[runner]!.mockBin }) }));

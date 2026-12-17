@@ -109,7 +109,7 @@ describe('GithubCiClient.readLifecycle', () => {
   });
 
   it('supports dry-run without network requests', async () => {
-    const client = new GithubCiClient({ env: { ...process.env, CEZ_DRY_RUN: '1' } });
+    const client = new GithubCiClient({ env: { ...process.env, HSQ_DRY_RUN: '1' } });
     expect(await client.readLifecycle(pr, new AbortController().signal)).toMatchObject({
       state: 'MERGED', isDraft: false, baseRefName: 'main', reviewDecision: 'NONE',
     });
@@ -252,7 +252,7 @@ describe('GithubCiClient.readFeedback (two-level GraphQL poll)', () => {
   });
 
   it('supports dry-run readFeedback without network calls', async () => {
-    const client = new GithubCiClient({ env: { ...process.env, CEZ_DRY_RUN: '1' } });
+    const client = new GithubCiClient({ env: { ...process.env, HSQ_DRY_RUN: '1' } });
     const first = await client.readFeedback(pr, new AbortController().signal);
     expect(first.changed).toBe(true);
     expect(first.lifecycle.state).toBe('MERGED');

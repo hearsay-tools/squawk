@@ -199,9 +199,9 @@ export async function until(recorder: Recorder, cond: () => boolean, ms = 10_000
 
 /** The test's hands on the native mock. No real-time window decides a row's outcome. */
 interface MockControl {
-  /** Create `CEZ_MOCK_RELEASE_FILE`: a `hold-gated` turn moves on to its content. */
+  /** Create `HSQ_MOCK_RELEASE_FILE`: a `hold-gated` turn moves on to its content. */
   readonly release: () => void;
-  /** Create `CEZ_MOCK_STEER_GATE`: a steering window (steer-tool hold, steer-late or hold tail) closes. */
+  /** Create `HSQ_MOCK_STEER_GATE`: a steering window (steer-tool hold, steer-late or hold tail) closes. */
   readonly openGate: () => void;
   /** Wait until the mock recorded `marker` on its wire (argv, requests or stdin). */
   readonly onWire: (marker: string) => Promise<void>;
@@ -231,8 +231,8 @@ async function driveContract(backend: string, drive: DriveContract): Promise<Con
       spec: {
         ...drive.spec,
         env: {
-          CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: wireFiles[0]!, CEZ_MOCK_STDIN_FILE: wireFiles[1]!,
-          CEZ_MOCK_RELEASE_FILE: releaseFile, ...(drive.steerGate ? { CEZ_MOCK_STEER_GATE: gateFile } : {}), ...drive.env,
+          HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: wireFiles[0]!, HSQ_MOCK_STDIN_FILE: wireFiles[1]!,
+          HSQ_MOCK_RELEASE_FILE: releaseFile, ...(drive.steerGate ? { HSQ_MOCK_STEER_GATE: gateFile } : {}), ...drive.env,
         },
       },
       sessionOptions: { ...drive.sessionOptions },
@@ -583,7 +583,7 @@ async function observeSystemPrompt(backend: string, resume: boolean): Promise<Co
     if (resume) seedMockSession(backend, files[0]);
     const observed = await driveContract(backend, {
       scenario: 'baseline', variant: resume ? 'resume' : 'fresh',
-      env: { CEZ_MOCK_ARGS_FILE: files[0], CEZ_MOCK_STDIN_FILE: files[1] },
+      env: { HSQ_MOCK_ARGS_FILE: files[0], HSQ_MOCK_STDIN_FILE: files[1] },
       // A mock with a fixed native session id (e.g. Codex `th_mock_1`) resumes that id (S14).
       spec: { systemPrompt: SYSTEM_PROMPT, resume, sessionId: resume ? resumeSessionIdFor(backend, PINNED_SESSION_ID) : PINNED_SESSION_ID },
       whileOpen: async (_session, rec) => { await until(rec, () => turnEnds(rec) >= 1); },
@@ -630,7 +630,7 @@ async function observeProcesses(backend: string): Promise<ContractObservation> {
   let last: number | undefined;
   try {
     const observed = await driveContract(backend, {
-      scenario: 'hold', variant: 'processes', env: { CEZ_MOCK_PID_FILE: pidFile },
+      scenario: 'hold', variant: 'processes', env: { HSQ_MOCK_PID_FILE: pidFile },
       sessionOptions: { onPidChange: report },
       whileOpen: async (session, rec) => {
         // As Squawk reads it: right after startSession returns (workflows/run/input-receipts.ts).
@@ -676,7 +676,7 @@ async function observeProviderFailure(backend: string, variant: typeof FAILURE_V
     if (variant === 'wake') seedMockSession(backend, files[0]);
     return await driveContract(backend, {
       scenario: variant === 'wake' ? 'baseline' : 'provider-error-controlled', variant,
-      env: { CEZ_MOCK_FAILURE_CONTROL: control.path, CEZ_MOCK_ARGS_FILE: files[0], CEZ_MOCK_STDIN_FILE: files[1] },
+      env: { HSQ_MOCK_FAILURE_CONTROL: control.path, HSQ_MOCK_ARGS_FILE: files[0], HSQ_MOCK_STDIN_FILE: files[1] },
       // A wake resumes the native session with its opening prompt (S14, S42).
       spec: variant === 'wake' ? { userPrompt: `${WAKE_OPENING} ${FOLLOW_UP}`, resume: true, sessionId: resumeSessionIdFor(backend, PINNED_SESSION_ID) } : {},
       whileOpen: async (session, rec) => {

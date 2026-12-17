@@ -19,7 +19,7 @@ sealTestRunners(codexRunner);
 describe('the agent-config API without a registered Claude runner', () => {
   let repoRoot: string;
   let store: RunStore;
-  const prevRemote = process.env.CEZ_REMOTE;
+  const prevRemote = process.env.HSQ_REMOTE;
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-agentcfg-codex-'));
@@ -29,16 +29,16 @@ describe('the agent-config API without a registered Claude runner', () => {
   afterEach(() => {
     store.persistence.flush();
     rmSync(repoRoot, { recursive: true, force: true });
-    if (prevRemote === undefined) delete process.env.CEZ_REMOTE;
-    else process.env.CEZ_REMOTE = prevRemote;
+    if (prevRemote === undefined) delete process.env.HSQ_REMOTE;
+    else process.env.HSQ_REMOTE = prevRemote;
   });
 
   it.each([
     ['locally', undefined, true],
     ['in hosted mode', '1', false],
   ])('GET lists Codex\'s files and no Claude MCP state %s', async (_mode, remote, editable) => {
-    if (remote === undefined) delete process.env.CEZ_REMOTE;
-    else process.env.CEZ_REMOTE = remote;
+    if (remote === undefined) delete process.env.HSQ_REMOTE;
+    else process.env.HSQ_REMOTE = remote;
     const app = createApp({ home: testHome(), repoRoot, store, manager: {} as RunManager, version: '0.0.0-test', squawkPort: () => 4321 });
     const res = await apiRequest(app, '/api/v1/agent-config');
     expect(res.status).toBe(200);

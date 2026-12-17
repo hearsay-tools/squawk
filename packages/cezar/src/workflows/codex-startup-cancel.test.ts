@@ -56,9 +56,9 @@ describe('Stop before the first Codex turn (#493)', { timeout: 15_000 }, () => {
   }
 
   beforeEach(() => {
-    vi.stubEnv('CEZ_DRY_RUN', '0');
-    vi.stubEnv('CEZ_CODEX_BIN', fixture);
-    vi.stubEnv('CEZ_AUTONAME', '0');
+    vi.stubEnv('HSQ_DRY_RUN', '0');
+    vi.stubEnv('HSQ_CODEX_BIN', fixture);
+    vi.stubEnv('HSQ_AUTONAME', '0');
   });
 
   afterEach(async () => {

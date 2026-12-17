@@ -31,7 +31,7 @@ it('keeps home recovery behind the existing host and write-origin guards', async
 });
 
 it.each([false, true])('blocks retained grant restoration in hosted mode, including settingsAdmin=%s', async granted => {
-  vi.stubEnv('CEZ_REMOTE', '1');
+  vi.stubEnv('HSQ_REMOTE', '1');
   const repoRoot = storeRoot();
   const home = Home.sandbox(storeRoot());
   await enableRemoteSettings(4321, {}, undefined, home);

@@ -93,7 +93,7 @@ describe('delegation service durable authority', () => {
     const pinned = await f.service.spawn(f.caller, mixed);
     expect(f.store.getRun(pinned.workerId)).toMatchObject({ runner: 'codex', effort: 'max' });
     await expect(f.service.spawn(f.caller, { ...input(), effort: 'nope' })).rejects.toMatchObject({ code: 'invalid_input' });
-    vi.stubEnv('CEZ_AGENT_MODELS_LOCKED', '1');
+    vi.stubEnv('HSQ_AGENT_MODELS_LOCKED', '1');
     await expect(f.service.spawn(f.caller, { ...input(), backend: 'codex', effort: 'high' })).rejects.toMatchObject({ code: 'invalid_input' });
     expect(f.store.queries.listRuns().some(run => run.effort === 'nope')).toBe(false);
   });
@@ -104,7 +104,7 @@ describe('delegation service durable authority', () => {
     }
     vi.stubEnv('CODEX_HOME', join(f.root, 'absent'));
     await expect(f.service.spawn(f.caller, { ...input(), backend: 'codex' })).rejects.toMatchObject({ code: 'invalid_input' });
-    vi.stubEnv('CEZ_AGENT_MODELS_LOCKED', '1');
+    vi.stubEnv('HSQ_AGENT_MODELS_LOCKED', '1');
     await expect(f.service.spawn(f.caller, { ...input(), model: 'sonnet' })).rejects.toMatchObject({ code: 'invalid_input' });
     expect(f.store.queries.listRuns()).toHaveLength(1);
   });
@@ -318,7 +318,7 @@ describe('delegation service durable authority', () => {
         vi.mocked(f.manager.delegationExecutionSettings).mockReturnValue({ cwd: f.root, runner: 'claude', agentProfile: 'default', accountBinding: { provider: 'claude', profileId: 'default', homePath: f.root, claudeLayout: { kind: 'relocated' } } });
         catalog('plain', ['name: plain', 'steps:', '  - id: a', '    prompt: "{{task}}"'].join('\n'));
         catalog('pinned', ['name: pinned', 'steps:', '  - id: a', '    prompt: "{{task}}"', '  - id: b', '    prompt: "{{task}}"', '    model: sonnet'].join('\n'));
-        vi.stubEnv('CEZ_AGENT_MODELS_LOCKED', '1');
+        vi.stubEnv('HSQ_AGENT_MODELS_LOCKED', '1');
         await expect(f.service.spawn(f.caller, { ...input(), workflow: 'plain' })).resolves.toMatchObject({ workerId: expect.any(String) });
         await expect(f.service.spawn(f.caller, { ...input(), workflow: 'pinned' })).rejects.toMatchObject({ code: 'invalid_input' });
         expect(f.store.queries.listRuns()).toHaveLength(2);

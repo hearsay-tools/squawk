@@ -293,8 +293,8 @@ describe('native /skill triggers survive a continuation (#811)', () => {
 
   beforeEach(async () => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-811-'));
-    savedDryRun = process.env.CEZ_DRY_RUN;
-    process.env.CEZ_DRY_RUN = '1';
+    savedDryRun = process.env.HSQ_DRY_RUN;
+    process.env.HSQ_DRY_RUN = '1';
     await run('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
     await run('git', ['config', 'gc.auto', '0'], { cwd: repoRoot });
     await run('git', ['config', 'maintenance.auto', 'false'], { cwd: repoRoot });
@@ -312,8 +312,8 @@ describe('native /skill triggers survive a continuation (#811)', () => {
   afterEach(async () => {
     await drainFixtureManagers(repoRoot);
     if (runId) manager.cancel(runId);
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedDryRun;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedDryRun;
     store.persistence.flush();
     rmSync(repoRoot, { recursive: true, force: true });
   });
@@ -399,10 +399,10 @@ describe("native /skill triggers on a fresh run's opening prompt (#87)", () => {
 
   beforeEach(async () => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-87-'));
-    savedDryRun = process.env.CEZ_DRY_RUN;
-    savedMockStdin = process.env.CEZ_MOCK_STDIN_FILE;
-    process.env.CEZ_DRY_RUN = '1';
-    process.env.CEZ_MOCK_STDIN_FILE = join(repoRoot, 'stdin.ndjson');
+    savedDryRun = process.env.HSQ_DRY_RUN;
+    savedMockStdin = process.env.HSQ_MOCK_STDIN_FILE;
+    process.env.HSQ_DRY_RUN = '1';
+    process.env.HSQ_MOCK_STDIN_FILE = join(repoRoot, 'stdin.ndjson');
     await run('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
     await run('git', ['config', 'gc.auto', '0'], { cwd: repoRoot });
     await run('git', ['config', 'maintenance.auto', 'false'], { cwd: repoRoot });
@@ -420,10 +420,10 @@ describe("native /skill triggers on a fresh run's opening prompt (#87)", () => {
   afterEach(async () => {
     await drainFixtureManagers(repoRoot);
     if (runId) manager.cancel(runId);
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedDryRun;
-    if (savedMockStdin === undefined) delete process.env.CEZ_MOCK_STDIN_FILE;
-    else process.env.CEZ_MOCK_STDIN_FILE = savedMockStdin;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedDryRun;
+    if (savedMockStdin === undefined) delete process.env.HSQ_MOCK_STDIN_FILE;
+    else process.env.HSQ_MOCK_STDIN_FILE = savedMockStdin;
     store.persistence.flush();
     rmSync(repoRoot, { recursive: true, force: true });
   });

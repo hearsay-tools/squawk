@@ -193,7 +193,7 @@ describe('loadConfig systemPrompt', () => {
 describe('resolveWorktreeRetention', () => {
   let repoRoot: string;
   let cezHome: string;
-  const savedHome = process.env.CEZ_HOME;
+  const savedHome = process.env.HSQ_HOME;
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-retention-'));
@@ -289,7 +289,7 @@ describe('resolveWorktreeRetention', () => {
 describe('loadConfig machine-wide agent defaults', () => {
   let repoRoot: string;
   let cezHome: string;
-  const savedHome = process.env.CEZ_HOME;
+  const savedHome = process.env.HSQ_HOME;
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-machine-defaults-'));

@@ -41,7 +41,7 @@ import { createApp } from '../../server/server.ts';
  * just watched this server merge. These tests pin the wiring; `forge/github.test.ts` pins what
  * `forgetRefStatus` and `refNumberFromUrl` actually do.
  *
- * Mutations use `CEZ_DRY_RUN=1`; item-cache reads use a mocked subprocess. Assertions pin
+ * Mutations use `HSQ_DRY_RUN=1`; item-cache reads use a mocked subprocess. Assertions pin
  * the cache effect after success and retention after refusal, through the real driver.
  */
 
@@ -52,28 +52,28 @@ describe('a reference Squawk changes itself is forgotten, not waited out', () =>
     kind: 'pr', status: 'ready',
   }]));
   const primeItem = async () => {
-    process.env.CEZ_DRY_RUN = '0';
+    process.env.HSQ_DRY_RUN = '0';
     execFileMock.mockClear();
     expect(await fetchGithubItem(repoRoot, 'pr', 128)).toEqual({ available: true, item: null });
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
     execFileMock.mockClear();
   };
   const expectItemRead = async (refetched: boolean) => {
-    process.env.CEZ_DRY_RUN = '0';
+    process.env.HSQ_DRY_RUN = '0';
     await fetchGithubItem(repoRoot, 'pr', 128);
     expect(execFileMock.mock.calls.length > 0).toBe(refetched);
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
   };
   let store: RunStore;
   let app: Hono;
-  const previousDryRun = process.env.CEZ_DRY_RUN;
+  const previousDryRun = process.env.HSQ_DRY_RUN;
 
   beforeAll(() => {
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
   });
   afterAll(() => {
-    if (previousDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = previousDryRun;
+    if (previousDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = previousDryRun;
   });
 
   beforeEach(() => {

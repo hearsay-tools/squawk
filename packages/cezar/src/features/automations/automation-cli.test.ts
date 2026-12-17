@@ -23,7 +23,7 @@ describe('cez automation', () => {
   let posted: Array<{ url: string; method: string; body: unknown }>;
 
   beforeEach(async () => {
-    vi.stubEnv('CEZ_AUTOMATIONS', '1');
+    vi.stubEnv('HSQ_AUTOMATIONS', '1');
     harness = await startAutomationsTestCockpit();
     cockpit = harness.cockpit;
     out = [];
@@ -44,7 +44,7 @@ describe('cez automation', () => {
     await harness.close();
   });
 
-  const env = (): NodeJS.ProcessEnv => ({ CEZ_COCKPIT_URL: cockpit.origin, CEZ_PROJECT_ID: cockpit.projectId });
+  const env = (): NodeJS.ProcessEnv => ({ HSQ_COCKPIT_URL: cockpit.origin, HSQ_PROJECT_ID: cockpit.projectId });
   const io = (extra: Partial<AutomationIo> = {}): AutomationIo => ({
     stdout: (line) => out.push(line),
     stdin: async () => '',
@@ -249,7 +249,7 @@ describe('cez automation', () => {
   });
 
   describe('address', () => {
-    it('without CEZ_COCKPIT_URL or a flag exits 2 no-cockpit, never discovers and never suggests cez', async () => {
+    it('without HSQ_COCKPIT_URL or a flag exits 2 no-cockpit, never discovers and never suggests cez', async () => {
       expect(await run(['list'], {})).toBe(EXIT.refused);
       const body = last();
       expect(body.code).toBe('no-cockpit');
@@ -259,10 +259,10 @@ describe('cez automation', () => {
       expect(discoveries).toBe(0);
     });
 
-    it('--url, --repo or CEZ_URL runs discovery; its start-the-cockpit hint is dropped', async () => {
+    it('--url, --repo or HSQ_URL runs discovery; its start-the-cockpit hint is dropped', async () => {
       expect(await run(['list', '--url', cockpit.origin], {})).toBe(EXIT.ok);
       expect(await run(['list', '--repo', harness.repoRoot], {})).toBe(EXIT.ok);
-      expect(await run(['list'], { CEZ_URL: cockpit.origin })).toBe(EXIT.ok);
+      expect(await run(['list'], { HSQ_URL: cockpit.origin })).toBe(EXIT.ok);
       expect(discoveries).toBe(3);
       const failing = async () => { throw new TaskCliError(2, { code: 'no-cockpit', error: 'no running cockpit serves /x', hint: 'start the cockpit in /x with: cez' }); };
       expect(await run(['list', '--url', 'http://127.0.0.1:1'], {}, { discover: failing })).toBe(EXIT.refused);
@@ -320,14 +320,14 @@ describe('cez automation', () => {
     });
 
     it('an unreachable origin exits 2', async () => {
-      expect(await run(['list'], { CEZ_COCKPIT_URL: 'http://127.0.0.1:1', CEZ_PROJECT_ID: 'default' })).toBe(EXIT.refused);
+      expect(await run(['list'], { HSQ_COCKPIT_URL: 'http://127.0.0.1:1', HSQ_PROJECT_ID: 'default' })).toBe(EXIT.refused);
       expect(last().code).toBe('unavailable');
     });
 
     it('automations off: the 409 is relayed verbatim with exit 2', async () => {
-      vi.stubEnv('CEZ_AUTOMATIONS', '0');
+      vi.stubEnv('HSQ_AUTOMATIONS', '0');
       expect(await run(['add', '--name', 'N', '--cron', '0 7 * * *', '--prompt', 'P'])).toBe(EXIT.refused);
-      expect(last()).toEqual({ code: 'refused', status: 409, error: 'Automations are disabled — unset CEZ_AUTOMATIONS or set it to 1 and restart to enable them' });
+      expect(last()).toEqual({ code: 'refused', status: 409, error: 'Automations are disabled — unset HSQ_AUTOMATIONS or set it to 1 and restart to enable them' });
     });
   });
 

@@ -24,7 +24,7 @@ export const artifactsLaunchPart: LaunchPartDefinition = {
 };
 
 /**
- * Every reserved feature's effective bit (`HSQ_PREVIEW`/`CEZ_PREVIEW`), from the registered
+ * Every reserved feature's effective bit (`HSQ_PREVIEW`), from the registered
  * capability, so a profile env cannot contradict the served bit and an absent feature reads `0`.
  */
 export const featureBitsLaunchPart: LaunchPartDefinition = {

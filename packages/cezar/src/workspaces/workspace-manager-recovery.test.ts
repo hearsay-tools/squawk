@@ -36,7 +36,7 @@ function managerFor(store: RunStore, root: string) {
 
 describe('RunManager.enqueueOwnedRun', { timeout: WORKSPACE_TEST_TIMEOUT_MS }, () => {
   it('executes only the bundled quick-task from durable intent, pins before queuing and never autosaves parent edits', async () => {
-    vi.stubEnv('CEZ_DRY_RUN', '1');
+    vi.stubEnv('HSQ_DRY_RUN', '1');
     const { root, parentPath, first, second } = await fixture();
     const workspace = await planOwnedWorkspace(root, randomUUID(), second);
     const { run, store } = durableRun(root, workspace);
@@ -59,7 +59,7 @@ describe('RunManager.enqueueOwnedRun', { timeout: WORKSPACE_TEST_TIMEOUT_MS }, (
   }, RUN_SETTLE_TEST_MS);
 
   it.each(['collision', 'non-git', 'missing-resource', 'invalid-marker'])('fails before any agent starts on %s with no in-place fallback', async (failure) => {
-    vi.stubEnv('CEZ_DRY_RUN', '1');
+    vi.stubEnv('HSQ_DRY_RUN', '1');
     const { root, second } = await fixture();
     const workspace = await planOwnedWorkspace(root, randomUUID(), second);
     const { run, store } = durableRun(root, workspace);
@@ -94,7 +94,7 @@ describe('RunManager.enqueueOwnedRun', { timeout: WORKSPACE_TEST_TIMEOUT_MS }, (
 
 describe('owned workspace continuation and queued recovery', { timeout: WORKSPACE_TEST_TIMEOUT_MS }, () => {
   it.each(['missing', 'invalid-marker'])('never resumes in the root or rematerializes after %s resource identity', async (failure) => {
-    vi.stubEnv('CEZ_DRY_RUN', '1');
+    vi.stubEnv('HSQ_DRY_RUN', '1');
     const { root, second } = await fixture();
     const workspace = await createOwnedWorkspace(root, randomUUID(), second);
     const { run, store } = durableRun(root, workspace);
@@ -112,7 +112,7 @@ describe('owned workspace continuation and queued recovery', { timeout: WORKSPAC
   }, RUN_SETTLE_TEST_MS);
 
   it('recovers an owned queued record with its bundled workflow, inherited settings and original start time', async () => {
-    vi.stubEnv('CEZ_DRY_RUN', '1');
+    vi.stubEnv('HSQ_DRY_RUN', '1');
     const { root, second } = await fixture();
     const workspace = await planOwnedWorkspace(root, randomUUID(), second);
     const { run, store } = durableRun(root, workspace);

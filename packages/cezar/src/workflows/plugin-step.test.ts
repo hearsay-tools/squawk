@@ -51,7 +51,7 @@ steps:
 }
 
 it('loads and executes a registered plugin through StepLoop, including a backwards retry', async () => {
-  vi.stubEnv('CEZ_AUTONAME', '0');
+  vi.stubEnv('HSQ_AUTONAME', '0');
   const root = fixture();
   const loaded = await loadWorkflows(root);
   expect(loaded.issues).toEqual([]);
@@ -78,7 +78,7 @@ it.each([['agent', 'dev', /built-in step kind/], ['check', 'dev', /built-in step
 });
 
 it('stops a failing plugin at its authored retry limit', async () => {
-  vi.stubEnv('CEZ_AUTONAME', '0');
+  vi.stubEnv('HSQ_AUTONAME', '0');
   const root = fixture('fixture-deploy', 'dev', 99);
   const workflow = (await loadWorkflows(root)).workflows.find(w => w.name === 'deploy')!;
   const store = RunStore.open(join(root, '.ai/squawk'));

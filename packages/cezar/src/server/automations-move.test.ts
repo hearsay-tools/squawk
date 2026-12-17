@@ -50,9 +50,9 @@ afterEach(() => {
 });
 
 it.each(['registered', 'added', 'busy'] as const)('keeps poll and schedule state for a %s project', async (moment) => {
-  vi.stubEnv('CEZ_DRY_RUN', '1');
   vi.stubEnv('HSQ_DRY_RUN', '1');
-  vi.stubEnv('CEZ_PROJECT_WARMUP', '0');
+  vi.stubEnv('HSQ_DRY_RUN', '1');
+  vi.stubEnv('HSQ_PROJECT_WARMUP', '0');
   vi.stubEnv('HSQ_PROJECT_WARMUP', '0');
   const home = Home.sandbox(directory());
   const root = repository();

@@ -18,15 +18,15 @@ const OWNED_WORKFLOWS_CELLS: OwnedWorkflowsCells = {
     const workflowDef = { name: 'review', source: 'file' as const, path: '.ai/cezar/workflows/review.yaml', steps: [
       { id: 'inspect', name: 'Inspect', prompt: '{{task}}', runner: backend },
       // Runs in the worker's own worktree, never the parent checkout.
-      { id: 'verify', command: 'test -f a.txt && test "$(git rev-parse --show-toplevel)" = "$PWD" && printf %s "$PWD" > "$CEZ_PARITY_CWD"' },
+      { id: 'verify', command: 'test -f a.txt && test "$(git rev-parse --show-toplevel)" = "$PWD" && printf %s "$PWD" > "$HSQ_PARITY_CWD"' },
     ] };
     await withOwnedInputRun(backend, 'cezar-done', async ({ store, manager, repoRoot, runId }) => {
       const cwdFile = join(repoRoot, 'check-cwd.txt');
-      process.env.CEZ_PARITY_CWD = cwdFile;
+      process.env.HSQ_PARITY_CWD = cwdFile;
       try {
         manager.enqueueOwnedRun(runId);
         await waitFor(() => !manager.isActive(runId), 30_000);
-      } finally { delete process.env.CEZ_PARITY_CWD; }
+      } finally { delete process.env.HSQ_PARITY_CWD; }
       const run = store.getRun(runId)!;
       expect(run.error).toBeUndefined();
       expect(run.steps.map(step => ({ id: step.id, kind: step.kind, status: step.status }))).toEqual([

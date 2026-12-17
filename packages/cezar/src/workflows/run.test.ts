@@ -214,13 +214,13 @@ describe('RunManager directional usage accounting', () => {
 });
 
 describe('TurnBookkeeper.recordTurnEnd', () => {
-  const savedAutoname = process.env.CEZ_AUTONAME;
+  const savedAutoname = process.env.HSQ_AUTONAME;
   beforeAll(() => {
-    process.env.CEZ_AUTONAME = '0';
+    process.env.HSQ_AUTONAME = '0';
   });
   afterAll(() => {
-    if (savedAutoname === undefined) delete process.env.CEZ_AUTONAME;
-    else process.env.CEZ_AUTONAME = savedAutoname;
+    if (savedAutoname === undefined) delete process.env.HSQ_AUTONAME;
+    else process.env.HSQ_AUTONAME = savedAutoname;
   });
   let repoRoot: string;
   let store: RunStore;
@@ -377,14 +377,14 @@ describe('TurnBookkeeper.recordTurnEnd', () => {
 });
 
 describe('RunSettlement.settleSuccess — optional review gate', () => {
-  const savedGate = process.env.CEZ_REVIEW_GATE;
-  const savedAutoname = process.env.CEZ_AUTONAME;
+  const savedGate = process.env.HSQ_REVIEW_GATE;
+  const savedAutoname = process.env.HSQ_AUTONAME;
   let repoRoot: string;
   let store: RunStore;
   let manager: RunManager;
 
   beforeAll(async () => {
-    process.env.CEZ_AUTONAME = '0';
+    process.env.HSQ_AUTONAME = '0';
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-reviewgate-'));
     await run('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
     await run('git', ['config', 'gc.auto', '0'], { cwd: repoRoot });
@@ -400,14 +400,14 @@ describe('RunSettlement.settleSuccess — optional review gate', () => {
     await drainFixtureManagers(repoRoot);
     store.persistence.flush();
     rmSync(repoRoot, { recursive: true, force: true });
-    if (savedGate === undefined) delete process.env.CEZ_REVIEW_GATE;
-    else process.env.CEZ_REVIEW_GATE = savedGate;
-    if (savedAutoname === undefined) delete process.env.CEZ_AUTONAME;
-    else process.env.CEZ_AUTONAME = savedAutoname;
+    if (savedGate === undefined) delete process.env.HSQ_REVIEW_GATE;
+    else process.env.HSQ_REVIEW_GATE = savedGate;
+    if (savedAutoname === undefined) delete process.env.HSQ_AUTONAME;
+    else process.env.HSQ_AUTONAME = savedAutoname;
   });
 
   afterEach(() => {
-    delete process.env.CEZ_REVIEW_GATE;
+    delete process.env.HSQ_REVIEW_GATE;
     // Reset the config file each test so config.reviewGate never leaks across cases.
     rmSync(join(repoRoot, '.ai/cezar', 'config.json'), { force: true });
   });
@@ -447,21 +447,21 @@ describe('RunSettlement.settleSuccess — optional review gate', () => {
   });
 
   it('gate on (env) + non-autonomous + changes → review', async () => {
-    process.env.CEZ_REVIEW_GATE = '1';
+    process.env.HSQ_REVIEW_GATE = '1';
     const record = await changedRun();
     await settle(record.id);
     expect(store.getRun(record.id)?.status).toBe('review');
   });
 
   it('gate on + autonomous + changes → done (autonomous wins — the #489 fix)', async () => {
-    process.env.CEZ_REVIEW_GATE = '1';
+    process.env.HSQ_REVIEW_GATE = '1';
     const record = await changedRun(true);
     await settle(record.id);
     expect(store.getRun(record.id)?.status).toBe('done');
   });
 
   it('gate on + no changes → done (the diff check stays first)', async () => {
-    process.env.CEZ_REVIEW_GATE = '1';
+    process.env.HSQ_REVIEW_GATE = '1';
     const record = await cleanRun();
     await settle(record.id);
     expect(store.getRun(record.id)?.status).toBe('done');
@@ -476,8 +476,8 @@ describe('a chain of 2 selected skills runs BOTH steps, in order (#410)', () => 
 
   beforeAll(async () => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-410-'));
-    savedEnv.CEZ_DRY_RUN = process.env.CEZ_DRY_RUN;
-    process.env.CEZ_DRY_RUN = '1';
+    savedEnv.HSQ_DRY_RUN = process.env.HSQ_DRY_RUN;
+    process.env.HSQ_DRY_RUN = '1';
     await run('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
     await run('git', ['config', 'gc.auto', '0'], { cwd: repoRoot });
     await run('git', ['config', 'maintenance.auto', 'false'], { cwd: repoRoot });
@@ -556,8 +556,8 @@ describe('a single agent step plus a check step gets NO chain note (#410)', () =
 
   beforeAll(async () => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-410-single-'));
-    savedEnv.CEZ_DRY_RUN = process.env.CEZ_DRY_RUN;
-    process.env.CEZ_DRY_RUN = '1';
+    savedEnv.HSQ_DRY_RUN = process.env.HSQ_DRY_RUN;
+    process.env.HSQ_DRY_RUN = '1';
     await run('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
     await run('git', ['config', 'gc.auto', '0'], { cwd: repoRoot });
     await run('git', ['config', 'maintenance.auto', 'false'], { cwd: repoRoot });
@@ -614,8 +614,8 @@ describe('RunManager waiting recovery', () => {
   const fixture = setupMonitoringFixture();
   const { SINGLE_STEP, waitFor } = fixture;
   it('does not Continue or Finish an inactive wait without durable idle-close proof', async () => {
-    process.env.CEZ_DRY_RUN = '0';
-    process.env.CEZ_CODEX_BIN = join(import.meta.dirname, '../runners/codex/__fixtures__/mock-codex-app-server.mjs');
+    process.env.HSQ_DRY_RUN = '0';
+    process.env.HSQ_CODEX_BIN = join(import.meta.dirname, '../runners/codex/__fixtures__/mock-codex-app-server.mjs');
     const record = fixture.manager.startRun(SINGLE_STEP, { task: 'plain markerless turn', runner: 'codex', worktree: false });
     fixture.currentId = record.id;
     await waitFor(record.id, candidate => candidate?.status === 'waiting');
@@ -629,8 +629,8 @@ describe('RunManager waiting recovery', () => {
   }, 30_000);
 
   it('does not answer an inactive pending ask while its disposed session process is still registered', async () => {
-    process.env.CEZ_DRY_RUN = '0';
-    process.env.CEZ_CODEX_BIN = join(import.meta.dirname, '../runners/codex/__fixtures__/mock-codex-app-server.mjs');
+    process.env.HSQ_DRY_RUN = '0';
+    process.env.HSQ_CODEX_BIN = join(import.meta.dirname, '../runners/codex/__fixtures__/mock-codex-app-server.mjs');
     const record = fixture.manager.startRun(SINGLE_STEP, { task: 'plain markerless turn', runner: 'codex', worktree: false });
     fixture.currentId = record.id;
     await waitFor(record.id, candidate => candidate?.status === 'waiting');
@@ -1380,8 +1380,8 @@ describe('queued stacking reaches the backend (#472)', () => {
 
   beforeAll(async () => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-472-e2e-'));
-    savedEnv.CEZ_DRY_RUN = process.env.CEZ_DRY_RUN;
-    process.env.CEZ_DRY_RUN = '1';
+    savedEnv.HSQ_DRY_RUN = process.env.HSQ_DRY_RUN;
+    process.env.HSQ_DRY_RUN = '1';
     await run('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
     await run('git', ['config', 'gc.auto', '0'], { cwd: repoRoot });
     await run('git', ['config', 'maintenance.auto', 'false'], { cwd: repoRoot });
@@ -1513,18 +1513,18 @@ describe('native Codex requestUserInput parks and resumes the run (#565)', () =>
   let store: RunStore;
   let manager: RunManager;
   let runId: string | undefined;
-  const savedDryRun = process.env.CEZ_DRY_RUN;
-  const savedCodexBin = process.env.CEZ_CODEX_BIN;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
+  const savedCodexBin = process.env.HSQ_CODEX_BIN;
   const workflow: WorkflowDef = {
     name: 'quick-task', source: 'built-in', steps: [{ id: 'task', name: 'Task', prompt: '{{task}}' }],
   };
 
   beforeEach(async () => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-565-'));
-    delete process.env.CEZ_DRY_RUN;
+    delete process.env.HSQ_DRY_RUN;
     // Resolved from this file, not the cwd: the fixture is a sibling of the source under test,
     // so the path holds wherever vitest is invoked from and survives the tree moving.
-    process.env.CEZ_CODEX_BIN = join(import.meta.dirname, '../runners/codex/__fixtures__/mock-codex-app-server.mjs');
+    process.env.HSQ_CODEX_BIN = join(import.meta.dirname, '../runners/codex/__fixtures__/mock-codex-app-server.mjs');
     await run('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
     await run('git', ['config', 'gc.auto', '0'], { cwd: repoRoot });
     await run('git', ['config', 'maintenance.auto', 'false'], { cwd: repoRoot });
@@ -1538,8 +1538,8 @@ describe('native Codex requestUserInput parks and resumes the run (#565)', () =>
   afterEach(async () => {
     await drainFixtureManagers(repoRoot);
     if (runId) manager.cancel(runId);
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN; else process.env.CEZ_DRY_RUN = savedDryRun;
-    if (savedCodexBin === undefined) delete process.env.CEZ_CODEX_BIN; else process.env.CEZ_CODEX_BIN = savedCodexBin;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN; else process.env.HSQ_DRY_RUN = savedDryRun;
+    if (savedCodexBin === undefined) delete process.env.HSQ_CODEX_BIN; else process.env.HSQ_CODEX_BIN = savedCodexBin;
     store.persistence.flush();
     rmSync(repoRoot, { recursive: true, force: true });
   });

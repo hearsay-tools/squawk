@@ -14,7 +14,7 @@ Republishing the same path groups versions automatically. Pass --key <key> to
 group snapshots published from different paths under one artifact.
 
 Limits: 10 MiB per file; 64 publications and 64 MiB per task. No old
-snapshots are evicted. Requires CEZ_ARTIFACTS_DIR and CEZ_TASK_ID supplied
+snapshots are evicted. Requires HSQ_ARTIFACTS_DIR and HSQ_TASK_ID supplied
 by the task runner. Never publish credentials or unrelated private files.
 
 --key <key>  Group key overriding the source path (1-200 chars, no control chars).
@@ -64,7 +64,7 @@ export async function runArtifactCommand(argv: string[], env: NodeJS.ProcessEnv)
   if (isHelpRequest(argv)) { console.log(HELP); return 0; }
   try {
     const artifactsDir = productEnv('ARTIFACTS_DIR', env), taskId = productEnv('TASK_ID', env);
-    if (!artifactsDir || !taskId) throw new Error(`Artifact task context is missing. Run this command inside an active Squawk task with CEZ_ARTIFACTS_DIR and CEZ_TASK_ID.`);
+    if (!artifactsDir || !taskId) throw new Error(`Artifact task context is missing. Run this command inside an active Squawk task with HSQ_ARTIFACTS_DIR and HSQ_TASK_ID.`);
     const parsed = parsePublishArgs(argv);
     // `<dataDir>/runs/<task>-artifacts`: an unfinished migration finishes first; a project under a
     // migration fence takes no write.
@@ -87,7 +87,7 @@ export async function runArtifactCommand(argv: string[], env: NodeJS.ProcessEnv)
       parsed.key !== undefined ? { key: parsed.key } : undefined,
     );
     const groupKey = artifactGroupKey(metadata);
-    const prefix = productEnv('PROJECT_ID', env) ? `/p/${productEnv('PROJECT_ID', env)}` : '';
+    const prefix = `/p/${encodeURIComponent(productEnv('PROJECT_ID', env) || 'default')}`;
     const link = `${prefix}/tasks/${metadata.runId}/files?artifact=${metadata.id}`;
     const label = metadata.name.replace(/[\r\n\u0000-\u001f\u007f]/g, ' ').replace(/[\\`*_{}[\]()#+.!|<>~-]/g, '\\$&');
     console.log(JSON.stringify({ ...metadata, groupKey, link, markdown: `[${label}](${link})` }));

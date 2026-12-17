@@ -42,7 +42,7 @@ it('fresh undefined probe fields clear stale passthrough project metadata on the
  * write a byte inside the repo itself.
  */
 describe('workspace projects', () => {
-  const originalHome = process.env.CEZ_HOME;
+  const originalHome = process.env.HSQ_HOME;
   let home: string;
   let repos: string;
 

@@ -36,8 +36,8 @@ sealTestRunners(claudeRunner);
  * a consumer-side copy of this test belongs wherever the type edge lands.
  */
 describe('createSquawkClient<AppType>', () => {
-  const savedHome = process.env.CEZ_HOME;
-  const savedDryRun = process.env.CEZ_DRY_RUN;
+  const savedHome = process.env.HSQ_HOME;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
   let home: string;
   let repoRoot: string;
   let store: RunStore;
@@ -49,7 +49,7 @@ describe('createSquawkClient<AppType>', () => {
     home = mkdtempSync(join(tmpdir(), 'cez-typed-home-'));
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-typed-boot-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
     mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
     clearProjectProbeCache();
     store = RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true });
@@ -82,8 +82,8 @@ describe('createSquawkClient<AppType>', () => {
     rmSync(repoRoot, { recursive: true, force: true });
     if (savedHome === undefined) useTestHome(undefined);
     else useTestHome(savedHome ? Home.sandbox(savedHome) : undefined);
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedDryRun;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedDryRun;
   });
 
   // The generous timeout is `/api/v1/health`'s: a cold read shells out to detect the installed

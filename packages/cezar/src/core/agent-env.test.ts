@@ -7,34 +7,34 @@ import { buildChildEnv, buildCommandEnv, withoutHomeEnv, looksSecret } from './a
 /**
  * #427: the spawned backend must NOT inherit the full host environment. It
  * gets a curated allowlist — safe shell/toolchain vars + the backend's own
- * auth + gh + Squawk's `CEZ_*` — and nothing else.
+ * auth + gh + Squawk's `HSQ_*` — and nothing else.
  */
 describe('buildChildEnv — delegation session isolation', () => {
   for (const backend of [...BUILT_IN_RUNNER_IDS, 'claude-cli'] as const) {
     for (const full of ['0', '1']) {
-      it(`${backend} strips inherited delegation authority with CEZ_AGENT_ENV_FULL=${full}, even when passed through`, () => {
+      it(`${backend} strips inherited delegation authority with HSQ_AGENT_ENV_FULL=${full}, even when passed through`, () => {
         const source = {
-          PATH: '/usr/bin', CEZ_TASK_ID: 'parent', CEZ_AGENT_ENV_FULL: full,
-          CEZ_ENV_PASSTHROUGH: 'CEZ_DELEGATION_TOKEN,CEZ_DELEGATION_URL',
-          CEZ_DELEGATION_TOKEN: 'parent-secret', cez_delegation_token: 'lower-secret',
-          Cez_Delegation_Token: 'mixed-secret', CEZ_DELEGATION_URL: 'http://127.0.0.1:1234',
+          PATH: '/usr/bin', HSQ_TASK_ID: 'parent', HSQ_AGENT_ENV_FULL: full,
+          HSQ_ENV_PASSTHROUGH: 'HSQ_DELEGATION_TOKEN,HSQ_DELEGATION_URL',
+          HSQ_DELEGATION_TOKEN: 'parent-secret', hsq_delegation_token: 'lower-secret',
+          Hsq_Delegation_Token: 'mixed-secret', HSQ_DELEGATION_URL: 'http://127.0.0.1:1234',
           cez_delegation_url: 'http://127.0.0.1:2345', Cez_Delegation_Url: 'http://127.0.0.1:3456',
         };
         const env = buildChildEnv({ backend, source });
-        expect(Object.keys(env).filter(name => /^CEZ_DELEGATION_(TOKEN|URL)$/i.test(name))).toEqual([]);
+        expect(Object.keys(env).filter(name => /^HSQ_DELEGATION_(TOKEN|URL)$/i.test(name))).toEqual([]);
         expect(env.PATH).toBe('/usr/bin');
-        expect(env.CEZ_TASK_ID).toBe('parent'); // context is not delegation authority
-        expect(source.CEZ_DELEGATION_TOKEN).toBe('parent-secret');
+        expect(env.HSQ_TASK_ID).toBe('parent'); // context is not delegation authority
+        expect(source.HSQ_DELEGATION_TOKEN).toBe('parent-secret');
       });
 
-      it(`${backend} merges only controller-generated credentials with CEZ_AGENT_ENV_FULL=${full}`, () => {
+      it(`${backend} merges only controller-generated credentials with HSQ_AGENT_ENV_FULL=${full}`, () => {
         const env = buildChildEnv({ backend, source: {
-          CEZ_AGENT_ENV_FULL: full, cez_delegation_token: 'parent-secret',
+          HSQ_AGENT_ENV_FULL: full, hsq_delegation_token: 'parent-secret',
           Cez_Delegation_Url: 'http://127.0.0.1:1234',
-        }, extraEnv: { CEZ_DELEGATION_TOKEN: 'child-secret', CEZ_DELEGATION_URL: 'http://127.0.0.1:5678' } });
-        expect(env.CEZ_DELEGATION_TOKEN).toBe('child-secret');
-        expect(env.CEZ_DELEGATION_URL).toBe('http://127.0.0.1:5678');
-        expect(env.cez_delegation_token).toBeUndefined();
+        }, extraEnv: { HSQ_DELEGATION_TOKEN: 'child-secret', HSQ_DELEGATION_URL: 'http://127.0.0.1:5678' } });
+        expect(env.HSQ_DELEGATION_TOKEN).toBe('child-secret');
+        expect(env.HSQ_DELEGATION_URL).toBe('http://127.0.0.1:5678');
+        expect(env.hsq_delegation_token).toBeUndefined();
         expect(env.Cez_Delegation_Url).toBeUndefined();
       });
     }
@@ -112,26 +112,26 @@ describe('buildChildEnv — least-privilege child env (#427)', () => {
     expect(codex.ANTHROPIC_API_KEY).toBeUndefined();
   });
 
-  it('keeps GITHUB_TOKEN for the gh handoff and the CEZ_* namespace', () => {
+  it('keeps GITHUB_TOKEN for the gh handoff and the HSQ_* namespace', () => {
     const src = {
       ...HOST,
       GITHUB_TOKEN: 'gho_token',
-      CEZ_DRY_RUN: '1',
-      CEZ_MOCK_ARGS_FILE: '/tmp/args',
+      HSQ_DRY_RUN: '1',
+      HSQ_MOCK_ARGS_FILE: '/tmp/args',
     };
     const env = buildChildEnv({ backend: 'claude', source: src });
     expect(env.GITHUB_TOKEN).toBe('gho_token');
-    expect(env.CEZ_DRY_RUN).toBe('1');
-    expect(env.CEZ_MOCK_ARGS_FILE).toBe('/tmp/args');
+    expect(env.HSQ_DRY_RUN).toBe('1');
+    expect(env.HSQ_MOCK_ARGS_FILE).toBe('/tmp/args');
   });
 
   it('applies extraEnv (spec.env) last so per-run vars always win', () => {
     const env = buildChildEnv({
       backend: 'claude',
       source: { ...HOST, PATH: '/host' },
-      extraEnv: { CEZ_HANDOFF_FILE: '/runs/x.md', PATH: '/override' },
+      extraEnv: { HSQ_HANDOFF_FILE: '/runs/x.md', PATH: '/override' },
     });
-    expect(env.CEZ_HANDOFF_FILE).toBe('/runs/x.md');
+    expect(env.HSQ_HANDOFF_FILE).toBe('/runs/x.md');
     expect(env.PATH).toBe('/override');
   });
 
@@ -172,7 +172,7 @@ describe('buildChildEnv — least-privilege child env (#427)', () => {
     it('the escape hatch does not resurrect the host value either', () => {
       const env = buildChildEnv({
         backend: 'claude',
-        source: { ...HOST, CEZ_AGENT_ENV_FULL: '1', Temp: 'C:\\Windows\\Temp' },
+        source: { ...HOST, HSQ_AGENT_ENV_FULL: '1', Temp: 'C:\\Windows\\Temp' },
         extraEnv: { TEMP: 'D:\\run-1' },
       });
       expect(env.Temp).toBeUndefined();
@@ -180,14 +180,14 @@ describe('buildChildEnv — least-privilege child env (#427)', () => {
     });
   });
 
-  it('opt-in CEZ_ENV_PASSTHROUGH forwards named extras', () => {
-    const src = { ...HOST, MY_TOOLCHAIN_DIR: '/opt/tc', CEZ_ENV_PASSTHROUGH: 'MY_TOOLCHAIN_DIR' };
+  it('opt-in HSQ_ENV_PASSTHROUGH forwards named extras', () => {
+    const src = { ...HOST, MY_TOOLCHAIN_DIR: '/opt/tc', HSQ_ENV_PASSTHROUGH: 'MY_TOOLCHAIN_DIR' };
     const env = buildChildEnv({ backend: 'claude', source: src });
     expect(env.MY_TOOLCHAIN_DIR).toBe('/opt/tc');
   });
 
-  it('opt-in CEZ_AGENT_ENV_FULL=1 restores legacy full inheritance (escape hatch)', () => {
-    const src = { ...HOST, CEZ_AGENT_ENV_FULL: '1' };
+  it('opt-in HSQ_AGENT_ENV_FULL=1 restores legacy full inheritance (escape hatch)', () => {
+    const src = { ...HOST, HSQ_AGENT_ENV_FULL: '1' };
     const env = buildChildEnv({ backend: 'claude', source: src });
     expect(env.AWS_SECRET_ACCESS_KEY).toBe(HOST.AWS_SECRET_ACCESS_KEY);
   });
@@ -198,13 +198,13 @@ describe('buildChildEnv — least-privilege child env (#427)', () => {
    * nothing. One parser, one answer — and the off/absent spellings must still
    * mean "stay hardened", since this hatch fails OPEN.
    */
-  it.each(['1', 'true', 'yes'])('CEZ_AGENT_ENV_FULL=%s enables the hatch', (value) => {
-    const env = buildChildEnv({ backend: 'claude', source: { ...HOST, CEZ_AGENT_ENV_FULL: value } });
+  it.each(['1', 'true', 'yes'])('HSQ_AGENT_ENV_FULL=%s enables the hatch', (value) => {
+    const env = buildChildEnv({ backend: 'claude', source: { ...HOST, HSQ_AGENT_ENV_FULL: value } });
     expect(env.AWS_SECRET_ACCESS_KEY).toBe(HOST.AWS_SECRET_ACCESS_KEY);
   });
 
-  it.each(['0', 'false', ''])('CEZ_AGENT_ENV_FULL=%s stays hardened', (value) => {
-    const env = buildChildEnv({ backend: 'claude', source: { ...HOST, CEZ_AGENT_ENV_FULL: value } });
+  it.each(['0', 'false', ''])('HSQ_AGENT_ENV_FULL=%s stays hardened', (value) => {
+    const env = buildChildEnv({ backend: 'claude', source: { ...HOST, HSQ_AGENT_ENV_FULL: value } });
     expect(env.AWS_SECRET_ACCESS_KEY).toBeUndefined();
   });
 });
@@ -261,10 +261,10 @@ describe('buildChildEnv — Windows-shaped env (#427 review)', () => {
     expect(env.Stripe_Secret_Key).toBeUndefined();
   });
 
-  it('honors lower-cased proxy vars and CEZ_* / passthrough case-insensitively', () => {
+  it('honors lower-cased proxy vars and HSQ_* / passthrough case-insensitively', () => {
     const env = buildChildEnv({
       backend: 'claude',
-      source: { ...WIN, http_proxy: 'http://p:3128', CEZ_ENV_PASSTHROUGH: 'my_tool_dir', my_tool_dir: 'C:\\tc' },
+      source: { ...WIN, http_proxy: 'http://p:3128', HSQ_ENV_PASSTHROUGH: 'my_tool_dir', my_tool_dir: 'C:\\tc' },
     });
     expect(env.http_proxy).toBe('http://p:3128');
     expect(env.my_tool_dir).toBe('C:\\tc');
@@ -372,13 +372,13 @@ describe('agent-profile config dirs reach the child', () => {
     ).toBe('/home/u/.codex-klaudiusz');
   });
 
-  it('the per-run account still wins under the CEZ_AGENT_ENV_FULL escape hatch', () => {
+  it('the per-run account still wins under the HSQ_AGENT_ENV_FULL escape hatch', () => {
     // The hatch restores full inheritance, but `extraEnv` is applied last there too — otherwise
     // a host-level CLAUDE_CONFIG_DIR would silently outrank the account the user picked.
     const env = buildChildEnv({
       backend: 'claude',
       extraEnv: { CLAUDE_CONFIG_DIR: '/home/u/.claude-klaudiusz' },
-      source: { PATH: '/usr/bin', CEZ_AGENT_ENV_FULL: '1', CLAUDE_CONFIG_DIR: '/home/u/.claude' },
+      source: { PATH: '/usr/bin', HSQ_AGENT_ENV_FULL: '1', CLAUDE_CONFIG_DIR: '/home/u/.claude' },
     });
     expect(env.CLAUDE_CONFIG_DIR).toBe('/home/u/.claude-klaudiusz');
   });
@@ -396,48 +396,48 @@ describe('buildCommandEnv — a host command no backend runs (#781 dev servers)'
     CLAUDE_CODE_USE_BEDROCK: '1',
     AWS_SECRET_ACCESS_KEY: 'aws',
     STRIPE_SECRET_KEY: 'sk_live',
-    CEZ_PREVIEW: '1',
-    CEZ_TOOL_TOKEN: 'tool',
-    CEZ_TOOL_SOCKET: '/tmp/s',
+    HSQ_PREVIEW: '1',
+    HSQ_TOOL_TOKEN: 'tool',
+    HSQ_TOOL_SOCKET: '/tmp/s',
     CEZ_TOOL_CLIENT: 'file:///parent/client.js',
     HSQ_TOOL_CLIENT: 'file:///parent/client.js',
-    CEZ_DELEGATION_TOKEN: 'del',
-    CEZ_DELEGATION_URL: 'http://x',
+    HSQ_DELEGATION_TOKEN: 'del',
+    HSQ_DELEGATION_URL: 'http://x',
   };
 
   it('keeps the base allowlist and drops every backend and gh credential', () => {
     const env = buildCommandEnv({ source });
-    expect(env).toMatchObject({ PATH: '/usr/bin', HOME: '/home/u', NODE_ENV: 'development', CEZ_PREVIEW: '1' });
+    expect(env).toMatchObject({ PATH: '/usr/bin', HOME: '/home/u', NODE_ENV: 'development', HSQ_PREVIEW: '1' });
     for (const name of ['GITHUB_TOKEN', 'GH_TOKEN', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'CLAUDE_CODE_USE_BEDROCK', 'AWS_SECRET_ACCESS_KEY', 'STRIPE_SECRET_KEY']) {
       expect(env[name], name).toBeUndefined();
     }
   });
 
-  it('drops secret-shaped CEZ_ variables by default and keeps the plain ones', () => {
-    const env = buildCommandEnv({ source: { ...source, CEZ_PRIVATE_TOKEN: 'tok', CEZ_DEPLOY_SECRET: 's', CEZ_DRY_RUN: '1' } });
-    expect(env.CEZ_PRIVATE_TOKEN).toBeUndefined();
-    expect(env.CEZ_DEPLOY_SECRET).toBeUndefined();
-    expect(env).toMatchObject({ CEZ_DRY_RUN: '1', CEZ_PREVIEW: '1' });
+  it('drops secret-shaped HSQ_ variables by default and keeps the plain ones', () => {
+    const env = buildCommandEnv({ source: { ...source, HSQ_PRIVATE_TOKEN: 'tok', HSQ_DEPLOY_SECRET: 's', HSQ_DRY_RUN: '1' } });
+    expect(env.HSQ_PRIVATE_TOKEN).toBeUndefined();
+    expect(env.HSQ_DEPLOY_SECRET).toBeUndefined();
+    expect(env).toMatchObject({ HSQ_DRY_RUN: '1', HSQ_PREVIEW: '1' });
     // An explicit passthrough still forwards one the owner names.
-    expect(buildCommandEnv({ source: { ...source, CEZ_PRIVATE_TOKEN: 'tok', CEZ_ENV_PASSTHROUGH: 'CEZ_PRIVATE_TOKEN' } }).CEZ_PRIVATE_TOKEN).toBe('tok');
+    expect(buildCommandEnv({ source: { ...source, HSQ_PRIVATE_TOKEN: 'tok', HSQ_ENV_PASSTHROUGH: 'HSQ_PRIVATE_TOKEN' } }).HSQ_PRIVATE_TOKEN).toBe('tok');
   });
 
   it('never forwards session authority, whatever the escape hatches say', () => {
-    for (const extra of [{ CEZ_ENV_PASSTHROUGH: 'CEZ_TOOL_TOKEN,CEZ_TOOL_CLIENT,HSQ_TOOL_CLIENT,CEZ_DELEGATION_TOKEN' }, { CEZ_AGENT_ENV_FULL: '1' }]) {
+    for (const extra of [{ HSQ_ENV_PASSTHROUGH: 'HSQ_TOOL_TOKEN,CEZ_TOOL_CLIENT,HSQ_TOOL_CLIENT,HSQ_DELEGATION_TOKEN' }, { HSQ_AGENT_ENV_FULL: '1' }]) {
       const env = buildCommandEnv({ source: { ...source, ...extra } });
-      for (const name of ['CEZ_TOOL_TOKEN', 'CEZ_TOOL_SOCKET', 'CEZ_TOOL_CLIENT', 'HSQ_TOOL_CLIENT', 'CEZ_DELEGATION_TOKEN', 'CEZ_DELEGATION_URL']) expect(env[name], name).toBeUndefined();
+      for (const name of ['HSQ_TOOL_TOKEN', 'HSQ_TOOL_SOCKET', 'CEZ_TOOL_CLIENT', 'HSQ_TOOL_CLIENT', 'HSQ_DELEGATION_TOKEN', 'HSQ_DELEGATION_URL']) expect(env[name], name).toBeUndefined();
     }
-    const childWithoutExtra = buildChildEnv({ backend: 'claude', source: { ...source, CEZ_AGENT_ENV_FULL: '1' } });
+    const childWithoutExtra = buildChildEnv({ backend: 'claude', source: { ...source, HSQ_AGENT_ENV_FULL: '1' } });
     expect(childWithoutExtra.CEZ_TOOL_CLIENT).toBeUndefined();
     expect(childWithoutExtra.HSQ_TOOL_CLIENT).toBeUndefined();
     const childWithExtra = buildChildEnv({ backend: 'claude', source, extraEnv: { HSQ_TOOL_CLIENT: 'file:///child/client.js', CEZ_TOOL_CLIENT: 'file:///child/client.js' } });
     expect(childWithExtra.HSQ_TOOL_CLIENT).toBe('file:///child/client.js');
-    expect(childWithExtra.CEZ_TOOL_CLIENT).toBe('file:///child/client.js');
+    expect(childWithExtra.CEZ_TOOL_CLIENT).toBeUndefined();
   });
 
-  it('honors CEZ_ENV_PASSTHROUGH and the CEZ_AGENT_ENV_FULL escape hatch', () => {
-    expect(buildCommandEnv({ source: { ...source, CEZ_ENV_PASSTHROUGH: 'GITHUB_TOKEN' } }).GITHUB_TOKEN).toBe('ghp_x');
-    expect(buildCommandEnv({ source: { ...source, CEZ_AGENT_ENV_FULL: '1' } }).STRIPE_SECRET_KEY).toBe('sk_live');
+  it('honors HSQ_ENV_PASSTHROUGH and the HSQ_AGENT_ENV_FULL escape hatch', () => {
+    expect(buildCommandEnv({ source: { ...source, HSQ_ENV_PASSTHROUGH: 'GITHUB_TOKEN' } }).GITHUB_TOKEN).toBe('ghp_x');
+    expect(buildCommandEnv({ source: { ...source, HSQ_AGENT_ENV_FULL: '1' } }).STRIPE_SECRET_KEY).toBe('sk_live');
   });
 });
 
@@ -459,27 +459,27 @@ describe('cockpit home isolation (hearsay-tools/cezarion#2779)', () => {
     const source = {
       CEZ_HOME: '/live/home', cez_home: '/live/lower', Cez_Home: '/live/mixed',
       HSQ_HOME: '/live/split', hsq_home: '/live/split-lower', Hsq_Home: '/live/split-mixed',
-      CEZ_AGENT_ENV_FULL: full, CEZ_ENV_PASSTHROUGH: 'CEZ_HOME,CUSTOM_VALUE',
-      CUSTOM_VALUE: 'preserved', PATH: '/bin', CEZ_TASK_ID: 'task',
+      HSQ_AGENT_ENV_FULL: full, HSQ_ENV_PASSTHROUGH: 'CEZ_HOME,CUSTOM_VALUE',
+      CUSTOM_VALUE: 'preserved', PATH: '/bin', HSQ_TASK_ID: 'task',
     };
     for (const backend of BUILT_IN_RUNNER_IDS) {
       it(`${backend} removes every home spelling in full-env=${full}, including per-run env`, () => {
-        const env = buildChildEnv({ backend, source, extraEnv: { CEZ_HOME: '/extra/home', HSQ_HOME: '/extra/split', CEZ_PROJECT_ID: 'project' } });
+        const env = buildChildEnv({ backend, source, extraEnv: { CEZ_HOME: '/extra/home', HSQ_HOME: '/extra/split', HSQ_PROJECT_ID: 'project' } });
         expect(Object.keys(env).filter(name => ['CEZ_HOME', 'HSQ_HOME'].includes(name.toUpperCase()))).toEqual([]);
-        expect(env).toMatchObject({ PATH: '/bin', CUSTOM_VALUE: 'preserved', CEZ_PROJECT_ID: 'project' });
+        expect(env).toMatchObject({ PATH: '/bin', CUSTOM_VALUE: 'preserved', HSQ_PROJECT_ID: 'project' });
         expect(source.CEZ_HOME).toBe('/live/home');
       });
     }
     it(`preview commands remove home in full-env=${full}`, () => {
       expect(buildCommandEnv({ source, extraEnv: { CEZ_HOME: '/extra/home', HSQ_HOME: '/extra/split' } })).toEqual({
-        CEZ_AGENT_ENV_FULL: full, CEZ_ENV_PASSTHROUGH: 'CEZ_HOME,CUSTOM_VALUE',
-        CUSTOM_VALUE: 'preserved', PATH: '/bin', CEZ_TASK_ID: 'task',
+        HSQ_AGENT_ENV_FULL: full, HSQ_ENV_PASSTHROUGH: 'CEZ_HOME,CUSTOM_VALUE',
+        CUSTOM_VALUE: 'preserved', PATH: '/bin', HSQ_TASK_ID: 'task',
       });
     });
     it(`host env stripping preserves every unrelated value in full-env=${full}`, () => {
       expect(withoutHomeEnv({ ...source, SECRET: 'keep', EMPTY: '', UNSET: undefined })).toEqual({
-        CEZ_AGENT_ENV_FULL: full, CEZ_ENV_PASSTHROUGH: 'CEZ_HOME,CUSTOM_VALUE',
-        CUSTOM_VALUE: 'preserved', PATH: '/bin', CEZ_TASK_ID: 'task', SECRET: 'keep', EMPTY: '', UNSET: undefined,
+        HSQ_AGENT_ENV_FULL: full, HSQ_ENV_PASSTHROUGH: 'CEZ_HOME,CUSTOM_VALUE',
+        CUSTOM_VALUE: 'preserved', PATH: '/bin', HSQ_TASK_ID: 'task', SECRET: 'keep', EMPTY: '', UNSET: undefined,
       });
     });
   }
@@ -489,7 +489,7 @@ describe('cockpit home isolation (hearsay-tools/cezarion#2779)', () => {
 it.each(BUILT_IN_RUNNER_IDS)('%s preserves all layout env values while stripping explicit home passthrough', backend => {
   const layoutEnv = { XDG_CONFIG_HOME: '/config', XDG_STATE_HOME: '/state', XDG_DATA_HOME: '/data',
     XDG_CACHE_HOME: '/cache', XDG_RUNTIME_DIR: '/run', TMPDIR: '/tmp/operator', APPDATA: 'D:\\Roaming', LOCALAPPDATA: 'D:\\Local' };
-  const source = { ...layoutEnv, CEZ_HOME: '/live', HSQ_HOME: '/split', CEZ_ENV_PASSTHROUGH: 'HSQ_HOME,CEZ_HOME' };
+  const source = { ...layoutEnv, CEZ_HOME: '/live', HSQ_HOME: '/split', HSQ_ENV_PASSTHROUGH: 'HSQ_HOME,CEZ_HOME' };
   for (const env of [buildChildEnv({ backend, source }), buildCommandEnv({ source })]) {
     expect(env).toMatchObject(layoutEnv);
     expect(env.CEZ_HOME).toBeUndefined();

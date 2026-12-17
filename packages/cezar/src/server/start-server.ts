@@ -46,7 +46,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     },
   }, { serverHooks: deps.serverHooks });
   const workspaceProjects = deps.workspaceProjects ?? createWorkspaceProjects({ bootRoot: deps.repoRoot, bootProjectId: deps.bootProjectId, home: deps.home });
-  // #774: the bound origin every agent env carries (`CEZ_COCKPIT_URL`), so `cez automation` calls
+  // #774: the bound origin every agent env carries, so `cez automation` calls
   // this cockpit instead of probing ports. Unset until `listening`; a project built after that is
   // addressed in `prepareManager`, before its recovery resumes anything. Declared before the plugin
   // sockets, which may read it while they are collected.
@@ -143,7 +143,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   // SECURITY: default to loopback. This server executes agents locally and its endpoints are
   // same-origin-trusted (only /api/health is CORS-open); binding to a non-loopback host would
   // expose an agent-executing box to the network. `bindHost` exists only for a deliberate
-  // hosted/VPS deployment (which also flips CEZ_REMOTE to gate the local-handoff endpoints) —
+  // hosted/VPS deployment (which also flips HSQ_REMOTE to gate the local-handoff endpoints) —
   // The CLI passes it only when explicitly requested; normal startup stays on loopback.
   const serverOptions: Parameters<typeof serve>[0] = {
     fetch: (request, env) => app.fetch(request, env),
@@ -216,7 +216,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     // so the replacement process finds the live runs nobody's, as a clean stop leaves them (#779).
     deps.store?.close();
   };
-  // Thread links and `CEZ_COCKPIT_URL` name the port the listener BOUND (#594 review): `--port 0`
+  // Thread links and `HSQ_COCKPIT_URL` name the port the listener BOUND (#594 review): `--port 0`
   // asks for an ephemeral one, so the requested number is not an address. Server hooks that need
   // the origin wait on `context.cockpitOrigin`.
   const publishBoundOrigin = () => {
