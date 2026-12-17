@@ -4,8 +4,8 @@ import type { RunnersResponse } from '@open-mercato/cezar-api-client'
 import type { ActivityProject } from '@open-mercato/cezar-api-client/contract/activity'
 import { SearchXIcon } from 'lucide-react'
 
-import type { ReferenceStatusRequest } from '@/api/queries'
 import { CenteredState } from '@/components/centered-state'
+import { Count } from '@/components/data-primitives'
 import { PlusIcon } from '@/components/design-icons'
 import { HostBadge } from '@/components/host-state-pill'
 import {
@@ -22,33 +22,14 @@ import { hostProjectHref } from '@/lib/host-context'
 import { scopeTo } from '@/lib/project-router'
 import type { NormalizedExpandedColumns } from '@/lib/task-columns'
 import { globalTaskToTaskModel } from '@/lib/task-model'
-import { ownRepoReferences, taskReferences } from '@/lib/tasks-table'
+import { taskReferences } from '@/lib/tasks-table'
+import { buildGlobalReferenceRequests } from '@/routes/workspace-tasks-bootstrap'
 import type { FeedEntry } from '@/routes/activity/activity-feed'
 import type { ActivityFlow as Flow } from '@/routes/activity/activity-flow-model'
 import type { MotionState } from '@/routes/activity/activity-motion'
 import { ActivitySupervisionView } from '@/routes/activity/activity-supervision-view'
 import { IdleLine, ProjectPanel } from '@/routes/activity/global-panel'
 import type { HostIndexStatusEntry } from '@/routes/global-tasks-states'
-
-function buildReferenceRequests(visible: readonly GlobalTask[]): ReferenceStatusRequest[] {
-  const seen = new Set<string>()
-  const out: ReferenceStatusRequest[] = []
-  for (const task of visible) {
-    if (task.hostStale) continue
-    for (const ref of ownRepoReferences(task.run, task.project?.repoUrl)) {
-      const key = `${task.hostId ?? ''}\u0000${task.run.projectId}\u0000${ref.kind}\u0000${ref.number}`
-      if (seen.has(key)) continue
-      seen.add(key)
-      out.push({
-        ...(task.hostId === undefined ? {} : { hostId: task.hostId }),
-        projectId: task.run.projectId,
-        kind: ref.kind,
-        number: ref.number,
-      })
-    }
-  }
-  return out
-}
 
 function GroupHeading({ group, groupBy }: { group: TaskGroup; groupBy: GroupBy }) {
   if (groupBy !== 'project') return <>{group.label}</>
@@ -100,7 +81,7 @@ export function WorkingTasksTableSection({
   showTokens: boolean
   showCost: boolean
 }) {
-  const referenceRequests = React.useMemo(() => buildReferenceRequests(tasks), [tasks])
+  const referenceRequests = React.useMemo(() => buildGlobalReferenceRequests(tasks), [tasks])
   const showReferences = React.useMemo(
     () => tasks.some((task) => taskReferences(task.run, task.project?.repoUrl).length > 0),
     [tasks],

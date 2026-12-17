@@ -399,9 +399,9 @@ describe('activity view', () => {
     // Workspace Working search narrows live rows and restores them on clear.
     browser.goto(`${base}/working`)
     browser.waitForValue<boolean>(`document.querySelector('[data-activity-row="${parentId}"]') !== null && document.querySelector('[data-activity-row="${senderId}"]') !== null`)
-    browser.fill('[data-route="global-working"] input[aria-label="Search tasks"]', 'Parser coordinator')
+    browser.fill('[data-route="global-working"] input[aria-label="Search working tasks across projects"]', 'Parser coordinator')
     browser.waitForValue<boolean>(`document.querySelector('[data-activity-row="${parentId}"]') !== null && document.querySelector('[data-activity-row="${senderId}"]') === null`)
-    browser.fill('[data-route="global-working"] input[aria-label="Search tasks"]', '')
+    browser.fill('[data-route="global-working"] input[aria-label="Search working tasks across projects"]', '')
     browser.waitForValue<boolean>(`document.querySelector('[data-activity-row="${parentId}"]') !== null && document.querySelector('[data-activity-row="${senderId}"]') !== null`)
   })
 })

@@ -3,10 +3,9 @@ import type { ProjectListEntry, RunIndexEntry } from '@open-mercato/cezar-api-cl
 import type { ActivityProject } from '@open-mercato/cezar-api-client/contract/activity'
 
 import { useActivityLive } from '@/api/activity-live'
-import { rememberReferenceStatuses, useHealth, useProjects, useRunsIndex } from '@/api/queries'
-import { useRunners } from '@/api/runners'
+import { useProjects } from '@/api/queries'
 import { BoardPage } from '@/components/page-shell'
-import { useActivityAvailability, useCockpitTaskFilters } from '@/lib/capabilities'
+import { useActivityAvailability } from '@/lib/capabilities'
 import {
   NO_FILTERS,
   filterGlobalTasks,
@@ -14,26 +13,15 @@ import {
   hasActiveFilters,
   tasksExcludingFacet,
   toGlobalTasks,
-  toggleFacetValue,
-  urlStateFromSearchParams,
-  urlStateToSearchParams,
   withOrigin,
-  type FacetId,
   type GlobalTask,
   type GlobalTaskFilters,
-  type GlobalTasksUrlState,
   type GroupBy,
 } from '@/lib/global-tasks'
-import { isHostPrefixed } from '@/lib/host-context'
 import { orderProjects } from '@/lib/project-order'
-import { unifiedTableColumns } from '@/lib/task-columns'
 import { originCounts, type TaskOrigin } from '@/lib/task-origin'
-import { usageMetricVisibility } from '@/lib/token-metrics'
-import { useIsDesktop } from '@/lib/use-desktop'
 import { useNow } from '@/lib/use-now'
 import { useProjectOrder } from '@/lib/use-project-order'
-import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
-import { useTaskTableColumns } from '@/lib/use-task-table-columns'
 import { ActivityHeaderActions, activityHeaderProps } from '@/routes/activity/activity-header'
 import { ActivityLoading } from '@/routes/activity/activity-loading'
 import { buildFlow } from '@/routes/activity/activity-flow-model'
@@ -42,15 +30,16 @@ import { ActivityPulse } from '@/routes/activity/activity-pulse'
 import { groupProjects, inRailOrder } from '@/routes/activity/global-model'
 import { useActivityMotion } from '@/routes/activity/use-activity-motion'
 import { useServerNow } from '@/routes/activity/use-server-now'
-import { FilterBar, FiltersToggleButton, panelFacetCount, useQueryDraft } from '@/routes/global-tasks-filter-bar'
-import { useRemoteHostsData } from '@/routes/global-tasks-hosts'
+import { FilterBar, FiltersToggleButton } from '@/routes/global-tasks-filter-bar'
+import type { useRemoteHostsData } from '@/routes/global-tasks-hosts'
 import {
   HostIndexStatusStrip,
   HostSearchMoreMatches,
   WorkspaceUnreadNotice,
   defaultNewTaskProject,
 } from '@/routes/global-tasks-states'
-import { TaskControlStrip, answeredOnce } from '@/routes/task-list-parts'
+import { TaskControlStrip } from '@/routes/task-list-parts'
+import { useWorkspaceTasksBootstrap } from '@/routes/workspace-tasks-bootstrap'
 import { filterWorkspaceActivity, isWorkingRun } from './working-filter'
 import {
   WorkspaceNewTaskAction,
@@ -64,7 +53,6 @@ import '@/routes/activity/activity-motion.css'
 import '@/routes/task-lists.css'
 
 const WORKSPACE = { kind: 'workspace' } as const
-const RUNS_INDEX_POLL_MS = 15_000
 
 function useRailIds(): string[] | undefined {
   const registry = useProjects().data?.projects
@@ -208,20 +196,6 @@ function useWorkspaceWorkingLists(
   }
 }
 
-function useWorkspaceWorkingUrl() {
-  const [searchParams, writeSearchParams] = useSearchParamsWriter()
-  const { filters, groupBy } = React.useMemo(() => urlStateFromSearchParams(searchParams), [searchParams])
-  const commit = (next: (current: GlobalTasksUrlState) => GlobalTasksUrlState) =>
-    writeSearchParams((current) => urlStateToSearchParams(next(urlStateFromSearchParams(current))))
-  const setFilters = (next: (current: GlobalTaskFilters) => GlobalTaskFilters) =>
-    commit((state) => ({ ...state, filters: next(state.filters) }))
-  const setGroupBy = (nextGroupBy: GroupBy) => commit((state) => ({ ...state, groupBy: nextGroupBy }))
-  const toggle = (facet: FacetId, value: string) =>
-    setFilters((current) => ({ ...current, [facet]: toggleFacetValue(current[facet] ?? [], value) }))
-  const clearFacet = (facet: FacetId) => setFilters((current) => ({ ...current, [facet]: [] }))
-  return { rawFilters: filters, groupBy, commit, setFilters, setGroupBy, toggle, clearFacet }
-}
-
 function deriveWorkspaceWorkingMeta({
   activityEnabled,
   activityData,
@@ -295,46 +269,47 @@ function deriveWorkspaceWorkingMeta({
  * Degrades quietly to a live Working tasks table when `capabilities.activity` is absent.
  */
 export function WorkspaceWorkingRoute() {
-  const desktop = useIsDesktop()
-  const hostPrefixed = isHostPrefixed()
   const availability = useActivityAvailability()
   const activityEnabled = availability === 'available'
   const activity = useActivityLive(WORKSPACE, activityEnabled)
-  const projects = useProjects()
-  const runners = useRunners()
-  const health = useHealth()
-  const metrics = usageMetricVisibility(health.data)
-  const index = useRunsIndex(true, RUNS_INDEX_POLL_MS)
-  const taskTableColumns = useTaskTableColumns()
-  const unifiedColumns = React.useMemo(() => unifiedTableColumns(), [])
-  const url = useWorkspaceWorkingUrl()
-  const localTaskFilters = useCockpitTaskFilters()
-  const localFiltersKnown = localTaskFilters !== undefined || answeredOnce(health)
-  const remote = useRemoteHostsData(hostPrefixed, url.rawFilters, 'active', localTaskFilters, localFiltersKnown)
-  const { filters, taskFilters, originsKnown } = remote
+  const {
+    desktop,
+    projects,
+    runners,
+    health,
+    metrics,
+    index,
+    taskTableColumns,
+    unifiedColumns,
+    groupBy,
+    remote,
+    filters,
+    taskFilters,
+    originsKnown,
+    commit,
+    setFilters,
+    setGroupBy,
+    toggle,
+    clearFacet,
+    narrowing,
+    filterDetailsOpen,
+    setFilterDetailsOpen,
+    queryDraft,
+    setQueryDraft,
+    registry,
+    indexRuns,
+  } = useWorkspaceTasksBootstrap()
   const railIds = useRailIds()
   const fallbackNow = useNow(30_000)
   const serverNow = useServerNow(activity.data?.generatedAt, activity.dataUpdatedAt)
   const now = activityEnabled ? serverNow : fallbackNow
 
-  const narrowing = panelFacetCount(filters)
-  const [filterDetailsOpen, setFilterDetailsOpen] = React.useState(narrowing > 0)
-  const [queryDraft, setQueryDraft] = useQueryDraft(filters.query, (query) =>
-    url.setFilters((current) => ({ ...current, query })),
-  )
   const clearAllFilters = () => {
     setQueryDraft('')
-    url.commit((state) => ({ ...state, filters: NO_FILTERS, groupBy: 'none' }))
+    commit((state) => ({ ...state, filters: NO_FILTERS, groupBy: 'none' }))
   }
 
-  const indexedStatuses = index.data?.referenceStatuses
-  React.useEffect(() => {
-    if (indexedStatuses) rememberReferenceStatuses(indexedStatuses)
-  }, [indexedStatuses])
-
-  const registry = React.useMemo(() => projects.data?.projects ?? [], [projects.data])
-  const indexRuns = React.useMemo(() => index.data?.runs ?? [], [index.data])
-  const lists = useWorkspaceWorkingLists(indexRuns, registry, remote, url.groupBy)
+  const lists = useWorkspaceWorkingLists(indexRuns, registry, remote, groupBy)
   const snapshot = activityEnabled ? activity.data?.projects : undefined
   const projection = useWorkspaceActivityProjection(
     snapshot,
@@ -363,12 +338,12 @@ export function WorkspaceWorkingRoute() {
     indexLoaded: index.data !== undefined,
     projection,
     lists,
-    groupBy: url.groupBy,
+    groupBy,
     filters,
     remoteEntries: remote.hostStatusEntries,
     paused,
   })
-  const toggleProjectGrouping = () => url.setGroupBy(url.groupBy === 'project' ? 'none' : 'project')
+  const toggleProjectGrouping = () => setGroupBy(groupBy === 'project' ? 'none' : 'project')
 
   return (
     <BoardPage
@@ -387,7 +362,7 @@ export function WorkspaceWorkingRoute() {
           <ActivityHeaderActions
             scope="all"
             projectId={null}
-            grouped={url.groupBy === 'project'}
+            grouped={groupBy === 'project'}
             onToggleGroup={toggleProjectGrouping}
             showLegend={activityEnabled}
           />
@@ -423,7 +398,7 @@ export function WorkspaceWorkingRoute() {
         originCounts={lists.originTotals}
         taskFilters={taskFilters}
         originsKnown={originsKnown}
-        onOriginChange={(next: TaskOrigin) => url.setFilters((current) => withOrigin(current, next))}
+        onOriginChange={(next: TaskOrigin) => setFilters((current) => withOrigin(current, next))}
         columns={meta.useTableForAll ? unifiedColumns : undefined}
         expandedColumns={meta.useTableForAll ? taskTableColumns.expandedColumns : undefined}
         columnsPending={taskTableColumns.isPending}
@@ -440,11 +415,11 @@ export function WorkspaceWorkingRoute() {
 
       <FilterBar
         filters={filters}
-        onToggle={url.toggle}
-        onClearFacet={url.clearFacet}
+        onToggle={toggle}
+        onClearFacet={clearFacet}
         onClearAll={clearAllFilters}
-        groupBy={url.groupBy}
-        onGroupByChange={url.setGroupBy}
+        groupBy={groupBy}
+        onGroupByChange={setGroupBy}
         projects={lists.allProjects}
         hosts={remote.hostFilterOptions}
         tasks={lists.allWorkingTasks}
@@ -486,7 +461,7 @@ export function WorkspaceWorkingRoute() {
           loaded={index.data !== undefined}
           visibleWorkingTasks={lists.visibleWorkingTasks}
           groupedTasks={lists.groupedTasks}
-          groupBy={url.groupBy}
+          groupBy={groupBy}
           desktop={desktop}
           expandedColumns={taskTableColumns.expandedColumns}
           now={now}
@@ -515,7 +490,7 @@ export function WorkspaceWorkingRoute() {
           viewFlow={projection.viewFlow}
           viewPanelsCount={projection.viewGroups.panels.length}
           viewIdle={projection.viewGroups.idle}
-          groupBy={url.groupBy}
+          groupBy={groupBy}
           projectOrder={projection.projectOrder}
           now={now}
           motion={motion}
