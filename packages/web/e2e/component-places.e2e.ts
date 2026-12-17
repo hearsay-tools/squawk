@@ -29,7 +29,7 @@ beforeAll(async () => {
   mkdirSync(data)
   initFixtureGitRepo(repo, 'Main')
   const env = fixtureServeEnv(data, { HSQ_REMOTE: '1' })
-  writeSettingsPlugin(Home.sandbox(env.CEZ_HOME!).plugins)
+  writeSettingsPlugin(Home.sandbox(env.HSQ_HOME!).plugins)
   const remoteRepo = join(env.HOME!, 'projects', 'sample')
   mkdirSync(remoteRepo, { recursive: true })
   initFixtureGitRepo(remoteRepo, 'Sample')
@@ -39,7 +39,7 @@ beforeAll(async () => {
   const port = Number(new URL(remoteOrigin).port)
   const identity = await getJson<{ installId: string; version: string }>(`${remoteOrigin}/api/v1/workspace/identity`)
   writeFileSync(config, JSON.stringify({ remotePort: port, remotePid: remote.pid, remoteInstallId: identity.installId,
-    remoteVersion: identity.version, remoteHome: env.CEZ_HOME, downFile: join(root, 'down') }))
+    remoteVersion: identity.version, remoteHome: env.HSQ_HOME, downFile: join(root, 'down') }))
   writeFakeSshBinary(bin, config)
   const local = fixtureServeEnv(repo)
   local.PATH = `${bin}:${local.PATH}`
