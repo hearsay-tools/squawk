@@ -493,6 +493,18 @@ function startWorkspace(values: Values): TaskWorkspaceKind | undefined {
   return oneOf<TaskWorkspaceKind>(values.workspace, 'workspace', taskWorkspaceKindSchema.options, 'owned');
 }
 
+const CONFLICTING_BOOLEAN_FLAGS = [
+  ['notify', 'no-notify'],
+  ['workers', 'no-workers'],
+  ['messaging', 'no-messaging'],
+] as const;
+
+function validateConflictingToggleFlags(values: Values): void {
+  for (const [on, off] of CONFLICTING_BOOLEAN_FLAGS) {
+    if (values[on] && values[off]) usageError(`--${on} and --${off} cannot be used together`);
+  }
+}
+
 function validateStartFlags(values: Values): void {
   const issue = skillFlagIssue({
     skill: values.skill as string | undefined,
@@ -515,9 +527,7 @@ function validateStartFlags(values: Values): void {
   if (values['task-file'] === '-' && values['context-file'] === '-') {
     usageError('start cannot read both --task-file and --context-file from stdin');
   }
-  if (values.notify && values['no-notify']) usageError('--notify and --no-notify cannot be used together');
-  if (values.workers && values['no-workers']) usageError('--workers and --no-workers cannot be used together');
-  if (values.messaging && values['no-messaging']) usageError('--messaging and --no-messaging cannot be used together');
+  validateConflictingToggleFlags(values);
   if (values.for !== undefined && !values.wait) usageError('--for needs --wait');
 }
 

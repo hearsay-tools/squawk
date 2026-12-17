@@ -649,6 +649,14 @@ export function useNewTaskSubmit(input: {
   const [starting, setStarting] = useState(false)
   const { draft, draftProjectId, engine, mounted } = input
   const { providers, providersReady, runner } = engine
+  const accessOptions = {
+    archiveWhenDone: draft.archiveWhenDone,
+    autoMergePr: draft.autoMergePr,
+    allowWorkers: draft.allowWorkers,
+    allowMessaging: draft.allowMessaging,
+    defaultAllowWorkers: input.taskAccess.defaultAllowWorkers,
+    defaultAllowMessaging: input.taskAccess.defaultAllowMessaging,
+  }
 
   const started = (created: Parameters<typeof startedRunPath>[0], submittedRevision: number) => {
     input.clearStarted(submittedRevision)
@@ -687,12 +695,7 @@ export function useNewTaskSubmit(input: {
         images,
         worktree: input.runMode.worktree,
         autonomous: input.runMode.autonomous,
-        archiveWhenDone: draft.archiveWhenDone,
-        autoMergePr: draft.autoMergePr,
-        allowWorkers: draft.allowWorkers,
-        allowMessaging: draft.allowMessaging,
-        defaultAllowWorkers: input.taskAccess.defaultAllowWorkers,
-        defaultAllowMessaging: input.taskAccess.defaultAllowMessaging,
+        ...accessOptions,
       }),
       input.notifyOn,
     ))
@@ -720,12 +723,7 @@ export function useNewTaskSubmit(input: {
           runnerExplicit: draft.runner !== null,
           defaultRunner: engine.defaultRunner,
           images: plan.images,
-          archiveWhenDone: draft.archiveWhenDone,
-          autoMergePr: draft.autoMergePr,
-          allowWorkers: draft.allowWorkers,
-          allowMessaging: draft.allowMessaging,
-          defaultAllowWorkers: input.taskAccess.defaultAllowWorkers,
-          defaultAllowMessaging: input.taskAccess.defaultAllowMessaging,
+          ...accessOptions,
         }),
         input.notifyOn,
       ))
