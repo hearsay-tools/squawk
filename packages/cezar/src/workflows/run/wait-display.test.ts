@@ -156,6 +156,54 @@ describe('projectWaitDisplay', () => {
     }]);
   });
 
+  it('includes target Squawk codes on supervised, peer, and request run links', () => {
+    const parentId = uuid(1);
+    const workerId = uuid(22);
+    const peerId = uuid(23);
+    const reqId = uuid(24);
+    const worker = makeRunRecord({
+      id: workerId, title: 'Review worker', squawkCode: '3867.1',
+      delegation: {
+        role: 'worker', parentRunId: parentId, supervisorRunId: parentId,
+        workspace: { kind: 'shared', ownerRunId: parentId, resourceId: 'ws', path: '/tmp/ws', hostRunId: parentId, baselineSha: 'a'.repeat(40) },
+        permissions: [],
+      },
+    });
+    const peer = makeRunRecord({ id: peerId, title: 'Peer task', squawkCode: '4812' });
+    const workerWait = makeWorkerWait({ id: uuid(55), mode: 'all', ids: [workerId], revisions: [{ taskId: workerId, revision: 0 }], deadline: minute(10) });
+    const peerWait = makePeerWait({ id: uuid(56), mode: 'all', ids: [peerId], revisions: [{ taskId: peerId, revision: 0 }], deadline: minute(12) });
+    const reqWait = makeRequestWait({ id: uuid(57), mode: 'all', requestIds: [reqId], deadline: minute(14) });
+    const parent = makeRunRecord({
+      id: parentId, status: RUN_STATUS.waiting, waits: [workerWait, peerWait, reqWait],
+      delegation: {
+        role: 'root', permissions: [], receipts: [],
+        conversation: {
+          messages: [{
+            id: reqId,
+            // oxlint-disable-next-line cez/test-enum-literal -- conversation message kind, not WaitKind
+            kind: 'request', relationship: 'family', senderRunId: parentId, recipientRunId: workerId,
+            text: 'Status?', requestHash: 'a'.repeat(64), state: 'accepted', createdAt: minute(1),
+          }],
+          outcomes: [],
+        },
+      },
+    });
+    const display = projectWaitDisplay(parent, makeStore([parent, worker, peer]));
+    expect(display?.open.map(row => row.link)).toEqual([
+      { kind: 'run', runId: workerId, inActivity: true, squawkCode: '3867.1' },
+      { kind: 'run', runId: peerId, squawkCode: '4812' },
+      { kind: 'run', runId: workerId, inActivity: true, squawkCode: '3867.1' },
+    ]);
+
+    const invalidPeer = makeRunRecord({ id: peerId, title: 'Peer task', squawkCode: 'bad' });
+    const tolerantDisplay = projectWaitDisplay(parent, makeStore([parent, worker, invalidPeer]));
+    expect(tolerantDisplay?.open.map(row => row.link)).toEqual([
+      { kind: 'run', runId: workerId, inActivity: true, squawkCode: '3867.1' },
+      { kind: 'run', runId: peerId },
+      { kind: 'run', runId: workerId, inActivity: true, squawkCode: '3867.1' },
+    ]);
+  });
+
   it('projects deadline-less completion waits without an at timestamp', () => {
     const worker = makeRunRecord({ id: uuid(21), title: 'Background worker' });
     const wait = makeWorkerWait({

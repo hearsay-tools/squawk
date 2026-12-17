@@ -2,6 +2,7 @@ import * as React from 'react'
 import { Link as RouterLink } from 'react-router'
 import type { ActivityRun } from '@open-mercato/cezar-api-client/contract/activity'
 
+import { CodedTitle } from '@/components/squawk-code'
 import { Button } from '@/components/ui/button'
 import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
@@ -31,9 +32,9 @@ const TITLE_LINK = 'hover:underline focus-visible:outline-2 focus-visible:outlin
 
 /** A task's title as the link to its page. The global view is outside every project, so it uses
  *  the plain router. */
-export function TaskTitleLink({ projectId, runId, title, global, className }: { projectId: string; runId: string; title: string; global: boolean; className?: string }) {
+export function TaskTitleLink({ projectId, runId, title, code, global, className }: { projectId: string; runId: string; title: string; code?: string | undefined; global: boolean; className?: string }) {
   const href = activityTaskHref(projectId, runId, global)
-  const text = <span className="max-md:line-clamp-2 max-md:break-words">{title}</span>
+  const text = <span className="max-md:line-clamp-2 max-md:break-words"><CodedTitle code={code} title={title} /></span>
   const cls = cn(TITLE_LINK, className)
   return global ? <RouterLink to={href} className={cls}>{text}</RouterLink> : <Link to={href} className={cls}>{text}</Link>
 }
@@ -150,7 +151,7 @@ export function BehindRows({ holderId, projectId, behind, requests, waits, index
               className="flex min-w-0 flex-wrap items-center gap-x-2 text-[12px] text-muted-foreground md:flex-nowrap"
             >
               <RunShape run={task} role="root" />
-              <TaskTitleLink projectId={projectId} runId={task.runId} title={task.title} global={global} className="min-w-0 font-medium text-foreground md:truncate" />
+              <TaskTitleLink projectId={projectId} runId={task.runId} title={task.title} code={task.squawkCode} global={global} className="min-w-0 font-medium text-foreground md:truncate" />
               {!placed ? <ActionBadge task={task} /> : null}
               {placed ? (
                 <span className="shrink-0">· {placed === 'work' ? 'shown under Agents at work' : 'shown elsewhere on this page'}</span>

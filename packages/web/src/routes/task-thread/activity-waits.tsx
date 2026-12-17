@@ -7,6 +7,7 @@ import type { ApiRun, WaitDisplayIcon, WaitDisplayLink, WaitDisplayRow } from '@
 import { formatApiError } from '@/api/client'
 import { useWaitRowAction } from '@/api/queries'
 import { Count } from '@/components/data-primitives'
+import { SquawkCode } from '@/components/squawk-code'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { toast } from '@/components/ui/toaster'
 import { Link } from '@/lib/project-router'
@@ -137,7 +138,12 @@ function WaitLabel({ runId, label, link }: { runId: string; label: string; link?
   if (!link) return <span className="font-medium text-foreground">{label}</span>
   if (link.kind === 'run') {
     const to = link.inActivity ? activityTaskPath(runId, link.runId) : `/tasks/${link.runId}`
-    return <Link to={to} className={cn('font-medium text-foreground', LINK_STYLE)}>{label}</Link>
+    return (
+      <>
+        {link.squawkCode ? <><SquawkCode code={link.squawkCode} />{' '}</> : null}
+        <Link to={to} className={cn('font-medium text-foreground', LINK_STYLE)}>{label}</Link>
+      </>
+    )
   }
   if (!link.label) {
     return isHttpUrl(link.url)

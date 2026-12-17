@@ -4,8 +4,10 @@ import type {
   TaskWaitEntry,
   TaskWaitRelation,
   Wait,
+  WaitDisplayLink,
   WaitDisplayRow,
 } from '@open-mercato/cezar-contract';
+import { SQUAWK_CODE_PATTERN } from '@open-mercato/cezar-contract/run-limits';
 import { messagingAllowed } from '@open-mercato/cezar-contract/task-options';
 import { hasTaskDeadline } from '@open-mercato/cezar-contract/waits';
 import { DelegationPolicyError, MessagingOffError } from '../../core/delegation-error.ts';
@@ -364,6 +366,23 @@ function buildTaskWaitRow(): BuiltInWaitKindRow<'task'> {
   };
 }
 
+export function runWaitDisplayLink(
+  target: Pick<import('../../runs/store.ts').RunRecord, 'id' | 'squawkCode' | 'delegation'>,
+  supervisorId: string,
+  supervised = true,
+): WaitDisplayLink {
+  const inActivity = supervised
+    && target.delegation?.role === 'worker'
+    && (target.delegation.supervisorRunId ?? target.delegation.parentRunId) === supervisorId;
+  const squawkCode = target.squawkCode && SQUAWK_CODE_PATTERN.test(target.squawkCode) ? target.squawkCode : undefined;
+  return {
+    kind: 'run',
+    runId: target.id,
+    ...(inActivity ? { inActivity: true } : {}),
+    ...(squawkCode ? { squawkCode } : {}),
+  };
+}
+
 function describeTaskWait(wait: TaskWaitEntry, context: WaitDisplayContext): WaitDisplayRow[] {
   if (context.settled) return [];
   const reported = new Set(wait.outcomes.map(outcome => outcome.taskId));
@@ -375,9 +394,6 @@ function describeTaskWait(wait: TaskWaitEntry, context: WaitDisplayContext): Wai
     const fallback = wait.relation === 'peer' ? `Task ${taskId.slice(0, 8)}` : `Worker ${taskId.slice(0, 8)}`;
     const resolvedTitle = target ? displayRunTitle(target).trim() : '';
     const label = clipDisplayText(resolvedTitle || fallback);
-    const inActivity = wait.relation === 'supervised'
-      && target?.delegation?.role === 'worker'
-      && (target.delegation.supervisorRunId ?? target.delegation.parentRunId) === context.run.id;
     return {
       id: `${wait.id}:${taskId}`,
       waitId: wait.id,
@@ -386,7 +402,7 @@ function describeTaskWait(wait: TaskWaitEntry, context: WaitDisplayContext): Wai
       kind: 'task',
       label,
       ...(detail ? { detail } : {}),
-      ...(target ? { link: { kind: 'run', runId: taskId, ...(inActivity ? { inActivity: true } : {}) } } : {}),
+      ...(target ? { link: runWaitDisplayLink(target, context.run.id, wait.relation === 'supervised') } : {}),
       ...(wait.deadline ? { at: wait.deadline } : {}),
     };
   });

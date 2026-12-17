@@ -1,5 +1,6 @@
 import type { ActivityRequest, ConversationMessage } from '@hearsay-tools/squawk/plugin/contract';
 import { ACTIVITY_CLOSED_WINDOW_MS, ACTIVITY_TEXT_MAX } from '@hearsay-tools/squawk/plugin/contract/activity';
+import { SQUAWK_CODE_PATTERN } from '@hearsay-tools/squawk/plugin/contract/run-limits';
 import type {
   ActivityRequestOptions,
   ActivityRequestRead,
@@ -14,9 +15,16 @@ import { reconcileConversationState } from './conversations.ts';
 const familyRoot = (run: RunRecord): string => run.delegation?.role === 'worker' ? run.delegation.parentRunId : run.id;
 const displayTitle = (run: RunRecord | undefined): string | undefined => run && (run.titleSummary ?? run.title);
 
+const validCode = (run: RunRecord | undefined): string | undefined =>
+  run?.squawkCode && SQUAWK_CODE_PATTERN.test(run.squawkCode) ? run.squawkCode : undefined;
+
 function openRequest(store: ActivityRequestStore, message: ConversationMessage): ActivityRequest {
-  const senderTitle = displayTitle(store.getRun(message.senderRunId));
-  const recipientTitle = displayTitle(store.getRun(message.recipientRunId));
+  const sender = store.getRun(message.senderRunId);
+  const recipient = store.getRun(message.recipientRunId);
+  const senderTitle = displayTitle(sender);
+  const recipientTitle = displayTitle(recipient);
+  const senderSquawkCode = validCode(sender);
+  const recipientSquawkCode = validCode(recipient);
   return {
     requestId: message.id,
     relationship: message.relationship ?? 'family',
@@ -25,6 +33,8 @@ function openRequest(store: ActivityRequestStore, message: ConversationMessage):
     text: clampText(message.text, ACTIVITY_TEXT_MAX),
     ...(senderTitle === undefined ? {} : { senderTitle }),
     ...(recipientTitle === undefined ? {} : { recipientTitle }),
+    ...(senderSquawkCode === undefined ? {} : { senderSquawkCode }),
+    ...(recipientSquawkCode === undefined ? {} : { recipientSquawkCode }),
     createdAt: message.createdAt,
     ...(message.deadline === undefined ? {} : { deadline: message.deadline }),
   };

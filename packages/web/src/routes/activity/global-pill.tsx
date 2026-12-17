@@ -1,6 +1,7 @@
 import type { ActivityRequest, ActivityRun } from '@open-mercato/cezar-api-client/contract/activity'
 import { Link } from 'react-router'
 
+import { CodedTitle } from '@/components/squawk-code'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -79,7 +80,7 @@ export function ActivityPill({ projectId, task, requests, waits = NO_WAITS, inde
             to={projectTaskPath(projectId, task.runId)}
             className="after:absolute after:inset-0 after:rounded-[10px] after:content-[''] focus-visible:outline-2 focus-visible:outline-ring"
           >
-            {task.title}
+            <CodedTitle code={task.squawkCode} title={task.title} />
           </Link>
         </h3>
         <Heartbeat rate={task.rate} className="h-3 w-10" />

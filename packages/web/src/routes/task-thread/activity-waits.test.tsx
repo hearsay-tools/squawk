@@ -110,6 +110,22 @@ describe('ActivityWaits', () => {
     expect(toggle()).toBeNull()
   })
 
+  it('shows Squawk codes before run-linked wait labels while keeping link text clean', () => {
+    renderWaits(run({
+      open: [
+        workerRow(61, uuid(901), { link: { kind: 'run', runId: uuid(901), inActivity: true, squawkCode: '3867.1' } }),
+        peerRow(62, uuid(902), { link: { kind: 'run', runId: uuid(902), squawkCode: '5014' } }),
+      ],
+      settled: [],
+    }))
+    const [open] = groups()
+    const [workerLine, peerLine] = lines(open!)
+    expect(workerLine!.querySelector('[data-slot="squawk-code"]')?.textContent).toBe('3867.1')
+    expect(workerLine!.querySelector('a')?.textContent).toBe('Fix review for #5382')
+    expect(peerLine!.querySelector('[data-slot="squawk-code"]')?.textContent).toBe('5014')
+    expect(peerLine!.querySelector('a')?.textContent).toBe('5014: emptying layer-import baseline')
+  })
+
   it('never substitutes Deadline for any projected wait label', () => {
     renderWaits(run({ open: [workerRow(61), workerRow(62, uuid(903), { label: 'Independent review for #5382' })], settled: [] }))
     const open = groups()[0]!

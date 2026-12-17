@@ -157,11 +157,19 @@ describe('the request case table', () => {
     expect(closedOf([sender, recipient])).toEqual([]);
   });
 
-  it('either side leaves the active set while open: the request stays, with both titles', () => {
+  it('either side leaves the active set while open: the request stays, with both titles and Squawk codes', () => {
     const { sender, recipient } = peers(RUN_STATUS.review);
+    sender.squawkCode = '4812';
+    recipient.squawkCode = '7605';
     const request = addRequest(sender, sender, recipient, { relationship: 'peer' });
     const [open] = readRequests([sender, recipient], { active: [recipient.id] }).requests;
-    expect(open).toMatchObject({ requestId: request.id, senderTitle: 'Sender', recipientTitle: 'Recipient' });
+    expect(open).toMatchObject({
+      requestId: request.id,
+      senderTitle: 'Sender',
+      recipientTitle: 'Recipient',
+      senderSquawkCode: '4812',
+      recipientSquawkCode: '7605',
+    });
   });
 
   it.each(['continuation-required', 'destroyed'] as const)('a send not delivered (%s) never opened', (state) => {

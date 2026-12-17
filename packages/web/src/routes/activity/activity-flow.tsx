@@ -2,6 +2,7 @@ import * as React from 'react'
 import { Link2Icon } from 'lucide-react'
 import type { ActivityRequest, ActivityRun, ActivityWorker } from '@open-mercato/cezar-api-client/contract/activity'
 
+import { CodedTitle } from '@/components/squawk-code'
 import { Button } from '@/components/ui/button'
 import { watchingPrLabel } from '@/lib/pr-watch-display'
 import { cn } from '@/lib/utils'
@@ -128,7 +129,7 @@ function AgentTile({ run, role, line, since, texts, flow, extra, as: Tag, attrs,
       {flash}
       <RunShape run={run} role={role} />
       <Title className="min-w-0 text-[13px] font-semibold text-foreground md:truncate">
-        <TaskTitleLink projectId={flow.projectId} runId={run.runId} title={run.title} global={flow.global} />
+        <TaskTitleLink projectId={flow.projectId} runId={run.runId} title={run.title} code={run.squawkCode} global={flow.global} />
       </Title>
       <span className="flex items-center gap-2.5">
         {extra}
@@ -230,7 +231,7 @@ function AwaitedLink({ task, flow }: { task: ActivityRun; flow: FlowContext }) {
       className={cn(LINK_BASE, 'min-h-[30px] self-start border border-dashed border-control-border px-2.5', flow.highlighted === task.runId && MARKED)}
     >
       <RunShape run={task} role="root" />
-      <b className="min-w-0 truncate font-semibold text-foreground">{task.title}</b>
+      <b className="min-w-0 truncate font-semibold text-foreground"><CodedTitle code={task.squawkCode} title={task.title} /></b>
       <span className="shrink-0 max-md:hidden">· {agents} {agents === 1 ? 'agent' : 'agents'} working</span>
       <Link2Icon aria-hidden="true" className="size-3.5 shrink-0" />
       <span className="shrink-0">{linkWords(flow, task.runId)}</span>
@@ -249,7 +250,7 @@ function WaiterLink({ task, flow }: { task: ActivityRun; flow: FlowContext }) {
       className={cn(LINK_BASE, 'min-h-[30px] gap-2.5', flow.highlighted === task.runId && MARKED)}
     >
       <span className="relative z-[1] inline-flex h-[18px] items-center bg-card"><RunShape run={task} role="root" /></span>
-      <span className="min-w-0 truncate font-medium">{task.title}</span>
+      <span className="min-w-0 truncate font-medium"><CodedTitle code={task.squawkCode} title={task.title} /></span>
       <Link2Icon aria-hidden="true" className="size-3.5 shrink-0" />
       <span className="shrink-0">also waits for this · {linkWords(flow, task.runId)}</span>
     </button>
@@ -296,7 +297,7 @@ function StopRow({ task, flow }: { task: ActivityRun; flow: FlowContext }) {
       <span className="relative z-[1] inline-flex h-[18px] items-center bg-card"><RunShape run={task} role="root" /></span>
       <span className="flex min-w-0 items-center gap-2">
         <h3 className="flex min-w-0 text-[13px] font-semibold text-foreground">
-          <TaskTitleLink projectId={flow.projectId} runId={task.runId} title={task.title} global={flow.global} className="min-w-0 md:truncate" />
+          <TaskTitleLink projectId={flow.projectId} runId={task.runId} title={task.title} code={task.squawkCode} global={flow.global} className="min-w-0 md:truncate" />
         </h3>
         <ActionBadge task={task} />
         {badge ? <ProjectBadge name={badge} /> : null}

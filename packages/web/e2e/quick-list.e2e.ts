@@ -254,7 +254,8 @@ describe('task quick-list', () => {
   it('keeps selected and hovered sidebar task metadata AA-readable', () => {
     const selectedRow = '[data-slot="task-row"][data-run-id="fix-done"]'
     const hoveredRow = '[data-slot="task-row"][data-run-id="fix-failed"]'
-    const age = (row: string) => `${row} span.tabular-nums`
+    const age = (row: string) => `${row} [data-slot="task-row-age"]`
+    const code = (row: string) => `${row} [data-slot="squawk-code"]`
 
     withHoverBrowser(() => {
       browser.setViewport(1440, 900)
@@ -266,6 +267,11 @@ describe('task quick-list', () => {
         expect(
           selected.ratio,
           `${variant.id} selected: ${selected.foreground} on ${selected.background}`,
+        ).toBeGreaterThanOrEqual(4.5)
+        const selectedCode = browser.evaluate(contrastSampleExpression(code(selectedRow))) as ContrastSample
+        expect(
+          selectedCode.ratio,
+          `${variant.id} selected code: ${selectedCode.foreground} on ${selectedCode.background}`,
         ).toBeGreaterThanOrEqual(4.5)
 
         browser.moveTo(0, 0)
@@ -331,16 +337,31 @@ describe('task quick-list', () => {
       scoped('/tasks/fix-done')
     )
 
-    // This spec's headless Chrome reports `hover: none`, which is the touch path (#617 01b): the
-    // sidebar reference is plain text there, and the whole row is the tap target. The pointer
-    // path (a real link with the status panel) is pinned in selection-states, which forces a
-    // hover-capable pointer, and in the unit suite.
-    const chip = browser.waitForValue(`(() => {
-      const el = document.querySelector('[data-run-id="fix-review-pr"] [data-slot="pr-chip"]')
-      if (!el) return null
-      return { noHover: matchMedia('(hover: none)').matches, href: el.getAttribute('href'), focusable: el.tabIndex >= 0, inert: el.dataset.inert ?? null, text: el.textContent }
-    })()`) as { noHover: boolean; href: string | null; focusable: boolean; inert: string | null; text: string }
-    expect(chip).toEqual({ noHover: true, href: null, focusable: false, inert: 'true', text: '#396' })
+    // This spec's headless Chrome reports `hover: none`, where the 44px touch pin slot leaves
+    // ~145px on line 2: with the Squawk code chip and `Needs review`, `#396` folds cleanly into the
+    // protected `+1` button instead of clipping, while rows without a state word keep inert inline
+    // references (`touch-targets.e2e.ts`). On a hover-capable pointer (`metaW = 199px`), `#396`
+    // renders inline as a direct link to the PR.
+    const touchRow = '[data-slot="task-row"][data-run-id="fix-review-pr"]'
+    settleVisual(browser, touchRow)
+    const overflow = browser.waitForValue(`(() => {
+      const btn = document.querySelector('${touchRow} [data-slot="reference-overflow"]')
+      if (!btn) return null
+      return { noHover: matchMedia('(hover: none)').matches, text: btn.textContent, inlineChips: document.querySelectorAll('${touchRow} [data-slot="pr-chip"]').length }
+    })()`) as { noHover: boolean; text: string | null; inlineChips: number }
+    expect(overflow).toEqual({ noHover: true, text: '+1', inlineChips: 0 })
+
+    withHoverBrowser(() => {
+      browser.setViewport(1440, 900)
+      browser.goto(`${baseUrl}${scoped('/')}`)
+      settleVisual(browser, touchRow)
+      const chip = browser.waitForValue(`(() => {
+        const el = document.querySelector('${touchRow} [data-slot="pr-chip"]')
+        if (!el) return null
+        return { href: el.getAttribute('href'), focusable: el.tabIndex >= 0, inert: el.dataset.inert ?? null, text: el.textContent }
+      })()`) as { href: string | null; focusable: boolean; inert: string | null; text: string }
+      expect(chip).toEqual({ href: 'https://github.com/open-mercato/cezar/pull/396', focusable: true, inert: null, text: '#396' })
+    })
 
     // Only the run that has one.
     expect(browser.count('[data-run-id="fix-done"] [data-slot="pr-chip"]')).toBe(0)
