@@ -2,7 +2,7 @@ import { statSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 import { cockpitScreenSchema, type CockpitScreen, type CockpitScreenSubRoute } from '@open-mercato/cezar-contract/cockpit-items';
-import { createKeyedRegistry, runPluginSeamAsync } from './registry.ts';
+import { createKeyedRegistry, runPluginSeamAsync, withPluginTimeout } from './registry.ts';
 import type { ServerProjectHandle } from './server-hook-registry.ts';
 
 export const COCKPIT_SCREEN_ENTITY_TIMEOUT_MS = 5_000;
@@ -53,17 +53,6 @@ function freezeScreen(parsed: z.output<typeof definition>): RegisteredScreen {
     ...parsed,
     ...(parsed.subRoutes ? { subRoutes: Object.freeze(parsed.subRoutes.map(sub => Object.freeze({ ...sub }))) } : {}),
     ...(parsed.workspaceEvents ? { workspaceEvents: Object.freeze([...parsed.workspaceEvents]) } : {}),
-  });
-}
-
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`timed out after ${timeoutMs}ms`)), timeoutMs);
-    timer.unref?.();
-    promise.then(
-      value => { clearTimeout(timer); resolve(value); },
-      error => { clearTimeout(timer); reject(error); },
-    );
   });
 }
 
@@ -149,7 +138,7 @@ export async function checkCockpitScreenEntity(
     'Cockpit screen entity',
     screen.id,
     async () => {
-      const result = await withTimeout(
+      const result = await withPluginTimeout(
         Promise.resolve().then(() => screen.entityExists!(project, frozenParams, env)),
         timeoutMs,
       );

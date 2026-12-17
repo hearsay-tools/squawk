@@ -148,3 +148,15 @@ export async function runPluginSeamAsync<T>(
     return fallback;
   }
 }
+
+/** Reject `promise` after `timeoutMs` with an unref'd timer so bounded plugin seams never stall requests. */
+export function withPluginTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`timed out after ${timeoutMs}ms`)), timeoutMs);
+    timer.unref?.();
+    promise.then(
+      value => { clearTimeout(timer); resolve(value); },
+      error => { clearTimeout(timer); reject(error); },
+    );
+  });
+}
