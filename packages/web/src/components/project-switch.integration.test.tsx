@@ -138,10 +138,10 @@ describe('rail + controller', () => {
     mount('/p/other/activity', { activity: false })
     fireEvent.click(screen.getByRole('button', { name: 'go git' }))
 
-    expect(href('other')).toBe('/p/other/')
-    expect(href('third')).toBe('/p/third/')
+    expect(href('other')).toBe('/p/other/needs-you')
+    expect(href('third')).toBe('/p/third/needs-you')
     fireEvent.click(screen.getByRole('button', { name: 'palette third' }))
-    await waitFor(() => expect(screen.getByTestId('at').textContent).toBe('/p/third/'))
+    await waitFor(() => expect(screen.getByTestId('at').textContent).toBe('/p/third/needs-you'))
   })
 
   it('links an inactive project to its remembered page, fresh after A-B-A', () => {
@@ -158,7 +158,7 @@ describe('rail + controller', () => {
         JSON.stringify({ other: { projectId: 'other', pathname: bad } }),
       )
       expect(() => mount('/p/boot/skills')).not.toThrow()
-      expect(href('other')).toBe('/p/other/')
+      expect(href('other')).toBe('/p/other/needs-you')
       expect(href('boot')).toBe('/p/boot/skills')
     },
   )
@@ -215,12 +215,12 @@ describe('switch intent', () => {
     try {
       fireEvent.click(screen.getByRole('button', { name: 'palette other' }))
       await act(() => vi.advanceTimersByTimeAsync(2_500))
-      expect(at()).toBe('/p/other/')
+      expect(at()).toBe('/p/other/needs-you')
       await act(async () => {
         cache.setQueryData(queryKeys.health, { navigation: bundledNavigation(), cockpitScreens: [reportsScreen, automationsScreen] })
         await vi.advanceTimersByTimeAsync(1)
       })
-      expect(at()).toBe('/p/other/')
+      expect(at()).toBe('/p/other/needs-you')
     } finally {
       vi.useRealTimers()
     }
@@ -233,7 +233,7 @@ describe('switch intent', () => {
     const cache = mount('/p/boot/skills')
     fireEvent.click(screen.getByRole('button', { name: 'palette other' }))
     act(() => { cache.setQueryData(queryKeys.health, { navigation: [] }) })
-    await waitFor(() => expect(at()).toBe('/p/other/'))
+    await waitFor(() => expect(at()).toBe('/p/other/needs-you'))
   })
 
   it('does not resume a pending plugin switch after explicit navigation', async () => {
@@ -257,7 +257,7 @@ describe('switch intent', () => {
     expect(at()).toBe('/p/boot/skills')
     vi.mocked(client.getRun).mockClear()
     pending.get('b')?.reject(new client.ApiError(404, 'gone'))
-    await waitFor(() => expect(at()).toBe('/p/other/'))
+    await waitFor(() => expect(at()).toBe('/p/other/needs-you'))
   })
 
   it('the newest click wins across controls whatever order the answers arrive in', async () => {

@@ -23,7 +23,7 @@ function workspaceLinks(): (string | null)[] {
 it('hides the project group on a global settings page and links the workspace pages (hearsay-tools/squawk#5163)', () => {
   expect(scopesAt('/settings/global/appearance', 'shop')).toEqual(['global'])
   expect(document.body.textContent).not.toContain('This project')
-  expect(workspaceLinks()).toEqual(['/tasks', '/needs-you', '/activity', '/tools'])
+  expect(workspaceLinks()).toEqual(['/needs-you', '/working', '/finished', '/tools'])
 })
 
 it('keeps "This project" first on a project settings page, with no workspace group', () => {
@@ -33,10 +33,10 @@ it('keeps "This project" first on a project settings page, with no workspace gro
 
 it('shows only the global group without a project', () => {
   expect(scopesAt('/settings/global/appearance', null)).toEqual(['global'])
-  expect(workspaceLinks()).toEqual(['/tasks', '/needs-you', '/activity', '/tools'])
+  expect(workspaceLinks()).toEqual(['/needs-you', '/working', '/finished', '/tools'])
 })
 
-it('drops All activity once health says the Activity feature is absent (hearsay-tools/squawk#5313)', () => {
+it('keeps core Needs you, Working, and Finished links when plugin navigation is empty (hearsay-tools/squawk#5453)', () => {
   expect(scopesAt('/settings/global/appearance', null, [])).toEqual(['global'])
-  expect(workspaceLinks()).toEqual(['/tasks', '/needs-you', '/tools'])
+  expect(workspaceLinks()).toEqual(['/needs-you', '/working', '/finished', '/tools'])
 })

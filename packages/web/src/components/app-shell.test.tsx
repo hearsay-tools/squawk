@@ -59,7 +59,7 @@ describe('AppShell', () => {
   it('lists every available view as a labeled row and marks the current one, with no More menu (hearsay-tools/squawk#5162)', () => {
     renderShell('/automations', { navigation: bundledNavigation() })
     expect(allNavLinks(nav()).map(a => a.textContent)).toEqual([
-      'Tasks', 'Needs you', 'Activity', 'Git', 'GitHub', 'Automations', 'Skills', 'Workflows', 'Reports', 'Settings',
+      'Needs you', 'Working', 'Finished', 'Git', 'GitHub', 'Automations', 'Skills', 'Workflows', 'Reports', 'Settings',
     ])
     expect(within(nav()).getByRole('link', { name: 'Automations' }).getAttribute('aria-current')).toBe('page')
     expect(within(nav()).queryByRole('button')).toBeNull()
@@ -82,7 +82,7 @@ describe('AppShell', () => {
   })
 
 
-  it.each(['/tasks', '/activity', '/tools', '/settings/global/appearance'])(
+  it.each(['/needs-you', '/working', '/finished', '/tools', '/settings/global/appearance'])(
     'shows no single-project shortcuts strip on the global route %s (hearsay-tools/squawk#4947)',
     (entry) => {
       renderShell(entry, { repo: { name: 'acme', branch: 'main' }, needsYou: 2 })
@@ -102,7 +102,7 @@ describe('AppShell', () => {
   it.each([false, true])('lists Reports after Workflows with automations=%s', automationsAvailable => {
     renderShell('/reports', { navigation: bundledNavigation({ automations: automationsAvailable }) })
     expect(allNavLinks(nav()).map(a => a.getAttribute('aria-label'))).toEqual([
-      'Tasks', 'Needs you', 'Activity', 'Git', 'GitHub', ...(automationsAvailable ? ['Automations'] : []), 'Skills', 'Workflows', 'Reports', 'Settings',
+      'Needs you', 'Working', 'Finished', 'Git', 'GitHub', ...(automationsAvailable ? ['Automations'] : []), 'Skills', 'Workflows', 'Reports', 'Settings',
     ])
     expect(within(nav()).getByRole('link', { name: 'Reports' }).getAttribute('aria-current')).toBe('page')
   })
@@ -114,21 +114,21 @@ describe('AppShell', () => {
     expect(document.querySelector('[data-slot="mobile-route-title"]')).toBeNull()
   })
 
-  it('drops the Activity view and clears its active state when activityAvailable is false (hearsay-tools/squawk#5313)', () => {
-    renderShell('/p/acme/activity', { navigation: bundledNavigation({ activity: false }) })
+  it('keeps Working and Finished core views when plugin navigation is empty (hearsay-tools/squawk#5453)', () => {
+    renderShell('/p/acme/working', { navigation: [] })
+    expect(within(nav()).getByRole('link', { name: 'Working' }).getAttribute('aria-current')).toBe('page')
+    expect(within(nav()).getByRole('link', { name: 'Finished' })).toBeTruthy()
     expect(within(nav()).queryByRole('link', { name: 'Activity' })).toBeNull()
-    expect(nav().querySelector('[aria-current="page"]')).toBeNull()
-    // The active item is cleared, not only hidden: no phone title names the absent view.
-    expect(document.querySelector('[data-slot="mobile-route-title"]')).toBeNull()
   })
 
-  it('names a direct /activity mount Not found, not Activity, when activityAvailable is false (hearsay-tools/squawk#5313)', () => {
-    renderShell('/activity', { navigation: bundledNavigation({ activity: false }) })
+  it('keeps workspace Working and Finished rows when plugin navigation is empty (hearsay-tools/squawk#5453)', () => {
+    renderShell('/working', { navigation: [] })
     const scope = document.querySelector('[data-slot="mobile-workspace-scope"]') as HTMLElement
-    expect(scope.querySelector('[data-slot="mobile-route-title"]')?.textContent).toBe('Not found')
-    // The route still sits in the workspace: the sidebar lists the workspace pages, without All activity.
+    expect(scope.querySelector('[data-slot="mobile-route-title"]')?.textContent).toBe('Working')
     const workspace = sidebar().querySelector('[data-slot="sidebar-workspace-nav"]') as HTMLElement
-    expect(within(workspace).getByRole('link', { name: 'All tasks' })).toBeTruthy()
+    expect(within(workspace).getByRole('link', { name: 'Needs you' })).toBeTruthy()
+    expect(within(workspace).getByRole('link', { name: 'Working' })).toBeTruthy()
+    expect(within(workspace).getByRole('link', { name: 'Finished' })).toBeTruthy()
     expect(within(workspace).queryByRole('link', { name: 'All activity' })).toBeNull()
   })
 
@@ -308,8 +308,8 @@ describe('AppShell', () => {
   it('renders every view as a named router link', () => {
     renderShell('/', { navigation: bundledNavigation({ automations: false }) })
     const links = allNavLinks(nav())
-    expect(links.map(a => a.getAttribute('aria-label'))).toEqual(['Tasks', 'Needs you', 'Activity', 'Git', 'GitHub', 'Skills', 'Workflows', 'Reports', 'Settings'])
-    expect(links.map(a => a.getAttribute('href'))).toEqual(['/', '/needs-you', '/activity', '/git', '/github', '/skills', '/workflows', '/reports', '/settings'])
+    expect(links.map(a => a.getAttribute('aria-label'))).toEqual(['Needs you', 'Working', 'Finished', 'Git', 'GitHub', 'Skills', 'Workflows', 'Reports', 'Settings'])
+    expect(links.map(a => a.getAttribute('href'))).toEqual(['/needs-you', '/working', '/finished', '/git', '/github', '/skills', '/workflows', '/reports', '/settings'])
   })
 
   // R6 Step 1.1: no forge, no GitHub tab — the nav item disappears entirely (spec's
@@ -318,7 +318,7 @@ describe('AppShell', () => {
     renderShell('/', { forgeAvailable: false, navigation: bundledNavigation({ automations: false }) })
     const hrefs = allNavLinks(nav()).map((a) => a.getAttribute('href'))
     expect(hrefs).not.toContain('/github')
-    expect(hrefs).toEqual(['/', '/needs-you', '/activity', '/git', '/skills', '/workflows', '/reports', '/settings'])
+    expect(hrefs).toEqual(['/needs-you', '/working', '/finished', '/git', '/skills', '/workflows', '/reports', '/settings'])
   })
 
   it('shows the Automations row once the capability is on', () => {
@@ -328,11 +328,10 @@ describe('AppShell', () => {
 
   describe('active nav state follows the current route', () => {
     const cases: Array<[entry: string, active: string]> = [
-      ['/', 'Tasks'],
-      ['/p/acme/activity', 'Activity'],
+      ['/p/acme/needs-you', 'Needs you'],
+      ['/p/acme/working', 'Working'],
+      ['/p/acme/finished', 'Finished'],
       ['/skills', 'Skills'],
-      // Tasks stays lit while a task thread is open (spec's "Task list & table").
-      ['/tasks/abc123', 'Tasks'],
     ]
 
     for (const [entry, active] of cases) {
@@ -931,7 +930,7 @@ it('opens project navigation from the mobile project control and restores its fo
   await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/tools'))
 })
 
-it.each(['/tasks', '/activity', '/tools', '/settings/global/projects'])(
+it.each(['/needs-you', '/working', '/finished', '/tools', '/settings/global/projects'])(
   'opens the mobile navigation drawer from both triggers on global route %s and restores focus',
   async (entry) => {
     renderShell(entry, {

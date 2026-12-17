@@ -41,17 +41,17 @@ function openDrawer(route: string) {
 }
 
 describe('mobile sidebar tasks (#811)', () => {
-  it.each(['/tasks', '/p/boot/'])('scopes All to the displayed project and closes even at its current destination: %s', async (route) => {
+  it.each(['/finished', '/p/boot/needs-you'])('scopes All to the displayed project and closes even at its current destination: %s', async (route) => {
     const drawer = openDrawer(route)
     const all = within(drawer).getByRole('link', { name: 'All' })
-    expect(all.getAttribute('href')).toBe('/p/boot/')
+    expect(all.getAttribute('href')).toBe('/p/boot/needs-you')
     fireEvent.click(all)
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(screen.getByTestId('location').textContent).toBe('/p/boot/')
+    expect(screen.getByTestId('location').textContent).toBe('/p/boot/needs-you')
   })
 
   it.each(['Archive all', 'swipe'])('releases the modal focus trap so %s Undo is exposed and keyboard reachable', async (action) => {
-    const drawer = openDrawer('/tasks')
+    const drawer = openDrawer('/finished')
     if (action === 'Archive all') {
       fireEvent.click(within(drawer).getByRole('button', { name: 'Archive all' }))
     } else {

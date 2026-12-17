@@ -373,7 +373,7 @@ export function WorkspaceWorkingRoute() {
   )
 
   if (availability === 'unknown' && !(health.isError && !health.isFetching)) {
-    return <ActivityLoading />
+    return <ActivityLoading route="global-working" />
   }
 
   const meta = deriveWorkspaceWorkingMeta({

@@ -71,9 +71,9 @@ describe('desktop breadcrumb', () => {
     for (const part of ['demo', 'Skills', 'main']) expect(breadcrumb).toContain(part)
   })
 
-  it.each(['/tasks', '/activity', '/tools', '/settings/global/projects'])('names no project and no branch from the repo on the global route %s', (entry) => {
-    renderShell(entry, { navigation: bundledNavigation(), repo: { name: 'demo', branch: 'main' }, breadcrumb: { project: 'Workspace', page: 'All tasks' } })
-    expect(slot('desktop-breadcrumb')?.textContent).toBe('Workspace/All tasks')
+  it.each(['/needs-you', '/working', '/finished', '/tools', '/settings/global/projects'])('names no project and no branch from the repo on the global route %s', (entry) => {
+    renderShell(entry, { navigation: bundledNavigation(), repo: { name: 'demo', branch: 'main' }, breadcrumb: { project: 'Workspace', page: 'Working' } })
+    expect(slot('desktop-breadcrumb')?.textContent).toBe('Workspace/Working')
   })
 
   it.each(['/p/demo/', '/p/demo/new'])('has one height and gutter on %s', (entry) => {
@@ -86,7 +86,7 @@ describe('desktop breadcrumb', () => {
     renderShell('/skills')
     expect(slot('desktop-breadcrumb')?.textContent).toBe('Skills')
     cleanup()
-    renderShell('/tools')
+    renderShell('/new')
     expect(slot('desktop-breadcrumb')?.textContent).toBe(`Squawk`)
   })
 })
@@ -111,8 +111,9 @@ describe('mobile top bar title', () => {
   })
 
   it.each([
-    ['/tasks', 'All tasks'],
-    ['/activity', 'All activity'],
+    ['/needs-you', 'Needs you'],
+    ['/working', 'Working'],
+    ['/finished', 'Finished'],
     ['/tools', 'Tools'],
     ['/settings/global/projects', 'Settings'],
   ])('shows workspace scope instead of repo and branch on global route %s', (entry, expectedTitle) => {

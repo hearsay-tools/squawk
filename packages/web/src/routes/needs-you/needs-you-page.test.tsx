@@ -11,7 +11,6 @@ import { RADAR_SLOTS } from './clear-skies-radar'
 import { NeedsYouPage, ProjectNeedsYouRoute, WorkspaceNeedsYouRoute } from './page'
 
 const quickActionCalls = vi.hoisted(() => vi.fn())
-vi.mock('@/lib/capabilities', () => ({ useActivityAvailability: () => 'available' }))
 vi.mock('./session', () => ({ PeekSession: () => null, PermissionDecisionRow: () => null }))
 vi.mock('./state-decision', () => ({ StateDecision: ({ projectId, onResolved }: { projectId: string; onResolved: () => void }) => (
   <button onClick={onResolved}>Resolve {projectId}</button>
@@ -67,12 +66,21 @@ it('shows missing project names instead of a false empty state', () => {
   expect(screen.queryByText('Clear skies')).toBeNull()
 })
 
-it('links the complete empty workspace to workspace Activity', () => {
+it('links the complete empty workspace and project Needs you pages to Working in the same scope (hearsay-tools/squawk#5453)', () => {
   render(<MemoryRouter initialEntries={['/needs-you']}>
     <NeedsYouPage projects={[]} workspace refresh={() => undefined} />
   </MemoryRouter>)
   expect(screen.getByText('Clear skies')).toBeTruthy()
-  expect(screen.getByRole('link', { name: "See what's in flight" }).getAttribute('href')).toBe('/activity')
+  expect(screen.getByRole('link', { name: "See what's in flight" }).getAttribute('href')).toBe('/working')
+  cleanup()
+  render(
+    <MemoryRouter initialEntries={['/p/one/needs-you']}>
+      <Routes>
+        <Route path="/p/:projectId/needs-you" element={<NeedsYouPage projects={[]} refresh={() => undefined} />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+  expect(screen.getByRole('link', { name: "See what's in flight" }).getAttribute('href')).toBe('/p/one/working')
 })
 
 const queries = vi.hoisted(() => ({
@@ -255,7 +263,7 @@ describe('Clear skies radar', () => {
 
     expect(screen.getByText('Clear skies')).toBeTruthy()
     expect(screen.getByText('2 agents are working. You get a notification when one needs you.')).toBeTruthy()
-    expect(screen.getByRole('link', { name: "See what's in flight" }).getAttribute('href')).toBe('/p/one/activity')
+    expect(screen.getByRole('link', { name: "See what's in flight" }).getAttribute('href')).toBe('/p/one/working')
 
     const dial = document.querySelector('[data-slot="clear-skies-radar-dial"]')
     expect(dial?.getAttribute('aria-hidden')).toBe('true')

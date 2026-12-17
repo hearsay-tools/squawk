@@ -1,0 +1,185 @@
+// @vitest-environment node
+// real-clock: fixed timestamps, no assertions about wall-clock age.
+import { describe, expect, it } from 'vitest'
+import { cardOpenPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import type { ProjectListEntry, RunRecord, RunSummary } from '@open-mercato/cezar-api-client'
+import { NO_FILTERS, toGlobalTasks } from '@/lib/global-tasks'
+import { summaryOf, openHumanWait } from '@/test/run-summary-fixture'
+import { timerWait, workerWait } from '@/test/wait-fixtures'
+import { ACTIVITY_WAIT_KIND, iso, project, request, run as activityRun } from '@/routes/activity/activity.testkit'
+import { allowedLocalProjectIds, filterProjectActivity, filterWorkspaceActivity, isWorkingRun } from './working-filter'
+
+let seq = 0
+function runSummary(over: Partial<RunRecord> & Partial<RunSummary> = {}): RunSummary {
+  seq += 1
+  return summaryOf({
+    id: `r${seq}`,
+    title: `Task ${seq}`,
+    workflow: 'quick-task',
+    task: `task ${seq}`,
+    status: RUN_STATUS.running,
+    createdAt: '2026-12-17T10:00:00.000Z',
+    tokensUsed: 0,
+    archived: false,
+    steps: [],
+    ...over,
+  } as never)
+}
+
+function registryEntry(id: string, tags?: string[]): ProjectListEntry {
+  return {
+    id,
+    name: id,
+    root: `/work/${id}`,
+    addedAt: '2026-12-01T00:00:00.000Z',
+    lastOpenedAt: '2026-12-17T00:00:00.000Z',
+    source: 'local',
+    status: 'ok',
+    ...(tags ? { tags } : {}),
+  }
+}
+
+describe('isWorkingRun', () => {
+  it('includes running, queued, and agent-waiting root tasks (timer/worker/auto-resume)', () => {
+    expect(isWorkingRun(runSummary({ status: RUN_STATUS.running }))).toBe(true)
+    expect(isWorkingRun(runSummary({ status: RUN_STATUS.queued }))).toBe(true)
+    expect(isWorkingRun(runSummary({ status: RUN_STATUS.waiting, waits: [timerWait()] }))).toBe(true)
+    expect(isWorkingRun(runSummary({ status: RUN_STATUS.waiting, waits: [workerWait({ workerIds: ['w1'] })] }))).toBe(true)
+    expect(isWorkingRun(runSummary({ status: RUN_STATUS.waiting, autoResumeAt: '2026-12-17T14:00:00.000Z' }))).toBe(true)
+  })
+
+  it('keeps a live task with only a non-blocking open card so it matches Activity live rows', () => {
+    const withNonBlocking = runSummary({
+      status: RUN_STATUS.running,
+      openCards: [{
+        id: '00000000-0000-4000-8000-000000000001',
+        kind: 'manual',
+        authority: 'supervisor',
+        blocking: false,
+        notify: 'while-open',
+        phase: cardOpenPhaseSchema.enum.open,
+        title: 'FYI',
+      }],
+    })
+    expect(isWorkingRun(withNonBlocking)).toBe(true)
+  })
+
+  it('excludes finished, archived, owned workers, human-blocked, permission-blocked, and blocking-card tasks', () => {
+    expect(isWorkingRun(runSummary({ status: RUN_STATUS.done }))).toBe(false)
+    expect(isWorkingRun(runSummary({ status: RUN_STATUS.failed }))).toBe(false)
+    expect(isWorkingRun(runSummary({ status: RUN_STATUS.cancelled }))).toBe(false)
+    expect(isWorkingRun(runSummary({ status: RUN_STATUS.review }))).toBe(false)
+    expect(isWorkingRun(runSummary({ status: RUN_STATUS.running, archived: true }))).toBe(false)
+    expect(isWorkingRun({ ...runSummary({ status: RUN_STATUS.running }), delegation: { role: 'worker', parentRunId: 'p1' } })).toBe(false)
+    expect(isWorkingRun(runSummary({ status: RUN_STATUS.waiting }))).toBe(false)
+    expect(isWorkingRun(runSummary({ status: RUN_STATUS.waiting, waits: [openHumanWait()] }))).toBe(false)
+    expect(isWorkingRun(runSummary({ status: RUN_STATUS.running, hasPendingPermission: true }))).toBe(false)
+    expect(isWorkingRun(runSummary({
+      status: RUN_STATUS.running,
+      openCards: [{
+        id: '00000000-0000-4000-8000-000000000002',
+        kind: 'question',
+        authority: 'supervisor',
+        blocking: true,
+        notify: 'while-open',
+        phase: cardOpenPhaseSchema.enum.open,
+        title: 'Question',
+      }],
+    }))).toBe(false)
+  })
+})
+
+describe('filterProjectActivity', () => {
+  const a = activityRun({ runId: 'a', title: 'Porting SSE', status: RUN_STATUS.running })
+  const b = activityRun({ runId: 'b', title: 'Fixing CSS', status: RUN_STATUS.running })
+  const c = activityRun({
+    runId: 'c',
+    title: 'Waiting on SSE',
+    status: RUN_STATUS.waiting,
+    rung: 'waiting-on-workers',
+    wait: { kind: ACTIVITY_WAIT_KIND.workers, since: iso(-1_000), detail: { owed: 1, total: 1, settled: 0, replies: true, recipientRunIds: ['a'] } },
+  })
+  const proj = project({ tasks: [a, b, c], requests: [request({ senderRunId: 'c', recipientRunId: 'a' })] })
+  const runs = [
+    runSummary({ id: 'a', title: 'Porting SSE', branch: 'feat/sse' }),
+    runSummary({ id: 'b', title: 'Fixing CSS', cockpitFilters: ['automations'] }),
+    runSummary({ id: 'c', title: 'Waiting on SSE', status: RUN_STATUS.waiting, waits: [workerWait({ workerIds: ['w1'] })] }),
+  ]
+
+  it('returns the snapshot unchanged when no query or origin filter is active', () => {
+    const out = filterProjectActivity(proj, runs, '', 'all')
+    expect(out.hasFilter).toBe(false)
+    expect(out.project).toBe(proj)
+  })
+
+  it('filters live tasks by query (matching branch from joined run summary) and narrows requests', () => {
+    const out = filterProjectActivity(proj, runs, 'feat/sse', 'all')
+    expect(out.hasFilter).toBe(true)
+    expect(out.project.tasks.map((t) => t.runId)).toEqual(['a'])
+    expect(out.project.requests).toHaveLength(1)
+  })
+
+  it('filters live tasks by origin (direct vs automations)', () => {
+    const auto = filterProjectActivity(proj, runs, '', 'automations')
+    expect(auto.project.tasks.map((t) => t.runId)).toEqual(['b'])
+    expect(auto.project.requests).toEqual([])
+
+    const direct = filterProjectActivity(proj, runs, '', 'direct')
+    expect(direct.project.tasks.map((t) => t.runId)).toEqual(['a', 'c'])
+  })
+
+  it('falls back to matching ActivityRun fields when a brand-new live task has not arrived in run summaries yet', () => {
+    const fresh = activityRun({ runId: 'fresh', title: 'Fresh worker', squawkCode: '6044' })
+    const out = filterProjectActivity(project({ tasks: [fresh, b] }), runs, '@6044', 'all')
+    expect(out.project.tasks.map((t) => t.runId)).toEqual(['fresh'])
+  })
+})
+
+describe('allowedLocalProjectIds & filterWorkspaceActivity', () => {
+  const registry = [registryEntry('alpha', ['web']), registryEntry('beta', ['api'])]
+  const alphaProj = project({ projectId: 'alpha', name: 'alpha', tasks: [activityRun({ runId: 'a1', title: 'Alpha task' })] })
+  const betaProj = project({ projectId: 'beta', name: 'beta', tasks: [activityRun({ runId: 'b1', title: 'Beta task' })] })
+  const unloadedProj = project({ projectId: 'gamma', name: 'gamma', loaded: false })
+  const allLocal = toGlobalTasks(
+    [
+      { ...runSummary({ id: 'a1', title: 'Alpha task' }), projectId: 'alpha' },
+      { ...runSummary({ id: 'b1', title: 'Beta task' }), projectId: 'beta' },
+    ],
+    registry,
+  )
+
+  it('excludes local activity when host filter targets only a remote host', () => {
+    expect(allowedLocalProjectIds(registry, { ...NO_FILTERS, hosts: ['remote-1'] })).toBeNull()
+    const out = filterWorkspaceActivity({
+      projects: [alphaProj, betaProj, unloadedProj],
+      registry,
+      allLocalWorking: allLocal,
+      visibleLocalWorking: [],
+      filters: { ...NO_FILTERS, hosts: ['remote-1'] },
+    })
+    expect(out.includeLocal).toBe(false)
+    expect(out.projects).toEqual([])
+  })
+
+  it('narrows workspace projects by tag and project facets and preserves notice panels', () => {
+    const out = filterWorkspaceActivity({
+      projects: [alphaProj, betaProj, unloadedProj],
+      registry,
+      allLocalWorking: allLocal,
+      visibleLocalWorking: allLocal.filter((t) => t.run.projectId === 'alpha'),
+      filters: { ...NO_FILTERS, tags: ['web'] },
+    })
+    expect(out.includeLocal).toBe(true)
+    expect(out.projects.map((p) => p.projectId)).toEqual(['alpha'])
+
+    const unfiltered = filterWorkspaceActivity({
+      projects: [alphaProj, unloadedProj],
+      registry,
+      allLocalWorking: allLocal,
+      visibleLocalWorking: allLocal,
+      filters: NO_FILTERS,
+    })
+    expect(unfiltered.projects.map((p) => p.projectId)).toEqual(['alpha', 'gamma'])
+  })
+})

@@ -49,12 +49,14 @@ describe('pageTitleContext for Git sections', () => {
   })
 })
 
-describe('pageTitleContext for Reports', () => {
-  it('labels both /activity routes unless the Activity feature is absent (hearsay-tools/squawk#5313)', () => {
-    expect(pageTitleContext('/activity', bundledNavigation())).toEqual({ pageLabel: 'All activity', taskId: null })
-    expect(pageTitleContext('/p/acme-api/activity', bundledNavigation())).toEqual({ pageLabel: 'Activity', taskId: null })
-    expect(pageTitleContext('/activity', [])).toEqual({ pageLabel: null, taskId: null })
-    expect(pageTitleContext('/p/acme-api/activity', [])).toEqual({ pageLabel: null, taskId: null })
+describe('pageTitleContext for Reports and core task views', () => {
+  it('returns null for removed /activity routes and labels /working and /finished without an Activity plugin (hearsay-tools/squawk#5453)', () => {
+    expect(pageTitleContext('/activity', bundledNavigation())).toEqual({ pageLabel: null, taskId: null })
+    expect(pageTitleContext('/p/acme-api/activity', bundledNavigation())).toEqual({ pageLabel: null, taskId: null })
+    expect(pageTitleContext('/working', [])).toEqual({ pageLabel: 'Working', taskId: null })
+    expect(pageTitleContext('/p/acme-api/working', [])).toEqual({ pageLabel: 'Working', taskId: null })
+    expect(pageTitleContext('/finished', [])).toEqual({ pageLabel: 'Finished', taskId: null })
+    expect(pageTitleContext('/p/acme-api/finished', [])).toEqual({ pageLabel: 'Finished', taskId: null })
   })
 
   it('labels /reports unless the reports plugin is absent', () => {

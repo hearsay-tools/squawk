@@ -119,7 +119,7 @@ function project(overrides: Partial<ProjectListEntry> & { id: string }): Project
 /** Health with/without a working forge — what gates the Views group's GitHub row (R6 1.1). */
 function health(forgeAvailable: boolean, automations = false, reports = true, activity = true): HealthResponse {
   return {
-    navigation: bundledNavigation({ automations, reports, activity }),
+    navigation: bundledNavigation({ automations, reports }),
     version: '0.0.0-test',
     projects: [],
     bootProject: 'default',
@@ -308,19 +308,19 @@ describe('Views group', () => {
     expect(open).toHaveBeenCalledWith('/api/v1/bravo', '_blank', 'noopener,noreferrer')
   })
 
-  it('opens All tasks outside the active project and closes the palette', async () => {
+  it('opens workspace Working outside the active project and closes the palette', async () => {
     renderPalette({
       projects: [project({ id: 'cezar' }), project({ id: 'shop' })],
-      entry: '/p/cezar/',
+      entry: '/p/cezar/needs-you',
     })
     openWith({ metaKey: true })
-    fireEvent.click(await screen.findByRole('option', { name: 'All tasks' }))
-    expect(location()).toBe('/tasks')
+    fireEvent.click(await screen.findByRole('option', { name: 'All projects · Working' }))
+    expect(location()).toBe('/working')
     await waitFor(() => expect(dialog()).toBeNull())
   })
 
   it('keeps a project view in the active project and closes the palette', async () => {
-    renderPalette({ projects: [project({ id: 'cezar' })], entry: '/p/cezar/' })
+    renderPalette({ projects: [project({ id: 'cezar' })], entry: '/p/cezar/needs-you' })
     openWith({ metaKey: true })
     fireEvent.click(await screen.findByRole('option', { name: 'Workflows' }))
     expect(location()).toBe('/p/cezar/workflows')
@@ -339,7 +339,7 @@ describe('Views group', () => {
     const views = [...document.querySelectorAll('[data-slot="palette-view"]')]
     // New task FIRST — an empty query pre-selects it, so ⌘K then Enter starts a task.
     expect(views.map((view) => view.getAttribute('data-nav-to'))).toEqual([
-      '/new', '/', '/needs-you', '/activity', '/git', '/github', '/automations', '/skills', '/workflows', '/reports', '/settings',
+      '/new', '/needs-you', '/working', '/finished', '/git', '/github', '/automations', '/skills', '/workflows', '/reports', '/settings',
     ])
     expect(views[0]?.textContent).toContain('New task')
     // The chip advertises `c` — browsers reserve ⌘N.
@@ -358,7 +358,7 @@ describe('Views group', () => {
     )
     const views = [...document.querySelectorAll('[data-slot="palette-view"]')]
     expect(views.map((view) => view.getAttribute('data-nav-to'))).toEqual([
-      '/new', '/', '/needs-you', '/activity', '/git', '/github', '/skills', '/workflows', '/reports', '/settings',
+      '/new', '/needs-you', '/working', '/finished', '/git', '/github', '/skills', '/workflows', '/reports', '/settings',
     ])
   })
 
@@ -418,17 +418,19 @@ describe('Views group', () => {
     expect(targets).not.toContain('/reports')
   })
 
-  it('drops the Activity view when health omits capabilities.activity (hearsay-tools/squawk#5313)', async () => {
+  it('keeps Working and Finished views when health omits capabilities.activity (hearsay-tools/squawk#5453)', async () => {
     renderPalette({ activity: false })
     openWith({ metaKey: true })
     await screen.findByRole('dialog')
 
     await waitFor(() =>
-      expect(document.querySelectorAll('[data-slot="palette-view"]')).toHaveLength(9),
+      expect(document.querySelectorAll('[data-slot="palette-view"]')).toHaveLength(10),
     )
     const targets = [...document.querySelectorAll('[data-slot="palette-view"]')].map((view) =>
       view.getAttribute('data-nav-to'),
     )
+    expect(targets).toContain('/working')
+    expect(targets).toContain('/finished')
     expect(targets).not.toContain('/activity')
   })
 
@@ -495,8 +497,8 @@ describe('Projects group', () => {
 
     fireEvent.click(rows[0] as HTMLElement)
 
-    // The tasks pane of the OTHER project — an explicit cross-project target, not the active scope.
-    await waitFor(() => expect(location()).toBe('/p/shop/'))
+    // The Needs you home of the OTHER project — an explicit cross-project target, not the active scope.
+    await waitFor(() => expect(location()).toBe('/p/shop/needs-you'))
     await waitFor(() => expect(dialog()).toBeNull())
   })
 
@@ -571,11 +573,11 @@ describe('Projects group', () => {
     await screen.findByText('shop')
 
     fireEvent.click(projectRow('shop'))
-    await waitFor(() => expect(location()).toBe('/p/shop/'))
+    await waitFor(() => expect(location()).toBe('/p/shop/needs-you'))
     openWith({ metaKey: true })
     await screen.findByText('docs')
     fireEvent.click(projectRow('docs'))
-    await waitFor(() => expect(location()).toBe('/p/docs/'))
+    await waitFor(() => expect(location()).toBe('/p/docs/needs-you'))
     localStorage.clear()
   })
 
@@ -1506,7 +1508,7 @@ describe('no boot project workspace pages (hearsay-tools/squawk#4538)', () => {
   it('uses a registered fallback project on workspace pages when bootProject is null', async () => {
     const registered = [project({ id: 'cezar', name: 'Cezar' }), project({ id: 'shop', name: 'Shop' })]
     renderPalette({
-      entry: '/tasks',
+      entry: '/working',
       projects: registered,
       extraRoutes: {
         '/api/v1/projects': { projects: registered, bootProject: null, projectsDir: '/repos' },
@@ -1538,7 +1540,7 @@ describe('no boot project workspace pages (hearsay-tools/squawk#4538)', () => {
       project({ id: 'shop', name: 'Shop', status: 'ok' }),
     ]
     renderPalette({
-      entry: '/tasks',
+      entry: '/working',
       projects: registered,
       extraRoutes: {
         '/api/v1/projects': { projects: registered, bootProject: null, projectsDir: '/repos' },

@@ -112,7 +112,7 @@ function LocationProbe() {
 
 function ProjectNavigationProbe() {
   const navigate = useNavigate()
-  return <button onClick={() => navigate('/p/other/')}>Switch project</button>
+  return <button onClick={() => navigate('/p/other/finished')}>Switch project</button>
 }
 
 /** Cold-load the router at a URL, exactly as a pasted deep link would — under the same providers
@@ -166,7 +166,10 @@ function renderAt(
 }
 
 function routeName(): string | null {
-  return document.querySelector('[data-route]')?.getAttribute('data-route') ?? null
+  const attr = document.querySelector('[data-route]')?.getAttribute('data-route')
+  if (attr) return attr
+  if (screen.queryByText('Loading decisions…')) return 'needs-you'
+  return null
 }
 
 function currentPathname(): string | null {
@@ -183,10 +186,14 @@ function currentHash(): string | null {
 
 describe('pageTitleContext', () => {
   it.each([
-    ['/p/cezar/', 'Tasks'],
+    ['/p/cezar/', 'Needs you'],
+    ['/p/cezar/needs-you', 'Needs you'],
+    ['/p/cezar/working', 'Working'],
+    ['/p/cezar/finished', 'Finished'],
+    ['/needs-you', 'Needs you'],
+    ['/working', 'Working'],
+    ['/finished', 'Finished'],
     ['/new', 'New task'],
-    ['/p/cezar/activity', 'Activity'],
-    ['/activity', 'All activity'],
     ['/p/cezar/git', 'Git'],
     ['/p/cezar/git/commits/abc123', 'Git'],
     ['/p/cezar/github/issues/543', 'GitHub / #543'],
@@ -225,7 +232,10 @@ describe('pageTitleContext', () => {
  *  `/p/:projectId` prefix (multi-project spec, step 3.2). These paths are pasteable links;
  *  changing one breaks a teammate's bookmark, so the map is asserted URL-by-URL. */
 const ROUTE_CASES: Array<[url: string, route: string]> = [
-  ['/', 'tasks'],
+  ['/', 'needs-you'],
+  ['/needs-you', 'needs-you'],
+  ['/working', 'working'],
+  ['/finished', 'finished'],
   // The real full-screen composer (R4 Step 1.1): the hero title is the page heading.
   ['/new', 'new'],
   // The real thread view (Step R3.1): with fetch never answering it is honestly loading.
@@ -271,15 +281,28 @@ describe('scoped route map (/p/:projectId)', () => {
     renderAt('/tools')
     await waitFor(() => expect(routeName()).toBe('workspace-tools'))
   })
-  it('opens the global activity view without forcing a project redirect', async () => {
-    renderAt('/activity')
-    expect(screen.getByTestId('location').getAttribute('data-pathname')).toBe('/activity')
+  it('opens workspace Needs you, Working, and Finished without forcing a project redirect', async () => {
+    renderAt('/working')
+    expect(currentPathname()).toBe('/working')
+    await vi.dynamicImportSettled()
+    await waitFor(() => expect(routeName()).toBe('global-working'))
     expect((await screen.findByRole('combobox', { name: 'Activity scope' })).getAttribute('data-value')).toBe('')
+    cleanup()
+    renderAt('/finished')
+    expect(currentPathname()).toBe('/finished')
+    await vi.dynamicImportSettled()
+    await waitFor(() => expect(routeName()).toBe('global-finished'))
+    cleanup()
+    renderAt('/needs-you')
+    expect(currentPathname()).toBe('/needs-you')
+    await vi.dynamicImportSettled()
+    await waitFor(() => expect(routeName()).toBe('needs-you'))
   })
-  // Not a ROUTE_CASES row: the flat `/activity` is the global view, never a legacy redirect.
-  it(`/p/${BOOT}/activity → activity`, () => {
-    renderAt(`/p/${BOOT}/activity`)
-    expect(routeName()).toBe('activity')
+  it(`/p/${BOOT}/ redirects to /p/${BOOT}/needs-you`, async () => {
+    renderAt(`/p/${BOOT}/`)
+    await vi.dynamicImportSettled()
+    await waitFor(() => expect(currentPathname()).toBe(`/p/${BOOT}/needs-you`))
+    expect(routeName()).toBe('needs-you')
   })
   for (const [url, route] of ROUTE_CASES) {
     it(`/p/${BOOT}${url} → ${route}`, async () => {
@@ -323,6 +346,7 @@ describe('scoped route map (/p/:projectId)', () => {
   const unknown = [
     '/nope-404',
     '/tasks',
+    '/activity',
     '/settings/nope',
     '/settings/mcp',
     '/settings/keyboard',
@@ -372,7 +396,7 @@ describe('scoped route map (/p/:projectId)', () => {
       <QueryClientProvider client={client}>
         <ThemeProvider>
           <AppearanceProvider>
-            <MemoryRouter initialEntries={[`/p/${BOOT}/`]}>
+            <MemoryRouter initialEntries={[`/p/${BOOT}/finished`]}>
               <SidebarOriginProvider>
                 <AppRoutes />
                 <ProjectNavigationProbe />
@@ -584,7 +608,7 @@ describe('legacy flat URLs redirect to the boot project', () => {
     rememberLocation({ projectId: 'other', pathname: '/p/other/tasks/run-1' })
     renderAt('/?shared=1#section')
 
-    expect(currentPathname()).toBe('/p/boot/')
+    expect(currentPathname()).toBe('/p/boot/needs-you')
     expect(currentSearch()).toBe('?shared=1')
     expect(currentHash()).toBe('#section')
   })
@@ -611,16 +635,17 @@ describe('legacy flat URLs redirect to the boot project', () => {
       },
       { projectId: 'gone', pathname: '/p/gone/tasks/run-1' },
     ],
-  ])('falls back to the boot project for a %s saved location', (_case, registry, lastLocation) => {
+  ])('falls back to the boot project for a %s saved location', async (_case, registry, lastLocation) => {
     rememberLocation(lastLocation)
     renderAt('/', { registry })
 
-    expect(currentPathname()).toBe('/p/boot/')
-    expect(routeName()).toBe('tasks')
+    await vi.dynamicImportSettled()
+    await waitFor(() => expect(routeName()).toBe('needs-you'))
+    expect(currentPathname()).toBe('/p/boot/needs-you')
   })
 
-  it('restores a registered not-git project', () => {
-    rememberLocation({ projectId: 'other', pathname: '/p/other/' })
+  it('restores a registered not-git project', async () => {
+    rememberLocation({ projectId: 'other', pathname: '/p/other/finished' })
     renderAt('/', {
       registry: {
         ...REGISTRY,
@@ -630,62 +655,40 @@ describe('legacy flat URLs redirect to the boot project', () => {
       },
     })
 
-    expect(currentPathname()).toBe('/p/other/')
-    expect(routeName()).toBe('tasks')
+    await vi.dynamicImportSettled()
+    await waitFor(() => expect(routeName()).toBe('finished'))
+    expect(currentPathname()).toBe('/p/other/finished')
   })
 
-  // hearsay-tools/squawk#5313: without the Activity feature, a remembered Activity page is
-  // Not Found, so the bare root falls back to the boot project like any unusable location.
+  // hearsay-tools/squawk#5453: /activity is removed, so a remembered Activity page always falls
+  // back to the boot project home; /working is a core route and stays restorable even without Activity.
   const NO_ACTIVITY_HEALTH = { ...HEALTH, navigation: [], capabilities: { ...HEALTH.capabilities, activity: false } }
   it.each(['/p/other/activity', '/p/other/activity/', '/p/other/Activity'])(
-    'falls back to the boot project for a remembered %s without the Activity feature',
-    (pathname) => {
+    'falls back to the boot project for a removed remembered %s',
+    async (pathname) => {
       rememberLocation({ projectId: 'other', pathname, search: '?x=1', hash: '#h' })
       renderAt('/', { health: NO_ACTIVITY_HEALTH })
 
-      expect(currentPathname()).toBe('/p/boot/')
-      expect(routeName()).toBe('tasks')
+      await vi.dynamicImportSettled()
+      await waitFor(() => expect(routeName()).toBe('needs-you'))
+      expect(currentPathname()).toBe('/p/boot/needs-you')
     },
   )
 
-  it('restores a remembered Activity page with query and hash while Activity is available', () => {
-    rememberLocation({ projectId: 'other', pathname: '/p/other/activity', search: '?x=1', hash: '#h' })
-    renderAt('/')
+  it('restores a remembered Working page with query and hash even while Activity is absent', async () => {
+    rememberLocation({ projectId: 'other', pathname: '/p/other/working', search: '?q=sse', hash: '#h' })
+    renderAt('/', { health: NO_ACTIVITY_HEALTH })
 
-    expect(currentPathname()).toBe('/p/other/activity')
-    expect(currentSearch()).toBe('?x=1')
+    await vi.dynamicImportSettled()
+    await waitFor(() => expect(routeName()).toBe('working'))
+    expect(currentPathname()).toBe('/p/other/working')
+    expect(currentSearch()).toBe('?q=sse')
     expect(currentHash()).toBe('#h')
-    expect(routeName()).toBe('activity')
-  })
-
-  it('waits for health before restoring a remembered Activity page, then falls back when it fails', async () => {
-    let failHealth: () => void = () => {}
-    const healthFailed = new Promise<void>((resolve) => { failHealth = resolve })
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL) => {
-        if (String(input).startsWith('/api/v1/health')) {
-          await healthFailed
-          return new Response(JSON.stringify({ error: 'down' }), {
-            status: 500,
-            headers: { 'content-type': 'application/json' },
-          })
-        }
-        return new Promise<never>(() => {})
-      }),
-    )
-    rememberLocation({ projectId: 'other', pathname: '/p/other/activity' })
-    renderAt('/', { health: null })
-
-    expect(routeName()).toBe('scope-resolving')
-    expect(currentPathname()).toBe('/')
-    failHealth()
-    await waitFor(() => expect(currentPathname()).toBe('/p/boot/'), { timeout: 4_000 })
   })
 
   it.each([
     ['the boot project', { projectId: 'boot', pathname: '/p/boot/tasks/run-1' }, '/p/boot/tasks/run-1'],
-    ['another project', { projectId: 'other', pathname: '/p/other/tasks/run-1' }, '/p/boot/'],
+    ['another project', { projectId: 'other', pathname: '/p/other/tasks/run-1' }, '/p/boot/needs-you'],
   ])('with the registry unavailable, handles a saved location for %s', async (_case, lastLocation, expected) => {
     vi.stubGlobal(
       'fetch',
@@ -757,18 +760,19 @@ describe('legacy flat URLs redirect to the boot project', () => {
 
     await waitFor(
       () => {
-        expect(currentPathname()).toBe('/p/default/')
-        expect(routeName()).toBe('tasks')
+        expect(currentPathname()).toBe('/p/default/needs-you')
+        expect(routeName()).toBe('needs-you')
       },
       { timeout: 4_000 },
     )
   })
 
-  for (const [url, route] of ROUTE_CASES) {
-    it(`${url} → /p/${BOOT}${url}`, () => {
+  for (const [url, route] of ROUTE_CASES.filter(([u]) => u !== '/needs-you' && u !== '/working' && u !== '/finished')) {
+    it(`${url} → /p/${BOOT}${url}`, async () => {
       renderAt(url)
-      expect(routeName()).toBe(route)
-      expect(currentPathname()).toBe(`/p/${BOOT}${url === '/' ? '/' : url}`)
+      await vi.dynamicImportSettled()
+      await waitFor(() => expect(routeName()).toBe(route))
+      expect(currentPathname()).toBe(`/p/${BOOT}${url === '/' ? '/needs-you' : url}`)
     })
   }
 
@@ -813,10 +817,11 @@ describe('legacy flat URLs redirect to the boot project', () => {
     expect(currentPathname()).toBe(`/p/${BOOT}/definitely-not-a-route`)
   })
 
-  it('a bare /p names no project and lands on the boot project home', () => {
+  it('a bare /p names no project and lands on the boot project home', async () => {
     renderAt('/p')
-    expect(routeName()).toBe('tasks')
-    expect(currentPathname()).toBe(`/p/${BOOT}/`)
+    await vi.dynamicImportSettled()
+    await waitFor(() => expect(routeName()).toBe('needs-you'))
+    expect(currentPathname()).toBe(`/p/${BOOT}/needs-you`)
   })
 })
 
@@ -835,10 +840,11 @@ describe('the /p/default alias', () => {
     expect(currentSearch()).toBe('?skill=om-code-review')
   })
 
-  it('normalizes the bare /p/default to the boot project home', () => {
+  it('normalizes the bare /p/default to the boot project home', async () => {
     renderAt('/p/default')
-    expect(routeName()).toBe('tasks')
-    expect(currentPathname()).toBe(`/p/${BOOT}/`)
+    await vi.dynamicImportSettled()
+    await waitFor(() => expect(routeName()).toBe('needs-you'))
+    expect(currentPathname()).toBe(`/p/${BOOT}/needs-you`)
   })
 
   it('a registry error still resolves the alias via health instead of loading forever', async () => {
@@ -895,8 +901,8 @@ describe('the /p/default alias', () => {
     )
     renderAt('/p/default', { seed: false })
     // The client retries a 5xx once with ~1 s of backoff before erroring — give it room.
-    await waitFor(() => expect(routeName()).toBe('tasks'), { timeout: 4000 })
-    expect(currentPathname()).toBe('/p/default')
+    await waitFor(() => expect(routeName()).toBe('needs-you'), { timeout: 4000 })
+    expect(currentPathname()).toBe('/p/default/needs-you')
   })
 })
 
@@ -955,7 +961,7 @@ describe('server with no boot project (hearsay-tools/squawk#4538)', () => {
       health: { ...NO_BOOT_HEALTH, projects: [{ id: 'other', name: 'other-repo' }] },
       registry: { projects: [REGISTRY.projects[1]!], bootProject: null, projectsDir: '~/cezar/projects' },
     })
-    expect(currentPathname()).toBe('/p/other/')
+    expect(currentPathname()).toBe('/p/other/needs-you')
   })
 
   it('shows the unknown-project screen with an Add a project link when zero projects exist', () => {

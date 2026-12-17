@@ -91,7 +91,9 @@ describe('ProjectRail layout', () => {
       'toolkit-dev',
       'open_mercato',
     ])
-    expect(within(nav).getByRole('link', { name: 'All projects' }).getAttribute('href')).toBe('/tasks')
+    expect(within(nav).getByRole('link', { name: 'Needs you' }).getAttribute('href')).toBe('/needs-you')
+    expect(within(nav).getByRole('link', { name: 'Working' }).getAttribute('href')).toBe('/working')
+    expect(within(nav).getByRole('link', { name: 'Finished' }).getAttribute('href')).toBe('/finished')
     expect(within(nav).getByRole('link', { name: 'Global settings' }).getAttribute('href')).toBe('/settings/global/appearance')
     expect(within(nav).getByRole('button', { name: /^Theme:/ })).toBeTruthy()
     expect(within(nav).getByRole('button', { name: 'Add project' })).toBeTruthy()
@@ -123,7 +125,7 @@ describe('ProjectRail layout', () => {
     renderRail()
     const link = within(mark('open_mercato')).getByRole('link')
     expect(link.textContent).toBe('om')
-    expect(link.getAttribute('href')).toBe('/p/open_mercato/')
+    expect(link.getAttribute('href')).toBe('/p/open_mercato/needs-you')
     expect(within(mark('toolkit-dev')).getByRole('link').textContent).toBe('td')
   })
 
@@ -139,20 +141,20 @@ describe('ProjectRail layout', () => {
     renderRail({}, '/settings/global/agents')
     expect(document.querySelector('[data-slot="rail-current-bar"]')).toBeNull()
     expect(screen.getByRole('link', { name: 'Global settings' }).getAttribute('aria-current')).toBe('page')
-    expect(screen.getByRole('link', { name: 'All projects' }).getAttribute('aria-current')).toBeNull()
+    expect(screen.getByRole('link', { name: 'Needs you' }).getAttribute('aria-current')).toBeNull()
   })
 
-  it('lights All projects on the global tasks route', () => {
-    renderRail({}, '/tasks')
-    expect(screen.getByRole('link', { name: 'All projects' }).getAttribute('aria-current')).toBe('page')
+  it('lights Working on the global working route', () => {
+    renderRail({}, '/working')
+    expect(screen.getByRole('link', { name: 'Working' }).getAttribute('aria-current')).toBe('page')
     expect(document.querySelector('[data-slot="rail-current-bar"]')).toBeNull()
   })
 
-  // hearsay-tools/squawk#4881: each global route lights its own bottom-group link and no project.
+  // hearsay-tools/squawk#4881, hearsay-tools/squawk#5453: each global route lights its own bottom-group link and no project.
   it.each([
-    ['/tasks', 'All projects'],
     ['/needs-you', 'Needs you'],
-    ['/activity', 'All activity'],
+    ['/working', 'Working'],
+    ['/finished', 'Finished'],
     ['/settings/global/appearance', 'Global settings'],
     ['/settings/global/agents', 'Global settings'],
     ['/tools', null],
@@ -170,17 +172,17 @@ describe('ProjectRail layout', () => {
     expect(link.querySelector('[data-slot="count"]')?.textContent).toBe('3')
   })
 
-  it('links All activity to the global Activity page, between All projects and Global settings', () => {
+  it('links Needs you, Working, Finished, and Global settings in the rail bottom group', () => {
     renderRail()
     const links = [...document.querySelectorAll('[data-slot="rail-bottom"] a')].map((link) => [link.getAttribute('aria-label'), link.getAttribute('href')])
-    expect(links).toEqual([['All projects', '/tasks'], ['Needs you', '/needs-you'], ['All activity', '/activity'], ['Global settings', '/settings/global/appearance']])
-    expect(screen.getByRole('link', { name: 'All activity' }).getAttribute('aria-current')).toBeNull()
+    expect(links).toEqual([['Needs you', '/needs-you'], ['Working', '/working'], ['Finished', '/finished'], ['Global settings', '/settings/global/appearance']])
+    expect(screen.getByRole('link', { name: 'Working' }).getAttribute('aria-current')).toBeNull()
   })
 
-  it('drops All activity when the Activity feature is absent (hearsay-tools/squawk#5313)', () => {
+  it('keeps core Needs you, Working, and Finished links when plugin navigation is empty (hearsay-tools/squawk#5453)', () => {
     renderRail({ navigation: [] })
     const links = [...document.querySelectorAll('[data-slot="rail-bottom"] a')].map((link) => link.getAttribute('href'))
-    expect(links).toEqual(['/tasks', '/needs-you', '/settings/global/appearance'])
+    expect(links).toEqual(['/needs-you', '/working', '/finished', '/settings/global/appearance'])
   })
 
   it('names each collapsed bottom item in a tooltip on keyboard focus, not a native title (hearsay-tools/squawk#4947)', async () => {
@@ -191,8 +193,9 @@ describe('ProjectRail layout', () => {
     renderRail()
     const items: [Element, string][] = [
       [screen.getByRole('button', { name: 'Expand projects' }), 'Expand projects'],
-      [screen.getByRole('link', { name: 'All projects' }), 'All projects'],
-      [screen.getByRole('link', { name: 'All activity' }), 'All activity'],
+      [screen.getByRole('link', { name: 'Needs you' }), 'Needs you'],
+      [screen.getByRole('link', { name: 'Working' }), 'Working'],
+      [screen.getByRole('link', { name: 'Finished' }), 'Finished'],
       [screen.getByRole('link', { name: 'Global settings' }), 'Global settings'],
       [document.querySelector('[data-slot="rail-bottom"] [data-slot="theme-toggle"]')!, 'Theme: dark'],
     ]
@@ -229,7 +232,7 @@ describe('ProjectRail layout', () => {
   })
 
   it('keeps the current project and lights no bottom link on a project route', () => {
-    renderRail({}, '/p/toolkit-dev/activity')
+    renderRail({}, '/p/toolkit-dev/working')
     expect(within(mark('toolkit-dev')).getByRole('link').getAttribute('aria-current')).toBe('page')
     expect(document.querySelector('[data-slot="rail-current-bar"]')).not.toBeNull()
     expect(document.querySelectorAll('[data-slot="rail-bottom"] a[aria-current]')).toHaveLength(0)
@@ -237,10 +240,12 @@ describe('ProjectRail layout', () => {
 })
 
 describe('ProjectRail with one registered project', () => {
-  it('keeps Add project and All projects', () => {
+  it('keeps Add project and workspace views', () => {
     renderRail({ projects: [project('toolkit-dev')] })
     expect(screen.getByRole('button', { name: 'Add project' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'All projects' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Needs you' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Working' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Finished' })).toBeTruthy()
     expect(document.querySelectorAll('[data-slot="rail-project"]')).toHaveLength(1)
   })
 })
@@ -325,20 +330,20 @@ describe('ProjectRail expand toggle (#711)', () => {
     setViewport(1440)
     renderRail()
     const button = toggle()!
-    const allProjects = screen.getByRole('link', { name: 'All projects' })
+    const needsYou = screen.getByRole('link', { name: 'Needs you' })
     button.focus()
     fireEvent.click(button)
     expect(nav().getAttribute('data-expanded')).toBe('true')
     // The same nodes: the tooltip wrapper does not swap the tree when the rail unfolds.
     expect(toggle()).toBe(button)
-    expect(screen.getByRole('link', { name: 'All projects' })).toBe(allProjects)
+    expect(screen.getByRole('link', { name: 'Needs you' })).toBe(needsYou)
     expect(document.activeElement).toBe(button)
     // Expanded, the label is on screen, so focus shows no tooltip.
-    fireEvent.focus(allProjects)
+    fireEvent.focus(needsYou)
     expect(screen.queryByRole('tooltip')).toBeNull()
     // A hover while expanded must not leave a tooltip open for the collapse to show.
-    fireEvent.pointerMove(allProjects, { pointerType: 'mouse' })
-    fireEvent.pointerLeave(allProjects, { pointerType: 'mouse' })
+    fireEvent.pointerMove(needsYou, { pointerType: 'mouse' })
+    fireEvent.pointerLeave(needsYou, { pointerType: 'mouse' })
     fireEvent.click(button)
     expect(toggle()).toBe(button)
     expect(document.activeElement).toBe(button)
@@ -480,7 +485,9 @@ describe('ProjectRail expanded rows (#711)', () => {
     expect(within(rail).getByText(`Squawk`)).toBeTruthy()
     expect(within(rail).getByText('v0.15.0')).toBeTruthy()
     expect(within(rail).getByRole('button', { name: 'Add project' }).textContent).toBe('Add project')
-    expect(within(rail).getByRole('link', { name: 'All projects' }).textContent).toBe('All projects')
+    expect(within(rail).getByRole('link', { name: 'Needs you' }).textContent).toBe('Needs you')
+    expect(within(rail).getByRole('link', { name: 'Working' }).textContent).toBe('Working')
+    expect(within(rail).getByRole('link', { name: 'Finished' }).textContent).toBe('Finished')
     expect(within(rail).getByRole('link', { name: 'Global settings' }).textContent).toBe('Global settings')
     expect(within(rail).getByRole('button', { name: /^Theme:/ }).textContent).toMatch(/System|Light|Dark/)
     expect(within(rail).getByRole('button', { name: 'Collapse projects' }).textContent).toBe('Collapse')
@@ -538,7 +545,7 @@ describe('ProjectRail remembered pages', () => {
 
   it('keeps the home link when no resolver is given', () => {
     renderRail()
-    expect(mark('open_mercato').querySelector('a')?.getAttribute('href')).toBe('/p/open_mercato/')
+    expect(mark('open_mercato').querySelector('a')?.getAttribute('href')).toBe('/p/open_mercato/needs-you')
   })
 })
 
@@ -592,7 +599,7 @@ describe('ProjectRail reorder', () => {
     // The chunk is still pending: the new fallback must already hold keyboard focus.
     try {
       expect(order()).toEqual(['gamma', 'alpha', 'beta'])
-      expect(link('gamma').getAttribute('href')).toBe('/p/gamma/')
+      expect(link('gamma').getAttribute('href')).toBe('/p/gamma/needs-you')
       expect(link('gamma').getAttribute('aria-describedby')).toBeNull()
       expect(document.activeElement).toBe(link('gamma'))
     } finally { loadChunk() }

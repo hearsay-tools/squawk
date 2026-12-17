@@ -1,4 +1,3 @@
-import { bundledNavigation } from '@/test/navigation.testkit'
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useNavigate } from 'react-router'
@@ -233,16 +232,17 @@ describe('LastLocationController', () => {
     expect(projectMemories()).toEqual({ other: kept })
   })
 
-  it('files an Activity page only once health says Activity is available', async () => {
-    const { client } = mount('/p/other/activity?x=1#h')
-    expect(stored()).toBeNull()
-    expect(projectMemories()).toBeNull()
-
-    act(() => client.setQueryData(queryKeys.health, { bootProject: 'boot', navigation: bundledNavigation(), capabilities: { activity: true } }))
-
-    const page = { projectId: 'other', pathname: '/p/other/activity', search: '?x=1', hash: '#h' }
+  it('files a Working page immediately even without Activity, and never files removed /activity (hearsay-tools/squawk#5453)', async () => {
+    mount('/p/other/working?q=sse#h', { activity: false })
+    const page = { projectId: 'other', pathname: '/p/other/working', search: '?q=sse', hash: '#h' }
     await waitFor(() => expect(stored()).toEqual(page))
     expect(projectMemories()).toEqual({ other: page })
+
+    cleanup()
+    localStorage.clear()
+    mount('/p/other/activity?x=1#h', { activity: true })
+    expect(stored()).toBeNull()
+    expect(projectMemories()).toBeNull()
   })
 
   it('needs the router matcher', () => {

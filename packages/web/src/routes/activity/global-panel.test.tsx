@@ -15,7 +15,7 @@ afterEach(() => {
 
 function renderPanel(value: ActivityProject) {
   return render(
-    <MemoryRouter initialEntries={['/activity']}>
+    <MemoryRouter initialEntries={['/working']}>
       <ProjectPanel project={value} now={NOW} />
     </MemoryRouter>,
   )
@@ -63,7 +63,7 @@ describe('ProjectPanel', () => {
     }
     // The header link, then one link per pill, in pill order.
     const links = tabbable(container).map((el) => el.getAttribute('href'))
-    expect(links).toEqual(['/p/busy/activity', ...tasks.map((task) => `/p/busy/tasks/${task.runId}`)])
+    expect(links).toEqual(['/p/busy/working', ...tasks.map((task) => `/p/busy/tasks/${task.runId}`)])
   })
 
   it('reserves room above the pills only when the panel has an arc', () => {
@@ -73,7 +73,7 @@ describe('ProjectPanel', () => {
     expect(container.querySelector('[data-slot="activity-arcs"]')).toBeNull()
     const peer = request({ senderRunId: 'a', recipientRunId: 'b' })
     rerender(
-      <MemoryRouter initialEntries={['/activity']}>
+      <MemoryRouter initialEntries={['/working']}>
         <ProjectPanel project={project({ tasks: [a, b], requests: [peer] })} now={NOW} />
       </MemoryRouter>,
     )

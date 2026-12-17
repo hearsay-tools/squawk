@@ -31,9 +31,9 @@ const bar = () => screen.getByRole('navigation', { name: 'Views' })
 const tabLabels = () => Array.from(bar().children).map((el) => el.textContent?.replace(/\d+\+?$/, '').trim())
 
 describe('MobileTabBar', () => {
-  it('shows Tasks, Needs you, Activity, GitHub and More when the forge is available', () => {
-    renderBar('/')
-    expect(tabLabels()).toEqual(['Tasks', 'Needs you', 'Activity', 'GitHub', 'More'])
+  it('shows Needs you, Working, Finished, GitHub and More when the forge is available', () => {
+    renderBar('/needs-you')
+    expect(tabLabels()).toEqual(['Needs you', 'Working', 'Finished', 'GitHub', 'More'])
   })
 
   it('keeps the fixed tabs and More on screen and moves excess tabs into the sheet', () => {
@@ -41,26 +41,26 @@ describe('MobileTabBar', () => {
       id: `notes-${i}`, label: `Notes ${i} link`, order: i, scope: 'project', icon: 'notes', mobile: 'tab',
       target: { kind: 'route', path: `/api/v1/notes-${i}` },
     } as const))
-    renderBar('/', { forge: true, navigation: [...extras, ...bundledNavigation()] })
-    expect(tabLabels()).toEqual(['Notes 0 link', 'Tasks', 'Needs you', 'Activity', 'GitHub', 'More'])
+    renderBar('/needs-you', { forge: true, navigation: [...extras, ...bundledNavigation()] })
+    expect(tabLabels()).toEqual(['Notes 0 link', 'Needs you', 'Working', 'Finished', 'GitHub', 'More'])
     fireEvent.click(within(bar()).getByRole('button', { name: 'More' }))
     expect(screen.getByRole('link', { name: 'Notes 1 link' })).toBeTruthy()
   })
 
   it('drops the GitHub tab without a forge, leaving four slots', () => {
-    renderBar('/', { forge: false })
-    expect(tabLabels()).toEqual(['Tasks', 'Needs you', 'Activity', 'More'])
+    renderBar('/needs-you', { forge: false })
+    expect(tabLabels()).toEqual(['Needs you', 'Working', 'Finished', 'More'])
   })
 
   it('never puts flag-gated or More views in the bar, even with every flag on', () => {
-    renderBar('/', { forge: true, navigation: bundledNavigation() })
-    expect(tabLabels()).toEqual(['Tasks', 'Needs you', 'Activity', 'GitHub', 'More'])
+    renderBar('/needs-you', { forge: true, navigation: bundledNavigation() })
+    expect(tabLabels()).toEqual(['Needs you', 'Working', 'Finished', 'GitHub', 'More'])
   })
 
   it('marks the tab that owns the route, including project-scoped and nested routes', () => {
-    renderBar('/p/cezarion/activity')
-    expect(within(bar()).getByRole('link', { name: 'Activity' }).getAttribute('aria-current')).toBe('page')
-    expect(within(bar()).getByRole('link', { name: 'Tasks' }).hasAttribute('aria-current')).toBe(false)
+    renderBar('/p/cezarion/working')
+    expect(within(bar()).getByRole('link', { name: 'Working' }).getAttribute('aria-current')).toBe('page')
+    expect(within(bar()).getByRole('link', { name: 'Needs you' }).hasAttribute('aria-current')).toBe(false)
     expect(within(bar()).getByRole('button', { name: 'More' }).hasAttribute('data-active')).toBe(false)
   })
 
@@ -77,16 +77,16 @@ describe('MobileTabBar', () => {
   })
 
   it('gives the active tab an accent bar and a filled icon pill, not only brighter ink (hearsay-tools/squawk#4945)', () => {
-    renderBar('/p/cezarion/activity')
-    const activity = within(bar()).getByRole('link', { name: 'Activity' })
-    const indicator = activity.querySelector('[data-slot="mobile-tab-indicator"]') as HTMLElement
+    renderBar('/p/cezarion/working')
+    const working = within(bar()).getByRole('link', { name: 'Working' })
+    const indicator = working.querySelector('[data-slot="mobile-tab-indicator"]') as HTMLElement
     expect(indicator.getAttribute('aria-hidden')).toBe('true')
     expect(indicator.className).toContain('bg-accent-strong')
-    expect(activity.querySelector('[data-slot="mobile-tab-icon"]')?.className).toContain('bg-sidebar-row-selected')
+    expect(working.querySelector('[data-slot="mobile-tab-icon"]')?.className).toContain('bg-sidebar-row-selected')
     // The inactive tabs carry neither mark.
-    const tasks = within(bar()).getByRole('link', { name: 'Tasks' })
-    expect(tasks.querySelector('[data-slot="mobile-tab-indicator"]')).toBeNull()
-    expect(tasks.querySelector('[data-slot="mobile-tab-icon"]')?.className).not.toContain('bg-sidebar-row-selected')
+    const needsYou = within(bar()).getByRole('link', { name: 'Needs you' })
+    expect(needsYou.querySelector('[data-slot="mobile-tab-indicator"]')).toBeNull()
+    expect(needsYou.querySelector('[data-slot="mobile-tab-icon"]')?.className).not.toContain('bg-sidebar-row-selected')
     expect(bar().querySelectorAll('[data-slot="mobile-tab-indicator"]')).toHaveLength(1)
   })
 
@@ -98,7 +98,7 @@ describe('MobileTabBar', () => {
     expect(bar().querySelectorAll('[data-slot="mobile-tab-indicator"]')).toHaveLength(1)
   })
 
-  it.each(['/', '/p/cezarion/activity', '/github', '/p/cezarion/git'])(
+  it.each(['/needs-you', '/p/cezarion/working', '/p/cezarion/finished', '/github', '/p/cezarion/git'])(
     'centers the indicator over the 48px icon pill on %s (hearsay-tools/squawk#5006)',
     (entry) => {
       renderBar(entry)
@@ -111,7 +111,7 @@ describe('MobileTabBar', () => {
   )
 
   it('insets the indicator below the bar\'s top border as a pill, off the seam (hearsay-tools/squawk#5132)', () => {
-    renderBar('/p/cezarion/activity')
+    renderBar('/p/cezarion/working')
     const classes = (bar().querySelector('[data-slot="mobile-tab-indicator"]') as HTMLElement).className.split(' ')
     expect(classes).toEqual(expect.arrayContaining(['top-[2px]', 'rounded-full']))
     expect(classes).not.toContain('top-0')
@@ -131,9 +131,9 @@ describe('MobileTabBar', () => {
   })
 
   it('badges Needs you with the needs-you count and a failed dot, never working or finished (hearsay-tools/squawk#4882)', () => {
-    renderBar('/', { forge: true }, { signal: { needsYou: 2, failedUnread: 1, inMotion: 3, finishedUnread: 4 } })
-    const tasks = within(bar()).getByRole('link', { name: 'Tasks' })
-    expect(tasks.querySelector('[data-slot="attention-count"]')).toBeNull()
+    renderBar('/needs-you', { forge: true }, { signal: { needsYou: 2, failedUnread: 1, inMotion: 3, finishedUnread: 4 } })
+    const working = within(bar()).getByRole('link', { name: 'Working' })
+    expect(working.querySelector('[data-slot="attention-count"]')).toBeNull()
     const needs = bar().querySelector('[data-tab="/needs-you"]')!
     const count = needs.querySelector('[data-slot="attention-count"]')!
     expect([count.getAttribute('data-signal-tone'), count.getAttribute('data-count')]).toEqual(['amber', '2'])

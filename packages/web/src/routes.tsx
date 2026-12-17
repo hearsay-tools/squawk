@@ -445,13 +445,18 @@ function ScreenFallback({ scope }: { scope: 'workspace' | 'project' }) {
   return scope === 'workspace' ? <LegacyPathRedirect /> : <NotFoundRoute />
 }
 
+function ProjectIndexRedirect() {
+  const { search, hash } = useLocation()
+  return <ScopedNavigate to={`/needs-you${search}${hash}`} replace />
+}
+
 /** The project-scoped route subtree, one definition for the router AND for `matchProjectRoute`,
  *  so the last-page restore agrees with what is actually routed. Only element TREES are built
  *  here; nothing renders. */
 function projectScopeRoute() {
   return (
     <Route path="/p/:projectId" element={<ProjectScopeRoute />}>
-      <Route index element={<ScopedNavigate to="/needs-you" replace />} />
+      <Route index element={<ProjectIndexRedirect />} />
       <Route path="new" element={<NewTaskProjectRoute />} />
       <Route path="needs-you" element={<Suspense fallback={<p role="status">Loading decisions…</p>}><ProjectNeedsYouRoute /></Suspense>} />
       <Route path="working" element={<Suspense fallback={<ActivityLoading />}><ProjectWorkingRoute /></Suspense>} />
@@ -781,7 +786,7 @@ export function AppRoutes() {
           settings. Legacy flat `/tasks/:id/*` links keep redirecting to their owning project via
           `LegacyPathRedirect` below. */}
       <Route path="/needs-you" element={<Suspense fallback={<p role="status">Loading decisions…</p>}><WorkspaceNeedsYouRoute /></Suspense>} />
-      <Route path="/working" element={<Suspense fallback={<ActivityLoading />}><WorkspaceWorkingRoute /></Suspense>} />
+      <Route path="/working" element={<Suspense fallback={<ActivityLoading route="global-working" />}><WorkspaceWorkingRoute /></Suspense>} />
       <Route path="/finished" element={<Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading tasks…</p>}><WorkspaceFinishedRoute /></Suspense>} />
       <Route path="/tools" element={<Suspense fallback={<p role="status">Loading workspace tools…</p>}><WorkspaceToolsRoute /></Suspense>} />
 
