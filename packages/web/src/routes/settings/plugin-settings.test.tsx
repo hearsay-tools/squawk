@@ -16,7 +16,7 @@ const sample: CockpitSettingsSection = {
   fields: [
     { id: 'active', type: 'toggle', label: 'Active', hint: 'Use it.' },
     { id: 'mode', type: 'select', label: 'Mode', hint: 'Choose one.', options: [{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }] },
-    { id: 'count', type: 'number', label: 'Count', hint: 'How many.', min: 1, max: 5, integer: true, required: true },
+    { id: 'count', type: 'number', label: 'Count', hint: 'How many.', min: 0.5, max: 5, integer: true, required: true },
     { id: 'limit', type: 'number', label: 'Limit', hint: 'Optional.', min: 1, max: 5 },
     { id: 'note', type: 'text', label: 'Note', hint: 'What to say.', maxLength: 10, advanced: true, multiline: true },
   ],
@@ -166,4 +166,17 @@ it('accepts large fractional step counts without accepting off-grid reads', () =
   const accepts = (amount: number) => schema.safeParse({ values: { amount } }).success
   expect(accepts(999999.999)).toBe(true)
   expect(accepts(999999.9995)).toBe(false)
+})
+
+it('steps from a fractional minimum to whole values and accepts manual integer entry', async () => {
+  const state = openSection(false, { count: 1 })
+  const count = await screen.findByLabelText<HTMLInputElement>('Count')
+  count.stepUp()
+  expect(count.value).toBe('2')
+  count.stepUp()
+  expect(count.value).toBe('3')
+  fireEvent.input(count, { target: { value: '4' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await screen.findByText('All changes saved')
+  expect(state.writes).toEqual([{ values: { count: 4 } }])
 })

@@ -218,7 +218,8 @@ function Typed({ field, disabled, value, error, edit }: {
   }
   return <SettingsField title={field.label} hint={field.hint} more={field.more} controlId={id} hintId={hintId} reportsDirty>
     {field.type === 'number'
-      ? <Input {...props} type="number" min={field.min} max={field.max} step={field.step ?? (field.integer ? 1 : 'any')} />
+      ? <Input {...props} type="number" min={field.integer && field.step === undefined ? Math.ceil(field.min) : field.min}
+          max={field.max} step={field.step ?? (field.integer ? 1 : 'any')} />
       : field.multiline ? <Textarea {...props} maxLength={field.maxLength} /> : <Input {...props} maxLength={field.maxLength} />}
     {error && <p id={`${id}-error`} className="text-xs text-danger">{error}</p>}
   </SettingsField>
