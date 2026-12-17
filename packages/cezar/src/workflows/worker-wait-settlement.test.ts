@@ -34,7 +34,7 @@ it('readiness closed-session refusal still queued at a crash is delivered after 
     const p = await parent(); const w = await worker(p.id);
     await until(() => store.getRun(p.id)?.status === 'waiting');
     const events = new Map();
-    const disk = readPersistedRuns(join(root, '.ai/cezar')) as Array<RunRecord>;
+    const disk = readPersistedRuns(join(root, '.ai/squawk')) as Array<RunRecord>;
     const text = `Workers are still live: ${w.id}. u-crash`;
     const input = { id: randomUUID(), parentRunId: p.id, source: 'lifecycle' as const, text, createdAt: new Date().toISOString() };
     for (const run of disk) if (run.id === p.id) Object.assign(run, { agentInputs: [...run.agentInputs ?? [], input] });

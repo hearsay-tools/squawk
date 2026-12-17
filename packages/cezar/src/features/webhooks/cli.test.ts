@@ -9,7 +9,7 @@ import { runWebhookCommand, type WebhookIo } from './cli.ts';
 /** `cez webhook` (hearsay-tools/cezarion#1576): what each invocation asks the cockpit, and what
  *  it prints and exits with. The routes themselves are covered by project-webhooks-api.test.ts. */
 
-const ENV = { CEZ_COCKPIT_URL: 'http://127.0.0.1:4321', CEZ_PROJECT_ID: 'proj', CEZ_TASK_ID: 'run-1' };
+const ENV = { HSQ_COCKPIT_URL: 'http://127.0.0.1:4321', HSQ_PROJECT_ID: 'proj', HSQ_TASK_ID: 'run-1' };
 
 function harness(answer: (path: string, init?: { method?: string; body?: unknown }) => HttpResult) {
   const lines: string[] = [];

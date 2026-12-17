@@ -18,6 +18,7 @@ const set = (): ReleaseManifests => ({
   apiClient: { name: '@scope/client', version: '0.1.5' },
   cezar: {
     name: '@scope/impl',
+    bin: { hsq: 'dist/hsq.js' },
     version: '0.1.5',
     devDependencies: { '@scope/client': '^0.1.5' },
   },
@@ -66,6 +67,15 @@ describe('stampManifestSet', () => {
 describe('release identities', () => {
   it('runs the scoped package with its hsq binary, because npm refuses an unscoped `hsq` alias', () => {
     expect(releaseRunCommand(publicationManifests(set()), 'nightly')).toBe('npx -p @hearsay-tools/squawk@nightly hsq');
+  });
+  it('does not republish command aliases from a rollback checkout', () => {
+    const source = set();
+    const bin = { hsq: 'dist/hsq.js', cez: 'dist/index.js', cezarion: 'dist/index.js' };
+    source.cezar.bin = bin;
+    expect(publicationManifests(source).cezar.bin).toEqual({ hsq: 'dist/hsq.js' });
+    expect(source.cezar.bin).toHaveProperty('cez');
+    source.cezar.bin = { cez: 'dist/index.js' };
+    expect(() => publicationManifests(source)).toThrow(/hsq/);
   });
   it('projects the published service name without changing workspace names or dependency keys', () => {
     const source = set();

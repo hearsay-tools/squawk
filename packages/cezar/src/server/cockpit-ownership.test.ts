@@ -1,3 +1,4 @@
+import { markFreshProject } from '../project-migration/fresh.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { projectPaths } from '../project-paths.ts';
@@ -24,7 +25,7 @@ function fixture() {
   roots.push(root);
   const owner = new CockpitOwnership();
   owners.push(owner);
-  return { root, owner, dataDir: join(root, '.ai/cezar') };
+  return { root, owner, dataDir: join(root, '.ai/squawk') };
 }
 afterEach(() => {
   for (const owner of owners.splice(0)) owner.releaseAll();
@@ -155,9 +156,11 @@ it.runIf(process.platform === 'linux' || process.platform === 'darwin')('reclaim
   await expect(fixture().owner.acquire(dataDir)).rejects.toThrow('http://127.0.0.1:4321');
 });
 
-it('refuses a live fallback cockpit before creating legacy state and keeps its claim unchanged', async () => {
+it('refuses a live fallback cockpit before creating new state and keeps its claim unchanged', async () => {
   const { root, owner, dataDir } = fixture();
-  const fallback = join(root, '.ai/squawk');
+  mkdirSync(join(root, '.git'));
+  markFreshProject(root);
+  const fallback = join(root, '.ai/cezar');
   mkdirSync(fallback, { recursive: true });
   const path = join(fallback, 'cockpit.lock');
   const bytes = JSON.stringify({ pid: process.pid, token: randomUUID(), startToken: processStartToken(process.pid), url: 'http://127.0.0.1:4321' });
@@ -169,7 +172,9 @@ it('refuses a live fallback cockpit before creating legacy state and keeps its c
 
 it('refuses an unreadable fallback cockpit lock with its path and keeps the file unchanged', async () => {
   const { root, owner, dataDir } = fixture();
-  const fallback = join(root, '.ai/squawk');
+  mkdirSync(join(root, '.git'));
+  markFreshProject(root);
+  const fallback = join(root, '.ai/cezar');
   mkdirSync(fallback, { recursive: true });
   const path = join(fallback, 'cockpit.lock');
   writeFileSync(path, '{"schema":"from a newer binary"}');

@@ -7,7 +7,7 @@
  * - Only SHA-256 hashes are stored on disk; raw tokens (`hsq_mcp_<base64url(32 bytes)>`) are printed
  *   once on creation and compared per request with `crypto.timingSafeEqual`.
  * - Reads fail closed: a missing, malformed, or unreadable file authorizes nothing.
- * - Optional `HSQ_MCP_TOKEN` (`CEZ_MCP_TOKEN` fallback) grants unscoped bearer access for container
+ * - Optional `HSQ_MCP_TOKEN` grants unscoped bearer access for container
  *   or systemd deployments alongside any per-port file tokens.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';

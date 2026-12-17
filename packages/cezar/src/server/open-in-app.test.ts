@@ -29,13 +29,13 @@ vi.mock('node:child_process', async (importOriginal) => {
 // exemption is still required because `refuseSpawnUnderTest` runs inside `runDetached` BEFORE
 // `spawn`, so it trips on the mock exactly as it would on the real thing. Scoped to the file and
 // restored afterwards, so no other suite inherits the exemption.
-const savedAllowSpawn = process.env.CEZ_ALLOW_TEST_SPAWN;
+const savedAllowSpawn = process.env.HSQ_ALLOW_TEST_SPAWN;
 beforeAll(() => {
-  process.env.CEZ_ALLOW_TEST_SPAWN = '1';
+  process.env.HSQ_ALLOW_TEST_SPAWN = '1';
 });
 afterAll(() => {
-  if (savedAllowSpawn === undefined) delete process.env.CEZ_ALLOW_TEST_SPAWN;
-  else process.env.CEZ_ALLOW_TEST_SPAWN = savedAllowSpawn;
+  if (savedAllowSpawn === undefined) delete process.env.HSQ_ALLOW_TEST_SPAWN;
+  else process.env.HSQ_ALLOW_TEST_SPAWN = savedAllowSpawn;
 });
 
 import {
@@ -271,10 +271,9 @@ describe('agent CLI open targets', () => {
   beforeEach(() => {
     stubDir = mkdtempSync(join(tmpdir(), 'cez-open-in-cli-'));
     vi.stubEnv('PATH', join(stubDir, 'bin'));
-    // No host override: each runner's `*_BIN` setting under both product prefixes.
+    // No host override: each runner's `*_BIN` setting.
     for (const { mock } of registeredRunners()) {
       vi.stubEnv(mock.binEnv, undefined);
-      vi.stubEnv(mock.binEnv.replace(/^CEZ_/, 'HSQ_'), undefined);
     }
   });
 
@@ -307,14 +306,14 @@ describe('agent CLI open targets', () => {
 
   it.each([
     ['claude', 'CLAUDE_BIN'], ['codex', 'CODEX_BIN'], ['opencode', 'OPENCODE_BIN'], ['pi', 'PI_BIN'], ['omp', 'OMP_BIN'],
-  ].flatMap(([runner, suffix]) => ['HSQ_', 'CEZ_'].map((prefix) => [runner!, `${prefix}${suffix}`] as const)))(
+  ].flatMap(([runner, suffix]) => ['HSQ_', 'HSQ_'].map((prefix) => [runner!, `${prefix}${suffix}`] as const)))(
     'finds the %s CLI off PATH through %s', (runner, name) => {
       vi.stubEnv(name, stub(join(stubDir, 'elsewhere')));
       expect(cliTargets().map((target) => target.id)).toEqual([`cli:${runner}`]);
     });
 
   it('leaves out a CLI that is not on PATH and whose override names a missing file', () => {
-    vi.stubEnv('CEZ_CODEX_BIN', join(stubDir, 'missing'));
+    vi.stubEnv('HSQ_CODEX_BIN', join(stubDir, 'missing'));
     expect(cliTargets()).toEqual([]);
   });
 });

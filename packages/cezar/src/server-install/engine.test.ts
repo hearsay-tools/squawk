@@ -47,7 +47,7 @@ function strategyOf(steps: InstallStep[], redeploy?: PlatformStrategy['redeploy'
 
 describe('engine', () => {
   let home: string;
-  const original = process.env.CEZ_HOME;
+  const original = process.env.HSQ_HOME;
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), 'cez-engine-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
@@ -309,7 +309,7 @@ describe('engine', () => {
 
 describe('engine — ledger preservation and uninstall safety (PR #423 review fixes)', () => {
   let home: string;
-  const original = process.env.CEZ_HOME;
+  const original = process.env.HSQ_HOME;
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), 'cez-engine-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
@@ -406,7 +406,7 @@ describe('engine — ledger preservation and uninstall safety (PR #423 review fi
     expect(res.state.platform).toBe('macosx-ngrok');
   });
 
-  it('a real install does not resume from a CEZ_DRY_RUN preview record', async () => {
+  it('a real install does not resume from a HSQ_DRY_RUN preview record', async () => {
     const dry = fakeStep('a');
     await runInstall(strategyOf([dry]), opts({ dryRun: true }));
     expect(loadServerState(undefined, testHome()).dryRun).toBe(true);

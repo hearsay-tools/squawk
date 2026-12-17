@@ -70,7 +70,7 @@ describe('autosave report in the handoff and cockpit (#1004)', () => {
     writeFileSync(join(repoRoot, 'a.txt'), 'base\n');
     await run('git', ['add', '-A'], { cwd: repoRoot });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    dataDir = join(repoRoot, '.ai/cezar');
+    dataDir = join(repoRoot, '.ai/squawk');
     store = RunStore.open(dataDir);
     manager = new WorktreeAutosave({ createRunner: noRunners, home: testHome(), store, repoRoot, dataDir, work: new TrackedWork(),
       semaphore: new WorkspaceSemaphore({ home: testHome() }), disposed: () => false }, unused<ConstructorParameters<typeof WorktreeAutosave>[1]>('autosave host'));

@@ -75,7 +75,7 @@ describe('a project build that removal or a failure overtakes', () => {
     const project = root();
     execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: project });
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@local', 'commit', '-qm', 'base', '--allow-empty'], { cwd: project });
-    seedRuns(join(project, '.ai/cezar'), [{ id: 'kept', title: 'kept', task: 'kept', workflow: 'quick-task', steps: [], status: RUN_STATUS.done, tokensUsed: 0, archived: false, createdAt: '2026-01-01T00:00:00.000Z' }]);
+    seedRuns(join(project, '.ai/squawk'), [{ id: 'kept', title: 'kept', task: 'kept', workflow: 'quick-task', steps: [], status: RUN_STATUS.done, tokensUsed: 0, archived: false, createdAt: '2026-01-01T00:00:00.000Z' }]);
     const reading = latch(), registry = latch();
     const contexts = makeContexts(project, {
       listProjects: async () => { reading.open(); await registry.promise; return [{ id: 'p', root: project, status: 'ok' }]; },
@@ -87,8 +87,8 @@ describe('a project build that removal or a failure overtakes', () => {
     registry.open();
 
     await expect(building).rejects.toBeInstanceOf(ProjectContextsClosedError);
-    expect(readdirSync(join(project, '.ai'))).toEqual(['cezar']);
-    expect(readdirSync(join(project, '.ai/cezar'))).toContain('runs.db');
+    expect(readdirSync(join(project, '.ai'))).toEqual(['squawk']);
+    expect(readdirSync(join(project, '.ai/squawk'))).toContain('runs.db');
   });
 
   it('never claims or creates the data folder of a project removed while its build prepared it', async () => {
@@ -130,7 +130,7 @@ describe('a project build that removal or a failure overtakes', () => {
 
   it.each(['dispose', 'disposeAll'] as const)('a build that waited for a maintenance lease fails as closed after %s, without asking the registry', async (removal) => {
     const project = root();
-    seedRuns(join(project, '.ai/cezar'), []);
+    seedRuns(join(project, '.ai/squawk'), []);
     let reads = 0;
     const asked = latch(), registry = latch();
     const contexts = makeContexts(project, {

@@ -42,7 +42,7 @@ describe('Wait list recovery and cancellation', { timeout: 30_000 }, () => {
     const run = await waitingParent();
     const wait = await registerTimer(run.id, 600);
     store.persistence.flush();
-    const disk = readPersistedRuns(join(root, '.ai/cezar')) as Array<{ id: string; waits?: Wait[] }>;
+    const disk = readPersistedRuns(join(root, '.ai/squawk')) as Array<{ id: string; waits?: Wait[] }>;
     const row = disk.find(entry => entry.id === run.id)!;
     row.waits = row.waits!.map(entry => ({ ...entry, deadline: new Date(Date.now() - 1_000).toISOString() }));
     await restart(false, disk);
@@ -57,7 +57,7 @@ describe('Wait list recovery and cancellation', { timeout: 30_000 }, () => {
     const wait = await registerPr(run.id, 12);
     if (wait.kind !== 'pr') throw Error('expected a CI wait');
     store.persistence.flush();
-    const disk = readPersistedRuns(join(root, '.ai/cezar')) as Array<Record<string, unknown> & { id: string }>;
+    const disk = readPersistedRuns(join(root, '.ai/squawk')) as Array<Record<string, unknown> & { id: string }>;
     const row = disk.find(entry => entry.id === run.id)!;
     const result = success();
     const resolved = { ...wait, phase: WAIT_PHASE.resolved, resolvedAt: result.observedAt, result };
@@ -78,7 +78,7 @@ describe('Wait list recovery and cancellation', { timeout: 30_000 }, () => {
     const ci = await registerPr(run.id, 12);
     const timer = await registerTimer(run.id, 600);
     store.persistence.flush();
-    const disk = readPersistedRuns(join(root, '.ai/cezar')) as Array<Record<string, unknown> & { id: string }>;
+    const disk = readPersistedRuns(join(root, '.ai/squawk')) as Array<Record<string, unknown> & { id: string }>;
     Object.assign(disk.find(entry => entry.id === run.id)!, { status: RUN_STATUS.review });
     await restart(false, disk);
     await until(() => {

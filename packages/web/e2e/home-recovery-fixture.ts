@@ -19,14 +19,14 @@ export type HomeRecoveryControl =
 
 /**
  * Real CLI and HomeStore share one sandbox. Only the deliberate outside-write case bypasses it.
- * The server's CEZ_HOME names the legacy home this fixture migrated, as an operator's does, so a
+ * The server's HSQ_HOME names the legacy home this fixture migrated, as an operator's does, so a
  * boot with the release switch on finds that migration done.
  */
 export async function createHomeRecoveryFixture() {
   const root = mkdtempSync(join(tmpdir(), 'cez-home-recovery-e2e-'))
   const env = fixtureServeEnv(root)
   const legacy = Home.sandbox(join(root, 'legacy'), { layout: 'legacy' })
-  const home = Home.sandbox(env.CEZ_HOME!, { layout: 'split' })
+  const home = Home.sandbox(env.HSQ_HOME!, { layout: 'split' })
   const store = new HomeStore(home)
   const project = { id: 'recovery-project', root, name: 'Recovery project', source: 'local' as const,
     addedAt: '2026-11-07T00:00:00Z', lastOpenedAt: '2026-11-07T00:00:00Z' }
@@ -34,7 +34,7 @@ export async function createHomeRecoveryFixture() {
   Home.seed(legacy, legacy.workspaceUiState, { recoveryFixture: 'original' })
   migrateLegacyHome(legacy, home)
   const server = spawnFixtureServer([join(import.meta.dirname, 'home-recovery-server.mjs'),
-    dirname(squawkCli), root, env.CEZ_HOME!], { env: { ...env, CEZ_HOME: legacy.root } })
+    dirname(squawkCli), root, env.HSQ_HOME!], { env: { ...env, HSQ_HOME: legacy.root } })
   try {
     const origin = await waitForFixtureServer(server)
     const control = async (command: HomeRecoveryControl): Promise<void> => {

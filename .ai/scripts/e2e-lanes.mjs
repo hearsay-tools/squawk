@@ -189,7 +189,7 @@ export function cloneIsolatedCheckout({ repoRoot, root: laneRoot, baseRef = 'HEA
     }
     // hearsay-tools/squawk#4516: a checkout with no remote (an isolated Squeal checkout) would
     // serve a repo with no forge, and the GitHub specs would fail. Give it CI's origin;
-    // GitHub data is mocked under CEZ_DRY_RUN, so nothing reads the network through it.
+    // GitHub data is mocked under HSQ_DRY_RUN, so nothing reads the network through it.
     if (metadata.remotes.length === 0) {
       git(laneRoot, 'remote', 'add', 'origin', FALLBACK_ORIGIN);
       // An inherited insteadOf rule would make Git read another URL than the one promised.

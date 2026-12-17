@@ -13,7 +13,7 @@ sealTestRunners();
 
 
 // These fixtures exercise checks and Git, never the auxiliary LLM namer.
-beforeEach(() => vi.stubEnv('CEZ_AUTONAME', '0'));
+beforeEach(() => vi.stubEnv('HSQ_AUTONAME', '0'));
 afterEach(() => vi.unstubAllEnvs());
 
 const roots: string[] = [];
@@ -26,7 +26,7 @@ function fixture() {
   execFileSync('git', ['config', 'gc.auto', '0'], { cwd: root });
   execFileSync('git', ['config', 'maintenance.auto', 'false'], { cwd: root });
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@l', 'commit', '--allow-empty', '-q', '-m', 'b'], { cwd: root });
-  const store = RunStore.open(join(root, '.ai/cezar'));
+  const store = RunStore.open(join(root, '.ai/squawk'));
   return { root, store, manager: createFixtureManager(store, root) };
 }
 

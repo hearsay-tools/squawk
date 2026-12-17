@@ -9,8 +9,8 @@ import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './f
 export async function createTabFixture(buildRoot = process.cwd(), options: { remote?: boolean | undefined; basicAuth?: boolean; serverPackage?: string; taskList?: 'project' | 'global'; taskListSizes?: { active: number; archived: number; projects: number }; indexSeed?: boolean } = {}) {
   const serverPackage = resolve(buildRoot, options.serverPackage ?? '.ai/qa/build/cezar')
   const root = mkdtempSync('/tmp/cez-tabs-')
-  const env = fixtureServeEnv(root, { CEZ_REMOTE: options.remote ? '1' : '0' })
-  for (const key of ['CEZ_TASK_ID', 'CEZ_HANDOFF_FILE', 'CEZ_ARTIFACTS_DIR']) delete env[key]
+  const env = fixtureServeEnv(root, { HSQ_REMOTE: options.remote ? '1' : '0' })
+  for (const key of ['HSQ_TASK_ID', 'HSQ_HANDOFF_FILE', 'HSQ_ARTIFACTS_DIR']) delete env[key]
   const server = spawnFixtureServer([resolve('packages/web/scripts/tab-fixture-server.mjs'), root, serverPackage, ...(options.taskList ? [options.basicAuth ? 'basic-auth' : 'none', options.taskList, ...(options.taskListSizes ? [JSON.stringify(options.taskListSizes)] : [])] : options.basicAuth ? ['basic-auth'] : []), ...(options.indexSeed ? ['--index'] : [])], { env }, { timeoutMs: 60_000 })
   let controlOrigin = ''
   server.stdout?.on('data', chunk => { const match = /control → (http:\/\/127\.0\.0\.1:\d+)/.exec(String(chunk)); if (match) controlOrigin = match[1]! })

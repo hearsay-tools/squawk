@@ -6,7 +6,7 @@ const PROMPT_ACK_REASON = 'Claude acknowledges input with its own stdin write, s
 /** The claude runner's native mock and its scenario adapter (the `mock` part). Data only. */
 export const CLAUDE_MOCK = {
   askResumeCases: [{ kind: 'squawk_ask', scenario: 'ask-resume', answer: 'Library: Vitest' }],
-  binEnv: 'CEZ_CLAUDE_BIN',
+  binEnv: 'HSQ_CLAUDE_BIN',
   script: 'mock-claude.mjs',
   scenarios: {
     ...COMMON_MOCK_SCENARIOS,

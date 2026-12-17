@@ -7,7 +7,7 @@ it('reports shadowed, empty and unread legacy names once per boot without values
   const env = { CEZ_HOME: '/legacy-private', HSQ_HOME: '/preferred-private', CEZ_UNUSED: 'secret', CEZ_EMPTY: '', CEZ_UNSET: undefined };
   boot(env, { warn });
   boot(env, { warn });
-  expect(warn).toHaveBeenCalledExactlyOnceWith('[hsq] Legacy environment names are set: CEZ_EMPTY, CEZ_HOME, CEZ_UNUSED. Use the matching HSQ_* names. CEZ_HOME remains supported.');
+  expect(warn).toHaveBeenCalledExactlyOnceWith('[hsq] Ignored environment names: CEZ_EMPTY, CEZ_HOME, CEZ_UNUSED. Use the matching HSQ_* names.');
   createLegacyEnvWarning()(env, { warn });
   expect(warn).toHaveBeenCalledTimes(2);
 });

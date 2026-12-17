@@ -45,7 +45,7 @@ export const CODEX_SESSION_WIRE: SessionWire = {
     // server's mode is `approve`; approval_policy stays the user's (#381).
     expect(config![`mcp_servers.${descriptor.name}`]).toEqual({
       command: descriptor.command, args: descriptor.args,
-      env_vars: ['CEZ_TOOL_TOKEN', 'CEZ_TOOL_SOCKET', 'CEZ_AUTOMATIONS'],
+      env_vars: ['HSQ_TOOL_TOKEN', 'HSQ_TOOL_SOCKET', 'HSQ_AUTOMATIONS'],
       default_tools_approval_mode: 'approve',
     });
     expect(config).not.toHaveProperty('approval_policy');

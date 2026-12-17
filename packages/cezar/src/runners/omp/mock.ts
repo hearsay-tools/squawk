@@ -3,13 +3,13 @@ import { type RunnerMock, MOCK_BASELINE_PROMPT, COMMON_MOCK_SCENARIOS, STDIO_ASK
 /** The omp runner's native mock and its scenario adapter (the `mock` part). Data only. */
 export const OMP_MOCK = {
   askResumeCases: [{ kind: 'squawk_ask', scenario: 'ask-resume', answer: 'Library: Vitest' }],
-  binEnv: 'CEZ_OMP_BIN',
+  binEnv: 'HSQ_OMP_BIN',
   script: 'mock-omp-rpc.mjs',
   implicitAutoResume: true,
-  // scripts/mock-omp-rpc.mjs: CEZ_MOCK_OMP_RESUME_MOVED reports the session moved to a new id.
-  missingSession: { session: 'empty-file', env: { CEZ_MOCK_OMP_RESUME_MOVED: '1' } },
+  // scripts/mock-omp-rpc.mjs: HSQ_MOCK_OMP_RESUME_MOVED reports the session moved to a new id.
+  missingSession: { session: 'empty-file', env: { HSQ_MOCK_OMP_RESUME_MOVED: '1' } },
   // scripts/mock-omp-rpc.mjs reads these at start: a closed input pipe, and an implicit autoResume.
-  scenarioEnv: { 'closed-input': { CEZ_MOCK_OMP_CLOSED_INPUT: '1' }, 'auto-resumed': { CEZ_MOCK_OMP_AUTO_RESUME: '1' } },
+  scenarioEnv: { 'closed-input': { HSQ_MOCK_OMP_CLOSED_INPUT: '1' }, 'auto-resumed': { HSQ_MOCK_OMP_AUTO_RESUME: '1' } },
   scenarios: {
     ...COMMON_MOCK_SCENARIOS,
     ...STDIO_ASK_MOCK_SCENARIOS,

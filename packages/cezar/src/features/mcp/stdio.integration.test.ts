@@ -31,7 +31,7 @@ const TSX_IMPORT = fileURLToPath(import.meta.resolve('tsx'));
 function cleanEnv(extra: Record<string, string> = {}): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && key !== 'HSQ_TASK_ID' && key !== 'CEZ_TASK_ID') env[key] = value;
+    if (value !== undefined && key !== 'HSQ_TASK_ID') env[key] = value;
   }
   return { ...env, ...extra };
 }
@@ -51,12 +51,12 @@ interface IntegrationCockpit {
 }
 
 async function startIntegrationCockpit(): Promise<IntegrationCockpit> {
-  const savedDryRun = process.env.CEZ_DRY_RUN;
-  process.env.CEZ_DRY_RUN = '1';
+  const savedDryRun = process.env.HSQ_DRY_RUN;
+  process.env.HSQ_DRY_RUN = '1';
   const home = testHome();
   const repoRoot = mkdtempSync(join(tmpdir(), 'hsq-mcp-stdio-'));
   const entry = await registerProject(repoRoot, 'local', home);
-  const store = RunStore.open(join(repoRoot, '.ai/cezar'));
+  const store = RunStore.open(join(repoRoot, '.ai/squawk'));
   const manager = createFakeRunManager(store, repoRoot, {
     createRunner,
     home,
@@ -86,8 +86,8 @@ async function startIntegrationCockpit(): Promise<IntegrationCockpit> {
       store.close();
       await removeProject(entry.id, home).catch(() => {});
       rmSync(repoRoot, { recursive: true, force: true });
-      if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-      else process.env.CEZ_DRY_RUN = savedDryRun;
+      if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+      else process.env.HSQ_DRY_RUN = savedDryRun;
     },
   };
 }

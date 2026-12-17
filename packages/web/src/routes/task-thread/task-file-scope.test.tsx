@@ -76,7 +76,7 @@ describe('TaskFileScope project ownership (#925)', () => {
 
   it('leaves the context unscoped on a route that names no project', () => {
     // A global surface (no `/p/:projectId` prefix) must not stamp whatever the ambient scope
-    // says: an owner-less context renders flat links, which LegacyPathRedirect resolves.
+    // says: an owner-less context cannot generate project links.
     render(
       <MemoryRouter initialEntries={['/tools']}>
         <Routes>

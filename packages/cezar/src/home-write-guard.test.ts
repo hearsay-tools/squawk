@@ -158,7 +158,7 @@ describe('home write guard with HOME pinned to a sandbox', () => {
     try {
       fs.mkdirSync(join(account, '.cezar'), { recursive: true });
       fs.symlinkSync(account, alias, 'dir');
-      const home = testHome({ CEZ_HOME: join(alias, '.cezar') });
+      const home = testHome({ HSQ_HOME: join(alias, '.cezar') });
       expect(() => {
         if (operation === 'write') state.saveServerState(freshServerState(), 'named', home);
         else if (operation === 'delete') state.deleteServerState('named', home);
@@ -243,7 +243,7 @@ describe('home write guard with HOME pinned to a sandbox', () => {
 
   it.each(['atomic JSON', 'agent accounts', 'remote settings', 'server state'])('blocks %s before any filesystem mutation', async (writer) => {
     vi.stubEnv('HOME', '/tmp/cez-guard-sandbox');
-    const home = testHome({ CEZ_HOME: realHome });
+    const home = testHome({ HSQ_HOME: realHome });
     const write = () => {
       if (writer === 'atomic JSON') return atomicWriteJsonSync(join(realHome, 'config.json'), {});
       if (writer === 'agent accounts') return mergeWriteAgentAccounts(() => {}, home);
@@ -257,7 +257,7 @@ describe('home write guard with HOME pinned to a sandbox', () => {
   });
 
   it('does not let a custom env without VITEST bypass the process guard', async () => {
-    await expect(enableRemoteSettings(4321, { CEZ_HOME: realHome }, undefined, testHome({ CEZ_HOME: realHome }))).rejects.toThrow('refusing to write');
+    await expect(enableRemoteSettings(4321, { HSQ_HOME: realHome }, undefined, testHome({ HSQ_HOME: realHome }))).rejects.toThrow('refusing to write');
     expect(mkdir).not.toHaveBeenCalled();
     expect(() => assertSquawkHomeWriteIsSandboxed(join(realHome, 'file'), {})).toThrow('refusing to write');
   });
@@ -279,9 +279,9 @@ describe('home write guard with HOME pinned to a sandbox', () => {
     const fixture = fs.mkdtempSync(join(tmpdir(), 'cez-guard-remote-'));
     mutationScope.root = fixture;
     try {
-      const env = { CEZ_HOME: fixture };
+      const env = { HSQ_HOME: fixture };
       const home = Home.sandbox(fixture);
-      vi.mocked(mkdirSync).mockImplementationOnce((path, options) => { env.CEZ_HOME = realHome; return fs.mkdirSync(path, options); });
+      vi.mocked(mkdirSync).mockImplementationOnce((path, options) => { env.HSQ_HOME = realHome; return fs.mkdirSync(path, options); });
       await enableRemoteSettings(4321, env, undefined, home);
       expect(JSON.parse(readFileSync(join(home.remoteSettings, '4321.json'), 'utf8'))).toHaveProperty('enabledAt');
       for (const [path] of vi.mocked(renameSync).mock.calls) expect(String(path)).not.toContain(realHome);

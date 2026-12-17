@@ -181,11 +181,11 @@ describe('agentTmpEnv — per-run temp directory (#785)', () => {
     expect(readFileSync(join(env.TMPDIR as string, '.cez-run'), 'utf8')).toBe('run-e');
   });
 
-  describe('CEZ_AGENT_TMPDIR=0 opt-out', () => {
+  describe('HSQ_AGENT_TMPDIR=0 opt-out', () => {
     it('leaves the host TMPDIR in force and mints no directory', () => {
       const host = mkdtempSync(join(realpathSync(tmpdir()), 'cez-host-tmp-'));
       try {
-        const env = agentTmpEnv(dataDir, 'run-f', { CEZ_AGENT_TMPDIR: '0', TMPDIR: host });
+        const env = agentTmpEnv(dataDir, 'run-f', { HSQ_AGENT_TMPDIR: '0', TMPDIR: host });
         expect(env).toEqual({});
         expect(existsSync(agentTmpDir(dataDir, 'run-f'))).toBe(false);
         expect(existsSync(agentShortTmpDir(dataDir, 'run-f'))).toBe(false);
@@ -200,7 +200,7 @@ describe('agentTmpEnv — per-run temp directory (#785)', () => {
     it('does not preflight anything either, however broken the host TMPDIR is', () => {
       expect(() =>
         agentTmpEnv(dataDir, 'run-g', {
-          CEZ_AGENT_TMPDIR: '0',
+          HSQ_AGENT_TMPDIR: '0',
           TMPDIR: join(dataDir, 'does-not-exist'),
         }),
       ).not.toThrow();
@@ -208,14 +208,14 @@ describe('agentTmpEnv — per-run temp directory (#785)', () => {
 
     it('is not fooled by an unusable directory it would otherwise have minted', () => {
       writeFileSync(join(dataDir, 'tmp'), 'not a directory', 'utf8');
-      expect(agentTmpEnv(dataDir, 'run-h', { CEZ_AGENT_TMPDIR: '0' })).toEqual({});
+      expect(agentTmpEnv(dataDir, 'run-h', { HSQ_AGENT_TMPDIR: '0' })).toEqual({});
     });
 
     it('only an exact "0" disables it', () => {
       expect(agentTmpDirEnabled({})).toBe(true);
-      expect(agentTmpDirEnabled({ CEZ_AGENT_TMPDIR: '1' })).toBe(true);
-      expect(agentTmpDirEnabled({ CEZ_AGENT_TMPDIR: 'false' })).toBe(true);
-      expect(agentTmpDirEnabled({ CEZ_AGENT_TMPDIR: '0' })).toBe(false);
+      expect(agentTmpDirEnabled({ HSQ_AGENT_TMPDIR: '1' })).toBe(true);
+      expect(agentTmpDirEnabled({ HSQ_AGENT_TMPDIR: 'false' })).toBe(true);
+      expect(agentTmpDirEnabled({ HSQ_AGENT_TMPDIR: '0' })).toBe(false);
     });
   });
 });
@@ -1114,8 +1114,8 @@ describe('HSQ_AGENT_TMPDIR base mode', () => {
     expect(() => gitSync(['rev-parse', '--git-dir'], { cwd: dir, stdio: 'ignore' })).toThrow();
   });
 
-  it('works under the CEZ_ spelling', () => {
-    expect(dirname(minted(dataDir, runId, { CEZ_AGENT_TMPDIR: base }))).toBe(base);
+  it('works under the HSQ_ spelling', () => {
+    expect(dirname(minted(dataDir, runId, { HSQ_AGENT_TMPDIR: base }))).toBe(base);
   });
 
   it('resolves a symlinked base to its target', () => {

@@ -27,14 +27,14 @@ describe('provider action gating', () => {
   let dataDir: string;
   let store: RunStore;
   let app: Hono;
-  const savedModelsLocked = process.env.CEZ_AGENT_MODELS_LOCKED;
-  const savedDryRun = process.env.CEZ_DRY_RUN;
+  const savedModelsLocked = process.env.HSQ_AGENT_MODELS_LOCKED;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
 
   beforeEach(() => {
-    delete process.env.CEZ_AGENT_MODELS_LOCKED;
-    process.env.CEZ_DRY_RUN = '1';
+    delete process.env.HSQ_AGENT_MODELS_LOCKED;
+    process.env.HSQ_DRY_RUN = '1';
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-provider-action-gating-'));
-    dataDir = join(repoRoot, '.ai/cezar');
+    dataDir = join(repoRoot, '.ai/squawk');
     store = RunStore.open(dataDir);
   });
 
@@ -42,10 +42,10 @@ describe('provider action gating', () => {
     await drainFixtureManagers(repoRoot);
     store.persistence.flush();
     rmSync(repoRoot, { recursive: true, force: true });
-    if (savedModelsLocked === undefined) delete process.env.CEZ_AGENT_MODELS_LOCKED;
-    else process.env.CEZ_AGENT_MODELS_LOCKED = savedModelsLocked;
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedDryRun;
+    if (savedModelsLocked === undefined) delete process.env.HSQ_AGENT_MODELS_LOCKED;
+    else process.env.HSQ_AGENT_MODELS_LOCKED = savedModelsLocked;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedDryRun;
   });
 
   it.each([false, true])('preserves inherited account affinity through a real replay (switch provider: %s)', async (switchProvider) => {
@@ -76,19 +76,19 @@ describe('provider availability preserves existing execution', () => {
   let manager: RunManager;
   let semaphore: WorkspaceSemaphore;
   let runId: string | undefined;
-  const savedDryRun = process.env.CEZ_DRY_RUN;
-  const savedCodexBin = process.env.CEZ_CODEX_BIN;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
+  const savedCodexBin = process.env.HSQ_CODEX_BIN;
 
   beforeEach(() => {
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
     // Resolved from this file, not the cwd: the fixture is a sibling of the source under test,
     // so the path holds wherever vitest is invoked from and survives the tree moving.
-    process.env.CEZ_CODEX_BIN = join(
+    process.env.HSQ_CODEX_BIN = join(
       import.meta.dirname,
       '../runners/codex/__fixtures__/mock-codex-app-server.mjs',
     );
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-provider-continuity-'));
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     semaphore = new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 }, load: async () => ({ maxParallel: 1, memoryLimitMb: 0 }) });
     manager = createFixtureManager(store, repoRoot, { home: testHome(), semaphore });
   });
@@ -98,10 +98,10 @@ describe('provider availability preserves existing execution', () => {
     if (runId) manager.cancel(runId);
     store.persistence.flush();
     rmSync(repoRoot, { recursive: true, force: true });
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedDryRun;
-    if (savedCodexBin === undefined) delete process.env.CEZ_CODEX_BIN;
-    else process.env.CEZ_CODEX_BIN = savedCodexBin;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedDryRun;
+    if (savedCodexBin === undefined) delete process.env.HSQ_CODEX_BIN;
+    else process.env.HSQ_CODEX_BIN = savedCodexBin;
   });
 
   const waitFor = async (predicate: () => boolean, timeoutMs = 15_000) => {

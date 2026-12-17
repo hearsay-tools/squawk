@@ -134,16 +134,16 @@ const NOTE = 'pi: stopped a runaway reply (over 64 KiB of text in one message) a
 const FAILURE = 'pi: cliproxy-grok/grok-4.7 request failed: Squawk stopped a runaway reply twice (over 64 KiB of text in one message)';
 
 describe('pi runaway-reply retry (hearsay-tools/squawk#4236)', () => {
-  const saved = process.env.CEZ_DRY_RUN;
+  const saved = process.env.HSQ_DRY_RUN;
   let cwd: string;
 
   beforeEach(() => {
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
     cwd = mkdtempSync(join(tmpdir(), 'cez-pi-runaway-'));
   });
   afterEach(() => {
-    if (saved === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = saved;
+    if (saved === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = saved;
     rmSync(cwd, { recursive: true, force: true });
   });
 

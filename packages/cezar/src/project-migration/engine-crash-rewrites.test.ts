@@ -1,3 +1,4 @@
+import './legacy-layout.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { reportsIndex } from '../features/reports/reports-index.ts';

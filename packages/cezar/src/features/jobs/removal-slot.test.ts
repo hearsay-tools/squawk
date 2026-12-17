@@ -13,7 +13,7 @@ let root: string;
 let dataDir: string;
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'cez-job-gate-'));
-  dataDir = join(root, '.ai/cezar');
+  dataDir = join(root, '.ai/squawk');
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 

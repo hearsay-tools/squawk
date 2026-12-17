@@ -31,7 +31,7 @@ it.each(paths)('keeps %s gated, and says how to turn automations on, when they a
   const request = vi.fn()
   mountAt(path, request, { automations: false })
   expect(screen.getByText('Automations are off')).not.toBeNull()
-  expect(screen.getByText(/Unset CEZ_AUTOMATIONS/)).not.toBeNull()
+  expect(screen.getByText(/Unset HSQ_AUTOMATIONS/)).not.toBeNull()
   expect(screen.queryByRole('button', { name: /^Save/ })).toBeNull()
   expect(request).not.toHaveBeenCalled()
 })

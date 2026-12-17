@@ -27,7 +27,7 @@ function tempRoot() {
   return root;
 }
 function reader(control: { path: string }, kinds: Parameters<typeof readDeliveryControl>[0] = ['reject', 'hold-ack', 'hold-response']) {
-  vi.stubEnv('CEZ_MOCK_DELIVERY_CONTROL', control.path);
+  vi.stubEnv('HSQ_MOCK_DELIVERY_CONTROL', control.path);
   return readDeliveryControl(kinds);
 }
 
@@ -47,8 +47,8 @@ describe('native delivery control module', () => {
     ['a missing file', () => join(tempRoot(), 'missing.json')],
     ['invalid JSON', () => { const path = join(tempRoot(), 'bad.json'); writeFileSync(path, '{'); return path; }],
   ])('fails closed on %s', (_name, path) => {
-    vi.stubEnv('CEZ_MOCK_DELIVERY_CONTROL', path());
-    expect(() => readDeliveryControl(['hold-response'])).toThrow(/^CEZ_MOCK_DELIVERY_CONTROL: /);
+    vi.stubEnv('HSQ_MOCK_DELIVERY_CONTROL', path());
+    expect(() => readDeliveryControl(['hold-response'])).toThrow(/^HSQ_MOCK_DELIVERY_CONTROL: /);
   });
 
   it('runs unconfigured on an unsupported kind until an input matches, then exits with the variable named', () => {
@@ -59,7 +59,7 @@ describe('native delivery control module', () => {
     try {
       expect(delivery.holdResponse('other')).toBeUndefined();
       expect(() => delivery.holdResponse('x reject-owned-turn')).toThrow('exit 1');
-      expect(stderr).toHaveBeenCalledWith('CEZ_MOCK_DELIVERY_CONTROL: this native mock does not support reject\n');
+      expect(stderr).toHaveBeenCalledWith('HSQ_MOCK_DELIVERY_CONTROL: this native mock does not support reject\n');
     } finally { stderr.mockRestore(); exit.mockRestore(); }
   });
 
@@ -131,12 +131,12 @@ describe('native delivery control module', () => {
 // never sees a provider refusal or a held acknowledgement; its runners/<id>/mock.ts declares those
 // kinds as the named exemptions U13 and U12.
 const KIND_CRITERION: Partial<Record<DeliveryKind, string>> = { reject: 'U13', 'hold-ack': 'U12' };
-const ENV_BASE = { CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: '' };
+const ENV_BASE = { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '' };
 type Wire = { v1: readonly AgentEvent[]; v2: readonly UiEvent[] };
 /** A baseline turn on a fresh native subprocess, then `exercise` once it has ended. */
 function seam(runner: string, path: string, exercise?: (session: AgentSession, wire: Wire) => Promise<void>) {
   return driveSeam(runner, 'baseline', {
-    spec: { env: { ...ENV_BASE, CEZ_MOCK_DELIVERY_CONTROL: path } },
+    spec: { env: { ...ENV_BASE, HSQ_MOCK_DELIVERY_CONTROL: path } },
     whileOpen: async (session, wire) => {
       await waitFor(() => wire.v1.some(event => event.type === 'turn-end' || event.type === 'error'));
       expect(wire.v1.filter(event => event.type === 'error')).toEqual([]);
@@ -284,28 +284,28 @@ describe.each(BUILT_IN_RUNNER_IDS)('%s native delivery control', runner => {
       expect(exemptionFor(criterion, runner)?.kind).toBe('capability-absent');
       const unsupported = control({ kind, match: 'unsupported-control' });
       // Unmatched inputs run as if unconfigured: a mixed-runner fixture reaches this mock too.
-      expect((await driveSeam(runner, 'baseline', { spec: { env: { ...ENV_BASE, CEZ_MOCK_DELIVERY_CONTROL: unsupported.path } } }))
+      expect((await driveSeam(runner, 'baseline', { spec: { env: { ...ENV_BASE, HSQ_MOCK_DELIVERY_CONTROL: unsupported.path } } }))
         .v1.some(event => event.type === 'turn-end')).toBe(true);
       const observation = await driveSeam(runner, 'baseline', {
-        spec: { userPrompt: 'mock:agent-echo unsupported-control', env: { ...ENV_BASE, CEZ_MOCK_DELIVERY_CONTROL: unsupported.path } } });
+        spec: { userPrompt: 'mock:agent-echo unsupported-control', env: { ...ENV_BASE, HSQ_MOCK_DELIVERY_CONTROL: unsupported.path } } });
       expect(observation.v1.some(event => event.type === 'turn-end')).toBe(false);
-      expect(JSON.stringify(observation)).toContain(`CEZ_MOCK_DELIVERY_CONTROL: this native mock does not support ${kind}`);
+      expect(JSON.stringify(observation)).toContain(`HSQ_MOCK_DELIVERY_CONTROL: this native mock does not support ${kind}`);
     }, 60_000);
   }
 
   it('fails closed on a malformed control and never completes a turn', async () => {
     const path = join(tempRoot(), 'native-delivery-control.json');
     writeFileSync(path, '{');
-    const observation = await driveSeam(runner, 'baseline', { spec: { env: { ...ENV_BASE, CEZ_MOCK_DELIVERY_CONTROL: path } } });
+    const observation = await driveSeam(runner, 'baseline', { spec: { env: { ...ENV_BASE, HSQ_MOCK_DELIVERY_CONTROL: path } } });
     expect(observation.v1.some(event => event.type === 'turn-end')).toBe(false);
-    expect(JSON.stringify(observation)).toContain('CEZ_MOCK_DELIVERY_CONTROL');
+    expect(JSON.stringify(observation)).toContain('HSQ_MOCK_DELIVERY_CONTROL');
   }, 60_000);
 });
 
 it('fails closed on an empty control variable', async () => {
-  const observation = await driveSeam(BUILT_IN_RUNNER_IDS[0]!, 'baseline', { spec: { env: { ...ENV_BASE, CEZ_MOCK_DELIVERY_CONTROL: '' } } });
+  const observation = await driveSeam(BUILT_IN_RUNNER_IDS[0]!, 'baseline', { spec: { env: { ...ENV_BASE, HSQ_MOCK_DELIVERY_CONTROL: '' } } });
   expect(observation.v1.some(event => event.type === 'turn-end')).toBe(false);
-  expect(JSON.stringify(observation)).toContain('CEZ_MOCK_DELIVERY_CONTROL');
+  expect(JSON.stringify(observation)).toContain('HSQ_MOCK_DELIVERY_CONTROL');
 }, 60_000);
 
 // Scenario branches that answer a prompt before the ordinary turn: a configured control still
@@ -372,8 +372,8 @@ describe.each(httpDeliveryControlRunners())('%s HTTP delivery control', runner =
     const releaseTurn = join(tempRoot(), 'release-turn');
     const requests = join(tempRoot(), 'requests.ndjson');
     await driveSeam(runner, 'hold-gated', {
-      spec: { env: { ...ENV_BASE, CEZ_MOCK_DELIVERY_CONTROL: holdAck.path,
-        CEZ_MOCK_RELEASE_FILE: releaseTurn, CEZ_MOCK_ARGS_FILE: requests } },
+      spec: { env: { ...ENV_BASE, HSQ_MOCK_DELIVERY_CONTROL: holdAck.path,
+        HSQ_MOCK_RELEASE_FILE: releaseTurn, HSQ_MOCK_ARGS_FILE: requests } },
       whileOpen: async (session, wire) => {
         // The native request record proves the opening turn reached the server. Its
         // content stays behind releaseTurn, so host load cannot end it before the steer.
@@ -424,6 +424,6 @@ it('pi keeps turn framing for a prompt queued behind a held response', async () 
   };
   const ordinary = await frames({});
   const hold = createDeliveryControl(tempRoot(), { kind: 'hold-response', match: 'held one' });
-  expect(await frames({ CEZ_MOCK_DELIVERY_CONTROL: hold.path }, hold.release, hold.held)).toEqual(ordinary);
+  expect(await frames({ HSQ_MOCK_DELIVERY_CONTROL: hold.path }, hold.release, hold.held)).toEqual(ordinary);
   expect(ordinary.filter(frame => frame.startsWith('user:'))).toEqual(['user:mock:agent-echo held one', 'user:mock:agent-echo held two']);
 }, 60_000);

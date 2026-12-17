@@ -33,13 +33,13 @@ beforeAll(async () => {
   const dir = join(project, '.ai/squawk/runs')
   mkdirSync(dir, { recursive: true })
   const env = fixtureServeEnv(project)
-  mkdirSync(env.CEZ_HOME!, { recursive: true })
-  const home = Home.sandbox(env.CEZ_HOME!)
+  mkdirSync(env.HSQ_HOME!, { recursive: true })
+  const home = Home.sandbox(env.HSQ_HOME!)
   Home.seedBytes(home, home.workspaceConfig, Buffer.from(JSON.stringify({ projects: [{ id: 'shelf', root: project }, { id: 'empty', root: empty }] })))
   const source = join(root, 'quarterly.html')
   writeFileSync(source, '<title>Quarterly report</title><h1>Published results</h1>')
   const publication = JSON.parse(execFileSync(process.execPath, [squawkCli, 'artifact', 'publish', source], {
-    cwd: project, env: { ...env, CEZ_PROJECT_ID: 'shelf', CEZ_TASK_ID: runIds[0], CEZ_ARTIFACTS_DIR: join(dir, `${runIds[0]}-artifacts`) }, encoding: 'utf8',
+    cwd: project, env: { ...env, HSQ_PROJECT_ID: 'shelf', HSQ_TASK_ID: runIds[0], HSQ_ARTIFACTS_DIR: join(dir, `${runIds[0]}-artifacts`) }, encoding: 'utf8',
   })) as { artifact: { sha256: string; size: number }; id: string }
   // The first snapshot uses the real CLI. Seed the remaining owned snapshots explicitly:
   // each is a different task/id with the same filename and bytes, and a known publication date.
@@ -188,8 +188,8 @@ it('sends a deleted snapshot\'s row to its task and drops reports after snapshot
       sourceDatabase.close()
     }
     const env = fixtureServeEnv(project)
-    mkdirSync(env.CEZ_HOME!, { recursive: true })
-    const home = Home.sandbox(env.CEZ_HOME!)
+    mkdirSync(env.HSQ_HOME!, { recursive: true })
+    const home = Home.sandbox(env.HSQ_HOME!)
     Home.seedBytes(home, home.workspaceConfig, Buffer.from(JSON.stringify({ projects: [{ id: 'shelf', root: project }] })))
     deletionServer = spawnFixtureServer([squawkCli, 'serve', '--repo', project, '--port', '0', '--no-open'], { env })
     const browser = deletionBrowser = AgentBrowser.open(`report-deletion-${process.pid}`)

@@ -149,7 +149,7 @@ command that the `squawk_wait` tool description names, and wait for it with a pr
 started with `&`, `nohup` or a runner's background tool can end with the shell call or the session.
 
 The command creates and removes its own standalone checkout of `HEAD`, with no remote and no
-`CEZ_*` variables, so Stryker never edits the worktree that Squeal validates and a mutant cannot reach
+`HSQ_*` variables, so Stryker never edits the worktree that Squeal validates and a mutant cannot reach
 the live repository or cockpit. Contract files also run their direct server and web consumer tests; add
 `--tests <test files>` for more contract consumers. The file's own package pass measures static
 mutants (code that runs at import) and counts them; the consumer pass skips them. The command measures the committed HEAD, including committed tests, rather than uncommitted edits.

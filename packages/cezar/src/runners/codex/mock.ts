@@ -6,7 +6,7 @@ const PROMPT_ACK_REASON = 'Codex refuses agent input only while a human prompt i
 /** The codex runner's native mock and its scenario adapter (the `mock` part). Data only. */
 export const CODEX_MOCK = {
   askResumeCases: [{ kind: 'item/tool/requestUserInput', scenario: 'ask-resume', answer: 'Library: Vitest' }],
-  binEnv: 'CEZ_CODEX_BIN',
+  binEnv: 'HSQ_CODEX_BIN',
   script: 'mock-codex-app-server.mjs',
   resumeSessionId: 'th_mock_1',
   approvalDecisions: [

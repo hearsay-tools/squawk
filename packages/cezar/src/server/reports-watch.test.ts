@@ -60,7 +60,7 @@ function fakeRuns(dataDir: string) {
 
 let root: string, dataDir: string, store: ReturnType<typeof fakeRuns>;
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'reports-watch-')); dataDir = join(root, '.ai/cezar'); store = fakeRuns(dataDir);
+  root = mkdtempSync(join(tmpdir(), 'reports-watch-')); dataDir = join(root, '.ai/squawk'); store = fakeRuns(dataDir);
 });
 afterEach(() => { store.close(); vi.useRealTimers(); vi.restoreAllMocks(); rmSync(root, { recursive: true, force: true }); });
 const task = () => store.create();

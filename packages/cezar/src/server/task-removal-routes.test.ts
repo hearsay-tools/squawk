@@ -42,13 +42,13 @@ describe('HTTP task removal routes — Behavior change A (E4 S3)', { timeout: 30
   let cezHome: string;
   let store: RunStore;
   let app: Hono;
-  const savedHome = process.env.CEZ_HOME;
+  const savedHome = process.env.HSQ_HOME;
   const liveChildren: ChildProcess[] = [];
 
   beforeEach(async () => {
     setHostScope({ backend: 'groups', reason: 'task-removal-routes-test' });
     ({ repoRoot, cezHome } = await worktreesRepo());
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     app = createApp({ home: testHome(), repoRoot, store, manager: claimsManager(store), version: '0.0.0-test' });
   });
 
@@ -73,7 +73,7 @@ describe('HTTP task removal routes — Behavior change A (E4 S3)', { timeout: 30
 
   it('DELETE /runs/:id runs failing worktreeTeardown, warns, returns 200 TaskRemoveResult with teardownWarning, and removes history (D3)', async () => {
     const { rec, wt } = await seedPlainWorktreeTask();
-    writeFileSync(join(repoRoot, '.ai/cezar/config.json'), JSON.stringify({ worktreeTeardown: { commands: ['node -e "process.exit(7)"'] } }));
+    writeFileSync(join(repoRoot, '.ai/squawk/config.json'), JSON.stringify({ worktreeTeardown: { commands: ['node -e "process.exit(7)"'] } }));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
     const res = await apiRequest(app, `/api/v1/runs/${rec.id}`, { method: 'DELETE' });
@@ -92,7 +92,7 @@ describe('HTTP task removal routes — Behavior change A (E4 S3)', { timeout: 30
 
   it('POST /runs/:id/remove-worktree records worktree teardown failed lifecycle event and still removes worktree', async () => {
     const { rec, wt } = await seedPlainWorktreeTask();
-    writeFileSync(join(repoRoot, '.ai/cezar/config.json'), JSON.stringify({ worktreeTeardown: { commands: ['node -e "process.exit(4)"'] } }));
+    writeFileSync(join(repoRoot, '.ai/squawk/config.json'), JSON.stringify({ worktreeTeardown: { commands: ['node -e "process.exit(4)"'] } }));
 
     const res = await apiRequest(app, `/api/v1/runs/${rec.id}/remove-worktree`, { method: 'POST' });
     expect(res.status).toBe(200);
@@ -127,7 +127,7 @@ describe('HTTP task removal routes — Behavior change A (E4 S3)', { timeout: 30
     const foreign = spawnHoldProcess();
     liveChildren.push(foreign);
     const generation = randomUUID();
-    const runsDir = join(repoRoot, '.ai/cezar/runs');
+    const runsDir = join(repoRoot, '.ai/squawk/runs');
     mkdirSync(runsDir, { recursive: true });
     const execFile = join(runsDir, `${rec.id}.execution.json`);
     const procFile = join(runsDir, `${rec.id}.processes.json`);
@@ -199,7 +199,7 @@ describe('HTTP task removal routes — Behavior change A (E4 S3)', { timeout: 30
     const branch = `cez/${rec.id.slice(0, 8)}`;
     execFileSync('git', ['branch', branch, 'main'], { cwd: repoRoot });
     setRunStatus(store, rec.id, RUN_STATUS.done, {
-      finishedAt: '2026-12-01T10:00:00.000Z', worktreePath: join('/nonexistent-old-repo', '.ai/cezar/worktrees', rec.id), branch, workspace: undefined,
+      finishedAt: '2026-12-01T10:00:00.000Z', worktreePath: join('/nonexistent-old-repo', '.ai/squawk/worktrees', rec.id), branch, workspace: undefined,
     });
     const res = await apiRequest(app, `/api/v1/runs/${rec.id}`, { method: 'DELETE' });
     expect(res.status).toBe(200);
@@ -210,7 +210,7 @@ describe('HTTP task removal routes — Behavior change A (E4 S3)', { timeout: 30
 
   it('DELETE /runs/:id returns 409 UNREADABLE_RUN_ERROR when the row is unreadable', async () => {
     const badId = randomUUID();
-    const corruptDir = join(repoRoot, '.ai/cezar/runs');
+    const corruptDir = join(repoRoot, '.ai/squawk/runs');
     mkdirSync(corruptDir, { recursive: true });
     vi.spyOn(store, 'isUnreadable').mockImplementation(id => id === badId);
     const res = await apiRequest(app, `/api/v1/runs/${badId}`, { method: 'DELETE' });

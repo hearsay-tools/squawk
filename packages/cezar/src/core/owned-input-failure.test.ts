@@ -66,7 +66,7 @@ it.each(['fresh', 'continuation'] as const)('%s acknowledged input checkpoint re
       // The input supersedes that question with a write to the parent's conversation first; the
       // failure injected here is the input's own delivery checkpoint, after it.
       const observe = ({ event }: { event: { type: string; reason?: unknown } }) => {
-        if (event.type === 'human-ask-closed' && event.reason === 'superseded') unblock ??= blockRunWrites(join(repoRoot, '.ai/cezar'));
+        if (event.type === 'human-ask-closed' && event.reason === 'superseded') unblock ??= blockRunWrites(join(repoRoot, '.ai/squawk'));
       };
       const input = { id: randomUUID(), source: agentInputSchema.shape.source.enum.agent, parentRunId, text: 'mock:hold', createdAt: new Date().toISOString() };
       const stopObserve = store.lifecycle.subscribe({ 'run.event': observe });

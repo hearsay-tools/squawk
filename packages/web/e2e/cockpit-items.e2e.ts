@@ -34,7 +34,7 @@ beforeEach(() => {
   mkdirSync(repo)
   env = fixtureServeEnv(repo)
   execFileSync('git', ['init', '-q', '-b', 'main', repo], { env })
-  const home = Home.sandbox(env.CEZ_HOME!)
+  const home = Home.sandbox(env.HSQ_HOME!)
   Home.seedBytes(home, home.workspaceConfig, Buffer.from(JSON.stringify({ projects: [{ id: 'demo', root: repo }] })))
   // Only a contributed line can make Workflow appear on this task.
   seedRuns(repo, [{

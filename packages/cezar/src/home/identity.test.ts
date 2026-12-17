@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { NPM_LAUNCH_PACKAGES, npmPackageIdentity, npxCommand, productIdentity } from './identity.ts';
 
 describe('shared product identity', () => {
-  it('keeps the old identity for compatibility packages', () => {
+  it('keeps the old identity for native builds', () => {
     expect(productIdentity(false)).toEqual({
       rebrand: false, displayName: 'Cezarion', command: 'cez', npmPackage: '@wjarka/cezarion',
       npmAlias: 'cezarion', npmAliasDirectory: 'alias-cezarion', npx: 'npx cezarion', envPrefix: 'CEZ_',
@@ -21,8 +21,8 @@ describe('shared product identity', () => {
     expect(npxCommand()).toBe('npx -p @hearsay-tools/squawk hsq');
     expect(npxCommand('1.2.3')).toBe('npx -p @hearsay-tools/squawk@1.2.3 hsq');
     expect(npxCommand()).toBe(productIdentity().npx);
-    expect(NPM_LAUNCH_PACKAGES).toEqual(['@wjarka/cezarion', 'cezarion', '@hearsay-tools/squawk']);
-    expect(npmPackageIdentity('hsq')).toBeUndefined();
+    expect(NPM_LAUNCH_PACKAGES).toEqual(['@hearsay-tools/squawk']);
+    for (const name of ['hsq', 'cezarion', '@wjarka/cezarion']) expect(npmPackageIdentity(name)).toBeUndefined();
   });
 });
 

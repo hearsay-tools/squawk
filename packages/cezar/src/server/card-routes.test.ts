@@ -47,7 +47,7 @@ describe('Card HTTP routes and authorizeTaskCardAction', () => {
     homeDir = mkdtempSync(join(tmpdir(), 'hsq-card-routes-home-'));
     repoDir = mkdtempSync(join(tmpdir(), 'hsq-card-routes-repo-'));
     useTestHome(Home.sandbox(homeDir));
-    store = RunStore.open(join(repoDir, '.ai/cezar'), { keepLive: true });
+    store = RunStore.open(join(repoDir, '.ai/squawk'), { keepLive: true });
     manager = new RunManager(store, repoDir, {
       home: testHome(),
       createRunner: () => { throw new Error('unused'); },
@@ -117,7 +117,7 @@ describe('Card HTTP routes and authorizeTaskCardAction', () => {
     const other = store.createRun({ title: 'other', workflow: 'quick-task', task: 'o', steps: [] });
     store.updateRun(other.id, { cards: [makeCard(UUID(24))] });
 
-    controller.attachProject({ home: testHome(), id: 'p1', root: repoDir, dataDir: join(repoDir, '.ai/cezar'), store, manager });
+    controller.attachProject({ home: testHome(), id: 'p1', root: repoDir, dataDir: join(repoDir, '.ai/squawk'), store, manager });
     const token = controller.credentials.issue('p1', parent.id, UUID(99));
     const post = (path: string, body = '{}') =>
       fetch(`${controller.url}${path}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body });

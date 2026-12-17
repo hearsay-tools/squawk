@@ -208,10 +208,15 @@
   "packages/cezar/src/project-migration/auto.ts": {
     "tier": "logic",
     "guards": [
-      "precheck",
-      "move",
-      "attempt",
-      "moveProjectWhenIdle"
+      "prepareProject",
+      "prepareProjects"
+    ]
+  },
+  "packages/cezar/src/project-fence.ts": {
+    "tier": "logic",
+    "guards": [
+      "projectAdmissionRefusal",
+      "projectLayoutRefusal"
     ]
   },
   "packages/cezar/src/workspaces/workspace-removal.ts": {

@@ -58,7 +58,7 @@ describe('authoritative finishability (#449)', () => {
   // hid Accept (review-gate.e2e.ts). The run is published again once it leaves them
   // (hearsay-tools/cezarion#1301).
   it('the last run event of a settled review permits Accept, opening session and Continue alike', async () => {
-    process.env.CEZ_REVIEW_GATE = '1';
+    process.env.HSQ_REVIEW_GATE = '1';
     let id = '';
     const verdicts: string[] = [];
     onRunWrite(store.lifecycle, run => { if (run.id === id && run.status === 'review') verdicts.push(manager.finishBlockedReason(id) ?? 'none'); });

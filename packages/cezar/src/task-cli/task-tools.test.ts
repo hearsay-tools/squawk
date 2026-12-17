@@ -69,11 +69,11 @@ const STUB_HANDLERS: SquawkToolHandlers = {
 function ipcRequest(env: NodeJS.ProcessEnv, path: string, body?: unknown): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
     const req = httpRequest({
-      socketPath: env.CEZ_TOOL_SOCKET!,
+      socketPath: env.HSQ_TOOL_SOCKET!,
       path,
       method: body === undefined ? 'GET' : 'POST',
       headers: {
-        authorization: `Bearer ${env.CEZ_TOOL_TOKEN!}`,
+        authorization: `Bearer ${env.HSQ_TOOL_TOKEN!}`,
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
     }, (res) => {
@@ -150,7 +150,7 @@ function makeControllableRunner() {
     async interrupt() {},
     run: async () => ({ text: 'ok', exitCode: 0, toolCalls: [], tokensUsed: 0 }),
     startSession(spec, onEvent, hooks) {
-      const runId = spec.env?.CEZ_TASK_ID ?? spec.env?.HSQ_TASK_ID ?? 'unknown';
+      const runId = spec.env?.HSQ_TASK_ID ?? 'unknown';
       deliveredPrompts.set(runId, [spec.userPrompt]);
       let open = true;
       let finish!: (value: { text: string; exitCode: number; toolCalls: []; tokensUsed: number }) => void;
@@ -242,8 +242,8 @@ interface DualSurfaceHarness {
 }
 
 async function createDualSurfaceHarness(): Promise<DualSurfaceHarness> {
-  const savedDryRun = process.env.CEZ_DRY_RUN;
-  process.env.CEZ_DRY_RUN = '1';
+  const savedDryRun = process.env.HSQ_DRY_RUN;
+  process.env.HSQ_DRY_RUN = '1';
   const root = mkdtempSync(join(tmpdir(), 'hsq-task-tools-'));
   initGitRepo(root);
   const home = testHome();
@@ -325,7 +325,7 @@ async function createDualSurfaceHarness(): Promise<DualSurfaceHarness> {
     HSQ_COCKPIT_URL: origin,
     HSQ_DELEGATION_URL: sessionController.sessionUrl ?? `${sessionController.origin}/api/v1`,
     HSQ_DELEGATION_TOKEN: issued,
-    CEZ_AUTOMATIONS: '0',
+    HSQ_AUTOMATIONS: '0',
   };
 
   // Session tool controller + session MCP client (task actor).
@@ -333,11 +333,11 @@ async function createDualSurfaceHarness(): Promise<DualSurfaceHarness> {
   const provisioned = toolController.provision(STUB_HANDLERS, sessionCredEnv);
   const mcpEnv: NodeJS.ProcessEnv = { ...sessionCredEnv, ...provisioned.env };
   const savedEnvSnapshot: Record<string, string | undefined> = {};
-  for (const key of ['CEZ_TOOL_SOCKET', 'CEZ_TOOL_TOKEN', 'HSQ_TOOL_SOCKET', 'HSQ_TOOL_TOKEN', 'HSQ_DELEGATION_URL', 'HSQ_DELEGATION_TOKEN', 'CEZ_DELEGATION_URL', 'CEZ_DELEGATION_TOKEN']) {
+  for (const key of ['HSQ_TOOL_SOCKET', 'HSQ_TOOL_TOKEN', 'HSQ_DELEGATION_URL', 'HSQ_DELEGATION_TOKEN']) {
     savedEnvSnapshot[key] = process.env[key];
   }
-  process.env.CEZ_TOOL_SOCKET = provisioned.env.CEZ_TOOL_SOCKET;
-  process.env.CEZ_TOOL_TOKEN = provisioned.env.CEZ_TOOL_TOKEN;
+  process.env.HSQ_TOOL_SOCKET = provisioned.env.HSQ_TOOL_SOCKET;
+  process.env.HSQ_TOOL_TOKEN = provisioned.env.HSQ_TOOL_TOKEN;
   process.env.HSQ_TOOL_SOCKET = provisioned.env.HSQ_TOOL_SOCKET;
   process.env.HSQ_TOOL_TOKEN = provisioned.env.HSQ_TOOL_TOKEN;
 
@@ -426,8 +426,8 @@ async function createDualSurfaceHarness(): Promise<DualSurfaceHarness> {
         if (value === undefined) delete process.env[key];
         else process.env[key] = value;
       }
-      if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-      else process.env.CEZ_DRY_RUN = savedDryRun;
+      if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+      else process.env.HSQ_DRY_RUN = savedDryRun;
     },
   };
 }
@@ -448,7 +448,7 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     const savedAuto = process.env.HSQ_AUTOMATIONS;
     const validToken = 'a'.repeat(43);
     const credEnv: Record<string, string> = {
-      CEZ_AUTOMATIONS: '0',
+      HSQ_AUTOMATIONS: '0',
       HSQ_DELEGATION_URL: 'http://127.0.0.1:43210/api/v1/delegation',
       HSQ_DELEGATION_TOKEN: validToken,
     };
@@ -468,13 +468,13 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     });
 
     const withCreds = controller.provision(STUB_HANDLERS, credEnv);
-    const withoutCreds = controller.provision(STUB_HANDLERS, { CEZ_AUTOMATIONS: '0' });
+    const withoutCreds = controller.provision(STUB_HANDLERS, { HSQ_AUTOMATIONS: '0' });
     closers.push(() => { withCreds.revoke(); withoutCreds.revoke(); });
     const fetchToolNames = async (env: NodeJS.ProcessEnv) =>
       (JSON.parse((await ipcRequest(env, '/api/v1/tools')).body) as { tools: Array<{ name: string }> }).tools.map((tool) => tool.name);
 
     expect(await fetchToolNames(withCreds.env)).toEqual(squawkToolNames(credEnv));
-    expect(await fetchToolNames(withoutCreds.env)).toEqual(squawkToolNames({ CEZ_AUTOMATIONS: '0' }));
+    expect(await fetchToolNames(withoutCreds.env)).toEqual(squawkToolNames({ HSQ_AUTOMATIONS: '0' }));
     expect(await fetchToolNames(withoutCreds.env)).not.toContain('task_wait');
     expect(await fetchToolNames(withoutCreds.env)).not.toContain('task_start');
   });
@@ -814,7 +814,7 @@ describe('E6 S4 unified task_* MCP surface and task_wait parking (hearsay-tools/
     registerBuiltInTools(); sealBuiltInTools();
     sealTaskSpawnGates();
 
-    const credEnv: Record<string, string> = { CEZ_AUTOMATIONS: '0', HSQ_DELEGATION_URL: 'http://127.0.0.1:43210/api/v1/delegation', HSQ_DELEGATION_TOKEN: 'b'.repeat(43) };
+    const credEnv: Record<string, string> = { HSQ_AUTOMATIONS: '0', HSQ_DELEGATION_URL: 'http://127.0.0.1:43210/api/v1/delegation', HSQ_DELEGATION_TOKEN: 'b'.repeat(43) };
     const names = freshToolNames(credEnv);
     expect(names).toContain('task_wait');
     expect(names).toContain('task_list');

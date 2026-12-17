@@ -46,7 +46,7 @@ describe("worker questions route to the parent (hearsay-tools/cezarion#505)", { 
       return commit(...args);
     });
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const commits = recordCommits(join(root, '.ai/cezar'));
+    const commits = recordCommits(join(root, '.ai/squawk'));
     const askSeq = Number(eventsOf(w.id, 'supervisor-question-notified')[0]!.askSeq);
     const answerId = questionAnswerInputId(w.id, askSeq);
     await service.answer(callerFor(p.id), { workerId: w.id }, { askSeq, text: `${WORKER_FALLBACK_HEADER}: cez-dev` });
@@ -55,7 +55,7 @@ describe("worker questions route to the parent (hearsay-tools/cezarion#505)", { 
     store.persistence.flush();
     const delivered = (row: RunRecord) => !!row.agentInputs?.find(input => input.id === answerId)?.deliveredAt;
     commits.expectEveryCommit(w.id, row => { return (row.automaticWakes ?? 0) === wakes || delivered(row); }, 'the reply\'s charge and its delivery');
-    const disk = (readPersistedRuns(join(root, '.ai/cezar')) as RunRecord[]).find(run => run.id === w.id)!;
+    const disk = (readPersistedRuns(join(root, '.ai/squawk')) as RunRecord[]).find(run => run.id === w.id)!;
     expect({ wakes: disk.automaticWakes, delivered: delivered(disk) }).toEqual({ wakes: wakes + 1, delivered: true });
   });
 

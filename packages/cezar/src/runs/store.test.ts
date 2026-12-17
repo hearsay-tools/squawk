@@ -888,7 +888,7 @@ describe('RunStore — PR auto-link only on real creation (#fake-pr)', () => {
 
 describe('RunStore — secret redaction before persistence (#427)', () => {
   let dataDir: string;
-  const saved = { GITHUB_TOKEN: process.env.GITHUB_TOKEN, CEZ_REDACT_SECRETS: process.env.CEZ_REDACT_SECRETS };
+  const saved = { GITHUB_TOKEN: process.env.GITHUB_TOKEN, HSQ_REDACT_SECRETS: process.env.HSQ_REDACT_SECRETS };
   beforeEach(() => {
     dataDir = mkdtempSync(join(tmpdir(), 'cez-store-'));
   });
@@ -904,7 +904,7 @@ describe('RunStore — secret redaction before persistence (#427)', () => {
 
   it('scrubs a host secret value from the NDJSON transcript', () => {
     process.env.GITHUB_TOKEN = 'gho_thisisarealsecrettoken123456';
-    delete process.env.CEZ_REDACT_SECRETS;
+    delete process.env.HSQ_REDACT_SECRETS;
     const store = RunStore.open(dataDir);
     const run = store.createRun({ title: 't', workflow: 'w', task: 'task', steps: [] });
     store.eventLog.appendEvent(run.id, {
@@ -917,7 +917,7 @@ describe('RunStore — secret redaction before persistence (#427)', () => {
   });
 
   it('scrubs a token shape even when it never lived in Squawk’s env', () => {
-    delete process.env.CEZ_REDACT_SECRETS;
+    delete process.env.HSQ_REDACT_SECRETS;
     const store = RunStore.open(dataDir);
     const run = store.createRun({ title: 't', workflow: 'w', task: 'task', steps: [] });
     store.eventLog.appendEvent(run.id, {
@@ -928,9 +928,9 @@ describe('RunStore — secret redaction before persistence (#427)', () => {
     expect(raw).not.toMatch(/AKIA|sk-ant/);
   });
 
-  it('CEZ_REDACT_SECRETS=0 opts out (escape hatch)', () => {
+  it('HSQ_REDACT_SECRETS=0 opts out (escape hatch)', () => {
     process.env.GITHUB_TOKEN = 'gho_thisisarealsecrettoken123456';
-    process.env.CEZ_REDACT_SECRETS = '0';
+    process.env.HSQ_REDACT_SECRETS = '0';
     const store = RunStore.open(dataDir);
     const run = store.createRun({ title: 't', workflow: 'w', task: 'task', steps: [] });
     store.eventLog.appendEvent(run.id, {
@@ -948,7 +948,7 @@ describe('RunStore — secret redaction before persistence (#427)', () => {
    */
   it('scrubs a host secret from titleSummary and error before the run is saved', () => {
     process.env.GITHUB_TOKEN = 'gho_thisisarealsecrettoken123456';
-    delete process.env.CEZ_REDACT_SECRETS;
+    delete process.env.HSQ_REDACT_SECRETS;
     const store = RunStore.open(dataDir);
     const run = store.createRun({ title: 't', workflow: 'w', task: 'task', steps: [] });
     store.updateRun(run.id, {
@@ -967,7 +967,7 @@ describe('RunStore — secret redaction before persistence (#427)', () => {
   });
 
   it('scrubs a token shape from a user-supplied title too', () => {
-    delete process.env.CEZ_REDACT_SECRETS;
+    delete process.env.HSQ_REDACT_SECRETS;
     const store = RunStore.open(dataDir);
     const run = store.createRun({ title: 't', workflow: 'w', task: 'task', steps: [] });
     store.updateRun(run.id, { title: 'rotate ghp_0123456789abcdefghijABCDEFGHIJ0123' });
@@ -975,7 +975,7 @@ describe('RunStore — secret redaction before persistence (#427)', () => {
   });
 
   it('leaves ordinary record fields alone', () => {
-    delete process.env.CEZ_REDACT_SECRETS;
+    delete process.env.HSQ_REDACT_SECRETS;
     const store = RunStore.open(dataDir);
     const run = store.createRun({ title: 't', workflow: 'w', task: 'task', steps: [] });
     setRunStatus(store, run.id, RUN_STATUS.done, { titleSummary: 'Catch AuthError in the login handler', diffStat: { adds: 1, dels: 2, files: 3 } });
@@ -994,7 +994,7 @@ describe('RunStore — secret redaction before persistence (#427)', () => {
    */
   it('scrubs a host secret from steps[].error before the run is saved', () => {
     process.env.GITHUB_TOKEN = 'gho_thisisarealsecrettoken123456';
-    delete process.env.CEZ_REDACT_SECRETS;
+    delete process.env.HSQ_REDACT_SECRETS;
     const store = RunStore.open(dataDir);
     const run = store.createRun({
       title: 't',
@@ -1019,7 +1019,7 @@ describe('RunStore — secret redaction before persistence (#427)', () => {
 
   it('leaves non-error step fields untouched (no over-redaction)', () => {
     process.env.GITHUB_TOKEN = 'gho_thisisarealsecrettoken123456';
-    delete process.env.CEZ_REDACT_SECRETS;
+    delete process.env.HSQ_REDACT_SECRETS;
     const store = RunStore.open(dataDir);
     const run = store.createRun({
       title: 't',
@@ -1035,9 +1035,9 @@ describe('RunStore — secret redaction before persistence (#427)', () => {
     expect(step?.tokensUsed).toBe(42);
   });
 
-  it('CEZ_REDACT_SECRETS=0 opts steps[].error out too', () => {
+  it('HSQ_REDACT_SECRETS=0 opts steps[].error out too', () => {
     process.env.GITHUB_TOKEN = 'gho_thisisarealsecrettoken123456';
-    process.env.CEZ_REDACT_SECRETS = '0';
+    process.env.HSQ_REDACT_SECRETS = '0';
     const store = RunStore.open(dataDir);
     const run = store.createRun({
       title: 't',
@@ -1052,7 +1052,7 @@ describe('RunStore — secret redaction before persistence (#427)', () => {
   /** #456 review: `updateRun` scrubbed `title` but `createRun` stored it raw. */
   it('scrubs a host secret from the title at creation time', () => {
     process.env.GITHUB_TOKEN = 'gho_thisisarealsecrettoken123456';
-    delete process.env.CEZ_REDACT_SECRETS;
+    delete process.env.HSQ_REDACT_SECRETS;
     const store = RunStore.open(dataDir);
     const run = store.createRun({
       title: 'rotate gho_thisisarealsecrettoken123456',
@@ -1072,15 +1072,15 @@ describe('RunStore — secret redaction before persistence (#427)', () => {
    *  so it stays verbatim by design. Pinning that decision. */
   it('leaves the task prompt unredacted (re-enqueue must replay it verbatim)', () => {
     process.env.GITHUB_TOKEN = 'gho_thisisarealsecrettoken123456';
-    delete process.env.CEZ_REDACT_SECRETS;
+    delete process.env.HSQ_REDACT_SECRETS;
     const store = RunStore.open(dataDir);
     const run = store.createRun({ title: 't', workflow: 'w', task: 'deploy the thing', steps: [] });
     expect(store.getRun(run.id)?.task).toBe('deploy the thing');
   });
 
-  it('CEZ_REDACT_SECRETS=0 opts the saved run out as well', () => {
+  it('HSQ_REDACT_SECRETS=0 opts the saved run out as well', () => {
     process.env.GITHUB_TOKEN = 'gho_thisisarealsecrettoken123456';
-    process.env.CEZ_REDACT_SECRETS = '0';
+    process.env.HSQ_REDACT_SECRETS = '0';
     const store = RunStore.open(dataDir);
     const run = store.createRun({ title: 't', workflow: 'w', task: 'task', steps: [] });
     store.updateRun(run.id, { titleSummary: 'gho_thisisarealsecrettoken123456' });
@@ -1093,8 +1093,8 @@ describe('RunStore — secret redaction before persistence (#427)', () => {
     const session = 'synthetic-session-secret-2325';
     const host = 'synthetic-host-secret-2325-value';
     process.env.GITHUB_TOKEN = host;
-    if (optOut) process.env.CEZ_REDACT_SECRETS = '0';
-    else delete process.env.CEZ_REDACT_SECRETS;
+    if (optOut) process.env.HSQ_REDACT_SECRETS = '0';
+    else delete process.env.HSQ_REDACT_SECRETS;
     const store = RunStore.open(dataDir);
     store.redaction.registerSessionSecret(session);
     const both = `${session} ${host}`;
@@ -1114,7 +1114,7 @@ describe('RunStore — secret redaction before persistence (#427)', () => {
   });
 
   it('does not disturb a PR URL (redaction leaves non-secrets intact)', () => {
-    delete process.env.CEZ_REDACT_SECRETS;
+    delete process.env.HSQ_REDACT_SECRETS;
     const store = RunStore.open(dataDir);
     const run = store.createRun({ title: 't', workflow: 'w', task: 'task', steps: [] });
     store.eventLog.appendEvent(run.id, {
@@ -1714,7 +1714,7 @@ describe('RunStore — referenced-issue discovery (spec 2026-07-21-report-ref-di
     );
   });
 
-  it('a declared CEZ:ISSUE filters the candidates and owns issueNumber', () => {
+  it('a declared HSQ:ISSUE filters the candidates and owns issueNumber', () => {
     const { store, run } = freshRun();
     store.eventLog.appendEvent(run.id, {
       type: 'result',
@@ -2155,7 +2155,7 @@ describe("RunStore — a task never adopts another repository's ref (#945)", () 
     );
   });
 
-  it('vetoes a foreign URL a CEZ:PR marker declared', () => {
+  it('vetoes a foreign URL an HSQ:PR marker declared', () => {
     // The marker owns the resolution, but it can only ever pick from the candidate list — and a
     // foreign candidate is not adoptable, so the chip stays empty rather than pointing away.
     const { store, run } = scopedRun('task');
@@ -2230,7 +2230,7 @@ describe("RunStore — a task never adopts another repository's ref (#945)", () 
     });
 
     it('leaves an issueNumber it did NOT seed alone', () => {
-      // The prompt, the namer or a CEZ:ISSUE marker owns that number — dropping the foreign URL
+      // The prompt, the namer or an HSQ:ISSUE marker owns that number — dropping the foreign URL
       // must not take it with them.
       const { after } = reopenArmed({
         task: 'fix issue 42',
@@ -2395,7 +2395,7 @@ describe('RunStore — queuedMessages (#472)', () => {
   afterEach(() => {
     rmSync(dataDir, { recursive: true, force: true });
     delete process.env.GITHUB_TOKEN;
-    delete process.env.CEZ_REDACT_SECRETS;
+    delete process.env.HSQ_REDACT_SECRETS;
   });
 
   it('parses a record written before the field existed', () => {
@@ -2438,7 +2438,7 @@ describe('RunStore — queuedMessages (#472)', () => {
    *  into `{{task}}` verbatim at dequeue, so redacting one would corrupt the run. */
   it('leaves a secret in a stacked message verbatim, exactly as it leaves `task`', () => {
     process.env.GITHUB_TOKEN = 'gho_thisisarealsecrettoken123456';
-    delete process.env.CEZ_REDACT_SECRETS;
+    delete process.env.HSQ_REDACT_SECRETS;
     const store = RunStore.open(dataDir);
     const run = store.createRun({ title: 't', workflow: 'w', task: 'deploy', steps: [] });
     store.updateRun(run.id, {

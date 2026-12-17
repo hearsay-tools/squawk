@@ -25,7 +25,7 @@ describe('ContinuationAcceptance: Continue override', () => {
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-continue-'));
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = acceptanceOver(store, repoRoot);
   });
 
@@ -56,7 +56,7 @@ describe('ContinuationAcceptance: Continue override', () => {
     expect(store.getRun(id)?.status).toBe('running');
     expect(store.getRun(id)?.autonomous).toBe(autonomous);
     store.persistence.flush();
-    expect(RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true }).getRun(id)?.autonomous)
+    expect(RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true }).getRun(id)?.autonomous)
       .toBe(autonomous);
   });
 
@@ -97,7 +97,7 @@ describe('ContinuationAcceptance: Continue override', () => {
   it('rejects an effort override while modelsLocked (#45)', () => {
     const id = resumableRun();
     writeFileSync(
-      join(repoRoot, '.ai', 'cezar', 'config.json'),
+      join(repoRoot, '.ai', 'squawk', 'config.json'),
       JSON.stringify({ modelsLocked: true }),
       'utf8',
     );

@@ -36,7 +36,7 @@ const BUILT_IN_COCKPIT_DATA = entries.map(({ id, pickerLabel, pickerDescription,
 it('GET /api/v1/runners lists the registered runners in display order with their display part', async () => {
   const detectEnvironment = vi.fn<() => Promise<BackendCheck[]>>(async () => []);
   const root = mkdtempSync(join(tmpdir(), 'cez-runners-route-')); roots.push(root);
-  const app = createApp({ home: testHome(), repoRoot: root, store: RunStore.open(join(root, '.ai/cezar')), manager: {} as RunManager, version: 'test', detectEnvironment });
+  const app = createApp({ home: testHome(), repoRoot: root, store: RunStore.open(join(root, '.ai/squawk')), manager: {} as RunManager, version: 'test', detectEnvironment });
   const probesBefore = detectEnvironment.mock.calls.length;
   const response = await apiRequest(app, '/api/v1/runners');
   expect(response.status).toBe(200);

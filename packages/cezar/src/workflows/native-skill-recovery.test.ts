@@ -69,7 +69,7 @@ async function restart(): Promise<void> {
   sessions.at(-1)!.close();
   await fixtureWorkSettled(f.repoRoot);
   crashStore(store);
-  store = RunStore.open(join(f.repoRoot, '.ai/cezar'), { keepLive: true });
+  store = RunStore.open(join(f.repoRoot, '.ai/squawk'), { keepLive: true });
   manager = createFixtureManager(store, f.repoRoot, { skillCatalog: catalog(), semaphore: f.semaphore });
   f.manager = manager;
   await manager.recover();

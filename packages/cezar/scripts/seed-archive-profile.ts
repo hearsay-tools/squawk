@@ -9,7 +9,7 @@ import { RunStore } from '../src/runs/store.ts';
 
 const root = process.argv[2];
 if (!root) throw new Error('Pass the path to an empty scratch repository');
-const store = RunStore.open(join(root, '.ai/cezar'));
+const store = RunStore.open(join(root, '.ai/squawk'));
 if (store.queries.listRunSummaries().runs.length) throw new Error('Scratch repository already contains runs');
 
 for (let p = 0; p < 12; p++) {

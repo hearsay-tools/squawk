@@ -1,4 +1,3 @@
-import { commandText } from '../../home/command.ts';
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import {
@@ -41,7 +40,7 @@ export interface AutomationIo {
   timeoutMs?: number;
 }
 
-const USAGE = commandText(`cez automation — create and manage automations (GitHub polls and schedules) on the cockpit running this task.
+const USAGE = `hsq automation — create and manage automations (GitHub polls and schedules) on the cockpit running this task.
 One JSON object per invocation; exit 0 ok, 1 check failed, 2 refused or no cockpit, 3 check timed out, 64 usage.
 
   schema                                   print the definition shape, bounds and prompt placeholders
@@ -74,8 +73,8 @@ One JSON object per invocation; exit 0 ok, 1 check failed, 2 refused or no cockp
                                            list adds "failing" (the last error and retry time) to an
                                            enabled GitHub poll after ${AUTOMATION_FAILURE_NOTICE_AFTER} checks fail in a row
 
-Address: CEZ_COCKPIT_URL + CEZ_PROJECT_ID (set inside a task). --url <origin>, --repo <dir> or CEZ_URL look
-for a cockpit instead.`);
+Address: HSQ_COCKPIT_URL + HSQ_PROJECT_ID (set inside a task). --url <origin>, --repo <dir> or HSQ_URL look
+for a cockpit instead.`;
 
 const NO_COCKPIT = 'no cockpit address — this command works inside a task run by a cockpit with automations on; stop and report that automations are unavailable';
 const CHECK_POLL_MS = 500;
@@ -118,7 +117,7 @@ const COMMANDS = {
   cancel: { positionals: 1, options: {} },
 } as const;
 type Command = keyof typeof COMMANDS;
-/** The verbs `cez automation` accepts: `schema`, handled before parsing, and every parsed command. */
+/** The verbs `hsq automation` accepts: `schema`, handled before parsing, and every parsed command. */
 export const AUTOMATION_COMMANDS: readonly string[] = ['schema', ...Object.keys(COMMANDS)];
 
 function usageError(error: string): never {
@@ -485,7 +484,7 @@ async function executeCheck(ctx: ExecuteContext): Promise<number> {
 /** `list`: every automation of the project with its trigger, counts and next wake. */
 async function executeList(ctx: ExecuteContext): Promise<number> {
   // `GET /automations` is unpaginated and carries every full prompt, so it reads like
-  // `cez task list` reads `/runs`: no success-size cap, the deadline and error caps kept.
+  // `hsq task list` reads `/runs`: no success-size cap, the deadline and error caps kept.
   const archived = typeof ctx.values.archived === 'string' ? `?archived=${ctx.values.archived}` : '';
   const data = await ctx.call(`${ctx.path()}${archived}`, { responseLimitBytes: Infinity }) as {
     available: boolean;

@@ -22,7 +22,7 @@ import { createApp, type ServerDeps } from './server.ts';
  * webhooks the owner exposed.
  */
 describe('project webhooks API', () => {
-  const saved = { home: process.env.CEZ_HOME, dryRun: process.env.CEZ_DRY_RUN };
+  const saved = { home: process.env.HSQ_HOME, dryRun: process.env.HSQ_DRY_RUN };
   let home: string;
   let repoRoot: string;
   let store: RunStore;
@@ -38,9 +38,9 @@ describe('project webhooks API', () => {
     home = mkdtempSync(join(realpathSync(tmpdir()), 'cez-webhooks-home-'));
     repoRoot = mkdtempSync(join(realpathSync(tmpdir()), 'cez-webhooks-repo-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
-    delete process.env.CEZ_DRY_RUN;
+    delete process.env.HSQ_DRY_RUN;
     clearProjectProbeCache();
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     projectId = (await registerProject(repoRoot, undefined, testHome())).id;
     posted = [];
     useWebhookFetch(fakeFetch);
@@ -50,7 +50,7 @@ describe('project webhooks API', () => {
     useWebhookFetch(undefined);
     store.persistence.flush();
     for (const dir of [home, repoRoot]) rmSync(dir, { recursive: true, force: true });
-    for (const [key, env] of [['home', 'CEZ_HOME'], ['dryRun', 'CEZ_DRY_RUN']] as const) {
+    for (const [key, env] of [['home', 'HSQ_HOME'], ['dryRun', 'HSQ_DRY_RUN']] as const) {
       if (saved[key] === undefined) delete process.env[env];
       else process.env[env] = saved[key];
     }

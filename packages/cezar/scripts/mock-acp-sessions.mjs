@@ -5,8 +5,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 function storePath() {
-  if (process.env.CEZ_MOCK_ANTIGRAVITY_SESSIONS_FILE) return process.env.CEZ_MOCK_ANTIGRAVITY_SESSIONS_FILE;
-  if (process.env.CEZ_MOCK_ARGS_FILE) return `${process.env.CEZ_MOCK_ARGS_FILE}.antigravity-sessions.json`;
+  if (process.env.HSQ_MOCK_ANTIGRAVITY_SESSIONS_FILE) return process.env.HSQ_MOCK_ANTIGRAVITY_SESSIONS_FILE;
+  if (process.env.HSQ_MOCK_ARGS_FILE) return `${process.env.HSQ_MOCK_ARGS_FILE}.antigravity-sessions.json`;
   return undefined;
 }
 function readStore(path) {

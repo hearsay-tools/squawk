@@ -1,4 +1,3 @@
-import { commandText } from '../home/command.ts';
 import { knownRunnerIds } from '../core/runner-registry.ts';
 import { productEnv } from '../core/product-env.ts';
 import { parseArgs } from 'node:util';
@@ -23,14 +22,14 @@ interface DiscoveryIo {
   stdout(line: string): void;
   discover?: (options: DiscoverOptions) => Promise<Cockpit>;
 }
-const HELP = commandText(`cez discover — inspect the host's default-account catalog
+const HELP = `hsq discover — inspect the host's default-account catalog
 
 Usage:
-  cez discover runners
-  cez discover models --runner <${knownRunnerIds().join('|')}>
+  hsq discover runners
+  hsq discover models --runner <${knownRunnerIds().join('|')}>
 
 Options:
-  --url <origin>  Cockpit to use (also CEZ_URL); operators only.
+  --url <origin>  Cockpit to use (also HSQ_URL); operators only.
   --repo <dir>    Checkout whose cockpit to find (default cwd); operators only.
   -h, --help     Show help without contacting a controller.
 
@@ -41,7 +40,7 @@ Catalog source/stale/reason describe discovery availability and freshness.
 Inside a parent session, discovery uses its authenticated controller, including
 headless runs. It never falls back to another cockpit on authentication failure.
 Outside a session, it finds an existing cockpit; it never starts one.
-Catalogs describe host default accounts, not every named account or spawn policy.`);
+Catalogs describe host default accounts, not every named account or spawn policy.`;
 
 /** Discovery through the session's own controller. A failure never escapes to another cockpit. */
 async function sessionDiscovery(env: NodeJS.ProcessEnv, request: z.infer<typeof discoveryRequestSchema>, schema: z.ZodType, print: (value: unknown) => void): Promise<number> {
@@ -78,18 +77,18 @@ type ParsedDiscovery =
   | { help: true }
   | { help: false; values: ReturnType<typeof parseDiscoveryArgs>['values']; request: z.infer<typeof discoveryRequestSchema>; schema: z.ZodType };
 
-/** The verbs `cez discover` accepts: the request kinds its schema allows. */
+/** The verbs `hsq discover` accepts: the request kinds its schema allows. */
 export const DISCOVER_KINDS: readonly string[] = discoveryRequestSchema.options.map(option => option.shape.kind.value);
 
-/** Argument parsing and request validation for `cez discover`. `--help` wins over validation. */
+/** Argument parsing and request validation for `hsq discover`. `--help` wins over validation. */
 function parseDiscoveryRequest(argv: string[]): ParsedDiscovery {
   let parsed: ReturnType<typeof parseDiscoveryArgs>;
   try { parsed = parseDiscoveryArgs(argv); }
-  catch { throw new TaskCliError(64, { code: 'invalid_input', error: commandText('Use cez discover runners or cez discover models --runner=<runner>. See cez discover --help.') }); }
+  catch { throw new TaskCliError(64, { code: 'invalid_input', error: 'Use hsq discover runners or hsq discover models --runner=<runner>. See hsq discover --help.' }); }
   if (parsed.values.help) return { help: true };
   const selected = discoveryRequestSchema.safeParse({ kind: parsed.positionals[0], ...(parsed.values.runner === undefined ? {} : { runner: parsed.values.runner }) });
   const unknownRunner = selected.success && runnerFieldIssues(selected.data, { ids: ['runner'] }, knownRunnerIds).length > 0;
-  if (parsed.positionals.length !== 1 || !selected.success || unknownRunner) throw new TaskCliError(64, { code: 'invalid_input', error: commandText('Use cez discover runners or cez discover models --runner=<runner>.') });
+  if (parsed.positionals.length !== 1 || !selected.success || unknownRunner) throw new TaskCliError(64, { code: 'invalid_input', error: 'Use hsq discover runners or hsq discover models --runner=<runner>.' });
   const request = selected.data;
   return { help: false, values: parsed.values, request, schema: request.kind === 'runners' ? discoveredRunnersSchema : runnerModelCatalogResponseSchema };
 }

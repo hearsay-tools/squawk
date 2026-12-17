@@ -100,7 +100,7 @@ const uuidSchema = z.uuid();
  * `WorkspaceSemaphore`, spec 2026-07-20 step 2.5) and each run executes in its
  * own git worktree on a `cez/<id8>` branch (spec 006), autosave-committed at
  * turn end and before a draft PR — plus every 90 s when opted in via
- * CEZ_AUTOSAVE=1 (#471). Each autosave records its trigger in the commit
+ * HSQ_AUTOSAVE=1 (#471). Each autosave records its trigger in the commit
  * subject, so the always-on flushes are not mistaken for the opt-in timer.
  * The user's working tree is never touched.
  */
@@ -381,7 +381,7 @@ export class RunManager {
 
   /**
    * The cockpit serving this manager's project, set by `startServer` once it listens (#774).
-   * Every agent env then carries it as `CEZ_COCKPIT_URL`/`CEZ_PROJECT_ID`, which is how
+   * Every agent env then carries it as `HSQ_COCKPIT_URL`/`HSQ_PROJECT_ID`, which is how
    * `cez automation` reaches the cockpit without probing ports. A headless `cez run` never
    * sets it, so it is also the "a cockpit is attached" signal for the automations gate.
    */

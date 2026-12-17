@@ -15,7 +15,7 @@ import { pollFor } from './poll'
 /**
  * Global Resources monitoring controls against an isolated fixture server.
  *
- * The shared dry-run env's `CEZ_HOME` is mutated by preceding browser specs, and a client
+ * The shared dry-run env's `HSQ_HOME` is mutated by preceding browser specs, and a client
  * navigation is not a reboot — #232 failed with `maxMonitoringSessions` still at 2 after the
  * UI dispatched 3. This spec owns its workspace config, captures the PUT, and kills/restarts
  * the process so restore is proven from disk.

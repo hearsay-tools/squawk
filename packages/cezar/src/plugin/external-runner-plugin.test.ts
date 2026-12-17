@@ -58,7 +58,7 @@ interface CliResult { code: number; stdout: string; stderr: string }
 
 /** One `hsq` process on the sandbox home. The task env of the test runner does not leak into it. */
 async function hsq(...args: string[]): Promise<CliResult> {
-  const env: NodeJS.ProcessEnv = { ...process.env, HSQ_HOME: homeDir, CEZ_HOME: homeDir };
+  const env: NodeJS.ProcessEnv = { ...process.env, HSQ_HOME: homeDir };
   for (const key of Object.keys(env)) {
     if (/^(?:CEZ|HSQ)_(?:TOOL_|TASK_|DELEGATION|HANDOFF_|ARTIFACTS_|PROJECT_|COCKPIT_|DRY_RUN|AGENT_MODELS_LOCKED|REVIEW_GATE|REMOTE)/.test(key) || key.startsWith('EXT_AGENT_')) delete env[key];
   }
@@ -105,7 +105,6 @@ async function bootInProcess() {
 /** `GET /api/v1/health` of a local cockpit, which names each plugin's folder. */
 async function health() {
   vi.stubEnv('HSQ_REMOTE', '');
-  vi.stubEnv('CEZ_REMOTE', '');
   const { RunStore } = await import('../runs/store.ts');
   const { createApp } = await import('../server/server.ts');
   const { apiRequest } = await import('../server/loopback-request.testkit.ts');

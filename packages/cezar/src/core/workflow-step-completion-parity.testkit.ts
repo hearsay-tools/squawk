@@ -109,7 +109,7 @@ export const describeWorkflowStepCompletionParity = workflowStepCompletionParity
     }
     const restart = async () => {
       store.persistence.flush();
-      const dataDir = join(repoRoot, '.ai/cezar');
+      const dataDir = join(repoRoot, '.ai/squawk');
       const checkpoint = readPersistedRuns(dataDir);
       await drainFixtureManagers(repoRoot);
       store.close();

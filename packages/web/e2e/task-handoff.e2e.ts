@@ -15,7 +15,7 @@ import { applyContrastQaVariant, contrastSampleExpression, restoreContrastQaDefa
 // "Hand off" (#589) against the real server: the project webhook is created through the same
 // POST the settings page sends (hearsay-tools/cezarion#1576), the run actions menu opens the dialog at every width (a bottom
 // sheet at 360px; hearsay-tools/squawk#4694), and
-// the hand-off lands as `notify: true` plus a thread line. CEZ_DRY_RUN=1 (fixtureServeEnv) means
+// the hand-off lands as `notify: true` plus a thread line. HSQ_DRY_RUN=1 (fixtureServeEnv) means
 // the delivery is logged as a run event and nothing leaves the machine.
 let browser: AgentBrowser
 let server: ChildProcess

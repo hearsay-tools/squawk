@@ -15,16 +15,16 @@ import './styles/accessibility.css'
  * page and owns `/api/v1/*` under the same authority. The two overrides exist for the case this
  * whole split was for, a cockpit talking to a service somewhere else:
  *
- * - `VITE_CEZ_API_BASE` bakes it in at build time, for a bundle shipped separately.
- * - `<meta name="cez-api-base" content="…">` sets it at RUN time, so an operator can point a
+ * - `VITE_HSQ_API_BASE` bakes it in at build time, for a bundle shipped separately.
+ * - `<meta name="hsq-api-base" content="…">` sets it at RUN time, so an operator can point a
  *   deployed bundle at a different service without rebuilding it. It wins, because the HTML is
  *   served per deployment while the bundle is baked once.
  *
  * Under `/h/<hostId>/…`, `initHostContext` appends `/api/v1/hosts/<hostId>` to that base and
  * sets the router basename to `/h/<hostId>` (spec § Architecture 4, hearsay-tools/squawk#4540).
  */
-const apiMeta = document.querySelector('meta[name="cez-api-base"]')?.getAttribute('content')
-const mainApiBase = resolveBuildApiBase(apiMeta, import.meta.env.VITE_HSQ_API_BASE, import.meta.env.VITE_CEZ_API_BASE)
+const apiMeta = document.querySelector('meta[name="hsq-api-base"]')?.getAttribute('content')
+const mainApiBase = resolveBuildApiBase(apiMeta, import.meta.env.VITE_HSQ_API_BASE)
 initHostContext({ pathname: window.location.pathname, mainApiBase })
 
 const container = document.getElementById('root')

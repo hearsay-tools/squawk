@@ -21,7 +21,7 @@ it('passes an omp mid-message skill token unchanged for native expansion', async
   const prompt = 'Say hi, then run /skill:probe-project';
   try {
     const obs = await driveSeam('omp', 'baseline', {
-      spec: { cwd: dir, userPrompt: prompt, env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_STDIN_FILE: stdinFile } },
+      spec: { cwd: dir, userPrompt: prompt, env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_STDIN_FILE: stdinFile } },
     });
     expect(obs.failure).toBeUndefined();
     expect(obs.v1.filter(event => event.type === 'error')).toEqual([]);
@@ -44,7 +44,7 @@ it.each(['human', 'agent'] as const)('correlates an omp expanded mid-turn %s tri
   let consumedAtReply: string[] = [];
   try {
     const obs = await driveSeam('omp', 'steer-tool', {
-      spec: { env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_STEER_GATE: gate, CEZ_MOCK_STDIN_FILE: stdin } },
+      spec: { env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_STEER_GATE: gate, HSQ_MOCK_STDIN_FILE: stdin } },
       sessionOptions: { onAgentInputConsumed: ids => consumed.push(...ids) },
       onEvent: entry => {
         if ('v1' in entry && entry.v1.type === 'text' && entry.v1.text.includes('TRIGGER-FIXTURE')) {
@@ -93,14 +93,14 @@ it('omits resumeFallbackContextPrefix on a resumed omp session and injects it wh
   const contextPrefix = '<cezar-context id="handoff">\n# Handoff\n</cezar-context>\n\n<cezar-context id="vision">\nOMP-FALLBACK\n</cezar-context>\n\n---\n\n';
   try {
     const first = await driveSeam('omp', 'baseline', {
-      spec: { cwd: dir, userPrompt: 'start task', env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile } },
+      spec: { cwd: dir, userPrompt: 'start task', env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile } },
     });
     for (const file of [argsFile, stdinFile]) writeFileSync(file, '');
     const resumed = await driveSeam('omp', 'baseline', {
       spec: {
         cwd: dir, userPrompt: 'keep going', resume: true, sessionId: first.result.sessionId,
         resumeFallbackContextPrefix: contextPrefix,
-        env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile },
+        env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile },
       },
     });
     expect(resumed.v1.filter(event => event.type === 'session')).toEqual([{ type: 'session', sessionId: first.result.sessionId, resumed: true }]);
@@ -113,7 +113,7 @@ it('omits resumeFallbackContextPrefix on a resumed omp session and injects it wh
       spec: {
         cwd: dir, userPrompt: 'keep going', resume: true, sessionId: join(dir, 'empty-session.jsonl'),
         resumeFallbackContextPrefix: contextPrefix,
-        env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile, CEZ_MOCK_OMP_RESUME_MOVED: '1' },
+        env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile, HSQ_MOCK_OMP_RESUME_MOVED: '1' },
       },
     });
     expect(fallback.v1.filter(event => event.type === 'session')).toEqual([{ type: 'session', sessionId: fallback.result.sessionId, resumed: false }]);
@@ -127,7 +127,7 @@ it('omits resumeFallbackContextPrefix on a resumed omp session and injects it wh
       spec: {
         cwd: dir, userPrompt: 'continue opening', resume: true, sessionId: first.result.sessionId,
         resumeFallbackContextPrefix: contextPrefix,
-        env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile },
+        env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile },
       },
       whileOpen: async (session, { v1 }) => {
         expect(session.sendMessage([{ type: 'text', text: 'immediate human follow-up' }])).toBe(true);

@@ -31,7 +31,7 @@ import { listPath, usePathBases } from './use-path-bases'
  * it shows each scope's file and the vendor's own documented precedence, and
  * never claims a merge it does not perform. Writing needs settings
  * administration: a local cockpit, or a remote one whose host operator ran
- * `cez remote-settings enable` (hearsay-tools/cezarion#2428). Otherwise the whole
+ * `hsq remote-settings enable` (hearsay-tools/cezarion#2428). Otherwise the whole
  * section is read-only (the server refuses every write regardless).
  */
 

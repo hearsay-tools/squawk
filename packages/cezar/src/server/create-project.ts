@@ -88,7 +88,7 @@ export const spawnCommandRunner: CommandRunner = (cmd, args, opts) =>
 const LENT_IDENTITY = ['-c', 'user.name=cezar dry run', '-c', 'user.email=dry-run@cezar.invalid', '-c', 'commit.gpgsign=false'];
 
 /**
- * `CEZ_DRY_RUN=1` — real `git` (it is local and required anyway), fake `gh`
+ * `HSQ_DRY_RUN=1` — real `git` (it is local and required anyway), fake `gh`
  * and a fake `git push`. Answers the pre-checks as a signed-in account whose
  * name is free and whose template is valid. The fake template clone writes
  * only inside the directory the caller created, as a real repo with one commit,
@@ -113,7 +113,7 @@ export const dryRunCommandRunner: CommandRunner = async (cmd, args, opts) => {
     const local = { ...opts, cwd: dir };
     const init = await spawnCommandRunner('git', ['init', '-b', INITIAL_BRANCH], local);
     if (!init.ok) return init;
-    await writeFile(join(dir, 'README.md'), `# ${args[2] ?? 'repo'}\n\n(CEZ_DRY_RUN=1 fake template clone)\n`, 'utf8');
+    await writeFile(join(dir, 'README.md'), `# ${args[2] ?? 'repo'}\n\n(HSQ_DRY_RUN=1 fake template clone)\n`, 'utf8');
     const add = await spawnCommandRunner('git', ['add', 'README.md'], local);
     if (!add.ok) return add;
     return spawnCommandRunner('git', [...LENT_IDENTITY, 'commit', '-m', 'Initial commit'], local);
@@ -487,7 +487,7 @@ export async function listGithubOwners(run?: CommandRunner): Promise<GithubOwner
       available: true,
       owners: [
         { login: 'dry-run-user', personal: true },
-        { login: 'dry-run-org', personal: false, description: 'CEZ_DRY_RUN=1 fake organisation' },
+        { login: 'dry-run-org', personal: false, description: 'HSQ_DRY_RUN=1 fake organisation' },
       ],
     };
   }

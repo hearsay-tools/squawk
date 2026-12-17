@@ -29,9 +29,9 @@ import { workerCleanups } from '../workspaces/task-cleanup.ts';
 function holdNativeTurn(runner: string) {
   const adapter = HARNESS_ADAPTERS[runner]!;
   const control = createDeliveryControl(root, { kind: 'hold-response', match: adapter.scenarios.hold! });
-  process.env.CEZ_DRY_RUN = '0';
+  process.env.HSQ_DRY_RUN = '0';
   process.env[adapter.binEnv]! = adapter.mockBin;
-  process.env.CEZ_MOCK_DELIVERY_CONTROL = control.path;
+  process.env.HSQ_MOCK_DELIVERY_CONTROL = control.path;
   return { received: control.held, release: control.release };
 }
 

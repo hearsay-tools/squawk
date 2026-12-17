@@ -12,8 +12,8 @@ import { agentHomePaths } from './paths.ts';
 // The dry-run mocks appended to its real handoff file, and fixtures could reach its
 // delegation API and tool socket. Both test entry points drop these before any test runs.
 const TASK_KEYS = [
-  'CEZ_ARTIFACTS_DIR', 'CEZ_HANDOFF_FILE', 'CEZ_TASK_ID', 'CEZ_PROJECT_ROOT',
-  'CEZ_DELEGATION_URL', 'CEZ_DELEGATION_TOKEN', 'CEZ_TOOL_SOCKET', 'CEZ_TOOL_TOKEN',
+  'HSQ_ARTIFACTS_DIR', 'HSQ_HANDOFF_FILE', 'HSQ_TASK_ID', 'HSQ_PROJECT_ROOT',
+  'HSQ_DELEGATION_URL', 'HSQ_DELEGATION_TOKEN', 'HSQ_TOOL_SOCKET', 'HSQ_TOOL_TOKEN',
 ];
 
 describe('test runs never inherit a task session (hearsay-tools/cezarion#953)', () => {
@@ -54,7 +54,7 @@ describe('test runs never read the host home (hearsay-tools/cezarion#1361)', () 
     const temp = process.env.TMPDIR!;
     expect(basename(temp)).toMatch(/^cez-vitest-tmp-/);
     expect(existsSync(join(temp, '.cez-test-owner'))).toBe(true);
-    for (const home of [process.env.HOME!, process.env.CEZ_HOME!]) expect(home.startsWith(temp + sep), home).toBe(true);
+    for (const home of [process.env.HOME!, process.env.HSQ_HOME!]) expect(home.startsWith(temp + sep), home).toBe(true);
   });
 
   it('vitest.setup.ts clears the host variables that move an agent home', () => {
@@ -131,7 +131,7 @@ it('records its sandbox', () => {
       'run', '--config', config], {
       // bound: a hang guard for one nested Vitest run, as in the test above.
       cwd: repo, encoding: 'utf8', timeout: 60_000,
-      env: { ...env, CEZ_HOME: scratch, SANDBOX_LOG: log, KILL_WORKER: kill },
+      env: { ...env, HSQ_HOME: scratch, SANDBOX_LOG: log, KILL_WORKER: kill },
     });
 
     const stopped = run('1');

@@ -82,7 +82,7 @@ beforeAll(async () => {
     run('rename', { worktreePath: root }),
   ])
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], {
-    env: fixtureServeEnv(root, { CEZ_PREVIEW: '1' }), stdio: 'ignore',
+    env: fixtureServeEnv(root, { HSQ_PREVIEW: '1' }), stdio: 'ignore',
   })
   baseUrl = await waitForFixtureServer(server)
   project = await bootProjectId(baseUrl)

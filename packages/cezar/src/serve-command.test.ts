@@ -43,8 +43,7 @@ function fixture() {
   const effects = {
     ...defaultServeDeps,
     CockpitOwnership: vi.fn(function () { return ownership; }),
-    recoverProjectMigration: vi.fn().mockResolvedValue(undefined),
-    moveProjectWhenIdle: vi.fn().mockResolvedValue(undefined),
+    prepareProject: vi.fn().mockResolvedValue(undefined),
     acquireServeListener: vi.fn().mockResolvedValue(listener),
     initWorkspace: vi.fn().mockResolvedValue('boot-id'),
     WorkspaceSemaphore: vi.fn(function () { return semaphore; }),
@@ -61,7 +60,6 @@ function fixture() {
     WorkspaceEventBus: vi.fn(function () { return events; }),
     ProviderRuntimeAuthObserver: vi.fn(function (_auth: unknown, _notify: (status: unknown) => void) { return {}; }),
     readOwnVersion: vi.fn(() => '1.2.3'),
-    readOwnName: vi.fn(() => '@wjarka/cezarion'),
     detectEnvironment: vi.fn().mockResolvedValue([]),
     getRepoInfo: vi.fn().mockResolvedValue(null),
     reconcileServeWorktrees: vi.fn().mockResolvedValue(undefined),
@@ -252,7 +250,7 @@ describe('serveCommand', () => {
   it('installs the stop before the first boot step', async () => {
     const f = fixture();
     let listenersAtFirstStep: number[] = [];
-    f.effects.recoverProjectMigration.mockImplementation(async () => {
+    f.effects.prepareProject.mockImplementation(async () => {
       listenersAtFirstStep = (['SIGINT', 'SIGTERM', 'SIGHUP'] as const).map((signal) => f.processStub.listenerCount(signal));
     });
     await f.run();
@@ -391,12 +389,7 @@ describe('serveCommand', () => {
     const f = fixture();
     f.effects.checkForUpdate.mockResolvedValue('2.0.0');
     await f.run();
-    expect(f.effects.console.log).toHaveBeenCalledWith(`\n  ⬆ Squawk 2.0.0 is available (running 1.2.3) — restart with: npx @wjarka/cezarion@latest\n`);
-    const squawk = fixture();
-    squawk.effects.readOwnName.mockReturnValue('@hearsay-tools/squawk');
-    squawk.effects.checkForUpdate.mockResolvedValue('2.0.0');
-    await squawk.run();
-    expect(squawk.effects.console.log).toHaveBeenCalledWith(`\n  ⬆ Squawk 2.0.0 is available (running 1.2.3) — restart with: npx -p @hearsay-tools/squawk@latest hsq\n`);
+    expect(f.effects.console.log).toHaveBeenCalledWith(`\n  ⬆ Squawk 2.0.0 is available (running 1.2.3) — restart with: npx -p @hearsay-tools/squawk@latest hsq\n`);
     expect(f.effects.startServer).toHaveBeenCalledWith(expect.objectContaining({ update: { latest: '2.0.0' } }), 0, f.listener);
     const pending = fixture();
     pending.effects.checkForUpdate.mockReturnValue(new Promise(() => {}));
@@ -408,8 +401,7 @@ describe('serveCommand', () => {
     const f = fixture();
     f.effects.initWorkspace.mockResolvedValue(undefined);
     await serveCommand(f.home, undefined, 0, false, undefined, f.deps);
-    expect(f.effects.recoverProjectMigration).not.toHaveBeenCalled();
-    expect(f.effects.moveProjectWhenIdle).not.toHaveBeenCalled();
+    expect(f.effects.prepareProject).not.toHaveBeenCalled();
     expect(f.ownership.acquire).not.toHaveBeenCalled();
     expect(f.effects.initWorkspace).toHaveBeenCalledExactlyOnceWith(undefined, f.home);
     expect(f.effects.openBootStore).not.toHaveBeenCalled();

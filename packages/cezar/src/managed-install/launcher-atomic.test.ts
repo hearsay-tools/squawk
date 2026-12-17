@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Home } from '../home/home.ts';
-import { BINARY_NAMES, productIdentity } from '../home/identity.ts';
-import { CURRENT_LINK, versionDir, versionsDir } from './layout.ts';
+import { BINARY_NAMES } from '../home/identity.ts';
+import { CURRENT_LINK, PACKAGE_NAME, versionDir, versionsDir } from './layout.ts';
 import { posixLauncher, windowsLauncher, writeLaunchers } from './launcher.ts';
 
 const fault = vi.hoisted(() => ({ target: '', code: '', fd: -1, temp: '' }));
@@ -44,7 +44,7 @@ afterEach(() => {
 function fixture(platform: NodeJS.Platform) {
   const root = mkdtempSync(join(tmpdir(), 'atomic-managed-launcher-')); roots.push(root);
   const home = Home.sandbox(root, { layout: 'legacy' });
-  const entry = join(versionDir('1.0.0', {}, home), 'node_modules', productIdentity(false).npmPackage, 'dist/index.js');
+  const entry = join(versionDir('1.0.0', {}, home), 'node_modules', PACKAGE_NAME, 'dist/index.js');
   mkdirSync(dirname(entry), { recursive: true }); writeFileSync(entry, 'console.log("1.0.0");');
   symlinkSync(versionDir('1.0.0', {}, home), join(versionsDir({}, home), CURRENT_LINK), 'junction');
   const bin = writeLaunchers({}, home, platform);

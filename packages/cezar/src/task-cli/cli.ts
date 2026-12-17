@@ -1,5 +1,4 @@
-import { commandText } from '../home/command.ts';
-import { hasNonEmptyProductEnv, inTaskContext, productEnv, productEnvValues } from '../core/product-env.ts';
+import { hasNonEmptyProductEnv, inTaskContext, productEnv } from '../core/product-env.ts';
 import { open as openFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -43,7 +42,7 @@ import {
 import { DEFAULT_WAIT_FOR, DEFAULT_WAIT_MODE, parkedWaitFields, readLog, type WaitFor, type WaitMode } from './watch.ts';
 
 /**
- * `cez task` — start, watch and steer cockpit tasks from a terminal or a bot (#504, spec
+ * `hsq task` — start, watch and steer cockpit tasks from a terminal or a bot (#504, spec
  * 2026-09-24-cez-task-cli). A thin JSON client over the cockpit's own run routes: one JSON
  * object per invocation, and an exit code a caller can branch on without parsing a status.
  */
@@ -62,7 +61,7 @@ export interface TaskIo {
 type FlagSpec = { type: 'string' | 'boolean'; multiple?: boolean; help: string };
 
 const COMMON: Record<string, FlagSpec> = {
-  url: { type: 'string', help: '<origin>          Cockpit to use instead of discovery (also CEZ_URL).' },
+  url: { type: 'string', help: '<origin>          Cockpit to use instead of discovery (also HSQ_URL).' },
   repo: { type: 'string', help: '<dir>            Checkout whose cockpit to find (default: cwd).' },
   help: { type: 'boolean', help: '                 Show help; needs no cockpit.' },
 };
@@ -239,17 +238,17 @@ const ATTENTION_HELP = [
   '  opt-in for autonomous runs and bots that want terminal state only (done/review/failed/cancelled;',
   '  wait and start --wait also wait for execution to end). Repeat --for or pass comma-separated values to combine conditions.',
   '  wait defaults to --mode any (or --mode one for 1 id, --mode all for every id).',
-  commandText('  cez task wait <id>                   # default: stops when the task needs you'),
-  commandText('  cez task wait <id> --for settled     # terminal status only'),
-  commandText("  cez task start '…' --wait            # returns as soon as the agent parks for follow-up"),
-  commandText("  cez task start '…' --wait --autonomous --for settled   # runs to completion, then returns"),
-  commandText('  cez task log <id> --follow             # default: stops when the task needs you'),
-  commandText('  cez task log <id> --follow --for settled   # streams until a terminal status'),
+  '  hsq task wait <id>                   # default: stops when the task needs you',
+  '  hsq task wait <id> --for settled     # terminal status only',
+  "  hsq task start '…' --wait            # returns as soon as the agent parks for follow-up",
+  "  hsq task start '…' --wait --autonomous --for settled   # runs to completion, then returns",
+  '  hsq task log <id> --follow             # default: stops when the task needs you',
+  '  hsq task log <id> --follow --for settled   # streams until a terminal status',
   '',
 ];
 
 function usage() {
-  return { operations: Object.entries(OPERATIONS).map(([name, op]) => ({ name, synopsis: commandText(`cez task ${name} ${op.args}`).trim() })) };
+  return { operations: Object.entries(OPERATIONS).map(([name, op]) => ({ name, synopsis: `hsq task ${name} ${op.args}`.trim() })) };
 }
 
 function usageError(error: string, detail: Record<string, unknown> = {}): never {
@@ -263,38 +262,38 @@ export function taskHelp(operation?: string): string {
   for (const [flag, spec] of Object.entries(COMMON)) flags.set(flag, spec);
   return [
     `Squawk task — start, watch and steer cockpit tasks from the terminal`, '', 'Usage:',
-    commandText('  cez task [--url <origin> | --repo <dir>] <operation> …'),
+    '  hsq task [--url <origin> | --repo <dir>] <operation> …',
     ...names.flatMap((name) => {
       const op = OPERATIONS[name]!;
-      return [commandText(`  cez task ${name} ${op.args}`).trimEnd(), `    ${op.description}`];
+      return [`  hsq task ${name} ${op.args}`.trimEnd(), `    ${op.description}`];
     }), '', 'Options:',
     ...[...flags].map(([flag, spec]) => `  --${flag} ${spec.help}`), '',
     TASK_ADDRESS_HELP,
     ...(names.some((name) => ATTENTION_HELP_OPERATIONS.has(name)) ? ATTENTION_HELP : []),
     ...(names.includes('start') ? [
       'Safe task input (file or stdin):',
-      commandText('  cez task start --task-file task.md'),
-      commandText("  cez task start --task-file - <<'EOF'"),
-      commandText('Fix the `cez task` docs; keep $(example) literal.'),
+      '  hsq task start --task-file task.md',
+      "  hsq task start --task-file - <<'EOF'",
+      'Fix the `hsq task` docs; keep $(example) literal.',
       'EOF', '',
       'POSIX shells expand backticks and $() in double-quoted arguments',
       'before the CLI receives the text. Do not put raw backticks in double-quoted task arguments.',
       'Use --task-file PATH or --task-file - with a quoted heredoc delimiter as above.',
-      commandText("For short tasks, a single-quoted positional argument still works: cez task start 'Fix the typo'."), '',
+      "For short tasks, a single-quoted positional argument still works: hsq task start 'Fix the typo'.", '',
     ] : []),
     ...(names.includes('send') ? [
       'Send — steer, answer or reopen:',
       '  delivery: delivered means the live session accepted the text; queued means it is saved',
       '  for a task that has not started; resumed means --resume reopened a closed session.',
       '  Steer while running:',
-      commandText("    cez task send <id> 'Use the retry helper instead'"),
+      "    hsq task send <id> 'Use the retry helper instead'",
       '  Answer a pending question after wait ends with attention: waiting, or status shows question:',
-      commandText("    cez task send <id> 'Use option A'"),
+      "    hsq task send <id> 'Use option A'",
       '  Reopen a settled session:',
-      commandText("    cez task send <id> --resume '…'"),
+      "    hsq task send <id> --resume '…'",
       '  Without --resume a closed session returns delivery: not-delivered and a next command.',
       '  Use --text-file <path|-> for multi-line or shell-sensitive text; --text-file - reads stdin.',
-      commandText('  See the safe task input / quoting note in cez task start --help; the same shell rules apply.'),
+      '  See the safe task input / quoting note in hsq task start --help; the same shell rules apply.',
       '',
     ] : []),
     'Commands find the running cockpit that serves this checkout (ports 4321-4370) and print JSON.',
@@ -527,7 +526,7 @@ function validateSendFlags(values: Values): void {
 function validateLogFlags(values: Values, inSession: boolean): void {
   if (values.for !== undefined && !values.follow) usageError('--for needs --follow');
   if (inSession && values.follow) {
-    usageError(commandText('log --follow is not available inside a task; use cez task wait and cez task log instead'));
+    usageError('log --follow is not available inside a task; use hsq task wait and hsq task log instead');
   }
   logMaxChars(values);
 }
@@ -553,7 +552,7 @@ function validateFlags(name: string, values: Values, positionals: string[], inSe
 async function refuseWorkerNotify(cockpit: Cockpit, id: string): Promise<void> {
   const parentId = workerParent(await getRun(cockpit, id));
   if (parentId !== undefined) {
-    usageError(commandText(`task ${id} is a worker of task ${parentId}; notify the parent instead: cez task notify ${parentId}`), { parentId });
+    usageError(`task ${id} is a worker of task ${parentId}; notify the parent instead: hsq task notify ${parentId}`, { parentId });
   }
 }
 
@@ -790,10 +789,10 @@ function hasTaskSessionEnv(env: NodeJS.ProcessEnv): boolean {
 }
 
 function createRedactingPrinter(env: NodeJS.ProcessEnv, stdout: (line: string) => void): Printer {
-  const tokens = productEnvValues('DELEGATION_TOKEN', env);
+  const token = productEnv('DELEGATION_TOKEN', env);
   return (value) => {
     let line = JSON.stringify(value);
-    for (const token of tokens) line = line.replaceAll(token, '[REDACTED]');
+    if (token) line = line.replaceAll(token, '[REDACTED]');
     stdout(line);
   };
 }

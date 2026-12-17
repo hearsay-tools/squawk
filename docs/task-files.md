@@ -14,7 +14,7 @@ hsq artifact publish --key release-checklist /tmp/release-v2.html
 ```
 
 Squawk supplies the bundled command and task context to agent sessions automatically
-(`HSQ_TASK_ID` (`CEZ_TASK_ID` fallback) and `HSQ_ARTIFACTS_DIR` (`CEZ_ARTIFACTS_DIR` fallback); do not configure these yourself).
+(`HSQ_TASK_ID` and `HSQ_ARTIFACTS_DIR`; do not configure these yourself).
 
 `hsq artifact publish` returns JSON with a Markdown link for the agent to share. When the owning project
 is registered, the link keeps that project when copied or opened from another

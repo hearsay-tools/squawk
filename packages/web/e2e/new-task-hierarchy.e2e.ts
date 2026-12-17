@@ -77,13 +77,13 @@ function geometry() {
 
 beforeEach(() => {
   browser.setReducedMotion(false)
-  browser.goto(`${baseUrl}/new`)
+  browser.goto(`${baseUrl}/p/default/new`)
   browser.evaluate(`(() => {
     for (const key of Object.keys(localStorage)) {
       if (key === 'cez-new-task-draft' || key.startsWith('cez-new-task-draft:')) localStorage.removeItem(key)
     }
   })()`)
-  browser.goto(`${baseUrl}/new`)
+  browser.goto(`${baseUrl}/p/default/new`)
   browser.waitForFunction(`document.querySelector('[data-slot="source-pill"]')?.textContent.includes('Skill')`)
 })
 

@@ -1,4 +1,4 @@
-import { noticeLegacyProject, projectPaths } from '../../project-paths.ts';
+import { projectPaths } from '../../project-paths.ts';
 import type { RunEventLog, RunLifecycleSource, RunLookup } from '../../runs/ports.ts';
 import { ownedByAnotherCockpit, projectAdmissionRefusal, withProjectAdmission } from '../../server/cockpit-ownership.ts';
 import { reconcileAgentMarkers } from './agent-marker.ts';
@@ -69,7 +69,6 @@ export async function sweepRegisteredPreviewLeftovers(
   let killed = 0;
   for (const project of projects) {
     if (project.status === 'missing') continue;
-    noticeLegacyProject(project.root);
     const dataDir = projectPaths(project.root).write;
     if (sweptPreviewDirs.has(dataDir) || ownedByAnotherCockpit(dataDir)) continue;
     killed += await sweepPreviewOnce(dataDir, host);

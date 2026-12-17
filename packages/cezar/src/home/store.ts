@@ -17,7 +17,7 @@ import { assertNoMigration } from './migration-guard.ts';
 /** A path-derived reader preserves APIs that already accept a resolved Home path (ADR 0059). */
 export function homeFileRoot(path: string): string {
   const parent = dirname(path);
-  // An explicit CEZ_HOME may itself be named remote-settings, mcp-tokens or server-instances.
+  // An explicit HSQ_HOME may itself be named remote-settings, mcp-tokens or server-instances.
   try { if (readInstallMarker(parent)) return parent; } catch { return parent; }
   return ['remote-settings', 'mcp-tokens', 'server-instances'].includes(basename(parent)) ? dirname(parent) : parent;
 }

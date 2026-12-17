@@ -1,6 +1,6 @@
 /**
  * Best-effort transcript credential redaction by known environment values and token patterns.
- * Enabled by default; CEZ_REDACT_SECRETS=0 opts out.
+ * Enabled by default; HSQ_REDACT_SECRETS=0 opts out.
  */
 import { productEnv } from './product-env.ts';
 

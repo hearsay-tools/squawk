@@ -14,9 +14,9 @@ import { pathToFileURL } from 'node:url';
 
 export const TEST_ENV_INPUTS = '.ai/scripts/test-env.inputs.json';
 
-// The --server-env rule of test-env-up.sh: CEZ_DRY_RUN and CEZ_HOME are pinned by the script.
-const SERVER_ENV = /^CEZ_[A-Z0-9_]+=\S*$/;
-const PINNED_ENV = new Set(['CEZ_DRY_RUN', 'CEZ_HOME']);
+// The --server-env rule of test-env-up.sh: HSQ_DRY_RUN and HSQ_HOME are pinned by the script.
+const SERVER_ENV = /^HSQ_[A-Z0-9_]+=\S*$/;
+const PINNED_ENV = new Set(['HSQ_DRY_RUN', 'HSQ_HOME']);
 
 function validate(inputs) {
   if (inputs?.version !== 1) throw new Error('version must be 1');
@@ -24,7 +24,7 @@ function validate(inputs) {
   if (!Array.isArray(env)) throw new Error('server.env must be an array');
   for (const assignment of env) {
     if (typeof assignment !== 'string' || !SERVER_ENV.test(assignment) || PINNED_ENV.has(assignment.split('=')[0])) {
-      throw new Error(`server.env: ${JSON.stringify(assignment)} is not CEZ_NAME=value (CEZ_DRY_RUN and CEZ_HOME are pinned)`);
+      throw new Error(`server.env: ${JSON.stringify(assignment)} is not HSQ_NAME=value (HSQ_DRY_RUN and HSQ_HOME are pinned)`);
     }
   }
   const version = inputs.browser?.agentBrowserVersion;

@@ -244,7 +244,7 @@ describe('cez task', () => {
 
     it.each(['  http://127.0.0.1:1234  ', '   '])('trims the environment URL: %j', async (url) => {
       const discover = vi.fn(async () => ctx.cockpit);
-      expect(await runTaskCommand(['list'], { CEZ_URL: url }, { ...io(), discover })).toBe(0);
+      expect(await runTaskCommand(['list'], { HSQ_URL: url }, { ...io(), discover })).toBe(0);
       expect(discover.mock.calls).toEqual([[{ url: url.trim() || undefined, repoDir: resolve(process.cwd()) }]]);
     });
 
@@ -253,7 +253,7 @@ describe('cez task', () => {
     it('fails closed on status inside a task when session credentials are absent', async () => {
       const id = await start();
       const before = ctx.discoveries;
-      expect(await runTaskCommand(['status', id], { CEZ_TASK_ID: 'agent' }, io())).toBe(2);
+      expect(await runTaskCommand(['status', id], { HSQ_TASK_ID: 'agent' }, io())).toBe(2);
       expect(last()).toMatchObject({ code: 'unauthenticated' });
       expect(ctx.discoveries).toBe(before);
     });

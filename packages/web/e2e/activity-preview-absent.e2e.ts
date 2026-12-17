@@ -60,9 +60,9 @@ async function startScenarioServer(scenario: Scenario) {
   mkdirSync(repoDir, { recursive: true })
   const toolResult = join(scenarioDir, 'tool-result.json')
   // The dry-run agent writes the tool list it saw and the tool's answer here.
-  const env = fixtureServeEnv(repoDir, { CEZ_MOCK_CI_RESULT: toolResult })
+  const env = fixtureServeEnv(repoDir, { HSQ_MOCK_CI_RESULT: toolResult })
   execFileSync('git', ['init', '-q', '-b', 'main', repoDir], { env })
-  mkdirSync(env.CEZ_HOME!, { recursive: true })
+  mkdirSync(env.HSQ_HOME!, { recursive: true })
 
   const distDir = dirname(squawkCli)
   const all = bundledFeatures(distDir)
@@ -233,9 +233,9 @@ it('boots, answers health and tools, completes a task and gates every Activity a
         }
       }
 
-      // Removed /activity routes always render Not Found (flat /activity redirects into the boot project) with zero Activity traffic.
+      // Removed /activity routes always render Not Found with zero Activity traffic.
       for (const path of ['/activity', `/p/${project}/activity`]) {
-        const ready = `location.pathname === ${JSON.stringify(`/p/${project}/activity`)} && document.querySelector('main')?.textContent?.includes('Page not found')`
+        const ready = `location.pathname === ${JSON.stringify(path)} && document.querySelector('main')?.textContent?.includes('Page not found')`
         const traffic = await observeActivityTraffic(`${base}${path}`, ready)
         expect(traffic, `${scenario.name} ${path}: no Activity traffic on removed route`).toEqual({ requests: [], topics: [] })
       }

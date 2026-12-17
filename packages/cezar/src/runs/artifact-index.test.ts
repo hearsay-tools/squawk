@@ -11,7 +11,7 @@ import { artifactIndex } from './artifact-index.ts';
 
 it('rebuilds completed HTML-only history without a reports plugin and keeps published files across cache rollback', async () => {
   const root = mkdtempSync(join(tmpdir(), 'artifact-index-'));
-  const data = join(root, '.ai/cezar');
+  const data = join(root, '.ai/squawk');
   let store = RunStore.open(data);
   try {
     const run = store.createRun({ title: 'Files', workflow: 'quick-task', task: 'Publish', steps: [] });

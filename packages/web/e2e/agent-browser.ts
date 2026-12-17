@@ -193,25 +193,25 @@ export function readTestEnv(): EnvDescriptor {
 /**
  * The environment for a spec-owned `cezar serve` over a throwaway `dataRoot`.
  *
- * `CEZ_DRY_RUN` is why these boots need no network and no agent login. `CEZ_HOME` is why they
+ * `HSQ_DRY_RUN` is why these boots need no network and no agent login. `HSQ_HOME` is why they
  * are *isolated*: since the multi-project workspace landed, booting in an unregistered folder
  * APPENDS it to `~/.cezar/config.json`, so an unpinned fixture server would (a) litter the
  * developer's real registry with a dead `/tmp/cezar-e2e-…` entry per run and (b) make every
  * spec order-dependent — once the registry holds more than one project the sidebar renders
  * the grouped multi-project shell instead of the flat one these specs assert against.
  * Pinning it inside `dataRoot` means the spec's own `rmSync(dataRoot)` cleans it up too.
- * `CEZ_REMOTE` defaults to local (`0`) for the same reason — a hosted parent would otherwise
- * hide account catalogs under `localHandoff:false` (#358); pass `CEZ_REMOTE: '1'` in `extra`
+ * `HSQ_REMOTE` defaults to local (`0`) for the same reason — a hosted parent would otherwise
+ * hide account catalogs under `localHandoff:false` (#358); pass `HSQ_REMOTE: '1'` in `extra`
  * when a fixture intentionally tests hosted security.
  *
  * HOME is a fresh `.server-home` inside the fixture, so global skills from the
  * invoking account never enter the server catalog. Explicit HOME overrides are ignored.
- * The shared test env pins CEZ_HOME under `.ai/qa/cez-home`
+ * The shared test env pins HSQ_HOME under `.ai/qa/cez-home`
  * (`.ai/scripts/test-env-up.sh`); this is that rule for the specs that boot their own server.
  *
- * No ambient `CEZ_*` variable reaches the fixture (hearsay-tools/cezarion#1045). An agent's shell
- * inherits the live cockpit's feature overrides (`HSQ_PREVIEW=0`, `CEZ_AUTOMATIONS=0`, …) and its per-task
- * plumbing (`CEZ_TASK_ID`, `CEZ_DELEGATION_*`, …); spreading them set features differently from CI,
+ * No ambient `HSQ_*` variable reaches the fixture (hearsay-tools/cezarion#1045). An agent's shell
+ * inherits the live cockpit's feature overrides (`HSQ_PREVIEW=0`, `HSQ_AUTOMATIONS=0`, …) and its per-task
+ * plumbing (`HSQ_TASK_ID`, `HSQ_DELEGATION_*`, …); spreading them set features differently from CI,
  * which boots every feature at its default. A spec that needs a flag passes it in `extra`, which is
  * applied after the scrub.
  */
@@ -223,8 +223,8 @@ export function fixtureServeEnv(
   // Git has multiple redirection mechanisms (including numbered config entries).
   // None belongs to a disposable fixture. Use this exact environment for discovery
   // and the child; otherwise a safe preflight can precede an unsafe CLI boot.
-  // Every ambient CEZ_* goes, not a list of known opt-ins: a denylist is one forgotten flag away
-  // from this leak again (the unit-test scrub of hearsay-tools/cezarion#820 missed CEZ_FOLLOWUPS),
+  // Every ambient HSQ_* goes, not a list of known opt-ins: a denylist is one forgotten flag away
+  // from this leak again (the unit-test scrub of hearsay-tools/cezarion#820 missed HSQ_FOLLOWUPS),
   // and nothing a fixture needs arrives through the parent's environment.
   const ambient = Object.entries(process.env).filter(([key]) => !/^(CEZ|HSQ)_/i.test(key))
   const env: NodeJS.ProcessEnv = { ...Object.fromEntries(ambient), ...extra }
@@ -259,7 +259,7 @@ export function fixtureServeEnv(
     throw new Error(`cezar e2e: cannot verify fixture repository ${fixtureRoot}; refusing server boot`, { cause: discovery.error })
   }
   // Production skill discovery reads os.homedir() (USERPROFILE on Windows), independently
-  // of CEZ_HOME. Mark this fixture-owned directory as a test home and keep its contents;
+  // of HSQ_HOME. Mark this fixture-owned directory as a test home and keep its contents;
   // the caller's tools keep their original HOME.
   Home.sandbox(resolve(fixtureRoot, '.cez-home'))
   const serverHome = resolve(fixtureRoot, '.server-home')
@@ -269,14 +269,14 @@ export function fixtureServeEnv(
     ...env,
     HOME: serverHome,
     USERPROFILE: serverHome,
-    // One line on purpose: the `fixture-serve-must-pin-cez-home` design guardian reads these
-    // two together, and a CEZ_DRY_RUN without CEZ_HOME beside it is exactly the mistake it
+    // One line on purpose: the `fixture-serve-must-pin-hsq-home` design guardian reads these
+    // two together, and a HSQ_DRY_RUN without HSQ_HOME beside it is exactly the mistake it
     // exists to catch.
-    CEZ_DRY_RUN: '1', CEZ_HOME: resolve(fixtureRoot, '.cez-home'), HSQ_DRY_RUN: '1', HSQ_HOME: resolve(fixtureRoot, '.cez-home'),
-    // Local by default (#358). A hosted parent exports CEZ_REMOTE=1 into process.env; spreading
+    HSQ_DRY_RUN: '1', HSQ_HOME: resolve(fixtureRoot, '.cez-home'),
+    // Local by default (#358). A hosted parent exports HSQ_REMOTE=1 into process.env; spreading
     // it would hide the account catalog and trip phone-layout assertions. Specs that exercise
-    // hosted security pass CEZ_REMOTE: '1' in extra.
-    CEZ_REMOTE: extra.HSQ_REMOTE ?? extra.CEZ_REMOTE ?? '0', HSQ_REMOTE: extra.HSQ_REMOTE ?? extra.CEZ_REMOTE ?? '0',
+    // hosted security pass HSQ_REMOTE: '1' in extra.
+    HSQ_REMOTE: extra.HSQ_REMOTE ?? '0',
     // The opt-in live-topic trace a failure bundle reads (`live-topics.ts`), fresh per boot.
     HSQ_LIVE_TRACE: extra.HSQ_LIVE_TRACE ?? join(serverHome, 'live-trace.ndjson'),
   }

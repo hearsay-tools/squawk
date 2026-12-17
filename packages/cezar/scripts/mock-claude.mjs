@@ -10,7 +10,7 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { withoutSessionContext } from './mock-session-context.mjs';
 // Claude acknowledges agent input with the local stdin write, so only a held response is native.
 const { failureControl, delivery } = await loadControls({ failure: ['provider', 'usage-limit', 'unread'], delivery: ['hold-response'] });
-// Mock `claude` binary for CEZ_DRY_RUN=1 — emits a plausible stream-json
+// Mock `claude` binary for HSQ_DRY_RUN=1 — emits a plausible stream-json
 // session so the engine / store / GUI can be exercised without tokens.
 // Mirrors the real CLI's contract in SESSION mode: keeps reading {type:user}
 // NDJSON lines from stdin, answers each with a scripted turn (assistant
@@ -29,10 +29,10 @@ async function lifecycle(call) {
 /** Leave a visible trace in the cwd (the task worktree under spec 006) so
  *  the Diff view has something real to show in dry runs. Exactly one line
  *  per spawned session: tests read this file back as a per-step trace, so
- *  a multi-line prompt must not become multiple lines here. CEZ_MOCK_NOTES=0 leaves the
+ *  a multi-line prompt must not become multiple lines here. HSQ_MOCK_NOTES=0 leaves the
  *  worktree clean, so a suite that never reads it pays no autosave commit (hearsay-tools/cezarion#1665). */
 function writeNotesTrace(userText) {
-  if (process.env.CEZ_MOCK_NOTES === '0') return;
+  if (process.env.HSQ_MOCK_NOTES === '0') return;
   try {
     const head = userText.replace(/\s+/g, ' ').trim().slice(0, 400);
     appendFileSync('notes.md', `mock notes — ${new Date().toISOString()}: ${head}\n`);
@@ -47,7 +47,7 @@ const holdSteerTool = () => holdSteerLines(() => steering.length);
 let heldUuids = [];
 let respondingUuid;
 // No import or await on the ordinary mock path.
-const wireRecorder = process.env.CEZ_MOCK_WIRE_FILE === undefined ? undefined
+const wireRecorder = process.env.HSQ_MOCK_WIRE_FILE === undefined ? undefined
   : await import('./mock-wire-recorder.mjs');
 wireRecorder?.installWireRecorder();
 const emit = (obj) => {
@@ -61,18 +61,18 @@ if (process.argv.includes('--help')) {
   process.exit(0);
 }
 
-// Testability hook: CEZ_MOCK_ARGS_FILE=<path> appends the argv this mock was
+// Testability hook: HSQ_MOCK_ARGS_FILE=<path> appends the argv this mock was
 // spawned with (one JSON array per line), so tests and dry-run proofs can
 // assert exactly what reached the CLI (e.g. `--append-system-prompt …`).
-if (process.env.CEZ_MOCK_ARGS_FILE) {
+if (process.env.HSQ_MOCK_ARGS_FILE) {
   try {
-    appendFileSync(process.env.CEZ_MOCK_ARGS_FILE, `${JSON.stringify(process.argv.slice(2))}\n`);
+    appendFileSync(process.env.HSQ_MOCK_ARGS_FILE, `${JSON.stringify(process.argv.slice(2))}\n`);
   } catch {
     // best effort — never break the mock over the hook
   }
 }
 
-if (process.env.CEZ_MOCK_CI_PR) { const { probeCiTool } = await import('./mock-ci-tool.mjs'); await probeCiTool('claude', process.argv.slice(2)); }
+if (process.env.HSQ_MOCK_CI_PR) { const { probeCiTool } = await import('./mock-ci-tool.mjs'); await probeCiTool('claude', process.argv.slice(2)); }
 const sessionFlag = process.argv.includes('--resume') ? '--resume' : '--session-id';
 emit({ type: 'system', subtype: 'init', session_id: process.argv[process.argv.indexOf(sessionFlag) + 1] ?? 'session_mock' });
 
@@ -88,7 +88,7 @@ const scenarioContext = {
   },
 };
 // #505: `--replay-user-messages` echoes each stdin line when the model consumes it.
-const replay = process.argv.includes('--replay-user-messages') && process.env.CEZ_MOCK_CLAUDE_NO_REPLAY !== '1';
+const replay = process.argv.includes('--replay-user-messages') && process.env.HSQ_MOCK_CLAUDE_NO_REPLAY !== '1';
 const emitReplay = (uuid, text) => {
   if (replay && uuid) emit({ type: 'user', isReplay: true, uuid, message: { role: 'user', content: [{ type: 'text', text }] } });
 };
@@ -101,7 +101,7 @@ const MOCK_SCREENSHOT_B64 =
   'iVBORw0KGgoAAAANSUhEUgAAAUAAAADICAIAAAAWZq/8AAACMklEQVR42u3csQnAIBRFUQdJY+b4tfvP4AhCLKyyghAMMRw4Ezz/bU0RBdhUMgEIGBAwIGAQMCBgQMCAgEHAgIABAYOAAQEDAgYEDAIGBAwsCLhfDdiUgEHAgIABAYOAAQEDAgYEDAIGBAwIGAT8vlEr/ImAQcACBgELGAQsYAQsYBCwgEHAAgYBe3IELGAQsIBBwAJGwAIGAQsYBCxgELCAEbCAQcACBgELGAQMAhYwCFjAIGABI2D/QgMCBgEDAgYEDAgYBAwIGBAwCBgQMCBgQMAgYEDAgIBBwCYAAQMCBgQMAgYEDAgYEDAIGBAwIGAQMCBgQMCAgEHAgIABAQMCBgEDAgYEDAIGBAwIGBAwCBgQMCBgQMAgYEDAgIBBwICAAQEDAgYBAwIGBAwCtgIIGBAwIGAQMCBgQMCAgEHAgIABAYOAeejMB/McjIAFLGABW0HAAhYwmhSwgAUsYAQsYAELGAELWMACRsACFrCAEbCABSxgBCxgAQtYwAhYwAIWMAIWsIAFjIAFLGABI2ABC1jACFjAAhYwAhawgAWMgAUsYAEjYAELWMACRsACFrCAEbCABSxgBCxgAQsYAQtYwAJGwAIWMCBgQMAgYEDAgIBBwICAAQEDAgYBAwIGBAwCBgQMCBgQMAgYEDAgYEDAIGBAwICAQcCAgAEBAwIGAQMCBgQMCBgEDAgYEDAIGBAwIGBAwCBgQMCAgAEBg4ABAQMCBgEDAgYEDAgYBAx8xQ1bxBr9kelHqgAAAABJRU5ErkJggg==';
 
 // Spec 007: behave like an agent that read the handoff instructions —
-// append a progress line to CEZ_HANDOFF_FILE so handoff continuity is testable without tokens.
+// append a progress line to HSQ_HANDOFF_FILE so handoff continuity is testable without tokens.
 function writeHandoff() {
   try {
     const handoff = productEnv('HANDOFF_FILE');
@@ -238,7 +238,7 @@ async function replyWithMarkdown(userText, uuid) {
 // `mock:subagents` → a parallel fan-out: two `Task` spawns whose child items
 // carry `parent_tool_use_id`, interleaved the way a real fan-out interleaves,
 // then their results. Makes the Agents dock and its drill-down sheet reachable
-// under CEZ_DRY_RUN=1 for QA, screenshots and the e2e smoke (spec
+// under HSQ_DRY_RUN=1 for QA, screenshots and the e2e smoke (spec
 // `.ai/specs/2026-07-20-grouped-subagent-display.md` §"Testability hook", #474).
 // Derived from the `subagent-task.ndjson` golden fixture's wire shape.
 async function replyWithSubagents(userText, uuid) {
@@ -568,11 +568,11 @@ function replyWithApiError(kind) {
 // `mock:limit` → the envelope Claude Code emits when the subscription window is
 // exhausted: an `is_error` result whose text is the machine-readable
 // `Claude AI usage limit reached|<epoch seconds>` marker. Makes the auto-resume path
-// (spec 2026-08-03-auto-resume-after-usage-limit) reachable under CEZ_DRY_RUN=1 for QA and
-// the e2e smoke. `CEZ_MOCK_LIMIT_RESET_SECONDS` moves the reset instant (default 60 s out),
+// (spec 2026-08-03-auto-resume-after-usage-limit) reachable under HSQ_DRY_RUN=1 for QA and
+// the e2e smoke. `HSQ_MOCK_LIMIT_RESET_SECONDS` moves the reset instant (default 60 s out),
 // so a dry run can actually watch the resume fire instead of reading about it.
 async function replyWithUsageLimit(userText, uuid) {
-  const configured = Number(process.env.CEZ_MOCK_LIMIT_RESET_SECONDS ?? '60');
+  const configured = Number(process.env.HSQ_MOCK_LIMIT_RESET_SECONDS ?? '60');
   const seconds = Number.isFinite(configured) ? configured : 60;
   emit({
     type: 'result',
@@ -617,7 +617,7 @@ async function markersFor(userText) {
 
 function referenceMarkers(userText) {
   return userText.includes('mock:refs')
-    ? '\nCEZ:PR=4242\nCEZ:ISSUE=17\nCEZ:TITLE=implementing marker refs' : '';
+    ? '\nHSQ:PR=4242\nHSQ:ISSUE=17\nHSQ:TITLE=implementing marker refs' : '';
 }
 
 /** Resolve names through the shared selector while retaining Claude's dispatch order. */
@@ -796,22 +796,22 @@ rl.on('line', (line) => {
   } catch {
     // keep placeholders
   }
-  // Testability hook: CEZ_MOCK_STDIN_FILE=<path> appends the FULL inbound
+  // Testability hook: HSQ_MOCK_STDIN_FILE=<path> appends the FULL inbound
   // text + image count (one JSON object per line) — the scripted replies
   // below only echo a truncated slice, so tests asserting exact wiring (e.g.
   // #357's pasted-attachment path note in the prompt) need the untruncated
   // text this hook captures.
-  if (process.env.CEZ_MOCK_STDIN_FILE) {
+  if (process.env.HSQ_MOCK_STDIN_FILE) {
     try {
-      appendFileSync(process.env.CEZ_MOCK_STDIN_FILE, `${JSON.stringify({ userText, imageCount, ...(trigger ? { blocks: skillBlocks } : {}) })}\n`);
+      appendFileSync(process.env.HSQ_MOCK_STDIN_FILE, `${JSON.stringify({ userText, imageCount, ...(trigger ? { blocks: skillBlocks } : {}) })}\n`);
     } catch {
       // best effort — never break the mock over the hook
     }
   }
   // #505 liveness tests: silently drop a matching line (a harness that accepted input
-  // and never runs it). CEZ_MOCK_DROP_ONCE=1 drops only the first match.
-  const drop = process.env.CEZ_MOCK_DROP_LINES;
-  if (drop && userText.includes(drop) && !(process.env.CEZ_MOCK_DROP_ONCE === '1' && droppedOnce)) { droppedOnce = true; return; }
+  // and never runs it). HSQ_MOCK_DROP_ONCE=1 drops only the first match.
+  const drop = process.env.HSQ_MOCK_DROP_LINES;
+  if (drop && userText.includes(drop) && !(process.env.HSQ_MOCK_DROP_ONCE === '1' && droppedOnce)) { droppedOnce = true; return; }
   userText = answerNudge(withoutSessionContext(userText));
   if (steering) { steering.push({ userText, uuid }); return; }
   queue = queue.then(() => {

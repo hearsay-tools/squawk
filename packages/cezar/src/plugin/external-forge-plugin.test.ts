@@ -98,7 +98,7 @@ function git(cwd: string, ...args: string[]): string {
 
 /** One `hsq` process on the sandbox home. The task env of the test runner does not leak into it. */
 async function hsq(...args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
-  const env: NodeJS.ProcessEnv = { ...process.env, HSQ_HOME: homeDir, CEZ_HOME: homeDir };
+  const env: NodeJS.ProcessEnv = { ...process.env, HSQ_HOME: homeDir };
   for (const key of Object.keys(env)) {
     if (/^(?:CEZ|HSQ)_(?:TOOL_|TASK_|DELEGATION|HANDOFF_|ARTIFACTS_|PROJECT_|COCKPIT_|DRY_RUN|AGENT_MODELS_LOCKED|REVIEW_GATE|REMOTE)/.test(key)) delete env[key];
   }

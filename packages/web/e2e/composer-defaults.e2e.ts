@@ -60,7 +60,7 @@ beforeAll(async () => {
   git('commit', '-qm', 'init')
 
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'],
-    { env: { ...fixtureServeEnv(dataRoot), CEZ_AUTONOMOUS_DEFAULT: '' }, stdio: 'ignore' },
+    { env: { ...fixtureServeEnv(dataRoot), HSQ_AUTONOMOUS_DEFAULT: '' }, stdio: 'ignore' },
   )
   baseUrl = await waitForFixtureServer(server)
   bootProject = await bootProjectId(baseUrl)

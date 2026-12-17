@@ -25,7 +25,6 @@ import {
   type TaskSpawnWorkspaces,
 } from '../core/task-spawn-registry.ts';
 import { missingModelChoices, type HostDiscovery } from '../discovery/choices.ts';
-import { commandText } from '../home/command.ts';
 import { projectPaths } from '../project-paths.ts';
 import { recordedDirectory } from '../runs/shared-hosts.ts';
 import type { RunRecord } from '../runs/store.ts';
@@ -110,7 +109,7 @@ async function resolveTaskWorkflow(root: string, body: ParsedCreateRunInput): Pr
   if (body.workflow === undefined || body.workflow === QUICK_TASK_WORKFLOW.name) return QUICK_TASK_WORKFLOW;
   const workflow = await findWorkflow(root, body.workflow);
   if (!workflow) {
-    throw new DelegationPolicyError('invalid_input', `Unknown workflow "${body.workflow}"; the catalog holds the built-in quick-task and .ai/cezar/workflows/*.yaml`);
+    throw new DelegationPolicyError('invalid_input', `Unknown workflow "${body.workflow}"; the catalog holds the built-in quick-task and .ai/squawk/workflows/*.yaml`);
   }
   if (!workflow.steps.some(step => stepKind(step) === 'agent')) {
     throw new DelegationPolicyError('invalid_input', `Workflow "${body.workflow}" has no agent step for a supervised task to run`);
@@ -140,7 +139,7 @@ async function validateDefaultCatalogModels(
       .join('; ');
     throw new DelegationPolicyError(
       'invalid_input',
-      `Model "${model}" is not in the ${settings.runner} catalog. Available models: ${available.slice(0, 1200)}. Other runners listing "${model}": ${alternatives}. ${commandText(`Use cez discover models --runner=${settings.runner}.`)}`,
+      `Model "${model}" is not in the ${settings.runner} catalog. Available models: ${available.slice(0, 1200)}. Other runners listing "${model}": ${alternatives}. ${`Use hsq discover models --runner=${settings.runner}.`}`,
       choices,
     );
   }

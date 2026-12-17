@@ -161,13 +161,13 @@ describe('formatOidcPublishHint', () => {
   });
 
   it('falls back cleanly when repository or workflow ref metadata is absent', () => {
-    const hint = formatOidcPublishHint('@wjarka/cezarion', '0.19.0', {});
-    expect(hint).toContain('@wjarka/cezarion@0.19.0');
+    const hint = formatOidcPublishHint('@hearsay-tools/squawk', '0.19.0', {});
+    expect(hint).toContain('@hearsay-tools/squawk@0.19.0');
     expect(hint).toContain('it must match workflow release.yml, environment production');
   });
 
   it('extracts a custom workflow filename when workflowRef names another file', () => {
-    const hint = formatOidcPublishHint('cezarion', '0.19.0', {
+    const hint = formatOidcPublishHint('@hearsay-tools/squawk', '0.19.0', {
       repository: 'hearsay-tools/squawk',
       workflowRef: 'hearsay-tools/squawk/.github/workflows/custom-release.yml@refs/tags/v0.19.0',
     });

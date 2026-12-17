@@ -11,7 +11,7 @@ import { createPiUiState, mapPiRpcMessage, piFlushProviderError, piProviderError
 import { PiRunawayReplyRetry, RUNAWAY_REPLY_RETRY_ID, RUNAWAY_REPLY_RETRY_NOTE, RUNAWAY_REPLY_RETRY_PROMPT } from './runaway-reply.ts';
 
 export interface PiRunnerOptions {
-  /** Override the binary name/path; defaults to `pi` on PATH (`CEZ_PI_BIN`). */
+  /** Override the binary name/path; defaults to `pi` on PATH (`HSQ_PI_BIN`). */
   bin?: string;
   /** Wall-clock timeout for a run (ms); per-spec `timeoutMs` still wins. */
   timeoutMs?: number;

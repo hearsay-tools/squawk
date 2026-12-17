@@ -29,9 +29,9 @@ sealTestRunners(claudeRunner);
  * project field.
  */
 describe('usage SSE fan-out is scoped per project', () => {
-  const savedHome = process.env.CEZ_HOME;
-  const savedRemote = process.env.CEZ_REMOTE;
-  const savedDryRun = process.env.CEZ_DRY_RUN;
+  const savedHome = process.env.HSQ_HOME;
+  const savedRemote = process.env.HSQ_REMOTE;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
   let home: string;
   let repoRoot: string;
   let otherRoot: string;
@@ -46,13 +46,13 @@ describe('usage SSE fan-out is scoped per project', () => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-usage-boot-'));
     otherRoot = mkdtempSync(join(tmpdir(), 'cez-usage-other-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
-    delete process.env.CEZ_REMOTE;
-    process.env.CEZ_DRY_RUN = '1';
+    delete process.env.HSQ_REMOTE;
+    process.env.HSQ_DRY_RUN = '1';
     for (const root of [repoRoot, otherRoot]) {
-      mkdirSync(join(root, '.ai/cezar'), { recursive: true });
+      mkdirSync(join(root, '.ai/squawk'), { recursive: true });
     }
     clearProjectProbeCache();
-    store = RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true });
+    store = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true });
     bootRunId = store.createRun({
       title: 'boot',
       workflow: 'quick-task',
@@ -77,10 +77,10 @@ describe('usage SSE fan-out is scoped per project', () => {
     for (const dir of [home, repoRoot, otherRoot]) rmSync(dir, { recursive: true, force: true });
     if (savedHome === undefined) useTestHome(undefined);
     else useTestHome(savedHome ? Home.sandbox(savedHome) : undefined);
-    if (savedRemote === undefined) delete process.env.CEZ_REMOTE;
-    else process.env.CEZ_REMOTE = savedRemote;
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedDryRun;
+    if (savedRemote === undefined) delete process.env.HSQ_REMOTE;
+    else process.env.HSQ_REMOTE = savedRemote;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedDryRun;
   });
 
   /** Open one SSE stream and return an incremental until-reader. */

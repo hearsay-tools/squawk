@@ -16,7 +16,7 @@ const schedulePolicy = {
   invalid: (error: z.ZodError) => scheduleRefusal('invalid_request', scheduleInvalidInput(error)),
   oversized: () => scheduleRefusal('invalid_request', 'The arguments exceed 1 MiB.'),
   disabled: () => scheduleRefusal('automations_off'), unavailable: () => scheduleRefusal('unavailable'),
-  envNames: () => ['CEZ_AUTOMATIONS'],
+  envNames: () => ['HSQ_AUTOMATIONS'],
 };
 export const automationAgentTools: AgentToolDefinition[] = [
   { ...metadata(SCHEDULE_TASK_TOOL, scheduleTaskAnswerSchema, formatScheduleTaskTool), ...schedulePolicy, sessionHandlers: session => automationSessionHandlers(session), ...bind(scheduleTaskRequestSchema, async (h, input, signal) => h.scheduleTask ? scheduleTaskAnswerSchema.parse(await h.scheduleTask(input, signal)) : scheduleRefusal('unavailable')) },

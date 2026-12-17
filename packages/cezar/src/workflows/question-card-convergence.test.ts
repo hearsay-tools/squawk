@@ -58,7 +58,7 @@ function captureSessionCallbacks() {
     const runner = await create(...args);
     const start = runner.startSession.bind(runner);
     vi.spyOn(runner, 'startSession').mockImplementation((spec, event, options) => {
-      callbacks.set(spec.env!.CEZ_TASK_ID!, options ?? {});
+      callbacks.set(spec.env!.HSQ_TASK_ID!, options ?? {});
       const session = start(spec, event, options);
       session.respondQuestion = vi.fn(() => true);
       return session;

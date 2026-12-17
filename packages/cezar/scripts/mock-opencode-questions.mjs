@@ -34,9 +34,9 @@ export function questionReplies({ send, info, finishText, sessionId, messageId }
     const answered = pendingQuestions.some(question => question.id === 'q_mock_1');
     pendingQuestions.length = 0;
     if (answered && url.endsWith('/reply')) setTimeout(async () => {
-      // CEZ_MOCK_OPENCODE_REPLY_HOLD_MS keeps the answered turn running.
+      // HSQ_MOCK_OPENCODE_REPLY_HOLD_MS keeps the answered turn running.
       sendAnswer(answerDone ? await finishText(`human answer: ${body}`) : `human answer: ${body}`,
-        Number(process.env.CEZ_MOCK_OPENCODE_REPLY_HOLD_MS ?? 0));
+        Number(process.env.HSQ_MOCK_OPENCODE_REPLY_HOLD_MS ?? 0));
     }, 30);
     const acknowledge = () => { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{}'); };
     if (lateQuestionReply) setTimeout(acknowledge, 250);

@@ -57,18 +57,17 @@ test('the release tarball installs and runs the dry-run CLI workflow', { timeout
     const { record, consumerDir, packageRoot } = await installTarball(root);
     const packagedPaths = new Set(record.files.map((file) => file.path));
     const runnerMockPaths = requiredTarballMockPaths();
-    for (const requiredPath of ['dist/index.js', 'dist/runs/transcript-facts-worker.js', 'web/dist/index.html', 'dist/ci-wait/controller.js', 'dist/ci-wait/client.js', 'dist/ci-wait/mcp.js', 'dist/ci-wait/tools.js', ...runnerMockPaths, 'README.md']) {
+    for (const requiredPath of ['dist/index.js', 'dist/hsq.js', 'dist/runs/transcript-facts-worker.js', 'web/dist/index.html', 'dist/ci-wait/controller.js', 'dist/ci-wait/client.js', 'dist/ci-wait/mcp.js', 'dist/ci-wait/tools.js', ...runnerMockPaths, 'README.md']) {
       assert.ok(packagedPaths.has(requiredPath), `release tarball should contain ${requiredPath}`);
     }
     assert.equal(packagedPaths.has('src/index.ts'), false, 'release tarball should not contain TypeScript sources');
     assert.equal(packagedPaths.has('test/e2e/package-cli.test.ts'), false, 'release tarball should not contain tests');
 
     const manifest = JSON.parse(await readFile(join(packageRoot, 'package.json'), 'utf8')) as {
-      bin: { cezarion: string; cez: string };
+      bin: { hsq: string };
     };
-    assert.equal(manifest.bin.cezarion, 'dist/index.js');
-    assert.equal(manifest.bin.cez, 'dist/index.js');
-    const cliPath = join(packageRoot, manifest.bin.cezarion);
+    assert.deepEqual(manifest.bin, { hsq: 'dist/hsq.js' });
+    const cliPath = join(packageRoot, manifest.bin.hsq);
 
     // Installed adapters must resolve their SDK and inlined contract without
     // workspace symlinks, tsx, npx, GitHub credentials, or TypeScript sources.
@@ -101,19 +100,19 @@ await probe({
       maxBuffer: 10 * 1024 * 1024,
     });
     assert.ok(help.stdout.includes(`Squawk — local cockpit`));
-    assert.match(help.stdout, /cez run "<task>"/);
+    assert.match(help.stdout, /hsq run "<task>"/);
     assert.match(help.stdout, /projects remove\|rm <id>/);
     assert.match(help.stdout, /projects tag <id> \[<tag>…\]/);
-    assert.match(help.stdout, /cez worker/);
+    assert.match(help.stdout, /hsq worker/);
     for (const args of [['worker', '--help'], ['worker', 'spawn', '--help']]) {
       const workerHelp = await execFile(process.execPath, [cliPath, ...args], {
         cwd: consumerDir,
-        env: Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:CEZ|HSQ)_/.test(name))),
+        env: Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:CEZ|HSQ)_/i.test(name))),
       });
       assert.match(workerHelp.stdout, /Usage:/);
-      assert.match(workerHelp.stdout, /cez worker/);
+      assert.match(workerHelp.stdout, /hsq worker/);
       assert.match(workerHelp.stdout, /--baseline/);
-      assert.equal(workerHelp.stderr, "[cez] 'cez' is deprecated; use 'hsq' instead.\n");
+      assert.equal(workerHelp.stderr, '');
     }
 
 
@@ -129,13 +128,13 @@ await probe({
       { cwd: fixtureRepo },
     );
 
-    // CEZ_HOME pins every workspace write (migrations, project registry,
+    // HSQ_HOME pins every workspace write (migrations, project registry,
     // server.json) to a temp dir — booting the real CLI must never touch the
-    // developer's real ~/.cezar.
-    const cezHome = join(root, 'cez-home');
+    // developer's real ~/.squawk.
+    const hsqHome = join(root, 'hsq-home');
     const run = await execFile(process.execPath, [cliPath, 'run', 'mock:cezar-done', '--repo', fixtureRepo], {
       cwd: consumerDir,
-      env: { ...process.env, CEZ_DRY_RUN: '1', HSQ_DRY_RUN: '1', CEZ_HOME: cezHome, HSQ_HOME: cezHome },
+      env: { ...process.env, HSQ_DRY_RUN: '1', HSQ_HOME: hsqHome },
       timeout: 60_000,
       maxBuffer: 10 * 1024 * 1024,
     });
@@ -151,8 +150,8 @@ await probe({
     }
 
     // Boot wiring (spec 2026-07-20-multi-project-workspace, step 1.5): the
-    // headless run migrated ~/.cezar and registered the boot repo.
-    const workspace = JSON.parse(await readFile(Home.sandbox(cezHome).workspaceConfig, 'utf8')) as {
+    // headless run registered the boot repo.
+    const workspace = JSON.parse(await readFile(Home.sandbox(hsqHome).workspaceConfig, 'utf8')) as {
       schemaVersion: number;
       disabledProviders?: string[];
       projects: Array<{ name: string; root: string }>;
@@ -164,11 +163,11 @@ await probe({
     );
 
     workspace.disabledProviders = ['claude'];
-    Home.seed(Home.sandbox(cezHome), Home.sandbox(cezHome).workspaceConfig, workspace);
+    Home.seed(Home.sandbox(hsqHome), Home.sandbox(hsqHome).workspaceConfig, workspace);
     await assert.rejects(
       execFile(process.execPath, [cliPath, 'run', 'mock:cezar-done must stay blocked', '--repo', fixtureRepo], {
         cwd: consumerDir,
-        env: { ...process.env, CEZ_DRY_RUN: '1', HSQ_DRY_RUN: '1', CEZ_HOME: cezHome, HSQ_HOME: cezHome },
+        env: { ...process.env, HSQ_DRY_RUN: '1', HSQ_HOME: hsqHome },
         timeout: 60_000,
         maxBuffer: 10 * 1024 * 1024,
       }),
@@ -182,7 +181,7 @@ await probe({
     const runsAfterDisabledAttempt = readPersistedRuns(expectedDataDir);
     assert.equal(runsAfterDisabledAttempt.length, 1, 'a disabled provider must not create a run');
     workspace.disabledProviders = [];
-    Home.seed(Home.sandbox(cezHome), Home.sandbox(cezHome).workspaceConfig, workspace);
+    Home.seed(Home.sandbox(hsqHome), Home.sandbox(hsqHome).workspaceConfig, workspace);
 
     const claudeShim = join(root, 'claude-shim.mjs');
     await writeFile(
@@ -205,8 +204,8 @@ if (args.join(' ') === 'auth status --json') {
         cwd: consumerDir,
         env: {
           ...process.env,
-          CEZ_CLAUDE_BIN: claudeShim, HSQ_CLAUDE_BIN: claudeShim,
-          CEZ_HOME: cezHome, HSQ_HOME: cezHome,
+          HSQ_CLAUDE_BIN: claudeShim,
+          HSQ_HOME: hsqHome,
         },
         timeout: 60_000,
         maxBuffer: 10 * 1024 * 1024,
@@ -228,23 +227,23 @@ if (args.join(' ') === 'auth status --json') {
       'headless runtime rejection must persist provider recovery guidance',
     );
 
-    // `cez projects` (step 5.2) reads the same registry with no server
+    // `hsq projects` (step 5.2) reads the same registry with no server
     // running — the ssh-into-the-box view of Settings → Projects.
     const projects = await execFile(process.execPath, [cliPath, 'projects'], {
       cwd: consumerDir,
-      env: { ...process.env, CEZ_HOME: cezHome, HSQ_HOME: cezHome },
+      env: { ...process.env, HSQ_HOME: hsqHome },
       timeout: 30_000,
       maxBuffer: 10 * 1024 * 1024,
     });
     assert.match(projects.stdout, /fixture-repo/);
     assert.match(projects.stdout, /1 project\(s\)/);
 
-    // server-install / server-uninstall dry-run round-trip. A separate CEZ_HOME
-    // isolates ~/.cezar/server.json from the project-registry fixture above;
-    // CEZ_DRY_RUN performs no real sudo.
-    assert.match(help.stdout, /cez server-install/);
+    // server-install / server-uninstall dry-run round-trip. A separate HSQ_HOME
+    // isolates ~/.squawk/server.json from the project-registry fixture above;
+    // HSQ_DRY_RUN performs no real sudo.
+    assert.match(help.stdout, /hsq server-install/);
     const serverHome = join(root, 'server-home');
-    const serverEnv = { ...process.env, CEZ_DRY_RUN: '1', HSQ_DRY_RUN: '1', CEZ_HOME: serverHome, HSQ_HOME: serverHome };
+    const serverEnv = { ...process.env, HSQ_DRY_RUN: '1', HSQ_HOME: serverHome };
     const serverExec = { cwd: consumerDir, env: serverEnv, timeout: 60_000, maxBuffer: 10 * 1024 * 1024 } as const;
 
     await execFile(
@@ -360,7 +359,7 @@ try {
 } finally { store.close(); }
 `);
     const factsResult = await execFile(process.execPath, [factsSmoke], {
-      cwd: consumerDir, env: { ...process.env, NODE_OPTIONS: '', NODE_PATH: '', CEZ_HOME: join(root, 'facts-home'), HSQ_HOME: join(root, 'facts-home') },
+      cwd: consumerDir, env: { ...process.env, NODE_OPTIONS: '', NODE_PATH: '', HSQ_HOME: join(root, 'facts-home') },
       timeout: 30_000,
     });
     assert.match(factsResult.stdout, /"workers":1/);

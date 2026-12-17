@@ -1,4 +1,3 @@
-import { projectMovedMarker } from '../project-paths.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { chmodSync, mkdirSync, mkdtempSync, renameSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -513,17 +512,16 @@ describe('cold index cache', () => {
     expect(read({ handle: other }).runs[0]?.referencedPullRequestUrl).toBeUndefined();
   });
 
-  it('invalidates when a fallback JSON source changes or becomes an imported database', () => {
-    const primary = join(dir, '.ai', 'cezar'), fallback = join(dir, '.ai', 'squawk');
+  it('invalidates when a JSON source changes or becomes an imported database', () => {
+    const primary = join(dir, '.ai', 'squawk');
     mkdirSync(primary, { recursive: true });
-    mkdirSync(fallback, { recursive: true });
-    const index = join(fallback, 'runs.json');
+    const index = join(primary, 'runs.json');
     writeFileSync(index, JSON.stringify([record()]));
     readRunIndexFromDisk(primary);
     expect(readRunIndexFromDisk(primary).runs[0]?.title).toBe('Research');
     writeFileSync(index, JSON.stringify([record({ title: 'Changed!' })]));
     expect(readRunIndexFromDisk(primary).runs[0]?.title).toBe('Changed!');
-    seedRuns(fallback, [record({ title: 'Database' })]);
+    seedRuns(primary, [record({ title: 'Database' })]);
     expect(readRunIndexFromDisk(primary).runs[0]?.title).toBe('Database');
   });
 
@@ -544,49 +542,4 @@ describe('cold index cache', () => {
     renameSync(join(replacement, RUNS_DB_FILE), join(dir, RUNS_DB_FILE));
     expect(readRunIndexFromDisk(dir).runs[0]?.title).toBe('Replaced');
   });
-
-
-  it('retries a transient fallback attach failure after validation with unchanged source files', () => {
-    const primary = join(dir, '.ai', 'cezar'), fallback = join(dir, '.ai', 'squawk');
-    mkdirSync(primary, { recursive: true });
-    mkdirSync(fallback, { recursive: true });
-    seedRuns(primary, [record({ id: 'primary' })]);
-    seedRuns(fallback, [record({ id: 'fallback' })]);
-    const writer = RunDatabase.open(join(primary, RUNS_DB_FILE));
-    try {
-      readRunIndexFromDisk(primary);
-      readRunIndexFromDisk(primary);
-      writer.transaction({ upserts: [encodeRunRow(decodeRunRecord(JSON.stringify(record({ id: 'primary', title: 'Changed!' })))!)], deletes: [] });
-      const prepare = DatabaseSync.prototype.prepare;
-      let failAttach = true;
-      vi.spyOn(DatabaseSync.prototype, 'prepare').mockImplementation(function (this: DatabaseSync, sql: string) {
-        if (sql.startsWith('ATTACH DATABASE') && failAttach) {
-          failAttach = false;
-          throw new Error('transient attach failure after validation');
-        }
-        return prepare.call(this, sql);
-      });
-      vi.spyOn(console, 'warn').mockImplementation(() => {});
-      expect(readRunIndexFromDisk(primary).runs.map(run => run.id)).toEqual(['primary']);
-      expect(readRunIndexFromDisk(primary).runs.map(run => run.id).sort()).toEqual(['fallback', 'primary']);
-    } finally { writer.close(); }
-  });
-
-
-  it('invalidates when the move marker reverses read-root order without changing source files', () => {
-    mkdirSync(join(dir, '.git'));
-    const primary = join(dir, '.ai', 'cezar'), fallback = join(dir, '.ai', 'squawk');
-    mkdirSync(primary, { recursive: true });
-    mkdirSync(fallback, { recursive: true });
-    seedRuns(primary, [record({ id: 'primary' })]);
-    seedRuns(fallback, [record({ id: 'fallback' })]);
-    readRunIndexFromDisk(primary);
-    expect(readRunIndexFromDisk(primary).runs.map(run => run.id).sort()).toEqual(['fallback', 'primary']);
-    const marker = projectMovedMarker(dir)!;
-    mkdirSync(join(dir, '.git', 'cezar-moved-projects'), { recursive: true });
-    writeFileSync(marker.path, JSON.stringify({ root: marker.root }));
-    // The caller keeps its original dataDir. Only the fallback selection changes.
-    expect(readRunIndexFromDisk(primary).runs.map(run => run.id)).toEqual(['primary']);
-  });
-
 });

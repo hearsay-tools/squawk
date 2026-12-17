@@ -33,7 +33,7 @@ it.each(['delayed diff', 'failed diff'])('cancellation retires pending Finish af
       if (mode === 'failed diff') await until(() => warn.mock.calls.length > 0);
       expect(manager.cancel(p.id)).toBe(true);
       // Read disk without flush: cancellation and retirement are one durable checkpoint.
-      const disk = (readPersistedRuns(join(root, '.ai/cezar')) as RunRecord[]).find(run => run.id === p.id)!;
+      const disk = (readPersistedRuns(join(root, '.ai/squawk')) as RunRecord[]).find(run => run.id === p.id)!;
       expect(disk.status).toBe('cancelled');
       expect(disk.delegation).not.toHaveProperty('finishRequestedAt');
       release(); await completion?.catch(() => {});
@@ -50,10 +50,10 @@ it('restart durably reconciles cancelled roots with superseded Finish intent', a
     const p = await parent('mock:cezar-ask'); await until(() => store.getRun(p.id)?.status === 'waiting'); await restart();
     store.commitRootFinishIntent(p.id);
     setRunStatus(store, p.id, RUN_STATUS.cancelled, { finishedAt: new Date().toISOString() });
-    store.persistence.flush(); const checkpoint = readPersistedRuns(join(root, '.ai/cezar'));
+    store.persistence.flush(); const checkpoint = readPersistedRuns(join(root, '.ai/squawk'));
     await restart(false, checkpoint);
     expect(store.getRun(p.id)?.status).toBe('cancelled');
-    const disk = (readPersistedRuns(join(root, '.ai/cezar')) as RunRecord[]).find(run => run.id === p.id)!;
+    const disk = (readPersistedRuns(join(root, '.ai/squawk')) as RunRecord[]).find(run => run.id === p.id)!;
     expect(disk.delegation).not.toHaveProperty('finishRequestedAt');
     expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'human-input-delivered')).toEqual([]);
     // hearsay-tools/squawk#5226: the question is a blocking card, which a bare Continue cannot pass.

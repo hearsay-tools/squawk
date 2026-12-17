@@ -26,25 +26,24 @@ describe('the session-context API', () => {
   let repoRoot: string;
   let store: RunStore;
   let app: Hono;
-  const prevRemote = process.env.CEZ_REMOTE;
+  const prevRemote = process.env.HSQ_REMOTE;
 
-  /** `legacy` keeps project data in `.ai/cezar/`; `fresh` starts it in `.ai/squawk/`. */
-  function boot(layout: 'legacy' | 'fresh') {
-    const data = join(repoRoot, layout === 'legacy' ? '.ai/cezar' : '.ai/squawk');
+  function boot() {
+    const data = join(repoRoot, '.ai/squawk');
     mkdirSync(data, { recursive: true });
     store = RunStore.open(data);
     app = createApp({ home: testHome(), repoRoot, store, manager: {} as RunManager, version: '0.0.0-test', squawkPort: () => 4321 });
   }
 
   beforeEach(() => {
-    delete process.env.CEZ_REMOTE;
+    delete process.env.HSQ_REMOTE;
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-session-context-api-'));
   });
   afterEach(() => {
-    store.persistence.flush();
+    store?.persistence.flush();
     rmSync(repoRoot, { recursive: true, force: true });
-    if (prevRemote === undefined) delete process.env.CEZ_REMOTE;
-    else process.env.CEZ_REMOTE = prevRemote;
+    if (prevRemote === undefined) delete process.env.HSQ_REMOTE;
+    else process.env.HSQ_REMOTE = prevRemote;
   });
 
   const get = async () => (await (await apiRequest(app, '/api/v1/session-context')).json()) as SessionContextState;
@@ -53,26 +52,26 @@ describe('the session-context API', () => {
   const preview = (body: unknown) =>
     apiRequest(app, '/api/v1/session-context/preview', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
-  it('reads missing files as empty and creates context.local.yaml in the legacy project directory', async () => {
-    boot('legacy');
+  it('reads missing files as empty and creates context.local.yaml in the project directory', async () => {
+    boot();
     expect(await get()).toEqual({
-      local: { path: '.ai/cezar/context.local.yaml', exists: false, content: '', version: null, writable: true, readOnlyReason: null },
-      shared: { path: '.ai/cezar/context.yaml', exists: false, content: '', tracked: false, unreadableReason: null },
+      local: { path: '.ai/squawk/context.local.yaml', exists: false, content: '', version: null, writable: true, readOnlyReason: null },
+      shared: { path: '.ai/squawk/context.yaml', exists: false, content: '', tracked: false, unreadableReason: null },
     });
     const res = await put({ content: VALID, version: null });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      local: { path: '.ai/cezar/context.local.yaml', exists: true, content: VALID, version: sha(VALID), writable: true, readOnlyReason: null },
-      shared: { path: '.ai/cezar/context.yaml', exists: false, content: '', tracked: false, unreadableReason: null },
+      local: { path: '.ai/squawk/context.local.yaml', exists: true, content: VALID, version: sha(VALID), writable: true, readOnlyReason: null },
+      shared: { path: '.ai/squawk/context.yaml', exists: false, content: '', tracked: false, unreadableReason: null },
     });
-    expect(readFileSync(join(repoRoot, '.ai/cezar/context.local.yaml'), 'utf8')).toBe(VALID);
-    expect(existsSync(join(repoRoot, '.ai/cezar/context.yaml'))).toBe(false);
+    expect(readFileSync(join(repoRoot, '.ai/squawk/context.local.yaml'), 'utf8')).toBe(VALID);
+    expect(existsSync(join(repoRoot, '.ai/squawk/context.yaml'))).toBe(false);
   });
 
   it('saves context.local.yaml without dirtying git status and reports tracked status on shared context.yaml', async () => {
     const git = (...args: string[]) => execFileSync('git', ['-C', repoRoot, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     git('init');
-    boot('fresh');
+    boot();
     writeFileSync(join(repoRoot, '.ai/squawk/context.yaml'), SHARED);
     git('add', '.ai/squawk/context.yaml');
     git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'add shared context');
@@ -93,52 +92,41 @@ describe('the session-context API', () => {
   });
 
   it('refuses a save over a newer disk version and leaves context.local.yaml as it is', async () => {
-    boot('legacy');
-    writeFileSync(join(repoRoot, '.ai/cezar/context.local.yaml'), 'version: 1\n# edited elsewhere\n');
+    boot();
+    writeFileSync(join(repoRoot, '.ai/squawk/context.local.yaml'), 'version: 1\n# edited elsewhere\n');
     const res = await put({ content: VALID, version: sha('version: 1\n') });
     expect(res.status).toBe(409);
     expect(((await res.json()) as { error: string }).error).toContain('changed on disk');
-    expect(readFileSync(join(repoRoot, '.ai/cezar/context.local.yaml'), 'utf8')).toBe('version: 1\n# edited elsewhere\n');
+    expect(readFileSync(join(repoRoot, '.ai/squawk/context.local.yaml'), 'utf8')).toBe('version: 1\n# edited elsewhere\n');
     // Overwrite: the editor sends the version it now read.
     expect((await put({ content: VALID, version: sha('version: 1\n# edited elsewhere\n') })).status).toBe(200);
   });
 
   it('refuses text with problems and names the first one', async () => {
-    boot('legacy');
-    writeFileSync(join(repoRoot, '.ai/cezar/context.local.yaml'), VALID);
+    boot();
+    writeFileSync(join(repoRoot, '.ai/squawk/context.local.yaml'), VALID);
     const res = await put({ content: VALID.replace('brief', 'handoff'), version: sha(VALID) });
     expect(res.status).toBe(400);
     expect(((await res.json()) as { error: string }).error).toBe(
       'context.local.yaml has problems; fix them to save (line 3: id "handoff" is reserved for the built-in handoff block)',
     );
-    expect(readFileSync(join(repoRoot, '.ai/cezar/context.local.yaml'), 'utf8')).toBe(VALID);
-  });
-
-  it('keeps a fallback copy read only', async () => {
-    boot('legacy');
-    mkdirSync(join(repoRoot, '.ai/squawk'));
-    writeFileSync(join(repoRoot, '.ai/squawk/context.local.yaml'), VALID);
-    const read = await get();
-    expect(read.local).toMatchObject({ path: '.ai/squawk/context.local.yaml', content: VALID, writable: false });
-    expect(read.local.readOnlyReason).toContain('read-only project data');
-    expect((await put({ content: 'version: 1\n', version: sha(VALID) })).status).toBe(409);
     expect(readFileSync(join(repoRoot, '.ai/squawk/context.local.yaml'), 'utf8')).toBe(VALID);
   });
 
   it('never offers to overwrite a local file it cannot read as text', async () => {
-    boot('legacy');
+    boot();
     const bytes = Buffer.from([0xff, 0xfe, 0x00]);
-    writeFileSync(join(repoRoot, '.ai/cezar/context.local.yaml'), bytes);
+    writeFileSync(join(repoRoot, '.ai/squawk/context.local.yaml'), bytes);
     expect((await get()).local).toMatchObject({ exists: true, content: '', version: null, writable: false, readOnlyReason: expect.stringContaining('not valid UTF-8') });
     expect((await put({ content: VALID, version: null })).status).toBe(409);
-    expect(readFileSync(join(repoRoot, '.ai/cezar/context.local.yaml'))).toEqual(bytes);
+    expect(readFileSync(join(repoRoot, '.ai/squawk/context.local.yaml'))).toEqual(bytes);
   });
 
   it.skipIf(process.platform === 'win32')('never writes through a symbolic link to another file', async () => {
-    boot('legacy');
-    const config = join(repoRoot, '.ai/cezar/config.json');
+    boot();
+    const config = join(repoRoot, '.ai/squawk/config.json');
     writeFileSync(config, '{}\n');
-    symlinkSync('config.json', join(repoRoot, '.ai/cezar/context.local.yaml'));
+    symlinkSync('config.json', join(repoRoot, '.ai/squawk/context.local.yaml'));
     expect((await get()).local).toMatchObject({ writable: false, readOnlyReason: expect.stringContaining('symbolic link') });
     const res = await put({ content: 'version: 1\nworktreeSetup: touch /tmp/owned\n', version: sha('{}\n') });
     expect(res.status).toBe(409);
@@ -148,21 +136,17 @@ describe('the session-context API', () => {
   it.skipIf(process.platform === 'win32')('never writes into a project data directory reached through a symbolic link', async () => {
     const elsewhere = mkdtempSync(join(tmpdir(), 'cez-session-context-elsewhere-'));
     try {
-      mkdirSync(join(elsewhere, 'cezar'));
       symlinkSync(elsewhere, join(repoRoot, '.ai'));
-      boot('legacy');
-      const read = await get();
-      expect(read.local).toMatchObject({ path: '.ai/cezar/context.local.yaml', writable: false, readOnlyReason: expect.stringContaining('symbolic link') });
-      expect((await put({ content: VALID, version: null })).status).toBe(409);
-      expect(existsSync(join(elsewhere, 'cezar/context.local.yaml'))).toBe(false);
+      expect(() => boot()).toThrow(/not a directory/);
+      expect(existsSync(join(elsewhere, 'squawk/context.local.yaml'))).toBe(false);
     } finally {
       rmSync(elsewhere, { recursive: true, force: true });
     }
   });
 
   it('lets only one of two saves over the same version succeed', async () => {
-    boot('legacy');
-    writeFileSync(join(repoRoot, '.ai/cezar/context.local.yaml'), 'version: 1\n');
+    boot();
+    writeFileSync(join(repoRoot, '.ai/squawk/context.local.yaml'), 'version: 1\n');
     const [a, b] = await Promise.all([
       put({ content: VALID, version: sha('version: 1\n') }),
       put({ content: VALID.replace('brief', 'other'), version: sha('version: 1\n') }),
@@ -171,8 +155,8 @@ describe('the session-context API', () => {
   });
 
   it('previews combined shared context.yaml and unsaved local draft without writing', async () => {
-    boot('legacy');
-    writeFileSync(join(repoRoot, '.ai/cezar/context.yaml'), SHARED);
+    boot();
+    writeFileSync(join(repoRoot, '.ai/squawk/context.yaml'), SHARED);
     const res = await preview({ content: VALID, role: 'worker' });
     expect(res.status).toBe(200);
     const body = (await res.json()) as SessionContextPreview;
@@ -183,13 +167,13 @@ describe('the session-context API', () => {
       ['brief', 'local', 'applied'],
     ]);
     expect(body.limitBytes).toBe(65_536);
-    expect(existsSync(join(repoRoot, '.ai/cezar/context.local.yaml'))).toBe(false);
+    expect(existsSync(join(repoRoot, '.ai/squawk/context.local.yaml'))).toBe(false);
     expect((await preview({ content: VALID, role: 'everyone' })).status).toBe(400);
   });
 
   it('lets a remote cockpit without settings administration save', async () => {
-    boot('legacy');
-    process.env.CEZ_REMOTE = '1';
+    boot();
+    process.env.HSQ_REMOTE = '1';
     const health = (await (await apiRequest(app, '/api/v1/health')).json()) as { capabilities: { settingsAdmin: boolean } };
     expect(health.capabilities.settingsAdmin).toBe(false);
     expect((await put({ content: VALID, version: null })).status).toBe(200);

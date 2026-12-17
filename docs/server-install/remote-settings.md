@@ -4,7 +4,7 @@ Paths `<config>`, `<state>`, `<data>` and `<cache>` refer to the
 [resolved home roots](../migration.md#home-directories).
 
 
-A remote cockpit (`HSQ_REMOTE=1` or `CEZ_REMOTE=1`) shows **Settings → Agent config** and the two command fields in **Settings → Worktrees** (Prepare
+A remote cockpit (`HSQ_REMOTE=1`) shows **Settings → Agent config** and the two command fields in **Settings → Worktrees** (Prepare
 new worktrees, Stop worktree services before removal) read-only. All persist commands that run on the
 host: agent hooks and MCP servers start outside the agent's tool permissions, setup commands run
 before every task, and teardown commands run before a task worktree is removed. The
@@ -18,7 +18,7 @@ hsq remote-settings disable [--port <n>]   # read-only again: one cockpit, or ev
 ```
 
 Run these on the machine that runs Squawk, as the user the cockpit service runs as, with the same
-resolved home. If it has a custom `HSQ_HOME` (`CEZ_HOME` fallback), use that override too. A grant names one cockpit by its listen port (the `--port` it was
+resolved home. If it has a custom `HSQ_HOME`, use that override too. A grant names one cockpit by its listen port (the `--port` it was
 started with). Without `--port`, `enable` grants the only remote cockpit answering on `127.0.0.1`
 ports 4321–4370, and refuses when it finds none or several. Each grant is one file,
 `<config>/remote-settings/<port>.json`. The cockpit reads its file on each request, so enable and
@@ -57,11 +57,10 @@ The cockpit shows a warning above each granted settings editor while it has a gr
 
 ## When it applies
 
-A grant applies only to a cockpit that runs with `HSQ_REMOTE=1` or `CEZ_REMOTE=1`, binds loopback (the `127.0.0.1`
+A grant applies only to a cockpit that runs with `HSQ_REMOTE=1`, binds loopback (the `127.0.0.1`
 default) and listens on the granted port. A cockpit bound to any other address keeps settings
 read-only, because a direct connection to its port would skip the deployment's authentication. A
 local cockpit edits settings without a grant. The two remote flags use OR:
-`HSQ_REMOTE=0` cannot disable `CEZ_REMOTE=1`, so that cockpit still needs a grant.
 
 Squawk never infers the permission from the network: a private address, a LAN client or an
 installed Tailscale grants nothing. The deployment in front of the cockpit decides who gets in.
@@ -115,9 +114,9 @@ loopback, so a grant does not apply to them.
 
 ## Checking and turning it off
 
-`hsq remote-settings status` prints the grants and one line per cockpit it finds: `HSQ_URL` (`CEZ_URL` fallback) when
+`hsq remote-settings status` prints the grants and one line per cockpit it finds: `HSQ_URL` when
 set, otherwise every cockpit answering on `127.0.0.1` ports 4321–4370. A granted remote cockpit
-that stays read-only binds a non-loopback address, or runs with another `HSQ_HOME` (`CEZ_HOME` fallback).
+that stays read-only binds a non-loopback address, or runs with another `HSQ_HOME`.
 
 `hsq remote-settings disable --port <n>` withdraws one grant; `disable` alone withdraws every grant.
 The next request is refused, with no restart.

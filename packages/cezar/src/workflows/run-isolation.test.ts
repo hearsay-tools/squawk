@@ -24,7 +24,7 @@ vi.mock('../git-worktree.js', async (importOriginal) => {
 
 
 // These fixtures exercise checks and Git, never the auxiliary LLM namer.
-beforeEach(() => vi.stubEnv('CEZ_AUTONAME', '0'));
+beforeEach(() => vi.stubEnv('HSQ_AUTONAME', '0'));
 afterEach(() => vi.unstubAllEnvs());
 
 const roots: string[] = [];
@@ -47,7 +47,7 @@ afterEach(async () => {
 describe('RunManager repository-root isolation', () => {
   it('fails closed without executing a workflow step when worktree creation fails', async () => {
     const root = fixtureRepo();
-    const store = RunStore.open(join(root, '.ai/cezar'));
+    const store = RunStore.open(join(root, '.ai/squawk'));
     const manager = createFixtureManager(store, root);
     const workflow: WorkflowDef = {
       name: 'must-not-run-in-root',
@@ -70,13 +70,13 @@ describe('RunManager repository-root isolation', () => {
   });
 
   it('allows explicitly unsafe root runs to overlap when the repository lock is disabled', async () => {
-    const previous = process.env.CEZ_DISABLE_REPO_LOCK;
-    process.env.CEZ_DISABLE_REPO_LOCK = '1';
+    const previous = process.env.HSQ_DISABLE_REPO_LOCK;
+    process.env.HSQ_DISABLE_REPO_LOCK = '1';
     try {
       const root = fixtureRepo();
-      const store = RunStore.open(join(root, '.ai/cezar'));
+      const store = RunStore.open(join(root, '.ai/squawk'));
       const manager = createFixtureManager(store, root);
-      const gate = join(root, '.ai/cezar', 'unsafe-release');
+      const gate = join(root, '.ai/squawk', 'unsafe-release');
       // bound: release the check processes on a failed assertion instead of holding them forever.
       const hold = 'const fs=require("node:fs"); const end=Date.now()+20000; '
         + 'const poll=()=>{if(fs.existsSync(process.argv[1]))return; '
@@ -111,8 +111,8 @@ describe('RunManager repository-root isolation', () => {
         expect(notes.some((event) => String(event.message).includes('exclusive access'))).toBe(false);
       }
     } finally {
-      if (previous === undefined) delete process.env.CEZ_DISABLE_REPO_LOCK;
-      else process.env.CEZ_DISABLE_REPO_LOCK = previous;
+      if (previous === undefined) delete process.env.HSQ_DISABLE_REPO_LOCK;
+      else process.env.HSQ_DISABLE_REPO_LOCK = previous;
     }
   // bound: two real Git/check processes may use the per-transition 15-second hang guards.
   }, 30_000);

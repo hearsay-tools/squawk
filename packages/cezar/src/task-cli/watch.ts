@@ -18,7 +18,6 @@ import {
   type TaskWaitHttpResponse,
 } from '@open-mercato/cezar-contract/task-wait';
 import { runHistoryPageSchema, type RunHistoryEvent, type RunHistoryPage } from '@open-mercato/cezar-contract/events';
-import { commandText } from '../home/command.ts';
 import { invalidResponse, refuse, request, TaskCliError, type Cockpit, type HttpResult } from './http.ts';
 import { attentionFields, TERMINAL_STATUSES } from './projections.ts';
 
@@ -629,7 +628,7 @@ async function readTaskActorLog(
   if (options.follow) {
     throw new TaskCliError(64, {
       code: 'invalid_input',
-      error: commandText('log --follow is not available inside a task; use cez task wait and cez task log instead'),
+      error: 'log --follow is not available inside a task; use hsq task wait and hsq task log instead',
     });
   }
   const encodedId = encodeURIComponent(id);

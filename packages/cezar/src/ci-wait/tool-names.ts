@@ -5,9 +5,6 @@ export function squawkToolNames(env: NodeJS.ProcessEnv = process.env): string[] 
 }
 /** A feature may need its disabling flag forwarded even when it is disabled. */
 export function squawkToolEnvNames(env: NodeJS.ProcessEnv = process.env): string[] {
-  const names = new Set(['CEZ_TOOL_TOKEN', 'CEZ_TOOL_SOCKET', ...registeredAgentTools().flatMap(tool => tool.envNames?.(env) ?? []).sort()]);
-  return [...names].flatMap(name => {
-    const preferred = name.replace(/^CEZ_/, 'HSQ_');
-    return env[preferred] === undefined ? [name] : [name, preferred];
-  });
+  const names = new Set(['HSQ_TOOL_TOKEN', 'HSQ_TOOL_SOCKET', ...registeredAgentTools().flatMap(tool => tool.envNames?.(env) ?? []).sort()]);
+  return [...names];
 }

@@ -19,10 +19,10 @@ bytes in a separate hashed backup.
 
 Every step needs every Squawk process of the project stopped: `serve`, a headless `hsq run`, and anything started with `npx -p @hearsay-tools/squawk hsq`. Run the commands in the project root. Move files, never delete them, until you have checked the result.
 
-The steps below name the project's data folder as `<dir>`. It is `.ai/squawk/` when the project has moved (the cockpit logged the move, or `hsq migrate-project` reported it) or started fresh with no `.ai/cezar` path. It is `.ai/cezar/` before the move. Pre-SQLite Cezarion releases, and any older binary you downgrade to on purpose, read only `.ai/cezar/`. The shell examples set the folder once:
+The steps below use `<dir>` for `.ai/squawk/`. [Migrate older projects first](migration.md#project-folders).
 
 ```bash
-DIR=.ai/squawk   # or .ai/cezar before the move
+DIR=.ai/squawk
 ```
 
 1. **Back up `runs.db`.** Copy `<dir>/runs.db`, `runs.db-wal` and `runs.db-shm` together (a file that does not exist is fine). After a clean stop the last two are usually gone and `runs.db` alone is complete. A copy of `runs.db` taken while Squawk runs, without its `-wal`, is not a backup.
@@ -54,10 +54,10 @@ DIR=.ai/squawk   # or .ai/cezar before the move
 | --- | --- | --- |
 | `corrupt` | `runs.db` is not a SQLite file, or SQLite reports a damaged page | Squawk leaves the three files in place and never modifies the database or its `-wal`. Restore a backup (step 2) or rebuild from `runs.json.pre-sqlite.bak` (step 3), then restart. |
 | `busy` | Another Squawk process held the write lock beyond about 3.5 s at boot, or longer than one attempt on a lazy open | Wait for the other process to finish or stop it, then restart. |
-| `permission` | The data directory, `runs.db` or the backup cannot be read or written | Give your user read and write access to the project's data folder (`.ai/squawk/` or `.ai/cezar/`), then restart. |
+| `permission` | The data directory, `runs.db` or the backup cannot be read or written | Give your user read and write access to the project's data folder (`.ai/squawk/`), then restart. |
 | `disk-full` | No space for `runs.db` or the backup | Free disk space, then restart. |
 | `unsupported-schema` | `runs.db` was written by a newer Cezarion or Squawk build | Run a build that supports that schema. An older SQLite-backed build must not write it; export in step 4 does not change its schema. To use an older SQLite-backed build, restore a compatible database backup (step 2), or keep the newer build. Step 4 applies only to pre-SQLite Cezarion downgrades. |
 | `legacy-writer` | A live pre-SQLite Cezarion process serves the project, or `runs.json` changed during the import | Stop every pre-SQLite Cezarion process of the project, then restart. Nothing was imported, so the next start imports from the beginning. |
 | `other` | Anything else, with SQLite's detail | Restart Squawk to try again. |
 
-A boot project that failed to open skips worktree pruning, scratch cleanup and run recovery for that start, so nothing is mistaken for an orphan; restart Squawk after the fix. When automations are enabled, a project whose run store cannot open launches no automation: a due occurrence waits without counting towards the three-failure auto-pause, and fires once the store opens, within the usual one-day catch-up window. With `HSQ_AUTOMATIONS=0` (`CEZ_AUTOMATIONS` fallback), the scheduler does not start. A headless `hsq run` that cannot open exits 1.
+A boot project that failed to open skips worktree pruning, scratch cleanup and run recovery for that start, so nothing is mistaken for an orphan; restart Squawk after the fix. When automations are enabled, a project whose run store cannot open launches no automation: a due occurrence waits without counting towards the three-failure auto-pause, and fires once the store opens, within the usual one-day catch-up window. With `HSQ_AUTOMATIONS=0`, the scheduler does not start. A headless `hsq run` that cannot open exits 1.

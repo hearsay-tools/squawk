@@ -114,7 +114,7 @@ async function live(entry: RecordedProcess): Promise<boolean> {
  * through fork, exec, setsid and reparenting; unrelated work in the worktree
  * (Squeal's Vitest workers, agent tools) never carries it (hearsay-tools/cezarion#958).
  */
-export const AUTOSAVE_OWNER_ENV = 'CEZ_AUTOSAVE_OWNER';
+export const AUTOSAVE_OWNER_ENV = 'HSQ_AUTOSAVE_OWNER';
 
 /** `marked` is absent when the environment cannot be read; `gone` means the process exited. */
 export type OwnerProbe = (pid: number, marker: string) => Promise<{ marked?: boolean | undefined; parent?: number } | 'gone'>;

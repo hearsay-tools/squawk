@@ -18,7 +18,7 @@ const batch = (patch = {}, repository = 'org/repo', errors?: unknown[]) => JSON.
 });
 
 beforeEach(() => {
-  vi.stubEnv('CEZ_DRY_RUN', '0');
+  vi.stubEnv('HSQ_DRY_RUN', '0');
   mergedPullRequestObservations.clear();
   __clearRepoHandleCacheForTests();
   evictGithubProjectCaches('/merge-observations');
@@ -99,7 +99,7 @@ it('honors cancellation even for a cache hit and does not use real facts in dry-
   mergedPullRequestObservations.observe(identity, node);
   const controller = new AbortController(); controller.abort();
   await expect(lookupMergedPullRequests('/merge-observations', [identity], controller.signal)).rejects.toBeDefined();
-  vi.stubEnv('CEZ_DRY_RUN', '1');
+  vi.stubEnv('HSQ_DRY_RUN', '1');
   expect(await lookupMergedPullRequests('/merge-observations', [identity], signal())).toEqual([]);
   expect(execFileMock.mock.calls.length).toBe(0);
 });

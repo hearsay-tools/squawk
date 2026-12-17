@@ -22,7 +22,8 @@ describe('RunManager schedule wakeup', () => {
     fixture.currentId = record.id;
     await waitFor(record.id, (r) => r?.status === 'waiting');
 
-    const events = readFileSync(join(fixture.repoRoot, '.ai/cezar/runs', `${record.id}.ndjson`), 'utf8');
+    // bound: the waiting transition follows the tool event in the run log.
+    const events = readFileSync(join(fixture.repoRoot, '.ai/squawk/runs', `${record.id}.ndjson`), 'utf8');
     expect(events).toContain('"tool":"ScheduleWakeup"');
     const timer = fixture.store.getRun(record.id)?.waits?.find(wait => wait.phase === 'open');
     expect(timer).toMatchObject({ kind: WAIT_KIND.timer, via: WAIT_VIA['schedule-wakeup'] });
@@ -31,7 +32,7 @@ describe('RunManager schedule wakeup', () => {
 
     // hearsay-tools/cezarion#1233: a human message withdraws no timer, so the markerless turn
     // re-parks on the same one instead of becoming a plain wait.
-    const boundaries = () => readFileSync(join(fixture.repoRoot, '.ai/cezar/runs', `${record.id}.ndjson`), 'utf8').split('"type":"turn-end"').length;
+    const boundaries = () => readFileSync(join(fixture.repoRoot, '.ai/squawk/runs', `${record.id}.ndjson`), 'utf8').split('"type":"turn-end"').length;
     const before = boundaries();
     expect(fixture.manager.sendMessage(record.id, [{ type: 'text', text: 'the next turn keeps the timer' }])).toBe(true);
     await waitFor(record.id, (r) => r?.status === 'waiting' && boundaries() > before);

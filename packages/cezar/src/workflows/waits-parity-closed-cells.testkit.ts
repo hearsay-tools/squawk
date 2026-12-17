@@ -42,21 +42,21 @@ function expectDeliveryCap(id: string) {
  *  (hearsay-tools/squawk#4689). Runners whose prompt response ends the turn (`promptResponseEndsTurn`,
  *  ACP) cannot hold open on `mock:ack-only` and instead gate the tool turn until `open()` or EOF. */
 function holdRefusalTurns(runner: string, reply?: string) {
-  const previous = process.env.CEZ_MOCK_COMPLETION_REPLY;
+  const previous = process.env.HSQ_MOCK_COMPLETION_REPLY;
   const restore = () => {
-    if (reply !== undefined) process.env.CEZ_MOCK_COMPLETION_REPLY = reply;
-    else if (previous === undefined) delete process.env.CEZ_MOCK_COMPLETION_REPLY;
-    else process.env.CEZ_MOCK_COMPLETION_REPLY = previous;
+    if (reply !== undefined) process.env.HSQ_MOCK_COMPLETION_REPLY = reply;
+    else if (previous === undefined) delete process.env.HSQ_MOCK_COMPLETION_REPLY;
+    else process.env.HSQ_MOCK_COMPLETION_REPLY = previous;
   };
   if (runnerDefinition(runner).mock.promptResponseEndsTurn) {
     const path = join(root, `hold-refusal-${randomUUID()}`);
-    process.env.CEZ_MOCK_COMPLETION_REPLY = `${gate(path)} ${reply ?? refusedDoneReply()}`;
+    process.env.HSQ_MOCK_COMPLETION_REPLY = `${gate(path)} ${reply ?? refusedDoneReply()}`;
     return {
       releaseNext: restore,
       open: () => { restore(); writeFileSync(path, ''); },
     };
   }
-  process.env.CEZ_MOCK_COMPLETION_REPLY = 'mock:ack-only';
+  process.env.HSQ_MOCK_COMPLETION_REPLY = 'mock:ack-only';
   return { releaseNext: restore, open: restore };
 }
 
@@ -97,14 +97,14 @@ async function refusalDeliveryBound(runner: string, id: string, cell: string, re
  *  it; later sessions answer nudges as before. Call it before the parent starts: a mock reads
  *  its environment when spawned. Returns the parked run's id. */
 function closeAtOpeningPark(release: () => void): () => string {
-  const reply = process.env.CEZ_MOCK_NUDGE_REPLY;
-  process.env.CEZ_MOCK_NUDGE_REPLY = 'ack-only';
+  const reply = process.env.HSQ_MOCK_NUDGE_REPLY;
+  process.env.HSQ_MOCK_NUDGE_REPLY = 'ack-only';
   let parked: string | undefined;
   const park = (run: RunRecord) => {
     if (parked || run.status !== 'waiting') return;
     parked = run.id;
-    if (reply === undefined) delete process.env.CEZ_MOCK_NUDGE_REPLY;
-    else process.env.CEZ_MOCK_NUDGE_REPLY = reply;
+    if (reply === undefined) delete process.env.HSQ_MOCK_NUDGE_REPLY;
+    else process.env.HSQ_MOCK_NUDGE_REPLY = reply;
     queueMicrotask(() => { sessionOf(run.id).end(); release(); });
   };
   const stopPark = onRunWrite(store.lifecycle, park);
@@ -278,7 +278,7 @@ export function closedCells(runners: string[], it: typeof registerTest = registe
         const capture = ({ runId, event }: { runId: string; event: { type: string; message?: unknown } }) => {
           if (runId !== p.id || disk || event.type !== 'note' || !String(event.message).startsWith(COMPLETION_NUDGE_NOTE)) return;
           events = eventCheckpoint();
-          disk = readPersistedRuns(join(root, '.ai/cezar'));
+          disk = readPersistedRuns(join(root, '.ai/squawk'));
         };
         const stopCapture = store.lifecycle.subscribe({ 'run.event': capture });
         sessionOf(p.id).end();
@@ -359,7 +359,7 @@ export function closedCells(runners: string[], it: typeof registerTest = registe
       const wakes = store.getRun(w.id)?.automaticWakes ?? 0;
       const parentCaller = callerFor(p.id);
       const fallback = humanOpen(w.id)[0]!.id;
-      const commits = recordCommits(join(root, '.ai/cezar'));
+      const commits = recordCommits(join(root, '.ai/squawk'));
       const replyId = questionAnswerInputId(w.id, askSeq);
       await service.answer(parentCaller, { workerId: w.id }, { askSeq, text: `${WORKER_FALLBACK_HEADER}: cez-dev` });
       await until(() => store.eventLog.readEvents(w.id).some(event => event.type === 'human-input-delivered' && event.source === 'parent' && event.askSeq === askSeq));
@@ -396,7 +396,7 @@ export function closedCells(runners: string[], it: typeof registerTest = registe
       await until(() => !manager.isActive(w.id) && store.getRun(w.id)?.status === 'waiting');
       expect(openQuestionCards(w.id).map(card => card.id)).toEqual([question!.id]);
       expect(humanOpen(w.id)).toEqual([]);
-      const commits = recordCommits(join(root, '.ai/cezar'));
+      const commits = recordCommits(join(root, '.ai/squawk'));
       await service.answer(callerFor(p.id), { workerId: w.id }, { askSeq, text: 'Choice: Parser' });
       await until(() => store.eventLog.readEvents(w.id).some(event => event.type === 'human-input-delivered' && event.source === 'parent' && event.askSeq === askSeq));
       expect(questionCards(w.id).find(card => card.id === question!.id)).toMatchObject({ phase: 'submitted', resolvedBy: 'parent' });

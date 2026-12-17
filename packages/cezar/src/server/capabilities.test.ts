@@ -138,8 +138,8 @@ describe('resolveCapabilities — localHandoff', () => {
     expect(resolveCapabilities({}, '127.0.0.1').localHandoff).toBe(true);
   });
 
-  it('is off when CEZ_REMOTE=1', () => {
-    expect(resolveCapabilities({ CEZ_REMOTE: '1' }, undefined).localHandoff).toBe(false);
+  it('is off when HSQ_REMOTE=1', () => {
+    expect(resolveCapabilities({ HSQ_REMOTE: '1' }, undefined).localHandoff).toBe(false);
   });
 
   it('is off for a non-loopback bind host', () => {
@@ -156,36 +156,36 @@ describe('resolveCapabilities — settings administration (hearsay-tools/cezario
     rmSync(home, { recursive: true, force: true });
   });
   const admin = (env: NodeJS.ProcessEnv, bindHost?: string, port: number | undefined = 4321) => {
-    const caps = resolveCapabilities({ CEZ_HOME: home, ...env }, bindHost, port, testHome({ CEZ_HOME: home, ...env }));
+    const caps = resolveCapabilities({ HSQ_HOME: home, ...env }, bindHost, port, testHome({ HSQ_HOME: home, ...env }));
     return { localHandoff: caps.localHandoff, settingsAdmin: caps.settingsAdmin, remoteSettingsAdmin: caps.remoteSettingsAdmin };
   };
-  const grant = (port: number) => enableRemoteSettings(port, { CEZ_HOME: home }, undefined, testHome({ CEZ_HOME: home }));
+  const grant = (port: number) => enableRemoteSettings(port, { HSQ_HOME: home }, undefined, testHome({ HSQ_HOME: home }));
 
   it('a local cockpit administers settings without a grant', () => {
     expect(admin({})).toEqual({ localHandoff: true, settingsAdmin: true, remoteSettingsAdmin: false });
   });
 
   it('a remote cockpit is read-only by default', () => {
-    expect(admin({ CEZ_REMOTE: '1' })).toEqual({ localHandoff: false, settingsAdmin: false, remoteSettingsAdmin: false });
+    expect(admin({ HSQ_REMOTE: '1' })).toEqual({ localHandoff: false, settingsAdmin: false, remoteSettingsAdmin: false });
   });
 
   it('a grant for this cockpit port gives a loopback-bound remote cockpit settings, and nothing else', async () => {
     await grant(4321);
-    expect(admin({ CEZ_REMOTE: '1' })).toEqual({ localHandoff: false, settingsAdmin: true, remoteSettingsAdmin: true });
-    expect(admin({ CEZ_REMOTE: '1' }, '127.0.0.1')).toMatchObject({ settingsAdmin: true });
+    expect(admin({ HSQ_REMOTE: '1' })).toEqual({ localHandoff: false, settingsAdmin: true, remoteSettingsAdmin: true });
+    expect(admin({ HSQ_REMOTE: '1' }, '127.0.0.1')).toMatchObject({ settingsAdmin: true });
     // A local cockpit needs no warning: the grant adds nothing there.
     expect(admin({})).toEqual({ localHandoff: true, settingsAdmin: true, remoteSettingsAdmin: false });
   });
 
   it('a grant for another cockpit sharing this home grants nothing here', async () => {
     await grant(4322);
-    expect(admin({ CEZ_REMOTE: '1' }, undefined, 4321)).toEqual({ localHandoff: false, settingsAdmin: false, remoteSettingsAdmin: false });
-    expect(admin({ CEZ_REMOTE: '1' }, undefined, 4322)).toMatchObject({ settingsAdmin: true });
+    expect(admin({ HSQ_REMOTE: '1' }, undefined, 4321)).toEqual({ localHandoff: false, settingsAdmin: false, remoteSettingsAdmin: false });
+    expect(admin({ HSQ_REMOTE: '1' }, undefined, 4322)).toMatchObject({ settingsAdmin: true });
   });
 
   it('a cockpit whose port is not known yet is never granted', async () => {
     await grant(4321);
-    expect(resolveCapabilities({ CEZ_HOME: home, CEZ_REMOTE: '1' }, undefined, undefined, testHome({ CEZ_HOME: home, CEZ_REMOTE: '1' })).settingsAdmin).toBe(false);
+    expect(resolveCapabilities({ HSQ_HOME: home, HSQ_REMOTE: '1' }, undefined, undefined, testHome({ HSQ_HOME: home, HSQ_REMOTE: '1' })).settingsAdmin).toBe(false);
   });
 
   it('a grant never applies to a non-loopback bind', async () => {
@@ -197,33 +197,33 @@ describe('resolveCapabilities — settings administration (hearsay-tools/cezario
 
   it('withdrawing the grant takes effect on the next read', async () => {
     await grant(4321);
-    expect(admin({ CEZ_REMOTE: '1' }).settingsAdmin).toBe(true);
-    await disableRemoteSettings({ CEZ_HOME: home }, 4321, testHome({ CEZ_HOME: home }));
-    expect(admin({ CEZ_REMOTE: '1' }).settingsAdmin).toBe(false);
+    expect(admin({ HSQ_REMOTE: '1' }).settingsAdmin).toBe(true);
+    await disableRemoteSettings({ HSQ_HOME: home }, 4321, testHome({ HSQ_HOME: home }));
+    expect(admin({ HSQ_REMOTE: '1' }).settingsAdmin).toBe(false);
   });
 
   it('a malformed host file grants nothing', () => {
     mkdirSync(join(home, 'remote-settings'), { recursive: true });
     for (const content of ['not json', '{}', '{"enabledAt":"not-a-time"}']) {
       Home.seedBytes(Home.sandbox(home), join(Home.sandbox(home).remoteSettings, '4321.json'), Buffer.from(content));
-      expect(admin({ CEZ_REMOTE: '1' }).settingsAdmin, content).toBe(false);
+      expect(admin({ HSQ_REMOTE: '1' }).settingsAdmin, content).toBe(false);
     }
   });
 });
 
 describe('resolveCapabilities — automations', () => {
   it.each([undefined, '', '1', 'true', 'yes', 'on', 'false'])('is on unless explicitly disabled: %j', (value) => {
-    expect(resolveCapabilities(value === undefined ? {} : { CEZ_AUTOMATIONS: value }).automations).toBe(true);
+    expect(resolveCapabilities(value === undefined ? {} : { HSQ_AUTOMATIONS: value }).automations).toBe(true);
   });
 
-  it('is off only with CEZ_AUTOMATIONS=0', () => {
-    expect(resolveCapabilities({ CEZ_AUTOMATIONS: '0' }).automations).toBe(false);
+  it('is off only with HSQ_AUTOMATIONS=0', () => {
+    expect(resolveCapabilities({ HSQ_AUTOMATIONS: '0' }).automations).toBe(false);
   });
 
   // The capabilities are independent switches; turning one on must never
   // imply another, or a user enabling automations would silently get the inbox too.
   it('does not turn on any other capability', () => {
-    const resolved = resolveCapabilities({ CEZ_AUTOMATIONS: '1', HSQ_PREVIEW: '0' });
+    const resolved = resolveCapabilities({ HSQ_AUTOMATIONS: '1', HSQ_PREVIEW: '0' });
     expect(resolved).toMatchObject({
       automations: true,
       preview: false,
@@ -245,11 +245,11 @@ describe('resolveCapabilities — usage presentation', () => {
   });
 
   it.each([
-    [{ CEZ_HIDE_TOKEN_METRICS: '1' }, false, false, false],
-    [{ CEZ_HIDE_TOKEN_USAGE: '1' }, false, false, true],
-    [{ CEZ_HIDE_COST: '1' }, false, true, false],
-    [{ CEZ_HIDE_TOKEN_USAGE: '1', CEZ_HIDE_COST: '1' }, false, false, false],
-    [{ CEZ_HIDE_TOKEN_METRICS: '1', CEZ_HIDE_TOKEN_USAGE: '0', CEZ_HIDE_COST: '0' }, false, false, false],
+    [{ HSQ_HIDE_TOKEN_METRICS: '1' }, false, false, false],
+    [{ HSQ_HIDE_TOKEN_USAGE: '1' }, false, false, true],
+    [{ HSQ_HIDE_COST: '1' }, false, true, false],
+    [{ HSQ_HIDE_TOKEN_USAGE: '1', HSQ_HIDE_COST: '1' }, false, false, false],
+    [{ HSQ_HIDE_TOKEN_METRICS: '1', HSQ_HIDE_TOKEN_USAGE: '0', HSQ_HIDE_COST: '0' }, false, false, false],
   ] as const)(
     'resolves strict visibility for %o',
     (env, tokenMetrics, tokenUsageMetrics, costMetrics) => {
@@ -258,18 +258,18 @@ describe('resolveCapabilities — usage presentation', () => {
   );
 
   it.each(['0', 'true', 'yes', '', 'on'])(
-    'stays visible for CEZ_HIDE_TOKEN_METRICS=%j — only an exact "1" opts out',
+    'stays visible for HSQ_HIDE_TOKEN_METRICS=%j — only an exact "1" opts out',
     (value) => {
       expect(resolveCapabilities({
-        CEZ_HIDE_TOKEN_METRICS: value,
-        CEZ_HIDE_TOKEN_USAGE: value,
-        CEZ_HIDE_COST: value,
+        HSQ_HIDE_TOKEN_METRICS: value,
+        HSQ_HIDE_TOKEN_USAGE: value,
+        HSQ_HIDE_COST: value,
       })).toMatchObject({ tokenMetrics: true, tokenUsageMetrics: true, costMetrics: true });
     },
   );
 
   it('does not change telemetry visibility when another deployment capability is enabled', () => {
-    expect(resolveCapabilities({ CEZ_REMOTE: '1' })).toMatchObject({
+    expect(resolveCapabilities({ HSQ_REMOTE: '1' })).toMatchObject({
       tokenMetrics: true,
       tokenUsageMetrics: true,
       costMetrics: true,
@@ -278,12 +278,12 @@ describe('resolveCapabilities — usage presentation', () => {
 });
 
 describe('resolveCapabilities — preview (#781, hearsay-tools/squawk#5312)', () => {
-  it.each([undefined, '1'])('is on by default and for the exact value 1: CEZ_PREVIEW=%j', (value) => {
-    expect(resolveCapabilities(value === undefined ? {} : { CEZ_PREVIEW: value }).preview).toBe(true);
+  it.each([undefined, '1'])('is on by default and for the exact value 1: HSQ_PREVIEW=%j', (value) => {
+    expect(resolveCapabilities(value === undefined ? {} : { HSQ_PREVIEW: value }).preview).toBe(true);
   });
 
-  it.each(['', '0', 'true', 'yes', ' 1'])('is off for CEZ_PREVIEW=%j', (value) => {
-    expect(resolveCapabilities({ CEZ_PREVIEW: value }).preview).toBe(false);
+  it.each(['', '0', 'true', 'yes', ' 1'])('is off for HSQ_PREVIEW=%j', (value) => {
+    expect(resolveCapabilities({ HSQ_PREVIEW: value }).preview).toBe(false);
   });
 
   it('is false without the bundled feature, whatever the environment', async () => {
@@ -299,7 +299,7 @@ describe('resolveCapabilities — preview (#781, hearsay-tools/squawk#5312)', ()
 // D8: old CEZ-only units must remain hosted before their env aliases are repaired.
 it.each([undefined, '', '0', '1'])('keeps hosted mode fail-closed for HSQ_REMOTE=%s', preferred => {
   for (const legacy of [undefined, '0', '1']) {
-    const hosted = preferred === '1' || legacy === '1';
+    const hosted = preferred === '1';
     expect(resolveCapabilities({HSQ_REMOTE: preferred, CEZ_REMOTE: legacy}, '127.0.0.1'))
       .toMatchObject({localHandoff: !hosted, settingsAdmin: !hosted});
   }

@@ -61,7 +61,7 @@ describe('automations prompt part and cockpit address (#774)', () => {
 
   beforeEach(async () => {
     captured.specs.length = 0;
-    savedFlag = process.env.CEZ_AUTOMATIONS;
+    savedFlag = process.env.HSQ_AUTOMATIONS;
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-automations-prompt-'));
     await run('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
     await run('git', ['config', 'gc.auto', '0'], { cwd: repoRoot });
@@ -69,12 +69,12 @@ describe('automations prompt part and cockpit address (#774)', () => {
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await run('git', ['add', '-A'], { cwd: repoRoot });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot);
   });
 
   afterEach(async () => {
-    if (savedFlag === undefined) delete process.env.CEZ_AUTOMATIONS; else process.env.CEZ_AUTOMATIONS = savedFlag;
+    if (savedFlag === undefined) delete process.env.HSQ_AUTOMATIONS; else process.env.HSQ_AUTOMATIONS = savedFlag;
     await drainFixtureManagers(repoRoot);
     manager?.dispose();
     manager = undefined;
@@ -107,34 +107,34 @@ describe('automations prompt part and cockpit address (#774)', () => {
   }
 
   it('a manager no server has addressed (headless `cez run`) injects nothing and composes nothing', async () => {
-    process.env.CEZ_AUTOMATIONS = '1';
+    process.env.HSQ_AUTOMATIONS = '1';
     expect(manager!.cockpitAddress()).toBeUndefined();
     const [opening, continued] = await startAndContinue('claude');
     for (const spec of [opening, continued]) {
-      expect(spec.env?.CEZ_COCKPIT_URL).toBeUndefined();
-      expect(spec.env?.CEZ_PROJECT_ID).toBeUndefined();
+      expect(spec.env?.HSQ_COCKPIT_URL).toBeUndefined();
+      expect(spec.env?.HSQ_PROJECT_ID).toBeUndefined();
       expect(spec.systemPrompt).not.toContain(PROMPT_HEADING);
     }
   });
 
   it('an addressed manager with automations off injects the address but composes nothing', async () => {
-    process.env.CEZ_AUTOMATIONS = '0';
+    process.env.HSQ_AUTOMATIONS = '0';
     manager!.setCockpitAddress(ADDRESS);
     const [opening, continued] = await startAndContinue('claude');
     for (const spec of [opening, continued]) {
-      expect(spec.env?.CEZ_COCKPIT_URL).toBe(ADDRESS.origin);
-      expect(spec.env?.CEZ_PROJECT_ID).toBe(ADDRESS.projectId);
+      expect(spec.env?.HSQ_COCKPIT_URL).toBe(ADDRESS.origin);
+      expect(spec.env?.HSQ_PROJECT_ID).toBe(ADDRESS.projectId);
       expect(spec.systemPrompt).not.toContain(PROMPT_HEADING);
     }
   });
 
   it.each(BUILT_IN_RUNNER_IDS)('%s: an addressed manager composes the part by default at both sites', async (runner) => {
-    delete process.env.CEZ_AUTOMATIONS;
+    delete process.env.HSQ_AUTOMATIONS;
     manager!.setCockpitAddress(ADDRESS);
     const [opening, continued] = await startAndContinue(runner);
     for (const spec of [opening, continued]) {
-      expect(spec.env?.CEZ_COCKPIT_URL).toBe(ADDRESS.origin);
-      expect(spec.env?.CEZ_PROJECT_ID).toBe(ADDRESS.projectId);
+      expect(spec.env?.HSQ_COCKPIT_URL).toBe(ADDRESS.origin);
+      expect(spec.env?.HSQ_PROJECT_ID).toBe(ADDRESS.projectId);
       expect(spec.systemPrompt).toContain(PROMPT_HEADING);
       expect(spec.systemPrompt).toContain(' automation schema');
     }
@@ -144,7 +144,7 @@ describe('automations prompt part and cockpit address (#774)', () => {
   // set by the server arrives after recovery has already resumed runs. The address is a
   // constructor option so the boot manager carries it from its first session.
   it('a manager built with its address carries it into the runs recovery resumes', async () => {
-    process.env.CEZ_AUTOMATIONS = '1';
+    process.env.HSQ_AUTOMATIONS = '1';
     const { id } = store.createRun({
       title: 't',
       workflow: 'quick-task',
@@ -157,25 +157,25 @@ describe('automations prompt part and cockpit address (#774)', () => {
     manager = createFixtureManager(store, repoRoot, { home: testHome(), cockpit: ADDRESS });
     await manager.recover();
     const { spec } = await specAt(0);
-    expect(spec.env?.CEZ_COCKPIT_URL).toBe(ADDRESS.origin);
-    expect(spec.env?.CEZ_PROJECT_ID).toBe(ADDRESS.projectId);
+    expect(spec.env?.HSQ_COCKPIT_URL).toBe(ADDRESS.origin);
+    expect(spec.env?.HSQ_PROJECT_ID).toBe(ADDRESS.projectId);
     expect(spec.systemPrompt).toContain(PROMPT_HEADING);
     await settled(id);
   });
 
   it('clearing the address stops the next session from carrying it', async () => {
-    process.env.CEZ_AUTOMATIONS = '1';
+    process.env.HSQ_AUTOMATIONS = '1';
     manager!.setCockpitAddress(ADDRESS);
     manager!.setCockpitAddress(undefined);
     const record = manager!.startRun(TASK_DEF, { task: 'do it', worktree: false });
     const { spec } = await specAt(0);
-    expect(spec.env?.CEZ_COCKPIT_URL).toBeUndefined();
+    expect(spec.env?.HSQ_COCKPIT_URL).toBeUndefined();
     expect(spec.systemPrompt).not.toContain(PROMPT_HEADING);
     await settled(record.id);
   });
 
   it('a task that picks the removed built-in skill fails before a model call', async () => {
-    process.env.CEZ_AUTOMATIONS = '1';
+    process.env.HSQ_AUTOMATIONS = '1';
     manager!.setCockpitAddress(ADDRESS);
     manager!.setSkillCatalog(fixedSkillCatalog([]));
     const def: WorkflowDef = {
@@ -191,7 +191,7 @@ describe('automations prompt part and cockpit address (#774)', () => {
   });
 
   it('a Squawk-only repo skill cannot satisfy the removed built-in skill', async () => {
-    process.env.CEZ_AUTOMATIONS = '1';
+    process.env.HSQ_AUTOMATIONS = '1';
     manager!.setCockpitAddress(ADDRESS);
     manager!.setSkillCatalog(fixedSkillCatalog([]));
     const dir = join(repoRoot, '.ai/skills', 'create-cezarion-automation');

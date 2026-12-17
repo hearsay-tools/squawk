@@ -202,7 +202,7 @@ beforeAll(async () => {
   ])
 
   const baseEnv = fixtureServeEnv(root)
-  const env = { ...baseEnv, CEZ_DRY_RUN: '0', CEZ_HOME: baseEnv.CEZ_HOME, HSQ_DRY_RUN: '0', HSQ_HOME: baseEnv.HSQ_HOME, PATH: `${binDir}:${baseEnv.PATH ?? ''}` }
+  const env = { ...baseEnv, HSQ_DRY_RUN: '0', HSQ_HOME: baseEnv.HSQ_HOME, PATH: `${binDir}:${baseEnv.PATH ?? ''}` }
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], { env, stdio: 'ignore' }, { deadline })
   base = await waitForFixtureServer(server)
   project = await bootProjectId(base)

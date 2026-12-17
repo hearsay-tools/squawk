@@ -79,7 +79,7 @@ export function answersCells(runners: string[], it: typeof registerTest = regist
       const { run, card } = await parkedOnQuestionCard(runner);
       let commits!: ReturnType<typeof recordCommits>;
       const message = await deferredMessageAtStartup(run.id, U7Q_ANSWER, MAX_AUTO_CONTINUES, () => {
-        commits = recordCommits(join(root, '.ai/cezar'));
+        commits = recordCommits(join(root, '.ai/squawk'));
       });
       commits.stop();
       commits.expectEveryCommit(run.id, row => queuedIn(row, message.id) || (row.automaticWakes === 0 && row.waitDeliveryFailures === undefined),
@@ -134,7 +134,7 @@ export function answersCells(runners: string[], it: typeof registerTest = regist
       store.updateRun(run.id, { automaticWakes: spent, waitDeliveryFailures: 2 });
       const message = { id: randomUUID(), text: U7Q_ANSWER, createdAt: new Date().toISOString() };
       const refusal = refuseFirstAnswer(run.id);
-      const commits = recordCommits(join(root, '.ai/cezar'));
+      const commits = recordCommits(join(root, '.ai/squawk'));
       expect(manager.sendMessage(run.id, [{ type: 'text', text: message.text }])).toBe(true);
       commits.stop();
       expect(refusal.refused).toBe(true);
@@ -156,7 +156,7 @@ export function answersCells(runners: string[], it: typeof registerTest = regist
       const refusal = refuseFirstAnswer(run.id);
       let commits!: ReturnType<typeof recordCommits>;
       const message = await deferredMessageAtStartup(run.id, U7Q_ANSWER, spent, () => {
-        commits = recordCommits(join(root, '.ai/cezar'));
+        commits = recordCommits(join(root, '.ai/squawk'));
       });
       commits.stop();
       expect(refusal.refused).toBe(true);
@@ -183,12 +183,12 @@ export function answersCells(runners: string[], it: typeof registerTest = regist
       vi.spyOn(console, 'warn').mockImplementation(() => {});
       vi.spyOn(store, 'commitOutcome').mockImplementation((id, outcomes, deps, options) => {
         if (!(Array.isArray(outcomes) ? outcomes : [outcomes]).some(outcome => outcome.kind === 'answered')) return commit(id, outcomes, deps, options);
-        const unblock = blockRunWrites(join(root, '.ai/cezar'));
+        const unblock = blockRunWrites(join(root, '.ai/squawk'));
         try { return commit(id, outcomes, deps, options); } finally { unblock(); }
       });
       let commits!: ReturnType<typeof recordCommits>;
       const message = await deferredMessageAtStartup(run.id, U7Q_ANSWER, spent, () => {
-        commits = recordCommits(join(root, '.ai/cezar'));
+        commits = recordCommits(join(root, '.ai/squawk'));
       });
       commits.stop();
       expect(queuedIn(store.getRun(run.id)!, message.id)).toBe(true);
@@ -215,7 +215,7 @@ export function answersCells(runners: string[], it: typeof registerTest = regist
       store.commitWait(run.id, timer, { id: timer.id, parentRunId: run.id, source: 'lifecycle', createdAt: timer.resolvedAt, text: 'answer cap guard' });
       store.updateRun(run.id, { automaticWakes: MAX_AUTO_CONTINUES, waitDeliveryFailures: 2 });
       const notesBefore = store.eventLog.readEvents(run.id).filter(event => event.type === 'note').length;
-      const commits = recordCommits(join(root, '.ai/cezar'));
+      const commits = recordCommits(join(root, '.ai/squawk'));
       expect(manager.sendMessage(run.id, [{ type: 'text', text: U7Q_ANSWER }])).toBe(true);
       commits.stop();
       // The admitted/mid-turn combinations are construction rows of cappedTimersBeforeFlush.

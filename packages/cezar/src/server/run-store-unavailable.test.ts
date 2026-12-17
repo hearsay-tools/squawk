@@ -32,7 +32,7 @@ const DAMAGED = 'not a database '.repeat(100);
 const post = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
 describe('a project whose run store cannot be opened', () => {
-  const saved = { home: process.env.CEZ_HOME, dryRun: process.env.CEZ_DRY_RUN };
+  const saved = { home: process.env.HSQ_HOME, dryRun: process.env.HSQ_DRY_RUN };
   let home: string;
   let bootRoot: string;
   let otherRoot: string;
@@ -52,8 +52,8 @@ describe('a project whose run store cannot be opened', () => {
     bootRoot = mkdtempSync(join(tmpdir(), 'cez-unavailable-boot-'));
     otherRoot = mkdtempSync(join(tmpdir(), 'cez-unavailable-other-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
-    process.env.CEZ_DRY_RUN = '1';
-    for (const root of [bootRoot, otherRoot]) mkdirSync(join(root, '.ai/cezar'), { recursive: true });
+    process.env.HSQ_DRY_RUN = '1';
+    for (const root of [bootRoot, otherRoot]) mkdirSync(join(root, '.ai/squawk'), { recursive: true });
     clearProjectProbeCache();
     contexts = new ProjectContexts({ createRunner, createManager: createFakeRunManager, home: testHome(), listProjects: () => listProjects(testHome())});
   });
@@ -62,19 +62,19 @@ describe('a project whose run store cannot be opened', () => {
     contexts.disposeAll();
     for (const store of stores.splice(0)) store.close();
     for (const dir of [home, bootRoot, otherRoot]) rmSync(dir, { recursive: true, force: true });
-    for (const [key, value] of [['CEZ_HOME', saved.home], ['CEZ_DRY_RUN', saved.dryRun]] as const) {
+    for (const [key, value] of [['HSQ_HOME', saved.home], ['HSQ_DRY_RUN', saved.dryRun]] as const) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
   });
 
   it('another project: 409 with the reason, nothing cached, and the next request after the fix opens it', async () => {
-    const boot = RunStore.open(join(bootRoot, '.ai/cezar'));
+    const boot = RunStore.open(join(bootRoot, '.ai/squawk'));
     stores.push(boot);
     const server = app(boot);
     await registerProject(bootRoot, undefined, testHome());
     const other = await registerProject(otherRoot, undefined, testHome());
-    const database = join(otherRoot, '.ai/cezar', RUNS_DB_FILE);
+    const database = join(otherRoot, '.ai/squawk', RUNS_DB_FILE);
     writeFileSync(database, DAMAGED);
 
     for (const path of [`/api/v1/p/${other.id}/run-summaries`, `/api/v1/p/${other.id}/runs/some-id/archive`]) {
@@ -85,7 +85,7 @@ describe('a project whose run store cannot be opened', () => {
     expect(contexts.peek(other.id)).toBeUndefined();
     expect(readFileSync(database, 'utf8')).toBe(DAMAGED);
     // The open failed, and the run database still stays out of the user's repository.
-    expect(readFileSync(join(otherRoot, '.ai/cezar/.gitignore'), 'utf8').split('\n')).toEqual(expect.arrayContaining(['runs.db', 'runs.db-wal', 'runs.db-shm', 'runs.json.pre-sqlite.bak', 'runs.json.pre-sqlite.*']));
+    expect(readFileSync(join(otherRoot, '.ai/squawk/.gitignore'), 'utf8').split('\n')).toEqual(expect.arrayContaining(['runs.db', 'runs.db-wal', 'runs.db-shm', 'runs.json.pre-sqlite.bak', 'runs.json.pre-sqlite.*']));
     // The project still works as a project: the workspace lists it, and the boot project is fine.
     expect((await apiRequest(server, '/api/v1/projects')).status).toBe(200);
     expect((await apiRequest(server, '/api/v1/run-summaries')).status).toBe(200);
@@ -98,8 +98,8 @@ describe('a project whose run store cannot be opened', () => {
   });
 
   it('the boot project: every spelling of every route answers 409 with the reason; workspace routes still answer', async () => {
-    const failure = new RunStoreOpenError('unsupported-schema', join(bootRoot, '.ai/cezar', RUNS_DB_FILE), 'runs.db was written by a newer cezar. Upgrade cezar to open this project\'s runs.');
-    const server = app(RunStore.unavailable(join(bootRoot, '.ai/cezar'), failure));
+    const failure = new RunStoreOpenError('unsupported-schema', join(bootRoot, '.ai/squawk', RUNS_DB_FILE), 'runs.db was written by a newer cezar. Upgrade cezar to open this project\'s runs.');
+    const server = app(RunStore.unavailable(join(bootRoot, '.ai/squawk'), failure));
     const boot = await registerProject(bootRoot, undefined, testHome());
     for (const prefix of ['/api/v1', `/api/v1/p/${boot.id}`, '/api/v1/p/default']) {
       for (const [method, path] of [['GET', '/run-summaries'], ['GET', '/runs'], ['POST', '/runs'], ['GET', '/workflows']] as const) {

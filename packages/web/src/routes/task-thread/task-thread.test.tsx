@@ -241,7 +241,7 @@ describe('ThreadView', () => {
         ],
       },
     ]
-    const raw = `later:\n\nCEZ:ASK ${JSON.stringify({ questions })}`
+    const raw = `later:\n\nHSQ:ASK ${JSON.stringify({ questions })}`
     const events = [
       line(1, 'item.completed', {
         item: { kind: 'message', id: 'ask-message', role: 'assistant', text: raw },
@@ -249,12 +249,12 @@ describe('ThreadView', () => {
     ]
     renderView(<ThreadView run={run('running')} thread={reduceThread(events, { activeTurn: true })} />)
     expect(document.body.textContent).toContain('later:')
-    expect(document.body.textContent).not.toContain('CEZ:ASK')
+    expect(document.body.textContent).not.toContain('HSQ:ASK')
 
     cleanup()
     const settled = [...events, line(2, 'ask.requested', { requestId: 'ask-screenshot', questions })]
     renderView(<ThreadView run={run('waiting')} thread={reduceThread(settled)} />)
-    expect(document.body.textContent).not.toContain('CEZ:ASK')
+    expect(document.body.textContent).not.toContain('HSQ:ASK')
     expect(screen.getByText('Staff only')).not.toBeNull()
     expect(screen.getByText('Staff + customer self-service')).not.toBeNull()
   })
@@ -926,7 +926,7 @@ describe('ThreadView', () => {
 
   /**
    * #526 at the surface the user actually reported: run `6ab44452` (`om-prepare-issue`) created
-   * issue #524, declared `CEZ:ISSUE` and no `CEZ:PR`, and had one incidental PR (#454) scraped
+   * issue #524, declared `HSQ:ISSUE` and no `HSQ:PR`, and had one incidental PR (#454) scraped
    * out of its duplicate-search output. The session linked #454 and never linked #524. Asserting
    * on the rendered anchors — not just the helpers — is what makes deleting or miswiring the
    * JSX fail.

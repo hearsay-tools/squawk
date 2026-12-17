@@ -24,7 +24,7 @@ export async function canonicalProjectRoot(repoRoot: string): Promise<string> {
 }
 
 export const REPOSITORY_ROOT_LOCK_DISABLED_NOTE =
-  'repository-root lock disabled by CEZ_DISABLE_REPO_LOCK=1 (shared checkout is unsafe)';
+  'repository-root lock disabled by HSQ_DISABLE_REPO_LOCK=1 (shared checkout is unsafe)';
 
 /** Whether the run owns the directory it works in. A worker in its host's directory does not: it
  *  gets no recorded worktree or branch, no autosave commit, no worktree setup, no agent-config

@@ -154,7 +154,7 @@ export function buildOmpArgs(
 }
 
 export interface OmpRunnerOptions {
-  /** Override the binary name/path; defaults to `omp` on PATH (`CEZ_OMP_BIN`). */
+  /** Override the binary name/path; defaults to `omp` on PATH (`HSQ_OMP_BIN`). */
   bin?: string;
   /** Wall-clock timeout for a run (ms); per-spec `timeoutMs` still wins. */
   timeoutMs?: number;

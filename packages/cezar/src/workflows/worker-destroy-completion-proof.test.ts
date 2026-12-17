@@ -49,7 +49,7 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
     expect(store.workerExecutions.commitWorkerExecutionComplete(w.id, first.generation)).toBe(false);
     await until(() => store.getRun(w.id)?.status === 'waiting'); manager.requestWorkerStop(w.id);
     expect(await manager.awaitRunTermination(w.id, 15_000)).toBe(true);
-    store.close(); const reopened = RunStore.open(join(root, '.ai/cezar'), { keepLive: true }); const other = new RunManager(reopened, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
+    store.close(); const reopened = RunStore.open(join(root, '.ai/squawk'), { keepLive: true }); const other = new RunManager(reopened, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
     expect(await other.awaitRunTermination(w.id, 10)).toBe(true); other.dispose(); reopened.persistence.flush();
   });
 
@@ -70,7 +70,7 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
   });
 
   it('waits for an already-running periodic autosave before proving termination', async () => {
-    vi.stubEnv('CEZ_AUTOSAVE', '1');
+    vi.stubEnv('HSQ_AUTOSAVE', '1');
     const timers = vi.spyOn(globalThis, 'setInterval');
     const hold = gate(); releases.push(hold.release); let entered = false;
     const real = worktrees.autosaveCommit;
@@ -116,7 +116,7 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
   it('private completion does not publish when final index persistence fails', async () => {
     const w = await worker(); const generation = store.workerExecutions.commitWorkerExecutionStart(w.id);
     setRunStatus(store, w.id, RUN_STATUS.done); store.persistence.flush();
-    const release = blockRunWrites(join(root, '.ai/cezar'));
+    const release = blockRunWrites(join(root, '.ai/squawk'));
     releases.push(release);
     expect(store.workerExecutions.commitWorkerExecutionComplete(w.id, generation)).toBe(false);
     expect(store.workerExecutions.readWorkerExecution(w.id)?.phase).toBe('starting');
@@ -164,7 +164,7 @@ describe('worker termination barrier', { timeout: 30_000 }, () => {
   });
 
   it('failed session startup cannot leave periodic autosave running after termination proof', async () => {
-    vi.stubEnv('CEZ_AUTOSAVE', '1');
+    vi.stubEnv('HSQ_AUTOSAVE', '1');
     const w = await worker(); manager.enqueueOwnedRun(w.id); await until(() => store.getRun(w.id)?.status === 'waiting');
     manager.requestWorkerStop(w.id); expect(await manager.awaitRunTermination(w.id, 15_000)).toBe(true);
     vi.useFakeTimers(); releases.push(() => vi.useRealTimers());

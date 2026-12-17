@@ -8,7 +8,7 @@ import { keepAlive, reject, type PreviewSocket } from './preview-socket.ts';
 
 /**
  * The agent's CDP proxy socket (hearsay-tools/cezarion#784, spec 2026-10-26-preview-agent-cdp):
- * `CEZ_PREVIEW_CDP_URL` points here, and `agent-browser --cdp <url>` connects to it as it would to
+ * `HSQ_PREVIEW_CDP_URL` points here, and `agent-browser --cdp <url>` connects to it as it would to
  * Chromium's own browser endpoint. Workspace-level: the token alone names the run.
  *
  * Refused before the handshake: the feature off, a `Host` that is neither loopback nor the cockpit's
@@ -30,7 +30,7 @@ export type PreviewCdpHost = Pick<PreviewHost, 'hasAgentGrant' | 'connectAgent'>
 export interface PreviewCdpSocketDeps {
   /** Absent when Preview is off for the served environment: the path answers 404. */
   host?: PreviewCdpHost | undefined;
-  /** The cockpit's bound origin (`CEZ_COCKPIT_URL`), whose host the agent's address names. */
+  /** The cockpit's bound origin, whose host the agent's address names. */
   cockpitOrigin?: () => string | undefined;
   heartbeatMs?: number;
 }

@@ -102,7 +102,7 @@ describe('opencode agent input steering (#505)', () => {
 
   it('admits held agent input during the turn a native-question answer resumes (#505 local review)', async () => {
     let hints = 0;
-    const { session, events, ui } = start('mock:ask', { onAgentInputReady: () => { hints += 1; } }, { CEZ_MOCK_OPENCODE_REPLY_HOLD_MS: '1500' });
+    const { session, events, ui } = start('mock:ask', { onAgentInputReady: () => { hints += 1; } }, { HSQ_MOCK_OPENCODE_REPLY_HOLD_MS: '1500' });
     await waitUntil(() => ui.some(e => e.type === 'ask.requested'));
     const ask = ui.find((e): e is Extract<typeof e, { type: 'ask.requested' }> => e.type === 'ask.requested')!;
     expect(session.sendMessage([{ type: 'text', text: 'Library: Vitest' }])).toBe(false);

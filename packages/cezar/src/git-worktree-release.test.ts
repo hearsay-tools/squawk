@@ -52,8 +52,8 @@ describe('releaseThenRemoveWorktree', () => {
   });
 
   it('runs the removal releases before removing the worktree', async () => {
-    await releaseThenRemoveWorktree('run-1', '/repo', '/repo/.ai/cezar/worktrees/run-1', 'cez/run-1', { onlyClean: true });
-    expect(order).toEqual(['release run-1', `remove ${JSON.stringify(['/repo', '/repo/.ai/cezar/worktrees/run-1', 'cez/run-1', true])}`]);
+    await releaseThenRemoveWorktree('run-1', '/repo', '/repo/.ai/squawk/worktrees/run-1', 'cez/run-1', { onlyClean: true });
+    expect(order).toEqual(['release run-1', `remove ${JSON.stringify(['/repo', '/repo/.ai/squawk/worktrees/run-1', 'cez/run-1', true])}`]);
   });
 
   it('releases nothing when the removal declines', async () => {
@@ -92,7 +92,7 @@ describe('releaseThenRemoveOwnedWorkspace (#781 final review: a destroyed worker
     fails = false;
     release = async ({ runId }) => { order.push(`release ${runId}`); };
   });
-  const workspace = { ownerRunId: 'worker-1', path: '/repo/.ai/cezar/worktrees/worker-1' } as Parameters<typeof releaseThenRemoveOwnedWorkspace>[1];
+  const workspace = { ownerRunId: 'worker-1', path: '/repo/.ai/squawk/worktrees/worker-1' } as Parameters<typeof releaseThenRemoveOwnedWorkspace>[1];
 
   it("releases the worker's processes before git removes its checkout", async () => {
     expect(await releaseThenRemoveOwnedWorkspace('/repo', workspace)).toMatchObject({ state: 'complete' });

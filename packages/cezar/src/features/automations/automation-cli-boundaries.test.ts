@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EXIT } from '../../task-cli/cli.ts';
 import { bodyFromAddFlags, parseEvery, runAutomationCommand, type AutomationIo } from './automation-cli.ts';
 
-const env = { CEZ_COCKPIT_URL: 'http://127.0.0.1:4321', CEZ_PROJECT_ID: 'project' };
+const env = { HSQ_COCKPIT_URL: 'http://127.0.0.1:4321', HSQ_PROJECT_ID: 'project' };
 const definition = { id: 'a1', name: 'Nightly', kind: 'schedule', enabled: false, revision: 1, schedule: { type: 'daily', hour: 4, minute: 0 }, task: { prompt: 'Go' } };
 
 function client(http: NonNullable<AutomationIo['http']>, extra: Partial<AutomationIo> = {}) {
@@ -143,10 +143,10 @@ describe('automation CLI response boundaries', () => {
     } }));
     expect(await cli.run(['list', '--archived', 'include'])).toBe(EXIT.ok);
     expect(cli.last()).toEqual({ available: false, reason: 'No GitHub remote', automations: [
-      { id: 'poll', name: 'Poll', kind: 'github', enabled: true, trigger: 'every 600s on issue.opened,pull_request.opened', counts: { launched: 2 }, next: '2030-01-01T04:00:00Z', url: `${env.CEZ_COCKPIT_URL}/p/project/automations/poll` },
-      { id: 'pending', name: 'Pending', kind: 'github', enabled: true, trigger: 'every 300s on ', counts: {}, url: `${env.CEZ_COCKPIT_URL}/p/project/automations/pending` },
-      { id: 'schedule', name: 'Nightly', kind: 'schedule', enabled: true, trigger: 'every day at 04:00', counts: {}, next: '2030-01-01T05:00:00Z', url: `${env.CEZ_COCKPIT_URL}/p/project/automations/schedule` },
-      { id: 'paused', name: 'Paused', kind: 'github', enabled: false, trigger: 'every 300s on ', counts: {}, url: `${env.CEZ_COCKPIT_URL}/p/project/automations/paused` },
+      { id: 'poll', name: 'Poll', kind: 'github', enabled: true, trigger: 'every 600s on issue.opened,pull_request.opened', counts: { launched: 2 }, next: '2030-01-01T04:00:00Z', url: `${env.HSQ_COCKPIT_URL}/p/project/automations/poll` },
+      { id: 'pending', name: 'Pending', kind: 'github', enabled: true, trigger: 'every 300s on ', counts: {}, url: `${env.HSQ_COCKPIT_URL}/p/project/automations/pending` },
+      { id: 'schedule', name: 'Nightly', kind: 'schedule', enabled: true, trigger: 'every day at 04:00', counts: {}, next: '2030-01-01T05:00:00Z', url: `${env.HSQ_COCKPIT_URL}/p/project/automations/schedule` },
+      { id: 'paused', name: 'Paused', kind: 'github', enabled: false, trigger: 'every 300s on ', counts: {}, url: `${env.HSQ_COCKPIT_URL}/p/project/automations/paused` },
     ] });
   });
 

@@ -114,7 +114,7 @@ export interface RunnerMock {
   /**
    * Where the mock keeps the sessions it resumes, for a mock that resumes only a session it knows
    * (a GET of an unknown id answers 404). `env` points the mock at a store file; without it the
-   * mock uses `CEZ_MOCK_ARGS_FILE` plus `argsFileSuffix`. The file holds
+   * mock uses `HSQ_MOCK_ARGS_FILE` plus `argsFileSuffix`. The file holds
    * `{ seq, sessions: { [id]: { id, title, prompts, permission? } } }`. Absent: the mock resumes any id.
    */
   readonly sessionStore?: { readonly env: string; readonly argsFileSuffix: string };

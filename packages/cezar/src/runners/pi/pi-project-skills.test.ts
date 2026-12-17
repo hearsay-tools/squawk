@@ -105,7 +105,7 @@ describe('pi project-skills extension (hearsay-tools/cezarion#1295)', () => {
   it('stops a linked worktree nested in the main checkout at the worktree', () => {
     const main = repo('main');
     const mainSkills = skillsDir(main, '.agents', 'skills');
-    const worktree = join(main, '.ai', 'cezar', 'worktrees', 'run-1');
+    const worktree = join(main, '.ai', 'squawk', 'worktrees', 'run-1');
     mkdirSync(worktree, { recursive: true });
     writeFileSync(join(worktree, '.git'), `gitdir: ${join(main, '.git', 'worktrees', 'run-1')}\n`);
     const worktreeSkills = skillsDir(worktree, '.agents', 'skills');

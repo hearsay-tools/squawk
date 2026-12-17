@@ -150,7 +150,7 @@ afterEach(() => {
 describe('Project settings → Worktrees: keep-last-N-worktrees (#483)', () => {
   it('keeps only configuration: the retention count and a link to Git → Cleanup, never the disk panel', async () => {
     serve({ worktreeRetention: 7 })
-    renderAt('/settings/worktrees')
+    renderAt('/p/boot/settings/worktrees')
     await waitFor(() => expect(retentionInput()).not.toBeNull())
     const link = document.querySelector('[data-slot="worktrees-manage-link"]')
     expect(link?.getAttribute('href')).toBe('/p/boot/git/cleanup')
@@ -161,7 +161,7 @@ describe('Project settings → Worktrees: keep-last-N-worktrees (#483)', () => {
 
   it('renders the configured value and shows no save bar until it changes', async () => {
     serve({ worktreeRetention: 7 })
-    renderAt('/settings/worktrees')
+    renderAt('/p/boot/settings/worktrees')
     await waitFor(() => expect(retentionInput()).not.toBeNull())
     expect(retentionInput()!.value).toBe('7')
     expect(saveDisabled()).toBe(true)
@@ -170,7 +170,7 @@ describe('Project settings → Worktrees: keep-last-N-worktrees (#483)', () => {
 
   it('saves the entered count through PUT /api/v1/config', async () => {
     serve({ worktreeRetention: 10 })
-    renderAt('/settings/worktrees')
+    renderAt('/p/boot/settings/worktrees')
     await waitFor(() => expect(retentionInput()).not.toBeNull())
 
     fireEvent.change(retentionInput()!, { target: { value: '3' } })
@@ -183,7 +183,7 @@ describe('Project settings → Worktrees: keep-last-N-worktrees (#483)', () => {
 
   it('saves 0 as a real value (unlimited), not as a clear', async () => {
     serve({ worktreeRetention: 5 })
-    renderAt('/settings/worktrees')
+    renderAt('/p/boot/settings/worktrees')
     await waitFor(() => expect(retentionInput()).not.toBeNull())
 
     fireEvent.change(retentionInput()!, { target: { value: '0' } })
@@ -195,7 +195,7 @@ describe('Project settings → Worktrees: keep-last-N-worktrees (#483)', () => {
 
   it('rejects a negative, over-limit, or non-integer count (Save stays disabled, no PUT)', async () => {
     serve({ worktreeRetention: 10 })
-    renderAt('/settings/worktrees')
+    renderAt('/p/boot/settings/worktrees')
     await waitFor(() => expect(retentionInput()).not.toBeNull())
 
     for (const bad of ['-1', '1001', '2.5', '']) {
@@ -226,7 +226,7 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
     { localHandoff: false, worktreeSetup: { commands: [], timeoutSeconds: 900 } },
   ])('an empty configuration says no commands will run ($localHandoff, $worktreeSetup)', async ({ localHandoff, worktreeSetup }) => {
     serve({ worktreeSetup })
-    renderAt('/settings/worktrees', { localHandoff })
+    renderAt('/p/boot/settings/worktrees', { localHandoff })
     await waitFor(() => expect(commandsBox()).not.toBeNull())
     expect(commandsBox()!.value).toBe('')
     // An editable box carries labelled guidance; a read-only one stays empty so it never looks configured.
@@ -248,7 +248,7 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
 
   it('shows configured commands one per line and the timeout', async () => {
     serve({ worktreeSetup: { commands: ['npm ci', 'cp a b'], timeoutSeconds: 600 } })
-    renderAt('/settings/worktrees', LOCAL)
+    renderAt('/p/boot/settings/worktrees', LOCAL)
     await waitFor(() => expect(commandsBox()).not.toBeNull())
     expect(commandsBox()!.value).toBe('npm ci\ncp a b')
     expect(screen.queryByText('No setup commands configured. No commands will run in new worktrees.')).toBeNull()
@@ -258,7 +258,7 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
 
   it('saving sends trimmed commands and omits the default timeout', async () => {
     serve()
-    renderAt('/settings/worktrees', LOCAL)
+    renderAt('/p/boot/settings/worktrees', LOCAL)
     await waitFor(() => expect(commandsBox()).not.toBeNull())
     expect(timeoutInput()!.value).toBe('900')
     fireEvent.change(commandsBox()!, { target: { value: '  npm ci  \n\n cp a b\n' } })
@@ -272,7 +272,7 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
 
   it('saving a non-default timeout sends it', async () => {
     serve({ worktreeSetup: { commands: ['npm ci'], timeoutSeconds: 900 } })
-    renderAt('/settings/worktrees', LOCAL)
+    renderAt('/p/boot/settings/worktrees', LOCAL)
     await waitFor(() => expect(timeoutInput()).not.toBeNull())
     fireEvent.change(timeoutInput()!, { target: { value: '60' } })
     fireEvent.click(saveButton()!)
@@ -282,7 +282,7 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
 
   it('clearing every line sends null', async () => {
     serve({ worktreeSetup: { commands: ['npm ci'], timeoutSeconds: 900 } })
-    renderAt('/settings/worktrees', LOCAL)
+    renderAt('/p/boot/settings/worktrees', LOCAL)
     await waitFor(() => expect(commandsBox()).not.toBeNull())
     fireEvent.change(commandsBox()!, { target: { value: '  \n' } })
     fireEvent.click(saveButton()!)
@@ -293,7 +293,7 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
 
   it('a hosted cockpit shows the field read-only', async () => {
     serve({ worktreeSetup: { commands: ['npm ci'], timeoutSeconds: 900 } })
-    renderAt('/settings/worktrees', { localHandoff: false })
+    renderAt('/p/boot/settings/worktrees', { localHandoff: false })
     await waitFor(() => expect(commandsBox()).not.toBeNull())
     expect(commandsBox()!.readOnly).toBe(true)
     expect(commandsBox()!.value).toBe('npm ci')
@@ -308,7 +308,7 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
 
   it('a remote cockpit with remote settings administration edits the field and warns about host commands', async () => {
     serve({ worktreeSetup: { commands: ['npm ci'], timeoutSeconds: 900 } })
-    renderAt('/settings/worktrees', { localHandoff: false, settingsAdmin: true, remoteSettingsAdmin: true })
+    renderAt('/p/boot/settings/worktrees', { localHandoff: false, settingsAdmin: true, remoteSettingsAdmin: true })
     await waitFor(() => expect(commandsBox()).not.toBeNull())
     expect(commandsBox()!.readOnly).toBe(false)
     expect(document.querySelector('[data-slot="worktree-setup-readonly"]')).toBeNull()
@@ -326,21 +326,21 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
   it('opening the field re-reads a grant the host made after the cached read', async () => {
     serve({ worktreeSetup: { commands: ['npm ci'], timeoutSeconds: 900 } })
     liveHealth = { ...makeHealthResponse('boot'), capabilities: { localHandoff: false, settingsAdmin: true, remoteSettingsAdmin: true } }
-    renderAt('/settings/worktrees', { localHandoff: false })
+    renderAt('/p/boot/settings/worktrees', { localHandoff: false })
     await waitFor(() => expect(commandsBox()?.readOnly).toBe(false))
     expect(document.querySelector('[data-slot="remote-settings-notice"]')).toBeTruthy()
   })
 
   it('a local cockpit shows no remote administration warning', async () => {
     serve()
-    renderAt('/settings/worktrees', LOCAL)
+    renderAt('/p/boot/settings/worktrees', LOCAL)
     await waitFor(() => expect(commandsBox()).not.toBeNull())
     expect(document.querySelector('[data-slot="remote-settings-notice"]')).toBeNull()
   })
 
   it('an invalid config shows the issue', async () => {
     serve({ worktreeSetup: null, worktreeSetupIssue: 'commands: Invalid input' })
-    renderAt('/settings/worktrees', LOCAL)
+    renderAt('/p/boot/settings/worktrees', LOCAL)
     await waitFor(() => expect(commandsBox()).not.toBeNull())
     expect(document.querySelector('[data-slot="worktree-setup-issue"]')?.textContent).toBe(
       'config.json has an invalid worktreeSetup (commands: Invalid input) — saving replaces it.',
@@ -354,7 +354,7 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
 
   it('Discard dismisses the offer to replace an invalid value on disk, and an edit brings it back', async () => {
     serve({ worktreeSetup: null, worktreeSetupIssue: 'commands: Invalid input' })
-    renderAt('/settings/worktrees', LOCAL)
+    renderAt('/p/boot/settings/worktrees', LOCAL)
     await waitFor(() => expect(commandsBox()).not.toBeNull())
     expect(saveButton()).not.toBeNull()
     fireEvent.click(document.querySelector<HTMLButtonElement>('[data-action="settings-discard"]')!)
@@ -366,7 +366,7 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
 
   it('more than 20 commands disables Save', async () => {
     serve()
-    renderAt('/settings/worktrees', LOCAL)
+    renderAt('/p/boot/settings/worktrees', LOCAL)
     await waitFor(() => expect(commandsBox()).not.toBeNull())
     fireEvent.change(commandsBox()!, { target: { value: Array.from({ length: 21 }, (_, i) => `echo ${i}`).join('\n') } })
     expect(saveDisabled()).toBe(true)
@@ -375,7 +375,7 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
 
   it('a timeout outside 1–7200 disables Save', async () => {
     serve({ worktreeSetup: { commands: ['npm ci'], timeoutSeconds: 900 } })
-    renderAt('/settings/worktrees', LOCAL)
+    renderAt('/p/boot/settings/worktrees', LOCAL)
     await waitFor(() => expect(timeoutInput()).not.toBeNull())
     fireEvent.change(timeoutInput()!, { target: { value: '7201' } })
     expect(saveDisabled()).toBe(true)
@@ -399,7 +399,7 @@ describe('Project settings → Worktrees: worktree teardown commands (hearsay-to
 
   it('an empty configuration says no commands run before worktree removal', async () => {
     serve({ worktreeSetup: { commands: ['npm ci'], timeoutSeconds: 900 } })
-    renderAt('/settings/worktrees', LOCAL)
+    renderAt('/p/boot/settings/worktrees', LOCAL)
     await waitFor(() => expect(commandsBox()).not.toBeNull())
     expect(commandsBox()!.value).toBe('')
     expect(screen.getByText(EMPTY)).toBeTruthy()
@@ -419,7 +419,7 @@ describe('Project settings → Worktrees: worktree teardown commands (hearsay-to
       worktreeSetup: { commands: ['npm ci'], timeoutSeconds: 900 },
       worktreeTeardown: { commands: ['docker compose down'], timeoutSeconds: 120 },
     })
-    renderAt('/settings/worktrees', LOCAL)
+    renderAt('/p/boot/settings/worktrees', LOCAL)
     await waitFor(() => expect(commandsBox()).not.toBeNull())
     expect(commandsBox()!.value).toBe('docker compose down')
     expect(timeoutInput()!.value).toBe('120')
@@ -429,7 +429,7 @@ describe('Project settings → Worktrees: worktree teardown commands (hearsay-to
 
   it('saving sends only worktreeTeardown, and clearing sends null', async () => {
     serve()
-    renderAt('/settings/worktrees', LOCAL)
+    renderAt('/p/boot/settings/worktrees', LOCAL)
     await waitFor(() => expect(commandsBox()).not.toBeNull())
     fireEvent.change(commandsBox()!, { target: { value: ' make stop \n' } })
     fireEvent.change(timeoutInput()!, { target: { value: '120' } })
@@ -446,7 +446,7 @@ describe('Project settings → Worktrees: worktree teardown commands (hearsay-to
 
   it('a hosted cockpit shows the field read-only and names the key to edit', async () => {
     serve({ worktreeTeardown: { commands: ['make stop'], timeoutSeconds: 900 } })
-    renderAt('/settings/worktrees', { localHandoff: false })
+    renderAt('/p/boot/settings/worktrees', { localHandoff: false })
     await waitFor(() => expect(commandsBox()).not.toBeNull())
     expect(commandsBox()!.readOnly).toBe(true)
     expect(timeoutInput()!.readOnly).toBe(true)
@@ -459,7 +459,7 @@ describe('Project settings → Worktrees: worktree teardown commands (hearsay-to
 
   it('an invalid config shows its own issue', async () => {
     serve({ worktreeTeardownIssue: 'commands: Invalid input' })
-    renderAt('/settings/worktrees', LOCAL)
+    renderAt('/p/boot/settings/worktrees', LOCAL)
     await waitFor(() => expect(commandsBox()).not.toBeNull())
     expect(document.querySelector('[data-slot="worktree-teardown-issue"]')?.textContent).toBe(
       'config.json has an invalid worktreeTeardown (commands: Invalid input) — saving replaces it.',
@@ -476,7 +476,7 @@ describe('Project settings → Worktrees: reload guard dirty reporting (hearsay-
     const stop = trackTyping()
     try {
       serve({ worktreeRetention: 10, worktreeSetup: { commands: ['npm ci'], timeoutSeconds: 900 } })
-      renderAt('/settings/worktrees', LOCAL)
+      renderAt('/p/boot/settings/worktrees', LOCAL)
       await waitFor(() => expect(retentionInput()).not.toBeNull())
       expect(hasUnsentInput()).toBe(false)
 
@@ -523,7 +523,7 @@ describe('Project settings → Worktrees: reload guard dirty reporting (hearsay-
     const stop = trackTyping()
     try {
       serve({ worktreeSetup: null, worktreeSetupIssue: 'commands: Invalid input' })
-      renderAt('/settings/worktrees', LOCAL)
+      renderAt('/p/boot/settings/worktrees', LOCAL)
       await waitFor(() => expect(document.querySelector('[data-slot="worktree-setup-issue"]')).not.toBeNull())
       expect(hasUnsentInput()).toBe(false)
     } finally {

@@ -20,8 +20,8 @@ const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 // Child cwd is a temporary repo: resolve the source loader here, never there.
 // Built CLI coverage must run plain JS without a development-only loader.
 const cliArgs = process.env.TEST_COCKPIT_SOURCE_CLI === '1'
-  ? ['--import', import.meta.resolve('tsx'), join(packageRoot, 'src/index.ts')]
-  : [join(packageRoot, 'dist/index.js')];
+  ? ['--import', import.meta.resolve('tsx'), join(packageRoot, 'src/hsq.ts')]
+  : [join(packageRoot, 'dist/hsq.js')];
 
 // Use node:http so ambient HTTP proxies cannot intercept loopback aliases.
 async function localGet(url: string): Promise<{ status: number | undefined; text: string }> {
@@ -63,7 +63,7 @@ async function fixture() {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'cez-serve-port-')));
   const homeRoot = join(root, 'home');
   // Prepare migration once. These tests measure concurrent port admission.
-  prepareOperatorHome(Home.sandbox(homeRoot), 'serve', { CEZ_HOME: homeRoot, HSQ_HOME: homeRoot });
+  prepareOperatorHome(Home.sandbox(homeRoot), 'serve', { HSQ_HOME: homeRoot });
   const children: ChildProcess[] = [];
   const occupants: Server[] = [];
   const repo = async (name: string) => {
@@ -105,7 +105,7 @@ async function fixture() {
   const start = (directory: string, args: string[] = []) => {
     const child = spawn(process.execPath, [...cliArgs, ...args, '--no-open'], {
       cwd: directory,
-      env: { ...process.env, CEZ_HOME: join(root, 'home'), HSQ_HOME: join(root, 'home'), CEZ_DRY_RUN: '1', HSQ_DRY_RUN: '1', CEZ_AUTONAME: '0', HSQ_AUTONAME: '0', CEZ_REMOTE: '0', HSQ_REMOTE: '0' },
+      env: { ...process.env, HSQ_HOME: join(root, 'home'), HSQ_DRY_RUN: '1', HSQ_AUTONAME: '0', HSQ_REMOTE: '0' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     children.push(child);
@@ -155,7 +155,7 @@ test('busy cockpit port from a different cwd refuses before recovery or startup 
     const first = await f.start(firstRepo, ['--port', '0']).outcome();
     assert.ok(first.url, first.output);
     const port = Number(new URL(first.url).port);
-    const dataDir = join(secondRepo, '.ai/cezar');
+    const dataDir = projectPaths(secondRepo).write;
     const store = RunStore.open(dataDir);
     store.createRun({ title: 'must not recover', workflow: 'quick-task', task: 'must not run', worktree: false,
       steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent }] });
@@ -169,8 +169,6 @@ test('busy cockpit port from a different cwd refuses before recovery or startup 
     const homeConfig = await readFile(Home.sandbox(join(f.root, 'home')).workspaceConfig, 'utf8');
 
     refused(await f.start(secondRepo, ['serve', '--port', String(port)]).outcome(), port);
-    // The boot moves a legacy project to .ai/squawk/ before it takes the port (owner decision A):
-    // read the store where the project keeps it now. A move carries the bytes; recovery would change them.
     const served = projectPaths(secondRepo).write;
     assert.equal(await storeSnapshot(served), index, 'rejected boot must not recover runs');
     assert.deepEqual(await readdir(join(served, 'runs')), [], 'no recovery event or agent resources');
@@ -237,11 +235,11 @@ test('different cwd contenders acquire the exact port once before either can rec
     const repos = await Promise.all([f.repo('first'), f.repo('second')]);
     const indexes = [];
     for (const repo of repos) {
-      const store = RunStore.open(join(repo, '.ai/cezar'));
+      const store = RunStore.open(projectPaths(repo).write);
       store.createRun({ title: 'recovery sentinel', workflow: 'quick-task', task: 'sentinel', worktree: false,
         steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent }] });
       store.close(); // as above: durable, and free for a boot that wrongly recovered to take
-      indexes.push(await storeSnapshot(join(repo, '.ai/cezar')));
+      indexes.push(await storeSnapshot(projectPaths(repo).write));
     }
     const free = await f.exactPort();
     const contenders = repos.map((repo) => f.start(repo, ['--port', String(free)]));
@@ -250,7 +248,6 @@ test('different cwd contenders acquire the exact port once before either can rec
     const loser = outcomes.findIndex((outcome) => outcome.code === 1);
     assert.ok(loser >= 0, JSON.stringify(outcomes));
     refused(outcomes[loser]!, free);
-    // As above: the loser's boot may have moved its project before the race for the port.
     const served = projectPaths(repos[loser]!).write;
     assert.equal(await storeSnapshot(served), indexes[loser]);
     assert.deepEqual(await readdir(join(served, 'runs')), []);

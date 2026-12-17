@@ -50,6 +50,9 @@ export function findPackGaps(
   screenFiles: readonly string[] = [],
 ): string[] {
   const gaps: string[] = [];
+  for (const entry of ['dist/hsq.js', 'dist/index.js']) {
+    if (!packedFiles.includes(entry)) gaps.push(`${entry} is missing — hsq would not start (run \`npm run build\`)`);
+  }
   if (!packedFiles.includes('web/dist/index.html')) {
     gaps.push('web/dist/index.html is missing — the tarball would ship no UI shell (run `npm run build:web`)');
   }

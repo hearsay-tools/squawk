@@ -39,7 +39,7 @@ describe('immediate conversation delivery (#505)', { timeout: 45_000 }, () => {
   useWorkerWaitFixture();
 
   it("delivers a parent message into a worker's long first turn and records when it is read", async () => {
-    vi.stubEnv('CEZ_MOCK_STEER_MS', '4000');
+    vi.stubEnv('HSQ_MOCK_STEER_MS', '4000');
     const p = await parent(); await until(() => store.getRun(p.id)?.status === 'waiting');
     const w = await worker(p.id, 'mock:steer-tool'); manager.enqueueOwnedRun(w.id);
     await until(() => store.eventLog.readEvents(w.id).some(event => event.type === 'tool-call'));
@@ -55,7 +55,7 @@ describe('immediate conversation delivery (#505)', { timeout: 45_000 }, () => {
   });
 
   it("delivers a worker message into the parent's running turn", async () => {
-    vi.stubEnv('CEZ_MOCK_STEER_MS', '4000');
+    vi.stubEnv('HSQ_MOCK_STEER_MS', '4000');
     const p = await parent('mock:steer-tool');
     const w = await worker(p.id);
     await until(() => store.eventLog.readEvents(p.id).some(event => event.type === 'tool-call'));
@@ -69,7 +69,7 @@ describe('immediate conversation delivery (#505)', { timeout: 45_000 }, () => {
 
   it('steers later input into a resumed opening turn', async () => {
     // Hold the tool call until the later line arrives, not for a fixed window (hearsay-tools/cezarion#1280).
-    vi.stubEnv('CEZ_MOCK_STEER_LINES', '1');
+    vi.stubEnv('HSQ_MOCK_STEER_LINES', '1');
     const p = await parent(); await until(() => store.getRun(p.id)?.status === 'waiting');
     const w = await worker(p.id); manager.enqueueOwnedRun(w.id);
     await until(() => store.getRun(w.id)?.status === 'waiting');
@@ -110,7 +110,7 @@ describe('immediate conversation delivery (#505)', { timeout: 45_000 }, () => {
 
   it('drains a 40-message burst as FIFO submissions of 32 and 8', async () => {
     const sessionOf = captureSessions();
-    vi.stubEnv('CEZ_MOCK_STEER_MS', '2500');
+    vi.stubEnv('HSQ_MOCK_STEER_MS', '2500');
     const p = await parent(); await until(() => store.getRun(p.id)?.status === 'waiting');
     const w = await worker(p.id, 'mock:steer-tool'); manager.enqueueOwnedRun(w.id);
     await until(() => store.eventLog.readEvents(w.id).some(event => event.type === 'tool-call'));
@@ -161,7 +161,7 @@ describe('immediate conversation delivery (#505)', { timeout: 45_000 }, () => {
   // answer submits the question card, and the barrier's wake carries it with the queued message.
   it('counts one failed wake delivery when the answer turn closes cleanly with its bundled messages unread', async () => {
     // The harness never reads the answer line, so the session closes with its bundle unread.
-    vi.stubEnv('CEZ_MOCK_DROP_LINES', 'answer never read');
+    vi.stubEnv('HSQ_MOCK_DROP_LINES', 'answer never read');
     const sessionOf = captureSessions();
     const retry = wakeRetryClock();
     const p = await parent('mock:cezar-ask');
@@ -243,7 +243,7 @@ describe('immediate conversation delivery (#505)', { timeout: 45_000 }, () => {
   });
 
   it('flushes held messages that did not fit the answer bundle into the answering turn (#505 local review)', async () => {
-    vi.stubEnv('CEZ_MOCK_STEER_MS', '4000');
+    vi.stubEnv('HSQ_MOCK_STEER_MS', '4000');
     const p = await parent('mock:cezar-ask');
     await until(() => store.eventLog.readEvents(p.id).some(event => event.type === 'ask.requested'));
     await until(() => store.getRun(p.id)?.status === 'waiting');

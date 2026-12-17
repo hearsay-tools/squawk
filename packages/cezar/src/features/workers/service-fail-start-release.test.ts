@@ -94,7 +94,7 @@ describe('a worker that failed before its first step (hearsay-tools/squawk#3817)
     // The default fixture has no cleanup, so nothing releases the worker before the restart.
     const { workerId } = await failStart();
     f.manager.dispose(); f.store.close();
-    const reopened = RunStore.open(join(f.root, '.ai/cezar'));
+    const reopened = RunStore.open(join(f.root, '.ai/squawk'));
     const manager = new RunManager(reopened, f.root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
     const service = new DelegationService(workerCleanups({ backoff: { fastMs: 200, fastCount: 10, capMs: 2_000 } }));
     const detach = service.registerProject({ home: testHome(), id: 'reopened', root: f.root, store: reopened, manager });

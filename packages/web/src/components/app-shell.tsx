@@ -24,7 +24,7 @@ import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { pushedRouteList, visibleNavItems, workspaceNavItems, type Navigation, type NavItem } from '@/components/nav-items'
 import { isTaskSessionPathname, shellRoute } from '@/lib/app-shell-route'
-import { globalRouteFallbackLabel, mobileWorkspaceScope, type MobileWorkspaceScopeInfo } from '@/components/app-shell-workspace-scope'
+import { mobileWorkspaceScope, type MobileWorkspaceScopeInfo } from '@/components/app-shell-workspace-scope'
 import { MobileTabBar } from '@/components/mobile-tab-bar'
 import { ShellGestures } from '@/components/shell-gestures'
 import { useKeyboardOpen } from '@/lib/keyboard-inset'
@@ -183,7 +183,7 @@ export function AppShell({
   // the layout one, so a real keyboard is the bottom inset that is both large and seen at scale ~1.
   const keyboardOpen = useKeyboardOpen()
   const currentProjectId = pathnameProjectId(pathname)
-  const sidebarWorkspace = isDesktopWorkspaceRoute(pathname, currentProjectId)
+  const sidebarWorkspace = currentProjectId === null && pathname !== '/'
   const scope = needsYouTabScope(currentProjectId, sidebarWorkspace)
   const signal = scope === null ? undefined : scopedSignal(mobileProjects, scope)
   const count = shellNeedsYouCount(sidebarWorkspace, workspaceNeedsYou, needsYou, signal)
@@ -407,13 +407,6 @@ type NavProps = {
   /** A global route: the sidebar names the workspace and lists workspace pages, not a project's views. */
   workspace?: boolean | undefined
   navPending?: AppShellProps['navPending']
-}
-
-/** True on a global route (`/needs-you`, `/working`, `/finished`, `/tools`, `/settings/global/*`):
- *  the desktop sidebar names the workspace (hearsay-tools/squawk#4881) and offers no project's views,
- *  since the rail beside it already switches projects (hearsay-tools/squawk#4947). */
-function isDesktopWorkspaceRoute(pathname: string, currentProjectId: string | null): boolean {
-  return currentProjectId === null && globalRouteFallbackLabel(pathname) !== null
 }
 
 /**

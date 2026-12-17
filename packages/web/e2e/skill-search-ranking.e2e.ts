@@ -81,7 +81,7 @@ function searchPicker(query: string, expectFirst: string): void {
 
 describe('#484 skill search ranks the (almost-)exact match first', () => {
   it('the /new source picker floats the exact-name match to the top, past a mid-name match', () => {
-    browser.goto(`${baseUrl}/new`)
+    browser.goto(`${baseUrl}/p/default/new`)
     browser.waitForFunction(`document.querySelector('[data-route="new"]') !== null`)
     // Sources loaded once the pill shows a real skill (no ellipsis placeholder).
     browser.waitForFunction(
@@ -100,7 +100,7 @@ describe('#484 skill search ranks the (almost-)exact match first', () => {
   })
 
   it('multi-keyword search still matches across name + description (#411 preserved)', () => {
-    browser.goto(`${baseUrl}/new`)
+    browser.goto(`${baseUrl}/p/default/new`)
     browser.waitForFunction(`document.querySelector('[data-slot="source-pill"]') !== null && !document.querySelector('[data-slot="source-pill"]').textContent.includes('…')`)
     // Both rare tokens live only in auto-review-pr's description — the ranker must keep the
     // multi-word "every word must match somewhere" rule (a query missing either word drops it).
@@ -113,7 +113,7 @@ describe('#484 skill search ranks the (almost-)exact match first', () => {
   })
 
   it('the composer `/` autocomplete ranks the exact match first too', () => {
-    browser.goto(`${baseUrl}/new`)
+    browser.goto(`${baseUrl}/p/default/new`)
     browser.waitForFunction(`document.querySelector('[data-slot="source-pill"]') !== null && !document.querySelector('[data-slot="source-pill"]').textContent.includes('…')`)
     browser.click('[data-slot="composer"] textarea')
     browser.fill('[data-slot="composer"] textarea', '/review')
@@ -134,7 +134,7 @@ describe('#484 skill search ranks the (almost-)exact match first', () => {
 describe('#163 mobile skill picker', () => {
   it('browses without autofocus, keeps search through resizing, and selects the last result', () => {
     browser.setViewport(360, 640)
-    browser.goto(`${baseUrl}/new`)
+    browser.goto(`${baseUrl}/p/default/new`)
     browser.waitForFunction(`document.querySelector('[data-slot="source-pill"]')?.disabled === false`)
     browser.evaluate(`(() => {
       const trigger = document.querySelector('[data-slot="source-pill"]');

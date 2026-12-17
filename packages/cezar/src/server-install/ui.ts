@@ -114,7 +114,7 @@ export function createClackUi(backend: PromptBackend = realBackend): Ui {
 }
 
 /**
- * Non-interactive UI for `--yes`, `CEZ_DRY_RUN`, and unit tests. Prompts resolve
+ * Non-interactive UI for `--yes`, `HSQ_DRY_RUN`, and unit tests. Prompts resolve
  * to deterministic safe defaults (initial value, or the first option, or ""),
  * logs go to the console. It never touches stdin, so it can drive the engine
  * headless. Optional `answers` override defaults per-prompt-message.
@@ -125,7 +125,7 @@ export function createAutoUi(
   opts: {
     /**
      * Enforce each prompt's `validate` on auto-answers (real `--yes` runs must
-     * fail closed on an unanswerable prompt). Off for CEZ_DRY_RUN previews,
+     * fail closed on an unanswerable prompt). Off for HSQ_DRY_RUN previews,
      * which must walk every step with placeholder-grade values.
      */
     strictValidate?: boolean;

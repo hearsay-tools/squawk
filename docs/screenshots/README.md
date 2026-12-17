@@ -36,9 +36,9 @@ No agent login and no running cockpit are needed.
 1. It creates a scratch directory under `/tmp`. The scratch HOME in it holds two demo
    repositories: `code/cezarion` (this checkout's committed files, without `docs/` and
    `.ai/`) and `code/storefront`.
-   It never reads or writes the live cockpit's `.ai/cezar`.
+   It never reads or writes the live cockpit's `.ai/squawk`.
 2. It boots a cockpit without dry run, with no tasks, and captures the GitHub tab.
-3. It boots a `CEZ_DRY_RUN=1` cockpit whose agent is
+3. It boots a `HSQ_DRY_RUN=1` cockpit whose agent is
    [`demo-agent.mjs`](../../.ai/scripts/readme-screenshots/demo-agent.mjs). Each seeded task
    plays a scripted turn from
    [`scenarios.mjs`](../../.ai/scripts/readme-screenshots/scenarios.mjs), with real tool
@@ -49,7 +49,7 @@ No agent login and no running cockpit are needed.
 5. It replaces the images only when every selected image was captured. Then it stops both
    cockpits and removes the scratch directory.
 
-Both cockpits use a scratch `HOME` and `CEZ_HOME`, so the host's global skills, settings
+Both cockpits use a scratch `HOME` and `HSQ_HOME`, so the host's global skills, settings
 and other projects do not appear in an image.
 
 ## Options

@@ -1,15 +1,12 @@
 import { matchPath } from 'react-router'
 
 import { activeNavItem, isPushedRoute, type NavItem } from '@/components/nav-items'
-import { pathnameProjectId, stripProjectPrefix } from '@/lib/project-router'
+import { PROJECT_ONLY, pathnameProjectId, stripProjectPrefix } from '@/lib/project-router'
 
-/** True when `pathname` matches a task's Session route (`/tasks/:id` or `/p/:projectId/tasks/:id`),
+/** True when `pathname` matches a task's Session route (`/p/:projectId/tasks/:id`),
  *  using React Router's own matcher so case differences and extra trailing slashes agree with routing. */
 export function isTaskSessionPathname(pathname: string): boolean {
-  return (
-    matchPath({ path: '/tasks/:id', end: true }, pathname) !== null ||
-    matchPath({ path: '/p/:projectId/tasks/:id', end: true }, pathname) !== null
-  )
+  return matchPath({ path: '/p/:projectId/tasks/:id', end: true }, pathname) !== null
 }
 
 /** True when `pathname` is Workspace Tools (`/tools`), by React Router's own matcher, so a trailing
@@ -18,12 +15,9 @@ export function isToolsPathname(pathname: string): boolean {
   return matchPath({ path: '/tools', end: true }, pathname) !== null
 }
 
-/** True when `pathname` is any tab of a task (`/tasks/:id/*`, with or without `/p/:projectId`). */
+/** True when `pathname` is any tab of a task (`/p/:projectId/tasks/:id/*`). */
 export function isTaskPathname(pathname: string): boolean {
-  return (
-    matchPath({ path: '/tasks/:id/*', end: false }, pathname) !== null ||
-    matchPath({ path: '/p/:projectId/tasks/:id/*', end: false }, pathname) !== null
-  )
+  return matchPath({ path: '/p/:projectId/tasks/:id/*', end: false }, pathname) !== null
 }
 
 /** The app shell's route-dependent choices: which nav item is active and which mobile chrome shows. */
@@ -48,9 +42,9 @@ export type ShellRoute = {
 export function shellRoute(pathname: string, search: string, keyboardOpen: boolean, items?: readonly NavItem[]): ShellRoute {
   // The nav's area rules reason about the flat route map — strip any `/p/:projectId` prefix
   // (multi-project spec, step 3.2) so `/p/cezar/git/commits` still lights Git.
-  const areaPathname = stripProjectPrefix(pathname)
+  const areaPathname = PROJECT_ONLY.test(pathname) ? '' : stripProjectPrefix(pathname)
   const newTask = areaPathname === '/new'
-  const pushed = isPushedRoute(pathname)
+  const pushed = isPushedRoute(areaPathname)
   const current = activeNavItem(areaPathname, items)
   return {
     activeTo: newTask ? '/new' : current?.to ?? null,

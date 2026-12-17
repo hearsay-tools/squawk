@@ -6,8 +6,8 @@
 #   - Run compound `pnpm install --frozen-lockfile && sh .ai/scripts/build-e2e.sh` via `sh -c` into ignored
 #     `.ai/qa/build/cezar` (never `packages/cezar/dist`), include `packages/contract/src` in build fingerprint,
 #     require `node_modules/zod/package.json` as cache artifact, and do not require `packages/api-client/dist`.
-#   - For locked-model QA: `sh .ai/scripts/test-env-up.sh --force --server-env=CEZ_AGENT_MODELS_LOCKED=1`
-#     (clears ambient HSQ_*/CEZ_* vars and exports each --server-env under both prefixes).
+#   - For locked-model QA: `sh .ai/scripts/test-env-up.sh --force --server-env=HSQ_AGENT_MODELS_LOCKED=1`
+#     (clears ambient HSQ_*/CEZ_* vars and exports only explicit HSQ_* options).
 # history:
 #   2026-07-14 generated (cold ~40s, warm ~2s) — Squawk has no backing services, so
 #             the service-provisioning step of the contract is deliberately absent.
@@ -30,13 +30,13 @@
 #             build-e2e.sh and boot from there; packages/cezar/dist and web/dist (the
 #             production build, a declared Squeal input) are never written by a test boot.
 #   2026-10-14 serve an isolated clone (.ai/qa/served/<name>, e2e-served-repo.mjs) instead
-#             of the checkout: in the main checkout the live cockpit owns .ai/cezar and
+#             of the checkout: in the main checkout the live cockpit owns .ai/squawk and
 #             refused the server. Drop the old descriptor before a cold boot, so a failed
 #             boot reports its own error rather than a dead env's browser notes. A reuse
 #             syncs the clone to the checkout's current edits; a moved HEAD cold-boots.
-#   2026-10-15 scrub every ambient CEZ_* before boot (hearsay-tools/cezarion#1045): an agent's
+#   2026-10-15 scrub every ambient HSQ_* before boot (hearsay-tools/cezarion#1045): an agent's
 #             shell inherits the live cockpit's feature overrides, which CI never sets. Opt-ins are
-#             requested with --server-env=CEZ_NAME=value and are part of the reuse key.
+#             requested with --server-env=HSQ_NAME=value and are part of the reuse key.
 #   2026-10-25 record the app's start identity (app.start) and stop its whole process group
 #             through test-env-lease.mjs stop-app, which never signals a reused pid
 #             (hearsay-tools/cezarion#1717).
@@ -77,7 +77,7 @@ BROWSER_LAUNCH_JSON="$QA_DIR/browser-launch.json"
 BROWSER_DOCTOR_JSON="$QA_DIR/browser-doctor.json"
 # The project the server serves, and every spec that seeds project state writes into
 # (descriptor `servedRoot`). A fresh clone per cold boot, so the server's runs, worktrees
-# and seeded files never land in this checkout's own .ai/cezar. A local lane is already
+# and seeded files never land in this checkout's own .ai/squawk. A local lane is already
 # such a clone (e2e-lanes.mjs) and serves itself.
 if [ -f "$REPO_ROOT/.git/cezar-e2e-lane.json" ]; then
   SERVED_ROOT=$REPO_ROOT
@@ -112,40 +112,40 @@ INPUTS=$(node "$INPUTS_SCRIPT" describe "$REPO_ROOT") || exit 2
 # mirror of the server package that links back to its scripts and node_modules. All are
 # required — a fresh worktree has no node_modules, and the server serves the React cockpit
 # from <its package>/web/dist (missing it would silently test the fallback hint page).
-# The bundle is built with VITE_CEZ_E2E=1, the cockpit e2e mode (#415). The production
+# The bundle is built with VITE_HSQ_E2E=1, the cockpit e2e mode (#415). The production
 # packages/cezar/dist and packages/cezar/web/dist are never written here.
 E2E_BUILD_ROOT=.ai/qa/build/cezar
 BUILD_COMMAND="pnpm install --frozen-lockfile && sh .ai/scripts/build-e2e.sh"
 BUILD_ARTIFACTS="packages/cezar/node_modules/zod/package.json $E2E_BUILD_ROOT/dist/index.js $E2E_BUILD_ROOT/web/dist/index.html"
-# Vite emits this marker only under VITE_CEZ_E2E=1: proof the bundle is an e2e one.
+# Vite emits this marker only under VITE_HSQ_E2E=1: proof the bundle is an e2e one.
 E2E_BUILD_MARKER="$REPO_ROOT/$E2E_BUILD_ROOT/web/dist/.cez-e2e-build"
 # Fingerprint inputs — a change to any of these invalidates the cached build. Each workspace
 # contributes its own sources AND its own manifest: a dependency moved between packages
 # changes what gets bundled without touching a single source file.
 BUILD_INPUT_PATHS="packages/contract/src packages/contract/package.json packages/cezar/src packages/cezar/package.json packages/cezar/tsconfig.json packages/api-client/src packages/api-client/package.json packages/cezar/scripts/inline-contract.mjs packages/cezar/scripts/copy-runner-assets.mjs packages/cezar/scripts/build-plugin-screens.mjs packages/web/src packages/web/public packages/web/index.html packages/web/vite.config.ts packages/web/package.json package.json pnpm-lock.yaml pnpm-workspace.yaml .ai/scripts/test-env-up.sh .ai/scripts/build-e2e.sh"
 
-# No ambient CEZ_* reaches the server (hearsay-tools/cezarion#1045). An agent's shell inherits
-# the live cockpit's feature overrides (CEZ_PREVIEW=0, CEZ_AUTOMATIONS=0, …) and its per-task plumbing
-# (CEZ_TASK_ID, CEZ_DELEGATION_*, …), so a local boot differed from CI in ways nobody chose.
-# Every CEZ_* goes rather than a list of known opt-ins: a list is one new flag away from the
-# same leak. A run that wants a flag asks for it with --server-env=CEZ_NAME=value below.
+# No ambient HSQ_* or CEZ_* reaches the server (hearsay-tools/cezarion#1045). An agent's shell inherits
+# the live cockpit's feature overrides (HSQ_PREVIEW=0, HSQ_AUTOMATIONS=0, …) and its per-task plumbing
+# (HSQ_TASK_ID, HSQ_DELEGATION_*, …), so a local boot differed from CI in ways nobody chose.
+# Both prefixes go rather than a list of known opt-ins: a list is one new flag away from the
+# same leak. A run that wants a flag asks for it with --server-env=HSQ_NAME=value below.
 for name in $(node -e 'for (const key of Object.keys(process.env)) if (/^(CEZ|HSQ)_\w+$/i.test(key)) console.log(key)'); do
   unset "$name"
 done
 
-# CEZ_DRY_RUN=1 swaps the agent CLIs for the bundled mock, so booting needs no
+# HSQ_DRY_RUN=1 swaps the agent CLIs for the bundled mock, so booting needs no
 # `claude` login and reaches no network — the whole point for CI/e2e.
-export CEZ_DRY_RUN=1 HSQ_DRY_RUN=1
+export HSQ_DRY_RUN=1
 
 # The real CLI writes workspace state at boot (~/.cezar migrations + project
-# registration) — pin CEZ_HOME under .ai/qa so a test boot never touches the
+# registration) — pin HSQ_HOME under .ai/qa so a test boot never touches the
 # developer's real ~/.cezar. Kept stable (not per-boot) so the reuse path
 # attaches to the same workspace the running instance was booted with.
-export CEZ_HOME="$QA_DIR/cez-home" HSQ_HOME="$QA_DIR/cez-home"
+export HSQ_HOME="$QA_DIR/cez-home"
 # The opt-in live-topic trace: a cockpit e2e failure bundle reads the hub's recent attach,
 # snapshot and publish lines for each topic a test watches (packages/web/e2e/live-topics.ts).
 export HSQ_LIVE_TRACE="$QA_DIR/live-trace.ndjson"
-node "$REPO_ROOT/scripts/test-install-marker.mjs" "$CEZ_HOME"
+node "$REPO_ROOT/scripts/test-install-marker.mjs" "$HSQ_HOME"
 
 FORCE=0
 FORCE_REBUILD=0
@@ -163,17 +163,17 @@ for arg in "$@"; do
     --server-env=*)
       assignment=${arg#--server-env=}
       name=${assignment%%=*}
-      if ! printf '%s\n' "$assignment" | grep -Eq '^CEZ_[A-Z0-9_]+=[^[:space:]]*$' \
-        || [ "$name" = CEZ_DRY_RUN ] || [ "$name" = CEZ_HOME ]; then
-        echo "invalid --server-env: $assignment (want CEZ_NAME=value, no whitespace; CEZ_DRY_RUN and CEZ_HOME are pinned)" >&2
+      if ! printf '%s\n' "$assignment" | grep -Eq '^HSQ_[A-Z0-9_]+=[^[:space:]]*$' \
+        || [ "$name" = HSQ_DRY_RUN ] || [ "$name" = HSQ_HOME ]; then
+        echo "invalid --server-env: $assignment (want HSQ_NAME=value, no whitespace; HSQ_DRY_RUN and HSQ_HOME are pinned)" >&2
         exit 2
       fi
-      # One assignment per name: the key below is sorted, so CEZ_X=0 CEZ_X=1 and its reverse
+      # One assignment per name: the key below is sorted, so HSQ_X=0 HSQ_X=1 and its reverse
       # would share a key while booting different values.
       case " $SERVER_ENV " in
         *" $name="*) echo "invalid --server-env: $name is given twice" >&2; exit 2 ;;
       esac
-      export "$assignment" "HSQ_${assignment#CEZ_}"
+      export "$assignment"
       SERVER_ENV="$SERVER_ENV $assignment" ;;
     *) echo "unknown flag: $arg" >&2; exit 2 ;;
   esac
@@ -641,7 +641,7 @@ start_app() {
   # --port 0: the app binds a port the kernel picks and prints its URL. A port picked here
   # and bound later by the app can be taken in between by any other listen(0) on the host.
   BASE_URL=
-  log "starting Squawk on a port it picks itself (CEZ_DRY_RUN=1${SERVER_ENV:+ $SERVER_ENV})"
+  log "starting Squawk on a port it picks itself (HSQ_DRY_RUN=1${SERVER_ENV:+ $SERVER_ENV})"
   # --no-open: a test boot must never hijack the operator's browser.
   # Detach through Node on every host: the cached app survives the caller and is
   # outside the command group retained by a crashed build's lifetime lease.
@@ -746,10 +746,10 @@ write_descriptor() {
       testRunner: { name: "other", config: "packages/web/e2e/vitest.config.ts" },
       platform,
       startedAt: new Date().toISOString(),
-      notes: "Booted from the VITE_CEZ_E2E=1 build in .ai/qa/build/cezar (never packages/cezar/dist) after pnpm install --frozen-lockfile with CEZ_DRY_RUN=1, so workspace links/runtime dependencies are present, the agent CLIs are mocked, and no agent login/network is needed. Serves servedRoot, an isolated clone of this checkout. No backing services. Stop with .ai/scripts/test-env-down.sh. App log: .ai/qa/test-env-app.log.",
+      notes: "Booted from the VITE_HSQ_E2E=1 build in .ai/qa/build/cezar (never packages/cezar/dist) after pnpm install --frozen-lockfile with HSQ_DRY_RUN=1, so workspace links/runtime dependencies are present, the agent CLIs are mocked, and no agent login/network is needed. Serves servedRoot, an isolated clone of this checkout. No backing services. Stop with .ai/scripts/test-env-down.sh. App log: .ai/qa/test-env-app.log.",
     }, null, 2) + "\n");
   ' "$ENV_DESCRIPTOR" "$BASE_URL" "$PORT" "$APP_PID" "$APP_START" \
-    "${SERVER_ENV:+$SERVER_ENV }CEZ_DRY_RUN=1 CEZ_HOME=.ai/qa/cez-home HOME=.ai/qa/server-home USERPROFILE=.ai/qa/server-home node $E2E_BUILD_ROOT/dist/index.js --port 0 --no-open --repo $SERVED_ROOT" \
+    "${SERVER_ENV:+$SERVER_ENV }HSQ_DRY_RUN=1 HSQ_HOME=.ai/qa/cez-home HOME=.ai/qa/server-home USERPROFILE=.ai/qa/server-home node $E2E_BUILD_ROOT/dist/index.js --port 0 --no-open --repo $SERVED_ROOT" \
     "$BROWSER_INSTALLED" "$BROWSER_COMMAND" "$BROWSER_VERSION" "$BROWSER_NOTES" "$BROWSER_DESCRIPTOR" \
     "$(uname -s 2>/dev/null | grep -qi Linux && { grep -qiE 'microsoft|wsl' /proc/version 2>/dev/null && echo wsl2 || echo linux; } || echo darwin)" \
     "$BROWSER_LAUNCH_JSON" "$SERVED_ROOT" "$SERVER_ENV_KEY" "$WATCH_KEY" "$INPUTS_SHA" "$SERVED_DATA_DIR"

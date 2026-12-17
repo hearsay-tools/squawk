@@ -34,7 +34,7 @@ function expectNoSchemaKeyIn(instructions: string, env: NodeJS.ProcessEnv) {
 // instructions are the only text an agent sees before it spends a ToolSearch.
 describe('squawk-session MCP server instructions', () => {
   it('returns an introduction and one trigger line per listed tool on initialize', async () => {
-    const { client, close } = await connect({ CEZ_PREVIEW: '1' });
+    const { client, close } = await connect({ HSQ_PREVIEW: '1' });
     try {
       expect(client.getServerVersion()?.name).toBe('squawk-session');
       const instructions = client.getInstructions();
@@ -46,17 +46,17 @@ describe('squawk-session MCP server instructions', () => {
       for (const tool of tools) expect(lines.some(line => line.startsWith(`- ${tool.name}:`))).toBe(true);
       expect(lines.find(line => line.startsWith('- squawk_wait:'))).toMatch(/waiting on CI for a PR/);
       expect(lines.find(line => line.startsWith('- squawk_ask:'))).toMatch(/user decision or missing input; provide the full draft/);
-      expectNoSchemaKeyIn(instructions!, { CEZ_PREVIEW: '1' });
+      expectNoSchemaKeyIn(instructions!, { HSQ_PREVIEW: '1' });
     } finally { await close(); }
   });
 
   // #781, hearsay-tools/squawk#5312: the preview tools are listed unless the session's Preview is off.
   it.each([
-    [{}, true], [{ HSQ_PREVIEW: '1' }, true], [{ CEZ_PREVIEW: '1' }, true],
-    [{ HSQ_PREVIEW: '0' }, false], [{ CEZ_PREVIEW: '0' }, false], [{ HSQ_PREVIEW: '0', CEZ_PREVIEW: '1' }, false],
-    [{ HSQ_PREVIEW: '1', CEZ_PREVIEW: '0' }, true], [{ HSQ_PREVIEW: '' }, false], [{ HSQ_PREVIEW: ' 1' }, false], [{ CEZ_PREVIEW: 'true' }, false],
+    [{}, true], [{ HSQ_PREVIEW: '1' }, true], [{ HSQ_PREVIEW: '1' }, true],
+    [{ HSQ_PREVIEW: '0' }, false], [{ HSQ_PREVIEW: '0' }, false], [{ HSQ_PREVIEW: '0' }, false],
+    [{ HSQ_PREVIEW: '1' }, true], [{ HSQ_PREVIEW: '' }, false], [{ HSQ_PREVIEW: ' 1' }, false], [{ HSQ_PREVIEW: 'true' }, false],
   ] as const)('lists squawk_preview_serve with its trigger line for %j: %s', async (env, listed) => {
-    const session = await connect({ ...env, CEZ_AUTOMATIONS: '0' });
+    const session = await connect({ ...env, HSQ_AUTOMATIONS: '0' });
     try {
       const preview = listed ? ['squawk_preview_serve', 'squawk_preview_stop'] : [];
       expect((await session.client.listTools()).tools.map(tool => tool.name)).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', ...preview]);
@@ -70,9 +70,9 @@ describe('squawk-session MCP server instructions', () => {
   // hearsay-tools/squawk#5312: calls, not only lists. Off, the tools are unknown to the session; on,
   // the call goes to the session's controller (none here, so the typed unavailable answer).
   it.each([
-    [{ HSQ_PREVIEW: '0' }, undefined], [{ CEZ_PREVIEW: '' }, undefined], [{}, 'unavailable'], [{ CEZ_PREVIEW: '1' }, 'unavailable'],
+    [{ HSQ_PREVIEW: '0' }, undefined], [{ HSQ_PREVIEW: '' }, undefined], [{}, 'unavailable'], [{ HSQ_PREVIEW: '1' }, 'unavailable'],
   ] as const)('calls squawk_preview_serve and squawk_preview_stop for %j: %s', async (env, code) => {
-    const session = await connect({ ...env, CEZ_AUTOMATIONS: '0' });
+    const session = await connect({ ...env, HSQ_AUTOMATIONS: '0' });
     try {
       for (const [name, args] of [['squawk_preview_serve', { command: 'vite', port: 5173 }], ['squawk_preview_stop', { port: 5173 }]] as const) {
         const result = await session.client.callTool({ name, arguments: args });
@@ -90,7 +90,7 @@ describe('squawk-session MCP server instructions', () => {
     registerBuiltInTools();
     sealBuiltInTools();
     const fresh = await import('./mcp.ts');
-    const server = await fresh.createCiMcpServer({ CEZ_PREVIEW: '1' });
+    const server = await fresh.createCiMcpServer({ HSQ_PREVIEW: '1' });
     const client = new Client({ name: 'empty-registry', version: '1' });
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
@@ -122,14 +122,14 @@ describe('squawk-session MCP server instructions', () => {
   });
 
   it.each([undefined, '', '1', 'true', 'false'])('lists schedule tools by default: %j', async (value) => {
-    const on = await connect(value === undefined ? {} : { CEZ_AUTOMATIONS: value });
+    const on = await connect(value === undefined ? {} : { HSQ_AUTOMATIONS: value });
     try {
       expect((await on.client.listTools()).tools.map(tool => tool.name)).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_preview_serve', 'squawk_preview_stop', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
     } finally { await on.close(); }
   });
 
-  it('hides schedule tools only with CEZ_AUTOMATIONS=0', async () => {
-    const off = await connect({ CEZ_AUTOMATIONS: '0' });
+  it('hides schedule tools only with HSQ_AUTOMATIONS=0', async () => {
+    const off = await connect({ HSQ_AUTOMATIONS: '0' });
     try {
       expect((await off.client.listTools()).tools.map(tool => tool.name)).not.toContain('squawk_schedule_task');
       expect(off.client.getInstructions()).not.toContain('squawk_scheduled_tasks');
@@ -137,7 +137,7 @@ describe('squawk-session MCP server instructions', () => {
   });
 
   it('server instructions carry one trigger line per schedule tool', async () => {
-    const env = { CEZ_AUTOMATIONS: '1', CEZ_PREVIEW: '1' };
+    const env = { HSQ_AUTOMATIONS: '1', HSQ_PREVIEW: '1' };
     const { client, close } = await connect(env);
     try {
       const instructions = client.getInstructions()!;
@@ -148,14 +148,14 @@ describe('squawk-session MCP server instructions', () => {
   });
 
   it('tells the agent to pin the port and that Squawk starts the command', () => {
-    const preview = squawkTools({ CEZ_PREVIEW: '1' }).find(tool => tool.definition.name === 'squawk_preview_serve')!;
+    const preview = squawkTools({ HSQ_PREVIEW: '1' }).find(tool => tool.definition.name === 'squawk_preview_serve')!;
     expect(preview.definition.description).toContain('pin the port (`vite --strictPort`, `next dev -p`)');
     expect(preview.definition.description).toContain(`Squawk starts the command itself when the user opens the preview`);
   });
 
   it('lists session task_* tools with project omitted only when task credentials are present', async () => {
     const credEnv = {
-      CEZ_AUTOMATIONS: '0',
+      HSQ_AUTOMATIONS: '0',
       HSQ_DELEGATION_URL: 'http://127.0.0.1:43210/api/v1/delegation',
       HSQ_DELEGATION_TOKEN: 'a'.repeat(43),
     };
@@ -199,7 +199,7 @@ describe('squawk-session MCP server instructions', () => {
       }
     } finally { await on.close(); }
 
-    const off = await connect({ CEZ_AUTOMATIONS: '0' });
+    const off = await connect({ HSQ_AUTOMATIONS: '0' });
     try {
       const names = (await off.client.listTools()).tools.map(tool => tool.name);
       expect(names).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_preview_serve', 'squawk_preview_stop']);
@@ -207,7 +207,7 @@ describe('squawk-session MCP server instructions', () => {
   });
 
   it('returns Unknown tool with isError: true for every removed cezar_* tool name', async () => {
-    const { client, close } = await connect({ CEZ_PREVIEW: '1', CEZ_AUTOMATIONS: '1' });
+    const { client, close } = await connect({ HSQ_PREVIEW: '1', HSQ_AUTOMATIONS: '1' });
     try {
       for (const removed of [
         'cezar_wait', 'cezar_ask', 'cezar_cancel_wait', 'cezar_done',

@@ -20,7 +20,7 @@ import { createWorkspaceRunFeed } from './workspace-run-feed.ts';
 describe('workspace run feed beside a run manager (hearsay-tools/squawk#4030)', () => {
   it('sends a run that failed with an open wait with its waits cancelled, in both frames', async () => {
     const root = await mkdtemp(join(tmpdir(), 'cez-feed-manager-'));
-    const store = RunStore.open(join(root, '.ai/cezar'));
+    const store = RunStore.open(join(root, '.ai/squawk'));
     try {
       createFixtureManager(store, root, { home: testHome(), semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 } }) });
       const run = store.createRun({ title: 'waits', workflow: 'quick-task', task: 'wait', steps: [] });

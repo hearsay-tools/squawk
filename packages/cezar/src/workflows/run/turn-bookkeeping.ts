@@ -44,8 +44,8 @@ export class TurnBookkeeper {
     task: string,
     live?: { turnText?: string; diffStat?: string | undefined },
   ): Promise<void> {
-    // CEZ_AUTONAME=0 kills all LLM naming; dry-run skips it too unless
-    // CEZ_AUTONAME=1 forces the mock path — see autoNamingActive.
+    // HSQ_AUTONAME=0 kills all LLM naming; dry-run skips it too unless
+    // HSQ_AUTONAME=1 forces the mock path — see autoNamingActive.
     if (!autoNamingActive()) return;
     try {
       let skillDescription: string | undefined;
@@ -102,7 +102,7 @@ export class TurnBookkeeper {
       this.applyTurnMarkers(runId, run, turnText);
       // Titles are the namer's job (task auto-naming spec) — turn text is
       // deliberately NEVER a title source; see maybeRefreshTitle below. The
-      // one exception is an explicit CEZ:TITLE declaration (applied above).
+      // one exception is an explicit HSQ:TITLE declaration (applied above).
       if (run.worktreePath && existsSync(run.worktreePath)) {
         // `taskBranch` + `runStartedAt` are what keep this number *this task's* (open-mercato/cezar#751): a
         // review/QA run repoints the worktree onto the branch under review, and without the
@@ -124,8 +124,8 @@ export class TurnBookkeeper {
 
   /**
    * In-band declarations from the finished turn (spec
-   * 2026-07-18-task-ref-markers): the main thread's own `CEZ:PR=` /
-   * `CEZ:ISSUE=` / `CEZ:TITLE=` lines, parsed from the accumulated turn text
+   * 2026-07-18-task-ref-markers): the main thread's own `HSQ:PR=` /
+   * `HSQ:ISSUE=` / `HSQ:TITLE=` lines, parsed from the accumulated turn text
    * — never from tool output. Declared numbers overwrite the
    * regex/namer display tier (the store re-resolves the referenced-PR chip);
    * a declared title takes `titleOrigin: 'marker'`, which beats the namer but
@@ -154,8 +154,8 @@ export class TurnBookkeeper {
   /**
    * Live title refresh (task auto-naming spec, step 3): re-run the namer with
    * the turn's context. Skips: toggle off (`liveTitleUpdates` config over
-   * `CEZ_TITLE_UPDATES` env, default ON), user-owned title, marker-owned title
-   * (the agent declares via `CEZ:TITLE` — the token-saving fast path), dry-run
+   * `HSQ_TITLE_UPDATES` env, default ON), user-owned title, marker-owned title
+   * (the agent declares via `HSQ:TITLE` — the token-saving fast path), dry-run
    * mocks (canned answers add nothing), empty turn text, unchanged namer inputs.
    */
   async maybeRefreshTitle(runId: string, turnText: string): Promise<void> {

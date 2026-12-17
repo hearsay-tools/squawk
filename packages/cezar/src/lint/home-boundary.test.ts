@@ -68,48 +68,48 @@ describe('explicit Home boundaries', () => {
   });
 
   it.each([
-    'process.env.CEZ_HOME = dir',
-    "process.env['CEZ_HOME'] = dir",
-    "process['env'].CEZ_HOME ||= dir",
-    '(process.env.CEZ_HOME as string) = dir',
-    'delete process.env.CEZ_HOME',
-    'process.env.CEZ_HOME++',
-    "vi.stubEnv('CEZ_HOME', dir)",
-    "vi['stubEnv']('CEZ_HOME', dir)",
-    "vi.stubEnv?.('CEZ_HOME', dir)",
-    "vi?.stubEnv('CEZ_HOME', dir)",
-    "[process.env.CEZ_HOME] = [dir]",
-    "({ a: process.env.CEZ_HOME } = source)",
-    "({ a: [process.env.CEZ_HOME = dir] } = source)",
-    "[...process.env.CEZ_HOME] = dirs",
-    "({ ...process.env.CEZ_HOME } = source)",
-    "for (process.env.CEZ_HOME of dirs) {}",
-    "for (process.env.CEZ_HOME in dirs) {}",
-    "for ([process.env[\"CEZ_HOME\"]] of dirs) {}",
-    "delete process?.env?.[\"CEZ_HOME\"]",
-    "Object.assign(process.env, { CEZ_HOME })",
-    "Object.assign(process[\"env\"], {}, { [\"CEZ_HOME\"]: dir })",
-    "Reflect.set(process.env, \"CEZ_HOME\", dir)",
-    "Reflect.defineProperty(process.env, \"CEZ_HOME\", { value: dir })",
-    "Object.defineProperty(process.env, \"CEZ_HOME\", { value: dir })",
+    'process.env.HSQ_HOME = dir',
+    "process.env['HSQ_HOME'] = dir",
+    "process['env'].HSQ_HOME ||= dir",
+    '(process.env.HSQ_HOME as string) = dir',
+    'delete process.env.HSQ_HOME',
+    'process.env.HSQ_HOME++',
+    "vi.stubEnv('HSQ_HOME', dir)",
+    "vi['stubEnv']('HSQ_HOME', dir)",
+    "vi.stubEnv?.('HSQ_HOME', dir)",
+    "vi?.stubEnv('HSQ_HOME', dir)",
+    "[process.env.HSQ_HOME] = [dir]",
+    "({ a: process.env.HSQ_HOME } = source)",
+    "({ a: [process.env.HSQ_HOME = dir] } = source)",
+    "[...process.env.HSQ_HOME] = dirs",
+    "({ ...process.env.HSQ_HOME } = source)",
+    "for (process.env.HSQ_HOME of dirs) {}",
+    "for (process.env.HSQ_HOME in dirs) {}",
+    "for ([process.env[\"HSQ_HOME\"]] of dirs) {}",
+    "delete process?.env?.[\"HSQ_HOME\"]",
+    "Object.assign(process.env, { HSQ_HOME })",
+    "Object.assign(process[\"env\"], {}, { [\"HSQ_HOME\"]: dir })",
+    "Reflect.set(process.env, \"HSQ_HOME\", dir)",
+    "Reflect.defineProperty(process.env, \"HSQ_HOME\", { value: dir })",
+    "Object.defineProperty(process.env, \"HSQ_HOME\", { value: dir })",
   ])('rejects test home selection outside setup: %s', source => {
     expect(scanHomeBoundary(test, source, [])).toEqual([expect.objectContaining({ kind: 'test-selection' })]);
   });
 
   it.each([
-    '[value = process.env.CEZ_HOME] = []',
-    '({ [process.env.CEZ_HOME]: value } = source)',
-    'for (const value of process.env.CEZ_HOME) {}',
-    'Object.assign(other, { CEZ_HOME: dir })',
+    '[value = process.env.HSQ_HOME] = []',
+    '({ [process.env.HSQ_HOME]: value } = source)',
+    'for (const value of process.env.HSQ_HOME) {}',
+    'Object.assign(other, { HSQ_HOME: dir })',
     'Object.assign(process.env, { OTHER: dir })',
-    'Reflect.set(other, "CEZ_HOME", dir)',
+    'Reflect.set(other, "HSQ_HOME", dir)',
     'Reflect.set(process.env, "OTHER", dir)',
-    'Reflect.defineProperty(other, "CEZ_HOME", { value: dir })',
+    'Reflect.defineProperty(other, "HSQ_HOME", { value: dir })',
   ])('allows reads and writes outside the selected home: %s', source => {
     expect(scanHomeBoundary(test, source, [])).toEqual([]);
   });
 
-  it.each(['"CEZ_HOME"', '`CEZ_HOME`', '"CEZ_" + "HOME"'].flatMap(key => {
+  it.each(['"HSQ_HOME"', '`HSQ_HOME`', '"HSQ_" + "HOME"'].flatMap(key => {
     return [
       `vi.stubEnv(${key}, dir)`,
       `process.env[${key}] = dir`,
@@ -137,21 +137,21 @@ describe('explicit Home boundaries', () => {
   });
 
   it.each([
-    'vi[`stubEnv`]("CEZ_HOME", dir)',
-    'vi["stub" + "Env"]("CEZ_HOME", dir)',
-    'process[`env`].CEZ_HOME = dir',
-    'process["en" + "v"].CEZ_HOME = dir',
+    'vi[`stubEnv`]("HSQ_HOME", dir)',
+    'vi["stub" + "Env"]("HSQ_HOME", dir)',
+    'process[`env`].HSQ_HOME = dir',
+    'process["en" + "v"].HSQ_HOME = dir',
   ])('rejects static keys along the selection path: %s', source => {
     expect(scanHomeBoundary(test, source, [])).toEqual([expect.objectContaining({ kind: 'test-selection' })]);
   });
 
   it.each([
     'process.env[name] = dir',
-    'process.env[`CEZ_${suffix}`] = dir',
-    'process.env["CEZ_" + suffix] = dir',
+    'process.env[`HSQ_${suffix}`] = dir',
+    'process.env["HSQ_" + suffix] = dir',
     'Reflect.set(process.env, name, dir)',
     'Object.assign(process.env, { [name]: dir })',
-    'vi.stubEnv(CEZ_HOME, dir)',
+    'vi.stubEnv(HSQ_HOME, dir)',
   ])('leaves unresolved keys outside the static rule: %s', source => {
     expect(scanHomeBoundary(test, source, [])).toEqual([]);
   });
@@ -182,7 +182,7 @@ describe('explicit Home boundaries', () => {
   });
 
   it('allows test env reads, child env objects and shared setup', () => {
-    expect(scanHomeBoundary(test, 'const env = { CEZ_HOME: dir }; const old = process.env.CEZ_HOME', [])).toEqual([]);
+    expect(scanHomeBoundary(test, 'const env = { HSQ_HOME: dir }; const old = process.env.HSQ_HOME', [])).toEqual([]);
     expect(homeBoundary.applies('packages/cezar/vitest.setup.ts')).toBe(false);
     expect(homeBoundary.applies('packages/cezar/src/a.testkit.ts')).toBe(true);
     expect(homeBoundary.applies('packages/cezar/test/e2e/a.test.ts')).toBe(true);
@@ -190,7 +190,7 @@ describe('explicit Home boundaries', () => {
   });
 
   it('ignores text and comments and fails closed on a parse error', () => {
-    expect(homeSites('const text = "homedir() resolveHome() cezarHomeDir()"; // process.env.CEZ_HOME = dir')).toEqual([]);
+    expect(homeSites('const text = "homedir() resolveHome() cezarHomeDir()"; // process.env.HSQ_HOME = dir')).toEqual([]);
     expect(() => homeSites('let x = ;')).toThrow();
   });
 });
@@ -264,22 +264,22 @@ describe('product home sites keep their report spans', () => ruleCases(homeBound
 describe('test home selections keep their report spans', () => ruleCases(homeBoundary, {
   file: test,
   valid: [
-    "x; globalThis.process.env.CEZ_HOME = y;",
-    "function f() { vi.stubEnv(`CEZ_${'HOME'}`, d); }",
+    "x; globalThis.process.env.HSQ_HOME = y;",
+    "function f() { vi.stubEnv(`HSQ_${'HOME'}`, d); }",
     "x; cezarHomeDir(); homedir();",
   ],
   invalid: [
-    { code: "process.env.CEZ_HOME = x;", errors: [spanError("1:0-1:25", /^test-selection:/)] },
-    { code: "x; [process.env.CEZ_HOME] = y;", errors: [spanError("1:3-1:30", /^test-selection:/)] },
-    { code: "x; process.env.CEZ_HOME! = y;", errors: [spanError("1:3-1:29", /^test-selection:/)] },
-    { code: "x; vi?.stubEnv?.('CEZ_HOME', d);", errors: [spanError("1:3-1:32", /^test-selection:/)] },
-    { code: "x; (process.env as any).CEZ_HOME = y;", errors: [spanError("1:3-1:37", /^test-selection:/)] },
-    { code: "x; process.env[`CEZ_HOME`] ??= y;", errors: [spanError("1:3-1:33", /^test-selection:/)] },
-    { code: "x; Object.assign(process.env, { CEZ_HOME: y }, { ['CEZ_HOME']() {} });", errors: [spanError("1:3-1:70", /^test-selection:/)] },
-    { code: "x; Object.assign(process.env, { get CEZ_HOME() { return y } });", errors: [spanError("1:3-1:63", /^test-selection:/)] },
-    { code: "x; Reflect.set(process.env, 'CEZ_' + `HOME`, y);", errors: [spanError("1:3-1:48", /^test-selection:/)] },
-    { code: "x; for (const k of ks) process.env.CEZ_HOME = k;", errors: [spanError("1:23-1:48", /^test-selection:/)] },
-    { code: "x; ({ ...process.env.CEZ_HOME } = s);", errors: [spanError("1:4-1:35", /^test-selection:/)] },
+    { code: "process.env.HSQ_HOME = x;", errors: [spanError("1:0-1:25", /^test-selection:/)] },
+    { code: "x; [process.env.HSQ_HOME] = y;", errors: [spanError("1:3-1:30", /^test-selection:/)] },
+    { code: "x; process.env.HSQ_HOME! = y;", errors: [spanError("1:3-1:29", /^test-selection:/)] },
+    { code: "x; vi?.stubEnv?.('HSQ_HOME', d);", errors: [spanError("1:3-1:32", /^test-selection:/)] },
+    { code: "x; (process.env as any).HSQ_HOME = y;", errors: [spanError("1:3-1:37", /^test-selection:/)] },
+    { code: "x; process.env[`HSQ_HOME`] ??= y;", errors: [spanError("1:3-1:33", /^test-selection:/)] },
+    { code: "x; Object.assign(process.env, { HSQ_HOME: y }, { ['HSQ_HOME']() {} });", errors: [spanError("1:3-1:70", /^test-selection:/)] },
+    { code: "x; Object.assign(process.env, { get HSQ_HOME() { return y } });", errors: [spanError("1:3-1:63", /^test-selection:/)] },
+    { code: "x; Reflect.set(process.env, 'HSQ_' + `HOME`, y);", errors: [spanError("1:3-1:48", /^test-selection:/)] },
+    { code: "x; for (const k of ks) process.env.HSQ_HOME = k;", errors: [spanError("1:23-1:48", /^test-selection:/)] },
+    { code: "x; ({ ...process.env.HSQ_HOME } = s);", errors: [spanError("1:4-1:35", /^test-selection:/)] },
   ],
 }));
 

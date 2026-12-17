@@ -24,7 +24,7 @@ sealTestRunners(claudeRunner);
 const listBackups: typeof allBackups = (file, home) => allBackups(file, home).filter(entry => entry.path !== join(typeof home === 'string' ? home : home.root, 'config.json.bak'));
 
 let home: string;
-const originalHome = process.env.CEZ_HOME;
+const originalHome = process.env.HSQ_HOME;
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'cez-backups-'));
   useTestHome(home ? Home.sandbox(home) : undefined);

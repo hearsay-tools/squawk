@@ -17,7 +17,7 @@ import { productEnv } from '../core/product-env.ts';
  * - `archiveFields`: the fields an archive or restore sets (`stageArchive`, updates, bulk archive);
  * - `stepUpdate`: a step patch.
  *
- * Redaction: the store's `redact` owns the `CEZ_REDACT_SECRETS=0` opt-out, which skips host
+ * Redaction: the store's `redact` owns the `HSQ_REDACT_SECRETS=0` opt-out, which skips host
  * secrets only, so every redaction rule scrubs session secrets (hearsay-tools/cezarion#2325).
  */
 import { randomUUID } from 'node:crypto';

@@ -87,7 +87,6 @@ describe('hsq mcp CLI and cockpit origin discovery (hearsay-tools/squawk#4401)',
 
   it.each([
     { label: 'HSQ_TASK_ID', env: { HSQ_TASK_ID: 'task-123' } },
-    { label: 'CEZ_TASK_ID', env: { CEZ_TASK_ID: 'task-456' } },
   ])('refuses startup on stderr without touching stdout when $label is set', async ({ env }) => {
     const out: string[] = [];
     const err: string[] = [];

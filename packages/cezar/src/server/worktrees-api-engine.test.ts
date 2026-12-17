@@ -34,11 +34,11 @@ describe('the worktrees API on the real engine', { timeout: 30_000 }, () => {
   let store: RunStore;
   let app: Hono;
   let manager: RunManager;
-  const savedHome = process.env.CEZ_HOME;
+  const savedHome = process.env.HSQ_HOME;
 
   beforeEach(async () => {
     ({ repoRoot, cezHome } = await worktreesRepo());
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     // A real manager: the reclaim routes claim through it, the same claim Continue is refused by.
     manager = createFixtureManager(store, repoRoot);
     app = createApp({ home: testHome(), repoRoot, store, manager, version: '0.0.0-test' });
@@ -84,11 +84,11 @@ describe('the worktrees API on the real engine', { timeout: 30_000 }, () => {
       setRunStatus(store, rec.id, RUN_STATUS.done, { finishedAt: '2026-07-01T00:00:00Z', worktreePath: wt.path, branch: wt.branch, workspace: undefined });
       return rec.id;
     };
-    const savedDryRun = process.env.CEZ_DRY_RUN;
-    beforeEach(() => { process.env.CEZ_DRY_RUN = '1'; });
+    const savedDryRun = process.env.HSQ_DRY_RUN;
+    beforeEach(() => { process.env.HSQ_DRY_RUN = '1'; });
     afterEach(() => {
-      if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-      else process.env.CEZ_DRY_RUN = savedDryRun;
+      if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+      else process.env.HSQ_DRY_RUN = savedDryRun;
     });
 
     it('holds Continue off for the whole removal, and admits it again once the directory is gone', async () => {
@@ -141,13 +141,13 @@ describe('the worktrees API on the real engine', { timeout: 30_000 }, () => {
   it('a replacement manager refuses reuse and deletion under persisted autosave cleanup', async () => {
     const id = await seed(randomUUID(), 'done');
     const path = store.getRun(id)!.worktreePath!;
-    const evidence = join(repoRoot, '.ai/cezar/runs', `${id}.autosave-cleanup.json`);
+    const evidence = join(repoRoot, '.ai/squawk/runs', `${id}.autosave-cleanup.json`);
     writeFileSync(evidence, JSON.stringify({
       version: 1, cwd: path, controller: { pid: process.pid, startToken: processStartToken(process.pid) },
       processes: [], groups: [], uncertain: false, message: 'cleanup pending',
     }));
     manager.dispose(); store.close();
-    store = RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true });
+    store = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true });
     manager = createFixtureManager(store, repoRoot);
     app = createApp({ home: testHome(), repoRoot, store, manager, version: '0.0.0-test' });
     expect(manager.continueRun(id, { text: 'continue' }).ok).toBe(false);

@@ -47,7 +47,7 @@ interface ConfigAnswer {
 
 
 const gotoResources = () => {
-  browser.goto(`${baseUrl}/settings/worktrees`)
+  browser.goto(`${baseUrl}/p/default/settings/worktrees`)
   browser.waitForFunction(`document.querySelector('[data-slot="worktrees-section"]') !== null`)
 }
 

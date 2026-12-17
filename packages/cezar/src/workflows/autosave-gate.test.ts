@@ -22,7 +22,7 @@ const run = promisify(execFile);
 const GIT_ID = ['-c', 'user.name=test', '-c', 'user.email=test@local'];
 
 /**
- * The periodic autosave timer is opt-in via CEZ_AUTOSAVE=1 (#471). armAutosave is
+ * The periodic autosave timer is opt-in via HSQ_AUTOSAVE=1 (#471). armAutosave is
  * driven on its owner module with interval time controlled by the test. The turn-end/pre-PR flushes are a separate, ungated
  * call to autosaveCommit — proven env-independent below.
  */
@@ -34,7 +34,7 @@ describe('periodic autosave gate (#471)', () => {
   const work = new TrackedWork();
   const saves: Promise<void>[] = [];
   let runId: string;
-  const savedEnv = process.env.CEZ_AUTOSAVE;
+  const savedEnv = process.env.HSQ_AUTOSAVE;
 
   beforeAll(async () => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-autosave-gate-'));
@@ -44,8 +44,8 @@ describe('periodic autosave gate (#471)', () => {
     writeFileSync(join(repoRoot, 'a.txt'), 'base\n');
     await run('git', ['add', '-A'], { cwd: repoRoot });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
-    manager = new WorktreeAutosave({ createRunner: noRunners, home: testHome(), store, repoRoot, dataDir: join(repoRoot, '.ai/cezar'),
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
+    manager = new WorktreeAutosave({ createRunner: noRunners, home: testHome(), store, repoRoot, dataDir: join(repoRoot, '.ai/squawk'),
       work, semaphore: new WorkspaceSemaphore({ home: testHome() }), disposed: () => false,
     }, unused<ConstructorParameters<typeof WorktreeAutosave>[1]>('WorktreeAutosave.host', {
       saveWorktree: (id, state, reason) => manager.saveWorktree(id, state, reason),
@@ -65,16 +65,16 @@ describe('periodic autosave gate (#471)', () => {
 
   afterEach(() => {
     vi.useRealTimers();
-    if (savedEnv === undefined) delete process.env.CEZ_AUTOSAVE;
-    else process.env.CEZ_AUTOSAVE = savedEnv;
+    if (savedEnv === undefined) delete process.env.HSQ_AUTOSAVE;
+    else process.env.HSQ_AUTOSAVE = savedEnv;
   });
 
   it('is off by default, on only for the exact value "1"', () => {
     expect(periodicAutosaveEnabled({})).toBe(false);
-    expect(periodicAutosaveEnabled({ CEZ_AUTOSAVE: '0' })).toBe(false);
-    expect(periodicAutosaveEnabled({ CEZ_AUTOSAVE: 'true' })).toBe(false);
-    expect(periodicAutosaveEnabled({ CEZ_AUTOSAVE: '1' })).toBe(true);
-    delete process.env.CEZ_AUTOSAVE;
+    expect(periodicAutosaveEnabled({ HSQ_AUTOSAVE: '0' })).toBe(false);
+    expect(periodicAutosaveEnabled({ HSQ_AUTOSAVE: 'true' })).toBe(false);
+    expect(periodicAutosaveEnabled({ HSQ_AUTOSAVE: '1' })).toBe(true);
+    delete process.env.HSQ_AUTOSAVE;
     expect(periodicAutosaveEnabled()).toBe(false); // defaults to process.env
   });
 
@@ -83,7 +83,7 @@ describe('periodic autosave gate (#471)', () => {
   }
 
   it('does not save periodically when the env is off (default)', async () => {
-    delete process.env.CEZ_AUTOSAVE;
+    delete process.env.HSQ_AUTOSAVE;
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const before = await head();
     writeFileSync(join(worktreePath, 'gate.txt'), 'off');
@@ -94,8 +94,8 @@ describe('periodic autosave gate (#471)', () => {
     expect(await head()).toBe(before);
   });
 
-  it('saves once per interval with CEZ_AUTOSAVE=1, stops after clear, and never saves a repo-root run', async () => {
-    process.env.CEZ_AUTOSAVE = '1';
+  it('saves once per interval with HSQ_AUTOSAVE=1, stops after clear, and never saves a repo-root run', async () => {
+    process.env.HSQ_AUTOSAVE = '1';
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const state = createActiveRun({ cwd: worktreePath, pendingHumanAsk: false, autonomous: false });
     writeFileSync(join(worktreePath, 'gate.txt'), 'on');
@@ -132,7 +132,7 @@ describe('periodic autosave gate (#471)', () => {
   });
 
   it('records the reason, so the gated timer is distinguishable in the log', async () => {
-    delete process.env.CEZ_AUTOSAVE;
+    delete process.env.HSQ_AUTOSAVE;
     for (const reason of ['periodic', 'turn end', 'run finalize', 'pre-PR'] as const) {
       writeFileSync(join(worktreePath, 'work.txt'), `progress ${reason}\n`);
       expect(await autosaveCommit(worktreePath, reason)).toBe('committed');

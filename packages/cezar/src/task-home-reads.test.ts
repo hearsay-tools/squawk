@@ -63,9 +63,9 @@ it.each([
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const runId = randomUUID();
-    const env = { CEZ_HOME: reads.home, CEZ_PROJECT_ID: projectContext === 'absent' ? undefined : 'project', CEZ_TASK_ID: runId,
-      CEZ_URL: 'http://127.0.0.1:4321', CEZ_ARTIFACTS_DIR: artifactDirectory(root, runId), CEZ_COCKPIT_URL: 'http://127.0.0.1:4321',
-      CEZ_DELEGATION_URL: 'http://127.0.0.1:4321/api/v1/delegation', CEZ_DELEGATION_TOKEN: 'a'.repeat(43) };
+    const env = { HSQ_HOME: reads.home, HSQ_PROJECT_ID: projectContext === 'absent' ? undefined : 'project', HSQ_TASK_ID: runId,
+      HSQ_URL: 'http://127.0.0.1:4321', HSQ_ARTIFACTS_DIR: artifactDirectory(root, runId), HSQ_COCKPIT_URL: 'http://127.0.0.1:4321',
+      HSQ_DELEGATION_URL: 'http://127.0.0.1:4321/api/v1/delegation', HSQ_DELEGATION_TOKEN: 'a'.repeat(43) };
     const result = await runSubcommand([command!, action!, ...(command === 'artifact' ? [source] : [])], env);
     expect(result).toBe(command === 'artifact' ? 0 : ['message', 'worker'].includes(command!) ? 1 : 2);
     if (command !== 'artifact') expect(fetch).toHaveBeenCalled();

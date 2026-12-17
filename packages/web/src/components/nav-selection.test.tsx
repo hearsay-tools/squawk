@@ -69,7 +69,7 @@ describe('sidebar nav selection (#619)', () => {
     expect(nav().querySelector('[data-slot="view-tabs-overflow-active"]')).toBeNull()
   })
 
-  it.each(['/new', '/p/acme/new'])('selects New task on %s with the current mark edge (hearsay-tools/squawk#4884)', (entry) => {
+  it.each(['/p/default/new', '/p/acme/new'])('selects New task on %s with the current mark edge (hearsay-tools/squawk#4884)', (entry) => {
     renderShell(entry)
     const item = sidebar().querySelector('[data-sidebar-item="new-task"]')!
     expect(item.getAttribute('aria-current')).toBe('page')

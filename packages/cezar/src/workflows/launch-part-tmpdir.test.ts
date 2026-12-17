@@ -48,7 +48,7 @@ beforeEach(async () => {
   writeFileSync(join(repoRoot, 'a.txt'), 'a\n');
   await git('git', ['add', '-A'], { cwd: repoRoot });
   await git('git', ['-c', 'user.name=test', '-c', 'user.email=test@local', 'commit', '-qm', 'init'], { cwd: repoRoot });
-  store = RunStore.open(join(repoRoot, '.ai/cezar'));
+  store = RunStore.open(join(repoRoot, '.ai/squawk'));
 });
 
 afterEach(async () => {

@@ -98,7 +98,7 @@ function macInstall({ cockpitRecorded = true, ngrokRecorded = true } = {}) {
   mkdirSync(dir, { recursive: true });
   const launchd = new FakeLaunchd();
   const plist = (label: string) => join(dir, `${label}.plist`);
-  writeFileSync(plist(OLD[0]!), legacyLabel(squawkLaunchdPlist('/repo', 4321, ['/n/npx', '--yes', 'cezarion'])), { mode: 0o600 });
+  writeFileSync(plist(OLD[0]!), legacyLabel(squawkLaunchdPlist('/repo', 4321, ['/n/npx', '--yes', cockpitRecorded ? 'cezarion' : '@hearsay-tools/squawk'])), { mode: 0o600 });
   writeFileSync(plist(OLD[1]!), legacyLabel(launchdPlist(4321, 'ops:secret', 'cockpit.ngrok.app', '/opt/homebrew/bin/ngrok')), { mode: 0o600 });
   for (const label of OLD) launchd.loaded.add(label);
   const agent = (label: string) => ({ kind: 'owned' as const, type: 'launchd', name: label, path: plist(label) });
@@ -202,13 +202,17 @@ describe('hsq server-migrate on macOS (launchd)', () => {
     const f = macInstall();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const homes: Array<[string, string]> = [];
-    f.launchd.onBootstrap = label => homes.push([label, prepareMigrationHome(f.target, f.env, { legacy: f.legacy }).kind]);
+    f.launchd.onBootstrap = label => {
+      const boot = () => prepareMigrationHome(f.target, f.env, { legacy: f.legacy });
+      if (OLD.includes(label)) expect(boot).toThrow('hsq server-migrate');
+      homes.push([label, OLD.includes(label) ? 'refused' : boot().kind]);
+    };
     fail(f);
     await expect(serverMigrate(f)).resolves.toMatchObject({ status: 'rolled-back' });
     expectOldAgents(f, { staged });
-    // A restored old job starts only after the home rolls back, so it reads the legacy home, never the staged one.
+    // A restored old job starts only after the home rolls back, so a new CLI must not serve the staged target.
     expect(homes.filter(([label]) => label === OLD[0])).not.toEqual([]);
-    expect(homes.filter(([label]) => OLD.includes(label))).toEqual(homes.filter(([label]) => OLD.includes(label)).map(([label]) => [label, 'legacy']));
+    expect(homes.filter(([label]) => OLD.includes(label))).toEqual(homes.filter(([label]) => OLD.includes(label)).map(([label]) => [label, 'refused']));
     expect(homes.filter(([label]) => NEW.includes(label))).toEqual(homes.filter(([label]) => NEW.includes(label)).map(([label]) => [label, 'staged']));
     for (const set of [f.launchd.failBootout, f.launchd.failBootstrap, f.launchd.loadThenFail, f.launchd.unhealthy]) set.clear();
     f.launchd.hang = false;
@@ -259,12 +263,10 @@ describe('a legacy home that records an installed macOS server', () => {
     expect(supportsServerMigration(getStrategy('macosx-ngrok'))).toBe(true);
   });
 
-  it('boot keeps the legacy home and prints the server-migrate notice', () => {
+  it('boot refuses legacy macOS servers', () => {
     const f = macInstall();
     const before = snapshot(f.target.root);
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(prepareMigrationHome(f.target, f.env, { legacy: f.legacy })).toEqual({ kind: 'legacy', home: f.legacy });
-    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Run hsq server-migrate.'));
+    expect(() => prepareMigrationHome(f.target, f.env, { legacy: f.legacy })).toThrow('@hearsay-tools/squawk@0.19.0 hsq server-migrate');
     expect(snapshot(f.target.root)).toEqual(before);
     expect(readInstallMarker(f.target.config)?.state).toBeUndefined();
     expect(existsSync(join(f.legacy.root, 'MOVED.json'))).toBe(false);

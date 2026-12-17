@@ -204,12 +204,12 @@ function quantile(values: readonly number[], q: number): number {
 
 async function runChild(options: ChildOptions, resultPath: string): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), 'cez-bench-'));
-  process.env.HSQ_HOME = process.env.CEZ_HOME = join(root, 'home');
+  process.env.HSQ_HOME = join(root, 'home');
   const { resolveHome } = await import('../src/home/resolve.ts');
   const home = resolveHome({ purpose: 'cli' });
   const { Home } = await import('../src/home/home.ts');
   Home.sandbox(home.rootOverride ?? home.root, { layout: home.layout });
-  process.env.HSQ_DRY_RUN = process.env.CEZ_DRY_RUN = '1';
+  process.env.HSQ_DRY_RUN = '1';
   try {
     const { RunStore } = await import('../src/runs/store.ts');
     const { seedRuns } = await import('../src/runs/run-store.testkit.ts');
@@ -227,10 +227,10 @@ async function runChild(options: ChildOptions, resultPath: string): Promise<void
     const gc = (globalThis as { gc?: () => void }).gc ?? (() => {});
 
     const records = generateRunFixture({ runs: options.size, profile: options.profile, seed: options.seed });
-    const bootDir = join(root, 'boot/.ai/cezar');
+    const bootDir = join(root, 'boot/.ai/squawk');
     const coldRoot = join(root, 'cold');
     const fixtureBytes = seedRunStore(bootDir, records);
-    seedRunStore(join(coldRoot, '.ai/cezar'), records);
+    seedRunStore(join(coldRoot, '.ai/squawk'), records);
     await registerProject(coldRoot, undefined, home);
     const has = (metric: Metric) => options.metrics.includes(metric);
     // Each open stands for a freshly started process, so the store opened before it is closed
@@ -313,7 +313,7 @@ async function runChild(options: ChildOptions, resultPath: string): Promise<void
     }
     if (has('coldRead')) {
       // The limit `/workspace/runs-index` reads with.
-      sync['cold read'] = await sampleSync(options, () => { readRunIndexFromDisk(join(coldRoot, '.ai/cezar'), { archivedWindow: 200 }); });
+      sync['cold read'] = await sampleSync(options, () => { readRunIndexFromDisk(join(coldRoot, '.ai/squawk'), { archivedWindow: 200 }); });
       gc();
     }
     if (has('save')) {

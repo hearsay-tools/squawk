@@ -70,7 +70,7 @@ test('editedText adds and replaces the scenario counts, with no whitespace error
   assert.match(testText(scenario), /describe\('base branch has moved'/);
 });
 
-test('a finished turn reads, writes a red test, edits, goes green and ends with CEZ:DONE', async (t) => {
+test('a finished turn reads, writes a red test, edits, goes green and ends with HSQ:DONE', async (t) => {
   const task = 'Warn when the base branch has moved under a worktree';
   const scenario = pickScenario(task);
   const { cwd, events } = await play(t, task);
@@ -83,19 +83,19 @@ test('a finished turn reads, writes a red test, edits, goes green and ends with 
   assert.equal(result.subtype, 'success');
   assert.equal(result.total_cost_usd, scenario.cost);
   assert.equal(result.usage.input_tokens + result.usage.output_tokens, scenario.tokens);
-  assert.match(events.at(-2).message.content[0].text, /CEZ:DONE$/);
+  assert.match(events.at(-2).message.content[0].text, /HSQ:DONE$/);
   assert.equal(readFileSync(join(cwd, scenario.test), 'utf8'), testText(scenario));
   assert.equal(readFileSync(join(cwd, scenario.file), 'utf8').split('\n').length - 1, scenario.add);
 });
 
-test('a failing turn ends with an error result, and an asking turn with a valid CEZ:ASK', async (t) => {
+test('a failing turn ends with an error result, and an asking turn with a valid HSQ:ASK', async (t) => {
   const failed = (await play(t, 'Fix the heartbeat flake in the workflow runner')).events.at(-1);
   assert.equal(failed.subtype, 'error_during_execution');
   assert.equal(failed.is_error, true);
   const asked = (await play(t, 'Upgrade to Node 26 and refresh the engines field')).events;
   assert.equal(asked.at(-1).subtype, 'success');
   const text = asked.at(-2).message.content[0].text;
-  const ask = JSON.parse(text.slice(text.indexOf('CEZ:ASK ') + 'CEZ:ASK '.length));
+  const ask = JSON.parse(text.slice(text.indexOf('HSQ:ASK ') + 'HSQ:ASK '.length));
   assert.equal(ask.questions[0].options.length, 2);
 });
 
@@ -190,7 +190,7 @@ test('createDemoRepos builds both projects on main, without the excluded paths',
   for (const path of Object.keys(STOREFRONT_FILES)) assert.ok(existsSync(join(repos.storefront, path)), path);
   assert.equal(git(repos.cezarion, 'remote', 'get-url', 'origin'), `https://github.com/${GITHUB_REPO}.git`);
   assert.equal(git(repos.storefront, 'remote'), '');
-  assert.match(readFileSync(join(repos.cezarion, '.ai/cezar/skills/security-review.md'), 'utf8'), /^---\nname: security-review\ndescription: /);
+  assert.match(readFileSync(join(repos.cezarion, '.ai/squawk/skills/security-review.md'), 'utf8'), /^---\nname: security-review\ndescription: /);
   assert.ok(Object.keys(DEMO_WORKFLOWS).every((name) => !DEMO_WORKFLOWS[name].includes('skill:') || name === 'implement-and-review.yaml'));
   assert.ok(DEMO_SKILLS['security-review'] && DEMO_SKILLS.changelog, 'the builder workflow names skills that exist');
 });
@@ -225,18 +225,18 @@ test('findAgentBrowser prefers PATH, then the cached release', (t) => {
   assert.equal(findAgentBrowser({ HOME: join(root, 'nohome') }), null);
 });
 
-test('serverEnv drops the caller CEZ_* and GIT_* settings and pins HOME, Git and extras', () => {
-  const env = serverEnv({ PATH: '/bin', HOME: '/home/me', CEZ_DRY_RUN: '1', cez_automations: '1', GIT_DIR: '/x', GH_TOKEN: 't' }, { home: '/w/home', gitConfig: '/w/gitconfig', extra: { CEZ_HOME: '/w/cez' } });
+test('serverEnv drops the caller HSQ_*, CEZ_* and GIT_* settings and pins HOME, Git and extras', () => {
+  const env = serverEnv({ PATH: '/bin', HOME: '/home/me', CEZ_DRY_RUN: '1', HSQ_DRY_RUN: '1', hsq_automations: '1', cez_automations: '1', GIT_DIR: '/x', GH_TOKEN: 't' }, { home: '/w/home', gitConfig: '/w/gitconfig', extra: { HSQ_HOME: '/w/cez' } });
   assert.equal(env.PATH, '/bin');
   assert.equal(env.GH_TOKEN, 't');
   assert.equal(env.HOME, '/w/home');
   assert.equal(env.USERPROFILE, '/w/home');
   assert.equal(env.GIT_CONFIG_GLOBAL, '/w/gitconfig');
   assert.equal(env.GIT_CONFIG_NOSYSTEM, '1');
-  assert.equal(env.CEZ_HOME, '/w/cez');
+  assert.equal(env.CEZ_HOME, undefined);
   assert.equal(env.HSQ_HOME, '/w/cez');
   assert.equal(env.HSQ_PROJECT_WARMUP, '0');
-  assert.equal(env.CEZ_PROJECT_WARMUP, '0');
+  assert.equal(env.CEZ_PROJECT_WARMUP, undefined);
   for (const key of ['CEZ_DRY_RUN', 'HSQ_DRY_RUN', 'hsq_automations', 'cez_automations', 'GIT_DIR']) assert.equal(env[key], undefined, key);
   assert.equal(ghConfigDir({ GH_CONFIG_DIR: '/gh' }), '/gh');
   assert.equal(ghConfigDir({ XDG_CONFIG_HOME: '/xdg' }), '/xdg/gh');
@@ -286,7 +286,7 @@ test('Cockpit.start stops the server it spawned when the start fails', async (t)
   t.after(() => {
     if (pid && alive(pid)) process.kill(-pid, 'SIGKILL');
   });
-  await assert.rejects(Cockpit.start({ repo: dir, env: { ...process.env, CEZ_HOME: join(dir, 'home'), PID_FILE: pidFile }, logFile: join(dir, 'cockpit.log'), cli }), /GET \/projects answered 500: boom/);
+  await assert.rejects(Cockpit.start({ repo: dir, env: { ...process.env, HSQ_HOME: join(dir, 'home'), PID_FILE: pidFile }, logFile: join(dir, 'cockpit.log'), cli }), /GET \/projects answered 500: boom/);
   assert.equal(JSON.parse(readFileSync(join(dir, 'home/install.json'), 'utf8')).kind, 'test');
   pid = Number(readFileSync(pidFile, 'utf8'));
   assert.equal(alive(pid), false);

@@ -35,7 +35,7 @@ let closeSession: (() => void) | undefined;
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'cez-receipt-process-record-'));
-  store = RunStore.open(join(root, '.ai/cezar'));
+  store = RunStore.open(join(root, '.ai/squawk'));
 });
 afterEach(() => {
   closeSession?.();
@@ -61,7 +61,7 @@ function controlledRunner(beforeReturn: (opts: SessionOptions) => void = () => u
 it('the receipt setup contract propagates recordProcess failure before marking prepared or reading the result', () => {
   const runner = controlledRunner();
   Object.defineProperty(runner.session, 'pid', { value: ABSENT_PROCESS_PID });
-  const context: RunModuleContext = { createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/cezar'),
+  const context: RunModuleContext = { createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/squawk'),
     semaphore: new WorkspaceSemaphore({ home: testHome() }), work: new TrackedWork(), disposed: () => false };
   const state = createActiveRun({ cwd: root, autonomous: false, pendingHumanAsk: false });
   const calls: string[] = [];

@@ -81,7 +81,7 @@ async function leftovers(cwd: string): Promise<{ group: number; session: number 
 async function withChild(backend: string, check: (session: AgentSession, child: ChildProcess, events: AgentEvent[], settled: Promise<unknown>, cwd: string) => Promise<void>, scenario: 'no-progress' | 'no-progress-leftover' | 'no-progress-ignore-term' = 'no-progress', eofTermGraceMs = 100) {
   const adapter = HARNESS_ADAPTERS[backend]!;
   const cwd = mkdtempSync(join(tmpdir(), `cez-shutdown-${backend}-`));
-  vi.stubEnv('CEZ_DRY_RUN', '');
+  vi.stubEnv('HSQ_DRY_RUN', '');
   vi.stubEnv(adapter.binEnv, adapter.mockBin);
   const events: AgentEvent[] = [];
   let openingTurnStarted = false;

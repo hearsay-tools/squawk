@@ -54,22 +54,11 @@ sealTestRunners();
  */
 
 describe('backend-detect handles an absent pi CLI', () => {
-  const saved = { bin: process.env.CEZ_PI_BIN, dry: process.env.CEZ_DRY_RUN };
-
   beforeEach(() => {
-    delete process.env.CEZ_DRY_RUN; // real probe, not the mock short-circuit
-    process.env.CEZ_PI_BIN = join(tmpdir(), 'cez-pi-does-not-exist-xyz');
-    // `productEnv` reads the HSQ_* names first; clear them so the CEZ_* settings above decide.
-    vi.stubEnv('HSQ_DRY_RUN', undefined);
-    vi.stubEnv('HSQ_PI_BIN', undefined);
+    vi.stubEnv('HSQ_DRY_RUN', undefined); // real probe, not the mock short-circuit
+    vi.stubEnv('HSQ_PI_BIN', join(tmpdir(), 'hsq-pi-does-not-exist-xyz'));
   });
-  afterEach(() => {
-    vi.unstubAllEnvs();
-    if (saved.bin === undefined) delete process.env.CEZ_PI_BIN;
-    else process.env.CEZ_PI_BIN = saved.bin;
-    if (saved.dry === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = saved.dry;
-  });
+  afterEach(() => vi.unstubAllEnvs());
 
   it('reports pi as unavailable with a hint, and never rejects (no boot failure)', async () => {
     const checks = await detectEnvironment();
@@ -81,16 +70,16 @@ describe('backend-detect handles an absent pi CLI', () => {
 });
 
 describe('a dry-run pi session emits normalized AgentEvents', () => {
-  const saved = process.env.CEZ_DRY_RUN;
+  const saved = process.env.HSQ_DRY_RUN;
   let cwd: string;
 
   beforeEach(() => {
-    process.env.CEZ_DRY_RUN = '1'; // swap in the shared mock CLI
+    process.env.HSQ_DRY_RUN = '1'; // swap in the shared mock CLI
     cwd = mkdtempSync(join(tmpdir(), 'cez-pi-run-'));
   });
   afterEach(() => {
-    if (saved === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = saved;
+    if (saved === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = saved;
     rmSync(cwd, { recursive: true, force: true });
   });
 
@@ -130,10 +119,10 @@ describe('a dry-run pi session emits normalized AgentEvents', () => {
         },
       ],
     });
-    const fullText = `Pick one.\n\nCEZ:ASK ${askJson}`;
-    // Split so CEZ:ASK and the JSON body land in separate deltas — the exact
+    const fullText = `Pick one.\n\nHSQ:ASK ${askJson}`;
+    // Split so HSQ:ASK and the JSON body land in separate deltas — the exact
     // boundary that used to break marker assembly when joined with `\n`.
-    const deltas = ['Pick one.\n\n', 'CEZ:ASK', ' ', askJson];
+    const deltas = ['Pick one.\n\n', 'HSQ:ASK', ' ', askJson];
     const mockPath = join(cwd, 'mock-pi-token-split.mjs');
     writeFileSync(
       mockPath,
@@ -181,7 +170,7 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
     // Same assembly path RunManager uses at turn-end — the marker line must survive.
     let turnText = '';
     for (const event of textEvents) turnText = appendTurnText(turnText, event.text);
-    expect(turnText.split('\n').at(-1)).toBe(`CEZ:ASK ${askJson}`);
+    expect(turnText.split('\n').at(-1)).toBe(`HSQ:ASK ${askJson}`);
   });
 
   it('emits a second assistant text block after a tool when both use contentIndex 0', async () => {
@@ -601,16 +590,16 @@ async function runPiMock(
 }
 
 describe('pi provider failures on assistant message_end (#54)', () => {
-  const saved = process.env.CEZ_DRY_RUN;
+  const saved = process.env.HSQ_DRY_RUN;
   let cwd: string;
 
   beforeEach(() => {
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
     cwd = mkdtempSync(join(tmpdir(), 'cez-pi-err-'));
   });
   afterEach(() => {
-    if (saved === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = saved;
+    if (saved === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = saved;
     rmSync(cwd, { recursive: true, force: true });
   });
 
@@ -1135,14 +1124,14 @@ describe('pi tool selection (hearsay-tools/cezarion#1305)', () => {
   it('admits schedule tools in a narrowed list by default', () => {
     const on = buildPiArgs({ ...base, toolGrant: { kind: 'explicit', tools: ['Read'] }, squawkTools: ci, env: {} });
     expect(on[on.indexOf('--tools') + 1]!.split(',')).toEqual(expect.arrayContaining(['squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']));
-    const off = buildPiArgs({ ...base, toolGrant: { kind: 'explicit', tools: ['Read'] }, squawkTools: ci, env: { CEZ_AUTOMATIONS: '0' } });
+    const off = buildPiArgs({ ...base, toolGrant: { kind: 'explicit', tools: ['Read'] }, squawkTools: ci, env: { HSQ_AUTOMATIONS: '0' } });
     expect(off[off.indexOf('--tools') + 1]!.split(',')).not.toContain('squawk_schedule_task');
   });
 
   // hearsay-tools/squawk#4808: Pi tool lists match squawkToolNames(spec.env) with and without task credentials.
   it('admits session task_* tools in --tools only when task credentials are present', () => {
     const credEnv: Record<string, string> = {
-      CEZ_AUTOMATIONS: '0',
+      HSQ_AUTOMATIONS: '0',
       HSQ_DELEGATION_URL: 'http://127.0.0.1:43210/api/v1/delegation',
       HSQ_DELEGATION_TOKEN: 'a'.repeat(43),
     };
@@ -1152,8 +1141,8 @@ describe('pi tool selection (hearsay-tools/cezarion#1305)', () => {
       'task_wait', 'task_status', 'task_log', 'task_diff', 'task_result',
       'task_send', 'task_stop', 'task_remove', 'task_list', 'task_start',
     ]));
-    const withoutCreds = buildPiArgs({ ...base, toolGrant: { kind: 'explicit', tools: ['Read'] }, squawkTools: ci, env: { CEZ_AUTOMATIONS: '0' } });
-    expect(withoutCreds[withoutCreds.indexOf('--tools') + 1]!.split(',')).toEqual(['read', ...squawkToolNames({ CEZ_AUTOMATIONS: '0' })]);
+    const withoutCreds = buildPiArgs({ ...base, toolGrant: { kind: 'explicit', tools: ['Read'] }, squawkTools: ci, env: { HSQ_AUTOMATIONS: '0' } });
+    expect(withoutCreds[withoutCreds.indexOf('--tools') + 1]!.split(',')).toEqual(['read', ...squawkToolNames({ HSQ_AUTOMATIONS: '0' })]);
     expect(withoutCreds[withoutCreds.indexOf('--tools') + 1]!.split(',')).not.toContain('task_wait');
   });
 

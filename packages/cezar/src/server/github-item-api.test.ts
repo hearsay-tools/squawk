@@ -39,27 +39,27 @@ describe('the github item API', () => {
   let repoRoot: string;
   let store: RunStore;
   let app: Hono;
-  const previousDryRun = process.env.CEZ_DRY_RUN;
+  const previousDryRun = process.env.HSQ_DRY_RUN;
 
   beforeAll(() => {
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
   });
   afterAll(() => {
-    if (previousDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = previousDryRun;
+    if (previousDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = previousDryRun;
   });
 
   beforeEach(() => {
     spies.fetch.mockReset().mockImplementation((root, kind, number, refresh) => createGithubDriver(root, null).item(kind, number, { refresh }));
     spies.merge.mockClear();
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-ghitem-'));
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
     execFileSync('git', ['init', '-b', 'main'], { cwd: repoRoot });
     execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repoRoot });
     execFileSync('git', ['config', 'user.name', 'Test'], { cwd: repoRoot });
     execFileSync('git', ['commit', '--allow-empty', '-m', 'init'], { cwd: repoRoot });
     execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/acme/demo.git'], { cwd: repoRoot });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     app = createApp({ home: testHome(), repoRoot, store, manager: {} as RunManager, version: '0.0.0-test', projectForge });
   });
   afterEach(() => {

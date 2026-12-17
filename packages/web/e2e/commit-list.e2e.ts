@@ -93,7 +93,7 @@ function buildWorktree(dir: string): void {
  *  exist. Asserting in the tick the container appears reads a window virtua hasn't filled yet,
  *  which looks exactly like "zero rows mounted" and is purely a settling artifact. */
 function openCommits() {
-  browser.goto(`${baseUrl}/tasks/${RUN_ID}/commits`)
+  browser.goto(`${baseUrl}/p/default/tasks/${RUN_ID}/commits`)
   browser.waitForFunction(`document.querySelector('[data-slot="task-commits"]') !== null`)
   browser.waitForFunction(`document.querySelectorAll('[data-slot="commit-row"]').length > 0`)
 }
@@ -263,7 +263,7 @@ describe('the task Commits tab in the side pane', () => {
   it('virtualizes on the pane, which scrolls while the main does not, and a row click opens its commit in place', () => {
     browser.evaluate(`localStorage.setItem('cez-side-pane', 'on')`)
     try {
-      browser.goto(`${baseUrl}/tasks/${RUN_ID}/commits`)
+      browser.goto(`${baseUrl}/p/default/tasks/${RUN_ID}/commits`)
       browser.waitForFunction(`(${PANE})?.querySelectorAll('[data-slot="commit-row"]').length > 0`)
       expect(browser.evaluate(`(${PANE}).querySelector('[data-slot="task-commits"]').dataset.virtualized`)).toBe('true')
       expect(browser.evaluate(`(${PANE}).hasAttribute('data-scroll-root')`)).toBe(true)
@@ -307,7 +307,7 @@ describe('the task Commits tab in the side pane', () => {
     expect(oldestSha).toMatch(/^[0-9a-f]{40}$/)
     browser.evaluate(`localStorage.setItem('cez-side-pane', 'on')`)
     try {
-      browser.goto(`${baseUrl}/tasks/${RUN_ID}/commits/${oldestSha}`)
+      browser.goto(`${baseUrl}/p/default/tasks/${RUN_ID}/commits/${oldestSha}`)
       browser.waitForFunction(`(${PANE})?.querySelector('[data-slot="task-commit-preview"][data-sha="${oldestSha}"]') != null && (${PANE}).querySelectorAll('[data-slot="commit-row"]').length > 0`)
       const arrived = browser.waitForStable<{ inView: boolean; main: number }>(`(() => {
         const pane = ${PANE}, box = pane.getBoundingClientRect()

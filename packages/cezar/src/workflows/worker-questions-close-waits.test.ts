@@ -65,7 +65,7 @@ describe("a worker question's close settles the wait shown for it", { timeout: 4
     const f = await askedPair(); f.close();
     const askSeq = askSeqOf(f.w.id);
     const events = eventCheckpoint();
-    const disk = readPersistedRuns(join(root, '.ai/cezar')) as Array<{ id: string; status: string }>;
+    const disk = readPersistedRuns(join(root, '.ai/squawk')) as Array<{ id: string; status: string }>;
     for (const run of disk) if (run.id === f.p.id) run.status = RUN_STATUS.failed;
     await restart(false, disk, events);
     await until(() => closedAs(f.w.id).length === 1 && store.getRun(f.w.id)?.status === RUN_STATUS.done);

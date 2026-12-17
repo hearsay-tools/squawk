@@ -78,7 +78,7 @@ describe('a run stopped by a usage limit resumes itself', () => {
   /** The resumed turn, which no longer repeats the task (hearsay-tools/squawk#3882), answers
    *  Squawk's no-wait nudge with squawk_done. */
   function resumedTurnFinishes(): void {
-    vi.stubEnv('CEZ_MOCK_NUDGE_REPLY', 'done');
+    vi.stubEnv('HSQ_MOCK_NUDGE_REPLY', 'done');
   }
 
   /** Every turn whose prompt names the usage limit meets it: the first turn's task and the
@@ -88,7 +88,7 @@ describe('a run stopped by a usage limit resumes itself', () => {
     const dir = join(repoRoot, '..', `${basename(repoRoot)}-control`);
     mkdirSync(dir, { recursive: true });
     controlDirs.push(dir);
-    vi.stubEnv('CEZ_MOCK_FAILURE_CONTROL', createFailureControl(dir, { mode: 'persistent', opening: 'usage limit', failure: 'usage-limit' }).path);
+    vi.stubEnv('HSQ_MOCK_FAILURE_CONTROL', createFailureControl(dir, { mode: 'persistent', opening: 'usage limit', failure: 'usage-limit' }).path);
   }
 
   // hearsay-tools/cezarion#974: full Node 24.15 setup exceeded the default 10s
@@ -98,11 +98,11 @@ describe('a run stopped by a usage limit resumes itself', () => {
   const setupGit = (args: string[]) => run('git', args, { cwd: repoRoot, timeout: setupGitTimeoutMs });
 
   beforeEach(async () => {
-    savedEnv.CEZ_DRY_RUN = process.env.CEZ_DRY_RUN;
-    savedEnv.CEZ_MOCK_LIMIT_RESET_SECONDS = process.env.CEZ_MOCK_LIMIT_RESET_SECONDS;
-    process.env.CEZ_DRY_RUN = '1';
+    savedEnv.HSQ_DRY_RUN = process.env.HSQ_DRY_RUN;
+    savedEnv.HSQ_MOCK_LIMIT_RESET_SECONDS = process.env.HSQ_MOCK_LIMIT_RESET_SECONDS;
+    process.env.HSQ_DRY_RUN = '1';
     // Far enough out that the schedule is unambiguous and the timer never fires mid-test.
-    process.env.CEZ_MOCK_LIMIT_RESET_SECONDS = '3600';
+    process.env.HSQ_MOCK_LIMIT_RESET_SECONDS = '3600';
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-auto-resume-'));
     await setupGit(['init', '-q', '-b', 'main']);
     await setupGit(['config', 'gc.auto', '0']);
@@ -110,7 +110,7 @@ describe('a run stopped by a usage limit resumes itself', () => {
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await setupGit(['add', '-A']);
     await setupGit([...GIT_ID, 'commit', '-q', '-m', 'base']);
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
   }, 5 * setupGitTimeoutMs + 5_000);
 
   afterEach(async () => {
@@ -260,7 +260,7 @@ describe('a run stopped by a usage limit resumes itself', () => {
     expect(store.getRun(record.id)?.autoResumeReason).toBe('provider-error');
     expect(manager.continueRun(record.id, { text: 'mock:cezar-done take it from here' }, true)).toEqual({ ok: true });
     // A restart before the Continue starts must not take it for the automatic retry.
-    expect(readPersistedRuns(join(repoRoot, '.ai/cezar')).find(run => run.id === record.id)?.autoResumeReason).toBeUndefined();
+    expect(readPersistedRuns(join(repoRoot, '.ai/squawk')).find(run => run.id === record.id)?.autoResumeReason).toBeUndefined();
   }, 30_000);
 
   it('plans no hold for a run a Stop already cancelled', () => {
@@ -731,7 +731,7 @@ describe('a run stopped by a usage limit resumes itself', () => {
     const record = manager.startRun(workflow, { task: 'mock:limit ship it', worktree: false });
     await settle(record.id);
     store.persistence.flush();
-    const committed = () => readPersistedRuns(join(repoRoot, '.ai/cezar')).find((row) => row.id === record.id);
+    const committed = () => readPersistedRuns(join(repoRoot, '.ai/squawk')).find((row) => row.id === record.id);
     expect(committed()).toMatchObject({ status: RUN_STATUS.waiting, autoResumeAt: expect.any(String) });
 
     expect(manager.cancelAutoResume(record.id)).toBe(true);

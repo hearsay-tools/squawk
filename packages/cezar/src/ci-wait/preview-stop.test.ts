@@ -19,9 +19,9 @@ async function session(stop?: SquawkToolHandlers['stopPreview']) {
   return controller.provision({ registerWait: notWait, ask: notWait, cancelWait: notWait, finishTurn: notWait, stopPreview: stop });
 }
 // One connection per call, as client.ts does: see raw() in controller.test.ts (hearsay-tools/cezarion#1484).
-function post(env: Record<string, string>, body: string, token = env.CEZ_TOOL_TOKEN!) {
+function post(env: Record<string, string>, body: string, token = env.HSQ_TOOL_TOKEN!) {
   return new Promise<{ status: number; body: string }>((resolve, reject) => {
-    const req = request({ socketPath: env.CEZ_TOOL_SOCKET, agent: false, path: '/api/v1/tools/squawk_preview_stop', method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' } }, res => {
+    const req = request({ socketPath: env.HSQ_TOOL_SOCKET, agent: false, path: '/api/v1/tools/squawk_preview_stop', method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' } }, res => {
       let body = ''; res.on('data', chunk => body += chunk); res.on('end', () => resolve({ status: res.statusCode!, body }));
     }); req.on('error', reject); req.end(body);
   });
@@ -45,11 +45,11 @@ describe('preview stop private capability', () => {
     const stop = vi.fn(async () => stopped);
     expect((await post((await session(stop)).env, '{}', 'wrong')).status).toBe(401);
     for (const flag of ['', '0', 'true']) {
-      vi.stubEnv('CEZ_PREVIEW', flag);
+      vi.stubEnv('HSQ_PREVIEW', flag);
       const { env } = await session(stop);
       expect(await callPreviewStop({ port: 5173 }, env)).toMatchObject({ code: 'preview_disabled' });
     }
-    vi.stubEnv('CEZ_PREVIEW', '1');
+    vi.stubEnv('HSQ_PREVIEW', '1');
     const { env } = await session(stop);
     for (const body of ['{', '{}', '{"port":5173,"restart":"true"}', '{"port":5173,"runId":"other"}', JSON.stringify({ port: 5173, extra: 'x'.repeat(17000) })]) {
       const response = await post(env, body);
@@ -62,7 +62,7 @@ describe('preview stop private capability', () => {
   });
 
   it('isolates callbacks per session, revokes in-flight calls, and refuses missing capabilities', async () => {
-    vi.stubEnv('CEZ_PREVIEW', '1');
+    vi.stubEnv('HSQ_PREVIEW', '1');
     const firstStop = vi.fn(async () => stopped);
     const first = await session(firstStop);
     const second = await session(async () => ({ ...stopped, code: 'restarted' }));
@@ -82,24 +82,24 @@ describe('preview stop private capability', () => {
   });
 
   it('returns safe transport failures and JSON plus a hint through MCP', async () => {
-    vi.stubEnv('CEZ_PREVIEW', '1');
+    vi.stubEnv('HSQ_PREVIEW', '1');
     const { env } = await session(async () => stopped);
-    vi.stubEnv('CEZ_TOOL_SOCKET', env.CEZ_TOOL_SOCKET!); vi.stubEnv('CEZ_TOOL_TOKEN', env.CEZ_TOOL_TOKEN!);
+    vi.stubEnv('HSQ_TOOL_SOCKET', env.HSQ_TOOL_SOCKET!); vi.stubEnv('HSQ_TOOL_TOKEN', env.HSQ_TOOL_TOKEN!);
     const answer = await invokePreviewStopTool({ port: 5173 });
     expect(answer).toMatchObject({ isError: false, details: stopped });
     expect(answer.content[0]!.text).toBe(`${JSON.stringify(stopped)}\n${stopped.hint}`);
     const failing = await session(async () => { throw new Error('secret'); });
     expect(await callPreviewStop({ port: 5173 }, failing.env)).toMatchObject({ code: 'unavailable' });
     expect(await callPreviewStop({ port: 5173 }, {})).toMatchObject({ code: 'unavailable' });
-    vi.stubEnv('CEZ_TOOL_SOCKET', '');
+    vi.stubEnv('HSQ_TOOL_SOCKET', '');
     expect(await invokePreviewStopTool({ port: 5173 })).toMatchObject({ isError: true, details: { code: 'unavailable' } });
   });
 
   // hearsay-tools/squawk#5312: pi and omp load registerRemoteSquawkTools; discovery and calls share MCP's session.
   it.each([
-    [{}, true], [{ HSQ_PREVIEW: '1' }, true], [{ HSQ_PREVIEW: '0' }, false], [{ CEZ_PREVIEW: '0' }, false],
+    [{}, true], [{ HSQ_PREVIEW: '1' }, true], [{ HSQ_PREVIEW: '0' }, false], [{ HSQ_PREVIEW: '0' }, false],
   ] as const)('a native extension discovers and calls the Preview tools for %j: %s', async (flags, on) => {
-    vi.stubEnv('HSQ_PREVIEW', undefined); vi.stubEnv('CEZ_PREVIEW', undefined);
+    vi.stubEnv('HSQ_PREVIEW', undefined);
     for (const [name, value] of Object.entries(flags)) vi.stubEnv(name, value);
     const stop = vi.fn(async () => stopped);
     const { env } = await session(stop);

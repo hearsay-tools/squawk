@@ -12,7 +12,7 @@ it('requires a configured test sandbox before creating any default home', () => 
     vi.stubEnv('HOME', root);
     vi.stubEnv('USERPROFILE', root);
     useTestHome(undefined);
-    expect(() => testHome({})).toThrow('Test Home requires a sandbox CEZ_HOME');
+    expect(() => testHome({})).toThrow('Test Home requires a sandbox HSQ_HOME');
     expect(existsSync(join(root, '.cezar'))).toBe(false);
   } finally {
     useTestHome(selected);

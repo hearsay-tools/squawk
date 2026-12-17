@@ -40,16 +40,12 @@ describe('planInstall', () => {
 describe('globalShimPaths', () => {
   it('maps every published bin under <prefix>/bin on POSIX', () => {
     expect(globalShimPaths('/usr/local', 'linux')).toEqual([
-      '/usr/local/bin/cezarion',
-      '/usr/local/bin/cez',
       '/usr/local/bin/hsq',
     ]);
   });
 
   it('uses <prefix>\\<name>.cmd on Windows', () => {
     expect(globalShimPaths('C:\\npm-global', 'win32')).toEqual([
-      'C:\\npm-global\\cezarion.cmd',
-      'C:\\npm-global\\cez.cmd',
       'C:\\npm-global\\hsq.cmd',
     ]);
   });

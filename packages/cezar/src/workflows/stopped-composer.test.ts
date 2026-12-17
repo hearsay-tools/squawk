@@ -32,7 +32,7 @@ const roots: string[] = [];
 const managers: RunManager[] = [];
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'cez-stopped-')); roots.push(root);
-  const data = join(root, '.ai/cezar');
+  const data = join(root, '.ai/squawk');
   const store = RunStore.open(data);
   const semaphore = new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 } });
   const manager = createFixtureManager(store, root, { home: testHome(), semaphore }); managers.push(manager);

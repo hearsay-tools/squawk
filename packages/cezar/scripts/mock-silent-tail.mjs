@@ -4,17 +4,17 @@ let opened;
 
 export const SILENT_TAIL_OPENING = 'Filing the issue now.';
 export const SILENT_TAIL_REASONING =
-  'Task complete. Summarize for the user. Emit CEZ:ISSUE=543, CEZ:TITLE, then call squawk_done.CEZ:ISSUE=543';
+  'Task complete. Summarize for the user. Emit HSQ:ISSUE=543, HSQ:TITLE, then call squawk_done.HSQ:ISSUE=543';
 export const SILENT_TAIL_DONE = 'Filed #543.';
 export const FINAL_MESSAGE_STANDING = 'Here is where things stand.';
 export const SLOW_DONE_PREFIX = 'Working on the wrap-up.';
 // Squawk's no-wait nudge absorbed the final-message nudge (hearsay-tools/cezarion#1234).
 export const FINAL_MESSAGE_NUDGE_PREFIX = 'Your turn ended without a wait or done.';
-/** F9/F11 gate replies on CEZ_MOCK_RELEASE_FILE; ungated callers use this delay. */
+/** F9/F11 gate replies on HSQ_MOCK_RELEASE_FILE; ungated callers use this delay. */
 export const LATE_REPLY_MS = 500;
 /** Bound in F10 is 300 ms; first content is immediate, turn-end after this. */
 export const SLOW_DONE_TAIL_MS = 400;
-/** F11 gates content on `${CEZ_MOCK_RELEASE_FILE}.content`; ungated callers use this delay. */
+/** F11 gates content on `${HSQ_MOCK_RELEASE_FILE}.content`; ungated callers use this delay. */
 export const LATE_TURN_START_HOLD_MS = 800;
 
 export function sleep(ms) {

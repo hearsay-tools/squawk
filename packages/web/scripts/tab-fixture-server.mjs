@@ -35,8 +35,8 @@ const projectDefinitions = taskList === 'project' ? [{ id: 'boot', root, name: '
   : [{ id: 'boot', root, name: 'Boot' }, { id: 'other', root: other, name: 'Other' }]
 for (const project of projectDefinitions) mkdirSync(project.root, { recursive: true })
 const projects = projectDefinitions.map(p => ({ ...p, addedAt: new Date().toISOString(), lastOpenedAt: new Date().toISOString(), source: 'local', status: 'not-git' }))
-mkdirSync(process.env.CEZ_HOME, { recursive: true })
-writeFileSync(join(process.env.CEZ_HOME, 'config.json'), JSON.stringify({ projects }))
+mkdirSync(home.config, { recursive: true })
+writeFileSync(home.workspaceConfig, JSON.stringify({ projects }))
 /** The index workload: 808 index roots in two truncated projects (each window holds 200 archived
  *  roots of 210), plus one running delegation parent in `boot` with four running workers. */
 const seedIndex = (store, projectId) => {

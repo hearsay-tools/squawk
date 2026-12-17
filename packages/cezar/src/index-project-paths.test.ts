@@ -52,10 +52,9 @@ describe('CLI project paths at real entry points', () => {
   let repo: string;
   beforeEach(() => {
     repo = mkdtempSync(join(tmpdir(), 'cli-project-paths-'));
-    mkdirSync(join(repo, '.ai/cezar'), { recursive: true }); // Exercise legacy precedence and Squawk fallback.
   });
   afterEach(() => { vi.restoreAllMocks(); vi.mocked(serveCommand).mockReset(); vi.mocked(runHeadless).mockReset(); rmSync(repo, { recursive: true, force: true }); });
-  function seedFallback() {
+  function seedHistory() {
     const directory = join(repo, '.ai/squawk');
     mkdirSync(directory, { recursive: true });
     const record = makeRunRecord({ id: randomUUID(), task: 'fallback', title: 'fallback', workflow: 'quick-task',
@@ -66,14 +65,14 @@ describe('CLI project paths at real entry points', () => {
     return record;
   }
 
-  it('initializes examples under legacy and keeps authored files intact on repeated init', async () => {
+  it('initializes examples under squawk and keeps authored files intact on repeated init', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     mkdirSync(join(repo, '.ai/squawk/workflows'), { recursive: true });
     writeFileSync(join(repo, '.ai/squawk/workflows/custom.yaml'), 'fallback workflow');
     await cli.initCommand(repo);
-    const example = join(repo, '.ai/cezar/workflows/fix-and-verify.yaml');
+    const example = join(repo, '.ai/squawk/workflows/fix-and-verify.yaml');
     expect(existsSync(example)).toBe(true);
-    expect(existsSync(join(repo, '.ai/cezar/skills'))).toBe(false);
+    expect(existsSync(join(repo, '.ai/squawk/skills'))).toBe(false);
     writeFileSync(example, 'authored workflow');
     await cli.initCommand(repo);
     expect(readFileSync(example, 'utf8')).toBe('authored workflow');
@@ -88,15 +87,15 @@ describe('CLI project paths at real entry points', () => {
     writeFileSync(join(repo, '.ai/squawk/workflows/mine.yaml'), 'name: fix-and-verify\nskills: [implement]\n');
     writeFileSync(join(repo, '.ai/squawk/skills/conventions.md'), '---\nname: project-conventions\n---\n\n# Mine\n');
     await cli.initCommand(repo);
-    expect(existsSync(join(repo, '.ai/cezar/workflows/fix-and-verify.yaml'))).toBe(false);
-    expect(existsSync(join(repo, '.ai/cezar/skills/project-conventions.md'))).toBe(false);
+    expect(existsSync(join(repo, '.ai/squawk/workflows/fix-and-verify.yaml'))).toBe(false);
+    expect(existsSync(join(repo, '.ai/squawk/skills/project-conventions.md'))).toBe(false);
     const { workflows } = await loadWorkflows(repo);
     expect(workflows.find(workflow => workflow.name === 'fix-and-verify')?.path).toBe(join(repo, '.ai/squawk/workflows/mine.yaml'));
     expect(readFileSync(join(repo, '.ai/squawk/skills/conventions.md'), 'utf8')).toContain('# Mine');
   });
 
-  it('serves fallback history without creating an empty legacy runs database', async () => {
-    const run = seedFallback();
+  it('serves existing history without creating an empty legacy runs database', async () => {
+    const run = seedHistory();
     vi.mocked(serveCommand).mockImplementation(async (_home, root, _port, _open, _host, deps) => {
       expect(root).toBe(repo);
       const store = deps.openBootStore(root!);
@@ -107,8 +106,8 @@ describe('CLI project paths at real entry points', () => {
     expect(existsSync(join(repo, '.ai/cezar/runs.db'))).toBe(false);
   });
 
-  it('opens fallback history through the headless entry without shadowing it', async () => {
-    const run = seedFallback();
+  it('opens existing history through the headless entry without shadowing it', async () => {
+    const run = seedHistory();
     let title: string | undefined;
     vi.mocked(runHeadless).mockImplementation(async (_home, root, _task, _workflow, _model, _access, deps) => {
       const store = deps.openStore(root, { repoHandleSignal: new AbortController().signal });

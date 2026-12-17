@@ -282,12 +282,12 @@ describe('DevServer', () => {
   it('runs the command in the curated env: host secrets and session authority stay out (#427)', async () => {
     vi.stubEnv('GITHUB_TOKEN', 'ghp_leak');
     vi.stubEnv('ANTHROPIC_API_KEY', 'sk-ant-leak');
-    vi.stubEnv('CEZ_TOOL_TOKEN', 'tool-leak');
-    vi.stubEnv('CEZ_ENV_PASSTHROUGH', 'MY_DEV_FLAG');
+    vi.stubEnv('HSQ_TOOL_TOKEN', 'tool-leak');
+    vi.stubEnv('HSQ_ENV_PASSTHROUGH', 'MY_DEV_FLAG');
     vi.stubEnv('MY_DEV_FLAG', 'kept');
     try {
       const port = 0;
-      const command = 'echo "gh=${GITHUB_TOKEN:-unset} ant=${ANTHROPIC_API_KEY:-unset} tool=${CEZ_TOOL_TOKEN:-unset} flag=${MY_DEV_FLAG:-unset} path=${PATH:+set}"';
+      const command = 'echo "gh=${GITHUB_TOKEN:-unset} ant=${ANTHROPIC_API_KEY:-unset} tool=${HSQ_TOOL_TOKEN:-unset} flag=${MY_DEV_FLAG:-unset} path=${PATH:+set}"';
       const server: PreviewServer = { port, command, label: 'fake', registeredAt: '2026-10-02T10:00:00.000Z', answeredAtRegistration: false };
       const supervisor = new DevServer({ server, worktreePath: root, dir: join(root, 'preview') });
       supervisors.push(supervisor);
@@ -301,11 +301,11 @@ describe('DevServer', () => {
 
   it.each(['0', '1'])('preview process strips the cockpit home with full-env=%s', async (full) => {
     useTestHome(Home.sandbox(testHome().rootOverride ?? testHome().root));
-    vi.stubEnv('CEZ_AGENT_ENV_FULL', full);
-    vi.stubEnv('CEZ_ENV_PASSTHROUGH', 'CEZ_HOME');
+    vi.stubEnv('HSQ_AGENT_ENV_FULL', full);
+    vi.stubEnv('HSQ_ENV_PASSTHROUGH', 'HSQ_HOME');
     try {
       const port = 0;
-      const server: PreviewServer = { port, command: 'echo "home=${CEZ_HOME-unset}"', label: 'home test', registeredAt: '2026-11-06T10:00:00Z', answeredAtRegistration: false };
+      const server: PreviewServer = { port, command: 'echo "home=${HSQ_HOME-unset}"', label: 'home test', registeredAt: '2026-11-06T10:00:00Z', answeredAtRegistration: false };
       const supervisor = new DevServer({ server, worktreePath: root, dir: join(root, 'preview') });
       supervisors.push(supervisor);
       supervisor.start();

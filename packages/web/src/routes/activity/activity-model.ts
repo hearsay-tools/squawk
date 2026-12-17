@@ -56,7 +56,7 @@ export const senderCode = (index: ReadonlyMap<string, RunEntry>, request: Activi
 export const recipientCode = (index: ReadonlyMap<string, RunEntry>, request: ActivityRequest) => codeOf(index, request.recipientRunId, request.recipientSquawkCode)
 
 /**
- * An open peer wait (`cez message wait --peer`): a root task waits until a named peer writes to it
+ * An open peer wait (`hsq message wait --peer`): a root task waits until a named peer writes to it
  * or settles. One link for each named peer. Its line runs from the peer to the waiter, the way the
  * awaited message will travel. Only a root registers a peer wait, and its peers are roots.
  */

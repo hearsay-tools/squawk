@@ -64,7 +64,7 @@ describe('resume with worker services (hearsay-tools/squawk#3901)', () => {
     sleeper = spawn(process.execPath, ['-e', "console.log('ready'); setInterval(() => {}, 1000)"], { stdio: ['ignore', 'pipe', 'ignore'] });
     await new Promise(resolve => sleeper!.stdout!.once('data', resolve));
     const processEntry = { pid: sleeper.pid!, startToken: processStartToken(sleeper.pid!) };
-    writeFileSync(join(f.root, '.ai/cezar/runs', `${workerId}.processes.json`), JSON.stringify({ generation,
+    writeFileSync(join(f.root, '.ai/squawk/runs', `${workerId}.processes.json`), JSON.stringify({ generation,
       controller: kind === 'controller' ? processEntry : { pid: process.pid, startToken: processStartToken(process.pid) },
       processes: kind === 'session' ? [processEntry] : [] }));
     setRunStatus(f.store, workerId, RUN_STATUS.review);

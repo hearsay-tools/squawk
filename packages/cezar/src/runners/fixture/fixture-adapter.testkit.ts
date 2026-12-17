@@ -28,7 +28,7 @@ type Frame =
  * The adapter of the fixture runner: a lightweight `AgentRunner` over `mock-fixture-runner.mjs`
  * used as the single fast scenario runner for runner-agnostic engine tests. It writes JSON prompt
  * lines with correlation ids on stdin, reports observable consumption, supports direct Squawk tool
- * IPC via `CEZ_TOOL_SOCKET`, and maps frames onto the v1 and v2 event streams.
+ * IPC via `HSQ_TOOL_SOCKET`, and maps frames onto the v1 and v2 event streams.
  */
 export class FixtureAdapter implements AgentRunner {
   readonly backend = 'fixture';

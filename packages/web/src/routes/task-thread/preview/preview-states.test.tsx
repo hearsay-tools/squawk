@@ -78,7 +78,7 @@ describe('PreviewStates (design 5.1 to 5.18)', () => {
     expect(screen.getByRole('heading', { name: "Chromium couldn't start its sandbox" })).toBeTruthy()
     expect(screen.getByText(/No usable sandbox!/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: /without (the )?sandbox|no-sandbox/i })).toBeNull()
-    const docs = screen.getByRole('link', { name: /CEZ_PREVIEW_NO_SANDBOX=1/ })
+    const docs = screen.getByRole('link', { name: /HSQ_PREVIEW_NO_SANDBOX=1/ })
     expect(docs.getAttribute('href')).toMatch(/^https:\/\//)
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(a.retryBrowser).toHaveBeenCalledTimes(1)

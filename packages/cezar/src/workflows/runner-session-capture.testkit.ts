@@ -10,7 +10,7 @@ export function captureSessions(options: { env?: (id: string) => Record<string, 
     const runner = await create(...args);
     const start = runner.startSession.bind(runner);
     vi.spyOn(runner, 'startSession').mockImplementation((spec, ...rest) => {
-      const id = spec.env?.CEZ_TASK_ID;
+      const id = spec.env?.HSQ_TASK_ID;
       if (!id) throw new Error('runner launched without task identity');
       const env = options.env?.(id);
       const session = start(env ? { ...spec, env: { ...spec.env, ...env } } : spec, ...rest);

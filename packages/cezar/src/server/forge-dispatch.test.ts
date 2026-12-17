@@ -42,11 +42,10 @@ describe('forge dispatch through a fake forge', () => {
 
   beforeEach(() => {
     vi.stubEnv('HSQ_DRY_RUN', '');
-    vi.stubEnv('CEZ_DRY_RUN', '');
     __clearPullRequestStatusesForTests();
     dir = mkdtempSync(join(tmpdir(), 'cez-forge-dispatch-'));
-    mkdirSync(join(dir, '.ai/cezar'), { recursive: true });
-    store = RunStore.open(join(dir, '.ai/cezar'));
+    mkdirSync(join(dir, '.ai/squawk'), { recursive: true });
+    store = RunStore.open(join(dir, '.ai/squawk'));
     bare = join(dir, 'remote.git');
     worktree = join(dir, 'worktree');
     git(dir, ['init', '--bare', '-q', bare]);

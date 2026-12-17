@@ -43,7 +43,7 @@ let baseUrl: string
 let bootProject: string
 
 /** A flat route target under this server's own project prefix (multi-project spec, step 3.2):
- *  every cockpit link is scoped, and every legacy flat URL redirects onto its scoped twin. */
+ *  every project link is scoped. */
 const scoped = (path: string) => `/p/${bootProject}${path}`
 
 let runId: string
@@ -66,10 +66,10 @@ beforeAll(async () => {
   git('commit', '-qm', 'init')
 
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'],
-    // CEZ_REVIEW_GATE=1 because this spec is ABOUT the gate: it is opt-in (#489, default OFF),
+    // HSQ_REVIEW_GATE=1 because this spec is ABOUT the gate: it is opt-in (#489, default OFF),
     // so pinning it here is what makes the parked-at-review fixture reproducible instead of
     // depending on whatever the operator happens to export.
-    { env: fixtureServeEnv(dataRoot, { CEZ_REVIEW_GATE: '1' }), stdio: 'ignore' },
+    { env: fixtureServeEnv(dataRoot, { HSQ_REVIEW_GATE: '1' }), stdio: 'ignore' },
   )
   baseUrl = await waitForFixtureServer(server)
   bootProject = await bootProjectId(baseUrl)
@@ -233,7 +233,7 @@ describe('the Files tab against a live dry-run worktree', () => {
       const source = join(outside, 'decision.md')
       writeFileSync(source, '# Published ADR\n\nSnapshot survives source removal.\n![blocked](https://example.invalid/tracker.png)\n')
       const artifact = JSON.parse(execFileSync(process.execPath, [squawkCli, 'artifact', 'publish', source], {
-        env: { ...fixtureServeEnv(dataRoot), CEZ_TASK_ID: runId, CEZ_ARTIFACTS_DIR: join(projectPaths(dataRoot).write, 'runs', `${runId}-artifacts`) }, encoding: 'utf8',
+        env: { ...fixtureServeEnv(dataRoot), HSQ_PROJECT_ID: bootProject, HSQ_TASK_ID: runId, HSQ_ARTIFACTS_DIR: join(projectPaths(dataRoot).write, 'runs', `${runId}-artifacts`) }, encoding: 'utf8',
       })) as { id: string; link: string }
       rmSync(outside, { recursive: true, force: true })
       browser.setViewport(360, 640)

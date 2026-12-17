@@ -47,8 +47,8 @@ describe('step completion mark at settlement callers', () => {
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'cez-step-mark-'));
-    store = RunStore.open(join(root, '.ai/cezar'));
-    context = { createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/cezar'), work: new TrackedWork(),
+    store = RunStore.open(join(root, '.ai/squawk'));
+    context = { createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/squawk'), work: new TrackedWork(),
       semaphore: new WorkspaceSemaphore({ home: testHome() }), disposed: () => false };
     type SettlementArgs = ConstructorParameters<typeof RunSettlement>;
     settlement = new RunSettlement(context, unused<SettlementArgs[1]>('line'),

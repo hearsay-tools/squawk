@@ -43,7 +43,7 @@ describe('per-head PR lookup (hearsay-tools/cezarion#2268)', () => {
   });
 
   it('is unavailable when a batch fails, so the classifier reports PR state unknown', async () => {
-    vi.stubEnv('CEZ_DRY_RUN', '');
+    vi.stubEnv('HSQ_DRY_RUN', '');
     const forge = createGithubBranchForge({
       handle: async () => ({ owner: 'acme', name: 'demo' }),
       graphql: () => async () => { throw new Error('GitHub unreachable'); },
@@ -68,7 +68,7 @@ describe('per-head PR lookup (hearsay-tools/cezarion#2268)', () => {
   });
 
   it('starts four batches together and shares overlapping in-flight heads', async () => {
-    vi.stubEnv('CEZ_DRY_RUN', '');
+    vi.stubEnv('HSQ_DRY_RUN', '');
     let start!: () => void;
     const started = new Promise<void>((resolve) => { start = resolve; });
     let unblock!: () => void;
@@ -97,7 +97,7 @@ describe('per-head PR lookup (hearsay-tools/cezarion#2268)', () => {
   });
 
   it('asks in batches, serves a repeat from the cache, and is unavailable without a repository handle', async () => {
-    vi.stubEnv('CEZ_DRY_RUN', '');
+    vi.stubEnv('HSQ_DRY_RUN', '');
     const queries: string[][] = [];
     const forge = createGithubBranchForge({
       handle: async () => ({ owner: 'acme', name: 'demo' }),
@@ -154,7 +154,7 @@ describe('per-commit PR lookup', () => {
   });
 
   it('asks in batches, serves a repeat from the cache, and is unavailable without a repository handle or after a failed batch', async () => {
-    vi.stubEnv('CEZ_DRY_RUN', '');
+    vi.stubEnv('HSQ_DRY_RUN', '');
     const queries: string[][] = [];
     const forge = createGithubBranchForge({
       handle: async () => ({ owner: 'acme', name: 'demo' }),
@@ -229,7 +229,7 @@ describe('the open-PR listing of branch rows (hearsay-tools/squawk#4378)', () =>
   });
 
   it('lists once per minute, and asks again after a failed listing', async () => {
-    vi.stubEnv('CEZ_DRY_RUN', '');
+    vi.stubEnv('HSQ_DRY_RUN', '');
     let calls = 0;
     let fail = true;
     const forge = createGithubBranchForge({
@@ -279,7 +279,7 @@ describe('the default forge, against a repository with more than 500 PRs', () =>
     writeFileSync(join(bin, 'gh'), FAKE_GH);
     chmodSync(join(bin, 'gh'), 0o755);
     vi.stubEnv('PATH', `${bin}${delimiter}${process.env.PATH ?? ''}`);
-    vi.stubEnv('CEZ_DRY_RUN', '');
+    vi.stubEnv('HSQ_DRY_RUN', '');
     vi.stubEnv('FAKE_GH_HEAD', 'cez/oldest01');
     vi.stubEnv('FAKE_GH_TIP', tip);
     vi.stubEnv('FAKE_GH_MERGE', squash);

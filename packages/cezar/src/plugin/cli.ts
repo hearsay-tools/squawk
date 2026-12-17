@@ -1,8 +1,7 @@
-import { commandText } from '../home/command.ts';
 import type { PluginContributions } from './api.ts';
 import { pluginLoadReport, type PluginLoadReport } from './loader.ts';
 
-const USAGE = `usage: cez plugins [--json]
+const USAGE = `usage: hsq plugins [--json]
 
 Lists the plugins this process loaded, what each one registered, and the plugins it skipped with
 the reason: first the runners and features bundled with Squawk (source "bundled"), then the plugins in
@@ -45,12 +44,12 @@ export function formatPluginReport(report: PluginLoadReport): string {
 /** `hsq plugins`: full boot has run, so the report holds this process's plugins. */
 export async function runPluginsCommand(argv: string[], _env: NodeJS.ProcessEnv, out = console): Promise<number> {
   if (argv.some(arg => arg === '--help' || arg === '-h' || arg === 'help')) {
-    out.log(commandText(USAGE));
+    out.log(USAGE);
     return 0;
   }
   const unknown = argv.filter(arg => arg !== '--json');
   if (unknown.length > 0) {
-    out.error(commandText(`unknown argument: ${unknown[0]}\n\n${USAGE}`));
+    out.error(`unknown argument: ${unknown[0]}\n\n${USAGE}`);
     return 1;
   }
   const report = pluginLoadReport();

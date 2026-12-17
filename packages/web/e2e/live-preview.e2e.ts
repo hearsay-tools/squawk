@@ -17,8 +17,8 @@ import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './f
  * real `squawk_preview_serve` tool, the owner runs it from the thread card, the task's own
  * Chromium streams it onto the canvas, a click on the canvas changes the page, and Stop ends it.
  *
- * The spec boots its own server to pass `CEZ_PREVIEW_NO_SANDBOX=1`; Preview itself is on by default. The
- * cezar-side Chromium is whatever `resolveChromium` finds, launched with `CEZ_PREVIEW_NO_SANDBOX=1`
+ * The spec boots its own server to pass `HSQ_PREVIEW_NO_SANDBOX=1`; Preview itself is on by default. The
+ * cezar-side Chromium is whatever `resolveChromium` finds, launched with `HSQ_PREVIEW_NO_SANDBOX=1`
  * because whether its sandbox works depends on the host (see beforeAll).
  */
 
@@ -120,7 +120,7 @@ beforeAll(async () => {
   // pane then shows 5.4. That state has its own unit coverage; this spec is about streaming, so it always opts
   // out the documented way.
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'], {
-    env: fixtureServeEnv(dataRoot, { CEZ_PREVIEW_NO_SANDBOX: '1' }),
+    env: fixtureServeEnv(dataRoot, { HSQ_PREVIEW_NO_SANDBOX: '1' }),
     stdio: 'ignore',
   })
   baseUrl = await waitForFixtureServer(server)

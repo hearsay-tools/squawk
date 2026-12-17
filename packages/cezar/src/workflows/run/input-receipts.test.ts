@@ -151,11 +151,11 @@ it.each([true, false])('routes an image once with its step id when saving succee
   expect(f.calls).toEqual(['activity']);
 });
 
-it.each([{ type: 'text', text: 'answer\nCEZ:PR=12' },
+it.each([{ type: 'text', text: 'answer\nHSQ:PR=12' },
   { type: 'tool-call', id: 'call', tool: 'Read', input: {} }, { type: 'tool-result', toolCallId: 'call', result: 'ok', isError: false }] satisfies AgentEvent[])('orders timer and activity effects for $type', event => {
   const f = receiptFixture();
   f.steps.noteActivity = () => { expect(f.turn.text).toBe(''); f.calls.push('activity'); };
-  const emit = vi.fn(() => { expect(f.turn.text).toBe('answer\nCEZ:PR=12'); f.calls.push('emit'); });
+  const emit = vi.fn(() => { expect(f.turn.text).toBe('answer\nHSQ:PR=12'); f.calls.push('emit'); });
   const handled = receipts.handleReceiptEvent(f.context, f.host, f.steps, f.recipient.id, f.state, f.turn, event, 'step-text', emit, f.state.liveSession.session);
   expect(handled).toBe(event.type === 'text');
   expect(f.calls).toEqual(event.type === 'text' ? ['unread', 'held', 'activity', 'emit'] : ['unread', 'held', 'activity']);

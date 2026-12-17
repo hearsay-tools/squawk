@@ -10,8 +10,8 @@ describe('parent and worker conversation waits through RunManager', { timeout: 3
   useWorkerWaitFixture();
   for (const runner of BUILT_IN_RUNNER_IDS) {
     it(`${runner} WP1 progress wakes the parent and preserves its worker wait until one terminal wake`, async () => {
-      process.env.CEZ_DRY_RUN = '0';
-      process.env.CEZ_CLAUDE_BIN = HARNESS_ADAPTERS.claude!.mockBin;
+      process.env.HSQ_DRY_RUN = '0';
+      process.env.HSQ_CLAUDE_BIN = HARNESS_ADAPTERS.claude!.mockBin;
       process.env[HARNESS_ADAPTERS[runner]!.binEnv] = HARNESS_ADAPTERS[runner]!.mockBin;
       const f = await conversationPair(runner);
       try {

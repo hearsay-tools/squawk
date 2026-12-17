@@ -80,8 +80,8 @@ const assertRules = (text: string, rules: readonly string[]) => {
 };
 const recording = async (body: (dir: string) => Promise<void>) => {
   const dir = mkdtempSync(join(tmpdir(), 'cez-monitoring-prompt-'));
-  vi.stubEnv('CEZ_MOCK_ARGS_FILE', join(dir, 'args'));
-  vi.stubEnv('CEZ_MOCK_STDIN_FILE', join(dir, 'stdin'));
+  vi.stubEnv('HSQ_MOCK_ARGS_FILE', join(dir, 'args'));
+  vi.stubEnv('HSQ_MOCK_STDIN_FILE', join(dir, 'stdin'));
   try { await body(dir); }
   finally { vi.unstubAllEnvs(); rmSync(dir, { recursive: true, force: true }); }
 };
@@ -123,7 +123,7 @@ const multiPrCell = (backend: string, continuation: boolean) => async () => {
       store.persistence.flush();
       expect(readPersistedRuns(dataDir).find(run => run.id === runId)?.pullRequests?.map((pr: NonNullable<RunRecord['pullRequests']>[number]) => pr.number))
         .toEqual(continuation ? [812, 813, 814, 815, 816, 817] : [812, 813, 814, 815, 816]);
-    }, { beforeStart: ({ repoRoot }) => { dataDir = join(repoRoot, '.ai/cezar'); } });
+    }, { beforeStart: ({ repoRoot }) => { dataDir = join(repoRoot, '.ai/squawk'); } });
   expect(observed.record?.pullRequests?.some(pr => pr.number === 999)).toBe(false);
 };
 
@@ -357,7 +357,7 @@ const RUN_CELLS: RunCells = {
       let final: RunRecord | undefined;
       await driveObservedRun(backend, 'ask', record => record?.status === 'waiting', 30_000,
         async ({ store, runId, repoRoot }) => {
-          const dataDir = join(repoRoot, '.ai/cezar');
+          const dataDir = join(repoRoot, '.ai/squawk');
           store.persistence.flush();
           RunStore.open(dataDir).close();
           afterHeadless = readPersistedRuns(dataDir).find((record) => record.id === runId)?.status;

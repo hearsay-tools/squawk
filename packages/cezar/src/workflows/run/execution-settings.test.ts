@@ -12,7 +12,7 @@ sealTestRunners(claudeRunner, codexRunner);
 describe('delegation execution settings boundary', () => {
   let f: ReturnType<typeof fixture>;
   beforeEach(() => {
-    vi.stubEnv('CEZ_AGENT_MODELS_LOCKED', '0');
+    vi.stubEnv('HSQ_AGENT_MODELS_LOCKED', '0');
     f = fixture();
     vi.stubEnv('CLAUDE_CONFIG_DIR', f.root);
   });

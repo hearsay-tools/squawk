@@ -40,7 +40,7 @@ function privateMembers() {
 it('hides every AST-derived private member at runtime', () => {
   const { names, members } = privateMembers();
   const root = mkdtempSync(join(tmpdir(), 'cez-private-'));
-  const store = RunStore.open(join(root, '.ai/cezar'));
+  const store = RunStore.open(join(root, '.ai/squawk'));
   const manager = new RunManager(store, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome() });
   try {
     // Construction is the product signal: every field has been initialized.

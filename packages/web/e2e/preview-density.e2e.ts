@@ -52,7 +52,7 @@ async function launch(prefix: string): Promise<BrowserHandle> {
   const homeDir = join(dir, 'home')
   mkdirSync(homeDir)
   // Whether the resolved Chromium can use its sandbox depends on the host (live-preview.e2e.ts).
-  browser = await launchBrowser(join(dir, 'profile'), { ...process.env, CEZ_PREVIEW_NO_SANDBOX: '1' }, Home.sandbox(homeDir))
+  browser = await launchBrowser(join(dir, 'profile'), { ...process.env, HSQ_PREVIEW_NO_SANDBOX: '1' }, Home.sandbox(homeDir))
   return browser
 }
 

@@ -14,7 +14,7 @@ import { apiRequest } from './loopback-request.testkit.ts';
 
 /**
  * The paged GitHub list and its after-paint hydration (hearsay-tools/cezarion#1183), driven
- * through `CEZ_DRY_RUN=1` so no `gh` is touched: `GET /api/v1/github` pages the mock catalog with
+ * through `HSQ_DRY_RUN=1` so no `gh` is touched: `GET /api/v1/github` pages the mock catalog with
  * per-side cursors, and `GET /api/v1/github/comment-counts` answers the counts the list defers.
  * The gh-shelling and degrade paths live in the driver; here we prove the route wiring and the
  * query gates.
@@ -23,20 +23,20 @@ describe('the paged github list and comment counts API', () => {
   let repoRoot: string;
   let store: RunStore;
   let app: Hono;
-  const prevDryRun = process.env.CEZ_DRY_RUN;
+  const prevDryRun = process.env.HSQ_DRY_RUN;
 
   beforeAll(() => {
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
   });
   afterAll(() => {
-    if (prevDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = prevDryRun;
+    if (prevDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = prevDryRun;
   });
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-ghcounts-'));
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     app = createApp({ home: testHome(), repoRoot, store, manager: {} as RunManager, version: '0.0.0-test', projectForge: githubProjectForge() });
   });
 

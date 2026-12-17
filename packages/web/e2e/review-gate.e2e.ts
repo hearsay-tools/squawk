@@ -19,7 +19,7 @@ import { waitForStatus } from './poll'
  * transcript grows with the `Review feedback:` bubble), lets the run gate again, and accepts
  * — run done, celebration fired, strip gone.
  *
- * Draft PR success/409 stays in the component tests: even under CEZ_DRY_RUN the endpoint's
+ * Draft PR success/409 stays in the component tests: even under HSQ_DRY_RUN the endpoint's
  * failure modes are gh-dependent, and the semantics are fully pinned there.
  */
 
@@ -45,14 +45,14 @@ beforeAll(async () => {
   git('commit', '-qm', 'init')
   // A github.com remote gives the project a forge, so Draft PR is a live exit: a project
   // without one shows it disabled with the reason (hearsay-tools/squawk#4684). Under
-  // CEZ_DRY_RUN the forge answers available without the network; nothing pushes to it.
+  // HSQ_DRY_RUN the forge answers available without the network; nothing pushes to it.
   git('remote', 'add', 'origin', 'git@github.com:acme/review-e2e.git')
 
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'],
-    // CEZ_REVIEW_GATE=1 because this spec is ABOUT the gate: it is opt-in (#489, default OFF),
+    // HSQ_REVIEW_GATE=1 because this spec is ABOUT the gate: it is opt-in (#489, default OFF),
     // so pinning it here is what makes the parked-at-review fixture reproducible instead of
     // depending on whatever the operator happens to export.
-    { env: fixtureServeEnv(dataRoot, { CEZ_REVIEW_GATE: '1' }), stdio: 'ignore' },
+    { env: fixtureServeEnv(dataRoot, { HSQ_REVIEW_GATE: '1' }), stdio: 'ignore' },
   )
   baseUrl = await waitForFixtureServer(server)
 
@@ -83,7 +83,7 @@ beforeEach(async () => {
   const parked = await waitForStatus(baseUrl, runId, ['review', 'done'])
   if (parked !== 'review') throw new Error('cezar e2e: the dry run settled as done — no diff to review?')
 
-  browser.goto(`${baseUrl}/tasks/${runId}`)
+  browser.goto(`${baseUrl}/p/default/tasks/${runId}`)
   browser.waitForFunction(`document.querySelector('[data-slot="review-strip"]') !== null`)
 }, 180_000)
 

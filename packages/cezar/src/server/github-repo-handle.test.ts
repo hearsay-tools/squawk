@@ -12,7 +12,7 @@ let current = 'acme/squawk';
 let calls: string[][];
 
 beforeEach(() => {
-  vi.stubEnv('CEZ_DRY_RUN', '0');
+  vi.stubEnv('HSQ_DRY_RUN', '0');
   __clearRepoHandleCacheForTests();
   evictGithubProjectCaches(root);
   current = 'acme/squawk';
@@ -54,7 +54,7 @@ describe('canonicalRepoRef', () => {
   });
 
   it('keeps the remote name in dry-run mode without asking gh', async () => {
-    vi.stubEnv('CEZ_DRY_RUN', '1');
+    vi.stubEnv('HSQ_DRY_RUN', '1');
     expect(await canonicalRepoRef(root, { owner: 'acme', repo: 'cezarion' })).toEqual({ owner: 'acme', repo: 'cezarion' });
     expect(calls).toEqual([]);
   });

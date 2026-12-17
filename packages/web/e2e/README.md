@@ -16,7 +16,7 @@ are keyed by the server, cockpit and e2e sources that `squeal.config.json` lists
 inputs, not by built output; CI owns the full gate.
 Workers load `scripts/test-browser-home-env.mjs`, which uses the same script-only
 home setup as both unit runners and node:test. Each worker gets a marked test
-CEZ_HOME and private XDG config, data, state and cache paths. XDG_RUNTIME_DIR is
+HSQ_HOME and private XDG config, data, state and cache paths. XDG_RUNTIME_DIR is
 unset. The P0b exception keeps host HOME and USERPROFILE so installed browser
 discovery still works; the shared test server keeps its separate fixture home.
 This page is about one thing: how a spec waits. Most red shards on `main`
@@ -77,7 +77,7 @@ first. The value it hands back is the very sample the matcher accepted, so the s
 and the state read are the same one. Use `waitForStable` when that first truth can leave
 again inside one CLI round-trip — the hold is what `hearsay-tools/squawk#409` could not see. The suite build
 (`.ai/scripts/build-e2e.sh`, into the ignored `.ai/qa/build/cezar`, never the production
-`packages/cezar/dist`) sets `VITE_CEZ_E2E=1` so `useNow` and every `refetchInterval` stay off, and the cockpit
+`packages/cezar/dist`) sets `VITE_HSQ_E2E=1` so `useNow` and every `refetchInterval` stay off, and the cockpit
 exposes `window.__cezIdle` (false while a query is fetching or its results await
 React subscriber delivery, or while an SSE reconcile or WS topic is in flight). `hoverVisiblePoint` in `contrast.ts` is the worked
 example: scroll, hit-test and the point come from one polled expression, and the pointer
@@ -348,12 +348,12 @@ npm run test:e2e -- <spec>.e2e.ts -t '<test name>'
 # Multiple spec filters and Vitest options work too:
 npm run test:e2e -- smoke.e2e.ts composer.e2e.ts --force-rebuild
 # Boot the shared server with a feature flag set (repeatable):
-npm run test:e2e -- smoke.e2e.ts --server-env=CEZ_PREVIEW=0
+npm run test:e2e -- smoke.e2e.ts --server-env=HSQ_PREVIEW=0
 ```
 
-No ambient `CEZ_*` variable reaches an e2e cockpit (hearsay-tools/cezarion#1045), so a run from
-an agent's shell, which inherits the live cockpit's `CEZ_PREVIEW=0` or `CEZ_AUTOMATIONS=0`,
-boots what CI boots. The shared server takes flags only from `--server-env=CEZ_NAME=value`,
+No ambient `HSQ_*` variable reaches an e2e cockpit (hearsay-tools/cezarion#1045), so a run from
+an agent's shell, which inherits the live cockpit's `HSQ_PREVIEW=0` or `HSQ_AUTOMATIONS=0`,
+boots what CI boots. The shared server takes flags only from `--server-env=HSQ_NAME=value`,
 and a running server booted with a different set is replaced rather than reused. A spec that
 boots its own server passes its flags in `fixtureServeEnv(root, { … })`.
 The wrapper boots or reuses the environment, installs Chrome if needed, and exports
@@ -377,8 +377,8 @@ Local exit contract of `npm run test:e2e`:
 `failed` (§ Full local suite in four lanes). Pull request CI passes `--allow-skip` to keep log collection successful, then pipes the `test:e2e` log through
 `.github/scripts/require-e2e-passed.cjs` and fails on skipped or failed.
 
-The server boots on a free port with `CEZ_DRY_RUN=1` (agent CLIs mocked — no login, no network) from the
-`VITE_CEZ_E2E=1` build, never `packages/cezar/dist` or `packages/cezar/web/dist`, which stay the
+The server boots on a free port with `HSQ_DRY_RUN=1` (agent CLIs mocked — no login, no network) from the
+`VITE_HSQ_E2E=1` build, never `packages/cezar/dist` or `packages/cezar/web/dist`, which stay the
 production build. It reuses an already-healthy instance instead of double-booting and writes
 `.ai/qa/test-env.json` so QA skills attach to the same instance.
 
@@ -484,10 +484,10 @@ A dry-run task whose reply has no marker does not park with the composer alone. 
 nudge (hearsay-tools/cezarion#1234) asks the mock again, and every native mock answers the nudge
 with a "Next step" question card. `packages/cezar/scripts/mock-nudge.mjs` is the source of that
 card. A spec that needs a task parked `waiting` with no question card sets
-`CEZ_MOCK_NUDGE_REPLY=plain` on its fixture server: the mocks then answer the nudge in plain text,
+`HSQ_MOCK_NUDGE_REPLY=plain` on its fixture server: the mocks then answer the nudge in plain text,
 and the run reaches the no-wait fallback. A spec that boots its own server passes
-`fixtureServeEnv(root, { CEZ_MOCK_NUDGE_REPLY: 'plain' })`. On the shared
-server, pass `--server-env=CEZ_MOCK_NUDGE_REPLY=plain`.
+`fixtureServeEnv(root, { HSQ_MOCK_NUDGE_REPLY: 'plain' })`. On the shared
+server, pass `--server-env=HSQ_MOCK_NUDGE_REPLY=plain`.
 
 ## Full local suite in four lanes
 
@@ -497,7 +497,7 @@ shards (`--shard=1/4` through `4/4`) at the same time. The existing `npm run tes
 command remains the single-environment runner used by CI and focused local runs.
 
 Each lane is a temporary checkout at the current `HEAD`, with independent Git administration
-and owned objects, plus this checkout's tracked edits and untracked source files copied in. It gets a private `.ai/qa` directory, `CEZ_HOME`,
+and owned objects, plus this checkout's tracked edits and untracked source files copied in. It gets a private `.ai/qa` directory, `HSQ_HOME`,
 port, environment descriptor, and agent-browser namespace. Dependencies are installed inside each lane from the frozen lockfile, using the shared
 pnpm store offline when available. The E2E build (`.ai/qa/build`) is linked to the source
 checkout; the lane bootstrap checks its marker and cannot rebuild through that link. Do not edit source or rebuild the
@@ -510,7 +510,7 @@ would mix the scopes. Safe inherited URL rewrite rules still apply without copyi
 configuration. A checkout that declares no remote at all (an isolated Squeal checkout) gets
 CI's `origin`, `https://github.com/hearsay-tools/squawk.git` (`FALLBACK_ORIGIN` in
 `.ai/scripts/e2e-lanes.mjs`), so its served repo is on the GitHub forge. A checkout that
-declares remotes keeps them as they are, for example a GitLab origin. GitHub data is mocked under `CEZ_DRY_RUN`; nothing fetches through it. The
+declares remotes keeps them as they are, for example a GitLab origin. GitHub data is mocked under `HSQ_DRY_RUN`; nothing fetches through it. The
 served clone from `.ai/scripts/e2e-served-repo.mjs` uses the same projection.
 
 Specs that gate on the forge read it through `bootProjectForge` (`boot-project.ts`). It throws
@@ -526,13 +526,13 @@ Both statuses exit nonzero for this final local gate.
 ## Checking a UI change by hand
 
 To check a UI change by hand in a real browser, run `node .ai/scripts/qa-fixture.mjs up`
-(hearsay-tools/cezarion#1406). It builds the `VITE_CEZ_E2E=1` cockpit into a temporary root
-and serves it under `CEZ_DRY_RUN=1` on a new Git repository with its own `CEZ_HOME`. That
+(hearsay-tools/cezarion#1406). It builds the `VITE_HSQ_E2E=1` cockpit into a temporary root
+and serves it under `HSQ_DRY_RUN=1` on a new Git repository with its own `HSQ_HOME`. That
 repository is a registered project, so project settings and project routes work from a task
 worktree too; the clone the shared test env serves is not registered there. It prints
 `QA_FIXTURE_BASE_URL`, `QA_FIXTURE_PROJECT_ID` and `QA_FIXTURE_PROJECT_URL`; drive that URL
 with the agent-browser operations in `.ai/browsers/agent-browser.md`. Opt-ins use
-`--server-env=CEZ_NAME=value`, as for `test-env-up.sh`. It takes no test-env lease, so a
+`--server-env=HSQ_NAME=value`, as for `test-env-up.sh`. It takes no test-env lease, so a
 Squeal browser run does not block it. One fixture runs per worktree, and `up` replaces it.
 `node .ai/scripts/qa-fixture.mjs down` stops the server's process group and removes the
 temporary root. A forgotten fixture stops on its own when its worktree, its `.ai/qa` or its
@@ -624,16 +624,16 @@ from the repository root:
    (make the handler `async` if needed):
 
    ```js
-   if (process.env.CEZ_E2E_DELAY_MS) {
-     await new Promise((r) => setTimeout(r, Number(process.env.CEZ_E2E_DELAY_MS)))
+   if (process.env.HSQ_E2E_DELAY_MS) {
+     await new Promise((r) => setTimeout(r, Number(process.env.HSQ_E2E_DELAY_MS)))
    }
    ```
 
 3. Restart the shared server with the explicit variable, then run the focused test:
 
    ```bash
-   sh .ai/scripts/test-env-up.sh --force --server-env=CEZ_E2E_DELAY_MS=1500
-   npm run test:e2e -- <spec>.e2e.ts -t '<test name>' --server-env=CEZ_E2E_DELAY_MS=1500
+   sh .ai/scripts/test-env-up.sh --force --server-env=HSQ_E2E_DELAY_MS=1500
+   npm run test:e2e -- <spec>.e2e.ts -t '<test name>' --server-env=HSQ_E2E_DELAY_MS=1500
    ```
 
    Pass the same `--server-env` on the test command and on every rerun. The test command
@@ -644,7 +644,7 @@ from the repository root:
    have not changed. Do not use `--force-rebuild` here: it erases the patch. The first
    boot also builds when needed, which is why it must precede patching. Editing a loaded
    module does not change the running server. Setting the variable only on the test
-   command does not change that server's environment; ambient `CEZ_*` variables are
+   command does not change that server's environment; ambient `HSQ_*` variables are
    scrubbed at boot, so pass the value through `--server-env`.
 
 4. Watch the test fail at the intended race, fix its wait, then rerun it against the
@@ -663,18 +663,18 @@ hearsay-tools/cezarion#1255. Remove the gate file before boot, then replace the 
 snippet with this bounded wait in the handler:
 
 ```js
-if (process.env.CEZ_E2E_GATE_FILE) {
+if (process.env.HSQ_E2E_GATE_FILE) {
   const { access } = await import('node:fs/promises')
   const deadline = Date.now() + 30_000
   while (true) {
-    try { await access(process.env.CEZ_E2E_GATE_FILE); break } catch {}
+    try { await access(process.env.HSQ_E2E_GATE_FILE); break } catch {}
     if (Date.now() >= deadline) throw new Error('E2E file gate timed out')
     await new Promise((r) => setTimeout(r, 25))
   }
 }
 ```
 
-Restart with `--force --server-env=CEZ_E2E_GATE_FILE=/tmp/cez-e2e-1276.ready`
+Restart with `--force --server-env=HSQ_E2E_GATE_FILE=/tmp/cez-e2e-1276.ready`
 (use a unique absolute path for your run), and pass the same `--server-env` on each
 `npm run test:e2e` command, as step 3 says. Trigger the request, observe or capture the
 loading state, then `touch /tmp/cez-e2e-1276.ready` from another shell to release the
@@ -686,9 +686,9 @@ patch. This variable is temporary instrumentation in the ignored build, not a Sq
 
 The recipes above reach only the shared server. A spec that boots its own Squawk with
 `spawnFixtureServer` and `fixtureServeEnv(...)`, such as `composer-defaults.e2e.ts`, gives
-that server no ambient `CEZ_*` variable: `fixtureServeEnv` removes them all and adds back
+that server no ambient `HSQ_*` variable: `fixtureServeEnv` removes them all and adds back
 only the values the spec passes in its `extra` argument. `--server-env` sets only the shared
-server's environment. So `process.env.CEZ_E2E_DELAY_MS` and `process.env.CEZ_E2E_GATE_FILE`
+server's environment. So `process.env.HSQ_E2E_DELAY_MS` and `process.env.HSQ_E2E_GATE_FILE`
 are unset in the fixture server, the patch never waits, and the test passes without
 reproducing anything. Read the delay from a file instead. The same patch works for the
 shared env and for fixture servers, and the spec stays unchanged.
@@ -727,7 +727,7 @@ Send large updates in batches, as `finishRuns` in `task-list-virtualization.e2e.
    value applies to the next request without a restart. While the file exists, every server
    that runs this build gets the delay, Squeal's browser runs in this checkout included. For
    a file gate, put the gate file's absolute path in the gate snippet above, in place of
-   `process.env.CEZ_E2E_GATE_FILE`.
+   `process.env.HSQ_E2E_GATE_FILE`.
 
 3. Write a delay, then run the focused test:
 
@@ -852,7 +852,7 @@ race that work and leave `Page.navigate` waiting on a paused target. The live-pr
 spec uses the native tab operation, and `agent-browser-tabs.e2e.ts` holds a private
 daemon's background drain to pin this ordering without a sleep.
 
-Run the performance harness against a **production** build (omit `VITE_CEZ_E2E`):
+Run the performance harness against a **production** build (omit `VITE_HSQ_E2E`):
 
 ```sh
 npm run build

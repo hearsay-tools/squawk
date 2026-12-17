@@ -129,7 +129,7 @@ describe('supervisor park and hold notices (hearsay-tools/squawk#4780)', () => {
 
   it('quotes the worker without Cezar control lines, and cuts a long message', () => {
     expect(parkNoticeExcerpt('Waiting on Squeal.\nCEZ:MONITORING')).toBe('Waiting on Squeal.');
-    expect(parkNoticeExcerpt('  CEZ:DONE\nCEZ:TITLE=x')).toBeUndefined();
+    expect(parkNoticeExcerpt('  CEZ:DONE\nHSQ:TITLE=x')).toBeUndefined();
     const long = parkNoticeExcerpt('x'.repeat(PARK_NOTICE_EXCERPT_MAX + 5))!;
     expect(long).toHaveLength(PARK_NOTICE_EXCERPT_MAX + 1);
     expect(long.endsWith('…')).toBe(true);

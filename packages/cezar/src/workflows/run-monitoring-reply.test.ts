@@ -20,7 +20,7 @@ describe('RunManager monitoring reply', () => {
     expect(timer).toMatchObject({ kind: WAIT_KIND.timer, via: WAIT_VIA.squawk_wait });
     expect(deriveAttention(fixture.store.getRun(record.id)!).label).toBe('monitoring');
     // A user reply (no marker) resumes the run; the follow-up turn re-parks on the same timer.
-    const boundaries = () => readFileSync(join(fixture.repoRoot, '.ai/cezar/runs', `${record.id}.ndjson`), 'utf8').split('"type":"turn-end"').length;
+    const boundaries = () => readFileSync(join(fixture.repoRoot, '.ai/squawk/runs', `${record.id}.ndjson`), 'utf8').split('"type":"turn-end"').length;
     const before = boundaries();
     expect(fixture.manager.sendMessage(record.id, [{ type: 'text', text: 'thanks, carry on' }])).toBe(true);
     await waitFor(record.id, (r) => r?.status === 'waiting' && boundaries() > before);

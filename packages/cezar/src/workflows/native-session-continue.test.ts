@@ -66,16 +66,16 @@ describe('Continue after a crash before the native session event', () => {
   beforeEach(async () => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-native-continue-'));
     argsFile = join(repoRoot, 'wire.args.ndjson');
-    setEnv('CEZ_AUTONAME', '0');
-    setEnv('CEZ_MOCK_ARGS_FILE', argsFile);
-    setEnv('CEZ_MOCK_STDIN_FILE', join(repoRoot, 'wire.stdin.ndjson'));
+    setEnv('HSQ_AUTONAME', '0');
+    setEnv('HSQ_MOCK_ARGS_FILE', argsFile);
+    setEnv('HSQ_MOCK_STDIN_FILE', join(repoRoot, 'wire.stdin.ndjson'));
     await run('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
     await run('git', ['config', 'gc.auto', '0'], { cwd: repoRoot });
     await run('git', ['config', 'maintenance.auto', 'false'], { cwd: repoRoot });
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await run('git', ['add', '-A'], { cwd: repoRoot });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot);
   });
 
@@ -120,7 +120,7 @@ describe('Continue after a crash before the native session event', () => {
     // bound: hang guard; the turn's first request on the wire is the product signal.
     await waitFor(() => wireOf(backend).started(read()) || settled(), 30_000);
     if (!existsSync(argsFile)) {
-      throw new Error(`scripts/${basename(HARNESS_ADAPTERS[backend]!.mockBin)} recorded nothing to CEZ_MOCK_ARGS_FILE, so `
+      throw new Error(`scripts/${basename(HARNESS_ADAPTERS[backend]!.mockBin)} recorded nothing to HSQ_MOCK_ARGS_FILE, so `
         + `runners/${backend}/session-wire.testkit.ts has no wire to read: the mock must record its launch and requests there.`);
     }
     expect(store.getRun(runId)?.error).toBeUndefined();

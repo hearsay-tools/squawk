@@ -53,7 +53,7 @@ describe('a workflow step that fails while its run holds waits', { timeout: 45_0
     const save = WorktreeAutosave.prototype.saveWorktree;
     vi.spyOn(WorktreeAutosave.prototype, 'saveWorktree').mockImplementation(function (this: WorktreeAutosave, id, state, reason) {
       if (id === run.id && reason === 'run finalize') {
-        disk = structuredClone(readPersistedRuns(join(root, '.ai/cezar')));
+        disk = structuredClone(readPersistedRuns(join(root, '.ai/squawk')));
         const persisted = (disk as RunRecord[]).find(record => record.id === run.id);
         if (persisted) atFinalAutosave.push(persisted);
       }

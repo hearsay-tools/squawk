@@ -27,7 +27,7 @@ const HANG_GUARD_MS = 15_000;
  * project moves a seeded running row, and the task webhook reports that move.
  */
 describe('task webhook API (run engine)', () => {
-  const saved = { home: process.env.CEZ_HOME, dryRun: process.env.CEZ_DRY_RUN };
+  const saved = { home: process.env.HSQ_HOME, dryRun: process.env.HSQ_DRY_RUN };
   let home: string;
   let repoRoot: string;
   let store: RunStore;
@@ -44,9 +44,9 @@ describe('task webhook API (run engine)', () => {
     home = mkdtempSync(join(realpathSync(tmpdir()), 'cez-webhook-home-'));
     repoRoot = mkdtempSync(join(realpathSync(tmpdir()), 'cez-webhook-repo-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
     clearProjectProbeCache();
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     projectId = (await registerProject(repoRoot, undefined, testHome())).id;
     started = [];
     posted = [];
@@ -57,7 +57,7 @@ describe('task webhook API (run engine)', () => {
     useWebhookFetch(undefined);
     store.persistence.flush();
     for (const dir of [home, repoRoot]) rmSync(dir, { recursive: true, force: true });
-    for (const [key, env] of [['home', 'CEZ_HOME'], ['dryRun', 'CEZ_DRY_RUN']] as const) {
+    for (const [key, env] of [['home', 'HSQ_HOME'], ['dryRun', 'HSQ_DRY_RUN']] as const) {
       if (saved[key] === undefined) delete process.env[env];
       else process.env[env] = saved[key];
     }
@@ -79,8 +79,8 @@ describe('task webhook API (run engine)', () => {
       try {
         // A run that was live when the last process exited: recovery moves it on, and that move
         // is exactly what an opted-in bot is waiting for.
-        mkdirSync(join(other, '.ai/cezar'), { recursive: true });
-        seedRuns(join(other, '.ai/cezar'), [{
+        mkdirSync(join(other, '.ai/squawk'), { recursive: true });
+        seedRuns(join(other, '.ai/squawk'), [{
           id: 'live', title: 'live', task: 'live', workflow: 'quick-task', status: RUN_STATUS.running, notify: true,
           createdAt: '2026-09-25T10:00:00.000Z', tokensUsed: 0, archived: false, steps: [],
         }]);
@@ -93,7 +93,7 @@ describe('task webhook API (run engine)', () => {
         const after = (await res.json()) as RunRecord;
         expect(after.status).not.toBe('running');
         await vi.waitFor(() => {
-          const reader = RunStore.open(join(other, '.ai/cezar'));
+          const reader = RunStore.open(join(other, '.ai/squawk'));
           let events: RunEvent[];
           try { events = reader.eventLog.readEvents('live'); } finally { reader.close(); }
           expect(events.find((event) => event.type === 'webhook.dry-run')).toMatchObject({

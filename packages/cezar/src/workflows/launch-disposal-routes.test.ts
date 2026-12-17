@@ -24,7 +24,7 @@ describe('launch disposal routes', { timeout: 30_000 }, () => {
   let f: ReturnType<typeof fixture>;
   const sessions: Array<{ close(fail?: boolean): void }> = [];
   beforeEach(async () => {
-    vi.stubEnv('CEZ_DRY_RUN', '1'); vi.stubEnv('CEZ_AUTONAME', '0');
+    vi.stubEnv('HSQ_DRY_RUN', '1'); vi.stubEnv('HSQ_AUTONAME', '0');
     f = fixture();
     await f.releaseAdmission();
     vi.spyOn(runners, 'createRunner').mockImplementation(async backend => ({

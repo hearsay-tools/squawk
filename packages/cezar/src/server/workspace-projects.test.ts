@@ -95,7 +95,7 @@ describe('project build failure policies', () => {
 
   it('preserves boot identity for HTTP and upgrades but canonicalizes live identity', async () => {
     const projects = workspace();
-    const boot = { home: testHome(), id: 'default', dataDir: '/repos/boot/.ai/cezar' } as ProjectContext;
+    const boot = { home: testHome(), id: 'default', dataDir: '/repos/boot/.ai/squawk' } as ProjectContext;
     const context = vi.fn();
     projects.bindContexts(boot, { context });
     expect(await projects.resolveProject('default')).toBe(boot);

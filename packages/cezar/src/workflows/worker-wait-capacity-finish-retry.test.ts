@@ -33,7 +33,7 @@ for (const failure of ['diff', 'checkpoint'] as const) {
       if (failure === 'diff') store.updateRun(p.id, { baseBranch: 'nonexistent-ref' });
       else store.move = (id, exit, ...rest) => {
         if (exit !== 'succeed-root' && exit !== 'succeed-root-review') return move(id, exit, ...rest);
-        const release = blockRunWrites(join(root, '.ai/cezar'));
+        const release = blockRunWrites(join(root, '.ai/squawk'));
         try { return move(id, exit, ...rest); } finally { release(); }
       };
       expect(manager.finish(p.id)).toBe(true);
@@ -48,7 +48,7 @@ for (const failure of ['diff', 'checkpoint'] as const) {
       let durableStatus: string | undefined;
       const observe = (run: RunRecord) => {
         if (run.id === p.id && run.status === 'done') {
-          durableStatus = (readPersistedRuns(join(root, '.ai/cezar')) as RunRecord[]).find(run => run.id === p.id)?.status;
+          durableStatus = (readPersistedRuns(join(root, '.ai/squawk')) as RunRecord[]).find(run => run.id === p.id)?.status;
         }
       };
       const stopObserve = onRunWrite(store.lifecycle, observe);

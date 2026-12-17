@@ -50,17 +50,15 @@ afterEach(() => {
 });
 
 it.each(['registered', 'added', 'busy'] as const)('keeps poll and schedule state for a %s project', async (moment) => {
-  vi.stubEnv('CEZ_DRY_RUN', '1');
   vi.stubEnv('HSQ_DRY_RUN', '1');
-  vi.stubEnv('CEZ_PROJECT_WARMUP', '0');
   vi.stubEnv('HSQ_PROJECT_WARMUP', '0');
   const home = Home.sandbox(directory());
   const root = repository();
   execFileSync('git', ['-C', root, 'remote', 'add', 'origin', 'https://github.com/acme/demo.git']);
-  const legacy = join(root, '.ai/cezar');
-  mkdirSync(legacy, { recursive: true });
-  const runs = RunStore.open(legacy);
-  const initial = AutomationStore.open(legacy);
+  const dataDir = join(root, '.ai/squawk');
+  mkdirSync(dataDir, { recursive: true });
+  const runs = RunStore.open(dataDir);
+  const initial = AutomationStore.open(dataDir);
   const stale = new Date(Date.now() - 30 * 86_400_000).toISOString();
   const occurrence = new Date(Date.now() - 180_000).toISOString();
   initial.create({ name: 'Poll', enabled: true, events: ['issue.opened'], intervalSeconds: 300,
@@ -83,7 +81,7 @@ it.each(['registered', 'added', 'busy'] as const)('keeps poll and schedule state
   const events = new WorkspaceEventBus();
   const startScheduler = WorkspaceAutomationScheduler.prototype.start;
   const start = vi.spyOn(WorkspaceAutomationScheduler.prototype, 'start').mockImplementation(function (this: InstanceType<typeof WorkspaceAutomationScheduler>) {
-    // Preparation already refused the busy move. Release before the scheduler's first fire.
+    // Release before the scheduler's first fire.
     release?.release();
     release = undefined;
     return startScheduler.call(this);
@@ -106,7 +104,7 @@ it.each(['registered', 'added', 'busy'] as const)('keeps poll and schedule state
     // bound: schedule completion is signalled by its persisted launched log, after the state write.
     await vi.waitFor(() => expect(AutomationStore.open(projectPaths(root).write).logs({ automationId: 'schedule' })[0]?.result).toBe('launched'), { timeout: 15_000 });
     const current = AutomationStore.open(projectPaths(root).write);
-    expect(current.dataDir).toBe(join(root, moment === 'busy' ? '.ai/cezar' : '.ai/squawk'));
+    expect(current.dataDir).toBe(join(root, '.ai/squawk'));
     expect(current.logs({ automationId: 'poll' })[0]?.result).toBe('baseline');
     expect(Date.parse(current.state('poll')!.cursor!.timestamp)).toBeGreaterThan(Date.now() - 60_000);
     expect(Date.parse(current.state('schedule')!.nextRunAt!)).toBeGreaterThan(Date.now());
@@ -129,42 +127,13 @@ it.each(['registered', 'added', 'busy'] as const)('keeps poll and schedule state
   }
 }, 30_000);
 
-it('replaces a handle opened before a move at lookup and refresh', async () => {
-  const { AutomationCoordinator } = await import('../features/automations/coordinator.ts');
-  const { prepareProject } = await import('../project-migration/auto.ts');
-  const root = repository();
-  mkdirSync(join(root, '.ai/cezar'), { recursive: true });
-  const ownership = new CockpitOwnership();
-  const coordinator = new AutomationCoordinator({ listProjects: async () => [{ id: 'p', root, status: 'ok' }] });
-  const before = coordinator.store('p', root)!;
-  const refreshed = new AutomationCoordinator({ listProjects: async () => [{ id: 'p', root, status: 'ok' }] });
-  const beforeRefresh = refreshed.store('p', root)!;
-  before.create({ name: 'Poll', enabled: false, events: ['issue.opened'], intervalSeconds: 300,
-    task: { prompt: 'Review' } }, 'poll');
-  before.setState('poll', () => ({ revision: 1, cursor: { timestamp: '2026-01-01T00:00:00.000Z' } }));
-  try {
-    await prepareProject(root, { ownership, homes: [] });
-    await refreshed.refresh();
-    expect(refreshed.store('p')).not.toBe(beforeRefresh);
-    expect(refreshed.store('p')?.dataDir).toBe(join(root, '.ai/squawk'));
-    const after = coordinator.store('p')!;
-    expect(after).not.toBe(before);
-    expect(after.dataDir).toBe(join(root, '.ai/squawk'));
-    expect(after.state('poll')?.cursor).toEqual({ timestamp: '2026-01-01T00:00:00.000Z' });
-    after.setState('poll', state => ({ ...state, lastSuccessAt: '2026-02-01T00:00:00.000Z' }));
-    await coordinator.refresh();
-    expect(coordinator.store('p')).toBe(after);
-    expect(AutomationStore.open(projectPaths(root).write).state('poll')?.lastSuccessAt).toBe('2026-02-01T00:00:00.000Z');
-  } finally { ownership.releaseAll(); }
-});
-
-it('writes boot API state after the move and refuses scheduled-task tools under a fence', async () => {
+it('writes boot API state and refuses scheduled-task tools under a fence', async () => {
   const home = Home.sandbox(directory());
   const root = repository();
-  const legacy = join(root, '.ai/cezar');
-  mkdirSync(legacy, { recursive: true });
-  const runs = RunStore.open(legacy);
-  const initial = AutomationStore.open(legacy);
+  const dataDir = join(root, '.ai/squawk');
+  mkdirSync(dataDir, { recursive: true });
+  const runs = RunStore.open(dataDir);
+  const initial = AutomationStore.open(dataDir);
   initial.create({ name: 'Boot schedule', kind: 'schedule', enabled: true,
     schedule: { type: 'daily', hour: 4, minute: 0 }, task: { prompt: 'Scheduled task' } }, 'boot-schedule');
   initial.setState('boot-schedule', () => ({ revision: 1, nextRunAt: new Date(Date.now() + 86_400_000).toISOString() }));
@@ -183,7 +152,7 @@ it('writes boot API state after the move and refuses scheduled-task tools under 
     providerAuth: new ProviderAuthService({ runCommand: async () => ({ stdout: '', stderr: '', exitCode: 1 }) }) }, 0);
   try {
     if (!server.listening) await once(server, 'listening');
-    // bound: scheduler startup signals that boot preparation and its automatic move finished.
+    // bound: scheduler startup signals that boot preparation finished.
     await vi.waitFor(() => expect(started).toHaveBeenCalledTimes(1), { timeout: 15_000 });
     expect(projectPaths(root).write).toBe(join(root, '.ai/squawk'));
     const address = server.address();
@@ -195,7 +164,7 @@ it('writes boot API state after the move and refuses scheduled-task tools under 
     const disk = AutomationStore.open(join(root, '.ai/squawk'));
     expect(disk.get('boot-schedule')).toMatchObject({ enabled: false, revision: 2 });
     expect(disk.state('boot-schedule')).not.toHaveProperty('nextRunAt');
-    expect(existsSync(join(legacy, 'automations.json'))).toBe(false);
+    expect(existsSync(join(root, '.ai/cezar/automations.json'))).toBe(false);
     const read = await fetch(url);
     expect(read.status).toBe(200);
     expect(await read.json()).toMatchObject({ automation: { enabled: false, revision: 2 } });

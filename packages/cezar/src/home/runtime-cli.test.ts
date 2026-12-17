@@ -13,7 +13,7 @@ it('prints global CLI help without preparing a Home', async () => {
   const log = vi.spyOn(console, 'log').mockImplementation(message => {
     if (String(message).startsWith(`Squawk —`)) printed();
   });
-  process.argv = [process.execPath, 'cez', '--help'];
+  process.argv = [process.execPath, 'hsq', '--help'];
   try {
     await import('../index.ts');
     await help;
@@ -38,7 +38,7 @@ it('keeps init command generation inside the CLI home boundary', async () => {
   const log = vi.spyOn(console, 'log').mockImplementation(message => {
     if (String(message).startsWith('\nDone.')) completed();
   });
-  process.argv = [process.execPath, 'cez', 'init', '--repo', root];
+  process.argv = [process.execPath, 'hsq', 'init', '--repo', root];
   try {
     vi.resetModules();
     await import('../index.ts');
@@ -58,14 +58,14 @@ it('keeps the missing-task usage on stderr', async () => {
   let completed!: () => void;
   const done = new Promise<void>(resolve => { completed = resolve; });
   const error = vi.spyOn(console, 'error').mockImplementation(message => {
-    if (String(message).startsWith('usage: cez run')) completed();
+    if (String(message).startsWith('usage: hsq run')) completed();
   });
-  process.argv = [process.execPath, 'cez', 'run'];
+  process.argv = [process.execPath, 'hsq', 'run'];
   try {
     vi.resetModules();
     await import('../index.ts');
     await done;
-    expect(error).toHaveBeenCalledWith('usage: cez run "<task>" [--workflow name] [--model model] [--no-workers] [--no-messaging]');
+    expect(error).toHaveBeenCalledWith('usage: hsq run "<task>" [--workflow name] [--model model] [--no-workers] [--no-messaging]');
     expect(process.exitCode).toBe(1);
   } finally {
     process.argv = argv;

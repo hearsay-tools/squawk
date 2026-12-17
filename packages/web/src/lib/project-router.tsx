@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react'
+import { createContext, useCallback, useContext, useMemo } from 'react'
 import {
   Link as RouterLink,
   matchPath,
@@ -28,14 +28,13 @@ import { useProjectScope } from '@/api/project-scope-context'
  * The active project comes from `ProjectScopeContext` first (authoritative inside the routed
  * tree) and falls back to the URL's own `/p/:projectId` prefix — the app shell renders OUTSIDE
  * the routes (app.tsx wraps `AppRoutes` in the shell), so its nav has no provider above it but
- * still must generate scoped links. Unscoped (legacy flat URL mid-redirect, or a component
- * test rendering without a prefix) everything is the identity, byte-for-byte.
+ * still must generate scoped links. Workspace pages can link to the boot alias.
  */
 
 /** `/p/<id>` at the start of a pathname. One segment, nothing else — `/proxy` must not match. */
 const PROJECT_PREFIX_RE = /^\/p\/([^/]+)(?=\/|$)/
 
-/** The project id a pathname is scoped to, or null for legacy flat paths. */
+/** The project id a pathname is scoped to, or null outside a project. */
 export function pathnameProjectId(pathname: string): string | null {
   const id = PROJECT_PREFIX_RE.exec(pathname)?.[1]
   return id === undefined ? null : decodeURIComponent(id)
@@ -53,6 +52,12 @@ export function stripProjectPrefix(pathname: string): string {
   return rest === '' ? '/' : rest
 }
 
+// Workspace pages share some names with project pages. Only project-exclusive targets
+// need the boot alias there; workspace settings and plugin paths must stay unprefixed.
+export const WorkspaceProjectContext = createContext<string | null>(null)
+
+export const PROJECT_ONLY = /^\/(?:new|tasks|skills|workflows|git|github|settings(?!\/global(?:[/?#]|$)))(?:[/?#]|$)/i
+
 function scopePathname(projectId: string, pathname: string): string {
   // Relative targets resolve against the current (already scoped) location; `/p/…` targets are
   // explicit cross-project links. Both pass through untouched.
@@ -61,15 +66,17 @@ function scopePathname(projectId: string, pathname: string): string {
   return `/p/${encodeURIComponent(projectId)}${pathname}`
 }
 
-/** Prefix a navigation target with a project scope. `null` scope is the identity. */
-export function scopeTo(projectId: string | null, to: To): To {
-  if (projectId === null) return to
+/** Prefix a navigation target with a project scope. */
+export function scopeTo(projectId: string | null, to: To, workspaceProject: string | null = null): To {
+  const path = typeof to === 'string' ? to : to.pathname
+  const scope = projectId ?? (path && PROJECT_ONLY.test(path) ? workspaceProject : null)
+  if (scope === null) return to
   if (typeof to === 'string') {
     // A string target may carry search/hash (`/skills?skill=x`) — prefixing preserves them.
-    return scopePathname(projectId, to)
+    return scopePathname(scope, to)
   }
   if (to.pathname === undefined) return to
-  return { ...to, pathname: scopePathname(projectId, to.pathname) }
+  return { ...to, pathname: scopePathname(scope, to.pathname) }
 }
 
 /**
@@ -88,7 +95,8 @@ export function useActiveProjectId(): string | null {
 /** The step-3.2 helper: turn a flat route target into one scoped to the active project. */
 export function useProjectPath(): (to: To) => To {
   const projectId = useActiveProjectId()
-  return useCallback((to: To) => scopeTo(projectId, to), [projectId])
+  const workspaceProject = useContext(WorkspaceProjectContext)
+  return useCallback((to: To) => scopeTo(projectId, to, workspaceProject), [projectId, workspaceProject])
 }
 
 /** The current path without any `/p/:projectId` prefix. */

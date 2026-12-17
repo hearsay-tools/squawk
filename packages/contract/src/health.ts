@@ -51,13 +51,13 @@ export const capabilitiesSchema = z.object({
   remoteSettingsAdmin: z.boolean(),
   /**
    * Optional feature capability registered by the automations bundled feature: `true` by default,
-   * `false` when `HSQ_AUTOMATIONS=0` (`CEZ_AUTOMATIONS=0`), and omitted when the automations
+   * `false` when `HSQ_AUTOMATIONS=0`, and omitted when the automations
    * feature is absent.
    */
   automations: z.boolean().optional(),
   /**
    * `true` means the bundled Preview feature is loaded and on for this server (#781, on by default;
-   * `HSQ_PREVIEW`, else `CEZ_PREVIEW`, other than `1` turns it off): the `squawk_preview_serve` tool
+   * `HSQ_PREVIEW` other than `1` turns it off): the `squawk_preview_serve` tool
    * is listed, its route answers, the preview WebSocket upgrades and the cockpit offers the pane.
    * `false` means every one of those is absent.
    *
@@ -72,7 +72,7 @@ export const capabilitiesSchema = z.object({
    */
   activity: z.boolean().optional(),
   /**
-   * `false` means `CEZ_HIDE_TOKEN_METRICS=1` asks the browser to omit token counts and monetary
+   * `false` means `HSQ_HIDE_TOKEN_METRICS=1` asks the browser to omit token counts and monetary
    * cost (#481). The telemetry itself still rides in run/event payloads — this is presentation
    * only.
    *

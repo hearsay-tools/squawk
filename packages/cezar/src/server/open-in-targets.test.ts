@@ -1,3 +1,4 @@
+import { markFreshProject } from '../project-migration/fresh.ts';
 import '../built-in-wait-kinds.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { Home } from '../home/home.ts';
@@ -32,9 +33,9 @@ describe('run open-in target dispatch and refusals', () => {
   beforeEach(() => {
     root = mkdtempSync(join(realpathSync(tmpdir()), 'cez-open-targets-'));
     useTestHome(join(root, 'home') ? Home.sandbox(join(root, 'home')) : undefined);
-    vi.stubEnv('CEZ_REMOTE', '0');
-    vi.stubEnv('CEZ_AGENT_MODELS_LOCKED', '1');
-    store = RunStore.open(join(root, '.ai/cezar'));
+    vi.stubEnv('HSQ_REMOTE', '0');
+    vi.stubEnv('HSQ_AGENT_MODELS_LOCKED', '1');
+    store = RunStore.open(join(root, '.ai/squawk'));
     runId = store.createRun({ title: 't', task: 't', workflow: 'quick-task', steps: [] }).id;
     vi.clearAllMocks();
   });
@@ -146,7 +147,9 @@ describe('run open-in target dispatch and refusals', () => {
   });
 
   it('refuses an agent terminal in a worktree under the data folder this binary has not migrated to', async () => {
-    const worktree = join(root, '.ai/squawk/worktrees', runId);
+    mkdirSync(join(root, '.git'));
+    markFreshProject(root);
+    const worktree = join(root, '.ai/cezar/worktrees', runId);
     mkdirSync(worktree, { recursive: true });
     store.updateRun(runId, { worktreePath: worktree });
     const refusal = fallbackProjectWriteError(worktree);
@@ -157,8 +160,8 @@ describe('run open-in target dispatch and refusals', () => {
     expect(openTerminal).not.toHaveBeenCalled();
   });
 
-  it('refuses an unsafe CEZ_OMP_BIN executable before launching', async () => {
-    vi.stubEnv('CEZ_OMP_BIN', '/unsafe\nexecutable');
+  it('refuses an unsafe HSQ_OMP_BIN executable before launching', async () => {
+    vi.stubEnv('HSQ_OMP_BIN', '/unsafe\nexecutable');
     const res = await post('cli:omp');
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: 'the configured OMP executable cannot be used in a terminal command' });

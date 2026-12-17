@@ -24,7 +24,7 @@ import { waitForSettledSample } from './visual-ready'
 const artifactsDir = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e')
 const sessionId = `e2e-worktree-setup-${process.pid}`
 const marker = `cez-e2e-setup-${process.pid}`
-const command = `echo ${marker} > "$CEZ_PROJECT_ROOT/.setup-ran"`
+const command = `echo ${marker} > "$HSQ_PROJECT_ROOT/.setup-ran"`
 
 let browser: AgentBrowser
 let server: ChildProcess
@@ -68,7 +68,7 @@ describe('worktree setup from Settings to the task thread', () => {
       body: JSON.stringify({ worktreeSetup: null }),
     })
     expect(cleared.ok).toBe(true)
-    browser.goto(`${baseUrl}/settings/worktrees`)
+    browser.goto(`${baseUrl}/p/default/settings/worktrees`)
     // Editable once health confirms a local cockpit: the field is read-only until then.
     browser.waitForFunction(
       `(() => { const box = document.querySelector('[data-slot="worktree-setup-commands"]'); return box !== null && !box.readOnly })()`,
@@ -87,7 +87,7 @@ describe('worktree setup from Settings to the task thread', () => {
 
   it('reads well on a 360px phone', () => {
     browser.setViewport(360, 640)
-    browser.goto(`${baseUrl}/settings/worktrees`)
+    browser.goto(`${baseUrl}/p/default/settings/worktrees`)
     browser.waitForFunction(
       `(() => { const box = document.querySelector('[data-slot="worktree-setup-commands"]'); return box !== null && !box.readOnly })()`,
     )
@@ -122,7 +122,7 @@ describe('worktree setup from Settings to the task thread', () => {
     await waitForStatus(baseUrl, created.id, ['waiting', 'review', 'done'])
     expect(readFileSync(join(dataRoot, '.setup-ran'), 'utf8').trim()).toBe(marker)
 
-    browser.goto(`${baseUrl}/tasks/${created.id}`)
+    browser.goto(`${baseUrl}/p/default/tasks/${created.id}`)
     const card = browser.waitForValue(
       `[...document.querySelectorAll('[data-slot="tool-card"]')].map((el) => el.textContent).find((text) => text.includes('${marker}')) ?? null`,
     )

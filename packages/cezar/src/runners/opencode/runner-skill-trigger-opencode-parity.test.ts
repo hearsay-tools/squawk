@@ -33,14 +33,14 @@ it('omits resumeFallbackContextPrefix on a resumed session and injects it on a 4
   const contextPrefix = '<cezar-context id="handoff">\n# Handoff\n</cezar-context>\n\n<cezar-context id="vision">\nOPENCODE-FALLBACK\n</cezar-context>\n\n---\n\n';
   try {
     const first = await driveSeam('opencode', 'baseline', {
-      spec: { cwd: dir, userPrompt: 'start task', env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile } },
+      spec: { cwd: dir, userPrompt: 'start task', env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile } },
     });
     for (const file of [argsFile, stdinFile]) writeFileSync(file, '');
     const resumed = await driveSeam('opencode', 'baseline', {
       spec: {
         cwd: dir, userPrompt: 'keep going', resume: true, sessionId: first.result.sessionId,
         resumeFallbackContextPrefix: contextPrefix,
-        env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile },
+        env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile },
       },
     });
     expect(resumed.v1.filter(event => event.type === 'session')).toEqual([{ type: 'session', sessionId: first.result.sessionId, resumed: true }]);
@@ -54,7 +54,7 @@ it('omits resumeFallbackContextPrefix on a resumed session and injects it on a 4
       spec: {
         cwd: dir, userPrompt: 'keep going', resume: true, sessionId: 'ses_missing_context',
         resumeFallbackContextPrefix: contextPrefix,
-        env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_STDIN_FILE: stdinFile },
+        env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile },
       },
     });
     expect(fallback.v1.filter(event => event.type === 'session')).toEqual([{ type: 'session', sessionId: fallback.result.sessionId, resumed: false }]);

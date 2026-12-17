@@ -108,13 +108,13 @@ export interface CliAddress {
 
 /**
  * What the card prints. With an `address`, the line names this cockpit and project the way a
- * task's env does (`CEZ_COCKPIT_URL`, `CEZ_PROJECT_ID`): `cez automation` never probes for a
+ * task's env does (`HSQ_COCKPIT_URL`, `HSQ_PROJECT_ID`): `hsq automation` never probes for a
  * cockpit on its own, so a line pasted into an ordinary shell needs both to reach this one.
  */
 export function cliOf(draft: AutomationDraft, address?: CliAddress): string {
   const body = toCreateBody(draft)
   const command = bodyFlagExpressible(body) ? flagsOf(body) : `${productCommand()} automation create --json ${shellQuote(JSON.stringify(body))}`
   return address
-    ? `CEZ_COCKPIT_URL=${shellQuote(address.origin)} CEZ_PROJECT_ID=${shellQuote(address.projectId)} HSQ_COCKPIT_URL=${shellQuote(address.origin)} HSQ_PROJECT_ID=${shellQuote(address.projectId)} ${command}`
+    ? `HSQ_COCKPIT_URL=${shellQuote(address.origin)} HSQ_PROJECT_ID=${shellQuote(address.projectId)} ${command}`
     : command
 }

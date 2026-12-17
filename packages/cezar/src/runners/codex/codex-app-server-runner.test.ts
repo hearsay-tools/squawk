@@ -195,8 +195,8 @@ describe('codexTurnStartExtras effort (#45)', () => {
     expect(codexTurnStartExtras({ effort: 'auto' }).effort).toBeUndefined();
   });
 
-  it('does not conflate effort with CEZ_CODEX_REASONING summary', () => {
-    const extras = codexTurnStartExtras({ effort: 'high' }, { CEZ_CODEX_REASONING: 'detailed' });
+  it('does not conflate effort with HSQ_CODEX_REASONING summary', () => {
+    const extras = codexTurnStartExtras({ effort: 'high' }, { HSQ_CODEX_REASONING: 'detailed' });
     expect(extras).toEqual({ summary: 'detailed', effort: 'high' });
   });
 });

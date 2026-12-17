@@ -30,7 +30,7 @@ function run(runner: string, path: string, prompt: string) {
   // driveSeam supplies a fresh cwd and native subprocess on every call. The
   // absolute control path must retain state independently of either lifetime.
   return driveSeam(runner, 'baseline', { spec: { userPrompt: prompt,
-    env: { CEZ_MOCK_FAILURE_CONTROL: path, CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: '' } } });
+    env: { HSQ_MOCK_FAILURE_CONTROL: path, HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '' } } });
 }
 function expectFailure(observation: Awaited<ReturnType<typeof run>>) {
   expect(observation.v1.filter(event => event.type === 'error')).not.toHaveLength(0);
@@ -49,9 +49,9 @@ describe.each(runnersWhere(facts => facts.inputDelivery.acknowledgement === 'res
     const wire = join(control.path, '..', 'wire.ndjson');
     const consumed: string[] = [];
     const observation = await driveSeam(runner, 'baseline', {
-      spec: { userPrompt: opening, env: { CEZ_MOCK_FAILURE_CONTROL: control.path,
-        CEZ_MOCK_DELIVERY_CONTROL: delivery.path, CEZ_MOCK_WIRE_FILE: wire,
-        CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: '' } },
+      spec: { userPrompt: opening, env: { HSQ_MOCK_FAILURE_CONTROL: control.path,
+        HSQ_MOCK_DELIVERY_CONTROL: delivery.path, HSQ_MOCK_WIRE_FILE: wire,
+        HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '' } },
       sessionOptions: { onAgentInputConsumed: ids => consumed.push(...ids) },
       whileOpen: async (session, { v1 }) => {
         try {
@@ -106,7 +106,7 @@ describe.each(BUILT_IN_RUNNER_IDS)('%s native failure control', runner => {
     expectSuccess(await run(runner, control.path, 'inspect the working tree'));
     expect(control.held()).toBe(false);
     const observation = await driveSeam(runner, 'provider-error-controlled', {
-      spec: { env: { CEZ_MOCK_FAILURE_CONTROL: control.path, CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: '' } },
+      spec: { env: { HSQ_MOCK_FAILURE_CONTROL: control.path, HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '' } },
       whileOpen: async (_session, { v1 }) => {
         try {
           await waitFor(control.held);
@@ -136,14 +136,14 @@ describe.each(BUILT_IN_RUNNER_IDS)('%s native failure control', runner => {
     rmSync(control.path);
     const observation = await run(runner, control.path, 'inspect the working tree');
     expectFailure(observation);
-    expect(JSON.stringify(observation)).toContain('CEZ_MOCK_FAILURE_CONTROL');
+    expect(JSON.stringify(observation)).toContain('HSQ_MOCK_FAILURE_CONTROL');
   });
 
   if (runner !== 'claude') it('rejects a Claude-only failure mode instead of silently succeeding', async () => {
     const control = fixture({ mode: 'persistent', opening: 'deliver usage result', failure: 'usage-limit' });
     const observation = await run(runner, control.path, 'deliver usage result');
     expectFailure(observation);
-    expect(JSON.stringify(observation)).toContain('CEZ_MOCK_FAILURE_CONTROL');
+    expect(JSON.stringify(observation)).toContain('HSQ_MOCK_FAILURE_CONTROL');
   });
 });
 
@@ -151,7 +151,7 @@ it('keeps a Pi echo scenario from holding or consuming a later provider failure'
   const control = fixture({ mode: 'gated-once' });
   const echo = await driveSeam('pi', 'baseline', {
     spec: { userPrompt: 'mock:agent-echo mock:provider-error',
-      env: { CEZ_MOCK_FAILURE_CONTROL: control.path, CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: '' } },
+      env: { HSQ_MOCK_FAILURE_CONTROL: control.path, HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '' } },
     whileOpen: async (_session, { v1 }) => {
       try {
         await waitFor(() => control.held() || v1.some(event => event.type === 'turn-end'));
@@ -164,7 +164,7 @@ it('keeps a Pi echo scenario from holding or consuming a later provider failure'
   });
   expectSuccess(echo);
   const failure = await driveSeam('pi', 'provider-error', {
-    spec: { env: { CEZ_MOCK_FAILURE_CONTROL: control.path, CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: '' } },
+    spec: { env: { HSQ_MOCK_FAILURE_CONTROL: control.path, HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '' } },
     whileOpen: async (_session, { v1 }) => {
       try {
         await waitFor(control.held);
@@ -178,7 +178,7 @@ it('keeps a Pi echo scenario from holding or consuming a later provider failure'
 
 it('lets only one matching run claim a released fixture-wide failure', async () => {
   const control = fixture({ mode: 'gated-once' });
-  vi.stubEnv('CEZ_MOCK_FAILURE_CONTROL', control.path);
+  vi.stubEnv('HSQ_MOCK_FAILURE_CONTROL', control.path);
   const first = readFailureControl().failureFor('mock:provider-error');
   const second = readFailureControl().failureFor('CI wait observation 1: passed.');
   expect(control.held()).toBe(true);
@@ -215,11 +215,11 @@ it.each([
   if (typeof config === 'string') writeFileSync(control.path, config);
   const observation = await run('claude', control.path, 'inspect the working tree');
   expectFailure(observation);
-  expect(JSON.stringify(observation)).toContain('CEZ_MOCK_FAILURE_CONTROL');
+  expect(JSON.stringify(observation)).toContain('HSQ_MOCK_FAILURE_CONTROL');
 });
 
 it.each(['', 'relative.json'])('rejects a non-absolute control path: %j', async path => {
   const observation = await run('claude', path, 'inspect the working tree');
   expectFailure(observation);
-  expect(JSON.stringify(observation)).toContain('CEZ_MOCK_FAILURE_CONTROL');
+  expect(JSON.stringify(observation)).toContain('HSQ_MOCK_FAILURE_CONTROL');
 });

@@ -37,7 +37,7 @@ if (!serverHooksSealed()) {
 }
 
 describe('run summaries API', () => {
-  const savedHome = process.env.CEZ_HOME;
+  const savedHome = process.env.HSQ_HOME;
   let home: string;
   let repoRoot: string;
   let store: RunStore;
@@ -46,7 +46,7 @@ describe('run summaries API', () => {
     home = mkdtempSync(join(realpathSync(tmpdir()), 'cez-run-summaries-home-'));
     repoRoot = mkdtempSync(join(realpathSync(tmpdir()), 'cez-run-summaries-repo-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
   });
 
   afterEach(() => {
@@ -101,7 +101,7 @@ describe('run summaries API', () => {
     /** 1 unarchived root and 250 archived roots; arch-1 and arch-2 share a createdAt. */
     const reseed = (extra: unknown[] = []) => {
       store.close();
-      const dataDir = join(repoRoot, '.ai/cezar');
+      const dataDir = join(repoRoot, '.ai/squawk');
       seedRuns(dataDir, [
         run('active', 0, { archived: false }),
         ...Array.from({ length: 250 }, (_, i) => run(`arch-${i + 1}`, i < 2 ? 10 : 10 + i, i === 0 ? { title: 'Bound the run lists', issueNumber: 864 } : {})),
@@ -183,7 +183,7 @@ describe('run summaries API', () => {
           automationId: 'deleted-auto-99', automationRevision: 1, receiptId: 'r2', trigger: 'schedule', occurrenceAt: at(301),
         } }),
       ]);
-      const automationStore = AutomationStore.open(join(repoRoot, '.ai/cezar'));
+      const automationStore = AutomationStore.open(join(repoRoot, '.ai/squawk'));
       automationStore.create({
         name: 'Dependency bump', kind: 'schedule', enabled: false,
         schedule: { type: 'daily', hour: 4, minute: 0 }, task: { prompt: 'Bump deps' },
@@ -195,26 +195,22 @@ describe('run summaries API', () => {
         expect(res.status).toBe(200);
         return archivedRunsResponseSchema.parse(await res.json()).runs.map((row) => row.id);
       };
-      const savedCez = process.env.CEZ_AUTOMATIONS;
-      const savedHsq = process.env.HSQ_AUTOMATIONS;
+      const saved = process.env.HSQ_AUTOMATIONS;
       try {
-        delete process.env.HSQ_AUTOMATIONS;
-        process.env.CEZ_AUTOMATIONS = '1';
+        process.env.HSQ_AUTOMATIONS = '1';
         expect(await search('dependency')).toEqual(['nightly']);
         expect(await search('bump nightly')).toEqual(['nightly']);
         expect(await search('dependency missing')).toEqual([]);
         // Missing/deleted automation definition falls back to matching by recorded automationId while enabled.
         expect(await search('deleted-auto-99')).toEqual(['orphaned']);
         // Disabled Automations emits no row label and adds no extra search text.
-        process.env.CEZ_AUTOMATIONS = '0';
+        process.env.HSQ_AUTOMATIONS = '0';
         expect(await search('dependency')).toEqual([]);
         expect(await search('auto-7f3')).toEqual([]);
         expect(await search('deleted-auto-99')).toEqual([]);
       } finally {
-        if (savedCez === undefined) delete process.env.CEZ_AUTOMATIONS;
-        else process.env.CEZ_AUTOMATIONS = savedCez;
-        if (savedHsq === undefined) delete process.env.HSQ_AUTOMATIONS;
-        else process.env.HSQ_AUTOMATIONS = savedHsq;
+        if (saved === undefined) delete process.env.HSQ_AUTOMATIONS;
+        else process.env.HSQ_AUTOMATIONS = saved;
       }
     });
   });

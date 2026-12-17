@@ -266,7 +266,7 @@ describe('peer waits (R9)', { timeout: 45_000 }, () => {
     await until(() => !!store.getRun(b.id)?.steps.some(step => step.sessionId) && store.getRun(b.id)?.status === RUN_STATUS.waiting);
     // The controller dies while the peer is mid-turn: recovery fails it as interrupted, then continues it.
     const midTurn = (row: RunRecord): RunRecord => ({ ...row, status: RUN_STATUS.running, waits: undefined, steps: row.steps.map(step => ({ ...step, status: STEP_STATUS.running })) });
-    const disk = (readPersistedRuns(join(root, '.ai/cezar')) as RunRecord[]).map(row => row.id === b.id ? midTurn(row) : row);
+    const disk = (readPersistedRuns(join(root, '.ai/squawk')) as RunRecord[]).map(row => row.id === b.id ? midTurn(row) : row);
     await restart(false, disk);
     await until(() => /interrupted/.test(store.getRun(b.id)?.error ?? '') || store.eventLog.readEvents(b.id).some(event => String(event.message ?? '').includes('cezar restarted')));
     expect(store.getRun(b.id)?.status).not.toBe(RUN_STATUS.failed);
@@ -276,7 +276,7 @@ describe('peer waits (R9)', { timeout: 45_000 }, () => {
   // The store reads an unreadable row as no record, as it reads a deleted one: that is not a settlement.
   it('a restart that cannot read the named peer\'s row leaves the wait open', async () => {
     const { a, b, entry } = await parkedOnPeer();
-    const disk = (readPersistedRuns(join(root, '.ai/cezar')) as RunRecord[]).map(row => row.id === b ? { ...row, status: 'unknown-status' } : row);
+    const disk = (readPersistedRuns(join(root, '.ai/squawk')) as RunRecord[]).map(row => row.id === b ? { ...row, status: 'unknown-status' } : row);
     await restart(false, disk);
     expect(store.isUnreadable(b)).toBe(true);
     expect(store.getRun(b)).toBeUndefined();

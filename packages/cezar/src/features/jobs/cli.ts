@@ -1,10 +1,9 @@
 import { parseArgs } from 'node:util';
-import { commandText } from '../../home/command.ts';
 import { JobError, SUPERVISE, jobDirectory, jobStatus, startJob, stopJob, superviseJob, tellAnswerFile, tellStarter } from './job.ts';
 
-const HELP = commandText(`Usage: cez job start <name> [--dir <dir>] -- <command> [args...]
-       cez job status <name> [--dir <dir>]
-       cez job stop <name> [--dir <dir>]
+const HELP = `Usage: hsq job start <name> [--dir <dir>] -- <command> [args...]
+       hsq job status <name> [--dir <dir>]
+       hsq job stop <name> [--dir <dir>]
 
 start   Run a long command so that it outlives this shell call, the turn and the
         agent session. Writes its output to a log file and its exit code to an
@@ -33,13 +32,13 @@ stop    End the job's whole process group: SIGTERM, then SIGKILL after 10 s for
              keep. A process wait accepts the exit file in any --dir.
 -h, --help   Show this help.
 
-The command runs without a shell. For a pipeline, pass: -- sh -c '<pipeline>'.`);
+The command runs without a shell. For a pipeline, pass: -- sh -c '<pipeline>'.`;
 
-/** The verbs `cez job` accepts. */
+/** The verbs `hsq job` accepts. */
 export const JOB_ACTIONS = ['start', 'status', 'stop'] as const;
 const ACTIONS = new Set<string>(JOB_ACTIONS);
 
-/** `cez job`: one JSON object on stdout for a result and on stderr for an error; help is text. */
+/** `hsq job`: one JSON object on stdout for a result and on stderr for an error; help is text. */
 export async function runJobCommand(argv: string[], env: NodeJS.ProcessEnv): Promise<number> {
   if (argv[0] === SUPERVISE) {
     if (argv[3] === '--answer-file' && argv[4]) {

@@ -134,9 +134,9 @@ function ending(scenario) {
     return { say: 'The heartbeat test still fails after two attempts: the timer fires before the store write lands.', result: 'error' };
   }
   if (scenario.end === 'ask') {
-    return { say: `The upgrade works on Node 26. One decision is yours before I finish.\n\nCEZ:ASK ${JSON.stringify(ASK)}`, result: 'success' };
+    return { say: `The upgrade works on Node 26. One decision is yours before I finish.\n\nHSQ:ASK ${JSON.stringify(ASK)}`, result: 'success' };
   }
-  return { say: `Done. \`${scenario.file}\` now covers ${scenario.key}; the new test was red before the fix and is green after it, and typecheck is clean.\n\nCEZ:DONE`, result: 'success' };
+  return { say: `Done. \`${scenario.file}\` now covers ${scenario.key}; the new test was red before the fix and is green after it, and typecheck is clean.\n\nHSQ:DONE`, result: 'success' };
 }
 
 /**
@@ -165,4 +165,4 @@ export function turnScript(scenario) {
 }
 
 /** The reply to every later message in a session: a follow-up or a nudge. */
-export const FOLLOW_UP_REPLY = 'Applied your note and re-ran the focused tests: all green.\n\nCEZ:DONE';
+export const FOLLOW_UP_REPLY = 'Applied your note and re-ran the focused tests: all green.\n\nHSQ:DONE';

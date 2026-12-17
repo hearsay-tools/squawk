@@ -2,8 +2,7 @@ import { createContext } from 'react'
 import { isHtmlPath } from '@/lib/html-report'
 
 /** The project a file link may be stamped with is the run's OWNER — never a viewer/boot project
- * (#925). `TaskFileScope` fills it from the matched `/p/:projectId` route; publish ownership and
- * the legacy-flat redirect are the other two owner sources. */
+ * (#925). `TaskFileScope` fills it from the matched `/p/:projectId` route; a scoped publication supplies its own owner. */
 export type TaskFileContextValue = {
   runId: string
   projectId?: string | undefined
@@ -13,21 +12,12 @@ export type TaskFileContextValue = {
 export const TaskFileContext = createContext<TaskFileContextValue | null>(null)
 
 const ARTIFACT_ID = /^[0-9a-f-]{36}$/i
-/** A publication link `cez artifact publish` prints for its owner: `/p/<owner>/tasks/<run>/files?artifact=<id>`. */
+/** A publication link `hsq artifact publish` prints for its owner: `/p/<owner>/tasks/<run>/files?artifact=<id>`. */
 const SCOPED_ARTIFACT = /^(\/p\/[^/?#]+\/tasks\/[^/?#]+)\/files\?(artifact=[^&#]*)$/
 
 function onlyArtifact(query: string): boolean {
   const params = new URLSearchParams(query)
   return [...params.keys()].length === 1 && ARTIFACT_ID.test(params.get('artifact') ?? '')
-}
-
-/** Publications open in the reader (hearsay-tools/cezarion#2400), which hands non-HTML to Files.
- *  The reader only reads, so a link keeps its owner's project and run and needs no confirm.
- *  `undefined`: not a publication link. */
-function publicationHref(href: string, files: string, reader: string): string | null | undefined {
-  if (href.startsWith(`${files}?artifact=`)) return onlyArtifact(href.slice(files.length + 1)) ? reader + href.slice(files.length) : null
-  const scoped = SCOPED_ARTIFACT.exec(href)
-  return scoped && onlyArtifact(scoped[2]!) ? `${scoped[1]}/report?${scoped[2]}` : undefined
 }
 
 const COCKPIT_PATH = /^\/(?:api|p|tasks|new|settings|skills|workflows|git|github)(?:\/|[?#]|$)/
@@ -67,11 +57,17 @@ export function taskFileHref(destination: string, context: TaskFileContextValue)
   const fragmentAt = destination.indexOf('#')
   const href = fragmentAt < 0 ? destination : destination.slice(0, fragmentAt)
   const fragment = fragmentAt < 0 ? '' : destination.slice(fragmentAt)
-  const prefix = context.projectId ? `/p/${encodeURIComponent(context.projectId)}` : ''
+  // Scoped publications supply their own owner, independent of the viewing thread.
+  const scoped = SCOPED_ARTIFACT.exec(href)
+  if (scoped && onlyArtifact(scoped[2]!)) return `${scoped[1]}/report?${scoped[2]}${fragment}`
+  if (!context.projectId) return null
+  const prefix = `/p/${encodeURIComponent(context.projectId)}`
   const files = `/tasks/${encodeURIComponent(context.runId)}/files`
   const reader = `/tasks/${encodeURIComponent(context.runId)}/report`
-  const publication = publicationHref(href, files, prefix + reader)
-  if (publication !== undefined) return publication === null ? null : publication + fragment
+  // Older transcripts can name a publication of this very task without the project.
+  if (href.startsWith(`${files}?artifact=`) && onlyArtifact(href.slice(files.length + 1))) {
+    return prefix + reader + href.slice(files.length) + fragment
+  }
   if (COCKPIT_PATH.test(href) || matchesScreenRoute(href, context.screenRoutes)) return null
   const path = localPath(href, context.basePath)
   if (path === null) return null

@@ -1,4 +1,3 @@
-import { commandText } from '../../home/command.ts';
 import { randomUUID } from 'node:crypto';
 import type { RunModuleContext } from './types.ts';
 import type { ActiveRun } from '../active-run.ts';
@@ -116,7 +115,7 @@ export function formatSupervisorQuestionNotice(taskId: string, askSeq: number, r
   const lines = [
     `${SUPERVISOR_QUESTION_NOTICE_PREFIX}${taskId} is waiting for your answer (ask ${askSeq}):`,
     ...formatAskRequestLines(request, 'the task'),
-    commandText(`Answer it with: cez worker answer ${taskId} --ask ${askSeq} '<answer>'`),
+    `Answer it with: hsq worker answer ${taskId} --ask ${askSeq} '<answer>'`,
     'If you cannot decide, ask the human with your own question, then answer with their decision.',
   ];
   return lines.join('\n');
@@ -337,7 +336,7 @@ export class WorkerQuestions {
     const spent = this.host.countAutomaticWakes(workerId) + 1;
     if (this.isWorkerFallbackAsk(workerId, askSeq) || spent > this.maxAutoContinues) { this.closeQuestion(workerId, askSeq, 'undeliverable', reason); return; }
     const parentId = supervisorIdOf(run) ?? workerId;
-    const notice = `Not delivered to your parent task ${parentId}: ${reason}. Decide without its answer, ${commandText('or message your parent later with cez message request.')}`;
+    const notice = `Not delivered to your parent task ${parentId}: ${reason}. Decide without its answer, ${'or message your parent later with hsq message request.'}`;
     const questions = askRequestOf(ask)?.questions;
     // One `Header: answer` line per question, as a native answer seam parses a supervisor's answer.
     const text = questions?.length ? questions.map(question => `${question.header}: ${notice}`).join('\n') : notice;
@@ -363,7 +362,7 @@ export class WorkerQuestions {
     const parentId = supervisorIdOf(this.context.store.getRun(workerId)) ?? workerId;
     const spent = this.host.countAutomaticWakes(workerId) + 1;
     if (spent > this.maxAutoContinues) { this.closeQuestion(workerId, askSeq, 'undeliverable', reason); return; }
-    const notice = `Not delivered to your parent task ${parentId}: ${reason}. Decide without its answer, ${commandText('or message your parent later with cez message request.')}`;
+    const notice = `Not delivered to your parent task ${parentId}: ${reason}. Decide without its answer, ${'or message your parent later with hsq message request.'}`;
     const questions = askRequestOf({ questions: card.payload.questions })?.questions;
     const text = questions?.length ? questions.map(question => `${question.header}: ${notice}`).join('\n') : notice;
     let deliveredLiveNative = false;

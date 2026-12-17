@@ -17,10 +17,6 @@ The version-bump PR therefore remains a version-only change.
 The copy retains the source commit as `gitHead`, so stable-release retries can
 verify a version that npm already has.
 
-The release also builds the compatibility packages `@wjarka/cezarion` and
-`cezarion` for the deprecation window; see the owner runbook below. The owner
-performs publication and deprecation.
-
 ## Release channels
 
 - **Stable releases** (`latest`) are **owner-driven and manual**: a maintainer
@@ -58,8 +54,7 @@ npm checks the calling workflow filename (`job_workflow_ref`), so sharing a
 reusable workflow would not give the preview jobs the same identity.
 
 The release stamps all four source workspaces at the same version. Only the
-service ships from these workspaces. The release also generates two forwarding
-packages during the deprecation window:
+service ships. Its only binary is `hsq`.
 
 | Package | Ships? | What it is |
 |---|---|---|
@@ -67,10 +62,7 @@ packages during the deprecation window:
 | `@open-mercato/cezar-api-client` | **no — `private`** | the typed client (`packages/api-client`) |
 | `@hearsay-tools/squawk` | yes | the service + CLI, ships the built cockpit (`packages/cezar`, renamed in the pack copy) |
 | `@open-mercato/cezar-web` | **no — `private`** | the cockpit SPA (`packages/web`) |
-| `@wjarka/cezarion`, then `cezarion` | yes | generated compatibility packages that pin `@hearsay-tools/squawk` exactly (owner runbook below); `alias-cezarion/` holds the shipped alias files and is no longer stamped |
 
-Publish the service first, then the old scoped package, then the old alias.
-Each forwarding package needs its dependencies on the registry before it ships.
 The workspace root is private and is not in the release.
 
 **Private ≠ excluded.** A private package is stamped like everything else — its
@@ -120,14 +112,14 @@ One dispatch takes one **candidate commit** through every stage
    See [The release build](#the-release-build).
 3. **Stage.** The workflow publishes `<version>-rc.<n>` of the candidate under the
    `next` dist-tag, with exact pins between the packages. The stable version is not
-   staged: an alias that depends on its runtime with a caret range would match any
+   staged: a dependent that uses a caret range would match any
    stable version, whatever its dist-tag; a caret range does not match a prerelease.
 4. **Test the published candidate**
    ([`release-candidate-tests.yml`](../.github/workflows/release-candidate-tests.yml)).
    [`scripts/release-smoke.mjs`](../scripts/release-smoke.mjs) waits up to 15 min until
    the registry lists the new version (npm processes a publish for minutes) and up to 5 min more until it
-   serves the version's tarball, then installs the candidate,
-   and its alias when one is published, from the registry into an empty prefix, boots it and loads the cockpit, then boots
+   serves the version's tarball, then installs the candidate
+   from the registry into an empty prefix, boots it and loads the cockpit, then boots
    the version its stable dist-tag holds now (`latest`, or `latest-x.y` on a maintenance
    line) on a fresh home and project and upgrades it to the candidate. On Windows the
    upgrade half is skipped when that version is 0.18.0 or older: its registry refused
@@ -140,8 +132,8 @@ One dispatch takes one **candidate commit** through every stage
    version of the same build under the planned stable tag (`latest`, or `latest-x.y` for
    a maintenance release below `latest`). It checks that every published name's
    stable dist-tag points to that version. Stable workspace dependencies use
-   caret ranges, but the generated forwarding packages always use exact pins.
-6. **Verify.** A read-only job installs the promoted version through `cezarion` and
+   caret ranges.
+6. **Verify.** A read-only job installs the promoted version of `@hearsay-tools/squawk` and
    boots it. This install runs the published package's own scripts, so it runs outside
    the job that holds the OIDC token.
 7. **Finalize.** After both checks pass, a job without the OIDC token opens a
@@ -183,7 +175,7 @@ when the manifest's sha256 differs from the `build` job's `digest` output, the c
 differs from the plan or from the `source/` checkout's `HEAD`, a file is changed,
 missing, extra, a link, or outside the build outputs, or a required file is absent. Then
 it copies the outputs into `source/`. Checked-in files (the manifests, `src` of
-`contract` and `api-client`, `alias-cezarion/`) come from the checkout of the planned
+`contract` and `api-client`) come from the checkout of the planned
 commit, and `scripts/release.mjs` stamps the manifests there. `finalize` stamps the bump
 commit with the same source tooling.
 
@@ -206,7 +198,7 @@ again. A retry after a failed candidate is not a second stable release, so the
 A failed candidate publishes no stable version and leaves `latest` unchanged. The
 `blocker` job files a `release-blocker` issue (marker
 `<!-- cez-release-blocker:v1:release:<version> -->`); a repeat failure of the same
-version comments on it. A failed install through the alias after promotion files
+version comments on it. A failed install of the scoped package after promotion files
 the same issue: that version is on `latest`, so [roll back](#rolling-back).
 So does a failed dist-tag check after promotion, which also stops the bump PR and the
 GitHub Release until a rerun passes, and a stable publish that stopped after some names
@@ -217,6 +209,9 @@ files nothing: a rerun retries it. Before each publish, the workflow also checks
 candidate commit publishes the names the plan checked.
 
 ### Rolling back
+
+The candidate must declare an `hsq` binary. Release tooling drops all other
+bin names from the publication copy, even when the candidate predates this rule.
 
 Dispatch **Release** from `main` with `rollback` checked (a rollback replaces the global
 `latest`, so a maintenance branch refuses it). It releases the last good stable commit
@@ -233,7 +228,7 @@ Moving the `latest` dist-tag back to the old version is not a rollback:
 
 - an installed newer version stays: update checks and `npm install -g` compare
   versions, and the old version is lower;
-- an alias or a dependent that names its runtime with a caret range resolves the
+- a dependent that names its runtime with a caret range resolves the
   highest matching stable version, the broken one, whatever `latest` says;
 - the next release computes its version from the manifests and the registry, so a
   moved tag hides the broken version without retiring it.
@@ -464,7 +459,7 @@ immediately, even if nothing has merged since the last one — that's what the
 `force` input defaults to. A *scheduled* run skips itself when `main` has not moved
 in 24 hours, because that build is already the one tagged `nightly`.
 
-The channel is requested **by name** (`CEZ_RELEASE_CHANNEL=nightly`), never inferred
+The channel is requested **by name** (`HSQ_RELEASE_CHANNEL=nightly`), never inferred
 from the event, so no other workflow's manual dispatch can cut a nightly by accident;
 `computeSnapshot` additionally re-checks that the ref is `main`. Nightlies are
 prereleases under an explicit dist-tag like every other snapshot — they can never
@@ -486,7 +481,7 @@ on re-runs so no publish ever collides. Prerelease versions under explicit
 dist-tags are invisible to a plain `npx -p @hearsay-tools/squawk hsq`, which keeps resolving
 `latest`.
 
-Every package publishes in lockstep, in dependency order, with each intra-release
+The release stamps every workspace in lockstep, with each intra-release
 dependency **pinned to the exact snapshot version** — so a preview always runs
 exactly the code it was built from. The [package identity](#package-identity) determines the
 published service name. The stamper rewrites each workspace pin in the
@@ -515,14 +510,14 @@ prereleases are inert).
 | `ci.yml` → `publish-snapshot` | `main` push gate (`needs: verify`) and provenance permissions |
 | `ci.yml` → `prepare-pr-snapshot` | same-repo PR archives after verification, without publishing credentials |
 | `publish-pr-snapshot.yml` + `.github/scripts/pr-snapshot.cjs` | trusted artifact validation and publishing, current-head/attempt checks, sticky PR comment and summary |
-| `nightly.yml` | the 03:17 UTC rehearsal: main-only guard, "did main move?" check, the verified candidate, the full suite, the same orchestrator with `CEZ_RELEASE_CHANNEL=nightly`, the published-package tests, a `release-blocker` on failure |
+| `nightly.yml` | the 03:17 UTC rehearsal: main-only guard, "did main move?" check, the verified candidate, the full suite, the same orchestrator with `HSQ_RELEASE_CHANNEL=nightly`, the published-package tests, a `release-blocker` on failure |
 | `npm-preview-cleanup.yml` | dist-tag removal on PR close |
 
 Guards: the job runs only for pushes and same-repo PRs (fork PRs get no
 secrets, and `computeSnapshot` re-checks the head repo as defense in depth);
 the dist-tag is always explicit so a snapshot can never become `latest`;
 concurrency is non-cancellable so a publish never stops part-way through the
-set. The forwarding packages publish after the service. **Without the `NPM_TOKEN` secret a snapshot or nightly degrades to a loud dry
+set. **Without the `NPM_TOKEN` secret a snapshot or nightly degrades to a loud dry
 run and stays green** — those jobs still need the token (OIDC is only configured
 for `release.yml`). A stable release with no trusted publisher fails, it does
 not dry-run.
@@ -530,13 +525,10 @@ not dry-run.
 ## One-time admin setup
 
 On **npmjs.com**, signed in as an account with maintainer access to
-`@hearsay-tools/squawk`, `@wjarka/cezarion`, and `cezarion`:
+`@hearsay-tools/squawk`:
 
-1. All three published names already exist: `@hearsay-tools/squawk` (under the
-   `@hearsay-tools` npm organization) and the deprecation-window compatibility
-   packages `@wjarka/cezarion` and `cezarion`.
-2. For **each** of `@hearsay-tools/squawk`, `@wjarka/cezarion`, and `cezarion`:
-   Settings → *Trusted Publisher* → GitHub Actions, then:
+1. Open the package under the `@hearsay-tools` npm organization.
+2. Select Settings → *Trusted Publisher* → GitHub Actions, then:
    - Organization or user: `hearsay-tools`
    - Repository: `squawk`
    - Workflow filename: `release.yml` (filename only, including the extension)
@@ -551,7 +543,7 @@ On **npmjs.com**, signed in as an account with maintainer access to
    next `Release` run, with no `Signed provenance statement` line, not
    `ENEEDAUTH`. The package can already exist; npm still answers 404 when this
    workflow is not a trusted publisher for it.
-   Configure all three packages **before** the next `Release` run — the
+   Configure the trusted publisher **before** the next `Release` run — the
    publishing jobs carry no token, so a missing or stale publisher is a failed
    publish, not a dry run. If a publish fails before any package reaches npm
    (for example, on a Trusted Publisher mismatch for `@hearsay-tools/squawk`),
@@ -570,9 +562,7 @@ On **npmjs.com**, signed in as an account with maintainer access to
    targets the old version, not the one already on the published names.
 3. Keep a **granular access token** for the channels OIDC cannot cover
    (snapshots, nightlies, `npm dist-tag rm`). *Read and write*, **selected
-   packages** `@hearsay-tools/squawk`, `@wjarka/cezarion`, and `cezarion` only
-   — all three names exist, so "all packages" / "able to create" is no longer
-   needed. Set an expiry per your policy (CI fails loudly with
+   packages** `@hearsay-tools/squawk` only. Set an expiry per your policy (CI fails loudly with
    `E401`/`E404`/`EOTP` when it is wrong or lapses).
    - **Tick "Bypass two-factor authentication (2FA)"** under the token's
      *Security settings*. A granular token is NOT exempt from 2FA by default —
@@ -598,7 +588,7 @@ On **npmjs.com**, signed in as an account with maintainer access to
      token can no longer create new packages, and only the preview / nightly /
      cleanup jobs receive it. Those jobs never pass `--tag latest`. The
      trusted publisher is the intended `latest` path, not an exclusive one.
-4. After rotating the token, for every package: Settings → *Publishing access*
+4. After rotating the token, open the package’s Settings → *Publishing access*
    → **"Require two-factor authentication or an automation or granular access
    token"** (preview CI publishes with the token; humans still need 2FA).
 
@@ -614,8 +604,7 @@ On **GitHub** (this repository):
    stay read-only. The `production` environment already gates the Release
    workflow; add reviewers there if a release should require approval.
 
-Nothing is deprecated on the upstream side: this clone publishes under names npm
-has never seen, so `@open-mercato/cezar` and `cezar-cli` keep belonging to
+Do not change upstream packages: `@open-mercato/cezar` and `cezar-cli` keep belonging to
 upstream and are never written to from here.
 
 ## Verifying a preview
@@ -643,111 +632,10 @@ The owner performs registry writes. Agents
 prepare and verify the patch and artifacts; they do not publish, move tags,
 deprecate packages or unpublish versions.
 
-Planner decision X4 interprets the rename table in
-[the approved spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-06-rebrand-and-home-layout.md#2-new-name-squawk)
-as matching forwarding releases throughout the deprecation window. For every
-supported stable, dev, nightly and PR version `V`, publish this set in order:
+New releases do not build `@wjarka/cezarion` or `cezarion`. Keep their published
+versions available. The owner can mark both packages deprecated on npm and
+verify the deprecation message in the registry. Never unpublish them.
 
-1. `@hearsay-tools/squawk@V`. There is no new-name alias package.
-2. `@wjarka/cezarion@V`, then `cezarion@V`. Each old manifest depends exactly on
-   `@hearsay-tools/squawk@V`, including stable releases. The old alias also pins `@wjarka/cezarion@V` exactly,
-   because shipped alias updaters validate that package during preparation and promotion.
-
-The old packages are generated in temporary release directories. They do not
-rename workspaces or change checked-in alias files. Their old bins still target
-`dist/index.js` so shipped update validators accept them. The shim imports the
-new public entry and prints nothing. Each tree also retains `bin.js`,
-`cezarion.js`, `cez.js`, `hsq.js`, `dist/cezarion.js` and `dist/cez.js` for saved
-launch paths. Alias releases from v0.11.0 through v0.17.0 used `bin.js`; P3b
-added the three named alias entries. Scoped releases used `dist/index.js`, then
-added `dist/hsq.js`. The two named scoped entries appeared in an intermediate
-P3b revision and remain available too.
-
-The alias's extra direct runtime pin keeps the canonical nested or hoisted
-runtime layout that the new updater backs up and restores. npm can deduplicate
-the old scoped wrapper's matching runtime dependency. No saved launch path or
-update record changes. The new dispatcher prints one old-command
-notice on stderr; JSON stdout stays parseable.
-
-A build from before cutover (before v0.18.0) accepts an exact-pinned forwarding
-update target. Current-install discovery still follows that build's identity. Target validation checks the alias, old scoped wrapper and new runtime at
-the same exact version and rejects foreign paths. The updater preserves the
-original outer name and launch entry across this first update.
-
-A global alias can have both its old scoped wrapper and its new runtime hoisted
-beside it. Recovery saves the wrapper in a fixed private
-`recovery-scoped-package` slot beside `recovery-package`. The saved alias layout
-and canonical npm paths determine the slot; no update record stores a new path.
-Nested dependencies remain inside the alias backup, and npx keeps its whole-root
-backup. Recovery validates every saved package before replacing roots, copies all
-roots first, and undoes replacements if a later rename fails.
-
-Exact matching versions keep installed copies updating: the updater reinstalls
-the original outer name at the selected runtime version. A single pinned wrapper
-at rename would freeze those copies. A range cannot create a missing
-`cezarion@V` or old scoped version, and a satisfied dependency need not refresh.
-Do not replace the exact pins with a range or `latest`.
-
-### Cutover order: publish, verify, dist-tags, deprecate
-
-Use a dedicated release checkout at the approved source commit. Confirm package
-ownership and trusted-publisher/token access for all three names first. Keep the
-release version, source commit, tarball integrity values and prior channel tags
-in the owner release record.
-
-Before the first stable rename release, run `hsq server-migrate --dry-run` on a
-Mac with a `macosx-ngrok` install and inspect the plan. Automated migration tests
-use a fake `launchctl`, not a real Mac.
-
-1. **Pack and inspect.** Build the approved source and run the release dry-run
-   matrix before any write. Preview archive preparation uses
-   `node scripts/release-snapshot.mjs --pack-only`. It emits `cezar.tgz`,
-   `legacyScoped.tgz` and `legacyAlias.tgz`. For a stable release,
-   stamp the approved version with `node scripts/release.mjs <bump> --dry-run`,
-   then pack the projected service and temporary compatibility trees with
-   the same `withPublicationPackage` and `withCompatibilityPackages` helpers
-   used by the release scripts. Keep their callback open until packing ends;
-   the helpers delete the temporary directories when it returns. Inspect every
-   packed name, version, exact forwarding pin, bin path and source `gitHead`.
-2. **Publish.** For the rename cutover, publish those approved tarballs in the
-   dependency order above with `npm publish <tarball> --ignore-scripts
-   --access public --tag <candidate-tag>`. Use a temporary candidate tag, not
-   `latest`, `dev`, `nightly` or `pr-N`. Use the normal trusted-publishing or
-   provenance credentials for this repository. The automated release scripts
-   publish directly to their selected channel tag; use this staged owner
-   procedure when verification must precede public tag movement.
-3. **Verify.** Read each `name@V` manifest and `dist.integrity` from npm. Confirm
-   the recorded source and exact dependency pins. Install the complete set in a
-   clean directory. Run `cezarion` and `cez` through both old names, confirm one
-   stderr notice, parse JSON output, and check `hsq` has no notice. Verify an
-   old-name install can update and roll back while retaining its launch path.
-   Stop on any missing package, mismatch or failed consumer check. Retry only
-   the same source/version; never retag an incomplete set.
-4. **Move dist-tags.** Only after verification, run `npm dist-tag add <name>@V
-   <channel>` in the same dependency order. The channel is `latest`, `dev`,
-   `nightly` or the intended `pr-N`. Read all tags back and compare with the
-   release record. Restore prior tags if the owner rolls back a channel. Keep
-   the published versions available. PR cleanup removes its tag from the new
-   scoped package, the api-client name and both forwarding names.
-5. **Migrate installations after cutover.** Follow the [installed server procedure](migration.md#installed-servers)
-   for each old home on Ubuntu and macOS. After the first start on each host,
-   check that `kind` in the new [`<config>/install.json`](migration.md#home-directories)
-   is `live`. Do not repair the old marker. Squawk monitors the
-   old home for later writes.
-6. **End the window, then deprecate.** Continue matching forwarding releases
-   until **two minor releases or 60 days after cutover, whichever is later**.
-   At window end, publish and verify the last matching old-name pair and finish
-   its dist-tags as above. Then stop future forwarding publication. The owner
-   must remove the forwarding targets from the release flow in the window-end
-   change before the next release; this patch keeps them enabled for the whole
-   window. Finally run `npm deprecate '@wjarka/cezarion@*' '<message>'` and
-   `npm deprecate 'cezarion@*' '<message>'`. Use the message
-   `This package has moved to @hearsay-tools/squawk. Use hsq instead.` Read the
-   deprecation fields back. **Never unpublish.** Do not write upstream package
-   names. Deprecation text is registry metadata; the dispatcher remains the
-   sole runtime notice.
-
-Neither dry runs nor archive preparation move dist-tags or call `npm deprecate`.
-The forwarding tarball consumer test uses the actual built implementation with
-bundled local dependencies, an empty npm cache and `--offline`; it needs no npm
-registry access.
+Direct users to `@hearsay-tools/squawk` and the `hsq` command. Users with an
+unmigrated home or project must first run `npx -p @hearsay-tools/squawk@0.19.0 hsq`
+to migrate their state before they start the current version.

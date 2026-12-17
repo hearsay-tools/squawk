@@ -49,7 +49,7 @@ for (const picker of [
     for (const theme of ['light', 'dark', 'forced-colors']) {
       it(`${picker.name}: one complete search focus frame at ${width}px in ${theme}`, async () => {
         browser.setViewport(width, width === 360 ? 640 : 900)
-        browser.goto(`${baseUrl}/new`)
+        browser.goto(`${baseUrl}/p/default/new`)
         if (picker.name === 'branch' && width === 360) {
           // A phone opens New Task with Execution settings, which hold the Base branch pill, folded.
           const settings = '[data-slot="execution-options"]'

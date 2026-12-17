@@ -16,17 +16,17 @@ import { randomUUID } from 'node:crypto';
 
 const execFile = promisify(execFileCallback);
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const cli = join(packageRoot, 'dist/index.js');
+const cli = join(packageRoot, 'dist/hsq.js');
 
-test('built worker CLI runs without cez on PATH; headless provision stays local and exits cleanly', { timeout: 120_000 }, async () => {
+test('built worker CLI runs without hsq on PATH; headless provision stays local and exits cleanly', { timeout: 120_000 }, async () => {
   // Squawk may pin TMPDIR under a checkout; ancestor dependencies must not mask
   // a missing dependency in this copied installation.
   const root = await mkdtemp(join(process.platform === 'win32' ? tmpdir() : '/tmp', "cez-worker's-package-"));
   const cwd = join(root, 'empty working directory');
   await mkdir(cwd);
-  const cleanEnv = { ...process.env, CEZ_HOME: join(root, 'home'), CEZ_DELEGATION_URL: '', CEZ_DELEGATION_TOKEN: '' };
+  const cleanEnv = { ...process.env, HSQ_HOME: join(root, 'home'), HSQ_DELEGATION_URL: '', HSQ_DELEGATION_TOKEN: '' };
   try {
-    // The absolute installation entry is sufficient; the shell cannot find any cez executable.
+    // The absolute installation entry is sufficient; the shell cannot find any hsq executable.
     const command = await execFile(process.execPath, [cli, 'worker', 'inspect', '00000000-0000-4000-8000-000000000000'], {
       cwd, env: { ...cleanEnv, PATH: '' }, timeout: 15_000,
     }).then(result => ({ ...result, code: 0 }), error => ({ stdout: String(error.stdout), stderr: String(error.stderr), code: error.code }));
@@ -53,13 +53,13 @@ test('built worker CLI runs without cez on PATH; headless provision stays local 
     await execFile('git', ['config', 'maintenance.auto', 'false'], { cwd: repo });
     await execFile('git', ['-c', 'user.name=test', '-c', 'user.email=test@local', 'commit', '--allow-empty', '-qm', 'base'], { cwd: repo });
     const run = await execFile(process.execPath, [cli, 'run', 'mock:cezar-done', '--repo', repo], {
-      cwd, env: { ...cleanEnv, CEZ_DRY_RUN: '1', CEZ_AUTONAME: '0' }, timeout: 60_000,
+      cwd, env: { ...cleanEnv, HSQ_DRY_RUN: '1', HSQ_AUTONAME: '0' }, timeout: 60_000,
     });
     assert.match(run.stdout, /run (done|review)/);
     const records = readPersistedRuns(expectedDataDir);
     assert.equal(records.length, 1); assert.equal(records[0].delegation.role, 'root');
     assert.deepEqual(records[0].delegation.receipts, []);
-    assert.doesNotMatch(JSON.stringify(records), /CEZ_DELEGATION_TOKEN|CEZ_DELEGATION_URL/);
+    assert.doesNotMatch(JSON.stringify(records), /HSQ_DELEGATION_TOKEN|HSQ_DELEGATION_URL/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -145,7 +145,7 @@ import { createInterface } from 'node:readline';
 import { existsSync, writeFileSync, appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 const wire = ${JSON.stringify(wire)};
-const id = process.env.CEZ_TASK_ID;
+const id = process.env.HSQ_TASK_ID;
 const emit = value => process.stdout.write(JSON.stringify(value) + '\\n');
 // e2e-wait: condition-poll — retry interval follows the fixture state probe; never signals readiness
 const sleep = ms => new Promise(done => setTimeout(done, ms));
@@ -176,11 +176,11 @@ rl.on('line', line => {
 });
 rl.on('close', () => queue.then(() => process.exit(0)));
 `, { mode: 0o755 });
-    const selectedHome = Home.sandbox(join(root, 'cez-home')); process.env.CEZ_DRY_RUN = '1';
-    process.env.CEZ_AUTONAME = '0'; process.env.CEZ_REVIEW_GATE = '1';
-    process.env.CEZ_CLAUDE_BIN = mock; process.env.CLAUDE_CONFIG_DIR = home;
-    delete process.env.CEZ_DELEGATION_TOKEN; delete process.env.CEZ_DELEGATION_URL;
-    store = RunStore.open(join(repo, '.ai/cezar'), { keepLive: true });
+    const selectedHome = Home.sandbox(join(root, 'hsq-home')); process.env.HSQ_DRY_RUN = '1';
+    process.env.HSQ_AUTONAME = '0'; process.env.HSQ_REVIEW_GATE = '1';
+    process.env.HSQ_CLAUDE_BIN = mock; process.env.CLAUDE_CONFIG_DIR = home;
+    delete process.env.HSQ_DELEGATION_TOKEN; delete process.env.HSQ_DELEGATION_URL;
+    store = RunStore.open(projectPaths(repo).write, { keepLive: true });
     const semaphore = new WorkspaceSemaphore({ home: selectedHome, initial: { maxParallel: 1 } });
     manager = new RunManager(store, repo, { home: selectedHome, createRunner, semaphore, work, acquireCiResources });
     // Observe the real launch session without replacing its identity, environment,
@@ -217,17 +217,18 @@ rl.on('close', () => queue.then(() => process.exit(0)));
     const invocation = bundledWorkerInvocation();
     assert.ok(invocation.includes(installed.replaceAll("'", "'\\''")), 'provisioned invocation points inside installed tarball');
     const command = async (args: string[], discard = false) => {
+      const parentEnv = environments.get(parent.id);
+      assert.ok(parentEnv);
+      assert.deepEqual(Object.keys(parentEnv).sort(), ['HSQ_DELEGATION_TOKEN', 'HSQ_DELEGATION_URL']);
       const quoted = args.map(arg => `'${arg.replaceAll("'", "'\\''")}'`).join(' ');
-      const env: NodeJS.ProcessEnv = { ...process.env, ...environments.get(parent.id), PATH: '' };
+      const env: NodeJS.ProcessEnv = { ...process.env, ...parentEnv, PATH: '' };
       for (const name of Object.keys(env)) {
-        if (!name.startsWith('CEZ_')) continue;
-        env['HSQ_' + name.slice(4)] = env[name];
-        delete env[name];
+        if (/^CEZ_/i.test(name)) delete env[name];
       }
       const result = await execFile('/bin/sh', ['-c', `${invocation} ${quoted}`], {
         cwd: consumer, env, timeout: 45_000,
       });
-      assert.equal(result.stderr, "[cez] 'cez' is deprecated; use 'hsq' instead.\n");
+      assert.equal(result.stderr, '');
       return discard ? undefined : JSON.parse(result.stdout);
     };
     const request = randomUUID(); const spawn = ['spawn', '--baseline', 'parent-head', '--request-id', request, 'package worker'];
@@ -295,7 +296,7 @@ rl.on('close', () => queue.then(() => process.exit(0)));
     assert.ok(store.eventLog.readEvents(workerId).length > 0);
     assert.equal(await readFile(join(repo, 'tracked.txt'), 'utf8'), 'dirty parent only\n');
     const publicState = JSON.stringify([store.queries.listRuns(), ...store.queries.listRuns().map(run => store!.eventLog.readEvents(run.id))]);
-    for (const env of environments.values()) assert.equal(publicState.includes(env.CEZ_DELEGATION_TOKEN!), false);
+    for (const env of environments.values()) assert.equal(publicState.includes(env.HSQ_DELEGATION_TOKEN!), false);
   } finally {
     await cleanup();
   }

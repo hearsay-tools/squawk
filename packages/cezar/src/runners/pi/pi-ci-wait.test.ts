@@ -52,13 +52,13 @@ describe('pi ci-wait extension (hearsay-tools/squawk#4260)', () => {
     expect(JSON.parse(result.stdout)).toEqual([{ name: 'from-hsq' }]);
   });
 
-  it('falls back to CEZ_TOOL_CLIENT when HSQ_TOOL_CLIENT is unset and prefers HSQ_TOOL_CLIENT when both are set', () => {
+  it('ignores CEZ_TOOL_CLIENT even when HSQ_TOOL_CLIENT is unset', () => {
     const legacyUrl = writeClient('legacy/client.js', 'from-cez');
     const preferredUrl = writeClient('preferred/client.js', 'from-hsq');
 
     const fallback = loadExtension({ CEZ_TOOL_CLIENT: legacyUrl });
-    expect(fallback.status).toBe(0);
-    expect(JSON.parse(fallback.stdout)).toEqual([{ name: 'from-cez' }]);
+    expect(fallback.status).not.toBe(0);
+    expect(fallback.stderr).toContain('HSQ_TOOL_CLIENT is not set');
 
     const preferred = loadExtension({ HSQ_TOOL_CLIENT: preferredUrl, CEZ_TOOL_CLIENT: legacyUrl });
     expect(preferred.status).toBe(0);

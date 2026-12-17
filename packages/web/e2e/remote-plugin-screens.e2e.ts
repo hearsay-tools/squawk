@@ -92,8 +92,8 @@ beforeAll(async () => {
   initFixtureGitRepo(mainRepo, 'Main Server Project')
 
   // Remote hosted server with both a shared plugin and a remote-only plugin.
-  const remoteEnv = fixtureServeEnv(remoteData, { HSQ_REMOTE: '1', CEZ_AUTONAME: '0' })
-  const remoteHome = Home.sandbox(remoteEnv.CEZ_HOME!)
+  const remoteEnv = fixtureServeEnv(remoteData, { HSQ_REMOTE: '1', HSQ_AUTONAME: '0' })
+  const remoteHome = Home.sandbox(remoteEnv.HSQ_HOME!)
   writePlugin(remoteHome.plugins, 'remote-notes', {
     'index.mjs': remoteOnlySetup,
     'screen.mjs': remoteOnlyScreen,
@@ -136,9 +136,9 @@ beforeAll(async () => {
   writeFakeSshBinary(fakeBinDir, fakeSshConfigPath)
 
   // Main server with only the shared plugin (no remote-notes).
-  const mainEnv = fixtureServeEnv(mainRepo, { CEZ_AUTONAME: '0' })
+  const mainEnv = fixtureServeEnv(mainRepo, { HSQ_AUTONAME: '0' })
   mainEnv.PATH = `${fakeBinDir}:${mainEnv.PATH ?? ''}`
-  const mainHome = Home.sandbox(mainEnv.CEZ_HOME!)
+  const mainHome = Home.sandbox(mainEnv.HSQ_HOME!)
   writePlugin(mainHome.plugins, 'shared-notes', {
     'index.mjs': sharedPluginSetup('main'),
     'screen.mjs': sharedPluginScreen('main'),

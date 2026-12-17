@@ -12,7 +12,7 @@ import { scanSource, staticNodeText } from './ast-tree.ts';
 const SCANNED = ['packages/cezar/src/', 'packages/contract/src/', 'packages/api-client/src/', 'packages/web/src/', 'packages/cezar/scripts/'];
 export const envExamplePath = join(repoRoot, '.env.example');
 
-/** A literal `productEnv` suffix: only it proves both accepted full names. Anything else is `undefined`. */
+/** A literal `productEnv` suffix: only it proves the HSQ name. Anything else is `undefined`. */
 export function productEnvSuffix(argument: EsNode | undefined): string | undefined {
   const suffix = stringOf(nativeUnwrapped(argument));
   return suffix !== undefined && /^[A-Z][A-Z0-9_]*$/.test(suffix) ? suffix : undefined;
@@ -30,10 +30,10 @@ export function envNames(source: string, file = 'file.ts'): string[] {
   return names;
 }
 
-/** The names `source` uses that `documented` lacks. CEZ_MOCK_* controls offline test fault
+/** The names `source` uses that `documented` lacks. HSQ_MOCK_* controls offline test fault
  *  injection, not shipped settings, so the whole prefix is exempt. */
 export const undocumented = (source: string, documented: Set<string>): string[] =>
-  envNames(source).filter((name) => !name.startsWith('CEZ_MOCK_') && !documented.has(name));
+  envNames(source).filter((name) => !name.startsWith('HSQ_MOCK_') && !documented.has(name));
 
 export const documentedNames = (path = envExamplePath): Set<string> =>
   new Set(readFileSync(path, 'utf8').match(/\b(?:CEZ|HSQ)_[A-Z0-9_]+\b/g));
@@ -98,7 +98,7 @@ function envNameSites(): { visitors: Visitors; sites(): Map<string, { node: EsNo
     sites() {
       for (const call of calls) {
         if (!helpers.has(call.name)) continue;
-        for (const prefix of ['HSQ_', 'CEZ_']) add(`${prefix}${call.suffix}`, call.node);
+        add(`HSQ_${call.suffix}`, call.node);
       }
       return sites;
     },
@@ -112,7 +112,7 @@ function envNameVisitors(report: Parameters<AstRule['create']>[0]): Visitors {
     'Program:exit'() {
       documented ??= documentedNames();
       for (const [name, { node }] of scan.sites()) {
-        if (name.startsWith('CEZ_MOCK_') || documented.has(name)) continue;
+        if (name.startsWith('HSQ_MOCK_') || documented.has(name)) continue;
         report(node, `${name} is not in .env.example. It is the one list of settings an operator reads, so document it there in the same commit (hearsay-tools/cezarion#2970).`);
       }
     },

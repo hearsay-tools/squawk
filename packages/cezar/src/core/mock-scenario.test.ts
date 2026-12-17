@@ -256,7 +256,7 @@ describe('silent-tail shared scripts', () => {
     expect(events).toContain('Filing the issue now.');
     events.length = 0;
     vi.useFakeTimers();
-    vi.stubEnv('CEZ_MOCK_RELEASE_FILE', '');
+    vi.stubEnv('HSQ_MOCK_RELEASE_FILE', '');
     try {
       let settled = false;
       const result = Promise.resolve(play(scenarioFor('Your turn ended without a wait or done.', state)!, encoder(events))).then(() => { settled = true; });

@@ -8,7 +8,7 @@ name: Nightly
 # (spec .ai/specs/2026-11-11-one-full-run-delivery-pipeline.md § Release,
 # hearsay-tools/cezarion#3212; docs/publishing.md § Nightlies).
 #
-# `npx cezarion@nightly` gives "what is on the trunk right now" without hunting for a run
+# `npx -p @hearsay-tools/squawk@nightly hsq` gives "what is on the trunk right now" without hunting for a run
 # number. Like every snapshot it publishes a PRERELEASE version under an explicit
 # dist-tag, so it can never become the default install.
 on:
@@ -27,8 +27,7 @@ permissions:
   contents: read
 
 concurrency:
-  # Never cancel mid-publish: an interrupted run could leave the scoped package on
-  # the registry without its alias.
+  # Never cancel a publication in progress.
   group: nightly
   cancel-in-progress: false
 
@@ -51,7 +50,6 @@ jobs:
       publish: ${{ steps.decide.outputs.publish }}
       candidate: ${{ steps.candidate.outputs.sha }}
       previous: ${{ steps.candidate.outputs.previous }}
-      alias: ${{ steps.candidate.outputs.alias }}
 
     steps:
       - name: Check out repository
@@ -103,14 +101,13 @@ jobs:
           script: |
             const { execFileSync } = require('node:child_process');
             const { verifiedMainCommit, npmView } = require('./.github/scripts/release-plan.cjs');
-            const { releasePackages, installAlias } = require('./.github/scripts/release-packages.cjs');
+            const { releasePackages } = require('./.github/scripts/release-packages.cjs');
             const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
             const sha = await verifiedMainCommit({ github, repo: context.repo, git, head: context.sha });
             // A package not on the registry yet has nothing to upgrade from.
             const previous = npmView(releasePackages().publication.cezar.name, { optional: true })?.distTags.latest ?? '';
             core.setOutput('sha', sha);
             core.setOutput('previous', previous);
-            core.setOutput('alias', installAlias());
             await core.summary.addRaw(`Rehearsal candidate: ${sha}; upgrade from ${previous || 'nothing'}.\n`).write();
 
       - name: Write workflow summary
@@ -194,7 +191,6 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           # The channel is requested BY NAME, never inferred from the event — that is
           # what keeps any other workflow_dispatch from cutting a nightly by accident.
-          CEZ_RELEASE_CHANNEL: nightly
           HSQ_RELEASE_CHANNEL: nightly
         run: node scripts/release-snapshot.mjs
 
@@ -232,7 +228,6 @@ jobs:
     uses: ./.github/workflows/release-candidate-tests.yml
     with:
       package: ${{ fromJSON(needs.nightly.outputs.result).rootName }}
-      alias: ${{ needs.decide.outputs.alias }}
       version: ${{ fromJSON(needs.nightly.outputs.result).version }}
       previous: ${{ needs.decide.outputs.previous }}
       ref: ${{ needs.decide.outputs.candidate }}

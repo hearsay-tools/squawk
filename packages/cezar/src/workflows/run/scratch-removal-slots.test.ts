@@ -31,7 +31,7 @@ let root: string;
 let dataDir: string;
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'cez-scratch-slots-'));
-  dataDir = join(root, '.ai/cezar');
+  dataDir = join(root, '.ai/squawk');
   asked.length = 0;
   contexts.length = 0;
   refused.clear();
@@ -172,7 +172,7 @@ describe('the startup orphan sweep', () => {
   it('keeps the fallback directory in the OS temp root of a refused run', () => {
     // A dataDir so deep that the run's scratch falls back to a digest directory in the OS temp root.
     const deep = join(realpathSync(tmpdir()), `cez-deep-slots-${'d'.repeat(80)}`);
-    const deepDataDir = join(deep, 'repo', '.ai', 'cezar');
+    const deepDataDir = join(deep, 'repo', '.ai', 'squawk');
     const id = randomUUID();
     const fallback = agentTmpEnv(deepDataDir, id, {}).TMPDIR!;
     try {

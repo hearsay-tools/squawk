@@ -7,7 +7,7 @@
 // or `npm test`, and never packed (it lives outside packages/). Usage, from the repo root:
 //   node_modules/.bin/tsx .ai/scripts/probe-startup.ts <pi|omp> [fixture-dir] [-- extra args]
 // Extra args go after Squawk's argv, e.g. `-- --approve` for pi in a folder trusted for this run.
-// CEZ_PI_BIN and CEZ_OMP_BIN pick the binary, as they do for Squawk.
+// HSQ_PI_BIN and HSQ_OMP_BIN pick the binary, as they do for Squawk.
 //
 // Isolation: everything lives in one scratch root (printed first), with home/, the agent dir
 // home/.pi/agent or home/.omp/agent, and project/. The child env holds only PATH, LANG, TERM,
@@ -72,7 +72,7 @@ const KILL_GRACE_MS = 2_000;
 
 const RUNNERS = {
   pi: {
-    bin: process.env.CEZ_PI_BIN ?? 'pi',
+    bin: process.env.HSQ_PI_BIN ?? 'pi',
     agentDir: (home: string) => join(home, '.pi', 'agent'),
     argv: (spec: AgentRunSpec) => [...buildPiArgs(spec), '--offline'],
     // pi 1.0.4 answers get_commands with its full list once resources_discover has run.
@@ -83,7 +83,7 @@ const RUNNERS = {
     }, null, 2)),
   },
   omp: {
-    bin: process.env.CEZ_OMP_BIN ?? 'omp',
+    bin: process.env.HSQ_OMP_BIN ?? 'omp',
     agentDir: (home: string) => join(home, '.omp', 'agent'),
     argv: (spec: AgentRunSpec) => buildOmpArgs(spec),
     // omp 18.8.0 answers get_commands with "Unknown command" and pushes available_commands_update.

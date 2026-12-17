@@ -19,7 +19,7 @@ import { createApp } from './server.ts';
  * the last write.
  */
 describe('GET /runs/:id/handoff', () => {
-  const saved = { home: process.env.CEZ_HOME };
+  const saved = { home: process.env.HSQ_HOME };
   let home: string;
   let repoRoot: string;
   let dataDir: string;
@@ -32,7 +32,7 @@ describe('GET /runs/:id/handoff', () => {
     repoRoot = mkdtempSync(join(realpathSync(tmpdir()), 'cez-handoff-repo-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
     clearProjectProbeCache();
-    dataDir = join(repoRoot, '.ai/cezar');
+    dataDir = join(repoRoot, '.ai/squawk');
     store = RunStore.open(dataDir);
     projectId = (await registerProject(repoRoot, undefined, testHome())).id;
   });
@@ -40,7 +40,7 @@ describe('GET /runs/:id/handoff', () => {
   afterEach(() => {
     store.close();
     for (const dir of [home, repoRoot]) rmSync(dir, { recursive: true, force: true });
-    for (const [key, env] of [['home', 'CEZ_HOME']] as const) {
+    for (const [key, env] of [['home', 'HSQ_HOME']] as const) {
       if (saved[key] === undefined) delete process.env[env];
       else process.env[env] = saved[key];
     }

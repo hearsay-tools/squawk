@@ -28,14 +28,14 @@ describe('request-origin guard (#426)', () => {
   let repoRoot: string;
   let store: RunStore;
   let app: Hono;
-  const savedRemote = process.env.CEZ_REMOTE;
-  const savedDryRun = process.env.CEZ_DRY_RUN;
+  const savedRemote = process.env.HSQ_REMOTE;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-guard-'));
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
-    delete process.env.CEZ_REMOTE;
-    process.env.CEZ_DRY_RUN = '1'; // keeps the /api/v1/health probe off the network
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
+    delete process.env.HSQ_REMOTE;
+    process.env.HSQ_DRY_RUN = '1'; // keeps the /api/v1/health probe off the network
     // Capturing stub (the start-run.test.ts pattern) — the guard runs before
     // the handler, so a real run only needs to prove the request got through.
     const manager = {
@@ -54,10 +54,10 @@ describe('request-origin guard (#426)', () => {
   afterEach(() => {
     store.persistence.flush();
     rmSync(repoRoot, { recursive: true, force: true });
-    if (savedRemote === undefined) delete process.env.CEZ_REMOTE;
-    else process.env.CEZ_REMOTE = savedRemote;
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedDryRun;
+    if (savedRemote === undefined) delete process.env.HSQ_REMOTE;
+    else process.env.HSQ_REMOTE = savedRemote;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedDryRun;
   });
 
   const LOOPBACK = '127.0.0.1:4321';
@@ -296,7 +296,7 @@ describe('request-origin guard (#426)', () => {
 });
 
 /**
- * Hosted mode (CEZ_REMOTE=1 — spec §"Deployment modes"): Squawk binds loopback
+ * Hosted mode (HSQ_REMOTE=1 — spec §"Deployment modes"): Squawk binds loopback
  * behind a reverse proxy that forwards the real public Host, so the loopback
  * allowlist must stand down there. CSRF protection stays on — Origin still has
  * to match the served Host.
@@ -305,12 +305,12 @@ describe('request-origin guard — hosted mode (#426)', () => {
   let repoRoot: string;
   let store: RunStore;
   let app: Hono;
-  const savedRemote = process.env.CEZ_REMOTE;
+  const savedRemote = process.env.HSQ_REMOTE;
 
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-guard-hosted-'));
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
-    process.env.CEZ_REMOTE = '1';
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
+    process.env.HSQ_REMOTE = '1';
     const manager = {
       startRun: (_workflow: WorkflowDef, input: StartRunInput) =>
         store.createRun({ title: 't', workflow: '(planned)', task: input.task, steps: [] }),
@@ -327,8 +327,8 @@ describe('request-origin guard — hosted mode (#426)', () => {
   afterEach(() => {
     store.persistence.flush();
     rmSync(repoRoot, { recursive: true, force: true });
-    if (savedRemote === undefined) delete process.env.CEZ_REMOTE;
-    else process.env.CEZ_REMOTE = savedRemote;
+    if (savedRemote === undefined) delete process.env.HSQ_REMOTE;
+    else process.env.HSQ_REMOTE = savedRemote;
   });
 
   const startBody = { task: 'do the thing', steps: [{ id: 'work', prompt: '{{task}}' }] };

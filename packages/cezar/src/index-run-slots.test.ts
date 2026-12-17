@@ -21,7 +21,7 @@ async function freshCliBoot(): Promise<void> {
 // Runner definitions and removal/worker registries must be ready before command code executes.
 const commands: Array<[string, string[]]> = [
   ...['serve', 'run', 'init', 'projects', 'server-install', 'server-deploy', 'server-uninstall',
-    'migrate', 'server-migrate', 'migrate-project', 'discover', 'task'].map(command => [command, []] as [string, string[]]),
+    'discover', 'task'].map(command => [command, []] as [string, string[]]),
   ...[['spawn', '--runner', 'codex'], ['spawn', '--backend=codex'], ['--help'], []].map(args => ['worker', args] as [string, string[]]),
   ...['restore', 'import', 'ignore'].map(operation => ['backup', [operation, 'config.json']] as [string, string[]]),
   ['remote-settings', ['status']], ['backup', ['list']],
@@ -37,19 +37,16 @@ it.each(commands)('%s %j initializes process services before its handler', async
     expect(slots.runSlotsSealed()).toBe(true);
     expect(runners.registeredRunners().map(runner => runner.id)).toEqual([...BUILT_IN_RUNNER_IDS]);
   };
-  if (['migrate', 'server-migrate', 'migrate-project', 'discover', 'task', 'worker', 'backup', 'remote-settings'].includes(command)) {
+  if (['discover', 'task', 'worker', 'backup', 'remote-settings'].includes(command)) {
     const modules: Record<string, [string, string]> = {
       // Mock the handler so the shipped shell forwarder runs before the registry checks.
-      migrate: ['./home/migration-cli.ts', 'runMigrationCommand'],
-      'server-migrate': ['./server-install/migrate-cli.ts', 'runServerMigrateCommand'],
-      'migrate-project': ['./project-migration/cli.ts', 'migrateProjectRunner'],
       discover: ['./discovery/cli.ts', 'runDiscoverCommand'], task: ['./task-cli/cli.ts', 'runTaskCommand'],
       'remote-settings': ['./remote-settings-cli.ts', 'runRemoteSettingsCommand'],
       worker: ['./features/workers/cli.ts', 'runWorkerCommand'], backup: ['./workspace/backup-cli.ts', 'runBackupCommand'],
     };
     const [path, name] = modules[command]!;
     const handler = async () => { check(); return 0; };
-    vi.doMock(path, () => ({ [name]: name === 'migrateProjectRunner' ? () => handler : handler }));
+    vi.doMock(path, () => ({ [name]: handler }));
     const { runSubcommand } = await import('./subcommands.ts');
     expect(await runSubcommand([command, ...args], {})).toBe(0);
     vi.doUnmock(path);

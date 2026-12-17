@@ -12,39 +12,37 @@ import { runnerDefinition } from './runner-registry.ts';
 
 const probeOmp = () => probeRunner('omp', runnerDefinition('omp').detection);
 
-// `productEnv` reads each HSQ_* name before its CEZ_* twin, so a test that sets or clears a CEZ_*
-// setting also clears the twin, or a variable exported in the developer's shell wins.
-const hsqTwins = (...ids: string[]) => ['HSQ_DRY_RUN', ...ids.map((id) => `HSQ_${id}_BIN`)];
-const clearHsqTwins = (...ids: string[]) => { for (const key of hsqTwins(...ids)) vi.stubEnv(key, undefined); };
+const runnerSettings = (...ids: string[]) => ['HSQ_DRY_RUN', ...ids.map((id) => `HSQ_${id}_BIN`)];
+const clearRunnerSettings = (...ids: string[]) => { for (const key of runnerSettings(...ids)) vi.stubEnv(key, undefined); };
 
 describe('probeOmp', () => {
-  const saved = { dry: process.env.CEZ_DRY_RUN, omp: process.env.CEZ_OMP_BIN, pi: process.env.CEZ_PI_BIN };
+  const saved = { dry: process.env.HSQ_DRY_RUN, omp: process.env.HSQ_OMP_BIN, pi: process.env.HSQ_PI_BIN };
   let root: string;
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'cez-probe-omp-'));
-    delete process.env.CEZ_DRY_RUN;
-    clearHsqTwins('OMP', 'PI');
+    delete process.env.HSQ_DRY_RUN;
+    clearRunnerSettings('OMP', 'PI');
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
-    for (const [key, value] of [['CEZ_DRY_RUN', saved.dry], ['CEZ_OMP_BIN', saved.omp], ['CEZ_PI_BIN', saved.pi]] as const) {
+    for (const [key, value] of [['HSQ_DRY_RUN', saved.dry], ['HSQ_OMP_BIN', saved.omp], ['HSQ_PI_BIN', saved.pi]] as const) {
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }
     rmSync(root, { recursive: true, force: true });
   });
 
-  it('reports the mock as present under CEZ_DRY_RUN=1', async () => {
-    process.env.CEZ_DRY_RUN = '1';
+  it('reports the mock as present under HSQ_DRY_RUN=1', async () => {
+    process.env.HSQ_DRY_RUN = '1';
     await expect(probeOmp()).resolves.toEqual({ name: 'omp', available: true, version: `mock (${productIdentity().envPrefix}DRY_RUN=1)` });
   });
 
-  it('reads the version from CEZ_OMP_BIN', async () => {
+  it('reads the version from HSQ_OMP_BIN', async () => {
     const bin = join(root, 'omp');
     writeFileSync(bin, '#!/bin/sh\necho omp/18.4.11\n');
     chmodSync(bin, 0o755);
-    process.env.CEZ_OMP_BIN = bin;
+    process.env.HSQ_OMP_BIN = bin;
     await expect(probeOmp()).resolves.toMatchObject({ name: 'omp', available: true, version: 'omp/18.4.11' });
   });
 
@@ -53,8 +51,8 @@ describe('probeOmp', () => {
     const pi = join(root, 'pi');
     writeFileSync(pi, `#!/bin/sh\ntouch ${piMarker}\necho 1.0.0\n`);
     chmodSync(pi, 0o755);
-    process.env.CEZ_PI_BIN = pi;
-    process.env.CEZ_OMP_BIN = join(root, 'nonexistent-omp');
+    process.env.HSQ_PI_BIN = pi;
+    process.env.HSQ_OMP_BIN = join(root, 'nonexistent-omp');
     await expect(probeOmp()).resolves.toEqual({
       name: 'omp',
       available: false,
@@ -64,15 +62,15 @@ describe('probeOmp', () => {
   });
 
   it('is one of the rows detectEnvironment reports', async () => {
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
     expect((await detectEnvironment()).find((row) => row.name === 'omp')).toMatchObject({ available: true });
   });
 });
 
 // hearsay-tools/cezarion#1042: codex and opencode were the only agent probes that still spawned
-// their real CLI under CEZ_DRY_RUN=1, delaying every dry-run cockpit's banner by the slower of the two.
+// their real CLI under HSQ_DRY_RUN=1, delaying every dry-run cockpit's banner by the slower of the two.
 describe('detectEnvironment: codex and opencode probes', () => {
-  const keys = ['CEZ_DRY_RUN', 'CEZ_CODEX_BIN', 'CEZ_OPENCODE_BIN', 'CEZ_CLAUDE_BIN', 'CEZ_PI_BIN', 'CEZ_OMP_BIN', 'PATH'] as const;
+  const keys = ['HSQ_DRY_RUN', 'HSQ_CODEX_BIN', 'HSQ_OPENCODE_BIN', 'HSQ_CLAUDE_BIN', 'HSQ_PI_BIN', 'HSQ_OMP_BIN', 'PATH'] as const;
   const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
   let root: string;
 
@@ -87,12 +85,12 @@ describe('detectEnvironment: codex and opencode probes', () => {
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'cez-probe-agents-'));
-    delete process.env.CEZ_DRY_RUN;
-    clearHsqTwins('CODEX', 'OPENCODE', 'CLAUDE', 'PI', 'OMP');
-    process.env.CEZ_CODEX_BIN = fakeCli('codex', 'codex-cli 9.9.9');
-    process.env.CEZ_OPENCODE_BIN = fakeCli('opencode', '8.8.8');
+    delete process.env.HSQ_DRY_RUN;
+    clearRunnerSettings('CODEX', 'OPENCODE', 'CLAUDE', 'PI', 'OMP');
+    process.env.HSQ_CODEX_BIN = fakeCli('codex', 'codex-cli 9.9.9');
+    process.env.HSQ_OPENCODE_BIN = fakeCli('opencode', '8.8.8');
     // Keep the other agent probes off the host's real CLIs.
-    for (const key of ['CEZ_CLAUDE_BIN', 'CEZ_PI_BIN', 'CEZ_OMP_BIN'] as const) {
+    for (const key of ['HSQ_CLAUDE_BIN', 'HSQ_PI_BIN', 'HSQ_OMP_BIN'] as const) {
       process.env[key] = join(root, 'absent');
     }
   });
@@ -106,16 +104,16 @@ describe('detectEnvironment: codex and opencode probes', () => {
   });
 
   it('reports one check for every runner, then gh and git', async () => {
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
     const rows = await detectEnvironment();
     expect(rows.map((row) => row.name)).toEqual([...BUILT_IN_RUNNER_IDS, 'gh', 'git']);
   });
 
-  it('spawns neither CLI under CEZ_DRY_RUN=1 and reports both mocks present', async () => {
-    process.env.CEZ_DRY_RUN = '1';
+  it('spawns neither CLI under HSQ_DRY_RUN=1 and reports both mocks present', async () => {
+    process.env.HSQ_DRY_RUN = '1';
     // No override: the fakes are what `codex` and `opencode` would resolve to on PATH.
-    delete process.env.CEZ_CODEX_BIN;
-    delete process.env.CEZ_OPENCODE_BIN;
+    delete process.env.HSQ_CODEX_BIN;
+    delete process.env.HSQ_OPENCODE_BIN;
     process.env.PATH = `${root}:${saved.PATH ?? ''}`;
     const rows = await detectEnvironment();
     expect(spawned('codex')).toBe(false);
@@ -124,10 +122,10 @@ describe('detectEnvironment: codex and opencode probes', () => {
     expect(rows.find((row) => row.name === 'opencode')).toEqual({ name: 'opencode', available: true, version: `mock (${productIdentity().envPrefix}DRY_RUN=1)` });
   });
 
-  // The runners resolve CEZ_*_BIN before the bundled mock, so an override is what a
+  // The runners resolve HSQ_*_BIN before the bundled mock, so an override is what a
   // dry-run task would start, and the probe must check it.
-  it('probes an explicit CEZ_CODEX_BIN / CEZ_OPENCODE_BIN even under CEZ_DRY_RUN=1', async () => {
-    process.env.CEZ_DRY_RUN = '1';
+  it('probes an explicit HSQ_CODEX_BIN / HSQ_OPENCODE_BIN even under HSQ_DRY_RUN=1', async () => {
+    process.env.HSQ_DRY_RUN = '1';
     const rows = await detectEnvironment();
     expect(spawned('codex')).toBe(true);
     expect(spawned('opencode')).toBe(true);
@@ -135,10 +133,10 @@ describe('detectEnvironment: codex and opencode probes', () => {
     expect(rows.find((row) => row.name === 'opencode')).toMatchObject({ available: true, version: '8.8.8' });
   });
 
-  it('reports a missing override as unavailable under CEZ_DRY_RUN=1', async () => {
-    process.env.CEZ_DRY_RUN = '1';
-    process.env.CEZ_CODEX_BIN = join(root, 'absent');
-    process.env.CEZ_OPENCODE_BIN = join(root, 'absent');
+  it('reports a missing override as unavailable under HSQ_DRY_RUN=1', async () => {
+    process.env.HSQ_DRY_RUN = '1';
+    process.env.HSQ_CODEX_BIN = join(root, 'absent');
+    process.env.HSQ_OPENCODE_BIN = join(root, 'absent');
     const rows = await detectEnvironment();
     expect(rows.find((row) => row.name === 'codex')).toMatchObject({ name: 'codex', available: false });
     expect(rows.find((row) => row.name === 'opencode')).toMatchObject({ name: 'opencode', available: false });
@@ -157,8 +155,8 @@ describe('detectEnvironment: codex and opencode probes', () => {
   });
 
   it('still reports a missing CLI as an optional install without dry-run', async () => {
-    process.env.CEZ_CODEX_BIN = join(root, 'absent');
-    process.env.CEZ_OPENCODE_BIN = join(root, 'absent');
+    process.env.HSQ_CODEX_BIN = join(root, 'absent');
+    process.env.HSQ_OPENCODE_BIN = join(root, 'absent');
     const rows = await detectEnvironment();
     expect(rows.find((row) => row.name === 'codex')).toMatchObject({ name: 'codex', available: false });
     expect(rows.find((row) => row.name === 'opencode')).toMatchObject({ name: 'opencode', available: false });
@@ -170,8 +168,8 @@ describe('probeRunner: the Claude version banner', () => {
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'cez-probe-claude-'));
-    clearHsqTwins('CLAUDE');
-    for (const key of ['CEZ_DRY_RUN', 'CEZ_CLAUDE_BIN']) vi.stubEnv(key, undefined);
+    clearRunnerSettings('CLAUDE');
+    for (const key of ['HSQ_DRY_RUN', 'HSQ_CLAUDE_BIN']) vi.stubEnv(key, undefined);
   });
 
   afterEach(() => {
@@ -183,7 +181,7 @@ describe('probeRunner: the Claude version banner', () => {
     const bin = join(root, 'claude');
     writeFileSync(bin, `#!/bin/sh\necho '${banner}'\n`);
     chmodSync(bin, 0o755);
-    vi.stubEnv('CEZ_CLAUDE_BIN', bin);
+    vi.stubEnv('HSQ_CLAUDE_BIN', bin);
     return probeRunner('claude', runnerDefinition('claude').detection);
   };
 
@@ -207,7 +205,7 @@ it('accepts the Antigravity CLI by its bare version and its help, and refuses a 
     const cli = join(root, 'agy'); const ide = join(root, 'antigravity');
     writeFileSync(cli, '#!/bin/sh\nif [ "$1" = "--help" ]; then printf \'Usage of antigravity:\\n  acp  Start the Agent Client Protocol (ACP) stdio server\\n\'; else echo 1.5.14; fi\n', { mode: 0o755 });
     writeFileSync(ide, '#!/bin/sh\nif [ "$1" = "--help" ]; then echo "Usage: antigravity [options][paths...]"; else echo 1.5.14; fi\n', { mode: 0o755 });
-    vi.stubEnv('HSQ_DRY_RUN', undefined); vi.stubEnv('CEZ_DRY_RUN', undefined);
+    vi.stubEnv('HSQ_DRY_RUN', undefined);
     const detection = runnerDefinition('antigravity').detection;
     await expect(probeRunner('antigravity', { ...detection, binOverride: () => cli })).resolves.toMatchObject({ available: true, version: '1.5.14' });
     await expect(probeRunner('antigravity', { ...detection, binOverride: () => ide })).resolves.toMatchObject({ available: false });

@@ -304,7 +304,7 @@ describe('handoffInstructions', () => {
     // A reply settles the question; only CI waits and timers wait for a result or a cancel.
     expect(text).toContain("A human message or any resolved wait wakes you. The user's reply answers your question; PR waits and timers stay open until they resolve or you cancel them with squawk_cancel_wait.");
     expect(text).toContain('Never call squawk_done while anything is unfinished or unverified.');
-    expect(text).toContain('CEZ:PR=');
+    expect(text).toContain('HSQ:PR=');
     expect(text).toContain('## Pasted attachments');
     expect(text).toMatch(new RegExp(String.raw`"Squawk records" block[^\n]*never edit it`));
   });

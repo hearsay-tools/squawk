@@ -21,7 +21,7 @@ import { AppRoutes, matchProjectRoute } from './routes'
 
 /** Real URLs, no basename: the cockpit is always mounted at the origin root, and the server
  *  serves index.html for every non-/api GET (src/server/static-ui.ts), so a deep link like
- *  `/tasks/:id/changes` cold-loads and survives a refresh.
+ *  `/p/:projectId/tasks/:id/changes` cold-loads and survives a refresh.
  *
  *  The shell is inside BrowserRouter because its nav reads the current location, and inside
  *  QueryClientProvider because its status indicators read `/api/v1/health`. Each chip renders

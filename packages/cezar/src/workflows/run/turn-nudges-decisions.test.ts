@@ -62,7 +62,7 @@ describe('closed-session refusal effects through public recovery', () => {
   let workerId: string;
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'cez-refusal-decision-'));
-    store = RunStore.open(join(root, '.ai/cezar'));
+    store = RunStore.open(join(root, '.ai/squawk'));
     const parent = store.createRun({ title: 'legacy parent', task: 'history', workflow: 'quick-task',
       workflowDef: QUICK_TASK_WORKFLOW, runner: 'claude', steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent }] });
     id = parent.id;
@@ -77,7 +77,7 @@ describe('closed-session refusal effects through public recovery', () => {
     // Recovery must reach the gate, while owned capacity prevents later continuation launches.
     const semaphore = new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 }, load: async () => ({ maxParallel: 0, memoryLimitMb: null }) });
     manager = createFixtureManager(store, root, { home: testHome(), semaphore });
-    vi.stubEnv('CEZ_AUTONAME', '0');
+    vi.stubEnv('HSQ_AUTONAME', '0');
   });
   afterEach(async () => {
     manager.dispose();

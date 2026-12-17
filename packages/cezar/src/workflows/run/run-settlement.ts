@@ -392,7 +392,7 @@ export class RunSettlement {
    * runs never enter review; no worktree or an empty diff means plain `done`.
    *
    * The gate is opt-in (open-mercato/cezar#489): the review park happens only when it is enabled
-   * (`reviewGateEnabled` — config toggle over the `CEZ_REVIEW_GATE` env, default
+   * (`reviewGateEnabled` — config toggle over the `HSQ_REVIEW_GATE` env, default
    * OFF) AND the run is not autonomous. Autonomous runs — and runs with the gate
    * off — settle straight to `done`, leaving the diff in the worktree untouched.
    */

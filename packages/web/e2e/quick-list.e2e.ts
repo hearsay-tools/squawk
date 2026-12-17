@@ -196,7 +196,7 @@ beforeAll(async () => {
   seedRuns(dataRoot, FIXTURE)
 
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'], {
-    // Dry-run + a pinned CEZ_HOME, exactly as the shared test env does — see `fixtureServeEnv`.
+    // Dry-run + a pinned HSQ_HOME, exactly as the shared test env does — see `fixtureServeEnv`.
     // Nothing in this spec starts a run, but the boot probes the backends.
     env: fixtureServeEnv(dataRoot),
     stdio: 'ignore',
@@ -368,9 +368,8 @@ describe('task quick-list', () => {
   })
 
   it('lights the row for the task the route has open', () => {
-    // A LEGACY flat deep link, on purpose: pre-multi-project bookmarks must still land, and the
-    // cockpit rewrites them onto the boot project's scoped twin.
-    browser.goto(`${baseUrl}/tasks/fix-done`)
+    // The scoped default alias resolves to the boot project.
+    browser.goto(`${baseUrl}/p/default/tasks/fix-done`)
     pathShown(browser, scoped('/tasks/fix-done'))
     browser.waitForFunction(`document.querySelector('[data-route="task-thread"]') !== null`)
     browser.waitForFunction(`document.querySelector('${ROW}[data-active]') !== null`)
@@ -1460,11 +1459,14 @@ describe('persistent task pins (#93)', () => {
     const runs = await (await fetch(`${baseUrl}/api/v1/runs`)).json() as Array<{ id: string; pinned?: boolean; pinnedAt?: string }>
     expect(runs.find(r => r.id === 'fix-done')).toMatchObject({ pinned: true })
     expect(runs.find(r => r.id === 'fix-failed')).toMatchObject({ pinned: true, pinnedAt: expect.any(String) })
+    // The sidebar and the Finished table load independently after the desktop reload.
+    const finishedRow = '[data-route="finished"] [data-task-row="true"][data-run-id="fix-failed"]'
+    browser.waitForFunction(`document.querySelector('${finishedRow}') !== null`)
     // Unpinning fix-failed removes its sidebar row while leaving it accessible on /finished.
     browser.click('[data-slot="sidebar"] [data-bucket="Finished"] [data-run-id="fix-failed"] [data-slot="pin-toggle"]')
     browser.waitForFunction(`document.querySelector('[data-slot="sidebar"] [data-bucket="Finished"] [data-run-id="fix-failed"]') === null`)
     expect(browser.count('[data-slot="sidebar"] [data-bucket="Pinned"]')).toBe(0)
-    expect(browser.count('[data-route="finished"] [data-task-row="true"][data-run-id="fix-failed"]')).toBe(1)
+    expect(browser.count(finishedRow)).toBe(1)
     const unpinned = await (await fetch(`${baseUrl}/api/v1/runs/fix-failed`)).json()
     expect(unpinned).not.toHaveProperty('pinned')
     expect(unpinned).not.toHaveProperty('pinnedAt')

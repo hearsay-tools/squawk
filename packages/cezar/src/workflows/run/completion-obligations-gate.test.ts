@@ -40,7 +40,7 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'hsq-s4-gate-'));
-    store = RunStore.open(join(root, '.ai/cezar'));
+    store = RunStore.open(join(root, '.ai/squawk'));
     active.clear();
     clearIdle = undefined;
   });
@@ -77,7 +77,7 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
       home: testHome(),
       store,
       repoRoot: root,
-      dataDir: join(root, '.ai/cezar'),
+      dataDir: join(root, '.ai/squawk'),
       work: new TrackedWork(),
       semaphore: new WorkspaceSemaphore({ home: testHome() }),
       disposed: () => false,

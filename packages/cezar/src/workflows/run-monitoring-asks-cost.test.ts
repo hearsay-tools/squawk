@@ -40,7 +40,7 @@ describe('RunManager reported cost accounting', () => {
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await run('git', ['add', '-A'], { cwd: repoRoot });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot);
   });
 
@@ -112,8 +112,8 @@ describe('RunManager reported cost accounting', () => {
   }, 30_000);
 
   it('persists a reported cost from a Claude error result', async () => {
-    const previous = process.env.CEZ_DRY_RUN;
-    process.env.CEZ_DRY_RUN = '1';
+    const previous = process.env.HSQ_DRY_RUN;
+    process.env.HSQ_DRY_RUN = '1';
     try {
       const record = manager.startRun(workflow, {
         task: 'mock:request-error', runner: 'claude', worktree: false,
@@ -121,8 +121,8 @@ describe('RunManager reported cost accounting', () => {
       await waitForProduct(manager, store, () => store.getRun(record.id)?.status === 'failed');
       expect(store.getRun(record.id)?.costUsd).toBe(0);
     } finally {
-      if (previous === undefined) delete process.env.CEZ_DRY_RUN;
-      else process.env.CEZ_DRY_RUN = previous;
+      if (previous === undefined) delete process.env.HSQ_DRY_RUN;
+      else process.env.HSQ_DRY_RUN = previous;
     }
   }, 30_000);
 });
@@ -196,7 +196,7 @@ describe('RunManager monitoring turns', () => {
 
     clock.fire(clock.captured - 1);
     await waitFor(record.id, () => {
-      const events = readFileSync(join(fixture.repoRoot, '.ai/cezar/runs', `${record.id}.ndjson`), 'utf8');
+      const events = readFileSync(join(fixture.repoRoot, '.ai/squawk/runs', `${record.id}.ndjson`), 'utf8');
       return events.includes('automatic monitoring wake-up (1/40)');
     });
     fixture.manager.cancel(competing.id);
@@ -245,15 +245,15 @@ describe('squawk_ask parks as waiting and emits ask.requested (#473)', () => {
 
   beforeEach(async () => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-473-'));
-    savedEnv.CEZ_DRY_RUN = process.env.CEZ_DRY_RUN;
-    process.env.CEZ_DRY_RUN = '1';
+    savedEnv.HSQ_DRY_RUN = process.env.HSQ_DRY_RUN;
+    process.env.HSQ_DRY_RUN = '1';
     await run('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
     await run('git', ['config', 'gc.auto', '0'], { cwd: repoRoot });
     await run('git', ['config', 'maintenance.auto', 'false'], { cwd: repoRoot });
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
     await run('git', ['add', '-A'], { cwd: repoRoot });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot);
     currentId = undefined;
   });
@@ -278,7 +278,7 @@ describe('squawk_ask parks as waiting and emits ask.requested (#473)', () => {
     }, ms);
 
   const readEvents = (id: string): Array<Record<string, unknown>> =>
-    readFileSync(join(repoRoot, '.ai/cezar/runs', `${id}.ndjson`), 'utf8')
+    readFileSync(join(repoRoot, '.ai/squawk/runs', `${id}.ndjson`), 'utf8')
       .trim()
       .split('\n')
       .map((l) => JSON.parse(l));
@@ -300,12 +300,12 @@ describe('squawk_ask parks as waiting and emits ask.requested (#473)', () => {
   // hearsay-tools/squawk#5226: a follow-up sent with `sendMessage` never answers the question card. It
   // reaches the agent after the asking turn, and the run parks again on the card, still unanswered.
   it('a mid-turn follow-up reaches the agent and the run parks again on the open squawk_ask card', async () => {
-    savedEnv.CEZ_OPENCODE_BIN = process.env.CEZ_OPENCODE_BIN;
-    process.env.CEZ_OPENCODE_BIN = join(
+    savedEnv.HSQ_OPENCODE_BIN = process.env.HSQ_OPENCODE_BIN;
+    process.env.HSQ_OPENCODE_BIN = join(
       dirname(fileURLToPath(import.meta.url)),
       '../runners/opencode/__fixtures__/mock-opencode-serve.mjs',
     );
-    delete process.env.CEZ_DRY_RUN;
+    delete process.env.HSQ_DRY_RUN;
 
     const record = manager.startRun(SINGLE_STEP, {
       task: 'mock:hold-cezar-ask choose',

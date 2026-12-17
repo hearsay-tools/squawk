@@ -43,7 +43,7 @@ function controlledSessions() {
       const session: AgentSession = { result, get open() { return open; },
         sendMessage: () => true, sendAgentMessage: () => Promise.resolve(),
         discardQueuedMessages() {}, holdsHumanInput: () => false, end: close, interrupt: close };
-      launched.push({ id: spec.env!.CEZ_TASK_ID!, endTurn: () => event?.({ type: 'turn-end' }), session });
+      launched.push({ id: spec.env!.HSQ_TASK_ID!, endTurn: () => event?.({ type: 'turn-end' }), session });
       queueMicrotask(() => options?.onUiEvent?.({ type: 'session.started', backend: 'claude', sessionId: spec.sessionId! }));
       return session;
     },
@@ -63,10 +63,10 @@ describe('account holds read the execution account', () => {
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-exec-account-'));
     initRepo(repoRoot);
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     semaphore = new WorkspaceSemaphore({ home: testHome() });
     manager = createFixtureManager(store, repoRoot, { home: testHome(), semaphore });
-    vi.stubEnv('CEZ_AUTONAME', '0');
+    vi.stubEnv('HSQ_AUTONAME', '0');
   });
   afterEach(async () => {
     await drainFixtureManagers(repoRoot);
@@ -139,8 +139,8 @@ describe('a held wake does not advertise itself to the workspace line', () => {
   beforeEach(() => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-held-wake-'));
     initRepo(repoRoot);
-    vi.stubEnv('CEZ_AUTONAME', '0');
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    vi.stubEnv('HSQ_AUTONAME', '0');
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     manager = createFixtureManager(store, repoRoot);
   });
   afterEach(async () => {
@@ -159,7 +159,7 @@ describe('a held wake does not advertise itself to the workspace line', () => {
     manager = createFixtureManager(store, repoRoot, { home: testHome(), semaphore });
     const otherRoot = mkdtempSync(join(tmpdir(), 'cez-eligible-wake-'));
     initRepo(otherRoot);
-    const otherStore = RunStore.open(join(otherRoot, '.ai/cezar'));
+    const otherStore = RunStore.open(join(otherRoot, '.ai/squawk'));
     const other = createFixtureManager(otherStore, otherRoot, { home: testHome(), semaphore });
     const queuedWake = (target: RunStore, manager: RunManager, runner: 'claude' | 'codex') => {
       const run = target.createRun({ title: 'parked', task: 'parked', workflow: 'quick-task', runner,

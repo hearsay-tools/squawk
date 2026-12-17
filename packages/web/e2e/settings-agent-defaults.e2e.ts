@@ -72,7 +72,7 @@ function setTextarea(selector: string, value: string) {
 }
 
 const gotoAgents = () => {
-  browser.goto(`${baseUrl}/settings/agent-defaults`)
+  browser.goto(`${baseUrl}/p/default/settings/agent-defaults`)
   browser.waitForFunction(`document.querySelector('[data-slot="agent-defaults-section"]') !== null`)
 }
 

@@ -46,7 +46,7 @@ describe('server with no boot project (hearsay-tools/squawk#4538)', () => {
   };
 
   const stubDeps = () => {
-    const home = testHome({ CEZ_HOME: makeTempDir('hsq-no-boot-home-') });
+    const home = testHome({ HSQ_HOME: makeTempDir('hsq-no-boot-home-') });
     return {
       home,
       version: '0.0.0-test',

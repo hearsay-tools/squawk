@@ -25,7 +25,7 @@ const GIT_ID = ['-c', 'user.name=test', '-c', 'user.email=test@local'];
  * caps concurrent runs at the global `resources.maxParallel`, replacing the
  * old per-repo count. Three contracts, each against real managers on real
  * fixture repos (run.test.ts conventions — check-step slot holders, and the
- * CEZ_DRY_RUN mock agent where a live session is needed):
+ * HSQ_DRY_RUN mock agent where a live session is needed):
  *
  *  1. two managers, cap 2 → a third run queues ACROSS projects;
  *  2. the #347 exemption survives the move: a `waiting` run holds no slot,
@@ -120,7 +120,7 @@ describe('workspace semaphore across RunManagers (step 2.5)', () => {
     semaphore: WorkspaceSemaphore,
   ): { store: RunStore; manager: RunManager; root: string } {
     const root = fixtureRepo(prefix, roots);
-    const store = RunStore.open(join(root, '.ai/cezar'));
+    const store = RunStore.open(join(root, '.ai/squawk'));
     const manager = createFixtureManager(store, root, { home: testHome(), semaphore });
     stores.push(store);
     managers.push(manager);
@@ -128,8 +128,8 @@ describe('workspace semaphore across RunManagers (step 2.5)', () => {
   }
 
   beforeEach(() => {
-    savedEnv.CEZ_DRY_RUN = process.env.CEZ_DRY_RUN;
-    process.env.CEZ_DRY_RUN = '1';
+    savedEnv.HSQ_DRY_RUN = process.env.HSQ_DRY_RUN;
+    process.env.HSQ_DRY_RUN = '1';
   });
 
   it('exempts only the configured number of durable monitoring sessions', async () => {
@@ -159,8 +159,8 @@ describe('workspace semaphore across RunManagers (step 2.5)', () => {
     for (const manager of managers.splice(0)) manager.dispose();
     stores.length = 0;
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-    if (savedEnv.CEZ_DRY_RUN === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedEnv.CEZ_DRY_RUN;
+    if (savedEnv.HSQ_DRY_RUN === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedEnv.HSQ_DRY_RUN;
   });
 
   it('caps concurrent runs across two projects: with cap 2, the third run queues', async () => {
@@ -358,7 +358,7 @@ describe('workspace semaphore across RunManagers (step 2.5)', () => {
 
   it('applies the owning project cap when the manager runs from a Squawk task worktree', async () => {
     const ownerRoot = fixtureRepo('cez-wsem-owner-cap-', roots);
-    const taskRoot = join(ownerRoot, '.ai/cezar/worktrees/task-run');
+    const taskRoot = join(ownerRoot, '.ai/squawk/worktrees/task-run');
     // The manager runs from taskRoot: teardown drains it there before it removes ownerRoot (hearsay-tools/cezarion#1804).
     roots.push(taskRoot);
     mkdirSync(taskRoot, { recursive: true });
@@ -373,7 +373,7 @@ describe('workspace semaphore across RunManagers (step 2.5)', () => {
         projectLimits: new Map([[realpathSync(ownerRoot), 4]]),
       },
     });
-    const store = RunStore.open(join(taskRoot, '.ai/cezar'));
+    const store = RunStore.open(join(taskRoot, '.ai/squawk'));
     const manager = createFixtureManager(store, taskRoot, { home: testHome(), semaphore });
     stores.push(store);
     managers.push(manager);
@@ -404,7 +404,7 @@ describe('workspace semaphore across RunManagers (step 2.5)', () => {
       initial: { maxParallel: 3 },
     });
     await semaphore.refresh();
-    const store = RunStore.open(join(root, '.ai/cezar'), { keepLive: true });
+    const store = RunStore.open(join(root, '.ai/squawk'), { keepLive: true });
     const firstManager = createFixtureManager(store, root, { home: testHome(), semaphore });
     stores.push(store);
 
@@ -511,7 +511,7 @@ describe('workspace semaphore across RunManagers (step 2.5)', () => {
   it('restart continuation releases its starting slot after becoming active', async () => {
     const root = fixtureRepo('cez-wsem-recover-starting-', roots);
     const semaphore = new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 1 } });
-    const store = RunStore.open(join(root, '.ai/cezar'), { keepLive: true });
+    const store = RunStore.open(join(root, '.ai/squawk'), { keepLive: true });
     const manager = createFixtureManager(store, root, { home: testHome(), semaphore });
     stores.push(store);
     managers.push(manager);

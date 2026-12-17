@@ -16,7 +16,7 @@ describe('CI wait native activity', { timeout: 30_000 }, () => {
   afterEach(() => vi.restoreAllMocks());
   it.each(BUILT_IN_RUNNER_IDS)('%s resumes on native activity before CI admission', async runner => {
     github();
-    process.env.CEZ_DRY_RUN = '0';
+    process.env.HSQ_DRY_RUN = '0';
     const adapter = HARNESS_ADAPTERS[runner]!;
     process.env[adapter.binEnv]! = adapter.mockBin;
     const run = manager.startRun(QUICK_TASK_WORKFLOW, { task: adapter.scenarios.hold!, runner });

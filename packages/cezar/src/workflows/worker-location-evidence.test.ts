@@ -39,7 +39,7 @@ describe.runIf(process.platform === 'linux' && process.getuid?.() !== 0)('R43 or
   for (const damage of cases) it.each(BUILT_IN_RUNNER_IDS)(`%s settles a crashed generation beside an outside fallback holder, keeping scratch while ${damage}`, async runner => {
     // Explicit opt-in: this recovery fixture seeds an inactive parent and registers the rebuilt runtime.
     const adapter = HARNESS_ADAPTERS[runner]!;
-    process.env.CEZ_DRY_RUN = '0'; process.env[adapter.binEnv]! = adapter.mockBin;
+    process.env.HSQ_DRY_RUN = '0'; process.env[adapter.binEnv]! = adapter.mockBin;
     const parent = store.createRun({ title: 'parent', task: 'parent', workflow: 'quick-task', steps: [{ id: 'task', kind: STEP_KIND.agent, name: 'Task' }] });
     setRunStatus(store, parent.id, RUN_STATUS.waiting, { currentStepId: 'task', delegation: { role: 'root', permissions: ['spawn', 'inspect'], receipts: [] } });
     const priorTmpdir = process.env.TMPDIR, oldRoot = mkdtempSync('/tmp/cez-old-');
@@ -56,7 +56,7 @@ describe.runIf(process.platform === 'linux' && process.getuid?.() !== 0)('R43 or
     expect(await manager.awaitRunTermination(run.id, 15_000)).toBe(true);
     await Promise.all(executions.splice(0)); await Promise.all(bookkeeping.splice(0));
     manager.dispose(); store.persistence.flush(); reopenRuntime();
-    const dataDir = join(root, '.ai/cezar');
+    const dataDir = join(root, '.ai/squawk');
     writeFileSync(join(dataDir, 'runs', `${run.id}.execution.json`), JSON.stringify(proof));
     writeFileSync(join(dataDir, 'runs', `${run.id}.processes.json`), JSON.stringify({
       ...processes, controller: { pid: 2147483001, startToken: '100' },

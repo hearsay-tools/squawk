@@ -28,9 +28,9 @@ describe("worker waits through RunManager", { timeout: 30_000 }, () => {
   it('interactive markerless wake persists its turn-end decision immediately after its held HTTP ACK', async () => {
     const sessionOf = captureSessions();
     await withHeldAck('opencode', async release => {
-      process.env.CEZ_DRY_RUN = '0';
-      process.env.CEZ_CLAUDE_BIN = HARNESS_ADAPTERS.claude!.mockBin;
-      process.env.CEZ_OPENCODE_BIN = HARNESS_ADAPTERS.opencode!.mockBin;
+      process.env.HSQ_DRY_RUN = '0';
+      process.env.HSQ_CLAUDE_BIN = HARNESS_ADAPTERS.claude!.mockBin;
+      process.env.HSQ_OPENCODE_BIN = HARNESS_ADAPTERS.opencode!.mockBin;
       const p = manager.startRun(QUICK_TASK_WORKFLOW, { task: 'mock:hold', runner: 'opencode' });
       store.commitDelegation([{ id: p.id, delegation: { role: 'root', permissions: ['spawn', 'wait'], receipts: [] } }]);
       await until(() => store.getRun(p.id)?.status === 'waiting');
@@ -53,7 +53,7 @@ describe("worker waits through RunManager", { timeout: 30_000 }, () => {
         const checkpoint = vi.spyOn(store.eventLog, 'appendEvent').mockImplementation((id, event) => {
           // The charge precedes its note. Read before forwarding so this event cannot flush it.
           if (id === p.id && event.type === 'note' && String(event.message).startsWith(NO_WAIT_NUDGE_NOTE)) {
-            disk = (readPersistedRuns(join(root, '.ai/cezar')) as RunRecord[]).find(run => run.id === p.id);
+            disk = (readPersistedRuns(join(root, '.ai/squawk')) as RunRecord[]).find(run => run.id === p.id);
           }
           return append(id, event);
         });

@@ -195,12 +195,12 @@ it('keeps permanent non-setting exemptions exact and rejects product settings in
 
 it('exempts only fixture control names in mock scripts, not product settings or other paths', () => {
   const mock = 'packages/cezar/scripts/mock-native.mjs';
-  expect(scanProductEnvReads(mock, "process.env.CEZ_MOCK_CONTROL; env['CEZ_MOCK_CONTROL'];", [])).toEqual([]);
+  expect(scanProductEnvReads(mock, "process.env.HSQ_MOCK_CONTROL; env['HSQ_MOCK_CONTROL'];", [])).toEqual([]);
   for (const file of [mock, 'packages/cezar/scripts/probe.mjs', 'packages/cezar/src/mock-native.ts']) {
     expect(scanProductEnvReads(file, 'process.env.CEZ_DRY_RUN; env.HSQ_DRY_RUN;', [])).toHaveLength(2);
   }
-  expect(scanProductEnvReads('packages/cezar/src/mock-native.ts', 'env.CEZ_MOCK_CONTROL;', [])).toHaveLength(1);
-  expect(scanProductEnvReads(mock, 'process.env.HSQ_MOCK_CONTROL;', [])).toHaveLength(1);
+  expect(scanProductEnvReads('packages/cezar/src/mock-native.ts', 'env.HSQ_MOCK_CONTROL;', [])).toHaveLength(1);
+  expect(scanProductEnvReads(mock, 'process.env.CEZ_MOCK_CONTROL;', [])).toHaveLength(1);
 });
 
 it.each(['config.key', "config['PATH']", 'config?.key', 'getKey()', '42', 'true', '`prefix_${key}`'])(

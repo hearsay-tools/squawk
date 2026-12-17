@@ -20,7 +20,7 @@ import { unused } from '../workflows/unused.testkit.ts';
 export const run = promisify(execFile);
 export const GIT_ID = ['-c', 'user.name=test', '-c', 'user.email=test@local'];
 
-/** A committed Git repository with a `.ai/cezar` data directory, under a sandboxed empty home:
+/** A committed Git repository with a `.ai/squawk` data directory, under a sandboxed empty home:
  *  `keep` falls back to the workspace default, so the suite never reads the developer's own home. */
 export async function worktreesRepo(): Promise<{ repoRoot: string; cezHome: string }> {
   onTestFinished(scopeFixtureProcesses());
@@ -33,7 +33,7 @@ export async function worktreesRepo(): Promise<{ repoRoot: string; cezHome: stri
   writeFileSync(join(repoRoot, 'base.txt'), 'base\n');
   await run('git', ['add', '-A'], { cwd: repoRoot });
   await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
-  mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
+  mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
   return { repoRoot, cezHome };
 }
 

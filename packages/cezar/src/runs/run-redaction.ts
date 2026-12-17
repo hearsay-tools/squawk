@@ -31,7 +31,7 @@ export class RunRedaction implements RunRedactionPort {
 
   /**
    * Scrub known credential values / token shapes from an event before it is
-   * persisted or fanned out. On by default; `CEZ_REDACT_SECRETS=0` opts out.
+   * persisted or fanned out. On by default; `HSQ_REDACT_SECRETS=0` opts out.
    */
   redact<T extends RunEvent>(event: T): T {
     const mandatory = this.mandatorySecrets();
@@ -47,7 +47,7 @@ export class RunRedaction implements RunRedactionPort {
   }
 
   /** Best-effort scrub of one free-text string bound for `runs.json`. Honors
-   *  the `CEZ_REDACT_SECRETS=0` opt-out itself so every caller inherits it. */
+   *  the `HSQ_REDACT_SECRETS=0` opt-out itself so every caller inherits it. */
   redactText(text: string): string {
     return redactText(text, this.mandatorySecrets(), () => this.hostSecrets());
   }

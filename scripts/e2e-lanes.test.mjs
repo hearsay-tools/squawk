@@ -154,7 +154,7 @@ test('CLI exits nonzero when the full local suite skips for a missing browser', 
 test('cleanup removes task worktrees that a lane leaves inside its temporary root', async (t) => {
   const { root, repo } = fixture(t);
   writeFileSync(join(repo, '.ai/scripts/test-env-up.sh'), '#!/bin/sh\nmkdir -p .ai/qa\nprintf \'{"browser":{"installed":true},"baseUrl":"http://127.0.0.1:%s"}\\n\' "${E2E_BROWSER_NAMESPACE}" > .ai/qa/test-env.json\n');
-  writeFileSync(join(repo, '.ai/scripts/e2e.sh'), '#!/bin/sh\nmkdir -p .ai/cezar/worktrees\ngit worktree add -b "fixture-$E2E_BROWSER_NAMESPACE" .ai/cezar/worktrees/fixture HEAD\necho TEST_E2E_STATUS=passed\n');
+  writeFileSync(join(repo, '.ai/scripts/e2e.sh'), '#!/bin/sh\nmkdir -p .ai/squawk/worktrees\ngit worktree add -b "fixture-$E2E_BROWSER_NAMESPACE" .ai/squawk/worktrees/fixture HEAD\necho TEST_E2E_STATUS=passed\n');
   const scratch = join(root, 'scratch');
   const result = await runLocalSuite({ repoRoot: repo, scratchRoot: scratch, buildSource: async () => {} });
   assert.equal(result.status, 'passed');
@@ -270,7 +270,7 @@ test('nested lane cleanup cannot delete matching parent or sibling refs', (t) =>
   gitText(repo, 'branch', name);
   // Old shared administration fails here: the sibling sees the parent's new branch.
   gitText(second, 'branch', name);
-  const nested = join(first, '.ai/cezar/worktrees/task');
+  const nested = join(first, '.ai/squawk/worktrees/task');
   gitText(first, 'worktree', 'add', '-b', name, nested, 'HEAD');
   removeLane({ repoRoot: repo, laneRoot: first });
   assert.equal(existsSync(first), false);
@@ -667,7 +667,7 @@ test('served prepare and sync replace checkout skills and workflows with fixed c
     mkdirSync(join(repo, relative), { recursive: true });
     for (let i = 0; i < 5; i++) writeFileSync(join(repo, relative, `dummy-${i}.md`), `dummy skill ${i}\n`);
   }
-  writeFileSync(join(repo, '.ai/cezar/workflows/dummy.yaml'), 'name: dummy\nskills: [dummy-0]\n');
+  writeFileSync(join(repo, '.ai/squawk/workflows/dummy.yaml'), 'name: dummy\nskills: [dummy-0]\n');
   gitText(repo, 'add', '.');
   gitText(repo, 'commit', '-qm', 'checkout catalogs');
   const target = join(root, 'served');
@@ -684,7 +684,7 @@ test('served prepare and sync replace checkout skills and workflows with fixed c
   rmSync(join(repo, '.ai/skills/dummy-0.md'));
   writeFileSync(join(repo, '.ai/skills/dummy-1.md'), 'edited checkout skill\n');
   writeFileSync(join(repo, '.ai/skills/extra.md'), 'untracked checkout skill\n');
-  writeFileSync(join(repo, '.ai/cezar/workflows/extra.yaml'), 'name: extra\nskills: [dummy-1]\n');
+  writeFileSync(join(repo, '.ai/squawk/workflows/extra.yaml'), 'name: extra\nskills: [dummy-1]\n');
   mkdirSync(join(target, '.ai/skills'), { recursive: true });
   writeFileSync(join(target, '.ai/skills/stale.md'), 'served-only skill\n');
   writeFileSync(join(repo, 'kept.txt'), 'current source edit\n');

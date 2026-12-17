@@ -136,11 +136,11 @@ describe('worker parks, slots and session close', { timeout: 45_000 }, () => {
     release();
     await until(() => parkedOn(p.id, observed.id));
     store.persistence.flush();
-    const before = readPersistedRuns(join(root, '.ai/cezar')) as Array<{ id: string }>;
+    const before = readPersistedRuns(join(root, '.ai/squawk')) as Array<{ id: string }>;
     // The worker settles durably, and the process dies before the parent observes it.
     fixtureUpdateRun(settles.id, { status: RUN_STATUS.done });
     store.persistence.flush();
-    const after = readPersistedRuns(join(root, '.ai/cezar')) as Array<{ id: string }>;
+    const after = readPersistedRuns(join(root, '.ai/squawk')) as Array<{ id: string }>;
     // bound: the registered 600 s deadline exceeds the 45 s row guard; fake timers drive expiry.
     const disk = before.map(record => record.id === settles.id ? after.find(next => next.id === settles.id)! : record);
     expect(disk.find(record => record.id === p.id)).toMatchObject({ waits: expect.arrayContaining([expect.objectContaining({ id: observed.id, phase: WAIT_PHASE.open })]) });
@@ -167,7 +167,7 @@ describe('worker parks, slots and session close', { timeout: 45_000 }, () => {
     release();
     await until(() => parkedOn(p.id, missingWait.id));
     store.persistence.flush();
-    const before = readPersistedRuns(join(root, '.ai/cezar')) as Array<{ id: string }>;
+    const before = readPersistedRuns(join(root, '.ai/squawk')) as Array<{ id: string }>;
     // Drop `missing` (no retained result) and corrupt `unreadable` so `store.isUnreadable` is true.
     const disk = before
       .filter(record => record.id !== missing.id)

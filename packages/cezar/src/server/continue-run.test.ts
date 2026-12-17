@@ -40,17 +40,17 @@ describe('POST /api/v1/runs/:id/continue override', () => {
   };
   let captured: { id: string; opts: ContinueOpts } | undefined;
   let home: string;
-  const savedDryRun = process.env.CEZ_DRY_RUN;
-  const savedHome = process.env.CEZ_HOME;
+  const savedDryRun = process.env.HSQ_DRY_RUN;
+  const savedHome = process.env.HSQ_HOME;
 
   beforeEach(() => {
-    process.env.CEZ_DRY_RUN = '1';
+    process.env.HSQ_DRY_RUN = '1';
     // Agent accounts resolve against `~/.cezar/` — pinned to a temp home so the machine's real
     // logins can neither be read nor decide the outcome.
     home = mkdtempSync(join(realpathSync(tmpdir()), 'cez-continue-home-'));
     useTestHome(home ? Home.sandbox(home) : undefined);
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-continue-'));
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     captured = undefined;
     runId = store.createRun({
       title: 't',
@@ -70,8 +70,8 @@ describe('POST /api/v1/runs/:id/continue override', () => {
   afterEach(() => {
     store.persistence.flush();
     for (const dir of [repoRoot, home]) rmSync(dir, { recursive: true, force: true });
-    if (savedDryRun === undefined) delete process.env.CEZ_DRY_RUN;
-    else process.env.CEZ_DRY_RUN = savedDryRun;
+    if (savedDryRun === undefined) delete process.env.HSQ_DRY_RUN;
+    else process.env.HSQ_DRY_RUN = savedDryRun;
     if (savedHome === undefined) useTestHome(undefined);
     else useTestHome(savedHome ? Home.sandbox(savedHome) : undefined);
   });
@@ -113,7 +113,7 @@ describe('POST /api/v1/runs/:id/continue override', () => {
 
   it('rejects a model override while locked but still permits switching runners', async () => {
     writeFileSync(
-      join(repoRoot, '.ai', 'cezar', 'config.json'),
+      join(repoRoot, '.ai', 'squawk', 'config.json'),
       JSON.stringify({ modelsLocked: true }),
       'utf8',
     );

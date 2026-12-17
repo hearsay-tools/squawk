@@ -46,16 +46,16 @@ beforeAll(async () => {
   execFileSync('git', ['init', '-q', '-b', 'main', project])
   mkdirSync(join(project, '.ai/squawk/runs'), { recursive: true })
   const env = fixtureServeEnv(project)
-  mkdirSync(env.CEZ_HOME!, { recursive: true })
-  const home = Home.sandbox(env.CEZ_HOME!)
+  mkdirSync(env.HSQ_HOME!, { recursive: true })
+  const home = Home.sandbox(env.HSQ_HOME!)
   Home.seedBytes(home, home.workspaceConfig, Buffer.from(JSON.stringify({ projects: [{ id: projectId, root: project }] })))
   const source = join(root, 'published-results.html')
   writeFileSync(source, '<!doctype html><title>Published research results</title><main><h1>Research results</h1><p style="height:3000px">Long report body</p><p>End of report</p></main>')
   publication = JSON.parse(execFileSync(process.execPath, [squawkCli, 'artifact', 'publish', source], {
-    cwd: project, env: { ...env, CEZ_PROJECT_ID: projectId, CEZ_TASK_ID: runId, CEZ_ARTIFACTS_DIR: join(project, '.ai/squawk/runs', `${runId}-artifacts`) }, encoding: 'utf8',
+    cwd: project, env: { ...env, HSQ_PROJECT_ID: projectId, HSQ_TASK_ID: runId, HSQ_ARTIFACTS_DIR: join(project, '.ai/squawk/runs', `${runId}-artifacts`) }, encoding: 'utf8',
   }))
   unreferencedPublication = JSON.parse(execFileSync(process.execPath, [squawkCli, 'artifact', 'publish', source], {
-    cwd: project, env: { ...env, CEZ_PROJECT_ID: projectId, CEZ_TASK_ID: otherRunId, CEZ_ARTIFACTS_DIR: join(project, '.ai/squawk/runs', `${otherRunId}-artifacts`) }, encoding: 'utf8',
+    cwd: project, env: { ...env, HSQ_PROJECT_ID: projectId, HSQ_TASK_ID: otherRunId, HSQ_ARTIFACTS_DIR: join(project, '.ai/squawk/runs', `${otherRunId}-artifacts`) }, encoding: 'utf8',
   }))
   rmSync(source)
   const records = [[runId, 'Report card source'], [otherRunId, 'Other conversation'], [agentRunId, 'Agent report conversation']].map(([id, title]) => makeRunRecord({

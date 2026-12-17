@@ -3,7 +3,7 @@ import type { CockpitScreen, HealthResponse } from '@open-mercato/cezar-api-clie
 import { activeNavItem, visibleNavItems, workspaceNavItems, type Navigation } from '@/components/nav-items'
 import { matchPath, matchRoutes } from 'react-router'
 
-import { stripProjectPrefix } from './project-router'
+import { PROJECT_ONLY, stripProjectPrefix } from './project-router'
 import { visibleSettingsSections, type SettingsScope } from '@/routes/settings/registry'
 
 export interface PageTitleContext {
@@ -37,6 +37,7 @@ export function pageTitleContext(
   navigation?: Navigation,
   screens?: HealthResponse['cockpitScreens'],
 ): PageTitleContext {
+  if (PROJECT_ONLY.test(pathname)) return { pageLabel: null, taskId: null }
   const projectPath = stripProjectPrefix(pathname)
   const task = matchPath({ path: '/tasks/:id/*', end: true }, projectPath)
   if (task) return { pageLabel: null, taskId: task.params.id ?? null }

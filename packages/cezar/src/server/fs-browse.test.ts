@@ -27,9 +27,9 @@ import type { FsBrowseResponse } from './fs-browse.ts';
  */
 describe('GET /api/v1/fs/browse (step 4.1)', () => {
   const savedHome = process.env.HOME;
-  const savedCezHome = process.env.CEZ_HOME;
-  const savedRemote = process.env.CEZ_REMOTE;
-  const savedBrowseRoot = process.env.CEZ_BROWSE_ROOT;
+  const savedCezHome = process.env.HSQ_HOME;
+  const savedRemote = process.env.HSQ_REMOTE;
+  const savedBrowseRoot = process.env.HSQ_BROWSE_ROOT;
   /** Stands in for the operator's `$HOME` — `os.homedir()` honors it on posix. */
   let home: string;
   /** A real directory that is NOT under `home`: the escape target. */
@@ -42,8 +42,8 @@ describe('GET /api/v1/fs/browse (step 4.1)', () => {
     outside = realpathSync(mkdtempSync(join(tmpdir(), 'cez-fs-browse-outside-')));
     process.env.HOME = home;
     useTestHome(join(home, '.cezar') ? Home.sandbox(join(home, '.cezar')) : undefined);
-    delete process.env.CEZ_REMOTE; // local mode is the default under test
-    delete process.env.CEZ_BROWSE_ROOT;
+    delete process.env.HSQ_REMOTE; // local mode is the default under test
+    delete process.env.HSQ_BROWSE_ROOT;
 
     mkdirSync(join(home, 'projects/repo/.git'), { recursive: true });
     mkdirSync(join(home, 'projects/plain'), { recursive: true });
@@ -55,8 +55,8 @@ describe('GET /api/v1/fs/browse (step 4.1)', () => {
     symlinkSync(join(home, 'projects/repo'), join(home, 'link-inside'));
 
     const repoRoot = join(home, 'boot');
-    mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
-    store = RunStore.open(join(repoRoot, '.ai/cezar'));
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
     app = createApp({ home: testHome(),
       repoRoot,
       store,
@@ -69,9 +69,9 @@ describe('GET /api/v1/fs/browse (step 4.1)', () => {
     store.persistence.flush();
     for (const [key, value] of [
       ['HOME', savedHome],
-      ['CEZ_HOME', savedCezHome],
-      ['CEZ_REMOTE', savedRemote],
-      ['CEZ_BROWSE_ROOT', savedBrowseRoot],
+      ['HSQ_HOME', savedCezHome],
+      ['HSQ_REMOTE', savedRemote],
+      ['HSQ_BROWSE_ROOT', savedBrowseRoot],
     ] as const) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
@@ -204,7 +204,7 @@ describe('GET /api/v1/fs/browse (step 4.1)', () => {
       // it — so this also proves the hosted root expands the tilde.
       mkdirSync(join(home, '.cezar'), { recursive: true });
       Home.seedBytes(testHome(), workspaceConfigPath(undefined, testHome()), Buffer.from(JSON.stringify({ browseRoot: '~/projects', projectsDir: '~/checkouts' })));
-      process.env.CEZ_REMOTE = '1';
+      process.env.HSQ_REMOTE = '1';
     });
 
     it('roots the listing at browseRoot instead of projectsDir or home', async () => {
@@ -218,7 +218,7 @@ describe('GET /api/v1/fs/browse (step 4.1)', () => {
       const res = await browse(`?path=${encodeURIComponent(home)}`);
       expect(res.status).toBe(400);
       expect(await error(res)).toBe('path is outside the browsable root');
-      delete process.env.CEZ_REMOTE;
+      delete process.env.HSQ_REMOTE;
       expect((await browse(`?path=${encodeURIComponent(home)}`)).status).toBe(400);
     });
 
@@ -230,8 +230,8 @@ describe('GET /api/v1/fs/browse (step 4.1)', () => {
     });
   });
 
-  it('takes the zero-config browse root from CEZ_BROWSE_ROOT', async () => {
-    process.env.CEZ_BROWSE_ROOT = '~/projects';
+  it('takes the zero-config browse root from HSQ_BROWSE_ROOT', async () => {
+    process.env.HSQ_BROWSE_ROOT = '~/projects';
     const payload = await body(await browse());
     expect(payload.path).toBe(join(home, 'projects'));
     expect(payload.parent).toBeNull();

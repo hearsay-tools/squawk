@@ -20,10 +20,10 @@ export let store: RunStore;
 function openStore(): RunStore {
   // As `serve` boots: a store that cannot open is kept as `RunStore.unavailable` (hearsay-tools/cezarion#779).
   try {
-    return RunStore.open(join(root, '.ai/cezar'), { keepLive: true });
+    return RunStore.open(join(root, '.ai/squawk'), { keepLive: true });
   } catch (error) {
     if (!(error instanceof RunStoreOpenError)) throw error;
-    return RunStore.unavailable(join(root, '.ai/cezar'), error);
+    return RunStore.unavailable(join(root, '.ai/squawk'), error);
   }
 }
 

@@ -42,8 +42,8 @@ const cases: { name: string; env: NodeJS.ProcessEnv; expected: HomeRoots; platfo
   { name: 'Windows LOCALAPPDATA only', platform: 'win32', env: { LOCALAPPDATA: 'D:\\Local' }, expected: { ...windows, ...local } },
   { name: 'Windows APPDATA and LOCALAPPDATA', platform: 'win32', env: { APPDATA: 'D:\\Roaming', LOCALAPPDATA: 'D:\\Local' }, expected: { config: 'D:\\Roaming\\Hearsay Squawk', ...local } },
   { name: 'HSQ_HOME overrides CEZ_HOME and platform defaults', env: { HSQ_HOME: '/custom', CEZ_HOME: '/ignored', XDG_CONFIG_HOME: '/ignored' }, expected: custom },
-  { name: 'custom CEZ_HOME overrides platform defaults', env: { CEZ_HOME: '/custom', XDG_CONFIG_HOME: '/ignored' }, expected: custom },
-  { name: 'empty HSQ_HOME falls through to CEZ_HOME', env: { HSQ_HOME: '', CEZ_HOME: '/custom' }, expected: custom },
+  { name: 'ignores custom CEZ_HOME', env: { CEZ_HOME: '/custom' }, expected: linux },
+  { name: 'empty HSQ_HOME ignores CEZ_HOME', env: { HSQ_HOME: '', CEZ_HOME: '/custom' }, expected: linux },
   { name: 'empty home locators fall through to platform defaults', env: { HSQ_HOME: '', CEZ_HOME: '' }, expected: linux },
   { name: 'CEZ_HOME legacy default counts as unset', env: { CEZ_HOME: '/home/operator/.cezar' }, expected: linux },
   { name: 'CEZ_HOME trailing slash counts as the legacy default', env: { CEZ_HOME: '/home/operator/.cezar/' }, expected: linux },
@@ -85,7 +85,7 @@ describe('split Home resolution', () => {
     const home = resolveHome({ purpose: 'server', layout: 'split', platform: 'linux', env: { HSQ_HOME: '/custom' } }); // test-home-read: pure path assertions
     expect(home.plugins).toBe('/custom/config/plugins');
     expect(Object.keys(home)).not.toContain('plugins');
-    const legacy = resolveHome({ purpose: 'cli', layout: 'legacy', env: { CEZ_HOME: '/legacy' } }); // test-home-read: pure legacy assertions
+    const legacy = resolveHome({ purpose: 'cli', layout: 'legacy', env: { HSQ_HOME: '/legacy' } }); // test-home-read: pure legacy assertions
     expect(legacy.plugins.replaceAll('\\', '/')).toBe('/legacy/plugins');
   });
 
@@ -98,14 +98,14 @@ describe('split Home resolution', () => {
   });
 
   it('keeps legacy kind roots and cache exception', () => {
-    const home = resolveHome({ purpose: 'cli', layout: 'legacy', env: { CEZ_HOME: '/legacy', HSQ_HOME: '/ignored' } }); // test-home-read: pure legacy assertions
+    const home = resolveHome({ purpose: 'cli', layout: 'legacy', env: { HSQ_HOME: '/legacy', CEZ_HOME: '/ignored' } }); // test-home-read: pure legacy assertions
     expect([home.config, home.state, home.data, home.runtime]).toEqual(['/legacy', '/legacy', '/legacy', '/legacy']);
     expect(home.cache.replaceAll('\\', '/')).toBe('/home/operator/.cache/cez');
   });
 
   it('renders split launchers at the data root', () => {
     const home = resolveHome({ purpose: 'cli', layout: 'split', platform: 'linux', env: { HSQ_HOME: "/custom/operator's home" } }); // test-home-read: launcher generation only
-    expect(posixLauncher({}, home)).toContain(`CEZ_MANAGED_HOME='/custom/operator'"'"'s home/data'`);
+    expect(posixLauncher({}, home)).toContain(`HSQ_MANAGED_HOME='/custom/operator'"'"'s home/data'`);
     expect(windowsLauncher({}, home)).toContain(win32.join(home.data, 'versions', 'current', 'node_modules', '@wjarka', 'cezarion', 'dist', 'index.js'));
   });
 

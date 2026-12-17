@@ -27,7 +27,7 @@ type PermissionRequestedEvent = Extract<UiEvent, { type: 'permission.requested' 
 const joinedText = (events: readonly StoredEvent[]) => events.filter(event => event.type === 'text').map(event => event.text).join('');
 const permissionResolutionsOf = (events: readonly StoredEvent[]) => events.filter(event => event.type === 'permission.resolved');
 
-/** A fresh `CEZ_MOCK_RELEASE_FILE` path; the mock waits for the file before its next step. */
+/** A fresh `HSQ_MOCK_RELEASE_FILE` path; the mock waits for the file before its next step. */
 async function withRelease<T>(body: (release: string) => Promise<T>): Promise<T> {
   const dir = mkdtempSync(join(tmpdir(), 'cez-permission-'));
   try { return await body(join(dir, 'release')); } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -48,7 +48,7 @@ function retirementCell(backend: string, id: 'P3' | 'P4', scenario: ScenarioName
         (id === 'P4' && run.status === RUN_STATUS.waiting && run.hasPendingPermission === false));
       // bound: hang guard for the live mock run; the predicate waits on the run settling, and a stuck card fails here instead of at the test timeout.
       const observation = await driveRun(backend, scenario, settled, 30_000, undefined, {
-        env: { CEZ_MOCK_RELEASE_FILE: release },
+        env: { HSQ_MOCK_RELEASE_FILE: release },
         during: async ({ store, manager, runId }) => {
           await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'permission.requested'));
           const request = store.eventLog.readEvents(runId).find(event => event.type === 'permission.requested')!;
@@ -173,7 +173,7 @@ const PENDING_REQUEST_CELLS: PendingRequestCells = {
       const argsFile = `${release}.args.ndjson`;
       let inputReady = 0;
       const observation = await driveSeam(backend, 'permission-classify', {
-        spec: { env: { CEZ_HANDOFF_FILE: '', CEZ_MOCK_ARGS_FILE: argsFile, CEZ_MOCK_RELEASE_FILE: release } },
+        spec: { env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_RELEASE_FILE: release } },
         sessionOptions: { onAgentInputReady: () => { inputReady += 1; } },
         whileOpen: async (session, observed) => {
           await waitFor(() => existsSync(`${release}.config-read`));

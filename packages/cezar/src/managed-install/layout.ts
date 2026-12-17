@@ -1,11 +1,10 @@
-import { productIdentity } from '../home/identity.ts';
 /**
  * The managed install layout that `cez install` created:
  *
  *   <versions>/<id>/                       one `npm install --prefix` tree per version
  *   <versions>/<id>/.cezar-install.json    manifest: version, source, installedAt
  *   <versions>/current  →  <id>            the active version (a symlink; a junction on Windows)
- *   <bin>/cezar, cez, hsq                  launchers that exec `current`'s entry
+ *   <bin>/hsq                  launchers that exec `current`'s entry
  *
  * The cockpit no longer installs or switches versions here. The home migration still copies an
  * existing tree and rewrites its launchers (home/migrate.ts).
@@ -16,8 +15,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 
-// Source checkouts keep this name in both switch states (decision D17).
-export const PACKAGE_NAME = productIdentity(false).npmPackage;
+// Recorded managed installs may still point at an offline copy of the old package.
+export const PACKAGE_NAME = '@wjarka/cezarion';
 export const CURRENT_LINK = 'current';
 const MANIFEST_FILE = '.cezar-install.json';
 

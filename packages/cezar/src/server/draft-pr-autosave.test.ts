@@ -50,7 +50,7 @@ describe('createDraftPr pre-PR autosave (#471 follow-up)', () => {
     await git(['add', '-A']);
     await git([...GIT_ID, 'commit', '-q', '-m', 'base']);
     warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    vi.stubEnv('CEZ_DRY_RUN', '1'); // stop before push/gh; the guard runs earlier
+    vi.stubEnv('HSQ_DRY_RUN', '1'); // stop before push/gh; the guard runs earlier
   });
 
   afterEach(() => {
@@ -61,21 +61,21 @@ describe('createDraftPr pre-PR autosave (#471 follow-up)', () => {
   });
 
   it.each(['0', '1'])('strips the cockpit home but preserves git push env with full-env=%s', async (full) => {
-    vi.stubEnv('CEZ_DRY_RUN', '0');
+    vi.stubEnv('HSQ_DRY_RUN', '0');
     vi.stubEnv('GIT_TERMINAL_PROMPT', '1');
     useTestHome(Home.sandbox(testHome().rootOverride ?? testHome().root));
-    vi.stubEnv('CEZ_AGENT_ENV_FULL', full);
-    vi.stubEnv('CEZ_ENV_PASSTHROUGH', 'CEZ_HOME');
+    vi.stubEnv('HSQ_AGENT_ENV_FULL', full);
+    vi.stubEnv('HSQ_ENV_PASSTHROUGH', 'HSQ_HOME');
     vi.stubEnv('PUSH_SECRET', 'preserved');
     const remote = mkdtempSync(join(tmpdir(), 'cez-push-remote-'));
     try {
       await run('git', ['init', '--bare', '-q', remote]);
       await git(['remote', 'add', 'origin', remote]);
       writeFileSync(join(repo, '.git', 'hooks', 'pre-push'),
-        '#!/bin/sh\necho "prompt-setting=$GIT_TERMINAL_PROMPT home=${CEZ_HOME-unset} secret=$PUSH_SECRET full=$CEZ_AGENT_ENV_FULL passthrough=$CEZ_ENV_PASSTHROUGH" >&2\nexit 1\n', { mode: 0o755 });
+        '#!/bin/sh\necho "prompt-setting=$GIT_TERMINAL_PROMPT home=${HSQ_HOME-unset} secret=$PUSH_SECRET full=$HSQ_AGENT_ENV_FULL passthrough=$HSQ_ENV_PASSTHROUGH" >&2\nexit 1\n', { mode: 0o755 });
       const outcome = await createDraftPr(input());
       expect(outcome.ok).toBe(false);
-      expect(outcome.ok === false && outcome.error).toContain(`prompt-setting=0 home=unset secret=preserved full=${full} passthrough=CEZ_HOME`);
+      expect(outcome.ok === false && outcome.error).toContain(`prompt-setting=0 home=unset secret=preserved full=${full} passthrough=HSQ_HOME`);
     } finally {
       rmSync(remote, { recursive: true, force: true });
     }

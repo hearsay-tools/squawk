@@ -13,7 +13,7 @@ export class RepoRootLease {
    * Runs normally isolate in worktrees and may execute in parallel. When that
    * isolation is unavailable (or explicitly disabled), access to `repoRoot` is
    * serialized by default so two agents cannot edit/revert the same files
-   * (#438). `CEZ_DISABLE_REPO_LOCK=1` deliberately bypasses this safety lease.
+   * (#438). `HSQ_DISABLE_REPO_LOCK=1` deliberately bypasses this safety lease.
    */
   private repoRootTail: Promise<void> = Promise.resolve();
 

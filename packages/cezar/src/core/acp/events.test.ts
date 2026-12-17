@@ -112,18 +112,21 @@ function v1Texts(): { events: AcpEvents; v1: string[]; order: string[] } {
 
 it('holds message chunks as one v1 text and emits it after the v2 item completes', () => {
   const { events, v1, order } = v1Texts();
-  texts(events, ['Opened the PR.\n\nCEZ:PR=4', '104\n\n- done', '.\n']);
+  texts(events, ['Opened the PR.\n\nHSQ:PR=4', '104\n\n- done', '.\n']);
   expect(v1).toEqual([]);
   events.finish('end_turn');
-  expect(v1).toEqual(['Opened the PR.\n\nCEZ:PR=4104\n\n- done.\n']);
-  expect(order.slice(-2)).toEqual([expect.stringMatching(/^item\.completed:/), 'text:Opened the PR.\n\nCEZ:PR=4104\n\n- done.\n']);
+  expect(v1).toEqual(['Opened the PR.\n\nHSQ:PR=4104\n\n- done.\n']);
+  expect(order.slice(-2)).toEqual([expect.stringMatching(/^item\.completed:/), 'text:Opened the PR.\n\nHSQ:PR=4104\n\n- done.\n']);
 });
 
 it('keeps a marker split across chunks whole in one v1 text', () => {
   const { events, v1 } = v1Texts();
-  texts(events, ['All done. C', 'E', 'Z:DONE']);
+  texts(events, ['All done. H', 'S']);
+  events.update({ sessionUpdate: 'usage_update', used: 1, size: 10 });
+  expect(v1).toEqual([]);
+  texts(events, ['Q:PR=42']);
   events.finish('end_turn');
-  expect(v1).toEqual(['All done. CEZ:DONE']);
+  expect(v1).toEqual(['All done. HSQ:PR=42']);
 });
 
 it('releases held text on a usage update without closing the item, and never re-emits it', () => {
@@ -142,12 +145,12 @@ it('releases held text on a usage update without closing the item, and never re-
 
 it('holds an open marker line across a usage update and releases the prose before it', () => {
   const { events, v1 } = v1Texts();
-  texts(events, ['Opened the PR.\n\nCEZ:PR=4']);
+  texts(events, ['Opened the PR.\n\nHSQ:PR=4']);
   events.update({ sessionUpdate: 'usage_update', used: 1, size: 10 });
   expect(v1).toEqual(['Opened the PR.\n\n']);
   texts(events, ['104\n']);
   events.finish('end_turn');
-  expect(v1).toEqual(['Opened the PR.\n\n', 'CEZ:PR=4104\n']);
+  expect(v1).toEqual(['Opened the PR.\n\n', 'HSQ:PR=4104\n']);
 });
 
 it('emits held text and the completed item once when a text listener flushes again', () => {
@@ -158,8 +161,8 @@ it('emits held text and the completed item once when a text listener flushes aga
     uiEvent: event => { if (event.type === 'item.completed') completed.push(event); },
   }, hooks);
   events.begin();
-  texts(events, ['Done. CEZ:D']);
+  texts(events, ['Done. HSQ:P']);
   events.flush();
-  expect(v1).toEqual(['Done. CEZ:D']);
+  expect(v1).toEqual(['Done. HSQ:P']);
   expect(completed).toHaveLength(1);
 });

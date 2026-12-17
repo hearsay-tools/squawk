@@ -93,7 +93,7 @@ it('notifies the supervisor on recovery when the crash fell before the notice re
     const events = eventCheckpoint();
     for (const [path, content] of events) events.set(path, content.split('\n').filter(line => !line.includes('"supervisor-question-notified"')).join('\n'));
     type DiskRun = { id: string; agentInputs?: Array<{ id: string }> | undefined };
-    const disk = readPersistedRuns(join(root, '.ai/cezar')) as DiskRun[];
+    const disk = readPersistedRuns(join(root, '.ai/squawk')) as DiskRun[];
     for (const run of disk) if (run.id === f.p.id) {
       run.agentInputs = run.agentInputs?.filter(input => input.id !== f.questionId);
     }

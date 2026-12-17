@@ -54,10 +54,10 @@ describe('parent-owned collected worker results', () => {
       summary: { state: 'available', source: 'assistant', seq: event.seq, truncated: true }, head: { state: 'available', sha: head }, diff: { state: 'available', path: expect.any(String) } });
     expect(result.summary.state === 'available' && result.summary.text.length).toBe(4000);
     expect(JSON.stringify(result)).not.toContain(f.token);
-    const reopened = RunStore.open(join(f.root, '.ai/cezar'), { keepLive: true });
+    const reopened = RunStore.open(join(f.root, '.ai/squawk'), { keepLive: true });
     expect(reopened.workerResults.readWorkerResult(f.parent.id, run.id)).toEqual(result);
     expect(reopened.workerResults.readWorkerResultDiff(f.parent.id, run.id)).toContain('[REDACTED]');
-    expect(readPersistedText(join(f.root, '.ai/cezar'))).not.toContain('diff --git');
+    expect(readPersistedText(join(f.root, '.ai/squawk'))).not.toContain('diff --git');
     reopened.persistence.flush();
   });
   it('reuses the retained diff after retention reclaims the worker directory (#575)', async () => {
@@ -117,7 +117,7 @@ describe('parent-owned collected worker results', () => {
   it('collects published output through worktree cleanup and marks it deleted with history', async () => {
     const run = await worker();
     const source = join(f.root, 'published.md'); writeFileSync(source, '# output');
-    const artifact = await publishArtifact(artifactDirectory(join(f.root, '.ai/cezar'), run.id), run.id, source);
+    const artifact = await publishArtifact(artifactDirectory(join(f.root, '.ai/squawk'), run.id), run.id, source);
     await f.service.destroy(f.caller, { workerId: run.id });
     const result = await f.service.collect(f.caller, { workerId: run.id });
     expect(result.artifacts).toMatchObject({ state: 'available', items: [{ state: 'available', id: `published:${artifact.id}` }] });
@@ -126,7 +126,7 @@ describe('parent-owned collected worker results', () => {
   });
   it('bounds artifact descriptors and reports missing bytes honestly', async () => {
     const run = await worker();
-    const dir = join(f.root, '.ai/cezar/runs', `${run.id}-images`); mkdirSync(dir, { recursive: true });
+    const dir = join(f.root, '.ai/squawk/runs', `${run.id}-images`); mkdirSync(dir, { recursive: true });
     for (let i = 0; i < 34; i++) { writeFileSync(join(dir, `${i}.png`), 'image'); f.store.eventLog.appendEvent(run.id, { type: 'image', url: `/api/v1/runs/${run.id}/images/${i}.png` }); }
     rmSync(join(dir, '0.png'));
     const result = await f.service.collect(f.caller, { workerId: run.id });
@@ -138,7 +138,7 @@ describe('parent-owned collected worker results', () => {
   it.each(['write', 'fsync'] as const)('removes temporary snapshots and closes descriptors after %s failure while retaining the previous result', async operation => {
     const run = await worker(); f.store.eventLog.appendEvent(run.id, { type: 'text', text: 'Retained evidence' });
     const first = await f.service.collect(f.caller, { workerId: run.id });
-    const dir = join(f.root, '.ai/cezar/runs', `${run.id}-results`);
+    const dir = join(f.root, '.ai/squawk/runs', `${run.id}-results`);
     const before = readdirSync(dir);
     let descriptor: number | undefined;
     if (operation === 'write') vi.mocked(writeFileSync).mockImplementationOnce(file => {
@@ -174,13 +174,13 @@ describe('parent-owned collected worker results', () => {
   });
   it('reads retained parent evidence after child history deletion but denies a missing ownership receipt', async () => {
     const run = await worker(); f.store.eventLog.appendEvent(run.id, { type: 'text', text: 'Retained summary' });
-    const images = join(f.root, '.ai/cezar/runs', `${run.id}-images`); mkdirSync(images); writeFileSync(join(images, 'result.png'), 'bytes');
+    const images = join(f.root, '.ai/squawk/runs', `${run.id}-images`); mkdirSync(images); writeFileSync(join(images, 'result.png'), 'bytes');
     f.store.eventLog.appendEvent(run.id, { type: 'image', url: `/api/v1/runs/${run.id}/images/result.png` });
     await f.service.destroy(f.caller, { workerId: run.id });
     const result = await f.service.collect(f.caller, { workerId: run.id });
     expect(f.store.retention.deleteRun(run.id)).toBe(true);
     f.store.close(); // a restart: the old store must not still own the parent's family
-    const reopened = RunStore.open(join(f.root, '.ai/cezar'), { keepLive: true });
+    const reopened = RunStore.open(join(f.root, '.ai/squawk'), { keepLive: true });
     f.service.registerProject({ home: testHome(), id: 'project', root: f.root, store: reopened, manager: f.manager });
     expect(await f.service.collect(f.caller, { workerId: run.id })).toMatchObject({ summary: result.summary, outcome: 'destroyed', artifacts: { state: 'available', items: [{ state: 'deleted', id: 'result.png' }] } });
     const parent = reopened.getRun(f.parent.id)!;
@@ -194,7 +194,7 @@ describe('parent-owned collected worker results', () => {
     f.store.eventLog.appendEvent(run.id, { type: 'text', text: 'Retained result' });
     await f.service.destroy(f.caller, { workerId: run.id });
     expect(f.store.retention.deleteRun(run.id)).toBe(true);
-    const dataDir = join(f.root, '.ai/cezar');
+    const dataDir = join(f.root, '.ai/squawk');
     const records = readPersistedRuns(dataDir);
     const receipt = records.find((record: { id: string }) => record.id === f.parent.id)!.delegation.receipts[0];
     if (kind === 'absent') delete receipt.deletion;

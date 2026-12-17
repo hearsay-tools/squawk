@@ -35,7 +35,7 @@ it('builds a PR URL with the forge of its host, else the stored URL, else the gi
 });
 
 it('links an archive blocker for a PR on the fake forge\'s host to that forge\'s /pulls/N URL', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'cez-archive-link-')), dir = join(root, '.ai/cezar');
+  const root = mkdtempSync(join(tmpdir(), 'cez-archive-link-')), dir = join(root, '.ai/squawk');
   const id = randomUUID();
   // The task stored the `/pull/N` form; the forge writes `/pulls/N`.
   const stored = `https://${FAKE_FORGE_HOST}/o/r/pull/7`;

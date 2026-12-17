@@ -42,7 +42,7 @@ describe('omp ci-wait extension (hearsay-tools/squawk#4260)', () => {
     return pathToFileURL(file).href;
   }
 
-  it('loads registerRemoteSquawkTools directly from HSQ_TOOL_CLIENT and falls back to CEZ_TOOL_CLIENT', () => {
+  it('loads registerRemoteSquawkTools directly from HSQ_TOOL_CLIENT and ignores CEZ_TOOL_CLIENT', () => {
     const builtUrl = writeFile(
       'dist/ci-wait/client.js',
       'export async function registerRemoteSquawkTools(host) { host.registerTool({ name: "built-direct" }); }\n',
@@ -58,8 +58,8 @@ describe('omp ci-wait extension (hearsay-tools/squawk#4260)', () => {
     expect(JSON.parse(direct.stdout)).toEqual([{ name: 'built-direct' }]);
 
     const legacy = loadExtension({ CEZ_TOOL_CLIENT: legacyUrl });
-    expect(legacy.status).toBe(0);
-    expect(JSON.parse(legacy.stdout)).toEqual([{ name: 'legacy-direct' }]);
+    expect(legacy.status).not.toBe(0);
+    expect(legacy.stderr).toContain('HSQ_TOOL_CLIENT is not set');
   });
 
   it('throws a clear error when neither HSQ_TOOL_CLIENT nor CEZ_TOOL_CLIENT is set', () => {

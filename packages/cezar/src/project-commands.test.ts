@@ -6,8 +6,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 const lookup = vi.hoisted(() => ({ gate: undefined as Promise<void> | undefined, reached: undefined as (() => void) | undefined }));
 vi.mock('./workflows/load.ts', async (original) => ({
   ...(await original<typeof import('./workflows/load.ts')>()),
-  // The fallback scan reads every legacy workflow: a pause here is a real await of `init`.
-  fallbackWorkflowPath: async () => { lookup.reached?.(); await lookup.gate; return undefined; },
+  // The scan reads every project workflow: a pause here is a real await of `init`.
+  existingWorkflowPath: async () => { lookup.reached?.(); await lookup.gate; return undefined; },
 }));
 
 const { initCommand } = await import('./project-commands.ts');
@@ -19,7 +19,7 @@ afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: 
 it('re-checks the migration fence before each write that follows an await, so init writes nothing once fenced', async () => {
   const root = mkdtempSync(join(realpathSync(tmpdir()), 'cez-init-fence-'));
   roots.push(root);
-  const dataDir = join(root, '.ai', 'cezar');
+  const dataDir = join(root, '.ai', 'squawk');
   let resume!: () => void;
   lookup.gate = new Promise<void>((resolve) => { resume = resolve; });
   const reached = new Promise<void>((resolve) => { lookup.reached = resolve; });
@@ -28,7 +28,7 @@ it('re-checks the migration fence before each write that follows an await, so in
   try {
     const init = initCommand(root).then(() => undefined, (error: unknown) => error);
     await reached;
-    // Another process takes and drains the fence while init scans the fallback workflows.
+    // Another process takes and drains the fence while init scans the project workflows.
     const fence = await migrator.fenceProject(dataDir, { liveTasks: () => [] });
     resume();
     expect(await init).toBeInstanceOf(ProjectMigrationFencedError);

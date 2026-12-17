@@ -434,10 +434,10 @@ describe('prefill links on full /new loads', () => {
   const runCount = async (): Promise<number> =>
     (await getJson<unknown[]>(`${baseUrl}/api/v1/runs`)).length
 
-  it('a flat /new prefill link fills the composer — a toast, and NOT one run more', async () => {
+  it('a scoped /new prefill link fills the composer — a toast, and NOT one run more', async () => {
     const before = await runCount()
 
-    browser.goto(`${baseUrl}/new?skill=lint-fix&ref=hello`)
+    browser.goto(`${baseUrl}/p/default/new?skill=lint-fix&ref=hello`)
     browser.waitForFunction(`document.querySelector('[data-route="new"] [data-slot="composer"]') !== null`)
 
     expect(browser.evaluate(`document.querySelector('[data-slot="composer"] textarea').value`)).toBe('hello')
@@ -448,7 +448,7 @@ describe('prefill links on full /new loads', () => {
     expect(browser.text('[data-slot="toast"]')).toContain('Prefilled from link')
     browser.screenshot(`${artifactsDir}/new-task-prefill-link.png`)
 
-    // The params leave the URL, the flat link landed on the scoped twin, and no run started.
+    // The params leave the URL, and no run started.
     searchShown(browser, '')
     expect(browser.url()).toBe(`${baseUrl}${scoped('/new')}`)
     expect(await runCount()).toBe(before)

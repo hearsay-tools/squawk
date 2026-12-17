@@ -16,7 +16,7 @@ import type { Home } from './home/home.ts';
 
 function fixture(args: string[] = []) {
   const home = testHome();
-  const processStub = { argv: ['/bin/node', '/bin/cez', ...args], env: {}, cwd: vi.fn(() => '/work'), exitCode: undefined as number | undefined };
+  const processStub = { argv: ['/bin/node', '/bin/hsq', ...args], env: {}, cwd: vi.fn(() => '/work'), exitCode: undefined as number | undefined };
   const deps = {
     ...defaultCliDeps,
     process: processStub,
@@ -61,7 +61,7 @@ describe('main dispatch', () => {
     expect(f.deps.serveCommand).toHaveBeenCalledWith(f.home, '/work', 4321, true, undefined);
   });
 
-  it.each([['--help', 'cez'], ['-h', 'cez'], ['--help', 'hsq']] as const)('prints help for %s as %s before repo access or Home preparation', async (flag, name) => {
+  it.each([['--help', 'hsq'], ['-h', 'hsq']] as const)('prints help for %s as %s before repo access or Home preparation', async (flag, name) => {
     const f = fixture([flag]);
     f.processStub.argv[1] = `/bin/${name}`;
     f.deps.resolveCliHome.mockImplementation(() => { throw new Error('No home directory'); });
@@ -75,7 +75,7 @@ describe('main dispatch', () => {
     expect(f.deps.resolveCliHome).not.toHaveBeenCalled();
     expect(f.deps.prepareOperatorHome).not.toHaveBeenCalled();
     expect(f.processStub.exitCode).toBeUndefined();
-    expect(f.deps.console.error.mock.calls).toEqual(name === 'hsq' ? [] : [["[cez] 'cez' is deprecated; use 'hsq' instead."]]);
+    expect(f.deps.console.error).not.toHaveBeenCalled();
   });
 
   it('uses the current directory and shipped serve defaults without a positional command', async () => {
@@ -208,7 +208,6 @@ describe('main dispatch', () => {
     await unknown.run();
     await help.run();
     expect(unknown.deps.console.error.mock.calls).toEqual([
-      ["[cez] 'cez' is deprecated; use 'hsq' instead."],
       ['unknown command: nonsense\n'],
     ]);
     expect(unknown.deps.console.log.mock.calls).toEqual(help.deps.console.log.mock.calls);
@@ -224,46 +223,27 @@ describe('main dispatch', () => {
   });
 });
 
-describe('binary help and notices', () => {
-  it('uses the invoked name in help and prints one notice for an npm target entry', async () => {
-    const f = fixture(['--help']);
-    f.processStub.argv[1] = String.raw`C:\npm\node_modules\@wjarka\cezarion\dist\index.js`;
-    await main(f.deps as unknown as CliDeps);
-    expect(f.deps.console.log.mock.calls[0]![0]).toContain('  cez run "<task>"');
-    expect(f.deps.console.error.mock.calls).toEqual([["[cez] 'cez' is deprecated; use 'hsq' instead."]]);
+describe('startup environment', () => {
+  it.each(['HOME', 'REMOTE'])('refuses old-only %s before accessing a home', async suffix => {
+    const f = fixture();
+    f.processStub.env = { [`CEZ_${suffix}`]: '1', [`HSQ_${suffix}`]: '' };
+    await expect(f.run()).rejects.toThrow(`HSQ_${suffix}`);
+    expect(f.deps.resolveCliHome).not.toHaveBeenCalled();
+    expect(f.deps.serveCommand).not.toHaveBeenCalled();
   });
 
-  it('keeps JSON subcommands separate from old-name notices', async () => {
-    for (const name of ['cez', 'cezarion', 'hsq']) {
-      const f = fixture(['automation', 'schema']);
-      f.processStub.argv[1] = `/pkg/dist/${name}.js`;
-      f.deps.runSubcommand.mockResolvedValue(0);
-      await main(f.deps as unknown as CliDeps);
-      expect(f.deps.console.error.mock.calls).toEqual(name !== 'hsq'
-        ? [[`[${name}] '${name}' is deprecated; use 'hsq' instead.`]] : []);
-      expect(f.deps.console.log).not.toHaveBeenCalled();
-      expect(f.deps.runSubcommand).toHaveBeenCalled();
-      expect(f.deps.resolveCliHome).not.toHaveBeenCalled();
-    }
-  });
-  it('uses the invoked name and the new product names in help', async () => {
-    for (const name of ['cez', 'cezarion', 'hsq']) {
-      const f = fixture(['--help']);
-      f.processStub.argv[1] = `/pkg/dist/${name}.js`;
-      await main(f.deps as unknown as CliDeps);
-      const help = f.deps.console.log.mock.calls[0]![0] as string;
-      expect(help).toContain(`  ${name} run "<task>"`);
-      expect(help).toContain(`  ${name} migrate [--dry-run]`);
-      expect(help).toContain('Squawk — local cockpit');
-      expect(help).toContain('host Squawk on a server');
-      expect(help).toContain('resume Squawk workers');
-      expect(help).toContain('scaffold .ai/squawk/');
-      expect(help).toContain('workflows in .ai/squawk/workflows/.');
-      expect(help).toContain('A project also reads .ai/cezar/');
-    }
+  it('names ignored settings on serve, not on task commands', async () => {
+    const f = fixture();
+    f.processStub.env = { CEZ_X: 'secret' };
+    await f.run();
+    expect(f.deps.console.error).toHaveBeenCalledExactlyOnceWith('[hsq] Ignored environment names: CEZ_X. Use the matching HSQ_* names.');
+    const task = fixture(['task', 'list']);
+    task.processStub.env = f.processStub.env;
+    task.deps.runSubcommand.mockResolvedValue(0);
+    await task.run();
+    expect(task.deps.console.error).not.toHaveBeenCalled();
   });
 });
-
 
 describe('CLI metadata', () => {
   it.each(['cez', 'cezarion', 'hsq'])('prints only the package version on stdout for %s', async name => {
@@ -273,7 +253,7 @@ describe('CLI metadata', () => {
       await main(f.deps as unknown as CliDeps);
       expect(f.deps.console.log.mock.calls).toEqual([['1.2.3']]);
       expect(f.processStub.exitCode ?? 0).toBe(0);
-      expect(f.deps.console.error).toHaveBeenCalledTimes(name !== 'hsq' ? 1 : 0);
+      expect(f.deps.console.error).toHaveBeenCalledTimes(0);
       expect(f.deps.resolveCliHome).not.toHaveBeenCalled();
       expect(f.deps.getRepoInfo).not.toHaveBeenCalled();
     }

@@ -4,7 +4,7 @@ import { documentedNames, envNames as sourceEnvNames, undocumented as sourceUndo
 
 function assertEnvRule(source: string): void {
   const documented = documentedNames();
-  const expected = sourceEnvNames(source).filter(name => !name.startsWith('CEZ_MOCK_') && !documented.has(name));
+  const expected = sourceEnvNames(source).filter(name => !name.startsWith('HSQ_MOCK_') && !documented.has(name));
   expect(checkRule(undocumentedEnvName, 'packages/cezar/src/env-name-ast-fixture.ts', source)
     .map(finding => finding.message.split(' ')[0]).sort()).toEqual(expected);
 }
@@ -35,17 +35,17 @@ it('keeps conservative literal-key scanning and scans template substitutions', (
     .toEqual(['CEZ_REAL']);
 });
 
-it('derives both complete names from literal product helper suffixes', () => {
+it('derives only HSQ names from literal product helper suffixes', () => {
   const source = `productEnv('DRY_RUN'); productEnv("NEW_SETTING", env); // productEnv('COMMENT')
     const example = "productEnv('STRING')";`;
-  expect(envNames(source)).toEqual(['CEZ_DRY_RUN', 'CEZ_NEW_SETTING', 'HSQ_DRY_RUN', 'HSQ_NEW_SETTING']);
-  expect(undocumented(source, new Set(['CEZ_DRY_RUN', 'HSQ_DRY_RUN', 'CEZ_NEW_SETTING']))).toEqual(['HSQ_NEW_SETTING']);
+  expect(envNames(source)).toEqual(['HSQ_DRY_RUN', 'HSQ_NEW_SETTING']);
+  expect(undocumented(source, new Set(['HSQ_DRY_RUN']))).toEqual(['HSQ_NEW_SETTING']);
 });
 
 it('keeps imported helper aliases and destructured env names documented', () => {
   expect(envNames(`import { productEnv as setting } from './product-env.ts';
     setting('NEW_FLAG'); setting?.('OPTIONAL'); const {CEZ_READ, HSQ_OTHER: other} = env;`))
-    .toEqual(['CEZ_NEW_FLAG', 'CEZ_OPTIONAL', 'CEZ_READ', 'HSQ_NEW_FLAG', 'HSQ_OPTIONAL', 'HSQ_OTHER']);
+    .toEqual(['CEZ_READ', 'HSQ_NEW_FLAG', 'HSQ_OPTIONAL', 'HSQ_OTHER']);
 });
 
 it('checks literal helper suffixes across comments, whitespace, templates and import aliases', () => {
@@ -56,11 +56,9 @@ it('checks literal helper suffixes across comments, whitespace, templates and im
       'ALIASED_FLAG');
     const example = "productEnv('STRING')"; // productEnv('COMMENT')`;
   expect(undocumented(source, new Set())).toEqual([
-    'CEZ_ALIASED_FLAG', 'CEZ_NEW_FLAG', 'CEZ_TEMPLATE_FLAG',
     'HSQ_ALIASED_FLAG', 'HSQ_NEW_FLAG', 'HSQ_TEMPLATE_FLAG',
   ]);
   expect(undocumented(source, new Set([
-    'CEZ_ALIASED_FLAG', 'CEZ_NEW_FLAG', 'CEZ_TEMPLATE_FLAG',
     'HSQ_ALIASED_FLAG', 'HSQ_NEW_FLAG', 'HSQ_TEMPLATE_FLAG',
   ]))).toEqual([]);
 });
@@ -77,6 +75,6 @@ it('ignores literal name prefixes while keeping complete names, helpers and iden
 });
 
 it('rejects an undocumented read and exempts every mock switch', () => {
-  expect(undocumented('env.CEZ_NEW; env.CEZ_KNOWN; env.CEZ_MOCK_NEW;', new Set(['CEZ_KNOWN'])))
-    .toEqual(['CEZ_NEW']);
+  expect(undocumented('env.HSQ_NEW; env.HSQ_KNOWN; env.HSQ_MOCK_NEW; env.CEZ_MOCK_NEW;', new Set(['HSQ_KNOWN'])))
+    .toEqual(['CEZ_MOCK_NEW', 'HSQ_NEW']);
 });

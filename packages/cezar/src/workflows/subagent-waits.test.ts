@@ -44,10 +44,10 @@ function useSubagentFixture(options: Parameters<typeof useWorkerWaitFixture>[0])
       const runner = await create(...args);
       const start = runner.startSession.bind(runner);
       vi.spyOn(runner, 'startSession').mockImplementation((spec, event, options) => {
-        callbacks.set(spec.env!.CEZ_TASK_ID!, options ?? {});
+        callbacks.set(spec.env!.HSQ_TASK_ID!, options ?? {});
         const session = start(spec, event, options);
         session.respondQuestion ??= () => true;
-        sessions.set(spec.env!.CEZ_TASK_ID!, session);
+        sessions.set(spec.env!.HSQ_TASK_ID!, session);
         return session;
       });
       return runner;

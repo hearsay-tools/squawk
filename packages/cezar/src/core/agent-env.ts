@@ -1,6 +1,6 @@
 /**
  * Curated child environments: base toolchain variables, selected-backend variables and trusted
- * per-run overrides. CEZ_ENV_PASSTHROUGH and CEZ_AGENT_ENV_FULL are host-controlled escape
+ * per-run overrides. HSQ_ENV_PASSTHROUGH and HSQ_AGENT_ENV_FULL are host-controlled escape
  * hatches.
  */
 
@@ -269,18 +269,18 @@ function isTruthy(value: string | undefined): boolean {
 
 export interface BuildChildEnvOptions {
   backend: string;
-  /** Per-run env (CEZ_HANDOFF_FILE etc.) — always applied, wins over host. */
+  /** Per-run env (HSQ_HANDOFF_FILE etc.) — always applied, wins over host. */
   extraEnv?: Record<string, string> | undefined;
   /** Source env; defaults to `process.env`. */
   source?: NodeJS.ProcessEnv;
 }
 
 /** Home locators belong to the cockpit, never to a child process. */
-export const HOME_LOCATING_ENV: readonly string[] = ['CEZ_HOME', 'HSQ_HOME'];
+export const HOME_LOCATING_ENV: readonly string[] = ['HSQ_HOME'];
 
 /** Preserve every other name, including host command credentials and escape hatches. */
 export function withoutHomeEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(env).filter(([name]) => !HOME_LOCATING_ENV.includes(name.toUpperCase())));
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !/^CEZ_/i.test(name) && !HOME_LOCATING_ENV.includes(name.toUpperCase())));
 }
 
 /**
@@ -293,25 +293,25 @@ export function buildChildEnv(opts: BuildChildEnvOptions): NodeJS.ProcessEnv {
   return curateEnv(opts.source ?? process.env, opts.extraEnv ?? {}, {
     backendPrefixes: runnerDefinition(resolveRunnerId(opts.backend)).env.allowPrefixes,
     gh: true,
-    secretCez: true,
+    secretProduct: true,
   });
 }
 
 /**
  * The curated env for a host command no backend runs: a dev server the owner approved in the
- * live preview (#781). It is `buildChildEnv` with no backend: the base allowlist, the non-secret `CEZ_*`,
- * `CEZ_ENV_PASSTHROUGH` and the `CEZ_AGENT_ENV_FULL` escape hatch, but no backend auth, no Bedrock
+ * live preview (#781). It is `buildChildEnv` with no backend: the base allowlist, the non-secret `HSQ_*`,
+ * `HSQ_ENV_PASSTHROUGH` and the `HSQ_AGENT_ENV_FULL` escape hatch, but no backend auth, no Bedrock
  * or Vertex credentials and no `gh` token. The command is model-written (`npm run dev` runs
  * whatever the agent put in package.json) and runs outside any backend sandbox.
  */
 export function buildCommandEnv(opts: { extraEnv?: Record<string, string>; source?: NodeJS.ProcessEnv } = {}): NodeJS.ProcessEnv {
-  return curateEnv(opts.source ?? process.env, opts.extraEnv ?? {}, { backendPrefixes: [], gh: false, secretCez: false });
+  return curateEnv(opts.source ?? process.env, opts.extraEnv ?? {}, { backendPrefixes: [], gh: false, secretProduct: false });
 }
 
 function curateEnv(
   source: NodeJS.ProcessEnv,
   extra: Record<string, string>,
-  grants: { backendPrefixes: readonly string[]; gh: boolean; /** Secret-shaped `CEZ_*` names ride along too (backends); a model-written host command gets only the plain ones. */ secretCez: boolean },
+  grants: { backendPrefixes: readonly string[]; gh: boolean; /** Secret-shaped `HSQ_*` names ride along too (backends); a model-written host command gets only the plain ones. */ secretProduct: boolean },
 ): NodeJS.ProcessEnv {
 
   // Names `extra` is about to define, normalized. The host copy of a var the
@@ -322,33 +322,30 @@ function curateEnv(
   // is exactly the temp-directory bug #785 fixes, so the override has to be
   // total. `extra` is Squawk's own, never a host secret, and always wins.
   const overridden = upperSet([
-    ...Object.keys(extra).flatMap(name => {
-      const key = name.toUpperCase();
-      return /^(CEZ|HSQ)_/.test(key) ? [`CEZ_${key.slice(4)}`, `HSQ_${key.slice(4)}`] : [key];
-    }),
+    ...Object.keys(extra),
     ...HOME_LOCATING_ENV,
     // Session authority may only come from controller-generated spec.env, never
     // inherited from a parent agent — even through passthrough or full-env mode.
-    'CEZ_TOOL_TOKEN', 'HSQ_TOOL_TOKEN',
-    'CEZ_TOOL_SOCKET', 'HSQ_TOOL_SOCKET',
-    'CEZ_TOOL_CLIENT', 'HSQ_TOOL_CLIENT',
-    'CEZ_DELEGATION_TOKEN', 'HSQ_DELEGATION_TOKEN',
-    'CEZ_DELEGATION_URL', 'HSQ_DELEGATION_URL',
+    'HSQ_TOOL_TOKEN',
+    'HSQ_TOOL_SOCKET',
+    'HSQ_TOOL_CLIENT',
+    'HSQ_DELEGATION_TOKEN',
+    'HSQ_DELEGATION_URL',
     // hearsay-tools/squawk#4402: operator MCP HTTP bearer token belongs only to the cockpit process.
-    'CEZ_MCP_TOKEN', 'HSQ_MCP_TOKEN',
+    'HSQ_MCP_TOKEN',
     // The cockpit address (#774) names THIS run's cockpit and project. A nested headless
     // `cez run` sets none, and must not inherit its parent's: that would let it change
     // automations in a project it does not belong to.
-    'CEZ_COCKPIT_URL', 'HSQ_COCKPIT_URL',
-    'CEZ_PROJECT_ID', 'HSQ_PROJECT_ID',
+    'HSQ_COCKPIT_URL',
+    'HSQ_PROJECT_ID',
     // hearsay-tools/cezarion#784: the address of THIS session's preview browser. An inherited one
     // would point a nested agent at its parent's browser.
-    'CEZ_PREVIEW_CDP_URL', 'HSQ_PREVIEW_CDP_URL',
+    'HSQ_PREVIEW_CDP_URL',
   ]);
 
   // Escape hatch: restore legacy full-inheritance (opt-in, off by default).
   // Parsed with the same `isTruthy` the Bedrock/Vertex toggles use (#456
-  // review) — an exact `=== '1'` made `CEZ_AGENT_ENV_FULL=true` silently do
+  // review) — an exact `=== '1'` made `HSQ_AGENT_ENV_FULL=true` silently do
   // nothing, which is a confusing way to fail open-vs-closed.
   if (isTruthy(productEnv('AGENT_ENV_FULL', source, true))) {
     const full: NodeJS.ProcessEnv = {};
@@ -392,9 +389,9 @@ function curateEnv(
   /** `name` is matched normalized; the caller keeps the original spelling. */
   function allow(name: string): boolean {
     const key = name.toUpperCase();
-    // Squawk's own namespace (CEZ_DRY_RUN plumbing, mock hooks, run wiring).
-    // A secret-shaped one (`CEZ_PRIVATE_TOKEN`) reaches a host command only through passthrough.
-    if ((key.startsWith('CEZ_') || key.startsWith('HSQ_')) && (grants.secretCez || !looksSecret(key))) return true;
+    // Squawk's own namespace (HSQ_DRY_RUN plumbing, mock hooks, run wiring).
+    // A secret-shaped one reaches a host command only through passthrough.
+    if (key.startsWith('HSQ_') && (grants.secretProduct || !looksSecret(key))) return true;
     // Backend auth + gh handoff + the cloud creds an active Bedrock/Vertex
     // toggle needs: forwarded even though they are secrets — the backend cannot
     // authenticate without them. They are still redacted before anything

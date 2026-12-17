@@ -136,7 +136,7 @@ async function laterAskBeatsMonitoring({ runId, send, attention, run }: RowConte
 
 // M5 and M19 differ in the turn's script only.
 async function reachesReview({ runId, send, attention, run }: RowContext, prompt: string): Promise<void> {
-  process.env.CEZ_REVIEW_GATE = '1';
+  process.env.HSQ_REVIEW_GATE = '1';
   const cwd = run().worktreePath!;
   expect(cwd).toBeDefined();
   // The turn-end diff stat can still hold this worktree's index.lock while the run reads
@@ -232,7 +232,7 @@ export async function runMonitoringRow(
   mode: 'fresh' | 'continuation',
   row: { id: RowId },
 ): Promise<void> {
-  process.env.CEZ_DRY_RUN = '0';
+  process.env.HSQ_DRY_RUN = '0';
   process.env[HARNESS_ADAPTERS[backend]!.binEnv] = HARNESS_ADAPTERS[backend]!.mockBin;
   const idleClock = observationClock(delay => delay === IDLE_TIMEOUT_MS &&
     /\bat (?:[^ (\n]+\.)?armIdleTimer \(/.test(new Error().stack ?? ''));
@@ -273,7 +273,7 @@ export async function runMonitoringRow(
 
 export function registerAutonomousProse(backend: string, mode: 'fresh' | 'continuation'): void {
   it(`${mode} ${mode === 'fresh' ? 'M13' : 'M14'} ordinary markerless prose questions keep autonomous nudges`, async () => {
-    process.env.CEZ_DRY_RUN = '0';
+    process.env.HSQ_DRY_RUN = '0';
     process.env[HARNESS_ADAPTERS[backend]!.binEnv] = HARNESS_ADAPTERS[backend]!.mockBin;
     const prompt = messagesPrompt(backend, ['Should I merge this PR?']);
     const p = manager.startRun(QUICK_TASK_WORKFLOW, { task: mode === 'fresh' ? prompt : 'mock:hold', runner: backend, autonomous: mode === 'fresh' });
@@ -292,7 +292,7 @@ export function registerAutonomousProse(backend: string, mode: 'fresh' | 'contin
 }
 export function registerClose(backend: string): void {
   it('fresh M17 a clean session close with an accepted worker wait open parks the run on it', async () => {
-    process.env.CEZ_DRY_RUN = '0';
+    process.env.HSQ_DRY_RUN = '0';
     process.env[HARNESS_ADAPTERS[backend]!.binEnv] = HARNESS_ADAPTERS[backend]!.mockBin;
     const p = manager.startRun(QUICK_TASK_WORKFLOW, { task: 'mock:hold', runner: backend });
     await until(() => store.getRun(p.id)?.status === 'waiting');

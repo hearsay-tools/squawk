@@ -11,11 +11,16 @@ it('leaves unrelated service definitions unchanged', () => {
 it('repairs conflicting pins once without changing other settings', () => {
   const unit = '[Service]\nEnvironment=HSQ_REMOTE=0\nEnvironment=CEZ_REMOTE=1\nEnvironment=KEEP=empty\nExecStart=/custom/run\n';
   const next = systemdRemoteEnv(unit);
-  expect(next).toBe(unit.replace('Environment=HSQ_REMOTE=0\n', '').replace('Environment=CEZ_REMOTE=1\n', 'Environment=CEZ_REMOTE=1\nEnvironment=HSQ_REMOTE=1\n'));
+  expect(next).toBe(unit.replace('Environment=HSQ_REMOTE=0\n', '').replace('Environment=CEZ_REMOTE=1\n', 'Environment=HSQ_REMOTE=1\n'));
   expect(systemdRemoteEnv(next)).toBe(next);
   const xml = '<key>EnvironmentVariables</key><dict><key>CEZ_REMOTE</key><string>1</string><key>HSQ_REMOTE</key><string>0</string><key>PATH</key><string>/custom/bin</string></dict>';
   const fixed = launchdRemoteEnv(xml);
-  expect(fixed).toContain('<key>HSQ_REMOTE</key>\n      <string>1</string>');
+  expect(fixed).not.toContain('CEZ_REMOTE');
+  expect(fixed).toContain('<key>HSQ_REMOTE</key><string>1</string>');
   expect(fixed).toContain('<key>PATH</key><string>/custom/bin</string>');
   expect(launchdRemoteEnv(fixed)).toBe(fixed);
+});
+
+it('does not let a conflicting final setting disable hosted mode when the unit has no trailing newline', () => {
+  expect(systemdRemoteEnv('Environment=CEZ_REMOTE=1\nEnvironment=HSQ_REMOTE=0')).toBe('Environment=HSQ_REMOTE=1\n');
 });

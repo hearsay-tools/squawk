@@ -3,7 +3,7 @@
 // stdin takes `{"type":"prompt","text":"...","id":"..."}`; stdout answers `ready`, then per prompt
 // `consumed` (when `id` is set), `turn-start`, `text`/`tool-start`/`tool-end`/`reasoning`/`progress`,
 // `usage` and `turn-end` (or `error`). Drives the shared `mock-scenario.mjs` catalog and calls
-// Squawk tools directly over `CEZ_TOOL_SOCKET` without spawning an MCP server subprocess.
+// Squawk tools directly over `HSQ_TOOL_SOCKET` without spawning an MCP server subprocess.
 import { appendFileSync, closeSync } from 'node:fs';
 import readline from 'node:readline';
 import { loadControls } from './mock-controls.mjs';
@@ -22,8 +22,8 @@ async function lifecycle(call) {
 
 process.on('SIGTERM', () => process.exit(143));
 
-if (process.env.CEZ_MOCK_ARGS_FILE) {
-  try { appendFileSync(process.env.CEZ_MOCK_ARGS_FILE, `${JSON.stringify(process.argv.slice(2))}\n`); } catch {}
+if (process.env.HSQ_MOCK_ARGS_FILE) {
+  try { appendFileSync(process.env.HSQ_MOCK_ARGS_FILE, `${JSON.stringify(process.argv.slice(2))}\n`); } catch {}
 }
 
 const sessionFlag = process.argv.includes('--resume') ? '--resume' : '--session-id';
@@ -49,15 +49,15 @@ let heldIds = [];
 let steering = null;
 
 function recordStdin(userText) {
-  if (!process.env.CEZ_MOCK_STDIN_FILE) return;
-  try { appendFileSync(process.env.CEZ_MOCK_STDIN_FILE, `${JSON.stringify({ userText })}\n`); } catch {}
+  if (!process.env.HSQ_MOCK_STDIN_FILE) return;
+  try { appendFileSync(process.env.HSQ_MOCK_STDIN_FILE, `${JSON.stringify({ userText })}\n`); } catch {}
 }
 
 const holdSteerTool = () => holdSteerLines(() => (steering ? steering.length : Number.POSITIVE_INFINITY));
 
 function failureMessage(kind) {
   if (kind === 'usage-limit') {
-    const configured = Number(process.env.CEZ_MOCK_LIMIT_RESET_SECONDS ?? '60');
+    const configured = Number(process.env.HSQ_MOCK_LIMIT_RESET_SECONDS ?? '60');
     const seconds = Number.isFinite(configured) ? configured : 60;
     return `Claude AI usage limit reached|${Math.floor(Date.now() / 1000) + seconds}`;
   }

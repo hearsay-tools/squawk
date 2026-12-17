@@ -42,7 +42,7 @@ it('queries the captured head with bounded paginated structured output',async()=
  expect(args).toEqual(['api','--hostname','github.com','repos/org/repo/actions/runs?head_sha='+identity.headSha+'&per_page=100','--paginate','--jq','{total_count, workflow_runs: [.workflow_runs[] | [.id, .status, (.head_sha | if type == "string" and test("^[0-9a-fA-F]{40}$") then ascii_downcase == '+JSON.stringify(identity.headSha)+' else null end), .workflow_id, .conclusion, .name, .event]]} | @json']);
 });
 it('supports workflow queries in the bundled dry-run command',async()=>{
- expect(await new GithubCiClient({env:{...process.env,CEZ_DRY_RUN:'1'}}).workflowRuns(identity,signal())).toMatchObject({active:false});
+ expect(await new GithubCiClient({env:{...process.env,HSQ_DRY_RUN:'1'}}).workflowRuns(identity,signal())).toMatchObject({active:false});
 });
 
 it.each([

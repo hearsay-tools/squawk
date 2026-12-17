@@ -20,20 +20,20 @@ import { basename, join, relative, isAbsolute } from 'node:path';
 ${project === 'cezar' ? `
 const agentHomeKeys = ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'PI_CODING_AGENT_DIR', 'PI_CONFIG_DIR', 'OMP_PROFILE', 'PI_PROFILE'];
 const sandbox = process.env.HOME;
-for (const key of ['CEZ_TEST_INHERITED_SENTINEL', 'CEZ_PREVIEW', 'CEZ_PROJECT_WARMUP']) expect(process.env[key], key).toBeUndefined();
-expect(basename(process.env.CEZ_HOME!)).toMatch(/^cez-vitest-home-/);
+for (const key of ['HSQ_TEST_INHERITED_SENTINEL', 'HSQ_PREVIEW', 'HSQ_PROJECT_WARMUP']) expect(process.env[key], key).toBeUndefined();
+expect(basename(process.env.HSQ_HOME!)).toMatch(/^cez-vitest-home-/);
 expect(process.env.UNIT_ENV_SENTINEL).toBe('preserved');
-beforeAll(() => { process.env.CEZ_DRY_RUN = 'from-beforeAll'; });
+beforeAll(() => { process.env.HSQ_DRY_RUN = 'from-beforeAll'; });
 ` : ''}
 it('loads one pinned test home', () => {
   const home = process.env.HOME!;
   expect(home).not.toBe('/host/user');
   expect(process.env.USERPROFILE).toBe(home);
-  expect(process.env.CEZ_TASK_ID).toBeUndefined();
-  expect(process.env.CEZ_REMOTE).toBeUndefined();
+  expect(process.env.HSQ_TASK_ID).toBeUndefined();
+  expect(process.env.HSQ_REMOTE).toBeUndefined();
   expect(process.env.XDG_RUNTIME_DIR).toBeUndefined();
-  expect(relative(home, process.env.CEZ_HOME!).startsWith('..')).toBe(false);
-  expect(JSON.parse(readFileSync(join(process.env.CEZ_HOME!, 'install.json'), 'utf8')).kind).toBe('test');
+  expect(relative(home, process.env.HSQ_HOME!).startsWith('..')).toBe(false);
+  expect(JSON.parse(readFileSync(join(process.env.HSQ_HOME!, 'install.json'), 'utf8')).kind).toBe('test');
   for (const [key, suffix] of Object.entries({ XDG_CONFIG_HOME: '.config', XDG_DATA_HOME: '.local/share',
     XDG_STATE_HOME: '.local/state', XDG_CACHE_HOME: '.cache' })) {
     expect(process.env[key]).toBe(join(home, suffix));
@@ -42,9 +42,9 @@ it('loads one pinned test home', () => {
     expect(relative(home, process.env[key]!).startsWith('..')).toBe(false);
   }
 ${project === 'cezar' ? `
-  expect(process.env.CEZ_DRY_RUN).toBe('from-beforeAll');
-  process.env.CEZ_PREVIEW = '1';
-  expect(process.env.CEZ_PREVIEW).toBe('1');
+  expect(process.env.HSQ_DRY_RUN).toBe('from-beforeAll');
+  process.env.HSQ_PREVIEW = '1';
+  expect(process.env.HSQ_PREVIEW).toBe('1');
   process.env.HOME = process.env.USERPROFILE = '/left/by/a/test';
   for (const key of agentHomeKeys) process.env[key] = '/left/by/a/test';
 ` : ''}
@@ -55,8 +55,8 @@ it('resets the homes and per-test flag while keeping the file flag', () => {
   expect(sandbox).toBeDefined();
   expect([process.env.HOME, process.env.USERPROFILE]).toEqual([sandbox, sandbox]);
   for (const key of agentHomeKeys) expect(process.env[key], key).toBeUndefined();
-  expect(process.env.CEZ_DRY_RUN).toBe('from-beforeAll');
-  expect(process.env.CEZ_PREVIEW).toBeUndefined();
+  expect(process.env.HSQ_DRY_RUN).toBe('from-beforeAll');
+  expect(process.env.HSQ_PREVIEW).toBeUndefined();
 });
 ` : ''}
 `);
@@ -70,9 +70,9 @@ it('resets the homes and per-test flag while keeping the file flag', () => {
       .flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]!]]));
     const output = execFileSync(process.execPath, [join(repo, 'node_modules/vitest/vitest.mjs'), 'run', '--config', config], {
       cwd: repo, encoding: 'utf8', timeout: 90_000, env: { ...env, HOME: '/host/user', USERPROFILE: '/host/user',
-        CEZ_HOME: '/host/live', CEZ_TASK_ID: 'host-task', CEZ_REMOTE: '1', XDG_RUNTIME_DIR: '/host/run',
-        ...(project === 'cezar' ? { CEZ_TEST_INHERITED_SENTINEL: 'inherited', CEZ_PREVIEW: '1',
-          CEZ_PROJECT_WARMUP: '0', UNIT_ENV_SENTINEL: 'preserved' } : {}),
+        HSQ_HOME: '/host/live', HSQ_TASK_ID: 'host-task', HSQ_REMOTE: '1', XDG_RUNTIME_DIR: '/host/run',
+        ...(project === 'cezar' ? { HSQ_TEST_INHERITED_SENTINEL: 'inherited', HSQ_PREVIEW: '1',
+          HSQ_PROJECT_WARMUP: '0', UNIT_ENV_SENTINEL: 'preserved' } : {}),
         ...Object.fromEntries(['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME'].map(key => [key, '/host/' + key])) },
     });
     expect(output).toContain(project === 'cezar' ? '2 passed' : '1 passed');

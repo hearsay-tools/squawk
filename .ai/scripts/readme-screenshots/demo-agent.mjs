@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // A scripted Claude Code for the README screenshots (hearsay-tools/cezarion#1456). The capture
-// command runs the cockpit with CEZ_DRY_RUN=1 and points CEZ_CLAUDE_BIN at a launcher for this
+// command runs the cockpit with HSQ_DRY_RUN=1 and points HSQ_CLAUDE_BIN at a launcher for this
 // file, so every task plays a realistic stream-json turn from scenarios.mjs: real tool calls,
 // and a real edit in the task's worktree, so the diff counts the cockpit shows are real. The
 // bundled packages/cezar/scripts/mock-claude.mjs stays as it is: its replies name their test

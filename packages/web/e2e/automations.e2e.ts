@@ -52,7 +52,7 @@ describe('automations on the shared environment', () => {
 /**
  * The schedule journey uses its own default-on fixture server. The fixture has no
  * GitHub remote on purpose: a schedule needs none, and the GitHub segment must be disabled with
- * its reason while the schedule form still saves. `CEZ_DRY_RUN=1` keeps the launched task on the
+ * its reason while the schedule form still saves. `HSQ_DRY_RUN=1` keeps the launched task on the
  * bundled mock, so Run now touches no real agent CLI.
  */
 describe('scheduled automations on a default-on fixture server', () => {

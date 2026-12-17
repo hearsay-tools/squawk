@@ -31,7 +31,7 @@ export async function benchmarkProject(prefix: string, opts: { createRunner: Run
   git(root, 'config', 'maintenance.auto', 'false');
   git(root, '-c', 'user.name=bench', '-c', 'user.email=bench@local', 'commit', '--allow-empty', '-qm', 'base');
   const sha = git(root, 'rev-parse', 'HEAD');
-  const dataDir = join(root, '.ai/cezar');
+  const dataDir = join(root, '.ai/squawk');
   const store = RunStore.open(dataDir, { keepLive: true });
   const manager = new RunManager(store, root, { home, createRunner: opts.createRunner,
     semaphore: new WorkspaceSemaphore({ home, initial: { maxParallel: opts.maxParallel } }), acquireCiResources });

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { Home } from './home/home.ts';
 import * as migration from './home/migrate.ts';
 import * as boot from './home/migration-boot.ts';
@@ -9,7 +10,7 @@ import { MIGRATABLE_PLATFORM_IDS } from './server-install/types.ts';
 
 /** Only a completed server install needs the explicit group migration command. */
 function hasInstalledServer(legacy: Home): boolean {
-  return listServerInstances(legacy).some(({ state }) =>
+  return listServerInstances(legacy, path => readFileSync(path, 'utf8')).some(({ state }) =>
     state.installed && !state.dryRun && MIGRATABLE_PLATFORM_IDS.some((id) => id === state.platform));
 }
 

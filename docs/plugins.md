@@ -225,7 +225,7 @@ A runner plugin folder is self-contained and needs no `npm install` or `node_mod
   `postbuild`, and `check:pack` verifies they ship in the tarball.
 - **Tool client in agent processes (`HSQ_TOOL_CLIENT`).** Squawk's in-process import hook does
   not run inside a spawned agent CLI process. When a session asks for Squawk tools,
-  `CiToolController.provision()` sets `HSQ_TOOL_CLIENT` (with `CEZ_TOOL_CLIENT` fallback) in the
+  `CiToolController.provision()` sets `HSQ_TOOL_CLIENT` in the
   session environment to the `file:` URL of the running Squawk copy's tool client
   (`dist/ci-wait/client.js`, or `src/ci-wait/client.ts` under source). Out-of-process extensions
   import the client from that URL instead of a relative path into Squawk.

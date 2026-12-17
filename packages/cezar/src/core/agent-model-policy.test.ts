@@ -16,26 +16,26 @@ describe('agentModelsLocked', () => {
   it('is off by default and only exact 1 enables it', () => {
     const home = mkdtempSync(join(tmpdir(), 'cez-model-policy-home-'));
     roots.push(home);
-    expect(agentModelsLocked(undefined, { CEZ_HOME: home }, testHome({ CEZ_HOME: home }))).toBe(false);
-    expect(agentModelsLocked(undefined, { CEZ_HOME: home, CEZ_AGENT_MODELS_LOCKED: '0' }, testHome({ CEZ_HOME: home, CEZ_AGENT_MODELS_LOCKED: '0' }))).toBe(false);
-    expect(agentModelsLocked(undefined, { CEZ_HOME: home, CEZ_AGENT_MODELS_LOCKED: 'true' }, testHome({ CEZ_HOME: home, CEZ_AGENT_MODELS_LOCKED: 'true' }))).toBe(false);
-    expect(agentModelsLocked(undefined, { CEZ_HOME: home, CEZ_AGENT_MODELS_LOCKED: '1' }, testHome({ CEZ_HOME: home, CEZ_AGENT_MODELS_LOCKED: '1' }))).toBe(true);
+    expect(agentModelsLocked(undefined, { HSQ_HOME: home }, testHome({ HSQ_HOME: home }))).toBe(false);
+    expect(agentModelsLocked(undefined, { HSQ_HOME: home, HSQ_AGENT_MODELS_LOCKED: '0' }, testHome({ HSQ_HOME: home, HSQ_AGENT_MODELS_LOCKED: '0' }))).toBe(false);
+    expect(agentModelsLocked(undefined, { HSQ_HOME: home, HSQ_AGENT_MODELS_LOCKED: 'true' }, testHome({ HSQ_HOME: home, HSQ_AGENT_MODELS_LOCKED: 'true' }))).toBe(false);
+    expect(agentModelsLocked(undefined, { HSQ_HOME: home, HSQ_AGENT_MODELS_LOCKED: '1' }, testHome({ HSQ_HOME: home, HSQ_AGENT_MODELS_LOCKED: '1' }))).toBe(true);
   });
 
   it('also accepts the optional repo config flag and degrades malformed files', () => {
     const repoRoot = mkdtempSync(join(tmpdir(), 'cez-model-policy-'));
     const home = mkdtempSync(join(tmpdir(), 'cez-model-policy-home-'));
     roots.push(repoRoot, home);
-    mkdirSync(join(repoRoot, '.ai', 'cezar'), { recursive: true });
+    mkdirSync(join(repoRoot, '.ai', 'squawk'), { recursive: true });
 
-    writeFileSync(join(repoRoot, '.ai', 'cezar', 'config.json'), '{"modelsLocked":true}\n');
-    expect(agentModelsLocked(repoRoot, { CEZ_HOME: home }, testHome({ CEZ_HOME: home }))).toBe(true);
+    writeFileSync(join(repoRoot, '.ai', 'squawk', 'config.json'), '{"modelsLocked":true}\n');
+    expect(agentModelsLocked(repoRoot, { HSQ_HOME: home }, testHome({ HSQ_HOME: home }))).toBe(true);
 
-    writeFileSync(join(repoRoot, '.ai', 'cezar', 'config.json'), '{"modelsLocked":false}\n');
-    expect(agentModelsLocked(repoRoot, { CEZ_HOME: home }, testHome({ CEZ_HOME: home }))).toBe(false);
+    writeFileSync(join(repoRoot, '.ai', 'squawk', 'config.json'), '{"modelsLocked":false}\n');
+    expect(agentModelsLocked(repoRoot, { HSQ_HOME: home }, testHome({ HSQ_HOME: home }))).toBe(false);
 
-    writeFileSync(join(repoRoot, '.ai', 'cezar', 'config.json'), '{broken');
-    expect(agentModelsLocked(repoRoot, { CEZ_HOME: home }, testHome({ CEZ_HOME: home }))).toBe(false);
+    writeFileSync(join(repoRoot, '.ai', 'squawk', 'config.json'), '{broken');
+    expect(agentModelsLocked(repoRoot, { HSQ_HOME: home }, testHome({ HSQ_HOME: home }))).toBe(false);
   });
 
   it('accepts the global workspace flag for every repository', () => {
@@ -44,7 +44,7 @@ describe('agentModelsLocked', () => {
     roots.push(repoRoot, home);
     Home.seedBytes(Home.sandbox(home), Home.sandbox(home).workspaceConfig, Buffer.from('{"modelsLocked":true}\n'));
 
-    expect(agentModelsLocked(repoRoot, { CEZ_HOME: home }, testHome({ CEZ_HOME: home }))).toBe(true);
-    expect(agentModelsLocked(undefined, { CEZ_HOME: home }, testHome({ CEZ_HOME: home }))).toBe(true);
+    expect(agentModelsLocked(repoRoot, { HSQ_HOME: home }, testHome({ HSQ_HOME: home }))).toBe(true);
+    expect(agentModelsLocked(undefined, { HSQ_HOME: home }, testHome({ HSQ_HOME: home }))).toBe(true);
   });
 });

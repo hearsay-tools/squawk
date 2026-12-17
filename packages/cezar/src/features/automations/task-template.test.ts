@@ -87,7 +87,7 @@ describe('automation task templates', () => {
   it('launches through the ordinary manager and persists additive provenance', async () => {
     const root = await mkdtemp(join(tmpdir(), 'cezar-template-'));
     try {
-      const store = RunStore.open(join(root, '.ai/cezar'));
+      const store = RunStore.open(join(root, '.ai/squawk'));
       const manager = {
         startRun: (workflow: { name: string; steps: Array<{ id: string; name?: string; command?: string }> }, input: Pick<StartRunInput, 'task' | 'automation' | 'automationTrigger'>) =>
           store.createRun({ title: 'automation', workflow: workflow.name, task: input.task, automation: input.automation, automationTrigger: input.automationTrigger, steps: workflow.steps.map((step) => ({ id: step.id, name: step.name ?? step.id, kind: step.command ? 'check' as const : 'agent' as const })) }),
@@ -99,7 +99,7 @@ describe('automation task templates', () => {
 
   it.each(['marker', 'url', 'secondary', 'automation', 'prompt'] as const)('skips backfill when a non-archived task references the issue via %s', async (source) => {
     const root = await mkdtemp(join(tmpdir(), 'cezar-existing-issue-'));
-    let store = RunStore.open(join(root, '.ai/cezar'));
+    let store = RunStore.open(join(root, '.ai/squawk'));
     try {
       const existing = store.createRun({ title: 'Manual task', workflow: 'quick-task', task: source === 'prompt' ? `Fix ${candidate.url}` : 'Work', steps: [] });
       const references = {
@@ -111,7 +111,7 @@ describe('automation task templates', () => {
       };
       store.updateRun(existing.id, references[source]);
       store.close();
-      store = RunStore.open(join(root, '.ai/cezar'));
+      store = RunStore.open(join(root, '.ai/squawk'));
       const startRun = vi.fn(() => store.createRun({ title: 'Duplicate', workflow: 'quick-task', task: 'Duplicate', steps: [] }));
       const result = await launchAutomationRun({ root, store, manager: { startRun } as unknown as RunManager,
         definition: { ...definition, filters: { ...definition.filters, includeExisting: true } }, candidate, receiptId: 'new',
@@ -127,12 +127,12 @@ describe('automation task templates', () => {
     execFileSync('git', ['init', '-q', root]);
     execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'init']);
     execFileSync('git', ['-C', root, 'remote', 'add', 'origin', 'https://github.com/acme/old-demo.git']);
-    let store = RunStore.open(join(root, '.ai/cezar'));
+    let store = RunStore.open(join(root, '.ai/squawk'));
     try {
       const existing = store.createRun({ title: 'Manual task', workflow: 'quick-task', task: 'Work', steps: [] });
       store.updateRun(existing.id, { referencedIssueUrl: 'https://github.com/acme/old-demo/issues/7' });
       store.close();
-      store = RunStore.open(join(root, '.ai/cezar'));
+      store = RunStore.open(join(root, '.ai/squawk'));
       const startRun = vi.fn(() => store.createRun({ title: 'Duplicate', workflow: 'quick-task', task: 'Duplicate', steps: [] }));
       const result = await launchAutomationRun({ root, store, manager: { startRun } as unknown as RunManager,
         definition: { ...definition, filters: { ...definition.filters, includeExisting: true } }, candidate, receiptId: 'new',
@@ -144,11 +144,11 @@ describe('automation task templates', () => {
 
   it('backfill skips a manual task with a secondary reference and audits each matching event', async () => {
     const root = await mkdtemp(join(tmpdir(), 'cezar-backfill-'));
-    const store = RunStore.open(join(root, '.ai/cezar'));
+    const store = RunStore.open(join(root, '.ai/squawk'));
     try {
       const existing = store.createRun({ title: 'Manual task', workflow: 'quick-task', task: 'Work', steps: [] });
       store.updateRun(existing.id, { issueNumber: 1216, referencedIssueCandidates: [candidate.url] });
-      const automations = AutomationStore.open(join(root, '.ai/cezar'));
+      const automations = AutomationStore.open(join(root, '.ai/squawk'));
       const rule = automations.create({ ...definition, events: ['issue.opened', 'issue.labeled'],
         filters: { ...definition.filters, includeExisting: true, changedLabels: ['bug'] },
       }) as GithubAutomationDefinition;
@@ -179,7 +179,7 @@ describe('automation task templates', () => {
 
   it.each(['archived', 'foreign', 'pull-request', 'foreign-number', 'bare-number'] as const)('allows an issue launch when the other task reference is %s', async (kind) => {
     const root = await mkdtemp(join(tmpdir(), 'cezar-issue-guard-'));
-    const store = RunStore.open(join(root, '.ai/cezar'));
+    const store = RunStore.open(join(root, '.ai/squawk'));
     try {
       const other = store.createRun({ title: 'Other task', workflow: 'quick-task', task: 'Work', steps: [] });
       store.updateRun(other.id, kind === 'archived' ? { archived: true, issueNumber: 7 }
@@ -196,7 +196,7 @@ describe('automation task templates', () => {
   it('reconciles a reserved receipt from persisted run provenance', async () => {
     const root = await mkdtemp(join(tmpdir(), 'cezar-reconcile-'));
     try {
-      const dataDir = join(root, '.ai/cezar');
+      const dataDir = join(root, '.ai/squawk');
       const runs = RunStore.open(dataDir);
       const run = runs.createRun({ title: 'x', workflow: 'quick-task', task: 'x', steps: [] });
       runs.updateRun(run.id, { automation: { automationId: 'one', automationRevision: 1, receiptId: 'receipt', event: 'issue.opened', githubUrl: candidate.url } });
@@ -212,7 +212,7 @@ describe('automation task templates', () => {
     // `launch-error`, and the log must say so, or the occurrence vanishes without a Retry task.
     const root = await mkdtemp(join(tmpdir(), 'cezar-reconcile-'));
     try {
-      const dataDir = join(root, '.ai/cezar');
+      const dataDir = join(root, '.ai/squawk');
       const runs = RunStore.open(dataDir);
       const automations = AutomationStore.open(dataDir);
       const key = `nightly:schedule:${occurrence.at}`;
@@ -234,7 +234,7 @@ describe('automation task templates', () => {
   it('leaves a reservation this process still has in flight, from any store on the directory', async () => {
     const root = await mkdtemp(join(tmpdir(), 'cezar-reconcile-'));
     try {
-      const dataDir = join(root, '.ai/cezar');
+      const dataDir = join(root, '.ai/squawk');
       const runs = RunStore.open(dataDir);
       const launching = AutomationStore.open(dataDir);
       const reserved = launching.reserveReceipt({ automationId: 'nightly', revision: 2, eventId: `schedule:${occurrence.at}`, occurrenceAt: occurrence.at })!;
@@ -288,7 +288,7 @@ describe('automation task templates', () => {
   it('stores late and retry starts under the existing provenance triggers (#1465)', async () => {
     const root = await mkdtemp(join(tmpdir(), 'cezar-template-'));
     try {
-      const store = RunStore.open(join(root, '.ai/cezar'));
+      const store = RunStore.open(join(root, '.ai/squawk'));
       const late = await launchScheduledRun({ root, manager: fakeManager(store), store, definition: scheduled, occurrence: { ...occurrence, trigger: 'late' }, receiptId: 'r1', projectName: 'demo', timeZone: 'UTC' });
       const retry = await launchScheduledRun({ root, manager: fakeManager(store), store, definition: scheduled, occurrence: { ...occurrence, trigger: 'retry' }, receiptId: 'r2', projectName: 'demo', timeZone: 'UTC' });
       expect(store.getRun(late.runId)?.automationTrigger?.trigger).toBe('catch-up');
@@ -299,7 +299,7 @@ describe('automation task templates', () => {
   it('launches a scheduled run with automationTrigger provenance', async () => {
     const root = await mkdtemp(join(tmpdir(), 'cezar-template-'));
     try {
-      const store = RunStore.open(join(root, '.ai/cezar'));
+      const store = RunStore.open(join(root, '.ai/squawk'));
       const launched = await launchScheduledRun({ root, manager: fakeManager(store), store, definition: scheduled, occurrence, receiptId: 'receipt', projectName: 'demo', timeZone: 'UTC' });
       const run = store.getRun(launched.runId);
       expect(run?.automationTrigger).toEqual({ automationId: 'nightly', automationRevision: 2, receiptId: 'receipt', trigger: 'schedule', occurrenceAt: occurrence.at });
@@ -312,7 +312,7 @@ describe('automation task templates', () => {
   it.each([true, false])('launches a scheduled run with autonomous %s from its definition', async (autonomous) => {
     const root = await mkdtemp(join(tmpdir(), 'cezar-template-'));
     try {
-      const store = RunStore.open(join(root, '.ai/cezar'));
+      const store = RunStore.open(join(root, '.ai/squawk'));
       const startRun = vi.fn(fakeManager(store).startRun);
       const definition = { ...scheduled, task: { ...scheduled.task, autonomous } };
       await launchScheduledRun({ root, manager: { startRun } as unknown as RunManager, store, definition, occurrence, receiptId: 'receipt', projectName: 'demo', timeZone: 'UTC' });
@@ -323,7 +323,7 @@ describe('automation task templates', () => {
   it('reconciles a reserved schedule receipt from automationTrigger provenance', async () => {
     const root = await mkdtemp(join(tmpdir(), 'cezar-reconcile-'));
     try {
-      const dataDir = join(root, '.ai/cezar');
+      const dataDir = join(root, '.ai/squawk');
       const runs = RunStore.open(dataDir);
       const run = runs.createRun({ title: 'x', workflow: 'quick-task', task: 'x', steps: [] });
       runs.updateRun(run.id, { automationTrigger: { automationId: 'nightly', automationRevision: 2, receiptId: 'sched-receipt', trigger: 'schedule', occurrenceAt: occurrence.at } });
@@ -400,9 +400,9 @@ describe('automation task templates', () => {
 
 it('obsolete handling events cannot claim the issue before its current handler', async () => {
   const root = await mkdtemp(join(tmpdir(), 'cezar-current-route-'));
-  const store = RunStore.open(join(root, '.ai/cezar'));
+  const store = RunStore.open(join(root, '.ai/squawk'));
   try {
-    const automations = AutomationStore.open(join(root, '.ai/cezar'));
+    const automations = AutomationStore.open(join(root, '.ai/squawk'));
     const auto = automations.create({ ...definition, events: ['issue.labeled'], filters: { ...definition.filters, includeExisting: true,
       requireCurrentLabels: true, allLabels: ['friction', 'friction-auto'], changedLabels: ['friction-auto'], excludeLabels: ['friction-design'],
     } }) as GithubAutomationDefinition;
@@ -435,7 +435,7 @@ it('obsolete handling events cannot claim the issue before its current handler',
 
 it('a current-label opt-in rechecks immediately before run creation, including receipt retries', async () => {
   const root = await mkdtemp(join(tmpdir(), 'cezar-current-launch-'));
-  const store = RunStore.open(join(root, '.ai/cezar'));
+  const store = RunStore.open(join(root, '.ai/squawk'));
   try {
     const poller = new GithubPoller({ run: async () => JSON.stringify({ state: 'open', labels: [{ name: 'friction-design' }] }) });
     await expect(launchAutomationRun({ root, store, manager: fakeManager(store), receiptId: 'retry', poller,
@@ -448,7 +448,7 @@ it('a current-label opt-in rechecks immediately before run creation, including r
 
 it.each(['same', 'new'])('releases a late stale-route receipt so a %s event can launch after restart', async (next) => {
   const root = await mkdtemp(join(tmpdir(), 'cezar-late-route-'));
-  const dataDir = join(root, '.ai/cezar');
+  const dataDir = join(root, '.ai/squawk');
   const store = RunStore.open(dataDir);
   try {
     const automations = AutomationStore.open(dataDir);
@@ -489,9 +489,9 @@ it.each(['same', 'new'])('releases a late stale-route receipt so a %s event can 
 
 it.each(['before reservation', 'before launch'])('skips a closed issue %s without retaining a claim', async (when) => {
   const root = await mkdtemp(join(tmpdir(), 'cezar-closed-route-'));
-  const store = RunStore.open(join(root, '.ai/cezar'));
+  const store = RunStore.open(join(root, '.ai/squawk'));
   try {
-    const automations = AutomationStore.open(join(root, '.ai/cezar'));
+    const automations = AutomationStore.open(join(root, '.ai/squawk'));
     const rule = automations.create({ ...definition, filters: { ...definition.filters, includeExisting: true,
       requireCurrentLabels: true, allLabels: ['friction-auto'],
     } }) as GithubAutomationDefinition;

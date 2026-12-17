@@ -4,12 +4,12 @@ import { sentRequestInstructions } from '../features/conversations/completion-ob
 const argv = process.argv[1]!;
 afterEach(() => { process.argv[1] = argv; });
 
-/** Agents inherit the ambient PATH. An upgrade through the old package links only cez and Squawk. */
-describe('agent guidance names the command the cockpit was started as', () => {
+/** Agents inherit the ambient PATH. Only hsq is installed. */
+describe('agent guidance names hsq regardless of the entry point', () => {
   it.each([
     ['/usr/lib/node_modules/@hearsay-tools/squawk/dist/hsq.js', 'hsq'],
-    ['/usr/lib/node_modules/@hearsay-tools/squawk/dist/cez.js', 'cez'],
-    ['/usr/lib/node_modules/@wjarka/cezarion/dist/index.js', 'cez'],
+    ['/usr/lib/node_modules/@hearsay-tools/squawk/dist/cez.js', 'hsq'],
+    ['/usr/lib/node_modules/@wjarka/cezarion/dist/index.js', 'hsq'],
   ])('started as %s', (entry, command) => {
     process.argv[1] = entry;
     const text = sentRequestInstructions([]);

@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import test from 'node:test';
 
 const exec = promisify(execFile);
-test('dev launcher pins both port aliases over the ambient preferred port', async () => {
+test('dev launcher pins only HSQ_API_PORT and drops the inherited old port', async () => {
   const root = mkdtempSync(join(tmpdir(), 'env-dev-'));
   writeFileSync(join(root, 'package.json'), JSON.stringify({type: 'commonjs'}));
   const log = join(root, 'ports.jsonl');
@@ -16,7 +16,7 @@ test('dev launcher pins both port aliases over the ambient preferred port', asyn
   writeFileSync(cli, `const fs = require('node:fs');
 const script = process.argv[3];
 fs.appendFileSync(process.env.DEV_PORT_LOG, JSON.stringify({script, old: process.env.CEZ_API_PORT, preferred: process.env.HSQ_API_PORT}) + '\\n');
-if (script === 'dev:server') require('node:http').createServer((req, res) => {res.end('ok');}).listen(Number(process.env.CEZ_API_PORT), '127.0.0.1');
+if (script === 'dev:server') require('node:http').createServer((req, res) => {res.end('ok');}).listen(Number(process.env.HSQ_API_PORT), '127.0.0.1');
 `);
   try {
     // bound: the product has a 15 s health budget; allow 5 s more for child exit.
@@ -27,7 +27,7 @@ if (script === 'dev:server') require('node:http').createServer((req, res) => {re
     const entries = readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line));
     assert.deepEqual(entries.map(entry => entry.script), ['dev:server', 'dev:web']);
     for (const entry of entries) {
-      assert.equal(entry.old, entry.preferred); assert.notEqual(entry.preferred, '1');
+      assert.equal(entry.old, undefined); assert.notEqual(entry.preferred, '1');
     }
   } finally { rmSync(root, {recursive: true, force: true}); }
 });

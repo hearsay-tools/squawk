@@ -145,11 +145,11 @@ it('D3: a normal read rechecks pending under its lock without probing .migrating
 it('boot refuses a migration error and never seeds a fresh home over nonempty legacy data', () => {
   const { legacy, target, env } = migrationFixture();
   rawJson(legacy.workspaceConfig, { outside: true });
-  expect(() => prepareOperatorHome(target, 'serve', env, { legacy })).toThrow(/Resolve home recovery/);
+  expect(() => prepareOperatorHome(target, 'serve', env, { legacy })).toThrow('@hearsay-tools/squawk@0.19.0 hsq migrate');
   expect(existsSync(target.workspaceConfig)).toBe(false);
 });
 
-it.each(['recovery', 'copy', 'recheck'] as const)('D6: a handled %s failure is not a staged home; the next boot resumes the migration', failure => {
+it.each(['recovery', 'copy', 'recheck'] as const)('D6: a handled %s failure is not a staged home; boot resumes only a recorded copy', failure => {
   const { legacy, target, env } = migrationFixture();
   const invalid = join(legacy.root, 'tracker-connections', 'invalid.json');
   if (failure === 'recovery') rawJson(legacy.workspaceConfig, { outside: true });
@@ -159,7 +159,11 @@ it.each(['recovery', 'copy', 'recheck'] as const)('D6: a handled %s failure is n
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   expect(() => migrateLegacyHome(legacy, target, { onStep })).toThrow();
   expect(existsSync(join(legacy.root, '.migrating'))).toBe(false);
-  if (failure === 'recovery') acceptHomeRecovery(legacy, 'config.json');
+  if (failure === 'recovery') {
+    acceptHomeRecovery(legacy, 'config.json');
+    expect(() => prepareOperatorHome(target, 'serve', env, { legacy })).toThrow('hsq migrate');
+    return;
+  }
   if (failure === 'copy') rawJson(invalid, { fixed: true });
   expect(prepareOperatorHome(target, 'serve', env, { legacy })).toBe(target);
   expect(readInstallMarker(target.config)?.state).toBe('committed');

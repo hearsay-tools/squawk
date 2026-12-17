@@ -9,7 +9,7 @@ import { runPersistence } from '../../runs/run-store-open.testkit.ts';
 import { scopeFixtureProcesses } from '../../task-scope/process-scope.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { onTestFinished, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fixture, scheduledDestroyAttempts } from './service.testkit.ts';
@@ -17,8 +17,6 @@ import { completedWorker, DISCARD, interruptParentDeletion } from './destruction
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { planOwnedWorkspace } from '../../workspaces/workspace.ts';
 import { RunStore } from '../../runs/store.ts';
-import { RunDatabase, RUNS_IMPORT_COMPLETE_KEY } from '../../runs/run-database.ts';
-import { encodeRunRow } from '../../runs/run-row.ts';
 import { readPersistedRuns, seedRuns, runIds } from '../../runs/run-store.testkit.ts';
 import { workerCleanups } from '../../workspaces/task-cleanup.ts';
 
@@ -43,24 +41,6 @@ describe('verified destruction retains results through explicit history deletion
   });
   const completed = () => completedWorker(f);
   const interruptedParentDeletion = () => interruptParentDeletion(f);
-  it('destroys legacy resources while keeping a duplicate fallback record untouched', async () => {
-    const { workerId, workspace } = await completed();
-    const directory = join(f.root, '.ai/squawk');
-    mkdirSync(directory, { recursive: true });
-    const db = RunDatabase.open(join(directory, 'runs.db'));
-    db.transaction({ upserts: [encodeRunRow(f.store.getRun(workerId)!)], deletes: [], meta: { [RUNS_IMPORT_COMPLETE_KEY]: 'fixture' } });
-    db.close();
-    const bytes = readFileSync(join(directory, 'runs.db'));
-    // The source was added after this fixture's store opened. Report its duplicate
-    // presence through the ordinary query while keeping the live manager attached.
-    vi.spyOn(f.store.claims, 'hasFallbackRun').mockImplementation(id => id === workerId);
-    expect(f.store.retention.fallbackDeleteError(workerId)).toContain('.ai/squawk');
-    expect(await f.service.destroy(f.caller, { workerId }, DISCARD)).toMatchObject({ state: 'complete' });
-    expect(existsSync(workspace.path)).toBe(false);
-    expect(f.store.getRun(workerId)).toBeDefined();
-    expect(readFileSync(join(directory, 'runs.db'))).toEqual(bytes);
-  });
-
   it('leaves worktree and branch intact when the parent result checkpoint fails', async () => {
     const { workerId, workspace } = await completed();
     vi.spyOn(f.store.workerResults, 'commitWorkerResult').mockImplementation(() => { throw Error('snapshot disk failure'); });
@@ -106,7 +86,7 @@ describe('verified destruction retains results through explicit history deletion
     expect(f.store.retention.deleteRun(workerId)).toBe(true);
     for (const name of [`${workerId}.ndjson`, `${workerId}.handoff.md`, `${workerId}-images`]) expect(existsSync(join(files, name))).toBe(false);
     f.store.close(); // a restart: the old store must not still own the parent's family
-    const reopened = RunStore.open(join(f.root, '.ai/cezar'), { keepLive: true });
+    const reopened = RunStore.open(join(f.root, '.ai/squawk'), { keepLive: true });
     f.service.registerProject({ home: testHome(), id: 'project', root: f.root, store: reopened, manager: f.manager });
     const result = await f.service.collect(f.caller, { workerId });
     expect(result).toMatchObject({ settled: true, summary: { text: 'Completed implementation' }, workspace: { state: 'deleted' },
@@ -122,7 +102,7 @@ describe('verified destruction retains results through explicit history deletion
     expect(await f.service.destroy(f.caller, { workerId }, DISCARD)).toMatchObject({ state: 'complete' });
     setRunStatus(f.store, f.parent.id, RUN_STATUS.done);
     f.store.close();
-    const reopened = RunStore.open(join(f.root, '.ai/cezar'), { keepLive: true });
+    const reopened = RunStore.open(join(f.root, '.ai/squawk'), { keepLive: true });
     onTestFinished(() => reopened.close());
     const before = reopened.getRun(f.parent.id);
     if (before?.delegation?.role !== 'root') throw Error('fixture');
@@ -134,7 +114,7 @@ describe('verified destruction retains results through explicit history deletion
     const afterSnapshotId = after.delegation.results?.find(entry => entry.workerId === workerId)?.snapshotId;
     expect(afterSnapshotId).toBeDefined();
     expect(afterSnapshotId).not.toBe(beforeSnapshotId);
-    const persistedParent = readPersistedRuns(join(f.root, '.ai/cezar')).find((run: { id: string }) => run.id === f.parent.id);
+    const persistedParent = readPersistedRuns(join(f.root, '.ai/squawk')).find((run: { id: string }) => run.id === f.parent.id);
     expect(persistedParent?.delegation?.results?.find((entry: { workerId: string }) => entry.workerId === workerId)?.snapshotId).toBe(afterSnapshotId);
     expect(reopened.workerResults.readWorkerResult(f.parent.id, workerId)).toMatchObject({
       settled: true,
@@ -168,7 +148,7 @@ describe('verified destruction retains results through explicit history deletion
     const real = vi.mocked(rmSync).getMockImplementation()!;
     vi.mocked(rmSync).mockImplementation((path, options) => {
       if (path === join(files, `${workerId}-images`)) {
-        const disk = readPersistedRuns(join(f.root, '.ai/cezar'));
+        const disk = readPersistedRuns(join(f.root, '.ai/squawk'));
         expect(disk.find((r: { id: string }) => r.id === f.parent.id).delegation.receipts[0].deletion.phase).toBe('pending');
         throw Error('directory busy');
       }
@@ -179,7 +159,7 @@ describe('verified destruction retains results through explicit history deletion
     expect(existsSync(join(files, `${workerId}-images/worker-context-0.input`))).toBe(true);
     vi.mocked(rmSync).mockImplementation(real);
     f.store.close(); // a restart: the old store must not still own the parent's family
-    const reopened = RunStore.open(join(f.root, '.ai/cezar'), { keepLive: true });
+    const reopened = RunStore.open(join(f.root, '.ai/squawk'), { keepLive: true });
     expect(reopened.retention.deleteRun(workerId)).toBe(true);
     expect(existsSync(join(files, `${workerId}-images`))).toBe(false);
     expect(reopened.retention.canDeleteRun(f.parent.id)).toBe(true); reopened.persistence.flush();
@@ -232,7 +212,7 @@ describe('verified destruction retains results through explicit history deletion
     expect(existsSync(join(files, `${workerId}-results`))).toBe(false);
     fault.mockRestore();
     f.store.close(); // a restart: the old store must not still own the parent's family
-    const reopened = RunStore.open(join(f.root, '.ai/cezar'), { keepLive: true });
+    const reopened = RunStore.open(join(f.root, '.ai/squawk'), { keepLive: true });
     expect(reopened.retention.deleteRun(f.parent.id)).toBe(true); reopened.persistence.flush();
   });
   it.each(['missing', 'malformed'] as const)('does not let a %s parent authorize deletion of cleaned child history', async kind => {
@@ -240,9 +220,9 @@ describe('verified destruction retains results through explicit history deletion
     const records = f.store.queries.listRuns();
     const parent = records.find(run => run.id === f.parent.id)!;
     f.store.close(); // a restart: the old store must not still own the parent's family
-    seedRuns(join(f.root, '.ai/cezar'), kind === 'missing' ? records.filter(run => run.id !== parent.id)
+    seedRuns(join(f.root, '.ai/squawk'), kind === 'missing' ? records.filter(run => run.id !== parent.id)
       : records.map(run => run.id === parent.id ? { ...run, delegation: { invalid: true } } : run));
-    const reopened = RunStore.open(join(f.root, '.ai/cezar'), { keepLive: true });
+    const reopened = RunStore.open(join(f.root, '.ai/squawk'), { keepLive: true });
     expect(reopened.retention.deleteRun(workerId)).toBe(false);
     expect(existsSync(join(files, `${workerId}.ndjson`))).toBe(true); reopened.persistence.flush();
   });
@@ -285,8 +265,8 @@ describe('verified destruction retains results through explicit history deletion
   it('denies parent deletion when a missing child has a result but no completed deletion receipt', async () => {
     const { workerId } = await completed(); await f.service.destroy(f.caller, { workerId }, DISCARD);
     f.store.close(); // a restart: the old store must not still own the parent's family
-    seedRuns(join(f.root, '.ai/cezar'), f.store.queries.listRuns().filter(run => run.id !== workerId));
-    const reopened = RunStore.open(join(f.root, '.ai/cezar'), { keepLive: true });
+    seedRuns(join(f.root, '.ai/squawk'), f.store.queries.listRuns().filter(run => run.id !== workerId));
+    const reopened = RunStore.open(join(f.root, '.ai/squawk'), { keepLive: true });
     expect(reopened.workerResults.readWorkerResult(f.parent.id, workerId)).toBeDefined();
     expect(reopened.retention.deleteRun(f.parent.id)).toBe(false); reopened.persistence.flush();
   });
@@ -304,7 +284,7 @@ describe('verified destruction retains results through explicit history deletion
     expect(workerExecutionStopped(f.store, f.parent.id, stopped)).toBe(true);
     expect(stopped).not.toHaveBeenCalled();
     expect(f.store.eventLog.readEvents(f.parent.id)).toEqual(before);
-    expect(existsSync(join(f.root, '.ai/cezar/worktrees', f.parent.id))).toBe(false);
+    expect(existsSync(join(f.root, '.ai/squawk/worktrees', f.parent.id))).toBe(false);
     expect(f.manager.isActive(f.parent.id)).toBe(false);
     expect(f.store.getRun(f.parent.id)?.delegation).toMatchObject({ historyDeletion: 'pending' });
     expect(f.store.retention.deleteRun(f.parent.id)).toBe(true);

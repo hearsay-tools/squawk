@@ -14,10 +14,10 @@ afterEach(() => {
 /** Distinct selected and ambient stores expose any reader that loses the injected Home. */
 export function runtimeHomes() {
   const root = mkdtempSync(join(tmpdir(), 'cez-runtime-home-')); roots.push(root);
-  const selected = Home.sandbox(join(root, 'selected')); // test-home-read: resolve CEZ_HOME inside the temporary fixture
-  const ambient = Home.sandbox(join(root, 'ambient')); // test-home-read: resolve CEZ_HOME inside the temporary fixture
+  const selected = Home.sandbox(join(root, 'selected')); // test-home-read: resolve HSQ_HOME inside the temporary fixture
+  const ambient = Home.sandbox(join(root, 'ambient')); // test-home-read: resolve HSQ_HOME inside the temporary fixture
   useTestHome(ambient);
-  vi.stubEnv('CEZ_AGENT_MODELS_LOCKED', '0');
+  vi.stubEnv('HSQ_AGENT_MODELS_LOCKED', '0');
   mkdirSync(join(root, 'selected-account'));
   mkdirSync(join(root, 'ambient-account'));
   const account = (path: string) => ({ accounts: [{ id: 'work', provider: 'claude', configDir: path, label: 'Work', addedAt: '' }],

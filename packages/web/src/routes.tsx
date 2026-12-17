@@ -17,7 +17,7 @@ import {
 } from 'react-router'
 
 
-import { useHealth, useProjects, useRunsIndex, useRunsSearch } from './api/queries'
+import { useHealth, useProjects } from './api/queries'
 import { ProjectScopeProvider } from './api/project-scope-context'
 import { rememberedPageAvailability, useCockpitScreens, useNavigationItems } from './lib/capabilities'
 import { isHostPrefixed } from './lib/host-context'
@@ -120,9 +120,7 @@ function SettingsSkillsRedirect() {
 
 /** A settings section that MOVED from the project area to the global one. Its own hop, not an
  *  inline `<Navigate>`, because `settingsSectionPath` returns a bare pathname: only a component
- *  can read `useLocation` and carry the query and hash across. Legacy flat URLs reach here on a
- *  SECOND hop (`LegacyPathRedirect` first), and dropping either half there would silently undo
- *  what that hop just preserved. Plain Navigate — the target is outside every project. */
+ *  can read `useLocation` and carry the query and hash across. */
 function MovedSettingsSectionRedirect({ sectionId }: { sectionId: SettingsSectionId }) {
   const location = useLocation()
   return (
@@ -245,9 +243,7 @@ function NewTaskProjectRoute() {
   return <NewTaskRoute key={projectId} />
 }
 
-const FLAT_TASK_RUN_ID = /^\/tasks\/([0-9a-f-]{36})(?=\/|$)/i
-
-function legacyBootProject(
+function resolveBootProject(
   health: ReturnType<typeof useHealth>,
   projects: ReturnType<typeof useProjects>,
 ): { resolved: string | null | undefined; settled: boolean; boot: string | null } {
@@ -295,7 +291,7 @@ function restoredPageState(
   return availability === 'unknown' && !health.failed ? 'wait' : 'skip'
 }
 
-function legacyBareRootRedirect(
+function restoreBareRoot(
   location: { pathname: string; search: string; hash: string },
   projects: ReturnType<typeof useProjects>,
   resolvedBoot: string | null | undefined,
@@ -320,100 +316,26 @@ function legacyBareRootRedirect(
   return state === 'restore' ? <Navigate to={restored} replace /> : undefined
 }
 
-function legacyFlatRunOwner(
-  flatRunId: string,
-  fallback: string | null,
-  indexSettled: boolean,
-  indexMissed: boolean,
-  runsIndex: ReturnType<typeof useRunsIndex>,
-  runsSearch: ReturnType<typeof useRunsSearch>,
-): { state: 'pending' } | { state: 'resolved'; projectId: string | null } {
-  if (!indexSettled) return { state: 'pending' }
-  const indexed = runsIndex.data?.runs.find((row) => row.id === flatRunId)?.projectId
-  if (indexed !== undefined) {
-    return { state: 'resolved', projectId: indexed }
-  }
-  if (indexMissed) {
-    if (runsSearch.data === undefined && !runsSearch.isError) return { state: 'pending' }
-    return { state: 'resolved', projectId: runsSearch.data?.runs.find((row) => row.id === flatRunId)?.projectId ?? fallback }
-  }
-  return { state: 'resolved', projectId: fallback }
-}
-
-function legacyScopedNavigate(
-  target: string,
-  location: { pathname: string; search: string; hash: string },
-) {
-  // A bare `/p` (or `/p/`) names no project — send it to the boot project's home rather than
-  // minting a nonsense `/p/<boot>/p` path.
-  const path = location.pathname === '/p' || location.pathname === '/p/' ? '/' : location.pathname
-  return (
-    <Navigate
-      to={`/p/${encodeURIComponent(target)}${path}${location.search}${location.hash}`}
-      replace
-    />
-  )
-}
-
-/**
- * Legacy flat URLs — every pre-multi-project path, `/tasks/:id` bookmarks and `/new?...`
- * prefill links included — redirect to the boot project's scoped twin, preserving path,
- * query and hash byte-for-byte.
- * The exact bare root is the sole exception: once health and the registry settle, it may restore
- * the last valid project-scoped page THIS browser was on (localStorage, so a second client never
- * decides where this one lands). Any query/hash makes `/` explicit, so pasted links always win.
- * A remembered page whose bundled feature is absent (Activity) is not restored; boot wins.
- * `replace` keeps Back from bouncing off either startup redirect.
- *
- * One flat shape gets better than boot (#925): `/tasks/<run-id>/…`, the link `taskFileHref` and
- * `cez artifact publish` emit, names a RUN — and a run belongs to the project whose store holds
- * it, which is often not the boot one. For that shape the redirect resolves the owner from the
- * cross-project runs index (the same one-request snapshot the global Tasks page and the palette
- * read) and lands the link there. The index is a capped window — each project's unarchived roots
- * plus only its newest archived ones — so a run older than the window is absent from a loaded
- * index with its project marked truncated; that miss reaches one step further, through the
- * workspace runs search (#864), before giving up. Everything else — a run neither source knows
- * (deleted, or never registered), a search/index that cannot answer, or any other flat path —
- * keeps the boot project, exactly as before.
- */
-function LegacyPathRedirect() {
+/** Restore this browser's saved page only on the exact bare root. */
+function RootLanding() {
   const location = useLocation()
   const health = useHealth()
   const navigation = useNavigationItems()
   const screens = useCockpitScreens()
   const projects = useProjects()
-  // Only a run-id-shaped task link pays for the index; every other flat (`/new`,
-  // `/git`, moved settings) has nothing to resolve and must not fetch anything new.
-  const flatRunId = FLAT_TASK_RUN_ID.exec(location.pathname)?.[1] ?? null
-  const runsIndex = useRunsIndex(flatRunId !== null)
-  // The reach past the index's archived window, asked only when a LOADED index lacks the id.
-  // An empty query keeps the search disabled everywhere else (`useRunsSearch` needs ≥2 chars).
-  const indexSettled = runsIndex.data !== undefined || runsIndex.isError
-  const indexMissed = runsIndex.data !== undefined && !runsIndex.data.runs.some((row) => row.id === flatRunId)
-  const runsSearch = useRunsSearch(flatRunId !== null && indexMissed ? flatRunId : '')
-  const { resolved: resolvedBoot, settled: bootSourcesSettled, boot } = legacyBootProject(health, projects)
+  const { resolved: resolvedBoot, settled: bootSourcesSettled, boot } = resolveBootProject(health, projects)
   if (resolvedBoot === undefined && !bootSourcesSettled) return <ScopeResolving />
 
-  const restored = legacyBareRootRedirect(location, projects, resolvedBoot, {
+  const restored = restoreBareRoot(location, projects, resolvedBoot, {
     navigation, screens,
     failed: health.isError && !health.isFetching,
   })
   if (restored !== undefined) return restored
 
   if (boot === null && projects.data === undefined && !projects.isError) return <ScopeResolving />
-  const fallback = boot ?? firstUsableRegisteredProject(projects)
-
-  // Owner resolution waits for each source like the boot sources above: routing a foreign run
-  // to boot is the 404 this exists to fix, so "not answered yet" must not read as "unknown".
-  let target: string | null = fallback
-  if (flatRunId !== null) {
-    const owner = legacyFlatRunOwner(flatRunId, fallback, indexSettled, indexMissed, runsIndex, runsSearch)
-    if (owner.state === 'pending') return <ScopeResolving />
-    target = owner.projectId
-  }
-
+  const target = boot ?? firstUsableRegisteredProject(projects)
   if (target === null) return <NoProjectsRoute />
-  return legacyScopedNavigate(target, location)
+  return <Navigate to={`/p/${encodeURIComponent(target)}/${location.search}${location.hash}`} replace />
 }
 
 // Moved to `lib/page-title` so the shell container needs no route tree; kept importable from here.
@@ -440,9 +362,8 @@ function ScreenFallback({ scope }: { scope: 'workspace' | 'project' }) {
       </div>
     )
   }
-  const legacy = scope === 'workspace' && (path === '/' || path === '/p' || matchProjectRoute(`/p/default${path}`, screens))
-  if (!legacy && !screens && !health.isError) return <p role="status">Loading…</p>
-  return scope === 'workspace' ? <LegacyPathRedirect /> : <NotFoundRoute />
+  if (!screens && !health.isError) return <p role="status">Loading…</p>
+  return <NotFoundRoute />
 }
 
 function ProjectIndexRedirect() {
@@ -706,10 +627,7 @@ function projectScopeRoute() {
           element={<Suspense fallback={<p role="status">Loading settings…</p>}><SettingsSectionRoute section={section} scope="project" /></Suspense>}
         />
       ))}
-      {/* A section that MOVED out of the project area keeps its old URL working: every
-          pre-3.5 bookmark and every legacy flat `/settings/appearance` (which the redirect
-          below turns into `/p/<boot>/settings/appearance`) lands on the global twin instead
-          of a 404 — query and hash intact across both hops. */}
+      {/* Preserve scoped bookmarks to sections now owned by the workspace. */}
       {visibleSettingsSections('global').map((section) => (
         <Route
           key={section.id}
@@ -773,36 +691,21 @@ export function matchProjectRoute(
  *  every non-/api GET (src/server/static-ui.ts `resolveGetRequest`), so each of
  *  these cold-loads and survives a refresh — `/p/…` paths included.
  *
- *  Every path lives under `/p/:projectId/` (multi-project spec, step 3.2) via the one
- *  `ProjectScopeRoute` layout above; the flat spellings below are relative to that prefix and
- *  stay stable — they are what teammates paste, and the legacy flat URLs redirect onto them.
+ *  Project pages live under `/p/:projectId/`. Only the root chooses a project for the visitor.
  */
 export function AppRoutes() {
   return (
     <Routes>
+      <Route path="/" element={<RootLanding />} />
       {projectScopeRoute()}
 
-      {/* Workspace routes outside `/p/:projectId`: Needs you, Working, Finished, Tools, and Global
-          settings. Legacy flat `/tasks/:id/*` links keep redirecting to their owning project via
-          `LegacyPathRedirect` below. */}
       <Route path="/needs-you" element={<Suspense fallback={<p role="status">Loading decisions…</p>}><WorkspaceNeedsYouRoute /></Suspense>} />
       <Route path="/working" element={<Suspense fallback={<ActivityLoading route="global-working" />}><WorkspaceWorkingRoute /></Suspense>} />
       <Route path="/finished" element={<Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading tasks…</p>}><WorkspaceFinishedRoute /></Suspense>} />
       <Route path="/tools" element={<Suspense fallback={<p role="status">Loading workspace tools…</p>}><WorkspaceToolsRoute /></Suspense>} />
 
-      {/* Global settings (multi-project spec, step 3.5) — the one cockpit area that is NOT
-          under `/p/:projectId`, because nothing here belongs to a project: appearance and
-          notifications are the user's, resources are the machine's, and the Projects pane IS
-          the registry. No `ProjectScopeProvider` above it, so its sections must read/write the
-          workspace routes (`/api/workspace/*`), which are never scope-prefixed.
-
-          Static segments outrank the `*` legacy redirect below in React Router's ranking, so
-          these win regardless of order — listed here for readability. */}
       {/* No index page: the area lands on its first section (`GLOBAL_SETTINGS_HOME`). */}
       <Route path="/settings/global" element={<Navigate to={GLOBAL_SETTINGS_HOME} replace />} />
-      {/* Settings → Skills (skill updates) was removed (hearsay-tools/cezarion#1494). Its
-          bookmarks land on the Skills page, through the flat-path redirect into the boot project. */}
-      <Route path="/settings/global/skills" element={<Navigate to="/skills" replace />} />
       {visibleSettingsSections('global').map((section) => (
         <Route
           key={section.id}
@@ -811,8 +714,6 @@ export function AppRoutes() {
         />
       ))}
 
-      {/* Everything else IS a legacy flat URL — the boot-project redirect owns it. The 404 for
-          truly unknown paths still renders, scoped, after the redirect. */}
       <Route path="*" element={<ScreenFallback scope="workspace" />} />
     </Routes>
   )

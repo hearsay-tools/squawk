@@ -34,10 +34,10 @@ describe('successful run settlement (#473)', () => {
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'cez-settlement-'));
-    store = RunStore.open(join(root, '.ai/cezar'));
+    store = RunStore.open(join(root, '.ai/squawk'));
     settle = (id, durable) => policy(new Map(), false, true).settleSuccess(id, durable);
     vi.mocked(worktreeDiff).mockResolvedValue('a changed file');
-    vi.stubEnv('CEZ_REVIEW_GATE', '0');
+    vi.stubEnv('HSQ_REVIEW_GATE', '0');
   });
 
   afterEach(() => {
@@ -51,7 +51,7 @@ describe('successful run settlement (#473)', () => {
   for (const durable of [false, true]) {
     for (const status of ['done', 'review'] as const) {
       it(`${durable ? 'durable root' : 'ordinary'} ${status} closes only live steps and preserves timestamps`, async () => {
-        vi.stubEnv('CEZ_REVIEW_GATE', status === 'review' ? '1' : '0');
+        vi.stubEnv('HSQ_REVIEW_GATE', status === 'review' ? '1' : '0');
         vi.useFakeTimers({ toFake: ['Date'] });
         const id = seed(durable);
         const untouched = structuredClone(store.getRun(id)!.steps.filter(step => preservedStatuses.includes(step.status as typeof preservedStatuses[number])));
@@ -61,7 +61,7 @@ describe('successful run settlement (#473)', () => {
         });
         await settle(id, durable);
         store.persistence.flush();
-        const completed = RunStore.open(join(root, '.ai/cezar'), { keepLive: true }).getRun(id)!;
+        const completed = RunStore.open(join(root, '.ai/squawk'), { keepLive: true }).getRun(id)!;
         expect(completed.status).toBe(status);
         expect(completed.currentStepId).toBeUndefined();
         expect(completed.steps.filter(step => preservedStatuses.some(preserved => step.id.startsWith(preserved)))).toEqual(untouched);
@@ -113,7 +113,7 @@ describe('successful run settlement (#473)', () => {
 
   function policy(active: Map<string, ActiveRun>, disposed: boolean | (() => boolean), asyncSuccess = false) {
     type Args = ConstructorParameters<typeof RunSettlement>;
-    return new RunSettlement({ createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/cezar'),
+    return new RunSettlement({ createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/squawk'),
       work: new TrackedWork(), semaphore: new WorkspaceSemaphore({ home: testHome() }), disposed: () => typeof disposed === 'function' ? disposed() : disposed },
       unused<Args[1]>('humanWaits'), unused<Args[2]>('workerQuestions'), unused<Args[3]>('autosave', asyncSuccess ? { autosaveCleanupBlocker: () => undefined } : {}),
       unused<Args[4]>('line'), unused<Args[5]>('resume'),

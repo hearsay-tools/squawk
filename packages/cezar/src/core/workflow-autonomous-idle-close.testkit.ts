@@ -128,7 +128,7 @@ export async function refusedNudgeIdleClose(backend: string, continuation: boole
   const cell: Cell = { semaphore, clock: () => clock!, state: () => states.at(-1)! };
   let finished = false;
   const drive = (releaseAck: () => void) => driveRun(backend, continuation ? 'autonomous' : 'hold-gated', () => finished, 60_000, undefined, {
-    semaphore, autonomous: !continuation, env: { CEZ_MOCK_RELEASE_FILE: releaseFile },
+    semaphore, autonomous: !continuation, env: { HSQ_MOCK_RELEASE_FILE: releaseFile },
     // Only the product's idle clock is frozen; native processes keep real time.
     beforeStart: () => { clock = observationClock(delay => delay === IDLE_TIMEOUT_MS && /armIdleTimer/.test(new Error().stack ?? '')); },
     beforeCleanup: () => { clock?.restore(); releaseAck(); },

@@ -1,4 +1,3 @@
-import { commandText } from './home/command.ts';
 import { productEnv } from './core/product-env.ts';
 import type { Home } from './home/home.ts';
 import { parseArgs } from 'node:util';
@@ -13,16 +12,16 @@ import {
 import { COCKPIT_PORTS } from './task-cli/discovery.ts';
 
 /**
- * `cez remote-settings enable | status | disable` (hearsay-tools/cezarion#2428): the host operator's
+ * `hsq remote-settings enable | status | disable` (hearsay-tools/cezarion#2428): the host operator's
  * grant for editing Agent config and worktree setup, and browser sign-in, from one remote cockpit, named by its listen
- * port. It runs on the machine that runs Squawk, as the same user (and the same `CEZ_HOME`) as the
+ * port. It runs on the machine that runs Squawk, as the same user (and the same `HSQ_HOME`) as the
  * cockpit service. One JSON object per invocation; exit 0 ok, 2 refused, 64 usage.
  */
 
 export const REMOTE_SETTINGS_WARNING =
   'Anyone this cockpit admits can now save agent hooks, MCP servers and worktree setup commands that run on this machine as this user, and manage or sign in to runner accounts on this machine. Keep the cockpit behind owner-only Tailscale access or an authenticated HTTPS proxy, bound to loopback.';
 
-const USAGE = commandText(`cez remote-settings — let a remote cockpit (CEZ_REMOTE=1) edit Agent config and worktree setup, and manage or sign in to runner accounts.
+const USAGE = `hsq remote-settings — let a remote cockpit (HSQ_REMOTE=1) edit Agent config and worktree setup, and manage or sign in to runner accounts.
 One JSON object per invocation; exit 0 ok, 2 refused, 64 usage.
 
   enable [--port <n>]    allow remote edits on the cockpit listening on that port. Without --port,
@@ -32,7 +31,7 @@ One JSON object per invocation; exit 0 ok, 2 refused, 64 usage.
 
 Takes effect on the next request; no restart. Run it on the machine that runs Squawk, as the
 cockpit's user. It applies only to a cockpit bound to loopback behind owner-only Tailscale access or
-an authenticated HTTPS proxy.`);
+an authenticated HTTPS proxy.`;
 
 export interface CockpitHealth { url: string; localHandoff: boolean; settingsAdmin?: boolean | undefined }
 
@@ -60,7 +59,7 @@ async function probe(url: string): Promise<CockpitHealth | null> {
   }
 }
 
-/** `CEZ_URL` when set, otherwise every cockpit answering on the loopback ports. */
+/** `HSQ_URL` when set, otherwise every cockpit answering on the loopback ports. */
 export async function scanCockpits(env: NodeJS.ProcessEnv): Promise<CockpitHealth[]> {
   const url = productEnv('URL', env);
   const urls = url ? [url.replace(/\/+$/, '')] : COCKPIT_PORTS.map((port) => `http://127.0.0.1:${port}`);
@@ -80,7 +79,7 @@ export function cockpitEffect(cockpit: CockpitHealth, state: RemoteSettingsState
   if (cockpit.settingsAdmin === undefined) return 'this cockpit is older than remote settings administration and keeps settings read-only';
   if (cockpit.settingsAdmin) return 'remote cockpit: remote settings administration is in effect';
   if (isGranted(state, loopbackPort(cockpit.url))) {
-    return 'remote cockpit: granted, but settings stay read-only because it binds a non-loopback host, or it reads another CEZ_HOME';
+    return 'remote cockpit: granted, but settings stay read-only because it binds a non-loopback host, or it reads another HSQ_HOME';
   }
   return 'remote cockpit: not granted, settings are read-only';
 }
@@ -106,17 +105,17 @@ function parsePort(value: string | undefined): number | undefined {
 /** `--port`, or the only remote cockpit running on the loopback ports. */
 async function portToEnable(port: number | undefined, env: NodeJS.ProcessEnv, io: RemoteSettingsIo): Promise<number> {
   if (port !== undefined) return port;
-  const remote = (await (io.cockpits ?? scanCockpits)({ ...env, CEZ_URL: '', HSQ_URL: '' }))
+  const remote = (await (io.cockpits ?? scanCockpits)({ ...env, HSQ_URL: '' }))
     .filter((cockpit) => !cockpit.localHandoff)
     .flatMap((cockpit) => loopbackPort(cockpit.url) ?? []);
   if (remote.length === 1) return remote[0]!;
   const error = remote.length === 0
-    ? 'no remote cockpit (CEZ_REMOTE=1) answers on 127.0.0.1 ports 4321–4370; pass --port <n> with its listen port'
+    ? 'no remote cockpit (HSQ_REMOTE=1) answers on 127.0.0.1 ports 4321–4370; pass --port <n> with its listen port'
     : `several remote cockpits run on this machine (ports ${remote.join(', ')}); pass --port <n> to choose one`;
   throw new Refusal(2, { ok: false, code: 'choose_cockpit', error, ports: remote });
 }
 
-/** The verbs `cez remote-settings` accepts. */
+/** The verbs `hsq remote-settings` accepts. */
 export const REMOTE_SETTINGS_COMMANDS = ['enable', 'status', 'disable'] as const;
 type RemoteSettingsCommand = typeof REMOTE_SETTINGS_COMMANDS[number];
 const isRemoteSettingsCommand = (name: string | undefined): name is RemoteSettingsCommand => (REMOTE_SETTINGS_COMMANDS as readonly (string | undefined)[]).includes(name);
