@@ -1,11 +1,14 @@
 // real-clock: fixed card timestamps, no assertions about age.
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { MemoryRouter, useLocation } from 'react-router'
-import { afterEach, expect, it, vi } from 'vitest'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cardOpenPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { makeHostRunSummary } from '@/test/multi-host.testkit'
-import { NeedsYouPage, WorkspaceNeedsYouRoute } from './page'
+import { RADAR_SLOTS } from './clear-skies-radar'
+import { NeedsYouPage, ProjectNeedsYouRoute, WorkspaceNeedsYouRoute } from './page'
 
 const quickActionCalls = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/capabilities', () => ({ useActivityAvailability: () => 'available' }))
@@ -20,7 +23,14 @@ vi.mock('./card-decision', () => ({
     return <button type="button">Quick {props.cardId}</button>
   },
 }))
-afterEach(() => { cleanup(); quickActionCalls.mockReset() })
+afterEach(() => {
+  cleanup()
+  quickActionCalls.mockReset()
+  queries.useProjects.mockReset()
+  queries.useRuns.mockReset()
+  queries.useRunsIndex.mockReset()
+  queries.useWorkspaceConfig.mockReset()
+})
 
 const review = makeHostRunSummary('same', { status: RUN_STATUS.review })
 const failure = makeHostRunSummary('broken', { status: RUN_STATUS.failed })
@@ -65,23 +75,33 @@ it('links the complete empty workspace to workspace Activity', () => {
   expect(screen.getByRole('link', { name: "See what's in flight" }).getAttribute('href')).toBe('/activity')
 })
 
-const queries = vi.hoisted(() => ({ useProjects: vi.fn(), useRunsIndex: vi.fn() }))
+const queries = vi.hoisted(() => ({
+  useProjects: vi.fn(),
+  useRuns: vi.fn(),
+  useRunsIndex: vi.fn(),
+  useWorkspaceConfig: vi.fn(),
+}))
 vi.mock('@/api/queries', () => queries)
 
-it('moves from a failed workspace read to partial decisions and retries both sources', () => {
+it('moves from a failed workspace read to partial decisions and retries all sources', () => {
   const registry = vi.fn()
   const index = vi.fn()
+  const config = vi.fn()
   queries.useProjects.mockReturnValue({ data: { projects }, refetch: registry })
+  queries.useWorkspaceConfig.mockReturnValue({ data: { resources: { maxParallel: 4 } }, refetch: config })
   queries.useRunsIndex.mockReturnValueOnce({}).mockReturnValueOnce({ isError: true, refetch: index })
     .mockReturnValue({ data: { runs: [{ ...review, projectId: 'one' }, { ...failure, projectId: 'one' },
       { ...review, projectId: 'new' }], unread: ['two'] }, refetch: index })
   const route = () => <MemoryRouter><WorkspaceNeedsYouRoute /></MemoryRouter>
   const view = render(route())
   expect(screen.getByText('Loading decisions…')).toBeTruthy()
+  expect(document.querySelector('[data-slot="clear-skies-radar"]')).toBeNull()
   view.rerender(route())
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
   expect(registry).toHaveBeenCalledOnce()
   expect(index).toHaveBeenCalledOnce()
+  expect(config).toHaveBeenCalledOnce()
+  expect(document.querySelector('[data-slot="clear-skies-radar"]')).toBeNull()
   view.rerender(route())
   expect(screen.getByRole('alert').textContent).toContain('Second')
   expect(screen.getByText('Resolve one')).toBeTruthy()
@@ -186,4 +206,250 @@ it('uses singular summary wording for 1 card and 1 task', () => {
     </MemoryRouter>,
   )
   expect(document.querySelector('[data-slot="needs-you-summary"]')?.textContent).toBe('1 card · 1 task')
+  expect(document.querySelector('[data-slot="clear-skies-radar"]')).toBeNull()
+})
+
+describe('Clear skies radar', () => {
+  function runningTask(index: number, overrides: Partial<ReturnType<typeof makeHostRunSummary>> = {}) {
+    const code = String(1000 + index).padStart(4, '0')
+    const minute = String(index).padStart(2, '0')
+    return makeHostRunSummary(`run-${index}`, {
+      title: `Task ${index}`,
+      squawkCode: code,
+      status: RUN_STATUS.running,
+      createdAt: `2026-12-17T09:${minute}:00.000Z`,
+      startedAt: `2026-12-17T10:${minute}:00.000Z`,
+      ...overrides,
+    })
+  }
+
+  function renderProjectRoute(projectId = 'one') {
+    return render(
+      <MemoryRouter initialEntries={[`/p/${projectId}/needs-you`]}>
+        <Routes>
+          <Route path="/p/:projectId/needs-you" element={<ProjectNeedsYouRoute />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+  }
+
+  it('plots only running, unarchived root tasks, marks decorative geometry aria-hidden, and names each link by code and title', () => {
+    const runs = [
+      runningTask(1, { squawkCode: '0814', title: 'Fix auth timeout' }),
+      runningTask(2, { id: 'abcdef123456', squawkCode: undefined, title: 'Legacy run without code' }),
+      runningTask(3, { squawkCode: '0815', archived: true, title: 'Archived running' }),
+      runningTask(4, { squawkCode: '0816', delegation: { role: 'worker' }, title: 'Owned worker' }),
+      makeHostRunSummary('queued-1', { squawkCode: '0817', status: RUN_STATUS.queued, title: 'Queued task' }),
+      makeHostRunSummary('done-1', { squawkCode: '0818', status: RUN_STATUS.done, title: 'Done task' }),
+      makeHostRunSummary('cancelled-1', { squawkCode: '0819', status: RUN_STATUS.cancelled, title: 'Cancelled task' }),
+    ]
+    render(
+      <MemoryRouter initialEntries={['/p/one/needs-you']}>
+        <Routes>
+          <Route path="/p/:projectId/needs-you" element={
+            <NeedsYouPage projects={[{ id: 'one', name: 'First', runs }]} dotLimit={6} refresh={() => undefined} />
+          } />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('Clear skies')).toBeTruthy()
+    expect(screen.getByText('2 agents are working. You get a notification when one needs you.')).toBeTruthy()
+    expect(screen.getByRole('link', { name: "See what's in flight" }).getAttribute('href')).toBe('/p/one/activity')
+
+    const dial = document.querySelector('[data-slot="clear-skies-radar-dial"]')
+    expect(dial?.getAttribute('aria-hidden')).toBe('true')
+    expect(dial?.querySelector('[data-slot="clear-skies-radar-ring-outer"]')).toBeTruthy()
+    expect(dial?.querySelector('[data-slot="clear-skies-radar-ring-inner"]')).toBeTruthy()
+    expect(dial?.querySelector('[data-slot="clear-skies-radar-sweep"]')).toBeTruthy()
+    expect(dial?.querySelector('[data-slot="clear-skies-radar-center"]')).toBeTruthy()
+
+    const dots = document.querySelectorAll('[data-slot="clear-skies-radar-dot"]')
+    expect(dots).toHaveLength(2)
+
+    const codedLink = screen.getByRole('link', { name: '0814 Fix auth timeout' })
+    expect(codedLink.getAttribute('href')).toBe('/p/one/tasks/run-1')
+    expect(within(codedLink).getByText('0814')).toBeTruthy()
+
+    const legacyLink = screen.getByRole('link', { name: 'abcdef Legacy run without code' })
+    expect(legacyLink.getAttribute('href')).toBe('/p/one/tasks/abcdef123456')
+    expect(within(legacyLink).getByText('abcdef')).toBeTruthy()
+
+    expect(screen.queryByText('0815')).toBeNull()
+    expect(screen.queryByText('0816')).toBeNull()
+    expect(screen.queryByText('0817')).toBeNull()
+    expect(screen.queryByText('0818')).toBeNull()
+    expect(screen.queryByText('0819')).toBeNull()
+  })
+
+  it('enforces the workspace ceiling on project pages and keeps counting overflow tasks in the description', () => {
+    const runs = Array.from({ length: 6 }, (_, i) => runningTask(i + 1))
+    queries.useRuns.mockReturnValue({ data: runs, isError: false, refetch: vi.fn() })
+    queries.useProjects.mockReturnValue({ data: { projects: [{ id: 'one', name: 'First', maxParallel: 8 }] }, isError: false, refetch: vi.fn() })
+    queries.useWorkspaceConfig.mockReturnValue({ data: { resources: { maxParallel: 4 } }, isError: false, refetch: vi.fn() })
+
+    renderProjectRoute('one')
+
+    expect(document.querySelectorAll('[data-slot="clear-skies-radar-dot"]')).toHaveLength(4)
+    expect(screen.getByText('6 agents are working. You get a notification when one needs you.')).toBeTruthy()
+  })
+
+  it('uses project maxParallel when lower than workspace max and inherits workspace max when unset', () => {
+    const runs = Array.from({ length: 7 }, (_, i) => runningTask(i + 1))
+    queries.useRuns.mockReturnValue({ data: runs, isError: false, refetch: vi.fn() })
+    queries.useWorkspaceConfig.mockReturnValue({ data: { resources: { maxParallel: 5 } }, isError: false, refetch: vi.fn() })
+    queries.useProjects.mockReturnValue({ data: { projects: [{ id: 'one', name: 'First', maxParallel: 2 }] }, isError: false, refetch: vi.fn() })
+
+    const view = renderProjectRoute('one')
+    expect(document.querySelectorAll('[data-slot="clear-skies-radar-dot"]')).toHaveLength(2)
+
+    queries.useProjects.mockReturnValue({ data: { projects: [{ id: 'one', name: 'First' }] }, isError: false, refetch: vi.fn() })
+    view.rerender(
+      <MemoryRouter initialEntries={['/p/one/needs-you']}>
+        <Routes>
+          <Route path="/p/:projectId/needs-you" element={<ProjectNeedsYouRoute />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(document.querySelectorAll('[data-slot="clear-skies-radar-dot"]')).toHaveLength(5)
+  })
+
+  it('caps workspace dots at workspace maxParallel and scopes each dot link to its own project', () => {
+    const runs = [
+      { ...runningTask(1, { squawkCode: '2001', title: 'Alpha job' }), projectId: 'alpha' },
+      { ...runningTask(2, { squawkCode: '2002', title: 'Beta job' }), projectId: 'beta' },
+      { ...runningTask(3, { squawkCode: '2003', title: 'Overflow job' }), projectId: 'beta' },
+    ]
+    queries.useProjects.mockReturnValue({
+      data: { projects: [{ id: 'alpha', name: 'Alpha', maxParallel: 1 }, { id: 'beta', name: 'Beta', maxParallel: 1 }] },
+      isError: false,
+      refetch: vi.fn(),
+    })
+    queries.useRunsIndex.mockReturnValue({ data: { runs, unread: [] }, isError: false, refetch: vi.fn() })
+    queries.useWorkspaceConfig.mockReturnValue({ data: { resources: { maxParallel: 2 } }, isError: false, refetch: vi.fn() })
+
+    render(<MemoryRouter initialEntries={['/needs-you']}><WorkspaceNeedsYouRoute /></MemoryRouter>)
+
+    expect(document.querySelectorAll('[data-slot="clear-skies-radar-dot"]')).toHaveLength(2)
+    expect(screen.getByRole('link', { name: '2001 Alpha job' }).getAttribute('href')).toBe('/p/alpha/tasks/run-1')
+    expect(screen.getByRole('link', { name: '2002 Beta job' }).getAttribute('href')).toBe('/p/beta/tasks/run-2')
+    expect(screen.queryByRole('link', { name: '2003 Overflow job' })).toBeNull()
+    expect(screen.getByText('3 agents are working. You get a notification when one needs you.')).toBeTruthy()
+  })
+
+  it('never renders the radar while loading or when runs, projects, or workspace config fails', () => {
+    const refetchRuns = vi.fn()
+    const refetchProjects = vi.fn()
+    const refetchConfig = vi.fn()
+
+    // Workspace config still loading on project page
+    queries.useRuns.mockReturnValue({ data: [], isError: false, refetch: refetchRuns })
+    queries.useProjects.mockReturnValue({ data: { projects: [{ id: 'one', name: 'First' }] }, isError: false, refetch: refetchProjects })
+    queries.useWorkspaceConfig.mockReturnValue({ data: undefined, isError: false, refetch: refetchConfig })
+    const view = renderProjectRoute('one')
+    expect(screen.getByText('Loading decisions…')).toBeTruthy()
+    expect(document.querySelector('[data-slot="clear-skies-radar"]')).toBeNull()
+    expect(screen.queryByText('Clear skies')).toBeNull()
+
+    // Workspace config errored on project page
+    queries.useWorkspaceConfig.mockReturnValue({ data: undefined, isError: true, refetch: refetchConfig })
+    view.rerender(
+      <MemoryRouter initialEntries={['/p/one/needs-you']}>
+        <Routes>
+          <Route path="/p/:projectId/needs-you" element={<ProjectNeedsYouRoute />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('alert')).toBeTruthy()
+    expect(document.querySelector('[data-slot="clear-skies-radar"]')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(refetchRuns).toHaveBeenCalledOnce()
+    expect(refetchProjects).toHaveBeenCalledOnce()
+    expect(refetchConfig).toHaveBeenCalledOnce()
+
+    // Projects errored on project page
+    queries.useProjects.mockReturnValue({ data: undefined, isError: true, refetch: refetchProjects })
+    queries.useWorkspaceConfig.mockReturnValue({ data: { resources: { maxParallel: 4 } }, isError: false, refetch: refetchConfig })
+    view.rerender(
+      <MemoryRouter initialEntries={['/p/one/needs-you']}>
+        <Routes>
+          <Route path="/p/:projectId/needs-you" element={<ProjectNeedsYouRoute />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('alert')).toBeTruthy()
+    expect(document.querySelector('[data-slot="clear-skies-radar"]')).toBeNull()
+
+    // Workspace config errored on workspace page
+    cleanup()
+    queries.useRunsIndex.mockReturnValue({ data: { runs: [], unread: [] }, isError: false, refetch: vi.fn() })
+    queries.useProjects.mockReturnValue({ data: { projects: [] }, isError: false, refetch: vi.fn() })
+    queries.useWorkspaceConfig.mockReturnValue({ data: undefined, isError: true, refetch: vi.fn() })
+    render(<MemoryRouter initialEntries={['/needs-you']}><WorkspaceNeedsYouRoute /></MemoryRouter>)
+    expect(screen.getByRole('alert')).toBeTruthy()
+    expect(document.querySelector('[data-slot="clear-skies-radar"]')).toBeNull()
+    expect(screen.queryByText('Clear skies')).toBeNull()
+  })
+
+  it('adds and removes dots live as tasks start and finish while keeping existing dot slots stable', () => {
+    const first = runningTask(1, { squawkCode: '3001', title: 'First running' })
+    const second = runningTask(2, { squawkCode: '3002', title: 'Second running' })
+    const renderWith = (runs: ReturnType<typeof makeHostRunSummary>[]) => (
+      <MemoryRouter initialEntries={['/p/one/needs-you']}>
+        <NeedsYouPage projects={[{ id: 'one', name: 'First', runs }]} dotLimit={4} refresh={() => undefined} />
+      </MemoryRouter>
+    )
+
+    const view = render(renderWith([first]))
+    expect(document.querySelectorAll('[data-slot="clear-skies-radar-dot"]')).toHaveLength(1)
+    const firstBefore = screen.getByRole('link', { name: '3001 First running' }).closest('li')!.style.getPropertyValue('--dot-x')
+
+    view.rerender(renderWith([first, second]))
+    expect(document.querySelectorAll('[data-slot="clear-skies-radar-dot"]')).toHaveLength(2)
+    expect(screen.getByRole('link', { name: '3001 First running' }).closest('li')!.style.getPropertyValue('--dot-x')).toBe(firstBefore)
+    expect(screen.getByRole('link', { name: '3002 Second running' })).toBeTruthy()
+    expect(screen.getByText('2 agents are working. You get a notification when one needs you.')).toBeTruthy()
+
+    view.rerender(renderWith([first, { ...second, status: RUN_STATUS.done }]))
+    expect(document.querySelectorAll('[data-slot="clear-skies-radar-dot"]')).toHaveLength(1)
+    expect(screen.queryByRole('link', { name: '3002 Second running' })).toBeNull()
+    expect(screen.getByText('1 agent is working. You get a notification when one needs you.')).toBeTruthy()
+  })
+
+  it('keeps sweep rotation gated on prefers-reduced-motion: no-preference and stopped on reduce', () => {
+    const css = readFileSync(resolve(import.meta.dirname, './clear-skies-radar.css'), 'utf8')
+    expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*no-preference\)\s*\{[^}]*\.clear-skies-radar-sweep\s*\{[^}]*animation:/s)
+    expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*\.clear-skies-radar-sweep\s*\{[^}]*animation:\s*none/s)
+  })
+
+  it('places 16 dots with non-overlapping label boxes that fit within 360px mobile content width', () => {
+    expect(RADAR_SLOTS).toHaveLength(16)
+    const runs = Array.from({ length: 16 }, (_, i) => runningTask(i + 1))
+    render(
+      <MemoryRouter initialEntries={['/needs-you']}>
+        <NeedsYouPage projects={[{ id: 'one', name: 'First', runs }]} workspace dotLimit={16} refresh={() => undefined} />
+      </MemoryRouter>,
+    )
+    expect(document.querySelectorAll('[data-slot="clear-skies-radar-dot"]')).toHaveLength(16)
+
+    // Verify bounding boxes for 4-digit (46x19), 5-digit (52x20), and 6-char legacy (60x20) labels
+    for (const [width, height] of [[46, 19], [52, 20], [60, 20]] as const) {
+      const boxes = RADAR_SLOTS.map(slot => {
+        const x1 = slot.alignX === 'start' ? slot.ax : slot.alignX === 'end' ? slot.ax - width : slot.ax - width / 2
+        const y1 = slot.alignY === 'start' ? slot.ay : slot.alignY === 'end' ? slot.ay - height : slot.ay - height / 2
+        return { slot, x1, x2: x1 + width, y1, y2: y1 + height }
+      })
+      for (let i = 0; i < boxes.length; i += 1) {
+        for (let j = i + 1; j < boxes.length; j += 1) {
+          const a = boxes[i]!
+          const b = boxes[j]!
+          const gap = Math.max(a.x1 - b.x2, b.x1 - a.x2, a.y1 - b.y2, b.y1 - a.y2)
+          expect(gap, `labels ${i} and ${j} overlap for ${width}x${height}`).toBeGreaterThan(0)
+        }
+      }
+      const totalWidth = Math.max(...boxes.map(b => b.x2)) - Math.min(...boxes.map(b => b.x1))
+      // 360px viewport minus 16px PageShell gutters on each side = 328px available
+      expect(totalWidth).toBeLessThanOrEqual(328)
+    }
+  })
 })

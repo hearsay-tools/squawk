@@ -1,0 +1,251 @@
+/* Centered Clear skies empty state and interactive running-task radar (hearsay-tools/squawk#5455). */
+
+.clear-skies-empty {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: 12px;
+  inline-size: 100%;
+  padding-block: clamp(1.25rem, 4dvh, 3rem);
+  padding-inline: 0;
+  text-align: center;
+}
+
+.clear-skies-title {
+  margin-block: 0;
+  font-size: 20px;
+  line-height: 1.3;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--foreground);
+  text-wrap: balance;
+}
+
+.clear-skies-description {
+  margin-block: 0;
+  max-inline-size: 36ch;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--muted-foreground);
+  text-wrap: pretty;
+}
+
+.clear-skies-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-block-start: 4px;
+}
+
+.clear-skies-radar {
+  --radar-size: 160px;
+  --radar-inner-size: 88px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: min(100%, 304px);
+  block-size: 176px;
+  margin-block-end: 4px;
+  isolation: isolate;
+}
+
+.clear-skies-radar[data-has-dots='true'] {
+  block-size: 224px;
+}
+
+.clear-skies-radar-dial {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: var(--radar-size);
+  block-size: var(--radar-size);
+  border-radius: 50%;
+  overflow: clip;
+  pointer-events: none;
+  background: radial-gradient(
+    circle,
+    color-mix(in oklch, var(--accent-strong) 8%, transparent) 0%,
+    color-mix(in oklch, var(--accent-strong) 3%, transparent) 64%,
+    transparent 100%
+  );
+}
+
+.clear-skies-radar-ring,
+.clear-skies-radar-sweep,
+.clear-skies-radar-center {
+  grid-area: 1 / 1;
+  border-radius: 50%;
+}
+
+.clear-skies-radar-ring {
+  box-sizing: border-box;
+  border: 1px solid color-mix(in oklch, var(--accent-text) 28%, var(--border));
+}
+
+.clear-skies-radar-ring--outer {
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.clear-skies-radar-ring--inner {
+  inline-size: var(--radar-inner-size);
+  block-size: var(--radar-inner-size);
+}
+
+.clear-skies-radar-sweep {
+  inline-size: 100%;
+  block-size: 100%;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    transparent 285deg,
+    color-mix(in oklch, var(--accent-strong) 18%, transparent) 354deg,
+    color-mix(in oklch, var(--accent-strong) 42%, transparent) 360deg
+  );
+  rotate: 35deg;
+}
+
+.clear-skies-radar-center {
+  inline-size: 6px;
+  block-size: 6px;
+  background: var(--accent-strong);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent-strong) 18%, transparent);
+}
+
+@keyframes clear-skies-radar-rotate {
+  from {
+    rotate: 0deg;
+  }
+  to {
+    rotate: 360deg;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .clear-skies-radar-sweep {
+    animation: clear-skies-radar-rotate 12s linear infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clear-skies-radar-sweep {
+    animation: none;
+  }
+}
+
+.clear-skies-radar-dots {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  pointer-events: none;
+}
+
+.clear-skies-radar-item {
+  position: absolute;
+  inset-inline-start: calc(50% + var(--dot-x));
+  inset-block-start: calc(50% + var(--dot-y));
+  z-index: 1;
+}
+
+.clear-skies-radar-item:focus-within {
+  z-index: 3;
+}
+
+.clear-skies-radar-dot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: 18px;
+  block-size: 18px;
+  border-radius: 50%;
+  translate: -50% -50%;
+  pointer-events: auto;
+  text-decoration: none;
+  color: var(--accent-text);
+}
+
+.clear-skies-radar-dot:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.clear-skies-radar-dot:focus-visible .clear-skies-dot-label {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 2px color-mix(in oklch, var(--ring) 35%, transparent);
+  background: var(--task-brand-selected);
+}
+
+.clear-skies-radar-point {
+  display: block;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  background: var(--status-running);
+  box-shadow:
+    0 0 0 2px var(--background),
+    0 0 0 4px color-mix(in oklch, var(--status-running) 22%, transparent);
+}
+
+.clear-skies-dot-label {
+  position: absolute;
+  inset-inline-start: calc(50% + var(--label-dx));
+  inset-block-start: calc(50% + var(--label-dy));
+  translate: var(--label-tx) var(--label-ty);
+  display: inline-flex;
+  align-items: center;
+  padding-block: 1px;
+  padding-inline: 4px;
+  border: 1px solid color-mix(in oklch, var(--accent-text) 28%, var(--border));
+  border-radius: 4px;
+  background: var(--card);
+  color: var(--accent-text);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.clear-skies-radar-dot:active .clear-skies-radar-point {
+  scale: 0.92;
+}
+
+.clear-skies-radar-dot:active .clear-skies-dot-label {
+  background: var(--task-brand-selected);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .clear-skies-radar-item:hover {
+    z-index: 2;
+  }
+
+  .clear-skies-radar-dot:hover .clear-skies-radar-point {
+    scale: 1.2;
+    box-shadow:
+      0 0 0 2px var(--background),
+      0 0 0 5px color-mix(in oklch, var(--status-running) 34%, transparent);
+  }
+
+  .clear-skies-radar-dot:hover .clear-skies-dot-label {
+    border-color: var(--accent-text);
+    background: var(--task-brand-selected);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .clear-skies-radar-point {
+    transition: scale 160ms var(--ease-out, ease-out), box-shadow 160ms var(--ease-out, ease-out);
+  }
+
+  .clear-skies-dot-label {
+    transition: border-color 160ms var(--ease-out, ease-out), background-color 160ms var(--ease-out, ease-out);
+  }
+}
