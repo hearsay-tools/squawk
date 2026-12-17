@@ -362,7 +362,9 @@ Design tasks start with a reproduction: a minimal live probe of the reported fai
 each runner the issue names, or on the task's own runner when it names none. The design
 records each probe command and its outcome per runner, and the design gate sends back a
 design without them. For a failure that is not runtime behaviour, the probe is the
-smallest command that shows the current state.
+smallest command that shows the current state. A probe never runs a test runner
+(`vitest`, `node --test`, `npm test`) by hand; it reads Squeal's verdicts
+(`squeal status`, `squeal why`) instead.
 Design tasks explicitly select `/dev-flow`'s **Design Track**, even when a Direct
 or Micro track might otherwise apply. Prefer a bounded design in chat when the
 investigated remedy is small and clear: state the probe record, behavior, scope, files, acceptance

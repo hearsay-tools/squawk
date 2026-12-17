@@ -14,7 +14,7 @@ Require no config file, wizard, external DB, or cloud service; degrade quietly o
 
 Commit and run `npm run prepr -- --static`. If lint lowers baselines, commit and repeat. On success, start the [reviewer](docs/sdlc/worker-delivery.md#run-a-review-round-from-a-worker) on HEAD and run `npm run prepr -- --tests-only` with Squeal in parallel. Push only if both phases pass on the same SHA.
 
-Never run tests by hand. No daemon: `squeal start`, then retry. Never loop [timed-out waits](docs/sdlc/ci.md#squeal-wait-bound). Mark bounded sleeps in wait-discipline tests `// bound: <reason>`. Run `node scripts/readers.mjs '<old>' '<new>'` when renaming shared names or defaults.
+Never run tests by hand, [even as Squeal's fallback](docs/sdlc/ci.md#squeal-wait-bound). No daemon: `squeal start`. Never loop timed-out waits. Mark bounded sleeps in wait-discipline tests `// bound: <reason>`. Run `node scripts/readers.mjs '<old>' '<new>'` when renaming shared names or defaults.
 
 ### Architecture
 

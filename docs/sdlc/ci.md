@@ -246,7 +246,7 @@ runs every browser spec. It does not run packaged CLI E2E
 (`npm run test:package`): CI's package job is its verdict, and agents do not run it
 locally. With no
 daemon, run `squeal start`; do not run other test runners by hand
-(AGENTS.md § Validation). `npm test` and `npm run test:watch` select only the four
+(AGENTS.md § Validation, [wait bound](#squeal-wait-bound)). `npm test` and `npm run test:watch` select only the four
 unit projects; Squeal also discovers the browser project from the root config.
 
 Squeal runs the parity and worker tests after each edit, with the other unit files. The
@@ -323,6 +323,15 @@ two outcomes [§ Before the PR](#before-the-pr) names.
   `<file>`, such as a batch `npm run prepr` started (hearsay-tools/squeal#376).
   Until that lands, only `squeal status --wait 60000 <file> --check '<name>'`
   breaks through an active batch for that file. <!-- until: hearsay-tools/squeal#376 -->
+- **Squeal's hand-run fallback does not apply here.** Step 7 of the Squeal skill
+  says to run tests yourself when a result is unknown. In this repo, it does
+  not. When Squeal leaves a file `unknown`, its remote is unreachable, or it
+  reports `No result for <path>`, do not run `vitest`, `node --test`, `npm test`
+  or `squeal exec` yourself. Run `squeal retry <file>` once. If `npm run prepr`
+  then lists the file as `pending`, push and let CI decide. If it fails on an
+  edited or direct test file, get that verdict through Squeal and run
+  `npm run prepr` again before the push. If Squeal still has no verdict, report
+  the blocker; do not run the file yourself (hearsay-tools/squawk#5484).
 
 With no daemon, run `squeal start` first. This also covers a file Squeal
 re-runs only because the change edited a document it reads, for example
