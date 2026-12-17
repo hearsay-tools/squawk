@@ -55,6 +55,17 @@ export function managerDisposed(manager: RunManager): boolean {
   return disposedManagers.has(manager);
 }
 
+/** Cancel every active worker of `store` at once, then wait for all of them, so teardown time
+ *  does not grow with the worker count. The bound applies to each worker. */
+export async function waitForOwnedWork(manager: RunManager, store: RunStore): Promise<void> {
+  if (managerDisposed(manager)) return;
+  const active = store.queries.listWorkerIds().filter(id => manager.isActive(id));
+  for (const id of active) manager.cancel(id);
+  const ended = await Promise.all(active.map(id => manager.awaitRunTermination(id, 8_000)));
+  const stuck = active.filter((_, index) => !ended[index]);
+  if (stuck.length > 0) throw new Error(`Worker did not terminate: ${stuck.join(', ')}`);
+}
+
 /** The work registry owned by fixtures under this root, including recovered managers. */
 export function fixtureWork(root: string | RunManager): TrackedWork {
   const work = typeof root === 'string' ? fixtures.get(root)?.work : managerWork.get(root);
