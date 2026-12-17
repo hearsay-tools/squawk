@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { BROWSER_COMMAND_SPECS, browserSpecLines, changedFiles, complexityRun, daemonAlive, DIRECT_WAIT_CHUNK, FALLBACK_TEST_MS, fallbackLines, focusedTests, gitIo, judgeSqueal, lintFallbackLine, loweredNotes, lintUnfinished, parsePreprArgs, patchLimitLines, pendingLine, POLICY_GUARDS, prepr, killTree, run, SQUEAL_WAIT_MS, squealChecks, squealLines, testBudgetLines } from './prepr.mjs';
+import { BROWSER_COMMAND_SPECS, browserSpecLines, packagedSpecLines, PACKAGED_TYPECHECK, changedFiles, complexityRun, daemonAlive, DIRECT_WAIT_CHUNK, FALLBACK_TEST_MS, fallbackLines, focusedTests, gitIo, judgeSqueal, lintFallbackLine, loweredNotes, lintUnfinished, parsePreprArgs, patchLimitLines, pendingLine, POLICY_GUARDS, prepr, killTree, run, SQUEAL_WAIT_MS, squealChecks, squealLines, testBudgetLines } from './prepr.mjs';
 
 const { GITHUB_PATCH_LIMITS, numstatRows } = createRequire(import.meta.url)('../.github/scripts/missing-patches.cjs');
 
@@ -1260,4 +1260,56 @@ test('prepr tests-only mode without a daemon skips npm run lint and fails on fai
     ['node', 'scripts/test-changed.mjs', '--base=origin/main'],
   ]);
   await assert.rejects(prepr({ io, mode: 'unknown' }), /Unknown prepr mode/);
+});
+
+// hearsay-tools/squawk#5483: the packaged CLI E2E specs, which only CI's build job typechecked and ran.
+const packagedTypecheck = io => io.calls.some(c => c.join(' ') === 'npm run --silent typecheck:package:source');
+
+test('prepr typechecks the packaged CLI E2E specs against sources when a package surface changed', async () => {
+  for (const changed of ['packages/contract/src/wait.ts', 'packages/cezar/src/cli/worker.ts', 'packages/cezar/test/e2e/task-cli.test.ts', 'packages/web/src/plugin-kit/public.d.ts', 'package.json']) {
+    const io = fakeIo({ files: `${changed}\0`, responses: { 'npm run --silent': args => (args[2] === 'typecheck:package:source' ? { code: 2, out: "test/e2e/task-cli.test.ts(151,7): error TS2322: Type 'string' is not assignable to type 'number'.", err: '' } : ok('')) } });
+    const r = await prepr({ io, mode: 'static' });
+    assert.ok(packagedTypecheck(io), changed);
+    assert.equal(r.failed, true, changed);
+    assert.match(r.report, /- FAIL: packaged CLI E2E typecheck[^\n]*\n[\s\S]*task-cli\.test\.ts\(151,7\)/, changed);
+  }
+});
+
+test('prepr skips the packaged CLI E2E typecheck outside the package surfaces and for docs', async () => {
+  for (const changed of ['scripts/x.mjs', 'packages/web/src/routes/new-task.tsx', 'packages/cezar/docs/x.md', '.github/workflows/ci.yml']) {
+    const io = fakeIo({ files: `${changed}\0` });
+    const r = await prepr({ io, mode: 'static' });
+    assert.equal(packagedTypecheck(io), false, changed);
+    assert.match(r.report, /- skipped: packaged CLI E2E typecheck \(no change under /, changed);
+  }
+  assert.ok(PACKAGED_TYPECHECK.test('packages/cezar/tsconfig.package-source.json'));
+});
+
+const packagedIo = specs => ({
+  git: (...a) => (a[0] === 'ls-files' ? Object.keys(specs).map(p => `${p}\0`).join('') : ''),
+  readFile: p => specs[p] ?? '',
+});
+const E2E = 'packages/cezar/test/e2e';
+
+test('a packaged spec note names edited specs, readers of a changed helper and readers of a changed dist module', () => {
+  const io = packagedIo({
+    [`${E2E}/delegation.test.ts`]: "await import('../../dist/workflows/run/tracked-work.js');",
+    [`${E2E}/feature-copy-out.test.ts`]: "import { installTarball } from './copy-out.ts';",
+    [`${E2E}/task-cli.test.ts`]: "import { stopChild } from './stop-child.js';",
+    [`${E2E}/serve-port.test.ts`]: "spawn(cli, ['serve', '--port']);",
+  });
+  const [line, ...rest] = packagedSpecLines([
+    'packages/cezar/src/workflows/run/tracked-work.ts', `${E2E}/copy-out.ts`, `${E2E}/task-cli.test.ts`, 'scripts/x.mjs',
+  ], io);
+  assert.deepEqual(rest, []);
+  assert.equal(line.ok, true);
+  assert.match(line.text, /^- note: 3 packaged CLI E2E specs read the changed files; prepr does not run them, CI's `Build and package` job does\./);
+  assert.match(line.text, /`npm run test:package -- packages\/cezar\/test\/e2e\/delegation\.test\.ts packages\/cezar\/test\/e2e\/feature-copy-out\.test\.ts packages\/cezar\/test\/e2e\/task-cli\.test\.ts`/);
+  assert.doesNotMatch(line.text, /serve-port/);
+});
+
+test('no packaged spec note when no spec reads a changed file', () => {
+  const io = packagedIo({ [`${E2E}/serve-port.test.ts`]: "join(installed, 'dist', file);" });
+  assert.deepEqual(packagedSpecLines(['packages/cezar/src/cli/worker.ts', 'scripts/x.mjs'], io), []);
+  assert.deepEqual(packagedSpecLines([`${E2E}/support/README.md`], io), []);
 });

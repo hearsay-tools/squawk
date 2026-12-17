@@ -66,7 +66,9 @@ writing build output. The web config resolves the server route types from local 
 so missing or stale declarations cannot select an older parent checkout. The
 nested-worktree regression runs with `npm run test:unit`. Packaged CLI tests import
 built modules; the build/package job checks them with `npm run typecheck:package`
-after the application build. The root typecheck also compares tracked and untracked
+after the application build. `npm run typecheck:package:source` checks the same tests
+against workspace sources with no build: `tsconfig.package-source.json` maps their
+`dist/` imports to `src/` and the cockpit-kit types to `packages/web/src/plugin-kit/public.d.ts`. The root typecheck also compares tracked and untracked
 TypeScript files with the files reached by those invoked compiler configs. It fails
 when executable TypeScript falls outside both phases; it does not build or run the
 post-build package check.
@@ -173,7 +175,7 @@ A review app added or removed changes `REVIEW_APPS` in `.github/scripts/review-a
 and before every push after the PR opens. It prints one verdict and the
 evidence block for the PR body. It reads Squeal's results for the changed files and for
 oxlint, and always runs the lint runner’s repository-only checks (file length, design CSS,
-wait discipline and stale entries). It also runs typecheck (not for a docs-only change), citations, clones,
+wait discipline and stale entries). It also runs typecheck (not for a docs-only change), `npm run typecheck:package:source` (only when a non-docs file under `packages/cezar/`, `packages/contract/` or `packages/web/src/plugin-kit/`, or the root `package.json`, `pnpm-lock.yaml` or `pnpm-workspace.yaml` changed), citations, clones,
 spec statuses (`check-spec-status.cjs`), Markdown links (`check-markdown-links.cjs`), the policy and anchor guards, CI's function complexity ratchet and the
 [GitHub patch limits](#github-patch-limits). It reports the [test line budget](#test-line-budget);
 over +400 it reads the branch's open PR. Its exit code
@@ -184,7 +186,7 @@ or an open PR over +400 net test lines whose body has no `## Test budget` sectio
 
 To overlap the local pre-PR review with the Squeal test wait, run the gate in two phases on the committed head:
 
-1. `npm run prepr -- --static` runs full `npm run lint` (oxlint, repository checks and shrink-only baseline lowering), typecheck, citations, clones, spec statuses, Markdown links, policy and anchor guards, complexity, patch limits, test budget and the browser-spec note without waiting on Squeal. If `lint` lowered any baseline file, commit it and rerun `npm run prepr -- --static` so both modes report the same head SHA.
+1. `npm run prepr -- --static` runs full `npm run lint` (oxlint, repository checks and shrink-only baseline lowering), typecheck, citations, clones, spec statuses, Markdown links, policy and anchor guards, complexity, patch limits, test budget, the browser-spec note and the packaged-spec note without waiting on Squeal. The packaged-spec note names the `packages/cezar/test/e2e/*.test.ts` specs the change edits, that import a changed helper beside them, or that load a changed `packages/cezar/src/<path>.ts` as `dist/<path>.js`, with the `npm run test:package -- <specs>` command. It never fails the gate and does not see specs that reach the change only through CLI arguments. If `lint` lowered any baseline file, commit it and rerun `npm run prepr -- --static` so both modes report the same head SHA.
 2. Start the pre-PR reviewer on that clean committed head, then run `npm run prepr -- --tests-only` while the reviewer runs. With a Squeal daemon running, `--tests-only` runs only the read-only Squeal test wait (ignoring Squeal lint) and modifies no file in the worktree, so it keeps a shared-workspace reviewer's `changes` check unchanged. With no Squeal daemon, `--tests-only` runs the no-daemon test fallback (`npm run test:changed` and `node:test` readers without `npm run lint`), which skips full-suite selections and can rewrite tracked fixtures if snapshot-update variables such as `UPDATE_RELEASE_SNAPSHOTS=1` are exported; as below, do not export snapshot-update variables during a round, start Squeal with `squeal start`, and rerun `npm run prepr -- --tests-only` instead of accepting a no-daemon pass. If `--tests-only` fails only on a missing test verdict or a load timeout outside the change, run `squeal status --wait 60000 <files>` once for those files, or `squeal retry <files> --reason load` for a load timeout, without looping a timed-out wait ([wait bound](#squeal-wait-bound)), then rerun `npm run prepr -- --tests-only` while the reviewer stays running; if fixing the failure requires editing the worktree, stop, wait for settlement, collect and destroy a shared-workspace reviewer before editing ([Run a review round from a worker](worker-delivery.md#run-a-review-round-from-a-worker)). Passing both `--static` and a daemon-backed `--tests-only` on the same head SHA satisfies the local gate.
 
 - The Squeal wait is bounded at 2 minutes (`--wait-ms`). The gate waits first for the edited test
