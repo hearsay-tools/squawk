@@ -88,6 +88,7 @@ describe('the config API', () => {
     const res = await get();
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
+      configPath: configPath(),
       archiveOnMerge: null,
       effectiveArchiveOnMerge: false,
       archiveOnMergeSource: 'default',
@@ -277,6 +278,7 @@ describe('the config API', () => {
     expect(raw.defaultRunner).toBeUndefined();
     expect(raw.plannerModel).toBeUndefined();
     expect(await (await get()).json()).toEqual({
+      configPath: configPath(),
       archiveOnMerge: null,
       effectiveArchiveOnMerge: false,
       archiveOnMergeSource: 'default',

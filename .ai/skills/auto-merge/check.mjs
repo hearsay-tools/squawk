@@ -3,7 +3,7 @@
 // the size, then one line per failed rule. Exit 0 only when the change qualifies;
 // an error exits 2, which counts as not qualifying.
 //
-// Usage: node .ai/skills/auto-merge/check.mjs --title "<PR title>" [--base <rev>] [--head <rev>]
+// Usage: node .ai/skills/auto-merge/check.mjs --title "<PR title>" --body-file <path> [--base <rev>] [--head <rev>] [--sdlc-tools <dir>]
 // The head defaults to HEAD, the base to the merge base of origin/main and the head.
 //
 // Before a change exists: node .ai/skills/auto-merge/check.mjs --paths <file>...
@@ -11,13 +11,17 @@
 // file on the never-list. Exit 1 when a file needs explicit owner approval even under a
 // merge grant (land-pr's owner paths); exit 0 otherwise.
 //
-// The SDLC overlay and conditional rules below are the policy; the rules a script cannot check are in
-// SKILL.md. Tighten either by editing it. A rule change never auto-merges, because
-// .ai/skills/** is on the never-list. check-history.mjs shows which merged PRs a
-// changed rule would have admitted.
-import { execFileSync } from 'node:child_process'
-import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync } from 'node:fs'
-import { dirname, isAbsolute, join, matchesGlob, parse, relative, sep } from 'node:path'
+// Standard eligibility rules (tier, title, size, static paths, binary files, symlinks,
+// file modes, deleted tests and skip markers) delegate to `sdlc-tools pr auto-merge check
+// --policy-only` using the trusted `.ai/sdlc/` policy. Conditional path rules, ratchet
+// baselines and Squawk-specific content rules stay here; the rules a script cannot check
+// are in SKILL.md. A rule change never auto-merges, because .ai/skills/** is on the
+// never-list. check-history.mjs shows which merged PRs a changed rule would have admitted.
+import { execFileSync, spawnSync } from 'node:child_process'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir, userInfo } from 'node:os'
+import { dirname, isAbsolute, join, matchesGlob, parse, relative, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { PIN_DIRS, checkBaselineGrowth, compareBaseline } from '../../../.github/scripts/baseline-growth.cjs'
 
@@ -39,14 +43,126 @@ function pathGroups(block, indent, owner) {
   return groups
 }
 
+function topSections(text) {
+  const sections = new Map()
+  let current = null
+  for (const line of text.replaceAll('\r\n', '\n').split('\n')) {
+    if (!line.trim()) continue
+    if (!line.startsWith(' ')) {
+      if (line.startsWith('#')) continue
+      const match = /^([a-z_]+):(?: (.+))?$/.exec(line)
+      if (!match) throw new Error(`Unsupported .ai/sdlc/overlay.yaml line: ${line}`)
+      const [, key, inline = ''] = match
+      if (sections.has(key)) throw new Error(`Duplicate overlay section: ${key}`)
+      current = { inline, lines: [] }
+      sections.set(key, current)
+      continue
+    }
+    if (!current) throw new Error(`Unexpected indented line in .ai/sdlc/overlay.yaml: ${line}`)
+    current.lines.push(line)
+  }
+  return sections
+}
+
+function collectIndented(lines, start, indent) {
+  const block = []
+  let i = start
+  while (i + 1 < lines.length && lines[i + 1].startsWith(indent)) block.push(lines[++i])
+  return { block, next: i }
+}
+
+function parseGlobList(lines, start, key) {
+  const { block, next } = collectIndented(lines, start, '    ')
+  const items = block.map((line) => {
+    const glob = /^- "([a-zA-Z0-9_.*?/@-]+)"$/.exec(line.slice(4))
+    if (!glob) throw new Error(`Invalid auto_merge ${key} entry: ${line}`)
+    return glob[1]
+  })
+  if (!items.length) throw new Error(`Empty auto_merge ${key} list`)
+  return { items, next }
+}
+
+const AUTO_MERGE_SCALARS = {
+  ceiling: (raw) => {
+    if (raw !== 'composes' && raw !== 'extends') throw new Error(`Invalid auto_merge ceiling: ${raw}`)
+    return ['ceiling', raw]
+  },
+  max_files: (raw) => {
+    if (!/^[1-9]\d*$/.test(raw)) throw new Error(`Invalid auto_merge max_files: ${raw}`)
+    return ['maxFiles', Number(raw)]
+  },
+  max_lines: (raw) => {
+    if (!/^[1-9]\d*$/.test(raw)) throw new Error(`Invalid auto_merge max_lines: ${raw}`)
+    return ['maxLines', Number(raw)]
+  },
+  blocked_types: (raw) => {
+    const types = /^\[([a-z]+(?:, [a-z]+)*)\]$/.exec(raw)
+    if (!types) throw new Error(`Invalid auto_merge blocked_types: ${raw}`)
+    return ['blockedTypes', types[1].split(', ')]
+  },
+  block_breaking: (raw) => {
+    if (raw !== 'true' && raw !== 'false') throw new Error(`Invalid auto_merge block_breaking: ${raw}`)
+    return ['blockBreaking', raw === 'true']
+  },
+  block_binary: (raw) => {
+    if (raw !== 'true' && raw !== 'false') throw new Error(`Invalid auto_merge block_binary: ${raw}`)
+    return ['blockBinary', raw === 'true']
+  },
+}
+
+function parseAutoMergeSection(lines) {
+  const seen = new Set()
+  const parsed = { ceiling: 'composes', blockBreaking: true, blockBinary: false, testFiles: [] }
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    if (!line.startsWith('  ') || line.startsWith('   ')) throw new Error(`Invalid auto_merge indentation: ${line}`)
+    const text = line.slice(2)
+    if (text.startsWith('#')) continue
+    const match = /^([a-z_]+):(?: (.+))?$/.exec(text)
+    if (!match) throw new Error(`Unsupported auto_merge entry: ${line}`)
+    const [, key, raw = ''] = match
+    if (seen.has(key)) throw new Error(`Duplicate auto_merge key: ${key}`)
+    seen.add(key)
+    if (Object.hasOwn(AUTO_MERGE_SCALARS, key)) {
+      const [field, value] = AUTO_MERGE_SCALARS[key](raw)
+      parsed[field] = value
+    } else if (key === 'test_files' && !raw) {
+      const list = parseGlobList(lines, i, key)
+      parsed.testFiles = list.items
+      i = list.next
+    } else if (key === 'never' && !raw) {
+      const { block, next } = collectIndented(lines, i, '    ')
+      if (!block.length) throw new Error('Empty auto_merge never block')
+      parsed.never = pathGroups(block.join('\n'), '    ', false)
+      i = next
+    } else {
+      throw new Error(`Unsupported auto_merge key: ${key}`)
+    }
+  }
+  if (!parsed.maxFiles || !parsed.maxLines || !parsed.blockedTypes || !parsed.never) {
+    throw new Error('Missing required auto_merge policy keys')
+  }
+  return parsed
+}
+
 export function readPolicy(text) {
-  const body = text.replaceAll('\r\n', '\n').replace(/^(?:#[^\n]*\n)*/, '').trimEnd()
-  const match = /^version: 1\nprotected:\n(.+)\nauto_merge:\n  max_files: ([1-9]\d*)\n  max_lines: ([1-9]\d*)\n  blocked_types: \[([a-z]+(?:, [a-z]+)*)\]\n  never:\n(.+)$/s.exec(body)
-  if (!match) throw new Error('Unsupported .ai/sdlc/overlay.yaml layout')
-  const [, protectedPaths, files, lines, types, never] = match
+  const sections = topSections(text)
+  const version = sections.get('version')
+  const protectedSection = sections.get('protected')
+  const autoMergeSection = sections.get('auto_merge')
+  if (!version || version.inline !== '1' || version.lines.length > 0 || !protectedSection || protectedSection.inline || !autoMergeSection || autoMergeSection.inline) {
+    throw new Error('Unsupported .ai/sdlc/overlay.yaml layout')
+  }
+  const autoMerge = parseAutoMergeSection(autoMergeSection.lines)
   return {
-    maxFiles: Number(files), maxLines: Number(lines), blockedTypes: types.split(', '),
-    rules: [...pathGroups(protectedPaths, '  ', true), ...pathGroups(never, '    ', false)],
+    ceiling: autoMerge.ceiling,
+    maxFiles: autoMerge.maxFiles,
+    maxLines: autoMerge.maxLines,
+    blockedTypes: autoMerge.blockedTypes,
+    blockBreaking: autoMerge.blockBreaking,
+    blockBinary: autoMerge.blockBinary,
+    testFiles: autoMerge.testFiles,
+    rules: [...pathGroups(protectedSection.lines.join('\n'), '  ', true), ...autoMerge.never],
   }
 }
 
@@ -100,10 +216,8 @@ const isSource = (path) => /^packages\/[^/]+\/src\//.test(path) && !TEST_FILE.te
 const ENV_NAME = /(?:HSQ_|CEZ_(?!MOCK_))[A-Z0-9_]+/g
 const MARKER = /CEZ:[A-Z_]+/g
 
-// Content rules: each takes the parsed diff and returns a reason, or nothing.
+// Squawk-specific content rules (standard deleted-test and skip-marker checks delegate to SDLC).
 const CONTENT = [
-  (d) => d.deletedTests.length > 0 && `deletes a test file: ${d.deletedTests.join(', ')}`,
-  (d) => d.added((f) => TEST_FILE.test(f.path), /\.(skip|only|todo|fails)\b/) && 'adds .skip, .only, .todo or .fails to a test',
   (d) => d.added((f) => f.path.includes('parity'), /exempt/i) && 'adds a parity exemption',
   (d) => {
     const edited = d.files.filter((f) => matchesGlob(f.path, '**/__fixtures__/**/*.expected.*') && f.status !== 'A')
@@ -197,8 +311,6 @@ function parseDiff(base, head) {
   const matches = (re) => (l) => new RegExp(re.source, re.flags.replace('g', '')).test(l)
   return {
     files: list,
-    // Renames are not deletions: -M reports a moved test file as R, not D.
-    deletedTests: git('diff', '--name-only', '--diff-filter=D', '-M', base, head).split('\n').filter((p) => TEST_FILE.test(p)),
     lines,
     added: (test, re) => lines('adds', test).some(matches(re)),
     changed: (test, re) => [...lines('adds', test), ...lines('dels', test)].some(matches(re)),
@@ -281,14 +393,214 @@ export function plannedPaths(paths) {
   return { owner, text: [owner ? 'OWNER APPROVAL NEEDED' : 'NO OWNER APPROVAL NEEDED', ...lines].join('\n') }
 }
 
+const SDLC_POLICY_DIR = fileURLToPath(new URL('../../sdlc', import.meta.url))
+
+function sameStringList(left, right) {
+  return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((v, i) => v === right[i])
+}
+
+function isValidSdlcToolsDir(dir) {
+  return typeof dir === 'string' && dir.length > 0 && existsSync(join(dir, 'src', 'sdlc_tools', '__main__.py'))
+}
+
+function semverParts(version) {
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(String(version ?? ''))
+  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : [0, 0, 0]
+}
+
+function compareSemverDesc(a, b) {
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return b[i] - a[i]
+  return 0
+}
+
+function pluginVersionFor(toolsDir) {
+  for (const rel of ['../..', '../../../..']) {
+    const manifest = join(toolsDir, rel, 'plugin.json')
+    if (!existsSync(manifest)) continue
+    try {
+      const parsed = JSON.parse(readFileSync(manifest, 'utf8'))
+      if (parsed?.version) return semverParts(parsed.version)
+    } catch { /* ignore unreadable manifest */ }
+  }
+  return [0, 0, 0]
+}
+
+function safeReaddir(dir) {
+  try {
+    return readdirSync(dir)
+  } catch {
+    return []
+  }
+}
+
+function addPluginCandidates(candidates, pluginDir) {
+  for (const suffix of ['tools/sdlc-tools', 'skills/run-preflight/tools/sdlc-tools']) {
+    const dir = join(pluginDir, suffix)
+    if (isValidSdlcToolsDir(dir)) candidates.push({ dir, version: pluginVersionFor(dir) })
+  }
+}
+
+export const PINNED_SDLC_COMMIT = '919409127ee0ea000c799f9903d6de02428f0aa2'
+export const PINNED_SDLC_VERSION = '0.56.1'
+
+function discoverHomeSdlcTools(home) {
+  const candidates = []
+  const cachedPinned = join(home, '.cache', 'squawk-sdlc-tools', PINNED_SDLC_COMMIT, 'plugins', 'apptension-sdlc', 'tools', 'sdlc-tools')
+  if (isValidSdlcToolsDir(cachedPinned)) candidates.push({ dir: cachedPinned, version: semverParts(PINNED_SDLC_VERSION) })
+  for (const cacheRoot of [join(home, '.codex', 'plugins', 'cache'), join(home, '.claude', 'plugins', 'cache')]) {
+    for (const org of safeReaddir(cacheRoot)) {
+      const versionsDir = join(cacheRoot, org, 'apptension-sdlc')
+      for (const ver of safeReaddir(versionsDir)) addPluginCandidates(candidates, join(versionsDir, ver))
+    }
+  }
+  for (const market of safeReaddir(join(home, '.claude', 'plugins', 'marketplaces'))) {
+    addPluginCandidates(candidates, join(home, '.claude', 'plugins', 'marketplaces', market, 'plugins', 'apptension-sdlc'))
+  }
+  addPluginCandidates(candidates, join(home, '.gemini', 'config', 'plugins', 'apptension-sdlc'))
+  return candidates
+}
+
+export function resolveSdlcTools(explicitDir, env = process.env) {
+  if (explicitDir !== undefined) {
+    const resolved = explicitDir ? resolve(explicitDir) : ''
+    if (!isValidSdlcToolsDir(resolved)) throw new Error(`invalid --sdlc-tools directory: ${explicitDir}`)
+    return resolved
+  }
+  if (env.SDLC_TOOLS_DIR !== undefined) {
+    const resolved = env.SDLC_TOOLS_DIR ? resolve(env.SDLC_TOOLS_DIR) : ''
+    if (!isValidSdlcToolsDir(resolved)) throw new Error(`invalid SDLC_TOOLS_DIR directory: ${env.SDLC_TOOLS_DIR}`)
+    return resolved
+  }
+  const homes = new Set([homedir()])
+  try { homes.add(userInfo().homedir) } catch { /* ignore unavailable passwd entry */ }
+  const candidates = [...homes].flatMap(discoverHomeSdlcTools).sort((a, b) => compareSemverDesc(a.version, b.version))
+  if (candidates.length > 0) return candidates[0].dir
+  throw new Error('sdlc-tools not found (pass --sdlc-tools <dir> or set SDLC_TOOLS_DIR)')
+}
+
+function copyTrustedTree(src, dest) {
+  mkdirSync(dest, { recursive: true })
+  for (const name of readdirSync(src)) {
+    const from = join(src, name)
+    const to = join(dest, name)
+    const stat = lstatSync(from)
+    if (stat.isSymbolicLink()) throw new Error(`trusted policy path must not be a symlink: ${from}`)
+    if (stat.isDirectory()) copyTrustedTree(from, to)
+    else if (stat.isFile()) copyFileSync(from, to)
+    else throw new Error(`unsupported trusted policy entry: ${from}`)
+  }
+}
+
+function policyMatches(reported) {
+  return reported?.declared === true
+    && reported.ceiling === policy.ceiling
+    && reported.maxFiles === policy.maxFiles
+    && reported.maxLines === policy.maxLines
+    && sameStringList(reported.blockedTypes, policy.blockedTypes)
+    && reported.blockBreaking === policy.blockBreaking
+    && reported.blockBinary === policy.blockBinary
+    && sameStringList(reported.testFiles, policy.testFiles)
+}
+
+function isValidSdlcPayload(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return false
+  const validVerdict = data.verdict === 'qualifies' || data.verdict === 'refused'
+  const validReasons = Array.isArray(data.reasons) && data.reasons.every((r) => typeof r === 'string' && r.length > 0)
+  const validSize = Number.isInteger(data.size?.files) && data.size.files >= 0
+    && Number.isInteger(data.size?.lines) && data.size.lines >= 0
+  return validVerdict && validReasons && validSize
+}
+
+function parseSdlcJson(stdout) {
+  try {
+    return JSON.parse(String(stdout ?? ''))
+  } catch {
+    throw new Error('sdlc-tools returned invalid JSON')
+  }
+}
+
+export function validateSdlcVerdict(spawnResult, expectedHead) {
+  if (spawnResult.error) throw new Error(`sdlc-tools failed to run: ${spawnResult.error.message}`)
+  if (spawnResult.signal) throw new Error(`sdlc-tools terminated by signal ${spawnResult.signal}`)
+  if (spawnResult.status !== 0 && spawnResult.status !== 3) {
+    const detail = String(spawnResult.stderr || spawnResult.stdout || '').trim().split('\n')[0]
+    throw new Error(`sdlc-tools exited with status ${spawnResult.status}${detail ? `: ${detail}` : ''}`)
+  }
+  const data = parseSdlcJson(spawnResult.stdout)
+  if (!isValidSdlcPayload(data)) throw new Error('sdlc-tools returned a malformed verdict payload')
+  if (data.head !== expectedHead) throw new Error(`sdlc-tools evaluated ${data.head ?? 'unknown'}, expected ${expectedHead}`)
+  const consistent = data.verdict === 'qualifies'
+    ? spawnResult.status === 0 && data.reasons.length === 0
+    : spawnResult.status === 3 && data.reasons.length > 0
+  if (!consistent) throw new Error(`sdlc-tools verdict ${data.verdict} disagreed with exit status ${spawnResult.status}`)
+  if (!policyMatches(data.policy)) throw new Error('sdlc-tools did not enforce the repository auto_merge policy (upgrade sdlc-tools to >= 0.56.0)')
+  return data
+}
+
+function formatSdlcReason(reason) {
+  if (!reason.startsWith('tier: ')) return reason
+  if (reason.includes('One-way door')) return `${reason} — remove the auto-merge label for owner review`
+  return `${reason} — add "## Merge danger & rollback" with "- **Tier:** Composes" or "- **Tier:** Extends" (see .github/pull_request_template.md)`
+}
+
+function sandboxGitEnv() {
+  const env = { ...process.env }
+  delete env.GIT_DIR
+  delete env.GIT_WORK_TREE
+  delete env.GIT_COMMON_DIR
+  delete env.GIT_INDEX_FILE
+  return env
+}
+
+function commitTree(cwd, env, tree, parent) {
+  const args = ['-c', 'user.name=squawk', '-c', 'user.email=squawk@invalid', '-c', 'commit.gpgsign=false', 'commit-tree', tree, '-m', 'auto-merge-check']
+  if (parent) args.push('-p', parent)
+  return execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: 'pipe' }).trim()
+}
+
+function runSdlcCheck({ baseTree, headTree, title, body, sdlcToolsDir }) {
+  const objectsDir = git('rev-parse', '--path-format=absolute', '--git-path', 'objects').trim()
+  const tmpRoot = mkdtempSync(join(tmpdir(), 'squawk-sdlc-check-'))
+  try {
+    const sandbox = join(tmpRoot, 'repo')
+    const bodyFile = join(tmpRoot, 'pr-body.md')
+    const gitEnv = sandboxGitEnv()
+    mkdirSync(sandbox, { recursive: true })
+    execFileSync('git', ['init', '-q'], { cwd: sandbox, env: gitEnv, stdio: 'pipe' })
+    writeFileSync(join(sandbox, '.git', 'objects', 'info', 'alternates'), `${objectsDir}\n`)
+    // Synthetic two-commit history over the exact base and head trees so shallow
+    // checkouts (e.g. merge_group --depth=1 fetches) never fail three-dot diffs.
+    const synthBase = commitTree(sandbox, gitEnv, baseTree)
+    const synthHead = commitTree(sandbox, gitEnv, headTree, synthBase)
+    writeFileSync(join(sandbox, '.git', 'HEAD'), `${synthHead}\n`)
+    copyTrustedTree(SDLC_POLICY_DIR, join(sandbox, '.ai', 'sdlc'))
+    writeFileSync(bodyFile, body ?? '', 'utf8')
+    const rawTitle = String(title ?? '')
+    // Prefix leading `-` with a space so sdlc-tools never intercepts `--help`/`-h`/`--schema` as CLI flags.
+    const safeTitle = rawTitle.startsWith('-') ? ` ${rawTitle}` : rawTitle
+    const python = process.env.SDLC_PYTHON || 'python3'
+    const spawnResult = spawnSync(
+      python,
+      ['-m', 'sdlc_tools', 'pr', 'auto-merge', 'check', '--base', synthBase, '--title', safeTitle, '--body-file', bodyFile, '--policy-only', '--repo', sandbox],
+      {
+        cwd: sandbox,
+        env: { ...gitEnv, PYTHONPATH: join(sdlcToolsDir, 'src'), PYTHONDONTWRITEBYTECODE: '1' },
+        encoding: 'utf8',
+        maxBuffer: 64 << 20,
+      },
+    )
+    return validateSdlcVerdict(spawnResult, synthHead)
+  } finally {
+    rmSync(tmpRoot, { recursive: true, force: true })
+  }
+}
+
 export function pathReasons(diff) {
   const reasons = []
   for (const f of diff.files) {
     if (f.status === 'A' && f.path.endsWith('.baseline.json')) reasons.push(`new ratchet baseline: ${f.path}`)
-    if ([f.oldMode, f.newMode].some((m) => m === '120000' || m === '160000')) reasons.push(`symlink or submodule: ${f.path}`)
-    else if (f.status === 'M' && f.oldMode !== f.newMode) reasons.push(`changes the file mode: ${f.path}`)
     for (const rule of NEVER) {
-      if (!guards(rule, f.path)) continue
+      if (rule.overlay || !guards(rule, f.path)) continue
       if (rule.unless === 'deletes' && f.adds.length === 0) continue
       if (rule.unless === 'adds' && f.dels.length === 0) continue
       if (rule.unless === 'lowers' && f.lowers) continue
@@ -298,35 +610,43 @@ export function pathReasons(diff) {
   return reasons
 }
 
-function check({ title, base, head }) {
-  const reasons = []
-  const type = /^(\w+)(\([^)]*\))?(!)?: \S/.exec(title ?? '')
-  if (!type) reasons.push('the title is not a Conventional Commits title')
-  else if (policy.blockedTypes.includes(type[1])) reasons.push(`the title type is ${type[1]}`)
-  else if (type[3]) reasons.push('the title marks a breaking change (!)')
+function resolveCommitPair(base, head) {
+  const resolvedBase = git('rev-parse', '--verify', `${base}^{commit}`).trim()
+  const resolvedHead = git('rev-parse', '--verify', `${head}^{commit}`).trim()
+  const baseTree = git('rev-parse', '--verify', `${resolvedBase}^{tree}`).trim()
+  const headTree = git('rev-parse', '--verify', `${resolvedHead}^{tree}`).trim()
+  return { resolvedBase, resolvedHead, baseTree, headTree }
+}
 
-  // -M counts a rename once, as GitHub does. A binary file shows '-' for its counts.
-  const numstat = git('diff', '--numstat', '-M', base, head).split('\n').filter(Boolean).map((l) => l.split('\t'))
-  const lines = numstat.reduce((sum, [a, d]) => sum + (Number(a) || 0) + (Number(d) || 0), 0)
-  if (numstat.length > policy.maxFiles) reasons.push(`changes ${numstat.length} files (limit ${policy.maxFiles})`)
-  if (lines > policy.maxLines) reasons.push(`changes ${lines} lines (limit ${policy.maxLines})`)
-  for (const [a, , path] of numstat) if (a === '-') reasons.push(`binary file: ${path}`)
+function check({ title, body, base, head, sdlcTools }) {
+  const sdlcToolsDir = resolveSdlcTools(sdlcTools)
+  const { resolvedBase, resolvedHead, baseTree, headTree } = resolveCommitPair(base, head)
+  const sdlc = runSdlcCheck({ baseTree, headTree, title, body, sdlcToolsDir })
+  const reasons = sdlc.reasons.map(formatSdlcReason)
 
-  reasons.push(...checkBaselineGrowth({ base, head }).map(reason => `ratchet baseline growth: ${reason}`))
+  reasons.push(...checkBaselineGrowth({ base: resolvedBase, head: resolvedHead }).map(reason => `ratchet baseline growth: ${reason}`))
 
-  const diff = parseDiff(base, head)
+  const diff = parseDiff(resolvedBase, resolvedHead)
   reasons.push(...pathReasons(diff))
   for (const rule of CONTENT) {
     const reason = rule(diff)
     if (reason) reasons.push(reason)
   }
-  return { qualifies: reasons.length === 0, files: numstat.length, lines, reasons }
+  return { qualifies: reasons.length === 0, files: sdlc.size.files, lines: sdlc.size.lines, reasons }
 }
 
 if (import.meta.main) {
   try {
     const { values, positionals } = parseArgs({
-      options: { title: { type: 'string' }, base: { type: 'string' }, head: { type: 'string' }, paths: { type: 'boolean' } },
+      options: {
+        title: { type: 'string' },
+        body: { type: 'string' },
+        'body-file': { type: 'string' },
+        base: { type: 'string' },
+        head: { type: 'string' },
+        'sdlc-tools': { type: 'string' },
+        paths: { type: 'boolean' },
+      },
       allowPositionals: true,
     })
     if (values.paths) {
@@ -337,9 +657,11 @@ if (import.meta.main) {
       process.exit(report.owner ? 1 : 0)
     }
     if (positionals.length > 0) throw new Error(`unexpected argument: ${positionals[0]}`)
+    if (values.body !== undefined && values['body-file'] !== undefined) throw new Error('pass either --body or --body-file, not both')
+    const body = values['body-file'] !== undefined ? readFileSync(values['body-file'], 'utf8') : (values.body ?? '')
     const head = values.head ?? 'HEAD'
     const base = values.base ?? git('merge-base', 'origin/main', head).trim()
-    const result = check({ title: values.title, base, head })
+    const result = check({ title: values.title, body, base, head, sdlcTools: values['sdlc-tools'] })
     console.log(result.qualifies ? 'QUALIFIES' : 'DOES NOT QUALIFY')
     console.log(`${result.files} files, ${result.lines} lines`)
     for (const reason of result.reasons) console.log(`- ${reason}`)

@@ -337,19 +337,17 @@ describe('task quick-list', () => {
       scoped('/tasks/fix-done')
     )
 
-    // This spec's headless Chrome reports `hover: none`, where the 44px touch pin slot leaves
-    // ~145px on line 2: with the Squawk code chip and `Needs review`, `#396` folds cleanly into the
-    // protected `+1` button instead of clipping, while rows without a state word keep inert inline
-    // references (`touch-targets.e2e.ts`). On a hover-capable pointer (`metaW = 199px`), `#396`
-    // renders inline as a direct link to the PR.
+    // This spec's headless Chrome reports `hover: none`. The meta line holds no Squawk code, so
+    // `#396` fits after `Needs review` and stays inline as inert text: the row is the one tap
+    // target (`touch-targets.e2e.ts`). On a hover-capable pointer, `#396` is a direct link to the PR.
     const touchRow = '[data-slot="task-row"][data-run-id="fix-review-pr"]'
     settleVisual(browser, touchRow)
-    const overflow = browser.waitForValue(`(() => {
-      const btn = document.querySelector('${touchRow} [data-slot="reference-overflow"]')
-      if (!btn) return null
-      return { noHover: matchMedia('(hover: none)').matches, text: btn.textContent, inlineChips: document.querySelectorAll('${touchRow} [data-slot="pr-chip"]').length }
-    })()`) as { noHover: boolean; text: string | null; inlineChips: number }
-    expect(overflow).toEqual({ noHover: true, text: '+1', inlineChips: 0 })
+    const inline = browser.waitForValue(`(() => {
+      const chip = document.querySelector('${touchRow} [data-slot="task-row-meta"] [data-slot="pr-chip"]')
+      if (!chip) return null
+      return { noHover: matchMedia('(hover: none)').matches, text: chip.textContent, inert: chip.dataset.inert ?? null, overflow: document.querySelectorAll('${touchRow} [data-slot="reference-overflow"]').length }
+    })()`) as { noHover: boolean; text: string | null; inert: string | null; overflow: number }
+    expect(inline).toEqual({ noHover: true, text: '#396', inert: 'true', overflow: 0 })
 
     withHoverBrowser(() => {
       browser.setViewport(1440, 900)

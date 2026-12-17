@@ -9,7 +9,7 @@ import { CardEffects, LineText, hoverHandlers } from './activity-card'
 import { fullTimeOf, since, span } from './activity-format'
 import { lineTexts, type PeerWait, type RunEntry } from './activity-model'
 import { EMPTY_MOTION, type MotionState } from './activity-motion'
-import { RunShape, ToneWord } from './activity-tone'
+import { RunShape, ToneWord, shapeOf } from './activity-tone'
 import { isLiveStatus, rootNow, type NowContext } from './now-box'
 import { Heartbeat } from './now-box-view'
 import { PeerLinks } from './peer-links'
@@ -80,7 +80,7 @@ export function ActivityPill({ projectId, task, requests, waits = NO_WAITS, inde
             to={projectTaskPath(projectId, task.runId)}
             className="after:absolute after:inset-0 after:rounded-[10px] after:content-[''] focus-visible:outline-2 focus-visible:outline-ring"
           >
-            <CodedTitle code={task.squawkCode} title={task.title} />
+            <CodedTitle code={task.squawkCode} title={task.title} tone={shapeOf(task, 'root').tone} />
           </Link>
         </h3>
         <Heartbeat rate={task.rate} className="h-3 w-10" />

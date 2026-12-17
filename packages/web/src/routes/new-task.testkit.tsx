@@ -133,6 +133,7 @@ export const CONFIG: ConfigResponse = {
   worktreeSetupIssue: null,
   worktreeTeardown: null,
   worktreeTeardownIssue: null,
+  configPath: '/repo/.ai/squawk/config.json',
   allowWorkers: null,
   effectiveAllowWorkers: true,
   allowMessaging: null,

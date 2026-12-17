@@ -1,4 +1,6 @@
 import { SquawkCode } from '@/components/squawk-code'
+import { deriveAttention } from '@/lib/attention'
+import { runStatusPresentation } from '@/lib/status-semantics'
 import * as React from 'react'
 import { ArchiveRestoreIcon, EyeIcon, EyeOffIcon, PencilIcon } from 'lucide-react'
 import { Link as RouterLink, useNavigate as useRouterNavigate } from 'react-router'
@@ -239,6 +241,7 @@ export function EditableRunTitle({
   compact?: boolean
 }) {
   const editor = useTaskTitleEditor(run)
+  const { tone } = runStatusPresentation(run, deriveAttention(run))
   if (editor.editing) {
     return (
       <div className="flex flex-wrap items-center gap-2" data-slot="table-title-editor">
@@ -262,7 +265,7 @@ export function EditableRunTitle({
   return (
     <span className={cn('flex min-w-0 items-center gap-1.5', compact || lines === 1 ? 'h-[18px]' : 'min-h-[18px]')}>
       {isWorker ? <span className="shrink-0 text-xs text-muted-foreground">Worker</span> : null}
-      <SquawkCode code={run.squawkCode} />
+      <SquawkCode code={run.squawkCode} tone={tone} />
       <TaskLink scoped={scoped} to={to} title={title} data-task-control="title" className={titleClass}>
         {title}
       </TaskLink>
@@ -319,7 +322,7 @@ function StaticTaskTitle({ model, scoped, onTogglePin, clamp }: {
   return (
     <span className={cn('flex min-w-0 items-center gap-1.5', clamp ? 'items-start' : 'h-[18px]')}>
       {model.isWorker ? <span className="shrink-0 text-xs text-muted-foreground">Worker</span> : null}
-      <SquawkCode code={model.run.squawkCode} />
+      <SquawkCode code={model.run.squawkCode} tone={model.status.tone} />
       <TaskLink scoped={scoped} fullPage={model.fullPageNav} to={model.href} title={model.title} data-task-control="title" className={cn(titleTextClass(model.run, clamp), clamp && 'flex-1')}>
         {model.title}
       </TaskLink>

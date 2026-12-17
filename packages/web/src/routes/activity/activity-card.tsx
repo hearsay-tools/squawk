@@ -4,6 +4,7 @@ import type { ActivityRequest, ActivityRun, ActivityWorker } from '@open-mercato
 import type { RunnersResponse } from '@open-mercato/cezar-api-client/contract/runners'
 
 import { CodedTitle } from '@/components/squawk-code'
+import type { StatusDotTone } from '@/components/status-dot'
 import { Button } from '@/components/ui/button'
 import { Link } from '@/lib/project-router'
 import { runnerDisplayName, useRunners } from '@/api/runners'
@@ -12,7 +13,7 @@ import { cn } from '@/lib/utils'
 import { since, span } from './activity-format'
 import { askOf, finishedText, foldedWorkers, lineTexts, type PeerWait, type RunEntry } from './activity-model'
 import { EMPTY_MOTION, passedChecks, type MotionState } from './activity-motion'
-import { RunShape, TONE_BORDER, TONE_FILL, TONE_INK } from './activity-tone'
+import { RunShape, TONE_BORDER, TONE_FILL, TONE_INK, shapeOf } from './activity-tone'
 import { isLiveStatus, rootNow, workerLine, type NowContext } from './now-box'
 import { PeerLinks } from './peer-links'
 import type { OnHover } from './use-wait-highlight'
@@ -95,9 +96,9 @@ const WORKER_ROW_CLASS = {
   },
 } as const
 
-function WorkerTitleLink({ to, title, code, global }: { to: string; title: string; code?: string | undefined; global: boolean }) {
+function WorkerTitleLink({ to, title, code, tone, global }: { to: string; title: string; code?: string | undefined; tone: StatusDotTone; global: boolean }) {
   const cls = 'relative z-[1] hover:underline focus-visible:outline-2 focus-visible:outline-ring max-md:inline-flex max-md:min-h-tap max-md:items-center'
-  const content = <span><CodedTitle code={code} title={title} /></span>
+  const content = <span><CodedTitle code={code} title={title} tone={tone} /></span>
   return global ? <RouterLink to={to} className={cls}>{content}</RouterLink> : <Link to={to} className={cls}>{content}</Link>
 }
 
@@ -124,7 +125,7 @@ function WorkerRow({ worker, parentId, requests, index, ctx, motion, href, globa
       {hold ? <span key={hold.key} aria-hidden="true" className={cn('activity-row-flash', TONE_FILL[hold.tone])} /> : null}
       <span className={style.shape}><RunShape run={worker} role="worker" /></span>
       <span className={style.title}>
-        <WorkerTitleLink to={href ?? taskPath(worker.runId)} title={worker.title} code={worker.squawkCode} global={global} />
+        <WorkerTitleLink to={href ?? taskPath(worker.runId)} title={worker.title} code={worker.squawkCode} tone={shapeOf(worker, 'worker').tone} global={global} />
         {meta ? <span className="ml-1.5 text-xs font-normal text-muted-foreground">{meta}</span> : null}
       </span>
       <span data-slot="activity-worker-line" className={style.line}>
@@ -271,7 +272,7 @@ export function ActivityCard({ task, requests, waits = NO_WAITS, index, ctx, den
         <RunShape run={task} role="root" />
         <h3 className="min-w-0 flex-1 text-[13.5px] font-semibold max-md:line-clamp-2 max-md:break-words md:truncate">
           <Link to={taskPath(task.runId)} className="after:absolute after:inset-0 after:rounded-xl after:content-[''] focus-visible:outline-2 focus-visible:outline-ring">
-            <CodedTitle code={task.squawkCode} title={task.title} />
+            <CodedTitle code={task.squawkCode} title={task.title} tone={shapeOf(task, 'root').tone} />
           </Link>
         </h3>
       </header>

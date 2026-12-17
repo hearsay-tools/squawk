@@ -24,7 +24,7 @@ import type { RunnerSkillCatalog } from '../core/runner-skill-catalog.ts';
 import type { Home } from '../home/home.ts';
 import { productIdentity } from '../home/identity.ts';
 import { planChain, slugify } from '../planner.ts';
-import { projectPaths } from '../project-paths.ts';
+import { projectConfigFile, projectPaths } from '../project-paths.ts';
 import { HistoryCursorError, validateLiveCursor } from '../runs/event-history.ts';
 import { isV2WireEventType } from '../runs/ui-event-sink.ts';
 import { mergeWriteProjectUiState, readUiState } from '../ui-state.ts';
@@ -182,6 +182,7 @@ export function createConfigRoutes(deps: ConfigRouteDeps) {
     const access = resolveProjectTaskAccess(config);
     const effectiveSpawnGrant = resolveProjectSpawnGrant(config);
     return {
+      configPath: projectConfigFile(repoRoot),
       archiveOnMerge: config.archiveOnMerge ?? null,
       effectiveArchiveOnMerge: archive.enabled,
       archiveOnMergeSource: archive.source,
