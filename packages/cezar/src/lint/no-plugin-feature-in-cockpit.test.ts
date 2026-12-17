@@ -20,10 +20,33 @@ describe('cez/no-plugin-feature-in-cockpit', () => {
     "export { x } from '@/api/reports-live';",
     "import type { AutomationsAppType } from '@open-mercato/cezar-api-client';",
     "import type { ReportsAppType } from '@open-mercato/cezar-api-client';",
+    "import type { AutomationsRoutesSchema } from '@open-mercato/cezar-api-client';",
+    "import type { ReportsRoutesSchema } from '@open-mercato/cezar-api-client';",
+    "import type { Automation } from '@open-mercato/cezar-api-client';",
+    "import type { AutomationDefinition } from '@open-mercato/cezar-api-client';",
+    "import type { AutomationsResponse } from '@open-mercato/cezar-api-client';",
+    "import type { AutomationCreateRequest } from '@open-mercato/cezar-contract';",
+    "import { AUTOMATION_EVENTS } from '@open-mercato/cezar-contract';",
+    "import { isAutomationTask } from '@open-mercato/cezar-contract';",
+    "import type { OnceStatus } from '@open-mercato/cezar-contract';",
+    "import type { Automation as AutoDef } from '@open-mercato/cezar-api-client';",
+    "import type { Report } from '@open-mercato/cezar-api-client';",
+    "import type { ReportsResponse } from '@open-mercato/cezar-api-client';",
+    "import type { ReportsState } from '@open-mercato/cezar-contract';",
+    "import type { ReportsQuery } from '@open-mercato/cezar-api-client';",
+    "import { findReportById } from '@open-mercato/cezar-contract';",
+    "export type { ReportsResponse } from '@open-mercato/cezar-api-client';",
     "type T = import('@open-mercato/cezar-api-client').ReportsAppType;",
     "type U = import('@open-mercato/cezar-api-client/contract/reports').Report;",
+    "type V = import('@open-mercato/cezar-api-client').ReportsState;",
+    "type W = import('@open-mercato/cezar-contract').AutomationDefinition;",
   ])('blocks plugin feature import: %s', (code) => {
     expect(checkRule(noPluginFeatureInCockpit, PROD, code)).toHaveLength(1);
+  });
+
+  it('reports every blocked specifier in a barrel import', () => {
+    const code = "import type { Report, ReportsResponse, Automation } from '@open-mercato/cezar-api-client';";
+    expect(checkRule(noPluginFeatureInCockpit, PROD, code)).toHaveLength(3);
   });
 
   it.each([
@@ -39,22 +62,52 @@ describe('cez/no-plugin-feature-in-cockpit', () => {
     "const state = useCapabilityAvailability('reports');",
     "const ok = useCapabilityAvailable('automations');",
     "const ok = useCapabilityAvailable('reports');",
+    "const ok = useCapabilityAvailable('auto' + 'mations');",
+    'const caps = health.capabilities; const ok = caps.automations;',
+    "const caps = health?.capabilities ?? {}; const ok = caps['reports'];",
+    'const caps = health?.capabilities ?? {}; const { reports } = caps;',
+    'const caps = health?.capabilities ?? {}; const { automations: enabled } = caps;',
+    'const { capabilities: caps } = health; const ok = caps.automations;',
+    'let caps; caps = health.capabilities; const ok = caps.reports;',
+    'const caps = health.capabilities as Record<string, boolean>; const copy = caps ?? {}; const ok = copy.automations;',
+    "const caps = health.capabilities; const ok = caps['auto' + 'mations'];",
   ])('blocks capability read even in lib/capabilities.ts: %s', (code) => {
     expect(checkRule(noPluginFeatureInCockpit, 'packages/web/src/lib/capabilities.ts', code)).toHaveLength(1);
   });
 
   it.each([
+    "const match = origin === 'automations';",
+    "const match = label.id === 'automation';",
+    "const match = group.id === 'reports';",
+    'const el = <button data-origin="automations" />;',
+    'const id = `automations`;',
+    'const id = `automation`;',
+    'const id = `reports`;',
+    "const id = 'auto' + 'mations';",
+    "const id = 're' + 'ports';",
+    "type Origin = 'all' | 'direct' | 'automations';",
+  ])('blocks feature ID literals: %s', (code) => {
+    expect(checkRule(noPluginFeatureInCockpit, PROD, code)).toHaveLength(1);
+  });
+
+  it.each([
     "const route = '/automations';",
     "const route = '/automations/new';",
+    "const route = '/auto' + 'mations/new';",
+    "const route = '/auto' + 'ma' + 'tions';",
+    "const route = '/automations' + '/new';",
     'const route = `/p/${id}/automations/${aid}`;',
     "const route = '/automation-log';",
     "const route = '/automation-checks';",
     "const route = '/reports';",
     "const route = '/reports/state';",
+    "const route = '/re' + 'ports/state';",
     'const route = `/api/v1/p/${id}/reports?page=1`;',
     'const topic = `reports:project:${projectId}`;',
     "const topic = 'reports:project:';",
+    "const topic = 'reports:' + 'project:' + id;",
     "const ev = 'automation-change';",
+    "const ev = 'automation-' + 'change';",
   ])('blocks feature API paths, routes, topics, and events: %s', (code) => {
     expect(checkRule(noPluginFeatureInCockpit, PROD, code)).toHaveLength(1);
   });
@@ -79,22 +132,29 @@ describe('cez/no-plugin-feature-in-cockpit', () => {
   it('allows core HTML report code, webhooks, prompt-templates drop, and generic UI states', () => {
     const allowed = [
       "import { reportTitle } from '@open-mercato/cezar-api-client/contract/report-title';",
+      "import { reportTitle } from '@open-mercato/cezar-api-client';",
+      "import type { HealthResponse, RunSummary, WorkerChangeReport, SendAgentReportInput } from '@open-mercato/cezar-api-client';",
+      "import type { Report } from './local-report';",
       "import { HtmlReportFrame } from '@/components/html-report-frame';",
       "import { sanitizeHtmlReport } from '@/lib/html-report';",
       "import { ReportReader } from '@/routes/task-git/report-reader';",
       "import { ReportCards } from '@/routes/task-thread/report-cards';",
       "const paths = ['/tasks/:id/report', '/tasks/:id/report/:reportId', '/runs/:id/artifacts', '/runs/1/artifacts/a'];",
       'const taskReport = `/tasks/${id}/report/${reportId}`;',
+      "const kind = 'report';",
       "const status = 'REPORT_MISSING';",
       "const webhook = 'webhook.report';",
       'const state = reduceWebhookReport(prev, event);',
       "if (id === 'create-automation') continue;",
       "const attrs = { 'data-reports-dirty': '', reportedState: true, reportReady: true };",
       "const cap = health.capabilities.webhooks;",
+      'const caps = health?.capabilities ?? {}; const ok = caps.webhooks; const { localHandoff } = caps;',
+      'function shadowed(h: any, other: any) { const caps = h.capabilities; { const caps = other; return caps.automations; } }',
       "const cap2 = useCapabilityAvailable('webhooks');",
       'const text = "Set up automations or read your report";',
     ].join('\n');
     expect(checkRule(noPluginFeatureInCockpit, 'packages/web/src/lib/prompt-templates.ts', allowed)).toEqual([]);
+    expect(checkRule(noPluginFeatureInCockpit, PROD, 'const el = <div data-slot="report">Manage automations and reports</div>;')).toEqual([]);
   });
 
   it.each([
