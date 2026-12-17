@@ -5,7 +5,7 @@ import type { GroupBy } from '@/lib/global-tasks'
 import { Link } from 'react-router'
 import { ArchiveIcon, LayersIcon, XIcon } from '@/components/design-icons'
 import { AlertCircleIcon, ListChecksIcon, SearchXIcon } from 'lucide-react'
-import type { HostSearchUnanswered, HostState } from '@open-mercato/cezar-api-client'
+import type { HostSearchUnanswered, HostState, ProjectsResponse } from '@open-mercato/cezar-api-client'
 import { CenteredState } from '@/components/centered-state'
 import { RelativeTime } from '@/components/data-primitives'
 import { HostSearchUnansweredNotice } from '@/components/host-search-unanswered'
@@ -217,6 +217,28 @@ export function TruncatedNotice({ projects, perProjectLimit }: { projects: reado
       Showing every active task and the newest {perProjectLimit} archived tasks per project — older archived tasks in{' '}
       {projects.join(', ')} are in that project&rsquo;s own Finished page.
     </p>
+  )
+}
+
+/** Pick the default project for workspace-level "New task" buttons. */
+export function defaultNewTaskProject(registry: ProjectsResponse | undefined): string | null | undefined {
+  if (registry === undefined) return undefined
+  if (registry.bootProject !== null) return registry.bootProject
+  return registry.projects.find((project) => project.status !== 'missing')?.id ?? registry.projects[0]?.id ?? null
+}
+
+/** Alert banner listing workspace projects whose runs could not be read. */
+export function WorkspaceUnreadNotice({ unread, onRetry }: { unread: readonly string[]; onRetry: () => void }) {
+  if (unread.length === 0) return null
+  return (
+    <div
+      role="alert"
+      data-slot="workspace-unread-notice"
+      className="flex flex-wrap items-center gap-3 rounded-xl border border-danger/40 bg-card p-4 text-sm"
+    >
+      <span>Could not read {unread.length} {unread.length === 1 ? 'project' : 'projects'}: {unread.join(', ')}</span>
+      <Button variant="outline" size="sm" onClick={onRetry}>Retry</Button>
+    </div>
   )
 }
 

@@ -1,5 +1,5 @@
 import * as React from 'react'
-import type { ProjectListEntry, ProjectsResponse, RunIndexEntry } from '@open-mercato/cezar-api-client'
+import type { ProjectListEntry, RunIndexEntry } from '@open-mercato/cezar-api-client'
 import type { ActivityProject } from '@open-mercato/cezar-api-client/contract/activity'
 
 import { useActivityLive } from '@/api/activity-live'
@@ -42,16 +42,19 @@ import { ActivityPulse } from '@/routes/activity/activity-pulse'
 import { groupProjects, inRailOrder } from '@/routes/activity/global-model'
 import { useActivityMotion } from '@/routes/activity/use-activity-motion'
 import { useServerNow } from '@/routes/activity/use-server-now'
-import { FilterBar, panelFacetCount } from '@/routes/global-tasks-filter-bar'
+import { FilterBar, FiltersToggleButton, panelFacetCount, useQueryDraft } from '@/routes/global-tasks-filter-bar'
 import { useRemoteHostsData } from '@/routes/global-tasks-hosts'
-import { HostIndexStatusStrip, HostSearchMoreMatches } from '@/routes/global-tasks-states'
+import {
+  HostIndexStatusStrip,
+  HostSearchMoreMatches,
+  WorkspaceUnreadNotice,
+  defaultNewTaskProject,
+} from '@/routes/global-tasks-states'
 import { TaskControlStrip, answeredOnce } from '@/routes/task-list-parts'
 import { filterWorkspaceActivity, isWorkingRun } from './working-filter'
 import {
-  FiltersToggleButton,
   WorkspaceNewTaskAction,
   WorkspaceNoticePanels,
-  WorkspaceUnreadNotice,
   WorkspaceWorkingLiveBody,
   WorkspaceWorkingTableBody,
   workspaceWorkingDensity,
@@ -62,7 +65,6 @@ import '@/routes/task-lists.css'
 
 const WORKSPACE = { kind: 'workspace' } as const
 const RUNS_INDEX_POLL_MS = 15_000
-const QUERY_DEBOUNCE_MS = 250
 
 function useRailIds(): string[] | undefined {
   const registry = useProjects().data?.projects
@@ -71,31 +73,6 @@ function useRailIds(): string[] | undefined {
     () => (registry ? orderProjects(registry, order).map((project) => project.id) : undefined),
     [registry, order],
   )
-}
-
-function defaultNewTaskProject(registry: ProjectsResponse | undefined): string | null | undefined {
-  if (registry === undefined) return undefined
-  if (registry.bootProject !== null) return registry.bootProject
-  return registry.projects.find((project) => project.status !== 'missing')?.id ?? registry.projects[0]?.id ?? null
-}
-
-function useQueryDraft(query: string, send: (query: string) => void) {
-  const [queryDraft, setQueryDraft] = React.useState(query)
-  const sentQuery = React.useRef(query)
-  React.useEffect(() => {
-    if (query !== sentQuery.current) setQueryDraft(query)
-    sentQuery.current = query
-  }, [query])
-  React.useEffect(() => {
-    if (queryDraft === sentQuery.current) return
-    const timer = setTimeout(() => {
-      sentQuery.current = queryDraft
-      send(queryDraft)
-    }, QUERY_DEBOUNCE_MS)
-    return () => clearTimeout(timer)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queryDraft])
-  return [queryDraft, setQueryDraft] as const
 }
 
 function useWorkspaceActivityProjection(

@@ -6,9 +6,11 @@ import {
   HostSearchMoreMatches,
   OtherProjects,
   TruncatedNotice,
+  WorkspaceUnreadNotice,
+  defaultNewTaskProject,
   type HostIndexStatusEntry,
 } from './global-tasks-states'
-import { FilterBar, panelFacetCount } from './global-tasks-filter-bar'
+import { FilterBar, FiltersToggleButton, panelFacetCount, useQueryDraft } from './global-tasks-filter-bar'
 import { useGlobalBulkActions, useRemoteHostsData } from './global-tasks-hosts'
 import { TaskListFocusBoundary } from '@/components/task-list-items'
 import { runAddress } from '@/api/run-address'
@@ -31,7 +33,7 @@ import {
   pageShellDensity,
 } from '@/components/page-shell'
 import { useMutation } from '@tanstack/react-query'
-import { PlusIcon, SlidersHorizontalIcon } from '@/components/design-icons'
+import { PlusIcon } from '@/components/design-icons'
 import * as React from 'react'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { Link } from 'react-router'
@@ -46,7 +48,6 @@ import {
 import { useRunners } from '@/api/runners'
 import type {
   CockpitTaskFilterItem,
-  ProjectsResponse,
   RunIndexEntry,
   RunnersResponse,
 } from '@open-mercato/cezar-api-client'
@@ -99,8 +100,6 @@ import { cn } from '@/lib/utils'
 
 /** Backstop polling interval on top of `/workspace/events` stream invalidations. */
 const RUNS_INDEX_POLL_MS = 15_000
-/** Search input debounce before updating the URL. */
-const QUERY_DEBOUNCE_MS = 250
 type IndexedRunTarget = { hostId?: string | undefined; projectId: string; runId: string }
 
 /** Archive (or restore) one indexed run in its own host and project. */
@@ -229,12 +228,6 @@ function GlobalTasksCount({
   )
 }
 
-function defaultNewTaskProject(registry: ProjectsResponse | undefined): string | null | undefined {
-  if (registry === undefined) return undefined
-  if (registry.bootProject !== null) return registry.bootProject
-  return registry.projects.find((project) => project.status !== 'missing')?.id ?? registry.projects[0]?.id ?? null
-}
-
 function globalTasksSparseFooter(
   ready: boolean,
   visibleCount: number,
@@ -316,56 +309,6 @@ function globalTasksForMode(tasks: GlobalTask[], mode: 'tasks' | 'finished'): Gl
   return mode === 'finished'
     ? tasks.filter((task) => task.run.archived || bucketOf(task.run, 'active') === 'Finished')
     : tasks
-}
-
-function GlobalUnreadAlert({
-  unreadProjects,
-  onRetry,
-}: {
-  unreadProjects: readonly string[]
-  onRetry: () => void
-}) {
-  if (unreadProjects.length === 0) return null
-  return (
-    <div
-      role="alert"
-      data-slot="workspace-unread-notice"
-      className="flex flex-wrap items-center gap-3 rounded-xl border border-danger/40 bg-card p-4 text-sm"
-    >
-      <span>Could not read {unreadProjects.length} {unreadProjects.length === 1 ? 'project' : 'projects'}: {unreadProjects.join(', ')}</span>
-      <Button variant="outline" size="sm" onClick={onRetry}>Retry</Button>
-    </div>
-  )
-}
-
-function FiltersToggleButton({
-  open,
-  narrowing,
-  onClick,
-}: {
-  open: boolean
-  narrowing: number
-  onClick: () => void
-}) {
-  return (
-    <Button
-      variant="outline"
-      data-slot="filters-toggle"
-      data-active={open || narrowing > 0}
-      className={cn(
-        'max-md:px-2.5',
-        (open || narrowing > 0) &&
-          'border-accent-strong bg-accent-strong/10 text-accent-text hover:bg-accent-strong/15 hover:text-accent-text',
-      )}
-      aria-expanded={open}
-      aria-controls="global-tasks-filters"
-      onClick={onClick}
-    >
-      <SlidersHorizontalIcon aria-hidden="true" />
-      <span className="max-md:sr-only">Filters</span>
-      {narrowing > 0 ? <Count variant="accent" data-slot="filters-count" aria-hidden="true" value={narrowing} /> : null}
-    </Button>
-  )
 }
 
 export function GlobalTasksRoute({ mode = 'tasks' }: { mode?: 'tasks' | 'finished' } = {}) {
@@ -644,8 +587,8 @@ export function GlobalTasksRoute({ mode = 'tasks' }: { mode?: 'tasks' | 'finishe
 
           <BulkActionErrorAlert message={bulk.bulkError} onDismiss={bulk.dismissBulkError} />
 
-          <GlobalUnreadAlert
-            unreadProjects={unreadProjects}
+          <WorkspaceUnreadNotice
+            unread={unreadProjects}
             onRetry={() => {
               void index.refetch()
               void projects.refetch()
@@ -893,25 +836,6 @@ function GroupedTaskLists({
           })}
     </>
   )
-}
-
-function useQueryDraft(query: string, send: (query: string) => void) {
-  const [queryDraft, setQueryDraft] = React.useState(query)
-  const sentQuery = React.useRef(query)
-  React.useEffect(() => {
-    if (query !== sentQuery.current) setQueryDraft(query)
-    sentQuery.current = query
-  }, [query])
-  React.useEffect(() => {
-    if (queryDraft === sentQuery.current) return
-    const timer = setTimeout(() => {
-      sentQuery.current = queryDraft
-      send(queryDraft)
-    }, QUERY_DEBOUNCE_MS)
-    return () => clearTimeout(timer)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queryDraft])
-  return [queryDraft, setQueryDraft] as const
 }
 
 function useStatusGroups({

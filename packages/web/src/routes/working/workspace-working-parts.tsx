@@ -6,8 +6,7 @@ import { SearchXIcon } from 'lucide-react'
 
 import type { ReferenceStatusRequest } from '@/api/queries'
 import { CenteredState } from '@/components/centered-state'
-import { Count } from '@/components/data-primitives'
-import { PlusIcon, SlidersHorizontalIcon } from '@/components/design-icons'
+import { PlusIcon } from '@/components/design-icons'
 import { HostBadge } from '@/components/host-state-pill'
 import {
   PageShellActionButton,
@@ -24,7 +23,6 @@ import { scopeTo } from '@/lib/project-router'
 import type { NormalizedExpandedColumns } from '@/lib/task-columns'
 import { globalTaskToTaskModel } from '@/lib/task-model'
 import { ownRepoReferences, taskReferences } from '@/lib/tasks-table'
-import { cn } from '@/lib/utils'
 import type { FeedEntry } from '@/routes/activity/activity-feed'
 import type { ActivityFlow as Flow } from '@/routes/activity/activity-flow-model'
 import type { MotionState } from '@/routes/activity/activity-motion'
@@ -50,20 +48,6 @@ function buildReferenceRequests(visible: readonly GlobalTask[]): ReferenceStatus
     }
   }
   return out
-}
-
-export function WorkspaceUnreadNotice({ unread, onRetry }: { unread: readonly string[]; onRetry: () => void }) {
-  if (unread.length === 0) return null
-  return (
-    <div
-      role="alert"
-      data-slot="workspace-unread-notice"
-      className="flex flex-wrap items-center gap-3 rounded-xl border border-danger/40 bg-card p-4 text-sm"
-    >
-      <span>Could not read {unread.length} {unread.length === 1 ? 'project' : 'projects'}: {unread.join(', ')}</span>
-      <Button variant="outline" size="sm" onClick={onRetry}>Retry</Button>
-    </div>
-  )
 }
 
 function GroupHeading({ group, groupBy }: { group: TaskGroup; groupBy: GroupBy }) {
@@ -485,36 +469,6 @@ export function WorkspaceWorkingLiveBody({
       ) : null}
       {!hasFilter ? <IdleLine projects={viewIdle} belowPanels={viewPanelsCount > 0} /> : null}
     </>
-  )
-}
-
-export function FiltersToggleButton({
-  open,
-  narrowing,
-  onClick,
-}: {
-  open: boolean
-  narrowing: number
-  onClick: () => void
-}) {
-  return (
-    <Button
-      variant="outline"
-      data-slot="filters-toggle"
-      data-active={open || narrowing > 0}
-      className={cn(
-        'max-md:px-2.5',
-        (open || narrowing > 0) &&
-          'border-accent-strong bg-accent-strong/10 text-accent-text hover:bg-accent-strong/15 hover:text-accent-text',
-      )}
-      aria-expanded={open}
-      aria-controls="global-tasks-filters"
-      onClick={onClick}
-    >
-      <SlidersHorizontalIcon aria-hidden="true" />
-      <span className="max-md:sr-only">Filters</span>
-      {narrowing > 0 ? <Count variant="accent" data-slot="filters-count" aria-hidden="true" value={narrowing} /> : null}
-    </Button>
   )
 }
 
