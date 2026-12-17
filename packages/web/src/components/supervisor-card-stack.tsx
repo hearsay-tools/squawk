@@ -618,7 +618,7 @@ function DockCardShell({
     />
   )
 
-  const contextSentAt = card.updatedAt || card.createdAt
+  const contextSentAt = card.createdAt
   return (
     <CardDockReadyContext.Provider value={setViewReady}>
       <TaskFileScope runId={run.id} projectId={cardViewProps.projectId}>

@@ -145,3 +145,58 @@ it('links Squawk code mentions across agent transcript surfaces', async () => {
   expect(links).toHaveLength(6)
   for (const link of links) expect(link.getAttribute('href')).toBe('/p/owner/tasks/target')
 })
+
+it('uses the earliest send time for batched conversation messages and card.createdAt for supervisor cards', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  const CARD_OPEN: SupervisorCard['phase'] = 'open'
+  const earlier = '2026-12-01T10:00:00Z'
+  const assignedBetween = '2026-12-01T10:05:00Z'
+  const later = '2026-12-01T10:10:00Z'
+  const existing = toRunSummary(makeRunRecord({ id: 'existing', title: 'Existing task' }))
+  const target = toRunSummary(makeRunRecord({ id: 'target', title: 'Later task' }))
+  vi.spyOn(api, 'lookupSquawkCodes').mockResolvedValue([
+    { ...existing, squawkCode: '0002', squawkCodeAssignedAt: earlier },
+    { ...target, squawkCode: '0814', squawkCodeAssignedAt: assignedBetween },
+  ])
+  const firstMsg = {
+    kind: 'conversation' as const, id: 'c1', messageId: 'm1', text: 'Check @0002 and @0814.',
+    senderRunId: 'original', recipientRunId: 'r1', messageKind: 'request' as const, delivery: 'delivered' as const, createdAt: earlier,
+  }
+  const secondMsg = {
+    kind: 'conversation' as const, id: 'c2', messageId: 'm2', text: 'Check @0002 and @0814.',
+    senderRunId: 'original', recipientRunId: 'r2', messageKind: 'request' as const, delivery: 'delivered' as const, createdAt: later,
+  }
+  const hostRun = makeRunRecord({
+    id: 'original',
+    status: RUN_STATUS.waiting,
+    cards: [{
+      id: 'card-1', kind: 'manual', authority: 'supervisor', notify: 'while-open',
+      title: 'Check worker', context: 'Inspect `@0002` and `@0814`.', payload: {}, blocking: false,
+      phase: CARD_OPEN, createdAt: earlier, updatedAt: later, createdByRunId: 'original',
+    }],
+  })
+
+  const batched = wrap(
+    <>
+      <ConversationCardBody
+        runId="original" heading="Request" explanations={[]}
+        batch={{ id: 'b-batch', kind: firstMsg.messageKind, text: 'Check @0002 and @0814.', senderRunId: 'original', messages: [firstMsg, secondMsg] }}
+      />
+      <SupervisorCardStack run={hostRun} projectId="owner" />
+    </>,
+  )
+  // Await the control mention assigned at `earlier` so both lookups have settled before checking `@0814`.
+  expect(await screen.findAllByRole('link', { name: '@0002' })).toHaveLength(2)
+  expect(batched.queryAllByRole('link', { name: '@0814' })).toHaveLength(0)
+  batched.unmount()
+
+  wrap(
+    <ConversationCardBody
+      runId="original" heading="Request" explanations={[]}
+      batch={{ id: 'b-later', kind: secondMsg.messageKind, text: 'Check @0002 and @0814.', senderRunId: 'original', messages: [secondMsg] }}
+    />,
+  )
+  const separateLinks = await screen.findAllByRole('link', { name: '@0814' })
+  expect(separateLinks).toHaveLength(1)
+  expect(separateLinks[0]?.getAttribute('href')).toBe('/p/owner/tasks/target')
+})

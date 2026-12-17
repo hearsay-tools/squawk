@@ -63,10 +63,10 @@ export function ConversationCardBody({ batch, runId, heading, explanations, task
   taskTitles?: TaskTitleMap | undefined
 }) {
   const sole = batch.messages.length === 1 ? batch.messages[0] : undefined
-  const sentAt = batch.messages.reduce<string | undefined>((latest, message) => {
+  const sentAt = batch.messages.reduce<string | undefined>((earliest, message) => {
     const ts = message.createdAt ?? message.recordedAt
-    if (!ts) return latest
-    return !latest || Date.parse(ts) > Date.parse(latest) ? ts : latest
+    if (!ts || !Number.isFinite(Date.parse(ts))) return earliest
+    return !earliest || Date.parse(ts) < Date.parse(earliest) ? ts : earliest
   }, undefined)
   return (
     <div className="border-t border-inherit">
