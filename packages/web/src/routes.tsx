@@ -8,7 +8,6 @@ import { Suspense, lazy } from 'react'
 import {
   createRoutesFromElements,
   matchRoutes,
-  Navigate,
   Outlet,
   Route,
   Routes,
@@ -22,7 +21,7 @@ import { ProjectScopeProvider } from './api/project-scope-context'
 import { rememberedPageAvailability, useCockpitScreens, useNavigationItems } from './lib/capabilities'
 import { isHostPrefixed } from './lib/host-context'
 import { locationToRestore, readStoredLastLocation } from './lib/last-location'
-import { Navigate as ScopedNavigate, pathnameProjectId, stripProjectPrefix } from './lib/project-router'
+import { Navigate as ScopedNavigate, Redirect, pathnameProjectId, stripProjectPrefix } from './lib/project-router'
 import { ActivityLoading } from './routes/activity/activity-loading'
 import { GithubLoading } from './routes/github/github-loading'
 import { NewTaskRoute } from './routes/new-task'
@@ -119,12 +118,12 @@ function SettingsSkillsRedirect() {
 }
 
 /** A settings section that MOVED from the project area to the global one. Its own hop, not an
- *  inline `<Navigate>`, because `settingsSectionPath` returns a bare pathname: only a component
+ *  inline `<Redirect>`, because `settingsSectionPath` returns a bare pathname: only a component
  *  can read `useLocation` and carry the query and hash across. */
 function MovedSettingsSectionRedirect({ sectionId }: { sectionId: SettingsSectionId }) {
   const location = useLocation()
   return (
-    <Navigate
+    <Redirect
       to={{
         pathname: settingsSectionPath('global', sectionId),
         search: location.search,
@@ -174,7 +173,7 @@ function defaultProjectAliasElement(
   if (typeof boot === 'string') {
     const rest = location.pathname.replace(/^\/p\/default(?=\/|$)/, '')
     return (
-      <Navigate
+      <Redirect
         to={`/p/${encodeURIComponent(boot)}${rest || '/'}${location.search}${location.hash}`}
         replace
       />
@@ -313,7 +312,7 @@ function restoreBareRoot(
   if (restored === null) return undefined
   const state = restoredPageState(restored, projects, health)
   if (state === 'wait') return <ScopeResolving />
-  return state === 'restore' ? <Navigate to={restored} replace /> : undefined
+  return state === 'restore' ? <Redirect to={restored} replace /> : undefined
 }
 
 /** Restore this browser's saved page only on the exact bare root. */
@@ -335,7 +334,7 @@ function RootLanding() {
   if (boot === null && projects.data === undefined && !projects.isError) return <ScopeResolving />
   const target = boot ?? firstUsableRegisteredProject(projects)
   if (target === null) return <NoProjectsRoute />
-  return <Navigate to={`/p/${encodeURIComponent(target)}/${location.search}${location.hash}`} replace />
+  return <Redirect to={`/p/${encodeURIComponent(target)}/${location.search}${location.hash}`} replace />
 }
 
 // Moved to `lib/page-title` so the shell container needs no route tree; kept importable from here.
@@ -705,7 +704,7 @@ export function AppRoutes() {
       <Route path="/tools" element={<Suspense fallback={<p role="status">Loading workspace tools…</p>}><WorkspaceToolsRoute /></Suspense>} />
 
       {/* No index page: the area lands on its first section (`GLOBAL_SETTINGS_HOME`). */}
-      <Route path="/settings/global" element={<Navigate to={GLOBAL_SETTINGS_HOME} replace />} />
+      <Route path="/settings/global" element={<Redirect to={GLOBAL_SETTINGS_HOME} replace />} />
       {visibleSettingsSections('global').map((section) => (
         <Route
           key={section.id}

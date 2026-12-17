@@ -1,6 +1,7 @@
 import { FileQuestionIcon, FileWarningIcon, FileXIcon } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Redirect } from '@/lib/project-router'
 
 import { ApiError, artifactUrl } from '@/api/client'
 import { useArtifact, useFileLink } from '@/api/queries'
@@ -92,8 +93,8 @@ function PublicationRedirect({ runId, artifactId }: { runId: string; artifactId:
   if (kind === 'pending') return <p role="status" data-route="task-report" className="p-4 text-sm text-soft-foreground">Loading report…</p>
   const files = location.pathname.replace(/\/report\/?$/, '/files')
   return kind === 'file'
-    ? <Navigate replace to={{ pathname: files, search: location.search, hash: location.hash }} />
-    : <Navigate replace to={{ pathname: reportTabPath(location.pathname, artifactId), hash: location.hash }} />
+    ? <Redirect replace to={{ pathname: files, search: location.search, hash: location.hash }} />
+    : <Redirect replace to={{ pathname: reportTabPath(location.pathname, artifactId), hash: location.hash }} />
 }
 
 export type ReportSelection = { path?: string | null; artifactId?: string | null; conflict?: boolean }
@@ -112,7 +113,7 @@ export function ReportReader({ runId, selection, fragment, onBack, variant }: {
   const location = useLocation()
   const [source, setSource] = useState(false)
   const file = previewFile(result.data)
-  if (variant === 'route' && belongsInFiles(file)) return <Navigate replace to={{ pathname: location.pathname.replace(/\/report\/?$/, '/files'), search: location.search, hash: location.hash }} />
+  if (variant === 'route' && belongsInFiles(file)) return <Redirect replace to={{ pathname: location.pathname.replace(/\/report\/?$/, '/files'), search: location.search, hash: location.hash }} />
   const name = reportName(file, path)
   const tab = variant === 'tab'
   const frameOnly = tab && !source && readableFile(file)

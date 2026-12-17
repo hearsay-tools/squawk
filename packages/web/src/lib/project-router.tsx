@@ -1,9 +1,9 @@
-import { createContext, useCallback, useContext, useMemo } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo } from 'react'
 import {
   Link as RouterLink,
   matchPath,
-  Navigate as RouterNavigate,
   NavLink as RouterNavLink,
+  UNSAFE_NavigationContext,
   useLocation,
   useNavigate as useRouterNavigate,
   type LinkProps,
@@ -123,10 +123,33 @@ export function NavLink({ to, ...props }: NavLinkProps & { ref?: React.Ref<HTMLA
   return <RouterNavLink {...props} to={toScoped(to)} />
 }
 
+/**
+ * The in-tree redirect: react-router's `Navigate` that yields to a navigation already made.
+ *
+ * A redirect runs in a passive effect, after its route commits. React Router writes a link click
+ * to history at once but commits it in a transition, so a redirect can commit for a location the
+ * history has already left (hearsay-tools/squawk#5503: `/p/<id>/` → `/needs-you` replaced the
+ * user's click to `/new`). The redirect fires only while the history entry it rendered for is
+ * still the current one. Every in-tree redirect, and a plugin's `Navigate`, goes through it.
+ */
+export function Redirect({ to, replace = false, state, relative = 'route' }: NavigateProps) {
+  const navigate = useRouterNavigate()
+  const { key } = useLocation()
+  const { navigator } = useContext(UNSAFE_NavigationContext)
+  const target = JSON.stringify(to)
+  useEffect(() => {
+    // Browser and memory histories expose their current entry; a navigator without one is trusted.
+    const current = (navigator as { location?: { key: string } }).location
+    if (current !== undefined && current.key !== key) return
+    navigate(JSON.parse(target) as To, { replace, state, relative })
+  }, [navigate, navigator, key, target, replace, state, relative])
+  return null
+}
+
 /** Drop-in `Navigate` for in-tree redirects (`/settings/skills` → `/skills` and friends). */
 export function Navigate({ to, ...props }: NavigateProps) {
   const toScoped = useProjectPath()
-  return <RouterNavigate {...props} to={toScoped(to)} />
+  return <Redirect {...props} to={toScoped(to)} />
 }
 
 /** Drop-in `useNavigate`. Deltas (`navigate(-1)`) pass through; targets get scoped. */
