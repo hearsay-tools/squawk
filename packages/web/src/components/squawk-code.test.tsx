@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { SquawkCode } from './squawk-code'
+import { CodedTitle, SquawkCode } from './squawk-code'
 import { Toaster, resetToasts } from './ui/toaster'
 
 afterEach(() => {
@@ -20,12 +20,19 @@ it('keeps leading zeroes, prefixes only mentions, and omits unavailable codes', 
   expect(container.childElementCount).toBe(0)
 })
 
-it('draws the task-row form in the status ink and breaks a worker code after its parent part', () => {
-  const { container } = render(<SquawkCode code="3529.2.1" tone="running" />)
+it('draws the code in the status ink without a chip beside a status indicator', () => {
+  const { container } = render(<CodedTitle code="3529.2.1" title="Fix login" tone="danger" />)
+  const code = container.querySelector('[data-slot="squawk-code"]') as HTMLElement
+  expect(container.textContent).toBe('3529.2.1 Fix login')
+  expect(code.className).toContain('text-danger')
+  expect(code.className).not.toContain('inset-ring')
+})
+
+it('stacks a worker code after its parent part in the sidebar row form', () => {
+  const { container } = render(<SquawkCode code="3529.2.1" tone="running" stacked />)
   const code = container.querySelector('[data-slot="squawk-code"]') as HTMLElement
   expect([...code.children].map(part => part.textContent)).toEqual(['3529', '.2.1'])
   expect(code.parentElement?.className).toContain('text-status-running')
-  expect(code.className).not.toContain('inset-ring')
 })
 
 it.each([true, false])('copies a heading as a mention when clipboard is available: %s', async available => {

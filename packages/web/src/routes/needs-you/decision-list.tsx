@@ -41,7 +41,7 @@ function TaskHeading({ item, count }: { item: Decision; count: number }) {
   return (
     <header data-slot="needs-you-group-header" className="flex items-center gap-2 px-3 py-1.5 text-xs text-muted-foreground md:px-4 md:py-2">
       <StatusDot tone={state.tone} shape={state.shape} pulse={state.pulse} className="shrink-0" title={state.label} />
-      <h3 className="min-w-0 flex-1 truncate text-xs font-semibold text-foreground md:text-sm" title={title}><CodedTitle code={run.squawkCode} title={title} /></h3>
+      <h3 className="min-w-0 flex-1 truncate text-xs font-semibold text-foreground md:text-sm" title={title}><CodedTitle code={run.squawkCode} title={title} tone={state.tone} /></h3>
       {count > 1 ? <Count value={count} variant="badge" data-group-count="true" className="shrink-0" /> : null}
       <RelativeTime iso={since} ago className="hidden shrink-0 md:inline" />
       <Button asChild size="sm" variant="ghost" className="shrink-0 gap-1 px-2 text-xs text-muted-foreground">

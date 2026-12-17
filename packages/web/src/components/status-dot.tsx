@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils"
 /* The 7px status dot — the design system's single carrier of status color.
  * Rows, pills and nav items stay neutral; the dot is what's tinted. See the mockups' `.dot-*` classes.
  * Two exceptions take the same ink: a status section's name (`task-section-card.tsx`), and a
- * sidebar task row's Squawk code (`SquawkCode` with `tone`), which sits in the dot's column.
+ * task's Squawk code in a row that shows its indicator (`SquawkCode` with `tone`).
  * `pulse` marks a transitioning state (running / waiting) and uses Tailwind's stock `animate-pulse`
  * rather than a bespoke keyframe, per the design system's "quiet motion" rule.
  *

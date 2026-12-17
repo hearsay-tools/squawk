@@ -537,7 +537,7 @@ function RunRow({
             status indicator centres on the 16px meta line, before the state word. Not a control:
             a click on it is a row click. */}
         <span data-slot="task-row-dot" className="flex w-[28px] shrink-0 flex-col items-center self-stretch">
-          <SquawkCode code={run.squawkCode} tone={attention.tone} active={isActive} className="min-h-[19px] items-center" />
+          <SquawkCode code={run.squawkCode} tone={attention.tone} stacked active={isActive} className="min-h-[19px] items-center" />
           <span className="mt-auto flex h-[16px] items-center justify-center">
             <StatusDot tone={attention.tone} shape={attention.shape} pulse={attention.pulse} aria-label={runStatusPresentation(run, attention).label} title={runStatusPresentation(run, attention).label} role="img" />
           </span>
