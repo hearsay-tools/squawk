@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   cockpitSettingsReadSchema, validSettingsNumber,
   type CockpitSettingsField as Field, type CockpitSettingsSection as Section,
@@ -58,8 +58,10 @@ async function request(url: string, init: RequestInit) {
 }
 
 function SettingsLoader({ section, read, write, allowed, refresh }: Source & { allowed: boolean; refresh?: () => Promise<void> }) {
+  const client = useQueryClient()
+  const queryKey = ['plugin-settings', read, section] as const
   const query = useQuery({
-    queryKey: ['plugin-settings', read, section], gcTime: 0, retry: false,
+    queryKey, gcTime: 0, retry: false,
     queryFn: async ({ signal }) => {
       const response = await request(read, { signal })
       const result = cockpitSettingsReadSchema(section.fields).safeParse(await response.json())
@@ -73,14 +75,22 @@ function SettingsLoader({ section, read, write, allowed, refresh }: Source & { a
   const disabled = !allowed || query.data.editable === false
   async function save(values: Values) {
     if (disabled) throw new Error('These settings are read only.')
+    const source = client.getQueryCache().find({ queryKey })
     try {
       await request(write, { method: section.writeMethod, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values }) })
+      // A reconnect may have started a read before this acknowledgement. Cancel it
+      // before merging the patch; never update a replacement query after navigation.
+      if (!source || client.getQueryCache().find({ queryKey }) !== source) return
+      void client.cancelQueries({ queryKey, exact: true })
+      client.setQueryData<typeof query.data>(queryKey, current => current && ({
+        ...current, values: { ...current.values, ...values },
+      }))
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) void refresh?.()
       throw error
     }
   }
-  return <SettingsForm fields={section.fields} initial={query.data.values} disabled={disabled} save={save} />
+  return <SettingsForm fields={section.fields} saved={query.data.values} disabled={disabled} save={save} />
 }
 
 function validation(field: TypedField, value: string) {
@@ -117,13 +127,20 @@ function DraftRegistration(props: Parameters<typeof useSettingsDraft>[0]) {
   return null
 }
 
-function SettingsForm({ fields, initial, disabled, save }: {
-  fields: Field[]; initial: Values; disabled: boolean; save: (values: Values) => Promise<void>
+function SettingsForm({ fields, saved, disabled, save }: {
+  fields: Field[]; saved: Values; disabled: boolean; save: (values: Values) => Promise<void>
 }) {
-  const [saved, setSaved] = useState(initial)
   const [drafts, setDrafts] = useState<Drafts>({})
   const [failure, setFailure] = useState('')
   const [busy, setBusy] = useState(false)
+  // Only edits that still differ from the latest read are drafts. Otherwise a
+  // later reconnect could turn an already clean field back into an unsaved edit.
+  const clean = Object.keys(drafts).filter(id => !drafts[id]?.badInput && drafts[id]?.value === String(saved[id] ?? ''))
+  if (clean.length) {
+    const remaining = { ...drafts }
+    for (const id of clean) delete remaining[id]
+    setDrafts(remaining)
+  }
   const { values, errors } = typedChanges(fields, saved, drafts)
   const discard = () => { setDrafts({}); setFailure('') }
   // One write at a time. An instant change never sends, clears or resets typed fields.
@@ -131,7 +148,6 @@ function SettingsForm({ fields, initial, disabled, save }: {
     setBusy(true)
     try {
       await save(patch)
-      setSaved(previous => ({ ...previous, ...patch }))
     } finally { setBusy(false) }
   }
   async function submit() {

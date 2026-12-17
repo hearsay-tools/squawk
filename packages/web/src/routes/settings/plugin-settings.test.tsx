@@ -26,7 +26,7 @@ const health = { version: 'test', repoRoot: null, repo: null, checks: [], defaul
 afterEach(() => { cleanup(); resetToasts(); vi.unstubAllGlobals() })
 
 function openSection(admin = false, values: unknown = { active: false, mode: 'a', count: 2 }) {
-  const state = { status: 200, grant: true, refreshes: 0, writes: [] as unknown[] }
+  const state = { values, delayedRead: undefined as Promise<Response> | undefined, refetch: () => client.invalidateQueries({ queryKey: ['plugin-settings'] }), status: 200, grant: true, refreshes: 0, writes: [] as unknown[] }
   const client = createQueryClient()
   const payload = () => ({ ...health, capabilities: { settingsAdmin: state.grant, remoteSettingsAdmin: state.grant },
     cockpitSettingsSections: [{ ...sample, requiresSettingsAdmin: admin }] })
@@ -35,7 +35,7 @@ function openSection(admin = false, values: unknown = { active: false, mode: 'a'
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input)
     if (path === '/api/v1/health') { state.refreshes++; return Response.json(payload()) }
-    if (path === sample.readRoute) return Response.json({ values })
+    if (path === sample.readRoute) return state.delayedRead ?? Response.json({ values: state.values })
     if (path === sample.writeRoute && init?.method === 'PATCH') {
       state.writes.push(JSON.parse(String(init.body)))
       return Response.json({ error: 'Refused' }, { status: state.status })
@@ -126,4 +126,37 @@ it('blocks incomplete optional numbers but saves an intentional clear even when 
   fireEvent.click(save)
   await screen.findByText('All changes saved')
   expect(state.writes).toEqual([{ values: { limit: null } }])
+})
+
+it('refreshes saved fields and Discard on reconnect without overwriting dirty drafts', async () => {
+  const state = openSection()
+  const count = await screen.findByLabelText<HTMLInputElement>('Count')
+  const limit = screen.getByLabelText<HTMLInputElement>('Limit')
+  fireEvent.input(count, { target: { value: '3' } })
+  fireEvent.input(limit, { target: { value: '4' } })
+  fireEvent.input(limit, { target: { value: '' } })
+  state.values = { active: true, count: 5, limit: 2 }
+  await state.refetch()
+  await waitFor(() => expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('true'))
+  expect(limit.value).toBe('2')
+  expect(count.value).toBe('3')
+  fireEvent.click(screen.getByText('Discard'))
+  expect(count.value).toBe('5')
+  expect(state.writes).toEqual([])
+})
+
+it('ignores a stale read that completes after a successful save', async () => {
+  const state = openSection()
+  const count = await screen.findByLabelText<HTMLInputElement>('Count')
+  let finish!: (response: Response) => void
+  state.delayedRead = new Promise(resolve => { finish = resolve })
+  const refetch = state.refetch()
+  fireEvent.input(count, { target: { value: '4' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await screen.findByText('All changes saved')
+  finish(Response.json({ values: { count: 2 } }))
+  await refetch
+  fireEvent.input(count, { target: { value: '3' } })
+  fireEvent.click(screen.getByText('Discard'))
+  expect(count.value).toBe('4')
 })
