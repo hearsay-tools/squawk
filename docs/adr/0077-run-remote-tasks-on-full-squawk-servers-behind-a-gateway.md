@@ -54,15 +54,25 @@ not change. Paths below are under `packages/cezar/` unless noted.
   `cache-control`, `content-type`, `if-match`, `if-modified-since`, `if-none-match`, `if-range`,
   `if-unmodified-since`, `last-event-id`, and `range`. It never forwards `Origin`, `Cookie`,
   `Authorization`, `Sec-Fetch-*`, or `X-Forwarded-*`, and rewrites `Host` to `127.0.0.1:<localPort>`.
-- **Response header denylist:** the gateway drops RFC 9110 hop-by-hop headers (plus
-  `proxy-connection` and Connection-nominated headers) and origin-affecting headers (`alt-svc`,
-  `clear-site-data`, `location`, `refresh`, `service-worker-allowed`, `set-cookie`,
-  `strict-transport-security`, `www-authenticate`, and `access-control-*`), keeping remote
-  security headers such as `content-security-policy` intact. It refuses 3xx redirects other than
-  `304 Not Modified` (`502 host-unexpected-redirect`), nested gateway paths
-  (`404 host-nested-gateway-unsupported`), and protocol upgrades (raw WebSocket upgrades are
-  closed by `src/server/upgrade-router.ts`; HTTP requests carrying `Upgrade` or
-  `Connection: upgrade` answer `400 host-upgrade-unsupported`).
+- **Response header denylist and document sandbox:** the gateway drops RFC 9110 hop-by-hop
+  headers (plus `proxy-connection` and Connection-nominated headers), origin-affecting headers
+  (`alt-svc`, `clear-site-data`, `location`, `refresh`, `service-worker-allowed`, `set-cookie`,
+  `strict-transport-security`, `www-authenticate`, and `access-control-*`), and remote policy or
+  reporting headers (`content-security-policy`, `content-security-policy-report-only`, `report-to`,
+  `reporting-endpoints`, and `x-content-type-options`). On every forwarded response — regardless of
+  `content-type` or status — the gateway unconditionally sets `content-security-policy:
+  default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; sandbox`
+  (`GATEWAY_RESPONSE_CSP`) and `x-content-type-options: nosniff` (`hearsay-tools/squawk#5497`).
+  Any remote HTML, XHTML, SVG, XML, or sniffable response opened at a gateway address (directly or
+  through a plugin `route` link) therefore loads in an opaque origin with no scripts, forms,
+  subresources, or access to the main origin, while `fetch()` JSON, SSE streams, file downloads,
+  inline images, and the HTML report reader (which fetches JSON and renders inside its
+  [ADR 0057](0057-run-report-scripts-in-a-nested-opaque-frame.md) frame) work unchanged. The
+  gateway also refuses 3xx redirects other than `304 Not Modified` (`502 host-unexpected-redirect`),
+  nested gateway paths (`404 host-nested-gateway-unsupported`), cockpit screen asset paths
+  (`/api/v1/cockpit/screens/`, `404`, `hearsay-tools/squawk#5446`), and protocol upgrades (raw
+  WebSocket upgrades are closed by `src/server/upgrade-router.ts`; HTTP requests carrying `Upgrade`
+  or `Connection: upgrade` answer `400 host-upgrade-unsupported`).
 - **Deadlines:** `10 s` for on-demand connect (`GATEWAY_CONNECT_TIMEOUT_MS`), `60 s` for upload
   write-idle stalls (`GATEWAY_UPLOAD_IDLE_TIMEOUT_MS`), `60 s` for response headers on
   `GET`/`HEAD` (`GATEWAY_READ_HEADERS_TIMEOUT_MS`), and `630 s` for response headers on other
