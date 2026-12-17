@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button'
 import { DisclosureButton } from '@/components/ui/disclosure'
 import { Input } from '@/components/ui/input'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { Navigate, useLocation, useNavigationType, useParams, useSearchParams } from 'react-router'
+import { useLocation, useNavigationType, useParams, useSearchParams } from 'react-router'
+import { Redirect } from '@/lib/project-router'
 
 import { groupArtifacts, type ArtifactGroup, type PublishedArtifact } from '@open-mercato/cezar-api-client/contract/artifacts'
 
@@ -159,7 +160,7 @@ function PublicationGate({ runId, artifactId, children }: { runId: string; artif
   const location = useLocation()
   const kind = usePublicationKind(runId, artifactId || null)
   if (kind === 'pending') return <p role="status" className="p-4">Loading file…</p>
-  if (kind === 'report' && artifactId) return <Navigate replace to={{ pathname: reportTabPath(location.pathname, artifactId), hash: location.hash }} />
+  if (kind === 'report' && artifactId) return <Redirect replace to={{ pathname: reportTabPath(location.pathname, artifactId), hash: location.hash }} />
   return children
 }
 

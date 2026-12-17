@@ -206,6 +206,27 @@
   "overrides": [
     {
       "files": [
+        "packages/web/src/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "react-router",
+                "importNames": [
+                  "Navigate"
+                ],
+                "message": "Use Redirect or Navigate from @/lib/project-router: they yield to a navigation already made (hearsay-tools/squawk#5503)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
         "**/mock-*.mjs"
       ],
       "rules": {

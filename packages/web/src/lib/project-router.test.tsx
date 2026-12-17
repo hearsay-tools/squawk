@@ -1,9 +1,10 @@
 import { cleanup, render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { useContext, useEffect } from 'react'
+import { MemoryRouter, Outlet, Route, Routes, UNSAFE_NavigationContext, useLocation } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { ProjectScopeProvider } from '@/api/project-scope-context'
-import { WorkspaceProjectContext, Link, pathnameProjectId, scopeTo, stripProjectPrefix } from './project-router'
+import { WorkspaceProjectContext, Link, Navigate, pathnameProjectId, scopeTo, stripProjectPrefix } from './project-router'
 
 afterEach(cleanup)
 
@@ -95,5 +96,44 @@ describe('Link', () => {
       </MemoryRouter>,
     )
     expect(screen.getByRole('link', { name: 'New task' }).getAttribute('href')).toBe('/p/demo/new')
+  })
+})
+
+/** The location the router committed, for assertions. */
+function Shown() {
+  return <output>{useLocation().pathname}</output>
+}
+
+/** A user navigation that reaches history after the index redirect commits but before its
+ *  passive effect runs: this earlier sibling's passive effect runs first. In the browser, React Router writes the click to
+ *  history at once and commits it later in a transition (hearsay-tools/squawk#5503). */
+function ClickNewTaskBeforeRedirect() {
+  const { navigator } = useContext(UNSAFE_NavigationContext)
+  useEffect(() => navigator.push('/p/demo/new'), [navigator])
+  return null
+}
+
+function projectIndex(early: boolean) {
+  return (
+    <MemoryRouter initialEntries={['/p/demo/']}>
+      <Routes>
+        <Route path="/p/:projectId" element={<>{early ? <ClickNewTaskBeforeRedirect /> : null}<Outlet /></>}>
+          <Route index element={<Navigate to="/needs-you" replace />} />
+          <Route path="*" element={<Shown />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>
+  )
+}
+
+describe('Navigate', () => {
+  it('redirects the project index to Needs you', async () => {
+    render(projectIndex(false))
+    expect((await screen.findByRole('status')).textContent).toBe('/p/demo/needs-you')
+  })
+
+  it('yields to a navigation that reached history before the redirect effect ran', async () => {
+    render(projectIndex(true))
+    expect((await screen.findByRole('status')).textContent).toBe('/p/demo/new')
   })
 })
