@@ -14,7 +14,7 @@ name: Release
 #   stage    → `<version>-rc.<n>` of that build under `next`
 #   candidate→ tests of the published candidate (release-candidate-tests.yml)
 #   release  → the gates again, then `<version>` of the same build under `latest`
-#   verify   → an install of the promoted version through the alias
+#   verify   → an install of the promoted version from the scoped package
 #   finalize → the bump PR, the tag and the GitHub Release
 #   blocker  → a `release-blocker` issue when the candidate or the promoted install fails
 # Tooling runs from the dispatch commit; the package is built from the candidate commit
@@ -74,7 +74,6 @@ jobs:
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
       package: ${{ steps.plan.outputs.package }}
-      alias: ${{ steps.plan.outputs.alias }}
       source_sha: ${{ steps.plan.outputs.source_sha }}
       dispatch_sha: ${{ steps.plan.outputs.dispatch_sha }}
       version: ${{ steps.plan.outputs.version }}
@@ -120,10 +119,10 @@ jobs:
           script: |
             const { execFileSync } = require('node:child_process');
             const { planRelease } = require('./.github/scripts/release-plan.cjs');
-            const { releasePackages, installAlias, publishedNames } = require('./.github/scripts/release-packages.cjs');
+            const { releasePackages, publishedNames } = require('./.github/scripts/release-packages.cjs');
             const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
             const plan = await planRelease({
-              github, context, git, packageName: releasePackages().publication.cezar.name, aliasName: installAlias(), names: publishedNames(),
+              github, context, git, packageName: releasePackages().publication.cezar.name, names: publishedNames(),
               inputs: { bump: process.env.BUMP, rollback: process.env.ROLLBACK, rollbackTo: process.env.ROLLBACK_TO, ignoreBlockers: process.env.IGNORE_BLOCKERS },
             });
             for (const [key, value] of Object.entries(plan)) core.setOutput(key, value);
@@ -283,7 +282,6 @@ jobs:
     uses: ./.github/workflows/release-candidate-tests.yml
     with:
       package: ${{ needs.plan.outputs.package }}
-      alias: ${{ needs.plan.outputs.alias }}
       version: ${{ needs.plan.outputs.candidate }}
       previous: ${{ needs.plan.outputs.upgrade_from }}
       ref: ${{ needs.plan.outputs.source_sha }}
@@ -306,7 +304,6 @@ jobs:
       published: ${{ steps.release.outputs.published }}
       version: ${{ steps.release.outputs.version }}
       published_names: ${{ steps.release.outputs.publishedNames }}
-      install_name: ${{ steps.release.outputs.installName }}
       run_command: ${{ steps.release.outputs.runCommand }}
       root_name: ${{ steps.release.outputs.rootName }}
     steps:
@@ -452,7 +449,7 @@ jobs:
   # The install runs the published package's own scripts, so it runs outside the
   # job that holds the OIDC token.
   verify:
-    name: Install ${{ needs.plan.outputs.version }} through the alias and boot
+    name: Install ${{ needs.plan.outputs.version }} from the scoped package and boot
     needs: [plan, release]
     if: ${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.published == 'true' }}
     runs-on: ubuntu-latest
@@ -473,14 +470,14 @@ jobs:
         with:
           node-version-file: .node-version
           token: ''
-      - name: Install through the alias and boot
+      - name: Install the scoped package and boot
         env:
-          PACKAGE: ${{ needs.release.outputs.install_name }}
+          PACKAGE: ${{ needs.release.outputs.root_name }}
           VERSION: ${{ needs.release.outputs.version }}
         run: node scripts/release-smoke.mjs --package "$PACKAGE" --version "$VERSION"
 
   # Finalization (the bump PR, the GitHub Release) runs only after every post-publication
-  # check passed: the dist-tag check in `release`, then the alias boot in `verify`. A
+  # check passed: the dist-tag check in `release`, then the scoped package boot in `verify`. A
   # failed check files a blocker; a rerun finishes the release. The summary always runs.
   finalize:
     name: Record ${{ needs.plan.outputs.version }}
@@ -643,7 +640,7 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           VERSION: ${{ needs.plan.outputs.version }}
-          STAGE: ${{ needs.candidate.result == 'failure' && format('tests of release candidate {0}', needs.plan.outputs.candidate) || needs.release.outputs.publish == 'failure' && format('publication of {0}, stopped partway', needs.plan.outputs.version) || needs.release.outputs.dist_tags == 'failure' && format('dist-tags of {0} after promotion', needs.plan.outputs.version) || format('install of {0} through the alias after promotion', needs.plan.outputs.version) }}
+          STAGE: ${{ needs.candidate.result == 'failure' && format('tests of release candidate {0}', needs.plan.outputs.candidate) || needs.release.outputs.publish == 'failure' && format('publication of {0}, stopped partway', needs.plan.outputs.version) || needs.release.outputs.dist_tags == 'failure' && format('dist-tags of {0} after promotion', needs.plan.outputs.version) || format('install of {0} from the scoped package after promotion', needs.plan.outputs.version) }}
           PARTIAL: ${{ needs.candidate.result != 'failure' && needs.release.outputs.publish == 'failure' }}
           NAMES: ${{ needs.plan.outputs.names }}
         with:

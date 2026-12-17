@@ -17,15 +17,15 @@ const tool = (id, name, input, output) => ({ id, name, input, output, isError: f
 const calls = call => [{ kind: 'toolStart', call }, { kind: 'toolEnd', call }];
 
 /**
- * Hold `mock:steer-tool` for `CEZ_MOCK_STEER_MS`, or with `CEZ_MOCK_STEER_LINES=<n>` until
+ * Hold `mock:steer-tool` for `HSQ_MOCK_STEER_MS`, or with `HSQ_MOCK_STEER_LINES=<n>` until
  * `readCount()` reaches `n`, so a loaded host cannot close the turn first (hearsay-tools/cezarion#1280).
  */
 export async function holdSteerLines(readCount) {
-  const lines = Number(process.env.CEZ_MOCK_STEER_LINES ?? 0);
-  if (!lines) { await sleep(Number(process.env.CEZ_MOCK_STEER_MS ?? 600)); return; }
+  const lines = Number(process.env.HSQ_MOCK_STEER_LINES ?? 0);
+  if (!lines) { await sleep(Number(process.env.HSQ_MOCK_STEER_MS ?? 600)); return; }
   const deadline = Date.now() + 15_000;
   while (readCount() < lines) {
-    if (Date.now() > deadline) throw new Error(`CEZ_MOCK_STEER_LINES: ${readCount()} of ${lines} steered lines arrived`);
+    if (Date.now() > deadline) throw new Error(`HSQ_MOCK_STEER_LINES: ${readCount()} of ${lines} steered lines arrived`);
     await sleep(10);
   }
 }
@@ -39,17 +39,17 @@ export async function afterParityPark(prompt) {
 
 /**
  * A steering window: the steer-tool hold, and the tail after a turn's last model call (steer-late,
- * hold). With CEZ_MOCK_STEER_GATE set, the window stays open until that file exists, so a test
+ * hold). With HSQ_MOCK_STEER_GATE set, the window stays open until that file exists, so a test
  * decides when the turn moves on instead of a timer (hearsay-tools/cezarion#2991). Unset, the
  * window keeps its native hold or its timer.
  */
 function steerWindow(ms, nativeHold) {
-  const gate = process.env.CEZ_MOCK_STEER_GATE;
+  const gate = process.env.HSQ_MOCK_STEER_GATE;
   if (!gate) return nativeHold ? nativeHold() : sleep(ms);
   return (async () => {
     const deadline = Date.now() + 15_000;
     while (!existsSync(gate)) {
-      if (Date.now() > deadline) throw new Error('CEZ_MOCK_STEER_GATE was not created');
+      if (Date.now() > deadline) throw new Error('HSQ_MOCK_STEER_GATE was not created');
       await sleep(10);
     }
   })();
@@ -261,7 +261,7 @@ function* steerTool(context) {
   let admitted = [];
   yield open();
   yield { kind: 'toolStart', call };
-  yield { kind: 'hold', ms: Number(process.env.CEZ_MOCK_STEER_MS ?? 600) };
+  yield { kind: 'hold', ms: Number(process.env.HSQ_MOCK_STEER_MS ?? 600) };
   yield { kind: 'toolEnd', call };
   yield { kind: 'readSteers', receive: texts => { admitted = texts ?? []; } };
   // Both versions are pinned: Claude/Codex/fixture echo steers; pi/OMP finish in plain text.

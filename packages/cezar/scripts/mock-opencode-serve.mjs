@@ -26,11 +26,11 @@ const { answerNudgeBody, silentNudge } = await import('./mock-nudge.mjs');
 // #872: the first N starts die before listening, the way opencode 1.18.33 did
 // when started within ~2 s of SIGTERM to the previous server on the same DB.
 // Starts are counted across processes in a file, so start N+1 listens normally.
-const wireRecorder = process.env.CEZ_MOCK_WIRE_FILE === undefined ? undefined : await import('./mock-wire-recorder.mjs'); wireRecorder?.installWireRecorder();
-const failStarts = Number(process.env.CEZ_MOCK_OPENCODE_SERVE_FAIL_STARTS ?? 0);
+const wireRecorder = process.env.HSQ_MOCK_WIRE_FILE === undefined ? undefined : await import('./mock-wire-recorder.mjs'); wireRecorder?.installWireRecorder();
+const failStarts = Number(process.env.HSQ_MOCK_OPENCODE_SERVE_FAIL_STARTS ?? 0);
 if (failStarts > 0) {
-  const counter = process.env.CEZ_MOCK_OPENCODE_SERVE_FAIL_FILE
-    || (process.env.CEZ_MOCK_ARGS_FILE ? `${process.env.CEZ_MOCK_ARGS_FILE}.opencode-serve-starts`
+  const counter = process.env.HSQ_MOCK_OPENCODE_SERVE_FAIL_FILE
+    || (process.env.HSQ_MOCK_ARGS_FILE ? `${process.env.HSQ_MOCK_ARGS_FILE}.opencode-serve-starts`
       : join(tmpdir(), `cez-mock-opencode-serve-starts-${createHash('sha256').update(process.cwd()).digest('hex')}`));
   const start = (sessionStoreExists(counter) ? Number(readFileSync(counter, 'utf8')) || 0 : 0) + 1;
   sessionStoreWrite(counter, String(start));
@@ -41,8 +41,8 @@ if (failStarts > 0) {
   }
 }
 
-if (process.env.CEZ_MOCK_ARGS_FILE && process.env.OPENCODE_CONFIG_CONTENT) appendFileSync(process.env.CEZ_MOCK_ARGS_FILE, JSON.stringify({ type: 'runtime-config', config: JSON.parse(process.env.OPENCODE_CONFIG_CONTENT) }) + '\n');
-if (process.env.CEZ_MOCK_CI_PR) { const { probeCiTool } = await import('./mock-ci-tool.mjs'); await probeCiTool('opencode', JSON.parse(process.env.OPENCODE_CONFIG_CONTENT ?? '{}')); }
+if (process.env.HSQ_MOCK_ARGS_FILE && process.env.OPENCODE_CONFIG_CONTENT) appendFileSync(process.env.HSQ_MOCK_ARGS_FILE, JSON.stringify({ type: 'runtime-config', config: JSON.parse(process.env.OPENCODE_CONFIG_CONTENT) }) + '\n');
+if (process.env.HSQ_MOCK_CI_PR) { const { probeCiTool } = await import('./mock-ci-tool.mjs'); await probeCiTool('opencode', JSON.parse(process.env.OPENCODE_CONFIG_CONTENT ?? '{}')); }
 
 const args = process.argv.slice(2);
 const arg = (flag, fallback) => {
@@ -58,10 +58,10 @@ const MESSAGE_ID = 'msg_mock_1';
 // for a skill whose frontmatter holds `foo: "unterminated`.
 const FRONTMATTER_ERROR = '/home/agent/.agents/skills/bad4/SKILL.md: Failed to parse YAML frontmatter: unexpected end of the stream within a double quoted scalar at line 6, column 1:\n    \n    ^';
 function sessionStorePath() {
-  if (process.env.CEZ_MOCK_OPENCODE_SESSIONS_FILE) return process.env.CEZ_MOCK_OPENCODE_SESSIONS_FILE;
+  if (process.env.HSQ_MOCK_OPENCODE_SESSIONS_FILE) return process.env.HSQ_MOCK_OPENCODE_SESSIONS_FILE;
   // Keyed on the args file, not its directory: spec-support probes and D1 share a
   // cwd and would otherwise increment ses_mock_N across unrelated launches.
-  if (process.env.CEZ_MOCK_ARGS_FILE) return `${process.env.CEZ_MOCK_ARGS_FILE}.opencode-sessions.json`;
+  if (process.env.HSQ_MOCK_ARGS_FILE) return `${process.env.HSQ_MOCK_ARGS_FILE}.opencode-sessions.json`;
   // Dry-run Continue (no args file) must resume in the same worktree: persist by cwd.
   const key = createHash('sha256').update(process.cwd()).digest('hex');
   return join(tmpdir(), `cez-mock-opencode-sessions-${key}.json`);
@@ -142,9 +142,9 @@ let heldBeats;
 let turnLate = false;
 let steers = [];
 let steerSerial = 0;
-// CEZ_MOCK_OPENCODE_FOLLOW_ON_MS: the server reads steers in a follow-on run that starts that long
+// HSQ_MOCK_OPENCODE_FOLLOW_ON_MS: the server reads steers in a follow-on run that starts that long
 // after the idle, and a prompt posted in between waits behind that run.
-const followOnMs = Number(process.env.CEZ_MOCK_OPENCODE_FOLLOW_ON_MS ?? 0);
+const followOnMs = Number(process.env.HSQ_MOCK_OPENCODE_FOLLOW_ON_MS ?? 0);
 let followOn = null;
 const runFollowOn = (held) => {
   followOn = sleep(followOnMs).then(() => {
@@ -292,9 +292,9 @@ function handleRequest(req, res) { wireRecorder?.recordHttpResponse(req, res);
     };
     if (!classifyPending) { answer(); return; }
     // P7: hold the config read, settle the ask natively while Squawk classifies it, then send a
-    // marker ask. Files beside CEZ_MOCK_RELEASE_FILE hand each step to the test and back.
+    // marker ask. Files beside HSQ_MOCK_RELEASE_FILE hand each step to the test and back.
     classifyPending = false;
-    const release = process.env.CEZ_MOCK_RELEASE_FILE;
+    const release = process.env.HSQ_MOCK_RELEASE_FILE;
     void (async () => {
       parityGateFs.writeFileSync(`${release}.config-read`, '');
       await waitForMockFile(`${release}.settle`);
@@ -334,7 +334,7 @@ async function handleRequestBody(req, res, url, body) {
   res.end('{}');
 }
 function prepareRequestBody(req, url, body) {
-  if (process.env.CEZ_MOCK_ARGS_FILE) appendFileSync(process.env.CEZ_MOCK_ARGS_FILE, `${JSON.stringify({ method: req.method, url, body: body ? JSON.parse(body) : undefined })}\n`);
+  if (process.env.HSQ_MOCK_ARGS_FILE) appendFileSync(process.env.HSQ_MOCK_ARGS_FILE, `${JSON.stringify({ method: req.method, url, body: body ? JSON.parse(body) : undefined })}\n`);
   // The delivery control also reads the prompt Squawk sent, before a nudge's scripted answer replaces it.
   if (req.method === 'POST' && /\/(prompt_async|message)$/.test(url)) body = withoutSessionContextBody(body);
   const received = body;
@@ -665,7 +665,7 @@ function deliveryPromptText(body, received) {
 async function acknowledgeSteer(body, res, deliveryText) {
   const text = JSON.parse(body).parts.map(part => part.text ?? '').join('\n');
   const userId = `msg_steer_user_${++steerSerial}`;
-  const ackDelay = Number(process.env.CEZ_MOCK_OPENCODE_STEER_ACK_MS ?? 0);
+  const ackDelay = Number(process.env.HSQ_MOCK_OPENCODE_STEER_ACK_MS ?? 0);
   const ack = () => { res.writeHead(204); res.end(); };
   const acknowledge = () => { if (ackDelay > 0) setTimeout(ack, ackDelay); else ack(); };
   // Hold busy-input ACKs too; native consumption still streams (hearsay-tools/cezarion#2127).

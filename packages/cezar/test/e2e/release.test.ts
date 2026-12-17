@@ -16,7 +16,7 @@ const script = join(repoRoot, 'scripts', 'release.mjs');
 // The orchestrator imports packages/cezar/src/release/stable.ts from source; Node strips
 // the types, so the release runs without a build.
 
-/** A miniature of the real workspace: the three publishable manifests, in their real
+/** A miniature of the real workspace: two publishable manifests, in their real
  *  directories, with the same intra-release dependency edges the pipeline has to re-pin. */
 async function makeFixture(version = '0.1.5'): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'cezar-release-'));
@@ -47,6 +47,7 @@ async function makeFixture(version = '0.1.5'): Promise<string> {
     `${JSON.stringify(
       {
         name: '@scope/fake-root',
+        bin: { hsq: 'index.js' },
         version,
         files: ['index.js'],
         devDependencies: { '@scope/fake-client': `^${version}` },
@@ -73,7 +74,6 @@ async function makeFixture(version = '0.1.5'): Promise<string> {
     )}\n`,
   );
 
-  // The compatibility packages copy the built cockpit from the service.
   await mkdir(join(root, 'packages', 'cezar', 'web', 'dist'), { recursive: true });
   await writeFile(join(root, 'packages', 'cezar', 'web', 'dist', 'index.html'), 'cockpit\n');
   await execFile('git', ['init', '-b', 'main'], { cwd: root });
@@ -92,7 +92,7 @@ const readPkg = async (root: string, ...segments: string[]) =>
 function runScript(fixtureRoot: string, args: string[], extraEnv: Record<string, string> = {}) {
   const env: Record<string, string | undefined> = {
     ...process.env,
-    CEZ_RELEASE_ROOT: fixtureRoot,
+    HSQ_RELEASE_ROOT: fixtureRoot,
     GITHUB_OUTPUT: join(fixtureRoot, 'github-output.txt'),
     NODE_AUTH_TOKEN: '',
     GITHUB_ACTIONS: '',
@@ -123,19 +123,10 @@ test('a patch bump stamps every manifest, keeps the caret ranges, and emits the 
     await writeFile(join(root, 'github-output.txt'), '');
     const { stdout } = await runScript(root, ['patch', '--dry-run']);
     assert.match(stdout, /dist-tag latest/);
-    // Dependency order: the client is published before the service that depends on it, and the
-    // compatibility packages last of all. A dependent published first would advertise a version
-    // that is not on the registry yet.
     assert.ok(
       stdout.indexOf('(@scope/fake-client)') < stdout.indexOf('(@hearsay-tools/squawk)'),
       'the api-client must be published before the service',
     );
-    assert.ok(
-      stdout.indexOf('(@hearsay-tools/squawk)') < stdout.indexOf('(@wjarka/cezarion)')
-        && stdout.indexOf('(@wjarka/cezarion)') < stdout.indexOf('(cezarion)'),
-      'the compatibility packages must be published last',
-    );
-
     const clientPkg = await readPkg(root, 'packages', 'api-client');
     const squawkPkg = await readPkg(root, 'packages', 'cezar');
     const webPkg = await readPkg(root, 'packages', 'web');
@@ -184,12 +175,10 @@ test('a private package is stamped but never published', { timeout: 120_000 }, a
       'a private package must not be published',
     );
     assert.match(stdout, /@scope\/fake-web is private — stamped to 0\.1\.6, not published/);
-    // The other two still publish.
     assert.match(stdout, /\(@hearsay-tools\/squawk\)/);
-    assert.match(stdout, /\(cezarion\)/);
 
     const output = await readFile(join(root, 'github-output.txt'), 'utf8');
-    assert.match(output, /^publishedNames=@hearsay-tools\/squawk,@wjarka\/cezarion,cezarion$/m);
+    assert.match(output, /^publishedNames=@hearsay-tools\/squawk$/m);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -224,7 +213,7 @@ test('a release candidate publishes under its own dist-tag with exact pins', { t
     const output = await readFile(join(root, 'github-output.txt'), 'utf8');
     assert.match(output, /^version=0\.1\.6-rc\.2$/m);
     assert.match(output, /^distTag=next$/m);
-    assert.match(output, /^installName=cezarion$/m);
+    assert.match(output, /^rootName=@hearsay-tools\/squawk$/m);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -318,7 +307,7 @@ test('a token publish from Actions still passes --provenance', { timeout: 120_00
   }
 });
 
-test('a mid-set collision skips the already-published name and publishes the rest', { timeout: 120_000 }, async () => {
+test('a collision skips an already published package from the same commit', { timeout: 120_000 }, async () => {
   const root = await makeFixture('0.1.5');
   try {
     await writeFile(join(root, 'github-output.txt'), '');
@@ -352,10 +341,9 @@ if (args[0] === 'publish' && JSON.parse(readFileSync('package.json', 'utf8')).na
     });
     assert.match(stdout, /@hearsay-tools\/squawk@0\.1\.6 already on the registry — skipping/);
     assert.match(stdout, /npm publish[^\n]*\(@scope\/fake-client\)/);
-    assert.match(stdout, /npm publish[^\n]*\(cezarion\)/);
     const output = await readFile(join(root, 'github-output.txt'), 'utf8');
     assert.match(output, /^published=true$/m);
-    assert.match(output, /^publishedNames=@scope\/fake-client,@hearsay-tools\/squawk,@wjarka\/cezarion,cezarion$/m);
+    assert.match(output, /^publishedNames=@scope\/fake-client,@hearsay-tools\/squawk$/m);
     const npmArgs = await readFile(log, 'utf8');
     assert.match(npmArgs, /view @hearsay-tools\/squawk@0\.1\.6 version/);
   } finally {
@@ -375,9 +363,9 @@ test('a publish failure that is not already on the registry still aborts', { tim
 const args = process.argv.slice(2);
 appendFileSync(process.env.NPM_STUB_LOG, \`\${process.cwd()} \${args.join(' ')}\\n\`);
 if (args[0] === 'view') process.exit(1);
-if (args[0] === 'publish' && JSON.parse(readFileSync('package.json', 'utf8')).name === 'cezarion') {
+if (args[0] === 'publish' && JSON.parse(readFileSync('package.json', 'utf8')).name === '@hearsay-tools/squawk') {
   process.stderr.write('npm error code E404\\n');
-  process.stderr.write('404 Not Found - PUT https://registry.npmjs.org/cezarion - Not found\\n');
+  process.stderr.write('404 Not Found - PUT https://registry.npmjs.org/@hearsay-tools/squawk - Not found\\n');
   process.exit(1);
 }
 `,
@@ -489,7 +477,6 @@ if (process.argv[2] === 'view') console.log(process.argv.includes('gitHead') ? $
   });
 }
 
-// These alias cases require the built release modules, so they belong in the package gate.
 test('preferred release root overrides the legacy root', async () => {
   const root = await makeFixture('0.9.9');
   try {

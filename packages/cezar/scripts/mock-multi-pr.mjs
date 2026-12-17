@@ -3,8 +3,8 @@
 import { DONE } from './mock-ci-tool.mjs';
 export async function multiPrText(prompt, lifecycle) {
   const refs = prompt.includes('mock:multi-pr-refs-continue')
-    ? 'CEZ:PR=813\nCEZ:PR=817'
-    : 'CEZ:PR=812\nCEZ:PR=813\nCEZ:PR=814\nCEZ:PR=815\nCEZ:PR=812\nCEZ:PR=816';
+    ? 'HSQ:PR=813\nHSQ:PR=817'
+    : 'HSQ:PR=812\nHSQ:PR=813\nHSQ:PR=814\nHSQ:PR=815\nHSQ:PR=812\nHSQ:PR=816';
   return refs + await lifecycle(DONE);
 }
-export const unrelatedPr = 'CEZ:PR=999\nCreated a PR: https://github.com/other/repo/pull/999';
+export const unrelatedPr = 'HSQ:PR=999\nCreated a PR: https://github.com/other/repo/pull/999';

@@ -37,7 +37,7 @@ import { noRunners } from '../src/core/runners-under-test.testkit.ts';
 
 prepareBenchmarkRuntime();
 
-process.env.HSQ_PROJECT_WARMUP = process.env.CEZ_PROJECT_WARMUP = '0';
+process.env.HSQ_PROJECT_WARMUP = '0';
 const ownHome = prepareBenchmarkEnv();
 
 const { values } = parseArgs({ options: {
@@ -98,7 +98,7 @@ const rows: string[] = [];
 for (const size of sizes) {
   const root = mkdtempSync(join(tmpdir(), 'cez-bench-reconcile-'));
   try {
-    const dataDir = join(root, '.ai/cezar');
+    const dataDir = join(root, '.ai/squawk');
     const rootId = seed(dataDir, root, size);
     const store = RunStore.open(dataDir, { keepLive: true });
     if (values.baseline) store.queries.withReadCache = <T>(fn: () => T): T => fn();

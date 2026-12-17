@@ -32,7 +32,7 @@ import { randomUUID } from 'node:crypto';
 prepareBenchmarkRuntime();
 const { ClaudeCliRunner } = await import('../src/runners/claude/claude-cli-runner.ts');
 const ownHome = prepareBenchmarkEnv();
-process.env.CEZ_DRY_RUN = '1'; process.env.CEZ_AUTONAME = '0'; process.env.CEZ_MOCK_NUDGE_REPLY = 'plain'; process.env.CEZ_MOCK_NOTES = '0';
+process.env.HSQ_DRY_RUN = '1'; process.env.HSQ_AUTONAME = '0'; process.env.HSQ_MOCK_NUDGE_REPLY = 'plain'; process.env.HSQ_MOCK_NOTES = '0';
 
 const { values } = parseArgs({ options: { workers: { type: 'string', default: '10' }, out: { type: 'string' }, label: { type: 'string', default: '' } } });
 const workers = Number(values.workers);

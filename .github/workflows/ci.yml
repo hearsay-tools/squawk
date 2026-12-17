@@ -1113,7 +1113,7 @@ jobs:
       # and publishes nothing, so packing THERE just errors ("must have name and version").
       # Named explicitly rather than with `--workspaces`, which would also pack the packages
       # marked private (the cockpit SPA and, for now, the api-client) and vouch for tarballs
-      # nobody publishes. The active alias is not a workspace, so it packs from its own directory.
+      # nobody publishes.
       - name: Verify release packages
         run: |
           node .github/scripts/release-packages.cjs pack-check
@@ -2317,8 +2317,7 @@ jobs:
     permissions:
       contents: read
       id-token: write # npm provenance attestation
-    # Never cancel mid-publish: an interrupted run could leave the scoped
-    # package on the registry without its alias.
+    # Never cancel a publication in progress.
     concurrency:
       group: npm-snapshot-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: false

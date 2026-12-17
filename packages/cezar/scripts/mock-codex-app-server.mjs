@@ -24,7 +24,7 @@ const { answerNudge } = await import('./mock-nudge.mjs');
 
 
 // No import or await on the ordinary mock path.
-const wireRecorder = process.env.CEZ_MOCK_WIRE_FILE === undefined ? undefined
+const wireRecorder = process.env.HSQ_MOCK_WIRE_FILE === undefined ? undefined
   : await import('./mock-wire-recorder.mjs');
 wireRecorder?.installWireRecorder();
 const write = (obj) => process.stdout.write(`${JSON.stringify(obj)}\n`);
@@ -38,9 +38,9 @@ let pendingSteers = [];
 let steerEchoSerial = 0;
 const emit = (obj) => {
   const ending = (obj.method === 'turn/completed' || obj.method === 'turn/failed') && (!obj.params?.threadId || obj.params.threadId === 'th_mock_1');
-  // #486 review: CEZ_MOCK_CODEX_NO_STEER_ECHO=1 admits the steer (RPC result) but never
+  // #486 review: HSQ_MOCK_CODEX_NO_STEER_ECHO=1 admits the steer (RPC result) but never
   // echoes its userMessage, so an accepted-but-unread follow-up can complete the turn.
-  if (ending && obj.method === 'turn/completed' && obj.params?.turn?.status !== 'failed' && pendingSteers.length && process.env.CEZ_MOCK_CODEX_NO_STEER_ECHO !== '1') {
+  if (ending && obj.method === 'turn/completed' && obj.params?.turn?.status !== 'failed' && pendingSteers.length && process.env.HSQ_MOCK_CODEX_NO_STEER_ECHO !== '1') {
     const turnId = activeTurnId ?? 'turn_mock_1';
     for (const entry of pendingSteers.splice(0)) {
       const item = { type: 'userMessage', id: `item_user_generic_${++steerEchoSerial}`, clientId: entry.clientId, content: [{ type: 'text', text: entry.text }] };
@@ -51,7 +51,7 @@ const emit = (obj) => {
   }
   if (ending) { activeTurnId = null; pendingSteers = []; heldTurn = false; }
   write(obj);
-  // #505 review: CEZ_MOCK_CODEX_LATE_START_ACK=1 answers turn/start after the turn completed.
+  // #505 review: HSQ_MOCK_CODEX_LATE_START_ACK=1 answers turn/start after the turn completed.
   if (ending && lateStartAck !== undefined) { const id = lateStartAck; lateStartAck = undefined; write({ id, result: { turn: { id: 'turn_mock_1' } } }); }
 };
 let lateStartAck;
@@ -308,7 +308,7 @@ async function handleLine(line) {
   } catch {
     return;
   }
-  if (process.env.CEZ_MOCK_ARGS_FILE) appendFileSync(process.env.CEZ_MOCK_ARGS_FILE, `${JSON.stringify(msg)}\n`);
+  if (process.env.HSQ_MOCK_ARGS_FILE) appendFileSync(process.env.HSQ_MOCK_ARGS_FILE, `${JSON.stringify(msg)}\n`);
   if (Array.isArray(msg.params?.input)) msg.params.input = withoutSessionContextParts(msg.params.input);
   if (clientReplies.has(msg.id) && (msg.result || msg.error)) return resolveClientRequest(msg);
   if ((msg.id === 'approval-1' || msg.id === 'approval-unsupported-1' || msg.id === 'mcp-approval-1') && pendingApprovalTurn && (msg.result || msg.error)) return replyToApproval(msg);
@@ -357,7 +357,7 @@ function completeAskedTurn(answer, freeText) {
 
 function handleSteer(msg) {
   // #505 ambiguity: the transport dies with the steer unanswered.
-  if (process.env.CEZ_MOCK_CODEX_EXIT_ON_STEER === '1') process.exit(1);
+  if (process.env.HSQ_MOCK_CODEX_EXIT_ON_STEER === '1') process.exit(1);
   const turn = steerTurn;
   // A held `mock:ack-only` turn runs the steered input as its own (hearsay-tools/cezarion#1301).
   if (isHeldSteer(msg)) {
@@ -426,7 +426,7 @@ function replyWithRequirements(msg) {
 }
 
 async function handleThread(msg) {
-  if (process.env.CEZ_MOCK_CI_PR) { const { probeCiTool } = await import('./mock-ci-tool.mjs'); await probeCiTool('codex', msg.params); }
+  if (process.env.HSQ_MOCK_CI_PR) { const { probeCiTool } = await import('./mock-ci-tool.mjs'); await probeCiTool('codex', msg.params); }
   ciWire = msg.params;
   const expectedSandbox = expectedThreadSandbox(msg);
   rejectedPermissionOverride = managedRequirements !== null && msg.params?.sandbox !== undefined;
@@ -516,7 +516,7 @@ async function replyWithSteering(turnText, msg, steerScenario) {
   const agent = (text) => emit({ method: 'item/completed', params: { threadId: 'th_mock_1', turnId, item: { type: 'agentMessage', id: `item_steer_${++steerSerial}`, text } } });
   const exec = { type: 'commandExecution', id: 'exec_steer', command: 'wait', status: 'inProgress' };
   emit({ method: 'item/started', params: { threadId: 'th_mock_1', turnId, item: exec } });
-  await sleep(Number(process.env.CEZ_MOCK_STEER_MS ?? 600));
+  await sleep(Number(process.env.HSQ_MOCK_STEER_MS ?? 600));
   if (!steerTurn) return; // a race already ended it
   emit({ method: 'item/completed', params: { threadId: 'th_mock_1', turnId, item: { ...exec, status: 'completed' } } });
   const steered = steerTurn.steered;
@@ -773,7 +773,7 @@ function nudgedTurnText(msg) {
 }
 
 function acknowledgeTurnStart(msg, openingCrashText) {
-  if (msg.mockHeldSteer) { /* the steer was acknowledged */ } else if (process.env.CEZ_MOCK_CODEX_LATE_START_ACK === '1' && startSerial++ > 0) lateStartAck = msg.id; else {
+  if (msg.mockHeldSteer) { /* the steer was acknowledged */ } else if (process.env.HSQ_MOCK_CODEX_LATE_START_ACK === '1' && startSerial++ > 0) lateStartAck = msg.id; else {
   const ack = () => emit({ id: msg.id, result: { turn: { id: 'turn_mock_1' } } });
   if (delivery) delivery.ack(openingCrashText, ack); else ack();
   }
@@ -789,7 +789,7 @@ function emitOpeningInput(msg, turnText) {
     opening.content = [...msg.params.input];
     opening.type = frame.params.item.type;
   }
-  if (process.env.CEZ_MOCK_CODEX_NO_USER_ITEM !== '1') {
+  if (process.env.HSQ_MOCK_CODEX_NO_USER_ITEM !== '1') {
     emit({ method: 'item/started', params: { threadId: 'th_mock_1', turnId: 'turn_mock_1', item: opening } });
     emit({ method: 'item/completed', params: { threadId: 'th_mock_1', turnId: 'turn_mock_1', item: opening } });
   }

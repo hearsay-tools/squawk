@@ -210,7 +210,6 @@ test('publisher supplies npm only a freshly repacked archive, never the untruste
 
 test('the preview comment runs the scoped package: npm has no `hsq` alias', () => {
   const version = '1.2.3-pr7.9';
-  assert.deepEqual(previewCommand([{ key: 'cezar', pkg: { name: '@hearsay-tools/squawk', version } },
-    { key: 'legacyAlias', pkg: { name: 'cezarion', version } }], 7),
+  assert.deepEqual(previewCommand([{ key: 'cezar', pkg: { name: '@hearsay-tools/squawk', version } }], 7),
   { version, run: `npx -p @hearsay-tools/squawk@${version} hsq`, tag: '@hearsay-tools/squawk@pr-7' });
 });

@@ -10,15 +10,15 @@ import { rawMessage, stripCommandMessage } from './mock-session-context.mjs';
 const { failureControl, delivery } = await loadControls({ delivery: ['reject', 'hold-ack', 'hold-response'] });
 const { answerNudge } = await import('./mock-nudge.mjs');
 
-if (process.env.CEZ_MOCK_ARGS_FILE) appendFileSync(process.env.CEZ_MOCK_ARGS_FILE, `${JSON.stringify(process.argv.slice(2))}\n`);
+if (process.env.HSQ_MOCK_ARGS_FILE) appendFileSync(process.env.HSQ_MOCK_ARGS_FILE, `${JSON.stringify(process.argv.slice(2))}\n`);
 
 // Pi handles SIGTERM and reports 128 + signal, rather than a null exit code.
 process.on('SIGTERM', () => process.exit(143));
 
-if (process.env.CEZ_MOCK_CI_PR) { const { probeCiTool } = await import('./mock-ci-tool.mjs'); await probeCiTool('pi', process.argv.slice(2)); }
+if (process.env.HSQ_MOCK_CI_PR) { const { probeCiTool } = await import('./mock-ci-tool.mjs'); await probeCiTool('pi', process.argv.slice(2)); }
 const sessionId = '00000000-0000-4000-8000-0000000000pi';
 // No import or await on the ordinary mock path.
-const wireRecorder = process.env.CEZ_MOCK_WIRE_FILE === undefined ? undefined
+const wireRecorder = process.env.HSQ_MOCK_WIRE_FILE === undefined ? undefined
   : await import('./mock-wire-recorder.mjs');
 wireRecorder?.installWireRecorder();
 const write = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
@@ -48,7 +48,7 @@ const sendNow = (value) => {
   if (value?.type === 'turn_start' && !activeTurn) {
     activeTurn = { steers: [], late: false };
     write(value);
-    if (currentPrompt !== undefined && process.env.CEZ_MOCK_PI_NO_USER_START !== '1') {
+    if (currentPrompt !== undefined && process.env.HSQ_MOCK_PI_NO_USER_START !== '1') {
       const message = skillUserMessage('pi', currentPrompt);
       currentPrompt = undefined;
       write({ type: 'message_start', message });
@@ -112,7 +112,7 @@ const send = !delivery ? sendNow : (value) => {
  * queue pending until its frames are flushed: the next prompt's turn never starts inside it. */
 async function handleControlled(command) {
   if (delivery.rejects(command.message)) {
-    if (process.env.CEZ_MOCK_STDIN_FILE) appendFileSync(process.env.CEZ_MOCK_STDIN_FILE, `${JSON.stringify({ userText: rawMessage(command), imageCount: (command.images ?? []).length })}\n`);
+    if (process.env.HSQ_MOCK_STDIN_FILE) appendFileSync(process.env.HSQ_MOCK_STDIN_FILE, `${JSON.stringify({ userText: rawMessage(command), imageCount: (command.images ?? []).length })}\n`);
     write({ id: command.id, type: 'response', command: 'prompt', success: false, error: { message: 'owned turn rejected' } });
     return;
   }
@@ -166,7 +166,7 @@ rl.on('line', (line) => {
   if (command.type === 'prompt' && command.streamingBehavior === 'steer' && deferredStart(command.message) && command.message.includes(':late-ack')) {
     const admit = () => {
       if (!activeTurn) { setTimeout(admit, 5); return; }
-      if (process.env.CEZ_MOCK_STDIN_FILE) appendFileSync(process.env.CEZ_MOCK_STDIN_FILE, `${JSON.stringify({ userText: rawMessage(command), imageCount: 0, streamingBehavior: 'steer' })}\n`);
+      if (process.env.HSQ_MOCK_STDIN_FILE) appendFileSync(process.env.HSQ_MOCK_STDIN_FILE, `${JSON.stringify({ userText: rawMessage(command), imageCount: 0, streamingBehavior: 'steer' })}\n`);
       activeTurn.steers.push(command.message);
       activeTurn.late = true;
       write({ id: command.id, type: 'response', command: 'prompt', success: true });
@@ -178,7 +178,7 @@ rl.on('line', (line) => {
   // pi acknowledges it as its next prompt once that turn settles, with no turn open.
   if (command.type === 'prompt' && command.streamingBehavior === 'steer' && activeTurn &&
     !deferredStart(command.message)) {
-    if (process.env.CEZ_MOCK_STDIN_FILE) appendFileSync(process.env.CEZ_MOCK_STDIN_FILE, `${JSON.stringify({ userText: rawMessage(command), imageCount: 0, streamingBehavior: 'steer' })}\n`);
+    if (process.env.HSQ_MOCK_STDIN_FILE) appendFileSync(process.env.HSQ_MOCK_STDIN_FILE, `${JSON.stringify({ userText: rawMessage(command), imageCount: 0, streamingBehavior: 'steer' })}\n`);
     activeTurn.steers.push(command.message);
     write({ id: command.id, type: 'response', command: 'prompt', success: true });
     return;
@@ -351,19 +351,19 @@ function sendBackendResume(command) {
 
 function respondSteeringMode(command) {
   if (command.mode === 'all' || command.mode === 'one-at-a-time') steeringMode = command.mode;
-  if (process.env.CEZ_MOCK_STDIN_FILE) {
-    try { appendFileSync(process.env.CEZ_MOCK_STDIN_FILE, `${JSON.stringify({ type: 'set_steering_mode', mode: command.mode })}\n`); } catch { /* best effort */ }
+  if (process.env.HSQ_MOCK_STDIN_FILE) {
+    try { appendFileSync(process.env.HSQ_MOCK_STDIN_FILE, `${JSON.stringify({ type: 'set_steering_mode', mode: command.mode })}\n`); } catch { /* best effort */ }
   }
   send({ ...(command.id ? { id: command.id } : {}), type: 'response', command: 'set_steering_mode', success: true });
 }
 
 function recordPrompt(command) {
-  // Testability hook, mirroring mock-claude: CEZ_MOCK_STDIN_FILE=<path> appends
+  // Testability hook, mirroring mock-claude: HSQ_MOCK_STDIN_FILE=<path> appends
   // each inbound prompt's text and image count, so tests can assert what the
   // runner actually wrote onto the RPC (harness parity's AgentRunSpec probes).
-  if (process.env.CEZ_MOCK_STDIN_FILE) {
+  if (process.env.HSQ_MOCK_STDIN_FILE) {
     try {
-      appendFileSync(process.env.CEZ_MOCK_STDIN_FILE, `${JSON.stringify({ userText: rawMessage(command), imageCount: (command.images ?? []).length })}\n`);
+      appendFileSync(process.env.HSQ_MOCK_STDIN_FILE, `${JSON.stringify({ userText: rawMessage(command), imageCount: (command.images ?? []).length })}\n`);
     } catch {
       // best effort — never break the mock over the hook
     }
@@ -408,7 +408,7 @@ function scenarioEncoder(command, scenario) {
 async function handlePromptCommand(command) {
   const early = scenarioFor(command.message, scenarioContext);
   if (early?.early) {
-    if (early.name === 'autonomous' && process.env.CEZ_MOCK_STDIN_FILE) appendFileSync(process.env.CEZ_MOCK_STDIN_FILE, `${JSON.stringify({ userText: rawMessage(command), imageCount: 0 })}\n`);
+    if (early.name === 'autonomous' && process.env.HSQ_MOCK_STDIN_FILE) appendFileSync(process.env.HSQ_MOCK_STDIN_FILE, `${JSON.stringify({ userText: rawMessage(command), imageCount: 0 })}\n`);
     if (await play(early, scenarioEncoder(command, early)) !== 'continue') return;
   }
   recordPrompt(command);

@@ -50,7 +50,7 @@ type RunRecord = import('../src/runs/store.ts').RunRecord;
 interface Frame { event: string; data: string; bytes: number }
 
 const BENCH_ENV = ['DRY_RUN', 'AUTONAME', 'PROJECT_WARMUP', 'REMOTE', 'HOME']
-  .flatMap(suffix => [`CEZ_${suffix}`, `HSQ_${suffix}`]);
+  .map(suffix => `HSQ_${suffix}`);
 
 /** One run of the workload with these CLI arguments; returns the result the CLI prints. */
 export async function runWorkspaceEventsBenchmark(argv: string[]): Promise<unknown> {
@@ -69,18 +69,16 @@ export async function runWorkspaceEventsBenchmark(argv: string[]): Promise<unkno
 }
 
 async function benchmark(argv: string[], cleanups: Array<() => unknown>): Promise<unknown> {
-  // Pin both names so operator aliases cannot change this isolated workload.
-  process.env.HSQ_DRY_RUN = process.env.CEZ_DRY_RUN = '1';
-  process.env.HSQ_AUTONAME = process.env.CEZ_AUTONAME = '0';
-  process.env.HSQ_PROJECT_WARMUP = process.env.CEZ_PROJECT_WARMUP = '0';
-  delete process.env.CEZ_REMOTE;
+  process.env.HSQ_DRY_RUN = '1';
+  process.env.HSQ_AUTONAME = '0';
+  process.env.HSQ_PROJECT_WARMUP = '0';
   delete process.env.HSQ_REMOTE;
   const home = mkdtempSync(join(tmpdir(), 'cez-bench-wsev-home-'));
   const repoRoot = mkdtempSync(join(tmpdir(), 'cez-bench-wsev-repo-'));
   cleanups.push(() => { for (const dir of [home, repoRoot]) rmSync(dir, { recursive: true, force: true }); });
-  process.env.HSQ_HOME = process.env.CEZ_HOME = home;
+  process.env.HSQ_HOME = home;
   const selectedHome = Home.sandbox(home);
-  mkdirSync(join(repoRoot, '.ai/cezar'), { recursive: true });
+  mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
 
   const { values } = parseArgs({ args: argv, options: {
     children: { type: 'string', default: '6' },
@@ -117,7 +115,7 @@ async function benchmark(argv: string[], cleanups: Array<() => unknown>): Promis
   }
 
   clearProjectProbeCache();
-  const store = RunStore.open(join(repoRoot, '.ai/cezar'), { keepLive: true });
+  const store = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true });
   const contexts = new ProjectContexts({ createRunner, createManager: (store, root, options) => new RealRunManager(store, root, { ...options, acquireCiResources }), home: selectedHome, listProjects: () => listProjects(selectedHome) });
   cleanups.push(() => { contexts.disposeAll(); store.persistence.flush(); });
   await registerProject(repoRoot, undefined, selectedHome);

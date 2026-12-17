@@ -106,9 +106,9 @@ test('the candidate stages under its own tag and the promotion publishes the sam
   assert.deepEqual(jobs.verify.needs, ['plan', 'release']);
   assert.match(jobs.verify.if, /needs\.release\.result == 'success' && needs\.release\.outputs\.published == 'true'/);
   assert.deepEqual(jobs.verify.permissions, { contents: 'read' });
-  const smoke = jobs.verify.steps.find(step => step.name === 'Install through the alias and boot');
-  assert.equal(smoke.env.PACKAGE, '${{ needs.release.outputs.install_name }}');
-  assert.equal(jobs.release.outputs.install_name, '${{ steps.release.outputs.installName }}');
+  const smoke = jobs.verify.steps.find(step => step.name === 'Install the scoped package and boot');
+  assert.equal(smoke.env.PACKAGE, '${{ needs.release.outputs.root_name }}');
+  assert.equal(jobs.release.outputs.root_name, '${{ steps.release.outputs.rootName }}');
   for (const name of ['Create GitHub Release', 'Open version-bump PR (patch/minor/major only)']) {
     const step = jobs.finalize.steps.find(entry => entry.name === name);
     assert.match(step.env.SOURCE_SHA, /needs\.plan\.outputs\.(source_sha|bump_sha)/, `${name} names the candidate, not the dispatch commit`);
@@ -124,7 +124,7 @@ test('a failed candidate or promoted install files the release blocker', async (
   assert.match(jobs.blocker.if, /needs\.release\.outputs\.publish == 'failure'/, 'a stable publish that stopped partway files a blocker');
   assert.equal(jobs.release.outputs.publish, '${{ steps.release.outcome }}');
   assert.match(jobs.blocker.steps.at(-1).with.script, /publishedSome/, 'only when some name already carries the version');
-  // Every post-publication check gates finalization: the alias boot runs only after the
+  // Every post-publication check gates finalization: the scoped package boot runs only after the
   // release job, and so its dist-tag check, passed, so its success covers both.
   for (const name of ['Create release PR token', 'Stamp the bump commit', 'Give the bump push its credential', 'Open version-bump PR (patch/minor/major only)', 'Create GitHub Release']) {
     assert.match(jobs.finalize.steps.find(step => step.name === name).if, /needs\.verify\.result == 'success'/, name);
@@ -226,17 +226,22 @@ test('no build step holds a token; only the bump push gets one', async () => {
   assert.match(step.run, /core\.hooksPath \/dev\/null/);
 });
 
-test('the promotion checks each stable dist-tag and the candidate tests cover the alias', async () => {
+test('the promotion checks each stable dist-tag and the candidate tests install only the service', async () => {
   const { jobs } = await parsed();
   const names = jobs.release.steps.map(step => step.name);
   assert.equal(names.indexOf('Check the dist-tags'), names.indexOf('Publish release') + 1);
-  assert.equal(names.at(-1), 'Check the dist-tags', 'the alias boot runs in verify, after the release job passed');
+  assert.equal(names.at(-1), 'Check the dist-tags', 'the scoped package boot runs in verify, after the release job passed');
   const check = jobs.release.steps.find(step => step.name === 'Check the dist-tags');
   assert.equal(check.env.TAG, '${{ needs.plan.outputs.stable_tag }}');
-  assert.equal(jobs.candidate.with.alias, '${{ needs.plan.outputs.alias }}');
+  assert.equal('alias' in jobs.candidate.with, false);
+  assert.equal(jobs.candidate.with.package, '${{ needs.plan.outputs.package }}');
   const tests = (await import('yaml')).parse(fs.readFileSync(path.join(__dirname, '..', 'workflows', 'release-candidate-tests.yml'), 'utf8'));
-  for (const step of tests.jobs.install.steps.filter(entry => /release-smoke/.test(entry.run ?? ''))) {
-    assert.equal(step.env.PACKAGES, '${{ inputs.package }} ${{ inputs.alias }}', step.name);
+  assert.equal('alias' in tests.on.workflow_call.inputs, false);
+  const checks = tests.jobs.install.steps.filter(entry => /release-smoke/.test(entry.run ?? ''));
+  assert.equal(checks.length, 2);
+  for (const step of checks) {
+    assert.equal(step.env.PACKAGE, '${{ inputs.package }}', step.name);
+    assert.match(step.run, /--package "\$PACKAGE"/);
   }
 });
 
@@ -259,7 +264,7 @@ async function runDistTagCheck(answers, { wait = '60' } = {}) {
     const result = require('node:child_process').spawnSync('bash', ['-e', '-c', check.run], {
       encoding: 'utf8',
       env: { ...process.env, ...check.env, PATH: `${dir}:${process.env.PATH}`, FAKE_DIR: dir,
-        NAMES: '@hearsay-tools/squawk,cezarion', VERSION: '0.19.0', TAG: 'latest', WAIT_SECONDS: wait, POLL_SECONDS: '0' },
+        NAMES: '@hearsay-tools/squawk', VERSION: '0.19.0', TAG: 'latest', WAIT_SECONDS: wait, POLL_SECONDS: '0' },
     });
     const calls = fs.existsSync(path.join(dir, 'calls')) ? fs.readFileSync(path.join(dir, 'calls'), 'utf8').trim().split('\n') : [];
     return { ...result, calls };
@@ -274,9 +279,9 @@ test('the dist-tag check waits out a stale registry cache and a failed npm call'
   assert.ok(Number(check.env.WAIT_SECONDS) >= 300, 'the registry CDN keeps a metadata document for up to 300 s');
   assert.ok(Number(check.env.POLL_SECONDS) > 0);
   assert.ok(jobs.release['timeout-minutes'] * 60 >= Number(check.env.WAIT_SECONDS) + 300, 'the publish steps keep room before the job times out');
-  const result = await runDistTagCheck(['0.18.0', 'FAIL', '0.19.0', '0.19.0']);
+  const result = await runDistTagCheck(['0.18.0', 'FAIL', '0.19.0']);
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.equal(result.calls.length, 4);
+  assert.equal(result.calls.length, 3);
   for (const call of result.calls) assert.match(call, /^view \S+ dist-tags\.latest --prefer-online$/);
 });
 

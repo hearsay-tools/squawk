@@ -358,7 +358,7 @@ async function createBenchHarness(
   mkdirSync(binDir, { recursive: true });
 
   const prevPath = process.env.PATH ?? '';
-  process.env.HSQ_HOME = process.env.CEZ_HOME = homeDir;
+  process.env.HSQ_HOME = homeDir;
   const home = Home.sandbox(homeDir);
   const store = RunStore.open(projectPaths(repoRoot).write);
   const workspaceEvents = new WorkspaceEventBus();
@@ -719,10 +719,9 @@ async function main(): Promise<void> {
   const bootHome = mkdtempSync(join(tmpdir(), 'hsq-bench-boot-home-'));
   const httpClient = createIsolatedHttpClient();
   delete process.env.HSQ_REMOTE;
-  delete process.env.CEZ_REMOTE;
-  process.env.HSQ_HOME = process.env.CEZ_HOME = bootHome;
-  process.env.HSQ_DRY_RUN = process.env.CEZ_DRY_RUN = '1';
-  process.env.HSQ_PROJECT_WARMUP = process.env.CEZ_PROJECT_WARMUP = '0';
+  process.env.HSQ_HOME = bootHome;
+  process.env.HSQ_DRY_RUN = '1';
+  process.env.HSQ_PROJECT_WARMUP = '0';
   installWindowsIdentityStore();
   try {
     await bootRuntime({ pluginsDir: emptyPlugins });

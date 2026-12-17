@@ -40,8 +40,7 @@ export function isPublishable(pkg: ManifestLike): boolean {
  *
  * The completeness test walks the workspace root's `workspaces` array against these values, so a
  * new workspace that is not listed here fails CI rather than shipping a bump `npm ci` cannot
- * install. The new identity has no alias package: npm refuses the unscoped name `hsq`. The old
- * names ship as the compatibility packages of `compatibility.ts`.
+ * install. The new identity has no alias package: npm refuses the unscoped name `hsq`.
  */
 export const RELEASE_MANIFEST_DIRS: { readonly [K in keyof ReleaseManifests]: string } = {
   contract: 'packages/contract',
@@ -52,7 +51,12 @@ export const RELEASE_MANIFEST_DIRS: { readonly [K in keyof ReleaseManifests]: st
 
 /** Source workspaces keep their names so builds and version-only bump PRs still work. */
 export function publicationManifests(manifests: ReleaseManifests): ReleaseManifests {
-  return { ...manifests, cezar: { ...manifests.cezar, name: productIdentity().npmPackage } };
+  // A rollback checkout can still declare the old bins. Publish only its hsq entry.
+  const bin = manifests.cezar.bin;
+  if (!bin || typeof bin !== 'object' || !('hsq' in bin) || typeof bin.hsq !== 'string' || !bin.hsq) {
+    throw new Error('The release candidate must declare an hsq binary.');
+  }
+  return { ...manifests, cezar: { ...manifests.cezar, name: productIdentity().npmPackage, bin: { hsq: bin.hsq } } };
 }
 
 /**

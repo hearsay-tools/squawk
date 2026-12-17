@@ -1,8 +1,8 @@
-// Optional wire evidence. Imported only by mocks with CEZ_MOCK_WIRE_FILE set.
+// Optional wire evidence. Imported only by mocks with HSQ_MOCK_WIRE_FILE set.
 import { appendFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 
-const file = process.env.CEZ_MOCK_WIRE_FILE;
+const file = process.env.HSQ_MOCK_WIRE_FILE;
 const identities = new Map();
 function identity(value) {
   if (/^<id:\d+>$/.test(value)) return value;

@@ -2,7 +2,7 @@
 # when a PR closes, best-effort remove its moving `pr-<N>` dist-tag from both
 # packages. The snapshot *versions* stay on the registry — npm allows unpublish
 # only within 72 hours and forbids it with dependents, and untagged prerelease
-# versions are inert (never resolved by a plain `npx cezarion`).
+# versions are inert (never resolved by a plain `npx -p @hearsay-tools/squawk hsq`).
 name: npm preview cleanup
 
 on:

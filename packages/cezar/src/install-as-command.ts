@@ -2,8 +2,8 @@ import { BINARY_NAMES, productIdentity } from './home/identity.ts';
 /** The pure half of `scripts/install-as-command.mjs` (spec 013).
  *
  *  `npm run install-as-command` builds this checkout and puts a global
- *  `cezarion`/`cez` command on PATH pointing at THIS working tree —
- *  the local-dev equivalent of `npx cezarion`, with no publish. This module
+ *  `hsq` command on PATH pointing at THIS working tree —
+ *  the local-dev equivalent of `npx -p @hearsay-tools/squawk hsq`, with no publish. This module
  *  owns the *decisions* (which npm command runs, where the shims land) so they
  *  are unit-testable; the `.mjs` script owns the spawning and exit codes.
  *  Kept dependency-free and side-effect-free (mirrors `pack-check.ts`).
@@ -13,12 +13,9 @@ import path from 'node:path';
 
 /** Scoped package name — both install flavors register globally under it, so
  *  uninstall is a single `npm rm --global` of this name regardless of flavor. */
-// Local builds retain the source workspace name in both switch states (D17).
+// Local builds retain the source workspace name.
 export const PACKAGE_NAME = productIdentity(false).npmPackage;
 
-/** Every bin the main package installs. `cezarion` matches the unscoped npm
- *  alias, so a single link / global-install exposes the same name as
- *  `npx cezarion`; `cez` is the short form. */
 export const BIN_NAMES = BINARY_NAMES;
 export const COMMAND_NAME = productIdentity().command;
 
