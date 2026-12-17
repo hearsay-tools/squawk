@@ -16,6 +16,7 @@ import { isOwnedWorker } from '@/lib/task-groups'
 import { matchesOrigin, type TaskOrigin } from '@/lib/task-origin'
 import { filterRuns } from '@/lib/tasks-table'
 import { projectNotice } from '@/routes/activity/activity-model'
+import { awaitedRoots } from '@/routes/activity/activity-flow-model'
 
 /**
  * Pure filtering and run-joining rules for the Working pages (`/p/:projectId/working` and
@@ -44,24 +45,90 @@ function matchesActivityRunQuery(task: ActivityRun, query: string): boolean {
     task.runId,
     task.tool?.title ?? '',
     task.tool?.toolKind ?? '',
+    ...task.workers.flatMap((worker) => [worker.title, worker.squawkCode ? `@${worker.squawkCode}` : '']),
   ]
     .join(' ')
     .toLowerCase()
   return tokens.every((token) => haystack.includes(token))
 }
 
+function collectMatchedIdsAndWorkers(
+  project: ActivityProject,
+  directMatchedIds: ReadonlySet<string>,
+): Set<string> {
+  const ids = new Set<string>(directMatchedIds)
+  for (const task of project.tasks) {
+    if (!directMatchedIds.has(task.runId)) continue
+    for (const worker of task.workers) ids.add(worker.runId)
+  }
+  return ids
+}
+
 function filterRequestsForTasks(
   project: ActivityProject,
-  keptIds: ReadonlySet<string>,
+  directMatchedIds: ReadonlySet<string>,
 ): ActivityProject['requests'] {
+  if (directMatchedIds.size === 0) return []
+  const scopeIds = collectMatchedIdsAndWorkers(project, directMatchedIds)
   return project.requests.filter(
-    (request) => keptIds.has(request.senderRunId) || keptIds.has(request.recipientRunId),
+    (request) => scopeIds.has(request.senderRunId) || scopeIds.has(request.recipientRunId),
   )
 }
 
 /**
- * Narrow one project's `ActivityProject` snapshot by search text and origin filter using the
- * project's run summaries. Unfiltered calls return the project unchanged.
+ * Expand directly matched root IDs with every transitively awaited peer/recipient root and any
+ * root named on a kept open request so `buildFlow` preserves wait chains under Agents at work and
+ * `ActivitySupervisionView` resolves peer titles instead of falling back to "Unreadable task".
+ */
+function withDependencyContext(
+  project: ActivityProject,
+  directMatchedIds: ReadonlySet<string>,
+  keptRequests: ActivityProject['requests'],
+): Set<string> {
+  const kept = new Set<string>(directMatchedIds)
+  if (directMatchedIds.size === 0) return kept
+  const roots = new Map(project.tasks.map((task) => [task.runId, task] as const))
+  const queue = [...directMatchedIds]
+  for (const request of keptRequests) {
+    for (const participantId of [request.senderRunId, request.recipientRunId]) {
+      if (roots.has(participantId) && !kept.has(participantId)) {
+        kept.add(participantId)
+        queue.push(participantId)
+      }
+    }
+  }
+  while (queue.length > 0) {
+    const id = queue.shift()!
+    const task = roots.get(id)
+    if (!task) continue
+    for (const awaited of awaitedRoots(task, roots)) {
+      if (!kept.has(awaited.runId)) {
+        kept.add(awaited.runId)
+        queue.push(awaited.runId)
+      }
+    }
+  }
+  return kept
+}
+
+function narrowProjectByDirectMatches(
+  project: ActivityProject,
+  directMatchedIds: ReadonlySet<string>,
+): ActivityProject {
+  const requests = filterRequestsForTasks(project, directMatchedIds)
+  const keptIds = withDependencyContext(project, directMatchedIds, requests)
+  return {
+    ...project,
+    tasks: project.tasks.filter((task) => keptIds.has(task.runId)),
+    requests,
+  }
+}
+
+/**
+ * Narrow one project's `ActivityProject` snapshot by search text and origin filter using all
+ * unarchived root run summaries (including completed parents that still own live workers).
+ * Preserves transitive awaited-peer context for every matched root. Unfiltered calls return the
+ * project unchanged.
  */
 export function filterProjectActivity(
   project: ActivityProject,
@@ -73,30 +140,27 @@ export function filterProjectActivity(
   const hasFilter = needle !== '' || origin !== 'all'
   if (!hasFilter) return { project, hasFilter: false }
 
-  const knownIds = runs ? new Set(runs.map((run) => run.id)) : null
-  const matchedIds = runs
+  const rootRuns = runs?.filter((run) => !run.archived && !isOwnedWorker(run))
+  const knownIds = rootRuns ? new Set(rootRuns.map((run) => run.id)) : null
+  const matchedIds = rootRuns
     ? new Set(
-        filterRuns(runs, needle)
+        filterRuns(rootRuns, needle)
           .filter((run) => matchesOrigin(run, origin))
           .map((run) => run.id),
       )
     : null
 
-  const tasks = project.tasks.filter((task) => {
-    if (knownIds && matchedIds && knownIds.has(task.runId)) {
-      return matchedIds.has(task.runId)
-    }
-    if (origin !== 'all') return false
-    return matchesActivityRunQuery(task, needle)
-  })
-  const keptIds = new Set(tasks.map((task) => task.runId))
+  const directMatchedIds = new Set<string>()
+  for (const task of project.tasks) {
+    const matched =
+      knownIds && matchedIds && knownIds.has(task.runId)
+        ? matchedIds.has(task.runId)
+        : origin === 'all' && matchesActivityRunQuery(task, needle)
+    if (matched) directMatchedIds.add(task.runId)
+  }
   return {
     hasFilter: true,
-    project: {
-      ...project,
-      tasks,
-      requests: filterRequestsForTasks(project, keptIds),
-    },
+    project: narrowProjectByDirectMatches(project, directMatchedIds),
   }
 }
 
@@ -144,8 +208,9 @@ function isQueryOnlyFilter(filters: GlobalTaskFilters, selectedHosts: readonly s
 
 /**
  * Narrow workspace `ActivityProject[]` by the workspace filter bar (`GlobalTaskFilters`), joining
- * against the local working `GlobalTask` list. Notice projects (unloaded / unavailable) stay visible
- * unless excluded by an explicit host, project, or tag filter.
+ * against all unarchived local root `GlobalTask` summaries (including completed parents with live
+ * workers) and preserving awaited-peer dependency context for every matched root. Notice projects
+ * (unloaded / unavailable) stay visible unless excluded by an explicit host, project, or tag filter.
  */
 export function filterWorkspaceActivity({
   projects,
@@ -183,17 +248,15 @@ export function filterWorkspaceActivity({
       narrowed.push(project)
       continue
     }
-    const tasks = project.tasks.filter((task) => {
+    const directMatchedIds = new Set<string>()
+    for (const task of project.tasks) {
       const key = localTaskKey(project.projectId, task.runId)
-      if (knownKeys.has(key)) return matchedKeys.has(key)
-      return onlyQuery && matchesActivityRunQuery(task, filters.query)
-    })
-    const keptIds = new Set(tasks.map((task) => task.runId))
-    narrowed.push({
-      ...project,
-      tasks,
-      requests: filterRequestsForTasks(project, keptIds),
-    })
+      const matched = knownKeys.has(key)
+        ? matchedKeys.has(key)
+        : onlyQuery && matchesActivityRunQuery(task, filters.query)
+      if (matched) directMatchedIds.add(task.runId)
+    }
+    narrowed.push(narrowProjectByDirectMatches(project, directMatchedIds))
   }
   return { projects: narrowed, includeLocal: true, hasFilter: true }
 }

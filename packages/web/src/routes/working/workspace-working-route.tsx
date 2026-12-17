@@ -19,6 +19,7 @@ import {
   type GroupBy,
 } from '@/lib/global-tasks'
 import { orderProjects } from '@/lib/project-order'
+import { isOwnedWorker } from '@/lib/task-groups'
 import { originCounts, type TaskOrigin } from '@/lib/task-origin'
 import { useNow } from '@/lib/use-now'
 import { useProjectOrder } from '@/lib/use-project-order'
@@ -135,27 +136,47 @@ function useWorkspaceWorkingLists(
   registry: readonly ProjectListEntry[],
   remote: ReturnType<typeof useRemoteHostsData>,
   groupBy: GroupBy,
+  snapshot: readonly ActivityProject[] | undefined,
 ) {
   const { filters, taskFilters } = remote
   const allProjects = React.useMemo(
     () => (remote.remoteProjectsFlat.length === 0 ? registry : [...registry, ...remote.remoteProjectsFlat]),
     [registry, remote.remoteProjectsFlat],
   )
-  const allWorkingTasks = React.useMemo(
-    () => toGlobalTasks(indexRuns, registry, remote.remoteInput).filter((task) => isWorkingRun(task.run)),
+  const activityLocalRootKeys = React.useMemo(() => {
+    const keys = new Set<string>()
+    for (const project of snapshot ?? []) {
+      for (const task of project.tasks) keys.add(`${project.projectId}\u0000${task.runId}`)
+    }
+    return keys
+  }, [snapshot])
+  const allIndexedTasks = React.useMemo(
+    () => toGlobalTasks(indexRuns, registry, remote.remoteInput),
     [indexRuns, registry, remote.remoteInput],
+  )
+  const allLocalRoots = React.useMemo(
+    () => allIndexedTasks.filter((task) => task.hostId === undefined && !task.run.archived && !isOwnedWorker(task.run)),
+    [allIndexedTasks],
+  )
+  const visibleLocalRoots = React.useMemo(
+    () => filterGlobalTasks(allLocalRoots, filters, 'active'),
+    [allLocalRoots, filters],
+  )
+  const allWorkingTasks = React.useMemo(
+    () =>
+      allIndexedTasks.filter(
+        (task) =>
+          isWorkingRun(task.run) ||
+          (task.hostId === undefined &&
+            !task.run.archived &&
+            !isOwnedWorker(task.run) &&
+            activityLocalRootKeys.has(`${task.run.projectId}\u0000${task.run.id}`)),
+      ),
+    [allIndexedTasks, activityLocalRootKeys],
   )
   const visibleWorkingTasks = React.useMemo(
     () => filterGlobalTasks(allWorkingTasks, filters, 'active'),
     [allWorkingTasks, filters],
-  )
-  const allLocalWorking = React.useMemo(
-    () => allWorkingTasks.filter((task) => task.hostId === undefined),
-    [allWorkingTasks],
-  )
-  const visibleLocalWorking = React.useMemo(
-    () => visibleWorkingTasks.filter((task) => task.hostId === undefined),
-    [visibleWorkingTasks],
   )
   const visibleRemoteWorking = React.useMemo(
     () => visibleWorkingTasks.filter((task) => task.hostId !== undefined),
@@ -186,8 +207,8 @@ function useWorkspaceWorkingLists(
     allProjects,
     allWorkingTasks,
     visibleWorkingTasks,
-    allLocalWorking,
-    visibleLocalWorking,
+    allLocalRoots,
+    visibleLocalRoots,
     visibleRemoteWorking,
     origin,
     originTotals,
@@ -309,14 +330,14 @@ export function WorkspaceWorkingRoute() {
     commit((state) => ({ ...state, filters: NO_FILTERS, groupBy: 'none' }))
   }
 
-  const lists = useWorkspaceWorkingLists(indexRuns, registry, remote, groupBy)
   const snapshot = activityEnabled ? activity.data?.projects : undefined
+  const lists = useWorkspaceWorkingLists(indexRuns, registry, remote, groupBy, snapshot)
   const projection = useWorkspaceActivityProjection(
     snapshot,
     railIds,
     registry,
-    lists.allLocalWorking,
-    lists.visibleLocalWorking,
+    lists.allLocalRoots,
+    lists.visibleLocalRoots,
     filters,
   )
   const { motion, feed, paused, reduced } = useActivityMotion(

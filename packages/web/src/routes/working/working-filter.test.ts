@@ -4,10 +4,11 @@ import { describe, expect, it } from 'vitest'
 import { cardOpenPhaseSchema } from '@open-mercato/cezar-api-client/contract/cards'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import type { ProjectListEntry, RunRecord, RunSummary } from '@open-mercato/cezar-api-client'
-import { NO_FILTERS, toGlobalTasks } from '@/lib/global-tasks'
+import { filterGlobalTasks, NO_FILTERS, toGlobalTasks } from '@/lib/global-tasks'
+import { buildFlow } from '@/routes/activity/activity-flow-model'
 import { summaryOf, openHumanWait } from '@/test/run-summary-fixture'
 import { timerWait, workerWait } from '@/test/wait-fixtures'
-import { ACTIVITY_WAIT_KIND, iso, project, request, run as activityRun } from '@/routes/activity/activity.testkit'
+import { ACTIVITY_WAIT_KIND, iso, project, request, run as activityRun, worker } from '@/routes/activity/activity.testkit'
 import { allowedLocalProjectIds, filterProjectActivity, filterWorkspaceActivity, isWorkingRun } from './working-filter'
 
 let seq = 0
@@ -113,11 +114,41 @@ describe('filterProjectActivity', () => {
     expect(out.project).toBe(proj)
   })
 
-  it('filters live tasks by query (matching branch from joined run summary) and narrows requests', () => {
+  it('filters live tasks by query (matching branch from joined run summary), preserves request context, and narrows requests', () => {
     const out = filterProjectActivity(proj, runs, 'feat/sse', 'all')
     expect(out.hasFilter).toBe(true)
-    expect(out.project.tasks.map((t) => t.runId)).toEqual(['a'])
+    expect(out.project.tasks.map((t) => t.runId)).toEqual(['a', 'c'])
     expect(out.project.requests).toHaveLength(1)
+  })
+
+  it('preserves awaited peer dependency context when searching for a waiting task so buildFlow keeps it under Agents at work (B1)', () => {
+    const out = filterProjectActivity(proj, runs, 'Waiting on SSE', 'all')
+    expect(out.project.tasks.map((t) => t.runId)).toEqual(['a', 'c'])
+    const flow = buildFlow([out.project])
+    expect(flow.outside).toHaveLength(0)
+    expect(flow.cards).toHaveLength(1)
+    expect(flow.cards[0]?.head.task.runId).toBe('c')
+    expect(flow.cards[0]?.head.branches.map((branch) => branch.task.runId)).toEqual(['a'])
+  })
+
+  it('keeps a completed parent with a live worker visible under project origin filtering (B2)', () => {
+    const doneParent = activityRun({
+      runId: 'done-parent',
+      title: 'Finished parent with live worker',
+      status: RUN_STATUS.done,
+      rung: 'done',
+      workers: [worker({ runId: 'w-live', title: 'Live worker' })],
+    })
+    const out = filterProjectActivity(
+      project({ tasks: [doneParent, b] }),
+      [
+        runSummary({ id: 'done-parent', title: 'Finished parent with live worker', status: RUN_STATUS.done }),
+        ...runs,
+      ],
+      '',
+      'direct',
+    )
+    expect(out.project.tasks.map((t) => t.runId)).toEqual(['done-parent'])
   })
 
   it('filters live tasks by origin (direct vs automations)', () => {
@@ -181,5 +212,58 @@ describe('allowedLocalProjectIds & filterWorkspaceActivity', () => {
       filters: NO_FILTERS,
     })
     expect(unfiltered.projects.map((p) => p.projectId)).toEqual(['alpha', 'gamma'])
+  })
+
+  it('preserves awaited peer dependency context and completed parents with live workers on workspace filters (B1 & B2)', () => {
+    const peerB = activityRun({ runId: 'peer-b', title: 'Peer worker' })
+    const waiterA = activityRun({
+      runId: 'waiter-a',
+      title: 'Schema migration',
+      status: RUN_STATUS.waiting,
+      rung: 'waiting-on-workers',
+      wait: { kind: ACTIVITY_WAIT_KIND.workers, since: iso(-1_000), detail: { owed: 1, total: 1, settled: 0, replies: true, recipientRunIds: ['peer-b'] } },
+    })
+    const doneParent = activityRun({
+      runId: 'done-parent',
+      title: 'Coordinator done with live child',
+      status: RUN_STATUS.done,
+      rung: 'done',
+      workers: [worker({ runId: 'child-1', title: 'Live child' })],
+    })
+    const alphaWithDeps = project({ projectId: 'alpha', name: 'alpha', tasks: [waiterA, peerB, doneParent] })
+    const allRoots = toGlobalTasks(
+      [
+        { ...runSummary({ id: 'waiter-a', title: 'Schema migration', status: RUN_STATUS.waiting }), projectId: 'alpha' },
+        { ...runSummary({ id: 'peer-b', title: 'Peer worker', status: RUN_STATUS.running }), projectId: 'alpha' },
+        { ...runSummary({ id: 'done-parent', title: 'Coordinator done with live child', status: RUN_STATUS.done }), projectId: 'alpha' },
+        { ...runSummary({ id: 'b1', title: 'Beta task', status: RUN_STATUS.running }), projectId: 'beta' },
+      ],
+      registry,
+    )
+
+    const queryFilters = { ...NO_FILTERS, query: 'Schema migration' }
+    const byQuery = filterWorkspaceActivity({
+      projects: [alphaWithDeps, betaProj],
+      registry,
+      allLocalWorking: allRoots,
+      visibleLocalWorking: filterGlobalTasks(allRoots, queryFilters, 'active'),
+      filters: queryFilters,
+    })
+    const alphaQuery = byQuery.projects.find((p) => p.projectId === 'alpha')!
+    expect(alphaQuery.tasks.map((t) => t.runId)).toEqual(['waiter-a', 'peer-b'])
+    const queryFlow = buildFlow([alphaQuery])
+    expect(queryFlow.outside).toHaveLength(0)
+    expect(queryFlow.cards).toHaveLength(1)
+
+    const tagFilters = { ...NO_FILTERS, tags: ['web'] }
+    const byTag = filterWorkspaceActivity({
+      projects: [alphaWithDeps, betaProj],
+      registry,
+      allLocalWorking: allRoots,
+      visibleLocalWorking: filterGlobalTasks(allRoots, tagFilters, 'active'),
+      filters: tagFilters,
+    })
+    expect(byTag.projects.map((p) => p.projectId)).toEqual(['alpha'])
+    expect(byTag.projects[0]?.tasks.map((t) => t.runId)).toEqual(['waiter-a', 'peer-b', 'done-parent'])
   })
 })

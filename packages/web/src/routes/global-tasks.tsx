@@ -389,6 +389,13 @@ export function GlobalTasksRoute({ mode = 'tasks' }: { mode?: 'tasks' | 'finishe
   const rowActions = useGlobalRowActions()
 
   const referenceRequests = React.useMemo(() => buildGlobalReferenceRequests(visible), [visible])
+  const extraSearchHits = React.useMemo(
+    () =>
+      mode === 'finished'
+        ? remote.extraSearchHits.filter((hit) => hit.run.archived || bucketOf(hit.run, 'active') === 'Finished')
+        : remote.extraSearchHits,
+    [mode, remote.extraSearchHits],
+  )
   const truncated = React.useMemo(
     () => [...truncatedProjectNames(index.data?.truncated ?? [], registry), ...remote.remoteTruncated],
     [index.data?.truncated, registry, remote.remoteTruncated],
@@ -555,7 +562,7 @@ export function GlobalTasksRoute({ mode = 'tasks' }: { mode?: 'tasks' | 'finishe
             </div>
           ) : (
             <>
-              {visible.length === 0 && remote.extraSearchHits.length > 0 ? null : (
+              {visible.length === 0 && extraSearchHits.length > 0 ? null : (
                 <GlobalTaskResults
                   mode={mode}
                   view={view}
@@ -585,7 +592,7 @@ export function GlobalTasksRoute({ mode = 'tasks' }: { mode?: 'tasks' | 'finishe
                   }}
                 />
               )}
-              <HostSearchMoreMatches hits={remote.extraSearchHits} now={now} />
+              <HostSearchMoreMatches hits={extraSearchHits} now={now} />
             </>
           )}
           <OtherProjects registry={registry} />

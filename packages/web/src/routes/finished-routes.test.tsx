@@ -141,4 +141,62 @@ describe('WorkspaceFinishedRoute (/finished)', () => {
     await waitFor(() => expect(screen.getByText('Older archived release')).toBeTruthy())
     expect(screen.queryByText('Shipped checkout fix')).toBeNull()
   })
+
+  it('filters remote host search hits to finished runs on /finished when the host index is unavailable (B3)', async () => {
+    const projectEntry = (id: string, name: string) => ({
+      id,
+      name,
+      root: `/work/${id}`,
+      addedAt: '',
+      lastOpenedAt: '',
+      source: 'local',
+      status: 'ok',
+    })
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(String(input), 'http://cockpit.test')
+      if (url.pathname === '/api/v1/projects') {
+        return jsonResponse({ projects: [projectEntry('alpha', 'Alpha')], bootProject: 'alpha', projectsDir: '~/projects' })
+      }
+      if (url.pathname === '/api/v1/workspace/runs-index') {
+        return jsonResponse({ runs: [], truncated: [], unread: [] })
+      }
+      if (url.pathname === '/api/v1/hosts/projects') {
+        return jsonResponse({
+          hosts: [{ id: 'h1', label: 'build-box', state: 'connected', projects: [projectEntry('remote-p', 'Remote')] }],
+        })
+      }
+      if (url.pathname === '/api/v1/hosts/runs-index') {
+        return jsonResponse({ error: 'index unavailable' }, 503)
+      }
+      if (url.pathname === '/api/v1/hosts/runs-search') {
+        return jsonResponse({
+          runs: [
+            { ...DONE, id: 'r-remote-done', title: 'Remote finished deploy', projectId: 'remote-p', hostId: 'h1' },
+            { ...RUNNING, id: 'r-remote-run', title: 'Remote running deploy', projectId: 'remote-p', hostId: 'h1' },
+          ],
+          unanswered: [],
+          truncated: false,
+        })
+      }
+      if (url.pathname === '/api/v1/runners') return jsonResponse({ runners: [], defaultRunner: 'claude', configuredDefault: null })
+      return jsonResponse({ capabilities: { hosts: true }, taskFilters: [] })
+    })
+
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <ReferenceStatusRegistry>
+          <MemoryRouter initialEntries={['/finished?q=deploy']}>
+            <SidebarOriginProvider>
+              <Routes>
+                <Route path="/finished" element={<WorkspaceFinishedRoute />} />
+              </Routes>
+            </SidebarOriginProvider>
+          </MemoryRouter>
+        </ReferenceStatusRegistry>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByText('Remote finished deploy')).toBeTruthy()
+    expect(screen.queryByText('Remote running deploy')).toBeNull()
+  })
 })

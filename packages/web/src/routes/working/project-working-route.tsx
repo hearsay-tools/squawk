@@ -33,6 +33,7 @@ import { toast } from '@/components/ui/toaster'
 import { useActivityAvailability, useCockpitTaskFilters } from '@/lib/capabilities'
 import { Link, useActiveProjectId } from '@/lib/project-router'
 import { unifiedTableColumns } from '@/lib/task-columns'
+import { isOwnedWorker } from '@/lib/task-groups'
 import { queuePositions, sortRuns } from '@/lib/task-groups'
 import { projectRunToTaskModel } from '@/lib/task-model'
 import { matchesOrigin, originCounts, originEmptyText, type TaskOrigin } from '@/lib/task-origin'
@@ -351,7 +352,22 @@ function useProjectWorkingView(
   const serverNow = useServerNow(activity.data?.generatedAt, activity.dataUpdatedAt)
   const now = activityEnabled ? serverNow : fallbackNow
   const { motion, feed, paused } = useActivityMotion(activityEnabled ? activity.data : undefined, scopeId)
-  const workingRuns = React.useMemo(() => (runs ? runs.filter(isWorkingRun) : undefined), [runs])
+  const project = activityEnabled ? activity.data?.projects[0] : undefined
+  const activityRootIds = React.useMemo(
+    () => new Set((project?.tasks ?? []).map((task) => task.runId)),
+    [project],
+  )
+  const rootRuns = React.useMemo(
+    () => (runs ? runs.filter((run) => !run.archived && !isOwnedWorker(run)) : undefined),
+    [runs],
+  )
+  const workingRuns = React.useMemo(
+    () =>
+      rootRuns
+        ? rootRuns.filter((run) => isWorkingRun(run) || activityRootIds.has(run.id))
+        : undefined,
+    [rootRuns, activityRootIds],
+  )
   const filteredRuns = React.useMemo(
     () => filterRuns(workingRuns ?? [], query).filter((run) => matchesOrigin(run, origin)),
     [workingRuns, query, origin],
@@ -360,12 +376,11 @@ function useProjectWorkingView(
     () => originCounts(workingRuns ?? [], 'active', taskFilters),
     [workingRuns, taskFilters],
   )
-  const project = activityEnabled ? activity.data?.projects[0] : undefined
   const fullProjects = React.useMemo(() => (project ? [project] : []), [project])
   const fullFlow = React.useMemo(() => buildFlow(fullProjects), [fullProjects])
   const filteredActivity = React.useMemo(
-    () => (project ? filterProjectActivity(project, workingRuns, query, origin) : null),
-    [project, workingRuns, query, origin],
+    () => (project ? filterProjectActivity(project, rootRuns, query, origin) : null),
+    [project, rootRuns, query, origin],
   )
   const filteredProjects = React.useMemo(
     () => (filteredActivity ? [filteredActivity.project] : []),
