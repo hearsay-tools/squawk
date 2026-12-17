@@ -1149,11 +1149,11 @@ describe('linked issue and PR tabs (#692)', () => {
       </QueryClientProvider>,
     )
 
-    it('keeps a lone tab inline after linked PRs and issues, labelled with the tab title', () => {
+    it('keeps a lone tab inline after linked PRs and issues, labelled with its group label and title', () => {
       stubFetch()
       renderWithTabGroups(run('done', { prNumber: 801 }), [reportsGroup(artifactTab(A, 'Release findings'))])
-      expect(tabNames()).toEqual(['Session', 'Overview', 'Changes', 'Commits', 'Files', 'Pull request #801', 'Release findings'])
-      const only = within(tabRow()).getByRole('link', { name: 'Release findings' })
+      expect(tabNames()).toEqual(['Session', 'Overview', 'Changes', 'Commits', 'Files', 'Pull request #801', 'Reports Release findings'])
+      const only = within(tabRow()).getByRole('link', { name: 'Reports Release findings' })
       expect(only.getAttribute('href')).toBe(`/tasks/r1/report/${A}`)
       expect(only.querySelector('[data-slot="plugin-tab-title"]')?.getAttribute('title')).toBe('Release findings')
       expect(only.getAttribute('aria-current')).toBeNull()
@@ -1244,7 +1244,7 @@ describe('linked issue and PR tabs (#692)', () => {
         const view = render(header('session', []))
         expect(scrolled).toEqual([link('Session')])
         view.rerender(header('session', [reportsGroup(artifactTab(A, 'Late'))]))
-        expect(link('Late')).toBeTruthy()
+        expect(link('Reports Late')).toBeTruthy()
         expect(names()).toEqual(['Session'])
       })
 
@@ -1255,8 +1255,8 @@ describe('linked issue and PR tabs (#692)', () => {
         expect(scrolled.at(-1)).toBe(link('Files'))
         view.rerender(header({ kind: 'tab', groupId: 'reports', id: A }, []))
         view.rerender(header({ kind: 'tab', groupId: 'reports', id: A }, [reportsGroup(artifactTab(A, 'Late'))]))
-        expect(scrolled.at(-1)).toBe(link('Late'))
-        expect(names()).toEqual(['Session', 'Files', 'Late'])
+        expect(scrolled.at(-1)).toBe(link('Reports Late'))
+        expect(names()).toEqual(['Session', 'Files', 'Reports Late'])
       })
 
       it('an active tab whose grouped menu mounts late still scrolls it into view (hearsay-tools/squawk#5137)', () => {

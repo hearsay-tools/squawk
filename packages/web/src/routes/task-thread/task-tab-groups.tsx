@@ -20,6 +20,7 @@ export type PluginTabRef = { kind: 'tab'; groupId: string; id: string }
 /** One plugin-contributed task tab rendered inline in the item-tab fold. */
 export type PluginItemTab = PluginTabRef & {
   title: string
+  groupLabel?: string | undefined
   icon?: string | undefined
   target: CockpitTaskTabTarget
 }
@@ -60,6 +61,7 @@ export function partitionTabGroups(tabGroups: readonly CockpitTaskTabGroup[] | u
         groupId: group.id,
         id: entry.id,
         title: entry.title,
+        groupLabel: group.label,
         icon: group.icon,
         target: entry.target,
       })
@@ -75,6 +77,7 @@ export function ItemTabLabel({ tab }: { tab: ItemTab }) {
     return (
       <>
         <Icon aria-hidden="true" className="mr-1 size-3.5 shrink-0" />
+        {tab.groupLabel ? <><span className="sr-only">{tab.groupLabel}</span>{' '}</> : null}
         <span data-slot="plugin-tab-title" className="max-w-40 truncate" title={tab.title}>{tab.title}</span>
       </>
     )
