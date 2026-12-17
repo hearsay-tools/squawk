@@ -27,7 +27,7 @@ import {
 import { missingModelChoices, type HostDiscovery } from '../discovery/choices.ts';
 import { commandText } from '../home/command.ts';
 import { projectPaths } from '../project-paths.ts';
-import { recordedDirectory } from '../runs/shared-hosts.ts';
+import { directoryRunId, recordedDirectory } from '../runs/shared-hosts.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { spawnCapacityRefusal } from '../runs/task-capacity.ts';
 import {
@@ -353,7 +353,7 @@ export function startSupervisedTask(
     const baselineSha = await resolveWorkerBaseline(project.root, hostDirectory, body.baseline ?? 'parent-head');
     const workspaces = registeredTaskSpawnWorkspaces();
     if (!workspaces) denyTaskScope();
-    const workspace = await workspaces.plan(kindId, { repoRoot: project.root, workerId: randomUUID(), baselineSha, hostRunId: actorRun.id, hostDirectory });
+    const workspace = await workspaces.plan(kindId, { repoRoot: project.root, workerId: randomUUID(), baselineSha, hostRunId: directoryRunId(actorRun), hostDirectory });
     const prepared = body.context === undefined
       ? undefined
       : await workspaces.prepareContext(kindId, {

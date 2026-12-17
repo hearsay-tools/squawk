@@ -636,6 +636,7 @@ export function useNewTaskSubmit(input: {
   sourcesReady: boolean
   source: TaskSource | null
   runMode: { worktree: boolean; autonomous: boolean }
+  taskAccess: { defaultAllowWorkers: boolean; defaultAllowMessaging: boolean }
   notifyOn: boolean
   uiState: UiStateQuery
   mounted: MountedRef
@@ -690,6 +691,8 @@ export function useNewTaskSubmit(input: {
         autoMergePr: draft.autoMergePr,
         allowWorkers: draft.allowWorkers,
         allowMessaging: draft.allowMessaging,
+        defaultAllowWorkers: input.taskAccess.defaultAllowWorkers,
+        defaultAllowMessaging: input.taskAccess.defaultAllowMessaging,
       }),
       input.notifyOn,
     ))
@@ -721,6 +724,8 @@ export function useNewTaskSubmit(input: {
           autoMergePr: draft.autoMergePr,
           allowWorkers: draft.allowWorkers,
           allowMessaging: draft.allowMessaging,
+          defaultAllowWorkers: input.taskAccess.defaultAllowWorkers,
+          defaultAllowMessaging: input.taskAccess.defaultAllowMessaging,
         }),
         input.notifyOn,
       ))

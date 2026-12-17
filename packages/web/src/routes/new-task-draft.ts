@@ -37,9 +37,29 @@ export interface NewTaskDraft {
   autonomous: boolean | null
   archiveWhenDone: boolean
   autoMergePr: boolean
-  /** Task access (hearsay-tools/cezarion#2784): on unless the user turned it off. */
+  /** Task access (hearsay-tools/cezarion#2784): null follows the project default. */
+  allowWorkers: boolean | null
+  allowMessaging: boolean | null
+}
+
+/** Resolve effective task-access toggles from explicit draft overrides and project config defaults. */
+export function resolveComposerTaskAccess(
+  draft: Pick<NewTaskDraft, 'allowWorkers' | 'allowMessaging'>,
+  config?: { effectiveAllowWorkers?: boolean; effectiveAllowMessaging?: boolean } | null,
+): {
   allowWorkers: boolean
   allowMessaging: boolean
+  defaultAllowWorkers: boolean
+  defaultAllowMessaging: boolean
+} {
+  const defaultAllowWorkers = config?.effectiveAllowWorkers ?? true
+  const defaultAllowMessaging = config?.effectiveAllowMessaging ?? true
+  return {
+    allowWorkers: draft.allowWorkers ?? defaultAllowWorkers,
+    allowMessaging: draft.allowMessaging ?? defaultAllowMessaging,
+    defaultAllowWorkers,
+    defaultAllowMessaging,
+  }
 }
 
 export interface ComposerRunModeInput {
@@ -106,8 +126,8 @@ const EMPTY: NewTaskDraft = {
   autonomous: null,
   archiveWhenDone: false,
   autoMergePr: false,
-  allowWorkers: true,
-  allowMessaging: true,
+  allowWorkers: null,
+  allowMessaging: null,
 }
 
 const STORAGE_KEY = 'cez-new-task-draft'
@@ -292,8 +312,8 @@ function normalize(raw: unknown): NewTaskDraft {
     autonomous: typeof obj.autonomous === 'boolean' ? obj.autonomous : null,
     archiveWhenDone: obj.archiveWhenDone === true,
     autoMergePr: obj.autoMergePr === true,
-    allowWorkers: obj.allowWorkers !== false,
-    allowMessaging: obj.allowMessaging !== false,
+    allowWorkers: typeof obj.allowWorkers === 'boolean' ? obj.allowWorkers : null,
+    allowMessaging: typeof obj.allowMessaging === 'boolean' ? obj.allowMessaging : null,
   }
 }
 

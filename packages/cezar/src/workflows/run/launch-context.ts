@@ -14,7 +14,8 @@ import {
   type ResolvedLaunchParts,
 } from '../../core/launch-registry.ts';
 import { messagingAllowed, workersAllowed } from '@open-mercato/cezar-contract/task-options';
-import { maySpawn, supervisedByFamilyRecord, supervisorIdOf } from '../../runs/task-rights.ts';
+import { readProjectTaskGrantsSync, resolveProjectSpawnGrant } from '../../core/task-grants-config.ts';
+import { grantsOf, maySpawn, supervisedByFamilyRecord, supervisorIdOf } from '../../runs/task-rights.ts';
 import { supervisedRunsOf } from '../../runs/supervised.ts';
 import { hasPendingCompletionObligations } from '../../core/completion-obligation-registry.ts';
 import type { RunStore } from '../../runs/store.ts';
@@ -67,12 +68,18 @@ export function agentEnvForStep(...args: Parameters<typeof atStepOpen.agentEnvFo
 }
 
 /** Read-only snapshot of the launching run's supervision and delegation facts for launch parts. */
-export function launchRunSnapshot(store: RunStore, runId: string): LaunchRunSnapshot | undefined {
+export function launchRunSnapshot(store: RunStore, runId: string, repoRoot?: string): LaunchRunSnapshot | undefined {
   const run = store.getRun(runId);
   if (!run) return undefined;
   const supervisorRunId = supervisorIdOf(run);
   const recordedRunner = atTaskHead.recordedRunner(run);
   const autoMergePr = atTaskHead.autoMergePr(run);
+  const spawnGrant = run.delegation !== undefined
+    ? grantsOf(run).spawn
+    : resolveProjectSpawnGrant(readProjectTaskGrantsSync(repoRoot));
+  const canSpawn = run.delegation !== undefined
+    ? maySpawn(run)
+    : Boolean(spawnGrant && spawnGrant.kinds.length > 0 && spawnGrant.live > 0);
   return Object.freeze({
     id: run.id,
     ...(run.squawkCode ? { squawkCode: run.squawkCode } : {}),
@@ -85,7 +92,8 @@ export function launchRunSnapshot(store: RunStore, runId: string): LaunchRunSnap
     hasOpenCompletionRequests: hasPendingCompletionObligations(store, run),
     hasReceipts: run.delegation?.role === 'root' && run.delegation.receipts.length > 0,
     ...(run.delegation?.role === 'worker' ? { workspace: run.delegation.workspace } : {}),
-    maySpawn: maySpawn(run),
+    ...(spawnGrant === undefined ? {} : { spawnGrant }),
+    maySpawn: canSpawn,
     supervisedByFamilyRecord: supervisedByFamilyRecord(run),
     ...(autoMergePr ? { autoMergePr: true } : {}),
   });
@@ -106,7 +114,7 @@ export async function launchParts(
   const address: LaunchCockpitAddress = cockpit ? { origin: cockpit.origin, projectId: cockpit.projectId } : undefined;
   const attachment = host.historyDeletionPending(runId) ? undefined : host.launchSession();
   const projectId = attachment?.projectId ?? address?.projectId;
-  const run = launchRunSnapshot(store, runId);
+  const run = launchRunSnapshot(store, runId, repoRoot);
   const ensureRootDelegation = attachment?.ensureRootDelegation
     ? () => attachment.ensureRootDelegation?.(runId)
     : undefined;

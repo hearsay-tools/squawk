@@ -1,0 +1,202 @@
+import '../conversations/boot.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
+import { claudeRunner } from '../../runners/claude/definition.ts';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import type { SpawnGrant } from '@open-mercato/cezar-contract/delegation';
+import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import type { AgentRunResult, AgentRunSpec } from '../../core/agent-runner.ts';
+import type { LaunchRunSnapshot } from '../../core/launch-registry.ts';
+import * as runners from '../../core/runner-registry.ts';
+import '../../core/created-runners.testkit.ts';
+import type { Caller } from '../../core/session-credentials.ts';
+import { NO_SPAWN_GRANT } from '../../core/task-actor-policy.ts';
+import { CLAUDE_SPEC_SUPPORT } from '../../runners/claude/spec-support.ts';
+import { hostsLiveSharedWorker } from '../../runs/shared-hosts.ts';
+import { descendantWorkers } from '../../runs/supervised.ts';
+import { setRunStatus } from '../../runs/run-store.testkit.ts';
+import { scopeFixtureProcesses } from '../../task-scope/process-scope.testkit.ts';
+import { QUICK_TASK_WORKFLOW } from '../../workflows/types.ts';
+import { workerCleanups } from '../../workspaces/task-cleanup.ts';
+import { workersInstructions } from './launch-part.ts';
+import { fixture } from './service-engine.testkit.ts';
+
+sealTestRunners(claudeRunner);
+
+let f: ReturnType<typeof fixture>;
+const sessions: Array<{ spec: AgentRunSpec; finish(): void; fail(): void }> = [];
+const until = (predicate: () => boolean) => vi.waitFor(() => expect(predicate()).toBe(true), { timeout: 15_000, interval: 10 });
+const run = (id: string) => f.store.getRun(id)!;
+const callerOf = (runId: string): Caller => f.credentials.authenticate(f.credentials.issue('project', runId, randomUUID()))!;
+
+function writeSquawkConfig(data: Record<string, unknown>): void {
+  const dir = join(f.repoRoot, '.ai', 'squawk');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'config.json'), JSON.stringify(data), 'utf8');
+}
+
+beforeEach(() => {
+  vi.stubEnv('CEZ_DRY_RUN', '1');
+  vi.stubEnv('CEZ_AUTONAME', '0');
+  onTestFinished(scopeFixtureProcesses());
+  sessions.length = 0;
+  f = fixture(workerCleanups());
+  vi.spyOn(runners, 'createRunner').mockImplementation(async backend => ({
+    backend: backend ?? 'claude',
+    specSupport: CLAUDE_SPEC_SUPPORT,
+    systemPromptOnResume: 'resent',
+    interrupt: async () => {},
+    run: async () => ({ text: '', toolCalls: [], tokensUsed: 0 }),
+    startSession: spec => {
+      let open = true;
+      let finish!: () => void;
+      let fail!: () => void;
+      const done = new Promise<AgentRunResult>((resolve, reject) => {
+        finish = () => { open = false; resolve({ text: 'done', toolCalls: [], tokensUsed: 0 }); };
+        fail = () => { open = false; reject(new Error('worker boom')); };
+      });
+      sessions.push({ spec, finish, fail });
+      return {
+        get open() { return open; },
+        done,
+        send: async () => {},
+        interrupt: async () => { finish(); },
+        close: async () => { finish(); },
+      };
+    },
+  }));
+});
+
+afterEach(async () => {
+  for (const session of sessions) session.finish();
+  await f.dispose();
+});
+
+describe('per-project task grants', () => {
+  it('seeds allowWorkers and allowMessaging from .ai/squawk/config.json while allowing per-task overrides', () => {
+    writeSquawkConfig({ allowWorkers: false, allowMessaging: false });
+    const inherited = f.manager.startRun(QUICK_TASK_WORKFLOW, { task: 'inherited', worktree: false });
+    expect(run(inherited.id)).toMatchObject({ allowWorkers: false, allowMessaging: false });
+
+    const overridden = f.manager.startRun(QUICK_TASK_WORKFLOW, {
+      task: 'overridden',
+      worktree: false,
+      allowWorkers: true,
+      allowMessaging: true,
+    });
+    expect(run(overridden.id)).toMatchObject({ allowWorkers: true, allowMessaging: true });
+  });
+
+  it('stamps a 3-hop (4-layer) project spawnGrant on root init, propagates 3 hops, protects chained shared hosts, and cascades subtree stops', async () => {
+    const threeHop: SpawnGrant = {
+      kinds: ['owned-isolated', 'shared'],
+      live: 4,
+      children: {
+        kinds: ['shared'],
+        live: 2,
+        children: {
+          kinds: ['shared'],
+          live: 1,
+        },
+      },
+    };
+    writeSquawkConfig({ spawnGrant: threeHop });
+
+    // Start a fresh root task so ensureRootDelegation stamps the project's spawnGrant.
+    const root = f.manager.startRun(QUICK_TASK_WORKFLOW, { task: 'root task', worktree: false });
+    await until(() => sessions.length >= 1 && run(root.id).delegation?.role === 'root');
+    const rootDelegation = run(root.id).delegation;
+    expect(rootDelegation?.role === 'root' && rootDelegation.spawnGrant).toEqual(threeHop);
+    const rootCaller = callerOf(root.id);
+
+    // Hop 1: Root -> W1 (shared, runs in Root's directory)
+    const { workerId: w1Id } = await f.service.spawn(rootCaller, { task: 'layer 1', workspace: 'shared', requestId: randomUUID() });
+    await until(() => sessions.length >= 2);
+    const w1Delegation = run(w1Id).delegation;
+    expect(w1Delegation?.role === 'worker' && w1Delegation.spawnGrant).toEqual(threeHop.children);
+    expect(w1Delegation?.role === 'worker' && w1Delegation.workspace.kind === 'shared' && w1Delegation.workspace.hostRunId).toBe(root.id);
+    const w1Caller = callerOf(w1Id);
+
+    // Hop 2: W1 (shared) -> W2 (shared); hostRunId stays pinned to Root (the actual directory owner).
+    const { workerId: w2Id } = await f.service.spawn(w1Caller, { task: 'layer 2', workspace: 'shared', requestId: randomUUID() });
+    await until(() => sessions.length >= 3);
+    const w2Delegation = run(w2Id).delegation;
+    expect(w2Delegation?.role === 'worker' && w2Delegation.spawnGrant).toEqual(threeHop.children?.children);
+    expect(w2Delegation?.role === 'worker' && w2Delegation.workspace.kind === 'shared' && w2Delegation.workspace.hostRunId).toBe(root.id);
+    const w2Caller = callerOf(w2Id);
+
+    // Hop 3: W2 (shared) -> W3 (shared); W3 is Layer 3 (leaf of the 4-layer chain) and gets no spawnGrant.
+    const { workerId: w3Id } = await f.service.spawn(w2Caller, { task: 'layer 3', workspace: 'shared', requestId: randomUUID() });
+    await until(() => sessions.length >= 4);
+    const w3Delegation = run(w3Id).delegation;
+    expect(w3Delegation?.role === 'worker' && w3Delegation.spawnGrant).toBeUndefined();
+    expect(w3Delegation?.role === 'worker' && w3Delegation.workspace.kind === 'shared' && w3Delegation.workspace.hostRunId).toBe(root.id);
+    const w3Caller = callerOf(w3Id);
+
+    // Beyond leaf: W3 holds no spawn grant and is refused.
+    await expect(f.service.spawn(w3Caller, { task: 'too deep', workspace: 'shared', requestId: randomUUID() }))
+      .rejects.toMatchObject({ code: 'denied_scope', message: NO_SPAWN_GRANT });
+
+    // Chained shared-host protection: Root still sees live shared workers even through chained shared layers.
+    expect(hostsLiveSharedWorker(run(root.id), id => f.store.queries.listWorkersOf(id))).toBe(true);
+    // Transitive descendants of W1 include W2 and W3.
+    expect(descendantWorkers(f.store.queries, run(w1Id)).map(w => w.id).sort()).toEqual([w2Id, w3Id].sort());
+
+    // Settling W1 cascades cancellation across the entire subtree (W2 and W3).
+    setRunStatus(f.store, w1Id, RUN_STATUS.failed);
+    f.manager.reconcileWorkerWaits(root.id);
+    await until(() => [w2Id, w3Id].every(id => run(id).status === RUN_STATUS.cancelled || !['queued', 'running', 'waiting'].includes(run(id).status)));
+  });
+
+  it('renders worker and root launch instructions dynamically from spawnGrant', () => {
+    const baseRun: LaunchRunSnapshot = {
+      id: randomUUID(),
+      allowWorkers: true,
+      allowMessaging: true,
+      hasSupervisedTasks: false,
+      delegationRole: 'root',
+      hasOpenCompletionRequests: false,
+      hasReceipts: false,
+      maySpawn: true,
+      supervisedByFamilyRecord: false,
+    };
+
+    const customRootPrompt = workersInstructions(
+      { ...baseRun, spawnGrant: { kinds: ['shared'], live: 4, children: { kinds: ['owned-isolated', 'shared'], live: 2, children: { kinds: ['shared'], live: 1 } } } },
+      'claude',
+      true,
+    );
+    expect(customRootPrompt).toContain('At most 4 outstanding workers for this task (32 across the family)');
+    expect(customRootPrompt).toContain('This task may only spawn shared-workspace workers.');
+    expect(customRootPrompt).toContain('up to 2 isolated-worktree or shared-workspace workers of its own at a time (further nesting is allowed within the family 32-worker cap)');
+
+    const noSubWorkersRoot = workersInstructions(
+      { ...baseRun, spawnGrant: { kinds: ['owned-isolated', 'shared'], live: 8 } },
+      'claude',
+      true,
+    );
+    expect(noSubWorkersRoot).toContain('Workers you start cannot spawn sub-workers.');
+
+    const zeroGrantRoot = workersInstructions(
+      { ...baseRun, spawnGrant: { kinds: [], live: 0 }, maySpawn: false },
+      'claude',
+      true,
+    );
+    expect(zeroGrantRoot).toContain('This task holds no spawn grant under the project configuration');
+
+    const nestedWorkerPrompt = workersInstructions(
+      {
+        ...baseRun,
+        delegationRole: 'worker',
+        supervisorRunId: randomUUID(),
+        spawnGrant: { kinds: ['owned-isolated', 'shared'], live: 3, children: { kinds: ['shared'], live: 1 } },
+      },
+      'claude',
+      true,
+    );
+    expect(nestedWorkerPrompt).toContain('up to 3 isolated-worktree or shared-workspace Squawk workers at a time');
+    expect(nestedWorkerPrompt).toContain('Workers you start may also spawn sub-workers.');
+  });
+});

@@ -4,7 +4,7 @@
  * Each agent launch resolves them once, in ascending `order`, into session env entries,
  * system-prompt parts, cross-session restrictions and cleanup callbacks. Core knows no feature names.
  */
-import type { WorkerWorkspace } from '@open-mercato/cezar-contract';
+import type { SpawnGrant, WorkerWorkspace } from '@open-mercato/cezar-contract';
 import type { Home } from '../home/home.ts';
 import type { RunAccess, RunEventLog, RunLookup, TaskExecutions, WorkerExecutions } from '../runs/ports.ts';
 import { productEnv, productEnvEntries } from './product-env.ts';
@@ -43,6 +43,7 @@ export interface LaunchRunSnapshot {
   readonly hasOpenCompletionRequests: boolean;
   readonly hasReceipts: boolean;
   readonly workspace?: WorkerWorkspace | undefined;
+  readonly spawnGrant?: SpawnGrant | undefined;
   readonly maySpawn: boolean;
   readonly supervisedByFamilyRecord: boolean;
   readonly autoMergePr?: boolean | undefined;

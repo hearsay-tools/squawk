@@ -9,6 +9,7 @@ import { loadConfig, type CezConfig } from '../../config.ts';
 import { buildChildEnv } from '../../core/agent-env.ts';
 import type { AgentRunner, ContentBlock, RunnerFactory } from '../../core/agent-runner.ts';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../../core/agent-model-policy.ts';
+import { readProjectTaskGrantsSync } from '../../core/task-grants-config.ts';
 import { ModelIdentityError, formatModelIdentity, normalizeModelForBackend } from '../../core/model-identity.ts';
 import { RUNNER_FACTS } from '../../core/runner-facts.ts';
 import { parseDelegationEffort } from '../../core/effort.ts';
@@ -539,8 +540,9 @@ function taskSystemPrompt(store: RunStore, runId: string, source: LaunchSource, 
     : resolveExtraSystemPrompt(inputValue(source).systemPrompt, configValue(config).systemPrompt);
 }
 
-function acceptedRunFields(input: StartRunInput, workflow: WorkflowDef, effectiveInput: StartRunInput, clientRequest?: { id: string; hash: string }): CreateRunInput {
+function acceptedRunFields(input: StartRunInput, workflow: WorkflowDef, effectiveInput: StartRunInput, clientRequest?: { id: string; hash: string }, repoRoot?: string): CreateRunInput {
   const explicitTitle = input.title?.trim();
+  const projectGrants = readProjectTaskGrantsSync(repoRoot);
   return {
       title: explicitTitle || makeRunTitle(input.task, workflow),
       ...(explicitTitle ? { titleSummary: explicitTitle, titleOrigin: 'user' as const } : {}),
@@ -561,8 +563,8 @@ function acceptedRunFields(input: StartRunInput, workflow: WorkflowDef, effectiv
       archiveWhenDone: input.archiveWhenDone,
       autoMergePr: input.autoMergePr,
       // Stored explicitly, so a later change of the default never widens an existing task.
-      allowWorkers: input.allowWorkers !== false,
-      allowMessaging: input.allowMessaging !== false,
+      allowWorkers: input.allowWorkers ?? projectGrants.allowWorkers,
+      allowMessaging: input.allowMessaging ?? projectGrants.allowMessaging,
       notify: input.notify === true,
       // Persist the explicit opt-out so queued-run restart recovery and the
       // session Git routes can distinguish it from a removed isolated worktree.

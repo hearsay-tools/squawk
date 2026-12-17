@@ -148,12 +148,28 @@ describe('main dispatch', () => {
     expect(f.deps.serveCommand).not.toHaveBeenCalled();
   });
 
-  it('forwards an empty task and default access to runCommand for its own usage handling', async () => {
+  it('forwards an empty task and omitted access flags to runCommand so project defaults apply', async () => {
     const f = fixture(['run']);
     await f.run();
-    expect(f.deps.runCommand).toHaveBeenCalledWith(f.home, '/work', '', undefined, undefined, { allowWorkers: true, allowMessaging: true });
+    expect(f.deps.runCommand).toHaveBeenCalledWith(f.home, '/work', '', undefined, undefined, {});
     // A usage error is not a writer entry: preparation must not create the home.
     expect(f.deps.prepareOperatorHome).toHaveBeenCalledExactlyOnceWith(f.home, 'run-usage');
+  });
+
+  it('forwards explicit --workers and --messaging overrides and rejects conflicting pairs', async () => {
+    const explicit = fixture(['run', 'ship it', '--workers', '--messaging']);
+    await explicit.run();
+    expect(explicit.deps.runCommand).toHaveBeenCalledExactlyOnceWith(explicit.home, '/work', 'ship it', undefined, undefined, { allowWorkers: true, allowMessaging: true });
+
+    const conflictWorkers = fixture(['run', 'ship it', '--workers', '--no-workers']);
+    await conflictWorkers.run();
+    expect(conflictWorkers.processStub.exitCode).toBe(1);
+    expect(conflictWorkers.deps.runCommand).not.toHaveBeenCalled();
+
+    const conflictMessaging = fixture(['run', 'ship it', '--messaging', '--no-messaging']);
+    await conflictMessaging.run();
+    expect(conflictMessaging.processStub.exitCode).toBe(1);
+    expect(conflictMessaging.deps.runCommand).not.toHaveBeenCalled();
   });
 
   it('prepares Home before scaffolding init', async () => {

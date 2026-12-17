@@ -1,5 +1,5 @@
 import type { ConversationState, DelegationState, WorkerOperation } from '@open-mercato/cezar-contract';
-import { workerOperationSchema, type SpawnGrant, type WorkerWorkspace } from '@open-mercato/cezar-contract/delegation';
+import { DEFAULT_ROOT_SPAWN_GRANT, workerOperationSchema, type SpawnGrant, type WorkerWorkspace } from '@open-mercato/cezar-contract/delegation';
 import type { RunRecord } from './store.ts';
 
 /**
@@ -33,7 +33,7 @@ const NO_GRANTS: TaskGrants = { spawn: undefined, operate: [], operateFamily: []
  *  its supervisor's grant gives it (`childSpawnGrant`), never this default. */
 export const DEFAULT_GRANTS: Readonly<Record<'root' | 'worker', TaskGrants>> = {
   root: {
-    spawn: { kinds: ['owned-isolated', 'shared'], live: 32, children: { kinds: ['shared'], live: 1 } },
+    spawn: DEFAULT_ROOT_SPAWN_GRANT,
     operate: workerOperationSchema.options, operateFamily: ['inspect', 'wait', 'stop', 'destroy'], message: ['supervised', 'peer'],
   },
   worker: { spawn: undefined, operate: workerOperationSchema.options, operateFamily: [], message: ['supervisor', 'supervised'] },

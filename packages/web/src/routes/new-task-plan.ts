@@ -97,10 +97,12 @@ export function buildPlannedRunBody(opts: {
   images: readonly AttachmentInput[]
   archiveWhenDone?: boolean
   autoMergePr?: boolean
-  allowWorkers?: boolean
-  allowMessaging?: boolean
+  allowWorkers?: boolean | null
+  allowMessaging?: boolean | null
+  defaultAllowWorkers?: boolean
+  defaultAllowMessaging?: boolean
 }): CreateRunInput {
-  const { task, steps, agentProfile, model, modelsLocked, effort, runner, runnerExplicit, defaultRunner, images, archiveWhenDone, autoMergePr, allowWorkers, allowMessaging } =
+  const { task, steps, agentProfile, model, modelsLocked, effort, runner, runnerExplicit, defaultRunner, images, archiveWhenDone, autoMergePr, allowWorkers, allowMessaging, defaultAllowWorkers, defaultAllowMessaging } =
     opts
   return {
     task,
@@ -110,6 +112,6 @@ export function buildPlannedRunBody(opts: {
     effort: modelsLocked ? undefined : effort || undefined,
     runner: runnerOverride(runner, defaultRunner, runnerExplicit),
     images: images.length > 0 ? [...images] : undefined,
-    ...taskOptionFields({ archiveWhenDone, autoMergePr, allowWorkers, allowMessaging }),
+    ...taskOptionFields({ archiveWhenDone, autoMergePr, allowWorkers, allowMessaging, defaultAllowWorkers, defaultAllowMessaging }),
   }
 }

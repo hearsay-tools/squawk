@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { configuredSpawnGrantSchema } from './delegation.ts';
 import { perRunnerOptionalStrings } from './per-runner-optional-strings.ts';
 import { runnerModelOptionSchema } from './model-choices.ts';
 import { type Runner, runnerSchema } from './runner.ts';
@@ -372,6 +373,18 @@ export const configResponseSchema = z.object({
   worktreeTeardown: z.object({ commands: z.array(z.string()), timeoutSeconds: z.number() }).nullable(),
   /** Why `config.json`'s `worktreeTeardown` is invalid; null when it is valid or absent. */
   worktreeTeardownIssue: z.string().nullable(),
+  /** Project default for new tasks' `allowWorkers` switch; null = unset (defaults to true). */
+  allowWorkers: z.boolean().nullable(),
+  /** Resolved project default for new tasks' `allowWorkers` switch. */
+  effectiveAllowWorkers: z.boolean(),
+  /** Project default for new tasks' `allowMessaging` switch; null = unset (defaults to true). */
+  allowMessaging: z.boolean().nullable(),
+  /** Resolved project default for new tasks' `allowMessaging` switch. */
+  effectiveAllowMessaging: z.boolean(),
+  /** Project root spawn grant tree (up to 4 layers / 3 delegation hops); null = built-in default. */
+  spawnGrant: configuredSpawnGrantSchema.nullable(),
+  /** Resolved root spawn grant tree for new root tasks in this project. */
+  effectiveSpawnGrant: configuredSpawnGrantSchema,
 });
 export type ConfigResponse = z.infer<typeof configResponseSchema>;
 
@@ -408,6 +421,12 @@ export const setConfigInputSchema = z.object({
   /** Worktree teardown (hearsay-tools/squawk#914): the same shape, clear values and hosted-cockpit
    *  refusal as `worktreeSetup`. */
   worktreeTeardown: worktreeSetupConfigSchema.nullable().optional(),
+  /** Project default for new tasks' `allowWorkers`; null clears back to default (true). */
+  allowWorkers: z.boolean().nullable().optional(),
+  /** Project default for new tasks' `allowMessaging`; null clears back to default (true). */
+  allowMessaging: z.boolean().nullable().optional(),
+  /** Project root spawn grant tree (up to 4 layers / 3 delegation hops); null clears back to default. */
+  spawnGrant: configuredSpawnGrantSchema.nullable().optional(),
 });
 export type SetConfigInput = z.infer<typeof setConfigInputSchema>;
 

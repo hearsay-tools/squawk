@@ -17,6 +17,7 @@ import { listAgentConfig } from '../agent-config/service.ts';
 import { resolveArchiveOnMerge } from '../archive-on-merge-setting.ts';
 import { loadConfig, type CezConfig } from '../config.ts';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../core/agent-model-policy.ts';
+import { resolveProjectSpawnGrant, resolveProjectTaskAccess } from '../core/task-grants-config.ts';
 import { onUsage } from '../core/process-usage.ts';
 import { resolveRunnerId } from '../core/runner-registry.ts';
 import type { RunnerSkillCatalog } from '../core/runner-skill-catalog.ts';
@@ -178,6 +179,8 @@ export function createConfigRoutes(deps: ConfigRouteDeps) {
     const setup = reportWorktreeCommands(config.worktreeSetup);
     const teardown = reportWorktreeCommands(config.worktreeTeardown);
     const modelsLocked = agentModelsLocked(repoRoot, process.env, home);
+    const access = resolveProjectTaskAccess(config);
+    const effectiveSpawnGrant = resolveProjectSpawnGrant(config);
     return {
       archiveOnMerge: config.archiveOnMerge ?? null,
       effectiveArchiveOnMerge: archive.enabled,
@@ -198,6 +201,12 @@ export function createConfigRoutes(deps: ConfigRouteDeps) {
       worktreeSetupIssue: setup.issue,
       worktreeTeardown: teardown.value,
       worktreeTeardownIssue: teardown.issue,
+      allowWorkers: config.allowWorkers ?? null,
+      effectiveAllowWorkers: access.allowWorkers,
+      allowMessaging: config.allowMessaging ?? null,
+      effectiveAllowMessaging: access.allowMessaging,
+      spawnGrant: config.spawnGrant ?? null,
+      effectiveSpawnGrant,
     };
   };
 

@@ -7,6 +7,7 @@ import {
   readDraft,
   resetDraft,
   resolveComposerRunMode,
+  resolveComposerTaskAccess,
   writeDraft,
 } from './new-task-draft'
 
@@ -80,20 +81,33 @@ describe('the new-task draft store', () => {
     expect(readDraft()).toMatchObject({ archiveWhenDone: false, autoMergePr: false })
   })
 
-  it('defaults task access on, keeps an explicit off across starts and reloads', () => {
-    expect(readDraft()).toMatchObject({ allowWorkers: true, allowMessaging: true })
+  it('defaults task access to null (follow project), keeps an explicit choice across starts and reloads', () => {
+    expect(readDraft()).toMatchObject({ allowWorkers: null, allowMessaging: null })
     writeDraft({ ...readDraft('other'), text: 'Ship it', allowWorkers: false }, 'other')
-    expect(readDraft()).toMatchObject({ allowWorkers: true, allowMessaging: true })
+    expect(readDraft()).toMatchObject({ allowWorkers: null, allowMessaging: null })
     clearStartedDraft('other')
     const stored = localStorage.getItem('cez-new-task-draft:other')!
     resetDraft()
     localStorage.setItem('cez-new-task-draft:other', stored)
-    expect(readDraft('other')).toMatchObject({ allowWorkers: false, allowMessaging: true })
+    expect(readDraft('other')).toMatchObject({ allowWorkers: false, allowMessaging: null })
   })
 
-  it('reads absent or malformed task access as on', () => {
+  it('reads absent or malformed task access as null and resolves against project config defaults', () => {
     localStorage.setItem('cez-new-task-draft', JSON.stringify({ allowWorkers: 'false', allowMessaging: 0 }))
-    expect(readDraft()).toMatchObject({ allowWorkers: true, allowMessaging: true })
+    const draft = readDraft()
+    expect(draft).toMatchObject({ allowWorkers: null, allowMessaging: null })
+    expect(resolveComposerTaskAccess(draft, { effectiveAllowWorkers: false, effectiveAllowMessaging: false })).toEqual({
+      allowWorkers: false,
+      allowMessaging: false,
+      defaultAllowWorkers: false,
+      defaultAllowMessaging: false,
+    })
+    expect(resolveComposerTaskAccess({ allowWorkers: true, allowMessaging: null }, { effectiveAllowWorkers: false, effectiveAllowMessaging: false })).toEqual({
+      allowWorkers: true,
+      allowMessaging: false,
+      defaultAllowWorkers: false,
+      defaultAllowMessaging: false,
+    })
   })
 
   it('starts empty with the never-chosen sentinels', () => {
@@ -109,8 +123,8 @@ describe('the new-task draft store', () => {
       autonomous: null,
       archiveWhenDone: false,
       autoMergePr: false,
-      allowWorkers: true,
-      allowMessaging: true,
+      allowWorkers: null,
+      allowMessaging: null,
     })
   })
 
@@ -195,8 +209,8 @@ describe('the new-task draft store', () => {
       autonomous: null,
       archiveWhenDone: false,
       autoMergePr: false,
-      allowWorkers: true,
-      allowMessaging: true,
+      allowWorkers: null,
+      allowMessaging: null,
     })
 
     resetDraft()
@@ -213,8 +227,8 @@ describe('the new-task draft store', () => {
       autonomous: null,
       archiveWhenDone: false,
       autoMergePr: false,
-      allowWorkers: true,
-      allowMessaging: true,
+      allowWorkers: null,
+      allowMessaging: null,
     })
   })
 })

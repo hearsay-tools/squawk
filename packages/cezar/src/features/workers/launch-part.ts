@@ -6,6 +6,7 @@ import { isRegisteredRunner, runnersSealed } from '../../core/runner-registry.ts
 import { WORKERS_OFF } from '../../core/task-actor-policy.ts';
 import { commandText } from '../../home/command.ts';
 import type { LaunchPartDefinition, LaunchRunSnapshot } from '@hearsay-tools/squawk/plugin';
+import type { SpawnGrant } from '@hearsay-tools/squawk/plugin/contract/delegation';
 import { workspaceKind } from './workspace-kinds.ts';
 
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
@@ -29,6 +30,48 @@ function conversationsAvailable(): boolean {
   return !capabilitiesSealed() || registeredCapabilities().some(capability => capability.name === 'conversations');
 }
 
+function hasActiveSpawnGrant(grant: SpawnGrant | undefined): grant is SpawnGrant {
+  return Boolean(grant && grant.live > 0 && grant.kinds.length > 0);
+}
+
+function workspaceKindsPhrase(kinds: readonly SpawnGrant['kinds'][number][]): string {
+  if (kinds.length === 1) return kinds[0] === 'shared' ? 'shared-workspace' : 'isolated-worktree';
+  return 'isolated-worktree or shared-workspace';
+}
+
+function isDefaultChildGrant(grant: SpawnGrant): boolean {
+  return grant.live === 1 && grant.kinds.length === 1 && grant.kinds[0] === 'shared' && !hasActiveSpawnGrant(grant.children);
+}
+
+function workerSpawnSentence(run: LaunchRunSnapshot, workerCmd: string): string {
+  if (!run.maySpawn) return 'You cannot spawn Squawk workers.';
+  const grant = run.spawnGrant;
+  if (grant !== undefined && !hasActiveSpawnGrant(grant)) return 'You cannot spawn Squawk workers.';
+  if (!grant || isDefaultChildGrant(grant)) {
+    return `You may start one shared-workspace Squawk worker at a time; destroy it before you start the next. Run ${workerCmd} spawn --help first.`;
+  }
+  const noun = grant.live === 1 ? 'worker' : 'workers';
+  const nested = hasActiveSpawnGrant(grant.children) ? ' Workers you start may also spawn sub-workers.' : '';
+  return `You may start up to ${grant.live} ${workspaceKindsPhrase(grant.kinds)} Squawk ${noun} at a time; destroy finished workers to free capacity.${nested} Run ${workerCmd} spawn --help first.`;
+}
+
+function rootLimitSentence(grant: SpawnGrant | undefined): string {
+  const cap = !grant || grant.live === 32
+    ? 'At most 32 outstanding workers and 1,024 creations per parent'
+    : `At most ${grant.live} outstanding workers for this task (32 across the family) and 1,024 creations per parent`;
+  return `${cap}; destroy finished workers to free capacity (a worker that fails before its first step frees its own slot); at most 32 undelivered steering messages per worker.`;
+}
+
+function rootChildSpawnSentence(grant: SpawnGrant | undefined): string {
+  if (!grant) return 'A worker may start one shared-workspace worker of its own at a time.';
+  const child = grant.children;
+  if (!hasActiveSpawnGrant(child)) return 'Workers you start cannot spawn sub-workers.';
+  if (isDefaultChildGrant(child)) return 'A worker may start one shared-workspace worker of its own at a time.';
+  const noun = child.live === 1 ? 'worker' : 'workers';
+  const deeper = hasActiveSpawnGrant(child.children) ? ' (further nesting is allowed within the family 32-worker cap)' : '';
+  return `A worker may start up to ${child.live} ${workspaceKindsPhrase(child.kinds)} ${noun} of its own at a time${deeper}.`;
+}
+
 function workerRolePrompt(run: LaunchRunSnapshot, workerCmd: string, allowNativeSubagents: boolean): string {
   const notice = run.delegationRole === 'worker' && run.workspace ? workspaceKind(run.workspace).workerNotice : undefined;
   const parentAskGuidance = conversationsAvailable()
@@ -37,9 +80,7 @@ function workerRolePrompt(run: LaunchRunSnapshot, workerCmd: string, allowNative
   return [
     `You are an owned Squawk worker. Your parent run ID is ${run.supervisorRunId}.`,
     ...(notice ? [notice] : []),
-    run.maySpawn
-      ? `You may start one shared-workspace Squawk worker at a time; destroy it before you start the next. Run ${workerCmd} spawn --help first.`
-      : `You cannot spawn Squawk workers.`,
+    workerSpawnSentence(run, workerCmd),
     `You cannot control peers, merge automatically, or accept your own review.`,
     commandText(`Follow your assigned task and selected input context. ${parentAskGuidance} Do not wait for a human when your parent can decide.`),
     ...(allowNativeSubagents ? [`You may use native subagents for research, code reading and focused analysis.`] : []),
@@ -50,13 +91,19 @@ function workerRolePrompt(run: LaunchRunSnapshot, workerCmd: string, allowNative
 
 function rootRolePrompt(run: LaunchRunSnapshot, workerCmd: string, taskCmd: string, discoverCmd: string, allowNativeSubagents: boolean): string {
   const ownWorkersOnly = 'Message, steer and diff apply to workers you started yourself; a worker that one of your workers started is reached through that worker.';
-  if (!run.allowWorkers) {
+  if (!run.allowWorkers || (run.spawnGrant !== undefined && !hasActiveSpawnGrant(run.spawnGrant))) {
+    const notice = !run.allowWorkers
+      ? WORKERS_OFF
+      : 'This task holds no spawn grant under the project configuration and cannot start new Squawk workers.';
     return [
       ...(allowNativeSubagents ? [`Use native subagents for research, code reading and focused analysis.`] : []),
-      WORKERS_OFF,
+      notice,
       ...(run.hasReceipts ? [`You still manage the workers you own with task_list, task_status, task_result, task_send, task_stop, task_remove, task_diff and task_wait (or ${taskCmd} / ${workerCmd}). ${ownWorkersOnly} Collect the latest settled revision of every supervised task before completing.`] : []),
     ].join(' ');
   }
+  const kindRestriction = run.spawnGrant && run.spawnGrant.kinds.length === 1
+    ? [`This task may only spawn ${workspaceKindsPhrase(run.spawnGrant.kinds)} workers.`]
+    : [];
   return [
     ...(allowNativeSubagents ? [
       `Use native subagents for work that needs no separate worktree: research, code reading and focused analysis.`,
@@ -80,8 +127,9 @@ function rootRolePrompt(run: LaunchRunSnapshot, workerCmd: string, taskCmd: stri
     `Use task_result (or ${workerCmd} collect <worker-id>) to collect and acknowledge the latest settled revision before completing; Continue invalidates older readiness. A truncated summary names the summary endpoint / ${workerCmd} summary for line-range reads. Running output is partial.`,
     `A done while supervised tasks are live or uncollected is refused once with what to do first; calling done again while workers are live makes Squawk wait on them and wake you when all settle.`,
     `Review changes and deliberately integrate desired commits with Git before removal; no automatic merge or review acceptance. Destroy also accepts a running worker: it requests stop, waits up to 30 seconds for termination, stops the worker scope, then removes the worktree and branch.`,
-    `At most 32 outstanding workers and 1,024 creations per parent; destroy finished workers to free capacity (a worker that fails before its first step frees its own slot); at most 32 undelivered steering messages per worker.`,
-    `A worker may start one shared-workspace worker of its own at a time. ${ownWorkersOnly}`,
+    rootLimitSentence(run.spawnGrant),
+    ...kindRestriction,
+    `${rootChildSpawnSentence(run.spawnGrant)} ${ownWorkersOnly}`,
     `Credentials stay in the environment: never read, echo, forward or include them in commands, messages, prompts, events or files. This is cooperative local supervision, not process isolation.`,
   ].join(' ');
 }

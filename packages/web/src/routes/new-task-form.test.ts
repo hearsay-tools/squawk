@@ -59,6 +59,13 @@ describe('task access in create bodies (hearsay-tools/cezarion#2784)', () => {
     expect(buildCreateRunBody({ ...input, allowWorkers: false, allowMessaging: true })).toMatchObject({ allowWorkers: false })
     expect(buildCreateRunBody({ ...input, allowWorkers: true, allowMessaging: false })).toMatchObject({ allowMessaging: false })
   })
+
+  it('omits choices matching a project false default and sends explicit true overrides', () => {
+    expect(buildCreateRunBody({ ...input, allowWorkers: null, allowMessaging: null, defaultAllowWorkers: false, defaultAllowMessaging: false })).not.toHaveProperty('allowWorkers')
+    expect(buildCreateRunBody({ ...input, allowWorkers: false, allowMessaging: false, defaultAllowWorkers: false, defaultAllowMessaging: false })).not.toHaveProperty('allowWorkers')
+    expect(buildCreateRunBody({ ...input, allowWorkers: true, allowMessaging: false, defaultAllowWorkers: false, defaultAllowMessaging: false })).toMatchObject({ allowWorkers: true })
+    expect(buildCreateRunBody({ ...input, allowWorkers: true, allowMessaging: false, defaultAllowWorkers: false, defaultAllowMessaging: false })).not.toHaveProperty('allowMessaging')
+  })
 })
 
 describe('availableRunners (legacy renderChrome rule)', () => {

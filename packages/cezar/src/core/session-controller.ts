@@ -13,6 +13,7 @@ import { isLoopbackSessionHost, SESSION_BEARER_TOKEN_RE } from './session-http.t
 import { registeredSessionRoutes, sessionRoutesSealed, type SessionRouteDefinition, type SessionRouteEnv, type SessionRouteHost } from './session-route-registry.ts';
 import { startSessionTransport, type SessionTransport } from './session-transport.ts';
 import { isTaskActorRouteAllowed, taskActorFromCaller, type TaskActor } from './task-actor-policy.ts';
+import { projectRootSpawnGrant } from './task-grants-config.ts';
 
 export type SessionRunManager = TaskCleanupManager & Pick<RunManager,
   | 'setLaunchSession'
@@ -73,13 +74,19 @@ export interface CoreSessionControllerOptions {
   sessionUrlPrefix?: string | undefined;
 }
 
-function defaultRootDelegation(): DelegationState {
-  return { role: 'root', permissions: [...DEFAULT_GRANTS.root.operate], receipts: [] };
+export function defaultRootDelegation(repoRoot?: string): DelegationState {
+  const spawnGrant = projectRootSpawnGrant(repoRoot);
+  return {
+    role: 'root',
+    permissions: [...DEFAULT_GRANTS.root.operate],
+    ...(spawnGrant ? { spawnGrant } : {}),
+    receipts: [],
+  };
 }
 
 /** Bind one project's manager to a loopback session URL and credential registry. */
 export function attachLaunchSession(
-  project: Pick<SessionProject, 'id' | 'store' | 'manager'>,
+  project: Pick<SessionProject, 'id' | 'store' | 'manager'> & Partial<Pick<SessionProject, 'root'>>,
   url: string,
   credentials: CredentialRegistry,
 ): () => void {
@@ -93,7 +100,7 @@ export function attachLaunchSession(
     },
     ensureRootDelegation: runId => {
       if (!project.store.getRun(runId)?.delegation) {
-        project.store.commitDelegation([{ id: runId, delegation: defaultRootDelegation() }]);
+        project.store.commitDelegation([{ id: runId, delegation: defaultRootDelegation(project.root) }]);
       }
     },
   });

@@ -251,9 +251,11 @@ export function buildCreateRunBody(opts: {
   autonomous?: boolean
   archiveWhenDone?: boolean
   autoMergePr?: boolean
-  /** Task access: sent only when off; an absent key is on. */
-  allowWorkers?: boolean
-  allowMessaging?: boolean
+  /** Task access: sent only when it differs from the project default. */
+  allowWorkers?: boolean | null
+  allowMessaging?: boolean | null
+  defaultAllowWorkers?: boolean
+  defaultAllowMessaging?: boolean
 }): CreateRunInput {
   const {
     task,
@@ -272,6 +274,8 @@ export function buildCreateRunBody(opts: {
     autoMergePr,
     allowWorkers,
     allowMessaging,
+    defaultAllowWorkers,
+    defaultAllowMessaging,
   } = opts
   return {
     task,
@@ -287,18 +291,27 @@ export function buildCreateRunBody(opts: {
     images: images.length > 0 ? [...images] : undefined,
     worktree: worktree === false ? false : undefined,
     autonomous: autonomous === true ? true : undefined,
-    ...taskOptionFields({ archiveWhenDone, autoMergePr, allowWorkers, allowMessaging }),
+    ...taskOptionFields({ archiveWhenDone, autoMergePr, allowWorkers, allowMessaging, defaultAllowWorkers, defaultAllowMessaging }),
   }
 }
 
 /** The completion and task access keys of a start body (hearsay-tools/cezarion#2784). Each is sent
- *  only when it differs from the server default: completion controls when on, access when off. */
-export function taskOptionFields(options: { archiveWhenDone?: boolean | undefined; autoMergePr?: boolean | undefined; allowWorkers?: boolean | undefined; allowMessaging?: boolean | undefined }) {
+ *  only when it differs from the server/project default. */
+export function taskOptionFields(options: {
+  archiveWhenDone?: boolean | undefined
+  autoMergePr?: boolean | undefined
+  allowWorkers?: boolean | null | undefined
+  allowMessaging?: boolean | null | undefined
+  defaultAllowWorkers?: boolean | undefined
+  defaultAllowMessaging?: boolean | undefined
+}) {
+  const defaultWorkers = options.defaultAllowWorkers ?? true
+  const defaultMessaging = options.defaultAllowMessaging ?? true
   return {
     ...(options.archiveWhenDone ? { archiveWhenDone: true } : {}),
     ...(options.autoMergePr ? { autoMergePr: true } : {}),
-    ...(options.allowWorkers === false ? { allowWorkers: false } : {}),
-    ...(options.allowMessaging === false ? { allowMessaging: false } : {}),
+    ...(typeof options.allowWorkers === 'boolean' && options.allowWorkers !== defaultWorkers ? { allowWorkers: options.allowWorkers } : {}),
+    ...(typeof options.allowMessaging === 'boolean' && options.allowMessaging !== defaultMessaging ? { allowMessaging: options.allowMessaging } : {}),
   }
 }
 

@@ -216,9 +216,16 @@ export function withReplyOutcome(ledger: ConversationLedger, rootId: string, sta
 /** One write for the message, its ledger and the recipient's input; a message ID already in use
  *  there refuses the whole write. A peer that has not opened a session yet becomes a root task
  *  with its first message (spec § 2). */
-export function commitAccepted(store: RunStore, ledgerId: string, next: ConversationState, input: AgentInput | undefined, provision: boolean): void {
+export function commitAccepted(
+  store: RunStore,
+  ledgerId: string,
+  next: ConversationState,
+  input: AgentInput | undefined,
+  provision: boolean,
+  recipientDelegation?: DelegationState,
+): void {
   const message = next.messages.at(-1)!;
-  const delivery = input ? { recipientRunId: message.recipientRunId, input, ...(provision ? { recipientDelegation: rootDelegation() } : {}) } : undefined;
+  const delivery = input ? { recipientRunId: message.recipientRunId, input, ...(provision ? { recipientDelegation: recipientDelegation ?? rootDelegation() } : {}) } : undefined;
   try { store.commitConversation(ledgerId, next, delivery, { id: message.id, senderRunId: message.senderRunId, recipientRunId: message.recipientRunId }); }
   catch (error) {
     if (error instanceof ConversationIdInUseError) throw new DelegationPolicyError('invalid_input', error.message);

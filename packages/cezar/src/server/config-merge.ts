@@ -53,6 +53,9 @@ const fieldAppliers = {
   memoryLimitMb: (raw, body) => applyValue(raw, 'memoryLimitMb', body.memoryLimitMb, [null, 0]),
   worktreeSetup: (raw, body) => applyWorktreeCommands(raw, body, 'worktreeSetup'),
   worktreeTeardown: (raw, body) => applyWorktreeCommands(raw, body, 'worktreeTeardown'),
+  allowWorkers: (raw, body) => applyValue(raw, 'allowWorkers', body.allowWorkers),
+  allowMessaging: (raw, body) => applyValue(raw, 'allowMessaging', body.allowMessaging),
+  spawnGrant: (raw, body) => applyValue(raw, 'spawnGrant', body.spawnGrant),
   defaultModels: applyDefaultModels,
 } satisfies Record<keyof SetConfigInput, ApplyField>;
 

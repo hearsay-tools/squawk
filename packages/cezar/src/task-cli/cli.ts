@@ -108,8 +108,10 @@ export const OPERATIONS: Record<string, Operation> = {
       baseline: { type: 'string', help: '<ref>       Committed baseline ref for an owned supervised task (default parent-head).' },
       context: { type: 'string', help: "'<text>'     Selected context text for a supervised task; mutually exclusive with --context-file." },
       'context-file': { type: 'string', help: '<path|->  Read selected context text from a file, or stdin with -.' },
-      'no-workers': { type: 'boolean', help: `       Do not let this task start or resume Squawk workers (default on).` },
-      'no-messaging': { type: 'boolean', help: '     Block new peer-task messages; worker messages and replies to earlier requests stay (default on).' },
+      workers: { type: 'boolean', help: `          Let this task start or resume Squawk workers (overrides project default).` },
+      'no-workers': { type: 'boolean', help: `       Do not let this task start or resume Squawk workers (default from project config, or on).` },
+      messaging: { type: 'boolean', help: '        Allow new peer-task messages (overrides project default).' },
+      'no-messaging': { type: 'boolean', help: '     Block new peer-task messages; worker messages and replies to earlier requests stay (default from project config, or on).' },
       wait: { type: 'boolean', help: '               Then wait until the task needs you or ends (see wait).' },
       for: FOR_FLAG,
       'timeout-seconds': TIMEOUT_FLAG,
@@ -514,6 +516,8 @@ function validateStartFlags(values: Values): void {
     usageError('start cannot read both --task-file and --context-file from stdin');
   }
   if (values.notify && values['no-notify']) usageError('--notify and --no-notify cannot be used together');
+  if (values.workers && values['no-workers']) usageError('--workers and --no-workers cannot be used together');
+  if (values.messaging && values['no-messaging']) usageError('--messaging and --no-messaging cannot be used together');
   if (values.for !== undefined && !values.wait) usageError('--for needs --wait');
 }
 
@@ -566,8 +570,8 @@ function startToggles(values: Values) {
     ...(values['archive-when-done'] ? { archiveWhenDone: true } : {}),
     ...(values['auto-merge-pr'] ? { autoMergePr: true } : {}),
     ...(values['no-worktree'] ? { worktree: false } : {}),
-    ...(values['no-workers'] ? { allowWorkers: false } : {}),
-    ...(values['no-messaging'] ? { allowMessaging: false } : {}),
+    ...(values['no-workers'] ? { allowWorkers: false } : values.workers ? { allowWorkers: true } : {}),
+    ...(values['no-messaging'] ? { allowMessaging: false } : values.messaging ? { allowMessaging: true } : {}),
   };
 }
 type Printer = (value: unknown) => void;

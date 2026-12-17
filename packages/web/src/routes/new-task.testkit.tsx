@@ -133,6 +133,12 @@ export const CONFIG: ConfigResponse = {
   worktreeSetupIssue: null,
   worktreeTeardown: null,
   worktreeTeardownIssue: null,
+  allowWorkers: null,
+  effectiveAllowWorkers: true,
+  allowMessaging: null,
+  effectiveAllowMessaging: true,
+  spawnGrant: null,
+  effectiveSpawnGrant: { kinds: ['owned-isolated', 'shared'], live: 32, children: { kinds: ['shared'], live: 1 } },
 }
 
 export { WORKSPACE_CONFIG }

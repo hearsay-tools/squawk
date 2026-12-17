@@ -94,6 +94,22 @@ describe('the hero surface', () => {
     expect(postedBody()).not.toHaveProperty('allowMessaging')
   })
 
+  it('inherits project false defaults from /config and sends explicit true when toggled on', async () => {
+    serve({ config: { ...CONFIG, allowWorkers: false, effectiveAllowWorkers: false, allowMessaging: false, effectiveAllowMessaging: false } })
+    renderNewTask()
+    await pillReady()
+    const workers = screen.getByRole('switch', { name: 'Allow Squawk workers' })
+    const messaging = screen.getByRole('switch', { name: 'Allow task messaging' })
+    expect(workers.getAttribute('aria-checked')).toBe('false')
+    expect(messaging.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(workers)
+    expect(workers.getAttribute('aria-checked')).toBe('true')
+    fireEvent.change(textarea(), { target: { value: 'Override workers on' } })
+    await startTask()
+    expect(postedBody()).toMatchObject({ allowWorkers: true })
+    expect(postedBody()).not.toHaveProperty('allowMessaging')
+  })
+
   it.each([
     { label: 'workers absent alone', workers: false, conversations: true },
     { label: 'conversations absent alone', workers: true, conversations: false },
