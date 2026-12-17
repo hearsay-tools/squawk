@@ -499,9 +499,13 @@ describe('WorkspaceWorkingRoute', () => {
     renderWorking('/working?group=project')
     expect(await screen.findByText('Remote alpha job')).toBeTruthy()
     expect(await screen.findByText('Remote beta job')).toBeTruthy()
-    const remoteGroups = Array.from(
+    const remoteLinks = Array.from(
       document.querySelectorAll('[data-slot="working-table-fallback"] [data-slot="task-group"] [data-slot="group-project-link"]'),
-    ).map((el) => el.textContent)
-    expect(remoteGroups).toEqual(['Remote Alpha', 'Remote Beta'])
+    )
+    expect(remoteLinks.map((el) => el.textContent)).toEqual(['Remote Alpha', 'Remote Beta'])
+    expect(remoteLinks.map((el) => el.getAttribute('href'))).toEqual([
+      '/h/h1/p/r-alpha/working',
+      '/h/h1/p/r-beta/working',
+    ])
   })
 })

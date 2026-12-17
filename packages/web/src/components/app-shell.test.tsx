@@ -848,6 +848,26 @@ describe('AppShell', () => {
         expect(drawer()).not.toBeNull()
       })
 
+      it('stays open when a project index /p/:id/ canonicalizes in place to /p/:id/needs-you', async () => {
+        renderShell('/p/boot-repo/', {}, <NavigateHandle />)
+        openMenu()
+        await settle()
+        go('/p/boot-repo/needs-you', true)
+        expect(screen.getByTestId('location').textContent).toBe('/p/boot-repo/needs-you')
+        await settle()
+        expect(drawer()).not.toBeNull()
+      })
+
+      it('stays open when /p/default/ canonicalizes in place to /p/<boot>/needs-you', async () => {
+        renderShell('/p/default/', {}, <NavigateHandle />)
+        openMenu()
+        await settle()
+        go('/p/boot-repo/needs-you', true)
+        expect(screen.getByTestId('location').textContent).toBe('/p/boot-repo/needs-you')
+        await settle()
+        expect(drawer()).not.toBeNull()
+      })
+
       it('still closes on a pushed switch to another project\'s same view', async () => {
         renderShell('/p/default/', {}, <NavigateHandle />)
         openMenu()

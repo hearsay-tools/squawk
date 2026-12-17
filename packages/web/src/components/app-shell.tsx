@@ -217,18 +217,19 @@ export function AppShell({
   // on top of the view the user just asked for — and back/forward and the ⌘K palette (Step 4.3)
   // navigate without going through the drawer's own links at all.
   //
-  // One pathname change is not a navigation: `/p/default/…` is rewritten in place (a REPLACE) to
-  // `/p/<boot>/…` once the registry names the boot project (`ProjectScopeRoute`). The shell and
-  // its drawer already render the boot project from health before that, so a drawer opened in the
-  // gap shows the same view after it and must stay open. hearsay-tools/cezarion#1129: on a slow
-  // registry answer the rewrite closed a drawer the user had just opened.
+  // Two pathname changes are canonical in-place rewrites (REPLACE), not user navigations:
+  //   1. `/p/default/…` -> `/p/<boot>/…` once the registry names the boot project (`ProjectScopeRoute`).
+  //   2. `/p/<project>/` (or `/p/default/`) -> `/p/<project>/needs-you` when the project index route
+  //      canonicalizes to the default landing view (`hearsay-tools/squawk#5453`).
+  // The shell and its drawer already render the same project before the rewrite, so a drawer opened
+  // in the gap must stay open (hearsay-tools/cezarion#1129).
   const navigationType = useNavigationType()
   const menuPathname = React.useRef(pathname)
   React.useEffect(() => {
     const previous = menuPathname.current
     menuPathname.current = pathname
     if (previous === pathname) return
-    if (navigationType === 'REPLACE' && isBootAliasResolution(previous, pathname)) return
+    if (navigationType === 'REPLACE' && isInPlaceCanonicalRewrite(previous, pathname)) return
     setMenuOpen(false)
   }, [pathname, navigationType])
 
@@ -613,11 +614,18 @@ function MobileNavDrawer({
   )
 }
 
-/** `/p/default/<rest>` resolving to `/p/<boot>/<rest>`: the same view under its canonical id. */
-function isBootAliasResolution(previous: string, next: string): boolean {
-  return pathnameProjectId(previous) === 'default' &&
-    pathnameProjectId(next) !== null && pathnameProjectId(next) !== 'default' &&
-    stripProjectPrefix(previous) === stripProjectPrefix(next)
+/** Canonical in-place rewrites that preserve an open mobile drawer:
+ *  - `/p/default/<rest>` -> `/p/<boot>/<rest>` (boot alias resolution)
+ *  - `/p/<id>/` (or `/p/default/`) -> `/p/<id>/needs-you` (project index default landing redirect) */
+function isInPlaceCanonicalRewrite(previous: string, next: string): boolean {
+  const prevId = pathnameProjectId(previous)
+  const nextId = pathnameProjectId(next)
+  if (prevId === null || nextId === null) return false
+  const prevRest = stripProjectPrefix(previous)
+  const nextRest = stripProjectPrefix(next)
+  const isBootAlias = prevId === 'default' && nextId !== 'default'
+  if (isBootAlias && prevRest === nextRest) return true
+  return (nextId === prevId || isBootAlias) && prevRest === '/' && nextRest === '/needs-you'
 }
 
 /** Displayed-project navigation is shared by the desktop sidebar and the mobile task list. */

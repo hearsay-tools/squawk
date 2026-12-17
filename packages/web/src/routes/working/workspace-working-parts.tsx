@@ -37,7 +37,7 @@ function GroupHeading({ group, groupBy }: { group: TaskGroup; groupBy: GroupBy }
     return (
       <>
         <a
-          href={hostProjectHref(group.hostId, group.projectId ?? group.key)}
+          href={`${hostProjectHref(group.hostId, group.projectId ?? group.key)}working`}
           data-slot="group-project-link"
           className="hover:text-foreground hover:underline"
         >

@@ -751,7 +751,7 @@ function GroupedTaskLists({
                     group.hostId !== undefined ? (
                       <>
                         <a
-                          href={hostProjectHref(group.hostId, group.projectId ?? group.key)}
+                          href={`${hostProjectHref(group.hostId, group.projectId ?? group.key)}finished`}
                           data-slot="group-project-link"
                           className="hover:text-foreground hover:underline"
                         >
