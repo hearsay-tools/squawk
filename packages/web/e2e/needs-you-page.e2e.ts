@@ -1,10 +1,12 @@
 import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterAll, beforeAll, expect, it } from 'vitest'
+import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { AgentBrowser, bootProjectId, readTestEnv } from './agent-browser'
 import { dismissWithEscape } from './contrast'
 import { withFiniteLive } from './finite-live'
-import { ids, needsYouApi } from './fixtures/needs-you'
+import { ids, needsYouApi, radarApi, radarTaskRecord, type RadarFixtureOptions } from './fixtures/needs-you'
 import { settleVisual } from './visual-ready'
 
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/needs-you-page')
@@ -108,8 +110,140 @@ it('does not claim the workspace is clear when a project could not be read', asy
   const url = await open('partial')
   browser.waitForFunction(`document.querySelector('${page}')?.innerText.includes('Could not read 1 project')`)
   expect(browser.evaluate(`document.querySelector('${page}').innerText`)).not.toContain('Clear skies')
+  expect(browser.count('[data-slot="clear-skies-radar"]')).toBe(0)
   expect(browser.url()).toBe(url)
 })
+
+async function openRadar(scope: 'project' | 'workspace', options: RadarFixtureOptions, width = 1440, height = 1000) {
+  browser.setViewport(width, height)
+  const url = scope === 'workspace' ? `${base}/needs-you` : `${base}/p/${project}/needs-you`
+  await withFiniteLive(browser, () => browser.goto(url), radarApi(project, options))
+  return url
+}
+
+it('shows the centered 160px radar, enforces caps, updates live without reload, opens a task on click, and stops sweep on reduced motion', async () => {
+  const url = await openRadar('project', {
+    runningCount: 6,
+    workspaceMax: 4,
+    projectMax: 8,
+    includeWorker: true,
+    includeQueued: true,
+    live: true,
+  })
+  browser.waitForFunction(`document.querySelector('[data-slot="clear-skies-radar"]') !== null`)
+  browser.evaluate(`window.__noReloadToken = 'alive'`)
+
+  const metrics = browser.evaluate<{
+    dialW: number; dialH: number; ariaHidden: string | null; dotCount: number;
+    headingCentered: boolean; sweepAnimation: string; text: string; firstAriaLabel: string | null;
+  }>(`(() => {
+    const dial = document.querySelector('[data-slot="clear-skies-radar-dial"]');
+    const dialRect = dial.getBoundingClientRect();
+    const pageRect = document.querySelector('${page}').getBoundingClientRect();
+    const headingRect = document.querySelector('[data-slot="clear-skies-empty"] h2').getBoundingClientRect();
+    const sweep = document.querySelector('[data-slot="clear-skies-radar-sweep"]');
+    const dots = document.querySelectorAll('[data-slot="clear-skies-radar-dot"]');
+    const pageCenter = pageRect.left + pageRect.width / 2;
+    const headingCenter = headingRect.left + headingRect.width / 2;
+    return {
+      dialW: Math.round(dialRect.width),
+      dialH: Math.round(dialRect.height),
+      ariaHidden: dial.getAttribute('aria-hidden'),
+      dotCount: dots.length,
+      headingCentered: Math.abs(pageCenter - headingCenter) <= 2,
+      sweepAnimation: getComputedStyle(sweep).animationName,
+      text: document.querySelector('[data-slot="clear-skies-empty"]').innerText,
+      firstAriaLabel: dots[0]?.getAttribute('aria-label') ?? null,
+    };
+  })()`)
+
+  expect(Math.abs(metrics.dialW - 160)).toBeLessThanOrEqual(1)
+  expect(Math.abs(metrics.dialH - 160)).toBeLessThanOrEqual(1)
+  expect(metrics.ariaHidden).toBe('true')
+  expect(metrics.headingCentered).toBe(true)
+  expect(metrics.dotCount).toBe(4)
+  expect(metrics.text).toContain('Clear skies')
+  expect(metrics.text).toContain('6 agents are working. You get a notification when one needs you.')
+  expect(metrics.firstAriaLabel).toBe('0801 Radar task 0801')
+  expect(metrics.sweepAnimation).not.toBe('none')
+
+  // Verify reduced motion stops the sweep animation
+  await browser.withCdp(async (request) => {
+    const { targetInfos } = await request('Target.getTargets')
+    const target = targetInfos.find((t: { type: string; url: string }) => t.type === 'page' && t.url === url)
+    const { sessionId } = await request('Target.attachToTarget', { targetId: target.targetId, flatten: true })
+    try {
+      await request('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, sessionId)
+      const reducedAnim = browser.evaluate<string>(`getComputedStyle(document.querySelector('[data-slot="clear-skies-radar-sweep"]')).animationName`)
+      expect(reducedAnim).toBe('none')
+    } finally {
+      await request('Emulation.setEmulatedMedia', { features: [] }, sessionId)
+      await request('Target.detachFromTarget', { sessionId })
+    }
+  })
+
+  // Live SSE updates without page reload: finish 3 running tasks -> 3 dots remain
+  for (const idx of [4, 5, 6]) {
+    const doneSummary = toRunSummary(radarTaskRecord(idx, { status: RUN_STATUS.done }))
+    browser.evaluate(`window.__pushRunSummary(${JSON.stringify(doneSummary)})`)
+  }
+  browser.waitForFunction(`document.querySelectorAll('[data-slot="clear-skies-radar-dot"]').length === 3`)
+  expect(browser.evaluate(`document.querySelector('[data-slot="clear-skies-empty"]').innerText`)).toContain('3 agents are working.')
+
+  // Live SSE start: add a new running task -> 4th dot appears without reload
+  const liveAdded = toRunSummary(radarTaskRecord(99, { squawkCode: '0899', title: 'Live started task', titleSummary: 'Live started task' }))
+  browser.evaluate(`window.__pushRunSummary(${JSON.stringify(liveAdded)})`)
+  browser.waitForFunction(`document.querySelectorAll('[data-slot="clear-skies-radar-dot"]').length === 4`)
+  expect(browser.evaluate(`document.querySelector('[data-slot="clear-skies-empty"]').innerText`)).toContain('0899')
+  expect(browser.evaluate(`window.__noReloadToken`)).toBe('alive')
+
+  // Click the 0801 dot link to open its task
+  const point = browser.waitForStable<{ x: number; y: number }>(`(() => {
+    const link = document.querySelector('[data-slot="clear-skies-radar-dot"][aria-label="0801 Radar task 0801"]');
+    if (!link) return null;
+    const label = link.querySelector('[data-slot="clear-skies-dot-label"]');
+    const box = (label || link).getBoundingClientRect();
+    const x = box.left + box.width / 2, y = box.top + box.height / 2;
+    return link.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+  })()`, { holdMs: 120, failure: 'Radar dot 0801 not clickable' })
+  browser.tapAt(point.x, point.y)
+  browser.waitForFunction(`location.pathname === '/p/${project}/tasks/00000000-0000-4000-8000-000000000001' && document.body.innerText.includes('Radar task 0801')`)
+}, 60_000)
+
+it('never shows the radar or Clear skies when workspace config fails to load', async () => {
+  await openRadar('project', { runningCount: 2, workspaceMax: 4, configError: true })
+  browser.waitForFunction(`document.querySelector('[role="alert"]')?.innerText.includes('Could not load decisions.')`)
+  expect(browser.count('[data-slot="clear-skies-radar"]')).toBe(0)
+  expect(browser.evaluate(`document.body.innerText`)).not.toContain('Clear skies')
+})
+
+it.each([[1440, 1000], [360, 640]] as const)('plots 16 non-overlapping radar dots without clipping at %i × %i in both themes', async (width, height) => {
+  await openRadar('workspace', { runningCount: 16, workspaceMax: 16 }, width, height)
+  browser.waitForFunction(`document.querySelectorAll('[data-slot="clear-skies-radar-dot"]').length === 16`)
+  for (const theme of ['dark', 'light'] as const) {
+    browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
+    settleVisual(browser, page, { theme, idle: true })
+    const layout = browser.evaluate<{
+      count: number; overlaps: Array<[number, number]>; clipped: boolean; overflow: boolean;
+    }>(`(() => {
+      const labels = Array.from(document.querySelectorAll('[data-slot="clear-skies-dot-label"]')).map(el => el.getBoundingClientRect());
+      const overlaps = [];
+      for (let i = 0; i < labels.length; i += 1) {
+        for (let j = i + 1; j < labels.length; j += 1) {
+          const a = labels[i], b = labels[j];
+          if (Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, b.top - a.bottom) <= 0) overlaps.push([i, j]);
+        }
+      }
+      const empty = document.querySelector('[data-slot="clear-skies-empty"]');
+      const clipped = labels.some(r => r.left < 0 || r.right > window.innerWidth)
+        || (empty ? empty.scrollWidth > empty.clientWidth + 1 : true);
+      const overflow = document.documentElement.scrollWidth > window.innerWidth + 1;
+      return { count: labels.length, overlaps, clipped, overflow };
+    })()`)
+    expect(layout).toEqual({ count: 16, overlaps: [], clipped: false, overflow: false })
+    browser.screenshot(resolve(artifacts, `radar-16-${width}x${height}-${theme}.png`))
+  }
+}, 60_000)
 
 it.each([[1440, 1000], [360, 640]] as const)('shows three task groups at %i × %i in both themes', async (width, height) => {
   await open('capture', width, height)
