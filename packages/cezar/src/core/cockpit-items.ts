@@ -2,7 +2,7 @@ import { z } from 'zod';
 import {
   cockpitItemIdSchema, cockpitNavigationItemSchema, cockpitPageActionSchema,
   cockpitTaskFilterItemSchema, cockpitTaskLineSchema, cockpitTaskRowLabelSchema,
-  MAX_COCKPIT_PAGE_ACTIONS_PER_PAGE, MAX_COCKPIT_TASK_ROW_LABELS,
+  MAX_COCKPIT_PAGE_ACTIONS_PER_PAGE, MAX_COCKPIT_TASK_FILTERS, MAX_COCKPIT_TASK_ROW_LABELS,
   type CockpitNavigationItem, type CockpitPageAction, type CockpitTaskFilterItem, type CockpitTaskLine, type CockpitTaskRowLabel,
 } from '@open-mercato/cezar-contract/cockpit-items';
 import type { RegisteredScreen } from './cockpit-screen-registry.ts';
@@ -23,12 +23,11 @@ import {
 
 export {
   COCKPIT_TASK_TAB_TIMEOUT_MS,
+  MAX_COCKPIT_TASK_FILTERS,
   cockpitTaskTabGroups,
   startCockpitTaskTabWatches,
   type CockpitTaskTabDefinition,
 };
-
-export const MAX_COCKPIT_TASK_FILTERS = 16;
 
 export type CockpitNavigationDefinition = CockpitNavigationItem & {
   enabled?: (env: NodeJS.ProcessEnv) => boolean;
