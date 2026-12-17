@@ -15,6 +15,7 @@ import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { GithubCommentsData, GithubItem, GithubPrChangesData, GithubPrMergeState, GithubPrMergeStateResponse, GithubTimelineEvent } from '@open-mercato/cezar-api-client'
 
 import { chooseOption, openOptions, selectedValue } from '@/test/option-select.testkit'
+import { makeHealthResponse } from '@/test/multi-host.testkit'
 import { GithubItemDetail, threadCountLabel } from './github-item-detail'
 
 const PR_42: GithubItem = {
@@ -576,7 +577,7 @@ describe('merging from the detail (#692)', () => {
       } else if (url.includes('/ref-status')) {
         refStatusCalls.push(url)
         body = { available: true, prs: { 42: merged ? 'merged' : 'open' }, issues: {}, recheckAfterMs: null }
-      } else if (url.endsWith('/health')) body = { bootProject: 'p1' }
+      } else if (url.endsWith('/health')) body = makeHealthResponse('p1')
       return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
     })
     return refStatusCalls
@@ -667,7 +668,7 @@ describe('merging from the detail (#692)', () => {
         return respond({ merged: true, number: 42, url: PR_42.url, method: 'squash' })
       }
       if (url.includes('/merge-state')) return respond(MERGE_STATE)
-      if (url.endsWith('/health')) return respond({ bootProject: 'p1' })
+      if (url.endsWith('/health')) return respond(makeHealthResponse('p1'))
       return respond({ available: true, comments: [] })
     })
     setApiScope('p1')
@@ -710,7 +711,7 @@ describe('merging from the detail (#692)', () => {
         return respond(refreshed)
       }
       if (url.includes('/merge-state')) return respond(MERGE_STATE)
-      if (url.endsWith('/health')) return respond({ bootProject: 'p1' })
+      if (url.endsWith('/health')) return respond(makeHealthResponse('p1'))
       return respond({ available: true, comments: [] })
     })
     setApiScope('p1')

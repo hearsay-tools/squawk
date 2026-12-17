@@ -1,4 +1,5 @@
 import { workerInspectionSchema } from '@open-mercato/cezar-api-client/contract/delegation'
+import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { WAIT_KIND, makeTimerWait, makeWorkerWait } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 import { useState } from 'react'
@@ -63,7 +64,9 @@ function setup(
       destroyed.push(workerId)
       return destroyResponse(workerId)
     }
-    if (path.endsWith('/run-summaries')) return json(summaries)
+    if (path.endsWith('/run-summaries')) {
+      return json(summaries.map(summary => 'workflowLabel' in summary ? summary : { ...toRunSummary(summary), ...('waitingOn' in summary ? { waitingOn: summary.waitingOn } : {}) }))
+    }
     return json({})
   }))
   const client = createQueryClient(); client.setDefaultOptions({ queries: { retry: false } })

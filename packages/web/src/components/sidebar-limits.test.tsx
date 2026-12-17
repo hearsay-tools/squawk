@@ -6,6 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { ProjectListEntry, RunRecord } from '@open-mercato/cezar-api-client'
 import { createQueryClient } from '@/api/query-client'
+import { makeHealthResponse } from '@/test/multi-host.testkit'
+import { summaryOf } from '@/test/run-summary-fixture'
 import { SidebarOriginProvider } from './sidebar-origin-filter'
 import { AppShell } from './app-shell'
 import { ThemeProvider } from './theme-provider'
@@ -15,7 +17,7 @@ const FIXED_TIME = '2026-07-14T10:00:00Z'
 const project: ProjectListEntry = { id: 'boot', name: 'Boot', root: '/boot', addedAt: FIXED_TIME, lastOpenedAt: FIXED_TIME, source: 'local', status: 'ok', repoUrl: 'https://github.com/o/r' }
 
 // 12 unpinned Needs you rows + 1 pinned/1 unpinned Working + 1 pinned/1 unpinned Finished.
-const runs: RunRecord[] = [
+const runs = ([
   ...Array.from({ length: 12 }, (_, index) => {
     const number = index + 1
     return {
@@ -35,11 +37,10 @@ const runs: RunRecord[] = [
   { id: 'w-plain', title: 'Unpinned working', workflow: 'default', task: 'task', status: RUN_STATUS.running, createdAt: FIXED_TIME, tokensUsed: 0, archived: false, steps: [], referencedIssueUrl: 'https://github.com/o/r/issues/22' },
   { id: 'f-pin', title: 'Pinned finished', workflow: 'default', task: 'task', status: RUN_STATUS.done, pinned: true, createdAt: FIXED_TIME, tokensUsed: 0, archived: false, steps: [], referencedIssueUrl: 'https://github.com/o/r/issues/31' },
   { id: 'f-plain', title: 'Unpinned finished', workflow: 'default', task: 'task', status: RUN_STATUS.done, createdAt: FIXED_TIME, tokensUsed: 0, archived: false, steps: [], referencedIssueUrl: 'https://github.com/o/r/issues/32' },
-]
+] as RunRecord[]).map(summaryOf)
 
 const EXPECTED_IDS = [...Array.from({ length: 12 }, (_, i) => `n${i + 1}`), 'w-pin', 'f-pin']
 const EXPECTED_ISSUES = [...Array.from({ length: 12 }, (_, i) => String(i + 1)), '21', '31'].sort()
-
 beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
   vi.stubGlobal('ResizeObserver', class { observe() {}; unobserve() {}; disconnect() {} })
@@ -65,7 +66,7 @@ it.each([['desktop', true], ['mobile', true], ['desktop', false], ['mobile', fal
   const requested: string[] = []
   vi.stubGlobal('fetch', vi.fn(async input => {
     const url = String(input).replace('?archived=recent', ''); requested.push(url)
-    const body = url.endsWith('/projects') ? { projects: [{ ...project, id: projectId }], bootProject: 'boot' } : url.endsWith('/run-summaries') ? runs : url.endsWith('/health') ? { bootProject: 'boot' } : url.includes('/ref-status') ? { available: true, prs: {}, issues: {}, conflicts: [], recheckAfterMs: null } : {}
+    const body = url.endsWith('/projects') ? { projects: [{ ...project, id: projectId }], bootProject: 'boot' } : url.endsWith('/run-summaries') ? runs : url.endsWith('/health') ? makeHealthResponse('boot') : url.includes('/ref-status') ? { available: true, prs: {}, issues: {}, conflicts: [], recheckAfterMs: null } : {}
     return new Response(JSON.stringify(body), { status: 200 })
   }))
   const visible = renderSidebar(client, surface, projectId, boot)
@@ -82,7 +83,7 @@ it.each((['desktop', 'mobile'] as const).flatMap(surface => [null, [], 3, 'bad',
   const requested: string[] = []
   vi.stubGlobal('fetch', vi.fn(async input => {
     const url = String(input).replace('?archived=recent', ''); requested.push(url)
-    return new Response(JSON.stringify(url.endsWith('/projects') ? { projects: [project], bootProject: 'boot' } : url.endsWith('/run-summaries') ? runs : url.includes('/ref-status') ? { available: true, prs: {}, issues: {}, conflicts: [], recheckAfterMs: null } : {}))
+    return new Response(JSON.stringify(url.endsWith('/projects') ? { projects: [project], bootProject: 'boot' } : url.endsWith('/run-summaries') ? runs : url.endsWith('/health') ? makeHealthResponse('boot') : url.includes('/ref-status') ? { available: true, prs: {}, issues: {}, conflicts: [], recheckAfterMs: null } : {}))
   }))
   const visible = renderSidebar(client, surface, 'boot', true)
   await waitFor(() => expect(visible()).toEqual(EXPECTED_IDS))

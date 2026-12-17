@@ -1,11 +1,14 @@
 import '../built-in-wait-kinds.testkit.ts';
-import '../features/automations/server-hook.testkit.ts';
-import { AUTOMATIONS_STORE_STATE_KEY } from '../features/automations/automations-routes.ts';
 import { registerBundledRunners } from '../core/bundled-runners.testkit.ts';
+import { sealCapabilities } from '../core/capability-registry.ts';
+import { cockpitItemsSealed, sealCockpitItems } from '../core/cockpit-items.ts';
 import { sealRunners } from '../core/runner-registry.ts';
+import { sealServerHooks, serverHooksSealed } from '../core/server-hook-registry.ts';
+import automationsPlugin from '../features/automations/index.ts';
 import { Home } from '../home/home.ts';
 import { useTestHome } from '../home/test-home.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
+import { runPluginSetup } from '../plugin/api.ts';
 import { RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,6 +29,12 @@ import { createApp } from './server.ts';
  */
 await registerBundledRunners();
 sealRunners();
+if (!serverHooksSealed()) {
+  await runPluginSetup(automationsPlugin, { bundledFeature: 'automations', pluginName: 'automations' });
+  sealServerHooks();
+  sealCapabilities();
+  if (!cockpitItemsSealed()) sealCockpitItems();
+}
 
 describe('run summaries API', () => {
   const savedHome = process.env.HSQ_HOME;
@@ -163,12 +172,17 @@ describe('run summaries API', () => {
       expect(await getJson('/api/v1/p/default/run-summaries/archived?limit=3')).toEqual(await getJson('/api/v1/run-summaries/archived?limit=3'));
     });
 
-    it('matches a task by its automation name while automations are on, and by its id otherwise (hearsay-tools/cezarion#1616)', async () => {
-      // The page shows each task's origin line, so a search finds what that line names. The
-      // summary holds the automation's id, never its name, so the SQL prefilter must not drop it.
-      reseed([run('nightly', 300, { automationTrigger: {
-        automationId: 'auto-7f3', automationRevision: 1, receiptId: 'r1', trigger: 'schedule', occurrenceAt: at(300),
-      } })]);
+    it('matches a task by its automation name or missing-definition id while automations are on, and omits extra search text when disabled', async () => {
+      // The page shows each task's projected row label, so a search finds what that label names.
+      // The summary holds the automation's id, never its name, so the SQL prefilter widens.
+      reseed([
+        run('nightly', 300, { automationTrigger: {
+          automationId: 'auto-7f3', automationRevision: 1, receiptId: 'r1', trigger: 'schedule', occurrenceAt: at(300),
+        } }),
+        run('orphaned', 301, { automationTrigger: {
+          automationId: 'deleted-auto-99', automationRevision: 1, receiptId: 'r2', trigger: 'schedule', occurrenceAt: at(301),
+        } }),
+      ]);
       const automationStore = AutomationStore.open(join(repoRoot, '.ai/squawk'));
       automationStore.create({
         name: 'Dependency bump', kind: 'schedule', enabled: false,
@@ -176,7 +190,7 @@ describe('run summaries API', () => {
       } as Parameters<AutomationStore['create']>[0], 'auto-7f3');
       const search = async (q: string) => {
         const res = await apiRequest(createApp({ home: testHome(),
-          repoRoot, store, bootProjectState: { [AUTOMATIONS_STORE_STATE_KEY]: automationStore }, manager: {} as RunManager, version: '0.0.0-test',
+          repoRoot, store, manager: {} as RunManager, version: '0.0.0-test',
         }), `/api/v1/run-summaries/archived?q=${encodeURIComponent(q)}`);
         expect(res.status).toBe(200);
         return archivedRunsResponseSchema.parse(await res.json()).runs.map((row) => row.id);
@@ -187,9 +201,13 @@ describe('run summaries API', () => {
         expect(await search('dependency')).toEqual(['nightly']);
         expect(await search('bump nightly')).toEqual(['nightly']);
         expect(await search('dependency missing')).toEqual([]);
+        // Missing/deleted automation definition falls back to matching by recorded automationId while enabled.
+        expect(await search('deleted-auto-99')).toEqual(['orphaned']);
+        // Disabled Automations emits no row label and adds no extra search text.
         process.env.HSQ_AUTOMATIONS = '0';
         expect(await search('dependency')).toEqual([]);
-        expect(await search('auto-7f3')).toEqual(['nightly']);
+        expect(await search('auto-7f3')).toEqual([]);
+        expect(await search('deleted-auto-99')).toEqual([]);
       } finally {
         if (saved === undefined) delete process.env.HSQ_AUTOMATIONS;
         else process.env.HSQ_AUTOMATIONS = saved;

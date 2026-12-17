@@ -1,4 +1,4 @@
-import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { NOW, RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { projectAddress } from './run-address'
 import { configureLiveSession, resetLiveSession } from './live-coordinator'
 import { focusManager, QueryClientProvider } from '@tanstack/react-query'
@@ -113,8 +113,22 @@ const HEALTH = {
   repo: { root: '/home/me/cezar', branch: 'main' },
   checks: [],
   defaultRunner: 'claude',
+  forge: null,
+  projects: [],
+  bootProject: null,
   capabilities: { localHandoff: true, settingsAdmin: true, remoteSettingsAdmin: false, automations: false },
 }
+
+const makeRunSummary = (id: string, title: string) => ({
+  id,
+  title,
+  status: RUN_STATUS.running,
+  createdAt: NOW,
+  archived: false,
+  workflow: 'quick-task',
+  workflowLabel: 'quick-task',
+  tokensUsed: 0,
+})
 
 /** Just enough WebSocket for useHealth's topic subscription (api/ws.ts): records the frames the
  *  client sends, lets the test drive `open` and deliver server frames by hand. */
@@ -770,7 +784,7 @@ describe('usePutAgentConfigFile', () => {
 
 describe('useRuns', () => {
   it('goes loading → data', async () => {
-    fetchMock.mockResolvedValue(json([{ id: 'run-1', title: 'Fix it', status: RUN_STATUS.running }]))
+    fetchMock.mockResolvedValue(json([makeRunSummary('run-1', 'Fix it')]))
     const { result } = renderHook(() => useRuns(), { wrapper: wrapper() })
 
     expect(result.current.isPending).toBe(true)
@@ -789,7 +803,7 @@ describe('useProjectRuns key changes (hearsay-tools/squawk#3048)', () => {
     { name: 'starts empty when another project moves to the default alias', from: { projectId: 'shop', boot: false }, to: { projectId: 'boot', boot: true }, kept: false },
     { name: 'starts empty when the default alias moves to a project id key', from: { projectId: 'boot', boot: true }, to: { projectId: 'boot', boot: false }, kept: false },
   ])('$name', async ({ from, to, kept }) => {
-    const first = [{ id: 'first-run', title: 'First', status: RUN_STATUS.running }]
+    const first = [makeRunSummary('first-run', 'First')]
     const held = deferredResponse()
     fetchMock.mockResolvedValueOnce(json(first)).mockReturnValueOnce(held.promise)
     const client = createQueryClient()
@@ -807,7 +821,7 @@ describe('useProjectRuns key changes (hearsay-tools/squawk#3048)', () => {
     // A placeholder is shown only: the new key holds nothing until its own fetch answers.
     expect(client.getQueryData(toKey)).toBeUndefined()
 
-    const second = [{ id: 'second-run', title: 'Second', status: RUN_STATUS.running }]
+    const second = [makeRunSummary('second-run', 'Second')]
     await act(async () => { held.resolve(json(second)) })
     await waitFor(() => expect(result.current.data).toEqual(second))
     expect(result.current.isPlaceholderData).toBe(false)

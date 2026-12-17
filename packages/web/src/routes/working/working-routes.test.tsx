@@ -8,7 +8,9 @@ import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { createQueryClient } from '@/api/query-client'
 import { BUNDLED_FEATURE_CAPABILITIES, seedHealthCapabilities } from '@/test/capabilities.testkit'
 import { jsonResponse } from '@/test/fetch-routes'
+import { makeHealthResponse } from '@/test/multi-host.testkit'
 import { openOptions, optionValues, selectedValue } from '@/test/option-select.testkit'
+import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { openHumanWait, summaryOf } from '@/test/run-summary-fixture'
 import {
   ACTIVITY_WAIT_KIND,
@@ -109,7 +111,7 @@ function serve({
   fetchMock.mockImplementation(async (input) => {
     const url = new URL(String(input), 'http://cockpit.test')
     const path = url.pathname
-    if (path === '/api/v1/health') return jsonResponse({ capabilities, taskFilters: [] })
+    if (path === '/api/v1/health') return jsonResponse({ ...makeHealthResponse('alpha'), capabilities })
     if (path === '/api/v1/workspace/activity') {
       const id = url.searchParams.get('project')
       return jsonResponse(id ? snapshot(...SNAPSHOT.projects.filter((p) => p.projectId === id)) : body, status)
@@ -246,7 +248,7 @@ describe('ProjectWorkingRoute', () => {
         ])
       }
       if (url.pathname === '/api/v1/projects') return jsonResponse({ projects: [registryEntry('cezarion')], bootProject: 'cezarion', projectsDir: '~/projects' })
-      return jsonResponse({ capabilities: BUNDLED_FEATURE_CAPABILITIES, taskFilters: [] })
+      return jsonResponse({ ...makeHealthResponse('cezarion'), capabilities: BUNDLED_FEATURE_CAPABILITIES })
     })
 
     renderWorking('/p/cezarion/working')
@@ -271,7 +273,7 @@ describe('ProjectWorkingRoute', () => {
       const url = new URL(String(input), 'http://cockpit.test')
       if (url.pathname === '/api/v1/workspace/activity') return jsonResponse({ error: 'unknown project: alpha' }, 404)
       if (url.pathname.endsWith('/run-summaries')) return jsonResponse([])
-      return jsonResponse({ capabilities: BUNDLED_FEATURE_CAPABILITIES, taskFilters: [] })
+      return jsonResponse({ ...makeHealthResponse('alpha'), capabilities: BUNDLED_FEATURE_CAPABILITIES })
     })
     const { client } = renderWorking('/p/alpha/working')
     expect(await screen.findByText('unknown project: alpha')).toBeTruthy()
@@ -371,15 +373,20 @@ describe('WorkspaceWorkingRoute', () => {
             { ...summaryOf({ id: 'done-parent', title: 'Done parent with live child', status: RUN_STATUS.done, workflow: 'quick-task', task: 'b', createdAt: iso(-4_000), tokensUsed: 0, archived: false, steps: [] } as never), projectId: 'alpha' },
             { ...summaryOf({ id: 'rev-1', title: 'Review root in activity', status: RUN_STATUS.review, workflow: 'quick-task', task: 'c', createdAt: iso(-3_000), tokensUsed: 0, archived: false, steps: [] } as never), projectId: 'alpha' },
             { ...summaryOf({ id: 'fail-1', title: 'Failed root in activity', status: RUN_STATUS.failed, workflow: 'quick-task', task: 'd', createdAt: iso(-2_000), tokensUsed: 0, archived: false, steps: [] } as never), projectId: 'alpha' },
-            { ...summaryOf({ id: 'ask-1', title: 'Human-wait root in activity', status: RUN_STATUS.waiting, workflow: 'quick-task', task: 'e', createdAt: iso(-1_000), tokensUsed: 0, archived: false, steps: [], waits: [openHumanWait()] } as never), projectId: 'alpha' },
+            { ...toRunSummary({ id: 'ask-1', title: 'Human-wait root in activity', status: RUN_STATUS.waiting, workflow: 'quick-task', task: 'e', createdAt: iso(-1_000), tokensUsed: 0, archived: false, steps: [], waits: [openHumanWait()] } as never), projectId: 'alpha' },
           ],
+          referenceStatuses: {},
+          perProjectLimit: 200,
           truncated: [],
           unread: [],
+          generation: 'g1',
+          eventSeq: 1,
         })
       }
       if (url.pathname === '/api/v1/runners') return jsonResponse({ runners: [] })
       if (url.pathname === '/api/v1/workspace/ui-state') return jsonResponse({})
       return jsonResponse({
+        ...makeHealthResponse('alpha'),
         capabilities: BUNDLED_FEATURE_CAPABILITIES,
         cockpitTaskFilters: [{ id: 'automations', label: 'Automations', emptyText: 'No automation started a task here.', order: 10 }],
       })
@@ -435,12 +442,13 @@ describe('WorkspaceWorkingRoute', () => {
           summaryOf({ id: 'done-parent', title: 'Done parent with live child', status: RUN_STATUS.done, workflow: 'quick-task', task: 'b', createdAt: iso(-4_000), tokensUsed: 0, archived: false, steps: [] } as never),
           summaryOf({ id: 'rev-1', title: 'Review root in activity', status: RUN_STATUS.review, workflow: 'quick-task', task: 'c', createdAt: iso(-3_000), tokensUsed: 0, archived: false, steps: [] } as never),
           summaryOf({ id: 'fail-1', title: 'Failed root in activity', status: RUN_STATUS.failed, workflow: 'quick-task', task: 'd', createdAt: iso(-2_000), tokensUsed: 0, archived: false, steps: [] } as never),
-          summaryOf({ id: 'ask-1', title: 'Human-wait root in activity', status: RUN_STATUS.waiting, workflow: 'quick-task', task: 'e', createdAt: iso(-1_000), tokensUsed: 0, archived: false, steps: [], waits: [openHumanWait()] } as never),
+          toRunSummary({ id: 'ask-1', title: 'Human-wait root in activity', status: RUN_STATUS.waiting, workflow: 'quick-task', task: 'e', createdAt: iso(-1_000), tokensUsed: 0, archived: false, steps: [], waits: [openHumanWait()] } as never),
         ])
       }
       if (url.pathname === '/api/v1/runners') return jsonResponse({ runners: [] })
       if (url.pathname === '/api/v1/workspace/ui-state') return jsonResponse({})
       return jsonResponse({
+        ...makeHealthResponse('alpha'),
         capabilities: BUNDLED_FEATURE_CAPABILITIES,
         cockpitTaskFilters: [{ id: 'automations', label: 'Automations', emptyText: 'No automation started a task here.', order: 10 }],
       })
@@ -472,7 +480,15 @@ describe('WorkspaceWorkingRoute', () => {
         return jsonResponse({ projects: [registryEntry('alpha')], bootProject: 'alpha', projectsDir: '~/projects' })
       }
       if (url.pathname === '/api/v1/workspace/runs-index') {
-        return jsonResponse({ runs: INDEX_RUNS, truncated: [], unread: [] })
+        return jsonResponse({
+          runs: INDEX_RUNS,
+          referenceStatuses: {},
+          perProjectLimit: 200,
+          truncated: [],
+          unread: [],
+          generation: 'g1',
+          eventSeq: 1,
+        })
       }
       if (url.pathname === '/api/v1/hosts/projects') {
         return jsonResponse({
@@ -493,7 +509,7 @@ describe('WorkspaceWorkingRoute', () => {
       }
       if (url.pathname === '/api/v1/runners') return jsonResponse({ runners: [] })
       if (url.pathname === '/api/v1/workspace/ui-state') return jsonResponse({})
-      return jsonResponse({ capabilities: BUNDLED_FEATURE_CAPABILITIES, cockpitTaskFilters: [] })
+      return jsonResponse({ ...makeHealthResponse('alpha'), capabilities: BUNDLED_FEATURE_CAPABILITIES, cockpitTaskFilters: [] })
     })
 
     renderWorking('/working?group=project')

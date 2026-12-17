@@ -1,8 +1,8 @@
 /**
  * Server lifecycle hook registry for bundled features and plugins (hearsay-tools/squawk#4442).
  * Follows the register → seal → read lifecycle of `core/registry.ts`. Hooks participate in
- * cockpit app setup, server start/stop, per-project context lifecycle, and archived-run search
- * without leaking feature imports into `server/`.
+ * cockpit app setup, server start/stop, and per-project context lifecycle without leaking feature
+ * imports into `server/`.
  */
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
@@ -211,8 +211,6 @@ export interface ServerHookDefinition {
   onProjectStoreOpened?(project: ServerProjectStoreHandle): void;
   onProjectContextBuilt?(project: ServerProjectHandle, context: ServerPluginContext): void;
   onProjectContextDisposed?(project: ServerProjectHandle, context: ServerPluginContext): void;
-  /** Optional id → display label entries merged into archived-run search matching. */
-  runSearchLabels?(project: ServerProjectHandle, context: ServerPluginContext): ReadonlyMap<string, string> | undefined;
 }
 
 const SYNC_HOOK_KEYS = [
@@ -223,7 +221,6 @@ const SYNC_HOOK_KEYS = [
   'onProjectStoreOpened',
   'onProjectContextBuilt',
   'onProjectContextDisposed',
-  'runSearchLabels',
 ] as const;
 
 const hooks = createKeyedRegistry<string, ServerHookDefinition>({

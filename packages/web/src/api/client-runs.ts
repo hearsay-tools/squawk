@@ -60,10 +60,12 @@ import { cockpitTaskItemsSchema, type CockpitTaskItems } from '@open-mercato/cez
 import { runRelationshipsSchema } from '@open-mercato/cezar-api-client/contract/delegation'
 import {
   archivedRunsResponseSchema,
+  runSummariesResponseSchema,
   runsSearchResponseSchema,
   squawkLookupResponseSchema,
   type SquawkLookupResponse,
 } from '@open-mercato/cezar-api-client/contract/runs'
+import { runsIndexResponseSchema } from '@open-mercato/cezar-api-client/contract/workspace-events'
 import {
   dismissCardResponseSchema,
   submitCardResponseSchema,
@@ -90,9 +92,10 @@ import {
  *  views read the full record through `getRun`. The window (#864): every unarchived run, plus the
  *  newest archived ones; older archived runs page in through `getArchivedRuns`. */
 export async function getRuns(address: ProjectAddress, opts?: ReadOptions): Promise<RunSummary[]> {
-  return unwrap(
+  return unwrapValidated(
     await cez.api.v1.p[':projectId']['run-summaries'].$get({ param: { projectId: address.projectId }, query: { archived: 'recent' } }, init(opts)),
     '/run-summaries',
+    runSummariesResponseSchema,
   )
 }
 
@@ -119,7 +122,11 @@ export async function getArchivedRuns(
  *  without knowing which project it lives in. Workspace-level like the registry, so it has no
  *  project-scoped spelling and never takes `queryScope()`. */
 export async function getRunsIndex(opts?: ReadOptions): Promise<RunsIndexResponse> {
-  return unwrap(await cez.api.v1.workspace['runs-index'].$get({}, init(opts)), '/workspace/runs-index')
+  return unwrapValidated(
+    await cez.api.v1.workspace['runs-index'].$get({}, init(opts)),
+    '/workspace/runs-index',
+    runsIndexResponseSchema,
+  )
 }
 
 /** Every project's root runs matching `q`, archived or not (`GET /workspace/runs-search`, #864):

@@ -13,7 +13,7 @@ import {
 } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit';
 import { needsYouState } from './preview/needs-you'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { openHumanWait } from '@/test/run-summary-fixture'
+import { openHumanWait, summaryOf } from '@/test/run-summary-fixture'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { readFileSync } from 'node:fs'
@@ -31,6 +31,7 @@ import type { CockpitTaskTabGroup } from '@open-mercato/cezar-api-client/contrac
 import { previewTabLabel, RunHeader, type RunTab } from './run-header'
 import { PreviewPaneContext, type PreviewPane } from './preview/preview-state'
 import { BUNDLED_FEATURE_CAPABILITIES, seedHealthCapabilities } from '@/test/capabilities.testkit'
+import { makeHealthResponse } from '@/test/multi-host.testkit'
 import { RUNNERS_PATH, RUNNERS_RESPONSE } from '@/test/runners.testkit'
 
 beforeEach(() => {
@@ -896,8 +897,8 @@ describe('header layout, tabs, pill and resume hint', () => {
     stubFetch({
       '/api/v1/run-summaries': () =>
         jsonResponse([
-          run('queued', { id: 'earlier', createdAt: '2026-07-14T11:00:00.000Z' }),
-          run('queued'),
+          summaryOf(run('queued', { id: 'earlier', createdAt: '2026-07-14T11:00:00.000Z' })),
+          summaryOf(run('queued')),
         ]),
     })
     renderHeader(run('queued'))
@@ -1080,7 +1081,9 @@ describe('linked issue and PR tabs (#692)', () => {
     prNumber: 4,
     issueNumber: 5,
   })
-  const withRepo = () => stubFetch({ '/api/v1/health': () => jsonResponse({ repo: { remote: 'git@github.com:acme/demo.git' } }) })
+  const withRepo = () => stubFetch({
+    '/api/v1/health': () => jsonResponse({ ...makeHealthResponse('acme'), repo: { root: '/work/acme', branch: 'main', remote: 'git@github.com:acme/demo.git' } }),
+  })
 
   it('adds one tab per linked PR and issue after Files', () => {
     stubFetch()
@@ -1278,7 +1281,7 @@ describe('linked issue and PR tabs (#692)', () => {
 
   it('paints the shared reference mark and state colour on the item tab', async () => {
     stubFetch({
-      '/api/v1/health': () => jsonResponse({ bootProject: 'acme' }),
+      '/api/v1/health': () => jsonResponse(makeHealthResponse('acme')),
       '/api/v1/p/acme/github/ref-status?prs=801': () =>
         jsonResponse({ available: true, prs: { 801: 'merged' }, issues: {}, recheckAfterMs: null }),
     })

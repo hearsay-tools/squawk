@@ -15,8 +15,8 @@ it.each(['light', 'dark'] as const)('discloses parent tasks with pointer and key
   const number = gh.issues[0]!.number
   const runs = [
     { id: 'linked-parent', title: 'Archived parent task with a long title that wraps on a narrow screen', archived: true },
-    { id: 'linked-worker', title: 'Owned worker must stay hidden', delegation: { role: 'worker', parentRunId: 'linked-parent' } },
-  ].map(run => ({ task: run.title, workflow: 'quick-task', status: RUN_STATUS.done, createdAt: '2026-10-01T12:00:00Z', tokensUsed: 0, steps: [], issueNumber: number, ...run }))
+    { id: 'linked-worker', title: 'Owned worker must stay hidden', archived: false, delegation: { role: 'worker', parentRunId: '10000000-0000-4000-8000-000000000001' } },
+  ].map(run => ({ task: run.title, workflow: 'quick-task', workflowLabel: 'Quick task', status: RUN_STATUS.done, createdAt: '2026-10-01T12:00:00Z', tokensUsed: 0, steps: [], issueNumber: number, ...run }))
   const toggle = '[data-slot="gh-detail"] h3 button[aria-expanded]'
   browser.routeJson('*/run-summaries*', runs)
   // Registered after the list's pattern, which also matches it: the archived page past the list's

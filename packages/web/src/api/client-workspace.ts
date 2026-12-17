@@ -33,6 +33,7 @@ import type {
 import { defined } from '@open-mercato/cezar-api-client/contract/defined'
 import { githubOwnersResponseSchema } from '@open-mercato/cezar-api-client/contract/projects'
 import { parseProviderStatusResponse } from '@/lib/provider-status'
+import { healthPayloadSchema } from './health-payload'
 import {
   ApiError,
   cez,
@@ -46,14 +47,32 @@ import {
   type ReadOptions,
 } from './client-core'
 
+async function unwrapHealth(
+  res: Awaited<ReturnType<typeof cez.api.v1.health.$get>>,
+  label: string,
+  hostId?: string | undefined,
+): Promise<HealthResponse> {
+  const status = res.status
+  const parsed = await unwrap(res, label)
+  const result = healthPayloadSchema.safeParse(parsed)
+  if (!result.success) {
+    throw new ApiError(status, `the Squawk server answered ${label} with an unexpected body`, { hostId })
+  }
+  return result.data as HealthResponse
+}
+
 /** Version, update check, repo/branch, and the tool probes behind the Tools menu. */
 export async function getHealth(opts?: ReadOptions): Promise<HealthResponse> {
-  return unwrap(await cez.api.v1.health.$get({}, init(opts)), '/health')
+  return unwrapHealth(await cez.api.v1.health.$get({}, init(opts)), '/health')
 }
 
 /** Health payload for a saved remote host through the host gateway (`/api/v1/hosts/:hostId/api/v1/health`). */
 export async function getHostHealth(hostId: string, opts?: ReadOptions): Promise<HealthResponse> {
-  return unwrap(await clientForHost(hostId).api.v1.health.$get({}, init(opts)), `/hosts/${encodeURIComponent(hostId)}/health`)
+  return unwrapHealth(
+    await clientForHost(hostId).api.v1.health.$get({}, init(opts)),
+    `/hosts/${encodeURIComponent(hostId)}/health`,
+    hostId,
+  )
 }
 
 /** Host-local authentication state shared by every project. */

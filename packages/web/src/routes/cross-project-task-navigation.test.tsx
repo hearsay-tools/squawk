@@ -66,6 +66,8 @@ const INDEX_ROW = {
   createdAt: '2026-07-14T10:00:00Z',
   archived: false,
   workflow: 'quick-task',
+  workflowLabel: 'quick-task',
+  tokensUsed: 0,
   seenAt: '2026-07-14T10:06:00Z',
 }
 
@@ -100,7 +102,7 @@ beforeEach(() => {
       if (path === '/api/v1/health') return json(HEALTH)
       if (path === '/api/v1/projects') return json(REGISTRY)
       if (path === '/api/v1/workspace/runs-index') {
-        return json({ runs: [INDEX_ROW], perProjectLimit: 200, truncated: [], referenceStatuses: {} })
+        return json({ runs: [INDEX_ROW], perProjectLimit: 200, truncated: [], referenceStatuses: {}, generation: 'g1', eventSeq: 1 })
       }
       if (path === `/api/v1/p/other/runs/${RUN_ID}`) return json(RUN)
       if (path === `/api/v1/p/other/runs/${RUN_ID}/history`) {

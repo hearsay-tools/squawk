@@ -1,4 +1,11 @@
-import { cockpitNavigationItemSchema, cockpitPageActionSchema, cockpitScreenSchema, cockpitTaskFilterItemSchema } from './cockpit-items.ts';
+import {
+  cockpitNavigationItemSchema,
+  cockpitPageActionSchema,
+  cockpitScreenSchema,
+  cockpitTaskFilterItemSchema,
+  MAX_COCKPIT_PAGE_ACTIONS_PER_PAGE,
+  MAX_COCKPIT_TASK_FILTERS,
+} from './cockpit-items.ts';
 import { z } from 'zod';
 import { repoInfoSchema } from './repo-info.ts';
 import { runnerSchema } from './runner.ts';
@@ -113,6 +120,16 @@ export const pluginsHealthSchema = z.object({
 });
 export type PluginsHealth = z.infer<typeof pluginsHealthSchema>;
 
+function withinPageActionLimit(actions: readonly { page: string }[]): boolean {
+  const counts = new Map<string, number>();
+  for (const action of actions) {
+    const count = (counts.get(action.page) ?? 0) + 1;
+    if (count > MAX_COCKPIT_PAGE_ACTIONS_PER_PAGE) return false;
+    counts.set(action.page, count);
+  }
+  return true;
+}
+
 /**
  * `GET /api/v1/health` — the CORS-open discovery endpoint. Callers outside the cockpit read
  * this JSON.
@@ -132,8 +149,10 @@ export const healthResponseSchema = z.object({
   capabilities: capabilitiesSchema,
   cockpitScreens: z.array(cockpitScreenSchema).optional(),
   navigation: z.array(cockpitNavigationItemSchema).optional(),
-  cockpitTaskFilters: z.array(cockpitTaskFilterItemSchema).optional(),
-  cockpitPageActions: z.array(cockpitPageActionSchema).optional(),
+  cockpitTaskFilters: z.array(cockpitTaskFilterItemSchema).max(MAX_COCKPIT_TASK_FILTERS).optional(),
+  cockpitPageActions: z.array(cockpitPageActionSchema)
+    .refine(withinPageActionLimit, `at most ${MAX_COCKPIT_PAGE_ACTIONS_PER_PAGE} page actions per page`)
+    .optional(),
   // Always sent: `workspaceSummary()` returns both unconditionally, and an unreadable workspace
   // degrades to `projects: []` rather than to an absent key. `bootProject` is `null` when started
   // with no boot project (`--no-project`).

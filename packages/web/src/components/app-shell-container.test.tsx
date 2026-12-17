@@ -133,12 +133,14 @@ function renderShell(entry = '/', client: QueryClient = createQueryClient()) {
   }
 }
 
-function run(overrides: Partial<RunRecord> = {}): RunRecord {
+function run(overrides: Partial<RunRecord> = {}): RunRecord & { workflowLabel: string } {
+  const workflow = overrides.workflow ?? 'quick-task'
   return {
     id: 'run-1',
     title: 'Raw task prompt',
     titleSummary: 'Implement page titles',
-    workflow: 'quick-task',
+    workflow,
+    workflowLabel: workflow,
     task: 'Implement page titles',
     status: RUN_STATUS.running,
     createdAt: '2026-07-21T12:00:00.000Z',
@@ -785,6 +787,8 @@ describe('project rail wiring', () => {
     createdAt: '2026-07-21T12:00:00.000Z',
     archived: false,
     workflow: 'quick-task',
+    workflowLabel: 'quick-task',
+    tokensUsed: 0,
     ...overrides,
   })
   const railIndex = (runs: unknown[], truncated: string[] = []) => ({
@@ -792,6 +796,8 @@ describe('project rail wiring', () => {
     referenceStatuses: {},
     perProjectLimit: 200,
     truncated,
+    generation: 'g1',
+    eventSeq: 1,
   })
   const TWO_PROJECTS = {
     projects: [PROJECT, { ...PROJECT, id: 'shop', name: 'shop', lastOpenedAt: '2026-07-19T00:00:00.000Z' }],
@@ -1210,7 +1216,7 @@ describe('GitHub view sidebar list (#622)', () => {
   it('replaces the task list with the GitHub filters, bound to the URL project rather than the stale scope', async () => {
     setApiScope(null)
     serve({
-      '/api/v1/health': { ...HEALTH, forge: { available: true } },
+      '/api/v1/health': { ...HEALTH, forge: { kind: 'github', available: true } },
       '/api/v1/projects': { bootProject: 'cezar', projects: [{ ...PROJECT, forge: 'github' }, shop] },
       '/api/v1/p/shop/github?limit=50': GH,
       '/api/v1/p/shop/run-summaries': [],

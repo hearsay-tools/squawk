@@ -257,10 +257,11 @@ describe('cockpit app shell', () => {
     // The live SharedWorker would push the server's real health over its socket; a version that
     // differs from the routed one reads as an upgrade and reloads the page. `withFiniteLive`
     // keeps every health read on the routed fixture.
-    const health = (await fetch(`${baseUrl}/api/v1/health`).then((r) => r.json())) as { version: string; capabilities: Record<string, unknown> }
+    const health = (await fetch(`${baseUrl}/api/v1/health`).then((r) => r.json())) as { version: string; latestVersion?: string; capabilities: Record<string, unknown> }
+    const { latestVersion: _omit, ...healthWithoutLatest } = health
     browser.routeJson('**/api/v1/health', {
-      ...health, capabilities: { ...health.capabilities, localHandoff: false },
-      version: NIGHTLY, latestVersion: null,
+      ...healthWithoutLatest, capabilities: { ...healthWithoutLatest.capabilities, localHandoff: false },
+      version: NIGHTLY,
     })
     let overflow!: { label: string; title: string; escaped: string[]; truncated: boolean }
     try {
