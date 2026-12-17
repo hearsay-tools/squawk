@@ -176,14 +176,14 @@ describe('scheduled automations on a default-on fixture server', () => {
     browser.click('[data-action="automation-run"]')
     browser.waitForFunction(`document.body.textContent.includes('Started task')`)
     const runs = await pollFor(async (signal) => {
-      const all = await pollJson<Array<{ id: string; task: string; automationTrigger?: { trigger: string } }>>(`${base}/api/v1/runs`, signal)
-      const match = all.filter((run) => run.task.includes(prompt))
+      const all = await pollJson<Array<{ id: string; task: string; status: string; automationTrigger?: { trigger: string } }>>(`${base}/api/v1/runs`, signal)
+      const match = all.filter((run) => run.task.includes(prompt) && (run.status === 'done' || run.status === 'failed' || run.status === 'cancelled'))
       return match.length > 0 ? match : undefined
-    }, () => 'the manual run never appeared in runs', { timeoutMs: 30_000, intervalMs: 500 })
+    }, () => 'the manual run never finished in runs', { timeoutMs: 30_000, intervalMs: 500 })
     expect(runs[0]!.automationTrigger?.trigger).toBe('manual')
 
-    // Under Tasks the new task is listed by its prompt.
-    browser.goto(`${base}${scoped('/')}`)
+    // Under Finished the new unpinned dry-run task is listed by its prompt.
+    browser.goto(`${base}${scoped('/finished')}`)
     browser.waitForFunction(`document.body.textContent.includes(${JSON.stringify(prompt)})`)
 
     // The log carries the `manual` row.
