@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { configuredSpawnGrantSchema, DEFAULT_ROOT_SPAWN_GRANT, SPAWN_GRANT_MAX_DEPTH, spawnGrantDepth } from '@open-mercato/cezar-contract/delegation';
+import { configuredSpawnGrantSchema, DEFAULT_ROOT_SPAWN_GRANT, SPAWN_GRANT_MAX_DEPTH, spawnGrantDepth, type ConfiguredSpawnGrant } from '@open-mercato/cezar-contract/delegation';
 import { afterEach, describe, expect, it } from 'vitest';
 import { projectRootSpawnGrant, readProjectTaskGrantsSync, resolveProjectSpawnGrant, resolveProjectTaskAccess } from './task-grants-config.ts';
 
@@ -38,14 +38,14 @@ describe('task-grants-config', () => {
 
   it('reads .ai/squawk/config.json and supports up to 3 delegation hops (4 task layers: Root -> L1 -> L2 -> L3)', () => {
     const repo = makeRepo();
-    const threeHop = {
-      kinds: ['owned-isolated', 'shared'] as const,
+    const threeHop: ConfiguredSpawnGrant = {
+      kinds: ['owned-isolated', 'shared'],
       live: 10,
       children: {
-        kinds: ['owned-isolated', 'shared'] as const,
+        kinds: ['owned-isolated', 'shared'],
         live: 3,
         children: {
-          kinds: ['shared'] as const,
+          kinds: ['shared'],
           live: 2,
         },
       },

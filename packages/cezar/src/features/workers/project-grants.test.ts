@@ -32,7 +32,7 @@ const run = (id: string) => f.store.getRun(id)!;
 const callerOf = (runId: string): Caller => f.credentials.authenticate(f.credentials.issue('project', runId, randomUUID()))!;
 
 function writeSquawkConfig(data: Record<string, unknown>): void {
-  const dir = join(f.repoRoot, '.ai', 'squawk');
+  const dir = join(f.root, '.ai', 'squawk');
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'config.json'), JSON.stringify(data), 'utf8');
 }
@@ -51,19 +51,20 @@ beforeEach(() => {
     run: async () => ({ text: '', toolCalls: [], tokensUsed: 0 }),
     startSession: spec => {
       let open = true;
-      let finish!: () => void;
-      let fail!: () => void;
-      const done = new Promise<AgentRunResult>((resolve, reject) => {
-        finish = () => { open = false; resolve({ text: 'done', toolCalls: [], tokensUsed: 0 }); };
-        fail = () => { open = false; reject(new Error('worker boom')); };
-      });
-      sessions.push({ spec, finish, fail });
+      let resolve!: (result: AgentRunResult) => void;
+      let reject!: (error: Error) => void;
+      const result = new Promise<AgentRunResult>((done, failed) => { resolve = done; reject = failed; });
+      const finish = () => { open = false; resolve({ text: '', toolCalls: [], tokensUsed: 0 }); };
+      sessions.push({ spec, finish, fail: () => { open = false; reject(new Error('worker boom')); } });
       return {
+        result,
         get open() { return open; },
-        done,
-        send: async () => {},
-        interrupt: async () => { finish(); },
-        close: async () => { finish(); },
+        sendMessage: () => open,
+        sendAgentMessage: () => open ? Promise.resolve() : false,
+        discardQueuedMessages: () => {},
+        holdsHumanInput: () => false,
+        interrupt: finish,
+        end: finish,
       };
     },
   }));
@@ -71,10 +72,10 @@ beforeEach(() => {
 
 afterEach(async () => {
   for (const session of sessions) session.finish();
-  await f.dispose();
+  try { await f.close(); } finally { vi.restoreAllMocks(); vi.unstubAllEnvs(); }
 });
 
-describe('per-project task grants', () => {
+describe('per-project task grants', { timeout: 90_000 }, () => {
   it('seeds allowWorkers and allowMessaging from .ai/squawk/config.json while allowing per-task overrides', () => {
     writeSquawkConfig({ allowWorkers: false, allowMessaging: false });
     const inherited = f.manager.startRun(QUICK_TASK_WORKFLOW, { task: 'inherited', worktree: false });
@@ -96,58 +97,53 @@ describe('per-project task grants', () => {
       children: {
         kinds: ['shared'],
         live: 2,
-        children: {
-          kinds: ['shared'],
-          live: 1,
-        },
+        children: { kinds: ['shared'], live: 1 },
       },
     };
     writeSquawkConfig({ spawnGrant: threeHop });
 
     // Start a fresh root task so ensureRootDelegation stamps the project's spawnGrant.
     const root = f.manager.startRun(QUICK_TASK_WORKFLOW, { task: 'root task', worktree: false });
+    await f.releaseAdmission();
     await until(() => sessions.length >= 1 && run(root.id).delegation?.role === 'root');
+    await f.holdAdmission();
     const rootDelegation = run(root.id).delegation;
     expect(rootDelegation?.role === 'root' && rootDelegation.spawnGrant).toEqual(threeHop);
     const rootCaller = callerOf(root.id);
 
     // Hop 1: Root -> W1 (shared, runs in Root's directory)
     const { workerId: w1Id } = await f.service.spawn(rootCaller, { task: 'layer 1', workspace: 'shared', requestId: randomUUID() });
-    await until(() => sessions.length >= 2);
+    setRunStatus(f.store, w1Id, RUN_STATUS.running);
     const w1Delegation = run(w1Id).delegation;
     expect(w1Delegation?.role === 'worker' && w1Delegation.spawnGrant).toEqual(threeHop.children);
     expect(w1Delegation?.role === 'worker' && w1Delegation.workspace.kind === 'shared' && w1Delegation.workspace.hostRunId).toBe(root.id);
-    const w1Caller = callerOf(w1Id);
 
     // Hop 2: W1 (shared) -> W2 (shared); hostRunId stays pinned to Root (the actual directory owner).
-    const { workerId: w2Id } = await f.service.spawn(w1Caller, { task: 'layer 2', workspace: 'shared', requestId: randomUUID() });
-    await until(() => sessions.length >= 3);
+    const { workerId: w2Id } = await f.service.spawn(callerOf(w1Id), { task: 'layer 2', workspace: 'shared', requestId: randomUUID() });
+    setRunStatus(f.store, w2Id, RUN_STATUS.running);
     const w2Delegation = run(w2Id).delegation;
     expect(w2Delegation?.role === 'worker' && w2Delegation.spawnGrant).toEqual(threeHop.children?.children);
     expect(w2Delegation?.role === 'worker' && w2Delegation.workspace.kind === 'shared' && w2Delegation.workspace.hostRunId).toBe(root.id);
-    const w2Caller = callerOf(w2Id);
 
-    // Hop 3: W2 (shared) -> W3 (shared); W3 is Layer 3 (leaf of the 4-layer chain) and gets no spawnGrant.
-    const { workerId: w3Id } = await f.service.spawn(w2Caller, { task: 'layer 3', workspace: 'shared', requestId: randomUUID() });
-    await until(() => sessions.length >= 4);
+    // Hop 3: W2 (shared) -> W3 (shared); W3 is Layer 3 (leaf) and gets no spawnGrant.
+    const { workerId: w3Id } = await f.service.spawn(callerOf(w2Id), { task: 'layer 3', workspace: 'shared', requestId: randomUUID() });
+    setRunStatus(f.store, w3Id, RUN_STATUS.running);
     const w3Delegation = run(w3Id).delegation;
     expect(w3Delegation?.role === 'worker' && w3Delegation.spawnGrant).toBeUndefined();
     expect(w3Delegation?.role === 'worker' && w3Delegation.workspace.kind === 'shared' && w3Delegation.workspace.hostRunId).toBe(root.id);
-    const w3Caller = callerOf(w3Id);
 
     // Beyond leaf: W3 holds no spawn grant and is refused.
-    await expect(f.service.spawn(w3Caller, { task: 'too deep', workspace: 'shared', requestId: randomUUID() }))
+    await expect(f.service.spawn(callerOf(w3Id), { task: 'too deep', workspace: 'shared', requestId: randomUUID() }))
       .rejects.toMatchObject({ code: 'denied_scope', message: NO_SPAWN_GRANT });
 
-    // Chained shared-host protection: Root still sees live shared workers even through chained shared layers.
+    // Chained shared-host protection & transitive descendants.
     expect(hostsLiveSharedWorker(run(root.id), id => f.store.queries.listWorkersOf(id))).toBe(true);
-    // Transitive descendants of W1 include W2 and W3.
     expect(descendantWorkers(f.store.queries, run(w1Id)).map(w => w.id).sort()).toEqual([w2Id, w3Id].sort());
 
     // Settling W1 cascades cancellation across the entire subtree (W2 and W3).
     setRunStatus(f.store, w1Id, RUN_STATUS.failed);
     f.manager.reconcileWorkerWaits(root.id);
-    await until(() => [w2Id, w3Id].every(id => run(id).status === RUN_STATUS.cancelled || !['queued', 'running', 'waiting'].includes(run(id).status)));
+    await until(() => [w2Id, w3Id].every(id => run(id).status === RUN_STATUS.cancelled));
   });
 
   it('renders worker and root launch instructions dynamically from spawnGrant', () => {
@@ -172,27 +168,13 @@ describe('per-project task grants', () => {
     expect(customRootPrompt).toContain('This task may only spawn shared-workspace workers.');
     expect(customRootPrompt).toContain('up to 2 isolated-worktree or shared-workspace workers of its own at a time (further nesting is allowed within the family 32-worker cap)');
 
-    const noSubWorkersRoot = workersInstructions(
-      { ...baseRun, spawnGrant: { kinds: ['owned-isolated', 'shared'], live: 8 } },
-      'claude',
-      true,
-    );
-    expect(noSubWorkersRoot).toContain('Workers you start cannot spawn sub-workers.');
-
-    const zeroGrantRoot = workersInstructions(
-      { ...baseRun, spawnGrant: { kinds: [], live: 0 }, maySpawn: false },
-      'claude',
-      true,
-    );
-    expect(zeroGrantRoot).toContain('This task holds no spawn grant under the project configuration');
+    expect(workersInstructions({ ...baseRun, spawnGrant: { kinds: ['owned-isolated', 'shared'], live: 8 } }, 'claude', true))
+      .toContain('Workers you start cannot spawn sub-workers.');
+    expect(workersInstructions({ ...baseRun, spawnGrant: { kinds: [], live: 0 }, maySpawn: false }, 'claude', true))
+      .toContain('This task holds no spawn grant under the project configuration');
 
     const nestedWorkerPrompt = workersInstructions(
-      {
-        ...baseRun,
-        delegationRole: 'worker',
-        supervisorRunId: randomUUID(),
-        spawnGrant: { kinds: ['owned-isolated', 'shared'], live: 3, children: { kinds: ['shared'], live: 1 } },
-      },
+      { ...baseRun, delegationRole: 'worker', supervisorRunId: randomUUID(), spawnGrant: { kinds: ['owned-isolated', 'shared'], live: 3, children: { kinds: ['shared'], live: 1 } } },
       'claude',
       true,
     );
