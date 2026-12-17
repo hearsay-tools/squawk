@@ -55,6 +55,8 @@ export interface ThreadNote {
   icon?: 'handoff' | undefined
   /** The `squawk_done` summary: rendered folded, under a "Done summary" disclosure. */
   summary?: true | undefined
+  /** Event time on a done summary note, for task mention resolution. */
+  ts?: string | undefined
   /** Other failure sources carrying the same cause folded into this entry (hearsay-tools/squawk#4018). */
   details?: ThreadFailureDetail[] | undefined
 }
@@ -175,7 +177,10 @@ export type ThreadMessage = Extract<UiItem, { kind: 'message' }> & {
   /** An open assistant message on the live latest turn: deltas still append to its text. */
   streaming?: true | undefined
 }
-export type ThreadEntry = Exclude<UiItem, { kind: 'message' }> | ThreadMessage | ThreadNote | ThreadImage | ThreadAsk | ThreadPermission | ThreadProviderAuthRequired | ThreadConversationMessage | ThreadPreviewServer
+export type ThreadReasoning = Extract<UiItem, { kind: 'reasoning' }> & {
+  ts?: string | undefined
+}
+export type ThreadEntry = Exclude<UiItem, { kind: 'message' | 'reasoning' }> | ThreadMessage | ThreadReasoning | ThreadNote | ThreadImage | ThreadAsk | ThreadPermission | ThreadProviderAuthRequired | ThreadConversationMessage | ThreadPreviewServer
 
 export interface ThreadTurn {
   /** Stable source-derived render key. The opening event sequence survives prepended pages;

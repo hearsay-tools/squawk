@@ -243,7 +243,7 @@ export function AskContext({ text, ts }: { text: string; ts?: string | undefined
         aria-label="Context"
         className="break-words text-foreground max-md:in-data-[slot=question-view-context]:text-sm"
       >
-        <Markdown breaks>{text}</Markdown>
+        <Markdown breaks sentAt={ts}>{text}</Markdown>
       </div>
     </ConversationMessage>
   )

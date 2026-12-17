@@ -1046,7 +1046,7 @@ describe('parent/worker conversation transcript', () => {
     expect(document.getElementById(toggle.getAttribute('aria-controls')!)).toBe(conversationSlot(card, 'body'))
     expect(within(conversationSlot(card, 'text')!).getByText('Complete message')).toBeTruthy()
     expect(conversationSlot(card, 'history')?.textContent).toMatch(/^Sent \d\d:\d\d · delivered/)
-    fireEvent.click(screen.getByRole('button', { name: 'Reference' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Reference' }))
     expect(screen.getByRole('alertdialog').textContent).toContain('https://example.com')
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(conversationSlot(card, 'text')?.querySelector('pre')?.textContent).toContain('last line of code')

@@ -289,8 +289,8 @@ export const Markdown = memo(function Markdown({
       remark: [...(breaks ? HARD_BREAKS : Object.values(defaultRemarkPlugins)), ...links, ...images],
       components: {
         ...(fileContext || document || sentAt ? { a: ({ href, children, node }: { href?: string | undefined; children?: React.ReactNode; node?: object | undefined }) => {
-          const code = node && mentionCodes.get(node)
-          if (sentAt && code) return <TaskMention code={code} sentAt={sentAt} />
+          const mention = node && mentionCodes.get(node)
+          if (sentAt && mention) return <TaskMention code={mention.code} sentAt={sentAt} inlineCode={mention.inlineCode} />
           // A snapshot has no live directory. Relative links cannot silently target the host.
           if (document && !fileContext && !/^(?:https?:|mailto:|#)/i.test(href ?? '')) return <span>{children}</span>
           return <TaskLink href={href} internal={node !== undefined && rewrittenLinks.has(node)}>{children}</TaskLink>

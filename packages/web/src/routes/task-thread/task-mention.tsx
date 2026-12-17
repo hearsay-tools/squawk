@@ -19,19 +19,24 @@ interface TreeNode {
   children?: TreeNode[]
 }
 
+export interface TaskMentionMeta {
+  code: string
+  inlineCode?: boolean
+}
+
 // Only nodes made here, after sanitization, can resolve a code. Never treat a link
 // supplied by Markdown as a trusted task link, even when its label looks like one.
-export const mentionCodes = new WeakMap<object, string>()
+export const mentionCodes = new WeakMap<object, TaskMentionMeta>()
 function splitMentions(node: TreeNode): TreeNode[] {
   const text = node.value ?? ''
   const parts: TreeNode[] = []
   let start = 0
-  for (const match of text.matchAll(/(?<![^\s([{"'“‘])@\d{4,}(?:\.\d+)*(?=$|[\s)\]}"'”’!?,;:]|\.(?![\p{L}\p{N}_/]))/gu)) {
+  for (const match of text.matchAll(/(?<![^\s([{"'“‘«‹—–])@\d{4,}(?:\.\d+)*(?=$|[\s)\]}"'”’»›!?,;:—–…]|\.(?![\p{L}\p{N}_/]))/gu)) {
     const code = parseSquawkCode(match[0])
     if (!code) continue
     if (match.index > start) parts.push({ type: 'text', value: text.slice(start, match.index) })
     const link = { type: 'element', tagName: 'a', properties: {}, children: [{ type: 'text', value: match[0] }] }
-    mentionCodes.set(link, code)
+    mentionCodes.set(link, { code })
     parts.push(link)
     start = match.index + match[0].length
   }
@@ -40,11 +45,25 @@ function splitMentions(node: TreeNode): TreeNode[] {
   return parts
 }
 
+/** Agents often wrap a standalone mention in backticks (`@0814`); keep commands and fenced blocks as code. */
+function inlineCodeMention(node: TreeNode): TreeNode | null {
+  if (node.type !== 'element' || node.tagName !== 'code' || node.children?.length !== 1) return null
+  const only = node.children[0]
+  if (only?.type !== 'text' || !only.value?.startsWith('@')) return null
+  const code = parseSquawkCode(only.value)
+  if (!code) return null
+  const link = { type: 'element', tagName: 'a', properties: {}, children: [{ type: 'text', value: only.value }] }
+  mentionCodes.set(link, { code, inlineCode: true })
+  return link
+}
+
 export function markTaskMentions() {
   const walk = (node: TreeNode): void => {
     if (!node.children || ['code', 'pre', 'a', 'kbd', 'samp'].includes(node.tagName ?? '')) return
     node.children = node.children.flatMap(child => {
       if (child.type === 'text' && child.value?.includes('@')) return splitMentions(child)
+      const inlineMention = inlineCodeMention(child)
+      if (inlineMention) return [inlineMention]
       walk(child)
       return [child]
     })
@@ -58,7 +77,7 @@ const pending = new Map<string, Batch>()
 
 // Each code gets its own cache entry, but all messages mounted together share a request.
 async function lookup(address: ProjectAddress, code: string) {
-  const key = address.projectId
+  const key = address.hostId ? `${address.hostId}:${address.projectId}` : address.projectId
   let batch = pending.get(key)
   if (!batch) {
     const codes = new Set<string>()
@@ -75,7 +94,7 @@ async function lookup(address: ProjectAddress, code: string) {
   return (await batch.results).get(code) ?? null
 }
 
-export function TaskMention({ code, sentAt }: { code: string; sentAt: string }) {
+export function TaskMention({ code, sentAt, inlineCode = false }: { code: string; sentAt: string; inlineCode?: boolean | undefined }) {
   const projectId = useContext(TaskFileContext)?.projectId
   const address = projectAddress({ projectId })
   const { data } = useQuery({
@@ -83,7 +102,9 @@ export function TaskMention({ code, sentAt }: { code: string; sentAt: string }) 
     queryFn: () => lookup(address, code),
     retry: false,
   })
-  if (!data || !(Date.parse(data.squawkCodeAssignedAt) <= Date.parse(sentAt))) return <>@{code}</>
+  if (!data || !(Date.parse(data.squawkCodeAssignedAt) <= Date.parse(sentAt))) {
+    return inlineCode ? <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-sm" data-streamdown="inline-code">@{code}</code> : <>@{code}</>
+  }
   const badge = <SquawkCode code={code} mention />
   const deleted = 'deleted' in data
   const path = `/tasks/${encodeURIComponent(deleted ? '' : data.id)}`
