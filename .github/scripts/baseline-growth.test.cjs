@@ -236,7 +236,7 @@ test('duplicate site counts can reorder without consuming the wrong allowance', 
 
 function autoMerge(r, head, title = 'ci: improve checks') {
   return spawnSync(process.execPath, [path.join(root, '.ai/skills/auto-merge/check.mjs'),
-    '--title', title, '--base', r.base, '--head', head], { cwd: r.cwd, encoding: 'utf8' });
+    '--title', title, '--body', '## Merge danger & rollback\n\n- **Tier:** Composes — test fixture.\n', '--base', r.base, '--head', head], { cwd: r.cwd, encoding: 'utf8' });
 }
 
 test('auto-merge rejects numeric growth and allows a shrinking baseline', (t) => {
@@ -249,7 +249,7 @@ test('auto-merge rejects numeric growth and allows a shrinking baseline', (t) =>
   const shrink = autoMerge(r, r.commit());
   assert.equal(shrink.status, 0, shrink.stdout + shrink.stderr);
   r.write('.github/scripts/baseline-growth.cjs', '// guard changes need owner review');
-  assert.match(autoMerge(r, r.commit()).stdout, /gate or test harness/);
+  assert.match(autoMerge(r, r.commit()).stdout, /protected: changed overlay protected path\(s\): \.github\/scripts\/baseline-growth\.cjs/);
 });
 
 test('CI permits a new ratchet, while auto-merge requires owner review of its starting debt', (t) => {

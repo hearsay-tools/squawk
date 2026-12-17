@@ -57,7 +57,7 @@ an interface in the source, and the set is closed there. No step is a rewrite.
 | 3 | Open the small tables: agent tools, wait kinds, step kinds, CLI commands | Done: epic hearsay-tools/squawk#4152, [spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-23-open-registries-and-tables.md), [ADR 0069](../../docs/adr/0069-adopt-register-then-seal-registries-for-extension-tables.md) |
 | 4 | Loader and package format | Done (first version, host folder only): epic hearsay-tools/squawk#4188, [spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-24-plugin-loader-and-runner-kit.md), [ADR 0070](../../docs/adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md); self-contained runner folders done (epic hearsay-tools/squawk#4232, [spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-25-self-contained-runner-folders.md), [ADR 0071](../../docs/adr/0071-keep-runner-folders-self-contained.md)); project plugins, a trust gate and npm or git installation wait for a later epic |
 | 5 | Move features out of the core, smallest first | Done. First epic: hearsay-tools/squawk#4309 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-26-launch-slot-and-bundled-jobs.md), [ADR 0072](../../docs/adr/0072-add-a-launch-slot-and-load-bundled-feature-plugins.md)), launch slot and `jobs` as the first bundled feature plugin. Second epic done: hearsay-tools/squawk#4420 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-28-server-slots-and-bundled-automations.md), [ADR 0073](../../docs/adr/0073-add-server-slots-and-load-automations-as-a-bundled-feature.md)), server slots and `automations` as the first bundled feature with typed routes. Third epic done: hearsay-tools/squawk#4425 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-28-forge-plugin-seam.md), [ADR 0074](../../docs/adr/0074-put-the-git-forge-behind-the-plugin-api.md)), the forge registry and GitHub as a bundled forge plugin. Fourth epic done: hearsay-tools/squawk#4559 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-30-task-file-store-and-bundled-webhooks-reports.md), [ADR 0075](../../docs/adr/0075-add-a-task-file-store-live-topics-and-bundled-reports-and-webhooks.md)), core task file store with kinds, `registerLiveTopic`, and `reports` and `webhooks` as bundled feature plugins. Final epic done: hearsay-tools/squawk#5014 ([spec](2026-12-12-empty-layer-baseline.md), [ADR 0079](../../docs/adr/0079-enforce-the-core-layer-without-exceptions.md)), no layer exceptions |
-| 6 | Cockpit slots | Navigation and task lines as data (hearsay-tools/squawk#5382), [screen components](2026-12-15-plugin-screen-components.md) (hearsay-tools/squawk#5397), and [embedded cockpit places](2026-12-16-embedded-cockpit-places.md) for Reports and Automations (hearsay-tools/squawk#5450, [ADR 0084](../../docs/adr/0084-embedded-cockpit-places.md)) delivered. Webhooks, Activity, GitHub, Preview, and Workers remain for later step-6 epics. |
+| 6 | Cockpit slots | Navigation and task lines as data (hearsay-tools/squawk#5382), [screen components](2026-12-15-plugin-screen-components.md) (hearsay-tools/squawk#5397), and [embedded cockpit places](2026-12-16-embedded-cockpit-places.md) for Reports and Automations (hearsay-tools/squawk#5450, [ADR 0084](../../docs/adr/0084-embedded-cockpit-places.md)) delivered. Component places with Webhooks are in work (hearsay-tools/squawk#5499). Activity, GitHub, Preview, and Workers remain for later step-6 epics. |
 
 Steps 0 to 3 pay off with no outside plugin: the code is modular and every change is internal.
 Step 4 is the first step that only an outside plugin needs.
@@ -887,13 +887,31 @@ hearsay-tools/squawk#5447.
 
 The third epic (hearsay-tools/squawk#5450, [spec](2026-12-16-embedded-cockpit-places.md), [ADR 0084](../../docs/adr/0084-embedded-cockpit-places.md)) is done across slices S1–S6 (hearsay-tools/squawk#5458 through hearsay-tools/squawk#5463). It added four server-described embedded data places (`registerCockpitTaskTab`, `registerCockpitTaskFilter`, `registerCockpitTaskRowLabel`, and `registerCockpitPageAction`) and extended `registerCockpitScreen` with `subRoutes`, `entityExists` (`GET /api/v1/p/:projectId/cockpit/screen-entity`), `workspaceEvents`, and derived in-app link prefixes. Reports and Automations moved onto those registrations, `packages/web/src` production code carries zero Reports-feature or Automations names guarded by `cez/no-plugin-feature-in-cockpit` and CSS checks with zero baseline entries, and `packages/web/e2e/embedded-cockpit-places.e2e.ts` proves a host-folder fixture plugin fills all three embedded task places locally and over a remote host gateway with zero remote plugin JS/CSS requests (hearsay-tools/squawk#5446).
 
+A review on 2026-12-17 checked the third epic against its acceptance criteria at `66ee6cd0a`.
+Four of the seven hold fully and three hold with a limit. No saved field changed. Two issues
+hold the rest. With a remote host open, the host gateway forwards an HTML answer unchanged, so
+a plugin `route` link can open a remote document on the main origin
+(hearsay-tools/squawk#5497). The other gaps are in hearsay-tools/squawk#5498: the live feed
+prepares row labels for each task update, the cockpit does not check two payloads of a remote
+host, the guard matches exact forms only, and one browser proof is thin.
+
 The owner chose on 2026-12-16 to split the embedded places. The new-task option, the task menu item
 and the settings field belong to Webhooks. Two of them have state and save actions of their
-own, so they need a place that takes a plugin component. They are a later epic, after
-hearsay-tools/squawk#5446 sets the rule for plugin code of a remote host.
+own, so they need a place that takes a plugin component.
 
-Later epics also cover the Activity and GitHub screens, the Preview pane and the Workers
-section of a task. Embedded places can reuse the same component kit and import map.
+The fourth epic (hearsay-tools/squawk#5499, filed on 2026-12-17) adds that component place: a
+plugin component inside a screen that the cockpit owns, under the remote host rule of
+[ADR 0084](../../docs/adr/0084-embedded-cockpit-places.md). Webhooks moves onto it with its
+settings field and its hand-off dialog. The epic also adds a new-task option place and a
+settings place. The settings place has two forms (owner, 2026-12-17): a section that a plugin
+describes as data fields, which the cockpit draws and saves, and a component. The first user of
+the data form outside the epic is the project section for delegation and messaging grants of
+the workers and conversations plugins. The first issue is the spec and the ADR
+(hearsay-tools/squawk#5500).
+
+After the fourth epic every kind of place exists: navigation items, task lines, screens, data
+places and component places. Later epics move the Activity and GitHub screens, the Preview
+pane and the Workers section of a task onto them.
 
 Where tests live (owner, 2026-12-15): a test lives with the thing it proves. A feature test
 proves the feature's own routes, logic and data. It lives in the feature folder, uses only the

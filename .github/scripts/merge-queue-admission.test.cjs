@@ -270,9 +270,10 @@ test('auto-merge PRs must qualify at queue admission, while unlabeled PRs skip t
   const checked = [];
   const h1 = fixture();
   h1.s.pr.title = 'fix: small change';
+  h1.s.pr.body = '## Merge danger & rollback\n\n- **Tier:** Composes — isolated.\n';
   h1.s.pr.labels = [{ name: 'auto-merge' }];
   const admitted = await mergeQueueAdmission({
-    github: h1.github, owner: 'o', repo: 'r', group: h1.s.group,
+    github: h1.github, owner: 'o', repo: 'r', group: h1.s.group, sdlcTools: '/pinned/sdlc-tools',
     checkAutoMerge: args => { checked.push(args); return { checked: true, qualifies: true }; },
   });
   assert.equal(admitted.pullNumber, 7);
@@ -280,6 +281,7 @@ test('auto-merge PRs must qualify at queue admission, while unlabeled PRs skip t
   assert.equal(checked[0].base, BASE);
   assert.equal(checked[0].head, SHA);
   assert.equal(checked[0].pr.title, 'fix: small change');
+  assert.equal(checked[0].sdlcTools, '/pinned/sdlc-tools');
 
   const h2 = fixture();
   h2.s.pr.title = 'feat: too large';
@@ -303,14 +305,16 @@ test('auto-merge PRs must qualify at queue admission, while unlabeled PRs skip t
   });
 });
 
-test('a mid-admission auto-merge label or title change is rejected by the final PR reread', async () => {
-  for (const mutateSecondRead of [
-    pr => { pr.labels = [{ name: 'auto-merge' }]; },
-    pr => { pr.title = 'feat: changed title'; },
+test('a mid-admission auto-merge label, title or body change is rejected by the final PR reread', async () => {
+  for (const [initialLabels, mutateSecondRead] of [
+    [[], pr => { pr.labels = [{ name: 'auto-merge' }]; }],
+    [[{ name: 'auto-merge' }], pr => { pr.title = 'feat: changed title'; }],
+    [[{ name: 'auto-merge' }], pr => { pr.body = '## Summary\n\nRemoved risk tier.\n'; }],
   ]) {
     const h = fixture();
     h.s.pr.title = 'fix: original title';
-    h.s.pr.labels = mutateSecondRead.toString().includes('title') ? [{ name: 'auto-merge' }] : [];
+    h.s.pr.body = '## Merge danger & rollback\n\n- **Tier:** Composes — isolated.\n';
+    h.s.pr.labels = initialLabels;
     let reads = 0;
     h.s.onRead = route => {
       if (route.endsWith('/pulls/{pull_number}') && ++reads === 2) mutateSecondRead(h.s.pr);
