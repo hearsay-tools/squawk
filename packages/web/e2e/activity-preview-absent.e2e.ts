@@ -233,10 +233,9 @@ it('boots, answers health and tools, completes a task and gates every Activity a
         }
       }
 
-      // Removed /activity routes always render Not Found with zero Activity traffic.
+      // Removed /activity routes always render Not Found (flat /activity redirects into the boot project) with zero Activity traffic.
       for (const path of ['/activity', `/p/${project}/activity`]) {
-        const here = `location.pathname === ${JSON.stringify(path)}`
-        const ready = `${here} && document.querySelector('main')?.textContent?.includes('Page not found')`
+        const ready = `location.pathname === ${JSON.stringify(`/p/${project}/activity`)} && document.querySelector('main')?.textContent?.includes('Page not found')`
         const traffic = await observeActivityTraffic(`${base}${path}`, ready)
         expect(traffic, `${scenario.name} ${path}: no Activity traffic on removed route`).toEqual({ requests: [], topics: [] })
       }

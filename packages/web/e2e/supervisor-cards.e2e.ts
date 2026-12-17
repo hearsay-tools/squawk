@@ -289,38 +289,42 @@ afterAll(async () => {
 
 describe('Supervisor Cards S1b', () => {
   it('orders Needs you by 5 tiers with amber section dot, honest done dots, urgent tint, and card badges', () => {
-    browser.goto(`${base}/p/${encodeURIComponent(project)}/`)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/needs-you`)
     const shownRunIds = Object.entries(shown.run)
       .filter(([key]) => key !== 'questionStack')
       .map(([, id]) => id)
     const order = waitForSettledSample(browser, `(() => {
       const own = new Set(${JSON.stringify(shownRunIds)});
       const count = (els, selector) => els.reduce((n, el) => n + el.querySelectorAll(selector).length, 0);
-      const group = document.querySelector('[data-slot="task-status-group"][data-bucket="Needs you"]');
-      if (!group) return null;
-      const rows = [...group.querySelectorAll('[data-task-row="true"]')].filter(r => own.has(r.getAttribute('data-run-id')));
-      const sidebarRows = [...document.querySelectorAll('[data-slot="quick-list-bucket"][data-bucket="Needs you"] [data-slot="task-row"]')]
+      const bucket = document.querySelector('[data-slot="quick-list-bucket"][data-bucket="Needs you"]');
+      if (!bucket) return null;
+      const sidebarRows = [...bucket.querySelectorAll('[data-slot="task-row"]')]
         .filter(r => own.has(r.getAttribute('data-run-id')));
-      if (rows.length < own.size || sidebarRows.length < own.size) return null;
+      const pageGroups = [...document.querySelectorAll('[data-slot="needs-you-group"]')]
+        .map(g => {
+          const href = g.querySelector('[data-slot="needs-you-group-header"] a[href]')?.getAttribute('href') ?? '';
+          const match = href.match(/\\/tasks\\/([^/?#]+)/);
+          return { id: match ? decodeURIComponent(match[1]) : '', doneDot: Boolean(g.querySelector('[data-slot="needs-you-group-header"] [data-slot="status-dot"][data-tone="success"]')) };
+        })
+        .filter(g => own.has(g.id));
+      if (sidebarRows.length < own.size || pageGroups.length < own.size) return null;
       return {
-        tone: group.getAttribute('data-tone'),
-        ids: rows.map(r => r.getAttribute('data-run-id')),
-        urgentCount: rows.filter(r => r.getAttribute('data-urgent') === 'true').length,
-        tableBadges: count(rows, '[data-slot="task-card-badge"]'),
+        tone: bucket.querySelector('[data-slot="status-dot"]')?.getAttribute('data-tone') ?? null,
+        sidebarIds: sidebarRows.map(r => r.getAttribute('data-run-id')),
+        pageIds: pageGroups.map(g => g.id),
         sidebarBadges: count(sidebarRows, '[data-slot="task-card-badge"]'),
-        doneDotCount: count(rows.filter(r => r.matches('[data-status="done"]')), '[data-tone="success"]'),
+        doneDotCount: pageGroups.filter(g => g.doneDot).length,
       };
-    })()`) as { tone: string; ids: string[]; urgentCount: number; tableBadges: number; sidebarBadges: number; doneDotCount: number }
+    })()`) as { tone: string | null; sidebarIds: string[]; pageIds: string[]; sidebarBadges: number; doneDotCount: number }
 
     expect(order.tone).toBe('pending')
-    expect(order.ids).toEqual([shown.run.askQuestion, shown.run.barrier, shown.run.review, shown.run.opOnly, shown.run.activityCard, shown.run.manualDone])
-    expect(order.urgentCount).toBe(6)
-    expect(order.tableBadges).toBe(5)
+    expect(order.sidebarIds).toEqual([shown.run.askQuestion, shown.run.barrier, shown.run.review, shown.run.opOnly, shown.run.activityCard, shown.run.manualDone])
+    expect(order.pageIds).toEqual([shown.run.askQuestion, shown.run.barrier, shown.run.review, shown.run.opOnly, shown.run.manualDone, shown.run.activityCard])
     expect(order.sidebarBadges).toBe(5)
     expect(order.doneDotCount).toBeGreaterThanOrEqual(4)
 
-    snap('tasks-desktop-dark', '[data-slot="task-status-group"][data-bucket="Needs you"]', 'dark')
-    snap('tasks-desktop-light', '[data-slot="task-status-group"][data-bucket="Needs you"]', 'light')
+    snap('tasks-desktop-dark', '[data-slot="quick-list-bucket"][data-bucket="Needs you"]', 'dark')
+    snap('tasks-desktop-light', '[data-slot="quick-list-bucket"][data-bucket="Needs you"]', 'light')
   })
 
   it('renders the card dock in task thread across desktop and mobile light/dark themes', () => {

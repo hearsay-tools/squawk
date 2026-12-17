@@ -273,7 +273,7 @@ describe('pushed task screen top bar', () => {
     expect(screen.getByTestId('location').textContent).toBe('/git')
   })
 
-  it('falls back to the Tasks list when the screen was opened cold', () => {
+  it('falls back to Needs you when the screen was opened cold', () => {
     // A cold deep link has no in-app history entry to return to; navigate(-1) would leave the app.
     window.history.replaceState({ idx: 0 }, '')
     render(
@@ -288,8 +288,8 @@ describe('pushed task screen top bar', () => {
       </QueryClientProvider>,
     )
     fireEvent.click(within(topBar()).getByRole('button', { name: 'Back' }))
-    // Not '/git' (which navigate(-1) would give): the list, unconditionally.
-    expect(screen.getByTestId('location').textContent).toBe('/')
+    // Not '/git' (which navigate(-1) would give): the default landing view, unconditionally.
+    expect(screen.getByTestId('location').textContent).toBe('/needs-you')
   })
 
   it('keeps the list route on the project top bar', () => {

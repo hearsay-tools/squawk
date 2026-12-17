@@ -252,7 +252,7 @@ describe('complete task PR collection', () => {
       })()`)
       expect(hitArea).toBeGreaterThanOrEqual(44)
       await nativeTap(single, `document.querySelector('${panel}') !== null`)
-      expect(browser.waitForValue(`document.querySelector('${panel}') ? location.pathname : null`)).toBe(`/p/${project}`)
+      expect(browser.waitForValue(`document.querySelector('${panel}') ? location.pathname : null`)).toBe(`/p/${project}/needs-you`)
     })
   })
 })

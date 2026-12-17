@@ -157,7 +157,7 @@ describe('project rail', () => {
     gotoRail()
     const header = '[data-slot="sidebar"] [data-slot="project-header-name"]'
     const assertProject = () => {
-      pathShown(browser, `/p/${OTHER.id}/`)
+      pathShown(browser, `/p/${OTHER.id}/needs-you`)
       expect(browser.waitForValue(`document.querySelector('${header}')?.textContent`, value => value === OTHER.name)).toBe(OTHER.name)
       expect(browser.waitForValue(`document.querySelector('[data-slot="project-task-navigation"] [data-run-id="rail-review"]') !== null`)).toBe(true)
       expect(browser.count('[data-slot="project-groups"]')).toBe(0)
@@ -193,7 +193,7 @@ describe('project rail', () => {
     remembered(bootProject, `/p/${bootProject}/skills`)
     // No memory for the other project yet: its home.
     switchTo(OTHER.id)
-    pathIs(`/p/${OTHER.id}/`)
+    pathIs(`/p/${OTHER.id}/needs-you`)
     browser.goto(baseUrl + `/p/${OTHER.id}/workflows`)
     pathIs(`/p/${OTHER.id}/workflows`)
     remembered(OTHER.id, `/p/${OTHER.id}/workflows`)
@@ -222,13 +222,13 @@ describe('project rail', () => {
     // A page the server confirms is gone degrades to the project home.
     browser.goto(baseUrl + `/p/${bootProject}/`)
     browser.waitForFunction(`document.querySelector('${mark(OTHER.id)} [data-slot="attention-count"]') !== null`)
-    remembered(bootProject, `/p/${bootProject}/`)
+    remembered(bootProject, `/p/${bootProject}/needs-you`)
     browser.evaluate(`localStorage.setItem('cez-project-locations', JSON.stringify({ ${JSON.stringify(OTHER.id)}: { projectId: ${JSON.stringify(OTHER.id)}, pathname: '/p/${OTHER.id}/tasks/deleted-run' } }))`)
     // The rail's links are resolved on render, so the seeded memory is picked up by a fresh load.
     browser.goto(baseUrl + `/p/${bootProject}/`)
     browser.waitForFunction(`document.querySelector('${mark(OTHER.id)} [data-slot="attention-count"]') !== null`)
     switchTo(OTHER.id)
-    pathIs(`/p/${OTHER.id}/`)
+    pathIs(`/p/${OTHER.id}/needs-you`)
     browser.evaluate(`localStorage.removeItem('cez-project-locations')`)
   })
 

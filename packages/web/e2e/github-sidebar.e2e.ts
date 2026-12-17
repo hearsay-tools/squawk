@@ -424,7 +424,7 @@ describe('GitHub desktop sidebar (#622)', () => {
     browser.waitForFunction(`document.querySelector(${JSON.stringify(SIDEBAR)}) !== null`)
     expect(browser.waitForValue(`document.querySelector('[data-slot="task-quick-list"]') === null`)).toBe(true)
 
-    browser.click('[data-slot="view-tabs"] a[aria-label="Tasks"]')
+    browser.click('[data-slot="view-tabs"] a[aria-label="Needs you"]')
     browser.waitForFunction(`document.querySelector('[data-slot="task-quick-list"]') !== null && document.querySelector(${JSON.stringify(SIDEBAR)}) === null`)
 
     browser.goto(`${base}/settings/agent-defaults`)

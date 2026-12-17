@@ -157,7 +157,7 @@ describe('project order', () => {
     const expected = [bootProject, B, C, A]
     expect(waitForRailOrder(browser, expected)).toBe(expected.join(','))
     // The click that ended the drag landed on a link; it must not have navigated anywhere.
-    pathShown(browser, `/p/${bootProject}/`)
+    pathShown(browser, `/p/${bootProject}/needs-you`)
     expect(await waitForStoredOrder(expected)).toEqual(expected)
 
     browser.goto(baseUrl + `/p/${bootProject}/`)
@@ -202,6 +202,6 @@ describe('project order', () => {
     const expected = [bootProject, B, A, C]
     expect(waitForRailOrder(browser, expected)).toBe(expected.join(','))
     expect(await waitForStoredOrder(expected)).toEqual(expected)
-    pathShown(browser, `/p/${bootProject}/`)
+    pathShown(browser, `/p/${bootProject}/needs-you`)
   })
 })

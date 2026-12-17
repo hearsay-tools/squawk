@@ -271,29 +271,39 @@ describe('Standing PR Watch cockpit UI (S4)', () => {
     for (const theme of ['dark', 'light'] as const) { snap(`activity-mobile-${theme}`, '[data-slot="activity-outside"]', theme); assertNoOverflow(`activity-mobile-${theme}`, { outside: '[data-slot="activity-outside"]', working: '[data-slot="activity-working"]' }) }
   })
 
-  it('shows Waiting for feedback, Will finish on merge, Watching PR pill, and distinct Needs review / Needs you tones in Tasks and Sidebar', () => {
+  it('shows Waiting for feedback, Will finish on merge, Watching PR pill, and distinct Needs review / Needs you tones in Working table and Sidebar', () => {
     browser.setViewport(1280, 800)
-    browser.goto(`${base}/p/${encodeURIComponent(project)}/`)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/needs-you`)
+    const sideRows = waitForSettledSample(browser, `(() => {
+      const side = (id) => document.querySelector('[data-slot="quick-list"] [data-slot="task-row"][data-run-id="' + id + '"]');
+      const pfSide = side('${ids.pendingFinishRun}'), rwSide = side('${ids.runningWatchRun}'), nrSide = side('${ids.needsReviewRun}'), nySide = side('${ids.needsYouRun}');
+      if (!pfSide || !rwSide || !nrSide || !nySide) return null;
+      return {
+        pfSideText: pfSide.textContent,
+        rwSideText: rwSide.textContent,
+        nrTone: nrSide.querySelector('[data-slot="status-dot"]')?.getAttribute('data-tone'),
+        nyTone: nySide.querySelector('[data-slot="status-dot"]')?.getAttribute('data-tone'),
+      };
+    })()`) as Record<string, string>
+    expect(sideRows).toMatchObject({ nrTone: 'info', nyTone: 'pending' })
+    expect(String(sideRows.pfSideText)).toContain('Will finish on merge')
+    expect(String(sideRows.rwSideText)).toContain('Watching PR #5194')
+
+    browser.goto(`${base}/working?group=status`)
     const rows = waitForSettledSample(browser, `(() => {
       const row = (id) => document.querySelector('[data-task-row="true"][data-run-id="' + id + '"]');
-      const side = (id) => document.querySelector('[data-slot="quick-list"] [data-slot="task-row"][data-run-id="' + id + '"]');
-      const fb = row('${ids.feedbackRun}'), pf = row('${ids.pendingFinishRun}'), rw = row('${ids.runningWatchRun}'), nr = row('${ids.needsReviewRun}'), ny = row('${ids.needsYouRun}');
-      const pfSide = side('${ids.pendingFinishRun}'), rwSide = side('${ids.runningWatchRun}');
-      if (!fb || !pf || !rw || !nr || !ny || !pfSide || !rwSide) return null;
+      const fb = row('${ids.feedbackRun}'), pf = row('${ids.pendingFinishRun}'), rw = row('${ids.runningWatchRun}');
+      if (!fb || !pf || !rw) return null;
       return {
         fbText: fb.textContent, fbTone: fb.querySelector('[data-slot="status-dot"]')?.getAttribute('data-tone'),
         fbHasPillSlot: Boolean(fb.querySelector('[data-slot="pill"]')),
         pfPill: pf.querySelector('[data-slot="pill"][data-pending-finish="true"]')?.textContent?.trim(),
-        pfSideText: pfSide.textContent, rwPill: rw.querySelector('[data-slot="watching-pr-pill"]')?.textContent?.trim(),
-        rwSideText: rwSide.textContent, nrTone: nr.querySelector('[data-slot="status-dot"]')?.getAttribute('data-tone'),
-        nyTone: ny.querySelector('[data-slot="status-dot"]')?.getAttribute('data-tone'),
+        rwPill: rw.querySelector('[data-slot="watching-pr-pill"]')?.textContent?.trim(),
       };
     })()`) as Record<string, string | boolean>
 
-    expect(rows).toMatchObject({ fbTone: 'running', fbHasPillSlot: true, pfPill: 'Will finish on merge', rwPill: 'Watching PR #5194', nrTone: 'info', nyTone: 'pending' })
+    expect(rows).toMatchObject({ fbTone: 'running', fbHasPillSlot: true, pfPill: 'Will finish on merge', rwPill: 'Watching PR #5194' })
     expect(String(rows.fbText)).toContain('Waiting for feedback')
-    expect(String(rows.pfSideText)).toContain('Will finish on merge')
-    expect(String(rows.rwSideText)).toContain('Watching PR #5194')
 
     for (const theme of ['dark', 'light'] as const) { snap(`tasks-desktop-${theme}`, `[data-task-row="true"][data-run-id="${ids.pendingFinishRun}"]`, theme); assertNoOverflow(`tasks-desktop-${theme}`, { row: `[data-task-row="true"][data-run-id="${ids.pendingFinishRun}"]` }) }
     browser.setViewport(360, 640)
@@ -353,17 +363,19 @@ describe('Standing PR Watch cockpit UI (S4)', () => {
   // and nobody queued it; PR 5196 keeps a check running, so the seeded green summary turns to CI.
   it('labels a watch from its observed pull request: Watching PR on a green unqueued one, Waiting for CI while a check runs', () => {
     browser.setViewport(1280, 800)
-    browser.goto(`${base}/p/${encodeURIComponent(project)}/`)
+    browser.goto(`${base}/p/${encodeURIComponent(project)}/working`)
+    const greenSide = waitForSettledSample(browser, `document.querySelector('[data-slot="quick-list"] [data-slot="task-row"][data-run-id="${ids.greenWatchRun}"]')?.textContent ?? null`) as string
+    expect(greenSide).toContain('Watching PR #5195')
+
+    browser.goto(`${base}/working?group=status`)
     const rows = waitForSettledSample(browser, `(() => {
       const row = (id) => document.querySelector('[data-task-row="true"][data-run-id="' + id + '"]');
-      const side = (id) => document.querySelector('[data-slot="quick-list"] [data-slot="task-row"][data-run-id="' + id + '"]');
-      const green = row('${ids.greenWatchRun}'), pending = row('${ids.pendingChecksRun}'), greenSide = side('${ids.greenWatchRun}');
-      if (!green || !pending || !greenSide || !pending.textContent.includes('Waiting for CI')) return null;
-      return { green: green.textContent, pending: pending.textContent, greenSide: greenSide.textContent };
+      const green = row('${ids.greenWatchRun}'), pending = row('${ids.pendingChecksRun}');
+      if (!green || !pending || !pending.textContent.includes('Waiting for CI')) return null;
+      return { green: green.textContent, pending: pending.textContent };
     })()`) as Record<string, string>
     expect(rows.green).toContain('Watching PR #5195')
     expect(rows.green).not.toContain('Waiting for feedback')
-    expect(rows.greenSide).toContain('Watching PR #5195')
     expect(rows.pending).toContain('Waiting for CI')
     for (const theme of ['dark', 'light'] as const) snap(`tasks-watching-pr-${theme}`, `[data-task-row="true"][data-run-id="${ids.greenWatchRun}"]`, theme)
 

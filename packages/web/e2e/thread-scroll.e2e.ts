@@ -323,7 +323,7 @@ describe('thread virtualization on a 1,000-row transcript', () => {
     expect(maxTop - parked).toBeGreaterThan(1000) // genuinely mid-thread, not a near-tail park
 
     // …leave through the sidebar (a client-side <Link> — a reload would drop the caches)…
-    browser.click(`[data-slot="sidebar"] a[href="${scoped('/')}"]`)
+    browser.click(`[data-slot="sidebar"] a[href="${scoped('/needs-you')}"]`)
     browser.waitForFunction(`document.querySelector('[data-route="task-thread"]') === null`)
 
     // …and come back through the quick list.
@@ -356,7 +356,7 @@ describe('thread virtualization on a 1,000-row transcript', () => {
     // Hold actual ordered worker-delivered frames after a real prefix. No DOM rewrite.
     browser.evaluate(`window.__heldReplay = { queue: [], lastSeq: 0, released: false }`)
     try {
-      browser.click(`[data-slot="sidebar"] a[href="${scoped('/')}"]`)
+      browser.click(`[data-slot="sidebar"] a[href="${scoped('/needs-you')}"]`)
       browser.waitForFunction(`document.querySelector('[data-route="task-thread"]') === null`)
       browser.click(`a[href="${scoped(`/tasks/${REPLAY_ID}`)}"]`)
       browser.waitForFunction(`window.__heldReplay?.queue.length > 0 && document.querySelector('[data-slot="thread-rows"]')?.dataset.virtualized === 'true'`)

@@ -51,9 +51,9 @@ beforeAll(async () => {
 /** Every available view is one labeled row, in nav order (hearsay-tools/squawk#5162). */
 function orderedNavLabels(): string[] {
   return [
-    'Tasks',
     'Needs you',
-    'Activity',
+    'Working',
+    'Finished',
     'Git',
     ...(forgeAvailable ? ['GitHub'] : []),
     ...(automationsAvailable ? ['Automations'] : []),
@@ -150,7 +150,7 @@ describe('cockpit app shell', () => {
     expect(browser.isVisible('[data-slot="project-header-name"]')).toBe(true)
     browser.waitForFunction(`document.querySelector('[data-slot="sidebar"] nav[aria-label="Main"]') !== null`)
     // The tabs are icon-only: the accessible name, not text, says which view each one is.
-    expect(browser.waitForValue(`document.querySelector('[data-slot="sidebar"] nav[aria-label="Main"] a[aria-current="page"]')?.getAttribute('aria-label') ?? null`, value => value === 'Tasks')).toBe('Tasks')
+    expect(browser.waitForValue(`document.querySelector('[data-slot="sidebar"] nav[aria-label="Main"] a[aria-current="page"]')?.getAttribute('aria-label') ?? null`, value => value === 'Needs you')).toBe('Needs you')
 
     // The GitHub item waits on the health answer — settle it before sampling the nav.
     if (forgeAvailable) {
@@ -197,7 +197,7 @@ describe('cockpit app shell', () => {
         buttons: nav.querySelectorAll('button').length,
         current: nav.querySelector('a[aria-current="page"]')?.getAttribute('aria-label') ?? null }
     })()`)
-    expect(facts).toEqual({ labels: expected, visible: expected, columns: 1, heights: [28], clipped: 0, overflow: false, buttons: 0, current: 'Tasks' })
+    expect(facts).toEqual({ labels: expected, visible: expected, columns: 1, heights: [28], clipped: 0, overflow: false, buttons: 0, current: 'Needs you' })
 
     // The last row is one click away, and it then announces the current page.
     const last = expected[expected.length - 1]!
@@ -432,7 +432,7 @@ describe('mobile shell', () => {
 
     expect(browser.waitForValue(visibilitySampleExpression('[data-slot="sidebar"]'), (visible: boolean | null) => visible === false)).toBe(false)
     expect(browser.isVisible('[data-slot="mobile-top-bar"]')).toBe(true)
-    expect(browser.text('[data-slot="mobile-top-bar"]')).toContain('Tasks')
+    expect(browser.text('[data-slot="mobile-top-bar"]')).toContain('Needs you')
 
     const bar = waitForSettledSample(browser, `(() => {
       const top = document.querySelector('[data-slot="mobile-top-bar"]')
@@ -478,6 +478,9 @@ describe('mobile shell', () => {
     const GONE = `document.querySelector('${DRAWER}') === null`
 
     function openDrawer(): void {
+      // Wait for any project-index redirect (/p/<boot>/ -> /p/<boot>/needs-you) to settle before
+      // clicking the drawer trigger, since a pathname change closes the drawer on navigation.
+      browser.waitForFunction(`window.__cezIdle === true && document.querySelector(${JSON.stringify(MENU_BUTTON)}) !== null`)
       browser.click(MENU_BUTTON)
       browser.waitForFunction(SETTLED_OPEN)
     }

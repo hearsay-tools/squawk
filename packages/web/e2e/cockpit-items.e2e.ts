@@ -165,7 +165,7 @@ it('opens host Reports and Notes, then loses both links and the task line after 
   rmSync(pluginsDir, { recursive: true })
   mkdirSync(pluginsDir)
   await start(cli, base)
-  expect(desktopLabels()).toEqual(['Tasks', 'Needs you', 'Git', 'Skills', 'Workflows', 'Settings'])
+  expect(desktopLabels()).toEqual(['Needs you', 'Working', 'Finished', 'Git', 'Skills', 'Workflows', 'Settings'])
   browser.goto(task)
   openSessionActivity(browser)
   settleVisual(browser, '[data-slot="run-activity-dock"]', { idle: true })

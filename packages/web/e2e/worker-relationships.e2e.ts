@@ -416,7 +416,7 @@ it('keeps request waits consistent in threads, global tasks and the palette at p
   const parentRow = `[data-activity-row="${requestParentId}"]`
   const workerRow = `[data-activity-row="${requestWorkerId}"]`
   browser.waitForFunction(`document.querySelector('${parentRow}') !== null`)
-  expect(browser.text(parentRow)).toContain('Waiting for workers')
+  expect(browser.text(parentRow)).toContain('Waiting for reply')
   expect(browser.text(parentRow)).not.toContain('Needs you')
   expect(browser.evaluate(`document.querySelector('${workerRow}')`)).toBeNull()
   browser.press('Control+k')

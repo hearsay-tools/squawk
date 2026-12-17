@@ -34,7 +34,7 @@ const BACK = `${TOP_BAR} [data-slot="mobile-back"]`
 const DRAWER = '[data-slot="mobile-nav-drawer"]'
 const MENU_BUTTON = `${TOP_BAR} button[aria-label^="Open projects"]`
 
-const RUN_ID = 'tab-bar-review'
+const RUN_ID = 'tab-bar-done'
 const RUN_TITLE = 'Ship the phone tab bar'
 
 let root: string
@@ -59,11 +59,11 @@ beforeAll(async () => {
   git('-c', 'user.name=E2E', '-c', 'user.email=e2e@example.test', 'commit', '--allow-empty', '-m', 'fixture')
   git('remote', 'add', 'origin', 'https://github.com/example/tab-bar-fixture.git')
   mkdirSync(join(root, '.ai/squawk'), { recursive: true })
-  // A run in review (the Needs you tab's amber "needs you" badge) and a finished one; the reviewed run
-  // carries a changed-file tally, which is the Changes tab's count.
+  // A run in review (the Needs you tab's amber "needs you" badge) and a finished one; the finished
+  // run carries a changed-file tally, which is the Changes tab's count, and appears on Finished.
   seedRuns(root, [
-    record(RUN_ID, RUN_STATUS.review, { diffStat: { adds: 12, dels: 3, files: 3 } }),
-    record('tab-bar-done', RUN_STATUS.done),
+    record('tab-bar-review', RUN_STATUS.review),
+    record(RUN_ID, RUN_STATUS.done, { diffStat: { adds: 12, dels: 3, files: 3 } }),
   ])
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], {
     env: fixtureServeEnv(root, { CEZ_AUTOMATIONS: '1' }), stdio: 'ignore',
