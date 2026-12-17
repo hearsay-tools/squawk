@@ -73,7 +73,7 @@ function LinkedTasks({ number, repo, scope }: { number: number; repo?: string | 
                       to={`/tasks/${encodeURIComponent(task.id)}`}
                       className="flex min-h-tap min-w-0 flex-col justify-center gap-1 rounded-md px-2 py-2 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                     >
-                      <span className="text-sm font-medium break-words [overflow-wrap:anywhere]"><CodedTitle code={task.squawkCode} title={runTitle(task)} /></span>
+                      <span className="text-sm font-medium break-words [overflow-wrap:anywhere]"><CodedTitle code={task.squawkCode} title={runTitle(task)} tone={status.tone} /></span>
                       <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                         <StatusDot tone={status.tone} shape={status.shape} pulse={status.pulse} role="img" aria-label={status.label} title={status.label} />
                         {task.archived ? <Pill data-slot="linked-task-archived" dot={ARCHIVED_STATUS.tone} shape={ARCHIVED_STATUS.shape} className="px-2 py-px">{ARCHIVED_STATUS.label}</Pill> : null}

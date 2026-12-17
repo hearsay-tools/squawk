@@ -407,7 +407,7 @@ function TaskItem({
     <>
       <StatusDot tone={attention.tone} shape={attention.shape} pulse={attention.pulse} aria-label={attention.label} role="img" />
       {task.delegation?.role === 'worker' ? <span className="shrink-0 text-xs text-muted-foreground">Worker</span> : null}
-      <SquawkCode code={task.squawkCode} />
+      <SquawkCode code={task.squawkCode} tone={attention.tone} />
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {task.hostId !== undefined ? (
         <HostBadge label={task.hostLabel ?? task.hostId} hostId={task.hostId} className="[&_svg]:size-3!" />

@@ -9,7 +9,7 @@ import { ActionBadge, BehindRows, OpenPeerLinks, ProjectBadge, SectionHeading, S
 import { lineTexts, type PeerWait, type RunEntry } from './activity-model'
 import { EMPTY_MOTION, passedChecks, type MotionState } from './activity-motion'
 import { ActivityProjectGroups, EMPTY_INDEX, EMPTY_REQUESTS, EMPTY_WAITS, type ActivityListSharedProps } from './activity-project-groups'
-import { NOW_ICON, RunShape, TONE_INK } from './activity-tone'
+import { NOW_ICON, RunShape, TONE_INK, shapeOf } from './activity-tone'
 import { rootNow, type NowBox, type NowContext } from './now-box'
 import { CheckSegments } from './now-box-view'
 
@@ -60,7 +60,7 @@ function OutsideRow({ record, behind, requests, waits, index, ctx, global, motio
         <RunShape run={task} role="root" />
         <span className="flex min-w-0 items-center gap-2">
           <h3 className="flex min-w-0 text-[13px] font-semibold text-foreground">
-            <TaskTitleLink projectId={record.projectId} runId={record.runId} title={task.title} code={task.squawkCode} global={global} className="min-w-0 md:truncate" />
+            <TaskTitleLink projectId={record.projectId} runId={record.runId} title={task.title} code={task.squawkCode} tone={shapeOf(task, 'root').tone} global={global} className="min-w-0 md:truncate" />
           </h3>
           <ActionBadge task={task} />
           {global ? <ProjectBadge name={record.projectName} /> : null}

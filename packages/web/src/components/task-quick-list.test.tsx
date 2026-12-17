@@ -11,6 +11,8 @@ import type { CockpitTaskFilterItem, RunRecord, RunSummary } from '@open-mercato
 import { SidebarOriginProvider } from '@/components/sidebar-origin-filter'
 import { ReferenceStatusProvider, ReferenceStatusRegistry } from '@/components/reference-status'
 import { QuickListBuckets, TaskQuickList, TaskQuickListContainer } from '@/components/task-quick-list'
+import type { StatusDotTone } from '@/components/status-dot'
+import { SEMANTIC_TEXT_CLASS } from '@/lib/status-semantics'
 import { UNREAD_ROW_CLASS } from '@/components/unread-mark'
 import { resetSwipeStore } from '@/components/use-swipe-to-archive'
 import { groupRuns } from '@/lib/task-groups'
@@ -334,7 +336,7 @@ describe('TaskQuickList', () => {
     expect(screen.getByRole('link', { name: 'Finished: showing 0 of 1, see all' })).toBeTruthy()
   })
 
-  it('keeps the code at the start of the metadata line even when references or overflow are present', () => {
+  it('puts the code in the status column above the indicator, in the status ink, and out of the metadata line', () => {
     renderList({
       runs: [run({
         title: 'Review changes',
@@ -345,18 +347,22 @@ describe('TaskQuickList', () => {
         status: RUN_STATUS.running,
       })],
     })
-    const metaCode = document.querySelector('[data-slot="task-row-meta"] [data-slot="squawk-code"]')
-    expect(metaCode?.textContent).toBe('0814')
-    expect(document.querySelector('[data-slot="task-row"] > div > div:first-child [data-slot="squawk-code"]')).toBeNull()
+    const column = document.querySelector('[data-slot="task-row-dot"]') as HTMLElement
+    const code = column.querySelector('[data-slot="squawk-code"]') as HTMLElement
+    const dot = column.querySelector('[data-slot="status-dot"]') as HTMLElement
+    expect(code.textContent).toBe('0814')
+    expect(code.compareDocumentPosition(dot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(code.parentElement?.className).toContain(SEMANTIC_TEXT_CLASS[dot.dataset.tone as StatusDotTone])
+    expect(document.querySelector('[data-slot="task-row-meta"] [data-slot="squawk-code"]')).toBeNull()
+    expect(document.querySelector('[data-slot="task-row-meta"]')?.textContent).not.toContain('0814')
     expect(document.querySelector('[data-slot="reference-overflow"]')?.textContent).toBe('+1')
-    expect(document.querySelector('[data-slot="task-row-meta"]')?.firstElementChild).toBe(metaCode)
   })
 
-  it('places the code at the start of the metadata line when there are no references', () => {
-    renderList({ runs: [run({ squawkCode: '0814' })] })
-    const metaCode = document.querySelector('[data-slot="task-row-meta"] [data-slot="squawk-code"]')
-    expect(metaCode?.textContent).toBe('0814')
-    expect(document.querySelector('[data-slot="task-row-meta"]')?.firstElementChild).toBe(metaCode)
+  it('keeps the indicator on the metadata line of a row without a code', () => {
+    renderList({ runs: [run({})] })
+    const column = document.querySelector('[data-slot="task-row-dot"]') as HTMLElement
+    expect(column.querySelector('[data-slot="squawk-code"]')).toBeNull()
+    expect(column.querySelector('[data-slot="status-dot"]')?.parentElement?.className).toContain('mt-auto')
   })
 
   it('wraps a title to two lines before the ellipsis, beside the actions on its first line', () => {
@@ -366,7 +372,7 @@ describe('TaskQuickList', () => {
     expect(title.className).toContain('line-clamp-2')
     expect(title.className).toContain('break-words')
     expect(title.className).not.toMatch(/\btruncate\b/)
-    // The link grows with the second line instead of clipping it, and keeps line 1 on the dot.
+    // The link grows with the second line instead of clipping it, and keeps line 1 on the code.
     const link = title.closest('a') as HTMLElement
     expect(link.className).toContain('min-h-[19px]')
     expect(link.className).toContain('items-start')
