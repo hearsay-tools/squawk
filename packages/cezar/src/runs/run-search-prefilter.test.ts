@@ -60,7 +60,6 @@ const runArb: fc.Arbitrary<RunSearchRun> = fc.record({
   branch: text,
   workflow: text,
   workflowLabel: text,
-  automationId: text,
   pullRequestUrl: url,
   referencedPullRequestUrl: url,
   referencedIssueUrl: url,
@@ -70,12 +69,12 @@ const runArb: fc.Arbitrary<RunSearchRun> = fc.record({
   markerRefs: fc.record({ pr: number, issue: number }, { requiredKeys: [] }),
 }, { requiredKeys: ['id', 'title', 'workflow'] }) as fc.Arbitrary<RunSearchRun>;
 
-/** Pieces of the run itself and of its automation's name (so most queries match) mixed with noise (so some do not). */
-function queryArb(run: RunSearchRun, automationName: string | undefined): fc.Arbitrary<string> {
+/** Pieces of the run itself and of its projected row label (so most queries match) mixed with noise (so some do not). */
+function queryArb(run: RunSearchRun, rowLabel: string | undefined): fc.Arbitrary<string> {
   const numbers = [run.prNumber, run.issueNumber, run.markerRefs?.pr, run.markerRefs?.issue, ...(run.pullRequests ?? []).map((pr) => pr.number)]
     .flatMap((n) => (n === undefined ? [] : [String(n), `#${n}`, `00${n}`, `#00${n}`]));
-  const fields = [run.id, run.title, run.titleSummary, run.branch, run.workflow, run.workflowLabel, run.automationId,
-    run.pullRequestUrl, run.referencedPullRequestUrl, run.referencedIssueUrl, automationName, ...numbers,
+  const fields = [run.id, run.title, run.titleSummary, run.branch, run.workflow, run.workflowLabel,
+    run.pullRequestUrl, run.referencedPullRequestUrl, run.referencedIssueUrl, rowLabel, ...numbers,
   ].filter((field): field is string => typeof field === 'string' && field !== '');
   const piece = fields.length === 0 ? text : fc.constantFrom(...fields).chain((field) =>
     fc.tuple(fc.nat({ max: field.length - 1 }), fc.integer({ min: 1, max: field.length })).map(([start, length]) => field.slice(start, start + length)));
@@ -85,15 +84,16 @@ function queryArb(run: RunSearchRun, automationName: string | undefined): fc.Arb
 }
 
 describe('sqlPrefilterTokens never drops a run matchesRunSearch accepts', () => {
-  it('holds over seeded random runs, queries and automation names', () => {
+  it('holds over seeded random runs, queries, rowLabels, and dynamicRowLabels', () => {
     let accepted = 0;
     fc.assert(
       fc.property(
-        runArb.chain((run) => optional(text).chain((automationName) =>
-          fc.tuple(fc.constant(run), queryArb(run, automationName), fc.constant(automationName)))),
-        ([run, query, automationName]) => {
+        runArb.chain((run) => fc.tuple(optional(text), fc.boolean()).chain(([rowLabel, dynamicRowLabels]) =>
+          fc.tuple(fc.constant(run), queryArb(run, rowLabel), fc.constant(rowLabel), fc.constant(dynamicRowLabels)))),
+        ([run, query, rowLabel, dynamicRowLabels]) => {
           const options: StoredRunSearch = {
-            ...(automationName === undefined ? {} : { automationNames: new Map(run.automationId === undefined ? [] : [[run.automationId, automationName]]) }),
+            ...(rowLabel === undefined ? {} : { rowLabels: [rowLabel] }),
+            ...(dynamicRowLabels ? { dynamicRowLabels: true } : {}),
           };
           if (!matchesRunSearch(run, query, options)) return true;
           accepted += 1;

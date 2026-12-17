@@ -72,14 +72,13 @@ describe('matchesRunSearch (stored scope)', () => {
     expect(matchesRunSearch(summary(), '   ')).toBe(false);
   });
 
-  it('matches an automation by its name, or its id when unnamed, only when given the names (hearsay-tools/cezarion#1616)', () => {
+  it('matches reader-supplied row labels in stored scope only when provided', () => {
     const launched = summary({ automationId: 'auto-7f3' });
-    const names = new Map([['auto-7f3', 'Dependency bump']]);
-    expect(matchesRunSearch(launched, 'dependency login', { automationNames: names })).toBe(true);
-    expect(matchesRunSearch(launched, 'auto-7f3', { automationNames: new Map() })).toBe(true);
-    // The palette passes no names: it shows no origin line, so the automation is not searched.
+    expect(matchesRunSearch(launched, 'dependency login', { rowLabels: ['Dependency bump'] })).toBe(true);
+    expect(matchesRunSearch(launched, 'auto-7f3', { rowLabels: ['auto-7f3'] })).toBe(true);
+    // Without row labels, the automation id is not searched.
     expect(matchesRunSearch(launched, 'auto-7f3')).toBe(false);
-    expect(matchesRunSearch(summary(), 'dependency', { automationNames: names })).toBe(false);
+    expect(matchesRunSearch(summary(), 'dependency', { rowLabels: [] })).toBe(false);
   });
 
   it('matches every collection-only PR exactly for cold and archived summaries', () => {
@@ -191,8 +190,8 @@ describe('searchTokens / sqlPrefilterTokens', () => {
     expect(sqlPrefilterTokens('"quoted" back\\slash fix')).toEqual(['fix']);
   });
 
-  it('leaves out a token inside an automation name, which the stored summary does not hold (hearsay-tools/cezarion#1616)', () => {
-    expect(sqlPrefilterTokens('Bump login', { automationNames: new Map([['auto-7f3', 'Dependency bump']]) })).toEqual(['login']);
+  it('leaves out a token inside reader-supplied row labels, which the stored summary does not hold', () => {
+    expect(sqlPrefilterTokens('Bump login', { rowLabels: ['Dependency bump'] })).toEqual(['login']);
   });
 
   it('widens prefilter and matches projected row labels in stored scope when dynamicRowLabels is enabled', () => {

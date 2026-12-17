@@ -36,6 +36,7 @@ import type { HealthResponse } from '@open-mercato/cezar-contract/health';
 import { createHealthCache, HEALTH_TTL_MS, healthCors } from './health-cache.ts';
 import { authorityOfHost, authorityOfOrigin, hostnameOfHost, hostnameOfOrigin } from './host-authority.ts';
 import { createCockpitScreenRoutes } from './cockpit-screen-serve.ts';
+import { prepareCockpitTaskRowLabels } from '../core/cockpit-items.ts';
 import { screenHealth } from '../core/cockpit-screen-registry.ts';
 import { cockpitHealthItems } from './cockpit-items-routes.ts';
 import { createTaskTabDemandTracker } from './cockpit-task-tab-watch.ts';
@@ -743,7 +744,10 @@ export function createApp(deps: ServerDeps): AppType {
     bootProject: bootContext ? { root: bootContext.root, dataDir: bootContext.dataDir } : undefined,
     contexts,
     onWorkspaceEvent: (listener) => workspaceEvents.on(listener),
-    onUsage, allUsage, withLiveUsage,
+    onUsage,
+    allUsage,
+    prepareRowLabels: (project) => prepareCockpitTaskRowLabels(project, process.env),
+    withLiveUsage,
   });
 
   const serverPluginHost = createServerPluginHost({
@@ -818,7 +822,6 @@ export function createApp(deps: ServerDeps): AppType {
     openTerminal,
     openFile,
     openApp,
-    runSearchLabels: (project) => serverPluginHost.collectRunSearchLabels(project),
   });
 
   const openTargetsRoutes = createOpenTargetsRoutes({ capabilities, openApp });

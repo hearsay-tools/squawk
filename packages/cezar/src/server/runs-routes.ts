@@ -71,7 +71,6 @@ import { projectForgeWebRoot, resolveProjectForge, type ProjectForgeResolver } f
 import { collectChanges, collectCommitChanges, collectRunCommits, commitAll, fileEntryJson, fileReadAnswer, pushCurrentBranch, readCommitFile, readWorktreePath } from './git-changes.ts';
 import { agentCliRunner } from './open-in-app.ts';
 import { freshCliHandoff, openRunApp, openRunCli, openRunDefaultApp } from './open-in-targets.ts';
-import type { ProjectContext } from './project-context.ts';
 import { protectFallbackRun, runArtifactDirectory } from './project-run-files.ts';
 import { preparePublishCheckout, runCheckout } from './run-checkout.ts';
 import { createCockpitItemsRoutes } from './cockpit-items-routes.ts';
@@ -156,8 +155,6 @@ export interface RunsRouteDeps {
   openTerminal: ResolvedServerDeps['openTerminal'];
   openFile: ResolvedServerDeps['openFile'];
   openApp: ResolvedServerDeps['openApp'];
-  /** Plugin-supplied id → display label map merged into archived-run search matching. */
-  runSearchLabels: (project: ProjectContext) => ReadonlyMap<string, string>;
 }
 
 export function createRunsRoutes(deps: RunsRouteDeps) {
@@ -173,7 +170,6 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     openTerminal,
     openFile,
     openApp,
-    runSearchLabels,
   } = deps;
 
   const resolveCleanup = createCleanupResolver(deps.sessionController, deps.workerCleanup);
@@ -239,7 +235,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     })
     .get('/run-summaries/archived', queryZodValidator(archivedRunsQuerySchema), (c) => {
       const project = c.get('project');
-      const page = listProjectedArchivedRuns(project, c.req.valid('query'), runSearchLabels(project));
+      const page = listProjectedArchivedRuns(project, c.req.valid('query'));
       return 'error' in page ? c.json({ error: page.error }, 400) : c.json(page);
     })
     .route('/', createCockpitItemsRoutes(deps.servesCockpitLink))

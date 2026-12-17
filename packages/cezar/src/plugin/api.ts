@@ -83,6 +83,7 @@ export interface SquawkPluginApi {
 /** Who runs a setup: a bundled feature folder may register the capabilities it owns (`FEATURE_CAPABILITY_OWNERS`). */
 export interface PluginSetupOwner {
   readonly bundledFeature?: string | undefined;
+  readonly pluginName?: string | undefined;
 }
 
 /** A plugin module's default export. */
@@ -402,7 +403,7 @@ export async function runPluginSetup(plugin: SquawkPlugin, owner: PluginSetupOwn
   }
   checkStaged(staged, owner);
   const screens = prepareCockpitScreens(staged.cockpitScreens, owner.bundledFeature);
-  const commitCockpitItems = prepareCockpitItems(staged, screens.entries);
+  const commitCockpitItems = prepareCockpitItems(staged, screens.entries, owner.pluginName ?? owner.bundledFeature);
   const report = contributions(staged);
   commitStaged(staged, owner);
   screens.commit();

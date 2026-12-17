@@ -56,7 +56,6 @@ export function createSessionRunsRouter(deps: SessionRunsMountDeps): TaskActorRo
       openTerminal: UNREACHABLE_SESSION_DEP,
       openFile: UNREACHABLE_SESSION_DEP,
       openApp: UNREACHABLE_SESSION_DEP,
-      runSearchLabels: () => new Map(),
     });
     const app = new Hono<TaskActorRouteEnv>();
     app.use('*', async (c, next) => {

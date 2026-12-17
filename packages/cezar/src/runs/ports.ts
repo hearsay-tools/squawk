@@ -9,7 +9,6 @@
  * that implements it. A later slice may move a method between ports when its topic moves. The store stays the only writer of status and exit fields (ADR 0056).
  */
 import type { ArchivedRunsResponse, ArchiveFinishedScope, ArchivePullRequestIdentity, MergedPullRequest, RunSummary, StoredTaskResult, WorkerCollectedResult } from '@open-mercato/cezar-contract';
-import type { AutomationNames } from '@open-mercato/cezar-contract/run-search';
 import type { RepoHandle, RunEvent, RunRecord, RunStore } from './store.ts';
 import type { BranchOwner } from './branch-owners.ts';
 import type { PeerTaskPageOptions } from './run-summary-page.ts';
@@ -60,7 +59,6 @@ export interface RunQueries {
     before?: string;
     limit: number;
     q?: string;
-    automationNames?: AutomationNames;
     rowLabels?: (run: RunSummary) => readonly string[];
   }): ArchivedRunsResponse | { error: string };
   searchRunSummaries(query: string, limit: number): { runs: RunSummary[]; truncated: boolean };
