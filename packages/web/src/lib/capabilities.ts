@@ -102,6 +102,14 @@ export function useNavigationItems(): HealthResponse['navigation'] {
   return health && (health.navigation ?? [])
 }
 
+const EMPTY_COCKPIT_TASK_FILTERS: NonNullable<HealthResponse['cockpitTaskFilters']> = []
+
+/** Undefined means no snapshot yet. An answered host without registered task filters returns `[]`. */
+export function useCockpitTaskFilters(): HealthResponse['cockpitTaskFilters'] {
+  const health = useHostHealth(useHealth().data)
+  return health && (health.cockpitTaskFilters ?? EMPTY_COCKPIT_TASK_FILTERS)
+}
+
 /** The route table marks each plugin page and its children with their owning destination. */
 export function rememberedPageAvailability(
   route: ReturnType<ProjectRouteMatcher>,

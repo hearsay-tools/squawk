@@ -36,6 +36,7 @@ import { parseProviderStatusResponse } from '@/lib/provider-status'
 import {
   ApiError,
   cez,
+  clientForHost,
   errorFor,
   init,
   parseJson,
@@ -48,6 +49,11 @@ import {
 /** Version, update check, repo/branch, and the tool probes behind the Tools menu. */
 export async function getHealth(opts?: ReadOptions): Promise<HealthResponse> {
   return unwrap(await cez.api.v1.health.$get({}, init(opts)), '/health')
+}
+
+/** Health payload for a saved remote host through the host gateway (`/api/v1/hosts/:hostId/api/v1/health`). */
+export async function getHostHealth(hostId: string, opts?: ReadOptions): Promise<HealthResponse> {
+  return unwrap(await clientForHost(hostId).api.v1.health.$get({}, init(opts)), `/hosts/${encodeURIComponent(hostId)}/health`)
 }
 
 /** Host-local authentication state shared by every project. */

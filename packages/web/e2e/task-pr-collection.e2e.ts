@@ -44,7 +44,7 @@ beforeAll(async () => {
     issueNumber: 142 } satisfies Partial<RunRecord>)
   const wide = ({ ...record, id: 'wide', title: 'Wide collection', runner: 'claude', inputTokens: 100000, outputTokens: 200000,
     pullRequests: [...record.pullRequests, ...Array.from({ length: 10 }, (_, n) => ({ number: 200 + n, url: `https://github.com/mock/repo/pull/${200 + n}`, source: 'created' as const }))] } satisfies Partial<RunRecord>)
-  mkdirSync(join(root, '.ai/cezar'), { recursive: true })
+  mkdirSync(join(root, '.ai/squawk'), { recursive: true })
   mkdirSync(artifacts, { recursive: true })
   seedRuns(root, [record, wide,
     ({ ...record, id: 'long', title: 'Long collection', issueNumber: undefined, pullRequests: Array.from({ length: 25 }, (_, n) => ({ number: 300 + n, url: `https://github.com/mock/repo/pull/${300 + n}`, source: 'created' as const })) } satisfies Partial<RunRecord>),

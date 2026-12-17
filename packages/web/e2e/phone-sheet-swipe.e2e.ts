@@ -36,7 +36,7 @@ beforeAll(async () => {
   const git = (...args: string[]) => execFileSync('git', ['-C', root, ...args], { env, stdio: 'ignore' })
   git('init', '-q', '-b', 'main')
   git('-c', 'user.name=E2E', '-c', 'user.email=e2e@example.test', 'commit', '--allow-empty', '-m', 'fixture')
-  mkdirSync(join(root, '.ai/cezar'), { recursive: true })
+  mkdirSync(join(root, '.ai/squawk'), { recursive: true })
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], {
     env: fixtureServeEnv(root), stdio: 'ignore',
   })

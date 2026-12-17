@@ -38,8 +38,8 @@ beforeAll(async () => {
   writeMockSkills(root, [{ name: 'touch-check', description: 'Verify touch targets', scope: 'repo' }])
   git('add', '.')
   git('commit', '-qm', 'init')
-  mkdirSync(join(root, '.ai/cezar/workflows'), { recursive: true })
-  writeFileSync(join(root, '.ai/cezar/workflows/touch-flow.yaml'), 'name: touch-flow\nskills:\n  - touch-check\n')
+  mkdirSync(join(root, '.ai/squawk/workflows'), { recursive: true })
+  writeFileSync(join(root, '.ai/squawk/workflows/touch-flow.yaml'), 'name: touch-flow\nskills:\n  - touch-check\n')
   // real-clock: browser e2e renders relative age against the live clock; seeding 5m in the past
   // keeps shortAge in the compact minutes band instead of 'just now' (<10s, hearsay-tools/squawk#4358),
   // which overflows a 264px touch sidebar row beside two chips and is dropped whole by useAgeDropped.

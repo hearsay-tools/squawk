@@ -656,7 +656,7 @@ function assertFixedCatalogs(root) {
   const list = JSON.parse(readFileSync(join(root, '.mock-runner-skills.json'), 'utf8'));
   assert.deepEqual(list.codex.result.data[0].skills.map(skill => skill.name), ['lint-fix', 'spec-writer']);
   for (const relative of PROJECT_CATALOGS) {
-    const source = relative === '.ai/cezar/workflows' ? 'workflows' : undefined;
+    const source = relative === '.ai/squawk/workflows' ? 'workflows' : undefined;
     assert.deepEqual(catalogFiles(join(root, relative)), source ? catalogFiles(new URL(source, catalogFixtures).pathname) : {}, relative);
   }
 }

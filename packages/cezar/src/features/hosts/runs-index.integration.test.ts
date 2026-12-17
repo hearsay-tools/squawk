@@ -1,10 +1,12 @@
 // real-clock: runs two real Squawk HTTP servers in one process tree with HSQ_DRY_RUN=1 mock agents
+import '../github/built-in-forges.testkit.ts';
 import '../../built-in-run-slots.testkit.ts';
 import '../../built-in-wait-kinds.testkit.ts';
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../../runners/claude/definition.ts';
 sealTestRunners(claudeRunner);
 
+import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +15,7 @@ import {
   HOST_RUN_SUMMARY_EVENT,
   hostRunSummaryEventSchema,
   hostsChangedEventSchema,
+  hostsProjectsResponseSchema,
   hostsRunsIndexResponseSchema,
   hostsRunsSearchResponseSchema,
 } from '@open-mercato/cezar-contract/hosts';
@@ -24,13 +27,44 @@ import { RunStore } from '../../runs/store.ts';
 import { WorkspaceEventBus } from '../../server/server.ts';
 import { startServer } from '../../server/start-server.ts';
 import { RunManager } from '../../workflows/run.ts';
-import { registerProject } from '../../workspace/projects.ts';
+import { mergeWriteWorkspaceConfig } from '../../workspace/config.ts';
+import { runProjectsCommand } from '../../workspace/projects-cli.ts';
+import { invalidateProjectProbe, registerProject } from '../../workspace/projects.ts';
 import { createHostGatewayHttpRoute } from './gateway-routes.ts';
 import { GatewayTestRig } from './gateway.testkit.ts';
 import { createHostsHttpRoute } from './index.ts';
 import { addHost } from './registry.ts';
 import { getHostRunsIndexManager } from './runs-index.ts';
 import { FakeReactiveSupervisor, openTestWorkspaceSse } from './runs-index.testkit.ts';
+
+/** No task rows change, so only a project notification can prompt these reads. */
+async function checkProjectEvents(mainOrigin: string, remotePort: number, root: string): Promise<void> {
+  const feed = await openTestWorkspaceSse(mainOrigin, true);
+  const origin = `http://127.0.0.1:${remotePort}`;
+  async function mutate(method: string, path: string, body?: unknown) {
+    feed.frames.length = 0;
+    const response = await fetch(`${origin}/api/v1/projects${path}`, {
+      method, headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    expect(response.status, `${method} ${path}`).toBe(200);
+    await response.body?.cancel();
+    await feed.waitFor((frame) => frame.event === HOSTS_CHANGED_EVENT && JSON.parse(frame.data).projectsChanged === true);
+    const list = await fetch(`${mainOrigin}/api/v1/hosts/projects`);
+    return hostsProjectsResponseSchema.parse(await list.json()).hosts[0]!.projects!;
+  }
+  try {
+    const added = (await mutate('POST', '', { root })).find((p) => p.root === root)!;
+    expect(added).toBeDefined();
+    const path = `/${added.id}`;
+    const renamed = await mutate('PATCH', path, { name: 'New name' });
+    expect(renamed.find((p) => p.id === added.id)?.name).toBe('New name');
+    const tagged = await mutate('PATCH', path, { tags: ['api'] });
+    expect(tagged.find((p) => p.id === added.id)?.tags).toEqual(['api']);
+    expect((await mutate('DELETE', path)).some((p) => p.id === added.id)).toBe(false);
+  } finally {
+    feed.close();
+  }
+}
 
 describe('two-server host task index and search integration (hearsay-tools/squawk#4541)', () => {
   const rig = new GatewayTestRig();
@@ -120,6 +154,39 @@ describe('two-server host task index and search integration (hearsay-tools/squaw
           await (await fetch(`${mainOrigin}/api/v1/hosts/runs-index?hostId=remote-b`)).json(),
         );
         expect(initSnap.hosts[0]).toMatchObject({ id: 'remote-b', loaded: true, stale: false });
+
+        const idleRoot = rig.makeGitRepo('idle-project');
+        await mergeWriteWorkspaceConfig((config) => { config.browseRoot = idleRoot; }, remoteHome);
+        await checkProjectEvents(mainOrigin, remotePort, idleRoot);
+
+        // A CLI edit bypasses the remote server's event bus but changes its next task snapshot.
+        const digest = async () => {
+          const response = await fetch(`http://127.0.0.1:${remotePort}/api/v1/workspace/runs-index`);
+          return (await response.json() as { projectsDigest: string }).projectsDigest;
+        };
+        const before = await digest();
+        expect(before).toMatch(/^[a-f0-9]{64}$/);
+        expect(await runProjectsCommand(['tag', remoteProject.id, 'from-cli'], {
+          home: remoteHome, defaultRoot: remoteRepo,
+        })).toBe(0);
+        const tagged = await digest();
+        expect(tagged).not.toBe(before);
+
+        // Only the Git remote changes; branch, registry and task rows stay the same.
+        execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/team/project.git'], { cwd: remoteRepo });
+        invalidateProjectProbe(remoteRepo);
+        const linkedList = await fetch(`${mainOrigin}/api/v1/hosts/projects`);
+        expect(hostsProjectsResponseSchema.parse(await linkedList.json()).hosts[0]!.projects).toContainEqual(
+          expect.objectContaining({ id: remoteProject.id, repoIdentity: 'github.com/team/project', branch: 'main' }),
+        );
+        const linked = await digest();
+        expect(linked).not.toBe(tagged);
+        execFileSync('git', ['remote', 'set-url', 'origin', 'https://github.com/team/other.git'], { cwd: remoteRepo });
+        invalidateProjectProbe(remoteRepo);
+        expect(await digest()).not.toBe(linked);
+        execFileSync('git', ['remote', 'remove', 'origin'], { cwd: remoteRepo });
+        invalidateProjectProbe(remoteRepo);
+        expect(await digest()).toBe(tagged);
 
         // Observe local seq BEFORE remote host deltas so any accidental seq advance is caught.
         const localRun1 = localStore.createRun({ title: 'L1', workflow: 'quick-task', task: 't', steps: [] });

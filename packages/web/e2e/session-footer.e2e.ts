@@ -29,11 +29,11 @@ let project: string
 
 beforeAll(async () => {
   dataRoot = mkdtempSync(join(tmpdir(), 'cezar-session-footer-'))
-  mkdirSync(join(dataRoot, '.ai/cezar/runs'), { recursive: true })
+  mkdirSync(join(dataRoot, '.ai/squawk/runs'), { recursive: true })
   seedRuns(dataRoot, [runId, shortId].map(id => ({
     ...record, id, steps: [record.steps[0]!], pullRequestUrl: undefined,
   } satisfies Partial<RunRecord>)))
-  seedTranscript(join(dataRoot, '.ai/cezar/runs', `${runId}.ndjson`), largeThreadEvents(60).map(event => JSON.stringify(event)).join('\n') + '\n')
+  seedTranscript(join(dataRoot, '.ai/squawk/runs', `${runId}.ndjson`), largeThreadEvents(60).map(event => JSON.stringify(event)).join('\n') + '\n')
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'], {
     env: fixtureServeEnv(dataRoot), stdio: 'pipe',
   })

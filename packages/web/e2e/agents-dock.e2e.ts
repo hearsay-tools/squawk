@@ -44,7 +44,7 @@ let baseUrl: string
 
 beforeAll(async () => {
   dataRoot = mkdtempSync(join(tmpdir(), 'cezar-e2e-agents-'))
-  mkdirSync(join(dataRoot, '.ai/cezar/runs'), { recursive: true })
+  mkdirSync(join(dataRoot, '.ai/squawk/runs'), { recursive: true })
   seedRuns(dataRoot, [RUN])
   // Derive a long attributed child stream from the real `mock:subagents` recording. The
   // source fixture stays verbatim; this test adds scale without pretending the runner emitted
@@ -86,7 +86,7 @@ beforeAll(async () => {
       }),
     )
     .join('\n')
-  seedTranscript(join(dataRoot, '.ai/cezar/runs', `${RUN_ID}.ndjson`), `${scaled}\n`)
+  seedTranscript(join(dataRoot, '.ai/squawk/runs', `${RUN_ID}.ndjson`), `${scaled}\n`)
 
   server = spawnFixtureServer([
       squawkCli,

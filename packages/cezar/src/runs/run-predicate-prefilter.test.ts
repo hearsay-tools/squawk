@@ -82,10 +82,15 @@ describe('run predicate SQL prefilters', () => {
     parity(UNREAD_RUN_RULE.sql, UNREAD_RUN_RULE.matches);
   });
 
-  it('sweepable retains and rechecks every scope and automation tab', () => {
+  it('sweepable retains and rechecks every scope and filter predicate', () => {
+    const predicates = [
+      undefined,
+      (run: { automationId?: string | undefined }) => run.automationId !== undefined,
+      (run: { automationId?: string | undefined }) => run.automationId === undefined,
+    ];
     for (const scope of [undefined, 'pinned', 'unpinned'] as const) {
-      for (const automation of [undefined, true, false]) {
-        parity(SWEEPABLE_RUN_RULE.sql, (run) => SWEEPABLE_RUN_RULE.matches({ ...run, automationId: automationIdOf(run) }, scope, automation));
+      for (const predicate of predicates) {
+        parity(SWEEPABLE_RUN_RULE.sql, (run) => SWEEPABLE_RUN_RULE.matches({ ...run, automationId: automationIdOf(run) }, scope, predicate));
       }
     }
   });

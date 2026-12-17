@@ -211,15 +211,21 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
    * Ranking reads every archived root's key (id, created_at, seq: no record, no summary), so the
    * page and `total` agree with the held overlay; only the page's own rows are read in full.
    */
-  listArchivedRuns(options: { before?: string; limit: number; q?: string; automationNames?: AutomationNames }): ArchivedRunsResponse | { error: string } {
+  listArchivedRuns(options: {
+    before?: string;
+    limit: number;
+    q?: string;
+    automationNames?: AutomationNames;
+    rowLabels?: (run: RunSummary) => readonly string[];
+  }): ArchivedRunsResponse | { error: string } {
     let after: ListOrder | undefined;
     if (options.before !== undefined) {
       after = decodeArchivedCursor(options.before);
       if (!after) return { error: 'before is not a cursor this server wrote' };
     }
     const q = options.q?.trim() ?? '';
-    const ranked = this.rankArchivedRows(q, options.automationNames);
-    this.overlayHeldArchived(ranked, q, options.automationNames);
+    const ranked = this.rankArchivedRows(q, options.automationNames, options.rowLabels);
+    this.overlayHeldArchived(ranked, q, options.automationNames, options.rowLabels);
     const ordered = [...ranked.entries()].sort(([, a], [, b]) => newestFirst(a, b));
     return this.archivedPage(ordered, after, options.limit);
   }
@@ -228,16 +234,24 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
    *  summary read), and with `q` the searched rows `matchesRunSearch` keeps, which carry the summary
    *  the search read. A deleted, held or unreadable run's row is left out; a held run joins in
    *  `overlayHeldArchived`. */
-  private rankArchivedRows(q: string, automationNames: AutomationNames | undefined): Map<string, ArchivedKey> {
+  private rankArchivedRows(
+    q: string,
+    automationNames: AutomationNames | undefined,
+    rowLabels: ((run: RunSummary) => readonly string[]) | undefined,
+  ): Map<string, ArchivedKey> {
     const skipped = (id: string) => this.deleted.has(id) || this.held.has(id) || this.unreadable.has(id);
     const ranked = new Map<string, ArchivedKey>();
     if (q === '') {
       for (const key of this.db?.listKeysWhere(ARCHIVED_ROOT) ?? []) if (!skipped(key.id)) ranked.set(key.id, key);
     } else {
-      for (const row of this.db?.searchRootSummaries(sqlPrefilterTokens(q, { automationNames })) ?? []) {
+      const prefilter = sqlPrefilterTokens(q, { automationNames, ...(rowLabels ? { dynamicRowLabels: true } : {}) });
+      for (const row of this.db?.searchRootSummaries(prefilter) ?? []) {
         if (skipped(row.id)) continue;
         const summary = parseStoredSummary(row.summary) ?? this.coldSummary(row.id);
-        if (summary?.archived && matchesRunSearch(summary, q, { automationNames })) ranked.set(row.id, { ...row, summary });
+        if (summary?.archived && matchesRunSearch(summary, q, {
+          automationNames,
+          ...(rowLabels ? { rowLabels: rowLabels(summary) } : {}),
+        })) ranked.set(row.id, { ...row, summary });
       }
     }
     return ranked;
@@ -245,11 +259,19 @@ export class RunQueriesTopic implements RunQueries, RunFamilyReads {
 
   /** Lay the held archived roots over `ranked`, each by its record: it replaces its stored row
    *  (already left out of `ranked`), and with `q` it must match. A held worker never lists. */
-  private overlayHeldArchived(ranked: Map<string, ArchivedKey>, q: string, automationNames: AutomationNames | undefined): void {
+  private overlayHeldArchived(
+    ranked: Map<string, ArchivedKey>,
+    q: string,
+    automationNames: AutomationNames | undefined,
+    rowLabels: ((run: RunSummary) => readonly string[]) | undefined,
+  ): void {
     for (const [id, run] of this.held) {
       if (!run.archived || run.delegation?.role === 'worker') continue;
       const summary = toRunSummary(run);
-      if (q === '' || matchesRunSearch(summary, q, { automationNames })) ranked.set(id, { ...this.listOrder(run), summary });
+      if (q === '' || matchesRunSearch(summary, q, {
+        automationNames,
+        ...(rowLabels ? { rowLabels: rowLabels(summary) } : {}),
+      })) ranked.set(id, { ...this.listOrder(run), summary });
     }
   }
 

@@ -5,7 +5,7 @@ import { openHumanWait, summaryOf } from '@/test/run-summary-fixture'
 import { timerWait } from '@/test/wait-fixtures'
 import { describe, expect, it } from 'vitest'
 
-import type { RunIndexEntry, RunRecord, RunSummary } from '@open-mercato/cezar-api-client'
+import type { CockpitTaskFilterItem, RunIndexEntry, RunRecord, RunSummary } from '@open-mercato/cezar-api-client'
 import { groupRuns } from '@/lib/task-groups'
 import {
   availableOrigin,
@@ -14,18 +14,40 @@ import {
   groupProjectRuns,
   groupTone,
   matchesOrigin,
-  originAutomationFlag,
+  mergeTaskFilters,
   originCounts,
+  originEmptyText,
+  originFilterParam,
   parseOrigin,
   taskOrigins,
   type TaskStatusGroup,
 } from '@/lib/task-origin'
 
+const AUTO_FILTER: CockpitTaskFilterItem = {
+  id: 'automations',
+  label: 'Automations',
+  emptyText: 'No automation started a task here.',
+  order: 10,
+}
+const NIGHTLY_FILTER: CockpitTaskFilterItem = {
+  id: 'nightly',
+  label: 'Nightly',
+  emptyText: 'No nightly tasks.',
+  order: 5,
+}
+
 let seq = 0
 
-function run(over: Partial<RunRecord> & { automationId?: string | undefined } = {}): RunSummary {
+function run(
+  over: Partial<RunRecord> & {
+    automationId?: string | undefined
+    cockpitFilters?: string[] | undefined
+    cockpitFilterUnknown?: boolean | undefined
+  } = {},
+): RunSummary {
   seq += 1
-  return summaryOf({
+  const { cockpitFilters, cockpitFilterUnknown, ...recordOver } = over
+  const base = summaryOf({
     id: `r${seq}`,
     title: `Task ${seq}`,
     workflow: 'quick-task',
@@ -35,8 +57,13 @@ function run(over: Partial<RunRecord> & { automationId?: string | undefined } = 
     tokensUsed: 0,
     archived: false,
     steps: [],
-    ...over,
+    ...recordOver,
   } as RunRecord)
+  return {
+    ...base,
+    ...(cockpitFilters ? { cockpitFilters } : {}),
+    ...(cockpitFilterUnknown ? { cockpitFilterUnknown } : {}),
+  }
 }
 
 const indexed = (projectId: string, summary: RunSummary): RunIndexEntry => ({ ...summary, projectId })
@@ -49,39 +76,49 @@ function shape<R>(groups: TaskStatusGroup<R>[], name: (row: R) => string): strin
 }
 
 describe('origin filter', () => {
-  it('reads only the two named origins from the URL', () => {
+  it('reads direct and valid plugin filter ids from the URL and rejects invalid values', () => {
     expect(parseOrigin('direct')).toBe('direct')
     expect(parseOrigin('automations')).toBe('automations')
+    expect(parseOrigin('nightly-checks')).toBe('nightly-checks')
     expect(parseOrigin(null)).toBe('all')
-    expect(parseOrigin('everything')).toBe('all')
+    expect(parseOrigin('all')).toBe('all')
+    expect(parseOrigin('Bad ID!')).toBe('all')
   })
 
-  it('classifies by recorded provenance, never by the autonomous flag', () => {
-    const automated = run({ automationId: 'nightly' })
-    const autonomous = run({ autonomous: true })
-    expect(matchesOrigin(automated, 'automations')).toBe(true)
-    expect(matchesOrigin(autonomous, 'automations')).toBe(false)
-    expect(matchesOrigin(autonomous, 'direct')).toBe(true)
-    expect(matchesOrigin(automated, 'all')).toBe(true)
+  it('filters purely on projected cockpitFilters and excludes cockpitFilterUnknown from direct and plugin filters', () => {
+    const pluginMatched = run({ cockpitFilters: ['automations', 'nightly'] })
+    const direct = run({ autonomous: true })
+    const unknown = run({ cockpitFilterUnknown: true })
+    expect(matchesOrigin(pluginMatched, 'automations')).toBe(true)
+    expect(matchesOrigin(pluginMatched, 'nightly')).toBe(true)
+    expect(matchesOrigin(pluginMatched, 'direct')).toBe(false)
+    expect(matchesOrigin(direct, 'automations')).toBe(false)
+    expect(matchesOrigin(direct, 'direct')).toBe(true)
+    expect(matchesOrigin(pluginMatched, 'all')).toBe(true)
+    expect(matchesOrigin(unknown, 'all')).toBe(true)
+    expect(matchesOrigin(unknown, 'direct')).toBe(false)
+    expect(matchesOrigin(unknown, 'automations')).toBe(false)
   })
 
-  it('maps the origin onto the bulk routes’ automation flag', () => {
-    expect(originAutomationFlag('all')).toBeUndefined()
-    expect(originAutomationFlag('direct')).toBe(false)
-    expect(originAutomationFlag('automations')).toBe(true)
+  it('maps the origin onto the bulk routes filter parameter', () => {
+    expect(originFilterParam('all')).toBeUndefined()
+    expect(originFilterParam('direct')).toBe('direct')
+    expect(originFilterParam('automations')).toBe('automations')
+    expect(originFilterParam('nightly')).toBe('nightly')
   })
 
-  it('counts the archive view in front of the reader and skips owned workers', () => {
+  it('counts the archive view in front of the reader, skips owned workers, and excludes unknown from direct', () => {
     const parent = run({ status: RUN_STATUS.running })
     const runs = [
       parent,
-      run({ automationId: 'a1' }),
-      run({ automationId: 'a1', archived: true }),
+      run({ cockpitFilters: ['automations'] }),
+      run({ cockpitFilterUnknown: true }),
+      run({ cockpitFilters: ['automations'], archived: true }),
       run({ archived: true }),
       run({ status: RUN_STATUS.running, delegation: { role: 'worker', parentRunId: parent.id } } as Partial<RunRecord>),
     ]
-    expect(originCounts(runs, 'active')).toEqual({ all: 2, direct: 1, automations: 1 })
-    expect(originCounts(runs, 'archived')).toEqual({ all: 2, direct: 1, automations: 1 })
+    expect(originCounts(runs, 'active', [AUTO_FILTER])).toEqual({ all: 3, direct: 1, automations: 1 })
+    expect(originCounts(runs, 'archived', [AUTO_FILTER])).toEqual({ all: 2, direct: 1, automations: 1 })
   })
 })
 
@@ -106,7 +143,7 @@ describe('groupTone', () => {
 describe('groupProjectRuns', () => {
   it('keeps the sidebar grouping, with queue numbers from the unfiltered list', () => {
     const first = run({ status: RUN_STATUS.queued, createdAt: '2026-10-24T09:00:00.000Z' })
-    const second = run({ status: RUN_STATUS.queued, createdAt: '2026-10-24T09:01:00.000Z', automationId: 'a' })
+    const second = run({ status: RUN_STATUS.queued, createdAt: '2026-10-24T09:01:00.000Z', cockpitFilters: ['automations'] })
     const review = run({ status: RUN_STATUS.review })
     const all = [first, second, review]
     const visible = all.filter((entry) => matchesOrigin(entry, 'automations'))
@@ -153,7 +190,7 @@ describe('groupIndexedTasks', () => {
     const entries = [
       indexed('alpha', run({ id: 'q', status: RUN_STATUS.queued, createdAt: '2026-10-24T08:00:00.000Z' })),
       indexed('beta', run({ id: 'q', status: RUN_STATUS.queued, createdAt: '2026-10-24T08:01:00.000Z' })),
-      indexed('beta', run({ id: 'q2', status: RUN_STATUS.queued, createdAt: '2026-10-24T08:02:00.000Z', automationId: 'a' })),
+      indexed('beta', run({ id: 'q2', status: RUN_STATUS.queued, createdAt: '2026-10-24T08:02:00.000Z', cockpitFilters: ['automations'] })),
     ]
     const visible = entries.filter((entry) => matchesOrigin(entry, 'automations')).map(task)
     const groups = groupIndexedTasks(visible, 'active', entries)
@@ -185,16 +222,30 @@ describe('groupIndexedTasks', () => {
   })
 })
 
-describe('origins while automations are off (hearsay-tools/squawk#1401)', () => {
-  it('offers the Automations origin only while automations are available', () => {
-    expect(taskOrigins(true).map((option) => option.value)).toEqual(['all', 'direct', 'automations'])
-    expect(taskOrigins(false).map((option) => option.value)).toEqual(['all', 'direct'])
+describe('plugin task filters (hearsay-tools/squawk#5459)', () => {
+  it('orders All, Direct, then plugin filters by (order, id), and hides the strip when empty', () => {
+    expect(taskOrigins([AUTO_FILTER, NIGHTLY_FILTER]).map((option) => option.value)).toEqual(['all', 'direct', 'nightly', 'automations'])
+    expect(taskOrigins([])).toEqual([])
+    expect(taskOrigins(undefined)).toEqual([])
   })
 
-  it('reads a picked Automations origin as All while automations are off', () => {
-    expect(availableOrigin('automations', false)).toBe('all')
-    expect(availableOrigin('direct', false)).toBe('direct')
-    expect(availableOrigin('all', false)).toBe('all')
-    expect(availableOrigin('automations', true)).toBe('automations')
+  it('unions multi-host filters by id sorted by (order, id)', () => {
+    expect(mergeTaskFilters([[AUTO_FILTER], [NIGHTLY_FILTER, { ...AUTO_FILTER, label: 'Remote' }], undefined]).map((f) => `${f.id}:${f.label}`))
+      .toEqual(['nightly:Nightly', 'automations:Automations'])
+  })
+
+  it('preserves origin while health is unknown and coerces absent or unregistered ids to all once settled', () => {
+    expect(availableOrigin('nightly', undefined)).toBe('nightly')
+    expect(availableOrigin('automations', [])).toBe('all')
+    expect(availableOrigin('direct', [])).toBe('all')
+    expect(availableOrigin('direct', [AUTO_FILTER])).toBe('direct')
+    expect(availableOrigin('automations', [AUTO_FILTER])).toBe('automations')
+    expect(availableOrigin('nightly', [AUTO_FILTER])).toBe('all')
+  })
+
+  it('resolves plugin empty text with generic fallback', () => {
+    expect(originEmptyText('direct', [AUTO_FILTER])).toBe('No task here was started directly.')
+    expect(originEmptyText('nightly', [NIGHTLY_FILTER])).toBe('No nightly tasks.')
+    expect(originEmptyText('missing', [NIGHTLY_FILTER])).toBe('No tasks match this filter.')
   })
 })

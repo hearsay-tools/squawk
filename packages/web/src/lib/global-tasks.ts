@@ -1,4 +1,5 @@
 import type {
+  CockpitTaskFilterItem,
   HostRunIndexEntry,
   HostRunsIndexState,
   HostState,
@@ -9,7 +10,7 @@ import { LOCAL_HOST_ID } from '@open-mercato/cezar-api-client/contract/hosts'
 
 import { matchesRunSearch, type RunSearchExtras } from '@open-mercato/cezar-api-client/contract/run-search'
 
-import { shownReferenceNumbers } from '@/lib/tasks-table'
+import { rowLabelSearchTexts, shownReferenceNumbers } from '@/lib/tasks-table'
 
 import { isOwnedWorker, runTitle } from '@/lib/task-groups'
 import { rawRunStatusLabel } from '@/lib/status-semantics'
@@ -339,13 +340,12 @@ const matchesTags = (task: GlobalTask, selected: readonly string[]): boolean => 
  * branch name from a terminal to find the task that made it is a deliberate gesture, not an
  * accidental match, so dropping the column here does not mean dropping the ability.
  */
-function searchExtras(task: GlobalTask, automationName: AutomationNameOf): RunSearchExtras {
+function searchExtras(task: GlobalTask): RunSearchExtras {
   return {
     displayTitle: runTitle(task.run),
     projectName: task.hostLabel ? `${task.projectName} ${task.hostLabel}` : task.projectName,
     tags: task.tags,
-    // The origin line under the title names the automation, so a search can too (#1616).
-    automation: task.run.automationId === undefined ? undefined : automationName(task) ?? task.run.automationId,
+    rowLabels: rowLabelSearchTexts(task.run),
     references: () => shownReferenceNumbers(task.run),
   }
 }
@@ -355,14 +355,10 @@ function searchExtras(task: GlobalTask, automationName: AutomationNameOf): RunSe
  * somewhere (`shop auth` finds the auth task in shop, and nothing else) — the same
  * every-token rule the ⌘K palette uses, so the two search boxes behave alike.
  */
-/** An automation task's display name, when the page could read it. */
-export type AutomationNameOf = (task: GlobalTask) => string | undefined
-
 export function filterGlobalTasks(
   tasks: readonly GlobalTask[],
   filters: GlobalTaskFilters,
   view: 'active' | 'archived',
-  automationName: AutomationNameOf = () => undefined,
 ): GlobalTask[] {
   const searching = filters.query.trim() !== ''
   const selectedHosts = filters.hosts ?? []
@@ -376,7 +372,7 @@ export function filterGlobalTasks(
     if (!matchesFacet(filters.workflows, [task.run.workflow])) return false
     if (!matchesTags(task, filters.tags)) return false
     return !searching || matchesRunSearch(task.run, filters.query, {
-      scope: 'shown', extras: searchExtras(task, automationName),
+      scope: 'shown', extras: searchExtras(task),
     })
   })
 }
@@ -389,10 +385,8 @@ export function tasksExcludingFacet(
   filters: GlobalTaskFilters,
   view: 'active' | 'archived',
   except: FacetId | 'origin',
-  /** Required, so every count reads the same search match as the list it counts. */
-  automationName: AutomationNameOf,
 ): GlobalTask[] {
-  return filterGlobalTasks(tasks, except === 'origin' ? { ...filters, origin: 'all' } : { ...filters, [except]: [] }, view, automationName)
+  return filterGlobalTasks(tasks, except === 'origin' ? { ...filters, origin: 'all' } : { ...filters, [except]: [] }, view)
 }
 
 /** One rendered group: a heading and its rows. `key` is stable identity (a project id, a tag,
@@ -550,14 +544,17 @@ export function urlStateToSearchParams(state: GlobalTasksUrlState): URLSearchPar
  * whatever a pasted, hand-edited or older-version URL happens to carry, so an unknown `group`
  * degrades to "not grouped" rather than to a blank page, and absent keys are simply the defaults.
  * A filter naming a tag or workflow nothing has just leaves an empty table, which is the honest
- * answer to what the URL asked for. While automations are off (`automationsAvailable`), an
- * Automations origin reads as All.
+ * answer to what the URL asked for. Once `taskFilters` settles, an absent or unregistered origin
+ * reads as All; while `taskFilters` is undefined, the URL origin is kept pending health settlement.
  */
-export function urlStateFromSearchParams(params: URLSearchParams, automations: boolean): GlobalTasksUrlState {
+export function urlStateFromSearchParams(
+  params: URLSearchParams,
+  taskFilters?: readonly CockpitTaskFilterItem[],
+): GlobalTasksUrlState {
   const tags = params.getAll(SEARCH_PARAMS.tag).filter((tag) => tag !== '')
   if (params.get(SEARCH_PARAMS.untagged) === '1') tags.push(UNTAGGED)
   const group = params.get(SEARCH_PARAMS.groupBy) ?? ''
-  const origin = availableOrigin(parseOrigin(params.get(SEARCH_PARAMS.origin)), automations)
+  const origin = availableOrigin(parseOrigin(params.get(SEARCH_PARAMS.origin)), taskFilters)
   return {
     filters: {
       query: params.get(SEARCH_PARAMS.query) ?? '',

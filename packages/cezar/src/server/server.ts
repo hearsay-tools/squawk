@@ -33,11 +33,12 @@ import { createProviderSignInRoutes } from './provider-sign-in-routes.ts';
 import { allUsage, onUsage } from '../core/process-usage.ts';
 import type { RunStore } from '../runs/store.ts';
 import { getRepoInfo, type RepoInfo } from '../core/git.ts';
-import { createHealthCache, HEALTH_TTL_MS } from './health-cache.ts';
+import type { HealthResponse } from '@open-mercato/cezar-contract/health';
+import { createHealthCache, HEALTH_TTL_MS, healthCors } from './health-cache.ts';
 import { authorityOfHost, authorityOfOrigin, hostnameOfHost, hostnameOfOrigin } from './host-authority.ts';
 import { createCockpitScreenRoutes } from './cockpit-screen-serve.ts';
 import { screenHealth } from '../core/cockpit-screen-registry.ts';
-import { cockpitNavigation } from '../core/cockpit-items.ts';
+import { cockpitHealthItems } from './cockpit-items-routes.ts';
 import { pluginHealth, pluginLoadReport } from '../plugin/loader.ts';
 import { createBackendChecks } from './backend-checks.ts';
 import { type BranchForge } from './repo-branches.ts';
@@ -77,7 +78,8 @@ import { createOpenTargetsRoutes, createRepoRoutes, createWorktreesRoutes } from
 import { createFsBrowseRoutes, createRunsIndexRoutes, createWorkspaceConfigRoutes, createWorkspaceEventsRoutes } from './workspace-routes.ts';
 import { createSessionContextRoutes } from './session-context-routes.ts';
 import { createAgentConfigRoutes, createConfigRoutes, createPlanRoutes, createSkillsRoutes, createSseRoutes, createUiStateRoutes, createWorkflowsRoutes } from './project-settings-routes.ts';
-import { createRunsRoutes, withLiveUsage } from './runs-routes.ts';
+import { createRunsRoutes, withLiveUsage, withLiveUsageList } from './runs-routes.ts';
+import type { AppType } from './app-type.ts';
 export interface ServerDeps {
   home: Home;
   /** A project's forge; defaults to the forge registry. Embedded servers and tests inject one. */
@@ -244,11 +246,8 @@ export type { ProjectsResponse, RegisterProjectResponse, RemoveProjectResponse, 
 // images at ~7 MB base64 each); the ui-state PUT gets a much tighter cap since
 // it only ever carries small GUI prefs.
 const GLOBAL_BODY_LIMIT = 32 * 1024 * 1024; // 32 MiB
-// The return type is INFERRED on purpose: it is the chained app type built at the bottom of
-// this function, and `AppType` (src/server/app-type.ts) is `ReturnType<typeof createApp>`.
-// Annotating it `Hono` here would erase every route from the type and leave the typed client
-// with nothing to offer. See the `routed` assembly at the end of the function.
-export function createApp(deps: ServerDeps) {
+// Explicit `AppType` keeps `server.d.ts` compact (TS7056) while preserving every chained route.
+export function createApp(deps: ServerDeps): AppType {
   const { version, update, bindHost, bootProjectId } = deps;
   const resolveProjectForge = deps.projectForge ?? resolveRegistryForge;
   // Boot singletons keep DELIBERATELY distinct names (`boot*`): every
@@ -504,16 +503,6 @@ export function createApp(deps: ServerDeps) {
   // ---- meta ----------------------------------------------------------------
   // CORS — deliberately for /api/health ONLY. Health exposes no secrets beyond
   // the repo path/remote; every other endpoint stays same-origin.
-  const healthCors = async (c: Context, next: Next): Promise<Response | void> => {
-    c.header('access-control-allow-origin', '*');
-    if (c.req.method === 'OPTIONS') {
-      // Preflight (e.g. Chrome Private Network Access) — allow the plain GET.
-      c.header('access-control-allow-methods', 'GET');
-      c.header('access-control-allow-private-network', 'true');
-      return c.body(null, 204);
-    }
-    await next();
-  };
   app.use(`${V1_PREFIX}/health`, healthCors);
   // One builder for both transports: `GET /api/health` (the authoritative,
   // CORS-open discovery endpoint) and the `health` topic on `/api/v1/ws` below
@@ -533,8 +522,6 @@ export function createApp(deps: ServerDeps) {
   let bootRepoRoot: string | undefined;
   const trimHealthRepo = (repo: RepoInfo | null, localHandoff: boolean, fullRoot?: string): RepoInfo | null =>
     repo ? { ...repo, root: localHandoff ? (fullRoot ?? repo.root) : basename(repo.root) } : null;
-  const visibleNavigation = () => cockpitNavigation(process.env).filter(({ target }) =>
-    target.kind !== 'route' || servesCockpitLink(target.path));
   const healthSnapshot = async () => {
     const [checks, repo, config, workspace] = await Promise.all([
       backendChecks.read(),
@@ -549,11 +536,10 @@ export function createApp(deps: ServerDeps) {
       : (deps.projectForge ? await deps.projectForge(bootRoot) : openRemoteForge(bootRoot, repo?.remote));
     // Callers outside the cockpit read this JSON.
     const caps = capabilities();
-    const navigation = visibleNavigation();
     return {
       version,
       ...screenHealth(),
-      ...(navigation.length ? { navigation } : {}),
+      ...cockpitHealthItems(servesCockpitLink),
       // Spread rather than `latestVersion: update?.latest`: an `undefined` VALUE is dropped by
       // JSON.stringify, so the key is absent on the wire — but writing it unconditionally types
       // the key as always-present, which is a shape no client ever receives. The contract schema
@@ -591,9 +577,15 @@ export function createApp(deps: ServerDeps) {
   const inCurrentMode = (payload: Awaited<ReturnType<typeof healthSnapshot>>) => {
     const caps = capabilities();
     const repoRoot = bootRoot === undefined ? null : (caps.localHandoff ? bootRoot : basename(bootRoot));
-    const { navigation: _previous, ...snapshot } = payload;
-    const navigation = visibleNavigation();
-    return { ...snapshot, ...(navigation.length ? { navigation } : {}), capabilities: caps, repoRoot, repo: trimHealthRepo(payload.repo, caps.localHandoff, bootRepoRoot), plugins: pluginHealth(pluginLoadReport(), { hostPaths: caps.localHandoff }) };
+    const { navigation: _previous, cockpitTaskFilters: _previousFilters, ...snapshot } = payload;
+    return {
+      ...snapshot,
+      ...cockpitHealthItems(servesCockpitLink),
+      capabilities: caps,
+      repoRoot,
+      repo: trimHealthRepo(payload.repo, caps.localHandoff, bootRepoRoot),
+      plugins: pluginHealth(pluginLoadReport(), { hostPaths: caps.localHandoff }),
+    };
   };
   const healthCache = createHealthCache({
     snapshot: healthSnapshot,
@@ -607,7 +599,7 @@ export function createApp(deps: ServerDeps) {
   // The read the GET and the topic snapshot share. On the live server (a hub is
   // injected) it answers from cache; without a hub — a bare app in tests — there is
   // no refresher keeping a cache coherent, so it computes fresh, exactly as before.
-  const readHealth = async () => {
+  const readHealth = async (): Promise<HealthResponse> => {
     if (!deps.socketHub) return healthSnapshot();
     return healthCache.read(inCurrentMode);
   };
@@ -794,7 +786,10 @@ export function createApp(deps: ServerDeps) {
   // One run feed for every workspace stream connection (hearsay-tools/cezarion#2730): one store
   // subscription per project, one process-wide `seq`, each frame built once per mode.
   const workspaceRunFeed = createWorkspaceRunFeed({
-    bootStore: bootContext?.store, contexts, onWorkspaceEvent: (listener) => workspaceEvents.on(listener),
+    bootStore: bootContext?.store,
+    bootProject: bootContext ? { root: bootContext.root, dataDir: bootContext.dataDir } : undefined,
+    contexts,
+    onWorkspaceEvent: (listener) => workspaceEvents.on(listener),
     onUsage, allUsage, withLiveUsage,
   });
 
@@ -812,6 +807,9 @@ export function createApp(deps: ServerDeps) {
         generation: serverGeneration,
         emitSummary: (event, data) => workspaceRunFeed.emitSummary(event, data),
         hasSummarySubscribers: () => workspaceRunFeed.hasSummarySubscribers(),
+      },
+      notifyCockpitTaskRowLabelsChanged: (projectId) => {
+        workspaceEvents.emit('cockpit-row-labels-changed', { projectId });
       },
       projects: {
         boot: bootContext,
@@ -908,7 +906,7 @@ export function createApp(deps: ServerDeps) {
     workspaceProjects,
     workspaceRunFeed,
     serverGeneration,
-    withLiveUsage,
+    withLiveUsageList,
   });
 
   // Workspace-level families answer for the whole workspace, so they are single-mount: never a

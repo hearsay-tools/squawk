@@ -64,7 +64,7 @@ beforeAll(async () => {
     prNumber: PR,
     issueNumber: ISSUE,
   } satisfies Partial<RunRecord>)
-  mkdirSync(join(dataRoot, '.ai/cezar'), { recursive: true })
+  mkdirSync(join(dataRoot, '.ai/squawk'), { recursive: true })
   seedRuns(dataRoot, [seeded])
 
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', dataRoot, '--port', '0', '--no-open'], {

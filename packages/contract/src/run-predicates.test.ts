@@ -37,12 +37,12 @@ describe('engineOwnsRun and isSessionOpen', () => {
 });
 
 describe('isSweepable', () => {
-  type Input = Parameters<typeof isSweepable>[0];
-  /** packages/cezar/src/runs/store.ts `isSweepable`, the copy the server swept with. */
-  const storeCopy = (run: Input, scope?: ArchiveFinishedScope, automation?: boolean): boolean => {
+  type Input = Parameters<typeof isSweepable>[0] & { automationId?: string };
+  /** Reference sweep check for every input, scope and optional predicate. */
+  const storeCopy = (run: Input, scope?: ArchiveFinishedScope, predicate?: (run: Input) => boolean): boolean => {
     if (run.archived || !['done', 'failed', 'cancelled'].includes(run.status)) return false;
     if (run.delegation?.role === 'worker') return false;
-    if (automation !== undefined && (run.automationId !== undefined) !== automation) return false;
+    if (predicate !== undefined && !predicate(run)) return false;
     if (scope === 'unpinned') return !run.pinned;
     if (scope === 'pinned') return run.pinned === true;
     return true;
@@ -55,10 +55,15 @@ describe('isSweepable', () => {
       ...(automationId === undefined ? {} : { automationId }),
     }))))));
   const scopes = [undefined, 'unpinned', 'pinned'] as const;
+  const predicates: ReadonlyArray<readonly [string, ((run: Input) => boolean) | undefined]> = [
+    ['all', undefined],
+    ['matched', (run) => run.automationId !== undefined],
+    ['direct', (run) => run.automationId === undefined],
+  ];
 
-  it('agrees with the store copy for every input, scope and tab', () => {
-    for (const run of inputs) for (const scope of scopes) for (const automation of [undefined, true, false]) {
-      expect(isSweepable(run, scope, automation), JSON.stringify({ run, scope, automation })).toBe(storeCopy(run, scope, automation));
+  it('agrees with the reference check for every input, scope and predicate', () => {
+    for (const run of inputs) for (const scope of scopes) for (const [label, predicate] of predicates) {
+      expect(isSweepable(run, scope, predicate), JSON.stringify({ run, scope, label })).toBe(storeCopy(run, scope, predicate));
     }
   });
 });

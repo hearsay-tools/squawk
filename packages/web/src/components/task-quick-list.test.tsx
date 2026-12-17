@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
 import { queryKeys } from '@/api/queries'
-import type { RunRecord, RunSummary } from '@open-mercato/cezar-api-client'
+import type { CockpitTaskFilterItem, RunRecord, RunSummary } from '@open-mercato/cezar-api-client'
 import { SidebarOriginProvider } from '@/components/sidebar-origin-filter'
 import { ReferenceStatusProvider, ReferenceStatusRegistry } from '@/components/reference-status'
 import { QuickListBuckets, TaskQuickList, TaskQuickListContainer } from '@/components/task-quick-list'
@@ -27,19 +27,31 @@ import { timerWait, workerWait } from '@/test/wait-fixtures'
 
 const NOW = Date.parse('2026-07-14T12:00:00.000Z')
 
-/** A query client whose health payload has answered, with automations on or off (hearsay-tools/squawk#1401). */
-function healthClient(automations = true) {
+const AUTO_FILTERS: CockpitTaskFilterItem[] = [
+  { id: 'automations', label: 'Automations', emptyText: 'No automation started a task here.', order: 10 },
+]
+
+/** A query client whose health payload has answered, with registered task filters on or off. */
+function healthClient(filters: CockpitTaskFilterItem[] = AUTO_FILTERS) {
   const client = createQueryClient()
-  client.setQueryData(queryKeys.health, { capabilities: { automations } })
+  client.setQueryData(queryKeys.health, {
+    capabilities: { automations: filters.some((f) => f.id === 'automations') },
+    cockpitTaskFilters: filters,
+  })
   return client
 }
 const ago = (ms: number) => new Date(NOW - ms).toISOString()
 
 let seq = 0
 
-/** A task an automation launched (#1332): the summary carries its origin. */
+/** A task matched by the Automations plugin filter and row-label provider (hearsay-tools/squawk#5459, hearsay-tools/squawk#5460). */
 function auto(over: Partial<RunRecord> = {}): RunSummary {
-  return { ...run(over), automationId: 'auto-1' }
+  return {
+    ...run(over),
+    automationId: 'auto-1',
+    cockpitFilters: ['automations'],
+    cockpitRowLabels: [{ id: 'automation', text: 'auto-1', icon: 'zap', title: 'Automation: auto-1', sidebarMark: true }],
+  }
 }
 
 function run(over: Partial<RunRecord> = {}): RunSummary {
@@ -70,7 +82,7 @@ function renderList(
   repo?: { projectId: string; repoBase: string },
 ) {
   const onOriginChange = props.onOriginChange ?? vi.fn()
-  const list = <TaskQuickList runs={[]} origin="all" automations now={NOW} projectId="test-project" {...props} onOriginChange={onOriginChange} />
+  const list = <TaskQuickList runs={[]} origin="all" taskFilters={AUTO_FILTERS} now={NOW} projectId="test-project" {...props} onOriginChange={onOriginChange} />
   const utils = render(
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter initialEntries={[route]}>
@@ -135,7 +147,7 @@ describe('status section folding (#811)', () => {
     const working = () => [run({ id: 'work', status: RUN_STATUS.running })]
     const tree = (runs: RunSummary[]) => <QueryClientProvider client={createQueryClient()}><MemoryRouter>
       <button type="button">Outside navigation</button>
-      <TaskQuickList projectId="focus" runs={runs} origin="all" automations onOriginChange={() => {}} />
+      <TaskQuickList projectId="focus" runs={runs} origin="all" taskFilters={AUTO_FILTERS} onOriginChange={() => {}} />
     </MemoryRouter></QueryClientProvider>
     const control = (selector: string) => {
       const element = document.querySelector<HTMLElement>(selector)
@@ -257,7 +269,7 @@ describe('status section folding (#811)', () => {
   it('moves live updates into saved folded sections without duplication, retaining attention and focus', () => {
     const done = run({ id: 'done', status: RUN_STATUS.done, finishedAt: ago(1000) })
     const working = run({ id: 'move', status: RUN_STATUS.running })
-    const tree = (runs: RunSummary[]) => <QueryClientProvider client={createQueryClient()}><MemoryRouter><TaskQuickList projectId="live" runs={runs} origin="all" automations onOriginChange={() => {}} /></MemoryRouter></QueryClientProvider>
+    const tree = (runs: RunSummary[]) => <QueryClientProvider client={createQueryClient()}><MemoryRouter><TaskQuickList projectId="live" runs={runs} origin="all" taskFilters={AUTO_FILTERS} onOriginChange={() => {}} /></MemoryRouter></QueryClientProvider>
     const { rerender } = render(tree([done, working]))
     fireEvent.click(screen.getByRole('button', { name: 'Finished 1' }))
     act(() => (row('move')!.querySelector('a') as HTMLElement).focus())
@@ -904,6 +916,23 @@ describe('TaskQuickList', () => {
       expect((row('a') as HTMLElement).querySelector('[data-slot="task-row-automation"]')).toBeNull()
     })
 
+    it('renders sidebar marks only for cockpitRowLabels with sidebarMark: true and falls back cleanly on unknown icons', () => {
+      const labeled = {
+        ...run({ id: 'custom', status: RUN_STATUS.done }),
+        cockpitRowLabels: [
+          { id: 'pill-only', text: 'Pill only', icon: 'zap' },
+          { id: 'tier', text: 'Gold', icon: 'unknown-icon', title: 'Tier: Gold', sidebarMark: true },
+        ],
+      }
+      renderList({ runs: [labeled] })
+      const el = row('custom') as HTMLElement
+      expect(el.querySelector('[data-slot="task-row-pill-only"]')).toBeNull()
+      const mark = within(el).getByRole('img', { name: 'Tier: Gold' })
+      expect(mark.getAttribute('data-slot')).toBe('task-row-tier')
+      expect(mark.getAttribute('title')).toBe('Tier: Gold')
+      expect(mark.querySelector('svg')).not.toBeNull()
+    })
+
     it('puts the zap first on the meta line, before the webhook glyph', () => {
       renderList({ runs: [auto({ id: 'both', status: RUN_STATUS.done, notify: true })] })
       const marks = [...(row('both') as HTMLElement).querySelectorAll('[data-slot="task-row-meta"] [role="img"]')].map((mark) => mark.getAttribute('data-slot'))
@@ -912,7 +941,7 @@ describe('TaskQuickList', () => {
 
     describe('a focused row the filter hides', () => {
       const tree = (list: RunSummary[]) => <QueryClientProvider client={createQueryClient()}><MemoryRouter>
-        <TaskQuickList projectId="focus" runs={list} origin="direct" automations now={NOW} onOriginChange={() => {}} />
+        <TaskQuickList projectId="focus" runs={list} origin="direct" taskFilters={AUTO_FILTERS} now={NOW} onOriginChange={() => {}} />
       </MemoryRouter></QueryClientProvider>
       const asks = () => auto({ id: 'asks', status: RUN_STATUS.waiting })
       const focusAsks = () => act(() => (row('asks') as HTMLElement).querySelector('a')!.focus())
@@ -987,13 +1016,26 @@ describe('TaskQuickList', () => {
       expect(filter()?.textContent).toBe('Automations')
     })
 
-    it('shows no control while automations are off (hearsay-tools/squawk#1401)', () => {
-      renderList({ runs: runs(), automations: false })
+    it('shows no control when no plugin filters are registered (hearsay-tools/squawk#5459)', () => {
+      renderList({ runs: runs(), taskFilters: [] })
       expect(filter()).toBeNull()
       expect(count()).toBe('3')
       expect(row('a')).not.toBeNull()
       expect(row('n')).not.toBeNull()
       expect(row('gone')).toBeNull()
+    })
+
+    it('renders fixture plugin filters and their empty text generically', async () => {
+      const nightlyFilter: CockpitTaskFilterItem = { id: 'nightly', label: 'Nightly', emptyText: 'No nightly tasks.', order: 5 }
+      const nightlyRun: RunSummary = { ...run({ id: 'night', status: RUN_STATUS.done }), cockpitFilters: ['nightly'] }
+      const { unmount } = renderList({ runs: [run({ id: 'd' }), nightlyRun], taskFilters: [nightlyFilter] })
+      fireEvent.keyDown(filter() as HTMLElement, { key: 'Enter' })
+      const items = await screen.findAllByRole('menuitemradio')
+      expect(items.map((item) => item.textContent)).toEqual(['All2', 'Direct1', 'Nightly1'])
+      unmount()
+
+      renderList({ runs: [run({ id: 'd' })], origin: 'nightly', taskFilters: [nightlyFilter] })
+      expect(screen.getByText('No nightly tasks.')).not.toBeNull()
     })
   })
 
@@ -1004,9 +1046,9 @@ describe('TaskQuickList', () => {
       expect(document.querySelectorAll('[data-slot="task-row"]')).toHaveLength(0)
     })
 
-    it('says there are no automation tasks', () => {
+    it('uses the registered filter emptyText for an empty plugin origin', () => {
       renderList({ runs: [run({ status: RUN_STATUS.done }), auto({ archived: true })], origin: 'automations' })
-      expect(screen.getByText('No automation tasks.')).not.toBeNull()
+      expect(screen.getByText('No automation started a task here.')).not.toBeNull()
     })
 
     it('says there are no direct tasks', () => {
@@ -1152,17 +1194,17 @@ describe('TaskQuickListContainer', () => {
     expect(finished().getByRole('heading', { name: 'Finished 1' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Archive all' }))
     await waitFor(() => expect(sweeps).toHaveLength(2))
-    expect(sweeps[1]).toEqual({ scope: 'unpinned', automation: true })
+    expect(sweeps[1]).toEqual({ scope: 'unpinned', filter: 'automations' })
 
     await pickOrigin('Direct')
     await waitFor(() => expect(row('manual-done')).not.toBeNull())
     expect(row('auto-done')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Archive all' }))
     await waitFor(() => expect(sweeps).toHaveLength(3))
-    expect(sweeps[2]).toEqual({ scope: 'unpinned', automation: false })
+    expect(sweeps[2]).toEqual({ scope: 'unpinned', filter: 'direct' })
   })
 
-  it('lists every origin, without the control, when automations turn off (hearsay-tools/squawk#1401)', async () => {
+  it('lists every origin, without the control, when task filters turn off (hearsay-tools/squawk#5459)', async () => {
     const rows = [run({ id: 'manual-done' }), auto({ id: 'auto-done' })]
     const sweeps: unknown[] = []
     fetchMock.mockImplementation(async (input, init) => {
@@ -1172,14 +1214,14 @@ describe('TaskQuickListContainer', () => {
       }
       return new Response(JSON.stringify(rows), { status: 200 })
     })
-    const client = healthClient(true)
+    const client = healthClient(AUTO_FILTERS)
     render(<QueryClientProvider client={client}><MemoryRouter><SidebarOriginProvider>
       <TaskQuickListContainer />
     </SidebarOriginProvider></MemoryRouter></QueryClientProvider>)
     await pickOrigin('Automations')
     await waitFor(() => expect(row('manual-done')).toBeNull())
 
-    act(() => { client.setQueryData(queryKeys.health, { capabilities: { automations: false } }) })
+    act(() => { client.setQueryData(queryKeys.health, { capabilities: { automations: false }, cockpitTaskFilters: [] }) })
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Task origin/ })).toBeNull())
     expect(row('manual-done')).not.toBeNull()
     expect(row('auto-done')).not.toBeNull()
@@ -1759,7 +1801,7 @@ describe('notifying glyph and age-first overflow on the meta line (#729)', () =>
           <MemoryRouter>
             <ReferenceStatusRegistry>
               <ReferenceStatusProvider projectId="p" repoBase="https://github.com/o/r" requests={[{ projectId: 'p', kind: 'PR', number: 594 }]}>
-                <TaskQuickList runs={[run({ id: 't', status: RUN_STATUS.running, pullRequestUrl: 'https://github.com/o/r/pull/594' })]} origin="all" automations now={NOW} onOriginChange={vi.fn()} />
+                <TaskQuickList runs={[run({ id: 't', status: RUN_STATUS.running, pullRequestUrl: 'https://github.com/o/r/pull/594' })]} origin="all" taskFilters={AUTO_FILTERS} now={NOW} onOriginChange={vi.fn()} />
               </ReferenceStatusProvider>
             </ReferenceStatusRegistry>
           </MemoryRouter>
@@ -1807,7 +1849,7 @@ describe('notifying glyph and age-first overflow on the meta line (#729)', () =>
           <MemoryRouter>
             <ReferenceStatusRegistry>
               <ReferenceStatusProvider projectId="p" repoBase="https://github.com/o/r" requests={[{ projectId: 'p', kind: 'PR', number: 594 }]}>
-                <TaskQuickList runs={[run({ id: 't', status: RUN_STATUS.running, pullRequestUrl: 'https://github.com/o/r/pull/594' })]} origin="all" automations now={NOW} onOriginChange={vi.fn()} />
+                <TaskQuickList runs={[run({ id: 't', status: RUN_STATUS.running, pullRequestUrl: 'https://github.com/o/r/pull/594' })]} origin="all" taskFilters={AUTO_FILTERS} now={NOW} onOriginChange={vi.fn()} />
               </ReferenceStatusProvider>
             </ReferenceStatusRegistry>
           </MemoryRouter>
@@ -2059,7 +2101,7 @@ describe('swipe to archive on touch (#780 §7)', () => {
     const tree = (record: RunSummary) => (
       <QueryClientProvider client={client}>
         <MemoryRouter>
-          <TaskQuickList runs={[record]} origin="all" automations now={NOW} onOriginChange={vi.fn()} onArchiveRun={vi.fn()} onTogglePin={vi.fn()} />
+          <TaskQuickList runs={[record]} origin="all" taskFilters={AUTO_FILTERS} now={NOW} onOriginChange={vi.fn()} onArchiveRun={vi.fn()} onTogglePin={vi.fn()} />
         </MemoryRouter>
       </QueryClientProvider>
     )

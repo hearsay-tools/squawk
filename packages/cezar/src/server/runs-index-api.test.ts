@@ -114,7 +114,10 @@ describe('workspace runs index API', () => {
 
   it('answers an empty index for an empty registry — never a 404', async () => {
     const body = await getIndex();
-    expect(body).toEqual({ runs: [], perProjectLimit: 200, truncated: [], unread: [], referenceStatuses: {}, generation: expect.any(String), eventSeq: 0 });
+    expect(body).toEqual({
+      runs: [], perProjectLimit: 200, truncated: [], unread: [], referenceStatuses: {}, generation: expect.any(String), eventSeq: 0,
+      projectsDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
+    });
   });
 
   it('resolves exact Squawk addresses and rejects duplicate wait targets after resolution', async () => {

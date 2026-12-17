@@ -1,4 +1,4 @@
-import { ago, run, tableRow as detailedTableRow } from './tasks-overview.testkit'
+import { AUTOMATIONS_FILTER, ago, run, tableRow as detailedTableRow } from './tasks-overview.testkit'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -37,7 +37,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input).replace('?archived=recent', '')
       if (url === '/api/v1/run-summaries') return new Response(JSON.stringify(runs), { status: 200 })
-      if (url === '/api/v1/health') return new Response(JSON.stringify({ capabilities: { automations: true } }), { status: 200 })
+      if (url === '/api/v1/health') return new Response(JSON.stringify({ capabilities: { automations: true }, cockpitTaskFilters: [AUTOMATIONS_FILTER] }), { status: 200 })
       if (url === '/api/v1/runs/archive-finished')
         return new Response(JSON.stringify({ archived: 1 }), { status: 200 })
       return new Response('[]', { status: 200 })
@@ -187,18 +187,20 @@ describe('TasksOverviewRoute — wired to the app', () => {
     expect(screen.queryByRole('button', { name: 'Show older archived' })).toBeNull()
   })
 
-  it('names an automation whose task is only on an older archived page (hearsay-tools/cezarion#1616)', { timeout: 30_000 }, async () => {
+  it('renders server-projected row labels on older archived pages without calling GET /automations (hearsay-tools/squawk#5460)', { timeout: 30_000 }, async () => {
     const window = Array.from({ length: 200 }, (_, i) => run({ id: `win-${i}`, archived: true, createdAt: ago(1_000_000 + i * 1000) }))
-    const older = { ...run({ id: 'older-auto', archived: true, createdAt: ago(9_000_000) }), automationId: 'nightly' }
+    const older = {
+      ...run({ id: 'older-auto', archived: true, createdAt: ago(9_000_000) }),
+      cockpitRowLabels: [{ id: 'automation', text: 'Nightly sweep', icon: 'zap', title: 'Automation: Nightly sweep', sidebarMark: true }],
+    }
+    const asked: string[] = []
     fetchMock.mockImplementation(async (input) => {
       const url = String(input)
+      asked.push(url)
       if (url === '/api/v1/health') return json({ capabilities: { automations: true } })
       if (url === '/api/v1/run-summaries?archived=recent') return json(window)
       if (url === '/api/v1/run-summaries/archived?limit=200') return json({ runs: window, nextCursor: 'c1', total: 201 })
       if (url === '/api/v1/run-summaries/archived?before=c1&limit=200') return json({ runs: [older], nextCursor: null, total: 201 })
-      if (url.includes('/automations')) {
-        return json({ available: true, timeZone: 'UTC', scheduler: { state: 'idle' }, automations: [{ id: 'nightly', name: 'Nightly sweep', counts: {} }] })
-      }
       return json([])
     })
     render(
@@ -210,6 +212,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Show older archived' }))
     await waitFor(() => expect(tableRow('older-auto')).not.toBeNull())
     await waitFor(() => expect(tableRow('older-auto')!.textContent).toContain('Nightly sweep'))
+    expect(asked.some((url) => url.includes('/automations'))).toBe(false)
   })
 
   it('keeps a tab switched while the typed search is still on its way to the URL (hearsay-tools/cezarion#1616)', async () => {
@@ -235,7 +238,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     renderApp([
       run({ id: 'act', status: RUN_STATUS.running }),
       run({ id: 'arc', status: RUN_STATUS.done, archived: true }),
-      { ...run({ id: 'auto', status: RUN_STATUS.done }), automationId: 'auto-1' },
+      { ...run({ id: 'auto', status: RUN_STATUS.done }), automationId: 'auto-1', cockpitFilters: ['automations'] },
     ])
     await waitFor(() => expect(tableRow('act')).not.toBeNull())
     await waitFor(() => expect(sidebarFilter()).not.toBeNull())
@@ -316,7 +319,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
       if (url === '/api/v1/run-summaries') return json([run({ id: 'act', status: RUN_STATUS.running })])
       if (url === '/api/v1/health') {
         await healthHeld
-        return json({ bootProject: 'boot', capabilities: { automations: true } })
+        return json({ bootProject: 'boot', capabilities: { automations: true }, cockpitTaskFilters: [AUTOMATIONS_FILTER] })
       }
       if (url === '/api/v1/projects') return json({ projects: [], bootProject: 'boot', projectsDir: '/projects' })
       return json([])
@@ -342,7 +345,7 @@ describe('TasksOverviewRoute — wired to the app', () => {
     } finally { observer.disconnect() }
   })
 
-  it('still mounts the origin chips, without Automations, for a health request that fails (hearsay-tools/squawk#5177)', async () => {
+  it('keeps the origin strip hidden and coerces a saved origin URL to all when health fails or reports no filters (hearsay-tools/squawk#5459)', async () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input).replace('?archived=recent', '')
       if (url === '/api/v1/run-summaries') return json([run({ id: 'act', status: RUN_STATUS.running })])
@@ -352,11 +355,11 @@ describe('TasksOverviewRoute — wired to the app', () => {
     })
     render(
       <QueryClientProvider client={createQueryClient()}>
-        <MemoryRouter><SidebarOriginProvider><TasksOverviewRoute /></SidebarOriginProvider></MemoryRouter>
+        <MemoryRouter initialEntries={['/?origin=automations']}><SidebarOriginProvider><TasksOverviewRoute /></SidebarOriginProvider></MemoryRouter>
       </QueryClientProvider>,
     )
-    await waitFor(() => expect(document.querySelector('[data-slot="origin-filter"]')).not.toBeNull())
-    expect([...document.querySelectorAll('[data-slot="origin-filter"] [data-origin]')].map((chip) => (chip as HTMLElement).dataset.origin)).toEqual(['all', 'direct'])
+    await waitFor(() => expect(tableRow('act')).not.toBeNull())
+    expect(document.querySelector('[data-slot="origin-filter"]')).toBeNull()
   })
 
   it.each([

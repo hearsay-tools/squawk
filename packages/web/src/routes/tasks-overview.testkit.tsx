@@ -6,9 +6,16 @@ import type { ComponentProps } from 'react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { vi } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
-import type { RunRecord, RunSummary } from '@open-mercato/cezar-api-client'
+import type { CockpitTaskFilterItem, RunRecord, RunSummary } from '@open-mercato/cezar-api-client'
 import { ReferenceStatusProvider } from '@/components/reference-status'
 import { TasksOverview } from '@/routes/tasks-overview'
+
+export const AUTOMATIONS_FILTER: CockpitTaskFilterItem = {
+  id: 'automations',
+  label: 'Automations',
+  emptyText: 'No automation started a task here.',
+  order: 10,
+}
 
 // Exercise the workspace reducers through their named-event adapter seam.
 vi.mock('@/api/live-workspace-source', () => ({ LiveWorkspaceSource: class {
@@ -37,9 +44,15 @@ export const ago = (ms: number) => new Date(NOW - ms).toISOString()
 
 export let seq = 0
 
-export function run(over: Partial<RunRecord> = {}): RunSummary {
+export function run(
+  over: Partial<RunRecord> & {
+    cockpitFilters?: string[] | undefined
+    cockpitFilterUnknown?: boolean | undefined
+  } = {},
+): RunSummary {
   seq += 1
-  return summaryOf({
+  const { cockpitFilters, cockpitFilterUnknown, ...recordOver } = over
+  const base = summaryOf({
     id: `r${seq}`,
     title: `Task ${seq}`,
     workflow: 'default',
@@ -49,8 +62,13 @@ export function run(over: Partial<RunRecord> = {}): RunSummary {
     tokensUsed: 0,
     archived: false,
     steps: [],
-    ...over,
+    ...recordOver,
   })
+  return {
+    ...base,
+    ...(cockpitFilters ? { cockpitFilters } : {}),
+    ...(cockpitFilterUnknown ? { cockpitFilterUnknown } : {}),
+  }
 }
 
 export function LocationProbe() {
@@ -72,7 +90,7 @@ export function renderOverview(
             <TasksOverview
               runs={[]}
               view="active"
-              automations
+              taskFilters={[AUTOMATIONS_FILTER]}
               now={NOW}
               expandedColumns={{ branch: true }}
               {...props}

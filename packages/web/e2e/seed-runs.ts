@@ -10,7 +10,7 @@ export function recordedRun<T extends object>(value: T & NoUnknownRunKeys<T>): R
   return runRecordSchema.parse(value)
 }
 
-/** Seed the legacy import file before the fixture server opens its run store. */
+/** Seed runs.json under .ai/squawk before the fixture server opens its run store. */
 export function seedRuns(dataRoot: string, partials: readonly (Partial<RunRecord> & { id: string })[]): void {
   const ids = new Set<string>()
   const records = partials.map(partial => {
@@ -18,6 +18,6 @@ export function seedRuns(dataRoot: string, partials: readonly (Partial<RunRecord
     ids.add(partial.id)
     return makeRunRecord(partial)
   })
-  mkdirSync(join(dataRoot, '.ai/cezar'), { recursive: true })
-  writeFileSync(join(dataRoot, '.ai/cezar/runs.json'), JSON.stringify(records, null, 2), 'utf8')
+  mkdirSync(join(dataRoot, '.ai/squawk'), { recursive: true })
+  writeFileSync(join(dataRoot, '.ai/squawk/runs.json'), JSON.stringify(records, null, 2), 'utf8')
 }

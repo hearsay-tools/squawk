@@ -52,7 +52,16 @@ export type {
 export { PrWaitError } from '../core/forge-pr-wait.ts';
 export type { CliCommandDefinition, RootCommandContext, SubcommandRunner } from '../core/cli-registry.ts';
 export type { CockpitScreenDefinition } from '../core/cockpit-screen-registry.ts';
-export type { CockpitNavigationDefinition, CockpitTaskLineDefinition, CockpitTaskSummary } from '../core/cockpit-items.ts';
+export type {
+  CockpitNavigationDefinition,
+  CockpitTaskFilterDefinition,
+  CockpitTaskLineDefinition,
+  CockpitTaskRowLabelDefinition,
+  CockpitTaskRowLabelOutput,
+  CockpitTaskRowLabelProject,
+  CockpitTaskRowLabelResolver,
+  CockpitTaskSummary,
+} from '../core/cockpit-items.ts';
 export type {
   HttpBundleRouteDefinition,
   HttpHandlerRouteDefinition,

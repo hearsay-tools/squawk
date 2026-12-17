@@ -138,8 +138,8 @@ function firstWindowGap(scroller: string): number {
 
 beforeAll(async () => {
   dataRoot = mkdtempSync(join(tmpdir(), 'cezar-e2e-commit-list-'))
-  const worktree = join(dataRoot, '.ai/cezar/worktrees', RUN_ID)
-  mkdirSync(join(dataRoot, '.ai/cezar/runs'), { recursive: true })
+  const worktree = join(dataRoot, '.ai/squawk/worktrees', RUN_ID)
+  mkdirSync(join(dataRoot, '.ai/squawk/runs'), { recursive: true })
   buildWorktree(worktree)
 
   const run = ({

@@ -20,6 +20,7 @@ import type { RunDatabase } from './run-database.ts';
 import type { RunStoreOpenError } from './store-open-error.ts';
 import type { TranscriptFacts } from './transcript-facts.ts';
 import type { WorkerExecution } from './worker-execution.ts';
+import type { CockpitTaskSummary } from '../core/cockpit-items.ts';
 import type { WorkerProcessRecord } from '../core/process-stat.ts';
 import type { AgentRunSpec } from '../core/agent-runner.ts';
 import type { SpawnScope } from '../core/spawn-scope.ts';
@@ -55,7 +56,13 @@ export interface RunQueries {
   listAllRunsForLegacyRoute(): RunRecord[];
   listPeerTaskSummaries(options: PeerTaskPageOptions): { runs: RunSummary[]; nextOffset?: number };
   listRunSummaries(options?: { archivedWindow?: number | undefined; roots?: boolean }): { runs: RunSummary[]; truncated: boolean };
-  listArchivedRuns(options: { before?: string; limit: number; q?: string; automationNames?: AutomationNames }): ArchivedRunsResponse | { error: string };
+  listArchivedRuns(options: {
+    before?: string;
+    limit: number;
+    q?: string;
+    automationNames?: AutomationNames;
+    rowLabels?: (run: RunSummary) => readonly string[];
+  }): ArchivedRunsResponse | { error: string };
   searchRunSummaries(query: string, limit: number): { runs: RunSummary[]; truncated: boolean };
   heldIds(): string[];
   listWorkerIds(): string[];
@@ -246,7 +253,7 @@ export interface RunRetention {
 /** The archive flag, archive on merge and the compression of archived history (`runs/run-archive.ts`, `store.archive`). */
 export interface RunArchive {
   setArchived(id: string, archived: boolean): RunRecord | undefined;
-  archiveFinished(scope?: ArchiveFinishedScope, automation?: boolean): { archived: number; ids: string[]; pinnedIds: string[] };
+  archiveFinished(scope?: ArchiveFinishedScope, predicate?: (run: CockpitTaskSummary) => boolean): { archived: number; ids: string[]; pinnedIds: string[] };
   archiveOnMergeSnapshot(id: string, repoBase?: string, isActive?: (id: string) => boolean): ArchiveOnMergeSnapshot | undefined;
   archiveAfterMerge(snapshot: ArchiveOnMergeSnapshot, observations: readonly MergedPullRequest[], repoBase?: string, isActive?: (id: string) => boolean): boolean;
   archiveMergeBlocker(snapshot: ArchiveOnMergeSnapshot, missing: ArchivePullRequestIdentity, repoBase?: string): void;
@@ -271,7 +278,7 @@ export interface RunReadFlags {
   setPinned(id: string, pinned: boolean): RunRecord | undefined;
   setRead(id: string): RunRecord | undefined;
   setUnread(id: string): RunRecord | undefined;
-  markAllRead(automation?: boolean): number;
+  markAllRead(predicate?: (run: CockpitTaskSummary) => boolean): number;
 }
 
 /** Whether this process may write a run, and where its files are (`runs/run-claims-topic.ts`, `store.claims`). */

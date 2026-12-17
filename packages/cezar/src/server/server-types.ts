@@ -32,11 +32,13 @@ export const UI_STATE_BODY_LIMIT = 128 * 1024; // 128 KiB
 /** Core workspace-level event names carried on `GET /api/workspace/events`. */
 export type CoreWorkspaceEventName =
   | 'project-added'
+  | 'project-updated'
   | 'project-removed'
   | 'checkout-progress'
   | 'health'
   | 'provider-status'
-  | 'project-ready';
+  | 'project-ready'
+  | 'cockpit-row-labels-changed';
 
 /** Workspace-level event names carried ONLY on `GET /api/workspace/events` (open to plugin events). */
 export type WorkspaceEventName = CoreWorkspaceEventName | (string & {});

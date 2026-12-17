@@ -43,6 +43,9 @@ export function reconcileMainHosts(queryClient: QueryClient, periodic: boolean):
   if (queryClient.getQueryState(mainQueryKeys.hostsProjects)) {
     work.push(refreshMainQuery(queryClient, mainQueryKeys.hostsProjects))
   }
+  if (queryClient.getQueryCache().findAll({ queryKey: mainQueryKeys.hostHealthRoot }).length > 0) {
+    work.push(queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostHealthRoot }))
+  }
   work.push(...refreshIdleHostSearches(queryClient))
   return work
 }
@@ -82,8 +85,16 @@ export function attachHostWorkspaceListeners(
           void refreshMainQuery(queryClient, mainQueryKeys.hosts)
           void Promise.all(refreshIdleHostSearches(queryClient))
         }
-        if (parsed.stateChanged || parsed.indexChanged) {
+        if (parsed.stateChanged || parsed.indexChanged || parsed.projectsChanged) {
           void refreshMainQuery(queryClient, mainQueryKeys.hostsProjects)
+          if (parsed.hostIds.length > 0) {
+            for (const hostId of parsed.hostIds) {
+              const key = mainQueryKeys.hostHealth(hostId)
+              if (queryClient.getQueryState(key)) void refreshMainQuery(queryClient, key)
+            }
+          } else if (queryClient.getQueryCache().findAll({ queryKey: mainQueryKeys.hostHealthRoot }).length > 0) {
+            void queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostHealthRoot })
+          }
         }
         if (parsed.indexChanged) {
           void hostsSync.reconcileHosts(parsed.hostIds)

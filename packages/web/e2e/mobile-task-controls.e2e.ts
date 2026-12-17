@@ -29,7 +29,7 @@ const fixture = (id: string, status: RunRecord['status'], archived = false): Run
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'cez-controls-'))
-  mkdirSync(join(root, '.ai/cezar'), { recursive: true })
+  mkdirSync(join(root, '.ai/squawk'), { recursive: true })
   seedRuns(root, [
     fixture('done', 'done'), fixture('failed', 'failed'), fixture('cancelled', 'cancelled'),
     fixture('review', 'review'), fixture('old', 'done', true),

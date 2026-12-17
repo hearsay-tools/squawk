@@ -18,7 +18,6 @@ import {
   taskHostValue,
   tasksExcludingFacet,
   toggleGroupBy,
-  type AutomationNameOf,
   type FacetId,
   type GlobalTask,
   type GlobalTaskFilters,
@@ -115,7 +114,6 @@ export function FilterBar({
   tasks,
   visible,
   view,
-  automationName,
 }: {
   filters: GlobalTaskFilters
   onToggle: (facet: FacetId, value: string) => void
@@ -130,8 +128,6 @@ export function FilterBar({
   /** Already-filtered visible tasks, reused for unselected facets to avoid redundant passes. */
   visible?: readonly GlobalTask[]
   view: ListView
-  /** The list's automation-name lookup, so a name match counts in every facet. */
-  automationName: AutomationNameOf
 }) {
   const tags = React.useMemo(() => allProjectTags(projects), [projects])
   const hasHosts = hosts.length > 0
@@ -145,7 +141,7 @@ export function FilterBar({
     const selected = (facet: FacetId, picked: readonly string[] | undefined, valueOf: (task: GlobalTask) => readonly string[], fallback: Map<string, number>) =>
       visible !== undefined && (!picked || picked.length === 0)
         ? fallback
-        : facetCounts(tasksExcludingFacet(tasks, filters, view, facet, automationName), valueOf)
+        : facetCounts(tasksExcludingFacet(tasks, filters, view, facet), valueOf)
     return {
       hosts: hasHosts ? selected('hosts', filters.hosts, (task) => [taskHostValue(task)], base.hosts) : base.hosts,
       projects: selected('projects', filters.projects, (task) => [projectFilterValue(task.run.projectId, task.hostId)], base.projects),
@@ -153,7 +149,7 @@ export function FilterBar({
       statuses: selected('statuses', filters.statuses, (task) => [task.run.status], base.statuses),
       workflows: selected('workflows', filters.workflows, (task) => [task.run.workflow], base.workflows),
     }
-  }, [tasks, visible, filters, view, automationName, hasHosts])
+  }, [tasks, visible, filters, view, hasHosts])
 
   const catalog = React.useMemo(() => collectCatalog(tasks, hasHosts), [tasks, hasHosts])
 

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { toRunSummary, type ProcessUsage, type RunSummary } from '@open-mercato/cezar-contract/runs';
+import type { CockpitTaskRowLabelProject } from '../core/cockpit-items.ts';
 import type { RunLifecycleSource, RunUpdateSource } from '../runs/lifecycle.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { supervisorIdOf } from '../runs/task-rights.ts';
@@ -46,18 +47,19 @@ export interface FeedStore {
 
 export interface WorkspaceRunFeedDeps {
   bootStore?: FeedStore | undefined;
+  bootProject?: { readonly root: string; readonly dataDir: string } | undefined;
   contexts: {
     ids(): string[];
-    peek(projectId: string): { id: string; store: FeedStore } | undefined;
-    onContextBuilt(listener: (ctx: Pick<ProjectContext, 'id' | 'store'>) => void): () => void;
+    peek(projectId: string): { id: string; store: FeedStore; root?: string | undefined; dataDir?: string | undefined } | undefined;
+    onContextBuilt(listener: (ctx: Pick<ProjectContext, 'id' | 'store'> & { root?: string | undefined; dataDir?: string | undefined }) => void): () => void;
   };
   /** Subscribes to workspace bus events; the feed only reads `project-removed`. */
   onWorkspaceEvent(listener: (event: string, data: unknown) => void): () => void;
   onUsage(listener: (usage: Record<string, ProcessUsage>) => void): () => void;
   /** The latest sample of every sampled run (`allUsage`). */
   allUsage(): Record<string, ProcessUsage>;
-  /** A list row with its live usage sample, exactly as `/workspace/runs-index` returns it. */
-  withLiveUsage(summary: RunSummary): RunSummary;
+  /** A list row with its live usage sample and plugin projections, exactly as `/workspace/runs-index` returns it. */
+  withLiveUsage(summary: RunSummary, project?: CockpitTaskRowLabelProject): RunSummary;
 }
 
 export interface WorkspaceRunFeed {
@@ -136,8 +138,15 @@ export function createWorkspaceRunFeed(deps: WorkspaceRunFeedDeps): WorkspaceRun
     broadcast({ full: () => undefined, summary: () => ['usage', data] });
   };
 
-  const attach = (project: string, store: FeedStore): void => {
+  const attach = (
+    project: string,
+    store: FeedStore,
+    projectMeta?: { readonly root?: string | undefined; readonly dataDir?: string | undefined },
+  ): void => {
     if (attached.has(project)) return;
+    const labelProject: CockpitTaskRowLabelProject | undefined = projectMeta?.root && projectMeta?.dataDir
+      ? { id: project, root: projectMeta.root, dataDir: projectMeta.dataDir }
+      : undefined;
     const onRun = (write: RunWrite): void => {
       const run = currentRecord(store, write);
       seq += 1;
@@ -145,7 +154,7 @@ export function createWorkspaceRunFeed(deps: WorkspaceRunFeedDeps): WorkspaceRun
       broadcast({
         full: () => ['run', JSON.stringify({ ...run, project })],
         summary: () => ['run-summary', JSON.stringify({
-          project, seq: current, run: deps.withLiveUsage(toRunSummary(run)), relationships: relationshipsDigest(run),
+          project, seq: current, run: deps.withLiveUsage(toRunSummary(run), labelProject), relationships: relationshipsDigest(run),
         })],
       });
       clearStoppedUsage(project, store);
@@ -187,10 +196,10 @@ export function createWorkspaceRunFeed(deps: WorkspaceRunFeedDeps): WorkspaceRun
   const start = (): void => {
     for (const id of deps.contexts.ids()) {
       const ctx = deps.contexts.peek(id);
-      if (ctx) attach(ctx.id, ctx.store);
+      if (ctx) attach(ctx.id, ctx.store, ctx);
     }
     subscriptions = [
-      deps.contexts.onContextBuilt((ctx) => attach(ctx.id, ctx.store)),
+      deps.contexts.onContextBuilt((ctx) => attach(ctx.id, ctx.store, ctx)),
       deps.onWorkspaceEvent((event, data) => {
         if (event !== 'project-removed') return;
         const removed = (data as { id?: unknown } | null)?.id;
@@ -219,7 +228,7 @@ export function createWorkspaceRunFeed(deps: WorkspaceRunFeedDeps): WorkspaceRun
       detach(bootAttachedAs);
     }
     bootAttachedAs = bootProject;
-    attach(bootProject, deps.bootStore);
+    attach(bootProject, deps.bootStore, deps.bootProject);
   };
 
   return {

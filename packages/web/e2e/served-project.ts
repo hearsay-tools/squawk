@@ -2,7 +2,7 @@ import { descriptorPath, readTestEnv } from './agent-browser'
 
 /**
  * The root of the project the shared server serves — where a spec seeds skills, workflows and
- * `.ai/cezar` state the server should read. test-env-up.sh serves an isolated clone of the
+ * `.ai/squawk` state the server should read. test-env-up.sh serves an isolated clone of the
  * checkout, so a path derived from this file's location reaches a directory the server never
  * reads (and, in the main checkout, the live cockpit's own data dir).
  */

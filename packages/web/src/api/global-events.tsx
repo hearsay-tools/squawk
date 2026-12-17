@@ -8,8 +8,9 @@ import { createContext, useContext, useEffect, useState, useSyncExternalStore, t
 import { setWorkspaceLive, trackSseReconcile } from '@/lib/cez-idle'
 import { isHostPrefixed } from '@/lib/host-context'
 import { applyProviderStatusRow, parseProviderStatusEventRow } from '@/lib/provider-status'
-import { mainQueryKeys, shouldRefreshHostsProjects } from './hosts'
+import { mainQueryKeys } from './hosts'
 import { attachHostWorkspaceListeners, reconcileMainHosts } from './global-host-events'
+import { applyWorkspaceStreamEvent, WORKSPACE_EVENT_NAMES, type WorkspaceEventName } from './global-workspace-events'
 import {
   applyRunDeleted,
   applyRunSummary,
@@ -32,7 +33,6 @@ import {
 } from './runs-index-sync'
 import type {
   ArchivedRunsResponse,
-  HostsProjectsResponse,
   ProcessUsage,
   ProviderStatusResponse,
   RunSummary,
@@ -61,16 +61,6 @@ const REOPEN_DELAY_MS = 3_000
 /** Everything the stream is allowed to say. An unknown name never reaches `parseGlobalEvent`,
  *  because SSE only delivers named events to a matching listener in the first place. */
 const EVENT_NAMES = ['run-summary', 'run-deleted', 'usage', 'ping', 'ready'] as const
-
-/**
- * The workspace-only names (server: `WorkspaceEventName`). Unlike the list above these are not
- * project-stamped and never patch a run cache — they are registry news, so they invalidate the
- * projects query (the sidebar grows/loses a group without a reload) and fan out to whoever
- * subscribed via `onWorkspaceEvent`.
- */
-const WORKSPACE_EVENT_NAMES = ['project-added', 'project-removed', 'checkout-progress', 'automation-change', 'project-ready'] as const
-
-type WorkspaceEventName = (typeof WORKSPACE_EVENT_NAMES)[number]
 
 const workspaceListeners = new Set<(name: WorkspaceEventName, payload: unknown) => void>()
 
@@ -779,32 +769,7 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
           } catch {
             return
           }
-          // A registry mutation changes the sidebar for every open tab, not just the one that
-          // clicked. `checkout-progress` is deliberately NOT in this branch: a clone emits a
-          // line every few hundred ms, and re-listing the registry on each would turn one clone
-          // into a request flood (the dialog's own success handler invalidates once, at the end).
-          if (name === 'project-ready') {
-            // Recovery ran before any stream listened to that project's store, so the index still
-            // holds the cold read: runs the restart interrupted, shown as failed (#667).
-            void indexSync.reconcile({ hold: true })
-          } else if (name !== 'checkout-progress' && name !== 'automation-change') {
-            void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.projects })
-            const hostsState = queryClient.getQueryState<HostsProjectsResponse>(mainQueryKeys.hostsProjects)
-            if (hostsState && shouldRefreshHostsProjects(hostsState.data, hostsState.status === 'error')) {
-              void queryClient.invalidateQueries({ queryKey: mainQueryKeys.hostsProjects, exact: true })
-            }
-          }
-          // A new project may hold runs no frame named; a removed one leaves the index whole,
-          // with no request.
-          if (name === 'project-added') {
-            const id = (payload as { project?: { id?: unknown } } | null)?.project?.id
-            if (typeof id === 'string' && id !== '') indexSync.restoreProject(id)
-            void indexSync.reconcile({ hold: true })
-          }
-          if (name === 'project-removed') {
-            const id = (payload as { id?: unknown } | null)?.id
-            if (typeof id === 'string' && id !== '') indexSync.dropProject(id)
-          }
+          applyWorkspaceStreamEvent(queryClient, indexSync, name, payload)
           for (const listener of [...workspaceListeners]) listener(name, payload)
         })
       }

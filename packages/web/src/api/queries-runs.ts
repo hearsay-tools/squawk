@@ -1,9 +1,8 @@
-import { useCallback, useMemo } from 'react'
+import { useCallback } from 'react'
 import {
   keepPreviousData,
   useInfiniteQuery,
   useMutation,
-  useQueries,
   useQuery,
   useQueryClient,
   type MutateOptions,
@@ -40,7 +39,6 @@ import {
   getArtifact,
   getArtifactMetadata,
   getArtifacts,
-  getAutomations,
   getCockpitTaskItems,
   getFileLink,
   getOpenTargets,
@@ -346,62 +344,6 @@ export function useTaskPreviewHandoff(
     enabled,
     staleTime: 15_000,
   })
-}
-
-export type AutomationNamesTarget = string | undefined | { projectId: string; hostId?: string | undefined }
-
-function normalizeAutomationTarget(target: AutomationNamesTarget): { projectId: string | undefined; hostId: string | undefined } {
-  return typeof target === 'object' && target !== null
-    ? { projectId: target.projectId, hostId: target.hostId }
-    : { projectId: target, hostId: undefined }
-}
-
-/**
- * Automation names for the Tasks pages' origin line (hearsay-tools/cezarion#1616), one read per
- * `(host, project)` that shows automation tasks, archived definitions included.
- */
-export function useAutomationNames(targets: readonly AutomationNamesTarget[], enabled: boolean) {
-  const uniqueMap = new Map<string, { projectId: string | undefined; hostId: string | undefined }>()
-  for (const target of targets) {
-    const normalized = normalizeAutomationTarget(target)
-    uniqueMap.set(JSON.stringify([normalized.hostId ?? null, normalized.projectId ?? null]), normalized)
-  }
-  const unique = [...uniqueMap.values()]
-  const results = useQueries({
-    queries: unique.map(({ projectId, hostId }) => ({
-      queryKey:
-        hostId === undefined
-          ? ([projectId ?? queryScope(), 'automations', 'names'] as const)
-          : (['host', hostId, projectId ?? queryScope(), 'automations', 'names'] as const),
-      queryFn: ({ signal }: { signal: AbortSignal }) =>
-        getAutomations({
-          signal,
-          archived: 'include',
-          ...(projectId === undefined ? {} : { projectId }),
-          ...(hostId === undefined ? {} : { hostId }),
-        }),
-      enabled,
-      staleTime: 60_000,
-      retry: false,
-    })),
-  })
-  // One stable lookup per set of answers, so callers can memoize on it.
-  const answers = results.map((result) => result.data)
-  const version = JSON.stringify([unique, results.map((result) => result.dataUpdatedAt)])
-  return useMemo(() => {
-    const names = new Map<string, string>()
-    answers.forEach((data, index) => {
-      if (!data?.available) return
-      const target = unique[index]!
-      for (const automation of data.automations) {
-        names.set(JSON.stringify([target.hostId ?? null, target.projectId ?? null, automation.id]), automation.name)
-      }
-    })
-    return (projectId: string | undefined, automationId: string, hostId?: string | undefined): string | undefined =>
-      names.get(JSON.stringify([hostId ?? null, projectId ?? null, automationId]))
-    // `version` changes exactly when an answer or the project set does.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [version])
 }
 
 /**

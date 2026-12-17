@@ -101,7 +101,7 @@ beforeAll(async () => {
   writeFileSync(join(root, 'README.md'), '# activity e2e fixture repo\n', 'utf8')
   git('add', '.')
   git('commit', '-qm', 'init')
-  mkdirSync(join(root, '.ai/cezar/runs'), { recursive: true })
+  mkdirSync(join(root, '.ai/squawk/runs'), { recursive: true })
   const seedNow = Date.now()
   const fiveMinutesAgo = new Date(seedNow - 5 * 60_000).toISOString()
   const fourMinutesAgo = new Date(seedNow - 4 * 60_000).toISOString()
@@ -135,7 +135,7 @@ beforeAll(async () => {
     record(workerId, titles.worker, {
       delegation: {
         role: 'worker', parentRunId: parentId, permissions: [],
-        workspace: { ownerRunId: workerId, resourceId: randomUUID(), kind: 'owned-isolated', path: join(root, '.ai/cezar/worktrees', workerId), branch: `cez/${workerId.slice(0, 8)}`, baselineSha: 'a'.repeat(40) },
+        workspace: { ownerRunId: workerId, resourceId: randomUUID(), kind: 'owned-isolated', path: join(root, '.ai/squawk/worktrees', workerId), branch: `cez/${workerId.slice(0, 8)}`, baselineSha: 'a'.repeat(40) },
         wait: parked({ workerIds: [], requestIds: [familyRequest.id] }),
       },
     }),

@@ -33,7 +33,7 @@ const fixture = (id: string, status: RunRecord['status'], extra: Partial<RunReco
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'cez-groups-'))
-  mkdirSync(join(root, '.ai/cezar'), { recursive: true })
+  mkdirSync(join(root, '.ai/squawk'), { recursive: true })
   seedRuns(root, [
     fixture('review', 'review'),
     fixture('done', 'done'),

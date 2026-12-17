@@ -1,43 +1,57 @@
 import * as React from 'react'
 import type { ReactNode } from 'react'
+import type { CockpitTaskFilterItem } from '@open-mercato/cezar-api-client'
 import { ListFilterIcon } from 'lucide-react'
 
 import { Count } from '@/components/data-primitives'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { useAutomationsAvailable } from '@/lib/capabilities'
+import { useCockpitTaskFilters } from '@/lib/capabilities'
+import { getActiveHostId } from '@/lib/host-context'
 import { readStoredSidebarOrigin, writeStoredSidebarOrigin } from '@/lib/sidebar-origin'
-import { parseOrigin, taskOrigins, type TaskOrigin } from '@/lib/task-origin'
+import { availableOrigin, parseOrigin, taskOrigins, type TaskOrigin } from '@/lib/task-origin'
 import { cn } from '@/lib/utils'
 
 /**
- * The sidebar task list's origin filter: All, Direct or Automations, the Tasks pages' origin
- * values. It filters Working and Finished; Needs you lists every origin (`lib/sidebar-origin.ts`).
+ * The sidebar task list's origin filter: All, Direct, or any plugin-registered task filter ID.
+ * It filters Working and Finished; Needs you lists every origin (`lib/sidebar-origin.ts`).
  *
  * The Tasks table keeps its own origin in the URL. Changing one must not change the other.
  * Context is what keeps every sidebar group on the same question; the table is not a consumer.
  *
- * Stored per host in the browser. The control names a filter that is on, so a stored filter is
- * never a hidden one.
- *
- * The third value says whether automations are available (`useAutomationsAvailable`). While they
- * are not, the origin reads All whatever was picked, and there is no control
- * (hearsay-tools/squawk#1401); the pick returns when automations do.
+ * Stored per host in the browser. While destination health is unknown, saved storage is never
+ * overwritten; once settled, the active origin is validated against destination `cockpitTaskFilters`.
  */
-type SidebarOriginValue = [origin: TaskOrigin, setOrigin: (origin: TaskOrigin) => void, automations: boolean]
+type SidebarOriginValue = [
+  origin: TaskOrigin,
+  setOrigin: (origin: TaskOrigin) => void,
+  taskFilters: readonly CockpitTaskFilterItem[],
+]
+
+const EMPTY_FILTERS: readonly CockpitTaskFilterItem[] = []
 
 const SidebarOriginContext = React.createContext<SidebarOriginValue | null>(null)
 
 export function SidebarOriginProvider({ children }: { children: ReactNode }) {
-  const [picked, setPicked] = React.useState<TaskOrigin>(readStoredSidebarOrigin)
-  const automations = useAutomationsAvailable()
-  const origin = automations ? picked : 'all'
+  const hostId = getActiveHostId()
+  const [state, setState] = React.useState<{ hostId: string | null; picked: TaskOrigin }>(() => ({
+    hostId,
+    picked: readStoredSidebarOrigin(),
+  }))
+  const picked = state.hostId === hostId ? state.picked : readStoredSidebarOrigin()
+  React.useEffect(() => {
+    if (state.hostId !== hostId) setState({ hostId, picked: readStoredSidebarOrigin() })
+  }, [hostId, state.hostId])
+  const knownFilters = useCockpitTaskFilters()
+  const taskFilters = knownFilters ?? EMPTY_FILTERS
+  const origin = knownFilters === undefined ? 'all' : availableOrigin(picked, knownFilters)
   const setOrigin = React.useCallback((next: TaskOrigin) => {
-    setPicked(next)
+    const active = getActiveHostId()
+    setState({ hostId: active, picked: next })
     writeStoredSidebarOrigin(next)
   }, [])
   // The tuple is memoized so a re-render of the provider (which sits high in the tree) does not
   // invalidate the context for every consumer below it.
-  const value = React.useMemo((): SidebarOriginValue => [origin, setOrigin, automations], [origin, setOrigin, automations])
+  const value = React.useMemo((): SidebarOriginValue => [origin, setOrigin, taskFilters], [origin, setOrigin, taskFilters])
   return <SidebarOriginContext.Provider value={value}>{children}</SidebarOriginContext.Provider>
 }
 
@@ -50,17 +64,19 @@ export function useSidebarOrigin(): SidebarOriginValue {
 }
 
 /**
- * The filter's control in the task list's header: an icon button that opens the three origins
+ * The filter's control in the task list's header: an icon button that opens the registered origins
  * with their counts. While a filter is on, the button takes the pressed origin chip's tint and
  * names the origin, so the header says what the list leaves out.
  */
-export function SidebarOriginFilter({ origin, counts, onChange }: {
+export function SidebarOriginFilter({ origin, counts, taskFilters, onChange }: {
   origin: TaskOrigin
   /** Unarchived tasks per origin (`originCounts`), the counts of the Tasks page's chips. */
-  counts: Record<TaskOrigin, number>
+  counts: Record<string, number>
+  taskFilters: readonly CockpitTaskFilterItem[]
   onChange: (origin: TaskOrigin) => void
 }) {
-  const origins = taskOrigins(true)
+  const origins = taskOrigins(taskFilters)
+  if (origins.length === 0) return null
   const label = origins.find((option) => option.value === origin)?.label
   const filtered = origin !== 'all'
   return (
@@ -93,7 +109,7 @@ export function SidebarOriginFilter({ origin, counts, onChange }: {
           {origins.map((option) => (
             <DropdownMenuRadioItem key={option.value} value={option.value} data-origin={option.value} className="h-8 rounded-md text-[13px] text-foreground focus:bg-sidebar-row-hover max-md:min-h-tap">
               {option.label}
-              <Count value={counts[option.value]} className="ml-auto text-xs text-soft-foreground" />
+              <Count value={counts[option.value] ?? 0} className="ml-auto text-xs text-soft-foreground" />
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>

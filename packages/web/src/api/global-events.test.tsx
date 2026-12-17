@@ -11,6 +11,8 @@ import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { createQueryClient } from './query-client'
+import { mainQueryKeys } from './hosts'
+import { makeHostProjectsEntry, makeHostsProjectsResponse, makeProject } from './hosts-sync.testkit'
 import { resyncLive } from './live-coordinator'
 import { runsIndexSync } from './runs-index-sync'
 import { queryKeys, useCockpitTaskItems, useHealth, useRun, useRuns, useProjectRuns, useProviderStatus, workspaceQueryKeys } from './queries'
@@ -633,7 +635,7 @@ describe('useGlobalEvents — archived run bursts (#657)', () => {
       useGlobalEvents(usage)
       const list = useRuns()
       return <MemoryRouter><Profiler id="overview" onRender={() => { overviewCommits++ }}>
-        <TasksOverview runs={list.data} view="active" automations onViewChange={() => undefined}
+        <TasksOverview runs={list.data} view="active" onViewChange={() => undefined}
           onArchiveFinished={() => undefined} onMarkAllRead={() => undefined}
           onRename={() => undefined} />
       </Profiler></MemoryRouter>
@@ -1161,6 +1163,58 @@ describe('useGlobalEvents — run events', () => {
     )
     // Not registry news: the project list is unchanged.
     expect(invalidate).not.toHaveBeenCalledWith({ queryKey: workspaceQueryKeys.projects })
+  })
+
+  it('refreshes active run lists, archived lists, and runs-index on cockpit-row-labels-changed without invalidating projects (hearsay-tools/squawk#5460)', async () => {
+    client.setQueryData(['default', 'runs', 'list'], [])
+    client.setQueryData([BOOT, 'runs', 'list'], [])
+    client.setQueryData([BOOT, 'runs', 'archived', ''], { runs: [], nextCursor: null, total: 0 })
+    client.setQueryData(['other-project', 'runs', 'list'], [])
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    const { source } = mount()
+
+    source.emit('cockpit-row-labels-changed', JSON.stringify({ projectId: BOOT }))
+
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: workspaceQueryKeys.runsIndex }),
+    )
+    const predicate = invalidate.mock.calls.find(([arg]) => typeof arg?.predicate === 'function')?.[0]?.predicate
+    expect(predicate).toBeDefined()
+    const matches = (queryKey: readonly unknown[]) =>
+      predicate!({ queryKey } as Parameters<NonNullable<typeof predicate>>[0])
+    expect(matches(['default', 'runs', 'list'])).toBe(true)
+    expect(matches([BOOT, 'runs', 'list'])).toBe(true)
+    expect(matches([BOOT, 'runs', 'archived', 'nightly'])).toBe(true)
+    expect(matches(['other-project', 'runs', 'list'])).toBe(false)
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: workspaceQueryKeys.projects })
+  })
+
+  it('cancels cold in-flight run list requests before invalidating on cockpit-row-labels-changed', async () => {
+    let aborted = false
+    const pending = client.fetchQuery({
+      queryKey: [BOOT, 'runs', 'list'],
+      queryFn: ({ signal }) => new Promise<unknown[]>((_resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          aborted = true
+          reject(new DOMException('Aborted', 'AbortError'))
+        })
+      }),
+    }).catch(() => undefined)
+    const cancel = vi.spyOn(client, 'cancelQueries')
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    const { source } = mount()
+
+    source.emit('cockpit-row-labels-changed', JSON.stringify({ projectId: BOOT }))
+
+    await waitFor(() => {
+      expect(aborted).toBe(true)
+      expect(cancel).toHaveBeenCalledTimes(1)
+      expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ predicate: expect.any(Function) }))
+    })
+    expect(cancel.mock.invocationCallOrder[0]).toBeLessThan(
+      invalidate.mock.invocationCallOrder[invalidate.mock.calls.findIndex(([arg]) => typeof arg?.predicate === 'function')]!,
+    )
+    await pending
   })
 
 
@@ -1957,6 +2011,41 @@ describe('useGlobalEvents — runs index patches (hearsay-tools/cezarion#2729)',
     })
   })
 
+  it('refreshes both project lists on a local edit with a saved host, without reading tasks', () => {
+    client.setQueryData(mainQueryKeys.hostsProjects, makeHostsProjectsResponse({
+      localProjects: [makeProject(BOOT)], hosts: [makeHostProjectsEntry('h1', 'connected', [])],
+    }))
+    const { source } = mount()
+    source.emit('ready', streamReady())
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    source.emit('project-updated', JSON.stringify({ id: BOOT }))
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: workspaceQueryKeys.projects })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: mainQueryKeys.hostsProjects, exact: true })
+    act(() => void vi.advanceTimersByTime(400))
+    expect(indexInvalidations(invalidate)).toBe(0)
+  })
+
+  it('refreshes project lists once when a local CLI tag edit changes only the snapshot digest', () => {
+    client.setQueryData(mainQueryKeys.hostsProjects, makeHostsProjectsResponse({
+      localProjects: [makeProject(BOOT)], hosts: [makeHostProjectsEntry('h1', 'connected', [])],
+    }))
+    const before = { ...client.getQueryData<RunsIndexResponse>(workspaceQueryKeys.runsIndex)!, projectsDigest: 'a'.repeat(64) }
+    client.setQueryData(workspaceQueryKeys.runsIndex, before)
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    const edited = { ...before, projectsDigest: 'b'.repeat(64) }
+    const sync = runsIndexSync(client)
+    const next = sync.merge(edited)
+    expect(next.projectsDigest).toBe(edited.projectsDigest)
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: workspaceQueryKeys.projects })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: mainQueryKeys.hostsProjects, exact: true })
+    client.setQueryData(workspaceQueryKeys.runsIndex, next)
+    invalidate.mockClear()
+    sync.merge(edited)
+    client.setQueryData(mainQueryKeys.hostsProjects, makeHostsProjectsResponse({ hosts: [] }))
+    sync.merge(before)
+    expect(invalidate).not.toHaveBeenCalled()
+  })
+
   it('a removed project leaves the index whole at once, with no request', () => {
     const invalidate = vi.spyOn(client, 'invalidateQueries')
     const { source } = mount()
@@ -2332,7 +2421,7 @@ describe('live run list responses overlapping newer workspace events (#795)', ()
       const list = useProjectRuns(project, true, scope === 'boot-alias')
       const detail = useRun(record.id)
       return <MemoryRouter initialEntries={[`/p/${project}/tasks/${record.id}`]}>
-        <TaskQuickList runs={list.data ?? []} origin="all" automations onOriginChange={() => undefined} now={Date.parse(record.createdAt)} />
+        <TaskQuickList runs={list.data ?? []} origin="all" taskFilters={[]} onOriginChange={() => undefined} now={Date.parse(record.createdAt)} />
         {detail.data && <NotifyingStatus run={detail.data} />}
       </MemoryRouter>
     }

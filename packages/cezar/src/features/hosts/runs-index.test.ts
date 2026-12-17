@@ -37,7 +37,7 @@ import {
   HOST_INDEX_STABLE_RESET_MS,
   HostRunsIndexManager,
 } from './runs-index.ts';
-import { HostIndexStore, SseEventParser } from './runs-index-patch.ts';
+import { HostIndexStore, HostStreamOverlay, SseEventParser } from './runs-index-patch.ts';
 import {
   FakeReactiveSupervisor,
   MockHostTransport,
@@ -240,6 +240,63 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
     expect(recovered.hosts.every((h) => h.loaded && !h.stale)).toBe(true);
   });
 
+  it('coalesces metadata edits without rereading tasks or relaying malformed or nested host events', async () => {
+    vi.useFakeTimers({ now: FIXED_NOW });
+    const { home, supervisor, workspace, transport, manager } = setupIndex({ coalesceMs: 50 });
+    addHost(home, { id: 'box-1', sshAlias: 'box1', label: 'Box 1' });
+    const remote = transport.registerHost(10010, makeRunsIndexSnapshot({ generation: 'g1', eventSeq: 0, runs: [] }));
+    manager.start();
+    supervisor.setState('box-1', 'connected', { localPort: 10010 });
+    await flushMicrotasks();
+    workspace.clear();
+    const stream = remote.latestStream()!;
+    stream.send('project-updated', { id: null });
+    stream.send('project-added', { project: {} });
+    stream.send(HOSTS_CHANGED_EVENT, { hostIds: ['nested'], projectsChanged: true });
+    await flushMicrotasks();
+    vi.advanceTimersByTime(50);
+    expect(workspace.events).toEqual([]);
+    for (const id of ['one', 'two']) stream.send('project-updated', { id });
+    await flushMicrotasks();
+    vi.advanceTimersByTime(50);
+    expect(workspace.events).toEqual([{ event: HOSTS_CHANGED_EVENT, data: {
+      hostIds: ['box-1'], stateChanged: false, indexChanged: false, projectsChanged: true,
+    } }]);
+    expect(remote.indexRequests).toHaveLength(1);
+  });
+
+  it('ignores a snapshot overtaken by a push, then detects a CLI reversal even with the original digest', () => {
+    const overlay = new HostStreamOverlay();
+    const original = 'a'.repeat(64);
+    expect(overlay.beginProjectSnapshot()(original)).toBe(false);
+    const late = overlay.beginProjectSnapshot();
+    overlay.recordProjectEvent({ type: 'project-updated' });
+    expect(late(original)).toBe(false);
+    expect(overlay.beginProjectSnapshot()(original)).toBe(true);
+    expect(overlay.beginProjectSnapshot()(original)).toBe(false);
+  });
+
+  it('uses the existing backstop to detect out-of-process project changes without task changes', async () => {
+    vi.useFakeTimers({ now: FIXED_NOW });
+    const { home, supervisor, workspace, transport, manager } = setupIndex({ coalesceMs: 0, backstopMs: HOST_INDEX_BACKSTOP_MS });
+    addHost(home, { id: 'box-1', sshAlias: 'box1', label: 'Box 1' });
+    const initial = { ...makeRunsIndexSnapshot(), projectsDigest: 'a'.repeat(64) };
+    const remote = transport.registerHost(10010, initial);
+    manager.start();
+    supervisor.setState('box-1', 'connected', { localPort: 10010 });
+    await flushMicrotasks();
+    workspace.clear();
+    remote.setSnapshot({ ...initial, projectsDigest: 'b'.repeat(64) });
+    for (let i = 0; i < 2; i++) {
+      vi.advanceTimersByTime(HOST_INDEX_BACKSTOP_MS);
+      await flushMicrotasks();
+    }
+    expect(remote.indexRequests).toHaveLength(3);
+    expect(workspace.events).toEqual([{ event: HOSTS_CHANGED_EVENT, data: {
+      hostIds: ['box-1'], stateChanged: false, indexChanged: false, projectsChanged: true,
+    } }]);
+  });
+
   it('marks stale on disconnect, recovers on reconnect, and drops rows on main-server restart', async () => {
     vi.useFakeTimers({ now: FIXED_NOW });
     const { home, supervisor, workspace, transport, manager } = setupIndex();
@@ -387,7 +444,7 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
     // and a project removed + re-registered during a fetch schedules a follow-up fetch restoring its rows.
     let releaseRefresh!: (res: Response) => void;
     remote.setSnapshotHandler(() => new Promise<Response>((r) => { releaseRefresh = r; }));
-    stream.send('project-added', { id: 'proj' });
+    stream.send('project-added', { project: { id: 'proj' } });
     await flushMicrotasks();
     stream.send('usage', { project: 'proj', usage: {} });
     await flushMicrotasks();
@@ -407,7 +464,7 @@ describe('multi-host task index, search, and workspace events (hearsay-tools/squ
         runs: [makeRunIndexEntry('proj', { id: 'r2', title: 'Restored' })],
       }));
     });
-    stream.send('project-added', { id: 'proj' });
+    stream.send('project-added', { project: { id: 'proj' } });
     await flushMicrotasks();
     stream.send('project-removed', { id: 'proj' });
     await flushMicrotasks();

@@ -22,7 +22,7 @@ beforeAll(async () => {
     execFileSync('git', ['init', '-b', 'main', root], { stdio: 'ignore' })
     execFileSync('git', ['-C', root, '-c', 'user.name=E2E', '-c', 'user.email=e2e@example.test', 'commit', '--allow-empty', '-m', 'fixture'], { stdio: 'ignore' })
     execFileSync('git', ['-C', root, 'remote', 'add', 'origin', 'https://github.com/example/header-fixture.git'], { stdio: 'ignore' })
-    mkdirSync(join(root, '.ai/cezar'), { recursive: true })
+    mkdirSync(join(root, '.ai/squawk'), { recursive: true })
     seedRuns(root, [RUN_STATUS.done, RUN_STATUS.failed].map(status => ({
       id: status, title: `${status} task`, task: 'Header test', workflow: 'default', status,
       createdAt: '2026-09-01T00:00:00Z', finishedAt: '2026-09-01T01:00:00Z', tokensUsed: 0, archived: false, steps: [],

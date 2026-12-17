@@ -73,7 +73,7 @@ it('requires local screen ownership at setup for navigation and at render for ta
   await runPluginSetup(api => api.registerCockpitTaskLine({ id: 'foreign', render }));
   sealCockpitItems();
   expect(cockpitNavigation({})).toEqual([nav]);
-  const lines = (id: string) => cockpitTaskLines({ id, status: RUN_STATUS.done }, {}).map(line => line.id);
+  const lines = (id: string) => cockpitTaskLines({ id, status: RUN_STATUS.done, archived: false }, {}).map(line => line.id);
   expect(lines('/notes/A_1/log')).toEqual(['own']);
   expect(lines('/notes')).toEqual(['own']);
   expect(lines('/notes-other')).toEqual([]);

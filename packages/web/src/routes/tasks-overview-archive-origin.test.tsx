@@ -1,4 +1,4 @@
-import { NOW, ago, run, renderOverview, tableRow } from './tasks-overview.testkit'
+import { AUTOMATIONS_FILTER, NOW, ago, run, renderOverview, tableRow } from './tasks-overview.testkit'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
@@ -22,7 +22,7 @@ describe('archived pages past the window', () => {
     rerender(
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter>
-          <TasksOverview runs={archivedRuns(200)} view="archived" automations now={NOW} archivedTotal={250}
+          <TasksOverview runs={archivedRuns(200)} view="archived" taskFilters={[AUTOMATIONS_FILTER]} now={NOW} archivedTotal={250}
             onViewChange={vi.fn()} onArchiveFinished={vi.fn()} onMarkAllRead={vi.fn()} onRename={vi.fn()} />
         </MemoryRouter>
       </QueryClientProvider>,
@@ -31,14 +31,14 @@ describe('archived pages past the window', () => {
   })
 
   it('keeps an origin count open-ended while the plain archive has older pages, whatever a search says (hearsay-tools/cezarion#1616)', { timeout: 30_000 }, () => {
-    const window = archivedRuns(200).map((entry, i) => (i === 0 ? { ...entry, automationId: 'nightly' } : entry))
+    const window = archivedRuns(200).map((entry, i) => (i === 0 ? { ...entry, automationId: 'nightly', cockpitFilters: ['automations'] } : entry))
     const searched = { runs: [], query: 'needle', hasMore: false, loading: false, onLoadMore: vi.fn() }
     const { rerender } = renderOverview({ view: 'archived', runs: window, origin: 'automations', onOriginChange: vi.fn(), archivedPages: { ...searched, plainHasMore: true } })
     expect(archivedTab().textContent).toBe('Archived · 1+')
     rerender(
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter>
-          <TasksOverview runs={window} view="archived" automations now={NOW} origin="automations" onOriginChange={vi.fn()}
+          <TasksOverview runs={window} view="archived" taskFilters={[AUTOMATIONS_FILTER]} now={NOW} origin="automations" onOriginChange={vi.fn()}
             archivedPages={{ ...searched, plainHasMore: false }}
             onViewChange={vi.fn()} onArchiveFinished={vi.fn()} onMarkAllRead={vi.fn()} onRename={vi.fn()} />
         </MemoryRouter>
@@ -147,8 +147,7 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
   afterEach(() => vi.unstubAllGlobals())
 
   const automated = (over: Partial<RunRecord> = {}) =>
-    // The summary's `automationId`, as `toRunSummary` derives it from `automationTrigger`.
-    ({ ...run(over), automationId: 'nightly' })
+    ({ ...run(over), automationId: 'nightly', cockpitFilters: ['automations'] })
   const heading = (label: string) => document.querySelector(`[data-slot="task-status-group"][data-bucket="${label}"]`) as HTMLElement
   const rowIds = () => [...document.querySelectorAll('[data-slot="task-summary-row"]')].map((row) => row.querySelector('a')?.getAttribute('href'))
 
@@ -168,19 +167,37 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
     expect(rowIds()).toEqual(['/tasks/auto-running', '/tasks/auto-done'])
     // The sweep names the origin and how many it will archive.
     fireEvent.click(screen.getByRole('button', { name: 'Archive finished 1' }))
-    expect(onArchiveFinished).toHaveBeenCalledWith(true)
+    expect(onArchiveFinished).toHaveBeenCalledWith('automations')
     fireEvent.click(chips.getByRole('button', { name: 'Direct 1' }))
     expect(onOriginChange).toHaveBeenCalledWith('direct')
     void rerender
   })
 
-  it('hides the Automations origin, and lists every origin, while automations are off (hearsay-tools/squawk#1401)', () => {
+  it('hides the origin filter strip and lists every task when no plugin filters are registered (hearsay-tools/squawk#5459)', () => {
     const runs = [run({ id: 'direct' }), automated({ id: 'auto-done' })]
-    renderOverview({ runs, automations: false, origin: 'automations', onOriginChange: vi.fn() }, false)
-    const chips = within(document.querySelector('[data-slot="origin-filter"]') as HTMLElement)
-    expect(chips.queryByRole('button', { name: /^Automations/ })).toBeNull()
-    expect(chips.getByRole('button', { name: 'All 2' }).getAttribute('aria-pressed')).toBe('true')
+    renderOverview({ runs, taskFilters: [], origin: 'automations', onOriginChange: vi.fn() }, false)
+    expect(document.querySelector('[data-slot="origin-filter"]')).toBeNull()
     expect(rowIds().sort()).toEqual(['/tasks/auto-done', '/tasks/direct'])
+  })
+
+  it('renders custom fixture plugin filters in (order, id) order and excludes unknown runs from Direct', () => {
+    const nightly = { id: 'nightly', label: 'Nightly', emptyText: 'No nightly tasks.', order: 5 }
+    const runs = [
+      run({ id: 'direct' }),
+      run({ id: 'night', cockpitFilters: ['nightly'] }),
+      run({ id: 'unknown', cockpitFilterUnknown: true }),
+    ]
+    const onArchiveFinished = vi.fn()
+    const { rerender } = renderOverview({ runs, taskFilters: [AUTOMATIONS_FILTER, nightly], origin: 'nightly', onArchiveFinished, onOriginChange: vi.fn() }, false)
+    const chips = within(document.querySelector('[data-slot="origin-filter"]') as HTMLElement)
+    expect([...document.querySelectorAll('[data-slot="origin-filter"] [data-origin]')].map((el) => el.getAttribute('data-origin')))
+      .toEqual(['all', 'direct', 'nightly', 'automations'])
+    expect(chips.getByRole('button', { name: 'Direct 1' })).toBeTruthy()
+    expect(chips.getByRole('button', { name: 'Nightly 1' }).getAttribute('aria-pressed')).toBe('true')
+    expect(rowIds()).toEqual(['/tasks/night'])
+    fireEvent.click(screen.getByRole('button', { name: 'Archive finished 1' }))
+    expect(onArchiveFinished).toHaveBeenCalledWith('nightly')
+    void rerender
   })
 
   it('names the search in the plain count caption', () => {
@@ -196,7 +213,7 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
     const view = (query: string) => (
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter>
-          <TasksOverview {...props} urlQuery={query} view="active" automations now={NOW}
+          <TasksOverview {...props} urlQuery={query} view="active" taskFilters={[AUTOMATIONS_FILTER]} now={NOW}
             onViewChange={vi.fn()} onArchiveFinished={vi.fn()} onMarkAllRead={vi.fn()} onRename={vi.fn()} />
         </MemoryRouter>
       </QueryClientProvider>
@@ -220,7 +237,7 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
     const view = (query: string) => (
       <QueryClientProvider client={createQueryClient()}>
         <MemoryRouter>
-          <TasksOverview {...props} urlQuery={query} view="active" automations now={NOW}
+          <TasksOverview {...props} urlQuery={query} view="active" taskFilters={[AUTOMATIONS_FILTER]} now={NOW}
             onViewChange={vi.fn()} onArchiveFinished={vi.fn()} onMarkAllRead={vi.fn()} onRename={vi.fn()} />
         </MemoryRouter>
       </QueryClientProvider>
@@ -242,7 +259,7 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
     const onMarkAllRead = vi.fn()
     renderOverview({ runs: [run({ finishedAt: ago(0) }), automated({ finishedAt: ago(0) })], onMarkAllRead, origin: 'direct' }, false)
     fireEvent.click(screen.getByRole('button', { name: 'Mark all read 1' }))
-    expect(onMarkAllRead).toHaveBeenCalledWith(false)
+    expect(onMarkAllRead).toHaveBeenCalledWith('direct')
   })
 
   it('heads each group with its name and count, and turns the Finished dot red on a failure', () => {
@@ -291,18 +308,25 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
     expect(rowIds()).toEqual(['/tasks/old'])
   })
 
-  it('shows an automation badge only on automation tasks, falling back to the recorded automation id', () => {
-    renderOverview({ runs: [run({ id: 'mine' }), automated({ id: 'named' })], automationName: () => undefined }, false)
-    const badges = [...document.querySelectorAll('[data-slot="task-summary-row"] [data-slot="task-automation-badge"]')].map((line) => line.textContent)
-    expect(badges).toEqual(['nightly'])
+  it('shows projected row label pills only on rows that carry them', () => {
+    const fallbackLabel = { id: 'automation', text: 'nightly', icon: 'zap', title: 'Automation: nightly', sidebarMark: true }
+    renderOverview({ runs: [run({ id: 'mine' }), { ...automated({ id: 'named' }), cockpitRowLabels: [fallbackLabel] }] }, false)
+    const badges = [...document.querySelectorAll('[data-slot="task-summary-row"] [data-slot="task-row-label"]')].map((line) => ({
+      id: line.getAttribute('data-label-id'),
+      text: line.textContent,
+      title: line.getAttribute('title'),
+    }))
+    expect(badges).toEqual([{ id: 'automation', text: 'nightly', title: 'Automation: nightly' }])
     expect(document.querySelector('[data-slot="tasks-summary"]')?.textContent).not.toContain('Direct task')
     cleanup()
-    renderOverview({ runs: [automated()], automationName: (id) => (id === 'nightly' ? 'Nightly health' : undefined) }, false)
-    expect(document.querySelector('[data-slot="task-automation-badge"]')?.textContent).toBe('Nightly health')
+    const namedLabel = { id: 'automation', text: 'Nightly health', icon: 'zap', title: 'Automation: Nightly health', sidebarMark: true }
+    renderOverview({ runs: [{ ...automated(), cockpitRowLabels: [namedLabel] }] }, false)
+    expect(document.querySelector('[data-slot="task-row-label"][data-label-id="automation"]')?.textContent).toBe('Nightly health')
   })
 
-  it('finds a task by its automation name', () => {
-    renderOverview({ runs: [run({ id: 'mine' }), automated({ id: 'auto' })], automationName: () => 'Nightly health' }, false)
+  it('finds a task by its projected row label text', () => {
+    const namedLabel = { id: 'automation', text: 'Nightly health', icon: 'zap', searchText: 'Nightly health' }
+    renderOverview({ runs: [run({ id: 'mine' }), { ...automated({ id: 'auto' }), cockpitRowLabels: [namedLabel] }] }, false)
     fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks' }), { target: { value: 'nightly' } })
     expect(rowIds()).toEqual(['/tasks/auto'])
   })

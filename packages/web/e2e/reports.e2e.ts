@@ -30,9 +30,7 @@ beforeAll(async () => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'cez-reports-browser-')))
   const project = join(root, 'project'), empty = join(root, 'empty')
   for (const folder of [project, empty]) execFileSync('git', ['init', '-q', '-b', 'main', folder])
-  // seedRuns writes the legacy `.ai/cezar` import file, so the project is a legacy one from the
-  // start in both switch states; the CLI publish below must not open a fresh `.ai/squawk` first.
-  const dir = join(project, '.ai/cezar/runs')
+  const dir = join(project, '.ai/squawk/runs')
   mkdirSync(dir, { recursive: true })
   const env = fixtureServeEnv(project)
   mkdirSync(env.CEZ_HOME!, { recursive: true })
@@ -201,7 +199,7 @@ it('sends a deleted snapshot\'s row to its task and drops reports after snapshot
     // Save the shelf link before deletion: a live refresh can remove the row during a click.
     const reportUrl = browser.waitForValue<string>(`document.querySelector('[data-report-id="${ids[0]}"]')?.href`)
     expect(reportUrl).toBe(`${baseUrl}/p/shelf/tasks/${runIds[0]}/report/${ids[0]}`)
-    // The tasks are done, not archived: after the boot's move they keep their artifacts in .ai/cezar/ (owner decision A).
+    // Delete the published artifact content for the first seeded task.
     rmSync(join(runDataDir(projectPaths(project).write, runIds[0]!), 'runs', `${runIds[0]}-artifacts`, ids[0]!, 'content'))
     browser.goto(reportUrl)
     // The task's report list no longer has it: its tab is unknown, so the page goes to the task and

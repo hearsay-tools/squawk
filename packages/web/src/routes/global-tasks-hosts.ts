@@ -1,7 +1,8 @@
 /** Multi-host bulk-action and remote-host data hooks for GlobalTasksRoute (hearsay-tools/squawk#4541). */
 import * as React from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
 import type {
+  CockpitTaskFilterItem,
   HostProjectsEntry,
   HostRunIndexEntry,
   HostRunsIndexState,
@@ -9,8 +10,9 @@ import type {
   ProjectListEntry,
 } from '@open-mercato/cezar-api-client'
 
-import { archiveFinished, formatApiError, markAllRunsSeen } from '@/api/client'
+import { archiveFinished, formatApiError, getHostHealth, markAllRunsSeen } from '@/api/client'
 import {
+  HOSTS_REFRESH_MS,
   mainQueryKeys,
   useHostsRunsIndex,
   useMainHostsRunsSearch,
@@ -29,16 +31,19 @@ import {
   taskHostValue,
   toGlobalTasks,
   truncatedProjectNames,
+  withOrigin,
   type GlobalTask,
   type GlobalTaskFilters,
   type RemoteHostsTaskInput,
 } from '@/lib/global-tasks'
 import { formatRemoteTruncatedLabels, selectExtraHostSearchHits } from '@/lib/host-search'
+import { liveRefetchInterval } from '@/lib/live-refetch'
 import { isUnread, unreadDoneCount } from '@/lib/read-state'
 import type { ListView } from '@/lib/task-groups'
-import { matchesOrigin, originAutomationFlag, type TaskOrigin } from '@/lib/task-origin'
+import { availableOrigin, matchesOrigin, mergeTaskFilters, originFilterParam, type TaskOrigin } from '@/lib/task-origin'
 import { finishedRunCount } from '@/lib/tasks-table'
 import type { HostIndexStatusEntry } from './global-tasks-states'
+import { awaitingFirstAnswer } from './task-list-parts'
 
 const ARCHIVABLE_STATUSES = new Set(['done', 'failed', 'cancelled'])
 
@@ -197,7 +202,7 @@ export function useGlobalBulkActions({
   const markAllRead = useMutation({
     mutationFn: ({ targets, origin: requestOrigin }: { targets: readonly BulkGroupTarget[]; origin: TaskOrigin }) =>
       runAcrossHostProjects(targets, ({ projectId, hostId }) =>
-        markAllRunsSeen(originAutomationFlag(requestOrigin), projectAddress({ projectId, hostId })),
+        markAllRunsSeen(originFilterParam(requestOrigin), projectAddress({ projectId, hostId })),
       ),
     onSuccess: (outcome, { targets }) => finishSweep('Mark all read', targets, outcome),
     onError: (error: Error) => {
@@ -207,7 +212,7 @@ export function useGlobalBulkActions({
   const archiveAllFinished = useMutation({
     mutationFn: ({ targets, origin: requestOrigin }: { targets: readonly BulkGroupTarget[]; origin: TaskOrigin }) =>
       runAcrossHostProjects(targets, ({ projectId, hostId }) =>
-        archiveFinished(projectAddress({ projectId, hostId }), undefined, originAutomationFlag(requestOrigin)),
+        archiveFinished(projectAddress({ projectId, hostId }), undefined, originFilterParam(requestOrigin)),
       ),
     onSuccess: (outcome, { targets }) => finishSweep('Archive finished', targets, outcome),
     onError: (error: Error) => {
@@ -354,22 +359,91 @@ function projectExtraSearchHits(
   })
 }
 
+function resolveOriginFilter(
+  filters: GlobalTaskFilters,
+  originsKnown: boolean,
+  taskFilters: readonly CockpitTaskFilterItem[],
+): GlobalTaskFilters {
+  if (!originsKnown) return filters
+  const current = filters.origin ?? 'all'
+  const resolved = availableOrigin(current, taskFilters)
+  return resolved === current ? filters : withOrigin(filters, resolved)
+}
+
+/** Query live connected, non-stale remote hosts' health and merge with local plugin task filters. */
+function useRemoteTaskFilters({
+  hostPrefixed,
+  hasHosts,
+  remoteHostStates,
+  indexSettled,
+  hostsProjectsPending,
+  localTaskFilters,
+  localFiltersKnown,
+}: {
+  hostPrefixed: boolean
+  hasHosts: boolean
+  remoteHostStates: readonly HostRunsIndexState[] | undefined
+  indexSettled: boolean
+  hostsProjectsPending: boolean
+  localTaskFilters: readonly CockpitTaskFilterItem[] | undefined
+  localFiltersKnown: boolean
+}) {
+  const liveRemoteHostIds = React.useMemo(() => {
+    if (hostPrefixed || !hasHosts || !remoteHostStates) return []
+    return remoteHostStates
+      .filter((host) => host.state === 'connected' && !host.stale)
+      .map((host) => host.id)
+      .sort()
+  }, [hostPrefixed, hasHosts, remoteHostStates])
+  const remoteHealthQueries = useQueries({
+    queries: liveRemoteHostIds.map((hostId) => ({
+      queryKey: mainQueryKeys.hostHealth(hostId),
+      queryFn: ({ signal }: { signal: AbortSignal }) => getHostHealth(hostId, { signal }),
+      staleTime: HOSTS_REFRESH_MS,
+      retry: false,
+      refetchOnWindowFocus: 'always' as const,
+      refetchOnReconnect: true,
+      refetchInterval: (q: { state: { status: string } }) =>
+        q.state.status === 'error' ? liveRefetchInterval(HOSTS_REFRESH_MS) : false,
+    })),
+  })
+  const remoteTaskFiltersKey = remoteHealthQueries
+    .map((q, index) => `${liveRemoteHostIds[index]}:${q.dataUpdatedAt}:${q.status}`)
+    .join(',')
+  const remoteTaskFilters = React.useMemo<readonly CockpitTaskFilterItem[]>(
+    () => mergeTaskFilters(remoteHealthQueries.map((q) => q.data?.cockpitTaskFilters)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by settled timestamps/statuses across dynamic host list
+    [remoteTaskFiltersKey],
+  )
+  const remoteTaskFiltersKnown =
+    hostPrefixed ||
+    (!hostsProjectsPending &&
+      (!hasHosts || (indexSettled && remoteHealthQueries.every((q) => !awaitingFirstAnswer(q)))))
+  const taskFilters = React.useMemo(
+    () => mergeTaskFilters([localTaskFilters, remoteTaskFilters]),
+    [localTaskFilters, remoteTaskFilters],
+  )
+  return { taskFilters, originsKnown: localFiltersKnown && remoteTaskFiltersKnown }
+}
+
 export function useRemoteHostsData(
   hostPrefixed: boolean,
   rawFilters: GlobalTaskFilters,
   view: ListView = 'active',
+  localTaskFilters?: readonly CockpitTaskFilterItem[],
+  localFiltersKnown?: boolean,
 ) {
   const queryClient = useQueryClient()
   const { mainHostsProjects, savedHosts, hasHosts, hostLabels, projectsByHost } = useRootHostsDirectory(hostPrefixed)
   const hostsResolved = hostPrefixed || mainHostsProjects.isSuccess
-  const filters = React.useMemo(
+  const hostFilters = React.useMemo(
     () => normalizeHostFilters(rawFilters, hostPrefixed, hostsResolved, savedHosts),
     [rawFilters, hostPrefixed, hostsResolved, savedHosts],
   )
-  const effectiveHostFilter = filters.hosts ?? []
+  const effectiveHostFilter = hostFilters.hosts ?? []
   const hostsIndex = useHostsRunsIndex(hasHosts)
   const localOnly = effectiveHostFilter.length > 0 && !effectiveHostFilter.some((id) => id !== LOCAL_HOST_FILTER)
-  const trimmedQuery = filters.query.trim()
+  const trimmedQuery = hostFilters.query.trim()
   const searchEnabled = !hostPrefixed && hasHosts && !localOnly && trimmedQuery.length >= MIN_RUNS_SEARCH_LENGTH
   const hostsSearch = useMainHostsRunsSearch(trimmedQuery, searchEnabled)
   const freshSearch = searchEnabled && !hostsSearch.isPlaceholderData ? hostsSearch.data : undefined
@@ -382,6 +456,21 @@ export function useRemoteHostsData(
     }
   }, [remoteHostStates])
 
+  const indexSettled = hostsIndex.data !== undefined || hostsIndex.isError
+  const { taskFilters, originsKnown } = useRemoteTaskFilters({
+    hostPrefixed,
+    hasHosts,
+    remoteHostStates,
+    indexSettled,
+    hostsProjectsPending: awaitingFirstAnswer(mainHostsProjects),
+    localTaskFilters,
+    localFiltersKnown: localFiltersKnown !== false,
+  })
+  const filters = React.useMemo(
+    () => resolveOriginFilter(hostFilters, originsKnown, taskFilters),
+    [hostFilters, originsKnown, taskFilters],
+  )
+
   // Live index rows stay strictly separate from server search hits so row events and usage ticks
   // never re-scan search results and deleted/archived rows can never reappear from a cached search.
   const remoteInput = React.useMemo<RemoteHostsTaskInput | undefined>(() => {
@@ -391,7 +480,6 @@ export function useRemoteHostsData(
 
   // Compute outside-index membership ONCE per search answer after the initial index settles.
   // Never re-run when filters or host directory change so deleted indexed rows cannot reappear.
-  const indexSettled = hostsIndex.data !== undefined || hostsIndex.isError
   const rawExtraRuns = React.useMemo<HostRunIndexEntry[]>(() => {
     if (!freshSearch || freshSearch.runs.length === 0 || !indexSettled) return []
     const indexedSnapshot = queryClient.getQueryData<HostsRunsIndexResponse>(mainQueryKeys.hostsRunsIndex)?.runs ?? []
@@ -463,5 +551,7 @@ export function useRemoteHostsData(
     searchUnanswered,
     searchError: searchEnabled && hostsSearch.isError && !hostsSearch.isPlaceholderData,
     searchWarning: freshSearch?.warning,
+    taskFilters,
+    originsKnown,
   }
 }

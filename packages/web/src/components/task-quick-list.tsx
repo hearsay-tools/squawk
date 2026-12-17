@@ -1,19 +1,19 @@
 import { SquawkCode } from '@/components/squawk-code'
 import { projectAddress } from '@/api/run-address'
-import { ArchiveIcon, ChevronRightIcon, ZapIcon } from '@/components/design-icons'
+import { ArchiveIcon, ChevronRightIcon } from '@/components/design-icons'
 import { SendIcon } from 'lucide-react'
 import * as React from 'react'
 import { controlLocation } from '@open-mercato/cezar-api-client/contract/control-locations'
 import { openCardsOf } from '@open-mercato/cezar-api-client/contract/cards'
 import { isSweepable } from '@open-mercato/cezar-api-client/contract/run-predicates'
-import { isAutomationTask } from '@open-mercato/cezar-api-client/contract/runs'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
+import { cockpitIcon } from '@/components/nav-items'
 import { useSidebarArchive } from '@/components/sidebar-archive'
 import { useSidebarNavigate } from '@/components/shell-contexts'
 import { useSwipeToArchive } from '@/components/use-swipe-to-archive'
-import { useAutomationNames, useHealth, usePinRun, useProjectUiState, useProjectRuns, useProjectRepoBase, useReferenceProjectId } from '@/api/queries'
+import { useHealth, usePinRun, useProjectUiState, useProjectRuns, useProjectRepoBase, useReferenceProjectId } from '@/api/queries'
 import { Link, scopeTo, useNavigate, useProjectMatch } from '@/lib/project-router'
-import type { ArchiveFinishedScope, RunSummary, SidebarLimits } from '@open-mercato/cezar-api-client'
+import type { ArchiveFinishedScope, CockpitTaskFilterItem, CockpitTaskRowLabel, RunSummary, SidebarLimits } from '@open-mercato/cezar-api-client'
 import { DiffStatLabel } from '@/components/diff-stat'
 import { ReferenceList } from '@/components/reference-overflow'
 import { useReferenceScope, ReferenceStatusProvider } from '@/components/reference-status'
@@ -40,7 +40,7 @@ import {
   type QuickListBucket,
   type QuickListRow,
 } from '@/lib/task-groups'
-import { groupTone, originAutomationFlag, originCounts, type TaskOrigin } from '@/lib/task-origin'
+import { groupTone, originCounts, originEmptyText, originFilterParam, type TaskOrigin } from '@/lib/task-origin'
 import { sweepableRunCount, isOwnRepoReference, taskReferences } from '@/lib/tasks-table'
 import { useNow } from '@/lib/use-now'
 import { useSidebarSections } from '@/lib/use-sidebar-sections'
@@ -59,7 +59,7 @@ import { cn } from '@/lib/utils'
 export function TaskQuickList({
   runs,
   origin,
-  automations,
+  taskFilters,
   webhooks = true,
   onOriginChange,
   currentRunId = null,
@@ -74,10 +74,10 @@ export function TaskQuickList({
   projectId = null,
 }: {
   runs: RunSummary[]
-  /** The origin filter (`useSidebarOrigin`): All while automations are off. */
+  /** The origin filter (`useSidebarOrigin`): All while no task filter is active. */
   origin: TaskOrigin
-  /** `useAutomationsAvailable`: false hides the origin filter. */
-  automations: boolean
+  /** Active plugin task-list filters published by the host (`health.cockpitTaskFilters`). */
+  taskFilters: readonly CockpitTaskFilterItem[]
   /** `useWebhooksAvailability() !== 'absent'`: false hides the task-row webhook notify glyph. */
   webhooks?: boolean
   onOriginChange: (origin: TaskOrigin) => void
@@ -101,16 +101,17 @@ export function TaskQuickList({
   projectId?: string | null | undefined
 }) {
   const onNavigate = useSidebarNavigate()
-  const counts = originCounts(runs, 'active')
+  const counts = originCounts(runs, 'active', taskFilters)
   const allBuckets = sidebarBuckets(runs, origin)
   const buckets = capBuckets(allBuckets, sidebarLimits ?? rowLimit ?? { overall: null })
   // From the origin's FULL list, not the capped buckets: "Archive all" sweeps rows the cap hides,
   // so its visibility must not depend on which of them are painted. The container scopes the
   // sweep itself to the same origin.
   const sweepCounts = onSweep ? sweepCountsOf(sidebarSweepRuns(runs, origin)) : undefined
-  // The filter has a use only where the list holds an automation task. A filter that is on keeps
-  // its control, so the user can always read it and clear it.
-  const showFilter = showViewControls && automations && (counts.automations > 0 || origin !== 'all')
+  // The filter has a use only when at least one unarchived task matches a registered plugin filter.
+  // A filter that is on keeps its control, so the user can always read it and clear it.
+  const hasFilteredTask = taskFilters.some((filter) => (counts[filter.id] ?? 0) > 0)
+  const showFilter = showViewControls && taskFilters.length > 0 && (hasFilteredTask || origin !== 'all')
   const filteredRowFocus = useFilteredRowFocus(runs, origin)
 
   return (
@@ -120,9 +121,9 @@ export function TaskQuickList({
           unarchived task, the Tasks page's Active count, whatever the filter. */}
       <div data-slot="quick-list-header" className="sticky top-0 z-10 flex min-h-tap items-center gap-1.5 bg-sidebar pr-[6px] pb-2 pl-[10px] md:min-h-[34px]">
         <h2 className="text-sm font-semibold text-foreground">Tasks</h2>
-        <span data-slot="quick-list-count" className="text-xs text-soft-foreground">{counts.all}</span>
+        <span data-slot="quick-list-count" className="text-xs text-soft-foreground">{counts.all ?? 0}</span>
         <span className="ml-auto flex items-center gap-2">
-          {showFilter ? <SidebarOriginFilter origin={origin} counts={counts} onChange={onOriginChange} /> : null}
+          {showFilter ? <SidebarOriginFilter origin={origin} counts={counts} taskFilters={taskFilters} onChange={onOriginChange} /> : null}
           <Link to="/" onClick={onNavigate} className="flex min-h-tap items-center gap-0.5 text-[12px] text-soft-foreground hover:text-foreground md:min-h-[26px]">
             All<ChevronRightIcon className="size-[13px]" aria-hidden="true" />
           </Link>
@@ -131,7 +132,11 @@ export function TaskQuickList({
 
       {allBuckets.length === 0 ? (
         <p className="px-3 py-3.5 text-xs text-soft-foreground">
-          {origin === 'automations' ? 'No automation tasks.' : origin === 'direct' ? 'No direct tasks.' : 'No tasks yet — describe one.'}
+          {origin === 'all'
+            ? 'No tasks yet — describe one.'
+            : origin === 'direct'
+              ? 'No direct tasks.'
+              : originEmptyText(origin, taskFilters)}
         </p>
       ) : (
         <QuickListBuckets
@@ -377,36 +382,21 @@ function useRowReferencesInert(): boolean {
   return noHover || !desktop
 }
 
-/** Names an automation for a row's zap. The container answers from the project's automations;
- *  without one the zap names the automation by id. */
-const AutomationNameContext = React.createContext<(automationId: string) => string | undefined>(() => undefined)
-
-/**
- * Started by an automation: the Tasks table's automation tag, as its zap alone in the tag's info
- * ink. The automation's name is the glyph's name and tooltip; the table shows it in words. First
- * on the meta line like the notify glyph: a fact, no part of the line's `parts`, no separator.
- */
-function AutomationMark({ automationId }: { automationId: string }) {
-  const label = `Automation: ${React.useContext(AutomationNameContext)(automationId) ?? automationId}`
+/** Plugin-contributed task-row mark rendered at the lead of the sidebar meta line. */
+function RowLabelMark({ label }: { label: CockpitTaskRowLabel }) {
+  const Icon = cockpitIcon(label.icon)
+  const title = label.title ?? label.text
   return (
-    <span data-slot="task-row-automation" role="img" aria-label={label} title={label} className="mr-[4px] inline-block shrink-0 align-[-1px] text-semantic-info">
-      <ZapIcon aria-hidden="true" className="size-[10px]" />
+    <span
+      data-slot={`task-row-${label.id}`}
+      role="img"
+      aria-label={title}
+      title={title}
+      className="mr-[4px] inline-block shrink-0 align-[-1px] text-semantic-info"
+    >
+      <Icon aria-hidden="true" className="size-[10px]" />
     </span>
   )
-}
-
-/** The lookup behind the zap's tooltip: one read of the project's automations, and only where a
- *  zap shows. */
-function useSidebarAutomationName({ runs, projectId, boot, enabled }: {
-  runs: readonly RunSummary[] | undefined
-  projectId: string | undefined
-  boot: boolean
-  enabled: boolean
-}) {
-  const target = boot ? undefined : projectId
-  const hasAutomationTask = (runs ?? []).some(run => !run.archived && isAutomationTask(run))
-  const nameIn = useAutomationNames([target], enabled && hasAutomationTask)
-  return React.useCallback((automationId: string) => nameIn(target, automationId), [nameIn, target])
 }
 
 function MetaSeparator() {
@@ -729,9 +719,9 @@ function RunRowMetaLine({
 }) {
   const { stateWord, references, age, key } = meta
   const showNotify = webhooks && run.notify === true
-  const automationId = run.automationId
+  const sidebarMarks = (run.cockpitRowLabels ?? []).filter((label) => label.sidebarMark === true)
   const openCards = run.archived ? [] : openCardsOf(run)
-  const metaKey = [key, run.squawkCode, showNotify, openCards.length].join('|')
+  const metaKey = [key, run.squawkCode, showNotify, sidebarMarks.map((label) => label.id).join(','), openCards.length].join('|')
   const referenceScope = useReferenceScope()
   // Width priority on the meta line, every row (#729): the age is the least important item and
   // goes first, whole and with its separator, before anything is ellipsized. The hand-off glyph
@@ -749,7 +739,7 @@ function RunRowMetaLine({
     plain inertInline={inertReferences} fitContainer overflowContainer={overflowContainer} />)
   if (age && !ageDropped) parts.push(<span key="age" data-slot="task-row-age" className="tabular-nums">{age}</span>)
 
-  const hasLead = Boolean(run.squawkCode) || showNotify || automationId !== undefined
+  const hasLead = Boolean(run.squawkCode) || showNotify || sidebarMarks.length > 0
 
   return (
     <div
@@ -764,8 +754,8 @@ function RunRowMetaLine({
         isActive && 'text-muted-foreground',
       )}
     >
-      {automationId === undefined ? null : <AutomationMark automationId={automationId} />}
-      {/* Handed off to the task webhook (#729): at the line's start, after the automation zap, in the line's own colour
+      {sidebarMarks.map((label) => <RowLabelMark key={label.id} label={label} />)}
+      {/* Handed off to the task webhook (#729): at the line's start, after any row label marks, in the line's own colour
           (`currentColor`: `--soft-foreground`, one step up when selected) — a fact, not a
           status, so no tone. NOT part of `parts`: it must not count as content for the
           needs-you fallback above, and it takes no separator. */}
@@ -843,7 +833,7 @@ export function TaskQuickListContainer({ showViewControls = true, projectId: exp
   const archive = useSidebarArchive(projectAddress({ projectId: scope, boot }), onNavigate)
   const health = useHealth()
   const webhooks = useWebhooksAvailability() !== 'absent'
-  const [origin, setOrigin, automations] = useSidebarOrigin()
+  const [origin, setOrigin, taskFilters] = useSidebarOrigin()
   // Project-prefix-agnostic matches (step 3.2): `/p/<id>/tasks/:id` must light its row too.
   const match = useProjectMatch('/tasks/:id/*')
   const exact = useProjectMatch('/tasks/:id')
@@ -862,22 +852,19 @@ export function TaskQuickListContainer({ showViewControls = true, projectId: exp
     ),
   )
 
-  const automationName = useSidebarAutomationName({ runs: runs.data, projectId: explicitProjectId, boot, enabled })
-
   // Nothing at all until the list has answered: a skeleton here would be inventing rows, and an
   // empty state would claim "No tasks yet" before we know whether there are any.
   if (!runs.data) return null
 
   return (
     <ReferenceStatusProvider projectId={projectId} repoBase={repoBase} requests={referenceRequests}>
-      <AutomationNameContext.Provider value={automationName}>
       <TaskQuickList
         showViewControls={showViewControls}
         sidebarLimits={sidebarLimits}
         projectId={projectId === 'default' ? health.data?.bootProject ?? null : projectId ?? null}
         runs={runs.data}
         origin={origin}
-        automations={automations}
+        taskFilters={taskFilters}
         webhooks={webhooks}
         onOriginChange={setOrigin}
         // Both matches: `/tasks/:id` and its `/changes` and `/files` children all keep the row lit.
@@ -889,10 +876,9 @@ export function TaskQuickListContainer({ showViewControls = true, projectId: exp
         }
         onArchiveRun={archive.archiveOne}
         // The sweep takes only the finished tasks of the origin the list shows.
-        onSweep={(scope) => archive.sweep(scope, originAutomationFlag(origin))}
+        onSweep={(scope) => archive.sweep(scope, originFilterParam(origin))}
         sweeping={archive.sweeping}
       />
-      </AutomationNameContext.Provider>
     </ReferenceStatusProvider>
   )
 }

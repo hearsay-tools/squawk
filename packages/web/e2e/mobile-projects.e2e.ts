@@ -53,7 +53,7 @@ beforeAll(async () => {
   seedDir = mkdtempSync(join(tmpdir(), 'cezar-e2e-mobile-'))
   const otherRoot = join(seedDir, 'other')
   execFileSync('git', ['init', '-q', '-b', 'main', otherRoot], { stdio: 'ignore' })
-  mkdirSync(join(otherRoot, '.ai/cezar'), { recursive: true })
+  mkdirSync(join(otherRoot, '.ai/squawk'), { recursive: true })
   seedRuns(otherRoot, [
       record('mobile-review', RUN_STATUS.review, { finishedAt: ago(30 * 60_000) }),
       record('mobile-failed', RUN_STATUS.failed, { finishedAt: ago(20 * 60_000), error: 'boom' }),
