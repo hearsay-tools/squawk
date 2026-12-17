@@ -70,6 +70,7 @@ export function guardianCssProblems(root = repoRoot): string[] {
       ...guardianFindings(file, source).map((finding) => `${file}:${finding.line}:${(finding.column ?? 0) + 1} cez/design-guardian: ${finding.message}`),
       ...statusStyleProblems(file, source).map((problem) => `${problem} status-style: StatusDot and Pill own their look → hearsay-tools/cezarion#2422`),
       ...pageShellStyleProblems(file, source),
+      ...pluginFeatureStyleProblems(file, source),
       ...rootStyleProblems(file, source),
     ];
   });
@@ -80,4 +81,32 @@ function rootStyleProblems(file: string, source: string): string[] {
   if (!isScreenSource(file)) return [];
   const css = stripComments(source, false).replace(/"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'/g, '');
   return /:root(?![\w-])[^{};]*\{/i.test(css) ? [`${file}: :root overrides are forbidden in screen styles`] : [];
+}
+
+const BLOCKED_COCKPIT_CSS_SELECTORS: ReadonlyArray<{ label: string; pattern: RegExp }> = [
+  { label: '.automation-editor', pattern: /\.automation-editor(?![\w-])/ },
+  { label: '[data-route="automations"]', pattern: /\[data-route\s*=\s*(?:["']automations["']|automations)\]/ },
+  { label: '[data-slot="automation-inline-log"]', pattern: /\[data-slot\s*=\s*(?:["']automation-inline-log["']|automation-inline-log)\]/ },
+  { label: '[data-slot="task-automation-badge"]', pattern: /\[data-slot\s*=\s*(?:["']task-automation-badge["']|task-automation-badge)\]/ },
+  { label: '[data-slot="task-row-automation"]', pattern: /\[data-slot\s*=\s*(?:["']task-row-automation["']|task-row-automation)\]/ },
+  { label: '[data-slot="run-tabs-reports"]', pattern: /\[data-slot\s*=\s*(?:["']run-tabs-reports["']|run-tabs-reports)\]/ },
+];
+
+const COCKPIT_PRODUCTION_CSS = /^packages\/web\/src\/(?!test\/)(?!.*\.(?:test|spec|testkit)\.css$).+\.css$/;
+
+/** Cockpit stylesheets must not reference plugin-owned Reports or Automations selectors (ADR 0084). */
+export function pluginFeatureStyleProblems(file: string, source: string): string[] {
+  if (!COCKPIT_PRODUCTION_CSS.test(file)) return [];
+  const lines = stripComments(source, false).split('\n');
+  const offenders: string[] = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]!;
+    for (const { label, pattern } of BLOCKED_COCKPIT_CSS_SELECTORS) {
+      const match = pattern.exec(line);
+      if (match) {
+        offenders.push(`${file}:${i + 1}:${match.index + 1} plugin-feature-css: cockpit stylesheet must not reference plugin selector \`${label}\` (ADR 0084, hearsay-tools/squawk#5463)`);
+      }
+    }
+  }
+  return offenders;
 }

@@ -73,6 +73,7 @@
     "cez/capability-read-outside-owner": "error",
     "cez/live-transport-outside-owner": "error",
     "cez/no-json-stringify-shell": "error",
+    "cez/no-plugin-feature-in-cockpit": "error",
     "cez/package-boundary-import": "error",
     "cez/subagent-children-outside-dock": "error",
     "cez/test-enum-literal": "error",

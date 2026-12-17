@@ -65,10 +65,11 @@ const ROSTER = declaredRunnerIds().map(id => `'${id}'`).join(', ');
 const VIOLATIONS: Record<string, [string, string]> = {
   'probe-release-port': ['packages/cezar/src/port-violation.test.ts', 'function port() { const s = createServer(); s.listen(0); const { port } = s.address(); s.close(); return port; }'],
   'attention-bucket-compare-outside-owner': ['packages/web/src/attention-violation.tsx', "const x = attention.bucket === 'waiting';\n"],
-  'automations-capability-read-outside-owner': ['packages/web/src/capabilities-violation.tsx', 'const x = health.capabilities.automations;\n'],
-  'capability-read-outside-owner': ['packages/web/src/reports-capability-violation.tsx', 'const x = health.capabilities.reports;\n'],
+  'automations-capability-read-outside-owner': ['packages/web/src/capabilities-violation.tsx', '// oxlint-disable-next-line cez/no-plugin-feature-in-cockpit\nconst x = health.capabilities.automations;\n'],
+  'capability-read-outside-owner': ['packages/web/src/reports-capability-violation.tsx', 'const x = health.capabilities.webhooks;\n'],
   'live-transport-outside-owner': ['packages/web/src/live-transport-violation.ts', "const ws = new WebSocket('ws://localhost');\n"],
   'no-json-stringify-shell': ['packages/cezar/src/shell-stringify-violation.ts', "execSync(`echo ${JSON.stringify(value)}`);\n"],
+  'no-plugin-feature-in-cockpit': ['packages/web/src/plugin-feature-violation.ts', "import type { ReportsAppType } from '@open-mercato/cezar-api-client';\n"],
   'package-boundary-import': ['packages/cezar/src/cross-pkg-violation.ts', "import { x } from '../../contract/src/waits.ts';\n"],
   'subagent-children-outside-dock': ['packages/web/src/children-violation.tsx', 'const x = subagentChildren(turns, id);\n'],
   'test-enum-literal': ['packages/web/src/enum-violation.test.tsx', "const x = { status: 'done' };\n"],
@@ -204,8 +205,9 @@ const APPROVED: Record<string, string> = {
   // undocumented-env-name: a documented name, a mock control, and a test.
   'packages/cezar/src/j.ts': "process.env.CEZ_DRY_RUN = '1'; env.CEZ_MOCK_ANYTHING = '1';\n",
   'packages/cezar/src/k.test.ts': 'const c = process.env.CEZ_NOT_DOCUMENTED_ANYWHERE;\n',
-  // capability-read-outside-owner, live-transport-outside-owner, no-json-stringify-shell, package-boundary-import
-  'packages/web/src/lib/capabilities.ts': 'const r = health.capabilities.reports; const w = health.capabilities.webhooks;\n',
+  // capability-read-outside-owner, live-transport-outside-owner, no-json-stringify-shell, no-plugin-feature-in-cockpit, package-boundary-import
+  'packages/web/src/lib/capabilities.ts': 'const a = health.capabilities.activity; const w = health.capabilities.webhooks;\n',
+  'packages/web/src/lib/prompt-templates.ts': "const drop = 'create-automation'; const path = '/tasks/1/report/r1'; const hook = 'webhook.report'; const ui = 'data-reports-dirty';\n",
   'packages/web/src/api/topic-socket.ts': 'const Ctor = globalThis.WebSocket;\n',
   'packages/web/src/api/global-events.tsx': 'const Ctor = globalThis.EventSource;\n',
   'packages/cezar/src/shell-stringify-approved.ts': "execSync(`echo ${shellQuote(value)}`);\n",

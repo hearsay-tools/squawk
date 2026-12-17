@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DESIGN_RULES, designGuardian, guardianFindings as originalGuardianFindings, stripComments } from './design-guardian.ts';
-import { guardianCssFiles, guardianCssProblems, statusStyleProblems } from './design-guardian-css.ts';
+import { guardianCssFiles, guardianCssProblems, pluginFeatureStyleProblems, statusStyleProblems } from './design-guardian-css.ts';
 
 import { checkRule } from './ast-rule.testkit.ts';
 
@@ -132,5 +132,28 @@ describe('design guardian CSS runner', () => {
 
   it('allows positioning and ignores commented status overrides', () => {
     expect(statusStyleProblems('packages/web/src/status.css', '/* [data-slot="status-dot"] { display: none; } */\n[data-slot="status-dot"] { margin: 1px; }')).toEqual([]);
+  });
+
+  it.each([
+    '.automation-editor { display: grid; }',
+    '[data-route="automations"] { padding: 0; }',
+    "[data-route='automations'] { padding: 0; }",
+    '[data-slot="automation-inline-log"] { margin: 0; }',
+    '[data-slot="task-automation-badge"] { gap: 4px; }',
+    '[data-slot="task-row-automation"] { opacity: 1; }',
+    '[data-slot="run-tabs-reports"] { display: flex; }',
+    "@layer components { [data-slot='run-tabs-reports'] { display: flex; } }",
+  ])('refuses plugin-owned Reports or Automations selector in cockpit CSS: %s', (css) => {
+    expect(pluginFeatureStyleProblems('packages/web/src/routes/demo.css', css)).toHaveLength(1);
+  });
+
+  it('allows commented, generic, test, and plugin screen-src selectors in CSS', () => {
+    expect(pluginFeatureStyleProblems(
+      'packages/web/src/routes/demo.css',
+      '/* [data-route="automations"] .automation-editor */\n[data-tab-group] { display: inline-flex; }\n[data-reports-dirty] { outline: none; }',
+    )).toEqual([]);
+    expect(pluginFeatureStyleProblems('packages/web/src/routes/demo.test.css', '[data-route="automations"] {}')).toEqual([]);
+    expect(pluginFeatureStyleProblems('packages/web/src/test/fixture.css', '.automation-editor {}')).toEqual([]);
+    expect(pluginFeatureStyleProblems('packages/cezar/src/features/automations/screen-src/automations.css', '.automation-editor {}')).toEqual([]);
   });
 });
