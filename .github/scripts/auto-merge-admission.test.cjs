@@ -357,3 +357,18 @@ test('a planned path takes the spelling of the directory entry it opens, for cas
   assert.equal(entrySpelling('/repo', 'AGENTS.md', readdir), 'AGENTS.md');
   assert.equal(entrySpelling('/repo', 'new.md', readdir), 'new.md');
 });
+
+test('resolveSdlcTools resolves relative explicit and environment paths to absolute paths and rejects empty values', async t => {
+  const { resolveSdlcTools } = await import(require('node:url').pathToFileURL(script).href);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sdlc-tools-rel-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const entry = path.join(tmp, 'src', 'sdlc_tools', '__main__.py');
+  fs.mkdirSync(path.dirname(entry), { recursive: true });
+  fs.writeFileSync(entry, '');
+  const rel = path.relative(process.cwd(), tmp);
+  assert.equal(path.isAbsolute(rel), false);
+  assert.equal(resolveSdlcTools(rel, {}), path.resolve(tmp));
+  assert.equal(resolveSdlcTools(undefined, { SDLC_TOOLS_DIR: rel }), path.resolve(tmp));
+  assert.throws(() => resolveSdlcTools('', {}), /invalid --sdlc-tools directory/);
+  assert.throws(() => resolveSdlcTools(undefined, { SDLC_TOOLS_DIR: '' }), /invalid SDLC_TOOLS_DIR directory/);
+});

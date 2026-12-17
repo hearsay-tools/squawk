@@ -20,7 +20,7 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir, userInfo } from 'node:os'
-import { dirname, isAbsolute, join, matchesGlob, parse, relative, sep } from 'node:path'
+import { dirname, isAbsolute, join, matchesGlob, parse, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { PIN_DIRS, checkBaselineGrowth, compareBaseline } from '../../../.github/scripts/baseline-growth.cjs'
@@ -462,12 +462,14 @@ function discoverHomeSdlcTools(home) {
 
 export function resolveSdlcTools(explicitDir, env = process.env) {
   if (explicitDir !== undefined) {
-    if (!isValidSdlcToolsDir(explicitDir)) throw new Error(`invalid --sdlc-tools directory: ${explicitDir}`)
-    return explicitDir
+    const resolved = explicitDir ? resolve(explicitDir) : ''
+    if (!isValidSdlcToolsDir(resolved)) throw new Error(`invalid --sdlc-tools directory: ${explicitDir}`)
+    return resolved
   }
   if (env.SDLC_TOOLS_DIR !== undefined) {
-    if (!isValidSdlcToolsDir(env.SDLC_TOOLS_DIR)) throw new Error(`invalid SDLC_TOOLS_DIR directory: ${env.SDLC_TOOLS_DIR}`)
-    return env.SDLC_TOOLS_DIR
+    const resolved = env.SDLC_TOOLS_DIR ? resolve(env.SDLC_TOOLS_DIR) : ''
+    if (!isValidSdlcToolsDir(resolved)) throw new Error(`invalid SDLC_TOOLS_DIR directory: ${env.SDLC_TOOLS_DIR}`)
+    return resolved
   }
   const homes = new Set([homedir()])
   try { homes.add(userInfo().homedir) } catch { /* ignore unavailable passwd entry */ }

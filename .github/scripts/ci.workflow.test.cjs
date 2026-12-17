@@ -893,6 +893,7 @@ test('the auto-merge qualification gate runs next to the test line budget from t
     ['pr-label-gates', sdlcCheckout],
     ['queue-admission', ci.jobs['queue-admission'].steps.find(s => s.name === 'Check out pinned SDLC evaluator')],
     ['unit-tests', ci.jobs['unit-tests'].steps.find(s => s.name === 'Check out pinned SDLC evaluator')],
+    ['squeal-node-test', ci.jobs['squeal-node-test'].steps.find(s => s.name === 'Check out pinned SDLC evaluator')],
   ]) {
     assert.ok(step, `${label} checks out pinned SDLC evaluator`);
     assert.match(step.uses ?? '', /^actions\/checkout@[a-f0-9]{40}$/, label);
@@ -901,6 +902,11 @@ test('the auto-merge qualification gate runs next to the test line budget from t
     assert.equal(step.with['sparse-checkout'], 'plugins/apptension-sdlc/tools/sdlc-tools', label);
     assert.equal(step.with['persist-credentials'], false, label);
     assert.equal(step.with['fetch-depth'], 1, label);
+  }
+  for (const label of ['unit-tests', 'squeal-node-test']) {
+    const stage = ci.jobs[label].steps.find(s => s.name === 'Stage pinned SDLC evaluator');
+    assert.ok(stage, `${label} stages pinned SDLC evaluator`);
+    assert.match(stage.run ?? '', /SDLC_TOOLS_DIR=.*sdlc-tools/);
   }
   const evalIf = (expr, event, valid, checkout, history, sdlcTools = 'success', cancelled = false) => runInNewContext(expr, {
     cancelled: () => cancelled,

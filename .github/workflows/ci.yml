@@ -1431,6 +1431,21 @@ jobs:
       - name: Set up Squeal
         uses: hearsay-tools/squeal/ci@f2ff4f02be07296bee63442a1b2bbfa643ace5a0 # v0.1.793
 
+      - name: Check out pinned SDLC evaluator
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: apptension/apptension-sdlc
+          ref: 919409127ee0ea000c799f9903d6de02428f0aa2
+          path: .sdlc-tools-checkout
+          sparse-checkout: plugins/apptension-sdlc/tools/sdlc-tools
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Stage pinned SDLC evaluator
+        run: |
+          mv "$GITHUB_WORKSPACE/.sdlc-tools-checkout" "$RUNNER_TEMP/sdlc-tools-checkout"
+          echo "SDLC_TOOLS_DIR=$RUNNER_TEMP/sdlc-tools-checkout/plugins/apptension-sdlc/tools/sdlc-tools" >> "$GITHUB_ENV"
+
       # The commands of test:unit:package and test:unit:scripts, whose flags squeal.config.json's
       # nodeTest entries repeat, with Squeal's reporter beside the default one. The output and
       # exit code are the suite's own.

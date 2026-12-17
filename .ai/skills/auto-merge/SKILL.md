@@ -22,7 +22,7 @@ node .ai/skills/auto-merge/check.mjs --title "<PR title>" --body-file <pr-body.m
 Without `--head` the script reads the `HEAD` of your checkout. That is right
 only before the PR opens. For an open PR, run the decision on its head and live
 title and body:
-`git fetch origin main pull/<n>/head`, save the PR body (`gh pr view <n> --json body -q .body > "$TMPDIR/pr-body.md"`), then
+`git fetch origin main pull/<n>/head`, save the PR body (`gh pr view <n> --repo hearsay-tools/squawk --json body -q .body > "$TMPDIR/pr-body.md"`), then
 `node .ai/skills/auto-merge/check.mjs --title "<PR title>" --body-file "$TMPDIR/pr-body.md" --head <headRefOid>`
 ([`references/follow.md`](references/follow.md)).
 
