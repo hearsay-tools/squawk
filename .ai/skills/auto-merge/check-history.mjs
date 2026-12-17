@@ -6,7 +6,9 @@
 // Run `git fetch origin main` first: each PR is checked as its squash commit
 // against that commit's parent, so the commits must be local.
 import { execFile, execFileSync } from 'node:child_process'
-import { writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs, promisify } from 'node:util'
 
@@ -15,17 +17,22 @@ const checkScript = fileURLToPath(new URL('./check.mjs', import.meta.url))
 const { values } = parseArgs({ options: { limit: { type: 'string', default: '1000' }, json: { type: 'string' } } })
 
 const prs = JSON.parse(execFileSync('gh', [
-  'pr', 'list', '--state', 'merged', '--base', 'main', '--limit', values.limit, '--json', 'number,title,mergeCommit',
+  'pr', 'list', '--state', 'merged', '--base', 'main', '--limit', values.limit, '--json', 'number,title,body,mergeCommit',
 ], { encoding: 'utf8', maxBuffer: 64 << 20 })).filter((pr) => pr.mergeCommit)
 
-async function checkOne({ number, title, mergeCommit }) {
+async function checkOne({ number, title, body, mergeCommit }) {
   const sha = mergeCommit.oid
+  const tmpDir = mkdtempSync(join(tmpdir(), 'auto-merge-history-'))
+  const bodyFile = join(tmpDir, 'body.md')
+  writeFileSync(bodyFile, body ?? '', 'utf8')
   let stdout
   let code = 0
   try {
-    ;({ stdout } = await run(process.execPath, [checkScript, '--title', title, '--base', `${sha}^1`, '--head', sha], { maxBuffer: 64 << 20 }))
+    ;({ stdout } = await run(process.execPath, [checkScript, `--title=${title}`, `--body-file=${bodyFile}`, '--base', `${sha}^1`, '--head', sha], { maxBuffer: 64 << 20 }))
   } catch (error) {
     ;({ stdout, code } = error)
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true })
   }
   const lines = String(stdout).trim().split('\n')
   return { number, title, code, size: lines[1], reasons: lines.slice(2).map((l) => l.replace(/^- /, '')) }

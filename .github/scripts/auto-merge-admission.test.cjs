@@ -8,8 +8,11 @@ const { execFileSync, spawnSync } = require('node:child_process');
 
 const script = path.resolve(__dirname, '../../.ai/skills/auto-merge/check.mjs');
 
+const COMPOSES_BODY = '## Merge danger & rollback\n\n- **Tier:** Composes — test fixture.\n';
+const EXTENDS_BODY = '## Merge danger & rollback\n\n- **Tier:** Extends — test fixture.\n';
+
 // Commits `before`, then `after`, to `relative` in a fresh repository and runs check.mjs on the change.
-function checkChange(t, relative, before, after) {
+function checkChange(t, relative, before, after, { title = 'fix: adjust a gate', body = COMPOSES_BODY, env, extraArgs = [], setup } = {}) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'queue-admission-policy-'));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
@@ -24,8 +27,16 @@ function checkChange(t, relative, before, after) {
   git('init', '-q');
   commit(before, 'base');
   const base = git('rev-parse', 'HEAD');
-  commit(after, 'change');
-  return spawnSync(process.execPath, [script, '--title', 'fix: adjust a gate', '--base', base], { cwd, encoding: 'utf8' });
+  if (setup) {
+    setup({ cwd, git });
+    git('add', '-A');
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'change', '--allow-empty');
+  } else {
+    commit(after, 'change');
+  }
+  const args = [script, `--title=${title}`, '--base', base, ...extraArgs];
+  if (body !== null) args.push(`--body=${body}`);
+  return spawnSync(process.execPath, args, { cwd, encoding: 'utf8', env: env ? { ...process.env, ...env } : process.env });
 }
 
 for (const name of [
@@ -37,34 +48,34 @@ for (const name of [
   const relative = `.github/scripts/${name}.cjs`;
   const result = checkChange(t, relative, 'module.exports = false;\n', 'module.exports = true;\n');
   assert.equal(result.status, 1, result.stdout + result.stderr);
-  assert.ok(result.stdout.includes(`gate or test harness: ${relative}`), result.stdout);
+  assert.ok(result.stdout.includes(`protected: changed overlay protected path(s): ${relative}`), result.stdout);
 });
 
 for (const [relative, why] of [
-  ['.github/scripts/merge-vitest-coverage.mjs', 'gate or test harness'],
-  ['.github/scripts/vitest-coverage-tests.mjs', 'gate or test harness'],
-  ['.github/scripts/vitest-file-duration.mjs', 'gate or test harness'],
-  ['.github/scripts/auto-merge-gates.test.cjs', 'gate or test harness'],
-  ['.github/scripts/auto-merge-admission.test.cjs', 'gate or test harness'],
-  ['.github/actions/node-dist/action.yml', 'gate or test harness'],
-  ['scripts/prepr.mjs', 'gate or test harness'],
-  ['scripts/check-typecheck-coverage.mjs', 'gate or test harness'],
-  ['scripts/test-home-env.mjs', 'gate or test harness'],
-  ['scripts/test-package.mjs', 'gate or test harness'],
+  ['.github/scripts/merge-vitest-coverage.mjs', 'protected: changed overlay protected path(s)'],
+  ['.github/scripts/vitest-coverage-tests.mjs', 'protected: changed overlay protected path(s)'],
+  ['.github/scripts/vitest-file-duration.mjs', 'protected: changed overlay protected path(s)'],
+  ['.github/scripts/auto-merge-gates.test.cjs', 'protected: changed overlay protected path(s)'],
+  ['.github/scripts/auto-merge-admission.test.cjs', 'protected: changed overlay protected path(s)'],
+  ['.github/actions/node-dist/action.yml', 'protected: changed overlay protected path(s)'],
+  ['scripts/prepr.mjs', 'protected: changed overlay protected path(s)'],
+  ['scripts/check-typecheck-coverage.mjs', 'protected: changed overlay protected path(s)'],
+  ['scripts/test-home-env.mjs', 'protected: changed overlay protected path(s)'],
+  ['scripts/test-package.mjs', 'protected: changed overlay protected path(s)'],
   ['packages/cezar/src/lint/run.ts', 'lint gate'],
   ['packages/cezar/src/lint/home-readers.baseline.json', 'lint gate'],
   ['packages/cezar/src/file-length.baseline/packages/a/long.ts.json', 'lint gate'],
   ['packages/web/src/test/unit-wait-discipline.baseline.json', 'lint gate'],
   ['packages/web/e2e/fetch-setup.mjs', 'gate or test harness'],
   ['packages/web/e2e/wait-support.ts', 'gate or test harness'],
-  ['packages/cezar/src/test-outbound-guard.testkit.ts', 'gate or test harness'],
+  ['packages/cezar/src/test-outbound-guard.testkit.ts', 'protected: changed overlay protected path(s)'],
   ['packages/web/src/test/wait-baseline.ts', 'guard test change'],
-  ['scripts/test-browser-home-env.mjs', 'gate or test harness'],
-  ['packages/web/product-identity.ts', 'build or release source'],
+  ['scripts/test-browser-home-env.mjs', 'protected: changed overlay protected path(s)'],
+  ['packages/web/product-identity.ts', 'auto_merge.never: changed overlay never path(s)'],
   ['.oxlintrc.json', 'lint gate'],
   ['packages/cezar/src/lint/plugin.test.ts', 'guard test change'],
-  ['VISION.md', 'agent instructions or contracts'],
-  ['CONVENTIONS.md', 'agent instructions or contracts'],
+  ['VISION.md', 'auto_merge.never: changed overlay never path(s)'],
+  ['CONVENTIONS.md', 'auto_merge.never: changed overlay never path(s)'],
 ]) test(`changing ${relative} requires owner review`, t => {
   const [before, after] = relative.endsWith('.json') ? ['{ "first": 1 }\n', '{ "first": 2 }\n'] : ['first: 1\nsecond: 2\n', 'first: 1\nsecond: 3\n'];
   const result = checkChange(t, relative, before, after);
@@ -125,7 +136,7 @@ for (const [label, before, after] of [
   assert.ok(result.stdout.includes(`lint gate: ${relative}`), result.stdout);
 });
 
-test('path rules name each guarded file, file mode change and new baseline', async () => {
+test('conditional path rules name each conditional guarded file and new baseline', async () => {
   const { pathReasons } = await import(require('node:url').pathToFileURL(script).href);
   const file = (relative, change = {}) => ({ path: relative, status: 'M', oldMode: '100644', newMode: '100644', adds: ['new'], dels: ['old'], ...change });
   assert.deepEqual(pathReasons({ files: [
@@ -133,16 +144,80 @@ test('path rules name each guarded file, file mode change and new baseline', asy
     file('packages/cezar/src/lint/run.test.ts', { dels: [] }),
     file('packages/cezar/src/lint/new-rule.baseline.json', { status: 'A', dels: [] }),
     file('packages/cezar/src/file-length.baseline/packages/a/long.ts.json', { adds: [], lowers: true }),
-    file('docs/run.sh', { newMode: '100755' }),
-    file('docs/link', { newMode: '120000' }),
     file('README.md'),
   ] }), [
     'lint gate: .oxlintrc.json',
     'new ratchet baseline: packages/cezar/src/lint/new-rule.baseline.json',
     'lint gate: packages/cezar/src/lint/new-rule.baseline.json',
-    'changes the file mode: docs/run.sh',
-    'symlink or submodule: docs/link',
   ]);
+});
+
+test('SDLC delegation admits Composes and Extends PRs and refuses missing/higher tiers, breaking titles, binaries, test deletions/skips and mode changes', t => {
+  const composes = checkChange(t, 'packages/cezar/src/sample.ts', 'export const a = 1;\n', 'export const a = 2;\n', { body: COMPOSES_BODY });
+  assert.equal(composes.status, 0, composes.stdout + composes.stderr);
+  const ext = checkChange(t, 'packages/cezar/src/sample.ts', 'export const a = 1;\n', 'export const a = 2;\n', { body: EXTENDS_BODY });
+  assert.equal(ext.status, 0, ext.stdout + ext.stderr);
+
+  for (const [label, opts, pattern] of [
+    ['missing risk section', { body: null }, /Merge danger & rollback.*add "## Merge danger & rollback"/],
+    ['One-way door tier', { body: '## Merge danger & rollback\n\n- **Tier:** One-way door\n' }, /One-way door.*remove the auto-merge label/],
+    ['unrecognized tier', { body: '## Merge danger & rollback\n\n- **Tier:** Low\n' }, /unrecognized reversibility tier/],
+    ['breaking title (!)', { title: 'fix!: breaking change' }, /breaking change \(`!` in the title\)/],
+  ]) {
+    const res = checkChange(t, 'packages/cezar/src/sample.ts', 'export const a = 1;\n', 'export const a = 2;\n', opts);
+    assert.equal(res.status, 1, `${label}: ${res.stdout}${res.stderr}`);
+    assert.match(res.stdout, pattern, label);
+  }
+
+  const bin = checkChange(t, 'packages/cezar/src/blob.bin', null, Buffer.from([0, 1, 2, 3, 255]));
+  assert.equal(bin.status, 1, bin.stdout + bin.stderr);
+  assert.match(bin.stdout, /binary file/i);
+
+  const deletedE2e = checkChange(t, 'packages/web/e2e/sample.e2e.ts', 'test("ok", () => {});\n', null);
+  assert.equal(deletedE2e.status, 1, deletedE2e.stdout + deletedE2e.stderr);
+  assert.match(deletedE2e.stdout, /deleted test file.*sample\.e2e\.ts/);
+
+  const skippedTestkit = checkChange(t, 'packages/cezar/src/sample.testkit.ts', 'export const a = 1;\n', 'export const a = 1;\ntest.skip("x", () => {});\n');
+  assert.equal(skippedTestkit.status, 1, skippedTestkit.stdout + skippedTestkit.stderr);
+  assert.match(skippedTestkit.stdout, /skip\/only marker.*sample\.testkit\.ts/);
+
+  const modeChange = checkChange(t, 'docs/run.sh', '#!/bin/sh\necho hi\n', null, {
+    setup: ({ cwd }) => fs.chmodSync(path.join(cwd, 'docs/run.sh'), 0o755),
+  });
+  assert.equal(modeChange.status, 1, modeChange.stdout + modeChange.stderr);
+  assert.match(modeChange.stdout, /file-mode change.*docs\/run\.sh/);
+
+  const symlink = checkChange(t, 'docs/target.txt', 'hello\n', null, {
+    setup: ({ cwd }) => fs.symlinkSync('target.txt', path.join(cwd, 'docs/link')),
+  });
+  assert.equal(symlink.status, 1, symlink.stdout + symlink.stderr);
+  assert.match(symlink.stdout, /symlink change.*docs\/link/);
+});
+
+test('missing tools or invalid SDLC verdicts fail closed', async t => {
+  const { validateSdlcVerdict } = await import(require('node:url').pathToFileURL(script).href);
+  const missingTools = checkChange(t, 'packages/cezar/src/sample.ts', 'export const a = 1;\n', 'export const a = 2;\n', {
+    extraArgs: ['--sdlc-tools', '/nonexistent/sdlc-tools'],
+  });
+  assert.equal(missingTools.status, 2, missingTools.stdout + missingTools.stderr);
+  assert.match(missingTools.stdout, /DOES NOT QUALIFY/);
+  assert.match(missingTools.stdout, /invalid --sdlc-tools directory/);
+
+  const missingPython = checkChange(t, 'packages/cezar/src/sample.ts', 'export const a = 1;\n', 'export const a = 2;\n', {
+    env: { SDLC_PYTHON: '/nonexistent/python3' },
+  });
+  assert.equal(missingPython.status, 2, missingPython.stdout + missingPython.stderr);
+  assert.match(missingPython.stdout, /sdlc-tools failed to run/);
+
+  const validPolicy = {
+    declared: true, ceiling: 'extends', maxFiles: 10, maxLines: 400,
+    blockedTypes: ['feat'], blockBreaking: true, blockBinary: true, testFiles: ['**/*.e2e.*', '**/*.testkit.*'],
+  };
+  const sha = 'a'.repeat(40);
+  assert.throws(() => validateSdlcVerdict({ status: 0, stdout: 'not-json' }, sha), /invalid JSON/);
+  assert.throws(() => validateSdlcVerdict({ status: 0, stdout: JSON.stringify({ verdict: 'qualifies', reasons: [], head: 'b'.repeat(40), size: { files: 1, lines: 1 }, policy: validPolicy }) }, sha), /expected/);
+  assert.throws(() => validateSdlcVerdict({ status: 0, stdout: JSON.stringify({ verdict: 'refused', reasons: ['x'], head: sha, size: { files: 1, lines: 1 }, policy: validPolicy }) }, sha), /disagreed with exit status/);
+  assert.throws(() => validateSdlcVerdict({ status: 0, stdout: JSON.stringify({ verdict: 'qualifies', reasons: [], head: sha, size: { files: 1, lines: 1 }, policy: { ...validPolicy, blockBinary: false } }) }, sha), /did not enforce/);
 });
 
 for (const [label, before, after] of [
@@ -281,4 +356,19 @@ test('a planned path takes the spelling of the directory entry it opens, for cas
   assert.equal(entrySpelling('/repo', 'agents.md', readdir), 'AGENTS.md');
   assert.equal(entrySpelling('/repo', 'AGENTS.md', readdir), 'AGENTS.md');
   assert.equal(entrySpelling('/repo', 'new.md', readdir), 'new.md');
+});
+
+test('resolveSdlcTools resolves relative explicit and environment paths to absolute paths and rejects empty values', async t => {
+  const { resolveSdlcTools } = await import(require('node:url').pathToFileURL(script).href);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sdlc-tools-rel-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const entry = path.join(tmp, 'src', 'sdlc_tools', '__main__.py');
+  fs.mkdirSync(path.dirname(entry), { recursive: true });
+  fs.writeFileSync(entry, '');
+  const rel = path.relative(process.cwd(), tmp);
+  assert.equal(path.isAbsolute(rel), false);
+  assert.equal(resolveSdlcTools(rel, {}), path.resolve(tmp));
+  assert.equal(resolveSdlcTools(undefined, { SDLC_TOOLS_DIR: rel }), path.resolve(tmp));
+  assert.throws(() => resolveSdlcTools('', {}), /invalid --sdlc-tools directory/);
+  assert.throws(() => resolveSdlcTools(undefined, { SDLC_TOOLS_DIR: '' }), /invalid SDLC_TOOLS_DIR directory/);
 });
