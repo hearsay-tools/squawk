@@ -50,4 +50,4 @@ Coverage: `packages/cezar/src/server/run-checkout.test.ts` (created by the spec'
 boots no app), [worktrees-api.test.ts](../../packages/cezar/src/server/worktrees-api.test.ts),
 [git-changes.test.ts](../../packages/cezar/src/server/git-changes.test.ts),
 [run-ownership-controls.test.ts](../../packages/cezar/src/server/run-ownership-controls.test.ts),
-[fallback-run-controls.test.ts](../../packages/cezar/src/server/fallback-run-controls.test.ts).
+[fallback-run-controls.test.ts](https://github.com/hearsay-tools/squawk/blob/9d65537774a28e13157e4a5a0fb92a31abd39cde/packages/cezar/src/server/fallback-run-controls.test.ts).

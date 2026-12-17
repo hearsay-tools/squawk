@@ -120,13 +120,13 @@ describe('ProjectContexts.withMaintenanceStore', () => {
     expect(listing(currentDir(root))).toEqual(['cockpit.lock', 'runs.json']);
   });
 
-  it('tells the operator a legacy folder is in use and keeps the run database out of git', async () => {
+  it('imports current JSON history without a legacy warning and keeps the run database out of git', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     writeIndex(currentDir(root), [record('kept')]);
 
     expect(await makeContexts().withMaintenanceStore('p', async store => store.getRun('kept')?.title)).toBe('kept');
 
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`Legacy project directory ${currentDir(root)} is still in use`));
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('Legacy project directory'));
     expect(readFileSync(join(currentDir(root), '.gitignore'), 'utf8').split('\n')).toEqual(expect.arrayContaining([RUNS_DB_FILE, 'runs.json']));
   });
 

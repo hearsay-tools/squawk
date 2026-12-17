@@ -333,7 +333,7 @@ async function createDualSurfaceHarness(): Promise<DualSurfaceHarness> {
   const provisioned = toolController.provision(STUB_HANDLERS, sessionCredEnv);
   const mcpEnv: NodeJS.ProcessEnv = { ...sessionCredEnv, ...provisioned.env };
   const savedEnvSnapshot: Record<string, string | undefined> = {};
-  for (const key of ['HSQ_TOOL_SOCKET', 'HSQ_TOOL_TOKEN', 'HSQ_DELEGATION_URL', 'HSQ_DELEGATION_TOKEN', 'HSQ_DELEGATION_URL', 'HSQ_DELEGATION_TOKEN']) {
+  for (const key of ['HSQ_TOOL_SOCKET', 'HSQ_TOOL_TOKEN', 'HSQ_DELEGATION_URL', 'HSQ_DELEGATION_TOKEN']) {
     savedEnvSnapshot[key] = process.env[key];
   }
   process.env.HSQ_TOOL_SOCKET = provisioned.env.HSQ_TOOL_SOCKET;

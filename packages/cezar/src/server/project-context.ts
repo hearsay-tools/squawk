@@ -295,8 +295,11 @@ export class ProjectContexts {
       if (project.status === 'missing' || this.contexts.has(project.id) || this.building.has(project.id)) continue;
       const dataDir = projectPaths(project.root).write;
       // An unfinished migration journal alone does not skip: the build finishes it first.
-      if (ownedByAnotherCockpit(dataDir) || (projectAdmissionRefusal(dataDir)?.reason ?? 'journal') !== 'journal') continue;
+      if (ownedByAnotherCockpit(dataDir)) continue;
+      const refusal = projectAdmissionRefusal(dataDir);
+      if (refusal?.reason === 'migrating' || refusal?.reason === 'unreadable') continue;
       try {
+        if (refusal && refusal.reason !== 'journal') throw refusal;
         await this.context(project.id);
         warmed.push(project.id);
       } catch (err) {

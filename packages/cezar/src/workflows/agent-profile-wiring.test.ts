@@ -89,7 +89,6 @@ describe('RunManager agent-profile resolution', () => {
     expect(Object.keys(env).sort()).toEqual([
       'HSQ_HANDOFF_FILE',
       'HSQ_TASK_ID',
-      'HSQ_HANDOFF_FILE', 'HSQ_TASK_ID',
       'TEMP',
       'TMP',
       'TMPDIR',

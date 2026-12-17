@@ -152,9 +152,9 @@ describe.each([{ linked: false }, { linked: true }])('a project migration (linke
 
 
 describe('migration entry points', () => {
-  it('registers the migration commands, and refuses to run without the fence held by this process', async () => {
-    for (const name of ['migrate', 'server-migrate'] as const) {
-      expect(registeredCliCommands().filter(command => command.parseMode === 'subcommand').map(command => command.name).includes(name)).toBe(true);
+  it('omits migration commands and refuses to run without the fence held by this process', async () => {
+    for (const name of ['migrate', 'server-migrate', 'migrate-project'] as const) {
+      expect(registeredCliCommands().filter(command => command.parseMode === 'subcommand').map(command => command.name).includes(name)).toBe(false);
     }
     const src = join(import.meta.dirname, '..');
     const sources = readdirSync(src, { recursive: true, encoding: 'utf8' })

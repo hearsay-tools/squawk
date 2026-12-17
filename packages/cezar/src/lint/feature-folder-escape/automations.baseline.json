@@ -115,12 +115,6 @@
       "count": 1
     },
     {
-      "file": "packages/cezar/src/features/automations/project-files.ts",
-      "kind": "import",
-      "target": "packages/cezar/src/merged-streams.ts",
-      "count": 1
-    },
-    {
       "file": "packages/cezar/src/features/automations/prompts.ts",
       "kind": "import",
       "target": "packages/cezar/src/core/runner-registry.ts",

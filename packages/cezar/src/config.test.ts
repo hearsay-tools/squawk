@@ -426,13 +426,13 @@ describe('readRawConfig and updateConfigFile (hearsay-tools/cezarion#279)', () =
     }
   });
 
-  it.each(['cezar', 'squawk'])('names the project config file it read in .ai/%s', async folder => {
+  it.each(['cezar', 'squawk'])('only reports malformed project config in the active directory (.ai/%s)', async folder => {
     const root = mkdtempSync(join(tmpdir(), 'cez-config-issue-'));
     try {
       mkdirSync(join(root, '.ai', folder), { recursive: true });
       writeFileSync(join(root, '.ai', folder, 'config.json'), '{ nope');
       const read = await readRawConfig(projectPaths(root).write);
-      expect(read.ok).toBe(false);
+      expect(read.ok).toBe(folder === 'cezar');
       if (!read.ok) expect(read.issue).toMatch(new RegExp(`^\\.ai/${folder}/config\\.json cannot be read: `));
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
