@@ -112,7 +112,6 @@ describe('a moved project', { timeout: TIMEOUT }, () => {
     writeFileSync(marker.path, `${JSON.stringify({ version: 1, root: '/elsewhere' })}\n`);
     expect(projectMoveMarked(project.root)).toBe(false);
     expect((await planProjectMigration(project.root)).alreadyMoved).toBe(false);
-    expect(projectMoveMarked(project.root)).toBe(false);
   });
 
   it('keys the marker by the project root, so a linked checkout of the same repository has its own', () => {

@@ -90,14 +90,14 @@ export function projectLockDirectories(dataDir: string): readonly string[] {
 }
 
 export function dataReadDirs(dataDir: string): readonly string[] {
-  return [projectDataDirectory(dataDir) ? join(dirname(dataDir), 'squawk') : dataDir];
+  return [dataWriteDir(dataDir)];
 }
 
 export function dataWriteDir(dataDir: string): string {
-  return dataReadDirs(dataDir)[0]!;
+  return projectDataDirectory(dataDir) ? join(dirname(dataDir), 'squawk') : dataDir;
 }
 
-/** Only absence permits fallback. A damaged, unreadable or dangling legacy item still wins. */
+/** Only ENOENT proves absence. A dangling symlink or an unreadable entry still counts. */
 export function pathPresent(path: string): boolean {
   try { lstatSync(path); return true; }
   catch (error) {

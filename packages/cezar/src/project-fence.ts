@@ -55,7 +55,7 @@ export class ProjectMigrationFencedError extends Error {
 
 /**
  * Why no new operation may touch the project of `dataDir`: a live or unreadable fence (this
- * process's own fence included) or an unfinished journal. Dormant cost: two `lstat` calls.
+ * process's own fence included) an unfinished journal or an unsafe or unmigrated layout.
  * A dead owner without a journal admits; the next fence claim reclaims its file.
  */
 export function projectAdmissionRefusal(dataDir: string): ProjectMigrationFencedError | undefined {
@@ -97,7 +97,7 @@ const writeSkipsLogged = new Set<string>();
  * refuses this project, outside the fence holder's own work. Offline, the migration CLI refuses
  * while any cockpit it can see serves the project; this stops the writes of one it cannot see (a
  * cockpit of another home that has the project registered). A skipped write is logged once per
- * fence. Dormant cost: two `lstat` calls.
+ * fence.
  */
 export function projectWriteRefused(dataDir: string): boolean {
   const lock = migrationFencePaths(dataDir)?.lock;

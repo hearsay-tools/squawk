@@ -1,3 +1,4 @@
+import { markFreshProject } from '../project-migration/fresh.ts';
 import '../features/automations/boot.testkit.ts';
 import '../features/preview/boot.testkit.ts';
 import '../features/conversations/boot.testkit.ts';
@@ -73,7 +74,7 @@ const none = { liveTasks: () => [] };
 function project() {
   const root = mkdtempSync(join(realpathSync(tmpdir()), 'cez-fence-'));
   roots.push(root);
-  return { root, dataDir: join(root, '.ai/squawk'), legacy: join(root, '.ai/squawk'), ai: join(root, '.ai') };
+  return { root, dataDir: join(root, '.ai/squawk'), legacy: join(root, '.ai/cezar'), ai: join(root, '.ai') };
 }
 
 function owner(): CockpitOwnership {
@@ -100,6 +101,8 @@ afterEach(() => {
 describe('one migration owner', () => {
   it('excludes competing CLIs, cockpit boot and lazy contexts under both names, through the move, until release', async () => {
     const { root, dataDir, legacy } = project();
+    mkdirSync(join(root, '.git'));
+    markFreshProject(root);
     const migrator = owner();
     // No cockpit owns the project: the CLI takes the ownership lock itself.
     const fence = await migrator.fenceProject(dataDir, none);
@@ -529,21 +532,17 @@ describe('the live-task check under the fence', () => {
     expect(projectAdmissionRefusal(dataDir)).toBeUndefined();
   });
 
-  it('refuses a family whose fallback claim is live while a stale legacy claim shadows it', async () => {
-    const { root, dataDir, legacy } = project();
+  it('refuses a family whose claim remains live', async () => {
+    const { root, dataDir } = project();
     const id = randomUUID();
     const record = makeRunRecord({ id, title: 'finalizing elsewhere', status: RUN_STATUS.done });
     seedRuns(dataDir, [record]);
-    seedRuns(legacy, [record]);
-    const child = spawnSync(process.execPath, ['-e', ''], { timeout: 5_000 });
     const claim = (directory: string, owner: { session: string; pid: number; startToken: string | null }) => {
       const db = RunDatabase.open(join(directory, RUNS_DB_FILE));
       try { db.takeClaims(owner, [{ family: id, expect: null }]); } finally { db.close(); }
     };
-    claim(dataDir, { session: randomUUID(), pid: child.pid!, startToken: null });
-    // The binary that migrated the project still finishes that family in `.ai/squawk/`.
     const fallbackOwner = openClaimSession();
-    claim(legacy, fallbackOwner);
+    claim(dataDir, fallbackOwner);
     try {
       const cockpit = owner();
       const ctx = await contextsFor(cockpit, { id: 'p', root }).context('p');

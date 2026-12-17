@@ -81,7 +81,7 @@ describe('ProjectContexts.withMaintenanceStore', () => {
     ['only runs.json', root => writeIndex(currentDir(root), [record('kept')]), true],
     ['a moved project whose run database is still in .ai/cezar', root => { markMoved(root); seedRuns(join(root, '.ai/cezar'), [record('kept')]); }, false],
     ['a moved project whose runs.json is still in .ai/cezar', root => { markMoved(root); writeIndex(join(root, '.ai/cezar'), [record('kept')]); }, false],
-    ['a moved project whose .ai/cezar holds no history', root => { markMoved(root); mkdirSync(join(join(root, '.ai/cezar'), 'worktrees'), { recursive: true }); }, false],
+    ['a moved project whose .ai/cezar holds no history', root => { markMoved(root); mkdirSync(join(root, '.ai/cezar/worktrees'), { recursive: true }); }, false],
   ])('over %s: opens a store only where history exists', async (_layout, layout, opens) => {
     layout(root);
     const write = projectPaths(root).write;

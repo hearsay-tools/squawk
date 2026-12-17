@@ -1,6 +1,5 @@
 import { statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { dataReadDirs } from '../project-paths.ts';
 import type { ColdRunIndex } from './run-index.ts';
 import type { RepoHandle } from './store.ts';
 
@@ -8,17 +7,16 @@ type Options = { handle?: RepoHandle | null | undefined; archivedWindow?: number
 const entries = new Map<string, { fingerprint: string; index: ColdRunIndex }>();
 const MAX_ENTRIES = 64;
 
-/** Include both source roots, file replacement, same-size rewrites and uncheckpointed commits.
+/** Include file replacement, same-size rewrites and uncheckpointed commits.
  * A stat failure disables caching; it must never turn a transient read error into cached history. */
 function fingerprint(dataDir: string): { all: string; content: string } | undefined {
   try {
-    const roots = [resolve(dataDir), ...dataReadDirs(dataDir).map(dir => resolve(dir))];
-    const stats = roots.map(dir => ({ dir, files: ['', 'runs.db', 'runs.db-wal', 'runs.db-shm', 'runs.json'].map(file => {
+    const dir = resolve(dataDir);
+    const files = ['', 'runs.db', 'runs.db-wal', 'runs.db-shm', 'runs.json'].map(file => {
       const stat = statSync(join(dir, file), { bigint: true, throwIfNoEntry: false });
       return stat ? [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs, stat.mode].map(String) : null;
-    }) }));
-    return { all: JSON.stringify(stats), content: JSON.stringify(stats.map(({ dir, files }) =>
-      [dir, files[1], files[2], files[4]])) };
+    });
+    return { all: JSON.stringify(files), content: JSON.stringify([files[1], files[2], files[4]]) };
   } catch { return undefined; }
 }
 

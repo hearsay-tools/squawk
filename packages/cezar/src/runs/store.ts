@@ -212,8 +212,8 @@ export class RunStore {
       listRunIds: () => this.queries.listRunIds(),
     });
     this.taskResults = new TaskResultsTopic(dataDir, {
-      peek: (id) => this.rows.peek(id), hasRun: (id) => this.rows.hasRun(id), isFallbackRun: (id) => this.claims.isFallbackRun(id),
-      hasFallbackRun: (id) => this.claims.hasFallbackRun(id), writeDir: (id) => this.claims.writeDir(id), sourceDataDir: (id) => this.claims.sourceDataDir(id),
+      peek: (id) => this.rows.peek(id), hasRun: (id) => this.rows.hasRun(id),
+      writeDir: (id) => this.claims.writeDir(id), sourceDataDir: (id) => this.claims.sourceDataDir(id),
       redactTaskResult: (result) => this.redaction.redact({ type: 'task-result', seq: 0, ts: result.observedAt, result }).result,
       redactWorkerResult: (result) => this.redaction.redact({ type: 'worker-result', seq: 0, ts: result.observedAt, result }).result,
       redactText: (text) => this.redaction.redactText(text),

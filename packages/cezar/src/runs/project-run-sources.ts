@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { taskResultIdSchema } from '@open-mercato/cezar-contract/task-result';
 import { lstatSync, mkdirSync, realpathSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
-import { dataReadDirs, fallbackProjectWriteError, isFallbackProjectPath } from '../project-paths.ts';
+import { dirname, join, resolve } from 'node:path';
+import { fallbackProjectWriteError, isFallbackProjectPath } from '../project-paths.ts';
 import { RunDatabase, type RunWriteFence } from './run-database.ts';
 
 const warned = new Set<string>();
@@ -21,27 +21,8 @@ export function copyFallbackFamily(db: RunDatabase | null, id: string, owner?: R
   return [family, ...db.listIdsByParent(family)];
 }
 
-/** Adopted snapshots keep their bytes, so they name their `.ai/squawk/` path. Accept only that exact
- *  old path, then answer with the path being read. False for any other recorded path. */
-export function bindWorkerResultPath(diff: { state: string; path?: string }, dataDir: string, hasFallback: boolean, parentId: string, path: string): boolean {
-  if (diff.state !== 'available' || diff.path === path) return true;
-  const fallback = dataReadDirs(dataDir)[1];
-  if (!fallback || !hasFallback || diff.path !== join(fallback, 'runs', `${parentId}-worker-results`, basename(path))) return false;
-  diff.path = path;
-  return true;
-}
-
-/** Same fallback path rebinding for task-owned snapshots under `runs/<runId>-results/`. */
-export function bindTaskResultPath(diff: { state: string; path?: string | undefined }, dataDir: string, hasFallback: boolean, runId: string, path: string): boolean {
-  if (diff.state !== 'available' || diff.path === undefined || diff.path === path) return true;
-  const fallback = dataReadDirs(dataDir)[1];
-  if (!fallback || !hasFallback || diff.path !== join(fallback, 'runs', `${runId}-results`, basename(path))) return false;
-  diff.path = path;
-  return true;
-}
-
 export function fallbackRunDeleteError(dataDir: string, hasFallback: boolean, worktree?: string): string | undefined {
-  const source = hasFallback ? dataReadDirs(dataDir)[1] :
+  const source = hasFallback ? join(dirname(dataDir), 'cezar') :
     worktree && isFallbackProjectPath(dirname(dirname(dataDir)), worktree) ? worktree : undefined;
   return source ? fallbackProjectWriteError(source) : undefined;
 }
