@@ -2,7 +2,7 @@ import { productCommand } from '@hearsay-tools/squawk/cockpit-kit'
 import { cronOf } from '@hearsay-tools/squawk/plugin/contract/automation-schedule-math'
 import type { CreateAutomationInput } from '@hearsay-tools/squawk/plugin/contract/automations'
 
-import { toCreateBody, type AutomationDraft, type TaskAccessDefaults } from './editor-draft'
+import { toCreateBody, type AutomationDraft, type TaskAccessDefaults, type TaskAccessSelection } from './editor-draft'
 
 /**
  * The editor's "Copy as CLI" line (#774, port of upstream #985): `cez automation add …` when every
@@ -42,8 +42,8 @@ function bodyFlagExpressible(body: CreateAutomationInput): boolean {
     key === 'lookbackDays' || key === 'maxRecords' || (key === 'includeExisting' && value === true) || (FLAG_FILTER_LISTS.has(key) && Array.isArray(value) && value.length > 0))
 }
 
-export function flagExpressible(draft: AutomationDraft, defaults?: TaskAccessDefaults): boolean {
-  return bodyFlagExpressible(toCreateBody(draft, defaults))
+export function flagExpressible(draft: AutomationDraft, defaults?: TaskAccessDefaults, includeAccess?: TaskAccessSelection): boolean {
+  return bodyFlagExpressible(toCreateBody(draft, defaults, includeAccess))
 }
 
 /** `5m` / `1h` for `--every`; seconds when uneven. */
@@ -111,8 +111,8 @@ export interface CliAddress {
  * task's env does (`CEZ_COCKPIT_URL`, `CEZ_PROJECT_ID`): `cez automation` never probes for a
  * cockpit on its own, so a line pasted into an ordinary shell needs both to reach this one.
  */
-export function cliOf(draft: AutomationDraft, address?: CliAddress, defaults?: TaskAccessDefaults): string {
-  const body = toCreateBody(draft, defaults)
+export function cliOf(draft: AutomationDraft, address?: CliAddress, defaults?: TaskAccessDefaults, includeAccess?: TaskAccessSelection): string {
+  const body = toCreateBody(draft, defaults, includeAccess)
   const command = bodyFlagExpressible(body) ? flagsOf(body) : `${productCommand()} automation create --json ${shellQuote(JSON.stringify(body))}`
   return address
     ? `CEZ_COCKPIT_URL=${shellQuote(address.origin)} CEZ_PROJECT_ID=${shellQuote(address.projectId)} HSQ_COCKPIT_URL=${shellQuote(address.origin)} HSQ_PROJECT_ID=${shellQuote(address.projectId)} ${command}`

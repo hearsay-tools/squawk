@@ -280,6 +280,7 @@ export function AutomationEditor({ automation, forge, timeZone, onSaved, onReloa
     setDraft((current) => ({ ...current, ...next }))
   }
   const effectiveDraft = resolveEffectiveDraft(draft, automation, touchedAccess, accessDefaults)
+  const selectedAccess = accessSelection(automation, touchedAccess)
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
@@ -300,7 +301,7 @@ export function AutomationEditor({ automation, forge, timeZone, onSaved, onReloa
         // job, because only that route establishes the baseline (or arms the first run).
         const { automation: next } = await updateAutomation(
           automation.id,
-          toUpdateBody({ ...effectiveDraft, enabled: automation.enabled }, revision, accessSelection(automation, touchedAccess)),
+          toUpdateBody({ ...effectiveDraft, enabled: automation.enabled }, revision, selectedAccess),
         )
         setRevision(next.revision)
         if (effectiveDraft.enabled !== automation.enabled) {
@@ -308,7 +309,7 @@ export function AutomationEditor({ automation, forge, timeZone, onSaved, onReloa
           await setAutomationEnabled(automation.id, effectiveDraft.enabled)
         }
       } else {
-        await createAutomation(toCreateBody(effectiveDraft, accessDefaults, accessSelection(automation, touchedAccess)))
+        await createAutomation(toCreateBody(effectiveDraft, accessDefaults, selectedAccess))
       }
       onSaved()
     } catch (cause) {
@@ -367,7 +368,7 @@ export function AutomationEditor({ automation, forge, timeZone, onSaved, onReloa
                 <p className="text-sm break-words text-muted-foreground">{pollSentence(draft)}</p>
               </section>
             )}
-          <CopyAsCliCard draft={effectiveDraft} saveLabel={saveLabelOf(automation, effectiveDraft)} editing={automation !== undefined} accessDefaults={accessDefaults} />
+          <CopyAsCliCard draft={effectiveDraft} saveLabel={saveLabelOf(automation, effectiveDraft)} editing={automation !== undefined} accessDefaults={accessDefaults} accessSelection={selectedAccess} />
         </aside>
 
         {failure?.section === 'form' || automation ? (

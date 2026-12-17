@@ -12,7 +12,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { cliOf, shellQuote } from './automation-cli'
 
 import { cliLines } from './cli-lines'
-import type { AutomationDraft, TaskAccessDefaults } from './editor-draft'
+import type { AutomationDraft, TaskAccessDefaults, TaskAccessSelection } from './editor-draft'
 
 /**
  * "Copy as CLI" (#774, port of upstream #985): what the form holds, as the `hsq automation` line
@@ -23,18 +23,22 @@ import type { AutomationDraft, TaskAccessDefaults } from './editor-draft'
  * inside the card instead of clipping it at the right edge. The sentence under the box names the
  * primary button by its current label (hearsay-tools/squawk#4511).
  */
-export function CopyAsCliCard({ draft, saveLabel, editing, accessDefaults }: { draft: AutomationDraft; saveLabel: string; editing: boolean; accessDefaults?: TaskAccessDefaults }) {
+export function CopyAsCliCard({ draft, saveLabel, editing, accessDefaults, accessSelection }: { draft: AutomationDraft; saveLabel: string; editing: boolean; accessDefaults?: TaskAccessDefaults; accessSelection?: TaskAccessSelection }) {
   const projectId = useActiveProjectId()
   const hostPrefixed = isHostPrefixed()
   const origin = window.location.origin
   const defaultWorkers = accessDefaults?.allowWorkers
   const defaultMessaging = accessDefaults?.allowMessaging
+  const includeWorkers = accessSelection?.allowWorkers
+  const includeMessaging = accessSelection?.allowMessaging
   const line = useMemo(() => {
-    const command = cliOf(draft, undefined, defaultWorkers === undefined && defaultMessaging === undefined ? undefined : { allowWorkers: defaultWorkers, allowMessaging: defaultMessaging })
+    const defaults = defaultWorkers === undefined && defaultMessaging === undefined ? undefined : { allowWorkers: defaultWorkers, allowMessaging: defaultMessaging }
+    const include = includeWorkers === undefined && includeMessaging === undefined ? undefined : { allowWorkers: includeWorkers, allowMessaging: includeMessaging }
+    const command = cliOf(draft, undefined, defaults, include)
     return projectId
       ? `HSQ_COCKPIT_URL=${shellQuote(origin)} HSQ_PROJECT_ID=${shellQuote(projectId)} ${command}`
       : command
-  }, [defaultMessaging, defaultWorkers, draft, origin, projectId])
+  }, [defaultMessaging, defaultWorkers, draft, includeMessaging, includeWorkers, origin, projectId])
   const shown = useMemo(() => cliLines(line), [line])
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const [open, setOpen] = useState(false)
