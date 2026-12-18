@@ -6,6 +6,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { Home } from '../../cezar/src/home/home.ts'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, squawkCli } from './agent-browser'
+import { dismissWithEscape } from './contrast'
 import { installTaskActions } from './component-places.testkit'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { seedRuns } from './seed-runs'
@@ -16,15 +17,18 @@ let root: string
 let browser: AgentBrowser
 let server: ChildProcess
 let task: string
+let hooks: string
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'task-actions-'))
   const env = fixtureServeEnv(root)
   installTaskActions(Home.sandbox(env.HSQ_HOME!).plugins)
-  seedRuns(root, [{ id: 'notes', status: RUN_STATUS.done, title: 'Draft task' }])
+  seedRuns(root, [{ id: 'notes', status: RUN_STATUS.done, title: 'Draft task' }, { id: 'updates', status: RUN_STATUS.done, notify: true }])
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], { env, stdio: 'ignore' })
   const origin = await waitForFixtureServer(server)
-  task = `${origin}/p/${await bootProjectId(origin)}/tasks/notes`
+  const project = await bootProjectId(origin)
+  task = `${origin}/p/${project}/tasks`
+  hooks = `${origin}/api/v1/projects/${project}/webhooks`
   browser = AgentBrowser.open(`task-actions-${process.pid}`)
 })
 
@@ -39,7 +43,7 @@ const frame = '[data-slot="plugin-task-dialog"]'
 
 it('dispatches without browser code, then retries a failed module inside the task frame', () => {
   browser.setViewport(1280, 800)
-  browser.goto(task)
+  browser.goto(`${task}/notes`)
   browser.click(trigger)
   browser.click('[data-action="publish"]')
   browser.waitForFunction(`document.querySelector('[data-slot="run-title-row"]')?.textContent.includes('Published task')`)
@@ -52,8 +56,27 @@ it('dispatches without browser code, then retries a failed module inside the tas
   browser.click(`${frame} [role="alert"] button`)
   settleVisual(browser, '#editor')
   expect(browser.text('#editor')).toBe('Ready notes')
-  browser.press('Escape')
-  browser.waitForFunction(`!document.querySelector('${frame}')`)
-  settleVisual(browser, trigger)
+  dismissWithEscape(browser, { content: frame, focus: trigger })
   expect(browser.evaluate(`document.activeElement?.matches('${trigger}')`)).toBe(true)
+})
+
+it('refreshes the open task menu when another client adds and removes a destination', async () => {
+  browser.goto(`${task}/updates`)
+  browser.click(trigger)
+  const stop = '[data-action="handoff-stop"]'
+  const note = '[data-action="handoff-note"]'
+  settleVisual(browser, stop)
+  expect(browser.count(note)).toBe(0)
+  const added = await fetch(hooks, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'Team bot', url: 'https://bot.example/hook', tasks: true }),
+  })
+  expect(added.ok).toBe(true)
+  const { webhook } = await added.json() as { webhook: { id: string } }
+  settleVisual(browser, note)
+  expect(browser.text(note)).toContain('Team bot')
+  expect((await fetch(`${hooks}/${webhook.id}`, { method: 'DELETE' })).ok).toBe(true)
+  browser.waitForFunction(`!document.querySelector('${note}')`)
+  expect(browser.count(stop)).toBe(1)
+  expect(browser.count('[data-action="publish"]')).toBe(1)
 })

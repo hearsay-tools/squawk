@@ -104,6 +104,7 @@ export function createAgentWebhooksRoutes(deps: AgentWebhooksRouteDeps) {
 }
 
 export interface ProjectWebhooksRouteDeps {
+  onChange(id: string): void;
   home: Home;
   projects: Pick<ServerPluginContext['projects'], 'resolveId' | 'registryEntry'>;
   fetch?: typeof fetch | undefined;
@@ -169,6 +170,7 @@ export function createProjectWebhooksRoutes(deps: ProjectWebhooksRouteDeps) {
     }
     if (outcome && 'error' in outcome) return outcome;
     if (!updated || !outcome) return { error: `unknown project: ${id}`, status: 404 };
+    deps.onChange(id);
     return {
       body: {
         project: toProjectListEntry(updated, await probeProjectStatus(updated.root)),
