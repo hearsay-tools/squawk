@@ -13,6 +13,7 @@ import type { ErrorEndpoint, JsonEndpoint, ScopeProjectRoutes } from './route-ty
 import type {
   AgentWebhooksResponse,
   CreateProjectWebhookInput,
+  ProjectWebhook,
   ProjectWebhookResponse,
   SendAgentReportInput,
   SendAgentReportResponse,
@@ -43,6 +44,7 @@ type WebhooksWorkspaceSchema = {
       | ErrorEndpoint<ProjectIdParam, 400 | 404 | 409>;
   };
   '/api/v1/projects/:projectId/webhooks': {
+    $get: JsonEndpoint<ProjectIdParam, { webhooks: ProjectWebhook[] }, 200> | ErrorEndpoint<ProjectIdParam, 404 | 409>;
     $post:
       | JsonEndpoint<ProjectIdParam & { json: CreateProjectWebhookInput }, ProjectWebhookResponse, 201>
       | ErrorEndpoint<ProjectIdParam & { json: CreateProjectWebhookInput }, 400 | 404 | 409 | 500>;

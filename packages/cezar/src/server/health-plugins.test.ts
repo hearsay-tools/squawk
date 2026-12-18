@@ -19,7 +19,7 @@ import { apiRequest } from './loopback-request.testkit.ts';
 sealTestRunners(claudeRunner);
 
 const SETUP_TEXT = 'setup failed or a registration was refused; run `hsq plugins` on the host for the error';
-const none = { runners: [], agentTools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], cockpitScreens: [], cockpitComponents: [], cockpitSettingsSections: [], cockpitNavigation: [], cockpitTaskLines: [], cockpitTaskTabs: [], cockpitTaskFilters: [], cockpitTaskRowLabels: [], cockpitPageActions: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], removalSlots: 0, runLifecycleListeners: 0, launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [] };
+const none = { runners: [], agentTools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], cockpitScreens: [], cockpitComponents: [], cockpitSettingsSections: [], cockpitSettingsFields: [], cockpitNavigation: [], cockpitTaskLines: [], cockpitTaskTabs: [], cockpitTaskFilters: [], cockpitTaskRowLabels: [], cockpitPageActions: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], removalSlots: 0, runLifecycleListeners: 0, launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [] };
 const report = vi.hoisted(() => ({ current: undefined as PluginLoadReport | undefined }));
 vi.mock('../plugin/loader.ts', async original => {
   const actual = await original<typeof import('../plugin/loader.ts')>();
@@ -150,6 +150,10 @@ describe('GET /api/v1/health — plugins', () => {
     await runPluginSetup(api => {
       api.registerHttpRoute({ id: 'read', method: 'GET', path: readRoute, handle: () => Response.json({ values: {} }) });
       api.registerHttpRoute({ id: 'save', method: 'PUT', path: writeRoute, handle: (_, ctx) => Response.json(ctx.settingsAdmin()) });
+      api.registerCockpitSettingsField({
+        id: 'embedded', section: 'project-general', order: 1, kind: 'fields', readRoute, writeRoute,
+        enabled: env => env.SHOW_SAMPLE === '1', fields: [{ id: 'active', type: 'toggle', label: 'Active', hint: 'Use it.' }],
+      });
       for (const id of ['beta', 'alpha']) api.registerCockpitSettingsSection({
         id, kind: 'fields', title: 'Sample', description: 'Demo.', icon: 'Bell', order: 10, scope: 'project',
         readRoute, writeRoute, requiresSettingsAdmin: true, enabled: env => env.SHOW_SAMPLE === '1',
@@ -166,6 +170,7 @@ describe('GET /api/v1/health — plugins', () => {
           .onError((_, c) => c.text('error', 500)).put(path, c => c.json('bundle')) }],
       });
       expect((await health(app)).cockpitSettingsSections).toBeUndefined();
+      expect((await health(app)).cockpitSettingsFields).toBeUndefined();
       const response = await apiRequest(app, '/api/v1/p/default/sample/save', { method: 'PUT' });
       expect(await response.json()).toBe(scope === 'project' ? 'bundle' : true);
     }
@@ -174,13 +179,15 @@ describe('GET /api/v1/health — plugins', () => {
       vi.stubEnv('SHOW_SAMPLE', '1');
       const app = createApp({ home: testHome(), repoRoot, store, manager: {} as RunManager, version: 'test', ...(cache ? { socketHub } : {}) });
       const save = () => apiRequest(app, '/api/v1/p/default/sample/save', { method: 'PUT' });
-      expect((await health(app)).cockpitSettingsSections?.map(s => [s.id, s.writeMethod])).toEqual([['alpha', 'PUT'], ['beta', 'PUT']]);
+      expect((await health(app)).cockpitSettingsSections?.map(s => [s.id, s.kind === 'fields' && s.writeMethod])).toEqual([['alpha', 'PUT'], ['beta', 'PUT']]);
+      expect((await health(app)).cockpitSettingsFields).toMatchObject([{ id: 'embedded', requiresSettingsAdmin: true }]);
       expect(await (await save()).json()).toBe(true);
       expect((await apiRequest(app, '/api/v1/p/unknown/sample')).status).toBe(404);
       vi.stubEnv('HSQ_REMOTE', '1');
       expect((await save()).status).toBe(409);
       vi.stubEnv('SHOW_SAMPLE', '0');
       expect((await health(app)).cockpitSettingsSections).toBeUndefined();
+      expect((await health(app)).cockpitSettingsFields).toBeUndefined();
       expect((await save()).status).toBe(409);
     }
   });

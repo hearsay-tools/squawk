@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { hasUnsentInput } from '@/lib/version-reload'
 import { SAVED_CUE_MS } from './save-cue'
-import { SettingsDraftScope, useSettingsDraft } from './settings-save-bar'
+import { ComponentDraftGate, SettingsDraftScope, useSettingsDraft } from './settings-save-bar'
 
 afterEach(() => {
   cleanup()
@@ -167,6 +167,31 @@ describe('Settings save bar', () => {
     expect(bar()).not.toBeNull()
     fireEvent.click(screen.getByText('hide'))
     expect(bar()).toBeNull()
+  })
+
+  it.each(['revoked', 'removed'])('does not start a queued write when the field is %s', async state => {
+    let release!: () => void
+    const first = vi.fn(() => new Promise<void>(resolve => { release = resolve }))
+    const later = vi.fn(async () => {})
+    const page = (access: string) => <SettingsDraftScope>
+      <Field name="a" write={first} />
+      {access !== 'removed' && <ComponentDraftGate.Provider value={{ allowed: access === 'allowed', rejected: vi.fn() }}>
+        <Field name="b" write={later} />
+      </ComponentDraftGate.Provider>}
+    </SettingsDraftScope>
+    const { rerender } = render(page('allowed'))
+    fireEvent.change(screen.getByLabelText('a'), { target: { value: '1' } })
+    fireEvent.change(screen.getByLabelText('b'), { target: { value: '2' } })
+    fireEvent.click(saveButton())
+    expect(first).toHaveBeenCalledOnce()
+    rerender(page(state))
+    await act(async () => release())
+    expect(later).not.toHaveBeenCalled()
+    if (state === 'revoked') {
+      expect(saveButton().disabled).toBe(true)
+      fireEvent.click(discardButton())
+      expect(hasUnsentInput()).toBe(false)
+    }
   })
 
   it('stops a save batch when its scope goes away, so later writes never leave under another scope', async () => {

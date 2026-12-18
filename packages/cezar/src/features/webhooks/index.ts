@@ -4,6 +4,8 @@
  * (`webhooks`, order 20), project and workspace HTTP route bundles, server lifecycle hook, and
  * `webhooks` capability solely through `SquawkPluginApi`. Nothing outside this folder imports it.
  */
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import type { SquawkPluginApi } from '@hearsay-tools/squawk/plugin';
 import { webhooksCapability } from './capability.ts';
 import { webhooksCliCommand } from './cli-command.ts';
@@ -30,4 +32,12 @@ export default function setup(api: SquawkPluginApi): void {
   api.registerHttpRoute(projectWebhooksHttpRoute);
   api.registerServerHook(webhooksServerHook);
   api.registerCapability(webhooksCapability);
+  const source = import.meta.url.endsWith('.ts');
+  const entryPath = fileURLToPath(new URL(source ? './screen-src/components.tsx' : './components.mjs', import.meta.url));
+  const stylePath = fileURLToPath(new URL('./components.css', import.meta.url));
+  api.registerCockpitComponent({
+    id: 'webhooks', place: 'settings-field', title: 'Webhooks', entryPath, exportName: 'ProjectWebhooksField',
+    ...(!source && existsSync(stylePath) ? { stylePath } : {}),
+  });
+  api.registerCockpitSettingsField({ id: 'webhooks', section: 'project-general', order: 10, kind: 'component', componentId: 'webhooks' });
 }

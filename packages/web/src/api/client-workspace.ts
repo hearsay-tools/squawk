@@ -7,11 +7,9 @@ import type {
   CreateAgentProfileInput,
   CreateProjectInput,
   CreateProjectResponse,
-  CreateProjectWebhookInput,
   FsBrowseResponse,
   GithubOwnersResponse,
   HealthResponse,
-  ProjectWebhookResponse,
   ProjectsResponse,
   ProviderConnectResponse,
   ProviderId,
@@ -22,11 +20,9 @@ import type {
   SelectAgentProfileInput,
   SetWorkspaceConfigInput,
   SetWorkspaceUiStateInput,
-  TestProjectWebhookResponse,
   UpdateAgentProfileInput,
   UpdateProjectInput,
   UpdateProjectResponse,
-  UpdateProjectWebhookInput,
   WorkspaceConfigResponse,
   WorkspaceUiState,
 } from '@open-mercato/cezar-api-client'
@@ -285,62 +281,6 @@ export async function updateProject(
       json: input,
     }),
     `/projects/${encodeURIComponent(projectId)}`,
-  )
-}
-
-/** "Send test" for the project's task webhook (#589): one `task.test` delivery, answered with
- *  the endpoint's status — the settings page reports it, it does not throw on a failed POST. */
-export async function testProjectWebhook(projectId: string): Promise<TestProjectWebhookResponse> {
-  return unwrap(
-    await cez.api.v1.projects[':projectId'].webhook.test.$post({
-      param: { projectId: encodeURIComponent(projectId) },
-    }),
-    `/projects/${encodeURIComponent(projectId)}/webhook/test`,
-  )
-}
-
-/** Add one project webhook (hearsay-tools/cezarion#1576). 409 on a duplicate name or a full list. */
-export async function createProjectWebhook(projectId: string, input: CreateProjectWebhookInput): Promise<ProjectWebhookResponse> {
-  return unwrap(
-    await cez.api.v1.projects[':projectId'].webhooks.$post({
-      param: { projectId: encodeURIComponent(projectId) },
-      json: input,
-    }),
-    `/projects/${encodeURIComponent(projectId)}/webhooks`,
-  )
-}
-
-/** Edit one project webhook: each key applies only when named; an omitted token keeps it. */
-export async function updateProjectWebhook(
-  projectId: string,
-  webhookId: string,
-  input: UpdateProjectWebhookInput,
-): Promise<ProjectWebhookResponse> {
-  return unwrap(
-    await cez.api.v1.projects[':projectId'].webhooks[':webhookId'].$patch({
-      param: { projectId: encodeURIComponent(projectId), webhookId: encodeURIComponent(webhookId) },
-      json: input,
-    }),
-    `/projects/${encodeURIComponent(projectId)}/webhooks/${encodeURIComponent(webhookId)}`,
-  )
-}
-
-export async function removeProjectWebhook(projectId: string, webhookId: string): Promise<UpdateProjectResponse> {
-  return unwrap(
-    await cez.api.v1.projects[':projectId'].webhooks[':webhookId'].$delete({
-      param: { projectId: encodeURIComponent(projectId), webhookId: encodeURIComponent(webhookId) },
-    }),
-    `/projects/${encodeURIComponent(projectId)}/webhooks/${encodeURIComponent(webhookId)}`,
-  )
-}
-
-/** "Send test" for one webhook: one `task.test` delivery, answered with the endpoint's status. */
-export async function testOneProjectWebhook(projectId: string, webhookId: string): Promise<TestProjectWebhookResponse> {
-  return unwrap(
-    await cez.api.v1.projects[':projectId'].webhooks[':webhookId'].test.$post({
-      param: { projectId: encodeURIComponent(projectId), webhookId: encodeURIComponent(webhookId) },
-    }),
-    `/projects/${encodeURIComponent(projectId)}/webhooks/${encodeURIComponent(webhookId)}/test`,
   )
 }
 

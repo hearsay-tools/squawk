@@ -89,7 +89,13 @@ describe('task webhook API', () => {
     return { status: res.status, body: (await res.json()) as Record<string, unknown> };
   };
 
-  const setWebhook = (webhook: unknown) => send(`/api/v1/projects/${projectId}`, 'PATCH', { webhook });
+  async function setWebhook(webhook: Record<string, unknown> | null) {
+    const path = `/api/v1/projects/${projectId}/webhooks`;
+    const entry = (await loadWorkspaceConfig(testHome().workspaceConfig)).projects.find(p => p.id === projectId);
+    const first = taskWebhooks(entry)[0];
+    if (!first) return send(path, 'POST', { name: 'Task webhook', tasks: true, ...webhook });
+    return webhook === null ? send(`${path}/${first.id}`, 'DELETE') : send(`${path}/${first.id}`, 'PATCH', webhook);
+  }
   /** The stored task webhook's URL, token and triggers, whichever key holds it (#1576). */
   const storedTaskWebhook = async () => {
     const entry = (await loadWorkspaceConfig(testHome().workspaceConfig)).projects.find((p) => p.id === projectId);
@@ -101,7 +107,7 @@ describe('task webhook API', () => {
   describe('the registry field', () => {
     it('stores the token and never answers it — only tokenSet', async () => {
       const saved = await setWebhook({ url: 'https://bot.example/hook', token: 'secret-token' });
-      expect(saved.status).toBe(200);
+      expect(saved.status).toBe(201);
       expect(saved.body.project).toMatchObject({ webhook: { url: 'https://bot.example/hook', tokenSet: true } });
 
       const listed = await send('/api/v1/projects', 'GET');
@@ -155,7 +161,7 @@ describe('task webhook API', () => {
       expect((await storedTaskWebhook())?.triggers).toEqual(['done', 'failed']);
     });
 
-    it('removes the webhook on null and refuses a non-http URL', async () => {
+    it('deletes the webhook and refuses a non-http URL', async () => {
       await setWebhook({ url: 'https://bot.example/hook', token: 't' });
       const removed = await setWebhook(null);
       expect(removed.status).toBe(200);

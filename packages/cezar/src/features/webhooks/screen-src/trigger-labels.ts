@@ -1,4 +1,4 @@
-import type { WebhookTrigger } from '@open-mercato/cezar-api-client'
+import type { WebhookTrigger } from '@hearsay-tools/squawk/plugin/contract/attention-constants'
 
 /** The cockpit's name for each state and when a run is in it, in `WEBHOOK_TRIGGERS` order. */
 export const TRIGGER_LABELS: Record<WebhookTrigger, { label: string; hint: string }> = {

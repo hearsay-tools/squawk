@@ -104,6 +104,8 @@ class DraftStore {
   }
 }
 
+/** Component controls live inside a disabled fieldset, but the shared Save button is outside it. */
+export const ComponentDraftGate = createContext<{ allowed: boolean; rejected: (error: unknown) => void } | null>(null)
 const DraftStoreContext = createContext<DraftStore | null>(null)
 
 /** Register one typed field with the page's save bar, for as long as the field is mounted. */
@@ -111,12 +113,25 @@ export function useSettingsDraft(draft: SettingsDraft): void {
   const store = useContext(DraftStoreContext)
   if (!store) throw new Error('useSettingsDraft needs a SettingsDraftScope above it')
   const key = useId()
+  const gate = useContext(ComponentDraftGate)
+  // A save batch snapshots the values, but not permission or field lifetime.
+  const active = useRef<typeof gate | undefined>(undefined)
   const latest = useRef(draft)
   useLayoutEffect(() => {
-    latest.current = draft
+    active.current = gate
+    latest.current = {
+      ...draft,
+      async save() {
+        const current = active.current
+        if (current === undefined) return
+        if (current?.allowed === false) throw new Error('These settings are read only.')
+        try { return await draft.save() } catch (error) { current?.rejected(error); throw error }
+      },
+    }
+    return () => { active.current = undefined }
   })
   const dirty = draft.dirty
-  const invalid = draft.invalid === true
+  const invalid = draft.invalid === true || gate?.allowed === false
   const busy = draft.busy === true
   useLayoutEffect(() => {
     store.set(key, { dirty, invalid, busy }, latest)

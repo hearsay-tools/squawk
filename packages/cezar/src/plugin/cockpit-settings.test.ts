@@ -99,3 +99,50 @@ it('publishes the stronger grant on every section sharing a guarded write, even 
   sealCockpitSettings();
   expect(cockpitSettingsSections({})).toEqual([{ ...section, writeMethod: 'PATCH', requiresSettingsAdmin: true }]);
 });
+
+const component = { id: 'editor', title: 'Editor', place: 'settings-field', entryPath: new URL('../../../../scripts/dev.mjs', import.meta.url).pathname } as const;
+const embedded = { id: 'sample', section: 'project-general', order: 1, kind: 'component', componentId: 'editor' } as const;
+
+it('checks component ownership and place before committing any settings, handlers or components', async () => {
+  const { runPluginSetup, sealCockpitSettings, cockpitSettingsFields } = await fresh();
+  await runPluginSetup(api => api.registerCockpitComponent({ ...component, id: 'foreign' }));
+  for (const componentId of ['foreign', 'wrong', 'missing']) {
+    await expect(runPluginSetup(api => {
+      routes(api);
+      api.registerCockpitComponent({ ...component, id: 'wrong', place: 'settings-section' });
+      api.registerCockpitSettingsField({ ...embedded, componentId });
+    })).rejects.toThrow(/settings/i);
+  }
+  await runPluginSetup(api => {
+    routes(api);
+    api.registerCockpitSettingsSection(section);
+    api.registerCockpitSettingsField(embedded);
+    api.registerCockpitComponent(component);
+    api.registerCockpitSettingsField({ ...embedded, id: 'alpha' });
+    api.registerCockpitSettingsField({ ...embedded, id: 'early', order: 0 });
+    api.registerCockpitSettingsField({ ...embedded, id: 'hidden', enabled: () => false });
+    api.registerCockpitSettingsField({ id: 'guard', section: 'project-general', order: 2, kind: 'fields', fields: [field],
+      readRoute: read.path, writeRoute: write.path, requiresSettingsAdmin: true, enabled: () => false });
+  });
+  expect(cockpitSettingsFields({})).toEqual([]);
+  sealCockpitSettings();
+  expect(cockpitSettingsFields({}).map(f => f.id)).toEqual(['early', 'alpha', 'sample']);
+  expect((await import('../core/cockpit-settings.ts')).cockpitSettingsSections({})[0]?.requiresSettingsAdmin).toBe(true);
+});
+
+it('rejects unknown anchors, reserved and duplicate IDs, more than eight entries or twelve controls', async () => {
+  const { runPluginSetup } = await fresh();
+  for (const bad of [{ section: 'skills' }, { id: 'general' }, { id: 'skills' }, { fields: Array.from({ length: 13 }, (_, i) => ({ ...field, id: `f${i}` })) }]) {
+    await expect(runPluginSetup(api => {
+      routes(api);
+      api.registerCockpitSettingsField({ id: 'test', section: 'project-general', order: 1, kind: 'fields', fields: [field],
+        readRoute: read.path, writeRoute: write.path, ...bad } as Parameters<SquawkPluginApi['registerCockpitSettingsField']>[0]);
+    })).rejects.toThrow(/settings/i);
+  }
+  for (const count of [2, 9]) {
+    await expect(runPluginSetup(api => {
+      api.registerCockpitComponent(component);
+      for (let i = 0; i < count; i++) api.registerCockpitSettingsField({ ...embedded, id: count === 2 ? 'same' : `f${i}` });
+    })).rejects.toThrow(/settings/i);
+  }
+});

@@ -1,5 +1,5 @@
-import type { CreateProjectWebhookInput, ProjectWebhook, UpdateProjectWebhookInput, WebhookTrigger } from '@open-mercato/cezar-api-client'
-import { DEFAULT_WEBHOOK_TRIGGERS, WEBHOOK_TRIGGERS } from '@open-mercato/cezar-api-client/contract/attention'
+import type { CreateProjectWebhookInput, ProjectWebhook, UpdateProjectWebhookInput } from '@hearsay-tools/squawk/plugin/contract/projects'
+import { type WebhookTrigger, DEFAULT_WEBHOOK_TRIGGERS, WEBHOOK_TRIGGERS } from '@hearsay-tools/squawk/plugin/contract/attention-constants'
 
 import { sameTriggers } from './trigger-labels'
 
