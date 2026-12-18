@@ -5,9 +5,11 @@ import { productEnv } from '../../core/product-env.ts';
 import { matchesGithubPullRequest, mergedPullRequestObservations } from './merge-observations.ts';
 import { pullRequestHost, pullRequestKey } from '../../runs/pull-requests.ts';
 import { DEFAULT_PULL_REQUEST_HOST } from '@hearsay-tools/squawk/plugin/contract/pull-request-urls';
-import { gh, githubContext } from '../../server/github-cli.ts';
+import { gh, githubContext, type GithubContext } from '../../server/github-cli.ts';
+import { evictGithubChecksCaches } from './github-checks.ts';
 import { evictGithubCommentCaches } from './github-comments.ts';
 import { evictGithubListCaches } from './github-list.ts';
+import { evictGithubPrDiffCaches } from './github-pr-diff.ts';
 import { fetchGithubMergeRequirements } from './github-merge-requirements.ts';
 import { mergePrSchema, normalizeMergeState, rollupCancelledNames } from './github-merge-state.ts';
 import { parseSupersededRuns, supersededChecksArgs, type CheckRun } from './github-superseded-checks.ts';
@@ -16,12 +18,16 @@ import { canonicalRepoRef, forgetRepoHandle } from '../../server/github-repo-han
 import { githubRequestGate, isGithubRateLimit } from '../../core/github-request-gate.ts';
 import { ForgeRateLimitedError } from '../../core/forge-registry.ts';
 import {
+  assertInteractiveGithubGateReady,
   firstLine,
   ghGraphqlArgs,
   ghMergeResultSchema,
+  runInteractiveGh,
   type GithubRepoRef,
   type GraphqlRunner,
 } from './github-shared.ts';
+import { recordGithubCacheHit } from './github-telemetry.ts';
+import { SingleflightGroup } from './singleflight.ts';
 import type {
   ForgeEnableAutoMergeInput,
   ForgeEnableAutoMergeResult,
@@ -35,10 +41,44 @@ import type {
 } from './types.ts';
 
 const mergeStateCache = new Map<string, { at: number; value: ForgePrMergeStateResult }>();
+const mergeStateFlights = new SingleflightGroup<ForgePrMergeStateResult>();
 const prNodeIdCache = new Map<string, string>();
 const mergeInflight = new Set<string>();
 const MERGE_CACHE_MS = 15_000;
+const MERGE_STATE_CACHE_MAX = 200;
+const PR_NODE_ID_CACHE_MAX = 500;
 const SHA_RE = /^[0-9a-f]{40}$/i;
+
+function mergeKey(context: GithubContext, number: number): string {
+  return `${context.key}\0${number}`;
+}
+
+function storeMergeState(key: string, value: ForgePrMergeStateResult): void {
+  mergeStateCache.delete(key);
+  mergeStateCache.set(key, { at: Date.now(), value });
+  while (mergeStateCache.size > MERGE_STATE_CACHE_MAX) {
+    const oldest = mergeStateCache.keys().next().value;
+    if (oldest === undefined) break;
+    mergeStateCache.delete(oldest);
+  }
+}
+
+function storePrNodeId(key: string, id: string): void {
+  prNodeIdCache.delete(key);
+  prNodeIdCache.set(key, id);
+  while (prNodeIdCache.size > PR_NODE_ID_CACHE_MAX) {
+    const oldest = prNodeIdCache.keys().next().value;
+    if (oldest === undefined) break;
+    prNodeIdCache.delete(oldest);
+  }
+}
+
+/** Test-only: drop merge-state caches and detach in-flight reads. */
+export function __clearMergeStateCacheForTests(): void {
+  mergeStateCache.clear();
+  mergeStateFlights.clear();
+  prNodeIdCache.clear();
+}
 const GRAPHQL_MERGE_METHOD: Record<ForgeMergeMethod, 'MERGE' | 'SQUASH' | 'REBASE'> = {
   merge: 'MERGE',
   squash: 'SQUASH',
@@ -54,6 +94,7 @@ async function fetchSupersedingRuns(
   repoRoot: string,
   repoRef: GithubRepoRef,
   pr: z.infer<typeof mergePrSchema>,
+  context: GithubContext,
 ): Promise<CheckRun[]> {
   const args = supersededChecksArgs(
     { repository: `${repoRef.owner}/${repoRef.repo}`, headSha: pr.headRefOid },
@@ -61,8 +102,9 @@ async function fetchSupersedingRuns(
   );
   if (!args) return [];
   try {
-    return parseSupersededRuns(await gh(repoRoot, args)) ?? [];
-  } catch {
+    return parseSupersededRuns(await runInteractiveGh('prMergeState', repoRoot, args, 15_000, undefined, context)) ?? [];
+  } catch (err) {
+    if (err instanceof ForgeRateLimitedError) throw err;
     return [];
   }
 }
@@ -97,46 +139,58 @@ export async function fetchPrMergeState(
     };
   }
   if (!repoRef) return { available: false, reason: 'GitHub remote could not be resolved' };
-  const key = `${repoRoot}:${number}`;
+  const context = githubContext(repoRoot);
+  const key = mergeKey(context, number);
   const hit = mergeStateCache.get(key);
-  if (!refresh && hit && Date.now() - hit.at < MERGE_CACHE_MS) return hit.value;
-  try {
-    const prOut = await gh(repoRoot, [
-      'pr', 'view', String(number), '--json',
-      'id,number,title,url,state,isDraft,headRefName,baseRefName,headRefOid,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,mergedAt,autoMergeRequest',
-    ]);
-    const parsedPr = mergePrSchema.parse(JSON.parse(prOut));
-    if (!matchesGithubPullRequest({ ...repoRef, number }, parsedPr)) { forgetRepoHandle(repoRoot); return { available: false, reason: 'GitHub returned a different pull request.' }; }
-    if (parsedPr.id) prNodeIdCache.set(key, parsedPr.id);
-    mergedPullRequestObservations.observe({ ...repoRef, number }, parsedPr);
-    const [policyOut, requirements, extraRuns] = await Promise.all([
-      gh(repoRoot, ['api', `repos/${repoRef.owner}/${repoRef.repo}`]),
-      fetchGithubMergeRequirements((args) => gh(repoRoot, args), repoRef.owner, repoRef.repo, parsedPr.baseRefName, number),
-      fetchSupersedingRuns(repoRoot, repoRef, parsedPr),
-    ]);
-    if (requirements.queueHeadSha && requirements.queueHeadSha.toLowerCase() !== parsedPr.headRefOid.toLowerCase()) {
-      return { available: false, reason: 'Pull request head changed while reading merge-queue state; retry.' };
-    }
-    const value: ForgePrMergeStateResult = {
-      available: true,
-      mergeState: normalizeMergeState(parsedPr, JSON.parse(policyOut), requirements, extraRuns),
-    };
-    mergeStateCache.set(key, { at: Date.now(), value });
-    return value;
-  } catch (error) {
-    return { available: false, reason: firstLine(error instanceof Error ? error.message : String(error)) };
+  if (!refresh && hit && Date.now() - hit.at < MERGE_CACHE_MS) {
+    recordGithubCacheHit('prMergeState');
+    return hit.value;
   }
+  return mergeStateFlights.run(key, refresh, async (isCurrent) => {
+    try {
+      assertInteractiveGithubGateReady();
+      const prOut = await runInteractiveGh('prMergeState', repoRoot, [
+        'pr', 'view', String(number), '--json',
+        'id,number,title,url,state,isDraft,headRefName,baseRefName,headRefOid,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,mergedAt,autoMergeRequest',
+      ], 15_000, undefined, context);
+      const parsedPr = mergePrSchema.parse(JSON.parse(prOut));
+      if (!matchesGithubPullRequest({ ...repoRef, number }, parsedPr)) { forgetRepoHandle(repoRoot); return { available: false, reason: 'GitHub returned a different pull request.' }; }
+      if (parsedPr.id && isCurrent()) storePrNodeId(key, parsedPr.id);
+      mergedPullRequestObservations.observe({ ...repoRef, number }, parsedPr);
+      const [policyOut, requirements, extraRuns] = await Promise.all([
+        runInteractiveGh('prMergeState', repoRoot, ['api', `repos/${repoRef.owner}/${repoRef.repo}`], 15_000, undefined, context),
+        fetchGithubMergeRequirements((args) => runInteractiveGh('prMergeState', repoRoot, args, 15_000, undefined, context), repoRef.owner, repoRef.repo, parsedPr.baseRefName, number),
+        fetchSupersedingRuns(repoRoot, repoRef, parsedPr, context),
+      ]);
+      if (requirements.queueHeadSha && requirements.queueHeadSha.toLowerCase() !== parsedPr.headRefOid.toLowerCase()) {
+        return { available: false, reason: 'Pull request head changed while reading merge-queue state; retry.' };
+      }
+      const value: ForgePrMergeStateResult = {
+        available: true,
+        mergeState: normalizeMergeState(parsedPr, JSON.parse(policyOut), requirements, extraRuns),
+      };
+      if (isCurrent()) storeMergeState(key, value);
+      return value;
+    } catch (error) {
+      if (error instanceof ForgeRateLimitedError) throw error;
+      return { available: false, reason: firstLine(error instanceof Error ? error.message : String(error)) };
+    }
+  });
 }
 
 export function evictGithubProjectCaches(repoRoot: string): void {
   const contextKey = githubContext(repoRoot).key;
+  const prefix = `${contextKey}\0`;
   evictGithubListCaches(contextKey);
   evictGithubCommentCaches(contextKey);
+  evictGithubChecksCaches(contextKey);
+  evictGithubPrDiffCaches(contextKey);
+  mergeStateFlights.invalidateMatching((key) => key.startsWith(prefix));
   mergeStateCache.forEach((_value, key) => {
-    if (key.startsWith(`${repoRoot}:`)) mergeStateCache.delete(key);
+    if (key.startsWith(prefix)) mergeStateCache.delete(key);
   });
   prNodeIdCache.forEach((_value, key) => {
-    if (key.startsWith(`${repoRoot}:`)) prNodeIdCache.delete(key);
+    if (key.startsWith(prefix)) prNodeIdCache.delete(key);
   });
 }
 
@@ -351,14 +405,14 @@ async function resolvePullRequestNodeId(
   number: number,
   canProceed?: () => boolean,
 ): Promise<string | null> {
-  const key = `${repoRoot}:${number}`;
+  const key = mergeKey(githubContext(repoRoot), number);
   const cached = prNodeIdCache.get(key);
   if (cached) return cached;
   const out = await runGatedGraphql(repoRoot, PR_NODE_ID_QUERY, { owner: repoRef.owner, repo: repoRef.repo, number }, canProceed);
   const parsed = prNodeIdResponseSchema.parse(JSON.parse(out));
   if (parsed.errors?.length) throw new Error(parsed.errors[0]!.message);
   const id = parsed.data?.repository?.pullRequest?.id ?? null;
-  if (id) prNodeIdCache.set(key, id);
+  if (id) storePrNodeId(key, id);
   return id;
 }
 

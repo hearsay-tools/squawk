@@ -1,9 +1,43 @@
 import { probeGh } from '../../core/backend-detect.ts';
 import { productEnv } from '../../core/product-env.ts';
-import { z } from '@hearsay-tools/squawk/plugin';
-import { gh, githubContext, type GithubContext } from '../../server/github-cli.ts';
-import { sharedRepoHandle } from '../../server/github-repo-handle.ts';
+import { ForgeRateLimitedError, z } from '@hearsay-tools/squawk/plugin';
+import {
+  assertInteractiveGithubGateReady,
+  ghInteractive,
+  githubContext,
+  readLocalGitRemote,
+  resolveGithubAuthFingerprint,
+  runInteractiveGate,
+  type GithubAuthFingerprint,
+  type GithubContext,
+} from '../../server/github-cli.ts';
+import { forgettingNameOnMiss, sharedRepoHandle } from '../../server/github-repo-handle.ts';
+import { recordGithubCacheHit, recordGithubSpawn, type GithubTelemetrySurface } from './github-telemetry.ts';
 import type { ForgeAvailability, ForgeItem } from './types.ts';
+
+export {
+  assertInteractiveGithubGateReady,
+  forgettingNameOnMiss,
+  githubContext,
+  readLocalGitRemote,
+  resolveGithubAuthFingerprint,
+  runInteractiveGate,
+  type GithubAuthFingerprint,
+  type GithubContext,
+};
+
+/** Run an interactive `gh` command through `githubRequestGate` (`priority: 'interactive'`, `whenPaused: 'throw'`)
+ *  and count the actual subprocess spawn against `surface`. */
+export function runInteractiveGh(
+  surface: GithubTelemetrySurface,
+  repoRoot: string,
+  args: string[],
+  timeout = 15_000,
+  signal?: AbortSignal,
+  context?: GithubContext,
+): Promise<string> {
+  return ghInteractive(repoRoot, args, timeout, signal, context, () => recordGithubSpawn(surface));
+}
 
 /** Short cache TTL shared across GitHub list, diff, comment, check, and ref-status reads. */
 export const CACHE_MS = 60_000;
@@ -107,6 +141,15 @@ export function firstLine(s: string): string {
   return s.split('\n').find((l) => l.trim().length > 0)?.trim() ?? 'gh failed';
 }
 
+/** Rethrows rate limits; otherwise maps a `gh` failure to a single user-facing hint. */
+export function ghUnavailableReason(err: unknown): string {
+  if (err instanceof ForgeRateLimitedError) throw err;
+  const message = err instanceof Error ? err.message : String(err);
+  return /ENOENT/.test(message)
+    ? 'gh CLI not found — install it and run `gh auth login`'
+    : firstLine(message);
+}
+
 /**
  * The repo handle, memoized in the same map `resolveRepoHandle` uses — but rethrowing instead of
  * answering `null`.
@@ -114,8 +157,9 @@ export function firstLine(s: string): string {
 export async function resolveRepoHandleStrict(
   repoRoot: string,
   context = githubContext(repoRoot),
+  surface: GithubTelemetrySurface = 'other',
 ): Promise<{ owner: string; name: string } | null> {
-  return sharedRepoHandle(repoRoot, undefined, context);
+  return sharedRepoHandle(repoRoot, undefined, context, () => recordGithubSpawn(surface));
 }
 
 /** Is this a reply we can still read aliases out of? `repository: null` says the handle did not
@@ -132,14 +176,19 @@ export function hasResolvedRepository(stdout: string): boolean {
 
 /**
  * Use failed gh GraphQL stdout only when it contains usable data.repository. Preserve successful
- * aliases in partial responses; rethrow malformed or unresolved-repository failures.
+ * aliases in partial responses; rethrow malformed, rate-limit, or unresolved-repository failures.
  */
-export function refStatusGraphql(repoRoot: string, context = githubContext(repoRoot)): GraphqlRunner {
+export function refStatusGraphql(
+  repoRoot: string,
+  context = githubContext(repoRoot),
+  surface: GithubTelemetrySurface = 'refStatus',
+): GraphqlRunner {
   return async (query, variables) => {
     const args = ghGraphqlArgs(query, variables);
     try {
-      return await gh(repoRoot, args, 15_000, undefined, context);
+      return await runInteractiveGh(surface, repoRoot, args, 15_000, undefined, context);
     } catch (err) {
+      if (err instanceof ForgeRateLimitedError) throw err;
       const stdout = (err as { stdout?: unknown }).stdout;
       if (typeof stdout === 'string' && hasResolvedRepository(stdout)) return stdout;
       throw err;
@@ -196,9 +245,12 @@ async function probeGithub(repoRoot: string, context: GithubContext): Promise<Fo
   try {
     const auth = await probeGh();
     if (!auth.available) throw new Error('GitHub CLI is not signed in');
-    await gh(repoRoot, ['repo', 'view', '--json', 'nameWithOwner'], 5_000, undefined, context);
+    await runInteractiveGh('detect', repoRoot, ['repo', 'view', '--json', 'nameWithOwner'], 5_000, undefined, context);
     result = { available: true };
   } catch (err) {
+    if (err instanceof ForgeRateLimitedError) {
+      return { available: false, reason: firstLine(err.message) };
+    }
     const message = err instanceof Error ? err.message : String(err);
     result = {
       available: false,
@@ -221,7 +273,10 @@ export async function detectGithub(repoRoot: string): Promise<ForgeAvailability>
   if (productEnv('DRY_RUN') === '1') return { available: true };
   const context = githubContext(repoRoot);
   const hit = detectCache.get(context.key);
-  if (hit && Date.now() - hit.at < CACHE_MS) return hit.result;
+  if (hit && Date.now() - hit.at < CACHE_MS) {
+    recordGithubCacheHit('detect');
+    return hit.result;
+  }
   const pending = detectInflight.get(context.key);
   if (pending) return pending;
   const probe = probeGithub(repoRoot, context).finally(() => detectInflight.delete(context.key));

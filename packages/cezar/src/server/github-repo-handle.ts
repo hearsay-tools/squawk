@@ -1,5 +1,5 @@
 import { productEnv } from '../core/product-env.ts';
-import { gh, githubContext, parseOwnerName } from './github-cli.ts';
+import { gh, ghInteractive, githubContext, parseOwnerName } from './github-cli.ts';
 import type { RepoHandleDiscovery } from '../core/repo-handle-discovery.ts';
 
 // The repo handle for the per-commit checks query (#525 Phase 2). Memoized per repoRoot — stable
@@ -20,7 +20,12 @@ const repoDiscoveryFlights = new Map<string, RepoDiscoveryFlight>();
 
 /** Each subscriber owns a lease, not the subprocess. Only the last cancellation aborts it.
  * Keep the rejecting promise intact so strict callers retain gh's diagnostic. */
-export function sharedRepoHandle(repoRoot: string, signal?: AbortSignal, context = githubContext(repoRoot)): Promise<RepoHandle> {
+export function sharedRepoHandle(
+  repoRoot: string,
+  signal?: AbortSignal,
+  context = githubContext(repoRoot),
+  onSpawn?: () => void,
+): Promise<RepoHandle> {
   if (signal?.aborted) return Promise.reject(signal.reason);
   const memo = repoHandleCache.get(context.key);
   if (memo !== undefined) return Promise.resolve(memo);
@@ -29,8 +34,14 @@ export function sharedRepoHandle(repoRoot: string, signal?: AbortSignal, context
     const controller = new AbortController();
     const created: RepoDiscoveryFlight = {
       controller, owners: 0,
-      promise: gh(repoRoot, ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'], 15_000, controller.signal, context)
-        .then(parseOwnerName),
+      promise: ghInteractive(
+        repoRoot,
+        ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'],
+        15_000,
+        controller.signal,
+        context,
+        onSpawn,
+      ).then(parseOwnerName),
     };
     created.promise = created.promise.then(handle => {
       // A disposed owner may complete late; it must not overwrite a replacement discovery.

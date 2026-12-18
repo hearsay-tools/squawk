@@ -1,4 +1,4 @@
-import { z } from '@hearsay-tools/squawk/plugin';
+import { ForgeRateLimitedError, z } from '@hearsay-tools/squawk/plugin';
 import { REFERENCE_STATUS_MAX } from '@hearsay-tools/squawk/plugin/contract/github';
 import { mergedPullRequestObservations } from './merge-observations.ts';
 import { refStatusQuery } from './github-ref-status-query.ts';
@@ -279,6 +279,7 @@ async function fetchRefStatusChunk(
       );
     });
   } catch (err) {
+    if (err instanceof ForgeRateLimitedError) throw err;
     out.failed.push(...chunk);
     out.reason ??= firstLine(err instanceof Error ? err.message : String(err));
   }

@@ -239,10 +239,10 @@ export interface ForgeProjectClientOptional {
   item?(kind: 'issue' | 'pr', number: number, options?: { refresh?: boolean }): Promise<GithubItemResponse>;
   issueComments?(number: number, options?: { refresh?: boolean }): Promise<GithubCommentsData>;
   commentCounts?(kind: 'issue' | 'pr', numbers: number[], options?: { refresh?: boolean }): Promise<GithubCommentCountsData>;
-  checks?(numbers: number[]): Promise<GithubChecksData>;
+  checks?(numbers: number[], options?: { refresh?: boolean }): Promise<GithubChecksData>;
   searchItems?(kind: 'issue' | 'pr', query: string, options?: { limit?: number }): Promise<GithubSearchData>;
   viewItem?(kind: 'issue' | 'pr', number: number): Promise<GithubItem | null>;
-  refStatus?(input: { prs?: number[]; issues?: number[] }): Promise<GithubRefStatusData>;
+  refStatus?(input: { prs?: number[]; issues?: number[] }, options?: { refresh?: boolean }): Promise<GithubRefStatusData>;
   /** Statuses the client already holds; never starts a request. */
   cachedRefStatuses?(numbers: Iterable<number>): ForgeRefStatuses;
   /** Forget cached state of the task's own PRs after Squawk pushed their branch. */

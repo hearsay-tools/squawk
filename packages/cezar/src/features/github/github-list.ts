@@ -1,11 +1,12 @@
-import { z } from '@hearsay-tools/squawk/plugin';
+import { ForgeRateLimitedError, z } from '@hearsay-tools/squawk/plugin';
 import { GITHUB_SEARCH_MAX } from '@hearsay-tools/squawk/plugin/contract/github';
 import { productEnv } from '../../core/product-env.ts';
 import { mergedPullRequestObservations } from './merge-observations.ts';
-import { gh, githubContext, parseOwnerName, type GithubContext } from '../../server/github-cli.ts';
+import { githubContext, parseOwnerName, type GithubContext } from '../../server/github-cli.ts';
 import { forgettingNameOnMiss, resolveRepoHandle } from '../../server/github-repo-handle.ts';
 import { fetchViewerLogin } from './github-filters.ts';
 import {
+  assertInteractiveGithubGateReady,
   CACHE_MS,
   firstLine,
   ghAuthor,
@@ -15,10 +16,13 @@ import {
   ghLabel,
   mockGithub,
   resolveRepoHandleStrict,
+  runInteractiveGh,
   type GithubData,
   type GithubItem,
   type GraphqlRunner,
 } from './github-shared.ts';
+import { recordGithubCacheHit, type GithubTelemetrySurface } from './github-telemetry.ts';
+import { SingleflightGroup } from './singleflight.ts';
 import type { ForgeItem, ForgeListOptions, ForgeSearchData } from './types.ts';
 
 /** GitHub GraphQL rejects `first` above 100 (EXCESSIVE_PAGINATION); larger limits walk pages. */
@@ -113,12 +117,20 @@ export async function fetchListConnection(
 let listRequestOrder = 0;
 const listRefreshOrder = new Map<string, number>();
 const listCache = new Map<string, { contextKey: string; order: number; at: number; limit: number; data: GithubData }>();
+const listFlights = new SingleflightGroup<GithubData>();
 const LIST_CACHE_MAX = 50;
+
+export function __clearGithubListCacheForTests(): void {
+  listCache.clear();
+  listRefreshOrder.clear();
+  listFlights.clear();
+}
 
 export function evictGithubListCaches(contextKey: string): void {
   listCache.forEach((entry, key) => {
     if (entry.contextKey === contextKey) listCache.delete(key);
   });
+  listFlights.invalidateMatching((key) => key.startsWith(`${contextKey}\0`));
 }
 
 export const GH_MAX_LIMIT = 1000;
@@ -127,7 +139,7 @@ export const GH_MAX_LIMIT = 1000;
 export type GithubPageRequest = Pick<ForgeListOptions, 'issuesCursor' | 'prsCursor' | 'issuesDone' | 'prsDone'>;
 
 function listPageKey(contextKey: string, page: GithubPageRequest): string {
-  return JSON.stringify([contextKey, page.issuesCursor ?? null, page.prsCursor ?? null, !!page.issuesDone, !!page.prsDone]);
+  return `${contextKey}\0${JSON.stringify([page.issuesCursor ?? null, page.prsCursor ?? null, !!page.issuesDone, !!page.prsDone])}`;
 }
 
 type ListCacheHit = NonNullable<ReturnType<typeof listCache.get>>;
@@ -240,18 +252,20 @@ async function loadGithubPage(
   page: GithubPageRequest,
   key: string,
   order: number,
+  isCurrent: () => boolean,
 ): Promise<GithubData> {
   const timeout = capped > 100 ? 30_000 : 15_000;
-  const ownerName = await resolveRepoHandleStrict(repoRoot, context);
+  assertInteractiveGithubGateReady();
+  const ownerName = await resolveRepoHandleStrict(repoRoot, context, 'list');
   if (!ownerName) return { available: false, reason: 'Could not resolve this repository on GitHub.', issues: [], prs: [] };
   const runGraphql: GraphqlRunner = (query, variables) =>
-    forgettingNameOnMiss(repoRoot, () => gh(repoRoot, ghGraphqlArgs(query, variables), timeout, undefined, context));
+    forgettingNameOnMiss(repoRoot, () => runInteractiveGh('list', repoRoot, ghGraphqlArgs(query, variables), timeout, undefined, context));
   const firstPage = isFirstGithubPage(page);
   const [issuesPage, prsPage, viewerLogin] = await Promise.all([
     fetchListConnection(runGraphql, ownerName.owner, ownerName.name, 'issues', capped, page.issuesCursor, page.issuesDone),
     fetchListConnection(runGraphql, ownerName.owner, ownerName.name, 'pullRequests', capped, page.prsCursor, page.prsDone),
     firstPage
-      ? fetchViewerLogin((query) => gh(repoRoot, ghGraphqlArgs(query), 8_000, undefined, context))
+      ? fetchViewerLogin((query) => runInteractiveGh('list', repoRoot, ghGraphqlArgs(query), 8_000, undefined, context))
       : Promise.resolve(undefined),
   ]);
   const labelColors: Record<string, string> = {};
@@ -269,7 +283,7 @@ async function loadGithubPage(
     issuesNextCursor: issuesPage.nextCursor,
     prsNextCursor: prsPage.nextCursor,
   });
-  storeGithubPage(key, context.key, order, capped, data);
+  if (isCurrent()) storeGithubPage(key, context.key, order, capped, data);
   return data;
 }
 
@@ -280,14 +294,21 @@ export async function fetchGithub(repoRoot: string, refresh = false, limit = 30,
   const key = listPageKey(context.key, page);
   const hit = listCache.get(key);
   const cached = cachedGithubPage(hit, refresh, capped);
-  if (cached) return cached;
-  const order = ++listRequestOrder;
-  if (refresh && isFirstGithubPage(page)) rememberListRefresh(context.key, order, key);
-  try {
-    return await loadGithubPage(repoRoot, context, capped, page, key, order);
-  } catch (err) {
-    return { available: false, reason: ghFailureReason(err), issues: [], prs: [] };
+  if (cached) {
+    recordGithubCacheHit('list');
+    return cached;
   }
+  const flightKey = `${key}\0${capped}`;
+  return listFlights.run(flightKey, refresh, async (isCurrent) => {
+    const order = ++listRequestOrder;
+    if (refresh && isFirstGithubPage(page)) rememberListRefresh(context.key, order, key);
+    try {
+      return await loadGithubPage(repoRoot, context, capped, page, key, order, isCurrent);
+    } catch (err) {
+      if (err instanceof ForgeRateLimitedError) throw err;
+      return { available: false, reason: ghFailureReason(err), issues: [], prs: [] };
+    }
+  });
 }
 
 /** Hits per search. */
@@ -353,15 +374,18 @@ async function viewGithubHit(
   repoRoot: string,
   kind: 'issue' | 'pr',
   number: number,
+  context: GithubContext,
+  surface: GithubTelemetrySurface,
 ): Promise<z.infer<typeof ghViewHitSchema> | null> {
   try {
-    const out = await gh(repoRoot, [
+    assertInteractiveGithubGateReady();
+    const out = await runInteractiveGh(surface, repoRoot, [
       kind === 'pr' ? 'pr' : 'issue',
       'view',
       String(number),
       '--json',
       kind === 'pr' ? `${SEARCH_FIELDS},isDraft,additions,deletions,state,mergedAt` : `${SEARCH_FIELDS},assignees`,
-    ]);
+    ], 15_000, undefined, context);
     const hit = ghViewHitSchema.parse(JSON.parse(out));
     if (kind === 'pr' && hit.state === 'MERGED') {
       const handle = await resolveRepoHandle(repoRoot);
@@ -369,6 +393,7 @@ async function viewGithubHit(
     }
     return hit;
   } catch (err) {
+    if (err instanceof ForgeRateLimitedError) throw err;
     if (MISSING_ITEM_RE.test(err instanceof Error ? err.message : String(err))) return null;
     throw err;
   }
@@ -380,9 +405,17 @@ async function finishViewHit(
   number: number,
   hit: z.infer<typeof ghViewHitSchema>,
   labelColors: Record<string, string>,
+  context: GithubContext,
+  surface: GithubTelemetrySurface,
 ): Promise<ForgeItem> {
-  const commentsCount = z.number().int().nonnegative().parse(JSON.parse(await gh(repoRoot,
-    ['api', `repos/{owner}/{repo}/issues/${number}`, '--jq', '.comments'], 8_000)));
+  const commentsCount = z.number().int().nonnegative().parse(JSON.parse(await runInteractiveGh(
+    surface,
+    repoRoot,
+    ['api', `repos/{owner}/{repo}/issues/${number}`, '--jq', '.comments'],
+    8_000,
+    undefined,
+    context,
+  )));
   return toSearchItem(kind, { ...hit, commentsCount }, labelColors);
 }
 
@@ -395,9 +428,11 @@ export async function viewGithubItem(
   kind: 'issue' | 'pr',
   number: number,
   labelColors: Record<string, string> = {},
+  context = githubContext(repoRoot),
+  surface: GithubTelemetrySurface = 'viewItem',
 ): Promise<ForgeItem | null> {
-  const hit = await viewGithubHit(repoRoot, kind, number);
-  return hit ? finishViewHit(repoRoot, kind, number, hit, labelColors) : null;
+  const hit = await viewGithubHit(repoRoot, kind, number, context, surface);
+  return hit ? finishViewHit(repoRoot, kind, number, hit, labelColors, context, surface) : null;
 }
 
 /**
@@ -427,31 +462,34 @@ export async function searchGithubItems(
       .map(item => item.kind === 'pr' ? { ...item, checks: null } : item);
     return { available: true, items, truncated: items.length >= capped };
   }
+  const context = githubContext(repoRoot);
   const labelColors: Record<string, string> = {};
   const numeric = trimmed.replace(/^#/, '');
   try {
+    assertInteractiveGithubGateReady();
     if (/^\d+$/.test(numeric)) {
       const number = Number(numeric);
       let hit: z.infer<typeof ghViewHitSchema> | null = null;
       try {
-        hit = await viewGithubHit(repoRoot, kind, number);
-      } catch {
+        hit = await viewGithubHit(repoRoot, kind, number, context, 'searchItems');
+      } catch (err) {
+        if (err instanceof ForgeRateLimitedError) throw err;
         // fall through
       }
       if (hit) {
-        const item = await finishViewHit(repoRoot, kind, number, hit, labelColors);
+        const item = await finishViewHit(repoRoot, kind, number, hit, labelColors, context, 'searchItems');
         return { available: true, items: [item], labelColors };
       }
     }
     const handle =
       (await resolveRepoHandle(repoRoot)) ??
       parseOwnerName(
-        await gh(repoRoot, ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner']),
+        await runInteractiveGh('searchItems', repoRoot, ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'], 15_000, undefined, context),
       );
     if (!handle) {
       return { available: false, reason: 'no GitHub remote to search', items: [] };
     }
-    const out = await forgettingNameOnMiss(repoRoot, () => gh(repoRoot, [
+    const out = await forgettingNameOnMiss(repoRoot, () => runInteractiveGh('searchItems', repoRoot, [
       'search',
       kind === 'pr' ? 'prs' : 'issues',
       '--repo',
@@ -462,7 +500,7 @@ export async function searchGithubItems(
       searchJsonFields(kind),
       '--',
       trimmed,
-    ]));
+    ], 15_000, undefined, context));
     const hits = z.array(ghSearchHitSchema).parse(JSON.parse(out));
     const prefix = `/${handle.owner}/${handle.name}/${kind === 'pr' ? 'pull' : 'issues'}/`.toLowerCase();
     if (hits.some(hit => {
@@ -476,6 +514,7 @@ export async function searchGithubItems(
       labelColors,
     };
   } catch (err) {
+    if (err instanceof ForgeRateLimitedError) throw err;
     const message = err instanceof Error ? err.message : String(err);
     const reason = /ENOENT/.test(message)
       ? 'gh CLI not found — install it and run `gh auth login`'

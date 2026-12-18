@@ -1,15 +1,21 @@
-import { z } from '@hearsay-tools/squawk/plugin';
+import { ForgeRateLimitedError, z } from '@hearsay-tools/squawk/plugin';
 import { CHECKS_MAX } from '@hearsay-tools/squawk/plugin/contract/github';
 import { productEnv } from '../../core/product-env.ts';
-import { gh, githubContext, parseOwnerName } from '../../server/github-cli.ts';
+import { githubContext, type GithubContext } from '../../server/github-cli.ts';
 import {
+  assertInteractiveGithubGateReady,
   CACHE_MS,
-  firstLine,
+  forgettingNameOnMiss,
   ghGraphqlArgs,
+  ghUnavailableReason,
   mockGithub,
+  resolveRepoHandleStrict,
   rollupToChecks,
+  runInteractiveGh,
   type GraphqlRunner,
 } from './github-shared.ts';
+import { recordGithubCacheHit } from './github-telemetry.ts';
+import { BatchedSingleflight } from './singleflight.ts';
 import type { ForgeTimelineEvent } from './types.ts';
 
 /** SHAs per rollup query. Aliases resolve independently, so a chunk that fails costs only its own
@@ -55,7 +61,8 @@ export async function fetchCommitChecks(
           ? rollupToChecks([{ state: node.statusCheckRollup.state, status: null, conclusion: null }])
           : null;
       });
-    } catch {
+    } catch (err) {
+      if (err instanceof ForgeRateLimitedError) throw err;
       // A failed chunk costs only its own glyphs; the rest still resolve.
     }
   }
@@ -127,7 +134,8 @@ export async function fetchPrChecks(
           ? rollupToChecks([{ state: rollup.state, status: null, conclusion: null }]) ?? null
           : null;
       });
-    } catch {
+    } catch (err) {
+      if (err instanceof ForgeRateLimitedError) throw err;
       // A failed chunk costs only its own glyphs; the rest still resolve.
     }
   }
@@ -137,55 +145,96 @@ export async function fetchPrChecks(
 const checksCache = new Map<string, { at: number; glyph: ChecksGlyph }>();
 export const CHECKS_CACHE_MAX = 500;
 
+type ChecksFlightResult = { glyph: ChecksGlyph } | { reason: string };
+const checksFlights = new BatchedSingleflight<ChecksFlightResult>(CHECKS_CACHE_MAX);
+
 /** Test hook — the per-PR checks cache would otherwise leak state across cases in one process. */
 export function __clearChecksCacheForTests(): void {
   checksCache.clear();
+  checksFlights.clear();
+}
+
+export function evictGithubChecksCaches(contextKey: string): void {
+  const prefix = `${contextKey}\0`;
+  for (const key of [...checksCache.keys()]) {
+    if (key.startsWith(prefix)) checksCache.delete(key);
+  }
+  checksFlights.invalidateMatching((key) => key.startsWith(prefix));
+}
+
+function sharedChecksMisses(
+  repoRoot: string,
+  numbers: number[],
+  context: GithubContext,
+  refresh: boolean,
+): Promise<Array<[number, ChecksFlightResult]>> {
+  return checksFlights.run(
+    numbers,
+    (n) => `${context.key}\0${n}`,
+    refresh,
+    (owned) => {
+      assertInteractiveGithubGateReady();
+      return (async (): Promise<{ fetched: Record<number, ChecksGlyph> } | { reason: string }> => {
+        const ownerName = await resolveRepoHandleStrict(repoRoot, context, 'checks');
+        if (!ownerName) return { reason: 'repository handle unavailable' };
+        const runGraphql: GraphqlRunner = (query, variables) => {
+          const args = ghGraphqlArgs(query, variables);
+          return forgettingNameOnMiss(repoRoot, () => runInteractiveGh('checks', repoRoot, args, 15_000, undefined, context));
+        };
+        return { fetched: await fetchPrChecks(runGraphql, ownerName.owner, ownerName.name, owned) };
+      })();
+    },
+    (n, key, result, canStore) => {
+      if ('reason' in result) return { reason: result.reason };
+      const glyph: ChecksGlyph = n in result.fetched ? result.fetched[n]! : null;
+      if (canStore()) {
+        checksCache.delete(key);
+        checksCache.set(key, { at: Date.now(), glyph });
+        while (checksCache.size > CHECKS_CACHE_MAX) {
+          const oldest = checksCache.keys().next().value;
+          if (oldest === undefined) break;
+          checksCache.delete(oldest);
+        }
+      }
+      return { glyph };
+    },
+  );
 }
 
 /**
  * Lazy checks glyphs for the given PR numbers (route-facing).
  */
-export async function fetchGithubChecks(repoRoot: string, numbers: number[]): Promise<GithubChecksData> {
+export async function fetchGithubChecks(
+  repoRoot: string,
+  numbers: number[],
+  options?: { refresh?: boolean },
+): Promise<GithubChecksData> {
   if (productEnv('DRY_RUN') === '1') return mockGithubChecks(numbers);
+  const refresh = options?.refresh === true;
   const wanted = [...new Set(numbers)].filter((n) => Number.isInteger(n) && n > 0).slice(0, GH_CHECKS_MAX);
   const checks: Record<number, ChecksGlyph> = {};
   const misses: number[] = [];
+  let cacheHits = 0;
   const now = Date.now();
   const context = githubContext(repoRoot);
   for (const n of wanted) {
     const hit = checksCache.get(`${context.key}\0${n}`);
-    if (hit && now - hit.at < CACHE_MS) checks[n] = hit.glyph;
-    else misses.push(n);
+    if (!refresh && hit && now - hit.at < CACHE_MS) {
+      cacheHits++;
+      checks[n] = hit.glyph;
+    } else misses.push(n);
   }
+  if (cacheHits > 0) recordGithubCacheHit('checks');
   if (misses.length === 0) return { available: true, checks };
   try {
-    const repoOut = await gh(repoRoot, ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'], undefined, undefined, context);
-    const ownerName = parseOwnerName(repoOut);
-    if (!ownerName) return { available: false, reason: 'repository handle unavailable' };
-    const runGraphql: GraphqlRunner = (query, variables) => {
-      const args = ghGraphqlArgs(query, variables);
-      return gh(repoRoot, args, undefined, undefined, context);
-    };
-    const fetched = await fetchPrChecks(runGraphql, ownerName.owner, ownerName.name, misses);
-    for (const n of misses) {
-      const glyph: ChecksGlyph = n in fetched ? fetched[n]! : null;
-      checks[n] = glyph;
-      checksCache.set(`${context.key}\0${n}`, { at: now, glyph });
-    }
-    while (checksCache.size > CHECKS_CACHE_MAX) {
-      const oldest = checksCache.keys().next().value;
-      if (oldest === undefined) break;
-      checksCache.delete(oldest);
+    const entries = await sharedChecksMisses(repoRoot, misses, context, refresh);
+    for (const [n, result] of entries) {
+      if ('reason' in result) return { available: false, reason: result.reason };
+      checks[n] = result.glyph;
     }
     return { available: true, checks };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    return {
-      available: false,
-      reason: /ENOENT/.test(message)
-        ? 'gh CLI not found — install it and run `gh auth login`'
-        : firstLine(message),
-    };
+    return { available: false, reason: ghUnavailableReason(err) };
   }
 }
 

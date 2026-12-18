@@ -1,12 +1,15 @@
 import { productEnv } from '../../core/product-env.ts';
 import { githubContext, type GithubContext } from '../../server/github-cli.ts';
 import {
+  assertInteractiveGithubGateReady,
   CACHE_MS,
-  firstLine,
+  ghUnavailableReason,
   mockGithub,
   refStatusGraphql,
   resolveRepoHandleStrict,
 } from './github-shared.ts';
+import { recordGithubCacheHit } from './github-telemetry.ts';
+import { BatchedSingleflight } from './singleflight.ts';
 import type { ChecksGlyph } from './github-checks.ts';
 import {
   derivePrReferenceStatus,
@@ -24,7 +27,7 @@ const refStatusCache = new Map<
 const REF_STATUS_CACHE_MAX = 500;
 
 type RefStatusResult = { resolved: ResolvedReference | null; unknownSince?: number } | { reason: string };
-const refStatusFlights = new Map<string, Promise<RefStatusResult>>();
+const refStatusFlights = new BatchedSingleflight<RefStatusResult>(REF_STATUS_CACHE_MAX);
 
 /** Test-only: drop the per-reference cache so cases don't leak state into each other. */
 export function __clearRefStatusCacheForTests(): void {
@@ -37,8 +40,9 @@ export function __seedRefStatusCacheForTests(
   repoRoot: string,
   entries: Array<[number, ResolvedReference]>,
 ): void {
+  const context = githubContext(repoRoot);
   for (const [number, resolved] of entries) {
-    refStatusCache.set(refStatusKey(repoRoot, number), { at: Date.now(), resolved });
+    refStatusCache.set(refStatusKey(repoRoot, number, context), { at: Date.now(), resolved });
   }
 }
 
@@ -46,8 +50,9 @@ export function __seedRefStatusCacheForTests(
  * Invalidate one reference after a known mutation.
  */
 export function forgetRefStatus(repoRoot: string, number: number): void {
-  refStatusCache.delete(refStatusKey(repoRoot, number));
-  refStatusFlights.delete(refStatusKey(repoRoot, number));
+  const key = refStatusKey(repoRoot, number);
+  refStatusCache.delete(key);
+  refStatusFlights.invalidate(key);
 }
 
 /**
@@ -58,9 +63,12 @@ export function readCachedRefStatuses(
   numbers: Iterable<number>,
 ): { prs: Record<number, ReferenceStatus>; issues: Record<number, ReferenceStatus> } {
   const out = { prs: {} as Record<number, ReferenceStatus>, issues: {} as Record<number, ReferenceStatus> };
+  const unique = new Set(numbers);
+  if (unique.size === 0) return out;
+  const context = githubContext(repoRoot);
   const now = Date.now();
-  for (const number of new Set(numbers)) {
-    const hit = refStatusCache.get(refStatusKey(repoRoot, number));
+  for (const number of unique) {
+    const hit = refStatusCache.get(refStatusKey(repoRoot, number, context));
     if (!hit || !hit.resolved || now - hit.at >= refStatusTtl(hit.resolved, hit.unknownSince, now)) continue;
     out[hit.resolved.kind === 'pr' ? 'prs' : 'issues'][number] = hit.resolved.status;
   }
@@ -108,43 +116,38 @@ function batchRecheckAfter(rechecks: (number | null)[]): number | null {
   return soonest;
 }
 
-async function sharedRefStatusMisses(repoRoot: string, numbers: number[], context: GithubContext): Promise<Array<[number, RefStatusResult]>> {
-  const pending = new Map<number, Promise<RefStatusResult>>();
-  const owned: number[] = [];
-  for (const n of numbers) {
-    const flight = refStatusFlights.get(refStatusKey(repoRoot, n, context));
-    if (flight) pending.set(n, flight);
-    else owned.push(n);
-  }
-  if (owned.length) {
-    const batch = (async () => {
-      const handle = await resolveRepoHandleStrict(repoRoot, context);
-      if (!handle) throw new Error('repository handle unavailable');
-      return fetchRefStatuses(refStatusGraphql(repoRoot, context), handle.owner, handle.name, owned);
-    })();
-    for (const n of owned) {
-      const key = refStatusKey(repoRoot, n, context);
-      const tracked = refStatusFlights.size < REF_STATUS_CACHE_MAX;
-      const promise: Promise<RefStatusResult> = batch.then(result => {
-        if (result.failed.includes(n)) return { reason: result.reason ?? 'GitHub could not be reached' };
-        const storedAt = Date.now();
-        const entry = result.resolved[n] ?? null;
-        const unknownSince = entry?.mergeable === 'unknown'
-          ? (refStatusCache.get(key)?.unknownSince ?? storedAt) : undefined;
-        const value = { resolved: entry, ...(unknownSince === undefined ? {} : { unknownSince }) };
-        if (tracked && refStatusFlights.get(key) === promise) {
-          refStatusCache.set(key, { at: storedAt, ...value });
-          while (refStatusCache.size > REF_STATUS_CACHE_MAX) refStatusCache.delete(refStatusCache.keys().next().value!);
-        }
-        return value;
-      }).finally(() => {
-        if (refStatusFlights.get(key) === promise) refStatusFlights.delete(key);
-      });
-      if (tracked) refStatusFlights.set(key, promise);
-      pending.set(n, promise);
-    }
-  }
-  return Promise.all(numbers.map(async n => [n, await pending.get(n)!] as [number, RefStatusResult]));
+function sharedRefStatusMisses(
+  repoRoot: string,
+  numbers: number[],
+  context: GithubContext,
+  refresh: boolean,
+): Promise<Array<[number, RefStatusResult]>> {
+  return refStatusFlights.run(
+    numbers,
+    (n) => refStatusKey(repoRoot, n, context),
+    refresh,
+    (owned) => {
+      assertInteractiveGithubGateReady();
+      return (async () => {
+        const handle = await resolveRepoHandleStrict(repoRoot, context, 'refStatus');
+        if (!handle) throw new Error('repository handle unavailable');
+        return fetchRefStatuses(refStatusGraphql(repoRoot, context, 'refStatus'), handle.owner, handle.name, owned);
+      })();
+    },
+    (n, key, result, canStore) => {
+      if (result.failed.includes(n)) return { reason: result.reason ?? 'GitHub could not be reached' };
+      const storedAt = Date.now();
+      const entry = result.resolved[n] ?? null;
+      const unknownSince = entry?.mergeable === 'unknown'
+        ? (refStatusCache.get(key)?.unknownSince ?? storedAt) : undefined;
+      const value = { resolved: entry, ...(unknownSince === undefined ? {} : { unknownSince }) };
+      if (canStore()) {
+        refStatusCache.set(key, { at: storedAt, ...value });
+        while (refStatusCache.size > REF_STATUS_CACHE_MAX) refStatusCache.delete(refStatusCache.keys().next().value!);
+      }
+      return value;
+    },
+  );
 }
 
 /**
@@ -153,8 +156,10 @@ async function sharedRefStatusMisses(repoRoot: string, numbers: number[], contex
 export async function fetchGithubRefStatus(
   repoRoot: string,
   input: { prs?: number[]; issues?: number[] },
+  options?: { refresh?: boolean },
 ): Promise<GithubRefStatusData> {
   const context = githubContext(repoRoot);
+  const refresh = options?.refresh === true;
   const asPrs = sanitizeRefNumbers(input.prs);
   const asIssues = sanitizeRefNumbers(input.issues);
   if (productEnv('DRY_RUN') === '1') return mockGithubRefStatus(asPrs, asIssues);
@@ -170,12 +175,17 @@ export async function fetchGithubRefStatus(
     if (entry.mergeable === 'conflicting') conflicts.push(number);
   };
   const misses: number[] = [];
+  let cacheHits = 0;
   const now = Date.now();
   for (const n of wanted) {
     const hit = refStatusCache.get(refStatusKey(repoRoot, n, context));
-    if (!hit || now - hit.at >= refStatusTtl(hit.resolved, hit.unknownSince, now)) misses.push(n);
-    else file(n, hit.resolved, hit.unknownSince);
+    if (refresh || !hit || now - hit.at >= refStatusTtl(hit.resolved, hit.unknownSince, now)) misses.push(n);
+    else {
+      cacheHits++;
+      file(n, hit.resolved, hit.unknownSince);
+    }
   }
+  if (cacheHits > 0) recordGithubCacheHit('refStatus');
   if (misses.length === 0) {
     return {
       available: true,
@@ -186,7 +196,7 @@ export async function fetchGithubRefStatus(
     };
   }
   try {
-    const entries = await sharedRefStatusMisses(repoRoot, misses, context);
+    const entries = await sharedRefStatusMisses(repoRoot, misses, context, refresh);
     let failure: string | undefined;
     for (const [n, result] of entries) {
       if ('reason' in result) failure ??= result.reason;
@@ -207,12 +217,9 @@ export async function fetchGithubRefStatus(
       recheckAfterMs: batchRecheckAfter(rechecks),
     };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
     return {
       available: false,
-      reason: /ENOENT/.test(message)
-        ? 'gh CLI not found — install it and run `gh auth login`'
-        : firstLine(message),
+      reason: ghUnavailableReason(err),
       recheckAfterMs: REF_STATUS_RETRY_MS,
     };
   }

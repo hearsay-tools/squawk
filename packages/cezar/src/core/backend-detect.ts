@@ -68,7 +68,7 @@ function ghEnv(env: NodeJS.ProcessEnv): Array<string | null> {
 }
 
 /** The file `gh auth login` and `gh auth logout` rewrite. */
-function ghHostsFile(env: NodeJS.ProcessEnv): string | undefined {
+export function ghHostsFile(env: NodeJS.ProcessEnv): string | undefined {
   if (env.GH_CONFIG_DIR) return join(env.GH_CONFIG_DIR, 'hosts.yml');
   if (env.XDG_CONFIG_HOME) return join(env.XDG_CONFIG_HOME, 'gh', 'hosts.yml');
   if (process.platform === 'win32' && env.AppData) return join(env.AppData, 'GitHub CLI', 'hosts.yml');

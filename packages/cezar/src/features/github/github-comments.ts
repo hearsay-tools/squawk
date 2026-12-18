@@ -1,4 +1,4 @@
-import { z } from '@hearsay-tools/squawk/plugin';
+import { ForgeRateLimitedError, z } from '@hearsay-tools/squawk/plugin';
 import {
   GITHUB_COMMENT_COUNTS_MAX,
   type GithubCommentCountsData,
@@ -6,22 +6,27 @@ import {
 } from '@hearsay-tools/squawk/plugin/contract/github';
 import { defined } from '../../core/defined.ts';
 import { productEnv } from '../../core/product-env.ts';
-import { gh, githubContext } from '../../server/github-cli.ts';
+import { githubContext, type GithubContext } from '../../server/github-cli.ts';
 import { resolveRepoHandle } from '../../server/github-repo-handle.ts';
 import { fetchTimelinePages, normalizeEvents, TIMELINE_PER_PAGE, type TimelinePages } from './github-timeline.ts';
 import { viewGithubItem } from './github-list.ts';
 import { CHECKS_CACHE_MAX, fetchCommitChecks } from './github-checks.ts';
 import {
+  assertInteractiveGithubGateReady,
   CACHE_MS,
   detectGithub,
   firstLine,
   ghFailureReason,
   ghGraphqlArgs,
+  ghUnavailableReason,
   mockGithub,
   refStatusGraphql,
   resolveRepoHandleStrict,
+  runInteractiveGh,
   type GraphqlRunner,
 } from './github-shared.ts';
+import { recordGithubCacheHit } from './github-telemetry.ts';
+import { BatchedSingleflight, SingleflightGroup } from './singleflight.ts';
 import type { ForgeComment, ForgeCommentsData, ForgeTimelineEvent } from './types.ts';
 
 const ghCommentUser = z.object({ login: z.string(), avatar_url: z.string().nullish() }).nullish();
@@ -98,6 +103,7 @@ export function mergeThread(
 }
 
 const commentsCache = new Map<string, { at: number; data: ForgeCommentsData }>();
+const commentsFlights = new SingleflightGroup<ForgeCommentsData>();
 const COMMENTS_CACHE_MAX = 50;
 
 function cacheComments(key: string, data: ForgeCommentsData): void {
@@ -113,21 +119,28 @@ function cacheComments(key: string, data: ForgeCommentsData): void {
 /** Test-only: drop the per-thread cache so cases don't leak state into each other. */
 export function __clearCommentsCacheForTests(): void {
   commentsCache.clear();
+  commentsFlights.clear();
+  commentCountsCache.clear();
+  commentCountFlights.clear();
 }
 
 const itemCache = new Map<string, { at: number; data: Extract<GithubItemResponse, { available: true }> }>();
+const itemFlights = new SingleflightGroup<GithubItemResponse>();
 
-function itemCacheKey(repoRoot: string, kind: 'issue' | 'pr', number: number): string {
-  return `${githubContext(repoRoot).key}\0${kind}#${number}`;
+function itemCacheKey(context: GithubContext, kind: 'issue' | 'pr', number: number): string {
+  return `${context.key}\0${kind}#${number}`;
 }
 
 export function forgetGithubItem(repoRoot: string, kind: 'issue' | 'pr', number: number): void {
-  itemCache.delete(itemCacheKey(repoRoot, kind, number));
+  const key = itemCacheKey(githubContext(repoRoot), kind, number);
+  itemCache.delete(key);
+  itemFlights.invalidate(key);
 }
 
 /** Test-only: drop the single-item cache. */
 export function __clearGithubItemCacheForTests(): void {
   itemCache.clear();
+  itemFlights.clear();
 }
 
 export async function fetchGithubItem(
@@ -143,34 +156,37 @@ export async function fetchGithubItem(
       ? { available: true, item, labelColors: mock.labelColors ?? {} }
       : { available: true, item: null };
   }
-  const key = itemCacheKey(repoRoot, kind, number);
+  const context = githubContext(repoRoot);
+  const key = itemCacheKey(context, kind, number);
   const hit = itemCache.get(key);
-  if (!refresh && hit && Date.now() - hit.at < CACHE_MS) return hit.data;
-  try {
-    const forge = await detectGithub(repoRoot);
-    if (!forge.available) return { available: false, reason: forge.reason ?? 'GitHub is unavailable' };
-    const labelColors: Record<string, string> = {};
-    const item = await viewGithubItem(repoRoot, kind, number, labelColors);
-    const data: Extract<GithubItemResponse, { available: true }> = {
-      available: true, item, ...(item ? { labelColors } : {}),
-    };
-    itemCache.delete(key);
-    itemCache.set(key, { at: Date.now(), data });
-    while (itemCache.size > COMMENTS_CACHE_MAX) {
-      const oldest = itemCache.keys().next().value;
-      if (oldest === undefined) break;
-      itemCache.delete(oldest);
-    }
-    return data;
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    return {
-      available: false,
-      reason: /ENOENT/.test(message)
-        ? 'gh CLI not found — install it and run `gh auth login`'
-        : firstLine(message),
-    };
+  if (!refresh && hit && Date.now() - hit.at < CACHE_MS) {
+    recordGithubCacheHit('item');
+    return hit.data;
   }
+  return itemFlights.run(key, refresh, async (isCurrent) => {
+    try {
+      assertInteractiveGithubGateReady();
+      const forge = await detectGithub(repoRoot);
+      if (!forge.available) return { available: false, reason: forge.reason ?? 'GitHub is unavailable' };
+      const labelColors: Record<string, string> = {};
+      const item = await viewGithubItem(repoRoot, kind, number, labelColors, context, 'item');
+      const data: Extract<GithubItemResponse, { available: true }> = {
+        available: true, item, ...(item ? { labelColors } : {}),
+      };
+      if (isCurrent()) {
+        itemCache.delete(key);
+        itemCache.set(key, { at: Date.now(), data });
+        while (itemCache.size > COMMENTS_CACHE_MAX) {
+          const oldest = itemCache.keys().next().value;
+          if (oldest === undefined) break;
+          itemCache.delete(oldest);
+        }
+      }
+      return data;
+    } catch (err) {
+      return { available: false, reason: ghUnavailableReason(err) };
+    }
+  });
 }
 
 const itemDetailSchema = z.object({
@@ -179,21 +195,36 @@ const itemDetailSchema = z.object({
   deletions: z.number().int().nonnegative().optional(),
 });
 
-async function fetchItemDetail(repoRoot: string, kind: 'issue' | 'pr', number: number): Promise<ForgeCommentsData['detail']> {
+async function fetchItemDetail(
+  repoRoot: string,
+  kind: 'issue' | 'pr',
+  number: number,
+  context: GithubContext,
+): Promise<ForgeCommentsData['detail']> {
   try {
-    const out = await gh(repoRoot, [kind, 'view', String(number), '--json', kind === 'pr' ? 'body,additions,deletions' : 'body']);
+    const out = await runInteractiveGh(
+      'comments',
+      repoRoot,
+      [kind, 'view', String(number), '--json', kind === 'pr' ? 'body,additions,deletions' : 'body'],
+      15_000,
+      undefined,
+      context,
+    );
     const parsed = itemDetailSchema.parse(JSON.parse(out));
     return {
       body: (parsed.body ?? '').slice(0, COMMENT_BODY_CAP),
       ...(kind === 'pr' && parsed.additions !== undefined ? { additions: parsed.additions } : {}),
       ...(kind === 'pr' && parsed.deletions !== undefined ? { deletions: parsed.deletions } : {}),
     };
-  } catch {
+  } catch (err) {
+    if (err instanceof ForgeRateLimitedError) throw err;
     return undefined;
   }
 }
 
 const commentCountsCache = new Map<string, { at: number; count: number }>();
+type CommentCountFlightResult = { count: number | undefined } | { reason: string };
+const commentCountFlights = new BatchedSingleflight<CommentCountFlightResult>(CHECKS_CACHE_MAX);
 const commentCountsSchema = z.object({
   data: z.object({
     repository: z.record(z.string(), z.object({ comments: z.object({ totalCount: z.number().int().nonnegative() }) }).nullable()),
@@ -201,15 +232,59 @@ const commentCountsSchema = z.object({
 });
 
 export function evictGithubCommentCaches(contextKey: string): void {
-  commentCountsCache.forEach((_value, key) => {
-    if (key.startsWith(`${contextKey}\0`)) commentCountsCache.delete(key);
-  });
-  commentsCache.forEach((_value, key) => {
-    if (key.startsWith(`${contextKey}\0`)) commentsCache.delete(key);
-  });
-  itemCache.forEach((_value, key) => {
-    if (key.startsWith(`${contextKey}\0`)) itemCache.delete(key);
-  });
+  const prefix = `${contextKey}\0`;
+  for (const map of [commentCountsCache, commentsCache, itemCache] as const) {
+    for (const key of [...map.keys()]) {
+      if (key.startsWith(prefix)) map.delete(key);
+    }
+  }
+  commentCountFlights.invalidateMatching((key) => key.startsWith(prefix));
+  commentsFlights.invalidateMatching((key) => key.startsWith(prefix));
+  itemFlights.invalidateMatching((key) => key.startsWith(prefix));
+}
+
+function sharedCommentCountMisses(
+  repoRoot: string,
+  kind: 'issue' | 'pr',
+  misses: number[],
+  context: GithubContext,
+  refresh: boolean,
+): Promise<Array<[number, CommentCountFlightResult]>> {
+  return commentCountFlights.run(
+    misses,
+    (n) => `${context.key}\0${kind}\0${n}`,
+    refresh,
+    (owned) => {
+      assertInteractiveGithubGateReady();
+      return (async (): Promise<{ rows: Record<string, { comments: { totalCount: number } } | null> } | { reason: string }> => {
+        const handle = await resolveRepoHandleStrict(repoRoot, context, 'commentCounts');
+        if (!handle) return { reason: 'Could not resolve this repository on GitHub.' };
+        const fields = owned.map((n) => `n${n}: issueOrPullRequest(number: ${n}) {
+      ... on Issue { comments { totalCount } }
+      ... on PullRequest { comments { totalCount } }
+    }`).join('\n');
+        const raw = await refStatusGraphql(repoRoot, context, 'commentCounts')(
+          `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${fields} } }`,
+          { owner: handle.owner, name: handle.name },
+        );
+        return { rows: commentCountsSchema.parse(JSON.parse(raw)).data.repository };
+      })();
+    },
+    (n, key, result, canStore) => {
+      if ('reason' in result) return { reason: result.reason };
+      const count = result.rows[`n${n}`]?.comments.totalCount;
+      if (count !== undefined && canStore()) {
+        commentCountsCache.delete(key);
+        commentCountsCache.set(key, { at: Date.now(), count });
+        while (commentCountsCache.size > CHECKS_CACHE_MAX) {
+          const oldest = commentCountsCache.keys().next().value;
+          if (oldest === undefined) break;
+          commentCountsCache.delete(oldest);
+        }
+      }
+      return { count };
+    },
+  );
 }
 
 /**
@@ -223,40 +298,27 @@ export async function fetchGithubCommentCounts(
   const wanted = [...new Set(numbers)].filter((n) => Number.isSafeInteger(n) && n > 0).slice(0, GITHUB_COMMENT_COUNTS_MAX);
   const counts: Record<number, number> = {};
   const misses: number[] = [];
+  let cacheHits = 0;
   const now = Date.now();
   const keyOf = (n: number) => `${context.key}\0${kind}\0${n}`;
   for (const n of wanted) {
     const hit = commentCountsCache.get(keyOf(n));
-    if (!refresh && hit && now - hit.at < CACHE_MS) counts[n] = hit.count;
-    else misses.push(n);
+    if (!refresh && hit && now - hit.at < CACHE_MS) {
+      cacheHits++;
+      counts[n] = hit.count;
+    } else misses.push(n);
   }
+  if (cacheHits > 0) recordGithubCacheHit('commentCounts');
   if (misses.length === 0) return { available: true, counts };
   try {
-    const handle = await resolveRepoHandleStrict(repoRoot, context);
-    if (!handle) return { available: false, reason: 'Could not resolve this repository on GitHub.' };
-    const fields = misses.map((n) => `n${n}: issueOrPullRequest(number: ${n}) {
-      ... on Issue { comments { totalCount } }
-      ... on PullRequest { comments { totalCount } }
-    }`).join('\n');
-    const raw = await refStatusGraphql(repoRoot, context)(
-      `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${fields} } }`,
-      { owner: handle.owner, name: handle.name },
-    );
-    const rows = commentCountsSchema.parse(JSON.parse(raw)).data.repository;
-    for (const n of misses) {
-      const count = rows[`n${n}`]?.comments.totalCount;
-      if (count === undefined) continue;
-      counts[n] = count;
-      commentCountsCache.delete(keyOf(n));
-      commentCountsCache.set(keyOf(n), { at: now, count });
-    }
-    while (commentCountsCache.size > CHECKS_CACHE_MAX) {
-      const oldest = commentCountsCache.keys().next().value;
-      if (oldest === undefined) break;
-      commentCountsCache.delete(oldest);
+    const entries = await sharedCommentCountMisses(repoRoot, kind, misses, context, refresh);
+    for (const [n, result] of entries) {
+      if ('reason' in result) return { available: false, reason: result.reason };
+      if (result.count !== undefined) counts[n] = result.count;
     }
     return { available: true, counts };
   } catch (err) {
+    if (err instanceof ForgeRateLimitedError) throw err;
     return { available: false, reason: ghFailureReason(err) };
   }
 }
@@ -271,8 +333,8 @@ function mockGithubCommentCounts(kind: 'issue' | 'pr', numbers: number[]): Githu
   return { available: true, counts };
 }
 
-function commentsCacheKey(repoRoot: string, kind: 'issue' | 'pr', number: number): string {
-  return `${githubContext(repoRoot).key}\0${kind}#${number}`;
+function commentsCacheKey(context: GithubContext, kind: 'issue' | 'pr', number: number): string {
+  return `${context.key}\0${kind}#${number}`;
 }
 
 function cachedGithubComments(key: string, refresh: boolean): ForgeCommentsData | undefined {
@@ -281,8 +343,8 @@ function cachedGithubComments(key: string, refresh: boolean): ForgeCommentsData 
   return undefined;
 }
 
-function legacyIssueComments(repoRoot: string, number: number): () => Promise<string> {
-  return () => gh(repoRoot, ['api', `repos/{owner}/{repo}/issues/${number}/comments`, '--paginate']);
+function legacyIssueComments(repoRoot: string, number: number, context: GithubContext): () => Promise<string> {
+  return () => runInteractiveGh('comments', repoRoot, ['api', `repos/{owner}/{repo}/issues/${number}/comments`, '--paginate'], 15_000, undefined, context);
 }
 
 function parseUnknownRows(raw: string): unknown[] {
@@ -293,9 +355,10 @@ function commentedTimelineRows(rows: unknown[]): unknown[] {
   return rows.filter((row) => (row as { event?: unknown } | null)?.event === 'commented');
 }
 
-async function fetchIssueTimelinePages(repoRoot: string, number: number): Promise<TimelinePages> {
+async function fetchIssueTimelinePages(repoRoot: string, number: number, context: GithubContext): Promise<TimelinePages> {
   return fetchTimelinePages((page, timeoutMs) =>
-    gh(
+    runInteractiveGh(
+      'comments',
       repoRoot,
       [
         'api',
@@ -304,6 +367,8 @@ async function fetchIssueTimelinePages(repoRoot: string, number: number): Promis
         `repos/{owner}/{repo}/issues/${number}/timeline?per_page=${TIMELINE_PER_PAGE}&page=${page}`,
       ],
       timeoutMs,
+      undefined,
+      context,
     ),
   );
 }
@@ -316,7 +381,8 @@ async function topUpTimelineComments(
   if (!(stoppedShort && commentRows.length < THREAD_ENTRY_CAP)) return commentRows;
   try {
     return parseUnknownRows(await legacyComments());
-  } catch {
+  } catch (err) {
+    if (err instanceof ForgeRateLimitedError) throw err;
     return commentRows;
   }
 }
@@ -332,6 +398,7 @@ async function loadGithubThreadSource(
   repoRoot: string,
   number: number,
   legacyComments: () => Promise<string>,
+  context: GithubContext,
 ): Promise<GithubThreadSource> {
   const source: GithubThreadSource = {
     commentRows: [],
@@ -340,7 +407,7 @@ async function loadGithubThreadSource(
     stoppedShort: false,
   };
   try {
-    const pages = await fetchIssueTimelinePages(repoRoot, number);
+    const pages = await fetchIssueTimelinePages(repoRoot, number, context);
     source.stoppedShort = pages.stoppedShort;
     source.commentRows = commentedTimelineRows(pages.rows);
     const normalized = normalizeEvents(pages.rows);
@@ -353,6 +420,7 @@ async function loadGithubThreadSource(
     );
     return source;
   } catch (timelineErr) {
+    if (timelineErr instanceof ForgeRateLimitedError) throw timelineErr;
     const message = timelineErr instanceof Error ? timelineErr.message : String(timelineErr);
     if (/ENOENT/.test(message)) throw timelineErr;
     source.commentRows = parseUnknownRows(await legacyComments());
@@ -374,14 +442,18 @@ function applyCommitChecks(
   }
 }
 
-async function attachCommitChecks(repoRoot: string, events: ForgeTimelineEvent[] | undefined): Promise<void> {
+async function attachCommitChecks(
+  repoRoot: string,
+  events: ForgeTimelineEvent[] | undefined,
+  context: GithubContext,
+): Promise<void> {
   const commitShas = (events ?? []).flatMap((event) => (event.kind === 'committed' && event.sha ? [event.sha] : []));
   if (commitShas.length === 0) return;
   const handle = await resolveRepoHandle(repoRoot);
   if (!handle) return;
   const runGraphql: GraphqlRunner = (query, variables) => {
     const args = ghGraphqlArgs(query, variables);
-    return gh(repoRoot, args);
+    return runInteractiveGh('comments', repoRoot, args, 15_000, undefined, context);
   };
   applyCommitChecks(events ?? [], await fetchCommitChecks(runGraphql, handle.owner, handle.name, commitShas));
 }
@@ -391,10 +463,18 @@ async function mergeGithubThread(
   kind: 'issue' | 'pr',
   number: number,
   commentRows: unknown[],
+  context: GithubContext,
 ): Promise<{ comments: ForgeComment[]; truncated: boolean }> {
   const parts: ForgeComment[][] = [normalizeComments(commentRows)];
   if (kind === 'pr') {
-    const reviewsOut = await gh(repoRoot, ['api', `repos/{owner}/{repo}/pulls/${number}/reviews`, '--paginate']);
+    const reviewsOut = await runInteractiveGh(
+      'comments',
+      repoRoot,
+      ['api', `repos/{owner}/{repo}/pulls/${number}/reviews`, '--paginate'],
+      15_000,
+      undefined,
+      context,
+    );
     parts.push(normalizeReviews(JSON.parse(reviewsOut)));
   }
   return mergeThread(parts);
@@ -412,13 +492,18 @@ async function loadGithubComments(
   kind: 'issue' | 'pr',
   number: number,
   key: string,
+  context: GithubContext,
+  isCurrent: () => boolean,
 ): Promise<ForgeCommentsData> {
-  const legacyComments = legacyIssueComments(repoRoot, number);
-  const detail = fetchItemDetail(repoRoot, kind, number);
+  assertInteractiveGithubGateReady();
+  const legacyComments = legacyIssueComments(repoRoot, number, context);
+  const detail = fetchItemDetail(repoRoot, kind, number, context);
+  // Avoid unhandled rejections if thread loading rejects before `await detail`.
+  detail.catch(() => undefined);
   try {
-    const source = await loadGithubThreadSource(repoRoot, number, legacyComments);
-    await attachCommitChecks(repoRoot, source.events);
-    const { comments, truncated } = await mergeGithubThread(repoRoot, kind, number, source.commentRows);
+    const source = await loadGithubThreadSource(repoRoot, number, legacyComments, context);
+    await attachCommitChecks(repoRoot, source.events, context);
+    const { comments, truncated } = await mergeGithubThread(repoRoot, kind, number, source.commentRows, context);
     const data: ForgeCommentsData = defined({
       available: true as const,
       comments,
@@ -427,9 +512,10 @@ async function loadGithubComments(
     if (source.events) data.events = source.events;
     const itemDetail = await detail;
     if (itemDetail) data.detail = itemDetail;
-    cacheComments(key, data);
+    if (isCurrent()) cacheComments(key, data);
     return data;
   } catch (err) {
+    if (err instanceof ForgeRateLimitedError) throw err;
     return { available: false, reason: commentsFailureReason(err), comments: [] };
   }
 }
@@ -441,10 +527,14 @@ export async function fetchGithubComments(
   refresh = false,
 ): Promise<ForgeCommentsData> {
   if (productEnv('DRY_RUN') === '1') return mockGithubComments(kind, number);
-  const key = commentsCacheKey(repoRoot, kind, number);
+  const context = githubContext(repoRoot);
+  const key = commentsCacheKey(context, kind, number);
   const cached = cachedGithubComments(key, refresh);
-  if (cached) return cached;
-  return loadGithubComments(repoRoot, kind, number, key);
+  if (cached) {
+    recordGithubCacheHit('comments');
+    return cached;
+  }
+  return commentsFlights.run(key, refresh, (isCurrent) => loadGithubComments(repoRoot, kind, number, key, context, isCurrent));
 }
 
 /** A dry-run avatar the browser draws without a network request: an inline SVG data URI. The
