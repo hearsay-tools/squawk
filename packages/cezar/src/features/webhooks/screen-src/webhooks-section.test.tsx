@@ -115,6 +115,22 @@ afterEach(() => {
 })
 
 describe('Webhooks', () => {
+  it.each([
+    { field: 'token', invalid: { token: 'private-token' }, error: 'Invalid webhook response.' },
+    { field: 'trigger', invalid: { triggers: ['unknown'] }, error: 'Invalid webhook triggers.' },
+  ])('rejects an unexpected $field without exposing the response and recovers on Retry', async ({ invalid, error }) => {
+    webhooks = [hook('w1')]
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ webhooks: [{ ...hook('w1'), ...invalid }] }))
+    renderWithCockpitKit(<SettingsDraftScope><ProjectWebhooksField projectId="demo" /></SettingsDraftScope>, { projectId: 'demo' })
+    expect((await screen.findByRole('alert')).textContent).toContain(error)
+    expect(document.body.innerHTML).not.toContain('private-token')
+    expect(screen.queryByText('Team bot')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('Team bot')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(document.body.innerHTML).not.toContain('private-token')
+  })
+
   it('starts empty, and Add webhook opens a draft that Create posts', async () => {
     const { queryClient } = await renderSection()
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
