@@ -152,7 +152,8 @@ export const MAX_COCKPIT_TASK_ACTIONS = 8;
 type PayloadValue = string | number | boolean | null | PayloadList | PayloadObject;
 interface PayloadList extends Array<PayloadValue> {}
 interface PayloadObject { [key: string]: PayloadValue }
-const payloadValue: z.ZodType<PayloadValue, PayloadValue> = z.json();
+// Keep Zod’s original input so emitted request declarations need no private type names.
+const payloadValue: z.ZodType<PayloadValue, z.input<ReturnType<typeof z.json>>> = z.json();
 const payload = z.record(z.string(), payloadValue).refine(value =>
   utf8Bytes(JSON.stringify(value)) <= 4096, 'Action payload exceeds 4 KiB').optional();
 export const cockpitTaskRequestSchema = z.strictObject({ providerId: cockpitItemIdSchema, payload });
