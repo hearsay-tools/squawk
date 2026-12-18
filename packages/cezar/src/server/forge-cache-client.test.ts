@@ -74,7 +74,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-describe('CachedForgeClient and Phase 1 structural checks #2-#4 (hearsay-tools/squawk#5557)', () => {
+describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squawk#5557)', () => {
   let tempDir: string;
   let home: Home;
   let repoRoot: string;
@@ -101,7 +101,7 @@ describe('CachedForgeClient and Phase 1 structural checks #2-#4 (hearsay-tools/s
     rmSync(tempDir, { recursive: true, force: true });
   });
 
-  describe('cacheContextKey and context isolation (Structural check #2)', () => {
+  describe('cacheContextKey and context isolation (Structural check 2)', () => {
     it('derives live GitHub cacheContextKey from remote and auth, failing closed when unknown', () => {
       execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
       execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/acme/alpha.git'], { cwd: repoRoot });
@@ -245,7 +245,7 @@ describe('CachedForgeClient and Phase 1 structural checks #2-#4 (hearsay-tools/s
     });
   });
 
-  describe('Phase 1 fresh-TTL defaults and rebuildability (Structural check #3)', () => {
+  describe('Phase 1 fresh-TTL defaults and rebuildability (Structural check 3)', () => {
     it('keeps prMergeState live-only in fresh-TTL mode, preserves missing optional methods, and recovers from corrupt/read-only cache', async () => {
       const clock = makeClock();
       const prMergeState = vi.fn<NonNullable<ForgeProjectClient['prMergeState']>>()
@@ -298,7 +298,7 @@ describe('CachedForgeClient and Phase 1 structural checks #2-#4 (hearsay-tools/s
     });
   });
 
-  describe('Remote-host HTTP-only SWR convergence and warm runs-index boot (Structural check #4)', () => {
+  describe('Remote-host HTTP-only SWR convergence and warm runs-index boot (Structural check 4)', () => {
     it('converges refreshing -> fresh over plain HTTP with zero WebSockets, handles stale/rate-limited fallbacks, and warms runs-index on restart', async () => {
       const clock = makeClock();
       const bgRefresh = deferred<GithubData>();

@@ -441,37 +441,26 @@ export function persistRefStatusData(
   const conflictSet = new Set(data.conflicts ?? []);
   const seen = new Set<number>();
 
-  for (const [rawNum, status] of Object.entries(data.prs)) {
-    const number = Number(rawNum);
-    if (!Number.isInteger(number) || number <= 0) continue;
-    seen.add(number);
-    const entry: StoredRefStatusEntry = {
-      number,
-      refType: 'pr',
-      status,
-      conflicting: conflictSet.has(number),
-      recheckAfterMs: status === 'merged' ? null : (data.recheckAfterMs ?? DEFAULT_FRESH_TTL_MS),
-    };
-    const key: ForgeCacheKey = { contextKey: ctx.key, forgeId, method: 'refStatus', argsKey: String(number) };
-    coordinator.store.set(key, { payloadJson: JSON.stringify(entry), syncedAt }, access);
-    coordinator.clearFailure(key, ctx.persistOnDisk);
-  }
+  const writeGroup = (entries: Record<number, ReferenceStatus>, refType: 'pr' | 'issue') => {
+    for (const [rawNum, status] of Object.entries(entries)) {
+      const number = Number(rawNum);
+      if (!Number.isInteger(number) || number <= 0) continue;
+      seen.add(number);
+      const entry: StoredRefStatusEntry = {
+        number,
+        refType,
+        status,
+        conflicting: refType === 'pr' && conflictSet.has(number),
+        recheckAfterMs: refType === 'pr' && status === 'merged' ? null : (data.recheckAfterMs ?? DEFAULT_FRESH_TTL_MS),
+      };
+      const key: ForgeCacheKey = { contextKey: ctx.key, forgeId, method: 'refStatus', argsKey: String(number) };
+      coordinator.store.set(key, { payloadJson: JSON.stringify(entry), syncedAt }, access);
+      coordinator.clearFailure(key, ctx.persistOnDisk);
+    }
+  };
 
-  for (const [rawNum, status] of Object.entries(data.issues)) {
-    const number = Number(rawNum);
-    if (!Number.isInteger(number) || number <= 0) continue;
-    seen.add(number);
-    const entry: StoredRefStatusEntry = {
-      number,
-      refType: 'issue',
-      status,
-      conflicting: false,
-      recheckAfterMs: data.recheckAfterMs ?? DEFAULT_FRESH_TTL_MS,
-    };
-    const key: ForgeCacheKey = { contextKey: ctx.key, forgeId, method: 'refStatus', argsKey: String(number) };
-    coordinator.store.set(key, { payloadJson: JSON.stringify(entry), syncedAt }, access);
-    coordinator.clearFailure(key, ctx.persistOnDisk);
-  }
+  writeGroup(data.prs, 'pr');
+  writeGroup(data.issues, 'issue');
 
   for (const number of requestedNumbers) {
     if (!seen.has(number)) {

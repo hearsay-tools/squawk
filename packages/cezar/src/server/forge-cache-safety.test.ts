@@ -90,7 +90,7 @@ function seedContradictoryCache(
   });
 }
 
-describe('Phase 1 Structural check #1 — Safety-bypass guard (hearsay-tools/squawk#5557)', () => {
+describe('Phase 1 Structural check 1 — Safety-bypass guard (hearsay-tools/squawk#5557)', () => {
   let tempDir: string;
   let home: Home;
   let repoRoot: string;

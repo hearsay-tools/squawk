@@ -1,6 +1,6 @@
 /**
  * Per-number `refStatus` and boot-warm `cachedRefStatuses` engine over `ForgeCacheStore`
- * (spec `.ai/specs/2026-12-18-forge-local-cache.md` § Decisions #4).
+ * (spec `.ai/specs/2026-12-18-forge-local-cache.md` Decision 4).
  */
 import type { GithubRefStatusData } from '@open-mercato/cezar-contract/github';
 import type { ReferenceStatus } from '@open-mercato/cezar-contract/reference-status';
@@ -113,69 +113,68 @@ export async function readRefStatusThroughCache(
     else env.coordinator.deleteKey(key, access);
   }
 
+  const ctxState: RefBatchQuery = { env, raw, ctx, forgeId, prsWanted, issuesWanted, allWanted, hits, now };
   if (forceRefresh) {
     return fetchRefBatchForeground(env, raw, ctx, forgeId, prsWanted, issuesWanted, allWanted, hits);
   }
-  if (!env.swr) {
-    return readRefStatusFreshTtl(env, raw, ctx, forgeId, prsWanted, issuesWanted, allWanted, hits, now);
-  }
-  return readRefStatusSwr(env, raw, ctx, forgeId, prsWanted, issuesWanted, allWanted, hits, now);
+  return env.swr ? readRefStatusSwr(ctxState) : readRefStatusFreshTtl(ctxState);
 }
 
-async function readRefStatusFreshTtl(
-  env: RefStatusReaderEnv,
-  raw: ForgeProjectClient,
-  ctx: ForgeCacheContextKey,
-  forgeId: string,
-  prsWanted: number[],
-  issuesWanted: number[],
-  allWanted: number[],
-  hits: RefHitMap,
-  now: number,
-): Promise<GithubRefStatusData> {
+interface RefBatchQuery {
+  readonly env: RefStatusReaderEnv;
+  readonly raw: ForgeProjectClient;
+  readonly ctx: ForgeCacheContextKey;
+  readonly forgeId: string;
+  readonly prsWanted: number[];
+  readonly issuesWanted: number[];
+  readonly allWanted: number[];
+  readonly hits: RefHitMap;
+  readonly now: number;
+}
+
+async function fetchSubsetAndMerge(query: RefBatchQuery, toFetch: ReadonlySet<number>, keepHits: RefHitMap): Promise<GithubRefStatusData> {
+  const fetchPrs = query.prsWanted.filter((n) => toFetch.has(n));
+  const fetchIssues = query.issuesWanted.filter((n) => toFetch.has(n));
+  const fetched = await fetchRefBatchForeground(
+    query.env,
+    query.raw,
+    query.ctx,
+    query.forgeId,
+    fetchPrs,
+    fetchIssues,
+    [...toFetch],
+    undefined,
+  );
+  if (!fetched.available || keepHits.size === 0) return fetched;
+  return mergeRefStatusResponses(assembleRefStatus(keepHits), fetched);
+}
+
+async function readRefStatusFreshTtl(query: RefBatchQuery): Promise<GithubRefStatusData> {
   const freshHits: RefHitMap = new Map();
   const missingSet = new Set<number>();
-  for (const n of allWanted) {
-    const hit = hits.get(n);
-    if (hit && now - hit.entry.syncedAt < refStatusTtlMs(hit.parsed)) freshHits.set(n, hit);
+  for (const n of query.allWanted) {
+    const hit = query.hits.get(n);
+    if (hit && query.now - hit.entry.syncedAt < refStatusTtlMs(hit.parsed)) freshHits.set(n, hit);
     else missingSet.add(n);
   }
   if (missingSet.size === 0) {
     const assembled = assembleRefStatus(freshHits);
-    env.emitSync({ status: 'fresh', syncedAt: isoTime(oldestSyncedAt(freshHits, now)) });
+    query.env.emitSync({ status: 'fresh', syncedAt: isoTime(oldestSyncedAt(freshHits, query.now)) });
     return assembled;
   }
-
-  const missPrs = prsWanted.filter((n) => missingSet.has(n));
-  const missIssues = issuesWanted.filter((n) => missingSet.has(n));
-  const fetched = await fetchRefBatchForeground(env, raw, ctx, forgeId, missPrs, missIssues, [...missingSet], undefined);
-  if (!fetched.available) return fetched;
-  return mergeRefStatusResponses(assembleRefStatus(freshHits), fetched);
+  return fetchSubsetAndMerge(query, missingSet, freshHits);
 }
 
-async function readRefStatusSwr(
-  env: RefStatusReaderEnv,
-  raw: ForgeProjectClient,
-  ctx: ForgeCacheContextKey,
-  forgeId: string,
-  prsWanted: number[],
-  issuesWanted: number[],
-  allWanted: number[],
-  hits: RefHitMap,
-  now: number,
-): Promise<GithubRefStatusData> {
+async function readRefStatusSwr(query: RefBatchQuery): Promise<GithubRefStatusData> {
+  const { env, raw, ctx, forgeId, prsWanted, issuesWanted, allWanted, hits, now } = query;
   const cold = allWanted.filter((n) => !hits.has(n));
   if (cold.length > 0) {
     const toFetch = new Set(cold);
     for (const [n, hit] of hits) {
       if (now - hit.entry.syncedAt >= SWR_COOLDOWN_MS) toFetch.add(n);
     }
-    const fetchPrs = prsWanted.filter((n) => toFetch.has(n));
-    const fetchIssues = issuesWanted.filter((n) => toFetch.has(n));
-    const fetched = await fetchRefBatchForeground(env, raw, ctx, forgeId, fetchPrs, fetchIssues, [...toFetch], undefined);
-    if (!fetched.available) return fetched;
     const remainingHits: RefHitMap = new Map([...hits].filter(([n]) => !toFetch.has(n)));
-    return remainingHits.size === 0 ? fetched : mergeRefStatusResponses(assembleRefStatus(remainingHits), fetched);
+    return fetchSubsetAndMerge(query, toFetch, remainingHits);
   }
 
   const assembled = assembleRefStatus(hits);

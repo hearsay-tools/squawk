@@ -226,7 +226,7 @@ export interface ForgeOpenPullRequests {
 export type ForgeRefStatuses = Pick<Extract<GithubRefStatusData, { available: true }>, 'prs' | 'issues'>;
 
 /**
- * Persistent cache scope for a project client (spec 2026-12-18-forge-local-cache § Decisions #3).
+ * Persistent cache scope for a project client (spec 2026-12-18-forge-local-cache Decision 3).
  * When `persistOnDisk` is false, caches fail closed for SQLite disk reads and writes and use
  * process-local memory only.
  */
