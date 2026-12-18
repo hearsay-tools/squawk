@@ -1,6 +1,10 @@
+import { QueryClientProvider } from '@tanstack/react-query'
+import { createQueryClient } from '@/api/query-client'
+import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
+import { useComposerOptions } from './new-task-controller'
 import { ACCOUNTS, HEALTH, HEALTH_MULTI, PROVIDERS_CONNECTED, PROVIDERS_MULTI, PROVIDERS_NONE, WORKFLOWS, WORKSPACE_CONFIG, PLAN, FALLBACK_PLAN, requests, deferredJson, serve, renderNewTask, textarea, sourcePill, location, draftSource, pillReady, startTask, postedBody, planToggle, startToggle, stepIds, planTask } from './new-task.testkit'
 
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, renderHook, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { workspaceQueryKeys } from '@/api/queries'
 import type { HealthResponse } from '@open-mercato/cezar-api-client'
@@ -522,7 +526,56 @@ describe('the Notify webhook toggle (#589)', () => {
     bootProject: 'demo',
     projectsDir: '~/cezar/projects',
   })
+  const options = [{ id: 'notify', group: 'run', kind: 'toggle', order: 10, label: 'Notify webhook', defaultValue: false,
+    hint: 'Send status changes', slot: 'notify-webhook-toggle', hintSlot: 'notify-webhook-subtitle',
+    title: 'Turn on to send to bot.example/hooks/cez', titleOn: 'Status changes go to bot.example/hooks/cez' }]
   const toggle = () => document.querySelector('[data-slot="notify-webhook-toggle"]') as HTMLButtonElement | null
+
+  it('fetches data only and resets the choice across project and host switches', async () => {
+    serve({ options })
+    const client = createQueryClient()
+    const { result, rerender, unmount } = renderHook((id: string) => useComposerOptions(id, false), {
+      initialProps: 'first', wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    })
+    try {
+      for (const id of ['first', 'second']) {
+        rerender(id)
+        await waitFor(() => expect(result.current.rows[0]?.on).toBe(false))
+        act(() => result.current.rows[0]!.onChange(true))
+        expect(result.current.pluginOptions).toEqual({ notify: true })
+      }
+      initHostContext({ pathname: '/h/remote/p/second/new' })
+      rerender('second')
+      await waitFor(() => expect(result.current.rows[0]?.on).toBe(false))
+      expect(requests.map(r => r.url)).toContain('/api/v1/hosts/remote/api/v1/p/second/cockpit/new-task-options')
+      expect(requests.some(r => r.url.includes('/cockpit/components/'))).toBe(false)
+    } finally { unmount(); resetHostContextForTests() }
+  })
+
+  it('renders access options even without core grants and submits explicit false for default-on choices', async () => {
+    serve({ options: [{ ...options[0], id: 'notes', group: 'access', label: 'Notes', defaultValue: true }] })
+    renderNewTask()
+    await pillReady()
+    await waitFor(() => expect(toggle()?.getAttribute('aria-checked')).toBe('true'))
+    expect(toggle()!.closest('fieldset')?.textContent).toContain('Task access')
+    fireEvent.click(toggle()!)
+    fireEvent.change(textarea(), { target: { value: 'do it' } })
+    await startTask()
+    expect(postedBody()).toMatchObject({ pluginOptions: { notes: false } })
+  })
+
+  it('omits disabled options and carries enabled choices into a planned start', async () => {
+    serve({ options: [...options, { ...options[0], id: 'direct', slot: 'direct', disabledWhenPlanFirst: true, defaultValue: true }] })
+    renderNewTask()
+    await pillReady()
+    await waitFor(() => expect(toggle()).not.toBeNull())
+    fireEvent.click(toggle()!)
+    await planTask()
+    expect(document.querySelector<HTMLButtonElement>('[data-slot="direct"]')?.disabled).toBe(true)
+    fireEvent.click(document.querySelector('[data-slot="plan-start"]') as HTMLElement)
+    await waitFor(() => expect(postedBody()).toBeDefined())
+    expect(postedBody()).toHaveProperty('pluginOptions', { notify: true })
+  })
 
   it('is not rendered when the project has no webhook, and the start body says nothing', async () => {
     serve({ projects: registry() })
@@ -533,10 +586,11 @@ describe('the Notify webhook toggle (#589)', () => {
     fireEvent.change(textarea(), { target: { value: 'do it' } })
     await startTask()
     expect(postedBody()).not.toHaveProperty('notify')
+    expect(postedBody()).not.toHaveProperty('pluginOptions')
   })
 
   it('renders off when the project has a webhook, and sends notify:true once checked', async () => {
-    serve({ projects: registry({ url: 'https://bot.example/hooks/cez', tokenSet: true }) })
+    serve({ options, projects: registry({ url: 'https://bot.example/hooks/cez', tokenSet: true }) })
     renderNewTask()
     await pillReady()
     await waitFor(() => expect(toggle()).not.toBeNull())
@@ -548,11 +602,11 @@ describe('the Notify webhook toggle (#589)', () => {
     expect(toggle()!.getAttribute('aria-checked')).toBe('true')
     fireEvent.change(textarea(), { target: { value: 'do it' } })
     await startTask()
-    expect(postedBody()).toMatchObject({ notify: true })
+    expect(postedBody()).toMatchObject({ pluginOptions: { notify: true } })
   })
 
   it('never shows the query string in the label or the tooltip (#594 review)', async () => {
-    serve({ projects: registry({ url: 'https://bot.example/hooks/cez?key=secret', tokenSet: true }) })
+    serve({ options, projects: registry({ url: 'https://bot.example/hooks/cez?key=secret', tokenSet: true }) })
     renderNewTask()
     await pillReady()
     await waitFor(() => expect(toggle()).not.toBeNull())
@@ -578,12 +632,13 @@ describe('the Notify webhook toggle (#589)', () => {
     fireEvent.change(textarea(), { target: { value: 'do it' } })
     await startTask()
     expect(postedBody()).not.toHaveProperty('notify')
+    expect(postedBody()).not.toHaveProperty('pluginOptions')
   })
 
   it('keeps the toggle visible while health is still loading', async () => {
     const pendingHealth = deferredJson<typeof HEALTH>()
     serve({
-      health: pendingHealth.fetch,
+      health: pendingHealth.fetch, options,
       projects: registry({ url: 'https://bot.example/hooks/cez', tokenSet: true }),
     })
     renderNewTask()

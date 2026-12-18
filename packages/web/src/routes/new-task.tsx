@@ -46,7 +46,7 @@ import {
   useNewTaskDeepLink,
   useNewTaskDraft,
   useNewTaskSubmit,
-  useNotifyWebhook,
+  useComposerOptions,
   usePromptTemplates,
   useProviderReadyFocus,
   useSourceSelection,
@@ -143,12 +143,12 @@ export function NewTaskRoute() {
   const accounts = useAccountSelection(engine.displayRunner, draft.agentProfile)
   const sources = useSourceSelection(draft.source, uiState, engine.displayRunner, accounts.agentProfile)
   const { source, sourcesReady, skillList } = sources
-  const webhook = useNotifyWebhook(urlProjectId)
+  const composer = useComposerOptions(urlProjectId, draft.planFirst)
   const runOn = useRunOnHost({
     draftProjectId,
     urlProjectId,
-    localProjects: webhook.projectList,
-    bootProject: webhook.bootProject,
+    localProjects: composer.projectList,
+    bootProject: composer.bootProject,
     draftText: draft.text,
     draftSource: source,
     attachmentCount,
@@ -169,7 +169,7 @@ export function NewTaskRoute() {
     sourcesReady,
     source,
     runMode,
-    notifyOn: webhook.notifyOn,
+    pluginOptions: composer.pluginOptions,
     uiState,
     mounted,
     clearStarted,
@@ -242,7 +242,7 @@ export function NewTaskRoute() {
           skillAccount={accounts.agentProfile}
           footerStart={
             <ComposerFooterStart
-              projects={webhook.projectList}
+              projects={composer.projectList}
               urlProjectId={urlProjectId}
               templates={templates}
               onInsertTemplate={(text) => composerRef.current?.insertAtCaret(text)}
@@ -277,7 +277,7 @@ export function NewTaskRoute() {
               hasGit={hasGit}
               runMode={runMode}
               taskAccess={taskAccess}
-              webhook={{ targets: webhook.webhookTargets, on: webhook.notifyOn, onChange: webhook.setNotifyChoice }}
+              options={composer.rows}
               completionDisabled={starting || planning}
             />
           }
@@ -322,7 +322,7 @@ export function NewTaskRoute() {
       <RunOnArrivalDialog
         pending={pendingArrival}
         draftProjectId={draftProjectId}
-        projects={webhook.projectList}
+        projects={composer.projectList}
         onCancel={cancelArrival}
         onConfirm={confirmArrival}
       />
