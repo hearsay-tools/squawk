@@ -11,6 +11,13 @@ import { BUNDLED_FEATURE_CAPABILITIES } from '@/test/capabilities.testkit'
 import { SettingsSidebar } from './settings-sidebar'
 import { visibleSettingsSections } from './registry'
 
+// Only replace browser asset loading. The registered feature renders its own heading.
+vi.mock('../plugin-screens/plugin-component-host', async original => {
+  const { PluginComponentHost } = await original<typeof import('../plugin-screens/plugin-component-host')>()
+  const load = () => import('../../../../cezar/src/features/webhooks/screen-src/components')
+  return { PluginComponentHost: (props: Parameters<typeof PluginComponentHost>[0]) => <PluginComponentHost {...props} load={load} /> }
+})
+
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
@@ -18,10 +25,17 @@ afterEach(() => {
 
 function settingsClient() {
   const client = createQueryClient()
-  client.setQueryData(queryKeys.health, {
+  const health = {
     bootProject: 'boot',
     capabilities: { ...BUNDLED_FEATURE_CAPABILITIES, settingsAdmin: true },
-  })
+    cockpitSettingsFields: [{ id: 'webhooks', section: 'project-general', order: 10, kind: 'component', componentId: 'webhooks' }],
+    cockpitComponents: [{
+      id: 'webhooks', place: 'settings-field', title: 'Webhooks', exportName: 'ProjectWebhooksField',
+      entryUrl: '/api/v1/cockpit/components/webhooks/entry.mjs',
+    }],
+  }
+  client.setQueryData(queryKeys.health, health)
+  client.setQueryData(['boot', 'health'], health)
   client.setQueryData(workspaceQueryKeys.projects, {
     bootProject: 'boot', projectsDir: '~/projects',
     projects: [{ id: 'boot', name: 'Demo', root: '/demo', addedAt: '2026-01-01T00:00:00Z', source: 'local', status: 'ok' }],
@@ -29,6 +43,7 @@ function settingsClient() {
   client.setQueryData(workspaceQueryKeys.config, { resources: { maxParallel: 4 } })
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input)
+    if (url.endsWith('/projects/boot/webhooks')) return Response.json({ webhooks: [] })
     const data = url.endsWith('/config')
       ? { baseBranch: null, defaultRunner: 'claude', systemPrompt: null, defaultModels: {}, maxParallel: 2 }
       : url.endsWith('/providers/status') ? { providers: [] }
