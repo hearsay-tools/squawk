@@ -495,21 +495,47 @@ export function routeRunMode(input: {
   })
 }
 
+type OptionDescription = ReturnType<typeof useNewTaskOptions>['options'][number]
+type Choice = { description: OptionDescription; on: boolean }
+
+/** Compare validated public descriptions, not hidden destination identity. */
+function optionChanges(values: Map<string, Choice>, options: OptionDescription[]) {
+  return Array.from(values, ([id, choice]) => ({ id, choice, next: options.find(option => option.id === id) }))
+    .filter(({ choice, next }) => JSON.stringify(choice.description) !== JSON.stringify(next))
+}
+
 /** Choices belong to one composer, never the saved draft, a different host or another project. */
 export function useComposerOptions(urlProjectId: string | undefined, planFirst: boolean) {
   const projects = useProjects()
-  const { hostId, projectId, options } = useNewTaskOptions(urlProjectId)
-  const [selection, setSelection] = useState({ hostId, projectId, values: new Map<string, boolean>() })
+  const discovery = useNewTaskOptions(urlProjectId)
+  const { hostId, projectId, options, ready, failed, retry } = discovery
+  const [selection, setSelection] = useState({ hostId, projectId, values: new Map<string, Choice>() })
   const current = selection.hostId === hostId && selection.projectId === projectId
-  if (!current) setSelection({ hostId, projectId, values: new Map() })
-  const rows = options.map(option => ({
+  const values = current ? selection.values : new Map<string, Choice>()
+  if (!current) setSelection({ hostId, projectId, values })
+  const choose = (id: string, description: OptionDescription | undefined, on: boolean) => {
+    const updated = new Map(values)
+    if (description) updated.set(id, { description, on })
+    else updated.delete(id)
+    setSelection({ hostId, projectId, values: updated })
+  }
+  const changes = ready ? optionChanges(values, options) : []
+  const blocked = values.size > 0 && (!ready || changes.length > 0)
+  const rows = options.filter(option => !changes.some(change => change.id === option.id)).map(option => ({
     ...option,
-    on: (current ? selection.values.get(option.id) : undefined) ?? option.defaultValue,
+    on: values.get(option.id)?.on ?? option.defaultValue,
     disabled: planFirst && option.disabledWhenPlanFirst === true,
-    onChange: (on: boolean) => setSelection({ hostId, projectId, values: new Map(selection.values).set(option.id, on) }),
+    onChange: (on: boolean) => choose(option.id, option, on),
   }))
-  const pluginOptions = Object.fromEntries(rows.filter(row => !row.disabled && (row.on || row.defaultValue)).map(row => [row.id, row.on]))
-  return { rows, pluginOptions, projectList: projects.data?.projects ?? [], bootProject: projects.data?.bootProject }
+  const pluginOptions = () => {
+    if (blocked || !discovery.confirmed()) {
+      if (values.size) throw new Error('Review your task options before starting.')
+      return {}
+    }
+    return Object.fromEntries(rows.filter(row => !row.disabled && (row.on || row.defaultValue)).map(row => [row.id, row.on]))
+  }
+  return { rows, pluginOptions, review: { blocked, changes, choose, failed, retry, planFirst },
+    projectList: projects.data?.projects ?? [], bootProject: projects.data?.bootProject }
 }
 
 /**
@@ -626,7 +652,7 @@ export function useNewTaskSubmit(input: {
   sourcesReady: boolean
   source: TaskSource | null
   runMode: { worktree: boolean; autonomous: boolean }
-  pluginOptions: Record<string, boolean>
+  pluginOptions: () => Record<string, boolean>
   uiState: UiStateQuery
   mounted: MountedRef
   clearStarted: (revision: number) => void
@@ -684,7 +710,7 @@ export function useNewTaskSubmit(input: {
         autonomous: input.runMode.autonomous,
         ...accessOptions,
       }),
-      input.pluginOptions,
+      input.pluginOptions(),
     ))
     recordStartedSource(input.source, input.uiState, queryClient)
     started(created, submittedRevision)
@@ -712,7 +738,7 @@ export function useNewTaskSubmit(input: {
           images: plan.images,
           ...accessOptions,
         }),
-        input.pluginOptions,
+        input.pluginOptions(),
       ))
       setPlan(null)
       started(created, submittedRevision)

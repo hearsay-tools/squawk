@@ -542,7 +542,7 @@ describe('the Notify webhook toggle (#589)', () => {
         rerender(id)
         await waitFor(() => expect(result.current.rows[0]?.on).toBe(false))
         act(() => result.current.rows[0]!.onChange(true))
-        expect(result.current.pluginOptions).toEqual({ notify: true })
+        expect(result.current.pluginOptions()).toEqual({ notify: true })
       }
       initHostContext({ pathname: '/h/remote/p/second/new' })
       rerender('second')
@@ -550,6 +550,93 @@ describe('the Notify webhook toggle (#589)', () => {
       expect(requests.map(r => r.url)).toContain('/api/v1/hosts/remote/api/v1/p/second/cockpit/new-task-options')
       expect(requests.some(r => r.url.includes('/cockpit/components/'))).toBe(false)
     } finally { unmount(); resetHostContextForTests() }
+  })
+
+  it('never sends a pending choice or loses the draft and restores unchanged choices after refresh', async () => {
+    const pending = deferredJson<typeof options>()
+    const read = vi.fn(pending.fetch).mockResolvedValueOnce(Response.json(options))
+    serve({ options: read })
+    const { client } = renderNewTask()
+    await pillReady()
+    await waitFor(() => expect(toggle()).not.toBeNull())
+    fireEvent.click(toggle()!)
+    fireEvent.change(textarea(), { target: { value: 'keep me' } })
+    act(() => { void client.invalidateQueries({ queryKey: ['default', 'new-task-options'] }) })
+    await waitFor(() => expect(toggle()).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: 'Start task' }))
+    await waitFor(() => expect(textarea().value).toBe('keep me'))
+    expect(postedBody()).toBeUndefined()
+    await act(async () => pending.release([...options, { ...options[0]!, id: 'unrelated', slot: 'other' }]))
+    await waitFor(() => expect(toggle()?.getAttribute('aria-checked')).toBe('true'))
+    await startTask()
+    expect(postedBody()).toHaveProperty('pluginOptions', { notify: true })
+  })
+
+  const refresh = (client: ReturnType<typeof createQueryClient>) => act(async () => {
+    await client.invalidateQueries({ queryKey: ['default', 'new-task-options'] })
+  })
+
+  it.each(['Use updated option', 'Continue without it'])('requires a new decision before keyboard start: %s', async decision => {
+    const changed = [{ ...options[0], title: 'Send to new.example', titleOn: 'Sending to new.example' }]
+    serve({ options: vi.fn().mockResolvedValueOnce(Response.json(options)).mockResolvedValueOnce(Response.json(changed)) })
+    const { client } = renderNewTask()
+    await pillReady()
+    await waitFor(() => expect(toggle()).not.toBeNull())
+    fireEvent.click(toggle()!)
+    fireEvent.change(textarea(), { target: { value: 'keep me' } })
+    await refresh(client)
+    const choice = await screen.findByRole('button', { name: decision })
+    expect(toggle()?.getAttribute('aria-checked')).not.toBe('true')
+    await act(async () => { fireEvent.keyDown(textarea(), { key: 'Enter', ctrlKey: true }) })
+    expect(postedBody()).toBeUndefined()
+    expect(textarea().value).toBe('keep me')
+    fireEvent.click(choice)
+    await startTask()
+    if (decision === 'Use updated option') expect(postedBody()).toHaveProperty('pluginOptions', { notify: true })
+    else expect(postedBody()).not.toHaveProperty('pluginOptions')
+  })
+
+  it('offers only Continue without it after removal during plan review', async () => {
+    serve({ options: vi.fn().mockResolvedValueOnce(Response.json(options)).mockResolvedValueOnce(Response.json([])) })
+    const { client } = renderNewTask()
+    await waitFor(() => expect(toggle()).not.toBeNull())
+    fireEvent.click(toggle()!)
+    await planTask()
+    await refresh(client)
+    const skip = await screen.findByRole('button', { name: 'Continue without it' })
+    expect(screen.queryByText('Use updated option')).toBeNull()
+    const start = document.querySelector<HTMLButtonElement>('[data-slot="plan-start"]')!
+    expect(start.disabled).toBe(true)
+    fireEvent.click(skip)
+    fireEvent.click(start)
+    await waitFor(() => expect(postedBody()).toBeDefined())
+    expect(postedBody()).not.toHaveProperty('pluginOptions')
+  })
+
+  it('keeps an explicit off choice off after retry and Continue without it', async () => {
+    const current = [{ ...options[0], defaultValue: true }]
+    serve({ options: vi.fn().mockResolvedValueOnce(Response.json(current))
+      .mockResolvedValueOnce(Response.json({}, { status: 500 }))
+      .mockResolvedValueOnce(Response.json([{ ...current[0], hint: 'Changed' }])) })
+    const { client } = renderNewTask()
+    await pillReady()
+    await waitFor(() => expect(toggle()).not.toBeNull())
+    fireEvent.click(toggle()!)
+    fireEvent.change(textarea(), { target: { value: 'keep me' } })
+    await refresh(client)
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue without it' }))
+    await startTask()
+    expect(postedBody()).toHaveProperty('pluginOptions', { notify: false })
+  })
+
+  it('never gates a start on failed discovery without a choice', async () => {
+    serve({ options: () => Promise.resolve(Response.json({}, { status: 500 })) })
+    renderNewTask()
+    await pillReady()
+    fireEvent.change(textarea(), { target: { value: 'keep me' } })
+    await startTask()
+    expect(postedBody()).not.toHaveProperty('pluginOptions')
   })
 
   it('renders access options even without core grants and submits explicit false for default-on choices', async () => {

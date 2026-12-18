@@ -10,7 +10,7 @@ import { isHostPrefixed } from '@/lib/host-context'
 import { applyProviderStatusRow, parseProviderStatusEventRow } from '@/lib/provider-status'
 import { mainQueryKeys } from './hosts'
 import { attachHostWorkspaceListeners, reconcileMainHosts } from './global-host-events'
-import { applyWorkspaceStreamEvent, screenWorkspaceEventNames, WORKSPACE_EVENT_NAMES, type WorkspaceEventName } from './global-workspace-events'
+import { applyWorkspaceStreamEvent, refreshNewTaskOptions, screenWorkspaceEventNames, WORKSPACE_EVENT_NAMES, type WorkspaceEventName } from './global-workspace-events'
 import {
   applyRunDeleted,
   applyRunSummary,
@@ -185,6 +185,7 @@ function reconcile(queryClient: QueryClient, signal?: AbortSignal, periodic = fa
       runsIndexSync(queryClient).reconcile(),
       ...reconcileMainHosts(queryClient, periodic),
       queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.projects }),
+      refreshNewTaskOptions(queryClient),
       reconcileBackgroundQuery(queryClient, queryKeys.health),
       // The worktree panel's list/total (#483) — a run finishing or a reclaim changes it.
       queryClient.invalidateQueries({ queryKey: queryKeys.worktrees }),
@@ -715,6 +716,7 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
           reconcile(queryClient)
         }
         if (!everOpened) {
+          void refreshNewTaskOptions(queryClient)
           trackSseReconcile(() => reconcileRunLists(queryClient))
           // Health can change between the cold HTTP read and SSE connection.
           // Cancel that read and reconcile once after the completion listener is attached.
@@ -754,6 +756,7 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
             // Open alone may expose headers earlier. This once-per-attachment barrier catches
             // snapshots taken in that gap, without touching never-requested list keys.
             attachmentNeedsReconcile = false
+            void refreshNewTaskOptions(queryClient)
             trackSseReconcile(() => reconcileRunLists(queryClient))
             setWorkspaceLive(true)
           }

@@ -1,3 +1,4 @@
+import { useNewTaskOptions } from './cockpit-new-task-options'
 import { QueryClientProvider, QueryObserver, type QueryClient } from '@tanstack/react-query'
 import { openHumanWait } from '@/test/run-summary-fixture'
 import { act, cleanup, render, renderHook, waitFor } from '@testing-library/react'
@@ -1887,6 +1888,31 @@ describe('useGlobalEvents — reconcile doctrine', () => {
     await waitFor(() => expect(invalidatedKeys(invalidate)).toEqual([workspaceQueryKeys.runsIndex, queryKeys.health]))
   })
 
+
+  it.each(['project-updated', 'reconnect'])('replaces a cold options read on %s and scopes the warm refresh', async event => {
+    const { source } = mount()
+    await act(async () => source.open())
+    const stale = deferredResponse()
+    const option = { id: 'notes', order: 1, label: 'New', kind: 'toggle', group: 'run', defaultValue: false }
+    const reads = vi.fn(async () => json([option])).mockImplementationOnce(() => stale.promise)
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/new-task-options') ? reads() : json({})))
+    const view = renderHook(() => useNewTaskOptions(BOOT), { wrapper })
+    const remoteKey = [BOOT, 'new-task-options', 'other-host']
+    client.setQueryData(remoteKey, [])
+    expect(reads).toHaveBeenCalledTimes(1)
+    source.emit('project-updated', JSON.stringify({ id: 'other' }))
+    expect(reads).toHaveBeenCalledTimes(1)
+    if (event === 'reconnect') { source.drop(); source.open() }
+    else source.emit('project-updated', JSON.stringify({ id: BOOT }))
+    await waitFor(() => expect(reads).toHaveBeenCalledTimes(2))
+    await act(async () => stale.resolve(json([])))
+    await waitFor(() => expect(view.result.current.options).toEqual([option]))
+    reads.mockResolvedValueOnce(json([]))
+    source.emit('project-updated', JSON.stringify({ id: BOOT }))
+    await waitFor(() => expect(reads).toHaveBeenCalledTimes(3))
+    await waitFor(() => expect(view.result.current.options).toEqual([]))
+    expect(client.getQueryState(remoteKey)?.isInvalidated).toBe(false)
+  })
 
   it('refreshes only the visible task lines on matching summaries and reconnect', async () => {
     const { source } = mount()

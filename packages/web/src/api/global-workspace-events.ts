@@ -60,18 +60,25 @@ function projectScopesOf(queryClient: QueryClient, rawId: unknown): Set<string> 
 function invalidateWithColdCancel(
   queryClient: QueryClient,
   predicate: (query: { queryKey: readonly unknown[] }) => boolean,
-): void {
+): Promise<void> {
   const isColdInFlight = (query: { queryKey: readonly unknown[]; state: { data: unknown; fetchStatus: string } }) =>
     predicate(query) && query.state.data === undefined && query.state.fetchStatus !== 'idle'
   if (queryClient.getQueryCache().findAll({ predicate: isColdInFlight }).length > 0) {
     // With no cached data, invalidation reuses an in-flight cold request; cancel it first so the
     // query fetches post-event data instead of settling with the pre-event response.
-    void queryClient.cancelQueries({ predicate: isColdInFlight }).then(() =>
+    return queryClient.cancelQueries({ predicate: isColdInFlight }).then(() =>
       queryClient.invalidateQueries({ predicate }),
     )
   } else {
-    void queryClient.invalidateQueries({ predicate })
+    return queryClient.invalidateQueries({ predicate })
   }
+}
+
+export function refreshNewTaskOptions(client: QueryClient, projectId?: unknown) {
+  const scopes = projectScopesOf(client, projectId)
+  const hostId = getActiveHostId()
+  return invalidateWithColdCancel(client, ({ queryKey }) => queryKey[1] === 'new-task-options'
+    && queryKey[2] === hostId && (!scopes || scopes.has(String(queryKey[0]))))
 }
 
 function invalidateRowLabelLists(
@@ -84,7 +91,7 @@ function invalidateRowLabelLists(
     queryKey[1] === 'runs'
     && (queryKey[2] === 'list' || queryKey[2] === 'archived')
     && (scopes === undefined || scopes.has(String(queryKey[0])))
-  invalidateWithColdCancel(queryClient, predicate)
+  void invalidateWithColdCancel(queryClient, predicate)
   void indexSync.reconcile({ hold: true })
 }
 
@@ -109,7 +116,7 @@ function invalidateCockpitItems(queryClient: QueryClient, payload: unknown): voi
     }
     return false
   }
-  invalidateWithColdCancel(queryClient, predicate)
+  void invalidateWithColdCancel(queryClient, predicate)
 }
 
 function invalidateProjectsCache(queryClient: QueryClient): void {
@@ -141,6 +148,9 @@ export function applyWorkspaceStreamEvent(
     return
   }
   if (name === 'checkout-progress') return
+  if (name === 'project-updated' || name === 'project-removed') {
+    void refreshNewTaskOptions(queryClient, (payload as { id?: unknown } | null)?.id)
+  }
   invalidateProjectsCache(queryClient)
   if (name === 'project-added') {
     const id = (payload as { project?: { id?: unknown } } | null)?.project?.id

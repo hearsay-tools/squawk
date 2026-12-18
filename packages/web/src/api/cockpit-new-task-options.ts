@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { cockpitNewTaskOptionsSchema } from '@open-mercato/cezar-api-client/contract/cockpit-items'
 import { getActiveHostId } from '@/lib/host-context'
 import { clientForHost, init, unwrapValidated } from './client-core'
@@ -9,8 +9,10 @@ export function useNewTaskOptions(urlProjectId: string | undefined) {
   const hostId = getActiveHostId()
   const scope = useProjectScope()
   const projectId = urlProjectId ?? scope.projectId ?? 'default'
+  const client = useQueryClient()
+  const queryKey = [projectId, 'new-task-options', hostId]
   const query = useQuery({
-    queryKey: [projectId, 'new-task-options', hostId],
+    queryKey,
     queryFn: async ({ signal }) => unwrapValidated(
       await clientForHost(hostId ?? undefined).api.v1.p[':projectId'].cockpit['new-task-options'].$get(
         { param: { projectId } }, init({ signal }),
@@ -21,5 +23,13 @@ export function useNewTaskOptions(urlProjectId: string | undefined) {
     staleTime: 0,
     gcTime: 0,
   })
-  return { hostId, projectId, options: query.isSuccess ? query.data : [] }
+  const ready = query.isSuccess && query.fetchStatus === 'idle'
+  // Invalidation can land between render and a keyboard submit, before React sees the change.
+  const confirmed = () => {
+    const state = client.getQueryState(queryKey)
+    return ready && state?.status === 'success' && !state.isInvalidated && state.fetchStatus === 'idle'
+      && state.data === query.data && hostId === getActiveHostId()
+  }
+  return { hostId, projectId, options: ready ? query.data : [], ready, confirmed,
+    failed: query.isError && query.fetchStatus === 'idle', retry: () => void query.refetch() }
 }

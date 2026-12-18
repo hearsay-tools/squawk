@@ -24,6 +24,7 @@ import {
   CommandItem,
   CommandList,
 } from '@/components/ui/command'
+import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import type { PromptTemplate } from '@/lib/prompt-templates'
 import {
@@ -198,6 +199,7 @@ export function NewTaskRoute() {
       className="relative isolate overflow-x-clip pb-16"
       header={newTaskHeader(plan !== null)}
     >
+      <OptionReview {...composer.review} />
       <div
         data-slot="new-task-layout"
         data-persisted-draft={persisted || undefined}
@@ -296,10 +298,10 @@ export function NewTaskRoute() {
         <PlanReview
           plan={plan}
           starting={starting}
-          startAvailable={providersReady}
-          startUnavailableReason={unavailableReason}
+          startAvailable={providersReady && !composer.review.blocked}
+          startUnavailableReason={composer.review.blocked ? 'Review your task options above.' : unavailableReason}
           startUnavailableAction={
-            !providers.isPending ? (
+            !providersReady && !providers.isPending ? (
               <Link to="/settings/agent-defaults#providers">Configure providers</Link>
             ) : undefined
           }
@@ -327,6 +329,31 @@ export function NewTaskRoute() {
         onConfirm={confirmArrival}
       />
     </FormPage>
+  )
+}
+
+function OptionReview({ blocked, changes, choose, failed, retry, planFirst }: ReturnType<typeof useComposerOptions>['review']) {
+  if (!blocked) return null
+  return (
+    <div role="alert" className="mb-4 grid gap-3 rounded-lg border border-border bg-card p-4 text-sm [overflow-wrap:anywhere]">
+      {changes.length === 0 ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {failed ? <>Could not check your task options. <Button type="button" variant="outline" onClick={retry}>Retry</Button></> : 'Checking your task options…'}
+        </div>
+      ) : null}
+      {changes.map(({ id, choice, next }) => (
+        <div key={id} role="group" aria-label={choice.description.label} className="grid gap-2">
+          <p className="font-semibold">{choice.description.label} {next ? 'changed.' : 'is no longer available.'}</p>
+          {next ? <p>{next.label}: {next.title ?? next.hint ?? 'Review this option before starting.'}</p> : null}
+          <div className="flex flex-wrap gap-2">
+            {next && !(planFirst && next.disabledWhenPlanFirst) ? (
+              <Button type="button" variant="outline" onClick={() => choose(id, next, true)}>Use updated option</Button>
+            ) : null}
+            <Button type="button" variant="outline" onClick={() => choose(id, next, false)}>Continue without it</Button>
+          </div>
+        </div>
+      ))}
+    </div>
   )
 }
 
