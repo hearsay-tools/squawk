@@ -223,7 +223,7 @@ describe('boot, HTTP, WebSocket, CLI and task execution with bundled reports and
       ws.close();
       await once(ws, 'close');
 
-      // `notify: true` is refused with 400 on POST /runs and POST /runs/:id/notify; `notify: false` still clears.
+      // New runs refuse notify:true. Without the feature, neither notify request can edit a saved run.
       const createNotifyRes = await apiRequest(app, '/api/v1/runs', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -244,8 +244,7 @@ describe('boot, HTTP, WebSocket, CLI and task execution with bundled reports and
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ notify: true }),
       });
-      expect(enableNotifyRes.status).toBe(400);
-      expect(await enableNotifyRes.json()).toEqual({ error: WEBHOOKS_UNAVAILABLE_ERROR });
+      expect(enableNotifyRes.status).toBe(404);
       expect(store.getRun(existing.id)?.notify).toBe(true);
 
       const clearNotifyRes = await apiRequest(app, `/api/v1/runs/${existing.id}/notify`, {
@@ -253,8 +252,8 @@ describe('boot, HTTP, WebSocket, CLI and task execution with bundled reports and
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ notify: false }),
       });
-      expect(clearNotifyRes.status).toBe(200);
-      expect(store.getRun(existing.id)?.notify).toBeUndefined();
+      expect(clearNotifyRes.status).toBe(404);
+      expect(store.getRun(existing.id)?.notify).toBe(true);
 
       // Saved webhooks stay intact in the registry.
       const persisted = (await loadWorkspaceConfig(home.workspaceConfig)).projects.find((p) => p.id === projectId);

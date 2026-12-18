@@ -4,12 +4,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { queryKeys } from '@/api/query-keys'
 import { createQueryClient } from '@/api/query-client'
 import type { ApiRun, ProjectWebhook } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { BUNDLED_FEATURE_CAPABILITIES } from '@/test/capabilities.testkit'
 import { makeHealthResponse } from '@/test/multi-host.testkit'
 
+import { handoffComponents, handoffItems, loadHandoff, stopPath, type HandoffState } from './handoff-actions.testkit'
 import { RunHeader, type RunTab } from './run-header'
 
 /** The thread header's "Hand off" (#589): offered only where the project has a webhook, sends
@@ -46,10 +48,12 @@ const json = (body: unknown, status = 200) =>
 type Registry = { webhook?: { url: string; tokenSet: boolean }; webhooks?: ProjectWebhook[] }
 
 function serve(
+  state: HandoffState | (() => Promise<Response>),
   registry?: Registry,
   notifyAnswer: (body: unknown) => Response = (body) => json({ ...run(), notify: (body as { notify: boolean }).notify }),
   health: 'available' | 'absent' | 'unknown' = 'available',
 ) {
+  loadHandoff.mockImplementation(() => vi.importActual<Record<string, unknown>>('../../../../cezar/src/features/webhooks/screen-src/components'))
   const sent: Array<{ path: string; method: string; body: unknown }> = []
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const path = String(input).replace('?archived=recent', '')
@@ -60,9 +64,12 @@ function serve(
       if (health === 'unknown') return new Promise<Response>(() => {})
       return json({
         ...makeHealthResponse('demo'),
+        cockpitComponents: health === 'available' ? handoffComponents : [],
         capabilities: health === 'available' ? BUNDLED_FEATURE_CAPABILITIES : { reports: true },
       })
     }
+    if (path.endsWith('/cockpit-items')) return typeof state === 'function' ? state() : json(handoffItems(state))
+    if (path.endsWith(stopPath) && method === 'POST') return json({ ok: true })
     if (path === '/api/v1/projects') {
       return json({
         projects: [{ id: 'demo', name: 'demo', root: '/repo', addedAt: '', lastOpenedAt: '', source: 'local', status: 'ok', ...registry }],
@@ -77,9 +84,9 @@ function serve(
   return sent
 }
 
-function renderHeader(record: ApiRun, tab: RunTab = 'session') {
+function renderHeader(record: ApiRun, tab: RunTab = 'session', client = createQueryClient()) {
   return render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[`/tasks/${record.id}`]}>
         <Routes>
           <Route path="/tasks/:id" element={<RunHeader run={record} tab={tab} />} />
@@ -119,7 +126,7 @@ const projectsRead = (sent: ReturnType<typeof serve>) => sent.some((r) => r.path
 
 describe('Hand off in the run actions menu', () => {
   it('is not offered when the project has no webhook', async () => {
-    const sent = serve()
+    const sent = serve('none')
     renderHeader(run())
     await waitFor(() => expect(projectsRead(sent)).toBe(true))
     const menu = await openActions()
@@ -128,7 +135,7 @@ describe('Hand off in the run actions menu', () => {
   })
 
   it('leaves the title row with the title, the status and the menu: no Hand off button, no Notifying chip', async () => {
-    serve(WEBHOOK)
+    serve('note', WEBHOOK)
     renderHeader(run({ notify: true }))
     await waitFor(() => expect(mark()).not.toBeNull())
     const row = titleRow()
@@ -137,7 +144,7 @@ describe('Hand off in the run actions menu', () => {
   })
 
   it('opens the dialog, says where the note goes, and sends it with notify:true', async () => {
-    const sent = serve(WEBHOOK)
+    const sent = serve('handoff', WEBHOOK)
     renderHeader(run())
     const menu = await openActions()
     expect(webhookRows().map((row) => row.dataset.action)).toEqual(['handoff'])
@@ -148,6 +155,7 @@ describe('Hand off in the run actions menu', () => {
 
     // The dialog renders beside the menu, so it stays open after the menu closes.
     const dialog = within(await screen.findByRole('dialog'))
+    await dialog.findByLabelText('Note')
     expect(screen.queryByRole('menu')).toBeNull()
     expect(dialog.getByText('Hand off to webhook')).toBeTruthy()
     // Primary copy stays short. Host and path are the description tooltip, never the query string (#614).
@@ -170,33 +178,33 @@ describe('Hand off in the run actions menu', () => {
   })
 
   it('hands off without a note', async () => {
-    const sent = serve(WEBHOOK)
+    const sent = serve('handoff', WEBHOOK)
     renderHeader(run())
     fireEvent.click(handOffItem(await openActions())!)
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Hand off' }))
+    fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Hand off' }))
     await waitFor(() => {
       expect(sent.find((r) => r.method === 'POST' && r.path.endsWith('/notify'))?.body).toEqual({ notify: true })
     })
   })
 
   it('keeps the dialog open and toasts the refusal when the server says no', async () => {
-    serve(WEBHOOK, () => json({ error: 'this project has no task webhook' }, 400))
+    serve('handoff', WEBHOOK, () => json({ error: 'this project has no task webhook' }, 400))
     renderHeader(run())
     fireEvent.click(handOffItem(await openActions())!)
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Hand off' }))
+    fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Hand off' }))
     expect(await screen.findByText(/Could not hand off/)).toBeTruthy()
     expect(screen.queryByRole('dialog')).not.toBeNull()
   })
 
   it('is not offered when every webhook is agent-only', async () => {
-    const sent = serve({ webhooks: [hook('w2', 'Reports', 'https://reports.example/in', { tasks: false, agent: true })] })
+    const sent = serve('none', { webhooks: [hook('w2', 'Reports', 'https://reports.example/in', { tasks: false, agent: true })] })
     renderHeader(run())
     await waitFor(() => expect(projectsRead(sent)).toBe(true))
     expect(handOffItem(await openActions())).toBeNull()
   })
 
   it('keeps Hand off offered while health is still loading', async () => {
-    serve(WEBHOOK, undefined, 'unknown')
+    serve('handoff', WEBHOOK, undefined, 'unknown')
     renderHeader(run())
     const menu = await openActions()
     await waitFor(() => expect(handOffItem(menu)).not.toBeNull())
@@ -205,7 +213,7 @@ describe('Hand off in the run actions menu', () => {
 
 describe('A run that notifies', () => {
   it('shows the mark after the status, named by the webhooks', async () => {
-    serve(WEBHOOK)
+    serve('note', WEBHOOK)
     renderHeader(run({ notify: true }))
     const notifying = await screen.findByRole('img', { name: 'Notifying Team bot' })
     expect(notifying.getAttribute('title')).toBe('Team bot: bot.example/hooks/cez')
@@ -215,7 +223,7 @@ describe('A run that notifies', () => {
   })
 
   it('offers "Send a note…" and "Stop notifying" in the menu instead of Hand off', async () => {
-    serve(WEBHOOK)
+    serve('note', WEBHOOK)
     renderHeader(run({ notify: true }))
     await waitFor(() => expect(mark()).not.toBeNull())
     const menu = await openActions()
@@ -233,18 +241,19 @@ describe('A run that notifies', () => {
   })
 
   it.each(['session', 'changes', 'commits', 'files'] as const)('shows the mark and the menu items on the %s tab', async (tab) => {
-    serve(WEBHOOK)
+    serve('note', WEBHOOK)
     renderHeader(run({ notify: true }), tab)
     expect(await screen.findByRole('img', { name: 'Notifying Team bot' })).toBeTruthy()
     expect((await openActions()).getByRole('menuitem', { name: 'Stop notifying' })).toBeTruthy()
   })
 
   it('sends another note from "Send a note…"', async () => {
-    const sent = serve(WEBHOOK)
+    const sent = serve('note', WEBHOOK)
     renderHeader(run({ notify: true }))
     await waitFor(() => expect(mark()).not.toBeNull())
     fireEvent.click(noteItem(await openActions())!)
     const dialog = within(await screen.findByRole('dialog'))
+    await dialog.findByLabelText('Note')
     const noteDescription = document.querySelector('[data-slot="dialog-description"]')
     expect(noteDescription?.textContent).not.toContain('bot.example')
     expect(noteDescription?.querySelector('[data-webhook-destination]')?.getAttribute('title')).toContain('bot.example/hooks/cez')
@@ -259,53 +268,56 @@ describe('A run that notifies', () => {
   })
 
   it('opens "Send a note…" empty after a note was sent (#594 review)', async () => {
-    serve(WEBHOOK)
+    serve('note', WEBHOOK)
     renderHeader(run({ notify: true }))
     await waitFor(() => expect(mark()).not.toBeNull())
     fireEvent.click(noteItem(await openActions())!)
     let dialog = within(await screen.findByRole('dialog'))
+    await dialog.findByLabelText('Note')
     fireEvent.change(dialog.getByLabelText('Note'), { target: { value: 'PR is green' } })
     fireEvent.click(dialog.getByRole('button', { name: 'Send note' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
     fireEvent.click(noteItem(await openActions())!)
     dialog = within(await screen.findByRole('dialog'))
+    await dialog.findByLabelText('Note')
     expect((dialog.getByLabelText('Note') as HTMLTextAreaElement).value).toBe('')
   })
 
   it('stops notifying', async () => {
-    const sent = serve(WEBHOOK)
+    const sent = serve('note', WEBHOOK)
     renderHeader(run({ notify: true }))
     await waitFor(() => expect(mark()).not.toBeNull())
     fireEvent.click((await openActions()).getByRole('menuitem', { name: 'Stop notifying' }))
     await waitFor(() => {
-      expect(sent.find((r) => r.method === 'POST' && r.path.endsWith('/notify'))?.body).toEqual({ notify: false })
+      expect(sent.find((r) => r.method === 'POST' && r.path.endsWith(stopPath))?.body).toEqual({ providerId: 'webhooks' })
     })
   })
 
   it('names every task webhook it reaches, and no agent-only one', async () => {
-    serve(SEVERAL)
+    serve('several', SEVERAL)
     renderHeader(run({ notify: true }))
     const notifying = await screen.findByRole('img', { name: 'Notifying Team bot and Ops pager' })
     expect(notifying.getAttribute('title')).toBe('Team bot: bot.example/hooks/cez\nOps pager: ops.example/page')
     const menu = await openActions()
     const names = webhookMeta(noteItem(menu))
     expect(names?.textContent).toBe('Team bot and Ops pager')
-    expect(names?.getAttribute('title')).toBe('Team bot: bot.example/hooks/cez\nOps pager: ops.example/page')
+    expect(names?.getAttribute('title')).toBe('Team bot: bot.example/hooks/cez; Ops pager: ops.example/page')
     expect(menu.queryByText(/Reports/)).toBeNull()
     fireEvent.click(noteItem(menu)!)
     await screen.findByRole('dialog')
+    await screen.findByLabelText('Note')
     expect(document.querySelector('[data-slot="dialog-description"]')?.textContent).toContain('Team bot and Ops pager get this note')
   })
 
   it('still reads a server that knows one webhook only', async () => {
-    serve({ webhook: { url: 'https://bot.example/hooks/cez', tokenSet: true } })
+    serve('none', { webhook: { url: 'https://bot.example/hooks/cez', tokenSet: true } })
     renderHeader(run({ notify: true }))
     expect(await screen.findByRole('img', { name: 'Notifying Task webhook' })).toBeTruthy()
   })
 
   it('still lets a run stop notifying after the project webhook was removed', async () => {
-    const sent = serve()
+    const sent = serve('removed')
     renderHeader(run({ notify: true }))
     await waitFor(() => expect(projectsRead(sent)).toBe(true))
     expect(await screen.findByRole('img', { name: 'Notifying' })).toBeTruthy()
@@ -316,11 +328,11 @@ describe('A run that notifies', () => {
     const stop = menu.getByRole('menuitem', { name: 'Stop notifying' })
     expect(webhookMeta(stop)).toBeNull()
     fireEvent.click(stop)
-    await waitFor(() => expect(sent.some((r) => r.path.endsWith('/notify'))).toBe(true))
+    await waitFor(() => expect(sent.find((r) => r.method === 'POST' && r.path.endsWith(stopPath))?.body).toEqual({ providerId: 'webhooks' }))
   })
 
   it('hides the menu group and the mark when capabilities.webhooks is absent', async () => {
-    const sent = serve(WEBHOOK, undefined, 'absent')
+    const sent = serve('none', WEBHOOK, undefined, 'absent')
     const view = renderHeader(run())
     await waitFor(() => expect(sent.some((r) => r.path === '/api/v1/health')).toBe(true))
     await waitFor(() => expect(projectsRead(sent)).toBe(true))
@@ -336,4 +348,45 @@ describe('A run that notifies', () => {
     expect(webhookRows()).toEqual([])
     expect(mark()).toBeNull()
   })
+})
+
+it('blocks stale submissions on refresh, failure and provider replacement without handing over the draft', async () => {
+  const client = createQueryClient()
+  const refresh = () => client.invalidateQueries({ queryKey: queryKeys.runs.cockpitItems('r1') })
+  let read = async () => json(handoffItems('note'))
+  const sent = serve(() => read(), WEBHOOK)
+  renderHeader(run({ notify: true }), 'session', client)
+  fireEvent.click(noteItem(await openActions())!)
+  const note = await screen.findByLabelText<HTMLTextAreaElement>('Note')
+  note.focus()
+  fireEvent.change(note, { target: { value: 'draft' } })
+  const blocked = () => {
+    expect(document.querySelector('[data-webhook-destination]')).toBeNull()
+    expect(note.form?.querySelector('button[type="submit"]:disabled')).toBeTruthy()
+    expect(fireEvent.submit(note.form!)).toBe(false)
+    expect(sent.filter(request => request.method === 'POST')).toEqual([])
+  }
+  let finish!: (value: Response) => void
+  const response = new Promise<Response>(resolve => { finish = resolve })
+  read = () => response
+  act(() => { void refresh() })
+  await screen.findByText('Checking webhook destinations…')
+  blocked()
+  expect(document.activeElement).toBe(note)
+  fireEvent.change(note, { target: { value: 'still typing' } })
+  finish(json({ error: 'Unavailable' }, 500))
+  const retry = await screen.findByRole('button', { name: 'Retry' })
+  blocked()
+  const replacement = handoffItems('note')
+  replacement.actions[0]!.action.providerId = 'different'
+  read = async () => json(replacement)
+  fireEvent.click(retry)
+  await waitFor(() => expect(client.getQueryData(queryKeys.runs.cockpitItems('r1'))).toEqual(replacement))
+  blocked()
+  expect(screen.queryByRole('textbox')).toBeNull()
+  read = async () => json(handoffItems('several'))
+  await act(refresh)
+  expect(await screen.findByRole('textbox')).toBe(note)
+  expect(note.value).toBe('still typing')
+  expect(document.querySelector('[data-webhook-destination]')?.textContent).toContain('Ops pager')
 })

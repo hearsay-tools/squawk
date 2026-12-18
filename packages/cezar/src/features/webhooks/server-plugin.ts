@@ -114,6 +114,12 @@ export const projectWebhooksHttpRoute: HttpBundleRouteDefinition = {
   scope: 'workspace',
   createRoutes(context) {
     const server = requireServerContext(context);
-    return createProjectWebhooksRoutes({ home: context.home, projects: server.projects, fetch: dynamicFetch });
+    return createProjectWebhooksRoutes({
+      home: context.home, projects: server.projects, fetch: dynamicFetch,
+      onChange(id) {
+        server.workspaceEvents.emit('project-updated', { id });
+        server.notifyCockpitTaskItemsChanged(id);
+      },
+    });
   },
 };

@@ -1,3 +1,6 @@
+import { runIdParamSchema } from '@hearsay-tools/squawk/plugin/contract/events';
+import { notifyRunInputSchema } from '@hearsay-tools/squawk/plugin/contract/run-requests';
+import type { ServerProjectHandle } from '@hearsay-tools/squawk/plugin';
 import { randomUUID } from 'node:crypto';
 import { createProjectRoutes, createWorkspaceRoutes, jsonZodValidator, paramZodValidator } from '@hearsay-tools/squawk/plugin/feature';
 import type {
@@ -51,10 +54,30 @@ export interface AgentWebhooksRouteDeps {
   fetch?: typeof fetch | undefined;
 }
 
+/** The route and the menu request must record the same delivery event, even on a finished run. */
+export function setNotification(project: ServerProjectHandle, id: string, notify: boolean, message?: string) {
+  const run = project.store.updateRun(id, { notify: notify ? true : undefined });
+  if (run) project.store.eventLog.appendEvent(id, { type: 'handoff', notify, ...(message === undefined ? {} : { message }) });
+  return run;
+}
+
+export async function destinations(project: ServerProjectHandle) {
+  return taskWebhookList(await registryEntry(project.id, project.root, project.home).catch(() => undefined));
+}
+
 /** Project-scoped Hono routes for `/agent-webhooks` and `/agent-webhooks/:webhook`. */
 export function createAgentWebhooksRoutes(deps: AgentWebhooksRouteDeps) {
   const { home, resolveOrigin, fetch } = deps;
   return createProjectRoutes()
+    .post('/runs/:id/notify', paramZodValidator(runIdParamSchema), jsonZodValidator(notifyRunInputSchema), async (c) => {
+      const project = c.get('project');
+      const { id } = c.req.valid('param');
+      const { notify, message } = c.req.valid('json');
+      if (!project.store.getRun(id)) return c.json({ error: 'not found' }, 404);
+      if (notify && !(await destinations(project)).length) return c.json({ error: NO_WEBHOOK_ERROR }, 400);
+      const run = setNotification(project, id, notify, message);
+      return run ? c.json(run) : c.json({ error: 'not found' }, 404);
+    })
     .get('/agent-webhooks', async (c) => {
       const project = c.get('project');
       const body: AgentWebhooksResponse = { webhooks: agentWebhooks(await registryEntry(project.id, project.root, home).catch(() => undefined)) };
@@ -81,6 +104,7 @@ export function createAgentWebhooksRoutes(deps: AgentWebhooksRouteDeps) {
 }
 
 export interface ProjectWebhooksRouteDeps {
+  onChange(id: string): void;
   home: Home;
   projects: Pick<ServerPluginContext['projects'], 'resolveId' | 'registryEntry'>;
   fetch?: typeof fetch | undefined;
@@ -146,6 +170,7 @@ export function createProjectWebhooksRoutes(deps: ProjectWebhooksRouteDeps) {
     }
     if (outcome && 'error' in outcome) return outcome;
     if (!updated || !outcome) return { error: `unknown project: ${id}`, status: 404 };
+    deps.onChange(id);
     return {
       body: {
         project: toProjectListEntry(updated, await probeProjectStatus(updated.root)),

@@ -75,7 +75,7 @@ export function SegmentedControl<T extends string>(props: {
 }): ReactElement
 export const UnavailableRunnerLinks: View<{ uninstalled: readonly string[]; signedOut: readonly string[] }>
 type Icon = View<ComponentProps<'svg'> & { size?: number | string }>
-export const CheckIcon: Icon, CopyIcon: Icon, CpuIcon: Icon, GithubIcon: Icon,
+export const CheckIcon: Icon, CopyIcon: Icon, InfoIcon: Icon, SendIcon: Icon, CpuIcon: Icon, GithubIcon: Icon,
   PlusIcon: Icon, RefreshCwIcon: Icon, SlidersHorizontalIcon: Icon, TerminalIcon: Icon, WorkflowIcon: Icon, ZapIcon: Icon
 
 type Controls<T> = T & { disabled?: boolean; embedded?: boolean; onChange: (patch: Partial<T>) => void }
@@ -193,6 +193,8 @@ export type PluginComponentProps = {
   projectId: string | null
   runId?: string
   payload?: Record<string, unknown>
+  /** Task dialogs only. Do not offer submission until the action refresh completes. */
+  refreshing?: boolean
   onClose?: () => void
 }
 
@@ -205,8 +207,8 @@ export function ImplicitSubmit(): ReactElement
 export function useSettingsDraft(draft: {
   dirty: boolean; invalid?: boolean; busy?: boolean; holdsReload?: boolean; save(): Promise<unknown>; discard(): void
 }): void
-export function toast(message: string): void
+export function toast(message: string, opts?: { tone: 'danger' }): void
 export function sameJson<T>(a: T, b: T): boolean
 export function useSavedDraft<T>(saved: T, equal?: (a: T, b: T) => boolean): [T, (next: import('react').SetStateAction<T>) => void]
 export function useUnsentDraft(unsent: boolean): void
-export function useInvalidateCockpitQueries(): (key: 'projects') => Promise<void>
+export function useInvalidateCockpitQueries(): (key: 'projects' | 'runs') => Promise<void>

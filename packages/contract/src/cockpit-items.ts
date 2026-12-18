@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { utf8Bytes } from './utf8.ts';
 
 export const cockpitItemIdSchema = z.string().regex(/^[a-z][a-z0-9._-]{0,79}$/);
 const text = (limit: number) => z.string().regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u)
@@ -145,8 +146,30 @@ export const cockpitTaskTabGroupSchema = z.strictObject({
   tabs: z.array(cockpitTaskTabSchema).max(MAX_COCKPIT_TASK_TABS),
 });
 export type CockpitTaskTabGroup = z.infer<typeof cockpitTaskTabGroupSchema>;
+export const MAX_COCKPIT_TASK_ACTIONS = 8;
+// Named recursion stops Hono's JSONParsed from expanding z.json() indefinitely (TS2589)
+// in both route parity and the web client. Keep the same JSON input and output.
+type PayloadValue = string | number | boolean | null | PayloadList | PayloadObject;
+interface PayloadList extends Array<PayloadValue> {}
+interface PayloadObject { [key: string]: PayloadValue }
+// Keep Zod’s original input so emitted request declarations need no private type names.
+const payloadValue: z.ZodType<PayloadValue, z.input<ReturnType<typeof z.json>>> = z.json();
+const payload = z.record(z.string(), payloadValue).refine(value =>
+  utf8Bytes(JSON.stringify(value)) <= 4096, 'Action payload exceeds 4 KiB').optional();
+export const cockpitTaskRequestSchema = z.strictObject({ providerId: cockpitItemIdSchema, payload });
+export type CockpitTaskRequest = z.infer<typeof cockpitTaskRequestSchema>;
+export const cockpitTaskActionSchema = z.strictObject({
+  id: cockpitItemIdSchema, order: z.int(), label: text(60), icon: text(80),
+  meta: text(80).optional(), metaTitle: text(240).optional(), destructive: z.boolean().optional(),
+  action: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('dialog'), providerId: cockpitItemIdSchema, componentId: cockpitItemIdSchema, title: text(80), dialogSlot: cockpitItemIdSchema.optional(), payload }),
+    cockpitTaskRequestSchema.extend({ kind: z.literal('request'), actionId: cockpitItemIdSchema, successToast: text(120).optional() }),
+  ]),
+});
+export type CockpitTaskAction = z.infer<typeof cockpitTaskActionSchema>;
 export const cockpitTaskItemsSchema = z.object({
   lines: z.array(cockpitTaskLineSchema),
+  actions: z.array(cockpitTaskActionSchema).max(MAX_COCKPIT_TASK_ACTIONS).default([]),
   tabGroups: z.array(cockpitTaskTabGroupSchema).default([]),
 });
 export type CockpitTaskItems = z.infer<typeof cockpitTaskItemsSchema>;

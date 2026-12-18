@@ -14,7 +14,6 @@ import { useProjectScope } from './project-scope-context'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type {
   MessageInput,
-  NotifyRunInput,
   PatchRunInput,
   RunRecord,
   RunsIndexResponse,
@@ -53,7 +52,6 @@ import {
   getRunResult,
   getRuns,
   getRunsIndex,
-  notifyRun,
   patchRun,
   pinRun,
   removeQueuedMessage,
@@ -345,20 +343,6 @@ export function useTaskPreviewHandoff(
     queryFn: ({ signal }) => getRunHandoff(runAddress(id, { projectId, hostId }), { signal }),
     enabled,
     staleTime: 15_000,
-  })
-}
-
-/**
- * Hand a task to the project webhook, send it another note, or stop notifying it (#589). The
- * record comes back with `notify` flipped and also rides the `run` SSE; the invalidation covers
- * a tab whose stream is between reconnects.
- */
-export function useNotifyRun(id: string) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (input: NotifyRunInput) => notifyRun(id, input),
-    retry: false,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.runs.all }),
   })
 }
 

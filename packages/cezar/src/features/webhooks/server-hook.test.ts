@@ -181,7 +181,7 @@ describe('bundled webhooks feature present vs absent', () => {
       }
     }
 
-    // 2. Absent features folder: capabilities.webhooks omitted, 7 routes 404, notify:true 400 before no-webhook check, notify:false clears.
+    // 2. Absent features folder: capabilities.webhooks omitted, 7 routes 404, notify:true 400 before no-webhook check, existing subscriptions are untouched.
     vi.resetModules();
     {
       const { bootRuntime } = await import('../../boot.ts');
@@ -229,16 +229,16 @@ describe('bundled webhooks feature present vs absent', () => {
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ notify: true }),
         });
-        expect(notifyOn.status).toBe(400);
-        expect(await notifyOn.json()).toEqual({ error: WEBHOOKS_UNAVAILABLE_ERROR });
+        expect(notifyOn.status).toBe(404);
+        expect(s.getRun(run.id)?.notify).toBe(true);
 
         const notifyOff = await apiRequest(app, `/api/v1/runs/${run.id}/notify`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ notify: false }),
         });
-        expect(notifyOff.status).toBe(200);
-        expect(s.getRun(run.id)?.notify).toBeUndefined();
+        expect(notifyOff.status).toBe(404);
+        expect(s.getRun(run.id)?.notify).toBe(true);
       } finally {
         s.close();
       }

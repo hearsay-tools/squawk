@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { workspaceQueryKeys } from '@/api/query-keys'
+import { queryKeys, workspaceQueryKeys } from '@/api/query-keys'
 import { useResolvedRunner as useCockpitRunner } from '@/api/runners'
 import { ApiError } from '@/api/client-core'
 
@@ -46,7 +46,7 @@ export {
   WorkflowIcon,
   ZapIcon,
 } from '@/components/design-icons'
-export { CheckIcon, CopyIcon } from 'lucide-react'
+export { CheckIcon, CopyIcon, InfoIcon, SendIcon } from 'lucide-react'
 
 // ---- Cockpit lib helpers (router, host, labels, styling) -----------------------------------
 export { agentCardPath } from '@/lib/agents-settings-path'
@@ -89,5 +89,6 @@ export { ImplicitSubmit, useSettingsDraft } from '@/routes/settings/settings-sav
 
 export function useInvalidateCockpitQueries() {
   const client = useQueryClient()
-  return (key: 'projects') => client.invalidateQueries({ queryKey: workspaceQueryKeys[key] })
+  const runs = queryKeys.runs.all
+  return (key: 'projects' | 'runs') => client.invalidateQueries({ queryKey: key === 'runs' ? runs : workspaceQueryKeys.projects })
 }
