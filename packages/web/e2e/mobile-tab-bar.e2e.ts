@@ -59,11 +59,13 @@ beforeAll(async () => {
   git('-c', 'user.name=E2E', '-c', 'user.email=e2e@example.test', 'commit', '--allow-empty', '-m', 'fixture')
   git('remote', 'add', 'origin', 'https://github.com/example/tab-bar-fixture.git')
   mkdirSync(join(root, '.ai/squawk'), { recursive: true })
-  // A run in review (the Needs you tab's amber "needs you" badge) and a finished one; the finished
-  // run carries a changed-file tally, which is the Changes tab's count, and appears on Finished.
+  // A run in review (the Needs you tab's amber badge), one already-seen finished run for the
+  // task-screen tests (so opening it under --sequence.shuffle never clears the unread badge),
+  // and one unopened finished run that keeps the Finished tab's green unread count at 1.
   seedRuns(root, [
     record('tab-bar-review', RUN_STATUS.review),
-    record(RUN_ID, RUN_STATUS.done, { diffStat: { adds: 12, dels: 3, files: 3 } }),
+    record(RUN_ID, RUN_STATUS.done, { seenAt: ago(15 * 60_000), diffStat: { adds: 12, dels: 3, files: 3 } }),
+    record('tab-bar-done-unread', RUN_STATUS.done),
   ])
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], {
     env: fixtureServeEnv(root, { HSQ_AUTOMATIONS: '1' }), stdio: 'ignore',
