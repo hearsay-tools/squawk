@@ -98,8 +98,8 @@ afterAll(async () => {
 /** The project's webhooks as the server lists them. Shuffled runs reorder the tests, so each test
  *  sets the webhooks it needs instead of relying on an earlier test to add or leave them. */
 const webhooks = async () => {
-  const { projects } = await getJson<{ projects: Array<{ id: string; webhooks?: Array<{ id: string; name: string }> }> }>(`${baseUrl}/api/v1/projects`)
-  return projects.find(entry => entry.id === project)?.webhooks ?? []
+  const result = await getJson<{ webhooks: Array<{ id: string; name: string }> }>(`${baseUrl}/api/v1/projects/${project}/webhooks`)
+  return result.webhooks
 }
 
 /** The "Ops bot" webhook with task notifications on: the name the notifying mark and the hand-off row read. */

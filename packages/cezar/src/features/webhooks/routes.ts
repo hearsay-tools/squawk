@@ -19,7 +19,6 @@ import {
   updateProjectWebhookInputSchema,
   type NoBootProjectErrorCode,
 } from '@hearsay-tools/squawk/plugin/contract/projects';
-import { defined } from '../../core/defined.ts';
 import { productEnv } from '../../core/product-env.ts';
 import type { Home } from '../../home/home.ts';
 import { productIdentity } from '../../home/identity.ts';
@@ -235,7 +234,7 @@ export function createProjectWebhooksRoutes(deps: ProjectWebhooksRouteDeps) {
       });
       if ('error' in answer) return c.json({ error: answer.error, ...(answer.code ? { code: answer.code } : {}) }, answer.status);
       const project = answer.body.project;
-      const body: UpdateProjectResponse = { project: defined({ ...project, webhook: project.webhook && defined(project.webhook) }) };
+      const body: UpdateProjectResponse = { project };
       return c.json(body);
     })
 

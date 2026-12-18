@@ -179,9 +179,10 @@ describe('filterRuns', () => {
   it('matches server-projected cockpitRowLabels via searchText or text (hearsay-tools/squawk#5460)', () => {
     const labeled = runs.map((entry) =>
       entry.id === 'b'
-        ? { ...entry, cockpitRowLabels: [{ id: 'automation', text: 'Nightly', searchText: 'Nightly health check' }] }
+        ? { ...entry, cockpitRowLabels: [{ id: 'automation', text: 'Nightly', searchText: 'Nightly health check' }, { id: 'secret', text: 'Confidential', sidebarOnly: true }] }
         : entry,
     )
+    expect(filterRuns(labeled, 'confidential')).toEqual([])
     expect(filterRuns(labeled, 'nightly').map((r) => r.id)).toEqual(['b'])
     expect(filterRuns(labeled, 'health check').map((r) => r.id)).toEqual(['b'])
     expect(filterRuns(runs, 'nightly')).toEqual([])

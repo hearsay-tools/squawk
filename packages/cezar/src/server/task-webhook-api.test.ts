@@ -109,11 +109,15 @@ describe('task webhook API', () => {
     it('stores the token and never answers it — only tokenSet', async () => {
       const saved = await setWebhook({ url: 'https://bot.example/hook', token: 'secret-token' });
       expect(saved.status).toBe(201);
-      expect(saved.body.project).toMatchObject({ webhook: { url: 'https://bot.example/hook', tokenSet: true } });
+      expect(saved.body).toMatchObject({ webhook: { url: 'https://bot.example/hook', tokenSet: true } });
 
       const listed = await send('/api/v1/projects', 'GET');
       expect(JSON.stringify(listed.body)).not.toContain('secret-token');
-      expect((listed.body.projects as Array<Record<string, unknown>>)[0]!.webhook).toEqual({ url: 'https://bot.example/hook', tokenSet: true });
+      const entry = (listed.body.projects as unknown[])[0];
+      expect(entry).not.toHaveProperty('webhook');
+      expect(entry).not.toHaveProperty('webhooks');
+      const result = await send(`/api/v1/projects/${projectId}/webhooks`, 'GET');
+      expect(result.body.webhooks).toMatchObject([{ url: 'https://bot.example/hook', tokenSet: true }]);
       const health = await send('/api/v1/health', 'GET');
       expect(JSON.stringify(health.body)).not.toContain('secret-token');
 
@@ -127,7 +131,7 @@ describe('task webhook API', () => {
       expect(await storedTaskWebhook()).toEqual({ url: 'https://bot.example/other', token: 'secret-token' });
 
       const cleared = await setWebhook({ url: 'https://bot.example/other', token: '' });
-      expect(cleared.body.project).toMatchObject({ webhook: { tokenSet: false } });
+      expect(cleared.body).toMatchObject({ webhook: { tokenSet: false } });
       expect(await storedTaskWebhook()).toEqual({ url: 'https://bot.example/other' });
     });
 
@@ -135,18 +139,22 @@ describe('task webhook API', () => {
     // token edit without it keeps it, the way the token is kept.
     it('stores triggers, keeps them on a PATCH without them, and keeps [] apart from absent', async () => {
       const first = await setWebhook({ url: 'https://bot.example/hook', token: 'secret-token' });
-      expect((first.body.project as { webhook: Record<string, unknown> }).webhook).not.toHaveProperty('triggers');
+      expect(first.body.webhook).not.toHaveProperty('triggers');
 
       const saved = await setWebhook({ url: 'https://bot.example/hook', triggers: ['waiting-ci', 'done'] });
-      expect(saved.body.project).toMatchObject({ webhook: { triggers: ['waiting-ci', 'done'], tokenSet: true } });
+      expect(saved.body).toMatchObject({ webhook: { triggers: ['waiting-ci', 'done'], tokenSet: true } });
       await setWebhook({ url: 'https://bot.example/other', token: 'new-token' });
       expect(await storedTaskWebhook()).toEqual({ url: 'https://bot.example/other', token: 'new-token', triggers: ['waiting-ci', 'done'] });
 
       const none = await setWebhook({ url: 'https://bot.example/other', triggers: [] });
-      expect(none.body.project).toMatchObject({ webhook: { triggers: [] } });
+      expect(none.body).toMatchObject({ webhook: { triggers: [] } });
       expect((await storedTaskWebhook())?.triggers).toEqual([]);
       const listed = await send('/api/v1/projects', 'GET');
-      expect((listed.body.projects as Array<Record<string, unknown>>)[0]!.webhook).toEqual({ url: 'https://bot.example/other', tokenSet: true, triggers: [] });
+      const entry = (listed.body.projects as unknown[])[0];
+      expect(entry).not.toHaveProperty('webhook');
+      expect(entry).not.toHaveProperty('webhooks');
+      const result = await send(`/api/v1/projects/${projectId}/webhooks`, 'GET');
+      expect(result.body.webhooks).toMatchObject([{ url: 'https://bot.example/other', tokenSet: true, triggers: [] }]);
     });
 
     it('refuses an unknown or repeated trigger', async () => {

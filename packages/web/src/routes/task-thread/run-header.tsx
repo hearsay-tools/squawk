@@ -10,6 +10,7 @@ import { deleteRun } from '@/api/client'
 import { useHostOffline } from '@/api/host-connection'
 import {
   queryKeys,
+  useCockpitTaskItems,
   useMarkRunUnseen,
   usePatchRun,
   usePinRun,
@@ -61,7 +62,7 @@ import { DeleteWorkerFamilyNote } from './delete-worker-family'
 import { WatchingPrPill } from './standing-pr-watch'
 import { runStatusLine, statusLineText } from './run-status'
 import { OpenInMenuForRun, copyToClipboard, useHasOpenInTargets, useResumeInTerminal, useRunReferenceRequests } from './run-workspace'
-import { NotifyingStatus } from './handoff-action'
+import { cockpitIcon } from '@/components/nav-items'
 import { TaskMenu, taskSettingsItem, type TaskMenuGroup, type TaskMenuItem } from './task-menu'
 import { Markdown } from './markdown'
 import { TaskFileScope } from './task-file-scope'
@@ -221,6 +222,22 @@ function NotLivePill({ offline, className }: { offline: boolean; className?: str
   )
 }
 
+const badgeTones = { success: 'text-success', danger: 'text-danger', pending: 'text-pending-strong', neutral: 'text-muted-foreground' }
+
+function TaskBadges({ id, className }: { id: string; className?: string }) {
+  const items = useCockpitTaskItems(id)
+  if (items.isError || items.isFetching) return null
+  return items.data?.badges?.map(badge => {
+    const Icon = cockpitIcon(badge.icon)
+    return (
+      <Pill key={badge.id} data-slot={badge.id} role="img" aria-label={badge.label} title={badge.title}
+        className={cn('shrink-0 px-2 py-px leading-4', className)}>
+        <Icon aria-hidden="true" className={cn('size-3', badgeTones[badge.tone ?? 'neutral'])} />
+      </Pill>
+    )
+  })
+}
+
 function ArchivedPill({ archived, className }: { archived?: boolean | undefined; className?: string | undefined }) {
   if (!archived) return null
   return (
@@ -240,7 +257,7 @@ function AutoArchiveNote({ run }: { run: ApiRun }) {
 
 /** The phone status line under the title (hearsay-tools/squawk#4581): holds the portaled
  *  Activity control on every task tab (or the fallback static status pill on bare renders), then
- *  the Archived pill and the notifying mark. One line that never wraps: the facts leave first.
+ *  the Archived pill and plugin badges. One line that never wraps: the facts leave first.
  *  The room is the column's width, which the facts measure against (`MOBILE_STATUS_ROOM`). */
 function MobileStatusLine({ run, statusLine, activitySlot, hostOffline }: {
   run: ApiRun
@@ -257,7 +274,7 @@ function MobileStatusLine({ run, statusLine, activitySlot, hostOffline }: {
         )}
         <NotLivePill offline={hostOffline} className="shrink-0 px-2 py-px text-xs leading-4" />
         <ArchivedPill archived={run.archived} className="shrink-0 px-2 py-px text-xs leading-4" />
-        <NotifyingStatus run={run} />
+        <TaskBadges id={run.id} />
       </span>
     </span>
   )
@@ -609,7 +626,7 @@ export function RunHeader({
             <NotLivePill offline={hostOffline} className="max-md:hidden" />
             <WatchingPrPill run={run} className="shrink-0 max-md:hidden" />
             <ArchivedPill archived={run.archived} className="max-md:hidden" />
-            <NotifyingStatus run={run} className="max-md:hidden" />
+            <TaskBadges id={run.id} className="max-md:hidden" />
             <span className="ml-auto flex shrink-0 items-center gap-1 md:gap-2.5">
               {archiveButton}
               {actionsKebab}

@@ -535,7 +535,7 @@ describe('the webhook on a phone (hearsay-tools/squawk#4581)', () => {
   type Hook = { id: string; name: string; url: string; tokenSet: boolean; tasks: boolean; agent: boolean }
   const TEAM_BOT: Hook = { id: 'w1', name: 'Team bot', url: 'https://bot.example/hooks/cez', tokenSet: true, tasks: true, agent: false }
 
-  function serve(state: HandoffState, webhooks: Hook[], capabilities: Record<string, unknown> = BUNDLED_FEATURE_CAPABILITIES) {
+  function serve(state: HandoffState, _webhooks: Hook[], capabilities: Record<string, unknown> = BUNDLED_FEATURE_CAPABILITIES) {
     loadHandoff.mockImplementation(() => vi.importActual<Record<string, unknown>>('../../../../cezar/src/features/webhooks/screen-src/components'))
     const sent: Array<{ path: string; method: string; body: unknown }> = []
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -547,7 +547,7 @@ describe('the webhook on a phone (hearsay-tools/squawk#4581)', () => {
       if (path.endsWith(stopPath) && method === 'POST') return json({ ok: true })
       if (path === '/api/v1/projects') {
         return json({
-          projects: [{ id: 'demo', name: 'demo', root: '/repo', addedAt: '', lastOpenedAt: '', source: 'local', status: 'ok', webhooks }],
+          projects: [{ id: 'demo', name: 'demo', root: '/repo', addedAt: '', lastOpenedAt: '', source: 'local', status: 'ok' }],
           bootProject: 'demo',
           projectsDir: '~/cezar/projects',
         })

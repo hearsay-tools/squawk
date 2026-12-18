@@ -100,26 +100,6 @@ export function rememberedPageAvailability(
 }
 
 /**
- * The one browser-side reading of `capabilities.webhooks` (hearsay-tools/squawk#4570).
- * Webhooks has no off switch: a health payload with `webhooks: true` is `available`, any other
- * health payload is `absent`, and no payload yet is `unknown`.
- */
-export function webhooksAvailability(health: HealthCapabilities): FeatureAvailability {
-  if (!health) return 'unknown'
-  return health.capabilities?.webhooks === true ? 'available' : 'absent'
-}
-
-/** True only when a health payload explicitly says `capabilities.webhooks === true`. */
-export function webhooksAvailable(health: HealthCapabilities): boolean {
-  return webhooksAvailability(health) === 'available'
-}
-
-/** Webhooks availability from the last committed health payload. */
-export function useWebhooksAvailability(): FeatureAvailability {
-  return webhooksAvailability(useHostHealth(useHealth().data))
-}
-
-/**
  * The one browser-side reading of `capabilities.workers` (hearsay-tools/squawk#4810).
  * Workers has no off switch: a health payload with `workers: true` is `available`, any other
  * health payload is `absent`, and no payload yet is `unknown`.

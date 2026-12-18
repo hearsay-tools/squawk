@@ -92,7 +92,7 @@ export function workflowLabel(run: Pick<RunSummary, 'workflow'> & { workflowLabe
  */
 /** Searchable text contributed by server-projected task-row labels. */
 export function rowLabelSearchTexts(run: Pick<RunSummary, 'cockpitRowLabels'>): string[] {
-  return (run.cockpitRowLabels ?? []).map((label) => label.searchText ?? label.text)
+  return (run.cockpitRowLabels ?? []).filter(label => !label.sidebarOnly).map((label) => label.searchText ?? label.text)
 }
 
 export function filterRuns(

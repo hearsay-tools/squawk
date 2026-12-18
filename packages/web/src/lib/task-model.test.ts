@@ -40,7 +40,7 @@ describe('task-model', () => {
 
     const label = { id: 'automation', text: 'security-scan', icon: 'zap', title: 'Automation: security-scan', sidebarMark: true }
     const auto = projectRunToTaskModel({
-      run: makeSummary({ id: 'r2', title: 'Nightly audit', cockpitRowLabels: [label], runner: 'codex', model: 'gpt-6.1' }),
+      run: makeSummary({ id: 'r2', title: 'Nightly audit', cockpitRowLabels: [label, { id: 'hidden', text: 'Hidden', sidebarOnly: true }], runner: 'codex', model: 'gpt-6.1' }),
       runners: RUNNERS_RESPONSE,
     })
     expect(auto.rowLabels).toEqual([label])

@@ -132,7 +132,7 @@ export function listProjectedArchivedRuns(
   const page = project.store.queries.listArchivedRuns({
     limit: query.limit ?? ARCHIVED_RUNS_PAGE_DEFAULT,
     ...(preparedLabels?.hasProviders
-      ? { rowLabels: (run) => preparedLabels.project(run)?.map((label) => label.searchText ?? label.text) ?? [] }
+      ? { rowLabels: (run) => preparedLabels.project(run)?.filter(label => !label.sidebarOnly).map((label) => label.searchText ?? label.text) ?? [] }
       : {}),
     ...(query.before !== undefined ? { before: query.before } : {}),
     ...(query.q !== undefined ? { q: query.q } : {}),

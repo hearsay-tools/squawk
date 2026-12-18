@@ -576,3 +576,29 @@ it('limits ordered options after isolating disabled, malformed, throwing and slo
     expect(() => initialRunOptions({ fail: true })).toThrow();
   } finally { vi.useRealTimers(); }
 });
+
+it('seals atomic badge providers, isolates slow and invalid badges and caps in order', async () => {
+  const { runPluginSetup, sealCockpitItems } = await fresh();
+  const { cockpitTaskBadges } = await import('../core/cockpit-task-badges.ts');
+  const badge = { id: 'b', order: 2, describe: () => ({ icon: 'zap', label: 'Ready' }) };
+  await expect(runPluginSetup(api => {
+    api.registerCockpitTaskBadge(badge);
+    api.registerCockpitTaskBadge(badge);
+  })).rejects.toThrow();
+  await runPluginSetup(api => {
+    for (const id of ['b', 'c', 'a', 'd', 'e']) api.registerCockpitTaskBadge({ ...badge, id, order: id === 'e' ? 1 : 2 });
+    api.registerCockpitTaskBadge({ ...badge, id: 'bad', order: 0, describe: () => ({ icon: 'zap', label: '' }) });
+    api.registerCockpitTaskBadge({ ...badge, id: 'broken', describe: () => { throw Error('broken'); } });
+    api.registerCockpitTaskBadge({ ...badge, id: 'slow', describe: () => new Promise<null>(() => {}) });
+  });
+  await expect(runPluginSetup(api => api.registerCockpitTaskBadge(badge))).rejects.toThrow();
+  expect(await cockpitTaskBadges({} as never, run, {})).toEqual([]);
+  sealCockpitItems();
+  await expect(runPluginSetup(api => api.registerCockpitTaskBadge({ ...badge, id: 'late' }))).rejects.toThrow();
+  vi.useFakeTimers();
+  try {
+    const result = cockpitTaskBadges({} as never, run, {});
+    await vi.advanceTimersByTimeAsync(5001);
+    expect((await result).map(row => row.id)).toEqual(['e', 'a', 'b', 'c']);
+  } finally { vi.useRealTimers(); }
+});

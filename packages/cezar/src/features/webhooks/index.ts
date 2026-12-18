@@ -1,3 +1,4 @@
+import { notifyingBadge, notifyMark } from './task-badges.ts';
 import { notifyOption, destination, summaryOf, singleLine } from './new-task-option.ts';
 /**
  * The bundled webhooks feature (spec 2026-11-30-task-file-store-and-bundled-webhooks-reports,
@@ -34,6 +35,8 @@ export default function setup(api: SquawkPluginApi): void {
   api.registerHttpRoute(projectWebhooksHttpRoute);
   api.registerServerHook(webhooksServerHook);
   api.registerCapability(webhooksCapability);
+  api.registerCockpitTaskBadge(notifyingBadge);
+  api.registerCockpitTaskRowLabel(notifyMark);
   api.registerCockpitNewTaskOption(notifyOption);
   const source = import.meta.url.endsWith('.ts');
   const entryPath = fileURLToPath(new URL(source ? './screen-src/components.tsx' : './components.mjs', import.meta.url));

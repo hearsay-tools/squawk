@@ -50,7 +50,7 @@ it('lets plugins own the Reports and Automations pages and reserves core routes'
 });
 
 it('validates task tab targets, bounds, and defaults tabGroups and actions to empty on legacy payloads', () => {
-  expect(cockpitTaskItemsSchema.parse({ lines: [] })).toEqual({ lines: [], tabGroups: [], actions: [] });
+  expect(cockpitTaskItemsSchema.parse({ lines: [] })).toEqual({ lines: [], tabGroups: [], actions: [], badges: [] });
   const artifactTab = {
     id: '0b7f3c1e-1d2a-4c55-9a10-6f8e2b9c4d21',
     title: 'Quarterly report',
@@ -127,4 +127,13 @@ it('accepts only bounded plain-text toggle data for each new-task option', () =>
   for (const patch of [{ group: 'other' }, { kind: 'component' }, { label: 'x'.repeat(61) }, { titleOn: 'x'.repeat(321) }, { hint: 'bad\n' }, { slot: 'bad slot' }, { script: 'x' }]) expect(accepts(patch)).toBe(false);
   expect(cockpitNewTaskOptionsSchema.safeParse([option, option]).success).toBe(false);
   expect(cockpitNewTaskOptionsSchema.safeParse(Array.from({ length: 9 }, (_, i) => ({ ...option, id: `item${i}` }))).success).toBe(false);
+});
+
+it('bounds task badges and accepts only plain data', () => {
+  const badge = { id: 'status', order: 1, label: 'x'.repeat(120), title: 'y'.repeat(320), icon: 'i'.repeat(80) };
+  const accepts = (...badges: unknown[]) => cockpitTaskItemsSchema.safeParse({ lines: [], badges }).success;
+  expect(accepts(badge)).toBe(true);
+  for (const invalid of [{ label: badge.label + 'x' }, { title: badge.title + 'x' }, { icon: badge.icon + 'x' },
+    { order: 1.5 }, { tone: 'red' }, { href: '/' }, { title: 'first\nsecond' }]) expect(accepts({ ...badge, ...invalid })).toBe(false);
+  expect(accepts(...Array.from({ length: 5 }, (_, i) => ({ ...badge, id: `badge${i}` })))).toBe(false);
 });

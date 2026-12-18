@@ -67,9 +67,17 @@ describe('project webhooks API', () => {
     return { status: res.status, body: (await res.json()) as Record<string, unknown> };
   };
   const create = (body: Record<string, unknown>) => send(`/api/v1/projects/${projectId}/webhooks`, 'POST', body);
-  function webhooksOf(body: Record<string, unknown>): Array<Record<string, unknown>> {
-    const project = body.project as { webhooks?: Array<Record<string, unknown>> };
-    return project.webhooks ?? [];
+  function expectCoreProject(project: unknown) {
+    expect(project).toMatchObject({ id: projectId });
+    expect(project).not.toHaveProperty('webhook');
+    expect(project).not.toHaveProperty('webhooks');
+  }
+  async function webhooksOf(body: Record<string, unknown>) {
+    expectCoreProject(body.project);
+    const result = await send(`/api/v1/projects/${projectId}/webhooks`, 'GET');
+    expect(result.status).toBe(200);
+    expect(JSON.stringify(result.body)).not.toMatch(/secret-token|friction-token|legacy-token/);
+    return result.body.webhooks as Array<Record<string, unknown>>;
   }
   async function stored() {
     const config = await loadWorkspaceConfig(testHome().workspaceConfig);
@@ -93,14 +101,13 @@ describe('project webhooks API', () => {
       });
       const second = await create(friction);
       expect(second.status).toBe(201);
-      expect(webhooksOf(second.body).map((webhook) => [webhook.name, webhook.tasks, webhook.agent])).toEqual([
+      expect((await webhooksOf(second.body)).map((webhook) => [webhook.name, webhook.tasks, webhook.agent])).toEqual([
         ['Task bot', true, false],
         ['Friction reports', false, true],
       ]);
-      // The legacy single-webhook field stays the first task webhook, for older clients.
-      expect(second.body.project).toMatchObject({ webhook: { url: 'https://bot.example/hook', tokenSet: true, triggers: ['done'] } });
-
+      expect(await webhooksOf(first.body)).toEqual([first.body.webhook, second.body.webhook]);
       const listed = await send('/api/v1/projects', 'GET');
+      expectCoreProject((listed.body.projects as unknown[])[0]);
       expect(JSON.stringify(listed.body)).not.toContain('secret-token');
       expect(JSON.stringify(listed.body)).not.toContain('friction-token');
       expect(readFileSync(workspaceConfigPath(undefined, testHome()), 'utf8')).toContain('friction-token');
@@ -141,7 +148,7 @@ describe('project webhooks API', () => {
       const a = (await create({ name: 'A', url: 'https://a.example/hook' })).body.webhook as { id: string };
       const b = (await create({ name: 'B', url: 'https://b.example/hook' })).body.webhook as { id: string };
       const removed = await send(`/api/v1/projects/${projectId}/webhooks/${a.id}`, 'DELETE');
-      expect(webhooksOf(removed.body).map((webhook) => webhook.name)).toEqual(['B']);
+      expect((await webhooksOf(removed.body)).map((webhook) => webhook.name)).toEqual(['B']);
       await send(`/api/v1/projects/${projectId}/webhooks/${b.id}`, 'DELETE');
       const entry = await stored();
       expect(entry.webhooks).toBeUndefined();
@@ -168,11 +175,10 @@ describe('project webhooks API', () => {
       await seedLegacy();
       const listed = await send('/api/v1/projects', 'GET');
       const entry = (listed.body.projects as Array<Record<string, unknown>>)[0]!;
-      expect(entry.webhook).toEqual({ url: 'https://bot.example/hook', tokenSet: true, triggers: ['done', 'failed'] });
-      expect(entry.webhooks).toEqual([
+      expectCoreProject(entry);
+      expect(await webhooksOf({ project: entry })).toEqual([
         { id: 'task-webhook', name: 'Task webhook', url: 'https://bot.example/hook', tokenSet: true, tasks: true, triggers: ['done', 'failed'], agent: false },
       ]);
-      expect(await send(`/api/v1/projects/${projectId}/webhooks`, 'GET')).toEqual({ status: 200, body: { webhooks: entry.webhooks } });
       expect((await stored()).webhook?.token).toBe('legacy-token');
       expect((await send('/api/v1/agent-webhooks', 'GET')).body).toEqual({ webhooks: [] });
     });
@@ -203,12 +209,12 @@ describe('project webhooks API', () => {
       expect(await stored()).toEqual(before);
       const patched = await send(`${path}/webhooks/task-webhook`, 'PATCH', { url: 'https://bot.example/moved' });
       expect(patched.status).toBe(200);
-      expect(webhooksOf(patched.body).map((webhook) => [webhook.name, webhook.url, webhook.tokenSet])).toEqual([
+      expect((await webhooksOf(patched.body)).map((webhook) => [webhook.name, webhook.url, webhook.tokenSet])).toEqual([
         ['Task webhook', 'https://bot.example/moved', true],
         ['Friction reports', 'https://grok.example/friction', true],
       ]);
       const removed = await send(`${path}/webhooks/task-webhook`, 'DELETE');
-      expect(webhooksOf(removed.body).map((webhook) => webhook.name)).toEqual(['Friction reports']);
+      expect((await webhooksOf(removed.body)).map((webhook) => webhook.name)).toEqual(['Friction reports']);
       expect((removed.body.project as Record<string, unknown>).webhook).toBeUndefined();
     });
   });

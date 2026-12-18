@@ -49,7 +49,7 @@ type Registry = { webhook?: { url: string; tokenSet: boolean }; webhooks?: Proje
 
 function serve(
   state: HandoffState | (() => Promise<Response>),
-  registry?: Registry,
+  _registry?: Registry,
   notifyAnswer: (body: unknown) => Response = (body) => json({ ...run(), notify: (body as { notify: boolean }).notify }),
   health: 'available' | 'absent' | 'unknown' = 'available',
 ) {
@@ -72,7 +72,7 @@ function serve(
     if (path.endsWith(stopPath) && method === 'POST') return json({ ok: true })
     if (path === '/api/v1/projects') {
       return json({
-        projects: [{ id: 'demo', name: 'demo', root: '/repo', addedAt: '', lastOpenedAt: '', source: 'local', status: 'ok', ...registry }],
+        projects: [{ id: 'demo', name: 'demo', root: '/repo', addedAt: '', lastOpenedAt: '', source: 'local', status: 'ok' }],
         bootProject: 'demo',
         projectsDir: '~/cezar/projects',
       })
@@ -298,7 +298,7 @@ describe('A run that notifies', () => {
     serve('several', SEVERAL)
     renderHeader(run({ notify: true }))
     const notifying = await screen.findByRole('img', { name: 'Notifying Team bot and Ops pager' })
-    expect(notifying.getAttribute('title')).toBe('Team bot: bot.example/hooks/cez\nOps pager: ops.example/page')
+    expect(notifying.getAttribute('title')).toBe('Team bot: bot.example/hooks/cez; Ops pager: ops.example/page')
     const menu = await openActions()
     const names = webhookMeta(noteItem(menu))
     expect(names?.textContent).toBe('Team bot and Ops pager')
@@ -310,8 +310,8 @@ describe('A run that notifies', () => {
     expect(document.querySelector('[data-slot="dialog-description"]')?.textContent).toContain('Team bot and Ops pager get this note')
   })
 
-  it('still reads a server that knows one webhook only', async () => {
-    serve('none', { webhook: { url: 'https://bot.example/hooks/cez', tokenSet: true } })
+  it('renders the server mark for a saved single webhook', async () => {
+    serve('legacy', { webhook: { url: 'https://bot.example/hooks/cez', tokenSet: true } })
     renderHeader(run({ notify: true }))
     expect(await screen.findByRole('img', { name: 'Notifying Task webhook' })).toBeTruthy()
   })

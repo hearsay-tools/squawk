@@ -842,13 +842,18 @@ it('binds requests to their provider and refuses unknown, disabled and malformed
 it('offers only reachable task destinations, but keeps Stop when a destination disappears', async () => {
   const { app, store, read, run, home, openEntry } = await fixture(false, undefined, 'default');
   const { mergeWriteWorkspaceConfig } = await import('../workspace/config.ts');
-  const actions = async () => cockpitTaskItemsSchema.parse(await (await read(run.id)).json()).actions;
+  const items = async () => cockpitTaskItemsSchema.parse(await (await read(run.id)).json());
+  const actions = async () => (await items()).actions;
   try {
     expect(await actions()).toEqual([]);
     await mergeWriteWorkspaceConfig(config => {
       const entry = config.projects.find(p => p.id === openEntry.id)!;
       entry.webhook = { url: 'https://bot.example/hook?secret=hidden' };
     }, home);
+    expect((await items()).badges).toEqual([]);
+    store.updateRun(run.id, { notify: true });
+    expect((await items()).badges).toEqual([{ id: 'notifying-status', order: 10, icon: 'send', tone: 'success', label: 'Notifying Task webhook', title: 'Task webhook: bot.example/hook' }]);
+    store.updateRun(run.id, { notify: undefined });
     const available = await actions();
     expect(available).toMatchObject([{ id: 'handoff', action: { kind: 'dialog', payload: { mode: 'handoff' } } }]);
     expect(JSON.stringify(available)).not.toContain('secret');
@@ -873,12 +878,14 @@ it('offers only reachable task destinations, but keeps Stop when a destination d
     }]);
     expect(JSON.stringify(multiple)).not.toContain('Private');
     store.updateRun(run.id, { notify: true });
+    expect((await items()).badges).toMatchObject([{ label: 'Notifying Team bot and Ops pager', title: 'Team bot: bot.example/hooks/cez; Ops pager: ops.example/page' }]);
     expect((await actions())?.map(a => a.id)).toEqual(['handoff-note', 'handoff-stop']);
     await mergeWriteWorkspaceConfig(config => {
       const entry = config.projects.find(p => p.id === openEntry.id)!;
       delete entry.webhook;
       delete entry.webhooks;
     }, home);
+    expect((await items()).badges).toMatchObject([{ label: 'Notifying' }]);
     expect((await actions())?.map(a => a.id)).toEqual(['handoff-stop']);
     const res = await apiRequest(app, `/api/v1/runs/${run.id}/cockpit-actions/stop-notify`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ providerId: 'webhooks' }),

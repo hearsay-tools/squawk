@@ -648,7 +648,7 @@ function DetailedTaskCell({
   onRename: (id: string, title: string) => void
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
 }) {
-  const rowLabels = run.cockpitRowLabels ?? []
+  const rowLabels = run.cockpitRowLabels?.filter(label => !label.sidebarOnly) ?? []
   return (
     <div role="cell" data-column-id="task" className={cn(TD_BASE, 'min-w-0 whitespace-normal')}>
       <TitleCell lines={2} run={run} to={to} onRename={onRename} onTogglePin={onTogglePin} />

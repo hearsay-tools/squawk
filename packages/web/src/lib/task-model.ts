@@ -226,7 +226,7 @@ export function projectRunToTaskModel({
     scheduled,
     pinned: Boolean(run.pinned),
     queuePosition,
-    rowLabels: run.cockpitRowLabels ?? [],
+    rowLabels: run.cockpitRowLabels?.filter(label => !label.sidebarOnly) ?? [],
     runnerModel: formatRunnerModel(run, runners),
     statePreview: resolveStatePreview(run, attention),
     workflow: workflowLabel(run),

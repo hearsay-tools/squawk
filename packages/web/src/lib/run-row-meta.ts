@@ -100,7 +100,7 @@ export function runRowMeta({ run, attention, queuePosition, inWorkingGroup, scop
     : inWorkingGroup && attention.rung === 'running'
       ? undefined
       : metaStateWord(attention, queuePosition, run, now)
-  const key = `${age}|${stateWord ?? ''}|${references.map((ref) => `${ref.kind}-${ref.number}-${ref.url}`).join(',')}|${run.notify ? 1 : 0}|${run.pendingFinish ? 1 : 0}|${watchingPr ?? ''}`
+  const key = `${age}|${stateWord ?? ''}|${references.map((ref) => `${ref.kind}-${ref.number}-${ref.url}`).join(',')}|${JSON.stringify(run.cockpitRowLabels?.filter(label => label.sidebarMark) ?? [])}|${run.pendingFinish ? 1 : 0}|${watchingPr ?? ''}`
   return { stateWord, references, age, key }
 }
 

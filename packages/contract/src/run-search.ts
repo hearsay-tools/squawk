@@ -142,7 +142,7 @@ export function searchTokens(query: string): string[] {
 
 /** Reader-supplied and projected row-label texts searchable in stored scope. */
 function storedRowLabels(run: RunSearchRun, options: StoredRunSearch): readonly string[] | undefined {
-  const projected = run.cockpitRowLabels?.map((label) => label.searchText ?? label.text);
+  const projected = run.cockpitRowLabels?.filter(label => !label.sidebarOnly).map((label) => label.searchText ?? label.text);
   const extra = options.rowLabels;
   if (!extra?.length && !projected?.length) return undefined;
   return [

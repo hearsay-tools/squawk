@@ -241,9 +241,16 @@ describe('runRowMeta (#617, #729: what the meta line is made of)', () => {
       ['issue number', { issueNumber: 12 }, { issueNumber: 13 }],
       ['issue beside a pull request', { prNumber: 594 }, { prNumber: 594, issueNumber: 12 }],
       ['reference URL', { prNumber: 594 }, { prNumber: 594, pullRequestUrl: 'https://github.com/acme/repo/pull/594' }],
-      ['hand-off', {}, { notify: true }],
+      ['hand-off', {}, { cockpitRowLabels: [{ id: 'notify', text: 'Notifying', sidebarMark: true, sidebarOnly: true }] }],
     ] satisfies Array<[string, Partial<RunSummary>, Partial<RunSummary>]>)('changes when the %s changes', (_name, before, after) => {
       expect(meta({ run: run(after) }).key).not.toBe(meta({ run: run(before) }).key)
+    })
+
+    it('tracks title, icon and order of sidebar marks', () => {
+      const a = { id: 'a', text: 'Alpha', sidebarMark: true }
+      const b = { id: 'b', text: 'Beta', sidebarMark: true }
+      const key = (cockpitRowLabels: RunSummary['cockpitRowLabels']) => meta({ run: run({ cockpitRowLabels }) }).key
+      expect(new Set([key([a, b]), key([b, a]), key([{ ...a, title: 'Changed' }, b]), key([{ ...a, icon: 'zap' }, b])]).size).toBe(4)
     })
 
     it('changes with the state word', () => {
