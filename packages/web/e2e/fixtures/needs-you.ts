@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type { SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
 import { toRunSummary, type ApiRun } from '@open-mercato/cezar-api-client/contract/runs'
 import { makeRunRecord, RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
-import { makeCardWait, makeHumanWait, WAIT_PHASE } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
+import { makeCardWait, makeHumanWait, makeSubagentWait, makeWorkerWait, WAIT_PHASE } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 
 export const ids = {
   permission: randomUUID(), question: randomUUID(), reply: randomUUID(), review: randomUUID(), release: randomUUID(),
@@ -144,7 +144,10 @@ export interface RadarFixtureOptions {
   workspaceMax: number
   projectMax?: number
   includeWorker?: boolean
-  includeQueued?: boolean
+  /** Root tasks waiting on a worker or a subagent: they hold on the radar's outer orbit. */
+  waitingCount?: number
+  /** Root tasks waiting in the queue: they hold on the radar's outer orbit. */
+  queuedCount?: number
   configError?: boolean
   live?: boolean
 }
@@ -194,13 +197,14 @@ export function radarApi(bootProject: string, options: RadarFixtureOptions) {
       },
     }))
   }
-  if (options.includeQueued) {
-    records.push(radarTaskRecord(91, {
-      squawkCode: '0891',
-      title: 'Queued follow-up',
-      titleSummary: 'Queued follow-up',
-      status: RUN_STATUS.queued,
+  for (let i = 0; i < (options.waitingCount ?? 0); i += 1) {
+    records.push(radarTaskRecord(20 + i, {
+      status: RUN_STATUS.waiting,
+      waits: [i % 2 === 0 ? makeWorkerWait({ registeredAt: ago(5) }) : makeSubagentWait({ registeredAt: ago(5) })],
     }))
+  }
+  for (let i = 0; i < (options.queuedCount ?? 0); i += 1) {
+    records.push(radarTaskRecord(40 + i, { status: RUN_STATUS.queued }))
   }
   const rows = records.map(run => ({ run, summary: toRunSummary(run), events: history(run) }))
   return `(() => {
