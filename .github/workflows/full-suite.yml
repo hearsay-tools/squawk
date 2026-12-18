@@ -171,6 +171,23 @@ jobs:
         timeout-minutes: 10
         run: *pnpm-install
 
+      - name: Check out pinned SDLC evaluator
+        if: matrix.suite == 'scripts'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: apptension/apptension-sdlc
+          ref: 919409127ee0ea000c799f9903d6de02428f0aa2
+          path: .sdlc-tools-checkout
+          sparse-checkout: plugins/apptension-sdlc/tools/sdlc-tools
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Stage pinned SDLC evaluator
+        if: matrix.suite == 'scripts'
+        run: |
+          mv "$GITHUB_WORKSPACE/.sdlc-tools-checkout" "$RUNNER_TEMP/sdlc-tools-checkout"
+          echo "SDLC_TOOLS_DIR=$RUNNER_TEMP/sdlc-tools-checkout/plugins/apptension-sdlc/tools/sdlc-tools" >> "$GITHUB_ENV"
+
       - name: Run unit tests
         run: npm run test:unit:${{ matrix.suite }}
 
