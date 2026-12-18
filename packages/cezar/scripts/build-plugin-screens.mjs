@@ -1,7 +1,7 @@
 import { build, transform } from 'esbuild';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const root = resolve(import.meta.dirname, '..');
@@ -13,9 +13,13 @@ export function discoverScreens(features = join(root, 'src/features')) {
   return readdirSync(features).sort().flatMap(id => {
     const dir = join(features, id, 'screen-src');
     if (!existsSync(dir)) return [];
-    const entries = ['index.tsx', 'index.ts'].map(name => join(dir, name)).filter(file => existsSync(file));
-    if (entries.length !== 1) throw new Error(`${dir} requires exactly one index.tsx or index.ts`);
-    return [{ id, entry: entries[0] }];
+    const entries = ['index', 'components'].flatMap(stem => {
+      const files = ['tsx', 'ts'].map(ext => join(dir, `${stem}.${ext}`)).filter(file => existsSync(file));
+      if (files.length > 1) throw new Error(`${dir} has two ${stem} entries`);
+      return files.map(entry => ({ id, entry }));
+    });
+    if (!entries.length) throw new Error(`${dir} requires an index or components entry`);
+    return entries;
   });
 }
 
@@ -61,20 +65,28 @@ export async function compileScreenStyle(entry, stylePath) {
   if (code.includes(':root')) throw new Error(`${entry} cannot redefine cockpit root tokens`);
   if (!code.trim() || code.trim() === '@layer utilities;') return '';
   // Late utilities such as .hidden must not override the cockpit sidebar's md:flex.
-  return `@scope ([data-slot="plugin-screen-host"]){${code.trim()}}`;
+  return `@scope ([data-slot="plugin-screen-host"], [data-slot="plugin-component-host"]){${code.trim()}}`;
+}
+
+function assetNames(entry) {
+  return /^components\.tsx?$/.test(basename(entry))
+    ? { module: 'components.mjs', style: 'components.css' }
+    : { module: 'screen.mjs', style: 'style.css' };
 }
 
 export async function screenAssets(id, entry) {
   const base = `dist/features/${id}`;
-  return [`${base}/screen.mjs`, ...((await compileScreenStyle(entry)) ? [`${base}/style.css`] : [])];
+  const names = assetNames(entry);
+  return [`${base}/${names.module}`, ...((await compileScreenStyle(entry)) ? [`${base}/${names.style}`] : [])];
 }
 
 export async function buildScreen(entry, out) {
   const js = await compileScreen(entry);
   const css = await compileScreenStyle(entry);
   mkdirSync(out, { recursive: true });
-  writeFileSync(join(out, 'screen.mjs'), js);
-  const style = join(out, 'style.css');
+  const names = assetNames(entry);
+  writeFileSync(join(out, names.module), js);
+  const style = join(out, names.style);
   if (css) writeFileSync(style, css);
   else rmSync(style, { force: true });
 }

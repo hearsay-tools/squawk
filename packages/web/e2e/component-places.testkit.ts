@@ -34,3 +34,51 @@ export function writeSettingsPlugin(plugins: string) {
     }
   }`)
 }
+
+export function installComponents(plugins: string, origin: 'main' | 'remote') {
+  const dir = join(plugins, 'notes')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'index.mjs'), `export default function setup(api) {
+    const shared = { id: 'notes', place: 'settings-field', title: 'Notes',
+      entryPath: import.meta.dirname + '/components.mjs', stylePath: import.meta.dirname + '/components.css' }
+    api.registerCockpitComponent({ ...shared, exportName: '${origin === 'main' ? 'Field' : 'RemoteField'}' })
+    ${origin === 'remote' ? `api.registerCockpitComponent({ ...shared, id: 'private', title: 'Private notes' })` : ''}
+    api.registerHttpRoute({ id: 'notes-origin', method: 'GET', path: '/api/v1/notes-origin',
+      handle: () => Response.json({ origin: '${origin}' }) })
+  }`)
+  writeFileSync(join(dir, 'components.mjs'), `import { useState, useEffect } from 'react'
+    import { jsx } from 'react/jsx-runtime'
+    import { pluginApiRequest } from '@hearsay-tools/squawk/cockpit-kit'
+    if (location.search.includes('fail') && !import.meta.url.includes('?retry=')) throw Error('Fixture failure')
+    export function Field({ projectId }) {
+      const [data, setData] = useState('pending')
+      useEffect(() => { pluginApiRequest('/notes-origin', { scope: 'workspace' }).then(r => setData(r.origin)) }, [])
+      return jsx('p', { id: 'notes', 'data-origin': data, children: projectId + ' · module=${origin} data=' + data })
+    }
+    export const RemoteField = Field`)
+  writeFileSync(join(dir, 'components.css'), `@scope ([data-slot="plugin-component-host"]) { #notes { padding: ${origin === 'main' ? 19 : 99}px } }`)
+}
+
+// Exercise the real host in isolation, before any core screen consumes this place.
+export const componentFixture = {
+  name: 'component-places',
+  html: '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="./fixture.tsx"></script></body></html>',
+  tsx: `import { createRoot } from 'react-dom/client'
+    import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+    import { initHostContext } from '../../src/lib/host-context'
+    import { PluginComponentHost } from '../../src/routes/plugin-screens/plugin-component-host'
+    import '../../src/styles/index.css'
+    const remote = location.search.includes('remote')
+    initHostContext({ pathname: remote ? '/h/remote-b/' : '/' })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    createRoot(document.getElementById('root')).render(
+      <QueryClientProvider client={client}>
+        <section className="m-4 grid gap-3 rounded-lg border border-border bg-card p-4">
+          <h2>Project settings</h2>
+          {['notes', 'private'].map(id => <div key={id} id={'frame-' + id}>
+            <PluginComponentHost componentId={id} projectId="demo" place="settings-field" />
+          </div>)}
+        </section>
+      </QueryClientProvider>,
+    )`,
+}

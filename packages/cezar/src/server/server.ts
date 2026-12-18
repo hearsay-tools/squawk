@@ -38,6 +38,7 @@ import { authorityOfHost, authorityOfOrigin, hostnameOfHost, hostnameOfOrigin } 
 import { createCockpitScreenRoutes } from './cockpit-screen-serve.ts';
 import { prepareCockpitTaskRowLabels } from '../core/cockpit-items.ts';
 import { screenHealth } from '../core/cockpit-screen-registry.ts';
+import { componentHealth } from '../core/cockpit-component-registry.ts';
 import { cockpitHealthItems } from './cockpit-items-routes.ts';
 import { createTaskTabDemandTracker } from './cockpit-task-tab-watch.ts';
 import { pluginHealth, pluginLoadReport } from '../plugin/loader.ts';
@@ -540,6 +541,7 @@ export function createApp(deps: ServerDeps): AppType {
     return {
       version,
       ...screenHealth(),
+      ...componentHealth(),
       ...cockpitHealthItems(servesCockpitLink),
       // Spread rather than `latestVersion: update?.latest`: an `undefined` VALUE is dropped by
       // JSON.stringify, so the key is absent on the wire — but writing it unconditionally types

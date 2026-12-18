@@ -78,7 +78,7 @@ describe('inline-contract fails the build on a contract import the bundle lacks 
     expect(decl).toContain("from './contract/index.js'");
     expect(decl).toContain("from './plugin/feature.js'");
     expect(decl).toContain("import('./contract/activity.js')");
-    for (const name of ['automation-constants', 'automation-schedule-math', 'reports-constants', 'zoned-time']) {
+    for (const name of ['attention-constants', 'project-limits', 'automation-constants', 'automation-schedule-math', 'reports-constants', 'zoned-time']) {
       for (const ext of ['js', 'd.ts']) {
         expect(readFileSync(join(dist, `contract/pure/${name}.${ext}`), 'utf8')).not.toMatch(/zod|index\.js/);
       }

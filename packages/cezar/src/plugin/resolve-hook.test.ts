@@ -25,7 +25,7 @@ it.each(['ts', 'js'])('resolves only public contract modules before load in a .%
     const path = extension === 'ts' ? `../../../contract/src/${name}.ts` : '../contract/index.js';
     expect(resolvePluginEntry(`${root}/${name}`, hook)).toBe(new URL(path, hook).href);
   }
-  for (const name of ['automation-constants', 'automation-schedule-math', 'reports-constants', 'zoned-time']) {
+  for (const name of ['attention-constants', 'project-limits', 'automation-constants', 'automation-schedule-math', 'reports-constants', 'zoned-time']) {
     const path = extension === 'ts' ? `../../../contract/src/${name}.ts` : `../contract/pure/${name}.js`;
     expect(resolvePluginEntry(`${root}/${name}`, hook)).toBe(new URL(path, hook).href);
   }

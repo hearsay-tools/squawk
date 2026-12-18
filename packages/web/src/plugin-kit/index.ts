@@ -74,3 +74,5 @@ export { ApiError }
 export { pluginApiRequest, type KitRequestOptions } from './plugin-api'
 export { ListDetailScreen } from './list-detail-screen'
 export type { ListDetailFrame, ListDetailItem, ListDetailPage, ListDetailScreenProps, ListDetailSlots } from './public'
+
+export type { PluginComponentProps } from './public'

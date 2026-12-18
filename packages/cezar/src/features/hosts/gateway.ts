@@ -20,7 +20,7 @@
  *   run scripts or act on the main origin.
  * - 3xx responses from the remote other than `304 Not Modified` are refused
  *   (`502 host-unexpected-redirect`).
- * - Cockpit screen asset paths (`/api/v1/cockpit/screens/...`) are refused with `404` before any
+ * - Cockpit screen and component asset paths (`/api/v1/cockpit/{screens,components}/...`) are refused with `404` before any
  *   connect attempt so remote plugin code never loads into the main cockpit origin.
  * - WebSocket upgrades are never forwarded: real upgrade sockets are closed by
  *   `server/upgrade-router.ts` before reaching Hono; in-process or non-upgrade requests carrying
@@ -284,11 +284,11 @@ export function isNestedGatewayPath(normalizedPath: string): boolean {
 }
 
 /**
- * True when an upstream path targets remote cockpit screen assets (`/api/v1/cockpit/screens/...`),
+ * True when an upstream path targets remote cockpit screen and component assets (`/api/v1/cockpit/{screens,components}/...`),
  * evaluated on decoded non-empty segments after dot-segment resolution so encoded, uppercase,
  * dot-segment, and double-slash variants never reach a remote server.
  */
-export function isCockpitScreenAssetPath(normalizedPath: string): boolean {
+export function isCockpitAssetPath(normalizedPath: string): boolean {
   let resolvedPath: string;
   try {
     resolvedPath = new URL(`http://127.0.0.1${normalizedPath}`).pathname;
@@ -301,7 +301,7 @@ export function isCockpitScreenAssetPath(normalizedPath: string): boolean {
     && segments[0] === 'api'
     && segments[1] === 'v1'
     && segments[2] === 'cockpit'
-    && segments[3] === 'screens'
+    && (segments[3] === 'screens' || segments[3] === 'components')
   );
 }
 
@@ -944,9 +944,9 @@ export async function handleHostGatewayRequest(
       error: 'Nested host gateway requests are not supported.',
     });
   }
-  if (isCockpitScreenAssetPath(target.normalizedPath)) {
+  if (isCockpitAssetPath(target.normalizedPath)) {
     return gatewayErrorResponse(404, {
-      error: 'Cockpit screen assets are not served through the host gateway.',
+      error: 'Cockpit screen and component assets are not served through the host gateway.',
     });
   }
   if (isGatewayUpgradeRequest(request)) {

@@ -133,6 +133,12 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
   });
 
   it.each([
+    { label: 'component entry', path: '/api/v1/hosts/host-a/api/v1/cockpit/components/example/entry.mjs?retry=1' },
+    { label: 'component style', path: '/api/v1/hosts/host-a/api/v1/cockpit/components/example/style.css' },
+    { label: 'component encoded', path: '/api/v1/hosts/host-a/api/v1/%63ockpit/%63omponents/example/style.css' },
+    { label: 'component uppercase', path: '/api/v1/hosts/host-a/api/v1/COCKPIT/COMPONENTS/example/style.css' },
+    { label: 'component traversal', path: '/api/v1/hosts/host-a/api/v1/other/../cockpit/components/example/style.css' },
+    { label: 'component double slash', path: '/api/v1/hosts/host-a/api/v1/cockpit//components/example/style.css' },
     { label: 'entry module', path: '/api/v1/hosts/host-a/api/v1/cockpit/screens/notes/entry.mjs' },
     { label: 'entry module with query', path: '/api/v1/hosts/host-a/api/v1/cockpit/screens/notes/entry.mjs?retry=1' },
     { label: 'stylesheet', path: '/api/v1/hosts/host-a/api/v1/cockpit/screens/notes/style.css' },
@@ -143,7 +149,7 @@ describe('host gateway route and GET /api/v1/hosts/projects (hearsay-tools/squaw
     { label: 'uppercase segments', path: '/api/v1/hosts/host-a/api/v1/COCKPIT/SCREENS/notes/entry.mjs' },
     { label: 'dot segment traversal', path: '/api/v1/hosts/host-a/api/v1/other/../cockpit/screens/notes/entry.mjs' },
     { label: 'double slash', path: '/api/v1/hosts/host-a/api/v1//cockpit/screens/notes/entry.mjs' },
-  ])('refuses cockpit screen asset path ($label) with 404 before connect', async ({ path }) => {
+  ])('refuses cockpit asset path ($label) with 404 before connect', async ({ path }) => {
     const { app, supervisor } = await rig.makeHostApp('host-a', { state: 'unreachable' });
     const res = await apiRequest(app, path);
     expect(res.status).toBe(404);
