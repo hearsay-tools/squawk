@@ -18,7 +18,7 @@ import { resyncLive } from './live-coordinator'
 import { runsIndexSync } from './runs-index-sync'
 import { queryKeys, useCockpitTaskItems, useHealth, useRun, useRuns, useProjectRuns, useProviderStatus, workspaceQueryKeys } from './queries'
 import { TaskQuickList } from '../components/task-quick-list'
-import { NotifyingStatus } from '../routes/task-thread/handoff-action'
+import { TaskBadges } from '../routes/task-thread/run-header'
 import { seedHealthCapabilities } from '@/test/capabilities.testkit'
 import { RunNotifications } from '../components/run-notifications'
 import { TasksOverview } from '../routes/tasks-overview'
@@ -2566,17 +2566,23 @@ describe('live run list responses overlapping newer workspace events (#795)', ()
     setApiScope(scope === 'boot-alias' ? null : project)
     const key = [scope === 'boot-alias' ? 'default' : project, 'runs', 'list'] as const
     const record = runRecord('desktop', { status: RUN_STATUS.review, notify: true })
+    const projected = { ...toRunSummary(record), cockpitRowLabels: [{ id: 'notify', text: 'Notifying', sidebarMark: true, sidebarOnly: true }] }
+    let enabled = true
+    const response = (input: unknown) => json(String(input).endsWith('/cockpit-items')
+      ? { lines: [], badges: enabled ? [{ id: 'notifying-status', label: 'Notifying', icon: 'send', order: 1 }] : [] }
+      : record)
+    const badge = () => document.querySelector('[data-slot="notifying-status"]')
     const off = { ...record, notify: undefined }
     const stale = deferredResponse(), fresh = deferredResponse()
     vi.mocked(fetch).mockImplementation(input => {
       if (String(input).replace('?archived=recent', '').endsWith('/run-summaries')) return stale.promise
-      return Promise.resolve(json(record))
+      return Promise.resolve(response(input))
     })
-    client.setQueryData(key, [record])
+    client.setQueryData(key, [projected])
     client.setQueryData(queryKeys.runs.detail(record.id), record)
     seedHealthCapabilities(client)
     client.setQueryData(workspaceQueryKeys.projects, {
-      bootProject: BOOT, projectsDir: '/repos', projects: [{ id: project, name: project, root: '/repo', status: 'ok', source: 'local', addedAt: '', lastOpenedAt: '', webhook: { url: 'https://bot.example/hooks/cez', tokenSet: true } }],
+      bootProject: BOOT, projectsDir: '/repos', projects: [{ id: project, name: project, root: '/repo', status: 'ok', source: 'local', addedAt: '', lastOpenedAt: '' }],
     })
     function LiveHandoff() {
       useGlobalEvents(usage)
@@ -2584,26 +2590,31 @@ describe('live run list responses overlapping newer workspace events (#795)', ()
       const detail = useRun(record.id)
       return <MemoryRouter initialEntries={[`/p/${project}/tasks/${record.id}`]}>
         <TaskQuickList runs={list.data ?? []} origin="all" taskFilters={[]} onOriginChange={() => undefined} now={Date.parse(record.createdAt)} />
-        {detail.data && <NotifyingStatus run={detail.data} />}
+        {detail.data && <TaskBadges id={detail.data.id} />}
       </MemoryRouter>
     }
     render(<QueryClientProvider client={client}><LiveHandoff /></QueryClientProvider>)
     const glyph = () => document.querySelector('[data-run-id="desktop"] [data-slot="task-row-notify"]')
     const source = FakeEventSource.last
     await waitFor(() => expect(glyph()).not.toBeNull())
+    await waitFor(() => expect(badge()).not.toBeNull())
+    enabled = false
     source.emit('run-summary', stampedRun(off, project))
+    await waitFor(() => expect(badge()).toBeNull())
     await waitFor(() => expect(glyph()).toBeNull())
     await act(async () => { void client.invalidateQueries({ queryKey: key, exact: true }) })
     expect(client.getQueryState(key)?.fetchStatus).toBe('fetching')
-    vi.mocked(fetch).mockImplementation(input => String(input).replace('?archived=recent', '').endsWith('/run-summaries') ? fresh.promise : Promise.resolve(json(record)))
-    source.emit('run-summary', stampedRun(record, project))
+    vi.mocked(fetch).mockImplementation(input => String(input).replace('?archived=recent', '').endsWith('/run-summaries') ? fresh.promise : Promise.resolve(response(input)))
+    enabled = true
+    source.emit('run-summary', JSON.stringify({ project, seq: ++frameSeq, run: projected, relationships: relationshipsDigestOf(record) }))
+    await waitFor(() => expect(badge()).not.toBeNull())
     await waitFor(() => expect(glyph()).not.toBeNull())
     await act(async () => stale.resolve(summariesJson([off])))
     // Detail cancellation already preserves its live event. The list must do the same.
     expect(document.querySelector('[data-slot="notifying-status"]')).not.toBeNull()
     expect(client.getQueryData<ApiRun[]>(key)?.[0]?.notify).toBe(true)
     expect(glyph()).not.toBeNull()
-    await act(async () => fresh.resolve(summariesJson([record])))
+    await act(async () => fresh.resolve(json([projected])))
     await waitFor(() => expect(client.getQueryState(key)?.fetchStatus).toBe('idle'))
     expect(glyph()).not.toBeNull()
   })

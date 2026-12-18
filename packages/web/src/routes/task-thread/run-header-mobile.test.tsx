@@ -532,10 +532,7 @@ describe('RunHeader phone layout under the top bar (#621)', () => {
 
 describe('the webhook on a phone (hearsay-tools/squawk#4581)', () => {
   const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
-  type Hook = { id: string; name: string; url: string; tokenSet: boolean; tasks: boolean; agent: boolean }
-  const TEAM_BOT: Hook = { id: 'w1', name: 'Team bot', url: 'https://bot.example/hooks/cez', tokenSet: true, tasks: true, agent: false }
-
-  function serve(state: HandoffState, _webhooks: Hook[], capabilities: Record<string, unknown> = BUNDLED_FEATURE_CAPABILITIES) {
+  function serve(state: HandoffState, capabilities: Record<string, unknown> = BUNDLED_FEATURE_CAPABILITIES) {
     loadHandoff.mockImplementation(() => vi.importActual<Record<string, unknown>>('../../../../cezar/src/features/webhooks/screen-src/components'))
     const sent: Array<{ path: string; method: string; body: unknown }> = []
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -563,7 +560,7 @@ describe('the webhook on a phone (hearsay-tools/squawk#4581)', () => {
   }
 
   it('hands off from the run actions menu, on a row that names the webhook', async () => {
-    const sent = serve('handoff', [TEAM_BOT])
+    const sent = serve('handoff')
     renderScreen()
     const header = document.querySelector('[data-slot="run-header"]') as HTMLElement
     await waitFor(() => expect(sent.some((r) => r.path === '/api/v1/projects')).toBe(true))
@@ -583,7 +580,7 @@ describe('the webhook on a phone (hearsay-tools/squawk#4581)', () => {
   })
 
   it('offers "Send a note…" and "Stop notifying" while the run notifies, and marks the status line', async () => {
-    const sent = serve('note', [TEAM_BOT])
+    const sent = serve('note')
     renderScreen('/p/demo/tasks/r1', { ...record, notify: true })
     const mark = await within(topBar()).findByRole('img', { name: 'Notifying Team bot' })
     expect(mark.textContent).toBe('')
@@ -599,7 +596,7 @@ describe('the webhook on a phone (hearsay-tools/squawk#4581)', () => {
   })
 
   it('still offers "Stop notifying" when the webhook the run notifies was removed', async () => {
-    serve('removed', [])
+    serve('removed')
     renderScreen('/p/demo/tasks/r1', { ...record, notify: true })
     expect(await within(topBar()).findByRole('img', { name: 'Notifying' })).toBeTruthy()
     const menu = await openMenu()
@@ -610,7 +607,7 @@ describe('the webhook on a phone (hearsay-tools/squawk#4581)', () => {
   })
 
   it('shows no webhook item and no mark without the webhooks plugin', async () => {
-    const sent = serve('none', [TEAM_BOT], { reports: true })
+    const sent = serve('none', { reports: true })
     renderScreen('/p/demo/tasks/r1', { ...record, notify: true })
     await waitFor(() => expect(sent.some((r) => r.path === '/api/v1/health')).toBe(true))
     const menu = await openMenu()
@@ -619,7 +616,7 @@ describe('the webhook on a phone (hearsay-tools/squawk#4581)', () => {
   })
 
   it('shows no mark while the run does not notify', async () => {
-    const sent = serve('handoff', [TEAM_BOT])
+    const sent = serve('handoff')
     renderScreen()
     await waitFor(() => expect(sent.some((r) => r.path === '/api/v1/projects')).toBe(true))
     expect(topBar().querySelector('[data-slot="notifying-status"]')).toBeNull()

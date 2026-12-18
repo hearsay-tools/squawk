@@ -224,9 +224,9 @@ function NotLivePill({ offline, className }: { offline: boolean; className?: str
 
 const badgeTones = { success: 'text-success', danger: 'text-danger', pending: 'text-pending-strong', neutral: 'text-muted-foreground' }
 
-function TaskBadges({ id, className }: { id: string; className?: string }) {
+export function TaskBadges({ id, className }: { id: string; className?: string }) {
   const items = useCockpitTaskItems(id)
-  if (items.isError || items.isFetching) return null
+  if (items.isError) return null
   return items.data?.badges?.map(badge => {
     const Icon = cockpitIcon(badge.icon)
     return (

@@ -481,6 +481,8 @@ it('searches archived tasks beyond the recent window by projected custom row-lab
     globalThis.__archivedLabelPrepares = 0;
     globalThis.__archivedLabelTargets = {};
     export default function setup(api) {
+      api.registerCockpitTaskRowLabel({ id: 'hidden', order: 6, prepare: () => task =>
+        task.notify ? { text: 'Hidden', searchText: 'Invisible', sidebarOnly: true, sidebarMark: true } : null });
       api.registerCockpitTaskRowLabel({
         id: 'tier',
         order: 5,
@@ -530,6 +532,11 @@ it('searches archived tasks beyond the recent window by projected custom row-lab
     expect(bySearchText.runs.map(r => r.id)).toEqual([targetB.id]);
     expect(bySearchText.runs[0]?.cockpitRowLabels).toEqual([{ id: 'tier', text: 'VIP', searchText: 'Platinum' }]);
     expect(g.__archivedLabelPrepares).toBe(1);
+    store.updateRun(targetB.id, { notify: true });
+    const search = async (q: string) => (await apiRequest(app, `/api/v1/run-summaries/archived?q=${q}`)).json();
+    expect(await search('Platinum')).toMatchObject({ runs: [{ cockpitRowLabels: [{ id: 'tier' }, { id: 'hidden', sidebarOnly: true }] }] });
+    expect(await search('Invisible')).toMatchObject({ total: 0 });
+    expect(await search('Hidden')).toMatchObject({ total: 0 });
   } finally {
     delete g.__archivedLabelPrepares;
     delete g.__archivedLabelTargets;
@@ -892,7 +899,7 @@ it('offers only reachable task destinations, but keeps Stop when a destination d
     });
     expect(res.status).toBe(200);
     expect(store.getRun(run.id)?.notify).toBeUndefined();
-    expect(store.eventLog.readEvents(run.id)).toContainEqual(expect.objectContaining({ type: 'handoff', notify: false }));
+    expect(store.eventLog.readEvents(run.id)).toContainEqual(expect.objectContaining({ type: 'cockpit.note', text: 'Stopped notifying the webhook', evidence: { type: 'handoff', notify: false } }));
   } finally { store.close(); }
 });
 
