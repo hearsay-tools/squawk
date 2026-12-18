@@ -135,6 +135,12 @@ describe('design guardian CSS runner', () => {
   });
 
   it.each([
+    '[data-slot="project-webhooks"] {}',
+    "[data-slot='webhook-card'] {}",
+    '[data-slot=handoff-dialog] {}',
+    '[data-slot="notifying-status"] {}',
+    '[data-slot = "task-row-notify"] {}',
+    '[data-slot="notify-webhook-toggle"] {}',
     '.automation-editor { display: grid; }',
     '[data-route="automations"] { padding: 0; }',
     "[data-route='automations'] { padding: 0; }",
@@ -143,7 +149,7 @@ describe('design guardian CSS runner', () => {
     '[data-slot="task-row-automation"] { opacity: 1; }',
     '[data-slot="run-tabs-reports"] { display: flex; }',
     "@layer components { [data-slot='run-tabs-reports'] { display: flex; } }",
-  ])('refuses plugin-owned Reports or Automations selector in cockpit CSS: %s', (css) => {
+  ])('refuses plugin-owned selector in cockpit CSS: %s', (css) => {
     expect(pluginFeatureStyleProblems('packages/web/src/routes/demo.css', css)).toHaveLength(1);
   });
 
@@ -152,6 +158,7 @@ describe('design guardian CSS runner', () => {
       'packages/web/src/routes/demo.css',
       '/* [data-route="automations"] .automation-editor */\n[data-tab-group] { display: inline-flex; }\n[data-reports-dirty] { outline: none; }',
     )).toEqual([]);
+    expect(pluginFeatureStyleProblems('packages/web/src/routes/demo.css', '[data-slot="gh-handoff-dialog"] {}')).toEqual([]);
     expect(pluginFeatureStyleProblems('packages/web/src/routes/demo.test.css', '[data-route="automations"] {}')).toEqual([]);
     expect(pluginFeatureStyleProblems('packages/web/src/test/fixture.css', '.automation-editor {}')).toEqual([]);
     expect(pluginFeatureStyleProblems('packages/cezar/src/features/automations/screen-src/automations.css', '.automation-editor {}')).toEqual([]);

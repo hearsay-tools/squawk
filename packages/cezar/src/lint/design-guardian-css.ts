@@ -84,6 +84,10 @@ function rootStyleProblems(file: string, source: string): string[] {
 }
 
 const BLOCKED_COCKPIT_CSS_SELECTORS: ReadonlyArray<{ label: string; pattern: RegExp }> = [
+  ...['project-webhooks', 'webhook-card', 'handoff-dialog', 'notifying-status', 'task-row-notify', 'notify-webhook-toggle'].map(slot => ({
+    label: `[data-slot="${slot}"]`,
+    pattern: new RegExp(String.raw`\[\s*data-slot\s*=\s*["']?${slot}["']?\s*\]`),
+  })),
   { label: '.automation-editor', pattern: /\.automation-editor(?![\w-])/ },
   { label: '[data-route="automations"]', pattern: /\[data-route\s*=\s*(?:["']automations["']|automations)\]/ },
   { label: '[data-slot="automation-inline-log"]', pattern: /\[data-slot\s*=\s*(?:["']automation-inline-log["']|automation-inline-log)\]/ },
@@ -94,7 +98,7 @@ const BLOCKED_COCKPIT_CSS_SELECTORS: ReadonlyArray<{ label: string; pattern: Reg
 
 const COCKPIT_PRODUCTION_CSS = /^packages\/web\/src\/(?!test\/)(?!.*\.(?:test|spec|testkit)\.css$).+\.css$/;
 
-/** Cockpit stylesheets must not reference plugin-owned Reports or Automations selectors (ADR 0084). */
+/** Cockpit stylesheets must not reference plugin-owned Reports, Automations or Webhooks selectors (ADRs 0084 and 0085, hearsay-tools/squawk#5512). */
 export function pluginFeatureStyleProblems(file: string, source: string): string[] {
   if (!COCKPIT_PRODUCTION_CSS.test(file)) return [];
   const lines = stripComments(source, false).split('\n');
@@ -104,7 +108,7 @@ export function pluginFeatureStyleProblems(file: string, source: string): string
     for (const { label, pattern } of BLOCKED_COCKPIT_CSS_SELECTORS) {
       const match = pattern.exec(line);
       if (match) {
-        offenders.push(`${file}:${i + 1}:${match.index + 1} plugin-feature-css: cockpit stylesheet must not reference plugin selector \`${label}\` (ADR 0084, hearsay-tools/squawk#5463)`);
+        offenders.push(`${file}:${i + 1}:${match.index + 1} plugin-feature-css: cockpit stylesheet must not reference plugin selector \`${label}\` (ADRs 0084 and 0085, hearsay-tools/squawk#5512)`);
       }
     }
   }

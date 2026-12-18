@@ -4,7 +4,7 @@ import { unwrap } from './ast-syntax.ts';
 import { IMPORT_NODE_TYPES, importSpecifier } from './layer-import.ts';
 
 /**
- * Cockpit source in `packages/web/src` must not hardcode Reports-feature or Automations names
+ * Cockpit source in `packages/web/src` must not hardcode Reports, Automations or Webhooks names
  * (ADR 0084, spec 2026-12-16-embedded-cockpit-places §7, hearsay-tools/squawk#5463, hearsay-tools/squawk#5498).
  *
  * Scope: all non-test, non-testkit `.ts`/`.tsx` files under `packages/web/src/` (excluding
@@ -14,7 +14,7 @@ import { IMPORT_NODE_TYPES, importSpecifier } from './layer-import.ts';
  * aliases), API/route paths, live topics, workspace events, exact feature ID literals, static `+`
  * concatenations, and feature identifiers — never the bare English word `report`, so core HTML
  * report files (`report-reader.tsx`, `report-cards.tsx`, `html-report-frame.tsx`, `reportTitle`,
- * `/tasks/:id/report*`), `webhook.report`, and `prompt-templates.ts`'s `'create-automation'`
+ * `/tasks/:id/report*`), and `prompt-templates.ts`'s `'create-automation'`
  * migration drop stay clean.
  */
 const WEB_SRC = 'packages/web/src/';
@@ -23,7 +23,7 @@ const TEST_OR_TESTKIT = /\.(?:test|spec|testkit)\.[cm]?[jt]sx?$/;
 const BLOCKED_PACKAGE_IMPORT = new RegExp(
   '^(?:'
   + '@open-mercato/cezar-(?:api-client/contract|contract)/(?:automation[^/]*|reports(?:-constants)?)'
-  + '|@open-mercato/cezar-api-client/(?:automations|reports)-routes'
+  + '|@open-mercato/cezar-api-client/(?:automations|reports|webhooks)-routes'
   + '|@/api/reports(?:-live)?'
   + ')(?:\\.[cm]?[jt]sx?)?$',
 );
@@ -33,9 +33,11 @@ const BLOCKED_RELATIVE_IMPORT = new RegExp(
   + 'packages/web/src/api/reports(?:-live)?'
   + '|packages/contract/src/(?:automation[^/]*|reports(?:-constants)?)'
   + '|packages/api-client/src/contract/(?:automation[^/]*|reports(?:-constants)?)'
-  + '|packages/api-client/src/(?:automations|reports)-routes'
+  + '|packages/api-client/src/(?:automations|reports|webhooks)-routes'
   + ')$',
 );
+
+const WEBHOOK_MODULE = /^(?:@|packages\/web\/src)\/(?:lib\/webhook|routes\/(?:settings\/webhooks.*|task-thread\/handoff-action))$/;
 
 const BLOCKED_BARREL_PACKAGES = new Set([
   '@open-mercato/cezar-api-client',
@@ -46,6 +48,7 @@ const BLOCKED_BARREL_RELATIVE = /^packages\/(?:api-client|contract)\/src(?:\/ind
 const BLOCKED_IMPORT_NAMES = new Set([
   'AutomationsAppType',
   'ReportsAppType',
+  'WebhooksAppType',
   'AutomationsRoutesSchema',
   'ReportsRoutesSchema',
 ]);
@@ -59,8 +62,8 @@ const BLOCKED_BARREL_EXACT = new Set([
   'StoredOnceScheduleDefinition',
   'storedIsOnceSchedule',
 ]);
-const BLOCKED_CAPABILITIES = new Set(['automations', 'reports']);
-const BLOCKED_FEATURE_IDS = new Set(['automations', 'automation', 'reports']);
+const BLOCKED_CAPABILITIES = new Set(['automations', 'reports', 'webhooks']);
+const BLOCKED_FEATURE_IDS = new Set(['automations', 'automation', 'reports', 'webhooks']);
 const CAPABILITY_HOOKS = new Set(['useCapabilityAvailability', 'useCapabilityAvailable']);
 
 const SCOPE_NODES = ['BlockStatement', 'FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression', 'CatchClause'] as const;
@@ -84,16 +87,24 @@ const BLOCKED_IDENTIFIERS = new Set([
   'reportsAvailable',
   'reportsAvailability',
   'useReportsAvailability',
+  'webhooksAvailable', 'useWebhooksAvailability', 'useNotifyRun', 'notifyRun', 'useNotifyWebhook',
+  'taskWebhooks', 'webhookLabel', 'webhookNames', 'ProjectWebhooksField', 'NotifyingStatus', 'HandoffDialog',
 ]);
+
+const isBlockedIdentifier = (name: string) => BLOCKED_IDENTIFIERS.has(name) || name.startsWith('webhooksAvailability');
 
 const BLOCKED_PATHS: ReadonlyArray<{ label: string; pattern: RegExp }> = [
   { label: '/automations', pattern: /\/automations(?:\/|[?#\0]|$)/ },
   { label: '/automation-log', pattern: /\/automation-log(?:\/|[?#\0]|$)/ },
   { label: '/automation-checks', pattern: /\/automation-checks(?:\/|[?#\0]|$)/ },
+  { label: '/webhooks', pattern: /\/webhooks(?:\/|[?#\0]|$)/ },
+  { label: '/webhook/test', pattern: /\/webhook\/test(?:\/|[?#\0]|$)/ },
+  { label: '/agent-webhooks', pattern: /\/agent-webhooks(?:\/|[?#\0]|$)/ },
+  { label: '/notify', pattern: /\/notify(?:\/|[?#\0]|$)/ },
   { label: '/reports', pattern: /\/reports(?:\/|[?#\0]|$)/ },
 ];
 
-const REASON = 'Use embedded cockpit places or plugin screens instead (ADR 0084, hearsay-tools/squawk#5463).';
+const REASON = 'Use embedded cockpit places or plugin screens instead (ADRs 0084 and 0085, hearsay-tools/squawk#5512).';
 
 type AliasPredicate = (name: string) => boolean;
 type BindingKind = 'capabilities' | 'barrel' | 'other';
@@ -233,6 +244,14 @@ function isCapabilitiesObject(node: EsNode | undefined, isAlias: AliasPredicate)
   return isCapabilitiesBranch(expr, isAlias);
 }
 
+// Only run receivers own the Webhooks flag. Supervisor Cards also have a notify policy.
+function isRunObject(node: EsNode | undefined): boolean {
+  const expr = unwrap(node);
+  if (!expr) return false;
+  const name = memberKey(expr) ?? nameOf(expr);
+  return name !== undefined && /(?:^run|Run)$/.test(name);
+}
+
 function extractImportSource(node: EsNode): string | undefined {
   const direct = importSpecifier(node);
   if (direct !== undefined) return direct;
@@ -250,7 +269,8 @@ function resolveRelativeImport(file: string, specifier: string): string | undefi
 function isBlockedImportSource(file: string, specifier: string): boolean {
   if (BLOCKED_PACKAGE_IMPORT.test(specifier)) return true;
   const resolved = resolveRelativeImport(file, specifier);
-  return resolved !== undefined && BLOCKED_RELATIVE_IMPORT.test(resolved);
+  return WEBHOOK_MODULE.test(resolved ?? specifier.replace(/\.[cm]?[jt]sx?$/, ''))
+    || (resolved !== undefined && BLOCKED_RELATIVE_IMPORT.test(resolved));
 }
 
 function isFeatureBarrelSource(file: string, specifier: string | undefined): boolean {
@@ -393,6 +413,10 @@ function isHandledStringPosition(node: EsNode, exact: string | undefined, isAlia
 }
 
 function checkFeatureText(node: EsNode, text: string, exact: string | undefined, report: Report): void {
+  if (text.startsWith('webhook.')) {
+    report(node, `Cockpit source must not hardcode a Webhooks event. ${REASON}`);
+    return;
+  }
   if (exact === 'automation-change') {
     report(node, `Cockpit source must not hardcode workspace event \`'automation-change'\`. ${REASON}`);
     return;
@@ -482,6 +506,10 @@ export function noPluginFeatureInCockpitVisitors(report: Report, file: string): 
 
   const checkMemberAccess = (node: EsNode, target: EsNode | undefined, key: string | undefined): boolean => {
     if (!key) return false;
+    if (key === 'notify' && isRunObject(target)) {
+      report(node, `Cockpit source must not read \`run.notify\`. ${REASON}`);
+      return true;
+    }
     const barrel = barrelNamespaceOf(target, bindings.isBarrelNamespace);
     if (barrel && isBlockedImportName(key, true)) {
       report(node, `Cockpit source must not import \`${key}\` via barrel namespace \`${barrel}\`. ${REASON}`);
@@ -503,7 +531,7 @@ export function noPluginFeatureInCockpitVisitors(report: Report, file: string): 
     MemberExpression(node) {
       const key = memberKey(node);
       if (checkMemberAccess(node, child(node, 'object'), key)) return;
-      if (key && node.computed && BLOCKED_IDENTIFIERS.has(key)) {
+      if (key && node.computed && isBlockedIdentifier(key)) {
         report(node, `Cockpit source must not access plugin feature field \`${key}\`. ${REASON}`);
       }
     },
@@ -519,13 +547,24 @@ export function noPluginFeatureInCockpitVisitors(report: Report, file: string): 
     TSIndexedAccessType(node) {
       const key = tsIndexedString(child(node, 'indexType'));
       if (!key) return;
-      if (BLOCKED_IDENTIFIERS.has(key)) {
+      if (isBlockedIdentifier(key)) {
         report(node, `Cockpit source must not access plugin feature field \`${key}\`. ${REASON}`);
         return;
       }
       if (BLOCKED_CAPABILITIES.has(key) && isCapabilitiesIndexedAccess(node)) {
         report(node, `Cockpit source must not read \`capabilities.${key}\`. ${REASON}`);
       }
+    },
+
+    ObjectPattern(node) {
+      const parent = node.parent;
+      const source = parent?.type === 'VariableDeclarator' ? child(parent, 'init') : parent && child(parent, 'right');
+      if (isRunObject(source)) checkObjectPatternKeys(node, key => key === 'notify', () => 'Cockpit source must not destructure `run.notify`.', report);
+    },
+
+    JSXIdentifier(node) {
+      const name = jsxName(node);
+      if (name && isBlockedIdentifier(name)) report(node, `Cockpit source must not reference plugin component ${name}. ${REASON}`);
     },
 
     VariableDeclarator(node) {
@@ -567,14 +606,14 @@ export function noPluginFeatureInCockpitVisitors(report: Report, file: string): 
         if (aliasName && aliasName !== 'capabilities') bindings.declare(aliasName, 'capabilities');
         else checkCapabilitiesPattern(target, report);
       }
-      if ((node.computed || child(node, 'key')?.type === 'Literal') && BLOCKED_IDENTIFIERS.has(key)) {
+      if ((node.computed || child(node, 'key')?.type === 'Literal') && isBlockedIdentifier(key)) {
         report(node, `Cockpit source must not reference plugin feature field \`${key}\`. ${REASON}`);
       }
     },
 
     Identifier(node) {
       const name = nameOf(node);
-      if (!name || !BLOCKED_IDENTIFIERS.has(name) || isDuplicateIdentifier(node, name, file)) return;
+      if (!name || !isBlockedIdentifier(name) || isDuplicateIdentifier(node, name, file)) return;
       report(node, `Cockpit source must not reference plugin feature identifier \`${name}\`. ${REASON}`);
     },
 
@@ -608,7 +647,7 @@ export function noPluginFeatureInCockpitVisitors(report: Report, file: string): 
 
 export const noPluginFeatureInCockpit: AstRule = {
   name: 'no-plugin-feature-in-cockpit',
-  description: 'Cockpit source in packages/web/src must not hardcode Reports-feature or Automations names (ADR 0084, hearsay-tools/squawk#5463).',
+  description: 'Cockpit source in packages/web/src must not hardcode Reports, Automations or Webhooks names (ADRs 0084 and 0085, hearsay-tools/squawk#5512).',
   applies,
   create: (report, { file }) => noPluginFeatureInCockpitVisitors(report, file),
 };
