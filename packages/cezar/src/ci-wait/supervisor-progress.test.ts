@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CiPrIdentity, CiWait } from '@open-mercato/cezar-contract';
-import { CiGithubError, GithubCiClient, type GithubCheck, type GithubChecksObservation } from '../features/github/ci-wait/github.ts';
+import { CiGithubError, type GithubCheck, type GithubChecksObservation } from '../features/github/ci-wait/github.ts';
+import { ScriptedGithubCiClient } from '../features/github/ci-wait/github-client.testkit.ts';
 import { CiProgressRegistry } from './progress.ts';
 import { CI_PROBE_MS, CiWatcherSupervisor } from '../features/pull-requests/supervisor.ts';
 
@@ -28,7 +29,7 @@ const pending = [row('build', 'pending')];
 const passed = [row('build', 'pass')];
 
 /** A GitHub that answers from scripts and logs each call. The last script entry repeats. */
-class ScriptedGithub extends GithubCiClient {
+class ScriptedGithub extends ScriptedGithubCiClient {
   calls: string[] = [];
   heads: string[] = [identity.headSha];
   active: boolean[] = [false];
@@ -43,8 +44,6 @@ class ScriptedGithub extends GithubCiClient {
     return {headSha: this.next(this.heads, 'observe'), mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', checks: read};
   }
   override async workflowRuns() { this.calls.push('runs'); return {active: this.next(this.active, 'runs'), failures: []}; }
-  /** The base branch requires no check. */
-  override async requiredContexts(): Promise<string[]> { return []; }
   override watch(_pr: CiPrIdentity, signal: AbortSignal): Promise<void> {
     this.calls.push('watch');
     return new Promise((resolve, reject) => {

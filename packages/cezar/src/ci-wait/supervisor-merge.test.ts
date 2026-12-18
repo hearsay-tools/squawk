@@ -3,7 +3,8 @@ import type { CiWait, CiPrIdentity, PrWaitEntry } from '@open-mercato/cezar-cont
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import type { ForgePrLifecycle } from '../core/forge-pr-wait.ts';
 import { CiWatcherSupervisor } from '../features/pull-requests/supervisor.ts';
-import { CiGithubError, GithubCiClient, type GithubCheck, type GithubPrMergeState } from '../features/github/ci-wait/github.ts';
+import { CiGithubError, type GithubCiClient, type GithubCheck, type GithubPrMergeState } from '../features/github/ci-wait/github.ts';
+import { ScriptedGithubCiClient } from '../features/github/ci-wait/github-client.testkit.ts';
 import type { GithubMergeRequest } from '../features/github/ci-wait/merge-progress.ts';
 
 /** A PR wait with `until: 'merge'` (hearsay-tools/cezarion#1425): it polls the PR's state and ends
@@ -34,9 +35,7 @@ const standingWait = (over: Partial<PrWaitEntry> = {}, now = Date.now()): PrWait
   };
 };
 
-class ScriptedGithub extends GithubCiClient {
-  /** The base branch requires no check. */
-  override async requiredContexts(): Promise<string[]> { return []; }
+class ScriptedGithub extends ScriptedGithubCiClient {
   reads = 0; checksCalls = 0; watchCalls = 0; failures = 0;
   fatal: CiGithubError | undefined;
   /** The state each read returns, by read number; the last one repeats. */
@@ -249,12 +248,14 @@ const recordedRead = (state: 'OPEN' | 'MERGED', reason: string) => JSON.stringif
 } } } });
 
 /** Replays recorded `gh api graphql` responses through the client's own parsing; the last one repeats. */
-class RecordedGithub extends GithubCiClient {
-  calls = 0;
-  constructor(private readonly responses: string[]) { super(); }
-  protected override async runCommand() {
-    return { code: 0, stdout: this.responses[Math.min(this.calls++, this.responses.length - 1)]!, stderr: '' };
+class RecordedGithub extends ScriptedGithubCiClient {
+  private readonly count: { calls: number };
+  constructor(responses: string[]) {
+    const count = { calls: 0 };
+    super({ reply: () => ({ code: 0, stdout: responses[Math.min(count.calls++, responses.length - 1)]!, stderr: '' }) });
+    this.count = count;
   }
+  get calls(): number { return this.count.calls; }
 }
 
 it('reads again after a queue removal for a merge until GitHub reports the PR merged', async () => {

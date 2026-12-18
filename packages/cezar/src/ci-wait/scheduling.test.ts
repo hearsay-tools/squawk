@@ -1,7 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import type { CiWait, CiPrIdentity } from '@open-mercato/cezar-contract';
 import { CiWatcherSupervisor } from '../features/pull-requests/supervisor.ts';
-import { CiGithubError, GithubCiClient, type GithubCheck } from '../features/github/ci-wait/github.ts';
+import { CiGithubError, type GithubCiClient, type GithubCheck } from '../features/github/ci-wait/github.ts';
+import { ScriptedGithubCiClient } from '../features/github/ci-wait/github-client.testkit.ts';
 
 /** Hang guard for the waits below: each ends the moment its condition holds, so the bound only ends a hang. */
 const HANG_GUARD_MS = 15_000;
@@ -20,12 +21,10 @@ const wait = (seconds = 1800): CiWait => ({...identity,id:crypto.randomUUID(),ge
 const controllers: AbortController[]=[];
 const services: CiWatcherSupervisor[]=[];
 function start(github: GithubCiClient, seconds=1800) {const s=new CiWatcherSupervisor({port: github});services.push(s);const c=new AbortController();controllers.push(c);return {service:s,controller:c,result:s.watch(wait(seconds),c.signal)};}
-class ScriptedGithub extends GithubCiClient {
+class ScriptedGithub extends ScriptedGithubCiClient {
  headReads=0; snapshots=0; watchers=0; active=0; peak=0; failures=0; changedAt=Infinity;
  workflowActive=false;
  override async workflowRuns() {return {active:this.workflowActive,failures:[]};}
- /** The base branch requires no check. */
- override async requiredContexts():Promise<string[]> {return [];}
  mergeable: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN' = 'MERGEABLE'; conflictAt=Infinity;
  rows: GithubCheck[]=[];
  /** One checks query: the head, mergeability and the rows, as one read. */
