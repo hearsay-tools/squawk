@@ -46,6 +46,8 @@ it('dispatches without browser code, then retries a failed module inside the tas
   browser.goto(`${task}/notes`)
   browser.click(trigger)
   browser.click('[data-action="publish"]')
+  browser.waitForFunction(`!document.querySelector('[data-slot="run-actions-menu"]') && document.activeElement?.matches('${trigger}')`)
+  settleVisual(browser, trigger)
   browser.waitForFunction(`document.querySelector('[data-slot="run-title-row"]')?.textContent.includes('Published task')`)
   expect(browser.evaluate(`performance.getEntriesByType('resource').filter(r => r.name.includes('/cockpit/components/')).length`)).toBe(0)
   browser.click(trigger)
@@ -57,7 +59,7 @@ it('dispatches without browser code, then retries a failed module inside the tas
   settleVisual(browser, '#editor')
   expect(browser.text('#editor')).toBe('Ready notes')
   dismissWithEscape(browser, { content: frame, focus: trigger })
-  expect(browser.evaluate(`document.activeElement?.matches('${trigger}')`)).toBe(true)
+  expect(browser.waitForValue(`document.activeElement?.matches('${trigger}') || null`)).toBe(true)
 })
 
 it('refreshes the open task menu when another client adds and removes a destination', async () => {

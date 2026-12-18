@@ -26,7 +26,7 @@ import type { createAgentWebhooksRoutes, createProjectWebhooksRoutes } from '../
  *   1. `WebhooksAppType` composed with `AppType` matches `@open-mercato/cezar-contract` schemas;
  *   2. `WebhooksAppType` matches the real Hono sub-apps returned by `createAgentWebhooksRoutes`
  *      and `createProjectWebhooksRoutes` on every response AND request input;
- *   3. `AppType` itself contains none of the eight webhook routes.
+ *   3. `AppType` itself contains none of the webhook routes.
  *
  * Compile-time; `npm run typecheck` enforces it. The `it()` keeps the file visible as a test.
  */
@@ -47,7 +47,7 @@ describe('src/contract webhook schemas match WebhooksAppType and the real handle
   type HandlerNotify = (typeof agentHandler.runs)[':id']['notify']['$post'];
   type _Notify = [
     Assert<Exact<InferRequestType<Notify>, InferRequestType<HandlerNotify>>>,
-    Assert<WireExact<InferResponseType<Notify, 200>, InferResponseType<HandlerNotify, 200>>>,
+    Assert<Exact<InferResponseType<Notify, 200>, InferResponseType<HandlerNotify, 200>>>,
     Assert<Exact<InferResponseType<Notify, 200>, InferResponseType<ScopedNotify, 200>>>,
   ];
   type _NoWebhooksInCore = [
