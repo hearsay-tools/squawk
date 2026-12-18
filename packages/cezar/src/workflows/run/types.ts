@@ -55,8 +55,8 @@ export interface StartRunInput {
   /** Task access (hearsay-tools/cezarion#2784). Omitted = on; the record stores the explicit value. */
   allowWorkers?: boolean | undefined;
   allowMessaging?: boolean | undefined;
-  /** Task webhook opt-in (#589). Persisted on the record at creation; read from there after. */
-  notify?: boolean | undefined;
+  /** Validated manual choices, applied once when the store builds a fresh row. */
+  pluginOptions?: Record<string, boolean> | undefined;
   /** Attachments from the queued prompt stack (#472), re-encoded from disk by
    *  `hydrateQueuedInput` at dequeue. Kept separate from `images` because those
    *  are persisted into `taskImages` by `startRun()` — folding

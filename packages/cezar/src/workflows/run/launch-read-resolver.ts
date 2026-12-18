@@ -565,7 +565,7 @@ function acceptedRunFields(input: StartRunInput, workflow: WorkflowDef, effectiv
       // Stored explicitly, so a later change of the default never widens an existing task.
       allowWorkers: input.allowWorkers ?? projectGrants.allowWorkers,
       allowMessaging: input.allowMessaging ?? projectGrants.allowMessaging,
-      notify: input.notify === true,
+      pluginOptions: input.pluginOptions,
       // Persist the explicit opt-out so queued-run restart recovery and the
       // session Git routes can distinguish it from a removed isolated worktree.
       worktree: input.worktree === false ? false : undefined,

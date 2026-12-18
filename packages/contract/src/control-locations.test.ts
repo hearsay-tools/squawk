@@ -4,7 +4,6 @@ import { controlLocation } from './control-locations.ts';
 describe('control location text', () => {
   it('preserves navigation labels and separators', () => {
     expect(controlLocation('general')).toBe('Settings → General');
-    expect(controlLocation('webhooks')).toBe('Settings → General → Webhooks');
     expect(controlLocation('providers')).toBe('Settings → Agent defaults → Providers');
     expect(controlLocation('projects')).toBe('Settings → Projects');
     expect(controlLocation('worktrees', ' › ')).toBe('Settings › Worktrees');

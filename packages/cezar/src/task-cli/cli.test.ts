@@ -259,6 +259,19 @@ describe('cez task', () => {
       expect(String(last().error)).toContain('no task webhook');
     });
 
+    it('replays a start after notification changes but conflicts on a changed option', async () => {
+      await withWebhook();
+      const args = ['start', 'do it', '--request-id', '2b7e1c9a-5d4f-4a3b-8c2d-1e0f9a8b7c6d'];
+      expect(await run([...args, '--notify'])).toBe(0);
+      const id = last().id as string;
+      ctx.store.updateRun(id, { notify: undefined });
+      expect(await run([...args, '--notify'])).toBe(0);
+      expect(last()).toMatchObject({ id, created: false, notify: false });
+      expect(await run([...args, '--no-notify'])).toBe(2);
+      expect(last()).toMatchObject({ error: 'request id payload conflict' });
+      expect(ctx.store.queries.listRuns()).toHaveLength(1);
+    });
+
     it('does not opt in by default on a project with a webhook; only --notify opts in', async () => {
       await withWebhook();
       // Real discovery reads the registry, which lists this project's webhook.

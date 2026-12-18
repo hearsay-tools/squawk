@@ -1,3 +1,4 @@
+import type { NewTaskOptionEntry } from './cockpit-new-task-options.ts';
 import type { TaskActionEntry } from './cockpit-task-actions.ts';
 import { z } from 'zod';
 import {
@@ -123,6 +124,7 @@ type TaskRowLabelEntry = {
 
 export type ActiveCockpitTaskFilters = readonly TaskFilterEntry[];
 
+export const newTaskOptionProviders = createKeyedRegistry<string, NewTaskOptionEntry>({ name: 'Cockpit new-task options', bootHint: 'Call sealCockpitItems() at boot.' });
 export const taskActionProviders = createKeyedRegistry<string, TaskActionEntry>({ name: 'Cockpit task actions', bootHint: 'Call sealCockpitItems() at boot.' });
 const items = createKeyedRegistry<string, Entry>({ name: 'Cockpit items', bootHint: 'Call sealCockpitItems() at boot.' });
 const taskFilters = createKeyedRegistry<string, TaskFilterEntry>({ name: 'Cockpit task filters', bootHint: 'Call sealCockpitItems() at boot.' });
@@ -255,6 +257,7 @@ export function prepareCockpitItems(staged: {
 export function sealCockpitItems(): void {
   items.seal();
   taskActionProviders.seal();
+  newTaskOptionProviders.seal();
   sealTaskTabs();
   taskFilters.seal();
   taskRowLabels.seal();

@@ -66,7 +66,7 @@ describe('task webhook API (run engine)', () => {
   const manager = {
     startRun: (_workflow: unknown, input: StartRunInput) => {
       started.push(input);
-      return store.createRun({ title: input.task, workflow: 'quick-task', task: input.task, notify: input.notify, steps: [] });
+      return store.createRun({ title: input.task, workflow: 'quick-task', task: input.task, pluginOptions: input.pluginOptions, steps: [] });
     },
   } as unknown as RunManager;
 

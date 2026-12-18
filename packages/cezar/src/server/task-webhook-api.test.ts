@@ -74,7 +74,7 @@ describe('task webhook API', () => {
   const manager = {
     startRun: (_workflow: unknown, input: StartRunInput) => {
       started.push(input);
-      return store.createRun({ title: input.task, workflow: 'quick-task', task: input.task, notify: input.notify, steps: [] });
+      return store.createRun({ title: input.task, workflow: 'quick-task', task: input.task, pluginOptions: input.pluginOptions, steps: [] });
     },
   } as unknown as RunManager;
 
@@ -181,18 +181,31 @@ describe('task webhook API', () => {
       send('/api/v1/runs', 'POST', { task: 'do it', workflow: 'quick-task', ...body });
 
     it('answers 400 with a hint for an explicit notify:true on a project without a webhook', async () => {
-      const res = await start({ notify: true });
+      const res = await start({ pluginOptions: { notify: true } });
       expect(res.status).toBe(400);
       expect(String(res.body.error)).toContain('no task webhook');
       expect(String(res.body.error)).toContain('Settings → General → Webhooks');
       expect(started).toEqual([]);
     });
 
+    it('delivers the initial subscription exactly once and keeps secrets out of discovery', async () => {
+      delete process.env.HSQ_DRY_RUN;
+      await setWebhook({ url: 'https://bot.example/hook?key=private', token: 'secret-token' });
+      const response = await apiRequest(makeApp(), '/api/v1/cockpit/new-task-options');
+      const options = await response.text();
+      expect(options).toContain('bot.example/hook');
+      expect(options).not.toMatch(/private|secret-token/);
+      expect((await start({ pluginOptions: { notify: true } })).status).toBe(201);
+      await waitForWebhookIdle(store);
+      expect(posted).toHaveLength(1);
+      expect(posted[0]!.body.event).toBe('task.subscribed');
+    });
+
     it('persists notify on the record when the project has a webhook', async () => {
       await setWebhook({ url: 'https://bot.example/hook', token: 't' });
-      const res = await start({ notify: true });
+      const res = await start({ pluginOptions: { notify: true } });
       expect(res.status).toBe(201);
-      expect(started[0]!.notify).toBe(true);
+      expect(started[0]!.pluginOptions?.notify).toBe(true);
       expect((res.body as unknown as RunRecord).notify).toBe(true);
     });
 

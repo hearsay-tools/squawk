@@ -1,3 +1,4 @@
+import { notifyOption, destination, summaryOf, singleLine } from './new-task-option.ts';
 /**
  * The bundled webhooks feature (spec 2026-11-30-task-file-store-and-bundled-webhooks-reports,
  * Decision 5, hearsay-tools/squawk#4569): registers its CLI command (`webhook`), launch part
@@ -33,6 +34,7 @@ export default function setup(api: SquawkPluginApi): void {
   api.registerHttpRoute(projectWebhooksHttpRoute);
   api.registerServerHook(webhooksServerHook);
   api.registerCapability(webhooksCapability);
+  api.registerCockpitNewTaskOption(notifyOption);
   const source = import.meta.url.endsWith('.ts');
   const entryPath = fileURLToPath(new URL(source ? './screen-src/components.tsx' : './components.mjs', import.meta.url));
   const stylePath = fileURLToPath(new URL('./components.css', import.meta.url));
@@ -55,17 +57,6 @@ export default function setup(api: SquawkPluginApi): void {
   api.registerCockpitSettingsField({ id: 'webhooks', section: 'project-general', order: 10, kind: 'component', componentId: 'webhooks' });
 }
 
-function destination(url: string) {
-  try {
-    const parsed = new URL(url);
-    return parsed.host + parsed.pathname.replace(/\/$/, '');
-  } catch { return ''; }
-}
-
-function singleLine(text: string, limit: number) {
-  return [...text.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, ' ')].slice(0, limit).join('').trim();
-}
-
 const requestKind = 'request' as const;
 const actions: CockpitTaskActionDefinition['actions'] = async (project, run) => {
   const note = run.notify === true;
@@ -76,8 +67,7 @@ const actions: CockpitTaskActionDefinition['actions'] = async (project, run) => 
   const targets = await destinations(project);
   if (!targets.length) return stop;
   const names = targets.map(target => target.name);
-  const summary = names.length <= 2 ? names.join(' and ')
-    : `${names[0]}, ${names[1]} and ${names.length === 3 ? names[2] : `${names.length - 2} more`}`;
+  const summary = summaryOf(names);
   const meta = singleLine(summary, 80) || 'Task webhook';
   const lines = targets.map(t => singleLine(`${t.name}: ${destination(t.url)}`, 240));
   const metaTitle = singleLine(lines.join('; '), 240);
