@@ -76,25 +76,42 @@ function history(run: ApiRun) {
   return lines.map((line, i) => ({ ...line, seq: i + 1, ts: ago(6), stepId: 'task', runId: run.id }))
 }
 
-/** Each navigation gets a fresh copy. Only the addressed project can read or settle a fixture task. */
-export function needsYouApi(project: string, mode: 'settle' | 'capture' | 'partial') {
+/**
+ * The page-side function that maps a request path to its path inside the boot project, or null.
+ * The cockpit mounts the boot project unscoped (`ProjectScopeRoute` in `src/routes.tsx`), so the
+ * page's own reads go to `/api/v1/...`, while reads addressed by project id (the sidebar, each
+ * decision row) go to `/api/v1/p/<id>/...`. Both fill the same query cache entry. A fixture that
+ * answers one spelling lets the real server's answer to the other replace its rows mid-test.
+ */
+function bootProjectPath(bootProject: string) {
+  return `(path => {
+    const scoped = ${JSON.stringify(`/api/v1/p/${bootProject}/`)};
+    if (path.startsWith(scoped)) return path.slice(scoped.length - 1);
+    if (path.startsWith('/api/v1/p/') || path.startsWith('/api/v1/workspace/')) return null;
+    return path.startsWith('/api/v1/') ? path.slice('/api/v1'.length) : null;
+  })`
+}
+
+/** Each navigation gets a fresh copy. Only the boot project can read or settle a fixture task. */
+export function needsYouApi(bootProject: string, mode: 'settle' | 'capture' | 'partial') {
   const records = tasks().slice(0, { capture: 3, partial: 0, settle: 5 }[mode])
   const rows = records.map(run => ({ run, summary: toRunSummary(run), events: history(run) }))
   return `(() => {
     const rows = ${JSON.stringify(rows)};
-    const prefix = ${JSON.stringify(`/api/v1/p/${project}`)};
+    const projectPath = ${bootProjectPath(bootProject)};
     const nativeFetch = window.fetch.bind(window);
     window.writes = [];
     window.fetch = async (input, init = {}) => {
       const path = new URL(input instanceof Request ? input.url : input, location.href).pathname;
-      if (path === prefix + '/run-summaries') return Response.json(rows.map(row => row.summary));
+      const local = projectPath(path);
+      if (local === '/run-summaries') return Response.json(rows.map(row => row.summary));
       if (path === '/api/v1/workspace/runs-index') return Response.json({
-        runs: rows.map(row => ({ ...row.summary, projectId: ${JSON.stringify(project)} })),
-        unread: ${JSON.stringify(mode === 'partial' ? [project] : [])}, referenceStatuses: {},
+        runs: rows.map(row => ({ ...row.summary, projectId: ${JSON.stringify(bootProject)} })),
+        unread: ${JSON.stringify(mode === 'partial' ? [bootProject] : [])}, referenceStatuses: {},
         generation: 'fixture', eventSeq: 0, perProjectLimit: 20, truncated: [],
       });
-      if (!path.startsWith(prefix + '/runs/')) return nativeFetch(input, init);
-      const [id, ...parts] = path.slice((prefix + '/runs/').length).split('/');
+      if (!local?.startsWith('/runs/')) return nativeFetch(input, init);
+      const [id, ...parts] = local.slice('/runs/'.length).split('/');
       const row = rows.find(row => row.run.id === id);
       if (!row) return nativeFetch(input, init);
       const { run, summary, events } = row;
@@ -155,7 +172,7 @@ export function radarTaskRecord(index: number, extra: Partial<ApiRun> = {}): Api
   }
 }
 
-export function radarApi(project: string, options: RadarFixtureOptions) {
+export function radarApi(bootProject: string, options: RadarFixtureOptions) {
   const records: ApiRun[] = Array.from({ length: options.runningCount }, (_, i) => radarTaskRecord(i + 1))
   if (options.includeWorker && records[0]) {
     records.push(radarTaskRecord(90, {
@@ -188,8 +205,8 @@ export function radarApi(project: string, options: RadarFixtureOptions) {
   const rows = records.map(run => ({ run, summary: toRunSummary(run), events: history(run) }))
   return `(() => {
     const rows = ${JSON.stringify(rows)};
-    const projectId = ${JSON.stringify(project)};
-    const prefix = ${JSON.stringify(`/api/v1/p/${project}`)};
+    const projectId = ${JSON.stringify(bootProject)};
+    const projectPath = ${bootProjectPath(bootProject)};
     const workspaceMax = ${JSON.stringify(options.workspaceMax)};
     const hasProjectMax = ${JSON.stringify(options.projectMax !== undefined)};
     const projectMax = ${JSON.stringify(options.projectMax ?? null)};
@@ -271,7 +288,8 @@ export function radarApi(project: string, options: RadarFixtureOptions) {
         });
         return Response.json(body);
       }
-      if (path === prefix + '/run-summaries') return Response.json(rows.map(row => row.summary));
+      const local = projectPath(path);
+      if (local === '/run-summaries') return Response.json(rows.map(row => row.summary));
       if (path === '/api/v1/workspace/runs-index') return Response.json({
         runs: rows.map(row => ({ ...row.summary, projectId })),
         unread: [],
@@ -281,8 +299,8 @@ export function radarApi(project: string, options: RadarFixtureOptions) {
         perProjectLimit: 20,
         truncated: [],
       });
-      if (!path.startsWith(prefix + '/runs/')) return nativeFetch(input, init);
-      const [id, ...parts] = path.slice((prefix + '/runs/').length).split('/');
+      if (!local?.startsWith('/runs/')) return nativeFetch(input, init);
+      const [id, ...parts] = local.slice('/runs/'.length).split('/');
       const row = rows.find(row => row.run.id === id);
       if (!row) return nativeFetch(input, init);
       const action = parts.join('/');
