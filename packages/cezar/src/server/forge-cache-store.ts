@@ -808,17 +808,12 @@ export class ForgeCacheStore {
         // drainers nor leftover post-commit drain files can replay against newer writes.
         const claimed = claimEvictionDrainFiles(this.dbPath);
         drainFiles = claimed.files;
-        let recordedAny = false;
         for (const batch of claimed.batches) {
           const inserted = Number(stmts.markDrainApplied.run(batch.name, appliedAt).changes);
           if (inserted === 0) continue;
-          recordedAny = true;
           for (const inv of batch.invalidations) {
             applyDiskInvalidation(stmts, inv);
           }
-        }
-        if (recordedAny) {
-          stmts.pruneAppliedDrains.run();
         }
         db.exec('COMMIT');
       } catch (inner) {
@@ -826,7 +821,12 @@ export class ForgeCacheStore {
         throw inner;
       }
       this.pendingDiskInvalidations = [];
-      if (drainFiles.length > 0) removeEvictionDrainFiles(drainFiles);
+      if (drainFiles.length > 0) {
+        const retiredNames = removeEvictionDrainFiles(drainFiles);
+        if (retiredNames.length > 0) {
+          this.retireAppliedDrainIds(db, stmts, retiredNames);
+        }
+      }
       this.refreshFileIdentity();
       return true;
     } catch (error) {
@@ -847,13 +847,34 @@ export class ForgeCacheStore {
     }
   }
 
+  private retireAppliedDrainIds(db: DatabaseSync, stmts: StoreStatements, names: readonly string[]): void {
+    try {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        for (const name of names) {
+          stmts.deleteAppliedDrain.run(name);
+        }
+        db.exec('COMMIT');
+      } catch (inner) {
+        rollbackQuietly(db);
+        throw inner;
+      }
+    } catch {
+      // Drain files are already unlinked; keeping retired IDs until later cleanup is safe.
+    }
+  }
+
   private deleteSqlite(key: ForgeCacheKey): boolean {
     return this.runSqliteEvict({ kind: 'key', key }) > 0;
   }
 
   private runSqliteEvict(inv: PendingDiskInvalidation): number {
     const health = this.checkDatabaseFile();
-    if (health === 'rebuilt' || health === 'fallback') return 0;
+    if (health === 'rebuilt') return 0;
+    if (health === 'fallback') {
+      this.tryPersistFallbackInvalidation(inv);
+      return 0;
+    }
     const db = this.db;
     const stmts = this.statements;
     if (!db || !stmts) return 0;
@@ -861,11 +882,18 @@ export class ForgeCacheStore {
     if (this.hasPendingDiskInvalidations() && !this.flushPendingDiskInvalidations()) {
       if (this.modeState === 'sqlite-open') {
         this.enqueueDiskInvalidation(inv);
+      } else if (this.modeState === 'memory-fallback') {
+        this.tryPersistFallbackInvalidation(inv);
       }
       return 0;
     }
 
-    if (this.modeState !== 'sqlite-open' || !this.statements) return 0;
+    if (this.modeState !== 'sqlite-open' || !this.statements) {
+      if (this.modeState === 'memory-fallback') {
+        this.tryPersistFallbackInvalidation(inv);
+      }
+      return 0;
+    }
     try {
       const changes = applyDiskInvalidation(this.statements, inv);
       this.refreshFileIdentity();
@@ -874,6 +902,8 @@ export class ForgeCacheStore {
       const outcome = this.handleSqliteError(error);
       if (outcome === 'transient') {
         this.enqueueDiskInvalidation(inv);
+      } else if (outcome === 'fallback') {
+        this.tryPersistFallbackInvalidation(inv);
       }
       return 0;
     }

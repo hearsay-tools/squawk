@@ -137,14 +137,7 @@ const STATEMENTS_SQL = {
     )
   `,
   markDrainApplied: 'INSERT OR IGNORE INTO forge_cache_applied_drains (drain_name, applied_at) VALUES (?, ?)',
-  pruneAppliedDrains: `
-    DELETE FROM forge_cache_applied_drains
-    WHERE drain_name NOT IN (
-      SELECT drain_name FROM forge_cache_applied_drains
-      ORDER BY applied_at DESC, rowid DESC
-      LIMIT 200
-    )
-  `,
+  deleteAppliedDrain: 'DELETE FROM forge_cache_applied_drains WHERE drain_name = ?',
 } as const;
 
 export type StoreStatements = { readonly [K in keyof typeof STATEMENTS_SQL]: StatementSync };
@@ -533,14 +526,17 @@ export function claimEvictionDrainFiles(dbPath: string): {
   return { files, batches, invalidations };
 }
 
-export function removeEvictionDrainFiles(files: readonly string[]): void {
+export function removeEvictionDrainFiles(files: readonly string[]): string[] {
+  const retired: string[] = [];
   for (const file of files) {
     try {
       rmSync(file, { force: true });
+      retired.push(basename(file));
     } catch {
-      // ignore already-removed drain files
+      // keep drain_name recorded in forge_cache_applied_drains until removal succeeds
     }
   }
+  return retired;
 }
 
 export function rollbackQuietly(db: DatabaseSync): void {

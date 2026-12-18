@@ -497,13 +497,16 @@ describe('ForgeCacheStore (hearsay-tools/squawk#5556)', () => {
       storeB.set(ctxKey, { payloadJson: '{"fresh":true}' });
 
       // Store A must not replay the peer-consumed invalidation against Store B's fresh row,
-      // even if a leftover drain file with an already-applied name reappears after commit.
+      // even if a leftover drain file with an already-applied name survives a post-commit crash.
       expect(storeA.get(ctxKey)?.payloadJson).toBe('{"fresh":true}');
       const rawApplied = new DatabaseSync(dbPath);
-      const applied = rawApplied.prepare('SELECT drain_name FROM forge_cache_applied_drains LIMIT 1').get() as { drain_name: string };
+      expect((rawApplied.prepare('SELECT COUNT(*) AS n FROM forge_cache_applied_drains').get() as { n: number }).n).toBe(0);
+      const leftoverName = `${FORGE_CACHE_DB_FILE}.evictions.drain.9999.leftover`;
+      rawApplied.prepare('INSERT INTO forge_cache_applied_drains (drain_name, applied_at) VALUES (?, 1)').run(leftoverName);
       rawApplied.close();
-      writeFileSync(join(home.cache, applied.drain_name), `${JSON.stringify({ kind: 'context', contextKey: 'ctx-peer' })}\n`);
+      writeFileSync(join(home.cache, leftoverName), `${JSON.stringify({ kind: 'context', contextKey: 'ctx-peer' })}\n`);
       expect(storeA.get(ctxKey)?.payloadJson).toBe('{"fresh":true}');
+      expect(existsSync(join(home.cache, leftoverName))).toBe(false);
       storeA.close();
       storeB.close();
 
@@ -890,27 +893,17 @@ describe('ForgeCacheStore (hearsay-tools/squawk#5556)', () => {
 
     it('degrades to memory-fallback without throwing when home.cache loses search permission after open', () => {
       if (process.platform === 'win32' || process.getuid?.() === 0) return;
-
       const clock = makeClock(5_600);
       const warnings: string[] = [];
-      const store = track(new ForgeCacheStore({
-        home,
-        now: clock.now,
-        onWarning: (msg) => warnings.push(msg),
-      }));
+      const store = track(new ForgeCacheStore({ home, now: clock.now, onWarning: (msg) => warnings.push(msg) }));
       expect(store.mode).toBe('sqlite-open');
-
       const k1 = makeKey({ argsKey: 'before-eacces' });
       store.set(k1, { payloadJson: '{"v":1}' });
-
-      // Remove directory search permission so statSync(dbPath) throws EACCES.
       chmodSync(home.cache, 0o000);
-
       expect(() => store.get(k1)).not.toThrow();
       expect(store.get(k1)).toBeUndefined();
       expect(store.mode).toBe('memory-fallback');
       expect(warnings).toHaveLength(1);
-
       const k2 = makeKey({ argsKey: 'after-eacces' });
       expect(() => store.set(k2, { payloadJson: '{"v":2}' })).not.toThrow();
       expect(store.get(k2)?.payloadJson).toBe('{"v":2}');
@@ -919,46 +912,51 @@ describe('ForgeCacheStore (hearsay-tools/squawk#5556)', () => {
       expect(warnings).toHaveLength(1);
     });
 
-    it('fails closed when home.cache becomes execute/write-only (0300) and cannot list eviction sidecars', () => {
+    it('fails closed on execute/write-only (0300) home.cache and journals an eviction that triggers fallback', () => {
       if (process.platform === 'win32' || process.getuid?.() === 0) return;
-
       const clock = makeClock(5_700);
-      const key = makeKey({ argsKey: 'mode-0300' });
+      const kRead = makeKey({ contextKey: 'ctx-0300-read', argsKey: 'r' });
+      const kEvict = makeKey({ contextKey: 'ctx-0300-evict', argsKey: 'e' });
       const warnings: string[] = [];
-      const store = track(new ForgeCacheStore({ home, now: clock.now, onWarning: (m) => warnings.push(m) }));
-      store.set(key, { payloadJson: '{"secret":true}' });
+      const reader = track(new ForgeCacheStore({ home, now: clock.now, onWarning: (m) => warnings.push(m) }));
+      const evictor = track(new ForgeCacheStore({ home, now: clock.now, onWarning: () => {} }));
+      reader.set(kRead, { payloadJson: '{"secret":true}' });
+      evictor.set(kEvict, { payloadJson: '{"revoked":true}' });
 
       chmodSync(home.cache, 0o300);
-      expect(store.get(key)).toBeUndefined();
-      expect(store.mode).toBe('memory-fallback');
-      expect(warnings).toHaveLength(1);
+      try {
+        expect(reader.get(kRead)).toBeUndefined();
+        expect(reader.mode).toBe('memory-fallback');
+        expect(warnings).toHaveLength(1);
+        evictor.evictContext('ctx-0300-evict');
+        expect(evictor.mode).toBe('memory-fallback');
+      } finally {
+        chmodSync(home.cache, 0o700);
+      }
+      reader.close();
+      evictor.close();
+      const reopened = track(new ForgeCacheStore({ home, now: clock.now }));
+      expect(reopened.get(kRead)?.payloadJson).toBe('{"secret":true}');
+      expect(reopened.get(kEvict)).toBeUndefined();
     });
 
     it('supports explicit cacheDir, dbPath, and memoryOnly options without touching runs.db', () => {
       const clock = makeClock(5_800);
       const warnings: string[] = [];
-
-      const memOnly = track(new ForgeCacheStore({
-        memoryOnly: true,
-        now: clock.now,
-        onWarning: (msg) => warnings.push(msg),
-      }));
+      const memOnly = track(new ForgeCacheStore({ memoryOnly: true, now: clock.now, onWarning: (m) => warnings.push(m) }));
       expect(memOnly.mode).toBe('memory-fallback');
       expect(memOnly.dbPath).toBeNull();
       expect(warnings).toEqual([]);
       memOnly.set(makeKey(), { payloadJson: '{"mem":true}' });
       expect(memOnly.get(makeKey())?.payloadJson).toBe('{"mem":true}');
-
       const customCacheDir = join(root, 'custom-cache');
       const byCacheDir = track(new ForgeCacheStore({ cacheDir: customCacheDir, now: clock.now }));
       expect(byCacheDir.mode).toBe('sqlite-open');
       expect(byCacheDir.dbPath).toBe(join(customCacheDir, FORGE_CACHE_DB_FILE));
-
       const customDbPath = join(root, 'custom-db', 'alt.db');
       const byDbPath = track(new ForgeCacheStore({ dbPath: customDbPath, now: clock.now }));
       expect(byDbPath.mode).toBe('sqlite-open');
       expect(byDbPath.dbPath).toBe(customDbPath);
-
       expect(existsSync(join(home.data, 'runs.db'))).toBe(false);
     });
   });
@@ -982,13 +980,7 @@ describe('ForgeCacheStore (hearsay-tools/squawk#5556)', () => {
       expect(store.evictPrefix(key.contextKey, key.forgeId, key.method)).toBe(0);
       expect(() => store.set(key, { payloadJson: '{"afterClose":true}' })).not.toThrow();
       expect(store.stats()).toEqual({
-        mode: 'closed',
-        rowCount: 0,
-        totalBytes: 0,
-        diskRowCount: 0,
-        diskBytes: 0,
-        memoryRowCount: 0,
-        memoryBytes: 0,
+        mode: 'closed', rowCount: 0, totalBytes: 0, diskRowCount: 0, diskBytes: 0, memoryRowCount: 0, memoryBytes: 0,
       });
     });
   });
