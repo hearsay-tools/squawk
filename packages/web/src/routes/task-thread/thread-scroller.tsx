@@ -12,6 +12,7 @@ import { isCockpitE2e } from '@/lib/e2e-mode'
 import { dockedHeaderHeight } from './session-viewport'
 import {
   NEAR_BOTTOM_SLACK_PX,
+  isNearHistoryPrefetch,
   isNearHistoryStart,
   isNearBottom,
   firstVisibleThreadAnchor,
@@ -78,13 +79,18 @@ export function useThreadScroll(
     startAtEnd?: boolean | undefined
     surface?: 'document' | 'panel'
     onLoadOlder?: (() => Promise<void>) | undefined
+    onPrefetchOlder?: (() => void) | undefined
     onJumpToLatest?: (() => Promise<void>) | undefined
     rowKeys?: readonly string[]
   } = {},
 ): ThreadScrollControls {
-  const { surface = 'document', onLoadOlder, onJumpToLatest, rowKeys = [] } = options
+  const { surface = 'document', onLoadOlder, onPrefetchOlder, onJumpToLatest, rowKeys = [] } = options
   const rowKeysRef = useRef(rowKeys)
   rowKeysRef.current = rowKeys
+  const onLoadOlderRef = useRef(onLoadOlder)
+  onLoadOlderRef.current = onLoadOlder
+  const onPrefetchOlderRef = useRef(onPrefetchOlder)
+  onPrefetchOlderRef.current = onPrefetchOlder
   const viewKeyRef = useRef(viewKey)
   viewKeyRef.current = viewKey
   const scrollElRef = useRef<HTMLElement | null>(null)
@@ -213,7 +219,7 @@ export function useThreadScroll(
   const loadingOlderRef = useRef(false)
   const loadingOlderOwnerRef = useRef(0)
   const jumpingToLatestRef = useRef(false)
-  const wheelGestureActiveRef = useRef(false)
+  const wheelHistoryConsumedRef = useRef(false)
   const wheelGestureTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const touchHistoryConsumedRef = useRef(false)
   const pointerHistoryConsumedRef = useRef(false)
@@ -360,7 +366,8 @@ export function useThreadScroll(
 
   const loadOlder = useCallback(() => {
     const scroller = scrollElRef.current
-    if (!scroller || !onLoadOlder || loadingOlderRef.current) return
+    const loadOlderHandler = onLoadOlderRef.current
+    if (!scroller || !loadOlderHandler || loadingOlderRef.current) return
     // The explicit history button reaches this path without a gesture handler. Mark the reader
     // as browsing history before the page grows, so ResizeObserver cannot re-pin it to the tail.
     pendingRestoreRef.current = null
@@ -376,7 +383,7 @@ export function useThreadScroll(
     inFlightHistoryAnchorRef.current = inFlight
     const requestViewKey = viewKeyRef.current
     const requestGeneration = historyRestoreGenerationRef.current
-    void onLoadOlder().then(
+    void loadOlderHandler().then(
       () => {
         if (viewKeyRef.current !== requestViewKey) return
         if (historyRestoreGenerationRef.current !== requestGeneration) return
@@ -389,7 +396,7 @@ export function useThreadScroll(
         if (inFlightHistoryAnchorRef.current === inFlight) inFlightHistoryAnchorRef.current = null
       }
     })
-  }, [captureHistorySnapshot, clearFlatAnchorSettle, onLoadOlder])
+  }, [captureHistorySnapshot, clearFlatAnchorSettle])
 
   useEffect(() => () => {
     clearTimeout(wheelGestureTimerRef.current)
@@ -632,13 +639,24 @@ export function useThreadScroll(
       markGesture(event.deltaY < 0 ? 'up' : 'down')
       if (event.deltaY < 0) {
         unstick()
-        const freshGesture = !wheelGestureActiveRef.current
-        wheelGestureActiveRef.current = true
-        clearTimeout(wheelGestureTimerRef.current)
-        wheelGestureTimerRef.current = setTimeout(() => {
-          wheelGestureActiveRef.current = false
-        }, 180)
-        if (freshGesture && isNearHistoryStart(scroller)) loadOlder()
+        if (wheelHistoryConsumedRef.current) {
+          clearTimeout(wheelGestureTimerRef.current)
+          wheelGestureTimerRef.current = setTimeout(() => {
+            wheelHistoryConsumedRef.current = false
+          }, 180)
+        }
+        if (isNearHistoryStart(scroller)) {
+          if (!wheelHistoryConsumedRef.current) {
+            wheelHistoryConsumedRef.current = true
+            clearTimeout(wheelGestureTimerRef.current)
+            wheelGestureTimerRef.current = setTimeout(() => {
+              wheelHistoryConsumedRef.current = false
+            }, 180)
+            loadOlder()
+          }
+        } else if (isNearHistoryPrefetch(scroller)) {
+          onPrefetchOlderRef.current?.()
+        }
       }
       else markDown()
     }
@@ -647,6 +665,7 @@ export function useThreadScroll(
         markGesture('up')
         unstick()
         if (!event.repeat && isNearHistoryStart(scroller)) loadOlder()
+        else if (isNearHistoryPrefetch(scroller)) onPrefetchOlderRef.current?.()
       }
       else if (['ArrowDown', 'PageDown', 'End'].includes(event.key)) {
         markGesture('down')
@@ -702,9 +721,13 @@ export function useThreadScroll(
         lastTouchY = y
         markGesture('up')
         unstick()
-        if (!touchHistoryConsumedRef.current && isNearHistoryStart(scroller)) {
-          touchHistoryConsumedRef.current = true
-          loadOlder()
+        if (isNearHistoryStart(scroller)) {
+          if (!touchHistoryConsumedRef.current) {
+            touchHistoryConsumedRef.current = true
+            loadOlder()
+          }
+        } else if (isNearHistoryPrefetch(scroller)) {
+          onPrefetchOlderRef.current?.()
         }
       }
       else if (y < lastTouchY - 1) {
@@ -730,6 +753,27 @@ export function useThreadScroll(
         flushSync(() => emitReaderScroll({ direction, distanceFromBottom: scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop }))
       }
     }
+    const clearHistoryBoundaryLocks = () => {
+      wheelHistoryConsumedRef.current = false
+      touchHistoryConsumedRef.current = false
+      pointerHistoryConsumedRef.current = false
+    }
+    const maybePrefetchOlder = (scrolledUp: boolean) => {
+      if (!scrolledUp || !isNearHistoryPrefetch(scroller)) return
+      const readerDriven = pointerScrolling || Date.now() - readerGestureAtRef.current < READER_GESTURE_MS
+      if (readerDriven) onPrefetchOlderRef.current?.()
+    }
+    const handleHistoryScroll = (scrolledUp: boolean) => {
+      if (!isNearHistoryStart(scroller)) {
+        clearHistoryBoundaryLocks()
+        maybePrefetchOlder(scrolledUp)
+        return
+      }
+      if (pointerScrolling && !pointerHistoryConsumedRef.current && scrolledUp) {
+        pointerHistoryConsumedRef.current = true
+        loadOlder()
+      }
+    }
     const onScroll = () => {
       const wasStuck = stuckRef.current
       const previousScrollTop = previousScrollTopRef.current
@@ -743,15 +787,7 @@ export function useThreadScroll(
         if (scrolledUp) unstick()
         else markDown()
       }
-      if (
-        pointerScrolling &&
-        !pointerHistoryConsumedRef.current &&
-        scrolledUp &&
-        isNearHistoryStart(scroller)
-      ) {
-        pointerHistoryConsumedRef.current = true
-        loadOlder()
-      }
+      handleHistoryScroll(scrolledUp)
       previousScrollTopRef.current = scroller.scrollTop
       const near = isNearBottom(scroller, NEAR_BOTTOM_SLACK_PX)
       // No re-pinning while a restore is in flight: the clamped position rides the (still

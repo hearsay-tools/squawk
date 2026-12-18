@@ -304,6 +304,53 @@ describe('readRunHistoryPage', () => {
     expect(measured!.fileSize).toBe(statSync(file).size);
     expect(measured!.bytesRead).toBeLessThan(measured!.fileSize / 10);
     expect(measured!.retainedEvents).toBeLessThan(1_000);
+
+    // Walking deeper older pages must stay bounded by the byte offset in olderCursor instead of
+    // rescanning from EOF on every page.
+    let cursor = result.olderCursor;
+    for (let step = 0; step < 5; step += 1) {
+      expect(cursor).toBeTypeOf('string');
+      let pageMeasure: { fileSize: number; bytesRead: number; retainedEvents: number } | undefined;
+      const older = await readRunHistoryPage(dataDir, id, cursor, (value) => {
+        pageMeasure = value;
+      });
+      expect(older.itemCount).toBe(100);
+      expect(pageMeasure).toBeDefined();
+      expect(pageMeasure!.bytesRead).toBeLessThan(pageMeasure!.fileSize / 10);
+      expect(pageMeasure!.retainedEvents).toBeLessThan(1_000);
+      cursor = older.olderCursor;
+    }
+  });
+
+  it('still accepts legacy older cursors without an offset and rejects cursors whose offset exceeds file size', async () => {
+    const events: Array<Partial<RunEvent> & Pick<RunEvent, 'seq' | 'type'>> = [
+      { seq: 1, type: 'turn.started', turnId: 't1' },
+    ];
+    for (let seq = 2; seq <= 151; seq += 1) {
+      events.push({
+        seq,
+        type: 'item.completed',
+        item: { kind: 'message', id: `m-${seq}`, role: 'assistant', text: String(seq) },
+      });
+    }
+    const { dataDir, id, file } = fixture(events);
+    const size = statSync(file).size;
+    const legacyCursor = Buffer.from(
+      JSON.stringify({ v: 1, kind: 'page', direction: 'older', fileSize: size, boundarySeq: 52 }),
+      'utf8',
+    ).toString('base64url');
+    const older = await readRunHistoryPage(dataDir, id, legacyCursor);
+    expect(older.itemCount).toBe(50);
+    expect(older.events.at(-1)?.seq).toBe(51);
+
+    const badOffsetCursor = Buffer.from(
+      JSON.stringify({ v: 1, kind: 'page', direction: 'older', fileSize: size, boundarySeq: 52, offset: size + 1 }),
+      'utf8',
+    ).toString('base64url');
+    await expect(readRunHistoryPage(dataDir, id, badOffsetCursor)).rejects.toMatchObject({
+      name: 'HistoryCursorError',
+      status: 409,
+    });
   });
 });
 

@@ -3,12 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const virtualizerProbe = vi.hoisted(() => ({
   props: undefined as Record<string, unknown> | undefined,
+  mounts: 0,
 }))
 
 vi.mock('virtua', async () => {
   const React = await vi.importActual<typeof import('react')>('react')
 
   const Virtualizer = React.forwardRef((props: Record<string, unknown>, ref) => {
+    React.useEffect(() => {
+      virtualizerProbe.mounts += 1
+    }, [])
     virtualizerProbe.props = props
     React.useImperativeHandle(ref, () => ({
       cache: {} as never,
@@ -45,6 +49,7 @@ const rows = (count: number): ThreadRow[] =>
 describe('virtualized history prepend', () => {
   beforeEach(() => {
     virtualizerProbe.props = undefined
+    virtualizerProbe.mounts = 0
   })
 
   it('shifts measurements for history prepends, but not live appends', () => {
@@ -94,5 +99,27 @@ describe('virtualized history prepend', () => {
     view.rerender(tree('run-b'))
 
     expect(virtualizerProbe.props?.cache).toBe(destinationCache)
+  })
+
+  it('remounts Virtualizer with a fresh cache when rows are replaced by a disjoint page', () => {
+    const controls = renderHook(() => useThreadScroll('r-disjoint')).result.current
+    const tree = (items: ThreadRow[]) => (
+      <main data-slot="main">
+        <ThreadRows runId="r-disjoint" rows={items} mode="virtual" controls={controls} />
+      </main>
+    )
+    const oldPages = Array.from({ length: 400 }, (_, index) => ({ key: `old-${index}`, node: <p>old {index}</p> }))
+    const tailPage = Array.from({ length: 400 }, (_, index) => ({ key: `tail-${index}`, node: <p>tail {index}</p> }))
+    const view = render(tree(oldPages))
+    expect(virtualizerProbe.mounts).toBe(1)
+
+    // Prepending an older page keeps the same Virtualizer instance mounted.
+    view.rerender(tree([{ key: 'older-0', node: <p>older</p> }, ...oldPages]))
+    expect(virtualizerProbe.mounts).toBe(1)
+
+    // Disjoint replacement (jumping back to the pinned tail after eviction) resets Virtualizer.
+    view.rerender(tree(tailPage))
+    expect(virtualizerProbe.mounts).toBe(2)
+    expect(virtualizerProbe.props?.cache).toBeUndefined()
   })
 })

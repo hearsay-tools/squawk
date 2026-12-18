@@ -20,10 +20,16 @@ export const VIRTUALIZE_THRESHOLD = 300
 /** ~80px per the research: pin-to-bottom while streaming only when the reader is this close. */
 export const NEAR_BOTTOM_SLACK_PX = 80
 export const HISTORY_BOUNDARY_SLACK_PX = 600
+export const HISTORY_PREFETCH_SLACK_PX = 2_400
 
 /** Intent handlers only consume an older-page arm while the reader is near the retained start. */
 export function isNearHistoryStart(box: { scrollTop: number; clientHeight: number }): boolean {
   return box.scrollTop < Math.max(HISTORY_BOUNDARY_SLACK_PX, box.clientHeight)
+}
+
+/** Reader scrolling up into the upper approach zone stages the next older page ahead of arrival. */
+export function isNearHistoryPrefetch(box: { scrollTop: number; clientHeight: number }): boolean {
+  return box.scrollTop < Math.max(HISTORY_PREFETCH_SLACK_PX, box.clientHeight * 2.5)
 }
 
 export interface ThreadRowPosition {

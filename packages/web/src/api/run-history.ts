@@ -12,18 +12,121 @@ import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { getRunHistory, getRunHistoryContext } from './client'
 import { openItemSnapshots, orderedUnique, useRunEvents } from './run-events'
 
-export const MAX_HISTORY_PAGES = 5
+export const MAX_HISTORY_PAGES = 20
+const MAX_RETAINED_BYTES = 8 * 1024 * 1024
+const MAX_STAGED_PAGES = 16
 const COMPACT_LIVE_AT_EVENTS = 200
 const MAX_LIVE_EVENTS = 5_000
+
+const pageByteSizes = new WeakMap<RunHistoryPage, number>()
+const stagedPagesByClient = new WeakMap<QueryClient, Map<string, Promise<RunHistoryPage>>>()
+
+function estimatePageBytes(page: RunHistoryPage): number {
+  const cached = pageByteSizes.get(page)
+  if (cached !== undefined) return cached
+  let bytes = 0
+  for (const event of page.events) {
+    bytes += JSON.stringify(event).length
+  }
+  pageByteSizes.set(page, bytes)
+  return bytes
+}
+
+function trimToByteBudget(queryClient: QueryClient, key: readonly unknown[]): void {
+  queryClient.setQueryData<HistoryData>(key, (current) => {
+    if (!current || current.pages.length <= 2) return current
+    let total = 0
+    for (const page of current.pages) total += estimatePageBytes(page)
+    if (total <= MAX_RETAINED_BYTES) return current
+    const pages = [...current.pages]
+    const pageParams = [...current.pageParams]
+    // Evict from the tail side (just like maxPages) while keeping at least 2 pages around the reader.
+    // The pinned tail query keeps the live tail and SSE stream intact separately.
+    while (pages.length > 2 && total > MAX_RETAINED_BYTES) {
+      const removed = pages.pop()!
+      pageParams.pop()
+      total -= estimatePageBytes(removed)
+    }
+    return { pages, pageParams }
+  })
+}
+
+function stageCacheKey(scope: string, runId: string, cursor: string): string {
+  return `${scope}\0${runId}\0${cursor}`
+}
+
+function clientStagedPages(queryClient: QueryClient): Map<string, Promise<RunHistoryPage>> {
+  let map = stagedPagesByClient.get(queryClient)
+  if (!map) {
+    map = new Map()
+    stagedPagesByClient.set(queryClient, map)
+  }
+  return map
+}
+
+function stageOlderPage(
+  queryClient: QueryClient,
+  scope: string,
+  runId: string,
+  cursor: string,
+): void {
+  const staged = clientStagedPages(queryClient)
+  const key = stageCacheKey(scope, runId, cursor)
+  if (staged.has(key)) return
+  const promise = getRunHistory(runId, cursor, { projectId: scope })
+  staged.set(key, promise)
+  if (staged.size > MAX_STAGED_PAGES) {
+    const oldest = staged.keys().next().value
+    if (oldest !== undefined) staged.delete(oldest)
+  }
+  void promise.catch(() => {
+    if (staged.get(key) === promise) staged.delete(key)
+  })
+}
+
+function takeStagedPage(
+  queryClient: QueryClient,
+  scope: string,
+  runId: string,
+  cursor: string,
+): Promise<RunHistoryPage> | undefined {
+  const staged = stagedPagesByClient.get(queryClient)
+  if (!staged) return undefined
+  const key = stageCacheKey(scope, runId, cursor)
+  const promise = staged.get(key)
+  if (promise !== undefined) staged.delete(key)
+  return promise
+}
 
 export { orderedUnique }
 
 type HistoryData = InfiniteData<RunHistoryPage, string | undefined>
 
+function newerPage(
+  cached: RunHistoryPage | undefined,
+  fresh: RunHistoryPage | undefined,
+): RunHistoryPage | undefined {
+  if (!cached) return fresh
+  if (!fresh) return cached
+  return fresh.asOfSeq >= cached.asOfSeq ? fresh : cached
+}
+
+function setPinnedTail(
+  queryClient: QueryClient,
+  tailKey: readonly unknown[],
+  historyKey: readonly unknown[],
+  latestPage: RunHistoryPage,
+): void {
+  if (latestPage.newerCursor !== undefined) return
+  const windowTail = queryClient.getQueryData<HistoryData>(historyKey)?.pages.find((page) => page.newerCursor === undefined)
+  queryClient.setQueryData<RunHistoryPage>(tailKey, (cached) => newerPage(newerPage(cached, windowTail), latestPage))
+}
+
 /**
- * Put a freshly read cursorless page in place of the cached newest page. Compaction, the refresh
- * on entry and the fold on exit all write through here. A page older than the cached newest one
- * is a response that lost a race with a newer write, and is dropped.
+ * Put a freshly read cursorless page in place of the cached newest page when the newest page is
+ * still in the visible window. When the reader scrolled past retention and evicted the newest
+ * page, leave the visible window untouched — the pinned tail entry carries the update instead,
+ * so background compaction or re-entry refresh never evicts what the reader is looking at.
  */
 function mergeNewestPage(
   queryClient: QueryClient,
@@ -31,25 +134,14 @@ function mergeNewestPage(
   latestPage: RunHistoryPage,
 ): void {
   queryClient.setQueryData<HistoryData>(key, (current) => {
-    if (!current) return { pages: [latestPage], pageParams: [undefined] }
+    if (!current || current.pages.length === 0) return { pages: [latestPage], pageParams: [undefined] }
+    const tailIndex = current.pages.findIndex((page) => page.newerCursor === undefined)
+    if (tailIndex === -1) return current
+    if (current.pages[tailIndex]!.asOfSeq > latestPage.asOfSeq) return current
     const pages = [...current.pages]
     const pageParams = [...current.pageParams]
-    let latestIndex = -1
-    for (let index = 0; index < pages.length; index += 1) {
-      if (latestIndex === -1 || pages[index]!.asOfSeq > pages[latestIndex]!.asOfSeq) latestIndex = index
-    }
-    if (latestIndex >= 0 && pages[latestIndex]!.asOfSeq > latestPage.asOfSeq) return current
-    if (latestIndex >= 0 && pages[latestIndex]!.newerCursor === undefined) {
-      pages[latestIndex] = latestPage
-      pageParams[latestIndex] = undefined
-    } else {
-      pages.push(latestPage)
-      pageParams.push(undefined)
-    }
-    while (pages.length > MAX_HISTORY_PAGES) {
-      pages.shift()
-      pageParams.shift()
-    }
+    pages[tailIndex] = latestPage
+    pageParams[tailIndex] = undefined
     return { pages, pageParams }
   })
 }
@@ -106,6 +198,7 @@ export interface RunHistoryState {
   isFetchingOlder: boolean
   olderError: string | undefined
   loadOlder: () => Promise<void>
+  prefetchOlder?: (() => void) | undefined
   jumpToLatest: () => Promise<void>
   retainedPages: number
 }
@@ -123,13 +216,24 @@ function olderPageError(failed: boolean, error: unknown): string | undefined {
 export function useRunHistory(runId: string | undefined, scope = queryScope()): RunHistoryState {
   const queryClient = useQueryClient()
   const historyKey = ['run-history', scope, runId] as const
+  const tailKey = ['run-history-tail', scope, runId] as const
   const contextKey = ['run-history-context', scope, runId] as const
 
   const history = useInfiniteQuery({
     queryKey: historyKey,
     enabled: runId !== undefined,
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam, signal }) => getRunHistory(runId!, pageParam, { signal, projectId: scope }),
+    queryFn: async ({ pageParam, signal }) => {
+      if (pageParam !== undefined) {
+        const staged = takeStagedPage(queryClient, scope, runId!, pageParam)
+        if (staged !== undefined) return staged
+      }
+      const result = await getRunHistory(runId!, pageParam, { signal, projectId: scope })
+      if (pageParam === undefined && result.newerCursor === undefined) {
+        setPinnedTail(queryClient, tailKey, historyKey, result)
+      }
+      return result
+    },
     getPreviousPageParam: (firstPage) => firstPage.olderCursor,
     getNextPageParam: (lastPage) => lastPage.newerCursor,
     maxPages: MAX_HISTORY_PAGES,
@@ -137,6 +241,11 @@ export function useRunHistory(runId: string | undefined, scope = queryScope()): 
     // infinite query would instead refetch every retained page, oldest first, on mount.
     staleTime: Infinity,
     retry: 1,
+  })
+  const tailQuery = useQuery<RunHistoryPage>({
+    queryKey: tailKey,
+    enabled: false,
+    staleTime: Infinity,
   })
   const context = useQuery({
     queryKey: contextKey,
@@ -158,7 +267,10 @@ export function useRunHistory(runId: string | undefined, scope = queryScope()): 
     const latest = await getRunHistory(runId!, undefined, options)
     const current = await getRunHistoryContext(runId!, options)
     signal?.throwIfAborted()
-    mergeNewestPage(queryClient, ['run-history', scope, runId], latest)
+    const currentHistoryKey = ['run-history', scope, runId] as const
+    const currentTailKey = ['run-history-tail', scope, runId] as const
+    setPinnedTail(queryClient, currentTailKey, currentHistoryKey, latest)
+    mergeNewestPage(queryClient, currentHistoryKey, latest)
     queryClient.setQueryData<RunHistoryContext>(['run-history-context', scope, runId], (cached) => newerContext(cached, current))
     return latest
   }, [queryClient, runId, scope])
@@ -172,13 +284,9 @@ export function useRunHistory(runId: string | undefined, scope = queryScope()): 
   const fallback = history.isError || context.isError
   const fallbackEvents = useRunEvents(fallback ? runId : undefined, { projectId: scope, onReset: recoverLive })
   const pages = history.data?.pages ?? []
-  const newestPage = pages.reduce<RunHistoryPage | undefined>(
-    (latest, page) =>
-      page.newerCursor === undefined
-        ? page
-        : latest ?? page,
-    undefined,
-  )
+  const windowTail = pages.find((page) => page.newerCursor === undefined)
+  const tailInWindow = windowTail !== undefined
+  const pinnedTail = newerPage(tailQuery.data, windowTail)
   const compactingLive = useRef(false)
   const compactLive = useCallback(() => {
     if (runId === undefined || compactingLive.current) return
@@ -227,22 +335,26 @@ export function useRunHistory(runId: string | undefined, scope = queryScope()): 
     () => orderedUnique(...pages.map((page) => page.events as RunEvent[])),
     [pages],
   )
+  const carrySource = useMemo(
+    () => (tailInWindow ? pagedEvents : ((pinnedTail?.events ?? []) as RunEvent[])),
+    [pagedEvents, pinnedTail, tailInWindow],
+  )
   // Compaction restarts the stream at the new page. The page lacks the ephemeral deltas of an
   // item still streaming, so keep one folded snapshot per such item until the stream sends its own.
   // The pages before the refresh stay readable: the new page can start after the item opened.
-  const paged = useRef({ runId, current: pagedEvents, previous: [] as RunEvent[] })
-  if (paged.current.current !== pagedEvents || paged.current.runId !== runId) {
+  const paged = useRef({ runId, current: carrySource, previous: [] as RunEvent[] })
+  if (paged.current.current !== carrySource || paged.current.runId !== runId) {
     const previous = paged.current.runId === runId ? paged.current.current : []
-    paged.current = { runId, current: pagedEvents, previous }
+    paged.current = { runId, current: carrySource, previous }
   }
   const carryOpenItems = useCallback((live: RunEvent[]) => {
     const { current, previous } = paged.current
     return openItemSnapshots(orderedUnique(previous, current, live), live)
   }, [])
-  const liveEvents = useRunEvents(!fallback && newestPage && !refreshPending ? runId : undefined, {
+  const liveEvents = useRunEvents(!fallback && pinnedTail && !refreshPending ? runId : undefined, {
     projectId: scope,
-    cursor: newestPage?.liveCursor,
-    afterSeq: newestPage?.asOfSeq,
+    cursor: pinnedTail?.liveCursor,
+    afterSeq: pinnedTail?.asOfSeq,
     maxEvents: MAX_LIVE_EVENTS,
     compactAt: COMPACT_LIVE_AT_EVENTS,
     onCompact: compactLive,
@@ -259,31 +371,55 @@ export function useRunHistory(runId: string | undefined, scope = queryScope()): 
   }, [compactLive])
 
   const visibleEvents = useMemo(
-    () => fallback ? fallbackEvents : orderedUnique(pagedEvents, liveEvents),
-    [fallback, fallbackEvents, pagedEvents, liveEvents],
+    () => (fallback ? fallbackEvents : tailInWindow ? orderedUnique(pagedEvents, liveEvents) : pagedEvents),
+    [fallback, fallbackEvents, pagedEvents, liveEvents, tailInWindow],
   )
-  useContextCatchUp(runId, context, newestPage, !fallback)
-  const currentComplete = fallback || contextReachesPage(context.data, newestPage)
+  useContextCatchUp(runId, context, pinnedTail, !fallback)
+  const currentComplete = fallback || contextReachesPage(context.data, pinnedTail)
   const currentEvents = useMemo(() => {
     if (fallback) return fallbackEvents
     const contextEvents = (context.data?.contextEvents ?? []) as RunEvent[]
     const contextHighWater = context.data?.asOfSeq ?? 0
-    return orderedUnique(contextEvents, visibleEvents.filter(({ seq }) => seq > contextHighWater))
-  }, [context.data, fallback, fallbackEvents, visibleEvents])
+    const tailEvents = tailInWindow
+      ? visibleEvents
+      : orderedUnique((pinnedTail?.events ?? []) as RunEvent[], liveEvents)
+    return orderedUnique(contextEvents, tailEvents.filter(({ seq }) => seq > contextHighWater))
+  }, [context.data, fallback, fallbackEvents, liveEvents, pinnedTail, tailInWindow, visibleEvents])
 
   const loadOlder = useCallback(async () => {
     await history.fetchPreviousPage()
-  }, [history.fetchPreviousPage])
+    if (runId !== undefined) trimToByteBudget(queryClient, ['run-history', scope, runId])
+  }, [history.fetchPreviousPage, queryClient, runId, scope])
+
+  const oldestCursor = pages[0]?.olderCursor
+  const isFetchingOlder = history.isFetchingPreviousPage
+  const prefetchOlder = useCallback(() => {
+    if (fallback || runId === undefined || oldestCursor === undefined || isFetchingOlder) return
+    stageOlderPage(queryClient, scope, runId, oldestCursor)
+  }, [fallback, isFetchingOlder, oldestCursor, queryClient, runId, scope])
 
   const jumpToLatest = useCallback(async () => {
     // Full replay already includes the tail and remains subscribed to live SSE.
-    // Resetting an unavailable optimization would discard it and unmount the
-    // thread, losing the caller's scroll intent while the same failure retries.
-    if (fallback) return
-    // The page first, so the context read after it reaches it. The jump does not wait for the
-    // context: the Subagents section stays hidden until it lands (`currentComplete`).
-    await queryClient.resetQueries({ queryKey: ['run-history', scope, runId], exact: true })
-    void queryClient.invalidateQueries({ queryKey: ['run-history-context', scope, runId], exact: true })
+    if (fallback || runId === undefined) return
+    const currentHistoryKey = ['run-history', scope, runId] as const
+    const currentTailKey = ['run-history-tail', scope, runId] as const
+    if (queryClient.isFetching({ queryKey: currentHistoryKey, exact: true }) > 0) {
+      await queryClient.cancelQueries({ queryKey: currentHistoryKey, exact: true })
+    }
+    const current = queryClient.getQueryData<HistoryData>(currentHistoryKey)
+    if (current?.pages.some((page) => page.newerCursor === undefined)) return
+    const pinned = queryClient.getQueryData<RunHistoryPage>(currentTailKey)
+    if (pinned !== undefined) {
+      queryClient.setQueryData<HistoryData>(currentHistoryKey, { pages: [pinned], pageParams: [undefined] })
+      return
+    }
+    // Defensive fallback if the pinned tail entry was evicted independently: replace in place
+    // without calling resetQueries, so the thread never unmounts into ThreadLoading.
+    const latest = await getRunHistory(runId, undefined, { projectId: scope })
+    const currentContext = await getRunHistoryContext(runId, { projectId: scope })
+    setPinnedTail(queryClient, currentTailKey, currentHistoryKey, latest)
+    queryClient.setQueryData<HistoryData>(currentHistoryKey, { pages: [latest], pageParams: [undefined] })
+    queryClient.setQueryData<RunHistoryContext>(['run-history-context', scope, runId], (cached) => newerContext(cached, currentContext))
   }, [fallback, queryClient, runId, scope])
 
   return {
@@ -297,6 +433,7 @@ export function useRunHistory(runId: string | undefined, scope = queryScope()): 
     isFetchingOlder: history.isFetchingPreviousPage,
     olderError: olderPageError(history.isFetchPreviousPageError, history.error),
     loadOlder,
+    prefetchOlder,
     jumpToLatest,
     retainedPages: pages.length,
   }

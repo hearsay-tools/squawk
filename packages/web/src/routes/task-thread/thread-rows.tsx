@@ -129,14 +129,18 @@ function VirtualRowsSession({
   const previousRows = useRef(rows)
   const firstKey = rows[0]?.key
   const previousFirstKey = previousRows.current[0]?.key
+  const sharesLeadingBoundary =
+    rows.some((row) => row.key === previousFirstKey) ||
+    previousRows.current.some((row) => row.key === firstKey)
   // `shift` moves virtua's SIZE CACHE, not just its scroll anchor. Applying it to a
   // live append assigns existing messages their neighbours' heights; unchanged DOM
   // nodes do not resize, so ResizeObserver cannot repair the resulting overlap (#160).
   // Only shift when an existing edge moves because history was added/removed at start.
-  const shift = firstKey !== previousFirstKey && (
-    rows.some((row) => row.key === previousFirstKey) ||
-    previousRows.current.some((row) => row.key === firstKey)
-  )
+  const shift = firstKey !== previousFirstKey && sharesLeadingBoundary
+  const disjointReplacement =
+    previousRows.current.length > 0 &&
+    rows.length > 0 &&
+    !sharesLeadingBoundary
   useLayoutEffect(() => {
     previousRows.current = rows
   }, [rows])
@@ -148,6 +152,11 @@ function VirtualRowsSession({
     cache: readThreadMeasurements(runId, rows.length, rows.map(row => row.key)), generation: 0,
   }))
   const awaitingCompatibleCache = useRef(hydration.cache === undefined && candidate?.rowKeys?.length === candidate?.rows && candidate !== undefined)
+  useLayoutEffect(() => {
+    if (!disjointReplacement) return
+    awaitingCompatibleCache.current = false
+    setHydration((current) => ({ cache: undefined, generation: current.generation + 1 }))
+  }, [disjointReplacement, firstKey])
   useLayoutEffect(() => {
     const keys = candidate?.rowKeys
     if (!awaitingCompatibleCache.current) {

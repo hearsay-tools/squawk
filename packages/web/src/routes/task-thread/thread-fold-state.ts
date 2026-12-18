@@ -54,6 +54,15 @@ export interface DraftTurn {
   completed?: { stopReason: StopReason; costUsd?: number; ts?: string | undefined }
   /** True once any v2 `item.*` event landed in this turn — the dedup latch. */
   v2Items: boolean
+  /** Incremented on every mutation to this turn or its entries so incremental reducers skip unchanged turns. */
+  version: number
+  /** Cached finalized snapshot for `(version, provisionalAsk)` — preserved across live appends. */
+  finished?: {
+    version: number
+    provisionalAsk: boolean
+    turn: ThreadTurn
+    askSnapshots: Map<ThreadAsk, ThreadAsk>
+  } | undefined
 }
 
 export interface FoldState {
@@ -82,6 +91,8 @@ export interface FoldState {
   seenInputs: Set<string>
   /** The live card per registered port (#781): state events mutate it, a re-registration replaces it. */
   previewByPort: Map<number, { turn: DraftTurn; draft: DraftEntry }>
+  /** Owning turn for cross-turn mutable entries (asks, permissions, conversation envelopes). */
+  turnOfEntry: WeakMap<object, DraftTurn>
 }
 
 export function createFoldState(): FoldState {
@@ -97,7 +108,17 @@ export function createFoldState(): FoldState {
     outcomesByRequest: new Map(),
     seenInputs: new Set(),
     previewByPort: new Map(),
+    turnOfEntry: new WeakMap(),
   }
+}
+
+export function touchTurn(turn: DraftTurn): void {
+  turn.version += 1
+}
+
+export function touchEntryTurn(fold: FoldState, entry: object): void {
+  const turn = fold.turnOfEntry.get(entry)
+  if (turn) turn.version += 1
 }
 
 // ---- value parsers ------------------------------------------------------------------------
@@ -144,6 +165,7 @@ export function newTurn(fold: FoldState, sourceSeq?: number): DraftTurn {
     id: sourceSeq === undefined ? `turn-fallback-${fold.turnSeq}` : `turn-seq-${sourceSeq}`,
     entries: [],
     v2Items: false,
+    version: 0,
   }
   fold.turns.push(turn)
   return turn
@@ -155,8 +177,11 @@ export function currentTurn(fold: FoldState): DraftTurn {
 
 /** Append a cezar-owned entry (`origin: 'meta'`) to the current turn: it survives every dedup. */
 export function pushMeta(fold: FoldState, entry: ThreadEntry): DraftEntry {
+  const turn = currentTurn(fold)
   const draft: DraftEntry = { origin: 'meta', entry, firstSeq: fold.eventSeq, lastSeq: fold.eventSeq }
-  currentTurn(fold).entries.push(draft)
+  turn.entries.push(draft)
+  fold.turnOfEntry.set(entry, turn)
+  touchTurn(turn)
   return draft
 }
 
@@ -232,6 +257,7 @@ export function recordFailure(
     if (input.fatal) existing.fatal = true
     if (input.stepId !== undefined && existing.stepId === undefined) existing.stepId = input.stepId
     addFailureDetail(existing, input.source, input.text)
+    touchTurn(turn)
     return
   }
   const draft = pushMeta(fold, { kind: 'note', id: input.id, text: input.text, tone: 'danger' })
@@ -258,6 +284,7 @@ export function foldLifecycleFailure(fold: FoldState, event: RunEvent, text: str
   existing.draft.lastSeq = Math.max(existing.draft.lastSeq, event.seq)
   existing.fatal = true
   addFailureDetail(existing, 'lifecycle', text)
+  touchTurn(turn)
   return true
 }
 
@@ -267,12 +294,18 @@ export function markTurnFailureFatal(fold: FoldState, event: RunEvent, message: 
   if (!turn) return
   const cause = message ? unwrapFailureCause(message) : ''
   const existing = findMatchingFailure(turn, cause, str(event.stepId))
-  if (existing) existing.fatal = true
+  if (existing) {
+    existing.fatal = true
+    touchTurn(turn)
+  }
 }
 
 export function expirePermissions(fold: FoldState): void {
   for (const permission of fold.permissions.values()) {
-    if (permission.status === 'pending') permission.status = 'expired'
+    if (permission.status === 'pending') {
+      permission.status = 'expired'
+      touchEntryTurn(fold, permission)
+    }
   }
 }
 
@@ -315,11 +348,13 @@ export function upsertV2(fold: FoldState, turn: DraftTurn, raw: UiItem, key: str
     existing.entry.entry = item
     existing.entry.lastSeq = fold.eventSeq
     existing.entry.streaming = streaming
+    touchTurn(turn)
     return
   }
   const draft: DraftEntry = { origin: 'v2', entry: item, firstSeq: fold.eventSeq, lastSeq: fold.eventSeq, streaming }
   turn.entries.push(draft)
   fold.itemsById.set(key, { turn, entry: draft })
+  touchTurn(turn)
 }
 
 // ---- conversation envelopes ---------------------------------------------------------------
@@ -374,7 +409,10 @@ function attachOutcome(fold: FoldState, entry: ThreadConversationMessage): void 
 /** Re-attach the request's recorded outcome to its envelope, when the envelope is known. */
 export function attachRequestOutcome(fold: FoldState, requestId: string): void {
   const existing = fold.conversationEntries.get(requestId)
-  if (existing) attachOutcome(fold, existing)
+  if (existing) {
+    attachOutcome(fold, existing)
+    touchEntryTurn(fold, existing)
+  }
 }
 
 function mergeConversation(
@@ -401,6 +439,7 @@ export function upsertConversation(
   if (existing) {
     mergeConversation(existing, message, delivery, timing)
     attachOutcome(fold, existing)
+    touchEntryTurn(fold, existing)
     return
   }
   const entry: ThreadConversationMessage = {

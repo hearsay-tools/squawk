@@ -221,6 +221,8 @@ export interface ThreadReduceOptions {
    * trailing ask block is provisional protocol text until turn-end either
    * emits its card or settles into the readable invalid-marker fallback. */
   activeTurn?: boolean
+  /** Pre-folded incremental state supplied by `shared-thread.ts`. */
+  fold?: FoldState
 }
 
 /** What the strip under the thread says. Pure so the mapping is table-testable. */
@@ -436,19 +438,23 @@ function dropHumanInputEchoes(draft: DraftTurn): void {
   if (draft.userMessage) draft.entries = draft.entries.filter(({ entry }) => !isSkillInputEcho(entry, 'human'))
 }
 
-/**
- * Only a request the engine actually enqueued can still settle: `delegation/service.ts`
- * enqueues when the recipient is neither destroyed nor resumable, and gives only those
- * requests a deadline. A `continuation-required`/`destroyed` request has no obligation and
- * no future outcome, so synthesizing "pending" for it would promise a reply nobody owes.
- */
-function markPendingRequests(fold: FoldState): void {
-  for (const entry of fold.conversationEntries.values()) {
-    if (entry.messageKind !== 'request' || entry.outcome !== undefined) continue
-    if (entry.delivery === 'not-delivered') continue
-    if (entry.state !== undefined && entry.state !== 'accepted') continue
-    entry.outcome = { status: 'pending' }
+function isPendingConversationRequest(entry: ThreadConversationMessage): boolean {
+  if (entry.messageKind !== 'request' || entry.outcome !== undefined) return false
+  if (entry.delivery === 'not-delivered') return false
+  return entry.state === undefined || entry.state === 'accepted'
+}
+
+/** Snapshot a mutable fold entry so finished turns stay immutable across later live frames. */
+function snapshotDraftEntry(entry: ThreadEntry): ThreadEntry {
+  if (entry.kind === 'conversation') {
+    return isPendingConversationRequest(entry)
+      ? { ...entry, outcome: { status: 'pending' } }
+      : { ...entry }
   }
+  if (entry.kind === 'note' && entry.details !== undefined) {
+    return { ...entry, details: [...entry.details] }
+  }
+  return { ...entry }
 }
 
 /** Assistant prose as the view reads it: markers stripped, and an open message on the live
@@ -462,13 +468,25 @@ function assistantView(draft: DraftEntry, stripAsk: boolean, live: boolean): Thr
 }
 
 /** A draft turn as the view reads it, with protocol markers stripped from assistant prose. */
-function finishTurn(draft: DraftTurn, provisionalAsk: boolean): ThreadTurn {
+function finishTurn(
+  draft: DraftTurn,
+  provisionalAsk: boolean,
+  askSnapshots: ReadonlyMap<ThreadAsk, ThreadAsk>,
+): ThreadTurn {
   // The ask card renders the questions, so only then is the marker redundant (#473).
   const stripAsk = provisionalAsk || draft.entries.some(({ entry }) => entry.kind === 'ask')
+  const rawAsk = draft.userMessage?.ask
+  const resolvedAsk = rawAsk === undefined ? undefined : (askSnapshots.get(rawAsk) ?? { ...rawAsk })
+  const userMessage = draft.userMessage === undefined
+    ? undefined
+    : {
+        ...draft.userMessage,
+        ...(resolvedAsk !== undefined ? { ask: resolvedAsk } : {}),
+      }
   return {
     id: draft.id,
     ...(draft.turnId !== undefined ? { turnId: draft.turnId } : {}),
-    ...(draft.userMessage !== undefined ? { userMessage: draft.userMessage } : {}),
+    ...(userMessage !== undefined ? { userMessage } : {}),
     ...(draft.startedAt !== undefined ? { startedAt: draft.startedAt } : {}),
     ...(draft.planEntries !== undefined ? { planEntries: draft.planEntries } : {}),
     ...(draft.completed !== undefined ? { completed: draft.completed } : {}),
@@ -485,22 +503,72 @@ function itemSeqsOf(entries: DraftEntry[]): Map<string, ItemSeqs> {
   return seqs
 }
 
-export function reduceThread(events: RunEvent[], options: ThreadReduceOptions = {}): ThreadState {
-  const fold = createFoldState()
-  for (const event of events) applyThreadEvent(fold, event)
-  const lastIndex = fold.turns.length - 1
-  for (const [index, draft] of fold.turns.entries()) {
-    if (draft.v2Items) dropTwinnedV1Messages(draft, options.activeTurn === true && index === lastIndex)
-    foldDuplicateFailureMessages(draft)
-    dropHumanInputEchoes(draft)
+function cloneWorkingDraft(draft: DraftTurn): {
+  working: DraftTurn
+  turnAskSnapshots: Map<ThreadAsk, ThreadAsk>
+} {
+  const entryMap = new Map<DraftEntry, DraftEntry>()
+  const turnAskSnapshots = new Map<ThreadAsk, ThreadAsk>()
+  const entries = draft.entries.map((item) => {
+    const snapshot = snapshotDraftEntry(item.entry)
+    if (item.entry.kind === 'ask' && snapshot.kind === 'ask') {
+      turnAskSnapshots.set(item.entry, snapshot)
+    }
+    const copy: DraftEntry = { ...item, entry: snapshot }
+    entryMap.set(item, copy)
+    return copy
+  })
+  const failures = draft.failures?.map((failure) => ({
+    ...failure,
+    draft: entryMap.get(failure.draft) ?? failure.draft,
+  }))
+  return {
+    working: {
+      ...draft,
+      entries,
+      ...(failures !== undefined ? { failures } : {}),
+    },
+    turnAskSnapshots,
   }
-  markPendingRequests(fold)
+}
+
+function finalizeDraftTurn(
+  draft: DraftTurn,
+  provisionalAsk: boolean,
+  askSnapshots: Map<ThreadAsk, ThreadAsk>,
+): ThreadTurn {
+  const cached = draft.finished
+  if (cached && cached.version === draft.version && cached.provisionalAsk === provisionalAsk) {
+    for (const [raw, snap] of cached.askSnapshots) askSnapshots.set(raw, snap)
+    return cached.turn
+  }
+  const { working, turnAskSnapshots } = cloneWorkingDraft(draft)
+  if (working.v2Items) dropTwinnedV1Messages(working, provisionalAsk)
+  foldDuplicateFailureMessages(working)
+  dropHumanInputEchoes(working)
+  for (const [raw, snap] of turnAskSnapshots) askSnapshots.set(raw, snap)
+  const turn = finishTurn(working, provisionalAsk, askSnapshots)
+  draft.finished = { version: draft.version, provisionalAsk, turn, askSnapshots: turnAskSnapshots }
+  return turn
+}
+
+/** Project a live `FoldState` into an immutable `ThreadState`, reusing cached finished turns. */
+function buildThreadState(fold: FoldState, options: ThreadReduceOptions = {}): ThreadState {
+  const lastIndex = fold.turns.length - 1
+  const askSnapshots = new Map<ThreadAsk, ThreadAsk>()
   return {
     // A completed v2 assistant item lands before the v1 turn-end handler can
     // parse the marker and emit ask.requested. Hide that provisional transport
     // block only on the live latest turn. Once the run leaves `running`, a
     // hard-invalid marker returns as readable fallback (#671).
-    turns: fold.turns.map((draft, index) => finishTurn(draft, options.activeTurn === true && index === lastIndex)),
+    turns: fold.turns.map((draft, index) => finalizeDraftTurn(draft, options.activeTurn === true && index === lastIndex, askSnapshots)),
     ...(fold.sessionEnded !== undefined ? { sessionEnded: fold.sessionEnded } : {}),
   }
+}
+
+export function reduceThread(events: RunEvent[], options: ThreadReduceOptions = {}): ThreadState {
+  if (options.fold) return buildThreadState(options.fold, options)
+  const fold = createFoldState()
+  for (const event of events) applyThreadEvent(fold, event)
+  return buildThreadState(fold, options)
 }
