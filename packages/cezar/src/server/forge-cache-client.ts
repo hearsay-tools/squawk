@@ -87,6 +87,7 @@ interface CachedReadSpec<T> {
   readonly isPersistable: (value: T) => boolean;
   readonly isSingleItemMissing?: ((value: T) => boolean) | undefined;
   readonly unavailableReason?: ((value: T) => string | undefined) | undefined;
+  readonly beforePersist?: ((contextKey: string, value: T) => void) | undefined;
   readonly onPayloadObserved?: ((contextKey: string, value: T) => void) | undefined;
 }
 
@@ -228,22 +229,48 @@ export class CachedForgeClient implements ForgeProjectClient {
     };
 
     if (raw.list) {
-      target.list = (opts) =>
-        this.readCached({
+      target.list = async (opts) => {
+        const forceRefresh = opts?.refresh === true;
+        const isFirstPage = !opts?.issuesCursor && !opts?.prsCursor && !opts?.issuesDone && !opts?.prsDone;
+        const argsKey = listArgsKey(opts);
+        const forgeId = this.projectForge.forge.id;
+        const startCtx = resolveForgeCacheContext(this.projectForge, this.repoRoot);
+        if (forceRefresh && isFirstPage) {
+          this.coordinator.cancelOtherFlights(startCtx.key, forgeId, 'list', argsKey);
+        }
+        let invalidatedOnPersist = false;
+        const result = await this.readCached({
           method: 'list',
-          argsKey: listArgsKey(opts),
+          argsKey,
           scope: 'repo',
-          forceRefresh: opts?.refresh === true,
+          forceRefresh,
           freshTtlMs: DEFAULT_FRESH_TTL_MS,
           fetchLive: () => raw.list!({ ...opts, refresh: true }),
           isPersistable: (value) => value.available === true,
           unavailableReason: (value) => (value.available ? undefined : value.reason),
+          beforePersist: forceRefresh && isFirstPage
+            ? (ctxKey) => {
+                invalidatedOnPersist = true;
+                this.coordinator.invalidateExplicitListRefresh(ctxKey, forgeId, argsKey, 'before-persist');
+              }
+            : undefined,
           onPayloadObserved: (ctxKey, value) => {
             if (value.available && value.viewerLogin) {
               this.coordinator.recordViewerLogin(ctxKey, value.viewerLogin);
             }
           },
         });
+        if (
+          forceRefresh
+          && isFirstPage
+          && result.available
+          && !invalidatedOnPersist
+          && sameCacheContext(resolveForgeCacheContext(this.projectForge, this.repoRoot), startCtx)
+        ) {
+          this.coordinator.invalidateExplicitListRefresh(startCtx.key, forgeId, argsKey, 'after-join');
+        }
+        return result;
+      };
     }
 
     if (raw.item) {
@@ -454,6 +481,7 @@ export class CachedForgeClient implements ForgeProjectClient {
     key: ForgeCacheKey,
     access: { persistOnDisk: boolean },
   ): { entry: ForgeCacheEntry; payload: T } | undefined {
+    if (this.coordinator.isClosed()) return undefined;
     const entry = this.coordinator.store.get(key, access);
     if (!entry) return undefined;
     try {
@@ -532,7 +560,9 @@ export class CachedForgeClient implements ForgeProjectClient {
     const paused = this.pausedUntil?.();
     if (paused !== undefined && paused > now) {
       const error = `GitHub rate limit; next request after ${isoTime(paused)}.`;
-      this.coordinator.store.recordError(key, { lastError: error, retryAfter: paused }, access);
+      if (!this.coordinator.isClosed()) {
+        this.coordinator.store.recordError(key, { lastError: error, retryAfter: paused }, access);
+      }
       this.emitForegroundSync({ status: 'rate-limited', syncedAt, error, retryAfter: isoTime(paused) });
       return stored.payload;
     }
@@ -576,13 +606,14 @@ export class CachedForgeClient implements ForgeProjectClient {
     spec: CachedReadSpec<T>,
     value: T,
   ): void {
-    if (flight.cancelled || !sameCacheContext(resolveForgeCacheContext(this.projectForge, this.repoRoot), ctx)) return;
+    if (this.coordinator.isClosed() || flight.cancelled || !sameCacheContext(resolveForgeCacheContext(this.projectForge, this.repoRoot), ctx)) return;
     const now = this.now();
     if (spec.isSingleItemMissing?.(value)) {
       this.coordinator.deleteKey(key, access);
       return;
     }
     if (spec.isPersistable(value)) {
+      spec.beforePersist?.(ctx.key, value);
       this.coordinator.store.set(key, { payloadJson: JSON.stringify(value), syncedAt: now }, access);
       this.coordinator.clearFailure(key, ctx.persistOnDisk);
       this.coordinator.markContextActive(ctx.key);
@@ -601,7 +632,7 @@ export class CachedForgeClient implements ForgeProjectClient {
     spec: CachedReadSpec<T>,
     err: unknown,
   ): void {
-    if (flight.cancelled || !sameCacheContext(resolveForgeCacheContext(this.projectForge, this.repoRoot), ctx)) return;
+    if (this.coordinator.isClosed() || flight.cancelled || !sameCacheContext(resolveForgeCacheContext(this.projectForge, this.repoRoot), ctx)) return;
     const now = this.now();
     if (err instanceof ForgePrNotFoundError) {
       this.coordinator.deleteKey(key, access);
@@ -624,6 +655,7 @@ export class CachedForgeClient implements ForgeProjectClient {
     errorClass: ForgeErrorClass,
     now: number,
   ): void {
+    if (this.coordinator.isClosed()) return;
     if (errorClass === 'evict-context') {
       this.coordinator.evictContext(ctx.key);
     } else if (errorClass === 'evict-item') {

@@ -23,6 +23,14 @@ export const REF_STATUS_CLOSED_TTL_MS = 10 * 60_000;
 export const REF_STATUS_MERGED_TTL_MS = 24 * 60 * 60_000;
 export const DEFAULT_RATE_LIMIT_RETRY_MS = 60_000;
 
+export const EXPLICIT_REFRESH_DEPENDENT_METHODS = [
+  'searchItems',
+  'checks',
+  'commentCounts',
+  'pullRequestComments',
+  'issueComments',
+] as const;
+
 export const FORGE_SYNC_HEADER = 'X-Squawk-Forge-Sync';
 export const FORGE_SYNCED_AT_HEADER = 'X-Squawk-Forge-Synced-At';
 export const FORGE_POLL_AFTER_HEADER = 'X-Squawk-Forge-Poll-After-Ms';
@@ -254,6 +262,8 @@ export class ForgeCacheCoordinator {
   private readonly failedAt = new Map<string, number>();
   private readonly viewerLogins = new Map<string, string>();
   private readonly evictedContexts = new Set<string>();
+  private evictionOverflow = false;
+  private readonly activeAfterOverflow = new Set<string>();
   private readonly backgroundPromises = new Set<Promise<void>>();
 
   constructor(storeOrFactory: ForgeCacheStore | (() => ForgeCacheStore)) {
@@ -271,6 +281,10 @@ export class ForgeCacheCoordinator {
 
   hasOpenedStore(): boolean {
     return typeof this.storeSource !== 'function' || this.ownedStore !== undefined;
+  }
+
+  isClosed(): boolean {
+    return this.closed;
   }
 
   recordViewerLogin(contextKey: string, login: string | undefined): void {
@@ -414,11 +428,59 @@ export class ForgeCacheCoordinator {
   }
 
   markContextActive(contextKey: string): void {
+    if (this.evictionOverflow) {
+      this.activeAfterOverflow.delete(contextKey);
+      this.activeAfterOverflow.add(contextKey);
+      while (this.activeAfterOverflow.size > MAX_VIEWER_LOGINS) {
+        this.activeAfterOverflow.delete(this.activeAfterOverflow.values().next().value!);
+      }
+      return;
+    }
     this.evictedContexts.delete(contextKey);
   }
 
   isContextEvicted(contextKey: string): boolean {
+    if (this.evictionOverflow) return !this.activeAfterOverflow.has(contextKey);
     return this.evictedContexts.has(contextKey);
+  }
+
+  cancelOtherFlights(contextKey: string, forgeId: string, method: string, keepArgsKey: string): void {
+    this.cancelFlights((flight) =>
+      flight.contextKey === contextKey
+      && flight.forgeId === forgeId
+      && flight.method === method
+      && flight.argsKey !== keepArgsKey,
+    );
+  }
+
+  invalidateExplicitListRefresh(
+    contextKey: string,
+    forgeId: string,
+    keepArgsKey: string,
+    mode: 'before-persist' | 'after-join',
+  ): void {
+    this.cancelOtherFlights(contextKey, forgeId, 'list', keepArgsKey);
+    const keepDisk = flightMapKey({ contextKey, forgeId, method: 'list', argsKey: keepArgsKey }, true);
+    const keepMem = flightMapKey({ contextKey, forgeId, method: 'list', argsKey: keepArgsKey }, false);
+    const prefixDisk = JSON.stringify([1, contextKey, forgeId, 'list']).slice(0, -1);
+    const prefixMem = JSON.stringify([0, contextKey, forgeId, 'list']).slice(0, -1);
+    this.clearFailuresWhere((k) =>
+      (k.startsWith(prefixDisk) || k.startsWith(prefixMem)) && k !== keepDisk && k !== keepMem,
+    );
+    if (!this.closed) {
+      if (mode === 'before-persist') {
+        this.store.evictPrefix(contextKey, forgeId, 'list');
+      } else {
+        for (const persistOnDisk of [true, false]) {
+          for (const entry of this.store.listEntries(contextKey, forgeId, 'list', { persistOnDisk })) {
+            if (entry.argsKey !== keepArgsKey) this.store.delete(entry, { persistOnDisk });
+          }
+        }
+      }
+    }
+    for (const method of EXPLICIT_REFRESH_DEPENDENT_METHODS) {
+      this.evictPrefix(contextKey, forgeId, method);
+    }
   }
 
   evictContext(contextKey: string): number {
@@ -426,12 +488,17 @@ export class ForgeCacheCoordinator {
     this.clearRefSeqWhere((k) => k.includes(JSON.stringify(contextKey)));
     this.clearFailuresWhere((k) => k.includes(JSON.stringify(contextKey)));
     this.viewerLogins.delete(contextKey);
-    this.evictedContexts.delete(contextKey);
-    this.evictedContexts.add(contextKey);
-    while (this.evictedContexts.size > MAX_VIEWER_LOGINS) {
-      this.evictedContexts.delete(this.evictedContexts.values().next().value!);
+    if (this.evictionOverflow) {
+      this.activeAfterOverflow.delete(contextKey);
+    } else {
+      this.evictedContexts.add(contextKey);
+      if (this.evictedContexts.size > MAX_VIEWER_LOGINS) {
+        this.evictionOverflow = true;
+        this.evictedContexts.clear();
+        this.activeAfterOverflow.clear();
+      }
     }
-    if (!this.hasOpenedStore()) return 0;
+    if (this.closed) return 0;
     return this.store.evictContext(contextKey);
   }
 
@@ -449,7 +516,7 @@ export class ForgeCacheCoordinator {
       this.clearRefSeqWhere((k) => k.startsWith(refDisk) || k.startsWith(refMem));
     }
     this.clearFailuresWhere((k) => k.startsWith(prefixWithDisk) || k.startsWith(prefixNoDisk));
-    if (!this.hasOpenedStore()) return 0;
+    if (this.closed) return 0;
     return this.store.evictPrefix(contextKey, forgeId, method);
   }
 
@@ -475,7 +542,7 @@ export class ForgeCacheCoordinator {
       this.failedAt.delete(flightMapKey(key, true));
       this.failedAt.delete(flightMapKey(key, false));
     }
-    if (!this.hasOpenedStore()) return false;
+    if (this.closed) return false;
     return this.store.delete(key, options);
   }
 
@@ -487,6 +554,8 @@ export class ForgeCacheCoordinator {
     this.failedAt.clear();
     this.viewerLogins.clear();
     this.evictedContexts.clear();
+    this.evictionOverflow = false;
+    this.activeAfterOverflow.clear();
     this.ownedStore?.close();
     this.ownedStore = undefined;
   }
@@ -523,6 +592,7 @@ export function persistRefStatusData(
   syncedAt: number,
   ownerSeq?: number,
 ): void {
+  if (coordinator.isClosed()) return;
   const access = { persistOnDisk: ctx.persistOnDisk };
   const conflictSet = new Set(data.conflicts ?? []);
   const seen = new Set<number>();
@@ -568,6 +638,7 @@ export function writeThroughForgeObservation(
   now: () => number = Date.now,
   capturedContext?: ForgeCacheContextKey,
 ): void {
+  if (coordinator.isClosed()) return;
   const currentCtx = resolveForgeCacheContext(projectForge, repoRoot);
   if (capturedContext && !sameCacheContext(currentCtx, capturedContext)) {
     return;
@@ -656,6 +727,7 @@ export function recordRefBatchError(
   now: number,
   ownerSeq?: number,
 ): void {
+  if (coordinator.isClosed()) return;
   const access = { persistOnDisk: ctx.persistOnDisk };
   for (const n of numbers) {
     if (ownerSeq !== undefined && !coordinator.isRefNumberOwned(ctx.key, forgeId, n, ctx.persistOnDisk, ownerSeq)) {

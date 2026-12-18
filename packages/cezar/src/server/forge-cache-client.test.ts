@@ -323,7 +323,7 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       runStore.updateRun(run.id, { pullRequestUrl: 'https://git.example.com/o/r/pulls/42', issueNumber: 7 });
       await registerProject(repoRoot, undefined, home);
 
-      const forgeDef = fakeForge({ client: { list, refStatus, prMergeState } });
+      const forgeDef = fakeForge({ client: { cacheContextKey: () => ({ key: 'acct-boot', persistOnDisk: true }), list, refStatus, prMergeState } });
       const store1 = trackStore(new ForgeCacheStore({ home, now: clock.now }));
       const coord1 = new ForgeCacheCoordinator(store1);
       const app1 = createApp({
@@ -409,7 +409,7 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       const store2 = trackStore(new ForgeCacheStore({ home, now: clock.now }));
       const app2 = createApp({
         home, repoRoot, store: runStore, manager, version: '0.0.0-test',
-        projectForge: projectForgeOf(fakeForge({ client: { refStatus: coldRefSpy } }), FAKE_FORGE_REMOTE),
+        projectForge: projectForgeOf(fakeForge({ client: { cacheContextKey: () => ({ key: 'acct-boot', persistOnDisk: true }), refStatus: coldRefSpy } }), FAKE_FORGE_REMOTE),
         forgeCacheStore: store2, forgeCacheNow: clock.now,
       });
       const indexRes = await apiRequest(app2, '/api/v1/workspace/runs-index');
@@ -423,7 +423,7 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       const unauthApp = createApp({
         home, repoRoot, store: runStore, manager, version: '0.0.0-test',
         projectForge: projectForgeOf(
-          fakeForge({ client: { cacheContextKey: () => ({ key: resolveForgeCacheContext(openedForge(forgeDef, repoRoot, FAKE_FORGE_REMOTE), repoRoot).key, persistOnDisk: false }), refStatus: coldRefSpy } }),
+          fakeForge({ client: { cacheContextKey: () => ({ key: 'acct-boot', persistOnDisk: false }), refStatus: coldRefSpy } }),
           FAKE_FORGE_REMOTE,
         ),
         forgeCacheStore: store2, forgeCacheNow: clock.now,
@@ -546,6 +546,81 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       evictedFetch.resolve(undefined);
       expect((await evictedRefresh).available).toBe(false);
       expect(syncCached.cachedRefStatuses!([42])).toEqual({ prs: {}, issues: {} });
+    });
+
+    it('invalidates pre-restart disk rows via lazy store, page-1 refresh dependents, and fail-closed eviction overflow', async () => {
+      const clock = makeClock();
+      const store1 = trackStore(new ForgeCacheStore({ home, now: clock.now }));
+      const coord1 = new ForgeCacheCoordinator(store1);
+      const pf1 = openedForge(fakeForge({
+        client: {
+          list: vi.fn(async () => makeListData('Before Restart')),
+          refStatus: vi.fn(async () => ({ available: true as const, prs: { 42: 'ready' as const }, issues: {}, conflicts: [], recheckAfterMs: 60_000 })),
+        },
+      }), repoRoot, FAKE_FORGE_REMOTE);
+      const cached1 = new CachedForgeClient({ projectForge: pf1, repoRoot, coordinator: coord1, swr: false, now: clock.now });
+      await cached1.list!();
+      await cached1.refStatus!({ prs: [42] });
+      store1.close();
+
+      // Restart with an UNOPENED lazy coordinator: live mutation before first read must open & evict disk rows.
+      const lazyCoord = new ForgeCacheCoordinator(() => trackStore(new ForgeCacheStore({ home, now: clock.now })));
+      const listAfter = vi.fn(async () => makeListData('After Push'));
+      const pf2 = openedForge(fakeForge({ client: { list: listAfter, refStatus: vi.fn() } }), repoRoot, FAKE_FORGE_REMOTE);
+      const live2 = wrapWriteThroughLiveProjectForge(pf2, repoRoot, lazyCoord, clock.now);
+      expect(lazyCoord.hasOpenedStore()).toBe(false);
+      live2.client.branchPushed!([42]);
+      expect(lazyCoord.hasOpenedStore()).toBe(true);
+      const cached2 = new CachedForgeClient({ projectForge: pf2, repoRoot, coordinator: lazyCoord, swr: false, now: clock.now });
+      expect(cached2.cachedRefStatuses!([42])).toEqual({ prs: {}, issues: {} });
+      expect((await cached2.list!()).issues[0]?.title).toBe('After Push');
+      expect(listAfter).toHaveBeenCalledTimes(1);
+
+      // Explicit page-1 refresh invalidates cached later pages, cancels older in-flight page-2 writes, and evicts searchItems/checks.
+      const inflightPage2 = deferred<GithubData>();
+      const pagedList = vi.fn<NonNullable<ForgeProjectClient['list']>>()
+        .mockResolvedValueOnce(makeListData('Page 1 v1'))
+        .mockResolvedValueOnce(makeListData('Page 2 v1'))
+        .mockImplementationOnce(() => inflightPage2.promise)
+        .mockResolvedValueOnce(makeListData('Page 1 v2'))
+        .mockResolvedValueOnce(makeListData('Page 2 v2'));
+      const searchItems = vi.fn<NonNullable<ForgeProjectClient['searchItems']>>()
+        .mockResolvedValueOnce({ available: true, items: makeListData('Search v1').issues })
+        .mockResolvedValueOnce({ available: true, items: makeListData('Search v2').issues });
+      const checks = vi.fn<NonNullable<ForgeProjectClient['checks']>>()
+        .mockResolvedValueOnce({ available: true, checks: { 42: 'pending' } })
+        .mockResolvedValueOnce({ available: true, checks: { 42: 'passing' } });
+      const pf3 = openedForge(fakeForge({
+        client: {
+          cacheContextKey: () => ({ key: 'acct-refresh', persistOnDisk: true }),
+          list: pagedList,
+          searchItems,
+          checks,
+          cachedRefStatuses: () => ({ prs: { 42: 'ready' }, issues: {} }),
+        },
+      }), repoRoot, FAKE_FORGE_REMOTE);
+      const cached3 = new CachedForgeClient({ projectForge: pf3, repoRoot, coordinator: lazyCoord, swr: false, now: clock.now });
+      await cached3.list!({ limit: 30 });
+      await cached3.list!({ limit: 30, issuesCursor: 'c1' });
+      await cached3.searchItems!('pr', 'review-requested:@me');
+      await cached3.checks!([42]);
+      const stalePage2Flight = cached3.list!({ limit: 30, issuesCursor: 'c2' });
+      expect((await cached3.list!({ limit: 30, refresh: true })).issues[0]?.title).toBe('Page 1 v2');
+      inflightPage2.resolve(makeListData('Stale Page 2'));
+      await stalePage2Flight;
+      const firstCtx = resolveForgeCacheContext(pf3, repoRoot).key;
+      expect(lazyCoord.store.get({ contextKey: firstCtx, forgeId: 'fake', method: 'list', argsKey: JSON.stringify({ limit: 30, issuesCursor: 'c2', prsCursor: null, issuesDone: false, prsDone: false }) })).toBeUndefined();
+      expect((await cached3.list!({ limit: 30, issuesCursor: 'c1' })).issues[0]?.title).toBe('Page 2 v2');
+      expect((await cached3.searchItems!('pr', 'review-requested:@me')).items[0]?.title).toBe('Search v2');
+      expect(await cached3.checks!([42])).toEqual({ available: true, checks: { 42: 'passing' } });
+
+      // Eviction overflow (>256 evicted contexts) fails closed until a live observation reactivates the context.
+      lazyCoord.evictContext(firstCtx);
+      for (let i = 0; i < 270; i++) lazyCoord.evictContext(`other-evicted-${i}`);
+      expect(cached3.cachedRefStatuses!([42])).toEqual({ prs: {}, issues: {} });
+      lazyCoord.markContextActive(firstCtx);
+      expect(cached3.cachedRefStatuses!([42])).toEqual({ prs: { 42: 'ready' }, issues: {} });
+      lazyCoord.close();
     });
   });
 });

@@ -64,12 +64,14 @@ export function readCachedRefStatusesFromStore(
   if (unique.size === 0) return { prs, issues };
 
   const ctx = resolveForgeCacheContext(env.projectForge, env.repoRoot);
-  const persisted = env.coordinator.store.listEntries(
-    ctx.key,
-    env.projectForge.forge.id,
-    'refStatus',
-    { persistOnDisk: ctx.persistOnDisk },
-  );
+  const persisted = env.coordinator.isClosed()
+    ? []
+    : env.coordinator.store.listEntries(
+        ctx.key,
+        env.projectForge.forge.id,
+        'refStatus',
+        { persistOnDisk: ctx.persistOnDisk },
+      );
   for (const entry of persisted) {
     const parsed = parseStoredRefEntry(entry.payloadJson);
     if (!parsed || !unique.has(parsed.number)) continue;
@@ -109,13 +111,15 @@ export async function readRefStatusThroughCache(
   const now = env.now();
 
   const hits: RefHitMap = new Map();
-  for (const n of allWanted) {
-    const key: ForgeCacheKey = { contextKey: ctx.key, forgeId, method: 'refStatus', argsKey: String(n) };
-    const row = env.coordinator.store.get(key, access);
-    if (!row) continue;
-    const parsed = parseStoredRefEntry(row.payloadJson);
-    if (parsed) hits.set(n, { entry: row, parsed });
-    else env.coordinator.deleteKey(key, access);
+  if (!env.coordinator.isClosed()) {
+    for (const n of allWanted) {
+      const key: ForgeCacheKey = { contextKey: ctx.key, forgeId, method: 'refStatus', argsKey: String(n) };
+      const row = env.coordinator.store.get(key, access);
+      if (!row) continue;
+      const parsed = parseStoredRefEntry(row.payloadJson);
+      if (parsed) hits.set(n, { entry: row, parsed });
+      else env.coordinator.deleteKey(key, access);
+    }
   }
 
   const ctxState: RefBatchQuery = { env, raw, ctx, forgeId, prsWanted, issuesWanted, allWanted, hits, now };
@@ -252,7 +256,7 @@ function startRefBatchFlight(
     try {
       const result = await raw.refStatus!({ prs, issues }, { refresh: true });
       const stillSameCtx = sameCacheContext(resolveForgeCacheContext(env.projectForge, env.repoRoot), ctx);
-      if (!flight.cancelled && stillSameCtx) {
+      if (!env.coordinator.isClosed() && !flight.cancelled && stillSameCtx) {
         const now = env.now();
         if (result.available) {
           persistRefStatusData(env.coordinator, ctx, forgeId, result, allNumbers, now, flight.refSeq);
@@ -263,7 +267,7 @@ function startRefBatchFlight(
       return result;
     } catch (err) {
       const stillSameCtx = sameCacheContext(resolveForgeCacheContext(env.projectForge, env.repoRoot), ctx);
-      if (!flight.cancelled && stillSameCtx) {
+      if (!env.coordinator.isClosed() && !flight.cancelled && stillSameCtx) {
         handleRefBatchThrow(env, ctx, forgeId, allNumbers, err, env.now(), flight.refSeq);
       }
       throw err;
