@@ -226,16 +226,11 @@ describe('GitHub cache context keying and local authFingerprint (hearsay-tools/s
     vi.stubEnv('GITHUB_ENTERPRISE_TOKEN', '');
     vi.stubEnv('GH_CONFIG_DIR', '');
     tempDir = mkdtempSync(join(tmpdir(), 'hsq-gh-context-'));
-    __clearRepoHandleCacheForTests();
-    __clearGithubListCacheForTests();
-    __clearGithubItemCacheForTests();
-    __clearCommentsCacheForTests();
-    __clearChecksCacheForTests();
-    __clearRefStatusCacheForTests();
-    __clearPrDiffCacheForTests();
-    __clearMergeStateCacheForTests();
-    execFileMock.mockReset();
-    readFileSyncSpy.mockClear();
+    __clearRepoHandleCacheForTests(); __clearGithubListCacheForTests();
+    __clearGithubItemCacheForTests(); __clearCommentsCacheForTests();
+    __clearChecksCacheForTests(); __clearRefStatusCacheForTests();
+    __clearPrDiffCacheForTests(); __clearMergeStateCacheForTests();
+    execFileMock.mockReset(); readFileSyncSpy.mockClear();
   });
 
   afterEach(() => {
@@ -307,10 +302,7 @@ describe('GitHub cache context keying and local authFingerprint (hearsay-tools/s
     const after = githubCacheContextKey(repoDir, undefined, { GH_TOKEN: 'tok-1' });
     expect(after.key).not.toBe(before.key);
 
-    const synthetic = githubCacheContext('/nonexistent/repo', {
-      remote: { host: 'github.com', owner: 'fallback', repo: 'demo' },
-      env: { GH_TOKEN: 'tok-1' },
-    });
+    const synthetic = githubCacheContext('/nonexistent/repo', { remote: { host: 'github.com', owner: 'fallback', repo: 'demo' }, env: { GH_TOKEN: 'tok-1' } });
     expect(synthetic.remote).toEqual({ host: 'github.com', owner: 'fallback', repo: 'demo' });
     expect(synthetic.persistOnDisk).toBe(true);
   });
@@ -366,24 +358,35 @@ describe('GitHub cache context keying and local authFingerprint (hearsay-tools/s
     expectSurfacesMatch(await readAllSurfaces(repoDir, { owner: 'acme', repo: 'beta' }), VARIANT_B);
   });
 
-  it('fingerprints effective github.com credentials even when enterprise GH_HOST and GH_ENTERPRISE_TOKEN are set', () => {
+  it('aligns gh api host and credential fingerprinting to the effective repo host when enterprise GH_HOST conflicts', async () => {
     const repoDir = join(tempDir, 'ghe-override');
     const configDir = join(tempDir, 'ghe-config');
     mkdirSync(repoDir, { recursive: true });
     mkdirSync(configDir, { recursive: true });
     initRepo(repoDir, 'https://github.com/acme/alpha.git');
-    const baseEnv = { GH_HOST: 'ghe.corp.test', GH_ENTERPRISE_TOKEN: 'ghe_ent_secret', GH_CONFIG_DIR: configDir };
+    const baseEnv = { GH_HOST: 'ghe.corp.test', GH_ENTERPRISE_TOKEN: 'ghe_ent_a', GH_CONFIG_DIR: configDir };
 
-    const tokA = githubCacheContextKey(repoDir, undefined, { ...baseEnv, GH_TOKEN: 'ghp_one' });
-    const tokB = githubCacheContextKey(repoDir, undefined, { ...baseEnv, GH_TOKEN: 'ghp_two' });
+    const tokA = githubCacheContext(repoDir, { env: { ...baseEnv, GH_TOKEN: 'ghp_one' } });
+    const tokB = githubCacheContext(repoDir, { env: { ...baseEnv, GH_TOKEN: 'ghp_two' } });
+    const entRotated = githubCacheContext(repoDir, { env: { ...baseEnv, GH_ENTERPRISE_TOKEN: 'ghe_ent_b', GH_TOKEN: 'ghp_one' } });
+    expect(tokA.env.GH_HOST).toBe('github.com');
+    expect(tokA.key).toBe(entRotated.key);
     expect(tokA.key).not.toBe(tokB.key);
 
     writeFileSync(join(configDir, 'hosts.yml'), 'github.com:\n    user: alice\n    oauth_token: gho_a\n');
     const userA = githubCacheContextKey(repoDir, undefined, baseEnv);
     writeFileSync(join(configDir, 'hosts.yml'), 'github.com:\n    user: bob\n    oauth_token: gho_b\n');
-    const userB = githubCacheContextKey(repoDir, undefined, baseEnv);
-    expect(userA.key).not.toBe(userB.key);
+    expect(githubCacheContextKey(repoDir, undefined, baseEnv).key).not.toBe(userA.key);
     expect(resolveGithubAuthFingerprint(baseEnv, 'ghe.corp.test').fingerprint).toMatch(/^env:[0-9a-f]{16}$/);
+
+    vi.stubEnv('GH_HOST', 'ghe.corp.test');
+    vi.stubEnv('GH_ENTERPRISE_TOKEN', 'ghe_ent_a');
+    vi.stubEnv('GH_TOKEN', 'ghp_one');
+    installVariantResponder(() => VARIANT_A);
+    await fetchGithub(repoDir);
+    const apiOpts = execFileMock.mock.calls.filter((c) => c[1][0] === 'api').map((c) => (c[2] as { env?: NodeJS.ProcessEnv }).env?.GH_HOST);
+    expect(apiOpts.length).toBeGreaterThan(0);
+    expect(apiOpts.every((h) => h === 'github.com')).toBe(true);
   });
 
   it('resolves git config and hosts.yml once per readCachedRefStatuses batch', () => {
