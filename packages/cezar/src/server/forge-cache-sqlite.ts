@@ -4,8 +4,10 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
+  accessSync,
   chmodSync,
   closeSync,
+  constants,
   fstatSync,
   fsyncSync,
   openSync,
@@ -19,6 +21,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
+import { privateDirectory } from '../home/private-files.ts';
 import type { ForgeCacheEntry, ForgeCacheKey } from './forge-cache-store.ts';
 
 export const FORGE_CACHE_SCHEMA_VERSION = 1;
@@ -76,6 +79,11 @@ CREATE INDEX IF NOT EXISTS idx_forge_cache_accessed_at
 
 CREATE INDEX IF NOT EXISTS idx_forge_cache_prefix
   ON forge_cache_entries (context_key, forge_id, method);
+
+CREATE TABLE IF NOT EXISTS forge_cache_applied_drains (
+  drain_name TEXT PRIMARY KEY,
+  applied_at INTEGER NOT NULL
+) STRICT;
 `;
 
 const SELECT_COLUMNS = `
@@ -126,6 +134,15 @@ const STATEMENTS_SQL = {
       SELECT rowid FROM forge_cache_entries
       ORDER BY accessed_at ASC, rowid ASC
       LIMIT ?
+    )
+  `,
+  markDrainApplied: 'INSERT OR IGNORE INTO forge_cache_applied_drains (drain_name, applied_at) VALUES (?, ?)',
+  pruneAppliedDrains: `
+    DELETE FROM forge_cache_applied_drains
+    WHERE drain_name NOT IN (
+      SELECT drain_name FROM forge_cache_applied_drains
+      ORDER BY applied_at DESC, rowid DESC
+      LIMIT 200
     )
   `,
 } as const;
@@ -258,31 +275,88 @@ export function applyDiskInvalidation(stmts: StoreStatements, inv: PendingDiskIn
   return Number(stmts.deleteOne.run(key.contextKey, key.forgeId, key.method, key.argsKey).changes);
 }
 
-export function hasValidSqliteHeader(path: string): boolean {
+export type HeaderInspectResult =
+  | { readonly kind: 'empty' }
+  | { readonly kind: 'corrupt' }
+  | { readonly kind: 'sqlite'; readonly applicationId: number };
+
+const SQLITE_HEADER_MIN_APP_ID_BYTES = 72;
+
+export function inspectSqliteHeader(path: string): HeaderInspectResult {
   try {
     const fd = openSync(path, 'r');
     try {
-      const header = Buffer.alloc(SQLITE_HEADER.length);
-      const read = readSync(fd, header, 0, header.length, 0);
-      return read === 0 || (read === SQLITE_HEADER.length && header.equals(SQLITE_HEADER));
+      const buf = Buffer.alloc(SQLITE_HEADER_MIN_APP_ID_BYTES);
+      const read = readSync(fd, buf, 0, buf.length, 0);
+      if (read === 0) return { kind: 'empty' };
+      if (read < SQLITE_HEADER.length || !buf.subarray(0, SQLITE_HEADER.length).equals(SQLITE_HEADER)) {
+        return { kind: 'corrupt' };
+      }
+      const applicationId = read >= SQLITE_HEADER_MIN_APP_ID_BYTES ? buf.readUInt32BE(68) : 0;
+      return { kind: 'sqlite', applicationId };
     } finally {
       closeSync(fd);
     }
   } catch {
-    return false;
+    return { kind: 'corrupt' };
   }
 }
 
-export function ensurePrivateFile(path: string): void {
+export function hasValidSqliteHeader(path: string): boolean {
+  const result = inspectSqliteHeader(path);
+  return result.kind !== 'corrupt';
+}
+
+export function createPrivateFileIfMissing(path: string): boolean {
   try {
     const fd = openSync(path, 'wx', 0o600);
     closeSync(fd);
+    if (process.platform !== 'win32') {
+      chmodSync(path, 0o600);
+    }
+    return true;
   } catch (error) {
-    if (nodeFsCode(error) !== 'EEXIST') throw error;
+    if (nodeFsCode(error) === 'EEXIST') return false;
+    throw error;
   }
+}
+
+export function tightenDatabasePermissions(path: string): void {
   if (process.platform !== 'win32') {
     chmodSync(path, 0o600);
   }
+}
+
+/**
+ * Prepare parent directory and inspect an existing file before opening SQLite.
+ * Returns whether ownership/corruption permits destructive rebuild if SQLite open fails.
+ */
+export function prepareDatabaseTarget(dbPath: string): { readonly rebuildPermitted: boolean } {
+  const parent = dirname(dbPath);
+  privateDirectory(parent);
+  if (process.platform !== 'win32') {
+    accessSync(parent, constants.R_OK | constants.W_OK);
+  }
+
+  const existing = statSync(dbPath, { throwIfNoEntry: false });
+  if (!existing) {
+    createPrivateFileIfMissing(dbPath);
+    return { rebuildPermitted: true };
+  }
+  if (!existing.isFile()) {
+    throw Object.assign(new Error(`${dbPath} is not a regular file`), { code: 'EISDIR' });
+  }
+  if (process.platform !== 'win32') {
+    accessSync(dbPath, constants.R_OK | constants.W_OK);
+  }
+  const header = inspectSqliteHeader(dbPath);
+  if (header.kind === 'corrupt') {
+    throw new ForgeCacheSchemaError('invalid SQLite header');
+  }
+  if (header.kind === 'sqlite' && header.applicationId !== 0 && header.applicationId !== FORGE_CACHE_APPLICATION_ID) {
+    throw new ForgeCacheForeignDatabaseError(`${dbPath} has foreign SQLite application_id ${header.applicationId}`);
+  }
+  return { rebuildPermitted: header.kind === 'sqlite' && header.applicationId === FORGE_CACHE_APPLICATION_ID };
 }
 
 export function tightenWalPermissions(dbPath: string): void {
@@ -402,13 +476,20 @@ export function appendEvictionSidecar(dbPath: string, inv: PendingDiskInvalidati
   throw new Error(`could not confirm durable eviction sidecar write for ${sidecar}`);
 }
 
+export interface ClaimedDrainBatch {
+  readonly file: string;
+  readonly name: string;
+  readonly invalidations: PendingDiskInvalidation[];
+}
+
 /**
- * Atomically claim `<dbPath>.evictions` into a `.drain.<pid>.<seq>` file (if present)
+ * Atomically claim `<dbPath>.evictions` into a `.drain.<pid>.<uuid>` file (if present)
  * and read all existing drain files. Throws `ForgeCacheSchemaError` on corrupt content
  * so the caller fails closed by rebuilding the database.
  */
 export function claimEvictionDrainFiles(dbPath: string): {
   readonly files: string[];
+  readonly batches: ClaimedDrainBatch[];
   readonly invalidations: PendingDiskInvalidation[];
 } {
   const sidecar = evictionsSidecarPath(dbPath);
@@ -422,6 +503,7 @@ export function claimEvictionDrainFiles(dbPath: string): {
   }
 
   const files = listEvictionDrainFiles(dbPath);
+  const batches: ClaimedDrainBatch[] = [];
   let invalidations: PendingDiskInvalidation[] = [];
   for (const file of files) {
     let raw: string;
@@ -431,20 +513,24 @@ export function claimEvictionDrainFiles(dbPath: string): {
       if (nodeFsCode(error) === 'ENOENT') continue;
       throw error;
     }
+    let batchItems: PendingDiskInvalidation[] = [];
     for (const line of raw.split('\n')) {
       const trimmed = line.trim();
       if (!trimmed) continue;
       try {
-        invalidations = mergeDiskInvalidation(invalidations, parseInvalidationLine(trimmed));
+        const parsed = parseInvalidationLine(trimmed);
+        batchItems = mergeDiskInvalidation(batchItems, parsed);
+        invalidations = mergeDiskInvalidation(invalidations, parsed);
       } catch (error) {
         throw error instanceof ForgeCacheSchemaError
           ? error
           : new ForgeCacheSchemaError(`corrupt eviction sidecar ${file}`);
       }
     }
+    batches.push({ file, name: basename(file), invalidations: batchItems });
   }
 
-  return { files, invalidations };
+  return { files, batches, invalidations };
 }
 
 export function removeEvictionDrainFiles(files: readonly string[]): void {
@@ -514,17 +600,14 @@ function readApplicationId(db: DatabaseSync): number {
   return typeof row?.application_id === 'number' ? row.application_id : -1;
 }
 
-function listUserTables(db: DatabaseSync): string[] {
-  const rows = db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
-    .all() as Array<{ name?: unknown }>;
-  return rows.map((row) => String(row.name));
+function hasAnySchemaObject(db: DatabaseSync): boolean {
+  return db.prepare('SELECT 1 FROM sqlite_master LIMIT 1').get() !== undefined;
 }
 
 /**
- * Verify an existing SQLite file is either blank or owned by `ForgeCacheStore` before
- * mutating its journal mode or allowing a rebuild unlink. Foreign databases throw
- * `ForgeCacheForeignDatabaseError` so the store degrades without modifying or deleting them.
+ * Verify an existing SQLite file is either completely blank or positively owned by
+ * `ForgeCacheStore` (`application_id === FORGE_CACHE_APPLICATION_ID`) before mutating
+ * permissions, switching journal mode, or allowing a rebuild unlink.
  */
 export function assertCacheDatabaseOwnership(db: DatabaseSync, dbPath: string): void {
   const appId = readApplicationId(db);
@@ -532,7 +615,7 @@ export function assertCacheDatabaseOwnership(db: DatabaseSync, dbPath: string): 
   if (appId !== 0) {
     throw new ForgeCacheForeignDatabaseError(`${dbPath} has foreign SQLite application_id ${appId}`);
   }
-  if (listUserTables(db).length > 0) {
+  if (readUserVersion(db) !== 0 || hasAnySchemaObject(db)) {
     throw new ForgeCacheForeignDatabaseError(`${dbPath} is an unmarked existing SQLite database`);
   }
 }
@@ -549,8 +632,8 @@ export function initializeOrValidateSchema(db: DatabaseSync): void {
     try {
       const current = readUserVersion(db);
       if (current === 0) {
-        if (listUserTables(db).length > 0) {
-          throw new ForgeCacheSchemaError('unexpected tables at user_version 0');
+        if (hasAnySchemaObject(db)) {
+          throw new ForgeCacheSchemaError('unexpected schema objects at user_version 0');
         }
         db.exec(CREATE_SCHEMA_SQL);
         db.exec(`PRAGMA application_id = ${FORGE_CACHE_APPLICATION_ID}`);
@@ -570,8 +653,9 @@ export function initializeOrValidateSchema(db: DatabaseSync): void {
     throw new ForgeCacheSchemaError(`unexpected user_version ${version}`);
   }
 
-  // Verify required columns and B-tree integrity on an existing database.
+  // Verify required tables/columns and B-tree integrity on an existing database.
   db.prepare(`SELECT ${SELECT_COLUMNS} FROM forge_cache_entries LIMIT 0`).all();
+  db.prepare('SELECT drain_name, applied_at FROM forge_cache_applied_drains LIMIT 0').all();
   const check = db.prepare('PRAGMA quick_check(1)').get() as Record<string, unknown> | undefined;
   const status = check ? Object.values(check)[0] : undefined;
   if (status !== 'ok') {

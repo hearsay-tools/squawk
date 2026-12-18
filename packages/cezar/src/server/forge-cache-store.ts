@@ -6,11 +6,9 @@
  * degradation to bounded in-memory storage when `home.cache` is read-only or unavailable
  * (spec `.ai/specs/2026-12-18-forge-local-cache.md`, ADR 0045, VISION.md Principle 1).
  */
-import { accessSync, constants, statSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Home } from '../home/home.ts';
-import { privateDirectory } from '../home/private-files.ts';
 import {
   BUSY_TIMEOUT_MS,
   FORGE_CACHE_APPLICATION_ID,
@@ -24,21 +22,23 @@ import {
   claimEvictionDrainFiles,
   closeQuietly,
   createStatements,
-  ensurePrivateFile,
   hasValidSqliteHeader,
   initializeOrValidateSchema,
+  inspectSqliteHeader,
   invalidationMatchesKey,
   isPermissionError,
   isRebuildableError,
   isTransientLockError,
   mergeDiskInvalidation,
   parseEntryRow,
+  prepareDatabaseTarget,
   probeDatabaseFile,
   probeEvictionSidecarFiles,
   readMaxAccessedAt,
   removeEvictionDrainFiles,
   rollbackQuietly,
   sqlitePrimaryCode,
+  tightenDatabasePermissions,
   tightenWalPermissions,
   unlinkDatabaseFiles,
   type FileIdentity,
@@ -152,6 +152,7 @@ export class ForgeCacheStore {
   private db: DatabaseSync | null = null;
   private statements: StoreStatements | null = null;
   private fileIdentity: FileIdentity | null = null;
+  private ownershipConfirmed = false;
   private warnedFallback = false;
   private lastAccessTick = 0;
 
@@ -290,11 +291,12 @@ export class ForgeCacheStore {
     const removedPersisted = this.deleteMemory(key, true);
     const removedEphemeral = options?.persistOnDisk === undefined ? this.deleteMemory(key, false) : false;
     const removedMemory = removedPersisted || removedEphemeral;
-    if (this.modeState !== 'sqlite-open') {
-      return removedMemory;
+    if (this.modeState === 'sqlite-open') {
+      const removedDisk = this.deleteSqlite(key);
+      return removedMemory || removedDisk;
     }
-    const removedDisk = this.deleteSqlite(key);
-    return removedMemory || removedDisk;
+    this.tryPersistFallbackInvalidation({ kind: 'key', key });
+    return removedMemory;
   }
 
   evictContext(contextKey: string): number {
@@ -302,6 +304,8 @@ export class ForgeCacheStore {
     let removed = this.evictMemoryWhere((entry) => entry.contextKey === contextKey);
     if (this.modeState === 'sqlite-open') {
       removed += this.runSqliteEvict({ kind: 'context', contextKey });
+    } else {
+      this.tryPersistFallbackInvalidation({ kind: 'context', contextKey });
     }
     return removed;
   }
@@ -315,6 +319,8 @@ export class ForgeCacheStore {
     );
     if (this.modeState === 'sqlite-open') {
       removed += this.runSqliteEvict({ kind: 'prefix', contextKey, forgeId, method });
+    } else {
+      this.tryPersistFallbackInvalidation({ kind: 'prefix', contextKey, forgeId, method });
     }
     return removed;
   }
@@ -452,30 +458,17 @@ export class ForgeCacheStore {
     if (this.dbPath === null) return false;
     const dbPath = this.dbPath;
     let db: DatabaseSync | null = null;
+    let rebuildPermitted = false;
     try {
-      const parent = dirname(dbPath);
-      privateDirectory(parent);
-      if (process.platform !== 'win32') {
-        accessSync(parent, constants.R_OK | constants.W_OK);
-      }
+      const target = prepareDatabaseTarget(dbPath);
+      rebuildPermitted = target.rebuildPermitted;
 
-      const existing = statSync(dbPath, { throwIfNoEntry: false });
-      if (existing) {
-        if (!existing.isFile()) {
-          throw Object.assign(new Error(`${dbPath} is not a regular file`), { code: 'EISDIR' });
-        }
-        if (process.platform !== 'win32') {
-          accessSync(dbPath, constants.R_OK | constants.W_OK);
-        }
-        if (!hasValidSqliteHeader(dbPath)) {
-          throw new ForgeCacheSchemaError('invalid SQLite header');
-        }
-      }
-
-      ensurePrivateFile(dbPath);
       db = new DatabaseSync(dbPath);
       db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
       assertCacheDatabaseOwnership(db, dbPath);
+      rebuildPermitted = true;
+      tightenDatabasePermissions(dbPath);
+
       const journal = db.prepare('PRAGMA journal_mode').get() as { journal_mode?: unknown } | undefined;
       if (String(journal?.journal_mode ?? '').toLowerCase() !== 'wal') {
         db.exec('PRAGMA journal_mode = WAL');
@@ -484,27 +477,33 @@ export class ForgeCacheStore {
       initializeOrValidateSchema(db);
       tightenWalPermissions(dbPath);
 
-      this.db = db;
-      this.statements = createStatements(db);
-      const maxAt = readMaxAccessedAt(db);
-      if (maxAt > this.lastAccessTick) this.lastAccessTick = maxAt;
-      const probe = probeDatabaseFile(dbPath);
-      this.fileIdentity = probe.kind === 'file' ? probe.identity : null;
-      this.modeState = 'sqlite-open';
-      const sidecars = probeEvictionSidecarFiles(dbPath);
-      if (sidecars === 'error') {
-        this.degradeToMemoryFallback(new Error(`cannot list eviction sidecars for ${dbPath}`));
-      } else if (sidecars === 'present') {
-        this.flushPendingDiskInvalidations();
-      }
+      this.attachOpenDatabase(db, dbPath);
       return this.modeState === 'sqlite-open';
     } catch (error) {
       closeQuietly(db);
-      if (allowRebuild && !isPermissionError(error) && isRebuildableError(error)) {
+      const corruptHeader = error instanceof ForgeCacheSchemaError && error.message === 'invalid SQLite header';
+      if (allowRebuild && (rebuildPermitted || corruptHeader) && !isPermissionError(error) && isRebuildableError(error)) {
         return this.rebuildDatabase();
       }
       this.degradeToMemoryFallback(error);
       return false;
+    }
+  }
+
+  private attachOpenDatabase(db: DatabaseSync, dbPath: string): void {
+    this.db = db;
+    this.statements = createStatements(db);
+    this.ownershipConfirmed = true;
+    const maxAt = readMaxAccessedAt(db);
+    if (maxAt > this.lastAccessTick) this.lastAccessTick = maxAt;
+    const probe = probeDatabaseFile(dbPath);
+    this.fileIdentity = probe.kind === 'file' ? probe.identity : null;
+    this.modeState = 'sqlite-open';
+    const sidecars = probeEvictionSidecarFiles(dbPath);
+    if (sidecars === 'error') {
+      this.degradeToMemoryFallback(new Error(`cannot list eviction sidecars for ${dbPath}`));
+    } else if (sidecars === 'present') {
+      this.flushPendingDiskInvalidations();
     }
   }
 
@@ -765,13 +764,25 @@ export class ForgeCacheStore {
     }
   }
 
+  private tryPersistFallbackInvalidation(inv: PendingDiskInvalidation): void {
+    if (this.dbPath === null) return;
+    if (!this.ownershipConfirmed) {
+      const header = inspectSqliteHeader(this.dbPath);
+      if (header.kind !== 'sqlite' || header.applicationId !== FORGE_CACHE_APPLICATION_ID) return;
+      this.ownershipConfirmed = true;
+    }
+    try {
+      appendEvictionSidecar(this.dbPath, inv);
+    } catch {
+      // storage is still unwritable; instance remains in memory-fallback without throwing
+    }
+  }
+
   private loadPendingMaskFromSidecars(): void {
     if (this.dbPath === null) return;
     try {
       const claimed = claimEvictionDrainFiles(this.dbPath);
-      if (claimed.invalidations.length > 0) {
-        this.pendingDiskInvalidations = claimed.invalidations;
-      }
+      this.pendingDiskInvalidations = claimed.invalidations;
     } catch (error) {
       this.handleSqliteError(error);
     }
@@ -790,14 +801,24 @@ export class ForgeCacheStore {
         db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
       }
       let drainFiles: string[] = [];
+      const appliedAt = this.nextAccessedAt();
       db.exec('BEGIN IMMEDIATE');
       try {
-        // Claim and read drain files inside the write lock so concurrent drainers never
-        // snapshot a drain before a peer commits, removes it, and inserts fresh rows.
+        // Claim and record consumed drain IDs inside the write lock so neither concurrent
+        // drainers nor leftover post-commit drain files can replay against newer writes.
         const claimed = claimEvictionDrainFiles(this.dbPath);
         drainFiles = claimed.files;
-        for (const inv of claimed.invalidations) {
-          applyDiskInvalidation(stmts, inv);
+        let recordedAny = false;
+        for (const batch of claimed.batches) {
+          const inserted = Number(stmts.markDrainApplied.run(batch.name, appliedAt).changes);
+          if (inserted === 0) continue;
+          recordedAny = true;
+          for (const inv of batch.invalidations) {
+            applyDiskInvalidation(stmts, inv);
+          }
+        }
+        if (recordedAny) {
+          stmts.pruneAppliedDrains.run();
         }
         db.exec('COMMIT');
       } catch (inner) {

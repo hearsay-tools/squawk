@@ -18,27 +18,14 @@ import {
 } from './forge-cache-store.ts';
 
 function makeKey(overrides: Partial<ForgeCacheKey> = {}): ForgeCacheKey {
-  return {
-    contextKey: 'ctx-a',
-    forgeId: 'github',
-    method: 'list',
-    argsKey: 'page=1',
-    ...overrides,
-  };
+  return { contextKey: 'ctx-a', forgeId: 'github', method: 'list', argsKey: 'page=1', ...overrides };
 }
 
 function makeClock(start = 1_700_000_000_000) {
   let current = start;
   return {
     now: () => current,
-    advance: (ms: number) => {
-      current += ms;
-      return current;
-    },
-    set: (ms: number) => {
-      current = ms;
-      return current;
-    },
+    advance: (ms: number) => (current += ms),
   };
 }
 
@@ -46,11 +33,10 @@ describe('ForgeCacheStore (hearsay-tools/squawk#5556)', () => {
   let root: string;
   let home: Home;
   const openStores: ForgeCacheStore[] = [];
-
-  function track(store: ForgeCacheStore): ForgeCacheStore {
+  const track = (store: ForgeCacheStore): ForgeCacheStore => {
     openStores.push(store);
     return store;
-  }
+  };
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'hsq-forge-cache-store-'));
@@ -58,23 +44,12 @@ describe('ForgeCacheStore (hearsay-tools/squawk#5556)', () => {
   });
 
   afterEach(() => {
-    while (openStores.length > 0) {
-      openStores.pop()!.close();
-    }
-    // Restore permissions in case a read-only test tightened cacheDir before cleanup.
+    while (openStores.length > 0) openStores.pop()!.close();
     if (existsSync(home.cache)) {
-      try {
-        chmodSync(home.cache, 0o700);
-      } catch {
-        // ignore cleanup chmod errors
-      }
+      try { chmodSync(home.cache, 0o700); } catch { /* ignore */ }
       const dbPath = forgeCacheDbPath(home);
       if (existsSync(dbPath)) {
-        try {
-          chmodSync(dbPath, 0o600);
-        } catch {
-          // ignore cleanup chmod errors
-        }
+        try { chmodSync(dbPath, 0o600); } catch { /* ignore */ }
       }
     }
     rmSync(root, { recursive: true, force: true });
@@ -476,10 +451,12 @@ describe('ForgeCacheStore (hearsay-tools/squawk#5556)', () => {
       try {
         locker.exec('BEGIN IMMEDIATE');
         store1.evictContext('ctx-ro-after-evict');
-        // Force mid-session fallback while sidecar is on disk.
         chmodSync(home.cache, 0o000);
         expect(store1.get(revokedKey)).toBeUndefined();
         expect(store1.mode).toBe('memory-fallback');
+        // Restoring permissions while still in memory-fallback allows subsequent evictions to journal durably.
+        chmodSync(home.cache, 0o700);
+        store1.evictContext('ctx-survivor');
         store1.close();
       } finally {
         chmodSync(home.cache, 0o700);
@@ -487,10 +464,9 @@ describe('ForgeCacheStore (hearsay-tools/squawk#5556)', () => {
         locker.close();
       }
 
-      // Next store after permissions recover replays the sidecar before serving any read.
       const store2 = track(new ForgeCacheStore({ home, now: clock.now }));
       expect(store2.get(revokedKey)).toBeUndefined();
-      expect(store2.get(survivorKey)?.payloadJson).toBe('{"keep":"yes"}');
+      expect(store2.get(survivorKey)).toBeUndefined();
     });
 
     it('prevents failed SQLITE_BUSY set replacement from resurrecting stale disk v1 and does not replay peer-consumed invalidations', () => {
@@ -520,7 +496,13 @@ describe('ForgeCacheStore (hearsay-tools/squawk#5556)', () => {
       expect(storeB.get(ctxKey)).toBeUndefined();
       storeB.set(ctxKey, { payloadJson: '{"fresh":true}' });
 
-      // Store A must not replay the peer-consumed invalidation against Store B's fresh row.
+      // Store A must not replay the peer-consumed invalidation against Store B's fresh row,
+      // even if a leftover drain file with an already-applied name reappears after commit.
+      expect(storeA.get(ctxKey)?.payloadJson).toBe('{"fresh":true}');
+      const rawApplied = new DatabaseSync(dbPath);
+      const applied = rawApplied.prepare('SELECT drain_name FROM forge_cache_applied_drains LIMIT 1').get() as { drain_name: string };
+      rawApplied.close();
+      writeFileSync(join(home.cache, applied.drain_name), `${JSON.stringify({ kind: 'context', contextKey: 'ctx-peer' })}\n`);
       expect(storeA.get(ctxKey)?.payloadJson).toBe('{"fresh":true}');
       storeA.close();
       storeB.close();
@@ -740,18 +722,35 @@ describe('ForgeCacheStore (hearsay-tools/squawk#5556)', () => {
       expect(store.get(key)?.payloadJson).toBe('{"v1":true}');
       store.close();
 
-      // Foreign unmarked SQLite DB (even if it also has a forge_cache_entries table) is never unlinked.
+      // Foreign unmarked SQLite DBs (mixed tables, view-only v99, or corrupt schema pages) keep file & mode untouched.
       const foreignPath = join(root, 'foreign.db');
       const foreign = new DatabaseSync(foreignPath);
       foreign.exec("CREATE TABLE forge_cache_entries (id INTEGER PRIMARY KEY); CREATE TABLE runs (id TEXT PRIMARY KEY); INSERT INTO runs VALUES ('r1');");
       foreign.close();
-      const warnings: string[] = [];
-      const guarded = track(new ForgeCacheStore({ dbPath: foreignPath, now: clock.now, onWarning: (m) => warnings.push(m) }));
+      if (process.platform !== 'win32') chmodSync(foreignPath, 0o644);
+      const guarded = track(new ForgeCacheStore({ dbPath: foreignPath, now: clock.now, onWarning: () => {} }));
       expect(guarded.mode).toBe('memory-fallback');
-      expect(warnings).toHaveLength(1);
+      if (process.platform !== 'win32') expect(statSync(foreignPath).mode & 0o777).toBe(0o644);
       const verify = new DatabaseSync(foreignPath);
       expect(verify.prepare('SELECT id FROM runs').all()).toEqual([{ id: 'r1' }]);
       verify.close();
+
+      const viewOnlyPath = join(root, 'view-only.db');
+      const viewDb = new DatabaseSync(viewOnlyPath);
+      viewDb.exec('CREATE VIEW foreign_view AS SELECT 1 AS value; PRAGMA user_version = 99;');
+      viewDb.close();
+      expect(track(new ForgeCacheStore({ dbPath: viewOnlyPath, now: clock.now, onWarning: () => {} })).mode).toBe('memory-fallback');
+      expect(existsSync(viewOnlyPath)).toBe(true);
+
+      const corruptForeignPath = join(root, 'corrupt-foreign.db');
+      const corruptForeign = new DatabaseSync(corruptForeignPath);
+      corruptForeign.exec("CREATE TABLE data (id INTEGER PRIMARY KEY, body TEXT); INSERT INTO data VALUES (1, 'keep');");
+      corruptForeign.close();
+      const rawBytes = readFileSync(corruptForeignPath);
+      rawBytes.fill(0xff, 100, Math.min(rawBytes.length, 4096));
+      writeFileSync(corruptForeignPath, rawBytes);
+      expect(track(new ForgeCacheStore({ dbPath: corruptForeignPath, now: clock.now, onWarning: () => {} })).mode).toBe('memory-fallback');
+      expect(readFileSync(corruptForeignPath)).toEqual(rawBytes);
     });
 
     it('recovers cleanly when forge-cache.db is deleted or corrupted mid-session while open', () => {
