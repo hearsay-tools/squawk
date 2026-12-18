@@ -49,6 +49,7 @@ export function installComponents(plugins: string, origin: 'main' | 'remote') {
   writeFileSync(join(dir, 'components.mjs'), `import { useState, useEffect } from 'react'
     import { jsx } from 'react/jsx-runtime'
     import { pluginApiRequest } from '@hearsay-tools/squawk/cockpit-kit'
+    document.body.dataset.loadedModule = '${origin}'
     if (location.search.includes('fail') && !new URL(import.meta.url).searchParams.has('retry')) throw Error('Fixture failure')
     export function Field({ projectId }) {
       const [data, setData] = useState('pending')
@@ -68,7 +69,8 @@ export const componentFixture = {
     import { PluginComponentHost } from '../../src/routes/plugin-screens/plugin-component-host'
     import '../../src/styles/index.css'
     const remote = location.search.includes('remote')
-    initHostContext({ pathname: remote ? '/h/remote-b/' : '/' })
+    if (remote) history.replaceState(null, '', '/h/remote-b/')
+    initHostContext({ pathname: location.pathname })
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     createRoot(document.getElementById('root')).render(
       <QueryClientProvider client={client}>

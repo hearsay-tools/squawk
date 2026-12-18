@@ -117,6 +117,7 @@ it('loads a host-folder component, retries locally and uses main code with remot
   browser.waitForFunction(`document.querySelector('${retry}')?.textContent === 'Retry'`)
   expect(browser.evaluate(`document.querySelector('${retry}').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(44)
   expect(browser.text('[role="alert"]')).toContain('Could not load Notes')
+  expect(browser.evaluate('document.body.dataset.loadedModule')).toBe('main')
   browser.click(retry)
   browser.waitForFunction(`document.querySelector('#notes')?.dataset.origin === 'main'`)
   expect(browser.text('#notes')).toBe('demo · module=main data=main')
