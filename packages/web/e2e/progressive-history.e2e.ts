@@ -9,7 +9,7 @@ import { seedRuns, recordedRun } from './seed-runs'
 import { seedTranscript } from './seed-transcript'
 import { captureFixtureServer, spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent-browser'
-import { largeThreadEvents, LARGE_THREAD_TAIL } from './fixtures/make-large-thread'
+import { largeThreadEvents } from './fixtures/make-large-thread'
 import recordJson from './fixtures/thread-run.record.json'
 import { waitForStatus } from './poll'
 import { settleVisual, waitForSettledSample } from './visual-ready'
@@ -446,8 +446,14 @@ describe('progressive long-session history', () => {
     expect(fetchRestored).toBe(true)
   })
 
-  it('caps retained pages at five and jumps directly back to a fresh tail', () => {
+  it('retains loaded pages and jumps straight back to the tail without reloading or refetching', () => {
     expect(browser.evaluate(`window.__historyCycle === undefined && window.__historyFetchBefore === undefined`)).toBe(true)
+    // Capture the live tail's last row before paging up (the recovered dry-run continuation appends
+    // rows past the seeded tail, so virtualized mode mounts the true live end rather than the older marker).
+    const tailRowKey = String(browser.evaluate(
+      `[...document.querySelectorAll('[data-slot="thread-row"][data-row-key]')].at(-1)?.dataset.rowKey ?? ''`,
+    ))
+    expect(tailRowKey).not.toBe('')
     let page = Number(browser.evaluate(
       `document.querySelector('[data-slot="history-boundary"]')?.dataset.retainedPages`,
     ))
@@ -462,15 +468,36 @@ describe('progressive long-session history', () => {
       `document.querySelector('[data-slot="history-boundary"]')?.dataset.retainedPages`,
     ))).toBe(5)
     browser.evaluate(`document.querySelector('[data-slot="thread-transcript"]').scrollTop = 0`)
-    browser.click('[data-slot="jump-to-latest"]')
-    browser.waitForFunction(
-      `document.querySelector('[data-slot="history-boundary"]')?.dataset.retainedPages === '1'`,
-    )
-    browser.waitForFunction(
-      `(() => { const m = document.querySelector('[data-slot="thread-transcript"]'); return Math.abs(m.scrollHeight - m.clientHeight - m.scrollTop) < 2 })()`,
-    )
-    browser.waitForFunction(`document.querySelector('[data-slot="jump-to-latest"]') === null`)
-    expect(browser.evaluate(`document.body.textContent.includes(${JSON.stringify(LARGE_THREAD_TAIL)})`)).toBe(true)
+    browser.waitForFunction(`document.querySelector('[data-slot="jump-to-latest"]') !== null`)
+    const historyRequestsBefore = Number(browser.evaluate(
+      `performance.getEntriesByType('resource').filter((entry) => new URL(entry.name).pathname.endsWith('/runs/${RUN_ID}/history')).length`,
+    ))
+    browser.evaluate(`(() => {
+      window.__sawThreadReload = false
+      const observer = new MutationObserver(() => {
+        if (document.querySelector('[data-slot="centered-state"]') !== null) window.__sawThreadReload = true
+      })
+      observer.observe(document.body, { childList: true, subtree: true })
+      window.__stopReloadObserver = () => observer.disconnect()
+    })()`)
+    try {
+      browser.click('[data-slot="jump-to-latest"]')
+      browser.waitForFunction(`document.querySelector(${JSON.stringify(`[data-slot="thread-row"][data-row-key="${tailRowKey}"]`)}) !== null`)
+      browser.waitForFunction(
+        `(() => { const m = document.querySelector('[data-slot="thread-transcript"]'); return Math.abs(m.scrollHeight - m.clientHeight - m.scrollTop) < 2 })()`,
+      )
+      browser.waitForFunction(`document.querySelector('[data-slot="jump-to-latest"]') === null`)
+      expect(browser.evaluate(`window.__sawThreadReload`)).toBe(false)
+      expect(Number(browser.evaluate(
+        `document.querySelector('[data-slot="history-boundary"]')?.dataset.retainedPages`,
+      ))).toBe(5)
+      const historyRequestsAfter = Number(browser.evaluate(
+        `performance.getEntriesByType('resource').filter((entry) => new URL(entry.name).pathname.endsWith('/runs/${RUN_ID}/history')).length`,
+      ))
+      expect(historyRequestsAfter).toBe(historyRequestsBefore)
+    } finally {
+      browser.evaluate(`window.__stopReloadObserver?.(); delete window.__stopReloadObserver; delete window.__sawThreadReload`)
+    }
   })
 
   it('switches between cached and live-tail threads without a near-zero destination frame', () => {

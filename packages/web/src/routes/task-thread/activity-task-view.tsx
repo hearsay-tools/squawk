@@ -109,6 +109,7 @@ export function TaskTranscript({ run, history, thread, currentThread, projectId 
     startAtEnd: projectId !== undefined,
     surface: 'panel',
     onLoadOlder: history.hasOlder ? history.loadOlder : undefined,
+    onPrefetchOlder: history.hasOlder ? history.prefetchOlder : undefined,
     onJumpToLatest: history.jumpToLatest,
   })
   const renderAsk = useCallback((ask: ThreadAsk) => {

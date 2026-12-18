@@ -220,6 +220,7 @@ export function ThreadView({
   const mode = threadRenderMode(search, rows.length)
   const scroll = useThreadScroll(`${run.id}:main`, {
     onLoadOlder: history?.hasOlder ? history.loadOlder : undefined,
+    onPrefetchOlder: history?.prefetchOlder,
     onJumpToLatest: history?.jumpToLatest,
     rowKeys: rows.map(({ key }) => key),
   })

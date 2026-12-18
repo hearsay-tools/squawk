@@ -25,6 +25,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 });
 
 import {
+  clearDecodedHistoryCache,
   compressHistory,
   historyPaths,
   openHistorySource,
@@ -499,5 +500,41 @@ describe('history-file', () => {
     expect(readFileSync(plain, 'utf8')).toBe(original);
     expect(existsSync(compressed)).toBe(false);
     expect(leftoverTmp(dataDir)).toEqual([]);
+  });
+
+  it('caches and deduplicates decoded .ndjson.br reads until the archive stamp changes', async () => {
+    clearDecodedHistoryCache();
+    const { dataDir, id, plain, compressed } = setup();
+    const first = '{"seq":1,"ts":"2026-07-30T00:00:00.000Z","type":"note","message":"v1"}\n';
+    writeFileSync(plain, first);
+    expect(await compressHistory(dataDir, id, () => true)).toBe('compressed');
+
+    const readSpy = vi.spyOn(fsPromises, 'readFile');
+    try {
+      const [a, b] = await Promise.all([openHistorySource(dataDir, id), openHistorySource(dataDir, id)]);
+      expect(a).toBeDefined();
+      expect(b).toBeDefined();
+      expect((await collect(a!.stream(0))).toString('utf8')).toBe(first);
+      expect((await collect(b!.stream(0))).toString('utf8')).toBe(first);
+      await a!.close();
+      await b!.close();
+
+      // A third open reuses the cached decoded buffer without reading disk again.
+      const c = await openHistorySource(dataDir, id);
+      expect((await collect(c!.stream(0))).toString('utf8')).toBe(first);
+      await c!.close();
+      expect(readSpy.mock.calls.filter(([path]) => path === compressed)).toHaveLength(1);
+
+      // Replacing the archive changes its stat stamp and invalidates the cache.
+      const second = `${first}{"seq":2,"ts":"2026-07-30T00:00:01.000Z","type":"note","message":"v2"}\n`;
+      writeFileSync(compressed, brotliCompressSync(Buffer.from(second)));
+      const d = await openHistorySource(dataDir, id);
+      expect((await collect(d!.stream(0))).toString('utf8')).toBe(second);
+      await d!.close();
+      expect(readSpy.mock.calls.filter(([path]) => path === compressed)).toHaveLength(2);
+    } finally {
+      readSpy.mockRestore();
+      clearDecodedHistoryCache();
+    }
   });
 });

@@ -5,11 +5,13 @@ import type { CacheSnapshot } from 'virtua'
 
 import {
   HISTORY_BOUNDARY_SLACK_PX,
+  HISTORY_PREFETCH_SLACK_PX,
   NEAR_BOTTOM_SLACK_PX,
   VIRTUALIZE_THRESHOLD,
   clearThreadScrollCaches,
   firstVisibleThreadAnchor,
   isNearBottom,
+  isNearHistoryPrefetch,
   isNearHistoryStart,
   readThreadMeasurements,
   readThreadScroll,
@@ -49,6 +51,15 @@ describe('isNearHistoryStart — intent is consumed only near the retained bound
     expect(isNearHistoryStart({ scrollTop: HISTORY_BOUNDARY_SLACK_PX, clientHeight: 400 })).toBe(false)
     expect(isNearHistoryStart({ scrollTop: 899, clientHeight: 900 })).toBe(true)
     expect(isNearHistoryStart({ scrollTop: 900, clientHeight: 900 })).toBe(false)
+  })
+})
+
+describe('isNearHistoryPrefetch — stages the next older page ahead of the boundary', () => {
+  it('uses the larger of 2.5 viewports and the fixed prefetch slack', () => {
+    expect(isNearHistoryPrefetch({ scrollTop: HISTORY_PREFETCH_SLACK_PX - 1, clientHeight: 400 })).toBe(true)
+    expect(isNearHistoryPrefetch({ scrollTop: HISTORY_PREFETCH_SLACK_PX, clientHeight: 400 })).toBe(false)
+    expect(isNearHistoryPrefetch({ scrollTop: 2_499, clientHeight: 1_000 })).toBe(true)
+    expect(isNearHistoryPrefetch({ scrollTop: 2_500, clientHeight: 1_000 })).toBe(false)
   })
 })
 

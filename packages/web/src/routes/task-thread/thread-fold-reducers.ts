@@ -24,6 +24,8 @@ import {
   recordFailure,
   stamp,
   str,
+  touchEntryTurn,
+  touchTurn,
   unwrapFailureCause,
   upsertConversation,
   upsertV2,
@@ -56,7 +58,10 @@ function reducePreviewRegistered(fold: FoldState, event: RunEvent): void {
   const server = previewServerSchema.safeParse(event.server)
   if (!server.success) return
   const previous = fold.previewByPort.get(server.data.port)
-  if (previous) previous.turn.entries = previous.turn.entries.filter((e) => e !== previous.draft)
+  if (previous) {
+    previous.turn.entries = previous.turn.entries.filter((e) => e !== previous.draft)
+    touchTurn(previous.turn)
+  }
   const turn = currentTurn(fold)
   const draft: DraftEntry = {
     origin: 'meta',
@@ -71,6 +76,7 @@ function reducePreviewRegistered(fold: FoldState, event: RunEvent): void {
     },
   }
   turn.entries.push(draft)
+  touchTurn(turn)
   fold.previewByPort.set(server.data.port, { turn, draft })
 }
 
@@ -90,6 +96,7 @@ function reducePreviewState(fold: FoldState, event: RunEvent): void {
     ...(typeof event.exitCode === 'number' ? { exitCode: event.exitCode } : {}),
     ...(event.reason === 'user' || event.reason === 'idle' ? { reason: event.reason } : {}),
   }
+  touchTurn(live.turn)
 }
 
 // ---- parent/worker conversation (#505) ----------------------------------------------------
@@ -158,6 +165,7 @@ function reduceTurnStarted(fold: FoldState, event: RunEvent): void {
   // First stamp wins: when the v1 line opened this turn a moment ago, when the user sent
   // it is the honest start — and the two must not disagree on one turn.
   attached.startedAt ??= stamp(event.ts)
+  touchTurn(attached)
 }
 
 /** Newest match first: per-session turn ids repeat across steps, and a completion always
@@ -179,6 +187,7 @@ function reduceTurnCompleted(fold: FoldState, event: RunEvent): void {
     ...(typeof event.costUsd === 'number' ? { costUsd: event.costUsd } : {}),
     ...(ts !== undefined ? { ts } : {}),
   }
+  touchTurn(turn)
 }
 
 // ---- v2 items -----------------------------------------------------------------------------
@@ -214,8 +223,10 @@ function reduceItemDelta(fold: FoldState, event: RunEvent): void {
   located.entry.lastSeq = event.seq
   if (event.field === 'output' && item.kind === 'tool') {
     item.output = (item.output ?? '') + delta
+    touchTurn(located.turn)
   } else if (event.field !== 'output' && (item.kind === 'message' || item.kind === 'reasoning')) {
     item.text += delta
+    touchTurn(located.turn)
   }
 }
 
@@ -235,6 +246,7 @@ function reduceText(fold: FoldState, event: RunEvent): void {
     lastSeq: event.seq,
     entry: { kind: 'message', id: `v1:${event.seq}`, role: 'assistant', text, ...(ts !== undefined ? { ts } : {}) },
   })
+  touchTurn(turn)
 }
 
 /** Every `PlanStatus`, so an unrecognized status is the only thing that falls back to
@@ -287,6 +299,7 @@ function reduceToolCall(fold: FoldState, event: RunEvent): void {
   const draft: DraftEntry = { origin: 'v1', entry: item, firstSeq: event.seq, lastSeq: event.seq }
   turn.entries.push(draft)
   fold.itemsById.set(item.id, { turn, entry: draft })
+  touchTurn(turn)
 }
 
 /** v1 tool results are strings today; anything else is rendered as JSON rather than dropped. */
@@ -308,6 +321,7 @@ function reduceToolResult(fold: FoldState, event: RunEvent): void {
   located.entry.lastSeq = event.seq
   item.status = 'completed'
   item.output = resultText(event.result)
+  touchTurn(located.turn)
 }
 
 // ---- lines that always render -------------------------------------------------------------
@@ -329,13 +343,15 @@ const CLOSING_LIFECYCLE: ReadonlySet<string> = new Set([
 /** The engine writes the done summary as a plain note directly before the closing line. Mark
  *  that note so it renders folded. */
 function markDoneSummary(fold: FoldState, event: RunEvent): void {
-  const last = currentTurn(fold).entries.at(-1)
+  const turn = currentTurn(fold)
+  const last = turn.entries.at(-1)
   if (last?.origin !== 'meta' || last.entry.kind !== 'note') return
   const note = last.entry
   if (note.id === `v1:${event.seq - 1}` && note.tone === 'dim' && note.icon === undefined) {
     note.summary = true
     const ts = stamp(event.ts)
     if (ts !== undefined) note.ts = ts
+    touchTurn(turn)
   }
 }
 
@@ -438,7 +454,11 @@ function reduceImage(fold: FoldState, event: RunEvent): void {
 // ---- session-level ------------------------------------------------------------------------
 
 function reducePlanUpdated(fold: FoldState, event: RunEvent): void {
-  if (Array.isArray(event.entries)) currentTurn(fold).planEntries = event.entries as PlanEntry[]
+  if (Array.isArray(event.entries)) {
+    const turn = currentTurn(fold)
+    turn.planEntries = event.entries as PlanEntry[]
+    touchTurn(turn)
+  }
 }
 
 function reduceSessionEnded(fold: FoldState, event: RunEvent): void {
@@ -497,6 +517,7 @@ function reducePermissionResolved(fold: FoldState, event: RunEvent): void {
   }
   const reason = str(event.reason)
   if (reason !== undefined) permission.reason = reason
+  touchEntryTurn(fold, permission)
 }
 
 // ---- asks (#473) and worker routing (#505) ------------------------------------------------
@@ -526,6 +547,7 @@ function settleAsk(fold: FoldState, ask: ThreadAsk): void {
   ask.resolved = true
   if (ask.askSeq !== undefined) fold.openAsks.delete(ask.askSeq)
   if (fold.pendingAsk === ask) fold.pendingAsk = undefined
+  touchEntryTurn(fold, ask)
 }
 
 function answerAsk(fold: FoldState, ask: ThreadAsk, by: 'human' | 'parent', answer: string | undefined): void {
@@ -542,6 +564,7 @@ function reduceWorkerQuestionRouted(fold: FoldState, event: RunEvent): void {
   ask.routedToParent = true
   const parentRunId = str(event.parentRunId)
   if (parentRunId !== undefined) ask.parentRunId = parentRunId
+  touchEntryTurn(fold, ask)
 }
 
 function reduceSupervisorQuestionNotified(fold: FoldState, event: RunEvent): void {
@@ -550,11 +573,15 @@ function reduceSupervisorQuestionNotified(fold: FoldState, event: RunEvent): voi
   ask.routedToParent = true
   const supervisorRunId = str(event.supervisorRunId)
   if (supervisorRunId !== undefined) ask.parentRunId = supervisorRunId
+  touchEntryTurn(fold, ask)
 }
 
 function reduceWorkerQuestionFallback(fold: FoldState, event: RunEvent): void {
   const ask = openAskFor(fold, event)
-  if (ask) ask.routedToParent = false
+  if (ask) {
+    ask.routedToParent = false
+    touchEntryTurn(fold, ask)
+  }
 }
 
 // Squawk answers it for the parent: no human answers it from here on.

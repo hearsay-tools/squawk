@@ -27,7 +27,7 @@ import {
   writeSync,
   type Stats,
 } from 'node:fs';
-import { open, readFile, type FileHandle } from 'node:fs/promises';
+import { open, readFile, stat, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { promisify } from 'node:util';
@@ -45,6 +45,100 @@ const brotliDecompressAsync = promisify(brotliDecompress);
 const brotliParams = { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: HISTORY_BROTLI_QUALITY } };
 const warnedUndecodable = new Set<string>();
 const warnedOrphaned = new Set<string>();
+
+const DECODED_CACHE_MAX_ENTRIES = 8;
+const DECODED_CACHE_MAX_BYTES = 32 * 1024 * 1024;
+const DECODED_CACHE_MAX_ITEM_BYTES = 16 * 1024 * 1024;
+
+interface DecodedCacheEntry {
+  stamp: string;
+  buffer: Buffer;
+}
+
+const decodedArchiveCache = new Map<string, DecodedCacheEntry>();
+const decodedArchiveInFlight = new Map<string, { stamp: string; promise: Promise<Buffer | undefined> }>();
+let decodedArchiveCacheBytes = 0;
+
+function deleteDecodedArchive(path: string): void {
+  const existing = decodedArchiveCache.get(path);
+  if (!existing) return;
+  decodedArchiveCache.delete(path);
+  decodedArchiveCacheBytes -= existing.buffer.length;
+}
+
+function storeDecodedArchive(path: string, stamp: string, buffer: Buffer): void {
+  deleteDecodedArchive(path);
+  if (buffer.length > DECODED_CACHE_MAX_ITEM_BYTES) return;
+  decodedArchiveCache.set(path, { stamp, buffer });
+  decodedArchiveCacheBytes += buffer.length;
+  while (decodedArchiveCache.size > DECODED_CACHE_MAX_ENTRIES || decodedArchiveCacheBytes > DECODED_CACHE_MAX_BYTES) {
+    const oldestKey = decodedArchiveCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    deleteDecodedArchive(oldestKey);
+  }
+}
+
+function readCachedDecodedArchive(path: string, stamp: string): Buffer | undefined {
+  const entry = decodedArchiveCache.get(path);
+  if (!entry) return undefined;
+  if (entry.stamp !== stamp) {
+    deleteDecodedArchive(path);
+    return undefined;
+  }
+  // Refresh LRU order.
+  decodedArchiveCache.delete(path);
+  decodedArchiveCache.set(path, entry);
+  return entry.buffer;
+}
+
+async function readArchiveStamp(path: string): Promise<string | undefined> {
+  try {
+    const st = await stat(path, { bigint: true });
+    if (!st.isFile()) return undefined;
+    return `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}:${st.ctimeNs}`;
+  } catch (error) {
+    if (isNotFound(error)) return undefined;
+    throw error;
+  }
+}
+
+async function decodeCompressedArchive(path: string, stamp: string): Promise<Buffer | undefined> {
+  const cached = readCachedDecodedArchive(path, stamp);
+  if (cached !== undefined) return cached;
+  const inFlight = decodedArchiveInFlight.get(path);
+  if (inFlight && inFlight.stamp === stamp) return inFlight.promise;
+  const promise = (async () => {
+    let encoded: Buffer;
+    try {
+      encoded = await readFile(path);
+    } catch (error) {
+      if (isNotFound(error)) return undefined;
+      throw error;
+    }
+    try {
+      const decoded = await brotliDecompressAsync(encoded);
+      storeDecodedArchive(path, stamp, decoded);
+      return decoded;
+    } catch {
+      warnUndecodable(path);
+      return undefined;
+    }
+  })();
+  const entry = { stamp, promise };
+  decodedArchiveInFlight.set(path, entry);
+  try {
+    return await promise;
+  } finally {
+    if (decodedArchiveInFlight.get(path) === entry) decodedArchiveInFlight.delete(path);
+  }
+}
+
+/** Test seam: clear the decoded `.ndjson.br` buffer cache between isolated tests. */
+export function clearDecodedHistoryCache(): void {
+  decodedArchiveCache.clear();
+  decodedArchiveInFlight.clear();
+  decodedArchiveCacheBytes = 0;
+}
 
 export function historyPaths(dataDir: string, id: string): { plain: string; compressed: string; orphaned: string; facts: string } {
   const directory = runDataDir(dataDir, id);
@@ -191,19 +285,10 @@ export async function openHistorySource(dataDir: string, id: string): Promise<Hi
   } catch (error) {
     if (!isNotFound(error)) throw error;
   }
-  let encoded: Buffer;
-  try {
-    encoded = await readFile(compressed);
-  } catch (error) {
-    if (isNotFound(error)) return undefined;
-    throw error;
-  }
-  try {
-    return bufferSource(await brotliDecompressAsync(encoded));
-  } catch {
-    warnUndecodable(compressed);
-    return undefined;
-  }
+  const stamp = await readArchiveStamp(compressed);
+  if (stamp === undefined) return undefined;
+  const decoded = await decodeCompressedArchive(compressed, stamp);
+  return decoded === undefined ? undefined : bufferSource(decoded);
 }
 
 export async function compressHistory(
@@ -260,6 +345,7 @@ export async function compressHistory(
       return 'changed';
     }
     renameSync(tmp, compressed);
+    deleteDecodedArchive(compressed);
     unlinkSync(plain);
     if (onCommitted) {
       try { onCommitted(bytes, statSync(compressed)); } catch { /* a cache: its next reader rebuilds */ }
@@ -299,11 +385,14 @@ export function restoreHistory(dataDir: string, id: string): void {
     throw error;
   }
   renameSync(tmp, plain);
+  deleteDecodedArchive(compressed);
   unlinkSync(compressed);
 }
 
 export function removeHistory(dataDir: string, id: string): void {
   // A task the project move left in `.ai/cezar/` keeps its history there (`legacy-runs.ts`).
+  const { compressed } = historyPaths(dataDir, id);
+  deleteDecodedArchive(compressed);
   const dir = join(runDataDir(dataDir, id), 'runs');
   const prefix = `${id}.ndjson`;
   const facts = `${id}.facts.json`;

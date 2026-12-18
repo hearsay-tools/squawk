@@ -622,6 +622,50 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
     expect(onLoadOlder).toHaveBeenCalledTimes(2)
   })
 
+  it('prefetches in the upper approach zone and loads without a 180ms pause during continuous upward wheel scrolling', async () => {
+    const onLoadOlder = vi.fn().mockResolvedValue(undefined)
+    const onPrefetchOlder = vi.fn()
+    const Harness = () => {
+      const controls = useThreadScroll('r-continuous', { onLoadOlder, onPrefetchOlder })
+      return <main data-slot="main"><div ref={controls.attachContent} /></main>
+    }
+    render(<Harness />)
+    const scroller = document.querySelector<HTMLElement>('[data-slot="main"]')!
+    Object.defineProperties(scroller, {
+      scrollTop: { value: 3_000, writable: true },
+      clientHeight: { value: 400 },
+      scrollHeight: { value: 6_000 },
+    })
+
+    // Start scrolling up far from the boundary, enter the prefetch zone, then cross into the boundary in one continuous gesture.
+    fireEvent.wheel(scroller, { deltaY: -120 })
+    expect(onPrefetchOlder).not.toHaveBeenCalled()
+    expect(onLoadOlder).not.toHaveBeenCalled()
+
+    scroller.scrollTop = 1_500
+    fireEvent.scroll(scroller)
+    fireEvent.wheel(scroller, { deltaY: -120 })
+    expect(onPrefetchOlder).toHaveBeenCalled()
+    expect(onLoadOlder).not.toHaveBeenCalled()
+
+    scroller.scrollTop = 200
+    await act(async () => {
+      fireEvent.wheel(scroller, { deltaY: -120 })
+      await Promise.resolve()
+    })
+    expect(onLoadOlder).toHaveBeenCalledTimes(1)
+
+    // Once the prepended page shifts scrollTop back outside the boundary, continuing to scroll up re-arms loading immediately.
+    scroller.scrollTop = 2_000
+    fireEvent.scroll(scroller)
+    scroller.scrollTop = 200
+    await act(async () => {
+      fireEvent.wheel(scroller, { deltaY: -120 })
+      await Promise.resolve()
+    })
+    expect(onLoadOlder).toHaveBeenCalledTimes(2)
+  })
+
   it('does not re-pin to the live tail after an explicit older-page load', async () => {
     let resize: (() => void) | undefined
     class TestResizeObserver {

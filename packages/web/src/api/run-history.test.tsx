@@ -9,7 +9,7 @@ import { flushAnimationFrames, installAnimationFrameQueue } from '../test/animat
 import { getRunHistory, getRunHistoryContext } from './client'
 import { applyThreadEvent } from '../routes/task-thread/thread-fold-reducers'
 import { createFoldState } from '../routes/task-thread/thread-fold-state'
-import { orderedUnique, useRunHistory } from './run-history'
+import { MAX_HISTORY_PAGES, orderedUnique, useRunHistory } from './run-history'
 
 vi.mock('./client', () => ({
   getRunHistory: vi.fn(),
@@ -320,35 +320,228 @@ describe('useRunHistory', () => {
     }
   })
 
-  it('jump-to-latest clears retained older pages and refetches the cursorless tail', async () => {
+  it('jump-to-latest keeps retained pages without refetching, unmounting, or restarting SSE when the tail is loaded', async () => {
+    FakeEventSource.instances = []
+    vi.stubGlobal('EventSource', FakeEventSource)
     mockHistory.mockImplementation(async (_id, cursor) =>
       cursor === 'older-100'
-        ? page(1)
+        ? page(1, { newerCursor: 'newer-1' })
         : page(100, { olderCursor: 'older-100', hasOlder: true }),
     )
     mockContext.mockResolvedValue(context())
-    const { wrapper } = harness()
-    const { result } = renderHook(() => useRunHistory('run-1'), { wrapper })
-    await waitFor(() => expect(result.current.hasOlder).toBe(true))
-    await act(() => result.current.loadOlder())
-    await waitFor(() => expect(result.current.retainedPages).toBe(2))
+    const { client, wrapper } = harness()
+    let observe = false
+    const transitions: Array<{ pending: boolean; pages: number }> = []
+    const { result, unmount } = renderHook(() => {
+      const state = useRunHistory('run-1')
+      if (observe) transitions.push({ pending: state.isPending, pages: state.retainedPages })
+      return state
+    }, { wrapper })
+    try {
+      await waitFor(() => expect(result.current.hasOlder).toBe(true))
+      await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
+      await act(() => result.current.loadOlder())
+      await waitFor(() => expect(result.current.retainedPages).toBe(2))
 
-    await act(() => result.current.jumpToLatest())
-    await waitFor(() => expect(result.current.retainedPages).toBe(1))
-    expect(mockHistory).toHaveBeenLastCalledWith('run-1', undefined, expect.any(Object))
+      const historyCalls = mockHistory.mock.calls.length
+      const contextCalls = mockContext.mock.calls.length
+      const streamCount = FakeEventSource.instances.length
+      observe = true
+      await act(() => result.current.jumpToLatest())
+      expect(result.current.retainedPages).toBe(2)
+      expect(mockHistory).toHaveBeenCalledTimes(historyCalls)
+      expect(mockContext).toHaveBeenCalledTimes(contextCalls)
+      expect(FakeEventSource.instances).toHaveLength(streamCount)
+      expect(transitions.every((state) => !state.pending)).toBe(true)
+    } finally {
+      unmount()
+      client.clear()
+      vi.unstubAllGlobals()
+    }
   })
 
-  it('jump-to-latest resolves with the newest page while the context is still loading', async () => {
-    mockHistory.mockResolvedValue(page(100))
-    mockContext.mockResolvedValueOnce(context()).mockReturnValueOnce(new Promise(() => {}))
-    const { wrapper } = harness()
-    const { result } = renderHook(() => useRunHistory('run-1'), { wrapper })
-    await waitFor(() => expect(result.current.currentComplete).toBe(true))
+  it('pins the live tail across deep older-page eviction and jumps back synchronously without reloading', async () => {
+    FakeEventSource.instances = []
+    vi.stubGlobal('EventSource', FakeEventSource)
+    const totalPages = MAX_HISTORY_PAGES + 2
+    const topSeq = totalPages * 100
+    const pagesByCursor: Record<string, RunHistoryPage> = {}
+    for (let index = 0; index < totalPages; index += 1) {
+      const seq = (totalPages - index) * 100
+      const olderSeq = seq - 100
+      const cursorKey = index === 0 ? '' : `older-${seq}`
+      pagesByCursor[cursorKey] = page(seq, {
+        ...(olderSeq > 0 ? { olderCursor: `older-${olderSeq}`, hasOlder: true } : { hasOlder: false }),
+        ...(index > 0 ? { newerCursor: `newer-${seq}` } : {}),
+      })
+    }
+    mockHistory.mockImplementation(async (_id, cursor) => pagesByCursor[cursor ?? '']!)
+    mockContext.mockResolvedValue({ ...context(), asOfSeq: topSeq })
+    const { client, wrapper } = harness()
+    const pendingFlags: boolean[] = []
+    let observe = false
+    const { result, unmount } = renderHook(() => {
+      const state = useRunHistory('run-1')
+      if (observe) pendingFlags.push(state.isPending)
+      return state
+    }, { wrapper })
+    try {
+      await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
+      await waitFor(() => expect(result.current.currentComplete).toBe(true))
+      const source = FakeEventSource.instances[0]!
+      act(() => source.emit('run-event', note(topSeq + 1)))
+      expect(result.current.visibleEvents.map(({ seq }) => seq)).toEqual([topSeq, topSeq + 1])
 
-    await act(() => result.current.jumpToLatest())
-    // The context refresh still started after the page reset.
-    expect(mockContext).toHaveBeenCalledTimes(2)
-    mockContext.mockReset()
+      // Load past MAX_HISTORY_PAGES so the newest page is evicted from the sliding window.
+      for (let step = 0; step < totalPages - 1; step += 1) {
+        await act(() => result.current.loadOlder())
+      }
+      const expectedOldWindow = Array.from({ length: MAX_HISTORY_PAGES }, (_, index) => (index + 1) * 100)
+      await waitFor(() => expect(result.current.visibleEvents.map(({ seq }) => seq)).toEqual(expectedOldWindow))
+      // Live SSE never restarted, context was never re-read, and live frames survived in currentEvents without leaking a gap into visibleEvents.
+      expect(FakeEventSource.instances).toHaveLength(1)
+      expect(source.readyState).not.toBe(2)
+      expect(mockContext).toHaveBeenCalledTimes(1)
+      expect(result.current.visibleEvents.map(({ seq }) => seq)).not.toContain(topSeq + 1)
+      expect(result.current.currentEvents.map(({ seq }) => seq)).toContain(topSeq + 1)
+
+      act(() => source.emit('run-event', note(topSeq + 2)))
+      expect(result.current.visibleEvents.map(({ seq }) => seq)).toEqual(expectedOldWindow)
+      expect(result.current.currentEvents.map(({ seq }) => seq)).toContain(topSeq + 2)
+
+      const historyCalls = mockHistory.mock.calls.length
+      const contextCalls = mockContext.mock.calls.length
+      observe = true
+      await act(() => result.current.jumpToLatest())
+      await waitFor(() => expect(result.current.visibleEvents.map(({ seq }) => seq)).toEqual([topSeq, topSeq + 1, topSeq + 2]))
+      expect(result.current.retainedPages).toBe(1)
+      expect(mockHistory).toHaveBeenCalledTimes(historyCalls)
+      expect(mockContext).toHaveBeenCalledTimes(contextCalls)
+      expect(FakeEventSource.instances).toHaveLength(1)
+      expect(pendingFlags.every((flag) => !flag)).toBe(true)
+    } finally {
+      unmount()
+      client.clear()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('compaction while browsing evicted older history updates the pinned tail without disturbing the reader', async () => {
+    FakeEventSource.instances = []
+    vi.stubGlobal('EventSource', FakeEventSource)
+    let newestReads = 0
+    const totalPages = MAX_HISTORY_PAGES + 1
+    const topSeq = totalPages * 100
+    const pagesByCursor: Record<string, RunHistoryPage> = {}
+    for (let index = 1; index < totalPages; index += 1) {
+      const seq = (totalPages - index) * 100
+      const olderSeq = seq - 100
+      pagesByCursor[`older-${seq}`] = page(seq, {
+        ...(olderSeq > 0 ? { olderCursor: `older-${olderSeq}`, hasOlder: true } : { hasOlder: false }),
+        newerCursor: `newer-${seq}`,
+      })
+    }
+    mockHistory.mockImplementation(async (_id, cursor) => {
+      if (cursor !== undefined) return pagesByCursor[cursor]!
+      newestReads += 1
+      return newestReads === 1
+        ? page(topSeq, { olderCursor: `older-${topSeq - 100}`, hasOlder: true })
+        : tail(topSeq + 101, topSeq + 200)
+    })
+    mockContext.mockImplementation(async () => ({ ...context(), asOfSeq: newestReads <= 1 ? topSeq : topSeq + 200 }))
+    const { client, wrapper } = harness()
+    const { result, unmount } = renderHook(() => useRunHistory('run-1'), { wrapper })
+    try {
+      await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
+      for (let step = 0; step < MAX_HISTORY_PAGES; step += 1) {
+        await act(() => result.current.loadOlder())
+      }
+      const expectedOldWindow = Array.from({ length: MAX_HISTORY_PAGES }, (_, index) => (index + 1) * 100)
+      await waitFor(() => expect(result.current.visibleEvents.map(({ seq }) => seq)).toEqual(expectedOldWindow))
+
+      // Deliver 200 live frames to trigger compaction while the reader is still on the evicted older window.
+      act(() => {
+        for (let seq = topSeq + 1; seq <= topSeq + 200; seq += 1) FakeEventSource.instances[0]!.emit('run-event', note(seq))
+      })
+      await waitFor(() => expect(newestReads).toBe(2))
+      await waitFor(() => expect(FakeEventSource.instances.length).toBeGreaterThanOrEqual(2))
+      // Reader's visible window was NOT shifted or evicted by compaction.
+      expect(result.current.visibleEvents.map(({ seq }) => seq)).toEqual(expectedOldWindow)
+
+      // Jumping to latest switches synchronously to the compacted pinned tail.
+      await act(() => result.current.jumpToLatest())
+      await waitFor(() => expect(result.current.visibleEvents[0]?.seq).toBe(topSeq + 101))
+      expect(result.current.visibleEvents.at(-1)?.seq).toBe(topSeq + 200)
+    } finally {
+      unmount()
+      client.clear()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('prefetchOlder stages the next older page so loadOlder commits it without a second request', async () => {
+    const staged = deferred<RunHistoryPage>()
+    mockHistory.mockImplementation(async (_id, cursor) =>
+      cursor === 'older-100'
+        ? staged.promise
+        : page(100, { olderCursor: 'older-100', hasOlder: true }),
+    )
+    mockContext.mockResolvedValue(context())
+    const { client, wrapper } = harness()
+    const { result, unmount } = renderHook(() => useRunHistory('run-1'), { wrapper })
+    try {
+      await waitFor(() => expect(result.current.hasOlder).toBe(true))
+      expect(mockHistory).toHaveBeenCalledTimes(1)
+
+      act(() => result.current.prefetchOlder?.())
+      // Repeated prefetch calls for the same cursor are deduplicated.
+      act(() => result.current.prefetchOlder?.())
+      expect(mockHistory).toHaveBeenCalledTimes(2)
+      // Staging does not mutate visibleEvents before loadOlder commits through the scroller.
+      await act(async () => {
+        staged.resolve(page(50, { newerCursor: 'newer-50', hasOlder: false }))
+        await staged.promise
+      })
+      expect(result.current.visibleEvents.map(({ seq }) => seq)).toEqual([100])
+
+      // loadOlder consumes the staged page immediately without another network call.
+      await act(() => result.current.loadOlder())
+      await waitFor(() => expect(result.current.visibleEvents.map(({ seq }) => seq)).toEqual([50, 100]))
+      expect(mockHistory).toHaveBeenCalledTimes(2)
+    } finally {
+      unmount()
+      client.clear()
+    }
+  })
+
+  it('recovers cleanly when a background prefetchOlder fails and retries on loadOlder', async () => {
+    let olderAttempts = 0
+    mockHistory.mockImplementation(async (_id, cursor) => {
+      if (cursor !== 'older-100') return page(100, { olderCursor: 'older-100', hasOlder: true })
+      olderAttempts += 1
+      if (olderAttempts === 1) throw new Error('transient network error')
+      return page(50, { newerCursor: 'newer-50', hasOlder: false })
+    })
+    mockContext.mockResolvedValue(context())
+    const { client, wrapper } = harness()
+    const { result, unmount } = renderHook(() => useRunHistory('run-1'), { wrapper })
+    try {
+      await waitFor(() => expect(result.current.hasOlder).toBe(true))
+      await act(async () => {
+        result.current.prefetchOlder?.()
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(olderAttempts).toBe(1)
+      expect(result.current.olderError).toBeUndefined()
+
+      await act(() => result.current.loadOlder())
+      await waitFor(() => expect(result.current.visibleEvents.map(({ seq }) => seq)).toEqual([50, 100]))
+      expect(olderAttempts).toBe(2)
+    } finally {
+      unmount()
+      client.clear()
+    }
   })
 
   it('compacts a long live prefix into a fresh persisted tail page', async () => {
