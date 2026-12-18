@@ -1,7 +1,7 @@
 import { productEnv } from '../../core/product-env.ts';
 import { ForgeRateLimitedError, z } from '@hearsay-tools/squawk/plugin';
 import { githubContext } from '../../server/github-cli.ts';
-import { assertInteractiveGithubGateReady, CACHE_MS, firstLine, runInteractiveGh } from './github-shared.ts';
+import { assertInteractiveGithubGateReady, CACHE_MS, ghUnavailableReason, runInteractiveGh } from './github-shared.ts';
 import { recordGithubCacheHit } from './github-telemetry.ts';
 import { SingleflightGroup } from './singleflight.ts';
 import type { ForgePrDiffResult } from './types.ts';
@@ -142,12 +142,7 @@ export async function fetchGithubPrDiff(
       if (/HTTP 404|Could not resolve to a PullRequest|no pull requests found/i.test(message)) {
         throw new ForgePrNotFoundError(`Pull request #${number} was not found`);
       }
-      return {
-        available: false,
-        reason: /ENOENT/.test(message)
-          ? 'gh CLI not found — install it and run `gh auth login`'
-          : firstLine(message),
-      };
+      return { available: false, reason: ghUnavailableReason(err) };
     }
   });
 }

@@ -1,15 +1,15 @@
-import { ForgeRateLimitedError } from '@hearsay-tools/squawk/plugin';
 import { productEnv } from '../../core/product-env.ts';
 import { githubContext, type GithubContext } from '../../server/github-cli.ts';
 import {
   assertInteractiveGithubGateReady,
   CACHE_MS,
-  firstLine,
+  ghUnavailableReason,
   mockGithub,
   refStatusGraphql,
   resolveRepoHandleStrict,
 } from './github-shared.ts';
 import { recordGithubCacheHit } from './github-telemetry.ts';
+import { BatchedSingleflight } from './singleflight.ts';
 import type { ChecksGlyph } from './github-checks.ts';
 import {
   derivePrReferenceStatus,
@@ -27,14 +27,12 @@ const refStatusCache = new Map<
 const REF_STATUS_CACHE_MAX = 500;
 
 type RefStatusResult = { resolved: ResolvedReference | null; unknownSince?: number } | { reason: string };
-const refStatusFlights = new Map<string, Promise<RefStatusResult>>();
-const refStatusRefreshFlights = new Map<string, Promise<RefStatusResult>>();
+const refStatusFlights = new BatchedSingleflight<RefStatusResult>(REF_STATUS_CACHE_MAX);
 
 /** Test-only: drop the per-reference cache so cases don't leak state into each other. */
 export function __clearRefStatusCacheForTests(): void {
   refStatusCache.clear();
   refStatusFlights.clear();
-  refStatusRefreshFlights.clear();
 }
 
 /** Test-only: warm the cache the way the lazy route would have. */
@@ -53,8 +51,7 @@ export function __seedRefStatusCacheForTests(
 export function forgetRefStatus(repoRoot: string, number: number): void {
   const key = refStatusKey(repoRoot, number);
   refStatusCache.delete(key);
-  refStatusFlights.delete(key);
-  refStatusRefreshFlights.delete(key);
+  refStatusFlights.invalidate(key);
 }
 
 /**
@@ -115,57 +112,38 @@ function batchRecheckAfter(rechecks: (number | null)[]): number | null {
   return soonest;
 }
 
-async function sharedRefStatusMisses(
+function sharedRefStatusMisses(
   repoRoot: string,
   numbers: number[],
   context: GithubContext,
   refresh: boolean,
 ): Promise<Array<[number, RefStatusResult]>> {
-  const pending = new Map<number, Promise<RefStatusResult>>();
-  const owned: number[] = [];
-  const targetFlights = refresh ? refStatusRefreshFlights : refStatusFlights;
-  for (const n of numbers) {
-    const key = refStatusKey(repoRoot, n, context);
-    const flight = refresh ? undefined : (refStatusRefreshFlights.get(key) ?? refStatusFlights.get(key));
-    if (flight) pending.set(n, flight);
-    else {
-      if (refresh) {
-        refStatusFlights.delete(key);
-        refStatusRefreshFlights.delete(key);
+  return refStatusFlights.run(
+    numbers,
+    (n) => refStatusKey(repoRoot, n, context),
+    refresh,
+    (owned) => {
+      assertInteractiveGithubGateReady();
+      return (async () => {
+        const handle = await resolveRepoHandleStrict(repoRoot, context);
+        if (!handle) throw new Error('repository handle unavailable');
+        return fetchRefStatuses(refStatusGraphql(repoRoot, context, 'refStatus'), handle.owner, handle.name, owned);
+      })();
+    },
+    (n, key, result, canStore) => {
+      if (result.failed.includes(n)) return { reason: result.reason ?? 'GitHub could not be reached' };
+      const storedAt = Date.now();
+      const entry = result.resolved[n] ?? null;
+      const unknownSince = entry?.mergeable === 'unknown'
+        ? (refStatusCache.get(key)?.unknownSince ?? storedAt) : undefined;
+      const value = { resolved: entry, ...(unknownSince === undefined ? {} : { unknownSince }) };
+      if (canStore()) {
+        refStatusCache.set(key, { at: storedAt, ...value });
+        while (refStatusCache.size > REF_STATUS_CACHE_MAX) refStatusCache.delete(refStatusCache.keys().next().value!);
       }
-      owned.push(n);
-    }
-  }
-  if (owned.length) {
-    assertInteractiveGithubGateReady();
-    const batch = (async () => {
-      const handle = await resolveRepoHandleStrict(repoRoot, context);
-      if (!handle) throw new Error('repository handle unavailable');
-      return fetchRefStatuses(refStatusGraphql(repoRoot, context, 'refStatus'), handle.owner, handle.name, owned);
-    })();
-    for (const n of owned) {
-      const key = refStatusKey(repoRoot, n, context);
-      const tracked = targetFlights.size < REF_STATUS_CACHE_MAX;
-      const promise: Promise<RefStatusResult> = batch.then(result => {
-        if (result.failed.includes(n)) return { reason: result.reason ?? 'GitHub could not be reached' };
-        const storedAt = Date.now();
-        const entry = result.resolved[n] ?? null;
-        const unknownSince = entry?.mergeable === 'unknown'
-          ? (refStatusCache.get(key)?.unknownSince ?? storedAt) : undefined;
-        const value = { resolved: entry, ...(unknownSince === undefined ? {} : { unknownSince }) };
-        if (tracked && targetFlights.get(key) === promise) {
-          refStatusCache.set(key, { at: storedAt, ...value });
-          while (refStatusCache.size > REF_STATUS_CACHE_MAX) refStatusCache.delete(refStatusCache.keys().next().value!);
-        }
-        return value;
-      }).finally(() => {
-        if (targetFlights.get(key) === promise) targetFlights.delete(key);
-      });
-      if (tracked) targetFlights.set(key, promise);
-      pending.set(n, promise);
-    }
-  }
-  return Promise.all(numbers.map(async n => [n, await pending.get(n)!] as [number, RefStatusResult]));
+      return value;
+    },
+  );
 }
 
 /**
@@ -235,13 +213,9 @@ export async function fetchGithubRefStatus(
       recheckAfterMs: batchRecheckAfter(rechecks),
     };
   } catch (err) {
-    if (err instanceof ForgeRateLimitedError) throw err;
-    const message = err instanceof Error ? err.message : String(err);
     return {
       available: false,
-      reason: /ENOENT/.test(message)
-        ? 'gh CLI not found — install it and run `gh auth login`'
-        : firstLine(message),
+      reason: ghUnavailableReason(err),
       recheckAfterMs: REF_STATUS_RETRY_MS,
     };
   }

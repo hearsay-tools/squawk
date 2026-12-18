@@ -74,3 +74,73 @@ export class SingleflightGroup<T> {
     return entry.promise;
   }
 }
+
+/**
+ * Per-item batched singleflight coalescing for GraphQL batch readers (`checks`, `commentCounts`,
+ * `refStatus`). Identical and overlapping normal misses share per-item flights while bounding
+ * retained flight ownership to `maxFlights`; `refresh: true` detaches prior flights so stale
+ * responses never overwrite newer cache writes.
+ */
+export class BatchedSingleflight<TResult> {
+  private readonly normal = new Map<string, Promise<TResult>>();
+  private readonly refresh = new Map<string, Promise<TResult>>();
+  private readonly maxFlights: number;
+
+  constructor(maxFlights: number) {
+    this.maxFlights = maxFlights;
+  }
+
+  run<TBatch>(
+    items: readonly number[],
+    keyOf: (n: number) => string,
+    isRefresh: boolean,
+    loadBatch: (owned: number[]) => Promise<TBatch>,
+    resolveItem: (n: number, key: string, batch: TBatch, canStore: () => boolean) => TResult,
+  ): Promise<Array<[number, TResult]>> {
+    const pending = new Map<number, Promise<TResult>>();
+    const owned: number[] = [];
+    const target = isRefresh ? this.refresh : this.normal;
+    for (const n of items) {
+      const key = keyOf(n);
+      const flight = isRefresh ? undefined : (this.refresh.get(key) ?? this.normal.get(key));
+      if (flight) pending.set(n, flight);
+      else {
+        if (isRefresh) {
+          this.normal.delete(key);
+          this.refresh.delete(key);
+        }
+        owned.push(n);
+      }
+    }
+    if (owned.length > 0) {
+      const batch = loadBatch(owned);
+      for (const n of owned) {
+        const key = keyOf(n);
+        const tracked = target.size < this.maxFlights;
+        const promise: Promise<TResult> = batch.then((batchResult) =>
+          resolveItem(n, key, batchResult, () => tracked && target.get(key) === promise),
+        ).finally(() => {
+          if (target.get(key) === promise) target.delete(key);
+        });
+        if (tracked) target.set(key, promise);
+        pending.set(n, promise);
+      }
+    }
+    return Promise.all(items.map(async (n) => [n, await pending.get(n)!] as [number, TResult]));
+  }
+
+  invalidate(key: string): void {
+    this.normal.delete(key);
+    this.refresh.delete(key);
+  }
+
+  invalidateMatching(predicate: (key: string) => boolean): void {
+    for (const key of [...this.normal.keys()]) if (predicate(key)) this.normal.delete(key);
+    for (const key of [...this.refresh.keys()]) if (predicate(key)) this.refresh.delete(key);
+  }
+
+  clear(): void {
+    this.normal.clear();
+    this.refresh.clear();
+  }
+}

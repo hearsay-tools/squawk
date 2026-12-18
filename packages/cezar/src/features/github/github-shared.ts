@@ -140,6 +140,15 @@ export function firstLine(s: string): string {
   return s.split('\n').find((l) => l.trim().length > 0)?.trim() ?? 'gh failed';
 }
 
+/** Rethrows rate limits; otherwise maps a `gh` failure to a single user-facing hint. */
+export function ghUnavailableReason(err: unknown): string {
+  if (err instanceof ForgeRateLimitedError) throw err;
+  const message = err instanceof Error ? err.message : String(err);
+  return /ENOENT/.test(message)
+    ? 'gh CLI not found — install it and run `gh auth login`'
+    : firstLine(message);
+}
+
 /**
  * The repo handle, memoized in the same map `resolveRepoHandle` uses — but rethrowing instead of
  * answering `null`.

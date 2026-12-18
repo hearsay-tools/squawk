@@ -4,6 +4,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { parse as parseYaml } from 'yaml';
+import { ghHostsFile } from '../core/backend-detect.ts';
 import { parseRemote, type ForgeRemote } from '../core/forge-registry.ts';
 import { GithubRateLimitedError, githubRequestGate } from '../core/github-request-gate.ts';
 
@@ -26,13 +27,6 @@ export interface GithubContext {
 
 function sha256Hex16(value: string): string {
   return createHash('sha256').update(value).digest('hex').slice(0, 16);
-}
-
-function ghHostsFilePath(env: NodeJS.ProcessEnv): string | undefined {
-  if (env.GH_CONFIG_DIR) return join(env.GH_CONFIG_DIR, 'hosts.yml');
-  if (env.XDG_CONFIG_HOME) return join(env.XDG_CONFIG_HOME, 'gh', 'hosts.yml');
-  if (process.platform === 'win32' && env.AppData) return join(env.AppData, 'GitHub CLI', 'hosts.yml');
-  return env.HOME ? join(env.HOME, '.config', 'gh', 'hosts.yml') : undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -59,7 +53,7 @@ function readOauthToken(entry: Record<string, unknown>, activeUser: string): str
 
 /**
  * Derive a local auth identity fingerprint without spawning `gh` (spec 2026-12-18-forge-local-cache
- * Decision #3). Secret tokens are only hashed (16-hex SHA-256 prefix) and never stored or logged.
+ * Decision 3). Secret tokens are only hashed (16-hex SHA-256 prefix) and never stored or logged.
  * When no env token or readable `hosts.yml` active user exists, fails closed with `persistOnDisk: false`.
  */
 export function resolveGithubAuthFingerprint(env: NodeJS.ProcessEnv = process.env): GithubAuthFingerprint {
@@ -70,7 +64,7 @@ export function resolveGithubAuthFingerprint(env: NodeJS.ProcessEnv = process.en
   if (envToken) {
     return { fingerprint: `env:${sha256Hex16(envToken)}`, persistOnDisk: true };
   }
-  const hostsPath = ghHostsFilePath(env);
+  const hostsPath = ghHostsFile(env);
   if (!hostsPath) return { fingerprint: 'unknown', persistOnDisk: false };
   try {
     const raw = readFileSync(hostsPath, 'utf8');

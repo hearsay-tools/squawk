@@ -18,6 +18,7 @@ import {
   firstLine,
   ghFailureReason,
   ghGraphqlArgs,
+  ghUnavailableReason,
   mockGithub,
   refStatusGraphql,
   resolveRepoHandleStrict,
@@ -25,7 +26,7 @@ import {
   type GraphqlRunner,
 } from './github-shared.ts';
 import { recordGithubCacheHit } from './github-telemetry.ts';
-import { SingleflightGroup } from './singleflight.ts';
+import { BatchedSingleflight, SingleflightGroup } from './singleflight.ts';
 import type { ForgeComment, ForgeCommentsData, ForgeTimelineEvent } from './types.ts';
 
 const ghCommentUser = z.object({ login: z.string(), avatar_url: z.string().nullish() }).nullish();
@@ -121,7 +122,6 @@ export function __clearCommentsCacheForTests(): void {
   commentsFlights.clear();
   commentCountsCache.clear();
   commentCountFlights.clear();
-  commentCountRefreshFlights.clear();
 }
 
 const itemCache = new Map<string, { at: number; data: Extract<GithubItemResponse, { available: true }> }>();
@@ -184,14 +184,7 @@ export async function fetchGithubItem(
       }
       return data;
     } catch (err) {
-      if (err instanceof ForgeRateLimitedError) throw err;
-      const message = err instanceof Error ? err.message : String(err);
-      return {
-        available: false,
-        reason: /ENOENT/.test(message)
-          ? 'gh CLI not found — install it and run `gh auth login`'
-          : firstLine(message),
-      };
+      return { available: false, reason: ghUnavailableReason(err) };
     }
   });
 }
@@ -231,8 +224,7 @@ async function fetchItemDetail(
 
 const commentCountsCache = new Map<string, { at: number; count: number }>();
 type CommentCountFlightResult = { count: number | undefined } | { reason: string };
-const commentCountFlights = new Map<string, Promise<CommentCountFlightResult>>();
-const commentCountRefreshFlights = new Map<string, Promise<CommentCountFlightResult>>();
+const commentCountFlights = new BatchedSingleflight<CommentCountFlightResult>(CHECKS_CACHE_MAX);
 const commentCountsSchema = z.object({
   data: z.object({
     repository: z.record(z.string(), z.object({ comments: z.object({ totalCount: z.number().int().nonnegative() }) }).nullable()),
@@ -241,77 +233,58 @@ const commentCountsSchema = z.object({
 
 export function evictGithubCommentCaches(contextKey: string): void {
   const prefix = `${contextKey}\0`;
-  for (const map of [commentCountsCache, commentCountFlights, commentCountRefreshFlights, commentsCache, itemCache] as const) {
+  for (const map of [commentCountsCache, commentsCache, itemCache] as const) {
     for (const key of [...map.keys()]) {
       if (key.startsWith(prefix)) map.delete(key);
     }
   }
+  commentCountFlights.invalidateMatching((key) => key.startsWith(prefix));
   commentsFlights.invalidateMatching((key) => key.startsWith(prefix));
   itemFlights.invalidateMatching((key) => key.startsWith(prefix));
 }
 
-async function sharedCommentCountMisses(
+function sharedCommentCountMisses(
   repoRoot: string,
   kind: 'issue' | 'pr',
   misses: number[],
   context: GithubContext,
   refresh: boolean,
 ): Promise<Array<[number, CommentCountFlightResult]>> {
-  const pending = new Map<number, Promise<CommentCountFlightResult>>();
-  const owned: number[] = [];
-  const targetFlights = refresh ? commentCountRefreshFlights : commentCountFlights;
-  const keyOf = (n: number) => `${context.key}\0${kind}\0${n}`;
-  for (const n of misses) {
-    const key = keyOf(n);
-    const flight = refresh ? undefined : (commentCountRefreshFlights.get(key) ?? commentCountFlights.get(key));
-    if (flight) pending.set(n, flight);
-    else {
-      if (refresh) {
-        commentCountFlights.delete(key);
-        commentCountRefreshFlights.delete(key);
-      }
-      owned.push(n);
-    }
-  }
-  if (owned.length > 0) {
-    assertInteractiveGithubGateReady();
-    const batch = (async (): Promise<{ rows: Record<string, { comments: { totalCount: number } } | null> } | { reason: string }> => {
-      const handle = await resolveRepoHandleStrict(repoRoot, context);
-      if (!handle) return { reason: 'Could not resolve this repository on GitHub.' };
-      const fields = owned.map((n) => `n${n}: issueOrPullRequest(number: ${n}) {
+  return commentCountFlights.run(
+    misses,
+    (n) => `${context.key}\0${kind}\0${n}`,
+    refresh,
+    (owned) => {
+      assertInteractiveGithubGateReady();
+      return (async (): Promise<{ rows: Record<string, { comments: { totalCount: number } } | null> } | { reason: string }> => {
+        const handle = await resolveRepoHandleStrict(repoRoot, context);
+        if (!handle) return { reason: 'Could not resolve this repository on GitHub.' };
+        const fields = owned.map((n) => `n${n}: issueOrPullRequest(number: ${n}) {
       ... on Issue { comments { totalCount } }
       ... on PullRequest { comments { totalCount } }
     }`).join('\n');
-      const raw = await refStatusGraphql(repoRoot, context, 'commentCounts')(
-        `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${fields} } }`,
-        { owner: handle.owner, name: handle.name },
-      );
-      return { rows: commentCountsSchema.parse(JSON.parse(raw)).data.repository };
-    })();
-    for (const n of owned) {
-      const key = keyOf(n);
-      const tracked = targetFlights.size < CHECKS_CACHE_MAX;
-      const promise: Promise<CommentCountFlightResult> = batch.then((result) => {
-        if ('reason' in result) return { reason: result.reason };
-        const count = result.rows[`n${n}`]?.comments.totalCount;
-        if (count !== undefined && tracked && targetFlights.get(key) === promise) {
-          commentCountsCache.delete(key);
-          commentCountsCache.set(key, { at: Date.now(), count });
-          while (commentCountsCache.size > CHECKS_CACHE_MAX) {
-            const oldest = commentCountsCache.keys().next().value;
-            if (oldest === undefined) break;
-            commentCountsCache.delete(oldest);
-          }
+        const raw = await refStatusGraphql(repoRoot, context, 'commentCounts')(
+          `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${fields} } }`,
+          { owner: handle.owner, name: handle.name },
+        );
+        return { rows: commentCountsSchema.parse(JSON.parse(raw)).data.repository };
+      })();
+    },
+    (n, key, result, canStore) => {
+      if ('reason' in result) return { reason: result.reason };
+      const count = result.rows[`n${n}`]?.comments.totalCount;
+      if (count !== undefined && canStore()) {
+        commentCountsCache.delete(key);
+        commentCountsCache.set(key, { at: Date.now(), count });
+        while (commentCountsCache.size > CHECKS_CACHE_MAX) {
+          const oldest = commentCountsCache.keys().next().value;
+          if (oldest === undefined) break;
+          commentCountsCache.delete(oldest);
         }
-        return { count };
-      }).finally(() => {
-        if (targetFlights.get(key) === promise) targetFlights.delete(key);
-      });
-      if (tracked) targetFlights.set(key, promise);
-      pending.set(n, promise);
-    }
-  }
-  return Promise.all(misses.map(async (n) => [n, await pending.get(n)!] as [number, CommentCountFlightResult]));
+      }
+      return { count };
+    },
+  );
 }
 
 /**
