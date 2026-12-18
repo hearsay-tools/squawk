@@ -166,10 +166,10 @@ describe('desktop sidebar slots', () => {
   })
 
   it('hides the Needs you count when zero', () => {
-    renderShell('/p/demo/skills', { needsYou: 2 })
+    renderShell('/p/demo/skills', { projectCounts: { needsYou: 2 } })
     expect(slot('count', sidebar())).not.toBeNull()
     cleanup()
-    renderShell('/p/demo/skills', { needsYou: 0 })
+    renderShell('/p/demo/skills', { projectCounts: { needsYou: 0 } })
     expect(slot('count', sidebar())).toBeNull()
   })
 })

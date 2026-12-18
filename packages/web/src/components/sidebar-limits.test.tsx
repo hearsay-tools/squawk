@@ -39,8 +39,8 @@ const runs = ([
   { id: 'f-plain', title: 'Unpinned finished', workflow: 'default', task: 'task', status: RUN_STATUS.done, createdAt: FIXED_TIME, tokensUsed: 0, archived: false, steps: [], referencedIssueUrl: 'https://github.com/o/r/issues/32' },
 ] as RunRecord[]).map(summaryOf)
 
-const EXPECTED_IDS = [...Array.from({ length: 12 }, (_, i) => `n${i + 1}`), 'w-pin', 'f-pin']
-const EXPECTED_ISSUES = [...Array.from({ length: 12 }, (_, i) => String(i + 1)), '21', '31'].sort()
+const EXPECTED_IDS = [...Array.from({ length: 12 }, (_, i) => `n${i + 1}`), 'w-pin', 'w-plain', 'f-pin']
+const EXPECTED_ISSUES = [...Array.from({ length: 12 }, (_, i) => String(i + 1)), '21', '22', '31'].sort()
 beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
   vi.stubGlobal('ResizeObserver', class { observe() {}; unobserve() {}; disconnect() {} })
@@ -56,7 +56,7 @@ function renderSidebar(client: ReturnType<typeof createQueryClient>, surface: 'd
   return () => Array.from(container.querySelectorAll('[data-slot="task-row"]')).map(el => el.getAttribute('data-run-id'))
 }
 
-it.each([['desktop', true], ['mobile', true], ['desktop', false], ['mobile', false]] as const)('%s renders uncapped Needs you and pinned-only Working/Finished and requests matching references (boot alias: %s)', async (surface, boot) => {
+it.each([['desktop', true], ['mobile', true], ['desktop', false], ['mobile', false]] as const)('%s renders uncapped Needs you and all Working and pinned history and requests matching references (boot alias: %s)', async (surface, boot) => {
   const projectId = boot ? 'boot' : 'shop'
   const cacheScope = boot ? 'default' : projectId
   // Legacy stored sidebarLimits remain readable in cache/storage without capping Needs you.

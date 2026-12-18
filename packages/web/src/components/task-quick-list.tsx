@@ -47,9 +47,8 @@ import { cn } from '@/lib/utils'
 
 /**
  * The sidebar's task quick-list (spec, "App shell & navigation", D8): the header with the origin
- * filter, then every Needs you task (uncapped, any origin) plus pinned-only Working and Finished
- * tasks. An automation task wears a zap on its meta line. The origin filter narrows pinned Working
- * and Finished rows only (`lib/sidebar-origin.ts`).
+ * filter, then every Needs you task (uncapped, any origin), all Working tasks and Finished
+ * pins, failures and unread outcomes. The filter narrows only Working and Finished.
  *
  * Presentational — every decision it paints (which bucket, which order, which dot) is made by
  * `lib/task-groups.ts`, `lib/sidebar-origin.ts` and `lib/attention.ts`, which are pure and
@@ -123,7 +122,7 @@ export function TaskQuickList({
         <p className="px-3 py-3.5 text-xs text-soft-foreground">
           {origin === 'all'
             ? (counts.all ?? 0) > 0
-              ? 'No tasks need you or are pinned.'
+              ? 'No active tasks, failures, unread results or pins.'
               : 'No tasks yet — describe one.'
             : origin === 'direct'
               ? 'No direct tasks.'
@@ -212,8 +211,8 @@ function pickRemovalFocusTarget(
  * Keeps keyboard focus inside the sidebar list when a focused row moves or leaves without being
  * archived/removed:
  *  1. Status move within the sidebar -> the moved row's link, or its folded section toggle.
- *  2. Pinned run hidden by the active origin filter -> the origin filter control.
- *  3. Unpinned Working/Finished row (or unpinned Needs you row leaving Needs you) -> the next or
+ *  2. Run hidden by the active origin filter -> the origin filter control.
+ *  3. Removed Finished row (or unpinned Needs you row leaving Needs you) -> the next or
  *     previous sibling row in the same group, else a group toggle, else the list heading (`Tasks`).
  *  4. Archived or deleted runs -> left to `useSidebarArchive` or the caller.
  */

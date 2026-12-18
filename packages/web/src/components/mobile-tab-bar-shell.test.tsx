@@ -66,7 +66,7 @@ describe('AppShell mobile tab bar (#621)', () => {
   it.each(['/needs-you', '/working', '/finished', '/tools', '/settings/global/projects'])(
     'badges Needs you with the workspace needs-you total and keeps workspace tabs on the global route %s (hearsay-tools/squawk#4882, hearsay-tools/squawk#5453)',
     (entry) => {
-      renderShell(entry, { needsYou: 2 })
+      renderShell(entry, { projectCounts: { needsYou: 2 } })
       const needs = tabBar()!.querySelector('[data-tab="/needs-you"]')!
       const working = tabBar()!.querySelector('[data-tab="/working"]')!
       const finished = tabBar()!.querySelector('[data-tab="/finished"]')!

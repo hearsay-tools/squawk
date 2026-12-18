@@ -230,12 +230,12 @@ describe('task quick-list', () => {
     )
   })
 
-  it('groups attention before pinned finished outcomes while omitting unpinned finished rows from the sidebar', () => {
+  it('groups attention before pins and unpinned failures', () => {
     // Sample the complete grouping at the assertion, after any setup-time remount.
     const expectedBuckets = ['Needs you', 'Finished']
     // Historical variant runs are ordinary rows since the compare page was retired
-    // (hearsay-tools/cezarion#1760). Unpinned `fix-failed` lives on /finished, not the sidebar.
-    const expectedRows = ['fix-var-a', 'fix-var-b', 'fix-review-pr', 'fix-done']
+    // (hearsay-tools/cezarion#1760). The read failure stays visible after the pin.
+    const expectedRows = ['fix-var-a', 'fix-var-b', 'fix-review-pr', 'fix-done', 'fix-failed']
     const title = 'Structured changes endpoint for the git view'
     const sample = browser.waitForValue<{ buckets: string[]; rows: string[]; text: string }>(`(() => {
       const buckets = [...document.querySelectorAll('[data-slot="quick-list-bucket"]')]
@@ -250,7 +250,7 @@ describe('task quick-list', () => {
     expect(sample.buckets).toEqual(expectedBuckets)
     expect(sample.rows).toEqual(expectedRows)
     expect(sample.text).toContain(title)
-    expect(browser.count(`${ROW}[data-run-id="fix-failed"]`)).toBe(0)
+    expect(browser.count(`${ROW}[data-run-id="fix-failed"]`)).toBe(1)
   })
 
   // Rule: Accessibility rules (contrast; styles/accessibility.css).
@@ -1462,9 +1462,9 @@ describe('persistent task pins (#93)', () => {
     // The sidebar and the Finished table load independently after the desktop reload.
     const finishedRow = '[data-route="finished"] [data-task-row="true"][data-run-id="fix-failed"]'
     browser.waitForFunction(`document.querySelector('${finishedRow}') !== null`)
-    // Unpinning fix-failed removes its sidebar row while leaving it accessible on /finished.
+    // Unpinning a failure keeps it visible in both places.
     browser.click('[data-slot="sidebar"] [data-bucket="Finished"] [data-run-id="fix-failed"] [data-slot="pin-toggle"]')
-    browser.waitForFunction(`document.querySelector('[data-slot="sidebar"] [data-bucket="Finished"] [data-run-id="fix-failed"]') === null`)
+    browser.waitForFunction(`document.querySelector('[data-slot="sidebar"] [data-bucket="Finished"] [data-run-id="fix-failed"] [data-slot="pin-toggle"]')?.getAttribute('aria-pressed') === 'false'`)
     expect(browser.count('[data-slot="sidebar"] [data-bucket="Pinned"]')).toBe(0)
     expect(browser.count(finishedRow)).toBe(1)
     const unpinned = await (await fetch(`${baseUrl}/api/v1/runs/fix-failed`)).json()
@@ -1638,7 +1638,7 @@ describe('archive from the sidebar (#780)', () => {
     expect(back.pinned).toBe(true)
   })
 
-  it('omits the sidebar Archive all sweep button (Finished holds only pinned rows)', () => {
+  it('omits the sidebar Archive all sweep button', () => {
     expect(waitForSettledSample(browser, `(() => {
       if (window.__cezIdle !== true) return null
       return document.querySelectorAll('[data-action="archive-group"]').length

@@ -394,12 +394,16 @@ describe('GitHub desktop sidebar (#622)', () => {
         const nav = document.querySelector('[data-slot="view-tabs"]');
         const inner = nav.getBoundingClientRect().right - parseFloat(getComputedStyle(nav).paddingRight);
         const rows = [...nav.querySelectorAll('[data-view-tab]')];
+        const label = (row) => row.querySelector(':scope > span:not([data-slot="count"])');
         return {
           sidebar: Math.round(nav.getBoundingClientRect().width),
           overflow: rows.map((row) => Math.round(row.getBoundingClientRect().right - inner)).filter((over) => over > 0),
           heights: [...new Set(rows.map((row) => Math.round(row.getBoundingClientRect().height)))],
-          unlabeled: rows.filter((row) => row.innerText.trim() !== row.getAttribute('aria-label')).length,
-          current: nav.querySelector('[data-view-tab][aria-current="page"]').innerText.trim(),
+          unlabeled: rows.filter((row) => {
+            const text = label(row);
+            return !text?.clientWidth || text.scrollWidth > text.clientWidth || text.innerText.trim() !== row.getAttribute('aria-label');
+          }).length,
+          current: label(nav.querySelector('[data-view-tab][aria-current="page"]')).innerText.trim(),
           buttons: nav.querySelectorAll('button').length,
         };
       })()`) as { sidebar: number; overflow: number[]; heights: number[]; unlabeled: number; current: string; buttons: number }

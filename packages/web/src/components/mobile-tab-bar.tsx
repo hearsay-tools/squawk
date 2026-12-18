@@ -3,8 +3,7 @@ import * as React from 'react'
 import { EllipsisIcon } from '@/components/design-icons'
 import { MoreSheet } from '@/components/more-sheet'
 import { type NavItem } from '@/components/nav-items'
-import { AttentionBadge, FOR_YOU_CATEGORIES } from '@/components/signal-pill'
-import type { ProjectSignal } from '@/lib/project-signal'
+import { SignalCount } from '@/components/signal-pill'
 import { CockpitLink } from './cockpit-link'
 import { useLocation } from 'react-router'
 import { isToolsPathname } from '@/lib/app-shell-route'
@@ -13,9 +12,8 @@ import { cn } from '@/lib/utils'
 /** Tailwind's `md`, the same breakpoint the wrapper's `md:hidden` expresses in CSS. */
 const DESKTOP_MEDIA_QUERY = '(min-width: 768px)'
 
-/** The Needs you badge's placement, from the icon's box. */
-const TAB_COUNT = '-top-[4px] right-auto left-[22px]'
-const TAB_DOT = 'top-[15px] right-auto bottom-auto left-[26px]'
+/** The task badge placement, from the icon's box. */
+const TAB_COUNT = '-inset-bs-1 start-[22px]'
 
 // Five links plus More fit at 320px with 48px icon boxes. Keep existing page tabs
 // before allocating remaining slots to handler links, regardless of desktop order.
@@ -34,22 +32,16 @@ function phoneItems(items: readonly NavItem[]) {
  * `items` is `visibleNavItems(...)`, so the forge gate is decided once, for every surface. The
  * bar restricts it to items marked for the tab bar; the rest are the More sheet's.
  *
- * The Needs you badge shows only the states that are a reason to tap (amber needs you, red unread
- * failure): the current project's on a project route, the whole workspace's on a global route
- * (hearsay-tools/squawk#4882). Working and finished are status and stay off the bar.
+ * The three task tabs use the same counts as the sidebar, capped visually at 9+.
  */
 export function MobileTabBar({
   items,
   activeTo,
-  signal,
   workspace = false,
   projectName,
 }: {
   items: readonly NavItem[]
   activeTo: string | null
-  /** The current project's signal, or the workspace total on a global route; undefined while
-   *  unknown. */
-  signal?: ProjectSignal | undefined
   /** A global route: Tasks opens All tasks rather than a project list. */
   workspace?: boolean | undefined
   projectName?: string | null | undefined
@@ -98,13 +90,13 @@ export function MobileTabBar({
         {tabs.map((item) => {
           const active = item.to === activeTo
           const Icon = item.icon
-          const badge = item.badge ? { needsYou: item.badge, failedUnread: signal?.failedUnread ?? 0, inMotion: 0, finishedUnread: 0 } : null
+          const { badge } = item
           return (
             <CockpitLink external={item.external} workspace={workspace}
               key={item.to}
               to={item.to}
               data-tab={item.to}
-              aria-description={item.badge?.toString()}
+              aria-description={badge?.description}
               aria-current={active ? 'page' : undefined}
               className={cn(tabClass(active), item.to === '/needs-you' && 'min-w-max')}
             >
@@ -112,10 +104,8 @@ export function MobileTabBar({
               <span data-slot="mobile-tab-icon" className={iconClass(active)}>
                 <span className="relative flex">
                   <Icon aria-hidden="true" className="size-[21px]" />
-                  {/* The counter starts 1px right of the 21px icon and grows rightward, so it never
-                      covers the glyph; the dot sits centred under it, ring to ring, so the pair reads
-                      as one badge (hearsay-tools/squawk#5125). */}
-                  {badge ? <AttentionBadge signal={badge} categories={FOR_YOU_CATEGORIES} ring={active ? 'border-sidebar-row-selected' : 'border-sidebar'} countClassName={TAB_COUNT} dotClassName={TAB_DOT} /> : null}
+                  {badge && <SignalCount count={badge.count} tone={badge.tone}
+                    className={cn(TAB_COUNT, active ? 'border-sidebar-row-selected' : 'border-sidebar')} />}
                 </span>
               </span>
               <span className="max-w-full truncate">{item.label}</span>

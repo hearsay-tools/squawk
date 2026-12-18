@@ -53,17 +53,31 @@ const sorted = (buckets: QuickListBucket[]) => shape(buckets).map((line) => {
 })
 
 describe('sidebarBuckets', () => {
-  it('shows every Needs you task (pinned or unpinned) and only pinned Working and Finished tasks, without workers or a Pinned group', () => {
+  it('shows every Needs you task (pinned or unpinned) and all Working tasks plus pinned history, without workers or a Pinned group', () => {
     const buckets = sidebarBuckets(fixture(), 'all')
     expect(sorted(buckets)).toEqual([
       'Needs you: asks, manual-asks, pinned-asks',
-      'Working: busy, manual',
+      'Working: busy, busy-unpinned, manual, manual-unpinned',
       'Finished: autonomous, scheduled',
     ])
     // A pinned task that needs attention appears once, under Needs you (never duplicated).
     const allIds = buckets.flatMap((bucket) => bucket.rows.map((row) => row.run.id))
     expect(allIds.filter((id) => id === 'pinned-asks')).toEqual(['pinned-asks'])
     expect(buckets.some((bucket) => (bucket.label as string) === 'Pinned')).toBe(false)
+  })
+
+  it('keeps failures after opening, but only unread successes unless pinned', () => {
+    const finishedAt = run().createdAt
+    const seenAt = finishedAt
+    const failed = { status: RUN_STATUS.failed, finishedAt }
+    const runs = [
+      run({ ...failed, id: 'unread' }), auto({ ...failed, id: 'read', seenAt }),
+      run({ ...failed, id: 'archived', archived: true }), worker({ ...failed, id: 'worker' }),
+      run({ id: 'success', finishedAt }), run({ id: 'opened', finishedAt, seenAt }),
+      run({ id: 'pinned', finishedAt, seenAt, pinned: true }),
+    ]
+    expect(sorted(sidebarBuckets(runs, 'all'))).toEqual(['Finished: pinned, read, success, unread'])
+    expect(sorted(sidebarBuckets(runs, 'automations'))).toEqual(['Finished: read'])
   })
 
   it('never caps Needs you even with more than ten unpinned attention tasks', () => {
@@ -76,15 +90,15 @@ describe('sidebarBuckets', () => {
     expect(buckets[0]?.rows).toHaveLength(14)
   })
 
-  it('filters pinned Working and Finished by recorded origin, never by autonomy, and never Needs you', () => {
+  it('filters Working and Finished by recorded origin, never by autonomy, and never Needs you', () => {
     expect(sorted(sidebarBuckets(fixture(), 'direct'))).toEqual([
       'Needs you: asks, manual-asks, pinned-asks',
-      'Working: manual',
+      'Working: manual, manual-unpinned',
       'Finished: autonomous',
     ])
     expect(sorted(sidebarBuckets(fixture(), 'automations'))).toEqual([
       'Needs you: asks, manual-asks, pinned-asks',
-      'Working: busy',
+      'Working: busy, busy-unpinned',
       'Finished: scheduled',
     ])
   })
@@ -92,7 +106,7 @@ describe('sidebarBuckets', () => {
   it('drops sections emptied by pin filtering or the origin filter', () => {
     expect(shape(sidebarBuckets([run({ id: 'manual', pinned: true }), auto({ id: 'asks', status: RUN_STATUS.waiting })], 'automations'))).toEqual(['Needs you: asks'])
     expect(sidebarBuckets([run({ id: 'manual', pinned: true })], 'automations')).toEqual([])
-    expect(sidebarBuckets([run({ id: 'unpinned-work', status: RUN_STATUS.running }), run({ id: 'unpinned-done' })], 'all')).toEqual([])
+    expect(sidebarBuckets([run({ id: 'unpinned-done' })], 'all')).toEqual([])
   })
 
   it('keeps the queue numbers of the whole list for pinned queued tasks under a filter', () => {
@@ -107,13 +121,13 @@ describe('sidebarBuckets', () => {
 })
 
 describe('sidebarHidesRun', () => {
-  it('is true only for a pinned unarchived task of the other origin, under a filter', () => {
+  it('is true only for an otherwise visible task of the other origin, under a filter', () => {
     const hidden = (origin: 'all' | 'direct' | 'automations') => fixture().map((r) => r.id).filter((id) => sidebarHidesRun(fixture(), origin, id))
     expect(hidden('all')).toEqual([])
-    expect(hidden('direct')).toEqual(['scheduled', 'busy', 'worker'])
-    expect(hidden('automations')).toEqual(['manual', 'autonomous', 'pinned-asks'])
+    expect(hidden('direct')).toEqual(['scheduled', 'busy', 'busy-unpinned'])
+    expect(hidden('automations')).toEqual(['manual', 'manual-unpinned', 'autonomous'])
     expect(sidebarHidesRun(fixture(), 'direct', 'unknown')).toBe(false)
-    expect(sidebarHidesRun(fixture(), 'direct', 'busy-unpinned')).toBe(false)
+    expect(sidebarHidesRun(fixture(), 'direct', 'busy-unpinned')).toBe(true)
   })
 })
 

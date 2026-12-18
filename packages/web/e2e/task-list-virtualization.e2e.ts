@@ -18,8 +18,8 @@ afterAll(async () => { browser?.close(); await fixture?.stop() })
 
 // Samples every frame from now until stopped: the saved row's top and how many rows cover the viewport.
 const startFrames = (id: string) => `(() => {const owner=document.querySelector('[data-slot="main"]'),frames=window.__anchorFrames=[];window.__stopFrames=false;
-  const step=()=>{const view=owner.getBoundingClientRect(),row=document.querySelector('[data-run-id="${id}"]');
-    frames.push({top:row?row.getBoundingClientRect().top:null,rows:[...document.querySelectorAll('[data-task-item]')].filter(e=>{const r=e.getBoundingClientRect();return r.bottom>view.top&&r.top<view.bottom}).length});
+  const step=()=>{const view=owner.getBoundingClientRect(),row=owner.querySelector('[data-run-id="${id}"]');
+    frames.push({top:row?row.getBoundingClientRect().top:null,rows:[...owner.querySelectorAll('[data-task-item]')].filter(e=>{const r=e.getBoundingClientRect();return r.bottom>view.top&&r.top<view.bottom}).length});
     if(!window.__stopFrames&&frames.length<600)requestAnimationFrame(step)};requestAnimationFrame(step)})()`
 // A one-frame jump or an empty viewport is visible even when the final position is right.
 function expectEveryFrame(browser: AgentBrowser, top: number) {

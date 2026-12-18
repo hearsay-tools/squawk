@@ -14,7 +14,7 @@ import { focusWithKeyboard } from './contrast'
 // fixture-server starts: 1
 
 /**
- * Sidebar task membership, uncapped Needs you, pinned-only Working/Finished, unpinning focus
+ * Sidebar task membership, uncapped Needs you, all Working and unread or pinned results, unpinning focus
  * recovery + page reachability, desktop/mobile folding, and saved `sidebarLimits` tolerance
  * (hearsay-tools/squawk#5454).
  */
@@ -59,7 +59,7 @@ beforeAll(async () => {
       archived: false,
       steps: [],
     },
-    // Working: 2 pinned + 1 unpinned (only pinned appear in sidebar; all 3 appear on /working).
+    // Working: 2 pinned + 1 unpinned (all 3 appear here and on /working).
     {
       id: 'work-pin-1',
       title: 'Pinned working 1',
@@ -103,7 +103,7 @@ beforeAll(async () => {
       archived: false,
       steps: [],
     },
-    // Finished: 2 pinned + 1 unpinned (only pinned appear in sidebar; all 3 appear on /finished).
+    // Finished: 2 pinned + 1 unpinned (two read pins and one unread result).
     {
       id: 'done-pin-1',
       title: 'Pinned finished 1',
@@ -115,6 +115,7 @@ beforeAll(async () => {
       pinnedAt: new Date(now - 10_000).toISOString(),
       createdAt: new Date(now - 10_000).toISOString(),
       finishedAt: new Date(now - 10_000).toISOString(),
+      seenAt: new Date(now).toISOString(),
       tokensUsed: 0,
       archived: false,
       steps: [],
@@ -130,6 +131,7 @@ beforeAll(async () => {
       pinnedAt: new Date(now - 15_000).toISOString(),
       createdAt: new Date(now - 15_000).toISOString(),
       finishedAt: new Date(now - 15_000).toISOString(),
+      seenAt: new Date(now).toISOString(),
       tokensUsed: 0,
       archived: false,
       steps: [],
@@ -171,7 +173,7 @@ afterAll(async () => {
 })
 
 for (const width of [1440, 360]) for (const theme of ['light', 'dark']) {
-  it(`${width}px ${theme}: shows uncapped Needs you, pinned-only Working/Finished, folds headings without navigating, and omits removed controls`, () => {
+  it(`${width}px ${theme}: shows uncapped Needs you, all Working and unread or pinned results, folds headings without navigating, and omits removed controls`, () => {
     browser.setViewport(width, width === 360 ? 640 : 900)
     browser.goto(`${base}/p/${project}/settings`)
     browser.waitForFunction(`document.querySelector('[data-route="settings"]') !== null`)
@@ -221,8 +223,8 @@ for (const width of [1440, 360]) for (const theme of ['light', 'dark']) {
     expect(state).toEqual({
       buckets: ['Needs you', 'Working', 'Finished'],
       needsYouCount: 12,
-      workingIds: ['work-pin-1', 'work-pin-2'],
-      finishedIds: ['done-pin-1', 'done-pin-2'],
+      workingIds: ['work-pin-1', 'work-pin-2', 'work-unpinned'],
+      finishedIds: ['done-pin-1', 'done-pin-2', 'done-unpinned'],
       pinnedAttentionCount: 1,
       hasPinnedBucket: false,
       cutLinks: 0,
@@ -249,7 +251,7 @@ for (const width of [1440, 360]) for (const theme of ['light', 'dark']) {
   }, 120_000)
 }
 
-it('unpinning a Working or Finished task removes its sidebar row with keyboard focus recovery while leaving it accessible on /working and /finished', async () => {
+it('unpinning keeps work and removes read history with keyboard focus recovery while leaving it accessible on /working and /finished', async () => {
   try {
     browser.setViewport(1440, 900)
     browser.goto(`${base}/p/${project}/needs-you`)
@@ -257,19 +259,11 @@ it('unpinning a Working or Finished task removes its sidebar row with keyboard f
     browser.goto(`${base}/p/${project}/needs-you`)
     browser.waitForFunction(`document.querySelector('[data-slot="sidebar"] [data-bucket="Working"] [data-run-id="work-pin-1"]') !== null`)
 
-    // Unpin work-pin-1 from keyboard: row leaves sidebar and focus moves cleanly to sibling work-pin-2.
-    focusWithKeyboard(browser, '[data-slot="sidebar"] [data-bucket="Working"] [data-run-id="work-pin-1"] [data-slot="pin-toggle"]')
+    const pin = '[data-slot="sidebar"] [data-bucket="Working"] [data-run-id="work-pin-1"] [data-slot="pin-toggle"]'
+    focusWithKeyboard(browser, pin)
     browser.press('Enter')
-    const afterWorkUnpin = browser.waitForValue<{ gone: boolean; focusedRun: string | null; activeTag: string }>(`(() => {
-      if (document.querySelector('[data-slot="sidebar"] [data-run-id="work-pin-1"]') !== null) return null
-      const active = document.activeElement
-      return {
-        gone: true,
-        focusedRun: active?.closest('[data-slot="task-row"]')?.dataset.runId ?? null,
-        activeTag: active?.tagName ?? '',
-      }
-    })()`)
-    expect(afterWorkUnpin).toEqual({ gone: true, focusedRun: 'work-pin-2', activeTag: 'A' })
+    browser.waitForFunction(`document.querySelector('${pin}')?.getAttribute('aria-pressed') === 'false'`)
+    expect(browser.evaluate(`document.activeElement === document.querySelector('${pin}')`)).toBe(true)
 
     // Unpin done-pin-1 from keyboard: row leaves sidebar and focus moves cleanly to sibling done-pin-2.
     focusWithKeyboard(browser, '[data-slot="sidebar"] [data-bucket="Finished"] [data-run-id="done-pin-1"] [data-slot="pin-toggle"]')
