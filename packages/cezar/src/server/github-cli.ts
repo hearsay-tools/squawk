@@ -51,16 +51,23 @@ function readOauthToken(entry: Record<string, unknown>, activeUser: string): str
   return typeof entry.oauth_token === 'string' && entry.oauth_token.length > 0 ? entry.oauth_token : undefined;
 }
 
+function isGithubCloudHost(host: string): boolean {
+  return host === DEFAULT_GITHUB_HOST || host.endsWith('.ghe.com');
+}
+
 /**
  * Derive a local auth identity fingerprint without spawning `gh` (spec 2026-12-18-forge-local-cache
  * Decision 3). Secret tokens are only hashed (16-hex SHA-256 prefix) and never stored or logged.
  * When no env token or readable `hosts.yml` active user exists, fails closed with `persistOnDisk: false`.
  */
-export function resolveGithubAuthFingerprint(env: NodeJS.ProcessEnv = process.env): GithubAuthFingerprint {
-  const host = (env.GH_HOST?.trim() || DEFAULT_GITHUB_HOST).toLowerCase();
-  const envToken = host === DEFAULT_GITHUB_HOST
+export function resolveGithubAuthFingerprint(
+  env: NodeJS.ProcessEnv = process.env,
+  targetHost?: string | null,
+): GithubAuthFingerprint {
+  const host = (targetHost?.trim() || env.GH_HOST?.trim() || DEFAULT_GITHUB_HOST).toLowerCase();
+  const envToken = isGithubCloudHost(host)
     ? (env.GH_TOKEN || env.GITHUB_TOKEN)
-    : (env.GH_ENTERPRISE_TOKEN || env.GITHUB_ENTERPRISE_TOKEN || env.GH_TOKEN || env.GITHUB_TOKEN);
+    : (env.GH_ENTERPRISE_TOKEN || env.GITHUB_ENTERPRISE_TOKEN);
   if (envToken) {
     return { fingerprint: `env:${sha256Hex16(envToken)}`, persistOnDisk: true };
   }
@@ -199,7 +206,7 @@ export function githubContext(
   const sourceEnv = options?.env ?? process.env;
   const env = { GH_HOST: sourceEnv.GH_HOST, GH_CONFIG_DIR: sourceEnv.GH_CONFIG_DIR };
   const remote = readLocalGitRemote(repoRoot) ?? options?.remote ?? null;
-  const auth = resolveGithubAuthFingerprint(sourceEnv);
+  const auth = resolveGithubAuthFingerprint(sourceEnv, remote?.host);
   const key = JSON.stringify([
     repoRoot,
     remote?.host.toLowerCase() ?? null,

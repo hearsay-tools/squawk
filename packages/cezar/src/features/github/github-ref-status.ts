@@ -40,8 +40,9 @@ export function __seedRefStatusCacheForTests(
   repoRoot: string,
   entries: Array<[number, ResolvedReference]>,
 ): void {
+  const context = githubContext(repoRoot);
   for (const [number, resolved] of entries) {
-    refStatusCache.set(refStatusKey(repoRoot, number), { at: Date.now(), resolved });
+    refStatusCache.set(refStatusKey(repoRoot, number, context), { at: Date.now(), resolved });
   }
 }
 
@@ -62,9 +63,12 @@ export function readCachedRefStatuses(
   numbers: Iterable<number>,
 ): { prs: Record<number, ReferenceStatus>; issues: Record<number, ReferenceStatus> } {
   const out = { prs: {} as Record<number, ReferenceStatus>, issues: {} as Record<number, ReferenceStatus> };
+  const unique = new Set(numbers);
+  if (unique.size === 0) return out;
+  const context = githubContext(repoRoot);
   const now = Date.now();
-  for (const number of new Set(numbers)) {
-    const hit = refStatusCache.get(refStatusKey(repoRoot, number));
+  for (const number of unique) {
+    const hit = refStatusCache.get(refStatusKey(repoRoot, number, context));
     if (!hit || !hit.resolved || now - hit.at >= refStatusTtl(hit.resolved, hit.unknownSince, now)) continue;
     out[hit.resolved.kind === 'pr' ? 'prs' : 'issues'][number] = hit.resolved.status;
   }

@@ -4,6 +4,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const readFileSyncSpy = vi.hoisted(() => vi.fn());
+vi.mock('node:fs', async (original) => {
+  const actual = await original<typeof import('node:fs')>();
+  return {
+    ...actual,
+    readFileSync: (...args: Parameters<typeof actual.readFileSync>) => {
+      readFileSyncSpy(...args);
+      return actual.readFileSync(...args);
+    },
+  };
+});
 const execFileMock = vi.hoisted(() => vi.fn());
 vi.mock('node:child_process', async (original) => {
   const actual = await original<typeof import('node:child_process')>();
@@ -30,6 +41,7 @@ import {
   __clearPrDiffCacheForTests,
   __clearRefStatusCacheForTests,
   __clearRepoHandleCacheForTests,
+  __seedRefStatusCacheForTests,
   fetchGithub,
   fetchGithubChecks,
   fetchGithubCommentCounts,
@@ -40,6 +52,7 @@ import {
   fetchPrMergeState,
   githubCacheContext,
   githubCacheContextKey,
+  readCachedRefStatuses,
   readLocalGitRemote,
   resolveGithubAuthFingerprint,
 } from './github.ts';
@@ -209,6 +222,8 @@ describe('GitHub cache context keying and local authFingerprint (hearsay-tools/s
     vi.stubEnv('GH_TOKEN', '');
     vi.stubEnv('GITHUB_TOKEN', '');
     vi.stubEnv('GH_HOST', '');
+    vi.stubEnv('GH_ENTERPRISE_TOKEN', '');
+    vi.stubEnv('GITHUB_ENTERPRISE_TOKEN', '');
     vi.stubEnv('GH_CONFIG_DIR', '');
     tempDir = mkdtempSync(join(tmpdir(), 'hsq-gh-context-'));
     __clearRepoHandleCacheForTests();
@@ -220,6 +235,7 @@ describe('GitHub cache context keying and local authFingerprint (hearsay-tools/s
     __clearPrDiffCacheForTests();
     __clearMergeStateCacheForTests();
     execFileMock.mockReset();
+    readFileSyncSpy.mockClear();
   });
 
   afterEach(() => {
@@ -247,61 +263,26 @@ describe('GitHub cache context keying and local authFingerprint (hearsay-tools/s
     const configDir = join(tempDir, 'gh-config');
     mkdirSync(configDir, { recursive: true });
 
-    expect(resolveGithubAuthFingerprint({ GH_CONFIG_DIR: configDir })).toEqual({
-      fingerprint: 'unknown',
-      persistOnDisk: false,
-    });
+    expect(resolveGithubAuthFingerprint({ GH_CONFIG_DIR: configDir })).toEqual({ fingerprint: 'unknown', persistOnDisk: false });
 
     const hostsPath = join(configDir, 'hosts.yml');
-    writeFileSync(
-      hostsPath,
-      [
-        'github.com:',
-        '    git_protocol: https',
-        '    users:',
-        '        alice:',
-        '            oauth_token: gho_alice_secret',
-        '        bob:',
-        '            oauth_token: gho_bob_secret',
-        '    user: alice',
-        '',
-      ].join('\n'),
-    );
+    writeFileSync(hostsPath, 'github.com:\n    git_protocol: https\n    users:\n        alice:\n            oauth_token: gho_alice_secret\n        bob:\n            oauth_token: gho_bob_secret\n    user: alice\n');
     const alice = resolveGithubAuthFingerprint({ GH_CONFIG_DIR: configDir });
     expect(alice.persistOnDisk).toBe(true);
     expect(alice.fingerprint).toMatch(/^hosts:alice:[0-9a-f]{16}$/);
     expect(alice.fingerprint).not.toContain('gho_alice_secret');
 
-    writeFileSync(
-      hostsPath,
-      [
-        'github.com:',
-        '    git_protocol: https',
-        '    users:',
-        '        alice:',
-        '            oauth_token: gho_alice_secret',
-        '        bob:',
-        '            oauth_token: gho_bob_secret',
-        '    user: bob',
-        '',
-      ].join('\n'),
-    );
+    writeFileSync(hostsPath, 'github.com:\n    git_protocol: https\n    users:\n        alice:\n            oauth_token: gho_alice_secret\n        bob:\n            oauth_token: gho_bob_secret\n    user: bob\n');
     const bob = resolveGithubAuthFingerprint({ GH_CONFIG_DIR: configDir });
     expect(bob.persistOnDisk).toBe(true);
     expect(bob.fingerprint).toMatch(/^hosts:bob:[0-9a-f]{16}$/);
     expect(bob.fingerprint).not.toBe(alice.fingerprint);
 
     writeFileSync(hostsPath, 'github.com:\n    user: carol\n    git_protocol: ssh\n');
-    expect(resolveGithubAuthFingerprint({ GH_CONFIG_DIR: configDir })).toEqual({
-      fingerprint: 'hosts:carol',
-      persistOnDisk: true,
-    });
+    expect(resolveGithubAuthFingerprint({ GH_CONFIG_DIR: configDir })).toEqual({ fingerprint: 'hosts:carol', persistOnDisk: true });
 
     writeFileSync(hostsPath, 'github.com:\n    git_protocol: ssh\n');
-    expect(resolveGithubAuthFingerprint({ GH_CONFIG_DIR: configDir })).toEqual({
-      fingerprint: 'unknown',
-      persistOnDisk: false,
-    });
+    expect(resolveGithubAuthFingerprint({ GH_CONFIG_DIR: configDir })).toEqual({ fingerprint: 'unknown', persistOnDisk: false });
   });
 
   it('reads origin remote locally (including linked worktrees) and reflects git remote set-url immediately', () => {
@@ -383,5 +364,53 @@ describe('GitHub cache context keying and local authFingerprint (hearsay-tools/s
     current = VARIANT_B;
     execFileSync('git', ['remote', 'set-url', 'origin', 'https://github.com/acme/beta.git'], { cwd: repoDir });
     expectSurfacesMatch(await readAllSurfaces(repoDir, { owner: 'acme', repo: 'beta' }), VARIANT_B);
+  });
+
+  it('fingerprints effective github.com credentials even when enterprise GH_HOST and GH_ENTERPRISE_TOKEN are set', () => {
+    const repoDir = join(tempDir, 'ghe-override');
+    const configDir = join(tempDir, 'ghe-config');
+    mkdirSync(repoDir, { recursive: true });
+    mkdirSync(configDir, { recursive: true });
+    initRepo(repoDir, 'https://github.com/acme/alpha.git');
+    const baseEnv = { GH_HOST: 'ghe.corp.test', GH_ENTERPRISE_TOKEN: 'ghe_ent_secret', GH_CONFIG_DIR: configDir };
+
+    const tokA = githubCacheContextKey(repoDir, undefined, { ...baseEnv, GH_TOKEN: 'ghp_one' });
+    const tokB = githubCacheContextKey(repoDir, undefined, { ...baseEnv, GH_TOKEN: 'ghp_two' });
+    expect(tokA.key).not.toBe(tokB.key);
+
+    writeFileSync(join(configDir, 'hosts.yml'), 'github.com:\n    user: alice\n    oauth_token: gho_a\n');
+    const userA = githubCacheContextKey(repoDir, undefined, baseEnv);
+    writeFileSync(join(configDir, 'hosts.yml'), 'github.com:\n    user: bob\n    oauth_token: gho_b\n');
+    const userB = githubCacheContextKey(repoDir, undefined, baseEnv);
+    expect(userA.key).not.toBe(userB.key);
+    expect(resolveGithubAuthFingerprint(baseEnv, 'ghe.corp.test').fingerprint).toMatch(/^env:[0-9a-f]{16}$/);
+  });
+
+  it('resolves git config and hosts.yml once per readCachedRefStatuses batch', () => {
+    const repoDir = join(tempDir, 'batch-read');
+    const configDir = join(tempDir, 'batch-gh');
+    mkdirSync(repoDir, { recursive: true });
+    mkdirSync(configDir, { recursive: true });
+    initRepo(repoDir, 'https://github.com/acme/alpha.git');
+    writeFileSync(join(configDir, 'hosts.yml'), 'github.com:\n    user: alice\n    oauth_token: gho_a\n');
+    vi.stubEnv('GH_CONFIG_DIR', configDir);
+    __seedRefStatusCacheForTests(repoDir, [
+      // oxlint-disable-next-line cez/test-enum-literal -- GitHub reference kind, not a Squawk wait kind
+      [1, { kind: 'pr', status: 'draft' }],
+      // oxlint-disable-next-line cez/test-enum-literal -- GitHub reference kind, not a Squawk wait kind
+      [2, { kind: 'pr', status: 'merged' }],
+      [3, { kind: 'issue', status: 'not-planned' }],
+    ]);
+    readFileSyncSpy.mockClear();
+    expect(readCachedRefStatuses(repoDir, [1, 2, 3, 4, 5])).toEqual({
+      issues: { 3: 'not-planned' },
+      prs: { 1: 'draft', 2: 'merged' },
+    });
+    const reads = readFileSyncSpy.mock.calls.map((c) => String(c[0]));
+    expect(reads.filter((p) => p.endsWith('hosts.yml'))).toHaveLength(1);
+    expect(reads.filter((p) => p.endsWith('/config'))).toHaveLength(1);
+    readFileSyncSpy.mockClear();
+    expect(readCachedRefStatuses(repoDir, [])).toEqual({ issues: {}, prs: {} });
+    expect(readFileSyncSpy).not.toHaveBeenCalled();
   });
 });
