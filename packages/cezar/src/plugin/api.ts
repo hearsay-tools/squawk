@@ -10,6 +10,7 @@ import { checkCapabilityRegistration, FEATURE_CAPABILITY_OWNERS, registerCapabil
 import { checkCardKindRegistration, registerCardKind, type AnyCardKindDefinition } from '../core/card-kind-registry.ts';
 import { checkCliCommandRegistration, registerCliCommand, type CliCommandDefinition } from '../core/cli-registry.ts';
 import { prepareCockpitSettings, type CockpitSettingsSectionDefinition } from '../core/cockpit-settings.ts';
+import { prepareCockpitComponents, type CockpitComponentDefinition } from '../core/cockpit-component-registry.ts';
 import { prepareCockpitScreens, type CockpitScreenDefinition } from '../core/cockpit-screen-registry.ts';
 import {
   prepareCockpitItems,
@@ -47,6 +48,7 @@ export interface SquawkPluginApi {
   registerCockpitSettingsSection(section: CockpitSettingsSectionDefinition): void;
   registerHttpRoute(route: HttpRouteDefinition): void;
   registerCockpitScreen(screen: CockpitScreenDefinition): void;
+  registerCockpitComponent(component: CockpitComponentDefinition): void;
   /** Link to a built-in page, your own screen or a literal GET handler from this setup. */
   registerCockpitNavigation(item: CockpitNavigationDefinition): void;
   /** Return text with an optional link to a page or your own GET handler, or null to omit the line. */
@@ -170,6 +172,7 @@ interface StagedPlugin {
   httpRoutes: HttpRouteDefinition[];
   cockpitSettingsSections: CockpitSettingsSectionDefinition[];
   cockpitScreens: CockpitScreenDefinition[];
+  cockpitComponents: CockpitComponentDefinition[];
   cockpitNavigation: CockpitNavigationDefinition[];
   cockpitTaskLines: CockpitTaskLineDefinition[];
   cockpitTaskTabs: CockpitTaskTabDefinition[];
@@ -308,6 +311,7 @@ function stagingApi(staged: StagedPlugin, open: () => boolean): SquawkPluginApi 
     registerHttpRoute: stage(staged.httpRoutes),
     registerCockpitSettingsSection: stage(staged.cockpitSettingsSections),
     registerCockpitScreen: stage(staged.cockpitScreens),
+    registerCockpitComponent: stage(staged.cockpitComponents),
     registerCockpitNavigation: stage(staged.cockpitNavigation),
     registerCockpitTaskLine: stage(staged.cockpitTaskLines),
     registerCockpitTaskTab: stage(staged.cockpitTaskTabs),
@@ -340,6 +344,7 @@ export interface PluginContributions {
   httpRoutes: string[];
   cockpitSettingsSections: string[];
   cockpitScreens: string[];
+  cockpitComponents: string[];
   cockpitNavigation: string[];
   cockpitTaskLines: string[];
   cockpitTaskTabs: string[];
@@ -371,6 +376,7 @@ function contributions(staged: StagedPlugin): PluginContributions {
     httpRoutes: staged.httpRoutes.map(value => value.id),
     cockpitSettingsSections: staged.cockpitSettingsSections.map(value => value.id),
     cockpitScreens: staged.cockpitScreens.map(value => value.id),
+    cockpitComponents: staged.cockpitComponents.map(value => value.id),
     cockpitNavigation: staged.cockpitNavigation.map(value => value.id),
     cockpitTaskLines: staged.cockpitTaskLines.map(value => value.id),
     cockpitTaskTabs: staged.cockpitTaskTabs.map(value => value.id),
@@ -400,7 +406,7 @@ function contributions(staged: StagedPlugin): PluginContributions {
  * rethrows that error. The api refuses calls once setup has ended. Returns what it committed.
  */
 export async function runPluginSetup(plugin: SquawkPlugin, owner: PluginSetupOwner = {}): Promise<PluginContributions> {
-  const staged: StagedPlugin = { runners: [], tools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], cockpitScreens: [], cockpitSettingsSections: [], cockpitNavigation: [], cockpitTaskLines: [], cockpitTaskTabs: [], cockpitTaskFilters: [], cockpitTaskRowLabels: [], cockpitPageActions: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [], removalSlots: [], lifecycle: [] };
+  const staged: StagedPlugin = { runners: [], tools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], cockpitScreens: [], cockpitComponents: [], cockpitSettingsSections: [], cockpitNavigation: [], cockpitTaskLines: [], cockpitTaskTabs: [], cockpitTaskFilters: [], cockpitTaskRowLabels: [], cockpitPageActions: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [], removalSlots: [], lifecycle: [] };
   let open = true;
   try {
     await plugin(stagingApi(staged, () => open));
@@ -409,11 +415,13 @@ export async function runPluginSetup(plugin: SquawkPlugin, owner: PluginSetupOwn
   }
   checkStaged(staged, owner);
   const screens = prepareCockpitScreens(staged.cockpitScreens, owner.bundledFeature);
+  const components = prepareCockpitComponents(staged.cockpitComponents, owner.bundledFeature);
   const commitCockpitItems = prepareCockpitItems(staged, screens.entries, owner.pluginName ?? owner.bundledFeature);
   const commitSettings = prepareCockpitSettings(staged.cockpitSettingsSections, staged.httpRoutes);
   const report = contributions(staged);
   commitStaged(staged, owner);
   screens.commit();
+  components.commit();
   commitCockpitItems();
   commitSettings();
   return report;

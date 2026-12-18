@@ -14,7 +14,7 @@ const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.me
 const RUNNERS = ['alpha', 'beta'];
 const RUNNER_ENTRIES = RUNNERS.map(id => `dist/runners/${id}/index.js`);
 /** `files` plus every plugin and runner entry, so a case about the UI sees only UI gaps. */
-const pure = ['automation-constants', 'automation-schedule-math', 'reports-constants', 'zoned-time'];
+const pure = ['attention-constants', 'project-limits', 'automation-constants', 'automation-schedule-math', 'reports-constants', 'zoned-time'];
 const withEntries = (files: readonly string[]) => [...files, 'dist/index.js', 'dist/hsq.js', ...PLUGIN_ENTRY_FILES, ...RUNNER_ENTRIES];
 
 // The decision behind `npm run check:pack` (scripts/check-pack.mjs): would the
@@ -41,7 +41,7 @@ describe('findPackGaps', () => {
   });
 
   it('requires screen entries and generated styles', () => {
-    const assets = ['dist/features/demo/screen.mjs', 'dist/features/demo/style.css'];
+    const assets = ['dist/features/demo/screen.mjs', 'dist/features/demo/style.css', 'dist/features/demo/components.mjs', 'dist/features/demo/components.css'];
     expect(findPackGaps(goodPack, RUNNERS, [], [], assets)).toEqual(assets.map(path => expect.stringContaining(path)));
     expect(findPackGaps([...goodPack, ...assets], RUNNERS, [], [], assets)).toEqual([]);
   });

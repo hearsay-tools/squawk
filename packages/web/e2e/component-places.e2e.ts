@@ -2,15 +2,17 @@ import type { ChildProcess } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, expect, it } from 'vitest'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { Home } from '../../cezar/src/home/home.ts'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
-import { writeSettingsPlugin } from './component-places.testkit'
+import { componentFixture, installComponents, writeSettingsPlugin } from './component-places.testkit'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { initFixtureGitRepo, waitForHostState, withHostNetworkTrace, writeFakeSshBinary } from './multi-host.testkit'
+import { spawnViteFixture, stopViteFixture, viteFixturePath, waitForViteFixture } from './vite-fixture'
 import { settleVisual } from './visual-ready'
 // fixture-server starts: 2
 
+let vite: ChildProcess
 let root: string
 let main: ChildProcess
 let remote: ChildProcess
@@ -30,6 +32,7 @@ beforeAll(async () => {
   initFixtureGitRepo(repo, 'Main')
   const env = fixtureServeEnv(data, { HSQ_REMOTE: '1' })
   writeSettingsPlugin(Home.sandbox(env.HSQ_HOME!).plugins)
+  installComponents(Home.sandbox(env.HSQ_HOME!).plugins, 'remote')
   const remoteRepo = join(env.HOME!, 'projects', 'sample')
   mkdirSync(remoteRepo, { recursive: true })
   initFixtureGitRepo(remoteRepo, 'Sample')
@@ -42,6 +45,7 @@ beforeAll(async () => {
     remoteVersion: identity.version, remoteHome: env.HSQ_HOME, downFile: join(root, 'down') }))
   writeFakeSshBinary(bin, config)
   const local = fixtureServeEnv(repo)
+  installComponents(Home.sandbox(local.HSQ_HOME!).plugins, 'main')
   local.PATH = `${bin}:${local.PATH}`
   main = spawnFixtureServer([squawkCli, 'serve', '--repo', repo, '--port', '0', '--no-open'], { env: local, stdio: 'ignore' })
   origin = await waitForFixtureServer(main)
@@ -54,7 +58,9 @@ beforeAll(async () => {
 }, 120_000)
 
 afterAll(async () => {
+  vi.unstubAllEnvs()
   browser?.close()
+  await stopViteFixture(vite)
   await stopFixtureServer(main)
   await stopFixtureServer(remote)
   if (root) rmSync(root, { recursive: true, force: true })
@@ -99,3 +105,35 @@ it('omits absent sections and shows Not found for their direct URLs', async () =
     settleVisual(browser, '[data-route="not-found"]')
   }
 }, 60_000)
+
+it('loads a host-folder component, retries locally and uses main code with remote data', async () => {
+  vi.stubEnv('HSQ_API_PORT', new URL(origin).port)
+  const name = 'component-places'
+  vite = spawnViteFixture({ ...componentFixture, name })
+  const url = await waitForViteFixture(vite) + viteFixturePath({ name })
+  browser.setViewport(360, 640)
+  browser.goto(`${url}?fail`)
+  const retry = '[role="alert"] button'
+  browser.waitForFunction(`document.querySelector('${retry}')?.textContent === 'Retry'`)
+  expect(browser.evaluate(`document.querySelector('${retry}').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(44)
+  expect(browser.text('[role="alert"]')).toContain('Could not load Notes')
+  expect(browser.evaluate('document.body.dataset.loadedModule')).toBe('main')
+  browser.click(retry)
+  browser.waitForFunction(`document.querySelector('#notes')?.dataset.origin === 'main'`)
+  expect(browser.text('#notes')).toBe('demo · module=main data=main')
+  expect(browser.evaluate(`document.querySelector('#frame-private').childElementCount`)).toBe(0)
+  browser.setViewport(1440, 900)
+  await withHostNetworkTrace(browser, async net => {
+    browser.goto(`${url}?remote`)
+    browser.waitForFunction(`document.querySelector('#notes')?.dataset.origin === 'remote'`)
+    expect(browser.text('#notes')).toBe('demo · module=main data=remote')
+    expect(browser.evaluate(`getComputedStyle(document.querySelector('#notes')).paddingTop`)).toBe('19px')
+    expect(browser.text('[data-slot="plugin-component-remote-notice"]')).toContain('Private notes')
+    await net.flush()
+    expect(net.apiPaths.filter(path => path.includes('/cockpit/components/')).sort()).toEqual([
+      '/api/v1/cockpit/components/notes/entry.mjs', '/api/v1/cockpit/components/notes/style.css',
+    ])
+    expect(net.apiPaths).toContain('/api/v1/hosts/remote-b/api/v1/notes-origin')
+  })
+  expect((await fetch(`${origin}/api/v1/hosts/remote-b/api/v1/cockpit/components/notes/entry.mjs`)).status).toBe(404)
+}, 120_000)

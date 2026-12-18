@@ -1,16 +1,16 @@
 /** Public modules must export only values present in the inlined bundle. The build checks
  *  every name, including those used only by plugins outside this package. No source scan at boot. */
 export const PLUGIN_CONTRACT = '@hearsay-tools/squawk/plugin/contract';
-export const PURE_CONTRACT_MODULES: readonly string[] = ['automation-constants', 'automation-schedule-math', 'reports-constants', 'zoned-time'];
+export const PURE_CONTRACT_MODULES: readonly string[] = ['attention-constants', 'project-limits', 'automation-constants', 'automation-schedule-math', 'reports-constants', 'zoned-time'];
 const modules = [
   ...PURE_CONTRACT_MODULES,
   'active-provider', 'activity', 'agent-config', 'agent-input', 'agent-profiles', 'agent-tools', 'artifacts',
-  'ask', 'attachments', 'attention', 'attention-constants', 'automation-requests', 'automation-schedule',
+  'ask', 'attachments', 'attention', 'automation-requests', 'automation-schedule',
   'automation-storage', 'automation-tool', 'automations', 'cards', 'ci-wait', 'cockpit-items', 'config-requests',
   'control-locations', 'conversations', 'create-run-input', 'defined', 'delegation', 'discovery', 'effort',
   'events', 'github', 'github-requests', 'handoff', 'health', 'home-recovery', 'hosts', 'image-path', 'live',
   'live-coordination', 'live-limits', 'model-choices', 'own-lookup', 'pending-ask', 'permissions', 'preview',
-  'project-limits', 'project-signal', 'projects', 'provider-requests', 'pull-request-urls', 'query-requests',
+  'project-signal', 'projects', 'provider-requests', 'pull-request-urls', 'query-requests',
   'queued-messages', 'reference-status', 'repo', 'repo-info', 'repo-requests', 'report-title', 'reports',
   'run-git', 'run-labels', 'run-limits', 'run-predicates', 'run-requests', 'run-search', 'run-status', 'runner',
   'runner-install', 'runner-skills', 'runners', 'runs', 'scheduled-tasks', 'session-context', 'skills', 'spawn-grant',

@@ -262,3 +262,17 @@ export function cockpitSettingsReadSchema(fields: CockpitSettingsField[]) {
       }
     })) });
 }
+
+export const cockpitComponentSchema = z.strictObject({
+  id: cockpitItemIdSchema,
+  place: z.enum(['settings-section', 'settings-field', 'task-dialog']),
+  title: text(80),
+  exportName: z.string().regex(/^[$_\p{ID_Start}][$\u200C\u200D\p{ID_Continue}]*$/u),
+  entryUrl: z.string(),
+  styleUrl: z.string().optional(),
+}).refine(({ id, entryUrl, styleUrl }) => {
+  const base = `/api/v1/cockpit/components/${id}`;
+  return entryUrl === `${base}/entry.mjs` && (styleUrl === undefined || styleUrl === `${base}/style.css`);
+}, 'expected component assets for this id');
+export type CockpitComponent = z.infer<typeof cockpitComponentSchema>;
+export const cockpitComponentsSchema = z.array(cockpitComponentSchema).refine(uniqueIds);

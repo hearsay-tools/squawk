@@ -187,3 +187,11 @@ export interface ListDetailScreenProps<T extends ListDetailItem = ListDetailItem
   timePrefix?: string
 }
 export function ListDetailScreen<T extends ListDetailItem>(props: ListDetailScreenProps<T>): ReactElement
+
+/** Values supplied by the owning cockpit frame, not by the module loader. */
+export type PluginComponentProps = {
+  projectId: string | null
+  runId?: string
+  payload?: Record<string, unknown>
+  onClose?: () => void
+}

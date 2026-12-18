@@ -1,11 +1,11 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { runPluginSetup } from '../plugin/api.ts';
 import { sealCockpitScreens, screenHealth } from '../core/cockpit-screen-registry.ts';
 import { createCockpitScreenRoutes } from './cockpit-screen-serve.ts';
-import { buildScreen, screenAssets } from '../../scripts/build-plugin-screens.mjs';
+import { buildScreen, discoverScreens, screenAssets } from '../../scripts/build-plugin-screens.mjs';
 
 it('serves registered files only, and uses the same browser build in memory and on disk', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'screen-'));
@@ -38,7 +38,7 @@ it('serves registered files only, and uses the same browser build in memory and 
     const js = await (await get('notes/entry.mjs')).text();
     expect(js).toContain('react/jsx-runtime');
     const css = await (await get('notes/style.css')).text();
-    expect(css).toMatch(/^@scope \(\[data-slot="plugin-screen-host"\]\)\{[\s\S]*\}$/);
+    expect(css).toMatch(/^@scope \(\[data-slot="plugin-screen-host"\], \[data-slot="plugin-component-host"\]\)\{[\s\S]*\}$/);
     for (const token of ['@layer utilities', '.bg-card', '.p-2', '.touch', '13px', '@layer components', '.demo']) expect(css).toContain(token);
     expect(css).not.toContain(':root');
     const out = join(dir, 'dist');
@@ -60,5 +60,49 @@ it('omits empty styles and ignores utility names in screen tests', async () => {
     expect(await screenAssets('plain', entry)).toEqual(['dist/features/plain/screen.mjs']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it('builds a component-only plugin, then discovers both entries and serves source and prebuilt assets', async () => {
+  const { sealCockpitComponents } = await import('../core/cockpit-component-registry.ts');
+  const root = mkdtempSync(join(tmpdir(), 'components-'));
+  try {
+    const dir = join(root, 'notes', 'screen-src');
+    mkdirSync(dir, { recursive: true });
+    const entryPath = join(dir, 'components.tsx');
+    const out = join(root, 'dist');
+    writeFileSync(entryPath, `import { ATTENTION_RANK } from '@hearsay-tools/squawk/plugin/contract/attention-constants'
+      export const Field = () => <div className="p-2">{ATTENTION_RANK.running}</div>
+      export const Dialog = () => <div className="dialog"/>`);
+    writeFileSync(join(dir, 'dialog.css'), '.dialog { display: grid }');
+    expect(discoverScreens(root)).toEqual([{ id: 'notes', entry: entryPath }]);
+    await buildScreen(entryPath, out);
+    expect(await screenAssets('notes', entryPath)).toEqual(['dist/features/notes/components.mjs', 'dist/features/notes/components.css']);
+    writeFileSync(join(dir, 'index.ts'), 'export default () => null');
+    expect(discoverScreens(root)).toHaveLength(2);
+    const component = { id: 'source', place: 'settings-section', title: 'Notes', entryPath, exportName: 'Field' } as const;
+    await runPluginSetup(api => api.registerCockpitComponent(component), { bundledFeature: 'notes' });
+    await runPluginSetup(api => {
+      const built = { ...component, entryPath: join(out, 'components.mjs') };
+      api.registerCockpitComponent({ ...built, id: 'built', stylePath: join(out, 'components.css') });
+      api.registerCockpitComponent({ ...built, id: 'plain', place: 'task-dialog', exportName: 'Dialog' });
+    });
+    sealCockpitComponents();
+    const app = createCockpitScreenRoutes();
+    const get = (path: string) => app.request(`/cockpit/components/${path}`);
+    for (const path of ['missing/entry.mjs', 'plain/style.css', 'built/components.mjs']) expect((await get(path)).status).toBe(404);
+    for (const [asset, type] of [['entry.mjs', 'javascript'], ['style.css', 'css']]) {
+      const response = await get(`built/${asset}`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(response.headers.get('content-type')).toBe(`text/${type}; charset=utf-8`);
+      const body = await response.text();
+      expect(await (await get(`source/${asset}`)).text()).toBe(body);
+      const tokens = type === 'css' ? ['@scope', 'plugin-component-host', '.dialog', '.p-2'] : ['Field', 'Dialog', 'react/jsx-runtime'];
+      for (const token of tokens) expect(body).toContain(token);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

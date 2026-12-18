@@ -24,6 +24,7 @@ const SEAL_ALLOWLIST = new Set([
   'core/cockpit-settings.ts',
   'core/cockpit-task-tabs.ts',
   'core/cockpit-screen-registry.ts',
+  'core/cockpit-component-registry.ts',
   'core/completion-obligation-registry.ts',
   'core/family-reconcile-registry.ts',
   'core/forge-registry.ts',
@@ -66,6 +67,7 @@ it('seals all registries and runs beforeSeal only on the first full boot', async
   const launch = await import('./core/launch-registry.ts');
   const httpRoutes = await import('./core/http-route-registry.ts');
   const cockpit = await import('./core/cockpit-items.ts');
+  const components = await import('./core/cockpit-component-registry.ts');
   const settings = await import('./core/cockpit-settings.ts');
   const liveTopics = await import('./core/live-topic-registry.ts');
   const serverHooks = await import('./core/server-hook-registry.ts');
@@ -77,7 +79,7 @@ it('seals all registries and runs beforeSeal only on the first full boot', async
   const familyReconcileParticipants = await import('./core/family-reconcile-registry.ts');
   const taskFileKinds = await import('./task-files/kind.ts');
   const sealed = () => ({
-    cli: cli.cliCommandsSealed(), httpRoutes: httpRoutes.httpRoutesSealed(), cockpit: cockpit.cockpitItemsSealed(), settings: settings.cockpitSettingsSealed(), liveTopics: liveTopics.liveTopicsSealed(), serverHooks: serverHooks.serverHooksSealed(), capabilities: capabilities.capabilitiesSealed(), forges: forges.forgesSealed(), completionObligations: completionObligations.completionObligationsSealed(), taskSpawnGates: taskSpawnGates.taskSpawnGatesSealed(), activityRequestReaders: activityRequestReaders.activityRequestReadersSealed(), sessionRoutes: sessionRoutes.sessionRoutesSealed(), familyReconcileParticipants: familyReconcileParticipants.familyReconcileParticipantsSealed(), runners: runners.runnersSealed(), slots: slots.runSlotsSealed(),
+    cli: cli.cliCommandsSealed(), httpRoutes: httpRoutes.httpRoutesSealed(), cockpit: cockpit.cockpitItemsSealed(), settings: settings.cockpitSettingsSealed(), components: components.cockpitComponentsSealed(), liveTopics: liveTopics.liveTopicsSealed(), serverHooks: serverHooks.serverHooksSealed(), capabilities: capabilities.capabilitiesSealed(), forges: forges.forgesSealed(), completionObligations: completionObligations.completionObligationsSealed(), taskSpawnGates: taskSpawnGates.taskSpawnGatesSealed(), activityRequestReaders: activityRequestReaders.activityRequestReadersSealed(), sessionRoutes: sessionRoutes.sessionRoutesSealed(), familyReconcileParticipants: familyReconcileParticipants.familyReconcileParticipantsSealed(), runners: runners.runnersSealed(), slots: slots.runSlotsSealed(),
     steps: steps.stepKindsSealed(),
     tools: tools.agentToolsSealed(), waits: waits.waitKindsSealed(),
     lifecycle: lifecycle.runLifecycleListenersSealed(), launch: launch.launchPartsSealed(),
@@ -91,7 +93,7 @@ it('seals all registries and runs beforeSeal only on the first full boot', async
   } });
   expect(order).toEqual(['hook']);
   expect(sealed()).toEqual({
-    cli: true, httpRoutes: true, cockpit: true, settings: true, liveTopics: true, serverHooks: true, capabilities: true, forges: true, completionObligations: true, taskSpawnGates: true, activityRequestReaders: true, sessionRoutes: true, familyReconcileParticipants: true, runners: true, slots: true, steps: true, tools: true, waits: true, lifecycle: true, launch: true, taskFileKinds: true,
+    cli: true, httpRoutes: true, cockpit: true, settings: true, components: true, liveTopics: true, serverHooks: true, capabilities: true, forges: true, completionObligations: true, taskSpawnGates: true, activityRequestReaders: true, sessionRoutes: true, familyReconcileParticipants: true, runners: true, slots: true, steps: true, tools: true, waits: true, lifecycle: true, launch: true, taskFileKinds: true,
   });
   expect(launch.registeredLaunchParts().map(part => part.id)).toEqual([
     'core:session-credential', 'core:feature-bits', 'automations', 'webhooks', 'workers', 'conversations', 'artifacts', 'jobs', 'preview:cdp-address',
@@ -129,6 +131,7 @@ it('seals only the CLI command table on a cold boot', async () => {
   const launch = await import('./core/launch-registry.ts');
   const httpRoutes = await import('./core/http-route-registry.ts');
   const cockpit = await import('./core/cockpit-items.ts');
+  const components = await import('./core/cockpit-component-registry.ts');
   const settings = await import('./core/cockpit-settings.ts');
   const liveTopics = await import('./core/live-topic-registry.ts');
   const serverHooks = await import('./core/server-hook-registry.ts');
@@ -142,12 +145,12 @@ it('seals only the CLI command table on a cold boot', async () => {
   expect([
     runners.runnersSealed(), slots.runSlotsSealed(), taskSpawnGates.taskSpawnGatesSealed(),
     steps.stepKindsSealed(), tools.agentToolsSealed(), waits.waitKindsSealed(),
-    lifecycle.runLifecycleListenersSealed(), launch.launchPartsSealed(), httpRoutes.httpRoutesSealed(), cockpit.cockpitItemsSealed(), settings.cockpitSettingsSealed(),
+    lifecycle.runLifecycleListenersSealed(), launch.launchPartsSealed(), httpRoutes.httpRoutesSealed(), cockpit.cockpitItemsSealed(), settings.cockpitSettingsSealed(), components.cockpitComponentsSealed(),
     liveTopics.liveTopicsSealed(), serverHooks.serverHooksSealed(), capabilities.capabilitiesSealed(),
     forges.forgesSealed(), completionObligations.completionObligationsSealed(),
     activityRequests.activityRequestReadersSealed(), sessionRoutes.sessionRoutesSealed(),
     familyReconcile.familyReconcileParticipantsSealed(), taskFileKinds.taskFileKindsSealed(),
-  ]).toEqual(Array(20).fill(false));
+  ]).toEqual(Array(21).fill(false));
   boot.bootColdCli();
   expect(runners.runnersSealed()).toBe(false);
 });
