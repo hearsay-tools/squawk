@@ -290,6 +290,14 @@ test('the daily digest verifies each claim live before it gives verdicts or file
   assert.ok(/never close/i.test(prompt), 'the owner closes satisfied issues');
 });
 
+test('the code-claim example in the digest prompt names symbols the code defines', () => {
+  const { prompt } = buildDigestAutomation().task;
+  for (const [symbol, file] of [['reportQueueFlakes', 'report-queue-flakes.cjs'], ['CONFIRM_LABEL', 'queue-flake-reader.cjs']]) {
+    assert.ok(prompt.includes(`${symbol} in .github/scripts/${file}`), `prompt cites ${symbol} in ${file}`);
+    assert.ok(Object.hasOwn(require(`./${file}`), symbol), `${file} defines ${symbol}`);
+  }
+});
+
 test('the daily digest surfaces active Owner actions, top obsolete/duplicated rules, and pruning summary on the decision card', () => {
   const { prompt } = buildDigestAutomation().task;
   const step4 = prompt.slice(prompt.indexOf('4. Give each group one verdict'), prompt.indexOf('5. Rank every act group'));

@@ -90,8 +90,9 @@ groups or files it. It never takes a claim from a report alone:
   met is listed as "Close? (satisfied by <PR>)". The digest posts no new evidence
   on it and never closes it. The owner decides.
 - A claim about code names the function and the constant or label as the code
-  defines them, such as `findFlakes` and `CONFIRM_LABEL` in
-  `.github/scripts/report-queue-flakes.cjs`. A prose string, a message text or a
+  defines them, such as
+  `reportQueueFlakes` in `.github/scripts/report-queue-flakes.cjs` and
+  `CONFIRM_LABEL` in `.github/scripts/queue-flake-reader.cjs`. A prose string, a message text or a
   comment is never cited as the mechanism.
 - Every cited GitHub comment resolves:
   `gh api repos/<owner>/<repo>/issues/comments/<id>`, or `.../pulls/comments/<id>`
