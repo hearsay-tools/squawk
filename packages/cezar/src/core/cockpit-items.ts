@@ -1,3 +1,4 @@
+import { sealTaskActions } from './cockpit-task-actions.ts';
 import { z } from 'zod';
 import {
   cockpitItemIdSchema, cockpitNavigationItemSchema, cockpitPageActionSchema,
@@ -252,6 +253,7 @@ export function prepareCockpitItems(staged: {
 
 export function sealCockpitItems(): void {
   items.seal();
+  sealTaskActions();
   sealTaskTabs();
   taskFilters.seal();
   taskRowLabels.seal();

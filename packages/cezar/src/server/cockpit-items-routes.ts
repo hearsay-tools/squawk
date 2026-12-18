@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import {
+  cockpitItemIdSchema, cockpitTaskRequestSchema,
   cockpitScreenEntityQuerySchema,
   type CockpitSettingsSection,
   type CockpitSettingsEmbeddedField,
@@ -20,7 +21,8 @@ import { cockpitSettingsSections, cockpitSettingsFields } from '../core/cockpit-
 import { checkCockpitScreenEntity } from '../core/cockpit-screen-registry.ts';
 import { UNREADABLE_RUN_ERROR } from './runs-routes-helpers.ts';
 import type { ProjectApiEnv } from './server-types.ts';
-import { paramZodValidator, queryZodValidator } from './validators.ts';
+import { cockpitTaskActions, dispatchTaskAction } from '../core/cockpit-task-actions.ts';
+import { jsonZodValidator, paramZodValidator, queryZodValidator } from './validators.ts';
 
 /** Visible cockpit navigation links, task-list filters, and page actions published on `GET /api/v1/health`. */
 export function cockpitHealthItems(
@@ -62,8 +64,24 @@ export function createCockpitItemsRoutes(servesCockpitLink?: (path: string) => b
       const task = { id, status: run.status, archived: run.archived, automationId: automationIdOf(run) };
       const lines = cockpitTaskLines(task, process.env).filter(({ link }) =>
         link?.target.kind !== 'route' || servesCockpitLink?.(link.target.path));
-      const tabGroups = await cockpitTaskTabGroups(project, task, process.env, servesCockpitLink);
-      return c.json({ lines, tabGroups });
+      const [tabGroups, actions] = await Promise.all([
+        cockpitTaskTabGroups(project, task, process.env, servesCockpitLink),
+        cockpitTaskActions(project, Object.freeze({ ...task, notify: run.notify }), process.env),
+      ]);
+      return c.json({ lines, tabGroups, actions });
+    })
+    .post('/runs/:id/cockpit-actions/:actionId',
+      paramZodValidator(runIdParamSchema.extend({ actionId: cockpitItemIdSchema })),
+      jsonZodValidator(cockpitTaskRequestSchema), async (c) => {
+      const project = c.get('project');
+      const { id, actionId } = c.req.valid('param');
+      const run = project.store.getRun(id);
+      if (!run) return c.json({ error: 'not found' }, 404);
+      const task = Object.freeze({ id, status: run.status, archived: run.archived, automationId: automationIdOf(run), notify: run.notify });
+      const result = await dispatchTaskAction(project, task, actionId, c.req.valid('json'), process.env);
+      if (result === 'missing') return c.json({ error: 'not found' }, 404);
+      if (result === 'failed') return c.json({ error: 'Task action failed' }, 500);
+      return c.json({ ok: true });
     })
     .get('/cockpit/screen-entity', queryZodValidator(cockpitScreenEntityQuerySchema), async (c) => {
       const project = c.get('project');

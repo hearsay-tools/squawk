@@ -471,3 +471,63 @@ it('registers page actions in their own namespace, checks same-plugin ownership,
     api.registerCockpitPageAction({ id: 'late', page: '/github', label: 'Late', order: 1, target: { kind: 'page', path: '/notes' } });
   })).rejects.toThrow();
 });
+
+const requestKind = 'request' as const;
+
+it('captures only local task dialogs and handlers, drops bad siblings and seals registration atomically', async () => {
+  const { runPluginSetup, sealCockpitItems } = await fresh();
+  const { cockpitTaskActions } = await import('../core/cockpit-task-actions.ts');
+  const project = {} as Parameters<typeof cockpitTaskActions>[0];
+  const component = { id: 'editor', place: 'task-dialog', title: 'Edit', entryPath: import.meta.filename } as const;
+  const handlers: Record<string, () => Promise<void>> = { save: async () => {} };
+  const row = { id: 'edit', order: 1, label: 'Edit', icon: 'edit' };
+  const dialog = { ...row, action: { kind: 'dialog', componentId: 'editor', title: 'Edit' } } as const;
+  const provider = { id: 'tools', order: 1, handlers, actions: () => [dialog] };
+  await expect(runPluginSetup(api => {
+    api.registerCockpitTaskAction(provider);
+    api.registerCockpitTaskAction(provider);
+  })).rejects.toThrow();
+  await expect(runPluginSetup(api => api.registerCockpitTaskAction({ ...provider, handlers: { 'bad/id': async () => {} } }))).rejects.toThrow();
+  await runPluginSetup(api => {
+    api.registerCockpitTaskAction({ ...provider, actions: async () => [
+      { ...dialog, id: 'wrong', action: { ...dialog.action, componentId: 'field' } },
+      { ...dialog, id: 'bad', label: '' }, dialog,
+      { ...row, id: 'late', action: { kind: requestKind, actionId: 'late' } },
+      ...Array.from({ length: 10 }, (_, order) => ({ ...row, id: `row${order}`, order: order + 2, action: { kind: requestKind, actionId: 'save' } })),
+    ] });
+    api.registerCockpitComponent(component);
+    api.registerCockpitComponent({ ...component, id: 'field', place: 'settings-field' });
+  }, { bundledFeature: 'tools' });
+  handlers.late = async () => {};
+  delete handlers.save;
+  await runPluginSetup(api => api.registerCockpitTaskAction({ ...provider, id: 'other', actions: () => [
+    { ...dialog, id: 'foreign' }, { ...row, id: 'foreign-save', action: { kind: requestKind, actionId: 'save' } },
+  ] }));
+  expect(await cockpitTaskActions(project, run, {})).toEqual([]);
+  sealCockpitItems();
+  expect((await cockpitTaskActions(project, run, {})).map(item => item.id)).toEqual(['edit', 'row0', 'row1', 'row2', 'row3', 'row4', 'row5', 'row6']);
+  await expect(runPluginSetup(api => api.registerCockpitTaskAction({ ...provider, id: 'late' }))).rejects.toThrow(/sealed/);
+});
+
+it('isolates failed actions and times out reads and dispatch after five seconds', async () => {
+  const { runPluginSetup, sealCockpitItems } = await fresh();
+  const { cockpitTaskActions, dispatchTaskAction } = await import('../core/cockpit-task-actions.ts');
+  const project = {} as Parameters<typeof cockpitTaskActions>[0];
+  const hang = () => new Promise<never>(() => {});
+  await runPluginSetup(api => {
+    api.registerCockpitTaskAction({ id: 'slow', order: 1, actions: hang, handlers: { wait: hang } });
+    api.registerCockpitTaskAction({ id: 'broken', order: 2, actions: async () => { throw new Error('broken'); } });
+    api.registerCockpitTaskAction({ id: 'ok', order: 3, handlers: { go: async () => {} }, actions: () => [
+      { id: 'go', order: 1, label: 'Go', icon: 'go', action: { kind: requestKind, actionId: 'go' } },
+    ] });
+  });
+  sealCockpitItems();
+  vi.useFakeTimers();
+  try {
+    const read = cockpitTaskActions(project, run, {});
+    const write = dispatchTaskAction(project, run, 'wait', { providerId: 'slow' }, {});
+    await vi.advanceTimersByTimeAsync(5000);
+    expect((await read).map(item => item.id)).toEqual(['go']);
+    expect(await write).toBe('failed');
+  } finally { vi.useRealTimers(); }
+});

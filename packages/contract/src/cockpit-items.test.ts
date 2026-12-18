@@ -100,3 +100,18 @@ it('exports the task filter limit and rejects reserved filter ids', () => {
   expect(cockpitTaskFilterIdSchema.safeParse('all').success).toBe(false);
   expect(cockpitTaskFilterIdSchema.safeParse('direct').success).toBe(false);
 });
+
+const requestKind = 'request' as const;
+
+it('bounds action JSON by encoded bytes and refuses routing fields and invalid rows', () => {
+  const request = { kind: requestKind, actionId: 'ping', providerId: 'notes', payload: { x: 'é'.repeat(2044) } };
+  const item = { id: 'notes', label: 'Ping', order: 2, icon: 'send', action: request };
+  const accepts = (row: unknown) => cockpitTaskItemsSchema.safeParse({ lines: [], actions: [row] }).success;
+  expect(accepts(item)).toBe(true);
+  for (const change of [{ path: '/api/v1' }, { actionId: '../delete' }, { providerId: undefined }, { payload: { x: `${request.payload.x}x` } }]) {
+    expect(accepts({ ...item, action: { ...request, ...change } })).toBe(false);
+  }
+  expect(accepts({ ...item, label: 'a'.repeat(61) })).toBe(false);
+  expect(accepts({ ...item, action: { kind: 'dialog', componentId: 'notes', title: 'Note', payload: { x: request.payload.x + 'x' } } })).toBe(false);
+  expect(cockpitTaskItemsSchema.safeParse({ lines: [], actions: Array.from({ length: 9 }, (_, i) => ({ ...item, id: `row${i}` })) }).success).toBe(false);
+});
