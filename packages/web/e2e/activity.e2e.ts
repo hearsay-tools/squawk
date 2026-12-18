@@ -218,6 +218,7 @@ const board = () => {
 
 describe('activity view', () => {
   it('shows the cards, the lines and the open requests, and drops a request when it closes', async () => {
+    browser.setViewport(1440, 900)
     browser.goto(`${base}/p/${project}/working`)
     const before = browser.waitForValue<BoardFacts>(board(), facts =>
       facts !== null && facts.cards.running !== null && facts.cards.sender !== null && facts.cards.waiter !== null && facts.cards.parent !== null && facts.worker !== null && facts.rail.length === 2,
@@ -252,6 +253,21 @@ describe('activity view', () => {
     expect(after.cards.parent?.lines).toEqual([`${titles.worker} waits for your reply`])
     expect(after.worker?.lines).toEqual([`Waiting for a reply from ${titles.parent}`])
     expect(after.openChip).toBe('1')
+
+    // With the only Needs-you item now cancelled, the project root redirects to Clear skies
+    // and its "in flight" link opens Working. Keep this right after the cancel so
+    // --sequence.shuffle never checks Clear skies while `recipientId` is still waiting on the user.
+    browser.goto(`${base}/p/${project}/`)
+    expect(browser.waitForValue<string>(`document.querySelector('[data-route="needs-you"]') ? location.pathname : null`))
+      .toBe(`/p/${project}/needs-you`)
+    const inFlight = browser.waitForValue<string>(`(() => {
+      const link = [...document.querySelectorAll('[data-route="needs-you"] a')].find(a => a.textContent?.includes("in flight"));
+      return link?.getAttribute('href') ?? null;
+    })()`)
+    expect(inFlight).toBe(`/p/${project}/working`)
+    browser.click(`[data-route="needs-you"] a[href="/p/${project}/working"]`)
+    expect(browser.waitForValue<string>(`document.querySelector('[data-route="working"] [data-activity-card="${parentId}"]') ? location.pathname : null`))
+      .toBe(`/p/${project}/working`)
   })
 
   it('aligns Waiting outside status, detail and age columns across rows and shows command running time once', () => {
@@ -381,20 +397,11 @@ describe('activity view', () => {
     browser.setViewport(1440, 900)
   })
 
-  it('redirects project root to Needs you, opens Working from in-flight link, and filters live Working rows', () => {
+  it('redirects project root to Needs you and filters live Working rows', () => {
     browser.setViewport(1440, 900)
     browser.goto(`${base}/p/${project}/`)
     expect(browser.waitForValue<string>(`document.querySelector('[data-route="needs-you"]') ? location.pathname : null`))
       .toBe(`/p/${project}/needs-you`)
-
-    const inFlight = browser.waitForValue<string>(`(() => {
-      const link = [...document.querySelectorAll('[data-route="needs-you"] a')].find(a => a.textContent?.includes("in flight"));
-      return link?.getAttribute('href') ?? null;
-    })()`)
-    expect(inFlight).toBe(`/p/${project}/working`)
-    browser.click(`[data-route="needs-you"] a[href="/p/${project}/working"]`)
-    expect(browser.waitForValue<string>(`document.querySelector('[data-route="working"] [data-activity-card="${parentId}"]') ? location.pathname : null`))
-      .toBe(`/p/${project}/working`)
 
     // Workspace Working search narrows live rows and restores them on clear.
     browser.goto(`${base}/working`)

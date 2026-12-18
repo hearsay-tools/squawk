@@ -40,7 +40,9 @@ const FIXTURE = [
   finishedRun('ph-live', 'Waiting out a usage limit', 1, {
     status: RUN_STATUS.waiting, finishedAt: undefined, autoResumeAt: new Date(now + 86_400_000).toISOString(),
   }),
-  ...Array.from({ length: 8 }, (_, i) => finishedRun(`ph-${i}`, `Finished task ${i}`, 10 + i)),
+  // 12 finished tasks leave 8 unarchived cards even when all 4 archiving tests run before the
+  // vertical-drag scroll test under --sequence.shuffle, so the list always overflows 844px.
+  ...Array.from({ length: 12 }, (_, i) => finishedRun(`ph-${i}`, `Finished task ${i}`, 10 + i)),
 ]
 
 const CARD = '[data-task-row="true"]'
