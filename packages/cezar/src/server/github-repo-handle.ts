@@ -1,4 +1,5 @@
 import { productEnv } from '../core/product-env.ts';
+import { GithubRateLimitedError, githubRequestGate, isGithubRateLimit } from '../core/github-request-gate.ts';
 import { gh, githubContext, parseOwnerName } from './github-cli.ts';
 import type { RepoHandleDiscovery } from '../core/repo-handle-discovery.ts';
 
@@ -30,7 +31,16 @@ export function sharedRepoHandle(repoRoot: string, signal?: AbortSignal, context
     const created: RepoDiscoveryFlight = {
       controller, owners: 0,
       promise: gh(repoRoot, ['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'], 15_000, controller.signal, context)
-        .then(parseOwnerName),
+        .then(parseOwnerName)
+        .catch(error => {
+          const stderr = (error as { stderr?: unknown } | null)?.stderr;
+          const text = typeof stderr === 'string' ? stderr : Buffer.isBuffer(stderr) ? stderr.toString() : '';
+          if (isGithubRateLimit(text)) {
+            githubRequestGate.record(true);
+            throw new GithubRateLimitedError(githubRequestGate.pausedUntil() ?? Date.now(), { cause: error });
+          }
+          throw error;
+        }),
     };
     created.promise = created.promise.then(handle => {
       // A disposed owner may complete late; it must not overwrite a replacement discovery.

@@ -1,6 +1,6 @@
 import { productEnv } from '../../core/product-env.ts';
 import { mergedPullRequestObservations } from './merge-observations.ts';
-import { gh } from '../../server/github-cli.ts';
+import { assertInteractiveGithubGateReady, gh } from '../../server/github-cli.ts';
 import { canonicalRepoRef, discoverRepoHandle, resolveRepoHandle } from '../../server/github-repo-handle.ts';
 import { fetchGithubChecks } from './github-checks.ts';
 import { fetchGithubCommentCounts, fetchGithubComments, fetchGithubItem, forgetGithubItem } from './github-comments.ts';
@@ -52,6 +52,7 @@ export {
   type GraphqlRunner,
 } from './github-shared.ts';
 export {
+  __clearPrDiffCacheForTests,
   fetchGithubPrDiff,
   fetchPrFilePages,
   GH_PR_DIFF_FILE_CAP,
@@ -60,6 +61,7 @@ export {
   type PrFilesPageRunner,
 } from './github-pr-diff.ts';
 export {
+  __clearGithubListCacheForTests,
   fetchGithub,
   fetchListConnection,
   GH_GRAPHQL_PAGE_MAX,
@@ -113,11 +115,29 @@ export {
   readCachedRefStatuses,
 } from './github-ref-status.ts';
 export {
+  __clearMergeStateCacheForTests,
   evictGithubProjectCaches,
   fetchMergedPullRequests,
+  fetchPrMergeState,
   lookupMergedPullRequests,
   mergePreflightAllowed,
 } from './github-mutations.ts';
+export {
+  githubCacheContext,
+  githubCacheContextKey,
+  readLocalGitRemote,
+  resolveGithubAuthFingerprint,
+  type GithubAuthFingerprint,
+  type GithubCacheContextKey,
+  type GithubContext,
+} from './github-cache-context.ts';
+export {
+  getGithubTelemetrySnapshot,
+  resetGithubTelemetryForTests,
+  type GithubTelemetryCounts,
+  type GithubTelemetrySnapshot,
+  type GithubTelemetrySurface,
+} from './github-telemetry.ts';
 
 const GH_PR_STATES: Record<string, ForgePrStatus['state']> = {
   MERGED: 'merged',
@@ -140,8 +160,8 @@ export function createGithubDriver(repoRoot: string, repoRef: GithubRepoRef | nu
     item: (kind, number, opts) => fetchGithubItem(repoRoot, kind, number, opts?.refresh),
     comments: (kind, number, opts) => fetchGithubComments(repoRoot, kind, number, opts?.refresh),
     commentCounts: (kind, numbers, opts) => fetchGithubCommentCounts(repoRoot, kind, numbers, opts?.refresh),
-    checks: (numbers) => fetchGithubChecks(repoRoot, numbers),
-    refStatus: (input) => fetchGithubRefStatus(repoRoot, input),
+    checks: (numbers, opts) => fetchGithubChecks(repoRoot, numbers, opts),
+    refStatus: (input, opts) => fetchGithubRefStatus(repoRoot, input, opts),
     cachedRefStatuses: (numbers) => readCachedRefStatuses(repoRoot, numbers),
     branchPushed: (numbers) => {
       for (const number of numbers) forgetRefStatus(repoRoot, number);
@@ -175,7 +195,13 @@ export function createGithubDriver(repoRoot: string, repoRef: GithubRepoRef | nu
       }
     },
 
-    prMergeState: async (number, opts) => fetchPrMergeState(repoRoot, await canonicalRepoRef(repoRoot, repoRef), number, opts?.refresh),
+    prMergeState: async (number, opts) => {
+      const ref = await canonicalRepoRef(repoRoot, repoRef, async (request) => {
+        assertInteractiveGithubGateReady();
+        return request();
+      });
+      return fetchPrMergeState(repoRoot, ref, number, opts?.refresh);
+    },
     readyPR: (number, input) => readyPullRequest(repoRoot, repoRef, number, input),
 
     mergePR: async (number, input) => {

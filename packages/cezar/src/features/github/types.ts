@@ -161,8 +161,8 @@ export interface ForgeDriver extends DriverMutationMembers {
   item(kind: 'issue' | 'pr', number: number, opts?: { refresh?: boolean }): Promise<GithubItemResponse>;
   comments(kind: 'issue' | 'pr', number: number, opts?: { refresh?: boolean }): Promise<ForgeCommentsData>;
   commentCounts(kind: 'issue' | 'pr', numbers: number[], opts?: { refresh?: boolean }): Promise<GithubCommentCountsData>;
-  checks(numbers: number[]): Promise<GithubChecksData>;
-  refStatus(input: { prs?: number[]; issues?: number[] }): Promise<GithubRefStatusData>;
+  checks(numbers: number[], opts?: { refresh?: boolean }): Promise<GithubChecksData>;
+  refStatus(input: { prs?: number[]; issues?: number[] }, opts?: { refresh?: boolean }): Promise<GithubRefStatusData>;
   cachedRefStatuses(numbers: Iterable<number>): { prs: Record<number, ReferenceStatus>; issues: Record<number, ReferenceStatus> };
   /** Invalidate only the task's own pull requests after a successful push. */
   branchPushed(numbers: readonly number[]): void;

@@ -1,15 +1,228 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFileSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { parse as parseYaml } from 'yaml';
+import { parseRemote, type ForgeRemote } from '../core/forge-registry.ts';
+import { GithubRateLimitedError, githubRequestGate } from '../core/github-request-gate.ts';
 
 const exec = promisify(execFile);
 
-// Keep account-directory and host selection attached to shared work. Never key by owner/name:
-// separate local roots (including different remotes/accounts) must not share results.
-export function githubContext(repoRoot: string) {
-  const env = { GH_HOST: process.env.GH_HOST, GH_CONFIG_DIR: process.env.GH_CONFIG_DIR };
-  return { key: JSON.stringify([repoRoot, env.GH_HOST, env.GH_CONFIG_DIR]), env };
+const DEFAULT_GITHUB_HOST = 'github.com';
+
+export interface GithubAuthFingerprint {
+  fingerprint: string;
+  persistOnDisk: boolean;
 }
-export type GithubContext = ReturnType<typeof githubContext>;
+
+export interface GithubContext {
+  key: string;
+  env: { GH_HOST: string | undefined; GH_CONFIG_DIR: string | undefined };
+  remote: ForgeRemote | null;
+  authFingerprint: string;
+  persistOnDisk: boolean;
+}
+
+function sha256Hex16(value: string): string {
+  return createHash('sha256').update(value).digest('hex').slice(0, 16);
+}
+
+function ghHostsFilePath(env: NodeJS.ProcessEnv): string | undefined {
+  if (env.GH_CONFIG_DIR) return join(env.GH_CONFIG_DIR, 'hosts.yml');
+  if (env.XDG_CONFIG_HOME) return join(env.XDG_CONFIG_HOME, 'gh', 'hosts.yml');
+  if (process.platform === 'win32' && env.AppData) return join(env.AppData, 'GitHub CLI', 'hosts.yml');
+  return env.HOME ? join(env.HOME, '.config', 'gh', 'hosts.yml') : undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function findHostEntry(parsed: unknown, targetHost: string): Record<string, unknown> | undefined {
+  if (!isRecord(parsed)) return undefined;
+  for (const [hostKey, entry] of Object.entries(parsed)) {
+    if (hostKey.toLowerCase() === targetHost && isRecord(entry)) return entry;
+  }
+  return undefined;
+}
+
+function readOauthToken(entry: Record<string, unknown>, activeUser: string): string | undefined {
+  const users = isRecord(entry.users) ? entry.users : undefined;
+  const userEntry = users && isRecord(users[activeUser]) ? users[activeUser] : undefined;
+  const perUserToken = userEntry && typeof userEntry.oauth_token === 'string' && userEntry.oauth_token.length > 0
+    ? userEntry.oauth_token
+    : undefined;
+  if (perUserToken) return perUserToken;
+  return typeof entry.oauth_token === 'string' && entry.oauth_token.length > 0 ? entry.oauth_token : undefined;
+}
+
+/**
+ * Derive a local auth identity fingerprint without spawning `gh` (spec 2026-12-18-forge-local-cache
+ * Decision #3). Secret tokens are only hashed (16-hex SHA-256 prefix) and never stored or logged.
+ * When no env token or readable `hosts.yml` active user exists, fails closed with `persistOnDisk: false`.
+ */
+export function resolveGithubAuthFingerprint(env: NodeJS.ProcessEnv = process.env): GithubAuthFingerprint {
+  const host = (env.GH_HOST?.trim() || DEFAULT_GITHUB_HOST).toLowerCase();
+  const envToken = host === DEFAULT_GITHUB_HOST
+    ? (env.GH_TOKEN || env.GITHUB_TOKEN)
+    : (env.GH_ENTERPRISE_TOKEN || env.GITHUB_ENTERPRISE_TOKEN || env.GH_TOKEN || env.GITHUB_TOKEN);
+  if (envToken) {
+    return { fingerprint: `env:${sha256Hex16(envToken)}`, persistOnDisk: true };
+  }
+  const hostsPath = ghHostsFilePath(env);
+  if (!hostsPath) return { fingerprint: 'unknown', persistOnDisk: false };
+  try {
+    const raw = readFileSync(hostsPath, 'utf8');
+    const entry = findHostEntry(parseYaml(raw), host);
+    const activeUser = typeof entry?.user === 'string' && entry.user.trim().length > 0
+      ? entry.user.trim()
+      : undefined;
+    if (!entry || !activeUser) return { fingerprint: 'unknown', persistOnDisk: false };
+    const oauthToken = readOauthToken(entry, activeUser);
+    const fingerprint = oauthToken
+      ? `hosts:${activeUser}:${sha256Hex16(oauthToken)}`
+      : `hosts:${activeUser}`;
+    return { fingerprint, persistOnDisk: true };
+  } catch {
+    return { fingerprint: 'unknown', persistOnDisk: false };
+  }
+}
+
+function findDotGitSync(dir: string): { path: string; isFile: boolean } | undefined {
+  let current = resolve(dir);
+  for (;;) {
+    const candidate = join(current, '.git');
+    try {
+      const s = statSync(candidate);
+      if (s.isDirectory() || s.isFile()) return { path: candidate, isFile: s.isFile() };
+    } catch {
+      // walk up to parent directory
+    }
+    const parent = dirname(current);
+    if (parent === current) return undefined;
+    current = parent;
+  }
+}
+
+function resolveGitConfigPaths(repoRoot: string): string[] {
+  const dotGit = findDotGitSync(repoRoot);
+  if (!dotGit) return [];
+  let gitDir = dotGit.path;
+  if (dotGit.isFile) {
+    try {
+      const pointer = readFileSync(dotGit.path, 'utf8').trim();
+      const match = /^gitdir:\s*(.+)$/m.exec(pointer);
+      if (!match?.[1]) return [];
+      gitDir = resolve(dirname(dotGit.path), match[1].trim());
+    } catch {
+      return [];
+    }
+  }
+  let commonDir = gitDir;
+  try {
+    const commonPointer = readFileSync(join(gitDir, 'commondir'), 'utf8').trim();
+    if (commonPointer) commonDir = resolve(gitDir, commonPointer);
+  } catch {
+    // non-worktree repo uses gitDir directly
+  }
+  const paths = [join(commonDir, 'config')];
+  if (commonDir !== gitDir) paths.push(join(gitDir, 'config.worktree'));
+  return paths;
+}
+
+function stripGitConfigValue(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('"')) {
+    let out = '';
+    for (let i = 1; i < trimmed.length; i++) {
+      const ch = trimmed[i]!;
+      if (ch === '\\' && i + 1 < trimmed.length) {
+        out += trimmed[++i]!;
+        continue;
+      }
+      if (ch === '"') break;
+      out += ch;
+    }
+    return out.trim();
+  }
+  const commentIndex = trimmed.search(/\s[#;]/);
+  return (commentIndex >= 0 ? trimmed.slice(0, commentIndex) : trimmed).trim();
+}
+
+function extractRemoteUrlsFromConfig(content: string): { origin?: string; first?: string } {
+  let activeRemote: string | undefined;
+  let origin: string | undefined;
+  let first: string | undefined;
+  for (const line of content.split(/\r?\n/)) {
+    const section = /^\s*\[([^\]]+)\]\s*(?:[#;].*)?$/.exec(line);
+    if (section) {
+      const remoteMatch = /^remote\s+"([^"]+)"$/i.exec(section[1]!.trim());
+      activeRemote = remoteMatch?.[1];
+      continue;
+    }
+    if (!activeRemote) continue;
+    const kv = /^\s*url\s*=\s*(.+)$/.exec(line);
+    if (!kv?.[1]) continue;
+    const url = stripGitConfigValue(kv[1]);
+    if (!url) continue;
+    if (first === undefined) first = url;
+    if (activeRemote === 'origin' && origin === undefined) origin = url;
+  }
+  return { ...(origin ? { origin } : {}), ...(first ? { first } : {}) };
+}
+
+/**
+ * Read the local repository's matched remote (`origin`, or first configured remote) directly from
+ * `.git/config` without spawning `git`, so `git remote set-url origin` takes effect immediately.
+ */
+export function readLocalGitRemote(repoRoot: string): ForgeRemote | null {
+  const configPaths = resolveGitConfigPaths(repoRoot);
+  if (configPaths.length === 0) return null;
+  let originUrl: string | undefined;
+  let firstUrl: string | undefined;
+  for (const configPath of configPaths) {
+    try {
+      const extracted = extractRemoteUrlsFromConfig(readFileSync(configPath, 'utf8'));
+      if (extracted.origin) originUrl = extracted.origin;
+      if (extracted.first && firstUrl === undefined) firstUrl = extracted.first;
+    } catch {
+      // missing or unreadable config file
+    }
+  }
+  const chosen = originUrl ?? firstUrl;
+  return chosen ? parseRemote(chosen) : null;
+}
+
+/**
+ * Full GitHub cache context combining checkout root, live matched remote, `GH_HOST`, `GH_CONFIG_DIR`,
+ * and local `authFingerprint` (never bare `[repoRoot, GH_HOST, GH_CONFIG_DIR]`).
+ */
+export function githubContext(
+  repoRoot: string,
+  options?: { remote?: ForgeRemote | null | undefined; env?: NodeJS.ProcessEnv | undefined },
+): GithubContext {
+  const sourceEnv = options?.env ?? process.env;
+  const env = { GH_HOST: sourceEnv.GH_HOST, GH_CONFIG_DIR: sourceEnv.GH_CONFIG_DIR };
+  const remote = readLocalGitRemote(repoRoot) ?? options?.remote ?? null;
+  const auth = resolveGithubAuthFingerprint(sourceEnv);
+  const key = JSON.stringify([
+    repoRoot,
+    remote?.host.toLowerCase() ?? null,
+    remote?.owner.toLowerCase() ?? null,
+    remote?.repo.toLowerCase() ?? null,
+    env.GH_HOST ?? null,
+    env.GH_CONFIG_DIR ?? null,
+    auth.fingerprint,
+  ]);
+  return { key, env, remote, authFingerprint: auth.fingerprint, persistOnDisk: auth.persistOnDisk };
+}
+
+/** Fail fast before starting any interactive discovery/read when the shared gate is paused. */
+export function assertInteractiveGithubGateReady(): void {
+  const until = githubRequestGate.pausedUntil();
+  if (until !== undefined) throw new GithubRateLimitedError(until);
+}
 
 export async function gh(repoRoot: string, args: string[], timeout = 15_000, signal?: AbortSignal, context?: GithubContext): Promise<string> {
   const { stdout } = await exec('gh', args, {
@@ -20,6 +233,24 @@ export async function gh(repoRoot: string, args: string[], timeout = 15_000, sig
     ...(signal ? { signal } : {}),
   });
   return stdout;
+}
+
+/** Run one interactive `gh` read through `githubRequestGate` with interactive priority and fail-fast pause. */
+export function ghInteractive(
+  repoRoot: string,
+  args: string[],
+  timeout = 15_000,
+  signal?: AbortSignal,
+  context?: GithubContext,
+  onSpawn?: () => void,
+): Promise<string> {
+  return githubRequestGate.run(
+    () => {
+      onSpawn?.();
+      return gh(repoRoot, args, timeout, signal, context);
+    },
+    { priority: 'interactive', whenPaused: 'throw', ...(signal ? { signal } : {}) },
+  );
 }
 
 /** `owner/name` → `{ owner, name }`, or null when the handle isn't a clean two-part slug. */

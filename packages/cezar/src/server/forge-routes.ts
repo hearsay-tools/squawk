@@ -17,7 +17,7 @@ import {
   prChangesQuery,
 } from '@open-mercato/cezar-contract/github-requests';
 import { refreshQuery } from '@open-mercato/cezar-contract/query-requests';
-import { ForgePrNotFoundError } from '../core/forge-registry.ts';
+import { ForgePrNotFoundError, ForgeRateLimitedError } from '../core/forge-registry.ts';
 import { pullRequestRefStatuses } from './forge-pr-states.ts';
 import { missingForgeAbility, NO_FORGE_REASON, resolveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
 import type { ProjectApiEnv } from './server-types.ts';
@@ -45,6 +45,19 @@ export interface ForgeRouteDeps {
   projectForge?: ProjectForgeResolver | undefined;
 }
 
+function refStatusRetryMs(err: ForgeRateLimitedError): number {
+  return err.until !== undefined ? Math.max(1_000, err.until - Date.now()) : 5 * 60_000;
+}
+
+async function degradeRateLimit<T>(read: () => Promise<T>, onRateLimit: (err: ForgeRateLimitedError) => T): Promise<T> {
+  try {
+    return await read();
+  } catch (err) {
+    if (err instanceof ForgeRateLimitedError) return onRateLimit(err);
+    throw err;
+  }
+}
+
 /**
  * The forge routes behind the cockpit's PR views, dispatched through the project's matched forge
  * (spec 2026-11-28-forge-plugin-seam, decision 6). They stay in core so that no forge plugin needs
@@ -66,14 +79,17 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
         if (!forge?.client.list) return c.json({ available: false, reason: missingForgeAbility(forge, 'list issues and pull requests'), issues: [], prs: [] });
         const query = c.req.valid('query');
         const limit = Number.parseInt(query.limit ?? '', 10);
-        return c.json(await forge.client.list({
-          refresh: query.refresh === '1',
-          limit: Number.isFinite(limit) ? limit : 30,
-          issuesCursor: query.issuesCursor,
-          prsCursor: query.prsCursor,
-          issuesDone: query.issuesDone === '1',
-          prsDone: query.prsDone === '1',
-        }));
+        return c.json(await degradeRateLimit(
+          () => forge.client.list!({
+            refresh: query.refresh === '1',
+            limit: Number.isFinite(limit) ? limit : 30,
+            issuesCursor: query.issuesCursor,
+            prsCursor: query.prsCursor,
+            issuesDone: query.issuesDone === '1',
+            prsDone: query.prsDone === '1',
+          }),
+          (err) => ({ available: false, reason: err.message, issues: [], prs: [] }),
+        ));
       },
     )
     .get('/github/comments/:kind/:number', queryZodValidator(refreshQuery), async (c) => {
@@ -89,7 +105,10 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
       // A PR's comments are required of every forge; an issue's are optional.
       const read = itemKind === 'issue' ? forge.client.issueComments : forge.client.pullRequestComments;
       if (!read) return c.json({ available: false, reason: missingForgeAbility(forge, 'read issue comments'), comments: [] });
-      return c.json(await read.call(forge.client, number, options));
+      return c.json(await degradeRateLimit(
+        () => read.call(forge.client, number, options),
+        (err) => ({ available: false, reason: err.message, comments: [] }),
+      ));
     })
     .get(
       '/github/items/:kind/:number',
@@ -99,7 +118,10 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
         const { kind, number } = c.req.valid('param');
         const forge = await projectForge(c.get('project').root);
         if (!forge?.client.item) return c.json({ available: false as const, reason: missingForgeAbility(forge, 'read issues and pull requests') });
-        return c.json(await forge.client.item(kind, number, { refresh: c.req.valid('query').refresh === '1' }));
+        return c.json(await degradeRateLimit(
+          () => forge.client.item!(kind, number, { refresh: c.req.valid('query').refresh === '1' }),
+          (err) => ({ available: false as const, reason: err.message }),
+        ));
       },
     )
     .get('/github/checks', queryZodValidator(githubChecksQuerySchema, { message: 'missing prs query' }), async (c) => {
@@ -114,13 +136,19 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
       }
       const forge = await projectForge(c.get('project').root);
       if (!forge?.client.checks) return c.json({ available: false as const, reason: missingForgeAbility(forge, 'read checks') });
-      return c.json(await forge.client.checks(numbers));
+      return c.json(await degradeRateLimit(
+        () => forge.client.checks!(numbers),
+        (err) => ({ available: false as const, reason: err.message }),
+      ));
     })
     .get('/github/comment-counts', queryZodValidator(githubCommentCountsQuerySchema, { message: 'invalid comment-counts query' }), async (c) => {
       const { kind, numbers, refresh } = c.req.valid('query');
       const forge = await projectForge(c.get('project').root);
       if (!forge?.client.commentCounts) return c.json({ available: false as const, reason: missingForgeAbility(forge, 'count comments') });
-      return c.json(await forge.client.commentCounts(kind, numbers.split(',').map(Number), { refresh: refresh === '1' }));
+      return c.json(await degradeRateLimit(
+        () => forge.client.commentCounts!(kind, numbers.split(',').map(Number), { refresh: refresh === '1' }),
+        (err) => ({ available: false as const, reason: err.message }),
+      ));
     })
     .get(
       '/github/search',
@@ -132,7 +160,10 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
         const { kind, q, limit } = c.req.valid('query');
         const forge = await projectForge(c.get('project').root);
         if (!forge?.client.searchItems) return c.json({ available: false, reason: missingForgeAbility(forge, 'search issues and pull requests'), items: [] });
-        return c.json(await forge.client.searchItems(kind, q, limit === undefined ? {} : { limit }));
+        return c.json(await degradeRateLimit(
+          () => forge.client.searchItems!(kind, q, limit === undefined ? {} : { limit }),
+          (err) => ({ available: false, reason: err.message, items: [] }),
+        ));
       },
     )
     .get(
@@ -150,7 +181,10 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
         if (!forge) return c.json({ available: false as const, reason: NO_FORGE_REASON, recheckAfterMs: null });
         // A forge without `refStatus` still shows PR state, read through `readPullRequest`.
         if (!forge.client.refStatus) return c.json(await pullRequestRefStatuses(forge, parsedPrs));
-        return c.json(await forge.client.refStatus({ prs: parsedPrs, issues: parsedIssues }));
+        return c.json(await degradeRateLimit(
+          () => forge.client.refStatus!({ prs: parsedPrs, issues: parsedIssues }),
+          (err) => ({ available: false as const, reason: err.message, recheckAfterMs: refStatusRetryMs(err) }),
+        ));
       },
     )
     .get(
@@ -161,7 +195,10 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
         const { number } = c.req.valid('param');
         const forge = await projectForge(c.get('project').root);
         if (!forge?.client.prMergeState) return c.json({ available: false as const, reason: missingForgeAbility(forge, 'read merge state') });
-        return c.json(await forge.client.prMergeState(number, { refresh: c.req.valid('query').refresh === '1' }));
+        return c.json(await degradeRateLimit(
+          () => forge.client.prMergeState!(number, { refresh: c.req.valid('query').refresh === '1' }),
+          (err) => ({ available: false as const, reason: err.message }),
+        ));
       },
     )
     .post(
@@ -199,6 +236,7 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
           return c.json(await forge.client.prDiff(number, { refresh: c.req.valid('query').refresh === '1' }));
         } catch (err) {
           if (err instanceof ForgePrNotFoundError) return c.json({ error: err.message }, 404);
+          if (err instanceof ForgeRateLimitedError) return c.json({ available: false as const, reason: err.message });
           throw err;
         }
       },

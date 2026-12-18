@@ -1,4 +1,4 @@
-import { z } from '@hearsay-tools/squawk/plugin';
+import { ForgeRateLimitedError, z } from '@hearsay-tools/squawk/plugin';
 
 /** Internal discovery result, shared by the panel and the fresh merge preflight. */
 const requirementsSchema = z.object({
@@ -171,7 +171,10 @@ async function unresolvedThreads(
       cursor = pageInfo.endCursor;
       seen.add(cursor);
     }
-  } catch { /* Read failures do not establish resolution. */ }
+  } catch (err) {
+    if (err instanceof ForgeRateLimitedError) throw err;
+    /* Read failures do not establish resolution. */
+  }
   return { unresolved: null, ...queueFlags() };
 }
 
@@ -193,7 +196,8 @@ async function readQueueMembership(
       queueHeadSha: pr.headRefOid.toLowerCase(),
       ...(evicted ? { mergeQueueEvicted: true } : {}),
     };
-  } catch {
+  } catch (err) {
+    if (err instanceof ForgeRateLimitedError) throw err;
     return {};
   }
 }
@@ -211,7 +215,10 @@ export async function fetchGithubMergeRequirements(
   try {
     const [rulesOut, branchOut] = await Promise.all([
       run(['api', `${base}/rules/branches/${encodeURIComponent(branch)}?per_page=100`, '--paginate', '--slurp']),
-      run(['api', branchPath]).catch(() => null),
+      run(['api', branchPath]).catch((err) => {
+        if (err instanceof ForgeRateLimitedError) throw err;
+        return null;
+      }),
     ]);
     // Keep all pages, including an explicitly empty rules list. A failed rules read
     // never falls back to assuming legacy protection is the complete policy.
@@ -251,7 +258,8 @@ export async function fetchGithubMergeRequirements(
             ...(threadResult.queueHeadSha ? { queueHeadSha: threadResult.queueHeadSha } : {}),
           }),
     };
-  } catch {
+  } catch (err) {
+    if (err instanceof ForgeRateLimitedError) throw err;
     return unknown;
   }
 }
