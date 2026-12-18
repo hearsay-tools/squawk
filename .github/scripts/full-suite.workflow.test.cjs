@@ -65,6 +65,23 @@ test('the full suite verifies the commit it is given and requires every job', ()
   assert.deepEqual(workflow.permissions, { contents: 'read' });
 });
 
+test('the full suite unit-tests job provisions the pinned SDLC evaluator like ci.yml', () => {
+  const ciSteps = read('ci.yml').jobs['unit-tests'].steps;
+  const suiteSteps = read('full-suite.yml').jobs['unit-tests'].steps;
+  const find = (steps, name) => steps.findIndex(step => step.name === name);
+  const ciCheckout = ciSteps[find(ciSteps, 'Check out pinned SDLC evaluator')];
+  const ciStage = ciSteps[find(ciSteps, 'Stage pinned SDLC evaluator')];
+  assert.ok(ciCheckout && ciStage, 'ci.yml unit-tests provisions the pinned SDLC evaluator');
+  const checkoutIndex = find(suiteSteps, 'Check out pinned SDLC evaluator');
+  const stageIndex = find(suiteSteps, 'Stage pinned SDLC evaluator');
+  const runIndex = find(suiteSteps, 'Run unit tests');
+  assert.ok(checkoutIndex >= 0, 'full-suite unit-tests checks out the pinned SDLC evaluator');
+  assert.ok(stageIndex > checkoutIndex, 'full-suite unit-tests stages the pinned SDLC evaluator after checkout');
+  assert.ok(runIndex > stageIndex, 'full-suite unit-tests stages the pinned SDLC evaluator before running unit tests');
+  assert.deepEqual(suiteSteps[checkoutIndex], ciCheckout);
+  assert.deepEqual(suiteSteps[stageIndex], ciStage);
+});
+
 test('the copy check follows ci.yml order through repeated commands', () => {
   const job = runs => ({ steps: runs.map(run => ({ run })) });
   assert.throws(() => assertCopied(job(['A', 'A', 'B']), job(['A', 'B', 'A']), 'repeat'), /A is not in the ci.yml job, or not in its order|B is not in the ci.yml job/);
