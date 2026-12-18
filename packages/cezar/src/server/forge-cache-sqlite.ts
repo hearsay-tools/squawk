@@ -11,7 +11,7 @@ import {
   statSync,
 } from 'node:fs';
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
-import type { ForgeCacheEntry } from './forge-cache-store.ts';
+import type { ForgeCacheEntry, ForgeCacheKey } from './forge-cache-store.ts';
 
 export const FORGE_CACHE_SCHEMA_VERSION = 1;
 export const BUSY_TIMEOUT_MS = 50;
@@ -119,6 +119,17 @@ export interface FileIdentity {
   readonly mtimeNs: bigint;
 }
 
+export type FileStatResult =
+  | { readonly kind: 'file'; readonly identity: FileIdentity }
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'not-file' }
+  | { readonly kind: 'error'; readonly error: unknown };
+
+export type PendingDiskInvalidation =
+  | { readonly kind: 'context'; readonly contextKey: string }
+  | { readonly kind: 'prefix'; readonly contextKey: string; readonly forgeId: string; readonly method?: string | undefined }
+  | { readonly kind: 'key'; readonly key: ForgeCacheKey };
+
 export class ForgeCacheSchemaError extends Error {
   constructor(message: string) {
     super(message);
@@ -160,10 +171,64 @@ export function isRebuildableError(error: unknown): boolean {
   return false;
 }
 
-export function captureFileStat(path: string): FileIdentity | null {
-  const st = statSync(path, { bigint: true, throwIfNoEntry: false });
-  if (!st || !st.isFile()) return null;
-  return { dev: st.dev, ino: st.ino, size: st.size, mtimeNs: st.mtimeNs };
+export function probeDatabaseFile(path: string): FileStatResult {
+  try {
+    const st = statSync(path, { bigint: true, throwIfNoEntry: false });
+    if (!st) return { kind: 'missing' };
+    if (!st.isFile()) return { kind: 'not-file' };
+    return { kind: 'file', identity: { dev: st.dev, ino: st.ino, size: st.size, mtimeNs: st.mtimeNs } };
+  } catch (error) {
+    return { kind: 'error', error };
+  }
+}
+
+export function invalidationMatchesKey(inv: PendingDiskInvalidation, key: ForgeCacheKey): boolean {
+  if (inv.kind === 'context') return key.contextKey === inv.contextKey;
+  if (inv.kind === 'prefix') {
+    return key.contextKey === inv.contextKey
+      && key.forgeId === inv.forgeId
+      && (inv.method === undefined || key.method === inv.method);
+  }
+  return key.contextKey === inv.key.contextKey
+    && key.forgeId === inv.key.forgeId
+    && key.method === inv.key.method
+    && key.argsKey === inv.key.argsKey;
+}
+
+function invalidationCovers(broader: PendingDiskInvalidation, narrower: PendingDiskInvalidation): boolean {
+  if (broader.kind === 'context') {
+    const targetContext = narrower.kind === 'key' ? narrower.key.contextKey : narrower.contextKey;
+    return targetContext === broader.contextKey;
+  }
+  if (broader.kind === 'prefix') {
+    if (narrower.kind === 'context') return false;
+    if (narrower.kind === 'key') return invalidationMatchesKey(broader, narrower.key);
+    return narrower.contextKey === broader.contextKey
+      && narrower.forgeId === broader.forgeId
+      && (broader.method === undefined || narrower.method === broader.method);
+  }
+  return narrower.kind === 'key' && invalidationMatchesKey(broader, narrower.key);
+}
+
+export function mergeDiskInvalidation(
+  list: PendingDiskInvalidation[],
+  next: PendingDiskInvalidation,
+): PendingDiskInvalidation[] {
+  if (list.some((existing) => invalidationCovers(existing, next))) return list;
+  const kept = list.filter((existing) => !invalidationCovers(next, existing));
+  kept.push(next);
+  return kept;
+}
+
+export function applyDiskInvalidation(stmts: StoreStatements, inv: PendingDiskInvalidation): number {
+  if (inv.kind === 'context') return Number(stmts.evictContext.run(inv.contextKey).changes);
+  if (inv.kind === 'prefix') {
+    return inv.method === undefined
+      ? Number(stmts.evictForge.run(inv.contextKey, inv.forgeId).changes)
+      : Number(stmts.evictMethod.run(inv.contextKey, inv.forgeId, inv.method).changes);
+  }
+  const { key } = inv;
+  return Number(stmts.deleteOne.run(key.contextKey, key.forgeId, key.method, key.argsKey).changes);
 }
 
 export function hasValidSqliteHeader(path: string): boolean {

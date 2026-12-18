@@ -311,6 +311,73 @@ describe('ForgeCacheStore (hearsay-tools/squawk#5556)', () => {
       expect(store.listEntries(key.contextKey, key.forgeId, key.method, { persistOnDisk: false })).toEqual([]);
       expect(store.evictContext(key.contextKey)).toBe(1);
     });
+
+    it('delete removes both persisted-scope and memory-only entries when both hold the same key', () => {
+      const clock = makeClock();
+      const key = makeKey({ contextKey: 'ctx-dual', method: 'prDiff', argsKey: 'pr:8' });
+      const store = track(new ForgeCacheStore({ home, now: clock.now, maxEntryBytes: 32, maxBytes: 1024 }));
+
+      const oversized = JSON.stringify({ diff: 'x'.repeat(100) });
+      store.set(key, { payloadJson: oversized });
+      store.set(key, { payloadJson: '{"memOnly":true}' }, { persistOnDisk: false });
+
+      expect(store.get(key)?.payloadJson).toBe(oversized);
+      expect(store.get(key, { persistOnDisk: false })?.payloadJson).toBe('{"memOnly":true}');
+
+      expect(store.delete(key)).toBe(true);
+      expect(store.get(key)).toBeUndefined();
+      expect(store.get(key, { persistOnDisk: false })).toBeUndefined();
+    });
+
+    it('retains evictContext, evictPrefix, and delete across SQLITE_BUSY and flushes to disk once unlocked', () => {
+      const clock = makeClock(7_000);
+      const ctxRevokedKey = makeKey({ contextKey: 'ctx-revoked', method: 'list', argsKey: 'p1' });
+      const ctxPrefixKey = makeKey({ contextKey: 'ctx-prefix', method: 'list', argsKey: 'p1' });
+      const ctxPrefixOtherMethod = makeKey({ contextKey: 'ctx-prefix', method: 'item', argsKey: 'pr:1' });
+      const ctxSingleKey = makeKey({ contextKey: 'ctx-single', method: 'item', argsKey: 'pr:9' });
+      const ctxSurvivorKey = makeKey({ contextKey: 'ctx-survivor', method: 'list', argsKey: 'p1' });
+
+      const store1 = track(new ForgeCacheStore({ home, now: clock.now }));
+      store1.set(ctxRevokedKey, { payloadJson: '{"secret":"revoked"}' });
+      store1.set(ctxPrefixKey, { payloadJson: '{"secret":"prefix"}' });
+      store1.set(ctxPrefixOtherMethod, { payloadJson: '{"keep":"other-method"}' });
+      store1.set(ctxSingleKey, { payloadJson: '{"secret":"single"}' });
+      store1.set(ctxSurvivorKey, { payloadJson: '{"keep":"survivor"}' });
+
+      // Hold a write lock from a second connection past busy_timeout (50 ms) to trigger SQLITE_BUSY.
+      const locker = new DatabaseSync(forgeCacheDbPath(home));
+      try {
+        locker.exec('BEGIN IMMEDIATE');
+        store1.evictContext('ctx-revoked');
+        store1.evictPrefix('ctx-prefix', 'github', 'list');
+        store1.delete(ctxSingleKey);
+
+        // While SQLite remains locked, revoked rows must stay invisible and unmodifiable.
+        expect(store1.get(ctxRevokedKey)).toBeUndefined();
+        expect(store1.listEntries('ctx-revoked', 'github', 'list')).toEqual([]);
+        expect(store1.recordError(ctxRevokedKey, { lastError: 'should-not-revive' })).toBe(false);
+        expect(store1.get(ctxPrefixKey)).toBeUndefined();
+        expect(store1.get(ctxSingleKey)).toBeUndefined();
+
+        // Unrelated rows remain readable while locked.
+        expect(store1.get(ctxPrefixOtherMethod)?.payloadJson).toBe('{"keep":"other-method"}');
+        expect(store1.get(ctxSurvivorKey)?.payloadJson).toBe('{"keep":"survivor"}');
+      } finally {
+        locker.exec('COMMIT');
+        locker.close();
+      }
+
+      // Closing flushes pending invalidations to SQLite before releasing the handle.
+      store1.close();
+
+      // Reopen after restart: revoked rows must be gone from disk; surviving rows remain.
+      const store2 = track(new ForgeCacheStore({ home, now: clock.now }));
+      expect(store2.get(ctxRevokedKey)).toBeUndefined();
+      expect(store2.get(ctxPrefixKey)).toBeUndefined();
+      expect(store2.get(ctxSingleKey)).toBeUndefined();
+      expect(store2.get(ctxPrefixOtherMethod)?.payloadJson).toBe('{"keep":"other-method"}');
+      expect(store2.get(ctxSurvivorKey)?.payloadJson).toBe('{"keep":"survivor"}');
+    });
   });
 
   describe('bounds and deterministic LRU eviction', () => {
@@ -632,6 +699,37 @@ describe('ForgeCacheStore (hearsay-tools/squawk#5556)', () => {
       const k3 = makeKey({ argsKey: 'still-ro' });
       store.set(k3, { payloadJson: '{"v":3}' });
       expect(store.get(k3)?.payloadJson).toBe('{"v":3}');
+      expect(warnings).toHaveLength(1);
+    });
+
+    it('degrades to memory-fallback without throwing when home.cache loses search permission after open', () => {
+      if (process.platform === 'win32' || process.getuid?.() === 0) return;
+
+      const clock = makeClock(5_600);
+      const warnings: string[] = [];
+      const store = track(new ForgeCacheStore({
+        home,
+        now: clock.now,
+        onWarning: (msg) => warnings.push(msg),
+      }));
+      expect(store.mode).toBe('sqlite-open');
+
+      const k1 = makeKey({ argsKey: 'before-eacces' });
+      store.set(k1, { payloadJson: '{"v":1}' });
+
+      // Remove directory search permission so statSync(dbPath) throws EACCES.
+      chmodSync(home.cache, 0o000);
+
+      expect(() => store.get(k1)).not.toThrow();
+      expect(store.get(k1)).toBeUndefined();
+      expect(store.mode).toBe('memory-fallback');
+      expect(warnings).toHaveLength(1);
+
+      const k2 = makeKey({ argsKey: 'after-eacces' });
+      expect(() => store.set(k2, { payloadJson: '{"v":2}' })).not.toThrow();
+      expect(store.get(k2)?.payloadJson).toBe('{"v":2}');
+      expect(store.listEntries(k2.contextKey, k2.forgeId, k2.method)).toHaveLength(1);
+      expect(store.stats().mode).toBe('memory-fallback');
       expect(warnings).toHaveLength(1);
     });
 

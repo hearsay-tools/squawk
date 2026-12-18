@@ -17,21 +17,25 @@ import {
   ForgeCacheSchemaError,
   SQLITE_CANTOPEN,
   SQLITE_FULL,
-  captureFileStat,
+  applyDiskInvalidation,
   closeQuietly,
   createStatements,
   ensurePrivateFile,
   hasValidSqliteHeader,
   initializeOrValidateSchema,
+  invalidationMatchesKey,
   isPermissionError,
   isRebuildableError,
   isTransientLockError,
+  mergeDiskInvalidation,
   parseEntryRow,
+  probeDatabaseFile,
   rollbackQuietly,
   sqlitePrimaryCode,
   tightenWalPermissions,
   unlinkDatabaseFiles,
   type FileIdentity,
+  type PendingDiskInvalidation,
   type StoreStatements,
 } from './forge-cache-sqlite.ts';
 
@@ -146,6 +150,7 @@ export class ForgeCacheStore {
 
   private readonly memory = new Map<string, ForgeCacheEntry>();
   private memoryBytes = 0;
+  private pendingDiskInvalidations: PendingDiskInvalidation[] = [];
 
   constructor(options: ForgeCacheStoreOptions = {}) {
     this.dbPath = resolveDbPath(options);
@@ -168,12 +173,18 @@ export class ForgeCacheStore {
     if (this.modeState === 'closed') return undefined;
 
     const persistOnDisk = options?.persistOnDisk !== false;
+    if (persistOnDisk && this.modeState === 'sqlite-open' && this.pendingDiskInvalidations.length > 0) {
+      this.flushPendingDiskInvalidations();
+    }
+
     const memHit = this.readMemory(key, persistOnDisk);
     if (memHit) return memHit;
 
     if (!persistOnDisk || this.modeState !== 'sqlite-open') {
       return undefined;
     }
+
+    if (this.isPendingDiskInvalidated(key)) return undefined;
 
     const health = this.checkDatabaseFile();
     if (health === 'rebuilt' || health === 'fallback') return undefined;
@@ -210,8 +221,10 @@ export class ForgeCacheStore {
 
     const shouldPersist = this.modeState === 'sqlite-open' && persistOnDisk && byteSize <= this.maxEntryBytes;
     if (shouldPersist) {
-      this.deleteMemory(key, true);
-      if (this.writeSqlite(entry)) return;
+      if (this.pendingDiskInvalidations.length === 0 || this.flushPendingDiskInvalidations()) {
+        this.deleteMemory(key, true);
+        if (this.writeSqlite(entry)) return;
+      }
     } else if (persistOnDisk && this.modeState === 'sqlite-open' && byteSize > this.maxEntryBytes) {
       // Oversized entry replaces any older smaller disk row and lives in bounded memory only.
       this.deleteSqlite(key);
@@ -224,6 +237,10 @@ export class ForgeCacheStore {
     if (this.modeState === 'closed') return false;
 
     const persistOnDisk = options?.persistOnDisk !== false;
+    if (persistOnDisk && this.modeState === 'sqlite-open' && this.pendingDiskInvalidations.length > 0) {
+      this.flushPendingDiskInvalidations();
+    }
+
     const retryAfter = normalizeOptionalEpochMs(input.retryAfter);
     const mapKey = memoryKey(key, persistOnDisk);
     const existing = this.memory.get(mapKey);
@@ -243,6 +260,8 @@ export class ForgeCacheStore {
       return false;
     }
 
+    if (this.isPendingDiskInvalidated(key)) return false;
+
     const health = this.checkDatabaseFile();
     if (health === 'rebuilt' || health === 'fallback') return false;
 
@@ -254,8 +273,9 @@ export class ForgeCacheStore {
     if (options?.persistOnDisk === false) {
       return this.deleteMemory(key, false);
     }
-    const removedMemory = this.deleteMemory(key, true)
-      || (options?.persistOnDisk === undefined && this.deleteMemory(key, false));
+    const removedPersisted = this.deleteMemory(key, true);
+    const removedEphemeral = options?.persistOnDisk === undefined ? this.deleteMemory(key, false) : false;
+    const removedMemory = removedPersisted || removedEphemeral;
     if (this.modeState !== 'sqlite-open') {
       return removedMemory;
     }
@@ -267,7 +287,7 @@ export class ForgeCacheStore {
     if (this.modeState === 'closed') return 0;
     let removed = this.evictMemoryWhere((entry) => entry.contextKey === contextKey);
     if (this.modeState === 'sqlite-open') {
-      removed += this.runSqliteEvict((stmts) => Number(stmts.evictContext.run(contextKey).changes));
+      removed += this.runSqliteEvict({ kind: 'context', contextKey });
     }
     return removed;
   }
@@ -280,11 +300,7 @@ export class ForgeCacheStore {
       && (method === undefined || entry.method === method),
     );
     if (this.modeState === 'sqlite-open') {
-      removed += this.runSqliteEvict((stmts) =>
-        method === undefined
-          ? Number(stmts.evictForge.run(contextKey, forgeId).changes)
-          : Number(stmts.evictMethod.run(contextKey, forgeId, method).changes),
-      );
+      removed += this.runSqliteEvict({ kind: 'prefix', contextKey, forgeId, method });
     }
     return removed;
   }
@@ -301,10 +317,15 @@ export class ForgeCacheStore {
     const scopePrefix = persistOnDisk ? '[1,' : '[0,';
     const byKey = new Map<string, ForgeCacheEntry>();
     if (persistOnDisk && this.modeState === 'sqlite-open') {
+      if (this.pendingDiskInvalidations.length > 0) {
+        this.flushPendingDiskInvalidations();
+      }
       const health = this.checkDatabaseFile();
       if (health === 'ok' || health === 'reopened') {
         for (const entry of this.listSqlite(contextKey, forgeId, method)) {
-          byKey.set(memoryKey(entry, true), entry);
+          if (!this.isPendingDiskInvalidated(entry)) {
+            byKey.set(memoryKey(entry, true), entry);
+          }
         }
       }
     }
@@ -339,6 +360,9 @@ export class ForgeCacheStore {
     let diskRowCount = 0;
     let diskBytes = 0;
     if (this.modeState === 'sqlite-open') {
+      if (this.pendingDiskInvalidations.length > 0) {
+        this.flushPendingDiskInvalidations();
+      }
       const health = this.checkDatabaseFile();
       if (health === 'ok' || health === 'reopened') {
         const totals = this.readSqliteTotals();
@@ -360,10 +384,14 @@ export class ForgeCacheStore {
 
   close(): void {
     if (this.modeState === 'closed') return;
+    if (this.modeState === 'sqlite-open' && this.pendingDiskInvalidations.length > 0) {
+      this.flushPendingDiskInvalidations(250);
+    }
     this.modeState = 'closed';
     this.closeHandle();
     this.memory.clear();
     this.memoryBytes = 0;
+    this.pendingDiskInvalidations = [];
   }
 
   private nextAccessedAt(): number {
@@ -381,13 +409,22 @@ export class ForgeCacheStore {
   }
 
   private refreshFileIdentity(): void {
-    if (this.dbPath !== null && this.modeState === 'sqlite-open') {
-      this.fileIdentity = captureFileStat(this.dbPath);
+    if (this.dbPath === null || this.modeState !== 'sqlite-open') return;
+    const probe = probeDatabaseFile(this.dbPath);
+    if (probe.kind === 'file') {
+      this.fileIdentity = probe.identity;
+    } else if (probe.kind === 'error') {
+      this.degradeToMemoryFallback(probe.error);
+    } else if (probe.kind === 'not-file') {
+      this.degradeToMemoryFallback(new Error(`${this.dbPath} is not a regular file`));
+    } else {
+      this.fileIdentity = null;
     }
   }
 
   private degradeToMemoryFallback(error: unknown): void {
     this.closeHandle();
+    this.pendingDiskInvalidations = [];
     if (this.modeState !== 'closed') {
       this.modeState = 'memory-fallback';
     }
@@ -431,7 +468,8 @@ export class ForgeCacheStore {
 
       this.db = db;
       this.statements = createStatements(db);
-      this.fileIdentity = captureFileStat(dbPath);
+      const probe = probeDatabaseFile(dbPath);
+      this.fileIdentity = probe.kind === 'file' ? probe.identity : null;
       this.modeState = 'sqlite-open';
       return true;
     } catch (error) {
@@ -453,15 +491,25 @@ export class ForgeCacheStore {
       this.degradeToMemoryFallback(error);
       return false;
     }
+    this.pendingDiskInvalidations = [];
     return this.openDatabase(false);
   }
 
   private checkDatabaseFile(): 'ok' | 'reopened' | 'rebuilt' | 'fallback' {
     if (this.modeState !== 'sqlite-open' || this.dbPath === null) return 'fallback';
-    const current = captureFileStat(this.dbPath);
-    if (!current) {
+    const probe = probeDatabaseFile(this.dbPath);
+    if (probe.kind === 'error') {
+      this.degradeToMemoryFallback(probe.error);
+      return 'fallback';
+    }
+    if (probe.kind === 'not-file') {
+      this.degradeToMemoryFallback(new Error(`${this.dbPath} is not a regular file`));
+      return 'fallback';
+    }
+    if (probe.kind === 'missing') {
       return this.rebuildDatabase() ? 'rebuilt' : 'fallback';
     }
+    const current = probe.identity;
     if (this.fileIdentity && (current.dev !== this.fileIdentity.dev || current.ino !== this.fileIdentity.ino)) {
       this.closeHandle();
       if (!this.openDatabase(true)) return 'fallback';
@@ -654,32 +702,90 @@ export class ForgeCacheStore {
     }
   }
 
-  private deleteSqlite(key: ForgeCacheKey): boolean {
+  private isPendingDiskInvalidated(key: ForgeCacheKey): boolean {
+    return this.pendingDiskInvalidations.some((inv) => invalidationMatchesKey(inv, key));
+  }
+
+  private enqueueDiskInvalidation(inv: PendingDiskInvalidation): void {
+    this.pendingDiskInvalidations = mergeDiskInvalidation(this.pendingDiskInvalidations, inv);
+  }
+
+  private flushPendingDiskInvalidations(busyTimeoutMs?: number): boolean {
+    if (this.pendingDiskInvalidations.length === 0) return true;
     const health = this.checkDatabaseFile();
-    if (health === 'rebuilt' || health === 'fallback') return false;
+    if (health === 'rebuilt' || health === 'fallback') return true;
+    const db = this.db;
     const stmts = this.statements;
-    if (!stmts) return false;
+    if (!db || !stmts) return false;
+
     try {
-      const result = stmts.deleteOne.run(key.contextKey, key.forgeId, key.method, key.argsKey);
+      if (busyTimeoutMs !== undefined) {
+        db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
+      }
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        for (const inv of this.pendingDiskInvalidations) {
+          applyDiskInvalidation(stmts, inv);
+        }
+        db.exec('COMMIT');
+      } catch (inner) {
+        rollbackQuietly(db);
+        throw inner;
+      }
+      this.pendingDiskInvalidations = [];
       this.refreshFileIdentity();
-      return Number(result.changes) > 0;
+      return true;
     } catch (error) {
-      this.handleSqliteError(error);
-      return false;
+      const outcome = this.handleSqliteError(error);
+      return outcome === 'rebuilt' || outcome === 'fallback';
+    } finally {
+      if (busyTimeoutMs !== undefined && this.db === db && db.isOpen) {
+        try {
+          db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+        } catch {
+          // ignore timeout restore error on closing or broken handle
+        }
+      }
     }
   }
 
-  private runSqliteEvict(run: (stmts: StoreStatements) => number): number {
+  private deleteSqlite(key: ForgeCacheKey): boolean {
+    return this.runSqliteEvict({ kind: 'key', key }) > 0;
+  }
+
+  private runSqliteEvict(inv: PendingDiskInvalidation): number {
     const health = this.checkDatabaseFile();
     if (health === 'rebuilt' || health === 'fallback') return 0;
+    const db = this.db;
     const stmts = this.statements;
-    if (!stmts) return 0;
+    if (!db || !stmts) return 0;
+
     try {
-      const changes = run(stmts);
+      if (this.pendingDiskInvalidations.length > 0) {
+        db.exec('BEGIN IMMEDIATE');
+        let changes = 0;
+        try {
+          for (const pending of this.pendingDiskInvalidations) {
+            applyDiskInvalidation(stmts, pending);
+          }
+          changes = applyDiskInvalidation(stmts, inv);
+          db.exec('COMMIT');
+        } catch (inner) {
+          rollbackQuietly(db);
+          throw inner;
+        }
+        this.pendingDiskInvalidations = [];
+        this.refreshFileIdentity();
+        return changes;
+      }
+      const changes = applyDiskInvalidation(stmts, inv);
       this.refreshFileIdentity();
       return changes;
     } catch (error) {
-      this.handleSqliteError(error);
+      const outcome = this.handleSqliteError(error);
+      if (outcome === 'transient') {
+        this.enqueueDiskInvalidation(inv);
+      }
       return 0;
     }
   }
