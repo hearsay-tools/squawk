@@ -519,7 +519,7 @@ function reconcileChoices(values: Map<string, Choice>, options: OptionDescriptio
 export function useComposerOptions(urlProjectId: string | undefined, planFirst: boolean) {
   const projects = useProjects()
   const discovery = useNewTaskOptions(urlProjectId)
-  const { hostId, projectId, options, ready, failed, retry } = discovery
+  const { hostId, projectId, options, ready, errored, failed, retry } = discovery
   const [selection, setSelection] = useState({ hostId, projectId, values: new Map<string, Choice>() })
   const current = selection.hostId === hostId && selection.projectId === projectId
   const scoped = current ? selection.values : new Map<string, Choice>()
@@ -531,9 +531,9 @@ export function useComposerOptions(urlProjectId: string | undefined, planFirst: 
       : { state: 'absent', label: values.get(id)?.label ?? id, on: false }
     setSelection({ hostId, projectId, values: new Map(values).set(id, choice) })
   }
-  const changes = ready ? [...values].filter(([, choice]) => choice.state === 'review')
-    .map(([id, choice]) => ({ id, label: choice.label, next: options.find(option => option.id === id) })) : []
-  const blocked = values.size > 0 && (!ready || changes.length > 0)
+  const changes = errored ? [] : [...values].filter(([, choice]) => choice.state === 'review')
+    .map(([id, choice]) => ({ id, label: choice.label, next: options.find(option => option.id === id) }))
+  const blocked = values.size > 0 && (errored || changes.length > 0)
   const rows = options.filter(option => values.get(option.id)?.state !== 'review').map(option => ({
     ...option,
     on: values.get(option.id)?.on ?? option.defaultValue,
@@ -542,7 +542,7 @@ export function useComposerOptions(urlProjectId: string | undefined, planFirst: 
   }))
   const pluginOptions = () => {
     if (blocked || !discovery.confirmed()) {
-      if (values.size) throw new Error('Review your task options before starting.')
+      if (values.size) throw new Error(blocked ? 'Review your task options before starting.' : 'Checking your task options — try again in a second.')
       return {}
     }
     return Object.fromEntries(rows.filter(row => !row.disabled && (row.on || row.defaultValue)).map(row => [row.id, row.on]))

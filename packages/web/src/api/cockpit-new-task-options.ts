@@ -21,15 +21,24 @@ export function useNewTaskOptions(urlProjectId: string | undefined) {
     ),
     retry: false,
     staleTime: 0,
-    gcTime: 0,
   })
   const ready = query.isSuccess && query.fetchStatus === 'idle'
+  const errored = query.isError
   // Invalidation can land between render and a keyboard submit, before React sees the change.
   const confirmed = () => {
     const state = client.getQueryState(queryKey)
     return ready && state?.status === 'success' && !state.isInvalidated && state.fetchStatus === 'idle'
       && state.data === query.data && hostId === getActiveHostId()
   }
-  return { hostId, projectId, options: ready ? query.data : [], ready, confirmed,
-    failed: query.isError && query.fetchStatus === 'idle', retry: () => void query.refetch() }
+  return {
+    hostId,
+    projectId,
+    // Keep the last settled options while revalidating so plugin rows do not flicker in and out.
+    options: errored ? [] : query.data ?? [],
+    ready,
+    errored,
+    confirmed,
+    failed: errored && query.fetchStatus === 'idle',
+    retry: () => void query.refetch(),
+  }
 }
