@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { utf8Bytes } from './utf8.ts';
 
 export const cockpitItemIdSchema = z.string().regex(/^[a-z][a-z0-9._-]{0,79}$/);
 const text = (limit: number) => z.string().regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u)
@@ -147,7 +148,7 @@ export const cockpitTaskTabGroupSchema = z.strictObject({
 export type CockpitTaskTabGroup = z.infer<typeof cockpitTaskTabGroupSchema>;
 export const MAX_COCKPIT_TASK_ACTIONS = 8;
 const payload = z.record(z.string(), z.json()).refine(value =>
-  new TextEncoder().encode(JSON.stringify(value)).length <= 4096, 'Action payload exceeds 4 KiB').optional();
+  utf8Bytes(JSON.stringify(value)) <= 4096, 'Action payload exceeds 4 KiB').optional();
 export const cockpitTaskRequestSchema = z.strictObject({ providerId: cockpitItemIdSchema, payload });
 export type CockpitTaskRequest = z.infer<typeof cockpitTaskRequestSchema>;
 export const cockpitTaskActionSchema = z.strictObject({
