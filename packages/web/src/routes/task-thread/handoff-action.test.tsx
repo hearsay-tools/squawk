@@ -52,7 +52,7 @@ function serve(
   notifyAnswer: (body: unknown) => Response = (body) => json({ ...run(), notify: (body as { notify: boolean }).notify }),
   health: 'available' | 'absent' | 'unknown' = 'available',
 ) {
-  loadHandoff.mockImplementation(() => import('../../../../cezar/src/features/webhooks/screen-src/handoff-dialog'))
+  loadHandoff.mockImplementation(() => vi.importActual<Record<string, unknown>>('../../../../cezar/src/features/webhooks/screen-src/components'))
   const sent: Array<{ path: string; method: string; body: unknown }> = []
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const path = String(input).replace('?archived=recent', '')

@@ -536,7 +536,7 @@ describe('the webhook on a phone (hearsay-tools/squawk#4581)', () => {
   const TEAM_BOT: Hook = { id: 'w1', name: 'Team bot', url: 'https://bot.example/hooks/cez', tokenSet: true, tasks: true, agent: false }
 
   function serve(state: HandoffState, webhooks: Hook[], capabilities: Record<string, unknown> = BUNDLED_FEATURE_CAPABILITIES) {
-    loadHandoff.mockImplementation(() => import('../../../../cezar/src/features/webhooks/screen-src/handoff-dialog'))
+    loadHandoff.mockImplementation(() => vi.importActual<Record<string, unknown>>('../../../../cezar/src/features/webhooks/screen-src/components'))
     const sent: Array<{ path: string; method: string; body: unknown }> = []
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
       const path = String(input).replace('?archived=recent', '')
