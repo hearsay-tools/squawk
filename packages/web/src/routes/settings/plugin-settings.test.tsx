@@ -10,7 +10,7 @@ import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { AppRoutes, matchProjectRoute, pageTitleContext } from '@/routes'
 import { chooseOption } from '@/test/option-select.testkit'
 
-const sample: CockpitSettingsSection = {
+const sample: Extract<CockpitSettingsSection, { kind: 'fields' }> = {
   id: 'sample', kind: 'fields', scope: 'global', title: 'Sample', description: 'Sample settings.', order: 10, icon: 'Bell',
   readRoute: '/api/v1/sample', writeRoute: '/api/v1/sample/save', writeMethod: 'PATCH',
   fields: [
@@ -219,4 +219,47 @@ it('bounds a single point and leaves an impossible grid empty without offering i
   expect(screen.getByRole('button', { name: 'Save' }).matches(':disabled')).toBe(true)
   fireEvent.input(other, { target: { value: '' } })
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+})
+
+it('bounds embedded settings to General and rejects global paths and malformed component references in health', () => {
+  const field = { id: 'embedded', order: 0, section: 'project-general', kind: 'component', componentId: 'editor' }
+  const accepts = (item: unknown) => healthPayloadSchema.safeParse({ ...health, cockpitSettingsFields: [item] }).success
+  expect(accepts(field)).toBe(true)
+  expect(accepts({ ...field, section: 'skills' })).toBe(false)
+  expect(accepts({ ...field, componentId: '../other' })).toBe(false)
+  expect(accepts({ ...field, kind: 'fields', readRoute: '/api/v1/sample', writeRoute: '/api/v1/sample/save', writeMethod: 'PATCH', fields: sample.fields, componentId: undefined })).toBe(false)
+})
+
+vi.mock('../plugin-screens/plugin-component-host', async () => {
+  const { useSettingsDraft } = await import('./settings-save-bar')
+  const { useState } = await import('react')
+  return { PluginComponentHost({ projectId, place }: { projectId: string | null; place: string }) {
+    const [value, set] = useState('')
+    useSettingsDraft({ dirty: !!value, discard: () => set(''), save: async () => {
+      const { ApiError } = await import('@/api/client-core')
+      throw new ApiError(409, 'Denied')
+    } })
+    return <input aria-label={`${place}:${projectId}`} value={value} onChange={event => set(event.target.value)} />
+  } }
+})
+
+it('keeps a denied component draft for Discard and refreshes the grant after a rejected save', async () => {
+  const client = createQueryClient()
+  const section = { id: 'editor', scope: 'global', title: 'Editor', description: 'Edit.', icon: 'Bell', order: 0,
+    kind: 'component', componentId: 'editor', requiresSettingsAdmin: true }
+  let grant = true
+  const payload = () => ({ ...health, cockpitSettingsSections: [section], capabilities: { settingsAdmin: grant, remoteSettingsAdmin: grant } })
+  client.setQueryData(queryKeys.health, payload())
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => String(input) === '/api/v1/health' ? Response.json(payload()) : new Promise<never>(() => {}))
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/settings/global/editor']}><AppRoutes /></MemoryRouter></QueryClientProvider>)
+  const input = await screen.findByLabelText<HTMLInputElement>('settings-section:null')
+  expect(document.querySelector('[data-slot="remote-settings-notice"]')).toBeTruthy()
+  fireEvent.change(input, { target: { value: 'draft' } })
+  grant = false
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(input.matches(':disabled')).toBe(true))
+  expect(input.value).toBe('draft')
+  expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true)
+  fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+  expect(input.value).toBe('')
 })

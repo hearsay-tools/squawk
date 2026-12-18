@@ -48,6 +48,10 @@ export function useActivityAvailability(): FeatureAvailability {
   return activityAvailability(useHostHealth(useHealth().data))
 }
 
+export function useSettingsFields(): HealthResponse['cockpitSettingsFields'] {
+  return useHostHealth(useHealth().data)?.cockpitSettingsFields
+}
+
 export function useSettingsSections(): HealthResponse['cockpitSettingsSections'] {
   return useHostHealth(useHealth().data)?.cockpitSettingsSections
 }

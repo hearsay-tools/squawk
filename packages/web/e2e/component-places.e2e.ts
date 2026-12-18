@@ -106,6 +106,31 @@ it('omits absent sections and shows Not found for their direct URLs', async () =
   }
 }, 60_000)
 
+it('mounts data and component fields in General and scopes component sections on the remote host', async () => {
+  const host = `${origin}/h/remote-b`
+  const general = `${host}/p/${project}/settings`
+  const note = 'input[placeholder="Review note"]'
+  await withHostNetworkTrace(browser, async net => {
+    browser.goto(general)
+    settleVisual(browser, '#notes[data-origin="remote"]')
+    expect(browser.text('#notes')).toContain(`${project} · module=main data=remote`)
+    settleVisual(browser, '[data-slot="project-webhooks"]')
+    browser.fill(note, 'remember')
+    browser.click('[data-action="settings-save"]')
+    browser.waitForFunction(`document.querySelector('[data-slot="settings-save-status"][data-state="saved"]') !== null`)
+    browser.goto(general)
+    expect(browser.waitForValue(`document.querySelector('${note}')?.value || null`)).toBe('remember')
+    for (const [url, id] of [[`${general}/project-notes`, project], [`${host}/settings/global/global-notes`, 'null']] as const) {
+      browser.goto(url)
+      settleVisual(browser, '#notes[data-origin="remote"]')
+      expect(browser.text('#notes')).toContain(`${id} · module=main data=remote`)
+    }
+    expect(browser.text('.settings-panel')).toContain('remote-settings enable')
+    await net.flush()
+    expect(net.apiPaths.filter(path => path.includes('/hosts/remote-b/api/v1/cockpit/components/'))).toEqual([])
+  })
+}, 90_000)
+
 it('loads a host-folder component, retries locally and uses main code with remote data', async () => {
   vi.stubEnv('HSQ_API_PORT', new URL(origin).port)
   const name = 'component-places'

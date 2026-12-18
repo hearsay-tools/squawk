@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   cockpitSettingsReadSchema, validSettingsNumber,
-  type CockpitSettingsField as Field, type CockpitSettingsSection as Section,
+  type CockpitSettingsField as Field, type CockpitSettingsSection as Section, type CockpitSettingsEmbeddedField as Embedded,
 } from '@open-mercato/cezar-api-client/contract/cockpit-items'
 import { getApiBaseUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { ApiError, errorFor, fetchOrThrow } from '@/api/client-core'
@@ -14,11 +14,13 @@ import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/components/ui/toaster'
+import { useSettingsFields } from '@/lib/capabilities'
+import { PluginComponentHost } from '../plugin-screens/plugin-component-host'
 import { useActiveProjectId } from '@/lib/project-router'
 import { REMOTE_SETTINGS_ENABLE_COMMAND, RemoteSettingsNotice, useSettingsAdminRefresh } from './remote-settings-notice'
 import { useSavedCue } from './save-cue'
 import { SettingsField } from './settings-field'
-import { useSettingsDraft } from './settings-save-bar'
+import { ComponentDraftGate, useSettingsDraft } from './settings-save-bar'
 
 type Values = Record<string, string | boolean | number | null>
 // A number editor reports '' for both an incomplete number and an intentional
@@ -26,29 +28,50 @@ type Values = Record<string, string | boolean | number | null>
 type Draft = { value: string; badInput: boolean }
 type Drafts = Record<string, Draft>
 type TypedField = Extract<Field, { type: 'number' | 'text' }>
-type Source = { section: Section; read: string; write: string }
+type Place = Section | Embedded
+type Source = { section: Extract<Place, { kind: 'fields' }>; read: string; write: string }
+type Frame = { section: Place; projectId: string | null }
 
-// The contract admits literal handler paths and one project placeholder. Bind
-// both requests at render, not after a promise resolves in a different scope.
-export function PluginSettings({ section }: { section: Section }) {
-  const project = useActiveProjectId()
-  if (section.scope === 'project' && !project) return null
-  const url = (path: string) => getApiBaseUrl() + path.replace(':projectId', encodeURIComponent(project ?? ''))
-  const source = { section, read: url(section.readRoute), write: url(section.writeRoute) }
-  return section.requiresSettingsAdmin
-    ? <GuardedSettings key={JSON.stringify(source)} {...source} />
-    : <SettingsLoader key={JSON.stringify(source)} {...source} allowed />
+export function ProjectSettingsFields() {
+  const fields = useSettingsFields()
+  return fields?.map(field => <PluginSettings key={field.id} section={field} />) ?? null
 }
 
-function GuardedSettings(source: Source) {
+export function PluginSettings({ section }: { section: Place }) {
+  const active = useActiveProjectId()
+  const global = 'scope' in section && section.scope === 'global'
+  if (!global && !active) return null
+  const frame = { section, projectId: global ? null : active }
+  const key = JSON.stringify([getApiBaseUrl(), frame])
+  return section.requiresSettingsAdmin
+    ? <GuardedSettings key={key} {...frame} />
+    : <SettingsBody key={key} {...frame} allowed />
+}
+
+function GuardedSettings(frame: Frame) {
   const refresh = useSettingsAdminRefresh()
   const allowed = useHealth().data?.capabilities?.settingsAdmin === true
   return <>
     {allowed ? <RemoteSettingsNotice risk="These settings affect the host" /> : (
       <p role="note">Read only. Run <code>{REMOTE_SETTINGS_ENABLE_COMMAND}</code> on the host to edit these settings.</p>
     )}
-    <SettingsLoader {...source} allowed={allowed} refresh={refresh} />
+    <SettingsBody {...frame} allowed={allowed} refresh={refresh} />
   </>
+}
+
+function SettingsBody({ section, projectId, allowed, refresh }: Frame & { allowed: boolean; refresh?: (() => Promise<void>) | undefined }) {
+  if (section.kind === 'component') {
+    const component = <PluginComponentHost componentId={section.componentId} projectId={projectId}
+      place={'scope' in section ? 'settings-section' : 'settings-field'} />
+    if (!refresh) return component
+    const rejected = (error: unknown) => { if (error instanceof ApiError && error.status === 409) void refresh() }
+    return <ComponentDraftGate.Provider value={{ allowed, rejected }}>
+      <fieldset disabled={!allowed} className="min-w-0">{component}</fieldset>
+    </ComponentDraftGate.Provider>
+  }
+  // Bind both requests at render, not after a promise resolves in a different scope.
+  const url = (path: string) => getApiBaseUrl() + path.replace(':projectId', encodeURIComponent(projectId ?? ''))
+  return <SettingsLoader section={section} read={url(section.readRoute)} write={url(section.writeRoute)} allowed={allowed} refresh={refresh} />
 }
 
 async function request(url: string, init: RequestInit) {
@@ -57,7 +80,7 @@ async function request(url: string, init: RequestInit) {
   return result
 }
 
-function SettingsLoader({ section, read, write, allowed, refresh }: Source & { allowed: boolean; refresh?: () => Promise<void> }) {
+function SettingsLoader({ section, read, write, allowed, refresh }: Source & { allowed: boolean; refresh?: (() => Promise<void>) | undefined }) {
   const client = useQueryClient()
   const queryKey = ['plugin-settings', read, section] as const
   const query = useQuery({

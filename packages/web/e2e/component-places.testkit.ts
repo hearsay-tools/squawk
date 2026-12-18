@@ -21,6 +21,10 @@ export function writeSettingsPlugin(plugins: string) {
         records.set(key, { ...defaults, ...records.get(key), ...(await request.json()).values })
         return Response.json({ ok: true })
       } })
+      if (project) api.registerCockpitSettingsField({
+        id, section: 'project-general', kind: 'fields', order: 10, readRoute, writeRoute,
+        fields: [{ id: 'note', type: 'text', label: 'Review note', hint: 'Include a note.', placeholder: 'Review note', maxLength: 200 }],
+      })
       api.registerCockpitSettingsSection({
         id, scope, kind: 'fields', title: project ? 'Review options' : 'Review policy', order: 20, icon: 'file-text',
         description: 'Choose when to request a review.', requiresSettingsAdmin: !project, readRoute, writeRoute,
@@ -43,6 +47,12 @@ export function installComponents(plugins: string, origin: 'main' | 'remote') {
       entryPath: import.meta.dirname + '/components.mjs', stylePath: import.meta.dirname + '/components.css' }
     api.registerCockpitComponent({ ...shared, exportName: '${origin === 'main' ? 'Field' : 'RemoteField'}' })
     ${origin === 'remote' ? `api.registerCockpitComponent({ ...shared, id: 'private', title: 'Private notes' })` : ''}
+    api.registerCockpitSettingsField({ id: 'notes', section: 'project-general', kind: 'component', order: 20, componentId: 'notes' })
+    api.registerCockpitComponent({ ...shared, id: 'note-editor', exportName: 'Field', place: 'settings-section' })
+    for (const scope of ['global', 'project']) api.registerCockpitSettingsSection({
+      id: scope + '-notes', title: 'Notes', description: 'Project notes.', icon: 'file-text', order: 30, scope,
+      kind: 'component', componentId: 'note-editor', requiresSettingsAdmin: scope === 'global',
+    })
     api.registerHttpRoute({ id: 'notes-origin', method: 'GET', path: '/api/v1/notes-origin',
       handle: () => Response.json({ origin: '${origin}' }) })
   }`)
