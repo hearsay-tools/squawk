@@ -74,7 +74,8 @@ export class RunEventLogTopic implements RunEventLog, RunMarkerRefs {
     // Scrub credentials before the event touches disk or the live wire (#427):
     // tool-result output is persisted verbatim and served back over the API, so
     // a secret in an agent's command output would otherwise land in `.ai/cezar/`.
-    const full: RunEvent & { stepId?: string } = this.state.redaction.redact(defined({ ...event, seq, ts: new Date().toISOString() }));
+    const marker = options?.synthetic && this.transcript.standalone(event.type) ? { synthetic: true } : {};
+    const full: RunEvent & { stepId?: string } = this.state.redaction.redact(defined({ ...event, ...marker, seq, ts: new Date().toISOString() }));
     // Sync append keeps event order without a write queue; local NDJSON
     // appends at agent-event rates are effectively free.
     if (!hasPlainHistory(this.dataDir, runId)) restoreHistory(this.dataDir, runId);

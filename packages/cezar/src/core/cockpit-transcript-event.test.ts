@@ -39,18 +39,18 @@ it('seeds only at a legacy hit, handles interleaved readers and drops bad transl
   const read = vi.fn(() => history);
   const projection = new TranscriptProjection(read);
   const project = (seq: number) => projection.event('r', history[seq - 1]!);
-  expect(project(2)).toEqual(event(2, 'text'));
+  expect((await project(2))).toEqual(event(2, 'text'));
   expect(read).not.toHaveBeenCalled();
-  expect(project(3)).toEqual({ type: 'cockpit.note', seq: 3, ts: event(3).ts, text: 'Sent 2', tone: 'dim' });
-  project(4);
-  expect(project(5)?.text).toBe('Sent 3');
+  expect((await project(3))).toEqual({ type: 'cockpit.note', seq: 3, ts: event(3).ts, text: 'Sent 2', tone: 'dim' });
+  await project(4);
+  expect((await project(5))?.text).toBe('Sent 3');
   expect(read).toHaveBeenCalledTimes(1);
-  expect(project(1)?.text).toBe('Sent 1');
-  expect(project(5)?.text).toBe('Sent 3');
-  expect(project(5)?.text).toBe('Sent 3');
-  expect(projection.event('r', event(6, 'bad.sent'))).toBeNull();
-  expect(projection.event('r', event(7, 'webhook.failed'))).toBeNull();
-  expect(projection.event('other', event(1))?.text).toBe('Sent 1');
+  expect((await project(1))?.text).toBe('Sent 1');
+  expect((await project(5))?.text).toBe('Sent 3');
+  expect((await project(5))?.text).toBe('Sent 3');
+  expect((await projection.event('r', event(6, 'bad.sent')))).toBeNull();
+  expect((await projection.event('r', event(7, 'webhook.failed')))).toBeNull();
+  expect((await projection.event('other', event(1)))?.text).toBe('Sent 1');
 });
 
 it('evicts the least recently used run, deletes one run, and clears the store', async () => {
@@ -62,13 +62,30 @@ it('evicts the least recently used run, deletes one run, and clears the store', 
   sealCockpitItems();
   const read = vi.fn(() => [event(1)]);
   const projection = new TranscriptProjection(read);
-  for (let i = 0; i <= 128; i++) projection.event(String(i), event(1));
-  projection.event('128', event(2));
+  for (let i = 0; i <= 128; i++) await projection.event(String(i), event(1));
+  await projection.event('128', event(2));
   expect(read).not.toHaveBeenCalled();
-  projection.event('0', event(2));
+  await projection.event('0', event(2));
   projection.delete('127');
-  projection.event('127', event(2));
+  await projection.event('127', event(2));
   projection.clear();
-  projection.event('126', event(2));
+  await projection.event('126', event(2));
   expect(read).toHaveBeenCalledTimes(3);
+});
+
+it('seeds once across ephemeral gaps in a complete slice, but never assumes another slice is contiguous', async () => {
+  vi.resetModules();
+  const { runPluginSetup } = await import('../plugin/api.ts');
+  const { sealCockpitItems } = await import('./cockpit-items.ts');
+  const { TranscriptProjection } = await import('./cockpit-transcript-event.ts');
+  await runPluginSetup(api => api.registerCockpitTranscriptEvent(demo));
+  sealCockpitItems();
+  const lines = [1, 4, 17, 26, 87, 100].map(seq => event(seq));
+  const read = vi.fn(() => lines);
+  const projection = new TranscriptProjection(read);
+  const page = await projection.events('r', lines.slice(1, 4));
+  expect(page.map(e => e.text)).toEqual(['Sent 2', 'Sent 3', 'Sent 4']);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect((await projection.events('r', lines.slice(-1)))[0]?.text).toBe('Sent 6');
+  expect(read).toHaveBeenCalledTimes(2);
 });

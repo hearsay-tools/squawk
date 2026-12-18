@@ -40,12 +40,15 @@ it('uses the last handoff or stop across mixed logs, interleaved pages, reconnec
     const stop = 'Stopped notifying the webhook';
     legacy(true);
     const offset = (await read(0)).cursor;
-    appendHandoff(store, runId, true);
-    appendHandoff(store, runId, false);
+    await appendHandoff(store, runId, true);
+    await appendHandoff(store, runId, false);
     legacy(true);
     store.close();
+    const { compressHistory } = await import('../../runs/history-file.ts');
+    expect(await compressHistory(dataDir, runId, () => true)).toBe('compressed');
     store = RunStore.open(dataDir);
-    appendHandoff(store, runId, true);
+    expect((await read(3)).events.map(e => e.text)).toEqual([first]);
+    await appendHandoff(store, runId, true);
     legacy(true);
     expect((await read(3)).events.map(e => e.text)).toEqual([first, next, next]);
     expect((await read(0, offset)).events.map(e => e.text)).toEqual([next, stop, first, next, next]);
@@ -53,9 +56,26 @@ it('uses the last handoff or stop across mixed logs, interleaved pages, reconnec
     expect(all.events.map(e => e.text)).toEqual([first, next, stop, first, next, next]);
     expect(JSON.stringify(all)).not.toMatch(/PRIVATE|evidence/);
     legacy(false);
-    appendHandoff(store, runId, true);
+    await appendHandoff(store, runId, true);
     expect((await read(6)).events.map(e => e.text)).toEqual([stop, first]);
     expect(store.eventLog.readEvents(runId)).toHaveLength(8);
+    for (const restart of [false, true]) {
+      await appendHandoff(store, runId, false);
+      const fake = { type: 'cockpit.note', tone: 'dim', text: 'Display', evidence: { type: 'handoff', notify: true } };
+      store.eventLog.appendEvent(runId, fake, { synthetic: true });
+      store.eventLog.appendEvent(runId, { ...fake, text: '' });
+      if (restart) {
+        store.close();
+        store = RunStore.open(dataDir);
+      }
+      await appendHandoff(store, runId, true);
+      expect(store.eventLog.readEvents(runId).at(-1)?.text).toBe(first);
+      await appendHandoff(store, runId, false);
+      store.eventLog.appendEvent(runId, fake, { synthetic: true });
+      store.eventLog.appendEvent(runId, { ...fake, text: '' });
+      const hit = legacy(true);
+      expect((await read(hit.seq - 1)).events[0]?.text).toBe(first);
+    }
   } finally {
     store.close();
     rmSync(dataDir, { recursive: true, force: true });

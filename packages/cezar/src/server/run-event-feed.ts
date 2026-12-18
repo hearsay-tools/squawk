@@ -18,7 +18,7 @@ function parsePersistedRunEvent(line: string): RunEvent | undefined {
 }
 
 interface RunEventBatchScan {
-  project(event: RunEvent): RunEvent | null;
+  project(event: RunEvent): Promise<RunEvent | null>;
   offset: number;
   afterSeq: number;
   lowSnapshotCount: number;
@@ -56,11 +56,11 @@ function acceptSnapshotsBefore(scan: RunEventBatchScan, seq: number, byteLimit: 
 }
 
 /** Accept or skip one complete history line and advance the offset, or stop the scan when the batch is full. */
-function consumePersistedLine(
+async function consumePersistedLine(
   scan: RunEventBatchScan,
   line: Buffer,
   byteLimit: number,
-): 'continue' | 'stop' {
+): Promise<'continue' | 'stop'> {
   const length = line.length + 1;
   const event = parsePersistedRunEvent(line.toString('utf8'));
   if (event && scan.snapshot && event.seq > scan.snapshot.throughSeq) {
@@ -69,7 +69,7 @@ function consumePersistedLine(
   }
   if (event && event.seq > scan.afterSeq) {
     if (!acceptSnapshotsBefore(scan, event.seq, byteLimit)) return 'stop';
-    const visible = scan.project(event);
+    const visible = await scan.project(event);
     if (!visible) scan.afterSeq = event.seq;
     else if (!acceptRunEvent(scan, visible, visible === event ? length : Buffer.byteLength(JSON.stringify(visible)) + 1, byteLimit)) return 'stop';
   }
@@ -109,7 +109,7 @@ async function scanRunEventBatch(dataDir: string, demand: LiveRunDemand, signal:
   signal.throwIfAborted();
   const start = demand.cursor ? decodeLiveCursor(demand.cursor) : { offset: 0, boundarySeq: 0 };
   const scan: RunEventBatchScan = {
-    project: event => projection.event(demand.runId, event),
+    project: projection.reader(demand.runId),
     offset: start.offset,
     afterSeq: Math.max(demand.afterSeq, start.boundarySeq),
     events: [],
@@ -118,7 +118,7 @@ async function scanRunEventBatch(dataDir: string, demand: LiveRunDemand, signal:
     bytes: 0,
     hasMore: false,
     laterWrites: false,
-    snapshots: projection.events(demand.runId, snapshot?.events ?? []),
+    snapshots: await projection.events(demand.runId, snapshot?.events ?? [], false),
     snapshotIndex: 0,
     ...(snapshot ? { snapshot } : {}),
   };
@@ -131,7 +131,7 @@ async function scanRunEventBatch(dataDir: string, demand: LiveRunDemand, signal:
     while ((boundary = pending.indexOf(10)) !== -1) {
       signal.throwIfAborted();
       const line = pending.subarray(0, boundary);
-      if (consumePersistedLine(scan, line, byteLimit) === 'stop') break outer;
+      if (await consumePersistedLine(scan, line, byteLimit) === 'stop') break outer;
       pending = pending.subarray(boundary + 1);
     }
     if (pending.length > Math.max(LIVE_BYTE_LIMIT, byteLimit)) throw new LiveFeedReset('event exceeds live batch limit — reload history');
@@ -177,6 +177,12 @@ async function replaySnapshots(
   }
 }
 
+async function writeVisible(event: RunEvent, visible: RunEvent | null, byteLimit: number, write: (event: RunEvent) => Promise<void>) {
+  if (!visible) return;
+  if (visible !== event && Buffer.byteLength(JSON.stringify(visible)) > byteLimit) throw new LiveFeedReset('event exceeds live batch limit — reload history');
+  await write(visible);
+}
+
 /** Attach before reading; serialize replay and live writes; bound slow-client memory. */
 export async function subscribeRunFeed(
   context: Pick<ProjectContext, 'store' | 'dataDir'>,
@@ -205,12 +211,10 @@ export async function subscribeRunFeed(
     if (runId !== demand.runId || controller.signal.aborted) return;
     diskSnapshot.throughSeq = Math.min(diskSnapshot.throughSeq, event.seq - 1);
     if (event.seq <= maxSeq) return;
-    const visible = projection.event(runId, event);
-    if (!visible) return;
-    const bytes = Buffer.byteLength(JSON.stringify(visible));
+    const bytes = Buffer.byteLength(JSON.stringify(event));
     pendingBytes += bytes;
     if (pendingBytes > byteLimit) { reset('live buffer exceeded — reload history'); return; }
-    pending.push({ event: visible, bytes });
+    pending.push({ event, bytes });
     wake?.();
   };
   const unsubscribe = context.store.lifecycle.subscribe({
@@ -241,7 +245,7 @@ export async function subscribeRunFeed(
       cursor = batch.cursor;
       if (!sizeLimited) break;
     } while (!controller.signal.aborted);
-    await replaySnapshots({ ...liveSnapshot, events: projection.events(demand.runId, liveSnapshot.events) }, handlers.snapshot, stopped, controller.signal);
+    await replaySnapshots({ ...liveSnapshot, events: await projection.events(demand.runId, liveSnapshot.events, false) }, handlers.snapshot, stopped, controller.signal);
     while (!controller.signal.aborted) {
       // RunStore assigns one monotonic clock per run; ignore duplicate/reordered replays.
       const next = pending[head];
@@ -252,7 +256,7 @@ export async function subscribeRunFeed(
         if (head === pending.length || head > 64) { pending = pending.slice(head); head = 0; }
         const { event } = next;
         if (event.seq > maxSeq) {
-          await write(event);
+          await writeVisible(event, await projection.event(demand.runId, event), byteLimit, write);
           maxSeq = event.seq;
         }
       } else {

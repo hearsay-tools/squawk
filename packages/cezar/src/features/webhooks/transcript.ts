@@ -1,5 +1,5 @@
 import type { CockpitTranscriptEventDefinition, ServerProjectHandle } from '@hearsay-tools/squawk/plugin';
-import type { CockpitNotePayload, RunEvent } from '@hearsay-tools/squawk/plugin/contract/events';
+import { cockpitNoteEventSchema, type CockpitNotePayload, type RunEvent } from '@hearsay-tools/squawk/plugin/contract/events';
 
 type Evidence = { type: string; [key: string]: unknown };
 const send = { icon: 'send', iconSlot: 'handoff' };
@@ -59,27 +59,40 @@ export function deliveryNote(evidence: Evidence) {
 }
 
 export function handoffEvidence(event: RunEvent) {
-  const evidence = event.type === 'cockpit.note' ? event.evidence as Evidence | undefined : undefined;
+  if (event.synthetic === true || event.type !== 'cockpit.note' || !cockpitNoteEventSchema.safeParse(event).success) return undefined;
+  const evidence = event.evidence as Evidence | undefined;
   return evidence?.type === 'handoff' && typeof evidence.notify === 'boolean' ? evidence : undefined;
 }
 
 // Creation with notify already on is a subscription, not a handoff. Only a persisted
 // handoff or stop changes the copy. A history reader never drives this writer cursor.
 type Store = ServerProjectHandle['store'];
-const writers = new WeakMap<Store, Map<string, boolean>>();
+type State = { previous?: boolean; loading?: Promise<boolean> };
+const writers = new WeakMap<Store, Map<string, State>>();
+function transition(event: RunEvent) {
+  if (event.synthetic === true || !Number.isSafeInteger(event.seq) || event.seq <= 0) return undefined;
+  const record = event.type === 'handoff' ? event : handoffEvidence(event);
+  return typeof record?.notify === 'boolean' ? record.notify : undefined;
+}
+
+function remember(states: Map<string, State>, id: string, state: State) {
+  states.delete(id);
+  states.set(id, state);
+  if (states.size > 128) states.delete(states.keys().next().value!);
+}
+
 function writer(store: Store) {
   const cached = writers.get(store);
   if (cached) return cached;
-  const states = new Map<string, boolean>();
+  const states = new Map<string, State>();
   writers.set(store, states);
   const detach = store.lifecycle.subscribe({
     'run.event': ({ runId, event, synthetic }) => {
-      if (synthetic) return;
-      const prior = event.type === 'handoff' ? event : handoffEvidence(event);
-      if (typeof prior?.notify !== 'boolean') return;
-      states.delete(runId);
-      states.set(runId, prior.notify);
-      if (states.size > 128) states.delete(states.keys().next().value!);
+      const previous = synthetic ? undefined : transition(event);
+      if (previous === undefined) return;
+      const state = states.get(runId) ?? {};
+      state.previous = previous;
+      remember(states, runId, state);
     },
     'run.deleted': ({ runId }) => { states.delete(runId); },
     'store.closed': () => { states.clear(); writers.delete(store); detach(); },
@@ -87,17 +100,27 @@ function writer(store: Store) {
   return states;
 }
 
-function previousHandoff(store: Store, id: string) {
-  for (const event of store.eventLog.readEvents(id).reverse()) {
-    const prior = event.type === 'handoff' ? event : handoffEvidence(event);
-    if (typeof prior?.notify === 'boolean') return prior.notify;
-  }
-  return false;
+async function previousHandoff(store: Store, id: string) {
+  let previous = false;
+  for await (const event of store.eventLog.transcript.history(id)) previous = transition(event) ?? previous;
+  return previous;
 }
 
-export function appendHandoff(store: Store, id: string, notify: boolean, message?: string) {
+export async function appendHandoff(store: Store, id: string, notify: boolean, message?: string) {
   const states = writer(store);
-  const previous = notify && (states.get(id) ?? previousHandoff(store, id));
+  const state = states.get(id) ?? {};
+  remember(states, id, state);
+  if (notify && state.previous === undefined) {
+    state.loading ??= previousHandoff(store, id);
+    try {
+      const seed = await state.loading;
+      if (states.get(id) !== state) return undefined; // deleted, evicted or closed during the read
+      state.previous ??= seed; // an intervening live transition wins, including a stop
+    } finally { delete state.loading; }
+  }
+  const run = store.updateRun(id, { notify: notify ? true : undefined });
+  if (!run) return undefined;
   const evidence = { type: 'handoff', notify, ...(message === undefined ? {} : { message }) };
-  store.eventLog.appendEvent(id, { type: 'cockpit.note', ...handoff(notify, previous, message), evidence });
+  store.eventLog.appendEvent(id, { type: 'cockpit.note', ...handoff(notify, state.previous === true, message), evidence });
+  return run;
 }

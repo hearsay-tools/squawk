@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { cockpitItemIdSchema } from '@open-mercato/cezar-contract/cockpit-items';
 import { cockpitNoteEventSchema, cockpitNotePayloadSchema, type CockpitNotePayload, type RunEvent } from '@open-mercato/cezar-contract/events';
 import { isAsyncResult, isSyncFunction } from './cockpit-task-tabs.ts';
-import { createKeyedRegistry, runPluginSeam } from './registry.ts';
+import { createKeyedRegistry, runPluginSeam, runPluginSeamAsync } from './registry.ts';
 
 type Translator = (event: RunEvent) => CockpitNotePayload | null;
 const definition = z.strictObject({
@@ -49,6 +49,7 @@ interface Cursor { through: number; translate: Translator }
 
 function advance(cursor: Cursor, entry: CockpitTranscriptEventDefinition, event: RunEvent) {
   cursor.through = event.seq;
+  if (event.synthetic === true) return null;
   if (entry.eventTypes.includes(event.type)) {
     const result = cursor.translate(event);
     if (isAsyncResult(result)) throw Error('Expected synchronous translation');
@@ -56,7 +57,7 @@ function advance(cursor: Cursor, entry: CockpitTranscriptEventDefinition, event:
   }
   // Only the owning bundled translator sees its own historical transition. Never pass
   // a note's private payload to a translator or translate the public note a second time.
-  if (event.type === 'cockpit.note' && entry.eventTypes.includes('handoff')) {
+  if (event.type === 'cockpit.note' && entry.eventTypes.includes('handoff') && cockpitNoteEventSchema.safeParse(event).success) {
     const evidence = event.evidence as { type?: unknown; notify?: unknown } | undefined;
     if (evidence?.type === 'handoff' && typeof evidence.notify === 'boolean') {
       cursor.translate({ type: 'handoff', seq: event.seq, ts: event.ts, notify: evidence.notify });
@@ -69,17 +70,17 @@ function advance(cursor: Cursor, entry: CockpitTranscriptEventDefinition, event:
 export class TranscriptProjection {
   private readonly owners = new Map(byType.isSealed() ? byType.entries() : []);
   private readonly runs = new Map<string, Map<CockpitTranscriptEventDefinition, Cursor>>();
-  constructor(private readonly history: (id: string) => Iterable<RunEvent>) {}
+  constructor(readonly history: (id: string) => AsyncIterable<RunEvent> | Iterable<RunEvent>) {}
 
   delete(id: string) { this.runs.delete(id); }
   clear() { this.runs.clear(); }
   readonly standalone = (type: string) => type === 'cockpit.note' || reserved(type) || this.owners.has(type);
 
-  private seed(id: string, entry: CockpitTranscriptEventDefinition, seq: number): Cursor {
+  private async seed(id: string, entry: CockpitTranscriptEventDefinition, seq: number): Promise<Cursor> {
     const translate = entry.createTranslator();
     if (isAsyncResult(translate) || !isSyncFunction(translate)) throw Error('Expected synchronous translator');
     const cursor = { through: 0, translate };
-    if (seq > 1) for (const prior of this.history(id)) {
+    if (seq > 1) for await (const prior of this.history(id)) {
       if (!Number.isSafeInteger(prior.seq) || typeof prior.ts !== 'string' || prior.seq <= cursor.through) continue;
       if (prior.seq >= seq) break;
       if (entry.eventTypes.includes(prior.type) || prior.type === 'cockpit.note') advance(cursor, entry, prior);
@@ -87,33 +88,59 @@ export class TranscriptProjection {
     return cursor;
   }
 
-  private translate(id: string, event: RunEvent, entry: CockpitTranscriptEventDefinition): RunEvent | null {
+  private async translate(id: string, event: RunEvent, entry: CockpitTranscriptEventDefinition, observed?: number): Promise<RunEvent | null> {
     const states = this.runs.get(id) ?? new Map<CockpitTranscriptEventDefinition, Cursor>();
     this.runs.delete(id);
     this.runs.set(id, states);
     if (this.runs.size > 128) this.runs.delete(this.runs.keys().next().value!);
     const previous = states.get(entry);
     states.delete(entry);
-    const cursor = previous?.through === event.seq - 1 ? previous : this.seed(id, entry, event.seq);
+    const cursor = previous && follows(previous, event, observed) ? previous : await this.seed(id, entry, event.seq);
     const raw = advance(cursor, entry, event);
     states.set(entry, cursor);
     const parsed = cockpitNotePayloadSchema.safeParse(raw);
     return parsed.success ? { type: 'cockpit.note', seq: event.seq, ts: event.ts, ...parsed.data } : null;
   }
 
-  events(id: string, events: readonly RunEvent[]): RunEvent[] {
-    return events.flatMap(event => this.event(id, event) ?? []);
+  /** Use only for a complete ordered slice of persisted lines. Turn openings may
+   * precede the slice, so never bridge a gap until this reader saw its own legacy hit. */
+  reader(id: string) {
+    const active = new Set<CockpitTranscriptEventDefinition>();
+    let last: number | undefined;
+    return (event: RunEvent) => {
+      const previous = last;
+      last = event.seq;
+      const result = this.event(id, event, previous, active);
+      const owner = this.owners.get(event.type);
+      if (owner) active.add(owner);
+      return result;
+    };
   }
 
-  event(id: string, event: RunEvent): RunEvent | null {
+  async events(id: string, events: readonly RunEvent[], continuous = true): Promise<RunEvent[]> {
+    const project = continuous ? this.reader(id) : (event: RunEvent) => this.event(id, event);
+    const publicEvents: RunEvent[] = [];
+    for (const event of events) {
+      const visible = await project(event);
+      if (visible) publicEvents.push(visible);
+    }
+    return publicEvents;
+  }
+
+  async event(id: string, event: RunEvent, previous?: number, active?: Set<CockpitTranscriptEventDefinition>): Promise<RunEvent | null> {
     const owner = this.owners.get(event.type);
     for (const [entry, cursor] of this.runs.get(id) ?? []) {
-      if (entry === owner || cursor.through !== event.seq - 1) continue;
+      if (entry === owner || !follows(cursor, event, active?.has(entry) ? previous : undefined)) continue;
       runPluginSeam(seam, entry.id, () => advance(cursor, entry, event), null);
     }
     if (event.type === 'cockpit.note') return cockpitNoteEventSchema.safeParse(event).data ?? null;
     if (!owner) return reserved(event.type) ? null : event;
     if (!Number.isSafeInteger(event.seq) || event.seq <= 0 || typeof event.ts !== 'string') return null;
-    return runPluginSeam(seam, owner.id, () => this.translate(id, event, owner), null);
+    const observed = active?.has(owner) ? previous : undefined;
+    return runPluginSeamAsync(seam, owner.id, () => this.translate(id, event, owner, observed), null);
   }
+}
+
+function follows(cursor: Cursor, event: RunEvent, observed?: number) {
+  return cursor.through === event.seq - 1 || (cursor.through === observed && event.seq > observed);
 }

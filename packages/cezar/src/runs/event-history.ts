@@ -15,7 +15,7 @@ import {
 } from '@open-mercato/cezar-contract/events';
 
 import { createContextTrackers } from './event-history-context.ts';
-import { emptyHistorySource, openHistorySource, readHistoryText, type HistorySource } from './history-file.ts';
+import { emptyHistorySource, openHistorySource, type HistorySource } from './history-file.ts';
 
 const READ_CHUNK_BYTES = 64 * 1024;
 const MAX_CURSOR_BYTES = 2_048;
@@ -85,13 +85,16 @@ function parseLine(line: string): RunHistoryEvent | null {
 
 /** Only a legacy hit asks for this prefix. Stop decoding as soon as the translator catches up. */
 export function transcriptFor(sourceDir: (id: string) => string) {
-  return new TranscriptProjection(function* (id) {
-    const raw = readHistoryText(sourceDir(id), id);
-    if (raw === undefined) throw Error('Transcript is unavailable');
-    for (const match of raw.matchAll(/[^\n]+/g)) {
-      const event = parseLine(match[0]);
-      if (event) yield event;
-    }
+  return new TranscriptProjection(async function* (id) {
+    const { streamHistoryAfter } = await import('./history-stream.ts');
+    const chunks = streamHistoryAfter(sourceDir(id), id, 0, new AbortController().signal);
+    const input = Readable.from(chunks);
+    try {
+      for await (const line of createInterface({ input, crlfDelay: Infinity })) {
+        const event = parseLine(line);
+        if (event) yield event;
+      }
+    } finally { input.destroy(); }
   });
 }
 
@@ -495,7 +498,7 @@ export async function readRunHistoryPage(
 ): Promise<RunHistoryPage> {
   const decoded = cursor === undefined ? undefined : decodePageCursor(cursor);
   const page = await withHistorySource(dataDir, id, (source) => pageFromSource(source, decoded, onRead, projection.standalone));
-  return { ...page, events: projection.events(id, page.events) };
+  return { ...page, events: await projection.events(id, page.events) };
 }
 
 type HistoryForwardScan = Awaited<ReturnType<typeof forwardEventsUntil>>;
@@ -626,7 +629,7 @@ async function pageFromSource(
  */
 export async function deriveRunContextEvents(dataDir: string, id: string, questionAskSeqs: readonly number[] = [], projection?: TranscriptProjection): Promise<RunHistoryContext> {
   const context = await withHistorySource(dataDir, id, (source) => contextFromSource(source, questionAskSeqs));
-  return projection ? { ...context, contextEvents: projection.events(id, context.contextEvents) } : context;
+  return projection ? { ...context, contextEvents: await projection.events(id, context.contextEvents, false) } : context;
 }
 
 async function contextFromSource(source: HistorySource, questionAskSeqs: readonly number[]): Promise<RunHistoryContext> {

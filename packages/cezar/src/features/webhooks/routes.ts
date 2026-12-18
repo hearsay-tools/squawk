@@ -63,9 +63,7 @@ export async function destinations(project: Pick<ServerProjectHandle, 'id' | 'ro
 
 /** The route and the menu request must record the same delivery event, even on a finished run. */
 export function setNotification(project: ServerProjectHandle, id: string, notify: boolean, message?: string) {
-  const run = project.store.updateRun(id, { notify: notify ? true : undefined });
-  if (run) appendHandoff(project.store, id, notify, message);
-  return run;
+  return appendHandoff(project.store, id, notify, message);
 }
 
 /** Project-scoped Hono routes for `/agent-webhooks` and `/agent-webhooks/:webhook`. */
@@ -78,7 +76,7 @@ export function createAgentWebhooksRoutes(deps: AgentWebhooksRouteDeps) {
       const { notify, message } = c.req.valid('json');
       if (!project.store.getRun(id)) return c.json({ error: 'not found' }, 404);
       if (notify && !(await destinations(project)).length) return c.json({ error: NO_WEBHOOK_ERROR }, 400);
-      const run = setNotification(project, id, notify, message);
+      const run = await setNotification(project, id, notify, message);
       return run ? c.json(run) : c.json({ error: 'not found' }, 404);
     })
     .get('/agent-webhooks', async (c) => {

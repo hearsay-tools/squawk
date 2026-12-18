@@ -55,7 +55,7 @@ export default function setup(api: SquawkPluginApi): void {
     id: 'webhooks', order: 10, actions,
     handlers: {
       'stop-notify': async (project, run) => {
-        if (!setNotification(project, run.id, false)) throw new Error('Task not found');
+        if (!await setNotification(project, run.id, false)) throw new Error('Task not found');
       },
     },
   });
