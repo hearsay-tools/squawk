@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { agentInputSchema } from './agent-input.ts';
 import {
+  cockpitItemIdSchema,
   cockpitTaskFilterIdSchema,
   cockpitTaskRowLabelSchema,
   MAX_COCKPIT_TASK_FILTERS,
@@ -912,9 +913,10 @@ export const createRunInputSchema = createRunInputBaseSchema
      *  the first request created; a different payload answers `409`. Scoped to the project. Not
      *  on the base schema, so an automation's task definition cannot carry one. */
     clientRequestId: z.string().uuid().optional(),
-    /** Task webhook opt-in (#589). Absent = off. `true` on a project with no webhook is a 400.
-     *  Not on the base schema, and not part of the idempotent-start hash: it can change later. */
-    notify: z.boolean().optional(),
+    /** Only manual starts carry plugin choices. Hash the request, not the mutable run. */
+    pluginOptions: z.custom<Record<string, boolean>>(values => values !== null && typeof values === 'object'
+      && !Array.isArray(values) && Object.keys(values).length <= 16 && !Object.hasOwn(values, '__proto__'))
+      .pipe(z.record(cockpitItemIdSchema, z.boolean())).optional(),
     /** Workspace mode for task-actor and operator starts (spec 2026-12-03-task-actors Decision 1). */
     workspace: z.enum(['owned', 'shared', 'project']).optional(),
     /** Baseline ref for an `owned` task-actor start (default `parent-head`). */

@@ -1,3 +1,4 @@
+import { cockpitNewTaskOptions } from '../core/cockpit-new-task-options.ts';
 import { Hono } from 'hono';
 import {
   cockpitItemIdSchema, cockpitTaskRequestSchema,
@@ -55,6 +56,7 @@ export function cockpitHealthItems(
 /** Mounted after the same actor and run controls as the other cockpit reads. */
 export function createCockpitItemsRoutes(servesCockpitLink?: (path: string) => boolean) {
   return new Hono<ProjectApiEnv>()
+    .get('/cockpit/new-task-options', async c => c.json(await cockpitNewTaskOptions(c.get('project'), process.env)))
     .get('/runs/:id/cockpit-items', paramZodValidator(runIdParamSchema), async (c) => {
       const project = c.get('project');
       const { store } = project;

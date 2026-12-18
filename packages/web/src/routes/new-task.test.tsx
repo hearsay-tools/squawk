@@ -1,6 +1,10 @@
+import { QueryClientProvider } from '@tanstack/react-query'
+import { createQueryClient } from '@/api/query-client'
+import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
+import { useComposerOptions } from './new-task-controller'
 import { ACCOUNTS, HEALTH, HEALTH_MULTI, PROVIDERS_CONNECTED, PROVIDERS_MULTI, PROVIDERS_NONE, WORKFLOWS, WORKSPACE_CONFIG, PLAN, FALLBACK_PLAN, requests, deferredJson, serve, renderNewTask, textarea, sourcePill, location, draftSource, pillReady, startTask, postedBody, planToggle, startToggle, stepIds, planTask } from './new-task.testkit'
 
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, renderHook, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { workspaceQueryKeys } from '@/api/queries'
 import type { HealthResponse } from '@open-mercato/cezar-api-client'
@@ -522,7 +526,181 @@ describe('the Notify webhook toggle (#589)', () => {
     bootProject: 'demo',
     projectsDir: '~/cezar/projects',
   })
+  const options = [{ id: 'notify', group: 'run', kind: 'toggle', order: 10, label: 'Notify webhook', defaultValue: false,
+    hint: 'Send status changes', slot: 'notify-webhook-toggle', hintSlot: 'notify-webhook-subtitle',
+    title: 'Turn on to send to bot.example/hooks/cez', titleOn: 'Status changes go to bot.example/hooks/cez' }]
   const toggle = () => document.querySelector('[data-slot="notify-webhook-toggle"]') as HTMLButtonElement | null
+
+  it('fetches data only and resets the choice across project and host switches', async () => {
+    serve({ options })
+    const client = createQueryClient()
+    const { result, rerender, unmount } = renderHook((id: string) => useComposerOptions(id, false), {
+      initialProps: 'first', wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    })
+    try {
+      for (const id of ['first', 'second']) {
+        rerender(id)
+        await waitFor(() => expect(result.current.rows[0]?.on).toBe(false))
+        act(() => result.current.rows[0]!.onChange(true))
+        expect(result.current.pluginOptions()).toEqual({ notify: true })
+      }
+      initHostContext({ pathname: '/h/remote/p/second/new' })
+      rerender('second')
+      await waitFor(() => expect(result.current.rows[0]?.on).toBe(false))
+      expect(requests.map(r => r.url)).toContain('/api/v1/hosts/remote/api/v1/p/second/cockpit/new-task-options')
+      expect(requests.some(r => r.url.includes('/cockpit/components/'))).toBe(false)
+    } finally { unmount(); resetHostContextForTests() }
+  })
+
+  it('never sends a pending choice or loses the draft and restores unchanged choices after refresh', async () => {
+    const pending = deferredJson<typeof options>()
+    const read = vi.fn(pending.fetch).mockResolvedValueOnce(Response.json(options))
+    serve({ options: read })
+    const { client } = renderNewTask()
+    await pillReady()
+    await waitFor(() => expect(toggle()).not.toBeNull())
+    fireEvent.click(toggle()!)
+    fireEvent.change(textarea(), { target: { value: 'keep me' } })
+    act(() => { void client.invalidateQueries({ queryKey: ['default', 'new-task-options'] }) })
+    await waitFor(() => expect(toggle()).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: 'Start task' }))
+    await waitFor(() => expect(textarea().value).toBe('keep me'))
+    expect(postedBody()).toBeUndefined()
+    await act(async () => pending.release([...options, { ...options[0]!, id: 'unrelated', slot: 'other' }]))
+    await waitFor(() => expect(toggle()?.getAttribute('aria-checked')).toBe('true'))
+    await startTask()
+    expect(postedBody()).toHaveProperty('pluginOptions', { notify: true })
+  })
+
+  const refresh = (client: ReturnType<typeof createQueryClient>) => act(async () => {
+    await client.invalidateQueries({ queryKey: ['default', 'new-task-options'] })
+  })
+
+  it.each(['Use updated option', 'Continue without it'])('requires a new decision before keyboard start: %s', async decision => {
+    const changed = [{ ...options[0], title: 'Send to new.example', titleOn: 'Sending to new.example' }]
+    serve({ options: vi.fn().mockResolvedValueOnce(Response.json(options)).mockResolvedValueOnce(Response.json(changed)) })
+    const { client } = renderNewTask()
+    await pillReady()
+    await waitFor(() => expect(toggle()).not.toBeNull())
+    fireEvent.click(toggle()!)
+    fireEvent.change(textarea(), { target: { value: 'keep me' } })
+    await refresh(client)
+    const choice = await screen.findByRole('button', { name: decision })
+    expect(toggle()?.getAttribute('aria-checked')).not.toBe('true')
+    await act(async () => { fireEvent.keyDown(textarea(), { key: 'Enter', ctrlKey: true }) })
+    expect(postedBody()).toBeUndefined()
+    expect(textarea().value).toBe('keep me')
+    fireEvent.click(choice)
+    await startTask()
+    if (decision === 'Use updated option') expect(postedBody()).toHaveProperty('pluginOptions', { notify: true })
+    else expect(postedBody()).not.toHaveProperty('pluginOptions')
+  })
+
+  it('shows a titleOn-only change and keeps review open even when the change reverts', async () => {
+    const changed = [{ ...options[0], titleOn: 'Sending to new.example' }]
+    serve({ options: vi.fn().mockResolvedValueOnce(Response.json(options))
+      .mockResolvedValueOnce(Response.json(changed)).mockResolvedValueOnce(Response.json(options)) })
+    const { client } = renderNewTask()
+    await pillReady()
+    await waitFor(() => expect(toggle()).not.toBeNull())
+    fireEvent.click(toggle()!)
+    fireEvent.change(textarea(), { target: { value: 'keep me' } })
+    await refresh(client)
+    await screen.findByText(/Sending to new.example/)
+    await refresh(client)
+    await screen.findByText(/Status changes go to bot.example/)
+    expect(toggle()).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Continue without it' }))
+    await startTask()
+    expect(postedBody()).not.toHaveProperty('pluginOptions')
+  })
+
+  it('requires review again if an option returns default-on after Continue without it', async () => {
+    serve({ options: vi.fn().mockResolvedValueOnce(Response.json(options))
+      .mockResolvedValueOnce(Response.json([])).mockResolvedValueOnce(Response.json([{ ...options[0], defaultValue: true }])) })
+    const { client } = renderNewTask()
+    await pillReady()
+    await waitFor(() => expect(toggle()).not.toBeNull())
+    fireEvent.click(toggle()!)
+    fireEvent.change(textarea(), { target: { value: 'keep me' } })
+    await refresh(client)
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue without it' }))
+    expect(screen.queryByText('Continue without it')).toBeNull()
+    await refresh(client)
+    await screen.findByRole('button', { name: 'Use updated option' })
+    expect(toggle()).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Continue without it' }))
+    await startTask()
+    expect(postedBody()).toHaveProperty('pluginOptions', { notify: false })
+  })
+
+  it('offers only Continue without it after removal during plan review', async () => {
+    serve({ options: vi.fn().mockResolvedValueOnce(Response.json(options)).mockResolvedValueOnce(Response.json([])) })
+    const { client } = renderNewTask()
+    await waitFor(() => expect(toggle()).not.toBeNull())
+    fireEvent.click(toggle()!)
+    await planTask()
+    await refresh(client)
+    const skip = await screen.findByRole('button', { name: 'Continue without it' })
+    expect(screen.queryByText('Use updated option')).toBeNull()
+    const start = document.querySelector<HTMLButtonElement>('[data-slot="plan-start"]')!
+    expect(start.disabled).toBe(true)
+    fireEvent.click(skip)
+    fireEvent.click(start)
+    await waitFor(() => expect(postedBody()).toBeDefined())
+    expect(postedBody()).not.toHaveProperty('pluginOptions')
+  })
+
+  it('keeps an explicit off choice off after retry and Continue without it', async () => {
+    const current = [{ ...options[0], defaultValue: true }]
+    serve({ options: vi.fn().mockResolvedValueOnce(Response.json(current))
+      .mockResolvedValueOnce(Response.json({}, { status: 500 }))
+      .mockResolvedValueOnce(Response.json([{ ...current[0], hint: 'Changed' }])) })
+    const { client } = renderNewTask()
+    await pillReady()
+    await waitFor(() => expect(toggle()).not.toBeNull())
+    fireEvent.click(toggle()!)
+    fireEvent.change(textarea(), { target: { value: 'keep me' } })
+    await refresh(client)
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue without it' }))
+    await startTask()
+    expect(postedBody()).toHaveProperty('pluginOptions', { notify: false })
+  })
+
+  it('never gates a start on failed discovery without a choice', async () => {
+    serve({ options: () => Promise.resolve(Response.json({}, { status: 500 })) })
+    renderNewTask()
+    await pillReady()
+    fireEvent.change(textarea(), { target: { value: 'keep me' } })
+    await startTask()
+    expect(postedBody()).not.toHaveProperty('pluginOptions')
+  })
+
+  it('renders access options even without core grants and submits explicit false for default-on choices', async () => {
+    serve({ options: [{ ...options[0], id: 'notes', group: 'access', label: 'Notes', defaultValue: true }] })
+    renderNewTask()
+    await pillReady()
+    await waitFor(() => expect(toggle()?.getAttribute('aria-checked')).toBe('true'))
+    expect(toggle()!.closest('fieldset')?.textContent).toContain('Task access')
+    fireEvent.click(toggle()!)
+    fireEvent.change(textarea(), { target: { value: 'do it' } })
+    await startTask()
+    expect(postedBody()).toMatchObject({ pluginOptions: { notes: false } })
+  })
+
+  it('omits disabled options and carries enabled choices into a planned start', async () => {
+    serve({ options: [...options, { ...options[0], id: 'direct', slot: 'direct', disabledWhenPlanFirst: true, defaultValue: true }] })
+    renderNewTask()
+    await pillReady()
+    await waitFor(() => expect(toggle()).not.toBeNull())
+    fireEvent.click(toggle()!)
+    await planTask()
+    expect(document.querySelector<HTMLButtonElement>('[data-slot="direct"]')?.disabled).toBe(true)
+    fireEvent.click(document.querySelector('[data-slot="plan-start"]') as HTMLElement)
+    await waitFor(() => expect(postedBody()).toBeDefined())
+    expect(postedBody()).toHaveProperty('pluginOptions', { notify: true })
+  })
 
   it('is not rendered when the project has no webhook, and the start body says nothing', async () => {
     serve({ projects: registry() })
@@ -533,10 +711,11 @@ describe('the Notify webhook toggle (#589)', () => {
     fireEvent.change(textarea(), { target: { value: 'do it' } })
     await startTask()
     expect(postedBody()).not.toHaveProperty('notify')
+    expect(postedBody()).not.toHaveProperty('pluginOptions')
   })
 
   it('renders off when the project has a webhook, and sends notify:true once checked', async () => {
-    serve({ projects: registry({ url: 'https://bot.example/hooks/cez', tokenSet: true }) })
+    serve({ options, projects: registry({ url: 'https://bot.example/hooks/cez', tokenSet: true }) })
     renderNewTask()
     await pillReady()
     await waitFor(() => expect(toggle()).not.toBeNull())
@@ -548,11 +727,11 @@ describe('the Notify webhook toggle (#589)', () => {
     expect(toggle()!.getAttribute('aria-checked')).toBe('true')
     fireEvent.change(textarea(), { target: { value: 'do it' } })
     await startTask()
-    expect(postedBody()).toMatchObject({ notify: true })
+    expect(postedBody()).toMatchObject({ pluginOptions: { notify: true } })
   })
 
   it('never shows the query string in the label or the tooltip (#594 review)', async () => {
-    serve({ projects: registry({ url: 'https://bot.example/hooks/cez?key=secret', tokenSet: true }) })
+    serve({ options, projects: registry({ url: 'https://bot.example/hooks/cez?key=secret', tokenSet: true }) })
     renderNewTask()
     await pillReady()
     await waitFor(() => expect(toggle()).not.toBeNull())
@@ -578,12 +757,13 @@ describe('the Notify webhook toggle (#589)', () => {
     fireEvent.change(textarea(), { target: { value: 'do it' } })
     await startTask()
     expect(postedBody()).not.toHaveProperty('notify')
+    expect(postedBody()).not.toHaveProperty('pluginOptions')
   })
 
   it('keeps the toggle visible while health is still loading', async () => {
     const pendingHealth = deferredJson<typeof HEALTH>()
     serve({
-      health: pendingHealth.fetch,
+      health: pendingHealth.fetch, options,
       projects: registry({ url: 'https://bot.example/hooks/cez', tokenSet: true }),
     })
     renderNewTask()

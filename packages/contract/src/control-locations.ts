@@ -1,7 +1,6 @@
 /** Navigation labels used by user-facing directions. Checked against the cockpit. */
 export const CONTROL_LOCATIONS = {
   general: ['Settings', 'General'],
-  webhooks: ['Settings', 'General', 'Webhooks'],
   providers: ['Settings', 'Agent defaults', 'Providers'],
   projects: ['Settings', 'Projects'],
   worktrees: ['Settings', 'Worktrees'],

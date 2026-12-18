@@ -17,7 +17,7 @@ import { DisclosureSummary } from '@/components/ui/disclosure'
 import { SwitchRow } from '@/components/switch-row'
 import { toast } from '@/components/ui/toaster'
 import { useConversationsAvailability, useWorkersAvailability } from '@/lib/capabilities'
-import { webhookLabel, webhookNames, type TaskWebhookTarget } from '@/lib/webhook'
+import type { useComposerOptions } from './new-task-controller'
 import { cn } from '@/lib/utils'
 import { readStoredRunnerPillShown, writeStoredRunnerPillShown } from '@/lib/runner-pill-shown'
 import '@/components/engine-row.css'
@@ -163,7 +163,7 @@ export function ExecutionSettings({
   hasGit,
   runMode,
   taskAccess,
-  webhook,
+  options,
   completionDisabled,
 }: {
   engine: Engine
@@ -173,7 +173,7 @@ export function ExecutionSettings({
   hasGit: boolean
   runMode: { worktree: boolean; autonomous: boolean }
   taskAccess: { allowWorkers: boolean; allowMessaging: boolean }
-  webhook: { targets: readonly TaskWebhookTarget[]; on: boolean; onChange: (on: boolean) => void }
+  options: OptionRow[]
   completionDisabled: boolean
 }) {
   const { displayRunner } = engine
@@ -214,12 +214,12 @@ export function ExecutionSettings({
             disabled={draft.planFirst}
             onChange={(on) => update({ autonomous: on })}
           />
-          {webhook.targets.length > 0 ? (
-            <NotifyWebhookToggle on={webhook.on} targets={webhook.targets} onChange={webhook.onChange} />
-          ) : null}
+          {optionRows(options, 'run')}
         </div>
         <CompletionControls embedded archiveWhenDone={draft.archiveWhenDone} autoMergePr={draft.autoMergePr} onChange={update} disabled={completionDisabled} disabledReason="Unavailable while starting the task or preparing its plan." />
-        <TaskAccessControls embedded allowWorkers={taskAccess.allowWorkers} allowMessaging={taskAccess.allowMessaging} onChange={update} disabled={completionDisabled} workers={workers} conversations={conversations} />
+        <TaskAccessControls embedded allowWorkers={taskAccess.allowWorkers} allowMessaging={taskAccess.allowMessaging} onChange={update} disabled={completionDisabled} workers={workers} conversations={conversations}>
+          {optionRows(options, 'access')}
+        </TaskAccessControls>
       </div>
     </details>
   )
@@ -302,30 +302,25 @@ function AutonomousToggle({
   )
 }
 
-/** Notify webhook toggle (#589): on = the project's task webhooks receive this task's
- *  status changes from the start. Rendered only when the project has one (#1576: every webhook
- *  with task notifications on; the tooltip names them). */
-function NotifyWebhookToggle({
-  on,
-  targets,
-  onChange,
-}: {
-  on: boolean
-  targets: readonly TaskWebhookTarget[]
-  onChange: (on: boolean) => void
-}) {
-  return (
+type OptionRow = ReturnType<typeof useComposerOptions>['rows'][number]
+
+function optionRows(options: OptionRow[], group: OptionRow['group']) {
+  const rows = options.filter(row => row.group === group)
+  if (!rows.length) return null
+  return rows.map(row => (
     <SwitchRow
-      slot="notify-webhook-toggle"
-      label="Notify webhook"
-      hint="Send status changes"
-      hintSlot="notify-webhook-subtitle"
+      key={row.id}
+      label={row.label}
+      hint={row.hint}
+      {...(row.slot ? { slot: row.slot } : {})}
+      {...(row.hintSlot ? { hintSlot: row.hintSlot } : {})}
       truncateHint
-      title={`${on ? 'Status changes go to' : "Turn on to send this task's status changes to"} ${webhookNames(targets)} (${targets.map((target) => webhookLabel(target.url)).join(', ')})`}
-      on={on}
-      onChange={onChange}
+      title={row.on ? row.titleOn ?? row.title : row.title}
+      disabled={row.disabled}
+      on={row.on}
+      onChange={row.onChange}
     />
-  )
+  ))
 }
 
 /** The Base branch row of the run settings. It stays while `/repo` loads and after it fails:

@@ -15,7 +15,6 @@ import { RunStore } from '../../runs/store.ts';
 import { setRunStatus } from '../../runs/run-store.testkit.ts';
 import { apiRequest } from '../../server/loopback-request.testkit.ts';
 import { notifyProjectStoreOpened } from '../../server/plugin-server-hooks.ts';
-import { WEBHOOKS_UNAVAILABLE_ERROR } from '../../server/start-run-options.ts';
 import type { RunManager, StartRunInput } from '../../workflows/run.ts';
 import { mergeWriteWorkspaceConfig } from '../../workspace/config.ts';
 import { clearProjectProbeCache, registerProject } from '../../workspace/projects.ts';
@@ -196,7 +195,7 @@ describe('bundled webhooks feature present vs absent', () => {
       const projectId = (await register(repoRoot, undefined, home)).id;
       const s = Store.open(projectPaths(repoRoot).write);
       const manager = {
-        startRun: (_wf: unknown, input: StartRunInput) => s.createRun({ title: input.task, task: input.task, workflow: 'quick-task', notify: input.notify, steps: [] }),
+        startRun: (_wf: unknown, input: StartRunInput) => s.createRun({ title: input.task, task: input.task, workflow: 'quick-task', pluginOptions: input.pluginOptions, steps: [] }),
       } as unknown as RunManager;
       try {
         const app = makeApp({ home, repoRoot, bootProjectId: projectId, store: s, manager, version: '0.0.0-test' });
@@ -218,10 +217,10 @@ describe('bundled webhooks feature present vs absent', () => {
         const startRes = await apiRequest(app, '/api/v1/runs', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ task: 'work', workflow: 'quick-task', notify: true }),
+          body: JSON.stringify({ task: 'work', workflow: 'quick-task', pluginOptions: { notify: true } }),
         });
         expect(startRes.status).toBe(400);
-        expect(await startRes.json()).toEqual({ error: WEBHOOKS_UNAVAILABLE_ERROR });
+        expect(await startRes.json()).toEqual({ error: 'Unknown task option: notify' });
 
         const run = s.createRun({ title: 'existing', task: 'existing', workflow: 'quick-task', notify: true, steps: [] });
         const notifyOn = await apiRequest(app, `/api/v1/runs/${run.id}/notify`, {

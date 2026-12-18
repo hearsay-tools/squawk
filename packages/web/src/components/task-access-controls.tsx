@@ -1,4 +1,4 @@
-import { Fragment, useId } from 'react'
+import { Fragment, useId, type ReactNode } from 'react'
 
 import { Switch } from '@/components/ui/switch'
 import type { FeatureAvailability } from '@/lib/capabilities'
@@ -26,6 +26,7 @@ const ROWS = [
 
 /** The per-task Squawk access switches (hearsay-tools/cezarion#2784). Both default on. */
 export function TaskAccessControls({
+  children,
   allowWorkers,
   allowMessaging,
   onChange,
@@ -35,6 +36,7 @@ export function TaskAccessControls({
   workers = 'available',
   conversations = 'available',
 }: {
+  children?: ReactNode
   allowWorkers: boolean
   allowMessaging: boolean
   onChange: (patch: TaskAccessPatch) => void
@@ -50,7 +52,7 @@ export function TaskAccessControls({
 }) {
   const id = useId()
   const visibleRows = ROWS.filter((row) => (row.key === 'allowWorkers' ? workers : conversations) === 'available')
-  if (visibleRows.length === 0) return null
+  if (visibleRows.length === 0 && !children) return null
   const values = { allowWorkers, allowMessaging }
   return (
     <fieldset data-slot="task-access-controls" data-embedded={embedded || undefined} className="grid min-w-0 gap-3">
@@ -70,6 +72,7 @@ export function TaskAccessControls({
           {!embedded ? <p id={`${id}-${row.slot}-help`} className="text-xs break-words text-muted-foreground">{row.help}</p> : null}
         </Fragment>
       ))}
+      {children}
     </fieldset>
   )
 }

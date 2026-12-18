@@ -92,6 +92,10 @@ describe('POST /api/v1/runs refusals', () => {
   const quickTask = { ...task, workflow: 'quick-task' };
 
   describe('each refusal answers its status and text and starts nothing', () => {
+    it.each([{ unknown: false }, { notify: 1 }, { unknown: true }])('rejects %j without starting', async pluginOptions => {
+      expect((await post({ ...quickTask, pluginOptions })).status).toBe(400);
+      expect(store.queries.listRuns()).toHaveLength(0);
+    });
     it('400 for an inline chain the workflow rules refuse', async () => {
       const steps = [{ id: 'work', prompt: '{{task}}' }, { id: 'work', prompt: '{{task}}' }];
       expect(await answer(await post({ ...task, steps }))).toEqual({
@@ -158,7 +162,7 @@ describe('POST /api/v1/runs refusals', () => {
     });
 
     it('400 for notify:true on a project with no task webhook', async () => {
-      expect(await answer(await post({ ...quickTask, notify: true }))).toEqual({
+      expect(await answer(await post({ ...quickTask, pluginOptions: { notify: true } }))).toEqual({
         status: 400,
         body: { error: NO_WEBHOOK_MESSAGE },
       });
@@ -166,13 +170,13 @@ describe('POST /api/v1/runs refusals', () => {
     });
 
     it('starts a run with notify:false on a project with no task webhook', async () => {
-      expect((await post({ ...quickTask, notify: false })).status).toBe(201);
+      expect((await post({ ...quickTask, pluginOptions: { notify: false } })).status).toBe(201);
     });
   });
 
   describe('the first refusal a body meets is the one it gets', () => {
     const dupSteps = [{ id: 'work', prompt: '{{task}}' }, { id: 'work', prompt: '{{task}}' }];
-    const everyRefusal = { model: 'some-model', runner: 'codex', agentProfile: 'ghost', notify: true };
+    const everyRefusal = { model: 'some-model', runner: 'codex', agentProfile: 'ghost', pluginOptions: { notify: true } };
 
     it.each([
       ['the model lock before a bad chain', true, { ...task, steps: dupSteps, model: 'm' }, 409, LOCKED_MESSAGE],
@@ -180,7 +184,7 @@ describe('POST /api/v1/runs refusals', () => {
       ['a bad chain before the provider gate', false, { ...task, steps: dupSteps, runner: 'codex' }, 400, 'duplicate step id "work"'],
       ['an unknown workflow before the provider gate', false, { ...task, workflow: 'nope', runner: 'codex' }, 404, 'unknown workflow: nope'],
       ['the provider gate before the account check', false, { ...quickTask, runner: 'codex', agentProfile: 'ghost' }, 409, DISABLED_MESSAGE],
-      ['the account check before the notify check', false, { ...quickTask, agentProfile: 'ghost', notify: true }, 400, 'unknown claude account: ghost'],
+      ['the account check before the notify check', false, { ...quickTask, agentProfile: 'ghost', pluginOptions: { notify: true } }, 400, 'unknown claude account: ghost'],
       ['the model lock before every later refusal', true, { ...quickTask, ...everyRefusal }, 409, LOCKED_MESSAGE],
       ['the provider gate before the account and notify checks', false, { ...quickTask, ...everyRefusal, model: undefined }, 409, DISABLED_MESSAGE],
     ] as const)('%s', async (_name, locked, body, status, error) => {
@@ -245,7 +249,7 @@ describe('POST /api/v1/runs refusals', () => {
       expect(rest).toEqual([]);
       expect(Object.keys(input).sort()).toEqual([
         'agentProfile', 'allowMessaging', 'allowWorkers', 'archiveWhenDone', 'autoMergePr', 'autonomous', 'effort', 'images',
-        'model', 'notify', 'runner', 'systemPrompt', 'task', 'worktree',
+        'model', 'pluginOptions', 'runner', 'systemPrompt', 'task', 'worktree',
       ]);
     });
 
@@ -264,13 +268,13 @@ describe('POST /api/v1/runs refusals', () => {
         autoMergePr: false,
         allowWorkers: false,
         allowMessaging: true,
-        notify: false,
+        pluginOptions: { notify: false },
         images: [{ mediaType: 'image/png', data: 'YQ==' }, { mediaType: 'text/plain', data: 'Yg==' }],
       });
       expect(res.status).toBe(201);
       expect(startRun.mock.calls[0]![1]).toStrictEqual({
         task: 'do the thing',
-        notify: false,
+        pluginOptions: { notify: false },
         model: 'some-model',
         effort: 'high',
         runner: 'claude',

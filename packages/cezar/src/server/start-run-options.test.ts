@@ -1,49 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { WorkspaceProject } from '../workspace/config.ts';
-import { resolveStartWorkflow, startRunInput, agentProfileRefusal, notifyRefusal, NO_WEBHOOK_ERROR, WEBHOOKS_UNAVAILABLE_ERROR } from './start-run-options.ts';
+import { validateNewTaskOptions } from '../core/cockpit-new-task-options.ts';
+import { resolveStartWorkflow, startRunInput, agentProfileRefusal } from './start-run-options.ts';
 
-/**
- * The helpers behind `POST /runs` that answer without a route (hearsay-tools/cezarion#1635):
- * the lookups they skip, and a registry that cannot be read. The route's own answers are pinned
- * in `start-run-refusals.test.ts`.
- */
-describe('notifyRefusal', () => {
-  const withWebhook: WorkspaceProject = {
-    id: 'p1',
-    root: '/tmp/p1',
-    name: 'p1',
-    addedAt: '',
-    lastOpenedAt: '',
-    source: 'local',
-    webhook: { url: 'https://bot.example/hook' },
-  };
-
-  it.each([[undefined], [false]])('reads no registry entry when notify is %s', async (notify) => {
-    const lookup = vi.fn(async () => undefined);
-    expect(await notifyRefusal(notify, 'p1', lookup)).toBeUndefined();
-    expect(lookup).not.toHaveBeenCalled();
-  });
-
-  it('refuses notify:true when the registry has no entry for the project', async () => {
-    expect(await notifyRefusal(true, 'p1', async () => undefined)).toEqual({ error: NO_WEBHOOK_ERROR, status: 400 });
-  });
-
-  it('refuses notify:true when the registry cannot be read', async () => {
-    const lookup = vi.fn(async () => { throw new Error('registry unreadable'); });
-    expect(await notifyRefusal(true, 'p1', lookup)).toEqual({ error: NO_WEBHOOK_ERROR, status: 400 });
-    expect(lookup).toHaveBeenCalledWith('p1');
-  });
-
-  it('lets notify:true through when the project has a task webhook', async () => {
-    expect(await notifyRefusal(true, 'p1', async () => withWebhook, () => ({ webhooks: true }))).toBeUndefined();
-  });
-
-  it('refuses notify:true before the registry check when the webhooks capability is absent', async () => {
-    const lookup = vi.fn(async () => withWebhook);
-    expect(await notifyRefusal(true, 'p1', lookup, () => ({}))).toEqual({ error: WEBHOOKS_UNAVAILABLE_ERROR, status: 400 });
-    expect(lookup).not.toHaveBeenCalled();
-    expect(await notifyRefusal(false, 'p1', lookup, () => ({}))).toBeUndefined();
-  });
+it.each([true, false])('refuses an absent option before any project lookup (%s)', async notify => {
+  const project = { id: 'p1', root: '/repo', get home(): never { throw Error('unexpected lookup'); } };
+  expect(await validateNewTaskOptions(project, { notify }, {})).toEqual({ error: 'Unknown task option: notify', status: 400 });
 });
 
 describe('agentProfileRefusal', () => {

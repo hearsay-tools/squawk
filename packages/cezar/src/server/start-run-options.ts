@@ -8,7 +8,7 @@ import type { Home } from '../home/home.ts';
  * hits is the one it gets. None of them touches a route or a Hono context: the route stays in
  * its family chain, which is what keeps it in `AppType`.
  */
-import { controlLocation } from '@open-mercato/cezar-contract/control-locations';
+import { TaskOptionError, validateNewTaskOptions } from '../core/cockpit-new-task-options.ts';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../core/agent-model-policy.ts';
 
 import type { ProviderId } from '../core/provider-auth.ts';
@@ -21,8 +21,6 @@ import type { RunManager } from '../workflows/run.ts';
 import { toPastedContent } from '../workflows/pasted-content.ts';
 import type { StartRunInput } from '../workflows/run/types.ts';
 import { plannedWorkflow, workflowStepSchema, stepsIssue, type WorkflowDef, type WorkflowStepDef } from '../workflows/types.ts';
-import type { WorkspaceProject } from '../workspace/config.ts';
-import { taskWebhooks } from '../workspace/webhooks.ts';
 import { providersRequiredByWorkflow } from './provider-action-gate.ts';
 import { registeredRunnerId, resolveRunnerId, savedRunnerRegistration } from '../core/runner-registry.ts';
 
@@ -38,11 +36,6 @@ export interface ClientRequest {
   hash: string;
 }
 
-export const WEBHOOKS_UNAVAILABLE_ERROR = 'Webhooks are not available on this cockpit';
-
-export const NO_WEBHOOK_ERROR =
-  `this project has no task webhook — add a webhook with Task notifications on in ${controlLocation('webhooks')}, or start without notify`;
-
 const REQUEST_ID_CONFLICT_ERROR = 'request id payload conflict';
 
 /** The provider gate: the message that refuses a start, or `null` when every provider is usable. */
@@ -50,9 +43,6 @@ type ProviderActionError = (required: readonly ProviderId[], scope?: AccountScop
 
 /** Resolves an account id for a provider; a dangling id comes back as an `{ error }`. */
 type ProfileResolver = (provider: ProviderId, profileId?: string) => Promise<{ profile: unknown } | { error: string }>;
-
-/** The project registry entry for a project id. */
-type RegistryLookup = (projectId: string) => Promise<WorkspaceProject | undefined>;
 
 /** The options of a start request that become the run's input. */
 type StartRunOptions = Omit<StartRunInput, 'images' | 'stackedImages' | 'automation' | 'automationTrigger' | 'runner'> & {
@@ -171,25 +161,6 @@ export async function agentProfileRefusal(
   return 'error' in account ? { error: account.error, status: 400 } : undefined;
 }
 
-/**
- * Task webhook (#589, hearsay-tools/squawk#4569): refuse `notify: true` when the webhooks
- * feature is absent (`capabilities.webhooks !== true`), before checking whether this project
- * has a configured task webhook.
- */
-export async function notifyRefusal(
-  notify: boolean | undefined,
-  projectId: string,
-  projectRegistryEntry: RegistryLookup,
-  capabilities?: () => Readonly<Record<string, boolean | undefined>>,
-): Promise<StartRunRefusal | undefined> {
-  if (notify !== true) return undefined;
-  if (capabilities && capabilities().webhooks !== true) {
-    return { error: WEBHOOKS_UNAVAILABLE_ERROR, status: 400 };
-  }
-  const entry = await projectRegistryEntry(projectId).catch(() => undefined);
-  return taskWebhooks(entry).length === 0 ? { error: NO_WEBHOOK_ERROR, status: 400 } : undefined;
-}
-
 /** The input the manager starts the run with: the start options, attachments converted. */
 export function startRunInput(body: StartRunOptions): StartRunInput {
   const images = body.images?.map(toPastedContent);
@@ -198,7 +169,7 @@ export function startRunInput(body: StartRunOptions): StartRunInput {
     ...(body.steps?.some(step => step.skillPath !== undefined) ? {
       skillPaths: Object.fromEntries(body.steps.filter(step => step.skillPath !== undefined).map(step => [step.id, step.skillPath!])),
     } : {}),
-    notify: body.notify,
+    pluginOptions: body.pluginOptions,
     model: body.model,
     effort: body.effort,
     runner: body.runner === undefined ? undefined : registeredRunnerId(body.runner),
@@ -245,8 +216,6 @@ export async function startOperatorRun(
     defaultRunner: (repoRoot: string, home: Home) => Promise<string>;
     providerActionError: ProviderActionError;
     resolveWorkspaceProfile: ProfileResolver;
-    projectRegistryEntry: RegistryLookup;
-    capabilities: () => Readonly<Record<string, boolean | undefined>>;
   },
 ): Promise<{ run: RunRecord; status: 200 | 201 } | StartRunRefusal> {
   const normalized = normalizeOperatorStartOptions(parsedBody);
@@ -269,7 +238,12 @@ export async function startOperatorRun(
   if (blocked) return blocked;
   const badProfile = await agentProfileRefusal(deps.resolveWorkspaceProfile, runner, body.agentProfile);
   if (badProfile) return badProfile;
-  const noWebhook = await notifyRefusal(body.notify, projectId, deps.projectRegistryEntry, deps.capabilities);
-  if (noWebhook) return noWebhook;
-  return launchRun(manager, workflow, startRunInput(body), clientRequest);
+  const refusal = await validateNewTaskOptions({ id: projectId, root: repoRoot, home: deps.home }, body.pluginOptions, process.env);
+  if (refusal) return refusal;
+  try {
+    return launchRun(manager, workflow, startRunInput(body), clientRequest);
+  } catch (error) {
+    if (error instanceof TaskOptionError) return { error: error.message, status: 400 };
+    throw error;
+  }
 }

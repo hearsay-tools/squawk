@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import {
+  cockpitNewTaskOptionsSchema,
   cockpitNavigationItemSchema,
   cockpitScreenSchema,
   cockpitTaskFilterIdSchema,
@@ -117,4 +118,13 @@ it('bounds action JSON by encoded bytes and refuses routing fields and invalid r
   expect(accepts({ ...item, action: { ...dialog, providerId: 'notes' } })).toBe(true);
   expect(accepts({ ...item, action: { ...dialog, providerId: 'notes', payload: { x: request.payload.x + 'x' } } })).toBe(false);
   expect(cockpitTaskItemsSchema.safeParse({ lines: [], actions: Array.from({ length: 9 }, (_, i) => ({ ...item, id: `row${i}` })) }).success).toBe(false);
+});
+
+it('accepts only bounded plain-text toggle data for each new-task option', () => {
+  const option = { id: 'extra', group: 'access', order: 1, kind: 'toggle', label: 'Extra', defaultValue: false };
+  const accepts = (patch: object) => cockpitNewTaskOptionsSchema.safeParse([{ ...option, ...patch }]).success;
+  expect(accepts({ group: 'run', hintSlot: 'extra-help', titleOn: 'Enabled' })).toBe(true);
+  for (const patch of [{ group: 'other' }, { kind: 'component' }, { label: 'x'.repeat(61) }, { titleOn: 'x'.repeat(321) }, { hint: 'bad\n' }, { slot: 'bad slot' }, { script: 'x' }]) expect(accepts(patch)).toBe(false);
+  expect(cockpitNewTaskOptionsSchema.safeParse([option, option]).success).toBe(false);
+  expect(cockpitNewTaskOptionsSchema.safeParse(Array.from({ length: 9 }, (_, i) => ({ ...option, id: `item${i}` }))).success).toBe(false);
 });

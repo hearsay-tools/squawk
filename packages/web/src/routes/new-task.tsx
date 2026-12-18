@@ -2,7 +2,7 @@ import { SkillOptionLabel } from '@/components/skill-option-label'
 import type { RunnerSkill } from '@open-mercato/cezar-api-client/contract/runner-skills'
 import { EyeIcon } from 'lucide-react'
 import { CheckIcon, CircleSlashIcon, FolderOpenIcon, SparklesIcon, WorkflowIcon } from '@/components/design-icons'
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useParams, useSearchParams } from 'react-router'
 
 import { Link, useNavigate } from '@/lib/project-router'
@@ -24,6 +24,7 @@ import {
   CommandItem,
   CommandList,
 } from '@/components/ui/command'
+import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import type { PromptTemplate } from '@/lib/prompt-templates'
 import {
@@ -46,7 +47,7 @@ import {
   useNewTaskDeepLink,
   useNewTaskDraft,
   useNewTaskSubmit,
-  useNotifyWebhook,
+  useComposerOptions,
   usePromptTemplates,
   useProviderReadyFocus,
   useSourceSelection,
@@ -143,12 +144,12 @@ export function NewTaskRoute() {
   const accounts = useAccountSelection(engine.displayRunner, draft.agentProfile)
   const sources = useSourceSelection(draft.source, uiState, engine.displayRunner, accounts.agentProfile)
   const { source, sourcesReady, skillList } = sources
-  const webhook = useNotifyWebhook(urlProjectId)
+  const composer = useComposerOptions(urlProjectId, draft.planFirst)
   const runOn = useRunOnHost({
     draftProjectId,
     urlProjectId,
-    localProjects: webhook.projectList,
-    bootProject: webhook.bootProject,
+    localProjects: composer.projectList,
+    bootProject: composer.bootProject,
     draftText: draft.text,
     draftSource: source,
     attachmentCount,
@@ -169,7 +170,7 @@ export function NewTaskRoute() {
     sourcesReady,
     source,
     runMode,
-    notifyOn: webhook.notifyOn,
+    pluginOptions: composer.pluginOptions,
     uiState,
     mounted,
     clearStarted,
@@ -198,6 +199,7 @@ export function NewTaskRoute() {
       className="relative isolate overflow-x-clip pb-16"
       header={newTaskHeader(plan !== null)}
     >
+      <OptionReview {...composer.review} />
       <div
         data-slot="new-task-layout"
         data-persisted-draft={persisted || undefined}
@@ -242,7 +244,7 @@ export function NewTaskRoute() {
           skillAccount={accounts.agentProfile}
           footerStart={
             <ComposerFooterStart
-              projects={webhook.projectList}
+              projects={composer.projectList}
               urlProjectId={urlProjectId}
               templates={templates}
               onInsertTemplate={(text) => composerRef.current?.insertAtCaret(text)}
@@ -277,7 +279,7 @@ export function NewTaskRoute() {
               hasGit={hasGit}
               runMode={runMode}
               taskAccess={taskAccess}
-              webhook={{ targets: webhook.webhookTargets, on: webhook.notifyOn, onChange: webhook.setNotifyChoice }}
+              options={composer.rows}
               completionDisabled={starting || planning}
             />
           }
@@ -296,10 +298,10 @@ export function NewTaskRoute() {
         <PlanReview
           plan={plan}
           starting={starting}
-          startAvailable={providersReady}
-          startUnavailableReason={unavailableReason}
+          startAvailable={providersReady && !composer.review.blocked}
+          startUnavailableReason={composer.review.blocked ? 'Review your task options above.' : unavailableReason}
           startUnavailableAction={
-            !providers.isPending ? (
+            !providersReady && !providers.isPending ? (
               <Link to="/settings/agent-defaults#providers">Configure providers</Link>
             ) : undefined
           }
@@ -322,11 +324,41 @@ export function NewTaskRoute() {
       <RunOnArrivalDialog
         pending={pendingArrival}
         draftProjectId={draftProjectId}
-        projects={webhook.projectList}
+        projects={composer.projectList}
         onCancel={cancelArrival}
         onConfirm={confirmArrival}
       />
     </FormPage>
+  )
+}
+
+function OptionReview({ blocked, changes, choose, failed, retry, planFirst }: ReturnType<typeof useComposerOptions>['review']) {
+  const panel = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    // The selection may have been below the fold in Execution settings. Keep keyboard focus.
+    if (changes.length || failed) panel.current?.scrollIntoView({ block: 'nearest' })
+  }, [changes.length, failed])
+  if (!blocked) return null
+  return (
+    <div ref={panel} role="alert" className="mb-4 grid gap-3 rounded-lg border border-border bg-card p-4 text-sm [overflow-wrap:anywhere]">
+      {changes.length === 0 ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {failed ? <>Could not check your task options. <Button type="button" variant="outline" onClick={retry}>Retry</Button></> : 'Checking your task options…'}
+        </div>
+      ) : null}
+      {changes.map(({ id, label, next }) => (
+        <div key={id} role="group" aria-label={label} className="grid gap-2">
+          <p className="font-semibold">{label} {next ? 'changed.' : 'is no longer available.'}</p>
+          {next ? <p>{next.label}: {next.titleOn ?? next.title ?? next.hint ?? 'Review this option before starting.'}</p> : null}
+          <div className="flex flex-wrap gap-2">
+            {next && !(planFirst && next.disabledWhenPlanFirst) ? (
+              <Button type="button" variant="outline" onClick={() => choose(id, next, true)}>Use updated option</Button>
+            ) : null}
+            <Button type="button" variant="outline" onClick={() => choose(id, next, false)}>Continue without it</Button>
+          </div>
+        </div>
+      ))}
+    </div>
   )
 }
 

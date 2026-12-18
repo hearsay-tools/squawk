@@ -1,3 +1,4 @@
+import { initialRunOptions } from '../core/cockpit-new-task-options.ts';
 import { RunCodesTopic } from './run-codes.ts';
 import { assertProjectAdmitted, assertProjectWritable } from '../project-fence.ts';
 import { decodeRunRow, parseRunRecords, type RunRecord, type StepState } from './run-decode.ts';
@@ -405,6 +406,7 @@ export class RunStore {
     autoMergePr?: boolean | undefined;
     /** Task webhook opt-in (#589), set at creation so the first transition is already covered. */
     notify?: boolean | undefined;
+    pluginOptions?: Record<string, boolean> | undefined;
     worktree?: false | undefined;
     workspace?: TaskWorkspace | undefined;
     groupId?: string;
@@ -437,6 +439,7 @@ export class RunStore {
 
   /** Build without publishing: owned creation must commit its receipt and run together. */
   private buildRun(input: Parameters<RunStore['createRun']>[0], id: string): RunRecord {
+    const initial = initialRunOptions(input.pluginOptions);
     const run: RunRecord = {
       id,
       // Scrubbed on the way in, exactly as `updateRun` scrubs it on the way
@@ -459,7 +462,7 @@ export class RunStore {
       autonomous: input.autonomous,
       archiveWhenDone: input.archiveWhenDone,
       autoMergePr: input.autoMergePr, allowWorkers: input.allowWorkers, allowMessaging: input.allowMessaging,
-      ...(input.notify ? { notify: true } : {}),
+      ...((input.notify || initial.notify) ? { notify: true } : {}),
       worktree: input.worktree,
       workspace: input.workspace ?? this.defaultWorkspace(input.worktree, id),
       groupId: input.groupId,

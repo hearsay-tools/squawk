@@ -32,6 +32,13 @@ describe('clientRequestHash', () => {
     expect(clientRequestHash({ ...base, [key]: value } as Parameters<typeof clientRequestHash>[0])).toBe(clientRequestHash(base));
   });
 
+  it('hashes supplied plugin choices independently of key order and mutable run state', () => {
+    const request = { ...base, pluginOptions: { notify: true, extra: false } };
+    expect(clientRequestHash(request)).toBe(clientRequestHash({ ...base, notify: false, pluginOptions: { extra: false, notify: true } }));
+    expect(clientRequestHash(request)).not.toBe(clientRequestHash({ ...base, pluginOptions: { notify: false, extra: false } }));
+    expect(clientRequestHash(request)).not.toBe(clientRequestHash(base));
+  });
+
   it('canonicalises nested step objects', () => {
     expect(clientRequestHash({ task: 'a', steps: [{ prompt: 'p', id: 'x' }] }))
       .toBe(clientRequestHash({ task: 'a', steps: [{ id: 'x', prompt: 'p' }] }));

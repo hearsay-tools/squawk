@@ -533,3 +533,46 @@ it('isolates failed actions and times out reads and dispatch after five seconds'
     expect(await write).toBe('failed');
   } finally { vi.useRealTimers(); }
 });
+
+it('stages new-task options atomically, reserves notify and seals the registry', async () => {
+  const { runPluginSetup, sealCockpitItems } = await fresh();
+  const option = { id: 'notes', order: 1, group: 'run', describe: () => null } as const;
+  await expect(runPluginSetup(api => {
+    api.registerCockpitNewTaskOption(option);
+    api.registerCockpitNewTaskOption(option);
+  })).rejects.toThrow(/duplicate/);
+  await expect(runPluginSetup(api => api.registerCockpitNewTaskOption({ ...option, id: 'notify' }), { pluginName: 'webhooks' })).rejects.toThrow(/reserved/);
+  await expect(runPluginSetup(api => api.registerCockpitNewTaskOption({ ...option, order: 1.1 }))).rejects.toThrow();
+  await runPluginSetup(api => api.registerCockpitNewTaskOption(option));
+  await expect(runPluginSetup(api => api.registerCockpitNewTaskOption(option))).rejects.toThrow();
+  sealCockpitItems();
+  await expect(runPluginSetup(api => api.registerCockpitNewTaskOption({ ...option, id: 'late' }))).rejects.toThrow(/sealed/);
+});
+
+it('limits ordered options after isolating disabled, malformed, throwing and slow providers', async () => {
+  const { runPluginSetup, sealCockpitItems } = await fresh();
+  const { cockpitNewTaskOptions, validateNewTaskOptions, initialRunOptions } = await import('../core/cockpit-new-task-options.ts');
+  const { Home } = await import('../home/home.ts');
+  const project = { id: 'p', root: '/repo', home: Home.sandbox('/tmp/home') };
+  const option = { order: 2, group: 'access', describe: () => ({ kind: 'toggle' as const, label: 'Notes', defaultValue: true }) } as const;
+  await runPluginSetup(api => {
+    for (const id of ['z','y','x','w','v','u','t','s','r']) api.registerCockpitNewTaskOption({ ...option, id });
+    api.registerCockpitNewTaskOption({ ...option, id: 'zz', order: 1, validate: () => ({ error: 'refused' }) });
+    api.registerCockpitNewTaskOption({ ...option, id: 'disabled', enabled: () => false });
+    api.registerCockpitNewTaskOption({ ...option, id: 'bad', describe: () => ({ ...option.describe(), label: '' }) });
+    api.registerCockpitNewTaskOption({ ...option, id: 'fail', describe: () => { throw Error('failed'); }, onRunStart: () => ({ notify: true }) });
+    api.registerCockpitNewTaskOption({ ...option, id: 'slow', describe: () => new Promise<never>(() => {}), validate: () => new Promise<never>(() => {}) });
+  });
+  sealCockpitItems();
+  vi.useFakeTimers();
+  try {
+    const options = cockpitNewTaskOptions(project, {});
+    const refusal = validateNewTaskOptions(project, { slow: false }, {});
+    await vi.advanceTimersByTimeAsync(5001);
+    expect((await options).map(o => o.id)).toEqual(['zz','r','s','t','u','v','w','x']);
+    expect(await refusal).toMatchObject({ status: 400 });
+    expect(await validateNewTaskOptions(project, { disabled: false }, {})).toMatchObject({ status: 400 });
+    expect(await validateNewTaskOptions(project, { zz: true }, {})).toEqual({ status: 400, error: 'refused' });
+    expect(() => initialRunOptions({ fail: true })).toThrow();
+  } finally { vi.useRealTimers(); }
+});

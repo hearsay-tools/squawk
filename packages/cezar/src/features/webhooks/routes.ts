@@ -24,7 +24,6 @@ import { productEnv } from '../../core/product-env.ts';
 import type { Home } from '../../home/home.ts';
 import { productIdentity } from '../../home/identity.ts';
 import type { ServerPluginContext } from '@hearsay-tools/squawk/plugin';
-import { NO_WEBHOOK_ERROR } from '../../server/start-run-options.ts';
 import {
   loadWorkspaceConfig,
   mergeWriteWorkspaceConfig,
@@ -54,15 +53,19 @@ export interface AgentWebhooksRouteDeps {
   fetch?: typeof fetch | undefined;
 }
 
+export const WEBHOOKS_LOCATION = 'Settings → General → Webhooks';
+export const NO_WEBHOOK_ERROR =
+  `this project has no task webhook — add a webhook with Task notifications on in ${WEBHOOKS_LOCATION}, or start without notify`;
+
+export async function destinations(project: Pick<ServerProjectHandle, 'id' | 'root' | 'home'>) {
+  return taskWebhookList(await registryEntry(project.id, project.root, project.home).catch(() => undefined));
+}
+
 /** The route and the menu request must record the same delivery event, even on a finished run. */
 export function setNotification(project: ServerProjectHandle, id: string, notify: boolean, message?: string) {
   const run = project.store.updateRun(id, { notify: notify ? true : undefined });
   if (run) project.store.eventLog.appendEvent(id, { type: 'handoff', notify, ...(message === undefined ? {} : { message }) });
   return run;
-}
-
-export async function destinations(project: ServerProjectHandle) {
-  return taskWebhookList(await registryEntry(project.id, project.root, project.home).catch(() => undefined));
 }
 
 /** Project-scoped Hono routes for `/agent-webhooks` and `/agent-webhooks/:webhook`. */

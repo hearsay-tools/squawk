@@ -24,10 +24,9 @@ import {
   normalizePromptTemplates,
   resolveAutoApply,
 } from '@/lib/prompt-templates'
-import { useWebhooksAvailability } from '@/lib/capabilities'
+import { useNewTaskOptions } from '@/api/cockpit-new-task-options'
 import { getActiveHostId, hostNewTaskHref } from '@/lib/host-context'
 import { bumpSkillUsage, orderSkillsByUsage } from '@/lib/skills'
-import { taskWebhooks } from '@/lib/webhook'
 import { useNavigate } from '@/lib/project-router'
 
 import { prefillToast, unknownSkillPrefillText } from './new-task-prefill'
@@ -53,7 +52,7 @@ import {
 import { navigateBackToRoot } from './new-task-run-on'
 import {
   buildCreateRunBody,
-  withNotify,
+  withPluginOptions,
   effortOptionsForModel,
   modelsForRunner,
   pushRecentSource,
@@ -496,30 +495,60 @@ export function routeRunMode(input: {
   })
 }
 
-/**
- * Task webhook (#589): the toggle exists only where there is somewhere to notify — a webhook with
- * task notifications on (hearsay-tools/cezarion#1576); notify reaches all of them. Off by default
- * and not remembered — a hand-off is a per-task decision, and the thread's "Hand off" covers
- * turning it on later.
- */
-export function useNotifyWebhook(urlProjectId: string | undefined) {
-  const projects = useProjects()
-  const webhooks = useWebhooksAvailability()
-  // The registry the project pill offers. Empty while it loads or when it errors — the pill
-  // simply does not render, which is the honest state: there is no second project to offer.
-  const projectList = projects.data?.projects ?? []
-  const webhookProjectId = urlProjectId ?? projects.data?.bootProject
-  const webhookTargets = webhooks === 'absent'
-    ? []
-    : taskWebhooks(projectList.find((entry) => entry.id === webhookProjectId))
-  const [notifyChoice, setNotifyChoice] = useState(false)
-  return {
-    projectList,
-    bootProject: projects.data?.bootProject,
-    webhookTargets,
-    notifyOn: webhookTargets.length > 0 && notifyChoice,
-    setNotifyChoice,
+type OptionDescription = ReturnType<typeof useNewTaskOptions>['options'][number]
+type Choice = { label: string } & (
+  | { state: 'chosen'; description: OptionDescription; on: boolean }
+  | { state: 'absent' | 'review'; on: false }
+)
+
+/** A changed description revokes the previous choice until the user acts, even if it reverts. */
+function reconcileChoices(values: Map<string, Choice>, options: OptionDescription[]) {
+  const descriptions = new Map(options.map(option => [option.id, option]))
+  let result = values
+  for (const [id, choice] of values) {
+    if (choice.state === 'review') continue
+    const previous = choice.state === 'chosen' ? choice.description : undefined
+    if (JSON.stringify(previous) === JSON.stringify(descriptions.get(id))) continue
+    if (result === values) result = new Map(values)
+    result.set(id, { state: 'review', label: choice.label, on: false })
   }
+  return result
+}
+
+/** Choices belong to one composer, never the saved draft, a different host or another project. */
+export function useComposerOptions(urlProjectId: string | undefined, planFirst: boolean) {
+  const projects = useProjects()
+  const discovery = useNewTaskOptions(urlProjectId)
+  const { hostId, projectId, options, ready, failed, retry } = discovery
+  const [selection, setSelection] = useState({ hostId, projectId, values: new Map<string, Choice>() })
+  const current = selection.hostId === hostId && selection.projectId === projectId
+  const scoped = current ? selection.values : new Map<string, Choice>()
+  const values = ready ? reconcileChoices(scoped, options) : scoped
+  if (values !== selection.values) setSelection({ hostId, projectId, values })
+  const choose = (id: string, description: OptionDescription | undefined, on: boolean) => {
+    const choice: Choice = description
+      ? { state: 'chosen', label: description.label, description, on }
+      : { state: 'absent', label: values.get(id)?.label ?? id, on: false }
+    setSelection({ hostId, projectId, values: new Map(values).set(id, choice) })
+  }
+  const changes = ready ? [...values].filter(([, choice]) => choice.state === 'review')
+    .map(([id, choice]) => ({ id, label: choice.label, next: options.find(option => option.id === id) })) : []
+  const blocked = values.size > 0 && (!ready || changes.length > 0)
+  const rows = options.filter(option => values.get(option.id)?.state !== 'review').map(option => ({
+    ...option,
+    on: values.get(option.id)?.on ?? option.defaultValue,
+    disabled: planFirst && option.disabledWhenPlanFirst === true,
+    onChange: (on: boolean) => choose(option.id, option, on),
+  }))
+  const pluginOptions = () => {
+    if (blocked || !discovery.confirmed()) {
+      if (values.size) throw new Error('Review your task options before starting.')
+      return {}
+    }
+    return Object.fromEntries(rows.filter(row => !row.disabled && (row.on || row.defaultValue)).map(row => [row.id, row.on]))
+  }
+  return { rows, pluginOptions, review: { blocked, changes, choose, failed, retry, planFirst },
+    projectList: projects.data?.projects ?? [], bootProject: projects.data?.bootProject }
 }
 
 /**
@@ -636,7 +665,7 @@ export function useNewTaskSubmit(input: {
   sourcesReady: boolean
   source: TaskSource | null
   runMode: { worktree: boolean; autonomous: boolean }
-  notifyOn: boolean
+  pluginOptions: () => Record<string, boolean>
   uiState: UiStateQuery
   mounted: MountedRef
   clearStarted: (revision: number) => void
@@ -678,7 +707,7 @@ export function useNewTaskSubmit(input: {
       }
       return
     }
-    const created = await createRun(withNotify(
+    const created = await createRun(withPluginOptions(
       buildCreateRunBody({
         task: text,
         source: input.source,
@@ -694,7 +723,7 @@ export function useNewTaskSubmit(input: {
         autonomous: input.runMode.autonomous,
         ...accessOptions,
       }),
-      input.notifyOn,
+      input.pluginOptions(),
     ))
     recordStartedSource(input.source, input.uiState, queryClient)
     started(created, submittedRevision)
@@ -708,7 +737,7 @@ export function useNewTaskSubmit(input: {
     const submittedRevision = draftRevision(draftProjectId)
     setStarting(true)
     try {
-      const created = await createRun(withNotify(
+      const created = await createRun(withPluginOptions(
         buildPlannedRunBody({
           task: plan.task,
           steps: plan.steps,
@@ -722,7 +751,7 @@ export function useNewTaskSubmit(input: {
           images: plan.images,
           ...accessOptions,
         }),
-        input.notifyOn,
+        input.pluginOptions(),
       ))
       setPlan(null)
       started(created, submittedRevision)

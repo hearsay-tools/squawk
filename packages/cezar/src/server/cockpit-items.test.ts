@@ -888,3 +888,29 @@ it('offers only reachable task destinations, but keeps Stop when a destination d
     expect(store.eventLog.readEvents(run.id)).toContainEqual(expect.objectContaining({ type: 'handoff', notify: false }));
   } finally { store.close(); }
 });
+
+it('serves project-specific new-task toggle data without plugin assets', async () => {
+  const { app, store } = await fixture(true, `export default api => api.registerCockpitNewTaskOption({
+    id: 'notes', group: 'access', order: 2,
+    describe: project => ({ kind: 'toggle', label: project.id, defaultValue: true }),
+  })`);
+  try {
+    const response = await apiRequest(app, '/api/v1/p/demo/cockpit/new-task-options');
+    expect(await response.json()).toEqual([{ id: 'notes', group: 'access', order: 2, kind: 'toggle', label: 'demo', defaultValue: true }]);
+  } finally { store.close(); }
+});
+
+it('never publishes a partial run for unauthorized, malformed or asynchronous option writes', async () => {
+  const { store } = await fixture(true, `export default api => {
+    for (const [id, onRunStart] of Object.entries({
+      foreign: () => ({ notify: true }), malformed: () => ({ archived: true }), late: () => Promise.resolve({}),
+    })) api.registerCockpitNewTaskOption({ id, group: 'run', order: 1, describe: () => null, onRunStart });
+  }`);
+  try {
+    for (const id of ['foreign', 'malformed', 'late']) {
+      expect(() => store.createRun({ title: 'test', task: 'test', workflow: 'quick-task', steps: [], pluginOptions: { [id]: true } }))
+        .toThrow(`Invalid task option: ${id}`);
+    }
+    expect(store.queries.listRuns()).toHaveLength(1); // Only the fixture row.
+  } finally { store.close(); }
+});

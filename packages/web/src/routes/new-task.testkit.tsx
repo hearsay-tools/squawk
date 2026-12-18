@@ -208,6 +208,7 @@ export function serve(overrides: {
   agentProfiles?: AgentProfilesResponse | (() => Promise<Response>)
   /** `GET /api/v1/projects`. Omitted answers a 404 — no registry, so no task webhook (#589). */
   projects?: unknown
+  options?: unknown
 } = {}) {
   const data = {
     health: HEALTH,
@@ -238,6 +239,7 @@ export function serve(overrides: {
   // Tried in order. A route without a method answers every method. `projects` and
   // `agentProfiles` answer `undefined` until a test sets them, which falls through to the 404.
   const routes: FetchRoute<Recorded>[] = [
+    { path: /\/cockpit\/new-task-options$/, respond: () => answerFixture(data.options ?? []) },
     { path: '/api/v1/health', respond: () => answerFixture(data.health) },
     { path: RUNNERS_PATH, respond: () => answerFixture(data.runners) },
     { path: '/api/v1/providers/status', respond: () => answerFixture(data.providerStatus, data.providerStatusStatus) },

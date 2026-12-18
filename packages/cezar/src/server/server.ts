@@ -318,7 +318,6 @@ export function createApp(deps: ServerDeps): AppType {
   // store, so the runs it resumed sent no `run` event. Until a cockpit refetches, its cross-project
   // index keeps the cold read's answer: every run the restart interrupted, shown as failed.
   contexts.onContextBuilt((ctx) => workspaceEvents.emit('project-ready', { project: ctx.id }));
-  const projectRegistryEntry = workspaceProjects.registryEntry;
   workspaceProjects.bindContexts(bootContext, contexts);
 
 
@@ -824,7 +823,6 @@ export function createApp(deps: ServerDeps): AppType {
     providerStatus,
     providerActionError,
     resolveWorkspaceProfile,
-    projectRegistryEntry,
     openTerminal,
     openFile,
     openApp,

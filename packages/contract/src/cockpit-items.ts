@@ -321,3 +321,15 @@ export const cockpitComponentSchema = z.strictObject({
 }, 'expected component assets for this id');
 export type CockpitComponent = z.infer<typeof cockpitComponentSchema>;
 export const cockpitComponentsSchema = z.array(cockpitComponentSchema).refine(uniqueIds);
+
+export const MAX_COCKPIT_NEW_TASK_OPTIONS = 8;
+export const cockpitNewTaskOptionSchema = z.strictObject({
+  id: cockpitItemIdSchema, group: z.enum(['run', 'access']), order: z.int(),
+  kind: z.literal('toggle'), label: text(60), defaultValue: z.boolean(),
+  hint: text(160).optional(), title: text(320).optional(), titleOn: text(320).optional(),
+  disabledWhenPlanFirst: z.boolean().optional(),
+  slot: cockpitItemIdSchema.optional(), hintSlot: cockpitItemIdSchema.optional(),
+});
+export type CockpitNewTaskOption = z.infer<typeof cockpitNewTaskOptionSchema>;
+export const cockpitNewTaskOptionsSchema = z.array(cockpitNewTaskOptionSchema).max(MAX_COCKPIT_NEW_TASK_OPTIONS)
+  .refine(items => new Set(items.map(item => item.id)).size === items.length);

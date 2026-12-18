@@ -121,7 +121,6 @@ describe('boot, HTTP, WebSocket, CLI and task execution with bundled reports and
     const { createApp } = await import('../server/server.ts');
     const { createSocketHub, WS_PATH } = await import('../server/ws.ts');
     const { apiRequest } = await import('../server/loopback-request.testkit.ts');
-    const { WEBHOOKS_UNAVAILABLE_ERROR } = await import('../server/start-run-options.ts');
     const { runArtifactCommand } = await import('../task-files/artifact-cli.ts');
 
     const store = RunStore.open(join(repoRoot, '.ai/squawk'));
@@ -227,10 +226,10 @@ describe('boot, HTTP, WebSocket, CLI and task execution with bundled reports and
       const createNotifyRes = await apiRequest(app, '/api/v1/runs', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ workflow: 'quick-task', task: 'notify refused', runner: 'claude', notify: true }),
+        body: JSON.stringify({ workflow: 'quick-task', task: 'notify refused', runner: 'claude', pluginOptions: { notify: true } }),
       });
       expect(createNotifyRes.status).toBe(400);
-      expect(await createNotifyRes.json()).toEqual({ error: WEBHOOKS_UNAVAILABLE_ERROR });
+      expect(await createNotifyRes.json()).toEqual({ error: 'Unknown task option: notify' });
 
       const existing = store.createRun({
         title: 'already subscribed',

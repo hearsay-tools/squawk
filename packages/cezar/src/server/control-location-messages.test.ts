@@ -2,7 +2,6 @@ import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { describe, expect, it } from 'vitest';
 import { taskHelp } from '../task-cli/cli.ts';
 import { unavailableProviderMessage } from './provider-action-gate.ts';
-import { NO_WEBHOOK_ERROR } from './start-run-options.ts';
 import { registerBundledRunners } from '../core/bundled-runners.testkit.ts';
 
 await registerBundledRunners();
@@ -10,8 +9,7 @@ sealTestRunners();
 
 // Full literals from 8dfacd3d0: changing the source of a location must not change messages.
 describe('control direction message bytes', () => {
-  it('preserves the webhook refusal and CLI help line', () => {
-    expect(NO_WEBHOOK_ERROR).toBe('this project has no task webhook — add a webhook with Task notifications on in Settings → General → Webhooks, or start without notify');
+  it('preserves the CLI help line', () => {
     expect(taskHelp().split('\n')).toContain('notify: start notifies the task webhook set in Settings → General only with --notify;');
   });
 

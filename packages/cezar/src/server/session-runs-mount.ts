@@ -52,7 +52,6 @@ export function createSessionRunsRouter(deps: SessionRunsMountDeps): TaskActorRo
       providerStatus: deps.providerStatus,
       providerActionError: async () => null,
       resolveWorkspaceProfile: async () => ({ error: 'unavailable' }),
-      projectRegistryEntry: async () => undefined,
       openTerminal: UNREACHABLE_SESSION_DEP,
       openFile: UNREACHABLE_SESSION_DEP,
       openApp: UNREACHABLE_SESSION_DEP,

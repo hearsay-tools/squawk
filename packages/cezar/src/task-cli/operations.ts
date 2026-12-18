@@ -265,7 +265,7 @@ function buildStartRunBody(input: StartTaskInput, requestId: string): Record<str
     ...(input.allowMessaging !== undefined ? { allowMessaging: input.allowMessaging } : {}),
     ...(input.archiveWhenDone !== undefined ? { archiveWhenDone: input.archiveWhenDone } : {}),
     ...(input.autoMergePr !== undefined ? { autoMergePr: input.autoMergePr } : {}),
-    ...(input.notify !== undefined ? { notify: input.notify } : {}),
+    ...(input.notify ? { pluginOptions: { notify: true } } : {}),
     clientRequestId: requestId,
   };
 }

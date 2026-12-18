@@ -7,3 +7,12 @@ if (!capabilitiesSealed()) {
   registerCapability(webhooksCapability);
   sealCapabilities();
 }
+
+import { prepareNewTaskOptions } from '../../core/cockpit-new-task-options.ts';
+import { cockpitItemsSealed, sealCockpitItems } from '../../core/cockpit-items.ts';
+import { notifyOption } from './new-task-option.ts';
+
+if (!cockpitItemsSealed()) {
+  prepareNewTaskOptions([notifyOption], 'webhooks')();
+  sealCockpitItems();
+}

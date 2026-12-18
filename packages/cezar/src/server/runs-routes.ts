@@ -133,7 +133,6 @@ import {
   withLiveUsageList,
   withUsage,
 } from './runs-routes-helpers.ts';
-import type { WorkspaceProjects } from './workspace-projects.ts';
 
 export { withLiveUsage, withLiveUsageList } from './runs-routes-helpers.ts';
 
@@ -150,7 +149,6 @@ export interface RunsRouteDeps {
   providerStatus: ProviderStatusBundle['providerStatus'];
   providerActionError: ProviderStatusBundle['providerActionError'];
   resolveWorkspaceProfile: ResolveWorkspaceProfileFn;
-  projectRegistryEntry: WorkspaceProjects['registryEntry'];
   openTerminal: ResolvedServerDeps['openTerminal'];
   openFile: ResolvedServerDeps['openFile'];
   openApp: ResolvedServerDeps['openApp'];
@@ -165,7 +163,6 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
     providerStatus,
     providerActionError,
     resolveWorkspaceProfile,
-    projectRegistryEntry,
     openTerminal,
     openFile,
     openApp,
@@ -292,6 +289,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const project = c.get('project');
       const parsedBody = c.req.valid('json');
       if (isTaskActor(c.get('actor'))) {
+        if (parsedBody.pluginOptions !== undefined) return c.json({ error: 'Task actors cannot set plugin options' }, 400);
         try {
           const started = await startSupervisedTask(project, c.get('caller')!, parsedBody, { models: modelCatalog, providers: providerStatus }, await c.req.text());
           return started.status === 200 ? c.json(started.run, 200) : c.json(started.run, 201);
@@ -302,8 +300,6 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
         defaultRunner: async (repoRoot, h) => (await loadConfig(repoRoot, h)).defaultRunner,
         providerActionError,
         resolveWorkspaceProfile,
-        projectRegistryEntry,
-        capabilities,
       });
       if ('error' in started) return c.json({ error: started.error }, started.status);
       return c.json(started.run, started.status);

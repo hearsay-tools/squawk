@@ -308,11 +308,9 @@ export function taskOptionFields(options: {
   }
 }
 
-/** Add the task-webhook opt-in (#589) to a start body. Kept out of `buildCreateRunBody` on
- *  purpose: an automation's task is built from that too, and has no `notify`. Sent only when on —
- *  the server's rule is "absent = off". */
-export function withNotify(body: CreateRunInput, notify: boolean): CreateRunInput {
-  return notify ? { ...body, notify: true } : body
+/** Add choices only to manual starts, never the shared automation task definition. */
+export function withPluginOptions(body: CreateRunInput, pluginOptions: Record<string, boolean>): CreateRunInput {
+  return Object.keys(pluginOptions).length ? { ...body, pluginOptions } : body
 }
 
 /** Open the newly created task. */
