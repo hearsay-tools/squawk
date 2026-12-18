@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Squawk cockpit concept: four stations (fable) · vocabulary and first slice</title>
+<link rel="stylesheet" href="concept.css">
+</head>
+<body class="desk alert" data-page="reference">
+<!-- The bar, the edge cues, the Concept control and the icons come from concept.js, so every page shares one copy. -->
+<div id="desk">
+<header class="bar"></header>
+<div class="stage">
+  <!-- ============ VOCABULARY ============ -->
+  <section class="over" id="v-vocab" aria-label="Vocabulary">
+    <div class="voc">
+      <div>
+        <header class="zh"><h1>Words in use now</h1><p>Each word names one product concept. The plain word stays in tooltips, docs and the command palette.</p></header>
+        <div class="vr a h"><span>Word</span><span>Plain meaning</span><span>Product concept</span></div>
+        <div id="voc-a"></div>
+      </div>
+      <div>
+        <header class="zh"><h1>Candidates for later</h1><p>For growth toward a software factory or plugins. A word that names nothing real is "do not use".</p></header>
+        <div class="vr b h"><span>Word</span><span>Would name</span><span>Verdict</span><span>Reason</span></div>
+        <div id="voc-b"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ SLICE 1 ============ -->
+  <section class="over" id="v-slice" aria-label="First build slice">
+    <div class="sl">
+      <div class="sl-page">
+        <div class="row"><span class="oldtag">CURRENT PAGE, UNCHANGED · /needs-you · max-w-5xl</span><span class="grow"></span><span class="seg"><span class="on">Needs you</span><a data-go="slice-1-thread" href="#slice-1-thread"><span>Thread</span></a></span></div>
+        <div class="old">
+          <div class="row"><h1>Needs you</h1><span class="grow"></span><span class="dim" style="font-size:12px">3 decisions in 3 tasks</span></div>
+          <div class="row"><span class="chip on">All 3</span><span class="chip">Questions 1</span><span class="chip">Reviews 1</span><span class="chip">Permissions 1</span></div>
+          <div class="ogrp">
+            <div class="ogh"><i class="g need"></i><span class="mono t-amber">@7616</span>Migrate label printing to the queue worker<span class="sp"></span><span class="dim" style="font-weight:400;font-size:12px">14m ago</span><span class="btn sm ghost">Open task ↗</span></div>
+            <div class="orow"><span class="kind">Question</span><span class="grow">The queue worker has two retry policies in use. Which one should label printing follow?</span></div>
+            <div class="orow" style="padding-top:0"><span class="kind"></span><span class="opt" style="flex:1"><b>Exponential backoff, 5 tries (Recommended)</b></span><span class="opt" style="flex:1">Fixed 30 s, 3 tries</span></div>
+          </div>
+          <div class="ogrp">
+            <div class="ogh"><i class="g need"></i><span class="mono t-amber">@7622</span>Add a carrier rate cache<span class="sp"></span><span class="dim" style="font-weight:400;font-size:12px">6m ago</span><span class="btn sm ghost">Open task ↗</span></div>
+            <div class="orow"><span class="kind">Ready for review</span><span class="grow">Review the changes before anything lands. 7 files changed.</span><span class="btn sm">Review changes</span><span class="btn sm ghost">Send back</span></div>
+          </div>
+          <div class="ogrp">
+            <div class="ogh"><i class="g need"></i><span class="mono t-amber">@7609</span>Fix the flaky address validator test<span class="sp"></span><span class="dim" style="font-weight:400;font-size:12px">2m ago</span><span class="btn sm ghost">Open task ↗</span></div>
+            <div class="orow"><span class="kind">Permission</span><span class="grow mono">pnpm db:reset --env test</span><span class="btn sm">Allow once</span><span class="btn sm ghost">Deny</span></div>
+          </div>
+          <p class="dim" style="font-size:12px">The page keeps its own layout and code. Only the shell around it changes: no rail, no sidebar, no breadcrumb header, and 324 px more width for pages that use it.</p>
+        </div>
+      </div>
+      <aside class="sl-notes">
+        <h2>Slice 1: the bar, the edge cue, the project switch</h2>
+        <div class="cap t-green">Ships</div>
+        <ul>
+          <li><b>The bar.</b> The four stations link to the existing routes: <span class="mono">/needs-you</span>, <span class="mono">/working</span>, <span class="mono">/finished</span>, <span class="mono">/github</span>. Counts come from <span class="mono">ProjectSignal</span>, as the nav badges do today.</li>
+          <li><b>Ground.</b> One menu built from <span class="mono">visibleNavItems</span> and <span class="mono">workspaceNavItems</span>, so plugin items come along.</li>
+          <li><b>Project switch.</b> The rail's projects, hosts and count pills in one panel (screen 7). The pills of the other projects sit beside it.</li>
+          <li><b>Edge cue.</b> Amber left edge from <span class="mono">needsYou</span>, red edge toward Finished from <span class="mono">failedUnread</span>.</li>
+        </ul>
+        <div class="cap t-violet">Waits for a later slice</div>
+        <ul>
+          <li>Scope, lock, the Tower layout, Apron and Intake boards, thread instruments. Pages stay as they are.</li>
+        </ul>
+        <div class="cap t-amber">Gives up, on purpose</div>
+        <ul>
+          <li>The sidebar task list. Tasks are reached from the station pages and <kbd>⌘K</kbd>. This is the risk to measure first.</li>
+        </ul>
+        <p class="dim" style="font-size:12px">The toggle above the page shows the second view: the current thread under the same bar, at full size.</p>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============ SLICE 1, second view: the current thread ============ -->
+  <section class="over" id="v-slicethread" aria-label="First build slice, thread">
+    <div class="sl">
+      <div class="sl-page" style="padding-left:56px">
+        <div class="row"><span class="oldtag">CURRENT PAGE, UNCHANGED · /tasks/:id · 820 px column</span><span class="grow"></span><span class="seg"><a data-go="slice-1" href="#slice-1"><span>Needs you</span></a><span class="on">Thread</span></span></div>
+        <div class="old" style="max-width:none;margin-top:18px;gap:0">
+          <div class="row" style="align-items:flex-start;padding-bottom:12px"><h1 class="grow" style="font-size:24px">Rate shopping: add zone tables</h1><span class="pill run" style="margin-top:6px"><i class="g run"></i>Running</span><span class="iconbtn"><svg class="i"><use href="#i-more"/></svg></span></div>
+          <nav class="tabs" style="height:38px;margin:0;border-bottom:1px solid var(--border)"><a class="on">Session</a><a>Changes</a><a>Commits</a><a>Files</a></nav>
+          <div class="col" style="max-width:820px;padding-top:18px">
+            <div class="msg"><div class="who">AGENT RESPONSE<time>10:03</time></div>Plan: a <code>zone_tables</code> loader, a lookup in <code>src/rates/quote.ts</code>, and fixtures for zones 1–8.</div>
+            <div class="tool"><svg class="i"><use href="#i-search"/></svg>Explored 6 files · 2 searches</div>
+            <div class="tool"><svg class="i"><use href="#i-edit"/></svg><b>Edit</b><code>src/rates/zones.ts</code></div>
+            <div class="tool"><svg class="i"><use href="#i-term"/></svg><b>Ran</b><code>pnpm test rates/zones</code></div>
+            <div class="msg"><div class="who">AGENT RESPONSE<time>10:26</time></div>The zone 8 surcharge has two sources that disagree by 0.40. I asked worker <code>@7640.2</code> to check the math before I pick one.</div>
+            <div class="working"><i class="spin"></i>Working…</div>
+            <div class="cbox" style="max-width:none;width:100%;align-self:stretch;margin-top:10px"><div class="ph">Send a follow-up…</div><div class="row"><span class="grow"></span><button class="btn sm"><svg class="i"><use href="#i-send"/></svg>Send</button></div></div>
+          </div>
+        </div>
+        <a class="cue l amber" style="display:flex;top:0" data-go="slice-1" href="#slice-1"><span class="tab">‹‹ <i class="g need"></i> 3 NEED YOU <small>oldest 14m</small></span></a>
+      </div>
+      <aside class="sl-notes">
+        <h2>Slice 1: the current thread under the new bar</h2>
+        <div class="cap t-green">Same as today</div>
+        <ul>
+          <li>The title, state pill, <b>⋯</b> menu and the tabs Session, Changes, Commits, Files.</li>
+          <li>The 820 px reading column (or 1180 px with Reading width: wide), the cards and the composer.</li>
+        </ul>
+        <div class="cap t-violet">New around it</div>
+        <ul>
+          <li><b>The bar</b> instead of rail, sidebar and breadcrumb. The station the task belongs to is marked.</li>
+          <li><b>The edge cue.</b> 3 tasks need you while you read this thread. A click goes to Tower (the current Needs you page).</li>
+          <li><b>The lock chip</b> shows this task; it stays when you leave.</li>
+        </ul>
+        <div class="cap t-amber">Missing until a later slice</div>
+        <ul>
+          <li>The sidebar task list. In slice 1 the way to another task is a station page or <kbd>⌘K</kbd>. The 56 px strip rack and the instrument panel come later.</li>
+        </ul>
+        <p class="dim" style="font-size:12px">Main width in this view: 1440 px minus these notes. In the product the thread page gets the full 1440 px, against 1116 px today.</p>
+      </aside>
+    </div>
+  </section>
+</div>
+</div>
+<script src="concept.js"></script>
+</body>
+</html>

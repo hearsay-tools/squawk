@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Squawk cockpit concept: four stations (fable) · thread and cards</title>
+<link rel="stylesheet" href="concept.css">
+</head>
+<body class="desk alert" data-page="thread">
+<!-- The bar, the edge cues, the Concept control and the icons come from concept.js, so every page shares one copy. -->
+<div id="desk">
+<header class="bar"></header>
+<div class="stage">
+  <!-- ============ THREAD ============ -->
+  <section class="over" id="v-thread" aria-label="Task thread">
+    <div class="thread">
+      <div class="thd">
+        <a class="btn sm ghost" data-go="flight" href="#flight">‹ In flight</a>
+        <span class="mono" style="font-weight:700">@7640</span>
+        <h1 class="trunc">Rate shopping: add zone tables</h1>
+        <span class="pill run"><i class="g run"></i>running</span>
+        <nav class="tabs"><a class="on">Thread</a><a>Changes <span class="mono dim">14</span></a><a>Commits <span class="mono dim">3</span></a><a>Files</a><a>Activity</a></nav>
+        <span class="grow"></span>
+        <span class="mono dim">claude · opus</span>
+        <button class="iconbtn" title="Hide instruments (])"><svg class="i"><use href="#i-panel"/></svg></button>
+        <button class="iconbtn" title="Task actions"><svg class="i"><use href="#i-more"/></svg></button>
+      </div>
+      <div class="tbody">
+        <nav class="minirack" aria-label="Tasks in this project" id="minirack"></nav>
+        <div class="tmain">
+          <div class="tscroll"><div class="col">
+            <div class="tool"><svg class="i"><use href="#i-search"/></svg><b>Explored</b><code>6 files · 2 searches</code><span class="r">10:02</span></div>
+            <div class="msg user"><div class="who">YOU<time>10:02</time></div>Add zone tables to rate shopping. Zones 1–8 per carrier, loaded from the CSVs in <code>data/zones/</code>. Keep the current flat rates as the fallback.</div>
+            <div class="msg"><div class="who">AGENT<time>10:03</time></div>Plan: a <code>zone_tables</code> loader, a lookup in <code>src/rates/quote.ts</code>, and fixtures for zones 1–8. I will split the CSV import and the fixtures to two workers and keep the lookup here.</div>
+            <div class="tool"><svg class="i"><use href="#i-send"/></svg><b>Started 3 workers</b><code>@7640.1 import · @7640.2 review · @7640.3 fixtures</code><span class="r">10:05</span></div>
+            <div class="tool"><svg class="i"><use href="#i-edit"/></svg><b>Edit</b><code>src/rates/zones.ts</code><span class="r"><span class="t-green">+42</span> <span class="t-red">−6</span></span></div>
+            <div class="tool"><svg class="i"><use href="#i-term"/></svg><b>Ran</b><code>pnpm test rates/zones</code><span class="r t-green">18 passed · 4.1s</span></div>
+            <div class="msg inb"><div class="who">WORKER @7640.3 · FIXTURES<time>10:24</time></div>Fixtures for zones 1–8 are committed (<code>a41c9e2</code>). Two carriers have no zone 8. I left those cells empty and the loader test covers it.</div>
+            <div class="msg"><div class="who">AGENT<time>10:26</time></div>The zone 8 surcharge has two sources that disagree by 0.40. I asked worker <code>@7640.2</code> to check the math before I pick one. The lookup and the fallback are done.</div>
+            <div class="tool"><svg class="i"><use href="#i-send"/></svg><b>Sent</b><code>@7640.2 review the surcharge math</code><span class="r">waiting 3m</span></div>
+            <div class="working"><i class="spin"></i>Waiting on worker @7640.2…</div>
+          </div></div>
+          <div class="composer"><div class="cbox">
+            <div class="ph">Message @7640. It reads this at its next step…</div>
+            <div class="row"><span class="chip">claude · opus</span><span class="chip">effort high</span><span class="grow"></span><span class="mono dim" style="font-size:11px">↵ send · ⇧↵ new line</span><button class="btn sm pri"><svg class="i"><use href="#i-send"/></svg>Send</button></div>
+          </div></div>
+        </div>
+        <aside class="inst" aria-label="Instruments">
+          <div class="row"><span class="cap">Build · step 3 of 5</span><span class="grow"></span><span class="mono dim" style="font-size:11px">27m</span></div>
+          <div class="ladder"><div class="done"><b>Plan ✓</b>6m</div><div class="now"><b>Build ●</b>21m</div><div><b>Verify</b>–</div><div><b>Deliver</b>–</div></div>
+          <div class="disc"><span class="k">Workers</span><span>3: 1 running, 1 in review, 1 done</span><span class="c">›</span></div>
+          <div class="disc"><span class="k">Waits</span><span>reply from <span class="mono">@7640.2</span>, 3m of 10m</span><span class="c">›</span></div>
+          <div class="disc"><span class="k">Route</span><span><span class="t-info mono">PR #414 draft</span> · 14 files</span><span class="c">›</span></div>
+          <div class="disc"><span class="k">Context</span><span><span class="row"><span class="gauge grow"><i style="width:62%"></i></span><span class="mono">62%</span></span></span><span class="c">›</span></div>
+          <div class="disc"><span class="k">Host</span><span class="mono">harbor-01 · $2.14</span><span class="c">›</span></div>
+          <span class="grow" style="flex:1"></span>
+          <p class="dim" style="font-size:12px">Each line opens in place. <kbd>]</kbd> hides the panel; Hold and Stop are under <b>⋯</b>.</p>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ THREAD, NEEDS-YOU STATE ============ -->
+  <section class="over" id="v-call" aria-label="Task thread, needs you">
+    <div class="thread">
+      <div class="thd">
+        <a class="btn sm ghost" data-go="tower" href="#tower-alert">‹ Tower</a>
+        <span class="mono t-amber" style="font-weight:700">@7616</span>
+        <h1 class="trunc">Migrate label printing to the queue worker</h1>
+        <span class="pill need"><i class="g need"></i>needs you · 14m</span>
+        <nav class="tabs"><a class="on">Thread</a><a>Changes <span class="mono dim">9</span></a><a>Commits <span class="mono dim">2</span></a><a>Files</a><a>Activity</a></nav>
+        <span class="grow"></span>
+        <span class="mono dim">call 1 of 3</span>
+        <button class="btn sm ghost">Next call <kbd>K</kbd></button>
+        <button class="iconbtn" title="Task actions"><svg class="i"><use href="#i-more"/></svg></button>
+      </div>
+      <div class="tbody call">
+        <nav class="minirack" aria-label="Tasks in this project" id="minirack2"></nav>
+        <div class="tmain">
+          <div class="tscroll"><div class="col">
+            <div class="msg user"><div class="who">YOU<time>09:41</time></div>Move label printing off the request path and onto the queue worker. Keep reprints idempotent.</div>
+            <div class="tool"><svg class="i"><use href="#i-edit"/></svg><b>Edit</b><code>src/labels/print.ts · src/queue/jobs/print-label.ts</code><span class="r"><span class="t-green">+131</span> <span class="t-red">−58</span></span></div>
+            <div class="msg"><div class="who">AGENT<time>09:52</time></div>Label printing now enqueues a <code>print_label</code> job, and a reprint reuses the job key. One thing is open: the worker has two retry policies, and they behave differently when a carrier times out.</div>
+            <div class="ev">
+              <div class="eh"><span class="mk">1</span><b>src/queue/policies.ts</b><span class="mono dim">lines 4–5</span><span class="grow"></span><span class="mono dim">the two policies in use</span></div>
+<pre><span class="dim">4</span>  export const <b>exponential</b> = { tries: 5, base: 2_000, factor: 2 }   <span class="dim">// rate sync, webhooks</span>
+<span class="dim">5</span>  export const <b>fixed</b>       = { tries: 3, delay: 30_000 }            <span class="dim">// pickup jobs</span></pre>
+            </div>
+            <div class="ev">
+              <div class="eh"><span class="mk">2</span><b>Ran</b><span class="mono sec">pnpm test queue/print-label</span><span class="grow"></span><span class="mono t-green">14 passed · 6.3s</span></div>
+<pre>carrier timeout, exponential   <b>5 calls in 62 s</b>, label printed on try 4
+carrier timeout, fixed         <b>3 calls in 90 s</b>, label printed on try 3</pre>
+            </div>
+            <div class="msg"><div class="who">AGENT<time>09:58</time></div>Both pass. Exponential prints sooner and calls the carrier API more often. Fixed is slower and is what the pickup jobs use. I need your choice before I wire the job.</div>
+            <div class="working"><i class="g need"></i><span class="t-amber" style="font-weight:600">Waiting for your answer, 14m.</span> The question is on the right, beside the two blocks it refers to.</div>
+          </div></div>
+          <div class="composer"><div class="cbox">
+            <div class="ph">Or write a different answer, or ask the agent for more evidence…</div>
+            <div class="row"><span class="chip">claude · sonnet</span><span class="grow"></span><span class="mono dim" style="font-size:11px">↵ send</span><button class="btn sm"><svg class="i"><use href="#i-send"/></svg>Send</button></div>
+          </div></div>
+        </div>
+        <aside class="qside" aria-label="Question">
+          <article class="qcard">
+            <div class="row"><i class="g need"></i><span class="status t-amber">QUESTION</span><span class="grow"></span><span class="mono dim">asked 09:58 · waiting 14m</span></div>
+            <h2>Which retry policy should label printing follow?</h2>
+            <p>Exponential prints sooner but calls the carrier up to 5 times in a minute. Fixed matches the pickup jobs and is slower.</p>
+            <div class="refs">
+              <div><span class="mk">1</span><span>the two policies, <span class="mono">policies.ts</span> lines 4–5</span></div>
+              <div><span class="mk">2</span><span>the timeout test: 5 calls in 62 s against 3 calls in 90 s</span></div>
+            </div>
+            <button class="opt"><b>Exponential backoff, 5 tries (Recommended)</b><kbd>1</kbd></button>
+            <button class="opt">Fixed 30 s, 3 tries (as the pickup jobs)<kbd>2</kbd></button>
+            <p class="dim" style="font-size:12px">The card stays beside the thread while you scroll. A click on <span class="mk" style="width:15px;height:15px;font-size:9.5px">1</span> scrolls the thread to that block.</p>
+          </article>
+          <div>
+            <div class="disc" style="border-top:0"><span class="k">After this</span><span>2 more calls: <span class="mono">@7622</span> ready for review, <span class="mono">@7609</span> permission</span><span class="c">›</span></div>
+            <div class="disc"><span class="k">Task</span><span>Build, step 2 of 4 · 0 workers · context 38%</span><span class="c">›</span></div>
+            <div class="disc"><span class="k">Route</span><span class="mono">sq/7616-print-queue · no PR yet</span><span class="c">›</span></div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ CARDS: the family on one sheet ============ -->
+  <section class="over" id="v-cards" aria-label="Cards">
+    <div class="cards">
+      <header class="zh"><h1>Cards</h1><p>Every kind that exists today: one collapsed row on Tower (left) and the open card (right). <span class="req">REQUIRED</span> = blocking: the task waits and the card cannot be dismissed. <span class="optl">OPTIONAL</span> = the task goes on; Dismiss shows. Permission, Ready for review, Task failed and Waiting for your reply are task states, not cards; they use the same row.</p></header>
+      <div class="ccol" id="card-rows"></div>
+      <div class="ccol">
+        <article class="cd blk"><div class="ch"><i class="g need"></i><b class="mono t-amber">@7616</b>Question<span class="grow"></span><span class="req">REQUIRED</span></div>
+          <h4>Which retry policy should label printing follow?</h4>
+          <button class="opt"><b>Exponential backoff, 5 tries (Recommended)</b><kbd>1</kbd><small>5 calls in 62 s</small></button>
+          <button class="opt"><b>Fixed 30 s, 3 tries</b><kbd>2</kbd><small>as the pickup jobs</small></button>
+          <button class="opt">Other…</button>
+          <div class="ft2"><span class="hint grow">Choose an option to send.</span><span class="more">+ Add comment</span></div></article>
+        <article class="cd blk"><div class="ch"><i class="g need"></i><b class="mono t-amber">@7644</b>Question<span class="grow"></span><span class="steps"><i class="ok">✓</i><i class="on">2</i><i>3</i></span><span class="dim">2 of 3</span><span class="req">REQUIRED</span></div>
+          <span class="chip" style="align-self:flex-start">Customs data</span>
+          <h4>Which customs fields must a reprint keep?</h4>
+          <button class="opt"><i class="cb on"></i>HS code</button>
+          <button class="opt"><i class="cb on"></i>Declared value</button>
+          <button class="opt"><i class="cb"></i>Contents text</button>
+          <div class="ft2"><span class="hint grow">select all that apply</span><button class="btn sm ghost">Back</button><button class="btn sm amber">Next</button></div></article>
+        <article class="cd"><div class="ch"><i class="g idle"></i><b class="mono sec">@7611</b>Manual<span class="grow"></span><span class="optl">OPTIONAL</span></div>
+          <h4>Rotate the staging carrier key</h4>
+          <p>The sprite upload used the old key once. <span class="t-teal">Open the key page ↗</span></p>
+          <div class="inp ph">Optional note…</div>
+          <div class="ft2"><span class="grow"></span><button class="btn sm ghost">Dismiss</button><button class="btn sm pri">Done</button></div></article>
+      </div>
+      <div class="ccol">
+        <article class="cd blk"><div class="ch"><i class="g need"></i><b class="mono t-amber">@7651</b>Question<span class="grow"></span><span class="req">REQUIRED</span></div>
+          <h4>What should the outage banner say?</h4>
+          <div class="inp ph">Type your answer…</div>
+          <div class="ft2"><span class="grow"></span><button class="btn sm amber">Send answer</button></div></article>
+        <article class="cd blk"><div class="ch"><i class="g need"></i><b class="mono t-amber">@7609</b>Permission request<span class="grow"></span><span class="req">REQUIRED</span></div>
+          <h4>Run a shell command</h4>
+          <div class="inp mono">pnpm db:reset --env test</div>
+          <div class="ft2"><button class="btn sm amber">Allow once</button><button class="btn sm">Always allow</button><button class="btn sm ghost">Deny</button></div></article>
+        <article class="cd blk"><div class="ch"><i class="g need"></i><b class="mono t-amber">@7622</b>Ready for review<span class="grow"></span><span class="req">REQUIRED</span></div>
+          <h4>Add a carrier rate cache</h4>
+          <p>Review the changes before anything lands.</p>
+          <div class="ft2"><button class="btn sm amber">Review changes</button><button class="btn sm">Send back</button><button class="btn sm ghost">PR #413 ↗</button></div></article>
+        <article class="cd"><div class="ch"><i class="g ok"></i><b class="mono sec">@7603</b>Merge PR<span class="grow"></span><span class="optl">OPTIONAL</span></div>
+          <h4>Merge PR #410: Bulk void labels endpoint</h4>
+          <div class="tog"><span>Merge method</span><span class="selx" style="height:28px">Squash</span></div>
+          <div class="tog"><span>Require passing checks<small>Merge only when CI checks are present and pass</small></span><i class="sw on"></i></div>
+          <div class="tog"><span>Mark draft ready</span><i class="sw"></i></div>
+          <div class="disc" style="padding:6px 0 0"><span class="k">Target</span><span class="mono trunc">#410 · sq/7603-bulk-void · a41c9e2</span><span class="c">›</span></div>
+          <div class="ft2"><span class="grow"></span><button class="btn sm ghost">Dismiss</button><button class="btn sm pri">Merge</button></div></article>
+      </div>
+      <div class="ccol">
+        <article class="cd blk"><div class="ch"><i class="g need"></i><b class="mono t-amber">@7598</b>Manual · To do<span class="grow"></span><span class="req">REQUIRED</span></div>
+          <h4>Before the retry: check the baselines</h4>
+          <div class="tog"><span>label-4x6 baseline accepted</span><i class="sw on"></i></div>
+          <div class="tog"><span>customs-cn22 baseline accepted</span><i class="sw"></i></div>
+          <div class="tog"><span>manifest baseline accepted</span><i class="sw"></i></div>
+          <div class="ft2"><span class="grow"></span><button class="btn sm amber">Done &amp; continue</button></div></article>
+        <article class="cd blk"><div class="ch"><i class="g need"></i><b class="mono t-amber">@7590</b>Deploy window<span class="dim">plugin kind</span><span class="grow"></span><span class="req">REQUIRED</span></div>
+          <h4>Pick the release window</h4>
+          <div class="tog"><span>Release note <b class="t-amber">*</b></span></div><div class="inp ph">Empty</div>
+          <div class="tog"><span>Environment</span><span class="selx" style="height:28px">staging</span></div>
+          <div class="tog"><span>Notify the channel</span><i class="sw on"></i></div>
+          <div class="disc" style="padding:6px 0 0"><span class="k">More</span><span>timeout 15m · region eu</span><span class="c">›</span></div>
+          <div class="ft2"><span class="hint grow">Release note is required.</span><button class="btn sm" style="opacity:.5">Submit</button></div></article>
+        <article class="cd"><div class="ch"><i class="g run"></i><b class="mono sec">@7640</b>Start task<span class="grow"></span><span class="optl">OPTIONAL</span></div>
+          <h4>Launch a follow-up task</h4>
+          <div class="inp">Add zone 8 fixtures for the two carriers that have none.</div>
+          <div class="row" style="flex-wrap:wrap;gap:5px"><span class="pillb">Template</span><span class="pillb"><b>Claude</b></span><span class="pillb">Runner default</span></div>
+          <div class="disc" style="padding:6px 0 0"><span class="k">Settings</span><span>quick-task · worktree · not autonomous</span><span class="c">›</span></div>
+          <div class="ft2"><span class="grow"></span><button class="btn sm ghost">Dismiss</button><button class="btn sm pri">Start task</button></div></article>
+      </div>
+    </div>
+  </section>
+
+  <section class="over" id="v-cardsthread" aria-label="Cards beside the thread">
+    <div class="thread">
+      <div class="thd">
+        <a class="btn sm ghost" data-go="tower" href="#tower-alert">‹ Tower</a>
+        <span class="mono t-amber" style="font-weight:700">@7644</span>
+        <h1 class="trunc">Label reprint keeps customs data</h1>
+        <span class="pill need"><i class="g need"></i>needs you · 3 actions</span>
+        <nav class="tabs"><a class="on">Thread</a><a>Changes <span class="mono dim">6</span></a><a>Commits <span class="mono dim">2</span></a><a>Files</a><a>Activity</a></nav>
+        <span class="grow"></span>
+        <button class="iconbtn" title="Task actions"><svg class="i"><use href="#i-more"/></svg></button>
+      </div>
+      <div class="tbody call">
+        <nav class="minirack" aria-label="Tasks in this project" id="minirack3"></nav>
+        <div class="tmain">
+          <div class="tscroll"><div class="col">
+            <div class="msg user"><div class="who">YOU<time>11:02</time></div>A reprinted label loses its customs data. Fix it, and keep the fix behind the existing reprint endpoint.</div>
+            <div class="msg"><div class="who">AGENT<time>11:09</time></div>The reprint path rebuilds the label from the shipment and skips the customs block. I can copy the block from the first print, but the three customs fields have different owners.</div>
+            <div class="ev">
+              <div class="eh"><span class="mk">1</span><b>src/labels/reprint.ts</b><span class="mono dim">lines 22–27</span><span class="grow"></span><span class="mono dim">where the block is dropped</span></div>
+<pre><span class="dim">22</span>  const label = buildLabel(shipment)        <span class="dim">// no customs argument</span>
+<span class="dim">23</span>  <b>// first print: buildLabel(shipment, customs)</b></pre>
+            </div>
+            <div class="tool"><svg class="i"><use href="#i-term"/></svg><b>Ran</b><code>pnpm test labels/reprint</code><span class="r t-red">1 failed · customs block missing</span></div>
+            <div class="msg"><div class="who">AGENT<time>11:14</time></div>The fix is ready on the branch and the draft PR is green. I need three answers, and one manual check, before I mark the PR ready.</div>
+            <div class="working"><i class="g need"></i><span class="t-amber" style="font-weight:600">2 required before the task resumes.</span> The cards are on the right.</div>
+          </div></div>
+          <div class="composer"><div class="cbox">
+            <div class="ph">Write a reply instead of the options…</div>
+            <div class="row"><span class="chip">claude · sonnet</span><span class="grow"></span><button class="btn sm"><svg class="i"><use href="#i-send"/></svg>Send</button></div>
+          </div></div>
+        </div>
+        <aside class="dock" aria-label="Needs you">
+          <div class="row"><i class="g need"></i><b>Needs you · 3</b><span class="grow"></span><span class="dim" style="font-size:12px">2 required before the task resumes</span></div>
+          <div class="ptabs3"><span class="on">Question <span class="req">REQUIRED</span></span><span>To do <span class="req">REQUIRED</span></span><span>Merge PR</span></div>
+          <article class="cd blk" style="padding:16px 18px;gap:10px"><div class="ch"><b style="color:var(--text)">Question</b><span class="grow"></span><span class="steps"><i class="ok">✓</i><i class="on">2</i><i>3</i></span><span class="dim">2 of 3</span></div>
+            <span class="chip" style="align-self:flex-start">Customs data</span>
+            <h4 style="font-size:16px">Which customs fields must a reprint keep?</h4>
+            <div class="refs"><div><span class="mk">1</span><span>refers to <span class="mono">reprint.ts</span> lines 22–27</span></div></div>
+            <button class="opt"><i class="cb on"></i>HS code</button>
+            <button class="opt"><i class="cb on"></i>Declared value</button>
+            <button class="opt"><i class="cb"></i>Contents text</button>
+            <div class="ft2"><span class="hint grow">select all that apply</span><button class="btn sm ghost">Back</button><button class="btn sm amber">Next</button></div></article>
+          <a class="crow"><span><b>Before marking ready: test a reprint on staging</b><span class="sub">Manual · To do <span class="req">REQUIRED</span></span></span><span class="btn sm">Done</span></a>
+          <a class="crow"><span><b>Merge PR #415</b><span class="sub">Merge PR <span class="optl">OPTIONAL</span> · squash · checks required</span></span><span class="btn sm">Merge</span></a>
+          <p class="dim" style="font-size:12px">The open card is the first required one. The others stay one row with their one-click action, as on Tower.</p>
+        </aside>
+      </div>
+    </div>
+  </section>
+</div>
+</div>
+<script src="concept.js"></script>
+</body>
+</html>
