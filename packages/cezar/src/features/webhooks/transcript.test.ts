@@ -1,6 +1,10 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { RunStore } from '../../runs/store.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { expect, it } from 'vitest';
-import { webhookTranscript } from './transcript.ts';
+import { expect, it, vi } from 'vitest';
+import { appendHandoff, webhookTranscript } from './transcript.ts';
 
 it('translates historical handoffs, failures, dry runs and reports without private metadata', () => {
   const translate = webhookTranscript.createTranslator();
@@ -19,14 +23,9 @@ it('translates historical handoffs, failures, dry runs and reports without priva
 });
 
 it('uses the last handoff or stop across mixed logs, interleaved pages, reconnect and restart', async () => {
-  const { mkdtempSync, rmSync } = await import('node:fs');
-  const { join } = await import('node:path');
-  const { tmpdir } = await import('node:os');
-  const { RunStore } = await import('../../runs/store.ts');
   const { readFiniteRunFeed } = await import('../../server/run-event-feed.ts');
   const { prepareTranscriptEvents } = await import('../../core/cockpit-transcript-event.ts');
   const { sealCockpitItems } = await import('../../core/cockpit-items.ts');
-  const { appendHandoff } = await import('./transcript.ts');
   prepareTranscriptEvents([webhookTranscript], 'webhooks')();
   sealCockpitItems();
   const dataDir = mkdtempSync(join(tmpdir(), 'mixed-events-'));
@@ -75,6 +74,46 @@ it('uses the last handoff or stop across mixed logs, interleaved pages, reconnec
       store.eventLog.appendEvent(runId, { ...fake, text: '' });
       const hit = legacy(true);
       expect((await read(hit.seq - 1)).events[0]?.text).toBe(first);
+    }
+  } finally {
+    store.close();
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
+it.each(['delete', 'close', 'failure'])('invalidates delayed writers on %s and never writes after teardown', async end => {
+  await import('../../built-in-run-slots.testkit.ts');
+  const dataDir = mkdtempSync(join(tmpdir(), 'delayed-writes-'));
+  const store = RunStore.open(dataDir);
+  try {
+    const { id } = store.createRun({ title: 'Cold', workflow: 'quick-task', task: 'Cold', steps: [] });
+    let release!: () => void;
+    const barrier = new Promise<void>(resolve => { release = resolve; });
+    const history = vi.spyOn(store.eventLog.transcript, 'history').mockImplementationOnce(async function* () {
+      await barrier;
+      if (end === 'failure') throw Error('read failed');
+      yield { seq: 1, type: 'handoff', notify: true, ts: '' };
+    });
+    const update = vi.spyOn(store, 'updateRun');
+    const append = vi.spyOn(store.eventLog, 'appendEvent');
+    const pending = appendHandoff(store, id, true);
+    if (end === 'delete') expect(store.retention.deleteRun(id)).toBe(true);
+    if (end === 'close') store.close();
+    release();
+    if (end === 'failure') {
+      await expect(pending).rejects.toThrow('read failed');
+    } else {
+      expect(await pending).toBeUndefined();
+      expect(await appendHandoff(store, id, true)).toBeUndefined();
+    }
+    expect(update).not.toHaveBeenCalled();
+    expect(append).not.toHaveBeenCalled();
+    expect(history).toHaveBeenCalledTimes(1);
+    if (end === 'failure') {
+      expect((await appendHandoff(store, id, true))?.id).toBe(id);
+      expect(history).toHaveBeenCalledTimes(2);
+      expect(append).toHaveBeenCalledTimes(1);
     }
   } finally {
     store.close();

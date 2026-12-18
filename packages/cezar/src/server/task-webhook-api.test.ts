@@ -288,20 +288,23 @@ describe('task webhook API', () => {
       const { appendHandoff } = await import('../features/webhooks/transcript.ts');
       const { id } = run();
       const prior = store.eventLog.appendEvent(id, { type: 'handoff', notify: true });
-      const barrier = Promise.withResolvers<void>();
+      let release!: () => void;
+      const barrier = new Promise<void>(resolve => { release = resolve; });
       const history = vi.spyOn(store.eventLog.transcript, 'history').mockImplementation(async function* () {
-        await barrier.promise;
+        await barrier;
         yield prior;
       });
       const writes = [appendHandoff(store, id, true, 'one'), appendHandoff(store, id, true, 'two')];
       expect(history).toHaveBeenCalledTimes(1);
       if (stop) await appendHandoff(store, id, false);
-      barrier.resolve();
-      await Promise.all(writes);
+      writes.push(appendHandoff(store, id, true, 'three'));
+      for (let i = 0; i < 128; i++) store.eventLog.appendEvent(run().id, { type: 'handoff', notify: true });
+      release();
+      expect((await Promise.all(writes)).map(result => result?.id)).toEqual([id, id, id]);
       await waitForWebhookIdle(store);
       const notes = store.eventLog.readEvents(id).filter(e => e.type === 'cockpit.note');
-      expect(notes.slice(-2).map(e => e.text)).toEqual([stop ? 'Handed off to webhook' : 'Note sent to webhook', 'Note sent to webhook']);
-      expect(posted.map(call => call.body.message)).toEqual(['one', 'two']);
+      expect(notes.slice(-3).map(e => e.text)).toEqual([stop ? 'Handed off to webhook' : 'Note sent to webhook', 'Note sent to webhook', 'Note sent to webhook']);
+      expect(posted.map(call => call.body.message)).toEqual(['one', 'two', 'three']);
     });
 
     it('turns notify off in any state and records it', async () => {

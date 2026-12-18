@@ -67,37 +67,40 @@ export function handoffEvidence(event: RunEvent) {
 // Creation with notify already on is a subscription, not a handoff. Only a persisted
 // handoff or stop changes the copy. A history reader never drives this writer cursor.
 type Store = ServerProjectHandle['store'];
-type State = { previous?: boolean; loading?: Promise<boolean> };
-const writers = new WeakMap<Store, Map<string, State>>();
+type Pending = { seed: Promise<boolean>; readers: number; latest?: boolean };
+interface Writer {
+  // Active operations have a lifetime, not a position in the completed history LRU.
+  pending: Map<string, Pending>;
+  completed: Map<string, boolean>;
+}
+const writers = new WeakMap<Store, Writer>();
 function transition(event: RunEvent) {
   if (event.synthetic === true || !Number.isSafeInteger(event.seq) || event.seq <= 0) return undefined;
   const record = event.type === 'handoff' ? event : handoffEvidence(event);
   return typeof record?.notify === 'boolean' ? record.notify : undefined;
 }
 
-function remember(states: Map<string, State>, id: string, state: State) {
-  states.delete(id);
-  states.set(id, state);
-  if (states.size > 128) states.delete(states.keys().next().value!);
-}
-
 function writer(store: Store) {
   const cached = writers.get(store);
   if (cached) return cached;
-  const states = new Map<string, State>();
-  writers.set(store, states);
+  const pending = new Map<string, Pending>();
+  const completed = new Map<string, boolean>();
+  const state = { pending, completed };
+  writers.set(store, state);
   const detach = store.lifecycle.subscribe({
     'run.event': ({ runId, event, synthetic }) => {
       const previous = synthetic ? undefined : transition(event);
       if (previous === undefined) return;
-      const state = states.get(runId) ?? {};
-      state.previous = previous;
-      remember(states, runId, state);
+      const operation = pending.get(runId);
+      if (operation) operation.latest = previous;
+      completed.delete(runId);
+      completed.set(runId, previous);
+      if (completed.size > 128) completed.delete(completed.keys().next().value!);
     },
-    'run.deleted': ({ runId }) => { states.delete(runId); },
-    'store.closed': () => { states.clear(); writers.delete(store); detach(); },
+    'run.deleted': ({ runId }) => { pending.delete(runId); completed.delete(runId); },
+    'store.closed': () => { pending.clear(); completed.clear(); writers.delete(store); detach(); },
   });
-  return states;
+  return state;
 }
 
 async function previousHandoff(store: Store, id: string) {
@@ -106,21 +109,33 @@ async function previousHandoff(store: Store, id: string) {
   return previous;
 }
 
+/** Stops apply immediately. Every notify arriving during a seed awaits the same
+ * promise in arrival order, even after a stop has filled the completed cache. */
 export async function appendHandoff(store: Store, id: string, notify: boolean, message?: string) {
-  const states = writer(store);
-  const state = states.get(id) ?? {};
-  remember(states, id, state);
-  if (notify && state.previous === undefined) {
-    state.loading ??= previousHandoff(store, id);
-    try {
-      const seed = await state.loading;
-      if (states.get(id) !== state) return undefined; // deleted, evicted or closed during the read
-      state.previous ??= seed; // an intervening live transition wins, including a stop
-    } finally { delete state.loading; }
+  if (store.isClosed || !store.getRun(id)) return undefined;
+  const { pending, completed } = writer(store);
+  if (!notify) return writeHandoff(store, id, false, false, message);
+  const previous = completed.get(id);
+  let operation = pending.get(id);
+  if (!operation) {
+    if (previous !== undefined) return writeHandoff(store, id, true, previous, message);
+    operation = { seed: previousHandoff(store, id), readers: 0 };
+    pending.set(id, operation);
   }
+  operation.readers++;
+  try {
+    const seed = await operation.seed;
+    if (pending.get(id) !== operation) return undefined;
+    return writeHandoff(store, id, true, operation.latest ?? seed, message);
+  } finally {
+    if (--operation.readers === 0 && pending.get(id) === operation) pending.delete(id);
+  }
+}
+
+function writeHandoff(store: Store, id: string, notify: boolean, previous: boolean, message?: string) {
   const run = store.updateRun(id, { notify: notify ? true : undefined });
   if (!run) return undefined;
   const evidence = { type: 'handoff', notify, ...(message === undefined ? {} : { message }) };
-  store.eventLog.appendEvent(id, { type: 'cockpit.note', ...handoff(notify, state.previous === true, message), evidence });
+  store.eventLog.appendEvent(id, { type: 'cockpit.note', ...handoff(notify, previous, message), evidence });
   return run;
 }
