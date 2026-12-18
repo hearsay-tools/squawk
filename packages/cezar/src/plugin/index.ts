@@ -10,6 +10,7 @@ export type { StepKindDefinition, StepKindContext, StepKindOutcome } from '../wo
 export type { CapabilityContext, CapabilityDefinition } from '../core/capability-registry.ts';
 export type {
   ForgeAvailability,
+  ForgeCacheContextKey,
   ForgeCreatePullRequestInput,
   ForgeCreatePullRequestOutcome,
   ForgeDefinition,
