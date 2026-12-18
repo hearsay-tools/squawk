@@ -3,7 +3,8 @@
 // The required-checks GraphQL query prints CI_FIXTURE_REQUIRED (a JSON array of names), default [].
 // CI_FIXTURE_CHECKS (JSON) replaces the scripted check tuples: [type,id,name,workflow,status,conclusion,startedAt,link,required,event].
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { ignoreTermUntilOwnerExits } from '../../stubborn-child.testkit.ts';
+import { ignoreTermUntilOwnerExits } from '../../../../stubborn-child.testkit.ts';
+import { checkTuple, checksPage, prMetadata, runTuple } from '../github-wire.testkit.ts';
 const args = process.argv.slice(2);
 const mode = process.env.CI_FIXTURE_MODE || 'passed';
 if (process.env.CI_FIXTURE_LOG) appendFileSync(process.env.CI_FIXTURE_LOG, JSON.stringify({args,pid:process.pid})+'\n');
@@ -20,15 +21,15 @@ if (args[0] === 'api' && args[1] === 'graphql' && args.some(arg => arg.includes(
  console.log(process.env.CI_FIXTURE_REQUIRED || '[]');
 } else if (args[0] === 'api' && args[1] === 'graphql') {
  if (process.env.CI_FIXTURE_API_ERROR) { console.error(process.env.CI_FIXTURE_API_ERROR); process.exit(1); }
- const tuple = (row, index) => { const done = row.bucket !== 'pending'; return ['c', index + 1, row.name, 'CI', done ? 'COMPLETED' : row.state === 'QUEUED' ? 'QUEUED' : 'IN_PROGRESS', done ? row.state : '', '', row.link, false, 'pull_request']; };
+ const tuple = (row, index) => { const done = row.bucket !== 'pending'; return checkTuple({ id: index + 1, name: row.name, status: done ? 'COMPLETED' : row.state === 'QUEUED' ? 'QUEUED' : 'IN_PROGRESS', conclusion: done ? row.state : '', link: row.link }); };
  const contexts = process.env.CI_FIXTURE_CHECKS ? JSON.parse(process.env.CI_FIXTURE_CHECKS) : checkRows().map(tuple);
- console.log(JSON.stringify({head: phase === 'head_changed' ? 'b'.repeat(40) : head, mergeable, mergeStateStatus: mergeable === 'CONFLICTING' ? 'DIRTY' : 'CLEAN', contexts}));
+ console.log(JSON.stringify(checksPage({head: phase === 'head_changed' ? 'b'.repeat(40) : head, mergeable, mergeStateStatus: mergeable === 'CONFLICTING' ? 'DIRTY' : 'CLEAN', contexts})));
 } else if (args[0] === 'api') {
  if (process.env.CI_FIXTURE_API_ERROR) { console.error(process.env.CI_FIXTURE_API_ERROR); process.exit(1); }
  const pages = rerun ? [{total_count:1,workflow_runs:[{id:1,head_sha:head,status:rerun==='complete'?'completed':rerun==='hidden'?'queued':'in_progress'}]}] : JSON.parse(process.env.CI_FIXTURE_RUN_PAGES || '[{"total_count":0,"workflow_runs":[]}]');
- for (const page of pages) console.log(JSON.stringify({...page,workflow_runs:page.workflow_runs?.map(run=>[run.id,run.status,typeof run.head_sha==='string' && /^[0-9a-f]{40}$/i.test(run.head_sha) ? run.head_sha.toLowerCase()===head : null,run.workflow_id ?? run.id,run.conclusion ?? null,run.name ?? 'CI',run.event ?? 'pull_request'])}));
+ for (const page of pages) console.log(JSON.stringify(page.workflow_runs ? {...page, workflow_runs: page.workflow_runs.map(wireRun)} : page));
 } else if (args[1] === 'view') {
- console.log(JSON.stringify({url:'https://github.com/org/repo/pull/12',number:12,headRefOid: phase === 'head_changed' ? 'b'.repeat(40) : head, mergeable, mergeStateStatus: mergeable === 'CONFLICTING' ? 'DIRTY' : 'CLEAN'}));
+ console.log(JSON.stringify(prMetadata({headRefOid: phase === 'head_changed' ? 'b'.repeat(40) : head, mergeable, mergeStateStatus: mergeable === 'CONFLICTING' ? 'DIRTY' : 'CLEAN'})));
 } else if (args.includes('--watch')) {
  if(mode.startsWith('watch_')) { writeFileSync(process.env.CI_FIXTURE_COUNTER,'done'); process.exit(mode === 'watch_failed' ? 1 : 0); }
  if (mode === 'pending' || mode === 'stubborn') {
@@ -36,6 +37,12 @@ if (args[0] === 'api' && args[1] === 'graphql' && args.some(arg => arg.includes(
    if (mode === 'stubborn') ignoreTermUntilOwnerExits(Number(process.env.CI_FIXTURE_OWNER));
    setInterval(()=>process.stdout.write('redraw\n'), 20);
  } else process.exit(mode === 'failed' ? 1 : 0);
+}
+// A run without a status, or whose head_sha is not a full sha, is malformed on purpose: the client rejects it.
+function wireRun(run) {
+ const sha = typeof run.head_sha === 'string' && /^[0-9a-f]{40}$/i.test(run.head_sha) ? run.head_sha.toLowerCase() === head : null;
+ const tuple = runTuple({id: run.id, status: run.status ?? '', headMatches: sha ?? false, workflowId: run.workflow_id, conclusion: run.conclusion, workflow: run.name, event: run.event});
+ return sha === null ? [tuple[0], tuple[1], null, ...tuple.slice(3)] : tuple;
 }
 function checkRows() {
  const buckets = { passed:'pass',failed:'fail',cancelled:'cancel',skipped:'skipping',pending:'pending',stubborn:'pending' };

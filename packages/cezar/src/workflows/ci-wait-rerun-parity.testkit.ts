@@ -10,7 +10,7 @@ import { manager, store, root, restart, until, useWorkerWaitFixture } from './wo
 import { acquireCiResources } from '../ci-wait/resources.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 
-const fixture=fileURLToPath(new URL('../ci-wait/fixtures/gh.mjs',import.meta.url));
+const fixture=fileURLToPath(new URL('../features/github/ci-wait/__fixtures__/gh.mjs',import.meta.url));
 const ciWaitOf=(id:string)=>store.getRun(id)?.waits?.find(wait=>wait.kind==='pr');
 const lastWaitOf=(id:string)=>store.getRun(id)?.lastWaits?.find(wait=>wait.kind==='pr');
 

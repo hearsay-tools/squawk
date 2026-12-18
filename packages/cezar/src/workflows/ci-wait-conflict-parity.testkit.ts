@@ -77,7 +77,7 @@ describe('native conflict observation durability and wake parity', { timeout: 35
       process.env.HSQ_MOCK_STDIN_FILE = join(root, 'stdin');
       const gate = join(root, 'release-checks'), log = join(root, 'gh-queries.ndjson');
       const github = createGithubClient({ command: { file: process.execPath,
-        args: [fileURLToPath(new URL('./ci-conflict-gh.testkit.mjs', import.meta.url)), gate, log] } });
+        args: [fileURLToPath(new URL('../features/github/ci-wait/__fixtures__/ci-conflict-gh.mjs', import.meta.url)), gate, log] } });
       resources.create = () => createSupervisor(github);
       const supervisor = resources.create();
       resources.supervisor = supervisor;

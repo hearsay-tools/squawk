@@ -141,18 +141,24 @@ const METADATA_FIELDS = 'url,number,headRefOid,mergeable,mergeStateStatus';
  * this PR; a test double may leave it out.
  */
 export type GithubCheck = ForgeCheck;
+// [type, id, name, workflow, status, conclusion, startedAt, link, required, event]
+const checkTupleSchema = z.tuple([z.enum(['c', 's']), z.number().int().nonnegative(), z.string(), z.string(), z.string(), z.string(), z.string(), z.string(), z.boolean(), z.string()]);
+/** One compacted check row on the wire, as `checksQueryArgs`'s `--jq` program prints it. */
+export type GithubCheckTuple = z.infer<typeof checkTupleSchema>;
 /** One page of `checksQueryArgs`, compacted by its `--jq` program. */
 const checksPageSchema = z.object({
   head: z.string().regex(/^[0-9a-f]{40}$/i),
   mergeable: metadataSchema.shape.mergeable,
   mergeStateStatus: metadataSchema.shape.mergeStateStatus,
-  // [type, id, name, workflow, status, conclusion, startedAt, link, required, event]
-  contexts: z.array(z.tuple([z.enum(['c', 's']), z.number().int().nonnegative(), z.string(), z.string(), z.string(), z.string(), z.string(), z.string(), z.boolean(), z.string()])),
+  contexts: z.array(checkTupleSchema),
 });
+// [id, status, head matches, workflow id, conclusion, workflow name, event]
+const runTupleSchema = z.tuple([z.number().int().positive(), z.string().min(1), z.boolean(), z.number().int().nonnegative(), z.string().nullable(), z.string(), z.string()]);
+/** One compacted workflow run row on the wire. */
+export type GithubRunTuple = z.infer<typeof runTupleSchema>;
 const workflowPagesSchema = z.array(z.object({
   total_count: z.number().int().nonnegative(),
-  // [id, status, head matches, workflow id, conclusion, workflow name, event]
-  workflow_runs: z.array(z.tuple([z.number().int().positive(), z.string().min(1), z.boolean(), z.number().int().nonnegative(), z.string().nullable(), z.string(), z.string()])),
+  workflow_runs: z.array(runTupleSchema),
 })).min(1);
 function parseJson<T>(text: string, schema: z.ZodType<T>): T {
   try { return schema.parse(JSON.parse(text)); } catch { throw new CiGithubError('malformed_data', 'GitHub returned malformed structured data; update gh and retry.'); }

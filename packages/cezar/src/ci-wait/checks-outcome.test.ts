@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CiPrIdentity, CiWait } from '@open-mercato/cezar-contract';
-import { CiGithubError, GithubCiClient, type GithubCheck, type GithubChecksObservation, type GithubWorkflowRuns } from '../features/github/ci-wait/github.ts';
+import { CiGithubError, type GithubCheck, type GithubChecksObservation, type GithubWorkflowRuns } from '../features/github/ci-wait/github.ts';
+import { ScriptedGithubCiClient } from '../features/github/ci-wait/github-client.testkit.ts';
 import { CI_DISCOVERY_MS, CI_PROBE_MS, CiWatcherSupervisor } from '../features/pull-requests/supervisor.ts';
 import { CI_QUEUED_BOUND_MS } from '../features/pull-requests/queued-checks.ts';
 import { CiProgressRegistry } from './progress.ts';
@@ -30,7 +31,7 @@ const wait = (over: Partial<CiWait> = {}): CiWait => ({...identity, id: crypto.r
 const check = (name: string, bucket: GithubCheck['bucket'], over: Partial<GithubCheck> = {}): GithubCheck =>
   ({name, state: {pass: 'SUCCESS', fail: 'FAILURE', cancel: 'CANCELLED', skipping: 'SKIPPED', pending: 'IN_PROGRESS'}[bucket], link: '', bucket, required: false, ...over});
 
-class Github extends GithubCiClient {
+class Github extends ScriptedGithubCiClient {
   heads: string[] = [head];
   rows: GithubCheck[] = [];
   runs: GithubWorkflowRuns = {active: false, failures: []};
