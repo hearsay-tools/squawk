@@ -147,7 +147,13 @@ export const cockpitTaskTabGroupSchema = z.strictObject({
 });
 export type CockpitTaskTabGroup = z.infer<typeof cockpitTaskTabGroupSchema>;
 export const MAX_COCKPIT_TASK_ACTIONS = 8;
-const payload = z.record(z.string(), z.json()).refine(value =>
+// Named recursion stops Hono's JSONParsed from expanding z.json() indefinitely (TS2589)
+// in both route parity and the web client. Keep the same JSON input and output.
+type PayloadValue = string | number | boolean | null | PayloadList | PayloadObject;
+interface PayloadList extends Array<PayloadValue> {}
+interface PayloadObject { [key: string]: PayloadValue }
+const payloadValue: z.ZodType<PayloadValue, PayloadValue> = z.json();
+const payload = z.record(z.string(), payloadValue).refine(value =>
   utf8Bytes(JSON.stringify(value)) <= 4096, 'Action payload exceeds 4 KiB').optional();
 export const cockpitTaskRequestSchema = z.strictObject({ providerId: cockpitItemIdSchema, payload });
 export type CockpitTaskRequest = z.infer<typeof cockpitTaskRequestSchema>;
