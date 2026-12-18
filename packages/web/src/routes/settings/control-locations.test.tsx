@@ -14,7 +14,8 @@ import { visibleSettingsSections } from './registry'
 // Only replace browser asset loading. The registered feature renders its own heading.
 vi.mock('../plugin-screens/plugin-component-host', async original => {
   const { PluginComponentHost } = await original<typeof import('../plugin-screens/plugin-component-host')>()
-  const load = () => import('../../../../cezar/src/features/webhooks/screen-src/components')
+  // Resolve through Vitest: feature JSX uses the screen project's React mappings.
+  const load = () => vi.importActual<Record<string, unknown>>('../../../../cezar/src/features/webhooks/screen-src/components')
   return { PluginComponentHost: (props: Parameters<typeof PluginComponentHost>[0]) => <PluginComponentHost {...props} load={load} /> }
 })
 
