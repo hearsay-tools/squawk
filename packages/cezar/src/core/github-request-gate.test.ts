@@ -1,6 +1,7 @@
 import '../features/github/built-in-forges.testkit.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GithubCiClient, type CiCommandResult } from '../features/github/ci-wait/github.ts';
+import { ScriptedGithubCiClient } from '../features/github/ci-wait/github-client.testkit.ts';
+import { runsPage } from '../features/github/ci-wait/github-wire.testkit.ts';
 import { GithubPoller } from '../features/automations/github-poller.ts';
 import { lookupMergedPullRequests } from '../features/github/github.ts';
 import { githubRepository } from '../features/automations/github-repository.ts';
@@ -20,14 +21,20 @@ const settle = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(
 const rateLimit = () => Object.assign(new Error('Command failed: gh api graphql'), { stderr: 'HTTP 403: API rate limit exceeded for user ID 1.' });
 
 /** The PR wait's client on the shared gate; gh replies are held until the test releases them. */
-class HeldCi extends GithubCiClient {
-  readonly held: Array<() => void> = [];
-  calls = 0;
-  constructor() { super({ gate: githubRequestGate }); }
-  protected override runCommand(): Promise<CiCommandResult> {
-    this.calls++;
-    return new Promise(resolve => this.held.push(() => resolve({ code: 0, stdout: JSON.stringify({ total_count: 0, workflow_runs: [] }), stderr: '' })));
+class HeldCi extends ScriptedGithubCiClient {
+  readonly held: Array<() => void>;
+  private readonly count: { calls: number };
+  constructor() {
+    const count = { calls: 0 };
+    const held: Array<() => void> = [];
+    super({ gate: githubRequestGate, reply: () => {
+      count.calls++;
+      return new Promise(resolve => held.push(() => resolve({ code: 0, stdout: JSON.stringify(runsPage()), stderr: '' })));
+    } });
+    this.count = count;
+    this.held = held;
   }
+  get calls(): number { return this.count.calls; }
 }
 const pr = { prUrl: 'https://github.com/o/r/pull/1', repository: 'o/r', prNumber: 1, headSha: 'a'.repeat(40) };
 const candidate = { eventId: 'e', event: 'issue.opened' as const, timestamp: '2026-11-18T00:00:00.000Z', tieBreaker: 'I', repo: 'o/r', nodeId: 'I', number: 7, title: 'Issue', url: 'https://github.com/o/r/issues/7', author: 'a', assignees: [], labels: [] };

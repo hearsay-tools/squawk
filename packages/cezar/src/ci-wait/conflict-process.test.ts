@@ -21,7 +21,7 @@ afterEach(async () => { supervisor?.close(); probes.length=0; if(directory) awai
 it('reaps the owned native watch child before returning a probe conflict', async () => {
  directory = await mkdtemp(join(tmpdir(),'ci-conflict-process-'));
  const log=join(directory,'queries'), gate=join(directory,'conflicting');
- const github = new GithubCiClient({command:{file:process.execPath,args:[fileURLToPath(new URL('./fixtures/gh.mjs',import.meta.url))]},
+ const github = new GithubCiClient({command:{file:process.execPath,args:[fileURLToPath(new URL('../features/github/ci-wait/__fixtures__/gh.mjs',import.meta.url))]},
   env:{...process.env,CI_FIXTURE_MODE:'stubborn',CI_FIXTURE_OWNER:String(process.pid),CI_FIXTURE_LOG:log,CI_FIXTURE_CONFLICT_FILE:gate}});
  supervisor = new CiWatcherSupervisor({port: github});
  const controller = new AbortController();

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import type { CiWait } from '@open-mercato/cezar-contract';
 import { CiWatcherSupervisor } from '../features/pull-requests/supervisor.ts';
 import { GithubCiClient } from '../features/github/ci-wait/github.ts';
-const fixture = fileURLToPath(new URL('./fixtures/gh.mjs', import.meta.url));
+const fixture = fileURLToPath(new URL('../features/github/ci-wait/__fixtures__/gh.mjs', import.meta.url));
 const supervisors: CiWatcherSupervisor[] = [];
 const dirs: string[] = [];
 const wait = (seconds = 30): CiWait => ({id:crypto.randomUUID(),generation:'generation',turnId:'turn',prUrl:'https://github.com/org/repo/pull/12',repository:'org/repo',prNumber:12,headSha:'a'.repeat(40),registeredAt:new Date().toISOString(),deadline:new Date(Date.now()+seconds*1000).toISOString(),timeoutSeconds:seconds,until:'checks',wakeOnConflict:true,phase:'registered'});

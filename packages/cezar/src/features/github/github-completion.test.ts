@@ -6,6 +6,7 @@ vi.mock('node:child_process', async original => ({
 }));
 import { createGithubDriver, evictGithubProjectCaches } from './github.ts';
 import { mergedPullRequestObservations } from './merge-observations.ts';
+import { runTuple, runsPage } from './ci-wait/github-wire.testkit.ts';
 
 const root = '/completion-forge';
 const driver = createGithubDriver(root, { owner: 'org', repo: 'repo' });
@@ -28,7 +29,7 @@ beforeEach(() => {
     headRefName: 'cez/task', baseRefName: 'main', headRefOid: sha, mergeable: 'MERGEABLE',
     mergeStateStatus: 'CLEAN', reviewDecision: '', statusCheckRollup: [{ name: 'test', conclusion: 'SUCCESS' }],
   };
-  calls = []; onCall = () => {}; failure = undefined; workflowPage = { total_count: 1, workflow_runs: [[1, "completed", true, 1, "success", "CI", "pull_request"]] };
+  calls = []; onCall = () => {}; failure = undefined; workflowPage = runsPage({ workflow_runs: [runTuple({ conclusion: 'success' })] });
   execFileMock.mockReset().mockImplementation((_file, args: string[], opts, reply) => {
     calls.push(args);
     expect(opts.timeout).toBeLessThanOrEqual(15_000);
@@ -65,8 +66,9 @@ describe('strict completion merge preflight through gh', () => {
   });
 
   it.each([
-    { total_count: 1, workflow_runs: [[1, 'in_progress', true, 1, null, 'CI', 'pull_request']] },
-    { total_count: 2, workflow_runs: [[1, 'completed', true, 1, 'success', 'CI', 'pull_request']] },
+    runsPage({ workflow_runs: [runTuple({ status: 'in_progress' })] }),
+    runsPage({ total_count: 2, workflow_runs: [runTuple({ conclusion: 'success' })] }),
+    // A null head match is off the wire on purpose.
     { total_count: 1, workflow_runs: [[1, 'completed', null, 1, 'success', 'CI', 'pull_request']] },
   ])('blocks hidden reruns or incomplete workflow data %j', async page => {
     workflowPage = page;
