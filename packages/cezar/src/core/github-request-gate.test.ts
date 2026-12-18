@@ -7,7 +7,7 @@ import { lookupMergedPullRequests } from '../features/github/github.ts';
 import { githubRepository } from '../features/automations/github-repository.ts';
 import {
   GITHUB_PAUSE_MAX_MS, GITHUB_PAUSE_MIN_MS, GITHUB_REQUEST_LIMIT, GithubRateLimitedError, GithubRequestGate,
-  githubRequestGate, isGithubRateLimit,
+  githubRequestGate, isGithubRateLimit, RequestPermits, type GithubRequestPriority,
 } from './github-request-gate.ts';
 
 const gh = vi.hoisted(() => ({ calls: [] as string[][], reply: (_args: string[]): Promise<string> => Promise.resolve('') }));
@@ -180,5 +180,210 @@ describe('GithubRequestGate', () => {
     const free = await gate.admit({ permit: false });
     free();
     held();
+  });
+
+  it('preempts queued background callers with interactive callers while keeping FIFO order within each lane', async () => {
+    const gate = new GithubRequestGate();
+    const held = await Promise.all(Array.from({ length: GITHUB_REQUEST_LIMIT }, () => gate.admit()));
+    const order: string[] = [];
+    const started: Record<string, () => void> = {};
+    const enqueue = (name: string, priority?: GithubRequestPriority) => gate.run(
+      () => new Promise<string>(resolve => {
+        order.push(name);
+        started[name] = () => resolve(name);
+      }),
+      priority ? { priority } : {},
+    );
+
+    const bg1 = enqueue('bg1', 'background');
+    const bg2 = enqueue('bg2');
+    const int1 = enqueue('int1', 'interactive');
+    const int2 = enqueue('int2', 'interactive');
+    const bg3 = enqueue('bg3');
+    await settle();
+    expect(order).toEqual([]);
+
+    // Releasing permits wakes interactive waiters in FIFO order ahead of all background waiters.
+    held.shift()!();
+    await settle();
+    expect(order).toEqual(['int1']);
+
+    held.shift()!();
+    await settle();
+    expect(order).toEqual(['int1', 'int2']);
+
+    held.shift()!();
+    await settle();
+    expect(order).toEqual(['int1', 'int2', 'bg1']);
+
+    held.shift()!();
+    await settle();
+    expect(order).toEqual(['int1', 'int2', 'bg1', 'bg2']);
+
+    started.int1!();
+    await settle();
+    expect(order).toEqual(['int1', 'int2', 'bg1', 'bg2', 'bg3']);
+
+    started.int2!();
+    started.bg1!();
+    started.bg2!();
+    started.bg3!();
+    await expect(Promise.all([int1, int2, bg1, bg2, bg3])).resolves.toEqual(['int1', 'int2', 'bg1', 'bg2', 'bg3']);
+  });
+
+  it('removes aborted waiters from both interactive and background lanes without leaking permits', async () => {
+    const gate = new GithubRequestGate({ limit: 2 });
+    const held1 = await gate.admit();
+    const held2 = await gate.admit();
+
+    const abortInt = new AbortController();
+    const abortBg = new AbortController();
+    const order: string[] = [];
+
+    const bgAborted = gate.admit({ signal: abortBg.signal, priority: 'background' });
+    const bgKept = gate.admit({ priority: 'background' }).then(release => { order.push('bgKept'); return release; });
+    const intAborted = gate.admit({ signal: abortInt.signal, priority: 'interactive' });
+    const intKept = gate.admit({ priority: 'interactive' }).then(release => { order.push('intKept'); return release; });
+    await settle();
+
+    const disconnect = new Error('HTTP client disconnected');
+    const bgCancel = new Error('background cancelled');
+    abortInt.abort(disconnect);
+    abortBg.abort(bgCancel);
+
+    await expect(intAborted).rejects.toBe(disconnect);
+    await expect(bgAborted).rejects.toBe(bgCancel);
+    expect(order).toEqual([]);
+
+    held1();
+    await settle();
+    expect(order).toEqual(['intKept']);
+    const releaseIntKept = await intKept;
+
+    held2();
+    await settle();
+    expect(order).toEqual(['intKept', 'bgKept']);
+    const releaseBgKept = await bgKept;
+
+    releaseIntKept();
+    releaseBgKept();
+
+    // Full capacity (2 slots) must be available with zero leaked permits, and pre-aborted signals take no slot.
+    const preAborted = new AbortController();
+    const alreadyStopped = new Error('already aborted');
+    preAborted.abort(alreadyStopped);
+    await expect(gate.admit({ signal: preAborted.signal, priority: 'interactive' })).rejects.toBe(alreadyStopped);
+    await expect(gate.admit({ signal: preAborted.signal, priority: 'background' })).rejects.toBe(alreadyStopped);
+
+    const slot1 = await gate.admit({ priority: 'interactive' });
+    const slot2 = await gate.admit({ priority: 'background' });
+    slot1();
+    slot2();
+  });
+
+  it('does not leak a permit when a queued waiter aborts during handoff', async () => {
+    const permits = new RequestPermits(1);
+    const release1 = await permits.acquire(signal(), 'background');
+
+    const abortDuringWake = new AbortController();
+    const intWaiter = permits.acquire(abortDuringWake.signal, 'interactive');
+    const bgWaiter = permits.acquire(signal(), 'background');
+
+    // Permit transfers to intWaiter, then intWaiter aborts before its microtask resumes.
+    const handoffAbort = new Error('aborted during handoff');
+    release1();
+    abortDuringWake.abort(handoffAbort);
+
+    await expect(intWaiter).rejects.toBe(handoffAbort);
+    const releaseBg = await bgWaiter;
+    releaseBg();
+
+    // Capacity is fully restored; also verify synchronous release triggered by an earlier abort listener.
+    const release2 = await permits.acquire(signal(), 'background');
+    const abortWithEarlierListener = new AbortController();
+    abortWithEarlierListener.signal.addEventListener('abort', () => release2());
+    const intListenerWaiter = permits.acquire(abortWithEarlierListener.signal, 'interactive');
+    const bgNext = permits.acquire(signal(), 'background');
+
+    const listenerAbort = new Error('aborted while releasing');
+    abortWithEarlierListener.abort(listenerAbort);
+
+    await expect(intListenerWaiter).rejects.toBe(listenerAbort);
+    const releaseBgNext = await bgNext;
+    releaseBgNext();
+
+    const finalSlot = await permits.acquire(signal(), 'interactive');
+    finalSlot();
+  });
+
+  it('applies shared rate-limit pause and exponential backoff identically across interactive and background lanes', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: 1_000_000 });
+    const gate = new GithubRequestGate({ limit: 1 });
+
+    // Background request triggers the initial 60 s pause.
+    await expect(gate.run(async () => { throw rateLimit(); }, { priority: 'background' }))
+      .rejects.toBeInstanceOf(GithubRateLimitedError);
+    const firstUntil = Date.now() + GITHUB_PAUSE_MIN_MS;
+    expect(gate.pausedUntil()).toBe(firstUntil);
+
+    // Interactive caller with whenPaused: 'throw' fails fast with the same retry timestamp.
+    const interactiveFn = vi.fn(async () => 'cached-refresh');
+    const interactiveRejected = gate.run(interactiveFn, { priority: 'interactive', whenPaused: 'throw' });
+    await expect(interactiveRejected).rejects.toBeInstanceOf(GithubRateLimitedError);
+    await expect(interactiveRejected).rejects.toMatchObject({ until: firstUntil });
+    expect(interactiveFn).not.toHaveBeenCalled();
+
+    // Interactive caller with whenPaused: 'wait' sleeps until the pause expires.
+    const waitingInteractive = gate.run(async () => 'after-first-pause', { priority: 'interactive', whenPaused: 'wait' });
+    await vi.advanceTimersByTimeAsync(GITHUB_PAUSE_MIN_MS - 1);
+    expect(gate.pausedUntil()).toBe(firstUntil);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(waitingInteractive).resolves.toBe('after-first-pause');
+    expect(gate.pausedUntil()).toBeUndefined();
+
+    // Rate limits alternating across interactive and background lanes double from 60 s up to 15 min.
+    const pauses: number[] = [];
+    const lanes: GithubRequestPriority[] = ['interactive', 'background', 'interactive', 'background', 'interactive', 'background'];
+    for (const priority of lanes) {
+      const start = Date.now();
+      await expect(gate.run(async () => { throw rateLimit(); }, { priority }))
+        .rejects.toBeInstanceOf(GithubRateLimitedError);
+      const until = gate.pausedUntil()!;
+      pauses.push(until - start);
+      // Background caller with whenPaused: 'throw' sees the pause caused by either lane.
+      await expect(gate.admit({ priority: 'background', whenPaused: 'throw' }))
+        .rejects.toMatchObject({ until });
+      await vi.advanceTimersByTimeAsync(until - start);
+    }
+    expect(pauses).toEqual([1, 2, 4, 8, 15, 15].map(minutes => Math.min(minutes * GITHUB_PAUSE_MIN_MS, GITHUB_PAUSE_MAX_MS)));
+  });
+
+  it('rejects a queued interactive whenPaused=throw caller without leaking its permit when a rate limit starts', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: 2_000_000 });
+    const gate = new GithubRequestGate({ limit: 1 });
+
+    let failBusy!: () => void;
+    const busy = gate.run(
+      () => new Promise<void>((_, reject) => { failBusy = () => reject(rateLimit()); }),
+      { priority: 'background' },
+    );
+    await settle();
+
+    const interactiveFn = vi.fn(async () => 'should-not-run');
+    const queuedInteractive = gate.run(interactiveFn, { priority: 'interactive', whenPaused: 'throw' });
+    await settle();
+
+    failBusy();
+    await expect(busy).rejects.toBeInstanceOf(GithubRateLimitedError);
+    await expect(queuedInteractive).rejects.toBeInstanceOf(GithubRateLimitedError);
+    await expect(queuedInteractive).rejects.toMatchObject({
+      until: 2_000_000 + GITHUB_PAUSE_MIN_MS,
+    });
+    expect(interactiveFn).not.toHaveBeenCalled();
+
+    // Once the pause expires, the single permit slot must still be free.
+    await vi.advanceTimersByTimeAsync(GITHUB_PAUSE_MIN_MS);
+    const release = await gate.admit({ priority: 'interactive', whenPaused: 'throw' });
+    release();
   });
 });
