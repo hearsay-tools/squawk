@@ -217,14 +217,15 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       await cached.item!('issue', 20);
       await cached.prDiff!(5);
 
+      const scopedKey = resolveForgeCacheContext(pf, repoRoot).key;
       // Single-item 404 drops only that item (`item: null` and `ForgePrNotFoundError`), keeping item 20.
       const missingItem = await cached.item!('issue', 10, { refresh: true });
       expect(missingItem).toEqual({ available: true, item: null });
-      expect(store1.get({ contextKey: ctx.key, forgeId: 'fake', method: 'item', argsKey: 'issue:10' })).toBeUndefined();
-      expect(store1.get({ contextKey: ctx.key, forgeId: 'fake', method: 'item', argsKey: 'issue:20' })).toBeDefined();
+      expect(store1.get({ contextKey: scopedKey, forgeId: 'fake', method: 'item', argsKey: 'issue:10' })).toBeUndefined();
+      expect(store1.get({ contextKey: scopedKey, forgeId: 'fake', method: 'item', argsKey: 'issue:20' })).toBeDefined();
 
       await expect(cached.prDiff!(5, { refresh: true })).rejects.toThrow(ForgePrNotFoundError);
-      expect(store1.get({ contextKey: ctx.key, forgeId: 'fake', method: 'prDiff', argsKey: '5' })).toBeUndefined();
+      expect(store1.get({ contextKey: scopedKey, forgeId: 'fake', method: 'prDiff', argsKey: '5' })).toBeUndefined();
 
       // Start background refresh of list, then hit 401 auth failure on item 20 -> evicts whole context
       // AND cancels late in-flight list read so resolving it afterwards CANNOT repopulate disk!
@@ -236,8 +237,8 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       lateList.resolve(makeListData('Leaked After Eviction'));
       await coord.waitForBackgroundRefreshes();
 
-      expect(store1.get({ contextKey: ctx.key, forgeId: 'fake', method: 'list', argsKey: JSON.stringify({ limit: 30, issuesCursor: null, prsCursor: null, issuesDone: false, prsDone: false }) })).toBeUndefined();
-      expect(store1.get({ contextKey: ctx.key, forgeId: 'fake', method: 'item', argsKey: 'issue:20' })).toBeUndefined();
+      expect(store1.get({ contextKey: scopedKey, forgeId: 'fake', method: 'list', argsKey: JSON.stringify({ limit: 30, issuesCursor: null, prsCursor: null, issuesDone: false, prsDone: false }) })).toBeUndefined();
+      expect(store1.get({ contextKey: scopedKey, forgeId: 'fake', method: 'item', argsKey: 'issue:20' })).toBeUndefined();
       store1.close();
 
       // Confirmed absent after restart.
@@ -497,12 +498,54 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       expect(wrappedLive.client.prDiff).toBeUndefined();
 
       // C1: account switches while live prMergeState is in flight -> observation must NOT be persisted under the new account.
+      const ctxBefore = resolveForgeCacheContext(wrappedLive, repoRoot).key;
       const pendingMerge = wrappedLive.client.prMergeState!(42, { refresh: true });
       activeAccount = 'ctx-acct-b';
+      const ctxAfter = resolveForgeCacheContext(wrappedLive, repoRoot).key;
       inflightMergeState.resolve(makeMergeState(SHA_1, true));
       expect((await pendingMerge).available).toBe(true);
-      expect(store.get({ contextKey: 'ctx-acct-b', forgeId: 'fake', method: 'prMergeState', argsKey: '42' })).toBeUndefined();
-      expect(store.get({ contextKey: 'ctx-acct-a', forgeId: 'fake', method: 'prMergeState', argsKey: '42' })).toBeUndefined();
+      expect(store.get({ contextKey: ctxAfter, forgeId: 'fake', method: 'prMergeState', argsKey: '42' })).toBeUndefined();
+      expect(store.get({ contextKey: ctxBefore, forgeId: 'fake', method: 'prMergeState', argsKey: '42' })).toBeUndefined();
+
+      // Plugin-supplied account-only key is still namespaced by repo/checkout, sync throws preserve ForgeRateLimitedError,
+      // branchPushed invalidates even without a plugin hook, and evicted contexts suppress raw.cachedRefStatuses fallback.
+      const repoA = openedForge(fakeForge({ client: { cacheContextKey: () => ({ key: 'acct-shared', persistOnDisk: true }) } }), join(tempDir, 'a'), FAKE_FORGE_REMOTE);
+      const repoB = openedForge(fakeForge({ client: { cacheContextKey: () => ({ key: 'acct-shared', persistOnDisk: true }) } }), join(tempDir, 'b'), { ...FAKE_FORGE_REMOTE, repo: 'r2' });
+      expect(resolveForgeCacheContext(repoA, join(tempDir, 'a')).key).not.toBe(resolveForgeCacheContext(repoB, join(tempDir, 'b')).key);
+
+      const evictedFetch = deferred<void>();
+      const syncThrowPf = openedForge(fakeForge({
+        client: {
+          list: () => { throw new ForgeRateLimitedError('sync limit', clock.now() + 30_000); },
+          item: () => evictedFetch.promise.then(() => ({ available: false as const, reason: 'network timeout' })),
+          cachedRefStatuses: () => ({ prs: { 42: 'ready' }, issues: {} }),
+          readyPR: async () => ({ available: false, reason: 'reread failed' }),
+        },
+      }), repoRoot, FAKE_FORGE_REMOTE);
+      const syncCached = new CachedForgeClient({ projectForge: syncThrowPf, repoRoot, coordinator: coord, swr: true, now: clock.now });
+      await expect(syncCached.list!()).rejects.toThrow(ForgeRateLimitedError);
+      const syncCtxKey = resolveForgeCacheContext(syncThrowPf, repoRoot).key;
+      store.set({ contextKey: syncCtxKey, forgeId: 'fake', method: 'refStatus', argsKey: '42' }, {
+        payloadJson: JSON.stringify({ number: 42, refType: 'pr', status: 'ready', conflicting: false, recheckAfterMs: 60_000 }),
+        syncedAt: clock.now(),
+      });
+      syncCached.branchPushed!([42]);
+      expect(store.get({ contextKey: syncCtxKey, forgeId: 'fake', method: 'refStatus', argsKey: '42' })).toBeUndefined();
+      store.set({ contextKey: syncCtxKey, forgeId: 'fake', method: 'list', argsKey: JSON.stringify({ limit: 30, issuesCursor: null, prsCursor: null, issuesDone: false, prsDone: false }) }, {
+        payloadJson: JSON.stringify(makeListData('Pre-ready')),
+        syncedAt: clock.now(),
+      });
+      await syncCached.readyPR!(42, { expectedHeadSha: SHA_1, expectedHeadRef: 'cez/feat' });
+      expect(store.get({ contextKey: syncCtxKey, forgeId: 'fake', method: 'list', argsKey: JSON.stringify({ limit: 30, issuesCursor: null, prsCursor: null, issuesDone: false, prsDone: false }) })).toBeUndefined();
+      store.set({ contextKey: syncCtxKey, forgeId: 'fake', method: 'item', argsKey: 'issue:10' }, {
+        payloadJson: JSON.stringify({ available: true, item: makeListData('Secret').issues[0]! }),
+        syncedAt: clock.now(),
+      });
+      const evictedRefresh = syncCached.item!('issue', 10, { refresh: true });
+      coord.evictContext(syncCtxKey);
+      evictedFetch.resolve(undefined);
+      expect((await evictedRefresh).available).toBe(false);
+      expect(syncCached.cachedRefStatuses!([42])).toEqual({ prs: {}, issues: {} });
     });
   });
 });

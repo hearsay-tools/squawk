@@ -61,9 +61,7 @@ export function readCachedRefStatusesFromStore(
   }
   const prs: Record<number, ReferenceStatus> = {};
   const issues: Record<number, ReferenceStatus> = {};
-  if (unique.size === 0) {
-    return raw.cachedRefStatuses ? raw.cachedRefStatuses(numbers) : { prs, issues };
-  }
+  if (unique.size === 0) return { prs, issues };
 
   const ctx = resolveForgeCacheContext(env.projectForge, env.repoRoot);
   const persisted = env.coordinator.store.listEntries(
@@ -79,10 +77,16 @@ export function readCachedRefStatusesFromStore(
     else issues[parsed.number] = parsed.status;
   }
 
-  if (raw.cachedRefStatuses) {
+  if (raw.cachedRefStatuses && !env.coordinator.isContextEvicted(ctx.key)) {
     const liveMem = raw.cachedRefStatuses([...unique]);
-    Object.assign(prs, liveMem.prs);
-    Object.assign(issues, liveMem.issues);
+    for (const [key, status] of Object.entries(liveMem.prs)) {
+      const n = Number(key);
+      if (prs[n] === undefined) prs[n] = status;
+    }
+    for (const [key, status] of Object.entries(liveMem.issues)) {
+      const n = Number(key);
+      if (issues[n] === undefined) issues[n] = status;
+    }
   }
   return { prs, issues };
 }
@@ -244,6 +248,7 @@ function startRefBatchFlight(
 
   let flight!: FlightRecord<GithubRefStatusData>;
   const promise = (async () => {
+    await Promise.resolve();
     try {
       const result = await raw.refStatus!({ prs, issues }, { refresh: true });
       const stillSameCtx = sameCacheContext(resolveForgeCacheContext(env.projectForge, env.repoRoot), ctx);
@@ -316,14 +321,20 @@ async function fetchRefBatchForeground(
   storedFallback: RefHitMap | undefined,
 ): Promise<GithubRefStatusData> {
   const flight = startRefBatchFlight(env, raw, ctx, forgeId, prs, issues, allNumbers);
-  const canFallback = env.swr && storedFallback && storedFallback.size === allNumbers.length;
+  const canUseFallback = (): boolean => Boolean(
+    env.swr
+    && storedFallback
+    && storedFallback.size === allNumbers.length
+    && !flight.cancelled
+    && sameCacheContext(resolveForgeCacheContext(env.projectForge, env.repoRoot), ctx),
+  );
   try {
     const result = await flight.promise;
     if (result.available) {
       env.emitSync({ status: 'fresh', syncedAt: isoTime(env.now()) });
       return result;
     }
-    if (canFallback) {
+    if (canUseFallback() && storedFallback) {
       const errorClass = classifyForgeError(result.reason, 'repo');
       if (errorClass !== 'evict-context' && errorClass !== 'evict-item') {
         const syncedAt = isoTime(oldestSyncedAt(storedFallback, env.now()));
@@ -338,7 +349,7 @@ async function fetchRefBatchForeground(
     }
     return result;
   } catch (err) {
-    if (canFallback) {
+    if (canUseFallback() && storedFallback) {
       const fallback = preserveRefBatchOnThrow(env, err, storedFallback);
       if (fallback) return fallback;
     }

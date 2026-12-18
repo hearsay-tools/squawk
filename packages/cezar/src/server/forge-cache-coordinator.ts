@@ -105,17 +105,22 @@ export function resolveForgeCacheContext(
   projectForge: Pick<ProjectForge, 'forge' | 'remote' | 'client'>,
   repoRoot: string,
 ): ForgeCacheContextKey {
+  const base = [
+    projectForge.forge.id,
+    repoRoot,
+    projectForge.remote.host.toLowerCase(),
+    projectForge.remote.owner.toLowerCase(),
+    projectForge.remote.repo.toLowerCase(),
+  ];
   if (projectForge.client.cacheContextKey) {
-    return projectForge.client.cacheContextKey();
+    const scoped = projectForge.client.cacheContextKey();
+    return {
+      key: JSON.stringify([...base, scoped.key]),
+      persistOnDisk: scoped.persistOnDisk,
+    };
   }
   return {
-    key: JSON.stringify([
-      projectForge.forge.id,
-      repoRoot,
-      projectForge.remote.host.toLowerCase(),
-      projectForge.remote.owner.toLowerCase(),
-      projectForge.remote.repo.toLowerCase(),
-    ]),
+    key: JSON.stringify(base),
     persistOnDisk: true,
   };
 }
@@ -248,6 +253,7 @@ export class ForgeCacheCoordinator {
   private minEvictedRefSeq = 0;
   private readonly failedAt = new Map<string, number>();
   private readonly viewerLogins = new Map<string, string>();
+  private readonly evictedContexts = new Set<string>();
   private readonly backgroundPromises = new Set<Promise<void>>();
 
   constructor(storeOrFactory: ForgeCacheStore | (() => ForgeCacheStore)) {
@@ -407,11 +413,24 @@ export class ForgeCacheCoordinator {
     return at !== undefined && now - at < SWR_COOLDOWN_MS;
   }
 
+  markContextActive(contextKey: string): void {
+    this.evictedContexts.delete(contextKey);
+  }
+
+  isContextEvicted(contextKey: string): boolean {
+    return this.evictedContexts.has(contextKey);
+  }
+
   evictContext(contextKey: string): number {
     this.cancelFlights((flight) => flight.contextKey === contextKey);
     this.clearRefSeqWhere((k) => k.includes(JSON.stringify(contextKey)));
     this.clearFailuresWhere((k) => k.includes(JSON.stringify(contextKey)));
     this.viewerLogins.delete(contextKey);
+    this.evictedContexts.delete(contextKey);
+    this.evictedContexts.add(contextKey);
+    while (this.evictedContexts.size > MAX_VIEWER_LOGINS) {
+      this.evictedContexts.delete(this.evictedContexts.values().next().value!);
+    }
     if (!this.hasOpenedStore()) return 0;
     return this.store.evictContext(contextKey);
   }
@@ -467,6 +486,7 @@ export class ForgeCacheCoordinator {
     this.refNumberSeq.clear();
     this.failedAt.clear();
     this.viewerLogins.clear();
+    this.evictedContexts.clear();
     this.ownedStore?.close();
     this.ownedStore = undefined;
   }
@@ -530,6 +550,7 @@ export function persistRefStatusData(
 
   writeGroup(data.prs, 'pr');
   writeGroup(data.issues, 'issue');
+  coordinator.markContextActive(ctx.key);
 
   for (const number of requestedNumbers) {
     if (!seen.has(number) && owns(number)) {
@@ -568,6 +589,7 @@ export function writeThroughForgeObservation(
       { payloadJson: JSON.stringify({ available: true, mergeState: observation.mergeState }), syncedAt },
       access,
     );
+    coordinator.markContextActive(ctx.key);
     return;
   }
   const writtenNumbers = normalizeNumbers([
