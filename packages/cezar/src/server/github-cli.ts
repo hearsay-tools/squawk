@@ -195,17 +195,6 @@ export function readLocalGitRemote(repoRoot: string): ForgeRemote | null {
   return chosen ? parseRemote(chosen) : null;
 }
 
-function resolveEffectiveHost(
-  remote: ForgeRemote | null,
-  rawEnvHost: string | undefined,
-): { effectiveHost: string; childGhHost: string | undefined } {
-  const effectiveHost = (remote?.host || rawEnvHost || DEFAULT_GITHUB_HOST).toLowerCase();
-  const childGhHost = remote?.host
-    ? (rawEnvHost || effectiveHost !== DEFAULT_GITHUB_HOST ? effectiveHost : undefined)
-    : rawEnvHost;
-  return { effectiveHost, childGhHost };
-}
-
 /**
  * Full GitHub cache context combining checkout root, live matched remote, `GH_HOST`, `GH_CONFIG_DIR`,
  * and local `authFingerprint` (never bare `[repoRoot, GH_HOST, GH_CONFIG_DIR]`).
@@ -216,8 +205,8 @@ export function githubContext(
 ): GithubContext {
   const sourceEnv = options?.env ?? process.env;
   const remote = readLocalGitRemote(repoRoot) ?? options?.remote ?? null;
-  const { effectiveHost, childGhHost } = resolveEffectiveHost(remote, sourceEnv.GH_HOST?.trim() || undefined);
-  const env = { GH_HOST: childGhHost, GH_CONFIG_DIR: sourceEnv.GH_CONFIG_DIR };
+  const effectiveHost = (remote?.host || sourceEnv.GH_HOST?.trim() || DEFAULT_GITHUB_HOST).toLowerCase();
+  const env = { GH_HOST: effectiveHost, GH_CONFIG_DIR: sourceEnv.GH_CONFIG_DIR };
   const auth = resolveGithubAuthFingerprint(sourceEnv, effectiveHost);
   const remoteTuple = remote
     ? [remote.host.toLowerCase(), remote.owner.toLowerCase(), remote.repo.toLowerCase()]

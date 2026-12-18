@@ -368,9 +368,10 @@ describe('GitHub cache context keying and local authFingerprint (hearsay-tools/s
 
     const tokA = githubCacheContext(repoDir, { env: { ...baseEnv, GH_TOKEN: 'ghp_one' } });
     const tokB = githubCacheContext(repoDir, { env: { ...baseEnv, GH_TOKEN: 'ghp_two' } });
+    const unsetHost = githubCacheContext(repoDir, { env: { GH_TOKEN: 'ghp_one', GH_CONFIG_DIR: configDir } });
     const entRotated = githubCacheContext(repoDir, { env: { ...baseEnv, GH_ENTERPRISE_TOKEN: 'ghe_ent_b', GH_TOKEN: 'ghp_one' } });
-    expect(tokA.env.GH_HOST).toBe('github.com');
-    expect(tokA.key).toBe(entRotated.key);
+    expect(tokA.env.GH_HOST).toBe('github.com'); expect(unsetHost.env.GH_HOST).toBe('github.com');
+    expect(unsetHost.key).toBe(tokA.key); expect(tokA.key).toBe(entRotated.key);
     expect(tokA.key).not.toBe(tokB.key);
 
     writeFileSync(join(configDir, 'hosts.yml'), 'github.com:\n    user: alice\n    oauth_token: gho_a\n');
@@ -379,14 +380,11 @@ describe('GitHub cache context keying and local authFingerprint (hearsay-tools/s
     expect(githubCacheContextKey(repoDir, undefined, baseEnv).key).not.toBe(userA.key);
     expect(resolveGithubAuthFingerprint(baseEnv, 'ghe.corp.test').fingerprint).toMatch(/^env:[0-9a-f]{16}$/);
 
-    vi.stubEnv('GH_HOST', 'ghe.corp.test');
-    vi.stubEnv('GH_ENTERPRISE_TOKEN', 'ghe_ent_a');
-    vi.stubEnv('GH_TOKEN', 'ghp_one');
+    vi.stubEnv('GH_HOST', 'ghe.corp.test'); vi.stubEnv('GH_ENTERPRISE_TOKEN', 'ghe_ent_a'); vi.stubEnv('GH_TOKEN', 'ghp_one');
     installVariantResponder(() => VARIANT_A);
     await fetchGithub(repoDir);
     const apiOpts = execFileMock.mock.calls.filter((c) => c[1][0] === 'api').map((c) => (c[2] as { env?: NodeJS.ProcessEnv }).env?.GH_HOST);
-    expect(apiOpts.length).toBeGreaterThan(0);
-    expect(apiOpts.every((h) => h === 'github.com')).toBe(true);
+    expect(apiOpts.length).toBeGreaterThan(0); expect(apiOpts.every((h) => h === 'github.com')).toBe(true);
   });
 
   it('resolves git config and hosts.yml once per readCachedRefStatuses batch', () => {
