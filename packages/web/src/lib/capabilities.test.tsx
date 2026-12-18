@@ -11,10 +11,7 @@ import {
   useCapabilityAvailability,
   useConversationsAvailability,
   usePageActions,
-  useWebhooksAvailability,
   useWorkersAvailability,
-  webhooksAvailability,
-  webhooksAvailable,
   workersAvailability,
   workersAvailable,
 } from '@/lib/capabilities'
@@ -58,12 +55,6 @@ describe('usePageActions', () => {
 })
 
 describe.each([
-  {
-    name: 'webhooks',
-    availabilityOf: webhooksAvailability,
-    availableOf: webhooksAvailable,
-    useAvailability: useWebhooksAvailability,
-  },
   {
     name: 'workers',
     availabilityOf: workersAvailability,

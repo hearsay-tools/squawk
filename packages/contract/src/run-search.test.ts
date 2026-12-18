@@ -197,6 +197,9 @@ describe('searchTokens / sqlPrefilterTokens', () => {
   it('widens prefilter and matches projected row labels in stored scope when dynamicRowLabels is enabled', () => {
     expect(sqlPrefilterTokens('Gold login', { dynamicRowLabels: true })).toEqual([]);
     const run = summary({ title: 'Plain task' });
+    const marked = { ...run, cockpitRowLabels: [{ id: 'hidden', text: 'Platinum', searchText: 'Gold', sidebarOnly: true }] };
+    expect(matchesRunSearch(marked, 'Gold')).toBe(false);
+    expect(matchesRunSearch(marked, 'Platinum')).toBe(false);
     expect(matchesRunSearch(run, 'Gold', { rowLabels: ['Gold'] })).toBe(true);
     expect(matchesRunSearch({ ...run, cockpitRowLabels: [{ id: 'tier', text: 'VIP', searchText: 'Platinum' }] }, 'Platinum')).toBe(true);
   });

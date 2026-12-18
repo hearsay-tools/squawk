@@ -167,8 +167,16 @@ export const cockpitTaskActionSchema = z.strictObject({
   ]),
 });
 export type CockpitTaskAction = z.infer<typeof cockpitTaskActionSchema>;
+export const MAX_COCKPIT_TASK_BADGES = 4;
+export const cockpitTaskBadgeSchema = z.strictObject({
+  id: cockpitItemIdSchema, order: z.int(), icon: text(80), label: text(120), title: text(320).optional(),
+  tone: z.enum(['neutral', 'success', 'pending', 'danger']).optional(),
+});
+export type CockpitTaskBadge = z.infer<typeof cockpitTaskBadgeSchema>;
+
 export const cockpitTaskItemsSchema = z.object({
   lines: z.array(cockpitTaskLineSchema),
+  badges: z.array(cockpitTaskBadgeSchema).max(MAX_COCKPIT_TASK_BADGES).default([]),
   actions: z.array(cockpitTaskActionSchema).max(MAX_COCKPIT_TASK_ACTIONS).default([]),
   tabGroups: z.array(cockpitTaskTabGroupSchema).default([]),
 });
@@ -194,6 +202,7 @@ export const cockpitTaskRowLabelSchema = z.strictObject({
   text: text(80),
   icon: text(80).optional(),
   title: text(160).optional(),
+  sidebarOnly: z.boolean().optional(),
   sidebarMark: z.boolean().optional(),
   searchText: text(160).optional(),
 });

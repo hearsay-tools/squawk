@@ -166,14 +166,14 @@ export async function getTaskActorHistory(project: ProjectContext, caller: Calle
   const actorRun = project.store.getRun(caller.runId);
   const target = project.store.getRun(id);
   authorizeTaskOperation(caller, actorRun, target, project.id, 'inspect');
-  return readRunHistoryPage(project.store.claims.sourceDataDir(id), id, cursor);
+  return readRunHistoryPage(project.store.claims.sourceDataDir(id), id, cursor, undefined, project.store.eventLog.transcript);
 }
 
 export async function getTaskActorHistoryContext(project: ProjectContext, caller: Caller, id: string) {
   const actorRun = project.store.getRun(caller.runId);
   const target = project.store.getRun(id);
   authorizeTaskOperation(caller, actorRun, target, project.id, 'inspect');
-  return deriveRunContextEvents(project.store.claims.sourceDataDir(id), id, openQuestionCardAskSeqs(target!));
+  return deriveRunContextEvents(project.store.claims.sourceDataDir(id), id, openQuestionCardAskSeqs(target!), project.store.eventLog.transcript);
 }
 
 export async function getTaskActorResult(

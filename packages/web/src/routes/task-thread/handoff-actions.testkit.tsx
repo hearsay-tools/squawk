@@ -16,7 +16,7 @@ export const handoffComponents = [{
 }]
 
 export const stopPath = '/runs/r1/cockpit-actions/stop-notify'
-export type HandoffState = 'none' | 'handoff' | 'note' | 'several' | 'removed'
+export type HandoffState = 'none' | 'handoff' | 'note' | 'several' | 'removed' | 'legacy'
 
 /** Server fixtures, independent of the project's badge data. */
 export function handoffItems(state: HandoffState) {
@@ -40,5 +40,10 @@ export function handoffItems(state: HandoffState) {
     id: 'handoff-stop', order: 20, label: 'Stop notifying', icon: 'bell-off',
     action: { kind: 'request', actionId: 'stop-notify', providerId: 'webhooks', successToast: 'Stopped notifying the webhook' },
   })
-  return { lines: [], tabGroups: [], actions }
+  const names = state === 'legacy' ? 'Task webhook' : actions[0]?.meta
+  const title = state === 'legacy' ? 'Task webhook: bot.example/hooks/cez' : actions[0]?.metaTitle
+  const badges = state === 'none' || state === 'handoff' ? [] : [{
+    id: 'notifying-status', order: 10, icon: 'send', tone: 'success', label: names ? `Notifying ${names}` : 'Notifying', title,
+  }]
+  return { lines: [], tabGroups: [], actions, badges }
 }

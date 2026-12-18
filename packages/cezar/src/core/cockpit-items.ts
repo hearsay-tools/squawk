@@ -1,4 +1,6 @@
+import { transcriptRegistry } from './cockpit-transcript-event.ts';
 import type { NewTaskOptionEntry } from './cockpit-new-task-options.ts';
+import type { CockpitTaskBadgeDefinition } from './cockpit-task-badges.ts';
 import type { TaskActionEntry } from './cockpit-task-actions.ts';
 import { z } from 'zod';
 import {
@@ -43,6 +45,7 @@ export interface CockpitTaskSummary {
   readonly id: string;
   readonly status: string;
   readonly archived: boolean;
+  readonly notify?: boolean | undefined;
   readonly automationId?: string | undefined;
 }
 
@@ -125,6 +128,7 @@ type TaskRowLabelEntry = {
 export type ActiveCockpitTaskFilters = readonly TaskFilterEntry[];
 
 export const newTaskOptionProviders = createKeyedRegistry<string, NewTaskOptionEntry>({ name: 'Cockpit new-task options', bootHint: 'Call sealCockpitItems() at boot.' });
+export const taskBadgeProviders = createKeyedRegistry<string, CockpitTaskBadgeDefinition>({ name: 'Cockpit task badges', bootHint: 'Call sealCockpitItems() at boot.' });
 export const taskActionProviders = createKeyedRegistry<string, TaskActionEntry>({ name: 'Cockpit task actions', bootHint: 'Call sealCockpitItems() at boot.' });
 const items = createKeyedRegistry<string, Entry>({ name: 'Cockpit items', bootHint: 'Call sealCockpitItems() at boot.' });
 const taskFilters = createKeyedRegistry<string, TaskFilterEntry>({ name: 'Cockpit task filters', bootHint: 'Call sealCockpitItems() at boot.' });
@@ -256,6 +260,8 @@ export function prepareCockpitItems(staged: {
 
 export function sealCockpitItems(): void {
   items.seal();
+  transcriptRegistry.seal();
+  taskBadgeProviders.seal();
   taskActionProviders.seal();
   newTaskOptionProviders.seal();
   sealTaskTabs();
@@ -409,7 +415,7 @@ export function cockpitTaskLines(run: CockpitTaskSummary, env: NodeJS.ProcessEnv
 }
 
 const EMPTY_ROW_LABELS: PreparedCockpitTaskRowLabels = { hasProviders: false, project: () => undefined };
-const ALLOWED_ROW_LABEL_FIELDS = new Set(['id', 'text', 'icon', 'title', 'sidebarMark', 'searchText']);
+const ALLOWED_ROW_LABEL_FIELDS = new Set(['id', 'text', 'icon', 'title', 'sidebarMark', 'sidebarOnly', 'searchText']);
 const MAX_INVALID_ROW_LABEL_WARNINGS = 256;
 const warnedInvalidRowLabels = new Set<string>();
 
@@ -503,7 +509,7 @@ export function prepareCockpitTaskRowLabels(
   return {
     hasProviders: true,
     project(run: CockpitTaskSummary): CockpitTaskRowLabel[] | undefined {
-      const summary = freezeTaskSummary(run);
+      const summary = Object.freeze({ ...freezeTaskSummary(run), notify: run.notify });
       const labels: CockpitTaskRowLabel[] = [];
       for (const { id, pluginName, resolve } of resolvers) {
         if (labels.length >= MAX_COCKPIT_TASK_ROW_LABELS) break;

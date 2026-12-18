@@ -5,8 +5,6 @@ import { realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { PROJECT_TAGS_MAX, PROJECT_TAG_MAX_LENGTH } from '@open-mercato/cezar-contract/project-limits';
-import type { ProjectWebhook, WebhookTrigger } from '@open-mercato/cezar-contract';
-import { projectWebhooks, redactWebhook } from './webhooks.ts';
 import { forgeKindOfRemote, forgeWebRoot, remoteRepositoryIdentity } from '../core/forge-registry.ts';
 import { createRootProbeCache } from './root-probe-cache.ts';
 import { getRepoInfo, getRepoRemote } from '../core/git.ts';
@@ -188,12 +186,6 @@ type WorkspaceProjectWithoutWebhook = {
 };
 
 export interface ProjectListEntry extends WorkspaceProjectWithoutWebhook {
-  /** The task webhook (#589), token redacted: the wire only says whether one is set. `triggers`
-   *  only when stored (hearsay-tools/cezarion#1356). */
-  webhook?: { url: string; tokenSet: boolean; triggers?: WebhookTrigger[] };
-  /** Every project webhook, tokens redacted (hearsay-tools/cezarion#1576). `webhook` above is the
-   *  first of them with task notifications on. */
-  webhooks?: ProjectWebhook[];
   /** `missing` = root gone/unreadable; `not-git` = exists but no `.git`. */
   status: ProjectStatus;
   /** Current branch when cheaply available (omitted e.g. on an unborn HEAD). */
@@ -223,14 +215,12 @@ export interface RootProbe {
 }
 
 /**
- * One registry entry as it may leave the server: the webhook token is swapped for `tokenSet`
+ * One registry entry as it may leave the server: omit both saved destination fields
  * (#589). Every route and CLI that prints an entry goes through here — the registry is
  * `.passthrough()`, so spreading a raw entry onto the wire is how a secret would leak.
  */
 export function toProjectListEntry(project: WorkspaceProject, probe: RootProbe): ProjectListEntry {
   const { webhook: _legacy, webhooks: _stored, ...rest } = project;
-  const webhooks = projectWebhooks(project);
-  const task = webhooks.find((entry) => entry.tasks);
   return defined({
     ...rest,
     status: probe.status,
@@ -238,16 +228,6 @@ export function toProjectListEntry(project: WorkspaceProject, probe: RootProbe):
     forge: probe.forge,
     repoUrl: probe.repoUrl,
     repoIdentity: probe.repoIdentity,
-    ...(task
-      ? {
-          webhook: {
-            url: task.url,
-            tokenSet: Boolean(task.token),
-            ...(task.triggers === undefined ? {} : { triggers: task.triggers }),
-          },
-        }
-      : {}),
-    ...(webhooks.length > 0 ? { webhooks: webhooks.map(redactWebhook) } : {}),
   });
 }
 

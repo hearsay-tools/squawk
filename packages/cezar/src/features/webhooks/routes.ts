@@ -1,3 +1,4 @@
+import { appendHandoff } from './transcript.ts';
 import { runIdParamSchema } from '@hearsay-tools/squawk/plugin/contract/events';
 import { notifyRunInputSchema } from '@hearsay-tools/squawk/plugin/contract/run-requests';
 import type { ServerProjectHandle } from '@hearsay-tools/squawk/plugin';
@@ -19,7 +20,6 @@ import {
   updateProjectWebhookInputSchema,
   type NoBootProjectErrorCode,
 } from '@hearsay-tools/squawk/plugin/contract/projects';
-import { defined } from '../../core/defined.ts';
 import { productEnv } from '../../core/product-env.ts';
 import type { Home } from '../../home/home.ts';
 import { productIdentity } from '../../home/identity.ts';
@@ -63,9 +63,7 @@ export async function destinations(project: Pick<ServerProjectHandle, 'id' | 'ro
 
 /** The route and the menu request must record the same delivery event, even on a finished run. */
 export function setNotification(project: ServerProjectHandle, id: string, notify: boolean, message?: string) {
-  const run = project.store.updateRun(id, { notify: notify ? true : undefined });
-  if (run) project.store.eventLog.appendEvent(id, { type: 'handoff', notify, ...(message === undefined ? {} : { message }) });
-  return run;
+  return appendHandoff(project.store, id, notify, message);
 }
 
 /** Project-scoped Hono routes for `/agent-webhooks` and `/agent-webhooks/:webhook`. */
@@ -78,7 +76,7 @@ export function createAgentWebhooksRoutes(deps: AgentWebhooksRouteDeps) {
       const { notify, message } = c.req.valid('json');
       if (!project.store.getRun(id)) return c.json({ error: 'not found' }, 404);
       if (notify && !(await destinations(project)).length) return c.json({ error: NO_WEBHOOK_ERROR }, 400);
-      const run = setNotification(project, id, notify, message);
+      const run = await setNotification(project, id, notify, message);
       return run ? c.json(run) : c.json({ error: 'not found' }, 404);
     })
     .get('/agent-webhooks', async (c) => {
@@ -235,7 +233,7 @@ export function createProjectWebhooksRoutes(deps: ProjectWebhooksRouteDeps) {
       });
       if ('error' in answer) return c.json({ error: answer.error, ...(answer.code ? { code: answer.code } : {}) }, answer.status);
       const project = answer.body.project;
-      const body: UpdateProjectResponse = { project: defined({ ...project, webhook: project.webhook && defined(project.webhook) }) };
+      const body: UpdateProjectResponse = { project };
       return c.json(body);
     })
 

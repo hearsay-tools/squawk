@@ -82,8 +82,6 @@ export interface FoldState {
   seenInputs: Set<string>
   /** The live card per registered port (#781): state events mutate it, a re-registration replaces it. */
   previewByPort: Map<number, { turn: DraftTurn; draft: DraftEntry }>
-  /** Whether a `handoff` event already turned notify on, so a later one reads as a note (#589). */
-  handedOff: boolean
 }
 
 export function createFoldState(): FoldState {
@@ -99,7 +97,6 @@ export function createFoldState(): FoldState {
     outcomesByRequest: new Map(),
     seenInputs: new Set(),
     previewByPort: new Map(),
-    handedOff: false,
   }
 }
 

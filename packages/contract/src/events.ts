@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { cockpitItemIdSchema } from './cockpit-items.ts';
 import { conversationMessageSchema, requestOutcomeSchema } from './conversations.ts';
 import { agentInputSchema } from './agent-input.ts';
 import { workerOutcomeSchema } from './worker-outcome.ts';
@@ -28,6 +29,18 @@ export const runEventSchema = z.looseObject({
   type: z.string(),
 });
 export type RunEvent = z.infer<typeof runEventSchema>;
+
+const noteText = (limit: number) => z.string().regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u)
+  .refine(value => value.trim() === value && [...value].length <= limit);
+export const cockpitNotePayloadSchema = z.strictObject({
+  text: noteText(2000), detail: noteText(2000).optional(), tone: z.enum(['dim', 'danger']),
+  icon: noteText(80).optional(), iconSlot: cockpitItemIdSchema.optional(), showClock: z.boolean().optional(),
+});
+export type CockpitNotePayload = z.infer<typeof cockpitNotePayloadSchema>;
+/** Strip local evidence and any other additions, even when the writer is no longer installed. */
+export const cockpitNoteEventSchema = z.object({
+  type: z.literal('cockpit.note'), seq: z.int().positive(), ts: z.string(), ...cockpitNotePayloadSchema.shape,
+});
 
 /** Non-human input never masquerades as a user-message/ask answer. */
 export const conversationMessageEventSchema = runEventSchema.extend({ type: z.literal('conversation-message'), message: conversationMessageSchema, delivery: z.enum(['queued', 'delivered', 'consumed', 'not-delivered']), deliveredAt: z.iso.datetime().optional(), consumedAt: z.iso.datetime().optional() });

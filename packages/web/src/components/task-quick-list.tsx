@@ -1,6 +1,5 @@
 import { SquawkCode } from '@/components/squawk-code'
 import { projectAddress } from '@/api/run-address'
-import { SendIcon } from 'lucide-react'
 import * as React from 'react'
 import { openCardsOf } from '@open-mercato/cezar-api-client/contract/cards'
 import { isSweepable } from '@open-mercato/cezar-api-client/contract/run-predicates'
@@ -22,7 +21,6 @@ import { TaskCardBadge } from '@/components/task-card-badge'
 import { TaskSectionCard, TaskSectionHeading, TaskSectionStrip } from '@/components/task-section-card'
 import { UNREAD_ROW_CLASS, UnreadMark } from '@/components/unread-mark'
 import { deriveAttention } from '@/lib/attention'
-import { useWebhooksAvailability } from '@/lib/capabilities'
 import { runStatusPresentation } from '@/lib/status-semantics'
 import { ELLIPSIS_HIDDEN_CLASS, useEllipsisHiddenChildren } from '@/lib/ellipsis-hidden'
 import { useAgeDropped } from '@/lib/use-age-dropped'
@@ -59,7 +57,6 @@ export function TaskQuickList({
   runs,
   origin,
   taskFilters,
-  webhooks = true,
   onOriginChange,
   currentRunId = null,
   now = Date.now(),
@@ -73,8 +70,6 @@ export function TaskQuickList({
   origin: TaskOrigin
   /** Active plugin task-list filters published by the host (`health.cockpitTaskFilters`). */
   taskFilters: readonly CockpitTaskFilterItem[]
-  /** `useWebhooksAvailability() !== 'absent'`: false hides the task-row webhook notify glyph. */
-  webhooks?: boolean
   onOriginChange: (origin: TaskOrigin) => void
   /** The run open at `/tasks/:id`, so its row can show as active. */
   currentRunId?: string | null
@@ -136,7 +131,6 @@ export function TaskQuickList({
           now={now}
           onTogglePin={onTogglePin}
           onArchiveRun={onArchiveRun}
-          webhooks={webhooks}
         />
       )}
     </div>
@@ -277,7 +271,6 @@ export function QuickListBuckets({
   onTogglePin,
   onArchiveRun,
   sectionProjectId = scope,
-  webhooks = true,
 }: {
   buckets: QuickListBucket[]
   sectionProjectId?: string | null
@@ -286,12 +279,10 @@ export function QuickListBuckets({
   scope?: string | null
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
   onArchiveRun?: ((run: RunSummary) => void | Promise<unknown>) | undefined
-  /** `useWebhooksAvailability() !== 'absent'`: false hides the task-row webhook notify glyph. */
-  webhooks?: boolean
 }) {
   const headingId = React.useId()
   const sections = useSidebarSections(sectionProjectId)
-  const renderRow = (row: QuickListRow, inWorkingGroup = false) => <RunRow inWorkingGroup={inWorkingGroup} run={row.run} queuePosition={row.queuePosition} currentRunId={currentRunId} now={now} scope={scope} webhooks={webhooks} onTogglePin={onTogglePin} onArchiveRun={onArchiveRun} />
+  const renderRow = (row: QuickListRow, inWorkingGroup = false) => <RunRow inWorkingGroup={inWorkingGroup} run={row.run} queuePosition={row.queuePosition} currentRunId={currentRunId} now={now} scope={scope} onTogglePin={onTogglePin} onArchiveRun={onArchiveRun} />
 
   return (
     <div className="flex flex-col gap-3">
@@ -381,7 +372,7 @@ function RowLabelMark({ label }: { label: CockpitTaskRowLabel }) {
       role="img"
       aria-label={title}
       title={title}
-      className="mr-[4px] inline-block shrink-0 align-[-1px] text-semantic-info"
+      className={cn('mr-[4px] inline-block shrink-0 align-[-1px]', !label.sidebarOnly && 'text-semantic-info')}
     >
       <Icon aria-hidden="true" className="size-[10px]" />
     </span>
@@ -440,7 +431,6 @@ function RunRow({
   currentRunId,
   now,
   scope,
-  webhooks = true,
   inWorkingGroup = false,
   onTogglePin,
   onArchiveRun,
@@ -451,7 +441,6 @@ function RunRow({
   now: number
   /** Explicit `/p/<id>` link scope for a non-active project's row; null = the active scope. */
   scope: string | null
-  webhooks?: boolean
   inWorkingGroup?: boolean
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
   /** Archive this row (#780). Where references are inert (touch, the mobile shell) the swipe
@@ -556,7 +545,6 @@ function RunRow({
               isActive={isActive}
               inertReferences={inertReferences}
               overflowContainer={overflowContainer}
-              webhooks={webhooks}
             />
             <RunRowMetaEnd run={run} inertReferences={inertReferences} overflowRef={meta.references.length ? setOverflowContainer : undefined} />
           </div>
@@ -698,7 +686,6 @@ function RunRowMetaLine({
   isActive,
   inertReferences,
   overflowContainer,
-  webhooks = true,
 }: {
   run: RunSummary
   meta: RunRowMeta
@@ -708,13 +695,11 @@ function RunRowMetaLine({
   isActive: boolean
   inertReferences: boolean
   overflowContainer: HTMLSpanElement | null
-  webhooks?: boolean
 }) {
   const { stateWord, references, age, key } = meta
-  const showNotify = webhooks && run.notify === true
   const sidebarMarks = (run.cockpitRowLabels ?? []).filter((label) => label.sidebarMark === true)
   const openCards = run.archived ? [] : openCardsOf(run)
-  const metaKey = [key, showNotify, sidebarMarks.map((label) => label.id).join(','), openCards.length].join('|')
+  const metaKey = [key, openCards.length].join('|')
   const referenceScope = useReferenceScope()
   // Width priority on the meta line, every row (#729): the age is the least important item and
   // goes first, whole and with its separator, before anything is ellipsized. The hand-off glyph
@@ -732,7 +717,7 @@ function RunRowMetaLine({
     plain inertInline={inertReferences} fitContainer overflowContainer={overflowContainer} />)
   if (age && !ageDropped) parts.push(<span key="age" data-slot="task-row-age" className="tabular-nums">{age}</span>)
 
-  const hasLead = showNotify || sidebarMarks.length > 0
+  const hasLead = sidebarMarks.length > 0
 
   return (
     <div
@@ -748,23 +733,6 @@ function RunRowMetaLine({
       )}
     >
       {sidebarMarks.map((label) => <RowLabelMark key={label.id} label={label} />)}
-      {/* Handed off to the task webhook (#729): at the line's start, after any row label marks, in the line's own colour
-          (`currentColor`: `--soft-foreground`, one step up when selected) — a fact, not a
-          status, so no tone. NOT part of `parts`: it must not count as content for the
-          needs-you fallback above, and it takes no separator. */}
-      {showNotify ? (
-        // A wrapper, not the bare svg: an HTML `title` is the tooltip, where an svg needs a
-        // `<title>` child that would leak into the line's text.
-        <span
-          data-slot="task-row-notify"
-          role="img"
-          aria-label="Notifying the task webhook"
-          title="Notifying the task webhook"
-          className="mr-[4px] inline-block shrink-0 align-[-1px]"
-        >
-          <SendIcon aria-hidden="true" className="size-[10px]" />
-        </span>
-      ) : null}
       {parts.length ? parts.flatMap((part, index) => (index ? [<MetaSeparator key={`sep-${index}`} />, part] : [part])) : hasLead ? null : ' '}
     </div>
   )
@@ -782,7 +750,6 @@ export function TaskQuickListContainer({ showViewControls = true, projectId: exp
   const pin = usePinRun(projectAddress({ projectId: scope, boot }))
   const archive = useSidebarArchive(projectAddress({ projectId: scope, boot }), onNavigate)
   const health = useHealth()
-  const webhooks = useWebhooksAvailability() !== 'absent'
   const [origin, setOrigin, taskFilters] = useSidebarOrigin()
   // Project-prefix-agnostic matches (step 3.2): `/p/<id>/tasks/:id` must light its row too.
   const match = useProjectMatch('/tasks/:id/*')
@@ -814,7 +781,6 @@ export function TaskQuickListContainer({ showViewControls = true, projectId: exp
         runs={runs.data}
         origin={origin}
         taskFilters={taskFilters}
-        webhooks={webhooks}
         onOriginChange={setOrigin}
         // Both matches: `/tasks/:id` and its `/changes` and `/files` children all keep the row lit.
         currentRunId={match?.params.id ?? exact?.params.id ?? null}

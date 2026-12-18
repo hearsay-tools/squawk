@@ -3,6 +3,7 @@
  * sequence numbers, the live `run.event` fan-out and the reference markers an event carries.
  * `RunStore` keeps one of these as `store.eventLog`; the redaction it applies is `run-redaction.ts`.
  */
+import { transcriptFor } from './event-history.ts';
 import { pullRequestWebUrl } from '../core/forge-registry.ts';
 import { appendFileSync } from 'node:fs';
 import { runPullRequestSchema } from '@open-mercato/cezar-contract/runs';
@@ -55,7 +56,14 @@ export interface RunEventLogState {
 }
 
 export class RunEventLogTopic implements RunEventLog, RunMarkerRefs {
-  constructor(private readonly dataDir: string, private readonly state: RunEventLogState) {}
+  readonly transcript = transcriptFor(id => this.state.sourceDataDir(id));
+
+  constructor(private readonly dataDir: string, private readonly state: RunEventLogState) {
+    const detach = state.published.subscribe({
+      'run.deleted': ({ runId }) => this.transcript.delete(runId),
+      'store.closed': () => { this.transcript.clear(); detach(); },
+    });
+  }
 
   appendEvent(runId: string, event: { type: string; stepId?: string | undefined; [key: string]: unknown }, options?: RunEventAppendOptions): RunEvent {
     const run = this.state.record(runId);
@@ -66,7 +74,8 @@ export class RunEventLogTopic implements RunEventLog, RunMarkerRefs {
     // Scrub credentials before the event touches disk or the live wire (#427):
     // tool-result output is persisted verbatim and served back over the API, so
     // a secret in an agent's command output would otherwise land in `.ai/cezar/`.
-    const full: RunEvent & { stepId?: string } = this.state.redaction.redact(defined({ ...event, seq, ts: new Date().toISOString() }));
+    const marker = options?.synthetic && this.transcript.standalone(event.type) ? { synthetic: true } : {};
+    const full: RunEvent & { stepId?: string } = this.state.redaction.redact(defined({ ...event, ...marker, seq, ts: new Date().toISOString() }));
     // Sync append keeps event order without a write queue; local NDJSON
     // appends at agent-event rates are effectively free.
     if (!hasPlainHistory(this.dataDir, runId)) restoreHistory(this.dataDir, runId);

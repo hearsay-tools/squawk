@@ -1,5 +1,5 @@
 import type { CockpitNavigationItem } from '@open-mercato/cezar-api-client'
-import { ActivityIcon, FileTextIcon, PuzzleIcon } from 'lucide-react'
+import { ActivityIcon, FileTextIcon, PuzzleIcon, SendIcon } from 'lucide-react'
 import { stripProjectPrefix } from '@/lib/project-router'
 import { GitBranchIcon, SettingsIcon, SparklesIcon, WorkflowIcon, ZapIcon } from '@/components/design-icons'
 import { BellIcon, CircleCheckIcon, Settings2Icon, WrenchIcon } from '@/components/design-icons'
@@ -55,7 +55,7 @@ const WORKSPACE_ITEMS: NavItem[] = [
 ]
 
 const icons = new Map<string, NavItem['icon']>([
-  ['activity', ActivityIcon], ['file-text', FileTextIcon], ['zap', ZapIcon],
+  ['activity', ActivityIcon], ['file-text', FileTextIcon], ['zap', ZapIcon], ['send', SendIcon],
 ])
 
 export function cockpitIcon(icon: string | undefined): NavItem['icon'] {

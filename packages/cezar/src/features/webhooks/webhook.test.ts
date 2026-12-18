@@ -434,7 +434,7 @@ describe('TaskWebhook', () => {
     const after = store.getRun(run.id)!;
     expect(after.status).toBe('done');
     expect(after.webhook?.lastError).toBe('Bot: HTTP 503');
-    const failed = store.readEvents(run.id).filter((event) => event.type === 'webhook.failed');
+    const failed = store.readEvents(run.id).flatMap(localEvidence).filter((event) => event.type === 'webhook.failed');
     expect(failed).toHaveLength(1);
     expect(failed[0]).toMatchObject({ event: 'task.status', attempts: 3, status: 503 });
   });
@@ -474,7 +474,7 @@ describe('TaskWebhook', () => {
     setRunStatus(store, run.id, RUN_STATUS.done);
     await webhook.idle();
     expect(calls).toEqual([]);
-    const logged = store.readEvents(run.id).filter((event) => event.type === 'webhook.dry-run');
+    const logged = store.readEvents(run.id).flatMap(localEvidence).filter((event) => event.type === 'webhook.dry-run');
     expect(logged).toHaveLength(1);
     expect(logged[0]).toMatchObject({ event: 'task.status', payload: { status: RUN_STATUS.done, previousStatus: 'queued', state: 'done' } });
     expect(JSON.stringify(logged[0])).not.toContain('secret-token');
@@ -526,7 +526,7 @@ describe('TaskWebhook', () => {
     // B's success does not hide A's failure.
     expect(after.webhook).toMatchObject({ lastError: 'Broken bot: HTTP 500', lastErrorWebhookId: 'a' });
     expect(after.webhook?.lastDeliveredAt).toBeDefined();
-    const failed = store.readEvents(run.id).filter((event) => event.type === 'webhook.failed');
+    const failed = store.readEvents(run.id).flatMap(localEvidence).filter((event) => event.type === 'webhook.failed');
     expect(failed).toEqual([expect.objectContaining({ webhookId: 'a', webhookName: 'Broken bot', status: 500 })]);
   });
 
@@ -722,7 +722,7 @@ describe('sendAgentReport', () => {
       data: { severity: 'low' },
       task: expect.objectContaining({ id: run.id }),
     });
-    expect(store.readEvents(run.id).filter((event) => event.type === 'webhook.report')).toEqual([
+    expect(store.readEvents(run.id).flatMap(localEvidence).filter((event) => event.type === 'webhook.report')).toEqual([
       expect.objectContaining({ webhookId: 'friction', webhookName: 'Friction reports', ok: true, title: 'Squeal denied an edit' }),
     ]);
     expect(store.getRun(run.id)!.status).toBe('queued');
@@ -736,10 +736,30 @@ describe('sendAgentReport', () => {
     });
     expect(result).toMatchObject({ ok: false, attempts: WEBHOOK_ATTEMPTS, status: 503, error: 'HTTP 503' });
     expect(calls).toHaveLength(WEBHOOK_ATTEMPTS);
-    expect(store.readEvents(run.id).filter((event) => event.type === 'webhook.report')).toEqual([
+    expect(store.readEvents(run.id).flatMap(localEvidence).filter((event) => event.type === 'webhook.report')).toEqual([
       expect.objectContaining({ ok: false, error: 'HTTP 503', webhookName: 'Friction reports' }),
     ]);
     expect(store.getRun(run.id)!.status).toBe('queued');
+  });
+
+  it('removes a reflected endpoint token from errors, public notes and structured report evidence', async () => {
+    const run = store.create();
+    const result = await sendAgentReport({
+      projectId: 'proj', webhook: report, input: { runId: run.id, title: 'Title secret-token', message: 'm' }, store, dryRun: false,
+      fetch: async () => { throw Error('rejected secret-token'); }, sleep: async () => undefined,
+    });
+    expect(result.ok).toBe(false);
+    expect(JSON.stringify([result, store.readEvents(run.id)])).not.toContain('secret-token');
+  });
+
+  it('scrubs short quoted and punctuated credentials without changing status words', async () => {
+    const run = store.create();
+    const result = await sendAgentReport({
+      projectId: 'proj', webhook: { ...report, token: 't' }, input: { runId: run.id, message: 'm' }, store, dryRun: false,
+      fetch: async () => { throw Error('status: "t", (t).'); }, sleep: async () => undefined,
+    });
+    expect(result.error).toBe('status: "[redacted]", ([redacted]).');
+    expect(store.readEvents(run.id).flatMap(localEvidence)[0]?.error).toBe(result.error);
   });
 
   it('sends nothing under dry run and never logs the token', async () => {
@@ -751,3 +771,7 @@ describe('sendAgentReport', () => {
     expect(JSON.stringify(store.readEvents(run.id))).not.toContain('secret-token');
   });
 });
+
+function localEvidence(event: { type: string; evidence?: unknown }) {
+  return event.type === 'cockpit.note' && event.evidence ? [event.evidence as Record<string, unknown>] : [];
+}

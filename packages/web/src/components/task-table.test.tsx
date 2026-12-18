@@ -105,6 +105,7 @@ describe('TaskTable', () => {
           { id: 'automation', text: 'Nightly', icon: 'zap', title: 'Automation: Nightly' },
           { id: 'tier', text: 'Gold', icon: 'unknown-icon' },
           { id: 'plain', text: 'No icon' },
+          { id: 'hidden', text: 'Sidebar only', sidebarMark: true, sidebarOnly: true },
         ],
       }),
       runners: RUNNERS_RESPONSE,
@@ -116,6 +117,7 @@ describe('TaskTable', () => {
     )
 
     const group = container.querySelector('[data-slot="task-row-labels"]') as HTMLElement
+    expect(container.textContent).not.toContain('Sidebar only')
     expect(group.className).toContain('max-w-[55%]')
     expect(group.className).toContain('overflow-hidden')
     const pills = [...group.querySelectorAll('[data-slot="task-row-label"]')]

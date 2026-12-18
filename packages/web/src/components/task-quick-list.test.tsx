@@ -44,6 +44,7 @@ function healthClient(filters: CockpitTaskFilterItem[] = AUTO_FILTERS) {
 const ago = (ms: number) => new Date(NOW - ms).toISOString()
 
 let seq = 0
+const notifyMark = { id: 'notify', text: 'Notifying the task webhook', icon: 'send', sidebarMark: true, sidebarOnly: true }
 
 /** A task matched by the Automations plugin filter and row-label provider (hearsay-tools/squawk#5459, hearsay-tools/squawk#5460). */
 function auto(over: Partial<RunRecord> = {}): RunSummary {
@@ -51,13 +52,13 @@ function auto(over: Partial<RunRecord> = {}): RunSummary {
     ...run(over),
     automationId: 'auto-1',
     cockpitFilters: ['automations'],
-    cockpitRowLabels: [{ id: 'automation', text: 'auto-1', icon: 'zap', title: 'Automation: auto-1', sidebarMark: true }],
+    cockpitRowLabels: [{ id: 'automation', text: 'auto-1', icon: 'zap', title: 'Automation: auto-1', sidebarMark: true }, ...(over.notify ? [notifyMark] : [])],
   }
 }
 
 function run(over: Partial<RunRecord> = {}): RunSummary {
   seq += 1
-  return summaryOf({
+  const summary = summaryOf({
     id: `r${seq}`,
     title: `Task ${seq}`,
     workflow: 'default',
@@ -70,6 +71,7 @@ function run(over: Partial<RunRecord> = {}): RunSummary {
     steps: [],
     ...over,
   })
+  return over.notify ? { ...summary, cockpitRowLabels: [notifyMark] } : summary
 }
 
 /** Where the router currently is — the whole-row click vs nested-control assertions read this. */
@@ -1521,12 +1523,11 @@ describe('notifying glyph and age-first overflow on the meta line (#729)', () =>
     expect(metaEl('on').textContent).toBe('1m')
   })
 
-  it('hides the send glyph when webhooks is false and keeps row meta intact', () => {
+  it('hides the send glyph without a projected mark and keeps row meta intact', () => {
     renderList({
-      webhooks: false,
       runs: [
-        run({ id: 'on', status: RUN_STATUS.running, notify: true }),
-        run({ id: 'solo', status: RUN_STATUS.queued, notify: true }),
+        { ...run({ id: 'on', status: RUN_STATUS.running, notify: true }), cockpitRowLabels: [] },
+        { ...run({ id: 'solo', status: RUN_STATUS.queued, notify: true }), cockpitRowLabels: [] },
       ],
     })
     expect(glyph('on')).toBeNull()
@@ -1535,12 +1536,12 @@ describe('notifying glyph and age-first overflow on the meta line (#729)', () =>
     expect(metaEl('solo').textContent).toBe('Queued #1')
   })
 
-  it('gates the send glyph in TaskQuickListContainer on capabilities.webhooks, keeping it visible while health loads', async () => {
+  it('gates the send glyph in TaskQuickListContainer on the projected mark, keeping it visible while health loads', async () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)))
-    const mountContainer = (health?: unknown) => {
+    const mountContainer = (health?: unknown, marked = true) => {
       const client = createQueryClient()
       if (health !== undefined) client.setQueryData(queryKeys.health, health)
-      client.setQueryData(queryKeys.runs.list('demo'), [run({ id: 'live', status: RUN_STATUS.running, notify: true })])
+      client.setQueryData(queryKeys.runs.list('demo'), [{ ...run({ id: 'live', status: RUN_STATUS.running, notify: true }), cockpitRowLabels: marked ? [notifyMark] : [] }])
       client.setQueryData(['demo', 'ui-state'], {})
       return render(
         <QueryClientProvider client={client}>
@@ -1557,7 +1558,7 @@ describe('notifying glyph and age-first overflow on the meta line (#729)', () =>
     expect(glyph('live')).not.toBeNull()
     loading.unmount()
 
-    const absent = mountContainer({ capabilities: {} })
+    const absent = mountContainer({ capabilities: {} }, false)
     expect(glyph('live')).toBeNull()
     absent.unmount()
 

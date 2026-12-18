@@ -1,3 +1,4 @@
+import { deliveryNote, handoffEvidence } from './transcript.ts';
 import { projectPaths } from '../../project-paths.ts';
 import { productEnv } from '../../core/product-env.ts';
 import type { Home } from '../../home/home.ts';
@@ -86,6 +87,22 @@ export interface TaskWebhookOptions {
   timeoutMs?: number;
 }
 
+function scrub(text: string, token?: string) {
+  if (!token) return text;
+  // Short configured values can also be letters in ordinary prose and status names.
+  if (token.length < 4) return text.replaceAll(token, (match, offset: number) => {
+    const adjacent = (text[offset - 1] ?? '') + (text[offset + token.length] ?? '');
+    return /[\p{L}\p{N}_]/u.test(adjacent) ? match : '[redacted]';
+  });
+  return text.replaceAll(token, '[redacted]');
+}
+
+/** The outgoing payload never contains authorization. Also scrub reflected secrets in free text. */
+function localPayload(payload: TaskWebhookPayload, token?: string): TaskWebhookPayload {
+  if (!token) return payload;
+  return JSON.parse(JSON.stringify(payload, (_, value: unknown) => typeof value === 'string' ? scrub(value, token) : value)) as TaskWebhookPayload;
+}
+
 /** One POST, no retries. Shared by the queue and `POST /projects/:id/webhook/test`. */
 export async function deliverOnce(
   target: WebhookEndpoint,
@@ -113,7 +130,7 @@ export async function deliverOnce(
     const name = error instanceof Error ? error.name : '';
     if (name === 'TimeoutError' || name === 'AbortError') return { ok: false, error: 'timed out' };
     const cause = error instanceof Error && error.cause instanceof Error ? `: ${error.cause.message}` : '';
-    return { ok: false, error: `${error instanceof Error ? error.message : String(error)}${cause}`.slice(0, 500) };
+    return { ok: false, error: scrub(`${error instanceof Error ? error.message : String(error)}${cause}`, target.token).slice(0, 500) };
   }
 }
 
@@ -172,9 +189,10 @@ export class TaskWebhook {
     this.unsubscribe = lifecycle.subscribe({
       'run.created': ({ run }) => this.created(run),
       'run.attention-changed': (change) => this.attentionChanged(change),
-      'run.event': ({ runId, event }) => {
-        if (!this.disposed && event.type === 'handoff' && event.notify === true) {
-          this.subscribed(runId, typeof event.message === 'string' ? event.message : undefined);
+      'run.event': ({ runId, event, synthetic }) => {
+        const evidence = handoffEvidence(event);
+        if (!this.disposed && !synthetic && evidence?.notify === true) {
+          this.subscribed(runId, typeof evidence.message === 'string' ? evidence.message : undefined);
         }
       },
       'store.closed': () => this.dispose(),
@@ -311,23 +329,23 @@ export class TaskWebhook {
     const payload = await this.payload(pending, projectId, target);
     const runId = pending.run.id;
     if (this.options.dryRun ?? productEnv('DRY_RUN') === '1') {
-      this.store.eventLog.appendEvent(runId, { type: 'webhook.dry-run', event: payload.event, payload });
+      this.store.eventLog.appendEvent(runId, deliveryNote({ type: 'webhook.dry-run', event: payload.event, payload: localPayload(payload, target.token) }));
       this.recordOutcome(runId, target, { ok: true });
       return;
     }
     const { result, attempts } = await deliverWithRetries(target, payload, this.options);
     this.recordOutcome(runId, target, result);
     if (result.ok) return;
-    this.store.eventLog.appendEvent(runId, {
+    this.store.eventLog.appendEvent(runId, deliveryNote({
       type: 'webhook.failed',
       event: payload.event,
       deliveryId: payload.deliveryId,
       webhookId: target.id,
-      webhookName: target.name,
+      webhookName: scrub(target.name, target.token),
       attempts,
       error: (result.error ?? 'delivery failed').slice(0, 500),
       ...(result.status === undefined ? {} : { status: result.status }),
-    });
+    }));
   }
 
   /** `run.webhook`: a success clears an error only when it came from the same webhook, so one
@@ -445,17 +463,17 @@ export async function sendAgentReport(options: AgentReportOptions): Promise<Agen
       }));
   // A run read from `.ai/squawk/` stays unchanged: the report was delivered, its transcript note is skipped.
   if (run && options.store && options.store.claims.runOwnership(run.id) !== 'fallback') {
-    options.store.eventLog.appendEvent(run.id, {
+    options.store.eventLog.appendEvent(run.id, deliveryNote({
       type: 'webhook.report',
       webhookId: webhook.id,
-      webhookName: webhook.name,
+      webhookName: scrub(webhook.name, webhook.token),
       deliveryId: payload.deliveryId,
       ok: outcome.ok,
-      ...(input.title === undefined ? {} : { title: input.title }),
+      ...(input.title === undefined ? {} : { title: scrub(input.title, webhook.token) }),
       ...(outcome.dryRun ? { dryRun: true } : {}),
       ...(outcome.status === undefined ? {} : { status: outcome.status }),
       ...(outcome.error === undefined ? {} : { error: outcome.error }),
-    });
+    }));
   }
   return outcome;
 }

@@ -22,6 +22,7 @@ import { cockpitSettingsSections, cockpitSettingsFields } from '../core/cockpit-
 import { checkCockpitScreenEntity } from '../core/cockpit-screen-registry.ts';
 import { UNREADABLE_RUN_ERROR } from './runs-routes-helpers.ts';
 import type { ProjectApiEnv } from './server-types.ts';
+import { cockpitTaskBadges } from '../core/cockpit-task-badges.ts';
 import { cockpitTaskActions, dispatchTaskAction } from '../core/cockpit-task-actions.ts';
 import { jsonZodValidator, paramZodValidator, queryZodValidator } from './validators.ts';
 
@@ -66,11 +67,13 @@ export function createCockpitItemsRoutes(servesCockpitLink?: (path: string) => b
       const task = { id, status: run.status, archived: run.archived, automationId: automationIdOf(run) };
       const lines = cockpitTaskLines(task, process.env).filter(({ link }) =>
         link?.target.kind !== 'route' || servesCockpitLink?.(link.target.path));
-      const [tabGroups, actions] = await Promise.all([
+      const status = Object.freeze({ ...task, notify: run.notify });
+      const [tabGroups, actions, badges] = await Promise.all([
         cockpitTaskTabGroups(project, task, process.env, servesCockpitLink),
-        cockpitTaskActions(project, Object.freeze({ ...task, notify: run.notify }), process.env),
+        cockpitTaskActions(project, status, process.env),
+        cockpitTaskBadges(project, status, process.env),
       ]);
-      return c.json({ lines, tabGroups, actions });
+      return c.json({ lines, tabGroups, actions, badges });
     })
     .post('/runs/:id/cockpit-actions/:actionId',
       paramZodValidator(runIdParamSchema.extend({ actionId: cockpitItemIdSchema })),

@@ -95,14 +95,6 @@ export const projectListEntrySchema = z.object({
    * directly.
    */
   tags: z.array(z.string()).optional(),
-  /** The task webhook (#589). The token is write-only: the wire says only whether one is set.
-   *  `triggers` is the stored state selection (hearsay-tools/cezarion#1356); absent means
-   *  `DEFAULT_WEBHOOK_TRIGGERS`, and `[]` means no state sends. */
-  webhook: z.object({ url: z.string(), tokenSet: z.boolean(), triggers: z.array(webhookTriggerSchema).optional() }).optional(),
-  /** Every project webhook, in the order they were added (hearsay-tools/cezarion#1576). Omitted
-   *  when the project has none. `webhook` above stays the first one with task notifications on,
-   *  for clients that know one webhook only. */
-  webhooks: z.array(projectWebhookSchema).optional(),
 });
 export type ProjectListEntry = z.infer<typeof projectListEntrySchema>;
 
