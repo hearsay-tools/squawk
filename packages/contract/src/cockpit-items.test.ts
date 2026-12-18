@@ -112,6 +112,9 @@ it('bounds action JSON by encoded bytes and refuses routing fields and invalid r
     expect(accepts({ ...item, action: { ...request, ...change } })).toBe(false);
   }
   expect(accepts({ ...item, label: 'a'.repeat(61) })).toBe(false);
-  expect(accepts({ ...item, action: { kind: 'dialog', componentId: 'notes', title: 'Note', payload: { x: request.payload.x + 'x' } } })).toBe(false);
+  const dialog = { kind: 'dialog', componentId: 'notes', title: 'Note' };
+  expect(accepts({ ...item, action: dialog })).toBe(false);
+  expect(accepts({ ...item, action: { ...dialog, providerId: 'notes' } })).toBe(true);
+  expect(accepts({ ...item, action: { ...dialog, providerId: 'notes', payload: { x: request.payload.x + 'x' } } })).toBe(false);
   expect(cockpitTaskItemsSchema.safeParse({ lines: [], actions: Array.from({ length: 9 }, (_, i) => ({ ...item, id: `row${i}` })) }).success).toBe(false);
 });

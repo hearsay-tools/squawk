@@ -156,16 +156,29 @@ interface MenuProps {
   title: string
 }
 
-function usePluginGroup(id: string, open: (action: DialogAction) => void): TaskMenuItem[] {
+type Selection = { id: string; action: DialogAction }
+
+function usePluginGroup(id: string) {
+  const [dialog, setDialog] = useState<Selection>()
   const items = useCockpitTaskItems(id)
+  const actions = items.isSuccess && !items.isPaused ? items.data.actions : []
+  const current = actions.find(row => row.id === dialog?.id)?.action
+  const live = current?.kind === 'dialog' && current.providerId === dialog?.action.providerId
+    && current.componentId === dialog.action.componentId ? current : undefined
   const request = useTaskActionRequest(id)
-  return (items.data?.actions ?? []).map(({ id: key, label, icon, meta, metaTitle, destructive, action }) => ({
+  const group: TaskMenuItem[] = actions.map(({ id: key, label, icon, meta, metaTitle, destructive, action }) => ({
     key, label, meta, metaTitle, destructive: !!destructive,
     icon: icon === 'send' ? SendIcon : icon === 'bell-off' ? BellOffIcon : cockpitIcon(icon),
     ...(action.kind === 'dialog'
-      ? { afterClose: () => open(action) }
+      ? { afterClose: () => setDialog({ id: key, action }) }
       : { disabled: request.isPending, onSelect: () => request.mutate(action) }),
   }))
+  return { group, dialog: dialog && {
+    // The opening payload only keeps a hidden draft mounted. It never authorizes a submission.
+    action: live ?? dialog.action, available: !!live, refreshing: items.isFetching,
+    retry: () => void items.refetch(),
+    onClose: () => setDialog(current => current === dialog ? undefined : current),
+  } }
 }
 
 /** The menu at both widths. `desktop` picks the container; crossing the width closes the menu. */
@@ -177,8 +190,7 @@ export function TaskMenu(props: MenuProps & { desktop: boolean }) {
 
 function ScopedTaskMenu({ desktop, projectId, ...props }: MenuProps & { desktop: boolean; projectId: string }) {
   const runId = props.run.id
-  const [dialog, setDialog] = useState<{ action: DialogAction }>()
-  const pluginGroup = usePluginGroup(runId, action => setDialog({ action }))
+  const { group: pluginGroup, dialog } = usePluginGroup(runId)
   const groups = props.groups.flatMap(group => group.some(item => item.opensSettings) ? [pluginGroup, group] : [group])
   const [open, setOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -202,8 +214,7 @@ function ScopedTaskMenu({ desktop, projectId, ...props }: MenuProps & { desktop:
     <>
       {desktop ? <DesktopMenu {...props} {...state} onOpenSettings={() => setSettingsOpen(true)} /> : <PhoneMenu {...props} {...state} />}
       {dialog && (
-        <PluginTaskDialog action={dialog.action} projectId={projectId} runId={runId} triggerRef={props.triggerRef}
-          onClose={() => setDialog(current => current === dialog ? undefined : current)} />
+        <PluginTaskDialog {...dialog} projectId={projectId} runId={runId} triggerRef={props.triggerRef} />
       )}
       <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
         <DialogContent

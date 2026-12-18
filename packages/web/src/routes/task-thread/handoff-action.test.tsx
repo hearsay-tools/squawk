@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { queryKeys } from '@/api/query-keys'
 import { createQueryClient } from '@/api/query-client'
 import type { ApiRun, ProjectWebhook } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
@@ -47,7 +48,7 @@ const json = (body: unknown, status = 200) =>
 type Registry = { webhook?: { url: string; tokenSet: boolean }; webhooks?: ProjectWebhook[] }
 
 function serve(
-  state: HandoffState,
+  state: HandoffState | (() => Promise<Response>),
   registry?: Registry,
   notifyAnswer: (body: unknown) => Response = (body) => json({ ...run(), notify: (body as { notify: boolean }).notify }),
   health: 'available' | 'absent' | 'unknown' = 'available',
@@ -67,7 +68,7 @@ function serve(
         capabilities: health === 'available' ? BUNDLED_FEATURE_CAPABILITIES : { reports: true },
       })
     }
-    if (path.endsWith('/cockpit-items')) return json(handoffItems(state))
+    if (path.endsWith('/cockpit-items')) return typeof state === 'function' ? state() : json(handoffItems(state))
     if (path.endsWith(stopPath) && method === 'POST') return json({ ok: true })
     if (path === '/api/v1/projects') {
       return json({
@@ -83,9 +84,9 @@ function serve(
   return sent
 }
 
-function renderHeader(record: ApiRun, tab: RunTab = 'session') {
+function renderHeader(record: ApiRun, tab: RunTab = 'session', client = createQueryClient()) {
   return render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[`/tasks/${record.id}`]}>
         <Routes>
           <Route path="/tasks/:id" element={<RunHeader run={record} tab={tab} />} />
@@ -347,4 +348,44 @@ describe('A run that notifies', () => {
     expect(webhookRows()).toEqual([])
     expect(mark()).toBeNull()
   })
+})
+
+it('blocks stale submissions on refresh, failure and provider replacement without handing over the draft', async () => {
+  const client = createQueryClient()
+  const refresh = () => client.invalidateQueries({ queryKey: queryKeys.runs.cockpitItems('r1') })
+  let read = async () => json(handoffItems('note'))
+  const sent = serve(() => read(), WEBHOOK)
+  renderHeader(run({ notify: true }), 'session', client)
+  fireEvent.click(noteItem(await openActions())!)
+  const note = await screen.findByLabelText<HTMLTextAreaElement>('Note')
+  note.focus()
+  fireEvent.change(note, { target: { value: 'draft' } })
+  const blocked = () => {
+    expect(document.querySelector('[data-webhook-destination]')).toBeNull()
+    expect(note.form?.querySelector('button[type="submit"]:disabled')).toBeTruthy()
+    expect(fireEvent.submit(note.form!)).toBe(false)
+    expect(sent.filter(request => request.method === 'POST')).toEqual([])
+  }
+  const response = Promise.withResolvers<Response>()
+  read = () => response.promise
+  act(() => { void refresh() })
+  await screen.findByText('Checking webhook destinations…')
+  blocked()
+  expect(document.activeElement).toBe(note)
+  fireEvent.change(note, { target: { value: 'still typing' } })
+  response.resolve(json({ error: 'Unavailable' }, 500))
+  const retry = await screen.findByRole('button', { name: 'Retry' })
+  blocked()
+  const replacement = handoffItems('note')
+  replacement.actions[0]!.action.providerId = 'different'
+  read = async () => json(replacement)
+  fireEvent.click(retry)
+  await waitFor(() => expect(client.getQueryData(queryKeys.runs.cockpitItems('r1'))).toEqual(replacement))
+  blocked()
+  expect(screen.queryByRole('textbox')).toBeNull()
+  read = async () => json(handoffItems('several'))
+  await act(refresh)
+  expect(await screen.findByRole('textbox')).toBe(note)
+  expect(note.value).toBe('still typing')
+  expect(document.querySelector('[data-webhook-destination]')?.textContent).toContain('Ops pager')
 })

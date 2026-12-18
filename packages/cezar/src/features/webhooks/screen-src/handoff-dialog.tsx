@@ -4,7 +4,7 @@ import {
 } from '@hearsay-tools/squawk/cockpit-kit'
 
 /** Each opening mounts a fresh form. The task page owns the title, dismissal and focus. */
-export function HandoffDialog({ runId, payload, onClose }: PluginComponentProps) {
+export function HandoffDialog({ runId, payload, refreshing, onClose }: PluginComponentProps) {
   const noteId = useId()
   const hintId = useId()
   const [note, setNote] = useState('')
@@ -14,7 +14,7 @@ export function HandoffDialog({ runId, payload, onClose }: PluginComponentProps)
     || (payload.mode !== 'handoff' && payload.mode !== 'note')) throw new Error('Invalid hand-off action')
   const isNote = payload.mode === 'note'
   const message = note.trim()
-  const disabled = pending || (isNote && !message)
+  const disabled = refreshing || pending || (isNote && !message)
   const send = async () => {
     if (disabled) return
     setPending(true)
@@ -33,11 +33,13 @@ export function HandoffDialog({ runId, payload, onClose }: PluginComponentProps)
   return (
     <form className="grid min-w-0 gap-4" onSubmit={event => { event.preventDefault(); void send() }}>
       <p data-slot="dialog-description" className="wrap-anywhere text-sm text-muted-foreground">
-        <span data-webhook-destination="" title={payload.destinations}>
-          {isNote
-            ? `${payload.names} ${payload.multiple ? 'get' : 'gets'} this note with the task's current status.`
-            : `${payload.names} will start receiving this task's status updates. Add a note (optional).`}
-        </span>
+        {refreshing ? 'Checking webhook destinations…' : (
+          <span data-webhook-destination="" title={payload.destinations}>
+            {isNote
+              ? `${payload.names} ${payload.multiple ? 'get' : 'gets'} this note with the task's current status.`
+              : `${payload.names} will start receiving this task's status updates. Add a note (optional).`}
+          </span>
+        )}
       </p>
       <div className="grid gap-1.5">
         <label htmlFor={noteId} className="text-[13px] font-medium">Note</label>

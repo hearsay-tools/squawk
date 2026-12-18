@@ -30,7 +30,7 @@ export function handoffItems(state: HandoffState) {
       id: note ? 'handoff-note' : 'handoff', order: 10, icon: 'send', meta, metaTitle: destinations.replace('\n', '; '),
       label: note ? 'Send a note…' : 'Hand off to webhook…',
       action: {
-        kind: 'dialog', componentId: 'webhooks-handoff', dialogSlot: 'handoff-dialog',
+        kind: 'dialog', providerId: 'webhooks', componentId: 'webhooks-handoff', dialogSlot: 'handoff-dialog',
         title: note ? `Send a note to the webhook${multiple ? 's' : ''}` : 'Hand off to webhook',
         payload: { mode: note ? 'note' : 'handoff', names: meta, multiple, destinations },
       },

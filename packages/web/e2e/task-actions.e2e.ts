@@ -82,3 +82,37 @@ it('refreshes the open task menu when another client adds and removes a destinat
   expect(browser.count(stop)).toBe(1)
   expect(browser.count('[data-action="publish"]')).toBe(1)
 })
+
+it('keeps the draft but only offers the current recipients in an open dialog', async () => {
+  const headers = { 'content-type': 'application/json' }
+  const create = async () => {
+    const body = JSON.stringify({ name: 'Team bot', url: 'https://bot.example/hook', tasks: true })
+    const response = await fetch(hooks, { method: 'POST', headers, body })
+    expect(response.ok).toBe(true)
+    const { webhook } = await response.json() as { webhook: { id: string } }
+    return `${hooks}/${webhook.id}`
+  }
+  const url = await create()
+  browser.goto(`${task}/updates`)
+  browser.click(trigger)
+  browser.click('[data-action="handoff-note"]')
+  const note = '[data-slot="handoff-note"]'
+  const destination = '[data-webhook-destination]'
+  settleVisual(browser, note)
+  browser.fill(note, 'Preserve this draft')
+  const body = JSON.stringify({ name: 'Ops pager', url: 'https://ops.example/page' })
+  expect((await fetch(url, { method: 'PATCH', headers, body })).ok).toBe(true)
+  browser.waitForFunction(`document.querySelector('${destination}')?.title.includes('ops.example/page')`)
+  expect(browser.text(destination)).toContain('Ops pager')
+  expect(browser.text(destination)).not.toContain('Team bot')
+  expect(browser.evaluate(`document.activeElement?.matches('${note}')`)).toBe(true)
+  expect((await fetch(url, { method: 'DELETE' })).ok).toBe(true)
+  settleVisual(browser, '[data-slot="task-action-unavailable"]')
+  expect(browser.evaluate(`document.querySelector('[data-slot="handoff-dialog"]').innerText.includes('Ops pager')`)).toBe(false)
+  expect(browser.evaluate(`document.querySelector('[data-action="handoff-submit"]')?.checkVisibility()`)).toBe(false)
+  await create()
+  settleVisual(browser, note)
+  expect(browser.text(destination)).toContain('Team bot')
+  expect(browser.evaluate(`document.querySelector('${note}').value`)).toBe('Preserve this draft')
+  dismissWithEscape(browser, { content: '[data-slot="handoff-dialog"]', focus: trigger })
+})

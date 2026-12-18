@@ -11,7 +11,7 @@ import type { ServerProjectHandle } from './server-hook-registry.ts';
 type Run = CockpitTaskTabRunSummary & { readonly notify?: boolean | undefined };
 type Action = CockpitTaskAction['action'];
 type Item = Omit<CockpitTaskAction, 'action'> & {
-  action: Extract<Action, { kind: 'dialog' }> | Omit<Extract<Action, { kind: 'request' }>, 'providerId'>;
+  action: Omit<Extract<Action, { kind: 'dialog' }>, 'providerId'> | Omit<Extract<Action, { kind: 'request' }>, 'providerId'>;
 };
 type Handler = (project: ServerProjectHandle, run: Run, payload: CockpitTaskRequest['payload'], env: NodeJS.ProcessEnv) => Promise<void>;
 type Actions = (project: ServerProjectHandle, run: Run, env: NodeJS.ProcessEnv) => readonly Item[] | Promise<readonly Item[]>;
@@ -50,8 +50,7 @@ function handler(entry: TaskActionEntry, id: string) {
 }
 
 function ownedItem(entry: TaskActionEntry, raw: Item): CockpitTaskAction | null {
-  const candidate = raw?.action && 'actionId' in raw.action
-    ? { ...raw, action: { ...raw.action, providerId: entry.id } } : raw;
+  const candidate = { ...raw, action: { ...raw?.action, providerId: entry.id } };
   const parsed = cockpitTaskActionSchema.safeParse(candidate);
   if (!parsed.success) return null;
   const { action } = parsed.data;

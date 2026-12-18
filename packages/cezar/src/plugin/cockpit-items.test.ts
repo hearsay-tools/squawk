@@ -482,6 +482,7 @@ it('captures only local task dialogs and handlers, drops bad siblings and seals 
   const handlers: Record<string, () => Promise<void>> = { save: async () => {} };
   const row = { id: 'edit', order: 1, label: 'Edit', icon: 'edit' };
   const dialog = { ...row, action: { kind: 'dialog', componentId: 'editor', title: 'Edit' } } as const;
+  const spoofed = { ...dialog, action: { ...dialog.action, providerId: 'spoof' } };
   const provider = { id: 'tools', order: 1, handlers, actions: () => [dialog] };
   await expect(runPluginSetup(api => {
     api.registerCockpitTaskAction(provider);
@@ -491,7 +492,7 @@ it('captures only local task dialogs and handlers, drops bad siblings and seals 
   await runPluginSetup(api => {
     api.registerCockpitTaskAction({ ...provider, actions: async () => [
       { ...dialog, id: 'wrong', action: { ...dialog.action, componentId: 'field' } },
-      { ...dialog, id: 'bad', label: '' }, dialog,
+      { ...dialog, id: 'bad', label: '' }, spoofed,
       { ...row, id: 'late', action: { kind: requestKind, actionId: 'late' } },
       ...Array.from({ length: 10 }, (_, order) => ({ ...row, id: `row${order}`, order: order + 2, action: { kind: requestKind, actionId: 'save' } })),
     ] });
@@ -505,6 +506,7 @@ it('captures only local task dialogs and handlers, drops bad siblings and seals 
   ] }));
   expect(await cockpitTaskActions(project, run, {})).toEqual([]);
   sealCockpitItems();
+  expect((await cockpitTaskActions(project, run, {}))[0]?.action.providerId).toBe('tools');
   expect((await cockpitTaskActions(project, run, {})).map(item => item.id)).toEqual(['edit', 'row0', 'row1', 'row2', 'row3', 'row4', 'row5', 'row6']);
   await expect(runPluginSetup(api => api.registerCockpitTaskAction({ ...provider, id: 'late' }))).rejects.toThrow(/sealed/);
 });

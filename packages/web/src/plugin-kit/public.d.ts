@@ -193,6 +193,8 @@ export type PluginComponentProps = {
   projectId: string | null
   runId?: string
   payload?: Record<string, unknown>
+  /** Task dialogs only. Do not offer submission until the action refresh completes. */
+  refreshing?: boolean
   onClose?: () => void
 }
 

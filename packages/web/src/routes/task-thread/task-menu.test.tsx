@@ -295,7 +295,7 @@ describe('the task menu on a phone', () => {
 
 const requestKind = 'request' as const
 const fixtureActions = [
-  { id: 'edit', order: 1, label: 'Edit note', icon: 'file-text', action: { kind: 'dialog', title: 'Edit note', componentId: 'notes' } },
+  { id: 'edit', order: 1, label: 'Edit note', icon: 'file-text', action: { kind: 'dialog', providerId: 'notes', title: 'Edit note', componentId: 'notes' } },
   { id: 'send', order: 2, label: 'Send', icon: 'send', action: { kind: requestKind, actionId: 'publish', providerId: 'notes', payload: { count: 2 }, successToast: 'Sent' } },
 ]
 

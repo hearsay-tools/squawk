@@ -162,7 +162,7 @@ export const cockpitTaskActionSchema = z.strictObject({
   id: cockpitItemIdSchema, order: z.int(), label: text(60), icon: text(80),
   meta: text(80).optional(), metaTitle: text(240).optional(), destructive: z.boolean().optional(),
   action: z.discriminatedUnion('kind', [
-    z.strictObject({ kind: z.literal('dialog'), componentId: cockpitItemIdSchema, title: text(80), dialogSlot: cockpitItemIdSchema.optional(), payload }),
+    z.strictObject({ kind: z.literal('dialog'), providerId: cockpitItemIdSchema, componentId: cockpitItemIdSchema, title: text(80), dialogSlot: cockpitItemIdSchema.optional(), payload }),
     cockpitTaskRequestSchema.extend({ kind: z.literal('request'), actionId: cockpitItemIdSchema, successToast: text(120).optional() }),
   ]),
 });
