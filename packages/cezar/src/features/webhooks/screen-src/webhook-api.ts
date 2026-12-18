@@ -18,7 +18,8 @@ function checkWebhook(hook: ProjectWebhook) {
   return hook
 }
 
-export type Changed = (id: string, value?: ProjectWebhook) => void
+/** No id means an uncertain write: read back without assuming success. */
+export type Changed = (id?: string, value?: ProjectWebhook) => void
 
 /** Keep one request generation per mounted project. A late read cannot undo a write. */
 export function useWebhooks(projectId: string) {
@@ -57,7 +58,7 @@ export function useWebhooks(projectId: string) {
   const changed: Changed = (id, value) => {
     void invalidate('projects')
     if (pending.current?.signal.aborted) return
-    setWebhooks(current => {
+    if (id !== undefined) setWebhooks(current => {
       if (!current) return current
       if (!value) return current.filter(hook => hook.id !== id)
       if (!current.some(hook => hook.id === id)) return [...current, value]
@@ -74,10 +75,16 @@ export function useWebhookAction(projectId: string, changed: Changed, id = '') {
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const base = path(projectId)
   const item = `${base}/${encodeURIComponent(id)}`
-  async function run<T>(send: () => Promise<T>) {
+  async function run<T>(send: () => Promise<T>, mutation = true) {
     if (!mounted.current) throw new Error('The webhook editor has closed.')
     setBusy(true)
-    try { return await send() } finally { setBusy(false) }
+    try {
+      return await send()
+    } catch (error) {
+      // The server may have committed even if the response never reached us.
+      if (mutation) changed()
+      throw error
+    } finally { setBusy(false) }
   }
   async function write(method: 'POST' | 'PATCH', body: CreateProjectWebhookInput | UpdateProjectWebhookInput) {
     const answer = await pluginApiRequest<{ webhook: ProjectWebhook }>(method === 'POST' ? base : item, { scope: 'workspace', method, body })
@@ -93,6 +100,6 @@ export function useWebhookAction(projectId: string, changed: Changed, id = '') {
       await pluginApiRequest(item, { scope: 'workspace', method: 'DELETE' })
       changed(id)
     }),
-    test: () => run(() => pluginApiRequest<TestProjectWebhookResponse>(`${item}/test`, { scope: 'workspace', method: 'POST' })),
+    test: () => run(() => pluginApiRequest<TestProjectWebhookResponse>(`${item}/test`, { scope: 'workspace', method: 'POST' }), false),
   }
 }

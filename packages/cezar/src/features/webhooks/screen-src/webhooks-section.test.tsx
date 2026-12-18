@@ -131,6 +131,38 @@ describe('Webhooks', () => {
     expect(document.body.innerHTML).not.toContain('private-token')
   })
 
+  it.each(['POST', 'PATCH', 'DELETE'])('reconciles a committed %s after losing its response without replay', async method => {
+    webhooks = [hook('w1')]
+    const { queryClient } = await renderSection()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
+    const server = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementationOnce(async (...args) => {
+      await server(...args)
+      throw new Error('Lost response')
+    })
+    if (method === 'POST') {
+      fireEvent.click(screen.getByRole('button', { name: 'Add webhook' }))
+      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'New bot' } })
+      fireEvent.change(screen.getByLabelText('URL'), { target: { value: 'https://bot.example/new' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    } else {
+      const first = open('Team bot')
+      if (method === 'DELETE') fireEvent.click(first.getByRole('button', { name: 'Remove Team bot' }))
+      else {
+        fireEvent.change(first.getByLabelText('Name'), { target: { value: 'New bot' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      }
+    }
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['workspace', 'projects'] }))
+    if (method === 'DELETE') await waitFor(() => expect(screen.queryByText('Team bot')).toBeNull())
+    else {
+      expect(await screen.findByText('New bot')).toBeTruthy()
+      expect((await screen.findByRole('alert')).textContent).toContain('Not saved:')
+      expect(screen.getByDisplayValue('New bot')).toBeTruthy()
+    }
+    expect(requests.map(r => r.method)).toEqual(['GET', method, 'GET'])
+  })
+
   it('starts empty, and Add webhook opens a draft that Create posts', async () => {
     const { queryClient } = await renderSection()
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
