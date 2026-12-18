@@ -164,18 +164,6 @@ export const projectWebhookUrlSchema = z
   // with one could never deliver. The Bearer token is the credential.
   .refine((value) => !/^https?:\/\/[^/?#]*@/i.test(value), 'webhook url must not contain credentials; put the secret in the token');
 
-export const projectWebhookInputSchema = z.object({
-  url: projectWebhookUrlSchema,
-  token: z.string().trim().max(PROJECT_WEBHOOK_TOKEN_MAX_LENGTH).optional(),
-  /** The states that send a delivery (hearsay-tools/cezarion#1356). Omitted keeps the stored
-   *  selection; `[]` stores "none". Each value at most once. */
-  triggers: z
-    .array(webhookTriggerSchema)
-    .refine((values) => new Set(values).size === values.length, 'webhook triggers must not repeat')
-    .optional(),
-});
-export type ProjectWebhookInput = z.infer<typeof projectWebhookInputSchema>;
-
 const webhookTriggersInputSchema = z
   .array(webhookTriggerSchema)
   .refine((values) => new Set(values).size === values.length, 'webhook triggers must not repeat');
@@ -302,16 +290,10 @@ export const updateProjectInputSchema = z
       .max(PROJECT_TAGS_MAX)
       .nullable()
       .optional(),
-    /**
-     * The task webhook (#589). `null` removes it. An omitted `token` keeps the stored one, so the
-     * settings form can change the URL without asking for a secret it never shows again; `''`
-     * clears the token. An omitted `triggers` keeps the stored selection.
-     */
-    webhook: projectWebhookInputSchema.nullable().optional(),
   })
   .refine(
-    (body) => body.name !== undefined || body.maxParallel !== undefined || body.tags !== undefined || body.webhook !== undefined,
-    'specify name, maxParallel, tags or webhook',
+    (body) => body.name !== undefined || body.maxParallel !== undefined || body.tags !== undefined,
+    'specify name, maxParallel or tags',
   );
 export type UpdateProjectInput = z.infer<typeof updateProjectInputSchema>;
 

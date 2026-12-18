@@ -3,7 +3,6 @@ import type {
   AgentWebhook,
   CreateProjectWebhookInput,
   ProjectWebhook,
-  ProjectWebhookInput,
   UpdateProjectWebhookInput,
 } from '@open-mercato/cezar-contract';
 import type { StoredProjectWebhook, WorkspaceProject } from './config.ts';
@@ -124,24 +123,4 @@ export function editedWebhook(current: StoredProjectWebhook, input: UpdateProjec
   if (input.triggers !== undefined) next.triggers = input.triggers;
   if (input.agent !== undefined) next.agent = input.agent;
   return next;
-}
-
-/**
- * The pre-#1576 `PATCH /projects/:id { webhook }` body, applied to the first webhook with task
- * notifications on: `null` removes it, a value edits it, or adds "Task webhook" when there is
- * none. An omitted `token` or `triggers` keeps the stored value, as it always did.
- */
-export function applyTaskWebhookInput(entry: WorkspaceProject, input: ProjectWebhookInput | null): void {
-  const webhooks = [...projectWebhooks(entry)];
-  const index = webhooks.findIndex((webhook) => webhook.tasks);
-  if (input === null) {
-    if (index >= 0) webhooks.splice(index, 1);
-  } else if (index >= 0) {
-    webhooks[index] = editedWebhook(webhooks[index]!, input);
-  } else {
-    let name = LEGACY_WEBHOOK_NAME;
-    for (let n = 2; nameTaken(webhooks, name); n += 1) name = `${LEGACY_WEBHOOK_NAME} ${n}`;
-    webhooks.push(createdWebhook(webhooks, { ...input, name, tasks: true }));
-  }
-  setProjectWebhooks(entry, webhooks);
 }

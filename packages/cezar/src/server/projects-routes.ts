@@ -36,7 +36,6 @@ import {
   type ProjectListEntry,
 } from '../workspace/projects.ts';
 import type { WorkspaceSemaphore } from '../workspace/semaphore.ts';
-import { applyTaskWebhookInput } from '../workspace/webhooks.ts';
 import { checkoutRepo, type CloneRunner } from './checkout.ts';
 import type { CheckoutProgressCache } from './checkout-progress.ts';
 import { createProject, listGithubOwners, type CommandRunner } from './create-project.ts';
@@ -259,7 +258,7 @@ export function createProjectsRoutes(deps: ProjectsRouteDeps) {
       if ('error' in resolved) return c.json({ error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) }, resolved.code ? 409 : 404);
       const parsed = { data: c.req.valid('json') };
       const { id } = resolved;
-      const { name, maxParallel, tags, webhook } = parsed.data;
+      const { name, maxParallel, tags } = parsed.data;
 
       let known = false;
       try {
@@ -283,9 +282,6 @@ export function createProjectsRoutes(deps: ProjectsRouteDeps) {
             const normalized = normalizeProjectTags(tags);
             if (normalized === undefined) delete entry.tags;
             else entry.tags = normalized;
-          }
-          if (webhook !== undefined) {
-            applyTaskWebhookInput(entry, webhook);
           }
           updated = entry;
         }, home);

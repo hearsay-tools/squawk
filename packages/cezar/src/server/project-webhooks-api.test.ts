@@ -172,6 +172,8 @@ describe('project webhooks API', () => {
       expect(entry.webhooks).toEqual([
         { id: 'task-webhook', name: 'Task webhook', url: 'https://bot.example/hook', tokenSet: true, tasks: true, triggers: ['done', 'failed'], agent: false },
       ]);
+      expect(await send(`/api/v1/projects/${projectId}/webhooks`, 'GET')).toEqual({ status: 200, body: { webhooks: entry.webhooks } });
+      expect((await stored()).webhook?.token).toBe('legacy-token');
       expect((await send('/api/v1/agent-webhooks', 'GET')).body).toEqual({ webhooks: [] });
     });
 
@@ -186,16 +188,26 @@ describe('project webhooks API', () => {
       ]);
     });
 
-    it('still accepts the old PATCH body, editing the first task webhook only', async () => {
+    it('rejects legacy writes, lists redacted entries and edits only the chosen task webhook', async () => {
       await seedLegacy();
       await create(friction);
-      const patched = await send(`/api/v1/projects/${projectId}`, 'PATCH', { webhook: { url: 'https://bot.example/moved' } });
+      const before = await stored();
+      const path = `/api/v1/projects/${projectId}`;
+      for (const webhook of [null, { url: 'https://bot.example/moved' }]) {
+        expect((await send(path, 'PATCH', { webhook })).status).toBe(400);
+      }
+      const listed = await send(`${path}/webhooks`, 'GET');
+      expect(listed.status).toBe(200);
+      expect(listed.body.webhooks).toMatchObject([{ tokenSet: true }, { tokenSet: true }]);
+      expect(JSON.stringify(listed.body)).not.toMatch(/legacy-token|friction-token/);
+      expect(await stored()).toEqual(before);
+      const patched = await send(`${path}/webhooks/task-webhook`, 'PATCH', { url: 'https://bot.example/moved' });
       expect(patched.status).toBe(200);
       expect(webhooksOf(patched.body).map((webhook) => [webhook.name, webhook.url, webhook.tokenSet])).toEqual([
         ['Task webhook', 'https://bot.example/moved', true],
         ['Friction reports', 'https://grok.example/friction', true],
       ]);
-      const removed = await send(`/api/v1/projects/${projectId}`, 'PATCH', { webhook: null });
+      const removed = await send(`${path}/webhooks/task-webhook`, 'DELETE');
       expect(webhooksOf(removed.body).map((webhook) => webhook.name)).toEqual(['Friction reports']);
       expect((removed.body.project as Record<string, unknown>).webhook).toBeUndefined();
     });

@@ -7,6 +7,7 @@ import type { z } from 'zod';
 import type { WebhooksAppType } from '@open-mercato/cezar-api-client';
 import type {
   agentWebhooksResponseSchema,
+  projectWebhookSchema,
   projectWebhookResponseSchema,
   sendAgentReportResponseSchema,
   testProjectWebhookResponseSchema,
@@ -25,7 +26,7 @@ import type { createAgentWebhooksRoutes, createProjectWebhooksRoutes } from '../
  *   1. `WebhooksAppType` composed with `AppType` matches `@open-mercato/cezar-contract` schemas;
  *   2. `WebhooksAppType` matches the real Hono sub-apps returned by `createAgentWebhooksRoutes`
  *      and `createProjectWebhooksRoutes` on every response AND request input;
- *   3. `AppType` itself contains none of the seven webhook routes.
+ *   3. `AppType` itself contains none of the eight webhook routes.
  *
  * Compile-time; `npm run typecheck` enforces it. The `it()` keeps the file visible as a test.
  */
@@ -56,6 +57,7 @@ describe('src/contract webhook schemas match WebhooksAppType and the real handle
   type AgentWebhooks200 = InferResponseType<(typeof client.api.v1)['agent-webhooks']['$get'], 200>;
   type SendAgentReport200 = InferResponseType<(typeof client.api.v1)['agent-webhooks'][':webhook']['$post'], 200>;
   type LegacyTestWebhook200 = InferResponseType<(typeof client.api.v1.projects)[':projectId']['webhook']['test']['$post'], 200>;
+  type ListWebhooks200 = InferResponseType<(typeof client.api.v1.projects)[':projectId']['webhooks']['$get'], 200>;
   type CreateWebhook201 = InferResponseType<(typeof client.api.v1.projects)[':projectId']['webhooks']['$post'], 201>;
   type UpdateWebhook200 = InferResponseType<(typeof client.api.v1.projects)[':projectId']['webhooks'][':webhookId']['$patch'], 200>;
   type RemoveWebhook200 = InferResponseType<(typeof client.api.v1.projects)[':projectId']['webhooks'][':webhookId']['$delete'], 200>;
@@ -65,6 +67,7 @@ describe('src/contract webhook schemas match WebhooksAppType and the real handle
   type HandlerAgentWebhooks200 = InferResponseType<(typeof agentHandler)['agent-webhooks']['$get'], 200>;
   type HandlerSendAgentReport200 = InferResponseType<(typeof agentHandler)['agent-webhooks'][':webhook']['$post'], 200>;
   type HandlerLegacyTestWebhook200 = InferResponseType<(typeof projectHandler.projects)[':projectId']['webhook']['test']['$post'], 200>;
+  type HandlerListWebhooks200 = InferResponseType<(typeof projectHandler.projects)[':projectId']['webhooks']['$get'], 200>;
   type HandlerCreateWebhook201 = InferResponseType<(typeof projectHandler.projects)[':projectId']['webhooks']['$post'], 201>;
   type HandlerUpdateWebhook200 = InferResponseType<(typeof projectHandler.projects)[':projectId']['webhooks'][':webhookId']['$patch'], 200>;
   type HandlerRemoveWebhook200 = InferResponseType<(typeof projectHandler.projects)[':projectId']['webhooks'][':webhookId']['$delete'], 200>;
@@ -75,6 +78,7 @@ describe('src/contract webhook schemas match WebhooksAppType and the real handle
     Assert<Exact<z.infer<typeof agentWebhooksResponseSchema>, AgentWebhooks200>>,
     Assert<Exact<z.infer<typeof sendAgentReportResponseSchema>, SendAgentReport200>>,
     Assert<Exact<z.infer<typeof testProjectWebhookResponseSchema>, LegacyTestWebhook200>>,
+    Assert<Exact<{ webhooks: z.infer<typeof projectWebhookSchema>[] }, ListWebhooks200>>,
     Assert<Exact<z.infer<typeof projectWebhookResponseSchema>, CreateWebhook201>>,
     Assert<Exact<z.infer<typeof projectWebhookResponseSchema>, UpdateWebhook200>>,
     Assert<WireExact<z.infer<typeof updateProjectResponseSchema>, RemoveWebhook200>>,
@@ -86,6 +90,7 @@ describe('src/contract webhook schemas match WebhooksAppType and the real handle
     Assert<Exact<AgentWebhooks200, HandlerAgentWebhooks200>>,
     Assert<Exact<SendAgentReport200, HandlerSendAgentReport200>>,
     Assert<Exact<LegacyTestWebhook200, HandlerLegacyTestWebhook200>>,
+    Assert<Exact<ListWebhooks200, HandlerListWebhooks200>>,
     Assert<Exact<CreateWebhook201, HandlerCreateWebhook201>>,
     Assert<Exact<UpdateWebhook200, HandlerUpdateWebhook200>>,
     Assert<WireExact<RemoveWebhook200, HandlerRemoveWebhook200>>,
@@ -96,6 +101,7 @@ describe('src/contract webhook schemas match WebhooksAppType and the real handle
     Assert<Exact<InferRequestType<(typeof client.api.v1)['agent-webhooks']['$get']>, InferRequestType<(typeof agentHandler)['agent-webhooks']['$get']>>>,
     Assert<Exact<InferRequestType<(typeof client.api.v1)['agent-webhooks'][':webhook']['$post']>, InferRequestType<(typeof agentHandler)['agent-webhooks'][':webhook']['$post']>>>,
     Assert<Exact<InferRequestType<(typeof client.api.v1.projects)[':projectId']['webhook']['test']['$post']>, InferRequestType<(typeof projectHandler.projects)[':projectId']['webhook']['test']['$post']>>>,
+    Assert<Exact<InferRequestType<(typeof client.api.v1.projects)[':projectId']['webhooks']['$get']>, InferRequestType<(typeof projectHandler.projects)[':projectId']['webhooks']['$get']>>>,
     Assert<Exact<InferRequestType<(typeof client.api.v1.projects)[':projectId']['webhooks']['$post']>, InferRequestType<(typeof projectHandler.projects)[':projectId']['webhooks']['$post']>>>,
     Assert<Exact<InferRequestType<(typeof client.api.v1.projects)[':projectId']['webhooks'][':webhookId']['$patch']>, InferRequestType<(typeof projectHandler.projects)[':projectId']['webhooks'][':webhookId']['$patch']>>>,
     Assert<Exact<InferRequestType<(typeof client.api.v1.projects)[':projectId']['webhooks'][':webhookId']['$delete']>, InferRequestType<(typeof projectHandler.projects)[':projectId']['webhooks'][':webhookId']['$delete']>>>,

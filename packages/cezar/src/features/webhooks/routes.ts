@@ -155,6 +155,12 @@ export function createProjectWebhooksRoutes(deps: ProjectWebhooksRouteDeps) {
   };
 
   return createWorkspaceRoutes()
+    .get('/projects/:projectId/webhooks', async (c) => {
+      const resolved = await resolveProjectEntry(c.req.param('projectId'));
+      if ('error' in resolved) return c.json({ error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) }, resolved.status);
+      return c.json({ webhooks: projectWebhooks(resolved.entry).map(redactWebhook) });
+    })
+
     .post('/projects/:projectId/webhook/test', async (c) => {
       const resolved = await resolveProjectEntry(c.req.param('projectId'));
       if ('error' in resolved) return c.json({ error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) }, resolved.status);
