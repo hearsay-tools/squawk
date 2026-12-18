@@ -366,14 +366,15 @@ it('blocks stale submissions on refresh, failure and provider replacement withou
     expect(fireEvent.submit(note.form!)).toBe(false)
     expect(sent.filter(request => request.method === 'POST')).toEqual([])
   }
-  const response = Promise.withResolvers<Response>()
-  read = () => response.promise
+  let finish!: (value: Response) => void
+  const response = new Promise<Response>(resolve => { finish = resolve })
+  read = () => response
   act(() => { void refresh() })
   await screen.findByText('Checking webhook destinations…')
   blocked()
   expect(document.activeElement).toBe(note)
   fireEvent.change(note, { target: { value: 'still typing' } })
-  response.resolve(json({ error: 'Unavailable' }, 500))
+  finish(json({ error: 'Unavailable' }, 500))
   const retry = await screen.findByRole('button', { name: 'Retry' })
   blocked()
   const replacement = handoffItems('note')
