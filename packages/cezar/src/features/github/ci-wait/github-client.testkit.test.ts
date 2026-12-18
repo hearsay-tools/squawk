@@ -22,3 +22,15 @@ it('hands the gh arguments to reply and returns its answer through the client pa
   expect(reply.mock.calls[0]).toEqual([expect.arrayContaining(['api']), expect.any(AbortSignal)]);
   expect(child.spawn).not.toHaveBeenCalled();
 });
+
+it('fails an unscripted checks watch and spawns no process', async () => {
+  await expect(new ScriptedGithubCiClient().watchChecks(pr, signal())).rejects.toThrow(/^unscripted gh call: pr checks 12 .*--watch/);
+  expect(child.spawn).not.toHaveBeenCalled();
+});
+
+it('hands the watch arguments to reply', async () => {
+  const reply = vi.fn(() => ({ code: 0, stdout: '', stderr: '' }));
+  await new ScriptedGithubCiClient({ reply }).watchChecks(pr, signal());
+  expect(reply.mock.calls[0]?.[0]).toEqual(expect.arrayContaining(['pr', 'checks', '12', '--watch']));
+  expect(child.spawn).not.toHaveBeenCalled();
+});
