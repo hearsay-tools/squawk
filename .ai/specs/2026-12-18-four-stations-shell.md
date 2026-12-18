@@ -221,7 +221,8 @@ Slice 1 changes the trigger of a project switch (the panel in place of the rail)
 | Open a thread, then go to a station | The opened task becomes the project's last opened task | The lock chip shows that task's code and state |
 | Open the cockpit with a last opened task saved for the project | That task | The lock chip shows it on every page of the project; on that task's own thread the chip is marked as current |
 | Choose a second project, then the first again | Each project's own last opened task | The chip of the chosen project; a project with none has no chip |
-| The last opened task was archived, deleted or is on a host that is offline | The record is dropped on the first read that finds the task missing or archived; an offline host's record is kept | No chip |
+| The last opened task was archived or deleted | The record is dropped on the first read that finds the task missing or archived | No chip |
+| The runs index has not loaded yet | The record is kept and not judged | No chip until the index loads; then the chip or the drop above |
 | The workspace scope (**All projects**) | None: the record is per project | No chip |
 | A saved `cez-sidebar-width` or `cez-project-rail-expanded` value exists | Not read | The bar; no part has a stored width except the widened strip rack |
 
