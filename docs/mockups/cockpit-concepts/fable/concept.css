@@ -611,7 +611,7 @@ body[data-s=empty] .stn .pill,body[data-s=empty] .stn[data-go=intake],body[data-
 /* overlays and panels over a station */
 #v-settings,#v-cards,#v-cardsthread,#v-slicethread,#v-empty{display:none}
 body[data-s=settings] #v-settings,body[data-s=cards] #v-cards,body[data-s=cards-thread] #v-cardsthread,body[data-s=slice-1-thread] #v-slicethread,body[data-s=empty] #v-empty{display:block;animation:rise .28s ease-out}
-body[data-s=cards] .cue,body[data-s=slice-1-thread] .cue,body[data-s=empty] .cue{display:none!important}
+body[data-s=cards] .cue,body[data-s=slice-1-thread] .cue:not(#v-slicethread .cue),body[data-s=empty] .cue{display:none!important}
 body[data-s=cards-thread] .cue .tab{display:none} body[data-s=cards-thread] .cue::before{width:40px}
 body[data-s=new-task] .scrim,body[data-s=new-task-issue] .scrim,body[data-s=palette] .scrim{display:block}
 body[data-s=new-task] #pop-new,body[data-s=new-task-issue] #pop-new,body[data-s=palette] #pop-pal{display:flex;animation:rise .2s ease-out}

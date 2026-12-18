@@ -158,7 +158,7 @@ A panel under the project switch, 600 px wide, opened by a click or `P`. It take
 Below 768 px in slice 1:
 
 - The top bar holds the project switch, the elsewhere pills, search and **New task**. The project switch opens the panel of §4 as a sheet.
-- The tab bar keeps its items and order, with the labels of §3: at most five `mobile: 'tab'` items, core items before plugin items, as `phoneItems` orders them today. A plugin item with `mobile: 'tab'` keeps its tab. The More button becomes **Ground** and opens the menu of §5 as a sheet, without the items that have a tab.
+- The tab bar keeps its items and order, with the labels of §3: at most five `mobile: 'tab'` items, as `phoneItems` picks them today: core items take slots before plugin items, and the chosen items show in the merged `order`. A plugin item with `mobile: 'tab'` keeps its tab while a slot is free; one that gets no slot is in the Ground sheet. The More button becomes **Ground** and opens the menu of §5 as a sheet, without the items that have a tab.
 - The drawer and its left-edge swipe are removed. On a pushed screen the left-edge swipe still goes back.
 - The edge cue is not drawn on the phone. On a list screen the tab bar shows the same counts.
 - On a pushed screen the tab bar is hidden (`showTabBar`, `packages/web/src/lib/app-shell-route.ts:59`). There the pushed bar shows a chip with the diamond icon and the count when other tasks of the project need the user; a tap goes to Tower. The chip does not count the task on the screen.
@@ -226,7 +226,7 @@ Slice 1 changes the trigger of a project switch (the panel in place of the rail)
 | The workspace scope (**All projects**) | None: the record is per project | No chip |
 | A saved `cez-sidebar-width` or `cez-project-rail-expanded` value exists | Not read | The bar; no part has a stored width except the widened strip rack |
 
-The station underline and the **Ground** mark derive from the route alone. The lock chip reads the project's last opened task and is absent when that task no longer exists or is archived. No store holds the current station.
+The station underline and the **Ground** mark derive from the route, and on a thread route from the state of its task (§2): when the task changes state, the underline moves with it. The lock chip reads the project's last opened task and is absent when that task no longer exists or is archived. No store holds the current station.
 
 ### Removed rule text
 

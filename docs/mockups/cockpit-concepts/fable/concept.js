@@ -359,7 +359,7 @@ addEventListener('hashchange',route);
 $('#navsel').addEventListener('change',e=>go(e.target.value));
 $('#navtheme').addEventListener('click',()=>document.documentElement.classList.toggle('light'));
 addEventListener('keydown',e=>{
-  if(e.target.matches('input,select,textarea'))return;
+  if(e.target.matches(e.key==='Enter'?'input,select,textarea,a,button':'input,select,textarea'))return;
   const order=['tower-alert','flight','hangar','intake'];
   const cur=ST[document.body.dataset.s]??0;
   if(/^[1-4]$/.test(e.key))go(order[e.key-1]);
