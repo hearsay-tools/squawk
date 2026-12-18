@@ -14,6 +14,9 @@ describe('cez task', () => {
   const ctx = taskCliFixture();
   const { io, run, last, start, worker, withWebhook } = ctx;
 
+  const handoffNotes = (id: string) => ctx.store.eventLog.readEvents(id).filter(event =>
+    event.type === 'cockpit.note' && (event.evidence as { type?: string } | undefined)?.type === 'handoff');
+
   describe('send', () => {
     // E6 S2 (hearsay-tools/squawk#4806): inside a task, `hsq task send` binds to the session
     // credential instead of refusing unconditionally, and fails closed without one (never calling
@@ -92,16 +95,20 @@ describe('cez task', () => {
       const id = await start();
       expect(await run(['notify', id, '--message', 'take over'])).toBe(0);
       expect(last()).toEqual({ id, notify: true, message: true });
-      expect(ctx.store.eventLog.readEvents(id).find((event) => event.type === 'handoff')).toMatchObject({ notify: true, message: 'take over' });
+      expect(handoffNotes(id)).toMatchObject([{ evidence: { type: 'handoff', notify: true, message: 'take over' } }]);
       expect(await run(['notify', id, '--off'])).toBe(0);
       expect(last()).toEqual({ id, notify: false });
+      expect(handoffNotes(id)).toMatchObject([
+        { evidence: { type: 'handoff', notify: true, message: 'take over' } },
+        { evidence: { type: 'handoff', notify: false } },
+      ]);
     });
 
     it('notify reads the note from stdin, and refuses --off with a note', async () => {
       await withWebhook();
       const id = await start();
       expect(await run(['notify', id, '--message-file', '-'], 'from stdin')).toBe(0);
-      expect(ctx.store.eventLog.readEvents(id).find((event) => event.type === 'handoff')).toMatchObject({ message: 'from stdin' });
+      expect(handoffNotes(id)).toMatchObject([{ evidence: { type: 'handoff', notify: true, message: 'from stdin' } }]);
       expect(await run(['notify', id, '--off', '--message', 'x'])).toBe(64);
     });
 
