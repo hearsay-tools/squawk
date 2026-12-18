@@ -187,12 +187,13 @@ describe('shared GitHub discovery and status misses', () => {
     const requests = Array.from({ length: 6 }, (_, batch) => fetchGithubRefStatus('/bounded', {
       issues: Array.from({ length: 100 }, (_, n) => batch * 100 + n + 1),
     }));
-    answer(discoveries()[0]!); await waitForCalls(queries, 6);
-    expect(queries()).toHaveLength(6);
+    answer(discoveries()[0]!); await waitForCalls(queries, 4);
     const first = fetchGithubRefStatus('/bounded', { issues: [1] });
-    const overflow = fetchGithubRefStatus('/bounded', { issues: [600] }); await waitForCalls(queries, 7);
+    const overflow = fetchGithubRefStatus('/bounded', { issues: [600] });
+    queries().slice(0, 4).forEach(statuses);
+    await waitForCalls(queries, 7);
     expect(queries()).toHaveLength(7); // #1 still joins; #600 exceeds the ownership bound
-    queries().forEach(statuses);
+    queries().slice(4).forEach(statuses);
     expect((await Promise.all([...requests, first, overflow])).every(r => r.available)).toBe(true);
   });
 
@@ -218,10 +219,13 @@ describe('shared GitHub discovery and status misses', () => {
     const holders = Array.from({ length: 5 }, (_, batch) => fetchGithubRefStatus('/overflow', {
       issues: Array.from({ length: 100 }, (_, n) => batch * 100 + n + 1),
     }));
-    answer(discoveries()[0]!); await waitForCalls(queries, 5);
-    const old = fetchGithubRefStatus('/overflow', { issues: [600] }); await waitForCalls(queries, 6);
-    const oldQuery = queries()[5]!;
-    queries().slice(0, 5).forEach(statuses);
+    answer(discoveries()[0]!); await waitForCalls(queries, 4);
+    const old = fetchGithubRefStatus('/overflow', { issues: [600] });
+    queries().slice(0, 4).forEach(statuses);
+    await waitForCalls(queries, 6);
+    const oldQuery = queries().find(c => c.args.join(' ').includes('number: 600)'))!;
+    const fifthHolder = queries().slice(4).find(c => c !== oldQuery)!;
+    statuses(fifthHolder);
     await Promise.all(holders);
     forgetRefStatus('/overflow', 600);
     const fresh = fetchGithubRefStatus('/overflow', { issues: [600] }); await waitForCalls(queries, 7);
