@@ -583,6 +583,7 @@ export function createApp(deps: ServerDeps): AppType {
     const {
       navigation: _previous,
       cockpitSettingsSections: _previousSettings,
+      cockpitSettingsFields: _previousFields,
       cockpitTaskFilters: _previousFilters,
       cockpitPageActions: _previousPageActions,
       ...snapshot

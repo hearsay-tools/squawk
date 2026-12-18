@@ -1,15 +1,21 @@
 import {
+  cockpitSettingsEmbeddedFieldSchema, MAX_COCKPIT_SETTINGS_FIELDS, type CockpitSettingsEmbeddedField,
   cockpitSettingsSectionSchema, MAX_COCKPIT_SETTINGS_SECTIONS, type CockpitSettingsSection,
 } from '@open-mercato/cezar-contract/cockpit-items';
 import { isAsyncResult, isSyncFunction } from './cockpit-task-tabs.ts';
 import { claimedHttpHandlers, type HttpRouteDefinition } from './http-route-registry.ts';
 import { createKeyedRegistry, runPluginSeam } from './registry.ts';
 
-export type CockpitSettingsSectionDefinition = Omit<CockpitSettingsSection, 'writeMethod'> & {
-  enabled?: (env: NodeJS.ProcessEnv) => boolean;
-};
-type Entry = { item: CockpitSettingsSection; enabled: CockpitSettingsSectionDefinition['enabled'] };
-const sections = createKeyedRegistry<string, Entry>({ name: 'Cockpit settings', bootHint: 'sealCockpitSettings() at boot' });
+type Item = CockpitSettingsSection | CockpitSettingsEmbeddedField;
+type Data = Extract<Item, { kind: 'fields' }>;
+type Enabled = (env: NodeJS.ProcessEnv) => boolean;
+type Definition<T> = T extends Item ? Omit<T, 'writeMethod'> & { enabled?: Enabled } : never;
+export type CockpitSettingsSectionDefinition = Definition<CockpitSettingsSection>;
+export type CockpitSettingsFieldDefinition = Definition<CockpitSettingsEmbeddedField>;
+type Entry<T> = { item: T; enabled: Enabled | undefined };
+const registry = <T>() => createKeyedRegistry<string, Entry<T>>({ name: 'Cockpit settings', bootHint: 'sealCockpitSettings() at boot' });
+const sections = registry<CockpitSettingsSection>();
+const fields = registry<CockpitSettingsEmbeddedField>();
 
 /** Health is host-wide: one shadowed project is enough to omit a section.
  * A plain parameter takes one segment; a wildcard, optional part or custom
@@ -25,7 +31,7 @@ export function overlapsSettingsPath(pattern: string, path: string): boolean {
   return segments.length === target.length;
 }
 
-function checkOwnership(item: CockpitSettingsSection, handlers: ReturnType<typeof claimedHttpHandlers>) {
+function checkOwnership(item: Data, handlers: ReturnType<typeof claimedHttpHandlers>) {
   for (const [path, method] of [[item.readRoute, 'GET'], [item.writeRoute, item.writeMethod]] as const) {
     const conflicts = (r: { path: string; method: string }) => r.path === path ||
       ((r.method === method || r.method === 'ALL') && overlapsSettingsPath(r.path, path));
@@ -35,51 +41,73 @@ function checkOwnership(item: CockpitSettingsSection, handlers: ReturnType<typeo
   }
 }
 
-/** Resolve after setup so handlers may be declared in either order. Never use a
- * bundle, ALL, or a handler already committed by another plugin. */
-export function prepareCockpitSettings(definitions: CockpitSettingsSectionDefinition[], routes: HttpRouteDefinition[]) {
-  const pending = new Map<string, Entry>();
-  const handlers = routes.filter(r => r.kind !== 'bundle');
+type Owns = (id: string, place: 'settings-section' | 'settings-field') => boolean;
+type Handlers = ReturnType<typeof claimedHttpHandlers>;
+
+function stage<T extends Item>(
+  definitions: Definition<Item>[], target: ReturnType<typeof registry<T>>, limit: number,
+  parse: (value: unknown) => { data?: T; error?: Error }, handlers: Handlers, owns: Owns,
+) {
+  const pending = new Map<string, Entry<T>>();
   const methods = new Map(handlers.map(r => [r.path, r.method]));
-  if (sections.peekKeys().length + definitions.length > MAX_COCKPIT_SETTINGS_SECTIONS) throw new Error('Too many cockpit settings sections');
+  if (target.peekKeys().length + definitions.length > limit) throw new Error('Too many cockpit settings entries');
   for (const { enabled, ...data } of definitions) {
-    const parsed = cockpitSettingsSectionSchema.safeParse({ ...data, writeMethod: methods.get(data.writeRoute) });
-    if (!parsed.success || 'writeMethod' in data || (enabled !== undefined && !isSyncFunction(enabled))) {
-      throw new Error(`Invalid cockpit settings section '${data.id}': ${parsed.error?.message ?? 'unexpected method or enabled callback'}`);
+    const parsed = parse(data.kind === 'fields' ? { ...data, writeMethod: methods.get(data.writeRoute) } : data);
+    if (!parsed.data || 'writeMethod' in data || (enabled !== undefined && !isSyncFunction(enabled))) {
+      throw new Error(`Invalid cockpit settings '${data.id}': ${parsed.error?.message ?? 'unexpected method or enabled callback'}`);
     }
     const item = parsed.data;
-    const entry = { item, enabled };
-    sections.check(item.id, entry);
-    if (pending.has(item.id)) throw new Error(`Duplicate cockpit settings section '${item.id}'`);
-    checkOwnership(item, handlers);
-    if (methods.get(item.readRoute) !== 'GET') {
-      throw new Error(`Cockpit settings '${item.id}' needs its own GET and PATCH or PUT handlers`);
+    target.check(item.id, { item, enabled });
+    if (pending.has(item.id)) throw new Error(`Duplicate cockpit settings '${item.id}'`);
+    if (item.kind === 'component') {
+      if (!owns(item.componentId, 'scope' in item ? 'settings-section' : 'settings-field')) {
+        throw new Error(`Cockpit settings '${item.id}' needs its own matching component`);
+      }
+    } else {
+      checkOwnership(item, handlers);
+      if (methods.get(item.readRoute) !== 'GET') throw new Error(`Cockpit settings '${item.id}' needs its own GET handler`);
     }
-    pending.set(item.id, entry);
+    pending.set(item.id, { item, enabled });
   }
-  const guarded = new Set([...pending.values()].filter(e => e.item.requiresSettingsAdmin).map(e => e.item.writeRoute));
-  for (const { item } of pending.values()) if (guarded.has(item.writeRoute)) item.requiresSettingsAdmin = true;
-  return () => { for (const [id, entry] of pending) sections.register(id, entry); };
+  return { entries: pending.values(), commit() { for (const [id, entry] of pending) target.register(id, entry); } };
 }
 
-export function sealCockpitSettings(): void { sections.seal(); }
+/** Resolve after setup so handlers and components may be declared in either order. */
+export function prepareCockpitSettings(
+  definitions: CockpitSettingsSectionDefinition[], embedded: CockpitSettingsFieldDefinition[], routes: HttpRouteDefinition[], owns: Owns,
+) {
+  const handlers = routes.filter(r => r.kind !== 'bundle');
+  const pages = stage(definitions, sections, MAX_COCKPIT_SETTINGS_SECTIONS, cockpitSettingsSectionSchema.safeParse, handlers, owns);
+  const anchors = stage(embedded, fields, MAX_COCKPIT_SETTINGS_FIELDS, cockpitSettingsEmbeddedFieldSchema.safeParse, handlers, owns);
+  const data = [...pages.entries, ...anchors.entries].map(e => e.item).filter(item => item.kind === 'fields');
+  const guarded = new Set(data.filter(item => item.requiresSettingsAdmin).map(item => item.writeRoute));
+  for (const item of data) if (guarded.has(item.writeRoute)) item.requiresSettingsAdmin = true;
+  return () => { pages.commit(); anchors.commit(); };
+}
+
+export function sealCockpitSettings(): void { sections.seal(); fields.seal(); }
 export function cockpitSettingsSealed(): boolean { return sections.isSealed(); }
 
-/** Visibility never removes a write guard, including when several sections share a handler. */
+/** Visibility never removes a write guard, including when several places share a handler. */
 export function settingsRoutePolicy(path: string) {
   if (!sections.isSealed()) return undefined;
-  const owners = sections.values().filter(({ item }) => item.readRoute === path || item.writeRoute === path);
-  if (!owners.length) return undefined;
+  const owners = [...sections.values(), ...fields.values()].map(e => e.item)
+    .filter((item): item is Data => item.kind === 'fields' && (item.readRoute === path || item.writeRoute === path));
+  const first = owners[0];
+  if (!first) return undefined;
   return {
-    project: owners[0]!.item.scope === 'project',
-    admin: owners.some(({ item }) => item.writeRoute === path && item.requiresSettingsAdmin),
+    project: !('scope' in first) || first.scope === 'project',
+    admin: owners.some(item => item.writeRoute === path && item.requiresSettingsAdmin),
   };
 }
 
-export function cockpitSettingsSections(env: NodeJS.ProcessEnv): CockpitSettingsSection[] {
-  if (!sections.isSealed()) return [];
-  return sections.values().filter(({ item, enabled }) => runPluginSeam('Cockpit settings', item.id, () => {
+function visible<T extends Item>(target: ReturnType<typeof registry<T>>, env: NodeJS.ProcessEnv): T[] {
+  if (!target.isSealed()) return [];
+  return target.values().filter(({ item, enabled }) => runPluginSeam('Cockpit settings', item.id, () => {
     const visible = enabled ? enabled(env) : true;
     return !isAsyncResult(visible) && visible === true;
   }, false)).map(({ item }) => structuredClone(item)).sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
 }
+
+export const cockpitSettingsSections = (env: NodeJS.ProcessEnv) => visible(sections, env);
+export const cockpitSettingsFields = (env: NodeJS.ProcessEnv) => visible(fields, env);

@@ -4,6 +4,7 @@ import {
   cockpitScreenSchema,
   cockpitComponentsSchema,
   cockpitSettingsSectionsSchema,
+  cockpitSettingsFieldsSchema,
   cockpitTaskFilterItemSchema,
   MAX_COCKPIT_PAGE_ACTIONS_PER_PAGE,
   MAX_COCKPIT_TASK_FILTERS,
@@ -152,6 +153,7 @@ export const healthResponseSchema = z.object({
   cockpitScreens: z.array(cockpitScreenSchema).optional(),
   cockpitComponents: cockpitComponentsSchema.optional(),
   cockpitSettingsSections: cockpitSettingsSectionsSchema.optional(),
+  cockpitSettingsFields: cockpitSettingsFieldsSchema.optional(),
   navigation: z.array(cockpitNavigationItemSchema).optional(),
   cockpitTaskFilters: z.array(cockpitTaskFilterItemSchema).max(MAX_COCKPIT_TASK_FILTERS).optional(),
   cockpitPageActions: z.array(cockpitPageActionSchema)

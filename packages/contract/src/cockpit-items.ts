@@ -228,14 +228,36 @@ function settingsPath(path: string, scope: 'project' | 'global'): boolean {
   return path.startsWith(prefix) && /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(tail)
     && !reservedApiRoots.has(tail.split('/')[0]!.toLowerCase());
 }
-export const cockpitSettingsSectionSchema = z.strictObject({
-  id: cockpitItemIdSchema.refine(id => !reservedSettings.has(id)), scope: z.enum(['project', 'global']),
-  title: text(60), description: text(160), icon: text(80), order: z.int(), requiresSettingsAdmin: z.boolean().optional(),
-  kind: z.literal('fields'), fields: z.array(cockpitSettingsFieldSchema).min(1).max(24).refine(uniqueIds),
+const settingsBase = {
+  id: cockpitItemIdSchema.refine(id => !reservedSettings.has(id)), order: z.int(), requiresSettingsAdmin: z.boolean().optional(),
+};
+const sectionBase = {
+  ...settingsBase, scope: z.enum(['project', 'global']), title: text(60), description: text(160), icon: text(80),
+};
+const embeddedBase = { ...settingsBase, section: z.literal('project-general') };
+const componentBody = { kind: z.literal('component'), componentId: cockpitItemIdSchema };
+const fieldsBody = (limit: number) => ({
+  kind: z.literal('fields'), fields: z.array(cockpitSettingsFieldSchema).min(1).max(limit).refine(uniqueIds),
   readRoute: text(512), writeRoute: text(512), writeMethod: z.enum(['PATCH', 'PUT']),
-}).refine(s => s.readRoute !== s.writeRoute && settingsPath(s.readRoute, s.scope) && settingsPath(s.writeRoute, s.scope));
+});
+function validRoutes(s: { readRoute: string; writeRoute: string; scope?: 'project' | 'global' }) {
+  const scope = s.scope ?? 'project';
+  return s.readRoute !== s.writeRoute && settingsPath(s.readRoute, scope) && settingsPath(s.writeRoute, scope);
+}
+export const cockpitSettingsSectionSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ ...sectionBase, ...fieldsBody(24) }).refine(validRoutes),
+  z.strictObject({ ...sectionBase, ...componentBody }),
+]);
 export type CockpitSettingsSection = z.infer<typeof cockpitSettingsSectionSchema>;
 export const cockpitSettingsSectionsSchema = z.array(cockpitSettingsSectionSchema).max(MAX_COCKPIT_SETTINGS_SECTIONS).refine(uniqueIds);
+
+export const MAX_COCKPIT_SETTINGS_FIELDS = 8;
+export const cockpitSettingsEmbeddedFieldSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ ...embeddedBase, ...fieldsBody(12) }).refine(validRoutes),
+  z.strictObject({ ...embeddedBase, ...componentBody }),
+]);
+export type CockpitSettingsEmbeddedField = z.infer<typeof cockpitSettingsEmbeddedFieldSchema>;
+export const cockpitSettingsFieldsSchema = z.array(cockpitSettingsEmbeddedFieldSchema).max(MAX_COCKPIT_SETTINGS_FIELDS).refine(uniqueIds);
 
 export function validSettingsNumber(field: Extract<CockpitSettingsField, { type: 'number' }>, value: number): boolean {
   if (!Number.isFinite(value) || value < field.min || value > field.max || (field.integer && !Number.isSafeInteger(value))) return false;

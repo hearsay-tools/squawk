@@ -51,8 +51,8 @@ export type {
 /** Throw it from a forge's PR wait method to choose the wait error code. */
 export { PrWaitError } from '../core/forge-pr-wait.ts';
 export type { CliCommandDefinition, RootCommandContext, SubcommandRunner } from '../core/cli-registry.ts';
-export type { CockpitSettingsSectionDefinition } from '../core/cockpit-settings.ts';
-export type { CockpitSettingsField, CockpitSettingsSection } from '@open-mercato/cezar-contract/cockpit-items';
+export type { CockpitSettingsSectionDefinition, CockpitSettingsFieldDefinition } from '../core/cockpit-settings.ts';
+export type { CockpitSettingsField, CockpitSettingsSection, CockpitSettingsEmbeddedField } from '@open-mercato/cezar-contract/cockpit-items';
 export type { CockpitComponentDefinition } from '../core/cockpit-component-registry.ts';
 export type { CockpitScreenDefinition, CockpitScreenEntityExists } from '../core/cockpit-screen-registry.ts';
 export type {

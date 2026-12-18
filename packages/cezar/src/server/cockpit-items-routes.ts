@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import {
   cockpitScreenEntityQuerySchema,
   type CockpitSettingsSection,
+  type CockpitSettingsEmbeddedField,
   type CockpitNavigationItem,
   type CockpitPageAction,
   type CockpitTaskFilterItem,
@@ -15,7 +16,7 @@ import {
   cockpitTaskLines,
   cockpitTaskTabGroups,
 } from '../core/cockpit-items.ts';
-import { cockpitSettingsSections } from '../core/cockpit-settings.ts';
+import { cockpitSettingsSections, cockpitSettingsFields } from '../core/cockpit-settings.ts';
 import { checkCockpitScreenEntity } from '../core/cockpit-screen-registry.ts';
 import { UNREADABLE_RUN_ERROR } from './runs-routes-helpers.ts';
 import type { ProjectApiEnv } from './server-types.ts';
@@ -26,17 +27,22 @@ export function cockpitHealthItems(
   servesCockpitLink: (path: string, method?: string) => boolean,
   env: NodeJS.ProcessEnv = process.env,
 ): {
+  cockpitSettingsFields?: CockpitSettingsEmbeddedField[];
   cockpitSettingsSections?: CockpitSettingsSection[];
   navigation?: CockpitNavigationItem[];
   cockpitTaskFilters?: CockpitTaskFilterItem[];
   cockpitPageActions?: CockpitPageAction[];
 } {
-  const settings = cockpitSettingsSections(env).filter(s => servesCockpitLink(s.readRoute) && servesCockpitLink(s.writeRoute, s.writeMethod));
+  const served = (s: CockpitSettingsSection | CockpitSettingsEmbeddedField) =>
+    s.kind === 'component' || (servesCockpitLink(s.readRoute) && servesCockpitLink(s.writeRoute, s.writeMethod));
+  const settings = cockpitSettingsSections(env).filter(served);
+  const fields = cockpitSettingsFields(env).filter(served);
   const navigation = cockpitNavigation(env).filter(({ target }) =>
     target.kind !== 'route' || servesCockpitLink(target.path));
   const taskFilters = cockpitTaskFilters(env);
   const pageActions = cockpitPageActions(env, servesCockpitLink);
   return {
+    ...(fields.length ? { cockpitSettingsFields: fields } : {}),
     ...(settings.length ? { cockpitSettingsSections: settings } : {}),
     ...(navigation.length ? { navigation } : {}),
     ...(taskFilters.length ? { cockpitTaskFilters: taskFilters } : {}),
