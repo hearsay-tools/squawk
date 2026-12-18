@@ -7,6 +7,7 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Hono } from 'hono';
 import { healthResponseSchema } from '@open-mercato/cezar-contract/health';
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
@@ -18,7 +19,7 @@ import { apiRequest } from './loopback-request.testkit.ts';
 sealTestRunners(claudeRunner);
 
 const SETUP_TEXT = 'setup failed or a registration was refused; run `hsq plugins` on the host for the error';
-const none = { runners: [], agentTools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], cockpitScreens: [], cockpitNavigation: [], cockpitTaskLines: [], cockpitTaskTabs: [], cockpitTaskFilters: [], cockpitTaskRowLabels: [], cockpitPageActions: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], removalSlots: 0, runLifecycleListeners: 0, launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [] };
+const none = { runners: [], agentTools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], cockpitScreens: [], cockpitSettingsSections: [], cockpitNavigation: [], cockpitTaskLines: [], cockpitTaskTabs: [], cockpitTaskFilters: [], cockpitTaskRowLabels: [], cockpitPageActions: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], removalSlots: 0, runLifecycleListeners: 0, launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [] };
 const report = vi.hoisted(() => ({ current: undefined as PluginLoadReport | undefined }));
 vi.mock('../plugin/loader.ts', async original => {
   const actual = await original<typeof import('../plugin/loader.ts')>();
@@ -138,6 +139,49 @@ describe('GET /api/v1/health — plugins', () => {
       expect(JSON.stringify(body.plugins)).not.toContain('/home/me');
     } finally {
       stop();
+    }
+  });
+  it('refreshes settings sections and the live write gate even with cached health', async () => {
+    const { runPluginSetup } = await import('../plugin/api.ts');
+    const { sealCockpitSettings } = await import('../core/cockpit-settings.ts');
+    const { sealHttpRoutes, registeredHttpRoutes } = await import('../core/http-route-registry.ts');
+    const readRoute = '/api/v1/p/:projectId/sample';
+    const writeRoute = `${readRoute}/save`;
+    await runPluginSetup(api => {
+      api.registerHttpRoute({ id: 'read', method: 'GET', path: readRoute, handle: () => Response.json({ values: {} }) });
+      api.registerHttpRoute({ id: 'save', method: 'PUT', path: writeRoute, handle: (_, ctx) => Response.json(ctx.settingsAdmin()) });
+      for (const id of ['beta', 'alpha']) api.registerCockpitSettingsSection({
+        id, kind: 'fields', title: 'Sample', description: 'Demo.', icon: 'Bell', order: 10, scope: 'project',
+        readRoute, writeRoute, requiresSettingsAdmin: true, enabled: env => env.SHOW_SAMPLE === '1',
+        fields: [{ id: 'active', type: 'toggle', label: 'Active', hint: 'Use it.' }],
+      });
+    });
+    sealCockpitSettings();
+    sealHttpRoutes();
+    vi.stubEnv('SHOW_SAMPLE', '1');
+    // A sub-app error boundary wraps a terminal handler as (c, next).
+    for (const [scope, path] of [['project', '/sample/save'], ['workspace', '/p/shop/sample/save']] as const) {
+      const app = createApp({ home: testHome(), repoRoot, store, manager: {} as RunManager, version: 'test',
+        httpRoutes: [...registeredHttpRoutes(), { kind: 'bundle', id: 'shadow', scope, createRoutes: () => new Hono()
+          .onError((_, c) => c.text('error', 500)).put(path, c => c.json('bundle')) }],
+      });
+      expect((await health(app)).cockpitSettingsSections).toBeUndefined();
+      const response = await apiRequest(app, '/api/v1/p/default/sample/save', { method: 'PUT' });
+      expect(await response.json()).toBe(scope === 'project' ? 'bundle' : true);
+    }
+    for (const cache of [false, true]) {
+      vi.stubEnv('HSQ_REMOTE', '');
+      vi.stubEnv('SHOW_SAMPLE', '1');
+      const app = createApp({ home: testHome(), repoRoot, store, manager: {} as RunManager, version: 'test', ...(cache ? { socketHub } : {}) });
+      const save = () => apiRequest(app, '/api/v1/p/default/sample/save', { method: 'PUT' });
+      expect((await health(app)).cockpitSettingsSections?.map(s => [s.id, s.writeMethod])).toEqual([['alpha', 'PUT'], ['beta', 'PUT']]);
+      expect(await (await save()).json()).toBe(true);
+      expect((await apiRequest(app, '/api/v1/p/unknown/sample')).status).toBe(404);
+      vi.stubEnv('HSQ_REMOTE', '1');
+      expect((await save()).status).toBe(409);
+      vi.stubEnv('SHOW_SAMPLE', '0');
+      expect((await health(app)).cockpitSettingsSections).toBeUndefined();
+      expect((await save()).status).toBe(409);
     }
   });
 });

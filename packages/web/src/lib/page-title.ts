@@ -4,7 +4,7 @@ import { activeNavItem, visibleNavItems, workspaceNavItems, type Navigation } fr
 import { matchPath, matchRoutes } from 'react-router'
 
 import { PROJECT_ONLY, stripProjectPrefix } from './project-router'
-import { visibleSettingsSections, type SettingsScope } from '@/routes/settings/registry'
+import { settingsEntries, type SettingsScope } from '@/routes/settings/registry'
 
 export interface PageTitleContext {
   pageLabel: string | null
@@ -36,6 +36,7 @@ export function pageTitleContext(
   pathname: string,
   navigation?: Navigation,
   screens?: HealthResponse['cockpitScreens'],
+  sections?: HealthResponse['cockpitSettingsSections'],
 ): PageTitleContext {
   if (PROJECT_ONLY.test(pathname)) return { pageLabel: null, taskId: null }
   const projectPath = stripProjectPrefix(pathname)
@@ -47,7 +48,7 @@ export function pageTitleContext(
     .find((match) => match !== null)
   if (githubItem) return { pageLabel: `GitHub / #${githubItem.params.n}`, taskId: null }
 
-  const settings = settingsPageLabel(projectPath)
+  const settings = settingsPageLabel(projectPath, sections)
   if (settings !== null) return { pageLabel: settings, taskId: null }
 
   const route = PAGE_TITLE_ROUTES.find(({ pattern }) => matchPath({ path: pattern, end: true }, projectPath))
@@ -74,15 +75,15 @@ function screenSubRouteTitle(screen: CockpitScreen, projectPath: string): string
 /** A Settings page names its section after `Settings`, as a Git page names its view: the project
  *  index is General, and a section is labelled only at the URL it is routed at in its own scope.
  *  Null outside Settings; any other Settings URL keeps plain `Settings`. */
-function settingsPageLabel(projectPath: string): string | null {
+function settingsPageLabel(projectPath: string, sections: HealthResponse['cockpitSettingsSections']): string | null {
   if (projectPath === '/settings' || projectPath === '/settings/') return 'Settings / General'
   const global = matchPath({ path: '/settings/global/:section', end: true }, projectPath)
   const project = global ? null : matchPath({ path: '/settings/:section', end: true }, projectPath)
-  const section = global ? sectionTitle('global', global.params.section) : project ? sectionTitle('project', project.params.section) : null
+  const section = global ? sectionTitle('global', global.params.section, sections) : project ? sectionTitle('project', project.params.section, sections) : null
   if (section !== null) return `Settings / ${section}`
   return matchPath({ path: '/settings/*', end: true }, projectPath) ? 'Settings' : null
 }
 
-function sectionTitle(scope: SettingsScope, id: string | undefined): string | null {
-  return visibleSettingsSections(scope).find((section) => section.id === id)?.title ?? null
+function sectionTitle(scope: SettingsScope, id: string | undefined, sections: HealthResponse['cockpitSettingsSections']): string | null {
+  return settingsEntries(scope, sections).find((section) => section.id === id)?.title ?? null
 }

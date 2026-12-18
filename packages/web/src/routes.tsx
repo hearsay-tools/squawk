@@ -18,7 +18,7 @@ import {
 
 import { useHealth, useProjects } from './api/queries'
 import { ProjectScopeProvider } from './api/project-scope-context'
-import { rememberedPageAvailability, useCockpitScreens, useNavigationItems } from './lib/capabilities'
+import { rememberedPageAvailability, useCockpitScreens, useSettingsSections, useNavigationItems } from './lib/capabilities'
 import { isHostPrefixed } from './lib/host-context'
 import { locationToRestore, readStoredLastLocation } from './lib/last-location'
 import { Navigate as ScopedNavigate, Redirect, pathnameProjectId, stripProjectPrefix } from './lib/project-router'
@@ -36,7 +36,7 @@ import { TaskGithubItemLoading } from './routes/task-github/task-github-loading'
 // Static on purpose: the tabs' own Suspense fallbacks must render at once. The layout is thin; the
 // run header, Session and every pane are lazy chunks (task-preview-layout.tsx).
 import { TaskPreviewLayout } from './routes/task-thread/preview/task-preview-layout'
-import { GLOBAL_SETTINGS_HOME, settingsSectionPath, visibleSettingsSections, type SettingsSectionId } from './routes/settings/registry'
+import { GLOBAL_SETTINGS_HOME, settingsSectionPath, settingsEntries, visibleSettingsSections, type SettingsSectionId } from './routes/settings/registry'
 
 // Keep section metadata eager for navigation; load secondary route bodies on entry.
 const ProjectNeedsYouRoute = lazy(() => import('./routes/needs-you/page').then((m) => ({ default: m.ProjectNeedsYouRoute })))
@@ -274,7 +274,7 @@ function firstUsableRegisteredProject(projects: ReturnType<typeof useProjects>):
 function restoredPageState(
   restored: string,
   projects: ReturnType<typeof useProjects>,
-  health: { screens: ReturnType<typeof useCockpitScreens>; navigation: ReturnType<typeof useNavigationItems>; failed: boolean },
+  health: { settings: ReturnType<typeof useSettingsSections>; screens: ReturnType<typeof useCockpitScreens>; navigation: ReturnType<typeof useNavigationItems>; failed: boolean },
 ): 'restore' | 'wait' | 'skip' {
   const pathname = restored.replace(/[?#].*$/, '')
   const projectId = pathnameProjectId(pathname)
@@ -284,7 +284,7 @@ function restoredPageState(
     registry.bootProject !== projectId &&
     !registry.projects.some((project) => project.id === projectId)
   if (removed) return 'restore'
-  const availability = rememberedPageAvailability(matchProjectRoute(pathname, health.screens), health.navigation)
+  const availability = rememberedPageAvailability(matchProjectRoute(pathname, health.screens, health.settings), health.navigation)
   if (availability === 'available') return 'restore'
   // A failed health request never answers; the page is not known to render, so boot wins.
   return availability === 'unknown' && !health.failed ? 'wait' : 'skip'
@@ -294,7 +294,7 @@ function restoreBareRoot(
   location: { pathname: string; search: string; hash: string },
   projects: ReturnType<typeof useProjects>,
   resolvedBoot: string | null | undefined,
-  health: { screens: ReturnType<typeof useCockpitScreens>; navigation: ReturnType<typeof useNavigationItems>; failed: boolean },
+  health: { settings: ReturnType<typeof useSettingsSections>; screens: ReturnType<typeof useCockpitScreens>; navigation: ReturnType<typeof useNavigationItems>; failed: boolean },
 ) {
   const isBareRoot =
     location.pathname === '/' && location.search === '' && location.hash === ''
@@ -321,12 +321,13 @@ function RootLanding() {
   const health = useHealth()
   const navigation = useNavigationItems()
   const screens = useCockpitScreens()
+  const settings = useSettingsSections()
   const projects = useProjects()
   const { resolved: resolvedBoot, settled: bootSourcesSettled, boot } = resolveBootProject(health, projects)
   if (resolvedBoot === undefined && !bootSourcesSettled) return <ScopeResolving />
 
   const restored = restoreBareRoot(location, projects, resolvedBoot, {
-    navigation, screens,
+    navigation, screens, settings,
     failed: health.isError && !health.isFetching,
   })
   if (restored !== undefined) return restored
@@ -373,7 +374,7 @@ function ProjectIndexRedirect() {
 /** The project-scoped route subtree, one definition for the router AND for `matchProjectRoute`,
  *  so the last-page restore agrees with what is actually routed. Only element TREES are built
  *  here; nothing renders. */
-function projectScopeRoute() {
+function projectScopeRoute(settings: ReturnType<typeof useSettingsSections>) {
   return (
     <Route path="/p/:projectId" element={<ProjectScopeRoute />}>
       <Route index element={<ProjectIndexRedirect />} />
@@ -619,7 +620,7 @@ function projectScopeRoute() {
           global ones are the top-level `/settings/global/*` block below. */}
       <Route path="settings" element={<Suspense fallback={<p role="status">Loading settings…</p>}><SettingsIndexRoute /></Suspense>} />
       <Route path="settings/skills" element={<SettingsSkillsRedirect />} />
-      {visibleSettingsSections('project').map((section) => (
+      {settingsEntries('project', settings).map((section) => (
         <Route
           key={section.id}
           path={`settings/${section.id}`}
@@ -644,8 +645,9 @@ function projectScopeRoute() {
 export function matchProjectRoute(
   pathname: string,
   screens?: ReturnType<typeof useCockpitScreens>,
+  settings?: ReturnType<typeof useSettingsSections>,
 ): ProjectRouteMatch | null {
-  const matches = matchRoutes(createRoutesFromElements(projectScopeRoute()), pathname)
+  const matches = matchRoutes(createRoutesFromElements(projectScopeRoute(settings)), pathname)
   const leaf = matches?.at(-1)
   if (!matches || !leaf) return null
   if (leaf.route.path === '*') {
@@ -693,10 +695,14 @@ export function matchProjectRoute(
  *  Project pages live under `/p/:projectId/`. Only the root chooses a project for the visitor.
  */
 export function AppRoutes() {
+  return appRouteTree(useSettingsSections())
+}
+
+export function appRouteTree(settings?: ReturnType<typeof useSettingsSections>) {
   return (
     <Routes>
       <Route path="/" element={<RootLanding />} />
-      {projectScopeRoute()}
+      {projectScopeRoute(settings)}
 
       <Route path="/needs-you" element={<Suspense fallback={<p role="status">Loading decisions…</p>}><WorkspaceNeedsYouRoute /></Suspense>} />
       <Route path="/working" element={<Suspense fallback={<ActivityLoading route="global-working" />}><WorkspaceWorkingRoute /></Suspense>} />
@@ -705,7 +711,7 @@ export function AppRoutes() {
 
       {/* No index page: the area lands on its first section (`GLOBAL_SETTINGS_HOME`). */}
       <Route path="/settings/global" element={<Redirect to={GLOBAL_SETTINGS_HOME} replace />} />
-      {visibleSettingsSections('global').map((section) => (
+      {settingsEntries('global', settings).map((section) => (
         <Route
           key={section.id}
           path={settingsSectionPath('global', section.id)}

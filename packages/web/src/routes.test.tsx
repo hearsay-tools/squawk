@@ -12,7 +12,7 @@ import { AppearanceProvider } from './components/appearance-provider'
 import { SidebarOriginProvider } from './components/sidebar-origin-filter'
 import { ThemeProvider } from './components/theme-provider'
 import { LAST_LOCATION_STORAGE_KEY } from './lib/last-location'
-import { AppRoutes, matchProjectRoute, pageTitleContext } from './routes'
+import { AppRoutes, appRouteTree, matchProjectRoute, pageTitleContext } from './routes'
 import { resetDraft } from './routes/new-task-draft'
 
 vi.mock('./routes/plugin-screens/plugin-screen-host', async original => {
@@ -875,7 +875,7 @@ describe('reserved plugin screen routes match static cockpit routes', () => {
   }
 
   it('refuses every static cockpit route segment and keeps the reserved list in sync', () => {
-    const tree = createRoutesFromElements(AppRoutes().props.children)
+    const tree = createRoutesFromElements(appRouteTree().props.children)
     const segments = staticSegments(tree)
     expect(segments).toContain('needs-you')
     for (const segment of segments) {

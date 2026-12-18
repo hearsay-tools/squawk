@@ -9,7 +9,8 @@ import {
 } from '@/components/nav-row-styles'
 import { SettingsIcon } from '@/components/design-icons'
 import { cn } from '@/lib/utils'
-import { visibleSettingsSections, type SettingsScope } from './registry'
+import type { HealthResponse } from '@open-mercato/cezar-api-client'
+import { settingsEntries, type SettingsScope } from './registry'
 
 /**
  * Desktop view navigation; mobile keeps its section disclosure and index cards.
@@ -25,7 +26,8 @@ import { visibleSettingsSections, type SettingsScope } from './registry'
  * A global settings page sits under the `Workspace / All projects` header, so it shows no project
  * group; a Workspace group follows the global one instead (hearsay-tools/squawk#5163).
  */
-export function SettingsSidebar({ projectId, projectName, navigation }: {
+export function SettingsSidebar({ projectId, projectName, navigation, settings }: {
+  settings?: HealthResponse['cockpitSettingsSections']
   navigation?: Navigation
   projectId: string | null
   projectName: string | null
@@ -39,7 +41,7 @@ export function SettingsSidebar({ projectId, projectName, navigation }: {
       {scopes.map((scope: SettingsScope) => {
         const label = scope === 'project' ? `This project${projectName ? ` · ${projectName}` : ''}` : 'Global · every project'
         const root = scope === 'project' && projectId !== null ? `/p/${encodeURIComponent(projectId)}/settings` : '/settings/global'
-        const sections = visibleSettingsSections(scope).map((section) => ({ id: section.id, title: section.title, icon: section.icon, to: `${root}/${section.id}` }))
+        const sections = settingsEntries(scope, settings).map((section) => ({ id: section.id, title: section.title, icon: section.icon, to: `${root}/${section.id}` }))
         const entries = scope === 'project' ? [{ id: 'general', title: 'General', icon: SettingsIcon, to: root }, ...sections] : sections
         return (
           <nav key={scope} aria-label={label} data-slot="settings-nav" data-scope={scope} className={cn('flex flex-col gap-px', scope !== scopes[0] && 'pt-[6px]')}>

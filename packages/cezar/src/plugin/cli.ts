@@ -9,6 +9,7 @@ the reason: first the runners and features bundled with Squawk (source "bundled"
 
 const CONTRIBUTION_LABELS: ReadonlyArray<[keyof PluginContributions, string]> = [
   ['cliCommands', 'commands'], ['httpRoutes', 'HTTP routes'],
+  ['cockpitSettingsSections', 'cockpit settings sections'],
   ['cockpitScreens', 'cockpit screens'], ['cockpitNavigation', 'cockpit navigation'], ['cockpitTaskLines', 'cockpit task lines'], ['cockpitTaskTabs', 'cockpit task tabs'], ['cockpitTaskFilters', 'cockpit task filters'], ['cockpitTaskRowLabels', 'cockpit task row labels'], ['cockpitPageActions', 'cockpit page actions'],
   ['liveTopics', 'live topics'], ['serverHooks', 'server hooks'], ['capabilities', 'capabilities'], ['forges', 'forges'], ['runners', 'runners'], ['agentTools', 'agent tools'],
   ['waitKinds', 'wait kinds'], ['stepKinds', 'step kinds'], ['cardKinds', 'card kinds'],

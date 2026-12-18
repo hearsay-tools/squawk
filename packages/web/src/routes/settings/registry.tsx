@@ -1,3 +1,5 @@
+import type { CockpitSettingsSection } from '@open-mercato/cezar-api-client/contract/cockpit-items'
+import { cockpitIcon } from '@/components/nav-items'
 import { BellIcon, BotIcon, FoldersIcon, GaugeIcon, KeyRoundIcon, PaletteIcon } from '@/components/design-icons'
 import { FileCogIcon, FileStackIcon, FileTextIcon, FolderGit2Icon } from 'lucide-react'
 import { lazy, type ComponentType, type SVGProps } from 'react'
@@ -147,8 +149,26 @@ export function visibleSettingsSections(scope: SettingsScope): SettingsSection[]
 }
 
 /** Settings paths stay synchronous with the section metadata and route matcher. */
-export function settingsSectionPath(scope: SettingsScope, id: SettingsSectionId): string {
+export function settingsSectionPath(scope: SettingsScope, id: string): string {
   return scope === 'global' ? `/settings/global/${id}` : `/settings/${id}`
 }
 
 export const GLOBAL_SETTINGS_HOME = settingsSectionPath('global', 'appearance')
+
+export type SectionEntry = SettingsSection | {
+  id: string
+  title: string
+  description: string
+  scope: SettingsScope
+  icon: SettingsSection['icon']
+  plugin: CockpitSettingsSection
+}
+
+export function settingsEntries(scope: SettingsScope, plugins: CockpitSettingsSection[] = []): SectionEntry[] {
+  return [
+    ...visibleSettingsSections(scope),
+    ...plugins.filter(section => section.scope === scope)
+      .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1))
+      .map(plugin => ({ ...plugin, icon: cockpitIcon(plugin.icon), plugin })),
+  ]
+}

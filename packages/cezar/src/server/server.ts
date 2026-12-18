@@ -430,6 +430,8 @@ export function createApp(deps: ServerDeps): AppType {
     c.set('project', project);
     return servesProjectRoute(c) ? withProjectAdmission(project.dataDir, next, (error) => c.json({ error: error.message }, 409)) : next();
   };
+  // Capture the global API guards before mounting route families.
+  const settingsMiddleware = new Set<unknown>(app.routes.map(route => route.handler));
   /** Every method+path of the project table, under both prefixes; filled once `v1` and project plugin bundles mount. */
   const projectRoutePaths = new Set<string>();
   const servesProjectRoute = (c: Context): boolean =>
@@ -578,6 +580,7 @@ export function createApp(deps: ServerDeps): AppType {
     const repoRoot = bootRoot === undefined ? null : (caps.localHandoff ? bootRoot : basename(bootRoot));
     const {
       navigation: _previous,
+      cockpitSettingsSections: _previousSettings,
       cockpitTaskFilters: _previousFilters,
       cockpitPageActions: _previousPageActions,
       ...snapshot
@@ -863,6 +866,9 @@ export function createApp(deps: ServerDeps): AppType {
     .route('/', agentConfigRoutes)
     .route('/', createSessionContextRoutes());
   for (const route of v1.routes) {
+    // Core project scope and task-actor guards pass admitted requests through.
+    // Capture their identities before any plugin bundle can add routes.
+    if (route.method === 'ALL' && (route.path === '*' || route.path === '/*')) settingsMiddleware.add(route.handler);
     if (route.method === 'ALL') continue;
     for (const prefix of [V1_PREFIX, V1_SCOPED_PREFIX]) projectRoutePaths.add(`${route.method} ${prefix}${route.path}`);
   }
@@ -914,6 +920,7 @@ export function createApp(deps: ServerDeps): AppType {
     version,
     squawkPort: deps.squawkPort,
     isHostedMode,
+    settingsAdmin: () => capabilities().settingsAdmin,
     httpRoutes: deps.httpRoutes,
     onProjectRouteMounted: (entry) => { projectRoutePaths.add(entry); },
     server: serverPluginHost.context,
@@ -936,12 +943,15 @@ export function createApp(deps: ServerDeps): AppType {
 
   const servesCockpitLink = mountPluginHttpRoutes({
     routed,
+    settingsMiddleware,
     home: deps.home,
     version,
     squawkPort: deps.squawkPort,
     isHostedMode,
+    settingsAdmin: () => capabilities().settingsAdmin,
     httpRoutes: deps.httpRoutes,
     server: serverPluginHost.context,
+    onProjectRouteMounted: entry => { projectRoutePaths.add(entry); },
     onManagedBodyLimitMounted: pluginGates.onManagedBodyLimitMounted,
     onSkipCompressionMounted: pluginGates.onSkipCompressionMounted,
   });
