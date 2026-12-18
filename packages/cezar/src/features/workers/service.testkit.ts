@@ -53,17 +53,25 @@ export function workerCleanupInternals(service: TaskSessionClient): Iterable<Cle
   return service.cleanups() as unknown as Iterable<CleanupInternals>;
 }
 
-export function scheduledDestroyAttempts(service: TaskSessionClient): Array<Promise<unknown>> {
-  const started: Array<Promise<unknown>> = [];
+/** The scheduled destroy attempts the client starts from now on, in start order. `started(n)` resolves
+ *  when the n-th attempt has started: the attempt's own call is the signal, not a poll of the list. */
+export function scheduledDestroyAttempts(service: TaskSessionClient): Array<Promise<unknown>> & { started(n: number): Promise<void> } {
+  const attempts: Array<Promise<unknown>> = [];
+  const waiters: Array<{ n: number; resolve: () => void }> = [];
   for (const target of workerCleanupInternals(service)) {
     const original = target.destroyAttempt.bind(target);
     target.destroyAttempt = (...args) => {
       const attempt = original(...args);
-      if (args[3] === 'scheduled') started.push(attempt.then(result => result, (error: unknown) => error));
+      if (args[3] === 'scheduled') {
+        attempts.push(attempt.then(result => result, (error: unknown) => error));
+        for (const waiter of waiters.filter(entry => entry.n <= attempts.length)) { waiters.splice(waiters.indexOf(waiter), 1); waiter.resolve(); }
+      }
       return attempt;
     };
   }
-  return started;
+  return Object.assign(attempts, {
+    started: (n: number) => n <= attempts.length ? Promise.resolve() : new Promise<void>(resolve => { waiters.push({ n, resolve }); }),
+  });
 }
 
 let repositoryTemplate: { root: string; sha: string } | undefined;

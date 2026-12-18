@@ -11,7 +11,8 @@ import { agentTmpDir } from '../../runs/agent-tmpdir.ts';
 import { testHome } from '../../home/test-home.testkit.ts';
 import { projectPaths } from '../../project-paths.ts';
 import { runWorktreeTeardown } from '../../workspaces/worktree-teardown.ts';
-import { f, linux, cadence, settled, destroyOf, betweenAttempts, fakeManager, useHolderFixture } from './service-destroy-holder.testkit.ts';
+import { signalPipe } from './signal-pipe.testkit.ts';
+import { f, linux, cadence, settled, destroyOf, betweenAttempts, fakeManager, waitForStored, useHolderFixture } from './service-destroy-holder.testkit.ts';
 
 sealTestRunners();
 
@@ -69,7 +70,7 @@ describe('destroy backoff holder', { timeout: 30_000 }, () => {
     expect(f.store.eventLog.readEvents(workerId).filter(event => event.type === 'lifecycle' && String(event.message).startsWith('worktree teardown failed:')))
       .toEqual([expect.objectContaining({ message: expect.stringMatching(/^worktree teardown failed: `echo run .*` exited 3$/) })]);
     blocker!.release();
-    await vi.waitFor(() => expect(destroyOf(workerId)).toMatchObject({ phase: 'complete', remaining: [] }), { timeout: 10_000 });
+    await waitForStored(() => expect(destroyOf(workerId)).toMatchObject({ phase: 'complete', remaining: [] }));
     expect(readFileSync(calls, 'utf8').trim().split('\n').length).toBeGreaterThanOrEqual(2);
   });
 
@@ -90,11 +91,11 @@ describe('destroy backoff holder', { timeout: 30_000 }, () => {
   it.runIf(linux)('a project replaced while the worktree teardown runs starts no termination through the old manager', async () => {
     await cadence();
     const { workerId } = await settled(false);
-    const dir = scratchDir(); const started = join(dir, 'started'); const gate = join(dir, 'release');
-    useTeardown(`touch '${started}'; while [ ! -f '${gate}' ]; do sleep 0.05; done`);
+    const dir = scratchDir(); const started = signalPipe(); const gate = join(dir, 'release');
+    useTeardown(`echo started > '${started.path}'; while [ ! -f '${gate}' ]; do sleep 0.05; done`);
     const termination = vi.spyOn(f.manager, 'awaitRunTermination');
     const explicit = f.service.destroy(f.caller, { workerId });
-    await vi.waitFor(() => expect(existsSync(started)).toBe(true), { timeout: 10_000 });
+    await started.written;
     const replacementManager = fakeManager(f.store, f.root);
     const detachReplacement = f.service.registerProject({ home: testHome(), id: 'project', root: f.root, store: f.store, manager: replacementManager });
     try {
@@ -131,7 +132,7 @@ describe('destroy backoff holder', { timeout: 30_000 }, () => {
     const calls = join(scratchDir(), 'calls');
     useTeardown(`echo run >> '${calls}'`);
     expect(await f.service.destroy(f.caller, { workerId })).toMatchObject({ state: 'incomplete' });
-    await vi.waitFor(() => expect(destroyOf(workerId)?.retry?.attempts).toBeGreaterThanOrEqual(2), { timeout: 10_000 });
+    await waitForStored(() => expect(destroyOf(workerId)?.retry?.attempts).toBeGreaterThanOrEqual(2));
     const attempts = destroyOf(workerId)!.retry!.attempts;
     // The explicit attempt plus one per recorded retry.
     expect(readFileSync(calls, 'utf8').trim().split('\n').length).toBeGreaterThanOrEqual(attempts + 1);
@@ -145,10 +146,10 @@ describe('destroy backoff holder', { timeout: 30_000 }, () => {
     const scratch = agentTmpDir(join(f.root, '.ai/squawk'), workerId);
     mkdirSync(scratch, { recursive: true }); writeFileSync(join(scratch, '.cez-fallback'), '{not a pointer');
     expect(await f.service.destroy(f.caller, { workerId })).toMatchObject({ state: 'incomplete', remaining: ['worktree', 'branch'] });
-    await vi.waitFor(() => expect(destroyOf(workerId)?.retry?.attempts).toBeGreaterThanOrEqual(2), { timeout: 10_000 });
+    await waitForStored(() => expect(destroyOf(workerId)?.retry?.attempts).toBeGreaterThanOrEqual(2));
     expect((await betweenAttempts(workerId, () => destroyOf(workerId)))?.phase).toBe('incomplete');
     rmSync(join(scratch, '.cez-fallback'));
-    await vi.waitFor(() => expect(destroyOf(workerId)).toMatchObject({ phase: 'complete', remaining: [] }), { timeout: 10_000 });
+    await waitForStored(() => expect(destroyOf(workerId)).toMatchObject({ phase: 'complete', remaining: [] }));
     expect(existsSync(workspace.path)).toBe(false);
   });
 });

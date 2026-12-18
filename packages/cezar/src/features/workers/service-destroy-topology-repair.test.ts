@@ -14,7 +14,7 @@ import { gitCommonDir } from '../../workspaces/workspace-git.ts';
 
 import { withWorktreeMutation } from '../../git-worktree-lock.ts';
 
-import { f, linux, cadence, settled, destroyOf, betweenAttempts, useDestroyBackoffFixture } from './service-destroy-backoff.testkit.ts';
+import { f, linux, cadence, settled, destroyOf, betweenAttempts, waitForStored, useDestroyBackoffFixture } from './service-destroy-backoff.testkit.ts';
 
 sealTestRunners();
 
@@ -34,12 +34,12 @@ describe('destroy backoff topology-repair', { timeout: 30_000 }, () => {
       expect(answer).toMatchObject({ state: 'incomplete' });
       expect(answer.error).toMatch(new RegExp(`^${busy}; \\w+ retries automatically at \\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z$`));
       // Past the fixture's one real change, and still contended.
-      await vi.waitFor(() => expect(destroyOf(workerId)?.retry?.attempts).toBeGreaterThanOrEqual(2), { timeout: 10_000 });
+      await waitForStored(() => expect(destroyOf(workerId)?.retry?.attempts).toBeGreaterThanOrEqual(2));
       const between = await betweenAttempts(workerId, () => destroyOf(workerId));
       expect(between).toMatchObject({ phase: 'incomplete' });
       expect(between?.error).toMatch(new RegExp(`^${busy}$`));
     } finally { unlock(); await keeper; }
-    await vi.waitFor(() => expect(destroyOf(workerId)).toMatchObject({ phase: 'complete', remaining: [] }), { timeout: 10_000 });
+    await waitForStored(() => expect(destroyOf(workerId)).toMatchObject({ phase: 'complete', remaining: [] }));
     expect(existsSync(workspace.path)).toBe(false);
   });
 
@@ -69,10 +69,10 @@ describe('destroy backoff topology-repair', { timeout: 30_000 }, () => {
     const marker = join(admin, 'cezar-owned-resource'), original = readFileSync(marker, 'utf8');
     writeFileSync(marker, randomUUID());
     expect(await f.service.destroy(f.caller, { workerId })).toMatchObject({ state: 'incomplete' });
-    await vi.waitFor(() => expect(destroyOf(workerId)?.retry?.attempts).toBeGreaterThanOrEqual(2), { timeout: 10_000 });
+    await waitForStored(() => expect(destroyOf(workerId)?.retry?.attempts).toBeGreaterThanOrEqual(2));
     expect((await betweenAttempts(workerId, () => destroyOf(workerId)))?.phase).toBe('incomplete');
     writeFileSync(marker, original);
-    await vi.waitFor(() => expect(destroyOf(workerId)).toMatchObject({ phase: 'complete', remaining: [] }), { timeout: 10_000 });
+    await waitForStored(() => expect(destroyOf(workerId)).toMatchObject({ phase: 'complete', remaining: [] }));
     expect(existsSync(workspace.path)).toBe(false);
   });
 
@@ -85,10 +85,10 @@ describe('destroy backoff topology-repair', { timeout: 30_000 }, () => {
     // Another branch, not a detached HEAD: `symbolic-ref` answers, so this is a refusal, not a throw.
     writeFileSync(head, 'ref: refs/heads/elsewhere\n');
     expect(await f.service.destroy(f.caller, { workerId })).toMatchObject({ state: 'incomplete', remaining: ['worktree', 'branch'] });
-    await vi.waitFor(() => expect(destroyOf(workerId)?.retry?.attempts).toBeGreaterThanOrEqual(2), { timeout: 10_000 });
+    await waitForStored(() => expect(destroyOf(workerId)?.retry?.attempts).toBeGreaterThanOrEqual(2));
     expect((await betweenAttempts(workerId, () => destroyOf(workerId)))?.phase).toBe('incomplete');
     writeFileSync(head, attached);
-    await vi.waitFor(() => expect(destroyOf(workerId)).toMatchObject({ phase: 'complete', remaining: [] }), { timeout: 10_000 });
+    await waitForStored(() => expect(destroyOf(workerId)).toMatchObject({ phase: 'complete', remaining: [] }));
     expect(existsSync(workspace.path)).toBe(false);
   });
 
@@ -104,11 +104,11 @@ describe('destroy backoff topology-repair', { timeout: 30_000 }, () => {
     mkdirSync(stray, { recursive: true, mode: 0o700 });
     writeFileSync(join(stray, 'cezar-owned-resource'), workspace.resourceId, { mode: 0o600 });
     expect(await f.service.destroy(f.caller, { workerId })).toMatchObject({ state: 'incomplete' });
-    await vi.waitFor(() => expect(destroyOf(workerId)?.retry?.attempts).toBeGreaterThanOrEqual(2), { timeout: 10_000 });
+    await waitForStored(() => expect(destroyOf(workerId)?.retry?.attempts).toBeGreaterThanOrEqual(2));
     expect((await betweenAttempts(workerId, () => destroyOf(workerId)))?.phase).toBe('incomplete');
     // Repaired in place: the `worktrees` directory itself does not change.
     writeFileSync(join(stray, 'cezar-owned-resource'), randomUUID());
-    await vi.waitFor(() => expect(destroyOf(workerId)).toMatchObject({ phase: 'complete', remaining: [] }), { timeout: 10_000 });
+    await waitForStored(() => expect(destroyOf(workerId)).toMatchObject({ phase: 'complete', remaining: [] }));
   });
 
   it.runIf(linux)('a failed Git step with no holder to name is retried in full once it clears, never skipped', async () => {
@@ -119,9 +119,9 @@ describe('destroy backoff topology-repair', { timeout: 30_000 }, () => {
     writeFileSync(lock, '');
     onTestFinished(() => rmSync(lock, { force: true }));
     expect(await f.service.destroy(f.caller, { workerId })).toMatchObject({ state: 'incomplete', remaining: ['branch'] });
-    await vi.waitFor(() => expect(destroyOf(workerId)?.retry?.attempts).toBeGreaterThanOrEqual(2), { timeout: 10_000 });
+    await waitForStored(() => expect(destroyOf(workerId)?.retry?.attempts).toBeGreaterThanOrEqual(2));
     expect(await betweenAttempts(workerId, () => destroyOf(workerId))).toMatchObject({ phase: 'incomplete', remaining: ['branch'] });
     rmSync(lock);
-    await vi.waitFor(() => expect(destroyOf(workerId)).toMatchObject({ phase: 'complete', remaining: [] }), { timeout: 10_000 });
+    await waitForStored(() => expect(destroyOf(workerId)).toMatchObject({ phase: 'complete', remaining: [] }));
   });
 });

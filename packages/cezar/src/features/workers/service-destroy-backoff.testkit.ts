@@ -17,6 +17,7 @@ import type { fixture as engineFixture } from './service-engine.testkit.ts';
 import { ensureOwnedWorkspace } from '../../workspaces/workspace.ts';
 
 import { workerDestroyView } from '../../runs/delegation-state.ts';
+import { waitForRunWrite } from '../../runs/lifecycle-listeners.testkit.ts';
 import { workerCleanups } from '../../workspaces/task-cleanup.ts';
 import type { TaskSessionClient as DelegationService } from '../../server/task-session-client.testkit.ts';
 import type { TaskCleanupFactory as WorkerCleanupFactory } from '../../workspaces/task-cleanup.ts';
@@ -53,6 +54,9 @@ export async function settled(block = true) {
 
 /** The destroy as the API shows it: the stored phase plus the run's retry state. */
 export const destroyOf = (workerId: string) => { const run = f.store.getRun(workerId); return run ? workerDestroyView(run) : undefined; };
+
+/** Resolves once `assertion` holds on the fixture's stored state, checked after each record write. */
+export const waitForStored = (assertion: () => void) => waitForRunWrite(f.store.lifecycle, assertion);
 
 /** Runs `read` while no destroy attempt for the worker runs. Every attempt, explicit or scheduled,
  * holds the worker's serialization key from its first write (`requested`) to its retry record, so a

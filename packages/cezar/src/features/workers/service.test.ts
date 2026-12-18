@@ -31,7 +31,8 @@ import { ensureOwnedWorkspace } from "../../workspaces/workspace.ts";
 import { TaskSessionClient as DelegationService } from '../../server/task-session-client.testkit.ts';
 import { workerCleanups } from '../../workspaces/task-cleanup.ts';
 import { fixedSkillCatalog } from '../../core/runner-skill-fixture.testkit.ts';
-import { onRunWrite } from '../../runs/lifecycle-listeners.testkit.ts';
+import { onRunWrite, waitForRunWrite } from '../../runs/lifecycle-listeners.testkit.ts';
+import { signalPipe } from './signal-pipe.testkit.ts';
 
 sealTestRunners(claudeRunner, codexRunner, opencodeRunner);
 
@@ -452,7 +453,7 @@ describe('delegation service durable authority', () => {
     const generation = f.store.workerExecutions.readWorkerExecution(workerId)?.generation;
     expect(generation).toBeDefined();
     expect(f.store.workerExecutions.commitWorkerExecutionComplete(workerId, generation!)).toBe(true);
-    await vi.waitFor(() => expect(f.store.getRun(workerId)?.delegation).toMatchObject({ destroy: { phase: 'complete', remaining: [] } }), { timeout: 10_000 });
+    await waitForRunWrite(f.store.lifecycle, () => expect(f.store.getRun(workerId)?.delegation).toMatchObject({ destroy: { phase: 'complete', remaining: [] } }));
   });
   it('resumes a persisted destroy after recovery and cancels pending retries on detach', async () => {
     const { workerId } = await f.service.spawn(f.caller, input());
@@ -498,7 +499,7 @@ describe('delegation service durable authority', () => {
 
     const attach = restarted.registerProject({ home: testHome(), id: 'project', root: f.root, store: f.store, manager: f.manager });
     restarted.armDestroyRetries('project');
-    await vi.waitFor(() => expect(f.store.getRun(workerId)?.delegation).toMatchObject({ destroy: { phase: 'complete', remaining: [] } }), { timeout: 10_000 });
+    await waitForRunWrite(f.store.lifecycle, () => expect(f.store.getRun(workerId)?.delegation).toMatchObject({ destroy: { phase: 'complete', remaining: [] } }));
     expect(existsSync(workspace.path)).toBe(false);
     attach();
   });
@@ -550,6 +551,7 @@ describe('delegation service durable authority', () => {
     const bin = join(f.root, 'git-shim');
     const armed = join(bin, 'armed');
     const blocked = join(bin, 'blocked');
+    const reached = signalPipe();
     const release = join(bin, 'release');
     mkdirSync(bin);
     const wrapper = join(bin, 'git');
@@ -557,6 +559,7 @@ describe('delegation service durable authority', () => {
       '#!/bin/sh',
       'if [ -e "$TEST_OWNED_GIT_ARMED" ] && [ "$1" = "worktree" ] && [ "$2" = "list" ] && [ ! -e "$TEST_OWNED_GIT_BLOCKED" ]; then',
       '  : > "$TEST_OWNED_GIT_BLOCKED"',
+      '  echo blocked > "$TEST_OWNED_GIT_REACHED"',
       '  while [ ! -e "$TEST_OWNED_GIT_RELEASE" ]; do sleep 0.01; done',
       'fi',
       'exec "$TEST_OWNED_REAL_GIT" "$@"',
@@ -565,6 +568,7 @@ describe('delegation service durable authority', () => {
     vi.stubEnv('TEST_OWNED_REAL_GIT', execFileSync('which', ['git'], { encoding: 'utf8' }).trim());
     vi.stubEnv('TEST_OWNED_GIT_ARMED', armed);
     vi.stubEnv('TEST_OWNED_GIT_BLOCKED', blocked);
+    vi.stubEnv('TEST_OWNED_GIT_REACHED', reached.path);
     vi.stubEnv('TEST_OWNED_GIT_RELEASE', release);
     vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
     const originalCommit = f.store.workerResults.commitWorkerResult.bind(f.store.workerResults);
@@ -579,7 +583,7 @@ describe('delegation service durable authority', () => {
     let detachReplacement: (() => void) | undefined;
     let replacementManager: FakeRunManager | undefined;
     try {
-      await vi.waitFor(() => expect(existsSync(blocked)).toBe(true), { timeout: 10_000 });
+      await reached.written;
       replacementManager = replacementManagerFor(f);
       detachReplacement = f.service.registerProject({ home: testHome(), id: 'project', root: f.root, store: f.store, manager: replacementManager });
       const oldResults = results.mock.calls.length;
