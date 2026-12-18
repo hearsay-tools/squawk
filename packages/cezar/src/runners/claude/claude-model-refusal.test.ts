@@ -9,7 +9,7 @@ import type { AgentEvent, AgentSession } from '../../core/agent-runner.ts';
 import type { UiEvent } from '../../core/ui-events.ts';
 import { UNSET_TOOL_GRANT } from '../../core/tool-grant.testkit.ts';
 import { claudeRunner } from './definition.ts';
-import { agentEventLog } from './agent-event-log.testkit.ts';
+import { agentEventLog } from '../../core/agent-event-log.testkit.ts';
 
 // The runner builds its child env through the registry; every case drives Claude.
 

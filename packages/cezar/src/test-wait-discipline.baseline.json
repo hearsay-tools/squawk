@@ -158,24 +158,6 @@
       "count": 1
     },
     {
-      "file": "runners/omp/omp-runner.test.ts",
-      "rule": "short-bound",
-      "site": "const waitForChild = (assert: () => void) => vi.waitFor(assert, { timeout: 10_000 });",
-      "count": 1
-    },
-    {
-      "file": "runners/opencode/opencode-serve-retry.test.ts",
-      "rule": "short-bound",
-      "site": "const waitFor = async (cond: () => boolean, ms = 10_000): Promise<void> => {",
-      "count": 1
-    },
-    {
-      "file": "runners/opencode/opencode-server-runner.test.ts",
-      "rule": "short-bound",
-      "site": "async function waitFor(cond: () => boolean, ms = 10_000): Promise<void> {",
-      "count": 1
-    },
-    {
       "file": "server/cockpit-address.test.ts",
       "rule": "short-bound",
       "site": "await vi.waitFor(() => expect(contexts.peek(otherId)).toBeDefined(), { timeout: 10_000, interval: 20 });",

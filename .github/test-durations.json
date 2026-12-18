@@ -2144,7 +2144,7 @@
     "packages/cezar/src/features/preview/host-demand.test.ts": 121,
     "packages/cezar/src/features/preview/host-settle.test.ts": 94,
     "packages/cezar/src/features/preview/server-hook.test.ts": 292,
-    "packages/cezar/src/runners/claude/agent-event-log.test.ts": 15,
+    "packages/cezar/src/core/agent-event-log.test.ts": 15,
     "packages/cezar/src/server/contract-parity.activity.test.ts": 13,
     "packages/cezar/src/server/git-failure.test.ts": 18,
     "packages/cezar/src/server/start-server-rollback.test.ts": 288,

@@ -29,6 +29,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 
 import type { AgentEvent, AgentRunSpec, AgentSession } from '../../core/agent-runner.js';
 import type { UiEvent } from '../../core/ui-events.js';
+import { agentEventLog, type AgentEventLog } from '../../core/agent-event-log.testkit.ts';
 import { sessionGroupOf } from '../../core/session-process.js';
 import { buildOmpArgs, OMP_BUILTIN_TOOL_NAMES, OmpRunner, ompTools } from './omp-runner.js';
 import { OMP_MINIMAL_ARGS, OMP_SPEC_SUPPORT } from './spec-support.js';
@@ -1175,10 +1176,14 @@ await import(${JSON.stringify(MOCK)});
   });
 
   describe('input accepted before the first frame, across a Ruling 13 respawn', () => {
-    /** CI under `--maxWorkers=4` can take well over vitest's 1s waitFor default to refuse, respawn and speak. */
-    const waitForChild = (assert: () => void) => vi.waitFor(assert, { timeout: 10_000 });
-    /** Always interrupt: a timed-out waitFor used to skip teardown and let the next afterEach delete `cwd` under a live child. */
+    /** Each wait rechecks on every frame either child prints, the session's callbacks and its events
+     *  (`log.options`, `log.push`): the mock records a command before it answers it. A wait fails
+     *  once the session's result settles. */
+    let log: AgentEventLog = agentEventLog();
+    beforeEach(() => { log = agentEventLog(); });
+    /** Always interrupt: a failed wait must not skip teardown and let the next afterEach delete `cwd` under a live child. */
     async function withOpenSession<T>(session: AgentSession, body: (session: AgentSession) => Promise<T>): Promise<T> {
+      void session.result.catch(() => undefined).finally(log.settle);
       try {
         return await body(session);
       } finally {
@@ -1206,13 +1211,14 @@ await import(${JSON.stringify(MOCK)});
       const events: AgentEvent[] = [];
       await withOpenSession(
         new OmpRunner({ bin: pidBin() }).startSession(
-          refused('mock:hold'), event => events.push(event), { autoEndAfterFirstTurn: false },
+          refused('mock:hold'), event => { events.push(event); log.push(event); }, log.options({ autoEndAfterFirstTurn: false }),
         ),
         async session => {
           // run.ts flushDeferred does exactly this, synchronously after startSession returns.
           expect(session.sendMessage([{ type: 'text', text: 'while starting' }])).toBe(true);
           expect(session.sendMessage([{ type: 'text', text: 'second one' }])).toBe(true);
-          await waitForChild(() => expect(prompts()).toHaveLength(3));
+          await log.until(() => prompts().length >= 3, 'three prompts');
+          expect(prompts()).toHaveLength(3);
           expect(pids()).toHaveLength(2);
           expect(prompts().map(command => [command.id, command.message, command.streamingBehavior])).toEqual([
             ['cezar-prompt-1', 'mock:hold', undefined],
@@ -1232,10 +1238,11 @@ await import(${JSON.stringify(MOCK)});
 
     it('keeps the opener ack pending, so an agent message offered before the first frame is refused', async () => {
       await withOpenSession(
-        new OmpRunner({ bin: pidBin() }).startSession(refused('mock:hold'), undefined, { autoEndAfterFirstTurn: false }),
+        new OmpRunner({ bin: pidBin() }).startSession(refused('mock:hold'), log.push, log.options({ autoEndAfterFirstTurn: false })),
         async session => {
           expect(session.sendAgentMessage([{ type: 'text', text: 'carried' }], ['in-1'])).toBe(false);
-          await waitForChild(() => expect(prompts()).toHaveLength(1));
+          await log.until(() => prompts().length >= 1, 'the opening prompt');
+          expect(prompts()).toHaveLength(1);
         },
       );
     });
@@ -1243,11 +1250,12 @@ await import(${JSON.stringify(MOCK)});
     it('a human message accepted before the first frame is written only once the child speaks', async () => {
       await withOpenSession(
         new OmpRunner({ bin: pidBin() }).startSession(
-          spec('mock:hold', { toolGrant: explicitToolGrant(['Read']) }), undefined, { autoEndAfterFirstTurn: false },
+          spec('mock:hold', { toolGrant: explicitToolGrant(['Read']) }), log.push, log.options({ autoEndAfterFirstTurn: false }),
         ),
         async session => {
           expect(session.sendMessage([{ type: 'text', text: 'early' }])).toBe(true);
-          await waitForChild(() => expect(prompts().map(command => command.message)).toEqual(['mock:hold', 'early']));
+          await log.until(() => prompts().length >= 2, 'the early prompt');
+          expect(prompts().map(command => command.message)).toEqual(['mock:hold', 'early']);
         },
       );
     });
@@ -1257,15 +1265,13 @@ await import(${JSON.stringify(MOCK)});
       const ui: UiEvent[] = [];
       await withOpenSession(
         new OmpRunner({ bin: pidBin() }).startSession(
-          refused('mock:hold'), undefined,
-          { autoEndAfterFirstTurn: false, onUiEvent: event => ui.push(event), onPidChange: pid => changes.push(pid) },
+          refused('mock:hold'), log.push,
+          log.options({ autoEndAfterFirstTurn: false, onUiEvent: event => ui.push(event), onPidChange: pid => changes.push(pid) }),
         ),
         async session => {
           const first = session.pid;
-          await waitForChild(() => {
-            expect(ui.length).toBeGreaterThan(0);
-            expect(pids()).toHaveLength(2);
-          });
+          await log.until(() => ui.length > 0 && pids().length >= 2, 'the second child speaking');
+          expect(pids()).toHaveLength(2);
           const [firstChild, secondChild] = pids();
           expect(first).toBe(firstChild);
           expect(session.pid).toBe(secondChild);
@@ -1281,13 +1287,11 @@ await import(${JSON.stringify(MOCK)});
       const ui: UiEvent[] = [];
       await withOpenSession(
         new OmpRunner({ bin: pidBin() }).startSession(
-          refused('mock:hold'), undefined, { autoEndAfterFirstTurn: false, onUiEvent: event => ui.push(event) },
+          refused('mock:hold'), log.push, log.options({ autoEndAfterFirstTurn: false, onUiEvent: event => ui.push(event) }),
         ),
         async session => {
-          await waitForChild(() => {
-            expect(ui.length).toBeGreaterThan(0);
-            expect(pids()).toHaveLength(2);
-          });
+          await log.until(() => ui.length > 0 && pids().length >= 2, 'the second child speaking');
+          expect(pids()).toHaveLength(2);
           const second = pids()[1]!;
           session.interrupt();
           await session.result.catch(() => undefined);
@@ -1303,13 +1307,11 @@ await import(${JSON.stringify(MOCK)});
       const events: AgentEvent[] = [];
       await withOpenSession(
         new OmpRunner({ bin: pidBin() }).startSession(
-          refused('mock:hold'), event => events.push(event), { autoEndAfterFirstTurn: false, onUiEvent: event => ui.push(event) },
+          refused('mock:hold'), event => { events.push(event); log.push(event); }, log.options({ autoEndAfterFirstTurn: false, onUiEvent: event => ui.push(event) }),
         ),
         async session => {
-          await waitForChild(() => {
-            expect(ui.length).toBeGreaterThan(0);
-            expect(pids()).toHaveLength(2);
-          });
+          await log.until(() => ui.length > 0 && pids().length >= 2, 'the second child speaking');
+          expect(pids()).toHaveLength(2);
           const second = pids()[1]!;
           session.end();
           await session.result.catch(() => undefined);
