@@ -153,6 +153,13 @@ describe('design guardian CSS runner', () => {
     expect(pluginFeatureStyleProblems('packages/web/src/routes/demo.css', css)).toHaveLength(1);
   });
 
+  it.each(['[data-slot=\n"task-row-notify"]', '[data-slot="WEBHOOK-CARD" i]', '[data-slot=project-webhooks s]'])(
+    'locates the opening bracket across whitespace and match flags: %s', selector => {
+      const file = 'packages/web/src/routes/demo.css';
+      expect(pluginFeatureStyleProblems(file, `main {\n  ${selector} {}\n}`)).toEqual([expect.stringContaining(`${file}:2:3 `)]);
+    },
+  );
+
   it('allows commented, generic, test, and plugin screen-src selectors in CSS', () => {
     expect(pluginFeatureStyleProblems(
       'packages/web/src/routes/demo.css',
