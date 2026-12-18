@@ -1,0 +1,302 @@
+/**
+ * Low-level SQLite schema, statement, permission, and error-classification helpers
+ * for `ForgeCacheStore` (`<home.cache>/forge-cache.db`).
+ */
+import {
+  chmodSync,
+  closeSync,
+  openSync,
+  readSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
+import type { DatabaseSync, StatementSync } from 'node:sqlite';
+import type { ForgeCacheEntry } from './forge-cache-store.ts';
+
+export const FORGE_CACHE_SCHEMA_VERSION = 1;
+export const BUSY_TIMEOUT_MS = 50;
+
+const SQLITE_HEADER = Buffer.from('SQLite format 3\0', 'latin1');
+
+// SQLite primary result codes (low byte of node:sqlite extended `errcode`).
+const SQLITE_ERROR = 1;
+const SQLITE_PERM = 3;
+const SQLITE_BUSY = 5;
+const SQLITE_LOCKED = 6;
+const SQLITE_READONLY = 8;
+const SQLITE_IOERR = 10;
+const SQLITE_CORRUPT = 11;
+export const SQLITE_FULL = 13;
+export const SQLITE_CANTOPEN = 14;
+const SQLITE_PROTOCOL = 15;
+const SQLITE_SCHEMA = 17;
+const SQLITE_AUTH = 23;
+const SQLITE_FORMAT = 24;
+const SQLITE_NOTADB = 26;
+
+const PERMISSION_FS_CODES = new Set(['EACCES', 'EPERM', 'EROFS', 'ENOTDIR', 'EISDIR']);
+const REBUILDABLE_SQLITE_CODES = new Set([
+  SQLITE_CORRUPT,
+  SQLITE_NOTADB,
+  SQLITE_IOERR,
+  SQLITE_FORMAT,
+  SQLITE_SCHEMA,
+  SQLITE_PROTOCOL,
+]);
+const PERMISSION_SQLITE_CODES = new Set([SQLITE_PERM, SQLITE_READONLY, SQLITE_AUTH]);
+
+const CREATE_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS forge_cache_entries (
+  context_key TEXT NOT NULL,
+  forge_id TEXT NOT NULL,
+  method TEXT NOT NULL,
+  args_key TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  synced_at INTEGER NOT NULL,
+  last_error TEXT,
+  retry_after INTEGER,
+  byte_size INTEGER NOT NULL,
+  accessed_at INTEGER NOT NULL,
+  PRIMARY KEY (context_key, forge_id, method, args_key)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_forge_cache_accessed_at
+  ON forge_cache_entries (accessed_at);
+
+CREATE INDEX IF NOT EXISTS idx_forge_cache_prefix
+  ON forge_cache_entries (context_key, forge_id, method);
+`;
+
+const SELECT_COLUMNS = `
+  context_key, forge_id, method, args_key,
+  payload_json, synced_at, last_error, retry_after, byte_size, accessed_at
+`;
+
+const STATEMENTS_SQL = {
+  get: `SELECT ${SELECT_COLUMNS} FROM forge_cache_entries WHERE context_key = ? AND forge_id = ? AND method = ? AND args_key = ?`,
+  touch: 'UPDATE forge_cache_entries SET accessed_at = ? WHERE context_key = ? AND forge_id = ? AND method = ? AND args_key = ?',
+  upsert: `
+    INSERT INTO forge_cache_entries (
+      context_key, forge_id, method, args_key,
+      payload_json, synced_at, last_error, retry_after, byte_size, accessed_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (context_key, forge_id, method, args_key) DO UPDATE SET
+      payload_json = excluded.payload_json,
+      synced_at = excluded.synced_at,
+      last_error = excluded.last_error,
+      retry_after = excluded.retry_after,
+      byte_size = excluded.byte_size,
+      accessed_at = excluded.accessed_at
+  `,
+  recordError: `
+    UPDATE forge_cache_entries
+    SET last_error = ?, retry_after = ?, accessed_at = ?
+    WHERE context_key = ? AND forge_id = ? AND method = ? AND args_key = ?
+  `,
+  deleteOne: 'DELETE FROM forge_cache_entries WHERE context_key = ? AND forge_id = ? AND method = ? AND args_key = ?',
+  evictContext: 'DELETE FROM forge_cache_entries WHERE context_key = ?',
+  evictForge: 'DELETE FROM forge_cache_entries WHERE context_key = ? AND forge_id = ?',
+  evictMethod: 'DELETE FROM forge_cache_entries WHERE context_key = ? AND forge_id = ? AND method = ?',
+  listMethod: `SELECT ${SELECT_COLUMNS} FROM forge_cache_entries WHERE context_key = ? AND forge_id = ? AND method = ? ORDER BY args_key ASC`,
+  totals: 'SELECT COUNT(*) AS row_count, COALESCE(SUM(byte_size), 0) AS total_bytes FROM forge_cache_entries',
+  oldestSizes: 'SELECT byte_size FROM forge_cache_entries ORDER BY accessed_at ASC, rowid ASC',
+  deleteOldest: `
+    DELETE FROM forge_cache_entries
+    WHERE rowid IN (
+      SELECT rowid FROM forge_cache_entries
+      ORDER BY accessed_at ASC, rowid ASC
+      LIMIT ?
+    )
+  `,
+} as const;
+
+export type StoreStatements = { readonly [K in keyof typeof STATEMENTS_SQL]: StatementSync };
+
+export interface FileIdentity {
+  readonly dev: bigint;
+  readonly ino: bigint;
+  readonly size: bigint;
+  readonly mtimeNs: bigint;
+}
+
+export class ForgeCacheSchemaError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ForgeCacheSchemaError';
+  }
+}
+
+export function sqlitePrimaryCode(error: unknown): number | undefined {
+  if (!(error instanceof Error) || (error as { code?: unknown }).code !== 'ERR_SQLITE_ERROR') return undefined;
+  const errcode = (error as { errcode?: unknown }).errcode;
+  return typeof errcode === 'number' ? (errcode & 0xff) : undefined;
+}
+
+export function nodeFsCode(error: unknown): string | undefined {
+  if (!(error instanceof Error)) return undefined;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === 'string' ? code : undefined;
+}
+
+export function isTransientLockError(error: unknown): boolean {
+  const code = sqlitePrimaryCode(error);
+  return code === SQLITE_BUSY || code === SQLITE_LOCKED;
+}
+
+export function isPermissionError(error: unknown): boolean {
+  const sqlCode = sqlitePrimaryCode(error);
+  if (sqlCode !== undefined && PERMISSION_SQLITE_CODES.has(sqlCode)) return true;
+  const fsCode = nodeFsCode(error);
+  return fsCode !== undefined && PERMISSION_FS_CODES.has(fsCode);
+}
+
+export function isRebuildableError(error: unknown): boolean {
+  if (error instanceof ForgeCacheSchemaError) return true;
+  const sqlCode = sqlitePrimaryCode(error);
+  if (sqlCode !== undefined && REBUILDABLE_SQLITE_CODES.has(sqlCode)) return true;
+  if (sqlCode === SQLITE_ERROR && error instanceof Error) {
+    return /no such table|malformed|database disk image/i.test(error.message);
+  }
+  return false;
+}
+
+export function captureFileStat(path: string): FileIdentity | null {
+  const st = statSync(path, { bigint: true, throwIfNoEntry: false });
+  if (!st || !st.isFile()) return null;
+  return { dev: st.dev, ino: st.ino, size: st.size, mtimeNs: st.mtimeNs };
+}
+
+export function hasValidSqliteHeader(path: string): boolean {
+  try {
+    const fd = openSync(path, 'r');
+    try {
+      const header = Buffer.alloc(SQLITE_HEADER.length);
+      const read = readSync(fd, header, 0, header.length, 0);
+      return read === 0 || (read === SQLITE_HEADER.length && header.equals(SQLITE_HEADER));
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return false;
+  }
+}
+
+export function ensurePrivateFile(path: string): void {
+  try {
+    const fd = openSync(path, 'wx', 0o600);
+    closeSync(fd);
+  } catch (error) {
+    if (nodeFsCode(error) !== 'EEXIST') throw error;
+  }
+  if (process.platform !== 'win32') {
+    chmodSync(path, 0o600);
+  }
+}
+
+export function tightenWalPermissions(dbPath: string): void {
+  if (process.platform === 'win32') return;
+  for (const suffix of ['-wal', '-shm']) {
+    try {
+      chmodSync(`${dbPath}${suffix}`, 0o600);
+    } catch {
+      // ignore missing or transient sidecar files
+    }
+  }
+}
+
+export function unlinkDatabaseFiles(dbPath: string): void {
+  for (const file of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) {
+    rmSync(file, { force: true });
+  }
+}
+
+export function rollbackQuietly(db: DatabaseSync): void {
+  try {
+    if (db.isTransaction) db.exec('ROLLBACK');
+  } catch {
+    // ignore rollback errors on broken handles
+  }
+}
+
+export function closeQuietly(db: DatabaseSync | null): void {
+  if (!db) return;
+  try {
+    if (db.isOpen) db.close();
+  } catch {
+    // ignore close errors on broken handles
+  }
+}
+
+export function createStatements(db: DatabaseSync): StoreStatements {
+  const result = {} as Record<string, StatementSync>;
+  for (const [name, sql] of Object.entries(STATEMENTS_SQL)) {
+    Object.defineProperty(result, name, {
+      configurable: true,
+      get() {
+        const stmt = db.prepare(sql);
+        Object.defineProperty(result, name, { value: stmt });
+        return stmt;
+      },
+    });
+  }
+  return result as StoreStatements;
+}
+
+export function parseEntryRow(row: Record<string, unknown>): ForgeCacheEntry {
+  return {
+    contextKey: String(row.context_key),
+    forgeId: String(row.forge_id),
+    method: String(row.method),
+    argsKey: String(row.args_key),
+    payloadJson: String(row.payload_json),
+    syncedAt: Number(row.synced_at),
+    lastError: row.last_error === null || row.last_error === undefined ? null : String(row.last_error),
+    retryAfter: row.retry_after === null || row.retry_after === undefined ? null : Number(row.retry_after),
+    byteSize: Number(row.byte_size),
+    accessedAt: Number(row.accessed_at),
+  };
+}
+
+function readUserVersion(db: DatabaseSync): number {
+  const row = db.prepare('PRAGMA user_version').get() as { user_version?: unknown } | undefined;
+  return typeof row?.user_version === 'number' ? row.user_version : -1;
+}
+
+export function initializeOrValidateSchema(db: DatabaseSync): void {
+  const version = readUserVersion(db);
+  if (version === 0) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const current = readUserVersion(db);
+      if (current === 0) {
+        const tables = db
+          .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+          .all();
+        if (tables.length > 0) {
+          throw new ForgeCacheSchemaError('unexpected tables at user_version 0');
+        }
+        db.exec(CREATE_SCHEMA_SQL);
+        db.exec(`PRAGMA user_version = ${FORGE_CACHE_SCHEMA_VERSION}`);
+      } else if (current !== FORGE_CACHE_SCHEMA_VERSION) {
+        throw new ForgeCacheSchemaError(`unexpected user_version ${current}`);
+      }
+      db.exec('COMMIT');
+    } catch (error) {
+      rollbackQuietly(db);
+      throw error;
+    }
+    return;
+  }
+
+  if (version !== FORGE_CACHE_SCHEMA_VERSION) {
+    throw new ForgeCacheSchemaError(`unexpected user_version ${version}`);
+  }
+
+  // Verify required columns and B-tree integrity on an existing database.
+  db.prepare(`SELECT ${SELECT_COLUMNS} FROM forge_cache_entries LIMIT 0`).all();
+  const check = db.prepare('PRAGMA quick_check(1)').get() as Record<string, unknown> | undefined;
+  const status = check ? Object.values(check)[0] : undefined;
+  if (status !== 'ok') {
+    throw new ForgeCacheSchemaError(`integrity check failed: ${String(status)}`);
+  }
+}
