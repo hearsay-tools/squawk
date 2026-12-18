@@ -204,6 +204,60 @@ function Instant({ field, saved, disabled, save }: {
   </SettingsField>
 }
 
+type NumberField = Extract<Field, { type: 'number' }>
+
+// Use the decimal values the browser sees, including scientific notation.
+function decimal(value: number) {
+  const [mantissa = '', exponent = '0'] = String(value).split('e')
+  const places = (mantissa.split('.')[1]?.length ?? 0) - Number(exponent)
+  return { coefficient: BigInt(mantissa.replace('.', '')), places }
+}
+
+// For integer x, solve scale*x = anchor (mod step). Extended Euclid finds
+// the stride and offset without walking the range or enumerating tiny steps.
+function integerGrid(field: NumberField) {
+  const low = BigInt(Math.max(Number.MIN_SAFE_INTEGER, Math.ceil(field.min)))
+  const high = BigInt(Math.min(Number.MAX_SAFE_INTEGER, Math.floor(field.max)))
+  if (low > high) return
+  if (field.step === undefined) return { min: Number(low), max: Number(high), step: 1 }
+  const anchor = decimal(field.min)
+  const step = decimal(field.step)
+  const places = Math.max(0, anchor.places, step.places)
+  const scale = 10n ** BigInt(places)
+  const start = anchor.coefficient * 10n ** BigInt(places - anchor.places)
+  const increment = step.coefficient * 10n ** BigInt(places - step.places)
+  let [gcd, remainder] = [scale, increment]
+  let [inverse, next] = [1n, 0n]
+  while (remainder !== 0n) {
+    const quotient = gcd / remainder
+    ;[gcd, remainder] = [remainder, gcd % remainder]
+    ;[inverse, next] = [next, inverse - quotient * next]
+  }
+  if (start % gcd !== 0n) return
+  const stride = increment / gcd
+  const offset = (start / gcd * inverse - low) % stride
+  const first = low + (offset + stride) % stride
+  if (first > high) return
+  const last = high - (high - first) % stride
+  const min = Number(first)
+  const max = Number(last)
+  if (!validSettingsNumber(field, min) || !validSettingsNumber(field, max)) return
+  if (min !== max && !Number.isSafeInteger(Number(stride))) return
+  return { min, max, step: min === max ? 1 : Number(stride) }
+}
+
+function numberAttributes(field: NumberField) {
+  if (!field.integer) return { min: field.min, max: field.max, step: field.step ?? 'any' }
+  // No representable grid: keep manual entry and clearing, not a misleading spinner.
+  return integerGrid(field) ?? {
+    min: field.min, max: field.max, step: 'any',
+    className: '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none',
+    onKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => {
+      if (event.key === 'ArrowUp' || event.key === 'ArrowDown') event.preventDefault()
+    },
+  }
+}
+
 function Typed({ field, disabled, value, error, edit }: {
   field: TypedField; disabled: boolean; value: string; error: string | undefined; edit: (draft: Draft) => void
 }) {
@@ -218,8 +272,7 @@ function Typed({ field, disabled, value, error, edit }: {
   }
   return <SettingsField title={field.label} hint={field.hint} more={field.more} controlId={id} hintId={hintId} reportsDirty>
     {field.type === 'number'
-      ? <Input {...props} type="number" min={field.integer && field.step === undefined ? Math.ceil(field.min) : field.min}
-          max={field.max} step={field.step ?? (field.integer ? 1 : 'any')} />
+      ? <Input {...props} type="number" {...numberAttributes(field)} />
       : field.multiline ? <Textarea {...props} maxLength={field.maxLength} /> : <Input {...props} maxLength={field.maxLength} />}
     {error && <p id={`${id}-error`} className="text-xs text-danger">{error}</p>}
   </SettingsField>

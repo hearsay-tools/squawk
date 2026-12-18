@@ -25,11 +25,11 @@ const health = { version: 'test', repoRoot: null, repo: null, checks: [], defaul
 
 afterEach(() => { cleanup(); resetToasts(); vi.unstubAllGlobals() })
 
-function openSection(admin = false, values: unknown = { active: false, mode: 'a', count: 2 }) {
+function openSection(admin = false, values: unknown = { active: false, mode: 'a', count: 2 }, fields = sample.fields) {
   const state = { values, delayedRead: undefined as Promise<Response> | undefined, refetch: () => client.invalidateQueries({ queryKey: ['plugin-settings'] }), status: 200, grant: true, refreshes: 0, writes: [] as unknown[] }
   const client = createQueryClient()
   const payload = () => ({ ...health, capabilities: { settingsAdmin: state.grant, remoteSettingsAdmin: state.grant },
-    cockpitSettingsSections: [{ ...sample, requiresSettingsAdmin: admin }] })
+    cockpitSettingsSections: [{ ...sample, fields, requiresSettingsAdmin: admin }] })
   client.setQueryData(queryKeys.health, payload())
   client.setQueryData(workspaceQueryKeys.projects, { projects: [], bootProject: 'boot', projectsDir: '/work' })
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -179,4 +179,44 @@ it('steps from a fractional minimum to whole values and accepts manual integer e
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
   await screen.findByText('All changes saved')
   expect(state.writes).toEqual([{ values: { count: 4 } }])
+})
+
+const whole = { id: 'count', type: 'number', label: 'Count', hint: 'How many.', integer: true } as const
+
+it.each([
+  { min: 0.5, max: 5, step: 0.5, first: 1, next: 2, last: 5 },
+  { min: -3.5, max: 5.9, step: 1.5, first: -2, next: 1, last: 4 },
+  { min: 0.2, max: 7, step: 0.6, first: 2, next: 5, last: 5 },
+  { min: -5, max: 3.5, step: 2, first: -5, next: -3, last: 3 },
+  { min: 1e-7, max: 2, step: 1e-7, first: 1, next: 2, last: 2 },
+])('steps only between whole grid points from $min by $step', async ({ min, max, step, first, next, last }) => {
+  const state = openSection(false, { count: first }, [{ ...whole, min, max, step }])
+  const input = await screen.findByLabelText<HTMLInputElement>('Count')
+  expect([input.min, input.max]).toEqual([String(first), String(last)])
+  input.stepUp()
+  expect(input.valueAsNumber).toBe(next)
+  input.stepDown()
+  expect(input.valueAsNumber).toBe(first)
+  fireEvent.input(input, { target: { value: String(first + 0.5) } })
+  const save = screen.getByRole('button', { name: 'Save' })
+  expect(save.matches(':disabled')).toBe(true)
+  fireEvent.input(input, { target: { value: String(last) } })
+  fireEvent.click(save)
+  await waitFor(() => expect(state.writes).toEqual([{ values: { count: last } }]))
+})
+
+it('bounds a single point and leaves an impossible grid empty without offering invalid steps', async () => {
+  openSection(false, {}, [
+    { ...whole, min: 0.5, max: 2.5, step: 1.5 },
+    { ...whole, id: 'other', label: 'Other', min: 0.5, max: 1e12, step: 1 },
+  ])
+  const input = await screen.findByLabelText<HTMLInputElement>('Count')
+  expect([input.min, input.max]).toEqual(['2', '2'])
+  const other = screen.getByLabelText<HTMLInputElement>('Other')
+  expect(other.step).toBe('any')
+  expect(fireEvent.keyDown(other, { key: 'ArrowUp' })).toBe(false)
+  fireEvent.input(other, { target: { value: '1' } })
+  expect(screen.getByRole('button', { name: 'Save' }).matches(':disabled')).toBe(true)
+  fireEvent.input(other, { target: { value: '' } })
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
 })
