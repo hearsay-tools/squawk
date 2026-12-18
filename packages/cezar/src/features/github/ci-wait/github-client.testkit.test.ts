@@ -29,7 +29,7 @@ it('fails an unscripted checks watch and spawns no process', async () => {
 });
 
 it('hands the watch arguments to reply', async () => {
-  const reply = vi.fn(() => ({ code: 0, stdout: '', stderr: '' }));
+  const reply = vi.fn((_args: string[]) => ({ code: 0, stdout: '', stderr: '' }));
   await new ScriptedGithubCiClient({ reply }).watchChecks(pr, signal());
   expect(reply.mock.calls[0]?.[0]).toEqual(expect.arrayContaining(['pr', 'checks', '12', '--watch']));
   expect(child.spawn).not.toHaveBeenCalled();
