@@ -50,36 +50,6 @@
       "count": 1
     },
     {
-      "file": "new-task.e2e.ts",
-      "rule": "one-shot-input",
-      "site": "browser.click(trigger)",
-      "count": 1
-    },
-    {
-      "file": "new-task.e2e.ts",
-      "rule": "one-shot-input",
-      "site": "browser.fill(search, ' SEARCH')",
-      "count": 1
-    },
-    {
-      "file": "new-task.e2e.ts",
-      "rule": "one-shot-input",
-      "site": "browser.press('A')",
-      "count": 1
-    },
-    {
-      "file": "new-task.e2e.ts",
-      "rule": "one-shot-input",
-      "site": "browser.press('ArrowDown')",
-      "count": 3
-    },
-    {
-      "file": "new-task.e2e.ts",
-      "rule": "one-shot-input",
-      "site": "browser.press('ArrowUp')",
-      "count": 1
-    },
-    {
       "file": "pending-question.e2e.ts",
       "rule": "one-shot-input",
       "site": "browser.click(PILL)",
