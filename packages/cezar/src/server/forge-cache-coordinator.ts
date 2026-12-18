@@ -65,11 +65,18 @@ export interface FlightRecord<T = unknown> {
   readonly argsKey: string;
   readonly persistOnDisk: boolean;
   readonly promise: Promise<T>;
+  readonly refSeq?: number | undefined;
   cancelled: boolean;
+}
+
+/** True when two live-resolved cache contexts share both key and disk eligibility. */
+export function sameCacheContext(a: ForgeCacheContextKey, b: ForgeCacheContextKey): boolean {
+  return a.key === b.key && a.persistOnDisk === b.persistOnDisk;
 }
 
 const MAX_FAILED_TRACKED = 2_000;
 const MAX_VIEWER_LOGINS = 256;
+const MAX_REF_SEQ_TRACKED = 4_000;
 
 const syncObserverStorage = new AsyncLocalStorage<(sync: ForgeSyncState) => void>();
 
@@ -236,6 +243,9 @@ export class ForgeCacheCoordinator {
   private readonly inFlight = new Map<string, FlightRecord>();
   private readonly refInFlight = new Map<string, FlightRecord>();
   private readonly refBatchInFlight = new Map<string, FlightRecord>();
+  private readonly refNumberSeq = new Map<string, number>();
+  private nextRefSeq = 0;
+  private minEvictedRefSeq = 0;
   private readonly failedAt = new Map<string, number>();
   private readonly viewerLogins = new Map<string, string>();
   private readonly backgroundPromises = new Set<Promise<void>>();
@@ -301,6 +311,39 @@ export class ForgeCacheCoordinator {
     return flight !== undefined && !flight.cancelled;
   }
 
+  claimRefNumbers(
+    contextKey: string,
+    forgeId: string,
+    numbers: readonly number[],
+    persistOnDisk: boolean,
+  ): number {
+    const seq = ++this.nextRefSeq;
+    for (const n of numbers) {
+      const k = refFlightMapKey(contextKey, forgeId, n, persistOnDisk);
+      this.refNumberSeq.delete(k);
+      this.refNumberSeq.set(k, seq);
+    }
+    while (this.refNumberSeq.size > MAX_REF_SEQ_TRACKED) {
+      const oldestKey = this.refNumberSeq.keys().next().value;
+      if (oldestKey === undefined) break;
+      const oldestSeq = this.refNumberSeq.get(oldestKey) ?? 0;
+      if (oldestSeq > this.minEvictedRefSeq) this.minEvictedRefSeq = oldestSeq;
+      this.refNumberSeq.delete(oldestKey);
+    }
+    return seq;
+  }
+
+  isRefNumberOwned(
+    contextKey: string,
+    forgeId: string,
+    number: number,
+    persistOnDisk: boolean,
+    seq: number,
+  ): boolean {
+    if (seq <= this.minEvictedRefSeq) return false;
+    return this.refNumberSeq.get(refFlightMapKey(contextKey, forgeId, number, persistOnDisk)) === seq;
+  }
+
   registerRefBatchFlight<T>(
     contextKey: string,
     forgeId: string,
@@ -309,6 +352,7 @@ export class ForgeCacheCoordinator {
     persistOnDisk: boolean,
     promise: Promise<T>,
   ): FlightRecord<T> {
+    const refSeq = this.claimRefNumbers(contextKey, forgeId, numbers, persistOnDisk);
     const flight: FlightRecord<T> = {
       contextKey,
       forgeId,
@@ -316,6 +360,7 @@ export class ForgeCacheCoordinator {
       argsKey: numbers.join(','),
       persistOnDisk,
       promise,
+      refSeq,
       cancelled: false,
     };
     const bKey = refBatchMapKey(contextKey, forgeId, batchKey, persistOnDisk);
@@ -364,6 +409,7 @@ export class ForgeCacheCoordinator {
 
   evictContext(contextKey: string): number {
     this.cancelFlights((flight) => flight.contextKey === contextKey);
+    this.clearRefSeqWhere((k) => k.includes(JSON.stringify(contextKey)));
     this.clearFailuresWhere((k) => k.includes(JSON.stringify(contextKey)));
     this.viewerLogins.delete(contextKey);
     if (!this.hasOpenedStore()) return 0;
@@ -378,6 +424,11 @@ export class ForgeCacheCoordinator {
     );
     const prefixWithDisk = JSON.stringify([1, contextKey, forgeId, ...(method ? [method] : [])]).slice(0, -1);
     const prefixNoDisk = JSON.stringify([0, contextKey, forgeId, ...(method ? [method] : [])]).slice(0, -1);
+    if (method === undefined || method === 'refStatus') {
+      const refDisk = JSON.stringify([1, contextKey, forgeId, 'refStatus']).slice(0, -1);
+      const refMem = JSON.stringify([0, contextKey, forgeId, 'refStatus']).slice(0, -1);
+      this.clearRefSeqWhere((k) => k.startsWith(refDisk) || k.startsWith(refMem));
+    }
     this.clearFailuresWhere((k) => k.startsWith(prefixWithDisk) || k.startsWith(prefixNoDisk));
     if (!this.hasOpenedStore()) return 0;
     return this.store.evictPrefix(contextKey, forgeId, method);
@@ -390,6 +441,13 @@ export class ForgeCacheCoordinator {
       && flight.method === key.method
       && (flight.argsKey === key.argsKey || (key.method === 'refStatus' && flight.argsKey.split(',').includes(key.argsKey))),
     );
+    if (key.method === 'refStatus') {
+      const num = Number(key.argsKey);
+      if (Number.isInteger(num) && num > 0) {
+        if (options?.persistOnDisk !== false) this.refNumberSeq.delete(refFlightMapKey(key.contextKey, key.forgeId, num, true));
+        if (options?.persistOnDisk !== true) this.refNumberSeq.delete(refFlightMapKey(key.contextKey, key.forgeId, num, false));
+      }
+    }
     if (options?.persistOnDisk === false) {
       this.failedAt.delete(flightMapKey(key, false));
     } else if (options?.persistOnDisk === true) {
@@ -406,6 +464,7 @@ export class ForgeCacheCoordinator {
     if (this.closed) return;
     this.closed = true;
     this.cancelFlights(() => true);
+    this.refNumberSeq.clear();
     this.failedAt.clear();
     this.viewerLogins.clear();
     this.ownedStore?.close();
@@ -419,6 +478,12 @@ export class ForgeCacheCoordinator {
         flight.cancelled = true;
         map.delete(k);
       }
+    }
+  }
+
+  private clearRefSeqWhere(predicate: (mapKey: string) => boolean): void {
+    for (const key of this.refNumberSeq.keys()) {
+      if (predicate(key)) this.refNumberSeq.delete(key);
     }
   }
 
@@ -436,16 +501,20 @@ export function persistRefStatusData(
   data: Extract<GithubRefStatusData, { available: true }>,
   requestedNumbers: readonly number[],
   syncedAt: number,
+  ownerSeq?: number,
 ): void {
   const access = { persistOnDisk: ctx.persistOnDisk };
   const conflictSet = new Set(data.conflicts ?? []);
   const seen = new Set<number>();
+  const owns = (number: number) =>
+    ownerSeq === undefined || coordinator.isRefNumberOwned(ctx.key, forgeId, number, ctx.persistOnDisk, ownerSeq);
 
   const writeGroup = (entries: Record<number, ReferenceStatus>, refType: 'pr' | 'issue') => {
     for (const [rawNum, status] of Object.entries(entries)) {
       const number = Number(rawNum);
       if (!Number.isInteger(number) || number <= 0) continue;
       seen.add(number);
+      if (!owns(number)) continue;
       const entry: StoredRefStatusEntry = {
         number,
         refType,
@@ -463,7 +532,7 @@ export function persistRefStatusData(
   writeGroup(data.issues, 'issue');
 
   for (const number of requestedNumbers) {
-    if (!seen.has(number)) {
+    if (!seen.has(number) && owns(number)) {
       coordinator.deleteKey({ contextKey: ctx.key, forgeId, method: 'refStatus', argsKey: String(number) }, access);
     }
   }
@@ -476,8 +545,13 @@ export function writeThroughForgeObservation(
   repoRoot: string,
   observation: ForgeCacheObservation,
   now: () => number = Date.now,
+  capturedContext?: ForgeCacheContextKey,
 ): void {
-  const ctx = resolveForgeCacheContext(projectForge, repoRoot);
+  const currentCtx = resolveForgeCacheContext(projectForge, repoRoot);
+  if (capturedContext && !sameCacheContext(currentCtx, capturedContext)) {
+    return;
+  }
+  const ctx = capturedContext ?? currentCtx;
   const access = { persistOnDisk: ctx.persistOnDisk };
   const forgeId = projectForge.forge.id;
   const syncedAt = now();
@@ -496,7 +570,42 @@ export function writeThroughForgeObservation(
     );
     return;
   }
-  persistRefStatusData(coordinator, ctx, forgeId, observation.data, [], syncedAt);
+  const writtenNumbers = normalizeNumbers([
+    ...Object.keys(observation.data.prs).map(Number),
+    ...Object.keys(observation.data.issues).map(Number),
+  ]);
+  const seq = coordinator.claimRefNumbers(ctx.key, forgeId, writtenNumbers, ctx.persistOnDisk);
+  persistRefStatusData(coordinator, ctx, forgeId, observation.data, [], syncedAt, seq);
+}
+
+function invalidateContextForMutation(
+  coordinator: ForgeCacheCoordinator,
+  contextKey: string,
+  forgeId: string,
+  mutation: ForgeCacheMutation,
+): void {
+  coordinator.evictPrefix(contextKey, forgeId, 'list');
+  coordinator.evictPrefix(contextKey, forgeId, 'searchItems');
+
+  const prNumbers: number[] = [];
+  if (mutation.kind === 'branchPushed') {
+    coordinator.evictPrefix(contextKey, forgeId, 'checks');
+    prNumbers.push(...mutation.prNumbers);
+  } else if (mutation.kind === 'createPullRequest') {
+    if (mutation.prNumber !== undefined) prNumbers.push(mutation.prNumber);
+  } else {
+    coordinator.evictPrefix(contextKey, forgeId, 'checks');
+    prNumbers.push(mutation.prNumber);
+  }
+
+  for (const number of normalizeNumbers(prNumbers)) {
+    const id = String(number);
+    coordinator.deleteKey({ contextKey, forgeId, method: 'refStatus', argsKey: id });
+    coordinator.deleteKey({ contextKey, forgeId, method: 'item', argsKey: `pr:${number}` });
+    coordinator.deleteKey({ contextKey, forgeId, method: 'prMergeState', argsKey: id });
+    coordinator.deleteKey({ contextKey, forgeId, method: 'prDiff', argsKey: id });
+    coordinator.deleteKey({ contextKey, forgeId, method: 'pullRequestComments', argsKey: id });
+  }
 }
 
 /** Invalidate cached entries affected by a live forge mutation (cancelling matching in-flight reads). */
@@ -505,30 +614,13 @@ export function invalidateForgeCacheForMutation(
   projectForge: Pick<ProjectForge, 'forge' | 'remote' | 'client'>,
   repoRoot: string,
   mutation: ForgeCacheMutation,
+  capturedContext?: ForgeCacheContextKey,
 ): void {
-  const ctx = resolveForgeCacheContext(projectForge, repoRoot);
+  const currentCtx = resolveForgeCacheContext(projectForge, repoRoot);
   const forgeId = projectForge.forge.id;
-  coordinator.evictPrefix(ctx.key, forgeId, 'list');
-  coordinator.evictPrefix(ctx.key, forgeId, 'searchItems');
-
-  const prNumbers: number[] = [];
-  if (mutation.kind === 'branchPushed') {
-    coordinator.evictPrefix(ctx.key, forgeId, 'checks');
-    prNumbers.push(...mutation.prNumbers);
-  } else if (mutation.kind === 'createPullRequest') {
-    if (mutation.prNumber !== undefined) prNumbers.push(mutation.prNumber);
-  } else {
-    coordinator.evictPrefix(ctx.key, forgeId, 'checks');
-    prNumbers.push(mutation.prNumber);
-  }
-
-  for (const number of normalizeNumbers(prNumbers)) {
-    const id = String(number);
-    coordinator.deleteKey({ contextKey: ctx.key, forgeId, method: 'refStatus', argsKey: id });
-    coordinator.deleteKey({ contextKey: ctx.key, forgeId, method: 'item', argsKey: `pr:${number}` });
-    coordinator.deleteKey({ contextKey: ctx.key, forgeId, method: 'prMergeState', argsKey: id });
-    coordinator.deleteKey({ contextKey: ctx.key, forgeId, method: 'prDiff', argsKey: id });
-    coordinator.deleteKey({ contextKey: ctx.key, forgeId, method: 'pullRequestComments', argsKey: id });
+  invalidateContextForMutation(coordinator, currentCtx.key, forgeId, mutation);
+  if (capturedContext && capturedContext.key !== currentCtx.key) {
+    invalidateContextForMutation(coordinator, capturedContext.key, forgeId, mutation);
   }
 }
 
@@ -540,9 +632,13 @@ export function recordRefBatchError(
   error: string,
   retryAfter: number | null,
   now: number,
+  ownerSeq?: number,
 ): void {
   const access = { persistOnDisk: ctx.persistOnDisk };
   for (const n of numbers) {
+    if (ownerSeq !== undefined && !coordinator.isRefNumberOwned(ctx.key, forgeId, n, ctx.persistOnDisk, ownerSeq)) {
+      continue;
+    }
     const key: ForgeCacheKey = { contextKey: ctx.key, forgeId, method: 'refStatus', argsKey: String(n) };
     coordinator.store.recordError(key, { lastError: error, retryAfter }, access);
     if (retryAfter === null) coordinator.markFailed(key, ctx.persistOnDisk, now);

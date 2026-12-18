@@ -28,6 +28,7 @@ import {
   SWR_COOLDOWN_MS,
   observeForgeSync,
   resolveForgeCacheContext,
+  wrapWriteThroughLiveProjectForge,
 } from './forge-cache-client.ts';
 import { ForgeCacheStore, forgeCacheDbPath } from './forge-cache-store.ts';
 import { FAKE_FORGE_REMOTE, fakeForge, openedForge, projectForgeOf } from './forge-fixture.testkit.ts';
@@ -449,6 +450,59 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       expect(sync?.status).toBe('rate-limited');
       expect(sync?.retryAfter).toBe(new Date(pauseUntil).toISOString());
       expect(list).toHaveBeenCalledTimes(1);
+    });
+
+    it('guards overlapping refStatus batches by per-number ownership, discards mid-flight context-switch writes, and preserves class prototype clients', async () => {
+      const clock = makeClock();
+      const store = trackStore(new ForgeCacheStore({ home, now: clock.now }));
+      const coord = new ForgeCacheCoordinator(store);
+
+      // B1: overlapping refStatus batches — slower [42] must not overwrite newer [42, 7].
+      const slow42 = deferred<import('@open-mercato/cezar-contract/github').GithubRefStatusData>();
+      const fast42And7 = deferred<import('@open-mercato/cezar-contract/github').GithubRefStatusData>();
+      const refStatus = vi.fn<NonNullable<ForgeProjectClient['refStatus']>>()
+        .mockImplementationOnce(() => slow42.promise)
+        .mockImplementationOnce(() => fast42And7.promise);
+      const pf = openedForge(fakeForge({ client: { refStatus } }), repoRoot, FAKE_FORGE_REMOTE);
+      const cached = new CachedForgeClient({ projectForge: pf, repoRoot, coordinator: coord, swr: false, now: clock.now });
+
+      const p1 = cached.refStatus!({ prs: [42] });
+      const p2 = cached.refStatus!({ prs: [42, 7] });
+      fast42And7.resolve({ available: true, prs: { 42: 'merged', 7: 'open' }, issues: {}, conflicts: [], recheckAfterMs: 60_000 });
+      await p2;
+      slow42.resolve({ available: true, prs: { 42: 'open' }, issues: {}, conflicts: [42], recheckAfterMs: 60_000 });
+      await p1;
+
+      const ctxKey = resolveForgeCacheContext(pf, repoRoot).key;
+      const stored42 = JSON.parse(store.get({ contextKey: ctxKey, forgeId: 'fake', method: 'refStatus', argsKey: '42' })!.payloadJson);
+      expect(stored42.status).toBe('merged');
+
+      // C1 + D1: class-based ForgeProjectClient with prototype methods & #private state, plus mid-flight account switch.
+      let activeAccount = 'ctx-acct-a';
+      const inflightMergeState = deferred<ForgePrMergeStateResult>();
+      class PrototypeForgeClient implements ForgeProjectClient {
+        readonly #label = 'proto-ok';
+        cacheContextKey(): ForgeCacheContextKey { return { key: activeAccount, persistOnDisk: true }; }
+        async detect() { return { available: true, reason: this.#label }; }
+        webUrl(_kind: 'repo' | 'issue' | 'pr' | 'branch' | 'commit', ref: string | number) { return `https://git.example.com/o/r/${ref}`; }
+        async createPullRequest() { return { ok: true as const, url: 'https://git.example.com/o/r/pulls/9' }; }
+        async pullRequestComments() { return { available: true as const, comments: [] }; }
+        prMergeState() { return inflightMergeState.promise; }
+      }
+      const protoForge = { ...fakeForge(), open: () => new PrototypeForgeClient() };
+      const wrappedLive = wrapWriteThroughLiveProjectForge(openedForge(protoForge, repoRoot, FAKE_FORGE_REMOTE), repoRoot, coord, clock.now);
+
+      // D1: prototype methods & private fields work through live write-through wrapper, absent optional methods stay undefined.
+      expect(await wrappedLive.client.detect()).toEqual({ available: true, reason: 'proto-ok' });
+      expect(wrappedLive.client.prDiff).toBeUndefined();
+
+      // C1: account switches while live prMergeState is in flight -> observation must NOT be persisted under the new account.
+      const pendingMerge = wrappedLive.client.prMergeState!(42, { refresh: true });
+      activeAccount = 'ctx-acct-b';
+      inflightMergeState.resolve(makeMergeState(SHA_1, true));
+      expect((await pendingMerge).available).toBe(true);
+      expect(store.get({ contextKey: 'ctx-acct-b', forgeId: 'fake', method: 'prMergeState', argsKey: '42' })).toBeUndefined();
+      expect(store.get({ contextKey: 'ctx-acct-a', forgeId: 'fake', method: 'prMergeState', argsKey: '42' })).toBeUndefined();
     });
   });
 });

@@ -28,6 +28,7 @@ import {
   recordRefBatchError,
   refStatusTtlMs,
   resolveForgeCacheContext,
+  sameCacheContext,
   type FlightRecord,
   type ForgeCacheCoordinator,
   type ForgeSyncState,
@@ -245,18 +246,20 @@ function startRefBatchFlight(
   const promise = (async () => {
     try {
       const result = await raw.refStatus!({ prs, issues }, { refresh: true });
-      if (!flight.cancelled) {
+      const stillSameCtx = sameCacheContext(resolveForgeCacheContext(env.projectForge, env.repoRoot), ctx);
+      if (!flight.cancelled && stillSameCtx) {
         const now = env.now();
         if (result.available) {
-          persistRefStatusData(env.coordinator, ctx, forgeId, result, allNumbers, now);
+          persistRefStatusData(env.coordinator, ctx, forgeId, result, allNumbers, now, flight.refSeq);
         } else {
-          handleRefBatchUnavailable(env, ctx, forgeId, allNumbers, result.reason, now);
+          handleRefBatchUnavailable(env, ctx, forgeId, allNumbers, result.reason, now, flight.refSeq);
         }
       }
       return result;
     } catch (err) {
-      if (!flight.cancelled) {
-        handleRefBatchThrow(env, ctx, forgeId, allNumbers, err, env.now());
+      const stillSameCtx = sameCacheContext(resolveForgeCacheContext(env.projectForge, env.repoRoot), ctx);
+      if (!flight.cancelled && stillSameCtx) {
+        handleRefBatchThrow(env, ctx, forgeId, allNumbers, err, env.now(), flight.refSeq);
       }
       throw err;
     }
@@ -272,15 +275,16 @@ function handleRefBatchUnavailable(
   numbers: readonly number[],
   reason: string,
   now: number,
+  ownerSeq?: number,
 ): void {
   const errorClass = classifyForgeError(reason, 'repo');
   if (errorClass === 'evict-context') {
     env.coordinator.evictContext(ctx.key);
   } else if (errorClass === 'rate-limit') {
     const retryAfter = env.pausedUntil?.() ?? now + DEFAULT_RATE_LIMIT_RETRY_MS;
-    recordRefBatchError(env.coordinator, ctx, forgeId, numbers, reason, retryAfter, now);
+    recordRefBatchError(env.coordinator, ctx, forgeId, numbers, reason, retryAfter, now, ownerSeq);
   } else {
-    recordRefBatchError(env.coordinator, ctx, forgeId, numbers, reason, null, now);
+    recordRefBatchError(env.coordinator, ctx, forgeId, numbers, reason, null, now, ownerSeq);
   }
 }
 
@@ -291,13 +295,14 @@ function handleRefBatchThrow(
   numbers: readonly number[],
   err: unknown,
   now: number,
+  ownerSeq?: number,
 ): void {
   if (err instanceof ForgeRateLimitedError) {
     const retryAfter = err.until ?? now + DEFAULT_RATE_LIMIT_RETRY_MS;
-    recordRefBatchError(env.coordinator, ctx, forgeId, numbers, err.message, retryAfter, now);
+    recordRefBatchError(env.coordinator, ctx, forgeId, numbers, err.message, retryAfter, now, ownerSeq);
     return;
   }
-  handleRefBatchUnavailable(env, ctx, forgeId, numbers, errorMessageOf(err), now);
+  handleRefBatchUnavailable(env, ctx, forgeId, numbers, errorMessageOf(err), now, ownerSeq);
 }
 
 async function fetchRefBatchForeground(
