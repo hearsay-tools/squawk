@@ -1,5 +1,5 @@
 # Component places and settings places for cockpit plugins
-Status: active
+Status: done
 
 Spec and plan for epic hearsay-tools/squawk#5499 ([roadmap step 6](2026-11-18-plugin-core-roadmap.md#step-6-cockpit-slots)), written under hearsay-tools/squawk#5500 and recorded in [ADR 0085](../../docs/adr/0085-component-places.md). Builds on [cockpit items](2026-12-15-cockpit-items.md) ([ADR 0082](../../docs/adr/0082-cockpit-items.md)), [plugin screen components](2026-12-15-plugin-screen-components.md) ([ADR 0083](../../docs/adr/0083-plugin-screen-components.md)), and [embedded cockpit places](2026-12-16-embedded-cockpit-places.md) ([ADR 0084](../../docs/adr/0084-embedded-cockpit-places.md)).
 
