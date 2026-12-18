@@ -2,11 +2,12 @@ import '../../built-in-wait-kinds.testkit.ts';
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { createServer, type ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { PassThrough } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentEvent } from '../../core/agent-runner.ts';
+import { agentEventLog, type AgentEventLog } from '../../core/agent-event-log.testkit.ts';
 import { AUTO_END_DELAY_MS } from '../../core/runner-runtime.ts';
 import { KILL_GRACE_MS, OpencodeServerRunner } from './opencode-server-runner.ts';
 import { opencodeRunner } from './definition.ts';
@@ -194,7 +195,9 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
 
   /** In-process stand-in for `opencode serve`: just the endpoints the runner
    *  touches, with the test driving the SSE bus frame by frame. */
-  async function startMockServer(opts: MockServerOptions = {}) {
+  /** `recorded` runs after the mock handled each request and each request body, so a wait that
+   *  reads what the mock recorded rechecks then. */
+  async function startMockServer(opts: MockServerOptions, recorded: () => void) {
     const clients: ServerResponse[] = [];
     const promptPosts: string[] = [];
     const heldAcknowledgements: Array<() => void> = [];
@@ -308,6 +311,11 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
         res.end('{}');
       });
     });
+    // Listeners run in order: these follow the handler above and its body's `end` listener.
+    server.on('request', (req: IncomingMessage) => {
+      recorded();
+      req.on('end', recorded);
+    });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const { port } = server.address() as AddressInfo;
     return {
@@ -349,7 +357,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
 
   /** Fake `opencode serve` child: prints the mock server's URL like the real
    *  binary, and dies immediately on any teardown signal. */
-  function servedChild(url: string): ChildProcessWithoutNullStreams {
+  function servedChild(url: string, killed: () => void): ChildProcessWithoutNullStreams {
     const emitter = new EventEmitter();
     const stdout = new PassThrough();
     const child = Object.assign(emitter, {
@@ -366,6 +374,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
         (child.stdout as PassThrough).end();
         (child.stderr as PassThrough).end();
         emitter.emit('close', 0, null);
+        killed();
         return true;
       },
     }) as unknown as ChildProcessWithoutNullStreams;
@@ -406,14 +415,15 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
     return child;
   }
 
-  // Generous: under a fully loaded suite run these tests share the machine
-  // with hundreds of files, and a tight bound here is a flake, not a check.
-  async function waitFor(cond: () => boolean, ms = 10_000): Promise<void> {
-    const start = Date.now();
-    while (!cond()) {
-      if (Date.now() - start > ms) throw new Error('waitFor timed out');
-      await new Promise((r) => setTimeout(r, 10));
-    }
+  /** The open session's waits (`withSession`): each rechecks after the runner's events and
+   *  callbacks, the mock's records, the tracked fetches and the child's kill, and fails once the
+   *  session's result settles. */
+  let waits: AgentEventLog | undefined;
+  /** The timers a test fakes never hold a recheck back. */
+  const realSetImmediate = setImmediate;
+  function waitFor(cond: () => boolean): Promise<void> {
+    if (!waits) throw new Error('waitFor runs inside withSession');
+    return waits.until(cond);
   }
 
   let barrierId = 0;
@@ -459,7 +469,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
   }
 
   /** Tracks synchronous HTTP starts and completed body reads through `fetch`. */
-  function trackHttpResponses() {
+  function trackHttpResponses(recorded: () => void) {
     const realFetch = globalThis.fetch;
     let reads = 0;
     let getReads = 0;
@@ -471,8 +481,10 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
       // Record before fetch yields: an SSE barrier can expose an unwanted request
       // even when its network delivery and response are delayed.
       starts.push(path);
+      recorded();
       const res = await realFetch(input, init);
       responses.push(path);
+      recorded();
       const isGet = String(input).endsWith('/question');
       const isReply = /\/question\/[^/]+\/reply$/.test(String(input));
       const text = res.text.bind(res);
@@ -484,6 +496,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
             completedReads.push(path);
             if (isGet) getReads += 1;
             else if (isReply) reads += 1;
+            recorded();
           }
         },
       });
@@ -508,26 +521,34 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
     },
     run: (h: Harness) => Promise<void>,
   ): Promise<void> {
-    const mock = await startMockServer(opts);
-    const child = servedChild(mock.url);
+    const log = agentEventLog();
+    waits = log;
+    // Recheck once the runner has run every microtask that follows the record, as a poll did:
+    // a fetch's body read, for one, resolves ahead of the runner's own continuation.
+    const recorded = () => { realSetImmediate(log.wake); };
+    const mock = await startMockServer(opts, recorded);
+    const child = servedChild(mock.url, recorded);
     spawnHook.override = () => child;
     const events: AgentEvent[] = [];
     const uiEvents: UiEvent[] = [];
-    const replyReads = trackHttpResponses();
+    const replyReads = trackHttpResponses(recorded);
     const session = new OpencodeServerRunner({ bin: 'opencode', timeoutMs: 30_000 }).startSession(
       { toolGrant: UNSET_TOOL_GRANT, userPrompt: 'go', cwd: process.cwd(), effort: opts.effort, model: opts.model },
-      (e) => events.push(e),
+      (e) => { events.push(e); recorded(); },
       {
         autoEndAfterFirstTurn: opts.autoEndAfterFirstTurn,
-        onAgentInputReady: opts.onAgentInputReady,
+        onAgentInputReady: () => { opts.onAgentInputReady?.(); recorded(); },
+        onActivity: recorded,
         ...(opts.noUi ? {} : {
           onUiEvent: (e: UiEvent) => {
             uiEvents.push(e);
             opts.onUiEvent?.(e);
+            recorded();
           },
         }),
       },
     );
+    void session.result.catch(() => undefined).finally(() => realSetImmediate(log.settle));
     try {
       await run({ child, events, uiEvents, mock, session, questionReplyReads: replyReads.reads, questionGetReads: replyReads.getReads, httpStarts: replyReads.starts, httpReads: replyReads.completedReads, httpResponses: replyReads.responses });
     } finally {
@@ -537,6 +558,7 @@ describe('turn lifecycle over prompt_async + session.idle', { timeout: 15_000 },
       await session.result.catch(() => undefined);
       await mock.close();
       replyReads.restore();
+      waits = undefined;
     }
   }
 

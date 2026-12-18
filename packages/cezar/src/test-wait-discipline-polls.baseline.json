@@ -32,36 +32,6 @@
       "count": 2
     },
     {
-      "file": "runners/codex/codex-steering.test.ts",
-      "rule": "poll-deadline",
-      "site": "while (!cond()) { if (Date.now() - start > 10_000) throw new Error('waitUntil timed out'); await new Promise(r => setTimeout(r, 10)); }",
-      "count": 1
-    },
-    {
-      "file": "runners/opencode/opencode-serve-retry.test.ts",
-      "rule": "poll-deadline",
-      "site": "while (!cond()) {",
-      "count": 1
-    },
-    {
-      "file": "runners/opencode/opencode-server-runner.test.ts",
-      "rule": "poll-deadline",
-      "site": "while (!cond()) {",
-      "count": 1
-    },
-    {
-      "file": "runners/opencode/opencode-steering.test.ts",
-      "rule": "poll-deadline",
-      "site": "while (!cond()) { if (Date.now() - start > 10_000) throw new Error('waitUntil timed out'); await new Promise(r => setTimeout(r, 10)); }",
-      "count": 1
-    },
-    {
-      "file": "runners/pi/pi-steering.test.ts",
-      "rule": "poll-deadline",
-      "site": "while (!cond()) { if (Date.now() - start > 10_000) throw new Error('waitUntil timed out'); await new Promise(r => setTimeout(r, 10)); }",
-      "count": 1
-    },
-    {
       "file": "workflows/grouped-command.test.ts",
       "rule": "poll-deadline",
       "site": "while (Date.now() < end) {",

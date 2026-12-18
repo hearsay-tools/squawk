@@ -8,6 +8,7 @@ import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentEvent } from '../../core/agent-runner.ts';
+import { agentEventLog } from '../../core/agent-event-log.testkit.ts';
 import { OpencodeServerRunner, SERVE_START_RETRY_DELAY_MS } from './opencode-server-runner.ts';
 import { sessionGroupOf } from '../../core/session-process.ts';
 import { UNSET_TOOL_GRANT } from '../../core/tool-grant.testkit.ts';
@@ -40,13 +41,6 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-const waitFor = async (cond: () => boolean, ms = 10_000): Promise<void> => {
-  const start = Date.now();
-  while (!cond()) {
-    if (Date.now() - start > ms) throw new Error('waitFor timed out');
-    await new Promise(r => setTimeout(r, 10));
-  }
-};
 const RETRY_NOTE = /^opencode serve exited before listening \(code 1\); retrying once — Error: Unexpected error \(start 1\)$/;
 
 /** Drive the real runner against the bundled mock, whose first `failStarts` starts exit before listening. */
@@ -54,7 +48,8 @@ function startAgainstMock(failStarts: number, timeoutMs = 0) {
   const dir = mkdtempSync(join(tmpdir(), 'cez-opencode-serve-retry-'));
   dirs.push(dir);
   const counter = join(dir, 'serve-starts');
-  const events: AgentEvent[] = [];
+  // Each wait resolves on the session's own events, and fails once its result settles.
+  const log = agentEventLog();
   const pids: number[] = [];
   const session = new OpencodeServerRunner({ bin: mockBin, timeoutMs: 0 }).startSession(
     { toolGrant: UNSET_TOOL_GRANT,
@@ -63,11 +58,12 @@ function startAgainstMock(failStarts: number, timeoutMs = 0) {
       timeoutMs,
       env: { HSQ_MOCK_OPENCODE_SERVE_FAIL_STARTS: String(failStarts), HSQ_MOCK_OPENCODE_SERVE_FAIL_FILE: counter },
     },
-    event => events.push(event),
+    log.push,
     { onPidChange: pid => pids.push(pid) },
   );
+  void session.result.catch(() => undefined).finally(log.settle);
   const starts = () => (existsSync(counter) ? Number(readFileSync(counter, 'utf8')) : 0);
-  return { session, events, pids, starts, firstPid: session.pid };
+  return { session, events: log.events, until: log.until, pids, starts, firstPid: session.pid };
 }
 
 /** A fake `opencode serve` that never prints its URL and dies on any signal. */
@@ -111,8 +107,8 @@ function earlyExitChild(): ChildProcessWithoutNullStreams {
 /** #872 — one retry for an `opencode serve` start that exits before listening. */
 describe('opencode serve start retry (#872)', { timeout: 20_000 }, () => {
   it('retries a server that exited before listening once, on a new process, and completes the turn', async () => {
-    const { session, events, pids, starts, firstPid } = startAgainstMock(1);
-    await waitFor(() => events.some(e => e.type === 'turn-end' || e.type === 'error'));
+    const { session, events, pids, starts, firstPid, until } = startAgainstMock(1);
+    await until(() => events.some(e => e.type === 'turn-end' || e.type === 'error'));
 
     expect(starts()).toBe(2);
     expect(events.filter(e => e.type === 'error')).toEqual([]);
@@ -228,8 +224,8 @@ describe('opencode serve start retry (#872)', { timeout: 20_000 }, () => {
   it('spawns no second server when the session is interrupted during the retry pause', async () => {
     // Advance automatically while the real child or fallback HTTP request settles.
     vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] });
-    const { session, events, pids, starts } = startAgainstMock(1);
-    await waitFor(() => events.some(e => e.type === 'note' && /retrying once/.test(e.message)));
+    const { session, events, pids, starts, until } = startAgainstMock(1);
+    await until(() => events.some(e => e.type === 'note' && /retrying once/.test(e.message)));
     session.interrupt();
     await session.result;
     await vi.advanceTimersByTimeAsync(SERVE_START_RETRY_DELAY_MS + 300);
@@ -246,8 +242,8 @@ describe('opencode serve start retry (#872)', { timeout: 20_000 }, () => {
   it('spawns no second server when the session is ended during the retry pause', async () => {
     // Advance automatically while the real child or fallback HTTP request settles.
     vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout'] });
-    const { session, events, pids, starts } = startAgainstMock(1);
-    await waitFor(() => events.some(e => e.type === 'note' && /retrying once/.test(e.message)));
+    const { session, events, pids, starts, until } = startAgainstMock(1);
+    await until(() => events.some(e => e.type === 'note' && /retrying once/.test(e.message)));
     session.end();
     await session.result;
     await vi.advanceTimersByTimeAsync(SERVE_START_RETRY_DELAY_MS + 300);

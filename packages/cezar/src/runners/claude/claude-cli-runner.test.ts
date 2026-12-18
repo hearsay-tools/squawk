@@ -18,7 +18,7 @@ import type { UiEvent } from '../../core/ui-events.ts';
 import { UNSET_TOOL_GRANT } from '../../core/tool-grant.testkit.ts';
 import { TOOL_GRANT_CASES } from '../../core/tool-grant-parity-cells.testkit.ts';
 import { claudeRunner } from './definition.ts';
-import { agentEventLog } from './agent-event-log.testkit.ts';
+import { agentEventLog } from '../../core/agent-event-log.testkit.ts';
 
 import './claude-runner.testkit.ts';
 
