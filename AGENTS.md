@@ -1,6 +1,6 @@
 # AGENTS.md
 
-### GitHub
+### Issue and PR citations
 
 Always specify `hearsay-tools/squawk` in `gh` and API calls (upstream `open-mercato/cezar`). Cite `hearsay-tools/squawk#N`, never `#N`.
 
@@ -8,7 +8,7 @@ Always specify `hearsay-tools/squawk` in `gh` and API calls (upstream `open-merc
 
 No required config file, wizard, external DB or cloud. Degrade quietly on missing tools or read-only home. Never auto-load `.env`. Opt-in `HSQ_*` for exposure/cost; automations and workers are opt-out.
 
-Change or remove commands, flags, routes, env vars, URLs, or internal formats without aliases or deprecation windows (mark breaks with `!` in PR title). Exception: upgrades must still open or migrate saved runs, transcripts, and home config.
+Change or remove commands, flags, routes, env vars, URLs or internal formats without aliases or deprecation windows (mark breaks with `!` in PR title). Upgrades must open or migrate saved runs, transcripts and home config.
 
 ### Validation
 
@@ -18,7 +18,7 @@ Never run tests by hand, [even as Squeal's fallback](docs/sdlc/ci.md#squeal-wait
 
 ### Architecture
 
-`cez/*` rules (`packages/cezar/src/lint/plugin.ts`), `layers.json`, `contract-shims`, strict TS7, and Vitest guards. In `scripts/` and `.ai/scripts/`, use `shellQuote` or argv arrays, never `JSON.stringify` for shell commands.
+`cez/*` rules (`packages/cezar/src/lint/plugin.ts`), `layers.json`, `contract-shims`, strict TS7 and Vitest. In `scripts/` and `.ai/scripts/`, use `shellQuote` or argv arrays, never `JSON.stringify` for shell commands.
 
 ### Dev flow bindings
 
@@ -28,12 +28,12 @@ Never run tests by hand, [even as Squeal's fallback](docs/sdlc/ci.md#squeal-wait
 | Code host / Tracker / CI | GitHub (`hearsay-tools/squawk`) / GitHub Issues / GitHub Actions |
 | Verification | Full gate in CI: `npm run typecheck`, `npm test -- --shard=N/8 --maxWorkers=4` (N=1..8), `npm run test:unit`, `npm run build`, `npm run test:package`, `npm run test:e2e` |
 | Commit convention | Conventional Commits |
-| Board | **Cezarion**, org `hearsay-tools`, project #1. Do not wait for review. |
+| Board | **Cezarion**, org `hearsay-tools`, project #1. Open ready PRs without waiting for review. |
 | PR state on open | `ready` |
 | In review move | `workflow` |
 | Orchestrator branch | `keep` |
 | Auto-merge | `off` |
-| Squawk merge queue | `auto-merge` skill. Squash only. |
+| Squawk merge queue | Use our `auto-merge` skill. Squash only. |
 | Code quality | `.ai/skills/check-code-quality/scripts/complexity-gate.mjs` |
 | SDLC feedback | `apptension/toolkit-dev` |
 | Friction inbox | Post, never file or ask: `node .github/scripts/friction-inbox.cjs post <file>` ([format](docs/sdlc/friction.md#friction-inbox)) |
