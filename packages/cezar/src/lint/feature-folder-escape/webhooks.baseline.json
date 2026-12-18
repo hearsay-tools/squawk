@@ -39,12 +39,6 @@
     {
       "file": "packages/cezar/src/features/webhooks/routes.ts",
       "kind": "import",
-      "target": "packages/cezar/src/core/defined.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/webhooks/routes.ts",
-      "kind": "import",
       "target": "packages/cezar/src/core/product-env.ts",
       "count": 1
     },

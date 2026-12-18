@@ -90,7 +90,10 @@ export interface TaskWebhookOptions {
 function scrub(text: string, token?: string) {
   if (!token) return text;
   // Short configured values can also be letters in ordinary prose and status names.
-  if (token.length < 4) return text.split(/(\s+)/).map(word => word === token ? '[redacted]' : word).join('');
+  if (token.length < 4) return text.replaceAll(token, (match, offset: number) => {
+    const adjacent = (text[offset - 1] ?? '') + (text[offset + token.length] ?? '');
+    return /[\p{L}\p{N}_]/u.test(adjacent) ? match : '[redacted]';
+  });
   return text.replaceAll(token, '[redacted]');
 }
 

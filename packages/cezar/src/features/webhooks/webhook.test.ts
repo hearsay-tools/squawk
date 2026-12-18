@@ -752,6 +752,16 @@ describe('sendAgentReport', () => {
     expect(JSON.stringify([result, store.readEvents(run.id)])).not.toContain('secret-token');
   });
 
+  it('scrubs short quoted and punctuated credentials without changing status words', async () => {
+    const run = store.create();
+    const result = await sendAgentReport({
+      projectId: 'proj', webhook: { ...report, token: 't' }, input: { runId: run.id, message: 'm' }, store, dryRun: false,
+      fetch: async () => { throw Error('status: "t", (t).'); }, sleep: async () => undefined,
+    });
+    expect(result.error).toBe('status: "[redacted]", ([redacted]).');
+    expect(store.readEvents(run.id).flatMap(localEvidence)[0]?.error).toBe(result.error);
+  });
+
   it('sends nothing under dry run and never logs the token', async () => {
     const run = store.create();
     const { calls, fetchImpl } = recorder();

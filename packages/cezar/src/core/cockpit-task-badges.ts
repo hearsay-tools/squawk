@@ -16,14 +16,14 @@ export type CockpitTaskBadgeDefinition = z.infer<typeof definition>;
 const seam = 'Cockpit task badges';
 
 export function prepareTaskBadges(definitions: CockpitTaskBadgeDefinition[]) {
-  const pending = new Map<string, CockpitTaskBadgeDefinition>();
-  for (const raw of definitions) {
-    const entry = definition.parse(raw);
-    providers.check(entry.id, entry);
-    if (pending.has(entry.id)) throw new Error(`${seam}: duplicate provider '${entry.id}'.`);
-    pending.set(entry.id, entry);
+  const pending = definitions.map(raw => definition.parse(raw));
+  const ids = new Set<string>();
+  for (const badge of pending) {
+    if (ids.has(badge.id)) throw new Error(`${seam}: duplicate provider '${badge.id}'.`);
+    ids.add(badge.id);
+    providers.check(badge.id, badge);
   }
-  return () => { for (const [id, entry] of pending) providers.register(id, entry); };
+  return () => { for (const badge of pending) providers.register(badge.id, badge); };
 }
 
 /** One result per provider; completion order cannot displace an earlier badge. */

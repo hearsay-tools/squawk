@@ -62,7 +62,7 @@ describe('two-server host gateway integration (hearsay-tools/squawk#4540)', () =
     const reader = stream.body!.pipeThrough(new TextDecoderStream()).getReader();
     let raw = '';
     try {
-      while (!raw.includes('Public note')) {
+      while (!/data:[^\n]*Public note[^\n]*\r?\n\r?\n/.test(raw)) {
         const part = await reader.read();
         if (part.done) break;
         raw += part.value;
