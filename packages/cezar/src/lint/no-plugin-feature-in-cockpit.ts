@@ -558,7 +558,7 @@ export function noPluginFeatureInCockpitVisitors(report: Report, file: string): 
 
     ObjectPattern(node) {
       const parent = node.parent;
-      const source = parent?.type === 'VariableDeclarator' ? child(parent, 'init') : parent && child(parent, 'right');
+      const source = parent?.type === 'VariableDeclarator' ? child(parent, 'init') : parent ? child(parent, 'right') : undefined;
       if (isRunObject(source)) checkObjectPatternKeys(node, key => key === 'notify', () => 'Cockpit source must not destructure `run.notify`.', report);
     },
 
