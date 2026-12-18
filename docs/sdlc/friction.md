@@ -89,6 +89,22 @@ groups or files it. It never takes a claim from a report alone:
 - An open tracked issue whose acceptance criteria a merged pull request already
   met is listed as "Close? (satisfied by <PR>)". The digest posts no new evidence
   on it and never closes it. The owner decides.
+- A claim about code names the function and the constant or label as the code
+  defines them, such as `findFlakes` and `CONFIRM_LABEL` in
+  `.github/scripts/report-queue-flakes.cjs`. A prose string, a message text or a
+  comment is never cited as the mechanism.
+- Every cited GitHub comment resolves:
+  `gh api repos/<owner>/<repo>/issues/comments/<id>`, or `.../pulls/comments/<id>`
+  for a review comment. A link that returns 404 is dropped or replaced.
+- Every named repository path exists: `git ls-files <paths>` in a worktree at
+  current `origin/main` lists it.
+- Every proposed fix passes the repository gates it touches, such as
+  `AGENTS.md § Validation` and [`docs/sdlc/ci.md` § Before the PR](ci.md#before-the-pr). For
+  example, "push and let CI decide" for a Squeal `unknown` conflicts with
+  `npm run prepr`, which fails on a direct test file without a result.
+
+Before it files an issue, the digest runs the comment, path and code checks
+again on the drafted body.
 
 **Fix check.** A merged fix is not proof that the problem stopped. The check
 takes each issue that a digest filed, that a merged pull request closed in the
@@ -364,12 +380,22 @@ records each probe command and its outcome per runner, and the design gate sends
 design without them. For a failure that is not runtime behaviour, the probe is the
 smallest command that shows the current state. A probe never runs a test runner
 (`vitest`, `node --test`, `npm test`) by hand; it reads Squeal's verdicts
-(`squeal status`, `squeal why`) instead.
+(`squeal status`, `squeal why`) instead. When the remedy depends on how an
+outside service or tool behaves, such as a runner's answer format, a review
+app's reply, or a GitHub API event or field, the task probes that behaviour live
+too and records it with the failure probe.
+
+The design names the repository or tool that owns each cause: this repository,
+`hearsay-tools/squeal`, the SDLC repository, a runner CLI or GitHub. Only causes
+this repository owns are in scope. The task posts each other cause to the
+[friction inbox](#friction-inbox) with its destination, and designs no in-repo
+workaround for it.
 Design tasks explicitly select `/dev-flow`'s **Design Track**, even when a Direct
 or Micro track might otherwise apply. Prefer a bounded design in chat when the
 investigated remedy is small and clear: state the probe record, behavior, scope, files, acceptance
 criteria and verification, then request explicit human approval through
-`squawk_ask`. Architectural changes follow the skill's spec-and-plan path, with
+`squawk_ask`. The card context opens with a short plain-English table of current
+behaviour vs the reported failure, before the probe record and the options. Architectural changes follow the skill's spec-and-plan path, with
 working files left untracked. Neither path opens a design-only or plan-only PR,
 commits planning files, or posts a standalone Plan handoff to the issue. A missing
 `dev-flow` skill is a blocker, not permission to substitute a documentation PR.

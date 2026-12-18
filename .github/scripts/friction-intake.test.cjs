@@ -167,6 +167,21 @@ test('the design route opens with a recorded live probe per runner and sends bac
   }
 });
 
+test('the design route probes outside behaviour, names each cause owner and opens the card with a plain table', () => {
+  const definitions = buildAutomations();
+  const design = definitions.find(d => d.filters.changedLabels.includes('friction-design'));
+  const { prompt } = design.task;
+  const external = 'When the remedy depends on how an outside service or tool behaves';
+  const owner = 'For each cause, name the repository or tool that owns it';
+  const table = 'Open the squawk_ask context with a short plain-English table of current behaviour vs the reported failure, before the probe record and the options.';
+  for (const text of [external, owner, table, 'node .github/scripts/friction-inbox.cjs post']) assert.ok(prompt.includes(text), text);
+  // The outside-behaviour probe belongs to the probe step, before dev-flow starts.
+  assert.ok(prompt.indexOf(external) < prompt.indexOf('Invoke /dev-flow'), 'outside behaviour is probed with the failure');
+  for (const implementation of definitions.filter(d => d !== design)) {
+    for (const text of [external, owner, table]) assert.ok(!implementation.task.prompt.includes(text), `${implementation.name}: ${text}`);
+  }
+});
+
 test('the daily digest is a non-autonomous weekday schedule that uses only schedule placeholders', () => {
   const digest = buildDigestAutomation();
   assert.equal(digest.kind, 'schedule');
@@ -248,7 +263,24 @@ test('the daily digest verifies each claim live before it gives verdicts or file
     'probe it first',
     // 5. Satisfied issues are flagged for the owner, not given new evidence.
     'Close? (satisfied by',
+    // 6. A code claim names the symbols the code defines, never a prose string or comment.
+    'names the function and the constant or label exactly as the code defines them',
+    // 7. Every cited comment resolves live.
+    'gh api repos/<owner>/<repo>/issues/comments/<id>',
+    'gh api repos/<owner>/<repo>/pulls/comments/<id>',
+    // 8. Every named path exists on current main.
+    'git ls-files <paths>',
+    // 9. Every proposed fix passes the repository gates it touches.
+    'docs/sdlc/ci.md § Before the PR',
+    'AGENTS.md § Validation',
   ]) assert.ok(prompt.includes(text), text);
+  const step3 = prompt.slice(prompt.indexOf('3. Group the findings'), prompt.indexOf('4. Give each group one verdict'));
+  for (const text of ['exactly as the code defines them', 'issues/comments/<id>', 'git ls-files <paths>', 'Before the PR']) {
+    assert.ok(step3.includes(text), `step 3: ${text}`);
+  }
+  // The filing step checks the drafted body again, so a link or path added while drafting is checked too.
+  const step10 = prompt.slice(prompt.indexOf('10. After the answer'));
+  assert.ok(step10.includes('Before you file, check the drafted body again'), 'step 10 re-checks the drafted body');
   assert.ok(prompt.indexOf('Verify every claim') < prompt.indexOf('4. Give each group one verdict'), 'verification runs before the verdicts');
   assert.ok(!prompt.includes('classify'), 'no command stands in for CI selection: classify misreads docs paths and the import graph');
   assert.ok(/never close/i.test(prompt), 'the owner closes satisfied issues');
