@@ -1,0 +1,350 @@
+// real-clock: deterministic integer clocks and fixed ISO timestamps only.
+import '../features/pull-requests/merge-pr-card.testkit.ts';
+import '../core-registries.testkit.ts';
+import '../built-in-wait-kinds.testkit.ts';
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { makePrWait } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import type { ForgePrMergeState, ForgeProjectClient } from '../core/forge-registry.ts';
+import { CiProgressRegistry } from '../ci-wait/progress.ts';
+import { GithubPoller } from '../features/automations/github-poller.ts';
+import type { GithubAutomationDefinition } from '../features/automations/types.ts';
+import { runStandingWatch } from '../features/pull-requests/standing-watcher.ts';
+import { Home } from '../home/home.ts';
+import { seedRuns, setRunStatus } from '../runs/run-store.testkit.ts';
+import { RunStore, type RunRecord } from '../runs/store.ts';
+import { CardController } from '../workflows/run/card-controller.ts';
+import { createCoreCardForgeServices } from '../workflows/run/card-forge.ts';
+import { RunMemory } from '../workflows/run/run-memory.ts';
+import type { RunManager } from '../workflows/run.ts';
+import { CompletionActionCoordinator } from './completion-actions.ts';
+import {
+  ForgeCacheCoordinator,
+  createWriteThroughLiveProjectForgeResolver,
+  resolveForgeCacheContext,
+} from './forge-cache-client.ts';
+import { ForgeCacheStore } from './forge-cache-store.ts';
+import { FAKE_FORGE_REMOTE, fakeForge, openedForge, projectForgeOf } from './forge-fixture.testkit.ts';
+import { apiRequest } from './loopback-request.testkit.ts';
+import { createApp } from './server.ts';
+
+const SHA_STALE = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+const SHA_LIVE = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+const PR_URL = (n: number) => `https://git.example.com/o/r/pulls/${n}`;
+const GIT_ID = ['-c', 'user.name=test', '-c', 'user.email=test@local'];
+
+function makeMergeState(overrides: Partial<ForgePrMergeState> = {}): ForgePrMergeState {
+  return {
+    number: 42,
+    url: PR_URL(42),
+    title: 'Safety PR',
+    state: 'open',
+    isDraft: false,
+    headRef: 'cez/safety',
+    headSha: SHA_LIVE,
+    baseRef: 'main',
+    mergeable: 'mergeable',
+    reviewDecision: 'approved',
+    eligibility: 'ready',
+    canMerge: true,
+    canOverride: false,
+    blockers: [],
+    checks: [{ name: 'ci', state: 'passing', required: true }],
+    methods: ['squash'],
+    defaultMethod: 'squash',
+    ...overrides,
+  };
+}
+
+function seedContradictoryCache(
+  store: ForgeCacheStore,
+  contextKey: string,
+  forgeId: string,
+  prNumber: number,
+  now: number,
+): void {
+  const staleMerge = makeMergeState({ number: prNumber, url: PR_URL(prNumber), headSha: SHA_STALE, canMerge: true, eligibility: 'ready' });
+  store.set({ contextKey, forgeId, method: 'prMergeState', argsKey: String(prNumber) }, { payloadJson: JSON.stringify({ available: true, mergeState: staleMerge }), syncedAt: now });
+  store.set({ contextKey, forgeId, method: 'refStatus', argsKey: String(prNumber) }, {
+    // oxlint-disable-next-line cez/test-enum-literal -- GitHub PR reference status, not a run status
+    payloadJson: JSON.stringify({ number: prNumber, refType: 'pr', status: 'ready', conflicting: false, recheckAfterMs: 60_000 }),
+    syncedAt: now,
+  });
+  store.set({ contextKey, forgeId, method: 'item', argsKey: `pr:${prNumber}` }, {
+    // oxlint-disable-next-line cez/test-enum-literal -- GitHub item kind literal, not a wait kind
+    payloadJson: JSON.stringify({ available: true, item: { kind: 'pr', number: prNumber, title: 'Stale PR', author: 'a', createdAt: '2026-12-18T00:00:00.000Z', labels: ['ready'], url: PR_URL(prNumber), comments: 0 } }),
+    syncedAt: now,
+  });
+  store.set({ contextKey, forgeId, method: 'list', argsKey: JSON.stringify({ limit: 30, issuesCursor: null, prsCursor: null, issuesDone: false, prsDone: false }) }, {
+    payloadJson: JSON.stringify({ available: true, issues: [], prs: [] }),
+    syncedAt: now,
+  });
+  store.set({ contextKey, forgeId, method: 'checks', argsKey: JSON.stringify([prNumber]) }, {
+    payloadJson: JSON.stringify({ available: true, checks: { [prNumber]: 'passing' } }),
+    syncedAt: now,
+  });
+}
+
+describe('Phase 1 Structural check #1 — Safety-bypass guard (hearsay-tools/squawk#5557)', () => {
+  let tempDir: string;
+  let home: Home;
+  let repoRoot: string;
+  let cacheStore: ForgeCacheStore;
+  const runStores: RunStore[] = [];
+  const now = 1_700_000_000_000;
+
+  beforeEach(() => {
+    vi.stubEnv('HSQ_DRY_RUN', '');
+    tempDir = mkdtempSync(join(tmpdir(), 'hsq-forge-safety-'));
+    home = Home.sandbox(join(tempDir, 'home'));
+    repoRoot = join(tempDir, 'repo');
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
+    cacheStore = new ForgeCacheStore({ home, now: () => now });
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    cacheStore.close();
+    while (runStores.length > 0) runStores.pop()!.close();
+    rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it('merge_pr card readiness bypasses contradictory stale ForgeCacheStore and writes fresh observations through', async () => {
+    const runStore = RunStore.open(join(repoRoot, '.ai/squawk'));
+    runStores.push(runStore);
+    const run = runStore.createRun({ title: 'PR task', task: 'merge', workflow: 'quick-task', steps: [] });
+    setRunStatus(runStore, run.id, RUN_STATUS.running, { branch: 'cez/safety', pullRequestUrl: PR_URL(42) });
+
+    // Live forge reports checks failing (`canMerge: false`), contradicting the stale cache (`canMerge: true`).
+    const liveMergeState = makeMergeState({
+      number: 42, headSha: SHA_LIVE, canMerge: false, eligibility: 'blocked',
+      blockers: [{ code: 'checks-failing', message: 'CI check failed' }],
+      checks: [{ name: 'ci', state: 'failing', required: true }],
+    });
+    const prMergeState = vi.fn(async () => ({ available: true as const, mergeState: liveMergeState }));
+    const mergePR = vi.fn();
+    const forgeDef = fakeForge({ client: { prMergeState, mergePR } });
+    const pf = openedForge(forgeDef, repoRoot, FAKE_FORGE_REMOTE);
+    const ctx = resolveForgeCacheContext(pf, repoRoot);
+    seedContradictoryCache(cacheStore, ctx.key, forgeDef.id, 42, now);
+
+    const coord = new ForgeCacheCoordinator(cacheStore);
+    const liveResolver = createWriteThroughLiveProjectForgeResolver(projectForgeOf(forgeDef, FAKE_FORGE_REMOTE), coord, () => now);
+    const active = new Map<string, never>();
+    active.set(run.id, { liveSession: { session: { open: true }, cancelled: false, finishRequested: false, ciGeneration: 'gen-1' } } as never);
+    const controller = new CardController(
+      { store: runStore, disposed: () => false } as never,
+      new RunMemory(),
+      {
+        active,
+        forge: createCoreCardForgeServices(repoRoot, liveResolver),
+        deliverConversationInput: vi.fn(),
+        continueRun: vi.fn(() => ({ ok: true })) as never,
+      },
+    );
+
+    // Attaching merge_pr card must call live prMergeState and refuse stale cached canMerge:true.
+    const outcome = await controller.handleAction(
+      run.id,
+      { action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: { prNumber: 42, expectedHeadSha: SHA_LIVE } },
+      'gen-1',
+    );
+    expect(outcome.ok).toBe(false);
+    expect(prMergeState).toHaveBeenCalledWith(42, { refresh: true });
+
+    // Fresh live observation was written through to ForgeCacheStore, replacing stale canMerge:true.
+    const updated = cacheStore.get({ contextKey: ctx.key, forgeId: forgeDef.id, method: 'prMergeState', argsKey: '42' });
+    expect(JSON.parse(updated!.payloadJson).mergeState.canMerge).toBe(false);
+  });
+
+  it('POST /github/prs/:number/merge, git/push, and draft-PR creation execute live and invalidate ForgeCacheStore', async () => {
+    const bare = join(tempDir, 'remote.git');
+    const worktree = join(tempDir, 'worktree');
+    execFileSync('git', ['init', '--bare', '-q', bare], { cwd: tempDir });
+    mkdirSync(worktree, { recursive: true });
+    execFileSync('git', ['init', '-q', '-b', 'cez/safety'], { cwd: worktree });
+    writeFileSync(join(worktree, 'file.txt'), 'v1\n');
+    execFileSync('git', ['add', '-A'], { cwd: worktree });
+    execFileSync('git', [...GIT_ID, 'commit', '-q', '-m', 'init'], { cwd: worktree });
+    execFileSync('git', ['remote', 'add', 'origin', bare], { cwd: worktree });
+
+    const runStore = RunStore.open(join(repoRoot, '.ai/squawk'));
+    runStores.push(runStore);
+    const run = runStore.createRun({ title: 'Push task', task: 'push', workflow: 'quick-task', steps: [] });
+    setRunStatus(runStore, run.id, RUN_STATUS.review, { worktreePath: worktree, branch: 'cez/safety', pullRequestUrl: PR_URL(42) });
+
+    const mergePR = vi.fn<NonNullable<ForgeProjectClient['mergePR']>>(async (number, input) => ({
+      merged: true as const, number, url: PR_URL(number), method: input.method, mergeCommitSha: SHA_LIVE,
+    }));
+    const branchPushed = vi.fn();
+    const forgeDef = fakeForge({ client: { mergePR, branchPushed }, createPullRequest: () => ({ ok: true, url: PR_URL(42) }) });
+    const pf = openedForge(forgeDef, repoRoot, FAKE_FORGE_REMOTE);
+    const ctx = resolveForgeCacheContext(pf, repoRoot);
+
+    const app = createApp({
+      home, repoRoot, store: runStore,
+      manager: { isActive: () => false, claimForPublish: () => () => {} } as unknown as RunManager,
+      version: '0.0.0-test',
+      projectForge: projectForgeOf(forgeDef, FAKE_FORGE_REMOTE),
+      forgeCacheStore: cacheStore,
+      forgeCacheNow: () => now,
+    });
+
+    // 1. POST /github/prs/42/merge executes live and invalidates cached entries.
+    seedContradictoryCache(cacheStore, ctx.key, forgeDef.id, 42, now);
+    const mergeRes = await apiRequest(app, '/api/v1/github/prs/42/merge', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'http://127.0.0.1:4321' },
+      body: JSON.stringify({ method: 'squash', expectedHeadSha: SHA_LIVE }),
+    });
+    expect(mergeRes.status).toBe(200);
+    expect(mergePR).toHaveBeenCalledTimes(1);
+    expect(cacheStore.get({ contextKey: ctx.key, forgeId: forgeDef.id, method: 'refStatus', argsKey: '42' })).toBeUndefined();
+    expect(cacheStore.get({ contextKey: ctx.key, forgeId: forgeDef.id, method: 'prMergeState', argsKey: '42' })).toBeUndefined();
+    expect(cacheStore.get({ contextKey: ctx.key, forgeId: forgeDef.id, method: 'item', argsKey: 'pr:42' })).toBeUndefined();
+
+    // 2. POST /runs/:id/git/push invalidates affected cached rows via branchPushed.
+    seedContradictoryCache(cacheStore, ctx.key, forgeDef.id, 42, now);
+    const pushRes = await apiRequest(app, `/api/v1/runs/${run.id}/git/push`, {
+      method: 'POST',
+      headers: { origin: 'http://127.0.0.1:4321' },
+    });
+    expect(pushRes.status).toBe(200);
+    expect(branchPushed).toHaveBeenCalledWith([42]);
+    expect(cacheStore.get({ contextKey: ctx.key, forgeId: forgeDef.id, method: 'refStatus', argsKey: '42' })).toBeUndefined();
+    expect(cacheStore.get({ contextKey: ctx.key, forgeId: forgeDef.id, method: 'checks', argsKey: '[42]' })).toBeUndefined();
+
+    // 3. POST /runs/:id/pr (createDraftPr) invalidates list and refStatus cache entries.
+    seedContradictoryCache(cacheStore, ctx.key, forgeDef.id, 42, now);
+    const prRes = await apiRequest(app, `/api/v1/runs/${run.id}/pr`, {
+      method: 'POST',
+      headers: { origin: 'http://127.0.0.1:4321' },
+    });
+    expect(prRes.status).toBe(201);
+    expect(cacheStore.get({ contextKey: ctx.key, forgeId: forgeDef.id, method: 'refStatus', argsKey: '42' })).toBeUndefined();
+    expect(cacheStore.get({ contextKey: ctx.key, forgeId: forgeDef.id, method: 'list', argsKey: JSON.stringify({ limit: 30, issuesCursor: null, prsCursor: null, issuesDone: false, prsDone: false }) })).toBeUndefined();
+  });
+
+  it('CompletionActionCoordinator bypasses contradictory stale cache and invalidates on live merge', async () => {
+    const dir = join(repoRoot, '.ai/squawk');
+    const id = randomUUID();
+    const record: Partial<RunRecord> = {
+      id, title: 'auto-merge', task: 't', workflow: 'quick-task', steps: [], status: RUN_STATUS.done,
+      tokensUsed: 0, createdAt: '2026-12-18T00:00:00.000Z', archived: false, archiveWhenDone: true, autoMergePr: true,
+      completionAction: { id: randomUUID(), phase: 'pending' }, branch: 'cez/safety', worktreePath: join(repoRoot, 'wt'),
+      pullRequests: [{ number: 42, url: PR_URL(42), source: 'created' }],
+    };
+    seedRuns(dir, [record]);
+    const runStore = RunStore.open(dir, { keepLive: true, maintenance: true });
+    runStores.push(runStore);
+
+    // Stale cache says open & mergeable; live client says closed!
+    const prMergeState = vi.fn(async () => ({ available: true as const, mergeState: makeMergeState({ state: 'closed', canMerge: false }) }));
+    const mergePR = vi.fn();
+    const forgeDef = fakeForge({ client: { prMergeState, mergePR } });
+    const pf = openedForge(forgeDef, repoRoot, FAKE_FORGE_REMOTE);
+    const ctx = resolveForgeCacheContext(pf, repoRoot);
+    seedContradictoryCache(cacheStore, ctx.key, forgeDef.id, 42, now);
+
+    const coord = new ForgeCacheCoordinator(cacheStore);
+    const liveResolver = createWriteThroughLiveProjectForgeResolver(projectForgeOf(forgeDef, FAKE_FORGE_REMOTE), coord, () => now);
+    const completion = new CompletionActionCoordinator({
+      projects: async () => [{ id: 'p', root: repoRoot }],
+      withStore: async (_project, work) => work(runStore, () => true),
+      forge: (project) => liveResolver(project.root),
+      head: async () => SHA_LIVE,
+    }, 0);
+
+    await completion.tick();
+    expect(prMergeState).toHaveBeenCalledWith(42, { refresh: true });
+    expect(mergePR).not.toHaveBeenCalled();
+    expect(runStore.getRun(id)?.completionAction?.phase).toBe('blocked');
+  });
+
+  it('StandingPrWatcher evaluates live PrWaitPort state regardless of contradictory ForgeCacheStore entries', async () => {
+    const forgeDef = fakeForge();
+    const pf = openedForge(forgeDef, repoRoot, FAKE_FORGE_REMOTE);
+    const ctx = resolveForgeCacheContext(pf, repoRoot);
+    seedContradictoryCache(cacheStore, ctx.key, forgeDef.id, 42, now);
+
+    const readLifecycle = vi.fn(async () => ({
+      headSha: SHA_LIVE,
+      state: 'MERGED' as const,
+      baseRefName: 'main',
+      isDraft: false,
+      isCrossRepository: false,
+      reviewDecision: 'APPROVED' as const,
+      mergedAt: '2026-12-18T12:05:00.000Z',
+      mergeRequest: { isInMergeQueue: false, autoMergeEnabled: false },
+    }));
+    const controller = new AbortController();
+    const watchNow = Date.parse('2026-12-18T12:00:00.000Z');
+    const outcome = await runStandingWatch({
+      wait: makePrWait({
+        prUrl: PR_URL(42),
+        repository: 'o/r',
+        prNumber: 42,
+        headSha: SHA_STALE,
+        until: 'merge',
+        checks: 'required',
+        wakeOnConflict: true,
+        timeoutSeconds: 600,
+        registeredAt: '2026-12-18T12:00:00.000Z',
+        deadline: '2026-12-18T12:10:00.000Z',
+        watchId: randomUUID(),
+        wakeOn: ['checks_settled'],
+        watchExpiresAt: '2026-12-25T12:00:00.000Z',
+      }),
+      port: {
+        forge: 'fake',
+        label: 'Fake',
+        resolve: async () => ({ prUrl: PR_URL(42), repository: 'o/r', prNumber: 42, headSha: SHA_LIVE }),
+        readPullRequest: async () => ({ headSha: SHA_LIVE, state: 'MERGED', mergedAt: '2026-12-18T12:05:00.000Z' }),
+        readLifecycle,
+      },
+      callerSignal: controller.signal,
+      lifetimeSignal: controller.signal,
+      progress: new CiProgressRegistry(),
+      now: () => watchNow,
+    });
+
+    expect(outcome.result.outcome).toBe('merged');
+    expect(readLifecycle).toHaveBeenCalledTimes(1);
+  });
+
+  it('automation requireCurrentLabels (GithubPoller.matchesCurrentLabels) reads live GitHub and ignores stale cache', async () => {
+    const forgeDef = fakeForge();
+    const pf = openedForge(forgeDef, repoRoot, FAKE_FORGE_REMOTE);
+    const ctx = resolveForgeCacheContext(pf, repoRoot);
+    seedContradictoryCache(cacheStore, ctx.key, forgeDef.id, 42, now);
+
+    const run = vi.fn(async () => JSON.stringify({ state: 'closed', labels: [] }));
+    const poller = new GithubPoller({ run });
+    const definition: GithubAutomationDefinition = {
+      id: 'auto-1',
+      revision: 1,
+      name: 'Label rule',
+      kind: 'github',
+      enabled: true,
+      events: ['issue.labeled'],
+      intervalSeconds: 60,
+      filters: { allLabels: ['ready'], anyLabels: [], excludeLabels: [], changedLabels: [], authors: [], assignees: [], includeExisting: false, lookbackDays: 7, maxRecords: 10, requireCurrentLabels: true },
+      task: { prompt: 'do work' },
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    };
+    const matches = await poller.matchesCurrentLabels({
+      eventId: 'ev-1', event: 'issue.labeled', timestamp: '2026-12-18T12:00:00.000Z', tieBreaker: 'I_1',
+      repo: 'o/r', nodeId: 'I_1', number: 42, title: 'Stale PR', url: PR_URL(42),
+      author: 'alice', assignees: [], labels: ['ready'], changedLabel: 'ready',
+    }, definition);
+
+    expect(matches).toBe(false);
+    expect(run).toHaveBeenCalledWith('gh', ['api', 'repos/o/r/issues/42']);
+  });
+});

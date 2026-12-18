@@ -19,7 +19,8 @@ import { createLiveTrace } from './live-trace.ts';
 import { createSocketHub, socketHubRoute, WS_PATH } from './ws.ts';
 import { attachUpgradeRouter } from './upgrade-router.ts';
 import { mergedPullRequestsByHost } from './archive-on-merge.ts';
-import { projectForgeWebRoot, resolveProjectForge as resolveRegistryForge } from './project-forge.ts';
+import { projectForgeWebRoot } from './project-forge.ts';
+import { createServerForgeResolvers } from './forge-cache-client.ts';
 import { withProjectAdmission } from './cockpit-ownership.ts';
 import { closingSignal, prepareBeforeTicks, prepareProjects } from '../project-migration/auto.ts';
 import { cockpitOriginFor } from './server-deps.ts';
@@ -64,11 +65,14 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     if (!deps.serveHooks) void serveHooks.close();
     throw error;
   }
+  const forgeResolvers = createServerForgeResolvers(deps);
+  const { forgeCache, liveProjectForge: projectForge } = forgeResolvers;
   /** A setup step before the server serves: its failure closes the collected sockets and this call's serve hooks. */
   const setupStep = <T>(step: () => T): T => {
     try {
       return step();
     } catch (error) {
+      forgeResolvers.close();
       pluginSockets.close();
       if (!deps.serveHooks) void serveHooks.close();
       throw error;
@@ -82,12 +86,11 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   const addressManager = (project: { id: string; manager: Pick<RunManager, 'setCockpitAddress'> }) => {
     if (cockpitOrigin) project.manager.setCockpitAddress?.({ origin: cockpitOrigin, projectId: project.id });
   };
-  const sharedContexts = createWorkspaceProjectContexts(deps, {
+  const sharedContexts = createWorkspaceProjectContexts({ ...deps, projectForge }, {
     ownership: deps.ownership,
     listProjects: registeredProjects,
     addressManager,
   });
-  const projectForge = deps.projectForge ?? resolveRegistryForge;
   const archiveDeps: import('./archive-on-merge.ts').ArchiveOnMergeDeps = prepareBeforeTicks({ ownership: deps.ownership, homes: [deps.home] }, {
     projects: async () => {
       const registered = await registeredProjects();
@@ -132,6 +135,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
   sharedContexts.onContextBuilt(addressManager);
   const app = setupStep(() => createApp({
     ...deps,
+    forgeCache,
     contexts: sharedContexts,
     workspaceEvents,
     socketHub,
@@ -194,6 +198,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     archiveOnMerge.stop(); completionActions.stop(); cardAutoClear.stop(); appLifecycle?.onServerStop(); void sharedContexts.disposeAll(); void Promise.resolve(deps.sessionController?.close()).catch(() => undefined);
     socketHub.close();
     pluginSockets.close();
+    forgeResolvers.close();
     void serveHooks.close();
   });
   // The one `upgrade` listener: the subscription bus and plugin sockets (hearsay-tools/cezarion#781).
@@ -208,6 +213,7 @@ export function startServer(deps: ServerDeps, port: number, listener?: Server): 
     await serveHooks.close();
     pluginSockets.close();
     await deps.sessionController?.close();
+    forgeResolvers.close();
     await new Promise<void>((resolve) => {
       server.close(() => resolve());
       if ('closeAllConnections' in server) server.closeAllConnections();
