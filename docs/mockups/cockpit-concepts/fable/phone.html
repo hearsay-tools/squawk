@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Squawk cockpit concept: four stations (fable) · phone</title>
+<link rel="stylesheet" href="concept.css">
+</head>
+<body class="ph alert" data-page="phone">
+<!-- The bar, the edge cues, the Concept control and the icons come from concept.js, so every page shares one copy. -->
+<div id="phonewrap">
+  <div class="phone">
+    <div class="pbar">
+      <button class="proj"><span class="avatar">pp</span><b>parcel-pilot</b><svg class="i"><use href="#i-down"/></svg></button>
+      <button class="others" style="padding:0 4px"><span class="pill need"><i class="g need"></i>2</span><span class="pill fail"><i class="g fail"></i>1</span></button>
+      <span class="grow"></span>
+      <button class="iconbtn" style="width:40px;height:40px"><svg class="i"><use href="#i-search"/></svg></button>
+      <button class="iconbtn" style="width:40px;height:40px;background:var(--teal);color:var(--teal-ink)"><svg class="i"><use href="#i-plus"/></svg></button>
+    </div>
+    <div class="ptrack" id="ptrack">
+      <!-- phone tower -->
+      <section class="pp amberwash" aria-label="Tower" style="gap:14px;padding-top:18px">
+        <header class="zh"><h1 style="font-size:20px"><i class="g need"></i>3 calls need you</h1><p>The oldest waits 14m.</p></header>
+        <article class="call sel">
+          <div class="row"><span class="mono t-amber" style="font-weight:700">@7616</span><span class="chip">Question</span><span class="grow"></span><span class="mono dim">14m</span></div>
+          <h3>Migrate label printing to the queue worker</h3>
+          <p class="q">The queue worker has two retry policies in use. Which one should label printing follow?</p>
+          <button class="opt"><b>Exponential backoff, 5 tries (Recommended)</b></button>
+          <button class="opt">Fixed 30 s, 3 tries</button>
+          <a class="linkbtn" style="align-self:flex-end;padding:6px 0">See the evidence ›</a>
+        </article>
+        <a class="callrow"><span class="trunc"><span class="ttl">Add a carrier rate cache</span><span class="sub"><span class="mono t-amber">@7622</span> · Ready for review · 6m</span></span><span class="btn sm">Review</span></a>
+        <a class="callrow"><span class="trunc"><span class="ttl">Fix the flaky address validator test</span><span class="sub"><span class="mono t-amber">@7609</span> · Permission · 2m</span></span><span class="btn sm">Allow</span></a>
+        <span class="grow" style="flex:1"></span>
+        <div class="pline"><span><i class="g run"></i>5 running</span><span><i class="g hold"></i>4 holding</span><span><i class="g fail"></i>1 failed</span><span><i class="g ok"></i>3 landed</span><span class="grow"></span><span class="more">scope</span></div>
+      </section>
+      <!-- phone flight -->
+      <section class="pp cued" aria-label="In flight">
+        <a class="pcue"><span class="tab">‹ <i class="g need"></i> 3 NEED YOU</span></a>
+        <div class="p-only-9" style="display:grid;place-items:center;padding:14px 0 6px"><div id="scope-pflight"></div></div>
+        <div class="sheet p-only-9">
+          <i class="grab"></i>
+          <div class="row"><svg class="i"><use href="#i-lock"/></svg><span class="mono" style="font-weight:700">@7640</span><span class="pill run"><i class="g run"></i>running</span><span class="grow"></span><span class="mono dim">2 of 9 ‹ ›</span></div>
+          <b style="font-size:15px;line-height:1.3">Rate shopping: add zone tables</b>
+          <div class="ladder"><div class="done"><b>Plan ✓</b>6m</div><div class="now"><b>Build ●</b>21m</div><div><b>Verify</b>–</div><div><b>Deliver</b>–</div></div>
+          <div class="tail"><div><span class="t-teal">ran</span> pnpm test rates/zones · 18 passed</div><div class="dim">waiting on worker @7640.2 · quiet 3m</div></div>
+          <div class="row"><button class="btn pri grow">Open thread</button><button class="btn ghost">Steer</button><button class="btn ghost">Hold</button></div>
+        </div>
+        <!-- 30 tasks: the list leads, the scope is a map -->
+        <div class="p-only-30 row" style="gap:14px;align-items:center;padding-top:6px">
+          <div id="scope-p30"></div>
+          <div><b style="font-size:17px">30 in flight</b><p class="dim" style="font-size:12.5px;line-height:1.4;margin-top:3px">18 running, 12 holding.<br>Above 12 tasks the list leads on a phone. The scope stays as a map: tap it for the full view.</p></div>
+        </div>
+        <div class="p-only-30 l30" id="p-list30" style="min-height:0;overflow:hidden"></div>
+      </section>
+      <!-- phone hangar -->
+      <section class="pp cued" aria-label="Hangar">
+        <a class="pcue"><span class="tab">‹ <i class="g need"></i> 3 NEED YOU</span></a>
+        <div class="row"><b style="font-size:15px">Apron</b><span class="sec">4 unread</span></div>
+        <article class="bay fail"><div class="row"><i class="g fail"></i><span class="mono t-red" style="font-weight:700">@7598</span><span class="status t-red">FAILED</span><span class="new">NEW</span><span class="grow"></span><span class="mono dim">38m</span></div><h3>Upgrade the PDF engine to v9</h3><p class="sec" style="font-size:12.5px">Stopped at Verify: 3 visual diffs red.</p></article>
+        <article class="bay"><div class="row"><i class="g ok"></i><span class="mono sec" style="font-weight:700">@7603</span><span class="status t-green">LANDED</span><span class="new">NEW</span><span class="grow"></span><span class="mono dim">12m</span></div><h3>Bulk void labels endpoint</h3><p class="sec" style="font-size:12.5px">PR #410 · checks 9/9 ✓ · ready to merge</p></article>
+        <article class="bay"><div class="row"><i class="g ok"></i><span class="mono sec" style="font-weight:700">@7611</span><span class="status t-green">LANDED</span><span class="new">NEW</span><span class="grow"></span><span class="mono dim">25m</span></div><h3>Carrier logo sprites</h3><p class="sec" style="font-size:12.5px">PR #411 merged</p></article>
+        <article class="bay"><div class="row"><i class="g ok"></i><span class="mono sec" style="font-weight:700">@7590</span><span class="status t-green">LANDED</span><span class="new">NEW</span><span class="grow"></span><span class="mono dim">1h</span></div><h3>Explain the rate mismatch on order 88213</h3><p class="sec" style="font-size:12.5px">Report attached</p></article>
+        <div class="row"><b style="font-size:15px">Hangar</b><span class="sec">7 read · swipe a row left to archive</span></div>
+      </section>
+      <!-- phone intake -->
+      <section class="pp cued" aria-label="Intake">
+        <a class="pcue"><span class="tab">‹ <i class="g need"></i> 3 NEED YOU</span></a>
+        <div class="row"><b style="font-size:15px">Departures</b><span class="sec">12 issues ready</span></div>
+        <section class="panel"><div class="list" id="p-issues"></div></section>
+        <div class="row"><b style="font-size:15px">Arrivals</b><span class="sec">6 pull requests</span></div>
+      </section>
+    </div>
+    <nav class="ptabs" aria-label="Stations">
+      <a class="pt" data-pi="0"><span class="pill need"><i class="g need"></i>3</span>Tower</a>
+      <a class="pt" data-pi="1"><span class="pill run"><i class="g run"></i>9</span>In flight</a>
+      <a class="pt" data-pi="2"><span class="row" style="gap:3px"><span class="pill fail"><i class="g fail"></i>1</span><span class="pill ok"><i class="g ok"></i>3</span></span>Hangar</a>
+      <a class="pt" data-pi="3"><span class="pill zero">12</span>Intake</a>
+    </nav>
+
+    <!-- phone thread, needs-you state -->
+    <section id="pcall" aria-label="Task thread, needs you">
+      <div>
+        <div class="ptop">
+          <button class="row" style="height:44px;padding:0 6px 0 8px;gap:5px;font-size:20px" aria-label="Back to Tower">‹</button>
+          <div class="grow"><div class="row" style="gap:6px"><span class="mono t-amber" style="font-weight:700;font-size:12px">@7616</span><span class="pill need"><i class="g need"></i>needs you · 14m</span></div><div class="trunc" style="font-weight:650;font-size:14px">Migrate label printing to the queue worker</div></div>
+          <span class="mono dim" style="font-size:11px">1 of 3</span>
+          <button class="iconbtn" style="width:36px;height:44px"><svg class="i"><use href="#i-more"/></svg></button>
+        </div>
+      </div>
+      <div class="pmsgs" style="position:relative;justify-content:flex-end">
+        <div class="msg user"><div class="who">YOU<time>09:41</time></div>Move label printing onto the queue worker. Keep reprints idempotent.</div>
+        <div class="msg"><div class="who">AGENT<time>09:52</time></div>Label printing now enqueues a <code>print_label</code> job. The worker has two retry policies, and they differ when a carrier times out.</div>
+        <div class="ev">
+          <div class="eh"><span class="mk">1</span><b>policies.ts</b><span class="mono dim">lines 4–5</span></div>
+<pre><b>exponential</b>  5 tries, 2 s × 2ⁿ   <span class="dim">// webhooks</span>
+<b>fixed</b>        3 tries, 30 s      <span class="dim">// pickups</span></pre>
+        </div>
+        <div class="ev">
+          <div class="eh"><span class="mk">2</span><b>Ran</b><span class="mono sec trunc">test queue/print-label</span><span class="grow"></span><span class="mono t-green">14 ✓</span></div>
+<pre>exponential  <b>5 calls in 62 s</b>
+fixed        <b>3 calls in 90 s</b></pre>
+        </div>
+      </div>
+      <div class="psheet">
+        <i class="grab" style="width:36px;height:4px;border-radius:2px;background:var(--control);margin:2px auto 0;display:block"></i>
+        <div class="row"><i class="g need"></i><span class="status t-amber">QUESTION</span><span class="grow"></span><span class="row" style="gap:5px"><span class="dim" style="font-size:11.5px">refers to</span><span class="mk">1</span><span class="mk">2</span></span></div>
+        <h2>Which retry policy should label printing follow?</h2>
+        <button class="opt"><b>Exponential backoff, 5 tries (Recommended)</b></button>
+        <button class="opt">Fixed 30 s, 3 tries</button>
+        <div class="steer" style="height:42px">Another answer…</div>
+      </div>
+    </section>
+
+    <!-- phone: settings, a Ground page -->
+    <section class="pover" id="pset" aria-label="Settings">
+      <div class="ptop">
+        <button class="row" style="height:44px;padding:0 6px 0 8px;gap:5px;font-size:20px" aria-label="Back to Tower. 3 tasks need you.">‹<span class="pill need"><i class="g need"></i>3</span></button>
+        <div class="grow"><div class="cap" style="font-size:9.5px">Ground · parcel-pilot</div><div style="font-weight:650;font-size:15px;margin-top:3px">Settings</div></div>
+        <button class="iconbtn" style="width:40px;height:44px" title="Other Ground pages"><svg class="i"><use href="#i-grid"/></svg></button>
+      </div>
+      <div style="padding:10px 16px;border-bottom:1px solid var(--border)"><span class="selx" style="width:100%"><span><b>Agent defaults</b> <span class="dim">· this project</span></span></span></div>
+      <div class="pbody" style="gap:0;padding-top:4px">
+        <div class="pfr" style="border-top:0"><b>Default runner</b><span class="h">Project defaults. A task can override these choices.</span><span class="selx">Claude · Default</span></div>
+        <div class="pfr"><b>Default model</b><span class="h">The model preselected in the composer for each runner.</span>
+          <div class="mrow"><span>Claude</span><span class="selx">Runner default</span></div>
+          <div class="mrow"><span>Codex</span><span class="selx">Runner default</span></div></div>
+        <div class="pfr"><b>System prompt</b><div class="inp" style="font-size:13.5px">Use pnpm. Write tests next to the code. Never change the carrier sandbox keys.</div></div>
+        <div class="pfr" style="flex-direction:row;align-items:center"><span class="grow"><b>Live title updates</b></span><i class="sw on"></i></div>
+        <div class="pfr" style="flex-direction:row;align-items:center"><span class="grow"><b>Review changes before finishing</b></span><i class="sw on"></i></div>
+      </div>
+      <div style="padding:10px 14px 16px;border-top:1px solid var(--border);background:var(--card)" class="row"><i class="dot" style="background:var(--amber)"></i><span class="grow" style="font-size:13px">Unsaved changes</span><button class="btn sm ghost">Discard</button><button class="btn sm pri">Save</button></div>
+    </section>
+
+    <!-- phone: new task, full screen, prefilled from an issue -->
+    <section class="pover" id="pnew" aria-label="New task">
+      <div class="ptop">
+        <button class="row" style="height:44px;padding:0 10px;font-size:20px" aria-label="Close, keep the draft">✕</button>
+        <div class="grow" style="font-weight:650;font-size:15px">New task</div>
+        <span class="pillb" style="margin-right:6px"><b>parcel-pilot</b></span>
+      </div>
+      <div style="padding:14px 16px 0"><b style="font-size:17px;line-height:1.3">What should the agent work on?</b></div>
+      <div class="pbody">
+        <div class="editor">
+          <div class="ta" style="min-height:80px">#431 Label reprint loses customs data<i class="caret" style="display:inline-block;vertical-align:-3px;margin-left:1px"></i></div>
+          <div class="tb"><span class="iconbtn"><svg class="i"><use href="#i-clip"/></svg></span><span class="iconbtn"><svg class="i"><use href="#i-mic"/></svg></span><span class="pillb">Template</span><span class="pillb"><svg class="i" style="width:12px"><use href="#i-spark"/></svg><b>work-issue</b></span></div>
+        </div>
+        <span class="seg" style="align-self:flex-start"><span class="on" style="padding:9px 16px">Run now</span><span style="padding:9px 16px">Plan first</span></span>
+        <div class="row" style="flex-wrap:wrap"><span class="pillb"><svg class="i" style="width:12px"><use href="#i-server"/></svg>This server</span><span class="pillb"><b>Claude</b></span><span class="pillb">Runner default</span><span class="pillb">Effort</span></div>
+        <div class="disc" style="grid-template-columns:minmax(0,1fr) 12px"><span><b style="color:var(--text)">Execution settings</b><br>Claude · Runner default · worktree</span><span class="c">›</span></div>
+        <span class="grow" style="flex:1"></span>
+        <div class="toast" style="position:static;transform:none;align-self:center">Prefilled from link — review and press Start</div>
+      </div>
+      <div style="padding:10px 14px 16px"><button class="btn pri" style="width:100%;height:46px;font-size:15px">Start task ↑</button></div>
+    </section>
+
+    <!-- phone: cards as bottom sheets over the thread -->
+    <section class="pover" id="pcards" aria-label="Cards" style="grid-template-rows:auto minmax(0,1fr) auto">
+      <div class="ptop">
+        <button class="row" style="height:44px;padding:0 6px 0 8px;font-size:20px" aria-label="Back to Tower">‹</button>
+        <div class="grow"><div class="row" style="gap:6px"><span class="mono t-amber" style="font-weight:700;font-size:12px">@7644</span><span class="pill need"><i class="g need"></i>needs you · 2</span></div><div class="trunc" style="font-weight:650;font-size:14px">Label reprint keeps customs data</div></div>
+        <button class="iconbtn" style="width:36px;height:44px"><svg class="i"><use href="#i-more"/></svg></button>
+      </div>
+      <div class="pmsgs" style="justify-content:flex-end">
+        <div class="msg"><div class="who">AGENT<time>11:09</time></div>The reprint path rebuilds the label and skips the customs block.</div>
+        <div class="ev"><div class="eh"><span class="mk">1</span><b>reprint.ts</b><span class="mono dim">lines 22–27</span></div>
+<pre>const label = buildLabel(shipment)
+<b>// first print passes customs</b></pre></div>
+        <div class="msg" data-only="phone-cards-merge"><div class="who">AGENT<time>11:31</time></div>All three answers are in. The PR is green and approved.</div>
+      </div>
+      <div class="psheet">
+        <i class="grab" style="width:36px;height:4px;border-radius:2px;background:var(--control);margin:2px auto 0;display:block"></i>
+        <div class="ptabs3" data-only="phone-cards"><span class="on">Question <span class="req">REQUIRED</span></span><span>Merge PR</span></div>
+        <div class="ptabs3" data-only="phone-cards-merge"><span><i class="g ok"></i>Question</span><span class="on">Merge PR <span class="optl">OPTIONAL</span></span></div>
+        <div data-only="phone-cards" style="display:flex;flex-direction:column;gap:10px">
+          <div class="row"><span class="chip">Customs data</span><span class="grow"></span><span class="steps"><i class="ok">✓</i><i class="on">2</i><i>3</i></span><span class="dim" style="font-size:12px">2 of 3</span></div>
+          <h2>Which customs fields must a reprint keep?</h2>
+          <button class="opt"><i class="cb on"></i>HS code</button>
+          <button class="opt"><i class="cb on"></i>Declared value</button>
+          <button class="opt"><i class="cb"></i>Contents text</button>
+          <div class="row"><span class="dim grow" style="font-size:12px">select all that apply · refers to <span class="mk" style="width:15px;height:15px;font-size:9.5px">1</span></span><button class="btn sm ghost">Back</button><button class="btn sm amber">Next</button></div>
+        </div>
+        <div data-only="phone-cards-merge" style="display:flex;flex-direction:column;gap:12px">
+          <h2>Merge PR #415: Label reprint keeps customs data</h2>
+          <div class="tog"><span>Merge method</span><span class="selx" style="height:36px">Squash</span></div>
+          <div class="tog"><span>Require passing checks<small>Merge only when CI checks are present and pass</small></span><i class="sw on"></i></div>
+          <div class="tog"><span>Mark draft ready</span><i class="sw"></i></div>
+          <span class="dim" style="font-size:12px">The card clears itself if the PR can no longer merge.</span>
+          <div class="row"><button class="btn ghost grow">Dismiss</button><button class="btn pri grow">Merge &amp; continue</button></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- phone thread (pushed over the stations) -->
+    <section id="pthread" aria-label="Task thread">
+      <div class="ptop">
+        <button class="row" style="height:44px;padding:0 6px 0 8px;gap:5px;font-size:20px" aria-label="Back to In flight. 3 tasks need you.">‹<span class="pill need"><i class="g need"></i>3</span></button>
+        <div class="grow"><div class="row" style="gap:6px"><span class="mono" style="font-weight:700;font-size:12px">@7640</span><span class="pill run"><i class="g run"></i>running</span><span class="mono dim" style="font-size:11px">claude · opus</span></div><div class="trunc" style="font-weight:650;font-size:14px">Rate shopping: add zone tables</div></div>
+        <button class="iconbtn" style="width:40px;height:44px"><svg class="i"><use href="#i-more"/></svg></button>
+      </div>
+      <nav class="ptabs2"><a class="on">Thread</a><a>Changes <span class="mono dim">14</span></a><a>Commits <span class="mono dim">3</span></a><a>Activity</a></nav>
+      <button class="pglance" title="Opens the instruments sheet"><i class="g run"></i><span>build 3/5</span><span class="dim">·</span><span>3 workers</span><span class="dim">·</span><span class="t-info">PR #414 draft</span><span class="dim">·</span><span>ctx 62%</span><span class="grow"></span><span>⌃</span></button>
+      <div class="pmsgs" style="position:relative">
+        <a class="pcue" style="width:4px"></a>
+        <div class="msg user"><div class="who">YOU<time>10:02</time></div>Add zone tables to rate shopping. Zones 1–8 per carrier, from the CSVs in <code>data/zones/</code>.</div>
+        <div class="msg"><div class="who">AGENT<time>10:03</time></div>Plan: a <code>zone_tables</code> loader, a lookup in <code>quote.ts</code>, and fixtures for zones 1–8. Two workers take the CSV import and the fixtures.</div>
+        <div class="tool"><svg class="i"><use href="#i-edit"/></svg><b>Edit</b><code class="trunc">src/rates/zones.ts</code><span class="r"><span class="t-green">+42</span> <span class="t-red">−6</span></span></div>
+        <div class="tool"><svg class="i"><use href="#i-term"/></svg><b>Ran</b><code class="trunc">pnpm test rates/zones</code><span class="r t-green">18 passed</span></div>
+        <div class="msg inb"><div class="who">WORKER @7640.3<time>10:24</time></div>Fixtures for zones 1–8 are committed. Two carriers have no zone 8; the loader test covers it.</div>
+        <div class="msg"><div class="who">AGENT<time>10:26</time></div>The zone 8 surcharge has two sources that disagree by 0.40. I asked <code>@7640.2</code> to check the math before I pick one.</div>
+        <div class="working"><i class="spin"></i>Waiting on worker @7640.2…</div>
+      </div>
+      <div class="pcomp"><div class="cbox" style="padding:9px 10px"><div class="row"><span class="ph grow">Message @7640…</span><button class="btn sm pri" style="height:36px;width:40px;padding:0"><svg class="i"><use href="#i-send"/></svg></button></div></div></div>
+    </section>
+  </div>
+
+  <aside class="model" aria-label="Phone screen model">
+    <h2>Phone: four stations side by side</h2>
+    <p class="sec">The phone shows one station. The others sit to its left and right in the same order as the desktop bar. The bottom bar shows where you are and the counts of each station.</p>
+    <div class="arrows"><span>‹ swipe right: previous station</span><span>swipe left: next station ›</span></div>
+    <div class="panes">
+      <div class="pane"><b>1 Tower</b><span class="pill need" style="align-self:start"><i class="g need"></i>3</span><i></i><i style="width:70%"></i><i></i></div>
+      <div class="pane cur"><b style="padding-left:14px">2 In flight</b><span class="pill run" style="align-self:start;margin-left:14px"><i class="g run"></i>9</span><div style="width:72px;height:72px;border-radius:50%;border:1px solid var(--control);align-self:center;position:relative"></div><i style="margin-left:14px"></i></div>
+      <div class="pane"><b>3 Hangar</b><span class="pill fail" style="align-self:start"><i class="g fail"></i>1</span><i></i><i style="width:60%"></i><i></i></div>
+      <div class="pane"><b>4 Intake</b><span class="pill zero" style="align-self:start">12</span><i></i><i></i><i style="width:50%"></i></div>
+    </div>
+    <table class="tbl panel" style="border-collapse:separate;border-spacing:0">
+      <thead><tr><th>Gesture</th><th>Where</th><th>What it does</th></tr></thead>
+      <tbody>
+        <tr><td>Swipe left or right</td><td>A station</td><td class="t">Moves to the next or previous station. The list follows the finger.</td></tr>
+        <tr><td>Tap the amber edge</td><td>Any station but Tower</td><td class="t">Jumps to Tower. The edge is on the left because Tower is on the left.</td></tr>
+        <tr><td>Swipe the lock card</td><td>In flight</td><td class="t">Locks the next or previous task. Tap a blip to lock it directly.</td></tr>
+        <tr><td>Swipe right from the edge</td><td>An open thread</td><td class="t">Goes back to the station the thread was opened from (as today).</td></tr>
+        <tr><td>Pull down</td><td>A station</td><td class="t">Refreshes live data (as today).</td></tr>
+        <tr><td>Tap the project chip</td><td>Top bar</td><td class="t">Opens the project switch as a sheet. It replaces the drawer.</td></tr>
+      </tbody>
+    </table>
+    <p class="dim" style="font-size:12px">A gesture that starts in a text field or in an area that scrolls sideways does nothing, as today.</p>
+  </aside>
+</div>
+<script src="concept.js"></script>
+</body>
+</html>

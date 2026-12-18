@@ -15,3 +15,7 @@ Built on real Squawk data (run `2d012907`'s actual NDJSON events, real skill nam
 Screenshots (Playwright, 2× scale) in [`screenshots/`](screenshots/): `*-desktop.png` 1440×900 dark, `*-iphone.png` 390×844, `*-light.png` light theme, plus `thread-desktop-tools.png` (tool cards in view) and `new-task-desktop-clean.png` (dropdown closed).
 
 These are design targets for visual approval — the implementation is React + shadcn/ui per the spec, not these static files.
+
+## Cockpit concepts
+
+[`cockpit-concepts/fable/`](cockpit-concepts/fable/) holds the "four stations" shell concept: one bar with a project switch and four stations in place of the project rail and the sidebar. Spec: [`.ai/specs/2026-12-18-four-stations-shell.md`](../../.ai/specs/2026-12-18-four-stations-shell.md). Open `index.html` from disk; [`NOTES.md`](cockpit-concepts/fable/NOTES.md) lists every screen and its page.

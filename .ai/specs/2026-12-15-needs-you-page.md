@@ -56,7 +56,7 @@ Verified against `main` at `939a8c8fe`:
 - The tab, the page, the navigation item and the dock strip say **Needs you**. The words "Question tab" and "Actions" are not used for these places.
 - Task tab: `/tasks/:id/needs-you`, with `?card=<card id>` for one card. `/tasks/:id/question` is removed.
 - Project page: `/p/:projectId/needs-you`. Workspace page: `/needs-you`.
-- Aviation words appear only where they cannot be misread: the page's empty state (§4). State labels stay plain.
+- State labels stay plain. Which aviation words the cockpit uses for places is set by [the four stations spec](2026-12-18-four-stations-shell.md) §3, which replaced this spec's rule that such words appear only in the page's empty state.
 
 ### 2. The action view
 
@@ -183,12 +183,12 @@ Approved by the owner on 2026-12-15, in the design rounds of this spec's task:
 
 | # | Decision | Accepted choice |
 | --- | --- | --- |
-| D1 | Name | **Needs you** for the tab and the page. "Actions" and an aviation label ("Holding") were not chosen: clarity first. |
+| D1 | Name | **Needs you** for the tab and the page. "Actions" and an aviation label ("Holding") were not chosen: clarity first. The label of the page is now set by [the four stations spec](2026-12-18-four-stations-shell.md) §3; the route keeps this name. |
 | D2 | Scope of the task tab | Inside a task the user handles that task only. No control goes to the next task. |
 | D3 | The page as a mode | Every decision is settled on the page, in place, without opening a task. The next one opens after a settle. A sheet for the decision and a list with a detail column were not chosen. |
 | D4 | Peek | A read-only session sheet is part of the first build. |
 | D5 | The card is not pinned | One scroller: the context, then the card. The owner asked for it on 2026-12-15. The "Go to the answer" row of §2 is the author's proposal and is open for review. |
 | D6 | Failed tasks | A failed task with no open card is listed on the page in a last section and not counted; with an open card it is in the main list and counted, as in the sidebar. Approved on 2026-12-16. |
 | D7 | Order of work | Staged: the tab and the page first. Working and Finished pages are decided after use. |
-| D8 | Sidebar | Preferred rule for a later change: every task that needs the user, and from Working and Finished only pinned tasks; no separate Pinned section. Pages are reached by navigation items, not by the group headings. |
-| D9 | Aviation theme | In copy that cannot be misread: "Clear skies", "See what's in flight". |
+| D8 | Sidebar | Preferred rule for a later change: every task that needs the user, and from Working and Finished only pinned tasks; no separate Pinned section. Pages are reached by navigation items, not by the group headings. Replaced by D3 of [the four stations spec](2026-12-18-four-stations-shell.md), which removes the sidebar. |
+| D9 | Aviation theme | In copy that cannot be misread: "Clear skies", "See what's in flight". Replaced by §3 of [the four stations spec](2026-12-18-four-stations-shell.md). |
