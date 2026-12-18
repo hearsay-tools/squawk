@@ -96,8 +96,9 @@ groups or files it. It never takes a claim from a report alone:
 - Every cited GitHub comment resolves:
   `gh api repos/<owner>/<repo>/issues/comments/<id>`, or `.../pulls/comments/<id>`
   for a review comment. A link that returns 404 is dropped or replaced.
-- Every named repository path exists: `git ls-files <paths>` in a worktree at
-  current `origin/main` lists it.
+- Every repository path named as existing exists: `git ls-files <paths>` in a
+  worktree at current `origin/main` lists it. A file that a proposed fix would
+  add is marked "to create".
 - Every proposed fix passes the repository gates it touches, such as
   `AGENTS.md § Validation` and [`docs/sdlc/ci.md` § Before the PR](ci.md#before-the-pr). For
   example, "push and let CI decide" for a Squeal `unknown` conflicts with
@@ -387,9 +388,11 @@ too and records it with the failure probe.
 
 The design names the repository or tool that owns each cause: this repository,
 `hearsay-tools/squeal`, the SDLC repository, a runner CLI or GitHub. Only causes
-this repository owns are in scope. The task posts each other cause to the
-[friction inbox](#friction-inbox) with its destination, and designs no in-repo
-workaround for it.
+this repository owns are in scope. The task posts each cause that
+`hearsay-tools/squeal` or the SDLC repository owns to the
+[friction inbox](#friction-inbox) with destination `squeal` or `sdlc`. It lists
+each cause that GitHub or a runner CLI owns as an Owner action in the design. It
+designs no in-repo workaround for any of them.
 Design tasks explicitly select `/dev-flow`'s **Design Track**, even when a Direct
 or Micro track might otherwise apply. Prefer a bounded design in chat when the
 investigated remedy is small and clear: state the probe record, behavior, scope, files, acceptance

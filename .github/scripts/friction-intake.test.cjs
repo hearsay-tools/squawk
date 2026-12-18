@@ -175,6 +175,8 @@ test('the design route probes outside behaviour, names each cause owner and open
   const owner = 'For each cause, name the repository or tool that owns it';
   const table = 'Open the squawk_ask context with a short plain-English table of current behaviour vs the reported failure, before the probe record and the options.';
   for (const text of [external, owner, table, 'node .github/scripts/friction-inbox.cjs post']) assert.ok(prompt.includes(text), text);
+  // The inbox accepts only project, sdlc and squeal destinations, so GitHub and runner-CLI causes become Owner actions.
+  assert.ok(prompt.includes('List each cause GitHub or a runner CLI owns as an Owner action in the design'), 'non-inbox owners have a route');
   // The outside-behaviour probe belongs to the probe step, before dev-flow starts.
   assert.ok(prompt.indexOf(external) < prompt.indexOf('Invoke /dev-flow'), 'outside behaviour is probed with the failure');
   for (const implementation of definitions.filter(d => d !== design)) {
@@ -270,6 +272,8 @@ test('the daily digest verifies each claim live before it gives verdicts or file
     'gh api repos/<owner>/<repo>/pulls/comments/<id>',
     // 8. Every named path exists on current main.
     'git ls-files <paths>',
+    // A path a proposed fix would create is not a claim that it exists.
+    'mark it "to create"',
     // 9. Every proposed fix passes the repository gates it touches.
     'docs/sdlc/ci.md § Before the PR',
     'AGENTS.md § Validation',
