@@ -122,6 +122,22 @@ function openExecutionSettings() {
   browser.waitForFunction(`document.querySelector('${details}').open && document.querySelector('${details} [data-slot="base-pill"]').checkVisibility()`)
 }
 
+/** A base-branch menu row's label, without the quiet description line under it. */
+const ROW_LABEL = `el => el.querySelector('.flex-col > :first-child')?.textContent`
+
+/** Wait until the open base-branch menu lists exactly `labels`, in any order: the product's own
+ *  filter result, which shows that a search input reached the field. */
+function waitForOptions(labels: string[]) {
+  const expected = JSON.stringify(JSON.stringify([...labels].sort()))
+  browser.waitForFunction(`JSON.stringify(Array.from(document.querySelectorAll('[data-testid="base-pill-menu"] [role="menuitemradio"]'), ${ROW_LABEL}).sort()) === ${expected}`)
+}
+
+/** The menu row Radix marks as highlighted (it holds focus), by label; `null` when none is. */
+function highlighted(label: string | null) {
+  const row = `document.querySelector('[data-testid="base-pill-menu"] [role="menuitemradio"][data-highlighted]')`
+  return label === null ? `${row} === null` : `(${ROW_LABEL})(${row} ?? document.createElement('div')) === ${JSON.stringify(label)}`
+}
+
 function pickSpecWriter() {
   openSourceMenu()
   browser.evaluate(`{
@@ -147,15 +163,20 @@ describe('the full-screen /new against a live dry-run server', () => {
       openExecutionSettings()
       revealControl(browser, trigger)
       browser.click(trigger)
+      // The click counts once the menu is open on the full list. The search field takes focus
+      // in a later task, so no key goes in before it holds focus.
+      waitForOptions(['follow checked-out branch (main)', 'develop', 'feature/searchable-base', 'main'])
       browser.waitForFunction(`document.activeElement === document.querySelector('${search}')`)
       browser.fill(search, ' SEARCH')
+      waitForOptions(['feature/searchable-base'])
       browser.hover('[role="menuitemradio"]')
       browser.waitForFunction(`document.activeElement === document.querySelector('${search}')`)
-      browser.press('A')
-      browser.waitForFunction(`document.querySelector('${search}')?.value.toLowerCase().includes('searcha')`)
+      // A printable key after the hover must reach the filter, not Radix's typeahead: the list
+      // empties only when the field took the key.
+      browser.press('X')
+      browser.waitForFunction(`document.querySelector('[data-testid="base-pill-menu"] [role="status"]') !== null`)
       browser.fill(search, ' SEARCHABLE ')
-      expect(browser.waitForValue(`Array.from(document.querySelectorAll('[role="menuitemradio"]')).map(el => el.textContent)`,
-        value => Array.isArray(value) && value.length === 1)).toEqual(['feature/searchable-base'])
+      waitForOptions(['feature/searchable-base'])
       const geometry = waitForSettledSample(browser, `(() => {
         const menu = document.querySelector('[data-testid="base-pill-menu"]')
         const input = document.querySelector('${search}')
@@ -172,21 +193,33 @@ describe('the full-screen /new against a live dry-run server', () => {
       // agent-browser fill('') clears the DOM without the input event React needs.
       clearWithKeyboard(browser, search)
       expect(browser.waitForValue(`document.querySelectorAll('[role="menuitemradio"]').length`, value => value === 4)).toBe(4)
-      browser.fill(search, 'no-match')
+      browser.fill(search, 'mainx')
       browser.waitForFunction(`document.querySelector('[data-testid="base-pill-menu"] [role="status"]') !== null`)
+      // ArrowDown with no match must keep focus in the field. Focus is already there, so a focus
+      // wait cannot tell a handled key from a lost one. Keys arrive in order: the Backspace
+      // refilters the list only if the field still held focus after the ArrowDown.
       browser.press('ArrowDown')
-      browser.waitForFunction(`document.activeElement === document.querySelector('${search}')`)
+      browser.press('Backspace')
+      waitForOptions(['follow checked-out branch (main)', 'main'])
       dismissWithEscape(browser, { content: '[data-testid="base-pill-menu"]', focus: trigger })
       browser.click(trigger)
-      expect(browser.waitForValue(`document.querySelector('${search}')?.value`, value => value === '')).toBe('')
-      browser.fill(search, 'searchable')
-      browser.press('ArrowDown')
-      browser.waitForFunction(`document.activeElement?.getAttribute('role') === 'menuitemradio'`)
-      browser.press('ArrowUp')
+      // Closing cleared the search, so the menu reopens on the full list.
+      waitForOptions(['follow checked-out branch (main)', 'develop', 'feature/searchable-base', 'main'])
       browser.waitForFunction(`document.activeElement === document.querySelector('${search}')`)
-      browser.fill(search, 'SEARCHABLE')
+      expect(browser.evaluate(`document.querySelector('${search}').value`)).toBe('')
+      browser.fill(search, 'searchable')
+      waitForOptions(['feature/searchable-base'])
       browser.press('ArrowDown')
-      browser.waitForFunction(`document.activeElement?.getAttribute('role') === 'menuitemradio'`)
+      browser.waitForFunction(highlighted('feature/searchable-base'))
+      // ArrowUp on the first row returns to the field: the next printable key filters the list.
+      browser.press('ArrowUp')
+      browser.waitForFunction(highlighted(null))
+      browser.press('x')
+      browser.waitForFunction(`document.querySelector('[data-testid="base-pill-menu"] [role="status"]') !== null`)
+      browser.fill(search, 'SEARCHABLE')
+      waitForOptions(['feature/searchable-base'])
+      browser.press('ArrowDown')
+      browser.waitForFunction(highlighted('feature/searchable-base'))
       browser.press('Enter')
       browser.waitForFunction(`document.querySelector('${trigger}')?.textContent.includes('feature/searchable-base') && !document.querySelector('[data-testid="base-pill-menu"]')`)
       expect((await getJson<{ baseBranch: string }>(`${baseUrl}/api/v1/config`)).baseBranch).toBe('feature/searchable-base')
