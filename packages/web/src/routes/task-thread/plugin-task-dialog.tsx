@@ -18,7 +18,7 @@ export function PluginTaskDialog({ action, projectId, runId, triggerRef, onClose
         data-slot={action.dialogSlot ?? 'plugin-task-dialog'}
         aria-describedby={undefined}
         onCloseAutoFocus={event => { event.preventDefault(); triggerRef.current?.focus() }}
-        className="max-sm:top-auto max-sm:bottom-0 max-sm:left-0 max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-xl max-sm:border-x-0 max-sm:border-b-0 max-sm:pb-[max(1.5rem,env(safe-area-inset-bottom))] max-sm:data-[state=open]:slide-in-from-bottom max-sm:data-[state=open]:zoom-in-100 max-sm:data-[state=closed]:slide-out-to-bottom max-sm:data-[state=closed]:zoom-out-100"
+        className="[&>[data-slot=dialog-close]]:grid [&>[data-slot=dialog-close]]:place-items-center max-sm:top-auto max-sm:bottom-0 max-sm:left-0 max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-b-none max-sm:rounded-t-xl max-sm:border-x-0 max-sm:border-b-0 max-sm:pb-[max(1.5rem,env(safe-area-inset-bottom))] max-sm:data-[state=open]:slide-in-from-bottom max-sm:data-[state=open]:zoom-in-100 max-sm:data-[state=closed]:slide-out-to-bottom max-sm:data-[state=closed]:zoom-out-100"
       >
         <DialogTitle className="min-w-0 pe-6 wrap-anywhere">{action.title}</DialogTitle>
         <PluginComponentHost componentId={action.componentId} place="task-dialog" projectId={projectId}
