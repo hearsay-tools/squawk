@@ -21,7 +21,7 @@ The spec fixes the shell, the names and the order of work. It specifies slice 1 
 ## Out of scope
 
 - **Machine names and routes.** `/needs-you`, `/working`, `/finished` and `/github` keep their paths. The `needs-you` webhook state, `hsq task wait --for attention`, the attention rungs, `ProjectSignal` field names and CLI words do not change. Only labels in the cockpit change.
-- **The pages in slice 1.** Slice 1 changes the shell around the pages. Needs you, Working, Finished, GitHub, the thread and every Ground page keep their layout and code.
+- **The pages in slice 1.** Slice 1 changes the shell around the pages. Needs you, Working, Finished, GitHub, the thread and every Ground page keep their layout and code, with one exception: `/settings`, `/git` and `/github` draw the section list that the sidebar drew for them (§5).
 - **The radar with stages (slice 4).** `RunSummary` carries no stage and no time of last output (see Evidence). The radar's two axes need new contract data and a measurement first.
 - **Swipe between stations on the phone (slice 6).** A horizontal swipe on a finished row archives it today. The two gestures need one rule before either changes.
 - **A fighter-cockpit look.** No head-up overlay, gauges or bezels. Both concept rounds rejected them: they cost space and contrast and compete with the thread text.
@@ -68,7 +68,7 @@ One row, 48 px, at 768 px and wider. From the left:
 | --- | --- | --- |
 | Project switch | Initials mark, project name, branch. Opens the panel of §4. | `SidebarProjectHeader` data |
 | Elsewhere pills | `+N` projects, then the amber, violet and red counts of every other project and connected host. Hidden when all are zero. Opens the panel of §4. | `scopedSignal(…, 'drawer')` |
-| Stations | Tower, In flight, Hangar, Intake, each with its count pills and a key hint `1`–`4`. | `visibleNavItems` items with `mobile: 'tab'`; counts from `navCounts` |
+| Stations | Tower, In flight, Hangar, Intake, each with its count pills and a key hint `1`–`4`. | The four core items, chosen by `id`: `needs-you`, `working`, `finished`, `github`; counts from `navCounts` |
 | Lock chip | The squawk code and state of the task the user opened last in this project. A click returns to its thread. Absent until a task was opened. | A new per-project record of the last opened task, stored per host beside `cez-project-locations` |
 | Search | Opens the command palette (⌘K). | `openCommandPalette()` |
 | New task | Link to `/new` (⌘N, `c`). | as today |
@@ -77,6 +77,7 @@ One row, 48 px, at 768 px and wider. From the left:
 
 - The station order is fixed and is the order of work: decide, watch, review, take new work. A station is a link; the current station has an underline and `aria-current="page"`.
 - A station whose item is absent (no forge: Intake) is not drawn. The others keep their order.
+- The stations are these four core items and no others. A plugin item is never a station on the desktop, whatever its `mobile` value: it is in the Ground menu (§5). Its `mobile` value keeps its meaning on the phone (§7).
 - The bar names every count for assistive technology with the words `withCount` builds today.
 - In the workspace scope the project switch reads **All projects** and the stations link to `/needs-you`, `/working` and `/finished` without a project prefix. Intake is absent there, as GitHub is today.
 - Below the width at which the parts fit, the bar drops in this order: key hints, the host name (the dot stays), the branch, the station labels' count text (the pills stay). It never wraps.
@@ -157,9 +158,11 @@ A panel under the project switch, 600 px wide, opened by a click or `P`. It take
 Below 768 px in slice 1:
 
 - The top bar holds the project switch, the elsewhere pills, search and **New task**. The project switch opens the panel of §4 as a sheet.
-- The tab bar keeps its items and order, with the labels of §3. The More button becomes **Ground** and opens the menu of §5 as a sheet.
+- The tab bar keeps its items and order, with the labels of §3: at most five `mobile: 'tab'` items, core items before plugin items, as `phoneItems` orders them today. A plugin item with `mobile: 'tab'` keeps its tab. The More button becomes **Ground** and opens the menu of §5 as a sheet, without the items that have a tab.
 - The drawer and its left-edge swipe are removed. On a pushed screen the left-edge swipe still goes back.
-- The edge cue is not drawn on the phone: the tab bar shows the same counts at all times.
+- The edge cue is not drawn on the phone. On a list screen the tab bar shows the same counts.
+- On a pushed screen the tab bar is hidden (`showTabBar`, `packages/web/src/lib/app-shell-route.ts:59`). There the pushed bar shows a chip with the diamond icon and the count when other tasks of the project need the user; a tap goes to Tower. The chip does not count the task on the screen.
+- While the keyboard is open, no cue shows, as today: the user is writing.
 - Row swipes do not change.
 
 ### 8. What slice 1 removes
@@ -170,7 +173,7 @@ Below 768 px in slice 1:
 
 | Slice | Content | Needs first |
 | --- | --- | --- |
-| 1 | The shell: bar, edge cue, project switch, Ground menu, strip rack, phone top bar and sheets. Pages unchanged. | This spec |
+| 1 | The shell: bar, edge cue, project switch, Ground menu, strip rack, phone top bar and sheets. Pages unchanged, except the section lists of §5. | This spec |
 | 2 | Tower: the decisions lead, with a small radar and one line each for the other stations; the calm state. One row and one frame for every card kind (`cards`). | Slice 1 in use |
 | 3 | Hangar (unread results first, read results as a list) and Intake (issues, pull requests, automations as sources). New task as a panel over the station (`new-task`), so an issue stays in view while the user writes. | Slice 1 |
 | 4 | In flight: the radar with a lock panel. | The measurement below, and a contract change for stage and time of last output |
@@ -195,7 +198,7 @@ Below 768 px in slice 1:
 | D3 | The task list | The always-visible list is given up outside threads. Inside a thread the strip rack keeps one-click switching. This is the author's proposal and the first thing to test in use. It replaces D8 of the Needs you spec. |
 | D4 | Routes | Labels change, routes do not. A renamed route would break saved links for no gain. The author's proposal. |
 | D5 | The edge cue points | The cue is on the side of its station and carries a count and words. A fixed glow on one side was rejected: it says that something is wrong, not where. |
-| D6 | Order of work | The shell first with pages unchanged, then Tower. The radar waits for a measurement and for data. |
+| D6 | Order of work | The shell first with pages unchanged except the section lists of §5, then Tower. The radar waits for a measurement and for data. |
 | D7 | The fighter-cockpit look | Not built (see Out of scope). |
 | D8 | Density | One primary zone for each screen; secondary facts are plain lines or sit behind a row, a hover or the lock. The owner asked for lower density without losing facts on 2026-12-18. |
 | D9 | Phone | Slice 1 keeps the tab bar and replaces the drawer with two sheets. Swipe between stations waits for slice 6. The author's proposal. |
@@ -215,6 +218,11 @@ Slice 1 changes the trigger of a project switch (the panel in place of the rail)
 | The remembered page is a task that no longer exists | The page is verified (`verify`) and dropped | The project's Tower |
 | The remembered page belongs to a feature that is absent (no forge: Intake) | Dropped, as today | The project's Tower; the bar has no Intake |
 | Choose a project on another host | That host's own saved location | A full page load into that host's cockpit |
+| Open a thread, then go to a station | The opened task becomes the project's last opened task | The lock chip shows that task's code and state |
+| Open the cockpit with a last opened task saved for the project | That task | The lock chip shows it on every page of the project; on that task's own thread the chip is marked as current |
+| Choose a second project, then the first again | Each project's own last opened task | The chip of the chosen project; a project with none has no chip |
+| The last opened task was archived, deleted or is on a host that is offline | The record is dropped on the first read that finds the task missing or archived; an offline host's record is kept | No chip |
+| The workspace scope (**All projects**) | None: the record is per project | No chip |
 | A saved `cez-sidebar-width` or `cez-project-rail-expanded` value exists | Not read | The bar; no part has a stored width except the widened strip rack |
 
 The station underline and the **Ground** mark derive from the route alone. The lock chip reads the project's last opened task and is absent when that task no longer exists or is archived. No store holds the current station.
