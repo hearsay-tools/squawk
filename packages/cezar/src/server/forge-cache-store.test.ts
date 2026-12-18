@@ -415,6 +415,33 @@ describe('ForgeCacheStore (hearsay-tools/squawk#5556)', () => {
       expect(existsSync(`${dbPath}.evictions`)).toBe(false);
     });
 
+    it('uses restart-unique drain names so PID reuse never overwrites an existing drain file', () => {
+      const clock = makeClock(7_600);
+      const dbPath = forgeCacheDbPath(home);
+      const crashedDrainKey = makeKey({ contextKey: 'ctx-crashed-drain', method: 'list', argsKey: 'p1' });
+      const newerSidecarKey = makeKey({ contextKey: 'ctx-newer-sidecar', method: 'list', argsKey: 'p1' });
+      const survivorKey = makeKey({ contextKey: 'ctx-survivor', method: 'list', argsKey: 'p1' });
+
+      const store1 = track(new ForgeCacheStore({ home, now: clock.now }));
+      store1.set(crashedDrainKey, { payloadJson: '{"secret":"from-drain"}' });
+      store1.set(newerSidecarKey, { payloadJson: '{"secret":"from-sidecar"}' });
+      store1.set(survivorKey, { payloadJson: '{"keep":"yes"}' });
+      store1.close();
+
+      // Simulate a crashed process that left both drain.<pid>.1 and a newer .evictions file.
+      const existingDrain = `${dbPath}.evictions.drain.${process.pid}.1`;
+      writeFileSync(existingDrain, `${JSON.stringify({ kind: 'context', contextKey: 'ctx-crashed-drain' })}\n`);
+      writeFileSync(`${dbPath}.evictions`, `${JSON.stringify({ kind: 'context', contextKey: 'ctx-newer-sidecar' })}\n`);
+
+      const store2 = track(new ForgeCacheStore({ home, now: clock.now }));
+      expect(store2.mode).toBe('sqlite-open');
+      expect(store2.get(crashedDrainKey)).toBeUndefined();
+      expect(store2.get(newerSidecarKey)).toBeUndefined();
+      expect(store2.get(survivorKey)?.payloadJson).toBe('{"keep":"yes"}');
+      expect(existsSync(existingDrain)).toBe(false);
+      expect(existsSync(`${dbPath}.evictions`)).toBe(false);
+    });
+
     it('fails closed by rebuilding the database when an eviction sidecar is corrupted on disk', () => {
       const clock = makeClock(7_800);
       const dbPath = forgeCacheDbPath(home);

@@ -2,6 +2,7 @@
  * Low-level SQLite schema, statement, permission, and error-classification helpers
  * for `ForgeCacheStore` (`<home.cache>/forge-cache.db`).
  */
+import { randomUUID } from 'node:crypto';
 import {
   chmodSync,
   closeSync,
@@ -23,8 +24,6 @@ import type { ForgeCacheEntry, ForgeCacheKey } from './forge-cache-store.ts';
 export const FORGE_CACHE_SCHEMA_VERSION = 1;
 export const BUSY_TIMEOUT_MS = 50;
 export const EVICTIONS_SIDECAR_SUFFIX = '.evictions';
-
-let drainSequence = 0;
 
 const SQLITE_HEADER = Buffer.from('SQLite format 3\0', 'latin1');
 
@@ -386,7 +385,7 @@ export function claimEvictionDrainFiles(dbPath: string): {
 } {
   const sidecar = evictionsSidecarPath(dbPath);
   if (statSync(sidecar, { throwIfNoEntry: false })?.isFile()) {
-    const drainPath = `${sidecar}.drain.${process.pid}.${++drainSequence}`;
+    const drainPath = `${sidecar}.drain.${process.pid}.${randomUUID()}`;
     try {
       renameSync(sidecar, drainPath);
     } catch (error) {
