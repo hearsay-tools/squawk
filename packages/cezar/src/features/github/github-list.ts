@@ -256,7 +256,7 @@ async function loadGithubPage(
 ): Promise<GithubData> {
   const timeout = capped > 100 ? 30_000 : 15_000;
   assertInteractiveGithubGateReady();
-  const ownerName = await resolveRepoHandleStrict(repoRoot, context);
+  const ownerName = await resolveRepoHandleStrict(repoRoot, context, 'list');
   if (!ownerName) return { available: false, reason: 'Could not resolve this repository on GitHub.', issues: [], prs: [] };
   const runGraphql: GraphqlRunner = (query, variables) =>
     forgettingNameOnMiss(repoRoot, () => runInteractiveGh('list', repoRoot, ghGraphqlArgs(query, variables), timeout, undefined, context));

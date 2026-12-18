@@ -1,5 +1,5 @@
 import { prCardSweep } from './card-sweep.ts';
-import { z } from '@hearsay-tools/squawk/plugin';
+import { ForgeRateLimitedError, z } from '@hearsay-tools/squawk/plugin';
 import {
   cardPullRequestFromRecord,
   cardPullRequestIdentitySchema,
@@ -564,7 +564,15 @@ async function resolveLiveMergeState(
   if (canProceed && !canProceed()) {
     throw new CardSubmitRefusalError('incompatible_state', 'Card submission was cancelled before checking PR state.', { mutated: false });
   }
-  const stateResult = await resolved.driver.prMergeState(target.number, { refresh: true });
+  let stateResult: Awaited<ReturnType<ResolvedMergeDriver['driver']['prMergeState']>>;
+  try {
+    stateResult = await resolved.driver.prMergeState(target.number, { refresh: true });
+  } catch (err) {
+    if (err instanceof ForgeRateLimitedError) {
+      throw new CardSubmitRefusalError('merge_unavailable', err.message, { mutated: false });
+    }
+    throw err;
+  }
   if (canProceed && !canProceed()) {
     throw new CardSubmitRefusalError('incompatible_state', 'Card submission was cancelled while checking PR state.', { mutated: false });
   }

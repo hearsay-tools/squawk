@@ -229,6 +229,21 @@ export async function gh(repoRoot: string, args: string[], timeout = 15_000, sig
   return stdout;
 }
 
+/** Run one interactive GitHub operation through `githubRequestGate` with interactive priority and fail-fast pause. */
+export function runInteractiveGate<T>(
+  request: () => Promise<T>,
+  onSpawn?: () => void,
+  signal?: AbortSignal,
+): Promise<T> {
+  return githubRequestGate.run(
+    () => {
+      onSpawn?.();
+      return request();
+    },
+    { priority: 'interactive', whenPaused: 'throw', ...(signal ? { signal } : {}) },
+  );
+}
+
 /** Run one interactive `gh` read through `githubRequestGate` with interactive priority and fail-fast pause. */
 export function ghInteractive(
   repoRoot: string,
@@ -238,13 +253,7 @@ export function ghInteractive(
   context?: GithubContext,
   onSpawn?: () => void,
 ): Promise<string> {
-  return githubRequestGate.run(
-    () => {
-      onSpawn?.();
-      return gh(repoRoot, args, timeout, signal, context);
-    },
-    { priority: 'interactive', whenPaused: 'throw', ...(signal ? { signal } : {}) },
-  );
+  return runInteractiveGate(() => gh(repoRoot, args, timeout, signal, context), onSpawn, signal);
 }
 
 /** `owner/name` → `{ owner, name }`, or null when the handle isn't a clean two-part slug. */

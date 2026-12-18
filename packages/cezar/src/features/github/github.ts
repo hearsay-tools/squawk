@@ -1,6 +1,6 @@
 import { productEnv } from '../../core/product-env.ts';
 import { mergedPullRequestObservations } from './merge-observations.ts';
-import { assertInteractiveGithubGateReady, gh } from '../../server/github-cli.ts';
+import { gh } from '../../server/github-cli.ts';
 import { canonicalRepoRef, discoverRepoHandle, resolveRepoHandle } from '../../server/github-repo-handle.ts';
 import { fetchGithubChecks } from './github-checks.ts';
 import { fetchGithubCommentCounts, fetchGithubComments, fetchGithubItem, forgetGithubItem } from './github-comments.ts';
@@ -20,8 +20,10 @@ import {
   detectGithubCached,
   ghPrViewSchema,
   rollupToChecks,
+  runInteractiveGate,
   type GithubRepoRef,
 } from './github-shared.ts';
+import { recordGithubSpawn } from './github-telemetry.ts';
 import type { ForgeDriver, ForgePrStatus, ForgeRefKind } from './types.ts';
 
 export type { RepoHandleDiscovery } from '../../core/repo-handle-discovery.ts';
@@ -196,10 +198,9 @@ export function createGithubDriver(repoRoot: string, repoRef: GithubRepoRef | nu
     },
 
     prMergeState: async (number, opts) => {
-      const ref = await canonicalRepoRef(repoRoot, repoRef, async (request) => {
-        assertInteractiveGithubGateReady();
-        return request();
-      });
+      const ref = await canonicalRepoRef(repoRoot, repoRef, (request) =>
+        runInteractiveGate(request, () => recordGithubSpawn('prMergeState')),
+      );
       return fetchPrMergeState(repoRoot, ref, number, opts?.refresh);
     },
     readyPR: (number, input) => readyPullRequest(repoRoot, repoRef, number, input),

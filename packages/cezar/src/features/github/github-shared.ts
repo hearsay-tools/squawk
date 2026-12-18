@@ -3,11 +3,11 @@ import { productEnv } from '../../core/product-env.ts';
 import { ForgeRateLimitedError, z } from '@hearsay-tools/squawk/plugin';
 import {
   assertInteractiveGithubGateReady,
-  gh,
   ghInteractive,
   githubContext,
   readLocalGitRemote,
   resolveGithubAuthFingerprint,
+  runInteractiveGate,
   type GithubAuthFingerprint,
   type GithubContext,
 } from '../../server/github-cli.ts';
@@ -21,6 +21,7 @@ export {
   githubContext,
   readLocalGitRemote,
   resolveGithubAuthFingerprint,
+  runInteractiveGate,
   type GithubAuthFingerprint,
   type GithubContext,
 };
@@ -156,8 +157,9 @@ export function ghUnavailableReason(err: unknown): string {
 export async function resolveRepoHandleStrict(
   repoRoot: string,
   context = githubContext(repoRoot),
+  surface: GithubTelemetrySurface = 'other',
 ): Promise<{ owner: string; name: string } | null> {
-  return sharedRepoHandle(repoRoot, undefined, context);
+  return sharedRepoHandle(repoRoot, undefined, context, () => recordGithubSpawn(surface));
 }
 
 /** Is this a reply we can still read aliases out of? `repository: null` says the handle did not
@@ -243,10 +245,12 @@ async function probeGithub(repoRoot: string, context: GithubContext): Promise<Fo
   try {
     const auth = await probeGh();
     if (!auth.available) throw new Error('GitHub CLI is not signed in');
-    recordGithubSpawn('detect');
-    await gh(repoRoot, ['repo', 'view', '--json', 'nameWithOwner'], 5_000, undefined, context);
+    await runInteractiveGh('detect', repoRoot, ['repo', 'view', '--json', 'nameWithOwner'], 5_000, undefined, context);
     result = { available: true };
   } catch (err) {
+    if (err instanceof ForgeRateLimitedError) {
+      return { available: false, reason: firstLine(err.message) };
+    }
     const message = err instanceof Error ? err.message : String(err);
     result = {
       available: false,

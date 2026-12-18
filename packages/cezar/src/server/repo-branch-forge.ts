@@ -7,7 +7,7 @@ import type { BranchPrState } from '@open-mercato/cezar-contract';
 import { CHECKS_MAX, REFERENCE_STATUS_MAX } from '@open-mercato/cezar-contract/github';
 import type { ReferenceStatus } from '@open-mercato/cezar-contract/reference-status';
 import { readQueue } from './bounded-read-cache.ts';
-import type { ForgeBranchPullRequest, ForgeCommitPullRequests, ForgeHeadPullRequests, ForgeOpenPullRequests, ForgeProjectClient } from '../core/forge-registry.ts';
+import { ForgeRateLimitedError, type ForgeBranchPullRequest, type ForgeCommitPullRequests, type ForgeHeadPullRequests, type ForgeOpenPullRequests, type ForgeProjectClient } from '../core/forge-registry.ts';
 import { resolveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
 
 export type ForgePr = ForgeBranchPullRequest;
@@ -63,7 +63,12 @@ export async function clientPrStates(
   // Called on the client, so a client that keeps its state on `this` works.
   const reader = client as Required<Pick<ForgeProjectClient, 'refStatus'>>;
   const batches = await Promise.all(Array.from({ length: Math.ceil(numbers.length / REFERENCE_STATUS_MAX) }, (_, i) =>
-    branchReadQueue(() => reader.refStatus({ prs: numbers.slice(i * REFERENCE_STATUS_MAX, (i + 1) * REFERENCE_STATUS_MAX) }))));
+    branchReadQueue(() =>
+      reader.refStatus({ prs: numbers.slice(i * REFERENCE_STATUS_MAX, (i + 1) * REFERENCE_STATUS_MAX) })
+        .catch((err) => {
+          if (err instanceof ForgeRateLimitedError) return { available: false as const, reason: err.message, recheckAfterMs: null };
+          throw err;
+        }))));
   for (const data of batches) {
     if (!data.available) return { available: false, states };
     for (const [n, status] of Object.entries(data.prs)) states[Number(n)] = prStateOf(status);

@@ -125,7 +125,7 @@ function sharedRefStatusMisses(
     (owned) => {
       assertInteractiveGithubGateReady();
       return (async () => {
-        const handle = await resolveRepoHandleStrict(repoRoot, context);
+        const handle = await resolveRepoHandleStrict(repoRoot, context, 'refStatus');
         if (!handle) throw new Error('repository handle unavailable');
         return fetchRefStatuses(refStatusGraphql(repoRoot, context, 'refStatus'), handle.owner, handle.name, owned);
       })();

@@ -175,7 +175,7 @@ function sharedChecksMisses(
     (owned) => {
       assertInteractiveGithubGateReady();
       return (async (): Promise<{ fetched: Record<number, ChecksGlyph> } | { reason: string }> => {
-        const ownerName = await resolveRepoHandleStrict(repoRoot, context);
+        const ownerName = await resolveRepoHandleStrict(repoRoot, context, 'checks');
         if (!ownerName) return { reason: 'repository handle unavailable' };
         const runGraphql: GraphqlRunner = (query, variables) => {
           const args = ghGraphqlArgs(query, variables);

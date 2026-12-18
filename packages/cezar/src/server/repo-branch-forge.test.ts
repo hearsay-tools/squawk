@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CHECKS_MAX } from '@open-mercato/cezar-contract/github';
+import { ForgeRateLimitedError } from '../core/forge-registry.ts';
 import { projectBranchForge } from './repo-branch-forge.ts';
 
 describe('projectBranchForge', () => {
@@ -56,5 +57,14 @@ describe('projectBranchForge', () => {
     expect(Object.keys(checks ?? {})).toHaveLength(CHECKS_MAX + 1);
     expect(checks?.[CHECKS_MAX + 1]).toBe('passing');
     expect(asked.every((batch) => batch.length <= CHECKS_MAX)).toBe(true);
+  });
+
+  it('degrades ForgeRateLimitedError from refStatus to unavailable instead of rejecting branch classification', async () => {
+    const forge = projectBranchForge(async () => ({
+      forge: {} as never,
+      remote: { host: 'github.com', owner: 'o', repo: 'r' },
+      client: { refStatus: async () => { throw new ForgeRateLimitedError('rate limited', 123_000); } } as never,
+    }));
+    expect(await forge.prStates('/repo', [7])).toEqual({ available: false, states: {} });
   });
 });

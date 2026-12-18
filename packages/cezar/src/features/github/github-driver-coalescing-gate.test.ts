@@ -353,11 +353,14 @@ describe('refresh bypass, wasted-spawn elimination, gate priority, pause fail-fa
     const seen = installAutoMock(() => version);
     const root = '/spawns/clean';
 
-    // Warm repo handle via fetchGithubChecks([42]), then ask for a new PR [43]: no second `gh repo view`.
+    // Warm repo handle via fetchGithubChecks([42]): counts both discovery and GraphQL spawns.
     expect(await fetchGithubChecks(root, [42])).toEqual({ available: true, checks: { 42: 'passing' } });
     expect(seen.filter((a) => a[0] === 'repo')).toHaveLength(1);
+    expect(getGithubTelemetrySnapshot().bySurface.checks).toEqual({ spawns: 2, cacheHits: 0 });
+    // Next PR [43] reuses memoized handle (no second `gh repo view`, only 1 GraphQL spawn).
     expect(await fetchGithubChecks(root, [43])).toEqual({ available: true, checks: { 43: 'passing' } });
     expect(seen.filter((a) => a[0] === 'repo')).toHaveLength(1);
+    expect(getGithubTelemetrySnapshot().bySurface.checks).toEqual({ spawns: 3, cacheHits: 0 });
 
     // Cold prDiff spawns pr view + files API; fresh hit spawns 0 gh processes.
     const beforeColdDiff = seen.length;
@@ -368,12 +371,12 @@ describe('refresh bypass, wasted-spawn elimination, gate priority, pause fail-fa
     expect(await fetchGithubPrDiff(root, 42)).toMatchObject({ available: true, headSha: SHA_1, files: [{ path: 'file-v1.ts' }] });
     expect(seen.length - beforeWarmDiff).toBe(0);
 
-    // After TTL expiry with unchanged headRefOid, only `pr view --json headRefOid` runs (skips `/files`).
+    // After TTL expiry, both headRefOid and /files revalidate (even if headRefOid is unchanged, e.g. base retarget).
     clock += 65_000;
     vi.setSystemTime(clock);
-    const beforeExpiredSameHead = seen.length;
+    const beforeExpired = seen.length;
     expect(await fetchGithubPrDiff(root, 42)).toMatchObject({ available: true, headSha: SHA_1, files: [{ path: 'file-v1.ts' }] });
-    expect(seen.slice(beforeExpiredSameHead).map((a) => a[0])).toEqual(['pr']);
+    expect(seen.slice(beforeExpired).map((a) => a[0])).toEqual(['pr', 'api']);
 
     // Explicit refresh: true within TTL re-fetches both headRefOid and /files.
     version = 2;
@@ -382,11 +385,7 @@ describe('refresh bypass, wasted-spawn elimination, gate priority, pause fail-fa
     expect(seen.slice(beforeForcedRefresh).map((a) => a[0])).toEqual(['pr', 'api']);
   });
 
-  it('routes interactive reads through githubRequestGate with interactive priority ahead of queued background callers', async () => {
-    installAutoMock(() => 1);
-    // Warm repo handle first so fetchGithubChecks only needs the gated GraphQL query.
-    await fetchGithubChecks('/gate/priority', [1]);
-
+  it('routes interactive reads (including cold discovery) through githubRequestGate with interactive priority ahead of queued background callers', async () => {
     installQueuedMock();
     const releaseHolders: Array<() => void> = [];
     for (let i = 0; i < GITHUB_REQUEST_LIMIT; i++) {
@@ -397,17 +396,20 @@ describe('refresh bypass, wasted-spawn elimination, gate priority, pause fail-fa
     const bgWaiter = githubRequestGate.run(async () => { order.push('background'); }, { priority: 'background' });
     const interactive = fetchGithubChecks('/gate/priority', [2]);
 
-    // Let both callers enter their respective RequestPermits queues before releasing a permit.
+    // Let both callers enter their respective RequestPermits queues; cold discovery must wait for a permit.
     for (let i = 0; i < 6; i++) await Promise.resolve();
     expect(pendingCalls).toHaveLength(0);
     expect(order).toEqual([]);
 
-    // Release one permit: interactive must acquire and spawn gh ahead of the queued background waiter.
+    // Release one permit: interactive discovery must acquire and spawn gh ahead of the queued background waiter.
     releaseHolders.shift()!();
     await waitForCount(() => pendingCalls, 1);
+    expect(pendingCalls[0]!.args[0]).toBe('repo');
     expect(order).toEqual([]);
     order.push('interactive');
-    answerCall(pendingCalls[0]!, defaultReplyFor(pendingCalls[0]!.args, 1));
+    answerCall(pendingCalls[0]!, 'acme/demo\n');
+    await waitForCount(() => pendingCalls, 2);
+    answerCall(pendingCalls[1]!, defaultReplyFor(pendingCalls[1]!.args, 1));
     expect(await interactive).toEqual({ available: true, checks: { 2: 'passing' } });
 
     for (const release of releaseHolders) release();

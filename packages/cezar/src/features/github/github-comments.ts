@@ -257,7 +257,7 @@ function sharedCommentCountMisses(
     (owned) => {
       assertInteractiveGithubGateReady();
       return (async (): Promise<{ rows: Record<string, { comments: { totalCount: number } } | null> } | { reason: string }> => {
-        const handle = await resolveRepoHandleStrict(repoRoot, context);
+        const handle = await resolveRepoHandleStrict(repoRoot, context, 'commentCounts');
         if (!handle) return { reason: 'Could not resolve this repository on GitHub.' };
         const fields = owned.map((n) => `n${n}: issueOrPullRequest(number: ${n}) {
       ... on Issue { comments { totalCount } }

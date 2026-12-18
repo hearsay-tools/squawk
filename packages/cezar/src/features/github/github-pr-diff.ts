@@ -75,11 +75,6 @@ export async function fetchGithubPrDiff(
       const head = ghPrHeadSchema.parse(
         JSON.parse(await runInteractiveGh('prDiff', repoRoot, ['pr', 'view', String(number), '--json', 'headRefOid'], 15_000, undefined, context)),
       ).headRefOid;
-      const prior = prDiffCache.get(key);
-      if (!refresh && prior && prior.data.available && prior.data.headSha.toLowerCase() === head.toLowerCase()) {
-        if (isCurrent()) storePrDiff(key, prior.data);
-        return prior.data;
-      }
       const rows = z.array(ghPrFileSchema).parse(
         await fetchPrFilePages((page) =>
           runInteractiveGh('prDiff', repoRoot, ['api', `repos/{owner}/{repo}/pulls/${number}/files?per_page=100&page=${page}`], 30_000, undefined, context),
