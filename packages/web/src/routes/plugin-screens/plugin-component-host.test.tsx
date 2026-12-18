@@ -6,7 +6,7 @@ import type { CockpitComponent } from '@open-mercato/cezar-api-client/contract/c
 import { mainQueryKeys } from '@/api/hosts'
 import { queryKeys } from '@/api/queries'
 import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
-import { PluginComponentHost } from './plugin-component-host'
+import { PluginComponentHost } from './plugin-component-host.tsx'
 
 const field: CockpitComponent = {
   id: 'notes', place: 'settings-field', title: 'Notes', exportName: 'Field',
@@ -76,10 +76,11 @@ it.each(['fetch', 'missing', 'render'])('isolates a %s failure and retries a fre
   fireEvent.error(links()[0]!)
   expect(await screen.findByRole('alert')).toBeTruthy()
   expect(links()).toHaveLength(0)
+  if (reason === 'fetch') vi.stubGlobal('crypto', {})
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
   fireEvent.load(links()[0]!)
   expect(await screen.findByText('Ready')).toBeTruthy()
-  expect(load.mock.calls[1]?.[0]).toMatch(/entry\.mjs\?retry=[\da-f-]{36}$/)
+  expect(load.mock.calls[1]?.[0]).toMatch(reason === 'fetch' ? /entry\.mjs\?retry=.+$/ : /entry\.mjs\?retry=[\da-f-]{36}$/)
 })
 
 it('discards stale completions and detaches pending styles when the frame changes', async () => {

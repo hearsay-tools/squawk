@@ -49,7 +49,7 @@ export function installComponents(plugins: string, origin: 'main' | 'remote') {
   writeFileSync(join(dir, 'components.mjs'), `import { useState, useEffect } from 'react'
     import { jsx } from 'react/jsx-runtime'
     import { pluginApiRequest } from '@hearsay-tools/squawk/cockpit-kit'
-    if (location.search.includes('fail') && !import.meta.url.includes('?retry=')) throw Error('Fixture failure')
+    if (location.search.includes('fail') && !new URL(import.meta.url).searchParams.has('retry')) throw Error('Fixture failure')
     export function Field({ projectId }) {
       const [data, setData] = useState('pending')
       useEffect(() => { pluginApiRequest('/notes-origin', { scope: 'workspace' }).then(r => setData(r.origin)) }, [])
@@ -61,7 +61,6 @@ export function installComponents(plugins: string, origin: 'main' | 'remote') {
 
 // Exercise the real host in isolation, before any core screen consumes this place.
 export const componentFixture = {
-  name: 'component-places',
   html: '<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module" src="./fixture.tsx"></script></body></html>',
   tsx: `import { createRoot } from 'react-dom/client'
     import { QueryClient, QueryClientProvider } from '@tanstack/react-query'

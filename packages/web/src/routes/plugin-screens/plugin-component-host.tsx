@@ -1,4 +1,4 @@
-import { Component, useEffect, useState, type ComponentType, type ReactNode } from 'react'
+import { Component, useEffect, useState, type ComponentType } from 'react'
 import { cockpitComponentsSchema, type CockpitComponent } from '@open-mercato/cezar-api-client/contract/cockpit-items'
 import { useMainHealth } from '@/api/hosts'
 import { useHealth } from '@/api/queries'
@@ -52,14 +52,25 @@ function Failure({ title, retry }: { title: string; retry: () => void }) {
   )
 }
 
-class ComponentBoundary extends Component<{ children: ReactNode; fallback: ReactNode }> {
-  override state = { failed: false }
+type Frame = { entry: CockpitComponent; base: string; load: Loader; frame: PluginComponentProps }
+
+class ComponentBoundary extends Component<Frame> {
+  override state = { failed: false, retry: '' }
   static getDerivedStateFromError() { return { failed: true } }
-  override render() { return this.state.failed ? this.props.fallback : this.props.children }
+
+  private retry = () => {
+    // randomUUID is unavailable on an insecure HTTP origin. This is only a cache key.
+    const token = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
+    this.setState({ failed: false, retry: `?retry=${token}` })
+  }
+
+  override render() {
+    if (this.state.failed) return <Failure title={this.props.entry.title} retry={this.retry} />
+    return <Attempt {...this.props} retry={this.state.retry} />
+  }
 }
 
-type AttemptProps = { entry: CockpitComponent; base: string; retry: string; load: Loader; frame: PluginComponentProps }
-function Attempt({ entry, base, retry, load, frame }: AttemptProps) {
+function Attempt({ entry, base, retry, load, frame }: Frame & { retry: string }) {
   const [result, setResult] = useState<{ View: ComponentType<PluginComponentProps> } | 'failed'>()
   const { entryUrl, styleUrl, exportName, title } = entry
   useEffect(() => {
@@ -88,7 +99,6 @@ export function PluginComponentHost({ componentId, place, load = loadModule, ...
   const active = useHealth()
   const local = findEntry(active.data?.cockpitComponents, componentId, place)
   const main = useMainHealth(host !== null && !!local)
-  const [retry, setRetry] = useState('')
   if (!active.data && active.isError) return <Failure title="component" retry={() => void active.refetch()} />
   if (!active.data) return <p role="status">Loading component…</p>
   if (!local) return null
@@ -105,11 +115,6 @@ export function PluginComponentHost({ componentId, place, load = loadModule, ...
       </p>
     )
   }
-  const key = JSON.stringify([host, base, frame.projectId, frame.runId, entry.entryUrl, entry.styleUrl, entry.exportName, place, retry])
-  const fallback = <Failure title={entry.title} retry={() => setRetry(`?retry=${crypto.randomUUID()}`)} />
-  return (
-    <ComponentBoundary key={key} fallback={fallback}>
-      <Attempt entry={entry} base={base} load={load} retry={retry} frame={frame} />
-    </ComponentBoundary>
-  )
+  const key = JSON.stringify([host, base, frame.projectId, frame.runId, entry.entryUrl, entry.styleUrl, entry.exportName, place])
+  return <ComponentBoundary key={key} entry={entry} base={base} load={load} frame={frame} />
 }

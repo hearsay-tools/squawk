@@ -108,13 +108,15 @@ it('omits absent sections and shows Not found for their direct URLs', async () =
 
 it('loads a host-folder component, retries locally and uses main code with remote data', async () => {
   vi.stubEnv('HSQ_API_PORT', new URL(origin).port)
-  vite = spawnViteFixture(componentFixture)
-  const url = await waitForViteFixture(vite) + viteFixturePath(componentFixture)
+  const name = 'component-places'
+  vite = spawnViteFixture({ ...componentFixture, name })
+  const url = await waitForViteFixture(vite) + viteFixturePath({ name })
   browser.setViewport(360, 640)
   browser.goto(`${url}?fail`)
   const retry = '[role="alert"] button'
   browser.waitForFunction(`document.querySelector('${retry}')?.textContent === 'Retry'`)
   expect(browser.evaluate(`document.querySelector('${retry}').getBoundingClientRect().height`)).toBeGreaterThanOrEqual(44)
+  expect(browser.text('[role="alert"]')).toContain('Could not load Notes')
   browser.click(retry)
   browser.waitForFunction(`document.querySelector('#notes')?.dataset.origin === 'main'`)
   expect(browser.text('#notes')).toBe('demo · module=main data=main')
