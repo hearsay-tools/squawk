@@ -114,15 +114,21 @@ export function useSettingsDraft(draft: SettingsDraft): void {
   if (!store) throw new Error('useSettingsDraft needs a SettingsDraftScope above it')
   const key = useId()
   const gate = useContext(ComponentDraftGate)
+  // A save batch snapshots the values, but not permission or field lifetime.
+  const active = useRef<typeof gate | undefined>(undefined)
   const latest = useRef(draft)
   useLayoutEffect(() => {
-    latest.current = gate ? {
+    active.current = gate
+    latest.current = {
       ...draft,
       async save() {
-        if (!gate.allowed) throw new Error('These settings are read only.')
-        try { return await draft.save() } catch (error) { gate.rejected(error); throw error }
+        const current = active.current
+        if (current === undefined) return
+        if (current?.allowed === false) throw new Error('These settings are read only.')
+        try { return await draft.save() } catch (error) { current?.rejected(error); throw error }
       },
-    } : draft
+    }
+    return () => { active.current = undefined }
   })
   const dirty = draft.dirty
   const invalid = draft.invalid === true || gate?.allowed === false
