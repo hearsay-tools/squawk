@@ -87,6 +87,10 @@ export function useThreadScroll(
   const { surface = 'document', onLoadOlder, onPrefetchOlder, onJumpToLatest, rowKeys = [] } = options
   const rowKeysRef = useRef(rowKeys)
   rowKeysRef.current = rowKeys
+  const onLoadOlderRef = useRef(onLoadOlder)
+  onLoadOlderRef.current = onLoadOlder
+  const onPrefetchOlderRef = useRef(onPrefetchOlder)
+  onPrefetchOlderRef.current = onPrefetchOlder
   const viewKeyRef = useRef(viewKey)
   viewKeyRef.current = viewKey
   const scrollElRef = useRef<HTMLElement | null>(null)
@@ -362,7 +366,8 @@ export function useThreadScroll(
 
   const loadOlder = useCallback(() => {
     const scroller = scrollElRef.current
-    if (!scroller || !onLoadOlder || loadingOlderRef.current) return
+    const loadOlderHandler = onLoadOlderRef.current
+    if (!scroller || !loadOlderHandler || loadingOlderRef.current) return
     // The explicit history button reaches this path without a gesture handler. Mark the reader
     // as browsing history before the page grows, so ResizeObserver cannot re-pin it to the tail.
     pendingRestoreRef.current = null
@@ -378,7 +383,7 @@ export function useThreadScroll(
     inFlightHistoryAnchorRef.current = inFlight
     const requestViewKey = viewKeyRef.current
     const requestGeneration = historyRestoreGenerationRef.current
-    void onLoadOlder().then(
+    void loadOlderHandler().then(
       () => {
         if (viewKeyRef.current !== requestViewKey) return
         if (historyRestoreGenerationRef.current !== requestGeneration) return
@@ -391,7 +396,7 @@ export function useThreadScroll(
         if (inFlightHistoryAnchorRef.current === inFlight) inFlightHistoryAnchorRef.current = null
       }
     })
-  }, [captureHistorySnapshot, clearFlatAnchorSettle, onLoadOlder])
+  }, [captureHistorySnapshot, clearFlatAnchorSettle])
 
   useEffect(() => () => {
     clearTimeout(wheelGestureTimerRef.current)
@@ -650,7 +655,7 @@ export function useThreadScroll(
             loadOlder()
           }
         } else if (isNearHistoryPrefetch(scroller)) {
-          onPrefetchOlder?.()
+          onPrefetchOlderRef.current?.()
         }
       }
       else markDown()
@@ -660,7 +665,7 @@ export function useThreadScroll(
         markGesture('up')
         unstick()
         if (!event.repeat && isNearHistoryStart(scroller)) loadOlder()
-        else if (isNearHistoryPrefetch(scroller)) onPrefetchOlder?.()
+        else if (isNearHistoryPrefetch(scroller)) onPrefetchOlderRef.current?.()
       }
       else if (['ArrowDown', 'PageDown', 'End'].includes(event.key)) {
         markGesture('down')
@@ -722,7 +727,7 @@ export function useThreadScroll(
             loadOlder()
           }
         } else if (isNearHistoryPrefetch(scroller)) {
-          onPrefetchOlder?.()
+          onPrefetchOlderRef.current?.()
         }
       }
       else if (y < lastTouchY - 1) {
@@ -756,7 +761,7 @@ export function useThreadScroll(
     const maybePrefetchOlder = (scrolledUp: boolean) => {
       if (!scrolledUp || !isNearHistoryPrefetch(scroller)) return
       const readerDriven = pointerScrolling || Date.now() - readerGestureAtRef.current < READER_GESTURE_MS
-      if (readerDriven) onPrefetchOlder?.()
+      if (readerDriven) onPrefetchOlderRef.current?.()
     }
     const handleHistoryScroll = (scrolledUp: boolean) => {
       if (!isNearHistoryStart(scroller)) {
@@ -854,7 +859,7 @@ export function useThreadScroll(
       scroller.removeEventListener('keydown', onKey)
       observer?.disconnect()
     }
-  }, [viewKey, contentEl, loadOlder, onPrefetchOlder, refreshInFlightHistoryAnchor, alignFlatHistoryAnchor, clearFlatAnchorSettle, setOffset, toBottom, ownsMeasurementRestore, bumpFocus, emitReaderScroll])
+  }, [viewKey, contentEl, loadOlder, refreshInFlightHistoryAnchor, alignFlatHistoryAnchor, clearFlatAnchorSettle, setOffset, toBottom, ownsMeasurementRestore, bumpFocus, emitReaderScroll])
 
   return { attachContent, scrollElRef, virtualizerRef, restoreMeasurements, ownsMeasurementRestore, pillVisible, jumpToLatest, jumpToRow, loadOlder, restickIfStuck, subscribeReaderScroll }
 }

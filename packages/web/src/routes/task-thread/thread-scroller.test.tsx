@@ -666,6 +666,72 @@ describe('useThreadScroll — outside a shell scroller (jsdom, tests, storybook-
     expect(onLoadOlder).toHaveBeenCalledTimes(2)
   })
 
+  it('preserves an active scrollbar drag when history callbacks change identity across fetches', async () => {
+    const loads: Array<() => void> = []
+    const loadCalls: number[] = []
+    const prefetchCalls: number[] = []
+    let version = 0
+    const makeCallbacks = () => {
+      const currentVersion = ++version
+      return {
+        onLoadOlder: () => new Promise<void>((resolve) => {
+          loadCalls.push(currentVersion)
+          loads.push(resolve)
+        }),
+        onPrefetchOlder: () => {
+          prefetchCalls.push(currentVersion)
+        },
+      }
+    }
+    const Harness = ({ callbacks }: { callbacks: ReturnType<typeof makeCallbacks> }) => {
+      const controls = useThreadScroll('r-pointer-drag', callbacks)
+      return <main data-slot="main"><div ref={controls.attachContent} /></main>
+    }
+    const view = render(<Harness callbacks={makeCallbacks()} />)
+    const scroller = document.querySelector<HTMLElement>('[data-slot="main"]')!
+    Object.defineProperties(scroller, {
+      scrollTop: { value: 3_000, writable: true },
+      clientHeight: { value: 400 },
+      scrollHeight: { value: 6_000 },
+    })
+
+    // Hold the scrollbar and drag upward into the first history boundary.
+    fireEvent.pointerDown(scroller, { button: 0 })
+    scroller.scrollTop = 1_500
+    fireEvent.scroll(scroller)
+    expect(prefetchCalls).toEqual([1])
+
+    scroller.scrollTop = 200
+    fireEvent.scroll(scroller)
+    expect(loadCalls).toEqual([1])
+
+    // Simulate isFetchingOlder toggling true then false (new callback identities) while pointer stays down.
+    view.rerender(<Harness callbacks={makeCallbacks()} />)
+    await act(async () => {
+      loads.shift()!()
+      await Promise.resolve()
+    })
+    view.rerender(<Harness callbacks={makeCallbacks()} />)
+
+    // Prepended page shifts scrollTop away from the boundary; keep dragging upward without releasing pointer.
+    scroller.scrollTop = 2_000
+    fireEvent.scroll(scroller)
+    scroller.scrollTop = 1_400
+    fireEvent.scroll(scroller)
+    expect(prefetchCalls).toEqual([1, 3])
+
+    scroller.scrollTop = 200
+    fireEvent.scroll(scroller)
+    expect(loadCalls).toEqual([1, 3])
+    fireEvent.pointerUp(window)
+
+    // Wheel and key gestures after callback swaps also call the latest prefetch callback.
+    scroller.scrollTop = 1_400
+    fireEvent.wheel(scroller, { deltaY: -120 })
+    fireEvent.keyDown(scroller, { key: 'PageUp' })
+    expect(prefetchCalls).toEqual([1, 3, 3, 3])
+  })
+
   it('does not re-pin to the live tail after an explicit older-page load', async () => {
     let resize: (() => void) | undefined
     class TestResizeObserver {
