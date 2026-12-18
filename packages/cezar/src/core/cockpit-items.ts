@@ -1,4 +1,4 @@
-import { sealTaskActions } from './cockpit-task-actions.ts';
+import type { TaskActionEntry } from './cockpit-task-actions.ts';
 import { z } from 'zod';
 import {
   cockpitItemIdSchema, cockpitNavigationItemSchema, cockpitPageActionSchema,
@@ -123,6 +123,7 @@ type TaskRowLabelEntry = {
 
 export type ActiveCockpitTaskFilters = readonly TaskFilterEntry[];
 
+export const taskActionProviders = createKeyedRegistry<string, TaskActionEntry>({ name: 'Cockpit task actions', bootHint: 'Call sealCockpitItems() at boot.' });
 const items = createKeyedRegistry<string, Entry>({ name: 'Cockpit items', bootHint: 'Call sealCockpitItems() at boot.' });
 const taskFilters = createKeyedRegistry<string, TaskFilterEntry>({ name: 'Cockpit task filters', bootHint: 'Call sealCockpitItems() at boot.' });
 const taskRowLabels = createKeyedRegistry<string, TaskRowLabelEntry>({ name: 'Cockpit task row labels', bootHint: 'Call sealCockpitItems() at boot.' });
@@ -253,7 +254,7 @@ export function prepareCockpitItems(staged: {
 
 export function sealCockpitItems(): void {
   items.seal();
-  sealTaskActions();
+  taskActionProviders.seal();
   sealTaskTabs();
   taskFilters.seal();
   taskRowLabels.seal();

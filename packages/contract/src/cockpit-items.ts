@@ -162,7 +162,7 @@ export const cockpitTaskActionSchema = z.strictObject({
 export type CockpitTaskAction = z.infer<typeof cockpitTaskActionSchema>;
 export const cockpitTaskItemsSchema = z.object({
   lines: z.array(cockpitTaskLineSchema),
-  actions: z.array(cockpitTaskActionSchema).max(MAX_COCKPIT_TASK_ACTIONS).optional(),
+  actions: z.array(cockpitTaskActionSchema).max(MAX_COCKPIT_TASK_ACTIONS).default([]),
   tabGroups: z.array(cockpitTaskTabGroupSchema).default([]),
 });
 export type CockpitTaskItems = z.infer<typeof cockpitTaskItemsSchema>;

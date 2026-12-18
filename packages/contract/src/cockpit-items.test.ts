@@ -48,8 +48,8 @@ it('lets plugins own the Reports and Automations pages and reserves core routes'
   }
 });
 
-it('validates task tab targets, bounds, and defaults tabGroups to empty on legacy payloads', () => {
-  expect(cockpitTaskItemsSchema.parse({ lines: [] })).toEqual({ lines: [], tabGroups: [] });
+it('validates task tab targets, bounds, and defaults tabGroups and actions to empty on legacy payloads', () => {
+  expect(cockpitTaskItemsSchema.parse({ lines: [] })).toEqual({ lines: [], tabGroups: [], actions: [] });
   const artifactTab = {
     id: '0b7f3c1e-1d2a-4c55-9a10-6f8e2b9c4d21',
     title: 'Quarterly report',
