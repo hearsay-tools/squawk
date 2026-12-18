@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils'
 
 /**
  * The attention badge, shared by every surface that shows a project's signal: the desktop rail
- * (#618) and the mobile menu button and drawer rows (#620), and the phone's Needs you tab. One form
+ * (#618) and the mobile menu button and drawer rows (#620), and the phone’s task tabs. One form
  * and one colour set, so a mark reads the same wherever it appears; only placement and the ring
  * colour change, through the class props.
  *
@@ -37,20 +37,19 @@ export type AttentionBadgeParts = {
   secondary: SignalTone | null
 }
 
-/** What the badge draws for one signal. `categories` limits the states it may show. */
-export function attentionBadgeParts(
-  signal: ProjectSignal | null | undefined,
-  categories: readonly SignalCategory[] = PRIORITY.map((entry) => entry.category),
-): AttentionBadgeParts {
+export function attentionBadgeParts(signal: ProjectSignal | null | undefined): AttentionBadgeParts {
   const shown = PRIORITY
-    .filter((entry) => categories.includes(entry.category))
     .map((entry) => ({ tone: entry.tone, count: signal?.[entry.category] ?? 0 }))
     .filter((entry) => entry.count > 0)
   return { primary: shown[0] ?? null, secondary: shown[1]?.tone ?? null }
 }
 
-/** The categories the phone's Needs you tab shows: a reason to tap, not status. */
-export const FOR_YOU_CATEGORIES: readonly SignalCategory[] = ['needsYou', 'failedUnread']
+export function SignalCount({ tone, count, className }: { tone: SignalTone; count: number; className: string }) {
+  return <span aria-hidden="true" data-slot="attention-count" data-signal-tone={tone} data-count={count}
+    className={cn('pointer-events-none absolute box-border flex h-[19px] min-w-[19px] items-center justify-center rounded-full border-2 px-[3px] text-xs leading-[14px] font-bold tabular-nums', SEGMENT_CLASS[tone], className)}>
+    {count > 9 ? '9+' : count}
+  </span>
+}
 
 /**
  * The badge. Decorative: the mark's accessible name already spells the counts out in words.
@@ -60,13 +59,11 @@ export const FOR_YOU_CATEGORIES: readonly SignalCategory[] = ['needsYou', 'faile
  */
 export function AttentionBadge({
   signal,
-  categories,
   ring = 'border-background',
   countClassName,
   dotClassName,
 }: {
   signal: ProjectSignal | null | undefined
-  categories?: readonly SignalCategory[] | undefined
   /** The border colour class of both parts: the surface they sit on. */
   ring?: string | undefined
   /** Placement of the counter, merged over the rail's top-right default. */
@@ -74,24 +71,11 @@ export function AttentionBadge({
   /** Placement of the dot, merged over the rail's bottom-right default. */
   dotClassName?: string | undefined
 }) {
-  const { primary, secondary } = attentionBadgeParts(signal, categories)
+  const { primary, secondary } = attentionBadgeParts(signal)
   if (primary === null) return null
   return (
     <>
-      <span
-        aria-hidden="true"
-        data-slot="attention-count"
-        data-signal-tone={primary.tone}
-        data-count={primary.count}
-        className={cn(
-          'pointer-events-none absolute -top-[6px] -right-[4px] box-border flex h-[19px] min-w-[19px] items-center justify-center rounded-[10px] border-2 px-[3px] text-xs leading-[14px] font-bold tabular-nums',
-          SEGMENT_CLASS[primary.tone],
-          ring,
-          countClassName,
-        )}
-      >
-        {primary.count > 9 ? '9+' : primary.count}
-      </span>
+      <SignalCount {...primary} className={cn('-top-[6px] -right-[4px]', ring, countClassName)} />
       {secondary ? (
         <span
           aria-hidden="true"

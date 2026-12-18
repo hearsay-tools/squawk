@@ -6,6 +6,10 @@ import { BellIcon, CircleCheckIcon, Settings2Icon, WrenchIcon } from '@/componen
 import type { ComponentType, SVGProps } from 'react'
 
 import { GithubIcon } from '@/components/icons'
+import type { ProjectSignal, SignalTone } from '@/lib/project-signal'
+
+export type NavCounts = Partial<ProjectSignal>
+type NavBadge = { count: number; tone: SignalTone; description: string }
 
 export type NavItem = {
   /** Where the item navigates. Also its identity — `activeNavPath` returns this. */
@@ -15,7 +19,7 @@ export type NavItem = {
   /** Path prefixes that light this item up. See `activeNavPath` for the longest-prefix rule. */
   match: string[]
   /** Optional trailing status affordance. Rendering/data stay with the shell. */
-  badge?: number
+  badge?: NavBadge
   /** Forge-gated (R6 Step 1.1): the item exists only while `/api/health` reports the forge
    *  driver available — see `visibleNavItems`. */
   forge?: boolean
@@ -58,8 +62,24 @@ export function cockpitIcon(icon: string | undefined): NavItem['icon'] {
   return (icon !== undefined ? icons.get(icon) : undefined) ?? PuzzleIcon
 }
 
-function mergeItems(core: NavItem[], navigation: Navigation, scope: CockpitNavigationItem['scope'], needsYou?: number): NavItem[] {
-  const items = core.map(item => item === NEEDS_YOU && needsYou ? { ...item, badge: needsYou } : item)
+function withCount(item: NavItem, counts: NavCounts): NavItem {
+  const { needsYou, inMotion, failedUnread = 0, finishedUnread = 0 } = counts
+  if (item === NEEDS_YOU && needsYou) {
+    return { ...item, badge: { count: needsYou, tone: 'amber', description: `${needsYou} decision${needsYou === 1 ? '' : 's'}` } }
+  }
+  if (item === WORKING && inMotion) {
+    return { ...item, badge: { count: inMotion, tone: 'violet', description: `${inMotion} working` } }
+  }
+  const count = failedUnread + finishedUnread
+  if (item === FINISHED && count) {
+    const description = failedUnread ? `${count} unread, ${failedUnread} failed` : `${count} unread`
+    return { ...item, badge: { count, tone: failedUnread ? 'red' : 'green', description } }
+  }
+  return item
+}
+
+function mergeItems(core: NavItem[], navigation: Navigation, scope: CockpitNavigationItem['scope'], counts: NavCounts = {}): NavItem[] {
+  const items = core.map(item => withCount(item, counts))
   for (const { id, scope: owner, order, target, label, icon, mobile } of navigation ?? []) {
     if (owner !== scope) continue
     const external = target.kind === 'route'
@@ -69,12 +89,12 @@ function mergeItems(core: NavItem[], navigation: Navigation, scope: CockpitNavig
   return items.sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 }
 
-export function visibleNavItems({ forge = false, navigation, needsYou }: { forge?: boolean; navigation?: Navigation; needsYou?: number | undefined } = {}): NavItem[] {
-  return mergeItems(NAV_ITEMS.filter(item => !item.forge || forge), navigation, 'project', needsYou)
+export function visibleNavItems({ forge = false, navigation, ...counts }: { forge?: boolean; navigation?: Navigation } & NavCounts = {}): NavItem[] {
+  return mergeItems(NAV_ITEMS.filter(item => !item.forge || forge), navigation, 'project', counts)
 }
 
-export function workspaceNavItems(navigation: Navigation, needsYou?: number): NavItem[] {
-  return mergeItems(WORKSPACE_ITEMS, navigation, 'workspace', needsYou)
+export function workspaceNavItems(navigation: Navigation, counts?: NavCounts): NavItem[] {
+  return mergeItems(WORKSPACE_ITEMS, navigation, 'workspace', counts)
 }
 
 /** Does `pathname` sit inside the area rooted at `prefix`?

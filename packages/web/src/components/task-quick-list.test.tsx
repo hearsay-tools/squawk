@@ -63,8 +63,6 @@ function run(over: Partial<RunRecord> = {}): RunSummary {
     workflow: 'default',
     task: `task ${seq}`,
     status: RUN_STATUS.done,
-    // Working and Finished list only pinned rows in the sidebar; tests that exercise unpinned
-    // behavior pass `pinned: false` (or a Needs you status) explicitly.
     pinned: true,
     createdAt: ago(60_000),
     tokensUsed: 0,
@@ -196,7 +194,7 @@ describe('status section folding (#811)', () => {
       }
       expect(document.activeElement).toBe(document.body)
     })
-    it('moves keyboard focus cleanly when unpinning a Working or Finished row removes it from the sidebar', () => {
+    it('keeps focus on unpinned work and recovers it when rows leave', () => {
       const n1 = run({ id: 'n1', status: RUN_STATUS.waiting, pinned: false })
       const w1 = run({ id: 'w1', status: RUN_STATUS.running, pinned: true, createdAt: ago(120_000) })
       const w2 = run({ id: 'w2', status: RUN_STATUS.running, pinned: true, createdAt: ago(60_000) })
@@ -209,30 +207,29 @@ describe('status section folding (#811)', () => {
         </QueryClientProvider>
       )
 
-      // 1. Unpinning the first Working row moves focus to the next sibling row in Working.
       const { rerender } = render(list([n1, w1, w2, f1]))
-      act(() => control('[data-run-id="w2"] [data-slot="pin-toggle"]').focus())
+      const pin = control('[data-run-id="w2"] [data-slot="pin-toggle"]')
+      act(() => pin.focus())
       rerender(list([n1, w1, { ...w2, pinned: false }, f1]))
-      expect(row('w2')).toBeNull()
-      expect(document.activeElement).toBe(control('[data-run-id="w1"] a'))
+      expect(document.activeElement).toBe(pin)
+      expect(pin.getAttribute('aria-pressed')).toBe('false')
 
-      // 2. Unpinning the last remaining Working row drops the Working bucket and moves focus to the next group's toggle (Finished).
-      act(() => control('[data-run-id="w1"] [data-slot="pin-toggle"]').focus())
-      rerender(list([n1, { ...w1, pinned: false }, { ...w2, pinned: false }, f1]))
-      expect(row('w1')).toBeNull()
+      // When the remaining working tasks leave, focus moves to the next group.
+      act(() => control('[data-run-id="w1"] a').focus())
+      rerender(list([n1, { ...w1, status: RUN_STATUS.done, pinned: false }, f1]))
       expect(document.querySelector('[data-bucket="Working"]')).toBeNull()
       expect(document.activeElement).toBe(control('[data-bucket="Finished"] [data-slot="section-toggle"]'))
 
-      // 3. Unpinning the only remaining Finished row moves focus to the previous group's toggle (Needs you).
+      // Unpinning the only remaining Finished row moves focus to the previous group's toggle (Needs you).
       act(() => control('[data-run-id="f1"] [data-slot="pin-toggle"]').focus())
-      rerender(list([n1, { ...w1, pinned: false }, { ...w2, pinned: false }, { ...f1, pinned: false }]))
+      rerender(list([n1, { ...f1, pinned: false }]))
       expect(row('f1')).toBeNull()
       expect(document.querySelector('[data-bucket="Finished"]')).toBeNull()
       expect(document.activeElement).toBe(control('[data-bucket="Needs you"] [data-slot="section-toggle"]'))
 
-      // 4. When the final remaining row leaves the sidebar (no buckets left), focus lands on the list heading rather than document.body.
+      // When the final remaining row leaves the sidebar (no buckets left), focus lands on the list heading rather than document.body.
       act(() => control('[data-run-id="n1"] a').focus())
-      rerender(list([{ ...n1, status: RUN_STATUS.done }, { ...w1, pinned: false }, { ...w2, pinned: false }, { ...f1, pinned: false }]))
+      rerender(list([{ ...n1, status: RUN_STATUS.done }, { ...f1, pinned: false }]))
       expect(row('n1')).toBeNull()
       expect(document.activeElement).toBe(control('[data-slot="quick-list-heading"]'))
       expect(document.activeElement).not.toBe(document.body)
@@ -311,7 +308,7 @@ describe('status section folding (#811)', () => {
 })
 
 describe('TaskQuickList', () => {
-  it('renders Needs you (pinned or unpinned) and only pinned Working and Finished rows, without duplicating pinned attention tasks', () => {
+  it('renders Needs you (pinned or unpinned) and all Working rows and pinned history, without duplicating pinned attention tasks', () => {
     renderList({
       runs: [
         run({ id: 'a', title: 'Structured changes endpoint', status: RUN_STATUS.review, pinned: true }),
@@ -324,11 +321,11 @@ describe('TaskQuickList', () => {
     })
 
     const headers = [...document.querySelectorAll('[data-slot="quick-list-bucket"] h2')].map((h) => h.textContent)
-    expect(headers).toEqual(['Needs you 2', 'Working 1', 'Finished 1'])
+    expect(headers).toEqual(['Needs you 2', 'Working 2', 'Finished 1'])
     expect(rowsIn('Needs you')).toEqual(['Structured changes endpointNeeds review · 1m', 'Unpinned needs you1m'])
-    expect(rowsIn('Working')).toEqual(['Pinned working1m'])
+    expect(rowsIn('Working')).toEqual(['Pinned working1m', 'Normalize agent-event protocol1m'])
     expect(rowsIn('Finished')).toEqual(['Kept1m'])
-    expect(row('b')).toBeNull()
+    expect(row('b')).not.toBeNull()
     expect(row('c')).toBeNull()
     expect(document.querySelectorAll('[data-run-id="a"]')).toHaveLength(1)
   })
@@ -1050,9 +1047,9 @@ describe('TaskQuickList', () => {
       expect(document.querySelectorAll('[data-slot="task-row"]')).toHaveLength(0)
     })
 
-    it('says nothing needs you or is pinned when only unpinned Working or Finished tasks exist', () => {
-      renderList({ runs: [run({ status: RUN_STATUS.running, pinned: false }), run({ status: RUN_STATUS.done, pinned: false })] })
-      expect(screen.getByText('No tasks need you or are pinned.')).not.toBeNull()
+    it('explains why only read unpinned history is hidden', () => {
+      renderList({ runs: [run({ status: RUN_STATUS.done, pinned: false })] })
+      expect(screen.getByText('No active tasks, failures, unread results or pins.')).not.toBeNull()
       expect(document.querySelectorAll('[data-slot="task-row"]')).toHaveLength(0)
     })
 

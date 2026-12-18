@@ -1246,11 +1246,12 @@ describe('GitHub view sidebar list (#622)', () => {
 
 it('does not render shell chrome for unrelated token ticks or active-task usage', async () => {
   const activeRun = run({ id: 'active', title: 'Active task', titleSummary: undefined })
+  const other = run({ id: 'other' })
   serve({
     '/api/v1/health': HEALTH,
     '/api/v1/projects': { projects: [PROJECT], bootProject: 'cezar' },
-    '/api/v1/run-summaries': [activeRun],
-    '/api/v1/p/cezar/run-summaries': [activeRun],
+    '/api/v1/run-summaries': [activeRun, other],
+    '/api/v1/p/cezar/run-summaries': [activeRun, other],
     '/api/v1/workspace/runs-index': { runs: [], truncated: [], referenceStatuses: {}, perProjectLimit: 200, generation: 'g', eventSeq: 0 },
   })
   const renders = vi.spyOn(titleHook, 'useDocumentTitle')
@@ -1262,7 +1263,7 @@ it('does not render shell chrome for unrelated token ticks or active-task usage'
     const before = renders.mock.calls.length
     act(() => client.setQueryData(['default', 'runs', 'list'], [
       { ...activeRun, tokensUsed: 55, usage: { cpuPct: 1, rssBytes: 100, procCount: 1 } },
-      run({ id: 'other', tokensUsed: 88 }),
+      { ...other, tokensUsed: 88 },
     ]))
     await act(async () => vi.advanceTimersByTimeAsync(0))
     expect(renders).toHaveBeenCalledTimes(before)
@@ -1416,6 +1417,30 @@ describe('mobile top bar scope wiring (hearsay-tools/squawk#4851)', () => {
     expect(picker.textContent).toContain('feat/cockpit')
   })
 
+  it('points to Finished for unread failures even without decisions and scopes the counts to the route', async () => {
+    const finishedAt = run().createdAt
+    const failed = run({ id: 'one', status: RUN_STATUS.failed, finishedAt })
+    const runs = [failed, { ...failed, id: 'two' }, { ...failed, id: 'read', seenAt: finishedAt }, run()]
+    const indexRuns = [
+      ...runs.map(row => ({ ...row, projectId: 'cezar' })),
+      { ...failed, id: 'success', status: RUN_STATUS.done, projectId: 'shop' },
+    ]
+    serve({
+      '/api/v1/health': HEALTH_WITH_BOOT,
+      '/api/v1/projects': REGISTRY,
+      '/api/v1/workspace/runs-index': { runs: indexRuns, truncated: [], referenceStatuses: {}, perProjectLimit: 200, generation: 'g', eventSeq: 0 },
+      '/api/v1/run-summaries': runs,
+      '/api/v1/p/cezar/run-summaries': runs,
+    })
+    renderShell('/p/cezar/working')
+    const badge = (page: string) => document.querySelector(`[data-view-tab][href="/p/cezar/${page}"] [data-slot="count"]`)
+    await waitFor(() => expect(badge('finished')?.textContent).toBe('2'))
+    expect(badge('finished')?.className).toContain('text-semantic-red')
+    expect(badge('working')?.textContent).toBe('1')
+    expect(badge('needs-you')).toBeNull()
+    await waitFor(() => expect(document.querySelector('[data-slot="rail-all-finished"]')?.getAttribute('aria-description')).toBe('3 unread, 2 failed'))
+  })
+
   it('badges the Needs you nav item with total decisions/cards on project and workspace routes', async () => {
     const open = cardOpenPhaseSchema.enum.open
     const startA = {
@@ -1461,6 +1486,7 @@ describe('mobile top bar scope wiring (hearsay-tools/squawk#4851)', () => {
     await waitFor(() => expect(document.querySelector('[data-view-tab][href="/p/cezar/needs-you"] [data-slot="count"]')?.textContent).toBe('3'))
     expect(document.querySelector('[data-slot="mobile-tab-bar"] [data-tab="/needs-you"] [data-slot="attention-count"]')?.getAttribute('data-count')).toBe('3')
     await waitFor(() => expect(document.querySelector('[data-slot="rail-all-needs-you"] [data-slot="count"]')?.textContent).toBe('4'))
+    expect(document.querySelector('[data-view-tab][href="/p/cezar/working"] [data-slot="count"]')?.textContent).toBe('1')
     first.unmount()
 
     // Workspace route: 3 decisions in cezar + 1 in shop = 4 decisions

@@ -16,7 +16,7 @@ import { ThemeToggle } from '@/components/theme-toggle'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { pathnameProjectId, scopeTo } from '@/lib/project-router'
 import type { ProjectSwitchTarget } from '@/lib/project-switch'
-import { AttentionBadge } from '@/components/signal-pill'
+import { AttentionBadge, SEGMENT_CLASS } from '@/components/signal-pill'
 import { scopedSignal } from '@/lib/signal-scope'
 import { ProjectStateWords } from '@/components/project-state-words'
 import { RailHostsContent, RailHostsWarning, type RailHostsData } from '@/components/rail-hosts'
@@ -291,7 +291,7 @@ function RailLink({
   to: string
   label: string
   slot: string
-  badge?: number | undefined
+  badge?: NavItem['badge']
   external?: boolean | undefined
   active: boolean
   expanded: boolean
@@ -304,13 +304,13 @@ function RailLink({
       to={to}
       data-slot={slot}
       aria-label={label}
-      aria-description={badge?.toString()}
+      aria-description={badge?.description}
       aria-current={active ? 'page' : undefined}
       className={cn('group', bottomItemClass(expanded), 'focus-visible:-outline-offset-2!', active && FOOTER_ICON_ACTIVE_CLASS)}
     >
       {expanded || !badge ? children : <span className="relative flex">
         {children}
-        <Count className="absolute -inset-bs-2 -end-3 rounded-full bg-pending px-1 text-xs font-semibold text-signal-ink-amber" value={badge > 9 ? '9+' : badge} />
+        <Count className={cn('absolute -inset-bs-2 -end-3 rounded-full px-1 text-xs font-semibold', SEGMENT_CLASS[badge.tone])} value={badge.count > 9 ? '9+' : badge.count} />
       </span>}
       {expanded ? <><span className={BOTTOM_LABEL}>{label}</span><NavCount badge={badge} /></> : null}
     </CockpitLink>
@@ -388,8 +388,8 @@ export type ProjectRailProps = {
 
   /** Local and saved remote hosts from `GET /api/v1/hosts/projects` on the main server. */
   hostsData?: RailHostsData | undefined
-  /** Workspace-wide Needs you decision count for the rail's Needs you link. */
-  workspaceNeedsYou?: number | undefined
+  /** Workspace navigation counts for the rail links. */
+  workspaceCounts?: ProjectSignal | undefined
 }
 
 const homeOf = (projectId: string): ProjectSwitchTarget => ({ href: String(scopeTo(projectId, '/needs-you')), verify: false })
@@ -514,7 +514,7 @@ function StaticRailProjects({ children, rememberFocus, restoreFocus }: {
   return <>{children}</>
 }
 
-export function ProjectRail({ projects, signals, version, projectTarget = homeOf, onSwitchProject, onSelectProject, canReorder = false, onReorder, hostsData, navigation, workspaceNeedsYou }: ProjectRailProps) {
+export function ProjectRail({ projects, signals, version, projectTarget = homeOf, onSwitchProject, onSelectProject, canReorder = false, onReorder, hostsData, navigation, workspaceCounts }: ProjectRailProps) {
   const { pathname } = useLocation()
   const { resolvedTheme } = useTheme()
   const sidebarWidth = React.useContext(ShellSidebarWidthContext)
@@ -531,7 +531,7 @@ export function ProjectRail({ projects, signals, version, projectTarget = homeOf
   // none, so no mark is current there: the bottom group's link is, or the sidebar footer's Tools.
   const currentProjectId = pathnameProjectId(pathname)
   const total = scopedSignal({ projects, signals }, { kind: 'workspaceNeedsYou' })
-  const links = workspaceNavItems(navigation, workspaceNeedsYou ?? total?.needsYou).filter(item => item.to !== '/tools')
+  const links = workspaceNavItems(navigation, workspaceCounts ?? total ?? undefined).filter(item => item.to !== '/tools')
   const workspacePage = activeNavPath(pathname, links)
   const railId = React.useId()
   const projectsRef = React.useRef<HTMLDivElement>(null)

@@ -1,5 +1,5 @@
 import { projectAddress } from '@/api/run-address'
-import { useCallback, type ReactNode } from 'react'
+import { useCallback, useMemo, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 
 import { useHealth, useProjectRun, useProjectRuns, useProjects, useRunsIndex } from '@/api/queries'
@@ -30,6 +30,8 @@ import { GitSidebar } from '@/routes/repo-git/git-sidebar'
 import { GithubSidebar } from '@/routes/github/github-sidebar'
 import { SettingsSidebar } from '@/routes/settings/settings-sidebar'
 import { awaitingFirstAnswer } from '@/routes/task-list-parts'
+import { isWorkingRun } from '@/lib/working-run'
+import { projectSignal, projectSignalsEqual, type ProjectSignal } from '@/lib/project-signal'
 import { needsYouDecisionCount } from '@/lib/needs-you-model'
 import { PROJECT_ONLY, WorkspaceProjectContext, pathnameProjectId, useActiveProjectId, stripProjectPrefix } from '@/lib/project-router'
 import { runTitle } from '@/lib/task-groups'
@@ -38,8 +40,22 @@ import { repoChipOf, type RepoChip } from '@/lib/repo-chip'
 import { projectForgeInfo } from '@/lib/git-actions'
 
 type ShellTitleRun = Pick<RunSummary, 'title' | 'titleSummary' | 'titleOrigin' | 'worktreePath'>
-const selectNeedsYou = (runs: RunSummary[]) => needsYouDecisionCount(runs)
-const selectWorkspaceNeedsYou = (index: RunsIndexResponse) => needsYouDecisionCount(index.runs)
+// Unlike the rail, page counts overlap: a live task with optional actions also appears on Working.
+function navCounts(runs: readonly RunSummary[]): ProjectSignal {
+  return { ...projectSignal(runs), needsYou: needsYouDecisionCount(runs), inMotion: runs.filter(isWorkingRun).length }
+}
+
+// The index disables structural sharing. Keep count objects stable across unrelated event ticks.
+function indexCountsSelector(projectId?: string | null) {
+  let previous: ProjectSignal | undefined
+  return (index: RunsIndexResponse) => {
+    if (projectId === null) return undefined
+    const runs = projectId === undefined ? index.runs : index.runs.filter(row => row.projectId === projectId)
+    const next = navCounts(runs)
+    if (!projectSignalsEqual(previous, next)) previous = next
+    return previous
+  }
+}
 
 // Moved to `lib/repo-chip`; kept importable from here.
 export { repoChipOf } from '@/lib/repo-chip'
@@ -232,7 +248,7 @@ function shellProjectRail(
   version: string | null,
   hostsData: RailHostsData | undefined,
   navigation: HealthResponse['navigation'],
-  workspaceNeedsYou: number | undefined,
+  workspaceCounts: ProjectSignal | undefined,
 ) {
   if (workspace) {
     return (
@@ -243,7 +259,7 @@ function shellProjectRail(
         onSwitchProject={(id) => void projectSwitch.go(id)}
         version={version}
         navigation={navigation}
-        workspaceNeedsYou={workspaceNeedsYou}
+        workspaceCounts={workspaceCounts}
       />
     )
   }
@@ -255,7 +271,7 @@ function shellProjectRail(
         hostsData={hostsData}
         version={version}
         navigation={navigation}
-        workspaceNeedsYou={workspaceNeedsYou}
+        workspaceCounts={workspaceCounts}
       />
     )
   }
@@ -276,26 +292,20 @@ function shellDocumentPageLabel(hasProjects: boolean, pathname: string, pageLabe
   return !hasProjects && pathname === '/' ? 'Projects' : pageLabel
 }
 
-function useNeedsYouCounts(
+function useNavCounts(
   sidebarProjectId: string | null,
   projectId: string | null,
   registry: ProjectsResponse | undefined,
   projectQueriesEnabled: boolean,
   sidebarBoot: boolean,
 ) {
-  const projectNeedsYou = useProjectRuns(sidebarProjectId ?? '', projectQueriesEnabled, sidebarBoot, selectNeedsYou).data
+  const projectCounts = useProjectRuns(sidebarProjectId ?? '', projectQueriesEnabled, sidebarBoot, navCounts).data
   const indexProjectId = registry !== undefined ? sidebarProjectId : (projectId !== 'default' ? projectId : null)
-  const selectProjectIndexNeedsYou = useCallback(
-    (index: RunsIndexResponse) => (
-      indexProjectId === null
-        ? undefined
-        : needsYouDecisionCount(index.runs.filter((row) => row.projectId === indexProjectId))
-    ),
-    [indexProjectId],
-  )
-  const projectIndexNeedsYou = useRunsIndex(true, undefined, selectProjectIndexNeedsYou).data
-  const workspaceNeedsYou = useRunsIndex(true, undefined, selectWorkspaceNeedsYou).data
-  return { needsYou: projectNeedsYou ?? projectIndexNeedsYou, workspaceNeedsYou }
+  const selectProjectIndexCounts = useMemo(() => indexCountsSelector(indexProjectId), [indexProjectId])
+  const selectWorkspaceCounts = useMemo(() => indexCountsSelector(), [])
+  const projectIndexCounts = useRunsIndex(true, undefined, selectProjectIndexCounts).data
+  const workspaceCounts = useRunsIndex(true, undefined, selectWorkspaceCounts).data
+  return { projectCounts: projectCounts ?? projectIndexCounts, workspaceCounts }
 }
 
 /**
@@ -343,7 +353,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   const { bootProjectId, sidebarProjectId, sidebarBoot, isBootProject, activeProject, projectQueriesEnabled } =
     shellProjectScope(projectId, registry, health.data)
   const projectSlots = shellProjectSlots(sidebarProjectId, sidebarBoot, projectQueriesEnabled)
-  const { needsYou, workspaceNeedsYou } = useNeedsYouCounts(
+  const { projectCounts, workspaceCounts } = useNavCounts(
     sidebarProjectId,
     projectId,
     registry,
@@ -415,11 +425,11 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
           banner={<><HostOfflineBanner /><VersionReloadNotice /><HomeRecoveryBanner /><ProviderBannerContainer /></>}
           sidebarList={viewSidebar}
           mobileProjects={mobileProjects}
-          needsYou={needsYou}
-          workspaceNeedsYou={workspaceNeedsYou}
+          projectCounts={projectCounts}
+          workspaceCounts={workspaceCounts}
           toolsMenu={<ToolsMenu health={health.data} runners={runners.data} active={isToolsPathname(pathname)} />}
           toolsStatus={health.data ? { blocked: toolsBlocker(health.data, runners.data) !== null, note: forgeNote(health.data) } : null}
-          projectRail={shellProjectRail(workspace, projectSwitch, projectsQuery.isPending, version, hostsData, navigation, workspaceNeedsYou)}
+          projectRail={shellProjectRail(workspace, projectSwitch, projectsQuery.isPending, version, hostsData, navigation, workspaceCounts)}
         >
           {children}
         </AppShell>

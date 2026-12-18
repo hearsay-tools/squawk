@@ -170,14 +170,12 @@ describe('mobile tab bar, More sheet and pushed task screen', () => {
     openList()
     // One run waits on the user, so the Needs you tab carries the current project's needs-you counter.
     const needsYouBadge = `[...document.querySelectorAll('${TAB_BAR} [data-slot="attention-count"], ${TAB_BAR} [data-slot="attention-dot"]')].map((el) => (el.closest('[data-tab]')?.getAttribute('data-tab') ?? '') + ' ' + el.getAttribute('data-slot') + ':' + el.getAttribute('data-signal-tone') + ':' + el.textContent)`
-    // Only needs you and failed are a reason to tap: the finished run never adds a dot, and no
-    // other tab carries a badge.
-    expect(browser.waitForValue(needsYouBadge, (parts: string[] | null) => Array.isArray(parts) && parts.length > 0)).toEqual(['/needs-you attention-count:amber:1'])
+    expect(browser.waitForValue(needsYouBadge, (parts: string[] | null) => Array.isArray(parts) && parts.length > 0)).toEqual(['/needs-you attention-count:amber:1', '/finished attention-count:green:1'])
     // A global route has no project of its own, so the badge counts the whole workspace
     // (hearsay-tools/squawk#4882): this fixture's one project, so the same needs-you count.
     browser.goto(`${base}/finished`)
     browser.waitForFunction(`location.pathname === '/finished' && document.querySelector('${TAB_BAR}') !== null`)
-    expect(browser.waitForValue(needsYouBadge, (parts: string[] | null) => Array.isArray(parts) && parts.length > 0)).toEqual(['/needs-you attention-count:amber:1'])
+    expect(browser.waitForValue(needsYouBadge, (parts: string[] | null) => Array.isArray(parts) && parts.length > 0)).toEqual(['/needs-you attention-count:amber:1', '/finished attention-count:green:1'])
     openList()
     // No button floats over the list: New task is the page header's own action.
     expect(browser.waitForValue(`document.querySelector('${NEW_TASK}') !== null && document.querySelector('${FLOATING_NEW_TASK}') === null`)).toBe(true)

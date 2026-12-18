@@ -3,7 +3,7 @@ import { cleanup, render } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import type { ProjectSignal } from '@/lib/project-signal'
-import { AttentionBadge, FOR_YOU_CATEGORIES, attentionBadgeParts } from './signal-pill'
+import { AttentionBadge, attentionBadgeParts } from './signal-pill'
 
 afterEach(cleanup)
 
@@ -29,11 +29,6 @@ describe('attentionBadgeParts (hearsay-tools/squawk#4882)', () => {
   it('reads nothing while the signal is unknown', () => {
     expect(attentionBadgeParts(null)).toEqual({ primary: null, secondary: null })
     expect(attentionBadgeParts(undefined)).toEqual({ primary: null, secondary: null })
-  })
-
-  it('limits the states to the categories it is given', () => {
-    expect(attentionBadgeParts(signal({ inMotion: 3, finishedUnread: 1 }), FOR_YOU_CATEGORIES)).toEqual({ primary: null, secondary: null })
-    expect(attentionBadgeParts(signal({ failedUnread: 2, inMotion: 3 }), FOR_YOU_CATEGORIES)).toEqual({ primary: { tone: 'red', count: 2 }, secondary: null })
   })
 })
 

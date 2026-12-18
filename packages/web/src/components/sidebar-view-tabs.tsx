@@ -53,7 +53,7 @@ export function SidebarViewTabs({ items, activeTo, onNavigate }: {
     {items.map(item => {
       const active = item.to === activeTo
       const Icon = item.icon
-      return <CockpitLink external={item.external} key={item.to} to={item.to} onClick={onNavigate} data-view-tab aria-label={item.label} aria-description={item.badge?.toString()} aria-current={active ? 'page' : undefined}
+      return <CockpitLink external={item.external} key={item.to} to={item.to} onClick={onNavigate} data-view-tab aria-label={item.label} aria-description={item.badge?.description} aria-current={active ? 'page' : undefined}
         className={cn(VIEW_ROW_CLASS, SIDEBAR_LIST_ROW_HOVER_CLASS, active && SIDEBAR_SELECTED_CLASS)}>
         <Icon className={SIDEBAR_LIST_ICON_CLASS} aria-hidden="true" />
         <span className="truncate">{item.label}</span>

@@ -12,28 +12,14 @@ import {
   type GlobalTask,
   type GlobalTaskFilters,
 } from '@/lib/global-tasks'
+import { isWorkingRun } from '@/lib/working-run'
 import { isOwnedWorker } from '@/lib/task-groups'
 import { matchesOrigin, type TaskOrigin } from '@/lib/task-origin'
 import { filterRuns } from '@/lib/tasks-table'
 import { projectNotice } from '@/routes/activity/activity-model'
 import { awaitedRoots, hiddenFromActivity, workerRows } from '@/routes/activity/activity-flow-model'
 
-/**
- * Pure filtering and run-joining rules for the Working pages (`/p/:projectId/working` and
- * `/working`).
- *
- * A run belongs on Working when it is an unarchived root task in a live status (`running`,
- * `queued`, `waiting`) and does not require a blocking human decision (`needs-you`,
- * `needs-permission`, `review`, `failed`, or an open blocking card). A live task with only
- * non-blocking cards stays on Working (with its actions badge), matching `hiddenFromActivity`.
- */
-export function isWorkingRun(run: RunSummary): boolean {
-  if (run.archived || isOwnedWorker(run)) return false
-  if (!isLiveStatus(run.status)) return false
-  if (hasBlockingOpenCard(run)) return false
-  const { rung } = deriveAttention(run)
-  return !rungNeedsYou(rung) && rung !== 'needs-review' && rung !== 'failed'
-}
+export { isWorkingRun } from '@/lib/working-run'
 
 /**
  * True when an `ActivityRun` in the live Activity snapshot is a visible Working root:

@@ -85,7 +85,7 @@ describe('AppShell', () => {
   it.each(['/needs-you', '/working', '/finished', '/tools', '/settings/global/appearance'])(
     'shows no single-project shortcuts strip on the global route %s (hearsay-tools/squawk#4947)',
     (entry) => {
-      renderShell(entry, { repo: { name: 'acme', branch: 'main' }, needsYou: 2 })
+      renderShell(entry, { repo: { name: 'acme', branch: 'main' }, projectCounts: { needsYou: 2 } })
       expect(sidebar().textContent).not.toContain('Project shortcuts')
       expect(sidebar().querySelector('[data-slot="view-tabs"]')).toBeNull()
       expect(sidebar().querySelector('[data-slot="nav-needs-you-dot"]')).toBeNull()

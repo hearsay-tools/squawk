@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import type { ProjectSignal } from '@/lib/project-signal'
 import { MobileTabBar } from '@/components/mobile-tab-bar'
 import { activeNavPath, visibleNavItems } from '@/components/nav-items'
 
@@ -15,10 +16,10 @@ function Location() {
 function renderBar(
   entry: string,
   availability: Parameters<typeof visibleNavItems>[0] = { forge: true },
-  props: Partial<React.ComponentProps<typeof MobileTabBar>> = {},
+  { signal, ...props }: Partial<React.ComponentProps<typeof MobileTabBar>> & { signal?: ProjectSignal } = {},
 ) {
   const path = entry.replace(/^\/p\/[^/]+/, '') || '/'
-  const items = visibleNavItems({ navigation: bundledNavigation({ automations: false }), needsYou: props.signal?.needsYou, ...availability })
+  const items = visibleNavItems({ navigation: bundledNavigation({ automations: false }), ...signal, ...availability })
   return render(
     <MemoryRouter initialEntries={[entry]}>
       <MobileTabBar items={items} activeTo={activeNavPath(path, items)} projectName="cezarion" {...props} />
@@ -130,35 +131,25 @@ describe('MobileTabBar', () => {
     expect(within(bar()).getByRole('button', { name: 'More' }).hasAttribute('data-active')).toBe(false)
   })
 
-  it('badges Needs you with the needs-you count and a failed dot, never working or finished (hearsay-tools/squawk#4882)', () => {
+  it('shows decisions, working tasks and unread outcomes on their own tabs', () => {
     renderBar('/needs-you', { forge: true }, { signal: { needsYou: 2, failedUnread: 1, inMotion: 3, finishedUnread: 4 } })
-    const working = within(bar()).getByRole('link', { name: 'Working' })
-    expect(working.querySelector('[data-slot="attention-count"]')).toBeNull()
-    const needs = bar().querySelector('[data-tab="/needs-you"]')!
-    const count = needs.querySelector('[data-slot="attention-count"]')!
-    expect([count.getAttribute('data-signal-tone'), count.getAttribute('data-count')]).toEqual(['amber', '2'])
-    expect(needs.querySelector('[data-slot="attention-dot"]')?.getAttribute('data-signal-tone')).toBe('red')
-    expect(bar().querySelectorAll('[data-slot="attention-count"]')).toHaveLength(1)
+    const counts = [...bar().querySelectorAll('[data-slot="attention-count"]')]
+    expect(counts.map(el => [el.closest('a')?.getAttribute('data-tab'), el.getAttribute('data-signal-tone'), el.textContent])).toEqual([
+      ['/needs-you', 'amber', '2'], ['/working', 'violet', '3'], ['/finished', 'red', '5'],
+    ])
+    expect(counts[2]?.closest('a')?.getAttribute('aria-description')).toBe('5 unread, 1 failed')
   })
 
-  it('does not count unread failures when nothing needs you', () => {
-    renderBar('/', { forge: true }, { signal: { needsYou: 0, failedUnread: 3, inMotion: 1, finishedUnread: 0 } })
-    expect(bar().querySelector('[data-slot="attention-count"]')).toBeNull()
-    expect(bar().querySelector('[data-slot="attention-dot"]')).toBeNull()
-  })
-
-  it('keeps the counter below the bar’s top edge and right of the 21px icon, the dot centred under it (hearsay-tools/squawk#4882, hearsay-tools/squawk#5125)', () => {
-    renderBar('/', { forge: true }, { signal: { needsYou: 2, failedUnread: 1, inMotion: 0, finishedUnread: 0 } })
-    const classes = (slot: string) => bar().querySelector(`[data-slot="${slot}"]`)!.className.split(' ')
-    // Starts at 22px, past the icon's 21px box, and grows rightward: a wide `9+` never covers the glyph.
-    expect(classes('attention-count')).toEqual(expect.arrayContaining(['-top-[4px]', 'left-[22px]', 'right-auto']))
-    expect(classes('attention-count').filter((name) => /^-?right-\[/.test(name))).toEqual([])
-    // 19px counter from 22px: the 11px dot at 26px is centred under it, from where the counter ends.
-    expect(classes('attention-dot')).toEqual(expect.arrayContaining(['top-[15px]', 'left-[26px]', 'right-auto', 'bottom-auto']))
+  it('keeps large counts compact and exposes the full value', () => {
+    renderBar('/', { forge: true }, { signal: { needsYou: 0, failedUnread: 0, inMotion: 0, finishedUnread: 12 } })
+    const count = bar().querySelector('[data-slot="attention-count"]')
+    expect(count?.textContent).toBe('9+')
+    expect(count?.getAttribute('data-signal-tone')).toBe('green')
+    expect(count?.closest('a')?.getAttribute('aria-description')).toBe('12 unread')
   })
 
   it('renders no badge for an idle or unknown project', () => {
-    renderBar('/', { forge: true }, { signal: { needsYou: 0, failedUnread: 0, inMotion: 5, finishedUnread: 2 } })
+    renderBar('/', { forge: true }, { signal: { needsYou: 0, failedUnread: 0, inMotion: 0, finishedUnread: 0 } })
     expect(bar().querySelector('[data-slot^="attention-"]')).toBeNull()
     cleanup()
     renderBar('/', { forge: true })

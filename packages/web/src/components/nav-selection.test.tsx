@@ -86,7 +86,7 @@ describe('sidebar nav selection (#619)', () => {
   })
 
   it('links to the project Needs you page and keeps its count when selected', () => {
-    renderShell('/p/acme/needs-you', { needsYou: 2 })
+    renderShell('/p/acme/needs-you', { projectCounts: { needsYou: 2 } })
     const active = within(nav()).getByRole('link', { current: 'page' })
     expect(active.getAttribute('href')).toBe('/p/acme/needs-you')
     expect(active.textContent).toBe('Needs you2')
