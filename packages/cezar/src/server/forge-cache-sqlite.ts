@@ -22,6 +22,8 @@ import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import type { ForgeCacheEntry, ForgeCacheKey } from './forge-cache-store.ts';
 
 export const FORGE_CACHE_SCHEMA_VERSION = 1;
+/** ASCII "SQFC" (Squawk Forge Cache) — identifies SQLite files created by ForgeCacheStore. */
+export const FORGE_CACHE_APPLICATION_ID = 0x53514643;
 export const BUSY_TIMEOUT_MS = 50;
 export const EVICTIONS_SIDECAR_SUFFIX = '.evictions';
 
@@ -143,6 +145,13 @@ export class ForgeCacheSchemaError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'ForgeCacheSchemaError';
+  }
+}
+
+export class ForgeCacheForeignDatabaseError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ForgeCacheForeignDatabaseError';
   }
 }
 
@@ -290,23 +299,33 @@ export function listEvictionDrainFiles(dbPath: string): string[] {
       .filter((name) => name.startsWith(drainPrefix))
       .sort()
       .map((name) => join(dir, name));
-  } catch {
-    return [];
+  } catch (error) {
+    if (nodeFsCode(error) === 'ENOENT') return [];
+    throw error;
   }
 }
 
-export function hasEvictionSidecarFiles(dbPath: string): boolean {
+export type SidecarDiscoveryResult = 'present' | 'absent' | 'error';
+
+export function probeEvictionSidecarFiles(dbPath: string): SidecarDiscoveryResult {
   const dir = dirname(dbPath);
   const prefix = `${basename(dbPath)}${EVICTIONS_SIDECAR_SUFFIX}`;
   try {
-    return readdirSync(dir).some((name) => name === prefix || name.startsWith(`${prefix}.drain.`));
-  } catch {
-    return false;
+    const found = readdirSync(dir).some((name) => name === prefix || name.startsWith(`${prefix}.drain.`));
+    return found ? 'present' : 'absent';
+  } catch (error) {
+    return nodeFsCode(error) === 'ENOENT' ? 'absent' : 'error';
   }
 }
 
 export function unlinkDatabaseFiles(dbPath: string): void {
-  const targets = [dbPath, `${dbPath}-wal`, `${dbPath}-shm`, evictionsSidecarPath(dbPath), ...listEvictionDrainFiles(dbPath)];
+  let drains: string[] = [];
+  try {
+    drains = listEvictionDrainFiles(dbPath);
+  } catch {
+    drains = [];
+  }
+  const targets = [dbPath, `${dbPath}-wal`, `${dbPath}-shm`, evictionsSidecarPath(dbPath), ...drains];
   for (const file of targets) {
     rmSync(file, { force: true });
   }
@@ -481,6 +500,40 @@ function readUserVersion(db: DatabaseSync): number {
   return typeof row?.user_version === 'number' ? row.user_version : -1;
 }
 
+function readApplicationId(db: DatabaseSync): number {
+  const row = db.prepare('PRAGMA application_id').get() as { application_id?: unknown } | undefined;
+  return typeof row?.application_id === 'number' ? row.application_id : -1;
+}
+
+function listUserTables(db: DatabaseSync): string[] {
+  const rows = db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+    .all() as Array<{ name?: unknown }>;
+  return rows.map((row) => String(row.name));
+}
+
+/**
+ * Verify an existing SQLite file is either blank or owned by `ForgeCacheStore` before
+ * mutating its journal mode or allowing a rebuild unlink. Foreign databases throw
+ * `ForgeCacheForeignDatabaseError` so the store degrades without modifying or deleting them.
+ */
+export function assertCacheDatabaseOwnership(db: DatabaseSync, dbPath: string): void {
+  const appId = readApplicationId(db);
+  if (appId === FORGE_CACHE_APPLICATION_ID) return;
+  if (appId !== 0) {
+    throw new ForgeCacheForeignDatabaseError(`${dbPath} has foreign SQLite application_id ${appId}`);
+  }
+  const tables = listUserTables(db);
+  if (tables.length > 0 && !tables.includes('forge_cache_entries')) {
+    throw new ForgeCacheForeignDatabaseError(`${dbPath} contains non-cache SQLite tables`);
+  }
+}
+
+export function readMaxAccessedAt(db: DatabaseSync): number {
+  const row = db.prepare('SELECT MAX(accessed_at) AS max_at FROM forge_cache_entries').get() as { max_at?: unknown } | undefined;
+  return typeof row?.max_at === 'number' && Number.isFinite(row.max_at) ? Math.trunc(row.max_at) : 0;
+}
+
 export function initializeOrValidateSchema(db: DatabaseSync): void {
   const version = readUserVersion(db);
   if (version === 0) {
@@ -488,13 +541,11 @@ export function initializeOrValidateSchema(db: DatabaseSync): void {
     try {
       const current = readUserVersion(db);
       if (current === 0) {
-        const tables = db
-          .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
-          .all();
-        if (tables.length > 0) {
+        if (listUserTables(db).length > 0) {
           throw new ForgeCacheSchemaError('unexpected tables at user_version 0');
         }
         db.exec(CREATE_SCHEMA_SQL);
+        db.exec(`PRAGMA application_id = ${FORGE_CACHE_APPLICATION_ID}`);
         db.exec(`PRAGMA user_version = ${FORGE_CACHE_SCHEMA_VERSION}`);
       } else if (current !== FORGE_CACHE_SCHEMA_VERSION) {
         throw new ForgeCacheSchemaError(`unexpected user_version ${current}`);

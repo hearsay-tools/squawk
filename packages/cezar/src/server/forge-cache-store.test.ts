@@ -9,6 +9,7 @@ import {
   DEFAULT_MAX_BYTES,
   DEFAULT_MAX_ENTRY_BYTES,
   DEFAULT_MAX_ROWS,
+  FORGE_CACHE_APPLICATION_ID,
   FORGE_CACHE_DB_FILE,
   FORGE_CACHE_SCHEMA_VERSION,
   ForgeCacheStore,
@@ -491,6 +492,44 @@ describe('ForgeCacheStore (hearsay-tools/squawk#5556)', () => {
       expect(store2.get(revokedKey)).toBeUndefined();
       expect(store2.get(survivorKey)?.payloadJson).toBe('{"keep":"yes"}');
     });
+
+    it('prevents failed SQLITE_BUSY set replacement from resurrecting stale disk v1 and does not replay peer-consumed invalidations', () => {
+      const clock = makeClock(8_000);
+      const dbPath = forgeCacheDbPath(home);
+      const repKey = makeKey({ contextKey: 'ctx-rep', method: 'item', argsKey: 'pr:1' });
+      const ctxKey = makeKey({ contextKey: 'ctx-peer', method: 'list', argsKey: 'p1' });
+
+      const storeA = track(new ForgeCacheStore({ home, now: clock.now }));
+      const storeB = track(new ForgeCacheStore({ home, now: clock.now }));
+      storeA.set(repKey, { payloadJson: '{"v":1}' });
+      storeA.set(ctxKey, { payloadJson: '{"old":true}' });
+
+      const locker = new DatabaseSync(dbPath);
+      try {
+        locker.exec('BEGIN IMMEDIATE');
+        storeA.set(repKey, { payloadJson: '{"v":2}' });
+        expect(storeA.get(repKey)?.payloadJson).toBe('{"v":2}');
+        storeA.evictContext('ctx-peer');
+      } finally {
+        locker.exec('COMMIT');
+        locker.close();
+      }
+
+      // Store B drains both sidecar invalidations and writes a fresh row in ctx-peer.
+      expect(storeB.get(repKey)).toBeUndefined();
+      expect(storeB.get(ctxKey)).toBeUndefined();
+      storeB.set(ctxKey, { payloadJson: '{"fresh":true}' });
+
+      // Store A must not replay the peer-consumed invalidation against Store B's fresh row.
+      expect(storeA.get(ctxKey)?.payloadJson).toBe('{"fresh":true}');
+      storeA.close();
+      storeB.close();
+
+      // Reopen: stale v1 was invalidated and fresh ctx-peer row survives.
+      const storeC = track(new ForgeCacheStore({ home, now: clock.now }));
+      expect(storeC.get(repKey)).toBeUndefined();
+      expect(storeC.get(ctxKey)?.payloadJson).toBe('{"fresh":true}');
+    });
   });
 
   describe('bounds and deterministic LRU eviction', () => {
@@ -540,6 +579,27 @@ describe('ForgeCacheStore (hearsay-tools/squawk#5556)', () => {
       expect(store.get(k2)).toBeUndefined();
       expect(store.get(k1)).toBeDefined();
       expect(store.get(k3)).toBeDefined();
+    });
+
+    it('preserves disk LRU order across reopen at a fixed clock', () => {
+      const clock = makeClock(5_000);
+      const kA = makeKey({ argsKey: 'a' });
+      const kB = makeKey({ argsKey: 'b' });
+      const kC = makeKey({ argsKey: 'c' });
+
+      const store1 = track(new ForgeCacheStore({ home, now: clock.now, maxRows: 2 }));
+      store1.set(kA, { payloadJson: '{"n":"a"}' });
+      store1.set(kB, { payloadJson: '{"n":"b"}' });
+      store1.get(kB);
+      store1.get(kB);
+      store1.close();
+
+      const store2 = track(new ForgeCacheStore({ home, now: clock.now, maxRows: 2 }));
+      expect(store2.get(kA)?.payloadJson).toBe('{"n":"a"}');
+      store2.set(kC, { payloadJson: '{"n":"c"}' });
+      expect(store2.get(kB)).toBeUndefined();
+      expect(store2.get(kA)).toBeDefined();
+      expect(store2.get(kC)).toBeDefined();
     });
 
     it('enforces maxBytes using UTF-8 byte length and evicts oldest rows until within cap', () => {
@@ -664,13 +724,13 @@ describe('ForgeCacheStore (hearsay-tools/squawk#5556)', () => {
       expect(store2.get(key)?.payloadJson).toBe('{"recovered":true}');
     });
 
-    it('rebuilds cleanly on unexpected schema user_version mismatch', () => {
+    it('rebuilds owned cache DB on schema user_version mismatch without deleting foreign SQLite DBs', () => {
       const clock = makeClock(2_000);
       const dbPath = forgeCacheDbPath(home);
       mkdirSync(home.cache, { recursive: true });
-      const foreign = new DatabaseSync(dbPath);
-      foreign.exec('CREATE TABLE wrong_table (id INTEGER PRIMARY KEY); PRAGMA user_version = 99;');
-      foreign.close();
+      const futureCache = new DatabaseSync(dbPath);
+      futureCache.exec(`PRAGMA application_id = ${FORGE_CACHE_APPLICATION_ID}; CREATE TABLE old_v99 (id INTEGER PRIMARY KEY); PRAGMA user_version = 99;`);
+      futureCache.close();
 
       const store = track(new ForgeCacheStore({ home, now: clock.now }));
       expect(store.mode).toBe('sqlite-open');
@@ -678,6 +738,20 @@ describe('ForgeCacheStore (hearsay-tools/squawk#5556)', () => {
       expect(store.get(key)).toBeUndefined();
       store.set(key, { payloadJson: '{"v1":true}' });
       expect(store.get(key)?.payloadJson).toBe('{"v1":true}');
+      store.close();
+
+      // Foreign SQLite DB (unrelated table, app_id=0) must never be unlinked or switched to WAL.
+      const foreignPath = join(root, 'foreign.db');
+      const foreign = new DatabaseSync(foreignPath);
+      foreign.exec("CREATE TABLE runs (id TEXT PRIMARY KEY); INSERT INTO runs VALUES ('r1');");
+      foreign.close();
+      const warnings: string[] = [];
+      const guarded = track(new ForgeCacheStore({ dbPath: foreignPath, now: clock.now, onWarning: (m) => warnings.push(m) }));
+      expect(guarded.mode).toBe('memory-fallback');
+      expect(warnings).toHaveLength(1);
+      const verify = new DatabaseSync(foreignPath);
+      expect(verify.prepare('SELECT id FROM runs').all()).toEqual([{ id: 'r1' }]);
+      verify.close();
     });
 
     it('recovers cleanly when forge-cache.db is deleted or corrupted mid-session while open', () => {
@@ -843,6 +917,21 @@ describe('ForgeCacheStore (hearsay-tools/squawk#5556)', () => {
       expect(store.get(k2)?.payloadJson).toBe('{"v":2}');
       expect(store.listEntries(k2.contextKey, k2.forgeId, k2.method)).toHaveLength(1);
       expect(store.stats().mode).toBe('memory-fallback');
+      expect(warnings).toHaveLength(1);
+    });
+
+    it('fails closed when home.cache becomes execute/write-only (0300) and cannot list eviction sidecars', () => {
+      if (process.platform === 'win32' || process.getuid?.() === 0) return;
+
+      const clock = makeClock(5_700);
+      const key = makeKey({ argsKey: 'mode-0300' });
+      const warnings: string[] = [];
+      const store = track(new ForgeCacheStore({ home, now: clock.now, onWarning: (m) => warnings.push(m) }));
+      store.set(key, { payloadJson: '{"secret":true}' });
+
+      chmodSync(home.cache, 0o300);
+      expect(store.get(key)).toBeUndefined();
+      expect(store.mode).toBe('memory-fallback');
       expect(warnings).toHaveLength(1);
     });
 

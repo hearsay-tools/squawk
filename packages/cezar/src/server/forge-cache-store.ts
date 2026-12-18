@@ -13,17 +13,18 @@ import type { Home } from '../home/home.ts';
 import { privateDirectory } from '../home/private-files.ts';
 import {
   BUSY_TIMEOUT_MS,
+  FORGE_CACHE_APPLICATION_ID,
   FORGE_CACHE_SCHEMA_VERSION,
   ForgeCacheSchemaError,
   SQLITE_CANTOPEN,
   SQLITE_FULL,
   appendEvictionSidecar,
   applyDiskInvalidation,
+  assertCacheDatabaseOwnership,
   claimEvictionDrainFiles,
   closeQuietly,
   createStatements,
   ensurePrivateFile,
-  hasEvictionSidecarFiles,
   hasValidSqliteHeader,
   initializeOrValidateSchema,
   invalidationMatchesKey,
@@ -33,6 +34,8 @@ import {
   mergeDiskInvalidation,
   parseEntryRow,
   probeDatabaseFile,
+  probeEvictionSidecarFiles,
+  readMaxAccessedAt,
   removeEvictionDrainFiles,
   rollbackQuietly,
   sqlitePrimaryCode,
@@ -43,7 +46,7 @@ import {
   type StoreStatements,
 } from './forge-cache-sqlite.ts';
 
-export { FORGE_CACHE_SCHEMA_VERSION };
+export { FORGE_CACHE_APPLICATION_ID, FORGE_CACHE_SCHEMA_VERSION };
 export const FORGE_CACHE_DB_FILE = 'forge-cache.db';
 export const DEFAULT_MAX_ROWS = 2_000;
 export const DEFAULT_MAX_BYTES = 32 * 1024 * 1024;
@@ -225,9 +228,16 @@ export class ForgeCacheStore {
 
     const shouldPersist = this.modeState === 'sqlite-open' && persistOnDisk && byteSize <= this.maxEntryBytes;
     if (shouldPersist) {
-      if (!this.hasPendingDiskInvalidations() || this.flushPendingDiskInvalidations()) {
+      const pendingReady = !this.hasPendingDiskInvalidations() || this.flushPendingDiskInvalidations();
+      if (pendingReady && this.modeState === 'sqlite-open') {
         this.deleteMemory(key, true);
-        if (this.writeSqlite(entry)) return;
+        const outcome = this.writeSqlite(entry);
+        if (outcome === 'written') return;
+        if (outcome === 'transient') {
+          this.enqueueDiskInvalidation({ kind: 'key', key });
+        }
+      } else if (this.modeState === 'sqlite-open') {
+        this.enqueueDiskInvalidation({ kind: 'key', key });
       }
     } else if (persistOnDisk && this.modeState === 'sqlite-open' && byteSize > this.maxEntryBytes) {
       // Oversized entry replaces any older smaller disk row and lives in bounded memory only.
@@ -465,6 +475,7 @@ export class ForgeCacheStore {
       ensurePrivateFile(dbPath);
       db = new DatabaseSync(dbPath);
       db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+      assertCacheDatabaseOwnership(db, dbPath);
       const journal = db.prepare('PRAGMA journal_mode').get() as { journal_mode?: unknown } | undefined;
       if (String(journal?.journal_mode ?? '').toLowerCase() !== 'wal') {
         db.exec('PRAGMA journal_mode = WAL');
@@ -475,10 +486,15 @@ export class ForgeCacheStore {
 
       this.db = db;
       this.statements = createStatements(db);
+      const maxAt = readMaxAccessedAt(db);
+      if (maxAt > this.lastAccessTick) this.lastAccessTick = maxAt;
       const probe = probeDatabaseFile(dbPath);
       this.fileIdentity = probe.kind === 'file' ? probe.identity : null;
       this.modeState = 'sqlite-open';
-      if (hasEvictionSidecarFiles(dbPath)) {
+      const sidecars = probeEvictionSidecarFiles(dbPath);
+      if (sidecars === 'error') {
+        this.degradeToMemoryFallback(new Error(`cannot list eviction sidecars for ${dbPath}`));
+      } else if (sidecars === 'present') {
         this.flushPendingDiskInvalidations();
       }
       return this.modeState === 'sqlite-open';
@@ -627,13 +643,13 @@ export class ForgeCacheStore {
     }
   }
 
-  private writeSqlite(entry: ForgeCacheEntry, allowRetry = true): boolean {
+  private writeSqlite(entry: ForgeCacheEntry, allowRetry = true): 'written' | 'transient' | 'fallback' {
     const health = this.checkDatabaseFile();
-    if (health === 'fallback') return false;
+    if (health === 'fallback') return 'fallback';
 
     const db = this.db;
     const stmts = this.statements;
-    if (!db || !stmts) return false;
+    if (!db || !stmts) return 'fallback';
 
     try {
       db.exec('BEGIN IMMEDIATE');
@@ -658,13 +674,13 @@ export class ForgeCacheStore {
       }
       if (this.dbPath !== null) tightenWalPermissions(this.dbPath);
       this.refreshFileIdentity();
-      return true;
+      return 'written';
     } catch (error) {
       const outcome = this.handleSqliteError(error);
       if (outcome === 'rebuilt' && allowRetry) {
         return this.writeSqlite(entry, false);
       }
-      return false;
+      return outcome === 'transient' ? 'transient' : 'fallback';
     }
   }
 
@@ -713,8 +729,15 @@ export class ForgeCacheStore {
   }
 
   private hasPendingDiskInvalidations(): boolean {
-    if (this.pendingDiskInvalidations.length > 0) return true;
-    return this.dbPath !== null && hasEvictionSidecarFiles(this.dbPath);
+    if (this.dbPath !== null) {
+      const status = probeEvictionSidecarFiles(this.dbPath);
+      if (status === 'error') {
+        this.degradeToMemoryFallback(new Error(`cannot list eviction sidecars for ${this.dbPath}`));
+        return false;
+      }
+      if (status === 'present') return true;
+    }
+    return this.pendingDiskInvalidations.length > 0;
   }
 
   private isPendingDiskInvalidated(key: ForgeCacheKey): boolean {
@@ -747,29 +770,32 @@ export class ForgeCacheStore {
     if (!db || !stmts) return false;
 
     let drainFiles: string[];
+    let toApply: PendingDiskInvalidation[];
     try {
       const claimed = claimEvictionDrainFiles(this.dbPath);
       drainFiles = claimed.files;
-      for (const inv of claimed.invalidations) {
-        this.pendingDiskInvalidations = mergeDiskInvalidation(this.pendingDiskInvalidations, inv);
-      }
+      toApply = claimed.invalidations;
     } catch (error) {
       const outcome = this.handleSqliteError(error);
       return outcome === 'rebuilt' || outcome === 'fallback';
     }
 
-    if (this.pendingDiskInvalidations.length === 0) {
+    // Sidecar/drain files are the durable source of truth: if none remain, a peer already
+    // drained and committed them, so clear stale in-memory masks without re-deleting fresh rows.
+    if (drainFiles.length === 0 || toApply.length === 0) {
       if (drainFiles.length > 0) removeEvictionDrainFiles(drainFiles);
+      this.pendingDiskInvalidations = [];
       return true;
     }
 
+    this.pendingDiskInvalidations = toApply;
     try {
       if (busyTimeoutMs !== undefined) {
         db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
       }
       db.exec('BEGIN IMMEDIATE');
       try {
-        for (const inv of this.pendingDiskInvalidations) {
+        for (const inv of toApply) {
           applyDiskInvalidation(stmts, inv);
         }
         db.exec('COMMIT');
