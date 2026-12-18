@@ -88,6 +88,7 @@ interface CachedReadSpec<T> {
   readonly isSingleItemMissing?: ((value: T) => boolean) | undefined;
   readonly unavailableReason?: ((value: T) => string | undefined) | undefined;
   readonly beforePersist?: ((contextKey: string, value: T) => void) | undefined;
+  readonly onLiveSuccess?: ((contextKey: string, value: T) => void) | undefined;
   readonly onPayloadObserved?: ((contextKey: string, value: T) => void) | undefined;
 }
 
@@ -239,7 +240,7 @@ export class CachedForgeClient implements ForgeProjectClient {
           this.coordinator.cancelOtherFlights(startCtx.key, forgeId, 'list', argsKey);
         }
         let invalidatedOnPersist = false;
-        const result = await this.readCached({
+        return this.readCached({
           method: 'list',
           argsKey,
           scope: 'repo',
@@ -254,22 +255,19 @@ export class CachedForgeClient implements ForgeProjectClient {
                 this.coordinator.invalidateExplicitListRefresh(ctxKey, forgeId, argsKey, 'before-persist');
               }
             : undefined,
+          onLiveSuccess: forceRefresh && isFirstPage
+            ? (ctxKey) => {
+                if (!invalidatedOnPersist) {
+                  this.coordinator.invalidateExplicitListRefresh(ctxKey, forgeId, argsKey, 'after-join');
+                }
+              }
+            : undefined,
           onPayloadObserved: (ctxKey, value) => {
             if (value.available && value.viewerLogin) {
               this.coordinator.recordViewerLogin(ctxKey, value.viewerLogin);
             }
           },
         });
-        if (
-          forceRefresh
-          && isFirstPage
-          && result.available
-          && !invalidatedOnPersist
-          && sameCacheContext(resolveForgeCacheContext(this.projectForge, this.repoRoot), startCtx)
-        ) {
-          this.coordinator.invalidateExplicitListRefresh(startCtx.key, forgeId, argsKey, 'after-join');
-        }
-        return result;
       };
     }
 
@@ -684,6 +682,9 @@ export class CachedForgeClient implements ForgeProjectClient {
     try {
       const value = await flight.promise;
       if (spec.isPersistable(value) || spec.isSingleItemMissing?.(value)) {
+        if (!flight.cancelled && sameCacheContext(resolveForgeCacheContext(this.projectForge, this.repoRoot), ctx)) {
+          spec.onLiveSuccess?.(ctx.key, value);
+        }
         this.emitForegroundSync({ status: 'fresh', syncedAt: isoTime(this.now()) });
         return value;
       }

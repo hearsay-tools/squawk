@@ -583,7 +583,9 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
         .mockResolvedValueOnce(makeListData('Page 2 v1'))
         .mockImplementationOnce(() => inflightPage2.promise)
         .mockResolvedValueOnce(makeListData('Page 1 v2'))
-        .mockResolvedValueOnce(makeListData('Page 2 v2'));
+        .mockResolvedValueOnce(makeListData('Page 2 v2'))
+        .mockResolvedValueOnce({ available: false, reason: 'network timeout', issues: [], prs: [] })
+        .mockRejectedValueOnce(new ForgeRateLimitedError('rate limited', clock.now() + 30_000));
       const searchItems = vi.fn<NonNullable<ForgeProjectClient['searchItems']>>()
         .mockResolvedValueOnce({ available: true, items: makeListData('Search v1').issues })
         .mockResolvedValueOnce({ available: true, items: makeListData('Search v2').issues });
@@ -613,6 +615,16 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       expect((await cached3.list!({ limit: 30, issuesCursor: 'c1' })).issues[0]?.title).toBe('Page 2 v2');
       expect((await cached3.searchItems!('pr', 'review-requested:@me')).items[0]?.title).toBe('Search v2');
       expect(await cached3.checks!([42])).toEqual({ available: true, checks: { 42: 'passing' } });
+
+      // Under swr:true, transient and rate-limit failures on page-1 refresh return fallback without wiping later pages/dependents.
+      const swr3 = new CachedForgeClient({ projectForge: pf3, repoRoot, coordinator: lazyCoord, swr: true, now: clock.now });
+      expect((await swr3.list!({ limit: 30, refresh: true })).issues[0]?.title).toBe('Page 1 v2');
+      expect((await swr3.list!({ limit: 30, refresh: true })).issues[0]?.title).toBe('Page 1 v2');
+      expect((await swr3.list!({ limit: 30, issuesCursor: 'c1' })).issues[0]?.title).toBe('Page 2 v2');
+      expect((await swr3.searchItems!('pr', 'review-requested:@me')).items[0]?.title).toBe('Search v2');
+      expect(await swr3.checks!([42])).toEqual({ available: true, checks: { 42: 'passing' } });
+      expect(searchItems).toHaveBeenCalledTimes(2);
+      expect(checks).toHaveBeenCalledTimes(2);
 
       // Eviction overflow (>256 evicted contexts) fails closed until a live observation reactivates the context.
       lazyCoord.evictContext(firstCtx);
