@@ -16,6 +16,7 @@ import { clearProjectProbeCache, registerProject } from '../workspace/projects.t
 import { loadWorkspaceConfig, mergeWriteWorkspaceConfig } from '../workspace/config.ts';
 import { workspaceConfigPath } from '../paths.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
+import { connectedProviderAuth } from './provider-auth.testkit.ts';
 import { startServer } from './start-server.ts';
 import { createApp, type ServerDeps } from './server.ts';
 
@@ -195,7 +196,8 @@ describe('task webhook API', () => {
       const options = await response.text();
       expect(options).toContain('bot.example/hook');
       expect(options).not.toMatch(/private|secret-token/);
-      expect((await start({ pluginOptions: { notify: true } })).status).toBe(201);
+      const result = await send('/api/v1/runs', 'POST', { task: 'do it', workflow: 'quick-task', pluginOptions: { notify: true } }, { providerAuth: connectedProviderAuth() });
+      expect(result.status, String(result.body.error)).toBe(201);
       await waitForWebhookIdle(store);
       expect(posted).toHaveLength(1);
       expect(posted[0]!.body.event).toBe('task.subscribed');
