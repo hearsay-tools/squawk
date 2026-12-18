@@ -1,5 +1,5 @@
 # Component places and settings places for cockpit plugins
-Status: active
+Status: done
 
 Spec and plan for epic hearsay-tools/squawk#5499 ([roadmap step 6](2026-11-18-plugin-core-roadmap.md#step-6-cockpit-slots)), written under hearsay-tools/squawk#5500 and recorded in [ADR 0085](../../docs/adr/0085-component-places.md). Builds on [cockpit items](2026-12-15-cockpit-items.md) ([ADR 0082](../../docs/adr/0082-cockpit-items.md)), [plugin screen components](2026-12-15-plugin-screen-components.md) ([ADR 0083](../../docs/adr/0083-plugin-screen-components.md)), and [embedded cockpit places](2026-12-16-embedded-cockpit-places.md) ([ADR 0084](../../docs/adr/0084-embedded-cockpit-places.md)).
 
@@ -144,7 +144,7 @@ Legacy names use bounded dotted identifiers (lowercase letter followed by lowerc
 
 - **Component source:** Lives in `packages/cezar/src/features/<id>/screen-src/` alongside screens, keeping all 13 design/folder lint checks (`screen-source.ts`, zero exceptions for `screen-src/`), `tsconfig.screens.json`, and `packages/web/vitest.config.ts` discovery intact with zero churn to Reports or Automations.
 - **Component unit tests:** Live in `packages/cezar/src/features/webhooks/screen-src/*.test.tsx` importing only `@hearsay-tools/squawk/cockpit-kit`, `@hearsay-tools/squawk/cockpit-kit/test` (`renderWithCockpitKit`), pure contracts, and local `screen-src/` files.
-- **Place tests & E2E proofs:** Stay in core (`packages/cezar/src/plugin/`, `packages/web/src/`, `packages/web/e2e/`) using a small **host-folder fixture plugin** in `<config>/plugins/`. Because `features/webhooks/` still holds 27 server `feature-folder-escape` entries, it cannot load from `<config>/plugins/` yet; the fixture plugin proves every new place loads from disk, renders, saves, degrades when absent, and obeys the remote-host rule (`0` requests to remote `/api/v1/cockpit/components/`).
+- **Place tests & E2E proofs:** Stay in core (`packages/cezar/src/plugin/`, `packages/web/src/`, `packages/web/e2e/`) using a small **host-folder fixture plugin** in `<config>/plugins/`. Because `features/webhooks/` still holds server `feature-folder-escape` entries, it cannot load from `<config>/plugins/` yet; the fixture plugin proves every new place loads from disk, renders, saves, degrades when absent, and obeys the remote-host rule (`0` requests to remote `/api/v1/cockpit/components/`).
 
 #### 7. Extending the cockpit source guard (`cez/no-plugin-feature-in-cockpit` + CSS)
 

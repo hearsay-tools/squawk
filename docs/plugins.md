@@ -25,7 +25,8 @@ and `conversations`; and
 plugins share the running contract; [ADR 0082](adr/0082-cockpit-items.md) records navigation and
 task-line data items; [ADR 0083](adr/0083-plugin-screen-components.md) records browser screen
 modules; and [ADR 0084](adr/0084-embedded-cockpit-places.md) records embedded cockpit data places
-and the remote-host rule.
+and the remote-host rule. [ADR 0085](adr/0085-component-places.md) adds components,
+settings and task places.
 
 ## Trust: a plugin runs as Squawk
 
@@ -186,7 +187,8 @@ pass `workspace` for a workspace endpoint.
   `useCapabilityAvailability`, `onWorkspaceEvent` and `onLiveReconcile`.
   Import contract types with `import type`. For values, bundle the Zod-free
   `@hearsay-tools/squawk/plugin/contract/` entries `automation-constants`,
-  `automation-schedule-math`, `zoned-time` or `reports-constants`. These resolve
+  `automation-schedule-math`, `zoned-time`, `reports-constants`,
+  `attention-constants` or `project-limits`. These resolve
   to `dist/contract/pure/`, not the schema bundle.
 
 For CSS, follow [the bundled builder](../packages/cezar/scripts/build-plugin-screens.mjs).
@@ -194,7 +196,8 @@ Compile Tailwind v4 with the cockpit theme blocks as `@theme reference` and
 include the cockpit custom variants. Scan screen source for utility classes.
 Emit `@layer utilities { @tailwind utilities; }`, then wrap screen-specific
 rules in `@layer components`. Wrap both layers in
-`@scope ([data-slot="plugin-screen-host"]) { … }` so late utilities cannot
+`@scope ([data-slot="plugin-screen-host"]) { … }` for screens or
+`@scope ([data-slot="plugin-component-host"]) { … }` for components so late utilities cannot
 hide the cockpit sidebar or change the breadcrumb. The screen host supplies
 the scope element with `display: contents`. Omit empty styles. Do not emit `:root`
 tokens. This keeps theme changes and unlayered 44 px touch rules in control.
@@ -317,7 +320,7 @@ and restarting removes both items without editing any task. See [ADR 0082](adr/0
 
 ### Embedded cockpit places
 
-Plugins fill embedded places inside core cockpit screens with validated server-described data
+These four places use validated data from the server
 ([ADR 0084](adr/0084-embedded-cockpit-places.md)). Each place owns its own unique-ID namespace
 (`taskTab`, `taskFilter`, `taskRowLabel`, `pageAction`, separate from navigation/task lines),
 validates atomically inside `setup`, and seals at boot. Invalid, colliding, or unowned
@@ -348,7 +351,7 @@ control-character-free plain text rendered as text.
 - **`registerCockpitTaskRowLabel({ id, order, enabled?, prepare })`** projects batch task-row
   labels onto `RunSummary.cockpitRowLabels` (max 4 per row, sorted by `(order, id)`) with zero
   extra client HTTP requests. Sync `prepare(project, env)` runs once per project (open or cold)
-  per list response and returns `(run) => { text, icon?, title?, sidebarMark?, searchText? } | null`
+  per list response and returns `(run) => { text, icon?, title?, sidebarMark?, sidebarOnly?, searchText? } | null`
   (`text` <= 80 chars, `icon` <= 80 chars, `title` <= 160 chars, `searchText` <= 160 chars). Labels
   power task-table pills, sidebar marks (`sidebarMark: true`), and list search text. Call
   `context.notifyCockpitTaskRowLabelsChanged(projectId)` to refresh open lists after entity renames.
@@ -357,13 +360,69 @@ control-character-free plain text rendered as text.
   `page` is a lowercase route path such as `/github`, `label` <= 60 chars, and `target` (`page` or
   `route`) must be owned by the same plugin.
 
-**Remote-host pure-data rule (hearsay-tools/squawk#5446).** Because every embedded cockpit place
-(`registerCockpitNavigation`, `registerCockpitTaskLine`, `registerCockpitTaskTab`,
-`registerCockpitTaskFilter`, `registerCockpitTaskRowLabel`, `registerCockpitPageAction`, and
-`entityExists` via `/cockpit/screen-entity`) exchanges only validated JSON over project or
-workspace HTTP endpoints — never under `/api/v1/cockpit/screens/` — a cockpit viewing a remote
-host (`/h/<hostId>/…`) renders remote hosts' embedded items transparently without requesting or
-executing remote plugin JavaScript or CSS.
+#### Settings and task places
+
+Use data fields for ordinary controls. Use a component only when the plugin needs
+its own browser state, for example a list of draft destinations with a test button.
+[ADR 0085](adr/0085-component-places.md) records the split. See the
+[host-folder example](../packages/web/e2e/component-places-plugin.testkit.ts) and
+[Webhooks](../packages/cezar/src/features/webhooks/index.ts).
+
+- `registerCockpitSettingsSection` adds a `project` or `global` section after the
+  core sections. Supply `id`, `scope`, `order`, `title`, `description` and `icon`.
+  `registerCockpitSettingsField` adds a group to General. Supply `id`, `order`
+  and `section: 'project-general'`. Both accept either of these forms:
+  - `kind: 'fields'`: provide `fields`, `readRoute` and `writeRoute`. Register distinct read and write
+    routes in the same plugin. Project paths start with `/api/v1/p/:projectId/`;
+    global paths start with `/api/v1/`. GET returns `{ values, editable? }` keyed
+    by field ID. PATCH or PUT receives `{ values }` with only the changed fields.
+    `toggle` and `select` save immediately. `number` and `text` use the shared
+    save bar. Set `advanced: true` to put a field under More options.
+  - `kind: 'component'`: supply a `componentId` from this plugin with the matching
+    place. The cockpit supplies the draft scope and save bar. Register drafts
+    with `useSettingsDraft` from the cockpit kit.
+  - Set `requiresSettingsAdmin: true` for restricted settings. Without a grant,
+    the hosted cockpit shows `hsq remote-settings enable`. The server automatically
+    rejects writes to the registered data `writeRoute` with HTTP 409 before
+    calling the handler. For custom writes outside that policy, check
+    `context.settingsAdmin()` and return HTTP 409 on denial.
+- `registerCockpitTaskAction({ id, order, actions, handlers? })` adds rows to
+  Run actions. Return rows from `actions(project, run, env)`. A `dialog` action
+  names a `task-dialog` component in this plugin. A `request` action names an
+  `actionId` in `handlers`.
+  Core posts `{ providerId, payload? }` to `/api/v1/p/:projectId/runs/:id/cockpit-actions/:actionId`. The row
+  cannot supply a URL. A request needs no browser module.
+- `registerCockpitNewTaskOption({ id, group, order, describe, validate? })`
+  contributes a toggle to `run` or `access`. Return `null` from `describe` to
+  hide it. The cockpit reads `/api/v1/p/:projectId/cockpit/new-task-options` and
+  sends boolean choices in `pluginOptions` on `POST /runs`. Unknown or disabled
+  keys fail with HTTP 400. Return `{ error }` from `validate(project, value, env)`
+  to refuse a choice. Only bundled Webhooks owns `notify`.
+- `registerCockpitTaskBadge({ id, order, describe })` supplies a header badge
+  through `cockpit-items`. Return `{ icon, label, title?, tone? }` or `null`.
+  For a sidebar mark without a table pill or search term, return `sidebarMark: true`
+  and `sidebarOnly: true` from a task row label provider.
+- `registerCockpitTranscriptEvent({ id, eventTypes, createTranslator })` reads
+  legacy log entries without rewriting them. Each translator returns a public
+  `cockpit.note` payload or `null`. Use a self-contained `cockpit.note` for new
+  entries so the message remains readable after plugin removal.
+
+#### Component assets and remote hosts
+
+Call `registerCockpitComponent({ id, place, title, entryPath, exportName?, stylePath? })`
+with `place` set to `settings-section`, `settings-field` or `task-dialog`. Use a
+unique ID across all three places. Supply absolute paths to a built browser ES module
+and optional CSS. Follow the [screen build rules](#build-and-compose-a-screen).
+The export defaults to `default`; named exports can share one bundle. The cockpit
+owns the dialog frame, dismissal and focus return. A failed component shows Retry
+without replacing its screen.
+
+Data places exchange validated JSON through the host gateway. Components run in the
+cockpit origin with the operator's trust. On `/h/<hostId>/…` the cockpit matches
+`id` and `place` in the **main server's** `health.cockpitComponents`. Only that
+server supplies `/api/v1/cockpit/components/:id/entry.mjs` and optional `style.css`.
+Use `pluginApiRequest` to read the active host's data. The gateway rejects component
+asset paths with 404. A remote-only component shows a notice without fetching code.
 
 ## Feature routes and contract schemas
 

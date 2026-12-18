@@ -899,15 +899,17 @@ The owner chose on 2026-12-16 to split the embedded places. The new-task option,
 and the settings field belong to Webhooks. Two of them have state and save actions of their
 own, so they need a place that takes a plugin component.
 
-The fourth epic (hearsay-tools/squawk#5499, filed on 2026-12-17) adds that component place: a
-plugin component inside a screen that the cockpit owns, under the remote host rule of
-[ADR 0084](../../docs/adr/0084-embedded-cockpit-places.md). Webhooks moves onto it with its
-settings field and its hand-off dialog. The epic also adds a new-task option place and a
-settings place. The settings place has two forms (owner, 2026-12-17): a section that a plugin
-describes as data fields, which the cockpit draws and saves, and a component. The first user of
-the data form outside the epic is the project section for delegation and messaging grants of
-the workers and conversations plugins. The first issue is the spec and the ADR
-(hearsay-tools/squawk#5500).
+The fourth epic (hearsay-tools/squawk#5499, [spec](2026-12-17-component-places.md),
+[ADR 0085](../../docs/adr/0085-component-places.md)) delivered settings sections and embedded
+fields as data or components, task menu requests and dialogs, new-task options, header badges,
+sidebar-only marks and transcript notes. Webhooks now supplies its own settings field and
+hand-off dialog. The cockpit reads data from the active host but loads component JavaScript
+and CSS only from the main server. A remote-only component shows a notice instead.
+
+The [browser proof](../../packages/web/e2e/component-places.e2e.ts) uses a host-folder plugin
+directly, through a remote host and with its contributions absent. The cockpit lint rule
+`cez/no-plugin-feature-in-cockpit` and CSS checks now guard Webhooks in `packages/web/src`
+with zero baseline entries. The remaining Webhooks server `feature-folder-escape` entries are separate work.
 
 After the fourth epic every kind of place exists: navigation items, task lines, screens, data
 places and component places. Later epics move the Activity and GitHub screens, the Preview

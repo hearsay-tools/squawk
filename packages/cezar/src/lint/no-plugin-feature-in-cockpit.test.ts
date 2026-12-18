@@ -132,8 +132,48 @@ describe('cez/no-plugin-feature-in-cockpit', () => {
     expect(checkRule(noPluginFeatureInCockpit, PROD, code)).toHaveLength(1);
   });
 
-  it('allows core HTML report code, webhooks, prompt-templates drop, and generic UI states', () => {
+  it.each([
+    "import type { WebhooksAppType as Client } from '@open-mercato/cezar-api-client';",
+    "import { x } from '@open-mercato/cezar-api-client/webhooks-routes';",
+    "import { x } from '@/lib/webhook';",
+    "import { x } from '../lib/webhook.ts';",
+    "import { x } from '@/routes/settings/webhooks/editor';",
+    "import { x } from './settings/webhooks-card';",
+    "import { x } from './task-thread/handoff-action.tsx';",
+    "const cap = health.capabilities.webhooks;",
+    'const caps = health?.capabilities ?? {}; const ok = caps.webhooks;',
+    'const { webhooks: enabled } = capabilities;',
+    "const cap2 = useCapabilityAvailable('webhooks');",
+    "useCapabilityAvailability('webhooks');",
+    "const webhook = 'webhook.report';",
+    "const event = 'webhook.' + 'dry-run';",
+    "caseName('webhook.failed');",
+    "caseName('webhook.delivered');",
+    'fetch(`/projects/${id}/webhooks`);',
+    "fetch('/webhook/test');",
+    "fetch('/agent-webhooks?test');",
+    'fetch(`/runs/${id}/notify`);',
+    'run.notify;', 'props.run?.["notify"];', 'const { notify } = run;',
+    'const el = <HandoffDialog />;',
+    ...['webhooksAvailability', 'webhooksAvailabilityQuery', 'webhooksAvailable', 'useWebhooksAvailability',
+      'useNotifyRun', 'notifyRun', 'useNotifyWebhook', 'taskWebhooks', 'webhookLabel', 'webhookNames',
+      'ProjectWebhooksField', 'NotifyingStatus', 'HandoffDialog'].map(name => `${name}();`),
+  ])('blocks Webhooks: %s', code => {
+    expect(checkRule(noPluginFeatureInCockpit, PROD, code)).toHaveLength(1);
+  });
+
+  it.each([
+    ['capabilities', 'const w = health.capabilities.webhooks;'],
+    ['prompt-templates', "const hook = 'webhook.report';"],
+  ])('rejects Webhooks even in lib/%s.ts', (file, code) => {
+    expect(checkRule(noPluginFeatureInCockpit, `packages/web/src/lib/${file}.ts`, code)).toHaveLength(1);
+  });
+
+  it('allows core HTML report code, prompt-templates drop, and generic UI states', () => {
     const allowed = [
+      'const policy = card.notify; const { notify } = card;',
+      "getRunHandoff('/runs/:id/handoff'); useRunHandoff('Notes / handoff');",
+      'const github = "gh-handoff-action";',
       "import { reportTitle } from '@open-mercato/cezar-api-client/contract/report-title';",
       "import { reportTitle } from '@open-mercato/cezar-api-client';",
       "import type { HealthResponse, RunSummary, WorkerChangeReport, SendAgentReportInput } from '@open-mercato/cezar-api-client';",
@@ -146,17 +186,14 @@ describe('cez/no-plugin-feature-in-cockpit', () => {
       'const taskReport = `/tasks/${id}/report/${reportId}`;',
       "const kind = 'report';",
       "const status = 'REPORT_MISSING';",
-      "const webhook = 'webhook.report';",
       'const state = reduceWebhookReport(prev, event);',
       "if (id === 'create-automation') continue;",
       "const attrs = { 'data-reports-dirty': '', reportedState: true, reportReady: true };",
-      "const cap = health.capabilities.webhooks;",
-      'const caps = health?.capabilities ?? {}; const ok = caps.webhooks; const { localHandoff } = caps;',
+      'const caps = health?.capabilities ?? {}; const { localHandoff } = caps;',
       'function shadowed(h: any, other: any) { const caps = h.capabilities; { const caps = other; return caps.automations; } }',
       'function shadowedParam(h: any) { const caps = h.capabilities; function read(caps: { reports: number }) { return caps.reports; } return read({ reports: 1 }); }',
       'function shadowedDestructuredParam(h: any) { const caps = h.capabilities; const fn = ({ caps }: { caps: { automations: boolean } }) => caps.automations; return fn({ caps: { automations: true } }); }',
       "import type * as Contract from '@open-mercato/cezar-contract'; type H = Contract.HealthResponse;",
-      "const cap2 = useCapabilityAvailable('webhooks');",
       'const text = "Set up automations or read your report";',
     ].join('\n');
     expect(checkRule(noPluginFeatureInCockpit, 'packages/web/src/lib/prompt-templates.ts', allowed)).toEqual([]);
