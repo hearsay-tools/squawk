@@ -3,6 +3,10 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { installReviewPlaces } from './component-places-plugin.testkit'
+import { dismissWithEscape } from './contrast'
+import { seedRuns } from './seed-runs'
 import { Home } from '../../cezar/src/home/home.ts'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
 import { componentFixture, installComponents, writeSettingsPlugin } from './component-places.testkit'
@@ -33,9 +37,11 @@ beforeAll(async () => {
   const env = fixtureServeEnv(data, { HSQ_REMOTE: '1' })
   writeSettingsPlugin(Home.sandbox(env.HSQ_HOME!).plugins)
   installComponents(Home.sandbox(env.HSQ_HOME!).plugins, 'remote')
+  installReviewPlaces(Home.sandbox(env.HSQ_HOME!).plugins, 'remote')
   const remoteRepo = join(env.HOME!, 'projects', 'sample')
   mkdirSync(remoteRepo, { recursive: true })
   initFixtureGitRepo(remoteRepo, 'Sample')
+  seedRuns(remoteRepo, ['direct', 'gateway'].map(id => ({ id, status: RUN_STATUS.review, title: 'Review ' + id })))
   remote = spawnFixtureServer([squawkCli, 'serve', '--repo', remoteRepo, '--port', '0', '--no-open'], { env, stdio: 'ignore' })
   remoteOrigin = await waitForFixtureServer(remote)
   project = await bootProjectId(remoteOrigin)
@@ -46,6 +52,8 @@ beforeAll(async () => {
   writeFakeSshBinary(bin, config)
   const local = fixtureServeEnv(repo)
   installComponents(Home.sandbox(local.HSQ_HOME!).plugins, 'main')
+  installReviewPlaces(Home.sandbox(local.HSQ_HOME!).plugins, 'main')
+  seedRuns(repo, [{ id: 'absent', status: RUN_STATUS.review }])
   local.PATH = `${bin}:${local.PATH}`
   main = spawnFixtureServer([squawkCli, 'serve', '--repo', repo, '--port', '0', '--no-open'], { env: local, stdio: 'ignore' })
   origin = await waitForFixtureServer(main)
@@ -162,3 +170,149 @@ it('loads a host-folder component, retries locally and uses main code with remot
   })
   expect((await fetch(`${origin}/api/v1/hosts/remote-b/api/v1/cockpit/components/notes/entry.mjs`)).status).toBe(404)
 }, 120_000)
+
+const trigger = '[aria-label="Run actions"]'
+const frame = '[data-slot="plugin-task-dialog"]'
+const badge = '[data-slot="run-title-row"] [data-slot="review-badge"]'
+const mark = (id: string) => `[data-slot="task-row"][data-run-id="${id}"] [data-slot="task-row-review"]`
+const option = '[data-slot="review-toggle"]'
+const artifacts = join(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/component-places')
+
+// Observe attempts (not just responses), including the first navigation and failed imports.
+async function tracePlaces(work: (flush: () => Promise<void>) => void | Promise<void>) {
+  return browser.withOwnPage(async ({ sessionId }, request, subscribe) => {
+    const urls: URL[] = []
+    const errors: string[] = []
+    const starts: string[] = []
+    const off = subscribe(event => {
+      if (event.sessionId !== sessionId) return
+      const { method, params } = event
+      if (method === 'Runtime.exceptionThrown') errors.push(params.exceptionDetails.text)
+      if (method === 'Runtime.consoleAPICalled' && params.type === 'error') errors.push(JSON.stringify(params.args))
+      if (method !== 'Network.requestWillBeSent') return
+      const url = new URL(params.request.url)
+      urls.push(url)
+      if (params.request.method === 'POST' && url.pathname.endsWith('/runs')) starts.push(params.request.postData)
+    })
+    try {
+      await request('Network.enable', {}, sessionId)
+      await request('Runtime.enable', {}, sessionId)
+      const flush = async () => { await request('Runtime.evaluate', { expression: '0' }, sessionId) }
+      await work(flush)
+      await flush()
+      expect(errors).toEqual([])
+      return { urls, starts }
+    } finally {
+      off()
+    }
+  })
+}
+
+function checkReviewState(host: 'main' | 'remote', subject: string, state: string) {
+  const target = `#review-state[data-state="${state}"]`
+  settleVisual(browser, target)
+  expect(browser.text(target)).toBe(`${subject}: reviews ${state} (${host})`)
+  expect(browser.evaluate(`getComputedStyle(document.querySelector('${target}')).paddingTop`)).toBe(host === 'main' ? '12px' : '16px')
+}
+
+function saveReviewSetting(base: string) {
+  browser.goto(`${base}/settings/review-setup`)
+  const enable = '[role="switch"][aria-label="Enable reviews"]'
+  settleVisual(browser, enable)
+  const state = browser.count(`${enable}[aria-checked="true"]`) ? 'off' : 'on'
+  browser.click(enable)
+  browser.waitForFunction(`document.querySelector('[data-slot="settings-saved-cue"]')?.textContent === 'Saved'`)
+  return state
+}
+
+function openOptions(base: string) {
+  browser.goto(`${base}/new`)
+  const details = '[data-slot="execution-options"]'
+  settleVisual(browser, details, { idle: true })
+  if (!browser.count(`${details}[open]`)) browser.click(`${details} > summary`)
+  settleVisual(browser, '[data-slot="worktree-toggle"]', { idle: true })
+}
+
+it.each(['direct', 'gateway'] as const)('uses the host-folder review plugin across all places: %s', async id => {
+  const gateway = id === 'gateway'
+  const server = gateway ? origin : remoteOrigin
+  const base = `${server}${gateway ? '/h/remote-b' : ''}/p/${project}`
+  const api = `${gateway ? '/api/v1/hosts/remote-b' : ''}/api/v1`
+  const host = gateway ? 'main' : 'remote'
+  const { urls, starts } = await tracePlaces(async flush => {
+    const state = saveReviewSetting(base)
+    browser.goto(`${base}/settings`)
+    checkReviewState(host, 'Project', state)
+    browser.screenshotElement('#review-state', join(artifacts, `${id}-field.png`))
+    await flush()
+    browser.goto(`${base}/tasks/${id}`)
+    settleVisual(browser, mark(id))
+    settleVisual(browser, badge)
+    expect(browser.count(`${badge}[aria-label="Under review"]`)).toBe(1)
+    browser.click(trigger)
+    browser.click('[data-action="approve"]')
+    browser.waitForFunction(`document.querySelector('[data-slot="run-title-row"]')?.textContent.includes('Approved ${id}')`)
+    browser.waitForFunction(`!document.querySelector('[data-slot="run-actions-menu"]') && getComputedStyle(document.body).pointerEvents !== 'none'`)
+    settleVisual(browser, trigger, { idle: true })
+    await flush()
+    expect(browser.evaluate(`performance.getEntriesByType('resource').filter(r => r.name.includes('/cockpit/components/')).length`)).toBe(0)
+    browser.click(trigger)
+    browser.click('[data-action="review-dialog"]')
+    settleVisual(browser, `${frame} #review-state`)
+    checkReviewState(host, id, state)
+    browser.screenshot(join(artifacts, `${id}-dialog.png`))
+    dismissWithEscape(browser, { content: frame, focus: trigger })
+    if (gateway) {
+      browser.click(trigger)
+      browser.click('[data-action="private-review"]')
+      const notice = `${frame} [data-slot="plugin-component-remote-notice"]`
+      settleVisual(browser, notice)
+      expect(browser.text(notice)).toContain('Private review is only installed on the remote host')
+      browser.screenshot(join(artifacts, 'notice.png'))
+      dismissWithEscape(browser, { content: frame, focus: trigger })
+    }
+    await flush()
+    openOptions(base)
+    browser.click(option)
+    settleVisual(browser, `${option}[aria-checked="true"]`)
+    browser.screenshotElement(option, join(artifacts, `${id}-option.png`))
+    browser.fill('[data-slot="composer"] textarea', 'Check the review option')
+    browser.click('[aria-label="Start task"]')
+    settleVisual(browser, '[data-route="task-thread"]')
+  })
+  expect(starts).toHaveLength(1)
+  expect(JSON.parse(starts[0]!)).toMatchObject({ pluginOptions: { review: true } })
+  const paths = urls.map(url => url.pathname)
+  expect(paths).toContain(`${api}/p/${project}/review-state/save`)
+  // The boot project uses the default alias, which client-core strips on direct requests.
+  const taskApi = gateway ? `${api}/p/default` : api
+  expect(paths.filter(path => path.includes('/cockpit-actions/'))).toEqual([`${taskApi}/runs/${id}/cockpit-actions/approve`])
+  const assets = urls.filter(url => url.pathname.includes('/cockpit/components/'))
+  expect(assets.filter(url => url.origin !== server || !url.pathname.startsWith('/api/v1/cockpit/components/'))).toEqual([])
+  expect(assets.some(url => url.pathname.includes('/private-review/'))).toBe(false)
+  for (const component of ['review-field', 'review-dialog']) {
+    for (const asset of ['entry.mjs', 'style.css']) expect(paths).toContain(`/api/v1/cockpit/components/${component}/${asset}`)
+  }
+}, 120_000)
+
+it('keeps every review place absent on main without the host-folder plugin', async () => {
+  const base = `${origin}/p/${await bootProjectId(origin)}`
+  const { urls } = await tracePlaces(async flush => {
+    browser.goto(`${base}/settings`)
+    settleVisual(browser, '[data-slot="project-general"]', { idle: true })
+    expect(browser.count('[data-section="review-setup"], #review-state')).toBe(0)
+    await flush()
+    browser.goto(`${base}/settings/review-setup`)
+    settleVisual(browser, '[data-route="not-found"]')
+    openOptions(base)
+    expect(browser.count(option)).toBe(0)
+    await flush()
+    browser.goto(`${base}/tasks/absent`)
+    settleVisual(browser, '[data-slot="task-row"][data-run-id="absent"]', { idle: true })
+    browser.click(trigger)
+    settleVisual(browser, '[data-slot="run-actions-menu"]', { idle: true })
+    browser.screenshot(join(artifacts, 'absent.png'))
+    expect(browser.count(`${badge}, ${mark('absent')}, ${frame}, [data-action="approve"], [data-action="review-dialog"], [data-action="private-review"]`)).toBe(0)
+  })
+  expect(urls.filter(url => /\/cockpit\/components\/(?:review-|private-review)|\/review-state/.test(url.pathname))).toEqual([])
+}, 90_000)
