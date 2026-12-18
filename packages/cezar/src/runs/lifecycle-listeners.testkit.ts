@@ -29,3 +29,34 @@ export function onRunWrite(source: RunLifecycleSource, handler: (run: RunRecord,
     'run.updated': ({ run, source: updateSource }) => handler(run, updateSource),
   });
 }
+
+/**
+ * Resolves once `assertion` stops throwing: checked now, then after each record write `source`
+ * publishes. The store's own write is the signal, so a test that waits on stored state needs no
+ * poll. It rejects with the last assertion error when no write satisfies it within `ms`.
+ */
+export function waitForRunWrite(source: RunLifecycleSource, assertion: () => void, ms = 20_000): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let done = false, queued = false, last: unknown;
+    const finish = (error?: unknown) => {
+      if (done) return;
+      done = true;
+      clearTimeout(guard);
+      stop();
+      if (error === undefined) resolve(); else reject(error);
+    };
+    const check = () => {
+      queued = false;
+      if (done) return;
+      try { assertion(); finish(); } catch (error) { last = error; }
+    };
+    const stop = onRunWrite(source, () => {
+      if (queued || done) return;
+      queued = true;
+      queueMicrotask(check);
+    });
+    // bound: a hang guard only, below the callers' 30 s test timeout so the failure shows the last assertion; every write is the signal.
+    const guard = setTimeout(() => finish(last ?? new Error('no record write satisfied the assertion')), ms);
+    check();
+  });
+}

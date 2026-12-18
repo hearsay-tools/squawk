@@ -11,7 +11,7 @@ import { fixture, scheduledDestroyAttempts, workerCleanupInternals } from './ser
 import { WORKTREE_LOCK_BUSY_PREFIX } from '../../workspaces/workspace-removal.ts';
 import { TaskSessionClient as DelegationService } from '../../server/task-session-client.testkit.ts';
 
-import { f, linux, cadence, settled, destroyOf, betweenAttempts, useDestroyBackoffFixture } from './service-destroy-backoff.testkit.ts';
+import { f, linux, cadence, settled, destroyOf, betweenAttempts, waitForStored, useDestroyBackoffFixture } from './service-destroy-backoff.testkit.ts';
 import { workerCleanups } from '../../workspaces/task-cleanup.ts';
 
 sealTestRunners();
@@ -27,7 +27,7 @@ describe('destroy backoff cadence', { timeout: 30_000 }, () => {
     expect(await f.service.destroy(f.caller, { workerId })).toMatchObject({ state: 'incomplete', remaining: ['worktree', 'branch'] });
     const full = scheduledDestroyAttempts(f.service);
     const termination = vi.spyOn(f.manager, 'awaitRunTermination');
-    await vi.waitFor(() => expect(full.length).toBeGreaterThanOrEqual(3), { timeout: 10_000 });
+    await full.started(3);
     await Promise.all(full.slice(0, 3));
     // Each tick reached termination, the step after the worktree teardown: none stopped short.
     expect(termination.mock.calls.length).toBeGreaterThanOrEqual(3);
@@ -54,7 +54,7 @@ describe('destroy backoff cadence', { timeout: 30_000 }, () => {
     const detach = restarted.registerProject({ home: testHome(), id: 'project', root: f.root, store: f.store, manager: f.manager });
     try {
       restarted.armDestroyRetries('project');
-      await vi.waitFor(() => { for (const { workerId } of [a, b]) expect(destroyOf(workerId)?.retry?.attempts).toBeGreaterThanOrEqual(1); }, { timeout: 10_000 });
+      await waitForStored(() => { for (const { workerId } of [a, b]) expect(destroyOf(workerId)?.retry?.attempts).toBeGreaterThanOrEqual(1); });
       expect(most).toBe(1);
       for (const { workerId } of [a, b]) expect((await betweenAttempts(workerId, () => destroyOf(workerId), restarted))?.error ?? '').not.toContain(WORKTREE_LOCK_BUSY_PREFIX);
     } finally { detach(); }
@@ -71,7 +71,7 @@ describe('destroy backoff cadence', { timeout: 30_000 }, () => {
       return commit(id, retry);
     });
     await f.service.destroy(f.caller, { workerId });
-    await vi.waitFor(() => expect(destroyOf(workerId)?.retry?.needsAttention).toBe(true), { timeout: 10_000 });
+    await waitForStored(() => expect(destroyOf(workerId)?.retry?.needsAttention).toBe(true));
     const first = written.find(entry => entry.needsAttention)!;
     expect(first.attempts).toBe(5);
     // Attempt 5 is the first capped delay (300 ms); jitter only stretches it.
@@ -83,7 +83,7 @@ describe('destroy backoff cadence', { timeout: 30_000 }, () => {
     await cadence({ fastMs: 200, fastCount: 5, capMs: 2_000 });
     const { workerId, workspace, blocker } = await settled();
     await f.service.destroy(f.caller, { workerId });
-    await vi.waitFor(() => expect(destroyOf(workerId)?.retry?.attempts).toBeGreaterThanOrEqual(2), { timeout: 10_000 });
+    await waitForStored(() => expect(destroyOf(workerId)?.retry?.attempts).toBeGreaterThanOrEqual(2));
     const reached = destroyOf(workerId)!.retry!.attempts;
     const writes = vi.spyOn(f.store, 'commitDestroyRetry');
     const full = scheduledDestroyAttempts(f.service);
@@ -92,7 +92,7 @@ describe('destroy backoff cadence', { timeout: 30_000 }, () => {
     // cleared blocker is noticed at the next fast tick. The full attempt that tick starts is real Git
     // work, awaited rather than timed: at load ~90 it outlasted 5 s and was caught mid-`cleaning`
     // (hearsay-tools/cezarion#1109).
-    await vi.waitFor(() => expect(full.length).toBeGreaterThan(0), { timeout: 10_000 });
+    await full.started(1);
     await full[0];
     expect(destroyOf(workerId)).toEqual({ requestedAt: expect.any(String), phase: 'complete', remaining: [] });
     // A completed destroy drops the run's retry state too.
@@ -108,7 +108,7 @@ describe('destroy backoff cadence', { timeout: 30_000 }, () => {
     const { workerId } = await settled();
     await f.service.destroy(f.caller, { workerId });
     // The first tick reaches attention at once; the next one is four seconds out.
-    await vi.waitFor(() => expect(destroyOf(workerId)?.retry?.needsAttention).toBe(true), { timeout: 10_000 });
+    await waitForStored(() => expect(destroyOf(workerId)?.retry?.needsAttention).toBe(true));
     const reads = vi.spyOn(f.store.eventLog, 'readEventsAsync');
     const timers = vi.spyOn(globalThis, 'setTimeout');
     expect(await f.service.destroyForHuman('project', workerId)).toMatchObject({ state: 'incomplete' });
@@ -120,7 +120,7 @@ describe('destroy backoff cadence', { timeout: 30_000 }, () => {
     expect(destroyOf(workerId)?.retry).toBeUndefined();
     // The re-armed tick runs at the 1 s fast cadence, not four seconds out.
     expect(delay).toBe(1_000);
-    await vi.waitFor(() => expect(destroyOf(workerId)?.retry?.attempts).toBe(1), { timeout: 10_000, interval: 20 });
+    await waitForStored(() => expect(destroyOf(workerId)?.retry?.attempts).toBe(1));
   });
 
   it('recomputes the manual Git lock wait after teardown and termination instead of caching the pre-shutdown budget', async () => {

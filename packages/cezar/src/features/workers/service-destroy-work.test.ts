@@ -5,9 +5,9 @@ import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { projectPaths } from '../../project-paths.ts';
-import { betweenAttempts, cadence, destroyOf, f, settled, useDestroyBackoffFixture } from './service-destroy-backoff.testkit.ts';
+import { betweenAttempts, cadence, destroyOf, f, settled, waitForStored, useDestroyBackoffFixture } from './service-destroy-backoff.testkit.ts';
 
 sealTestRunners();
 
@@ -66,7 +66,7 @@ describe('explicit destroy of a worker that holds work', { timeout: 30_000 }, ()
     expect(await f.service.destroy(f.caller, { workerId }, { discardWork: true })).toMatchObject({ state: 'incomplete', remaining: ['worktree', 'branch'] });
     expect(await betweenAttempts(workerId, () => destroyOf(workerId))).toMatchObject({ phase: 'incomplete', discardWork: true });
     blocker!.release();
-    await vi.waitFor(() => expect(destroyOf(workerId)).toMatchObject({ phase: 'complete', remaining: [] }), { timeout: 10_000 });
+    await waitForStored(() => expect(destroyOf(workerId)).toMatchObject({ phase: 'complete', remaining: [] }));
     expect(existsSync(workspace.path)).toBe(false);
   });
 

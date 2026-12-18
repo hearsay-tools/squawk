@@ -12,6 +12,7 @@ import { afterEach, beforeEach, expect, vi } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { testHome } from '../../home/test-home.testkit.ts';
 import { workerDestroyView } from '../../runs/delegation-state.ts';
+import { waitForRunWrite } from '../../runs/lifecycle-listeners.testkit.ts';
 import { openTestRunStore } from '../../runs/run-store-open.testkit.ts';
 import { setRunStatus } from '../../runs/run-store.testkit.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
@@ -112,6 +113,9 @@ export async function settled(block = true) {
 
 /** The destroy as the API shows it: the stored phase plus the run's retry state. */
 export const destroyOf = (workerId: string) => { const run = f.store.getRun(workerId); return run ? workerDestroyView(run) : undefined; };
+
+/** Resolves once `assertion` holds on the fixture's stored state, checked after each record write. */
+export const waitForStored = (assertion: () => void) => waitForRunWrite(f.store.lifecycle, assertion);
 
 /** Runs `read` while no destroy attempt for the worker runs: a read queued on the worker's
  * serialization key sees the state between two attempts, never an attempt's in-progress phase. */
