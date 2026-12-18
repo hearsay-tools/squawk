@@ -55,8 +55,9 @@ export interface SquawkPluginApi {
   registerCockpitNavigation(item: CockpitNavigationDefinition): void;
   /** Return text with an optional link to a page or your own GET handler, or null to omit the line. */
   registerCockpitTaskLine(provider: CockpitTaskLineDefinition): void;
-  /** Add a per-task tab group provider served on `GET /runs/:id/cockpit-items`. */
+  /** Add task menu rows for your own dialogs and server request handlers. */
   registerCockpitTaskAction(provider: CockpitTaskActionDefinition): void;
+  /** Add a per-task tab group provider served on `GET /runs/:id/cockpit-items`. */
   registerCockpitTaskTab(provider: CockpitTaskTabDefinition): void;
   /** Add a server-applied task-list filter chip and bulk-route filter predicate. */
   registerCockpitTaskFilter(filter: CockpitTaskFilterDefinition): void;

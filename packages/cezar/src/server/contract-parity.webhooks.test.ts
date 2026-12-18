@@ -42,7 +42,17 @@ describe('src/contract webhook schemas match WebhooksAppType and the real handle
 
   // ---- AppType carries no webhook routes ---------------------------------------------------
   type CorePaths = keyof ExtractSchema<AppType>;
+  type Notify = (typeof client.api.v1.runs)[':id']['notify']['$post'];
+  type ScopedNotify = (typeof client.api.v1.p)[':projectId']['runs'][':id']['notify']['$post'];
+  type HandlerNotify = (typeof agentHandler.runs)[':id']['notify']['$post'];
+  type _Notify = [
+    Assert<Exact<InferRequestType<Notify>, InferRequestType<HandlerNotify>>>,
+    Assert<WireExact<InferResponseType<Notify, 200>, InferResponseType<HandlerNotify, 200>>>,
+    Assert<Exact<InferResponseType<Notify, 200>, InferResponseType<ScopedNotify, 200>>>,
+  ];
   type _NoWebhooksInCore = [
+    Assert<'/api/v1/runs/:id/notify' extends CorePaths ? false : true>,
+    Assert<'/api/v1/p/:projectId/runs/:id/notify' extends CorePaths ? false : true>,
     Assert<'/api/v1/agent-webhooks' extends CorePaths ? false : true>,
     Assert<'/api/v1/p/:projectId/agent-webhooks' extends CorePaths ? false : true>,
     Assert<'/api/v1/agent-webhooks/:webhook' extends CorePaths ? false : true>,

@@ -809,3 +809,79 @@ it('bounds live-feed row-label prepare() across 100 run.updated events per proje
     store.close();
   }
 });
+
+const requestKind = 'request' as const;
+
+it('binds requests to their provider and refuses unknown, disabled and malformed dispatch', async () => {
+  const { app, store, read, run } = await fixture(true, `export default function setup(api) {
+    api.registerCockpitTaskAction({ id: 'tools', order: 1, enabled: env => env.HSQ_ACTION_TEST !== 'off',
+      handlers: { ping: async (project, run, payload) => project.store.updateRun(run.id, { title: payload.title }) },
+      actions: () => [{ id: 'ping', label: 'Ping', order: 1, icon: 'send',
+        action: { kind: 'request', actionId: 'ping', providerId: 'spoof', payload: { title: 'pinged' } } }] })
+  }`);
+  const post = (path: string, body: unknown) => apiRequest(app, `/api/v1/p/demo/runs/${run.id}/${path}`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+  try {
+    const body = { providerId: 'tools', payload: { title: 'pinged' } };
+    const response = cockpitTaskItemsSchema.parse(await (await read(run.id)).json());
+    expect(response.actions?.[0]?.action).toEqual({ kind: requestKind, actionId: 'ping', ...body });
+    const path = 'cockpit-actions/ping';
+    expect((await post('notify', { notify: false })).status).toBe(404);
+    expect((await post(path, { providerId: 'spoof' })).status).toBe(404);
+    expect((await post('cockpit-actions/unknown', body)).status).toBe(404);
+    expect((await post(path, { ...body, payload: { x: 'x'.repeat(4097) } })).status).toBe(400);
+    expect((await post(path, body)).status).toBe(200);
+    expect(store.getRun(run.id)?.title).toBe('pinged');
+    vi.stubEnv('HSQ_ACTION_TEST', 'off');
+    expect((await post(path, body)).status).toBe(404);
+    expect(cockpitTaskItemsSchema.parse(await (await read(run.id)).json()).actions).toEqual([]);
+  } finally { store.close(); }
+});
+
+it('offers only reachable task destinations, but keeps Stop when a destination disappears', async () => {
+  const { app, store, read, run, home, openEntry } = await fixture(false, undefined, 'default');
+  const { mergeWriteWorkspaceConfig } = await import('../workspace/config.ts');
+  const actions = async () => cockpitTaskItemsSchema.parse(await (await read(run.id)).json()).actions;
+  try {
+    expect(await actions()).toEqual([]);
+    await mergeWriteWorkspaceConfig(config => {
+      const entry = config.projects.find(p => p.id === openEntry.id)!;
+      entry.webhook = { url: 'https://bot.example/hook?secret=hidden' };
+    }, home);
+    const available = await actions();
+    expect(available).toMatchObject([{ id: 'handoff', action: { kind: 'dialog', payload: { mode: 'handoff' } } }]);
+    expect(JSON.stringify(available)).not.toContain('secret');
+    const agent = { id: 'robot', name: 'Private', agent: true, tasks: false, url: 'https://agent.example/' };
+    await mergeWriteWorkspaceConfig(config => {
+      const entry = config.projects.find(p => p.id === openEntry.id)!;
+      delete entry.webhook;
+      entry.webhooks = [agent];
+    }, home);
+    expect(await actions()).toEqual([]);
+    await mergeWriteWorkspaceConfig(config => {
+      const entry = config.projects.find(p => p.id === openEntry.id)!;
+      entry.webhooks = [agent,
+        { id: 'team', name: 'Team bot', agent: false, tasks: true, url: 'https://bot.example/hooks/cez' },
+        { id: 'ops', name: 'Ops pager', agent: true, tasks: true, url: 'https://ops.example/page' },
+      ];
+    }, home);
+    const multiple = await actions();
+    expect(multiple).toMatchObject([{ meta: 'Team bot and Ops pager', action: { payload: { multiple: true } } }]);
+    expect(JSON.stringify(multiple)).not.toContain('Private');
+    store.updateRun(run.id, { notify: true });
+    expect((await actions())?.map(a => a.id)).toEqual(['handoff-note', 'handoff-stop']);
+    await mergeWriteWorkspaceConfig(config => {
+      const entry = config.projects.find(p => p.id === openEntry.id)!;
+      delete entry.webhook;
+      delete entry.webhooks;
+    }, home);
+    expect((await actions())?.map(a => a.id)).toEqual(['handoff-stop']);
+    const res = await apiRequest(app, `/api/v1/runs/${run.id}/cockpit-actions/stop-notify`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ providerId: 'webhooks' }),
+    });
+    expect(res.status).toBe(200);
+    expect(store.getRun(run.id)?.notify).toBeUndefined();
+    expect(store.eventLog.readEvents(run.id)).toContainEqual(expect.objectContaining({ type: 'handoff', notify: false }));
+  } finally { store.close(); }
+});

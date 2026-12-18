@@ -17,7 +17,6 @@ import {
   continueSchema,
   deleteRunQuerySchema,
   messageInputSchema as messageSchema,
-  notifyRunInputSchema,
   openInSchema,
   pinRunInputSchema,
   queuedMessagePatchSchema,
@@ -83,7 +82,7 @@ import type {
   ResolveWorkspaceProfileFn,
   ServerCapabilitiesFn,
 } from './server-types.ts';
-import { notifyRefusal, startOperatorRun } from './start-run-options.ts';
+import { startOperatorRun } from './start-run-options.ts';
 import { jsonZodValidator, paramZodValidator, queryZodValidator } from './validators.ts';
 import { addressedRunId, addressedWait, createSquawkCodeRoutes } from './squawk-codes.ts';
 import { holdTaskWait } from './task-wait.ts';
@@ -264,22 +263,6 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const { store } = c.get('project');
       const run = store.readFlags.setPinned(c.req.valid('param').id, c.req.valid('json').pinned !== false);
       return run ? c.json(run) : c.json({ error: 'not found' }, 404);
-    })
-    .post('/runs/:id/notify', paramZodValidator(runIdParamSchema), jsonZodValidator(notifyRunInputSchema), async (c) => {
-      const project = c.get('project');
-      const { id } = c.req.valid('param');
-      const { notify, message } = c.req.valid('json');
-      if (!project.store.getRun(id)) return c.json({ error: 'not found' }, 404);
-      const refusal = await notifyRefusal(notify, project.id, projectRegistryEntry, capabilities);
-      if (refusal) return c.json({ error: refusal.error }, refusal.status);
-      const run = project.store.updateRun(id, { notify: notify ? true : undefined });
-      if (!run) return c.json({ error: 'not found' }, 404);
-      project.store.eventLog.appendEvent(id, {
-        type: 'handoff',
-        notify,
-        ...(message === undefined ? {} : { message }),
-      });
-      return c.json(run);
     })
     .delete('/runs/:id/auto-resume', (c) => {
       const { store, manager } = c.get('project');
