@@ -554,7 +554,7 @@ it('limits ordered options after isolating disabled, malformed, throwing and slo
   const { cockpitNewTaskOptions, validateNewTaskOptions, initialRunOptions } = await import('../core/cockpit-new-task-options.ts');
   const { Home } = await import('../home/home.ts');
   const project = { id: 'p', root: '/repo', home: Home.sandbox('/tmp/home') };
-  const option = { order: 2, group: 'access', describe: () => ({ kind: 'toggle', label: 'Notes', defaultValue: true }) } as const;
+  const option = { order: 2, group: 'access', describe: () => ({ kind: 'toggle' as const, label: 'Notes', defaultValue: true }) } as const;
   await runPluginSetup(api => {
     for (const id of ['z','y','x','w','v','u','t','s','r']) api.registerCockpitNewTaskOption({ ...option, id });
     api.registerCockpitNewTaskOption({ ...option, id: 'zz', order: 1, validate: () => ({ error: 'refused' }) });

@@ -37,7 +37,7 @@ export function prepareNewTaskOptions(definitions: CockpitNewTaskOptionDefinitio
     if (pending.has(entry.id)) throw new Error(`${seam}: duplicate option '${entry.id}'.`);
     pending.set(entry.id, entry);
   }
-  return () => { for (const [id, entry] of pending) providers.register(id, entry); };
+  return () => pending.forEach((entry, id) => providers.register(id, entry));
 }
 
 function enabled(entry: NewTaskOptionEntry, env: Env) {
