@@ -581,25 +581,25 @@ describe('ForgeCacheStore (hearsay-tools/squawk#5556)', () => {
       expect(store.get(k3)).toBeDefined();
     });
 
-    it('preserves disk LRU order across reopen at a fixed clock', () => {
+    it('preserves disk LRU order across reopen and live peer handles at a fixed clock', () => {
       const clock = makeClock(5_000);
       const kA = makeKey({ argsKey: 'a' });
       const kB = makeKey({ argsKey: 'b' });
       const kC = makeKey({ argsKey: 'c' });
 
       const store1 = track(new ForgeCacheStore({ home, now: clock.now, maxRows: 2 }));
+      const livePeer = track(new ForgeCacheStore({ home, now: clock.now, maxRows: 2 }));
       store1.set(kA, { payloadJson: '{"n":"a"}' });
       store1.set(kB, { payloadJson: '{"n":"b"}' });
       store1.get(kB);
       store1.get(kB);
       store1.close();
 
-      const store2 = track(new ForgeCacheStore({ home, now: clock.now, maxRows: 2 }));
-      expect(store2.get(kA)?.payloadJson).toBe('{"n":"a"}');
-      store2.set(kC, { payloadJson: '{"n":"c"}' });
-      expect(store2.get(kB)).toBeUndefined();
-      expect(store2.get(kA)).toBeDefined();
-      expect(store2.get(kC)).toBeDefined();
+      expect(livePeer.get(kA)?.payloadJson).toBe('{"n":"a"}');
+      livePeer.set(kC, { payloadJson: '{"n":"c"}' });
+      expect(livePeer.get(kB)).toBeUndefined();
+      expect(livePeer.get(kA)).toBeDefined();
+      expect(livePeer.get(kC)).toBeDefined();
     });
 
     it('enforces maxBytes using UTF-8 byte length and evicts oldest rows until within cap', () => {
@@ -740,10 +740,10 @@ describe('ForgeCacheStore (hearsay-tools/squawk#5556)', () => {
       expect(store.get(key)?.payloadJson).toBe('{"v1":true}');
       store.close();
 
-      // Foreign SQLite DB (unrelated table, app_id=0) must never be unlinked or switched to WAL.
+      // Foreign unmarked SQLite DB (even if it also has a forge_cache_entries table) is never unlinked.
       const foreignPath = join(root, 'foreign.db');
       const foreign = new DatabaseSync(foreignPath);
-      foreign.exec("CREATE TABLE runs (id TEXT PRIMARY KEY); INSERT INTO runs VALUES ('r1');");
+      foreign.exec("CREATE TABLE forge_cache_entries (id INTEGER PRIMARY KEY); CREATE TABLE runs (id TEXT PRIMARY KEY); INSERT INTO runs VALUES ('r1');");
       foreign.close();
       const warnings: string[] = [];
       const guarded = track(new ForgeCacheStore({ dbPath: foreignPath, now: clock.now, onWarning: (m) => warnings.push(m) }));

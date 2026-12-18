@@ -634,9 +634,13 @@ export class ForgeCacheStore {
     const stmts = this.statements;
     if (!stmts) return entry;
     try {
-      stmts.touch.run(accessedAt, entry.contextKey, entry.forgeId, entry.method, entry.argsKey);
+      const row = stmts.touch.get(accessedAt, entry.contextKey, entry.forgeId, entry.method, entry.argsKey) as
+        | { accessed_at?: unknown }
+        | undefined;
+      const committedAt = typeof row?.accessed_at === 'number' ? row.accessed_at : accessedAt;
+      if (committedAt > this.lastAccessTick) this.lastAccessTick = committedAt;
       this.refreshFileIdentity();
-      return { ...entry, accessedAt };
+      return { ...entry, accessedAt: committedAt };
     } catch (error) {
       const outcome = this.handleSqliteError(error);
       return outcome === 'rebuilt' ? undefined : entry;
@@ -761,6 +765,18 @@ export class ForgeCacheStore {
     }
   }
 
+  private loadPendingMaskFromSidecars(): void {
+    if (this.dbPath === null) return;
+    try {
+      const claimed = claimEvictionDrainFiles(this.dbPath);
+      if (claimed.invalidations.length > 0) {
+        this.pendingDiskInvalidations = claimed.invalidations;
+      }
+    } catch (error) {
+      this.handleSqliteError(error);
+    }
+  }
+
   private flushPendingDiskInvalidations(busyTimeoutMs?: number): boolean {
     if (this.dbPath === null) return true;
     const health = this.checkDatabaseFile();
@@ -769,33 +785,18 @@ export class ForgeCacheStore {
     const stmts = this.statements;
     if (!db || !stmts) return false;
 
-    let drainFiles: string[];
-    let toApply: PendingDiskInvalidation[];
-    try {
-      const claimed = claimEvictionDrainFiles(this.dbPath);
-      drainFiles = claimed.files;
-      toApply = claimed.invalidations;
-    } catch (error) {
-      const outcome = this.handleSqliteError(error);
-      return outcome === 'rebuilt' || outcome === 'fallback';
-    }
-
-    // Sidecar/drain files are the durable source of truth: if none remain, a peer already
-    // drained and committed them, so clear stale in-memory masks without re-deleting fresh rows.
-    if (drainFiles.length === 0 || toApply.length === 0) {
-      if (drainFiles.length > 0) removeEvictionDrainFiles(drainFiles);
-      this.pendingDiskInvalidations = [];
-      return true;
-    }
-
-    this.pendingDiskInvalidations = toApply;
     try {
       if (busyTimeoutMs !== undefined) {
         db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
       }
+      let drainFiles: string[] = [];
       db.exec('BEGIN IMMEDIATE');
       try {
-        for (const inv of toApply) {
+        // Claim and read drain files inside the write lock so concurrent drainers never
+        // snapshot a drain before a peer commits, removes it, and inserts fresh rows.
+        const claimed = claimEvictionDrainFiles(this.dbPath);
+        drainFiles = claimed.files;
+        for (const inv of claimed.invalidations) {
           applyDiskInvalidation(stmts, inv);
         }
         db.exec('COMMIT');
@@ -804,11 +805,15 @@ export class ForgeCacheStore {
         throw inner;
       }
       this.pendingDiskInvalidations = [];
-      removeEvictionDrainFiles(drainFiles);
+      if (drainFiles.length > 0) removeEvictionDrainFiles(drainFiles);
       this.refreshFileIdentity();
       return true;
     } catch (error) {
       const outcome = this.handleSqliteError(error);
+      if (outcome === 'transient') {
+        this.loadPendingMaskFromSidecars();
+        return false;
+      }
       return outcome === 'rebuilt' || outcome === 'fallback';
     } finally {
       if (busyTimeoutMs !== undefined && this.db === db && db.isOpen) {

@@ -85,23 +85,32 @@ const SELECT_COLUMNS = `
 
 const STATEMENTS_SQL = {
   get: `SELECT ${SELECT_COLUMNS} FROM forge_cache_entries WHERE context_key = ? AND forge_id = ? AND method = ? AND args_key = ?`,
-  touch: 'UPDATE forge_cache_entries SET accessed_at = ? WHERE context_key = ? AND forge_id = ? AND method = ? AND args_key = ?',
+  touch: `
+    UPDATE forge_cache_entries
+    SET accessed_at = MAX(?, COALESCE((SELECT MAX(accessed_at) FROM forge_cache_entries), 0) + 1)
+    WHERE context_key = ? AND forge_id = ? AND method = ? AND args_key = ?
+    RETURNING accessed_at
+  `,
   upsert: `
     INSERT INTO forge_cache_entries (
       context_key, forge_id, method, args_key,
       payload_json, synced_at, last_error, retry_after, byte_size, accessed_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (
+      ?, ?, ?, ?, ?, ?, ?, ?, ?,
+      MAX(?, COALESCE((SELECT MAX(accessed_at) FROM forge_cache_entries), 0) + 1)
+    )
     ON CONFLICT (context_key, forge_id, method, args_key) DO UPDATE SET
       payload_json = excluded.payload_json,
       synced_at = excluded.synced_at,
       last_error = excluded.last_error,
       retry_after = excluded.retry_after,
       byte_size = excluded.byte_size,
-      accessed_at = excluded.accessed_at
+      accessed_at = MAX(excluded.accessed_at, COALESCE((SELECT MAX(accessed_at) FROM forge_cache_entries), 0) + 1)
   `,
   recordError: `
     UPDATE forge_cache_entries
-    SET last_error = ?, retry_after = ?, accessed_at = ?
+    SET last_error = ?, retry_after = ?,
+        accessed_at = MAX(?, COALESCE((SELECT MAX(accessed_at) FROM forge_cache_entries), 0) + 1)
     WHERE context_key = ? AND forge_id = ? AND method = ? AND args_key = ?
   `,
   deleteOne: 'DELETE FROM forge_cache_entries WHERE context_key = ? AND forge_id = ? AND method = ? AND args_key = ?',
@@ -523,9 +532,8 @@ export function assertCacheDatabaseOwnership(db: DatabaseSync, dbPath: string): 
   if (appId !== 0) {
     throw new ForgeCacheForeignDatabaseError(`${dbPath} has foreign SQLite application_id ${appId}`);
   }
-  const tables = listUserTables(db);
-  if (tables.length > 0 && !tables.includes('forge_cache_entries')) {
-    throw new ForgeCacheForeignDatabaseError(`${dbPath} contains non-cache SQLite tables`);
+  if (listUserTables(db).length > 0) {
+    throw new ForgeCacheForeignDatabaseError(`${dbPath} is an unmarked existing SQLite database`);
   }
 }
 
