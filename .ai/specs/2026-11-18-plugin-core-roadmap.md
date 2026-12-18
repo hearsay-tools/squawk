@@ -909,7 +909,7 @@ and CSS only from the main server. A remote-only component shows a notice instea
 The [browser proof](../../packages/web/e2e/component-places.e2e.ts) uses a host-folder plugin
 directly, through a remote host and with its contributions absent. The cockpit lint rule
 `cez/no-plugin-feature-in-cockpit` and CSS checks now guard Webhooks in `packages/web/src`
-with zero baseline entries. The 27 server `feature-folder-escape` entries remain separate work.
+with zero baseline entries. The remaining Webhooks server `feature-folder-escape` entries are separate work.
 
 After the fourth epic every kind of place exists: navigation items, task lines, screens, data
 places and component places. Later epics move the Activity and GitHub screens, the Preview

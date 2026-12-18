@@ -382,8 +382,10 @@ its own browser state, for example a list of draft destinations with a test butt
     place. The cockpit supplies the draft scope and save bar. Register drafts
     with `useSettingsDraft` from the cockpit kit.
   - Set `requiresSettingsAdmin: true` for restricted settings. Without a grant,
-    the hosted cockpit shows `hsq remote-settings enable`. Protect custom write
-    handlers with `context.settingsAdmin()` and return HTTP 409 on denial.
+    the hosted cockpit shows `hsq remote-settings enable`. The server automatically
+    rejects writes to the registered data `writeRoute` with HTTP 409 before
+    calling the handler. For custom writes outside that policy, check
+    `context.settingsAdmin()` and return HTTP 409 on denial.
 - `registerCockpitTaskAction({ id, order, actions, handlers? })` adds rows to
   Run actions. Return rows from `actions(project, run, env)`. A `dialog` action
   names a `task-dialog` component in this plugin. A `request` action names an
