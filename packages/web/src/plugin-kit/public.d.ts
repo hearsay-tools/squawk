@@ -195,3 +195,18 @@ export type PluginComponentProps = {
   payload?: Record<string, unknown>
   onClose?: () => void
 }
+
+export const Badge: View<ComponentProps<'span'> & { variant?: 'secondary' | 'default' | 'destructive' | 'outline' | 'ghost' | 'link' }>
+export const SettingsField: View<{
+  title: string; hint: string; wide?: boolean; children?: ReactNode; more?: ReactNode; saved?: boolean
+  reportsDirty?: boolean; controlId?: string; hintId?: string; slot?: string; action?: ReactNode; toggle?: ReactNode
+}>
+export function ImplicitSubmit(): ReactElement
+export function useSettingsDraft(draft: {
+  dirty: boolean; invalid?: boolean; busy?: boolean; holdsReload?: boolean; save(): Promise<unknown>; discard(): void
+}): void
+export function toast(message: string): void
+export function sameJson<T>(a: T, b: T): boolean
+export function useSavedDraft<T>(saved: T, equal?: (a: T, b: T) => boolean): [T, (next: import('react').SetStateAction<T>) => void]
+export function useUnsentDraft(unsent: boolean): void
+export function useInvalidateCockpitQueries(): (key: 'projects') => Promise<void>

@@ -92,3 +92,6 @@ export function renderWithCockpitKit(ui: ReactElement, options: CockpitTestOptio
   }
   return { ...render(ui, { wrapper: Wrapper }), queryClient }
 }
+
+export { SettingsDraftScope } from '@/routes/settings/settings-save-bar'
+export { hasUnsentInput, trackTyping } from '@/lib/version-reload'

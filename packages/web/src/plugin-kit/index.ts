@@ -1,3 +1,5 @@
+import { useQueryClient } from '@tanstack/react-query'
+import { workspaceQueryKeys } from '@/api/query-keys'
 import { useResolvedRunner as useCockpitRunner } from '@/api/runners'
 import { ApiError } from '@/api/client-core'
 
@@ -76,3 +78,16 @@ export { ListDetailScreen } from './list-detail-screen'
 export type { ListDetailFrame, ListDetailItem, ListDetailPage, ListDetailScreenProps, ListDetailSlots } from './public'
 
 export type { PluginComponentProps } from './public'
+
+// ---- Embedded settings and project registry refresh --------------------------------------
+export { Badge } from '@/components/ui/badge'
+export { toast } from '@/components/ui/toaster'
+export { sameJson, useSavedDraft } from '@/lib/saved-draft'
+export { useUnsentDraft } from '@/lib/version-reload'
+export { SettingsField } from '@/routes/settings/settings-field'
+export { ImplicitSubmit, useSettingsDraft } from '@/routes/settings/settings-save-bar'
+
+export function useInvalidateCockpitQueries() {
+  const client = useQueryClient()
+  return (key: 'projects') => client.invalidateQueries({ queryKey: workspaceQueryKeys[key] })
+}

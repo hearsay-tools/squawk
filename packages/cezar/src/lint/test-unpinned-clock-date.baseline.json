@@ -329,7 +329,6 @@
     "packages/web/src/routes/settings/project-general.test.tsx": 4,
     "packages/web/src/routes/settings/project-location.test.tsx": 2,
     "packages/web/src/routes/settings/projects-section.test.tsx": 6,
-    "packages/web/src/routes/settings/webhooks/webhooks-section.test.tsx": 2,
     "packages/web/src/routes/task-git/report-reader-extraction.test.tsx": 1,
     "packages/web/src/routes/task-git/report-reader.test.tsx": 1,
     "packages/web/src/routes/task-git/task-changes.test.tsx": 1,

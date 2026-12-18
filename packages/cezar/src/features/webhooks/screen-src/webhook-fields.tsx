@@ -1,15 +1,13 @@
 import { useId } from 'react'
 
-import { WEBHOOK_TRIGGERS } from '@open-mercato/cezar-api-client/contract/attention'
+import { WEBHOOK_TRIGGERS } from '@hearsay-tools/squawk/plugin/contract/attention-constants'
 import {
   PROJECT_WEBHOOK_DESCRIPTION_MAX_LENGTH,
   PROJECT_WEBHOOK_NAME_MAX_LENGTH,
   PROJECT_WEBHOOK_TOKEN_MAX_LENGTH,
   PROJECT_WEBHOOK_URL_MAX_LENGTH,
-} from '@open-mercato/cezar-api-client/contract/project-limits'
-import { Input } from '@/components/ui/input'
-import { Switch } from '@/components/ui/switch'
-import { Textarea } from '@/components/ui/textarea'
+} from '@hearsay-tools/squawk/plugin/contract/project-limits'
+import { Input, Switch, Textarea } from '@hearsay-tools/squawk/cockpit-kit'
 import { TRIGGER_LABELS } from './trigger-labels'
 import type { WebhookDraft } from './webhook-draft'
 

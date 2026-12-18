@@ -5,7 +5,6 @@ import type {
   CheckoutProjectInput,
   CreateAgentProfileInput,
   CreateProjectInput,
-  CreateProjectWebhookInput,
   ForgeInfo,
   HealthResponse,
   ProjectListEntry,
@@ -15,7 +14,6 @@ import type {
   SelectAgentProfileInput,
   UpdateAgentProfileInput,
   UpdateProjectInput,
-  UpdateProjectWebhookInput,
 } from '@open-mercato/cezar-api-client'
 import { liveRefetchInterval } from '@/lib/live-refetch'
 import { githubRepoBase } from '@/lib/github-repo-base'
@@ -33,7 +31,6 @@ import {
   connectProvider,
   createAgentProfile,
   createProject,
-  createProjectWebhook,
   getAgentAccountStatus,
   getAgentProfiles,
   getGithubOwners,
@@ -45,14 +42,10 @@ import {
   registerProject,
   removeAgentProfile,
   removeProject,
-  removeProjectWebhook,
   retryProviderAuth,
   selectAgentProfile,
-  testOneProjectWebhook,
-  testProjectWebhook,
   updateAgentProfile,
   updateProject,
-  updateProjectWebhook,
 } from './client'
 
 export function useProviderStatus() {
@@ -274,71 +267,7 @@ function applyProjectPatch(
   const tags = 'tags' in patch && patch.tags !== undefined ? patch.tags : project.tags
   const normalized = tags === null || tags === undefined ? [] : normalizeTagsForDisplay(tags)
   if (normalized.length > 0) next.tags = normalized
-  // The token is write-only (#589): an omitted one keeps whatever was set, `''` clears it.
-  if ('webhook' in patch && patch.webhook !== undefined) {
-    if (patch.webhook === null) delete next.webhook
-    else {
-      const tokenSet = patch.webhook.token === undefined ? project.webhook?.tokenSet ?? false : patch.webhook.token !== ''
-      next.webhook = { url: patch.webhook.url, tokenSet }
-    }
-  }
   return next
-}
-
-/** "Send test" (#589) — the answer is the result; nothing cached changes. */
-export function useTestProjectWebhook() {
-  return useMutation({ mutationFn: (projectId: string) => testProjectWebhook(projectId), retry: false })
-}
-
-/**
- * The project-webhook mutations (hearsay-tools/cezarion#1576). Not optimistic: each form keeps
- * its own draft, so nothing reads the cache between the click and the answer. The answer's
- * `project` replaces the cached entry, and the invalidate re-reads the registry.
- */
-function useProjectWebhookMutation<TVariables, TResult extends { project: ProjectListEntry }>(
-  mutationFn: (variables: TVariables) => Promise<TResult>,
-) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn,
-    retry: false,
-    onSuccess: ({ project: updated }) => {
-      queryClient.setQueryData<ProjectsResponse>(workspaceQueryKeys.projects, (current) =>
-        current === undefined
-          ? current
-          : { ...current, projects: current.projects.map((project) => (project.id === updated.id ? updated : project)) },
-      )
-    },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.projects }),
-  })
-}
-
-export function useCreateProjectWebhook() {
-  return useProjectWebhookMutation((variables: { projectId: string } & CreateProjectWebhookInput) => {
-    const { projectId, ...input } = variables
-    return createProjectWebhook(projectId, input)
-  })
-}
-
-export function useUpdateProjectWebhook() {
-  return useProjectWebhookMutation((variables: { projectId: string; webhookId: string } & UpdateProjectWebhookInput) => {
-    const { projectId, webhookId, ...input } = variables
-    return updateProjectWebhook(projectId, webhookId, input)
-  })
-}
-
-export function useRemoveProjectWebhook() {
-  return useProjectWebhookMutation(({ projectId, webhookId }: { projectId: string; webhookId: string }) =>
-    removeProjectWebhook(projectId, webhookId),
-  )
-}
-
-/** "Send test" for one webhook — the answer is the result; nothing cached changes. */
-export function useTestOneProjectWebhook() {
-  return useMutation({
-    mutationFn: ({ projectId, webhookId }: { projectId: string; webhookId: string }) => testOneProjectWebhook(projectId, webhookId),
-    retry: false,
-  })
 }
 
 /**

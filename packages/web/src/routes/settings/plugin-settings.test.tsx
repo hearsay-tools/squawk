@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import { cockpitSettingsReadSchema, type CockpitSettingsSection } from '@open-mercato/cezar-api-client/contract/cockpit-items'
@@ -7,6 +7,8 @@ import { healthPayloadSchema } from '@/api/health-payload'
 import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
+import { useHostHealth } from '@/lib/capabilities'
+import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
 import { AppRoutes, matchProjectRoute, pageTitleContext } from '@/routes'
 import { chooseOption } from '@/test/option-select.testkit'
 
@@ -262,4 +264,20 @@ it('keeps a denied component draft for Discard and refreshes the grant after a r
   expect(screen.getByRole('button', { name: 'Save' }).hasAttribute('disabled')).toBe(true)
   fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
   expect(input.value).toBe('')
+})
+
+
+it('retains cached fields only on the same host', () => {
+  const cached = healthPayloadSchema.parse({ ...health, cockpitSettingsFields: [
+    { id: 'editor', kind: 'component', componentId: 'editor', section: 'project-general', order: 0 },
+  ] })
+  const { result, rerender } = renderHook(({ loaded }) => useHostHealth(loaded ? cached as Parameters<typeof useHostHealth>[0] : undefined),
+    { initialProps: { loaded: true } })
+  rerender({ loaded: false })
+  expect(result.current?.cockpitSettingsFields).toHaveLength(1)
+  try {
+    initHostContext({ pathname: '/h/other/' })
+    rerender({ loaded: false })
+    expect(result.current).toBeUndefined()
+  } finally { resetHostContextForTests() }
 })

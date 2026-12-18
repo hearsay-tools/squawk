@@ -1,22 +1,27 @@
 import { useState, type FormEvent } from 'react'
 
 import {
-  useCreateProjectWebhook,
-  useRemoveProjectWebhook,
-  useTestOneProjectWebhook,
-  useUpdateProjectWebhook,
-} from '@/api/queries'
-import type { ProjectWebhook, TestProjectWebhookResponse } from '@open-mercato/cezar-api-client'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Disclosure, DisclosureContent, DisclosureTrigger } from '@/components/ui/disclosure'
-import { toast } from '@/components/ui/toaster'
-import { useUnsentDraft } from '@/lib/version-reload'
-import { sameJson, useSavedDraft } from '@/lib/saved-draft'
-import { webhookLabel } from '@/lib/webhook'
+  Badge, Button, Disclosure, DisclosureContent, DisclosureTrigger, ImplicitSubmit, sameJson, toast,
+  useSavedDraft, useSettingsDraft, useUnsentDraft,
+} from '@hearsay-tools/squawk/cockpit-kit'
+import type { ProjectWebhook, TestProjectWebhookResponse } from '@hearsay-tools/squawk/plugin/contract/projects'
+import { useWebhookAction, type Changed } from './webhook-api'
 import { createBody, draftFrom, EMPTY_DRAFT, hasDraftChanges, updateBody, type WebhookDraft } from './webhook-draft'
 import { WebhookFields } from './webhook-fields'
-import { ImplicitSubmit, useSettingsDraft } from '../settings-save-bar'
+
+
+/** How the cockpit names a task webhook (#589): host and path, never the query string or any
+ *  credentials in the URL, which may carry a secret the user would rather not have on screen.
+ *  Falls back to the input when it does not parse. */
+function webhookLabel(url: string): string {
+  try {
+    const parsed = new URL(url)
+    const path = parsed.pathname === '/' ? '' : parsed.pathname.replace(/\/$/, '')
+    return `${parsed.host}${path}` || url
+  } catch {
+    return url
+  }
+}
 
 type Feedback = { tone: 'ok' | 'danger' | 'alert'; text: string }
 
@@ -57,16 +62,16 @@ const formClass = 'flex flex-col gap-3 border-bs border-border p-3'
  */
 export function WebhookCard({
   projectId,
+  changed,
   webhook,
   defaultOpen = false,
 }: {
   projectId: string
+  changed: Changed
   webhook: ProjectWebhook
   defaultOpen?: boolean
 }) {
-  const update = useUpdateProjectWebhook()
-  const remove = useRemoveProjectWebhook()
-  const test = useTestOneProjectWebhook()
+  const action = useWebhookAction(projectId, changed, webhook.id)
   const [open, setOpen] = useState(defaultOpen)
   const [draft, setDraft] = useSavedDraft<WebhookDraft>(draftFrom(webhook), sameJson)
   const [feedback, setFeedback] = useState<Feedback | null>(null)
@@ -74,28 +79,24 @@ export function WebhookCard({
   const body = updateBody(draft, webhook)
   const dirty = Object.keys(body).length > 0
   const complete = draft.name.trim() !== '' && draft.url.trim() !== ''
-  const busy = update.isPending || remove.isPending || test.isPending
-  const ids = { projectId, webhookId: webhook.id }
+  const busy = action.busy
 
   /** Rejects on failure, so the page's save bar keeps this card counted as unsaved. */
   const save = () => {
     setFeedback(null)
-    return update.mutateAsync(
-      { ...ids, ...body },
-      {
-        onSuccess: () => setDraft((current) => ({ ...current, token: '' })),
-        onError: (error: Error) => setFeedback(notSaved(error, 'Save')),
-      },
+    return action.update(body).then(
+      () => setDraft((current) => ({ ...current, token: '' })),
+      (error: Error) => { setFeedback(notSaved(error, 'Save')); throw error },
     )
   }
   // Enter, Send test, Clear token and Remove write on their own: while one runs, the bar waits.
   useSettingsDraft({ dirty, invalid: !complete, busy, save, discard: () => setDraft(draftFrom(webhook)) })
 
   const runTest = () =>
-    test.mutate(ids, {
-      onSuccess: (answer) => setFeedback(testFeedback(answer)),
-      onError: (error: Error) => setFeedback({ tone: 'danger', text: error.message }),
-    })
+    void action.test().then(
+      answer => setFeedback(testFeedback(answer)),
+      (error: Error) => setFeedback({ tone: 'danger', text: error.message }),
+    )
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault()
@@ -151,12 +152,9 @@ export function WebhookCard({
                   data-action="webhook-clear-token"
                   disabled={busy}
                   onClick={() =>
-                    update.mutate(
-                      { ...ids, token: '' },
-                      {
-                        onSuccess: () => toast('Webhook token cleared'),
-                        onError: (error: Error) => setFeedback({ tone: 'danger', text: `Token not cleared: ${error.message}.` }),
-                      },
+                    void action.update({ token: '' }).then(
+                      () => toast('Webhook token cleared'),
+                      (error: Error) => setFeedback({ tone: 'danger', text: `Token not cleared: ${error.message}.` }),
                     )
                   }
                 >
@@ -171,10 +169,10 @@ export function WebhookCard({
                 aria-label={`Remove ${webhook.name}`}
                 disabled={busy}
                 onClick={() =>
-                  remove.mutate(ids, {
-                    onSuccess: () => toast(`${webhook.name} removed`),
-                    onError: (error: Error) => setFeedback({ tone: 'danger', text: `Not removed: ${error.message}.` }),
-                  })
+                  void action.remove().then(
+                    () => toast(`${webhook.name} removed`),
+                    (error: Error) => setFeedback({ tone: 'danger', text: `Not removed: ${error.message}.` }),
+                  )
                 }
               >
                 Remove
@@ -193,14 +191,16 @@ export function WebhookCard({
  *  card, and this one goes away. */
 export function NewWebhookCard({
   projectId,
+  changed,
   onCreated,
   onCancel,
 }: {
   projectId: string
+  changed: Changed
   onCreated: (webhook: ProjectWebhook) => void
   onCancel: () => void
 }) {
-  const create = useCreateProjectWebhook()
+  const action = useWebhookAction(projectId, changed)
   const [draft, setDraft] = useState<WebhookDraft>(EMPTY_DRAFT)
   const [feedback, setFeedback] = useState<Feedback | null>(null)
   const complete = draft.name.trim() !== '' && draft.url.trim() !== ''
@@ -209,16 +209,10 @@ export function NewWebhookCard({
   const onSubmit = (event: FormEvent) => {
     event.preventDefault()
     setFeedback(null)
-    if (!complete) return
-    create.mutate(
-      { projectId, ...createBody(draft) },
-      {
-        onSuccess: ({ webhook }) => {
-          toast(`${webhook.name} created`)
-          onCreated(webhook)
-        },
-        onError: (error: Error) => setFeedback(notSaved(error, 'Create')),
-      },
+    if (!complete || action.busy) return
+    void action.create(createBody(draft)).then(
+      webhook => { toast(`${webhook.name} created`); onCreated(webhook) },
+      (error: Error) => setFeedback(notSaved(error, 'Create')),
     )
   }
 
@@ -228,10 +222,10 @@ export function NewWebhookCard({
       <form data-slot="webhook-form" data-reports-dirty="" aria-label="New webhook" className={formClass} onSubmit={onSubmit}>
         <WebhookFields draft={draft} tokenSet={false} onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))} />
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" size="sm" variant="outline" data-action="webhook-create" disabled={create.isPending || !complete}>
+          <Button type="submit" size="sm" variant="outline" data-action="webhook-create" disabled={action.busy || !complete}>
             Create
           </Button>
-          <Button type="button" size="sm" variant="ghost" data-action="webhook-cancel" disabled={create.isPending} onClick={onCancel}>
+          <Button type="button" size="sm" variant="ghost" data-action="webhook-cancel" disabled={action.busy} onClick={onCancel}>
             Cancel
           </Button>
         </div>

@@ -210,7 +210,6 @@ describe('the General page', () => {
     await waitFor(() => expect(document.querySelector('[data-slot="project-facts"]')).not.toBeNull())
     expect(load).not.toHaveBeenCalled()
     expect(document.querySelector('[data-slot="project-webhooks"]')).toBeNull()
-    client.setQueryData(key, registration)
     client.setQueryData(key, { ...registration, cockpitComponents: [editor] })
     const input = await screen.findByLabelText<HTMLInputElement>('Webhook draft')
     expect(document.querySelector('[data-slot="project-webhooks"]')).toBe(input)
@@ -221,6 +220,20 @@ describe('the General page', () => {
     expect(load).toHaveBeenCalledTimes(1)
     client.setQueryData(key, { cockpitComponents: [editor] })
     await waitFor(() => expect(document.querySelector('[data-slot="project-webhooks"]')).toBeNull())
+  })
+
+  it('does not request the module if only the field is registered', async () => {
+    load.mockClear()
+    const client = seededClient()
+    client.setQueryData(['demo', 'health'], {
+      cockpitSettingsFields: [{ id: 'webhooks', section: 'project-general', kind: 'component', order: 10, componentId: 'editor' }],
+    })
+    render(<QueryClientProvider client={client}><SidebarOriginProvider>
+      <MemoryRouter initialEntries={['/p/demo/settings']}><AppRoutes /></MemoryRouter>
+    </SidebarOriginProvider></QueryClientProvider>)
+    await waitFor(() => expect(document.querySelector('[data-slot="project-facts"]')).not.toBeNull())
+    expect(load).not.toHaveBeenCalled()
+    expect(document.querySelector('[data-slot="project-webhooks"]')).toBeNull()
   })
 
   it('hides Webhooks when absent', async () => {

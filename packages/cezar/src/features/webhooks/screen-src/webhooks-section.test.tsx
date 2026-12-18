@@ -1,19 +1,15 @@
-import { QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { ProjectListEntry, ProjectWebhook } from '@open-mercato/cezar-api-client'
-import { WEBHOOK_TRIGGERS } from '@open-mercato/cezar-api-client/contract/attention'
-import { useProjects, workspaceQueryKeys } from '@/api/queries'
-import { createQueryClient } from '@/api/query-client'
-import { hasUnsentInput, trackTyping } from '@/lib/version-reload'
+import type { ProjectWebhook } from '@hearsay-tools/squawk/plugin/contract/projects'
+import { WEBHOOK_TRIGGERS } from '@hearsay-tools/squawk/plugin/contract/attention-constants'
+import { hasUnsentInput, renderWithCockpitKit, SettingsDraftScope, trackTyping } from '@hearsay-tools/squawk/cockpit-kit/test'
 import { ProjectWebhooksField } from './webhooks-section'
-import { SettingsDraftScope } from '../settings-save-bar'
 
 /**
  * Settings → General → Webhooks (hearsay-tools/cezarion#1576): several webhooks per project,
  * one card and one form each. The fake server below keeps the list the way the real routes do,
- * so the registry refetch after each write answers with what was written.
+ * so the webhooks refetch after each write answers with what was written.
  */
 
 let webhooks: ProjectWebhook[] = []
@@ -22,19 +18,7 @@ let requests: Array<{ method: string; url: string; body?: unknown }> = []
 let refuse: string | null = null
 /** While set, a PATCH waits on it before answering. */
 let holdPatch: Promise<void> | null = null
-/** The query client of the last `renderSection`, to push a registry refresh from another tab. */
-let lastClient: ReturnType<typeof createQueryClient>
-
-const entry = (): ProjectListEntry => ({
-  id: 'demo',
-  name: 'demo-project',
-  root: '/Users/me/code/demo-project',
-  addedAt: '2026-07-20T10:00:00.000Z',
-  lastOpenedAt: '2026-08-01T10:00:00.000Z',
-  source: 'local',
-  status: 'ok',
-  ...(webhooks.length > 0 ? { webhooks } : {}),
-})
+const entry = () => ({ id: 'demo', webhooks })
 
 const hook = (id: string, extra: Partial<ProjectWebhook> = {}): ProjectWebhook => ({
   id,
@@ -66,9 +50,8 @@ function serve() {
       requests.push({ method, url, body })
       const json = (payload: unknown, status = 200) =>
         new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } })
-      if (url === '/api/v1/projects' && method === 'GET') {
-        return json({ projects: [entry()], bootProject: 'demo', projectsDir: '~/cezar/projects' })
-      }
+      if (url === '/api/v1/projects/demo/webhooks' && method === 'GET') return json({ webhooks })
+      if (url === '/api/v1/projects/other/webhooks' && method === 'GET') return json({ webhooks: [] })
       const match = /^\/api\/v1\/projects\/demo\/webhooks(?:\/([^/]+))?(\/test)?$/.exec(url)
       if (!match) return new Promise<never>(() => {})
       const [, id, isTest] = match
@@ -103,24 +86,10 @@ function serve() {
   )
 }
 
-/** Renders the section the way General does: from the registry query, so each write's answer
- *  and refetch reach the cards. */
-function Live() {
-  const project = useProjects().data?.projects[0]
-  return project ? <ProjectWebhooksField project={project} /> : null
-}
-
-function renderSection() {
-  const client = createQueryClient()
-  client.setQueryData(workspaceQueryKeys.projects, { projects: [entry()], bootProject: 'demo', projectsDir: '~/cezar/projects' })
-  lastClient = client
-  return render(
-    <QueryClientProvider client={client}>
-      <SettingsDraftScope>
-        <Live />
-      </SettingsDraftScope>
-    </QueryClientProvider>,
-  )
+async function renderSection() {
+  const view = renderWithCockpitKit(<SettingsDraftScope><ProjectWebhooksField projectId="demo" /></SettingsDraftScope>, { projectId: 'demo' })
+  await screen.findByRole('button', { name: 'Add webhook' })
+  return view
 }
 
 const card = (name: string) => {
@@ -147,7 +116,8 @@ afterEach(() => {
 
 describe('Webhooks', () => {
   it('starts empty, and Add webhook opens a draft that Create posts', async () => {
-    renderSection()
+    const { queryClient } = await renderSection()
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries')
     expect(screen.getByText(/^No webhooks yet\./)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Add webhook' }))
     expect(screen.queryByText(/^No webhooks yet\./)).toBeNull()
@@ -168,22 +138,34 @@ describe('Webhooks', () => {
     })
     // The draft becomes a normal card, opened, with the token write-only.
     await waitFor(() => expect(screen.queryByRole('form', { name: 'New webhook' })).toBeNull())
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['workspace', 'projects'] })
     const saved = card('Team bot')
     expect(saved.getByLabelText('Token').getAttribute('placeholder')).toContain('Token set')
     expect((saved.getByLabelText('Token') as HTMLInputElement).value).toBe('')
   })
 
-  it('Cancel drops the draft and brings the empty state back', () => {
-    renderSection()
+  it('drops drafts and reads the new project when the project changes', async () => {
+    webhooks = [hook('w1')]
+    const view = await renderSection()
+    fireEvent.change(open('Team bot').getByLabelText('Token'), { target: { value: 'write-only' } })
+    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy()
+    view.rerender(<SettingsDraftScope><ProjectWebhooksField projectId="other" /></SettingsDraftScope>)
+    await screen.findByText(/^No webhooks yet/)
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+    expect(requests.every(request => request.method === 'GET')).toBe(true)
+  })
+
+  it('Cancel drops the draft and brings the empty state back', async () => {
+    await renderSection()
     fireEvent.click(screen.getByRole('button', { name: 'Add webhook' }))
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('form', { name: 'New webhook' })).toBeNull()
     expect(screen.getByText(/^No webhooks yet\./)).toBeTruthy()
   })
 
-  it('names each webhook with host and path and badges what it is for', () => {
+  it('names each webhook with host and path and badges what it is for', async () => {
     webhooks = [hook('w1'), hook('w2', { tasks: false, agent: true })]
-    renderSection()
+    await renderSection()
     const first = card('Team bot')
     expect(first.getByText('bot.example/w1')).toBeTruthy()
     expect(first.getByText('Task notifications')).toBeTruthy()
@@ -197,7 +179,7 @@ describe('Webhooks', () => {
 
   it('one save bar click saves the edits of every card', async () => {
     webhooks = [hook('w1'), hook('w2')]
-    renderSection()
+    await renderSection()
     const first = open('Team bot')
     const second = open('Release notes')
     fireEvent.change(second.getByLabelText('Description'), { target: { value: 'Saved too' } })
@@ -215,7 +197,7 @@ describe('Webhooks', () => {
 
   it('keeps Enter saving a saved card through its hidden default submit button', async () => {
     webhooks = [hook('w1')]
-    renderSection()
+    await renderSection()
     const first = open('Team bot')
     const form = first.getByLabelText('URL').closest('form')!
     expect(form.querySelector<HTMLButtonElement>('button[type="submit"]')?.hidden).toBe(true)
@@ -229,7 +211,7 @@ describe('Webhooks', () => {
     holdPatch = new Promise<void>((resolve) => { release = resolve })
     try {
       webhooks = [hook('w1')]
-      renderSection()
+      await renderSection()
       const first = open('Team bot')
       const form = first.getByLabelText('URL').closest('form')!
       fireEvent.change(first.getByLabelText('URL'), { target: { value: 'https://bot.example/entered' } })
@@ -246,7 +228,7 @@ describe('Webhooks', () => {
 
   it('Discard on the save bar puts every card back to its saved values', async () => {
     webhooks = [hook('w1')]
-    renderSection()
+    await renderSection()
     const first = open('Team bot')
     fireEvent.change(first.getByLabelText('URL'), { target: { value: 'https://bot.example/moved' } })
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
@@ -256,7 +238,7 @@ describe('Webhooks', () => {
 
   it('keeps every value and says how to recover when the save is refused', async () => {
     webhooks = [hook('w1'), hook('w2')]
-    renderSection()
+    await renderSection()
     const first = open('Team bot')
     fireEvent.change(first.getByLabelText('Name'), { target: { value: 'release notes' } })
     fireEvent.change(first.getByLabelText('Token'), { target: { value: 'typed-token' } })
@@ -271,7 +253,7 @@ describe('Webhooks', () => {
 
   it('starts from the stored state selection, shows it only with task notifications on, and saves it in order', async () => {
     webhooks = [hook('w1')]
-    renderSection()
+    await renderSection()
     const first = open('Team bot')
     const boxes = () => Array.from(document.querySelectorAll<HTMLInputElement>('[data-slot="webhook-triggers"] input[type="checkbox"]'))
     expect(boxes().map((box) => box.dataset.trigger)).toEqual([...WEBHOOK_TRIGGERS])
@@ -289,7 +271,7 @@ describe('Webhooks', () => {
 
   it('sends a test, clears the token and removes one webhook', async () => {
     webhooks = [hook('w1', { tokenSet: true }), hook('w2')]
-    renderSection()
+    await renderSection()
     const first = open('Team bot')
     fireEvent.click(first.getByRole('button', { name: 'Send test' }))
     expect((await first.findByRole('status')).textContent).toBe('Delivered (HTTP 204).')
@@ -309,7 +291,7 @@ describe('Webhooks', () => {
     const stop = trackTyping()
     try {
       webhooks = [hook('w1')]
-      renderSection()
+      await renderSection()
       expect(hasUnsentInput()).toBe(false)
 
       const first = open('Team bot')
@@ -350,12 +332,12 @@ describe('Webhooks', () => {
 
   it('an untouched card takes a webhook another tab changed, and does not hold a reload', async () => {
     webhooks = [hook('w1')]
-    renderSection()
+    await renderSection()
     expect(hasUnsentInput()).toBe(false)
 
     webhooks = [hook('w1', { name: 'Renamed elsewhere' })]
     act(() => {
-      lastClient.setQueryData(workspaceQueryKeys.projects, { projects: [entry()], bootProject: 'demo', projectsDir: '~/cezar/projects' })
+      window.dispatchEvent(new Event('focus'))
     })
     await waitFor(() => expect(card('Renamed elsewhere')).toBeTruthy())
     expect(hasUnsentInput()).toBe(false)
