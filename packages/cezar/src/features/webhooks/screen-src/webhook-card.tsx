@@ -10,7 +10,7 @@ import { createBody, draftFrom, EMPTY_DRAFT, hasDraftChanges, updateBody, type W
 import { WebhookFields } from './webhook-fields'
 
 
-/** How the cockpit names a task webhook (#589): host and path, never the query string or any
+/** How the cockpit names a task webhook: host and path, never the query string or any
  *  credentials in the URL, which may carry a secret the user would rather not have on screen.
  *  Falls back to the input when it does not parse. */
 function webhookLabel(url: string): string {

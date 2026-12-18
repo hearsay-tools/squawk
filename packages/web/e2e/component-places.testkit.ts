@@ -21,10 +21,17 @@ export function writeSettingsPlugin(plugins: string) {
         records.set(key, { ...defaults, ...records.get(key), ...(await request.json()).values })
         return Response.json({ ok: true })
       } })
-      if (project) api.registerCockpitSettingsField({
-        id, section: 'project-general', kind: 'fields', order: 10, readRoute, writeRoute,
-        fields: [{ id: 'note', type: 'text', label: 'Review note', hint: 'Include a note.', placeholder: 'Review note', maxLength: 200 }],
-      })
+      if (project) {
+        const noteRoute = readRoute + '/note'
+        api.registerHttpRoute({ id: 'read-note', path: noteRoute, method: 'GET', handle(request) {
+          const key = new URL(request.url).pathname.slice(0, -5)
+          return Response.json({ values: { note: records.get(key)?.note ?? '' } })
+        } })
+        api.registerCockpitSettingsField({
+          id, section: 'project-general', kind: 'fields', order: 10, readRoute: noteRoute, writeRoute,
+          fields: [{ id: 'note', type: 'text', label: 'Review note', hint: 'Include a note.', placeholder: 'Review note', maxLength: 200 }],
+        })
+      }
       api.registerCockpitSettingsSection({
         id, scope, kind: 'fields', title: project ? 'Review options' : 'Review policy', order: 20, icon: 'file-text',
         description: 'Choose when to request a review.', requiresSettingsAdmin: !project, readRoute, writeRoute,
