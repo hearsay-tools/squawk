@@ -1,16 +1,18 @@
 /**
- * One gate for the GitHub requests of the three pollers: the PR wait, automations and
- * archive-on-merge (hearsay-tools/squawk#3127). It holds one concurrency limit for all of them, and
- * a rate-limit reply to any of them pauses all of them. Each poller keeps its own interval, owner
- * and storage. The gate needs no setting.
+ * One gate for GitHub requests (hearsay-tools/squawk#3127, hearsay-tools/squawk#5554). It holds
+ * one concurrency limit with interactive and background priority lanes, and a rate-limit reply on
+ * any lane pauses all callers. Each caller keeps its own interval, owner and storage. The gate
+ * needs no setting.
  */
 import { ForgeRateLimitedError } from './forge-registry.ts';
 
-/** How many poller requests run at once, process-wide. */
+/** How many GitHub requests run at once, process-wide. */
 export const GITHUB_REQUEST_LIMIT = 4;
 /** The first pause after a rate-limit reply. Each further reply doubles it, up to the maximum. */
 export const GITHUB_PAUSE_MIN_MS = 60_000;
 export const GITHUB_PAUSE_MAX_MS = 15 * 60_000;
+
+export type GithubRequestPriority = 'interactive' | 'background';
 
 /**
  * A rate-limit reply: HTTP 429, or GitHub's `rate limit` text. gh prints the primary limit as
@@ -29,25 +31,54 @@ export class GithubRateLimitedError extends ForgeRateLimitedError {
   }
 }
 
-/** FIFO permits; aborted queued requests never consume a slot. */
+type PermitWaiter = {
+  readonly signal: AbortSignal;
+  readonly wake: () => void;
+};
+
+/** Priority FIFO permits (`interactive` ahead of `background`); aborted queued requests never consume a slot. */
 export class RequestPermits {
   private active = 0;
-  private readonly queue: Array<() => void> = [];
+  private readonly interactiveQueue: PermitWaiter[] = [];
+  private readonly backgroundQueue: PermitWaiter[] = [];
   constructor(private readonly limit: number) {}
-  async acquire(signal: AbortSignal): Promise<() => void> {
+  async acquire(signal: AbortSignal, priority: GithubRequestPriority = 'background'): Promise<() => void> {
     signal.throwIfAborted();
-    if (this.active >= this.limit) await new Promise<void>((resolve, reject) => {
-      const ready = () => { signal.removeEventListener('abort', abort); resolve(); };
-      const abort = () => { const i = this.queue.indexOf(ready); if (i >= 0) this.queue.splice(i, 1); reject(signal.reason); };
-      this.queue.push(ready); signal.addEventListener('abort', abort, { once: true });
-    });
-    else this.active++;
-    // A slot is transferred to the oldest waiter, not released and raced for.
+    if (this.active >= this.limit) {
+      const lane = priority === 'interactive' ? this.interactiveQueue : this.backgroundQueue;
+      await new Promise<void>((resolve, reject) => {
+        const waiter: PermitWaiter = {
+          signal,
+          wake: () => { signal.removeEventListener('abort', abort); resolve(); },
+        };
+        const abort = () => {
+          const i = lane.indexOf(waiter);
+          if (i >= 0) lane.splice(i, 1);
+          reject(signal.reason);
+        };
+        lane.push(waiter);
+        signal.addEventListener('abort', abort, { once: true });
+      });
+    } else this.active++;
+    // A slot is transferred directly to the next waiter, not released and raced for.
     if (signal.aborted) { this.release(); signal.throwIfAborted(); }
     let released = false;
     return () => { if (!released) { released = true; this.release(); } };
   }
-  private release(): void { const next = this.queue.shift(); if (next) next(); else this.active--; }
+  private release(): void {
+    const next = this.dequeue();
+    if (next) next();
+    else this.active--;
+  }
+  private dequeue(): (() => void) | undefined {
+    for (const lane of [this.interactiveQueue, this.backgroundQueue]) {
+      while (lane.length > 0) {
+        const waiter = lane.shift()!;
+        if (!waiter.signal.aborted) return waiter.wake;
+      }
+    }
+    return undefined;
+  }
 }
 
 export interface GithubAdmission {
@@ -56,6 +87,8 @@ export interface GithubAdmission {
   permit?: boolean;
   /** `wait` sleeps until the pause ends; `throw` refuses at once with `GithubRateLimitedError`. */
   whenPaused?: 'wait' | 'throw';
+  /** `interactive` waiters acquire released permits ahead of queued `background` waiters. Defaults to `'background'`. */
+  priority?: GithubRequestPriority;
 }
 
 const never = new AbortController().signal;
@@ -95,9 +128,10 @@ export class GithubRequestGate {
   /** Wait out any pause, then take a permit. The returned function releases it. */
   async admit(options: GithubAdmission = {}): Promise<() => void> {
     const signal = options.signal ?? never;
+    const priority = options.priority ?? 'background';
     for (;;) {
       await this.waitOutPause(signal, options.whenPaused ?? 'wait');
-      const release = options.permit === false ? () => undefined : await this.permits.acquire(signal);
+      const release = options.permit === false ? () => undefined : await this.permits.acquire(signal, priority);
       // A pause can start while this request waits in the queue.
       if (this.pausedUntil() === undefined) return release;
       release();
@@ -139,5 +173,5 @@ export class GithubRequestGate {
   }
 }
 
-/** The process-wide gate the three pollers share. */
+/** The process-wide gate shared by GitHub requests. */
 export const githubRequestGate = new GithubRequestGate();
