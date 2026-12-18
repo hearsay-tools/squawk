@@ -172,7 +172,7 @@ describe('bundled webhooks feature present vs absent', () => {
         expect(notifyRes.status).toBe(200);
         const { waitForWebhookIdle: waitIdle } = await import('./fetch.testkit.ts');
         await waitIdle(s);
-        expect(s.eventLog.readEvents(run.id).filter((e) => e.type === 'webhook.dry-run')).toEqual([
+        expect(s.eventLog.readEvents(run.id).flatMap(localEvidence).filter((event) => event.type === 'webhook.dry-run')).toEqual([
           expect.objectContaining({ event: 'task.subscribed', payload: expect.objectContaining({ message: 'ping me' }) }),
         ]);
       } finally {
@@ -244,3 +244,7 @@ describe('bundled webhooks feature present vs absent', () => {
     }
   });
 });
+
+function localEvidence(event: { type: string; evidence?: unknown }) {
+  return event.type === 'cockpit.note' && event.evidence ? [event.evidence as Record<string, unknown>] : [];
+}

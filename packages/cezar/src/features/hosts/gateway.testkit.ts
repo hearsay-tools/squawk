@@ -305,12 +305,16 @@ export class GatewayTestRig {
     }
 
     const remoteProject = await registerProject(remoteRepo, 'local', remoteHome);
+    let remoteStore: RunStore | undefined;
     const remoteServer = startServer(
       {
         home: remoteHome,
         version: '0.19.0-test',
         createRunner,
-        createManager: (store, root, options) => new RunManager(store, root, { ...options, acquireCiResources }),
+        createManager: (store, root, options) => {
+          if (root === remoteRepo) remoteStore = store;
+          return new RunManager(store, root, { ...options, acquireCiResources });
+        },
         detectEnvironment: async () => [],
       },
       0,
@@ -363,6 +367,10 @@ export class GatewayTestRig {
       localProject,
       remoteProject,
       remoteRepo,
+      remoteStore: () => {
+        if (!remoteStore) throw Error('Open the remote project first');
+        return remoteStore;
+      },
       localStartRun,
       localStore,
       mainRequestPaths,

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { LIVE_BYTE_LIMIT, LIVE_EVENT_LIMIT } from '@open-mercato/cezar-contract/live-limits';
 import type { LiveRunBatch, LiveRunDemand, RunEvent } from '@open-mercato/cezar-contract';
-import { decodeLiveCursor } from '../runs/event-history.ts';
+import { decodeLiveCursor, transcriptFor } from '../runs/event-history.ts';
 import { streamHistoryAfter } from '../runs/history-stream.ts';
 import type { ProjectContext } from './project-context.ts';
 
@@ -18,6 +18,7 @@ function parsePersistedRunEvent(line: string): RunEvent | undefined {
 }
 
 interface RunEventBatchScan {
+  project(event: RunEvent): RunEvent | null;
   offset: number;
   afterSeq: number;
   lowSnapshotCount: number;
@@ -61,16 +62,16 @@ function consumePersistedLine(
   byteLimit: number,
 ): 'continue' | 'stop' {
   const length = line.length + 1;
-  if (length > byteLimit) throw new LiveFeedReset('event exceeds live batch limit — reload history');
   const event = parsePersistedRunEvent(line.toString('utf8'));
   if (event && scan.snapshot && event.seq > scan.snapshot.throughSeq) {
     scan.laterWrites = true;
     return 'stop';
   }
   if (event && event.seq > scan.afterSeq) {
-    if (!acceptSnapshotsBefore(scan, event.seq, byteLimit) || !acceptRunEvent(scan, event, length, byteLimit)) {
-      return 'stop';
-    }
+    if (!acceptSnapshotsBefore(scan, event.seq, byteLimit)) return 'stop';
+    const visible = scan.project(event);
+    if (!visible) scan.afterSeq = event.seq;
+    else if (!acceptRunEvent(scan, visible, visible === event ? length : Buffer.byteLength(JSON.stringify(visible)) + 1, byteLimit)) return 'stop';
   }
   scan.offset += length;
   return 'continue';
@@ -104,10 +105,11 @@ const snapshotProgressSchema = z.object({ snapshotSeq: z.number().int().nonnegat
  * Later writes wait for the next capture: otherwise a newer persisted event could
  * acknowledge live content emitted during the scan but absent from the snapshots.
  * Keep the byte offset at the first unaccepted persisted record. */
-async function scanRunEventBatch(dataDir: string, demand: LiveRunDemand, signal: AbortSignal, byteLimit = LIVE_BYTE_LIMIT, snapshot?: ReturnType<ProjectContext['store']['liveReadSnapshot']>): Promise<{ batch: LiveRunBatch; sizeLimited: boolean }> {
+async function scanRunEventBatch(dataDir: string, demand: LiveRunDemand, signal: AbortSignal, byteLimit = LIVE_BYTE_LIMIT, snapshot?: ReturnType<ProjectContext['store']['liveReadSnapshot']>, projection = transcriptFor(() => dataDir)): Promise<{ batch: LiveRunBatch; sizeLimited: boolean }> {
   signal.throwIfAborted();
   const start = demand.cursor ? decodeLiveCursor(demand.cursor) : { offset: 0, boundarySeq: 0 };
   const scan: RunEventBatchScan = {
+    project: event => projection.event(demand.runId, event),
     offset: start.offset,
     afterSeq: Math.max(demand.afterSeq, start.boundarySeq),
     events: [],
@@ -116,7 +118,7 @@ async function scanRunEventBatch(dataDir: string, demand: LiveRunDemand, signal:
     bytes: 0,
     hasMore: false,
     laterWrites: false,
-    snapshots: snapshot?.events ?? [],
+    snapshots: projection.events(demand.runId, snapshot?.events ?? []),
     snapshotIndex: 0,
     ...(snapshot ? { snapshot } : {}),
   };
@@ -132,7 +134,7 @@ async function scanRunEventBatch(dataDir: string, demand: LiveRunDemand, signal:
       if (consumePersistedLine(scan, line, byteLimit) === 'stop') break outer;
       pending = pending.subarray(boundary + 1);
     }
-    if (pending.length > byteLimit) throw new LiveFeedReset('event exceeds live batch limit — reload history');
+    if (pending.length > Math.max(LIVE_BYTE_LIMIT, byteLimit)) throw new LiveFeedReset('event exceeds live batch limit — reload history');
   }
   signal.throwIfAborted();
   if (!scan.hasMore) acceptSnapshotsBefore(scan, Infinity, byteLimit);
@@ -160,7 +162,7 @@ export async function readFiniteRunFeed(
       if (runId === demand.runId) snapshot.throughSeq = Math.min(snapshot.throughSeq, event.seq - 1);
     },
   });
-  try { return await readRunEventBatch(context.store.claims.sourceDataDir(demand.runId), demand, signal, LIVE_BYTE_LIMIT, snapshot); }
+  try { return await readRunEventBatch(context.store.claims.sourceDataDir(demand.runId), demand, signal, LIVE_BYTE_LIMIT, snapshot, context.store.eventLog.transcript); }
   finally { unsubscribe(); }
 }
 
@@ -192,6 +194,7 @@ export async function subscribeRunFeed(
     await Promise.race([handlers.event(event), stopped]);
     controller.signal.throwIfAborted();
   };
+  const projection = context.store.eventLog.transcript;
   let maxSeq = demand.afterSeq;
   let pendingBytes = 0;
   let pending: ({ event: RunEvent; bytes: number } | undefined)[] = [];
@@ -202,10 +205,12 @@ export async function subscribeRunFeed(
     if (runId !== demand.runId || controller.signal.aborted) return;
     diskSnapshot.throughSeq = Math.min(diskSnapshot.throughSeq, event.seq - 1);
     if (event.seq <= maxSeq) return;
-    const bytes = Buffer.byteLength(JSON.stringify(event));
+    const visible = projection.event(runId, event);
+    if (!visible) return;
+    const bytes = Buffer.byteLength(JSON.stringify(visible));
     pendingBytes += bytes;
     if (pendingBytes > byteLimit) { reset('live buffer exceeded — reload history'); return; }
-    pending.push({ event, bytes });
+    pending.push({ event: visible, bytes });
     wake?.();
   };
   const unsubscribe = context.store.lifecycle.subscribe({
@@ -225,7 +230,7 @@ export async function subscribeRunFeed(
     if (demand.cursor) maxSeq = Math.max(maxSeq, decodeLiveCursor(demand.cursor).boundarySeq);
     let cursor = demand.cursor;
     do {
-      const { batch, sizeLimited } = await scanRunEventBatch(context.store.claims.sourceDataDir(demand.runId), { ...demand, ...(cursor ? { cursor } : {}), afterSeq: maxSeq }, controller.signal, byteLimit, diskSnapshot);
+      const { batch, sizeLimited } = await scanRunEventBatch(context.store.claims.sourceDataDir(demand.runId), { ...demand, ...(cursor ? { cursor } : {}), afterSeq: maxSeq }, controller.signal, byteLimit, diskSnapshot, context.store.eventLog.transcript);
       for (const event of batch.events) {
         controller.signal.throwIfAborted();
         if (event.seq <= maxSeq) continue;
@@ -236,7 +241,7 @@ export async function subscribeRunFeed(
       cursor = batch.cursor;
       if (!sizeLimited) break;
     } while (!controller.signal.aborted);
-    await replaySnapshots(liveSnapshot, handlers.snapshot, stopped, controller.signal);
+    await replaySnapshots({ ...liveSnapshot, events: projection.events(demand.runId, liveSnapshot.events) }, handlers.snapshot, stopped, controller.signal);
     while (!controller.signal.aborted) {
       // RunStore assigns one monotonic clock per run; ignore duplicate/reordered replays.
       const next = pending[head];
@@ -246,7 +251,10 @@ export async function subscribeRunFeed(
         pendingBytes -= next.bytes;
         if (head === pending.length || head > 64) { pending = pending.slice(head); head = 0; }
         const { event } = next;
-        if (event.seq > maxSeq) { await write(event); maxSeq = event.seq; }
+        if (event.seq > maxSeq) {
+          await write(event);
+          maxSeq = event.seq;
+        }
       } else {
         await new Promise<void>(resolve => { wake = resolve; });
         wake = undefined;

@@ -253,3 +253,48 @@ it.each([0, 5])('paginates unfiltered large finite snapshots at afterSeq %i', as
   expect(seen.filter(event => event.type === 'item.updated').map(event => event.seq)).toEqual([2, 4]);
   expect(afterSeq).toBe(5);
 });
+
+it('projects private notes once across replay, live, offset reconnect and filtered-only batches without any plugin', async () => {
+  const note = { type: 'cockpit.note', text: 'Public', tone: 'dim', evidence: { payload: 'PRIVATE' }, other: 'PRIVATE' };
+  const append = (extra: object) => store.eventLog.appendEvent(runId, { ...note, ...extra });
+  append({ type: 'webhook.failed' });
+  append({ text: '' });
+  const empty = await readFiniteRunFeed({ store, dataDir }, demand(), signal());
+  expect(empty.events).toEqual([]);
+  expect(empty.afterSeq).toBe(2);
+  const first = append({});
+  const second = await readFiniteRunFeed({ store, dataDir }, { ...demand(), cursor: empty.cursor }, signal());
+  const publicEvent = ({ seq, ts }: RunEvent) => ({ seq, ts, type: 'cockpit.note', text: 'Public', tone: 'dim' });
+  expect(second.events).toEqual([publicEvent(first)]);
+  const seen: RunEvent[] = [];
+  const controller = new AbortController();
+  let last: RunEvent | undefined;
+  await subscribeRunFeed({ dataDir, store }, { ...demand(), afterSeq: 2 }, {
+    event: async event => {
+      seen.push(event);
+      if (seen.length === 1) last = append({});
+      else controller.abort();
+    }, reset: reason => { throw Error(reason); },
+  }, controller.signal);
+  expect(seen).toEqual([publicEvent(first), publicEvent(last!)]);
+});
+
+it('keeps older notes reachable through a filtered-only page and honors wire bytes after projection', async () => {
+  const { readRunHistoryPage } = await import('../runs/event-history.ts');
+  const { RUN_HISTORY_PAGE_ITEMS } = await import('@open-mercato/cezar-contract/events');
+  const publicNote = { type: 'cockpit.note', tone: 'dim', text: 'Public' };
+  store.eventLog.appendEvent(runId, { ...publicNote, evidence: { value: 'PRIVATE'.repeat(100) } });
+  const batch = await readRunEventBatch(dataDir, demand(), signal(), 180);
+  expect(batch.events).toEqual([expect.objectContaining(publicNote)]);
+  expect(JSON.stringify(batch)).not.toContain('PRIVATE');
+  for (let i = 0; i < RUN_HISTORY_PAGE_ITEMS; ++i) store.eventLog.appendEvent(runId, { type: 'handoff', notify: true, message: 'PRIVATE' });
+  const page = (cursor?: string) => readRunHistoryPage(dataDir, runId, cursor, undefined, store.eventLog.transcript);
+  const last = await page();
+  expect(last.events).toEqual([]);
+  expect(last.olderCursor).toBeTruthy();
+  const first = await page(last.olderCursor);
+  expect(first.events).toEqual(batch.events);
+  expect(first.newerCursor).toBeTruthy();
+  expect((await page(first.newerCursor)).events).toEqual([]);
+  expect(store.eventLog.readEvents(runId)[0]).toHaveProperty('evidence');
+});

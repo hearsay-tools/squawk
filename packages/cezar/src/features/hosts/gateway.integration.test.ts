@@ -42,6 +42,37 @@ describe('two-server host gateway integration (hearsay-tools/squawk#4540)', () =
     await rig.cleanup();
   });
 
+  it('keeps private transcript evidence on the remote store across gateway history and SSE', { timeout: 30_000 }, async () => {
+    vi.stubEnv('HSQ_DRY_RUN', '1');
+    vi.stubEnv('HSQ_REMOTE', '1');
+    const { gwBase, remoteProject, remoteStore } = await rig.startTwoServerGatewayFixture();
+    const base = `${gwBase}/p/${remoteProject.id}/runs`;
+    const open = await fetch(base);
+    expect(open.status).toBe(200);
+    await open.text();
+    const store = remoteStore();
+    const { id } = store.createRun({ title: 'Private', workflow: 'quick-task', task: 'Private', steps: [] });
+    const note = { type: 'cockpit.note', tone: 'dim', text: 'Public note' };
+    const { seq, ts } = store.eventLog.appendEvent(id, { ...note, evidence: { payload: 'PRIVATE' } });
+    expect(JSON.stringify(store.eventLog.readEvents(id))).toContain('PRIVATE');
+    const history = await (await fetch(`${base}/${id}/history`)).text();
+    expect(history).not.toMatch(/PRIVATE|evidence/);
+    expect(JSON.parse(history).events).toEqual([{ ...note, seq, ts }]);
+    const stream = await fetch(`${base}/${id}/events`, { signal: AbortSignal.timeout(10_000) });
+    const reader = stream.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let raw = '';
+    try {
+      while (!raw.includes('Public note')) {
+        const part = await reader.read();
+        if (part.done) break;
+        raw += part.value;
+      }
+      expect(raw).not.toMatch(/PRIVATE|evidence/);
+      const lines = raw.split('\n').filter(line => line.startsWith('data:') && line.includes('Public note'));
+      expect(lines.map(line => JSON.parse(line.slice(5)))).toEqual([{ ...note, seq, ts }]);
+    } finally { await reader.cancel(); }
+  });
+
   it(
     'runs the full task flow (create -> ask -> answer -> diff + sandboxed files) on server B through server A gateway without touching server A task routes',
     { timeout: 45_000 },

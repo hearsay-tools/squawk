@@ -50,9 +50,8 @@ export interface ThreadNote {
   attribution?: { source: 'agent' | 'lifecycle'; parentRunId: string }
   /** Lifecycle/agent-input receipt overlay from `run.agentInputs` (#971). Absent when no receipt. */
   delivery?: 'queued' | 'delivered' | 'consumed'
-  /** A task-webhook hand-off line (#589), or a sent agent report (#1576) — rendered with the send
-   *  glyph, not the dim bullet. */
-  icon?: 'handoff' | undefined
+  icon?: string | undefined
+  iconSlot?: string | undefined
   /** The `squawk_done` summary: rendered folded, under a "Done summary" disclosure. */
   summary?: true | undefined
   /** Event time on a done summary note, for task mention resolution. */

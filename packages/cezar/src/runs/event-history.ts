@@ -1,3 +1,4 @@
+import { TranscriptProjection } from '../core/cockpit-transcript-event.ts';
 import { createInterface } from 'node:readline';
 import { Readable } from 'node:stream';
 import { z } from 'zod';
@@ -14,7 +15,7 @@ import {
 } from '@open-mercato/cezar-contract/events';
 
 import { createContextTrackers } from './event-history-context.ts';
-import { emptyHistorySource, openHistorySource, type HistorySource } from './history-file.ts';
+import { emptyHistorySource, openHistorySource, readHistoryText, type HistorySource } from './history-file.ts';
 
 const READ_CHUNK_BYTES = 64 * 1024;
 const MAX_CURSOR_BYTES = 2_048;
@@ -82,6 +83,18 @@ function parseLine(line: string): RunHistoryEvent | null {
   }
 }
 
+/** Only a legacy hit asks for this prefix. Stop decoding as soon as the translator catches up. */
+export function transcriptFor(sourceDir: (id: string) => string) {
+  return new TranscriptProjection(function* (id) {
+    const raw = readHistoryText(sourceDir(id), id);
+    if (raw === undefined) throw Error('Transcript is unavailable');
+    for (const match of raw.matchAll(/[^\n]+/g)) {
+      const event = parseLine(match[0]);
+      if (event) yield event;
+    }
+  });
+}
+
 /**
  * Split a chunk read from right to left without decoding the unfinished record at its left edge.
  * NDJSON separators are single-byte ASCII, so complete records can be decoded safely after the
@@ -103,6 +116,7 @@ interface CanonicalItem {
   lastSeq: number;
 }
 
+type Standalone = (type: string) => boolean;
 const STANDALONE_TYPES = new Set([
   'user-message',
   'note',
@@ -207,7 +221,7 @@ function observeV2Item(scan: CanonicalScan, event: RunEvent): void {
   }
 }
 
-function observeStandaloneOrConversation(scan: CanonicalScan, event: RunEvent): void {
+function observeStandaloneOrConversation(scan: CanonicalScan, event: RunEvent, standalone?: Standalone): void {
   if (event.type === 'conversation-message') {
     const parsed = conversationMessageEventSchema.safeParse(event);
     if (parsed.success) upsertCanonicalItem(scan.items, `conversation-message:${parsed.data.message.id}`, event);
@@ -235,10 +249,10 @@ function observeStandaloneOrConversation(scan: CanonicalScan, event: RunEvent): 
     }
     return;
   }
-  if (STANDALONE_TYPES.has(event.type)) upsertCanonicalItem(scan.items, `standalone:${event.seq}`, event);
+  if (STANDALONE_TYPES.has(event.type) || standalone?.(event.type)) upsertCanonicalItem(scan.items, `standalone:${event.seq}`, event);
 }
 
-function observeCanonicalEvent(scan: CanonicalScan, event: RunEvent): void {
+function observeCanonicalEvent(scan: CanonicalScan, event: RunEvent, standalone?: Standalone): void {
   if (event.type === 'user-message' || event.type === 'turn.started') {
     flushCanonicalTurn(scan);
     scan.turn += 1;
@@ -266,7 +280,7 @@ function observeCanonicalEvent(scan: CanonicalScan, event: RunEvent): void {
     upsertCanonicalItem(scan.items, `standalone:${event.seq}`, event);
     return;
   }
-  observeStandaloneOrConversation(scan, event);
+  observeStandaloneOrConversation(scan, event, standalone);
 }
 
 /**
@@ -275,7 +289,7 @@ function observeCanonicalEvent(scan: CanonicalScan, event: RunEvent): void {
  * Projection always operates on complete collected turns. A v2-covered turn suppresses its v1
  * tool twins; lifecycle snapshots sharing a step/item identity collapse to one item.
  */
-export function canonicalSessionItems(events: readonly RunEvent[]): CanonicalItem[] {
+export function canonicalSessionItems(events: readonly RunEvent[], standalone?: Standalone): CanonicalItem[] {
   const scan: CanonicalScan = {
     items: new Map(),
     turn: 0,
@@ -285,7 +299,7 @@ export function canonicalSessionItems(events: readonly RunEvent[]): CanonicalIte
     v2Texts: [],
     requestOutcomes: [],
   };
-  for (const event of events) observeCanonicalEvent(scan, event);
+  for (const event of events) observeCanonicalEvent(scan, event, standalone);
   flushCanonicalTurn(scan);
   // Keep the projection in the returned event slice for attachment after an older page loads,
   // but do not let an outcome whose request is outside this scan consume a visible item slot.
@@ -329,6 +343,7 @@ async function reverseEventsUntil(
   source: HistorySource,
   beforeSeq: number,
   wantedItems: number,
+  standalone?: Standalone,
 ): Promise<{
   events: RunHistoryEvent[];
   fileSize: number;
@@ -357,7 +372,7 @@ async function reverseEventsUntil(
     }
     const chronological = [...reversed].reverse();
     if (
-      canonicalSessionItems(chronological).length >= wantedItems + 1 &&
+      canonicalSessionItems(chronological, standalone).length >= wantedItems + 1 &&
       chronological.some((event) => event.type === 'user-message' || event.type === 'turn.started')
     ) {
       break;
@@ -398,6 +413,7 @@ async function forwardEventsUntil(
   source: HistorySource,
   afterSeq: number,
   wantedItems: number,
+  standalone?: Standalone,
 ): Promise<{ events: RunHistoryEvent[]; reachedEnd: boolean; bytesRead: number }> {
   const events: RunHistoryEvent[] = [];
   let previousOpening: RunHistoryEvent[] = [];
@@ -417,7 +433,7 @@ async function forwardEventsUntil(
       }
       if (events.length === 0) events.push(...previousOpening);
       events.push(event);
-      if (canonicalSessionItems(events).length >= wantedItems + 1) {
+      if (canonicalSessionItems(events, standalone).length >= wantedItems + 1) {
         reachedEnd = false;
         break;
       }
@@ -475,9 +491,11 @@ export async function readRunHistoryPage(
   id: string,
   cursor?: string,
   onRead?: (instrumentation: HistoryReadInstrumentation) => void,
+  projection = transcriptFor(() => dataDir),
 ): Promise<RunHistoryPage> {
   const decoded = cursor === undefined ? undefined : decodePageCursor(cursor);
-  return withHistorySource(dataDir, id, (source) => pageFromSource(source, decoded, onRead));
+  const page = await withHistorySource(dataDir, id, (source) => pageFromSource(source, decoded, onRead, projection.standalone));
+  return { ...page, events: projection.events(id, page.events) };
 }
 
 type HistoryForwardScan = Awaited<ReturnType<typeof forwardEventsUntil>>;
@@ -486,19 +504,20 @@ type HistoryReverseScan = Awaited<ReturnType<typeof reverseEventsUntil>>;
 async function scanHistoryPage(
   source: HistorySource,
   decoded: z.infer<typeof pageCursorSchema> | undefined,
+  standalone: Standalone,
 ): Promise<{
   scannedEvents: RunHistoryEvent[];
   forward: HistoryForwardScan | undefined;
   reverse: HistoryReverseScan | undefined;
 }> {
   const forward = decoded?.direction === 'newer'
-    ? await forwardEventsUntil(source, decoded.boundarySeq, RUN_HISTORY_PAGE_ITEMS)
+    ? await forwardEventsUntil(source, decoded.boundarySeq, RUN_HISTORY_PAGE_ITEMS, standalone)
     : undefined;
   const reverse = forward === undefined
     ? await reverseEventsUntil(
         source,
         decoded?.boundarySeq ?? Number.MAX_SAFE_INTEGER,
-        RUN_HISTORY_PAGE_ITEMS,
+        RUN_HISTORY_PAGE_ITEMS, standalone,
       )
     : undefined;
   return { scannedEvents: forward?.events ?? reverse?.events ?? [], forward, reverse };
@@ -565,15 +584,16 @@ function historyPageCursors(
 async function pageFromSource(
   source: HistorySource,
   decoded: z.infer<typeof pageCursorSchema> | undefined,
-  onRead?: (instrumentation: HistoryReadInstrumentation) => void,
+  onRead: ((instrumentation: HistoryReadInstrumentation) => void) | undefined,
+  standalone: Standalone,
 ): Promise<RunHistoryPage> {
   const currentSize = source.size;
   if (decoded && decoded.fileSize > currentSize) {
     throw new HistoryCursorError(409, 'history cursor is no longer valid — reload the newest page');
   }
   const highWaterRead = await readFileTail(source);
-  const { scannedEvents, forward, reverse } = await scanHistoryPage(source, decoded);
-  const canonical = canonicalSessionItems(scannedEvents);
+  const { scannedEvents, forward, reverse } = await scanHistoryPage(source, decoded, standalone);
+  const canonical = canonicalSessionItems(scannedEvents, standalone);
   const selected = forward
     ? canonical.slice(0, RUN_HISTORY_PAGE_ITEMS)
     : canonical.slice(-RUN_HISTORY_PAGE_ITEMS);
@@ -604,8 +624,9 @@ async function pageFromSource(
  * (hearsay-tools/cezarion#784), the asks of the open `question` cards (`questionAskSeqs`) and only
  * the selector-equivalent agent episode.
  */
-export async function deriveRunContextEvents(dataDir: string, id: string, questionAskSeqs: readonly number[] = []): Promise<RunHistoryContext> {
-  return withHistorySource(dataDir, id, (source) => contextFromSource(source, questionAskSeqs));
+export async function deriveRunContextEvents(dataDir: string, id: string, questionAskSeqs: readonly number[] = [], projection?: TranscriptProjection): Promise<RunHistoryContext> {
+  const context = await withHistorySource(dataDir, id, (source) => contextFromSource(source, questionAskSeqs));
+  return projection ? { ...context, contextEvents: projection.events(id, context.contextEvents) } : context;
 }
 
 async function contextFromSource(source: HistorySource, questionAskSeqs: readonly number[]): Promise<RunHistoryContext> {

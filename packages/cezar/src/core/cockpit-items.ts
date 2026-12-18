@@ -1,3 +1,4 @@
+import { transcriptRegistry } from './cockpit-transcript-event.ts';
 import type { NewTaskOptionEntry } from './cockpit-new-task-options.ts';
 import type { CockpitTaskBadgeDefinition } from './cockpit-task-badges.ts';
 import type { TaskActionEntry } from './cockpit-task-actions.ts';
@@ -259,6 +260,7 @@ export function prepareCockpitItems(staged: {
 
 export function sealCockpitItems(): void {
   items.seal();
+  transcriptRegistry.seal();
   taskBadgeProviders.seal();
   taskActionProviders.seal();
   newTaskOptionProviders.seal();

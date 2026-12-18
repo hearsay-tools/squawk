@@ -1562,16 +1562,17 @@ describe('reduceThread — turn timestamps (#941)', () => {
 })
 
 describe('reduceThread — task webhook lines (#589)', () => {
+  const send = { icon: 'send', iconSlot: 'handoff', tone: 'dim', showClock: true }
   const notes = (events: RunEvent[]) =>
     reduceThread(events).turns.flatMap((turn) => turn.items).filter((item) => item.kind === 'note')
 
   it('renders the hand-off, a later note and the stop as hand-off lines', () => {
     const items = notes([
-      line(1, 'handoff', { notify: true, message: 'Take over from here' }),
-      line(2, 'handoff', { notify: true, message: 'PR is up' }),
-      line(3, 'handoff', { notify: false }),
+      line(1, 'cockpit.note', { ...send, text: 'Handed off to webhook', detail: 'Take over from here' }),
+      line(2, 'cockpit.note', { ...send, text: 'Note sent to webhook', detail: 'PR is up' }),
+      line(3, 'cockpit.note', { ...send, text: 'Stopped notifying the webhook' }),
     ])
-    expect(items.map((item) => item.kind === 'note' && item.icon)).toEqual(['handoff', 'handoff', 'handoff'])
+    expect(items.map((item) => item.kind === 'note' && item.iconSlot)).toEqual(['handoff', 'handoff', 'handoff'])
     const texts = items.map((item) => (item.kind === 'note' ? item.text : ''))
     expect(texts[0]).toMatch(/^Handed off to webhook · .+ — Take over from here$/)
     expect(texts[1]).toMatch(/^Note sent to webhook · .+ — PR is up$/)
@@ -1580,8 +1581,8 @@ describe('reduceThread — task webhook lines (#589)', () => {
 
   it('renders a failed delivery as a danger line and a dry run as a dim one', () => {
     const items = notes([
-      line(1, 'webhook.failed', { event: 'task.status', attempts: 3, error: 'HTTP 503' }),
-      line(2, 'webhook.dry-run', { event: 'task.status', payload: { status: RUN_STATUS.waiting } }),
+      line(1, 'cockpit.note', { tone: 'danger', text: 'Webhook delivery failed (task.status) after 3 attempts: HTTP 503' }),
+      line(2, 'cockpit.note', { tone: 'dim', text: 'Webhook (dry run, nothing sent): task.status · waiting' }),
     ])
     expect(items).toMatchObject([
       { tone: 'danger', text: 'Webhook delivery failed (task.status) after 3 attempts: HTTP 503' },
@@ -1592,18 +1593,18 @@ describe('reduceThread — task webhook lines (#589)', () => {
   // hearsay-tools/cezarion#1576
   it('names the webhook a delivery failed for', () => {
     const items = notes([
-      line(1, 'webhook.failed', { event: 'task.status', attempts: 1, error: 'HTTP 500', webhookId: 'w1', webhookName: 'Team bot' }),
+      line(1, 'cockpit.note', { tone: 'danger', text: 'Delivery to Team bot failed (task.status) after 1 attempt: HTTP 500' }),
     ])
     expect(items).toMatchObject([{ tone: 'danger', text: 'Delivery to Team bot failed (task.status) after 1 attempt: HTTP 500' }])
   })
 
   it('renders an agent report as a send line, a failed one as danger and a dry run as dim', () => {
     const items = notes([
-      line(1, 'webhook.report', { webhookId: 'w1', webhookName: 'Team bot', deliveryId: 'd1', ok: true, title: 'Release 0.17 is out' }),
-      line(2, 'webhook.report', { webhookId: 'w1', webhookName: 'Team bot', deliveryId: 'd2', ok: false, error: 'HTTP 503' }),
-      line(3, 'webhook.report', { webhookId: 'w1', webhookName: 'Team bot', deliveryId: 'd3', ok: true, dryRun: true }),
+      line(1, 'cockpit.note', { ...send, text: 'Sent report to Team bot', detail: 'Release 0.17 is out' }),
+      line(2, 'cockpit.note', { tone: 'danger', text: 'Report to Team bot failed: HTTP 503' }),
+      line(3, 'cockpit.note', { tone: 'dim', text: 'Report to Team bot (dry run, nothing sent)', showClock: true }),
     ])
-    expect(items[0]).toMatchObject({ tone: 'dim', icon: 'handoff' })
+    expect(items[0]).toMatchObject({ tone: 'dim', icon: 'send', iconSlot: 'handoff' })
     expect(items[0]?.kind === 'note' && items[0].text).toMatch(/^Sent report to Team bot · .+ — Release 0\.17 is out$/)
     expect(items[1]).toMatchObject({ tone: 'danger', text: 'Report to Team bot failed: HTTP 503' })
     expect(items[1]).not.toHaveProperty('icon')

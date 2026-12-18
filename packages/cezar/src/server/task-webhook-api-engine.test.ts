@@ -96,7 +96,7 @@ describe('task webhook API (run engine)', () => {
           const reader = RunStore.open(join(other, '.ai/squawk'));
           let events: RunEvent[];
           try { events = reader.eventLog.readEvents('live'); } finally { reader.close(); }
-          expect(events.find((event) => event.type === 'webhook.dry-run')).toMatchObject({
+          expect(events.flatMap(localEvidence).find((event) => event.type === 'webhook.dry-run')).toMatchObject({
             event: 'task.status',
             payload: { previousStatus: 'running', status: after.status },
           });
@@ -107,3 +107,7 @@ describe('task webhook API (run engine)', () => {
     });
   });
 });
+
+function localEvidence(event: { type: string; evidence?: unknown }) {
+  return event.type === 'cockpit.note' && event.evidence ? [event.evidence as Record<string, unknown>] : [];
+}

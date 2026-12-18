@@ -416,14 +416,21 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     harness.store.eventLog.appendEvent(child.id, { type: 'tool-result', result: 'diff-check.txt' });
     const settleSpy = vi.spyOn(harness.manager, 'settleOrphanedWorkerExecution');
     expect((await harness.request('GET', `/api/v1/runs/${child.id}`)).status).toBe(200);
+    const note = { type: 'cockpit.note', text: 'Public note', tone: 'dim' };
+    const { seq, ts } = harness.store.eventLog.appendEvent(child.id, { ...note, evidence: { payload: 'PRIVATE' } });
     const historyRes = await harness.request('GET', `/api/v1/runs/${child.id}/history`);
     expect(historyRes.status).toBe(200);
-    const historyPage = runHistoryPageSchema.parse(await historyRes.json());
+    const historyText = await historyRes.text();
+    expect(historyText).not.toContain('PRIVATE');
+    const historyPage = runHistoryPageSchema.parse(JSON.parse(historyText));
+    expect(historyPage.events.filter(event => event.type === note.type)).toEqual([{ ...note, seq, ts }]);
     expect(historyPage.events.map(e => e.type)).toEqual(expect.arrayContaining(['text', 'tool-call', 'tool-result']));
     const selfHistory = await harness.request('GET', `/api/v1/runs/${harness.parent.id}/history`);
     expect(selfHistory.status).toBe(403);
     expect(await selfHistory.json()).toMatchObject({ code: 'denied_scope' });
-    expect((await harness.request('GET', `/api/v1/runs/${child.id}/history-context`)).status).toBe(200);
+    const context = await harness.request('GET', `/api/v1/runs/${child.id}/history-context`);
+    expect(context.status).toBe(200);
+    expect(await context.text()).not.toContain('PRIVATE');
     expect((await harness.request('GET', `/api/v1/runs/${child.id}/diff`)).status).toBe(200);
     // Structured /changes ignores external diff helpers configured in the repo.
     execFileSync('git', ['-C', harness.root, 'config', 'diff.external', 'false']);

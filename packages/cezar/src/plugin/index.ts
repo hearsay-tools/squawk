@@ -55,6 +55,7 @@ export type { CockpitSettingsSectionDefinition, CockpitSettingsFieldDefinition }
 export type { CockpitSettingsField, CockpitSettingsSection, CockpitSettingsEmbeddedField } from '@open-mercato/cezar-contract/cockpit-items';
 export type { CockpitNewTaskOptionDefinition } from '../core/cockpit-new-task-options.ts';
 export type { CockpitTaskBadgeDefinition } from '../core/cockpit-task-badges.ts';
+export type { CockpitTranscriptEventDefinition } from '../core/cockpit-transcript-event.ts';
 export type { CockpitTaskActionDefinition } from '../core/cockpit-task-actions.ts';
 export type { CockpitComponentDefinition } from '../core/cockpit-component-registry.ts';
 export type { CockpitScreenDefinition, CockpitScreenEntityExists } from '../core/cockpit-screen-registry.ts';

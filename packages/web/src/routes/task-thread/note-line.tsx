@@ -1,4 +1,4 @@
-import { SendIcon } from 'lucide-react'
+import { cockpitIcon } from '@/components/nav-items'
 
 import { Disclosure, DisclosureContent, DisclosureTrigger } from '@/components/ui/disclosure'
 import { cn } from '@/lib/utils'
@@ -16,11 +16,12 @@ const FAILURE_DETAIL_LABELS: Record<ThreadFailureDetail['source'], string> = {
 
 /** A dim (lifecycle/note) or danger (error) transcript line. */
 export function NoteLine({ note }: { note: ThreadNote }) {
-  if (note.icon === 'handoff') {
+  if (note.icon) {
+    const Icon = cockpitIcon(note.icon)
     return (
-      <div data-slot="note-line" data-tone={note.tone} data-icon="handoff" className="flex items-start gap-2 px-0.5 text-xs text-muted-foreground">
+      <div data-slot="note-line" data-tone={note.tone} data-icon={note.iconSlot} className={cn('flex items-start gap-2 px-0.5 text-xs', note.tone === 'danger' ? 'text-danger' : 'text-muted-foreground')}>
         <span aria-hidden="true" className="mt-[-1px] flex size-5 shrink-0 items-center justify-center rounded-full border border-border text-success">
-          <SendIcon className="size-3" />
+          <Icon className="size-3" />
         </span>
         <span className="min-w-0 break-words">{note.text}</span>
       </div>

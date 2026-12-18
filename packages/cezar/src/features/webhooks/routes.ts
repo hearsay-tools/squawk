@@ -1,3 +1,4 @@
+import { appendHandoff } from './transcript.ts';
 import { runIdParamSchema } from '@hearsay-tools/squawk/plugin/contract/events';
 import { notifyRunInputSchema } from '@hearsay-tools/squawk/plugin/contract/run-requests';
 import type { ServerProjectHandle } from '@hearsay-tools/squawk/plugin';
@@ -63,7 +64,7 @@ export async function destinations(project: Pick<ServerProjectHandle, 'id' | 'ro
 /** The route and the menu request must record the same delivery event, even on a finished run. */
 export function setNotification(project: ServerProjectHandle, id: string, notify: boolean, message?: string) {
   const run = project.store.updateRun(id, { notify: notify ? true : undefined });
-  if (run) project.store.eventLog.appendEvent(id, { type: 'handoff', notify, ...(message === undefined ? {} : { message }) });
+  if (run) appendHandoff(project.store, id, notify, message);
   return run;
 }
 

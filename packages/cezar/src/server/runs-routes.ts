@@ -337,7 +337,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
         const { store } = project;
         if (!store.getRun(id)) return c.json({ error: 'not found' }, 404);
         try {
-          return c.json(await readRunHistoryPage(store.claims.sourceDataDir(id), id, cursor));
+          return c.json(await readRunHistoryPage(store.claims.sourceDataDir(id), id, cursor, undefined, store.eventLog.transcript));
         } catch (error) {
           if (error instanceof HistoryCursorError) return c.json({ error: error.message }, error.status);
           throw error;
@@ -358,7 +358,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
         const { store } = project;
         const run = store.getRun(id);
         if (!run) return c.json({ error: 'not found' }, 404);
-        return c.json(await deriveRunContextEvents(store.claims.sourceDataDir(id), id, openQuestionCardAskSeqs(run)));
+        return c.json(await deriveRunContextEvents(store.claims.sourceDataDir(id), id, openQuestionCardAskSeqs(run), store.eventLog.transcript));
       },
     )
 

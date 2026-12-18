@@ -1,3 +1,4 @@
+import { webhookTranscript } from './transcript.ts';
 import { notifyingBadge, notifyMark } from './task-badges.ts';
 import { notifyOption, destination, summaryOf, singleLine } from './new-task-option.ts';
 /**
@@ -35,6 +36,7 @@ export default function setup(api: SquawkPluginApi): void {
   api.registerHttpRoute(projectWebhooksHttpRoute);
   api.registerServerHook(webhooksServerHook);
   api.registerCapability(webhooksCapability);
+  api.registerCockpitTranscriptEvent(webhookTranscript);
   api.registerCockpitTaskBadge(notifyingBadge);
   api.registerCockpitTaskRowLabel(notifyMark);
   api.registerCockpitNewTaskOption(notifyOption);

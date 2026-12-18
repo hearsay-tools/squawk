@@ -13,6 +13,7 @@ const CONTRIBUTION_LABELS: ReadonlyArray<[keyof PluginContributions, string]> = 
   ['cockpitSettingsFields', 'cockpit settings fields'],
   ['cockpitNewTaskOptions', 'cockpit new-task options'],
   ['cockpitTaskBadges', 'cockpit task badges'],
+  ['cockpitTranscriptEvents', 'cockpit transcript events'],
   ['cockpitTaskActions', 'cockpit task actions'],
   ['cockpitComponents', 'cockpit components'],
   ['cockpitScreens', 'cockpit screens'], ['cockpitNavigation', 'cockpit navigation'], ['cockpitTaskLines', 'cockpit task lines'], ['cockpitTaskTabs', 'cockpit task tabs'], ['cockpitTaskFilters', 'cockpit task filters'], ['cockpitTaskRowLabels', 'cockpit task row labels'], ['cockpitPageActions', 'cockpit page actions'],

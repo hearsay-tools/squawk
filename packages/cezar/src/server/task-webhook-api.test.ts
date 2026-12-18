@@ -236,10 +236,10 @@ describe('task webhook API', () => {
       expect(res.status).toBe(200);
       expect(res.body.notify).toBe(true);
       // The webhook log row is written after the response, so wait for it.
-      await vi.waitFor(() => expect(store.eventLog.readEvents(id).some((event) => event.type === 'webhook.dry-run')).toBe(true), { timeout: HANG_GUARD_MS });
+      await vi.waitFor(() => expect(store.eventLog.readEvents(id).flatMap(localEvidence).some((event) => event.type === 'webhook.dry-run')).toBe(true), { timeout: HANG_GUARD_MS });
       const events = store.eventLog.readEvents(id);
-      expect(events.find((event) => event.type === 'handoff')).toMatchObject({ notify: true, message: 'take over from here' });
-      expect(events.find((event) => event.type === 'webhook.dry-run')).toMatchObject({
+      expect(events.flatMap(localEvidence).find((event) => event.type === 'handoff')).toMatchObject({ notify: true, message: 'take over from here' });
+      expect(events.flatMap(localEvidence).find((event) => event.type === 'webhook.dry-run')).toMatchObject({
         event: 'task.subscribed',
         payload: { message: 'take over from here' },
       });
@@ -257,6 +257,31 @@ describe('task webhook API', () => {
       expect(posted[0]!.body).toMatchObject({ event: 'task.subscribed', message: 'note', runId: id });
     });
 
+    it('publishes only notes and delivers once per fresh handoff, never on stop or repeated reads', async () => {
+      delete process.env.HSQ_DRY_RUN;
+      await setWebhook({ url: 'https://bot.example/hook', token: 'secret-token' });
+      const { id } = run();
+      const path = `/api/v1/runs/${id}`;
+      for (const notify of [true, true, false, true]) {
+        expect((await send(`${path}/notify`, 'POST', { notify })).status).toBe(200);
+        await waitForWebhookIdle(store);
+      }
+      const display = { type: 'cockpit.note', tone: 'dim', text: 'Public', evidence: { payload: 'PRIVATE' } };
+      store.eventLog.appendEvent(id, display);
+      store.eventLog.appendEvent(id, { ...display, evidence: { type: 'handoff', notify: true } }, { synthetic: true });
+      for (const endpoint of ['history', 'history-context', 'history']) {
+        const result = await send(`${path}/${endpoint}`, 'GET');
+        expect(result.status).toBe(200);
+        expect(JSON.stringify(result.body)).not.toMatch(/PRIVATE|evidence/);
+        if (endpoint === 'history') {
+          const notes = result.body.events as Array<{ text: string }>;
+          expect(notes.map(note => note.text)).toEqual(['Handed off to webhook', 'Note sent to webhook', 'Stopped notifying the webhook', 'Handed off to webhook', 'Public', 'Public']);
+        }
+      }
+      await waitForWebhookIdle(store);
+      expect(posted.map(call => call.body.event)).toEqual(Array(3).fill('task.subscribed'));
+    });
+
     it('turns notify off in any state and records it', async () => {
       await setWebhook({ url: 'https://bot.example/hook', token: 't' });
       const { id } = run();
@@ -264,7 +289,7 @@ describe('task webhook API', () => {
       const res = await send(`/api/v1/runs/${id}/notify`, 'POST', { notify: false });
       expect(res.status).toBe(200);
       expect(store.getRun(id)?.notify).toBeUndefined();
-      expect(store.eventLog.readEvents(id).find((event) => event.type === 'handoff')).toMatchObject({ notify: false });
+      expect(store.eventLog.readEvents(id).flatMap(localEvidence).find((event) => event.type === 'handoff')).toMatchObject({ notify: false });
     });
 
     it('answers 400 without a webhook, 404 for an unknown run, 400 for a bad body', async () => {
@@ -316,3 +341,7 @@ describe('task webhook API', () => {
     });
   });
 });
+
+function localEvidence(event: { type: string; evidence?: unknown }) {
+  return event.type === 'cockpit.note' && event.evidence ? [event.evidence as Record<string, unknown>] : [];
+}
