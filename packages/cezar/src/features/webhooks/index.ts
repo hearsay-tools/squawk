@@ -79,14 +79,16 @@ const actions: CockpitTaskActionDefinition['actions'] = async (project, run) => 
   const summary = names.length <= 2 ? names.join(' and ')
     : `${names[0]}, ${names[1]} and ${names.length === 3 ? names[2] : `${names.length - 2} more`}`;
   const meta = singleLine(summary, 80) || 'Task webhook';
-  const metaTitle = singleLine(targets.map(t => `${t.name}: ${destination(t.url)}`).join('; '), 240);
+  const lines = targets.map(t => singleLine(`${t.name}: ${destination(t.url)}`, 240));
+  const metaTitle = singleLine(lines.join('; '), 240);
+  const tooltip = [...lines.join('\n')].slice(0, 240).join('');
   return [{
     id: note ? 'handoff-note' : 'handoff', order: 10, icon: 'send', meta, metaTitle,
     label: note ? 'Send a note…' : 'Hand off to webhook…',
     action: {
       kind: 'dialog', componentId: 'webhooks-handoff', dialogSlot: 'handoff-dialog',
       title: note ? `Send a note to the webhook${names.length > 1 ? 's' : ''}` : 'Hand off to webhook',
-      payload: { mode: note ? 'note' : 'handoff', names: summary, multiple: names.length > 1, destinations: metaTitle },
+      payload: { mode: note ? 'note' : 'handoff', names: summary, multiple: names.length > 1, destinations: tooltip },
     },
   }, ...stop];
 };

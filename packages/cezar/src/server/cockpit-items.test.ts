@@ -867,7 +867,10 @@ it('offers only reachable task destinations, but keeps Stop when a destination d
       ];
     }, home);
     const multiple = await actions();
-    expect(multiple).toMatchObject([{ meta: 'Team bot and Ops pager', action: { payload: { multiple: true } } }]);
+    expect(multiple).toMatchObject([{
+      meta: 'Team bot and Ops pager', metaTitle: 'Team bot: bot.example/hooks/cez; Ops pager: ops.example/page',
+      action: { payload: { multiple: true, destinations: 'Team bot: bot.example/hooks/cez\nOps pager: ops.example/page' } },
+    }]);
     expect(JSON.stringify(multiple)).not.toContain('Private');
     store.updateRun(run.id, { notify: true });
     expect((await actions())?.map(a => a.id)).toEqual(['handoff-note', 'handoff-stop']);
