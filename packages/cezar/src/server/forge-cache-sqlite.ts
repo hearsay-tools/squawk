@@ -5,16 +5,26 @@
 import {
   chmodSync,
   closeSync,
+  fstatSync,
+  fsyncSync,
   openSync,
+  readFileSync,
+  readdirSync,
   readSync,
+  renameSync,
   rmSync,
   statSync,
+  writeSync,
 } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import type { ForgeCacheEntry, ForgeCacheKey } from './forge-cache-store.ts';
 
 export const FORGE_CACHE_SCHEMA_VERSION = 1;
 export const BUSY_TIMEOUT_MS = 50;
+export const EVICTIONS_SIDECAR_SUFFIX = '.evictions';
+
+let drainSequence = 0;
 
 const SQLITE_HEADER = Buffer.from('SQLite format 3\0', 'latin1');
 
@@ -269,9 +279,154 @@ export function tightenWalPermissions(dbPath: string): void {
   }
 }
 
+export function evictionsSidecarPath(dbPath: string): string {
+  return `${dbPath}${EVICTIONS_SIDECAR_SUFFIX}`;
+}
+
+export function listEvictionDrainFiles(dbPath: string): string[] {
+  const dir = dirname(dbPath);
+  const drainPrefix = `${basename(dbPath)}${EVICTIONS_SIDECAR_SUFFIX}.drain.`;
+  try {
+    return readdirSync(dir)
+      .filter((name) => name.startsWith(drainPrefix))
+      .sort()
+      .map((name) => join(dir, name));
+  } catch {
+    return [];
+  }
+}
+
+export function hasEvictionSidecarFiles(dbPath: string): boolean {
+  const dir = dirname(dbPath);
+  const prefix = `${basename(dbPath)}${EVICTIONS_SIDECAR_SUFFIX}`;
+  try {
+    return readdirSync(dir).some((name) => name === prefix || name.startsWith(`${prefix}.drain.`));
+  } catch {
+    return false;
+  }
+}
+
 export function unlinkDatabaseFiles(dbPath: string): void {
-  for (const file of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) {
+  const targets = [dbPath, `${dbPath}-wal`, `${dbPath}-shm`, evictionsSidecarPath(dbPath), ...listEvictionDrainFiles(dbPath)];
+  for (const file of targets) {
     rmSync(file, { force: true });
+  }
+}
+
+function parseInvalidationLine(line: string): PendingDiskInvalidation {
+  const parsed: unknown = JSON.parse(line);
+  if (typeof parsed !== 'object' || parsed === null) {
+    throw new ForgeCacheSchemaError('invalid eviction sidecar entry');
+  }
+  const obj = parsed as Record<string, unknown>;
+  if (obj.kind === 'context' && typeof obj.contextKey === 'string') {
+    return { kind: 'context', contextKey: obj.contextKey };
+  }
+  if (
+    obj.kind === 'prefix'
+    && typeof obj.contextKey === 'string'
+    && typeof obj.forgeId === 'string'
+    && (obj.method === undefined || typeof obj.method === 'string')
+  ) {
+    return { kind: 'prefix', contextKey: obj.contextKey, forgeId: obj.forgeId, method: obj.method };
+  }
+  if (obj.kind === 'key' && typeof obj.key === 'object' && obj.key !== null) {
+    const k = obj.key as Record<string, unknown>;
+    if (
+      typeof k.contextKey === 'string'
+      && typeof k.forgeId === 'string'
+      && typeof k.method === 'string'
+      && typeof k.argsKey === 'string'
+    ) {
+      return {
+        kind: 'key',
+        key: { contextKey: k.contextKey, forgeId: k.forgeId, method: k.method, argsKey: k.argsKey },
+      };
+    }
+  }
+  throw new ForgeCacheSchemaError('malformed eviction sidecar record');
+}
+
+/**
+ * Durably append one invalidation record to `<dbPath>.evictions` (`0600`, `fsync`).
+ * Verifies the opened fd still matches the live path inode so a concurrent drainer's
+ * atomic rename cannot orphan the appended line.
+ */
+export function appendEvictionSidecar(dbPath: string, inv: PendingDiskInvalidation): void {
+  const sidecar = evictionsSidecarPath(dbPath);
+  const line = `${JSON.stringify(inv)}\n`;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const fd = openSync(sidecar, 'a', 0o600);
+    let sameInode = false;
+    try {
+      writeSync(fd, line, null, 'utf8');
+      fsyncSync(fd);
+      if (process.platform !== 'win32') {
+        chmodSync(sidecar, 0o600);
+      }
+      const fdStat = fstatSync(fd, { bigint: true });
+      const pathStat = statSync(sidecar, { bigint: true, throwIfNoEntry: false });
+      sameInode = pathStat !== undefined && pathStat.dev === fdStat.dev && pathStat.ino === fdStat.ino;
+    } finally {
+      closeSync(fd);
+    }
+    if (sameInode) return;
+  }
+  throw new Error(`could not confirm durable eviction sidecar write for ${sidecar}`);
+}
+
+/**
+ * Atomically claim `<dbPath>.evictions` into a `.drain.<pid>.<seq>` file (if present)
+ * and read all existing drain files. Throws `ForgeCacheSchemaError` on corrupt content
+ * so the caller fails closed by rebuilding the database.
+ */
+export function claimEvictionDrainFiles(dbPath: string): {
+  readonly files: string[];
+  readonly invalidations: PendingDiskInvalidation[];
+} {
+  const sidecar = evictionsSidecarPath(dbPath);
+  if (statSync(sidecar, { throwIfNoEntry: false })?.isFile()) {
+    const drainPath = `${sidecar}.drain.${process.pid}.${++drainSequence}`;
+    try {
+      renameSync(sidecar, drainPath);
+    } catch (error) {
+      if (nodeFsCode(error) !== 'ENOENT') throw error;
+    }
+  }
+
+  const files = listEvictionDrainFiles(dbPath);
+  let invalidations: PendingDiskInvalidation[] = [];
+  for (const file of files) {
+    let raw: string;
+    try {
+      raw = readFileSync(file, 'utf8');
+    } catch (error) {
+      if (nodeFsCode(error) === 'ENOENT') continue;
+      throw error;
+    }
+    for (const line of raw.split('\n')) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      try {
+        invalidations = mergeDiskInvalidation(invalidations, parseInvalidationLine(trimmed));
+      } catch (error) {
+        throw error instanceof ForgeCacheSchemaError
+          ? error
+          : new ForgeCacheSchemaError(`corrupt eviction sidecar ${file}`);
+      }
+    }
+  }
+
+  return { files, invalidations };
+}
+
+export function removeEvictionDrainFiles(files: readonly string[]): void {
+  for (const file of files) {
+    try {
+      rmSync(file, { force: true });
+    } catch {
+      // ignore already-removed drain files
+    }
   }
 }
 

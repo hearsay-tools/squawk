@@ -378,6 +378,92 @@ describe('ForgeCacheStore (hearsay-tools/squawk#5556)', () => {
       expect(store2.get(ctxPrefixOtherMethod)?.payloadJson).toBe('{"keep":"other-method"}');
       expect(store2.get(ctxSurvivorKey)?.payloadJson).toBe('{"keep":"survivor"}');
     });
+
+    it('preserves pending invalidations across close and restart even when SQLite stays locked past close', () => {
+      const clock = makeClock(7_500);
+      const dbPath = forgeCacheDbPath(home);
+      const revokedKey = makeKey({ contextKey: 'ctx-locked-close', method: 'list', argsKey: 'p1' });
+      const survivorKey = makeKey({ contextKey: 'ctx-survivor', method: 'list', argsKey: 'p1' });
+
+      const store1 = track(new ForgeCacheStore({ home, now: clock.now }));
+      store1.set(revokedKey, { payloadJson: '{"secret":"must-not-resurface"}' });
+      store1.set(survivorKey, { payloadJson: '{"keep":"yes"}' });
+
+      // Keep BEGIN IMMEDIATE open across evictContext AND across store1.close() (past 250 ms retry).
+      const locker = new DatabaseSync(dbPath);
+      try {
+        locker.exec('BEGIN IMMEDIATE');
+        store1.evictContext('ctx-locked-close');
+        store1.close();
+
+        // Even if a fresh store opens while the lock is STILL held, it masks the revoked row.
+        const storeDuringLock = track(new ForgeCacheStore({ home, now: clock.now }));
+        expect(storeDuringLock.mode).toBe('sqlite-open');
+        expect(storeDuringLock.get(revokedKey)).toBeUndefined();
+        expect(storeDuringLock.listEntries('ctx-locked-close', 'github', 'list')).toEqual([]);
+        expect(storeDuringLock.get(survivorKey)?.payloadJson).toBe('{"keep":"yes"}');
+        storeDuringLock.close();
+      } finally {
+        locker.exec('COMMIT');
+        locker.close();
+      }
+
+      // After the lock releases, reopening replays the durable sidecar and cleans it up.
+      const storeAfterUnlock = track(new ForgeCacheStore({ home, now: clock.now }));
+      expect(storeAfterUnlock.get(revokedKey)).toBeUndefined();
+      expect(storeAfterUnlock.get(survivorKey)?.payloadJson).toBe('{"keep":"yes"}');
+      expect(existsSync(`${dbPath}.evictions`)).toBe(false);
+    });
+
+    it('fails closed by rebuilding the database when an eviction sidecar is corrupted on disk', () => {
+      const clock = makeClock(7_800);
+      const dbPath = forgeCacheDbPath(home);
+      const key = makeKey({ contextKey: 'ctx-corrupt-sidecar', method: 'list', argsKey: 'p1' });
+
+      const store1 = track(new ForgeCacheStore({ home, now: clock.now }));
+      store1.set(key, { payloadJson: '{"sensitive":"data"}' });
+      store1.close();
+
+      writeFileSync(`${dbPath}.evictions`, '{not valid json\n');
+
+      const store2 = track(new ForgeCacheStore({ home, now: clock.now }));
+      expect(store2.mode).toBe('sqlite-open');
+      expect(store2.get(key)).toBeUndefined();
+      expect(existsSync(`${dbPath}.evictions`)).toBe(false);
+    });
+
+    it('preserves durable eviction sidecar across mid-session memory-fallback until storage is writable again', () => {
+      if (process.platform === 'win32' || process.getuid?.() === 0) return;
+
+      const clock = makeClock(7_900);
+      const dbPath = forgeCacheDbPath(home);
+      const revokedKey = makeKey({ contextKey: 'ctx-ro-after-evict', method: 'list', argsKey: 'p1' });
+      const survivorKey = makeKey({ contextKey: 'ctx-survivor', method: 'list', argsKey: 'p1' });
+
+      const store1 = track(new ForgeCacheStore({ home, now: clock.now, onWarning: () => {} }));
+      store1.set(revokedKey, { payloadJson: '{"secret":"revoked"}' });
+      store1.set(survivorKey, { payloadJson: '{"keep":"yes"}' });
+
+      const locker = new DatabaseSync(dbPath);
+      try {
+        locker.exec('BEGIN IMMEDIATE');
+        store1.evictContext('ctx-ro-after-evict');
+        // Force mid-session fallback while sidecar is on disk.
+        chmodSync(home.cache, 0o000);
+        expect(store1.get(revokedKey)).toBeUndefined();
+        expect(store1.mode).toBe('memory-fallback');
+        store1.close();
+      } finally {
+        chmodSync(home.cache, 0o700);
+        locker.exec('COMMIT');
+        locker.close();
+      }
+
+      // Next store after permissions recover replays the sidecar before serving any read.
+      const store2 = track(new ForgeCacheStore({ home, now: clock.now }));
+      expect(store2.get(revokedKey)).toBeUndefined();
+      expect(store2.get(survivorKey)?.payloadJson).toBe('{"keep":"yes"}');
+    });
   });
 
   describe('bounds and deterministic LRU eviction', () => {
