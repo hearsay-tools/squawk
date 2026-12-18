@@ -61,7 +61,7 @@ import { DeleteWorkerFamilyNote } from './delete-worker-family'
 import { WatchingPrPill } from './standing-pr-watch'
 import { runStatusLine, statusLineText } from './run-status'
 import { OpenInMenuForRun, copyToClipboard, useHasOpenInTargets, useResumeInTerminal, useRunReferenceRequests } from './run-workspace'
-import { NotifyingStatus, handoffMenuItems, useHandoff } from './handoff-action'
+import { NotifyingStatus } from './handoff-action'
 import { TaskMenu, taskSettingsItem, type TaskMenuGroup, type TaskMenuItem } from './task-menu'
 import { Markdown } from './markdown'
 import { TaskFileScope } from './task-file-scope'
@@ -787,7 +787,7 @@ function MobileRunTitle({ run, title: { title, editor }, returnFocus, status }: 
 }
 
 /** The task menu's items in their fixed groups (hearsay-tools/squawk#4962): this task, proposer
- *  (phone top bar only), continue elsewhere, webhook, Task settings, remove. The shared run action
+ *  (phone top bar only), continue elsewhere, plugin actions, Task settings, remove. The shared run action
  *  policy decides the task's own items. */
 function ActionsKebab({
   run,
@@ -815,9 +815,6 @@ function ActionsKebab({
   const [archiveConfirm, setArchiveConfirm] = useState(false)
   // "Open in…" already shows the resume command, so the menu repeats it only without that row.
   const opensElsewhere = useHasOpenInTargets(run, flags.terminal)
-  // The hand-off lives in this menu at every width (hearsay-tools/squawk#4694). Its dialog renders
-  // beside the menu, so it stays open after the menu closes.
-  const handoff = useHandoff(run)
   const proposedBy = useProposedByMenuItems(run.proposedByRunId, proposedByInMenu)
   const item = (shown: unknown, entry: TaskMenuItem): TaskMenuItem[] => (shown ? [entry] : [])
   const groups: TaskMenuGroup[] = [
@@ -843,7 +840,6 @@ function ActionsKebab({
         onSelect: () => void copyToClipboard(command ?? '', 'Command copied to clipboard.'),
       }),
     ],
-    handoffMenuItems(handoff),
     [taskSettingsItem(run)],
     [
       // At desktop width Archive is the button beside this menu.
@@ -860,7 +856,6 @@ function ActionsKebab({
   return (
     <>
       <ArchiveConfirmDialog run={run} open={archiveConfirm} onOpenChange={setArchiveConfirm} onConfirm={() => { archive.mutate(true); setArchiveConfirm(false) }} />
-      {handoff.dialog}
       <TaskMenu desktop={desktop} run={run} groups={groups} triggerRef={triggerRef} title={runTitle(run)} />
     </>
   )

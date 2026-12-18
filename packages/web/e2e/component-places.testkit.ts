@@ -100,3 +100,23 @@ export const componentFixture = {
       </QueryClientProvider>,
     )`,
 }
+
+export function installTaskActions(plugins: string) {
+  const dir = join(plugins, 'task-notes')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'index.mjs'), `export default function setup(api) {
+    api.registerCockpitComponent({ id: 'editor', place: 'task-dialog', title: 'Editor', entryPath: import.meta.dirname + '/editor.mjs' })
+    api.registerCockpitTaskAction({ id: 'notes', order: 10,
+      handlers: { publish: async (project, run, payload) => project.store.updateRun(run.id, { title: payload.title }) },
+      actions: () => [
+        { id: 'edit', order: 10, icon: 'file-text', label: 'Edit', action: { kind: 'dialog', title: 'Notes', componentId: 'editor', payload: { text: 'Ready' } } },
+        { id: 'publish', order: 20, icon: 'send', label: 'Publish', action: { kind: 'request', actionId: 'publish', payload: { title: 'Published task' }, successToast: 'Published' } },
+      ],
+    })
+  }`)
+  writeFileSync(join(dir, 'editor.mjs'), `import { jsx } from 'react/jsx-runtime'
+    if (!new URL(import.meta.url).searchParams.has('retry')) throw Error('Fixture failure')
+    export default function Editor({ runId, payload, onClose }) {
+      return jsx('button', { id: 'editor', onClick: onClose, children: payload.text + ' ' + runId })
+    }`)
+}

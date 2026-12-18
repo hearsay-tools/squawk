@@ -1,3 +1,7 @@
+import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
+import { initHostContext, resetHostContextForTests } from '@/lib/host-context'
+import { queryKeys } from '@/api/query-keys'
+import { mainQueryKeys } from '@/api/hosts'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -20,6 +24,8 @@ afterEach(() => {
   act(() => resetToasts())
   cleanup()
   vi.unstubAllGlobals()
+  setApiScope(null)
+  resetHostContextForTests()
 })
 
 const run = (extra: Partial<ApiRun> = {}): ApiRun => ({
@@ -54,6 +60,10 @@ function Harness({ desktop, groups, task = run() }: { desktop: boolean; groups: 
   const trigger = useRef<HTMLButtonElement | null>(null)
   const client = createQueryClient()
   seedHealthCapabilities(client, BUNDLED_FEATURE_CAPABILITIES)
+  client.setQueryData(queryKeys.health, (current: object | undefined) => ({ ...current, cockpitComponents: [{
+    id: 'notes', place: 'task-dialog', title: 'Notes', exportName: 'default', entryUrl: '/api/v1/cockpit/components/notes/entry.mjs',
+  }] }))
+  client.setQueryData(mainQueryKeys.health, { cockpitComponents: [] })
   return (
     <QueryClientProvider client={client}>
       <TaskMenu desktop={desktop} run={task} groups={groups(task)} triggerRef={trigger} title="Fix flaky e2e shard" />
@@ -281,4 +291,70 @@ describe('the task menu on a phone', () => {
     view.rerender(<Harness desktop groups={groups} />)
     expect(screen.queryByRole('dialog', { name: 'Task settings' })).toBeNull()
   })
+})
+
+const requestKind = 'request' as const
+const fixtureActions = [
+  { id: 'edit', order: 1, label: 'Edit note', icon: 'file-text', action: { kind: 'dialog', title: 'Edit note', componentId: 'notes' } },
+  { id: 'send', order: 2, label: 'Send', icon: 'send', action: { kind: requestKind, actionId: 'publish', providerId: 'notes', payload: { count: 2 }, successToast: 'Sent' } },
+]
+
+function serveActions(ok = true) {
+  const posts: Array<{ url: string; body: unknown }> = []
+  let reads = 0
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    if (url.endsWith('/cockpit-items')) {
+      reads++
+      return json({ lines: [], actions: fixtureActions })
+    }
+    if (init?.method === 'POST') {
+      posts.push({ url, body: JSON.parse(String(init.body)) })
+      return ok ? json({ ok: true }) : json({ error: 'Publish failed' }, 500)
+    }
+    return json({})
+  }))
+  return { posts, reads: () => reads }
+}
+
+it.each([true, false])('places actions before settings and refreshes after a fixed request (desktop=%s)', async desktop => {
+  setApiScope('demo')
+  if (!desktop) initHostContext({ pathname: '/h/remote/' })
+  const { posts, reads } = serveActions()
+  render(<Harness desktop={desktop} groups={groups} />)
+  const menu = desktop ? openDesktop() : openPhone()
+  const send = await menu.findByRole('menuitem', { name: 'Send' })
+  expect(menu.getAllByRole('menuitem').map(item => item.dataset.action)).toEqual([
+    'rename-task', 'notes', 'edit', 'send', 'task-settings', 'delete-task',
+  ])
+  expect(menu.getAllByRole('separator')).toHaveLength(3)
+  fireEvent.click(send)
+  expect(await screen.findByText('Sent')).toBeTruthy()
+  const prefix = desktop ? '' : '/api/v1/hosts/remote'
+  expect(posts).toEqual([{ url: `${prefix}/api/v1/p/demo/runs/r1/cockpit-actions/publish`, body: { providerId: 'notes', payload: { count: 2 } } }])
+  await waitFor(() => expect(reads()).toBeGreaterThan(1))
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('reports a refused request without opening a dialog', async () => {
+  serveActions(false)
+  render(<Harness desktop groups={groups} />)
+  fireEvent.click(await openDesktop().findByRole('menuitem', { name: 'Send' }))
+  expect(await screen.findByText(/Publish failed/)).toBeTruthy()
+})
+
+it.each([true, false])('keeps a remote-only dialog dismissible outside the menu (desktop=%s)', async desktop => {
+  initHostContext({ pathname: '/h/remote/' })
+  serveActions()
+  render(<Harness desktop={desktop} groups={groups} />)
+  const menu = desktop ? openDesktop() : openPhone()
+  fireEvent.click(await menu.findByRole('menuitem', { name: 'Edit note' }))
+  const notice = await screen.findByText(/only installed on the remote host/)
+  expect(notice.closest('[data-slot="plugin-task-dialog"]')).not.toBeNull()
+  expect(screen.queryByRole('menu')).toBeNull()
+  expect(document.querySelector('link[href*="cockpit/components"]')).toBeNull()
+  if (desktop) fireEvent.keyDown(document, { key: 'Escape' })
+  else fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+  await waitFor(() => expect(document.activeElement).toBe(kebab()))
+  expect(screen.queryByRole('dialog')).toBeNull()
 })

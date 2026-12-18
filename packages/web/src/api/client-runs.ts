@@ -25,7 +25,6 @@ import type {
   MarkAllReadResponse,
   MessageInput,
   MessageResponse,
-  NotifyRunInput,
   OpenInCliResponse,
   OpenProjectInResponse,
   OpenTargetsResponse,
@@ -335,18 +334,6 @@ export function fileLinkImageUrl(id: string, path: string): string {
 /** Scoped same-origin `<img>` URL (not fetched): raw images within the size cap; otherwise 409. */
 export function runFileRawUrl(id: string, path: string): string {
   return apiPath(runPath(id, `/files?path=${encodeURIComponent(path)}&raw=1`))
-}
-
-/** Hand a task to the project webhook, or stop notifying it (#589). The note goes to the
- *  webhook only, never into the agent session. */
-export async function notifyRun(id: string, input: NotifyRunInput): Promise<RunRecord> {
-  return unwrap(
-    await cez.api.v1.p[':projectId'].runs[':id'].notify.$post({
-      param: { projectId: queryScope(), id: encodeURIComponent(id) },
-      json: input,
-    }),
-    runPath(id, '/notify'),
-  )
 }
 
 /** ×1 answers the run record; ×2/×3 answers `{ runs }` — narrow on `'runs' in result`. */

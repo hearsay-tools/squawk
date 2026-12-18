@@ -1,7 +1,11 @@
-import { ChevronLeftIcon } from 'lucide-react'
+import { BellOffIcon, ChevronLeftIcon, SendIcon } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ComponentType, type KeyboardEvent, type RefObject, type SVGProps } from 'react'
 
-import { usePatchRun } from '@/api/queries'
+import { useTaskActionRequest } from '@/api/cockpit-task-actions'
+import { queryKeys } from '@/api/query-keys'
+import { cockpitIcon } from '@/components/nav-items'
+import { PluginTaskDialog, type DialogAction } from './plugin-task-dialog'
+import { useCockpitTaskItems, usePatchRun } from '@/api/queries'
 import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { messagingAllowed, workersAllowed } from '@open-mercato/cezar-api-client/contract/task-options'
 import { CompletionControls } from '@/components/completion-controls'
@@ -152,8 +156,30 @@ interface MenuProps {
   title: string
 }
 
+function usePluginGroup(id: string, open: (action: DialogAction) => void): TaskMenuItem[] {
+  const items = useCockpitTaskItems(id)
+  const request = useTaskActionRequest(id)
+  return (items.data?.actions ?? []).map(({ id: key, label, icon, meta, metaTitle, destructive, action }) => ({
+    key, label, meta, metaTitle, destructive: !!destructive,
+    icon: icon === 'send' ? SendIcon : icon === 'bell-off' ? BellOffIcon : cockpitIcon(icon),
+    ...(action.kind === 'dialog'
+      ? { afterClose: () => open(action) }
+      : { disabled: request.isPending, onSelect: () => request.mutate(action) }),
+  }))
+}
+
 /** The menu at both widths. `desktop` picks the container; crossing the width closes the menu. */
-export function TaskMenu({ desktop, ...props }: MenuProps & { desktop: boolean }) {
+export function TaskMenu(props: MenuProps & { desktop: boolean }) {
+  const key = queryKeys.runs.cockpitItems(props.run.id)
+  // Changing host, project or task must discard pending menu callbacks and dialog drafts.
+  return <ScopedTaskMenu key={JSON.stringify(key)} projectId={key[0]} {...props} />
+}
+
+function ScopedTaskMenu({ desktop, projectId, ...props }: MenuProps & { desktop: boolean; projectId: string }) {
+  const runId = props.run.id
+  const [dialog, setDialog] = useState<{ action: DialogAction }>()
+  const pluginGroup = usePluginGroup(runId, action => setDialog({ action }))
+  const groups = props.groups.flatMap(group => group.some(item => item.opensSettings) ? [pluginGroup, group] : [group])
   const [open, setOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   // An action that must run once the menu has closed (see `TaskMenuItem.afterClose`).
@@ -171,11 +197,14 @@ export function TaskMenu({ desktop, ...props }: MenuProps & { desktop: boolean }
     event.preventDefault()
     run()
   }
-  const state = { open, setOpen, select, onCloseAutoFocus }
-  if (!desktop) return <PhoneMenu {...props} {...state} />
+  const state = { groups, open, setOpen, select, onCloseAutoFocus }
   return (
     <>
-      <DesktopMenu {...props} {...state} onOpenSettings={() => setSettingsOpen(true)} />
+      {desktop ? <DesktopMenu {...props} {...state} onOpenSettings={() => setSettingsOpen(true)} /> : <PhoneMenu {...props} {...state} />}
+      {dialog && (
+        <PluginTaskDialog action={dialog.action} projectId={projectId} runId={runId} triggerRef={props.triggerRef}
+          onClose={() => setDialog(current => current === dialog ? undefined : current)} />
+      )}
       <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
         <DialogContent
           data-slot="task-settings-dialog"
