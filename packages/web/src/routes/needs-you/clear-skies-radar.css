@@ -1,4 +1,4 @@
-/* Centered Clear skies empty state and interactive running-task radar (hearsay-tools/squawk#5455). */
+/* Centered Clear skies empty state and interactive task radar: running tasks inside the dial, holding tasks on the dashed outer orbit (hearsay-tools/squawk#5455). */
 
 .clear-skies-empty {
   display: flex;
@@ -41,20 +41,25 @@
   margin-block-start: 4px;
 }
 
+.clear-skies-radar-figure {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  inline-size: 100%;
+  margin-block-end: 4px;
+}
+
 .clear-skies-radar {
-  --radar-size: 160px;
-  --radar-inner-size: 88px;
+  --radar-size: 304px;
+  --radar-zone-size: 212px;
+  --radar-inner-size: 100px;
   position: relative;
   display: grid;
   place-items: center;
   inline-size: min(100%, 304px);
-  block-size: 176px;
-  margin-block-end: 4px;
+  block-size: 304px;
   isolation: isolate;
-}
-
-.clear-skies-radar[data-has-dots='true'] {
-  block-size: 224px;
 }
 
 .clear-skies-radar-dial {
@@ -86,9 +91,21 @@
   border: 1px solid color-mix(in oklch, var(--accent-text) 28%, var(--border));
 }
 
-.clear-skies-radar-ring--outer {
+.clear-skies-radar-ring--holding {
   inline-size: 100%;
   block-size: 100%;
+  border-style: dashed;
+  border-color: color-mix(in oklch, var(--status-running) 45%, var(--border));
+  background: radial-gradient(
+    circle,
+    transparent 0 105px,
+    color-mix(in oklch, var(--status-running) 8%, transparent) 106px
+  );
+}
+
+.clear-skies-radar-ring--outer {
+  inline-size: var(--radar-zone-size);
+  block-size: var(--radar-zone-size);
 }
 
 .clear-skies-radar-ring--inner {
@@ -196,7 +213,7 @@
   position: absolute;
   inset-inline-start: calc(50% + var(--label-dx));
   inset-block-start: calc(50% + var(--label-dy));
-  translate: var(--label-tx) var(--label-ty);
+  translate: -50% -50%;
   display: inline-flex;
   align-items: center;
   padding-block: 1px;
@@ -212,6 +229,18 @@
   letter-spacing: 0.02em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.clear-skies-radar-dot[data-state='holding'] .clear-skies-radar-point {
+  box-sizing: border-box;
+  background: var(--background);
+  border: 1.5px solid var(--status-running);
+  box-shadow: 0 0 0 2px var(--background);
+}
+
+.clear-skies-radar-dot[data-state='holding'] .clear-skies-dot-label {
+  border-color: var(--border);
+  color: var(--muted-foreground);
 }
 
 .clear-skies-radar-dot:active .clear-skies-radar-point {
@@ -234,9 +263,19 @@
       0 0 0 5px color-mix(in oklch, var(--status-running) 34%, transparent);
   }
 
+  .clear-skies-radar-dot[data-state='holding']:hover .clear-skies-radar-point {
+    box-shadow:
+      0 0 0 2px var(--background),
+      0 0 0 4px color-mix(in oklch, var(--status-running) 34%, transparent);
+  }
+
   .clear-skies-radar-dot:hover .clear-skies-dot-label {
     border-color: var(--accent-text);
     background: var(--task-brand-selected);
+  }
+
+  .clear-skies-radar-dot[data-state='holding']:hover .clear-skies-dot-label {
+    border-color: var(--muted-foreground);
   }
 }
 
@@ -247,5 +286,68 @@
 
   .clear-skies-dot-label {
     transition: border-color 160ms var(--ease-out, ease-out), background-color 160ms var(--ease-out, ease-out);
+  }
+}
+
+.clear-skies-radar-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 16px;
+  margin-block: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted-foreground);
+}
+
+.clear-skies-radar-legend-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.clear-skies-radar-legend dt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.clear-skies-radar-legend dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+
+.clear-skies-radar-legend-point {
+  inline-size: 8px;
+  block-size: 8px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: var(--status-running);
+}
+
+.clear-skies-radar-legend-entry[data-state='holding'] .clear-skies-radar-legend-point {
+  background: var(--background);
+  border: 1.5px solid var(--status-running);
+}
+
+.clear-skies-radar-more {
+  padding-inline: 4px;
+  border-radius: 4px;
+  font-weight: 600;
+  color: var(--accent-text);
+  text-decoration: none;
+}
+
+.clear-skies-radar-more:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .clear-skies-radar-more:hover {
+    background: var(--task-brand-selected);
   }
 }

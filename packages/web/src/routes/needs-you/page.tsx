@@ -7,10 +7,13 @@ import { TablePage, pageShellDensity } from '@/components/page-shell'
 import { PillTab } from '@/components/pill-tab'
 import { Button } from '@/components/ui/button'
 import { needsYouGroups } from '@/lib/needs-you-model'
-import { isOwnedWorker } from '@/lib/task-groups'
+import { deriveAttention } from '@/lib/attention'
+import { runRowMeta } from '@/lib/run-row-meta'
+import { bucketOf, isOwnedWorker, queuePositions } from '@/lib/task-groups'
+import { useNow } from '@/lib/use-now'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { useSearchParamsWriter } from '@/lib/use-search-params-writer'
-import { ClearSkiesEmptyState, ClearSkiesRadar, effectiveDotLimit, RADAR_SLOTS, type RadarTask } from './clear-skies-radar'
+import { ClearSkiesEmptyState, ClearSkiesRadar, effectiveDotLimit, RUNNING_SLOTS, type RadarTask } from './clear-skies-radar'
 import { DecisionList, kindLabel, type Decision } from './decision-list'
 import { useSelection } from './use-selection'
 
@@ -60,7 +63,7 @@ function matches(item: Decision, kind: string | null) {
   return kind === 'required' ? item.row.required : item.row.kind === kind
 }
 
-export function NeedsYouPage({ projects, workspace = false, unread = [], dotLimit = RADAR_SLOTS.length, refresh }: PageProps) {
+export function NeedsYouPage({ projects, workspace = false, unread = [], dotLimit = RUNNING_SLOTS.length, refresh }: PageProps) {
   const [params, write] = useSearchParamsWriter()
   const items = projects.flatMap(decisions)
   const requested = params.get('kind')
@@ -74,12 +77,6 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], dotLimi
   const summary = items.length > 0
     ? `${items.length} ${items.length === 1 ? 'card' : 'cards'} · ${taskCount} ${taskCount === 1 ? 'task' : 'tasks'}`
     : undefined
-  const runningTasks: RadarTask[] = projects.flatMap(project =>
-    project.runs
-      .filter(run => !isOwnedWorker(run) && !run.archived && run.status === 'running')
-      .map(run => ({ projectId: project.id, run })),
-  )
-  const working = runningTasks.length
   return (
     <TablePage
       route="needs-you"
@@ -115,7 +112,7 @@ export function NeedsYouPage({ projects, workspace = false, unread = [], dotLimi
           </div>
         ) : null}
         <DecisionQueue key={kind ?? ''} items={items.filter(item => matches(item, kind))} workspace={workspace} refresh={refresh}
-          empty={complete && !items.length ? <ClearSkies working={working} runningTasks={runningTasks} dotLimit={dotLimit} /> : null} />
+          empty={complete && !items.length ? <ClearSkies projects={projects} dotLimit={dotLimit} /> : null} />
       </div>
     </TablePage>
   )
@@ -129,14 +126,41 @@ function DecisionQueue({ items, workspace, refresh, empty }: {
   return <DecisionList selection={selection} workspace={workspace} refresh={refresh} />
 }
 
-function ClearSkies({ working, runningTasks, dotLimit }: {
-  working: number
-  runningTasks: readonly RadarTask[]
-  dotLimit: number
-}) {
-  return <ClearSkiesEmptyState radar={<ClearSkiesRadar tasks={runningTasks} limit={dotLimit} />} title="Clear skies"
-    description={`${working} ${working === 1 ? 'agent is' : 'agents are'} working. You get a notification when one needs you.`}
-    actions={<Button asChild variant="outline"><Link to="../working" relative="path">See what's in flight</Link></Button>} />
+const WORKING_TO = '../working'
+
+/** Root tasks the Working group holds, split into those running now and the rest, which hold for something. */
+function radarTasks(projects: readonly Project[], now: number): { running: RadarTask[]; holding: RadarTask[] } {
+  const running: RadarTask[] = []
+  const holding: RadarTask[] = []
+  for (const project of projects) {
+    const positions = queuePositions(project.runs)
+    for (const run of project.runs) {
+      if (isOwnedWorker(run) || run.archived || bucketOf(run, 'active') !== 'Working') continue
+      if (run.status === 'running') {
+        running.push({ projectId: project.id, run })
+        continue
+      }
+      const { stateWord } = runRowMeta({
+        run, attention: deriveAttention(run), queuePosition: positions.get(run.id) ?? null, inWorkingGroup: true, scope: null, now,
+      })
+      holding.push({ projectId: project.id, run, stateWord })
+    }
+  }
+  return { running, holding }
+}
+
+function inFlightText(running: number, holding: number): string {
+  const total = running + holding
+  const notice = 'You get a notification when one needs you.'
+  if (total === 0) return `No tasks in flight. ${notice}`
+  return `${total} ${total === 1 ? 'task' : 'tasks'} in flight: ${running} running, ${holding} holding. ${notice}`
+}
+
+function ClearSkies({ projects, dotLimit }: { projects: readonly Project[]; dotLimit: number }) {
+  const { running, holding } = radarTasks(projects, useNow(30_000))
+  return <ClearSkiesEmptyState radar={<ClearSkiesRadar running={running} holding={holding} limit={dotLimit} workingTo={WORKING_TO} />} title="Clear skies"
+    description={inFlightText(running.length, holding.length)}
+    actions={<Button asChild variant="outline"><Link to={WORKING_TO} relative="path">See what's in flight</Link></Button>} />
 }
 
 export function WorkspaceNeedsYouRoute() {

@@ -95,7 +95,7 @@ One component draws one decision in both places. It replaces `QuestionViewLayout
 - **Filters:** `PillTab`s with a `Count`: All, Required, then one for each kind present. Required includes blocking cards, questions, permissions, reviews and replies, not optional cards or failures. The filter is in the URL (`?kind=`).
 - **Workspace page:** the same view, grouped by project first, as the workspace Activity page groups today. Every read and write passes `projectId`.
 - **A read that failed:** the empty state shows only after a complete read. On the project page a failed run list shows an error line with **Retry**. For the workspace page the runs index gains `unread`, the ids of the projects whose runs it could not read; today it leaves such a project out and only logs a warning (`packages/cezar/src/server/workspace-routes.ts:269-270`). While `unread` is not empty the page shows "Could not read N projects" with their names above the list, and never the empty state.
-- **Empty state:** the heading "Clear skies", the line "N agents are working. You get a notification when one needs you." and a button **See what's in flight** that goes to Activity.
+- **Empty state:** the heading "Clear skies", a radar that plots every root task of the Working group (running tasks inside the dial, all other Working tasks on the dashed holding orbit), the line "T tasks in flight: N running, M holding. You get a notification when one needs you." and a button **See what's in flight** that goes to Working.
 - **A phone:** the same list; an open row takes the full width.
 
 ### 5. Peek at the session

@@ -121,13 +121,13 @@ async function openRadar(scope: 'project' | 'workspace', options: RadarFixtureOp
   return url
 }
 
-it('shows the centered 160px radar, enforces caps, updates live without reload, opens a task on click, and stops sweep on reduced motion', async () => {
+it('shows the centered 304px radar, enforces caps, updates live without reload, opens a task on click, and stops sweep on reduced motion', async () => {
   const url = await openRadar('project', {
     runningCount: 6,
     workspaceMax: 4,
     projectMax: 8,
     includeWorker: true,
-    includeQueued: true,
+    queuedCount: 1,
     live: true,
   })
   browser.waitForFunction(`document.querySelector('[data-slot="clear-skies-radar"]') !== null`)
@@ -157,13 +157,13 @@ it('shows the centered 160px radar, enforces caps, updates live without reload, 
     headingCentered: boolean; sweepAnimation: string; text: string; firstAriaLabel: string | null;
   }
 
-  expect(Math.abs(metrics.dialW - 160)).toBeLessThanOrEqual(1)
-  expect(Math.abs(metrics.dialH - 160)).toBeLessThanOrEqual(1)
+  expect(Math.abs(metrics.dialW - 304)).toBeLessThanOrEqual(1)
+  expect(Math.abs(metrics.dialH - 304)).toBeLessThanOrEqual(1)
   expect(metrics.ariaHidden).toBe('true')
   expect(metrics.headingCentered).toBe(true)
-  expect(metrics.dotCount).toBe(4)
+  expect(metrics.dotCount).toBe(5)
   expect(metrics.text).toContain('Clear skies')
-  expect(metrics.text).toContain('6 agents are working. You get a notification when one needs you.')
+  expect(metrics.text).toContain('7 tasks in flight: 6 running, 1 holding. You get a notification when one needs you.')
   expect(metrics.firstAriaLabel).toBe('0801 Radar task 0801')
   expect(metrics.sweepAnimation).not.toBe('none')
 
@@ -182,18 +182,18 @@ it('shows the centered 160px radar, enforces caps, updates live without reload, 
     }
   })
 
-  // Live SSE updates without page reload: finish 3 running tasks -> 3 dots remain
+  // Live SSE updates without page reload: finish 3 running tasks -> 3 running dots and 1 holding dot remain
   for (const idx of [4, 5, 6]) {
     const doneSummary = toRunSummary(radarTaskRecord(idx, { status: RUN_STATUS.done }))
     browser.evaluate(`window.__pushRunSummary(${JSON.stringify(doneSummary)})`)
   }
-  browser.waitForFunction(`document.querySelectorAll('[data-slot="clear-skies-radar-dot"]').length === 3`)
-  expect(browser.evaluate(`document.querySelector('[data-slot="clear-skies-empty"]').innerText`)).toContain('3 agents are working.')
+  browser.waitForFunction(`document.querySelectorAll('[data-slot="clear-skies-radar-dot"]').length === 4`)
+  expect(browser.evaluate(`document.querySelector('[data-slot="clear-skies-empty"]').innerText`)).toContain('4 tasks in flight: 3 running, 1 holding.')
 
-  // Live SSE start: add a new running task -> 4th dot appears without reload
+  // Live SSE start: add a new running task -> a fifth dot appears without reload
   const liveAdded = toRunSummary(radarTaskRecord(99, { squawkCode: '0899', title: 'Live started task', titleSummary: 'Live started task' }))
   browser.evaluate(`window.__pushRunSummary(${JSON.stringify(liveAdded)})`)
-  browser.waitForFunction(`document.querySelectorAll('[data-slot="clear-skies-radar-dot"]').length === 4`)
+  browser.waitForFunction(`document.querySelectorAll('[data-slot="clear-skies-radar-dot"]').length === 5`)
   expect(browser.evaluate(`document.querySelector('[data-slot="clear-skies-empty"]').innerText`)).toContain('0899')
   expect(browser.evaluate(`window.__noReloadToken`)).toBe('alive')
 
@@ -217,29 +217,37 @@ it('never shows the radar or Clear skies when workspace config fails to load', a
   expect(browser.evaluate(`document.body.innerText`)).not.toContain('Clear skies')
 })
 
-it.each([[1440, 1000], [360, 640]] as const)('plots 16 non-overlapping radar dots without clipping at %i × %i in both themes', async (width, height) => {
-  await openRadar('workspace', { runningCount: 16, workspaceMax: 16 }, width, height)
-  browser.waitForFunction(`document.querySelectorAll('[data-slot="clear-skies-radar-dot"]').length === 16`)
+it.each([[1440, 1000], [360, 640]] as const)('plots 16 running and 12 holding radar dots without overlap or clipping at %i × %i in both themes', async (width, height) => {
+  await openRadar('workspace', { runningCount: 16, waitingCount: 6, queuedCount: 8, workspaceMax: 16 }, width, height)
+  browser.waitForFunction(`document.querySelectorAll('[data-slot="clear-skies-radar-dot"][data-state="running"]').length === 16
+    && document.querySelectorAll('[data-slot="clear-skies-radar-dot"][data-state="holding"]').length === 12`)
+  expect(browser.evaluate(`document.querySelector('[data-slot="clear-skies-radar-more"]').getAttribute('aria-label')`)).toBe('2 more holding tasks')
   for (const theme of ['dark', 'light'] as const) {
     browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'})`)
     settleVisual(browser, page, { theme, idle: true })
     const layout = browser.evaluate(`(() => {
-      const labels = Array.from(document.querySelectorAll('[data-slot="clear-skies-dot-label"]')).map(el => el.getBoundingClientRect());
+      const box = el => el.getBoundingClientRect();
+      const labels = Array.from(document.querySelectorAll('[data-slot="clear-skies-dot-label"]')).map(box);
+      const points = Array.from(document.querySelectorAll('.clear-skies-radar-point')).map(box);
+      const gap = (a, b) => Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, b.top - a.bottom);
       const overlaps = [];
       for (let i = 0; i < labels.length; i += 1) {
-        for (let j = i + 1; j < labels.length; j += 1) {
-          const a = labels[i], b = labels[j];
-          if (Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, b.top - a.bottom) <= 0) overlaps.push([i, j]);
+        for (let j = 0; j < labels.length; j += 1) {
+          if (i < j && gap(labels[i], labels[j]) <= 0) overlaps.push(['label', i, j]);
+          if (i !== j && gap(labels[i], points[j]) <= 0) overlaps.push(['point', i, j]);
         }
       }
+      const dial = box(document.querySelector('[data-slot="clear-skies-radar-dial"]'));
+      const cx = dial.left + dial.width / 2, cy = dial.top + dial.height / 2, radius = dial.width / 2 + 0.5;
+      const outside = [...labels, ...points].filter(r => [r.left, r.right].some(x => [r.top, r.bottom].some(y => Math.hypot(x - cx, y - cy) > radius)));
       const empty = document.querySelector('[data-slot="clear-skies-empty"]');
       const clipped = labels.some(r => r.left < 0 || r.right > window.innerWidth)
         || (empty ? empty.scrollWidth > empty.clientWidth + 1 : true);
       const overflow = document.documentElement.scrollWidth > window.innerWidth + 1;
-      return { count: labels.length, overlaps, clipped, overflow };
-    })()`) as { count: number; overlaps: Array<[number, number]>; clipped: boolean; overflow: boolean }
-    expect(layout).toEqual({ count: 16, overlaps: [], clipped: false, overflow: false })
-    browser.screenshot(resolve(artifacts, `radar-16-${width}x${height}-${theme}.png`))
+      return { count: labels.length, dial: Math.round(dial.width), overlaps, outside: outside.length, clipped, overflow };
+    })()`) as { count: number; dial: number; overlaps: unknown[]; outside: number; clipped: boolean; overflow: boolean }
+    expect(layout).toEqual({ count: 28, dial: 304, overlaps: [], outside: 0, clipped: false, overflow: false })
+    browser.screenshot(resolve(artifacts, `radar-28-${width}x${height}-${theme}.png`))
   }
 }, 60_000)
 
