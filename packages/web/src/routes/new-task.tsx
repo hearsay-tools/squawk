@@ -2,7 +2,7 @@ import { SkillOptionLabel } from '@/components/skill-option-label'
 import type { RunnerSkill } from '@open-mercato/cezar-api-client/contract/runner-skills'
 import { EyeIcon } from 'lucide-react'
 import { CheckIcon, CircleSlashIcon, FolderOpenIcon, SparklesIcon, WorkflowIcon } from '@/components/design-icons'
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useParams, useSearchParams } from 'react-router'
 
 import { Link, useNavigate } from '@/lib/project-router'
@@ -333,18 +333,23 @@ export function NewTaskRoute() {
 }
 
 function OptionReview({ blocked, changes, choose, failed, retry, planFirst }: ReturnType<typeof useComposerOptions>['review']) {
+  const panel = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    // The selection may have been below the fold in Execution settings. Keep keyboard focus.
+    if (changes.length || failed) panel.current?.scrollIntoView({ block: 'nearest' })
+  }, [changes.length, failed])
   if (!blocked) return null
   return (
-    <div role="alert" className="mb-4 grid gap-3 rounded-lg border border-border bg-card p-4 text-sm [overflow-wrap:anywhere]">
+    <div ref={panel} role="alert" className="mb-4 grid gap-3 rounded-lg border border-border bg-card p-4 text-sm [overflow-wrap:anywhere]">
       {changes.length === 0 ? (
         <div className="flex flex-wrap items-center gap-2">
           {failed ? <>Could not check your task options. <Button type="button" variant="outline" onClick={retry}>Retry</Button></> : 'Checking your task options…'}
         </div>
       ) : null}
-      {changes.map(({ id, choice, next }) => (
-        <div key={id} role="group" aria-label={choice.description.label} className="grid gap-2">
-          <p className="font-semibold">{choice.description.label} {next ? 'changed.' : 'is no longer available.'}</p>
-          {next ? <p>{next.label}: {next.title ?? next.hint ?? 'Review this option before starting.'}</p> : null}
+      {changes.map(({ id, label, next }) => (
+        <div key={id} role="group" aria-label={label} className="grid gap-2">
+          <p className="font-semibold">{label} {next ? 'changed.' : 'is no longer available.'}</p>
+          {next ? <p>{next.label}: {next.titleOn ?? next.title ?? next.hint ?? 'Review this option before starting.'}</p> : null}
           <div className="flex flex-wrap gap-2">
             {next && !(planFirst && next.disabledWhenPlanFirst) ? (
               <Button type="button" variant="outline" onClick={() => choose(id, next, true)}>Use updated option</Button>

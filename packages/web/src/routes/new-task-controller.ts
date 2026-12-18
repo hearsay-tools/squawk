@@ -496,12 +496,23 @@ export function routeRunMode(input: {
 }
 
 type OptionDescription = ReturnType<typeof useNewTaskOptions>['options'][number]
-type Choice = { description: OptionDescription; on: boolean }
+type Choice = { label: string } & (
+  | { state: 'chosen'; description: OptionDescription; on: boolean }
+  | { state: 'absent' | 'review'; on: false }
+)
 
-/** Compare validated public descriptions, not hidden destination identity. */
-function optionChanges(values: Map<string, Choice>, options: OptionDescription[]) {
-  return Array.from(values, ([id, choice]) => ({ id, choice, next: options.find(option => option.id === id) }))
-    .filter(({ choice, next }) => JSON.stringify(choice.description) !== JSON.stringify(next))
+/** A changed description revokes the previous choice until the user acts, even if it reverts. */
+function reconcileChoices(values: Map<string, Choice>, options: OptionDescription[]) {
+  const descriptions = new Map(options.map(option => [option.id, option]))
+  let result = values
+  for (const [id, choice] of values) {
+    if (choice.state === 'review') continue
+    const previous = choice.state === 'chosen' ? choice.description : undefined
+    if (JSON.stringify(previous) === JSON.stringify(descriptions.get(id))) continue
+    if (result === values) result = new Map(values)
+    result.set(id, { state: 'review', label: choice.label, on: false })
+  }
+  return result
 }
 
 /** Choices belong to one composer, never the saved draft, a different host or another project. */
@@ -511,17 +522,19 @@ export function useComposerOptions(urlProjectId: string | undefined, planFirst: 
   const { hostId, projectId, options, ready, failed, retry } = discovery
   const [selection, setSelection] = useState({ hostId, projectId, values: new Map<string, Choice>() })
   const current = selection.hostId === hostId && selection.projectId === projectId
-  const values = current ? selection.values : new Map<string, Choice>()
-  if (!current) setSelection({ hostId, projectId, values })
+  const scoped = current ? selection.values : new Map<string, Choice>()
+  const values = ready ? reconcileChoices(scoped, options) : scoped
+  if (values !== selection.values) setSelection({ hostId, projectId, values })
   const choose = (id: string, description: OptionDescription | undefined, on: boolean) => {
-    const updated = new Map(values)
-    if (description) updated.set(id, { description, on })
-    else updated.delete(id)
-    setSelection({ hostId, projectId, values: updated })
+    const choice: Choice = description
+      ? { state: 'chosen', label: description.label, description, on }
+      : { state: 'absent', label: values.get(id)?.label ?? id, on: false }
+    setSelection({ hostId, projectId, values: new Map(values).set(id, choice) })
   }
-  const changes = ready ? optionChanges(values, options) : []
+  const changes = ready ? [...values].filter(([, choice]) => choice.state === 'review')
+    .map(([id, choice]) => ({ id, label: choice.label, next: options.find(option => option.id === id) })) : []
   const blocked = values.size > 0 && (!ready || changes.length > 0)
-  const rows = options.filter(option => !changes.some(change => change.id === option.id)).map(option => ({
+  const rows = options.filter(option => values.get(option.id)?.state !== 'review').map(option => ({
     ...option,
     on: values.get(option.id)?.on ?? option.defaultValue,
     disabled: planFirst && option.disabledWhenPlanFirst === true,
