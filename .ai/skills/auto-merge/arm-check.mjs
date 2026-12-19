@@ -68,7 +68,12 @@ if (import.meta.main) {
     const result = await decideArm({
       github: graphqlClient(), reviewedHead: values.head, read: ghReader(fullName, pullNumber), owner, repo, pullNumber,
     })
-    if (result.outcome === 'arm') checkEvidence('merge', result.head, values.track)
+    // The scheduled manifest refresh creates its own bot PR from trusted main.
+    // It has no delivery worktree. Keep all GitHub checks above for that job.
+    const refresh = process.env.GITHUB_ACTIONS === 'true' && process.env.GITHUB_JOB === 'propose'
+      && fullName === 'hearsay-tools/squawk'
+      && process.env.GITHUB_WORKFLOW_REF === `${fullName}/.github/workflows/refresh-test-durations.yml@refs/heads/main`
+    if (result.outcome === 'arm' && !refresh) checkEvidence('merge', result.head, values.track)
     console.log({ arm: `ARM ${result.head}`, wait: 'WAIT', refuse: 'DO NOT ARM' }[result.outcome])
     for (const reason of result.reasons) console.log(`- ${reason}`)
     process.exit(result.outcome === 'arm' ? 0 : 1)
