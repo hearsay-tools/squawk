@@ -15,10 +15,6 @@ import type { Home } from '../home/home.ts';
 import {
   DEFAULT_FRESH_TTL_MS,
   DEFAULT_RATE_LIMIT_RETRY_MS,
-  FORGE_POLL_AFTER_HEADER,
-  FORGE_RETRY_AFTER_HEADER,
-  FORGE_SYNCED_AT_HEADER,
-  FORGE_SYNC_HEADER,
   ForgeCacheCoordinator,
   REF_STATUS_CLOSED_TTL_MS,
   REF_STATUS_MERGED_TTL_MS,
@@ -56,10 +52,6 @@ import { resolveLiveProjectForge, type ProjectForge, type ProjectForgeResolver }
 export {
   DEFAULT_FRESH_TTL_MS,
   DEFAULT_RATE_LIMIT_RETRY_MS,
-  FORGE_POLL_AFTER_HEADER,
-  FORGE_RETRY_AFTER_HEADER,
-  FORGE_SYNCED_AT_HEADER,
-  FORGE_SYNC_HEADER,
   ForgeCacheCoordinator,
   REF_STATUS_CLOSED_TTL_MS,
   REF_STATUS_MERGED_TTL_MS,
@@ -369,7 +361,10 @@ export class CachedForgeClient implements ForgeProjectClient {
       target.prMergeState = (number, opts) => {
         // Phase 1 default (`swr: false`) keeps `prMergeState` strictly live-only.
         if (!this.swr) {
-          return raw.prMergeState!(number, opts);
+          return raw.prMergeState!(number, opts).then((result) => {
+            if (result.available) this.emitForegroundSync({ status: 'fresh', syncedAt: isoTime(this.now()) });
+            return result;
+          });
         }
         return this.readCached({
           method: 'prMergeState',
@@ -952,7 +947,6 @@ export interface ServerForgeResolvers {
   readonly forgeCache: ForgeCacheCoordinator;
   readonly liveProjectForge: ProjectForgeResolver;
   readonly cachedProjectForge: ProjectForgeResolver;
-  readonly swr: boolean;
   readonly close: () => void;
 }
 
@@ -968,7 +962,6 @@ export function createServerForgeResolvers(deps: ServerForgeResolversDeps): Serv
     forgeCache,
     liveProjectForge: createWriteThroughLiveProjectForgeResolver(base, forgeCache, deps.forgeCacheNow),
     cachedProjectForge: createCachedProjectForgeResolver(base, forgeCache, { swr, now: deps.forgeCacheNow }),
-    swr,
     close: () => { owned?.close(); },
   };
 }

@@ -1,7 +1,8 @@
-import { Hono, type Context } from 'hono';
+import { Hono } from 'hono';
 import { z } from 'zod';
 import {
   CHECKS_MAX,
+  type ForgeSyncState,
   githubCommentCountsQuerySchema,
   githubItemParamsSchema,
   githubListQuerySchema,
@@ -18,14 +19,7 @@ import {
 } from '@open-mercato/cezar-contract/github-requests';
 import { refreshQuery } from '@open-mercato/cezar-contract/query-requests';
 import { ForgePrNotFoundError, ForgeRateLimitedError } from '../core/forge-registry.ts';
-import {
-  FORGE_POLL_AFTER_HEADER,
-  FORGE_RETRY_AFTER_HEADER,
-  FORGE_SYNCED_AT_HEADER,
-  FORGE_SYNC_HEADER,
-  observeForgeSync,
-  type ForgeSyncState,
-} from './forge-cache-client.ts';
+import { observeForgeSync } from './forge-cache-client.ts';
 import { pullRequestRefStatuses } from './forge-pr-states.ts';
 import { missingForgeAbility, NO_FORGE_REASON, resolveLiveProjectForge, type ProjectForgeResolver } from './project-forge.ts';
 import type { ProjectApiEnv } from './server-types.ts';
@@ -53,16 +47,11 @@ export interface ForgeRouteDeps {
   projectForge?: ProjectForgeResolver | undefined;
   /** Safety-critical live forge resolver for mutations (`POST /github/prs/:number/merge`). */
   liveProjectForge?: ProjectForgeResolver | undefined;
-  /** Opt-in SWR background refresh mode (Phase 1 default `false`; emits `X-Squawk-Forge-Sync` when `true`). */
-  swr?: boolean | undefined;
 }
 
-function applySyncHeaders(c: Context<ProjectApiEnv>, sync: ForgeSyncState | undefined): void {
-  if (!sync) return;
-  c.header(FORGE_SYNC_HEADER, sync.status);
-  if (sync.syncedAt !== undefined) c.header(FORGE_SYNCED_AT_HEADER, sync.syncedAt);
-  if (sync.pollAfterMs !== undefined) c.header(FORGE_POLL_AFTER_HEADER, String(sync.pollAfterMs));
-  if (sync.retryAfter !== undefined) c.header(FORGE_RETRY_AFTER_HEADER, sync.retryAfter);
+async function readWithSync<T extends object>(run: () => Promise<T>): Promise<T & { sync?: ForgeSyncState | undefined }> {
+  const { value, sync } = await observeForgeSync(run);
+  return sync ? { ...value, sync } : value;
 }
 
 function refStatusRetryMs(err: ForgeRateLimitedError): number {
@@ -90,13 +79,6 @@ async function degradeRateLimit<T>(read: () => Promise<T>, onRateLimit: (err: Fo
 export function createForgeRoutes(deps: ForgeRouteDeps) {
   const projectForge = deps.projectForge ?? resolveLiveProjectForge;
   const liveProjectForge = deps.liveProjectForge ?? projectForge;
-  const swr = deps.swr === true;
-  const readWithSync = async <T>(c: Context<ProjectApiEnv>, run: () => Promise<T>): Promise<T> => {
-    if (!swr) return run();
-    const { value, sync } = await observeForgeSync(run);
-    applySyncHeaders(c, sync);
-    return value;
-  };
 
   return new Hono<ProjectApiEnv>()
     .get(
@@ -107,7 +89,7 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
         if (!forge?.client.list) return c.json({ available: false, reason: missingForgeAbility(forge, 'list issues and pull requests'), issues: [], prs: [] });
         const query = c.req.valid('query');
         const limit = Number.parseInt(query.limit ?? '', 10);
-        return c.json(await readWithSync(c, () => degradeRateLimit(
+        return c.json(await readWithSync(() => degradeRateLimit(
           () => forge.client.list!({
             refresh: query.refresh === '1',
             limit: Number.isFinite(limit) ? limit : 30,
@@ -133,7 +115,7 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
       // A PR's comments are required of every forge; an issue's are optional.
       const read = itemKind === 'issue' ? forge.client.issueComments : forge.client.pullRequestComments;
       if (!read) return c.json({ available: false, reason: missingForgeAbility(forge, 'read issue comments'), comments: [] });
-      return c.json(await readWithSync(c, () => degradeRateLimit(
+      return c.json(await readWithSync(() => degradeRateLimit(
         () => read.call(forge.client, number, options),
         (err) => ({ available: false, reason: err.message, comments: [] }),
       )));
@@ -146,7 +128,7 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
         const { kind, number } = c.req.valid('param');
         const forge = await projectForge(c.get('project').root);
         if (!forge?.client.item) return c.json({ available: false as const, reason: missingForgeAbility(forge, 'read issues and pull requests') });
-        return c.json(await readWithSync(c, () => degradeRateLimit(
+        return c.json(await readWithSync(() => degradeRateLimit(
           () => forge.client.item!(kind, number, { refresh: c.req.valid('query').refresh === '1' }),
           (err) => ({ available: false as const, reason: err.message }),
         )));
@@ -164,7 +146,7 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
       }
       const forge = await projectForge(c.get('project').root);
       if (!forge?.client.checks) return c.json({ available: false as const, reason: missingForgeAbility(forge, 'read checks') });
-      return c.json(await readWithSync(c, () => degradeRateLimit(
+      return c.json(await readWithSync(() => degradeRateLimit(
         () => forge.client.checks!(numbers),
         (err) => ({ available: false as const, reason: err.message }),
       )));
@@ -173,7 +155,7 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
       const { kind, numbers, refresh } = c.req.valid('query');
       const forge = await projectForge(c.get('project').root);
       if (!forge?.client.commentCounts) return c.json({ available: false as const, reason: missingForgeAbility(forge, 'count comments') });
-      return c.json(await readWithSync(c, () => degradeRateLimit(
+      return c.json(await readWithSync(() => degradeRateLimit(
         () => forge.client.commentCounts!(kind, numbers.split(',').map(Number), { refresh: refresh === '1' }),
         (err) => ({ available: false as const, reason: err.message }),
       )));
@@ -188,7 +170,7 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
         const { kind, q, limit } = c.req.valid('query');
         const forge = await projectForge(c.get('project').root);
         if (!forge?.client.searchItems) return c.json({ available: false, reason: missingForgeAbility(forge, 'search issues and pull requests'), items: [] });
-        return c.json(await readWithSync(c, () => degradeRateLimit(
+        return c.json(await readWithSync(() => degradeRateLimit(
           () => forge.client.searchItems!(kind, q, limit === undefined ? {} : { limit }),
           (err) => ({ available: false, reason: err.message, items: [] }),
         )));
@@ -209,7 +191,7 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
         if (!forge) return c.json({ available: false as const, reason: NO_FORGE_REASON, recheckAfterMs: null });
         // A forge without `refStatus` still shows PR state, read through `readPullRequest`.
         if (!forge.client.refStatus) return c.json(await pullRequestRefStatuses(forge, parsedPrs));
-        return c.json(await readWithSync(c, () => degradeRateLimit(
+        return c.json(await readWithSync(() => degradeRateLimit(
           () => forge.client.refStatus!({ prs: parsedPrs, issues: parsedIssues }),
           (err) => ({ available: false as const, reason: err.message, recheckAfterMs: refStatusRetryMs(err) }),
         )));
@@ -223,7 +205,7 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
         const { number } = c.req.valid('param');
         const forge = await projectForge(c.get('project').root);
         if (!forge?.client.prMergeState) return c.json({ available: false as const, reason: missingForgeAbility(forge, 'read merge state') });
-        return c.json(await readWithSync(c, () => degradeRateLimit(
+        return c.json(await readWithSync(() => degradeRateLimit(
           () => forge.client.prMergeState!(number, { refresh: c.req.valid('query').refresh === '1' }),
           (err) => ({ available: false as const, reason: err.message }),
         )));
@@ -261,7 +243,7 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
         const forge = await projectForge(c.get('project').root);
         if (!forge?.client.prDiff) return c.json({ available: false as const, reason: missingForgeAbility(forge, 'show pull request changes') });
         try {
-          return c.json(await readWithSync(c, () => forge.client.prDiff!(number, { refresh: c.req.valid('query').refresh === '1' })));
+          return c.json(await readWithSync(() => forge.client.prDiff!(number, { refresh: c.req.valid('query').refresh === '1' })));
         } catch (err) {
           if (err instanceof ForgePrNotFoundError) return c.json({ error: err.message }, 404);
           if (err instanceof ForgeRateLimitedError) return c.json({ available: false as const, reason: err.message });

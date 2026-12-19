@@ -223,7 +223,7 @@ export interface ForgeOpenPullRequests {
   prs: ForgeBranchPullRequest[];
 }
 
-export type ForgeRefStatuses = Pick<Extract<GithubRefStatusData, { available: true }>, 'prs' | 'issues'>;
+export type ForgeRefStatuses = Pick<Extract<GithubRefStatusData, { available: true }>, 'prs' | 'issues' | 'conflicts'>;
 
 /**
  * Persistent cache scope for a project client (spec 2026-12-18-forge-local-cache Decision 3).
