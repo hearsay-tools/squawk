@@ -209,6 +209,22 @@ describe('createTopicSocket', () => {
     expect(seen).toEqual([2])
   })
 
+  it('passes error frames for a held topic to its error listeners (hearsay-tools/squawk#5548)', () => {
+    const socket = createTopicSocket(URL)
+    const errors: string[] = []
+    const seen: unknown[] = []
+    socket.subscribe('gone', (data) => seen.push(data), (error) => errors.push(error))
+    socket.subscribe('gone', (data) => seen.push(data))
+    const ws = instance(0)
+    ws.open()
+
+    ws.message({ type: 'error', topic: 'other', error: 'unknown topic' })
+    ws.message({ type: 'error', topic: 'gone', error: 'unknown topic' })
+    ws.message({ type: 'error', error: 'malformed frame: not JSON' })
+    expect(errors).toEqual(['unknown topic'])
+    expect(seen).toEqual([])
+  })
+
   it('unsubscribing the last listener sends the frame and closes after the grace window', () => {
     const socket = createTopicSocket(URL)
     const unsubscribe = socket.subscribe('health', () => undefined)

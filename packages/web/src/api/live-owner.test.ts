@@ -299,6 +299,25 @@ describe('shared live ownership', () => {
     owner.dispose()
   })
 
+  it('answers current and late subscribers with a topic error until a value replaces it (hearsay-tools/squawk#5548)', async () => {
+    let publish!: (value: unknown) => void
+    let fail!: (error: string) => void
+    deps.topic = vi.fn((_topic, listener, error) => { publish = listener; fail = error; return () => {} })
+    const owner = createLiveOwner(deps)
+    const topic = { id: 'topic', demand: { kind: 'topic', topic: 'gone' } }
+    const a = new Port(); owner.attach(a); a.sync('a', [topic]); await vi.advanceTimersByTimeAsync(0)
+    fail('unknown topic')
+    expect(a.frames).toContainEqual(expect.objectContaining({ type: 'value', id: 'topic', error: 'unknown topic' }))
+    const b = new Port(); owner.attach(b); b.sync('b', [topic]); await vi.advanceTimersByTimeAsync(0)
+    expect(b.frames).toContainEqual(expect.objectContaining({ type: 'value', id: 'topic', error: 'unknown topic' }))
+    publish({ ok: true })
+    fail('snapshot failed')
+    const c = new Port(); owner.attach(c); c.sync('c', [topic]); await vi.advanceTimersByTimeAsync(0)
+    expect(c.frames.filter(frame => frame.type === 'value')).toEqual([expect.objectContaining({ value: { ok: true } })])
+    expect(c.frames.some(frame => frame.type === 'value' && 'error' in frame)).toBe(false)
+    owner.dispose()
+  })
+
   describe('bounded attempts for a channel the path never carried (hearsay-tools/squawk#4014)', () => {
     const refusals = (port: Port) => port.frames.filter(frame => frame.type === 'unavailable' && frame.reason === LIVE_CHANNEL_REFUSED)
 

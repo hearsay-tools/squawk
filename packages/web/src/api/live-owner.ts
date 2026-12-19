@@ -11,7 +11,8 @@ export interface LivePort {
 }
 export interface LiveOwnerDeps {
   stream(kind: 'workspace' | 'runs', runs: LiveRunDemand[], frame: (frame: LiveFrame) => void, signal: AbortSignal): Promise<void>
-  topic(topic: string, value: (value: unknown) => void): () => void
+  /** `error`: the server refused or could not answer the topic; documents learn it settled. */
+  topic(topic: string, value: (value: unknown) => void, error: (error: string) => void): () => void
   read(path: string, signal: AbortSignal): Promise<{ value: unknown; error?: string | undefined }>
 }
 interface Entry {
@@ -64,6 +65,8 @@ export function createLiveOwner(deps: LiveOwnerDeps) {
   }
   const topics = new Map<string, () => void>()
   const topicValues = new Map<string, unknown>()
+  /** The topic's last answer was an error, not a value: a late subscriber is owed it too. */
+  const topicErrors = new Map<string, string>()
   const reads = new Map<string, ReadJob>()
   let tick: ReturnType<typeof setInterval> | undefined
   let scheduled = false, disposed = false, workspaceReady = false
@@ -256,12 +259,19 @@ export function createLiveOwner(deps: LiveOwnerDeps) {
   }
   const reconcileTopics = () => {
     const wantedTopics = new Set(held('topic').map(({ entry }) => (entry.demand as Extract<LiveDemand, { kind: 'topic' }>).topic))
-    for (const [topic, off] of topics) if (!wantedTopics.has(topic)) { off(); topics.delete(topic); topicValues.delete(topic) }
-    for (const topic of wantedTopics) if (!topics.has(topic)) topics.set(topic, deps.topic(topic, value => {
-      topicValues.set(topic, value)
+    for (const [topic, off] of topics) if (!wantedTopics.has(topic)) { off(); topics.delete(topic); topicValues.delete(topic); topicErrors.delete(topic) }
+    const answer = (topic: string, value: unknown, error?: string) => {
       for (const { doc, entry } of held('topic')) if (entry.demand.kind === 'topic' && entry.demand.topic === topic) {
-        send(doc, { type: 'value', version: LIVE_PROTOCOL, epoch: doc.epoch, id: entry.id, value })
+        send(doc, { type: 'value', version: LIVE_PROTOCOL, epoch: doc.epoch, id: entry.id, value, ...(error === undefined ? {} : { error }) })
       }
+    }
+    for (const topic of wantedTopics) if (!topics.has(topic)) topics.set(topic, deps.topic(topic, value => {
+      topicValues.set(topic, value); topicErrors.delete(topic)
+      answer(topic, value)
+    }, error => {
+      if (topicValues.has(topic)) return
+      topicErrors.set(topic, error)
+      answer(topic, undefined, error)
     }))
   }
   const reconcileReads = () => {
@@ -334,6 +344,8 @@ export function createLiveOwner(deps: LiveOwnerDeps) {
     const demand = entry.demand
     if (demand.kind === 'topic' && topicValues.has(demand.topic)) {
       send(doc, { type: 'value', version: LIVE_PROTOCOL, epoch: doc.epoch, id: entry.id, value: topicValues.get(demand.topic) })
+    } else if (demand.kind === 'topic' && topicErrors.has(demand.topic)) {
+      send(doc, { type: 'value', version: LIVE_PROTOCOL, epoch: doc.epoch, id: entry.id, value: undefined, error: topicErrors.get(demand.topic) })
     }
     if (demand.kind === 'workspace' && fresh) doc.readyGeneration = undefined
     if (demand.kind === 'workspace' && workspaceReady) {
@@ -399,7 +411,7 @@ export function createLiveOwner(deps: LiveOwnerDeps) {
       for (const doc of [...documents]) release(doc)
       for (const lane of Object.values(lanes)) stopLane(lane)
       for (const off of topics.values()) off()
-      topics.clear(); topicValues.clear()
+      topics.clear(); topicValues.clear(); topicErrors.clear()
       for (const job of reads.values()) { clearTimeout(job.timer); clearTimeout(job.deadline); job.controller.abort() }
       reads.clear(); clearInterval(tick); tick = undefined
     },

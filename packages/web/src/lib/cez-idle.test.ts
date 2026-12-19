@@ -1,13 +1,12 @@
 import { QueryClient } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { attachQueryIdle, setIdleSource, trackSseReconcile } from './cez-idle'
+import { addIdleProbe, attachQueryIdle, setIdleSource, trackSseReconcile } from './cez-idle'
 
 afterEach(() => {
   vi.useRealTimers()
   setIdleSource('queries', false)
   setIdleSource('sse', false)
-  setIdleSource('ws', false)
 })
 
 describe('window.__cezIdle (#415)', () => {
@@ -47,11 +46,15 @@ describe('window.__cezIdle (#415)', () => {
     expect(window.__cezIdle).toBe(true)
   })
 
-  it('is false while a WS topic is in flight', () => {
+  it('is false while a registered probe reports work in flight', () => {
     attachQueryIdle(new QueryClient())
-    setIdleSource('ws', true)
+    let inFlight = true
+    const release = addIdleProbe(() => inFlight)
     expect(window.__cezIdle).toBe(false)
-    setIdleSource('ws', false)
+    inFlight = false
+    expect(window.__cezIdle).toBe(true)
+    inFlight = true
+    release()
     expect(window.__cezIdle).toBe(true)
   })
 })

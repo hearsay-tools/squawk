@@ -1,4 +1,5 @@
 import type { LiveRunDemand } from '@open-mercato/cezar-api-client'
+import { addIdleProbe } from '@/lib/cez-idle'
 import { healthPayloadSchema } from './health-payload'
 import { getHostConnectionSnapshot, observeGatewayResponse, subscribeHostConnection } from './host-connection'
 import { createLiveFallback, type FallbackEntry } from './live-fallback'
@@ -11,7 +12,8 @@ export interface LiveHandlers {
   ready?(): void
   reset?(reason: string, signal: AbortSignal): Promise<Pick<LiveRunDemand, 'cursor' | 'afterSeq'> | void> | void
 }
-interface Subscription extends FallbackEntry { handlers: LiveHandlers; bootAlias: boolean; recovering: boolean; released: boolean; recovery?: AbortController | undefined }
+/** `awaitingAnswer`: a topic the worker has not yet answered with a value or an error. */
+interface Subscription extends FallbackEntry { handlers: LiveHandlers; bootAlias: boolean; recovering: boolean; released: boolean; awaitingAnswer: boolean; recovery?: AbortController | undefined }
 interface LiveSession { bootProject: string | null; apiBase: string }
 /** How this document's live demand travels: `topics` through the SharedWorker's socket and streams,
  *  `finite` through document-authenticated HTTP (another API origin or prefix, no SharedWorker, a
@@ -86,6 +88,7 @@ export function createLiveCoordinator() {
   let renewal: ReturnType<typeof setInterval> | undefined
   let releaseActivity: (() => void) | undefined
   let releaseHostConnection: (() => void) | undefined
+  let releaseIdleProbe: (() => void) | undefined
   let wasHostOffline = false
   const hostOffline = () => getHostConnectionSnapshot().offline
   let epoch = 0, nextId = 0, lastAlive = 0
@@ -107,6 +110,11 @@ export function createLiveCoordinator() {
     queueMicrotask(() => { for (const listener of [...transportListeners]) listener() })
   }
   const available = () => [...subscriptions.values()].filter(entry => !entry.recovering && !entry.released)
+  /** Topic data travels only through the worker: until it answers, the topic is in flight. The
+   *  answer follows the socket's subscribe frame, so an idle page has sent it. On `finite`, a
+   *  failed worker or a hidden page, nothing is in flight. */
+  const topicsInFlight = () => active && !restoration && transport === 'topics' && worker !== undefined
+    && available().some(entry => entry.awaitingAnswer)
   let reconciliation: AbortController | undefined
   const reconcile = (): Promise<void> => {
     reconciliation?.abort()
@@ -217,7 +225,13 @@ export function createLiveCoordinator() {
           else void recover(entry, message.reason)
           return
         }
-        if (message.type === 'value') { entry.handlers.value?.(message.value, message.error); return }
+        if (message.type === 'value') {
+          entry.awaitingAnswer = false
+          // A topic the server refused or could not answer has no value to deliver.
+          if (entry.demand.kind === 'topic' && message.error !== undefined) return
+          entry.handlers.value?.(message.value, message.error)
+          return
+        }
         entry.frame(message.frame)
       }
       created.port.start()
@@ -290,11 +304,13 @@ export function createLiveCoordinator() {
     wasHostOffline = hostOffline()
     releaseActivity = subscribePageActivity(onActivity)
     releaseHostConnection = subscribeHostConnection(onHostChange)
+    releaseIdleProbe = addIdleProbe(topicsInFlight)
     window.addEventListener('online', onOnline)
   }
   const unwatch = () => {
     releaseActivity?.(); releaseActivity = undefined
     releaseHostConnection?.(); releaseHostConnection = undefined
+    releaseIdleProbe?.(); releaseIdleProbe = undefined
     if (typeof window !== 'undefined') window.removeEventListener('online', onOnline)
   }
   return {
@@ -332,6 +348,7 @@ export function createLiveCoordinator() {
       const id = String(++nextId)
       const entry: Subscription = {
         id, demand, handlers, bootAlias: input.kind === 'run' && input.projectId === 'default', recovering: false, released: false,
+        awaitingAnswer: demand.kind === 'topic',
         frame(frame) {
           if (entry.released || entry.recovering || !active || restoration) return
           if ('type' in frame && (frame.type === 'event' || frame.type === 'snapshot') && entry.demand.kind === 'run') {
