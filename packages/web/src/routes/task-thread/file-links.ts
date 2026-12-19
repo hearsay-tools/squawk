@@ -20,6 +20,15 @@ function onlyArtifact(query: string): boolean {
   return [...params.keys()].length === 1 && ARTIFACT_ID.test(params.get('artifact') ?? '')
 }
 
+/** Inline previews are limited to publications of the current task, never arbitrary file paths. */
+export function taskImageArtifact(src: string, { projectId, runId }: TaskFileContextValue): string | null {
+  if (!projectId) return null
+  const files = `/tasks/${encodeURIComponent(runId)}/files?artifact=`
+  const scoped = `/p/${encodeURIComponent(projectId)}${files}`
+  const id = src.startsWith(scoped) ? src.slice(scoped.length) : src.startsWith(files) ? src.slice(files.length) : ''
+  return ARTIFACT_ID.test(id) ? id : null
+}
+
 const COCKPIT_PATH = /^\/(?:api|p|tasks|new|settings|skills|workflows|git|github)(?:\/|[?#]|$)/
 
 function matchesScreenRoute(href: string, screenRoutes: readonly string[] | undefined): boolean {

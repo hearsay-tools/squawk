@@ -50,7 +50,7 @@ import type {
   WorktreeEntry,
   WorktreeFileEntry,
 } from '@open-mercato/cezar-api-client'
-import { apiPath, queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
+import { apiBase, apiPath, queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import {
   runHistoryContextSchema,
   runHistoryPageSchema,
@@ -323,8 +323,8 @@ export async function getArtifactMetadata(id: string, artifactId: string, opts?:
     { param: { projectId: opts?.projectId ?? queryScope(), id, artifactId } }, init(opts)), '/runs/:id/artifacts/:artifactId/metadata')
 }
 
-export function artifactUrl(id: string, artifactId: string, representation: 'download' | 'image'): string {
-  return apiPath(runPath(id, `/artifacts/${encodeURIComponent(artifactId)}/${representation}`))
+export function artifactUrl(id: string, artifactId: string, representation: 'download' | 'image', projectId?: string): string {
+  return apiBase(projectId) + runPath(id, `/artifacts/${encodeURIComponent(artifactId)}/${representation}`)
 }
 
 export function fileLinkImageUrl(id: string, path: string): string {

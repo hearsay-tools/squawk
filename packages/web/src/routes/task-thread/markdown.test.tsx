@@ -75,6 +75,21 @@ describe('Markdown', () => {
     expect(container.querySelector('img')?.getAttribute('src')).toBe(new URL('/raw/two.png', window.location.href).href)
   })
 
+  it('shows a published screenshot inline in the original task response, not the Files page', () => {
+    const id = '791fdeb4-1dcd-425d-81ab-f6f0a76b8cb3'
+    const text = `**Desktop**\n\n![Finished page on desktop](/p/owner/tasks/task-a/files?artifact=${id})`
+    const view = (runId: string, document = false) => <TaskFileScope projectId="owner" runId={runId}>
+      <Markdown breaks document={document}>{text}</Markdown>
+    </TaskFileScope>
+    const { container, rerender } = render(view('task-a'))
+    const image = screen.getByRole('img', { name: 'Finished page on desktop' })
+    expect(image.getAttribute('src')).toBe(new URL(`/api/v1/p/owner/runs/task-a/artifacts/${id}/image`, window.location.href).href)
+    rerender(view('task-b'))
+    expect(container.querySelector('img')?.src ?? '').not.toContain('/artifacts/')
+    rerender(view('task-a', true))
+    expect(container.querySelector('img')).toBeNull()
+  })
+
   it('opens absolute and file URL links in this task Files view', () => {
     render(<TaskFileContext.Provider value={{ runId: 'task-one', projectId: 'other' }}>
       <Markdown>{'[ADR](/tmp/decision.md) and [spaced](file:///tmp/a%20b.md)'}</Markdown>
