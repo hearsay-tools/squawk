@@ -25,6 +25,7 @@ export function githubHeaderProps({ view, activeFilter, isDesktop, gh, actions }
   gh: GithubData
   actions: GithubPageActionsProps
 }): PageShellHeaderProps {
+  const syncedAt = gh.sync?.syncedAt ?? gh.syncedAt
   return {
     headerSlot: 'gh-masthead',
     // The list names itself at every width.
@@ -33,9 +34,10 @@ export function githubHeaderProps({ view, activeFilter, isDesktop, gh, actions }
     scopeSlot: 'gh-title-qualifier',
     subtitle: gh.repo ? (
       <span className="block min-w-0 truncate">
+        {gh.sync?.status === 'refreshing' && 'Updating… · '}
         <span data-slot="gh-repo">{gh.repo}</span>
-        <span data-slot="gh-synced" title={gh.syncedAt ? new Date(gh.syncedAt).toLocaleString() : undefined}>
-          {' '}· {gh.syncedAt ? <RelativeTime iso={gh.syncedAt} prefix="Synced " /> : 'Not synced yet'}
+        <span data-slot="gh-synced" title={syncedAt ? new Date(syncedAt).toLocaleString() : undefined}>
+          {' '}· {syncedAt ? <RelativeTime iso={syncedAt} prefix="Synced " /> : 'Not synced yet'}
         </span>
       </span>
     ) : undefined,

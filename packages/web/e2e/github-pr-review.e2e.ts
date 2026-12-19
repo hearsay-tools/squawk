@@ -43,6 +43,7 @@ it.each([
     stateBrowser.waitForFunction(`document.querySelector('[data-slot="main"]') !== null && location.pathname === ${JSON.stringify(scoped('/needs-you'))}`)
     const mergeState = {
       available: true,
+      sync: { status: 'fresh' },
       mergeState: {
         number: item.number, title: item.title, url: `https://github.com/mock/repo/pull/${item.number}`,
         state: 'open', isDraft: false, headRef: 'fixture/review', baseRef: 'main', headSha: '0123456789abcdef0123456789abcdef01234567',

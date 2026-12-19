@@ -1,3 +1,4 @@
+import { GithubSync } from '@/components/github-sync'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ExternalLinkIcon, LinkIcon, SearchXIcon } from 'lucide-react'
 import { CircleDotIcon, GitPullRequestIcon, TriangleAlertIcon } from '@/components/design-icons'
@@ -271,12 +272,17 @@ function ItemBody({
     return <ItemNotFound label={label} repoBase={repoBase} />
   }
   return (
+    <>
+    <GithubSync sync={data.sync} retry={() => retry.mutate(queryKeys.githubItem(kind, number))} pending={retry.isPending} />
+    {hasPr && checksQuery.data?.sync?.status !== 'fresh' && <GithubSync label="Checks" sync={checksQuery.data?.sync} pending={checksQuery.isFetching}
+      retry={() => void queryClient.invalidateQueries({ queryKey: queryKeys.githubChecks([number]) })} />}
     <ItemLoaded
       kind={kind}
       item={data.item}
       labelColors={data.labelColors}
       checks={itemChecksFor(kind, number, checksMap, data.item.checks)}
     />
+    </>
   )
 }
 

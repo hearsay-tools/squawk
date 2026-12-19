@@ -1,3 +1,5 @@
+import { GithubSync } from '@/components/github-sync'
+import { githubSync } from '@/api/github-sync'
 import './github-layout.css'
 import { useQueryClient } from '@tanstack/react-query'
 import { LoaderCircleIcon } from 'lucide-react'
@@ -202,11 +204,12 @@ export function GithubRoute({
   }
   const verdict = githubListVerdict(view, filters, sidebar.filterGate, search)
 
+  const sync = visibleGithubSync(list, search, sidebar, badges, exact)
   const header = githubHeaderProps({
     view,
     activeFilter,
     isDesktop,
-    gh,
+    gh: { ...gh, sync },
     actions: { refreshing: refresh.isPending, onRefresh },
   })
 
@@ -220,6 +223,7 @@ export function GithubRoute({
         headerSpacing="compact"
         className="pb-4"
       >
+        <GithubSync sync={sync} retry={onRefresh} pending={refresh.isPending} />
         <GithubDetailPane
           view={view}
           selected={selected}
@@ -250,6 +254,7 @@ export function GithubRoute({
       header={header}
     >
       <header data-slot="gh-header" className="flex shrink-0 flex-col gap-3 bg-background md:gap-4">
+        <GithubSync failuresOnly sync={sync} retry={onRefresh} pending={refresh.isPending} />
         <GithubTabs view={view} gh={gh} onSaveView={saveGithubView} />
         {isDesktop ? null : <GithubPhoneFilters view={view} activeFilter={activeFilter} narrows={narrows} />}
         <GithubFilterToolbar view={view} filters={filters} labelOptions={labelOptions} labelColors={labelColors} />
@@ -960,4 +965,11 @@ function LabelFilter({
       </PopoverContent>
     </Popover>
   )
+}
+
+/** Only include queries whose rows or badges are visible. Disabled searches keep their previous data. */
+function visibleGithubSync(list: GithubPagesQuery, search: GithubCrossStateSearch, sidebar: GithubSidebarFilter, badges: GithubBadges, exact: ExactGithubItem) {
+  return githubSync(exact.exactWanted ? exact.exactItem.data : undefined, ...(list.data?.pages ?? []),
+    search.searchPayload ?? undefined, sidebar.backedQuery ? sidebar.filterSearch.data : undefined,
+    { sync: badges.checksSync }, { sync: badges.countSync })
 }

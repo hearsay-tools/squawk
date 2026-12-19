@@ -1,6 +1,7 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
+import { githubAccessLost } from '@/api/github-sync'
 import { getGithubItem } from '@/api/client'
 import { queryKeys, useGithubItem, type useGithubSearch } from '@/api/queries'
 import type { GithubData, GithubItem } from '@open-mercato/cezar-api-client'
@@ -40,7 +41,7 @@ export function useGithubSelection(
   view: GithubView,
   n: string | undefined,
   forgeSearch: ReturnType<typeof useGithubSearch>,
-  { filterGate, filterRows, fullList }: GithubSidebarFilter,
+  { filterGate, filterRows, fullList, filterSearch }: GithubSidebarFilter,
 ) {
   const scope = queryKeys.github()[0]
   const selectedNumber = n === undefined ? null : Number.parseInt(n, 10)
@@ -53,13 +54,15 @@ export function useGithubSelection(
   const selectedFilterItem = filterRows && selectedNumber !== null && !fullList.some(item => item.number === selectedNumber)
     ? filterRows.find(item => item.number === selectedNumber)
     : undefined
+  const denied = [forgeSearch.data, filterSearch.data].some(data => data?.available === false && githubAccessLost(data.reason))
   const retainCandidate = selectedSearchItem ?? selectedFilterItem
   const [retainedDetail, setRetainedDetail] = useState<{ scope: string; view: GithubView; item: GithubItem } | null>(null)
   useEffect(() => {
-    if (retainCandidate) setRetainedDetail({ scope, view, item: retainCandidate })
-  }, [scope, view, retainCandidate])
+    if (denied) setRetainedDetail(null)
+    else if (retainCandidate) setRetainedDetail({ scope, view, item: retainCandidate })
+  }, [scope, view, retainCandidate, denied])
   const remoteDetail = retainCandidate ?? (
-    retainedDetail?.scope === scope && retainedDetail.view === view && retainedDetail.item.number === selectedNumber
+    !denied && retainedDetail?.scope === scope && retainedDetail.view === view && retainedDetail.item.number === selectedNumber
       ? retainedDetail.item : null
   )
   return { selectedNumber, remoteDetail }

@@ -32,6 +32,7 @@ const PR_42: GithubItem = {
 
 const MERGE_STATE: Extract<GithubPrMergeStateResponse, { available: true }> = {
   available: true,
+  sync: { status: 'fresh' },
   mergeState: {
     number: 42,
     title: PR_42.title,
@@ -273,6 +274,49 @@ describe('GithubItemDetail outside the GitHub view', () => {
     expect(document.querySelector('[data-slot="gh-body"]')?.textContent).toContain('Moves the detail pane.')
   })
 
+  it.each([undefined, 'refreshing', 'stale', 'rate-limited'] as const)('blocks merge without fresh eligibility (%s)', async (status) => {
+    mergeState = { ...MERGE_STATE, sync: status && { status } }
+    renderDetail(PR_42)
+    const button = await screen.findByRole('button', { name: 'Squash and merge' })
+    expect(button.hasAttribute('disabled')).toBe(true)
+    expect(screen.getByText('Reviews: Approved')).toBeTruthy()
+  })
+
+  it.each(['project', 'PR'])('resets confirmation and override across a %s switch with the same SHA', async (subject) => {
+    const client = createQueryClient()
+    const detail = (number: number) => <QueryClientProvider client={client}><MemoryRouter>
+      <GithubItemDetail item={{ ...PR_42, number }} colors={{}} backLink={null} subNav={null} />
+    </MemoryRouter></QueryClientProvider>
+    mergeState = { ...MERGE_STATE, mergeState: { ...MERGE_STATE.mergeState, canMerge: false, canOverride: true } }
+    setApiScope('p1')
+    try {
+      const { rerender } = render(detail(42))
+      fireEvent.click(await screen.findByRole('checkbox', { name: /Merge without waiting/ }))
+      fireEvent.click(screen.getByRole('button', { name: 'Squash and merge' }))
+      await screen.findByRole('dialog')
+      if (subject === 'project') setApiScope('p2')
+      const number = subject === 'PR' ? 43 : 42
+      mergeState = { ...mergeState, mergeState: { ...mergeState.mergeState, number } }
+      rerender(detail(number))
+      const checkbox = await screen.findByRole('checkbox', { name: /Merge without waiting/, hidden: true })
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect((checkbox as HTMLInputElement).checked).toBe(false)
+    } finally { setApiScope(null) }
+  })
+
+  it('blocks an open override confirmation when a stale observation arrives', async () => {
+    const client = createQueryClient()
+    mergeState = { ...MERGE_STATE, mergeState: { ...MERGE_STATE.mergeState, canMerge: false, canOverride: true } }
+    render(<QueryClientProvider client={client}><MemoryRouter>
+      <GithubItemDetail item={PR_42} colors={{}} backLink={null} subNav={null} />
+    </MemoryRouter></QueryClientProvider>)
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Merge without waiting/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Squash and merge' }))
+    const dialog = await screen.findByRole('dialog')
+    act(() => { client.setQueryData(queryKeys.githubMergeState(42), { ...mergeState, sync: { status: 'stale' } }) })
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Squash and merge' }).hasAttribute('disabled')).toBe(true))
+  })
+
   it('still renders the merge box for a PR', async () => {
     renderDetail(PR_42)
     await waitFor(() => expect(document.querySelector('[data-slot="gh-merge-box"]')?.textContent).toContain('Ready to merge'))
@@ -489,6 +533,33 @@ describe('merge requirements in the detail', () => {
       expect(row.querySelector(`[data-slot="gh-merge-status-${status}"]`)).not.toBeNull()
       expect(within(row).queryByRole('link')).toBeNull()
     }
+  })
+
+  it('retries a superseded preview in place and waits for fresh requirements', async () => {
+    const client = createQueryClient()
+    const request = vi.fn(fetch)
+    vi.stubGlobal('fetch', request)
+    mergeState = { ...MERGE_STATE, mergeState: { ...MERGE_STATE.mergeState, canMerge: false, canOverride: true } }
+    render(<QueryClientProvider client={client}><MemoryRouter>
+      <GithubItemDetail item={PR_42} colors={{}} backLink={null} subNav={null} />
+    </MemoryRouter></QueryClientProvider>)
+    const override = /Merge without waiting/
+    fireEvent.click(await screen.findByRole('checkbox', { name: override }))
+    fireEvent.click(screen.getByRole('button', { name: 'Squash and merge' }))
+    await screen.findByRole('dialog')
+    const reason = 'Read superseded. Refresh to try again.'
+    act(() => { client.setQueryData(queryKeys.githubMergeState(42), { available: false, reason }) })
+    await screen.findByText(reason)
+    expect(screen.queryByRole('button', { name: 'Squash and merge' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    const checkbox = await screen.findByRole('checkbox', { name: override })
+    expect(request).toHaveBeenCalledWith(expect.stringContaining('/merge-state?refresh=1'), expect.anything())
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect((checkbox as HTMLInputElement).checked).toBe(false)
+    expect(screen.getByRole('button', { name: 'Squash and merge' }).hasAttribute('disabled')).toBe(true)
+    mergeState = MERGE_STATE
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Squash and merge' }).hasAttribute('disabled')).toBe(false))
   })
 
   it('shows the unavailable reason instead of merge controls', async () => {

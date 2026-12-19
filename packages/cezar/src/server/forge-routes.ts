@@ -147,7 +147,7 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
       const forge = await projectForge(c.get('project').root);
       if (!forge?.client.checks) return c.json({ available: false as const, reason: missingForgeAbility(forge, 'read checks') });
       return c.json(await readWithSync(() => degradeRateLimit(
-        () => forge.client.checks!(numbers),
+        () => forge.client.checks!(numbers, { refresh: c.req.valid('query').refresh === '1' }),
         (err) => ({ available: false as const, reason: err.message }),
       )));
     })
@@ -167,11 +167,11 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
         { message: 'invalid search query' },
       ),
       async (c) => {
-        const { kind, q, limit } = c.req.valid('query');
+        const { kind, q, limit, refresh } = c.req.valid('query');
         const forge = await projectForge(c.get('project').root);
         if (!forge?.client.searchItems) return c.json({ available: false, reason: missingForgeAbility(forge, 'search issues and pull requests'), items: [] });
         return c.json(await readWithSync(() => degradeRateLimit(
-          () => forge.client.searchItems!(kind, q, limit === undefined ? {} : { limit }),
+          () => forge.client.searchItems!(kind, q, { ...(limit !== undefined && { limit }), ...(refresh && { refresh: true }) }),
           (err) => ({ available: false, reason: err.message, items: [] }),
         )));
       },
@@ -180,7 +180,7 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
       '/github/ref-status',
       queryZodValidator(githubRefsQuerySchema),
       async (c) => {
-        const { prs, issues } = c.req.valid('query');
+        const { prs, issues, refresh } = c.req.valid('query');
         const parsedPrs = parseRefNumbers(prs);
         const parsedIssues = parseRefNumbers(issues);
         if (parsedPrs === null || parsedIssues === null) return c.json({ error: 'invalid ref-status query' }, 400);
@@ -192,7 +192,7 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
         // A forge without `refStatus` still shows PR state, read through `readPullRequest`.
         if (!forge.client.refStatus) return c.json(await pullRequestRefStatuses(forge, parsedPrs));
         return c.json(await readWithSync(() => degradeRateLimit(
-          () => forge.client.refStatus!({ prs: parsedPrs, issues: parsedIssues }),
+          () => forge.client.refStatus!({ prs: parsedPrs, issues: parsedIssues }, { refresh: refresh === '1' }),
           (err) => ({ available: false as const, reason: err.message, recheckAfterMs: refStatusRetryMs(err) }),
         )));
       },

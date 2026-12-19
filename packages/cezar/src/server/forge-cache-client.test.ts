@@ -223,7 +223,158 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
     });
   });
 
-  describe('Phase 1 fresh-TTL defaults and rebuildability (Structural check 3)', () => {
+  it.each(['branchPushed', 'mergePR', 'readyPR', 'evict'] as const)('rejects late live writes after %s across wrappers', async (action) => {
+    const store = trackStore(new ForgeCacheStore({ home }));
+    const coord = new ForgeCacheCoordinator(store);
+    const slow = deferred<ForgePrMergeStateResult>();
+    const pf = openedForge(fakeForge({ client: {
+      prMergeState: () => slow.promise,
+      readyPR: async () => makeMergeState(SHA_2, false),
+      mergePR: async () => ({ merged: true, number: 42, method: 'squash', mergeCommitSha: SHA_1, url: 'https://example.com/pull/42' }),
+    } }), repoRoot, FAKE_FORGE_REMOTE);
+    const read = wrapWriteThroughLiveProjectForge(pf, repoRoot, coord).client.prMergeState!(42);
+    const writer = wrapWriteThroughLiveProjectForge(pf, repoRoot, coord).client;
+    const contextKey = resolveForgeCacheContext(pf, repoRoot).key;
+    if (action === 'evict') coord.evictContext(contextKey);
+    if (action === 'branchPushed') writer.branchPushed!([42]);
+    if (action === 'mergePR') await writer.mergePR!(42, { method: 'squash', expectedHeadSha: SHA_1 });
+    if (action === 'readyPR') await writer.readyPR!(42, { expectedHeadSha: SHA_1, expectedHeadRef: 'cez/feat' });
+    slow.resolve(makeMergeState());
+    await read;
+    const row = store.get({ contextKey, forgeId: 'fake', method: 'prMergeState', argsKey: '42' });
+    if (action === 'readyPR') expect(JSON.parse(row!.payloadJson)).toEqual(makeMergeState(SHA_2, false));
+    else expect(row).toBeUndefined();
+  });
+
+  function httpReader(client: Partial<ForgeProjectClient>) {
+    const store = RunStore.open(join(repoRoot, '.ai/squawk'));
+    runStores.push(store);
+    const app = createApp({ home, repoRoot, store, manager, version: 'test',
+      projectForge: projectForgeOf(fakeForge({ client }), FAKE_FORGE_REMOTE),
+      forgeCacheStore: trackStore(new ForgeCacheStore({ home })),
+    });
+    return (path: string) => apiRequest(app, `/api/v1/github/${path}`);
+  }
+
+  it.each(['branchPushed', 'evict', 'switch'] as const)('rejects a superseded HTTP merge preview after %s', async (action) => {
+    const store = RunStore.open(join(repoRoot, '.ai/squawk'));
+    runStores.push(store);
+    const forgeCache = new ForgeCacheCoordinator(trackStore(new ForgeCacheStore({ home })));
+    const started = deferred<void>();
+    const slow = deferred<ForgePrMergeStateResult>();
+    let key = 'account-a';
+    const prMergeState = vi.fn().mockImplementationOnce(() => {
+      started.resolve(undefined);
+      return slow.promise;
+    }).mockResolvedValue(makeMergeState(SHA_2, false));
+    const forge = fakeForge({ client: { prMergeState, cacheContextKey: () => ({ key, persistOnDisk: true }) } });
+    const pf = openedForge(forge, repoRoot, FAKE_FORGE_REMOTE);
+    const app = createApp({ home, repoRoot, store, manager, version: 'test', forgeCache,
+      projectForge: projectForgeOf(forge, FAKE_FORGE_REMOTE) });
+    const path = '/api/v1/github/prs/42/merge-state';
+    const pending = apiRequest(app, action === 'evict' ? path : `${path}?refresh=1`);
+    await started.promise;
+    if (action === 'branchPushed') wrapWriteThroughLiveProjectForge(pf, repoRoot, forgeCache).client.branchPushed!([42]);
+    if (action === 'evict') forgeCache.evictContext(resolveForgeCacheContext(pf, repoRoot).key);
+    if (action === 'switch') key = 'account-b';
+    slow.resolve(makeMergeState());
+    const preview = await (await pending).json();
+    expect(preview).toMatchObject({ available: false });
+    expect(preview).not.toHaveProperty('mergeState');
+    expect(preview).not.toHaveProperty('sync.status', 'fresh');
+    expect(await (await apiRequest(app, path)).json()).toMatchObject({ sync: { status: 'fresh' }, mergeState: { headSha: SHA_2, canMerge: false } });
+  });
+
+  it.each(['account', 'retained', 'fetched', 'eviction', 'partial', 'overlap'] as const)('checks the whole foreground ref snapshot: %s', async (action) => {
+    const coordinator = new ForgeCacheCoordinator(trackStore(new ForgeCacheStore({ home })));
+    let key = 'account-a';
+    const started = deferred<void>();
+    const slow = deferred<GithubRefStatusData>();
+    const first = { available: true, prs: { 42: 'open' }, issues: {}, conflicts: [42], recheckAfterMs: 60000 };
+    const refStatus = vi.fn().mockResolvedValueOnce(first).mockImplementationOnce(() => {
+      started.resolve(undefined);
+      return slow.promise;
+    }).mockResolvedValue({ ...first, prs: { 42: 'merged', 7: 'open' }, conflicts: [] });
+    const pf = openedForge(fakeForge({ client: { refStatus, cacheContextKey: () => ({ key, persistOnDisk: true }) } }), repoRoot, FAKE_FORGE_REMOTE);
+    const cached = new CachedForgeClient({ projectForge: pf, repoRoot, coordinator });
+    await cached.refStatus!({ prs: [42] });
+    const read = () => cached.refStatus!({ prs: [42, 7] });
+    const pending = observeForgeSync(read);
+    await started.promise;
+    if (action === 'account') key = 'account-b';
+    if (action === 'retained') cached.branchPushed!([42]);
+    if (action === 'fetched') cached.branchPushed!([7]);
+    if (action === 'eviction') coordinator.evictContext(resolveForgeCacheContext(pf, repoRoot).key);
+    if (action === 'overlap') await cached.refStatus!({ prs: [42, 7] }, { refresh: true });
+    slow.resolve({ available: true, prs: action === 'partial' ? {} : { 7: 'open' }, issues: {}, recheckAfterMs: 60000 });
+    const response = await pending;
+    if (action === 'partial') {
+      expect(response).toMatchObject({ value: first, sync: { status: 'fresh' } });
+    } else {
+      expect(response.value.available).toBe(false);
+      expect(response.value).not.toHaveProperty('prs');
+      expect(response.sync).toBeUndefined();
+      expect(await read()).toMatchObject({ available: true, prs: { 7: 'open' } });
+    }
+  });
+
+  it('does not rejoin an old ref flight after a newer overlapping claim', async () => {
+    const slow = deferred<GithubRefStatusData>();
+    const result = { available: true, prs: { 42: 'merged' }, issues: {}, conflicts: [], recheckAfterMs: null };
+    const refStatus = vi.fn().mockImplementationOnce(() => slow.promise).mockResolvedValue(result);
+    const pf = openedForge(fakeForge({ client: { refStatus } }), repoRoot, FAKE_FORGE_REMOTE);
+    const cached = new CachedForgeClient({ projectForge: pf, repoRoot, store: trackStore(new ForgeCacheStore({ home })) });
+    const read = (prs: number[]) => cached.refStatus!({ prs }, { refresh: true });
+    const first = read([42]);
+    await read([42, 7]);
+    const last = read([42]);
+    slow.resolve({ available: true, prs: { 42: 'open' }, issues: {}, recheckAfterMs: 60000 });
+    expect(await last).toMatchObject(result);
+    expect(refStatus).toHaveBeenCalledTimes(3);
+    expect((await first).available).toBe(false);
+  });
+
+  it('forces checks and search through both cache layers without changing the key', async () => {
+    const checks = vi.fn().mockResolvedValue({ available: true, checks: {} });
+    const searchItems = vi.fn().mockResolvedValue({ available: true, items: [] });
+    const read = httpReader({ checks, searchItems });
+    for (const path of ['checks?prs=42', 'search?kind=pr&q=test&limit=2']) {
+      for (const suffix of ['', '&refresh=1', '']) expect(await (await read(path + suffix)).json()).toMatchObject({ available: true });
+    }
+    expect(checks.mock.calls).toEqual(Array(2).fill([[42], { refresh: true }]));
+    expect(searchItems.mock.calls).toEqual(Array(2).fill(['pr', 'test', { limit: 2, refresh: true }]));
+  });
+
+  it.each([
+    ['offline', false, 'stale'], ['offline', true, 'stale'],
+    ['429 rate limit', false, 'rate-limited'], ['429 rate limit', true, 'rate-limited'],
+    ['HTTP 403 forbidden', false, 'evict'], ['HTTP 401 unauthorized', true, 'evict'],
+  ] as const)('forces ref-status Retry: %s (throw=%s)', async (reason, throws, status) => {
+    const good = { available: true, prs: { 42: 'open' }, issues: {}, conflicts: [42], recheckAfterMs: 60000 };
+    const refStatus = vi.fn().mockResolvedValueOnce(good).mockImplementationOnce(async () => {
+      if (throws) throw new Error(reason);
+      return { available: false, reason, recheckAfterMs: null };
+    }).mockResolvedValue({ ...good, conflicts: [] });
+    const read = httpReader({ refStatus });
+    const path = 'ref-status?prs=42';
+    expect(await (await read(path)).json()).toMatchObject(good);
+    const response = await read(`${path}&refresh=1`);
+    expect(refStatus).toHaveBeenCalledTimes(2);
+    expect(refStatus).toHaveBeenLastCalledWith({ prs: [42], issues: [] }, { refresh: true });
+    if (status === 'evict') {
+      const denied = await response.json();
+      expect(denied).toMatchObject({ available: false });
+      expect(denied).not.toHaveProperty('conflicts');
+    } else {
+      expect(await response.json()).toMatchObject({ ...good, sync: { status, error: reason, ...(status === 'rate-limited' && { retryAfter: expect.any(String) }) } });
+      expect(await (await read(path)).json()).toMatchObject({ ...good, sync: { status } });
+      expect(refStatus).toHaveBeenCalledTimes(2);
+    }
+    expect(await (await read(status === 'evict' ? path : `${path}&refresh=1`)).json()).toMatchObject({ conflicts: [], sync: { status: 'fresh' } });
+    expect(refStatus).toHaveBeenCalledTimes(3);
+  });
+
+  describe('Explicit fresh-TTL mode and rebuildability (Structural check 3)', () => {
     it('keeps prMergeState live-only in fresh-TTL mode, preserves missing optional methods, and recovers from corrupt/read-only cache', async () => {
       const clock = makeClock();
       const prMergeState = vi.fn<NonNullable<ForgeProjectClient['prMergeState']>>()
@@ -305,7 +456,7 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       expect(mixed.sync).toEqual(first.sync);
     });
 
-    it('keeps default HTTP reads on the 60s TTL and preview live', async () => {
+    it('keeps explicit fresh-TTL HTTP reads on the 60s TTL and preview live', async () => {
       const clock = makeClock();
       const list = vi.fn().mockResolvedValueOnce(makeListData('first')).mockResolvedValueOnce(makeListData('second'));
       const prMergeState = vi.fn().mockResolvedValueOnce(makeMergeState(SHA_1, true)).mockResolvedValueOnce(makeMergeState(SHA_2, false));
@@ -314,7 +465,7 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       const app = createApp({
         home, repoRoot, store: runStore, manager, version: '0.0.0-test',
         projectForge: projectForgeOf(fakeForge({ client: { list, prMergeState } }), FAKE_FORGE_REMOTE),
-        forgeCacheStore: trackStore(new ForgeCacheStore({ home, now: clock.now })), forgeCacheNow: clock.now,
+        forgeCacheSwr: false, forgeCacheStore: trackStore(new ForgeCacheStore({ home, now: clock.now })), forgeCacheNow: clock.now,
       });
       const read = async (path = '') => (await apiRequest(app, `/api/v1/github${path}`)).json();
       expect(await read()).toMatchObject({ issues: [{ title: 'first' }], sync: { status: 'fresh' } });
@@ -373,7 +524,7 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       const app1 = createApp({
         home, repoRoot, store: runStore, manager, version: '0.0.0-test',
         projectForge: projectForgeOf(forgeDef, FAKE_FORGE_REMOTE),
-        forgeCache: coord1, forgeCacheSwr: true, forgeCacheNow: clock.now,
+        forgeCache: coord1, forgeCacheNow: clock.now,
       });
 
       // 1. Cold miss -> fresh.
@@ -418,7 +569,7 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       const rlRes = await apiRequest(app1, '/api/v1/github');
       expect(await rlRes.json()).toMatchObject({ available: true, sync: { status: 'rate-limited', retryAfter }, issues: [{ title: 'Updated Title' }] });
 
-      // 7. prMergeState SWR preview under swr:true (ready for S2.2).
+      // 7. prMergeState SWR preview at shipped defaults.
       const ms1 = await apiRequest(app1, '/api/v1/github/prs/42/merge-state');
       expect(await ms1.json()).toMatchObject({ sync: { status: 'fresh' } });
       clock.advance(SWR_COOLDOWN_MS + 1_000);

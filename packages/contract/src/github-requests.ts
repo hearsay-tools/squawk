@@ -18,6 +18,6 @@ export const mergeBodySchema = z.object({
     overrideRules: z.boolean().optional().default(false),
   }).strict();
 
-export const githubChecksQuerySchema = z.object({ prs: z.string().min(1) });
+export const githubChecksQuerySchema = z.object({ refresh: z.literal('1').optional(), prs: z.string().min(1) });
 
-export const githubRefsQuerySchema = z.object({ prs: z.string().optional(), issues: z.string().optional() });
+export const githubRefsQuerySchema = z.object({ refresh: z.literal('1').optional(), prs: z.string().optional(), issues: z.string().optional() });

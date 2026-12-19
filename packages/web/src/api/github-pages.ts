@@ -46,6 +46,8 @@ function uniqueByNumber(rows: GithubItem[], seen: Set<number>, into: GithubItem[
  * between two fetches appears once); the last page owns the cursors.
  */
 export function flattenGithubPages(pages: readonly GithubData[]): GithubData | undefined {
+  const unavailable = pages.find(page => !page.available)
+  if (unavailable) return unavailable
   const first = pages[0]
   if (!first) return undefined
   const last = pages[pages.length - 1]!
@@ -78,6 +80,7 @@ const numbersOf = (rows: readonly GithubItem[]) => rows.map((row) => row.number)
  * 1 in place.
  */
 export function reconcileGithubHead(pages: readonly GithubData[], head: GithubData): 'refetch' | GithubData[] {
+  if (!head.available) return [head]
   const current = pages[0]
   if (pages.length > 1 && current && (
     numbersOf(current.issues) !== numbersOf(head.issues)

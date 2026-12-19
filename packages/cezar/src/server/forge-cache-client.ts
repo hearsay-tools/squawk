@@ -76,6 +76,7 @@ interface CachedReadSpec<T> {
   readonly scope: 'repo' | 'item';
   readonly forceRefresh: boolean;
   readonly freshTtlMs: number;
+  readonly unavailable: (reason: string) => NoInfer<T>;
   readonly fetchLive: () => Promise<T>;
   readonly isPersistable: (value: T) => boolean;
   readonly isSingleItemMissing?: ((value: T) => boolean) | undefined;
@@ -90,7 +91,7 @@ export interface CachedForgeClientOptions {
   readonly repoRoot: string;
   readonly coordinator?: ForgeCacheCoordinator | undefined;
   readonly store?: ForgeCacheStore | undefined;
-  /** When false (Phase 1 default), uses fresh-TTL disk write-through mode and keeps `prMergeState` live-only. */
+  /** When explicitly false, uses fresh-TTL disk write-through mode and keeps `prMergeState` live-only. */
   readonly swr?: boolean | undefined;
   readonly now?: (() => number) | undefined;
   readonly pausedUntil?: (() => number | undefined) | undefined;
@@ -149,7 +150,7 @@ export class CachedForgeClient implements ForgeProjectClient {
     } else {
       throw new Error('CachedForgeClient requires either `coordinator` or `store`.');
     }
-    this.swr = options.swr === true;
+    this.swr = options.swr ?? true;
     this.now = options.now ?? Date.now;
     this.pausedUntil = options.pausedUntil
       ?? (options.projectForge.forge.id === 'github' ? () => githubRequestGate.pausedUntil() : undefined);
@@ -159,29 +160,14 @@ export class CachedForgeClient implements ForgeProjectClient {
 
     this.detect = () => raw.detect();
     this.webUrl = (kind, ref) => raw.webUrl(kind, ref);
-    this.createPullRequest = async (input) => {
-      const startCtx = resolveForgeCacheContext(this.projectForge, this.repoRoot);
-      const outcome = await raw.createPullRequest(input);
-      if (outcome.ok) {
-        const parsed = this.projectForge.forge.parsePullRequestUrl(outcome.url);
-        invalidateForgeCacheForMutation(this.coordinator, this.projectForge, this.repoRoot, {
-          kind: 'createPullRequest',
-          prNumber: parsed?.number,
-        }, startCtx);
-      }
-      return outcome;
-    };
-    this.pullRequestComments = (number, opts) =>
-      this.readCached({
-        method: 'pullRequestComments',
-        argsKey: String(number),
-        scope: 'item',
-        forceRefresh: opts?.refresh === true,
-        freshTtlMs: DEFAULT_FRESH_TTL_MS,
-        fetchLive: () => raw.pullRequestComments(number, { refresh: true }),
-        isPersistable: (value) => value.available === true,
-        unavailableReason: (value) => (value.available ? undefined : value.reason),
-      });
+    const mutations = wrapWriteThroughLiveProjectForge(this.projectForge, this.repoRoot, this.coordinator, this.now).client;
+    this.createPullRequest = mutations.createPullRequest;
+    if (mutations.branchPushed) this.branchPushed = mutations.branchPushed;
+    if (mutations.readyPR) this.readyPR = mutations.readyPR;
+    if (mutations.mergePR) this.mergePR = mutations.mergePR;
+    if (mutations.enqueuePR) this.enqueuePR = mutations.enqueuePR;
+    if (mutations.enableAutoMerge) this.enableAutoMerge = mutations.enableAutoMerge;
+    this.pullRequestComments = this.cachedThread(raw, 'pullRequestComments');
 
     if (raw.cacheContextKey) this.cacheContextKey = () => raw.cacheContextKey!();
     if (raw.detectCached) this.detectCached = () => raw.detectCached!();
@@ -193,7 +179,20 @@ export class CachedForgeClient implements ForgeProjectClient {
     if (raw.openPullRequests) this.openPullRequests = () => raw.openPullRequests!();
 
     this.attachCachedReadMethods(raw);
-    this.attachMutationMethods(raw);
+  }
+
+  private cachedThread(raw: ForgeProjectClient, method: 'pullRequestComments' | 'issueComments'): ForgeProjectClient['pullRequestComments'] {
+    return (number, opts) => this.readCached({
+      method,
+      argsKey: String(number),
+      scope: 'item',
+      forceRefresh: opts?.refresh === true,
+      freshTtlMs: DEFAULT_FRESH_TTL_MS,
+      unavailable: (reason) => ({ available: false, reason, comments: [] }),
+      fetchLive: () => raw[method]!(number, { refresh: true }),
+      isPersistable: (value) => value.available === true,
+      unavailableReason: (value) => (value.available ? undefined : value.reason),
+    });
   }
 
   private refStatusEnv(): RefStatusReaderEnv {
@@ -235,6 +234,7 @@ export class CachedForgeClient implements ForgeProjectClient {
           scope: 'repo',
           forceRefresh,
           freshTtlMs: DEFAULT_FRESH_TTL_MS,
+          unavailable: (reason) => ({ available: false as const, reason, issues: [], prs: [] }),
           fetchLive: () => raw.list!({ ...opts, refresh: true }),
           isPersistable: (value) => value.available === true,
           unavailableReason: (value) => (value.available ? undefined : value.reason),
@@ -268,6 +268,7 @@ export class CachedForgeClient implements ForgeProjectClient {
           scope: 'item',
           forceRefresh: opts?.refresh === true,
           freshTtlMs: DEFAULT_FRESH_TTL_MS,
+          unavailable: (reason) => ({ available: false as const, reason }),
           fetchLive: () => raw.item!(itemType, number, { refresh: true }),
           isPersistable: (value) => value.available === true && value.item !== null,
           isSingleItemMissing: (value) => value.available === true && value.item === null,
@@ -275,19 +276,7 @@ export class CachedForgeClient implements ForgeProjectClient {
         });
     }
 
-    if (raw.issueComments) {
-      target.issueComments = (number, opts) =>
-        this.readCached({
-          method: 'issueComments',
-          argsKey: String(number),
-          scope: 'item',
-          forceRefresh: opts?.refresh === true,
-          freshTtlMs: DEFAULT_FRESH_TTL_MS,
-          fetchLive: () => raw.issueComments!(number, { refresh: true }),
-          isPersistable: (value) => value.available === true,
-          unavailableReason: (value) => (value.available ? undefined : value.reason),
-        });
-    }
+    if (raw.issueComments) target.issueComments = this.cachedThread(raw, 'issueComments');
 
     if (raw.commentCounts) {
       target.commentCounts = (itemType, numbers, opts) => {
@@ -298,6 +287,7 @@ export class CachedForgeClient implements ForgeProjectClient {
           scope: 'repo',
           forceRefresh: opts?.refresh === true,
           freshTtlMs: DEFAULT_FRESH_TTL_MS,
+          unavailable: (reason) => ({ available: false as const, reason }),
           fetchLive: () => raw.commentCounts!(itemType, normalized, { refresh: true }),
           isPersistable: (value) => value.available === true,
           unavailableReason: (value) => (value.available ? undefined : value.reason),
@@ -314,6 +304,7 @@ export class CachedForgeClient implements ForgeProjectClient {
           scope: 'repo',
           forceRefresh: opts?.refresh === true,
           freshTtlMs: DEFAULT_FRESH_TTL_MS,
+          unavailable: (reason) => ({ available: false as const, reason }),
           fetchLive: () => raw.checks!(normalized, { refresh: true }),
           isPersistable: (value) => value.available === true,
           unavailableReason: (value) => (value.available ? undefined : value.reason),
@@ -327,9 +318,10 @@ export class CachedForgeClient implements ForgeProjectClient {
           method: 'searchItems',
           argsKey: (ctxKey) => searchArgsKey(itemType, query, opts?.limit, this.coordinator.getViewerLogin(ctxKey)),
           scope: 'repo',
-          forceRefresh: false,
+          forceRefresh: opts?.refresh === true,
           freshTtlMs: DEFAULT_FRESH_TTL_MS,
-          fetchLive: () => raw.searchItems!(itemType, query, opts),
+          unavailable: (reason) => ({ available: false as const, reason, items: [] }),
+          fetchLive: () => raw.searchItems!(itemType, query, { ...opts, refresh: true }),
           isPersistable: (value) => value.available === true,
           unavailableReason: (value) => (value.available ? undefined : value.reason),
         });
@@ -351,6 +343,7 @@ export class CachedForgeClient implements ForgeProjectClient {
           scope: 'item',
           forceRefresh: opts?.refresh === true,
           freshTtlMs: DEFAULT_FRESH_TTL_MS,
+          unavailable: (reason) => ({ available: false as const, reason }),
           fetchLive: () => raw.prDiff!(number, { refresh: true }),
           isPersistable: (value) => value.available === true,
           unavailableReason: (value) => (value.available ? undefined : value.reason),
@@ -359,7 +352,7 @@ export class CachedForgeClient implements ForgeProjectClient {
 
     if (raw.prMergeState) {
       target.prMergeState = (number, opts) => {
-        // Phase 1 default (`swr: false`) keeps `prMergeState` strictly live-only.
+        // Explicit fresh-TTL mode keeps `prMergeState` strictly live-only.
         if (!this.swr) {
           return raw.prMergeState!(number, { ...opts, refresh: true }).then((result) => {
             if (result.available) this.emitForegroundSync({ status: 'fresh', syncedAt: isoTime(this.now()) });
@@ -372,92 +365,11 @@ export class CachedForgeClient implements ForgeProjectClient {
           scope: 'item',
           forceRefresh: opts?.refresh === true,
           freshTtlMs: DEFAULT_FRESH_TTL_MS,
+          unavailable: (reason) => ({ available: false as const, reason }),
           fetchLive: () => raw.prMergeState!(number, { refresh: true }),
           isPersistable: (value) => value.available === true,
           unavailableReason: (value) => (value.available ? undefined : value.reason),
         });
-      };
-    }
-  }
-
-  private attachMutationMethods(raw: ForgeProjectClient): void {
-    const target = this as {
-      branchPushed?: ForgeProjectClient['branchPushed'];
-      readyPR?: ForgeProjectClient['readyPR'];
-      mergePR?: ForgeProjectClient['mergePR'];
-      enqueuePR?: ForgeProjectClient['enqueuePR'];
-      enableAutoMerge?: ForgeProjectClient['enableAutoMerge'];
-    };
-
-    target.branchPushed = (numbers) => {
-      const startCtx = resolveForgeCacheContext(this.projectForge, this.repoRoot);
-      raw.branchPushed?.(numbers);
-      invalidateForgeCacheForMutation(this.coordinator, this.projectForge, this.repoRoot, {
-        kind: 'branchPushed',
-        prNumbers: numbers,
-      }, startCtx);
-    };
-    if (raw.readyPR) {
-      target.readyPR = async (number, input) => {
-        const startCtx = resolveForgeCacheContext(this.projectForge, this.repoRoot);
-        const result = await raw.readyPR!(number, input);
-        invalidateForgeCacheForMutation(this.coordinator, this.projectForge, this.repoRoot, {
-          kind: 'readyPR',
-          prNumber: number,
-        }, startCtx);
-        if (result.available) {
-          writeThroughForgeObservation(this.coordinator, this.projectForge, this.repoRoot, {
-            kind: 'prMergeState',
-            prNumber: number,
-            mergeState: result.mergeState,
-          }, this.now, startCtx);
-        }
-        return result;
-      };
-    }
-    if (raw.mergePR) {
-      target.mergePR = async (number, input) => {
-        const startCtx = resolveForgeCacheContext(this.projectForge, this.repoRoot);
-        const result = await raw.mergePR!(number, input);
-        if (result.merged) {
-          invalidateForgeCacheForMutation(this.coordinator, this.projectForge, this.repoRoot, {
-            kind: 'mergePR',
-            prNumber: number,
-          }, startCtx);
-        } else if (result.current) {
-          writeThroughForgeObservation(this.coordinator, this.projectForge, this.repoRoot, {
-            kind: 'prMergeState',
-            prNumber: number,
-            mergeState: result.current,
-          }, this.now, startCtx);
-        }
-        return result;
-      };
-    }
-    if (raw.enqueuePR) {
-      target.enqueuePR = async (number, input) => {
-        const startCtx = resolveForgeCacheContext(this.projectForge, this.repoRoot);
-        const result = await raw.enqueuePR!(number, input);
-        if (result.queued) {
-          invalidateForgeCacheForMutation(this.coordinator, this.projectForge, this.repoRoot, {
-            kind: 'enqueuePR',
-            prNumber: number,
-          }, startCtx);
-        }
-        return result;
-      };
-    }
-    if (raw.enableAutoMerge) {
-      target.enableAutoMerge = async (number, input) => {
-        const startCtx = resolveForgeCacheContext(this.projectForge, this.repoRoot);
-        const result = await raw.enableAutoMerge!(number, input);
-        if (result.enabled) {
-          invalidateForgeCacheForMutation(this.coordinator, this.projectForge, this.repoRoot, {
-            kind: 'enableAutoMerge',
-            prNumber: number,
-          }, startCtx);
-        }
-        return result;
       };
     }
   }
@@ -600,7 +512,7 @@ export class CachedForgeClient implements ForgeProjectClient {
   ): void {
     if (this.coordinator.isClosed() || flight.cancelled || !sameCacheContext(resolveForgeCacheContext(this.projectForge, this.repoRoot), ctx)) return;
     if (spec.isSingleItemMissing?.(value)) {
-      this.coordinator.deleteKey(key, access);
+      this.coordinator.recordMissing(key, access.persistOnDisk);
       return;
     }
     if (spec.isPersistable(value)) {
@@ -668,24 +580,28 @@ export class CachedForgeClient implements ForgeProjectClient {
     storedFallback: { entry: ForgeCacheEntry; payload: T } | undefined,
   ): Promise<T> {
     const flight = this.startFlight(key, access, ctx, spec);
-    const activeFallback = () =>
-      (!flight.cancelled && sameCacheContext(resolveForgeCacheContext(this.projectForge, this.repoRoot), ctx))
-        ? storedFallback
-        : undefined;
+    const observation = this.coordinator.observe(key);
+    const current = () => !flight.cancelled && observation.current()
+      && sameCacheContext(resolveForgeCacheContext(this.projectForge, this.repoRoot), ctx);
     try {
       const { value, syncedAt } = await flight.promise;
       if (spec.isPersistable(value) || spec.isSingleItemMissing?.(value)) {
-        if (!flight.cancelled && sameCacheContext(resolveForgeCacheContext(this.projectForge, this.repoRoot), ctx)) {
-          spec.onLiveSuccess?.(ctx.key, value);
-        }
+        if (!current()) return spec.unavailable('Read superseded. Refresh to try again.');
+        spec.onLiveSuccess?.(ctx.key, value);
         this.emitForegroundSync({ status: 'fresh', syncedAt: isoTime(syncedAt) });
         return value;
       }
-      return this.maybePreserveOnUnavailable(spec, value, activeFallback()) ?? value;
+      return this.maybePreserveOnUnavailable(spec, value, current() ? storedFallback : undefined) ?? value;
     } catch (err) {
-      const fallback = this.maybePreserveOnThrow(spec, err, activeFallback());
+      if (!(err instanceof ForgePrNotFoundError || err instanceof ForgeRateLimitedError)) {
+        const reason = errorMessageOf(err);
+        if (classifyForgeError(reason, spec.scope).startsWith('evict-')) return spec.unavailable(reason);
+      }
+      const fallback = this.maybePreserveOnThrow(spec, err, current() ? storedFallback : undefined);
       if (fallback !== undefined) return fallback;
       throw err;
+    } finally {
+      observation.release();
     }
   }
 
@@ -783,7 +699,7 @@ function forwardLiveReads(raw: ForgeProjectClient): ForgeProjectClient {
   if (raw.issueComments) client.issueComments = (number, opts) => raw.issueComments!(number, opts);
   if (raw.commentCounts) client.commentCounts = (itemType, numbers, opts) => raw.commentCounts!(itemType, numbers, opts);
   if (raw.checks) client.checks = (numbers, opts) => raw.checks!(numbers, opts);
-  if (raw.searchItems) client.searchItems = (itemType, query, opts) => raw.searchItems!(itemType, query, opts);
+  if (raw.searchItems) client.searchItems = (itemType, query, opts) => raw.searchItems!(itemType, query, { ...opts, refresh: true });
   if (raw.viewItem) client.viewItem = (itemType, number) => raw.viewItem!(itemType, number);
   if (raw.refStatus) client.refStatus = (input, opts) => raw.refStatus!(input, opts);
   if (raw.cachedRefStatuses) client.cachedRefStatuses = (numbers) => raw.cachedRefStatuses!(numbers);
@@ -869,33 +785,36 @@ export function wrapWriteThroughLiveProjectForge(
     }, now, startCtx);
   };
 
+  const mergeKey = (ctx: ForgeCacheContextKey, number: number) => ({
+    contextKey: ctx.key, forgeId: projectForge.forge.id, method: 'prMergeState', argsKey: String(number),
+  });
   if (raw.prMergeState) {
-    wrapped.prMergeState = async (number, opts) => {
-      const startCtx = resolveForgeCacheContext(projectForge, repoRoot);
-      const result = await raw.prMergeState!(number, opts);
-      if (result.available) writeMergeState(number, result.mergeState, startCtx);
-      return result;
+    wrapped.prMergeState = (number) => {
+      const ctx = resolveForgeCacheContext(projectForge, repoRoot);
+      return coordinator.observeMerge(mergeKey(ctx, number), () => raw.prMergeState!(number, { refresh: true }), (result, current) => {
+        if (current && result.available) writeMergeState(number, result.mergeState, ctx);
+      });
     };
   }
   if (raw.readyPR) {
-    wrapped.readyPR = async (number, input) => {
-      const startCtx = resolveForgeCacheContext(projectForge, repoRoot);
-      const result = await raw.readyPR!(number, input);
-      invalidateForgeCacheForMutation(coordinator, projectForge, repoRoot, { kind: 'readyPR', prNumber: number }, startCtx);
-      if (result.available) writeMergeState(number, result.mergeState, startCtx);
-      return result;
+    wrapped.readyPR = (number, input) => {
+      const ctx = resolveForgeCacheContext(projectForge, repoRoot);
+      return coordinator.observeMerge(mergeKey(ctx, number), () => raw.readyPR!(number, input), (result, current) => {
+        invalidateForgeCacheForMutation(coordinator, projectForge, repoRoot, { kind: 'readyPR', prNumber: number }, ctx);
+        if (current && result.available) writeMergeState(number, result.mergeState, ctx);
+      });
     };
   }
   if (raw.mergePR) {
-    wrapped.mergePR = async (number, input) => {
-      const startCtx = resolveForgeCacheContext(projectForge, repoRoot);
-      const result = await raw.mergePR!(number, input);
-      if (result.merged) {
-        invalidateForgeCacheForMutation(coordinator, projectForge, repoRoot, { kind: 'mergePR', prNumber: number }, startCtx);
-      } else if (result.current) {
-        writeMergeState(number, result.current, startCtx);
-      }
-      return result;
+    wrapped.mergePR = (number, input) => {
+      const ctx = resolveForgeCacheContext(projectForge, repoRoot);
+      return coordinator.observeMerge(mergeKey(ctx, number), () => raw.mergePR!(number, input), (result, current) => {
+        if (result.merged) {
+          invalidateForgeCacheForMutation(coordinator, projectForge, repoRoot, { kind: 'mergePR', prNumber: number }, ctx);
+        } else if (current && result.current) {
+          writeMergeState(number, result.current, ctx);
+        }
+      });
     };
   }
   if (raw.enqueuePR) {
@@ -958,7 +877,7 @@ export function createServerForgeResolvers(deps: ServerForgeResolversDeps): Serv
     : new ForgeCacheCoordinator(deps.forgeCacheStore ?? (() => new ForgeCacheStore({ home: deps.home })));
   const forgeCache = deps.forgeCache ?? owned!;
   const base = deps.projectForge ?? resolveLiveProjectForge;
-  const swr = deps.forgeCacheSwr === true;
+  const swr = deps.forgeCacheSwr ?? true;
   return {
     forgeCache,
     liveProjectForge: createWriteThroughLiveProjectForgeResolver(base, forgeCache, deps.forgeCacheNow),

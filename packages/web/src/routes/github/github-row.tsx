@@ -1,3 +1,4 @@
+import { GithubThreadSync } from '@/components/github-sync'
 import { useQueryClient } from '@tanstack/react-query'
 import { PlayIcon } from 'lucide-react'
 import type { CSSProperties, DragEvent } from 'react'
@@ -249,6 +250,7 @@ function GithubRowSummary({ id, item, checks, detailPath, queuedRunId }: {
   const noun = item.kind === 'pr' ? 'PR' : 'issue'
   return (
     <div id={id} data-slot="gh-row-summary" className="flex flex-col gap-3 pr-3 pb-4 pl-[calc(1.5rem+14px)] @4xl:pl-[calc(var(--gh-ref-width)+2.25rem+14px)]">
+      <GithubThreadSync item={item} thread={thread} />
       <div data-slot="gh-row-body" className="text-[13px] leading-relaxed text-soft-foreground">
         {body ? (
           // The real Markdown parser in block mode, so paragraphs keep their breaks and fences

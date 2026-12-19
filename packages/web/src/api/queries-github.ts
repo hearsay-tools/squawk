@@ -1,3 +1,4 @@
+import { githubAccessLost, githubPoll, githubPagesPoll, githubSync } from './github-sync'
 import { useCallback, useEffect, useMemo } from 'react'
 import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { REFERENCE_STATUS_MAX } from '@open-mercato/cezar-api-client/contract/github'
@@ -40,8 +41,7 @@ import {
 
 /** GitHub edits produce no Squawk events (#152). The owner-approved polling exception
  * refreshes mounted, foreground lists every minute; unmounted queries have no timer.
- * Revisit/focus after a minute also refetches. Automatic reads retain the server's 60 s
- * cache, so an upstream edit appears within 120 s plus request time while online/visible.
+ * Revisit after the server cooldown asks for a stored answer and its refresh status.
  * Explicit Refresh remains the only list-cache bypass. */
 export function useGithub(params: { limit?: number | undefined } = {}, enabled = true) {
   const key = queryKeys.github(params)
@@ -50,8 +50,8 @@ export function useGithub(params: { limit?: number | undefined } = {}, enabled =
     queryKey: key,
     queryFn: ({ signal }) => getGithub({ limit: params.limit }, { signal }),
     enabled,
-    staleTime: 60_000,
-    refetchInterval: false,
+    staleTime: 20_000,
+    refetchInterval: githubPoll,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
   })
@@ -66,7 +66,8 @@ export function useProjectGithub(scope: string, params: { limit?: number | undef
     queryKey: [scope, 'github', params.limit ?? null] as const,
     queryFn: ({ signal }) => getGithub({ limit: params.limit, projectId: scope }, { signal }),
     enabled,
-    staleTime: 60_000,
+    staleTime: 20_000,
+    refetchInterval: githubPoll,
     refetchOnWindowFocus: true,
   })
 }
@@ -86,14 +87,15 @@ function githubPagesOptions(key: readonly unknown[], pageSize: number, projectId
     queryFn: async ({ pageParam, signal }: { pageParam: GithubPageParam; signal: AbortSignal }) => {
       const page = await getGithub({ limit: pageSize, ...pageParam, ...(projectId ? { projectId } : {}) }, { signal })
       // Page 1 keeps its payload: the tab's own unavailable state explains it.
-      if (!page.available && Object.keys(pageParam).length > 0) throw new GithubPageUnavailableError(page.reason ?? 'GitHub is unavailable.')
+      if (!page.available && !githubAccessLost(page.reason) && Object.keys(pageParam).length > 0) throw new GithubPageUnavailableError(page.reason ?? 'GitHub is unavailable.')
       return page
     },
     getNextPageParam: (last: GithubData) => nextGithubPageParam(last),
     // GitHub's own answer is not retried behind the user's back: Retry is theirs to press.
     retry: (failureCount: number, error: Error) => !(error instanceof GithubPageUnavailableError)
       && !(error instanceof ApiError && error.status >= 400 && error.status < 500) && failureCount < 1,
-    staleTime: 60_000,
+    staleTime: 20_000,
+    refetchInterval: githubPagesPoll,
     refetchOnWindowFocus: true,
   }
 }
@@ -108,7 +110,7 @@ export function useGithubPages(pageSize = GITHUB_PAGE_SIZE, enabled = true) {
   const key = queryKeys.githubPages(pageSize)
   const headKey = queryKeys.githubPagesHead(pageSize)
   useLiveRead(`/api/v1/p/${queryScope()}/github?limit=${pageSize}`, headKey, liveRefetchInterval(enabled ? 60_000 : false))
-  const pages = useInfiniteQuery({ ...githubPagesOptions(key, pageSize), enabled, refetchInterval: false, refetchIntervalInBackground: false })
+  const pages = useInfiniteQuery({ ...githubPagesOptions(key, pageSize), enabled, refetchIntervalInBackground: false })
   // Observes what the live read writes; never fetches on its own.
   const head = useQuery({
     queryKey: headKey,
@@ -118,8 +120,10 @@ export function useGithubPages(pageSize = GITHUB_PAGE_SIZE, enabled = true) {
   })
   const { refetch } = pages
   useEffect(() => {
-    if (!head.data) return
-    const current = client.getQueryData<GithubPages>(key)
+    // A cached live head predating a poll or explicit refresh is not a new observation.
+    const snapshot = client.getQueryState<GithubPages>(key)
+    if (!head.data || !head.isFetchedAfterMount || head.dataUpdatedAt <= (snapshot?.dataUpdatedAt ?? 0)) return
+    const current = snapshot?.data
     if (!current || current.pages.length === 0) return
     const next = reconcileGithubHead(current.pages, head.data)
     if (next === 'refetch') void refetch()
@@ -145,32 +149,39 @@ export function useProjectGithubPages(scope: string, pageSize = GITHUB_PAGE_SIZE
 /**
  * Deferred comment counts (hearsay-tools/cezarion#1183), one request per group of row numbers.
  */
-export function useGithubCommentCounts(kind: 'issue' | 'pr', groups: readonly (readonly number[])[], enabled = true): Record<number, number> {
+export function useGithubCommentCounts(kind: 'issue' | 'pr', groups: readonly (readonly number[])[], enabled = true) {
+  return useGithubCountBatches(kind, groups, enabled).counts
+}
+
+export function useGithubCountBatches(kind: 'issue' | 'pr', groups: readonly (readonly number[])[], enabled = true) {
   const results = useQueries({
     queries: groups.filter((numbers) => numbers.length > 0).map((numbers) => ({
       queryKey: queryKeys.githubCommentCounts(kind, numbers),
       queryFn: ({ signal }: { signal: AbortSignal }) => getGithubCommentCounts(kind, numbers, {}, { signal }),
       enabled,
-      staleTime: 60_000,
+      staleTime: 20_000,
+      refetchInterval: githubPoll,
     })),
   })
   const signature = results.map((result) => result.dataUpdatedAt).join(',')
-  return useMemo(() => {
+  const merged = useMemo(() => {
     const counts: Record<number, number> = {}
     for (const result of results) if (result.data?.available) Object.assign(counts, result.data.counts)
     return counts
     // `signature` changes exactly when an answer does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature])
+  return { counts: merged, sync: enabled ? githubSync(...results.map(result => result.data)) : undefined }
 }
 
 /** `useGithubSearch` for an explicit scope (see `useProjectGithub`); shares its cache entry. */
 export function useProjectGithubSearch(scope: string, kind: 'issue' | 'pr', query: string, enabled = true) {
   return useQuery({
     queryKey: [scope, 'github', 'search', kind, query] as const,
-    queryFn: ({ signal }) => getGithubSearch(kind, query, { projectId: scope }, { signal }),
+    queryFn: ({ signal, client, queryKey }) => getGithubSearch(kind, query, { refresh: client.getQueryState(queryKey)?.isInvalidated === true, projectId: scope }, { signal }),
     enabled: enabled && query.trim() !== '',
-    staleTime: 60_000,
+    staleTime: 20_000,
+    refetchInterval: githubPoll,
   })
 }
 
@@ -178,9 +189,10 @@ export function useProjectGithubSearch(scope: string, kind: 'issue' | 'pr', quer
 export function useGithubChecks(prNumbers: number[], enabled = true) {
   return useQuery({
     queryKey: queryKeys.githubChecks(prNumbers),
-    queryFn: ({ signal }) => getGithubChecks(prNumbers, { signal }),
+    queryFn: ({ signal, client, queryKey }) => getGithubChecks(prNumbers, { signal, refresh: client.getQueryState(queryKey)?.isInvalidated === true }),
     enabled: enabled && prNumbers.length > 0,
-    staleTime: 60_000,
+    staleTime: 20_000,
+    refetchInterval: githubPoll,
   })
 }
 
@@ -188,9 +200,10 @@ export function useGithubChecks(prNumbers: number[], enabled = true) {
 export function useGithubSearch(kind: 'issue' | 'pr', query: string, enabled = true) {
   return useQuery({
     queryKey: queryKeys.githubSearch(kind, query),
-    queryFn: ({ signal }) => getGithubSearch(kind, query, {}, { signal }),
+    queryFn: ({ signal, client, queryKey }) => getGithubSearch(kind, query, { refresh: client.getQueryState(queryKey)?.isInvalidated === true }, { signal }),
     enabled: enabled && query.trim() !== '',
-    staleTime: 60_000,
+    staleTime: 20_000,
+    refetchInterval: githubPoll,
   })
 }
 
@@ -284,11 +297,9 @@ export function useReferenceStatuses(
       enabled: enabled && group.prs.length + group.issues.length > 0,
       staleTime: (query: { state: { data?: GithubRefStatusData | undefined } }) =>
         refStatusRecheckAfter(query.state.data) ?? Infinity,
-      refetchInterval:
-        group.hostId === undefined
-          ? false
-          : (query: { state: { data?: GithubRefStatusData | undefined } }) =>
-              liveRefetchInterval(enabled && !isCockpitE2e() ? (refStatusRecheckAfter(query.state.data) ?? false) : false),
+      refetchInterval: (query: { state: { data?: GithubRefStatusData | undefined } }) =>
+        githubPoll(query) || (group.hostId !== undefined && enabled && !isCockpitE2e()
+          ? liveRefetchInterval(refStatusRecheckAfter(query.state.data) ?? false) : false),
       refetchOnWindowFocus: true,
     })),
   })
@@ -345,9 +356,10 @@ export function useReferenceStatuses(
 export function useGithubComments(kind: 'issue' | 'pr', number: number, enabled = true) {
   return useQuery({
     queryKey: queryKeys.githubComments(kind, number),
-    queryFn: ({ signal }) => getGithubComments(kind, number, {}, { signal }),
+    queryFn: ({ signal, client, queryKey }) => getGithubComments(kind, number, { refresh: client.getQueryState(queryKey)?.isInvalidated === true }, { signal }),
     enabled,
-    staleTime: 60_000,
+    staleTime: 20_000,
+    refetchInterval: githubPoll,
   })
 }
 
@@ -357,7 +369,8 @@ export function useGithubItem(kind: 'issue' | 'pr', number: number, enabled = tr
     queryKey: queryKeys.githubItem(kind, number),
     queryFn: ({ signal }) => getGithubItem(kind, number, {}, { signal }),
     enabled,
-    staleTime: 60_000,
+    staleTime: 20_000,
+    refetchInterval: githubPoll,
   })
 }
 
@@ -366,7 +379,8 @@ export function useGithubPrChanges(number: number | undefined) {
     queryKey: queryKeys.githubPrChanges(number ?? 0),
     queryFn: ({ signal }) => getGithubPrChanges(number as number, {}, { signal }),
     enabled: number !== undefined,
-    staleTime: 60_000,
+    staleTime: 20_000,
+    refetchInterval: githubPoll,
     retry: false,
   })
 }

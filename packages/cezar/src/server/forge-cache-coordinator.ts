@@ -241,6 +241,7 @@ export class ForgeCacheCoordinator {
   private ownedStore: ForgeCacheStore | undefined;
   private closed = false;
 
+  private readonly observations = new Set<ForgeCacheKey>();
   private readonly inFlight = new Map<string, FlightRecord>();
   private readonly refInFlight = new Map<string, FlightRecord>();
   private readonly refBatchInFlight = new Map<string, FlightRecord>();
@@ -311,7 +312,14 @@ export class ForgeCacheCoordinator {
     persistOnDisk: boolean,
   ): FlightRecord<T> | undefined {
     const flight = this.refBatchInFlight.get(refBatchMapKey(contextKey, forgeId, batchKey, persistOnDisk));
-    return flight && !flight.cancelled ? (flight as FlightRecord<T>) : undefined;
+    if (!flight || !this.ownsBatch(flight)) return undefined;
+    return flight as FlightRecord<T>;
+  }
+
+  ownsBatch(flight: FlightRecord): boolean {
+    const { contextKey, forgeId, persistOnDisk, refSeq } = flight;
+    return !flight.cancelled && refSeq !== undefined && flight.argsKey.split(',').every((n) =>
+      this.isRefNumberOwned(contextKey, forgeId, Number(n), persistOnDisk, refSeq));
   }
 
   hasRefInFlight(contextKey: string, forgeId: string, number: number, persistOnDisk: boolean): boolean {
@@ -325,6 +333,12 @@ export class ForgeCacheCoordinator {
     numbers: readonly number[],
     persistOnDisk: boolean,
   ): number {
+    // A replacement claim also supersedes any response retaining this number as a warm sibling.
+    const claimed = new Set(numbers);
+    for (const token of this.observations) {
+      if (token.contextKey === contextKey && token.forgeId === forgeId && token.method === 'refStatus'
+        && token.argsKey.split(',').some(n => claimed.has(Number(n)))) this.observations.delete(token);
+    }
     const seq = ++this.nextRefSeq;
     for (const n of numbers) {
       const k = refFlightMapKey(contextKey, forgeId, n, persistOnDisk);
@@ -548,7 +562,39 @@ export class ForgeCacheCoordinator {
     this.ownedStore = undefined;
   }
 
-  private cancelFlights(predicate: (flight: FlightRecord) => boolean): void {
+  // One token per response, independent of flight cleanup. Key invalidation revokes even
+  // retained hits and reads that have finished writing but have not yet returned to the caller.
+  observe(key: ForgeCacheKey) {
+    const token = { ...key };
+    this.observations.add(token);
+    return {
+      current: () => !this.closed && this.observations.has(token),
+      release: () => this.observations.delete(token),
+    };
+  }
+
+  async observeMerge<T>(key: ForgeCacheKey, read: () => Promise<T>, commit: (value: T, current: boolean) => void): Promise<T> {
+    const observation = this.observe(key);
+    try {
+      const value = await read();
+      commit(value, observation.current());
+      return value;
+    } finally {
+      observation.release();
+    }
+  }
+
+  // A definitive absence is a successful observation by the current owner, not a
+  // mutation. Keep the claim so a partial batch cannot revoke its own response.
+  recordMissing(key: ForgeCacheKey, persistOnDisk: boolean): void {
+    this.clearFailure(key, persistOnDisk);
+    this.store.delete(key, { persistOnDisk });
+  }
+
+  private cancelFlights(predicate: (flight: ForgeCacheKey) => boolean): void {
+    for (const token of this.observations) {
+      if (predicate(token)) this.observations.delete(token);
+    }
     for (const map of [this.inFlight, this.refInFlight, this.refBatchInFlight]) {
       for (const [k, flight] of map) {
         if (!predicate(flight)) continue;
@@ -620,7 +666,7 @@ export function persistRefStatusData(
 
   for (const number of requestedNumbers) {
     if (!seen.has(number) && owns(number)) {
-      coordinator.deleteKey({ contextKey: ctx.key, forgeId, method: 'refStatus', argsKey: String(number) }, access);
+      coordinator.recordMissing({ contextKey: ctx.key, forgeId, method: 'refStatus', argsKey: String(number) }, ctx.persistOnDisk);
     }
   }
 }

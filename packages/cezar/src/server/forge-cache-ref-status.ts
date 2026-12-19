@@ -151,7 +151,7 @@ interface RefBatchQuery {
 async function fetchSubsetAndMerge(query: RefBatchQuery, toFetch: ReadonlySet<number>, keepHits: RefHitMap): Promise<GithubRefStatusData> {
   const fetchPrs = query.prsWanted.filter((n) => toFetch.has(n));
   const fetchIssues = query.issuesWanted.filter((n) => toFetch.has(n));
-  const fetched = await fetchRefBatchForeground(
+  return fetchRefBatchForeground(
     query.env,
     query.raw,
     query.ctx,
@@ -161,8 +161,6 @@ async function fetchSubsetAndMerge(query: RefBatchQuery, toFetch: ReadonlySet<nu
     [...toFetch],
     { keepHits },
   );
-  if (!fetched.available || keepHits.size === 0) return fetched;
-  return mergeRefStatusResponses(assembleRefStatus(keepHits), fetched);
 }
 
 async function readRefStatusFreshTtl(query: RefBatchQuery): Promise<GithubRefStatusData> {
@@ -332,44 +330,37 @@ async function fetchRefBatchForeground(
   { storedFallback, keepHits }: { storedFallback?: RefHitMap; keepHits?: RefHitMap },
 ): Promise<GithubRefStatusData> {
   const flight = startRefBatchFlight(env, raw, ctx, forgeId, prs, issues, allNumbers);
-  const canUseFallback = (): boolean => Boolean(
-    env.swr
-    && storedFallback
-    && storedFallback.size === allNumbers.length
-    && !flight.cancelled
-    && sameCacheContext(resolveForgeCacheContext(env.projectForge, env.repoRoot), ctx),
-  );
+  const observation = env.coordinator.observe({
+    contextKey: ctx.key, forgeId, method: 'refStatus',
+    argsKey: [...allNumbers, ...(keepHits?.keys() ?? [])].join(','),
+  });
+  const current = () => observation.current() && env.coordinator.ownsBatch(flight)
+    && sameCacheContext(resolveForgeCacheContext(env.projectForge, env.repoRoot), ctx);
+  const fallback = env.swr && storedFallback?.size === allNumbers.length ? storedFallback : undefined;
   try {
     const { value: result, syncedAt } = await flight.promise;
+    if (!result.available && classifyForgeError(result.reason, 'repo') === 'evict-context') return result;
+    if (!current()) return { available: false, reason: 'Read superseded. Refresh to try again.', recheckAfterMs: SWR_POLL_AFTER_MS };
     if (result.available) {
       const oldest = keepHits ? Math.min(syncedAt, oldestSyncedAt(keepHits, syncedAt)) : syncedAt;
       env.emitSync({ status: 'fresh', syncedAt: isoTime(oldest) });
-      return result;
+      return keepHits?.size ? mergeRefStatusResponses(assembleRefStatus(keepHits), result) : result;
     }
-    if (canUseFallback() && storedFallback) {
-      const errorClass = classifyForgeError(result.reason, 'repo');
-      if (errorClass !== 'evict-context' && errorClass !== 'evict-item') {
-        const syncedAt = isoTime(oldestSyncedAt(storedFallback, env.now()));
-        if (errorClass === 'rate-limit') {
-          const retryAfter = env.pausedUntil?.() ?? env.now() + DEFAULT_RATE_LIMIT_RETRY_MS;
-          env.emitSync({ status: 'rate-limited', syncedAt, error: result.reason, retryAfter: isoTime(retryAfter) });
-        } else {
-          env.emitSync({ status: 'stale', syncedAt, error: result.reason });
-        }
-        return assembleRefStatus(storedFallback);
-      }
-    }
-    return result;
+    return fallback ? preserveRefBatch(env, result.reason, fallback) ?? result : result;
   } catch (err) {
-    if (canUseFallback() && storedFallback) {
-      const fallback = preserveRefBatchOnThrow(env, err, storedFallback);
-      if (fallback) return fallback;
+    if (fallback && current()) {
+      const preserved = preserveRefBatch(env, err, fallback);
+      if (preserved) return preserved;
     }
+    const reason = errorMessageOf(err);
+    if (classifyForgeError(reason, 'repo') === 'evict-context') return { available: false, reason, recheckAfterMs: null };
     throw err;
+  } finally {
+    observation.release();
   }
 }
 
-function preserveRefBatchOnThrow(
+function preserveRefBatch(
   env: RefStatusReaderEnv,
   err: unknown,
   storedFallback: RefHitMap,

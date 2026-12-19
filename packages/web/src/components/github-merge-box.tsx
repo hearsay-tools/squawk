@@ -1,3 +1,5 @@
+import { githubPoll } from '@/api/github-sync'
+import { GithubSync } from './github-sync'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { LoaderCircleIcon } from 'lucide-react'
 import { CheckIcon, CircleIcon, CircleXIcon, RefreshCwIcon, TriangleAlertIcon } from '@/components/design-icons'
@@ -135,11 +137,12 @@ function MergeCheckRow({ check }: { check: GithubPrCheck }) {
   )
 }
 
-function GithubMergeUnavailable({ reason }: { reason: string }) {
+function GithubMergeUnavailable({ reason, retry, pending }: { reason: string; retry: () => void; pending: boolean }) {
   return (
     <section data-slot="gh-merge-unavailable" className="mt-6 rounded-lg border border-border bg-card p-4 text-sm">
       <p className="font-medium">Merge status unavailable</p>
       <p className="mt-1 text-xs text-soft-foreground">{reason}</p>
+      <Button type="button" className="mt-2" size="sm" variant="outline" disabled={pending} onClick={retry}>Retry</Button>
     </section>
   )
 }
@@ -148,6 +151,7 @@ function GithubMergeBoxBody({
   state,
   selectedMethod,
   overrideRules,
+  fresh,
   mergeEnabled,
   refreshPending,
   onRefresh,
@@ -159,6 +163,7 @@ function GithubMergeBoxBody({
   state: GithubPrMergeState
   selectedMethod: GithubMergeMethod | null
   overrideRules: boolean
+  fresh: boolean
   mergeEnabled: boolean
   refreshPending: boolean
   onRefresh: () => void
@@ -167,12 +172,12 @@ function GithubMergeBoxBody({
   onMethodChange: (method: GithubMergeMethod) => void
   onOverrideChange: (next: boolean) => void
 }) {
-  const title = mergeBoxTitle(state)
+  const title = state.canMerge && !fresh ? 'Last known requirements' : mergeBoxTitle(state)
   const reviewState = mergeReviewState(state.reviewDecision)
   const conflictState = mergeConflictState(state.mergeable)
   return (
     <div className="flex items-start gap-3">
-      {state.canMerge ? (
+      {state.canMerge && fresh ? (
         <CheckIcon size={16} aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-semantic-green" />
       ) : (
         <TriangleAlertIcon size={16} aria-hidden="true" className={cn('mt-0.5 size-5 shrink-0', state.mergeable === 'conflicting' ? 'text-semantic-conflict' : 'text-semantic-amber')} />
@@ -254,6 +259,7 @@ function GithubMergeConfirm({
   confirming,
   overrideRules,
   mergePending,
+  enabled,
   mergeError,
   onOpenChange,
   onMerge,
@@ -263,6 +269,7 @@ function GithubMergeConfirm({
   selectedMethod: GithubMergeMethod | null
   confirming: boolean
   overrideRules: boolean
+  enabled: boolean
   mergePending: boolean
   mergeError: Error | null
   onOpenChange: (open: boolean) => void
@@ -287,7 +294,7 @@ function GithubMergeConfirm({
         {mergeError ? <p className="text-sm text-danger">{mergeError.message}</p> : null}
         <DialogFooter>
           <Button variant="outline" disabled={mergePending} onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button disabled={mergePending} onClick={onMerge}>
+          <Button disabled={!enabled || mergePending} onClick={onMerge}>
             {mergePending ? 'Merging…' : mergeMethodLabel(selectedMethod)}
           </Button>
         </DialogFooter>
@@ -296,7 +303,13 @@ function GithubMergeConfirm({
   )
 }
 
-export function GithubMergeBox({ number, onRunAgent }: { number: number; onRunAgent?: (() => void) | undefined }) {
+type MergeSubject = { number: number; onRunAgent?: (() => void) | undefined }
+
+export function GithubMergeBox(props: MergeSubject) {
+  return <SubjectMergeBox key={JSON.stringify(queryKeys.githubMergeState(props.number))} {...props} />
+}
+
+function SubjectMergeBox({ number, onRunAgent }: MergeSubject) {
   const queryClient = useQueryClient()
   // Ref-status batches are keyed by the explicit project, not `queryScope()` (queries.ts).
   const referenceProjectId = useReferenceProjectId()
@@ -304,19 +317,36 @@ export function GithubMergeBox({ number, onRunAgent }: { number: number; onRunAg
     queryKey: queryKeys.githubMergeState(number),
     queryFn: ({ signal }) => getGithubPrMergeState(number, {}, { signal }),
     retry: false,
+    staleTime: 0,
+    refetchInterval: githubPoll,
   })
   const state = mergeBoxState(mergeState.data)
   const [method, setMethod] = useState<GithubMergeMethod | null>(null)
-  const [confirming, setConfirming] = useState(false)
+  const [confirmedHead, setConfirmedHead] = useState<string | null>(null)
   const [overrideRules, setOverrideRules] = useState(false)
+  // Losing the preview ends consent, even if Retry later returns the same head.
+  if (!state && (confirmedHead !== null || overrideRules)) {
+    setConfirmedHead(null)
+    setOverrideRules(false)
+  }
   // The key is taken when Refresh is PRESSED, like the merge's below: a reader who left for another
   // project before the answer landed must not get this repository's merge state under theirs.
   const refreshMergeState = useMutation({
     mutationFn: (_key: ReturnType<typeof queryKeys.githubMergeState>) => getGithubPrMergeState(number, { refresh: true }),
-    onSuccess: (data, key) => queryClient.setQueryData(key, data),
+    onSuccess: async (data, key) => {
+      await queryClient.cancelQueries({ queryKey: key, exact: true })
+      queryClient.setQueryData(key, data)
+    },
     onError: (error) => toast(error instanceof Error ? error.message : String(error), { tone: 'danger' }),
   })
   const selectedMethod = mergeSelectedMethod(method, state)
+  const sync = mergeState.data?.sync
+  const fresh = sync?.status === 'fresh' && mergeState.isSuccess && mergeState.fetchStatus === 'idle'
+    && !refreshMergeState.isPending && !refreshMergeState.isError
+  const enabled = fresh && state?.state === 'open'
+    && mergeIsEnabled(selectedMethod, state, overrideRules)
+  const canConfirm = enabled && confirmedHead === state?.headSha
+  const refresh = () => refreshMergeState.mutate(queryKeys.githubMergeState(number))
   // Every key this merge touches, taken when it STARTS: `queryKeys` reads the live project scope,
   // and a merge that lands after the reader switched projects must refresh the project it merged
   // in, not the one now on screen (review g3 #1).
@@ -329,7 +359,7 @@ export function GithubMergeBox({ number, onRunAgent }: { number: number; onRunAg
   })
   const merge = useMutation({
     mutationFn: (_keys: ReturnType<typeof mergeKeys>) => {
-      if (!state || !selectedMethod) throw new Error('No merge method is available.')
+      if (!canConfirm || !state || !selectedMethod) throw new Error('No merge method is available.')
       return mergeGithubPr(number, {
         method: selectedMethod,
         expectedHeadSha: state.headSha,
@@ -337,7 +367,7 @@ export function GithubMergeBox({ number, onRunAgent }: { number: number; onRunAg
       })
     },
     onSuccess: (_data, keys) => {
-      setConfirming(false)
+      setConfirmedHead(null)
       toast(`Pull request #${number} merged`)
       void queryClient.invalidateQueries({ queryKey: keys.mergeState })
       // The paged list (hearsay-tools/cezarion#1183) — a merged PR drops out of the open set on
@@ -359,20 +389,22 @@ export function GithubMergeBox({ number, onRunAgent }: { number: number; onRunAg
     return <Skeleton data-slot="gh-merge-loading" className="mt-6 h-32 w-full" />
   }
   if (!state) {
-    return <GithubMergeUnavailable reason={mergeUnavailableReason(mergeState.data)} />
+    return <GithubMergeUnavailable reason={mergeUnavailableReason(mergeState.data)} retry={refresh} pending={refreshMergeState.isPending} />
   }
 
   return (
     <section data-slot="gh-merge-box" data-eligibility={state.eligibility} data-conflicting={mergeBoxConflictingAttr(state.mergeable)} aria-live="polite" className="mt-6 rounded-lg border border-card-edge bg-card p-4 shadow-card">
+      {sync?.status !== 'fresh' && <GithubSync label="Merge requirements" sync={sync} retry={refresh} pending={refreshMergeState.isPending} />}
       <GithubMergeBoxBody
         state={state}
         selectedMethod={selectedMethod}
         overrideRules={overrideRules}
-        mergeEnabled={mergeIsEnabled(selectedMethod, state, overrideRules)}
+        fresh={fresh}
+        mergeEnabled={enabled && !merge.isPending}
         refreshPending={refreshMergeState.isPending}
-        onRefresh={() => refreshMergeState.mutate(queryKeys.githubMergeState(number))}
+        onRefresh={refresh}
         onRunAgent={onRunAgent}
-        onConfirm={() => setConfirming(true)}
+        onConfirm={() => setConfirmedHead(state.headSha)}
         onMethodChange={setMethod}
         onOverrideChange={setOverrideRules}
       />
@@ -380,12 +412,13 @@ export function GithubMergeBox({ number, onRunAgent }: { number: number; onRunAg
         number={number}
         state={state}
         selectedMethod={selectedMethod}
-        confirming={confirming}
+        confirming={confirmedHead === state.headSha}
+        enabled={canConfirm}
         overrideRules={overrideRules}
         mergePending={merge.isPending}
         mergeError={merge.error}
-        onOpenChange={setConfirming}
-        onMerge={() => merge.mutate(mergeKeys())}
+        onOpenChange={(open) => { if (!open) setConfirmedHead(null) }}
+        onMerge={() => { if (canConfirm) merge.mutate(mergeKeys()) }}
       />
     </section>
   )

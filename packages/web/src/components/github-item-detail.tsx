@@ -1,3 +1,4 @@
+import { GithubSync, GithubThreadSync } from './github-sync'
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronLeftIcon, ExternalLinkIcon, MessageSquareIcon } from 'lucide-react'
 import { ChevronRightIcon } from '@/components/design-icons'
@@ -259,7 +260,8 @@ export function GithubItemDetail({
   // The detail tier (hearsay-tools/cezarion#1183): the thread request also carries the item's own
   // body and diffstat, so the pane no longer depends on the list row having shipped them. The same
   // query `GithubThread` reads; on the Changes tab it serves only what is already cached.
-  const detail = useGithubComments(item.kind, item.number, !changes).data?.detail
+  const thread = useGithubComments(item.kind, item.number, !changes)
+  const detail = thread.data?.detail
   const body = detail?.body ?? item.body
   const additions = detail?.additions ?? item.additions
   const deletions = detail?.deletions ?? item.deletions
@@ -301,6 +303,7 @@ export function GithubItemDetail({
         </GithubIssueHeader>
       )}
 
+      {!changes && <GithubThreadSync item={item} thread={thread} />}
       {afterHeading}
 
       <GithubItemSubNav item={item} subNav={subNav} changes={changes} />
@@ -396,6 +399,7 @@ function GithubPrChanges({ item }: { item: GithubItem }) {
   const active = files.find((file) => file.path === activePath)
   return (
     <section data-slot="gh-pr-changes" className="mt-5 min-w-0">
+      <GithubSync label="Changes" sync={data.sync} retry={() => void refresh()} />
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <strong>{data.files.length} changed files</strong>
         <ChangeCounts adds={data.additions} dels={data.deletions} />

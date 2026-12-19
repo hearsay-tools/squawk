@@ -12,7 +12,14 @@ import type {
   GithubSearchData,
 } from '@open-mercato/cezar-api-client'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
-import { cez, clientForHost, init, unwrap, type ReadOptions } from './client-core'
+import { ApiError, cez, clientForHost, init, unwrap, type ReadOptions } from './client-core'
+
+// A rejected refetch leaves TanStack's old data intact. Replace it for access loss and
+// missing resources just as we do for the forge's normal HTTP 200 unavailable replies.
+function denied(error: unknown) {
+  if (!(error instanceof ApiError) || ![401, 403, 404].includes(error.status)) throw error
+  return { available: false as const, reason: `HTTP ${error.status}: ${error.message}` }
+}
 
 /** Issues + PRs via the logged-in `gh`. Degrades to `{ available: false, reason }` server-side —
  *  an unreachable forge is a hint in the tab, not an ApiError. */
@@ -44,7 +51,7 @@ export async function getGithub(
       init(opts),
     ),
     '/github',
-  )
+  ).catch(error => ({ ...denied(error), issues: [], prs: [] }))
 }
 
 /** Comment counts for loaded list rows (hearsay-tools/cezarion#1183), which the list defers.
@@ -64,7 +71,7 @@ export async function getGithubCommentCounts(
       init(opts),
     ),
     '/github/comment-counts',
-  )
+  ).catch(denied)
 }
 
 /** Lazy PR checks glyphs for on-screen rows (#664). The list call no longer ships
@@ -72,15 +79,15 @@ export async function getGithubCommentCounts(
  *  `{ available: false, reason }` server-side — a missing glyph, never an ApiError. */
 export async function getGithubChecks(
   prNumbers: number[],
-  opts?: ReadOptions,
+  opts?: ReadOptions & { refresh?: boolean },
 ): Promise<GithubChecksData> {
   return unwrap(
     await cez.api.v1.p[':projectId'].github.checks.$get(
-      { param: { projectId: queryScope() }, query: { prs: prNumbers.join(',') } },
+      { param: { projectId: queryScope() }, query: { prs: prNumbers.join(','), refresh: opts?.refresh ? '1' : undefined } },
       init(opts),
     ),
     '/github/checks',
-  )
+  ).catch(denied)
 }
 
 /** Search issues/PRs in ANY state (#730). `getGithub` lists the open set only, so the tab's
@@ -89,7 +96,7 @@ export async function getGithubChecks(
 export async function getGithubSearch(
   kind: 'issue' | 'pr',
   query: string,
-  params: { limit?: number | undefined; projectId?: string | undefined } = {},
+  params: { refresh?: boolean; limit?: number | undefined; projectId?: string | undefined } = {},
   opts?: ReadOptions,
 ): Promise<GithubSearchData> {
   return unwrap(
@@ -99,12 +106,12 @@ export async function getGithubSearch(
         // The search route validates `limit` with `z.coerce.number()`, so the typed client's
         // query input is `number | undefined` — pass the number, not a stringified copy (the
         // `/github` list route below coerces from a bare string, hence the difference).
-        query: { kind, q: query, limit: params.limit },
+        query: { kind, q: query, limit: params.limit, refresh: params.refresh ? '1' : undefined },
       },
       init(opts),
     ),
     '/github/search',
-  )
+  ).catch(error => ({ ...denied(error), items: [] }))
 }
 
 /**
@@ -119,7 +126,7 @@ export async function getGithubSearch(
  */
 export async function getGithubRefStatus(
   projectId: string,
-  refs: { prs?: readonly number[]; issues?: readonly number[] },
+  refs: { refresh?: boolean; prs?: readonly number[]; issues?: readonly number[] },
   opts?: ReadOptions,
 ): Promise<GithubRefStatusData> {
   return unwrap(
@@ -129,6 +136,7 @@ export async function getGithubRefStatus(
         query: {
           // Spread conditionally: the route reads an ABSENT key as "not asked for", and an empty
           // string would be a malformed list (a 400) rather than a silent no-op.
+          refresh: refs.refresh ? '1' : undefined,
           ...(refs.prs?.length ? { prs: refs.prs.join(',') } : {}),
           ...(refs.issues?.length ? { issues: refs.issues.join(',') } : {}),
         },
@@ -159,7 +167,7 @@ export async function getGithubComments(
       init(opts),
     ),
     `/github/comments/${kind}/${number}`,
-  )
+  ).catch(error => ({ ...denied(error), comments: [] }))
 }
 
 /** One issue or PR by number, in any state (#692) — the task page's item tabs. Degrades to
@@ -180,7 +188,7 @@ export async function getGithubItem(
       init(opts),
     ),
     `/github/items/${kind}/${number}`,
-  )
+  ).catch(denied)
 }
 
 export async function getGithubPrMergeState(
@@ -197,7 +205,7 @@ export async function getGithubPrMergeState(
       init(opts),
     ),
     `/github/prs/${number}/merge-state`,
-  )
+  ).catch(denied)
 }
 
 export async function mergeGithubPr(
@@ -227,5 +235,5 @@ export async function getGithubPrChanges(
       init(opts),
     ),
     `/github/prs/${number}/changes`,
-  )
+  ).catch(denied)
 }
