@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createPortal } from 'react-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { CockpitComponent } from '@open-mercato/cezar-api-client/contract/cockpit-items'
@@ -74,8 +74,11 @@ it.each(['fetch', 'missing', 'render'])('isolates a %s failure and retries a fre
   })
   mount(<PluginComponentHost {...props} load={load} />)
   fireEvent.error(links()[0]!)
-  expect(await screen.findByRole('alert')).toBeTruthy()
-  expect(links()).toHaveLength(0)
+  // The alert commits before the failed attempt's effect cleanup releases the stylesheet.
+  await waitFor(() => {
+    expect(screen.getByRole('alert')).toBeTruthy()
+    expect(links()).toHaveLength(0)
+  })
   if (reason === 'fetch') vi.stubGlobal('crypto', {})
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
   fireEvent.load(links()[0]!)

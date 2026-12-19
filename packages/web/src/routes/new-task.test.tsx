@@ -552,24 +552,85 @@ describe('the Notify webhook toggle (#589)', () => {
     } finally { unmount(); resetHostContextForTests() }
   })
 
-  it('never sends a pending choice or loses the draft and restores unchanged choices after refresh', async () => {
+  it('keeps the switch visible during refresh, never sends a pending choice or loses the draft, and restores unchanged choices', async () => {
     const pending = deferredJson<typeof options>()
     const read = vi.fn(pending.fetch).mockResolvedValueOnce(Response.json(options))
     serve({ options: read })
     const { client } = renderNewTask()
     await pillReady()
     await waitFor(() => expect(toggle()).not.toBeNull())
-    fireEvent.click(toggle()!)
+    const row = toggle()!
+    fireEvent.click(row)
     fireEvent.change(textarea(), { target: { value: 'keep me' } })
     act(() => { void client.invalidateQueries({ queryKey: ['default', 'new-task-options'] }) })
-    await waitFor(() => expect(toggle()).toBeNull())
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2))
+    expect(toggle()).toBe(row)
+    expect(toggle()?.getAttribute('aria-checked')).toBe('true')
+    expect(screen.queryByRole('alert')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Start task' }))
-    await waitFor(() => expect(textarea().value).toBe('keep me'))
+    await waitFor(() => expect(screen.getByText('Checking your task options — try again in a second.')).not.toBeNull())
+    expect(textarea().value).toBe('keep me')
     expect(postedBody()).toBeUndefined()
     await act(async () => pending.release([...options, { ...options[0]!, id: 'unrelated', slot: 'other' }]))
     await waitFor(() => expect(toggle()?.getAttribute('aria-checked')).toBe('true'))
     await startTask()
     expect(postedBody()).toHaveProperty('pluginOptions', { notify: true })
+  })
+
+  it('keeps untouched plugin rows mounted across background refreshes and remounts without flickering', async () => {
+    const pendingRefresh = deferredJson<typeof options>()
+    const pendingRemount = deferredJson<typeof options>()
+    const read = vi.fn<() => Promise<Response>>()
+      .mockResolvedValueOnce(Response.json(options))
+      .mockImplementationOnce(pendingRefresh.fetch)
+      .mockImplementationOnce(pendingRemount.fetch)
+    serve({ options: read })
+    const { client, unmount } = renderNewTask()
+    await pillReady()
+    await waitFor(() => expect(toggle()).not.toBeNull())
+    const initialToggle = toggle()!
+    act(() => { void client.invalidateQueries({ queryKey: ['default', 'new-task-options'] }) })
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2))
+    expect(toggle()).toBe(initialToggle)
+    expect(screen.queryByRole('alert')).toBeNull()
+    await act(async () => pendingRefresh.release(options))
+    expect(toggle()).toBe(initialToggle)
+
+    unmount()
+    const remount = renderHook(() => useComposerOptions(undefined, false), {
+      wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    })
+    try {
+      expect(remount.result.current.rows.map(row => row.id)).toEqual(['notify'])
+      await waitFor(() => expect(read).toHaveBeenCalledTimes(3))
+      expect(remount.result.current.rows.map(row => row.id)).toEqual(['notify'])
+      await act(async () => pendingRemount.release(options))
+      expect(remount.result.current.rows.map(row => row.id)).toEqual(['notify'])
+    } finally {
+      remount.unmount()
+    }
+  })
+
+  it('keeps an open option review stable across background refreshes', async () => {
+    const changed = [{ ...options[0]!, title: 'Send to new.example', titleOn: 'Sending to new.example' }]
+    const pending = deferredJson<typeof options>()
+    const read = vi.fn<() => Promise<Response>>()
+      .mockResolvedValueOnce(Response.json(options))
+      .mockResolvedValueOnce(Response.json(changed))
+      .mockImplementationOnce(pending.fetch)
+    serve({ options: read })
+    const { client } = renderNewTask()
+    await pillReady()
+    await waitFor(() => expect(toggle()).not.toBeNull())
+    fireEvent.click(toggle()!)
+    await refresh(client)
+    const button = await screen.findByRole('button', { name: 'Use updated option' })
+    act(() => { void client.invalidateQueries({ queryKey: ['default', 'new-task-options'] }) })
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(3))
+    expect(screen.getByRole('button', { name: 'Use updated option' })).toBe(button)
+    expect(screen.queryByText('Checking your task options…')).toBeNull()
+    await act(async () => pending.release(changed))
+    expect(screen.getByRole('button', { name: 'Use updated option' })).toBe(button)
   })
 
   const refresh = (client: ReturnType<typeof createQueryClient>) => act(async () => {
