@@ -3,6 +3,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { ReferenceStatus } from '@open-mercato/cezar-api-client'
+import { hostStorageKey } from '@/lib/host-storage'
+import { isReferenceStatus } from '@/lib/reference-status'
 import { REFERENCE_STATUS_MAX } from '@open-mercato/cezar-api-client/contract/github'
 
 import {
@@ -362,9 +365,34 @@ describe('the app-root registry', () => {
   })
 })
 
+// Old-bundle control only. Freeze the decoder from dcad6c55 here to show what
+// the same tab payload meant before the cockpit switched to server observations.
+const REMEMBERED_STORAGE_KEY = 'cez.reference-statuses.v1'
+function restoreRememberedStatuses(): [string, ReferenceStatus][] {
+  try {
+    const raw = globalThis.sessionStorage?.getItem(hostStorageKey(REMEMBERED_STORAGE_KEY))
+    if (!raw) return []
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter(
+      (entry): entry is [string, ReferenceStatus] =>
+        // The status is checked against the vocabulary this bundle knows, not merely against
+        // `string`: the payload may have been written by a NEWER cockpit in this same tab (it
+        // survives reloads, and a server rollback does not clear it), and a value added after
+        // this bundle shipped must degrade to the neutral chip rather than be painted with a
+        // presentation that does not exist.
+        Array.isArray(entry) && entry.length === 2 && typeof entry[0] === 'string' && isReferenceStatus(entry[1]),
+    )
+  } catch {
+    return []
+  }
+}
+
 describe('statuses survive a reload', () => {
+  const oldPayload = JSON.stringify([['api\u0000PR#774', 'merged'], ['api\u0000PR#775', 'queued-for-merge']])
+
   it('renders the indexed chip before provider registration, ignoring obsolete tab state', () => {
-    window.sessionStorage.setItem('cez.reference-statuses.v1', JSON.stringify([['api\u0000PR#774', 'merged']]))
+    window.sessionStorage.setItem('cez.reference-statuses.v1', oldPayload)
     const client = createQueryClient()
     client.setQueryData(workspaceQueryKeys.runsIndex, {
       referenceStatuses: { api: { prs: { 774: 'ready' }, issues: {}, conflicts: [774] } },
@@ -381,7 +409,7 @@ describe('statuses survive a reload', () => {
     expect(chip().getAttribute('data-conflicting')).toBe('true')
   })
 
-  it.each(['not json', JSON.stringify([['api\u0000PR#774', 'merged']]), JSON.stringify({ future: true })])(
+  it.each(['not json', oldPayload, JSON.stringify({ future: true })])(
     'never restores an old account from %s', stored => {
       window.sessionStorage.setItem('cez.reference-statuses.v1', stored)
       window.sessionStorage.setItem('cez.reference-conflicts.v1', JSON.stringify(['api\u0000PR#774']))
@@ -391,6 +419,21 @@ describe('statuses survive a reload', () => {
       expect(chip().getAttribute('data-conflicting')).toBeNull()
     },
   )
+
+  it('old-bundle control: restores only the known status from the mixed payload', () => {
+    // `sessionStorage` outlives a reload in the same tab, so a newer cockpit's payload can be
+    // read back by an older one after a rollback. The vocabulary is additive by contract, and
+    // "additive" has to mean the unknown value is forgotten here rather than painted with a
+    // presentation that does not exist.
+    window.sessionStorage.setItem(
+      'cez.reference-statuses.v1',
+      JSON.stringify([
+        ['api PR#774', 'merged'],
+        ['api PR#775', 'queued-for-merge'],
+      ]),
+    )
+    expect(restoreRememberedStatuses()).toEqual([['api PR#774', 'merged']])
+  })
 
   it('paints a status from a LATER server as the neutral chip, not a crash', async () => {
     // The same additive promise from the other direction: an open tab holding an older bundle
