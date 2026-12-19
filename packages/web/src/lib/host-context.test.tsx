@@ -4,10 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { setApiBaseUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { connectPreview } from '@/api/preview-socket'
-import {
-  __clearRememberedStatusesForTests, collectReferenceStatusEntries, refStatusKey,
-  rememberConflict, rememberStatus, REMEMBERED_CONFLICTS_STORAGE_KEY, REMEMBERED_STORAGE_KEY,
-} from '@/api/reference-status-memory'
+import { createQueryClient } from '@/api/query-client'
+import { indexedReference } from '@/api/reference-status'
+import { HOSTS_RUNS_INDEX_QUERY_KEY } from '@/api/runs-index-sync'
 import { createTopicSocket } from '@/api/topic-socket'
 import { previewAvailable } from '@/lib/capabilities'
 import {
@@ -28,7 +27,7 @@ import { FileEntryView } from '@/routes/task-git/file-preview'
 import { TaskLink } from '@/routes/task-thread/task-link'
 
 afterEach(() => {
-  cleanup(); resetDraft(); __clearRememberedStatusesForTests(); resetHostContextForTests()
+  cleanup(); resetDraft(); resetHostContextForTests()
   localStorage.clear(); sessionStorage.clear(); vi.unstubAllGlobals()
 })
 
@@ -66,13 +65,10 @@ describe('host-context derivation', () => {
 })
 
 describe('host-storage isolation', () => {
-  it('keeps local keys bare and scopes remote keys (including folds, sidebar sections, and reference-status session memory)', () => {
+  it('keeps local keys bare and scopes remote keys (including folds and sidebar sections)', () => {
     expect(hostStorageKey(LAST_LOCATION_STORAGE_KEY)).toBe(LAST_LOCATION_STORAGE_KEY)
-    expect(hostStorageKey(REMEMBERED_STORAGE_KEY)).toBe(REMEMBERED_STORAGE_KEY)
     setApiBaseUrl('/api/v1/hosts/remote-b')
     expect(hostStorageKey(LAST_LOCATION_STORAGE_KEY)).toBe(`cez-host:remote-b:${LAST_LOCATION_STORAGE_KEY}`)
-    expect(hostStorageKey(REMEMBERED_STORAGE_KEY)).toBe(`cez-host:remote-b:${REMEMBERED_STORAGE_KEY}`)
-    expect(hostStorageKey(REMEMBERED_CONFLICTS_STORAGE_KEY)).toBe(`cez-host:remote-b:${REMEMBERED_CONFLICTS_STORAGE_KEY}`)
     expect(matchesHostStorageKey('cez-host:remote-b:cez-new-task-draft:demo', 'cez-new-task-draft', true)).toBe(true)
     expect(matchesHostStorageKey('cez-theme', 'cez-new-task-draft', true)).toBe(false)
   })
@@ -93,13 +89,20 @@ describe('host-storage isolation', () => {
     writeDraft({ ...readDraft('demo'), text: 'draft on a', runner: 'codex', model: 'gpt-5' }, 'demo')
     writeStoredCollapsed({ active: true }, SIDEBAR_SECTIONS_STORAGE_KEY); writeStoredCollapsed({ done: true }, TASK_LIST_FOLDS_STORAGE_KEY)
     writeFollowupSelection({ workflow: 'wf-a', skills: [{ id: 's-a' }] })
-    const prKey = refStatusKey({ projectId: 'shop', kind: 'PR', number: 7 }); rememberStatus(prKey, 'merged'); rememberConflict(prKey, true)
+    const client = createQueryClient()
+    const ref = { hostId: 'host-a', projectId: 'shop', kind: 'PR' as const, number: 7 }
+    client.setQueryData(HOSTS_RUNS_INDEX_QUERY_KEY, { hosts: [
+      { id: 'host-a', referenceStatuses: { shop: { prs: { 7: 'ready' }, issues: {}, conflicts: [7] } } },
+    ] })
+    expect(indexedReference(client, ref)).toMatchObject({ status: 'ready', conflicting: true })
 
     // Host B must not see Host A's drafts, folds, or remembered PR status/conflict for identical projectId
     setApiBaseUrl('/api/v1/hosts/host-b')
     expect(readStoredLastLocation()).toBeNull(); expect(readDraft('demo')).toMatchObject({ text: '', runner: null })
     expect(readStoredCollapsed(SIDEBAR_SECTIONS_STORAGE_KEY)).toEqual({}); expect(readStoredCollapsed(TASK_LIST_FOLDS_STORAGE_KEY)).toEqual({})
-    expect(collectReferenceStatusEntries([{ projectId: 'shop', prs: [7], issues: [] }], [{ data: { available: false, reason: 'no forge', recheckAfterMs: null }, isError: false, error: null }]).get(prKey)).toEqual({ state: 'unavailable', reason: 'no forge' })
+    for (const other of [{ hostId: 'host-b' }, { hostId: undefined }, { projectId: 'other' }]) {
+      expect(indexedReference(client, { ...ref, ...other })).toEqual({ state: 'idle' })
+    }
 
     // Local keys remained exact bare keys; Host A still holds its own values
     setApiBaseUrl('')

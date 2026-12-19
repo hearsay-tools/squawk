@@ -19,7 +19,7 @@ import {
   useRootHostsDirectory,
   type useMainHostsProjects,
 } from '@/api/hosts'
-import { MIN_RUNS_SEARCH_LENGTH, queryKeys, rememberReferenceStatuses, workspaceQueryKeys } from '@/api/queries'
+import { MIN_RUNS_SEARCH_LENGTH, queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { projectAddress } from '@/api/run-address'
 import { hasHostIndexRow } from '@/api/runs-index-cache'
 import { hostsRunsIndexSync } from '@/api/runs-index-sync'
@@ -449,13 +449,6 @@ export function useRemoteHostsData(
   const freshSearch = searchEnabled && !hostsSearch.isPlaceholderData ? hostsSearch.data : undefined
 
   const remoteHostStates = hostsIndex.data?.hosts
-  React.useEffect(() => {
-    if (!remoteHostStates) return
-    for (const host of remoteHostStates) {
-      rememberReferenceStatuses(host.referenceStatuses, host.id)
-    }
-  }, [remoteHostStates])
-
   const indexSettled = hostsIndex.data !== undefined || hostsIndex.isError
   const { taskFilters, originsKnown } = useRemoteTaskFilters({
     hostPrefixed,

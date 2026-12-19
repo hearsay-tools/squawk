@@ -6,8 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { REFERENCE_STATUS_MAX } from '@open-mercato/cezar-api-client/contract/github'
 
 import {
-  __clearRememberedStatusesForTests,
-  restoreRememberedStatuses,
+  workspaceQueryKeys,
   type ReferenceStatusRequest,
 } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
@@ -32,7 +31,6 @@ let answers: unknown[] = []
 let asked: string[] = []
 
 beforeEach(() => {
-  __clearRememberedStatusesForTests()
   asked = []
   // Re-stubbed per case rather than once: `vi.unstubAllGlobals()` in the teardown below takes
   // this with it. Radix's tooltip arrow measures itself with a ResizeObserver; jsdom has none.
@@ -60,6 +58,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  window.sessionStorage.clear()
   vi.unstubAllGlobals()
   answers = []
 })
@@ -364,50 +363,34 @@ describe('the app-root registry', () => {
 })
 
 describe('statuses survive a reload', () => {
-  it('repaints from sessionStorage instead of flashing neutral', async () => {
-    // The flicker one level up from the re-keyed batch: a refresh had every chip go neutral and
-    // then colour in a beat later, for statuses already sitting on this machine.
-    answers = [{ available: true, prs: { 774: 'merged' }, issues: {} }]
-    renderChip()
-    await waitFor(() => expect(chip().getAttribute('data-status')).toBe('merged'))
-    // The save is coalesced behind a timer; let it land.
-    await waitFor(() => expect(window.sessionStorage.getItem('cez.reference-statuses.v1')).toContain('merged'))
-
-    const persisted = window.sessionStorage.getItem('cez.reference-statuses.v1')!
-    expect(JSON.parse(persisted)).toContainEqual(['api\u0000PR#774', 'merged'])
-  })
-
-  it('reads them back at load, and shrugs off a payload it cannot use', () => {
-    // `restoreRememberedStatuses` runs once at module load — not a moment a test can observe, so
-    // it is exercised directly. Everything here is best-effort: a corrupt or future-version
-    // payload must degrade to "nothing remembered", never break the cockpit.
+  it('renders the indexed chip before provider registration, ignoring obsolete tab state', () => {
     window.sessionStorage.setItem('cez.reference-statuses.v1', JSON.stringify([['api\u0000PR#774', 'merged']]))
-    expect(restoreRememberedStatuses()).toEqual([['api\u0000PR#774', 'merged']])
-
-    window.sessionStorage.setItem('cez.reference-statuses.v1', 'not json at all')
-    expect(restoreRememberedStatuses()).toEqual([])
-
-    window.sessionStorage.setItem('cez.reference-statuses.v1', JSON.stringify({ shape: 'from a later version' }))
-    expect(restoreRememberedStatuses()).toEqual([])
-
-    window.sessionStorage.setItem('cez.reference-statuses.v1', JSON.stringify([['ok', 'merged'], ['bad'], 42]))
-    expect(restoreRememberedStatuses()).toEqual([['ok', 'merged']])
+    const client = createQueryClient()
+    client.setQueryData(workspaceQueryKeys.runsIndex, {
+      referenceStatuses: { api: { prs: { 774: 'ready' }, issues: {}, conflicts: [774] } },
+    })
+    answers = ['never']
+    render(<QueryClientProvider client={client}>
+      <ReferenceStatusRegistry>
+        <ReferenceStatusProvider projectId="api" repoBase="https://github.com/acme/api" requests={REQUESTS}>
+          <ReferenceChip reference={PR} taskTitle="Add checkout" />
+        </ReferenceStatusProvider>
+      </ReferenceStatusRegistry>
+    </QueryClientProvider>)
+    expect(chip().getAttribute('data-status')).toBe('ready')
+    expect(chip().getAttribute('data-conflicting')).toBe('true')
   })
 
-  it('drops a status this bundle has never heard of', () => {
-    // `sessionStorage` outlives a reload in the same tab, so a newer cockpit's payload can be
-    // read back by an older one after a rollback. The vocabulary is additive by contract, and
-    // "additive" has to mean the unknown value is forgotten here rather than painted with a
-    // presentation that does not exist.
-    window.sessionStorage.setItem(
-      'cez.reference-statuses.v1',
-      JSON.stringify([
-        ['api PR#774', 'merged'],
-        ['api PR#775', 'queued-for-merge'],
-      ]),
-    )
-    expect(restoreRememberedStatuses()).toEqual([['api PR#774', 'merged']])
-  })
+  it.each(['not json', JSON.stringify([['api\u0000PR#774', 'merged']]), JSON.stringify({ future: true })])(
+    'never restores an old account from %s', stored => {
+      window.sessionStorage.setItem('cez.reference-statuses.v1', stored)
+      window.sessionStorage.setItem('cez.reference-conflicts.v1', JSON.stringify(['api\u0000PR#774']))
+      answers = ['never']
+      renderChip()
+      expect(chip().getAttribute('data-status')).toBeNull()
+      expect(chip().getAttribute('data-conflicting')).toBeNull()
+    },
+  )
 
   it('paints a status from a LATER server as the neutral chip, not a crash', async () => {
     // The same additive promise from the other direction: an open tab holding an older bundle

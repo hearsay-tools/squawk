@@ -1534,3 +1534,88 @@ it('invalidates named-account models when a profile moves to a different home', 
   await act(async () => { await result.current.mutateAsync({ id: 'work', configDir: '/new/account' }) })
   expect(client.getQueryState(key)?.isInvalidated).toBe(true)
 })
+
+it('reconciles conflict marks across rekeys, errors, stale data and authoritative removal', async () => {
+  const client = createQueryClient()
+  const ref = { projectId: 'demo', kind: 'PR' as const, number: 7 }
+  const buckets = { prs: { 7: 'ready' }, issues: {}, conflicts: [7] }
+  client.setQueryData(workspaceQueryKeys.runsIndex, { referenceStatuses: { demo: buckets } })
+  const success = { available: true, recheckAfterMs: null, ...buckets }
+  fetchMock.mockResolvedValueOnce(json(success))
+  const view = renderHook((number: number) => useReferenceStatuses([ref, { ...ref, number }]), {
+    initialProps: 8,
+    wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  })
+  const read = () => view.result.current(ref)
+  const change = (number: number, answer: unknown) => {
+    fetchMock.mockResolvedValueOnce(json(answer))
+    view.rerender(number)
+  }
+  await waitFor(() => expect(read()).toMatchObject({ state: 'ready', conflicting: true }))
+  change(9, { ...success, conflicts: undefined, sync: { status: 'stale', error: 'offline' } })
+  await waitFor(() => expect(read()).toMatchObject({ state: 'unavailable', status: 'ready', conflicting: true }))
+  change(10, { ...success, conflicts: [] })
+  await waitFor(() => expect(read().state).toBe('ready'))
+  expect(read().conflicting).toBeFalsy()
+  change(11, { available: false, reason: 'offline', recheckAfterMs: null })
+  await waitFor(() => expect(read().reason).toBe('offline'))
+  expect(read().status).toBe('ready')
+  expect(read().conflicting).toBeFalsy()
+  change(12, { ...success, prs: {} })
+  await waitFor(() => expect(read()).toEqual({ state: 'unknown' }))
+  change(13, { available: false, reason: 'offline', recheckAfterMs: null })
+  await waitFor(() => expect(read().state).toBe('unavailable'))
+  expect(read().status).toBeUndefined()
+  expect(read().conflicting).toBeFalsy()
+  change(14, success)
+  await waitFor(() => expect(read().conflicting).toBe(true))
+  change(15, { available: false, reason: '403 Forbidden', recheckAfterMs: null })
+  await waitFor(() => expect(read().reason).toBe('403 Forbidden'))
+  expect(read().status).toBeUndefined()
+  expect(read().conflicting).toBeFalsy()
+})
+
+it('clears an indexed conflict at the next recheck after a successful rekey', async () => {
+  vi.useFakeTimers()
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+  const client = createQueryClient()
+  const ref = { projectId: 'demo', kind: 'PR' as const, number: 7 }
+  const data = { prs: { 7: 'ready' }, issues: {} }
+  client.setQueryData(workspaceQueryKeys.runsIndex, { referenceStatuses: { demo: { ...data, conflicts: [7] } } })
+  const response = { available: true, ...data, recheckAfterMs: 1_000 }
+  fetchMock.mockResolvedValueOnce(json(response)).mockResolvedValueOnce(json(response))
+    .mockResolvedValueOnce(json({ ...response, conflicts: [], recheckAfterMs: null }))
+  const view = renderHook((number: number) => useReferenceStatuses([ref, { ...ref, number }]), {
+    initialProps: 8,
+    wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  })
+  try {
+    await tickFake()
+    view.rerender(9)
+    await tickFake(999)
+    expect(view.result.current(ref)).toMatchObject({ state: 'ready', conflicting: true })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    await tickFake(5)
+    expect(view.result.current(ref).conflicting).toBeFalsy()
+    await tickFake(2_000)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  } finally { view.unmount(); client.clear() }
+})
+
+it('takes late index updates while loading, distinguishing omitted conflicts from explicit clears', async () => {
+  const client = createQueryClient()
+  const ref = { projectId: 'demo', kind: 'PR' as const, number: 7 }
+  fetchMock.mockReturnValueOnce(deferredResponse().promise)
+  const view = renderHook(() => useReferenceStatuses([ref]), {
+    wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  })
+  const update = (prs: Record<number, string>, conflicts?: number[]) => act(() => {
+    client.setQueryData(workspaceQueryKeys.runsIndex, { referenceStatuses: { demo: { prs, issues: {}, conflicts } } })
+  })
+  update({ 7: 'ready' }, [7])
+  await waitFor(() => expect(view.result.current(ref)).toMatchObject({ status: 'ready', conflicting: true }))
+  update({ 7: 'checks-pending' })
+  await waitFor(() => expect(view.result.current(ref)).toMatchObject({ status: 'checks-pending', conflicting: true }))
+  update({ 7: 'ready' }, [])
+  await waitFor(() => expect(view.result.current(ref)).toMatchObject({ status: 'ready', conflicting: false }))
+})

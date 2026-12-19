@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
 import type { ProjectListEntry, RunIndexEntry } from '@open-mercato/cezar-api-client'
 import { SidebarOriginProvider, useSidebarOrigin } from '@/components/sidebar-origin-filter'
-import { __clearRememberedStatusesForTests, workspaceQueryKeys } from '@/api/queries'
+import { workspaceQueryKeys } from '@/api/queries'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { answerFromRoutes, jsonResponse, type FetchRoute } from '@/test/fetch-routes'
 import { makeHealthResponse } from '@/test/multi-host.testkit'
@@ -36,10 +36,6 @@ afterEach(() => {
   cleanup()
   vi.useRealTimers()
   vi.unstubAllGlobals()
-  // Reference statuses are remembered for the LIFETIME OF THE TAB, deliberately (a re-keyed batch
-  // must not blank the chips) — which in vitest means one case's statuses would otherwise be
-  // remembered by the next one in this file.
-  __clearRememberedStatusesForTests()
 })
 
 const PROJECTS: ProjectListEntry[] = [
@@ -153,7 +149,7 @@ function stubFetch({
     { prs?: Record<number, string>; issues?: Record<number, string>; conflicts?: number[] }
   >
   /** What the runs-index itself already knew — the free, no-round-trip path. */
-  indexStatuses?: Record<string, { prs: Record<number, string>; issues: Record<number, string> }>
+  indexStatuses?: Record<string, { prs: Record<number, string>; issues: Record<number, string>; conflicts?: number[] }>
   /** Per-project automation definitions; set, the host also reports automations on (#1616). */
   automations?: Record<string, { id: string; name: string }[]>
   /** Every run's handoff journal, for the inline preview. */
@@ -866,13 +862,14 @@ it('mounts row actions inside the Usage telemetry popover only when opened', asy
     // left unset: the lazy route answers "gh CLI not found" here, so a coloured chip can ONLY
     // have come from the index. (The refresh request still goes out — this removes the wait
     // before first paint, not the cadence that keeps a status current.)
-    stubFetch({ indexStatuses: { api: { prs: { 42: 'merged' }, issues: {} } } })
+    stubFetch({ indexStatuses: { api: { prs: { 42: 'merged' }, issues: {}, conflicts: [42] } } })
     renderPage()
     await screen.findByText('Add checkout endpoint')
 
     await waitFor(() =>
       expect(document.querySelector('[data-slot="pr-chip"]')?.getAttribute('data-status')).toBe('merged'),
     )
+    expect(document.querySelector('[data-slot="pr-chip"]')?.getAttribute('data-conflicting')).toBe('true')
   })
 
   it('still asks about references the index had nothing warm for', async () => {
