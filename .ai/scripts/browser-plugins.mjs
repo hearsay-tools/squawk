@@ -7,27 +7,33 @@ const groups = [
   [[], `agent-browser-tabs assistant-line-breaks assistant-reply-copy automations-absent
     chat-code-fence commit-list composer composer-defaults diff-scroll empty-states
     fixture-home-isolation good-css markdown-preview mobile-task-controls new-task-hierarchy
-    new-task-picker-layout phone-composer phone-sheet-swipe phone-task-list-swipe plan-mode
+    new-task-picker-layout phone-composer phone-sheet-swipe plan-mode
     queued-stack removed-project-root repo-git-diff reports-webhooks-absent screenshot-element
     search-focus settings-monitoring skill-search-ranking task-thread-transcript worktree-setup`],
   [['webhooks'], 'task-handoff'],
   [['reports'], 'reports html-report-cards html-report-reader artifact-project-links files-publication-link'],
-  [['automations'], 'automations-disabled task-status-groups'],
+  [['automations'], 'automations-disabled'],
   [['automations', 'github'], 'automations-github'],
   [['automations', 'workers', 'conversations', 'github'], 'completion-controls'],
   [['preview'], 'preview-agent-cdp preview-density preview-graphics preview-leak-detection'],
   [['preview', 'webhooks'], 'live-preview'],
   [['preview', 'webhooks', 'workers', 'activity'], 'task-header-phone'],
-  [['hosts'], 'multi-host-all-tasks multi-host-run-on multi-host-search-signals remote-settings-admin'],
+  // Global task lists query remote hosts even when the fixture has only local tasks.
+  [['automations', 'hosts'], 'task-status-groups'],
+  [['hosts'], 'phone-task-list-swipe multi-host-all-tasks multi-host-run-on multi-host-search-signals remote-settings-admin'],
   [['hosts', 'preview'], 'multi-host-cockpit'],
-  [['activity', 'workers', 'conversations', 'github'], 'activity supervised-task-activity'],
+  [['activity', 'workers', 'conversations', 'github'], 'supervised-task-activity'],
   [['workers', 'conversations'], 'peer-conversation worker-conversation'],
-  [['workers', 'activity'], 'worker-relationships'],
+  [['activity', 'workers', 'conversations', 'github', 'hosts'], 'activity'],
+  [['workers', 'activity', 'hosts'], 'worker-relationships'],
   [['activity'], 'agents-dock progressive-history session-footer sidebar-limits task-thread-layout'],
-  [['pull-requests'], 'task-pr-collection review-gate stored-diff'],
-  [['pull-requests', 'activity'], 'standing-pr-watch task-github-items sidebar-reference-status'],
+  [['pull-requests'], 'review-gate stored-diff'],
+  [['pull-requests', 'activity'], 'task-github-items sidebar-reference-status'],
+  [['pull-requests', 'hosts'], 'task-pr-collection'],
+  [['pull-requests', 'activity', 'hosts'], 'standing-pr-watch'],
   [['pull-requests', 'preview'], 'task-changes task-files task-tab-row-fold'],
-  [['pull-requests', 'automations'], 'task-views-layout github-sidebar'],
+  [['pull-requests', 'automations'], 'github-sidebar'],
+  [['pull-requests', 'automations', 'hosts'], 'task-views-layout'],
   [['pull-requests', 'reports'], 'sidebar-ellipsis-click new-task'],
   [['reports'], 'phone-shell-gestures'],
   [['github', 'preview'], 'git-sidebar'],

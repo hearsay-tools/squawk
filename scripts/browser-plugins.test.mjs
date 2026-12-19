@@ -27,6 +27,7 @@ test('core, dependent, mixed and uncertain selections use distinct installations
   assert.deepEqual(resolvePlugins('reports-webhooks-absent.e2e.ts'), []);
   assert.deepEqual(resolvePlugins('task-handoff.e2e.ts'), ['webhooks']);
   assert.deepEqual(resolvePlugins('automations-github.e2e.ts'), ['automations', 'github']);
+  assert.deepEqual(resolvePlugins('task-status-groups.e2e.ts'), ['automations', 'hosts']);
   assert.equal(selection(['unknown.e2e.ts']), 'default');
   assert.equal(selection([]), 'default');
   assert.equal(selection(['smoke.e2e.ts', 'reports.e2e.ts']), 'default');
