@@ -308,14 +308,15 @@ describe('cross-state search fallback (#730)', () => {
   })
 
   it.each([false, true])('shows refresh failure beside cached hits and recovers with local matches %s', async (withLocal) => {
-    let outcome: 'success' | 'failure' | 'recovered' = 'success'
+    let recovered = false
     const listData = { ...GITHUB, prs: withLocal ? [{ ...PR_137, number: 14507 }] : [PR_137] }
     const sent = stubFetch({
       'GET /api/v1/github?limit=50': () => jsonResponse(listData),
       'GET /api/v1/github?limit=50&refresh=1': () => jsonResponse(listData),
-      'GET /api/v1/github/search?kind=pr&q=4507': () => outcome === 'failure'
+      'GET /api/v1/github/search?kind=pr&q=4507': () => jsonResponse({ available: true, items: [MERGED_PR] }),
+      'GET /api/v1/github/search?kind=pr&q=4507&refresh=1': () => !recovered
         ? jsonResponse({ error: 'Search refresh unavailable' }, 400)
-        : jsonResponse({ available: true, items: [{ ...MERGED_PR, title: outcome === 'recovered' ? 'Updated remote title' : MERGED_PR.title }] }),
+        : jsonResponse({ available: true, items: [{ ...MERGED_PR, title: 'Updated remote title' }] }),
     })
     renderAt('/github/prs')
     await waitFor(() => expect(rows()).toHaveLength(1))
@@ -326,13 +327,12 @@ describe('cross-state search fallback (#730)', () => {
     fireEvent.change(searchBox(), { target: { value: '4507' } })
     await waitFor(() => expect(hits()).not.toBeNull())
     expect(sent.filter(r => r.path.includes('/github/search?'))).toHaveLength(1)
-    outcome = 'failure'
     fireEvent.click(screen.getByTitle('Refresh from GitHub'))
     await screen.findByText(/Showing previous results.*Search refresh unavailable/)
     expect(hits()?.textContent).toContain(MERGED_PR.title)
     expect(searchBox().value).toBe('4507')
     expect(rows().map(row => row.dataset.number)).toEqual(withLocal ? ['14507', '4507'] : ['4507'])
-    outcome = 'recovered'
+    recovered = true
     fireEvent.click(screen.getByTitle('Refresh from GitHub'))
     await waitFor(() => expect(hits()?.textContent).toContain('Updated remote title'))
     expect(screen.queryByText(/Showing previous results/)).toBeNull()
@@ -788,13 +788,11 @@ describe('cross-state search keeps the sidebar filter', () => {
   })
 
   it('reports hits without assignee data, keeps the query, and a refresh retries the search', async () => {
-    let attempts = 0
     stubFetch({
       'GET /api/v1/github?limit=50': () => jsonResponse(listData),
       'GET /api/v1/github?limit=50&refresh=1': () => jsonResponse(listData),
-      'GET /api/v1/github/search?kind=issue&q=remote': () => jsonResponse(++attempts === 1
-        ? { available: true, items: [unknownAssignees] }
-        : { available: true, items: [remote[2]] }),
+      'GET /api/v1/github/search?kind=issue&q=remote': () => jsonResponse({ available: true, items: [unknownAssignees] }),
+      'GET /api/v1/github/search?kind=issue&q=remote&refresh=1': () => jsonResponse({ available: true, items: [remote[2]] }),
     })
     renderAt('/github?filter=assigned')
     fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'remote' } })
