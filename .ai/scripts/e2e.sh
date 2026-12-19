@@ -88,8 +88,8 @@ bootstrap() {
 # Only exact spec arguments prove an isolated selection. Shards, patterns and
 # other ambiguous filters build every installation, as do prebuilt lanes.
 E2E_PLUGIN_SET=default
-if [ "${E2E_PREBUILT_ASSETS:-}" != 1 ] && [ -f "$SCRIPT_DIR/browser-plugins-build.mjs" ]; then
-  E2E_PLUGIN_SET=$(node "$SCRIPT_DIR/browser-plugins-build.mjs" select "$@")
+if [ "${E2E_PREBUILT_ASSETS:-}" != 1 ] && [ -f "$SCRIPT_DIR/browser-plugins.mjs" ]; then
+  E2E_PLUGIN_SET=$(node "$SCRIPT_DIR/browser-plugins.mjs" "$@")
 fi
 export E2E_PLUGIN_SET
 if ! bootstrap; then

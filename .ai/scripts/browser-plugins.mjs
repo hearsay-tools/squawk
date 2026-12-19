@@ -88,3 +88,5 @@ export function verifyPlugins(expected, { loaded, failed }, runners) {
 }
 
 export const installation = plugins => plugins === null ? 'default' : plugins.join(',') || 'core';
+
+if (import.meta.main) console.log(selection(process.argv.slice(2)));

@@ -1,6 +1,6 @@
 import { existsSync, linkSync, mkdirSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { declarations, installation, resolvePlugins, selection } from './browser-plugins.mjs';
+import { declarations, installation, resolvePlugins } from './browser-plugins.mjs';
 
 const server = resolve(import.meta.dirname, '../../packages/cezar');
 const src = join(server, 'src');
@@ -73,8 +73,7 @@ export function installSets(out, key, ids) {
 if (import.meta.main) {
   const [command, out] = process.argv.slice(2);
   const key = process.env.E2E_PLUGIN_SET || 'default';
-  if (command === 'select') console.log(selection(process.argv.slice(3)));
-  else if (command === 'configure') configure(out, selectedFeatures(key));
+  if (command === 'configure') configure(out, selectedFeatures(key));
   else if (command === 'screens') await buildScreens(out, selectedFeatures(key), await import('../../packages/cezar/scripts/build-plugin-screens.mjs'));
   else if (command === 'install') installSets(out, key, selectedFeatures(key));
   else throw new Error(`Unknown browser build step: ${command}`);

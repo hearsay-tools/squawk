@@ -90,6 +90,7 @@ function bootstrap(t, { installed = true, bootExit = 0, tmp, registryFailure, bo
   } }).replace(/'/g, "'\\''");
   writeFileSync(join(fixture, '.ai/scripts/test-env-up.sh'), `#!/bin/sh
 printf 'booted\\n' >> booted
+printf '%s\\n' "$E2E_PLUGIN_SET" >> installations
 mkdir -p .ai/qa
 printf '%s\\n' '${descriptor}' > .ai/qa/test-env.json
 exit ${bootExit}
@@ -166,6 +167,24 @@ for (const [failure, reason] of [
     finally { db.close(); }
   });
 }
+
+test('a long-lived browser reporter reads a changed declaration on the next boot', t => {
+  const result = bootstrap(t, { script: modulePath => `
+    import { readFileSync, writeFileSync } from 'node:fs';
+    import RunEnvironment from ${JSON.stringify(pathToFileURL(modulePath).href)};
+    const host = new RunEnvironment();
+    const specs = [{ project: { name: 'e2e' }, moduleId: 'reports.e2e.ts' }];
+    await host.onTestRunStart(specs);
+    await host.onTestRunEnd(specs);
+    const file = '.ai/scripts/browser-plugins.mjs';
+    writeFileSync(file, readFileSync(file, 'utf8').replaceAll('reports', 'renamed'));
+    await host.onTestRunStart(specs);
+    await host.onTestRunEnd(specs);
+    console.log(JSON.stringify(readFileSync('installations', 'utf8').trim().split('\\n')));
+  ` });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(report(result), ['reports', 'default']);
+});
 
 // hearsay-tools/squawk#3538: a long-lived host such as the Squeal daemon runs many test runs.
 // Each run that needs the browser holds the lease only until it ends; the host lives on.
