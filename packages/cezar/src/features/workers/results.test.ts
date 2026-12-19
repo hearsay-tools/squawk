@@ -8,7 +8,7 @@ import { scopeFixtureProcesses } from '../../task-scope/process-scope.testkit.ts
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync, rmSync, fsyncSync, fstatSync, readdirSync, openSync, closeSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { onTestFinished, beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
 import { fixture } from './service.testkit.ts';
 import { ensureOwnedWorkspace } from '../../workspaces/workspace.ts';
@@ -50,13 +50,13 @@ describe('parent-owned collected worker results', () => {
     setRunStatus(f.store, run.id, RUN_STATUS.review);
     const generation = f.store.workerExecutions.commitWorkerExecutionStart(run.id); f.store.workerExecutions.commitWorkerExecutionComplete(run.id, generation);
     const result = await f.service.collect(f.caller, { workerId: run.id });
-    expect(result).toMatchObject({ workerId: run.id, revision: 0, baselineSha: f.sha, outcome: 'review-ready', partial: false,
+    expect(result).toMatchObject({ taskId: run.id, revision: 0, baselineSha: f.sha, outcome: 'review-ready', partial: false,
       summary: { state: 'available', source: 'assistant', seq: event.seq, truncated: true }, head: { state: 'available', sha: head }, diff: { state: 'available', path: expect.any(String) } });
     expect(result.summary.state === 'available' && result.summary.text.length).toBe(4000);
     expect(JSON.stringify(result)).not.toContain(f.token);
     const reopened = RunStore.open(join(f.root, '.ai/squawk'), { keepLive: true });
-    expect(reopened.workerResults.readWorkerResult(f.parent.id, run.id)).toEqual(result);
-    expect(reopened.workerResults.readWorkerResultDiff(f.parent.id, run.id)).toContain('[REDACTED]');
+    expect(reopened.taskResults.read(run.id, { parentId: f.parent.id })?.result).toEqual(result);
+    expect(reopened.taskResults.read(run.id, { parentId: f.parent.id })?.diffSnapshot).toContain('[REDACTED]');
     expect(readPersistedText(join(f.root, '.ai/squawk'))).not.toContain('diff --git');
     reopened.persistence.flush();
   });
@@ -81,7 +81,7 @@ describe('parent-owned collected worker results', () => {
     const result = await f.service.collect(f.caller, { workerId: run.id });
     expect(result.diff.state).toBe('available');
     expect(result.summary).toMatchObject({ state: 'available', text: 'Older worker done' });
-    expect(f.store.workerResults.readWorkerResultDiff(f.parent.id, run.id)).toContain('older.txt');
+    expect(f.store.taskResults.read(run.id, { parentId: f.parent.id })?.diffSnapshot).toContain('older.txt');
   });
   it('never turns tool output into a summary and marks failures and running evidence partial', async () => {
     const run = await worker(); f.store.eventLog.appendEvent(run.id, { type: 'tool-result', result: 'Success!' });
@@ -103,16 +103,16 @@ describe('parent-owned collected worker results', () => {
     const collecting = f.service.collect(f.caller, { workerId: run.id });
     f.store.commitWorkerContinuation(run.id, 'continue-line');
     await expect(collecting).rejects.toMatchObject({ code: 'incompatible_state' });
-    expect(f.store.workerResults.readWorkerResult(f.parent.id, run.id)).toBeUndefined();
+    expect(f.store.taskResults.read(run.id, { parentId: f.parent.id })).toBeUndefined();
   });
   it('retains historical evidence but does not reuse a previous execution assistant summary', async () => {
     const run = await worker(); f.store.eventLog.appendEvent(run.id, { type: 'text', text: 'Old summary' }); setRunStatus(f.store, run.id, RUN_STATUS.review);
     const old = await f.service.collect(f.caller, { workerId: run.id });
     f.store.commitWorkerContinuation(run.id, 'continue-line');
-    expect(f.store.workerResults.readWorkerResult(f.parent.id, run.id)).toEqual(old);
+    expect(f.store.taskResults.read(run.id, { parentId: f.parent.id })?.result).toEqual(old);
     const result = await f.service.collect(f.caller, { workerId: run.id });
     expect(result).toMatchObject({ revision: 1, partial: true, summary: { state: 'unavailable' } });
-    expect(() => f.store.workerResults.commitWorkerResult(f.parent.id, old)).toThrow();
+    expect(() => f.store.taskResults.commit(run.id, old, undefined, { parentId: f.parent.id })).toThrow();
   });
   it('collects published output through worktree cleanup and marks it deleted with history', async () => {
     const run = await worker();
@@ -149,7 +149,7 @@ describe('parent-owned collected worker results', () => {
     else vi.mocked(fsyncSync).mockImplementationOnce(fd => { descriptor = fd; vi.mocked(closeSync).mockClear(); throw Error('snapshot fsync failed'); });
     // New evidence: an identical result is already durable and writes nothing (hearsay-tools/cezarion#879).
     const changed = { ...first, observedAt: new Date(Date.parse(first.observedAt) + 1).toISOString(), summary: { state: 'unavailable' as const, reason: 'no-assistant-output' as const } };
-    expect(() => f.store.workerResults.commitWorkerResult(f.parent.id, changed)).toThrow(`snapshot ${operation} failed`);
+    expect(() => f.store.taskResults.commit(run.id, changed, undefined, { parentId: f.parent.id })).toThrow(`snapshot ${operation} failed`);
     // Reproduce another file opening before the descriptor assertion (hearsay-tools/cezarion#940).
     const reopened = openSync(join(dir, before[0]!), 'r');
     try {
@@ -157,7 +157,7 @@ describe('parent-owned collected worker results', () => {
       expect(fstatSync(reopened).isFile()).toBe(true);
       // Earlier reads can close the same number; only calls after the injected fault prove cleanup.
       expect(closeSync).toHaveBeenCalledExactlyOnceWith(descriptor);
-      expect(f.store.workerResults.readWorkerResult(f.parent.id, run.id)).toEqual(first);
+      expect(f.store.taskResults.read(run.id, { parentId: f.parent.id })?.result).toEqual(first);
       expect(readdirSync(dir)).toEqual(before);
     } finally { closeSync(reopened); }
   });
@@ -170,7 +170,7 @@ describe('parent-owned collected worker results', () => {
     const fault = vi.spyOn(runPersistence(f.store), 'persist').mockImplementation(() => { throw Error('disk failure'); });
     await expect(f.service.collect(f.caller, { workerId: run.id })).rejects.toThrow('disk failure');
     expect(published).not.toHaveBeenCalled();
-    expect(f.store.workerResults.readWorkerResult(f.parent.id, run.id)).toEqual(first); fault.mockRestore();
+    expect(f.store.taskResults.read(run.id, { parentId: f.parent.id })?.result).toEqual(first); fault.mockRestore();
   });
   it('reads retained parent evidence after child history deletion but denies a missing ownership receipt', async () => {
     const run = await worker(); f.store.eventLog.appendEvent(run.id, { type: 'text', text: 'Retained summary' });
@@ -219,10 +219,10 @@ describe('parent-owned collected worker results', () => {
     const run = await worker(); await ensureOwnedWorkspace(f.root, run);
     const first = await f.service.collect(f.caller, { workerId: run.id });
     expect(first.diff.state).toBe('available');
-    const original = f.store.workerResults.readWorkerResultDiff(f.parent.id, run.id);
+    const original = f.store.taskResults.read(run.id, { parentId: f.parent.id })?.diffSnapshot;
     const fault = vi.spyOn(runPersistence(f.store), 'persist').mockImplementation(() => { throw Error('disk failure'); });
-    expect(() => f.store.workerResults.commitWorkerResult(f.parent.id, first, 'replacement')).toThrow();
-    expect(f.store.workerResults.readWorkerResultDiff(f.parent.id, run.id)).toBe(original); fault.mockRestore();
+    expect(() => f.store.taskResults.commit(run.id, first, 'replacement', { parentId: f.parent.id })).toThrow();
+    expect(f.store.taskResults.read(run.id, { parentId: f.parent.id })?.diffSnapshot).toBe(original); fault.mockRestore();
   });
 
 });
@@ -238,13 +238,12 @@ describe('unchanged worker results (hearsay-tools/cezarion#879)', () => {
     setRunStatus(f.store, workerId, RUN_STATUS.review);
     const generation = f.store.workerExecutions.commitWorkerExecutionStart(workerId); f.store.workerExecutions.commitWorkerExecutionComplete(workerId, generation);
     const result = await f.service.collect(f.caller, { workerId });
-    const dir = dirname(f.store.workerResults.workerResultSnapshotPath(f.parent.id, workerId, randomUUID()));
-    return { workerId, result, diff: f.store.workerResults.readWorkerResultDiff(f.parent.id, workerId), files: () => readdirSync(dir).sort() };
+    const dir = join(f.root, '.ai/squawk/runs', `${workerId}-results`);
+    return { workerId, result, diff: f.store.taskResults.read(workerId, { parentId: f.parent.id })?.diffSnapshot, files: () => readdirSync(dir).sort() };
   }
-  /** The same evidence, observed a minute later under a new snapshot identity. */
+  /** The same evidence, observed a minute later. */
   const later = (result: Awaited<ReturnType<typeof collected>>['result']) => ({ ...result,
-    observedAt: new Date(Date.parse(result.observedAt) + 60_000).toISOString(),
-    diff: result.diff.state === 'available' ? { ...result.diff, snapshotId: randomUUID() } : result.diff });
+    observedAt: new Date(Date.parse(result.observedAt) + 60_000).toISOString() });
 
   it('an unchanged result writes no snapshot, fsyncs nothing and commits no parent', async () => {
     const { workerId, result, diff, files } = await collected();
@@ -253,8 +252,8 @@ describe('unchanged worker results (hearsay-tools/cezarion#879)', () => {
     vi.mocked(fsyncSync).mockClear();
     const commits = vi.spyOn(f.store, 'commitDelegation');
     const persists = vi.spyOn(runPersistence(f.store), 'persist');
-    const kept = f.store.workerResults.commitWorkerResult(f.parent.id, later(result), diff);
-    expect(kept).toEqual(f.store.workerResults.readWorkerResult(f.parent.id, workerId));
+    const kept = f.store.taskResults.commit(workerId, later(result), diff, { parentId: f.parent.id }).result;
+    expect(kept).toEqual(f.store.taskResults.read(workerId, { parentId: f.parent.id })?.result);
     expect(kept.observedAt).toBe(result.observedAt);
     expect(files()).toEqual(before);
     expect(fsyncSync).not.toHaveBeenCalled();
@@ -265,25 +264,25 @@ describe('unchanged worker results (hearsay-tools/cezarion#879)', () => {
   it('changed diff bytes or a changed field still write a new snapshot', async () => {
     const { workerId, result, diff, files } = await collected();
     const before = files();
-    f.store.workerResults.commitWorkerResult(f.parent.id, later(result), `${diff}\n# changed`);
+    f.store.taskResults.commit(workerId, later(result), `${diff}\n# changed`, { parentId: f.parent.id });
     expect(files()).not.toEqual(before);
-    expect(f.store.workerResults.readWorkerResultDiff(f.parent.id, workerId)).toContain('# changed');
+    expect(f.store.taskResults.read(workerId, { parentId: f.parent.id })?.diffSnapshot).toContain('# changed');
     const changed = files();
     const summary = { state: 'unavailable' as const, reason: 'no-assistant-output' as const };
-    const next = later(f.store.workerResults.readWorkerResult(f.parent.id, workerId)!);
-    f.store.workerResults.commitWorkerResult(f.parent.id, { ...next, observedAt: new Date(Date.parse(next.observedAt) + 60_000).toISOString(), summary }, `${diff}\n# changed`);
+    const next = later(f.store.taskResults.read(workerId, { parentId: f.parent.id })!.result);
+    f.store.taskResults.commit(workerId, { ...next, observedAt: new Date(Date.parse(next.observedAt) + 60_000).toISOString(), summary }, `${diff}\n# changed`, { parentId: f.parent.id });
     expect(files()).not.toEqual(changed);
-    expect(f.store.workerResults.readWorkerResult(f.parent.id, workerId)?.summary).toEqual(summary);
+    expect(f.store.taskResults.read(workerId, { parentId: f.parent.id })?.result.summary).toEqual(summary);
   });
 
   it('ignoreCleanup treats a cleaning and a retained payload as one: it is already durable', async () => {
-    const { result, diff, files } = await collected();
+    const { workerId, result, diff, files } = await collected();
     const before = files();
     vi.mocked(fsyncSync).mockClear();
-    f.store.workerResults.commitWorkerResult(f.parent.id, { ...later(result), cleanup: 'cleaning' }, diff, { ignoreCleanup: true });
+    f.store.taskResults.commit(workerId, { ...later(result), cleanup: 'cleaning' }, diff, { parentId: f.parent.id, ignoreCleanup: true });
     expect(files()).toEqual(before);
     expect(fsyncSync).not.toHaveBeenCalled();
-    f.store.workerResults.commitWorkerResult(f.parent.id, { ...later(result), cleanup: 'cleaning' }, diff);
+    f.store.taskResults.commit(workerId, { ...later(result), cleanup: 'cleaning' }, diff, { parentId: f.parent.id });
     expect(files()).not.toEqual(before);
     expect(fsyncSync).toHaveBeenCalled();
   });

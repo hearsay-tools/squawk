@@ -31,7 +31,7 @@ import { formatTimeline, terminal, until, waitOf, workerEntryOf } from './worker
 export { deliveredBesideWorkerMessages, formatTimeline, lastWaitOf, terminal, until, waitOf, workerEntryOf } from './worker-wait-timeline.testkit.ts';
 import { RunStoreOpenError } from '../runs/store-open-error.ts';
 import { CredentialRegistry, type Caller } from '../core/session-credentials.ts';
-import { buildWorkerTaskResult } from '../runs/task-result-builder.ts';
+import { buildTaskResult } from '../runs/task-result-builder.ts';
 import { TaskSessionClient } from '../server/task-session-client.testkit.ts';
 import { registeredTaskSpawnWorkspaces, taskSpawnGatesSealed } from '../core/task-spawn-registry.ts';
 import { coreWorkerWorkspacePort } from '../workspaces/core-workspace-port.testkit.ts';
@@ -428,13 +428,16 @@ export function fixtureUpdateRun(id: string, patch: NonNullable<Parameters<typeo
 }
 export async function collect(id: string) {
   const run = store.getRun(id)!;
-  const evidence = await buildWorkerTaskResult(root, store, run);
-  return store.workerResults.commitWorkerResult(
-    run.delegation?.role === 'worker' ? run.delegation.parentRunId : '',
+  const evidence = await buildTaskResult(root, store, run);
+  return store.taskResults.commit(
+    id,
     evidence.result,
     evidence.diffSnapshot,
-    { acknowledge: evidence.result.settled },
-  );
+    {
+      parentId: run.delegation?.role === 'worker' ? run.delegation.parentRunId : '',
+      acknowledge: evidence.result.settled,
+    },
+  ).result;
 }
 export async function queuedWake(runner: string = 'claude') {
   const p = await parent('mock:hold', runner); const w = await worker(p.id, 'mock:slow', runner);

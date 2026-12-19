@@ -66,8 +66,8 @@ function makeParityStore(targets: Record<string, TargetCase>): {
     claims: {
       runOwnership: (id) => targets[id]?.ownership ?? 'held',
     },
-    workerResults: {
-      readDeletedWorkerResult: () => undefined,
+    taskResults: {
+      read: () => undefined,
     },
     lifecycle,
   };

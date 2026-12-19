@@ -15,11 +15,10 @@ import type {
   StoredTaskResultArtifactItem,
   TaskExecutionOutcome,
   TaskResult,
-  WorkerCollectedResult,
 } from '@open-mercato/cezar-contract';
 import { ownsDirectory, WORKER_SUMMARY_PAGE_CHARS } from '@open-mercato/cezar-contract/delegation';
 import { isLiveStatus } from '@open-mercato/cezar-contract/run-predicates';
-import { toPublicTaskResult, workerResultToStoredTaskResult } from '@open-mercato/cezar-contract/task-result';
+import { toPublicTaskResult } from '@open-mercato/cezar-contract/task-result';
 import { git } from '../git-command.ts';
 import { diffFromMergeBase, resolveTaskDiffAnchor } from '../git-diff-base.ts';
 import { withPrivateIndex } from '../git-private-index.ts';
@@ -33,8 +32,9 @@ import { SHARED_NO_DIFF, readSharedHead } from '../workspaces/shared-workspace-c
 import { readOwnedDiff, readOwnedHead } from '../workspaces/workspace.ts';
 import { workspaceChangeReport } from '../workspaces/workspace-state.ts';
 import { workerObservation } from './delegation-state.ts';
-import type { RunAccess, RunEventLog, TaskResults, WorkerExecutions, WorkerResults } from './ports.ts';
+import type { RunAccess, RunEventLog, TaskResults, WorkerExecutions } from './ports.ts';
 import type { RunEvent, RunRecord } from './store.ts';
+import { monotonicObservedAt } from './task-result-transforms.ts';
 
 export const TASK_SUMMARY_CHARS = 4000;
 const COMMIT_SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
@@ -55,19 +55,9 @@ export type TaskWorktreeDiffRead =
 
 /** Narrow store ports required to build a task result (read-only). */
 export interface TaskResultStore {
-  readonly taskResults: Pick<TaskResults, 'readTaskResult' | 'readTaskResultDiff' | 'taskResultSnapshotPath'>;
-  readonly workerResults?: Pick<WorkerResults, 'readWorkerResult' | 'readWorkerResultDiff' | 'workerResultSnapshotPath'>;
+  readonly taskResults: Pick<TaskResults, 'read'>;
   readonly eventLog: Pick<RunEventLog, 'readEventsAsync'>;
   readonly workerExecutions?: Pick<WorkerExecutions, 'readWorkerExecution'>;
-  readonly claims: Pick<RunAccess, 'sourceDataDir'>;
-}
-
-/** Narrow store ports required when building worker evidence directly (preserves `WorkerEvidenceStore`). */
-export interface WorkerTaskResultStore {
-  readonly taskResults?: Pick<TaskResults, 'readTaskResult' | 'readTaskResultDiff' | 'taskResultSnapshotPath'>;
-  readonly workerResults: Pick<WorkerResults, 'readWorkerResult' | 'readWorkerResultDiff' | 'workerResultSnapshotPath'>;
-  readonly eventLog: Pick<RunEventLog, 'readEventsAsync'>;
-  readonly workerExecutions: Pick<WorkerExecutions, 'readWorkerExecution'>;
   readonly claims: Pick<RunAccess, 'sourceDataDir'>;
 }
 
@@ -84,8 +74,6 @@ export interface BuiltTaskResult {
   result: StoredTaskResult;
   diffSnapshot?: string;
   source: 'live' | 'stored';
-  /** Present for worker runs so worker storage and `worker collect` stay lossless until E6. */
-  workerResult?: WorkerCollectedResult;
 }
 
 export interface ReadPublicTaskResultOptions extends BuildTaskResultOptions {
@@ -336,7 +324,7 @@ async function revalidateTaskArtifacts(
   };
 }
 
-function historicalHeadSha(head: StoredTaskResult['head'] | WorkerCollectedResult['head'] | undefined): string | undefined {
+function historicalHeadSha(head: StoredTaskResult['head'] | undefined): string | undefined {
   return head && 'sha' in head ? head.sha : undefined;
 }
 
@@ -345,43 +333,15 @@ function knownBaselineSha(run: RunRecord, previous: StoredTaskResult | undefined
   return previous?.baselineSha;
 }
 
-function toWorkerArtifacts(artifacts: StoredTaskResult['artifacts']): WorkerCollectedResult['artifacts'] {
-  if (artifacts.state !== 'available') return artifacts;
-  return {
-    state: 'available',
-    truncated: artifacts.truncated,
-    items: artifacts.items.map((item) => {
-      const path = item.path ?? '';
-      if (item.state === 'available') return { state: 'available' as const, id: item.id, path };
-      if (item.state === 'deleted') return { state: 'deleted' as const, reason: item.reason, id: item.id, path };
-      return {
-        state: 'unavailable' as const,
-        reason: item.reason,
-        ...(item.detail === undefined ? {} : { detail: item.detail }),
-        id: item.id,
-        path,
-      };
-    }),
-  };
-}
-
-function toWorkerSummary(runId: string, summary: StoredTaskResult['summary']): WorkerCollectedResult['summary'] {
-  if (summary.state !== 'available') return summary;
-  return {
-    ...summary,
-    ...(summary.truncated ? { fullCommand: `hsq worker summary ${runId}` } : {}),
-  };
-}
-
 async function readWorkerHeadEvidence(
   repoRoot: string,
   run: RunRecord,
   delegation: WorkerDelegation,
-  previous: WorkerCollectedResult | undefined,
+  previous: StoredTaskResult | undefined,
   workspaceRemoved: boolean,
-): Promise<WorkerCollectedResult['head']> {
+): Promise<StoredTaskResult['head']> {
   const sha = historicalHeadSha(previous?.head);
-  const base: WorkerCollectedResult['head'] = {
+  const base: StoredTaskResult['head'] = {
     state: workspaceRemoved ? 'deleted' : 'unavailable',
     reason: 'missing',
     ...(sha ? { sha } : {}),
@@ -400,37 +360,42 @@ async function readWorkerHeadEvidence(
 
 async function readWorkerDiffEvidence(
   repoRoot: string,
-  store: WorkerTaskResultStore,
+  store: TaskResultStore,
   run: RunRecord,
   delegation: WorkerDelegation,
   cleanup: { destroyed: boolean; workspaceRemoved: boolean; requireLiveDiff: boolean },
-): Promise<{ diff: WorkerCollectedResult['diff']; diffSnapshot: string | undefined; fromStored: boolean }> {
+): Promise<{ diff: StoredTaskResult['diff']; diffSnapshot: string | undefined; fromStored: boolean }> {
   if (!ownsDirectory(delegation.workspace)) {
     return { diff: { state: 'unavailable', reason: 'unsupported', detail: SHARED_NO_DIFF }, diffSnapshot: undefined, fromStored: false };
   }
-  let diff: WorkerCollectedResult['diff'] = { state: cleanup.workspaceRemoved ? 'deleted' : 'unavailable', reason: 'missing' };
+  let diff: StoredTaskResult['diff'] = { state: cleanup.workspaceRemoved ? 'deleted' : 'unavailable', reason: 'missing' };
   let diffSnapshot: string | undefined;
   try {
     const observation = await readOwnedDiff(repoRoot, run);
     diffSnapshot = observation.diff;
-    const snapshotId = randomUUID();
     diff = {
       state: 'available',
-      snapshotId,
-      path: store.workerResults.workerResultSnapshotPath(delegation.parentRunId, run.id, snapshotId),
+      snapshotId: randomUUID(),
       truncated: observation.truncated,
+      bytes: Buffer.byteLength(observation.diff, 'utf8'),
     };
   } catch {
     if (!cleanup.destroyed) diff = { state: 'unavailable', reason: 'unverified' };
   }
   // Re-read after the live workspace checks: a concurrent reclaim can commit a snapshot while this read ran.
   if (diffSnapshot === undefined && !cleanup.requireLiveDiff) {
-    const stored = store.workerResults.readWorkerResult(delegation.parentRunId, run.id);
-    if (stored?.revision === taskExecutionRevision(run) && stored.diff.state === 'available') {
-      const retained = store.workerResults.readWorkerResultDiff(delegation.parentRunId, run.id);
-      if (retained !== undefined) {
-        return { diff: { ...stored.diff, snapshotId: randomUUID() }, diffSnapshot: retained, fromStored: true };
-      }
+    const stored = store.taskResults.read(run.id, { parentId: delegation.parentRunId });
+    if (stored && stored.result.revision === taskExecutionRevision(run) && stored.result.diff.state === 'available' && stored.diffSnapshot !== undefined) {
+      return {
+        diff: {
+          state: 'available',
+          snapshotId: randomUUID(),
+          truncated: stored.result.diff.truncated,
+          bytes: Buffer.byteLength(stored.diffSnapshot, 'utf8'),
+        },
+        diffSnapshot: stored.diffSnapshot,
+        fromStored: true,
+      };
     }
   }
   return { diff, diffSnapshot, fromStored: false };
@@ -447,14 +412,6 @@ function isWorkerWorkspaceRemoved(
   return Boolean(run.worktreeReclaimedAt);
 }
 
-function workerOptionalFields(run: RunRecord): Pick<WorkerCollectedResult, 'error' | 'backend' | 'model'> {
-  return {
-    ...(run.error ? { error: run.error.slice(0, 2000) } : {}),
-    ...(run.runner ? { backend: run.runner } : {}),
-    ...(run.model ? { model: run.model } : {}),
-  };
-}
-
 function taskOptionalFields(run: RunRecord): Pick<StoredTaskResult, 'error' | 'runner' | 'model'> {
   return {
     ...(run.error ? { error: run.error.slice(0, 2000) } : {}),
@@ -468,21 +425,44 @@ function workspaceStateFor(removed: boolean, head: StoredTaskResult['head']): St
   return head.state === 'available' ? 'available' : 'unavailable';
 }
 
-/**
- * Build a worker task's lossless `WorkerCollectedResult` and projected `StoredTaskResult`.
- * Strictly read-only: writes nothing to disk or `runs.db`.
- */
-export async function buildWorkerTaskResult(
+function workerStoredWorkspace(
+  delegation: WorkerDelegation,
+  state: StoredTaskResult['workspace']['state'],
+): StoredTaskResult['workspace'] {
+  if (delegation.workspace.kind === 'owned-isolated') {
+    return {
+      kind: 'owned',
+      state,
+      path: delegation.workspace.path,
+      resourceId: delegation.workspace.resourceId,
+      branch: delegation.workspace.branch,
+      baselineSha: delegation.workspace.baselineSha,
+    };
+  }
+  return {
+    kind: 'shared',
+    state,
+    path: delegation.workspace.path,
+    resourceId: delegation.workspace.resourceId,
+    baselineSha: delegation.workspace.baselineSha,
+    hostRunId: delegation.workspace.hostRunId,
+  };
+}
+
+/** Build a worker task's unified `StoredTaskResult` directly. Strictly read-only. */
+async function buildWorkerEvidence(
   repoRoot: string,
-  store: WorkerTaskResultStore,
+  store: TaskResultStore,
   run: RunRecord,
-  options: Pick<BuildTaskResultOptions, 'now' | 'requireLiveDiff'> = {},
-): Promise<{ result: WorkerCollectedResult; storedResult: StoredTaskResult; diffSnapshot?: string; source: 'live' | 'stored' }> {
-  if (run.delegation?.role !== 'worker') throw new Error('missing worker ownership');
-  const delegation = run.delegation;
-  const previous = store.workerResults.readWorkerResult(delegation.parentRunId, run.id);
+  delegation: WorkerDelegation,
+  options: BuildTaskResultOptions,
+): Promise<BuiltTaskResult> {
+  if (!store.workerExecutions) {
+    throw new Error('worker task result requires workerExecutions store port');
+  }
+  const previous = store.taskResults.read(run.id, { parentId: delegation.parentRunId })?.result;
   const allEvents = await store.eventLog.readEventsAsync(run.id);
-  const summary = toWorkerSummary(run.id, boundedTaskSummary(finalTaskMessage(run, allEvents, { strictScope: true })));
+  const summary = boundedTaskSummary(finalTaskMessage(run, allEvents, { strictScope: true }));
   const destroyed = delegation.destroy?.phase === 'complete';
   const workspaceRemoved = isWorkerWorkspaceRemoved(run, delegation);
   const lastExecutionOutcome = taskExecutionOutcome(run.status);
@@ -503,9 +483,9 @@ export async function buildWorkerTaskResult(
         generation: execution?.generation,
         settled: !isLiveStatus(run.status),
       });
-  const artifacts = toWorkerArtifacts(await listTaskArtifacts(dataDir, run, allEvents));
-  const result: WorkerCollectedResult = {
-    workerId: run.id,
+  const artifacts = await listTaskArtifacts(dataDir, run, allEvents);
+  const result: StoredTaskResult = {
+    taskId: run.id,
     parentRunId: delegation.parentRunId,
     revision: taskExecutionRevision(run),
     observedAt: (options.now ?? (() => new Date().toISOString()))(),
@@ -513,9 +493,9 @@ export async function buildWorkerTaskResult(
     outcome: destroyed ? 'destroyed' : lastExecutionOutcome,
     lastExecutionOutcome,
     ...observation,
-    ...workerOptionalFields(run),
+    ...taskOptionalFields(run),
     baselineSha: delegation.workspace.baselineSha,
-    workspace: { ...delegation.workspace, state: workspaceStateFor(workspaceRemoved, head) },
+    workspace: workerStoredWorkspace(delegation, workspaceStateFor(workspaceRemoved, head)),
     cleanup: delegation.destroy?.phase ?? 'retained',
     summary,
     head,
@@ -523,9 +503,8 @@ export async function buildWorkerTaskResult(
     ...(changes ? { changes } : {}),
     artifacts,
   };
-  const storedResult = workerResultToStoredTaskResult(result, diffSnapshot);
   const source: 'live' | 'stored' = (workspaceRemoved || destroyed) && fromStored ? 'stored' : 'live';
-  return { result, storedResult, ...(diffSnapshot === undefined ? {} : { diffSnapshot }), source };
+  return { result, ...(diffSnapshot === undefined ? {} : { diffSnapshot }), source };
 }
 
 interface NonWorkerWorkspaceEvidence {
@@ -594,11 +573,19 @@ function readConcurrentRemovalDiff(
   requireLiveDiff: boolean,
 ): { diff: StoredTaskResult['diff']; diffSnapshot: string } | undefined {
   if (requireLiveDiff || existsSync(worktreePath)) return undefined;
-  const stored = store.taskResults.readTaskResult(run.id);
+  const stored = store.taskResults.read(run.id);
   if (!stored || stored.result.revision !== taskExecutionRevision(run) || stored.result.diff.state !== 'available' || stored.diffSnapshot === undefined) {
     return undefined;
   }
-  return { diffSnapshot: stored.diffSnapshot, diff: { ...stored.result.diff, snapshotId: randomUUID() } };
+  return {
+    diffSnapshot: stored.diffSnapshot,
+    diff: {
+      state: 'available',
+      snapshotId: randomUUID(),
+      truncated: stored.result.diff.truncated,
+      bytes: Buffer.byteLength(stored.diffSnapshot, 'utf8'),
+    },
+  };
 }
 
 async function readLiveOwnedWorktreeDiff(
@@ -618,13 +605,11 @@ async function readLiveOwnedWorktreeDiff(
     runStartedAt: run.startedAt,
   });
   if (read.ok) {
-    const snapshotId = randomUUID();
     return {
       diffSnapshot: read.diff,
       diff: {
         state: 'available',
-        snapshotId,
-        path: store.taskResults.taskResultSnapshotPath(run.id, snapshotId),
+        snapshotId: randomUUID(),
         truncated: read.truncated,
         bytes: Buffer.byteLength(read.diff, 'utf8'),
       },
@@ -748,7 +733,7 @@ async function buildNonWorkerTaskResult(
   const allEvents = await store.eventLog.readEventsAsync(run.id);
   const dataDir = store.claims.sourceDataDir(run.id);
   const hasLiveWorktree = run.worktree !== false && Boolean(run.worktreePath && existsSync(run.worktreePath));
-  const previous = store.taskResults.readTaskResult(run.id);
+  const previous = store.taskResults.read(run.id);
   if (!requireLiveDiff && previous && canUseStoredNonWorkerSnapshot(run, hasLiveWorktree, previous, revision)) {
     return buildStoredNonWorkerResult(dataDir, run, allEvents, previous, isActive);
   }
@@ -792,16 +777,7 @@ export async function buildTaskResult(
   options: BuildTaskResultOptions = {},
 ): Promise<BuiltTaskResult> {
   if (run.delegation?.role === 'worker') {
-    if (!store.workerResults || !store.workerExecutions) {
-      throw new Error('worker task result requires workerResults and workerExecutions store ports');
-    }
-    const built = await buildWorkerTaskResult(repoRoot, store as WorkerTaskResultStore, run, options);
-    return {
-      result: built.storedResult,
-      ...(built.diffSnapshot === undefined ? {} : { diffSnapshot: built.diffSnapshot }),
-      source: built.source,
-      workerResult: built.result,
-    };
+    return buildWorkerEvidence(repoRoot, store, run, run.delegation, options);
   }
   return buildNonWorkerTaskResult(repoRoot, store, run, options);
 }
@@ -826,33 +802,22 @@ export async function readPublicTaskResult(
 }
 
 /** History deletion retains observation bytes, not attachment files or live Git refs. */
-export async function revalidateRetainedWorkerResult(
+export async function revalidateRetainedTaskResult(
   repoRoot: string,
-  previous: WorkerCollectedResult,
+  previous: StoredTaskResult,
   dataDir = projectPaths(repoRoot).write,
-): Promise<WorkerCollectedResult> {
+): Promise<StoredTaskResult> {
   return {
     ...previous,
-    observedAt: new Date().toISOString(),
+    observedAt: monotonicObservedAt(previous.observedAt),
     head: previous.head.state === 'available' ? { state: 'unavailable', reason: 'unverified', sha: previous.head.sha } : previous.head,
-    diff: previous.diff.state === 'available' ? { ...previous.diff, snapshotId: randomUUID() } : previous.diff,
     artifacts: previous.artifacts.state !== 'available'
       ? previous.artifacts
       : {
           ...previous.artifacts,
           items: await Promise.all(previous.artifacts.items.map(async (item) => {
             if (item.state === 'unavailable' && item.detail === 'History deletion is in progress') return item;
-            if (item.id.startsWith('published:')) {
-              const status = await readArtifactStatus(artifactDirectory(dataDir, previous.workerId), previous.workerId, item.id.slice('published:'.length));
-              if (status.state === 'available') return { state: 'available' as const, id: item.id, path: item.path };
-              if (status.state === 'unreadable') return { state: 'unavailable' as const, reason: 'unreadable' as const, id: item.id, path: item.path };
-              return { state: 'deleted' as const, reason: 'missing' as const, id: item.id, path: item.path };
-            }
-            return resolveAttachmentPath(dataDir, previous.workerId, item.id)
-              ? { state: 'available' as const, id: item.id, path: item.path }
-              : existsSync(join(runDataDir(dataDir, previous.workerId), 'runs', `${previous.workerId}-images`, item.id))
-                ? { state: 'unavailable' as const, reason: 'unreadable' as const, id: item.id, path: item.path }
-                : { state: 'deleted' as const, reason: 'missing' as const, id: item.id, path: item.path };
+            return revalidateStoredItem(dataDir, previous.taskId, item);
           })),
         },
   };

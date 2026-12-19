@@ -59,7 +59,7 @@ describe('POST /runs/:id/remove-worktree result capture (E2 S2)', { timeout: 30_
     expect(store.getRun(rec.id)?.worktreePath).toBeUndefined();
     expect(store.getRun(rec.id)?.branch).toBeUndefined();
 
-    const stored = store.taskResults.readTaskResult(rec.id);
+    const stored = store.taskResults.read(rec.id);
     expect(stored?.diffSnapshot).toContain('removed-wt.txt');
     expect(stored?.diffSnapshot).toContain('+kept in snapshot');
     expect(stored?.result).toMatchObject({

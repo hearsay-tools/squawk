@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { StoredTaskResult, WorkerCollectedResult } from '@open-mercato/cezar-contract';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { workerResultToStoredTaskResult } from '@open-mercato/cezar-contract/task-result';
 import { planProjectMigration } from '../project-migration/plan.ts';
 import { decodeRunRow } from './run-decode.ts';
 import { collectRawExtras, encodeRawRecord } from './raw-record.ts';
@@ -113,13 +114,14 @@ describe('task-owned result storage (E2 S1)', () => {
     const secret = 'tok-super-secret-value-12345';
     store.redaction.registerSessionSecret(secret);
 
-    const first = store.taskResults.commitTaskResult(
+    const firstSnapshot = store.taskResults.commit(
       run.id,
       makeStoredTaskResult(run.id, {
         summary: { state: 'available', text: `Output ${secret}`, source: 'assistant', seq: 1, truncated: false, totalLines: 1 },
       }),
       `+diff ${secret}\n`,
     );
+    const first = firstSnapshot.result;
     const dir = join(dataDir, 'runs', `${run.id}-results`);
     const filesAfterFirst = readdirSync(dir);
     expect(filesAfterFirst).toHaveLength(1);
@@ -128,41 +130,48 @@ describe('task-owned result storage (E2 S1)', () => {
       expect(statSync(join(dir, filesAfterFirst[0]!)).mode & 0o777).toBe(0o600);
     }
     expect(first.summary.state === 'available' && first.summary.text).not.toContain(secret);
-    expect(store.taskResults.readTaskResultDiff(run.id)).toContain('[REDACTED]');
+    expect(firstSnapshot.diffSnapshot).toContain('[REDACTED]');
+    expect(store.taskResults.read(run.id)?.diffSnapshot).toContain('[REDACTED]');
     expect(store.getRun(run.id)?.result?.snapshotId).toBe(first.diff.state === 'available' ? first.diff.snapshotId : undefined);
 
-    // Unchanged evidence at a later timestamp writes no new file and keeps the stored observedAt.
-    const deduped = store.taskResults.commitTaskResult(
+    // Unchanged evidence at a later timestamp (even with unredacted diff.bytes) writes no new file and keeps stored observedAt.
+    const deduped = store.taskResults.commit(
       run.id,
-      { ...first, observedAt: T2, diff: first.diff.state === 'available' ? { ...first.diff, snapshotId: randomUUID() } : first.diff },
+      {
+        ...first,
+        observedAt: T2,
+        diff: first.diff.state === 'available' ? { ...first.diff, snapshotId: randomUUID(), bytes: Buffer.byteLength(`+diff ${secret}\n`, 'utf8') } : first.diff,
+      },
       `+diff ${secret}\n`,
-    );
+    ).result;
     expect(deduped.observedAt).toBe(first.observedAt);
     expect(readdirSync(dir)).toEqual(filesAfterFirst);
 
     // ignoreCleanup treats changed cleanup phase on identical evidence as already durable.
-    const sameIgnoringCleanup = store.taskResults.commitTaskResult(
+    const sameIgnoringCleanup = store.taskResults.commit(
       run.id,
-      { ...first, observedAt: T2, cleanup: 'cleaning', diff: first.diff.state === 'available' ? { ...first.diff, snapshotId: randomUUID() } : first.diff },
+      { ...first, observedAt: T2, cleanup: 'cleaning' },
       `+diff ${secret}\n`,
       { ignoreCleanup: true },
-    );
+    ).result;
     expect(sameIgnoringCleanup.observedAt).toBe(first.observedAt);
     expect(readdirSync(dir)).toEqual(filesAfterFirst);
 
-    // Changed diff writes a new snapshot and prunes the stale one.
-    const second = store.taskResults.commitTaskResult(
+    // Changed diff auto-mints a fresh snapshotId, writes a new snapshot, and prunes the stale one.
+    const providedId = randomUUID();
+    const second = store.taskResults.commit(
       run.id,
-      { ...first, observedAt: T2, diff: { state: 'available', snapshotId: randomUUID(), truncated: false } },
+      { ...first, observedAt: T2, diff: { state: 'available', snapshotId: providedId, truncated: false } },
       '+updated patch\n',
-    );
+    ).result;
+    expect(second.diff.state === 'available' && second.diff.snapshotId).not.toBe(providedId);
     expect(readdirSync(dir)).toEqual([`${second.diff.state === 'available' ? second.diff.snapshotId : ''}.json`]);
-    expect(store.taskResults.readTaskResultDiff(run.id)).toBe('+updated patch\n');
+    expect(store.taskResults.read(run.id)?.diffSnapshot).toBe('+updated patch\n');
 
     // Reopening from disk preserves the result pointer and snapshot.
     store.close();
     store = RunStore.open(dataDir, { keepLive: true });
-    expect(store.taskResults.readTaskResult(run.id)).toEqual({ result: second, diffSnapshot: '+updated patch\n' });
+    expect(store.taskResults.read(run.id)).toEqual({ result: second, diffSnapshot: '+updated patch\n' });
 
     // Deleting the plain task removes its `<runId>-results/` directory once flushed.
     expect(store.retention.deleteRun(run.id)).toBe(true);
@@ -173,51 +182,51 @@ describe('task-owned result storage (E2 S1)', () => {
   it('rejects obsolete observedAt, obsolete revision, and revision/status mismatch', () => {
     const run = store.createRun({ title: 'plain', workflow: 'quick-task', task: 'build', steps: [] });
     setRunStatus(store, run.id, RUN_STATUS.review);
-    const saved = store.taskResults.commitTaskResult(run.id, makeStoredTaskResult(run.id, { observedAt: T1 }), '+v1\n');
+    const saved = store.taskResults.commit(run.id, makeStoredTaskResult(run.id, { observedAt: T1 }), '+v1\n').result;
 
-    expect(() => store.taskResults.commitTaskResult(
+    expect(() => store.taskResults.commit(
       run.id,
       makeStoredTaskResult(run.id, { observedAt: T0 }),
       '+older\n',
     )).toThrow('task result is obsolete');
 
-    expect(() => store.taskResults.commitTaskResult(
+    expect(() => store.taskResults.commit(
       run.id,
       makeStoredTaskResult(run.id, { revision: 1, observedAt: T2 }),
       '+wrong-rev\n',
     )).toThrow('task result revision changed');
 
-    expect(() => store.taskResults.commitTaskResult(
+    expect(() => store.taskResults.commit(
       run.id,
       makeStoredTaskResult(run.id, { status: RUN_STATUS.done, observedAt: T2 }),
       '+wrong-status\n',
     )).toThrow('task result revision changed');
 
-    expect(store.taskResults.readTaskResult(run.id)?.result).toEqual(saved);
+    expect(store.taskResults.read(run.id)?.result).toEqual(saved);
   });
 
   it('rejects corrupted, truncated, pointer-mismatched, oversized (>3 MiB), symlinked, and FIFO snapshots', () => {
     const run = store.createRun({ title: 'hardened', workflow: 'quick-task', task: 'build', steps: [] });
     setRunStatus(store, run.id, RUN_STATUS.review);
-    const saved = store.taskResults.commitTaskResult(run.id, makeStoredTaskResult(run.id), '+good\n');
+    const saved = store.taskResults.commit(run.id, makeStoredTaskResult(run.id), '+good\n').result;
     const snapshotPath = saved.diff.state === 'available' ? saved.diff.path! : '';
-    expect(store.taskResults.readTaskResult(run.id)?.result).toEqual(saved);
+    expect(store.taskResults.read(run.id)?.result).toEqual(saved);
 
     // 1. Corrupted JSON.
     writeFileSync(snapshotPath, '{not valid json');
-    expect(store.taskResults.readTaskResult(run.id)).toBeUndefined();
+    expect(store.taskResults.read(run.id)).toBeUndefined();
 
     // 2. Truncated / schema-invalid JSON.
     writeFileSync(snapshotPath, JSON.stringify({ result: { taskId: run.id } }));
-    expect(store.taskResults.readTaskResult(run.id)).toBeUndefined();
+    expect(store.taskResults.read(run.id)).toBeUndefined();
 
     // 3. Pointer mismatch (observedAt differs from RunRecord.result).
     writeFileSync(snapshotPath, JSON.stringify({ result: { ...saved, observedAt: T2 }, diffSnapshot: '+good\n' }));
-    expect(store.taskResults.readTaskResult(run.id)).toBeUndefined();
+    expect(store.taskResults.read(run.id)).toBeUndefined();
 
     // 4. Oversized file (> 3 MiB = 3,145,728 bytes).
     writeFileSync(snapshotPath, ' '.repeat(3_145_729));
-    expect(store.taskResults.readTaskResult(run.id)).toBeUndefined();
+    expect(store.taskResults.read(run.id)).toBeUndefined();
 
     if (posix) {
       // 5. Symlinked snapshot file.
@@ -225,12 +234,12 @@ describe('task-owned result storage (E2 S1)', () => {
       writeFileSync(target, JSON.stringify({ result: saved, diffSnapshot: '+good\n' }));
       rmSync(snapshotPath, { force: true });
       symlinkSync(target, snapshotPath);
-      expect(store.taskResults.readTaskResult(run.id)).toBeUndefined();
+      expect(store.taskResults.read(run.id)).toBeUndefined();
 
       // 6. FIFO (named pipe) must be rejected without blocking the event loop.
       rmSync(snapshotPath, { force: true });
       execFileSync('mkfifo', [snapshotPath]);
-      expect(store.taskResults.readTaskResult(run.id)).toBeUndefined();
+      expect(store.taskResults.read(run.id)).toBeUndefined();
     }
   });
 
@@ -271,22 +280,39 @@ describe('task-owned result storage (E2 S1)', () => {
     db.close();
 
     store = RunStore.open(dataDir, { keepLive: true });
-    const workerRead = store.workerResults.readWorkerResult(parentId, workerId);
-    expect(workerRead).toBeDefined();
-    expect(workerRead?.backend).toBeUndefined(); // retired 'cursor' dropped on read
-    expect(store.workerResults.readWorkerResultDiff(parentId, workerId)).toBe('+legacy patch\n');
+    const legacyRead = store.taskResults.read(workerId, { scope: 'legacy', parentId });
+    expect(legacyRead).toBeDefined();
+    expect(legacyRead?.result.runner).toBeUndefined(); // retired 'cursor' dropped on read
+    expect(legacyRead?.result.workspace.resourceId).toBe(legacyResult.workspace.resourceId);
+    expect(legacyRead?.diffSnapshot).toBe('+legacy patch\n');
 
-    const taskRead = store.taskResults.readTaskResult(workerId);
+    const parentScopedRead = store.taskResults.read(workerId, { parentId });
+    expect(parentScopedRead).toEqual(legacyRead);
+
+    const taskRead = store.taskResults.read(workerId);
     expect(taskRead?.result).toMatchObject({ taskId: workerId, parentRunId: parentId, revision: 0, settled: true });
     expect(taskRead?.result.runner).toBeUndefined();
     expect(taskRead?.diffSnapshot).toBe('+legacy patch\n');
 
-    // Legacy file stays untouched on disk and no new `<workerId>-results/` directory is created on read.
+    // Committing equivalent StoredTaskResult with acknowledge: true deduplicates against the legacy snapshot
+    // and records workerAcknowledgements without rewriting or creating <workerId>-results/.
+    const dedupedAck = store.taskResults.commit(
+      workerId,
+      { ...legacyRead!.result, observedAt: T2, diff: { state: 'available', snapshotId: randomUUID(), truncated: false } },
+      '+legacy patch\n',
+      { parentId, acknowledge: true },
+    );
+    expect(dedupedAck.result.observedAt).toBe(T1);
+    expect(store.getRun(parentId)?.workerAcknowledgements).toEqual([
+      { workerId, revision: 0, status: RUN_STATUS.review, observedAt: T1 },
+    ]);
+
+    // Legacy file stays untouched on disk and no new `<workerId>-results/` directory is created on read or matched ack.
     expect(existsSync(legacyPath)).toBe(true);
     expect(existsSync(join(dataDir, 'runs', `${workerId}-results`))).toBe(false);
   });
 
-  it('retains a deleted worker snapshot under <workerId>-results/ via parent.delegation.results[] until root deletion', () => {
+  it('retains a deleted worker snapshot under <workerId>-results/ via parent.delegation.results[] until root deletion and refuses resourceId mismatch', () => {
     const parentId = randomUUID();
     const workerId = randomUUID();
     const snapshotId = randomUUID();
@@ -320,10 +346,112 @@ describe('task-owned result storage (E2 S1)', () => {
     db.close();
 
     store = RunStore.open(dataDir, { keepLive: true });
-    expect(store.workerResults.readDeletedWorkerResult(parentId, workerId)).toEqual(workerResult);
-    expect(store.workerResults.readWorkerResultDiff(parentId, workerId)).toBe('+retained\n');
+    const expectedStored = workerResultToStoredTaskResult(workerResult, '+retained\n');
+    expect(store.taskResults.read(workerId, { scope: 'deleted', parentId })).toEqual({
+      result: expectedStored,
+      diffSnapshot: '+retained\n',
+    });
+
+    // Tampering workspace.resourceId in the retained snapshot must cause scope: 'deleted' to refuse.
+    const mismatched = { ...expectedStored, workspace: { ...expectedStored.workspace, resourceId: randomUUID() } };
+    writeFileSync(ownedPath, JSON.stringify({ result: mismatched, diffSnapshot: '+retained\n' }));
+    expect(store.taskResults.read(workerId, { scope: 'deleted', parentId })).toBeUndefined();
+
+    // Restoring matching canonical StoredTaskResult lets root deletion succeed and removes <workerId>-results/.
+    writeFileSync(ownedPath, JSON.stringify({ result: expectedStored, diffSnapshot: '+retained\n' }));
+    expect(store.taskResults.read(workerId, { scope: 'deleted', parentId })?.result).toEqual(expectedStored);
     expect(store.retention.deleteRun(parentId)).toBe(true);
     expect(existsSync(ownedDir)).toBe(false);
+  });
+
+  it('enforces acknowledge and retainOnParent ownership and settled invariants on unified commit', () => {
+    const parent = store.createRun({ title: 'root', workflow: 'quick-task', task: 'coord', steps: [] });
+    const worker = store.createRun({ title: 'worker', workflow: 'quick-task', task: 'sub', steps: [] });
+    const resourceId = randomUUID();
+    setRunStatus(store, parent.id, RUN_STATUS.waiting, {
+      delegation: {
+        role: 'root',
+        permissions: ['spawn', 'inspect'],
+        receipts: [{ workerId: worker.id, requestId: randomUUID(), requestHash: 'd'.repeat(64) }],
+      },
+    });
+    setRunStatus(store, worker.id, RUN_STATUS.running, {
+      delegation: {
+        role: 'worker',
+        parentRunId: parent.id,
+        permissions: [],
+        workspace: {
+          ownerRunId: worker.id,
+          resourceId,
+          kind: 'owned-isolated',
+          path: `/tmp/worktrees/${worker.id}`,
+          branch: `cez/${worker.id.slice(0, 8)}`,
+          baselineSha: SHA,
+        },
+      },
+    });
+
+    const parentResults = () => {
+      const delegation = store.getRun(parent.id)!.delegation;
+      return delegation?.role === 'root' ? delegation.results : undefined;
+    };
+    const baseWorkerResult = makeStoredTaskResult(worker.id, {
+      parentRunId: parent.id,
+      status: RUN_STATUS.running,
+      outcome: 'running',
+      lastExecutionOutcome: 'running',
+      settled: false,
+      partial: true,
+      cleanup: 'retained',
+      workspace: {
+        kind: 'owned',
+        state: 'available',
+        path: `/tmp/worktrees/${worker.id}`,
+        resourceId,
+        branch: `cez/${worker.id.slice(0, 8)}`,
+        baselineSha: SHA,
+      },
+    });
+
+    // Forbids acknowledge or retainOnParent without parentId, or with mismatched parentId.
+    expect(() => store.taskResults.commit(worker.id, baseWorkerResult, '+x\n', { acknowledge: true })).toThrow('missing result ownership');
+    expect(() => store.taskResults.commit(worker.id, baseWorkerResult, '+x\n', { retainOnParent: true })).toThrow('missing result ownership');
+    expect(() => store.taskResults.commit(worker.id, baseWorkerResult, '+x\n', { parentId: randomUUID() })).toThrow('missing result ownership');
+
+    // Unsettled worker with acknowledge: true MUST NOT write workerAcknowledgements.
+    store.taskResults.commit(worker.id, baseWorkerResult, '+wip\n', { parentId: parent.id, acknowledge: true });
+    expect(store.getRun(parent.id)!.workerAcknowledgements).toBeUndefined();
+    expect(parentResults()).toBeUndefined();
+
+    // Settled worker without acknowledge writes run.result only (no acknowledgement, no parent.delegation.results).
+    setRunStatus(store, worker.id, RUN_STATUS.review);
+    const settledResult = {
+      ...baseWorkerResult,
+      observedAt: T2,
+      status: RUN_STATUS.review,
+      outcome: 'review-ready' as const,
+      lastExecutionOutcome: 'review-ready' as const,
+      settled: true,
+      partial: false,
+    };
+    const committed = store.taskResults.commit(worker.id, settledResult, '+done\n', { parentId: parent.id });
+    expect(committed.result.diff.state).toBe('available');
+    const committedSnap = committed.result.diff.state === 'available' ? committed.result.diff.snapshotId : '';
+    expect(store.getRun(worker.id)!.result!.snapshotId).toBe(committedSnap);
+    expect(store.getRun(parent.id)!.workerAcknowledgements).toBeUndefined();
+    expect(parentResults()).toBeUndefined();
+
+    // Matched commit with acknowledge: true and retainOnParent: true updates parent metadata without rewriting snapshot.
+    const matched = store.taskResults.commit(worker.id, settledResult, '+done\n', {
+      parentId: parent.id,
+      acknowledge: true,
+      retainOnParent: true,
+    });
+    expect(matched.result.observedAt).toBe(committed.result.observedAt);
+    expect(store.getRun(parent.id)!.workerAcknowledgements).toEqual([
+      { workerId: worker.id, revision: 0, status: RUN_STATUS.review, observedAt: committed.result.observedAt },
+    ]);
+    expect(parentResults()!.find(r => r.workerId === worker.id)!.snapshotId).toBe(committedSnap);
   });
 
   it('keeps RUN_DATABASE_SCHEMA_VERSION >= 16 and preserves new top-level fields through raw-record.ts (Decision 8)', () => {

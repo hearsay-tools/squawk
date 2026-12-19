@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import { taskResultIdSchema } from '@open-mercato/cezar-contract/task-result';
 import { lstatSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -25,14 +24,6 @@ export function fallbackRunDeleteError(dataDir: string, hasFallback: boolean, wo
   const source = hasFallback ? join(dirname(dataDir), 'cezar') :
     worktree && isFallbackProjectPath(dirname(dirname(dataDir)), worktree) ? worktree : undefined;
   return source ? fallbackProjectWriteError(source) : undefined;
-}
-
-export function workerResultsDirectory(dataDir: string, parentId: string, write: boolean): string {
-  z.uuid().parse(parentId);
-  const dir = join(dataDir, 'runs', `${parentId}-worker-results`);
-  if (write) mkdirSync(dir, { recursive: true, mode: 0o700 });
-  if (realpathSync(dir) !== resolve(dir) || !lstatSync(dir).isDirectory()) throw new Error('worker result storage redirected');
-  return dir;
 }
 
 export function taskResultsDirectory(dataDir: string, runId: string, write: boolean): string {

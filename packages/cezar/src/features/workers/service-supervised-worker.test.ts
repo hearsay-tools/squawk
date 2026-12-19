@@ -114,10 +114,10 @@ describe('a worker that supervises a worker (hearsay-tools/squawk#3819)', { time
 
     // The result is kept on the root's record and names what changed in the shared directory.
     const result = await f.service.collect(W.w, { workerId: C.id });
-    expect(result).toMatchObject({ workerId: C.id, parentRunId: f.parent.id, settled: true,
+    expect(result).toMatchObject({ taskId: C.id, parentRunId: f.parent.id, settled: true,
       workspace: { kind: 'shared', path: W.directory }, changes: { state: 'changed', paths: ['review.txt'] } });
-    expect(f.store.workerResults.readWorkerResult(f.parent.id, C.id)).toMatchObject({ workerId: C.id, revision: result.revision });
-    expect(await f.service.collect(f.caller, { workerId: C.id })).toMatchObject({ workerId: C.id, changes: { state: 'changed' } });
+    expect(f.store.taskResults.read(C.id, { parentId: f.parent.id })?.result).toMatchObject({ taskId: C.id, revision: result.revision });
+    expect(await f.service.collect(f.caller, { workerId: C.id })).toMatchObject({ taskId: C.id, changes: { state: 'changed' } });
 
     // Each lists what it may inspect; the root's entry names the supervisor.
     expect((await f.service.list(W.w)).workers.map(entry => entry.workerId)).toEqual([C.id]);
@@ -188,7 +188,7 @@ describe('a worker that supervises a worker (hearsay-tools/squawk#3819)', { time
       const ids = supervisedReceipts(run(f.parent.id), W.id).map(receipt => receipt.workerId);
       return parentReadiness(run(W.id), run(f.parent.id), ids.map(workerId => ({ workerId, run: f.store.getRun(workerId),
         terminated: f.store.workerExecutions.readWorkerExecution(workerId)?.phase === 'complete',
-        legacyResult: f.store.workerResults.readLegacyWorkerResult(f.parent.id, workerId) })));
+        legacyResult: f.store.taskResults.read(workerId, { scope: 'legacy', parentId: f.parent.id })?.result })));
     };
     expect(blockers()).toEqual([{ workerId: C.id, reason: 'outstanding' }]);
     await C.finish();
@@ -210,7 +210,7 @@ describe('a worker that supervises a worker (hearsay-tools/squawk#3819)', { time
     if (ending === 'cancelled') f.manager.cancel(W.id);
     else W.fail();
     await until(() => run(W.id).status === ending && run(live.id).status === RUN_STATUS.cancelled);
-    expect(await f.service.collect(f.caller, { workerId: kept.id })).toMatchObject({ workerId: kept.id, cleanup: 'complete' });
+    expect(await f.service.collect(f.caller, { workerId: kept.id })).toMatchObject({ taskId: kept.id, cleanup: 'complete' });
     expect(await f.service.stop(f.caller, { workerId: live.id })).toMatchObject({ workerId: live.id });
   });
 

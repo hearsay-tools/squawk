@@ -43,7 +43,7 @@ describe('verified destruction retains results through explicit history deletion
   const interruptedParentDeletion = () => interruptParentDeletion(f);
   it('leaves worktree and branch intact when the parent result checkpoint fails', async () => {
     const { workerId, workspace } = await completed();
-    vi.spyOn(f.store.workerResults, 'commitWorkerResult').mockImplementation(() => { throw Error('snapshot disk failure'); });
+    vi.spyOn(f.store.taskResults, 'commit').mockImplementation(() => { throw Error('snapshot disk failure'); });
     await expect(f.service.destroy(f.caller, { workerId }, DISCARD)).rejects.toThrow('snapshot disk failure');
     expect(readFileSync(join(workspace.path, 'result.txt'), 'utf8')).toBe('retained patch');
     expect(execFileSync('git', ['rev-parse', `refs/heads/${workspace.branch}`], { cwd: f.root, encoding: 'utf8' }).trim()).toBe(f.sha);
@@ -78,7 +78,7 @@ describe('verified destruction retains results through explicit history deletion
       { kind: 'worktree', path: workspace.path }, { kind: 'branch', ref: `refs/heads/${workspace.branch}` },
     ] });
     expect(f.store.workerExecutions.readWorkerExecution(workerId)).toMatchObject({ phase: 'complete', generation });
-    expect(f.store.workerResults.readWorkerResult(f.parent.id, workerId)).toMatchObject({ status: workerCollectedResultSchema.shape.status.enum.review, settled: true, partial: false,
+    expect(f.store.taskResults.read(workerId, { parentId: f.parent.id })?.result).toMatchObject({ status: workerCollectedResultSchema.shape.status.enum.review, settled: true, partial: false,
       outcome: 'destroyed', lastExecutionOutcome: 'review-ready', cleanup: 'complete', workspace: { state: 'deleted' },
       summary: { state: 'available', text: 'Completed implementation' }, diff: { state: 'available' }, head: { state: 'deleted', sha: f.sha } });
     expect(existsSync(join(files, `${workerId}-images/worker-context-0.input`))).toBe(true);
@@ -91,7 +91,7 @@ describe('verified destruction retains results through explicit history deletion
     const result = await f.service.collect(f.caller, { workerId });
     expect(result).toMatchObject({ settled: true, summary: { text: 'Completed implementation' }, workspace: { state: 'deleted' },
       artifacts: { state: 'available', items: [{ state: 'deleted', id: 'worker-context-0.input' }] } });
-    expect(reopened.workerResults.readWorkerResultDiff(f.parent.id, workerId)).toContain('+retained patch');
+    expect(reopened.taskResults.read(workerId, { parentId: f.parent.id })?.diffSnapshot).toContain('+retained patch');
     expect(reopened.retention.deleteRun(f.parent.id)).toBe(true);
     expect(existsSync(join(files, `${f.parent.id}-worker-results`))).toBe(false);
     expect(existsSync(join(files, `${workerId}-results`))).toBe(false);
@@ -116,16 +116,16 @@ describe('verified destruction retains results through explicit history deletion
     expect(afterSnapshotId).not.toBe(beforeSnapshotId);
     const persistedParent = readPersistedRuns(join(f.root, '.ai/squawk')).find((run: { id: string }) => run.id === f.parent.id);
     expect(persistedParent?.delegation?.results?.find((entry: { workerId: string }) => entry.workerId === workerId)?.snapshotId).toBe(afterSnapshotId);
-    expect(reopened.workerResults.readWorkerResult(f.parent.id, workerId)).toMatchObject({
+    expect(reopened.taskResults.read(workerId, { parentId: f.parent.id })?.result).toMatchObject({
       settled: true,
       summary: { text: 'Completed implementation' },
       artifacts: { state: 'available', items: [{ state: 'deleted', id: 'worker-context-0.input' }] },
     });
-    expect(reopened.workerResults.readDeletedWorkerResult(f.parent.id, workerId)).toMatchObject({
+    expect(reopened.taskResults.read(workerId, { scope: 'deleted', parentId: f.parent.id })?.result).toMatchObject({
       settled: true,
       artifacts: { state: 'available', items: [{ state: 'deleted', id: 'worker-context-0.input' }] },
     });
-    expect(reopened.workerResults.readWorkerResultDiff(f.parent.id, workerId)).toContain('+retained patch');
+    expect(reopened.taskResults.read(workerId, { parentId: f.parent.id })?.diffSnapshot).toContain('+retained patch');
     expect(reopened.retention.canDeleteRun(f.parent.id)).toBe(true);
     expect(reopened.retention.deleteRun(f.parent.id)).toBe(true);
     reopened.persistence.flush();
@@ -136,9 +136,9 @@ describe('verified destruction retains results through explicit history deletion
     const path = join(files, `${workerId}.execution.json`); const proof = readFileSync(path, 'utf8');
     writeFileSync(path, JSON.stringify({ generation: randomUUID(), phase: 'starting' }));
     expect(f.store.retention.deleteRun(workerId)).toBe(false); writeFileSync(path, proof);
-    const result = f.store.workerResults.readWorkerResult(f.parent.id, workerId)!;
+    const result = f.store.taskResults.read(workerId, { parentId: f.parent.id })?.result;
     expect(result).toBeDefined();
-    if (result.diff.state !== 'available') throw Error('missing diff');
+    if (!result || result.diff.state !== 'available' || !result.diff.path) throw Error('missing diff');
     writeFileSync(result.diff.path, '{}');
     expect(f.store.retention.deleteRun(workerId)).toBe(false);
     expect(existsSync(join(files, `${workerId}.ndjson`))).toBe(true);
@@ -174,17 +174,17 @@ describe('verified destruction retains results through explicit history deletion
   });
   it('retains the pre-removal snapshot when cleanup result publication fails and retries without losing its diff', async () => {
     const { workerId } = await completed();
-    const original = f.store.workerResults.commitWorkerResult.bind(f.store.workerResults); let calls = 0;
-    const fault = vi.spyOn(f.store.workerResults, 'commitWorkerResult').mockImplementation((...args) => {
+    const original = f.store.taskResults.commit.bind(f.store.taskResults); let calls = 0;
+    const fault = vi.spyOn(f.store.taskResults, 'commit').mockImplementation((...args) => {
       if (++calls === 2) throw Error('final result checkpoint failed');
       return original(...args);
     });
     await expect(f.service.destroy(f.caller, { workerId }, DISCARD)).rejects.toThrow('final result checkpoint failed');
     expect(f.store.retention.canDeleteRun(workerId)).toBe(false);
-    expect(f.store.workerResults.readWorkerResultDiff(f.parent.id, workerId)).toContain('+retained patch');
+    expect(f.store.taskResults.read(workerId, { parentId: f.parent.id })?.diffSnapshot).toContain('+retained patch');
     fault.mockRestore();
     expect(await f.service.destroy(f.caller, { workerId }, DISCARD)).toMatchObject({ state: 'complete' });
-    expect(f.store.workerResults.readWorkerResultDiff(f.parent.id, workerId)).toContain('+retained patch');
+    expect(f.store.taskResults.read(workerId, { parentId: f.parent.id })?.diffSnapshot).toContain('+retained patch');
   });
   it('collection and destroy cannot erase evidence during an interrupted child deletion', async () => {
     const { workerId, files } = await completed(); await f.service.destroy(f.caller, { workerId }, DISCARD);
@@ -238,7 +238,7 @@ describe('verified destruction retains results through explicit history deletion
     expect(f.store.getRun(workerId)?.archived).not.toBe(true);
     expect(f.store.getRun(f.parent.id)).toBeDefined();
     expect(f.store.getRun(f.parent.id)?.archived).not.toBe(true);
-    expect(f.store.workerResults.readWorkerResultDiff(f.parent.id, workerId)).toContain('+retained patch');
+    expect(f.store.taskResults.read(workerId, { parentId: f.parent.id })?.diffSnapshot).toContain('+retained patch');
   });
 
   it('reports branch-only cleanup failure while keeping the removed workspace and retained diff explicit on recollection', async () => {
@@ -250,7 +250,7 @@ describe('verified destruction retains results through explicit history deletion
       head: { state: 'deleted', sha: f.sha }, diff: { state: 'available' } });
     expect(f.store.retention.deleteRun(workerId)).toBe(false);
     rmSync(lock); expect(await f.service.destroy(f.caller, { workerId }, DISCARD)).toMatchObject({ state: 'complete' });
-    expect(f.store.workerResults.readWorkerResultDiff(f.parent.id, workerId)).toContain('+retained patch');
+    expect(f.store.taskResults.read(workerId, { parentId: f.parent.id })?.diffSnapshot).toContain('+retained patch');
   });
   it('allows terminal finished parent deletion only after every child history has a complete deletion receipt', async () => {
     const { workerId } = await completed(); await f.service.destroy(f.caller, { workerId }, DISCARD);
@@ -267,7 +267,7 @@ describe('verified destruction retains results through explicit history deletion
     f.store.close(); // a restart: the old store must not still own the parent's family
     seedRuns(join(f.root, '.ai/squawk'), f.store.queries.listRuns().filter(run => run.id !== workerId));
     const reopened = RunStore.open(join(f.root, '.ai/squawk'), { keepLive: true });
-    expect(reopened.workerResults.readWorkerResult(f.parent.id, workerId)).toBeDefined();
+    expect(reopened.taskResults.read(workerId, { parentId: f.parent.id })).toBeDefined();
     expect(reopened.retention.deleteRun(f.parent.id)).toBe(false); reopened.persistence.flush();
   });
 

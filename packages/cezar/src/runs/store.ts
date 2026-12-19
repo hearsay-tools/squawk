@@ -49,7 +49,6 @@ import { RunPinsTopic, type RunPinHolder } from './run-pins.ts';
 import { createStoreOwnedRun, type SpawnCapacityRefusal } from './owned-run-create.ts';
 import { TaskExecutionsTopic } from './task-executions.ts';
 import { TaskResultsTopic } from './task-results.ts';
-import { WorkerResultsTopic } from './worker-results.ts';
 import { RunEventLogTopic } from './event-log.ts';
 import { RunRedaction } from './run-redaction.ts';
 import { RunArchiveTopic } from './run-archive.ts';
@@ -156,8 +155,6 @@ export class RunStore {
   readonly taskResults: TaskResultsTopic;
   /** Core task execution, process and scope records (E4 S2, hearsay-tools/squawk#4762). */
   readonly taskExecutions: TaskExecutionsTopic;
-  /** The saved snapshot of a worker's collected result (hearsay-tools/squawk#4038). */
-  readonly workerResults: WorkerResultsTopic;
   /** The event log and reference markers (hearsay-tools/squawk#4040). */
   readonly eventLog: RunEventLogTopic;
   /** The scrub of events and free text (hearsay-tools/squawk#4040). */
@@ -216,16 +213,14 @@ export class RunStore {
       peek: (id) => this.rows.peek(id), hasRun: (id) => this.rows.hasRun(id),
       writeDir: (id) => this.claims.writeDir(id), sourceDataDir: (id) => this.claims.sourceDataDir(id),
       redactTaskResult: (result) => this.redaction.redact({ type: 'task-result', seq: 0, ts: result.observedAt, result }).result,
-      redactWorkerResult: (result) => this.redaction.redact({ type: 'worker-result', seq: 0, ts: result.observedAt, result }).result,
       redactText: (text) => this.redaction.redactText(text),
       commitIndex: (input, source) => this.persistence.commitIndex(input, source),
     });
-    this.workerResults = new WorkerResultsTopic(this.taskResults);
     this.taskExecutions = new TaskExecutionsTopic(dataDir, {
       peek: (id) => this.rows.peek(id), getRun: (id) => this.getRun(id), writeDir: (id) => this.claims.writeDir(id),
       sourceDataDir: (id) => this.claims.sourceDataDir(id), commitIndex: (input) => this.persistence.commitIndex(input),
       publishExecutionEnded: (id, opts) => this.publishExecutionEnded(id, opts),
-      workerResults: this.workerResults,
+      taskResults: this.taskResults,
     });
     this.eventLog = new RunEventLogTopic(dataDir, {
       seqs: this.seqs, published: this.published, liveItems: this.liveItems, transcriptFacts: this.transcriptFacts, redaction: this.redaction,
@@ -243,7 +238,7 @@ export class RunStore {
       scheduleSave: () => this.persistence.scheduleSave(), commitIndex: (input) => this.persistence.commitIndex(input),
       commitDelegation: (patches) => this.commitDelegation(patches), applyArchived: (run, archived) => this.archive.applyArchived(run, archived),
       workerDeletionEvidence: (id) => this.workerExecutions.workerDeletionEvidence(id),
-      workerResults: this.workerResults,
+      taskResults: this.taskResults,
       readTaskExecution: (id) => this.taskExecutions.readTaskExecution(id),
       readTaskExecutionState: (id) => this.taskExecutions.readTaskExecutionState(id),
       readTaskProcesses: (id, generation) => this.taskExecutions.readTaskProcesses(id, generation),

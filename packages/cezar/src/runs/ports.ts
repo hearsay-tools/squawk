@@ -8,7 +8,7 @@
  * `.ai/specs/2026-11-21-run-lifecycle-and-store-ports.md`), and the port then points at the module
  * that implements it. A later slice may move a method between ports when its topic moves. The store stays the only writer of status and exit fields (ADR 0056).
  */
-import type { ArchivedRunsResponse, ArchiveFinishedScope, ArchivePullRequestIdentity, MergedPullRequest, RunSummary, StoredTaskResult, WorkerCollectedResult } from '@open-mercato/cezar-contract';
+import type { ArchivedRunsResponse, ArchiveFinishedScope, ArchivePullRequestIdentity, MergedPullRequest, RunSummary, StoredTaskResult } from '@open-mercato/cezar-contract';
 import type { RepoHandle, RunEvent, RunRecord, RunStore } from './store.ts';
 import type { BranchOwner } from './branch-owners.ts';
 import type { PeerTaskPageOptions } from './run-summary-page.ts';
@@ -146,27 +146,35 @@ export interface TranscriptFactsPort {
   factsWarmIdle(): Promise<void>;
 }
 
-/** A task's persisted result snapshot (`runs/task-results.ts`, `store.taskResults`). */
-export interface TaskResults {
-  readTaskResult(runId: string): { result: StoredTaskResult; diffSnapshot?: string } | undefined;
-  readTaskResultDiff(runId: string): string | undefined;
-  taskResultSnapshotPath(runId: string, snapshotId: string): string;
-  commitTaskResult(runId: string, value: StoredTaskResult, diffSnapshot?: string, opts?: { ignoreCleanup?: boolean }): StoredTaskResult;
+/** Stored result snapshot and its optional redacted diff payload. */
+export interface TaskResultSnapshot {
+  result: StoredTaskResult;
+  diffSnapshot?: string;
 }
 
-/** A worker's collected result (`runs/worker-results.ts`, `store.workerResults`). */
-export interface WorkerResults {
-  readWorkerResult(parentId: string, workerId: string): WorkerCollectedResult | undefined;
-  readLegacyWorkerResult(parentId: string, workerId: string): WorkerCollectedResult | undefined;
-  readWorkerResultDiff(parentId: string, workerId: string): string | undefined;
-  readDeletedWorkerResult(parentId: string, workerId: string): WorkerCollectedResult | undefined;
-  workerResultSnapshotPath(parentId: string, workerId: string, snapshotId: string): string;
-  commitWorkerResult(
-    parentId: string,
-    value: WorkerCollectedResult,
+/** Scope selector for `TaskResults.read`. */
+export type TaskResultReadOptions =
+  | { scope?: 'current'; parentId?: string }
+  | { scope: 'deleted'; parentId: string }
+  | { scope: 'legacy'; parentId: string };
+
+/** Options for `TaskResults.commit`. */
+export interface TaskResultCommitOptions {
+  parentId?: string;
+  ignoreCleanup?: boolean;
+  acknowledge?: boolean;
+  retainOnParent?: boolean;
+}
+
+/** A task's persisted result snapshot (`runs/task-results.ts`, `store.taskResults`). */
+export interface TaskResults {
+  read(runId: string, opts?: TaskResultReadOptions): TaskResultSnapshot | undefined;
+  commit(
+    runId: string,
+    value: StoredTaskResult,
     diffSnapshot?: string,
-    opts?: { ignoreCleanup?: boolean; acknowledge?: boolean; retainOnParent?: boolean },
-  ): WorkerCollectedResult;
+    opts?: TaskResultCommitOptions,
+  ): TaskResultSnapshot;
 }
 
 /** The processes of a worker's scope that a core caller stops (`workflows/run/task-orphans.ts`). */

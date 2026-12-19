@@ -1,5 +1,5 @@
 import { createListRegistry } from '../core/registry.ts';
-import type { RunAccess, RunEventLog, TaskResults, WorkerExecutions, WorkerResults } from './ports.ts';
+import type { RunAccess, RunEventLog, TaskResults, WorkerExecutions } from './ports.ts';
 import type { RunRecord } from './store.ts';
 
 /**
@@ -38,8 +38,7 @@ export interface DeletionGate {
 
 /** The store topics a reclaim preparation reads and commits to. */
 export interface ReclaimStore {
-  readonly taskResults: Pick<TaskResults, 'readTaskResult' | 'readTaskResultDiff' | 'taskResultSnapshotPath' | 'commitTaskResult'>;
-  readonly workerResults: Pick<WorkerResults, 'readWorkerResult' | 'readWorkerResultDiff' | 'workerResultSnapshotPath' | 'commitWorkerResult'>;
+  readonly taskResults: Pick<TaskResults, 'read' | 'commit'>;
   readonly eventLog: Pick<RunEventLog, 'readEventsAsync'>;
   readonly workerExecutions: Pick<WorkerExecutions, 'readWorkerExecution'>;
   readonly claims: Pick<RunAccess, 'sourceDataDir'>;

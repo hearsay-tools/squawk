@@ -1,7 +1,7 @@
 import type { TaskWaitEntry, TaskWaitOutcome } from '@open-mercato/cezar-contract';
 import { hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import { workerOutcome } from '../../runs/delegation-state.ts';
-import type { RunLookup, WorkerResults } from '../../runs/ports.ts';
+import type { RunLookup, TaskResults } from '../../runs/ports.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import { familyRecordOf } from '../../runs/task-rights.ts';
 import { isTaskExecutionEnded, isTerminalStatus, type TaskExecutionEndedStore } from './task-execution-ended.ts';
@@ -13,7 +13,7 @@ import { combineTaskWaitMode, matchTaskWait, type TaskWaitMatchResult } from './
  * All match decisions go through `matchTaskWait` and `combineTaskWaitMode` (`task-wait-match.ts`).
  * Covers every row of Decision 2's mapping table:
  * - revision tracking and dropping stale unproved outcomes when a supervised target resumes;
- * - retained deleted-worker results via `store.workerResults.readDeletedWorkerResult`;
+ * - retained deleted-worker results via `store.taskResults.read(..., { scope: 'deleted', parentId })`;
  * - executing-turn destroy cancellation for supervised waits;
  * - peer message precedence before settled/deleted when `for` includes `'message'`;
  * - unreadable targets staying pending (never deleted).
@@ -21,7 +21,7 @@ import { combineTaskWaitMode, matchTaskWait, type TaskWaitMatchResult } from './
 
 export type TaskWaitReconcileStore = Pick<RunLookup, 'getRun'> & TaskExecutionEndedStore & {
   isUnreadable(id: string): boolean;
-  readonly workerResults?: Pick<WorkerResults, 'readDeletedWorkerResult'> | undefined;
+  readonly taskResults?: Pick<TaskResults, 'read'> | undefined;
 };
 
 export interface TaskWaitReconcileContext {
@@ -87,7 +87,7 @@ export function matchingPeerMessageId(
 export function allSupervisedTargetsDestroyed(
   waiter: RunRecord,
   entry: TaskWaitEntry,
-  store: Pick<RunLookup, 'getRun'> & { readonly workerResults?: Pick<WorkerResults, 'readDeletedWorkerResult'> | undefined },
+  store: Pick<RunLookup, 'getRun'> & { readonly taskResults?: Pick<TaskResults, 'read'> | undefined },
   isExecutingWaitTurn: (runId: string) => boolean,
 ): boolean {
   if (entry.relation !== 'supervised' || !entry.ids.length || !isExecutingWaitTurn(waiter.id)) return false;
@@ -95,18 +95,18 @@ export function allSupervisedTargetsDestroyed(
   return entry.ids.every((id) => {
     const child = store.getRun(id)?.delegation;
     if (child?.role === 'worker') return child.destroy?.phase === 'complete';
-    return family !== undefined && store.workerResults?.readDeletedWorkerResult(family.id, id)?.cleanup === 'complete';
+    return family !== undefined && store.taskResults?.read(id, { scope: 'deleted', parentId: family.id })?.result.cleanup === 'complete';
   });
 }
 
 function retainedDeletedOutcome(waiter: RunRecord, taskId: string, store: TaskWaitReconcileStore): RetainedEntry | undefined {
   const family = familyRecordOf(waiter, (id) => store.getRun(id));
-  const retained = family ? store.workerResults?.readDeletedWorkerResult(family.id, taskId) : undefined;
+  const retained = family ? store.taskResults?.read(taskId, { scope: 'deleted', parentId: family.id })?.result : undefined;
   if (!retained || !isTerminalStatus(retained.status)) return undefined;
   return {
     revision: retained.revision,
     outcome: {
-      taskId: retained.workerId,
+      taskId: retained.taskId,
       revision: retained.revision,
       reason: 'settled',
       relation: 'supervised',

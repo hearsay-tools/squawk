@@ -11,9 +11,10 @@ import { groupEntry, killGroups } from '../task-scope/groups.ts';
 import { scopeRecordSchema, type ScopeRecord } from '../task-scope/scope.ts';
 import { TaskScopes } from '../task-scope/task-scopes.ts';
 import { agentTmpDirMayExist, agentTmpDirOwnershipProven } from './agent-tmpdir.ts';
-import type { TaskExecutions, WorkerExecutionRecords, WorkerExecutions, WorkerResults } from './ports.ts';
+import type { TaskExecutions, TaskResults, WorkerExecutionRecords, WorkerExecutions } from './ports.ts';
 import { readPrivateRecord, writePrivateRecord } from './private-record-file.ts';
 import { deletionRefusal } from './removal-slots.ts';
+import { storedWorkspaceMatchesWorker } from './task-result-transforms.ts';
 import type { RunRecord } from './store.ts';
 import { recordedHolders, taskResourceAuthorized } from './task-resource-holders.ts';
 import { admissibleExecution, holderRefusal, SPAWN_NEXT, TASK_NEXT, taskExecutionRunIds, WorkerAdmissionRefusal, workerExecutionSchema, workerIdentityFileState, type WorkerExecution } from './worker-execution.ts';
@@ -103,7 +104,7 @@ export interface TaskExecutionsState {
   getRun(id: string): RunRecord | undefined;
   writeDir(id: string): string;
   sourceDataDir(id: string): string;
-  readonly workerResults: WorkerResults;
+  readonly taskResults: Pick<TaskResults, 'read'>;
   commitIndex(input: ReadonlyMap<string, RunRecord | null>): void;
   publishExecutionEnded(id: string, opts?: { generation?: string | undefined }): void;
 }
@@ -624,13 +625,13 @@ export class TaskExecutionsTopic implements TaskExecutions, WorkerExecutions, Wo
     const parent = this.state.peek(child.delegation.parentRunId);
     if (parent?.delegation?.role !== 'root' || parent.delegation.historyDeletion) return false;
     const receipt = parent.delegation.receipts.find(entry => entry.workerId === id);
-    const result = this.state.workerResults.readWorkerResult(parent.id, id);
+    const result = this.state.taskResults.read(id, { parentId: parent.id })?.result;
     if (!receipt || !result?.settled || result.cleanup !== 'complete' || result.status !== child.status ||
       result.revision !== (child.delegation.executionRevision ?? 0)) return false;
-    const { state: _state, ...workspace } = result.workspace;
-    if (JSON.stringify(workspace) !== JSON.stringify(child.delegation.workspace)) return false;
-    return workerDeletionProof(receipt.deletion, result.revision, workspace.resourceId, {
-      readProof: () => this.readTaskExecution(id), resourcesSafe: generation => this.taskResourcesSafe(id, generation, workspace.resourceId),
+    if (!storedWorkspaceMatchesWorker(result, child.delegation.workspace)) return false;
+    const resourceId = child.delegation.workspace.resourceId;
+    return workerDeletionProof(receipt.deletion, result.revision, resourceId, {
+      readProof: () => this.readTaskExecution(id), resourcesSafe: generation => this.taskResourcesSafe(id, generation, resourceId),
       scratchMayExist: () => agentTmpDirMayExist(this.dataDir, id), executionExists: () => existsSync(this.executionPath(id)),
     });
   }

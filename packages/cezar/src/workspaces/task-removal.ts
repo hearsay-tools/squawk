@@ -100,7 +100,6 @@ export interface TaskRemovalStore {
     'readWorkerExecution' | 'readWorkerProcesses' | 'workerResourceHolders' | 'workerResourcesSafe' | 'scopes'
   >> | undefined;
   readonly taskResults?: ReclaimStore['taskResults'] | undefined;
-  readonly workerResults?: ReclaimStore['workerResults'] | undefined;
 }
 
 export type RemovalResource = 'process' | 'worktree' | 'branch';
@@ -536,7 +535,7 @@ async function runPhase5StopScope(ctx: PhaseContext): Promise<TaskRemovalResult 
 }
 
 function asReclaimStore(store: TaskRemovalStore): ReclaimStore | undefined {
-  if (!store.taskResults || !store.workerResults) return undefined;
+  if (!store.taskResults) return undefined;
   return store as unknown as ReclaimStore;
 }
 
@@ -762,7 +761,6 @@ export interface ReclaimRecoveryStore {
   updateRun(id: string, patch: { worktreeReclaimedAt?: string | undefined; workspaceRemoval?: TaskWorkspaceRemoval | undefined }): unknown;
   readonly claims?: Partial<Pick<RunAccess, 'sourceDataDir' | 'isFallbackRun' | 'writeRefusal'>> | undefined;
   readonly taskResults?: ReclaimStore['taskResults'] | undefined;
-  readonly workerResults?: ReclaimStore['workerResults'] | undefined;
 }
 
 function ownedWorkspaceMatches(a: OwnedWorkerWorkspace, b: OwnedWorkerWorkspace): boolean {
@@ -822,10 +820,10 @@ async function recoverOneReclaim(
   const stamp = await finishReclaimedReceipt(repoRoot, run, now());
   if (!stamp) return undefined;
   store.updateRun(run.id, { worktreeReclaimedAt: stamp, workspaceRemoval: undefined });
-  if (store.taskResults && store.workerResults) {
+  if (store.taskResults) {
     try {
       markTaskResultWorktreeDeleted(
-        { taskResults: store.taskResults, workerResults: store.workerResults },
+        { taskResults: store.taskResults },
         store.getRun(run.id) ?? run,
         stamp,
       );

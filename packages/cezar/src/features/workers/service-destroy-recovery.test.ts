@@ -108,7 +108,7 @@ describe('destroy backoff recovery', { timeout: 90_000 }, () => {
     if (parent.delegation?.role !== 'root') throw Error('root');
     for (const { workerId } of [a, b]) {
       expect(f.store.getRun(workerId)?.result?.snapshotId).toEqual(expect.any(String));
-      expect(f.store.workerResults.readWorkerResult(f.parent.id, workerId)).toMatchObject({ workerId });
+      expect(f.store.taskResults.read(workerId, { parentId: f.parent.id })?.result).toMatchObject({ taskId: workerId });
     }
   });
 

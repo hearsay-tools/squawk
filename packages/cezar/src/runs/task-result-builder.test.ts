@@ -7,7 +7,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { WorkerCollectedResult } from '@open-mercato/cezar-contract';
+import type { StoredTaskResult } from '@open-mercato/cezar-contract';
 import { taskResultSchema } from '@open-mercato/cezar-contract/task-result';
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
@@ -24,7 +24,7 @@ import type { RunModuleContext } from '../workflows/run/types.ts';
 import { unused } from '../workflows/unused.testkit.ts';
 import { setRunStatus } from './run-store.testkit.ts';
 import { RunStore, type RunRecord } from './store.ts';
-import { buildTaskResult, readPublicTaskResult, revalidateRetainedWorkerResult } from './task-result-builder.ts';
+import { buildTaskResult, readPublicTaskResult, revalidateRetainedTaskResult } from './task-result-builder.ts';
 
 sealTestRunners(claudeRunner, codexRunner);
 
@@ -310,14 +310,13 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
     store.workerExecutions.commitWorkerExecutionComplete(worker.id, gen);
 
     const built = await buildTaskResult(root, store, store.getRun(worker.id)!);
-    expect(built.workerResult).toBeDefined();
     expect(built.result).toMatchObject({
       taskId: worker.id,
       parentRunId: parent.id,
       revision: 0,
       settled: true,
       partial: false,
-      workspace: { kind: 'owned', state: 'available', branch: workspace.branch, baselineSha: baseSha },
+      workspace: { kind: 'owned', state: 'available', resourceId: workspace.resourceId, branch: workspace.branch, baselineSha: baseSha },
       head: { state: 'available', sha: workerHead },
       diff: { state: 'available', truncated: false },
       summary: { state: 'available', text: 'Worker rev 0 summary' },
@@ -396,7 +395,7 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
     setRunStatus(store, run.id, RUN_STATUS.done, { worktreePath: wt.path, branch: wt.branch, baseBranch: 'main' });
     writeFileSync(join(wt.path, 'durable.txt'), 'survives crash before deleted mark\n');
     const captured = await buildTaskResult(root, store, store.getRun(run.id)!);
-    store.taskResults.commitTaskResult(run.id, captured.result, captured.diffSnapshot);
+    store.taskResults.commit(run.id, captured.result, captured.diffSnapshot);
 
     // Simulate manual removal clearing worktreePath before markTaskResultWorktreeDeleted runs.
     rmSync(wt.path, { recursive: true, force: true });
@@ -423,7 +422,7 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
       claims: store.claims,
       eventLog: {
         readEventsAsync: async (id: string) => {
-          store.taskResults.commitTaskResult(id, snapshot.result, snapshot.diffSnapshot);
+          store.taskResults.commit(id, snapshot.result, snapshot.diffSnapshot);
           rmSync(wt.path, { recursive: true, force: true });
           return store.eventLog.readEventsAsync(id);
         },
@@ -447,8 +446,8 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
     const corrupt = await publishArtifact(artifactsDir, workerId, corruptSrc);
     const deleted = await publishArtifact(artifactsDir, workerId, deletedSrc);
 
-    const previous: WorkerCollectedResult = {
-      workerId,
+    const previous: StoredTaskResult = {
+      taskId: workerId,
       parentRunId: parentId,
       revision: 0,
       observedAt: '2026-12-01T10:00:00.000Z',
@@ -458,7 +457,7 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
       partial: false,
       settled: true,
       baselineSha: baseSha,
-      workspace: { ownerRunId: workerId, resourceId: randomUUID(), kind: 'owned-isolated', path: join(root, 'wt'), branch: 'cez/test', baselineSha: baseSha },
+      workspace: { resourceId: randomUUID(), kind: 'owned', state: 'deleted', path: join(root, 'wt'), branch: 'cez/test', baselineSha: baseSha },
       cleanup: 'complete',
       summary: { state: 'unavailable', reason: 'no-assistant-output' },
       head: { state: 'unavailable', reason: 'unverified', sha: baseSha },
@@ -467,8 +466,8 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
         state: 'available',
         truncated: false,
         items: [
-          { state: 'available', id: `published:${corrupt.id}`, path: artifactContentPath(artifactsDir, corrupt.id) },
-          { state: 'available', id: `published:${deleted.id}`, path: artifactContentPath(artifactsDir, deleted.id) },
+          { state: 'available', id: `published:${corrupt.id}`, kind: 'published', name: 'corrupt.md', size: 14, path: artifactContentPath(artifactsDir, corrupt.id) },
+          { state: 'available', id: `published:${deleted.id}`, kind: 'published', name: 'deleted.md', size: 10, path: artifactContentPath(artifactsDir, deleted.id) },
         ],
       },
     };
@@ -476,12 +475,12 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
     // Tamper content bytes (sha256 mismatch) and delete the second entry.
     writeFileSync(artifactContentPath(artifactsDir, corrupt.id), 'tampered bytes');
     rmSync(join(artifactsDir, deleted.id), { recursive: true, force: true });
-    const revalidated = await revalidateRetainedWorkerResult(root, previous, dataDir);
+    const revalidated = await revalidateRetainedTaskResult(root, previous, dataDir);
     expect(revalidated.artifacts).toMatchObject({
       state: 'available',
       items: [
-        { state: 'unavailable', reason: 'unreadable', id: `published:${corrupt.id}` },
-        { state: 'deleted', reason: 'missing', id: `published:${deleted.id}` },
+        { state: 'unavailable', reason: 'unreadable', id: `published:${corrupt.id}`, kind: 'published', name: 'corrupt.md', size: 14 },
+        { state: 'deleted', reason: 'missing', id: `published:${deleted.id}`, kind: 'published', name: 'deleted.md', size: 10 },
       ],
     });
   });
@@ -496,8 +495,8 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
       writeFileSync(unreadableSrc, 'secret bytes');
       const unreadable = await publishArtifact(artifactsDir, workerId, unreadableSrc);
       const unreadableContent = artifactContentPath(artifactsDir, unreadable.id);
-      const previous: WorkerCollectedResult = {
-        workerId,
+      const previous: StoredTaskResult = {
+        taskId: workerId,
         parentRunId: parentId,
         revision: 0,
         observedAt: '2026-12-01T10:00:00.000Z',
@@ -507,7 +506,7 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
         partial: false,
         settled: true,
         baselineSha: baseSha,
-        workspace: { ownerRunId: workerId, resourceId: randomUUID(), kind: 'owned-isolated', path: join(root, 'wt'), branch: 'cez/test', baselineSha: baseSha },
+        workspace: { resourceId: randomUUID(), kind: 'owned', state: 'deleted', path: join(root, 'wt'), branch: 'cez/test', baselineSha: baseSha },
         cleanup: 'complete',
         summary: { state: 'unavailable', reason: 'no-assistant-output' },
         head: { state: 'unavailable', reason: 'unverified', sha: baseSha },
@@ -516,18 +515,18 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
           state: 'available',
           truncated: false,
           items: [
-            { state: 'available', id: `published:${unreadable.id}`, path: unreadableContent },
+            { state: 'available', id: `published:${unreadable.id}`, kind: 'published', name: 'unreadable.md', size: 12, path: unreadableContent },
           ],
         },
       };
 
       chmodSync(unreadableContent, 0o000);
       try {
-        const revalidated = await revalidateRetainedWorkerResult(root, previous, dataDir);
+        const revalidated = await revalidateRetainedTaskResult(root, previous, dataDir);
         expect(revalidated.artifacts).toMatchObject({
           state: 'available',
           items: [
-            { state: 'unavailable', reason: 'unreadable', id: `published:${unreadable.id}` },
+            { state: 'unavailable', reason: 'unreadable', id: `published:${unreadable.id}`, kind: 'published', name: 'unreadable.md', size: 12 },
           ],
         });
       } finally {
@@ -548,8 +547,8 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
     const attachmentPath = join(imagesDir, 'shot.png');
     writeFileSync(attachmentPath, 'png-bytes');
 
-    const previous: WorkerCollectedResult = {
-      workerId,
+    const previous: StoredTaskResult = {
+      taskId: workerId,
       parentRunId: parentId,
       revision: 0,
       observedAt: '2026-12-01T10:00:00.000Z',
@@ -559,7 +558,7 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
       partial: false,
       settled: true,
       baselineSha: baseSha,
-      workspace: { ownerRunId: workerId, resourceId: randomUUID(), kind: 'owned-isolated', path: join(root, 'wt'), branch: 'cez/test', baselineSha: baseSha },
+      workspace: { resourceId: randomUUID(), kind: 'owned', state: 'deleted', path: join(root, 'wt'), branch: 'cez/test', baselineSha: baseSha },
       cleanup: 'complete',
       summary: { state: 'unavailable', reason: 'no-assistant-output' },
       head: { state: 'unavailable', reason: 'unverified', sha: baseSha },
@@ -568,13 +567,13 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
         state: 'available',
         truncated: false,
         items: [
-          { state: 'unavailable', reason: 'unreadable', detail: 'History deletion is in progress', id: `published:${artifact.id}`, path: artifactContentPath(artifactsDir, artifact.id) },
-          { state: 'unavailable', reason: 'unreadable', detail: 'History deletion is in progress', id: 'shot.png', path: attachmentPath },
+          { state: 'unavailable', reason: 'unreadable', detail: 'History deletion is in progress', id: `published:${artifact.id}`, kind: 'published', path: artifactContentPath(artifactsDir, artifact.id) },
+          { state: 'unavailable', reason: 'unreadable', detail: 'History deletion is in progress', id: 'shot.png', kind: 'attachment', path: attachmentPath },
         ],
       },
     };
 
-    const revalidated = await revalidateRetainedWorkerResult(root, previous, dataDir);
+    const revalidated = await revalidateRetainedTaskResult(root, previous, dataDir);
     expect(revalidated.artifacts).toEqual(previous.artifacts);
   });
 });
