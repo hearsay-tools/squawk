@@ -8,10 +8,11 @@ import {
   type LinkSafetyConfig,
 } from 'streamdown'
 
+import { artifactUrl } from '@/api/client'
 import { SYN_THEME, canonicalLang, highlight, highlightSync, supportedLanguages, type SynHighlight } from '@/lib/highlighter'
 
 import { LinkSafetyDialog } from './link-safety-dialog'
-import { TaskFileContext, taskFileHref } from './file-links'
+import { TaskFileContext, taskFileHref, taskImageArtifact } from './file-links'
 import { markTaskMentions, mentionCodes, TaskMention } from './task-mention'
 import { TaskLink } from './task-link'
 
@@ -189,13 +190,17 @@ function linkPosition(node: MdastNode): string | null {
   return start === undefined || end === undefined ? null : `${start}:${end}`
 }
 
-function taskLinks(context: NonNullable<React.ContextType<typeof TaskFileContext>>) {
+function taskLinks(context: NonNullable<React.ContextType<typeof TaskFileContext>> & { document: boolean }) {
   return (tree: MdastNode, file: LinkFile) => {
     const trusted = new Set<string>()
     const definitions = new Map<string, boolean>()
     // Only a link this walk REWROTE skips the link-safety confirm. A cockpit URL the author
     // wrote themselves, even one naming this task, keeps it: `taskFileHref` returns null for it.
     const walk = (node: MdastNode): void => {
+      if (!context.document && node.type === 'image' && node.url) {
+        const id = taskImageArtifact(node.url, context)
+        if (id) node.url = new URL(artifactUrl(context.runId, id, 'image', context.projectId), window.location.href).href
+      }
       if ((node.type === 'link' || node.type === 'definition') && node.url) {
         const target = taskFileHref(node.url, context)
         if (node.type === 'definition' && node.identifier && !definitions.has(node.identifier)) definitions.set(node.identifier, target !== null)
@@ -282,7 +287,7 @@ export const Markdown = memo(function Markdown({
       }
       return walk
     }
-    const links = fileContext ? [[taskLinks, fileContext] satisfies [typeof taskLinks, typeof fileContext]] : []
+    const links = fileContext ? [[taskLinks, { ...fileContext, document }] satisfies [typeof taskLinks, Parameters<typeof taskLinks>[0]]] : []
     const images = document && imageSrc ? [[documentImages, instance] satisfies [typeof documentImages, typeof instance]] : []
     return {
       key: instance.instance,
