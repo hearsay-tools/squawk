@@ -137,17 +137,22 @@ describe('ActivityWaits', () => {
     ])
   })
 
+  it('marks results ready when no open wait is still pending', () => {
+    renderWaits(run({ open: [prRow(474, { owed: true, at: undefined })], settled: [] }))
+    expect(groups()[0]!.querySelector('h4')!.textContent).toBe('Ready')
+  })
+
   it('renders an owed row with data-owed and no time, and renders no-deadline when at is absent', () => {
     renderWaits(run({
       open: [
-        prRow(474, { label: 'CI result ready — waiting for capacity', owed: true, at: undefined }),
+        prRow(474, { label: 'CI result ready — resuming', owed: true, at: undefined }),
         workerRow(61, uuid(901), { at: undefined }),
       ],
       settled: [],
     }))
     const [owedLine, noDeadlineLine] = lines(groups()[0]!)
     expect(owedLine!.dataset.owed).toBe('true')
-    expect(owedLine!.textContent).toContain('CI result ready — waiting for capacity')
+    expect(owedLine!.textContent).toContain('CI result ready — resuming')
     expect(owedLine!.querySelector('time')).toBeNull()
     expect(noDeadlineLine!.textContent).toContain('no deadline')
   })

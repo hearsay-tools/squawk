@@ -241,7 +241,7 @@ it('projects open, owed, and settled GitHub Actions wait display rows with exter
   const owedWait = { ...openWait, phase: WAIT_PHASE.resolved, resolvedAt: '2026-12-16T09:00:00Z', result: { outcome: 'passed' } };
   const owedDisplay = projectWaitDisplay(makeRunRecord({ id: f.run.id, status: RUN_STATUS.waiting, waits: [owedWait] }));
   expect(owedDisplay?.open[0]).toMatchObject({
-    label: 'GitHub Actions result ready — waiting for capacity',
+    label: 'GitHub Actions result ready — resuming',
     owed: true,
     link: { url: 'https://github.com/hearsay-tools/squeal/actions/runs/49751582274' },
   });

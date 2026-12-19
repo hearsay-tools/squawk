@@ -70,7 +70,7 @@ const CANONICAL_RUNG_LABEL: Record<AttentionRung, string> = {
   'waiting-for-feedback': 'Waiting for feedback',
   'waiting-for-command': 'Waiting for command',
   monitoring: 'Monitoring',
-  'waiting-for-capacity': 'Waiting for capacity',
+  'waiting-for-capacity': 'Resuming',
   queued: 'Queued',
   done: 'Done',
   cancelled: 'Cancelled',

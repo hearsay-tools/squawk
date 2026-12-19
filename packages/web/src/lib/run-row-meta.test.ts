@@ -33,7 +33,7 @@ const RUNG_OF: Record<string, AttentionRung> = {
   'needs review': 'needs-review', 'needs permission': 'needs-permission', 'waiting on 2 workers': 'waiting-on-workers',
   'waiting on worker replies': 'waiting-on-workers', 'waiting on parent reply': 'waiting-on-workers', queued: 'queued',
   'usage limit': 'usage-limit', monitoring: 'monitoring', 'waiting for a command': 'waiting-for-command',
-  'waiting for CI': 'waiting-for-ci', 'waiting for merge': 'waiting-for-merge', 'waiting for feedback': 'waiting-for-feedback', 'waiting for capacity': 'waiting-for-capacity',
+  'waiting for CI': 'waiting-for-ci', 'waiting for merge': 'waiting-for-merge', 'waiting for feedback': 'waiting-for-feedback', 'resuming': 'waiting-for-capacity',
 }
 
 /** Only `rung` and `label` are read by the state word; the rest of an attention is the dot's business. */
@@ -66,7 +66,7 @@ describe('metaStateWord (#617: the states the dot alone cannot say)', () => {
     ['waiting for CI', 'Waiting for CI'],
     ['waiting for merge', 'Waiting for merge'],
     ['waiting for feedback', 'Waiting for feedback'],
-    ['waiting for capacity', 'Waiting for capacity'],
+    ['resuming', 'Resuming'],
   ])(
     'says the canonical attention label for %s',
     (label, expected) => {

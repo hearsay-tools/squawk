@@ -293,6 +293,7 @@ function DecisionStatusLine({
           attention.bucket === 'permission' ? 'Choose an approval option above to continue'
           // oxlint-disable-next-line cez/attention-bucket-compare-outside-owner -- the composer distinguishes a waiting reply
           : attention.bucket === 'waiting' ? 'The agent is paused, waiting for your reply'
+          : attention.rung === 'waiting-for-capacity' ? 'Resuming automatically'
             : `${runStatusPresentation(run, attention).label} — you can send a message to resume`}
       </div>
     )

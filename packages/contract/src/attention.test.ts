@@ -159,7 +159,7 @@ describe('rung ids', () => {
     ['monitoring', 'watching PR #12', { status: RUN_STATUS.waiting, waitingOn: { ...pr('checks'), wakeOn: ['checks_settled', 'merge_blocked'] } }],
     ['waiting-for-command', 'waiting for a command', { status: RUN_STATUS.waiting, waitingOn: { kind: WAIT_KIND.process, waitId: '77777777-7777-4777-8777-777777777777', pid: 4242, deadline: '2026-10-17T15:30:00.000Z' } }],
     ['monitoring', 'monitoring', { status: RUN_STATUS.waiting, waitingOn: { kind: WAIT_KIND.timer, waitId: '22222222-2222-4222-8222-222222222222', at: '2026-10-17T15:05:00.000Z' } }],
-    ['waiting-for-capacity', 'waiting for capacity', { status: RUN_STATUS.waiting, waitWakePending: true }],
+    ['waiting-for-capacity', 'resuming', { status: RUN_STATUS.waiting, waitWakePending: true }],
     ['queued', 'queued', { status: RUN_STATUS.queued }],
     ['done', 'done', { status: RUN_STATUS.done }],
     ['cancelled', 'cancelled', { status: RUN_STATUS.cancelled }],
@@ -254,7 +254,7 @@ describe('delegation rungs', () => {
     const attention = deriveAttention(parkedRoot([workerEntry({ phase })]));
     if (phase === 'open') expect(attention).toMatchObject({ bucket: 'none', label: 'waiting on 1 worker' });
     // A queued automatic wake is a scheduler/capacity wait, not a human gate (#971).
-    else expect(attention).toEqual({ rung: 'waiting-for-capacity', bucket: 'none', tone: 'running', shape: 'ring', pulse: false, label: 'waiting for capacity' });
+    else expect(attention).toEqual({ rung: 'waiting-for-capacity', bucket: 'none', tone: 'running', shape: 'ring', pulse: false, label: 'resuming' });
   });
 
   it('a root parked on its own workers is bucket none — the CLI must not stop an attention wait on it', () => {
@@ -267,7 +267,7 @@ describe('delegation rungs', () => {
     expect(deriveAttention(parkedRoot([completionEntry({ ids: ['a', 'b'] })]))).toEqual({
       rung: 'waiting-on-workers', bucket: 'none', tone: 'running', shape: 'workers', pulse: false, label: 'waiting on 2 workers',
     });
-    expect(deriveAttention(parkedRoot([completionEntry({ phase: WAIT_PHASE.resolved })])).label).toBe('waiting for capacity');
+    expect(deriveAttention(parkedRoot([completionEntry({ phase: WAIT_PHASE.resolved })])).label).toBe('resuming');
   });
 
   it('a parked parent with a pending human ask is attention again', () => {
@@ -280,10 +280,10 @@ describe('delegation rungs', () => {
     expect(deriveAttention(record)).toMatchObject({ bucket: 'waiting', label: 'needs you' });
   });
 
-  it('a queued leftover wake-pending parent is waiting for capacity, not queued', () => {
+  it('a queued leftover wake-pending parent is resuming, not queued', () => {
     const record = { ...parkedRoot([workerEntry({ phase: WAIT_PHASE.resolved })]), status: RUN_STATUS.queued };
     expect(deriveAttention(record)).toEqual({
-      rung: 'waiting-for-capacity', bucket: 'none', tone: 'running', shape: 'ring', pulse: false, label: 'waiting for capacity',
+      rung: 'waiting-for-capacity', bucket: 'none', tone: 'running', shape: 'ring', pulse: false, label: 'resuming',
     });
   });
 
@@ -407,9 +407,9 @@ describe('open waits', () => {
 
   // Rung 10: a resolved wait is a wake owed to the agent; until its turn starts the run waits for
   // a slot, not for the user.
-  it('reads a waiting record with only a resolved wait as waiting for capacity', () => {
+  it('reads a waiting record with only a resolved wait as resuming', () => {
     const resolved = { ...openCi(), phase: WAIT_PHASE.resolved, resolvedAt: '2026-10-17T15:20:00.000Z' };
-    const capacity = { rung: 'waiting-for-capacity', bucket: 'none', tone: 'running', shape: 'ring', pulse: false, label: 'waiting for capacity' };
+    const capacity = { rung: 'waiting-for-capacity', bucket: 'none', tone: 'running', shape: 'ring', pulse: false, label: 'resuming' };
     expect(deriveAttention({ status: RUN_STATUS.waiting, waits: [resolved] })).toEqual(capacity);
     expect(deriveAttention({ status: RUN_STATUS.waiting, waits: [{ ...openTimer(), phase: WAIT_PHASE.resolved }] })).toEqual(capacity);
     // A summary carries the flag instead of the list.
@@ -433,7 +433,7 @@ describe('open waits', () => {
     for (const waits of [[openTimer()], [openCi()], [openCi(), openTimer()]]) {
       expect(deriveAttention(root('parked', waits))).toMatchObject({ shape: 'workers', label: 'waiting on 1 worker' });
       expect(deriveAttention(root('wake-pending', waits))).toEqual({
-        rung: 'waiting-for-capacity', bucket: 'none', tone: 'running', shape: 'ring', pulse: false, label: 'waiting for capacity',
+        rung: 'waiting-for-capacity', bucket: 'none', tone: 'running', shape: 'ring', pulse: false, label: 'resuming',
       });
       expect(deriveAttention(root('wake-pending', [...waits, humanWait()])).label).toBe('needs you');
     }

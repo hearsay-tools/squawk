@@ -32,8 +32,8 @@ const capacity = (id: string) => {
     expect(waitOf(run)?.phase).toBe('wake-pending');
     expect(questionOpen(id)).toBe(false);
     expect(deliveredBesideWorkerMessages(run)).toBe(false);
-    expect(deriveAttention(run)).toMatchObject({ bucket: 'none', tone: 'running', shape: 'ring', pulse: false, label: 'waiting for capacity' });
-    expect(attentionFields(run)).toEqual({ attention: 'none', attentionLabel: 'waiting for capacity' });
+    expect(deriveAttention(run)).toMatchObject({ bucket: 'none', tone: 'running', shape: 'ring', pulse: false, label: 'resuming' });
+    expect(attentionFields(run)).toEqual({ attention: 'none', attentionLabel: 'resuming' });
   };
  for(const row of ATTENTION_GROUPS[group] as readonly AttentionRow[]) {
  if(row.backend !== backend) continue;

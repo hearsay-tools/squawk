@@ -111,7 +111,7 @@ const PRESENTATION_OF_RUNG: Record<AttentionRung, Omit<Attention, 'rung'>> = {
   'waiting-for-feedback': { bucket: 'running', tone: 'running', shape: 'ring', pulse: true, label: 'waiting for feedback' },
   'waiting-for-command': { bucket: 'running', tone: 'running', shape: 'ring', pulse: true, label: 'waiting for a command' },
   monitoring: { bucket: 'running', tone: 'running', shape: 'ring', pulse: true, label: 'monitoring' },
-  'waiting-for-capacity': { bucket: 'none', tone: 'running', shape: 'ring', pulse: false, label: 'waiting for capacity' },
+  'waiting-for-capacity': { bucket: 'none', tone: 'running', shape: 'ring', pulse: false, label: 'resuming' },
   queued: { bucket: 'none', tone: 'neutral', shape: 'ring', pulse: false, label: 'queued' },
   done: { bucket: 'none', tone: 'success', shape: 'filled', pulse: false, label: 'done' },
   cancelled: { bucket: 'none', tone: 'neutral', shape: 'filled', pulse: false, label: 'cancelled' },
@@ -284,7 +284,7 @@ export function needsYou(run: AttentionInput & { archived?: boolean }): boolean 
 
 /**
  * The webhook state of each rung (hearsay-tools/cezarion#1356). A run the dot shows as parked on a
- * clock or a free slot — queued, a usage limit's resume, waiting for capacity — is in no state and
+ * clock or a free slot — queued, a usage limit's resume, resuming — is in no state and
  * sends nothing. A merge wait is not CI: the trigger names keep their wording
  * (hearsay-tools/cezarion#1425). Exhaustive: a new rung fails to compile until it says.
  */

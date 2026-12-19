@@ -46,7 +46,7 @@ const timerRow: WaitRow = {
   id: timer.id, waitId: timer.id, icon: WAIT_KIND.timer, slot: 'monitoring-schedule', kind: WAIT_KIND.timer,
   label: 'Next automatic check', detail: timer.note!, at: timer.deadline,
 }
-const owedRow = prRow('CI result ready — waiting for capacity', { owed: true, at: undefined })
+const owedRow = prRow('CI result ready — resuming', { owed: true, at: undefined })
 const display = (open: WaitRow[], settled: WaitRow[] = [], error?: string): WaitDisplay => ({ open, settled, ...(error ? { error } : {}) })
 const run: ApiRun = {
   id: 'ci-browser', task: 'Wait for checks', title: 'Wait for checks', workflow: 'quick-task',
@@ -136,9 +136,9 @@ describe('CI wait list browser accessibility', () => {
   it('updates from an open wait to a resolved one without losing the PR link', () => {
     browser.evaluate(`window.setCiRun(${JSON.stringify({ ...run, status: RUN_STATUS.running, waits: [wait] })})`)
     browser.waitForFunction(`document.querySelector('${status}').textContent.includes('Waiting for CI')`)
-    expect(browser.text(status)).not.toContain('waiting for capacity')
+    expect(browser.text(status)).not.toContain('resuming')
     browser.evaluate(`window.setCiRun(${JSON.stringify({ ...run, waits: [{ ...wait, phase: WAIT_PHASE.resolved }], waitDisplay: display([owedRow]) })})`)
-    browser.waitForFunction(`document.querySelector('${status}').textContent.includes('CI result ready — waiting for capacity')`)
+    browser.waitForFunction(`document.querySelector('${status}').textContent.includes('CI result ready — resuming')`)
     expect(browser.count(link)).toBe(1)
     expect(browser.count('[data-slot="monitoring-schedule"]')).toBe(0)
   })
@@ -166,7 +166,7 @@ describe('CI wait list browser accessibility', () => {
     for (const runStatus of ['queued', 'waiting']) {
       browser.evaluate(`window.setCiRun(${JSON.stringify({ ...run, status: runStatus,
         waits: [{ ...wait, phase: WAIT_PHASE.resolved }], waitDisplay: display([owedRow]) })})`)
-      browser.waitForFunction(`document.querySelector('${status}').textContent.includes('CI result ready — waiting for capacity')`)
+      browser.waitForFunction(`document.querySelector('${status}').textContent.includes('CI result ready — resuming')`)
       expect(browser.count(link)).toBe(1)
     }
   })
