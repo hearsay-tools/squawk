@@ -2108,6 +2108,44 @@ jobs:
           npm run test:e2e -- --allow-skip --shard=${{ matrix.shard }}/8 2>&1 | tee e2e.log
           node .github/scripts/require-e2e-passed.cjs < e2e.log
 
+      # Compare only after the full shard failed. Do not wait for the parallel shadow plan.
+      - name: Report browser failures missed by narrower inputs
+        if: "!cancelled() && github.event_name == 'pull_request' && steps.e2e_plain.outcome == 'failure'"
+        continue-on-error: true
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Reuse the queue's failed-file reader, including duration failures. No PR rerun follows.
+          node .github/scripts/vitest-rerun-reset.cjs packages/web/e2e "$RUNNER_TEMP/failed-browser-specs.txt"
+          # Treat a rename as deletion + addition so both plugin sets count.
+          if ! git diff --name-only --no-renames -z "$PR_BASE" HEAD -- > "$RUNNER_TEMP/browser-changes"; then
+            echo '::warning::Browser selection comparison unavailable: cannot diff PR base against checkout.'
+            exit 0
+          fi
+          node <<'NODE'
+          const { readFileSync } = require('node:fs');
+          const { matchesGlob } = require('node:path');
+          const { inputs } = require('./squeal.config.json');
+          const read = (file, sep) => readFileSync(`${process.env.RUNNER_TEMP}/${file}`, 'utf8').split(sep).filter(Boolean);
+          const failed = read('failed-browser-specs.txt', '\n');
+          const changed = read('browser-changes', '\0');
+          if (!failed.length || !changed.length || !inputs['packages/web/e2e/*.e2e.ts']?.length) {
+            console.log('::warning::Browser selection comparison unavailable: missing failed specs, changes or shared inputs.');
+            process.exit(0);
+          }
+          // Exclusions apply within one rule: a plugin set can add back features the shared rule excludes.
+          const rules = Object.entries(inputs).filter(([key]) => key.startsWith('packages/web/e2e/'));
+          const matches = (file, patterns) => patterns.some(p => !p.startsWith('!') && matchesGlob(file, p))
+            && !patterns.some(p => p.startsWith('!') && matchesGlob(file, p.slice(1)));
+          const full = changed.some(file => ['squeal.config.json', 'pnpm-lock.yaml', '.node-version'].includes(file));
+          for (const spec of failed) {
+            const groups = rules.filter(([key]) => matchesGlob(spec, key));
+            if (full || changed.some(file => file === spec || groups.some(([, patterns]) => matches(file, patterns)))) continue;
+            const name = spec.replaceAll('%', '%25').replaceAll('\r', '%0D');
+            console.log(`::warning title=Browser selection miss::Generated Squeal inputs omitted failing spec ${name}`);
+          }
+          NODE
+
       - name: Set up Squeal
         if: github.event_name == 'merge_group'
         uses: hearsay-tools/squeal/ci@f2ff4f02be07296bee63442a1b2bbfa643ace5a0 # v0.1.793
