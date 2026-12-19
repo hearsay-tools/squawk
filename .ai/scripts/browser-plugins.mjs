@@ -22,6 +22,7 @@ const groups = [
   [['automations', 'hosts'], 'task-status-groups'],
   [['hosts'], 'phone-task-list-swipe multi-host-all-tasks multi-host-run-on multi-host-search-signals remote-settings-admin'],
   [['hosts', 'preview'], 'multi-host-cockpit'],
+  [['hosts', 'github'], 'github-local-store'],
   [['activity', 'workers', 'conversations', 'github'], 'supervised-task-activity'],
   [['workers', 'conversations'], 'peer-conversation worker-conversation'],
   [['activity', 'workers', 'conversations', 'github', 'hosts'], 'activity'],

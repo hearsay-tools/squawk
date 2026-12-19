@@ -3,7 +3,6 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import type { HostsRunsIndexResponse } from '@open-mercato/cezar-api-client'
-import { __clearRememberedStatusesForTests } from '@/api/queries'
 import { reconcileMainHosts } from '@/api/global-host-events'
 import { applyHostsIndexBatch, applyHostsIndexUsage } from '@/api/runs-index-cache'
 import { HOSTS_RUNS_INDEX_QUERY_KEY, RUNS_INDEX_QUERY_KEY } from '@/api/runs-index-sync'
@@ -15,7 +14,7 @@ import {
 } from './global-tasks-hosts.testkit'
 
 beforeEach(() => { resetHostContextForTests() })
-afterEach(() => { act(() => resetToasts()); cleanup(); resetHostContextForTests(); __clearRememberedStatusesForTests(); vi.unstubAllGlobals() })
+afterEach(() => { act(() => resetToasts()); cleanup(); resetHostContextForTests(); vi.unstubAllGlobals() })
 
 describe('GlobalTasksRoute multi-host merge, actions, states, and preservation', () => {
   it('merges colliding (projectId, runId) across local and two hosts with plain <a> links, HostBadge, ref statuses, and per-host row/bulk routing', async () => {
@@ -30,7 +29,7 @@ describe('GlobalTasksRoute multi-host merge, actions, states, and preservation',
         makeHostProjectsEntry('lab-off', 'unreachable', [sharedProj], 'Lab Off'),
       ],
       hostStates: [
-        makeHostRunsIndexState('lab-a', { label: 'Lab A', referenceStatuses: { shared: { prs: { 77: 'merged' }, issues: {} } } }),
+        makeHostRunsIndexState('lab-a', { label: 'Lab A', referenceStatuses: { shared: { prs: { 77: 'ready' }, issues: {}, conflicts: [77] } } }),
         makeHostRunsIndexState('lab-b', { label: 'Lab B' }),
         makeHostRunsIndexState('lab-off', { label: 'Lab Off', state: 'unreachable', loaded: true, stale: true }),
       ],
@@ -39,6 +38,7 @@ describe('GlobalTasksRoute multi-host merge, actions, states, and preservation',
         makeHostRunEntry('lab-b', 'shared', 'same-run', { ...done, title: 'Lab B task' }),
         makeHostRunEntry('lab-off', 'shared', 'same-run', { ...done, title: 'Lab Off task' }),
       ],
+      holdPaths: { '/api/v1/hosts/lab-a/api/v1/p/shared/github/ref-status?prs=77': new Promise<void>(() => {}) },
       failPaths: { '/api/v1/hosts/lab-b/api/v1/p/shared/runs/read-all': { status: 503, body: { code: 'host-unreachable', error: 'tunnel dropped' } } },
     })
     await waitFor(() => expect(document.querySelectorAll('[data-slot="global-task-row"]')).toHaveLength(4))
@@ -48,6 +48,7 @@ describe('GlobalTasksRoute multi-host merge, actions, states, and preservation',
     expect(within(labARow).getByText('Lab A')).toBeTruthy()
     expect(labARow.querySelector('a[data-task-control="title"]')?.getAttribute('href')).toBe('/h/lab-a/p/shared/tasks/same-run')
     await waitFor(() => expect(requests.some((r) => r.url.startsWith('/api/v1/hosts/lab-a/api/v1/p/shared/github/ref-status'))).toBe(true))
+    expect(labARow.querySelector('[data-slot="pr-chip"][data-status="ready"][data-conflicting="true"]')).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/sshAlias|installId/)
 
     fireEvent.click(labARow.querySelector('[data-slot="pin-toggle"]') as HTMLButtonElement)

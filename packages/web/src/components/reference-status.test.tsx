@@ -3,11 +3,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { ReferenceStatus } from '@open-mercato/cezar-api-client'
+import { hostStorageKey } from '@/lib/host-storage'
+import { isReferenceStatus } from '@/lib/reference-status'
 import { REFERENCE_STATUS_MAX } from '@open-mercato/cezar-api-client/contract/github'
 
 import {
-  __clearRememberedStatusesForTests,
-  restoreRememberedStatuses,
+  workspaceQueryKeys,
   type ReferenceStatusRequest,
 } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
@@ -32,7 +34,6 @@ let answers: unknown[] = []
 let asked: string[] = []
 
 beforeEach(() => {
-  __clearRememberedStatusesForTests()
   asked = []
   // Re-stubbed per case rather than once: `vi.unstubAllGlobals()` in the teardown below takes
   // this with it. Radix's tooltip arrow measures itself with a ResizeObserver; jsdom has none.
@@ -60,6 +61,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  window.sessionStorage.clear()
   vi.unstubAllGlobals()
   answers = []
 })
@@ -363,38 +365,62 @@ describe('the app-root registry', () => {
   })
 })
 
+// Old-bundle control only. Freeze the decoder from dcad6c55 here to show what
+// the same tab payload meant before the cockpit switched to server observations.
+const REMEMBERED_STORAGE_KEY = 'cez.reference-statuses.v1'
+function restoreRememberedStatuses(): [string, ReferenceStatus][] {
+  try {
+    const raw = globalThis.sessionStorage?.getItem(hostStorageKey(REMEMBERED_STORAGE_KEY))
+    if (!raw) return []
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter(
+      (entry): entry is [string, ReferenceStatus] =>
+        // The status is checked against the vocabulary this bundle knows, not merely against
+        // `string`: the payload may have been written by a NEWER cockpit in this same tab (it
+        // survives reloads, and a server rollback does not clear it), and a value added after
+        // this bundle shipped must degrade to the neutral chip rather than be painted with a
+        // presentation that does not exist.
+        Array.isArray(entry) && entry.length === 2 && typeof entry[0] === 'string' && isReferenceStatus(entry[1]),
+    )
+  } catch {
+    return []
+  }
+}
+
 describe('statuses survive a reload', () => {
-  it('repaints from sessionStorage instead of flashing neutral', async () => {
-    // The flicker one level up from the re-keyed batch: a refresh had every chip go neutral and
-    // then colour in a beat later, for statuses already sitting on this machine.
-    answers = [{ available: true, prs: { 774: 'merged' }, issues: {} }]
-    renderChip()
-    await waitFor(() => expect(chip().getAttribute('data-status')).toBe('merged'))
-    // The save is coalesced behind a timer; let it land.
-    await waitFor(() => expect(window.sessionStorage.getItem('cez.reference-statuses.v1')).toContain('merged'))
+  const oldPayload = JSON.stringify([['api\u0000PR#774', 'merged'], ['api\u0000PR#775', 'queued-for-merge']])
 
-    const persisted = window.sessionStorage.getItem('cez.reference-statuses.v1')!
-    expect(JSON.parse(persisted)).toContainEqual(['api\u0000PR#774', 'merged'])
+  it('renders the indexed chip before provider registration, ignoring obsolete tab state', () => {
+    window.sessionStorage.setItem('cez.reference-statuses.v1', oldPayload)
+    const client = createQueryClient()
+    client.setQueryData(workspaceQueryKeys.runsIndex, {
+      referenceStatuses: { api: { prs: { 774: 'ready' }, issues: {}, conflicts: [774] } },
+    })
+    answers = ['never']
+    render(<QueryClientProvider client={client}>
+      <ReferenceStatusRegistry>
+        <ReferenceStatusProvider projectId="api" repoBase="https://github.com/acme/api" requests={REQUESTS}>
+          <ReferenceChip reference={PR} taskTitle="Add checkout" />
+        </ReferenceStatusProvider>
+      </ReferenceStatusRegistry>
+    </QueryClientProvider>)
+    expect(chip().getAttribute('data-status')).toBe('ready')
+    expect(chip().getAttribute('data-conflicting')).toBe('true')
   })
 
-  it('reads them back at load, and shrugs off a payload it cannot use', () => {
-    // `restoreRememberedStatuses` runs once at module load — not a moment a test can observe, so
-    // it is exercised directly. Everything here is best-effort: a corrupt or future-version
-    // payload must degrade to "nothing remembered", never break the cockpit.
-    window.sessionStorage.setItem('cez.reference-statuses.v1', JSON.stringify([['api\u0000PR#774', 'merged']]))
-    expect(restoreRememberedStatuses()).toEqual([['api\u0000PR#774', 'merged']])
+  it.each(['not json', oldPayload, JSON.stringify({ future: true })])(
+    'never restores an old account from %s', stored => {
+      window.sessionStorage.setItem('cez.reference-statuses.v1', stored)
+      window.sessionStorage.setItem('cez.reference-conflicts.v1', JSON.stringify(['api\u0000PR#774']))
+      answers = ['never']
+      renderChip()
+      expect(chip().getAttribute('data-status')).toBeNull()
+      expect(chip().getAttribute('data-conflicting')).toBeNull()
+    },
+  )
 
-    window.sessionStorage.setItem('cez.reference-statuses.v1', 'not json at all')
-    expect(restoreRememberedStatuses()).toEqual([])
-
-    window.sessionStorage.setItem('cez.reference-statuses.v1', JSON.stringify({ shape: 'from a later version' }))
-    expect(restoreRememberedStatuses()).toEqual([])
-
-    window.sessionStorage.setItem('cez.reference-statuses.v1', JSON.stringify([['ok', 'merged'], ['bad'], 42]))
-    expect(restoreRememberedStatuses()).toEqual([['ok', 'merged']])
-  })
-
-  it('drops a status this bundle has never heard of', () => {
+  it('old-bundle control: restores only the known status from the mixed payload', () => {
     // `sessionStorage` outlives a reload in the same tab, so a newer cockpit's payload can be
     // read back by an older one after a rollback. The vocabulary is additive by contract, and
     // "additive" has to mean the unknown value is forgotten here rather than painted with a

@@ -1,23 +1,19 @@
 import { githubAccessLost, githubPoll, githubPagesPoll, githubSync } from './github-sync'
-import { useCallback, useEffect, useMemo } from 'react'
-import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
+import { useEffect, useMemo } from 'react'
+import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type InfiniteData, type QueryFunctionContext } from '@tanstack/react-query'
 import { REFERENCE_STATUS_MAX } from '@open-mercato/cezar-api-client/contract/github'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
-import type { GithubData, GithubRefStatusData, ReferenceStatus } from '@open-mercato/cezar-api-client'
+import type { GithubData, GithubRefStatusData } from '@open-mercato/cezar-api-client'
 import { isCockpitE2e } from '@/lib/e2e-mode'
 import { liveRefetchInterval } from '@/lib/live-refetch'
 import { subscribeLiveRead, useLiveRead } from './live-reads'
 import { useProjectScope } from './project-scope-context'
 import {
-  collectReferenceStatusEntries,
   refStatusKey,
-  rememberStatus,
-  rememberedConflicts,
-  rememberedStatuses,
-  type ReferenceStatusEntry,
+  useReferenceLookup,
   type ReferenceStatusLookup,
   type ReferenceStatusRequest,
-} from './reference-status-memory'
+} from './reference-status'
 import {
   flattenGithubPages,
   GITHUB_PAGE_SIZE,
@@ -157,7 +153,7 @@ export function useGithubCountBatches(kind: 'issue' | 'pr', groups: readonly (re
   const results = useQueries({
     queries: groups.filter((numbers) => numbers.length > 0).map((numbers) => ({
       queryKey: queryKeys.githubCommentCounts(kind, numbers),
-      queryFn: ({ signal }: { signal: AbortSignal }) => getGithubCommentCounts(kind, numbers, {}, { signal }),
+      queryFn: ({ signal, client, queryKey }: QueryFunctionContext) => getGithubCommentCounts(kind, numbers, { refresh: client.getQueryState(queryKey)?.isInvalidated === true }, { signal }),
       enabled,
       staleTime: 20_000,
       refetchInterval: githubPoll,
@@ -177,7 +173,7 @@ export function useGithubCountBatches(kind: 'issue' | 'pr', groups: readonly (re
 /** `useGithubSearch` for an explicit scope (see `useProjectGithub`); shares its cache entry. */
 export function useProjectGithubSearch(scope: string, kind: 'issue' | 'pr', query: string, enabled = true) {
   return useQuery({
-    queryKey: [scope, 'github', 'search', kind, query] as const,
+    queryKey: queryKeys.githubSearch(kind, query, scope),
     queryFn: ({ signal, client, queryKey }) => getGithubSearch(kind, query, { refresh: client.getQueryState(queryKey)?.isInvalidated === true, projectId: scope }, { signal }),
     enabled: enabled && query.trim() !== '',
     staleTime: 20_000,
@@ -198,13 +194,7 @@ export function useGithubChecks(prNumbers: number[], enabled = true) {
 
 /** Cross-state search (`/api/github/search`, #730). */
 export function useGithubSearch(kind: 'issue' | 'pr', query: string, enabled = true) {
-  return useQuery({
-    queryKey: queryKeys.githubSearch(kind, query),
-    queryFn: ({ signal, client, queryKey }) => getGithubSearch(kind, query, { refresh: client.getQueryState(queryKey)?.isInvalidated === true }, { signal }),
-    enabled: enabled && query.trim() !== '',
-    staleTime: 20_000,
-    refetchInterval: githubPoll,
-  })
+  return useProjectGithubSearch(queryScope(), kind, query, enabled)
 }
 
 const REF_STATUS_MAX = REFERENCE_STATUS_MAX
@@ -223,25 +213,6 @@ export function useReferenceProjectId(): string | undefined {
   const scope = useProjectScope()
   const health = useHealth()
   return scope.projectId ?? health.data?.bootProject ?? undefined
-}
-
-/**
- * Adopt statuses that arrived with something else — today, the cross-project run index, which
- * ships whatever the server already had cached for the references its rows carry.
- */
-export function rememberReferenceStatuses(
-  byProject: Record<string, { prs: Record<number, ReferenceStatus>; issues: Record<number, ReferenceStatus> }>,
-  hostId?: string | undefined,
-): void {
-  const host = hostId === undefined ? {} : { hostId }
-  for (const [projectId, buckets] of Object.entries(byProject)) {
-    for (const [number, status] of Object.entries(buckets.prs)) {
-      rememberStatus(refStatusKey({ ...host, projectId, kind: 'PR', number: Number(number) }), status)
-    }
-    for (const [number, status] of Object.entries(buckets.issues)) {
-      rememberStatus(refStatusKey({ ...host, projectId, kind: 'Issue', number: Number(number) }), status)
-    }
-  }
 }
 
 const REF_STATUS_FALLBACK_MS = 5 * 60_000
@@ -286,6 +257,7 @@ export function useReferenceStatuses(
   }, [signature])
 
   const results = useQueries({
+    combine: answers => answers.map(({ data, error }) => ({ data, error })),
     queries: groups.map((group) => ({
       queryKey: queryKeys.githubRefStatus(group.projectId, group.prs, group.issues, group.hostId),
       queryFn: ({ signal }: { signal: AbortSignal }) =>
@@ -294,6 +266,8 @@ export function useReferenceStatuses(
           { prs: group.prs, issues: group.issues },
           { signal, ...(group.hostId === undefined ? {} : { hostId: group.hostId }) },
         ),
+      // A retired batch must not mask a newer answer when the visible set changes back.
+      gcTime: 0,
       enabled: enabled && group.prs.length + group.issues.length > 0,
       staleTime: (query: { state: { data?: GithubRefStatusData | undefined } }) =>
         refStatusRecheckAfter(query.state.data) ?? Infinity,
@@ -331,25 +305,7 @@ export function useReferenceStatuses(
     return () => { active = false; for (const release of releases) release() }
   }, [enabled, readsSignature, referenceClient])
 
-  const byRef = useMemo(() => {
-    return collectReferenceStatusEntries(groups, results)
-    // `results` is a fresh array identity every render; its DATA is what the map is built from.
-  }, [groups, results.map((result) => `${result.dataUpdatedAt}:${result.status}`).join(',')])
-
-  return useCallback(
-    (ref: ReferenceStatusRequest): ReferenceStatusEntry => {
-      const key = refStatusKey(ref)
-      const current = byRef.get(key)
-      if (current) return current
-      const remembered = rememberedStatuses.get(key)
-      return {
-        state: 'idle',
-        ...(remembered ? { status: remembered } : {}),
-        ...(rememberedConflicts.has(key) ? { conflicting: true } : {}),
-      }
-    },
-    [byRef],
-  )
+  return useReferenceLookup(groups, results)
 }
 
 /** The comment thread for one issue/PR (`/api/github/comments/…`, #499). */

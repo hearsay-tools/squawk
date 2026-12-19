@@ -1,7 +1,6 @@
 import * as React from 'react'
 
 import {
-  rememberReferenceStatuses,
   useHealth,
   useProjects,
   useRunsIndex,
@@ -38,7 +37,7 @@ export function buildGlobalReferenceRequests(visible: readonly GlobalTask[]): Re
   const seen = new Set<string>()
   const out: ReferenceStatusRequest[] = []
   for (const task of visible) {
-    // Stale remote hosts keep their seeded/remembered statuses without firing gateway calls.
+    // Stale remote hosts keep their indexed statuses without firing gateway calls.
     if (task.hostStale) continue
     for (const ref of ownRepoReferences(task.run, task.project?.repoUrl)) {
       const key = `${task.hostId ?? ''}\u0000${task.run.projectId}\u0000${ref.kind}\u0000${ref.number}`
@@ -104,11 +103,6 @@ export function useWorkspaceTasksBootstrap({ preserveRenderer = false }: { prese
   const [queryDraft, setQueryDraft] = useQueryDraft(filters.query, (query) =>
     setFilters((current) => ({ ...current, query })),
   )
-
-  const indexedStatuses = index.data?.referenceStatuses
-  React.useEffect(() => {
-    if (indexedStatuses) rememberReferenceStatuses(indexedStatuses)
-  }, [indexedStatuses])
 
   const registry = React.useMemo(() => projects.data?.projects ?? [], [projects.data])
   const indexRuns = React.useMemo(() => index.data?.runs ?? [], [index.data])
