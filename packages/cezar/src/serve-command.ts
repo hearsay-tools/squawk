@@ -25,6 +25,9 @@ import { openUrl } from './open-url.ts';
 import { reconcileServeWorktrees, recoverServeProject, warnServeBind, printServeBanner, stopServe } from './serve-boot.ts';
 import { CockpitOwnership, withProjectAdmission } from './server/cockpit-ownership.ts';
 import { createSessionRunsRouter, sessionRunsDepsFromDiscovery } from './server/session-runs-mount.ts';
+import { ForgeCacheCoordinator, createWriteThroughLiveProjectForgeResolver } from './server/forge-cache-client.ts';
+import { ForgeCacheStore } from './server/forge-cache-store.ts';
+import { resolveLiveProjectForge } from './server/project-forge.ts';
 import { prepareProject } from './project-migration/auto.ts';
 import { acquireServeListener, onTerminal, ignoreHangupOffTerminal, waitForHealth } from './serve-listener.ts';
 import { installServeStop, partialServe, type ServeStop } from './serve-stop.ts';
@@ -243,11 +246,14 @@ async function bootServe(
     : openBootProject({ home, repoRoot, bootProjectId, bindHost, listener, semaphore, skillCatalog, deps, stop });
   const providerAuth = new deps.ProviderAuthService();
   const discovery = deps.createHostDiscovery(repoRoot ?? deps.process.cwd(), providerAuth, home);
+  const forgeCacheCoordinator = new ForgeCacheCoordinator(() => new ForgeCacheStore({ home }));
+  parts.forgeCacheCoordinator = forgeCacheCoordinator;
+  const sessionProjectForge = createWriteThroughLiveProjectForgeResolver(resolveLiveProjectForge, forgeCacheCoordinator);
   const sessionController = await deps.CoreSessionController.start({
     cleanup: deps.workerCleanup,
     discovery,
     withAdmission: (dataDir, operation, onRefused) => withProjectAdmission(dataDir, operation, onRefused),
-    buildTaskRoutes: createSessionRunsRouter(sessionRunsDepsFromDiscovery(home, discovery, deps.workerCleanup)),
+    buildTaskRoutes: createSessionRunsRouter(sessionRunsDepsFromDiscovery(home, discovery, deps.workerCleanup, sessionProjectForge)),
   });
   parts.sessionController = sessionController;
   if (repoRoot !== undefined && bootProject) {
@@ -309,6 +315,7 @@ async function bootServe(
     workspaceEvents,
     serveHooks,
     squawkPort,
+    forgeCacheCoordinator,
   }, port, listener);
   parts.server = server;
   if (!server.listening) await deps.once(server, 'listening');

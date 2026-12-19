@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { makePrWait } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import type { ForgePrMergeState, ForgeProjectClient } from '../core/forge-registry.ts';
@@ -23,11 +24,10 @@ import { createCoreCardForgeServices } from '../workflows/run/card-forge.ts';
 import { RunMemory } from '../workflows/run/run-memory.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { CompletionActionCoordinator } from './completion-actions.ts';
-import {
-  ForgeCacheCoordinator,
-  createWriteThroughLiveProjectForgeResolver,
-  resolveForgeCacheContext,
-} from './forge-cache-client.ts';
+import { CoreSessionController } from '../core/session-controller.ts';
+import { partialServe } from '../serve-stop.ts';
+import { createSessionRunsRouter } from './session-runs-mount.ts';
+import { ForgeCacheCoordinator, createWriteThroughLiveProjectForgeResolver, resolveForgeCacheContext } from './forge-cache-client.ts';
 import { ForgeCacheStore } from './forge-cache-store.ts';
 import { FAKE_FORGE_REMOTE, fakeForge, openedForge, projectForgeOf } from './forge-fixture.testkit.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
@@ -35,59 +35,30 @@ import { createApp } from './server.ts';
 
 const SHA_STALE = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const SHA_LIVE = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+const CARD_OPEN: SupervisorCard['phase'] = 'open';
 const PR_URL = (n: number) => `https://git.example.com/o/r/pulls/${n}`;
 const GIT_ID = ['-c', 'user.name=test', '-c', 'user.email=test@local'];
+// oxlint-disable-next-line cez/test-enum-literal -- GitHub item kind literal, not a wait kind
+const prItem = (number: number, title: string, labels: string[] = []) => ({ available: true as const, item: { kind: 'pr' as const, number, title, author: 'a', createdAt: '2026-12-18T00:00:00.000Z', labels, url: PR_URL(number), comments: 0 } });
 
 function makeMergeState(overrides: Partial<ForgePrMergeState> = {}): ForgePrMergeState {
   return {
-    number: 42,
-    url: PR_URL(42),
-    title: 'Safety PR',
-    state: 'open',
-    isDraft: false,
-    headRef: 'cez/safety',
-    headSha: SHA_LIVE,
-    baseRef: 'main',
-    mergeable: 'mergeable',
-    reviewDecision: 'approved',
-    eligibility: 'ready',
-    canMerge: true,
-    canOverride: false,
-    blockers: [],
-    checks: [{ name: 'ci', state: 'passing', required: true }],
-    methods: ['squash'],
-    defaultMethod: 'squash',
-    ...overrides,
+    number: 42, url: PR_URL(42), title: 'Safety PR', state: 'open', isDraft: false,
+    headRef: 'cez/safety', headSha: SHA_LIVE, baseRef: 'main', mergeable: 'mergeable',
+    reviewDecision: 'approved', eligibility: 'ready', canMerge: true, canOverride: false,
+    blockers: [], checks: [{ name: 'ci', state: 'passing', required: true }],
+    methods: ['squash'], defaultMethod: 'squash', ...overrides,
   };
 }
 
-function seedContradictoryCache(
-  store: ForgeCacheStore,
-  contextKey: string,
-  forgeId: string,
-  prNumber: number,
-  now: number,
-): void {
+function seedContradictoryCache(store: ForgeCacheStore, contextKey: string, forgeId: string, prNumber: number, now: number): void {
   const staleMerge = makeMergeState({ number: prNumber, url: PR_URL(prNumber), headSha: SHA_STALE, canMerge: true, eligibility: 'ready' });
   store.set({ contextKey, forgeId, method: 'prMergeState', argsKey: String(prNumber) }, { payloadJson: JSON.stringify({ available: true, mergeState: staleMerge }), syncedAt: now });
-  store.set({ contextKey, forgeId, method: 'refStatus', argsKey: String(prNumber) }, {
-    // oxlint-disable-next-line cez/test-enum-literal -- GitHub PR reference status, not a run status
-    payloadJson: JSON.stringify({ number: prNumber, refType: 'pr', status: 'ready', conflicting: false, recheckAfterMs: 60_000 }),
-    syncedAt: now,
-  });
-  store.set({ contextKey, forgeId, method: 'item', argsKey: `pr:${prNumber}` }, {
-    // oxlint-disable-next-line cez/test-enum-literal -- GitHub item kind literal, not a wait kind
-    payloadJson: JSON.stringify({ available: true, item: { kind: 'pr', number: prNumber, title: 'Stale PR', author: 'a', createdAt: '2026-12-18T00:00:00.000Z', labels: ['ready'], url: PR_URL(prNumber), comments: 0 } }),
-    syncedAt: now,
-  });
-  store.set({ contextKey, forgeId, method: 'list', argsKey: JSON.stringify({ limit: 30, issuesCursor: null, prsCursor: null, issuesDone: false, prsDone: false }) }, {
-    payloadJson: JSON.stringify({ available: true, issues: [], prs: [] }),
-    syncedAt: now,
-  });
-  store.set({ contextKey, forgeId, method: 'checks', argsKey: JSON.stringify([prNumber]) }, {
-    payloadJson: JSON.stringify({ available: true, checks: { [prNumber]: 'passing' } }),
-    syncedAt: now,
-  });
+  // oxlint-disable-next-line cez/test-enum-literal -- GitHub PR reference status, not a run status
+  store.set({ contextKey, forgeId, method: 'refStatus', argsKey: String(prNumber) }, { payloadJson: JSON.stringify({ number: prNumber, refType: 'pr', status: 'ready', conflicting: false, recheckAfterMs: 60_000 }), syncedAt: now });
+  store.set({ contextKey, forgeId, method: 'item', argsKey: `pr:${prNumber}` }, { payloadJson: JSON.stringify(prItem(prNumber, 'Stale PR', ['ready'])), syncedAt: now });
+  store.set({ contextKey, forgeId, method: 'list', argsKey: JSON.stringify({ limit: 30, issuesCursor: null, prsCursor: null, issuesDone: false, prsDone: false }) }, { payloadJson: JSON.stringify({ available: true, issues: [], prs: [] }), syncedAt: now });
+  store.set({ contextKey, forgeId, method: 'checks', argsKey: JSON.stringify([prNumber]) }, { payloadJson: JSON.stringify({ available: true, checks: { [prNumber]: 'passing' } }), syncedAt: now });
 }
 
 describe('Phase 1 Structural check 1 — Safety-bypass guard (hearsay-tools/squawk#5557)', () => {
@@ -140,20 +111,11 @@ describe('Phase 1 Structural check 1 — Safety-bypass guard (hearsay-tools/squa
     const controller = new CardController(
       { store: runStore, disposed: () => false } as never,
       new RunMemory(),
-      {
-        active,
-        forge: createCoreCardForgeServices(repoRoot, liveResolver),
-        deliverConversationInput: vi.fn(),
-        continueRun: vi.fn(() => ({ ok: true })) as never,
-      },
+      { active, forge: createCoreCardForgeServices(repoRoot, liveResolver), deliverConversationInput: vi.fn(), continueRun: vi.fn(() => ({ ok: true })) as never },
     );
 
     // Attaching merge_pr card must call live prMergeState and refuse stale cached canMerge:true.
-    const outcome = await controller.handleAction(
-      run.id,
-      { action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: { prNumber: 42, expectedHeadSha: SHA_LIVE } },
-      'gen-1',
-    );
+    const outcome = await controller.handleAction(run.id, { action: 'set', kind: 'merge_pr', title: 'Merge #42', payload: { prNumber: 42, expectedHeadSha: SHA_LIVE } }, 'gen-1');
     expect(outcome.ok).toBe(false);
     expect(prMergeState).toHaveBeenCalledWith(42, { refresh: true });
 
@@ -198,8 +160,7 @@ describe('Phase 1 Structural check 1 — Safety-bypass guard (hearsay-tools/squa
     // 1. POST /github/prs/42/merge executes live and invalidates cached entries.
     seedContradictoryCache(cacheStore, ctx.key, forgeDef.id, 42, now);
     const mergeRes = await apiRequest(app, '/api/v1/github/prs/42/merge', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', origin: 'http://127.0.0.1:4321' },
+      method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://127.0.0.1:4321' },
       body: JSON.stringify({ method: 'squash', expectedHeadSha: SHA_LIVE }),
     });
     expect(mergeRes.status).toBe(200);
@@ -210,10 +171,7 @@ describe('Phase 1 Structural check 1 — Safety-bypass guard (hearsay-tools/squa
 
     // 2. POST /runs/:id/git/push invalidates affected cached rows via branchPushed.
     seedContradictoryCache(cacheStore, ctx.key, forgeDef.id, 42, now);
-    const pushRes = await apiRequest(app, `/api/v1/runs/${run.id}/git/push`, {
-      method: 'POST',
-      headers: { origin: 'http://127.0.0.1:4321' },
-    });
+    const pushRes = await apiRequest(app, `/api/v1/runs/${run.id}/git/push`, { method: 'POST', headers: { origin: 'http://127.0.0.1:4321' } });
     expect(pushRes.status).toBe(200);
     expect(branchPushed).toHaveBeenCalledWith([42]);
     expect(cacheStore.get({ contextKey: ctx.key, forgeId: forgeDef.id, method: 'refStatus', argsKey: '42' })).toBeUndefined();
@@ -221,10 +179,7 @@ describe('Phase 1 Structural check 1 — Safety-bypass guard (hearsay-tools/squa
 
     // 3. POST /runs/:id/pr (createDraftPr) invalidates list and refStatus cache entries.
     seedContradictoryCache(cacheStore, ctx.key, forgeDef.id, 42, now);
-    const prRes = await apiRequest(app, `/api/v1/runs/${run.id}/pr`, {
-      method: 'POST',
-      headers: { origin: 'http://127.0.0.1:4321' },
-    });
+    const prRes = await apiRequest(app, `/api/v1/runs/${run.id}/pr`, { method: 'POST', headers: { origin: 'http://127.0.0.1:4321' } });
     expect(prRes.status).toBe(201);
     expect(cacheStore.get({ contextKey: ctx.key, forgeId: forgeDef.id, method: 'refStatus', argsKey: '42' })).toBeUndefined();
     expect(cacheStore.get({ contextKey: ctx.key, forgeId: forgeDef.id, method: 'list', argsKey: JSON.stringify({ limit: 30, issuesCursor: null, prsCursor: null, issuesDone: false, prsDone: false }) })).toBeUndefined();
@@ -273,44 +228,23 @@ describe('Phase 1 Structural check 1 — Safety-bypass guard (hearsay-tools/squa
     seedContradictoryCache(cacheStore, ctx.key, forgeDef.id, 42, now);
 
     const readLifecycle = vi.fn(async () => ({
-      headSha: SHA_LIVE,
-      state: 'MERGED' as const,
-      baseRefName: 'main',
-      isDraft: false,
-      isCrossRepository: false,
-      reviewDecision: 'APPROVED' as const,
-      mergedAt: '2026-12-18T12:05:00.000Z',
-      mergeRequest: { isInMergeQueue: false, autoMergeEnabled: false },
+      headSha: SHA_LIVE, state: 'MERGED' as const, baseRefName: 'main', isDraft: false, isCrossRepository: false,
+      reviewDecision: 'APPROVED' as const, mergedAt: '2026-12-18T12:05:00.000Z', mergeRequest: { isInMergeQueue: false, autoMergeEnabled: false },
     }));
     const controller = new AbortController();
     const watchNow = Date.parse('2026-12-18T12:00:00.000Z');
     const outcome = await runStandingWatch({
       wait: makePrWait({
-        prUrl: PR_URL(42),
-        repository: 'o/r',
-        prNumber: 42,
-        headSha: SHA_STALE,
-        until: 'merge',
-        checks: 'required',
-        wakeOnConflict: true,
-        timeoutSeconds: 600,
-        registeredAt: '2026-12-18T12:00:00.000Z',
-        deadline: '2026-12-18T12:10:00.000Z',
-        watchId: randomUUID(),
-        wakeOn: ['checks_settled'],
-        watchExpiresAt: '2026-12-25T12:00:00.000Z',
+        prUrl: PR_URL(42), repository: 'o/r', prNumber: 42, headSha: SHA_STALE, until: 'merge', checks: 'required', wakeOnConflict: true,
+        timeoutSeconds: 600, registeredAt: '2026-12-18T12:00:00.000Z', deadline: '2026-12-18T12:10:00.000Z',
+        watchId: randomUUID(), wakeOn: ['checks_settled'], watchExpiresAt: '2026-12-25T12:00:00.000Z',
       }),
       port: {
-        forge: 'fake',
-        label: 'Fake',
+        forge: 'fake', label: 'Fake', readLifecycle,
         resolve: async () => ({ prUrl: PR_URL(42), repository: 'o/r', prNumber: 42, headSha: SHA_LIVE }),
         readPullRequest: async () => ({ headSha: SHA_LIVE, state: 'MERGED', mergedAt: '2026-12-18T12:05:00.000Z' }),
-        readLifecycle,
       },
-      callerSignal: controller.signal,
-      lifetimeSignal: controller.signal,
-      progress: new CiProgressRegistry(),
-      now: () => watchNow,
+      callerSignal: controller.signal, lifetimeSignal: controller.signal, progress: new CiProgressRegistry(), now: () => watchNow,
     });
 
     expect(outcome.result.outcome).toBe('merged');
@@ -326,17 +260,9 @@ describe('Phase 1 Structural check 1 — Safety-bypass guard (hearsay-tools/squa
     const run = vi.fn(async () => JSON.stringify({ state: 'closed', labels: [] }));
     const poller = new GithubPoller({ run });
     const definition: GithubAutomationDefinition = {
-      id: 'auto-1',
-      revision: 1,
-      name: 'Label rule',
-      kind: 'github',
-      enabled: true,
-      events: ['issue.labeled'],
-      intervalSeconds: 60,
+      id: 'auto-1', revision: 1, name: 'Label rule', kind: 'github', enabled: true, events: ['issue.labeled'], intervalSeconds: 60,
       filters: { allLabels: ['ready'], anyLabels: [], excludeLabels: [], changedLabels: [], authors: [], assignees: [], includeExisting: false, lookbackDays: 7, maxRecords: 10, requireCurrentLabels: true },
-      task: { prompt: 'do work' },
-      createdAt: '2026-12-18T00:00:00.000Z',
-      updatedAt: '2026-12-18T00:00:00.000Z',
+      task: { prompt: 'do work' }, createdAt: '2026-12-18T00:00:00.000Z', updatedAt: '2026-12-18T00:00:00.000Z',
     };
     const matches = await poller.matchesCurrentLabels({
       eventId: 'ev-1', event: 'issue.labeled', timestamp: '2026-12-18T12:00:00.000Z', tieBreaker: 'I_1',
@@ -346,5 +272,81 @@ describe('Phase 1 Structural check 1 — Safety-bypass guard (hearsay-tools/squa
 
     expect(matches).toBe(false);
     expect(run).toHaveBeenCalledWith('gh', ['api', 'repos/o/r/issues/42']);
+  });
+
+  it('task-session card submission via createSessionRunsRouter invalidates shared cockpit ForgeCacheStore', async () => {
+    const runStore = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true });
+    runStores.push(runStore);
+    const parent = runStore.createRun({ title: 'parent', task: 'p', workflow: 'quick-task', steps: [] });
+    setRunStatus(runStore, parent.id, RUN_STATUS.running);
+    runStore.updateRun(parent.id, { delegation: { role: 'root', permissions: [], receipts: [] } });
+    const worker = runStore.createRun({ title: 'worker', task: 'w', workflow: 'quick-task', steps: [] });
+    const cardId = randomUUID();
+    runStore.updateRun(worker.id, {
+      supervisorRunId: parent.id,
+      delegation: { role: 'worker', parentRunId: parent.id, permissions: [], workspace: { ownerRunId: worker.id, resourceId: randomUUID(), kind: 'owned-isolated', path: repoRoot, branch: 'cez/safety', baselineSha: SHA_LIVE } },
+      cards: [{ id: cardId, kind: 'manual', authority: 'supervisor', blocking: false, notify: 'never', phase: CARD_OPEN, title: 'Merge PR #42', payload: {}, createdAt: '2026-12-18T12:00:00.000Z', updatedAt: '2026-12-18T12:00:00.000Z', createdByRunId: worker.id }],
+    });
+    setRunStatus(runStore, worker.id, RUN_STATUS.done, { branch: 'cez/safety', pullRequestUrl: PR_URL(42) });
+
+    const item = vi.fn<NonNullable<ForgeProjectClient['item']>>()
+      .mockResolvedValueOnce(prItem(42, 'Before Merge'))
+      .mockResolvedValueOnce(prItem(42, 'After Merge'));
+    const refStatus = vi.fn<NonNullable<ForgeProjectClient['refStatus']>>()
+      .mockResolvedValueOnce({ available: true, prs: { 42: 'ready' }, issues: {}, conflicts: [], recheckAfterMs: 60_000 })
+      .mockResolvedValueOnce({ available: true, prs: { 42: 'merged' }, issues: {}, conflicts: [], recheckAfterMs: null });
+    const mergePR = vi.fn<NonNullable<ForgeProjectClient['mergePR']>>(async (number, input) => ({
+      merged: true as const, number, url: PR_URL(number), method: input.method, mergeCommitSha: SHA_LIVE,
+    }));
+    const baseResolver = projectForgeOf(fakeForge({ client: { item, refStatus, mergePR } }), FAKE_FORGE_REMOTE);
+    const coord = new ForgeCacheCoordinator(cacheStore);
+    const sessionResolver = createWriteThroughLiveProjectForgeResolver(baseResolver, coord, () => now);
+    const cardCtrl = new CardController(
+      { store: runStore, disposed: () => false } as never,
+      new RunMemory(),
+      { active: new Map(), deliverConversationInput: vi.fn(), continueRun: vi.fn(() => ({ ok: true })) as never },
+    );
+    const manager = {
+      submitCard: async (id: string, targetCardId: string, values: Record<string, unknown> | undefined, actor: Parameters<CardController['submitCard']>[3], opts: Parameters<CardController['submitCard']>[4]) => {
+        const pf = await opts?.forge?.resolveProjectForge();
+        await pf?.client.mergePR?.(42, { method: 'squash', expectedHeadSha: SHA_LIVE });
+        return cardCtrl.submitCard(id, targetCardId, values, actor, opts);
+      },
+      setLaunchSession: () => () => {},
+      isActive: () => false,
+      claimForPublish: () => () => {},
+    } as unknown as RunManager;
+    const app = createApp({ home, repoRoot, store: runStore, manager, version: '0.0.0-test', projectForge: baseResolver, forgeCache: coord, forgeCacheNow: () => now });
+
+    expect(((await (await apiRequest(app, '/api/v1/github/items/pr/42')).json()) as { item: { title: string } }).item.title).toBe('Before Merge');
+    expect(await (await apiRequest(app, '/api/v1/github/ref-status?prs=42')).json()).toMatchObject({ available: true, prs: { 42: 'ready' } });
+    expect(item).toHaveBeenCalledTimes(1);
+    expect(refStatus).toHaveBeenCalledTimes(1);
+
+    const sessionController = await CoreSessionController.start({
+      buildTaskRoutes: createSessionRunsRouter({
+        home, projectForge: sessionResolver,
+        modelCatalog: { get: async () => ({ runner: 'claude', status: 'unavailable', source: 'cache', stale: false, models: [], updatedAt: '2026-12-18T12:00:00.000Z' }) },
+        providerStatus: async () => ({ providers: [] }),
+      }),
+    });
+    try {
+      sessionController.attachProject({ home, id: 'p1', root: repoRoot, dataDir: join(repoRoot, '.ai/squawk'), store: runStore, manager });
+      const token = sessionController.credentials.issue('p1', parent.id, randomUUID());
+      const sub = await fetch(`${sessionController.url}/runs/${worker.id}/cards/${cardId}/submit`, {
+        method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: '{}',
+      });
+      expect(sub.status, await sub.text()).toBe(200);
+      expect(mergePR).toHaveBeenCalledTimes(1);
+    } finally {
+      await sessionController.close();
+    }
+
+    expect(((await (await apiRequest(app, '/api/v1/github/items/pr/42')).json()) as { item: { title: string } }).item.title).toBe('After Merge');
+    expect(await (await apiRequest(app, '/api/v1/github/ref-status?prs=42')).json()).toMatchObject({ available: true, prs: { 42: 'merged' } });
+    expect(item).toHaveBeenCalledTimes(2);
+    expect(refStatus).toHaveBeenCalledTimes(2);
+    await partialServe({ forgeCacheCoordinator: coord }).shutdownForRestart();
+    expect(coord.isClosed()).toBe(true);
   });
 });
