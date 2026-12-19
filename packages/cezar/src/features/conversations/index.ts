@@ -18,6 +18,7 @@ import { conversationsReconcileParticipant } from './conversation-reconciler.ts'
 import { conversationsLaunchPart } from './launch-part.ts';
 import { requestWaitKindRegistration } from './request-wait-kind.ts';
 import { conversationsSessionRoute } from './routes.ts';
+import { registerConversationsSettings } from './settings.ts';
 
 /** `hsq message`: task conversations CLI over `/api/v1/conversations/*`. */
 export const messageCliCommand: CliCommandDefinition = {
@@ -44,4 +45,5 @@ export default function setup(api: SquawkPluginApi): void {
   api.registerFamilyReconcileParticipant(conversationsReconcileParticipant);
   api.registerCapability(conversationsCapability);
   api.registerLaunchPart(conversationsLaunchPart);
+  registerConversationsSettings(api);
 }

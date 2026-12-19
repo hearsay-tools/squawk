@@ -84,11 +84,17 @@ export { Badge } from '@/components/ui/badge'
 export { toast } from '@/components/ui/toaster'
 export { sameJson, useSavedDraft } from '@/lib/saved-draft'
 export { useUnsentDraft } from '@/lib/version-reload'
+export { useSavedCue } from '@/routes/settings/save-cue'
 export { SettingsField } from '@/routes/settings/settings-field'
 export { ImplicitSubmit, useSettingsDraft } from '@/routes/settings/settings-save-bar'
 
 export function useInvalidateCockpitQueries() {
   const client = useQueryClient()
   const runs = queryKeys.runs.all
-  return (key: 'projects' | 'runs') => client.invalidateQueries({ queryKey: key === 'runs' ? runs : workspaceQueryKeys.projects })
+  return (key: 'projects' | 'runs' | 'config') => {
+    if (key === 'config') {
+      return client.invalidateQueries({ predicate: (query) => query.queryKey.length === 2 && query.queryKey[1] === 'config' })
+    }
+    return client.invalidateQueries({ queryKey: key === 'runs' ? runs : workspaceQueryKeys.projects })
+  }
 }

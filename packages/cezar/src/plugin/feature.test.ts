@@ -10,7 +10,7 @@ it('shares the running artifact index without exporting feature-specific service
   expect(kit.matchesRunSearch).toBe(matchesRunSearch);
   expect(kit).not.toHaveProperty('Hono');
   expect(Object.keys(kit).sort()).toEqual([
-    'RUN_SEARCH_FIELDS', 'artifactIndex', 'createProjectRoutes', 'createSessionRoutes', 'createWorkspaceRoutes',
+    'RUN_SEARCH_FIELDS', 'artifactIndex', 'bundledComponentAssets', 'createProjectRoutes', 'createSessionRoutes', 'createWorkspaceRoutes',
     'jsonZodValidator', 'matchesRunSearch', 'paramZodValidator', 'queryZodValidator',
   ]);
 });

@@ -91,3 +91,69 @@ describe('conversation settlement', () => {
     expect(Object.keys(consumed[0]!)).toEqual(['type', 'projectionId', 'message', 'delivery', 'deliveredAt', 'consumedAt']);
   });
 });
+
+describe('conversations project settings section', () => {
+  it('registers the Messaging section and reads/writes allowMessaging through project config', async () => {
+    const {
+      ALLOW_MESSAGING_FIELD_ID,
+      CONVERSATIONS_SETTINGS_READ_ROUTE,
+      CONVERSATIONS_SETTINGS_WRITE_ROUTE,
+      registerConversationsSettings,
+    } = await import('./settings.ts');
+    const routes = new Map<string, (req: Request, ctx: { fetchApp(r: Request): Promise<Response> }) => Response | Promise<Response>>();
+    const sections: Array<Record<string, unknown>> = [];
+    registerConversationsSettings({
+      registerHttpRoute: (route: { method: string; path: string; handle: (req: Request, ctx: { fetchApp(r: Request): Promise<Response> }) => Response | Promise<Response> }) => {
+        routes.set(`${route.method} ${route.path}`, route.handle);
+      },
+      registerCockpitSettingsSection: (section: Record<string, unknown>) => {
+        sections.push(section);
+      },
+    } as never);
+
+    expect(sections).toEqual([
+      expect.objectContaining({
+        id: 'messaging',
+        scope: 'project',
+        kind: 'fields',
+        readRoute: CONVERSATIONS_SETTINGS_READ_ROUTE,
+        writeRoute: CONVERSATIONS_SETTINGS_WRITE_ROUTE,
+      }),
+    ]);
+
+    let allowMessaging = true;
+    const fetchApp = async (request: Request) => {
+      expect(new URL(request.url).pathname).toBe('/api/v1/p/demo/config');
+      if (request.method === 'GET') return Response.json({ effectiveAllowMessaging: allowMessaging });
+      const body = (await request.json()) as { allowMessaging: boolean };
+      allowMessaging = body.allowMessaging;
+      return Response.json({ effectiveAllowMessaging: allowMessaging });
+    };
+
+    const read = routes.get(`GET ${CONVERSATIONS_SETTINGS_READ_ROUTE}`)!;
+    const write = routes.get(`PATCH ${CONVERSATIONS_SETTINGS_WRITE_ROUTE}`)!;
+    const initial = await read(new Request('http://127.0.0.1/api/v1/p/demo/conversations/settings'), { fetchApp });
+    expect(await initial.json()).toEqual({ values: { [ALLOW_MESSAGING_FIELD_ID]: true } });
+
+    const saved = await write(
+      new Request('http://127.0.0.1/api/v1/p/demo/conversations/settings/save', {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ values: { [ALLOW_MESSAGING_FIELD_ID]: false } }),
+      }),
+      { fetchApp },
+    );
+    expect(saved.status).toBe(200);
+    expect(allowMessaging).toBe(false);
+
+    const bad = await write(
+      new Request('http://127.0.0.1/api/v1/p/demo/conversations/settings/save', {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ values: { unknown: true } }),
+      }),
+      { fetchApp },
+    );
+    expect(bad.status).toBe(400);
+  });
+});

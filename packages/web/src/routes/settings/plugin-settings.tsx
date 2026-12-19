@@ -101,6 +101,9 @@ function SettingsLoader({ section, read, write, allowed, refresh }: Source & { a
     const source = client.getQueryCache().find({ queryKey })
     try {
       await request(write, { method: section.writeMethod, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values }) })
+      if (!('scope' in section) || section.scope === 'project') {
+        void client.invalidateQueries({ predicate: (entry) => entry.queryKey.length === 2 && entry.queryKey[1] === 'config' })
+      }
       // A reconnect may have started a read before this acknowledgement. Cancel it
       // before merging the patch; never update a replacement query after navigation.
       if (!source || client.getQueryCache().find({ queryKey }) !== source) return

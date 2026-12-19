@@ -9,6 +9,7 @@
  * Registers solely through `SquawkPluginApi`; nothing outside this folder imports it.
  */
 import type { CliCommandDefinition, SquawkPluginApi } from '@hearsay-tools/squawk/plugin';
+import { bundledComponentAssets } from '@hearsay-tools/squawk/plugin/feature';
 import { sessionTaskStartAgentTool } from '../../task-cli/task-tools.ts';
 import { workersLaunchPart } from './launch-part.ts';
 import { workersCapability, workersTaskSpawnGate } from './task-spawn.ts';
@@ -29,4 +30,21 @@ export default function setup(api: SquawkPluginApi): void {
   api.registerAgentTool(sessionTaskStartAgentTool);
   api.registerCapability(workersCapability);
   api.registerLaunchPart(workersLaunchPart);
+  api.registerCockpitComponent({
+    id: 'workers-settings',
+    place: 'settings-section',
+    title: 'Workers',
+    exportName: 'WorkersSettingsSection',
+    ...bundledComponentAssets(import.meta.url),
+  });
+  api.registerCockpitSettingsSection({
+    id: 'workers',
+    scope: 'project',
+    order: 10,
+    title: 'Workers',
+    description: 'Default worker access and delegation limits for new tasks in this project.',
+    icon: 'network',
+    kind: 'component',
+    componentId: 'workers-settings',
+  });
 }
