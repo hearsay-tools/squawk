@@ -23,7 +23,7 @@ workers it already started. Older tasks with no saved values count as on.
 
 For a top-level `hsq task start` or `hsq run`, pass `--no-workers` / `--workers` or `--no-messaging` / `--messaging`.
 For automations, set `task.allowWorkers` or `task.allowMessaging` to `true` or `false`.
-To change the project defaults for new tasks, set `allowWorkers`, `allowMessaging`, or a bounded `spawnGrant` (up to 3 delegation hops / 4 task layers: root → L1 → L2 → L3) in `.ai/squawk/config.json` (or via `PUT /api/v1/config`). Per-task flags and the new-task composer override those project defaults.
+To change the project defaults for new tasks, open **Settings → Workers** (default worker access and delegation layers up to 3 hops / 4 task layers: root → L1 → L2 → L3) or **Settings → Messaging** (default peer task messaging), or set `allowWorkers`, `allowMessaging`, or `spawnGrant` in `.ai/squawk/config.json` (or via `PUT /api/v1/config`). Per-task flags and the new-task composer override those project defaults.
 Neither switch changes native subagents.
 These settings control cooperation, not process isolation.
 

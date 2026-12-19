@@ -90,5 +90,10 @@ export { ImplicitSubmit, useSettingsDraft } from '@/routes/settings/settings-sav
 export function useInvalidateCockpitQueries() {
   const client = useQueryClient()
   const runs = queryKeys.runs.all
-  return (key: 'projects' | 'runs') => client.invalidateQueries({ queryKey: key === 'runs' ? runs : workspaceQueryKeys.projects })
+  return (key: 'projects' | 'runs' | 'config') => {
+    if (key === 'config') {
+      return client.invalidateQueries({ predicate: (query) => query.queryKey.length === 2 && query.queryKey[1] === 'config' })
+    }
+    return client.invalidateQueries({ queryKey: key === 'runs' ? runs : workspaceQueryKeys.projects })
+  }
 }

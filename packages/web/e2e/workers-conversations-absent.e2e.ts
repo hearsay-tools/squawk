@@ -1,6 +1,6 @@
 import { execFileSync, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -43,7 +43,7 @@ afterAll(async () => {
   if (root) rmSync(root, { recursive: true, force: true })
 })
 
-async function startScenarioServer(scenario: Scenario): Promise<{ base: string; project: string; runId: string; stop: () => Promise<void> }> {
+async function startScenarioServer(scenario: Scenario): Promise<{ base: string; project: string; repoDir: string; runId: string; stop: () => Promise<void> }> {
   const scenarioDir = join(root, scenario.name)
   const repoDir = join(scenarioDir, 'repo')
   mkdirSync(repoDir, { recursive: true })
@@ -91,6 +91,7 @@ async function startScenarioServer(scenario: Scenario): Promise<{ base: string; 
     return {
       base,
       project,
+      repoDir,
       runId,
       stop: async () => {
         await stopFixtureServer(server)
@@ -106,7 +107,7 @@ async function startScenarioServer(scenario: Scenario): Promise<{ base: string; 
 
 it('gates worker and messaging switches across New Task, automation editor, and task header menu as features appear or are absent (hearsay-tools/squawk#4810)', async () => {
   for (const scenario of SCENARIOS) {
-    const { base, project, runId, stop } = await startScenarioServer(scenario)
+    const { base, project, repoDir, runId, stop } = await startScenarioServer(scenario)
     try {
       const health = (await fetch(`${base}/api/v1/health`).then((response) => response.json())) as {
         capabilities: Record<string, boolean | undefined>
@@ -159,6 +160,53 @@ it('gates worker and messaging switches across New Task, automation editor, and 
       expect(browser.text('[data-slot="task-settings"]').includes('Task access'), `${scenario.name}: settings label`).toBe(expectGroup)
       browser.press('Escape')
       browser.waitForFunction(`document.querySelector('[data-slot="task-settings"]') === null`)
+
+      // 4. Project settings sections contributed by workers and conversations plugins.
+      browser.goto(`${base}/p/${project}/settings`)
+      browser.waitForFunction(
+        `document.querySelector('[data-slot="settings-sidebar"]') !== null`
+        + ` && document.querySelector('[data-slot="version-chip"]') !== null`,
+      )
+      expect(browser.count('[data-slot="settings-sidebar"] [data-section="workers"]'), `${scenario.name}: settings nav workers`).toBe(scenario.workers ? 1 : 0)
+      expect(browser.count('[data-slot="settings-sidebar"] [data-section="messaging"]'), `${scenario.name}: settings nav messaging`).toBe(scenario.conversations ? 1 : 0)
+
+      if (scenario.name === 'both-present') {
+        browser.click('[data-slot="settings-sidebar"] [data-section="workers"]')
+        browser.waitForFunction(`document.querySelector('[data-slot="workers-settings-section"]') !== null`)
+        browser.click('[data-slot="workers-allow-switch"]')
+        browser.waitForFunction(`document.querySelector('[data-slot="workers-allow-switch"]')?.getAttribute('aria-checked') === 'false'`)
+
+        browser.fill('[data-slot="workers-hop1-live"]', '6')
+        browser.waitForFunction(`document.querySelector('[data-action="settings-save"]')?.hasAttribute('disabled') === false`)
+        browser.click('[data-action="settings-save"]')
+        browser.waitForFunction(`document.querySelector('[data-action="workers-reset-defaults"]') !== null`)
+
+        const savedWorkers = JSON.parse(readFileSync(join(repoDir, '.ai/squawk/config.json'), 'utf8')) as {
+          allowWorkers?: boolean
+          spawnGrant?: { live?: number }
+        }
+        expect(savedWorkers.allowWorkers).toBe(false)
+        expect(savedWorkers.spawnGrant?.live).toBe(6)
+
+        browser.click('[data-slot="settings-sidebar"] [data-section="messaging"]')
+        browser.waitForFunction(`document.querySelector('[role="switch"][aria-label="Allow task messaging"]') !== null`)
+        browser.click('[role="switch"][aria-label="Allow task messaging"]')
+        browser.waitForFunction(
+          `document.querySelector('[role="switch"][aria-label="Allow task messaging"]')?.getAttribute('aria-checked') === 'false'`
+          + ` && document.querySelector('[data-slot="settings-saved-cue"]')?.textContent?.includes('Saved') === true`,
+        )
+
+        const savedMessaging = JSON.parse(readFileSync(join(repoDir, '.ai/squawk/config.json'), 'utf8')) as {
+          allowMessaging?: boolean
+        }
+        expect(savedMessaging.allowMessaging).toBe(false)
+
+        // Verify New Task reflects both saved project defaults immediately.
+        browser.goto(`${base}/p/${project}/new`)
+        browser.waitForFunction(`document.querySelector('[data-slot="task-access-workers"]') !== null`)
+        expect(browser.evaluate(`document.querySelector('[data-slot="task-access-workers"] [role="switch"]')?.getAttribute('aria-checked')`)).toBe('false')
+        expect(browser.evaluate(`document.querySelector('[data-slot="task-access-messaging"] [role="switch"]')?.getAttribute('aria-checked')`)).toBe('false')
+      }
     } finally {
       await stop()
     }

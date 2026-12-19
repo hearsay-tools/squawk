@@ -211,4 +211,4 @@ export function toast(message: string, opts?: { tone: 'danger' }): void
 export function sameJson<T>(a: T, b: T): boolean
 export function useSavedDraft<T>(saved: T, equal?: (a: T, b: T) => boolean): [T, (next: import('react').SetStateAction<T>) => void]
 export function useUnsentDraft(unsent: boolean): void
-export function useInvalidateCockpitQueries(): (key: 'projects' | 'runs') => Promise<void>
+export function useInvalidateCockpitQueries(): (key: 'projects' | 'runs' | 'config') => Promise<void>
