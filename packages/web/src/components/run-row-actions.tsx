@@ -15,9 +15,10 @@ export function ArchiveTaskButton({ run, title, onArchive }: {
   return (
     <button
       type="button"
+      data-slot="task-archive"
       aria-label={`Archive ${title}`}
       title="Archive task"
-      className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-soft-foreground hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none max-md:min-h-tap max-md:min-w-tap no-hover:min-h-tap no-hover:min-w-tap"
+      className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-soft-foreground hover:bg-muted hover:text-foreground active:bg-muted focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-tap max-md:min-w-tap no-hover:min-h-tap no-hover:min-w-tap"
       onClick={(event) => {
         event.stopPropagation()
         onArchive()
