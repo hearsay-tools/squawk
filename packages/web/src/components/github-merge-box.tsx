@@ -137,11 +137,12 @@ function MergeCheckRow({ check }: { check: GithubPrCheck }) {
   )
 }
 
-function GithubMergeUnavailable({ reason }: { reason: string }) {
+function GithubMergeUnavailable({ reason, retry, pending }: { reason: string; retry: () => void; pending: boolean }) {
   return (
     <section data-slot="gh-merge-unavailable" className="mt-6 rounded-lg border border-border bg-card p-4 text-sm">
       <p className="font-medium">Merge status unavailable</p>
       <p className="mt-1 text-xs text-soft-foreground">{reason}</p>
+      <Button type="button" className="mt-2" size="sm" variant="outline" disabled={pending} onClick={retry}>Retry</Button>
     </section>
   )
 }
@@ -323,6 +324,11 @@ function SubjectMergeBox({ number, onRunAgent }: MergeSubject) {
   const [method, setMethod] = useState<GithubMergeMethod | null>(null)
   const [confirmedHead, setConfirmedHead] = useState<string | null>(null)
   const [overrideRules, setOverrideRules] = useState(false)
+  // Losing the preview ends consent, even if Retry later returns the same head.
+  if (!state && (confirmedHead !== null || overrideRules)) {
+    setConfirmedHead(null)
+    setOverrideRules(false)
+  }
   // The key is taken when Refresh is PRESSED, like the merge's below: a reader who left for another
   // project before the answer landed must not get this repository's merge state under theirs.
   const refreshMergeState = useMutation({
@@ -383,7 +389,7 @@ function SubjectMergeBox({ number, onRunAgent }: MergeSubject) {
     return <Skeleton data-slot="gh-merge-loading" className="mt-6 h-32 w-full" />
   }
   if (!state) {
-    return <GithubMergeUnavailable reason={mergeUnavailableReason(mergeState.data)} />
+    return <GithubMergeUnavailable reason={mergeUnavailableReason(mergeState.data)} retry={refresh} pending={refreshMergeState.isPending} />
   }
 
   return (

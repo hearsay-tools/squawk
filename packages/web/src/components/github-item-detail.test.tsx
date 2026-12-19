@@ -535,6 +535,33 @@ describe('merge requirements in the detail', () => {
     }
   })
 
+  it('retries a superseded preview in place and waits for fresh requirements', async () => {
+    const client = createQueryClient()
+    const request = vi.fn(fetch)
+    vi.stubGlobal('fetch', request)
+    mergeState = { ...MERGE_STATE, mergeState: { ...MERGE_STATE.mergeState, canMerge: false, canOverride: true } }
+    render(<QueryClientProvider client={client}><MemoryRouter>
+      <GithubItemDetail item={PR_42} colors={{}} backLink={null} subNav={null} />
+    </MemoryRouter></QueryClientProvider>)
+    const override = /Merge without waiting/
+    fireEvent.click(await screen.findByRole('checkbox', { name: override }))
+    fireEvent.click(screen.getByRole('button', { name: 'Squash and merge' }))
+    await screen.findByRole('dialog')
+    const reason = 'Read superseded. Refresh to try again.'
+    act(() => { client.setQueryData(queryKeys.githubMergeState(42), { available: false, reason }) })
+    await screen.findByText(reason)
+    expect(screen.queryByRole('button', { name: 'Squash and merge' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    const checkbox = await screen.findByRole('checkbox', { name: override })
+    expect(request).toHaveBeenCalledWith(expect.stringContaining('/merge-state?refresh=1'), expect.anything())
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect((checkbox as HTMLInputElement).checked).toBe(false)
+    expect(screen.getByRole('button', { name: 'Squash and merge' }).hasAttribute('disabled')).toBe(true)
+    mergeState = MERGE_STATE
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Squash and merge' }).hasAttribute('disabled')).toBe(false))
+  })
+
   it('shows the unavailable reason instead of merge controls', async () => {
     mergeState = { available: false, reason: 'GitHub is not installed.' }
     renderDetail(PR_42)
