@@ -190,3 +190,18 @@ auto_merge:
     - path: "packages/cezar/src/autosave-cleanup.ts"
     - path: "packages/cezar/src/runs/scratch-cleanup.ts"
     - path: "packages/cezar/src/workspaces/workspace.ts"
+evidence:
+  verification:
+    phases:
+      - name: static
+        command: npm run prepr -- --static
+        blocks: publish
+      - name: tests
+        command: npm run prepr -- --tests-only
+        after: static
+        blocks: publish
+  review:
+    tracks: [micro, direct, design]
+    after: static
+    blocks: merge
+    block_label: pre-pr-review

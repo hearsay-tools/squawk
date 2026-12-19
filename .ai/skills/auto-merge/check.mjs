@@ -440,8 +440,8 @@ function addPluginCandidates(candidates, pluginDir) {
   }
 }
 
-export const PINNED_SDLC_COMMIT = '919409127ee0ea000c799f9903d6de02428f0aa2'
-export const PINNED_SDLC_VERSION = '0.56.1'
+export const PINNED_SDLC_COMMIT = '3a73b279b82d7e3dde399b25b339c11241574fb5'
+export const PINNED_SDLC_VERSION = '1.1.0'
 
 function discoverHomeSdlcTools(home) {
   const candidates = []
@@ -533,7 +533,7 @@ export function validateSdlcVerdict(spawnResult, expectedHead) {
     ? spawnResult.status === 0 && data.reasons.length === 0
     : spawnResult.status === 3 && data.reasons.length > 0
   if (!consistent) throw new Error(`sdlc-tools verdict ${data.verdict} disagreed with exit status ${spawnResult.status}`)
-  if (!policyMatches(data.policy)) throw new Error('sdlc-tools did not enforce the repository auto_merge policy (upgrade sdlc-tools to >= 0.56.0)')
+  if (!policyMatches(data.policy)) throw new Error('sdlc-tools did not enforce the repository auto_merge policy (upgrade sdlc-tools to >= 1.1.0)')
   return data
 }
 

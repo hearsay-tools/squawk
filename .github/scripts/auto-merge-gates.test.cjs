@@ -294,6 +294,17 @@ async function discover() {
   return found;
 }
 
+test('both phases hold publication and every track needs independent review before merge', () => {
+  const { evidence } = yaml.parse(read('.ai/sdlc/overlay.yaml'));
+  assert.deepEqual(evidence.verification.phases, [
+    { name: 'static', command: 'npm run prepr -- --static', blocks: 'publish' },
+    { name: 'tests', command: 'npm run prepr -- --tests-only', after: 'static', blocks: 'publish' },
+  ]);
+  assert.deepEqual(evidence.review, {
+    tracks: ['micro', 'direct', 'design'], after: 'static', blocks: 'merge', block_label: 'pre-pr-review',
+  });
+});
+
 test('the dependency-free trusted gate reads the same paths and limits as the SDLC overlay', async () => {
   const { readPolicy, needsOwnerApproval } = await policy;
   const text = read('.ai/sdlc/overlay.yaml');
@@ -311,7 +322,7 @@ test('the dependency-free trusted gate reads the same paths and limits as the SD
   assert.equal(blockBinary, true);
   assert.deepEqual(testFiles, ['**/*.e2e.*', '**/*.testkit.*']);
   assert.deepEqual(
-    readPolicy(`${text}\nevidence:\n  review:\n    block_label: "pre-pr-review"\n`),
+    readPolicy(`${text}\nhooks:\n  guard: false\n`),
     readPolicy(text),
     'additional top-level overlay sections must not break readPolicy',
   );

@@ -389,23 +389,21 @@ async function nodeReaderLine(files, io) {
   return entry(r.code === 0, `node:test readers of the changed paths (${tests.length} file(s))${detail(r)}`);
 }
 
-/** Report lines when no Squeal daemon runs: the focused tests, the node:test readers and optionally lint. */
-export async function fallbackLines(base, files, io = realIo, { withLint = true } = {}) {
+/** Report lines when no Squeal daemon runs: the focused tests, the node:test readers and lint. */
+export async function fallbackLines(base, files, io = realIo) {
   const [tests, nodeReaders, lint] = await Promise.all([
     focusedTests(base, io),
     nodeReaderLine(files, io),
-    withLint ? io.run('npm', ['run', '--silent', 'lint']) : undefined,
+    io.run('npm', ['run', '--silent', 'lint']),
   ]);
-  const note = withLint
-    ? '- No Squeal daemon for this worktree: ran the focused checks (`npm run test:changed`, node:test readers, `npm run lint`).'
-    : '- No Squeal daemon for this worktree: ran the focused test checks (`npm run test:changed`, node:test readers).';
+  const note = '- No Squeal daemon for this worktree: ran the focused checks (`npm run test:changed`, node:test readers, `npm run lint`).';
   return [
     { ok: true, text: note },
     tests.skipped ? { ok: true, text: `- skipped: focused tests: ${tests.skipped}` }
       : tests.timedOut ? entry(false, `focused tests (\`npm run test:changed\`): incomplete, CI runs these: stopped at the ${FALLBACK_TEST_MS / 60_000}-minute bound (${loadText(io.load())})`)
         : entry(tests.code === 0, `focused tests (\`npm run test:changed\`)${detail(tests)}`),
     nodeReaders,
-    ...(lint ? [entry(lint.code === 0, `lint (\`npm run lint\`)${detail(lint)}${loweredNotes(lint.out)}`)] : []),
+    entry(lint.code === 0, `lint (\`npm run lint\`)${detail(lint)}${loweredNotes(lint.out)}`),
   ];
 }
 
@@ -661,7 +659,8 @@ function staticDirectChecks(base, docsOnly, fullLint, packaged) {
 async function testEntries(base, files, deleted, waitMs, checkLint, io) {
   const emptySqueal = checkLint ? NO_SQUEAL : { ...NO_SQUEAL, lint: { failing: 0, unfinished: 0, ignored: true } };
   const squeal = files.length ? await squealChecks(files, waitMs, io, deleted, { checkLint }) : emptySqueal;
-  const entries = squeal.daemon ? squealLines(squeal, waitMs) : await fallbackLines(base, files, io, { withLint: checkLint });
+  if (!checkLint && !squeal.daemon) return [entry(false, 'No Squeal daemon: run `squeal start` and retry --tests-only.')];
+  const entries = squeal.daemon ? squealLines(squeal, waitMs) : await fallbackLines(base, files, io);
   if (checkLint && squeal.daemon && lintUnfinished(squeal.lint)) {
     entries.push(lintFallbackLine(squeal.lint, await io.run('npm', ['run', '--silent', 'lint'])));
   }
@@ -697,7 +696,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     const { help, base, waitMs, mode } = parsePreprArgs(process.argv.slice(2));
     if (help) {
-      console.log('Usage: npm run prepr -- [--base <ref>] [--wait-ms <ms>] [--static | --tests-only]\nOne verdict and the PR-body evidence block. --static runs lint, typecheck and repository checks without waiting on Squeal; --tests-only runs only the read-only Squeal test wait (or focused test fallback). Squeal wait bound: 120000 ms.');
+      console.log('Usage: npm run prepr -- [--base <ref>] [--wait-ms <ms>] [--static | --tests-only]\nOne verdict and the PR-body evidence block. --static runs lint, typecheck and repository checks without waiting on Squeal; --tests-only runs only the read-only Squeal test wait (requires a live daemon). Squeal wait bound: 120000 ms.');
     } else {
       const { failed, report } = await prepr({ base, waitMs, mode });
       console.log(report);
