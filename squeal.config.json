@@ -355,6 +355,7 @@
     "packages/web/e2e/automations-github.e2e.ts": ["packages/cezar/src/features/automations/**","packages/cezar/src/features/github/**"],
     "packages/web/e2e/completion-controls.e2e.ts": ["packages/cezar/src/features/automations/**","packages/cezar/src/features/conversations/**","packages/cezar/src/features/github/**","packages/cezar/src/features/workers/**"],
     "packages/web/e2e/git-sidebar.e2e.ts": ["packages/cezar/src/features/github/**","packages/cezar/src/features/preview/**"],
+    "packages/web/e2e/github-local-store.e2e.ts": ["packages/cezar/src/features/github/**","packages/cezar/src/features/hosts/**"],
     "packages/web/e2e/github-sidebar.e2e.ts": ["packages/cezar/src/features/automations/**","packages/cezar/src/features/github/**","packages/cezar/src/features/pull-requests/**"],
     "packages/web/e2e/live-preview.e2e.ts": ["packages/cezar/src/features/preview/**","packages/cezar/src/features/webhooks/**"],
     "packages/web/e2e/{multi-host-all-tasks,multi-host-run-on,multi-host-search-signals,phone-task-list-swipe,remote-settings-admin}.e2e.ts": ["packages/cezar/src/features/hosts/**"],

@@ -6,12 +6,7 @@ export type {
   ReferenceStatusEntry,
   ReferenceStatusLookup,
   ReferenceStatusRequest,
-} from './reference-status-memory'
-export {
-  __clearRememberedStatusesForTests,
-  restoreRememberedConflicts,
-  restoreRememberedStatuses,
-} from './reference-status-memory'
+} from './reference-status'
 export { queryKeys, workspaceQueryKeys } from './query-keys'
 export * from './queries-workspace'
 export * from './queries-runs'

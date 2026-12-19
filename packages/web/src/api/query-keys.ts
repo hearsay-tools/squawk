@@ -97,8 +97,8 @@ export const queryKeys = {
     [queryScope(), 'github', 'checks', [...prNumbers].sort((a, b) => a - b).join(',')] as const,
   /** Cross-state search (`GET /api/github/search`, #730), keyed by kind + the exact query so each
    *  distinct search caches on its own and re-typing a previous query is instant. */
-  githubSearch: (kind: 'issue' | 'pr', query: string) =>
-    [queryScope(), 'github', 'search', kind, query] as const,
+  githubSearch: (kind: 'issue' | 'pr', query: string, scope = queryScope()) =>
+    [scope, 'github', 'search', kind, query] as const,
   /** Batched PR/issue chip status. Led by the EXPLICIT project rather than `queryScope()` —
    *  the global Tasks page asks about several projects at once, and two of them may each have a
    *  PR #42. Keyed by the sorted numbers, so the same window de-dupes to one cache entry. */
