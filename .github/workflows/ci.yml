@@ -358,14 +358,14 @@ jobs:
             }
             const { checkPullRequest } = require(path.join(process.env.RUNNER_TEMP, 'test-budget.cjs'));
             await checkPullRequest({ github, context, core });
-      # Pinned SDLC evaluator (apptension/apptension-sdlc 0.56.1), independent of PR contents.
+      # Pinned SDLC evaluator (apptension/apptension-sdlc 1.1.0), independent of PR contents.
       - name: Check out pinned SDLC evaluator
         id: sdlc-tools
         if: (!cancelled() && steps.checkout.outcome == 'success' && steps.history.outcome == 'success') && (github.event_name == 'pull_request' || steps['resolve-dispatch'].outputs.valid == 'true')
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: apptension/apptension-sdlc
-          ref: 919409127ee0ea000c799f9903d6de02428f0aa2
+          ref: 3a73b279b82d7e3dde399b25b339c11241574fb5
           path: .sdlc-tools-checkout
           sparse-checkout: plugins/apptension-sdlc/tools/sdlc-tools
           persist-credentials: false
@@ -1014,7 +1014,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: apptension/apptension-sdlc
-          ref: 919409127ee0ea000c799f9903d6de02428f0aa2
+          ref: 3a73b279b82d7e3dde399b25b339c11241574fb5
           path: .sdlc-tools-checkout
           sparse-checkout: plugins/apptension-sdlc/tools/sdlc-tools
           persist-credentials: false
@@ -1435,7 +1435,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: apptension/apptension-sdlc
-          ref: 919409127ee0ea000c799f9903d6de02428f0aa2
+          ref: 3a73b279b82d7e3dde399b25b339c11241574fb5
           path: .sdlc-tools-checkout
           sparse-checkout: plugins/apptension-sdlc/tools/sdlc-tools
           persist-credentials: false
@@ -2370,7 +2370,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: apptension/apptension-sdlc
-          ref: 919409127ee0ea000c799f9903d6de02428f0aa2
+          ref: 3a73b279b82d7e3dde399b25b339c11241574fb5
           path: .sdlc-tools-checkout
           sparse-checkout: plugins/apptension-sdlc/tools/sdlc-tools
           persist-credentials: false

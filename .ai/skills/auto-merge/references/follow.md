@@ -100,7 +100,7 @@ that has not been requested.
   ([Review apps](../../../../docs/sdlc/ci.md#review-apps)). Record the answer's link
   in the PR body.
   After a thread is reopened or resolved by hand, see AGENTS.md § Dev flow bindings, Board.
-- Before each push, run `npm run prepr`. Review fixes can take the PR over +400
+- Before each push, [record both phases and check publication](../../../../docs/sdlc/worker-delivery.md#record-delivery-evidence). Review fixes can take the PR over +400
   net test lines: prepr then reads the PR body and fails when it has no
   `## Test budget` section. Add the section with `gh pr edit <n> --repo hearsay-tools/squawk --body-file <file>`
   before you push. To judge a body as CI would, run

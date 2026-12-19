@@ -12,6 +12,10 @@ pass. Every other pull request waits for the owner, as before.
 
 ## Decide
 
+[Record delivery evidence](../../../docs/sdlc/worker-delivery.md#record-delivery-evidence)
+for every PR. Require the local publish gate before each push and PR open.
+The eligibility decision below does not check receipts.
+
 Commit everything, then run from the repository root:
 
 ```bash
@@ -78,7 +82,8 @@ checks GitHub requires.
 
 The card also refuses a PR that GitHub blocks on review (changes requested, a
 missing required review). It does not check the reviewer round or the review
-apps. Attach it only when both hold for the head:
+apps. Attach it only after the [local merge gate](../../../docs/sdlc/worker-delivery.md#record-delivery-evidence)
+passes on the current head in the delivery worktree and both hold:
 
 - The reviewer round on that head has no blocking finding.
 - `node .github/scripts/review-apps.cjs --pr <n>` prints `SETTLED <head>`.
@@ -135,8 +140,10 @@ A qualifying PR does not merge on checks alone. Arm
   CI and the reviewer round settle
   ([Review apps](../../../docs/sdlc/ci.md#review-apps)).
 
-Auto-merge waits for no quality
-report: CI's `complexity-gate` job blocks complexity growth over 20, and CRAP is
+Fetch `origin/main` and require the same local merge gate with the live PR body
+before arming. `arm-check.mjs` also checks local receipts (`--track` defaults
+to `direct`; pass the actual track). Require a clean changed-function quality
+report and all required checks on this head: CI's `complexity-gate` job blocks complexity growth over 20, and CRAP is
 reported in CI without blocking
 ([check-code-quality](../check-code-quality/SKILL.md)).
 

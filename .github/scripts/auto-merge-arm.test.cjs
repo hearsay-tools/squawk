@@ -172,8 +172,22 @@ else if (argv[1] !== 'graphql') {
 else process.stdout.write(JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: {
   nodes: fixture.threads, pageInfo: { hasNextPage: false, endCursor: null } } } } } }));
 `, { mode: 0o755 });
+  const current = { state: 'current', observedSha: fixture.head };
+  const report = {
+    mode: 'local', gate: 'merge', configured: true, status: 'pass', target: { headSha: fixture.head },
+    items: [
+      { id: 'verification', ...current, phases: ['static', 'tests'].map(name => ({ name, ...current })) },
+      { id: 'review', ...current, ...fixture.review },
+    ],
+  };
+  fs.writeFileSync(path.join(dir, 'uv'), `#!${process.execPath}
+if (!process.argv.includes('merge')) process.exit(1);
+console.log(${JSON.stringify(JSON.stringify(report))});
+`, { mode: 0o755 });
+  fs.mkdirSync(path.join(dir, 'src/sdlc_tools'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'src/sdlc_tools/__main__.py'), '');
   return spawnSync(process.execPath, [script, ...cliArgs], {
-    encoding: 'utf8', env: { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}` },
+    encoding: 'utf8', env: { ...process.env, SDLC_TOOLS_DIR: dir, PATH: `${dir}${path.delimiter}${process.env.PATH}` },
   });
 }
 
@@ -214,4 +228,29 @@ test('the command exits 2 when gh fails or the number is missing', (t) => {
   const noHead = runCli(t, { head: HEAD, threads: [] }, ['--pr', '7']);
   assert.equal(noHead.status, 2);
   assert.match(noHead.stdout, /pass --head <the reviewed 40-character sha>/);
+});
+
+test('native success without an independent review of this exact head cannot arm', (t) => {
+  for (const review of [{ state: 'fixes-after-review' }, { state: 'stale' }, { observedSha: 'b'.repeat(40) }]) {
+    const run = runCli(t, { head: HEAD, threads: [], review }, ['--pr', '7', '--head', HEAD]);
+    assert.equal(run.status, 2, run.stdout);
+    assert.match(run.stdout, /DO NOT ARM.*\n.*review/);
+  }
+});
+
+test('publish permits pending review but never absent, stale or unconfigured verification', async () => {
+  const { requireEvidence } = await import(pathToFileURL(path.join(path.dirname(script), 'evidence.mjs')).href);
+  const current = { state: 'current', observedSha: HEAD };
+  const phases = ['static', 'tests'].map(name => ({ name, ...current }));
+  const report = {
+    mode: 'local', gate: 'publish', status: 'pass', configured: true, target: { headSha: HEAD },
+    items: [{ id: 'verification', ...current, phases }, { id: 'review', state: 'pending' }],
+  };
+  requireEvidence(report, 'publish', HEAD);
+  assert.throws(() => requireEvidence({ ...report, configured: false }, 'publish', HEAD));
+  assert.throws(() => requireEvidence(report, 'publish', 'b'.repeat(40)));
+  phases[1].state = 'blocked';
+  assert.throws(() => requireEvidence(report, 'publish', HEAD));
+  phases.pop();
+  assert.throws(() => requireEvidence(report, 'publish', HEAD));
 });

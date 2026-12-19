@@ -888,8 +888,12 @@ test('the auto-merge qualification gate runs next to the test line budget from t
   const check = job.steps[budgetIndex + 2];
   assert.equal(sdlcCheckout.name, 'Check out pinned SDLC evaluator');
   assert.equal(check.name, 'Check auto-merge qualification');
-  const { PINNED_SDLC_COMMIT } = await import(require('node:url').pathToFileURL(path.join(repoRoot, '.ai/skills/auto-merge/check.mjs')).href);
+  const { PINNED_SDLC_COMMIT, PINNED_SDLC_VERSION } = await import(require('node:url').pathToFileURL(path.join(repoRoot, '.ai/skills/auto-merge/check.mjs')).href);
+  assert.equal(PINNED_SDLC_VERSION, '1.1.0');
+  assert.equal(PINNED_SDLC_COMMIT, '3a73b279b82d7e3dde399b25b339c11241574fb5');
+  const full = yaml.parse(fs.readFileSync(path.join(repoRoot, '.github/workflows/full-suite.yml'), 'utf8'));
   for (const [label, step] of [
+    ['full-suite', full.jobs['unit-tests'].steps.find(s => s.name === 'Check out pinned SDLC evaluator')],
     ['pr-label-gates', sdlcCheckout],
     ['queue-admission', ci.jobs['queue-admission'].steps.find(s => s.name === 'Check out pinned SDLC evaluator')],
     ['unit-tests', ci.jobs['unit-tests'].steps.find(s => s.name === 'Check out pinned SDLC evaluator')],

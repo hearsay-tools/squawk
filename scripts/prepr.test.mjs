@@ -1242,23 +1242,12 @@ test('prepr tests-only mode runs only read-only Squeal waits, ignores Squeal lin
   assert.ok(!unreadableIo.calls.some(c => c[0] === 'npm'), `unexpected npm call: ${JSON.stringify(unreadableIo.calls)}`);
 });
 
-test('prepr tests-only mode without a daemon skips npm run lint and fails on failing focused tests', async () => {
-  const io = fakeIo({
-    files: 'packages/a/src/x.ts\0',
-    responses: {
-      squeal: { code: 127, out: '', err: '' },
-      node: args => (args.includes('--plan') ? ok('{"mode":"changed"}') : { code: 1, out: 'FAIL a.test.ts', err: '' }),
-    },
-  });
+test('tests-only refuses to certify fallback checks without a daemon', async () => {
+  const io = fakeIo({ files: 'packages/a/src/x.ts\0', responses: { squeal: { code: 127, out: '', err: '' } } });
   const r = await prepr({ io, mode: 'tests', waitMs: 1000 });
   assert.equal(r.failed, true);
-  assert.match(r.report, /ran the focused test checks \(`npm run test:changed`, node:test readers\)\./);
-  assert.match(r.report, /- FAIL: focused tests \(`npm run test:changed`\)\nFAIL a\.test\.ts/);
-  assert.deepEqual(io.calls, [
-    ['squeal', 'status', '--json', 'packages/a/src/x.ts'],
-    ['node', 'scripts/test-changed.mjs', '--base=origin/main', '--plan'],
-    ['node', 'scripts/test-changed.mjs', '--base=origin/main'],
-  ]);
+  assert.match(r.report, /No Squeal daemon.*squeal start/);
+  assert.deepEqual(io.calls, [['squeal', 'status', '--json', 'packages/a/src/x.ts']]);
   await assert.rejects(prepr({ io, mode: 'unknown' }), /Unknown prepr mode/);
 });
 

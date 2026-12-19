@@ -35,11 +35,11 @@ Each item must hold at the same current head:
 1. **Scope:** files, names and exports match the approved plan. Every addition
    to scope is justified and approved. The caller's work-type review covers
    every commit through `H`, with findings resolved.
-2. **Freshness:** `H` equals the reviewed head. After a rebase, compare the old
-   and new patches. Cleanup may retain its review for unchanged bodies with
-   only understood import/baseline adjustments, after reading those adjustments;
-   record the review at the new head. Semantic edits need renewed review and
-   affected verification. Even an unchanged patch needs a base-compatibility check.
+2. **Freshness:** `H` equals the reviewed head. Require the delivering worktree's
+   [local merge gate](../../../docs/sdlc/worker-delivery.md#record-delivery-evidence)
+   on `H` before arming, enqueueing or handing off to the owner. A worker passes
+   this verdict with the exact head. Even a rebase or a clean base merge needs
+   fresh verification and independent review; never transfer an old verdict.
 3. **Dependencies:** the caller's required integrated prerequisites hold on
    fetched main. Inspect semantic overlap as well as textual conflicts.
 4. **CI:** every required check passes on `H`; an absent or pending required
