@@ -361,7 +361,7 @@ export class CachedForgeClient implements ForgeProjectClient {
       target.prMergeState = (number, opts) => {
         // Phase 1 default (`swr: false`) keeps `prMergeState` strictly live-only.
         if (!this.swr) {
-          return raw.prMergeState!(number, opts).then((result) => {
+          return raw.prMergeState!(number, { ...opts, refresh: true }).then((result) => {
             if (result.available) this.emitForegroundSync({ status: 'fresh', syncedAt: isoTime(this.now()) });
             return result;
           });

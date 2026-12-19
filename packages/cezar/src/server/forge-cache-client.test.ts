@@ -297,6 +297,7 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       expect(await read()).toMatchObject({ issues: [{ title: 'second' }], sync: { status: 'fresh' } });
       expect(await read('/prs/42/merge-state')).toMatchObject({ mergeState: { headSha: SHA_1 } });
       expect(await read('/prs/42/merge-state')).toMatchObject({ mergeState: { headSha: SHA_2 } });
+      expect(prMergeState.mock.calls).toEqual([[42, { refresh: true }], [42, { refresh: true }]]);
     });
 
     it('scopes conflicts to requested PR rows and clears a saved mark only on an explicit list', async () => {
