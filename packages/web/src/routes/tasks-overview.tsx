@@ -176,7 +176,7 @@ export function TasksOverview({
   onMarkAllRead: (filter?: string) => void
   onRename: (id: string, title: string) => void
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
-  /** Archive one finished task: the phone card's swipe. Resolving `false` snaps the card back. */
+  /** Archive one finished task: the Finished button or phone swipe. Resolving `false` snaps the card back. */
   onArchiveRun?: ((run: RunSummary) => Promise<unknown>) | undefined
   now?: number
   showTokens?: boolean
@@ -313,7 +313,7 @@ export function TasksOverview({
                   expandedColumns,
                   onToggleColumn,
                   columnsPending,
-                  onRename,
+                  showArchive: mode === 'finished',
                   onTogglePin: pinToggle,
                   onArchiveRun,
                   now,
@@ -438,7 +438,7 @@ function GroupedTasks({
   expandedColumns,
   onToggleColumn,
   columnsPending,
-  onRename,
+  showArchive,
   onTogglePin,
   onArchiveRun,
   now,
@@ -455,7 +455,7 @@ function GroupedTasks({
   expandedColumns: NormalizedExpandedColumns
   onToggleColumn: (id: TaskColumnId) => void
   columnsPending: boolean
-  onRename: (id: string, title: string) => void
+  showArchive: boolean
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
   onArchiveRun?: ((run: RunSummary) => Promise<unknown>) | undefined
   now: number
@@ -523,7 +523,7 @@ function GroupedTasks({
                   rowIndex={index + 2}
                   run={run}
                   queuePosition={queuePosition}
-                  onRename={onRename}
+                  onQuickArchive={showArchive ? onArchiveRun : undefined}
                   onTogglePin={onTogglePin}
                   now={now}
                   columns={columns}
@@ -552,6 +552,7 @@ function GroupedTasks({
       liveUsageSource="stream"
       allowRename={desktop}
       onTogglePin={onTogglePin ? handleTogglePin : undefined}
+      onQuickArchive={showArchive && onArchiveRun ? handleSwipeArchive : undefined}
       onSwipeArchive={onArchiveRun ? handleSwipeArchive : undefined}
     />
   )
@@ -561,7 +562,7 @@ const TableRow = React.memo(function TableRow({
   rowIndex,
   run,
   queuePosition,
-  onRename,
+  onQuickArchive,
   onTogglePin,
   now,
   columns,
@@ -570,7 +571,7 @@ const TableRow = React.memo(function TableRow({
   rowIndex: number
   run: RunSummary
   queuePosition: number | null
-  onRename: (id: string, title: string) => void
+  onQuickArchive?: ((run: RunSummary) => void) | undefined
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
   now: number
   columns: readonly TaskColumnDefinition[]
@@ -627,7 +628,7 @@ const TableRow = React.memo(function TableRow({
             reference={reference}
             cost={cost}
             to={to}
-            onRename={onRename}
+            onQuickArchive={onQuickArchive}
             onTogglePin={onTogglePin}
             now={now}
           />
@@ -640,18 +641,18 @@ const TableRow = React.memo(function TableRow({
 function DetailedTaskCell({
   run,
   to,
-  onRename,
+  onQuickArchive,
   onTogglePin,
 }: {
   run: RunSummary
   to: string
-  onRename: (id: string, title: string) => void
+  onQuickArchive?: ((run: RunSummary) => void) | undefined
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
 }) {
   const rowLabels = run.cockpitRowLabels?.filter(label => !label.sidebarOnly) ?? []
   return (
     <div role="cell" data-column-id="task" className={cn(TD_BASE, 'min-w-0 whitespace-normal')}>
-      <TitleCell lines={2} run={run} to={to} onRename={onRename} onTogglePin={onTogglePin} />
+      <TitleCell lines={2} run={run} to={to} onQuickArchive={onQuickArchive} onTogglePin={onTogglePin} />
       {rowLabels.length > 0 ? (
         <div className="mt-1 flex flex-wrap items-center gap-1">
           {rowLabels.map((label) => (
@@ -705,7 +706,7 @@ function TaskTableCell({
   reference,
   cost,
   to,
-  onRename,
+  onQuickArchive,
   onTogglePin,
   now,
 }: {
@@ -717,7 +718,7 @@ function TaskTableCell({
   reference: ReturnType<typeof taskReference>
   cost: string
   to: string
-  onRename: (id: string, title: string) => void
+  onQuickArchive?: ((run: RunSummary) => void) | undefined
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
   now: number
 }) {
@@ -731,7 +732,7 @@ function TaskTableCell({
         <DetailedTaskCell
           run={run}
           to={to}
-          onRename={onRename}
+          onQuickArchive={onQuickArchive}
           onTogglePin={onTogglePin}
         />
       )
@@ -800,6 +801,7 @@ function TaskTableCell({
 }
 
 function TitleCell({
+  onQuickArchive,
   run,
   to,
   onTogglePin,
@@ -808,7 +810,7 @@ function TitleCell({
   run: RunSummary
   to: string
   lines?: 1 | 2
-  onRename: (id: string, title: string) => void
+  onQuickArchive?: ((run: RunSummary) => void) | undefined
   onTogglePin?: ((run: RunSummary, pinned: boolean) => void) | undefined
 }) {
   return (
@@ -819,6 +821,7 @@ function TitleCell({
       isWorker={run.delegation?.role === 'worker'}
       pinned={Boolean(run.pinned)}
       onTogglePin={onTogglePin ? (pinned) => onTogglePin(run, pinned) : undefined}
+      onQuickArchive={onQuickArchive ? () => onQuickArchive(run) : undefined}
       lines={lines}
     />
   )

@@ -585,6 +585,7 @@ export function GlobalTasksRoute({ mode = 'tasks' }: { mode?: 'tasks' | 'finishe
                     showTokens: metrics.tokens,
                     showCost: metrics.cost,
                     onTogglePin: view === 'archived' ? undefined : rowActions.onTogglePin,
+                    onQuickArchive: mode === 'finished' ? rowActions.onSwipeArchive : undefined,
                     onArchive: rowActions.onArchive,
                     onSwipeArchive: rowActions.onSwipeArchive,
                     onSetRead: rowActions.onSetRead,
@@ -645,6 +646,7 @@ function GroupedTaskLists({
   showTokens,
   showCost,
   onTogglePin,
+  onQuickArchive,
   onArchive,
   onSwipeArchive,
   onSetRead,
@@ -664,6 +666,7 @@ function GroupedTaskLists({
   showTokens: boolean
   showCost: boolean
   onTogglePin?: ((item: TaskRowModel, pinned: boolean) => void) | undefined
+  onQuickArchive: ((item: TaskRowModel) => void) | undefined
   onArchive: (item: TaskRowModel, archived: boolean) => void
   onSwipeArchive: (item: TaskRowModel) => Promise<unknown>
   onSetRead: (item: TaskRowModel, read: boolean) => void
@@ -694,6 +697,7 @@ function GroupedTaskLists({
     scopedLinks: false as const,
     liveUsageSource: 'snapshot' as const,
     onTogglePin,
+    onQuickArchive,
     onArchive,
     onSwipeArchive,
     onSetRead,
