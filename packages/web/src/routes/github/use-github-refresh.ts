@@ -57,10 +57,9 @@ export function useGithubRefresh(view: GithubView, checkPrNumbers: number[], deb
           .then((counts) => queryClient.setQueryData(freshKey, counts))
           .catch(() => { /* the badges keep what they had */ })
       }
-      // Search has no server cache; refresh the active narrow as well as the open list.
+      // An invalidation forces refresh=1 on the active searches and visible checks, even if the list fell back.
       void queryClient.invalidateQueries({ queryKey: queryKeys.githubSearch(view === 'issues' ? 'issue' : 'pr', debouncedQuery) })
-      // The sidebar's qualifier searches (Review requested / Checks failing) have no server cache
-      // either; a refresh that left them stale would show yesterday's hits in a fresh list.
+      // Include the sidebar qualifier searches (Review requested / Checks failing).
       void queryClient.invalidateQueries({ queryKey: queryKeys.githubSearch('pr', REVIEW_QUERY) })
       void queryClient.invalidateQueries({ queryKey: queryKeys.githubSearch('pr', FAILING_QUERY) })
 

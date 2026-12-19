@@ -347,29 +347,21 @@ async function fetchRefBatchForeground(
       return result;
     }
     if (canUseFallback() && storedFallback) {
-      const errorClass = classifyForgeError(result.reason, 'repo');
-      if (errorClass !== 'evict-context' && errorClass !== 'evict-item') {
-        const syncedAt = isoTime(oldestSyncedAt(storedFallback, env.now()));
-        if (errorClass === 'rate-limit') {
-          const retryAfter = env.pausedUntil?.() ?? env.now() + DEFAULT_RATE_LIMIT_RETRY_MS;
-          env.emitSync({ status: 'rate-limited', syncedAt, error: result.reason, retryAfter: isoTime(retryAfter) });
-        } else {
-          env.emitSync({ status: 'stale', syncedAt, error: result.reason });
-        }
-        return assembleRefStatus(storedFallback);
-      }
+      return preserveRefBatch(env, result.reason, storedFallback) ?? result;
     }
     return result;
   } catch (err) {
     if (canUseFallback() && storedFallback) {
-      const fallback = preserveRefBatchOnThrow(env, err, storedFallback);
+      const fallback = preserveRefBatch(env, err, storedFallback);
       if (fallback) return fallback;
     }
+    const reason = errorMessageOf(err);
+    if (classifyForgeError(reason, 'repo') === 'evict-context') return { available: false, reason, recheckAfterMs: null };
     throw err;
   }
 }
 
-function preserveRefBatchOnThrow(
+function preserveRefBatch(
   env: RefStatusReaderEnv,
   err: unknown,
   storedFallback: RefHitMap,

@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 
-import { useGithubChecks, useGithubCommentCounts } from '@/api/queries'
+import { useGithubChecks, useGithubCountBatches } from '@/api/queries'
 import type { GithubData, GithubItem } from '@open-mercato/cezar-api-client'
 
 import type { GithubView } from './github'
@@ -53,10 +53,10 @@ export function useGithubBadges(
       return (view === 'issues' ? page.issues : page.prs).map((item) => item.number)
     })
   }, [list.data, view])
-  const commentCounts = useGithubCommentCounts(countsKind, countGroups, gh?.available === true && gh.commentsDeferred === true)
+  const { counts: commentCounts, sync: countSync } = useGithubCountBatches(countsKind, countGroups, gh?.available === true && gh.commentsDeferred === true)
   const deferredNumbers = useMemo(() => new Set(gh?.commentsDeferred
     ? (view === 'issues' ? gh.issues : gh.prs).map((item) => item.number) : []), [gh, view])
   const commentsOf = (item: GithubItem): number | undefined =>
     commentCounts[item.number] ?? (deferredNumbers.has(item.number) ? undefined : item.comments)
-  return { checkPrNumbers, checksMap, commentsOf }
+  return { checkPrNumbers, checksMap, commentsOf, countSync, checksSync: checksQuery.data?.sync }
 }

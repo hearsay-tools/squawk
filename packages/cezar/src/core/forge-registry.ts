@@ -252,7 +252,7 @@ export interface ForgeProjectClientOptional {
   issueComments?(number: number, options?: { refresh?: boolean }): Promise<GithubCommentsData>;
   commentCounts?(kind: 'issue' | 'pr', numbers: number[], options?: { refresh?: boolean }): Promise<GithubCommentCountsData>;
   checks?(numbers: number[], options?: { refresh?: boolean }): Promise<GithubChecksData>;
-  searchItems?(kind: 'issue' | 'pr', query: string, options?: { limit?: number }): Promise<GithubSearchData>;
+  searchItems?(kind: 'issue' | 'pr', query: string, options?: { limit?: number; refresh?: boolean }): Promise<GithubSearchData>;
   viewItem?(kind: 'issue' | 'pr', number: number): Promise<GithubItem | null>;
   refStatus?(input: { prs?: number[]; issues?: number[] }, options?: { refresh?: boolean }): Promise<GithubRefStatusData>;
   /** Statuses the client already holds; never starts a request. */

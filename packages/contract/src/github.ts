@@ -201,6 +201,7 @@ export type GithubChecksData = z.infer<typeof githubChecksDataSchema>;
 export const GITHUB_SEARCH_MAX = 50;
 
 export const githubSearchQuerySchema = z.object({
+  refresh: z.literal('1').optional(),
   kind: z.enum(['issue', 'pr']),
   q: z.string().trim().min(1).max(256),
   limit: z.coerce.number().int().positive().max(GITHUB_SEARCH_MAX).optional(),

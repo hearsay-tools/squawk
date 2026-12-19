@@ -72,11 +72,11 @@ export async function getGithubCommentCounts(
  *  `{ available: false, reason }` server-side — a missing glyph, never an ApiError. */
 export async function getGithubChecks(
   prNumbers: number[],
-  opts?: ReadOptions,
+  opts?: ReadOptions & { refresh?: boolean },
 ): Promise<GithubChecksData> {
   return unwrap(
     await cez.api.v1.p[':projectId'].github.checks.$get(
-      { param: { projectId: queryScope() }, query: { prs: prNumbers.join(',') } },
+      { param: { projectId: queryScope() }, query: { prs: prNumbers.join(','), refresh: opts?.refresh ? '1' : undefined } },
       init(opts),
     ),
     '/github/checks',
@@ -89,7 +89,7 @@ export async function getGithubChecks(
 export async function getGithubSearch(
   kind: 'issue' | 'pr',
   query: string,
-  params: { limit?: number | undefined; projectId?: string | undefined } = {},
+  params: { refresh?: boolean; limit?: number | undefined; projectId?: string | undefined } = {},
   opts?: ReadOptions,
 ): Promise<GithubSearchData> {
   return unwrap(
@@ -99,7 +99,7 @@ export async function getGithubSearch(
         // The search route validates `limit` with `z.coerce.number()`, so the typed client's
         // query input is `number | undefined` — pass the number, not a stringified copy (the
         // `/github` list route below coerces from a bare string, hence the difference).
-        query: { kind, q: query, limit: params.limit },
+        query: { kind, q: query, limit: params.limit, refresh: params.refresh ? '1' : undefined },
       },
       init(opts),
     ),
@@ -119,7 +119,7 @@ export async function getGithubSearch(
  */
 export async function getGithubRefStatus(
   projectId: string,
-  refs: { prs?: readonly number[]; issues?: readonly number[] },
+  refs: { refresh?: boolean; prs?: readonly number[]; issues?: readonly number[] },
   opts?: ReadOptions,
 ): Promise<GithubRefStatusData> {
   return unwrap(
@@ -129,6 +129,7 @@ export async function getGithubRefStatus(
         query: {
           // Spread conditionally: the route reads an ABSENT key as "not asked for", and an empty
           // string would be a malformed list (a 400) rather than a silent no-op.
+          refresh: refs.refresh ? '1' : undefined,
           ...(refs.prs?.length ? { prs: refs.prs.join(',') } : {}),
           ...(refs.issues?.length ? { issues: refs.issues.join(',') } : {}),
         },

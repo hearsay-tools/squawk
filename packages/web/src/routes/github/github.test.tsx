@@ -534,6 +534,7 @@ describe('the GitHub detail pane', () => {
     const sent = stubFetch({
       'GET /api/v1/github/prs/137/merge-state': () => jsonResponse({
         available: true,
+        sync: { status: 'fresh' },
         mergeState: {
           number: 137,
           title: PR_137.title,
@@ -556,6 +557,7 @@ describe('the GitHub detail pane', () => {
       }),
       'GET /api/v1/github/prs/137/merge-state?refresh=1': () => jsonResponse({
         available: true,
+        sync: { status: 'fresh' },
         mergeState: {
           number: 137,
           title: PR_137.title,
@@ -603,6 +605,7 @@ describe('the GitHub detail pane', () => {
     const sent = stubFetch({
       'GET /api/v1/github/prs/137/merge-state': () => jsonResponse({
         available: true,
+        sync: { status: 'fresh' },
         mergeState: {
           number: 137,
           title: PR_137.title,
@@ -651,6 +654,7 @@ describe('the GitHub detail pane', () => {
     stubFetch({
       'GET /api/v1/github/prs/137/merge-state': () => jsonResponse({
         available: true,
+        sync: { status: 'fresh' },
         mergeState: {
           number: 137,
           title: PR_137.title,
@@ -1474,4 +1478,18 @@ it('gives the standalone issue its H1 without the list masthead', async () => {
   expect(title).toBeTruthy()
   expect(document.querySelector('[data-slot="gh-masthead"]')).toBeNull()
   expect(screen.getByRole('link', { name: 'Back to the list' })).toBeTruthy()
+})
+
+it('keeps stale PR rows visible and forces the list and checks past cooldown on Retry', async () => {
+  const sent = stubFetch({
+    'GET /api/v1/github?limit=50': () => jsonResponse({ ...GITHUB, sync: { status: 'stale', error: 'Offline' } }),
+  })
+  renderAt('/github/prs')
+  const retry = await screen.findByRole('button', { name: 'Retry' })
+  expect(screen.getByText(/Out of date.*Offline/)).toBeTruthy()
+  expect(screen.getByText(PR_137.title)).toBeTruthy()
+  fireEvent.click(retry)
+  await waitFor(() => expect(sent.some(({ path }) => path.includes('/github/checks?') && path.includes('refresh=1'))).toBe(true))
+  expect(sent.some(({ path }) => path === '/api/v1/github?limit=50&refresh=1')).toBe(true)
+  expect(screen.queryByText(/Out of date.*Offline/)).toBeNull()
 })

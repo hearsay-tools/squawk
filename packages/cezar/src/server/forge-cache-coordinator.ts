@@ -241,6 +241,7 @@ export class ForgeCacheCoordinator {
   private ownedStore: ForgeCacheStore | undefined;
   private closed = false;
 
+  private readonly liveObservations = new Set<ForgeCacheKey>();
   private readonly inFlight = new Map<string, FlightRecord>();
   private readonly refInFlight = new Map<string, FlightRecord>();
   private readonly refBatchInFlight = new Map<string, FlightRecord>();
@@ -548,7 +549,23 @@ export class ForgeCacheCoordinator {
     this.ownedStore = undefined;
   }
 
-  private cancelFlights(predicate: (flight: FlightRecord) => boolean): void {
+  // A distinct token per safety read, never a shared flight. Invalidating its key revokes
+  // the write even if the row did not exist. Keep tokens only while the driver runs.
+  async observeMerge<T>(key: ForgeCacheKey, read: () => Promise<T>, commit: (value: T, current: boolean) => void): Promise<T> {
+    this.liveObservations.add(key);
+    try {
+      const value = await read();
+      commit(value, this.liveObservations.has(key));
+      return value;
+    } finally {
+      this.liveObservations.delete(key);
+    }
+  }
+
+  private cancelFlights(predicate: (flight: ForgeCacheKey) => boolean): void {
+    for (const token of this.liveObservations) {
+      if (predicate(token)) this.liveObservations.delete(token);
+    }
     for (const map of [this.inFlight, this.refInFlight, this.refBatchInFlight]) {
       for (const [k, flight] of map) {
         if (!predicate(flight)) continue;

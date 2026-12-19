@@ -32,6 +32,7 @@ const PR_42: GithubItem = {
 
 const MERGE_STATE: Extract<GithubPrMergeStateResponse, { available: true }> = {
   available: true,
+  sync: { status: 'fresh' },
   mergeState: {
     number: 42,
     title: PR_42.title,
@@ -271,6 +272,27 @@ describe('GithubItemDetail outside the GitHub view', () => {
     expect(link?.getAttribute('href')).toBe('/p/p1/github/prs/42/changes')
     // Conversation is always what shows: the body renders, not the diff.
     expect(document.querySelector('[data-slot="gh-body"]')?.textContent).toContain('Moves the detail pane.')
+  })
+
+  it.each([undefined, 'refreshing', 'stale', 'rate-limited'] as const)('blocks merge without fresh eligibility (%s)', async (status) => {
+    mergeState = { ...MERGE_STATE, sync: status && { status } }
+    renderDetail(PR_42)
+    const button = await screen.findByRole('button', { name: 'Squash and merge' })
+    expect(button.hasAttribute('disabled')).toBe(true)
+    expect(screen.getByText('Reviews: Approved')).toBeTruthy()
+  })
+
+  it('blocks an open override confirmation when a stale observation arrives', async () => {
+    const client = createQueryClient()
+    mergeState = { ...MERGE_STATE, mergeState: { ...MERGE_STATE.mergeState, canMerge: false, canOverride: true } }
+    render(<QueryClientProvider client={client}><MemoryRouter>
+      <GithubItemDetail item={PR_42} colors={{}} backLink={null} subNav={null} />
+    </MemoryRouter></QueryClientProvider>)
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Merge without waiting/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Squash and merge' }))
+    const dialog = await screen.findByRole('dialog')
+    act(() => { client.setQueryData(queryKeys.githubMergeState(42), { ...mergeState, sync: { status: 'stale' } }) })
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Squash and merge' }).hasAttribute('disabled')).toBe(true))
   })
 
   it('still renders the merge box for a PR', async () => {

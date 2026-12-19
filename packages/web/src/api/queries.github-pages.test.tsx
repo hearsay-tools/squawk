@@ -64,6 +64,19 @@ afterEach(() => {
 })
 
 describe('useGithubPages', () => {
+  it.each(['fresh', 'stale', 'rate-limited'] as const)('polls at the supplied interval until %s', async (status) => {
+    let reads = 0
+    serve({ [`${BASE}?limit=50`]: () => page({ issues: [issue(1)], sync: { status: ++reads === 1 ? 'refreshing' : status, pollAfterMs: 731 } }) })
+    const { result } = renderHook(() => useGithubPages(50), { wrapper: wrapper() })
+    await tick(730)
+    expect(result.current.data?.issues[0]?.number).toBe(1)
+    expect(reads).toBe(1)
+    await tick(3)
+    expect(result.current.data?.sync?.status).toBe(status)
+    await tick(3000)
+    expect(reads).toBe(2)
+  })
+
   it('fetchNextPage sends the next cursors and keeps page 1 unrefetched', async () => {
     serve({
       [`${BASE}?limit=50`]: () => page({ issues: [issue(3), issue(2)], issuesNextCursor: 'i2' }),
