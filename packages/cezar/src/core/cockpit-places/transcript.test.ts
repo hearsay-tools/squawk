@@ -11,8 +11,8 @@ const demo = {
 
 it('rejects duplicate and core claims atomically, even for an impersonated bundled name', async () => {
   vi.resetModules();
-  const { runPluginSetup } = await import('../plugin/api.ts');
-  const { sealCockpitItems } = await import('./cockpit-items.ts');
+  const { runPluginSetup } = await import('../../plugin/api.ts');
+  const { sealCockpitPlaces } = await import('./index.ts');
   for (const type of ['card.opened', 'turn.started', 'text', 'cockpit.note', 'handoff', 'webhook.report', 'demo.sent']) {
     await expect(runPluginSetup(api => {
       api.registerCockpitTranscriptEvent(demo);
@@ -21,20 +21,20 @@ it('rejects duplicate and core claims atomically, even for an impersonated bundl
   }
   await runPluginSetup(api => api.registerCockpitTranscriptEvent(demo));
   await expect(runPluginSetup(api => api.registerCockpitTranscriptEvent({ ...demo, id: 'second' }))).rejects.toThrow();
-  sealCockpitItems();
+  sealCockpitPlaces();
   await expect(runPluginSetup(api => api.registerCockpitTranscriptEvent({ ...demo, id: 'late', eventTypes: ['late.event'] }))).rejects.toThrow();
 });
 
 it('seeds only at a legacy hit, handles interleaved readers and drops bad translations', async () => {
   vi.resetModules();
-  const { runPluginSetup } = await import('../plugin/api.ts');
-  const { sealCockpitItems } = await import('./cockpit-items.ts');
-  const { TranscriptProjection } = await import('./cockpit-transcript-event.ts');
+  const { runPluginSetup } = await import('../../plugin/api.ts');
+  const { sealCockpitPlaces } = await import('./index.ts');
+  const { TranscriptProjection } = await import('./transcript.ts');
   await runPluginSetup(api => {
     api.registerCockpitTranscriptEvent(demo);
     api.registerCockpitTranscriptEvent({ id: 'bad', eventTypes: ['bad.sent'], createTranslator: () => () => { throw Error('failed'); } });
   });
-  sealCockpitItems();
+  sealCockpitPlaces();
   const history = [event(1), event(2, 'text'), event(3), event(4, 'note'), event(5)];
   const read = vi.fn(() => history);
   const projection = new TranscriptProjection(read);
@@ -55,11 +55,11 @@ it('seeds only at a legacy hit, handles interleaved readers and drops bad transl
 
 it('evicts the least recently used run, deletes one run, and clears the store', async () => {
   vi.resetModules();
-  const { runPluginSetup } = await import('../plugin/api.ts');
-  const { sealCockpitItems } = await import('./cockpit-items.ts');
-  const { TranscriptProjection } = await import('./cockpit-transcript-event.ts');
+  const { runPluginSetup } = await import('../../plugin/api.ts');
+  const { sealCockpitPlaces } = await import('./index.ts');
+  const { TranscriptProjection } = await import('./transcript.ts');
   await runPluginSetup(api => api.registerCockpitTranscriptEvent(demo));
-  sealCockpitItems();
+  sealCockpitPlaces();
   const read = vi.fn(() => [event(1)]);
   const projection = new TranscriptProjection(read);
   for (let i = 0; i <= 128; i++) await projection.event(String(i), event(1));
@@ -75,11 +75,11 @@ it('evicts the least recently used run, deletes one run, and clears the store', 
 
 it('seeds once across ephemeral gaps in a complete slice, but never assumes another slice is contiguous', async () => {
   vi.resetModules();
-  const { runPluginSetup } = await import('../plugin/api.ts');
-  const { sealCockpitItems } = await import('./cockpit-items.ts');
-  const { TranscriptProjection } = await import('./cockpit-transcript-event.ts');
+  const { runPluginSetup } = await import('../../plugin/api.ts');
+  const { sealCockpitPlaces } = await import('./index.ts');
+  const { TranscriptProjection } = await import('./transcript.ts');
   await runPluginSetup(api => api.registerCockpitTranscriptEvent(demo));
-  sealCockpitItems();
+  sealCockpitPlaces();
   const lines = [1, 4, 17, 26, 87, 100].map(seq => event(seq));
   const read = vi.fn(() => lines);
   const projection = new TranscriptProjection(read);

@@ -15,8 +15,8 @@ afterEach(() => {
 async function fresh() {
   vi.resetModules();
   const { runPluginSetup } = await import('./api.ts');
-  const cockpit = await import('../core/cockpit-items.ts');
-  return { runPluginSetup, ...cockpit };
+  const { createCockpitPlaces, sealCockpitPlaces } = await import('../core/cockpit-places/index.ts');
+  return { runPluginSetup, createCockpitPlaces, sealCockpitPlaces };
 }
 
 function makeScreenEntry(): string {
@@ -33,7 +33,7 @@ const context = {} as ServerPluginContext;
 const run = { id: 'task-1', status: RUN_STATUS.done, archived: false, automationId: undefined };
 
 it('registers task tabs in a dedicated namespace, validates bounds, rolls back atomically, and seals at boot', async () => {
-  const { runPluginSetup, sealCockpitItems, cockpitNavigation, cockpitTaskTabGroups } = await fresh();
+  const { runPluginSetup, sealCockpitPlaces, createCockpitPlaces } = await fresh();
   const entryPath = makeScreenEntry();
   const contributions = await runPluginSetup(api => {
     api.registerHttpRoute(route);
@@ -48,7 +48,7 @@ it('registers task tabs in a dedicated namespace, validates bounds, rolls back a
     });
   });
   expect(contributions.cockpitTaskTabs).toEqual(['shared']);
-  expect(await cockpitTaskTabGroups(project, run, {})).toEqual([]);
+  expect((await createCockpitPlaces({ env: {} }).taskView(project, run)).tabGroups).toEqual([]);
 
   for (const bad of [
     { id: 'Bad Id', order: 1, tabs: () => [] },
@@ -72,9 +72,10 @@ it('registers task tabs in a dedicated namespace, validates bounds, rolls back a
     api.registerCockpitTaskTab({ id: 'dup', order: 2, tabs: () => [] });
   })).rejects.toThrow(/twice/);
 
-  sealCockpitItems();
-  expect(cockpitNavigation({}).map(item => item.id)).toEqual(['shared']);
-  expect(await cockpitTaskTabGroups(project, run, {})).toEqual([{
+  sealCockpitPlaces();
+  const cockpit = createCockpitPlaces({ env: {} });
+  expect((cockpit.health().navigation ?? []).map(item => item.id)).toEqual(['shared']);
+  expect((await cockpit.taskView(project, run)).tabGroups).toEqual([{
     id: 'shared',
     label: 'Notes',
     icon: 'file-text',
@@ -84,7 +85,7 @@ it('registers task tabs in a dedicated namespace, validates bounds, rolls back a
 });
 
 it('evaluates sync/async providers, enforces target ownership, truncates deterministically, and marks failed artifact providers incomplete', async () => {
-  const { runPluginSetup, sealCockpitItems, cockpitTaskTabGroups } = await fresh();
+  const { runPluginSetup, sealCockpitPlaces, createCockpitPlaces } = await fresh();
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const entryPath = makeScreenEntry();
   const seenRuns: unknown[] = [];
@@ -181,14 +182,12 @@ it('evaluates sync/async providers, enforces target ownership, truncates determi
     });
   });
 
-  sealCockpitItems();
-  const groups = await cockpitTaskTabGroups(
-    project,
-    { ...run, secret: 'stripped' } as typeof run,
-    {},
-    path => path === '/api/v1/notes',
-    30,
-  );
+  sealCockpitPlaces();
+  const { tabGroups: groups } = await createCockpitPlaces({
+    env: {},
+    servesCockpitLink: path => path === '/api/v1/notes',
+    timeoutMs: 30,
+  }).taskView(project, { ...run, secret: 'stripped' } as typeof run);
 
   expect(seenRuns).toEqual([run]);
   expect(Object.isFrozen(seenRuns[0])).toBe(true);
@@ -216,12 +215,16 @@ it('evaluates sync/async providers, enforces target ownership, truncates determi
   expect(warn).toHaveBeenCalled();
 
   // Shadowed GET route is omitted without dropping sibling page tabs.
-  const shadowed = await cockpitTaskTabGroups(project, run, {}, () => false, 30);
+  const { tabGroups: shadowed } = await createCockpitPlaces({
+    env: {},
+    servesCockpitLink: () => false,
+    timeoutMs: 30,
+  }).taskView(project, run);
   expect(shadowed.find(g => g.id === 'owner-links')?.tabs.map(t => t.id)).toEqual(['screen']);
 });
 
 it('starts enabled task-tab watches, isolates throws, and disposes idempotently', async () => {
-  const { runPluginSetup, sealCockpitItems, startCockpitTaskTabWatches } = await fresh();
+  const { runPluginSetup, sealCockpitPlaces, createCockpitPlaces } = await fresh();
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const started: string[] = [];
   const disposed: string[] = [];
@@ -259,9 +262,9 @@ it('starts enabled task-tab watches, isolates throws, and disposes idempotently'
       watch: () => { started.push('disabled'); },
     });
   });
-  sealCockpitItems();
+  sealCockpitPlaces();
 
-  const stop = startCockpitTaskTabWatches(project, context, {});
+  const stop = createCockpitPlaces({ env: {} }).watchTaskTabs(project, context);
   expect(started).toEqual(['first', 'broken-dispose']);
   stop();
   stop();
@@ -271,7 +274,7 @@ it('starts enabled task-tab watches, isolates throws, and disposes idempotently'
 });
 
 it('redacts credentials and strips control characters from task-tab enabled() and tabs() errors', async () => {
-  const { runPluginSetup, sealCockpitItems, cockpitTaskTabGroups } = await fresh();
+  const { runPluginSetup, sealCockpitPlaces, createCockpitPlaces } = await fresh();
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
   await runPluginSetup(api => {
@@ -289,9 +292,9 @@ it('redacts credentials and strips control characters from task-tab enabled() an
       tabs: async () => { throw new Error('upstream 401\r\nBearer super-secret-tabs-token'); },
     });
   });
-  sealCockpitItems();
+  sealCockpitPlaces();
 
-  const groups = await cockpitTaskTabGroups(project, run, {}, undefined, 50);
+  const { tabGroups: groups } = await createCockpitPlaces({ env: {}, timeoutMs: 50 }).taskView(project, run);
   expect(groups).toEqual([
     { id: 'enabled-secret', targetKind: 'artifact', incomplete: true, tabs: [] },
     { id: 'tabs-secret', targetKind: 'artifact', incomplete: true, tabs: [] },
@@ -306,7 +309,7 @@ it('redacts credentials and strips control characters from task-tab enabled() an
 });
 
 it('handles null-prototype rejections, throwing tab getters, shadowed artifact routes, and async watch disposers', async () => {
-  const { runPluginSetup, sealCockpitItems, cockpitTaskTabGroups, startCockpitTaskTabWatches } = await fresh();
+  const { runPluginSetup, sealCockpitPlaces, createCockpitPlaces } = await fresh();
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
   await runPluginSetup(api => {
@@ -344,9 +347,10 @@ it('handles null-prototype rejections, throwing tab getters, shadowed artifact r
       watch: () => async () => { throw new Error('async dispose boom'); },
     });
   });
-  sealCockpitItems();
+  sealCockpitPlaces();
 
-  const groups = await cockpitTaskTabGroups(project, run, {}, () => false, 50);
+  const cockpit = createCockpitPlaces({ env: {}, servesCockpitLink: () => false, timeoutMs: 50 });
+  const { tabGroups: groups } = await cockpit.taskView(project, run);
   expect(groups).toEqual([
     { id: 'null-proto', targetKind: 'artifact', incomplete: true, tabs: [] },
     { id: 'throwing-getter', targetKind: 'artifact', incomplete: true, tabs: [] },
@@ -358,7 +362,7 @@ it('handles null-prototype rejections, throwing tab getters, shadowed artifact r
     },
   ]);
 
-  const stop = startCockpitTaskTabWatches(project, context, {});
+  const stop = cockpit.watchTaskTabs(project, context);
   stop();
   await new Promise(resolve => setImmediate(resolve));
   expect(warn).toHaveBeenCalledWith(expect.stringContaining("'shadowed-art' failed: async dispose boom"));

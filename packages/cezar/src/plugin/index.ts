@@ -52,17 +52,18 @@ export type {
 /** Throw it from a forge's PR wait method to choose the wait error code. */
 export { PrWaitError } from '../core/forge-pr-wait.ts';
 export type { CliCommandDefinition, RootCommandContext, SubcommandRunner } from '../core/cli-registry.ts';
-export type { CockpitSettingsSectionDefinition, CockpitSettingsFieldDefinition } from '../core/cockpit-settings.ts';
 export type { CockpitSettingsField, CockpitSettingsSection, CockpitSettingsEmbeddedField } from '@open-mercato/cezar-contract/cockpit-items';
-export type { CockpitNewTaskOptionDefinition } from '../core/cockpit-new-task-options.ts';
-export type { CockpitTaskBadgeDefinition } from '../core/cockpit-task-badges.ts';
-export type { CockpitTranscriptEventDefinition } from '../core/cockpit-transcript-event.ts';
-export type { CockpitTaskActionDefinition } from '../core/cockpit-task-actions.ts';
-export type { CockpitComponentDefinition } from '../core/cockpit-component-registry.ts';
-export type { CockpitScreenDefinition, CockpitScreenEntityExists } from '../core/cockpit-screen-registry.ts';
 export type {
+  CockpitComponentDefinition,
   CockpitNavigationDefinition,
+  CockpitNewTaskOptionDefinition,
   CockpitPageActionDefinition,
+  CockpitScreenDefinition,
+  CockpitScreenEntityExists,
+  CockpitSettingsFieldDefinition,
+  CockpitSettingsSectionDefinition,
+  CockpitTaskActionDefinition,
+  CockpitTaskBadgeDefinition,
   CockpitTaskFilterDefinition,
   CockpitTaskLineDefinition,
   CockpitTaskRowLabelDefinition,
@@ -71,7 +72,8 @@ export type {
   CockpitTaskRowLabelResolver,
   CockpitTaskSummary,
   CockpitTaskTabDefinition,
-} from '../core/cockpit-items.ts';
+  CockpitTranscriptEventDefinition,
+} from '../core/cockpit-places/index.ts';
 export type {
   CockpitPageAction,
   CockpitScreenSubRoute,

@@ -1,7 +1,7 @@
 import '../built-in-wait-kinds.testkit.ts';
 import { registerBundledRunners } from '../core/bundled-runners.testkit.ts';
 import { sealCapabilities } from '../core/capability-registry.ts';
-import { cockpitItemsSealed, sealCockpitItems } from '../core/cockpit-items.ts';
+import { createCockpitPlaces, sealCockpitPlaces } from '../core/cockpit-places/index.ts';
 import { sealRunners } from '../core/runner-registry.ts';
 import { sealServerHooks, serverHooksSealed } from '../core/server-hook-registry.ts';
 import automationsPlugin from '../features/automations/index.ts';
@@ -33,7 +33,7 @@ if (!serverHooksSealed()) {
   await runPluginSetup(automationsPlugin, { bundledFeature: 'automations', pluginName: 'automations' });
   sealServerHooks();
   sealCapabilities();
-  if (!cockpitItemsSealed()) sealCockpitItems();
+  if (!createCockpitPlaces().sealed) sealCockpitPlaces();
 }
 
 describe('run summaries API', () => {

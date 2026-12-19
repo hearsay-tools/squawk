@@ -4,27 +4,28 @@
  * stages each call. When setup ends without an error and every staged entry passes the checks
  * its live registry applies, all entries commit. Otherwise nothing commits and the error throws.
  */
-import { prepareNewTaskOptions, type CockpitNewTaskOptionDefinition } from '../core/cockpit-new-task-options.ts';
-import { prepareTaskBadges, type CockpitTaskBadgeDefinition } from '../core/cockpit-task-badges.ts';
-import { prepareTranscriptEvents, type CockpitTranscriptEventDefinition } from '../core/cockpit-transcript-event.ts';
-import { prepareTaskActions, type CockpitTaskActionDefinition } from '../core/cockpit-task-actions.ts';
 import { checkActivityRequestReaderRegistration, registerActivityRequestReader, type ActivityRequestReaderDefinition } from '../core/activity-requests-registry.ts';
 import { checkAgentToolRegistration, registerAgentTool, type AgentToolDefinition } from '../ci-wait/tool-registry.ts';
 import { checkCapabilityRegistration, FEATURE_CAPABILITY_OWNERS, registerCapability, type CapabilityDefinition } from '../core/capability-registry.ts';
 import { checkCardKindRegistration, registerCardKind, type AnyCardKindDefinition } from '../core/card-kind-registry.ts';
 import { checkCliCommandRegistration, registerCliCommand, type CliCommandDefinition } from '../core/cli-registry.ts';
-import { prepareCockpitSettings, type CockpitSettingsSectionDefinition, type CockpitSettingsFieldDefinition } from '../core/cockpit-settings.ts';
-import { prepareCockpitComponents, type CockpitComponentDefinition } from '../core/cockpit-component-registry.ts';
-import { prepareCockpitScreens, type CockpitScreenDefinition } from '../core/cockpit-screen-registry.ts';
 import {
-  prepareCockpitItems,
+  prepareCockpitPlaces,
+  type CockpitComponentDefinition,
   type CockpitNavigationDefinition,
+  type CockpitNewTaskOptionDefinition,
   type CockpitPageActionDefinition,
+  type CockpitScreenDefinition,
+  type CockpitSettingsFieldDefinition,
+  type CockpitSettingsSectionDefinition,
+  type CockpitTaskActionDefinition,
+  type CockpitTaskBadgeDefinition,
   type CockpitTaskFilterDefinition,
   type CockpitTaskLineDefinition,
   type CockpitTaskRowLabelDefinition,
   type CockpitTaskTabDefinition,
-} from '../core/cockpit-items.ts';
+  type CockpitTranscriptEventDefinition,
+} from '../core/cockpit-places/index.ts';
 import { checkCompletionObligationRegistration, registerCompletionObligation, type CompletionObligationDefinition } from '../core/completion-obligation-registry.ts';
 import { checkFamilyReconcileParticipantRegistration, registerFamilyReconcileParticipant, type FamilyReconcileParticipantDefinition } from '../core/family-reconcile-registry.ts';
 import { checkForgeRegistration, registerForge, type ForgeDefinition } from '../core/forge-registry.ts';
@@ -445,23 +446,9 @@ export async function runPluginSetup(plugin: SquawkPlugin, owner: PluginSetupOwn
     open = false;
   }
   checkStaged(staged, owner);
-  const screens = prepareCockpitScreens(staged.cockpitScreens, owner.bundledFeature);
-  const components = prepareCockpitComponents(staged.cockpitComponents, owner.bundledFeature);
-  const commitCockpitItems = prepareCockpitItems(staged, screens.entries, owner.pluginName ?? owner.bundledFeature);
-  const commitTaskBadges = prepareTaskBadges(staged.cockpitTaskBadges);
-  const commitTranscriptEvents = prepareTranscriptEvents(staged.cockpitTranscriptEvents, owner.bundledFeature);
-  const commitActions = prepareTaskActions(staged.cockpitTaskActions, id => components.owns(id, 'task-dialog'));
-  const commitOptions = prepareNewTaskOptions(staged.cockpitNewTaskOptions, owner.bundledFeature);
-  const commitSettings = prepareCockpitSettings(staged.cockpitSettingsSections, staged.cockpitSettingsFields, staged.httpRoutes, components.owns);
+  const commitCockpitPlaces = prepareCockpitPlaces(staged, owner);
   const report = contributions(staged);
   commitStaged(staged, owner);
-  screens.commit();
-  components.commit();
-  commitCockpitItems();
-  commitTaskBadges();
-  commitTranscriptEvents();
-  commitActions();
-  commitOptions();
-  commitSettings();
+  commitCockpitPlaces();
   return report;
 }

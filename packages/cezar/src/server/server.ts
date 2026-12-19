@@ -36,10 +36,7 @@ import type { HealthResponse } from '@open-mercato/cezar-contract/health';
 import { createHealthCache, HEALTH_TTL_MS, healthCors } from './health-cache.ts';
 import { authorityOfHost, authorityOfOrigin, hostnameOfHost, hostnameOfOrigin } from './host-authority.ts';
 import { createCockpitScreenRoutes } from './cockpit-screen-serve.ts';
-import { prepareCockpitTaskRowLabels } from '../core/cockpit-items.ts';
-import { screenHealth } from '../core/cockpit-screen-registry.ts';
-import { componentHealth } from '../core/cockpit-component-registry.ts';
-import { cockpitHealthItems } from './cockpit-items-routes.ts';
+import { createCockpitPlaces } from '../core/cockpit-places/index.ts';
 import { createTaskTabDemandTracker } from './cockpit-task-tab-watch.ts';
 import { pluginHealth, pluginLoadReport } from '../plugin/loader.ts';
 import { createBackendChecks } from './backend-checks.ts';
@@ -527,6 +524,9 @@ export function createApp(deps: ServerDeps): AppType {
     stamp: environmentStamp,
     onChange: (checks) => { void healthCache.patch((payload) => ({ ...inCurrentMode(payload), checks })).catch(() => {}); },
   });
+  const cockpitPlaces = createCockpitPlaces({
+    servesCockpitLink: (path, method) => servesCockpitLink(path, method),
+  });
   let bootRepoRoot: string | undefined;
   const trimHealthRepo = (repo: RepoInfo | null, localHandoff: boolean, fullRoot?: string): RepoInfo | null =>
     repo ? { ...repo, root: localHandoff ? (fullRoot ?? repo.root) : basename(repo.root) } : null;
@@ -546,9 +546,7 @@ export function createApp(deps: ServerDeps): AppType {
     const caps = capabilities();
     return {
       version,
-      ...screenHealth(),
-      ...componentHealth(),
-      ...cockpitHealthItems(servesCockpitLink),
+      ...cockpitPlaces.health(),
       // Spread rather than `latestVersion: update?.latest`: an `undefined` VALUE is dropped by
       // JSON.stringify, so the key is absent on the wire — but writing it unconditionally types
       // the key as always-present, which is a shape no client ever receives. The contract schema
@@ -586,17 +584,8 @@ export function createApp(deps: ServerDeps): AppType {
   const inCurrentMode = (payload: Awaited<ReturnType<typeof healthSnapshot>>) => {
     const caps = capabilities();
     const repoRoot = bootRoot === undefined ? null : (caps.localHandoff ? bootRoot : basename(bootRoot));
-    const {
-      navigation: _previous,
-      cockpitSettingsSections: _previousSettings,
-      cockpitSettingsFields: _previousFields,
-      cockpitTaskFilters: _previousFilters,
-      cockpitPageActions: _previousPageActions,
-      ...snapshot
-    } = payload;
     return {
-      ...snapshot,
-      ...cockpitHealthItems(servesCockpitLink),
+      ...cockpitPlaces.overlayHealth(payload),
       capabilities: caps,
       repoRoot,
       repo: trimHealthRepo(payload.repo, caps.localHandoff, bootRepoRoot),
@@ -758,7 +747,7 @@ export function createApp(deps: ServerDeps): AppType {
     onWorkspaceEvent: (listener) => workspaceEvents.on(listener),
     onUsage,
     allUsage,
-    prepareRowLabels: (project) => prepareCockpitTaskRowLabels(project, process.env),
+    prepareRowLabels: (project) => cockpitPlaces.taskList(project),
     withLiveUsage,
   });
 

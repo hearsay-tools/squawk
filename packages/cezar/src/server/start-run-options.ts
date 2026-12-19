@@ -8,7 +8,7 @@ import type { Home } from '../home/home.ts';
  * hits is the one it gets. None of them touches a route or a Hono context: the route stays in
  * its family chain, which is what keeps it in `AppType`.
  */
-import { TaskOptionError, validateNewTaskOptions } from '../core/cockpit-new-task-options.ts';
+import { createCockpitPlaces, TaskOptionError } from '../core/cockpit-places/index.ts';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../core/agent-model-policy.ts';
 
 import type { ProviderId } from '../core/provider-auth.ts';
@@ -238,7 +238,7 @@ export async function startOperatorRun(
   if (blocked) return blocked;
   const badProfile = await agentProfileRefusal(deps.resolveWorkspaceProfile, runner, body.agentProfile);
   if (badProfile) return badProfile;
-  const refusal = await validateNewTaskOptions({ id: projectId, root: repoRoot, home: deps.home }, body.pluginOptions, process.env);
+  const refusal = await createCockpitPlaces().validateNewTaskOptions({ id: projectId, root: repoRoot, home: deps.home }, body.pluginOptions);
   if (refusal) return refusal;
   try {
     return launchRun(manager, workflow, startRunInput(body), clientRequest);

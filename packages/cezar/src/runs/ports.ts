@@ -19,7 +19,7 @@ import type { RunDatabase } from './run-database.ts';
 import type { RunStoreOpenError } from './store-open-error.ts';
 import type { TranscriptFacts } from './transcript-facts.ts';
 import type { WorkerExecution } from './worker-execution.ts';
-import type { CockpitTaskSummary } from '../core/cockpit-items.ts';
+import type { CockpitTaskSummary } from '../core/cockpit-places/primitives.ts';
 import type { WorkerProcessRecord } from '../core/process-stat.ts';
 import type { AgentRunSpec } from '../core/agent-runner.ts';
 import type { SpawnScope } from '../core/spawn-scope.ts';

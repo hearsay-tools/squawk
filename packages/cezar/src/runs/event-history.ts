@@ -1,4 +1,4 @@
-import { TranscriptProjection } from '../core/cockpit-transcript-event.ts';
+import { TranscriptProjection } from '../core/cockpit-places/transcript.ts';
 import { createInterface } from 'node:readline';
 import { Readable } from 'node:stream';
 import { z } from 'zod';

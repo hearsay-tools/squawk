@@ -6,9 +6,12 @@ afterEach(() => { vi.restoreAllMocks(); });
 async function fresh() {
   vi.resetModules();
   const { runPluginSetup } = await import('./api.ts');
-  const cockpit = await import('../core/cockpit-items.ts');
-  return { runPluginSetup, ...cockpit };
+  const places = await import('../core/cockpit-places/index.ts');
+  const { initialRunOptions } = await import('../core/cockpit-places/run-options.ts');
+  return { runPluginSetup, ...places, initialRunOptions };
 }
+
+const fakeProject = { id: 'p1', root: '/repo', dataDir: '/repo/.ai/squawk' } as never;
 
 const route = { id: 'notice', method: 'GET', path: '/api/v1/notice', handle: () => new Response() } as const;
 const target = { kind: 'route', path: route.path } as const;
@@ -16,7 +19,7 @@ const item = { id: 'notice', scope: 'project', label: 'Notice', icon: 'Bell', or
 const run = { id: 'task', status: RUN_STATUS.done, archived: false, automationId: 'auto' };
 
 it('resolves routes after setup, orders visible links by order then ID and seals snapshots', async () => {
-  const { runPluginSetup, cockpitNavigation, sealCockpitItems } = await fresh();
+  const { runPluginSetup, createCockpitPlaces, sealCockpitPlaces } = await fresh();
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const mutable = { ...item, target: { ...target } };
   const earlyRoute = { id: 'early', method: 'GET', path: '/api/v1/early', handle: () => new Response() } as const;
@@ -30,11 +33,13 @@ it('resolves routes after setup, orders visible links by order then ID and seals
     api.registerHttpRoute(earlyRoute);
     api.registerHttpRoute(hiddenRoute);
   });
-  expect(cockpitNavigation({})).toEqual([]);
-  sealCockpitItems();
+  expect(createCockpitPlaces({ env: {} }).health().navigation ?? []).toEqual([]);
+  sealCockpitPlaces();
   Object.assign(mutable.target, { path: '/other' });
-  expect(cockpitNavigation({ SHOW: 'yes' }).map(link => link.id)).toEqual(['early', 'all', 'notice']);
-  expect(cockpitNavigation({})).toEqual([expect.objectContaining({ id: 'early' }), item]);
+  const shown = createCockpitPlaces({ env: { SHOW: 'yes' } }).health();
+  expect((shown.navigation ?? []).map(link => link.id)).toEqual(['early', 'all', 'notice']);
+  const overlaid = createCockpitPlaces({ env: {} }).overlayHealth(shown as Record<string, unknown>);
+  expect(overlaid.navigation).toEqual([expect.objectContaining({ id: 'early' }), item]);
   expect(warn).toHaveBeenCalledWith(expect.stringContaining("'hidden' failed"));
   await expect(runPluginSetup(api => api.registerCockpitTaskLine({ id: 'late', render: () => null }))).rejects.toThrow(/sealed/);
 });
@@ -43,15 +48,15 @@ it.each([
   { ...route, method: 'POST' }, { ...route, method: 'ALL' },
   { ...route, path: '/api/v1/:id' }, { ...route, path: '/api/v1/news/*' },
 ] as const)('rejects $method $path as a target without committing the route or provider', async handler => {
-  const { runPluginSetup, sealCockpitItems, cockpitTaskLines } = await fresh();
+  const { runPluginSetup, sealCockpitPlaces, createCockpitPlaces } = await fresh();
   await expect(runPluginSetup(api => {
     api.registerHttpRoute(handler);
     api.registerCockpitTaskLine({ id: 'partial', render: () => ({ text: 'partial' }) });
     api.registerCockpitNavigation({ ...item, target: { ...target, path: handler.path } });
   })).rejects.toThrow(/Cockpit/);
   await runPluginSetup(api => api.registerHttpRoute(route));
-  sealCockpitItems();
-  expect(cockpitTaskLines(run, {})).toEqual([]);
+  sealCockpitPlaces();
+  expect((await createCockpitPlaces({ env: {} }).taskView(fakeProject, run)).lines).toEqual([]);
 });
 
 it('rejects invalid IDs, duplicates across kinds and plugins, and repeated destinations within a setup', async () => {
@@ -73,7 +78,7 @@ it('rejects invalid IDs, duplicates across kinds and plugins, and repeated desti
 });
 
 it('isolates broken providers, passes only task facts and checks ownership on each render', async () => {
-  const { runPluginSetup, sealCockpitItems, cockpitTaskLines } = await fresh();
+  const { runPluginSetup, sealCockpitPlaces, createCockpitPlaces } = await fresh();
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const link = { label: 'Notice', target };
   await runPluginSetup(api => {
@@ -89,17 +94,17 @@ it('isolates broken providers, passes only task facts and checks ownership on ea
   await runPluginSetup(api => api.registerCockpitTaskLine({ id: 'spoof', render: () => ({ id: 'other', text: 'wrong ID' }) }));
   const render = vi.fn(() => ({ text: 'OK' }));
   await runPluginSetup(api => api.registerCockpitTaskLine({ id: 'ok', render }));
-  sealCockpitItems();
+  sealCockpitPlaces();
   const ok = { id: 'ok', text: 'OK' };
   const task = { ...run, privateData: 'hidden' };
-  expect(cockpitTaskLines(task, {})).toEqual([ok]);
+  expect((await createCockpitPlaces({ env: {} }).taskView(fakeProject, task)).lines).toEqual([ok]);
   expect(warn).toHaveBeenCalledWith(expect.stringContaining("'broken' failed"));
   expect(render).toHaveBeenCalledWith(run, {});
-  expect(cockpitTaskLines(run, { SHOW: 'yes' })).toEqual([{ id: 'mine', text: 'Open', link }, ok]);
+  expect((await createCockpitPlaces({ env: { SHOW: 'yes' } }).taskView(fakeProject, run)).lines).toEqual([{ id: 'mine', text: 'Open', link }, ok]);
 });
 
 it('registers task filters in their own namespace, validates bounds and rolls back failures atomically', async () => {
-  const { runPluginSetup, sealCockpitItems, cockpitTaskFilters, cockpitNavigation, MAX_COCKPIT_TASK_FILTERS } = await fresh();
+  const { runPluginSetup, sealCockpitPlaces, createCockpitPlaces, MAX_COCKPIT_TASK_FILTERS } = await fresh();
   // Same ID across navigation and taskFilter namespaces is allowed.
   const contributions = await runPluginSetup(api => {
     api.registerHttpRoute(route);
@@ -109,7 +114,7 @@ it('registers task filters in their own namespace, validates bounds and rolls ba
     api.registerCockpitTaskFilter({ id: 'alpha', label: 'Alpha', order: 10, matches: () => false });
   });
   expect(contributions.cockpitTaskFilters).toEqual(['shared', 'beta', 'alpha']);
-  expect(cockpitTaskFilters({})).toEqual([]);
+  expect(createCockpitPlaces({ env: {} }).health().cockpitTaskFilters ?? []).toEqual([]);
 
   // Reserved IDs, duplicates inside taskFilter, bad schema, and async callbacks all roll back the whole plugin.
   for (const bad of [
@@ -145,16 +150,16 @@ it('registers task filters in their own namespace, validates bounds and rolls ba
     api.registerCockpitTaskFilter({ id: 'seventeenth', label: 'Too many', order: 99, matches: () => false });
   })).rejects.toThrow(/at most 16/);
 
-  sealCockpitItems();
-  expect(cockpitNavigation({}).map(link => link.id)).toEqual(['shared']);
-  expect(cockpitTaskFilters({}).slice(0, 3).map(filter => filter.id)).toEqual(['alpha', 'beta', 'shared']);
-  expect(cockpitTaskFilters({ BETA: '0' }).map(filter => filter.id)).not.toContain('beta');
-  expect(cockpitTaskFilters({}).map(filter => filter.id)).not.toContain('innocent');
+  sealCockpitPlaces();
+  expect((createCockpitPlaces({ env: {} }).health().navigation ?? []).map(link => link.id)).toEqual(['shared']);
+  expect((createCockpitPlaces({ env: {} }).health().cockpitTaskFilters ?? []).slice(0, 3).map(filter => filter.id)).toEqual(['alpha', 'beta', 'shared']);
+  expect((createCockpitPlaces({ env: { BETA: '0' } }).health().cockpitTaskFilters ?? []).map(filter => filter.id)).not.toContain('beta');
+  expect((createCockpitPlaces({ env: {} }).health().cockpitTaskFilters ?? []).map(filter => filter.id)).not.toContain('innocent');
   await expect(runPluginSetup(api => api.registerCockpitTaskFilter({ id: 'late', label: 'Late', order: 1, matches: () => false }))).rejects.toThrow(/sealed/);
 });
 
 it('projects active filters, marks throwing or invalid predicates unknown, and excludes unknown runs from direct and filter sweeps', async () => {
-  const { runPluginSetup, sealCockpitItems, projectCockpitTaskFilters, resolveCockpitTaskFilterPredicate } = await fresh();
+  const { runPluginSetup, sealCockpitPlaces, createCockpitPlaces } = await fresh();
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const seen: unknown[] = [];
   await runPluginSetup(api => {
@@ -172,7 +177,7 @@ it('projects active filters, marks throwing or invalid predicates unknown, and e
       },
     });
   });
-  sealCockpitItems();
+  sealCockpitPlaces();
 
   const directRun = { id: 'plain', status: RUN_STATUS.done, archived: false, automationId: undefined };
   const flaggedRun = { id: 'flag-1', status: RUN_STATUS.done, archived: false, automationId: undefined };
@@ -180,36 +185,39 @@ it('projects active filters, marks throwing or invalid predicates unknown, and e
   const asyncRun = { id: 'async-ret', status: RUN_STATUS.done, archived: false, automationId: undefined };
   const nonBoolRun = { id: 'non-bool', status: RUN_STATUS.done, archived: false, automationId: undefined };
 
-  expect(projectCockpitTaskFilters({ ...directRun, secret: 'nope' } as typeof directRun, {})).toEqual({});
+  const defaultBatch = createCockpitPlaces({ env: {} }).taskList();
+  const disabledBatch = createCockpitPlaces({ env: { ON: '0' } }).taskList();
+
+  expect(defaultBatch.projectRun({ ...directRun, secret: 'nope' } as typeof directRun)).toEqual({});
   expect(seen[0]).toEqual(directRun);
   expect(Object.isFrozen(seen[0])).toBe(true);
-  expect(projectCockpitTaskFilters(flaggedRun, {})).toEqual({ cockpitFilters: ['flagged'] });
-  expect(projectCockpitTaskFilters(flaggedRun, { ON: '0' })).toEqual({});
-  expect(projectCockpitTaskFilters(throwingRun, {})).toEqual({ cockpitFilterUnknown: true });
-  expect(projectCockpitTaskFilters(asyncRun, {})).toEqual({ cockpitFilterUnknown: true });
-  expect(projectCockpitTaskFilters(nonBoolRun, {})).toEqual({ cockpitFilterUnknown: true });
+  expect(defaultBatch.projectRun(flaggedRun)).toEqual({ cockpitFilters: ['flagged'] });
+  expect(disabledBatch.projectRun(flaggedRun)).toEqual({});
+  expect(defaultBatch.projectRun(throwingRun)).toEqual({ cockpitFilterUnknown: true });
+  expect(defaultBatch.projectRun(asyncRun)).toEqual({ cockpitFilterUnknown: true });
+  expect(defaultBatch.projectRun(nonBoolRun)).toEqual({ cockpitFilterUnknown: true });
   expect(warn).toHaveBeenCalledWith(expect.stringContaining("'flaky' failed"));
 
-  expect(resolveCockpitTaskFilterPredicate(undefined, {})).toBeUndefined();
-  expect(resolveCockpitTaskFilterPredicate('unknown', {})).toBeNull();
-  expect(resolveCockpitTaskFilterPredicate('all', {})).toBeNull();
-  expect(resolveCockpitTaskFilterPredicate('flagged', { ON: '0' })).toBeNull();
+  expect(defaultBatch.filterPredicate(undefined)).toBeUndefined();
+  expect(defaultBatch.filterPredicate('unknown')).toBeNull();
+  expect(defaultBatch.filterPredicate('all')).toBeNull();
+  expect(disabledBatch.filterPredicate('flagged')).toBeNull();
 
-  const directPredicate = resolveCockpitTaskFilterPredicate('direct', {})!;
+  const directPredicate = defaultBatch.filterPredicate('direct')!;
   expect(directPredicate(directRun)).toBe(true);
   expect(directPredicate(flaggedRun)).toBe(false);
   expect(directPredicate(throwingRun)).toBe(false);
   expect(directPredicate(asyncRun)).toBe(false);
   expect(directPredicate(nonBoolRun)).toBe(false);
 
-  const flakyPredicate = resolveCockpitTaskFilterPredicate('flaky', {})!;
+  const flakyPredicate = defaultBatch.filterPredicate('flaky')!;
   expect(flakyPredicate({ id: 'flaky-hit', status: RUN_STATUS.done, archived: false })).toBe(true);
   expect(flakyPredicate(throwingRun)).toBe(false);
   expect(flakyPredicate(directRun)).toBe(false);
 });
 
 it('registers task-row labels in their own namespace, validates bounds, rolls back failures atomically, and seals at boot', async () => {
-  const { runPluginSetup, sealCockpitItems, prepareCockpitTaskRowLabels, cockpitNavigation, cockpitTaskFilters } = await fresh();
+  const { runPluginSetup, sealCockpitPlaces, createCockpitPlaces } = await fresh();
   const project = { id: 'demo', root: '/repo', dataDir: '/repo/.ai/squawk' };
   // Same ID reused across navigation, taskFilter, and taskRowLabel namespaces is accepted.
   const contributions = await runPluginSetup(api => {
@@ -223,7 +231,7 @@ it('registers task-row labels in their own namespace, validates bounds, rolls ba
     });
   });
   expect(contributions.cockpitTaskRowLabels).toEqual(['shared']);
-  expect(prepareCockpitTaskRowLabels(project, {}).project(run)).toBeUndefined();
+  expect(createCockpitPlaces({ env: {} }).taskList(project).projectRowLabels(run)).toBeUndefined();
 
   // Bad IDs, duplicates, float order, unknown keys, and async callbacks roll back the whole plugin setup.
   for (const bad of [
@@ -244,15 +252,16 @@ it('registers task-row labels in their own namespace, validates bounds, rolls ba
     api.registerCockpitTaskRowLabel({ id: 'dup', order: 2, prepare: () => null });
   })).rejects.toThrow(/twice/);
 
-  sealCockpitItems();
-  expect(cockpitNavigation({}).map(link => link.id)).toEqual(['shared']);
-  expect(cockpitTaskFilters({}).map(filter => filter.id)).toEqual(['shared']);
-  expect(prepareCockpitTaskRowLabels(project, {}).project(run)).toEqual([{ id: 'shared', text: 'Shared label' }]);
+  sealCockpitPlaces();
+  const cockpit = createCockpitPlaces({ env: {} });
+  expect((cockpit.health().navigation ?? []).map(link => link.id)).toEqual(['shared']);
+  expect((cockpit.health().cockpitTaskFilters ?? []).map(filter => filter.id)).toEqual(['shared']);
+  expect(cockpit.taskList(project).projectRowLabels(run)).toEqual([{ id: 'shared', text: 'Shared label' }]);
   await expect(runPluginSetup(api => api.registerCockpitTaskRowLabel({ id: 'late', order: 1, prepare: () => null }))).rejects.toThrow(/sealed/);
 });
 
 it('prepares once per project batch (500 runs), sorts by (order, id), caps at 4 labels, and isolates broken providers', async () => {
-  const { runPluginSetup, sealCockpitItems, prepareCockpitTaskRowLabels } = await fresh();
+  const { runPluginSetup, sealCockpitPlaces, createCockpitPlaces } = await fresh();
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const seenProjects: unknown[] = [];
   const seenSummaries: unknown[] = [];
@@ -289,12 +298,12 @@ it('prepares once per project batch (500 runs), sorts by (order, id), caps at 4 
     api.registerCockpitTaskRowLabel({ id: 'fourth', order: 40, prepare: () => () => ({ text: 'Fourth' }) });
     api.registerCockpitTaskRowLabel({ id: 'fifth-capped', order: 50, prepare: () => () => ({ text: 'Fifth' }) });
   });
-  sealCockpitItems();
+  sealCockpitPlaces();
 
   const project = { id: 'demo', root: '/repo', dataDir: '/repo/.ai/squawk', secret: 'strip-me' };
-  const batch = prepareCockpitTaskRowLabels(project as { id: string; root: string; dataDir: string }, {});
+  const batch = createCockpitPlaces({ env: {} }).taskList(project as { id: string; root: string; dataDir: string });
   const results = Array.from({ length: 500 }, (_, i) =>
-    batch.project({ id: `r-${i}`, status: RUN_STATUS.done, archived: false, extra: 'strip-me' } as unknown as typeof run));
+    batch.projectRowLabels({ id: `r-${i}`, status: RUN_STATUS.done, archived: false, extra: 'strip-me' } as unknown as typeof run));
 
   expect(prepareCount).toHaveBeenCalledTimes(1);
   expect(seenProjects).toEqual([{ id: 'demo', root: '/repo', dataDir: '/repo/.ai/squawk' }]);
@@ -315,7 +324,7 @@ it('prepares once per project batch (500 runs), sorts by (order, id), caps at 4 
 });
 
 it('warns once per invalid row label naming plugin and place without leaking label values, keeps sibling labels, and stays silent on null', async () => {
-  const { runPluginSetup, sealCockpitItems, prepareCockpitTaskRowLabels } = await fresh();
+  const { runPluginSetup, sealCockpitPlaces, createCockpitPlaces } = await fresh();
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const secretText = 'SECRET_LABEL_VALUE_DO_NOT_LOG';
   const secretTitle = 'SECRET_TITLE_VALUE_DO_NOT_LOG';
@@ -361,14 +370,14 @@ it('warns once per invalid row label naming plugin and place without leaking lab
     });
   }, { pluginName: 'good-plugin' });
 
-  sealCockpitItems();
+  sealCockpitPlaces();
   const project = { id: 'demo', root: '/repo', dataDir: '/repo/.ai/squawk' };
 
   // Repeated calls across multiple batches and 100 runs emit each warning only once.
   for (let batchIndex = 0; batchIndex < 3; batchIndex++) {
-    const batch = prepareCockpitTaskRowLabels(project, {});
+    const batch = createCockpitPlaces({ env: {} }).taskList(project);
     for (let i = 0; i < 40; i++) {
-      const projected = batch.project({ id: `r-${batchIndex}-${i}`, status: RUN_STATUS.done, archived: false });
+      const projected = batch.projectRowLabels({ id: `r-${batchIndex}-${i}`, status: RUN_STATUS.done, archived: false });
       expect(projected).toEqual([{ id: 'healthy', text: 'Healthy' }]);
     }
   }
@@ -391,7 +400,7 @@ it('warns once per invalid row label naming plugin and place without leaking lab
 });
 
 it('registers page actions in their own namespace, checks same-plugin ownership, enforces bounds and caps at 8 per page', async () => {
-  const { runPluginSetup, sealCockpitItems, cockpitPageActions, cockpitNavigation } = await fresh();
+  const { runPluginSetup, sealCockpitPlaces, createCockpitPlaces } = await fresh();
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const screenEntry = new URL('../../scripts/check-pack.mjs', import.meta.url).pathname;
 
@@ -415,7 +424,7 @@ it('registers page actions in their own namespace, checks same-plugin ownership,
     });
   });
   expect(contributions.cockpitPageActions).toEqual(['shared', 'screen-child', 'broken-enabled', 'async-ret']);
-  expect(cockpitPageActions({})).toEqual([]);
+  expect(createCockpitPlaces({ env: {} }).health().cockpitPageActions ?? []).toEqual([]);
 
   // Same-plugin ownership, duplicate ID within pageAction, invalid schema, and async enabled all roll back atomically.
   for (const bad of [
@@ -456,16 +465,16 @@ it('registers page actions in their own namespace, checks same-plugin ownership,
     api.registerCockpitPageAction({ id: 'git-only', page: '/git', label: 'Git tool', order: 1, target: { kind: 'page', path: '/extra' } });
   });
 
-  sealCockpitItems();
-  expect(cockpitNavigation({}).map(n => n.id)).toEqual(['shared']);
+  sealCockpitPlaces();
+  expect((createCockpitPlaces({ env: {} }).health().navigation ?? []).map(n => n.id)).toEqual(['shared']);
 
-  const all = cockpitPageActions({});
+  const all = createCockpitPlaces({ env: {} }).health().cockpitPageActions ?? [];
   expect(all.filter(a => a.page === '/github').map(a => a.id)).toEqual([
     'screen-child', 'shared', 'gh-00', 'gh-01', 'gh-02', 'gh-03', 'gh-04', 'gh-05',
   ]);
   expect(all.filter(a => a.page === '/git').map(a => a.id)).toEqual(['git-only']);
-  expect(cockpitPageActions({ HIDE: '1' }).map(a => a.id)).not.toContain('screen-child');
-  expect(cockpitPageActions({}, path => path !== route.path).map(a => a.id)).not.toContain('shared');
+  expect((createCockpitPlaces({ env: { HIDE: '1' } }).health().cockpitPageActions ?? []).map(a => a.id)).not.toContain('screen-child');
+  expect((createCockpitPlaces({ env: {}, servesCockpitLink: path => path !== route.path }).health().cockpitPageActions ?? []).map(a => a.id)).not.toContain('shared');
   expect(warn).toHaveBeenCalledWith(expect.stringContaining("'broken-enabled' failed"));
   await expect(runPluginSetup(api => {
     api.registerCockpitPageAction({ id: 'late', page: '/github', label: 'Late', order: 1, target: { kind: 'page', path: '/notes' } });
@@ -475,9 +484,8 @@ it('registers page actions in their own namespace, checks same-plugin ownership,
 const requestKind = 'request' as const;
 
 it('captures only local task dialogs and handlers, drops bad siblings and seals registration atomically', async () => {
-  const { runPluginSetup, sealCockpitItems } = await fresh();
-  const { cockpitTaskActions } = await import('../core/cockpit-task-actions.ts');
-  const project = {} as Parameters<typeof cockpitTaskActions>[0];
+  const { runPluginSetup, sealCockpitPlaces, createCockpitPlaces } = await fresh();
+  const project = {} as never;
   const component = { id: 'editor', place: 'task-dialog', title: 'Edit', entryPath: import.meta.filename } as const;
   const handlers: Record<string, () => Promise<void>> = { save: async () => {} };
   const row = { id: 'edit', order: 1, label: 'Edit', icon: 'edit' };
@@ -504,17 +512,17 @@ it('captures only local task dialogs and handlers, drops bad siblings and seals 
   await runPluginSetup(api => api.registerCockpitTaskAction({ ...provider, id: 'other', actions: () => [
     { ...dialog, id: 'foreign' }, { ...row, id: 'foreign-save', action: { kind: requestKind, actionId: 'save' } },
   ] }));
-  expect(await cockpitTaskActions(project, run, {})).toEqual([]);
-  sealCockpitItems();
-  expect((await cockpitTaskActions(project, run, {}))[0]?.action.providerId).toBe('tools');
-  expect((await cockpitTaskActions(project, run, {})).map(item => item.id)).toEqual(['edit', 'row0', 'row1', 'row2', 'row3', 'row4', 'row5', 'row6']);
+  const cockpit = createCockpitPlaces({ env: {} });
+  expect((await cockpit.taskView(project, run)).actions).toEqual([]);
+  sealCockpitPlaces();
+  expect((await cockpit.taskView(project, run)).actions[0]?.action.providerId).toBe('tools');
+  expect((await cockpit.taskView(project, run)).actions.map(item => item.id)).toEqual(['edit', 'row0', 'row1', 'row2', 'row3', 'row4', 'row5', 'row6']);
   await expect(runPluginSetup(api => api.registerCockpitTaskAction({ ...provider, id: 'late' }))).rejects.toThrow(/sealed/);
 });
 
 it('isolates failed actions and times out reads and dispatch after five seconds', async () => {
-  const { runPluginSetup, sealCockpitItems } = await fresh();
-  const { cockpitTaskActions, dispatchTaskAction } = await import('../core/cockpit-task-actions.ts');
-  const project = {} as Parameters<typeof cockpitTaskActions>[0];
+  const { runPluginSetup, sealCockpitPlaces, createCockpitPlaces } = await fresh();
+  const project = {} as never;
   const hang = () => new Promise<never>(() => {});
   await runPluginSetup(api => {
     api.registerCockpitTaskAction({ id: 'slow', order: 1, actions: hang, handlers: { wait: hang } });
@@ -523,19 +531,20 @@ it('isolates failed actions and times out reads and dispatch after five seconds'
       { id: 'go', order: 1, label: 'Go', icon: 'go', action: { kind: requestKind, actionId: 'go' } },
     ] });
   });
-  sealCockpitItems();
+  sealCockpitPlaces();
+  const cockpit = createCockpitPlaces({ env: {} });
   vi.useFakeTimers();
   try {
-    const read = cockpitTaskActions(project, run, {});
-    const write = dispatchTaskAction(project, run, 'wait', { providerId: 'slow' }, {});
+    const read = cockpit.taskView(project, run);
+    const write = cockpit.taskAction(project, run, 'wait', { providerId: 'slow' });
     await vi.advanceTimersByTimeAsync(5000);
-    expect((await read).map(item => item.id)).toEqual(['go']);
+    expect((await read).actions.map(item => item.id)).toEqual(['go']);
     expect(await write).toBe('failed');
   } finally { vi.useRealTimers(); }
 });
 
 it('stages new-task options atomically, reserves notify and seals the registry', async () => {
-  const { runPluginSetup, sealCockpitItems } = await fresh();
+  const { runPluginSetup, sealCockpitPlaces } = await fresh();
   const option = { id: 'notes', order: 1, group: 'run', describe: () => null } as const;
   await expect(runPluginSetup(api => {
     api.registerCockpitNewTaskOption(option);
@@ -545,13 +554,12 @@ it('stages new-task options atomically, reserves notify and seals the registry',
   await expect(runPluginSetup(api => api.registerCockpitNewTaskOption({ ...option, order: 1.1 }))).rejects.toThrow();
   await runPluginSetup(api => api.registerCockpitNewTaskOption(option));
   await expect(runPluginSetup(api => api.registerCockpitNewTaskOption(option))).rejects.toThrow();
-  sealCockpitItems();
+  sealCockpitPlaces();
   await expect(runPluginSetup(api => api.registerCockpitNewTaskOption({ ...option, id: 'late' }))).rejects.toThrow(/sealed/);
 });
 
 it('limits ordered options after isolating disabled, malformed, throwing and slow providers', async () => {
-  const { runPluginSetup, sealCockpitItems } = await fresh();
-  const { cockpitNewTaskOptions, validateNewTaskOptions, initialRunOptions } = await import('../core/cockpit-new-task-options.ts');
+  const { runPluginSetup, sealCockpitPlaces, createCockpitPlaces, initialRunOptions } = await fresh();
   const { Home } = await import('../home/home.ts');
   const project = { id: 'p', root: '/repo', home: Home.sandbox('/tmp/home') };
   const option = { order: 2, group: 'access', describe: () => ({ kind: 'toggle' as const, label: 'Notes', defaultValue: true }) } as const;
@@ -563,23 +571,23 @@ it('limits ordered options after isolating disabled, malformed, throwing and slo
     api.registerCockpitNewTaskOption({ ...option, id: 'fail', describe: () => { throw Error('failed'); }, onRunStart: () => ({ notify: true }) });
     api.registerCockpitNewTaskOption({ ...option, id: 'slow', describe: () => new Promise<never>(() => {}), validate: () => new Promise<never>(() => {}) });
   });
-  sealCockpitItems();
+  sealCockpitPlaces();
+  const cockpit = createCockpitPlaces({ env: {} });
   vi.useFakeTimers();
   try {
-    const options = cockpitNewTaskOptions(project, {});
-    const refusal = validateNewTaskOptions(project, { slow: false }, {});
+    const options = cockpit.listNewTaskOptions(project);
+    const refusal = cockpit.validateNewTaskOptions(project, { slow: false });
     await vi.advanceTimersByTimeAsync(5001);
     expect((await options).map(o => o.id)).toEqual(['zz','r','s','t','u','v','w','x']);
     expect(await refusal).toMatchObject({ status: 400 });
-    expect(await validateNewTaskOptions(project, { disabled: false }, {})).toMatchObject({ status: 400 });
-    expect(await validateNewTaskOptions(project, { zz: true }, {})).toEqual({ status: 400, error: 'refused' });
+    expect(await cockpit.validateNewTaskOptions(project, { disabled: false })).toMatchObject({ status: 400 });
+    expect(await cockpit.validateNewTaskOptions(project, { zz: true })).toEqual({ status: 400, error: 'refused' });
     expect(() => initialRunOptions({ fail: true })).toThrow();
   } finally { vi.useRealTimers(); }
 });
 
 it('seals atomic badge providers, isolates slow and invalid badges and caps in order', async () => {
-  const { runPluginSetup, sealCockpitItems } = await fresh();
-  const { cockpitTaskBadges } = await import('../core/cockpit-task-badges.ts');
+  const { runPluginSetup, sealCockpitPlaces, createCockpitPlaces } = await fresh();
   const badge = { id: 'b', order: 2, describe: () => ({ icon: 'zap', label: 'Ready' }) };
   await expect(runPluginSetup(api => {
     api.registerCockpitTaskBadge(badge);
@@ -592,13 +600,14 @@ it('seals atomic badge providers, isolates slow and invalid badges and caps in o
     api.registerCockpitTaskBadge({ ...badge, id: 'slow', describe: () => new Promise<null>(() => {}) });
   });
   await expect(runPluginSetup(api => api.registerCockpitTaskBadge(badge))).rejects.toThrow();
-  expect(await cockpitTaskBadges({} as never, run, {})).toEqual([]);
-  sealCockpitItems();
+  const cockpit = createCockpitPlaces({ env: {} });
+  expect((await cockpit.taskView({} as never, run)).badges).toEqual([]);
+  sealCockpitPlaces();
   await expect(runPluginSetup(api => api.registerCockpitTaskBadge({ ...badge, id: 'late' }))).rejects.toThrow();
   vi.useFakeTimers();
   try {
-    const result = cockpitTaskBadges({} as never, run, {});
+    const result = cockpit.taskView({} as never, run);
     await vi.advanceTimersByTimeAsync(5001);
-    expect((await result).map(row => row.id)).toEqual(['e', 'a', 'b', 'c']);
+    expect((await result).badges.map(row => row.id)).toEqual(['e', 'a', 'b', 'c']);
   } finally { vi.useRealTimers(); }
 });

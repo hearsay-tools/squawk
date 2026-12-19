@@ -1,11 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { Hono, type Context } from 'hono';
-import { cockpitComponent } from '../core/cockpit-component-registry.ts';
-import { cockpitScreen } from '../core/cockpit-screen-registry.ts';
+import { createCockpitPlaces, type CockpitHostedAsset } from '../core/cockpit-places/index.ts';
 
-type Bundle = { entryPath: string; stylePath?: string | undefined };
-
-async function asset({ entryPath, stylePath }: Bundle, style: boolean) {
+async function asset({ entryPath, stylePath }: CockpitHostedAsset, style: boolean) {
   if (/\.tsx?$/.test(entryPath)) {
     // Registration permits this only in a source checkout, for a bundled feature.
     const tools = await import('../../scripts/build-plugin-screens.mjs');
@@ -15,7 +12,7 @@ async function asset({ entryPath, stylePath }: Bundle, style: boolean) {
   return file && readFile(file, 'utf8');
 }
 
-async function serve(c: Context, bundle: Bundle | undefined, name: string) {
+async function serve(c: Context, bundle: CockpitHostedAsset | undefined, name: string) {
   if (!bundle || (name !== 'entry.mjs' && name !== 'style.css')) return c.notFound();
   const style = name === 'style.css';
   const body = await asset(bundle, style);
@@ -27,7 +24,8 @@ async function serve(c: Context, bundle: Bundle | undefined, name: string) {
 }
 
 export function createCockpitScreenRoutes() {
+  const cockpit = createCockpitPlaces();
   return new Hono()
-    .get('/cockpit/screens/:id/:asset', c => serve(c, cockpitScreen(c.req.param('id')), c.req.param('asset')))
-    .get('/cockpit/components/:id/:asset', c => serve(c, cockpitComponent(c.req.param('id')), c.req.param('asset')));
+    .get('/cockpit/screens/:id/:asset', c => serve(c, cockpit.hostedAsset('screen', c.req.param('id')), c.req.param('asset')))
+    .get('/cockpit/components/:id/:asset', c => serve(c, cockpit.hostedAsset('component', c.req.param('id')), c.req.param('asset')));
 }

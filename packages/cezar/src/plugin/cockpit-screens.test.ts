@@ -5,9 +5,8 @@ import { expect, it, vi } from 'vitest';
 async function fresh() {
   vi.resetModules();
   const { runPluginSetup } = await import('./api.ts');
-  const screens = await import('../core/cockpit-screen-registry.ts');
-  const items = await import('../core/cockpit-items.ts');
-  return { runPluginSetup, ...screens, ...items };
+  const places = await import('../core/cockpit-places/index.ts');
+  return { runPluginSetup, ...places };
 }
 
 const entryPath = join(import.meta.dirname, '../../scripts/check-pack.mjs');
@@ -15,7 +14,7 @@ const screen = { id: 'notes', title: 'Notes', route: '/notes', entryPath };
 const nav = { id: 'notes', scope: 'project', label: 'Notes', icon: 'Book', order: 2, target: { kind: 'page', path: '/notes' } } as const;
 
 it('checks files, names and static route boundaries before publishing any item', async () => {
-  const { runPluginSetup, sealCockpitItems, cockpitNavigation } = await fresh();
+  const { runPluginSetup, sealCockpitPlaces, createCockpitPlaces } = await fresh();
   for (const patch of [
     { id: 'Bad' }, { title: '' }, { title: ' x' }, { title: 'x\ny' }, { title: 'x'.repeat(81) },
     { entryPath: 'local.js' }, { entryPath: import.meta.filename }, { entryPath: `${entryPath}.js` },
@@ -30,12 +29,12 @@ it('checks files, names and static route boundaries before publishing any item',
       api.registerCockpitScreen({ ...screen, ...patch });
     })).rejects.toThrow();
   }
-  sealCockpitItems();
-  expect(cockpitNavigation({})).toEqual([]);
+  sealCockpitPlaces();
+  expect(createCockpitPlaces({ env: {} }).health().navigation ?? []).toEqual([]);
 });
 
 it('checks overlaps in either order, snapshots definitions and seals at boot', async () => {
-  const { runPluginSetup, cockpitScreens, sealCockpitScreens } = await fresh();
+  const { runPluginSetup, createCockpitPlaces, sealCockpitPlaces } = await fresh();
   const child = { ...screen, id: 'child', route: '/notes/all' };
   for (const other of [child, { ...child, route: '/notes' }, { ...screen, route: '/other' }]) {
     await expect(runPluginSetup(api => {
@@ -47,13 +46,13 @@ it('checks overlaps in either order, snapshots definitions and seals at boot', a
   child.route = '/changed';
   await expect(runPluginSetup(api => api.registerCockpitScreen(screen))).rejects.toThrow();
   await runPluginSetup(api => api.registerCockpitScreen({ ...screen, scope: 'workspace' }));
-  sealCockpitScreens();
-  expect(cockpitScreens()[0]).toEqual({ id: 'child', title: 'Notes', route: '/notes/all', scope: 'project', entryUrl: '/api/v1/cockpit/screens/child/entry.mjs' });
+  sealCockpitPlaces();
+  expect(createCockpitPlaces().health().cockpitScreens?.[0]).toEqual({ id: 'child', title: 'Notes', route: '/notes/all', scope: 'project', entryUrl: '/api/v1/cockpit/screens/child/entry.mjs' });
   await expect(runPluginSetup(api => api.registerCockpitScreen({ ...screen, id: 'late', route: '/late' }))).rejects.toThrow(/sealed/);
 });
 
 it('requires local screen ownership at setup for navigation and at render for task links', async () => {
-  const { runPluginSetup, cockpitTaskLines, sealCockpitItems, cockpitNavigation } = await fresh();
+  const { runPluginSetup, createCockpitPlaces, sealCockpitPlaces } = await fresh();
   for (const path of ['/unknown', '/notes/all', '/reports']) {
     await expect(runPluginSetup(api => {
       api.registerCockpitScreen(screen);
@@ -72,33 +71,37 @@ it('requires local screen ownership at setup for navigation and at render for ta
   });
   await expect(runPluginSetup(api => api.registerCockpitNavigation({ ...nav, id: 'other' }))).rejects.toThrow(/screen/);
   await runPluginSetup(api => api.registerCockpitTaskLine({ id: 'foreign', render }));
-  sealCockpitItems();
-  expect(cockpitNavigation({})).toEqual([nav]);
-  const lines = (id: string) => cockpitTaskLines({ id, status: RUN_STATUS.done, archived: false }, {}).map(line => line.id);
-  expect(lines('/notes/A_1/log')).toEqual(['own']);
-  expect(lines('/notes')).toEqual(['own']);
-  expect(lines('/notes-other')).toEqual([]);
-  expect(lines('/automations/A_1/log')).toEqual([]);
+  sealCockpitPlaces();
+  const cockpit = createCockpitPlaces({ env: {} });
+  expect(cockpit.health().navigation).toEqual([nav]);
+  const fakeProject = { id: 'p1', root: '/repo', dataDir: '/repo/.ai/squawk' } as never;
+  const lines = async (id: string) => (await cockpit.taskView(fakeProject, { id, status: RUN_STATUS.done, archived: false })).lines.map(line => line.id);
+  expect(await lines('/notes/A_1/log')).toEqual(['own']);
+  expect(await lines('/notes')).toEqual(['own']);
+  expect(await lines('/notes-other')).toEqual([]);
+  expect(await lines('/automations/A_1/log')).toEqual([]);
 });
 
 it('rejects .ts and .tsx entries in a built package even for bundled features', async () => {
-  const { prepareCockpitScreens } = await fresh();
+  const { prepareCockpitPlaces, sealCockpitPlaces, createCockpitPlaces } = await fresh();
   const tsxEntry = join(import.meta.dirname, '../features/reports/screen-src/index.tsx');
   const tsEntry = import.meta.filename;
   for (const entryPath of [tsxEntry, tsEntry]) {
-    expect(() => prepareCockpitScreens([{ ...screen, entryPath }], 'reports', { sourceCheckout: false }))
+    expect(() => prepareCockpitPlaces({ cockpitScreens: [{ ...screen, entryPath }] }, { bundledFeature: 'reports' }, { sourceCheckout: false }))
       .toThrow(/requires a \.js or \.mjs entry/);
-    expect(() => prepareCockpitScreens([{ ...screen, entryPath }], undefined, { sourceCheckout: true }))
+    expect(() => prepareCockpitPlaces({ cockpitScreens: [{ ...screen, entryPath }] }, {}, { sourceCheckout: true }))
       .toThrow(/requires a \.js or \.mjs entry/);
-    expect(() => prepareCockpitScreens([{ ...screen, entryPath }], undefined, { sourceCheckout: false }))
+    expect(() => prepareCockpitPlaces({ cockpitScreens: [{ ...screen, entryPath }] }, {}, { sourceCheckout: false }))
       .toThrow(/requires a \.js or \.mjs entry/);
   }
-  const staged = prepareCockpitScreens([{ ...screen, entryPath: tsxEntry }], 'reports', { sourceCheckout: true });
-  expect(staged.entries).toHaveLength(1);
+  const commit = prepareCockpitPlaces({ cockpitScreens: [{ ...screen, entryPath: tsxEntry }] }, { bundledFeature: 'reports' }, { sourceCheckout: true });
+  commit();
+  sealCockpitPlaces();
+  expect(createCockpitPlaces().health().cockpitScreens).toHaveLength(1);
 });
 
 it('validates screen subRoutes, entityExists requirement, and workspaceEvents with atomic rollback', async () => {
-  const { runPluginSetup, sealCockpitItems, sealCockpitScreens, cockpitNavigation, cockpitScreens } = await fresh();
+  const { runPluginSetup, sealCockpitPlaces, createCockpitPlaces } = await fresh();
   const tooManySubRoutes = Array.from({ length: 17 }, (_, i) => ({ path: `sub-${i}` }));
   const tooManyEvents = Array.from({ length: 17 }, (_, i) => `ev-${i}`);
 
@@ -142,14 +145,14 @@ it('validates screen subRoutes, entityExists requirement, and workspaceEvents wi
       api.registerCockpitScreen({ ...screen, ...patch });
     })).rejects.toThrow();
   }
-  sealCockpitScreens();
-  sealCockpitItems();
-  expect(cockpitScreens()).toEqual([]);
-  expect(cockpitNavigation({})).toEqual([]);
+  sealCockpitPlaces();
+  const health = createCockpitPlaces({ env: {} }).health();
+  expect(health.cockpitScreens).toEqual([]);
+  expect(health.navigation ?? []).toEqual([]);
 });
 
 it('publishes subRoutes and workspaceEvents snapshots and evaluates checkCockpitScreenEntity through the redacted seam', async () => {
-  const { runPluginSetup, sealCockpitScreens, cockpitScreens, checkCockpitScreenEntity } = await fresh();
+  const { runPluginSetup, sealCockpitPlaces, createCockpitPlaces } = await fresh();
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const seenParams: Array<Readonly<Record<string, string>>> = [];
   const subRoutes = [
@@ -178,9 +181,9 @@ it('publishes subRoutes and workspaceEvents snapshots and evaluates checkCockpit
   // Mutating input arrays after registration does not affect stored snapshots.
   subRoutes.push({ path: 'mutated', title: 'Mutated' });
   workspaceEvents.push('mutated-event');
-  sealCockpitScreens();
+  sealCockpitPlaces();
 
-  expect(cockpitScreens()).toEqual([{
+  expect(createCockpitPlaces().health().cockpitScreens).toEqual([{
     id: 'notes',
     scope: 'project',
     title: 'Notes',
@@ -195,19 +198,21 @@ it('publishes subRoutes and workspaceEvents snapshots and evaluates checkCockpit
   }]);
 
   const fakeProject = { id: 'p1', root: '/repo', dataDir: '/repo/.ai/squawk' } as never;
-  expect(await checkCockpitScreenEntity('notes', ':noteId', { noteId: 'exists', ignored: 'x' }, fakeProject, {})).toBe(true);
+  const check = (screenId: string, path: string, params: Record<string, string>, env: NodeJS.ProcessEnv = {}, timeoutMs?: number) =>
+    createCockpitPlaces({ env, timeoutMs }).screenEntityExists(fakeProject, { screenId, path, ...params });
+  expect(await check('notes', ':noteId', { noteId: 'exists', ignored: 'x' })).toBe(true);
   expect(seenParams[0]).toEqual({ noteId: 'exists' });
   expect(Object.isFrozen(seenParams[0])).toBe(true);
-  expect(await checkCockpitScreenEntity('notes', ':noteId', { noteId: 'missing' }, fakeProject, {})).toBe(false);
-  expect(await checkCockpitScreenEntity('notes', ':noteId', { noteId: 'exists' }, fakeProject, { NOTES_OFF: '1' })).toBeNull();
-  expect(await checkCockpitScreenEntity('notes', ':noteId', { noteId: 'boom' }, fakeProject, {})).toBeNull();
+  expect(await check('notes', ':noteId', { noteId: 'missing' })).toBe(false);
+  expect(await check('notes', ':noteId', { noteId: 'exists' }, { NOTES_OFF: '1' })).toBeNull();
+  expect(await check('notes', ':noteId', { noteId: 'boom' })).toBeNull();
   expect(warn).toHaveBeenCalledWith(expect.stringContaining('Bearer [redacted]'));
   expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('top-secret-token'));
-  expect(await checkCockpitScreenEntity('notes', ':noteId', { noteId: 'slow' }, fakeProject, {}, 25)).toBeNull();
-  expect(await checkCockpitScreenEntity('notes', ':noteId', { noteId: 'invalid' }, fakeProject, {})).toBeNull();
+  expect(await check('notes', ':noteId', { noteId: 'slow' }, {}, 25)).toBeNull();
+  expect(await check('notes', ':noteId', { noteId: 'invalid' })).toBeNull();
   // Unknown screen, non-checkEntity sub-route, or missing declared param all answer null without throwing.
-  expect(await checkCockpitScreenEntity('unknown', ':noteId', { noteId: 'exists' }, fakeProject, {})).toBeNull();
-  expect(await checkCockpitScreenEntity('notes', 'new', {}, fakeProject, {})).toBeNull();
-  expect(await checkCockpitScreenEntity('notes', ':noteId/revisions/:rev', { noteId: 'exists' }, fakeProject, {})).toBeNull();
+  expect(await check('unknown', ':noteId', { noteId: 'exists' })).toBeNull();
+  expect(await check('notes', 'new', {})).toBeNull();
+  expect(await check('notes', ':noteId/revisions/:rev', { noteId: 'exists' })).toBeNull();
   warn.mockRestore();
 });
