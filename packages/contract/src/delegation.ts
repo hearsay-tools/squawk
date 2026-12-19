@@ -217,6 +217,12 @@ export const workerChangeReportSchema = z.discriminatedUnion('state', [
   z.object({ state: z.literal('unavailable'), reason: errorSchema }).strict(),
 ]);
 export type WorkerChangeReport = z.infer<typeof workerChangeReportSchema>;
+/**
+ * Read-only legacy decoder for pre-unification worker result snapshots on disk.
+ * New writes always emit `storedTaskResultFileSchema` (`task-result.ts`); this schema stays
+ * strictly for decoding existing `runs/<parentId>-worker-results/` and older `<runId>-results/`
+ * files and projecting them via `workerResultToStoredTaskResult`.
+ */
 export const workerCollectedResultSchema = z.object({
   workerId: z.uuid(), parentRunId: z.uuid(), revision: z.number().int().nonnegative(), observedAt: z.iso.datetime(),
   status: runStatusSchema,
@@ -253,6 +259,7 @@ export const workerCollectedResultSchema = z.object({
   ]),
 }).strict();
 export type WorkerCollectedResult = z.infer<typeof workerCollectedResultSchema>;
+/** Read-only legacy snapshot envelope decoded by `taskResultFileSchema` and legacy worker readers. */
 export const workerResultFileSchema = z.object({ result: workerCollectedResultSchema, diffSnapshot: z.string().max(400_000).optional() }).strict();
 export const workerResultReferenceSchema = z.object({
   workerId: z.uuid(), revision: z.number().int().nonnegative(), snapshotId: z.uuid(), observedAt: z.iso.datetime(),

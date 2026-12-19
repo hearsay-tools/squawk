@@ -12,10 +12,12 @@ import { commitShaSchema } from './task-workspace.ts';
 /**
  * Task results (spec 2026-12-01-task-results, E2 hearsay-tools/squawk#4627):
  * - `taskResultSchema` is the public host-path-free wire shape (Decision 4 / D3).
- * - `storedTaskResultSchema` and `taskResultFileSchema` represent internal on-disk snapshots
- *   under `runs/<runId>-results/<snapshotId>.json` (keeping host paths for internal validation
- *   and project migration, and accepting worker snapshots so `worker collect` and deleted-worker
- *   checks remain lossless until E6).
+ * - `storedTaskResultSchema` and `storedTaskResultFileSchema` represent the unified internal
+ *   on-disk snapshot format under `runs/<runId>-results/<snapshotId>.json` (keeping host paths
+ *   and workspace `resourceId` for internal validation, deletion verification, and project
+ *   migration).
+ * - `taskResultFileSchema` is the read union accepting both `storedTaskResultFileSchema` and
+ *   legacy read-only `workerResultFileSchema` snapshots on disk.
  * - `taskResultReferenceSchema` is the pointer stored at `RunRecord.result`.
  * - `workerAcknowledgementSchema` is the supervisor acknowledgement entry stored at top-level
  *   `RunRecord.workerAcknowledgements` on the family root (D1).
@@ -245,11 +247,12 @@ const storedTaskResultArtifactsSchema = evidenceUnion({
   truncated: z.boolean(),
 });
 
-/** Internal stored task snapshot (may retain host paths for rebinding and project migration). */
+/** Internal stored task snapshot (may retain host paths and workspace `resourceId` for rebinding, deletion checks, and project migration). */
 export const storedTaskResultSchema = z.object({
   ...taskResultCoreFields,
   workspace: taskResultWorkspaceSchema.extend({
     path: z.string().min(1).max(8192).optional(),
+    resourceId: z.uuid().optional(),
   }).strict(),
   summary: storedTaskResultSummarySchema,
   diff: storedTaskResultDiffSchema,
@@ -257,12 +260,19 @@ export const storedTaskResultSchema = z.object({
 }).strict();
 export type StoredTaskResult = z.infer<typeof storedTaskResultSchema>;
 
+/** Canonical on-disk snapshot document written under `runs/<runId>-results/<snapshotId>.json`. */
+export const storedTaskResultFileSchema = z.object({
+  result: storedTaskResultSchema,
+  diffSnapshot: z.string().max(400_000).optional(),
+}).strict();
+export type StoredTaskResultFile = z.infer<typeof storedTaskResultFileSchema>;
+
 /**
- * On-disk snapshot document under `runs/<runId>-results/<snapshotId>.json`.
- * Accepts both generic task snapshots and worker snapshots (`workerResultFileSchema`).
+ * On-disk snapshot read union under `runs/<runId>-results/<snapshotId>.json`.
+ * Accepts both canonical `storedTaskResultFileSchema` and read-only legacy `workerResultFileSchema`.
  */
 export const taskResultFileSchema = z.union([
-  z.object({ result: storedTaskResultSchema, diffSnapshot: z.string().max(400_000).optional() }).strict(),
+  storedTaskResultFileSchema,
   workerResultFileSchema,
 ]);
 export type TaskResultFile = z.infer<typeof taskResultFileSchema>;
@@ -297,6 +307,7 @@ export function workerResultToStoredTaskResult(
         kind: 'owned',
         state: worker.workspace.state ?? (worker.head.state === 'available' ? 'available' : 'unavailable'),
         path: worker.workspace.path,
+        resourceId: worker.workspace.resourceId,
         branch: worker.workspace.branch,
         baselineSha: worker.workspace.baselineSha,
       }
@@ -304,6 +315,7 @@ export function workerResultToStoredTaskResult(
         kind: 'shared',
         state: worker.workspace.state ?? (worker.head.state === 'available' ? 'available' : 'unavailable'),
         path: worker.workspace.path,
+        resourceId: worker.workspace.resourceId,
         baselineSha: worker.workspace.baselineSha,
         hostRunId: worker.workspace.hostRunId,
       };
@@ -365,7 +377,7 @@ export function toPublicTaskResult(
   stored: StoredTaskResult,
   opts: { source: 'live' | 'stored'; diffSnapshot?: string; includeDiff?: boolean; maxChars?: number },
 ): TaskResult {
-  const { path: _workspacePath, ...workspace } = stored.workspace;
+  const { path: _workspacePath, resourceId: _workspaceResourceId, ...workspace } = stored.workspace;
   const summary: TaskResult['summary'] = stored.summary.state === 'available'
     ? {
         state: 'available',

@@ -64,8 +64,8 @@ describe('verified destruction retains results through explicit history deletion
     await f.service.destroy(f.caller, { workerId }, DISCARD); expect(f.store.retention.deleteRun(workerId)).toBe(true);
     f.manager.reconcileWorkerWaits();
     expect(entry()).toMatchObject({ phase: WAIT_PHASE.open, outcomes: [{ taskId: workerId, revision: 1, reason: 'settled', status: WORKER_OUTCOME_STATUS.review }] });
-    const retained = f.store.workerResults.readWorkerResult(f.parent.id, workerId)!;
-    if (retained.diff.state !== 'available') throw Error('fixture diff');
+    const retained = f.store.taskResults.read(workerId, { parentId: f.parent.id })?.result;
+    if (!retained || retained.diff.state !== 'available' || !retained.diff.path) throw Error('fixture diff');
     const bytes = readFileSync(retained.diff.path, 'utf8');
     writeFileSync(retained.diff.path, '{}');
     f.manager.reconcileWorkerWaits();
@@ -80,12 +80,12 @@ describe('verified destruction retains results through explicit history deletion
       ]) });
   });
 
-  it('denies replacement evidence whose retained workspace names a different owner', async () => {
+  it('denies replacement evidence whose retained workspace names a different resource', async () => {
     const { workerId } = await completed(); await f.service.destroy(f.caller, { workerId }, DISCARD); expect(f.store.retention.deleteRun(workerId)).toBe(true);
-    const result = f.store.workerResults.readWorkerResult(f.parent.id, workerId)!;
-    if (result.diff.state !== 'available') throw Error('fixture diff');
+    const result = f.store.taskResults.read(workerId, { parentId: f.parent.id })?.result;
+    if (!result || result.diff.state !== 'available' || !result.diff.path) throw Error('fixture diff');
     const file = JSON.parse(readFileSync(result.diff.path, 'utf8'));
-    file.result.workspace.ownerRunId = randomUUID();
+    file.result.workspace.resourceId = randomUUID();
     writeFileSync(result.diff.path, JSON.stringify(file));
     expect(f.store.retention.canDeleteRun(f.parent.id)).toBe(false);
     expect(f.manager.finishBlockedReason(f.parent.id)).toContain(workerId);

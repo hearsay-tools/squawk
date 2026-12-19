@@ -72,7 +72,7 @@ describe('taskResultPreparation and worktree reclaim (E2 S2)', { timeout: 30_000
     expect(stamp).toBe('2026-12-01T11:00:00.000Z');
     expect(existsSync(wt.path)).toBe(false);
 
-    const stored = store.taskResults.readTaskResult(run.id);
+    const stored = store.taskResults.read(run.id);
     expect(stored).toBeDefined();
     expect(stored?.diffSnapshot).toContain('saved.txt');
     expect(stored?.diffSnapshot).toContain('+survives reclaim');
@@ -112,7 +112,7 @@ describe('taskResultPreparation and worktree reclaim (E2 S2)', { timeout: 30_000
     expect(stamp).toEqual(expect.any(String));
     expect(existsSync(wt.path)).toBe(false);
 
-    const stored = store.taskResults.readTaskResult(run.id);
+    const stored = store.taskResults.read(run.id);
     expect(stored?.diffSnapshot).toBe('');
     expect(stored?.result).toMatchObject({
       workspace: { kind: 'owned', state: 'deleted' },
@@ -132,7 +132,7 @@ describe('taskResultPreparation and worktree reclaim (E2 S2)', { timeout: 30_000
       baseBranch: 'main',
       workspace: undefined,
     });
-    const commitSpy = vi.spyOn(store.taskResults, 'commitTaskResult').mockImplementationOnce(() => {
+    const commitSpy = vi.spyOn(store.taskResults, 'commit').mockImplementationOnce(() => {
       throw new Error('disk full');
     });
     expect(await reclaimWorktree(root, store, store.getRun(commitFailRun.id)!)).toBeNull();
@@ -195,17 +195,17 @@ describe('taskResultPreparation and worktree reclaim (E2 S2)', { timeout: 30_000
     expect(stamp).toEqual(expect.any(String));
     expect(existsSync(workspace.path)).toBe(false);
 
-    // Evidence is stored under task-owned results and readable through both workerResults and taskResults.
-    const workerResult = store.workerResults.readWorkerResult(parent.id, worker.id);
-    expect(workerResult).toMatchObject({
-      workerId: worker.id,
+    // Evidence is stored under task-owned results and readable through store.taskResults.
+    const workerSnapshot = store.taskResults.read(worker.id, { parentId: parent.id });
+    expect(workerSnapshot?.result).toMatchObject({
+      taskId: worker.id,
       parentRunId: parent.id,
-      workspace: { kind: 'owned-isolated', state: 'deleted' },
+      workspace: { kind: 'owned', state: 'deleted', resourceId: workspace.resourceId },
       head: { state: 'deleted', reason: 'missing', sha: workerHead },
       diff: { state: 'available' },
     });
-    expect(store.workerResults.readWorkerResultDiff(parent.id, worker.id)).toContain('worker-work.txt');
-    expect(store.taskResults.readTaskResultDiff(worker.id)).toContain('worker-work.txt');
+    expect(workerSnapshot?.diffSnapshot).toContain('worker-work.txt');
+    expect(store.taskResults.read(worker.id)?.diffSnapshot).toContain('worker-work.txt');
 
     // Reclaim MUST NOT write workerAcknowledgements or clear parentReadiness.
     const latestParent = store.getRun(parent.id)!;
@@ -214,8 +214,8 @@ describe('taskResultPreparation and worktree reclaim (E2 S2)', { timeout: 30_000
       workerId: worker.id,
       run: store.getRun(worker.id),
       terminated: true,
-      result: workerResult,
-      legacyResult: store.workerResults.readLegacyWorkerResult(parent.id, worker.id),
+      result: workerSnapshot?.result,
+      legacyResult: store.taskResults.read(worker.id, { scope: 'legacy', parentId: parent.id })?.result,
     }])).toEqual([{ workerId: worker.id, reason: 'uncollected' }]);
   });
 
@@ -237,12 +237,12 @@ describe('taskResultPreparation and worktree reclaim (E2 S2)', { timeout: 30_000
       remove: async () => { throw new Error('removal refused'); },
     })).toBeNull();
     expect(existsSync(wt.path)).toBe(true);
-    expect(store.taskResults.readTaskResultDiff(run.id)).toContain('uncommitted v1');
+    expect(store.taskResults.read(run.id)?.diffSnapshot).toContain('uncommitted v1');
 
     // Newer edit arrives, then live Git breaks: pre-removal capture must fail closed instead of reusing the stale snapshot.
     writeFileSync(join(wt.path, 'dirty.txt'), 'uncommitted v2\n');
     writeFileSync(join(wt.path, '.git'), 'gitdir: /nonexistent/broken\n');
     await expect(captureTaskResultBeforeRemoval(root, store, store.getRun(run.id)!)).rejects.toThrow();
-    expect(store.taskResults.readTaskResultDiff(run.id)).toContain('uncommitted v1');
+    expect(store.taskResults.read(run.id)?.diffSnapshot).toContain('uncommitted v1');
   });
 });

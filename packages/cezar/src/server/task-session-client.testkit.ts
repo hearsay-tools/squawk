@@ -27,7 +27,6 @@ import { createRunInputSchema, type ApiRun } from '@open-mercato/cezar-contract/
 import {
   delegationCancelWaitResultSchema,
   delegationWaitResultSchema,
-  workerCollectedResultSchema,
   workerWaitResultSchema,
 } from '@open-mercato/cezar-contract/delegation';
 import { usageLimitHoldOf } from '@open-mercato/cezar-contract/usage-limit-hold';
@@ -320,17 +319,12 @@ export class TaskSessionClient {
 
   async collect(caller: Caller, { workerId }: { workerId: string }) {
     const { project } = this.projectFor(caller.projectId);
-    const ack = await acknowledgeTaskActorResult(project, caller, workerId);
+    await acknowledgeTaskActorResult(project, caller, workerId);
     const actorRun = project.store.getRun(caller.runId);
     const family = familyRecordOf(actorRun, id => project.store.getRun(id));
-    const stored = family ? project.store.workerResults.readWorkerResult(family.id, workerId) : undefined;
-    if (stored) return stored;
-    return workerCollectedResultSchema.parse({
-      ...ack.result,
-      workerId: ack.taskId,
-      parentRunId: family?.id ?? caller.runId,
-      ...(ack.result.runner ? { backend: ack.result.runner } : {}),
-    });
+    const stored = family ? project.store.taskResults.read(workerId, { parentId: family.id }) : undefined;
+    if (!stored) throw new Error(`missing committed task result for ${workerId}`);
+    return stored.result;
   }
 
   async summary(caller: Caller, { workerId }: { workerId: string }, req: WorkerSummaryRequest = {}) {

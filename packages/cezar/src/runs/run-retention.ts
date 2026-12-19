@@ -8,7 +8,6 @@
 import type { DelegationState, RunRecord } from '@open-mercato/cezar-contract';
 import { hasCardArchiveBlocker } from '@open-mercato/cezar-contract/cards';
 import { RETENTION_RUN_RULE } from '@open-mercato/cezar-contract/run-predicates';
-import { randomUUID } from 'node:crypto';
 import { realpathSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
@@ -18,13 +17,14 @@ import { agentTmpDirMayExist, removeAgentTmpDir } from './agent-tmpdir.ts';
 import { guardedJsonSql } from './guarded-json-sql.ts';
 import { removeHistory } from './history-file.ts';
 import type { RunLifecycle } from './lifecycle.ts';
-import type { RunRetention, WorkerResults } from './ports.ts';
+import type { RunRetention, TaskResults } from './ports.ts';
 import { fallbackRunDeleteError } from './project-run-sources.ts';
 import { assertRunSlotsSealed, deletionRefusal, runRemovalCleanups } from './removal-slots.ts';
 import { familyKey, rowFamily } from './run-claims.ts';
 import type { RunDatabase } from './run-database.ts';
 import { isLiveRecord, newestFirst, type ListOrder } from './run-row.ts';
 import { supervisedWorkers } from './supervised.ts';
+import { withArtifactsState } from './task-result-transforms.ts';
 import { recordedHolders } from './task-resource-holders.ts';
 import type { RunTranscriptFacts } from './transcript-facts-topic.ts';
 import { workerIdentityFileState, type WorkerExecution } from './worker-execution.ts';
@@ -57,7 +57,7 @@ export interface RetentionState {
   applyArchived(run: RunRecord, archived: boolean): boolean;
   /** The worker deletion checks, in today's order (`store.workerExecutions`, hearsay-tools/squawk#4039). */
   workerDeletionEvidence(id: string): boolean;
-  readonly workerResults: WorkerResults;
+  readonly taskResults: Pick<TaskResults, 'read' | 'commit'>;
   readTaskExecution(id: string): WorkerExecution | undefined;
   readTaskExecutionState(id: string): WorkerExecution | 'absent' | 'unknown';
   readTaskProcesses(id: string, generation: string): WorkerProcessRecord | 'absent' | 'unknown';
@@ -98,7 +98,7 @@ export class RunRetentionTopic implements RunRetention {
       if (this.state.hasRun(receipt.workerId) || receipt.deletion?.phase !== 'complete') return false;
       // A pending parent deletion already validated the results before removing their bytes.
       if (delegation.historyDeletion === 'pending') return true;
-      return this.state.workerResults.readDeletedWorkerResult(id, receipt.workerId) !== undefined;
+      return this.state.taskResults.read(receipt.workerId, { scope: 'deleted', parentId: id }) !== undefined;
     });
   }
 
@@ -110,20 +110,19 @@ export class RunRetentionTopic implements RunRetention {
         const parent = this.state.peek(run.delegation.parentRunId)!;
         if (parent.delegation?.role !== 'root') return false;
         const receipt = parent.delegation.receipts.find(entry => entry.workerId === id)!;
-        const result = this.state.workerResults.readWorkerResult(parent.id, id)!;
-        const deletion = receipt.deletion ?? { phase: 'pending' as const, revision: result.revision,
+        const current = this.state.taskResults.read(id, { parentId: parent.id })!;
+        const deletion = receipt.deletion ?? { phase: 'pending' as const, revision: current.result.revision,
           resourceId: run.delegation.workspace.resourceId, generation: this.state.readTaskExecution(id)!.generation };
         this.state.commitDelegation([{ id: parent.id, delegation: { ...parent.delegation,
           receipts: parent.delegation.receipts.map(entry => entry.workerId === id ? { ...entry, deletion } : entry),
         } }]);
         // Do not advertise artifact bytes as retained while interrupted deletion is in progress.
-        this.state.workerResults.commitWorkerResult(parent.id, { ...result, observedAt: new Date().toISOString(),
-          diff: result.diff.state === 'available' ? { ...result.diff, snapshotId: randomUUID() } : result.diff,
-          artifacts: result.artifacts.state === 'available' ? { ...result.artifacts,
-            items: result.artifacts.items.map(item => ({ state: 'unavailable' as const, reason: 'unreadable' as const,
-              detail: 'History deletion is in progress', id: item.id, path: item.path })),
-          } : result.artifacts,
-        }, this.state.workerResults.readWorkerResultDiff(parent.id, id), { retainOnParent: true });
+        const inProgress = this.state.taskResults.commit(
+          id,
+          withArtifactsState(current.result, { state: 'unavailable', reason: 'unreadable', detail: 'History deletion is in progress' }),
+          current.diffSnapshot,
+          { parentId: parent.id, retainOnParent: true },
+        );
         this.removeRunHistoryBytes(id);
         // Delete scratch while its generation evidence still exists; failed removal keeps it.
         removeAgentTmpDir(this.dataDir, id);
@@ -133,13 +132,12 @@ export class RunRetentionTopic implements RunRetention {
         rmSync(this.state.processesPath(id), { force: true });
         rmSync(this.state.scopePath(id), { force: true });
         rmSync(this.state.executionPath(id), { force: true });
-        const retained = this.state.workerResults.readWorkerResult(parent.id, id)!;
-        this.state.workerResults.commitWorkerResult(parent.id, { ...retained, observedAt: new Date().toISOString(),
-          diff: retained.diff.state === 'available' ? { ...retained.diff, snapshotId: randomUUID() } : retained.diff,
-          artifacts: retained.artifacts.state === 'available' ? { ...retained.artifacts,
-            items: retained.artifacts.items.map(item => ({ state: 'deleted' as const, reason: 'missing' as const, id: item.id, path: item.path })),
-          } : retained.artifacts,
-        }, this.state.workerResults.readWorkerResultDiff(parent.id, id), { retainOnParent: true });
+        this.state.taskResults.commit(
+          id,
+          withArtifactsState(inProgress.result, { state: 'deleted', reason: 'missing' }),
+          inProgress.diffSnapshot,
+          { parentId: parent.id, retainOnParent: true },
+        );
         // Re-read after the result commits so a detached cold parent cannot restore stale `delegation.results`.
         const latestParent = this.state.peek(parent.id);
         if (latestParent?.delegation?.role !== 'root') return false;

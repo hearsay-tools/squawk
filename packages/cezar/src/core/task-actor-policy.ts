@@ -1,12 +1,11 @@
 import {
   delegationStateSchema,
   WORKSPACE_CHOICES,
-  type WorkerCollectedResult,
   type WorkerOperation,
   type WorkerWorkspace,
 } from '@open-mercato/cezar-contract/delegation';
 import { messagingAllowed, workersAllowed } from '@open-mercato/cezar-contract/task-options';
-import type { SupervisorCard, TaskWaitFor, TaskWaitRelation } from '@open-mercato/cezar-contract';
+import type { StoredTaskResult, SupervisorCard, TaskWaitFor, TaskWaitRelation } from '@open-mercato/cezar-contract';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import type { RunRecord } from '../runs/store.ts';
 import { NO_SPAWN_GRANT, spawnCapacityRefusal } from '../runs/task-capacity.ts';
@@ -283,7 +282,7 @@ export function authorizeTaskRetainedResult(
   actorRun: RunRecord | undefined,
   projectId: string,
   targetId: string,
-  result: WorkerCollectedResult | undefined,
+  result: StoredTaskResult | undefined,
   family: RunRecord | undefined,
 ): asserts actorRun is RunRecord {
   requireActorRecord(caller, actorRun, projectId, 'inspect');
@@ -291,7 +290,7 @@ export function authorizeTaskRetainedResult(
   const started = Boolean(family && receipt && receiptSupervisorId(family, receipt) === actorRun.id);
   const holdsRecord = family?.id === actorRun.id && grantsOf(actorRun).operateFamily.includes('inspect');
   if (!family || !receipt || !(started || holdsRecord) ||
-    !result || result.parentRunId !== family.id || result.workerId !== targetId) {
+    !result || result.parentRunId !== family.id || result.taskId !== targetId) {
     denyTaskScope();
   }
   requireActiveActor(actorRun);

@@ -212,8 +212,9 @@ if (group === 'reviewed-integration') {
     const resultB = await collect(p.id, b);
     expect(resultB).toMatchObject({ backend: 'codex', settled: true, partial: false, summary: { text: expect.stringContaining('Implemented beta') } });
     if (resultA.head.state !== 'available' || resultB.head.state !== 'available' || resultA.diff.state !== 'available') throw Error('review evidence absent');
+    const readDiff = (id: string) => store.taskResults.read(id, { parentId: p.id })?.diffSnapshot;
     const betaHead = resultB.head.sha;
-    expect(store.workerResults.readWorkerResultDiff(p.id, a)).toContain('+alpha');
+    expect(readDiff(a)).toContain('+alpha');
     expect(git(parentPath, 'rev-parse', 'HEAD')).toBe(baseline);
     expect(readFileSync(join(parentPath, 'shared.txt'), 'utf8')).toBe('baseline\n');
     git(parentPath, 'cherry-pick', resultA.head.sha);
@@ -238,7 +239,7 @@ if (group === 'reviewed-integration') {
     expect(existsSync(firstA.cwd)).toBe(false);
     expect(git(repo, 'rev-parse', `refs/heads/${branchA}`)).toBe(resultA.head.sha);
     expect(store.retention.canDeleteRun(a)).toBe(false);
-    expect(store.workerResults.readWorkerResultDiff(p.id, a)).toContain('+alpha');
+    expect(readDiff(a)).toContain('+alpha');
     expect(await destroy(p.id, b, 0, '--discard-work')).toMatchObject({ state: 'complete' });
     expect(manager.finish(p.id)).toBe(true);
     await until(() => !manager.isActive(p.id), 'parent session closes at review');
@@ -250,7 +251,7 @@ if (group === 'reviewed-integration') {
     controller = await startTaskSessionController({ cleanup }); controller.attachProject({ home: testHome(), id: 'integration', root: repo, dataDir: projectPaths(repo).write, store, manager: manager as unknown as SessionRunManager });
     await manager.recover();
     expect(store.getRun(p.id)?.status).toBe(RUN_STATUS.review);
-    expect(store.workerResults.readWorkerResultDiff(p.id, a)).toContain('+alpha');
+    expect(readDiff(a)).toContain('+alpha');
     expect(store.getRun(a)?.delegation).toMatchObject({ destroy: { phase: 'incomplete', remaining: ['branch'] } });
     for (const path of readdirSync(control).filter(path => path.startsWith(p.id))) rmSync(join(control, path));
     expect(manager.continueRun(p.id, { text: 'Retry owned cleanup and inspect retained evidence' }).ok).toBe(true);
@@ -265,8 +266,8 @@ if (group === 'reviewed-integration') {
       expect(existsSync(join(repo, '.ai/squawk/runs', `${id}.ndjson`))).toBe(false);
       expect(await collect(p.id, id)).toMatchObject({ outcome: workerCollectedResultSchema.shape.outcome.enum.destroyed, settled: true, cleanup: 'complete', workspace: { state: 'deleted' }, summary: { state: 'available' }, diff: { state: 'available' }, head: { state: 'deleted' } });
     }
-    expect(store.workerResults.readWorkerResultDiff(p.id, a)).toContain('+alpha');
-    expect(store.workerResults.readWorkerResultDiff(p.id, b)).toContain('+beta');
+    expect(readDiff(a)).toContain('+alpha');
+    expect(readDiff(b)).toContain('+beta');
     expect(git(parentPath, 'show', 'HEAD:shared.txt')).toBe('alpha');
     expect(git(parentPath, 'rev-parse', 'HEAD')).toBe(integratedHead);
     const publicState = JSON.stringify([store.queries.listRuns(), ...store.queries.listRuns().map(run => store.eventLog.readEvents(run.id))]);
@@ -318,7 +319,7 @@ if (group === 'parent-cancellation') {
     expect(store.getRun(p.id)?.status).toBe(RUN_STATUS.cancelled);
     expect(store.getRun(completed)?.status).toBe(RUN_STATUS.review);
     expect(readFileSync(join(store.getRun(completed)!.worktreePath!, 'shared.txt'), 'utf8')).toBe('retained\n');
-    expect(store.workerResults.readWorkerResultDiff(p.id, completed)).toContain('+retained');
+    expect(store.taskResults.read(completed, { parentId: p.id })?.diffSnapshot).toContain('+retained');
     expect(store.workerExecutions.readWorkerExecution(live)?.phase).toBe('complete');
     expect(store.getRun(live)?.worktreePath && existsSync(store.getRun(live)!.worktreePath!)).toBe(true);
   }, 90_000);

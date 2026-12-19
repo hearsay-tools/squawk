@@ -39,7 +39,7 @@ it('keeps owned-worker comparison explicit from spawn through collection, integr
     expect(result.settled).toBe(true);
     expect(result.head.state).toBe('available');
     expect(result.diff.state).toBe('available');
-    if (result.diff.state !== 'available') throw Error('missing diff');
+    if (result.diff.state !== 'available' || !result.diff.path) throw Error('missing diff');
     expect(JSON.parse(readFileSync(result.diff.path, 'utf8')).diffSnapshot).toContain(`+${worker.approach}`);
     expect((await f.service.diff(f.caller, { workerId: worker.id })).diff).toContain(`+${worker.approach}`);
     expect(existsSync(worker.path)).toBe(true);

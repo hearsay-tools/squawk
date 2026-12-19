@@ -1,11 +1,11 @@
-import { randomUUID } from 'node:crypto';
 import { ownsDirectory, ownedWorkspace, type WorkerDestroy, type WorkerDestroyResult, type WorkerWorkspace } from '@open-mercato/cezar-contract/delegation';
 import type { Home } from '../home/home.ts';
 import type { RunRecord, RunStore } from '../runs/store.ts';
 import { hostsLiveSharedWorker, SHARED_HOST_REFUSAL } from '../runs/shared-hosts.ts';
 import { supervisedWorkers } from '../runs/supervised.ts';
 import { supervisorIdOf } from '../runs/task-rights.ts';
-import { buildWorkerTaskResult } from '../runs/task-result-builder.ts';
+import { buildTaskResult } from '../runs/task-result-builder.ts';
+import { withCleanupOutcome } from '../runs/task-result-transforms.ts';
 import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { loadConfig } from '../config.ts';
 import { DESTROY_ATTENTION_ATTEMPTS, DESTROY_BACKOFF, retryDelayMs, type Backoff } from '../core/retry-backoff.ts';
@@ -404,15 +404,16 @@ export class TaskCleanup implements TaskCleanupPort {
     const beforeGitRemoval = async (): Promise<RemovalGitContext> => {
       const snapshot = structuredClone(check());
       const proof = project.store.taskExecutions.readTaskExecution(workerId);
-      const evidence = await buildWorkerTaskResult(project.root, project.store, snapshot);
+      const evidence = await buildTaskResult(project.root, project.store, snapshot);
       assertAttached();
       const current = check();
       if (proof?.phase !== 'complete' || project.store.taskExecutions.readTaskExecution(workerId)?.generation !== proof.generation ||
         project.store.taskExecutions.readTaskExecution(workerId)?.phase !== 'complete' || current.status !== snapshot.status ||
         JSON.stringify(current.delegation) !== JSON.stringify(snapshot.delegation)) throw changedDuringCleanup(workerId);
+      const parentId = evidence.result.parentRunId!;
       // This immutable parent payload must be durable before the first destructive operation. A
       // payload already on disk is durable, whatever cleanup phase it names (hearsay-tools/cezarion#879).
-      project.store.workerResults.commitWorkerResult(evidence.result.parentRunId, evidence.result, evidence.diffSnapshot, { ignoreCleanup: true });
+      project.store.taskResults.commit(workerId, evidence.result, evidence.diffSnapshot, { parentId, ignoreCleanup: true });
       assertAttached();
       check();
       const release = project.manager.claimWorkerCleanup(workerId);
@@ -438,13 +439,13 @@ export class TaskCleanup implements TaskCleanupPort {
         persist(result.state, result.remaining, result.error);
         // Preserve the captured bytes even if Git removal was only partially successful.
         const removed = workspaceDirectoryRemoved(workspace, result.remaining);
-        project.store.workerResults.commitWorkerResult(evidence.result.parentRunId, { ...evidence.result, observedAt: new Date().toISOString(),
-          cleanup: result.state, outcome: result.state === 'complete' ? 'destroyed' : evidence.result.lastExecutionOutcome,
-          workspace: { ...workspace, state: removed ? 'deleted' : evidence.result.workspace.state },
-          head: removed ? { state: 'deleted', reason: 'missing', ...('sha' in evidence.result.head ? { sha: evidence.result.head.sha } : {}) } : evidence.result.head,
-          diff: evidence.result.diff.state === 'available' ? { ...evidence.result.diff, snapshotId: randomUUID() } : evidence.result.diff,
-        }, evidence.diffSnapshot, { acknowledge: result.state === 'complete', retainOnParent: result.state === 'complete' });
-        project.manager.reconcileWorkerWaits(evidence.result.parentRunId);
+        project.store.taskResults.commit(
+          workerId,
+          withCleanupOutcome(evidence.result, { cleanup: result.state, workspaceRemoved: removed }),
+          evidence.diffSnapshot,
+          { parentId, acknowledge: result.state === 'complete', retainOnParent: result.state === 'complete' },
+        );
+        project.manager.reconcileWorkerWaits(parentId);
       };
       return { release, assertCurrent, assertUnheld, onPostRemoval };
     };

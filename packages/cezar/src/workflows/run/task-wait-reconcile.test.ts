@@ -1,6 +1,6 @@
 // real-clock: all instants are passed explicitly into reconcileTaskWait; Date.now() is never read.
 import { describe, expect, it } from 'vitest';
-import type { TaskWaitEntry, WorkerCollectedResult } from '@open-mercato/cezar-contract';
+import type { StoredTaskResult, TaskWaitEntry } from '@open-mercato/cezar-contract';
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { makePeerWait, makeRequestWait, makeTaskWait, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import type { RunRecord } from '../../runs/store.ts';
@@ -25,7 +25,7 @@ function makeStore(opts: {
   runs: Record<string, RunRecord>;
   unreadable?: string[];
   completedWorkers?: string[];
-  deletedResults?: Record<string, WorkerCollectedResult>;
+  deletedResults?: Record<string, StoredTaskResult>;
 }): TaskWaitReconcileStore {
   const unreadableSet = new Set(opts.unreadable ?? []);
   const completedSet = new Set(opts.completedWorkers ?? []);
@@ -36,8 +36,12 @@ function makeStore(opts: {
       readWorkerExecution: (id) => completedSet.has(id) ? { generation: 'g1', phase: 'complete' } : undefined,
     },
     claims: { runOwnership: () => 'held' },
-    workerResults: {
-      readDeletedWorkerResult: (_familyId, workerId) => opts.deletedResults?.[workerId],
+    taskResults: {
+      read: (runId, readOpts) => {
+        if (readOpts?.scope !== 'deleted') return undefined;
+        const result = opts.deletedResults?.[runId];
+        return result ? { result } : undefined;
+      },
     },
   };
 }
@@ -117,15 +121,15 @@ describe('reconcileTaskWait', () => {
 
   it('reads retained deleted-worker results, marks missing targets deleted, and keeps unreadable targets pending', () => {
     const parent = rootRun();
-    const retained: WorkerCollectedResult = {
-      workerId: W1,
+    const retained: StoredTaskResult = {
+      taskId: W1,
       parentRunId: ROOT_ID,
       revision: 2,
       status: RUN_STATUS.done,
       outcome: 'completed',
       lastExecutionOutcome: 'completed',
       baselineSha: 'a'.repeat(40),
-      workspace: { kind: 'owned-isolated', ownerRunId: W1, resourceId: W1, path: '/w', branch: 'cez/w', baselineSha: 'a'.repeat(40) },
+      workspace: { kind: 'owned', state: 'deleted', resourceId: W1, path: '/w', branch: 'cez/w', baselineSha: 'a'.repeat(40) },
       settled: true,
       partial: false,
       observedAt: '2026-12-03T10:01:00.000Z',

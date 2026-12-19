@@ -1,7 +1,7 @@
 // real-clock: tests use static ISO fixture timestamps and real store commits without calendar-day comparisons.
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import type { WorkerCollectedResult } from '@open-mercato/cezar-contract';
+import type { StoredTaskResult } from '@open-mercato/cezar-contract';
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import type { RunRecord } from '../../runs/store.ts';
@@ -9,7 +9,7 @@ import { setRunStatus } from '../../runs/run-store.testkit.ts';
 import type { Caller } from '../../core/session-credentials.ts';
 import { scopeFixtureProcesses } from '../../task-scope/process-scope.testkit.ts';
 import { parentReadiness } from '../../workflows/run/supervisor-readiness.ts';
-import { buildWorkerTaskResult as collectWorkerEvidence } from '../../runs/task-result-builder.ts';
+import { buildTaskResult as collectWorkerEvidence } from '../../runs/task-result-builder.ts';
 import { fixture } from './service.testkit.ts';
 import { workerCleanups } from '../../workspaces/task-cleanup.ts';
 
@@ -63,9 +63,9 @@ function makeWorkerPair(opts: {
   return { family, worker, resourceId };
 }
 
-function makeWorkerSnapshot(familyId: string, workerId: string, resourceId: string, overrides: Partial<WorkerCollectedResult> = {}): WorkerCollectedResult {
+function makeWorkerSnapshot(familyId: string, workerId: string, resourceId: string, overrides: Partial<StoredTaskResult> = {}): StoredTaskResult {
   return {
-    workerId,
+    taskId: workerId,
     parentRunId: familyId,
     revision: 0,
     observedAt: T1,
@@ -76,9 +76,8 @@ function makeWorkerSnapshot(familyId: string, workerId: string, resourceId: stri
     settled: true,
     baselineSha: SHA,
     workspace: {
-      ownerRunId: workerId,
       resourceId,
-      kind: 'owned-isolated',
+      kind: 'owned',
       path: `/tmp/worktrees/${workerId}`,
       branch: `cez/${workerId.slice(0, 8)}`,
       baselineSha: SHA,
@@ -206,14 +205,14 @@ describe('DelegationService collect and destroy acknowledgement rules', () => {
     const evidence = await collectWorkerEvidence(f.root, f.store, worker);
 
     // Simulates worktree reclaim storing the task result without supervisor acknowledgement.
-    f.store.workerResults.commitWorkerResult(f.parent.id, evidence.result, evidence.diffSnapshot);
+    f.store.taskResults.commit(workerId, evidence.result, evidence.diffSnapshot, { parentId: f.parent.id });
     expect(f.store.getRun(workerId)?.result).toBeDefined();
     expect(f.store.getRun(f.parent.id)?.workerAcknowledgements).toBeUndefined();
     expect(parentReadiness(f.store.getRun(f.parent.id)!, f.store.getRun(f.parent.id)!, [{
       workerId,
       run: f.store.getRun(workerId),
       terminated: true,
-      legacyResult: f.store.workerResults.readLegacyWorkerResult(f.parent.id, workerId),
+      legacyResult: f.store.taskResults.read(workerId, { scope: 'legacy', parentId: f.parent.id })?.result,
     }])).toEqual([{ workerId, reason: 'uncollected' }]);
 
     // Supervisor collect with identical evidence records the acknowledgement without losing the snapshot.
@@ -229,7 +228,7 @@ describe('DelegationService collect and destroy acknowledgement rules', () => {
       workerId,
       run: f.store.getRun(workerId),
       terminated: true,
-      legacyResult: f.store.workerResults.readLegacyWorkerResult(f.parent.id, workerId),
+      legacyResult: f.store.taskResults.read(workerId, { scope: 'legacy', parentId: f.parent.id })?.result,
     }])).toEqual([]);
   });
 
@@ -250,7 +249,7 @@ describe('DelegationService collect and destroy acknowledgement rules', () => {
       workerId: childId,
       run: f.store.getRun(childId),
       terminated: true,
-      legacyResult: f.store.workerResults.readLegacyWorkerResult(f.parent.id, childId),
+      legacyResult: f.store.taskResults.read(childId, { scope: 'legacy', parentId: f.parent.id })?.result,
     }])).toEqual([{ workerId: childId, reason: 'uncollected' }]);
 
     // Now the sub-supervisor collects its own worker -> acknowledged!
@@ -265,7 +264,7 @@ describe('DelegationService collect and destroy acknowledgement rules', () => {
       workerId: childId,
       run: f.store.getRun(childId),
       terminated: true,
-      legacyResult: f.store.workerResults.readLegacyWorkerResult(f.parent.id, childId),
+      legacyResult: f.store.taskResults.read(childId, { scope: 'legacy', parentId: f.parent.id })?.result,
     }])).toEqual([]);
   });
 
@@ -279,7 +278,7 @@ describe('DelegationService collect and destroy acknowledgement rules', () => {
       workerId,
       run: f.store.getRun(workerId),
       terminated: true,
-      legacyResult: f.store.workerResults.readLegacyWorkerResult(f.parent.id, workerId),
+      legacyResult: f.store.taskResults.read(workerId, { scope: 'legacy', parentId: f.parent.id })?.result,
     }])).toEqual([]);
   });
 });

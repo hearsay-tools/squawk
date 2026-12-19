@@ -1,4 +1,4 @@
-import type { WorkerCollectedResult } from '@open-mercato/cezar-contract';
+import type { StoredTaskResult } from '@open-mercato/cezar-contract';
 import type { RunRecord } from '../../runs/store.ts';
 import { supervisorIdOf } from '../../runs/task-rights.ts';
 import { isTerminalStatus } from './task-execution-ended.ts';
@@ -15,8 +15,8 @@ function isLegacyAcknowledged(
   workerId: string,
   revision: number,
   status: RunRecord['status'],
-  legacy: WorkerCollectedResult | undefined,
-  result: WorkerCollectedResult | undefined,
+  legacy: StoredTaskResult | undefined,
+  result: StoredTaskResult | undefined,
 ): boolean {
   const legacyRef = family?.delegation?.role === 'root'
     ? family.delegation.results?.find((entry) => entry.workerId === workerId && entry.revision === revision)
@@ -24,7 +24,7 @@ function isLegacyAcknowledged(
   if (!legacyRef || !family) return false;
   const candidate = legacy ?? (result && result.observedAt === legacyRef.observedAt ? result : undefined);
   return Boolean(
-    candidate?.settled && candidate.parentRunId === family.id && candidate.workerId === workerId &&
+    candidate?.settled && candidate.parentRunId === family.id && candidate.taskId === workerId &&
     candidate.revision === revision && candidate.status === status,
   );
 }
@@ -51,8 +51,8 @@ export function parentReadiness(parent: RunRecord, family: RunRecord | undefined
   workerId: string;
   run?: RunRecord | undefined;
   terminated: boolean;
-  result?: WorkerCollectedResult | undefined;
-  legacyResult?: WorkerCollectedResult | undefined;
+  result?: StoredTaskResult | undefined;
+  legacyResult?: StoredTaskResult | undefined;
 }>): Array<{ workerId: string; reason: 'outstanding' | 'uncollected' }> {
   return observations.flatMap<{ workerId: string; reason: 'outstanding' | 'uncollected' }>(({ workerId, run, terminated, result, legacyResult }) => {
     if (!run) return result?.settled && result.cleanup === 'complete' ? [] : [{ workerId, reason: 'outstanding' as const }];

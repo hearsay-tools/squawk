@@ -471,8 +471,8 @@ describe('cez task', () => {
         workerId: childId,
         run: freshWorker,
         terminated: true,
-        result: ctx.store.workerResults.readWorkerResult(parentId, childId),
-        legacyResult: ctx.store.taskResults.readLegacyWorkerResult(parentId, childId),
+        result: ctx.store.taskResults.read(childId, { parentId })?.result,
+        legacyResult: ctx.store.taskResults.read(childId, { scope: 'legacy', parentId })?.result,
       }])).toEqual([{ workerId: childId, reason: 'uncollected' }]);
     });
   });

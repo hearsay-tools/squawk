@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { brotliCompressSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildWorkerTaskResult as collectWorkerEvidence } from '../runs/task-result-builder.ts';
+import { buildTaskResult as collectWorkerEvidence } from '../runs/task-result-builder.ts';
 import { projectConversationEvents } from '../features/conversations/conversations.ts';
 import { attachConversationReconciler } from '../features/conversations/conversation-reconciler.ts';
 import { historyPaths } from '../runs/history-file.ts';

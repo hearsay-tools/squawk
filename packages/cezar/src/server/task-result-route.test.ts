@@ -320,8 +320,8 @@ describe('GET /runs/:id/result (E2 S3)', { timeout: 30_000 }, () => {
       workerId: worker.id,
       run: freshWorker,
       terminated: true,
-      result: store.workerResults.readWorkerResult(parent.id, worker.id),
-      legacyResult: store.taskResults.readLegacyWorkerResult(parent.id, worker.id),
+      result: store.taskResults.read(worker.id, { parentId: parent.id })?.result,
+      legacyResult: store.taskResults.read(worker.id, { scope: 'legacy', parentId: parent.id })?.result,
     }])).toEqual([{ workerId: worker.id, reason: 'uncollected' }]);
   });
 });

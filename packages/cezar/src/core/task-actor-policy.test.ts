@@ -532,7 +532,7 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     const ack2Patch = ack2Body.result.diff.state === 'available' ? ack2Body.result.diff.patch : undefined;
     expect(ack2Patch).toBeDefined();
     expect(ack2Patch).not.toContain(diffSecret);
-    expect(ack2Patch).toBe(harness.store.workerResults.readWorkerResultDiff(harness.parent.id, child.id));
+    expect(ack2Patch).toBe(harness.store.taskResults.read(child.id, { parentId: harness.parent.id })?.diffSnapshot);
 
     // Operator caller on cockpit app is denied POST /result/acknowledge (403).
     const cockpit = createApp({

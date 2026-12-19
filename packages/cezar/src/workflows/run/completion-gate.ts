@@ -126,8 +126,8 @@ export function parentCompletionBlockers(context: RunModuleContext, host: Comple
       workerId,
       run,
       terminated,
-      result: !run && family ? context.store.workerResults.readDeletedWorkerResult(family.id, workerId) : undefined,
-      legacyResult: run && family ? context.store.workerResults.readLegacyWorkerResult(family.id, workerId) : undefined,
+      result: !run && family ? context.store.taskResults.read(workerId, { scope: 'deleted', parentId: family.id })?.result : undefined,
+      legacyResult: run && family ? context.store.taskResults.read(workerId, { scope: 'legacy', parentId: family.id })?.result : undefined,
     };
   }));
 }

@@ -3,6 +3,7 @@ import type {
   ApiRun,
   MessageResponse,
   RunSummary,
+  StoredTaskResult,
   TaskRemoveResult,
   TaskResult,
   TaskResultAcknowledgeResponse,
@@ -26,7 +27,6 @@ import {
   taskResultSchema,
   taskSummaryPageSchema,
   toPublicTaskResult,
-  workerResultToStoredTaskResult,
   type TaskResultQuery,
 } from '@open-mercato/cezar-contract/task-result';
 import { readAgentModelSettings } from '../agent-config/models.ts';
@@ -50,10 +50,10 @@ import { deriveRunContextEvents, readRunHistoryPage } from '../runs/event-histor
 import type { RunRecord } from '../runs/store.ts';
 import { supervisedRunsOf } from '../runs/supervised.ts';
 import {
-  buildWorkerTaskResult,
+  buildTaskResult,
   finalTaskMessage,
   readPublicTaskResult,
-  revalidateRetainedWorkerResult,
+  revalidateRetainedTaskResult,
   taskExecutionRevision,
 } from '../runs/task-result-builder.ts';
 import {
@@ -188,13 +188,11 @@ export async function getTaskActorResult(
   const maxChars = query.maxChars ?? TASK_RESULT_DIFF_DEFAULT_MAX_CHARS;
   if (!target) {
     const family = familyRecordOf(actorRun, runId => project.store.getRun(runId));
-    const retained = family && project.store.workerResults.readDeletedWorkerResult(family.id, id);
-    authorizeTaskRetainedResult(caller, actorRun, project.id, id, retained, family);
-    const diffSnapshot = project.store.workerResults.readWorkerResultDiff(family!.id, id);
-    const stored = workerResultToStoredTaskResult(retained!, diffSnapshot);
-    return taskResultSchema.parse(toPublicTaskResult(stored, {
+    const retained = family ? project.store.taskResults.read(id, { scope: 'deleted', parentId: family.id }) : undefined;
+    authorizeTaskRetainedResult(caller, actorRun, project.id, id, retained?.result, family);
+    return taskResultSchema.parse(toPublicTaskResult(retained!.result, {
       source: 'stored',
-      ...(diffSnapshot === undefined ? {} : { diffSnapshot }),
+      ...(retained!.diffSnapshot === undefined ? {} : { diffSnapshot: retained!.diffSnapshot }),
       includeDiff,
       ...(includeDiff ? { maxChars } : {}),
     }));
@@ -212,34 +210,31 @@ function commitRetainedAckResponse(
   project: ProjectContext,
   familyId: string,
   id: string,
-  evidence: Awaited<ReturnType<typeof revalidateRetainedWorkerResult>>,
+  evidence: StoredTaskResult,
+  diffSnapshot: string | undefined,
   options: { retainOnParent?: boolean; includeDiff?: boolean; maxChars?: number } = {},
 ): TaskResultAcknowledgeResponse {
-  const diffSnapshot = project.store.workerResults.readWorkerResultDiff(familyId, id);
-  const committed = project.store.workerResults.commitWorkerResult(
-    familyId,
+  const committed = project.store.taskResults.commit(
+    id,
     evidence,
     diffSnapshot,
-    options.retainOnParent ? { retainOnParent: true } : undefined,
+    { parentId: familyId, ...(options.retainOnParent ? { retainOnParent: true } : {}) },
   );
-  const committedDiff = diffSnapshot === undefined
-    ? undefined
-    : project.store.workerResults.readWorkerResultDiff(familyId, id) ?? project.store.redaction.redactText(diffSnapshot);
   const includeDiff = options.includeDiff === true;
   const publicResult = toPublicTaskResult(
-    workerResultToStoredTaskResult(committed, committedDiff),
+    committed.result,
     {
       source: 'stored',
-      ...(committedDiff === undefined ? {} : { diffSnapshot: committedDiff }),
+      ...(committed.diffSnapshot === undefined ? {} : { diffSnapshot: committed.diffSnapshot }),
       includeDiff,
       ...(includeDiff ? { maxChars: options.maxChars ?? TASK_RESULT_DIFF_DEFAULT_MAX_CHARS } : {}),
     },
   );
   return taskResultAcknowledgeResponseSchema.parse({
     taskId: id,
-    revision: committed.revision,
-    acknowledged: committed.settled,
-    observedAt: committed.observedAt,
+    revision: committed.result.revision,
+    acknowledged: committed.result.settled,
+    observedAt: committed.result.observedAt,
     result: publicResult,
   });
 }
@@ -257,19 +252,19 @@ export async function acknowledgeTaskActorResult(
   const familyOf = () => familyRecordOf(project.store.getRun(caller.runId), runId => project.store.getRun(runId));
   const family = familyOf();
   if (!target) {
-    const retained = family && project.store.workerResults.readDeletedWorkerResult(family.id, id);
-    authorizeTaskRetainedResult(caller, actorRun, project.id, id, retained, family);
-    const evidence = await revalidateRetainedWorkerResult(project.root, retained!, project.store.claims.sourceDataDir(family!.id));
+    const retained = family ? project.store.taskResults.read(id, { scope: 'deleted', parentId: family.id }) : undefined;
+    authorizeTaskRetainedResult(caller, actorRun, project.id, id, retained?.result, family);
+    const evidence = await revalidateRetainedTaskResult(project.root, retained!.result, project.store.claims.sourceDataDir(family!.id));
     const currentFamily = familyOf();
     authorizeTaskRetainedResult(
       caller,
       project.store.getRun(caller.runId),
       project.id,
       id,
-      currentFamily && project.store.workerResults.readDeletedWorkerResult(currentFamily.id, id),
+      currentFamily ? project.store.taskResults.read(id, { scope: 'deleted', parentId: currentFamily.id })?.result : undefined,
       currentFamily,
     );
-    return commitRetainedAckResponse(project, currentFamily!.id, id, evidence, { includeDiff, maxChars });
+    return commitRetainedAckResponse(project, currentFamily!.id, id, evidence, retained!.diffSnapshot, { includeDiff, maxChars });
   }
   authorizeTaskOperation(caller, actorRun, target, project.id, 'inspect');
   assertTaskWriteAllowed(project, id);
@@ -277,19 +272,19 @@ export async function acknowledgeTaskActorResult(
   project.manager.settleOrphanedWorkerExecution(id);
   const pendingDeletion = receiptsOf(family).some(receipt => receipt.workerId === id && receipt.deletion?.phase === 'pending');
   if (pendingDeletion) {
-    const retained = project.store.workerResults.readWorkerResult(family.id, id);
+    const retained = project.store.taskResults.read(id, { parentId: family.id });
     if (!retained || !project.store.retention.canDeleteRun(id)) {
       throw new DelegationPolicyError('incompatible_state', 'Worker history deletion evidence is unavailable');
     }
-    const evidence = await revalidateRetainedWorkerResult(project.root, retained, project.store.claims.sourceDataDir(family.id));
+    const evidence = await revalidateRetainedTaskResult(project.root, retained.result, project.store.claims.sourceDataDir(family.id));
     if (!project.store.retention.canDeleteRun(id)) {
       throw new DelegationPolicyError('incompatible_state', 'Worker history changed during collection');
     }
-    return commitRetainedAckResponse(project, family.id, id, evidence, { retainOnParent: true, includeDiff, maxChars });
+    return commitRetainedAckResponse(project, family.id, id, evidence, retained.diffSnapshot, { retainOnParent: true, includeDiff, maxChars });
   }
   const snapshot = structuredClone(target);
   const executionBefore = project.store.taskExecutions.readTaskExecution(id);
-  const built = await buildWorkerTaskResult(project.root, project.store, snapshot);
+  const built = await buildTaskResult(project.root, project.store, snapshot);
   const currentActor = project.store.getRun(caller.runId);
   const currentTarget = project.store.getRun(id);
   authorizeTaskOperation(caller, currentActor, currentTarget, project.id, 'inspect');
@@ -304,26 +299,23 @@ export async function acknowledgeTaskActorResult(
   }
   const observation = workerObservation(currentTarget!, executionAfter);
   const acknowledge = caller.runId === supervisorIdOf(currentTarget!) && observation.settled;
-  const committed = project.store.workerResults.commitWorkerResult(
-    family.id,
+  const committed = project.store.taskResults.commit(
+    id,
     { ...built.result, ...observation },
     built.diffSnapshot,
-    { acknowledge },
+    { parentId: family.id, acknowledge },
   );
-  const committedDiff = built.diffSnapshot === undefined
-    ? undefined
-    : project.store.workerResults.readWorkerResultDiff(family.id, id) ?? project.store.redaction.redactText(built.diffSnapshot);
-  const publicResult = toPublicTaskResult(workerResultToStoredTaskResult(committed, committedDiff), {
+  const publicResult = toPublicTaskResult(committed.result, {
     source: built.source,
-    ...(committedDiff === undefined ? {} : { diffSnapshot: committedDiff }),
+    ...(committed.diffSnapshot === undefined ? {} : { diffSnapshot: committed.diffSnapshot }),
     includeDiff,
     ...(includeDiff ? { maxChars } : {}),
   });
   return taskResultAcknowledgeResponseSchema.parse({
     taskId: id,
-    revision: committed.revision,
+    revision: committed.result.revision,
     acknowledged: acknowledge,
-    observedAt: committed.observedAt,
+    observedAt: committed.result.observedAt,
     result: publicResult,
   });
 }

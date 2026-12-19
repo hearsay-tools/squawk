@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { WorkerCollectedResult } from './delegation.ts';
 import { RUN_STATUS } from './test-factories.testkit.ts';
 import {
+  storedTaskResultFileSchema,
   storedTaskResultSchema,
   taskResultFileSchema,
   taskResultParamsSchema,
@@ -38,6 +39,7 @@ function makeStoredResult(overrides: Partial<StoredTaskResult> = {}): StoredTask
       kind: 'owned',
       state: 'available',
       path: `/tmp/repo/.ai/squawk/worktrees/${taskId}`,
+      resourceId: uuid(4),
       branch: `cez/${taskId.slice(0, 8)}`,
       baselineSha: SHA,
     },
@@ -92,11 +94,13 @@ describe('task-result contract schemas', () => {
   it('keeps public TaskResult free of host filesystem paths (D3)', () => {
     const stored = makeStoredResult();
     expect(storedTaskResultSchema.parse(stored)).toEqual(stored);
+    expect(storedTaskResultFileSchema.parse({ result: stored, diffSnapshot: 'diff --git a/x b/x' })).toBeDefined();
     expect(taskResultFileSchema.parse({ result: stored, diffSnapshot: 'diff --git a/x b/x' })).toBeDefined();
 
     const publicResult = toPublicTaskResult(stored, { source: 'stored', diffSnapshot: 'diff --git a/x b/x', includeDiff: true, maxChars: 8 });
     expect(taskResultSchema.parse(publicResult)).toEqual(publicResult);
     expect('path' in publicResult.workspace).toBe(false);
+    expect('resourceId' in publicResult.workspace).toBe(false);
     expect(publicResult.diff.state === 'available' && 'path' in publicResult.diff).toBe(false);
     expect(publicResult.diff).toEqual({
       state: 'available',
@@ -107,10 +111,14 @@ describe('task-result contract schemas', () => {
     });
     expect(publicResult.artifacts.state === 'available' && 'path' in publicResult.artifacts.items[0]!).toBe(false);
 
-    // Public wire schema strictly rejects host paths.
+    // Public wire schema strictly rejects host paths and internal workspace resourceId.
     expect(taskResultSchema.safeParse({
       ...publicResult,
       workspace: { ...publicResult.workspace, path: '/host/path' },
+    }).success).toBe(false);
+    expect(taskResultSchema.safeParse({
+      ...publicResult,
+      workspace: { ...publicResult.workspace, resourceId: uuid(4) },
     }).success).toBe(false);
   });
 
@@ -164,8 +172,33 @@ describe('task-result contract schemas', () => {
 
     const stored = workerResultToStoredTaskResult(worker, '+line\n');
     expect(storedTaskResultSchema.parse(stored)).toEqual(stored);
-    expect(stored.workspace).toMatchObject({ kind: 'owned', path: `/tmp/worktrees/${workerId}`, branch: 'cez/worker' });
+    expect(stored.workspace).toMatchObject({ kind: 'owned', path: `/tmp/worktrees/${workerId}`, resourceId: uuid(23), branch: 'cez/worker' });
     expect(stored.artifacts.state === 'available' && stored.artifacts.items.map(i => i.kind)).toEqual(['published', 'attachment']);
+
+    // Shared worker workspace also retains resourceId and hostRunId.
+    const sharedWorker: WorkerCollectedResult = {
+      ...worker,
+      workspace: {
+        ownerRunId: workerId,
+        resourceId: uuid(25),
+        kind: 'shared',
+        path: `/tmp/worktrees/${parentRunId}`,
+        hostRunId: parentRunId,
+        baselineSha: SHA,
+        state: 'available',
+      },
+    };
+    const sharedStored = workerResultToStoredTaskResult(sharedWorker);
+    expect(storedTaskResultSchema.parse(sharedStored)).toEqual(sharedStored);
+    expect(sharedStored.workspace).toEqual({
+      kind: 'shared',
+      state: 'available',
+      path: `/tmp/worktrees/${parentRunId}`,
+      resourceId: uuid(25),
+      baselineSha: SHA,
+      hostRunId: parentRunId,
+    });
+    expect('resourceId' in toPublicTaskResult(sharedStored, { source: 'stored' }).workspace).toBe(false);
 
     const pub = toPublicTaskResult(stored, { source: 'stored', diffSnapshot: '+line\n' });
     expect(taskResultSchema.parse(pub)).toEqual(pub);

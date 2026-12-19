@@ -451,11 +451,11 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
     expect(completionGate.completionMayPass(context, questionHost, rootRun.id)).toBe(true);
 
     // 2. Deleted worker: settled + cleanup 'complete' clears; missing/incomplete stays outstanding (matching main).
-    const readDeleted = vi.spyOn(store.workerResults, 'readDeletedWorkerResult');
+    const readResult = vi.spyOn(store.taskResults, 'read');
     const readWorkerExec = vi.spyOn(store.workerExecutions, 'readWorkerExecution');
     const readTaskState = vi.spyOn(store.taskExecutions, 'readTaskExecutionState');
 
-    readDeleted.mockReturnValue(undefined);
+    readResult.mockReturnValue(undefined);
     readWorkerExec.mockReturnValue({ generation: randomUUID(), phase: 'complete' });
     readTaskState.mockReturnValue('absent');
 
@@ -467,24 +467,26 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
     ]);
 
     // Retained settled + cleanup: 'complete' clears deleted worker; workerExecutions undefined while taskExecutions 'complete' keeps worker outstanding (matching main).
-    readDeleted.mockReturnValue({
-      workerId: deletedWorkerId,
-      parentRunId: rootRun.id,
-      revision: 0,
-      observedAt: T1,
-      status: RUN_STATUS.done,
-      outcome: 'completed',
-      lastExecutionOutcome: 'completed',
-      partial: false,
-      settled: true,
-      baselineSha: sha,
-      workspace: { ownerRunId: deletedWorkerId, resourceId: randomUUID(), kind: 'owned-isolated', path: '/tmp/wt2', branch: 'cez/w2', baselineSha: sha, state: 'deleted' },
-      cleanup: 'complete',
-      summary: { state: 'available', text: 'Done.', source: 'assistant', seq: 1, truncated: false, totalLines: 1 },
-      head: { state: 'unavailable', reason: 'missing' },
-      diff: { state: 'unavailable', reason: 'missing' },
-      artifacts: { state: 'available', items: [], truncated: false },
-    });
+    readResult.mockImplementation((_runId, opts) => (opts?.scope === 'deleted' ? {
+      result: {
+        taskId: deletedWorkerId,
+        parentRunId: rootRun.id,
+        revision: 0,
+        observedAt: T1,
+        status: RUN_STATUS.done,
+        outcome: 'completed',
+        lastExecutionOutcome: 'completed',
+        partial: false,
+        settled: true,
+        baselineSha: sha,
+        workspace: { resourceId: randomUUID(), kind: 'owned', path: '/tmp/wt2', branch: 'cez/w2', baselineSha: sha, state: 'deleted' },
+        cleanup: 'complete',
+        summary: { state: 'available', text: 'Done.', source: 'assistant', seq: 1, truncated: false, totalLines: 1 },
+        head: { state: 'unavailable', reason: 'missing' },
+        diff: { state: 'unavailable', reason: 'missing' },
+        artifacts: { state: 'available', items: [], truncated: false },
+      },
+    } : undefined));
     readWorkerExec.mockReturnValue(undefined);
     readTaskState.mockReturnValue({ generation: randomUUID(), phase: 'complete' });
 
