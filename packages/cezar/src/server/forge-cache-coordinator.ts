@@ -5,7 +5,7 @@
  * Lives in `server/` (`shell` layer) with zero imports from `features/github/`.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { GithubRefStatusData } from '@open-mercato/cezar-contract/github';
+import type { ForgeSyncState, GithubRefStatusData } from '@open-mercato/cezar-contract/github';
 import type { ReferenceStatus } from '@open-mercato/cezar-contract/reference-status';
 import type {
   ForgeCacheContextKey,
@@ -31,20 +31,8 @@ export const EXPLICIT_REFRESH_DEPENDENT_METHODS = [
   'issueComments',
 ] as const;
 
-export const FORGE_SYNC_HEADER = 'X-Squawk-Forge-Sync';
-export const FORGE_SYNCED_AT_HEADER = 'X-Squawk-Forge-Synced-At';
-export const FORGE_POLL_AFTER_HEADER = 'X-Squawk-Forge-Poll-After-Ms';
-export const FORGE_RETRY_AFTER_HEADER = 'X-Squawk-Forge-Retry-After';
-
-export type ForgeSyncStatus = 'fresh' | 'refreshing' | 'stale' | 'rate-limited';
-
-export interface ForgeSyncState {
-  readonly status: ForgeSyncStatus;
-  readonly syncedAt?: string | undefined;
-  readonly error?: string | undefined;
-  readonly retryAfter?: string | undefined;
-  readonly pollAfterMs?: number | undefined;
-}
+export type { ForgeSyncState };
+export type ForgeSyncStatus = ForgeSyncState['status'];
 
 export type ForgeCacheMutation =
   | { readonly kind: 'branchPushed'; readonly prNumbers: readonly number[] }
@@ -62,7 +50,7 @@ export interface StoredRefStatusEntry {
   readonly number: number;
   readonly refType: 'pr' | 'issue';
   readonly status: ReferenceStatus;
-  readonly conflicting: boolean;
+  readonly conflicting: boolean | undefined;
   readonly recheckAfterMs: number | null;
 }
 
@@ -72,7 +60,7 @@ export interface FlightRecord<T = unknown> {
   readonly method: string;
   readonly argsKey: string;
   readonly persistOnDisk: boolean;
-  readonly promise: Promise<T>;
+  readonly promise: Promise<{ value: T; syncedAt: number }>;
   readonly refSeq?: number | undefined;
   cancelled: boolean;
 }
@@ -221,7 +209,7 @@ export function parseStoredRefEntry(raw: string): StoredRefStatusEntry | null {
         number: parsed.number,
         refType: parsed.refType,
         status: parsed.status as ReferenceStatus,
-        conflicting: parsed.conflicting === true,
+        conflicting: typeof parsed.conflicting === 'boolean' ? parsed.conflicting : undefined,
         recheckAfterMs: typeof parsed.recheckAfterMs === 'number' ? parsed.recheckAfterMs : null,
       };
     }
@@ -306,7 +294,7 @@ export class ForgeCacheCoordinator {
     return flight && !flight.cancelled ? (flight as FlightRecord<T>) : undefined;
   }
 
-  registerFlight<T>(key: ForgeCacheKey, persistOnDisk: boolean, promise: Promise<T>): FlightRecord<T> {
+  registerFlight<T>(key: ForgeCacheKey, persistOnDisk: boolean, promise: FlightRecord<T>['promise']): FlightRecord<T> {
     const mapKey = flightMapKey(key, persistOnDisk);
     const flight: FlightRecord<T> = { ...key, persistOnDisk, promise, cancelled: false };
     this.inFlight.set(mapKey, flight);
@@ -370,7 +358,7 @@ export class ForgeCacheCoordinator {
     batchKey: string,
     numbers: readonly number[],
     persistOnDisk: boolean,
-    promise: Promise<T>,
+    promise: FlightRecord<T>['promise'],
   ): FlightRecord<T> {
     const refSeq = this.claimRefNumbers(contextKey, forgeId, numbers, persistOnDisk);
     const flight: FlightRecord<T> = {
@@ -594,7 +582,15 @@ export function persistRefStatusData(
 ): void {
   if (coordinator.isClosed()) return;
   const access = { persistOnDisk: ctx.persistOnDisk };
-  const conflictSet = new Set(data.conflicts ?? []);
+  const conflictSet = data.conflicts && new Set(data.conflicts);
+  // An older forge may report status without observing mergeability. Only an explicit
+  // list can clear a mark; never carry one across a context or reference kind change.
+  const conflictFor = (key: ForgeCacheKey, number: number) => {
+    if (conflictSet) return conflictSet.has(number);
+    const prior = coordinator.store.get(key, access);
+    const parsed = prior && parseStoredRefEntry(prior.payloadJson);
+    return parsed?.refType === 'pr' && parsed.number === number ? parsed.conflicting : undefined;
+  };
   const seen = new Set<number>();
   const owns = (number: number) =>
     ownerSeq === undefined || coordinator.isRefNumberOwned(ctx.key, forgeId, number, ctx.persistOnDisk, ownerSeq);
@@ -605,14 +601,14 @@ export function persistRefStatusData(
       if (!Number.isInteger(number) || number <= 0) continue;
       seen.add(number);
       if (!owns(number)) continue;
+      const key: ForgeCacheKey = { contextKey: ctx.key, forgeId, method: 'refStatus', argsKey: String(number) };
       const entry: StoredRefStatusEntry = {
         number,
         refType,
         status,
-        conflicting: refType === 'pr' && conflictSet.has(number),
+        conflicting: refType === 'pr' ? conflictFor(key, number) : undefined,
         recheckAfterMs: refType === 'pr' && status === 'merged' ? null : (data.recheckAfterMs ?? DEFAULT_FRESH_TTL_MS),
       };
-      const key: ForgeCacheKey = { contextKey: ctx.key, forgeId, method: 'refStatus', argsKey: String(number) };
       coordinator.store.set(key, { payloadJson: JSON.stringify(entry), syncedAt }, access);
       coordinator.clearFailure(key, ctx.persistOnDisk);
     }
@@ -782,12 +778,13 @@ export function assembleRefStatus(
 ): Extract<GithubRefStatusData, { available: true }> {
   const prs: Record<number, ReferenceStatus> = {};
   const issues: Record<number, ReferenceStatus> = {};
-  const conflicts: number[] = [];
+  let conflicts: number[] | undefined;
   let recheckAfterMs: number | null = null;
   for (const { parsed } of hits.values()) {
     if (parsed.refType === 'pr') {
       prs[parsed.number] = parsed.status;
-      if (parsed.conflicting) conflicts.push(parsed.number);
+      if (parsed.conflicting !== undefined) conflicts ??= [];
+      if (parsed.conflicting) conflicts?.push(parsed.number);
     } else {
       issues[parsed.number] = parsed.status;
     }
@@ -795,8 +792,8 @@ export function assembleRefStatus(
       recheckAfterMs = recheckAfterMs === null ? parsed.recheckAfterMs : Math.min(recheckAfterMs, parsed.recheckAfterMs);
     }
   }
-  conflicts.sort((a, b) => a - b);
-  return { available: true, prs, issues, conflicts, recheckAfterMs };
+  conflicts?.sort((a, b) => a - b);
+  return { available: true, prs, issues, ...(conflicts && { conflicts }), recheckAfterMs };
 }
 
 export function mergeRefStatusResponses(
@@ -812,7 +809,7 @@ export function mergeRefStatusResponses(
     available: true,
     prs: { ...base.prs, ...next.prs },
     issues: { ...base.issues, ...next.issues },
-    conflicts,
+    ...((base.conflicts || next.conflicts) && { conflicts }),
     recheckAfterMs,
   };
 }

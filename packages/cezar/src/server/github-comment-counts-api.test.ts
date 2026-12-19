@@ -48,7 +48,11 @@ describe('the paged github list and comment counts API', () => {
   it('answers deferred comment counts from the dry-run catalog', async () => {
     const res = await apiRequest(app, '/api/v1/github/comment-counts?kind=issue&numbers=142,139');
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ available: true, counts: { 142: 3, 139: 1 } });
+    expect(await res.json()).toEqual({
+      available: true,
+      counts: { 142: 3, 139: 1 },
+      sync: { status: 'fresh', syncedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/) },
+    });
   });
 
   it.each([

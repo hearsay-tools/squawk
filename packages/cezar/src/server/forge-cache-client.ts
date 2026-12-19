@@ -15,10 +15,6 @@ import type { Home } from '../home/home.ts';
 import {
   DEFAULT_FRESH_TTL_MS,
   DEFAULT_RATE_LIMIT_RETRY_MS,
-  FORGE_POLL_AFTER_HEADER,
-  FORGE_RETRY_AFTER_HEADER,
-  FORGE_SYNCED_AT_HEADER,
-  FORGE_SYNC_HEADER,
   ForgeCacheCoordinator,
   REF_STATUS_CLOSED_TTL_MS,
   REF_STATUS_MERGED_TTL_MS,
@@ -56,10 +52,6 @@ import { resolveLiveProjectForge, type ProjectForge, type ProjectForgeResolver }
 export {
   DEFAULT_FRESH_TTL_MS,
   DEFAULT_RATE_LIMIT_RETRY_MS,
-  FORGE_POLL_AFTER_HEADER,
-  FORGE_RETRY_AFTER_HEADER,
-  FORGE_SYNCED_AT_HEADER,
-  FORGE_SYNC_HEADER,
   ForgeCacheCoordinator,
   REF_STATUS_CLOSED_TTL_MS,
   REF_STATUS_MERGED_TTL_MS,
@@ -369,7 +361,10 @@ export class CachedForgeClient implements ForgeProjectClient {
       target.prMergeState = (number, opts) => {
         // Phase 1 default (`swr: false`) keeps `prMergeState` strictly live-only.
         if (!this.swr) {
-          return raw.prMergeState!(number, opts);
+          return raw.prMergeState!(number, { ...opts, refresh: true }).then((result) => {
+            if (result.available) this.emitForegroundSync({ status: 'fresh', syncedAt: isoTime(this.now()) });
+            return result;
+          });
         }
         return this.readCached({
           method: 'prMergeState',
@@ -582,8 +577,9 @@ export class CachedForgeClient implements ForgeProjectClient {
       await Promise.resolve();
       try {
         const value = await spec.fetchLive();
-        this.applyFetchValue(flight, key, access, ctx, spec, value);
-        return value;
+        const syncedAt = this.now();
+        this.applyFetchValue(flight, key, access, ctx, spec, value, syncedAt);
+        return { value, syncedAt };
       } catch (err) {
         this.applyFetchThrow(flight, key, access, ctx, spec, err);
         throw err;
@@ -600,9 +596,9 @@ export class CachedForgeClient implements ForgeProjectClient {
     ctx: ForgeCacheContextKey,
     spec: CachedReadSpec<T>,
     value: T,
+    now: number,
   ): void {
     if (this.coordinator.isClosed() || flight.cancelled || !sameCacheContext(resolveForgeCacheContext(this.projectForge, this.repoRoot), ctx)) return;
-    const now = this.now();
     if (spec.isSingleItemMissing?.(value)) {
       this.coordinator.deleteKey(key, access);
       return;
@@ -677,12 +673,12 @@ export class CachedForgeClient implements ForgeProjectClient {
         ? storedFallback
         : undefined;
     try {
-      const value = await flight.promise;
+      const { value, syncedAt } = await flight.promise;
       if (spec.isPersistable(value) || spec.isSingleItemMissing?.(value)) {
         if (!flight.cancelled && sameCacheContext(resolveForgeCacheContext(this.projectForge, this.repoRoot), ctx)) {
           spec.onLiveSuccess?.(ctx.key, value);
         }
-        this.emitForegroundSync({ status: 'fresh', syncedAt: isoTime(this.now()) });
+        this.emitForegroundSync({ status: 'fresh', syncedAt: isoTime(syncedAt) });
         return value;
       }
       return this.maybePreserveOnUnavailable(spec, value, activeFallback()) ?? value;
@@ -952,7 +948,6 @@ export interface ServerForgeResolvers {
   readonly forgeCache: ForgeCacheCoordinator;
   readonly liveProjectForge: ProjectForgeResolver;
   readonly cachedProjectForge: ProjectForgeResolver;
-  readonly swr: boolean;
   readonly close: () => void;
 }
 
@@ -968,7 +963,6 @@ export function createServerForgeResolvers(deps: ServerForgeResolversDeps): Serv
     forgeCache,
     liveProjectForge: createWriteThroughLiveProjectForgeResolver(base, forgeCache, deps.forgeCacheNow),
     cachedProjectForge: createCachedProjectForgeResolver(base, forgeCache, { swr, now: deps.forgeCacheNow }),
-    swr,
     close: () => { owned?.close(); },
   };
 }

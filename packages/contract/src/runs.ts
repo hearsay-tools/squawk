@@ -819,6 +819,8 @@ export function isAutomationTask(run: { automationId?: string | undefined }): bo
  * duplicating that rule is how the two would drift).
  */
 export const referenceStatusesByProjectSchema = z.record(z.string(), z.object({
+  /** Missing means unknown, while an empty list means no known conflicts. */
+  conflicts: z.array(z.number()).optional(),
   prs: z.record(z.number(), referenceStatusSchema),
   issues: z.record(z.number(), referenceStatusSchema),
 }));

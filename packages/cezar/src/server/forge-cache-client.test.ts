@@ -13,7 +13,7 @@ import { Home } from '../home/home.ts';
 import { RunStore } from '../runs/store.ts';
 import { registerProject } from '../workspace/projects.ts';
 import type { RunManager } from '../workflows/run.ts';
-import { CachedForgeClient, FORGE_POLL_AFTER_HEADER, FORGE_RETRY_AFTER_HEADER, FORGE_SYNC_HEADER, ForgeCacheCoordinator, SWR_COOLDOWN_MS, observeForgeSync, resolveForgeCacheContext, wrapWriteThroughLiveProjectForge } from './forge-cache-client.ts';
+import { CachedForgeClient, ForgeCacheCoordinator, SWR_COOLDOWN_MS, observeForgeSync, resolveForgeCacheContext, wrapWriteThroughLiveProjectForge } from './forge-cache-client.ts';
 import { ForgeCacheStore, forgeCacheDbPath } from './forge-cache-store.ts';
 import { FAKE_FORGE_REMOTE, fakeForge, openedForge, projectForgeOf } from './forge-fixture.testkit.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
@@ -277,8 +277,76 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
   });
 
   describe('Remote-host HTTP-only SWR convergence and warm runs-index boot (Structural check 4)', () => {
+    it.each(['list', 'refStatus'] as const)('shares one %s timestamp across cold, coalesced and warm reads', async (method) => {
+      let tick = 1_700_000_000_000;
+      const now = () => ++tick;
+      const list = vi.fn(async () => makeListData('shared'));
+      const refStatus = vi.fn(async () => ({ available: true, prs: { 42: 'open' }, issues: {}, recheckAfterMs: 60_000 } as const));
+      const projectForge = openedForge(fakeForge({ client: { list, refStatus } }), repoRoot, FAKE_FORGE_REMOTE);
+      const cached = new CachedForgeClient({ projectForge, repoRoot, store: trackStore(new ForgeCacheStore({ home, now })), now });
+      const read = () => observeForgeSync<unknown>(() => method === 'list' ? cached.list!() : cached.refStatus!({ prs: [42] }));
+      const [cold, joined] = await Promise.all([read(), read()]);
+      const warm = await read();
+      expect(method === 'list' ? list : refStatus).toHaveBeenCalledTimes(1);
+      expect(warm.sync).toEqual({ status: 'fresh', syncedAt: expect.any(String) });
+      expect([cold.sync, joined.sync]).toEqual([warm.sync, warm.sync]);
+    });
+
+    it.each([false, true])('reports the oldest row when merging warm and new refs (swr=%s)', async (swr) => {
+      const clock = makeClock();
+      const refStatus = vi.fn().mockResolvedValueOnce({ available: true, prs: { 42: 'open' }, issues: {}, recheckAfterMs: 60_000 })
+        .mockResolvedValueOnce({ available: true, prs: {}, issues: { 7: 'open' }, recheckAfterMs: 60_000 });
+      const projectForge = openedForge(fakeForge({ client: { refStatus } }), repoRoot, FAKE_FORGE_REMOTE);
+      const cached = new CachedForgeClient({ projectForge, repoRoot, store: trackStore(new ForgeCacheStore({ home, now: clock.now })), now: clock.now, swr });
+      const first = await observeForgeSync(() => cached.refStatus!({ prs: [42] }));
+      clock.advance(1000);
+      const mixed = await observeForgeSync(() => cached.refStatus!({ prs: [42], issues: [7] }));
+      expect(mixed.value).toMatchObject({ prs: { 42: 'open' }, issues: { 7: 'open' } });
+      expect(mixed.sync).toEqual(first.sync);
+    });
+
+    it('keeps default HTTP reads on the 60s TTL and preview live', async () => {
+      const clock = makeClock();
+      const list = vi.fn().mockResolvedValueOnce(makeListData('first')).mockResolvedValueOnce(makeListData('second'));
+      const prMergeState = vi.fn().mockResolvedValueOnce(makeMergeState(SHA_1, true)).mockResolvedValueOnce(makeMergeState(SHA_2, false));
+      const runStore = RunStore.open(join(repoRoot, '.ai/squawk'));
+      runStores.push(runStore);
+      const app = createApp({
+        home, repoRoot, store: runStore, manager, version: '0.0.0-test',
+        projectForge: projectForgeOf(fakeForge({ client: { list, prMergeState } }), FAKE_FORGE_REMOTE),
+        forgeCacheStore: trackStore(new ForgeCacheStore({ home, now: clock.now })), forgeCacheNow: clock.now,
+      });
+      const read = async (path = '') => (await apiRequest(app, `/api/v1/github${path}`)).json();
+      expect(await read()).toMatchObject({ issues: [{ title: 'first' }], sync: { status: 'fresh' } });
+      clock.advance(59_999);
+      expect(await read()).toMatchObject({ issues: [{ title: 'first' }], sync: { status: 'fresh' } });
+      expect(list).toHaveBeenCalledTimes(1);
+      clock.advance(1);
+      expect(await read()).toMatchObject({ issues: [{ title: 'second' }], sync: { status: 'fresh' } });
+      expect(await read('/prs/42/merge-state')).toMatchObject({ mergeState: { headSha: SHA_1 } });
+      expect(await read('/prs/42/merge-state')).toMatchObject({ mergeState: { headSha: SHA_2 } });
+      expect(prMergeState.mock.calls).toEqual([[42, { refresh: true }], [42, { refresh: true }]]);
+    });
+
+    it('scopes conflicts to requested PR rows and clears a saved mark only on an explicit list', async () => {
+      const base = { available: true, issues: {}, recheckAfterMs: 60_000 };
+      const refStatus = vi.fn().mockResolvedValueOnce({ ...base, prs: { 42: 'ready', 43: 'open' }, conflicts: [42, 43] })
+        .mockResolvedValueOnce({ ...base, prs: { 42: 'open', 44: 'open' } })
+        .mockResolvedValueOnce({ ...base, prs: { 42: 'ready' }, conflicts: [] });
+      const projectForge = openedForge(fakeForge({ client: { refStatus } }), repoRoot, FAKE_FORGE_REMOTE);
+      const cached = new CachedForgeClient({ projectForge, repoRoot, store: trackStore(new ForgeCacheStore({ home })) });
+      await cached.refStatus!({ prs: [42, 43] });
+      await cached.refStatus!({ prs: [42, 44] }, { refresh: true });
+      expect(cached.cachedRefStatuses!([44])).toStrictEqual({ prs: { 44: 'open' }, issues: {} });
+      expect(cached.cachedRefStatuses!([42, 44])).toEqual({ prs: { 42: 'open', 44: 'open' }, issues: {}, conflicts: [42] });
+      await cached.refStatus!({ prs: [42] }, { refresh: true });
+      expect(cached.cachedRefStatuses!([42])).toEqual({ prs: { 42: 'ready' }, issues: {}, conflicts: [] });
+      expect(cached.cachedRefStatuses!([43])).toMatchObject({ conflicts: [43] });
+    });
+
     it('converges refreshing -> fresh over plain HTTP with zero WebSockets, handles stale/rate-limited fallbacks, and warms runs-index on restart', async () => {
       const clock = makeClock();
+      const retryAfter = new Date(clock.now() + 90_000).toISOString();
       const bgRefresh = deferred<GithubData>();
       const list = vi.fn<NonNullable<ForgeProjectClient['list']>>()
         .mockResolvedValueOnce(makeListData('Initial Title'))
@@ -311,23 +379,21 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       // 1. Cold miss -> fresh.
       const coldRes = await apiRequest(app1, '/api/v1/github');
       expect(coldRes.status).toBe(200);
-      expect(coldRes.headers.get(FORGE_SYNC_HEADER)).toBe('fresh');
-      expect(((await coldRes.json()) as GithubData).issues[0]?.title).toBe('Initial Title');
+      expect(coldRes.headers.has('X-Squawk-Forge-Sync')).toBe(false);
+      expect(await coldRes.json()).toMatchObject({ available: true, sync: { status: 'fresh' }, issues: [{ title: 'Initial Title' }] });
       expect(list).toHaveBeenCalledTimes(1);
 
       // 2. Warm within 20s cooldown -> fresh with 0 upstream calls.
       clock.advance(10_000);
       const warmRes = await apiRequest(app1, '/api/v1/github');
-      expect(warmRes.headers.get(FORGE_SYNC_HEADER)).toBe('fresh');
+      expect(await warmRes.json()).toMatchObject({ sync: { status: 'fresh' } });
       expect(list).toHaveBeenCalledTimes(1);
 
       // 3. Past 20s cooldown -> immediate HTTP 200 with cached payload + refreshing + singleflight.
       clock.advance(15_000);
       const [r1, r2] = await Promise.all([apiRequest(app1, '/api/v1/github'), apiRequest(app1, '/api/v1/github')]);
-      expect(r1.headers.get(FORGE_SYNC_HEADER)).toBe('refreshing');
-      expect(r1.headers.get(FORGE_POLL_AFTER_HEADER)).toBe('1500');
-      expect(r2.headers.get(FORGE_SYNC_HEADER)).toBe('refreshing');
-      expect(((await r1.json()) as GithubData).issues[0]?.title).toBe('Initial Title');
+      expect(await r1.json()).toMatchObject({ available: true, sync: { status: 'refreshing', pollAfterMs: 1500 }, issues: [{ title: 'Initial Title' }] });
+      expect(await r2.json()).toMatchObject({ sync: { status: 'refreshing' } });
       expect(list).toHaveBeenCalledTimes(2);
       expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ refresh: true }));
 
@@ -335,49 +401,42 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       bgRefresh.resolve(makeListData('Updated Title'));
       await coord1.waitForBackgroundRefreshes();
       const converged = await apiRequest(app1, '/api/v1/github');
-      expect(converged.headers.get(FORGE_SYNC_HEADER)).toBe('fresh');
-      expect(((await converged.json()) as GithubData).issues[0]?.title).toBe('Updated Title');
+      expect(await converged.json()).toMatchObject({ available: true, sync: { status: 'fresh' }, issues: [{ title: 'Updated Title' }] });
 
       // 5. Transient background failure -> preserves last good payload and reports stale.
       clock.advance(SWR_COOLDOWN_MS + 1_000);
       const trigErr = await apiRequest(app1, '/api/v1/github');
-      expect(trigErr.headers.get(FORGE_SYNC_HEADER)).toBe('refreshing');
+      expect(await trigErr.json()).toMatchObject({ sync: { status: 'refreshing' } });
       await coord1.waitForBackgroundRefreshes();
       const staleRes = await apiRequest(app1, '/api/v1/github');
-      expect(staleRes.headers.get(FORGE_SYNC_HEADER)).toBe('stale');
-      expect(((await staleRes.json()) as GithubData).issues[0]?.title).toBe('Updated Title');
+      expect(await staleRes.json()).toMatchObject({ available: true, sync: { status: 'stale', error: 'HTTP 503 Service Unavailable' }, issues: [{ title: 'Updated Title' }] });
 
       // 6. Rate-limit background failure -> preserves last good payload and reports rate-limited + retryAfter.
       clock.advance(SWR_COOLDOWN_MS + 1_000);
       await apiRequest(app1, '/api/v1/github');
       await coord1.waitForBackgroundRefreshes();
       const rlRes = await apiRequest(app1, '/api/v1/github');
-      expect(rlRes.headers.get(FORGE_SYNC_HEADER)).toBe('rate-limited');
-      expect(rlRes.headers.get(FORGE_RETRY_AFTER_HEADER)).toBeTruthy();
-      expect(((await rlRes.json()) as GithubData).issues[0]?.title).toBe('Updated Title');
+      expect(await rlRes.json()).toMatchObject({ available: true, sync: { status: 'rate-limited', retryAfter }, issues: [{ title: 'Updated Title' }] });
 
       // 7. prMergeState SWR preview under swr:true (ready for S2.2).
       const ms1 = await apiRequest(app1, '/api/v1/github/prs/42/merge-state');
-      expect(ms1.headers.get(FORGE_SYNC_HEADER)).toBe('fresh');
+      expect(await ms1.json()).toMatchObject({ sync: { status: 'fresh' } });
       clock.advance(SWR_COOLDOWN_MS + 1_000);
       const ms2 = await apiRequest(app1, '/api/v1/github/prs/42/merge-state');
-      expect(ms2.headers.get(FORGE_SYNC_HEADER)).toBe('refreshing');
+      expect(await ms2.json()).toMatchObject({ sync: { status: 'refreshing' } });
       await coord1.waitForBackgroundRefreshes();
       const ms3 = await apiRequest(app1, '/api/v1/github/prs/42/merge-state');
-      expect(ms3.headers.get(FORGE_SYNC_HEADER)).toBe('fresh');
-      expect(((await ms3.json()) as Extract<ForgePrMergeStateResult, { available: true }>).mergeState.headSha).toBe(SHA_2);
+      expect(await ms3.json()).toMatchObject({ sync: { status: 'fresh' }, mergeState: { headSha: SHA_2 } });
 
       // 8. refStatus preserves conflicts on fresh & stale fallback; survives server restart for runs-index boot!
       const ref1 = await apiRequest(app1, '/api/v1/github/ref-status?prs=42&issues=7');
-      expect(ref1.headers.get(FORGE_SYNC_HEADER)).toBe('fresh');
-      expect(await ref1.json()).toMatchObject({ available: true, prs: { 42: 'ready' }, issues: { 7: 'open' }, conflicts: [42] });
+      expect(await ref1.json()).toMatchObject({ sync: { status: 'fresh' }, available: true, prs: { 42: 'ready' }, issues: { 7: 'open' }, conflicts: [42] });
 
       clock.advance(SWR_COOLDOWN_MS + 1_000);
       await apiRequest(app1, '/api/v1/github/ref-status?prs=42&issues=7');
       await coord1.waitForBackgroundRefreshes();
       const refStale = await apiRequest(app1, '/api/v1/github/ref-status?prs=42&issues=7');
-      expect(refStale.headers.get(FORGE_SYNC_HEADER)).toBe('stale');
-      expect(await refStale.json()).toMatchObject({ available: true, prs: { 42: 'ready' }, issues: { 7: 'open' }, conflicts: [42] });
+      expect(await refStale.json()).toMatchObject({ sync: { status: 'stale' }, available: true, prs: { 42: 'ready' }, issues: { 7: 'open' }, conflicts: [42] });
       store1.close();
 
       // Simulate cold server restart: new ForgeCacheStore + new app with a refStatus spy that MUST NOT be called.
@@ -392,7 +451,7 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       expect(indexRes.status).toBe(200);
       const indexBody = (await indexRes.json()) as { referenceStatuses: Record<string, { prs: Record<number, string>; issues: Record<number, string> }> };
       const projectStatuses = Object.values(indexBody.referenceStatuses)[0];
-      expect(projectStatuses).toEqual({ prs: { 42: 'ready' }, issues: { 7: 'open' } });
+      expect(projectStatuses).toEqual({ prs: { 42: 'ready' }, issues: { 7: 'open' }, conflicts: [42] });
       expect(coldRefSpy).not.toHaveBeenCalled();
 
       // Unknown local auth identity (`persistOnDisk: false`) fails closed on boot runs-index too.
@@ -561,7 +620,7 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       expect(listAfter).toHaveBeenCalledTimes(1);
       await cached2.refStatus!({ prs: [42] });
       await live2.client.refStatus!({ prs: [42] });
-      expect(cached2.cachedRefStatuses!([42])).toEqual({ prs: { 42: 'merged' }, issues: {} });
+      expect(cached2.cachedRefStatuses!([42])).toEqual({ prs: { 42: 'merged' }, issues: {}, conflicts: [] });
       const pendingLiveRef = live2.client.refStatus!({ prs: [42] });
       live2.client.branchPushed!([42]);
       slowLiveRef.resolve({ available: true, prs: { 42: 'open' }, issues: {}, conflicts: [], recheckAfterMs: 60_000 });

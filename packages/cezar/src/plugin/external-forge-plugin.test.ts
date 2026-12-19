@@ -236,6 +236,7 @@ describe('a plain-JS host forge plugin in <config>/plugins/', { timeout: 120_000
     expect(await (await api('/github/ref-status?prs=1')).json()).toMatchObject({ available: true, prs: { 1: 'open' } });
     expect(await (await api('/github/comments/pr/1')).json()).toEqual({
       available: true,
+      sync: { status: 'fresh', syncedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/) },
       comments: [{ id: 101, author: 'reviewer', createdAt: '2026-11-29T09:00:00.000Z', body: 'Looks good once CI passes.', kind: 'review', url: `${PR_URL}#review-1` }],
     });
   });
