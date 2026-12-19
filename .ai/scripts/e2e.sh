@@ -85,6 +85,13 @@ bootstrap() {
 # ---- 1. boot or reuse the environment ---------------------------------------
 # The up script is the single source of truth for how this app boots; it also runs the
 # provider's ensure-installed operation and records the result in the descriptor.
+# Only exact spec arguments prove an isolated selection. Shards, patterns and
+# other ambiguous filters build every installation, as do prebuilt lanes.
+E2E_PLUGIN_SET=default
+if [ "${E2E_PREBUILT_ASSETS:-}" != 1 ] && [ -f "$SCRIPT_DIR/browser-plugins-build.mjs" ]; then
+  E2E_PLUGIN_SET=$(node "$SCRIPT_DIR/browser-plugins-build.mjs" select "$@")
+fi
+export E2E_PLUGIN_SET
 if ! bootstrap; then
   echo "TEST_E2E_STATUS=failed" >&2
   exit 1

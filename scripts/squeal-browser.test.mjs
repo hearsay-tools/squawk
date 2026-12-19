@@ -53,6 +53,8 @@ function bootstrap(t, { installed = true, bootExit = 0, tmp, registryFailure, bo
     join(fixture, 'scripts/check-workspace-resolution.mjs'));
   const modulePath = join(fixture, 'packages/web/e2e/environment.ts');
   copyFileSync(source, modulePath);
+  copyFileSync(new URL('../.ai/scripts/browser-plugins.mjs', import.meta.url),
+    join(fixture, '.ai/scripts/browser-plugins.mjs'));
   copyFileSync(new URL('../.ai/scripts/test-env-lease.mjs', import.meta.url),
     join(fixture, '.ai/scripts/test-env-lease.mjs'));
   // The lease imports the process-group helper from source; the marker makes it an ES module.
@@ -181,6 +183,13 @@ test('each browser test run holds the lease only while it runs, in a host that k
     const e2e = [{ project: { name: 'e2e' } }];
     const unit = [{ project: { name: 'web' } }];
     const host = new RunEnvironment({ project: 'e2e' });
+    const isolated = new RunEnvironment({ prepare: async () => () => {} });
+    await isolated.onTestRunStart([{ ...e2e[0], moduleId: 'reports.e2e.ts' }]);
+    const { rejects } = await import('node:assert/strict');
+    await rejects(isolated.onTestRunStart(e2e), /across installations/);
+    await isolated.onTestRunEnd(e2e);
+    await isolated.onTestRunStart(e2e);
+    await isolated.onTestRunEnd(e2e);
     const seen = [];
     await host.onTestRunStart(unit); seen.push(['unit run', holders()]); await host.onTestRunEnd(unit);
     await host.onTestRunStart(e2e); seen.push(['browser run', holders()]);

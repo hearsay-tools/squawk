@@ -3,6 +3,7 @@ import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from 'node:chi
 import { readdirSync, readFileSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
 
+import { checkFixtureInstallation } from './installation'
 import { pollFor, type PollOptions } from './poll'
 
 /**
@@ -258,7 +259,10 @@ export async function waitForFixtureServer(
         const response = await fetch(`${origin}/api/v1/health`, { signal, ...defined({ headers: healthHeaders }) })
         // Keep received headers even if cancellation or a later probe times out.
         lastHealthResponse = `GET ${origin}/api/v1/health answered ${response.status}`
-        await response.body?.cancel()
+        if (response.ok) {
+          try { await checkFixtureInstallation(response) }
+          catch (cause) { return { failure: new Error(`Fixture plugin mismatch: ${String(cause)}`, { cause }) } }
+        } else await response.body?.cancel()
         if (child.exitCode !== null || child.signalCode !== null) {
           return { failure: new Error(`Fixture child exited: code=${child.exitCode} signal=${child.signalCode}`) }
         }

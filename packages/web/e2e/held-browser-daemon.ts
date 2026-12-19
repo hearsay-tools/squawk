@@ -1,6 +1,6 @@
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { AgentBrowser, readTestEnv } from './agent-browser'
+import { AgentBrowser, browserProvider } from './agent-browser'
 
 /**
  * The provider's daemon pid. An empty or partial file must never become pid 0: `kill(0)`
@@ -19,7 +19,7 @@ export function createHeldBrowserDaemon(launchArgs: string[] = []) {
   // without a sleep. A provider-owned tab waits for initialization; raw creation bypasses it.
   const root = mkdtempSync('/tmp/cez-tab-')
   const session = 'tab-lifecycle'
-  const provider = readTestEnv().browser
+  const provider = browserProvider()
   const wrapper = join(root, 'browser.mjs')
   const pidFile = join(root, `${session}.pid`)
   writeFileSync(wrapper, `#!${process.execPath}

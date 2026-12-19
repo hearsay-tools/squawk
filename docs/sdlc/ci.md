@@ -222,8 +222,14 @@ To overlap the local pre-PR review with the Squeal test wait, run the gate in tw
 - Local parity, browser and coverage runs are not duties before a PR. CI runs them. To
   debug one, use `squeal run tests|browser <paths> --wait 60000`. With a daemon,
   `npm run test:parity` waits for the parity files' verdicts.
-- Each browser spec's closure is the whole served app, so Squeal selects every spec for any web
-  change. When a changed `packages/web/src/**/*.tsx` file (not a test) has a `data-slot`,
+- Shared server, contract, web and harness inputs select every browser spec.
+  Feature directories select [declared installations](../../packages/web/e2e/README.md#plugin-installations)
+  and the default group. To compare complete selections on both revisions, run
+  `squeal status --json "$path" | jq -e '.selection | select(.complete) | [.testFiles[] | select(.project=="e2e") | .path] | sort'`.
+  PR CI still runs all eight shards. On failure it compares failed specs with the
+  generated input rules and PR diff and warns about omissions. This diagnostic
+  does not model additional imports Squeal discovers or change the shard result.
+- When a changed `packages/web/src/**/*.tsx` file (not a test) has a `data-slot`,
   `data-action` or `data-testid` value on the head or the base that a browser spec uses, the
   report adds a `note` line. A use is the value in such an attribute (also by a `^=` or
   `$=` selector, or cut at `${` in a template), or a hyphenated value as a whole quoted

@@ -1,3 +1,4 @@
+import { selection } from '../../../.ai/scripts/browser-plugins.mjs'
 import { checkWorkspaceResolution } from '../../../scripts/check-workspace-resolution.mjs'
 import { execFile } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -41,7 +42,7 @@ export function useSocketSafeTmpdir(
 /** Prepare browser E2E for one test run, even when Squeal drives Vitest directly, and return
  * the release. The lease keeps a stale TTL from tearing down an env a caller still uses
  * (hearsay-tools/cezarion#1304). */
-export async function setup(): Promise<() => void> {
+export async function setup(files: string[] = []): Promise<() => void> {
   const previousToken = process.env.TEST_ENV_LEASE_TOKEN
   const lease = await acquireTestEnvLease(root, {
     ...(previousToken === undefined ? {} : { token: previousToken }),
@@ -67,6 +68,7 @@ export async function setup(): Promise<() => void> {
     if (!(previousToken && process.env.TEST_ENV_LEASE_BOOTSTRAPPED === '1')) {
       const { stdout, stderr } = await exec('sh', [resolve(root, '.ai/scripts/test-env-up.sh')], {
         cwd: root,
+        env: { ...process.env, E2E_PLUGIN_SET: selection(files) },
         timeout: 300_000,
         maxBuffer: 8 * 1024 * 1024,
       })
@@ -94,7 +96,7 @@ export async function setup(): Promise<() => void> {
   }
 }
 
-type RunEnvironmentOptions = { project?: string; prepare?: () => Promise<() => void> }
+type RunEnvironmentOptions = { project?: string; prepare?: (files: string[]) => Promise<() => void> }
 
 /**
  * Holds the environment, and so the lease, for each test run that needs it
@@ -112,11 +114,12 @@ type RunEnvironmentOptions = { project?: string; prepare?: () => Promise<() => v
  */
 export default class RunEnvironment implements Reporter {
   readonly #project: string
-  readonly #prepare: () => Promise<() => void>
+  readonly #prepare: (files: string[]) => Promise<() => void>
   /** Started browser runs that have not ended, including those still waiting for the environment. */
   #browserRuns = 0
   /** Started runs without this project's specs that have not ended. */
   #otherRuns = 0
+  #installation = 'default'
   #environment: Promise<() => void> | undefined
 
   constructor({ project = 'e2e', prepare = setup }: RunEnvironmentOptions = {}) {
@@ -125,12 +128,18 @@ export default class RunEnvironment implements Reporter {
   }
 
   async onTestRunStart(specifications: ReadonlyArray<TestSpecification>): Promise<void> {
-    if (!specifications.some(spec => spec.project.name === this.#project)) {
+    const files = specifications.filter(spec => spec.project.name === this.#project).map(spec => spec.moduleId)
+    if (!files.length) {
       this.#otherRuns++
       return
     }
+    const key = selection(files)
+    if (this.#environment && key !== this.#installation) {
+      throw new Error(`Cannot share a browser environment across installations: ${this.#installation} and ${key}`)
+    }
+    this.#installation = key
     this.#browserRuns++
-    const environment = (this.#environment ??= this.#prepare())
+    const environment = (this.#environment ??= this.#prepare(files))
     try {
       await environment
     } catch (error) {
