@@ -56,15 +56,18 @@ exit and every structural criterion has an executable check in Phase 1. Design a
    Update the phase's dependency/wave table. Land material plan updates before
    affected implementation starts.
 4. **Start.**
-   - **Supervised coordinator (preferred when the project's `spawnGrant` allows
-     workers to spawn isolated workers and sub-workers):** spawn the phase
-     coordinator directly from this planner task with `hsq worker spawn
-     --baseline parent-head --workspace isolated --request-id <UUID>
-     --context-file <prompt-file> '<task>'` (or `task_start` with `workspace:
-     "owned"`), carrying any runner/model/effort override from the owner's
-     policy. The owner does not need to start a separate task.
-   - **Fallback when the project's `spawnGrant` does not allow nested isolated
-     workers:** propose a root coordinator with an operator card:
+   - **Supervised coordinator (preferred when the active `spawnGrant` permits
+     every required layer):** confirm the active grant allows the root planner
+     to spawn `owned-isolated` coordinators (Hop 1), allows each coordinator to
+     spawn `owned-isolated` implementation workers (Hop 2), and allows
+     implementation workers to spawn `shared` pre-PR reviewers (Hop 3). When
+     all three hold, spawn the phase coordinator directly from this planner
+     task with `hsq worker spawn --baseline parent-head --workspace isolated
+     --request-id <UUID> --context-file <prompt-file> '<task>'` (or `task_start`
+     with `workspace: "owned"`), carrying any runner/model/effort override from
+     the owner's policy. The owner does not need to start a separate task.
+   - **Fallback when any required level is missing from the active
+     `spawnGrant`:** propose a root coordinator with an operator card:
      `squawk_action` with action `set`, kind `start_task`, a `title` such as
      `Epic <N> phase <M> coordinator`, `blocking: true`, `notify: "while-open"`,
      and a payload holding the prompt below as `task` and a freshly discovered
