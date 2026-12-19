@@ -277,6 +277,34 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
   });
 
   describe('Remote-host HTTP-only SWR convergence and warm runs-index boot (Structural check 4)', () => {
+    it.each(['list', 'refStatus'] as const)('shares one %s timestamp across cold, coalesced and warm reads', async (method) => {
+      let tick = 1_700_000_000_000;
+      const now = () => ++tick;
+      const list = vi.fn(async () => makeListData('shared'));
+      const refStatus = vi.fn(async () => ({ available: true, prs: { 42: 'open' }, issues: {}, recheckAfterMs: 60_000 } as const));
+      const projectForge = openedForge(fakeForge({ client: { list, refStatus } }), repoRoot, FAKE_FORGE_REMOTE);
+      const cached = new CachedForgeClient({ projectForge, repoRoot, store: trackStore(new ForgeCacheStore({ home, now })), now });
+      const read = () => observeForgeSync<unknown>(() => method === 'list' ? cached.list!() : cached.refStatus!({ prs: [42] }));
+      const [cold, joined] = await Promise.all([read(), read()]);
+      const warm = await read();
+      expect(method === 'list' ? list : refStatus).toHaveBeenCalledTimes(1);
+      expect(warm.sync).toEqual({ status: 'fresh', syncedAt: expect.any(String) });
+      expect([cold.sync, joined.sync]).toEqual([warm.sync, warm.sync]);
+    });
+
+    it.each([false, true])('reports the oldest row when merging warm and new refs (swr=%s)', async (swr) => {
+      const clock = makeClock();
+      const refStatus = vi.fn().mockResolvedValueOnce({ available: true, prs: { 42: 'open' }, issues: {}, recheckAfterMs: 60_000 })
+        .mockResolvedValueOnce({ available: true, prs: {}, issues: { 7: 'open' }, recheckAfterMs: 60_000 });
+      const projectForge = openedForge(fakeForge({ client: { refStatus } }), repoRoot, FAKE_FORGE_REMOTE);
+      const cached = new CachedForgeClient({ projectForge, repoRoot, store: trackStore(new ForgeCacheStore({ home, now: clock.now })), now: clock.now, swr });
+      const first = await observeForgeSync(() => cached.refStatus!({ prs: [42] }));
+      clock.advance(1000);
+      const mixed = await observeForgeSync(() => cached.refStatus!({ prs: [42], issues: [7] }));
+      expect(mixed.value).toMatchObject({ prs: { 42: 'open' }, issues: { 7: 'open' } });
+      expect(mixed.sync).toEqual(first.sync);
+    });
+
     it('keeps default HTTP reads on the 60s TTL and preview live', async () => {
       const clock = makeClock();
       const list = vi.fn().mockResolvedValueOnce(makeListData('first')).mockResolvedValueOnce(makeListData('second'));

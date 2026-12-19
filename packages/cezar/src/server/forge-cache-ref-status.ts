@@ -131,7 +131,7 @@ export async function readRefStatusThroughCache(
 
   const ctxState: RefBatchQuery = { env, raw, ctx, forgeId, prsWanted, issuesWanted, allWanted, hits, now };
   if (forceRefresh) {
-    return fetchRefBatchForeground(env, raw, ctx, forgeId, prsWanted, issuesWanted, allWanted, hits);
+    return fetchRefBatchForeground(env, raw, ctx, forgeId, prsWanted, issuesWanted, allWanted, { storedFallback: hits });
   }
   return env.swr ? readRefStatusSwr(ctxState) : readRefStatusFreshTtl(ctxState);
 }
@@ -159,7 +159,7 @@ async function fetchSubsetAndMerge(query: RefBatchQuery, toFetch: ReadonlySet<nu
     fetchPrs,
     fetchIssues,
     [...toFetch],
-    undefined,
+    { keepHits },
   );
   if (!fetched.available || keepHits.size === 0) return fetched;
   return mergeRefStatusResponses(assembleRefStatus(keepHits), fetched);
@@ -262,16 +262,16 @@ function startRefBatchFlight(
     await Promise.resolve();
     try {
       const result = await raw.refStatus!({ prs, issues }, { refresh: true });
+      const now = env.now();
       const stillSameCtx = sameCacheContext(resolveForgeCacheContext(env.projectForge, env.repoRoot), ctx);
       if (!env.coordinator.isClosed() && !flight.cancelled && stillSameCtx) {
-        const now = env.now();
         if (result.available) {
           persistRefStatusData(env.coordinator, ctx, forgeId, result, allNumbers, now, flight.refSeq);
         } else {
           handleRefBatchUnavailable(env, ctx, forgeId, allNumbers, result.reason, now, flight.refSeq);
         }
       }
-      return result;
+      return { value: result, syncedAt: now };
     } catch (err) {
       const stillSameCtx = sameCacheContext(resolveForgeCacheContext(env.projectForge, env.repoRoot), ctx);
       if (!env.coordinator.isClosed() && !flight.cancelled && stillSameCtx) {
@@ -329,7 +329,7 @@ async function fetchRefBatchForeground(
   prs: number[],
   issues: number[],
   allNumbers: number[],
-  storedFallback: RefHitMap | undefined,
+  { storedFallback, keepHits }: { storedFallback?: RefHitMap; keepHits?: RefHitMap },
 ): Promise<GithubRefStatusData> {
   const flight = startRefBatchFlight(env, raw, ctx, forgeId, prs, issues, allNumbers);
   const canUseFallback = (): boolean => Boolean(
@@ -340,9 +340,10 @@ async function fetchRefBatchForeground(
     && sameCacheContext(resolveForgeCacheContext(env.projectForge, env.repoRoot), ctx),
   );
   try {
-    const result = await flight.promise;
+    const { value: result, syncedAt } = await flight.promise;
     if (result.available) {
-      env.emitSync({ status: 'fresh', syncedAt: isoTime(env.now()) });
+      const oldest = keepHits ? Math.min(syncedAt, oldestSyncedAt(keepHits, syncedAt)) : syncedAt;
+      env.emitSync({ status: 'fresh', syncedAt: isoTime(oldest) });
       return result;
     }
     if (canUseFallback() && storedFallback) {

@@ -60,7 +60,7 @@ export interface FlightRecord<T = unknown> {
   readonly method: string;
   readonly argsKey: string;
   readonly persistOnDisk: boolean;
-  readonly promise: Promise<T>;
+  readonly promise: Promise<{ value: T; syncedAt: number }>;
   readonly refSeq?: number | undefined;
   cancelled: boolean;
 }
@@ -294,7 +294,7 @@ export class ForgeCacheCoordinator {
     return flight && !flight.cancelled ? (flight as FlightRecord<T>) : undefined;
   }
 
-  registerFlight<T>(key: ForgeCacheKey, persistOnDisk: boolean, promise: Promise<T>): FlightRecord<T> {
+  registerFlight<T>(key: ForgeCacheKey, persistOnDisk: boolean, promise: FlightRecord<T>['promise']): FlightRecord<T> {
     const mapKey = flightMapKey(key, persistOnDisk);
     const flight: FlightRecord<T> = { ...key, persistOnDisk, promise, cancelled: false };
     this.inFlight.set(mapKey, flight);
@@ -358,7 +358,7 @@ export class ForgeCacheCoordinator {
     batchKey: string,
     numbers: readonly number[],
     persistOnDisk: boolean,
-    promise: Promise<T>,
+    promise: FlightRecord<T>['promise'],
   ): FlightRecord<T> {
     const refSeq = this.claimRefNumbers(contextKey, forgeId, numbers, persistOnDisk);
     const flight: FlightRecord<T> = {

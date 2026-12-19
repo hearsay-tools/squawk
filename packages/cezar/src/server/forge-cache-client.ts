@@ -577,8 +577,9 @@ export class CachedForgeClient implements ForgeProjectClient {
       await Promise.resolve();
       try {
         const value = await spec.fetchLive();
-        this.applyFetchValue(flight, key, access, ctx, spec, value);
-        return value;
+        const syncedAt = this.now();
+        this.applyFetchValue(flight, key, access, ctx, spec, value, syncedAt);
+        return { value, syncedAt };
       } catch (err) {
         this.applyFetchThrow(flight, key, access, ctx, spec, err);
         throw err;
@@ -595,9 +596,9 @@ export class CachedForgeClient implements ForgeProjectClient {
     ctx: ForgeCacheContextKey,
     spec: CachedReadSpec<T>,
     value: T,
+    now: number,
   ): void {
     if (this.coordinator.isClosed() || flight.cancelled || !sameCacheContext(resolveForgeCacheContext(this.projectForge, this.repoRoot), ctx)) return;
-    const now = this.now();
     if (spec.isSingleItemMissing?.(value)) {
       this.coordinator.deleteKey(key, access);
       return;
@@ -672,12 +673,12 @@ export class CachedForgeClient implements ForgeProjectClient {
         ? storedFallback
         : undefined;
     try {
-      const value = await flight.promise;
+      const { value, syncedAt } = await flight.promise;
       if (spec.isPersistable(value) || spec.isSingleItemMissing?.(value)) {
         if (!flight.cancelled && sameCacheContext(resolveForgeCacheContext(this.projectForge, this.repoRoot), ctx)) {
           spec.onLiveSuccess?.(ctx.key, value);
         }
-        this.emitForegroundSync({ status: 'fresh', syncedAt: isoTime(this.now()) });
+        this.emitForegroundSync({ status: 'fresh', syncedAt: isoTime(syncedAt) });
         return value;
       }
       return this.maybePreserveOnUnavailable(spec, value, activeFallback()) ?? value;
