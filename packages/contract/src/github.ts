@@ -12,6 +12,17 @@ import { referenceStatusSchema } from './reference-status.ts';
  * `reason` it must re-check on the happy path.
  */
 
+/** Cache freshness is independent of whether the forge payload is available. */
+export const forgeSyncStateSchema = z.object({
+  status: z.enum(['fresh', 'refreshing', 'stale', 'rate-limited']),
+  syncedAt: z.string().optional(),
+  error: z.string().optional(),
+  retryAfter: z.string().optional(),
+  pollAfterMs: z.number().int().positive().optional(),
+});
+export type ForgeSyncState = z.infer<typeof forgeSyncStateSchema>;
+const sync = forgeSyncStateSchema.optional();
+
 /** The single enum a PR row's checks glyph renders. `null` = no CI configured. Module-local: the
  *  name is unprefixed, and nothing outside this family speaks it. */
 const checksGlyphSchema = z.enum(['passing', 'failing', 'pending']).nullable();
@@ -50,12 +61,13 @@ export type GithubItem = z.infer<typeof githubItemSchema>;
  */
 export const githubItemResponseSchema = z.discriminatedUnion('available', [
   z.object({
+    sync,
     available: z.literal(true),
     item: githubItemSchema.nullable(),
     /** Label name → GitHub hex colour (without #), as in the list and search responses. */
     labelColors: z.record(z.string(), z.string()).optional(),
   }),
-  z.object({ available: z.literal(false), reason: z.string() }),
+  z.object({ sync, available: z.literal(false), reason: z.string() }),
 ]);
 /** Path params of that route: a positive safe integer, so the number is safe to put on an argv. */
 export const githubItemParamsSchema = z.object({
@@ -73,6 +85,7 @@ export type GithubItemResponse = z.infer<typeof githubItemResponseSchema>;
  * merely flips `available`, so an unavailable payload still carries `issues: []` / `prs: []`.
  */
 export const githubDataSchema = z.object({
+  sync,
   available: z.boolean(),
   /** Why it is unavailable (`gh` missing, no remote, offline…). Never an error — a hint. */
   reason: z.string().optional(),
@@ -142,10 +155,12 @@ export type GithubCommentCountsQuery = z.infer<typeof githubCommentCountsQuerySc
 /** Comment counts for list rows, hydrated after first paint. An absent number means unknown. */
 export const githubCommentCountsDataSchema = z.discriminatedUnion('available', [
   z.object({
+    sync,
     available: z.literal(true),
     counts: z.record(z.number(), z.number().int().nonnegative()),
   }),
   z.object({
+    sync,
     available: z.literal(false),
     reason: z.string(),
   }),
@@ -159,10 +174,12 @@ export type GithubCommentCountsData = z.infer<typeof githubCommentCountsDataSche
  */
 export const githubChecksDataSchema = z.discriminatedUnion('available', [
   z.object({
+    sync,
     available: z.literal(true),
     checks: z.record(z.number(), checksGlyphSchema),
   }),
   z.object({
+    sync,
     available: z.literal(false),
     reason: z.string(),
   }),
@@ -191,6 +208,7 @@ export const githubSearchQuerySchema = z.object({
 export type GithubSearchQuery = z.infer<typeof githubSearchQuerySchema>;
 
 export const githubSearchDataSchema = z.object({
+  sync,
   available: z.boolean(),
   /** Why it could not search (`gh` missing, no remote, rate-limited…). A hint, never an error. */
   reason: z.string().optional(),
@@ -245,6 +263,7 @@ export const REFERENCE_STATUS_MAX = 100;
 
 export const githubRefStatusDataSchema = z.discriminatedUnion('available', [
   z.object({
+    sync,
     available: z.literal(true),
     prs: z.record(z.number(), referenceStatusSchema),
     issues: z.record(z.number(), referenceStatusSchema),
@@ -256,6 +275,7 @@ export const githubRefStatusDataSchema = z.discriminatedUnion('available', [
     recheckAfterMs: recheckAfterMsSchema,
   }),
   z.object({
+    sync,
     available: z.literal(false),
     reason: z.string(),
     recheckAfterMs: recheckAfterMsSchema,
@@ -331,6 +351,7 @@ export type GithubTimelineEvent = z.infer<typeof githubTimelineEventSchema>;
  * `{ available: false, reason }` like the list fetch, never an error.
  */
 export const githubCommentsDataSchema = z.object({
+  sync,
   available: z.boolean(),
   reason: z.string().optional(),
   /** Chronological, oldest first. */
@@ -406,8 +427,8 @@ export type GithubPrMergeState = z.infer<typeof githubPrMergeStateSchema>;
 
 /** `GET /api/v1/github/prs/:number/merge-state` — 200 either way; the reason is the degrade. */
 export const githubPrMergeStateResponseSchema = z.discriminatedUnion('available', [
-  z.object({ available: z.literal(true), mergeState: githubPrMergeStateSchema }),
-  z.object({ available: z.literal(false), reason: z.string() }),
+  z.object({ sync, available: z.literal(true), mergeState: githubPrMergeStateSchema }),
+  z.object({ sync, available: z.literal(false), reason: z.string() }),
 ]);
 export type GithubPrMergeStateResponse = z.infer<typeof githubPrMergeStateResponseSchema>;
 
@@ -440,6 +461,7 @@ export type GithubPrChange = z.infer<typeof githubPrChangeSchema>;
 /** `GET /api/v1/github/prs/:number/changes` — bounded, read-only PR file changes. */
 export const githubPrChangesDataSchema = z.discriminatedUnion('available', [
   z.object({
+    sync,
     available: z.literal(true),
     number: z.number(),
     headSha: z.string(),
@@ -450,6 +472,6 @@ export const githubPrChangesDataSchema = z.discriminatedUnion('available', [
     /** Present when the payload is complete but partial in some other way (a capped patch). */
     reason: z.string().optional(),
   }),
-  z.object({ available: z.literal(false), reason: z.string() }),
+  z.object({ sync, available: z.literal(false), reason: z.string() }),
 ]);
 export type GithubPrChangesData = z.infer<typeof githubPrChangesDataSchema>;

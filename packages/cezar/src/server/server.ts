@@ -850,7 +850,7 @@ export function createApp(deps: ServerDeps): AppType {
     workspaceEvents,
   });
 
-  const forgeRoutes = createForgeRoutes({ projectForge: cachedProjectForge, liveProjectForge, swr: forgeResolvers.swr });
+  const forgeRoutes = createForgeRoutes({ projectForge: cachedProjectForge, liveProjectForge });
 
   const repoRoutes = createRepoRoutes({ home: deps.home, projectForge: liveProjectForge, branchForge: deps.branchForge });
 

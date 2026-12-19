@@ -3,7 +3,6 @@
  * (spec `.ai/specs/2026-12-18-forge-local-cache.md` Decision 4).
  */
 import type { GithubRefStatusData } from '@open-mercato/cezar-contract/github';
-import type { ReferenceStatus } from '@open-mercato/cezar-contract/reference-status';
 import {
   ForgeRateLimitedError,
   type ForgeCacheContextKey,
@@ -59,10 +58,8 @@ export function readCachedRefStatusesFromStore(
   for (const n of numbers) {
     if (Number.isInteger(n) && n > 0) unique.add(n);
   }
-  const prs: Record<number, ReferenceStatus> = {};
-  const issues: Record<number, ReferenceStatus> = {};
-  if (unique.size === 0) return { prs, issues };
-
+  if (unique.size === 0) return { prs: {}, issues: {} };
+  const hits: RefHitMap = new Map();
   const ctx = resolveForgeCacheContext(env.projectForge, env.repoRoot);
   const persisted = env.coordinator.isClosed()
     ? []
@@ -75,22 +72,32 @@ export function readCachedRefStatusesFromStore(
   for (const entry of persisted) {
     const parsed = parseStoredRefEntry(entry.payloadJson);
     if (!parsed || !unique.has(parsed.number)) continue;
-    if (parsed.refType === 'pr') prs[parsed.number] = parsed.status;
-    else issues[parsed.number] = parsed.status;
+    hits.set(parsed.number, { entry, parsed });
   }
 
-  if (raw.cachedRefStatuses && !env.coordinator.isContextEvicted(ctx.key)) {
-    const liveMem = raw.cachedRefStatuses([...unique]);
-    for (const [key, status] of Object.entries(liveMem.prs)) {
-      const n = Number(key);
-      if (prs[n] === undefined) prs[n] = status;
-    }
-    for (const [key, status] of Object.entries(liveMem.issues)) {
-      const n = Number(key);
-      if (issues[n] === undefined) issues[n] = status;
+  const { prs, issues, conflicts } = assembleRefStatus(hits);
+  const result = { prs, issues, ...(conflicts && { conflicts }) };
+  if (!raw.cachedRefStatuses || env.coordinator.isContextEvicted(ctx.key)) return result;
+  return supplementFromMemory(result, raw.cachedRefStatuses([...unique]), unique);
+}
+
+/** A stored row wins over driver memory, including an explicit conflict clear. */
+function supplementFromMemory(stored: ForgeRefStatuses, memory: ForgeRefStatuses, requested: Set<number>): ForgeRefStatuses {
+  const marks = memory.conflicts && new Set(memory.conflicts);
+  for (const n of requested) {
+    if (stored.prs[n] !== undefined || stored.issues[n] !== undefined) continue;
+    if (memory.prs[n] !== undefined) {
+      stored.prs[n] = memory.prs[n];
+      if (marks) {
+        stored.conflicts ??= [];
+        if (marks.has(n)) stored.conflicts.push(n);
+      }
+    } else if (memory.issues[n] !== undefined) {
+      stored.issues[n] = memory.issues[n];
     }
   }
-  return { prs, issues };
+  stored.conflicts?.sort((a, b) => a - b);
+  return stored;
 }
 
 /** Read `refStatus` in either fresh-TTL disk write-through mode or full SWR mode. */
@@ -124,7 +131,7 @@ export async function readRefStatusThroughCache(
 
   const ctxState: RefBatchQuery = { env, raw, ctx, forgeId, prsWanted, issuesWanted, allWanted, hits, now };
   if (forceRefresh) {
-    return fetchRefBatchForeground(env, raw, ctx, forgeId, prsWanted, issuesWanted, allWanted, hits);
+    return fetchRefBatchForeground(env, raw, ctx, forgeId, prsWanted, issuesWanted, allWanted, { storedFallback: hits });
   }
   return env.swr ? readRefStatusSwr(ctxState) : readRefStatusFreshTtl(ctxState);
 }
@@ -152,7 +159,7 @@ async function fetchSubsetAndMerge(query: RefBatchQuery, toFetch: ReadonlySet<nu
     fetchPrs,
     fetchIssues,
     [...toFetch],
-    undefined,
+    { keepHits },
   );
   if (!fetched.available || keepHits.size === 0) return fetched;
   return mergeRefStatusResponses(assembleRefStatus(keepHits), fetched);
@@ -255,16 +262,16 @@ function startRefBatchFlight(
     await Promise.resolve();
     try {
       const result = await raw.refStatus!({ prs, issues }, { refresh: true });
+      const now = env.now();
       const stillSameCtx = sameCacheContext(resolveForgeCacheContext(env.projectForge, env.repoRoot), ctx);
       if (!env.coordinator.isClosed() && !flight.cancelled && stillSameCtx) {
-        const now = env.now();
         if (result.available) {
           persistRefStatusData(env.coordinator, ctx, forgeId, result, allNumbers, now, flight.refSeq);
         } else {
           handleRefBatchUnavailable(env, ctx, forgeId, allNumbers, result.reason, now, flight.refSeq);
         }
       }
-      return result;
+      return { value: result, syncedAt: now };
     } catch (err) {
       const stillSameCtx = sameCacheContext(resolveForgeCacheContext(env.projectForge, env.repoRoot), ctx);
       if (!env.coordinator.isClosed() && !flight.cancelled && stillSameCtx) {
@@ -322,7 +329,7 @@ async function fetchRefBatchForeground(
   prs: number[],
   issues: number[],
   allNumbers: number[],
-  storedFallback: RefHitMap | undefined,
+  { storedFallback, keepHits }: { storedFallback?: RefHitMap; keepHits?: RefHitMap },
 ): Promise<GithubRefStatusData> {
   const flight = startRefBatchFlight(env, raw, ctx, forgeId, prs, issues, allNumbers);
   const canUseFallback = (): boolean => Boolean(
@@ -333,9 +340,10 @@ async function fetchRefBatchForeground(
     && sameCacheContext(resolveForgeCacheContext(env.projectForge, env.repoRoot), ctx),
   );
   try {
-    const result = await flight.promise;
+    const { value: result, syncedAt } = await flight.promise;
     if (result.available) {
-      env.emitSync({ status: 'fresh', syncedAt: isoTime(env.now()) });
+      const oldest = keepHits ? Math.min(syncedAt, oldestSyncedAt(keepHits, syncedAt)) : syncedAt;
+      env.emitSync({ status: 'fresh', syncedAt: isoTime(oldest) });
       return result;
     }
     if (canUseFallback() && storedFallback) {
