@@ -207,4 +207,36 @@ describe('WorkersSettingsSection', () => {
     expect(within(hop2Card).getByText('Blocked by parent')).not.toBeNull()
     expect((screen.getByLabelText('L1 → L2 sub-workers max concurrent') as HTMLInputElement).disabled).toBe(true)
   })
+
+  it('keeps unsaved delegation edits mounted when a background config refresh fails', async () => {
+    const current = makeConfig()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('temporary outage', { status: 503, statusText: 'Service Unavailable' })))
+
+    renderWithCockpitKit(
+      <SettingsDraftScope>
+        <WorkersSettingsSection projectId="demo" />
+      </SettingsDraftScope>,
+      {
+        projectId: 'demo',
+        config: current,
+        onPluginApi: ({ method, url }) => {
+          if (method === 'PUT' && url === '/api/v1/p/demo/config') {
+            return makeConfig({ allowWorkers: false, effectiveAllowWorkers: false })
+          }
+          return undefined
+        },
+      },
+    )
+
+    const hop1Live = screen.getByLabelText('Root → L1 workers max concurrent') as HTMLInputElement
+    fireEvent.change(hop1Live, { target: { value: '12' } })
+    expect(await screen.findByRole('button', { name: 'Save' })).not.toBeNull()
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Allow Squawk workers' }))
+
+    await waitFor(() => expect(document.querySelector('[data-slot="workers-refresh-error"]')).not.toBeNull())
+    expect((screen.getByLabelText('Root → L1 workers max concurrent') as HTMLInputElement).value).toBe('12')
+    expect(screen.getByRole('button', { name: 'Save' })).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Retry' })).not.toBeNull()
+  })
 })

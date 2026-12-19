@@ -36,14 +36,14 @@ import {
 export function WorkersSettingsSection({ projectId }: PluginComponentProps) {
   const config = useConfig(projectId ?? undefined)
   if (!projectId) return null
-  if (config.isPending) {
-    return (
-      <p role="status" data-slot="workers-settings-loading" className="text-[13px] text-muted-foreground">
-        Loading worker settings…
-      </p>
-    )
-  }
-  if (config.isError || !config.data) {
+  if (!config.data) {
+    if (config.isPending) {
+      return (
+        <p role="status" data-slot="workers-settings-loading" className="text-[13px] text-muted-foreground">
+          Loading worker settings…
+        </p>
+      )
+    }
     return (
       <div role="alert" data-slot="workers-settings-error" className="flex flex-wrap items-center gap-3 text-sm text-danger">
         <span>Could not load worker settings{config.error ? `: ${config.error.message}` : '.'}</span>
@@ -53,10 +53,28 @@ export function WorkersSettingsSection({ projectId }: PluginComponentProps) {
       </div>
     )
   }
-  return <WorkersSettingsForm key={projectId} projectId={projectId} config={config.data} />
+  return (
+    <WorkersSettingsForm
+      key={projectId}
+      projectId={projectId}
+      config={config.data}
+      refreshError={config.isError ? (config.error?.message || 'Could not refresh worker settings.') : undefined}
+      onRetry={() => void config.refetch()}
+    />
+  )
 }
 
-function WorkersSettingsForm({ projectId, config }: { projectId: string; config: ConfigResponse }) {
+function WorkersSettingsForm({
+  projectId,
+  config,
+  refreshError,
+  onRetry,
+}: {
+  projectId: string
+  config: ConfigResponse
+  refreshError?: string | undefined
+  onRetry: () => void
+}) {
   const invalidate = useInvalidateCockpitQueries()
   const allowCue = useSavedCue()
   const resetCue = useSavedCue()
@@ -167,6 +185,19 @@ function WorkersSettingsForm({ projectId, config }: { projectId: string; config:
       }}
     >
       <ImplicitSubmit />
+
+      {refreshError ? (
+        <div
+          role="alert"
+          data-slot="workers-refresh-error"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background px-3.5 py-2.5 text-xs text-danger"
+        >
+          <span>Could not refresh worker settings: {refreshError}</span>
+          <Button type="button" size="sm" variant="outline" onClick={onRetry}>
+            Retry
+          </Button>
+        </div>
+      ) : null}
 
       <SettingsField
         slot="workers-allow-field"
