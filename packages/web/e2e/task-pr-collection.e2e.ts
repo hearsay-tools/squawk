@@ -15,7 +15,10 @@ import { pathShown } from './route-shown'
 
 // hearsay-tools/cezarion#922: real persistence, summaries, routing and browser layout.
 // Native-wire ingestion is covered separately by the exhaustive PR1/PR2 regressions.
-const numbers = [128, 129, 130, 131, 132]
+// Root Squawk codes have four digits, and `#N` also matches a code that starts with N
+// (run-search.ts). Five-digit numbers keep a random code from matching another seeded run.
+const numbers = [12801, 12802, 12803, 12804, 12805]
+const first = numbers[0]!, last = numbers.at(-1)!
 const id = 'collection'
 const panel = '[data-slot="reference-overflow-list"]'
 const row = `[data-slot="task-row"][data-run-id="${id}"]`
@@ -48,7 +51,7 @@ beforeAll(async () => {
   mkdirSync(artifacts, { recursive: true })
   seedRuns(root, [record, wide,
     ({ ...record, id: 'long', title: 'Long collection', issueNumber: undefined, pullRequests: Array.from({ length: 25 }, (_, n) => ({ number: 300 + n, url: `https://github.com/mock/repo/pull/${300 + n}`, source: 'created' as const })) } satisfies Partial<RunRecord>),
-    ({ ...record, id: 'legacy', title: 'Legacy task', pullRequests: undefined, prNumber: 128, issueNumber: undefined } satisfies Partial<RunRecord>)])
+    ({ ...record, id: 'legacy', title: 'Legacy task', pullRequests: undefined, prNumber: first, issueNumber: undefined } satisfies Partial<RunRecord>)])
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], {
     env: fixtureServeEnv(root), stdio: 'ignore',
   })
@@ -122,7 +125,7 @@ describe('complete task PR collection', () => {
       // The row is final once the item tabs exist (they wait for the repo base). A status that
       // arrives later does not move them: a tab's width does not depend on its status.
       const available = waitForSettledSample<boolean>(browser, `(() => {
-        if (!document.querySelector('[data-slot="run-tabs"] a[href$="/pr/128"]')) return null
+        if (!document.querySelector('[data-slot="run-tabs"] a[href$="/pr/${first}"]')) return null
         return !!document.querySelector('${direct}')
       })()`, () => true, '[data-slot="run-tabs"]')
       if (!available) {
@@ -152,7 +155,7 @@ describe('complete task PR collection', () => {
       })()`)
       expect(facts.count).toBeLessThanOrEqual(2)
       expect(facts.labels.every(label => /^#\d+$/.test(label))).toBe(true)
-      expect(facts.title).toContain('PR #132')
+      expect(facts.title).toContain(`PR #${last}`)
       expect(facts.fits).toBe(true)
       hoverVisiblePoint(browser, trigger)
       assertDestinations()
@@ -165,7 +168,7 @@ describe('complete task PR collection', () => {
       browser.screenshot(join(artifacts, `sidebar-${theme}.png`), { viewport: true })
     }
     const legacy = browser.waitForValue(`document.querySelector('[data-run-id="legacy"] [data-slot="pr-chip"]')?.textContent`)
-    expect(legacy).toBe('#128')
+    expect(legacy).toBe(`#${first}`)
   })
 
   it('keeps row overflow operable at narrow pointer widths', () => {
@@ -203,7 +206,7 @@ describe('complete task PR collection', () => {
         }
         search('#999999', false)
         for (const number of numbers) {
-          search(`#${number}`, true, number === 128)
+          search(`#${number}`, true, number === first)
         }
         const trigger = `${globalRow} [data-slot="reference-overflow"]`
         await nativeTap(trigger, `document.querySelector('${panel}') !== null`)
@@ -211,8 +214,8 @@ describe('complete task PR collection', () => {
         pathShown(browser, '/finished')
         dismissWithEscape(browser, { content: panel, focus: trigger })
         await nativeTap(trigger, `document.querySelector('${panel}') !== null`)
-        await nativeTap(`${panel} a[href$="/pr/132"]`, `location.pathname === '${taskPath(132)}'`)
-        pathShown(browser, taskPath(132))
+        await nativeTap(`${panel} a[href$="/pr/${last}"]`, `location.pathname === '${taskPath(last)}'`)
+        pathShown(browser, taskPath(last))
         browser.screenshot(join(artifacts, `mobile-${width}.png`), { viewport: true })
       }
     })
