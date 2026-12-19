@@ -1,4 +1,4 @@
-import { initialRunOptions } from '../core/cockpit-new-task-options.ts';
+import { initialRunOptions } from '../core/cockpit-places/run-options.ts';
 import { RunCodesTopic } from './run-codes.ts';
 import { assertProjectAdmitted, assertProjectWritable } from '../project-fence.ts';
 import { decodeRunRow, parseRunRecords, type RunRecord, type StepState } from './run-decode.ts';

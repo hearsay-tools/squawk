@@ -8,7 +8,7 @@
 import type { ArchiveFinishedScope, ArchivePullRequestIdentity, MergedPullRequest, RunRecord } from '@open-mercato/cezar-contract';
 import { hasCardArchiveBlocker, openCardsOf } from '@open-mercato/cezar-contract/cards';
 import { automationIdOf, mergedPullRequestSchema } from '@open-mercato/cezar-contract/runs';
-import type { CockpitTaskSummary } from '../core/cockpit-items.ts';
+import type { CockpitTaskSummary } from '../core/cockpit-places/primitives.ts';
 import { pullRequestWebUrl } from '../core/forge-registry.ts';
 import { isSweepable, SWEEPABLE_RUN_RULE } from '@open-mercato/cezar-contract/run-predicates';
 import { createHash } from 'node:crypto';

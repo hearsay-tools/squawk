@@ -6,7 +6,7 @@
 import type { RunRecord } from '@open-mercato/cezar-contract';
 import { automationIdOf } from '@open-mercato/cezar-contract/runs';
 import { UNREAD_RUN_RULE } from '@open-mercato/cezar-contract/run-predicates';
-import type { CockpitTaskSummary } from '../core/cockpit-items.ts';
+import type { CockpitTaskSummary } from '../core/cockpit-places/primitives.ts';
 import { guardedJsonSql } from './guarded-json-sql.ts';
 import { snapshotRun } from './lifecycle.ts';
 import type { RunReadFlags } from './ports.ts';

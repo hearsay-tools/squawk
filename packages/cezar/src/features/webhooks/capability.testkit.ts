@@ -8,11 +8,10 @@ if (!capabilitiesSealed()) {
   sealCapabilities();
 }
 
-import { prepareNewTaskOptions } from '../../core/cockpit-new-task-options.ts';
-import { cockpitItemsSealed, sealCockpitItems } from '../../core/cockpit-items.ts';
+import { createCockpitPlaces, prepareCockpitPlaces, sealCockpitPlaces } from '../../core/cockpit-places/index.ts';
 import { notifyOption } from './new-task-option.ts';
 
-if (!cockpitItemsSealed()) {
-  prepareNewTaskOptions([notifyOption], 'webhooks')();
-  sealCockpitItems();
+if (!createCockpitPlaces().sealed) {
+  prepareCockpitPlaces({ cockpitNewTaskOptions: [notifyOption] }, { bundledFeature: 'webhooks' })();
+  sealCockpitPlaces();
 }

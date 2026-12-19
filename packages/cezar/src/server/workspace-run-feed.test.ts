@@ -3,7 +3,7 @@ import { toRunSummary, type ProcessUsage, type RunSummary } from '@open-mercato/
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { makeTimerWait } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { describe, expect, it, vi } from 'vitest';
-import type { CockpitTaskRowLabelProject, PreparedCockpitTaskRowLabels } from '../core/cockpit-items.ts';
+import type { CockpitTaskListBatch, CockpitTaskRowLabelProject } from '../core/cockpit-places/index.ts';
 import { publishRunWrite, RunLifecycle, snapshotRun } from '../runs/lifecycle.ts';
 import { lifecycleListeners } from '../runs/lifecycle-listeners.testkit.ts';
 import type { RunRecord } from '../runs/store.ts';
@@ -270,11 +270,16 @@ describe('workspace run feed (hearsay-tools/cezarion#2730)', () => {
     ]);
     const busListeners = new Set<(event: string, data: unknown) => void>();
     const versions = new Map<string, string>([['boot-slug', 'v1'], ['other', 'v1']]);
-    const prepareRowLabels = vi.fn((project: CockpitTaskRowLabelProject): PreparedCockpitTaskRowLabels => {
+    const prepareRowLabels = vi.fn((project: CockpitTaskRowLabelProject): CockpitTaskListBatch => {
       const version = versions.get(project.id) ?? 'v0';
+      const projectRowLabels = () => [{ id: 'tier', text: `${project.id}:${version}` }];
       return {
         hasProviders: true,
-        project: () => [{ id: 'tier', text: `${project.id}:${version}` }],
+        projectRun: () => ({ cockpitRowLabels: projectRowLabels() }),
+        applyToSummary: (summary) => ({ ...summary, cockpitRowLabels: projectRowLabels() }) as never,
+        projectRowLabels,
+        searchTerms: () => [`${project.id}:${version}`],
+        filterPredicate: () => undefined,
       };
     });
     const feed = createWorkspaceRunFeed({
@@ -290,7 +295,7 @@ describe('workspace run feed (hearsay-tools/cezarion#2730)', () => {
       allUsage: () => ({}),
       prepareRowLabels,
       withLiveUsage: (summary, _project, preparedLabels) => {
-        const cockpitRowLabels = preparedLabels?.project(summary);
+        const cockpitRowLabels = preparedLabels?.projectRowLabels(summary);
         return cockpitRowLabels ? { ...summary, cockpitRowLabels } : summary;
       },
     });

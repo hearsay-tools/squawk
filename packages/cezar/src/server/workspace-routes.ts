@@ -9,7 +9,7 @@ import { RUNS_SEARCH_PER_PROJECT_MAX, runsSearchQuerySchema, type RunIndexEntry 
 import { setWorkspaceConfigInputSchema as workspaceConfigUpdateSchema, setWorkspaceUiStateInputSchema } from '@open-mercato/cezar-contract/workspace';
 import { workspaceEventsQuerySchema, type RunsIndexResponse } from '@open-mercato/cezar-contract/workspace-events';
 import { resolveGlobalArchiveOnMerge } from '../archive-on-merge-setting.ts';
-import type { CockpitTaskRowLabelProject } from '../core/cockpit-items.ts';
+import type { CockpitTaskRowLabelProject } from '../core/cockpit-places/index.ts';
 import { isAbsoluteHostPath } from '../core/host-path.ts';
 import { productEnv } from '../core/product-env.ts';
 import type { Home } from '../home/home.ts';

@@ -24,10 +24,9 @@ it('translates historical handoffs, failures, dry runs and reports without priva
 
 it('uses the last handoff or stop across mixed logs, interleaved pages, reconnect and restart', async () => {
   const { readFiniteRunFeed } = await import('../../server/run-event-feed.ts');
-  const { prepareTranscriptEvents } = await import('../../core/cockpit-transcript-event.ts');
-  const { sealCockpitItems } = await import('../../core/cockpit-items.ts');
-  prepareTranscriptEvents([webhookTranscript], 'webhooks')();
-  sealCockpitItems();
+  const { prepareCockpitPlaces, sealCockpitPlaces } = await import('../../core/cockpit-places/index.ts');
+  prepareCockpitPlaces({ cockpitTranscriptEvents: [webhookTranscript] }, { bundledFeature: 'webhooks' })();
+  sealCockpitPlaces();
   const dataDir = mkdtempSync(join(tmpdir(), 'mixed-events-'));
   let store = RunStore.open(dataDir);
   try {

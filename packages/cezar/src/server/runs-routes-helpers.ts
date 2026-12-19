@@ -9,13 +9,10 @@ import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../core/agent-mode
 import { profileEnv } from '../core/agent-profiles.ts';
 import { cardKind, cardKindsSealed } from '../core/card-kind-registry.ts';
 import {
-  activeTaskFilters,
-  prepareCockpitTaskRowLabels,
-  projectCockpitTaskFilters,
-  type ActiveCockpitTaskFilters,
+  createCockpitPlaces,
+  type CockpitTaskListBatch,
   type CockpitTaskRowLabelProject,
-  type PreparedCockpitTaskRowLabels,
-} from '../core/cockpit-items.ts';
+} from '../core/cockpit-places/index.ts';
 import { delegationFailure } from '../core/delegation-error.ts';
 import { currentUsage } from '../core/process-usage.ts';
 import type { ProviderId } from '../core/provider-auth.ts';
@@ -77,50 +74,33 @@ export function foldedLength(task: string, stack: Array<{ text: string }>): numb
     .join('\n\n').length;
 }
 
+const cockpitPlaces = createCockpitPlaces();
+
 function withRunSummaryProjections(
   summary: RunSummary,
-  active: ActiveCockpitTaskFilters,
-  rowLabels: PreparedCockpitTaskRowLabels | undefined,
+  batch: CockpitTaskListBatch,
 ): RunSummary {
   const usage = currentUsage(summary.id);
-  const projected = projectCockpitTaskFilters(summary, process.env, active);
-  const cockpitRowLabels = rowLabels?.project(summary);
-  if (!usage && !projected.cockpitFilters && !projected.cockpitFilterUnknown && !cockpitRowLabels) {
-    if (
-      summary.cockpitFilters === undefined
-      && summary.cockpitFilterUnknown === undefined
-      && summary.cockpitRowLabels === undefined
-    ) return summary;
-    const { cockpitFilters: _filters, cockpitFilterUnknown: _unknown, cockpitRowLabels: _labels, ...rest } = summary;
-    return rest;
-  }
-  const { cockpitFilters: _filters, cockpitFilterUnknown: _unknown, cockpitRowLabels: _labels, ...base } = summary;
-  return {
-    ...base,
-    ...(usage ? { usage } : {}),
-    ...projected,
-    ...(cockpitRowLabels ? { cockpitRowLabels } : {}),
-  };
+  return batch.applyToSummary(summary, usage ? { usage } : undefined);
 }
 
 export function withLiveUsage(
   summary: RunSummary,
   project?: CockpitTaskRowLabelProject,
-  preparedLabels?: PreparedCockpitTaskRowLabels,
+  preparedLabels?: CockpitTaskListBatch,
 ): RunSummary {
-  const rowLabels = preparedLabels ?? (project ? prepareCockpitTaskRowLabels(project, process.env) : undefined);
-  return withRunSummaryProjections(summary, activeTaskFilters(process.env), rowLabels);
+  const batch = cockpitPlaces.taskList(preparedLabels ?? project);
+  return withRunSummaryProjections(summary, batch);
 }
 
 export function withLiveUsageList(
   summaries: readonly RunSummary[],
   project?: CockpitTaskRowLabelProject,
-  preparedLabels?: PreparedCockpitTaskRowLabels,
+  preparedLabels?: CockpitTaskListBatch,
 ): RunSummary[] {
   if (summaries.length === 0) return [];
-  const active = activeTaskFilters(process.env);
-  const rowLabels = preparedLabels ?? (project ? prepareCockpitTaskRowLabels(project, process.env) : undefined);
-  return summaries.map((summary) => withRunSummaryProjections(summary, active, rowLabels));
+  const batch = cockpitPlaces.taskList(preparedLabels ?? project);
+  return summaries.map((summary) => withRunSummaryProjections(summary, batch));
 }
 
 export function listProjectedArchivedRuns(
@@ -128,11 +108,11 @@ export function listProjectedArchivedRuns(
   query: { before?: string | undefined; limit?: number | undefined; q?: string | undefined },
 ): ArchivedRunsResponse | { error: string } {
   const projectInfo: CockpitTaskRowLabelProject = { id: project.id, root: project.root, dataDir: project.dataDir };
-  const preparedLabels = query.q?.trim() ? prepareCockpitTaskRowLabels(projectInfo, process.env) : undefined;
+  const preparedLabels = query.q?.trim() ? cockpitPlaces.taskList(projectInfo) : undefined;
   const page = project.store.queries.listArchivedRuns({
     limit: query.limit ?? ARCHIVED_RUNS_PAGE_DEFAULT,
     ...(preparedLabels?.hasProviders
-      ? { rowLabels: (run) => preparedLabels.project(run)?.filter(label => !label.sidebarOnly).map((label) => label.searchText ?? label.text) ?? [] }
+      ? { rowLabels: (run) => preparedLabels.searchTerms(run) }
       : {}),
     ...(query.before !== undefined ? { before: query.before } : {}),
     ...(query.q !== undefined ? { q: query.q } : {}),

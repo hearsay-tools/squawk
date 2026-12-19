@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { toRunSummary, type ProcessUsage, type RunSummary } from '@open-mercato/cezar-contract/runs';
-import type { CockpitTaskRowLabelProject, PreparedCockpitTaskRowLabels } from '../core/cockpit-items.ts';
+import type { CockpitTaskListBatch, CockpitTaskRowLabelProject } from '../core/cockpit-places/index.ts';
 import type { RunLifecycleSource, RunUpdateSource } from '../runs/lifecycle.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { supervisorIdOf } from '../runs/task-rights.ts';
@@ -59,12 +59,12 @@ export interface WorkspaceRunFeedDeps {
   /** The latest sample of every sampled run (`allUsage`). */
   allUsage(): Record<string, ProcessUsage>;
   /** Prepare per-project row labels lazily on the first summary-mode frame for each attached project. */
-  prepareRowLabels?: ((project: CockpitTaskRowLabelProject) => PreparedCockpitTaskRowLabels) | undefined;
+  prepareRowLabels?: ((project: CockpitTaskRowLabelProject) => CockpitTaskListBatch) | undefined;
   /** A list row with its live usage sample and plugin projections, exactly as `/workspace/runs-index` returns it. */
   withLiveUsage(
     summary: RunSummary,
     project?: CockpitTaskRowLabelProject,
-    preparedLabels?: PreparedCockpitTaskRowLabels,
+    preparedLabels?: CockpitTaskListBatch,
   ): RunSummary;
 }
 
@@ -111,7 +111,7 @@ export function createWorkspaceRunFeed(deps: WorkspaceRunFeedDeps): WorkspaceRun
   const attached = new Map<string, {
     store: FeedStore;
     detach: () => void;
-    preparedLabels?: PreparedCockpitTaskRowLabels | undefined;
+    preparedLabels?: CockpitTaskListBatch | undefined;
   }>();
   const connections = new Set<{ mode: WorkspaceRunFeedMode; write: WorkspaceFrameWriter }>();
   /** Projects whose last usage frame carried rows. Summary mode clears each one once. */
@@ -160,9 +160,9 @@ export function createWorkspaceRunFeed(deps: WorkspaceRunFeedDeps): WorkspaceRun
     const entry: {
       store: FeedStore;
       detach: () => void;
-      preparedLabels?: PreparedCockpitTaskRowLabels | undefined;
+      preparedLabels?: CockpitTaskListBatch | undefined;
     } = { store, detach: () => {} };
-    const getPreparedLabels = (): PreparedCockpitTaskRowLabels | undefined => {
+    const getPreparedLabels = (): CockpitTaskListBatch | undefined => {
       if (!labelProject || !deps.prepareRowLabels) return undefined;
       entry.preparedLabels ??= deps.prepareRowLabels(labelProject);
       return entry.preparedLabels;

@@ -143,7 +143,7 @@ describe('GET /api/v1/health — plugins', () => {
   });
   it('refreshes settings sections and the live write gate even with cached health', async () => {
     const { runPluginSetup } = await import('../plugin/api.ts');
-    const { sealCockpitSettings } = await import('../core/cockpit-settings.ts');
+    const { sealCockpitPlaces } = await import('../core/cockpit-places/index.ts');
     const { sealHttpRoutes, registeredHttpRoutes } = await import('../core/http-route-registry.ts');
     const readRoute = '/api/v1/p/:projectId/sample';
     const writeRoute = `${readRoute}/save`;
@@ -160,7 +160,7 @@ describe('GET /api/v1/health — plugins', () => {
         fields: [{ id: 'active', type: 'toggle', label: 'Active', hint: 'Use it.' }],
       });
     });
-    sealCockpitSettings();
+    sealCockpitPlaces();
     sealHttpRoutes();
     vi.stubEnv('SHOW_SAMPLE', '1');
     // A sub-app error boundary wraps a terminal handler as (c, next).

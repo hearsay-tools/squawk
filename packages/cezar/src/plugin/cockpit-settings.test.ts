@@ -15,11 +15,17 @@ function routes(api: SquawkPluginApi) {
 async function fresh() {
   vi.resetModules();
   const { runPluginSetup } = await import('./api.ts');
-  return { runPluginSetup, ...await import('../core/cockpit-settings.ts') };
+  const { createCockpitPlaces, sealCockpitPlaces } = await import('../core/cockpit-places/index.ts');
+  return {
+    runPluginSetup,
+    sealCockpitPlaces,
+    sections: (env: NodeJS.ProcessEnv) => createCockpitPlaces({ env }).health().cockpitSettingsSections ?? [],
+    fields: (env: NodeJS.ProcessEnv) => createCockpitPlaces({ env }).health().cockpitSettingsFields ?? [],
+  };
 }
 
 it('seals snapshots after setup and isolates hidden or failing sections', async () => {
-  const { runPluginSetup, sealCockpitSettings, cockpitSettingsSections } = await fresh();
+  const { runPluginSetup, sealCockpitPlaces, sections } = await fresh();
   const mutable = structuredClone(section);
   const report = await runPluginSetup(api => {
     api.registerCockpitSettingsSection(mutable);
@@ -30,10 +36,10 @@ it('seals snapshots after setup and isolates hidden or failing sections', async 
   });
   expect(report.cockpitSettingsSections).toContain('sample');
   mutable.fields.length = 0;
-  expect(cockpitSettingsSections({})).toEqual([]);
-  sealCockpitSettings();
-  expect(cockpitSettingsSections({ SHOW: '1' }).map(s => s.id)).toEqual(['first', 'beta', 'sample']);
-  expect(cockpitSettingsSections({})[1]).toEqual({ ...section, writeMethod: 'PATCH' });
+  expect(sections({})).toEqual([]);
+  sealCockpitPlaces();
+  expect(sections({ SHOW: '1' }).map(s => s.id)).toEqual(['first', 'beta', 'sample']);
+  expect(sections({})[1]).toEqual({ ...section, writeMethod: 'PATCH' });
   await expect(runPluginSetup(api => { routes(api); api.registerCockpitSettingsSection({ ...section, id: 'late' }); })).rejects.toThrow(/sealed/);
 });
 
@@ -78,33 +84,33 @@ it('requires explicit GET and PATCH or PUT on distinct owned paths', async () =>
 });
 
 it.each([read, write])('rejects a $method handler shadowing just the shop project and rolls back both generic handlers', async handler => {
-  const { runPluginSetup, sealCockpitSettings, cockpitSettingsSections } = await fresh();
+  const { runPluginSetup, sealCockpitPlaces, sections } = await fresh();
   await runPluginSetup(api => api.registerHttpRoute({ ...handler, id: 'foreign', path: handler.path.replace(':projectId', 'shop') }));
   await expect(runPluginSetup(api => {
     routes(api);
     api.registerCockpitSettingsSection(section);
   })).rejects.toThrow(/settings/i);
   await runPluginSetup(routes);
-  sealCockpitSettings();
-  expect(cockpitSettingsSections({})).toEqual([]);
+  sealCockpitPlaces();
+  expect(sections({})).toEqual([]);
 });
 
 it('publishes the stronger grant on every section sharing a guarded write, even if its owner is hidden', async () => {
-  const { runPluginSetup, sealCockpitSettings, cockpitSettingsSections } = await fresh();
+  const { runPluginSetup, sealCockpitPlaces, sections } = await fresh();
   await runPluginSetup(api => {
     routes(api);
     api.registerCockpitSettingsSection(section);
     api.registerCockpitSettingsSection({ ...section, id: 'guard', requiresSettingsAdmin: true, enabled: () => false });
   });
-  sealCockpitSettings();
-  expect(cockpitSettingsSections({})).toEqual([{ ...section, writeMethod: 'PATCH', requiresSettingsAdmin: true }]);
+  sealCockpitPlaces();
+  expect(sections({})).toEqual([{ ...section, writeMethod: 'PATCH', requiresSettingsAdmin: true }]);
 });
 
 const component = { id: 'editor', title: 'Editor', place: 'settings-field', entryPath: new URL('../../../../scripts/dev.mjs', import.meta.url).pathname } as const;
 const embedded = { id: 'sample', section: 'project-general', order: 1, kind: 'component', componentId: 'editor' } as const;
 
 it('checks component ownership and place before committing any settings, handlers or components', async () => {
-  const { runPluginSetup, sealCockpitSettings, cockpitSettingsFields } = await fresh();
+  const { runPluginSetup, sealCockpitPlaces, sections, fields } = await fresh();
   await runPluginSetup(api => api.registerCockpitComponent({ ...component, id: 'foreign' }));
   for (const componentId of ['foreign', 'wrong', 'missing']) {
     await expect(runPluginSetup(api => {
@@ -124,10 +130,10 @@ it('checks component ownership and place before committing any settings, handler
     api.registerCockpitSettingsField({ id: 'guard', section: 'project-general', order: 2, kind: 'fields', fields: [field],
       readRoute: read.path, writeRoute: write.path, requiresSettingsAdmin: true, enabled: () => false });
   });
-  expect(cockpitSettingsFields({})).toEqual([]);
-  sealCockpitSettings();
-  expect(cockpitSettingsFields({}).map(f => f.id)).toEqual(['early', 'alpha', 'sample']);
-  expect((await import('../core/cockpit-settings.ts')).cockpitSettingsSections({})[0]?.requiresSettingsAdmin).toBe(true);
+  expect(fields({})).toEqual([]);
+  sealCockpitPlaces();
+  expect(fields({}).map(f => f.id)).toEqual(['early', 'alpha', 'sample']);
+  expect(sections({})[0]?.requiresSettingsAdmin).toBe(true);
 });
 
 it('rejects unknown anchors, reserved and duplicate IDs, more than eight entries or twelve controls', async () => {

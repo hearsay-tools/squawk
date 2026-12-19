@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { validateNewTaskOptions } from '../core/cockpit-new-task-options.ts';
+import { createCockpitPlaces } from '../core/cockpit-places/index.ts';
 import { resolveStartWorkflow, startRunInput, agentProfileRefusal } from './start-run-options.ts';
 
 it.each([true, false])('refuses an absent option before any project lookup (%s)', async notify => {
   const project = { id: 'p1', root: '/repo', get home(): never { throw Error('unexpected lookup'); } };
-  expect(await validateNewTaskOptions(project, { notify }, {})).toEqual({ error: 'Unknown task option: notify', status: 400 });
+  expect(await createCockpitPlaces({ env: {} }).validateNewTaskOptions(project, { notify })).toEqual({ error: 'Unknown task option: notify', status: 400 });
 });
 
 describe('agentProfileRefusal', () => {

@@ -1,4 +1,4 @@
-import { startCockpitTaskTabWatches } from '../core/cockpit-items.ts';
+import { createCockpitPlaces } from '../core/cockpit-places/index.ts';
 import type { ServerPluginContext, ServerProjectHandle } from '../core/server-hook-registry.ts';
 import type { RunStore } from '../runs/store.ts';
 
@@ -25,6 +25,7 @@ export function createTaskTabDemandTracker(
   context: ServerPluginContext,
   env: () => NodeJS.ProcessEnv = () => process.env,
 ): TaskTabDemandTracker {
+  const cockpit = createCockpitPlaces({ env });
   const entries = new Map<RunStore, WatchEntry>();
   let stopped = false;
 
@@ -33,7 +34,7 @@ export function createTaskTabDemandTracker(
       if (stopped || project.store.unavailable) return () => undefined;
       let entry = entries.get(project.store);
       if (!entry) {
-        entry = { count: 1, stop: startCockpitTaskTabWatches(project, context, env()) };
+        entry = { count: 1, stop: cockpit.watchTaskTabs(project, context) };
         entries.set(project.store, entry);
       } else {
         entry.count += 1;

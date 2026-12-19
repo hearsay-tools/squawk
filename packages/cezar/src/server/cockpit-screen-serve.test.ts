@@ -1,9 +1,9 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { runPluginSetup } from '../plugin/api.ts';
-import { sealCockpitScreens, screenHealth } from '../core/cockpit-screen-registry.ts';
+import { createCockpitPlaces, sealCockpitPlaces } from '../core/cockpit-places/index.ts';
 import { createCockpitScreenRoutes } from './cockpit-screen-serve.ts';
 import { buildScreen, discoverScreens, screenAssets } from '../../scripts/build-plugin-screens.mjs';
 
@@ -23,8 +23,8 @@ it('serves registered files only, and uses the same browser build in memory and 
       api.registerCockpitScreen({ ...screen, id: 'demo', route: '/demo', entryPath: prebuilt, stylePath });
       api.registerCockpitScreen({ ...screen, id: 'plain', route: '/plain', entryPath: prebuilt });
     });
-    sealCockpitScreens();
-    expect(screenHealth().cockpitScreens).toHaveLength(3);
+    sealCockpitPlaces();
+    expect(createCockpitPlaces().health().cockpitScreens).toHaveLength(3);
     const app = createCockpitScreenRoutes();
     const get = (path: string) => app.request(`/cockpit/screens/${path}`);
     for (const path of ['missing/entry.mjs', 'plain/style.css', 'demo/file.js']) expect((await get(path)).status).toBe(404);
@@ -64,7 +64,10 @@ it('omits empty styles and ignores utility names in screen tests', async () => {
 });
 
 it('builds a component-only plugin, then discovers both entries and serves source and prebuilt assets', async () => {
-  const { sealCockpitComponents } = await import('../core/cockpit-component-registry.ts');
+  vi.resetModules();
+  const { runPluginSetup: runIsolatedSetup } = await import('../plugin/api.ts');
+  const { sealCockpitPlaces: sealIsolatedPlaces } = await import('../core/cockpit-places/index.ts');
+  const { createCockpitScreenRoutes: createIsolatedScreenRoutes } = await import('./cockpit-screen-serve.ts');
   const root = mkdtempSync(join(tmpdir(), 'components-'));
   try {
     const dir = join(root, 'notes', 'screen-src');
@@ -81,14 +84,14 @@ it('builds a component-only plugin, then discovers both entries and serves sourc
     writeFileSync(join(dir, 'index.ts'), 'export default () => null');
     expect(discoverScreens(root)).toHaveLength(2);
     const component = { id: 'source', place: 'settings-section', title: 'Notes', entryPath, exportName: 'Field' } as const;
-    await runPluginSetup(api => api.registerCockpitComponent(component), { bundledFeature: 'notes' });
-    await runPluginSetup(api => {
+    await runIsolatedSetup(api => api.registerCockpitComponent(component), { bundledFeature: 'notes' });
+    await runIsolatedSetup(api => {
       const built = { ...component, entryPath: join(out, 'components.mjs') };
       api.registerCockpitComponent({ ...built, id: 'built', stylePath: join(out, 'components.css') });
       api.registerCockpitComponent({ ...built, id: 'plain', place: 'task-dialog', exportName: 'Dialog' });
     });
-    sealCockpitComponents();
-    const app = createCockpitScreenRoutes();
+    sealIsolatedPlaces();
+    const app = createIsolatedScreenRoutes();
     const get = (path: string) => app.request(`/cockpit/components/${path}`);
     for (const path of ['missing/entry.mjs', 'plain/style.css', 'built/components.mjs']) expect((await get(path)).status).toBe(404);
     for (const [asset, type] of [['entry.mjs', 'javascript'], ['style.css', 'css']]) {

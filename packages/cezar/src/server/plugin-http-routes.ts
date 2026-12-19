@@ -8,7 +8,7 @@ import {
   type HttpRouteContext,
   type HttpRouteDefinition,
 } from '../core/http-route-registry.ts';
-import { overlapsSettingsPath, settingsRoutePolicy } from '../core/cockpit-settings.ts';
+import { createCockpitPlaces } from '../core/cockpit-places/index.ts';
 import type { ServerPluginContext } from '../core/server-hook-registry.ts';
 import type { Home } from '../home/home.ts';
 import { pluginLoadReport } from '../plugin/loader.ts';
@@ -195,21 +195,17 @@ export function mountPluginHttpRoutes(input: MountPluginHttpHandlersInput): (pat
   if (handlers.length === 0) return () => false;
   const mounted = new Map<string, { handler: unknown; settings: boolean }>();
 
+  const cockpit = createCockpitPlaces();
   const routeContext = buildRouteContext(input.routed, input, input.server);
   for (const route of handlers) {
-    const policy = settingsRoutePolicy(route.path);
+    const policy = cockpit.settingsRouteAccess(route, input.routed.routes, input.settingsMiddleware);
     const key = `${route.method} ${route.path}`;
     if (policy?.project) input.onProjectRouteMounted?.(key);
     const handler = (c: Context) => {
       if (policy?.admin && !routeContext.settingsAdmin()) return c.json({ error: 'Run hsq remote-settings enable on the host.' }, 409);
       return route.handle(c.req.raw, routeContext);
     };
-    // Bundles are mounted only after setup. Unlike a navigation link, a
-    // project section must reach this handler for every possible project id.
-    const shadowed = policy?.project && input.routed.routes.some(earlier =>
-      !input.settingsMiddleware?.has(earlier.handler) && (earlier.method === route.method || earlier.method === 'ALL')
-      && overlapsSettingsPath(earlier.path, route.path));
-    if (!shadowed) mounted.set(key, { handler, settings: !!policy });
+    if (!policy?.shadowed) mounted.set(key, { handler, settings: !!policy });
     if (route.managesBodyLimit) input.onManagedBodyLimitMounted?.(handler);
     if (route.skipCompression) input.onSkipCompressionMounted?.(handler);
     if (route.method === 'ALL') input.routed.all(route.path, handler);
