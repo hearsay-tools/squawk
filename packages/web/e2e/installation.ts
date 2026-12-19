@@ -25,8 +25,13 @@ export function requireSharedInstallation(): void {
   if (expected) throw new Error('An isolated spec cannot attach to the shared server')
 }
 
-export async function checkFixtureInstallation(response: Response): Promise<void> {
+export async function checkFixtureInstallation(response: Response): Promise<Error | undefined> {
   if (!expected) return void await response.body?.cancel()
   const { plugins } = await response.json() as { plugins: unknown }
-  verifyPlugins(expected, plugins, bundledRunnerIds())
+  try {
+    verifyPlugins(expected, plugins, bundledRunnerIds())
+  } catch (cause) {
+    return new Error(`Fixture plugin mismatch: ${String(cause)}`, { cause })
+  }
+  return undefined
 }

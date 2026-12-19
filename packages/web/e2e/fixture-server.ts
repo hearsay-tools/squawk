@@ -260,8 +260,8 @@ export async function waitForFixtureServer(
         // Keep received headers even if cancellation or a later probe times out.
         lastHealthResponse = `GET ${origin}/api/v1/health answered ${response.status}`
         if (response.ok) {
-          try { await checkFixtureInstallation(response) }
-          catch (cause) { return { failure: new Error(`Fixture plugin mismatch: ${String(cause)}`, { cause }) } }
+          const failure = await checkFixtureInstallation(response)
+          if (failure) return { failure }
         } else await response.body?.cancel()
         if (child.exitCode !== null || child.signalCode !== null) {
           return { failure: new Error(`Fixture child exited: code=${child.exitCode} signal=${child.signalCode}`) }

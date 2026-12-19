@@ -6,6 +6,8 @@ import { resolve } from 'node:path'
 import { parse } from '@babel/parser'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { bundledRunnerIds } from '../../../cezar/src/plugin/bundled-runners.ts'
+import { selectInstallation } from '../../e2e/installation'
 import { FIXTURE_BOOT_BUDGET_MS, captureFixtureServer, spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from '../../e2e/fixture-server'
 
 const children: ChildProcess[] = []
@@ -250,6 +252,26 @@ describe('owned fixture server readiness (#795)', () => {
     await expect(waitForFixtureServer(child, { deadline: Date.now() + 900 })).rejects.toThrow('health')
     expect(Date.now() - started).toBeLessThan(1_500)
     expect(child.exitCode !== null || child.signalCode !== null).toBe(true)
+  })
+
+  it('retries an incomplete 200 body but stops on a confirmed plugin mismatch', async () => {
+    const loaded = bundledRunnerIds().map(name => ({ name, source: 'bundled' }))
+    const child = owned(`
+      let first = true;
+      const server = require('node:http').createServer((req, res) => {
+        res.end(first ? '{' : JSON.stringify({ plugins: { loaded: ${JSON.stringify(loaded)}, failed: [] } }));
+        first = false;
+      });
+      server.listen(0, '127.0.0.1', () => console.log('  cockpit → http://127.0.0.1:' + server.address().port));
+    `)
+    try {
+      selectInstallation('reports-webhooks-absent.e2e.ts')
+      const origin = await waitForFixtureServer(child)
+      selectInstallation('reports.e2e.ts')
+      await expect(waitForFixtureServer(child, { expectedOrigin: origin })).rejects.toThrow('Fixture plugin mismatch')
+    } finally {
+      selectInstallation('smoke.e2e.ts')
+    }
   })
 
   it('preserves the original header-status health gate when the body arrives later', async () => {
