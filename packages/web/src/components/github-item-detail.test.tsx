@@ -282,6 +282,28 @@ describe('GithubItemDetail outside the GitHub view', () => {
     expect(screen.getByText('Reviews: Approved')).toBeTruthy()
   })
 
+  it.each(['project', 'PR'])('resets confirmation and override across a %s switch with the same SHA', async (subject) => {
+    const client = createQueryClient()
+    const detail = (number: number) => <QueryClientProvider client={client}><MemoryRouter>
+      <GithubItemDetail item={{ ...PR_42, number }} colors={{}} backLink={null} subNav={null} />
+    </MemoryRouter></QueryClientProvider>
+    mergeState = { ...MERGE_STATE, mergeState: { ...MERGE_STATE.mergeState, canMerge: false, canOverride: true } }
+    setApiScope('p1')
+    try {
+      const { rerender } = render(detail(42))
+      fireEvent.click(await screen.findByRole('checkbox', { name: /Merge without waiting/ }))
+      fireEvent.click(screen.getByRole('button', { name: 'Squash and merge' }))
+      await screen.findByRole('dialog')
+      if (subject === 'project') setApiScope('p2')
+      const number = subject === 'PR' ? 43 : 42
+      mergeState = { ...mergeState, mergeState: { ...mergeState.mergeState, number } }
+      rerender(detail(number))
+      const checkbox = await screen.findByRole('checkbox', { name: /Merge without waiting/, hidden: true })
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect((checkbox as HTMLInputElement).checked).toBe(false)
+    } finally { setApiScope(null) }
+  })
+
   it('blocks an open override confirmation when a stale observation arrives', async () => {
     const client = createQueryClient()
     mergeState = { ...MERGE_STATE, mergeState: { ...MERGE_STATE.mergeState, canMerge: false, canOverride: true } }

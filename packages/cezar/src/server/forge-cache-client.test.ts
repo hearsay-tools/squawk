@@ -256,6 +256,35 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
     return (path: string) => apiRequest(app, `/api/v1/github/${path}`);
   }
 
+  it.each(['branchPushed', 'evict', 'switch'] as const)('rejects a superseded HTTP merge preview after %s', async (action) => {
+    const store = RunStore.open(join(repoRoot, '.ai/squawk'));
+    runStores.push(store);
+    const forgeCache = new ForgeCacheCoordinator(trackStore(new ForgeCacheStore({ home })));
+    const started = deferred<void>();
+    const slow = deferred<ForgePrMergeStateResult>();
+    let key = 'account-a';
+    const prMergeState = vi.fn().mockImplementationOnce(() => {
+      started.resolve(undefined);
+      return slow.promise;
+    }).mockResolvedValue(makeMergeState(SHA_2, false));
+    const forge = fakeForge({ client: { prMergeState, cacheContextKey: () => ({ key, persistOnDisk: true }) } });
+    const pf = openedForge(forge, repoRoot, FAKE_FORGE_REMOTE);
+    const app = createApp({ home, repoRoot, store, manager, version: 'test', forgeCache,
+      projectForge: projectForgeOf(forge, FAKE_FORGE_REMOTE) });
+    const path = '/api/v1/github/prs/42/merge-state';
+    const pending = apiRequest(app, action === 'evict' ? path : `${path}?refresh=1`);
+    await started.promise;
+    if (action === 'branchPushed') wrapWriteThroughLiveProjectForge(pf, repoRoot, forgeCache).client.branchPushed!([42]);
+    if (action === 'evict') forgeCache.evictContext(resolveForgeCacheContext(pf, repoRoot).key);
+    if (action === 'switch') key = 'account-b';
+    slow.resolve(makeMergeState());
+    const preview = await (await pending).json();
+    expect(preview).toMatchObject({ available: false });
+    expect(preview).not.toHaveProperty('mergeState');
+    expect(preview).not.toHaveProperty('sync.status', 'fresh');
+    expect(await (await apiRequest(app, path)).json()).toMatchObject({ sync: { status: 'fresh' }, mergeState: { headSha: SHA_2, canMerge: false } });
+  });
+
   it('forces checks and search through both cache layers without changing the key', async () => {
     const checks = vi.fn().mockResolvedValue({ available: true, checks: {} });
     const searchItems = vi.fn().mockResolvedValue({ available: true, items: [] });
@@ -284,7 +313,9 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
     expect(refStatus).toHaveBeenCalledTimes(2);
     expect(refStatus).toHaveBeenLastCalledWith({ prs: [42], issues: [] }, { refresh: true });
     if (status === 'evict') {
-      expect(await response.text()).not.toContain('conflicts');
+      const denied = await response.json();
+      expect(denied).toMatchObject({ available: false });
+      expect(denied).not.toHaveProperty('conflicts');
     } else {
       expect(await response.json()).toMatchObject({ ...good, sync: { status, error: reason, ...(status === 'rate-limited' && { retryAfter: expect.any(String) }) } });
       expect(await (await read(path)).json()).toMatchObject({ ...good, sync: { status } });

@@ -1,4 +1,4 @@
-import { githubPoll, githubPagesPoll, githubSync } from './github-sync'
+import { githubAccessLost, githubPoll, githubPagesPoll, githubSync } from './github-sync'
 import { useCallback, useEffect, useMemo } from 'react'
 import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { REFERENCE_STATUS_MAX } from '@open-mercato/cezar-api-client/contract/github'
@@ -87,7 +87,7 @@ function githubPagesOptions(key: readonly unknown[], pageSize: number, projectId
     queryFn: async ({ pageParam, signal }: { pageParam: GithubPageParam; signal: AbortSignal }) => {
       const page = await getGithub({ limit: pageSize, ...pageParam, ...(projectId ? { projectId } : {}) }, { signal })
       // Page 1 keeps its payload: the tab's own unavailable state explains it.
-      if (!page.available && Object.keys(pageParam).length > 0) throw new GithubPageUnavailableError(page.reason ?? 'GitHub is unavailable.')
+      if (!page.available && !githubAccessLost(page.reason) && Object.keys(pageParam).length > 0) throw new GithubPageUnavailableError(page.reason ?? 'GitHub is unavailable.')
       return page
     },
     getNextPageParam: (last: GithubData) => nextGithubPageParam(last),
@@ -120,8 +120,10 @@ export function useGithubPages(pageSize = GITHUB_PAGE_SIZE, enabled = true) {
   })
   const { refetch } = pages
   useEffect(() => {
-    if (!head.data) return
-    const current = client.getQueryData<GithubPages>(key)
+    // A cached live head predating a poll or explicit refresh is not a new observation.
+    const snapshot = client.getQueryState<GithubPages>(key)
+    if (!head.data || !head.isFetchedAfterMount || head.dataUpdatedAt <= (snapshot?.dataUpdatedAt ?? 0)) return
+    const current = snapshot?.data
     if (!current || current.pages.length === 0) return
     const next = reconcileGithubHead(current.pages, head.data)
     if (next === 'refetch') void refetch()

@@ -76,6 +76,7 @@ interface CachedReadSpec<T> {
   readonly scope: 'repo' | 'item';
   readonly forceRefresh: boolean;
   readonly freshTtlMs: number;
+  readonly unavailable: (reason: string) => NoInfer<T>;
   readonly fetchLive: () => Promise<T>;
   readonly isPersistable: (value: T) => boolean;
   readonly isSingleItemMissing?: ((value: T) => boolean) | undefined;
@@ -173,6 +174,7 @@ export class CachedForgeClient implements ForgeProjectClient {
         scope: 'item',
         forceRefresh: opts?.refresh === true,
         freshTtlMs: DEFAULT_FRESH_TTL_MS,
+        unavailable: (reason) => ({ available: false as const, reason, comments: [] }),
         fetchLive: () => raw.pullRequestComments(number, { refresh: true }),
         isPersistable: (value) => value.available === true,
         unavailableReason: (value) => (value.available ? undefined : value.reason),
@@ -229,6 +231,7 @@ export class CachedForgeClient implements ForgeProjectClient {
           scope: 'repo',
           forceRefresh,
           freshTtlMs: DEFAULT_FRESH_TTL_MS,
+          unavailable: (reason) => ({ available: false as const, reason, issues: [], prs: [] }),
           fetchLive: () => raw.list!({ ...opts, refresh: true }),
           isPersistable: (value) => value.available === true,
           unavailableReason: (value) => (value.available ? undefined : value.reason),
@@ -262,6 +265,7 @@ export class CachedForgeClient implements ForgeProjectClient {
           scope: 'item',
           forceRefresh: opts?.refresh === true,
           freshTtlMs: DEFAULT_FRESH_TTL_MS,
+          unavailable: (reason) => ({ available: false as const, reason }),
           fetchLive: () => raw.item!(itemType, number, { refresh: true }),
           isPersistable: (value) => value.available === true && value.item !== null,
           isSingleItemMissing: (value) => value.available === true && value.item === null,
@@ -277,6 +281,7 @@ export class CachedForgeClient implements ForgeProjectClient {
           scope: 'item',
           forceRefresh: opts?.refresh === true,
           freshTtlMs: DEFAULT_FRESH_TTL_MS,
+          unavailable: (reason) => ({ available: false as const, reason, comments: [] }),
           fetchLive: () => raw.issueComments!(number, { refresh: true }),
           isPersistable: (value) => value.available === true,
           unavailableReason: (value) => (value.available ? undefined : value.reason),
@@ -292,6 +297,7 @@ export class CachedForgeClient implements ForgeProjectClient {
           scope: 'repo',
           forceRefresh: opts?.refresh === true,
           freshTtlMs: DEFAULT_FRESH_TTL_MS,
+          unavailable: (reason) => ({ available: false as const, reason }),
           fetchLive: () => raw.commentCounts!(itemType, normalized, { refresh: true }),
           isPersistable: (value) => value.available === true,
           unavailableReason: (value) => (value.available ? undefined : value.reason),
@@ -308,6 +314,7 @@ export class CachedForgeClient implements ForgeProjectClient {
           scope: 'repo',
           forceRefresh: opts?.refresh === true,
           freshTtlMs: DEFAULT_FRESH_TTL_MS,
+          unavailable: (reason) => ({ available: false as const, reason }),
           fetchLive: () => raw.checks!(normalized, { refresh: true }),
           isPersistable: (value) => value.available === true,
           unavailableReason: (value) => (value.available ? undefined : value.reason),
@@ -323,6 +330,7 @@ export class CachedForgeClient implements ForgeProjectClient {
           scope: 'repo',
           forceRefresh: opts?.refresh === true,
           freshTtlMs: DEFAULT_FRESH_TTL_MS,
+          unavailable: (reason) => ({ available: false as const, reason, items: [] }),
           fetchLive: () => raw.searchItems!(itemType, query, { ...opts, refresh: true }),
           isPersistable: (value) => value.available === true,
           unavailableReason: (value) => (value.available ? undefined : value.reason),
@@ -345,6 +353,7 @@ export class CachedForgeClient implements ForgeProjectClient {
           scope: 'item',
           forceRefresh: opts?.refresh === true,
           freshTtlMs: DEFAULT_FRESH_TTL_MS,
+          unavailable: (reason) => ({ available: false as const, reason }),
           fetchLive: () => raw.prDiff!(number, { refresh: true }),
           isPersistable: (value) => value.available === true,
           unavailableReason: (value) => (value.available ? undefined : value.reason),
@@ -366,6 +375,7 @@ export class CachedForgeClient implements ForgeProjectClient {
           scope: 'item',
           forceRefresh: opts?.refresh === true,
           freshTtlMs: DEFAULT_FRESH_TTL_MS,
+          unavailable: (reason) => ({ available: false as const, reason }),
           fetchLive: () => raw.prMergeState!(number, { refresh: true }),
           isPersistable: (value) => value.available === true,
           unavailableReason: (value) => (value.available ? undefined : value.reason),
@@ -580,22 +590,24 @@ export class CachedForgeClient implements ForgeProjectClient {
     storedFallback: { entry: ForgeCacheEntry; payload: T } | undefined,
   ): Promise<T> {
     const flight = this.startFlight(key, access, ctx, spec);
-    const activeFallback = () =>
-      (!flight.cancelled && sameCacheContext(resolveForgeCacheContext(this.projectForge, this.repoRoot), ctx))
-        ? storedFallback
-        : undefined;
+    const current = () => !flight.cancelled && !this.coordinator.isClosed()
+      && sameCacheContext(resolveForgeCacheContext(this.projectForge, this.repoRoot), ctx);
     try {
       const { value, syncedAt } = await flight.promise;
       if (spec.isPersistable(value) || spec.isSingleItemMissing?.(value)) {
-        if (!flight.cancelled && sameCacheContext(resolveForgeCacheContext(this.projectForge, this.repoRoot), ctx)) {
-          spec.onLiveSuccess?.(ctx.key, value);
-        }
+        // An authoritative missing item deletes (and cancels) its own flight. It has no private payload.
+        if (!current() && !spec.isSingleItemMissing?.(value)) return spec.unavailable('Read superseded. Refresh to try again.');
+        spec.onLiveSuccess?.(ctx.key, value);
         this.emitForegroundSync({ status: 'fresh', syncedAt: isoTime(syncedAt) });
         return value;
       }
-      return this.maybePreserveOnUnavailable(spec, value, activeFallback()) ?? value;
+      return this.maybePreserveOnUnavailable(spec, value, current() ? storedFallback : undefined) ?? value;
     } catch (err) {
-      const fallback = this.maybePreserveOnThrow(spec, err, activeFallback());
+      if (!(err instanceof ForgePrNotFoundError || err instanceof ForgeRateLimitedError)) {
+        const reason = errorMessageOf(err);
+        if (classifyForgeError(reason, spec.scope).startsWith('evict-')) return spec.unavailable(reason);
+      }
+      const fallback = this.maybePreserveOnThrow(spec, err, current() ? storedFallback : undefined);
       if (fallback !== undefined) return fallback;
       throw err;
     }

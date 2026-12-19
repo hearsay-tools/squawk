@@ -34,8 +34,7 @@ function serve(routes: Record<string, () => unknown>) {
 }
 const githubCalls = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith(BASE))
 
-function wrapper() {
-  const client = createQueryClient()
+function wrapper(client = createQueryClient()) {
   return function Wrapper({ children }: { children: ReactNode }) {
     return <QueryClientProvider client={client}>{children}</QueryClientProvider>
   }
@@ -75,6 +74,28 @@ describe('useGithubPages', () => {
     expect(result.current.data?.sync?.status).toBe(status)
     await tick(3000)
     expect(reads).toBe(2)
+  })
+
+  it('does not replay the old live head over a newer unavailable page on remount', async () => {
+    const client = createQueryClient()
+    const options = { wrapper: wrapper(client) }
+    const loaded = (first: GithubData) => ({ pages: [first], pageParams: [{}] })
+    client.setQueryData(['shop', 'github', 'pages-head', 50], page({ issues: [issue(1)] }))
+    await tick()
+    client.setQueryData(['shop', 'github', 'pages', 50], loaded(page({ available: false, reason: 'denied' })))
+    const { result } = renderHook(() => useGithubPages(50), options)
+    await tick()
+    expect(result.current.data).toMatchObject({ available: false, issues: [] })
+  })
+
+  it.each([401, 403, 404])('hides the entire list after HTTP %s on a later page', async (status) => {
+    fetchMock.mockResolvedValueOnce(json(page({ issues: [issue(1)], issuesNextCursor: 'i2' })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Access lost' }), { status }))
+    const { result } = renderHook(() => useGithubPages(50), { wrapper: wrapper() })
+    await tick()
+    await act(async () => { await result.current.pages.fetchNextPage() })
+    await tick()
+    expect(result.current.data).toMatchObject({ available: false, issues: [] })
   })
 
   it('fetchNextPage sends the next cursors and keeps page 1 unrefetched', async () => {

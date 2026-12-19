@@ -169,12 +169,12 @@ function GithubMergeBoxBody({
   onMethodChange: (method: GithubMergeMethod) => void
   onOverrideChange: (next: boolean) => void
 }) {
-  const title = mergeBoxTitle(state)
+  const title = state.canMerge && !mergeEnabled ? 'Last known requirements' : mergeBoxTitle(state)
   const reviewState = mergeReviewState(state.reviewDecision)
   const conflictState = mergeConflictState(state.mergeable)
   return (
     <div className="flex items-start gap-3">
-      {state.canMerge ? (
+      {state.canMerge && mergeEnabled ? (
         <CheckIcon size={16} aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-semantic-green" />
       ) : (
         <TriangleAlertIcon size={16} aria-hidden="true" className={cn('mt-0.5 size-5 shrink-0', state.mergeable === 'conflicting' ? 'text-semantic-conflict' : 'text-semantic-amber')} />
@@ -300,7 +300,13 @@ function GithubMergeConfirm({
   )
 }
 
-export function GithubMergeBox({ number, onRunAgent }: { number: number; onRunAgent?: (() => void) | undefined }) {
+type MergeSubject = { number: number; onRunAgent?: (() => void) | undefined }
+
+export function GithubMergeBox(props: MergeSubject) {
+  return <SubjectMergeBox key={JSON.stringify(queryKeys.githubMergeState(props.number))} {...props} />
+}
+
+function SubjectMergeBox({ number, onRunAgent }: MergeSubject) {
   const queryClient = useQueryClient()
   // Ref-status batches are keyed by the explicit project, not `queryScope()` (queries.ts).
   const referenceProjectId = useReferenceProjectId()
@@ -319,7 +325,10 @@ export function GithubMergeBox({ number, onRunAgent }: { number: number; onRunAg
   // project before the answer landed must not get this repository's merge state under theirs.
   const refreshMergeState = useMutation({
     mutationFn: (_key: ReturnType<typeof queryKeys.githubMergeState>) => getGithubPrMergeState(number, { refresh: true }),
-    onSuccess: (data, key) => queryClient.setQueryData(key, data),
+    onSuccess: async (data, key) => {
+      await queryClient.cancelQueries({ queryKey: key, exact: true })
+      queryClient.setQueryData(key, data)
+    },
     onError: (error) => toast(error instanceof Error ? error.message : String(error), { tone: 'danger' }),
   })
   const selectedMethod = mergeSelectedMethod(method, state)

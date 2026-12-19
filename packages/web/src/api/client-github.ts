@@ -12,7 +12,14 @@ import type {
   GithubSearchData,
 } from '@open-mercato/cezar-api-client'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
-import { cez, clientForHost, init, unwrap, type ReadOptions } from './client-core'
+import { ApiError, cez, clientForHost, init, unwrap, type ReadOptions } from './client-core'
+
+// A rejected refetch leaves TanStack's old data intact. Replace it for access loss and
+// missing resources just as we do for the forge's normal HTTP 200 unavailable replies.
+function denied(error: unknown) {
+  if (!(error instanceof ApiError) || ![401, 403, 404].includes(error.status)) throw error
+  return { available: false as const, reason: `HTTP ${error.status}: ${error.message}` }
+}
 
 /** Issues + PRs via the logged-in `gh`. Degrades to `{ available: false, reason }` server-side —
  *  an unreachable forge is a hint in the tab, not an ApiError. */
@@ -44,7 +51,7 @@ export async function getGithub(
       init(opts),
     ),
     '/github',
-  )
+  ).catch(error => ({ ...denied(error), issues: [], prs: [] }))
 }
 
 /** Comment counts for loaded list rows (hearsay-tools/cezarion#1183), which the list defers.
@@ -64,7 +71,7 @@ export async function getGithubCommentCounts(
       init(opts),
     ),
     '/github/comment-counts',
-  )
+  ).catch(denied)
 }
 
 /** Lazy PR checks glyphs for on-screen rows (#664). The list call no longer ships
@@ -80,7 +87,7 @@ export async function getGithubChecks(
       init(opts),
     ),
     '/github/checks',
-  )
+  ).catch(denied)
 }
 
 /** Search issues/PRs in ANY state (#730). `getGithub` lists the open set only, so the tab's
@@ -104,7 +111,7 @@ export async function getGithubSearch(
       init(opts),
     ),
     '/github/search',
-  )
+  ).catch(error => ({ ...denied(error), items: [] }))
 }
 
 /**
@@ -160,7 +167,7 @@ export async function getGithubComments(
       init(opts),
     ),
     `/github/comments/${kind}/${number}`,
-  )
+  ).catch(error => ({ ...denied(error), comments: [] }))
 }
 
 /** One issue or PR by number, in any state (#692) — the task page's item tabs. Degrades to
@@ -181,7 +188,7 @@ export async function getGithubItem(
       init(opts),
     ),
     `/github/items/${kind}/${number}`,
-  )
+  ).catch(denied)
 }
 
 export async function getGithubPrMergeState(
@@ -198,7 +205,7 @@ export async function getGithubPrMergeState(
       init(opts),
     ),
     `/github/prs/${number}/merge-state`,
-  )
+  ).catch(denied)
 }
 
 export async function mergeGithubPr(
@@ -228,5 +235,5 @@ export async function getGithubPrChanges(
       init(opts),
     ),
     `/github/prs/${number}/changes`,
-  )
+  ).catch(denied)
 }
