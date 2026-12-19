@@ -53,6 +53,8 @@ function bootstrap(t, { installed = true, bootExit = 0, tmp, registryFailure, bo
     join(fixture, 'scripts/check-workspace-resolution.mjs'));
   const modulePath = join(fixture, 'packages/web/e2e/environment.ts');
   copyFileSync(source, modulePath);
+  copyFileSync(new URL('../.ai/scripts/browser-plugins.mjs', import.meta.url),
+    join(fixture, '.ai/scripts/browser-plugins.mjs'));
   copyFileSync(new URL('../.ai/scripts/test-env-lease.mjs', import.meta.url),
     join(fixture, '.ai/scripts/test-env-lease.mjs'));
   // The lease imports the process-group helper from source; the marker makes it an ES module.
@@ -88,6 +90,7 @@ function bootstrap(t, { installed = true, bootExit = 0, tmp, registryFailure, bo
   } }).replace(/'/g, "'\\''");
   writeFileSync(join(fixture, '.ai/scripts/test-env-up.sh'), `#!/bin/sh
 printf 'booted\\n' >> booted
+printf '%s\\n' "$E2E_PLUGIN_SET" >> installations
 mkdir -p .ai/qa
 printf '%s\\n' '${descriptor}' > .ai/qa/test-env.json
 exit ${bootExit}
@@ -165,6 +168,24 @@ for (const [failure, reason] of [
   });
 }
 
+test('a long-lived browser reporter reads a changed declaration on the next boot', t => {
+  const result = bootstrap(t, { script: modulePath => `
+    import { readFileSync, writeFileSync } from 'node:fs';
+    import RunEnvironment from ${JSON.stringify(pathToFileURL(modulePath).href)};
+    const host = new RunEnvironment();
+    const specs = [{ project: { name: 'e2e' }, moduleId: 'reports.e2e.ts' }];
+    await host.onTestRunStart(specs);
+    await host.onTestRunEnd(specs);
+    const file = '.ai/scripts/browser-plugins.mjs';
+    writeFileSync(file, readFileSync(file, 'utf8').replaceAll('reports', 'renamed'));
+    await host.onTestRunStart(specs);
+    await host.onTestRunEnd(specs);
+    console.log(JSON.stringify(readFileSync('installations', 'utf8').trim().split('\\n')));
+  ` });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(report(result), ['reports', 'default']);
+});
+
 // hearsay-tools/squawk#3538: a long-lived host such as the Squeal daemon runs many test runs.
 // Each run that needs the browser holds the lease only until it ends; the host lives on.
 test('each browser test run holds the lease only while it runs, in a host that keeps running', t => {
@@ -181,6 +202,13 @@ test('each browser test run holds the lease only while it runs, in a host that k
     const e2e = [{ project: { name: 'e2e' } }];
     const unit = [{ project: { name: 'web' } }];
     const host = new RunEnvironment({ project: 'e2e' });
+    const isolated = new RunEnvironment({ prepare: async () => () => {} });
+    await isolated.onTestRunStart([{ ...e2e[0], moduleId: 'reports.e2e.ts' }]);
+    const { rejects } = await import('node:assert/strict');
+    await rejects(isolated.onTestRunStart(e2e), /across installations/);
+    await isolated.onTestRunEnd(e2e);
+    await isolated.onTestRunStart(e2e);
+    await isolated.onTestRunEnd(e2e);
     const seen = [];
     await host.onTestRunStart(unit); seen.push(['unit run', holders()]); await host.onTestRunEnd(unit);
     await host.onTestRunStart(e2e); seen.push(['browser run', holders()]);

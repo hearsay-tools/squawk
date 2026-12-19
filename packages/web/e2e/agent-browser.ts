@@ -1,3 +1,4 @@
+import { requireSharedInstallation } from './installation'
 import { Home } from '../../cezar/src/home/home.ts'
 import { NO_HOVER_POINTER_ARGS, captureLaunchArguments, sessionLaunchArguments } from './browser-launch'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -39,16 +40,7 @@ export const descriptorPath = resolve(repoRoot, '.ai/qa/test-env.json')
  */
 const fixtureGitConfig = resolve(repoRoot, '.ai/qa/gitconfig')
 
-/**
- * The built CLI a spec spawns when it needs its OWN Squawk rather than the shared test env
- * (a pinned `seedRuns` fixture, an empty repo, a second project).
- *
- * Exported from here rather than re-derived per spec because it is one fact about the build
- * layout, and it has moved twice: from a root-level `dist/` into the workspace package, and
- * then out of `packages/cezar/dist` (the production build) into the e2e bootstrap's ignored
- * mirror, `.ai/qa/build/cezar` (`.ai/scripts/build-e2e.sh`).
- */
-export const squawkCli = resolve(repoRoot, '.ai/qa/build/cezar/dist/index.js')
+export { squawkCli } from './installation'
 
 /**
  * Failure bundles (#408). A red cockpit shard used to leave nothing behind but
@@ -183,10 +175,15 @@ export function browserSpawnPlan(
   return { argv, env: spawnEnv }
 }
 
+export function browserProvider(): EnvDescriptor['browser'] {
+  return (readTestEnvDescriptor(repoRoot) as EnvDescriptor).browser
+}
+
 /** The shared descriptor written by .ai/scripts/test-env-up.sh — QA and e2e attach to the
  *  exact same instance rather than each booting their own. It throws for an environment booted
  *  from other settings than the tracked test-env.inputs.json (hearsay-tools/cezarion#1977). */
 export function readTestEnv(): EnvDescriptor {
+  requireSharedInstallation()
   return readTestEnvDescriptor(repoRoot) as EnvDescriptor
 }
 
@@ -296,7 +293,7 @@ export class AgentBrowser {
    *  only; each session launches its own. `HOVER_POINTER_ARGS` makes headless Chrome report
    *  `(hover: hover)`, so Tailwind's `hover:` variants paint. */
   static open(session: string, { launchArgs = [], env = {} }: { launchArgs?: string[]; env?: Record<string, string> } = {}): AgentBrowser {
-    const browser = readTestEnv().browser
+    const browser = browserProvider()
     const merged = [...(browser.launchArgs ?? []), ...launchArgs]
     return AgentBrowser.attach({ ...browser, launchArgs: merged, runtimeEnv: { ...browser.runtimeEnv, ...env } }, session)
   }

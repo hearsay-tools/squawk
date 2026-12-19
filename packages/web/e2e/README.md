@@ -23,6 +23,22 @@ This page is about one thing: how a spec waits. Most red shards on `main`
 and on unrelated pull requests have been sampling races, not product bugs (hearsay-tools/squawk#369, hearsay-tools/squawk#393, hearsay-tools/squawk#394,
 hearsay-tools/squawk#405, hearsay-tools/squawk#409), and every one of them looked like a flake until the page state was in hand.
 
+## Plugin installations
+
+Add the spec basename (without `.e2e.ts`) once in `.ai/scripts/browser-plugins.mjs`.
+Use `[]` for core, a list of feature IDs for a private server, or `null` for
+shared servers, host plugins, variable sets and uncertain cases. Declare optional
+interactions explicitly. The resolver adds dependencies (for example, GitHub for
+pull requests). Run `node scripts/browser-inputs.mjs` and commit the updated
+`squeal.config.json`. Unknown specs use the default build; the declaration and
+generated-input tests require a decision before merge.
+
+A focused run compiles the union of the selected installations and bundles only
+their screens. A default spec or an ambiguous wrapper filter requires a full
+build. Each isolated spec uses its own set's CLI, not the shared server. The
+private fixture checks the loaded bundled features and runners against that set.
+Use `browserProvider()` for the browser tool, not `readTestEnv()` in isolated specs.
+
 ## Shard duration weights
 
 CI uses eight duration-weighted browser shards. The sequencer discovers every

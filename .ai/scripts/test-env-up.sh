@@ -115,6 +115,7 @@ INPUTS=$(node "$INPUTS_SCRIPT" describe "$REPO_ROOT") || exit 2
 # The bundle is built with VITE_HSQ_E2E=1, the cockpit e2e mode (#415). The production
 # packages/cezar/dist and packages/cezar/web/dist are never written here.
 E2E_BUILD_ROOT=.ai/qa/build/cezar
+export E2E_PLUGIN_SET="${E2E_PLUGIN_SET:-default}"
 BUILD_COMMAND="pnpm install --frozen-lockfile && sh .ai/scripts/build-e2e.sh"
 BUILD_ARTIFACTS="packages/cezar/node_modules/zod/package.json $E2E_BUILD_ROOT/dist/index.js $E2E_BUILD_ROOT/web/dist/index.html"
 # Vite emits this marker only under VITE_HSQ_E2E=1: proof the bundle is an e2e one.
@@ -122,7 +123,7 @@ E2E_BUILD_MARKER="$REPO_ROOT/$E2E_BUILD_ROOT/web/dist/.cez-e2e-build"
 # Fingerprint inputs — a change to any of these invalidates the cached build. Each workspace
 # contributes its own sources AND its own manifest: a dependency moved between packages
 # changes what gets bundled without touching a single source file.
-BUILD_INPUT_PATHS="packages/contract/src packages/contract/package.json packages/cezar/src packages/cezar/package.json packages/cezar/tsconfig.json packages/api-client/src packages/api-client/package.json packages/cezar/scripts/inline-contract.mjs packages/cezar/scripts/copy-runner-assets.mjs packages/cezar/scripts/build-plugin-screens.mjs packages/web/src packages/web/public packages/web/index.html packages/web/vite.config.ts packages/web/package.json package.json pnpm-lock.yaml pnpm-workspace.yaml .ai/scripts/test-env-up.sh .ai/scripts/build-e2e.sh"
+BUILD_INPUT_PATHS="packages/contract/src packages/contract/package.json packages/cezar/src packages/cezar/package.json packages/cezar/tsconfig.json packages/api-client/src packages/api-client/package.json packages/cezar/scripts/inline-contract.mjs packages/cezar/scripts/copy-runner-assets.mjs packages/cezar/scripts/build-plugin-screens.mjs packages/web/src packages/web/public packages/web/index.html packages/web/vite.config.ts packages/web/package.json package.json pnpm-lock.yaml pnpm-workspace.yaml .ai/scripts/test-env-up.sh .ai/scripts/build-e2e.sh .ai/scripts/browser-plugins.mjs .ai/scripts/browser-plugins-build.mjs"
 
 # No ambient HSQ_* or CEZ_* reaches the server (hearsay-tools/cezarion#1045). An agent's shell inherits
 # the live cockpit's feature overrides (HSQ_PREVIEW=0, HSQ_AUTOMATIONS=0, …) and its per-task plumbing
@@ -293,6 +294,8 @@ try_reuse() {
   [ "$(json_get "$ENV_DESCRIPTOR" status)" = running ] || { log "not reusing: descriptor status is not running"; return 1; }
   [ -f "$E2E_BUILD_MARKER" ] || { log "not reusing: cockpit bundle is not an e2e build"; return 1; }
 
+  [ "$(json_get "$ENV_DESCRIPTOR" pluginSet)" = "$E2E_PLUGIN_SET" ] || return 1
+  installation_matches || return 1
   pid=$(json_get "$ENV_DESCRIPTOR" app.pid)
   url=$(json_get "$ENV_DESCRIPTOR" baseUrl)
   started=$(json_get "$ENV_DESCRIPTOR" startedAt)
@@ -341,6 +344,10 @@ try_reuse() {
     [ -z "$newer" ] || { log "source changed since boot ($newer)"; return 1; }
   fi
 
+  if [ "${E2E_PREBUILT_ASSETS:-}" != 1 ]; then
+    [ -f "$CACHE_FILE" ] && [ "$(cat "$CACHE_FILE")" = "$(fingerprint)" ] || { log "build inputs changed since boot"; return 1; }
+  fi
+
   # The server reads its project live. Bring the clone to the checkout's current edits, as
   # serving the checkout itself did; a moved HEAD needs a fresh clone, so a cold boot.
   if [ "$SERVED_ROOT" != "$REPO_ROOT" ]; then
@@ -386,19 +393,25 @@ prepare_served_repo() {
 fingerprint() {
   (cd "$REPO_ROOT" && node -e '
     const fs = require("fs"), path = require("path"), crypto = require("crypto");
-    const parts = [];
+    const parts = [process.env.E2E_PLUGIN_SET];
     const walk = (p) => {
       let st;
       try { st = fs.statSync(p); } catch { return; }
       if (st.isDirectory()) for (const e of fs.readdirSync(p).sort()) walk(path.join(p, e));
-      else if (st.isFile()) parts.push(`${p}:${st.size}:${Math.floor(st.mtimeMs)}`);
+      else if (st.isFile()) parts.push(`${p}:${crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex")}`);
     };
     for (const r of process.argv.slice(1)) walk(r);
     process.stdout.write(crypto.createHash("sha256").update(parts.join("\n")).digest("hex").slice(0, 16));
   ' $BUILD_INPUT_PATHS)
 }
 
+installation_matches() {
+  [ ! -d "$REPO_ROOT/packages/cezar/src/features" ] ||
+    [ "$(cat "$REPO_ROOT/$E2E_BUILD_ROOT/installation" 2>/dev/null)" = "$E2E_PLUGIN_SET" ]
+}
+
 artifacts_present() {
+  installation_matches || return 1
   for a in $BUILD_ARTIFACTS; do
     [ -f "$REPO_ROOT/$a" ] || return 1
   done
@@ -742,6 +755,7 @@ write_descriptor() {
       credentials: [],
       environment: { serverEnv, watch, serverHome: ".ai/qa/server-home", serverUserProfile: ".ai/qa/server-home" },
       inputs: { file: ".ai/scripts/test-env.inputs.json", sha256: inputsSha },
+      pluginSet: process.env.E2E_PLUGIN_SET,
       browser,
       testRunner: { name: "other", config: "packages/web/e2e/vitest.config.ts" },
       platform,
