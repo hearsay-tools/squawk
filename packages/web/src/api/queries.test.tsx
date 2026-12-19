@@ -1619,3 +1619,58 @@ it('takes late index updates while loading, distinguishing omitted conflicts fro
   update({ 7: 'ready' }, [])
   await waitFor(() => expect(view.result.current(ref)).toMatchObject({ status: 'ready', conflicting: false }))
 })
+
+it.each([undefined, 'remote'])('does not restore obsolete conflicts or removed numbers after hiding chips on %s', async (hostId) => {
+  const client = createQueryClient()
+  const first = { hostId, projectId: 'demo', kind: 'PR' as const, number: 7 }
+  const removed = { ...first, number: 8 }
+  const referenceStatuses = { demo: { prs: { 7: 'ready', 8: 'ready' }, issues: {}, conflicts: [7, 8] } }
+  if (hostId) client.setQueryData(['main', 'hosts', 'runs-index'], { hosts: [{ id: hostId, referenceStatuses }] })
+  else client.setQueryData(workspaceQueryKeys.runsIndex, { referenceStatuses })
+  fetchMock.mockResolvedValueOnce(json({ available: true, prs: { 7: 'ready' }, issues: {}, conflicts: [], recheckAfterMs: null }))
+    .mockReturnValueOnce(deferredResponse().promise)
+  const view = renderHook((show: boolean) => useReferenceStatuses(show ? [first, removed] : []), {
+    initialProps: true,
+    wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  })
+  await waitFor(() => expect(view.result.current(removed).state).toBe('unknown'))
+  const key = hostId ? ['main', 'hosts', 'runs-index'] : workspaceQueryKeys.runsIndex
+  await act(async () => {
+    client.setQueryData(key, hostId ? { hosts: [{ id: hostId, referenceStatuses }] } : { referenceStatuses }, { updatedAt: 123 })
+    await client.invalidateQueries({ queryKey: key, refetchType: 'none' })
+  })
+  expect(client.getQueryState(key)).toMatchObject({ dataUpdatedAt: 123, isInvalidated: true })
+  view.rerender(false)
+  expect(view.result.current(first).conflicting).toBeFalsy()
+  expect(view.result.current(removed).status).toBeUndefined()
+  view.rerender(true)
+  expect(view.result.current(first).conflicting).toBeFalsy()
+  expect(view.result.current(removed).status).toBeUndefined()
+})
+
+it('discards retained data on denial between two transport errors', async () => {
+  const client = createQueryClient()
+  const ref = { projectId: 'demo', kind: 'PR' as const, number: 7 }
+  const key = queryKeys.githubRefStatus('demo', [7], [])
+  const bucket = { prs: { 7: 'ready' }, issues: {}, conflicts: [7] }
+  client.setQueryData(workspaceQueryKeys.runsIndex, { referenceStatuses: { demo: bucket } })
+  fetchMock.mockResolvedValueOnce(json({ ...bucket, available: true, recheckAfterMs: null }))
+  const view = renderHook((show: boolean) => useReferenceStatuses(show ? [ref] : []), {
+    initialProps: true,
+    wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  })
+  await waitFor(() => expect(view.result.current(ref).state).toBe('ready'))
+  const fail = async (status: number, message: string) => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: message }), { status }))
+    await act(async () => { await client.refetchQueries({ queryKey: key }) })
+    await waitFor(() => expect(view.result.current(ref).reason).toContain(message))
+  }
+  await fail(408, 'offline')
+  expect(view.result.current(ref).conflicting).toBe(true)
+  await fail(403, 'denied')
+  expect(view.result.current(ref).status).toBeUndefined()
+  await fail(408, 'offline again')
+  expect(view.result.current(ref).status).toBeUndefined()
+  view.rerender(false)
+  expect(view.result.current(ref).status).toBeUndefined()
+})

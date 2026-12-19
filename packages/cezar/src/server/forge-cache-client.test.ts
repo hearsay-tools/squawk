@@ -123,6 +123,40 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       expect(daveCtx.key).not.toBe(carolCtx.key);
     });
 
+    it('restores both sidebar qualifiers from disk and scopes only @me by the list viewer', async () => {
+      const clock = makeClock();
+      const review = 'is:open review-requested:@me';
+      const failing = 'is:open status:failure';
+      const list = vi.fn(async () => makeListData('List'));
+      const searchItems = vi.fn(async (_kind: 'issue' | 'pr', query: string): Promise<GithubSearchData> => ({
+        available: true, items: [{ ...makeListData(query).issues[0]!, kind: _kind }],
+      }));
+      const projectForge = openedForge(fakeForge({ client: {
+        cacheContextKey: () => ({ key: 'sidebar', persistOnDisk: true }), list, searchItems,
+      } }), repoRoot, FAKE_FORGE_REMOTE);
+      const open = () => {
+        const store = trackStore(new ForgeCacheStore({ home, now: clock.now }));
+        return { store, client: new CachedForgeClient({ projectForge, repoRoot, store, swr: true, now: clock.now }) };
+      };
+      const read = async (client: CachedForgeClient) => {
+        await client.list!({ limit: 50 });
+        for (const q of [review, failing]) expect((await client.searchItems!('pr', q)).items[0]?.title).toBe(q);
+      };
+      const first = open();
+      await read(first.client);
+      first.store.close();
+      const second = open();
+      await read(second.client);
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(searchItems).toHaveBeenCalledTimes(2);
+      // A different list page observes a different viewer without explicit-refresh eviction.
+      list.mockResolvedValueOnce(makeListData('List', 'bob'));
+      await second.client.list!({ limit: 10 });
+      await second.client.searchItems!('pr', review);
+      await second.client.searchItems!('pr', failing);
+      expect(searchItems.mock.calls.map(([, query]) => query)).toEqual([review, failing, review]);
+    });
+
     it('isolates contexts on live switches, fails closed for persistOnDisk:false, and segregates @me searches', async () => {
       const clock = makeClock();
       let currentCtx: ForgeCacheContextKey = { key: 'ctx-alice', persistOnDisk: true };

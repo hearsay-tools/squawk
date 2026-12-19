@@ -134,7 +134,7 @@ export function GithubRoute({
   const selection = useGithubSelection(view, n, search.forgeSearch, sidebar)
   const exact = useExactGithubItem(view, gh, selection.selectedNumber, sidebar, selection.remoteDetail)
   const badges = useGithubBadges(view, list, gh, selection.selectedNumber, search.searchHits, sidebar.openItems)
-  const { refresh, openThreadRef } = useGithubRefresh(view, badges.checkPrNumbers, search.debouncedQuery)
+  const refresh = useGithubRefresh()
   const paging = useGithubListPaging(view, list, gh, sidebar.backedQuery, filters.narrowing)
   const taskOf = useGithubRowTasks(gh?.available ? gh.repo : undefined)
 
@@ -165,8 +165,6 @@ export function GithubRoute({
     return <GithubLoading />
   }
 
-  // No thread is mounted on the unavailable path — keep the ref honest rather than stale.
-  openThreadRef.current = null
   const onRefresh = () => refresh.mutate(exact.exactTargetRef.current)
 
   if (!gh.available) {
@@ -181,13 +179,9 @@ export function GithubRoute({
     remoteDetail: selection.remoteDetail,
     exactDetail: exact.exactDetail,
   })
-  // Feed the refresh mutation the thread that is genuinely rendered: the detail page's item, or
-  // the list row whose summary is open.
   const expanded = n === undefined
     ? [...search.items, ...search.searchHits].find((item) => item.url === expandedUrl) ?? null
     : null
-  const openThread = selected ?? expanded
-  openThreadRef.current = openThread ? { kind: openThread.kind, number: openThread.number } : null
   const { linkFilter, listPath } = githubListLinks(view, rawFilterParam, activeFilter, narrows)
   const rows: GithubRowContext = {
     view,

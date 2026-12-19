@@ -1,6 +1,6 @@
 import { githubAccessLost, githubPoll, githubPagesPoll, githubSync } from './github-sync'
 import { useEffect, useMemo } from 'react'
-import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
+import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type InfiniteData, type QueryFunctionContext } from '@tanstack/react-query'
 import { REFERENCE_STATUS_MAX } from '@open-mercato/cezar-api-client/contract/github'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { GithubData, GithubRefStatusData } from '@open-mercato/cezar-api-client'
@@ -153,7 +153,7 @@ export function useGithubCountBatches(kind: 'issue' | 'pr', groups: readonly (re
   const results = useQueries({
     queries: groups.filter((numbers) => numbers.length > 0).map((numbers) => ({
       queryKey: queryKeys.githubCommentCounts(kind, numbers),
-      queryFn: ({ signal }: { signal: AbortSignal }) => getGithubCommentCounts(kind, numbers, {}, { signal }),
+      queryFn: ({ signal, client, queryKey }: QueryFunctionContext) => getGithubCommentCounts(kind, numbers, { refresh: client.getQueryState(queryKey)?.isInvalidated === true }, { signal }),
       enabled,
       staleTime: 20_000,
       refetchInterval: githubPoll,
@@ -173,7 +173,7 @@ export function useGithubCountBatches(kind: 'issue' | 'pr', groups: readonly (re
 /** `useGithubSearch` for an explicit scope (see `useProjectGithub`); shares its cache entry. */
 export function useProjectGithubSearch(scope: string, kind: 'issue' | 'pr', query: string, enabled = true) {
   return useQuery({
-    queryKey: [scope, 'github', 'search', kind, query] as const,
+    queryKey: queryKeys.githubSearch(kind, query, scope),
     queryFn: ({ signal, client, queryKey }) => getGithubSearch(kind, query, { refresh: client.getQueryState(queryKey)?.isInvalidated === true, projectId: scope }, { signal }),
     enabled: enabled && query.trim() !== '',
     staleTime: 20_000,
@@ -194,13 +194,7 @@ export function useGithubChecks(prNumbers: number[], enabled = true) {
 
 /** Cross-state search (`/api/github/search`, #730). */
 export function useGithubSearch(kind: 'issue' | 'pr', query: string, enabled = true) {
-  return useQuery({
-    queryKey: queryKeys.githubSearch(kind, query),
-    queryFn: ({ signal, client, queryKey }) => getGithubSearch(kind, query, { refresh: client.getQueryState(queryKey)?.isInvalidated === true }, { signal }),
-    enabled: enabled && query.trim() !== '',
-    staleTime: 20_000,
-    refetchInterval: githubPoll,
-  })
+  return useProjectGithubSearch(queryScope(), kind, query, enabled)
 }
 
 const REF_STATUS_MAX = REFERENCE_STATUS_MAX
@@ -263,6 +257,7 @@ export function useReferenceStatuses(
   }, [signature])
 
   const results = useQueries({
+    combine: answers => answers.map(({ data, error }) => ({ data, error })),
     queries: groups.map((group) => ({
       queryKey: queryKeys.githubRefStatus(group.projectId, group.prs, group.issues, group.hostId),
       queryFn: ({ signal }: { signal: AbortSignal }) =>

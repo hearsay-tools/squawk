@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
-import { useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { replaceEqualDeep, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import type { GithubRefStatusData, HostsRunsIndexResponse, ReferenceStatus, RunsIndexResponse } from '@open-mercato/cezar-api-client'
 import { ApiError } from './client-core'
 import { githubAccessLost } from './github-sync'
@@ -22,7 +22,7 @@ export interface ReferenceStatusEntry {
 export type ReferenceStatusLookup = (ref: ReferenceStatusRequest) => ReferenceStatusEntry
 
 type Group = { hostId?: string | undefined; projectId: string; prs: number[]; issues: number[] }
-type Result = { data: GithubRefStatusData | undefined; error: Error | null; dataUpdatedAt: number; status: string }
+type Result = { data: GithubRefStatusData | undefined; error: Error | null }
 
 export const refStatusKey = ({ hostId, projectId, kind, number }: ReferenceStatusRequest) =>
   JSON.stringify([hostId, projectId, kind, number])
@@ -52,25 +52,84 @@ function chip(result: Result, number: number, previous: Paint | undefined, index
     status: index.status,
     conflicting: index.conflicting ?? previous?.entry.conflicting,
   }
-  if (!data?.available) {
+  if (error || !data?.available) {
     return { entry: { ...fallback, state: data || error ? 'unavailable' : 'loading', reason }, answered: previous?.answered ?? false }
   }
-  return { entry: answeredChip(data, number, fallback, error), answered: true }
+  return { entry: answeredChip(data, number, fallback), answered: true }
 }
 
 function answeredChip(
   data: Extract<GithubRefStatusData, { available: true }>, number: number,
-  previous: Pick<ReferenceStatusEntry, 'status' | 'conflicting'>, error: Error | null,
+  previous: Pick<ReferenceStatusEntry, 'status' | 'conflicting'>,
 ): ReferenceStatusEntry {
   // The surface can guess the wrong kind. The repository has one number sequence.
   const status = data.prs[number] ?? data.issues[number]
-  const stale = error || data.sync?.status === 'stale' || data.sync?.status === 'rate-limited'
+  const stale = data.sync?.status === 'stale' || data.sync?.status === 'rate-limited'
   if (!status && !stale) return { state: 'unknown' }
   return {
     state: stale ? 'unavailable' : 'ready',
-    reason: error?.message ?? data.sync?.error,
+    reason: data.sync?.error,
     status: status ?? previous.status,
     conflicting: data.conflicts?.includes(number) ?? previous.conflicting,
+  }
+}
+
+type Index = Pick<RunsIndexResponse, 'referenceStatuses'>
+
+// Correct only rows already in the runs index. Otherwise a chip hidden and shown
+// again could restore a removed status or conflict before its next read.
+function reconcileIndex<T extends Index>(index: T, group: Group, result: Result): T {
+  const { projectId, prs, issues } = group
+  const bucket = index.referenceStatuses?.[projectId]
+  if (!bucket) return index
+  const { data, error } = result
+  const referenceStatuses = { ...index.referenceStatuses }
+  if (accessLost(error, error?.message ?? (data?.available === false ? data.reason : undefined))) {
+    delete referenceStatuses[projectId]
+  } else {
+    if (error || !data?.available) return index
+    referenceStatuses[projectId] = correctedBucket(bucket, [...prs, ...issues], data)
+  }
+  return { ...index, referenceStatuses }
+}
+
+function correctedBucket(
+  bucket: Index['referenceStatuses'][string], numbers: number[], data: Extract<GithubRefStatusData, { available: true }>,
+) {
+  const prs = { ...bucket.prs }
+  const issues = { ...bucket.issues }
+  const conflicts = new Set(bucket.conflicts)
+  const stale = data.sync?.status === 'stale' || data.sync?.status === 'rate-limited'
+  for (const n of numbers) {
+    if (!prs[n] && !issues[n] && !conflicts.has(n)) continue
+    if (stale && !data.prs[n] && !data.issues[n]) continue
+    delete prs[n]
+    delete issues[n]
+    if (data.prs[n]) prs[n] = data.prs[n]
+    if (data.issues[n]) issues[n] = data.issues[n]
+    if (data.conflicts?.includes(n)) conflicts.add(n)
+    else if (data.conflicts || !prs[n]) conflicts.delete(n)
+  }
+  return { prs, issues, conflicts: data.conflicts || bucket.conflicts ? [...conflicts] : undefined }
+}
+
+// A chip is not a successful runs fetch: preserve freshness, errors and invalidation.
+function patchIndex<T>(client: QueryClient, queryKey: readonly string[], update: (index: T) => T) {
+  const query = client.getQueryCache().find<T>({ queryKey, exact: true })
+  const current = query?.state.data
+  if (!query || !current) return
+  const data = replaceEqualDeep(current, update(current)) as T
+  if (data !== current) query.setState({ data })
+}
+
+function reconcile(client: QueryClient, group: Group, result: Result) {
+  if (!result.data && !result.error) return
+  if (group.hostId === undefined) {
+    patchIndex<RunsIndexResponse>(client, RUNS_INDEX_QUERY_KEY, index => reconcileIndex(index, group, result))
+  } else {
+    patchIndex<HostsRunsIndexResponse>(client, HOSTS_RUNS_INDEX_QUERY_KEY, index => ({
+      ...index, hosts: index.hosts.map(host => host.id === group.hostId ? reconcileIndex(host, group, result) : host),
+    }))
   }
 }
 
@@ -82,7 +141,9 @@ export function useReferenceLookup(groups: readonly Group[], results: readonly R
   const subscribe = useMemo(() => (notify: () => void) => client.getQueryCache().subscribe(notify), [client])
   const local = useSyncExternalStore(subscribe, () => groups.length ? client.getQueryData<RunsIndexResponse>(RUNS_INDEX_QUERY_KEY)?.referenceStatuses : undefined)
   const remote = useSyncExternalStore(subscribe, () => groups.length ? client.getQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY)?.hosts : undefined)
-  const revision = results.map(result => `${result.dataUpdatedAt}:${result.status}`).join(',')
+  useLayoutEffect(() => {
+    groups.forEach((group, index) => reconcile(client, group, results[index]!))
+  }, [client, groups, results, local, remote])
   const visible = useMemo(() => {
     const entries = new Map<string, Paint>()
     groups.forEach(({ hostId, projectId, prs, issues }, index) => {
@@ -95,8 +156,8 @@ export function useReferenceLookup(groups: readonly Group[], results: readonly R
       for (const number of issues) add('Issue', number)
     })
     return entries
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- revision tracks the query results, not the array identity
-  }, [client, groups, revision, local, remote])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- local and remote signal late index updates
+  }, [client, groups, results, local, remote])
   useLayoutEffect(() => { last.current = visible }, [visible])
   return useMemo(() => ref => visible.get(refStatusKey(ref))?.entry ?? indexedReference(client, ref), [client, visible])
 }
