@@ -32,6 +32,7 @@ import {
   normalizeNumbers,
   notifyActiveForgeSyncObserver,
   observeForgeSync,
+  persistRefStatusData,
   resolveForgeCacheContext,
   sameCacheContext,
   searchArgsKey,
@@ -235,10 +236,6 @@ export class CachedForgeClient implements ForgeProjectClient {
         const isFirstPage = !opts?.issuesCursor && !opts?.prsCursor && !opts?.issuesDone && !opts?.prsDone;
         const argsKey = listArgsKey(opts);
         const forgeId = this.projectForge.forge.id;
-        const startCtx = resolveForgeCacheContext(this.projectForge, this.repoRoot);
-        if (forceRefresh && isFirstPage) {
-          this.coordinator.cancelOtherFlights(startCtx.key, forgeId, 'list', argsKey);
-        }
         let invalidatedOnPersist = false;
         return this.readCached({
           method: 'list',
@@ -801,11 +798,38 @@ function forwardLiveReads(raw: ForgeProjectClient): ForgeProjectClient {
   return client;
 }
 
+function wrapLiveRefStatus(
+  projectForge: ProjectForge,
+  repoRoot: string,
+  coordinator: ForgeCacheCoordinator,
+  now: () => number,
+): NonNullable<ForgeProjectClient['refStatus']> {
+  const rawRefStatus = projectForge.client.refStatus!;
+  return async (input, opts) => {
+    const startCtx = resolveForgeCacheContext(projectForge, repoRoot);
+    const numbers = normalizeNumbers([...(input.prs ?? []), ...(input.issues ?? [])]);
+    const forgeId = projectForge.forge.id;
+    const refSeq = numbers.length > 0 && !coordinator.isClosed()
+      ? coordinator.claimRefNumbers(startCtx.key, forgeId, numbers, startCtx.persistOnDisk)
+      : undefined;
+    const result = await rawRefStatus(input, opts);
+    if (
+      result.available
+      && refSeq !== undefined
+      && !coordinator.isClosed()
+      && sameCacheContext(resolveForgeCacheContext(projectForge, repoRoot), startCtx)
+    ) {
+      persistRefStatusData(coordinator, startCtx, forgeId, result, numbers, now(), refSeq);
+    }
+    return result;
+  };
+}
+
 /**
  * Wrap a live `ProjectForge` so ALL reads bypass `ForgeCacheStore` completely (safety-critical
- * callers never read cached entries), while live mutations and `prMergeState` observations write
- * through or invalidate `ForgeCacheStore`. Delegates explicitly to `raw` so class-based clients
- * preserve prototype methods and private state.
+ * callers never read cached entries), while live mutations and `prMergeState`/`refStatus`
+ * observations write through or invalidate `ForgeCacheStore`. Delegates explicitly to `raw` so
+ * class-based clients preserve prototype methods and private state.
  */
 export function wrapWriteThroughLiveProjectForge(
   projectForge: ProjectForge,
@@ -815,6 +839,7 @@ export function wrapWriteThroughLiveProjectForge(
 ): ProjectForge {
   const raw = projectForge.client;
   const wrapped = forwardLiveReads(raw);
+  if (raw.refStatus) wrapped.refStatus = wrapLiveRefStatus(projectForge, repoRoot, coordinator, now);
 
   wrapped.createPullRequest = async (input) => {
     const startCtx = resolveForgeCacheContext(projectForge, repoRoot);

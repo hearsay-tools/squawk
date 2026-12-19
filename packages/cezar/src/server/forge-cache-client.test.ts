@@ -5,31 +5,15 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GithubData, GithubSearchData } from '@open-mercato/cezar-contract/github';
-import {
-  ForgePrNotFoundError,
-  ForgeRateLimitedError,
-  type ForgeCacheContextKey,
-  type ForgePrMergeStateResult,
-  type ForgeProjectClient,
-} from '../core/forge-registry.ts';
+import type { GithubData, GithubRefStatusData, GithubSearchData } from '@open-mercato/cezar-contract/github';
+import { ForgePrNotFoundError, ForgeRateLimitedError, type ForgeCacheContextKey, type ForgePrMergeStateResult, type ForgeProjectClient } from '../core/forge-registry.ts';
 import { createGithubForge } from '../features/github/github-forge.ts';
 import { createGithubDriver } from '../features/github/github.ts';
 import { Home } from '../home/home.ts';
 import { RunStore } from '../runs/store.ts';
 import { registerProject } from '../workspace/projects.ts';
 import type { RunManager } from '../workflows/run.ts';
-import {
-  CachedForgeClient,
-  FORGE_POLL_AFTER_HEADER,
-  FORGE_RETRY_AFTER_HEADER,
-  FORGE_SYNC_HEADER,
-  ForgeCacheCoordinator,
-  SWR_COOLDOWN_MS,
-  observeForgeSync,
-  resolveForgeCacheContext,
-  wrapWriteThroughLiveProjectForge,
-} from './forge-cache-client.ts';
+import { CachedForgeClient, FORGE_POLL_AFTER_HEADER, FORGE_RETRY_AFTER_HEADER, FORGE_SYNC_HEADER, ForgeCacheCoordinator, SWR_COOLDOWN_MS, observeForgeSync, resolveForgeCacheContext, wrapWriteThroughLiveProjectForge } from './forge-cache-client.ts';
 import { ForgeCacheStore, forgeCacheDbPath } from './forge-cache-store.ts';
 import { FAKE_FORGE_REMOTE, fakeForge, openedForge, projectForgeOf } from './forge-fixture.testkit.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
@@ -38,20 +22,12 @@ import { createApp } from './server.ts';
 const SHA_1 = '1111111111111111111111111111111111111111';
 const SHA_2 = '2222222222222222222222222222222222222222';
 const manager = { isActive: () => false, claimForPublish: () => () => {} } as unknown as RunManager;
-
-function makeClock(start = 1_700_000_000_000) {
-  let current = start;
-  return { now: () => current, advance: (ms: number) => (current += ms) };
-}
+const makeClock = (start = 1_700_000_000_000) => { let current = start; return { now: () => current, advance: (ms: number) => (current += ms) }; };
 
 function makeListData(title: string, viewerLogin = 'alice'): GithubData {
   return {
-    available: true,
-    repo: 'acme/demo',
-    viewerLogin,
-    syncedAt: '2026-12-18T12:00:00.000Z',
+    available: true, repo: 'acme/demo', viewerLogin, syncedAt: '2026-12-18T12:00:00.000Z', prs: [],
     issues: [{ kind: 'issue', number: 1, title, author: 'alice', createdAt: '2026-12-18T12:00:00.000Z', labels: [], url: 'https://git.example.com/o/r/issues/1', comments: 0 }],
-    prs: [],
   };
 }
 
@@ -563,10 +539,16 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       await cached1.refStatus!({ prs: [42] });
       store1.close();
 
-      // Restart with an UNOPENED lazy coordinator: live mutation before first read must open & evict disk rows.
+      // Restart with an UNOPENED lazy coordinator: live mutation before first read must open & evict disk rows,
+      // and live refStatus reads must write through to override older disk statuses without overwriting newer mutations.
       const lazyCoord = new ForgeCacheCoordinator(() => trackStore(new ForgeCacheStore({ home, now: clock.now })));
       const listAfter = vi.fn(async () => makeListData('After Push'));
-      const pf2 = openedForge(fakeForge({ client: { list: listAfter, refStatus: vi.fn() } }), repoRoot, FAKE_FORGE_REMOTE);
+      const slowLiveRef = deferred<GithubRefStatusData>();
+      const liveRefStatus = vi.fn<NonNullable<ForgeProjectClient['refStatus']>>()
+        .mockResolvedValueOnce({ available: true, prs: { 42: 'open' }, issues: {}, conflicts: [], recheckAfterMs: 60_000 })
+        .mockResolvedValueOnce({ available: true, prs: { 42: 'merged' }, issues: {}, conflicts: [], recheckAfterMs: null })
+        .mockImplementationOnce(() => slowLiveRef.promise);
+      const pf2 = openedForge(fakeForge({ client: { list: listAfter, refStatus: liveRefStatus } }), repoRoot, FAKE_FORGE_REMOTE);
       const live2 = wrapWriteThroughLiveProjectForge(pf2, repoRoot, lazyCoord, clock.now);
       expect(lazyCoord.hasOpenedStore()).toBe(false);
       live2.client.branchPushed!([42]);
@@ -575,15 +557,25 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       expect(cached2.cachedRefStatuses!([42])).toEqual({ prs: {}, issues: {} });
       expect((await cached2.list!()).issues[0]?.title).toBe('After Push');
       expect(listAfter).toHaveBeenCalledTimes(1);
+      await cached2.refStatus!({ prs: [42] });
+      await live2.client.refStatus!({ prs: [42] });
+      expect(cached2.cachedRefStatuses!([42])).toEqual({ prs: { 42: 'merged' }, issues: {} });
+      const pendingLiveRef = live2.client.refStatus!({ prs: [42] });
+      live2.client.branchPushed!([42]);
+      slowLiveRef.resolve({ available: true, prs: { 42: 'open' }, issues: {}, conflicts: [], recheckAfterMs: 60_000 });
+      await pendingLiveRef;
+      expect(cached2.cachedRefStatuses!([42])).toEqual({ prs: {}, issues: {} });
 
       // Explicit page-1 refresh invalidates cached later pages, cancels older in-flight page-2 writes, and evicts searchItems/checks.
       const inflightPage2 = deferred<GithubData>();
+      const inflightDuringFail = deferred<GithubData>();
       const pagedList = vi.fn<NonNullable<ForgeProjectClient['list']>>()
         .mockResolvedValueOnce(makeListData('Page 1 v1'))
         .mockResolvedValueOnce(makeListData('Page 2 v1'))
         .mockImplementationOnce(() => inflightPage2.promise)
         .mockResolvedValueOnce(makeListData('Page 1 v2'))
         .mockResolvedValueOnce(makeListData('Page 2 v2'))
+        .mockImplementationOnce(() => inflightDuringFail.promise)
         .mockResolvedValueOnce({ available: false, reason: 'network timeout', issues: [], prs: [] })
         .mockRejectedValueOnce(new ForgeRateLimitedError('rate limited', clock.now() + 30_000));
       const searchItems = vi.fn<NonNullable<ForgeProjectClient['searchItems']>>()
@@ -595,9 +587,7 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       const pf3 = openedForge(fakeForge({
         client: {
           cacheContextKey: () => ({ key: 'acct-refresh', persistOnDisk: true }),
-          list: pagedList,
-          searchItems,
-          checks,
+          list: pagedList, searchItems, checks,
           cachedRefStatuses: () => ({ prs: { 42: 'ready' }, issues: {} }),
         },
       }), repoRoot, FAKE_FORGE_REMOTE);
@@ -616,9 +606,13 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       expect((await cached3.searchItems!('pr', 'review-requested:@me')).items[0]?.title).toBe('Search v2');
       expect(await cached3.checks!([42])).toEqual({ available: true, checks: { 42: 'passing' } });
 
-      // Under swr:true, transient and rate-limit failures on page-1 refresh return fallback without wiping later pages/dependents.
+      // Under swr:true, failed page-1 refresh preserves later pages, dependents, and concurrent in-flight page-2 writes.
       const swr3 = new CachedForgeClient({ projectForge: pf3, repoRoot, coordinator: lazyCoord, swr: true, now: clock.now });
+      const livePage2 = swr3.list!({ limit: 30, issuesCursor: 'c3' });
       expect((await swr3.list!({ limit: 30, refresh: true })).issues[0]?.title).toBe('Page 1 v2');
+      inflightDuringFail.resolve(makeListData('Page 2 Fresh'));
+      await livePage2;
+      expect((await swr3.list!({ limit: 30, issuesCursor: 'c3' })).issues[0]?.title).toBe('Page 2 Fresh');
       expect((await swr3.list!({ limit: 30, refresh: true })).issues[0]?.title).toBe('Page 1 v2');
       expect((await swr3.list!({ limit: 30, issuesCursor: 'c1' })).issues[0]?.title).toBe('Page 2 v2');
       expect((await swr3.searchItems!('pr', 'review-requested:@me')).items[0]?.title).toBe('Search v2');
