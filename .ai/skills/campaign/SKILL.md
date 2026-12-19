@@ -166,9 +166,9 @@ For each free slot:
    authority verbatim, the coordinator id, the expected evidence and any
    mandatory PR-opening release check. Name each skill by the id or path
    that [worker skills](#worker-skills) found for the worker's account.
-4. Use `hsq worker spawn --baseline parent-head --request-id <UUID>
-   --context-file <brief> '<task>'` with any overrides from the
-   [worker model policy](#worker-model-policy). Reuse the request id only
+4. Use `hsq worker spawn --workspace isolated --baseline parent-head
+   --request-id <UUID> --context-file <brief> '<task>'` with any overrides from
+   the [worker model policy](#worker-model-policy). Reuse the request id only
    for an exact retry.
 5. Record the accepted worker id and register a wait covering every live worker.
 
