@@ -84,6 +84,7 @@ export { Badge } from '@/components/ui/badge'
 export { toast } from '@/components/ui/toaster'
 export { sameJson, useSavedDraft } from '@/lib/saved-draft'
 export { useUnsentDraft } from '@/lib/version-reload'
+export { useSavedCue } from '@/routes/settings/save-cue'
 export { SettingsField } from '@/routes/settings/settings-field'
 export { ImplicitSubmit, useSettingsDraft } from '@/routes/settings/settings-save-bar'
 

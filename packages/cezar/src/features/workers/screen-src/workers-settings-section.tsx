@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useId, useState } from 'react'
 import {
   Badge,
   Button,
@@ -10,6 +10,7 @@ import {
   toast,
   useConfig,
   useInvalidateCockpitQueries,
+  useSavedCue,
   useSavedDraft,
   useSettingsDraft,
   type PluginComponentProps,
@@ -31,20 +32,6 @@ import {
   type HopKey,
   type WorkspaceKindsChoice,
 } from './workers-draft'
-
-const SAVED_CUE_MS = 2000
-
-function useSavedCue(): { saved: boolean; flash: () => void } {
-  const [saved, setSaved] = useState(false)
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
-  const flash = useCallback(() => {
-    clearTimeout(timer.current)
-    setSaved(true)
-    timer.current = setTimeout(() => setSaved(false), SAVED_CUE_MS)
-  }, [])
-  return { saved, flash }
-}
 
 export function WorkersSettingsSection({ projectId }: PluginComponentProps) {
   const config = useConfig(projectId ?? undefined)
