@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 
-test('cockpit config separates heavy suites and covers every discovered spec deterministically', async () => {
+test('cockpit config balances durations and covers every discovered spec deterministically', async () => {
   const { createVitest, BaseSequencer } = await import('vitest/node');
   const ctx = await createVitest('test', {
     config: path.resolve(__dirname, '../../packages/web/e2e/vitest.config.ts'),
@@ -10,28 +10,41 @@ test('cockpit config separates heavy suites and covers every discovered spec det
   try {
     const specs = await ctx.globTestSpecifications();
     const Sequencer = ctx.config.sequence.sequencer;
-    const partition = async (input) => Promise.all([1, 2, 3, 4].map((index) => {
+    const partition = async (input, durations) => Promise.all([1, 2, 3, 4].map((index) => {
       const sequencer = new Sequencer({ config: { ...ctx.config, shard: { index, count: 4 } } });
+      if (durations) sequencer.durations = durations;
       return sequencer.shard(input);
     }));
-    const shards = await partition(specs);
-    const containing = (name) => shards.findIndex((shard) => shard.some((s) => path.basename(s.moduleId) === name));
-    const githubFiles = ['github-core.e2e.ts', 'github-layout.e2e.ts', 'github-states.e2e.ts', 'github-pr-review.e2e.ts'];
+    const checkPartition = async (input, durations) => {
+      const shards = await partition(input, durations);
+      assert.equal(shards.flat().length, input.length);
+      assert.deepEqual(new Set(shards.flat()), new Set(input));
+      assert.deepEqual(await partition([...input].reverse(), durations), shards);
+      return shards;
+    };
+    const shards = await checkPartition(specs);
+    const byName = new Map(specs.map(spec => [path.basename(spec.moduleId), spec]));
     const weights = new Sequencer(ctx).durations;
-    for (const file of githubFiles) {
-      assert.notEqual(containing(file), -1, `${file} is discovered`);
+    // Three heavy specs each fill a shard. The four smaller ones fit together on the fourth.
+    const controlled = {
+      'github-core.e2e.ts': 1,
+      'github-layout.e2e.ts': 4,
+      'github-states.e2e.ts': 2,
+      'github-pr-review.e2e.ts': 3,
+      'task-thread-transcript.e2e.ts': 10,
+      'task-thread-session.e2e.ts': 10,
+      'task-thread-layout.e2e.ts': 10,
+    };
+    const sample = Object.keys(controlled).map(file => {
+      assert.ok(byName.has(file), `${file} is discovered`);
       assert.ok(weights[file] > 0, `${file} has a measured weight`);
-    }
-    const threadFiles = ['task-thread-transcript.e2e.ts', 'task-thread-session.e2e.ts', 'task-thread-layout.e2e.ts'];
-    for (const file of threadFiles) {
-      assert.notEqual(containing(file), -1, `${file} is discovered`);
-      assert.ok(weights[file] > 0, `${file} has a measured weight`);
-    }
-    assert.notEqual(containing('touch-targets.e2e.ts'), -1);
-    assert.ok(new Set(githubFiles.map(containing)).size > 1, 'GitHub cases can run in separate lanes');
-    assert.equal(shards.flat().length, specs.length);
-    assert.deepEqual(new Set(shards.flat()), new Set(specs));
-    assert.deepEqual(await partition([...specs].reverse()), shards);
+      return byName.get(file);
+    });
+    const balanced = await checkPartition(sample, controlled);
+    assert.deepEqual(balanced.map(shard => shard.reduce((total, spec) =>
+      total + controlled[path.basename(spec.moduleId)], 0)), [10, 10, 10, 10]);
+
+    assert.ok(byName.has('touch-targets.e2e.ts'));
     // Default execution keeps Vitest's order; shuffle retains the same shard members.
     assert.deepEqual(await new Sequencer(ctx).sort(specs), await new BaseSequencer(ctx).sort(specs));
     const shuffled = (input, seed) => {
