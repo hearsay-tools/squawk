@@ -17,7 +17,7 @@ import { Pill } from '@/components/pill'
 import { PinToggle } from '@/components/pin-toggle'
 import { TaskReferenceChip } from '@/components/reference-conflict-action'
 import { ReferenceList } from '@/components/reference-overflow'
-import { guardSwipeStart, RunRowSwipeFrame } from '@/components/run-row-actions'
+import { ArchiveTaskButton, guardSwipeStart, RunRowSwipeFrame } from '@/components/run-row-actions'
 import { TaskListItems } from '@/components/task-list-items'
 import { TaskCardBadge } from '@/components/task-card-badge'
 import { TaskListFrame } from '@/components/task-section-card'
@@ -65,6 +65,7 @@ export interface TaskTableProps {
   liveUsageSource?: 'stream' | 'snapshot'
   /** Enable inline task title rename when mounted inside `TaskTitleEditorProvider`. */
   allowRename?: boolean
+  onQuickArchive?: ((item: TaskRowModel) => void) | undefined
   onTogglePin?: ((item: TaskRowModel, pinned: boolean) => void) | undefined
   onArchive?: ((item: TaskRowModel, archived: boolean) => void) | undefined
   onSetRead?: ((item: TaskRowModel, read: boolean) => void) | undefined
@@ -226,6 +227,7 @@ export function EditableRunTitle({
   rowLabels,
   scoped = true,
   onTogglePin,
+  onQuickArchive,
   lines = 1,
   compact = false,
 }: {
@@ -236,6 +238,7 @@ export function EditableRunTitle({
   pinned: boolean
   rowLabels?: readonly CockpitTaskRowLabel[] | undefined
   scoped?: boolean
+  onQuickArchive?: (() => void) | undefined
   onTogglePin?: ((pinned: boolean) => void) | undefined
   lines?: 1 | 2
   compact?: boolean
@@ -288,13 +291,15 @@ export function EditableRunTitle({
           className="size-[19px] opacity-70 group-hover/row:opacity-100 focus-visible:opacity-100 no-hover:opacity-100 data-[pinned=true]:opacity-100"
         />
       ) : null}
+      <ArchiveTaskButton run={run} title={title} onArchive={onQuickArchive} />
     </span>
   )
 }
 
-function EditableTaskTitle({ model, scoped, onTogglePin, compact }: {
+function EditableTaskTitle({ model, scoped, onQuickArchive, onTogglePin, compact }: {
   model: TaskRowModel
   scoped: boolean
+  onQuickArchive?: ((item: TaskRowModel) => void) | undefined
   onTogglePin?: ((item: TaskRowModel, pinned: boolean) => void) | undefined
   compact: boolean
 }) {
@@ -308,14 +313,16 @@ function EditableTaskTitle({ model, scoped, onTogglePin, compact }: {
       rowLabels={model.rowLabels}
       scoped={scoped}
       onTogglePin={onTogglePin ? (pinned) => onTogglePin(model, pinned) : undefined}
+      onQuickArchive={onQuickArchive ? () => onQuickArchive(model) : undefined}
       compact={compact}
     />
   )
 }
 
-function StaticTaskTitle({ model, scoped, onTogglePin, clamp }: {
+function StaticTaskTitle({ model, scoped, onQuickArchive, onTogglePin, clamp }: {
   model: TaskRowModel
   scoped: boolean
+  onQuickArchive?: ((item: TaskRowModel) => void) | undefined
   onTogglePin?: ((item: TaskRowModel, pinned: boolean) => void) | undefined
   clamp: boolean
 }) {
@@ -336,6 +343,7 @@ function StaticTaskTitle({ model, scoped, onTogglePin, clamp }: {
           className={clamp ? '-mt-0.5 shrink-0' : 'size-[19px] opacity-70 group-hover/row:opacity-100 focus-visible:opacity-100 no-hover:opacity-100 data-[pinned=true]:opacity-100'}
         />
       ) : null}
+      <ArchiveTaskButton run={model.run} title={model.title} onArchive={onQuickArchive ? () => onQuickArchive(model) : undefined} />
     </span>
   )
 }
@@ -496,6 +504,7 @@ interface TaskRowRenderContext {
   showCost: boolean
   liveUsageSource: 'stream' | 'snapshot'
   compact: boolean
+  onQuickArchive?: ((item: TaskRowModel) => void) | undefined
   onTogglePin?: ((item: TaskRowModel, pinned: boolean) => void) | undefined
   onSetRead?: ((item: TaskRowModel, read: boolean) => void) | undefined
   onArchive?: ((item: TaskRowModel, archived: boolean) => void) | undefined
@@ -547,9 +556,9 @@ function TableCell({
       return (
         <div role="cell" data-column-id="task" className={cn('min-w-0 pr-1', compact ? 'py-1.5' : 'py-2.5')}>
           {allowRename ? (
-            <EditableTaskTitle model={model} scoped={scoped} onTogglePin={onTogglePin} compact={compact} />
+            <EditableTaskTitle model={model} scoped={scoped} onQuickArchive={ctx.onQuickArchive} onTogglePin={onTogglePin} compact={compact} />
           ) : (
-            <StaticTaskTitle model={model} scoped={scoped} onTogglePin={onTogglePin} clamp={false} />
+            <StaticTaskTitle model={model} scoped={scoped} onQuickArchive={ctx.onQuickArchive} onTogglePin={onTogglePin} clamp={false} />
           )}
           <RowMetaLine
             model={model}
@@ -732,6 +741,7 @@ export const TaskTableCard = React.memo(function TaskTableCard({
   showCost,
   liveUsageSource,
   onTogglePin,
+  onQuickArchive,
   onSetRead,
   onArchive,
   onSwipeArchive,
@@ -745,6 +755,7 @@ export const TaskTableCard = React.memo(function TaskTableCard({
   showTokens: boolean
   showCost: boolean
   liveUsageSource: 'stream' | 'snapshot'
+  onQuickArchive?: ((item: TaskRowModel) => void) | undefined
   onTogglePin?: ((item: TaskRowModel, pinned: boolean) => void) | undefined
   onSetRead?: ((item: TaskRowModel, read: boolean) => void) | undefined
   onArchive?: ((item: TaskRowModel, archived: boolean) => void) | undefined
@@ -787,7 +798,7 @@ export const TaskTableCard = React.memo(function TaskTableCard({
       )}
     >
       <div data-slot="mobile-task-title-row">
-        <StaticTaskTitle model={model} scoped={scoped} onTogglePin={onTogglePin} clamp />
+        <StaticTaskTitle model={model} scoped={scoped} onQuickArchive={onQuickArchive} onTogglePin={onTogglePin} clamp />
       </div>
       <RowMetaLine
         model={model}
@@ -857,6 +868,7 @@ export function TaskTable({
   liveUsageSource = 'stream',
   allowRename = false,
   onTogglePin,
+  onQuickArchive,
   onArchive,
   onSetRead,
   onSwipeArchive,
@@ -892,6 +904,7 @@ export function TaskTable({
                 showTokens={showTokens}
                 showCost={showCost}
                 liveUsageSource={liveUsageSource}
+                onQuickArchive={onQuickArchive}
                 onTogglePin={onTogglePin}
                 onSetRead={onSetRead}
                 onArchive={onArchive}
@@ -960,6 +973,7 @@ export function TaskTable({
                 showCost={showCost}
                 liveUsageSource={liveUsageSource}
                 compact={compact}
+                onQuickArchive={onQuickArchive}
                 onTogglePin={onTogglePin}
                 onSetRead={onSetRead}
                 onArchive={onArchive}

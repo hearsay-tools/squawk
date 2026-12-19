@@ -206,10 +206,12 @@
     padding-block: 10px 8px;
     row-gap: 3px;
   }
-  /* The 44px pin box overhangs the title row by the top padding above and by the row gap below,
-     so the meta line never covers its lower edge. */
-  [data-density="card"] [data-task-row="true"] [data-slot="pin-toggle"] {
+  /* The 44px pin and archive buttons overhang the title row by the top padding above and by the row gap below,
+     so the meta line never covers their lower edges. */
+  [data-density="card"] [data-task-row="true"] :is([data-slot="pin-toggle"], [data-slot="task-archive"]) {
     margin-block: -10px -3px;
+  }
+  [data-density="card"] [data-task-row="true"] [data-slot="pin-toggle"] {
     margin-inline: auto 0;
   }
   [data-slot="mobile-task-meta"] {

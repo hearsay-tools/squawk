@@ -1017,7 +1017,7 @@ describe('the tasks table under worst-case row content', () => {
             }
           })
         })()`) as Array<{ label: string; active: boolean; focusVisible: boolean; opacity: string; contained: boolean }>
-        expect(actions.map(({ label }) => label)).toEqual(['Rename task', 'Pin task'])
+        expect(actions.map(({ label }) => label)).toEqual(['Rename task', 'Pin task', `Archive ${WRAPPING}`])
         expect(actions.every(({ opacity, contained }) => opacity === '1' && contained), JSON.stringify(actions)).toBe(true)
 
         browser.screenshot(`${artifactsDir}/issue-167-tasks-1440-${theme}-${density}.png`, { viewport: true })

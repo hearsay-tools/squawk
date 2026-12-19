@@ -6,6 +6,29 @@ import { PinToggle } from '@/components/pin-toggle'
 import type { useSwipeToArchive } from '@/components/use-swipe-to-archive'
 import { cn } from '@/lib/utils'
 
+export function ArchiveTaskButton({ run, title, onArchive }: {
+  run: RunSummary
+  title: string
+  onArchive?: (() => void) | undefined
+}) {
+  if (!onArchive || !isSweepable(run)) return null
+  return (
+    <button
+      type="button"
+      data-slot="task-archive"
+      aria-label={`Archive ${title}`}
+      title="Archive task"
+      className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-soft-foreground hover:bg-muted hover:text-foreground active:bg-muted focus-visible:outline-2 focus-visible:outline-ring max-md:min-h-tap max-md:min-w-tap no-hover:min-h-tap no-hover:min-w-tap"
+      onClick={(event) => {
+        event.stopPropagation()
+        onArchive()
+      }}
+    >
+      <ArchiveIcon className="size-3.5" aria-hidden="true" />
+    </button>
+  )
+}
+
 /** One button of the action group: an 18px by 20px target that takes its own fill under the
  *  pointer. Narrow on purpose: every pixel here comes out of the title. */
 const ROW_ACTION_CLASS = 'h-5 w-[18px] rounded-[5px] hover:bg-muted'
