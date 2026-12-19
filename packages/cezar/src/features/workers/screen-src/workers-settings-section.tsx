@@ -84,6 +84,9 @@ function WorkersSettingsForm({
   const [resetting, setResetting] = useState(false)
   const [saveError, setSaveError] = useState('')
 
+  const [ack, setAck] = useState<{ base: ConfigResponse; value: ConfigResponse } | null>(null)
+  const activeConfig = ack && ack.base === config ? ack.value : config
+
   const configPath = `/p/${encodeURIComponent(projectId)}/config`
   const putProjectConfig = useCallback(
     async (body: SetConfigInput) => {
@@ -92,13 +95,14 @@ function WorkersSettingsForm({
         method: 'PUT',
         body,
       })
+      setAck({ base: config, value: updated })
       await invalidate('config')
       return updated
     },
-    [configPath, invalidate],
+    [config, configPath, invalidate],
   )
 
-  const effectiveAllowWorkers = pendingAllow ?? config.effectiveAllowWorkers
+  const effectiveAllowWorkers = pendingAllow ?? activeConfig.effectiveAllowWorkers
   async function handleAllowToggle(next: boolean) {
     setPendingAllow(next)
     try {
@@ -111,11 +115,11 @@ function WorkersSettingsForm({
     }
   }
 
-  const savedDraft = grantToDraft(config.effectiveSpawnGrant)
+  const savedDraft = grantToDraft(activeConfig.effectiveSpawnGrant)
   const [draft, setDraft] = useSavedDraft(savedDraft, sameJson)
   const { grant: candidateGrant, errors } = draftToGrant(draft)
   const invalid = Object.keys(errors).length > 0
-  const dirty = invalid || (candidateGrant !== undefined && !sameSpawnGrant(candidateGrant, config.effectiveSpawnGrant))
+  const dirty = invalid || (candidateGrant !== undefined && !sameSpawnGrant(candidateGrant, activeConfig.effectiveSpawnGrant))
   const busy = savingGrant || resetting
 
   const saveSpawnGrant = useCallback(async () => {
@@ -124,7 +128,8 @@ function WorkersSettingsForm({
     setSaveError('')
     try {
       const payload = isDefaultSpawnGrant(candidateGrant) ? null : candidateGrant
-      await putProjectConfig({ spawnGrant: payload })
+      const updated = await putProjectConfig({ spawnGrant: payload })
+      setDraft(grantToDraft(updated.effectiveSpawnGrant))
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Could not save delegation limits.'
       setSaveError(message)
@@ -132,7 +137,7 @@ function WorkersSettingsForm({
     } finally {
       setSavingGrant(false)
     }
-  }, [candidateGrant, putProjectConfig])
+  }, [candidateGrant, putProjectConfig, setDraft])
 
   const discardSpawnGrant = useCallback(() => {
     setDraft(savedDraft)
@@ -172,8 +177,8 @@ function WorkersSettingsForm({
 
   const hop2Blocked = !hopAllowsSpawning(draft.hop1)
   const hop3Blocked = hop2Blocked || !hopAllowsSpawning(draft.hop2)
-  const previewGrant = candidateGrant ?? config.effectiveSpawnGrant
-  const hasCustomOverride = config.spawnGrant !== null
+  const previewGrant = candidateGrant ?? activeConfig.effectiveSpawnGrant
+  const hasCustomOverride = activeConfig.spawnGrant !== null
 
   return (
     <form

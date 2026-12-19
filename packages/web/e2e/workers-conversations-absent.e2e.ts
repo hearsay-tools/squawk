@@ -203,7 +203,9 @@ it('gates worker and messaging switches across New Task, automation editor, and 
 
         // Verify New Task reflects both saved project defaults immediately.
         browser.goto(`${base}/p/${project}/new`)
-        browser.waitForFunction(`document.querySelector('[data-slot="task-access-workers"]') !== null`)
+        browser.waitForFunction(
+          `['task-access-workers', 'task-access-messaging'].every(slot => document.querySelector('[data-slot="' + slot + '"] [role="switch"]')?.getAttribute('aria-checked') === 'false')`,
+        )
         expect(browser.evaluate(`document.querySelector('[data-slot="task-access-workers"] [role="switch"]')?.getAttribute('aria-checked')`)).toBe('false')
         expect(browser.evaluate(`document.querySelector('[data-slot="task-access-messaging"] [role="switch"]')?.getAttribute('aria-checked')`)).toBe('false')
       }

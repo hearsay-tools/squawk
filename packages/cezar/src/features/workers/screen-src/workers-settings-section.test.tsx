@@ -235,8 +235,40 @@ describe('WorkersSettingsSection', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Allow Squawk workers' }))
 
     await waitFor(() => expect(document.querySelector('[data-slot="workers-refresh-error"]')).not.toBeNull())
+    expect(screen.getByRole('switch', { name: 'Allow Squawk workers' }).getAttribute('aria-checked')).toBe('false')
     expect((screen.getByLabelText('Root → L1 workers max concurrent') as HTMLInputElement).value).toBe('12')
     expect(screen.getByRole('button', { name: 'Save' })).not.toBeNull()
     expect(screen.getByRole('button', { name: 'Retry' })).not.toBeNull()
+  })
+
+  it('rebases hidden child hops after saving a disabled parent hop', async () => {
+    let current = makeConfig()
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(current)))
+
+    renderWithCockpitKit(
+      <SettingsDraftScope>
+        <WorkersSettingsSection projectId="demo" />
+      </SettingsDraftScope>,
+      {
+        projectId: 'demo',
+        config: current,
+        onPluginApi: ({ method, url, body }) => {
+          if (method === 'PUT' && url === '/api/v1/p/demo/config') {
+            const patch = body as { spawnGrant?: ConfiguredSpawnGrant | null }
+            current = makeConfig({
+              spawnGrant: patch.spawnGrant ?? null,
+              effectiveSpawnGrant: patch.spawnGrant ?? DEFAULT_SPAWN_GRANT,
+            })
+            return current
+          }
+          return undefined
+        },
+      },
+    )
+
+    fireEvent.change(screen.getByLabelText('Root → L1 workers max concurrent'), { target: { value: '0' } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull())
+    expect((screen.getByLabelText('L1 → L2 sub-workers max concurrent') as HTMLInputElement).value).toBe('0')
   })
 })
