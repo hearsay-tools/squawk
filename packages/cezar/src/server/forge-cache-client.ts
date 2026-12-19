@@ -167,18 +167,7 @@ export class CachedForgeClient implements ForgeProjectClient {
     if (mutations.mergePR) this.mergePR = mutations.mergePR;
     if (mutations.enqueuePR) this.enqueuePR = mutations.enqueuePR;
     if (mutations.enableAutoMerge) this.enableAutoMerge = mutations.enableAutoMerge;
-    this.pullRequestComments = (number, opts) =>
-      this.readCached({
-        method: 'pullRequestComments',
-        argsKey: String(number),
-        scope: 'item',
-        forceRefresh: opts?.refresh === true,
-        freshTtlMs: DEFAULT_FRESH_TTL_MS,
-        unavailable: (reason) => ({ available: false as const, reason, comments: [] }),
-        fetchLive: () => raw.pullRequestComments(number, { refresh: true }),
-        isPersistable: (value) => value.available === true,
-        unavailableReason: (value) => (value.available ? undefined : value.reason),
-      });
+    this.pullRequestComments = this.cachedThread(raw, 'pullRequestComments');
 
     if (raw.cacheContextKey) this.cacheContextKey = () => raw.cacheContextKey!();
     if (raw.detectCached) this.detectCached = () => raw.detectCached!();
@@ -190,6 +179,20 @@ export class CachedForgeClient implements ForgeProjectClient {
     if (raw.openPullRequests) this.openPullRequests = () => raw.openPullRequests!();
 
     this.attachCachedReadMethods(raw);
+  }
+
+  private cachedThread(raw: ForgeProjectClient, method: 'pullRequestComments' | 'issueComments'): ForgeProjectClient['pullRequestComments'] {
+    return (number, opts) => this.readCached({
+      method,
+      argsKey: String(number),
+      scope: 'item',
+      forceRefresh: opts?.refresh === true,
+      freshTtlMs: DEFAULT_FRESH_TTL_MS,
+      unavailable: (reason) => ({ available: false, reason, comments: [] }),
+      fetchLive: () => raw[method]!(number, { refresh: true }),
+      isPersistable: (value) => value.available === true,
+      unavailableReason: (value) => (value.available ? undefined : value.reason),
+    });
   }
 
   private refStatusEnv(): RefStatusReaderEnv {
@@ -273,20 +276,7 @@ export class CachedForgeClient implements ForgeProjectClient {
         });
     }
 
-    if (raw.issueComments) {
-      target.issueComments = (number, opts) =>
-        this.readCached({
-          method: 'issueComments',
-          argsKey: String(number),
-          scope: 'item',
-          forceRefresh: opts?.refresh === true,
-          freshTtlMs: DEFAULT_FRESH_TTL_MS,
-          unavailable: (reason) => ({ available: false as const, reason, comments: [] }),
-          fetchLive: () => raw.issueComments!(number, { refresh: true }),
-          isPersistable: (value) => value.available === true,
-          unavailableReason: (value) => (value.available ? undefined : value.reason),
-        });
-    }
+    if (raw.issueComments) target.issueComments = this.cachedThread(raw, 'issueComments');
 
     if (raw.commentCounts) {
       target.commentCounts = (itemType, numbers, opts) => {
@@ -522,7 +512,7 @@ export class CachedForgeClient implements ForgeProjectClient {
   ): void {
     if (this.coordinator.isClosed() || flight.cancelled || !sameCacheContext(resolveForgeCacheContext(this.projectForge, this.repoRoot), ctx)) return;
     if (spec.isSingleItemMissing?.(value)) {
-      this.coordinator.deleteKey(key, access);
+      this.coordinator.recordMissing(key, access.persistOnDisk);
       return;
     }
     if (spec.isPersistable(value)) {
@@ -590,13 +580,13 @@ export class CachedForgeClient implements ForgeProjectClient {
     storedFallback: { entry: ForgeCacheEntry; payload: T } | undefined,
   ): Promise<T> {
     const flight = this.startFlight(key, access, ctx, spec);
-    const current = () => !flight.cancelled && !this.coordinator.isClosed()
+    const observation = this.coordinator.observe(key);
+    const current = () => !flight.cancelled && observation.current()
       && sameCacheContext(resolveForgeCacheContext(this.projectForge, this.repoRoot), ctx);
     try {
       const { value, syncedAt } = await flight.promise;
       if (spec.isPersistable(value) || spec.isSingleItemMissing?.(value)) {
-        // An authoritative missing item deletes (and cancels) its own flight. It has no private payload.
-        if (!current() && !spec.isSingleItemMissing?.(value)) return spec.unavailable('Read superseded. Refresh to try again.');
+        if (!current()) return spec.unavailable('Read superseded. Refresh to try again.');
         spec.onLiveSuccess?.(ctx.key, value);
         this.emitForegroundSync({ status: 'fresh', syncedAt: isoTime(syncedAt) });
         return value;
@@ -610,6 +600,8 @@ export class CachedForgeClient implements ForgeProjectClient {
       const fallback = this.maybePreserveOnThrow(spec, err, current() ? storedFallback : undefined);
       if (fallback !== undefined) return fallback;
       throw err;
+    } finally {
+      observation.release();
     }
   }
 

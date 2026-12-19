@@ -285,6 +285,55 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
     expect(await (await apiRequest(app, path)).json()).toMatchObject({ sync: { status: 'fresh' }, mergeState: { headSha: SHA_2, canMerge: false } });
   });
 
+  it.each(['account', 'retained', 'fetched', 'eviction', 'partial', 'overlap'] as const)('checks the whole foreground ref snapshot: %s', async (action) => {
+    const coordinator = new ForgeCacheCoordinator(trackStore(new ForgeCacheStore({ home })));
+    let key = 'account-a';
+    const started = deferred<void>();
+    const slow = deferred<GithubRefStatusData>();
+    const first = { available: true, prs: { 42: 'open' }, issues: {}, conflicts: [42], recheckAfterMs: 60000 };
+    const refStatus = vi.fn().mockResolvedValueOnce(first).mockImplementationOnce(() => {
+      started.resolve(undefined);
+      return slow.promise;
+    }).mockResolvedValue({ ...first, prs: { 42: 'merged', 7: 'open' }, conflicts: [] });
+    const pf = openedForge(fakeForge({ client: { refStatus, cacheContextKey: () => ({ key, persistOnDisk: true }) } }), repoRoot, FAKE_FORGE_REMOTE);
+    const cached = new CachedForgeClient({ projectForge: pf, repoRoot, coordinator });
+    await cached.refStatus!({ prs: [42] });
+    const read = () => cached.refStatus!({ prs: [42, 7] });
+    const pending = observeForgeSync(read);
+    await started.promise;
+    if (action === 'account') key = 'account-b';
+    if (action === 'retained') cached.branchPushed!([42]);
+    if (action === 'fetched') cached.branchPushed!([7]);
+    if (action === 'eviction') coordinator.evictContext(resolveForgeCacheContext(pf, repoRoot).key);
+    if (action === 'overlap') await cached.refStatus!({ prs: [42, 7] }, { refresh: true });
+    slow.resolve({ available: true, prs: action === 'partial' ? {} : { 7: 'open' }, issues: {}, recheckAfterMs: 60000 });
+    const response = await pending;
+    if (action === 'partial') {
+      expect(response).toMatchObject({ value: first, sync: { status: 'fresh' } });
+    } else {
+      expect(response.value.available).toBe(false);
+      expect(response.value).not.toHaveProperty('prs');
+      expect(response.sync).toBeUndefined();
+      expect(await read()).toMatchObject({ available: true, prs: { 7: 'open' } });
+    }
+  });
+
+  it('does not rejoin an old ref flight after a newer overlapping claim', async () => {
+    const slow = deferred<GithubRefStatusData>();
+    const result = { available: true, prs: { 42: 'merged' }, issues: {}, conflicts: [], recheckAfterMs: null };
+    const refStatus = vi.fn().mockImplementationOnce(() => slow.promise).mockResolvedValue(result);
+    const pf = openedForge(fakeForge({ client: { refStatus } }), repoRoot, FAKE_FORGE_REMOTE);
+    const cached = new CachedForgeClient({ projectForge: pf, repoRoot, store: trackStore(new ForgeCacheStore({ home })) });
+    const read = (prs: number[]) => cached.refStatus!({ prs }, { refresh: true });
+    const first = read([42]);
+    await read([42, 7]);
+    const last = read([42]);
+    slow.resolve({ available: true, prs: { 42: 'open' }, issues: {}, recheckAfterMs: 60000 });
+    expect(await last).toMatchObject(result);
+    expect(refStatus).toHaveBeenCalledTimes(3);
+    expect((await first).available).toBe(false);
+  });
+
   it('forces checks and search through both cache layers without changing the key', async () => {
     const checks = vi.fn().mockResolvedValue({ available: true, checks: {} });
     const searchItems = vi.fn().mockResolvedValue({ available: true, items: [] });

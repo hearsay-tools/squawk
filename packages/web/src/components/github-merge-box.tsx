@@ -150,6 +150,7 @@ function GithubMergeBoxBody({
   state,
   selectedMethod,
   overrideRules,
+  fresh,
   mergeEnabled,
   refreshPending,
   onRefresh,
@@ -161,6 +162,7 @@ function GithubMergeBoxBody({
   state: GithubPrMergeState
   selectedMethod: GithubMergeMethod | null
   overrideRules: boolean
+  fresh: boolean
   mergeEnabled: boolean
   refreshPending: boolean
   onRefresh: () => void
@@ -169,12 +171,12 @@ function GithubMergeBoxBody({
   onMethodChange: (method: GithubMergeMethod) => void
   onOverrideChange: (next: boolean) => void
 }) {
-  const title = state.canMerge && !mergeEnabled ? 'Last known requirements' : mergeBoxTitle(state)
+  const title = state.canMerge && !fresh ? 'Last known requirements' : mergeBoxTitle(state)
   const reviewState = mergeReviewState(state.reviewDecision)
   const conflictState = mergeConflictState(state.mergeable)
   return (
     <div className="flex items-start gap-3">
-      {state.canMerge && mergeEnabled ? (
+      {state.canMerge && fresh ? (
         <CheckIcon size={16} aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-semantic-green" />
       ) : (
         <TriangleAlertIcon size={16} aria-hidden="true" className={cn('mt-0.5 size-5 shrink-0', state.mergeable === 'conflicting' ? 'text-semantic-conflict' : 'text-semantic-amber')} />
@@ -333,8 +335,9 @@ function SubjectMergeBox({ number, onRunAgent }: MergeSubject) {
   })
   const selectedMethod = mergeSelectedMethod(method, state)
   const sync = mergeState.data?.sync
-  const enabled = sync?.status === 'fresh' && mergeState.isSuccess && mergeState.fetchStatus === 'idle'
-    && !refreshMergeState.isPending && !refreshMergeState.isError && state?.state === 'open'
+  const fresh = sync?.status === 'fresh' && mergeState.isSuccess && mergeState.fetchStatus === 'idle'
+    && !refreshMergeState.isPending && !refreshMergeState.isError
+  const enabled = fresh && state?.state === 'open'
     && mergeIsEnabled(selectedMethod, state, overrideRules)
   const canConfirm = enabled && confirmedHead === state?.headSha
   const refresh = () => refreshMergeState.mutate(queryKeys.githubMergeState(number))
@@ -390,6 +393,7 @@ function SubjectMergeBox({ number, onRunAgent }: MergeSubject) {
         state={state}
         selectedMethod={selectedMethod}
         overrideRules={overrideRules}
+        fresh={fresh}
         mergeEnabled={enabled && !merge.isPending}
         refreshPending={refreshMergeState.isPending}
         onRefresh={refresh}
