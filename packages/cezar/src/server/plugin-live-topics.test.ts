@@ -229,6 +229,7 @@ describe('mountPluginLiveTopics', () => {
       expect(await client.nextFrame()).toEqual({ type: 'event', topic: 'start-bad-stop:project:a', data: { ok: true } });
 
       client.ws.send(JSON.stringify({ type: 'subscribe', topic: 'snapshot-throws:project:a' }));
+      expect(await client.nextFrame()).toEqual({ type: 'error', topic: 'snapshot-throws:project:a', error: 'snapshot failed' });
       client.ws.send(JSON.stringify({ type: 'subscribe', topic: 'cleanup-throws:project:a' }));
       expect(await client.nextFrame()).toEqual({ type: 'event', topic: 'cleanup-throws:project:a', data: { ok: true } });
 
@@ -297,6 +298,7 @@ describe('mountPluginLiveTopics', () => {
 
       const client = await srv.connect(true);
       client.ws.send(JSON.stringify({ type: 'subscribe', topic: 'bad-snapshot:project:a' }));
+      expect(await client.nextFrame()).toEqual({ type: 'error', topic: 'bad-snapshot:project:a', error: 'snapshot failed' });
       client.ws.send(JSON.stringify({ type: 'subscribe', topic: 'bad-publish:project:a' }));
       expect(await client.nextFrame()).toEqual({ type: 'event', topic: 'bad-publish:project:a', data: { ready: true } });
 

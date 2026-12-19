@@ -6,9 +6,12 @@ import { liveRunDemandSchema, liveRunFrameSchema } from './live.ts'
  *  still streams full records never feeds a new document. Version 3: the worker sends a late or
  *  rejoining workspace subscriber the stream's `ready`, and the runs index applies only frames of
  *  a known generation (hearsay-tools/cezarion#2729); a version-2 worker sends no such `ready`.
- *  Version 4: snapshot frames and snapshot acks preserve cursors and bound subscriber buffers. */
-export const LIVE_PROTOCOL = 4
-export const LIVE_WORKER_NAME = 'cezar-live-v4'
+ *  Version 4: snapshot frames and snapshot acks preserve cursors and bound subscriber buffers.
+ *  Version 5: the worker answers a topic the server refuses or cannot serve with a `value` that
+ *  carries `error`; a document waits for that answer, which a version-4 worker never sends
+ *  (hearsay-tools/squawk#5548). */
+export const LIVE_PROTOCOL = 5
+export const LIVE_WORKER_NAME = 'cezar-live-v5'
 export const LEASE_MS = 15_000
 export const RENEW_MS = 5_000
 

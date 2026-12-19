@@ -15,18 +15,18 @@ describe('recurring read cadence', () => {
 })
 
 describe('protocol version (hearsay-tools/cezarion#2729)', () => {
-  it('is 4 with a matching worker name and rejects older worker messages', () => {
+  it('is 5 with a matching worker name and rejects older worker messages', () => {
     expect(LIVE_WORKER_NAME).toBe(`cezar-live-v${LIVE_PROTOCOL}`)
-    expect(ownerOutputSchema.safeParse({ type: 'hello', version: 3 }).success).toBe(false)
-    expect(ownerOutputSchema.safeParse({ type: 'hello', version: 4 }).success).toBe(true)
-    expect(ownerInputSchema.safeParse({ version: 3, documentId: 'tab', epoch: 1, type: 'sync', entries: [] }).success).toBe(false)
-    expect(LIVE_PROTOCOL).toBe(4)
-    const ack = { version: 4, documentId: 'tab', epoch: 1, type: 'ack-snapshot', id: 'run' }
+    expect(ownerOutputSchema.safeParse({ type: 'hello', version: 4 }).success).toBe(false)
+    expect(ownerOutputSchema.safeParse({ type: 'hello', version: 5 }).success).toBe(true)
+    expect(ownerInputSchema.safeParse({ version: 4, documentId: 'tab', epoch: 1, type: 'sync', entries: [] }).success).toBe(false)
+    expect(LIVE_PROTOCOL).toBe(5)
+    const ack = { version: 5, documentId: 'tab', epoch: 1, type: 'ack-snapshot', id: 'run' }
     expect(ownerInputSchema.parse(ack)).toEqual(ack)
-    expect(ownerInputSchema.safeParse({ ...ack, version: 3 }).success).toBe(false)
+    expect(ownerInputSchema.safeParse({ ...ack, version: 4 }).success).toBe(false)
     // A document that lost the workspace ready asks for it on its sync.
-    expect(ownerInputSchema.safeParse({ version: 4, documentId: 'tab', epoch: 1, type: 'sync', entries: [], workspaceReady: true }).success).toBe(true)
-    expect(ownerInputSchema.safeParse({ version: 4, documentId: 'tab', epoch: 1, type: 'sync', entries: [], workspaceReady: false }).success).toBe(false)
+    expect(ownerInputSchema.safeParse({ version: 5, documentId: 'tab', epoch: 1, type: 'sync', entries: [], workspaceReady: true }).success).toBe(true)
+    expect(ownerInputSchema.safeParse({ version: 5, documentId: 'tab', epoch: 1, type: 'sync', entries: [], workspaceReady: false }).success).toBe(false)
   })
 })
 

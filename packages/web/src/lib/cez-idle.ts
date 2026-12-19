@@ -3,8 +3,9 @@ import { notifyManager, type QueryClient } from '@tanstack/react-query'
 declare global {
   interface Window {
     /**
-     * Read-only: false while query results await subscriber delivery, a query fetch,
-     * SSE reconcile, or WS topic is in flight (hearsay-tools/cezarion#3053).
+     * Read-only: false while query results await subscriber delivery, a query fetch or SSE
+     * reconcile is in flight, or a topic this document subscribed to has not had its first answer
+     * from the live worker (hearsay-tools/cezarion#3053, hearsay-tools/squawk#5548).
      */
     readonly __cezIdle?: boolean
     /**
@@ -17,10 +18,14 @@ declare global {
   }
 }
 
-const busy = { queries: false, sse: false, ws: false }
+const busy = { queries: false, sse: false }
+/** Busy checks read on every `__cezIdle` read: true while their owner has work in flight. */
+const probes = new Set<() => boolean>()
 
 function isIdle(): boolean {
-  return !busy.queries && !busy.sse && !busy.ws
+  if (busy.queries || busy.sse) return false
+  for (const probe of probes) if (probe()) return false
+  return true
 }
 
 function publish(): void {
@@ -37,6 +42,13 @@ function publish(): void {
 export function setIdleSource(source: keyof typeof busy, inFlight: boolean): void {
   busy[source] = inFlight
   publish()
+}
+
+/** Count `busy` as work in flight until the returned release runs. */
+export function addIdleProbe(probe: () => boolean): () => void {
+  probes.add(probe)
+  publish()
+  return () => { probes.delete(probe) }
 }
 
 let live = false

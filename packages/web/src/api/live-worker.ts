@@ -23,7 +23,7 @@ const owner = createLiveOwner({
       } catch { /* Ignore malformed frames; silence watchdog remains independent. */ }
     }, signal)
   },
-  topic: (topic, listener) => topicSocket.subscribe(topic, listener),
+  topic: (topic, listener, error) => topicSocket.subscribe(topic, listener, error),
   async read(path, signal) {
     const response = await fetch(path, { credentials: 'include', signal })
     if (response.status === 401 || response.status === 403) throw new Error('authentication required')

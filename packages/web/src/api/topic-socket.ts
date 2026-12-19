@@ -4,18 +4,12 @@
  * or errors.
  */
 
-import { setIdleSource } from '@/lib/cez-idle'
 import { isHostPrefixed } from '@/lib/host-context'
 
 export type TopicListener = (data: unknown) => void
-
-const busySockets = new Set<object>()
-
-function markSocketBusy(id: object, inFlight: boolean): void {
-  if (inFlight) busySockets.add(id)
-  else busySockets.delete(id)
-  setIdleSource('ws', busySockets.size > 0)
-}
+/** Called with the server's reason when it refuses or cannot answer a topic subscription. */
+export type TopicErrorListener = (error: string) => void
+interface Subscriber { value: TopicListener; error?: TopicErrorListener | undefined }
 
 const WS_PATH = '/api/v1/ws'
 
@@ -43,8 +37,9 @@ const CONNECTING = 0
 const OPEN = 1
 
 export interface TopicSocket {
-  /** Deliver every `event` frame for `topic` to `listener`. Returns the unsubscribe. */
-  subscribe(topic: string, listener: TopicListener): () => void
+  /** Deliver every `event` frame for `topic` to `listener`, and every `error` frame to `onError`.
+   *  Returns the unsubscribe. */
+  subscribe(topic: string, listener: TopicListener, onError?: TopicErrorListener): () => void
 }
 
 export interface TopicSocketOptions {
@@ -57,10 +52,7 @@ export interface TopicSocketOptions {
 }
 
 export function createTopicSocket(url?: string, options: TopicSocketOptions = {}): TopicSocket {
-  const listeners = new Map<string, Set<TopicListener>>()
-  const pendingSnapshots = new Set<string>()
-  const id = {}
-  let connecting = false
+  const listeners = new Map<string, Set<Subscriber>>()
   /** A frame arrived on an attempt of the current demand: the path carries the socket. An upgrade
    *  alone is no proof, since a proxy may accept it and close before forwarding anything. */
   let opened = false
@@ -70,10 +62,6 @@ export function createTopicSocket(url?: string, options: TopicSocketOptions = {}
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined
   let idleTimer: ReturnType<typeof setTimeout> | undefined
   let watchdogTimer: ReturnType<typeof setTimeout> | undefined
-
-  const syncIdle = (): void => {
-    markSocketBusy(id, connecting || pendingSnapshots.size > 0)
-  }
 
   // Restart the liveness deadline. Called on open and on every inbound frame (the server's
   // heartbeat beat counts, so a healthy-but-quiet socket keeps resetting it); if it ever fires,
@@ -110,16 +98,11 @@ export function createTopicSocket(url?: string, options: TopicSocketOptions = {}
 
     const ws = new Ctor(socketUrl())
     socket = ws
-    connecting = true
-    syncIdle()
 
     // Every handler checks `ws === socket`: a superseded socket (closed during reconnect,
     // replaced by a newer connect) must not mutate state that now belongs to its successor.
     ws.addEventListener('open', () => {
       if (ws !== socket) return
-      connecting = false
-      for (const topic of listeners.keys()) pendingSnapshots.add(topic)
-      syncIdle()
       petWatchdog() // arm liveness detection the moment the socket is usable
       // (Re)announce everything held — on a reconnect the server-side subscription state died
       // with the old socket, and each subscribe answers with a fresh snapshot, so listeners
@@ -139,20 +122,17 @@ export function createTopicSocket(url?: string, options: TopicSocketOptions = {}
         return
       }
       if (typeof frame !== 'object' || frame === null) return
-      const { type, topic, data } = frame as { type?: unknown; topic?: unknown; data?: unknown | undefined }
-      if (type !== 'event' || typeof topic !== 'string') return
+      const { type, topic, data, error } = frame as { type?: unknown; topic?: unknown; data?: unknown | undefined; error?: unknown }
+      if ((type !== 'event' && type !== 'error') || typeof topic !== 'string') return
       const held = listeners.get(topic)
-      if (!held) return // an unsubscribe raced an in-flight event — drop it
-      pendingSnapshots.delete(topic)
-      syncIdle()
-      for (const listener of [...held]) listener(data)
+      if (!held) return // an unsubscribe raced an in-flight frame — drop it
+      if (type === 'event') for (const subscriber of [...held]) subscriber.value(data)
+      else for (const subscriber of [...held]) subscriber.error?.(typeof error === 'string' ? error : 'topic error')
     })
 
     ws.addEventListener('close', () => {
       if (ws !== socket) return
       socket = null
-      connecting = false
-      syncIdle()
       clearTimeout(watchdogTimer) // no live socket to watch; a fresh one re-arms on open
       watchdogTimer = undefined
       // A proxy that cannot carry the upgrade fails every attempt the same way: stop and say so.
@@ -176,16 +156,15 @@ export function createTopicSocket(url?: string, options: TopicSocketOptions = {}
   }
 
   return {
-    subscribe(topic, listener) {
+    subscribe(topic, listener, onError) {
       let held = listeners.get(topic)
       if (!held) {
         held = new Set()
         listeners.set(topic, held)
       }
       const firstForTopic = held.size === 0
-      held.add(listener)
-      if (firstForTopic) pendingSnapshots.add(topic)
-      syncIdle()
+      const subscriber: Subscriber = { value: listener, error: onError }
+      held.add(subscriber)
 
       // Any live subscription cancels a pending idle close — the socket is wanted again.
       clearTimeout(idleTimer)
@@ -206,11 +185,9 @@ export function createTopicSocket(url?: string, options: TopicSocketOptions = {}
         // decrement someone else's refcount.
         if (!active) return
         active = false
-        held.delete(listener)
+        held.delete(subscriber)
         if (held.size > 0) return
         listeners.delete(topic)
-        pendingSnapshots.delete(topic)
-        syncIdle()
         send({ type: 'unsubscribe', topic })
         // The refused demand has ended. The next one tries again with fresh attempts.
         if (listeners.size === 0 && refused) { refused = false; failedOpens = 0 }

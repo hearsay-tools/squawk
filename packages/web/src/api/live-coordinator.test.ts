@@ -1,4 +1,6 @@
+import { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { attachQueryIdle } from '@/lib/cez-idle'
 import { createLiveCoordinator, onLiveReconcile, onLiveResync } from './live-coordinator'
 import { LIVE_CHANNEL_REFUSED, LIVE_PROTOCOL } from './live-protocol'
 
@@ -412,4 +414,66 @@ it('accepts a null bootProject session without rewriting demands to null', () =>
   expect(coordinator.bootProject()).toBeNull()
   expect(Worker.all).toHaveLength(1)
   off()
+})
+
+describe('window.__cezIdle and topic answers (hearsay-tools/squawk#5548)', () => {
+  // The cockpit publishes `__cezIdle` with its query client; the topic answers must hold it busy.
+  let detachQueries: () => void
+  beforeEach(() => { detachQueries = attachQueryIdle(new QueryClient()) })
+  afterEach(() => detachQueries())
+  /** Answer the document's topic entry as the worker would, at the document's current epoch. */
+  const answer = (worker: Worker, payload: { value?: unknown; error?: string }) => {
+    const sync = worker.port.postMessage.mock.calls.at(-1)![0] as { epoch: number; entries: Array<{ id: string }> }
+    worker.reply({ type: 'value', version: LIVE_PROTOCOL, epoch: sync.epoch, id: sync.entries[0]!.id, value: payload.value, ...payload })
+  }
+  it('stays busy from a topic subscribe until the worker answers it', () => {
+    const value = vi.fn()
+    coordinator.configure(local)
+    coordinator.subscribe({ kind: 'topic', topic: 'activity:workspace' }, { value })
+    expect(window.__cezIdle).toBe(false)
+    const worker = Worker.all[0]!
+    const stale = lastEpoch(worker) - 1
+    worker.reply({ type: 'value', version: LIVE_PROTOCOL, epoch: stale, id: '1', value: { old: true } })
+    expect(window.__cezIdle).toBe(false)
+    answer(worker, { value: { rows: [] } })
+    expect(value).toHaveBeenCalledWith({ rows: [] }, undefined)
+    expect(window.__cezIdle).toBe(true)
+  })
+  it('settles on an error answer without passing it to the topic listener', () => {
+    const value = vi.fn()
+    coordinator.configure(local)
+    coordinator.subscribe({ kind: 'topic', topic: 'gone' }, { value })
+    answer(Worker.all[0]!, { error: 'unknown topic' })
+    expect(value).not.toHaveBeenCalled()
+    expect(window.__cezIdle).toBe(true)
+  })
+  it('is idle again once the subscription is released or the worker fails', () => {
+    coordinator.configure(local)
+    const release = coordinator.subscribe({ kind: 'topic', topic: 'one' }, {})
+    coordinator.subscribe({ kind: 'workspace' }, {})
+    expect(window.__cezIdle).toBe(false)
+    release()
+    expect(window.__cezIdle).toBe(true)
+
+    coordinator.subscribe({ kind: 'topic', topic: 'two' }, {})
+    expect(window.__cezIdle).toBe(false)
+    const worker = Worker.all[0]!
+    worker.reply({ type: 'unavailable', version: LIVE_PROTOCOL, epoch: lastEpoch(worker), reason: LIVE_CHANNEL_REFUSED })
+    expect(coordinator.transport()).toBe('finite')
+    expect(window.__cezIdle).toBe(true)
+  })
+  it('does not count topics of a hidden page', () => {
+    coordinator.configure(local)
+    coordinator.subscribe({ kind: 'topic', topic: 'one' }, {})
+    expect(window.__cezIdle).toBe(false)
+    window.dispatchEvent(new Event('pagehide'))
+    expect(window.__cezIdle).toBe(true)
+  })
+  it('stops counting after dispose', () => {
+    coordinator.configure(local)
+    coordinator.subscribe({ kind: 'topic', topic: 'one' }, {})
+    expect(window.__cezIdle).toBe(false)
+    coordinator.dispose()
+    expect(window.__cezIdle).toBe(true)
+  })
 })

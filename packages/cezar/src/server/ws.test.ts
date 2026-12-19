@@ -217,6 +217,20 @@ describe('createSocketHub', () => {
     client.ws.close();
   });
 
+  it('answers a failed subscribe snapshot with an error frame when nothing was published', async () => {
+    const { publisher, releases, state } = makeDeferredTopic();
+    const { url } = await boot(publisher);
+    const client = await connect(url);
+
+    client.send({ type: 'subscribe', topic: 'ticker' });
+    await vi.waitFor(() => expect(releases).toHaveLength(1), { timeout: HANG_GUARD_MS });
+    releases[0]!.reject(new Error('snapshot failed'));
+    expect(await client.next()).toEqual({ type: 'error', topic: 'ticker', error: 'snapshot failed' });
+    state.publish?.({ n: 1 });
+    expect(await client.next()).toEqual({ type: 'event', topic: 'ticker', data: { n: 1 } });
+    client.ws.close();
+  });
+
   it('holds a publish only for the subscriber whose snapshot is pending', async () => {
     const { publisher, releases, state } = makeDeferredTopic();
     const { url } = await boot(publisher);

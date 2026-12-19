@@ -185,6 +185,8 @@ export function createSocketHub(options: SocketHubOptions = {}): SocketHub {
     // The immediate snapshot — async, so the socket or the subscription may be
     // gone by the time it resolves; both are re-checked. A failing snapshot is
     // dropped: the publishes held meanwhile, and the next publish, carry the news.
+    // With no publish held, an error frame answers the subscribe, so a client
+    // waiting for its first answer learns that none is coming yet.
     const release = (snapshot: { data: unknown } | undefined): void => {
       if (client.held.get(topic) !== held) {
         trace?.record('snapshot-discarded', topic, { client: client.id });
@@ -192,6 +194,7 @@ export function createSocketHub(options: SocketHubOptions = {}): SocketHub {
       }
       client.held.delete(topic);
       if (snapshot) send(ws, { type: 'event', topic, data: snapshot.data });
+      else if (!held.length) send(ws, { type: 'error', topic, error: 'snapshot failed' });
       for (const data of held) send(ws, { type: 'event', topic, data });
       if (snapshot) trace?.record('snapshot-sent', topic, { client: client.id, data: snapshot.data, released: held.length });
       else trace?.record('snapshot-failed', topic, { client: client.id, released: held.length });
