@@ -185,6 +185,15 @@ describe('per-project task grants', { timeout: 90_000 }, () => {
       true,
     );
     expect(nestedWorkerPrompt).toContain('up to 3 isolated-worktree or shared-workspace Squawk workers at a time');
+    expect(nestedWorkerPrompt).toContain("Omitting --workspace uses isolated-worktree (your grant's first kind): use --workspace isolated (or task_start workspace: \"owned\") for independent edits or branches, and --workspace shared (workspace: \"shared\") for read-only reviews or analysis in your worktree.");
     expect(nestedWorkerPrompt).toContain('Workers you start may also spawn sub-workers.');
+
+    const sharedOnlyWorkerPrompt = workersInstructions(
+      { ...baseRun, delegationRole: 'worker', supervisorRunId: randomUUID(), spawnGrant: { kinds: ['shared'], live: 2 } },
+      'claude',
+      true,
+    );
+    expect(sharedOnlyWorkerPrompt).toContain('up to 2 shared-workspace Squawk workers at a time');
+    expect(sharedOnlyWorkerPrompt).not.toContain('Omitting --workspace uses');
   });
 });

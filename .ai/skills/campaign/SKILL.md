@@ -244,10 +244,12 @@ epic planner too. Update the handoff and call `squawk_done`.
 
 ## Holds
 
-- **Main CI fails:** hold landing through land-pr. Find the repair task with
-  `hsq message tasks` (its title names the issue and "repairing main ci"). Keep
-  repair with that task; if absent, establish one named repair owner. Report it
-  and wait. land-pr owns which CI failures block landing.
+- **Main CI fails:** hold landing through land-pr. If running as a root task,
+  find the repair task with `hsq message tasks` (its title names the issue and
+  "repairing main ci") and keep repair with that task (or establish one named
+  repair owner if absent). If running as a supervised phase coordinator (workers
+  cannot list peers), notify the root planner so it locates or establishes the
+  repair owner. Report it and wait. land-pr owns which CI failures block landing.
 - **PR check fails:** read its log. A flake needs a tracking issue; retry failed
   jobs once, then return a second failure to the worker or named repair issue.
 - **No eligible work:** name the unmet prerequisite, pending decision or owner
