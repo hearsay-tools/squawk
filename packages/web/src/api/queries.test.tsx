@@ -1569,7 +1569,14 @@ it('reconciles conflict marks across rekeys, errors, stale data and authoritativ
   expect(read().conflicting).toBeFalsy()
   change(14, success)
   await waitFor(() => expect(read().conflicting).toBe(true))
-  change(15, { available: false, reason: '403 Forbidden', recheckAfterMs: null })
+  change(15, { ...success, prs: {}, conflicts: undefined, sync: { status: 'stale', error: 'offline' } })
+  await waitFor(() => expect(read()).toMatchObject({ state: 'unavailable', status: 'ready', conflicting: true }))
+  change(16, { ...success, prs: {}, issues: { 7: 'open' }, conflicts: undefined })
+  await waitFor(() => expect(read().status).toBe('open'))
+  expect(read().conflicting).toBeFalsy()
+  change(17, success)
+  await waitFor(() => expect(read().conflicting).toBe(true))
+  change(18, { available: false, reason: '403 Forbidden', recheckAfterMs: null })
   await waitFor(() => expect(read().reason).toBe('403 Forbidden'))
   expect(read().status).toBeUndefined()
   expect(read().conflicting).toBeFalsy()
@@ -1618,6 +1625,31 @@ it('takes late index updates while loading, distinguishing omitted conflicts fro
   await waitFor(() => expect(view.result.current(ref)).toMatchObject({ status: 'checks-pending', conflicting: true }))
   update({ 7: 'ready' }, [])
   await waitFor(() => expect(view.result.current(ref)).toMatchObject({ status: 'ready', conflicting: false }))
+})
+
+it.each([undefined, 'remote'])('only carries an omitted conflict for a continuing indexed PR on %s', async (hostId) => {
+  const client = createQueryClient()
+  const ref = { hostId, projectId: 'demo', kind: 'PR' as const, number: 7 }
+  fetchMock.mockReturnValueOnce(deferredResponse().promise)
+  const view = renderHook(() => useReferenceStatuses([ref]), {
+    wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  })
+  const update = (demo?: object) => act(() => {
+    const referenceStatuses = demo ? { demo } : {}
+    if (hostId) client.setQueryData(['main', 'hosts', 'runs-index'], { hosts: [{ id: hostId, referenceStatuses }] })
+    else client.setQueryData(workspaceQueryKeys.runsIndex, { referenceStatuses })
+  })
+  const pr = { prs: { 7: 'ready' }, issues: {} }
+  for (const next of [undefined, { prs: {}, issues: {} }, { prs: {}, issues: { 7: 'open' } }]) {
+    update({ ...pr, conflicts: [7] })
+    await waitFor(() => expect(view.result.current(ref).conflicting).toBe(true))
+    update(pr)
+    expect(view.result.current(ref).conflicting).toBe(true)
+    update(next)
+    await waitFor(() => expect(view.result.current(ref).conflicting).toBeFalsy())
+    update(pr)
+    expect(view.result.current(ref).conflicting).toBeFalsy()
+  }
 })
 
 it.each([undefined, 'remote'])('does not restore obsolete conflicts or removed numbers after hiding chips on %s', async (hostId) => {

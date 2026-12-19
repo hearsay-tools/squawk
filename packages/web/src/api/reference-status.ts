@@ -28,12 +28,18 @@ export const refStatusKey = ({ hostId, projectId, kind, number }: ReferenceStatu
   JSON.stringify([hostId, projectId, kind, number])
 
 // Read through the existing query, even on the first render before a surface registers.
-export function indexedReference(client: QueryClient, { hostId, projectId, number }: ReferenceStatusRequest): ReferenceStatusEntry {
+export function indexedReference(
+  client: QueryClient, { hostId, projectId, number }: ReferenceStatusRequest, previousConflict?: boolean,
+): ReferenceStatusEntry {
   const index = hostId === undefined
     ? client.getQueryData<RunsIndexResponse>(RUNS_INDEX_QUERY_KEY)
     : client.getQueryData<HostsRunsIndexResponse>(HOSTS_RUNS_INDEX_QUERY_KEY)?.hosts.find(host => host.id === hostId)
   const data = index?.referenceStatuses?.[projectId]
-  return { state: 'idle', status: data?.prs[number] ?? data?.issues[number], conflicting: data?.conflicts?.includes(number) }
+  const pr = data?.prs[number]
+  // Only a continuing PR can inherit an omitted conflict observation. A missing
+  // row can mean the server switched accounts, not just a cold cache.
+  const conflicting = pr ? data?.conflicts?.includes(number) ?? previousConflict : undefined
+  return { state: 'idle', status: pr ?? data?.issues[number], conflicting }
 }
 
 function accessLost(error: Error | null, reason: string | undefined) {
@@ -48,10 +54,7 @@ function chip(result: Result, number: number, previous: Paint | undefined, index
   const { data, error } = result
   const reason = error?.message ?? (data?.available === false ? data.reason : undefined)
   if (accessLost(error, reason)) return { entry: { state: 'unavailable', reason }, answered: true }
-  const fallback = previous?.answered ? previous.entry : {
-    status: index.status,
-    conflicting: index.conflicting ?? previous?.entry.conflicting,
-  }
+  const fallback = previous?.answered ? previous.entry : index
   if (error || !data?.available) {
     return { entry: { ...fallback, state: data || error ? 'unavailable' : 'loading', reason }, answered: previous?.answered ?? false }
   }
@@ -70,7 +73,7 @@ function answeredChip(
     state: stale ? 'unavailable' : 'ready',
     reason: data.sync?.error,
     status: status ?? previous.status,
-    conflicting: data.conflicts?.includes(number) ?? previous.conflicting,
+    conflicting: data.issues[number] ? undefined : data.conflicts?.includes(number) ?? previous.conflicting,
   }
 }
 
@@ -150,7 +153,8 @@ export function useReferenceLookup(groups: readonly Group[], results: readonly R
       const add = (kind: ReferenceStatusRequest['kind'], number: number) => {
         const ref = { hostId, projectId, kind, number }
         const key = refStatusKey(ref)
-        entries.set(key, chip(results[index]!, number, last.current.get(key), indexedReference(client, ref)))
+        const previous = last.current.get(key)
+        entries.set(key, chip(results[index]!, number, previous, indexedReference(client, ref, previous?.entry.conflicting)))
       }
       for (const number of prs) add('PR', number)
       for (const number of issues) add('Issue', number)
