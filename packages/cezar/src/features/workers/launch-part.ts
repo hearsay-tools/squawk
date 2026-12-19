@@ -50,8 +50,11 @@ function workerSpawnSentence(run: LaunchRunSnapshot, workerCmd: string): string 
     return `You may start one shared-workspace Squawk worker at a time; destroy it before you start the next. Run ${workerCmd} spawn --help first.`;
   }
   const noun = grant.live === 1 ? 'worker' : 'workers';
+  const workspaceGuidance = grant.kinds.length > 1
+    ? ` Omitting --workspace uses ${workspaceKindsPhrase([grant.kinds[0]!])} (your grant's first kind): use --workspace isolated (or task_start workspace: "owned") for independent edits or branches, and --workspace shared (workspace: "shared") for read-only reviews or analysis in your worktree.`
+    : '';
   const nested = hasActiveSpawnGrant(grant.children) ? ' Workers you start may also spawn sub-workers.' : '';
-  return `You may start up to ${grant.live} ${workspaceKindsPhrase(grant.kinds)} Squawk ${noun} at a time; destroy finished workers to free capacity.${nested} Run ${workerCmd} spawn --help first.`;
+  return `You may start up to ${grant.live} ${workspaceKindsPhrase(grant.kinds)} Squawk ${noun} at a time; destroy finished workers to free capacity.${workspaceGuidance}${nested} Run ${workerCmd} spawn --help first.`;
 }
 
 function rootLimitSentence(grant: SpawnGrant | undefined): string {

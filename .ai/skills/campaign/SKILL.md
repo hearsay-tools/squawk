@@ -114,13 +114,18 @@ Classify each issue from a quoted acceptance criterion:
 Approve each item's technical dispatch facts yourself within the approved
 scope. A product change goes to the owner, through the epic planner when
 present. The planner can relay an existing decision; a new product decision
-still needs the owner. The planner never relays a gate approval.
+still needs the owner. For a peer root coordinator, the planner never relays a
+gate approval; for a supervised worker coordinator under a 3-hop grant, worker
+asks route to the root planner, which surfaces owner-only gates to the owner
+and relays the owner's recorded decision ([epic mode](references/epic-mode.md#who-asks-the-owner)).
 
 Check each item's expected files with
 `node .ai/skills/auto-merge/check.mjs --paths <file>...`. On
-`OWNER APPROVAL NEEDED`, ask the owner with your own `squawk_ask` before
-dispatch and record the answer in state; [land-pr](../land-pr/SKILL.md) step 6
-needs it. Ask again when a slice reaches an owner path it did not list.
+`OWNER APPROVAL NEEDED`, obtain owner approval before dispatch (via your own
+`squawk_ask` as a root task, or via `squawk_ask` routed through the root
+planner as a supervised coordinator) and record the answer in state;
+[land-pr](../land-pr/SKILL.md) step 6 needs it. Ask again when a slice reaches
+an owner path it did not list.
 
 Done when each admitted item has a current plan, work type, acceptance checks
 and dependencies. Each other item has an exclusion reason or named blocker.
@@ -161,9 +166,9 @@ For each free slot:
    authority verbatim, the coordinator id, the expected evidence and any
    mandatory PR-opening release check. Name each skill by the id or path
    that [worker skills](#worker-skills) found for the worker's account.
-4. Use `hsq worker spawn --baseline parent-head --request-id <UUID>
-   --context-file <brief> '<task>'` with any overrides from the
-   [worker model policy](#worker-model-policy). Reuse the request id only
+4. Use `hsq worker spawn --workspace isolated --baseline parent-head
+   --request-id <UUID> --context-file <brief> '<task>'` with any overrides from
+   the [worker model policy](#worker-model-policy). Reuse the request id only
    for an exact retry.
 5. Record the accepted worker id and register a wait covering every live worker.
 
@@ -244,10 +249,12 @@ epic planner too. Update the handoff and call `squawk_done`.
 
 ## Holds
 
-- **Main CI fails:** hold landing through land-pr. Find the repair task with
-  `hsq message tasks` (its title names the issue and "repairing main ci"). Keep
-  repair with that task; if absent, establish one named repair owner. Report it
-  and wait. land-pr owns which CI failures block landing.
+- **Main CI fails:** hold landing through land-pr. If running as a root task,
+  find the repair task with `hsq message tasks` (its title names the issue and
+  "repairing main ci") and keep repair with that task (or establish one named
+  repair owner if absent). If running as a supervised phase coordinator (workers
+  cannot list peers), notify the root planner so it locates or establishes the
+  repair owner. Report it and wait. land-pr owns which CI failures block landing.
 - **PR check fails:** read its log. A flake needs a tracking issue; retry failed
   jobs once, then return a second failure to the worker or named repair issue.
 - **No eligible work:** name the unmet prerequisite, pending decision or owner
