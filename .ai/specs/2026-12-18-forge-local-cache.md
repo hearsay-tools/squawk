@@ -1,5 +1,5 @@
 # Local forge read store with background refresh
-Status: active
+Status: done
 
 Spec and plan for epic hearsay-tools/squawk#5553, approved by the owner on 2026-12-18 (task `be30a600`). Extends [ADR 0026](../../docs/adr/0026-read-forge-state-in-bounded-shared-batches.md), [ADR 0045](../../docs/adr/0045-cache-transcript-facts-as-rebuildable-projections.md), [ADR 0074](../../docs/adr/0074-put-the-git-forge-behind-the-plugin-api.md), and [ADR 0077](../../docs/adr/0077-run-remote-tasks-on-full-squawk-servers-behind-a-gateway.md); recorded in ADR 0086 at closeout.
 
