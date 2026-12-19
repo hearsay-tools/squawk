@@ -804,7 +804,7 @@ function wrapLiveRefStatus(
   coordinator: ForgeCacheCoordinator,
   now: () => number,
 ): NonNullable<ForgeProjectClient['refStatus']> {
-  const rawRefStatus = projectForge.client.refStatus!;
+  const raw = projectForge.client;
   return async (input, opts) => {
     const startCtx = resolveForgeCacheContext(projectForge, repoRoot);
     const numbers = normalizeNumbers([...(input.prs ?? []), ...(input.issues ?? [])]);
@@ -812,7 +812,7 @@ function wrapLiveRefStatus(
     const refSeq = numbers.length > 0 && !coordinator.isClosed()
       ? coordinator.claimRefNumbers(startCtx.key, forgeId, numbers, startCtx.persistOnDisk)
       : undefined;
-    const result = await rawRefStatus(input, opts);
+    const result = await raw.refStatus!(input, opts);
     if (
       result.available
       && refSeq !== undefined

@@ -464,6 +464,7 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
         webUrl(_kind: 'repo' | 'issue' | 'pr' | 'branch' | 'commit', ref: string | number) { return `https://git.example.com/o/r/${ref}`; }
         async createPullRequest() { return { ok: true as const, url: 'https://git.example.com/o/r/pulls/9' }; }
         async pullRequestComments() { return { available: true as const, comments: [] }; }
+        async refStatus() { return { available: true as const, prs: { 42: this.#label === 'proto-ok' ? 'merged' as const : 'open' as const }, issues: {}, conflicts: [], recheckAfterMs: null }; }
         prMergeState() { return inflightMergeState.promise; }
       }
       const protoForge = { ...fakeForge(), open: () => new PrototypeForgeClient() };
@@ -471,6 +472,7 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
 
       // D1: prototype methods & private fields work through live write-through wrapper, absent optional methods stay undefined.
       expect(await wrappedLive.client.detect()).toEqual({ available: true, reason: 'proto-ok' });
+      expect(await wrappedLive.client.refStatus!({ prs: [42] })).toMatchObject({ available: true, prs: { 42: 'merged' } });
       expect(wrappedLive.client.prDiff).toBeUndefined();
 
       // C1: account switches while live prMergeState is in flight -> observation must NOT be persisted under the new account.
