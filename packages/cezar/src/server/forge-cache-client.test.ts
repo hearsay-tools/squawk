@@ -1,0 +1,634 @@
+// real-clock: deterministic injected integer clock and fixed ISO timestamps only.
+import '../built-in-wait-kinds.testkit.ts';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { GithubData, GithubRefStatusData, GithubSearchData } from '@open-mercato/cezar-contract/github';
+import { ForgePrNotFoundError, ForgeRateLimitedError, type ForgeCacheContextKey, type ForgePrMergeStateResult, type ForgeProjectClient } from '../core/forge-registry.ts';
+import { createGithubForge } from '../features/github/github-forge.ts';
+import { createGithubDriver } from '../features/github/github.ts';
+import { Home } from '../home/home.ts';
+import { RunStore } from '../runs/store.ts';
+import { registerProject } from '../workspace/projects.ts';
+import type { RunManager } from '../workflows/run.ts';
+import { CachedForgeClient, FORGE_POLL_AFTER_HEADER, FORGE_RETRY_AFTER_HEADER, FORGE_SYNC_HEADER, ForgeCacheCoordinator, SWR_COOLDOWN_MS, observeForgeSync, resolveForgeCacheContext, wrapWriteThroughLiveProjectForge } from './forge-cache-client.ts';
+import { ForgeCacheStore, forgeCacheDbPath } from './forge-cache-store.ts';
+import { FAKE_FORGE_REMOTE, fakeForge, openedForge, projectForgeOf } from './forge-fixture.testkit.ts';
+import { apiRequest } from './loopback-request.testkit.ts';
+import { createApp } from './server.ts';
+
+const SHA_1 = '1111111111111111111111111111111111111111';
+const SHA_2 = '2222222222222222222222222222222222222222';
+const manager = { isActive: () => false, claimForPublish: () => () => {} } as unknown as RunManager;
+const makeClock = (start = 1_700_000_000_000) => { let current = start; return { now: () => current, advance: (ms: number) => (current += ms) }; };
+
+function makeListData(title: string, viewerLogin = 'alice'): GithubData {
+  return {
+    available: true, repo: 'acme/demo', viewerLogin, syncedAt: '2026-12-18T12:00:00.000Z', prs: [],
+    issues: [{ kind: 'issue', number: 1, title, author: 'alice', createdAt: '2026-12-18T12:00:00.000Z', labels: [], url: 'https://git.example.com/o/r/issues/1', comments: 0 }],
+  };
+}
+
+function makeMergeState(headSha = SHA_1, canMerge = true): ForgePrMergeStateResult {
+  return {
+    available: true,
+    mergeState: {
+      number: 42, url: 'https://git.example.com/o/r/pulls/42', title: 'PR 42', state: 'open', isDraft: false,
+      headRef: 'cez/feat', headSha, baseRef: 'main', mergeable: 'mergeable', reviewDecision: 'approved',
+      eligibility: canMerge ? 'ready' : 'blocked', canMerge, canOverride: false, blockers: [],
+      checks: [{ name: 'ci', state: canMerge ? 'passing' : 'failing', required: true }],
+      methods: ['squash'], defaultMethod: 'squash',
+    },
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squawk#5557)', () => {
+  let tempDir: string;
+  let home: Home;
+  let repoRoot: string;
+  const stores: ForgeCacheStore[] = [];
+  const runStores: RunStore[] = [];
+
+  const trackStore = (s: ForgeCacheStore) => { stores.push(s); return s; };
+
+  beforeEach(() => {
+    vi.stubEnv('HSQ_DRY_RUN', '');
+    tempDir = mkdtempSync(join(tmpdir(), 'hsq-forge-cache-client-'));
+    home = Home.sandbox(join(tempDir, 'home'));
+    repoRoot = join(tempDir, 'repo');
+    mkdirSync(repoRoot, { recursive: true });
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    while (stores.length > 0) stores.pop()!.close();
+    while (runStores.length > 0) runStores.pop()!.close();
+    if (existsSync(home.cache)) {
+      try { chmodSync(home.cache, 0o700); } catch { /* ignore */ }
+    }
+    rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  describe('cacheContextKey and context isolation (Structural check 2)', () => {
+    it('derives live GitHub cacheContextKey from remote and auth, failing closed when unknown', () => {
+      execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
+      execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/acme/alpha.git'], { cwd: repoRoot });
+      const ghConfigDir = join(tempDir, 'gh-config');
+      mkdirSync(ghConfigDir, { recursive: true });
+
+      vi.stubEnv('GH_TOKEN', '');
+      vi.stubEnv('GITHUB_TOKEN', '');
+      vi.stubEnv('GH_CONFIG_DIR', ghConfigDir);
+
+      const forge = createGithubForge(createGithubDriver);
+      const client = forge.open({ repoRoot, remote: { host: 'github.com', owner: 'acme', repo: 'alpha' } });
+      expect(typeof client.cacheContextKey).toBe('function');
+
+      // Unknown local auth identity -> fail closed (`persistOnDisk: false`).
+      expect(client.cacheContextKey!().persistOnDisk).toBe(false);
+
+      // Token set -> persistable and hashed without leaking secret.
+      vi.stubEnv('GH_TOKEN', 'ghp_secret_alice_token');
+      const aliceCtx = client.cacheContextKey!();
+      expect(aliceCtx.persistOnDisk).toBe(true);
+      expect(aliceCtx.key).not.toContain('ghp_secret_alice_token');
+
+      // Switching token in-process immediately changes contextKey without restart.
+      vi.stubEnv('GH_TOKEN', 'ghp_secret_bob_token');
+      const bobCtx = client.cacheContextKey!();
+      expect(bobCtx.persistOnDisk).toBe(true);
+      expect(bobCtx.key).not.toBe(aliceCtx.key);
+
+      // Changing origin remote immediately changes contextKey without restart.
+      execFileSync('git', ['remote', 'set-url', 'origin', 'https://github.com/acme/beta.git'], { cwd: repoRoot });
+      const betaCtx = client.cacheContextKey!();
+      expect(betaCtx.key).not.toBe(bobCtx.key);
+
+      // hosts.yml active user switch when env token is unset.
+      vi.stubEnv('GH_TOKEN', '');
+      writeFileSync(join(ghConfigDir, 'hosts.yml'), 'github.com:\n  user: carol\n  oauth_token: tok1\n');
+      const carolCtx = client.cacheContextKey!();
+      expect(carolCtx.persistOnDisk).toBe(true);
+      writeFileSync(join(ghConfigDir, 'hosts.yml'), 'github.com:\n  user: dave\n  oauth_token: tok2\n');
+      const daveCtx = client.cacheContextKey!();
+      expect(daveCtx.key).not.toBe(carolCtx.key);
+    });
+
+    it('isolates contexts on live switches, fails closed for persistOnDisk:false, and segregates @me searches', async () => {
+      const clock = makeClock();
+      let currentCtx: ForgeCacheContextKey = { key: 'ctx-alice', persistOnDisk: true };
+      const list = vi.fn(async () => makeListData(currentCtx.key === 'ctx-alice' ? 'Alice Issue' : 'Bob Issue', currentCtx.key === 'ctx-alice' ? 'alice' : 'bob'));
+      const searchItems = vi.fn(async (_kind: 'issue' | 'pr', query: string): Promise<GithubSearchData> => ({
+        available: true,
+        items: [{ kind: 'issue', number: 1, title: `${currentCtx.key}:${query}`, author: 'a', createdAt: '2026-12-18T12:00:00.000Z', labels: [], url: 'https://git.example.com/o/r/issues/1', comments: 0 }],
+      }));
+      const pf = openedForge(fakeForge({ client: { cacheContextKey: () => currentCtx, list, searchItems } }), repoRoot, FAKE_FORGE_REMOTE);
+
+      const store1 = trackStore(new ForgeCacheStore({ home, now: clock.now }));
+      const cached1 = new CachedForgeClient({ projectForge: pf, repoRoot, store: store1, swr: false, now: clock.now });
+
+      expect((await cached1.list!()).issues[0]?.title).toBe('Alice Issue');
+      expect((await cached1.searchItems!('issue', 'author:@me')).items[0]?.title).toBe('ctx-alice:author:@me');
+      expect(list).toHaveBeenCalledTimes(1);
+
+      // Live account switch without restarting -> zero leakage from Alice's cache.
+      currentCtx = { key: 'ctx-bob', persistOnDisk: true };
+      expect((await cached1.list!()).issues[0]?.title).toBe('Bob Issue');
+      expect((await cached1.searchItems!('issue', 'author:@me')).items[0]?.title).toBe('ctx-bob:author:@me');
+      expect(list).toHaveBeenCalledTimes(2);
+      store1.close();
+
+      // Simulate restart with unknown local auth (`persistOnDisk: false`) using same key string:
+      // must NEVER read pre-restart SQLite disk rows.
+      const store2 = trackStore(new ForgeCacheStore({ home, now: clock.now }));
+      currentCtx = { key: 'ctx-alice', persistOnDisk: false };
+      const cached2 = new CachedForgeClient({ projectForge: pf, repoRoot, store: store2, swr: false, now: clock.now });
+      list.mockResolvedValueOnce(makeListData('Live Unknown Auth'));
+      expect((await cached2.list!()).issues[0]?.title).toBe('Live Unknown Auth');
+      expect(list).toHaveBeenCalledTimes(3);
+      // Still cached in process-local memory while within TTL.
+      expect((await cached2.list!()).issues[0]?.title).toBe('Live Unknown Auth');
+      expect(list).toHaveBeenCalledTimes(3);
+
+      // Non-GitHub forge without cacheContextKey() uses default remote+root tuple.
+      const plainForge = openedForge(fakeForge(), repoRoot, FAKE_FORGE_REMOTE);
+      expect(resolveForgeCacheContext(plainForge, repoRoot)).toEqual({
+        key: JSON.stringify(['fake', repoRoot, 'git.example.com', 'o', 'r']),
+        persistOnDisk: true,
+      });
+    });
+
+    it('evicts persisted context on auth/repo-404 and detaches late in-flight reads; drops single-item 404s only', async () => {
+      const clock = makeClock();
+      const ctx: ForgeCacheContextKey = { key: 'ctx-private', persistOnDisk: true };
+      const lateList = deferred<GithubData>();
+      const list = vi.fn<NonNullable<ForgeProjectClient['list']>>()
+        .mockResolvedValueOnce(makeListData('Secret PR'))
+        .mockImplementationOnce(() => lateList.promise);
+      const item = vi.fn<NonNullable<ForgeProjectClient['item']>>()
+        .mockResolvedValueOnce({ available: true, item: makeListData('Item 10').issues[0]! })
+        .mockResolvedValueOnce({ available: true, item: makeListData('Item 20').issues[0]! })
+        .mockResolvedValueOnce({ available: true, item: null })
+        .mockResolvedValueOnce({ available: false, reason: 'HTTP 401: Bad credentials' });
+      const prDiff = vi.fn<NonNullable<ForgeProjectClient['prDiff']>>()
+        .mockResolvedValueOnce({ available: true, number: 5, headSha: SHA_1, files: [], additions: 0, deletions: 0, truncated: false })
+        .mockRejectedValueOnce(new ForgePrNotFoundError('PR #5 not found'));
+
+      const store1 = trackStore(new ForgeCacheStore({ home, now: clock.now }));
+      const coord = new ForgeCacheCoordinator(store1);
+      const pf = openedForge(fakeForge({ client: { cacheContextKey: () => ctx, list, item, prDiff } }), repoRoot, FAKE_FORGE_REMOTE);
+      const cached = new CachedForgeClient({ projectForge: pf, repoRoot, coordinator: coord, swr: true, now: clock.now });
+
+      await cached.list!();
+      await cached.item!('issue', 10);
+      await cached.item!('issue', 20);
+      await cached.prDiff!(5);
+
+      const scopedKey = resolveForgeCacheContext(pf, repoRoot).key;
+      // Single-item 404 drops only that item (`item: null` and `ForgePrNotFoundError`), keeping item 20.
+      const missingItem = await cached.item!('issue', 10, { refresh: true });
+      expect(missingItem).toEqual({ available: true, item: null });
+      expect(store1.get({ contextKey: scopedKey, forgeId: 'fake', method: 'item', argsKey: 'issue:10' })).toBeUndefined();
+      expect(store1.get({ contextKey: scopedKey, forgeId: 'fake', method: 'item', argsKey: 'issue:20' })).toBeDefined();
+
+      await expect(cached.prDiff!(5, { refresh: true })).rejects.toThrow(ForgePrNotFoundError);
+      expect(store1.get({ contextKey: scopedKey, forgeId: 'fake', method: 'prDiff', argsKey: '5' })).toBeUndefined();
+
+      // Start background refresh of list, then hit 401 auth failure on item 20 -> evicts whole context
+      // AND cancels late in-flight list read so resolving it afterwards CANNOT repopulate disk!
+      clock.advance(SWR_COOLDOWN_MS + 1_000);
+      await cached.list!(); // starts `lateList` in background
+      const unauth = await cached.item!('issue', 20, { refresh: true });
+      expect(unauth).toEqual({ available: false, reason: 'HTTP 401: Bad credentials' });
+
+      lateList.resolve(makeListData('Leaked After Eviction'));
+      await coord.waitForBackgroundRefreshes();
+
+      expect(store1.get({ contextKey: scopedKey, forgeId: 'fake', method: 'list', argsKey: JSON.stringify({ limit: 30, issuesCursor: null, prsCursor: null, issuesDone: false, prsDone: false }) })).toBeUndefined();
+      expect(store1.get({ contextKey: scopedKey, forgeId: 'fake', method: 'item', argsKey: 'issue:20' })).toBeUndefined();
+      store1.close();
+
+      // Confirmed absent after restart.
+      const store2 = trackStore(new ForgeCacheStore({ home, now: clock.now }));
+      expect(store2.stats().diskRowCount).toBe(0);
+    });
+  });
+
+  describe('Phase 1 fresh-TTL defaults and rebuildability (Structural check 3)', () => {
+    it('keeps prMergeState live-only in fresh-TTL mode, preserves missing optional methods, and recovers from corrupt/read-only cache', async () => {
+      const clock = makeClock();
+      const prMergeState = vi.fn<NonNullable<ForgeProjectClient['prMergeState']>>()
+        .mockResolvedValueOnce(makeMergeState(SHA_1, true))
+        .mockResolvedValueOnce(makeMergeState(SHA_2, false));
+      const list = vi.fn<NonNullable<ForgeProjectClient['list']>>()
+        .mockResolvedValueOnce(makeListData('v1'))
+        .mockResolvedValueOnce(makeListData('v2'));
+
+      const store = trackStore(new ForgeCacheStore({ home, now: clock.now }));
+      const pf = openedForge(fakeForge({ client: { list, prMergeState } }), repoRoot, FAKE_FORGE_REMOTE);
+      const cached = new CachedForgeClient({ projectForge: pf, repoRoot, store, swr: false, now: clock.now });
+
+      // Optional methods absent on underlying client stay undefined.
+      expect(cached.prDiff).toBeUndefined();
+      expect(cached.searchItems).toBeUndefined();
+
+      // prMergeState is strictly live-only when swr:false.
+      expect((await cached.prMergeState!(42)).available).toBe(true);
+      const secondMerge = await cached.prMergeState!(42);
+      expect(secondMerge.available && secondMerge.mergeState.headSha).toBe(SHA_2);
+      expect(prMergeState).toHaveBeenCalledTimes(2);
+
+      // Fresh-TTL caches list within 60s, then awaits live refresh on expiry.
+      expect((await cached.list!()).issues[0]?.title).toBe('v1');
+      expect(list).toHaveBeenCalledWith(expect.objectContaining({ refresh: true }));
+      expect((await cached.list!()).issues[0]?.title).toBe('v1');
+      expect(list).toHaveBeenCalledTimes(1);
+
+      // Corrupt forge-cache.db on disk -> rebuilds cleanly without throwing.
+      const dbPath = forgeCacheDbPath(home);
+      writeFileSync(dbPath, 'not-a-valid-sqlite-database-file');
+      expect((await cached.list!()).issues[0]?.title).toBe('v2');
+      expect(list).toHaveBeenCalledTimes(2);
+
+      // Read-only home.cache degrades quietly to in-memory cache.
+      if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+        const roHome = Home.sandbox(join(tempDir, 'ro-home'));
+        mkdirSync(roHome.cache, { recursive: true });
+        chmodSync(roHome.cache, 0o500);
+        const warnings: string[] = [];
+        const roStore = trackStore(new ForgeCacheStore({ home: roHome, now: clock.now, onWarning: (m) => warnings.push(m) }));
+        const roCached = new CachedForgeClient({ projectForge: pf, repoRoot, store: roStore, swr: true, now: clock.now });
+        list.mockResolvedValueOnce(makeListData('ro-memory'));
+        expect((await roCached.list!()).issues[0]?.title).toBe('ro-memory');
+        expect((await roCached.list!()).issues[0]?.title).toBe('ro-memory');
+        expect(warnings.length).toBeGreaterThanOrEqual(1);
+        chmodSync(roHome.cache, 0o700);
+      }
+    });
+  });
+
+  describe('Remote-host HTTP-only SWR convergence and warm runs-index boot (Structural check 4)', () => {
+    it('converges refreshing -> fresh over plain HTTP with zero WebSockets, handles stale/rate-limited fallbacks, and warms runs-index on restart', async () => {
+      const clock = makeClock();
+      const bgRefresh = deferred<GithubData>();
+      const list = vi.fn<NonNullable<ForgeProjectClient['list']>>()
+        .mockResolvedValueOnce(makeListData('Initial Title'))
+        .mockImplementationOnce(() => bgRefresh.promise)
+        .mockResolvedValueOnce({ available: false, reason: 'HTTP 503 Service Unavailable', issues: [], prs: [] })
+        .mockRejectedValueOnce(new ForgeRateLimitedError('API rate limit exceeded', clock.now() + 90_000));
+      const refStatus = vi.fn<NonNullable<ForgeProjectClient['refStatus']>>()
+        .mockResolvedValueOnce({ available: true, prs: { 42: 'ready' }, issues: { 7: 'open' }, conflicts: [42], recheckAfterMs: 60_000 })
+        .mockResolvedValueOnce({ available: false, reason: 'upstream timeout', recheckAfterMs: 300_000 });
+      const prMergeState = vi.fn<NonNullable<ForgeProjectClient['prMergeState']>>()
+        .mockResolvedValueOnce(makeMergeState(SHA_1, true))
+        .mockResolvedValueOnce(makeMergeState(SHA_2, true));
+
+      mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
+      const runStore = RunStore.open(join(repoRoot, '.ai/squawk'));
+      runStores.push(runStore);
+      const run = runStore.createRun({ title: 'Cached chip', workflow: 'build', task: 't', steps: [] });
+      runStore.updateRun(run.id, { pullRequestUrl: 'https://git.example.com/o/r/pulls/42', issueNumber: 7 });
+      await registerProject(repoRoot, undefined, home);
+
+      const forgeDef = fakeForge({ client: { cacheContextKey: () => ({ key: 'acct-boot', persistOnDisk: true }), list, refStatus, prMergeState } });
+      const store1 = trackStore(new ForgeCacheStore({ home, now: clock.now }));
+      const coord1 = new ForgeCacheCoordinator(store1);
+      const app1 = createApp({
+        home, repoRoot, store: runStore, manager, version: '0.0.0-test',
+        projectForge: projectForgeOf(forgeDef, FAKE_FORGE_REMOTE),
+        forgeCache: coord1, forgeCacheSwr: true, forgeCacheNow: clock.now,
+      });
+
+      // 1. Cold miss -> fresh.
+      const coldRes = await apiRequest(app1, '/api/v1/github');
+      expect(coldRes.status).toBe(200);
+      expect(coldRes.headers.get(FORGE_SYNC_HEADER)).toBe('fresh');
+      expect(((await coldRes.json()) as GithubData).issues[0]?.title).toBe('Initial Title');
+      expect(list).toHaveBeenCalledTimes(1);
+
+      // 2. Warm within 20s cooldown -> fresh with 0 upstream calls.
+      clock.advance(10_000);
+      const warmRes = await apiRequest(app1, '/api/v1/github');
+      expect(warmRes.headers.get(FORGE_SYNC_HEADER)).toBe('fresh');
+      expect(list).toHaveBeenCalledTimes(1);
+
+      // 3. Past 20s cooldown -> immediate HTTP 200 with cached payload + refreshing + singleflight.
+      clock.advance(15_000);
+      const [r1, r2] = await Promise.all([apiRequest(app1, '/api/v1/github'), apiRequest(app1, '/api/v1/github')]);
+      expect(r1.headers.get(FORGE_SYNC_HEADER)).toBe('refreshing');
+      expect(r1.headers.get(FORGE_POLL_AFTER_HEADER)).toBe('1500');
+      expect(r2.headers.get(FORGE_SYNC_HEADER)).toBe('refreshing');
+      expect(((await r1.json()) as GithubData).issues[0]?.title).toBe('Initial Title');
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ refresh: true }));
+
+      // 4. Background refresh settles -> plain HTTP poll observes fresh updated payload (zero WebSockets).
+      bgRefresh.resolve(makeListData('Updated Title'));
+      await coord1.waitForBackgroundRefreshes();
+      const converged = await apiRequest(app1, '/api/v1/github');
+      expect(converged.headers.get(FORGE_SYNC_HEADER)).toBe('fresh');
+      expect(((await converged.json()) as GithubData).issues[0]?.title).toBe('Updated Title');
+
+      // 5. Transient background failure -> preserves last good payload and reports stale.
+      clock.advance(SWR_COOLDOWN_MS + 1_000);
+      const trigErr = await apiRequest(app1, '/api/v1/github');
+      expect(trigErr.headers.get(FORGE_SYNC_HEADER)).toBe('refreshing');
+      await coord1.waitForBackgroundRefreshes();
+      const staleRes = await apiRequest(app1, '/api/v1/github');
+      expect(staleRes.headers.get(FORGE_SYNC_HEADER)).toBe('stale');
+      expect(((await staleRes.json()) as GithubData).issues[0]?.title).toBe('Updated Title');
+
+      // 6. Rate-limit background failure -> preserves last good payload and reports rate-limited + retryAfter.
+      clock.advance(SWR_COOLDOWN_MS + 1_000);
+      await apiRequest(app1, '/api/v1/github');
+      await coord1.waitForBackgroundRefreshes();
+      const rlRes = await apiRequest(app1, '/api/v1/github');
+      expect(rlRes.headers.get(FORGE_SYNC_HEADER)).toBe('rate-limited');
+      expect(rlRes.headers.get(FORGE_RETRY_AFTER_HEADER)).toBeTruthy();
+      expect(((await rlRes.json()) as GithubData).issues[0]?.title).toBe('Updated Title');
+
+      // 7. prMergeState SWR preview under swr:true (ready for S2.2).
+      const ms1 = await apiRequest(app1, '/api/v1/github/prs/42/merge-state');
+      expect(ms1.headers.get(FORGE_SYNC_HEADER)).toBe('fresh');
+      clock.advance(SWR_COOLDOWN_MS + 1_000);
+      const ms2 = await apiRequest(app1, '/api/v1/github/prs/42/merge-state');
+      expect(ms2.headers.get(FORGE_SYNC_HEADER)).toBe('refreshing');
+      await coord1.waitForBackgroundRefreshes();
+      const ms3 = await apiRequest(app1, '/api/v1/github/prs/42/merge-state');
+      expect(ms3.headers.get(FORGE_SYNC_HEADER)).toBe('fresh');
+      expect(((await ms3.json()) as Extract<ForgePrMergeStateResult, { available: true }>).mergeState.headSha).toBe(SHA_2);
+
+      // 8. refStatus preserves conflicts on fresh & stale fallback; survives server restart for runs-index boot!
+      const ref1 = await apiRequest(app1, '/api/v1/github/ref-status?prs=42&issues=7');
+      expect(ref1.headers.get(FORGE_SYNC_HEADER)).toBe('fresh');
+      expect(await ref1.json()).toMatchObject({ available: true, prs: { 42: 'ready' }, issues: { 7: 'open' }, conflicts: [42] });
+
+      clock.advance(SWR_COOLDOWN_MS + 1_000);
+      await apiRequest(app1, '/api/v1/github/ref-status?prs=42&issues=7');
+      await coord1.waitForBackgroundRefreshes();
+      const refStale = await apiRequest(app1, '/api/v1/github/ref-status?prs=42&issues=7');
+      expect(refStale.headers.get(FORGE_SYNC_HEADER)).toBe('stale');
+      expect(await refStale.json()).toMatchObject({ available: true, prs: { 42: 'ready' }, issues: { 7: 'open' }, conflicts: [42] });
+      store1.close();
+
+      // Simulate cold server restart: new ForgeCacheStore + new app with a refStatus spy that MUST NOT be called.
+      const coldRefSpy = vi.fn<NonNullable<ForgeProjectClient['refStatus']>>();
+      const store2 = trackStore(new ForgeCacheStore({ home, now: clock.now }));
+      const app2 = createApp({
+        home, repoRoot, store: runStore, manager, version: '0.0.0-test',
+        projectForge: projectForgeOf(fakeForge({ client: { cacheContextKey: () => ({ key: 'acct-boot', persistOnDisk: true }), refStatus: coldRefSpy } }), FAKE_FORGE_REMOTE),
+        forgeCacheStore: store2, forgeCacheNow: clock.now,
+      });
+      const indexRes = await apiRequest(app2, '/api/v1/workspace/runs-index');
+      expect(indexRes.status).toBe(200);
+      const indexBody = (await indexRes.json()) as { referenceStatuses: Record<string, { prs: Record<number, string>; issues: Record<number, string> }> };
+      const projectStatuses = Object.values(indexBody.referenceStatuses)[0];
+      expect(projectStatuses).toEqual({ prs: { 42: 'ready' }, issues: { 7: 'open' } });
+      expect(coldRefSpy).not.toHaveBeenCalled();
+
+      // Unknown local auth identity (`persistOnDisk: false`) fails closed on boot runs-index too.
+      const unauthApp = createApp({
+        home, repoRoot, store: runStore, manager, version: '0.0.0-test',
+        projectForge: projectForgeOf(
+          fakeForge({ client: { cacheContextKey: () => ({ key: 'acct-boot', persistOnDisk: false }), refStatus: coldRefSpy } }),
+          FAKE_FORGE_REMOTE,
+        ),
+        forgeCacheStore: store2, forgeCacheNow: clock.now,
+      });
+      const unauthIndex = (await (await apiRequest(unauthApp, '/api/v1/workspace/runs-index')).json()) as { referenceStatuses: Record<string, unknown> };
+      expect(unauthIndex.referenceStatuses).toEqual({});
+    });
+
+    it('returns rate-limited immediately without calling upstream when pausedUntil is active', async () => {
+      const clock = makeClock();
+      const list = vi.fn(async () => makeListData('Cached'));
+      const store = trackStore(new ForgeCacheStore({ home, now: clock.now }));
+      let pauseUntil: number | undefined;
+      const pf = openedForge(fakeForge({ client: { list } }), repoRoot, FAKE_FORGE_REMOTE);
+      const cached = new CachedForgeClient({
+        projectForge: pf, repoRoot, store, swr: true, now: clock.now, pausedUntil: () => pauseUntil,
+      });
+
+      await cached.list!();
+      clock.advance(SWR_COOLDOWN_MS + 1_000);
+      pauseUntil = clock.now() + 120_000;
+
+      const { value, sync } = await observeForgeSync(() => cached.list!());
+      expect(value.issues[0]?.title).toBe('Cached');
+      expect(sync?.status).toBe('rate-limited');
+      expect(sync?.retryAfter).toBe(new Date(pauseUntil).toISOString());
+      expect(list).toHaveBeenCalledTimes(1);
+    });
+
+    it('guards overlapping refStatus batches by per-number ownership, discards mid-flight context-switch writes, and preserves class prototype clients', async () => {
+      const clock = makeClock();
+      const store = trackStore(new ForgeCacheStore({ home, now: clock.now }));
+      const coord = new ForgeCacheCoordinator(store);
+
+      // B1: overlapping refStatus batches — slower [42] must not overwrite newer [42, 7].
+      const slow42 = deferred<import('@open-mercato/cezar-contract/github').GithubRefStatusData>();
+      const fast42And7 = deferred<import('@open-mercato/cezar-contract/github').GithubRefStatusData>();
+      const refStatus = vi.fn<NonNullable<ForgeProjectClient['refStatus']>>()
+        .mockImplementationOnce(() => slow42.promise)
+        .mockImplementationOnce(() => fast42And7.promise);
+      const pf = openedForge(fakeForge({ client: { refStatus } }), repoRoot, FAKE_FORGE_REMOTE);
+      const cached = new CachedForgeClient({ projectForge: pf, repoRoot, coordinator: coord, swr: false, now: clock.now });
+
+      const p1 = cached.refStatus!({ prs: [42] });
+      const p2 = cached.refStatus!({ prs: [42, 7] });
+      fast42And7.resolve({ available: true, prs: { 42: 'merged', 7: 'open' }, issues: {}, conflicts: [], recheckAfterMs: 60_000 });
+      await p2;
+      slow42.resolve({ available: true, prs: { 42: 'open' }, issues: {}, conflicts: [42], recheckAfterMs: 60_000 });
+      await p1;
+
+      const ctxKey = resolveForgeCacheContext(pf, repoRoot).key;
+      const stored42 = JSON.parse(store.get({ contextKey: ctxKey, forgeId: 'fake', method: 'refStatus', argsKey: '42' })!.payloadJson);
+      expect(stored42.status).toBe('merged');
+
+      // C1 + D1: class-based ForgeProjectClient with prototype methods & #private state, plus mid-flight account switch.
+      let activeAccount = 'ctx-acct-a';
+      const inflightMergeState = deferred<ForgePrMergeStateResult>();
+      class PrototypeForgeClient implements ForgeProjectClient {
+        readonly #label = 'proto-ok';
+        cacheContextKey(): ForgeCacheContextKey { return { key: activeAccount, persistOnDisk: true }; }
+        async detect() { return { available: true, reason: this.#label }; }
+        webUrl(_kind: 'repo' | 'issue' | 'pr' | 'branch' | 'commit', ref: string | number) { return `https://git.example.com/o/r/${ref}`; }
+        async createPullRequest() { return { ok: true as const, url: 'https://git.example.com/o/r/pulls/9' }; }
+        async pullRequestComments() { return { available: true as const, comments: [] }; }
+        async refStatus() { return { available: true as const, prs: { 42: this.#label === 'proto-ok' ? 'merged' as const : 'open' as const }, issues: {}, conflicts: [], recheckAfterMs: null }; }
+        prMergeState() { return inflightMergeState.promise; }
+      }
+      const protoForge = { ...fakeForge(), open: () => new PrototypeForgeClient() };
+      const wrappedLive = wrapWriteThroughLiveProjectForge(openedForge(protoForge, repoRoot, FAKE_FORGE_REMOTE), repoRoot, coord, clock.now);
+
+      // D1: prototype methods & private fields work through live write-through wrapper, absent optional methods stay undefined.
+      expect(await wrappedLive.client.detect()).toEqual({ available: true, reason: 'proto-ok' });
+      expect(await wrappedLive.client.refStatus!({ prs: [42] })).toMatchObject({ available: true, prs: { 42: 'merged' } });
+      expect(wrappedLive.client.prDiff).toBeUndefined();
+
+      // C1: account switches while live prMergeState is in flight -> observation must NOT be persisted under the new account.
+      const ctxBefore = resolveForgeCacheContext(wrappedLive, repoRoot).key;
+      const pendingMerge = wrappedLive.client.prMergeState!(42, { refresh: true });
+      activeAccount = 'ctx-acct-b';
+      const ctxAfter = resolveForgeCacheContext(wrappedLive, repoRoot).key;
+      inflightMergeState.resolve(makeMergeState(SHA_1, true));
+      expect((await pendingMerge).available).toBe(true);
+      expect(store.get({ contextKey: ctxAfter, forgeId: 'fake', method: 'prMergeState', argsKey: '42' })).toBeUndefined();
+      expect(store.get({ contextKey: ctxBefore, forgeId: 'fake', method: 'prMergeState', argsKey: '42' })).toBeUndefined();
+
+      // Plugin-supplied account-only key is still namespaced by repo/checkout, sync throws preserve ForgeRateLimitedError,
+      // branchPushed invalidates even without a plugin hook, and evicted contexts suppress raw.cachedRefStatuses fallback.
+      const repoA = openedForge(fakeForge({ client: { cacheContextKey: () => ({ key: 'acct-shared', persistOnDisk: true }) } }), join(tempDir, 'a'), FAKE_FORGE_REMOTE);
+      const repoB = openedForge(fakeForge({ client: { cacheContextKey: () => ({ key: 'acct-shared', persistOnDisk: true }) } }), join(tempDir, 'b'), { ...FAKE_FORGE_REMOTE, repo: 'r2' });
+      expect(resolveForgeCacheContext(repoA, join(tempDir, 'a')).key).not.toBe(resolveForgeCacheContext(repoB, join(tempDir, 'b')).key);
+
+      const evictedFetch = deferred<void>();
+      const syncThrowPf = openedForge(fakeForge({
+        client: {
+          list: () => { throw new ForgeRateLimitedError('sync limit', clock.now() + 30_000); },
+          item: () => evictedFetch.promise.then(() => ({ available: false as const, reason: 'network timeout' })),
+          cachedRefStatuses: () => ({ prs: { 42: 'ready' }, issues: {} }),
+          readyPR: async () => ({ available: false, reason: 'reread failed' }),
+        },
+      }), repoRoot, FAKE_FORGE_REMOTE);
+      const syncCached = new CachedForgeClient({ projectForge: syncThrowPf, repoRoot, coordinator: coord, swr: true, now: clock.now });
+      await expect(syncCached.list!()).rejects.toThrow(ForgeRateLimitedError);
+      const syncCtxKey = resolveForgeCacheContext(syncThrowPf, repoRoot).key;
+      store.set({ contextKey: syncCtxKey, forgeId: 'fake', method: 'refStatus', argsKey: '42' }, {
+        payloadJson: JSON.stringify({ number: 42, refType: 'pr', status: 'ready', conflicting: false, recheckAfterMs: 60_000 }),
+        syncedAt: clock.now(),
+      });
+      syncCached.branchPushed!([42]);
+      expect(store.get({ contextKey: syncCtxKey, forgeId: 'fake', method: 'refStatus', argsKey: '42' })).toBeUndefined();
+      store.set({ contextKey: syncCtxKey, forgeId: 'fake', method: 'list', argsKey: JSON.stringify({ limit: 30, issuesCursor: null, prsCursor: null, issuesDone: false, prsDone: false }) }, {
+        payloadJson: JSON.stringify(makeListData('Pre-ready')),
+        syncedAt: clock.now(),
+      });
+      await syncCached.readyPR!(42, { expectedHeadSha: SHA_1, expectedHeadRef: 'cez/feat' });
+      expect(store.get({ contextKey: syncCtxKey, forgeId: 'fake', method: 'list', argsKey: JSON.stringify({ limit: 30, issuesCursor: null, prsCursor: null, issuesDone: false, prsDone: false }) })).toBeUndefined();
+      store.set({ contextKey: syncCtxKey, forgeId: 'fake', method: 'item', argsKey: 'issue:10' }, {
+        payloadJson: JSON.stringify({ available: true, item: makeListData('Secret').issues[0]! }),
+        syncedAt: clock.now(),
+      });
+      const evictedRefresh = syncCached.item!('issue', 10, { refresh: true });
+      coord.evictContext(syncCtxKey);
+      evictedFetch.resolve(undefined);
+      expect((await evictedRefresh).available).toBe(false);
+      expect(syncCached.cachedRefStatuses!([42])).toEqual({ prs: {}, issues: {} });
+    });
+
+    it('invalidates pre-restart disk rows via lazy store, page-1 refresh dependents, and fail-closed eviction overflow', async () => {
+      const clock = makeClock();
+      const store1 = trackStore(new ForgeCacheStore({ home, now: clock.now }));
+      const coord1 = new ForgeCacheCoordinator(store1);
+      const pf1 = openedForge(fakeForge({
+        client: {
+          list: vi.fn(async () => makeListData('Before Restart')),
+          refStatus: vi.fn(async () => ({ available: true as const, prs: { 42: 'ready' as const }, issues: {}, conflicts: [], recheckAfterMs: 60_000 })),
+        },
+      }), repoRoot, FAKE_FORGE_REMOTE);
+      const cached1 = new CachedForgeClient({ projectForge: pf1, repoRoot, coordinator: coord1, swr: false, now: clock.now });
+      await cached1.list!();
+      await cached1.refStatus!({ prs: [42] });
+      store1.close();
+
+      // Restart with an UNOPENED lazy coordinator: live mutation before first read must open & evict disk rows,
+      // and live refStatus reads must write through to override older disk statuses without overwriting newer mutations.
+      const lazyCoord = new ForgeCacheCoordinator(() => trackStore(new ForgeCacheStore({ home, now: clock.now })));
+      const listAfter = vi.fn(async () => makeListData('After Push'));
+      const slowLiveRef = deferred<GithubRefStatusData>();
+      const liveRefStatus = vi.fn<NonNullable<ForgeProjectClient['refStatus']>>()
+        .mockResolvedValueOnce({ available: true, prs: { 42: 'open' }, issues: {}, conflicts: [], recheckAfterMs: 60_000 })
+        .mockResolvedValueOnce({ available: true, prs: { 42: 'merged' }, issues: {}, conflicts: [], recheckAfterMs: null })
+        .mockImplementationOnce(() => slowLiveRef.promise);
+      const pf2 = openedForge(fakeForge({ client: { list: listAfter, refStatus: liveRefStatus } }), repoRoot, FAKE_FORGE_REMOTE);
+      const live2 = wrapWriteThroughLiveProjectForge(pf2, repoRoot, lazyCoord, clock.now);
+      expect(lazyCoord.hasOpenedStore()).toBe(false);
+      live2.client.branchPushed!([42]);
+      expect(lazyCoord.hasOpenedStore()).toBe(true);
+      const cached2 = new CachedForgeClient({ projectForge: pf2, repoRoot, coordinator: lazyCoord, swr: false, now: clock.now });
+      expect(cached2.cachedRefStatuses!([42])).toEqual({ prs: {}, issues: {} });
+      expect((await cached2.list!()).issues[0]?.title).toBe('After Push');
+      expect(listAfter).toHaveBeenCalledTimes(1);
+      await cached2.refStatus!({ prs: [42] });
+      await live2.client.refStatus!({ prs: [42] });
+      expect(cached2.cachedRefStatuses!([42])).toEqual({ prs: { 42: 'merged' }, issues: {} });
+      const pendingLiveRef = live2.client.refStatus!({ prs: [42] });
+      live2.client.branchPushed!([42]);
+      slowLiveRef.resolve({ available: true, prs: { 42: 'open' }, issues: {}, conflicts: [], recheckAfterMs: 60_000 });
+      await pendingLiveRef;
+      expect(cached2.cachedRefStatuses!([42])).toEqual({ prs: {}, issues: {} });
+
+      // Explicit page-1 refresh invalidates cached later pages, cancels older in-flight page-2 writes, and evicts searchItems/checks.
+      const inflightPage2 = deferred<GithubData>();
+      const inflightDuringFail = deferred<GithubData>();
+      const pagedList = vi.fn<NonNullable<ForgeProjectClient['list']>>()
+        .mockResolvedValueOnce(makeListData('Page 1 v1'))
+        .mockResolvedValueOnce(makeListData('Page 2 v1'))
+        .mockImplementationOnce(() => inflightPage2.promise)
+        .mockResolvedValueOnce(makeListData('Page 1 v2'))
+        .mockResolvedValueOnce(makeListData('Page 2 v2'))
+        .mockImplementationOnce(() => inflightDuringFail.promise)
+        .mockResolvedValueOnce({ available: false, reason: 'network timeout', issues: [], prs: [] })
+        .mockRejectedValueOnce(new ForgeRateLimitedError('rate limited', clock.now() + 30_000));
+      const searchItems = vi.fn<NonNullable<ForgeProjectClient['searchItems']>>()
+        .mockResolvedValueOnce({ available: true, items: makeListData('Search v1').issues })
+        .mockResolvedValueOnce({ available: true, items: makeListData('Search v2').issues });
+      const checks = vi.fn<NonNullable<ForgeProjectClient['checks']>>()
+        .mockResolvedValueOnce({ available: true, checks: { 42: 'pending' } })
+        .mockResolvedValueOnce({ available: true, checks: { 42: 'passing' } });
+      const pf3 = openedForge(fakeForge({
+        client: {
+          cacheContextKey: () => ({ key: 'acct-refresh', persistOnDisk: true }),
+          list: pagedList, searchItems, checks,
+          cachedRefStatuses: () => ({ prs: { 42: 'ready' }, issues: {} }),
+        },
+      }), repoRoot, FAKE_FORGE_REMOTE);
+      const cached3 = new CachedForgeClient({ projectForge: pf3, repoRoot, coordinator: lazyCoord, swr: false, now: clock.now });
+      await cached3.list!({ limit: 30 });
+      await cached3.list!({ limit: 30, issuesCursor: 'c1' });
+      await cached3.searchItems!('pr', 'review-requested:@me');
+      await cached3.checks!([42]);
+      const stalePage2Flight = cached3.list!({ limit: 30, issuesCursor: 'c2' });
+      expect((await cached3.list!({ limit: 30, refresh: true })).issues[0]?.title).toBe('Page 1 v2');
+      inflightPage2.resolve(makeListData('Stale Page 2'));
+      await stalePage2Flight;
+      const firstCtx = resolveForgeCacheContext(pf3, repoRoot).key;
+      expect(lazyCoord.store.get({ contextKey: firstCtx, forgeId: 'fake', method: 'list', argsKey: JSON.stringify({ limit: 30, issuesCursor: 'c2', prsCursor: null, issuesDone: false, prsDone: false }) })).toBeUndefined();
+      expect((await cached3.list!({ limit: 30, issuesCursor: 'c1' })).issues[0]?.title).toBe('Page 2 v2');
+      expect((await cached3.searchItems!('pr', 'review-requested:@me')).items[0]?.title).toBe('Search v2');
+      expect(await cached3.checks!([42])).toEqual({ available: true, checks: { 42: 'passing' } });
+
+      // Under swr:true, failed page-1 refresh preserves later pages, dependents, and concurrent in-flight page-2 writes.
+      const swr3 = new CachedForgeClient({ projectForge: pf3, repoRoot, coordinator: lazyCoord, swr: true, now: clock.now });
+      const livePage2 = swr3.list!({ limit: 30, issuesCursor: 'c3' });
+      expect((await swr3.list!({ limit: 30, refresh: true })).issues[0]?.title).toBe('Page 1 v2');
+      inflightDuringFail.resolve(makeListData('Page 2 Fresh'));
+      await livePage2;
+      expect((await swr3.list!({ limit: 30, issuesCursor: 'c3' })).issues[0]?.title).toBe('Page 2 Fresh');
+      expect((await swr3.list!({ limit: 30, refresh: true })).issues[0]?.title).toBe('Page 1 v2');
+      expect((await swr3.list!({ limit: 30, issuesCursor: 'c1' })).issues[0]?.title).toBe('Page 2 v2');
+      expect((await swr3.searchItems!('pr', 'review-requested:@me')).items[0]?.title).toBe('Search v2');
+      expect(await swr3.checks!([42])).toEqual({ available: true, checks: { 42: 'passing' } });
+      expect(searchItems).toHaveBeenCalledTimes(2);
+      expect(checks).toHaveBeenCalledTimes(2);
+
+      // Eviction overflow (>256 evicted contexts) fails closed until a live observation reactivates the context.
+      lazyCoord.evictContext(firstCtx);
+      for (let i = 0; i < 270; i++) lazyCoord.evictContext(`other-evicted-${i}`);
+      expect(cached3.cachedRefStatuses!([42])).toEqual({ prs: {}, issues: {} });
+      lazyCoord.markContextActive(firstCtx);
+      expect(cached3.cachedRefStatuses!([42])).toEqual({ prs: { 42: 'ready' }, issues: {} });
+      lazyCoord.close();
+    });
+  });
+});

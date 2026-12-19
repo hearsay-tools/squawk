@@ -39,9 +39,12 @@ export async function projectRemote(repoRoot: string): Promise<string | undefine
   return info ? info.remote : getRepoRemote(repoRoot);
 }
 
-/** The registry resolver: the project's remote, then the first matching forge. */
-export const resolveProjectForge: ProjectForgeResolver = async (repoRoot) =>
+/** The live, unwrapped registry resolver (never reads from `ForgeCacheStore`). */
+export const resolveLiveProjectForge: ProjectForgeResolver = async (repoRoot) =>
   openRemoteForge(repoRoot, await projectRemote(repoRoot));
+
+/** The registry resolver: the project's remote, then the first matching forge. */
+export const resolveProjectForge: ProjectForgeResolver = resolveLiveProjectForge;
 
 /** The web root of a project forge's repository: `https://<host>/<owner>/<repo>`, from the parsed
  *  remote, so remote credentials never reach it. */

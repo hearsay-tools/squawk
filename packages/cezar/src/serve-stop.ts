@@ -9,6 +9,8 @@ export interface ServeParts {
   listener?: Pick<Server, 'close' | 'closeAllConnections'>;
   store?: Pick<StoreHandle, 'close'>;
   sessionController?: Pick<CoreSessionController, 'close'>;
+  /** Shared lazy forge cache coordinator closed on failed/interrupted boot before `startServer` owns it. */
+  forgeCacheCoordinator?: { close(): void } | undefined;
   /** What `onServeBoot` started (Preview's host); closed before the session controller. */
   serveHooks?: { close(): Promise<void> } | undefined;
   /** Set once `startServer` returned (its own shutdown then stops every part above), or to the
@@ -40,6 +42,7 @@ export function partialServe(parts: ServeParts): StoppableServer {
     shutdownForRestart: () => shutdown ??= Promise.resolve().then(async () => {
       await parts.serveHooks?.close().catch(() => undefined);
       await parts.sessionController?.close().catch(() => undefined);
+      parts.forgeCacheCoordinator?.close();
       parts.listener?.close();
       parts.listener?.closeAllConnections();
       parts.store?.close();

@@ -9,6 +9,7 @@ import { githubRequestGate } from '../../core/github-request-gate.ts';
 import { createGithubDriver, type GithubRepoRef } from './github.ts';
 import type { ForgeDriver } from './types.ts';
 import { githubBranchForge } from './github-branch-forge.ts';
+import { githubCacheContextKey } from './github-cache-context.ts';
 import { lookupMergedPullRequests } from './github-mutations.ts';
 import { createGithubPullRequest } from './github-create-pr.ts';
 import { GithubCiClient, githubPrWaitMethods } from './ci-wait/github.ts';
@@ -61,6 +62,7 @@ export type GithubDriverFactory = (repoRoot: string, repoRef: GithubRepoRef | nu
 function openProject(driverFactory: GithubDriverFactory, { repoRoot, remote }: { repoRoot: string; remote: ForgeRemote }): ForgeProjectClient {
   const driver = driverFactory(repoRoot, { owner: remote.owner, repo: remote.repo });
   return {
+    cacheContextKey: () => githubCacheContextKey(repoRoot, remote),
     detect: () => driver.detect(),
     detectCached: () => driver.detectCached(),
     webUrl: (kind, ref) => driver.viewUrl(kind, ref),

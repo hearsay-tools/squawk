@@ -54,7 +54,9 @@ import { ProjectContextError, ProjectContexts, type ProjectContext, type Project
 import type { CoreSessionController } from '../core/session-controller.ts';
 import { isLoopbackHostHeader, resolveCapabilities } from './capabilities.ts';
 import type { SocketHub } from './ws.ts';
-import { openRemoteForge, resolveProjectForge as resolveRegistryForge, type ProjectForgeResolver } from './project-forge.ts';
+import { openRemoteForge, type ProjectForgeResolver } from './project-forge.ts';
+import { createServerForgeResolvers, type ForgeCacheCoordinator } from './forge-cache-client.ts';
+import type { ForgeCacheStore } from './forge-cache-store.ts';
 import { withProjectAdmission, type CockpitOwnership } from './cockpit-ownership.ts';
 import { prepareProject, prepareProjects } from '../project-migration/auto.ts';
 import { openInTerminal } from './open-in-terminal.ts';
@@ -189,6 +191,10 @@ export interface ServerDeps {
   serveHooks?: import('./plugin-server-hooks.ts').ServeHooks | undefined;
   /** Resolves to the bound cockpit origin once listening, or `''` on a direct `createApp` call. */
   cockpitOrigin?: Promise<string> | undefined;
+  forgeCacheStore?: ForgeCacheStore | undefined;
+  forgeCache?: ForgeCacheCoordinator | undefined;
+  forgeCacheSwr?: boolean | undefined;
+  forgeCacheNow?: (() => number) | undefined;
 }
 // ---- project-scoped routing (multi-project spec, step 2.2) -----------------
 
@@ -249,7 +255,8 @@ const GLOBAL_BODY_LIMIT = 32 * 1024 * 1024; // 32 MiB
 // Explicit `AppType` keeps `server.d.ts` compact (TS7056) while preserving every chained route.
 export function createApp(deps: ServerDeps): AppType {
   const { version, update, bindHost, bootProjectId } = deps;
-  const resolveProjectForge = deps.projectForge ?? resolveRegistryForge;
+  const forgeResolvers = createServerForgeResolvers(deps);
+  const { liveProjectForge, cachedProjectForge } = forgeResolvers;
   // Boot singletons keep DELIBERATELY distinct names (`boot*`): every
   // project-scoped handler must resolve its `{store, manager, root, dataDir}`
   // from `c.get('project')` — a bare `store`/`repoRoot` in a
@@ -298,7 +305,7 @@ export function createApp(deps: ServerDeps): AppType {
   const bootContext = createOptionalBootContext(deps);
   // Non-boot projects build lazily on first scoped request; their managers
   // count against the same workspace semaphore as the boot manager (step 2.5).
-  const contexts = createWorkspaceProjectContexts(deps, {
+  const contexts = createWorkspaceProjectContexts({ ...deps, projectForge: liveProjectForge }, {
     listProjects: () => workspaceProjects.listProjects(),
   });
   // Workspace-level SSE bus (step 2.8) — the registry mutators and the
@@ -796,7 +803,7 @@ export function createApp(deps: ServerDeps): AppType {
       ensureProjectReady: async (root) => { await prepareProject(root, { ownership: deps.ownership, homes: [deps.home] }); },
       ensureProjectsReady: (projects, options) => prepareProjects([...projects], { ownership: deps.ownership, homes: [deps.home], ...(options?.stopped ? { stopped: options.stopped } : {}) }),
       resolveProjectForge: async (root) => {
-        const projectForge = await resolveProjectForge(root);
+        const projectForge = await liveProjectForge(root);
         return projectForge && { kind: projectForge.forge.id, detect: () => projectForge.client.detect() };
       },
     },
@@ -815,7 +822,7 @@ export function createApp(deps: ServerDeps): AppType {
   const runsRoutes = createRunsRoutes({
     servesCockpitLink: path => servesCockpitLink(path),
     home: deps.home,
-    projectForge: resolveProjectForge,
+    projectForge: liveProjectForge,
     sessionController: deps.sessionController,
     workerCleanup: deps.workerCleanup,
     capabilities,
@@ -843,9 +850,9 @@ export function createApp(deps: ServerDeps): AppType {
     workspaceEvents,
   });
 
-  const forgeRoutes = createForgeRoutes({ projectForge: resolveProjectForge });
+  const forgeRoutes = createForgeRoutes({ projectForge: cachedProjectForge, liveProjectForge, swr: forgeResolvers.swr });
 
-  const repoRoutes = createRepoRoutes({ home: deps.home, projectForge: resolveProjectForge, branchForge: deps.branchForge });
+  const repoRoutes = createRepoRoutes({ home: deps.home, projectForge: liveProjectForge, branchForge: deps.branchForge });
 
   const configRoutes = createConfigRoutes({ home: deps.home, capabilities, archiveOnMergeChanged: deps.archiveOnMergeChanged });
   const agentConfigRoutes = createAgentConfigRoutes(capabilities);
@@ -876,7 +883,7 @@ export function createApp(deps: ServerDeps): AppType {
 
   const runsIndexRoutes = createRunsIndexRoutes({
     loadPreparedProjects: (projects) => prepareProjects(projects, { ownership: deps.ownership, homes: [deps.home] }),
-    projectForge: resolveProjectForge,
+    projectForge: cachedProjectForge,
     bootContext,
     contexts,
     workspaceProjects,
@@ -972,6 +979,7 @@ export function createApp(deps: ServerDeps): AppType {
     onServerStop: () => {
       taskTabWatches.disposeAll();
       serverPluginHost.runOnServerStop();
+      forgeResolvers.close();
     },
   });
 

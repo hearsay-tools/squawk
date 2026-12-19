@@ -12,6 +12,7 @@ import { discoveredRunners, type HostDiscovery } from '../discovery/choices.ts';
 import { familyRecordOf } from '../runs/task-rights.ts';
 import type { TaskCleanupFactory } from '../workspaces/task-cleanup.ts';
 import { createRunsRoutes } from './runs-routes.ts';
+import type { ProjectForgeResolver } from './project-forge.ts';
 import { cancelTaskActorWait } from './task-actor-runs.ts';
 import { resolveCapabilities } from './capabilities.ts';
 import type { ProviderStatusBundle, ServerCapabilitiesFn } from './server-types.ts';
@@ -23,6 +24,7 @@ export interface SessionRunsMountDeps {
   providerStatus: ProviderStatusBundle['providerStatus'];
   workerCleanup?: TaskCleanupFactory | undefined;
   conversationsAvailable?: boolean | undefined;
+  projectForge?: ProjectForgeResolver | undefined;
 }
 
 const SESSION_ONLY_CAPABILITIES: ServerCapabilitiesFn = () =>
@@ -52,6 +54,7 @@ export function createSessionRunsRouter(deps: SessionRunsMountDeps): TaskActorRo
       providerStatus: deps.providerStatus,
       providerActionError: async () => null,
       resolveWorkspaceProfile: async () => ({ error: 'unavailable' }),
+      projectForge: deps.projectForge,
       openTerminal: UNREACHABLE_SESSION_DEP,
       openFile: UNREACHABLE_SESSION_DEP,
       openApp: UNREACHABLE_SESSION_DEP,
@@ -100,11 +103,13 @@ export function sessionRunsDepsFromDiscovery(
   home: Home,
   discovery: HostDiscovery,
   workerCleanup?: TaskCleanupFactory,
+  projectForge?: ProjectForgeResolver,
 ): SessionRunsMountDeps {
   return {
     home,
     modelCatalog: discovery.models,
     providerStatus: discovery.providers,
     workerCleanup,
+    ...(projectForge ? { projectForge } : {}),
   };
 }

@@ -72,7 +72,11 @@ describe('the github item API', () => {
     expect(res.status).toBe(200);
     const body = githubItemResponseSchema.parse(await res.json());
     expect(body).toMatchObject({ available: true, item: { kind: githubItemSchema.shape.kind.enum.pr, number: 128 }, labelColors: { tests: 'c5def5' } });
-    expect(spies.fetch).toHaveBeenCalledWith(expect.any(String), 'pr', 128, false);
+    // Cold persistent miss bypasses driver in-memory caches (`refresh: true`), then warms ForgeCacheStore.
+    expect(spies.fetch).toHaveBeenCalledWith(expect.any(String), 'pr', 128, true);
+    const second = await apiRequest(app, '/api/v1/github/items/pr/128');
+    expect(second.status).toBe(200);
+    expect(spies.fetch).toHaveBeenCalledTimes(1);
   });
 
   it('answers the project-scoped alias identically', async () => {

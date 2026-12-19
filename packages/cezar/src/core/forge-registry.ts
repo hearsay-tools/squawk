@@ -226,10 +226,22 @@ export interface ForgeOpenPullRequests {
 export type ForgeRefStatuses = Pick<Extract<GithubRefStatusData, { available: true }>, 'prs' | 'issues'>;
 
 /**
+ * Persistent cache scope for a project client (spec 2026-12-18-forge-local-cache Decision 3).
+ * When `persistOnDisk` is false, caches fail closed for SQLite disk reads and writes and use
+ * process-local memory only.
+ */
+export interface ForgeCacheContextKey {
+  readonly key: string;
+  readonly persistOnDisk: boolean;
+}
+
+/**
  * The optional part of a project client. A route or poller that needs a missing member answers
  * `{ available: false, reason }` in its own response shape.
  */
 export interface ForgeProjectClientOptional {
+  /** Current cache context key and disk-persistence eligibility; resolved live on each read. */
+  cacheContextKey?(): ForgeCacheContextKey;
   /** Cached availability for the health route: never starts a process; null while warming. */
   detectCached?(): ForgeAvailability | null;
   /** The repository this checkout's forge answers for. */
