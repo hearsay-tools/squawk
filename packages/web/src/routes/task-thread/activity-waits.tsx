@@ -83,7 +83,7 @@ function OpenWaitList({ runId, open, openTruncated }: { runId: string; open: rea
   const openTotal = open.length + openTruncated
   const shown = all ? open : open.slice(0, WAIT_FOLD)
   return (
-    <WaitGroup label="Waiting on" count={openTotal}>
+    <WaitGroup label={openTruncated === 0 && open.every(row => row.owed) ? 'Ready' : 'Waiting on'} count={openTotal}>
       {shown.map(row => <WaitLine key={row.id} runId={runId} row={row} />)}
       {all && openTruncated > 0 ? (
         <li data-slot="activity-waits-truncated" className="col-span-full text-xs text-soft-foreground">

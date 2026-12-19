@@ -1736,8 +1736,8 @@ it.each(['parked', 'wake-pending'] as const)('uses honest dock copy for %s worke
   const hint = document.querySelector('[data-slot="paused-hint"]')
   // A full record carries the worker ids, so the parked count is said (#617).
   // A queued automatic wake is capacity waiting, not a human gate (#971).
-  expect(hint?.textContent).toContain(phase === 'parked' ? 'Waiting for 1 worker' : 'Waiting for capacity — you can send a message to resume')
-  expect(document.querySelector('[data-slot="pill"]')?.textContent?.toLowerCase()).toContain(phase === 'parked' ? 'waiting for 1 worker' : 'waiting for capacity')
+  expect(hint?.textContent).toContain(phase === 'parked' ? 'Waiting for 1 worker' : 'Resuming automatically')
+  expect(document.querySelector('[data-slot="pill"]')?.textContent?.toLowerCase()).toContain(phase === 'parked' ? 'waiting for 1 worker' : 'resuming')
 })
 it('keeps a visible human ask above parked worker context in the header and dock', () => {
   const thread = reduceThread([line(1, 'ask.requested', { requestId: 'ask', questions: [{ header: 'Choice', question: 'Choose a path', options: [{ label: 'Proceed', description: 'Continue' }] }] })])

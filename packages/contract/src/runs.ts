@@ -547,7 +547,7 @@ export const runSummarySchema = z.object({
   /** A shown human wait has parsed questions. Question cards are listed separately. */
   hasHumanQuestion: z.literal(true).optional(),
   /** Present when a wait has resolved and its wake turn has not started (`hasResolvedWait`):
-   *  attention's "waiting for capacity" rung. */
+   *  attention's "resuming" rung. */
   waitWakePending: z.literal(true).optional(),
   /** Only the relationship role and wait phase used by list attention. */
   delegation: runDelegationSummarySchema.optional(),

@@ -235,7 +235,7 @@ it.each(['open', 'resolved'] as const)('distinguishes a %s worker wait without m
     expect(deriveAttention(record).pulse).toBe(false)
   } else {
     expect(deriveAttention(record)).toEqual({
-      rung: 'waiting-for-capacity', bucket: 'none', tone: 'running', shape: 'ring', pulse: false, label: 'waiting for capacity',
+      rung: 'waiting-for-capacity', bucket: 'none', tone: 'running', shape: 'ring', pulse: false, label: 'resuming',
     })
     expect(wantsAttention(record)).toBe(false)
   }
@@ -275,7 +275,7 @@ it('keeps a running parent with a resolved worker wait as running', () => {
 it('reads a queued parent with a resolved worker wait by whether its question is shown', () => {
   const unshown = onWaits('queued', [workerEntry({ phase: WAIT_PHASE.resolved }), openHumanWait()])
   expect(deriveAttention(unshown)).toEqual({
-    rung: 'waiting-for-capacity', bucket: 'none', tone: 'running', shape: 'ring', pulse: false, label: 'waiting for capacity',
+    rung: 'waiting-for-capacity', bucket: 'none', tone: 'running', shape: 'ring', pulse: false, label: 'resuming',
   })
   expect(wantsAttention(unshown)).toBe(false)
   const shown = onWaits('queued', [workerEntry({ phase: WAIT_PHASE.resolved }), openHumanWait(3)])
@@ -325,8 +325,8 @@ describe('status key (#617)', () => {
     ['waiting for CI', run({ status: RUN_STATUS.waiting, waits: [openCi()] }), { tone: 'running', shape: 'ring', pulse: true, label: 'waiting for CI' }],
     ['timer', run({ status: RUN_STATUS.waiting, waits: [openTimer()] }), { tone: 'running', shape: 'ring', pulse: true, label: 'monitoring' }],
     ['waiting on workers', parkedRoot(), { tone: 'running', shape: 'workers', pulse: false, label: 'waiting on 2 workers' }],
-    ['waiting for capacity', parkedRoot({ phase: WAIT_PHASE.resolved }), { tone: 'running', shape: 'ring', pulse: false, label: 'waiting for capacity' }],
-    ['wait result owed', run({ status: RUN_STATUS.waiting, waits: [{ ...openCi(), phase: WAIT_PHASE.resolved, resolvedAt: '2026-10-17T15:20:00.000Z' }] }), { tone: 'running', shape: 'ring', pulse: false, label: 'waiting for capacity' }],
+    ['resuming', parkedRoot({ phase: WAIT_PHASE.resolved }), { tone: 'running', shape: 'ring', pulse: false, label: 'resuming' }],
+    ['wait result owed', run({ status: RUN_STATUS.waiting, waits: [{ ...openCi(), phase: WAIT_PHASE.resolved, resolvedAt: '2026-10-17T15:20:00.000Z' }] }), { tone: 'running', shape: 'ring', pulse: false, label: 'resuming' }],
     ['usage limit', run({ status: RUN_STATUS.waiting, autoResumeAt: '2026-08-03T19:33:53.000Z' }), { tone: 'neutral', shape: 'ring', pulse: false, label: 'usage limit' }],
   ]
 

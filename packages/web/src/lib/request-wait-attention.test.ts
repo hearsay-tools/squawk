@@ -65,7 +65,7 @@ it.each([
 it.each(['root', 'worker'] as const)('follows %s lifecycle after reply, timeout, and cancellation', role => {
   const record = waiting(role)
   const resumed = summaryOf(waiting(role, { phase: WAIT_PHASE.resolved, resolvedAt: '2026-09-16T00:05:00.000Z' }))
-  expect(deriveAttention(resumed).label).toBe('waiting for capacity')
+  expect(deriveAttention(resumed).label).toBe('resuming')
   expect(wantsAttention(resumed)).toBe(false)
   expect(deriveAttention({ ...resumed, status: RUN_STATUS.running }).label).toBe('running')
   expect(deriveAttention({ ...record, status: RUN_STATUS.done }).label).toBe('done')

@@ -339,8 +339,8 @@ marker required. The run is then `waiting`, and the pill reads **waiting for CI*
 popover list every open wait in one list: **Waiting for CI — owner/repo#N** or **Waiting for merge —
 owner/repo#N** with a PR link and the deadline, or **Next automatic check** with its time and note.
 A row that offers an action, such as **Stop watching PR** on a Standing PR Watch, has a `⋯` menu.
-**CI result ready — waiting for capacity** means the
-observation is owed to the agent and its wake turn has not started yet. A run parked
+**CI result ready — resuming** means Squawk will deliver the result automatically.
+The agent may already have started its next turn. You do not need to send a message. A run parked
 on CI or a timer keeps its agent slot, a monitoring slot when one is free, so the
 wake usually starts at once. Claude's `ScheduleWakeup` opens a timer in the same list.
 

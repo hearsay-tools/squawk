@@ -317,7 +317,7 @@ describe('projectWaitDisplay', () => {
     const display = projectWaitDisplay(run);
 
     expect(display?.open.map(row => [row.kind, row.label, row.detail, row.owed])).toEqual([
-      [WAIT_KIND.pr, 'CI result ready — waiting for capacity', undefined, true],
+      [WAIT_KIND.pr, 'CI result ready — resuming', undefined, true],
       [WAIT_KIND.timer, 'Next automatic check', 'Re-check threads', undefined],
       [WAIT_KIND.process, 'PID 4242', 'npm test', undefined],
       [WAIT_KIND.subagent, '1 of 2 native subagents running', undefined, undefined],

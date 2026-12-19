@@ -198,7 +198,7 @@ export function questionWaits(run: Pick<WaitingOnInput, 'waits'> & { cards?: rea
 }
 
 /** A resolved wait is a wake owed to the agent: its result is in, its turn has not started.
- *  Rung 10 of the attention ladder ("waiting for capacity"); a summary carries it as
+ *  Rung 10 of the attention ladder ("resuming"); a summary carries it as
  *  `waitWakePending`. */
 export function hasResolvedWait(run: { waitWakePending?: true | undefined } & Pick<WaitingOnInput, 'waits'>): boolean {
   if (run.waitWakePending) return true;

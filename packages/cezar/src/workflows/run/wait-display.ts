@@ -29,7 +29,7 @@ export function owedDisplayLabel(prefix: string, run: Pick<RunRecord, 'status'>)
     ? 'not delivered; Continue delivers it, Stop discards it'
     : run.status === 'running'
       ? 'current turn still working'
-      : 'waiting for capacity';
+      : 'resuming';
   return clipDisplayText(`${prefix} — ${owed}`);
 }
 

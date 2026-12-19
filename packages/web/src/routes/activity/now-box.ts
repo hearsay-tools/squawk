@@ -260,8 +260,8 @@ function liveNow(run: ActivityRun, ctx: NowContext): NowBox {
     case 'needs-permission': return permission(run)
     case 'needs-you': return needsYou(run, wait?.kind === 'human' || wait?.kind === 'card' ? wait : undefined)
     case 'usage-limit': return wait?.kind === 'usage-limit' ? paused(run, wait.detail.resumeAt, ctx) : { verb: 'Usage limit', tone: toneOf(run), icon: 'pause', main: 'Paused until reset' }
-    case 'queued':
-    case 'waiting-for-capacity': return queued(run)
+    case 'queued': return queued(run)
+    case 'waiting-for-capacity': return { verb: 'Resuming', tone: toneOf(run), icon: 'queued', main: 'No action needed' }
     default: return (wait && parked(run, wait, ctx)) ?? queued(run)
   }
 }

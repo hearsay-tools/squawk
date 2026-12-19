@@ -67,7 +67,7 @@ const STATE_TABLE: Row[] = [
   ['paused on a usage limit', waiting('usage-limit', { kind: ACTIVITY_WAIT_KIND['usage-limit'], detail: { resumeAt: iso(480_000) } }),
     { verb: 'Usage limit', main: 'Paused until reset', detail: `Resumes ${clockOf(iso(480_000))} · in 8:00` }],
   ['queued', run({ status: RUN_STATUS.queued, rung: 'queued', startedAt: iso(-180_000) }), { verb: 'Queued', main: 'Waiting for a free slot', since: iso(-180_000) }],
-  ['waiting for capacity', run({ status: RUN_STATUS.waiting, rung: 'waiting-for-capacity' }), { verb: 'Queued', main: 'Waiting for a free slot' }],
+  ['resuming', run({ status: RUN_STATUS.waiting, rung: 'waiting-for-capacity' }), { verb: 'Resuming', main: 'No action needed' }],
 ]
 
 describe('rootNow: the state table', () => {
