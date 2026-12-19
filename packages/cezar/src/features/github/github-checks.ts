@@ -6,12 +6,11 @@ import {
   assertInteractiveGithubGateReady,
   CACHE_MS,
   forgettingNameOnMiss,
-  ghGraphqlArgs,
+  refStatusGraphql,
   ghUnavailableReason,
   mockGithub,
   resolveRepoHandleStrict,
   rollupToChecks,
-  runInteractiveGh,
   type GraphqlRunner,
 } from './github-shared.ts';
 import { recordGithubCacheHit } from './github-telemetry.ts';
@@ -122,24 +121,33 @@ export async function fetchPrChecks(
   for (let i = 0; i < numbers.length; i += chunkSize) {
     const chunk = numbers.slice(i, i + chunkSize);
     try {
-      const raw = JSON.parse(await runGraphql(prChecksQuery(chunk), { owner, name })) as {
-        data?: { repository?: unknown };
-      };
-      const repository = ghPrChecksSchema.parse(raw?.data?.repository ?? {});
-      chunk.forEach((number, index) => {
-        const node = repository[`p${index}`];
-        if (!node) return;
-        const rollup = node.commits.nodes[0]?.commit.statusCheckRollup;
-        out[number] = rollup
-          ? rollupToChecks([{ state: rollup.state, status: null, conclusion: null }]) ?? null
-          : null;
-      });
+      Object.assign(out, await readChecksChunk(runGraphql, owner, name, chunk));
     } catch (err) {
       if (err instanceof ForgeRateLimitedError) throw err;
       // A failed chunk costs only its own glyphs; the rest still resolve.
     }
   }
   return out;
+}
+
+// The route requests at most one chunk. Unlike the best-effort public helper it must
+// distinguish a failed request from a successful read with missing PRs or no checks.
+async function readChecksChunk(runGraphql: GraphqlRunner, owner: string, name: string, numbers: number[]) {
+  const raw = JSON.parse(await runGraphql(prChecksQuery(numbers), { owner, name })) as {
+    data?: { repository?: unknown };
+  };
+  if (raw?.data?.repository === null) throw new Error('repository handle unavailable');
+  const repository = ghPrChecksSchema.parse(raw?.data?.repository);
+  const checks: Record<number, ChecksGlyph> = {};
+  numbers.forEach((number, index) => {
+    const node = repository[`p${index}`];
+    if (!node) return;
+    const rollup = node.commits.nodes[0]?.commit.statusCheckRollup;
+    checks[number] = rollup
+      ? rollupToChecks([{ state: rollup.state, status: null, conclusion: null }]) ?? null
+      : null;
+  });
+  return checks;
 }
 
 const checksCache = new Map<string, { at: number; glyph: ChecksGlyph }>();
@@ -177,11 +185,9 @@ function sharedChecksMisses(
       return (async (): Promise<{ fetched: Record<number, ChecksGlyph> } | { reason: string }> => {
         const ownerName = await resolveRepoHandleStrict(repoRoot, context, 'checks');
         if (!ownerName) return { reason: 'repository handle unavailable' };
-        const runGraphql: GraphqlRunner = (query, variables) => {
-          const args = ghGraphqlArgs(query, variables);
-          return forgettingNameOnMiss(repoRoot, () => runInteractiveGh('checks', repoRoot, args, 15_000, undefined, context));
-        };
-        return { fetched: await fetchPrChecks(runGraphql, ownerName.owner, ownerName.name, owned) };
+        const runGraphql = refStatusGraphql(repoRoot, context, 'checks');
+        const fetched = await forgettingNameOnMiss(repoRoot, () => readChecksChunk(runGraphql, ownerName.owner, ownerName.name, owned));
+        return { fetched };
       })();
     },
     (n, key, result, canStore) => {
@@ -234,8 +240,15 @@ export async function fetchGithubChecks(
     }
     return { available: true, checks };
   } catch (err) {
-    return { available: false, reason: ghUnavailableReason(err) };
+    return { available: false, reason: checksUnavailableReason(err) };
   }
+}
+
+// execFile's first line is the command. The GitHub diagnostic is on stderr.
+function checksUnavailableReason(err: unknown): string {
+  if (err instanceof ForgeRateLimitedError) throw err;
+  const stderr = err instanceof Error && 'stderr' in err && typeof err.stderr === 'string' && err.stderr.trim();
+  return ghUnavailableReason(stderr || err);
 }
 
 function mockGithubChecks(numbers: number[]): GithubChecksData {
