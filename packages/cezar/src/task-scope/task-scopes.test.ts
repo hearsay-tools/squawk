@@ -38,11 +38,13 @@ afterEach(() => {
   for (const pid of started.splice(0)) { try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ } try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
 });
 
-/** Runs `script` through the scope as a detached group leader; returns the leader and the pid it printed. */
-async function launch(scopes: TaskScopes, workerId: string, script: string): Promise<{ leader: number; printed: number }> {
+/** Runs `script` through the scope as a detached group leader; returns the leader, the pid it
+ * printed, and `exited`, which resolves once this process has reaped the leader. */
+async function launch(scopes: TaskScopes, workerId: string, script: string): Promise<{ leader: number; printed: number; exited: Promise<void> }> {
   const scope = scopes.spawnScope(workerId);
   const [file, args] = scope.command('/bin/sh', ['-c', script]);
   const child = spawn(file, args, { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
+  const exited = new Promise<void>(resolve => { child.once('exit', () => resolve()); });
   scope.started(child.pid!);
   started.push(child.pid!);
   const printed = await new Promise<number>((resolve, reject) => {
@@ -50,7 +52,7 @@ async function launch(scopes: TaskScopes, workerId: string, script: string): Pro
     child.once('error', reject);
   });
   started.push(printed);
-  return { leader: child.pid!, printed };
+  return { leader: child.pid!, printed, exited };
 }
 
 describe('TaskScopes', () => {
@@ -93,8 +95,9 @@ describe('TaskScopes', () => {
     const workerId = randomUUID();
     const { store, state } = memoryStore();
     const scopes = new TaskScopes(store, () => ({ backend: 'groups', reason: 'test' }));
-    const { leader, printed } = await launch(scopes, workerId, 'sleep 30 & echo $!');
-    await vi.waitFor(() => expect(pidExists(leader)).toBe(false), { timeout: HANG_GUARD_MS });
+    const { leader, printed, exited } = await launch(scopes, workerId, 'sleep 30 & echo $!');
+    await exited;
+    expect(pidExists(leader)).toBe(false);
     const record = state.record as ScopeRecord;
     // The same group recorded at another boot proves nothing: never signalled.
     state.record = { ...record, groups: record.groups.map(group => ({ ...group, startToken: `00000000-0000-4000-8000-000000000000:${group.startToken!.split(':')[1]}` })) };
@@ -195,11 +198,12 @@ describe('TaskScopes', () => {
     const workerId = randomUUID();
     const { store, state } = memoryStore();
     const scopes = new TaskScopes(store, () => ({ backend: 'cgroup', base }));
-    const { leader, printed } = await launch(scopes, workerId, "setsid sh -c 'echo $$; exec sleep 30' &");
+    const { leader, printed, exited } = await launch(scopes, workerId, "setsid sh -c 'echo $$; exec sleep 30' &");
     const path = `${base}/squawk-worker-${workerId}`;
     expect(state.record).toEqual({ workerId, cgroups: [path], jobs: [], groups: [] });
     expect(readFileSync(`/proc/${printed}/cgroup`, 'utf8')).toContain(`/squawk-worker-${workerId}`);
-    await vi.waitFor(() => expect(pidExists(leader)).toBe(false), { timeout: HANG_GUARD_MS });
+    await exited;
+    expect(pidExists(leader)).toBe(false);
     expect(pidExists(printed)).toBe(true);
     expect(await scopes.stop(workerId, HANG_GUARD_MS)).toEqual({ stopped: true });
     expect(pidExists(printed)).toBe(false);
@@ -226,6 +230,8 @@ describe('TaskScopes', () => {
     const scopes = new TaskScopes(memoryStore().store, () => ({ backend: 'cgroup', base }));
     const first = await launch(scopes, workerId, 'sleep 30 & echo $!');
     scopes.kill(workerId);
+    // bound: hang guard only. The killed member is an orphan that init reaps, so no exit event
+    // reaches this process; the poll ends within milliseconds of the reap.
     await vi.waitFor(() => expect(pidExists(first.printed)).toBe(false), { timeout: HANG_GUARD_MS });
     const second = await launch(scopes, workerId, 'sleep 30 & echo $!');
     expect(pidExists(second.printed)).toBe(true);

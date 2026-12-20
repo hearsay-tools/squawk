@@ -59,7 +59,7 @@ export interface FakeStoreOptions {
   foreign?: readonly string[];
   /** Rows whose record cannot be read: their summary still lists. */
   unreadable?: readonly string[];
-  /** Workers whose execution settled (`readWorkerExecution().phase === 'complete'`). */
+  /** Workers whose execution settled (`readTaskExecution().phase === 'complete'`). */
   complete?: readonly string[];
 }
 
@@ -74,7 +74,7 @@ export function fakeStore(runs: readonly RunRecord[], options: FakeStoreOptions 
     getRun,
     conversations: new StoredConversationLedger(getRun),
     isUnreadable: (id: string) => unreadable.has(id),
-    workerExecutions: { readWorkerExecution: (id: string) => (options.complete?.includes(id) ? { phase: 'complete' } : undefined) },
+    taskExecutions: { readTaskExecution: (id: string) => (options.complete?.includes(id) ? { phase: 'complete' } : undefined) },
     queries: {
       listRuns: () => runs.filter((run) => (options.held ? options.held.includes(run.id) : isLiveStatus(run.status))),
       withReadCache: <T>(fn: () => T): T => fn(),

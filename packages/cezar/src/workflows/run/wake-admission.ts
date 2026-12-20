@@ -11,43 +11,44 @@ import type { RunOutcome } from '../../runs/outcome-commit.ts';
 import { hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import { parseUsageLimit } from '../../core/usage-limit.ts';
 import { classifyProviderError } from '../../core/provider-error.ts';
+import { noJitter, retryDelayMs, WAKE_RETRY_BACKOFF, type Backoff } from '../../core/retry-backoff.ts';
 import { atTaskHead } from './launch-read-resolver.ts';
 import { chargesBudgetMessage, openWaits, resolvedWaits, waitInputId, waitKeepsSlot, waitResultText } from '../waits.ts';
-import type { RunExitId, ExitCall, RunPatch } from '../../runs/run-exits.ts';
-import type { ContinueRunOptions } from '../continuation-admission.ts';
 import type { ActiveRun } from '../active-run.ts';
-import type { DeliveryAttempt } from './input-delivery.ts';
+import type { DeliveryAttempt, InputDelivery } from './input-delivery.ts';
 import { liveSubagents } from './subagent-waits.ts';
 import { clearIdleTimer } from './input-timers.ts';
-import { canProceedWithRun } from './run-guards.ts';
+import { canProceedWithRun, executionBlockedByRootFinish, workerExecutionStopped } from './run-guards.ts';
 import * as wakeLedger from './wake-ledger.ts';
 import * as stepDecisions from './step-decisions.ts';
-import type { RunModuleContext } from './types.ts';
-import type { WakeRetries } from './wake-retries.ts';
+import type { FacadeHost, RunModuleContext } from './types.ts';
 import type { RunLine } from './run-line.ts';
-import type { InboxClaims } from './inbox-claims.ts';
+import { providerOwnsInboxInput } from './inbox-claims.ts';
 import type { WorkerQuestions } from './worker-questions.ts';
 import { questionAnswerState } from './pending-question-answer.ts';
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
 import { isQuestionPending, type HumanWaits } from './human-waits.ts';
 import { hasLiveNativeQuestionCard } from './question-cards.ts';
 import { DEFAULT_RUNNER_ID } from '../../core/runner-ids.ts';
+import { LivenessTimers } from './liveness-timers.ts';
+import { RunMemory } from './run-memory.ts';
+import type { RecoveryGate } from './run-recovery.ts';
+import type { TaskExecutions } from './task-executions.ts';
+import type { TurnSettler } from './turn-settler.ts';
 
 type HumanAnswerBudget = { spent: number };
-interface WakeAdmissionHost {
-  waitEngine: WaitEngine;
-  active: ReadonlyMap<string, ActiveRun>;
-  retries: WakeRetries; line: RunLine;
-  inboxClaims: InboxClaims; workerQuestions: WorkerQuestions; humanWaits: HumanWaits;
-  isActive(id: string): boolean; move(id: string, exit: RunExitId, patch?: RunPatch, call?: ExitCall): unknown;
-  recoveringRun(run: RunRecord | string | undefined): boolean;
-  continueRun(id: string, opts: ContinueRunOptions, defer: boolean): { ok: boolean; error?: string };
-  releaseSlot(): void;
-  parkForUser(id: string, state: ActiveRun, step: string | undefined): void;
-  armIdleTimer(id: string, state: ActiveRun): void; flushAgentInputs(id: string): void;
-  answerRoutedQuestion(id: string, flush: boolean): void; queueWaitWake(id: string): void;
-  retryWaitAdmission(id: string): void; countAutomaticWakes(id: string, budget?: HumanAnswerBudget): number;
-  workerExecutionStopped(id: string): boolean; executionBlockedByRootFinish(run: RunRecord): boolean;
+
+export type WakeAdmissionFacade = Pick<FacadeHost, 'active' | 'isActive' | 'continueRun'>;
+
+export interface WakeAdmissionPeers {
+  readonly waitEngine: WaitEngine;
+  readonly line: RunLine;
+  readonly workerQuestions: WorkerQuestions;
+  readonly humanWaits: HumanWaits;
+  readonly recoveryGate: RecoveryGate;
+  readonly workerExecutions: Pick<TaskExecutions, 'isStopped'>;
+  readonly turnSettler: Pick<TurnSettler, 'parkForUser' | 'armIdleTimer'>;
+  readonly inputDelivery: Pick<InputDelivery, 'flushAgentInputs' | 'answerRoutedQuestion'>;
 }
 
 /** A clean close fails a wake delivery only when its session attempted one that did not reach the
@@ -72,15 +73,79 @@ export interface PendingFinishPark {
 }
 
 export class WakeAdmission {
-  constructor(private readonly context: RunModuleContext, private readonly host: WakeAdmissionHost,
-    private readonly maxAutoContinues: number, private readonly maxWakeDeliveryAttempts: number) {}
+  // Overridable so tests need not wait out production cadence.
+  wakeRetryBackoff: Backoff = WAKE_RETRY_BACKOFF;
+
+  constructor(
+    private readonly context: RunModuleContext,
+    private readonly facade: WakeAdmissionFacade,
+    private readonly peers: WakeAdmissionPeers,
+    private readonly maxAutoContinues: number,
+    private readonly maxWakeDeliveryAttempts: number,
+    private readonly memory = new RunMemory(),
+    private readonly timers = new LivenessTimers(),
+  ) {}
+
+  /** A wake that could not be admitted yet, retried once a second while one is owed. */
+  retryWaitAdmission(runId: string): void {
+    const run = this.context.store.getRun(runId);
+    if (this.context.disposed() || this.timers.has('wake-retry', runId) || !run || !this.owesWake(run)) return;
+    this.timers.arm({ kind: 'wake-retry', runId, delayMs: 1000 }, () => {
+      try { this.queueWaitWake(runId); } catch { this.retryWaitAdmission(runId); }
+    });
+  }
+
+  clearWakeBackoff(runId: string): void {
+    this.timers.clear('wake-backoff', runId);
+  }
+
+  stopRetry(runId: string): void {
+    this.timers.clear('wake-retry', runId);
+  }
+
+  /** The wait before the next automatic delivery attempt after a failed one. */
+  backoff(runId: string, failures: number): void {
+    this.timers.arm({ kind: 'wake-backoff', runId, delayMs: retryDelayMs(failures - 1, this.wakeRetryBackoff, noJitter) }, () => {
+      try { this.queueWaitWake(runId); } catch { this.retryWaitAdmission(runId); }
+    });
+  }
+
+  inBackoff(runId: string): boolean {
+    return this.timers.has('wake-backoff', runId);
+  }
+
+  noteRetained(runId: string, message: string): boolean {
+    if (this.memory.read(runId, 'retainedNote') !== message) {
+      this.memory.write(runId, 'retainedNote', message);
+      return true;
+    }
+    return false;
+  }
+
+  clearRetained(runId: string): void {
+    this.memory.write(runId, 'retainedNote', undefined);
+  }
+
+  /** Forget the run's wake retries, retained note, delivery failure count/backoff, queued wake and admission. */
+  forgetWakes(runId: string): void {
+    this.timers.clear('wake-retry', runId);
+    this.clearRetained(runId);
+    this.resetWakeDelivery(runId);
+    this.peers.line.removeWake(runId, this.facade.active.has(runId));
+    this.peers.line.retireAdmission(runId);
+  }
+
+  dispose(): void {
+    this.timers.clearKind('wake-retry');
+    this.timers.clearKind('wake-backoff');
+  }
 
   /** A timer, process, peer or timed-out subagent wait due, or still owed, once the automatic-wake budget is spent
    *  wakes nothing: it is cancelled with the cap note, and the run keeps whatever else it waits on
    *  (hearsay-tools/cezarion#1233, hearsay-tools/cezarion#1446, hearsay-tools/cezarion#1995). */
   cancelAutomaticAtCap(runId: string, waits: readonly Wait[]): void {
     if (!waits.length) return;
-    this.host.waitEngine.cancel(runId, waits.map(wait => wait.id));
+    this.peers.waitEngine.cancel(runId, waits.map(wait => wait.id));
     for (const wait of waits) {
       this.context.store.eventLog.appendEvent(runId, { type: 'note', message: waitPolicyForWait(wait).capNote(wait, this.maxAutoContinues) });
     }
@@ -103,10 +168,10 @@ export class WakeAdmission {
    *  turn end. */
   reparkWithoutWaits(runId: string, state: ActiveRun): void {
     const run = this.context.store.getRun(runId);
-    if (!shouldReparkWithoutWaits(run, () => this.host.line.isParked(runId), state)) return;
-    this.host.humanWaits.surfaceHumanWait(runId, state, this.host.humanWaits.openHumanAlias(runId, state, 'budget'));
+    if (!shouldReparkWithoutWaits(run, () => this.peers.line.isParked(runId), state)) return;
+    this.peers.humanWaits.surfaceHumanWait(runId, state, this.peers.humanWaits.openHumanAlias(runId, state, 'budget'));
     this.leaveMonitoringPool(runId);
-    this.host.armIdleTimer(runId, state);
+    this.peers.turnSettler.armIdleTimer(runId, state);
   }
 
   /** The same for a parked run with no live session, as when recovery fires an overdue timer
@@ -114,8 +179,8 @@ export class WakeAdmission {
    *  and the user's Continue answers it. */
   waitOnUserWithoutSession(runId: string): void {
     const run = this.context.store.getRun(runId);
-    if (!run || run.status !== 'waiting' || this.host.active.has(runId) || run.waits?.length) return;
-    this.host.humanWaits.surfaceHumanWait(runId, undefined, this.host.humanWaits.openHumanAlias(runId, undefined, 'budget'));
+    if (!run || run.status !== 'waiting' || this.facade.active.has(runId) || run.waits?.length) return;
+    this.peers.humanWaits.surfaceHumanWait(runId, undefined, this.peers.humanWaits.openHumanAlias(runId, undefined, 'budget'));
     this.leaveMonitoringPool(runId);
   }
 
@@ -136,11 +201,11 @@ export class WakeAdmission {
     if (failures >= this.maxWakeDeliveryAttempts) {
       // Nothing may wake the settled run: its admission retry goes with the count.
       this.resetWakeDelivery(runId);
-      this.host.retries.stopRetry(runId);
+      this.stopRetry(runId);
       return 'capped';
     }
     this.context.store.commitOutcome(runId, { kind: 'counted', waitDeliveryFailures: failures }, {}, { bestEffort: true });
-    this.host.retries.backoff(runId, failures);
+    this.backoff(runId, failures);
     return 'park';
   }
 
@@ -167,7 +232,7 @@ export class WakeAdmission {
   /** A delivery, a human or a terminal path ends a run of failed deliveries and its backoff. */
   resetWakeDelivery(runId: string): void {
     this.clearWakeDeliveryFailures(runId);
-    this.host.retries.clearWakeBackoff(runId);
+    this.clearWakeBackoff(runId);
   }
 
   /** An acknowledged wake spends its admission: a retry stops unless a wake is still `owed`. Pool
@@ -175,11 +240,11 @@ export class WakeAdmission {
    *  the park, not to the wake turn. The run shows `running` only while the wake's turn runs
    *  (`turnRuns`); after its turn ended, the boundary settles the park (hearsay-tools/squawk#1239). */
   spendWakeAdmission(runId: string, state: ActiveRun, owed: boolean, turnRuns: boolean): void {
-    if (!owed) { this.host.retries.stopRetry(runId); }
-    this.host.line.unpark(runId); clearIdleTimer(state);
+    if (!owed) { this.stopRetry(runId); }
+    this.peers.line.unpark(runId); clearIdleTimer(state);
     if (turnRuns) {
       const clearPendingFinish = this.context.store.getRun(runId)?.pendingFinish !== undefined ? { pendingFinish: undefined } : {};
-      this.host.move(runId, 'resume', clearPendingFinish);
+      this.context.store.move(runId, 'resume', clearPendingFinish);
     }
   }
 
@@ -193,7 +258,7 @@ export class WakeAdmission {
   }
 
   automaticWakes(runId: string, beforeHumanReset?: HumanAnswerBudget): number {
-    return wakeLedger.automaticWakes(this.context.store, this.host.active, runId, beforeHumanReset);
+    return wakeLedger.automaticWakes(this.context.store, this.facade.active, runId, beforeHumanReset);
   }
 
   /** Spend one automatic wake on the record; returns the count after it. */
@@ -218,25 +283,25 @@ export class WakeAdmission {
     if (!run?.waits?.length || !state.liveSession.session?.open || state.liveSession.cancelled || state.boundary.pendingHumanAsk) return false;
     const human = WAIT_KINDS.human.select(openWaits(run))[0];
     if (human) {
-      this.host.humanWaits.surfaceHumanWait(runId, state, human);
-      this.host.parkForUser(runId, state, state.liveSession.currentStepId);
+      this.peers.humanWaits.surfaceHumanWait(runId, state, human);
+      this.peers.turnSettler.parkForUser(runId, state, state.liveSession.currentStepId);
       return true;
     }
     clearIdleTimer(state);
     const top = computeWaitingOn(run)?.kind;
     if (top === 'card') {
-      this.host.parkForUser(runId, state, state.liveSession.currentStepId);
+      this.peers.turnSettler.parkForUser(runId, state, state.liveSession.currentStepId);
       return true;
     }
     const { holdsSubagents, keepsSlot: waitKeeps } = parkHold(run, state, top, Boolean(pendingFinishPark));
     const keepsSlot = pendingFinishPark ? false : waitKeeps;
     // A park that frees its slot publishes the intent first: a refused write throws and keeps it.
     this.commitParkIntent(runId, state, keepsSlot, pendingFinishPark);
-    this.host.line.park(runId);
-    if (keepsSlot) this.host.line.joinPool(runId); else this.leaveMonitoringPool(runId);
-    if (shouldArmIdleAfterPark(holdsSubagents, keepsSlot, top, Boolean(pendingFinishPark), liveSubagents(state) > 0)) this.host.armIdleTimer(runId, state);
-    this.host.queueWaitWake(runId);
-    this.host.releaseSlot();
+    this.peers.line.park(runId);
+    if (keepsSlot) this.peers.line.joinPool(runId); else this.leaveMonitoringPool(runId);
+    if (shouldArmIdleAfterPark(holdsSubagents, keepsSlot, top, Boolean(pendingFinishPark), liveSubagents(state) > 0)) this.peers.turnSettler.armIdleTimer(runId, state);
+    this.queueWaitWake(runId);
+    this.peers.line.releaseSlot();
     return true;
   }
 
@@ -252,7 +317,7 @@ export class WakeAdmission {
       });
       return;
     }
-    if (keepsSlot) this.host.move(runId, 'park', {}, { stepId: state.liveSession.currentStepId });
+    if (keepsSlot) this.context.store.move(runId, 'park', {}, { stepId: state.liveSession.currentStepId });
     else this.context.store.move(runId, 'park-release', {}, { stepId: state.liveSession.currentStepId });
   }
 
@@ -274,7 +339,7 @@ export class WakeAdmission {
   /** Leave the monitoring pool. Only a turn end or a terminal path does; a member's slot
    *  goes back to the workspace. */
   leaveMonitoringPool(runId: string): void {
-    if (this.host.line.leavePool(runId)) this.host.releaseSlot();
+    if (this.peers.line.leavePool(runId)) this.peers.line.releaseSlot();
   }
 
   /**
@@ -290,38 +355,42 @@ export class WakeAdmission {
     const run = this.context.store.getRun(runId);
     const resolved = run ? resolvedWaits(run) : [];
     if (!this.canQueueWaitWake(runId, run)) return;
-    const state = this.host.active.get(runId);
+    const state = this.facade.active.get(runId);
     this.restoreWorkerWaitInputs(runId);
     if (state && (!state.liveSession.session?.open || !this.takesWake(runId, state))) return;
     // Settlement ends the watcher. Keep a bounded-rate wake source until ACK,
     // cancellation or termination, including refusals with no runner-ready callback.
-    this.host.retryWaitAdmission(runId);
-    if (this.host.line.isAdmitted(runId)) { this.deliverAdmittedWake(runId); return; }
+    this.retryWaitAdmission(runId);
+    if (this.peers.line.isAdmitted(runId)) { this.deliverAdmittedWake(runId); return; }
     // A pool member's wake is admitted at once, unless its account is on a usage-limit hold: then
     // it waits in the line, keeping its monitoring slot, until the hold lifts (hearsay-tools/cezarion#1236).
-    if (state && this.host.line.inPool(runId) && !this.wakeHeld(run)) {
-      this.host.line.removeWake(runId);
-      this.host.line.admitWake(runId);
+    if (state && this.peers.line.inPool(runId) && !this.wakeHeld(run)) {
+      this.peers.line.removeWake(runId);
+      this.peers.line.admitWake(runId);
       this.deliverAdmittedWake(runId);
       return;
     }
-    if (this.host.line.hasWake(runId)) { this.host.releaseSlot(); return; }
+    if (this.peers.line.hasWake(runId)) { this.peers.line.releaseSlot(); return; }
     if (state) {
-      this.host.line.enqueueWake(runId, Date.now());
-    } else if (!this.host.isActive(runId)) {
+      this.peers.line.enqueueWake(runId, Date.now());
+    } else if (!this.facade.isActive(runId)) {
       if (!this.queueSessionlessWaitWake(runId, resolved)) return;
     }
-    this.host.releaseSlot();
+    this.peers.line.releaseSlot();
   }
 
   /** Reject only the same durable and manager-level holds before restoring wake inputs. */
   canQueueWaitWake(runId: string, run: RunRecord | undefined): run is RunRecord {
     // A run on a usage-limit hold is woken by its resume only, which delivers what resolved
     // meanwhile (hearsay-tools/cezarion#1236).
-    if (this.context.disposed() || this.host.recoveringRun(run) || !run || isUsageLimitHold(run) || !this.owesWake(run) ||
-      !['running', 'waiting', 'queued'].includes(run.status) || !canProceedWithRun(run, () => this.host.workerExecutionStopped(runId), record => this.host.executionBlockedByRootFinish(record))) return false;
+    if (this.context.disposed() || this.peers.recoveryGate.recoveringRun(run) || !run || isUsageLimitHold(run) || !this.owesWake(run) ||
+      !['running', 'waiting', 'queued'].includes(run.status) || !canProceedWithRun(
+        run,
+        () => workerExecutionStopped(this.context.store, runId, id => this.peers.workerExecutions.isStopped(id)),
+        record => executionBlockedByRootFinish(this.context.store, record),
+      )) return false;
     // A failed delivery waits out its backoff; the backoff's own timer queues this wake again.
-    if (this.host.retries.inBackoff(runId)) return false;
+    if (this.inBackoff(runId)) return false;
     return true;
   }
 
@@ -331,21 +400,21 @@ export class WakeAdmission {
     const eligibleResolved = resolved.filter(wait => !askPending || !WAIT_KINDS.card.is(wait));
     // A routed parent answer with no waits or other messages reopens directly through the answer seam.
     if (run && !eligibleResolved.length && !this.pendingConversationWakes(run).length && this.routedAnswer(runId)) {
-      this.host.answerRoutedQuestion(runId, false);
+      this.peers.inputDelivery.answerRoutedQuestion(runId, false);
       return true;
     }
     // No live session: create a scheduler-owned continuation whose opening turn delivers the wake directly.
-    this.host.move(runId, 'park-for-wake');
-    const resumed = this.host.continueRun(runId, { waitWake: true }, true);
+    this.context.store.move(runId, 'park-for-wake');
+    const resumed = this.facade.continueRun(runId, { waitWake: true }, true);
     if (!resumed.ok) {
       const message = `${resolved.length ? 'Wait result' : 'Messages'} retained; continuation unavailable: ${resumed.error ?? 'unknown'}`;
-      if (this.host.retries.noteRetained(runId, message)) {
+      if (this.noteRetained(runId, message)) {
         this.context.store.eventLog.appendEvent(runId, { type: 'note', message });
       }
       return false;
     }
-    this.host.retries.clearRetained(runId);
-    this.host.line.markWake(runId, Date.now());
+    this.clearRetained(runId);
+    this.peers.line.markWake(runId, Date.now());
     return true;
   }
 
@@ -360,8 +429,8 @@ export class WakeAdmission {
    *  settings, a queued continuation's account, else its latest session step. Both sides of a hold
    *  read it, so a mixed-runner step is held by the account it ran on (hearsay-tools/cezarion#1236). */
   withExecutionAccount<T extends RunRecord>(run: T): T {
-    const live = this.host.active.get(run.id)?.liveSession.delegationSettings;
-    return { ...run, ...atTaskHead.accountFor(run, this.host.line.continuation(run.id), live) };
+    const live = this.facade.active.get(run.id)?.liveSession.delegationSettings;
+    return { ...run, ...atTaskHead.accountFor(run, this.peers.line.continuation(run.id), live) };
   }
 
   /** A worker wait the store upgraded from the old engine as already settled may have had no wake input
@@ -374,15 +443,15 @@ export class WakeAdmission {
       if (!run || !isRestorable || run.agentInputs?.some(input => input.id === waitInputId(wait))) continue;
       if ((this.context.store.getRun(runId)?.agentInputs ?? []).filter(input => !input.deliveredAt).length >= 32) return;
       this.context.store.commitWait(runId, wait, { id: waitInputId(wait), parentRunId: runId, source: 'lifecycle', createdAt: wait.resolvedAt ?? new Date().toISOString(),
-        text: waitResultText(wait, { workerStatus: this.host.waitEngine.workerStatus }) });
+        text: waitResultText(wait, { workerStatus: this.peers.waitEngine.workerStatus }) });
     }
   }
 
   pendingConversationWakes(run: RunRecord, beforeHumanReset?: HumanAnswerBudget): AgentInput[] {
     return wakeLedger.pendingConversationWakes(run, {
       routedAnswer: id => this.routedAnswer(id),
-      countAutomaticWakes: (id, budget) => this.host.countAutomaticWakes(id, budget),
-      providerOwnsInboxInput: (id, inputId) => this.host.inboxClaims.providerOwnsInboxInput(id, inputId),
+      countAutomaticWakes: (id, budget) => this.automaticWakes(id, budget),
+      providerOwnsInboxInput: (id, inputId) => providerOwnsInboxInput(this.context.store, this.facade.active, id, inputId),
       questionAnswerState: (id, input) => questionAnswerState(this.context.store, id, input),
     }, this.maxAutoContinues, beforeHumanReset);
   }
@@ -392,16 +461,16 @@ export class WakeAdmission {
    *  `budget` human wait opens and is shown, and a human message resets the budget. */
   holdPeerWakesAtCap(runId: string): void {
     const run = this.context.store.getRun(runId);
-    if (!run || this.host.countAutomaticWakes(runId) < this.maxAutoContinues ||
+    if (!run || this.automaticWakes(runId) < this.maxAutoContinues ||
       !run.agentInputs?.some(input => !input.deliveredAt && !hasLiveInboxClaim(input) && chargesBudgetMessage(input))) return;
-    const state = this.host.active.get(runId);
-    if (state?.liveSession.session?.open && state.boundary.atTurnBoundary !== state.liveSession.session) { if (!this.host.recoveringRun(runId)) this.host.flushAgentInputs(runId); return; }
-    if (run.status === 'waiting') this.host.humanWaits.surfaceHumanWait(runId, state, this.host.humanWaits.openHumanAlias(runId, state, 'budget'));
+    const state = this.facade.active.get(runId);
+    if (state?.liveSession.session?.open && state.boundary.atTurnBoundary !== state.liveSession.session) { if (!this.peers.recoveryGate.recoveringRun(runId)) this.peers.inputDelivery.flushAgentInputs(runId); return; }
+    if (run.status === 'waiting') this.peers.humanWaits.surfaceHumanWait(runId, state, this.peers.humanWaits.openHumanAlias(runId, state, 'budget'));
   }
 
   /** The parent's reply that answers a worker's pending routed question, still undelivered. */
   routedAnswer(runId: string): AgentInput | undefined {
-    return this.host.workerQuestions.pendingAnswer(runId)?.input;
+    return this.peers.workerQuestions.pendingAnswer(runId)?.input;
   }
 
   owesWake(run: RunRecord, beforeHumanReset?: HumanAnswerBudget): boolean {
@@ -417,7 +486,7 @@ export class WakeAdmission {
     return {
       routedAnswer: (id: string) => this.routedAnswer(id),
       pendingConversationWakes: (record: RunRecord, budget?: HumanAnswerBudget) => this.pendingConversationWakes(record, budget),
-      hasLiveNativeAsk: (record: RunRecord) => hasLiveNativeQuestionCard(record, this.host.active),
+      hasLiveNativeAsk: (record: RunRecord) => hasLiveNativeQuestionCard(record, this.facade.active),
     };
   }
 
@@ -428,7 +497,7 @@ export class WakeAdmission {
   /** An admitted wake goes to the agent: a parent's answer through the answer seam, everything
    *  else as one submission. */
   deliverAdmittedWake(runId: string): void {
-    const state = this.host.active.get(runId);
+    const state = this.facade.active.get(runId);
     const run = this.context.store.getRun(runId);
     const midTurn = !!state && state.boundary.atTurnBoundary !== state.liveSession.session;
     const askPending = isQuestionPending(run) || !!state?.boundary.pendingHumanAsk
@@ -436,43 +505,43 @@ export class WakeAdmission {
     const eligibleResolved = run
       ? resolvedWaits(run).filter(wait => !askPending || !WAIT_KINDS.card.is(wait))
       : [];
-    if ((midTurn || !eligibleResolved.length) && this.routedAnswer(runId)) this.host.answerRoutedQuestion(runId, true);
-    else this.host.flushAgentInputs(runId);
+    if ((midTurn || !eligibleResolved.length) && this.routedAnswer(runId)) this.peers.inputDelivery.answerRoutedQuestion(runId, true);
+    else this.peers.inputDelivery.flushAgentInputs(runId);
   }
 
   /** An admitted or queued wake whose messages an inbox read took has nothing left to deliver: the
    *  run goes back to its park and gives up the slot the admission reserved. */
   retireEmptyWake(runId: string): void {
     const run = this.context.store.getRun(runId);
-    const state = this.host.active.get(runId);
+    const state = this.facade.active.get(runId);
     if (!run || this.owesWake(run) || state?.inputState.agentInputFlight || state?.inputState.openingWake) return;
-    this.host.line.removeWake(runId);
-    if (this.host.line.retireAdmission(runId) && state && run.status === 'waiting' && state.boundary.atTurnBoundary === state.liveSession.session) this.host.line.park(runId);
-    this.host.retries.stopRetry(runId);
+    this.peers.line.removeWake(runId);
+    if (this.peers.line.retireAdmission(runId) && state && run.status === 'waiting' && state.boundary.atTurnBoundary === state.liveSession.session) this.peers.line.park(runId);
+    this.stopRetry(runId);
   }
 
   /** A deleted run's row is gone with its waits; only what they armed in memory is left. */
   readonly onRunDeleted = (runId: string): void => {
-    this.host.waitEngine.forgetRun(runId);
+    this.peers.waitEngine.forgetRun(runId);
   };
 
   /** A lost runner boundary requeues the wake and ends this pass instead of spinning. */
   admitQueuedWaitWake(runId: string): 'none' | 'handled' | 'deferred' {
-    if (this.host.line.hasWake(runId) && this.host.active.has(runId)) {
-      this.host.line.removeWake(runId, false);
-      const state = this.host.active.get(runId)!;
+    if (this.peers.line.hasWake(runId) && this.facade.active.has(runId)) {
+      this.peers.line.removeWake(runId, false);
+      const state = this.facade.active.get(runId)!;
       const queued = this.context.store.getRun(runId);
       const owed = !!queued && this.owesWake(queued);
       if (owed && this.takesWake(runId, state)) {
         // The wake holds a regular slot from admission until its acknowledgement.
-        this.host.line.unpark(runId);
-        this.host.line.admitWake(runId);
+        this.peers.line.unpark(runId);
+        this.peers.line.admitWake(runId);
         this.deliverAdmittedWake(runId);
       } else if (owed) {
         // The runner may lose its boundary between queueing and admission.
         // Retain the wake, but do not spin on it in this pump pass.
-        this.host.line.enqueueWake(runId, Date.now(), false);
-        this.host.retryWaitAdmission(runId);
+        this.peers.line.enqueueWake(runId, Date.now(), false);
+        this.retryWaitAdmission(runId);
         return 'deferred';
       }
       return 'handled';

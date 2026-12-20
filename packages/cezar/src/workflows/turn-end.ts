@@ -150,6 +150,17 @@ export type TurnEndOutcome =
   | { kind: 'running' }
   | { kind: 'park'; keepsSlot: boolean }
   | { kind: 'done' };
+
+/** The outcome a settled turn reached, for the parity cells that prove which path ran
+ *  (hearsay-tools/cezarion#1809, which removed the handoff heartbeat line that recorded it). No
+ *  outcome for the completion gate's refusal outside a turn end, nor while input readiness waits. */
+export function settledTurnOutcome(
+  _runId: string,
+  entry: 'turn-end' | 'ack' | 'ready' | 'gate' | 'reply-timer',
+  outcome: TurnEndOutcome,
+): TurnEndOutcome | undefined {
+  return entry === 'gate' || (entry === 'ready' && outcome.kind === 'readiness') ? undefined : outcome;
+}
 /** The turn-end rule's notes (hearsay-tools/cezarion#1234). */
 export const NO_WAIT_NUDGE_NOTE = 'no wait or done — reminding the agent once';
 export const NO_WAIT_NOTE = 'waiting for you: the agent ended its turn without a wait or done';

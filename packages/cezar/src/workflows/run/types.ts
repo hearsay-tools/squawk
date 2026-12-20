@@ -1,19 +1,26 @@
 import type { Home } from '../../home/home.ts';
 import type { TrackedWork } from './tracked-work.ts';
-import type { HumanWaitEntry } from '@open-mercato/cezar-contract/waits';
+import type { HumanWaitEntry, PluginWaitEntry, PrWaitEntry, ProcessWaitEntry, RequestWaitEntry, TaskWaitEntry, TimerWaitEntry, WaitVia } from '@open-mercato/cezar-contract/waits';
+import type { SquawkDoneAnswer, SquawkDoneRequest, SquawkWaitRequestInput } from '@open-mercato/cezar-contract/wait-tools';
 import type { AskRequest } from '../../core/ask.ts';
 import type { UiEventSink } from '../../runs/ui-event-sink.ts';
 import type { DoneRequest } from './turn-boundary.ts';
 import type { ContentBlock, ToolGrant } from '../../core/agent-runner.ts';
 import type { ResolvedLaunchParts } from '../../core/launch-registry.ts';
-import type { CiToolSession } from '../../ci-wait/controller.ts';
+import type { CiToolSession, SquawkToolHandlers } from '../../ci-wait/controller.ts';
+import type { CiResources } from '../../ci-wait/resource-pool.ts';
+import type { CardForgeServices } from '../../core/card-kind-registry.ts';
 import type { LaunchConfig, LaunchSource } from './launch-read-resolver.ts';
 import type { WorkerAccountBinding } from '../../core/execution-identity.ts';
 import type { RunRecord } from '../../runs/store.ts';
+import type { RunWrites } from '../../runs/ports.ts';
 import type { ActiveRun } from '../active-run.ts';
+import type { ContinueRunOptions } from '../continuation-admission.ts';
 import type { PastedContent, PersistedAttachment } from '../pasted-content.ts';
 import type { WorkflowDef, WorkflowStepDef } from '../types.ts';
+import type { MaintenanceClaims } from './maintenance-claims.ts';
 import type { QuestionAnswerSource } from './worker-questions.ts';
+import type { WorkerWorkspacePort } from './worker-workspace-port.ts';
 
 export type { FileBlock, PastedContent, PersistedAttachment } from '../pasted-content.ts';
 
@@ -256,3 +263,33 @@ export interface PersistedAttachments {
 
 /** Only the synchronous delivery of a human answer uses the budget its reset replaced. */
 export type HumanAnswerBudget = { spent: number };
+
+/** RunManager's facade surface for composed run modules. Each module narrows it with `Pick<FacadeHost, ...>`. */
+export interface FacadeHost {
+  cardForge?: CardForgeServices | undefined;
+  unreadInputGraceMs(): number;
+  noWaitNudgeReplyMs(): number | undefined;
+  /** Test seams for the subagent wait's grace and deadline (hearsay-tools/cezarion#2431). */
+  subagentWaitMs(): { graceMs?: number | undefined; deadlineMs?: number | undefined };
+  ciResources: CiResources;
+  workerWorkspaces(): WorkerWorkspacePort | undefined;
+  active: Map<string, ActiveRun>;
+  dropActive(runId: string): void;
+  finishNonWorkerExecution(runId: string): void;
+  runContinuation(runId: string, stepId: string, sessionId: string | undefined, backend: string, prompt: string, images?: PastedContent[], persistedImages?: ContentBlock[], persistedAttachments?: PersistedAttachment[]): Promise<void>;
+  execute(runId: string, workflow: WorkflowDef, input: StartRunInput, startAt?: number): Promise<void>;
+  // Public RunManager methods spied on by tests (kept on FacadeHost so vi.spyOn observes every call).
+  acceptDone(runId: string, generation: string, request: SquawkDoneRequest, signal?: AbortSignal): SquawkDoneAnswer;
+  cancel(runId: string): boolean;
+  claimWorktreeReclaim(runId: string): ReturnType<MaintenanceClaims['claimWorktreeReclaim']>;
+  continueRun(runId: string, opts?: ContinueRunOptions, deferForCapacity?: boolean, conversation?: Parameters<RunWrites['commitWorkerContinuation']>[4]): { ok: boolean; error?: string };
+  deliverConversationInput(runId: string): void;
+  isActive(runId: string): boolean;
+  reconcileWorkerWaits(familyRootId?: string): void;
+  recover(familyRootId?: string): Promise<void>;
+  registerWait(runId: string, request: SquawkWaitRequestInput, via: WaitVia, generation: string, capabilitySignal?: AbortSignal): Promise<PrWaitEntry | TimerWaitEntry | TaskWaitEntry | RequestWaitEntry | ProcessWaitEntry | PluginWaitEntry>;
+  sendMessage(runId: string, content: PastedContent[], messageId?: string): boolean;
+  settleOrphanedWorkerExecution(runId: string, opts?: { admitting?: boolean; fresh?: boolean }): boolean;
+  squawkToolHandlers(runId: string, generation: string): SquawkToolHandlers;
+  startRun(workflow: WorkflowDef, input: StartRunInput, clientRequest?: { id: string; hash: string }): RunRecord;
+}

@@ -10,9 +10,10 @@ import { projectConversationEvents } from '../../features/conversations/conversa
 import { RunStore } from '../../runs/store.ts';
 import { readPersistedRuns } from '../../runs/run-store.testkit.ts';
 import { WorkspaceSemaphore } from '../../workspace/semaphore.ts';
-import { createActiveRun } from '../active-run.ts';
-import * as receipts from './input-receipts.ts';
-import { recordOpeningAccepted } from './input-receipts.ts';
+import { createActiveRun, type ActiveRun } from '../active-run.ts';
+import { unused } from '../unused.testkit.ts';
+import { InputDelivery, type InputDeliveryFacade, type InputDeliveryPeers } from './input-delivery.ts';
+import * as inputTimers from './input-timers.ts';
 import type { AgentSession, AgentEvent } from '../../core/agent-runner.ts';
 import type { SessionTurn } from './types.ts';
 import type { UiEventSink } from '../../runs/ui-event-sink.ts';
@@ -41,26 +42,49 @@ function opening() {
   projectConversationEvents(store, store.getRun(parent.id)!);
   const state = createActiveRun({ cwd: root, pendingHumanAsk: false, autonomous: false });
   state.inputState.selectOpeningInput(message.id);
-  const host = { reconcileWorkerWaits: vi.fn(() => projectConversationEvents(store, store.getRun(parent.id)!)),
-    openDeliveryScope: vi.fn(), flushAgentInputs: vi.fn(), isCurrentState: vi.fn(() => true) };
+  const active = new Map<string, ActiveRun>([[recipient.id, state]]);
+  const reconcileWorkerWaits = vi.fn(() => projectConversationEvents(store, store.getRun(parent.id)!));
+  const calls: string[] = [];
+  const persistAttachment = vi.fn<InputDeliveryPeers['attachments']['persistAttachment']>(() => null);
+  const noteNudgeActivity = vi.fn<InputDeliveryPeers['turnNudges']['noteNudgeActivity']>(() => { calls.push('activity'); });
+  const noteNoWaitNudgeContent = vi.fn<InputDeliveryPeers['turnNudges']['noteNoWaitNudgeContent']>();
+  const flushDeferred = vi.fn<InputDeliveryPeers['queuedInput']['flushDeferred']>(() => { calls.push('deferred'); });
+  const recordWorkerProcess = vi.fn<InputDeliveryPeers['workerExecutions']['recordWorkerProcess']>(() => { calls.push('record'); });
   const context = { createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: root, semaphore: new WorkspaceSemaphore({ home: testHome() }), work: new TrackedWork(), disposed: () => false };
+  const delivery = new InputDelivery(
+    context,
+    unused<InputDeliveryFacade>('facade', { active, reconcileWorkerWaits }),
+    unused<InputDeliveryPeers>('peers', {
+      attachments: unused<InputDeliveryPeers['attachments']>('attachments', { persistAttachment }),
+      turnNudges: unused<InputDeliveryPeers['turnNudges']>('turnNudges', { noteNudgeActivity, noteNoWaitNudgeContent }),
+      queuedInput: unused<InputDeliveryPeers['queuedInput']>('queuedInput', { flushDeferred }),
+      workerExecutions: unused<InputDeliveryPeers['workerExecutions']>('workerExecutions', { recordWorkerProcess }),
+    }),
+    40,
+  );
+  const openDeliveryScope = vi.spyOn(delivery, 'openDeliveryScope').mockImplementation(() => undefined);
+  const flushAgentInputs = vi.spyOn(delivery, 'flushAgentInputs').mockImplementation(() => false);
   const saved = () => readPersistedRuns(root).find(run => run.id === recipient.id)!;
   const deliveries = (id: string) => store.eventLog.readEvents(id).filter(event => event.type === 'conversation-message' && event.delivery === 'delivered');
-  return { parent, recipient, state, host, context, saved, deliveries };
+  return {
+    parent, recipient, state, active, delivery, calls, context, saved, deliveries,
+    reconcileWorkerWaits, openDeliveryScope, flushAgentInputs,
+    persistAttachment, noteNudgeActivity, noteNoWaitNudgeContent, flushDeferred, recordWorkerProcess,
+  };
 }
 
 it('publishes a committed opening receipt once without a live session and retains the replay checkpoint', () => {
   const f = opening();
   expect(f.state.liveSession.session).toBeUndefined();
-  recordOpeningAccepted(f.context, f.host, f.recipient.id, f.state);
-  recordOpeningAccepted(f.context, f.host, f.recipient.id, f.state);
+  f.delivery.recordOpeningAccepted(f.recipient.id, f.state);
+  f.delivery.recordOpeningAccepted(f.recipient.id, f.state);
   const saved = f.saved();
   expect(saved.agentInputs?.[0]?.deliveredAt).toBeDefined();
   expect(saved.agentInputs?.[0]?.consumedAt).toBeUndefined();
   expect(saved.continuationMessage?.agentInputId).toBe(f.state.inputState.openingAgentInputId);
   for (const id of [f.parent.id, f.recipient.id]) expect(f.deliveries(id))
     .toEqual([expect.objectContaining({ deliveredAt: saved.agentInputs![0]!.deliveredAt })]);
-  expect(f.host.reconcileWorkerWaits).toHaveBeenCalledTimes(1);
+  expect(f.reconcileWorkerWaits).toHaveBeenCalledTimes(1);
   expect(store.getRun(f.parent.id)?.delegation).toMatchObject({ conversation: { outcomes: [] } });
 });
 
@@ -68,20 +92,20 @@ it('does not publish a receipt when its durable commit fails', () => {
   const f = opening();
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   vi.spyOn(store, 'commitOutcome').mockImplementation(() => { throw new Error('receipt commit refused'); });
-  recordOpeningAccepted(f.context, f.host, f.recipient.id, f.state);
+  f.delivery.recordOpeningAccepted(f.recipient.id, f.state);
   expect(f.saved().agentInputs?.[0]?.deliveredAt).toBeUndefined();
   expect(f.saved().continuationMessage).toBeDefined();
   for (const id of [f.parent.id, f.recipient.id]) expect(f.deliveries(id)).toEqual([]);
-  expect(f.host.reconcileWorkerWaits).not.toHaveBeenCalled();
+  expect(f.reconcileWorkerWaits).not.toHaveBeenCalled();
 });
 
 it.each(['cancelled', 'stale'] as const)('does not accept an opening receipt from a %s state', mode => {
   const f = opening();
   if (mode === 'cancelled') f.state.liveSession.cancel();
-  else f.host.isCurrentState.mockReturnValue(false);
-  recordOpeningAccepted(f.context, f.host, f.recipient.id, f.state);
+  else f.active.delete(f.recipient.id);
+  f.delivery.recordOpeningAccepted(f.recipient.id, f.state);
   expect(f.saved().agentInputs?.[0]?.deliveredAt).toBeUndefined();
-  expect(f.host.reconcileWorkerWaits).not.toHaveBeenCalled();
+  expect(f.reconcileWorkerWaits).not.toHaveBeenCalled();
 });
 
 function receiptFixture() {
@@ -92,47 +116,40 @@ function receiptFixture() {
   f.state.liveSession.attachSession(session);
   f.state.inputState.resetUnreadInputs();
   f.state.inputState.recordUnreadInput(f.state.inputState.openingAgentInputId!);
-  const calls: string[] = [];
   const turn: SessionTurn = { text: '', scheduleWakeup: undefined, sessionError: undefined };
-  const steps: receipts.InputReceiptSteps = {
-    clearUnread: () => { calls.push('unread'); }, clearHeld: () => { calls.push('held'); },
-    noteActivity: () => { calls.push('activity'); }, persistAttachment: vi.fn(() => null),
-    ready: vi.fn(), pid: vi.fn(), ui: () => { calls.push('ui'); },
-    flushDeferred: () => { calls.push('deferred'); }, recordProcess: () => { calls.push('record'); },
-  };
   const id = f.state.inputState.openingAgentInputId!;
   const accept = () => store.commitOutcome(f.recipient.id, { kind: 'delivered', inputIds: [id], at: new Date().toISOString(), awaitingRead: true });
-  return { ...f, id, session, calls, turn, steps, accept };
+  return { ...f, id, session, turn, accept };
 }
 
 it.each(['absent', 'stale', 'different'] as const)('rejects consumption and close from a %s session after clearing close timers', mode => {
   const f = receiptFixture(); f.accept();
   const session = mode === 'absent' ? undefined : f.session;
-  if (mode === 'stale') f.host.isCurrentState.mockReturnValue(false);
+  if (mode === 'stale') f.active.delete(f.recipient.id);
   if (mode === 'different') f.state.liveSession.attachSession({ ...f.session });
   // Fake time only checks that close cancels both timers; no real-time wait.
   vi.useFakeTimers();
   try {
     f.state.inputState.retainUnreadTimer(setTimeout(vi.fn(), 10_000));
     f.state.inputState.retainHeldTimer(setTimeout(vi.fn(), 10_000));
-    receipts.handleAgentInputConsumed(f.context, f.host, f.recipient.id, f.state, session, [f.id]);
-    receipts.requeueUnreadAtClose(f.context, f.host, f.recipient.id, f.state, session);
+    f.delivery.handleAgentInputConsumed(f.recipient.id, f.state, session, [f.id]);
+    f.delivery.requeueUnreadAtClose(f.recipient.id, f.state, session);
     expect(vi.getTimerCount()).toBe(0);
     expect(f.saved().agentInputs?.[0]).toMatchObject({ deliveredAt: expect.any(String) });
     expect(f.saved().agentInputs?.[0]?.consumedAt).toBeUndefined();
     expect([...f.state.inputState.unreadInputIds!]).toEqual([f.id]);
-    expect(f.host.reconcileWorkerWaits).not.toHaveBeenCalled();
+    expect(f.reconcileWorkerWaits).not.toHaveBeenCalled();
   } finally { vi.useRealTimers(); }
 });
 
 it.each(['cancelled', 'stale', 'empty'] as const)('rejects unread retirement for %s state', mode => {
   const f = receiptFixture(); f.accept();
   if (mode === 'cancelled') f.state.liveSession.cancel();
-  if (mode === 'stale') f.host.isCurrentState.mockReturnValue(false);
-  receipts.retireUnreadInputs(f.context, f.host, f.recipient.id, f.state, mode === 'empty' ? [] : [f.id], true);
+  if (mode === 'stale') f.active.delete(f.recipient.id);
+  f.delivery.retireUnreadInputs(f.recipient.id, f.state, mode === 'empty' ? [] : [f.id], true);
   expect(f.saved().agentInputs?.[0]?.deliveredAt).toBeDefined();
   expect([...f.state.inputState.unreadInputIds!]).toEqual([f.id]);
-  expect(f.host.flushAgentInputs).not.toHaveBeenCalled();
+  expect(f.flushAgentInputs).not.toHaveBeenCalled();
   expect(store.eventLog.readEvents(f.recipient.id).filter(e => e.type === 'note')).toEqual([]);
 });
 
@@ -140,13 +157,13 @@ it.each([true, false])('routes an image once with its step id when saving succee
   const f = receiptFixture();
   // An image is model work too: it stops an autonomous nudge's acknowledgement bound (hearsay-tools/squawk#2443).
   const emitting = f.state.liveSession.session;
-  f.steps.noteActivity = vi.fn((_id, _state, _event, from) => { expect(from).toBe(emitting); f.calls.push('activity'); });
+  f.noteNudgeActivity.mockImplementation((_id, _state, from) => { expect(from).toBe(emitting); f.calls.push('activity'); });
   const attachment = { path: 'image.png', url: '/image.png', mediaType: 'image/png', name: 'image.png' };
-  f.steps.persistAttachment = vi.fn(() => saved ? attachment : null);
+  f.persistAttachment.mockImplementation(() => saved ? attachment : null);
   const emit = vi.fn();
-  expect(receipts.handleReceiptEvent(f.context, f.host, f.steps, f.recipient.id, f.state, f.turn,
+  expect(f.delivery.handleReceiptEvent(f.recipient.id, f.state, f.turn,
     { type: 'image', mediaType: 'image/png', data: 'png' }, 'step-image', emit, emitting)).toBe(true);
-  expect(f.steps.persistAttachment).toHaveBeenCalledWith(f.recipient.id, 'image/png', 'png');
+  expect(f.persistAttachment).toHaveBeenCalledWith(f.recipient.id, 'image/png', 'png');
   expect(emit.mock.calls).toEqual(saved ? [[{ type: 'image', stepId: 'step-image', ...attachment }]] : []);
   expect(f.calls).toEqual(['activity']);
 });
@@ -154,9 +171,11 @@ it.each([true, false])('routes an image once with its step id when saving succee
 it.each([{ type: 'text', text: 'answer\nHSQ:PR=12' },
   { type: 'tool-call', id: 'call', tool: 'Read', input: {} }, { type: 'tool-result', toolCallId: 'call', result: 'ok', isError: false }] satisfies AgentEvent[])('orders timer and activity effects for $type', event => {
   const f = receiptFixture();
-  f.steps.noteActivity = () => { expect(f.turn.text).toBe(''); f.calls.push('activity'); };
+  vi.spyOn(inputTimers, 'clearUnreadInputTimer').mockImplementation(() => { f.calls.push('unread'); });
+  vi.spyOn(inputTimers, 'clearHeldHumanInputTimer').mockImplementation(() => { f.calls.push('held'); });
+  f.noteNudgeActivity.mockImplementation(() => { expect(f.turn.text).toBe(''); f.calls.push('activity'); });
   const emit = vi.fn(() => { expect(f.turn.text).toBe('answer\nHSQ:PR=12'); f.calls.push('emit'); });
-  const handled = receipts.handleReceiptEvent(f.context, f.host, f.steps, f.recipient.id, f.state, f.turn, event, 'step-text', emit, f.state.liveSession.session);
+  const handled = f.delivery.handleReceiptEvent(f.recipient.id, f.state, f.turn, event, 'step-text', emit, f.state.liveSession.session);
   expect(handled).toBe(event.type === 'text');
   expect(f.calls).toEqual(event.type === 'text' ? ['unread', 'held', 'activity', 'emit'] : ['unread', 'held', 'activity']);
   if (event.type === 'text') expect(emit).toHaveBeenCalledWith({ type: 'text', stepId: 'step-text', text: 'answer' });
@@ -166,12 +185,12 @@ it.each([{ type: 'text', text: 'answer\nHSQ:PR=12' },
 it.each([true, false])('accepts opening before UI only for continuation=%s', continuation => {
   const f = receiptFixture();
   const sink = {} as UiEventSink;
-  f.steps.ui = (_id, _state, _sink, event) => {
+  const onUi = (_id: string, _state: ActiveRun, _sink: UiEventSink, event: { type: string }) => {
     if (event.type === 'turn.started') expect(!!f.saved().agentInputs?.[0]?.deliveredAt).toBe(continuation);
     f.calls.push('ui');
   };
-  f.host.reconcileWorkerWaits.mockImplementation(() => { f.calls.push('receipt'); });
-  const callbacks = receipts.inputReceiptCallbacks(f.context, f.host, f.steps, f.recipient.id, f.state, () => f.session, f.turn, sink, continuation);
+  f.reconcileWorkerWaits.mockImplementation(() => { f.calls.push('receipt'); });
+  const callbacks = f.delivery.inputReceiptCallbacks(f.recipient.id, f.state, () => f.session, sink, continuation, onUi);
   callbacks.onUiEvent({ type: 'item.completed', item: { id: 'message', kind: 'message', role: 'assistant', text: 'complete' } });
   callbacks.onUiEvent({ type: 'turn.started', turnId: 'turn' });
   expect(f.calls).toEqual(continuation ? ['ui', 'receipt', 'ui'] : ['ui', 'ui']);
@@ -187,18 +206,17 @@ it.each(['consume', 'opening', 'bundled', 'close'] as const)('warns and skips re
   const run = () => invokeReceipt(operation, f);
   expect(run).not.toThrow();
   expect(f.saved()).toEqual(before);
-  expect(f.host.reconcileWorkerWaits).not.toHaveBeenCalled();
+  expect(f.reconcileWorkerWaits).not.toHaveBeenCalled();
   expect(warn).toHaveBeenCalledWith(expect.stringContaining('refused'));
   if (operation === 'bundled' || operation === 'close') expect(f.state.inputState.bundledInputIds).toBeUndefined();
 });
 
 function invokeReceipt(operation: string, f: ReturnType<typeof receiptFixture>) {
-  const args = [f.context, f.host, f.recipient.id, f.state] as const;
   switch (operation) {
-    case 'consume': return receipts.handleAgentInputConsumed(...args, f.session, [f.id]);
-    case 'opening': return receipts.recordOpeningAccepted(...args);
-    case 'bundled': return receipts.readBundledInputs(...args);
-    case 'close': return receipts.requeueUnreadAtClose(...args, f.session);
+    case 'consume': return f.delivery.handleAgentInputConsumed(f.recipient.id, f.state, f.session, [f.id]);
+    case 'opening': return f.delivery.recordOpeningAccepted(f.recipient.id, f.state);
+    case 'bundled': return f.delivery.readBundledInputs(f.recipient.id, f.state);
+    case 'close': return f.delivery.requeueUnreadAtClose(f.recipient.id, f.state, f.session);
   }
 }
 
@@ -210,12 +228,12 @@ it.each(['latched', 'interrupt', 'event'] as const)('preserves durable unread in
   if (failure === 'latched') f.state.inputState.recordInputError('earlier failure');
   if (failure === 'interrupt') vi.mocked(f.session.interrupt).mockImplementation(() => { throw new Error('interrupt refused'); });
   if (failure === 'event') append.mockImplementation(() => { throw new Error('event refused'); });
-  const retire = () => receipts.retireUnreadInputs(f.context, f.host, f.recipient.id, f.state, [f.id], true);
+  const retire = () => f.delivery.retireUnreadInputs(f.recipient.id, f.state, [f.id], true);
   if (failure === 'interrupt') expect(retire).toThrow('interrupt refused');
   else expect(retire).not.toThrow();
   expect(f.saved().agentInputs?.[0]?.deliveredAt).toBeDefined();
   expect([...f.state.inputState.unreadInputIds!]).toEqual([f.id]);
-  expect(f.host.flushAgentInputs).not.toHaveBeenCalled();
+  expect(f.flushAgentInputs).not.toHaveBeenCalled();
   assertRetirementTail(f, failure, append, error);
 });
 
@@ -233,9 +251,9 @@ function assertRetirementTail(f: ReturnType<typeof receiptFixture>, failure: str
 it('finishes setup in order before attaching close result handling', async () => {
   const f = receiptFixture(); f.accept();
   const register = vi.spyOn(processes, 'registerRunProcess').mockImplementation(() => { f.calls.push('register'); });
-  f.host.flushAgentInputs.mockImplementation(() => { f.calls.push('inputs'); });
+  f.flushAgentInputs.mockImplementation(() => { f.calls.push('inputs'); return false; });
   const session = { ...f.session, pid: 12345 }; f.state.liveSession.attachSession(session);
-  const result = receipts.sessionResultWithReceipts(f.context, f.host, f.steps, f.recipient.id, f.state, session, () => { f.calls.push('prepared'); });
+  const result = f.delivery.sessionResultWithReceipts(f.recipient.id, f.state, session, () => { f.calls.push('prepared'); });
   expect(f.calls).toEqual(['deferred', 'inputs', 'register', 'record', 'prepared']);
   expect(register).toHaveBeenCalledWith(f.recipient.id, 12345);
   await result;
@@ -245,13 +263,13 @@ it.each(['deferred', 'inputs', 'register', 'record'] as const)('does not prepare
   const f = receiptFixture();
   const order = ['deferred', 'inputs', 'register', 'record'];
   const step = (name: string) => { f.calls.push(name); if (name === failure) throw new Error(name); };
-  f.steps.flushDeferred = () => step('deferred');
-  f.host.flushAgentInputs.mockImplementation(() => step('inputs'));
+  f.flushDeferred.mockImplementation(() => step('deferred'));
+  f.flushAgentInputs.mockImplementation(() => { step('inputs'); return false; });
   vi.spyOn(processes, 'registerRunProcess').mockImplementation(() => step('register'));
-  f.steps.recordProcess = () => step('record');
+  f.recordWorkerProcess.mockImplementation(() => step('record'));
   const result = vi.spyOn(f.session.result, 'finally');
   const prepared = vi.fn();
-  expect(() => receipts.sessionResultWithReceipts(f.context, f.host, f.steps, f.recipient.id, f.state, { ...f.session, pid: 12345 }, prepared)).toThrow(failure);
+  expect(() => f.delivery.sessionResultWithReceipts(f.recipient.id, f.state, { ...f.session, pid: 12345 }, prepared)).toThrow(failure);
   expect(f.calls).toEqual(order.slice(0, order.indexOf(failure) + 1));
   expect(prepared).not.toHaveBeenCalled(); expect(result).not.toHaveBeenCalled();
 });
@@ -261,9 +279,9 @@ it.each(['cancelled', 'empty'] as const)('takes bundled IDs without a commit for
   f.state.inputState.bundleInputs(mode === 'empty' ? [] : [f.id]);
   if (mode === 'cancelled') f.state.liveSession.cancel();
   const commit = vi.spyOn(store, 'commitOutcome');
-  receipts.readBundledInputs(f.context, f.host, f.recipient.id, f.state);
+  f.delivery.readBundledInputs(f.recipient.id, f.state);
   expect(f.state.inputState.bundledInputIds).toBeUndefined();
   expect(commit).not.toHaveBeenCalled();
   expect(f.saved().agentInputs?.[0]?.consumedAt).toBeUndefined();
-  expect(f.host.reconcileWorkerWaits).not.toHaveBeenCalled();
+  expect(f.reconcileWorkerWaits).not.toHaveBeenCalled();
 });

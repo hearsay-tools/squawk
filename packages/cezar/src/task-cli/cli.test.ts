@@ -457,8 +457,8 @@ describe('cez task', () => {
     it('reading a settled worker via hsq task result does not clear the supervisor done gate', async () => {
       const parentId = await start('parent');
       const childId = ctx.worker(parentId);
-      const gen = ctx.store.workerExecutions.commitWorkerExecutionStart(childId);
-      ctx.store.workerExecutions.commitWorkerExecutionComplete(childId, gen);
+      const gen = ctx.store.taskExecutions.commitTaskExecutionStart(childId, { subject: 'worker' });
+      ctx.store.taskExecutions.commitTaskExecutionComplete(childId, gen);
       setRunStatus(ctx.store, childId, RUN_STATUS.done);
 
       expect(await run(['result', childId])).toBe(0);
@@ -933,7 +933,7 @@ describe('cez task', () => {
 
       // Simulate an orphaned worker recovered after crash: run failed mid-step, private execution
       // proof is still phase=starting, and its recorded controller process is already gone.
-      const generation = session.store.workerExecutions.commitWorkerExecutionStart(childId);
+      const generation = session.store.taskExecutions.commitTaskExecutionStart(childId, { subject: 'worker' });
       writeFileSync(join(session.dataDir, 'runs', `${childId}.processes.json`), JSON.stringify({
         generation,
         controller: { pid: 2_147_483_001, startToken: '100' },
@@ -953,7 +953,7 @@ describe('cez task', () => {
       const exit = await runInSession(['result', childId]);
       expect(exit, JSON.stringify(lastSession())).toBe(0);
       expect(taskResultSchema.parse(lastSession())).toMatchObject({ taskId: childId, settled: true, partial: true, status: RUN_STATUS.failed });
-      expect(session.store.workerExecutions.readWorkerExecution(childId)).toMatchObject({ generation, phase: 'complete' });
+      expect(session.store.taskExecutions.readTaskExecution(childId)).toMatchObject({ generation, phase: 'complete' });
       expect(session.store.getRun(session.parent.id)?.workerAcknowledgements?.some((a) => a.workerId === childId)).toBe(true);
     });
 

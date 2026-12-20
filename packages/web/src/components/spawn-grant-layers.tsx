@@ -1,25 +1,28 @@
 import { useId } from 'react'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import {
-  Badge,
-  Input,
-  Label,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-  cn,
-} from '@hearsay-tools/squawk/cockpit-kit'
+} from '@/components/ui/select'
+import { cn } from '@/lib/utils'
 import {
   MAX_LIVE_WORKERS,
   WORKSPACE_KIND_OPTIONS,
   hopAllowsSpawning,
+  updateHopKinds,
+  updateHopLive,
   type HopDraft,
   type HopKey,
+  type SpawnGrantDraft,
   type WorkspaceKindsChoice,
-} from './workers-draft'
+} from './spawn-grant-draft'
 
-export interface LayerCardProps {
+interface LayerCardProps {
   hopKey: HopKey
   stepLabel: string
   title: string
@@ -38,7 +41,7 @@ function statusMeta(hop: HopDraft, parentBlocked: boolean): { label: string; var
   return { label: 'Off', variant: 'outline' }
 }
 
-export function LayerCard({
+function LayerCard({
   hopKey,
   stepLabel,
   title,
@@ -136,6 +139,65 @@ export function LayerCard({
           {error}
         </p>
       ) : null}
+    </div>
+  )
+}
+
+export interface SpawnGrantLayersProps {
+  draft: SpawnGrantDraft
+  errors: Partial<Record<HopKey, string>>
+  disabled?: boolean
+  onChange: (next: SpawnGrantDraft) => void
+}
+
+/** Three-hop (4-layer) delegation editor shared by Settings → Workers and the Workflow builder. */
+export function SpawnGrantLayers({
+  draft,
+  errors,
+  disabled = false,
+  onChange,
+}: SpawnGrantLayersProps) {
+  const hop2Blocked = !hopAllowsSpawning(draft.hop1)
+  const hop3Blocked = hop2Blocked || !hopAllowsSpawning(draft.hop2)
+
+  return (
+    <div className="flex flex-col gap-3">
+      <LayerCard
+        hopKey="hop1"
+        stepLabel="Hop 1"
+        title="Root → L1 workers"
+        description="Direct workers a root task can start (default: isolated worktree & shared workspace, up to 32 live)."
+        hop={draft.hop1}
+        parentBlocked={false}
+        disabled={disabled}
+        error={errors.hop1}
+        onKindsChange={(next) => onChange(updateHopKinds(draft, 'hop1', next))}
+        onLiveChange={(next) => onChange(updateHopLive(draft, 'hop1', next))}
+      />
+      <LayerCard
+        hopKey="hop2"
+        stepLabel="Hop 2"
+        title="L1 → L2 sub-workers"
+        description="Sub-workers each Level 1 worker can start (default: shared workspace only, 1 live at a time)."
+        hop={draft.hop2}
+        parentBlocked={hop2Blocked}
+        disabled={disabled}
+        error={errors.hop2}
+        onKindsChange={(next) => onChange(updateHopKinds(draft, 'hop2', next))}
+        onLiveChange={(next) => onChange(updateHopLive(draft, 'hop2', next))}
+      />
+      <LayerCard
+        hopKey="hop3"
+        stepLabel="Hop 3"
+        title="L2 → L3 sub-workers"
+        description="Deepest allowed delegation hop; Level 3 workers cannot spawn further workers (default: off)."
+        hop={draft.hop3}
+        parentBlocked={hop3Blocked}
+        disabled={disabled}
+        error={errors.hop3}
+        onKindsChange={(next) => onChange(updateHopKinds(draft, 'hop3', next))}
+        onLiveChange={(next) => onChange(updateHopLive(draft, 'hop3', next))}
+      />
     </div>
   )
 }

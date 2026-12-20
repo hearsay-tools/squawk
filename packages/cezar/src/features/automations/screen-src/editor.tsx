@@ -28,8 +28,10 @@ import {
   useRunnerAvailability,
   modelsForRunner,
   RUNNER_DEFAULT_LABEL,
+  spawnGrantDraft,
 } from '@hearsay-tools/squawk/cockpit-kit'
 import type { Runner } from '@hearsay-tools/squawk/plugin/contract/runner'
+import type { ConfiguredSpawnGrant } from '@hearsay-tools/squawk/plugin/contract/spawn-grant'
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import type { AutomationDefinition, AutomationKind } from '@hearsay-tools/squawk/plugin/contract/automations'
 
@@ -194,11 +196,12 @@ function useTaskAccess(name: 'workers' | 'conversations') {
 
 /** The right rail's switches, as New Task's Execution settings card holds them: how a run goes,
  *  what happens after Done, what its agents may use, and whether the automation is on. */
-function ExecutionFields({ draft, patch, saving, automation }: {
+function ExecutionFields({ draft, patch, saving, automation, workflowSpawnGrant }: {
   draft: AutomationDraft
   patch: (next: Partial<AutomationDraft>) => void
   saving: boolean
   automation?: AutomationDefinition | undefined
+  workflowSpawnGrant?: ConfiguredSpawnGrant | undefined
 }) {
   const workers = useTaskAccess('workers')
   const conversations = useTaskAccess('conversations')
@@ -214,7 +217,16 @@ function ExecutionFields({ draft, patch, saving, automation }: {
       <div data-embedded="" className="grid min-w-0">
         <ToggleRow label="Autonomous" help="Runs without waiting for answers." checked={draft.autonomous} onChange={(autonomous) => patch({ autonomous })} />
         <CompletionControls embedded archiveWhenDone={draft.archiveWhenDone} autoMergePr={draft.autoMergePr} onChange={patch} disabled={saving} />
-        <TaskAccessControls embedded allowWorkers={draft.allowWorkers} allowMessaging={draft.allowMessaging} onChange={patch} disabled={saving} workers={workers} conversations={conversations} />
+        <TaskAccessControls embedded allowWorkers={draft.allowWorkers} allowMessaging={draft.allowMessaging} onChange={patch} disabled={saving} workers={workers} conversations={conversations}>
+          {workers === 'available' && workflowSpawnGrant ? (
+            <p
+              data-slot="workflow-delegation-summary"
+              className="border-t border-border py-2.5 text-xs leading-relaxed text-muted-foreground"
+            >
+              Workflow delegation: <span className="font-medium text-foreground">{spawnGrantDraft.effectiveDepthSummary(workflowSpawnGrant)}</span>
+            </p>
+          ) : null}
+        </TaskAccessControls>
         <ToggleRow label={enableLabel} help={enableHelp} checked={draft.enabled} onChange={(enabled) => patch({ enabled })} />
       </div>
       {automation ? <p className="text-xs break-words text-muted-foreground">These settings apply to future tasks. Existing tasks keep their settings.</p> : null}
@@ -222,12 +234,21 @@ function ExecutionFields({ draft, patch, saving, automation }: {
   )
 }
 
-function useProjectTaskAccessDefaults(): { allowWorkers: boolean; allowMessaging: boolean } {
+function useTaskAccessDefaults(workflowName: string | undefined): {
+  allowWorkers: boolean
+  allowMessaging: boolean
+  workflowSpawnGrant?: ConfiguredSpawnGrant | undefined
+} {
   const config = useConfig()
-  return resolveAccessDefaults({
-    allowWorkers: config.data?.effectiveAllowWorkers,
-    allowMessaging: config.data?.effectiveAllowMessaging,
-  })
+  const workflows = useWorkflows()
+  const workflow = workflowName ? workflows.data?.workflows.find((item) => item.name === workflowName) : undefined
+  return {
+    ...resolveAccessDefaults({
+      allowWorkers: workflow?.allowWorkers ?? config.data?.effectiveAllowWorkers,
+      allowMessaging: workflow?.allowMessaging ?? config.data?.effectiveAllowMessaging,
+    }),
+    ...(workflow?.spawnGrant ? { workflowSpawnGrant: workflow.spawnGrant } : {}),
+  }
 }
 
 function resolveEffectiveDraft(
@@ -263,8 +284,8 @@ export function AutomationEditor({ automation, forge, timeZone, onSaved, onReloa
   onSaved: () => void
   onReload?: () => void
 }) {
-  const accessDefaults = useProjectTaskAccessDefaults()
-  const [draft, setDraft] = useState<AutomationDraft>(() => fromDefinition(automation, accessDefaults))
+  const [draft, setDraft] = useState<AutomationDraft>(() => fromDefinition(automation))
+  const accessDefaults = useTaskAccessDefaults(draft.workflow)
   const [touchedAccess, setTouchedAccess] = useState<{ allowWorkers?: boolean; allowMessaging?: boolean }>({})
   const [revision, setRevision] = useState(automation?.revision)
   const [failure, setFailure] = useState<Failure>()
@@ -358,7 +379,7 @@ export function AutomationEditor({ automation, forge, timeZone, onSaved, onReloa
 
         <aside className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)] gap-3 md:gap-4 md:sticky md:top-4 md:col-start-2 md:row-span-2 md:row-start-1">
           <Section title="Execution settings" icon={<SlidersHorizontalIcon aria-hidden="true" className="size-[18px] shrink-0 text-accent-text" />} section="execution" failure={failure}>
-            <ExecutionFields draft={effectiveDraft} patch={patch} saving={saving} automation={automation} />
+            <ExecutionFields draft={effectiveDraft} patch={patch} saving={saving} automation={automation} workflowSpawnGrant={accessDefaults.workflowSpawnGrant} />
           </Section>
           {isSchedule
             ? <NextRunsPreview schedule={draft.schedule} timeZone={timeZone} />

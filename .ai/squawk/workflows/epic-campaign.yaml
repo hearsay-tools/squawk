@@ -1,0 +1,15 @@
+name: epic-campaign
+description: Run a multi-phase epic campaign with supervised phase coordinators (3 delegation hops).
+allowWorkers: true
+allowMessaging: true
+spawnGrant:
+  kinds: [owned-isolated, shared]
+  live: 32
+  children:
+    kinds: [owned-isolated, shared]
+    live: 16
+    children:
+      kinds: [shared]
+      live: 1
+skills:
+  - campaign

@@ -54,7 +54,7 @@ export const RUNNER_ID_READERS = [
   { reader: 'Record schema: runner, removedRunner, step backend and removedBackend', file: 'packages/contract/src/runs.ts', anchor: 'removedBackend' },
   { reader: 'latestSession and removedRunnerStepAfter: the session for terminal hand-off and Continue', file: 'packages/contract/src/run-predicates.ts', anchor: 'export function latestSession' },
   { reader: 'Usage-limit account holds: the account of the next turn', file: 'packages/cezar/src/workflows/execution-account.ts', anchor: 'latestSession(run)' },
-  { reader: 'Queued and interrupted revival', file: 'packages/cezar/src/workflows/run/queued-revival.ts', anchor: 'run.removedRunner' },
+  { reader: 'Queued and interrupted revival', file: 'packages/cezar/src/workflows/run/run-control.ts', anchor: 'run.removedRunner' },
   { reader: 'Scheduling of queued runs', file: 'packages/cezar/src/workflows/run-scheduling.ts', anchor: 'run.removedRunner' },
   { reader: 'Queue watchdog: a run on an unregistered runner waits', file: 'packages/cezar/src/workflows/run/run-line.ts', anchor: 'waitsForUnregisteredRunner(' },
   { reader: 'Start and resume of a saved run', file: 'packages/cezar/src/workflows/run.ts', anchor: 'removedRunner' },
@@ -153,7 +153,6 @@ export function formatRunnerReaders(readers) {
  *  Such a record names its file by its path, not its content, so a move renames it. */
 export const PATH_PIN_DIRS = [
   '.github/mutants/equivalent',
-  'packages/cezar/src/file-length.baseline',
 ];
 
 /** The tracked and untracked, not ignored, records under PATH_PIN_DIRS whose path names the file. */

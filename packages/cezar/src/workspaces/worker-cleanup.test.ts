@@ -38,7 +38,7 @@ describe('WorkerCleanup on the run lifecycle', () => {
     publishRunWrite(lifecycle, run, snapshotRun({ ...run, status: RUN_STATUS.running }));
     await new Promise<void>(resolve => setImmediate(resolve));
     expect(releases(serialized, run.id)).toBe(0);
-    // `commitWorkerExecutionComplete`'s second publish: `before` equals `run`, so no status change.
+    // `commitTaskExecutionComplete`'s second publish: `before` equals `run`, so no status change.
     phase = 'complete';
     lifecycle.publish('run.updated', { run, before: snapshotRun(run) });
     await new Promise<void>(resolve => setImmediate(resolve));

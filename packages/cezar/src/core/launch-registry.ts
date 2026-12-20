@@ -6,7 +6,7 @@
  */
 import type { SpawnGrant, WorkerWorkspace } from '@open-mercato/cezar-contract';
 import type { Home } from '../home/home.ts';
-import type { RunAccess, RunEventLog, RunLookup, TaskExecutions, WorkerExecutions } from '../runs/ports.ts';
+import type { RunAccess, RunEventLog, RunLookup, TaskExecutions } from '../runs/ports.ts';
 import { productEnv, productEnvEntries } from './product-env.ts';
 import { createKeyedRegistry } from './registry.ts';
 
@@ -56,7 +56,6 @@ export interface LaunchRunSnapshot {
 export type LaunchRunStore = RunLookup & { readonly eventLog: Pick<RunEventLog, 'appendEvent'> } & Partial<{
   readonly claims: Pick<RunAccess, 'writeRefusal'>;
   readonly taskExecutions: Pick<TaskExecutions, 'spawnScope'>;
-  readonly workerExecutions: Pick<WorkerExecutions, 'spawnScope'>;
 }>;
 
 /** What a launch part reads. `env` holds the profile env and the entries of earlier parts. */

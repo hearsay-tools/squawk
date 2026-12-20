@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import type { CiWait } from '@open-mercato/cezar-contract';
 import { CiWatcherSupervisor } from '../features/pull-requests/supervisor.ts';
 import { GithubCiClient } from '../features/github/ci-wait/github.ts';
+import { fileIncludes } from '../file-text.testkit.ts';
 const fixture = fileURLToPath(new URL('../features/github/ci-wait/__fixtures__/gh.mjs', import.meta.url));
 const supervisors: CiWatcherSupervisor[] = [];
 const dirs: string[] = [];
@@ -54,14 +55,14 @@ describe('bounded GitHub supervisor',()=>{
   const dir=await mkdtemp(join(tmpdir(),'ci-wait-')); dirs.push(dir); const log=join(dir,'log');
   // github.watch() starts only after a pending snapshot (three sequential fixture spawns),
   // so waiting on a fixed budget for the log line loses under load. Resolve the instant
-  // the call itself happens; the log wait below then spans only the spawned fixture's boot.
+  // the call itself happens; the spawned fixture's own log write then ends the wait below.
   const github=new GithubCiClient({command:{file:process.execPath,args:[fixture]},env:{...process.env,CI_FIXTURE_MODE:'stubborn',CI_FIXTURE_OWNER:String(process.pid),CI_FIXTURE_LOG:log}});
   let onWatch!: ()=>void; const watchInvoked=new Promise<void>(resolve=>{onWatch=resolve;});
   const realWatch=github.watch.bind(github);
   github.watch=(pr,signal)=>{const pendingWatch=realWatch(pr,signal); onWatch(); return pendingWatch;};
   const s=supervisor('stubborn',{},github); const controller=new AbortController(); const pending=s.watch(wait(),controller.signal);
   await watchInvoked;
-  await vi.waitFor(async()=>{ expect(await readFile(log,'utf8')).toContain('--watch'); }, { timeout: 10_000 });
+  await fileIncludes(log,'--watch');
   controller.abort(); expect((await pending).outcome).toBe('cancelled');
   const calls=(await readFile(log,'utf8')).trim().split('\n').map(line=>JSON.parse(line) as {args:string[];pid:number});
   expect(calls.find(c=>c.args.includes('--watch'))?.args).toEqual(['pr','checks','12','--repo','github.com/org/repo','--watch','--interval','30']);

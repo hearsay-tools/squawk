@@ -2,9 +2,11 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ConfiguredSpawnGrant } from '@hearsay-tools/squawk/plugin/contract/spawn-grant'
 import type { ConfigResponse } from '@hearsay-tools/squawk/plugin/contract/workspace'
+import { spawnGrantDraft } from '@hearsay-tools/squawk/cockpit-kit'
 import { renderWithCockpitKit, SettingsDraftScope } from '@hearsay-tools/squawk/cockpit-kit/test'
-import { DEFAULT_SPAWN_GRANT, draftToGrant, effectiveDepthSummary, grantToDraft, updateHopKinds } from './workers-draft'
 import { WorkersSettingsSection } from './workers-settings-section'
+
+const { DEFAULT_SPAWN_GRANT, draftToGrant, effectiveDepthSummary, grantToDraft, updateHopKinds } = spawnGrantDraft
 
 function makeConfig(overrides: Partial<ConfigResponse> = {}): ConfigResponse {
   return {

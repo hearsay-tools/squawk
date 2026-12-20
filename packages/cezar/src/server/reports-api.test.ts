@@ -83,12 +83,12 @@ describe('project reports', () => {
     const second = await publish(run.id, 'second.htm');
     setRunStatus(store, run.id, RUN_STATUS.done);
     store.persistence.flush();
-    // Wait for the settlement listener's serialized work, without invoking list/reconcile.
-    await vi.waitFor(() => {
-      const db = new DatabaseSync(join(dataDir, 'runs.db'), { readOnly: true });
-      try { expect(db.prepare('SELECT id FROM artifacts WHERE id = ?').get(second.id)).toBeTruthy(); }
-      finally { db.close(); }
-    }, { timeout: 10_000 });
+    // The status write queued the settlement refresh on the index's serial queue at once; wait
+    // for that queue, without invoking list/reconcile.
+    await reportsIndex(store).idle();
+    const db = new DatabaseSync(join(dataDir, 'runs.db'), { readOnly: true });
+    try { expect(db.prepare('SELECT id FROM artifacts WHERE id = ?').get(second.id)).toBeTruthy(); }
+    finally { db.close(); }
   });
 
   it('reconciles a run that was live in another process and settled between shelf queries', async () => {

@@ -11,10 +11,11 @@ import { type RunRecord, RunStore } from '../../runs/store.ts';
 import { WorkspaceSemaphore } from '../../workspace/semaphore.ts';
 import { createActiveRun, type ActiveRun } from '../active-run.ts';
 import { unused } from '../unused.testkit.ts';
-import { TurnSettler } from './turn-settler.ts';
+import { TurnSettler, type TurnSettlerPeers } from './turn-settler.ts';
 import { HumanWaits } from './human-waits.ts';
 import { WorkerQuestions } from './worker-questions.ts';
 import type { RunModuleContext } from './types.ts';
+import * as turnEnd from '../turn-end.ts';
 import type { TurnEndOutcome } from '../turn-end.ts';
 import { clearIdleTimer } from './input-timers.ts';
 import * as boundary from './turn-boundary.ts';
@@ -44,10 +45,10 @@ export function traceBoundary(log: string[], observe?: (state: ActiveRun, event:
 interface BoundaryOrderFixture {
   root: string; run: RunRecord; store: RunStore; log: string[]; state: ActiveRun; wire: AgentSession;
   active: Map<string, ActiveRun>; context: RunModuleContext; waitEngine: WaitEngine; humanWaits: HumanWaits; questions: WorkerQuestions;
-  questionHost: ConstructorParameters<typeof WorkerQuestions>[1]; host: ConstructorParameters<typeof TurnSettler>[1];
+  questionHost: ConstructorParameters<typeof WorkerQuestions>[1]; peers: TurnSettlerPeers;
   line: RunLine; settler: TurnSettler;
 }
-export function boundaryOrderFixture(autonomous = false): BoundaryOrderFixture {
+export function boundaryOrderFixture(autonomous = false, moveLabel = 'move'): BoundaryOrderFixture {
   const root = mkdtempSync(join(tmpdir(), 'cez-boundary-order-'));
   const log: string[] = [];
   const store = RunStore.open(join(root, '.ai/squawk'));
@@ -65,38 +66,54 @@ export function boundaryOrderFixture(autonomous = false): BoundaryOrderFixture {
   vi.spyOn(store.eventLog, 'appendEvent').mockImplementation((id, event) => { log.push(`event:${event.type}`); return append(id, event); });
   const flush = store.persistence.flush.bind(store.persistence);
   vi.spyOn(store.persistence, 'flush').mockImplementation(() => { log.push('flush'); flush(); });
+  const move = store.move.bind(store);
+  vi.spyOn(store, 'move').mockImplementation((id, exit, patch, details) => { if (id === run.id) log.push(moveLabel); return move(id, exit, patch, details); });
+  const outcomeSpy = vi.spyOn(turnEnd, 'settledTurnOutcome').mockImplementation((_id, _entry, outcome) => { log.push('outcome'); return outcome; });
   const context = unused<RunModuleContext>('context', { store, repoRoot: root, dataDir: join(root, '.ai/squawk'), disposed: () => false,
     semaphore: unused<WorkspaceSemaphore>('semaphore', { monitoringWakeIntervalMinutes: () => 1, memoryLimitMb: () => 1 }) });
-  const waitEngine = new WaitEngine(context, unused<ConstructorParameters<typeof WaitEngine>[1]>('engine', {
-    withdrawSquawkHumanWaits: id => humanWaits.withdrawSquawkHumanWaits(id),
-  }), 40);
+  const waitEngine = new WaitEngine(context, unused<ConstructorParameters<typeof WaitEngine>[1]>('engine', {}), 40);
   const humanWaits = new HumanWaits(context, { waitEngine, routeWorkerQuestion: call('route', undefined) }, 40);
   type QuestionHost = ConstructorParameters<typeof WorkerQuestions>[1];
   const questionHost = unused<QuestionHost>('workerQuestions', {
     active: id => active.get(id), deliverConversationInput: call('parent-input', undefined), openHumanAlias: (...args) => { log.push('alias'); return humanWaits.openHumanAlias(...args); },
     prepareHumanAsk: value => { log.push('prepare'); humanWaits.prepareHumanAsk(value); },
     markHumanWaitSurfaced: (...args) => { log.push('surfaced'); humanWaits.markHumanWaitSurfaced(...args); },
-    routeWorkerQuestion: call('route', undefined),
   });
   const questions = new WorkerQuestions(context, questionHost, 40);
-  type Host = ConstructorParameters<typeof TurnSettler>[1];
-  const line = unused<RunLine>('line', { park: call('line-park', undefined), isParked: () => false,
-    inPool: () => false, joinPool: call('join', undefined) });
-  const host = unused<Host>('settler', {
-    waitEngine, humanWaits, line, workerQuestions: questions,
-    completionGateHost: unused<Host['completionGateHost']>('completionGate', { parentCompletionBlockers: () => [] }),
-    subagentWaits: unused<Host['subagentWaits']>('subagents', { holdsLiveSubagents: () => false, atTurnEnd: call('subagents', undefined) }),
-    move: (id, exit, patch, details) => { log.push('move'); return store.move(id, exit, patch, details); },
-    releaseSlot: call('release', undefined), queueWaitWake: call('wake', undefined), leaveMonitoringPool: call('leave-pool', undefined),
-    noticeParkedWorker: call('notice', undefined), canAutoContinue: () => true, countAutomaticWakes: () => 0,
-    hasQueuedAgentInputs: () => false, workerExecutionStopped: () => false, executionBlockedByRootFinish: () => false,
-    settledTurnOutcome: (_id, _entry, outcome) => { log.push('outcome'); return outcome; },
+  const line = unused<RunLine>('line', {
+    park: call('line-park', undefined), isParked: () => false,
+    inPool: () => false, joinPool: call('join', undefined), releaseSlot: call('release', undefined),
   });
-  const settler = new TurnSettler(context, host, 60_000, 40, 'wait for workers', 3600);
+  const peers = unused<TurnSettlerPeers>('settler', {
+    waitEngine, humanWaits, line, workerQuestions: unused<WorkerQuestions>('settler questions', {
+      noticeParkedWorker: call('notice', undefined),
+      routeWorkerQuestion: call('route', undefined),
+      askParentForWorker: (...args) => questions.askParentForWorker(...args),
+    }),
+    subagentWaits: unused<TurnSettlerPeers['subagentWaits']>('subagents', { holdsLiveSubagents: () => false, atTurnEnd: call('subagents', undefined) }),
+    workerExecutions: unused<TurnSettlerPeers['workerExecutions']>('workerExecutions', { isStopped: () => false }),
+    wakeAdmission: unused<TurnSettlerPeers['wakeAdmission']>('wakeAdmission', {
+      automaticWakes: () => 0,
+      queueWaitWake: call('wake', undefined),
+      leaveMonitoringPool: call('leave-pool', undefined),
+    }),
+    turnNudges: unused<TurnSettlerPeers['turnNudges']>('turnNudges', {
+      canAutoContinue: () => true,
+    }),
+    runFinish: unused<TurnSettlerPeers['runFinish']>('runFinish', {
+      monitorsLiveWorkers: () => false,
+    }),
+    inputDelivery: unused<TurnSettlerPeers['inputDelivery']>('inputDelivery', {
+      hasQueuedAgentInputs: () => false,
+      releaseNativeInputs: () => false,
+    }),
+  });
+  const settler = new TurnSettler(context, peers, 60_000, 40, 'wait for workers', 3600);
   traceBoundary(log);
   onTestFinished(async () => {
+    outcomeSpy.mockRestore();
     clearIdleTimer(state); store.persistence.flush(); await store.transcriptFacts.factsWarmIdle(); store.close(); rmSync(root, { recursive: true, force: true });
   });
   log.length = 0;
-  return { root, run, store, log, state, wire, active, context, waitEngine, humanWaits, questions, questionHost, host, line, settler };
+  return { root, run, store, log, state, wire, active, context, waitEngine, humanWaits, questions, questionHost, peers, line, settler };
 }

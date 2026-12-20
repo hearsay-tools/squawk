@@ -1,4 +1,4 @@
-import { Fragment, useId, type ReactNode } from 'react'
+import { Children, Fragment, useId, type ReactNode } from 'react'
 
 import { Switch } from '@/components/ui/switch'
 import type { FeatureAvailability } from '@/lib/capabilities'
@@ -52,7 +52,7 @@ export function TaskAccessControls({
 }) {
   const id = useId()
   const visibleRows = ROWS.filter((row) => (row.key === 'allowWorkers' ? workers : conversations) === 'available')
-  if (visibleRows.length === 0 && !children) return null
+  if (visibleRows.length === 0 && Children.toArray(children).length === 0) return null
   const values = { allowWorkers, allowMessaging }
   return (
     <fieldset data-slot="task-access-controls" data-embedded={embedded || undefined} className="grid min-w-0 gap-3">

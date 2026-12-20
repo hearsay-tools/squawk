@@ -2,7 +2,8 @@ import type { Wait } from '@open-mercato/cezar-contract/waits';
 import { WaitEngine } from './wait-engine.ts';
 import { traceBoundary } from './boundary-order.testkit.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
-import { InputDelivery } from './input-delivery.ts';
+import { InputDelivery, type InputDeliveryFacade, type InputDeliveryPeers } from './input-delivery.ts';
+import * as humanWaitsModule from './human-waits.ts';
 import { unused } from '../unused.testkit.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createActiveRun } from '../active-run.ts';
@@ -13,9 +14,8 @@ import type { UiEventSink } from '../../runs/ui-event-sink.ts';
 import * as rule from '../turn-end.ts';
 import type { CompletionRefusal } from '../completion-policy.ts';
 import type { RunModuleContext, SettledTurn } from './types.ts';
-import { TurnSettler } from './turn-settler.ts';
+import { TurnSettler, type TurnSettlerPeers } from './turn-settler.ts';
 
-type Host = ConstructorParameters<typeof TurnSettler>[1];
 const refusal: CompletionRefusal = { code: 'workers_outstanding', workers: [], message: 'workers remain', liveWorkerIds: ['worker'] };
 const turn: SettledTurn = { stepId: 'step', monitoring: false, humanGate: false, ask: null, done: false, nudgedLastTurn: false };
 const ask = { questions: [{ header: 'Choice', question: 'Which path?' }] };
@@ -37,6 +37,7 @@ function fixture() {
       appendEvent: vi.fn((_id: string, event: { type: string; message?: string }) => { log.push(`event:${event.type}`); }),
     },
     updateRun: vi.fn((_id: string, patch: object) => { log.push(`update:${Object.keys(patch).join(',')}`); }),
+    move: call('move', undefined),
     updateStep: call('step', undefined), persistence: { flush: call('flush', undefined) }, commitWait: call('commitWait', undefined),
   };
   const humanWaits = {
@@ -47,28 +48,77 @@ function fixture() {
     openHumanAlias: call('humanAlias', { source: WAIT_SOURCE.cezar }), showSquawkHumanWait: call('show', undefined),
     surfaceHumanWait: call('surface', undefined),
   };
+  const settledTurnOutcome = vi.spyOn(rule, 'settledTurnOutcome').mockImplementation((_id, _entry, outcome) => {
+    log.push('outcome');
+    return outcome;
+  });
+  vi.spyOn(humanWaitsModule, 'squawkHumanWaitIds').mockImplementation(() => {
+    log.push('withdraw');
+    return [];
+  });
   const host = {
-    humanWaits, line: { isParked: call('isParked', false), inPool: call('inPool', false), park: call('parkLine', undefined) },
+    humanWaits,
+    line: { isParked: call('isParked', false), inPool: call('inPool', false), park: call('parkLine', undefined), releaseSlot: call('release', undefined) },
     waitRegistry: { registerCompletionWait: call('completionWait', undefined) },
-    workerQuestions: { askParentForWorker: call('askParent', undefined) }, completionGateHost: { parentCompletionBlockers: () => [] },
-    move: call('move', undefined), releaseSlot: call('release', undefined), completionGate: call('gate', 'accept' as 'accept' | 'held' | CompletionRefusal),
-    countAutomaticWakes: call('wakes', 0), workerExecutionStopped: () => false,
-    executionBlockedByRootFinish: () => false, submitAgentInput: call('submit', true), flushAgentInputs: call('input', false),
-    hasQueuedAgentInputs: call('queued', false), armUnreadInputTimer: call('unread', undefined), armHeldHumanInputTimer: call('held', undefined),
-    parkOnWaits: call('parkWaits', true), queueWaitWake: call('wake', undefined), leaveMonitoringPool: call('leavePool', undefined),
-    chargeAutomaticWake: call('charge', 1), canAutoContinue: call('canContinue', true),
-    sendTurnEndNudge: call('sendNudge', true), awaitCompletionNudgeReply: call('replyBound', undefined), noticeParkedWorker: call('notice', undefined),
-    routeWorkerQuestion: call('route', undefined), settledTurnOutcome: call('outcome', undefined), armAutonomousNudgeBound: call('nudgeBound', undefined),
+    workerQuestions: { askParentForWorker: call('askParent', undefined), noticeParkedWorker: call('notice', undefined), routeWorkerQuestion: call('route', undefined) },
+    completionGate: call('gate', 'accept' as 'accept' | 'held' | CompletionRefusal),
+    countAutomaticWakes: call('wakes', 0),
+    submitAgentInput: call('submit', true),
+    flushAgentInputs: call('input', false),
+    hasQueuedAgentInputs: call('queued', false),
+    armUnreadInputTimer: call('unread', undefined),
+    armHeldHumanInputTimer: call('held', undefined),
+    parkOnWaits: call('parkWaits', true),
+    queueWaitWake: call('wake', undefined),
+    leaveMonitoringPool: call('leavePool', undefined),
+    chargeAutomaticWake: call('charge', 1),
+    canAutoContinue: call('canContinue', true),
+    sendTurnEndNudge: call('sendNudge', true),
+    awaitCompletionNudgeReply: call('replyBound', undefined),
+    armAutonomousNudgeBound: call('nudgeBound', undefined),
+    settledTurnOutcome,
     subagentWaits: { atTurnEnd: call('subagentsAtTurnEnd', undefined), holdsLiveSubagents: vi.fn(() => false) },
   };
   const semaphore = { monitoringWakeIntervalMinutes: call<number | null>('interval', 1) };
   const context = { store, semaphore } as unknown as RunModuleContext;
-  const waitEngine = new WaitEngine(context, unused<ConstructorParameters<typeof WaitEngine>[1]>('engine', {
-    withdrawSquawkHumanWaits: id => host.humanWaits.withdrawSquawkHumanWaits(id),
-  }), 10);
+  const waitEngine = new WaitEngine(context, unused<ConstructorParameters<typeof WaitEngine>[1]>('engine'), 10);
   const engine = { armWait: vi.spyOn(waitEngine as unknown as { armWait(id: string, wait: Wait): void }, 'armWait').mockImplementation((_id: string, _wait: Wait) => { log.push('armWait'); }) };
   vi.spyOn(waitEngine, 'cancelAll').mockImplementation(() => { log.push('cancelWaits'); });
-  const settler = new TurnSettler(context, { ...host, waitEngine } as unknown as Host, 60_000, 10, 'wait for workers', 3600);
+  const peers = {
+    waitEngine,
+    humanWaits: host.humanWaits,
+    line: host.line,
+    waitRegistry: host.waitRegistry,
+    workerQuestions: host.workerQuestions,
+    subagentWaits: host.subagentWaits,
+    workerExecutions: { isStopped: () => false },
+    wakeAdmission: {
+      automaticWakes: host.countAutomaticWakes,
+      parkOnWaits: host.parkOnWaits,
+      queueWaitWake: host.queueWaitWake,
+      leaveMonitoringPool: host.leaveMonitoringPool,
+      chargeAutomaticWake: host.chargeAutomaticWake,
+    },
+    turnNudges: {
+      canAutoContinue: host.canAutoContinue,
+      sendTurnEndNudge: host.sendTurnEndNudge,
+      awaitCompletionNudgeReply: host.awaitCompletionNudgeReply,
+      armAutonomousNudgeBound: host.armAutonomousNudgeBound,
+    },
+    runFinish: {
+      monitorsLiveWorkers: () => false,
+      completionGate: host.completionGate,
+    },
+    inputDelivery: {
+      submitAgentInput: host.submitAgentInput,
+      flushAgentInputs: host.flushAgentInputs,
+      hasQueuedAgentInputs: host.hasQueuedAgentInputs,
+      armUnreadInputTimer: host.armUnreadInputTimer,
+      armHeldHumanInputTimer: host.armHeldHumanInputTimer,
+      releaseNativeInputs: () => false,
+    },
+  } as unknown as TurnSettlerPeers;
+  const settler = new TurnSettler(context, peers, 60_000, 10, 'wait for workers', 3600);
   log.length = 0;
   return { log, state, session, run, host, engine, store, semaphore, settler };
 }
@@ -200,9 +250,12 @@ describe('turn settler entry orders', () => {
     const f = fixture();
     decide({ kind: 'take-input' }, { kind: 'park' });
     vi.mocked(f.session.holdsHumanInput!).mockReturnValue(true);
-    type InputArgs = ConstructorParameters<typeof InputDelivery>;
-    const input = new InputDelivery(unused<InputArgs[0]>('input context'),
-      unused<InputArgs[1]>('input host'), 10);
+    const input = new InputDelivery(
+      unused<RunModuleContext>('input context'),
+      unused<InputDeliveryFacade>('input facade'),
+      unused<InputDeliveryPeers>('input peers'),
+      10,
+    );
     input.armHeldHumanInputTimer('run', f.state);
     const held = f.state.inputState.heldHumanInputTimer;
     expect(held).toBeDefined();
@@ -231,7 +284,7 @@ describe('turn settler entry orders', () => {
     expect(f.state.inputState.heldHumanInputSince).toBeUndefined();
     expect(f.state.inputState.heldHumanInputExpired).toBeUndefined();
     expect(f.host.parkOnWaits).not.toHaveBeenCalled();
-    expect(f.host.routeWorkerQuestion).not.toHaveBeenCalled();
+    expect(f.host.workerQuestions.routeWorkerQuestion).not.toHaveBeenCalled();
     expect(f.host.settledTurnOutcome).not.toHaveBeenCalled();
   });
 });
@@ -353,7 +406,7 @@ describe('turn settler carrier orders', () => {
     decide({ kind: 'park' });
     expect(f.settler.settleTurn('run', f.state, 'ack', turn)).toBe(true);
     expect(f.host.parkOnWaits).not.toHaveBeenCalled();
-    expect(f.host.releaseSlot).not.toHaveBeenCalled();
+    expect(f.host.line.releaseSlot).not.toHaveBeenCalled();
     expect(f.host.settledTurnOutcome).not.toHaveBeenCalled();
   });
 
@@ -366,7 +419,7 @@ describe('turn settler carrier orders', () => {
     vi.spyOn(f.settler, 'armIdleTimer').mockImplementation((id, state) => { f.log.push('idle'); arm(id, state); });
     f.settler.parkForUser('run', f.state, 'step');
     order(f, ['move', 'flush', 'parkLine', 'leavePool', 'idle', 'release', 'wake']);
-    expect(f.host.move).toHaveBeenCalledWith('run', 'park', {}, { stepId: 'step' });
+    expect(f.store.move).toHaveBeenCalledWith('run', 'park', {}, { stepId: 'step' });
     expect(f.state.boundary.idleTimer).toBeDefined();
   });
 });

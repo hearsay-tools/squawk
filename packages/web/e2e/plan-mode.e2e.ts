@@ -166,7 +166,9 @@ describe('plan mode against a live dry-run server', () => {
 
     browser.click('[data-slot="composer"] textarea')
     browser.fill('[data-slot="composer"] textarea', 'Tighten the flaky suite end to end.')
-    browser.waitForFunction(`document.querySelector('[data-slot="composer"] textarea').value === 'Tighten the flaky suite end to end.' && document.querySelector('[aria-label="Plan task"]:not(:disabled)') !== null`)
+    // The composer's answer to the text is an enabled Plan task button. The overlay below shows
+    // the exact text the composer sent.
+    browser.waitForFunction(`document.querySelector('[aria-label="Plan task"]:not(:disabled)') !== null`)
     browser.click('[aria-label="Plan task"]')
 
     // The overlay arrives with the mock planner's canned chain; no run was started.

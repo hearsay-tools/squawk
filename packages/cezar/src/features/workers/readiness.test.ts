@@ -194,8 +194,8 @@ describe('DelegationService collect and destroy acknowledgement rules', () => {
     f.manager.requestWorkerStop(workerId);
     f.store.eventLog.appendEvent(workerId, { type: 'text', text: 'Completed task.' });
     setRunStatus(f.store, workerId, RUN_STATUS.review);
-    const generation = f.store.workerExecutions.commitWorkerExecutionStart(workerId);
-    f.store.workerExecutions.commitWorkerExecutionComplete(workerId, generation);
+    const generation = f.store.taskExecutions.commitTaskExecutionStart(workerId, { subject: 'worker' });
+    f.store.taskExecutions.commitTaskExecutionComplete(workerId, generation);
     return workerId;
   }
 

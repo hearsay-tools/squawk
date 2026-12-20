@@ -94,6 +94,45 @@ test('a per-step agentProfile loads but cannot compact into the lossless skills 
   assert.equal(skillStackOf(parsed.steps ?? []), null);
 });
 
+test('workflow files preserve top-level delegation config alongside compact skills and reject 4-hop grants', () => {
+  const spawnGrant = {
+    kinds: ['owned-isolated', 'shared'] as const,
+    live: 32,
+    children: {
+      kinds: ['owned-isolated', 'shared'] as const,
+      live: 16,
+      children: { kinds: ['shared'] as const, live: 1 },
+    },
+  };
+  const parsed = workflowFileSchema.parse({
+    name: 'epic-campaign',
+    description: 'Run an epic campaign.',
+    allowWorkers: true,
+    allowMessaging: false,
+    spawnGrant,
+    skills: ['campaign'],
+  });
+  assert.deepEqual(normalizeWorkflowDoc(parsed), {
+    name: 'epic-campaign',
+    description: 'Run an epic campaign.',
+    allowWorkers: true,
+    allowMessaging: false,
+    spawnGrant,
+    steps: [{ id: 'campaign', name: 'campaign', skill: 'campaign', prompt: '{{task}}' }],
+  });
+
+  const fourHop = {
+    kinds: ['shared'],
+    live: 1,
+    children: {
+      kinds: ['shared'],
+      live: 1,
+      children: { kinds: ['shared'], live: 1, children: { kinds: ['shared'], live: 1 } },
+    },
+  };
+  assert.equal(workflowFileSchema.safeParse({ name: 'too-deep', skills: ['campaign'], spawnGrant: fourHop }).success, false);
+});
+
 // #410: a chain of 2+ skills gave every step the SAME task text and shared
 // one run-level handoff journal — a later step's fresh session had nothing
 // telling it "an earlier step's own completion doesn't cover you", so it

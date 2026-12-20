@@ -626,12 +626,6 @@
       "count": 1
     },
     {
-      "file": "workflows/team-skill-materialize.test.ts",
-      "rule": "one-shot-read",
-      "site": "expect(store.getRun(record.id)?.error).toBeUndefined();",
-      "count": 1
-    },
-    {
       "file": "workflows/tool-activity-wiring.test.ts",
       "rule": "one-shot-read",
       "site": "expect(toolActivity.read(record.id, Date.now())).toBeUndefined();",
@@ -899,18 +893,6 @@
       "file": "workflows/worker-parent-attention.testkit.ts",
       "rule": "one-shot-read",
       "site": "expect(waitOf(store.getRun(p.id))?.phase).toBe('parked');",
-      "count": 1
-    },
-    {
-      "file": "workflows/worker-reboot-parity.testkit.ts",
-      "rule": "one-shot-read",
-      "site": "expect(typeof store.workerExecutions.readWorkerProcesses(w.id, next.generation)).toBe('object');",
-      "count": 1
-    },
-    {
-      "file": "workflows/worker-restart-parity.testkit.ts",
-      "rule": "one-shot-read",
-      "site": "expect(store.workerExecutions.readWorkerExecution(w.id)?.generation).not.toBe(proof.generation);",
       "count": 1
     },
     {

@@ -7,7 +7,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import * as retention from '../../runs/retention.ts';
 import { RunStore } from '../../runs/store.ts';
 import { unused } from '../unused.testkit.ts';
-import { RunSettlement } from './run-settlement.ts';
+import { TaskCleanup } from './task-cleanup.ts';
 import { TrackedWork } from './tracked-work.ts';
 import { WorkspaceSemaphore } from '../../workspace/semaphore.ts';
 import { noRunners } from '../../core/runners-under-test.testkit.ts';
@@ -39,10 +39,8 @@ function settlement(root: string, store: RunStore, sweepBranches?: (keep: number
   const work = new TrackedWork();
   const semaphore = new WorkspaceSemaphore({ home: testHome() });
   const context = { createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/squawk'), work, semaphore, disposed: () => false, sweepBranches };
-  const host = unused<ConstructorParameters<typeof RunSettlement>[8]>('RunSettlement.host', { claimWorktreeReclaim: () => null });
-  return new RunSettlement(context, unused('HumanWaits'), unused('WorkerQuestions'), unused('WorktreeAutosave'),
-    unused('RunLine'), unused('AutoResumeScheduler'), unused('WorkerExecutions'),
-    unused('CompletionGateHost'), host, '', '');
+  const facade = unused<ConstructorParameters<typeof TaskCleanup>[1]>('TaskCleanup.facade', { claimWorktreeReclaim: () => null });
+  return new TaskCleanup(context, facade, unused('TaskCleanup.peers'));
 }
 
 it.each([3, 0])('hands the sweep the keep-count %i after each retention pass', async (keep) => {

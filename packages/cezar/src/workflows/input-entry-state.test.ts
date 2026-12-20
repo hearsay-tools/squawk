@@ -163,15 +163,20 @@ it('retries accepted unread input once before leaving its receipt unconfirmed', 
 
 /** `InboxClaims` wired to the module's delivery, as `run/compose.ts` wires it. */
 function inboxClaims(f: ReturnType<typeof openInputRun>): InboxClaims {
-  const claims: InboxClaims = new InboxClaims(f.context, {
-    activeGet: id => (id === f.runId ? f.state : undefined), executionBlockedByRootFinish: () => false, workerExecutionStopped: () => false,
-    reconcileWorkerWaits: () => undefined, retireEmptyWake: () => undefined, releaseSlot: () => undefined,
-    deliverConversationInput: id => f.delivery.deliverConversationInput(id),
-    settleIdleBoundary: (id, state, session) => f.delivery.settleIdleBoundary(id, state, session),
-    providerOwnsInboxInput: (id, inputId) => claims.providerOwnsInboxInput(id, inputId),
-    canClaimInboxInput: (id, inputId) => claims.canClaimInboxInput(id, inputId),
-    armInboxClaimExpiry: id => claims.armInboxClaimExpiry(id),
-  });
+  const claims: InboxClaims = new InboxClaims(
+    f.context,
+    {
+      active: new Map([[f.runId, f.state]]),
+      reconcileWorkerWaits: () => undefined,
+      deliverConversationInput: id => f.delivery.deliverConversationInput(id),
+    },
+    {
+      workerExecutions: { isStopped: () => false },
+      wakeAdmission: { retireEmptyWake: () => undefined },
+      inputDelivery: { settleIdleBoundary: (id, state, session) => f.delivery.settleIdleBoundary(id, state, session) },
+      line: { releaseSlot: () => undefined },
+    },
+  );
   onTestFinished(() => claims.dispose());
   return claims;
 }

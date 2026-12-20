@@ -23,7 +23,7 @@ import { homedir, tmpdir, userInfo } from 'node:os'
 import { dirname, isAbsolute, join, matchesGlob, parse, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { PIN_DIRS, checkBaselineGrowth, compareBaseline } from '../../../.github/scripts/baseline-growth.cjs'
+import { checkBaselineGrowth, compareBaseline } from '../../../.github/scripts/baseline-growth.cjs'
 
 // The trusted CI checkout has no installed dependencies. Accept only the overlay
 // layout below; auto-merge-gates.test.cjs compares this projection with YAML.
@@ -184,8 +184,7 @@ const LINT_CASES = 'packages/cezar/src/lint/{blank,server-wait-*,test-wait-disci
 // Paths that never auto-merge. A `source` rule skips test files; `except` skips the
 // globs it names. `unless` lets a file through when its diff only deletes
 // ('deletes') or only adds ('adds') lines, or when a ratchet baseline only lowered
-// or dropped entries and kept its $comment ('lowers'). In a pin directory, deleting a
-// pin file drops an entry; adding one is never a lowering.
+// or dropped entries and kept its $comment ('lowers').
 export const NEVER = [
   ...policy.rules,
   { why: 'gate or test harness', owner: true, source: true, globs: ['packages/web/e2e/*.{ts,mjs}'] },
@@ -194,7 +193,6 @@ export const NEVER = [
   { why: 'lint gate', unless: 'lowers', globs: [
     'packages/cezar/src/lint/**/*.baseline.json',
     'packages/cezar/src/{test-wait-discipline,test-wait-discipline-polls}.baseline.json',
-    ...PIN_DIRS.map((dir) => `${dir}/**`),
     'packages/web/src/test/{card-2-contrast,search-params-discipline,unit-wait-discipline}.baseline.json',
   ] },
   { why: 'guard test change', unless: 'adds', globs: [
@@ -282,8 +280,6 @@ function onlyLowers(base, head, path) {
   }
 }
 
-const isPin = (path) => path.endsWith('.json') && PIN_DIRS.some((dir) => path.startsWith(`${dir}/`))
-
 function parseDiff(base, head) {
   // --raw -z: ":<old mode> <new mode> <old sha> <new sha> <status>\0<path>\0" per file.
   const files = new Map()
@@ -304,8 +300,7 @@ function parseDiff(base, head) {
     else if (file && inHunk && line.startsWith('-')) file.dels.push(line.slice(1))
   }
   const list = [...files.values()]
-  for (const f of list) f.lowers = isPin(f.path) ? f.status === 'D' || (f.status === 'M' && onlyLowers(base, head, f.path))
-    : f.status === 'M' && f.path.endsWith('.baseline.json') && onlyLowers(base, head, f.path)
+  for (const f of list) f.lowers = f.status === 'M' && f.path.endsWith('.baseline.json') && onlyLowers(base, head, f.path)
   const lines = (which, test) => list.filter(test).flatMap((f) => f[which])
   // A /g pattern keeps lastIndex between test() calls, so test with a copy without it.
   const matches = (re) => (l) => new RegExp(re.source, re.flags.replace('g', '')).test(l)

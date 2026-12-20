@@ -44,13 +44,10 @@ fallback does.
   those facts; it does not infer behavior from a runner id.
 - Saved runs, transcripts and home config still open. Old `skillsRepos` and
   `disabledTeamSkills` keys are ignored. User cache clones are left on disk.
-- Before listing at step open or Continue, old task worktrees lose only recorded, unchanged
-  installed copies and owned ignore files. Edits remain excluded from git. Cleanup keeps
-  durable records until last and retries after interruption. Failure reports a nonblocking
-  note. It never cleans the main checkout or an unrecorded folder.
-- The owner chose no extra code for races that exist only while cleaning an old worktree.
-  The conservative manifest checks and repeatable cleanup remain the boundary; this decision
-  adds no new locking or race machinery for that one-time transition.
+- During the initial transition (`hearsay-tools/squawk#3800`), Squawk removed recorded, unchanged
+  legacy skill copies and owned ignore files from old task worktrees before listing skills at
+  step open or Continue. Once nothing provisioned skills into task worktrees anymore, that
+  legacy worktree skill cleanup was retired.
 - Claude managed-policy hooks were not tested by the list probe. User and project hooks are
   disabled for that probe; user settings cannot disable managed hooks. The
   [probe report](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/analysis/2026-11-16-runner-native-skills/claude.md) records the limit.
@@ -63,5 +60,5 @@ fallback does.
 
 Evidence: [list probes](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/analysis/2026-11-16-runner-native-skills/slice1-evidence.md),
 [trigger probes](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/analysis/2026-11-16-runner-native-skills/slice2-evidence.md),
-`core/runner-skill-reference.test.ts`, `workflows/native-skill-input.test.ts` and
-`worktree-skill-cleanup.test.ts` under `packages/cezar/src/`.
+`core/runner-skill-reference.test.ts` and `workflows/native-skill-input.test.ts` under
+`packages/cezar/src/`.

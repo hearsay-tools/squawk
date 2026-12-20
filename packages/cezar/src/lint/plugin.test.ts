@@ -93,7 +93,7 @@ const VIOLATIONS: Record<string, [string, string]> = {
   "skills-read-outside-enabled-skills": ["packages/cezar/src/workflows/run/skills-reader.ts", "const { catalog } = state.skills;"],
   "skills-write-outside-load-run-skills": ["packages/cezar/src/workflows/run/skills-writer.ts", "skillsWrites.catalog(state.skills, []);"],
   "wait-kind-literal-outside-engine": ["packages/cezar/src/wait-kind-leak.ts", "kind === 'pr';"],
-  "worktree-write-outside-manifest": ["packages/cezar/src/worktree-skill-cleanup.ts", "import { writeFile } from 'node:fs/promises';"],
+  "worktree-write-outside-manifest": ["packages/cezar/src/agent-config/seed.ts", "import { writeFile } from 'node:fs/promises';"],
 
   'active-run-autosave-write-outside-owner': ['packages/cezar/src/owner-autosave.ts', 'state.autosave as any;'],
   'active-run-boundary-write-outside-owner': ['packages/cezar/src/owner-boundary.ts', 'state.boundary as any;'],
@@ -397,10 +397,6 @@ describe('the cez rules under oxlint', () => {
 
   it.each(fixtureCases([['packages/cezar/src/core/Bad_Name.ts', 'export const a = 1;\n']]))('oxlint refuses a name that is not kebab-case in %s', (file) => {
     expect(findingsFor(file)).toEqual([`${file}:1:1 cez(kebab-filenames): "Bad_Name.ts" must use kebab-case (lowercase letters, digits, hyphens and dots)`]);
-  }, OXLINT_TIMEOUT_MS);
-
-  it.each(fixtureCases([['packages/cezar/src/core/long.ts', 'x;\n'.repeat(1001)]]))('oxlint refuses a source over 1,000 lines in %s', (file) => {
-    expect(findingsFor(file)).toEqual([expect.stringMatching(new RegExp(`^${file.replaceAll('.', '\\.')}:1001:1 cez\\(file-length\\): 1001 lines, over the limit of 1000\\. `))]);
   }, OXLINT_TIMEOUT_MS);
 
   it('fails a file oxlint cannot parse', () => {

@@ -64,7 +64,6 @@ for (const [relative, why] of [
   ['scripts/test-package.mjs', 'protected: changed overlay protected path(s)'],
   ['packages/cezar/src/lint/run.ts', 'lint gate'],
   ['packages/cezar/src/lint/home-readers.baseline.json', 'lint gate'],
-  ['packages/cezar/src/file-length.baseline/packages/a/long.ts.json', 'lint gate'],
   ['packages/web/src/test/unit-wait-discipline.baseline.json', 'lint gate'],
   ['packages/web/e2e/fetch-setup.mjs', 'gate or test harness'],
   ['packages/web/e2e/wait-support.ts', 'gate or test harness'],
@@ -143,7 +142,7 @@ test('conditional path rules name each conditional guarded file and new baseline
     file('.oxlintrc.json'),
     file('packages/cezar/src/lint/run.test.ts', { dels: [] }),
     file('packages/cezar/src/lint/new-rule.baseline.json', { status: 'A', dels: [] }),
-    file('packages/cezar/src/file-length.baseline/packages/a/long.ts.json', { adds: [], lowers: true }),
+    file('packages/cezar/src/lint/home-readers.baseline.json', { adds: [], lowers: true }),
     file('README.md'),
   ] }), [
     'lint gate: .oxlintrc.json',

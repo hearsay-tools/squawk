@@ -42,8 +42,8 @@ function makeFakeStore(opts: {
   const store: TaskWaitStore = {
     getRun: (id) => runs.get(id),
     isUnreadable: (id) => unreadable.has(id) && !runs.has(id),
-    workerExecutions: {
-      readWorkerExecution: (id) => completedWorkers.has(id) ? { generation: 'g1', phase: 'complete' } : undefined,
+    taskExecutions: {
+      readTaskExecutionState: (id) => completedWorkers.has(id) ? { generation: 'g1', phase: 'complete' } : 'absent',
     },
     claims: {
       runOwnership: (id) => ownership.get(id) ?? 'held',

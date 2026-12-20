@@ -1,66 +1,99 @@
-import { relative } from 'node:path';
 import type { WaitEngine } from './wait-engine.ts';
 import { waitPolicyForWait } from './wait-kinds.ts';
 import { withoutHomeEnv } from '../../core/agent-env.ts';
 import { atTaskHead, atStepOpen, type LaunchSource } from './launch-read-resolver.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
-
-import type { RunRecord } from '../../runs/store.ts';
-import type { RunPatchInput } from '../../runs/ports.ts';
+import { seedHandoffFile } from '../../handoff.ts';
+import type { RunRecord, StepState } from '../../runs/store.ts';
 import type { ActiveRun } from '../active-run.ts';
-import type { WorkflowDef } from '../types.ts';
-import type { ExitCall, RunExitId } from '../../runs/run-exits.ts';
-import { getHeadCommit, getRepoInfo } from '../../core/git.ts';
-import { seedAgentConfigLocalLayer } from '../../agent-config/seed.ts';
-import { AgentTempDirError, agentTmpEnv } from '../../runs/agent-tmpdir.ts';
-import { projectConfigFile } from '../../project-paths.ts';
-import { resolveWorktreeSetup, runWorktreeSetup, worktreeSetupAgentNote, worktreeSetupEndNote, worktreeSetupEnv, worktreeSetupRecordError, worktreeSetupStartNote, type WorktreeSetupOutcome } from '../../worktree-setup.ts';
-import { taskModelIdentity } from './launch-settings.ts';
-import { canonicalProjectRoot, executionBaseRef, openExecutionWorktree, executionSeedFiles, runOwnsDirectory } from './run-workspace.ts';
-import type { WorkerWorkspacePort } from './worker-workspace-port.ts';
-import { clearAutosaveTimer } from './input-timers.ts';
-import type { RunLine } from './run-line.ts';
-import type { WorktreeAutosave } from './worktree-autosave.ts';
-import type { Execution, ExecutionLaunch, RunModuleContext, StartRunInput } from './types.ts';
-
-import type { ContentBlock } from '../../core/agent-runner.ts';
-import type { StepState } from '../../runs/store.ts';
-import type { WorkflowStepDef } from '../types.ts';
+import type { WorkflowDef, WorkflowStepDef } from '../types.ts';
 import { stepKind } from '../types.ts';
 import { stepKindDefinition } from '../step-kind-registry.ts';
+import { getHeadCommit, getRepoInfo } from '../../core/git.ts';
+import { seedAgentConfigLocalLayer } from '../../agent-config/seed.ts';
+import type { ContentBlock } from '../../core/agent-runner.ts';
 import type { PersistedAttachment } from '../pasted-content.ts';
 import { openWaits } from '../waits.ts';
 import { runGroupedCommand } from '../grouped-command.ts';
+import { WAKE_SESSION_CLOSED_ERROR } from './constants.ts';
+import { taskModelIdentity } from './launch-settings.ts';
+import { acquireRepoRootIfNeeded, canonicalProjectRoot, executionBaseRef, executionSeedFiles, openExecutionWorktree, prepareWorktree, runOwnsDirectory } from './run-workspace.ts';
+import { clearAutosaveTimer } from './input-timers.ts';
+import type { RepoRootLease } from './repo-root-lease.ts';
+import type { RunLine } from './run-line.ts';
+import type { WorktreeAutosave } from './worktree-autosave.ts';
 import * as stepDecisions from './step-decisions.ts';
-import { preserveRunAfterDisposal } from './run-guards.ts';
-import { holdsClosingWakes, type CompletionGateHost } from './completion-gate.ts';
+import { executionBlockedByRootFinish, preserveRunAfterDisposal, workerExecutionStopped } from './run-guards.ts';
 import type { HumanWaits } from './human-waits.ts';
-import type { RunSettlement } from './run-settlement.ts';
-import type { StepSession } from './step-session.ts';
-import type { StepLoop as StepLoopOutcome } from './types.ts';
+import type { QuestionCards } from './question-card-actions.ts';
+import type { RunFinish } from './run-finish.ts';
+import type { SessionRuntime } from './session-runtime.ts';
+import type { TaskExecutions } from './task-executions.ts';
+import type { WakeAdmission } from './wake-admission.ts';
+import type { Execution, ExecutionLaunch, FacadeHost, RunModuleContext, StartRunInput, StepLoop as StepLoopOutcome } from './types.ts';
 
 const CHECK_OUTPUT_CAP = 20_000;
 
-interface StepLoopHost {
-  waitEngine: WaitEngine;
-  active: Map<string, ActiveRun>;
-  closingWakeDecision(id: string, holds: boolean, cancelled: boolean, error: string | undefined): 'park' | 'settle' | 'capped';
-  cleanCloseFailsDelivery(id: string, state: ActiveRun): boolean;
-  move(id: string, exit: RunExitId, patch?: Omit<RunPatchInput, 'status'>, call?: ExitCall): RunRecord | undefined;
-  dropActive(id: string): void;
-  workerExecutionStopped(id: string): boolean;
-  workerWorkspaces(): WorkerWorkspacePort | undefined;
-  executionBlockedByRootFinish(run: RunRecord): boolean;
-  closeQuestionsOnStepTimeout(id: string): void;
+type StepLoopFacade = Pick<FacadeHost, 'active' | 'dropActive' | 'workerWorkspaces'>;
+
+export interface StepLoopPeers {
+  readonly waitEngine: Pick<WaitEngine, 'cancel'>;
+  readonly line: RunLine;
+  readonly worktreeAutosave: WorktreeAutosave;
+  readonly humanWaits: HumanWaits;
+  readonly runFinish: RunFinish;
+  readonly sessionRuntime: Pick<SessionRuntime, 'runAgentStep'>;
+  readonly wakeAdmission: Pick<WakeAdmission, 'closingWakeDecision' | 'cleanCloseFailsDelivery'>;
+  readonly workerExecutions: Pick<TaskExecutions, 'isStopped'>;
+  readonly questionCards: Pick<QuestionCards, 'closeQuestionsOnStepTimeout'>;
+  readonly repoRootLease: Pick<RepoRootLease, 'acquireRepoRoot'>;
 }
 
 /** Owns fresh workflow launch, worktree setup and step execution. */
 export class StepLoop {
-  constructor(private readonly context: RunModuleContext, private readonly host: StepLoopHost,
-    private readonly line: RunLine, private readonly worktreeAutosave: WorktreeAutosave,
-    private readonly humanWaits: HumanWaits, private readonly runSettlement: RunSettlement,
-    private readonly stepSession: StepSession, private readonly completionGateHost: CompletionGateHost,
-    private readonly wakeSessionClosedError: string) {}
+  constructor(
+    private readonly context: RunModuleContext,
+    private readonly facade: StepLoopFacade,
+    private readonly peers: StepLoopPeers,
+  ) {}
+
+  /** Run an activated execution through worktree setup, repo-root leasing, step execution and settlement. */
+  async execute(execution: Execution): Promise<void> {
+    const { runId, startAt, state, emit } = execution;
+    const workflow = atTaskHead.executionWorkflow(execution);
+    const input = atTaskHead.executionInput(execution);
+    const launch = await this.startExecution(execution);
+    if (!launch) return;
+    if (!(await this.prepareExecutionWorktree(execution, launch))) return;
+
+    const lease = acquireRepoRootIfNeeded(this.context.repoRoot, this.peers.repoRootLease, runId, state, emit);
+    if (lease !== 'not-needed') {
+      // A cancel during the wait leaves the lease ungranted; the step loop below breaks on
+      // `cancelled` before touching the tree and settles the run through the usual path.
+      if (typeof lease !== 'string') await lease;
+      // THE window that matters for an in-place run. Waiting for the exclusive tree can take
+      // minutes, and a run parked on that lease holds no slot (#347) — so the queue keeps
+      // advancing behind it and the dequeue-time gate is long past. Measured with five in-place
+      // tasks and `maxParallel: 2`: four of them started. Re-ask here, where the very next thing
+      // is a spawn, and hand the run back to the queue if the account closed meanwhile. This
+      // check also covers the explicit lock-bypass path, where the account may close while the
+      // run is preparing its first step.
+      if (this.requeueWhileHeld(runId, workflow, input, launch.taskBackend, state, startAt)) return;
+    }
+
+    // Handoff journal (spec 007) — seeded after the worktree exists so the
+    // header can name the branch. Idempotent: an existing file stays as-is.
+    const seeded = this.context.store.getRun(runId);
+    if (seeded) seedHandoffFile(this.context.dataDir, seeded);
+    // Worktree setup (#917): before the first step, so the agent starts in a prepared tree. Its
+    // note rides the first agent step's opening message only, like the task's attachments.
+    const setupNote = await prepareWorktree(this.context, runId, state, atTaskHead.worktreeSetup(launch.config), emit, 'start');
+
+    // Every entry path loads the registry — `runContinuation` loads its own, and the one that
+    // skipped this leaked raw `/skill` text to the backend (open-mercato/cezar#811). A failed discovery fails the run.
+    const loop = await this.runWorkflowSteps(execution, launch, { ...atStepOpen.openingInputs(this.context.store, this.context.dataDir, execution), setupNote });
+    if (loop) await this.peers.runFinish.settleExecution(runId, state, loop);
+  }
 
   /**
    * The launch half of `execute`: the backend, extra system prompt and model identity the run
@@ -75,8 +108,8 @@ export class StepLoop {
     // the config default. Per-step `runner` can still override it at the step.
     const config = await atTaskHead.config(this.context.repoRoot, this.context.home);
     if (state.liveSession.cancelled || this.context.store.getRun(runId)?.stopping) {
-      this.host.move(runId, 'cancel');
-      this.host.dropActive(runId);
+      this.context.store.move(runId, 'cancel');
+      this.facade.dropActive(runId);
       return undefined;
     }
     const taskBackend: string = atTaskHead.runner(input, config);
@@ -90,8 +123,8 @@ export class StepLoop {
     const extraSystemPrompt = atTaskHead.systemPrompt(this.context.store, runId, input, config);
     const modelIdentity = await taskModelIdentity(this.context.repoRoot, taskBackend, input, this.context.home);
     if (state.liveSession.cancelled) {
-      this.host.move(runId, 'cancel');
-      this.host.dropActive(runId);
+      this.context.store.move(runId, 'cancel');
+      this.facade.dropActive(runId);
       return undefined;
     }
     const ownedRun = this.context.store.getRun(runId);
@@ -159,8 +192,11 @@ export class StepLoop {
     const { runId, state, emit } = execution;
     const { owned, ownedRun } = launch;
     try {
-      if (this.host.workerExecutionStopped(runId)) { this.host.dropActive(runId); return false; }
-      const wt = await openExecutionWorktree(this.context.store, this.context.repoRoot, this.context.dataDir, execution, launch, base, this.host.workerWorkspaces());
+      if (workerExecutionStopped(this.context.store, runId, id => this.peers.workerExecutions.isStopped(id))) {
+        this.facade.dropActive(runId);
+        return false;
+      }
+      const wt = await openExecutionWorktree(this.context.store, this.context.repoRoot, this.context.dataDir, execution, launch, base, this.facade.workerWorkspaces());
       state.liveSession.changeWorkingDirectory(wt.path);
       const ownsDirectory = runOwnsDirectory(ownedRun);
       if (!ownsDirectory) state.liveSession.markSharedDirectory();
@@ -175,15 +211,15 @@ export class StepLoop {
         ? `worktree ready — ${wt.branch === undefined ? '' : `branch ${wt.branch} `}(base ${wt.baseBranch})`
         : `shared workspace ready — ${wt.path} (base ${wt.baseBranch})` });
       if (ownsDirectory) await this.seedExecutionWorktree(execution, ownedRun);
-      this.worktreeAutosave.armAutosave(runId, state);
+      this.peers.worktreeAutosave.armAutosave(runId, state);
       return true;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       const error = `${runOwnsDirectory(ownedRun) ? 'worktree creation failed' : 'shared workspace unavailable'}: ${message}`;
       emit({ type: 'note', message: `${error} — task stopped before workflow execution` });
-      this.host.move(runId, 'fail-start', { error });
+      this.context.store.move(runId, 'fail-start', { error });
       emit({ type: 'lifecycle', message: `run failed — ${error}` });
-      this.host.dropActive(runId);
+      this.facade.dropActive(runId);
       return false;
     }
   }
@@ -197,82 +233,6 @@ export class StepLoop {
     if (seededConfig.length > 0) {
       emit({ type: 'note', message: `seeded personal agent config: ${seededConfig.join(', ')}` });
     }
-  }
-
-  /**
-   * Worktree setup (#917, spec `.ai/specs/2026-10-07-worktree-setup.md`): run the project's
-   * `worktreeSetup` commands in this run's isolated worktree when it needs them, and return the
-   * paragraph for the agent's opening message. `start` is a new task or worker, `rematerialized`
-   * a Continue that rebuilt a reclaimed directory, and `resume` any other Continue, which only
-   * finishes a setup a restart interrupted. In-place and non-Git runs never get setup: that tree
-   * is the user's own checkout.
-   */
-  async prepareWorktree(
-    runId: string,
-    state: ActiveRun,
-    raw: unknown,
-    emit: (event: { type: string; [k: string]: unknown }) => void,
-    trigger: 'start' | 'rematerialized' | 'resume',
-  ): Promise<string | undefined> {
-    const record = this.context.store.getRun(runId);
-    if (!record || state.liveSession.cwd === this.context.repoRoot || state.liveSession.sharesDirectory) return undefined;
-    const plan = resolveWorktreeSetup(raw);
-    const interrupted = record.worktreeSetup?.status === 'running';
-    if (plan.kind === 'none') {
-      // A restart interrupted setup the project has since removed: nothing is left to finish.
-      if (interrupted) this.context.store.updateRun(runId, { worktreeSetup: undefined });
-      return undefined;
-    }
-    const fresh = trigger === 'start' && record.worktreeSetup === undefined &&
-      !record.steps.some((step) => step.kind === 'agent' && step.iterations > 0);
-    if (!interrupted && !fresh && trigger !== 'rematerialized') return undefined;
-
-    const startedAt = new Date().toISOString();
-    const configFile = relative(this.context.repoRoot, projectConfigFile(this.context.repoRoot));
-    let outcome: WorktreeSetupOutcome;
-    if (plan.kind === 'invalid') {
-      outcome = { status: 'invalid', issue: plan.issue };
-    } else {
-      // Durable before the first command: recovery reads `running` to requeue a run a restart
-      // interrupted here, instead of failing it with no agent session to resume.
-      this.context.store.updateRun(runId, { worktreeSetup: { status: 'running', startedAt } });
-      this.context.store.persistence.flush();
-      emit({ type: 'note', message: worktreeSetupStartNote(plan.commands.length, configFile) });
-      let tmpEnv: Record<string, string> = {};
-      try {
-        tmpEnv = agentTmpEnv(this.context.dataDir, runId);
-      } catch (err) {
-        if (!(err instanceof AgentTempDirError)) throw err;
-      }
-      outcome = await runWorktreeSetup({
-        plan,
-        cwd: state.liveSession.cwd,
-        env: worktreeSetupEnv({ projectRoot: this.context.repoRoot, runId, tmpEnv }),
-        setInterrupt: (stop) => { state.liveSession.installInterrupt(stop); },
-        isCancelled: () => state.liveSession.cancelled,
-        scope: this.context.store.taskExecutions.spawnScope(runId),
-        onCommandResult: (result) => emit({
-          type: 'check-output',
-          command: result.command,
-          text: result.output,
-          exitCode: result.exitCode ?? -1,
-        }),
-      });
-    }
-    const finishedAt = new Date().toISOString();
-    const error = worktreeSetupRecordError(outcome);
-    this.context.store.updateRun(runId, {
-      worktreeSetup: {
-        status: outcome.status === 'done' ? 'done' : 'failed',
-        startedAt,
-        finishedAt,
-        durationMs: 'durationMs' in outcome ? outcome.durationMs : 0,
-        ...(error !== undefined ? { error } : {}),
-      },
-    });
-    const endNote = worktreeSetupEndNote(outcome, configFile);
-    emit({ type: 'note', message: endNote });
-    return worktreeSetupAgentNote(outcome, configFile);
   }
 
   /**
@@ -303,20 +263,21 @@ export class StepLoop {
     // lease is granted — so a one-shot flag would clear at the first gate and let the second one
     // hand an in-place run straight back, re-wedging the queue the rescue had just freed.
     // `dropActive` retires the entry on every terminal path, so the set still cleans itself up.
-    const finishHeld = this.host.executionBlockedByRootFinish(run);
-    if (!finishHeld && (this.line.isForced(runId) ||
+    const finishHeld = executionBlockedByRootFinish(this.context.store, run);
+    if (!finishHeld && (this.peers.line.isForced(runId) ||
       !atTaskHead.heldAccount(run, runner, () => this.context.semaphore.accountHolds(), this.context))) return false;
     state?.liveSession.releaseRepoRoot?.();
     if (state) { state.liveSession.clearRepoRootRelease(); clearAutosaveTimer(state); }
-    this.line.enqueueJob(runId, atTaskHead.requeueJob(workflow, input, startAt));
-    this.host.move(runId, 'requeue', startAt !== undefined && startAt > 0 ? {} : { startedAt: undefined });
+    this.peers.line.enqueueJob(runId, atTaskHead.requeueJob(workflow, input, startAt));
+    this.context.store.move(runId, 'requeue', startAt !== undefined && startAt > 0 ? {} : { startedAt: undefined });
     this.context.store.eventLog.appendEvent(runId, {
       type: 'note',
       message: finishHeld ? 'held in the queue — parent finish is pending' : 'held in the queue — this agent account is waiting out a usage limit',
     });
-    this.host.dropActive(runId);
+    this.facade.dropActive(runId);
     return true;
   }
+
   /**
    * The step loop of `execute`, from `startAt`. Returns its outcome for `settleExecution`, or
    * undefined when the run left this execution: parked, back in the queue, or held by another
@@ -337,13 +298,16 @@ export class StepLoop {
 
     let i = startAt;
     while (i < atStepOpen.workflowLength(workflow)) {
-      if (state.liveSession.cancelled || this.host.workerExecutionStopped(runId)) { state.liveSession.cancel(); break; }
+      if (state.liveSession.cancelled || workerExecutionStopped(this.context.store, runId, id => this.peers.workerExecutions.isStopped(id))) {
+        state.liveSession.cancel();
+        break;
+      }
       const step = atStepOpen.workflowStep(workflow, i) as WorkflowStepDef;
       const kind = stepKind(step);
       const record = this.context.store.getRun(runId)?.steps.find((s) => s.id === step.id);
       const iteration = (record?.iterations ?? 0) + 1;
 
-      this.host.move(runId, 'start', { currentStepId: step.id }, { stepId: step.id });
+      this.context.store.move(runId, 'start', { currentStepId: step.id }, { stepId: step.id });
       this.context.store.updateStep(runId, step.id, {
         ...(step.kind === 'plugin' ? { pluginKind: step.pluginKind } : {}),
         status: 'running',
@@ -365,7 +329,7 @@ export class StepLoop {
           // closes it. Only a done completes a step that is not the last (hearsay-tools/cezarion#1620).
           const nextStep = atStepOpen.workflowStep(workflow, i + 1);
           const attemptStartedAt = Date.now();
-          const failure = await this.stepSession.runAgentStep(
+          const failure = await this.peers.sessionRuntime.runAgentStep(
             runId,
             state,
             step,
@@ -419,14 +383,14 @@ export class StepLoop {
     const { step, failure } = attempt;
     // Stale setup cannot finalize a replacement owner. Disposal also clears
     // active, but must still honor a previously accepted Stop/Finish intent.
-    if (this.host.active.get(runId) !== state &&
+    if (this.facade.active.get(runId) !== state &&
       !(this.context.disposed() && (state.liveSession.cancelled || state.liveSession.finishRequested))) return 'handed-off';
     if (state.liveSession.cancelled || preserveRunAfterDisposal(this.context.store, this.context.disposed, runId, state)) return 'settle';
-    this.humanWaits.withdrawSquawkHumanWaits(runId);
+    this.peers.humanWaits.withdrawSquawkHumanWaits(runId);
     this.expireStepDeadlineWaits(runId, step, failure, attempt.startedAt);
     const current = this.context.store.getRun(runId);
     if (current?.status === 'done') return 'settle';
-    if (current && this.host.executionBlockedByRootFinish(current) && !state.liveSession.sessionEverOpened) {
+    if (current && executionBlockedByRootFinish(this.context.store, current) && !state.liveSession.sessionEverOpened) {
       this.context.store.updateStep(runId, step.id, { status: 'pending' });
       this.requeueWhileHeld(runId, workflow, input, launch.taskBackend, state, attempt.index);
       return 'handed-off';
@@ -434,10 +398,10 @@ export class StepLoop {
     if (this.settleAgentStepWakes(execution, step.id, failure, loop)) return 'handed-off';
     if (failure || loop.deliveryCapped) return 'settle';
     // A session that closed without a done leaves its step resumable; the tail never starts.
-    const incomplete = this.runSettlement.stepLeftOpen(state, step.id, attempt.nextStep);
+    const incomplete = this.peers.runFinish.stepLeftOpen(state, step.id, attempt.nextStep);
     transitionTurnBoundary(state, { kind: 'done-step-consumed', phase: 'consumed', session: state.liveSession.session });
     if (incomplete) { loop.incompleteStepId = step.id; return 'settle'; }
-    if (state.boundary.idleClosed || this.runSettlement.supersedeFallbackThenWorkflowAsk(runId, state)) return 'settle';
+    if (state.boundary.idleClosed || this.peers.runFinish.supersedeFallbackThenWorkflowAsk(runId, state)) return 'settle';
     this.finishStep(runId, step.id, 'done', undefined, emit);
     // Finish is an explicit stop, not an answer or permission to run checks.
     return state.liveSession.finishRequested ? 'settle' : 'next';
@@ -454,8 +418,8 @@ export class StepLoop {
   expireStepDeadlineWaits(runId: string, step: WorkflowStepDef, failure: string | null, attemptStartedAt: number): void {
     if (failure && step.timeoutMs && Date.now() - attemptStartedAt >= step.timeoutMs) {
       const human = openWaits(this.context.store.getRun(runId) ?? {}).filter(wait => waitPolicyForWait(wait).userAnswers).map(wait => wait.id);
-      if (human.length) this.host.waitEngine.cancel(runId, human);
-      this.host.closeQuestionsOnStepTimeout(runId);
+      if (human.length) this.peers.waitEngine.cancel(runId, human);
+      this.peers.questionCards.closeQuestionsOnStepTimeout(runId);
     }
   }
 
@@ -468,32 +432,37 @@ export class StepLoop {
     // runAgentStep already emitted session.ended(error). Record the failed
     // attempt before parking so later successful CI recovery cannot erase it.
     if (failure) {
-      if (holdsClosingWakes(this.context, this.completionGateHost, runId)) {
+      if (this.peers.runFinish.holdsClosingWakes(runId)) {
         // The cursor alone, on disk before the delivery decision and the final autosave await. A
         // run the step's turn already parked stays waiting, for the reason it parked.
         const parked = this.context.store.getRun(runId)?.status === 'waiting';
-        this.host.move(runId, parked ? 'fail-attempt-parked' : 'fail-attempt', {}, { stepId, cursor: 'resume' });
+        this.context.store.move(runId, parked ? 'fail-attempt-parked' : 'fail-attempt', {}, { stepId, cursor: 'resume' });
         this.context.store.persistence.flush();
       }
       this.finishStep(runId, stepId, 'failed', failure, emit);
       loop.runError = `step "${stepId}" failed: ${failure}`;
     }
     // A clean close after a delivery attempt that leaves results undelivered is a failed delivery too.
-    const undelivered = failure ?? (this.host.cleanCloseFailsDelivery(runId, state) ? this.wakeSessionClosedError : undefined);
-    const delivery = this.host.closingWakeDecision(runId, holdsClosingWakes(this.context, this.completionGateHost, runId), state.liveSession.cancelled, undelivered || undefined);
+    const undelivered = failure ?? (this.peers.wakeAdmission.cleanCloseFailsDelivery(runId, state) ? WAKE_SESSION_CLOSED_ERROR : undefined);
+    const delivery = this.peers.wakeAdmission.closingWakeDecision(
+      runId,
+      this.peers.runFinish.holdsClosingWakes(runId),
+      state.liveSession.cancelled,
+      undelivered || undefined,
+    );
     if (delivery === 'capped') {
       loop.deliveryCapped = true;
       if (!failure) {
-        this.finishStep(runId, stepId, 'failed', this.wakeSessionClosedError, emit);
-        loop.runError = `step "${stepId}" failed: ${this.wakeSessionClosedError}`;
+        this.finishStep(runId, stepId, 'failed', WAKE_SESSION_CLOSED_ERROR, emit);
+        loop.runError = `step "${stepId}" failed: ${WAKE_SESSION_CLOSED_ERROR}`;
       }
     }
     if (delivery !== 'park') return false;
-    this.humanWaits.surfaceHumanWait(runId, state);
-    this.host.move(runId, 'park-closing-wakes', {
+    this.peers.humanWaits.surfaceHumanWait(runId, state);
+    this.context.store.move(runId, 'park-closing-wakes', {
       ...(failure ? { error: loop.runError! } : {}) });
     this.context.store.persistence.flush(); // checkpoint the failed attempt and its recoverable workflow cursor before parking
-    this.host.dropActive(runId);
+    this.facade.dropActive(runId);
     return true;
   }
 
@@ -532,7 +501,7 @@ export class StepLoop {
         this.context.store.updateStep(runId, s.id, { status: 'pending' });
       }
       this.context.store.updateStep(runId, step.id, { retriesUsed: outcome.used + 1 });
-      this.host.move(runId, 'requeue');
+      this.context.store.move(runId, 'requeue');
       // The retry target and its consumed budget form one crash boundary: a
       // restart must observe the queued target, budget, and cursor together.
       this.context.store.persistence.flush();

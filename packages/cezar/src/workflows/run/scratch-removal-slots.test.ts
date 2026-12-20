@@ -12,7 +12,7 @@ import { sealTestRunSlots } from '../../runs/removal-slots.testkit.ts';
 import { setRunStatus } from '../../runs/run-store.testkit.ts';
 import { RunStore } from '../../runs/store.ts';
 import { unused } from '../unused.testkit.ts';
-import { RunSettlement } from './run-settlement.ts';
+import { TaskCleanup } from './task-cleanup.ts';
 
 // The two scratch paths ask the removal slots for `scratch` (spec 2026-11-21-run-lifecycle-and-store-ports,
 // "Removal cases"): a gate that refuses keeps the scratch. This file's gate refuses the runs and the
@@ -44,14 +44,19 @@ describe('the terminal scratch reap', () => {
   beforeEach(() => { store = RunStore.open(dataDir); });
   afterEach(() => store.close());
 
-  /** A settlement whose reads all let a finished plain run's scratch go. */
-  function settlement(): RunSettlement {
-    type Args = ConstructorParameters<typeof RunSettlement>;
-    return new RunSettlement(unused<Args[0]>('context', { store, dataDir }), unused<Args[1]>('humanWaits'),
-      unused<Args[2]>('workerQuestions'), unused<Args[3]>('autosave'),
-      unused<Args[4]>('line', { hasStarting: () => false, hasQueued: () => false }), unused<Args[5]>('resume'),
-      unused<Args[6]>('workers'), unused<Args[7]>('completionGate'),
-      unused<Args[8]>('host', { active: new Map(), hasClaim: () => false, autosaveCleanupBlocker: () => undefined }), '', '');
+  /** A cleanup module whose reads all let a finished plain run's scratch go. */
+  function settlement(): TaskCleanup {
+    type Args = ConstructorParameters<typeof TaskCleanup>;
+    return new TaskCleanup(
+      unused<Args[0]>('context', { store, dataDir }),
+      unused<Args[1]>('facade', { active: new Map() }),
+      unused<Args[2]>('peers', {
+        line: unused<Args[2]['line']>('line', { hasStarting: () => false, hasQueued: () => false }),
+        claims: unused<Args[2]['claims']>('claims', { has: () => false }),
+        worktreeAutosave: unused<Args[2]['worktreeAutosave']>('worktreeAutosave', { autosaveCleanupBlocker: () => undefined }),
+        workerScratchCleanup: unused<Args[2]['workerScratchCleanup']>('workerScratchCleanup'),
+      }),
+    );
   }
 
   function endedRun(): string {

@@ -206,7 +206,7 @@ describe('CI wait recovery and conversations', { timeout: 30_000 }, () => {
     // The session closes with the result owed: one failed delivery, retried after the wake backoff
     // (hearsay-tools/cezarion#1233), which the test need not wait out.
     const clock = observationClock(delay => delay === WAKE_RETRY_BACKOFF.fastMs &&
-      /\bat WakeRetries\.backoff \(/.test(new Error().stack ?? ''));
+      /\bat WakeAdmission\.backoff \(/.test(new Error().stack ?? ''));
     session.end(); writeFileSync(gate, 'end');
     await until(() => clock.pending > 0 || !!lastCiWaitOf(child.id)?.deliveredAt);
     if (clock.pending) await clock.advance(WAKE_RETRY_BACKOFF.fastMs);

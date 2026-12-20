@@ -82,9 +82,10 @@ describe('runner setup at 360 px', () => {
 
       const target = missing[0]!
       browser.click(`[data-slot="runner-install-link"][data-runner="${target}"]`)
-      browser.waitForFunction(
-        `location.pathname === '/settings/global/agents' && document.activeElement?.id === ${JSON.stringify(`agent-${target}`)}`,
-      )
+      // The link's answer is the Agents page with the named card. The page focuses that card
+      // once the cards render.
+      browser.waitForFunction(`location.pathname === '/settings/global/agents' && document.getElementById(${JSON.stringify(`agent-${target}`)}) !== null`)
+      browser.waitForFunction(`document.activeElement?.id === ${JSON.stringify(`agent-${target}`)}`)
       fitsPhone('runner-card', `#agent-${target}`)
     } finally {
       browser.unroute(PROVIDER_STATUS_ROUTE)

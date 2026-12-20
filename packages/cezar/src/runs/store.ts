@@ -6,7 +6,6 @@ import { registeredWaitRecord, registeredReceiptRecord } from './wait-registrati
 import { stageDurableUpdate, stageDebouncedUpdate, stageConversation, stageStepUpdate, stepTotals, redactPatch, type RecordPatch } from './record-write-rules.ts';
 import { RunLifecycle, snapshotRun, type RunLifecycleSource } from './lifecycle.ts';
 import { attachRunLifecycleListeners } from './lifecycle-registry.ts';
-import type { WorkerExecutionRecords, WorkerExecutions } from './ports.ts';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { mkdirSync, realpathSync } from 'node:fs';
@@ -173,11 +172,6 @@ export class RunStore {
   readonly repoScope: RunRepoScopeTopic;
   /** The family conversation ledgers, read by message and request ID (hearsay-tools/squawk#4192). */
   readonly conversations: ConversationLedger = new StoredConversationLedger((id) => this.getRun(id), () => this.db?.archive);
-  /** A worker's execution, process, identity and scope records (hearsay-tools/squawk#4039,
-   *  hearsay-tools/squawk#4805), provided directly by `TaskExecutionsTopic`. */
-  get workerExecutions(): WorkerExecutions & WorkerExecutionRecords {
-    return this.taskExecutions;
-  }
   private readonly liveItems = new LiveItemSnapshots();
 
   /** Capture both sources on the same synchronous sequence boundary before history IO. */
@@ -237,7 +231,7 @@ export class RunStore {
       claimFamilies: (families) => this.claims.claimFamilies(families), markDeleted: (id, family) => this.persistence.markDeleted(id, family),
       scheduleSave: () => this.persistence.scheduleSave(), commitIndex: (input) => this.persistence.commitIndex(input),
       commitDelegation: (patches) => this.commitDelegation(patches), applyArchived: (run, archived) => this.archive.applyArchived(run, archived),
-      workerDeletionEvidence: (id) => this.workerExecutions.workerDeletionEvidence(id),
+      workerDeletionEvidence: (id) => this.taskExecutions.workerDeletionEvidence(id),
       taskResults: this.taskResults,
       readTaskExecution: (id) => this.taskExecutions.readTaskExecution(id),
       readTaskExecutionState: (id) => this.taskExecutions.readTaskExecutionState(id),
@@ -245,7 +239,7 @@ export class RunStore {
       isTornStartProcesses: (id, executionGeneration) => this.taskExecutions.isTornStartProcesses(id, executionGeneration),
       taskScopeEmpty: (id) => this.taskExecutions.scopes.empty(id),
       taskScopeContained: () => this.taskExecutions.scopes.describe().guarantee === 'contained',
-      identityPath: (id) => this.workerExecutions.identityPath(id),
+      identityPath: (id) => this.taskExecutions.identityPath(id),
       processesPath: (id) => this.taskExecutions.processesPath(id), scopePath: (id) => this.taskExecutions.scopePath(id),
       executionPath: (id) => this.taskExecutions.executionPath(id), sourceDataDir: (id) => this.claims.sourceDataDir(id),
     });
@@ -258,7 +252,7 @@ export class RunStore {
       assertWritable: (staged) => this.persistence.assertWritable(staged), decodeCold: (row) => this.rows.decodeCold(row),
       listOrder: (run) => this.queries.listOrder(run), commitIndex: (input, source, write) => this.persistence.commitIndex(input, source, write),
       touch: (run, before, exit) => this.persistence.touch(run, before, exit),
-      readWorkerExecution: (id) => this.workerExecutions.readWorkerExecution(id),
+      readTaskExecution: (id) => this.taskExecutions.readTaskExecution(id),
     });
     this.readFlags = new RunReadFlagsTopic({
       db: () => this.db, held: this.held, deleted: this.deleted, record: (id) => this.rows.record(id),
@@ -821,8 +815,8 @@ export class RunStore {
       hasRun: (id) => this.rows.hasRun(id),
       held: this.held, deleted: this.deleted, db: this.db,
       buildRun: (ownedInput, id) => this.buildRun(ownedInput, id),
-      writeWorkerIdentity: (id, identity) => this.workerExecutions.writeWorkerIdentity(id, identity),
-      writeWorkerExecution: (id, proof, fresh) => this.workerExecutions.writeWorkerExecution(id, proof, fresh),
+      writeWorkerIdentity: (id, identity) => this.taskExecutions.writeWorkerIdentity(id, identity),
+      writeTaskExecution: (id, proof, fresh) => this.taskExecutions.writeTaskExecution(id, proof, fresh),
       commitIndex: (owned) => this.persistence.commitIndex(owned),
     }, input, parentId, requestId, worker, requestHash, spawnCapacityRefusal, executionIdentity);
   }

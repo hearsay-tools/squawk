@@ -49,12 +49,12 @@ describe('recover() reads legacy generated-inbox records — hearsay-tools/cezar
     // The restart reads the saved row; recovery hands the queued run to the line unchanged.
     store.close();
     store = RunStore.open(dataDir, { keepLive: true });
-    const { recovery, host } = recoveryOver(store);
+    const { recovery, peers } = recoveryOver(store);
 
     await recovery.recover();
 
-    expect(host.reviveQueuedRun).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id }), 'cezar restarted');
-    expect(vi.mocked(host.reviveQueuedRun).mock.calls[0]![0].generateFollowups).toBe(preference);
+    expect(peers.runControl.reviveQueuedRun).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id }), 'cezar restarted');
+    expect(vi.mocked(peers.runControl.reviveQueuedRun).mock.calls[0]![0].generateFollowups).toBe(preference);
     expect(store.getRun(id)?.generateFollowups).toBe(preference);
     expect(store.getRun(id)?.status).toBe('queued');
   });

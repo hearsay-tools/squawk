@@ -11,7 +11,6 @@ import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { readExemptions, scanRootImports } from './contract-root-import.ts';
 import { baselineFile as contrastBaselineFile, readContrastBaseline, scan as scanContrast, paletteSurfaces } from './card-2-contrast.ts';
-import { fileLengthProblems } from './file-length.ts';
 import { contractShimProblems } from './contract-shims.ts';
 import { kebabFilenameProblems } from './kebab-filenames.ts';
 import { RULES } from './plugin.ts';
@@ -195,21 +194,18 @@ export function waitProblems(): string[] {
 
 /**
  * The checks oxlint cannot run, because each needs more than one file: stale baseline and reader-list entries, the
- * layer map, the file-length pins, contract shims, stylesheets (oxlint reads no CSS) and test files outside
- * `packages/` (Squeal lints `packages/` only). Three checks also have a per-file part that oxlint runs as `cez/file-length`,
+ * layer map, contract shims, stylesheets (oxlint reads no CSS) and test files outside
+ * `packages/` (Squeal lints `packages/` only). Two checks also have a per-file part that oxlint runs as
  * `cez/kebab-filenames` and `cez/layer-import` (hearsay-tools/squawk#5077). When oxlint ran in the same command,
  * those parts are left out here, so each finding prints once. Without oxlint (`--repository-only`, the pre-PR gate),
- * they stay: Squeal lints only the changed files, and a pin edit changes no source file.
+ * they stay: Squeal lints only the changed files, and a layer-map edit changes no source file.
  */
 export function repositoryProblems(oxlintRan = false): string[] {
   const perFile = !oxlintRan;
-  return [...staleEntries(), ...layerMapProblems(repoRoot, perFile), ...staleProductEnvReads(), ...fileLengthProblems(perFile), ...kebabFilenameProblems(repoRoot, oxlintRan), ...contractShimProblems(), ...guardianCssProblems(), ...externalTestHomeProblems(), ...scriptGhPrViewProblems()];
+  return [...staleEntries(), ...layerMapProblems(repoRoot, perFile), ...staleProductEnvReads(), ...kebabFilenameProblems(repoRoot, oxlintRan), ...contractShimProblems(), ...guardianCssProblems(), ...externalTestHomeProblems(), ...scriptGhPrViewProblems()];
 }
 
 async function lintProblems(withOxlint: boolean): Promise<string[]> {
-  // FILE_LENGTH_UPDATE=1 writes the first pins. Write them before oxlint starts, so `cez/file-length`
-  // reads them and the run that pins the files passes.
-  if (withOxlint && process.env.FILE_LENGTH_UPDATE === '1') fileLengthProblems(false);
   // Start oxlint first: its child process works while the wait scans run here
   // (hearsay-tools/squawk#2545). The report keeps its order.
   const child = withOxlint ? oxlintProblems(repoRoot, LINT_PATHS) : Promise.resolve([]);

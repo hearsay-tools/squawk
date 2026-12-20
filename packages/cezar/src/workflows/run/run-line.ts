@@ -26,11 +26,10 @@ interface RunLineHost {
   maintenance(id: string): boolean; admitted(id: string): boolean | undefined; workerExecutionStopped(id: string): boolean;
   recovering(): boolean | undefined; recoveringRun(run: RunRecord): boolean; reconcileAutoResumes(): void;
   cancel(id: string): boolean;
-  move(id: string, patch: { error: string }): unknown;
   beginWorkerExecution(id: string): void;
   admitQueuedWaitWake(id: string): 'none' | 'handled' | 'deferred';
   launchQueuedRun(id: string, job: PendingJob | undefined, continuation: PendingContinuation | undefined): void;
-  reviveQueuedRun(run: RunRecord, reason: string): Promise<void>; pump(): Promise<void>; busySlots(): number;
+  reviveQueuedRun(run: RunRecord, reason: string): Promise<void>;
 }
 
 /** The oldest eligible wake, with account and record reads kept lazy in line order. */
@@ -244,8 +243,8 @@ export class RunLine {
         // starts only under BOTH the workspace cap and this project's ceiling.
         const capacity = () =>
           this.context.semaphore.busy() < maxParallel &&
-          this.host.busySlots() < projectMax &&
-          (repo !== null || this.host.busySlots() < 1);
+          this.busySlots() < projectMax &&
+          (repo !== null || this.busySlots() < 1);
         // The usage-limit hold (spec 2026-08-03-auto-resume-after-usage-limit).
         //
         // A limit closes an ACCOUNT, not a run — so starting the next queued task walks it into
@@ -300,12 +299,12 @@ export class RunLine {
    */
   rediscoverRepo(): void {
     if (this.context.disposed() || !this.repoMissing || this.entries().length === 0) return;
-    const busy = this.host.busySlots();
+    const busy = this.busySlots();
     if (busy < 1 || busy >= this.context.semaphore.projectMaxParallel(this.context.repoRoot)) return;
     if (this.context.semaphore.busy() >= this.context.semaphore.maxParallel()) return;
     this.pumpRepoInfo = undefined;
     this.repoMissing = false;
-    void this.host.pump();
+    void this.pump();
   }
 
   /** Checkpoint before dequeue, while worker cancellation can still find the queued entry. */
@@ -317,7 +316,7 @@ export class RunLine {
         const fallback = this.context.store.getRun(candidate)?.delegation?.role === 'worker'
           ? 'worker execution checkpoint unavailable'
           : 'task execution checkpoint unavailable';
-        this.host.move(candidate, { error: admissionRefusal(error, fallback).error });
+        this.context.store.move(candidate, 'fail-start', { error: admissionRefusal(error, fallback).error });
         return false;
       }
     }
@@ -363,7 +362,7 @@ export class RunLine {
       await this.host.reviveQueuedRun(run, 'queue watchdog');
     }
     if (this.entries().length === 0) return;
-    if (this.host.busySlots() > 0 || this.startingCount() > 0) return;
+    if (this.busySlots() > 0 || this.startingCount() > 0) return;
     if (this.context.semaphore.busy() > 0) return;
     // A future deadline is a real reason to sit still: that timer will fire and pump.
     for (const run of this.context.store.queries.listRuns()) {
@@ -374,7 +373,7 @@ export class RunLine {
     if (this.context.semaphore.accountHolds().inFlight.size === 0) {
       // Not the hold, then — some other wakeup went missing. An ordinary pump is the whole fix,
       // and it is idempotent, so this stays quiet.
-      void this.host.pump();
+      void this.pump();
       return;
     }
     console.warn(
@@ -382,7 +381,7 @@ export class RunLine {
       + ' deadline behind it — starting the next task anyway',
     );
     this.forceNext();
-    void this.host.pump();
+    void this.pump();
   }
 
   entries(): readonly string[] { return this.queue; }

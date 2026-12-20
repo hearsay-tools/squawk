@@ -540,8 +540,8 @@ describe('PR-merge auto-clear sweep and archiveOnMerge card-PR matching', () => 
     store.updateRun(worker.id, { cards: [makeCard(300, { id: UUID(310), kind: 'manual', authority: 'supervisor', payload: { url: PR_URL(300) }, pr: undefined })] });
     setRunStatus(store, root.id, RUN_STATUS.done);
     store.move(worker.id, 'stop-worker');
-    const proof = store.workerExecutions.readWorkerExecution(worker.id)!;
-    expect(store.workerExecutions.commitWorkerExecutionComplete(worker.id, proof.generation)).toBe(true);
+    const proof = store.taskExecutions.readTaskExecution(worker.id)!;
+    expect(store.taskExecutions.commitTaskExecutionComplete(worker.id, proof.generation)).toBe(true);
     await store.archive.prepareArchiveOnMerge(root.id);
     const repoBase = 'https://github.com/hearsay-tools/squawk';
 

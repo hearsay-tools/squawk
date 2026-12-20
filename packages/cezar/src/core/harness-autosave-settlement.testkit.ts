@@ -181,7 +181,7 @@ async function settleAndAssertRefusal({ store, manager, runId }: SettlementFixtu
   await waitFor(() => !manager.isActive(runId), FIXTURE_STEP_MS);
   expect(outcome === 'success' ? ['done', 'review'] : [outcome]).toContain(store.getRun(runId)?.status);
   expect(store.getRun(runId)?.stopping).toBeUndefined();
-  expect(store.workerExecutions.readWorkerExecution(runId)?.phase).toBe('complete');
+  expect(store.taskExecutions.readTaskExecution(runId)?.phase).toBe('complete');
   const refusal = manager.continueRun(runId, { text: 'another writer' });
   expect(refusal.ok).toBe(false);
   expect(refusal.error).toContain(String(holder));

@@ -177,24 +177,27 @@ export interface TaskResults {
   ): TaskResultSnapshot;
 }
 
-/** The processes of a worker's scope that a core caller stops (`workflows/run/task-orphans.ts`). */
-export interface WorkerScopeControl {
+/** A task's process scope (`task-scope/task-scopes.ts`, `store.taskExecutions.scopes`). */
+export interface TaskScopeControl {
   describe(): { backend: ScopeBackend; guarantee: ScopeGuarantee };
   empty(workerId: string): boolean;
   stopped(workerId: string): boolean;
   kill(workerId: string): void;
   releaseKeeperIfIdle(workerId: string, timeoutMs?: number): Promise<void>;
-}
-
-/** A task's process scope (`task-scope/task-scopes.ts`, `store.taskExecutions.scopes`). */
-export interface TaskScopeControl extends WorkerScopeControl {
   spawnScope(taskId: string): SpawnScope;
   stop(taskId: string, timeoutMs: number): Promise<ScopeStop>;
 }
 
-/** A task's execution, scope and process records (`runs/task-executions.ts`, `store.taskExecutions`). */
+/** A task's execution, identity, scope and process records (`runs/task-executions.ts`, `store.taskExecutions`). */
 export interface TaskExecutions {
   readonly scopes: TaskScopeControl;
+  identityPath(id: string, write?: boolean): string;
+  /** `identity` is checked against the worker identity schema before it is written. */
+  writeWorkerIdentity(id: string, identity: unknown): void;
+  /** Atomically update an existing worker identity (same-runner model/effort override). */
+  updateWorkerIdentity(id: string, identity: unknown): void;
+  /** A deleted child's receipt replaces the private proof only after the deletion checkpoint. */
+  workerDeletionEvidence(id: string): boolean;
   executionPath(id: string, write?: boolean): string;
   processesPath(id: string, write?: boolean): string;
   scopePath(id: string, write?: boolean): string;
@@ -216,37 +219,6 @@ export interface TaskExecutions {
   commitTaskExecutionStart(id: string, opts?: { subject?: 'worker' | 'task' }): string;
   appendTaskProcess(id: string, generation: string, pid: number, pgid?: number): boolean;
   commitTaskExecutionComplete(id: string, generation: string, opts?: { interrupted?: boolean; publish?: boolean }): boolean;
-}
-
-/** A worker's execution, scope and processes (`runs/task-executions.ts`, `store.workerExecutions`). */
-export interface WorkerExecutions {
-  readWorkerExecution(id: string): WorkerExecution | undefined;
-  workerResourcesSafe(id: string, generation: string, resourceId: string): boolean;
-  workerResourceHolders(id: string, generation: string, resourceId: string, opts?: { admittingQueued?: boolean }): 'safe' | number[];
-  retainWorkerScratchCleanup(id: string): void;
-  workerScratchResourcesSafe(id: string, generation: string, resourceId: string): boolean;
-  commitWorkerExecutionStart(id: string): string;
-  readWorkerProcesses(id: string, generation: string): WorkerProcessRecord | 'absent' | 'unknown';
-  spawnScope(id: string, opts?: { recordExecutionProcess?: boolean }): AgentRunSpec['scope'];
-  appendWorkerProcess(id: string, generation: string, pid: number, pgid?: number): boolean;
-  commitWorkerExecutionComplete(id: string, generation: string, opts?: { interrupted?: boolean }): boolean;
-  readonly scopes: WorkerScopeControl;
-}
-
-/** The worker records the store's own paths write, check and remove: owned-run creation, the
- *  archive checks and the delegated deletion. */
-export interface WorkerExecutionRecords {
-  /** `identity` is checked against the worker identity schema before it is written. */
-  writeWorkerIdentity(id: string, identity: unknown): void;
-  /** Atomically update an existing worker identity (same-runner model/effort override). */
-  updateWorkerIdentity(id: string, identity: unknown): void;
-  writeWorkerExecution(id: string, proof: WorkerExecution, fresh?: boolean): void;
-  /** A deleted child's receipt replaces the private proof only after the deletion checkpoint. */
-  workerDeletionEvidence(id: string): boolean;
-  identityPath(id: string, write?: boolean): string;
-  executionPath(id: string, write?: boolean): string;
-  processesPath(id: string, write?: boolean): string;
-  scopePath(id: string, write?: boolean): string;
 }
 
 /** Whether a run may go, and its deletion (`runs/run-retention.ts`, `store.retention`). */

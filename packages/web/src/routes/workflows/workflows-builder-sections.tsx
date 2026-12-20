@@ -60,6 +60,9 @@ import { StepEditToggle, StepTextField } from './workflows-step-authoring'
 export type Draft = {
   name: string
   description: string
+  allowWorkers?: boolean | undefined
+  allowMessaging?: boolean | undefined
+  spawnGrant?: WorkflowDef['spawnGrant'] | undefined
   steps: WorkflowStepDef[]
 }
 

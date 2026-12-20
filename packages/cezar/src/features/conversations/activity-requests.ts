@@ -90,7 +90,7 @@ export function readConversationActivityRequests(store: ActivityRequestStore, op
   for (const id of options.roots ?? []) roots.add(id);
   for (const id of options.carryOver ?? []) roots.add(id);
   const isSettled = (run: RunRecord) => run.delegation?.role === 'worker'
-    ? store.workerExecutions.readWorkerExecution(run.id)?.phase === 'complete'
+    ? store.taskExecutions.readTaskExecution(run.id)?.phase === 'complete'
     : !foreign.has(run.id) && !options.isActive(run.id);
   const nowIso = new Date(options.now).toISOString();
   const read: ActivityRequestRead = { requests: [], closed: [], openLedgers: new Set() };

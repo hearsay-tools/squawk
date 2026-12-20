@@ -206,11 +206,9 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
         autosaveCleanupBlocker: () => undefined,
         hasExecution: () => false,
         scheduleScratchCleanup: () => undefined,
-        holdForMaintenance: () => null,
       });
       const host = {
         isActive: () => false,
-        move: (id: string, exit: Parameters<RunStore['move']>[1], patch?: Parameters<RunStore['move']>[2]) => store.move(id, exit, patch),
         ownedJob: () => { throw new Error('unused'); },
         executionBlockedByRootFinish: () => false,
         finishWorkerExecution: async () => undefined,
@@ -306,8 +304,8 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
     const workerHead = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: workspace.path, encoding: 'utf8' }).trim();
     store.eventLog.appendEvent(worker.id, { type: 'text', text: 'Worker rev 0 summary' });
     setRunStatus(store, worker.id, RUN_STATUS.review, { worktreePath: workspace.path, branch: workspace.branch });
-    const gen = store.workerExecutions.commitWorkerExecutionStart(worker.id);
-    store.workerExecutions.commitWorkerExecutionComplete(worker.id, gen);
+    const gen = store.taskExecutions.commitTaskExecutionStart(worker.id, { subject: 'worker' });
+    store.taskExecutions.commitTaskExecutionComplete(worker.id, gen);
 
     const built = await buildTaskResult(root, store, store.getRun(worker.id)!);
     expect(built.result).toMatchObject({

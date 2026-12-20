@@ -21,7 +21,7 @@ function autosave(): WorktreeAutosave {
   const gone = () => { throw new Error('the run record is gone'); };
   return new WorktreeAutosave({ repoRoot: join(root, 'repo-root'), dataDir: join(root, 'data'), disposed: () => false,
     store: { getRun: gone, eventLog: { appendEvent: gone } }, work: { track: (_name: string, work: Promise<void>) => work } } as unknown as RunModuleContext,
-  { holdForMaintenance: () => null, reapTerminalScratch: () => undefined, releaseSlot: () => undefined, saveWorktree: async () => undefined, trackTurn: () => undefined });
+  { holdForMaintenance: () => null, reapTerminalScratch: () => undefined, releaseSlot: () => undefined, trackTurn: () => undefined });
 }
 
 it('commits nothing in the host directory for a run that shares it, also when its record cannot be read at finalize (hearsay-tools/squawk#3819)', async () => {

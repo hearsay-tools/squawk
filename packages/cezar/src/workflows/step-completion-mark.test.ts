@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunStore } from '../runs/store.ts';
 import { createActiveRun, type ActiveRun } from './active-run.ts';
-import { RunSettlement } from './run/run-settlement.ts';
+import { RunFinish } from './run/run-finish.ts';
 import { StepLoop } from './run/step-loop.ts';
 import { TrackedWork } from './run/tracked-work.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
@@ -39,7 +39,7 @@ describe('step completion mark at settlement callers', () => {
   let root: string;
   let store: RunStore;
   let context: RunModuleContext;
-  let settlement: RunSettlement;
+  let settlement: RunFinish;
   let stepLoop: StepLoop;
   const active = new Map<string, ActiveRun>();
   let runId: string;
@@ -50,21 +50,29 @@ describe('step completion mark at settlement callers', () => {
     store = RunStore.open(join(root, '.ai/squawk'));
     context = { createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/squawk'), work: new TrackedWork(),
       semaphore: new WorkspaceSemaphore({ home: testHome() }), disposed: () => false };
-    type SettlementArgs = ConstructorParameters<typeof RunSettlement>;
-    settlement = new RunSettlement(context, unused<SettlementArgs[1]>('line'),
-      unused<SettlementArgs[2]>('humanWaits', { supersedeWorkerFallback: vi.fn() }),
-      unused<SettlementArgs[3]>('autoResume'),
-      unused<SettlementArgs[4]>('workerExecutions'), unused<SettlementArgs[5]>('workerQuestions'),
-      unused<SettlementArgs[6]>('subagentWaits'),
-      unused<SettlementArgs[7]>('gate', { active, holdsAgentWaits: () => false }),
-      unused<SettlementArgs[8]>('host', { move: (id, exit, patch) => store.move(id, exit, patch) }), '', '');
+    type FinishArgs = ConstructorParameters<typeof RunFinish>;
+    settlement = new RunFinish(
+      context,
+      unused<FinishArgs[1]>('facade', { active }),
+      unused<FinishArgs[2]>('peers', {
+        humanWaits: unused<FinishArgs[2]['humanWaits']>('humanWaits', { holdsAgentWaits: () => false }),
+        workerQuestions: unused<FinishArgs[2]['workerQuestions']>('workerQuestions', { supersedeWorkerFallback: vi.fn() }),
+      }),
+      40, '', '',
+    );
     type LoopArgs = ConstructorParameters<typeof StepLoop>;
-    stepLoop = new StepLoop(context,
-      unused<LoopArgs[1]>('loopHost', { active, executionBlockedByRootFinish: () => false,
-        cleanCloseFailsDelivery: () => false, closingWakeDecision: () => 'settle' }),
-      unused<LoopArgs[2]>('line'), unused<LoopArgs[3]>('autosave'),
-      unused<LoopArgs[4]>('humanWaits', { withdrawSquawkHumanWaits: vi.fn() }), settlement,
-      unused<LoopArgs[6]>('stepSession'), unused<LoopArgs[7]>('gate', { holdsAgentWaits: () => false }), '');
+    stepLoop = new StepLoop(
+      context,
+      unused<LoopArgs[1]>('loopFacade', { active }),
+      unused<LoopArgs[2]>('loopPeers', {
+        humanWaits: unused<LoopArgs[2]['humanWaits']>('humanWaits', { withdrawSquawkHumanWaits: vi.fn() }),
+        runFinish: settlement,
+        wakeAdmission: unused<LoopArgs[2]['wakeAdmission']>('wakeAdmission', {
+          cleanCloseFailsDelivery: () => false,
+          closingWakeDecision: () => 'settle',
+        }),
+      }),
+    );
     runId = store.createRun({ title: 'mark', task: 'work', workflow: 'chain', steps: [] }).id;
     store.addStep(runId, { id: step.id, name: step.id, kind: STEP_KIND.agent });
     setRunStatus(store, runId, RUN_STATUS.running);

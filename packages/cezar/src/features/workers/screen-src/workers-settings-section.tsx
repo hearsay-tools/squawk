@@ -4,9 +4,11 @@ import {
   Button,
   ImplicitSubmit,
   SettingsField,
+  SpawnGrantLayers,
   Switch,
   pluginApiRequest,
   sameJson,
+  spawnGrantDraft,
   toast,
   useConfig,
   useInvalidateCockpitQueries,
@@ -14,24 +16,20 @@ import {
   useSavedDraft,
   useSettingsDraft,
   type PluginComponentProps,
+  type SpawnGrantDraft,
 } from '@hearsay-tools/squawk/cockpit-kit'
 import type { ConfigResponse, SetConfigInput } from '@hearsay-tools/squawk/plugin/contract/workspace'
-import { LayerCard } from './layer-card'
-import {
+
+const {
   DEFAULT_SPAWN_GRANT,
   FAMILY_CREATION_CAP,
   MAX_LIVE_WORKERS,
   draftToGrant,
   effectiveDepthSummary,
   grantToDraft,
-  hopAllowsSpawning,
   isDefaultSpawnGrant,
   sameSpawnGrant,
-  updateHopKinds,
-  updateHopLive,
-  type HopKey,
-  type WorkspaceKindsChoice,
-} from './workers-draft'
+} = spawnGrantDraft
 
 export function WorkersSettingsSection({ projectId }: PluginComponentProps) {
   const config = useConfig(projectId ?? undefined)
@@ -166,17 +164,11 @@ function WorkersSettingsForm({
     }
   }
 
-  const editKinds = (key: HopKey, next: WorkspaceKindsChoice) => {
-    setDraft((prev) => updateHopKinds(prev, key, next))
-    setSaveError('')
-  }
-  const editLive = (key: HopKey, next: string) => {
-    setDraft((prev) => updateHopLive(prev, key, next))
+  const editDraft = (next: SpawnGrantDraft) => {
+    setDraft(next)
     setSaveError('')
   }
 
-  const hop2Blocked = !hopAllowsSpawning(draft.hop1)
-  const hop3Blocked = hop2Blocked || !hopAllowsSpawning(draft.hop2)
   const previewGrant = candidateGrant ?? activeConfig.effectiveSpawnGrant
   const hasCustomOverride = activeConfig.spawnGrant !== null
 
@@ -268,44 +260,12 @@ function WorkersSettingsForm({
             </p>
           ) : null}
 
-          <div className="flex flex-col gap-3">
-            <LayerCard
-              hopKey="hop1"
-              stepLabel="Hop 1"
-              title="Root → L1 workers"
-              description="Direct workers a root task can start (default: isolated worktree & shared workspace, up to 32 live)."
-              hop={draft.hop1}
-              parentBlocked={false}
-              disabled={busy}
-              error={errors.hop1}
-              onKindsChange={(next) => editKinds('hop1', next)}
-              onLiveChange={(next) => editLive('hop1', next)}
-            />
-            <LayerCard
-              hopKey="hop2"
-              stepLabel="Hop 2"
-              title="L1 → L2 sub-workers"
-              description="Sub-workers each Level 1 worker can start (default: shared workspace only, 1 live at a time)."
-              hop={draft.hop2}
-              parentBlocked={hop2Blocked}
-              disabled={busy}
-              error={errors.hop2}
-              onKindsChange={(next) => editKinds('hop2', next)}
-              onLiveChange={(next) => editLive('hop2', next)}
-            />
-            <LayerCard
-              hopKey="hop3"
-              stepLabel="Hop 3"
-              title="L2 → L3 sub-workers"
-              description="Deepest allowed delegation hop; Level 3 workers cannot spawn further workers (default: off)."
-              hop={draft.hop3}
-              parentBlocked={hop3Blocked}
-              disabled={busy}
-              error={errors.hop3}
-              onKindsChange={(next) => editKinds('hop3', next)}
-              onLiveChange={(next) => editLive('hop3', next)}
-            />
-          </div>
+          <SpawnGrantLayers
+            draft={draft}
+            errors={errors}
+            disabled={busy}
+            onChange={editDraft}
+          />
 
           {saveError ? (
             <p role="alert" data-slot="workers-save-error" className="text-xs text-danger">

@@ -5,10 +5,9 @@ import type { RunModuleContext } from './types.ts';
 
 interface MaintenanceClaimsHost {
   isActive(runId: string): boolean;
-  autosaveCleanupBlocker(runId: string): unknown;
+  autosaveCleanupBlocker(runId: string): string | undefined;
   hasExecution(runId: string): boolean;
   scheduleScratchCleanup(runId: string): void;
-  holdForMaintenance(runIds: readonly string[]): (() => void) | null;
   onMaintenanceReleased?(runId: string): void;
 }
 
@@ -19,6 +18,9 @@ export class MaintenanceClaims {
   constructor(private readonly context: RunModuleContext, private readonly host: MaintenanceClaimsHost) {}
   /** Whether the run's own resources are claimed. */
   has(runId: string): boolean { return this.reclaiming.has(runId); }
+
+  /** The run's own retained autosave cleanup blocker, without directory lookup. */
+  ownAutosaveCleanupBlocker(runId: string): string | undefined { return this.host.autosaveCleanupBlocker(runId); }
 
   /** Whether a claim holds the run off a start: its own, or one on the run whose directory it
    *  works in. Only the start paths ask this (Continue admission, leaving the line, the worker
@@ -70,7 +72,7 @@ export class MaintenanceClaims {
     if (this.has(runId) || !!this.host.autosaveCleanupBlocker(runId) || this.host.isActive(runId) || this.context.store.claims.writeRefusal(runId)) return null;
     const run = this.context.store.getRun(runId);
     if (!run || !isReclaimable(run, (id) => this.context.store.getRun(id), (rootId) => this.context.store.queries.listWorkersOf(rootId))) return null;
-    return this.host.holdForMaintenance([runId]);
+    return this.holdForMaintenance([runId]);
   }
 
   /**
@@ -108,7 +110,7 @@ export class MaintenanceClaims {
    */
   claimForPublish(runId: string): (() => void) | null {
     if (this.has(runId) || !!this.host.autosaveCleanupBlocker(runId) || this.host.isActive(runId) || this.context.store.claims.writeRefusal(runId)) return null;
-    return this.host.holdForMaintenance([runId]);
+    return this.holdForMaintenance([runId]);
   }
 
   /**
@@ -125,7 +127,7 @@ export class MaintenanceClaims {
       return !!run && !['done', 'failed', 'cancelled'].includes(run.status) && !(run.status === 'review' && workerFamilyEnded(run, lookup));
     };
     if (runIds.some((id) => this.has(id) || !!this.host.autosaveCleanupBlocker(id) || this.host.isActive(id) || unfinished(id) || this.hostsLiveSharedWorker(lookup(id)) || this.context.store.claims.writeRefusal(id))) return null;
-    return this.host.holdForMaintenance(runIds);
+    return this.holdForMaintenance(runIds);
   }
 
 }

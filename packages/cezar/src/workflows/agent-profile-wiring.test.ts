@@ -17,7 +17,7 @@ import { mergeWriteAgentAccounts } from '../workspace/agent-accounts.ts';
 import { registerProject } from '../workspace/projects.ts';
 import type { RunManager } from './run.ts';
 import { buildChildEnv } from '../core/agent-env.ts';
-import { agentEnv, agentEnvForStep } from './run/launch-context.ts';
+import { agentEnvForStep } from './run/launch-context.ts';
 
 sealTestRunners(claudeRunner, codexRunner, piRunner);
 
@@ -36,7 +36,7 @@ describe('RunManager agent-profile resolution', () => {
 
   const resolveStepEnv = (runId: string, backend: Parameters<typeof agentEnvForStep>[3], options?: Parameters<typeof agentEnvForStep>[4]) => {
     const context = { home: testHome(), store, repoRoot, dataDir: join(repoRoot, '.ai/squawk') };
-    return agentEnvForStep(context, { agentEnv: id => agentEnv(context, undefined, id), workerStep: () => undefined }, runId, backend, options);
+    return agentEnvForStep(context, undefined, runId, backend, options);
   };
 
   beforeEach(async () => {

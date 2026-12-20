@@ -1348,3 +1348,195 @@ describe('Prompt and Command steps (hearsay-tools/squawk#4451)', () => {
     }
   })
 })
+
+describe('workflow delegation & access section', () => {
+  const BASE_HEALTH = {
+    version: '0.1.3',
+    projects: [],
+    bootProject: 'default',
+    plugins: { loaded: [], failed: [] },
+    repoRoot: '/repo',
+    repo: { root: '/repo', branch: 'main' },
+    defaultRunner: 'claude',
+    checks: [],
+    forge: null,
+    capabilities: {
+      localHandoff: true,
+      settingsAdmin: true,
+      remoteSettingsAdmin: false,
+      tokenMetrics: true,
+      tokenUsageMetrics: true,
+      costMetrics: true,
+      automations: false,
+      preview: false,
+    },
+  }
+  const HEALTH_WITH_WORKERS = {
+    ...BASE_HEALTH,
+    capabilities: {
+      ...BASE_HEALTH.capabilities,
+      workers: true,
+      conversations: true,
+    },
+  }
+  const CONFIG_DEFAULT = {
+    effectiveAllowWorkers: true,
+    effectiveAllowMessaging: true,
+    effectiveSpawnGrant: {
+      kinds: ['owned-isolated', 'shared'],
+      live: 32,
+      children: { kinds: ['shared'], live: 1 },
+    },
+  }
+  const CAMPAIGN: WorkflowDef = {
+    name: 'epic-campaign',
+    description: 'Campaign orchestrator with 3-hop delegation.',
+    source: 'file',
+    path: '.ai/squawk/workflows/epic-campaign.yaml',
+    allowWorkers: true,
+    allowMessaging: false,
+    spawnGrant: {
+      kinds: ['owned-isolated', 'shared'],
+      live: 10,
+      children: {
+        kinds: ['owned-isolated', 'shared'],
+        live: 3,
+        children: { kinds: ['shared'], live: 1 },
+      },
+    },
+    steps: [{ id: 'campaign', name: 'campaign', skill: 'campaign', prompt: '{{task}}' }],
+  }
+
+  it('stays hidden when workers and conversations capabilities are absent', async () => {
+    stubFetch({
+      'GET /api/v1/health': [() => jsonResponse(BASE_HEALTH)],
+    })
+    renderAt('/workflows')
+    await waitFor(() => expect(stepIds()).toEqual(['om-fix', 'om-review']))
+    expect(document.querySelector('[data-slot="wb-delegation"]')).toBeNull()
+  })
+
+  it('edits custom delegation layers, blocks Save on invalid caps, and saves spawnGrant', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+    const sent = stubFetch({
+      'GET /api/v1/health': [() => jsonResponse(HEALTH_WITH_WORKERS)],
+      'GET /api/v1/config': [() => jsonResponse(CONFIG_DEFAULT)],
+      'POST /api/v1/workflows': [() => jsonResponse({ path: '.ai/squawk/workflows/ship-it.yaml', name: 'ship-it' }, 201)],
+    })
+    renderAt('/workflows')
+    await waitFor(() => expect(stepIds()).toEqual(['om-fix', 'om-review']))
+
+    const summary = await waitFor(() => {
+      const node = document.querySelector('[data-slot="wb-delegation-summary"]')
+      expect(node).not.toBeNull()
+      return node!
+    })
+    expect(summary.textContent).toBe('Inherits project defaults')
+
+    fireEvent.click(document.querySelector('[data-slot="wb-delegation-toggle"]')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Custom layers' }))
+
+    const hop1Live = screen.getByLabelText('Root → L1 workers max concurrent') as HTMLInputElement
+    fireEvent.change(hop1Live, { target: { value: '99' } })
+    expect(screen.getByText('Enter a whole number from 0 to 32.')).toBeTruthy()
+    expect(document.querySelector('[data-slot="wb-save-cue"]')?.textContent).toBe('Fix delegation layer limits')
+    expect((document.querySelector('[data-slot="wb-save"]') as HTMLButtonElement).disabled).toBe(true)
+
+    fireEvent.change(hop1Live, { target: { value: '8' } })
+    expect((document.querySelector('[data-slot="wb-save"]') as HTMLButtonElement).disabled).toBe(false)
+    expect(yamlText()).toContain('spawnGrant:')
+    expect(yamlText()).toContain('live: 8')
+
+    fireEvent.click(document.querySelector('[data-slot="wb-save"]')!)
+    await screen.findByText('Saved — ship-it.yaml')
+    expect(sent.find((r) => r.method === 'POST' && r.path === '/api/v1/workflows')?.body).toMatchObject({
+      name: 'ship-it',
+      spawnGrant: {
+        kinds: ['owned-isolated', 'shared'],
+        live: 8,
+        children: { kinds: ['shared'], live: 1 },
+      },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Inherit project' }))
+    expect(document.querySelector('[data-slot="wb-delegation-summary"]')?.textContent).toBe('Inherits project defaults')
+    expect(yamlText()).not.toContain('spawnGrant:')
+  })
+
+  it('displays loaded 3-hop campaign delegation summary and YAML fields', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+    stubFetch(
+      {
+        'GET /api/v1/health': [() => jsonResponse(HEALTH_WITH_WORKERS)],
+        'GET /api/v1/config': [() => jsonResponse(CONFIG_DEFAULT)],
+      },
+      [QUICK, CAMPAIGN],
+    )
+    renderAt('/workflows/epic-campaign')
+    await waitFor(() => expect(nameInput().value).toBe('epic-campaign'))
+
+    const summary = await waitFor(() => {
+      const node = document.querySelector('[data-slot="wb-delegation-summary"]')
+      expect(node).not.toBeNull()
+      return node!
+    })
+    expect(summary.textContent).toBe('Workers on · Messaging off · 3 hops · Root → L1 → L2 → L3')
+    expect(yamlText()).toContain('allowWorkers: true')
+    expect(yamlText()).toContain('allowMessaging: false')
+    expect(yamlText()).toContain('spawnGrant:')
+  })
+
+  it('waits for project config before enabling Custom layers, preserves in-flight invalid edits, and guards overwrite saves', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+    let resolveConfig!: (response: Response) => void
+    const pendingConfig = new Promise<Response>((resolve) => { resolveConfig = resolve })
+    let resolveSave!: (response: Response) => void
+    const pendingSave = new Promise<Response>((resolve) => { resolveSave = resolve })
+    let resolveConflict!: (response: Response) => void
+    const pendingConflict = new Promise<Response>((resolve) => { resolveConflict = resolve })
+
+    const sent = stubFetch({
+      'GET /api/v1/health': [() => jsonResponse(HEALTH_WITH_WORKERS)],
+      'GET /api/v1/config': [() => pendingConfig],
+      'POST /api/v1/workflows': [() => pendingSave, () => pendingConflict],
+    })
+    renderAt('/workflows')
+    await waitFor(() => expect(stepIds()).toEqual(['om-fix', 'om-review']))
+
+    await waitFor(() => expect(document.querySelector('[data-slot="wb-delegation-toggle"]')).not.toBeNull())
+    fireEvent.click(document.querySelector('[data-slot="wb-delegation-toggle"]')!)
+
+    const customBtn = screen.getByRole('button', { name: 'Custom layers' }) as HTMLButtonElement
+    expect(customBtn.disabled).toBe(true)
+
+    resolveConfig(jsonResponse({
+      ...CONFIG_DEFAULT,
+      effectiveSpawnGrant: { kinds: ['shared'], live: 4 },
+    }))
+    await waitFor(() => expect(customBtn.disabled).toBe(false))
+    fireEvent.click(customBtn)
+    expect((screen.getByLabelText('Root → L1 workers max concurrent') as HTMLInputElement).value).toBe('4')
+
+    // Start saving valid grant (live: 4), then enter invalid 99 before save resolves.
+    fireEvent.click(document.querySelector('[data-slot="wb-save"]')!)
+    await waitFor(() => expect(sent.filter((r) => r.method === 'POST' && r.path === '/api/v1/workflows')).toHaveLength(1))
+    const hop1Live = screen.getByLabelText('Root → L1 workers max concurrent') as HTMLInputElement
+    fireEvent.change(hop1Live, { target: { value: '99' } })
+
+    resolveSave(jsonResponse({ path: '.ai/squawk/workflows/ship-it.yaml', name: 'ship-it' }, 201))
+    await screen.findByText('Saved — ship-it.yaml')
+    expect(hop1Live.value).toBe('99')
+    expect(document.querySelector('[data-slot="wb-save-cue"]')?.textContent).toBe('Fix delegation layer limits')
+
+    // Fix to valid 6, trigger a 409 overwrite dialog, enter invalid 99 before clicking Overwrite.
+    fireEvent.change(hop1Live, { target: { value: '6' } })
+    fireEvent.click(document.querySelector('[data-slot="wb-save"]')!)
+    await waitFor(() => expect(sent.filter((r) => r.method === 'POST' && r.path === '/api/v1/workflows')).toHaveLength(2))
+    fireEvent.change(hop1Live, { target: { value: '99' } })
+    resolveConflict(jsonResponse({ error: 'already exists', exists: true }, 409))
+    const overwriteBtn = await screen.findByRole('button', { name: 'Overwrite' })
+    fireEvent.click(overwriteBtn)
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Overwrite' })).toBeNull())
+    expect(sent.filter((r) => r.method === 'POST' && r.path === '/api/v1/workflows')).toHaveLength(2)
+  })
+})

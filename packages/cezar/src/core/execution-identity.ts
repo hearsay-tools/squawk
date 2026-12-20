@@ -10,7 +10,7 @@ import { registeredRunnerIdSchema } from './runner-id-schema.ts';
 import type { ResolvedAgentProfile } from '../workspace/agent-profiles.ts';
 import { agentHomeDir, claudeStateFilePath } from '../paths.ts';
 import { workflowDefSchema, QUICK_TASK_WORKFLOW, stepKind, type WorkflowDef, type WorkflowStepDef } from '../workflows/types.ts';
-import type { RunLookup, WorkerExecutionRecords } from '../runs/ports.ts';
+import type { RunLookup, TaskExecutions } from '../runs/ports.ts';
 import type { RunRecord, RunStore } from '../runs/store.ts';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from './agent-model-policy.ts';
 import { buildChildEnv } from './agent-env.ts';
@@ -103,7 +103,7 @@ export type WorkerExecutionIdentity = z.infer<typeof workerExecutionIdentitySche
 export class WorkerIdentityError extends Error {}
 
 /** Private process-generation evidence; never part of run JSON or SSE. */
-export function readWorkerIdentity(executions: Pick<WorkerExecutionRecords, 'identityPath'>, id: string): WorkerExecutionIdentity | undefined {
+export function readWorkerIdentity(executions: Pick<TaskExecutions, 'identityPath'>, id: string): WorkerExecutionIdentity | undefined {
   try {
     const fd = openSync(executions.identityPath(id), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
@@ -115,14 +115,14 @@ export function readWorkerIdentity(executions: Pick<WorkerExecutionRecords, 'ide
   } catch { return undefined; }
 }
 
-export function writeWorkerIdentity(executions: Pick<WorkerExecutionRecords, 'identityPath'>, id: string, identity: WorkerExecutionIdentity): void {
+export function writeWorkerIdentity(executions: Pick<TaskExecutions, 'identityPath'>, id: string, identity: WorkerExecutionIdentity): void {
   // Immutable acceptance evidence. An orphan from failed index publication cannot be adopted.
   const fd = openSync(executions.identityPath(id, true), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
   try { writeFileSync(fd, JSON.stringify(identity)); fsyncSync(fd); } finally { closeSync(fd); }
 }
 
 /** Atomically replace an existing worker identity after a same-runner model/effort override. */
-export function updateWorkerIdentity(executions: Pick<WorkerExecutionRecords, 'identityPath'>, id: string, identity: WorkerExecutionIdentity): void {
+export function updateWorkerIdentity(executions: Pick<TaskExecutions, 'identityPath'>, id: string, identity: WorkerExecutionIdentity): void {
   const parsed = workerExecutionIdentitySchema.parse(identity);
   if (Buffer.byteLength(JSON.stringify(parsed), 'utf8') > WORKER_IDENTITY_MAX_BYTES) {
     throw new WorkerIdentityError('Worker execution identity exceeds maximum size');
@@ -321,10 +321,10 @@ export function resolveWorkerIdentity(run: RunRecord, identity: AcceptedWorkerId
   return base;
 }
 
-export function workerIdentity(store: RunLookup & { readonly workerExecutions: Pick<WorkerExecutionRecords, 'identityPath'> }, repoRoot: string, runId: string, stepId: string | undefined, home: Home) {
+export function workerIdentity(store: RunLookup & { readonly taskExecutions: Pick<TaskExecutions, 'identityPath'> }, repoRoot: string, runId: string, stepId: string | undefined, home: Home) {
   const run = store.getRun(runId);
   if (run?.delegation?.role !== 'worker') return undefined;
-  const raw = readWorkerIdentity(store.workerExecutions, runId);
+  const raw = readWorkerIdentity(store.taskExecutions, runId);
   if (!raw) throw new WorkerIdentityError('Worker execution identity evidence is unavailable');
   if (raw.kind === 'internal') return undefined;
   const identity = resolveWorkerIdentity(run, raw);
@@ -366,7 +366,7 @@ function validateWorkerIdentity(repoRoot: string, run: RunRecord, identity: Acce
  */
 export function continuationDefSteps(store: RunStore, record: RunRecord | undefined): WorkflowStepDef[] | undefined {
   if (record?.delegation?.role === 'worker') {
-    const identity = readWorkerIdentity(store.workerExecutions, record.id);
+    const identity = readWorkerIdentity(store.taskExecutions, record.id);
     if (identity?.kind === 'accepted') return (ownedWorkflow(record, identity) ?? QUICK_TASK_WORKFLOW).steps;
   }
   return record?.workflowDef?.steps;

@@ -266,18 +266,17 @@ it('sends the held step\'s prompt with every provider retry, a launch id alone i
   expect(retryPrompt({ ...launched, autoResumeReason: 'usage-limit' })).not.toContain('Review this change');
 });
 it('keeps a queued provider retry on the held step\'s runner across a restart', () => {
-  const host = { workerStep: () => undefined, resumableSessionId: () => 'claude-session' } as unknown as Parameters<typeof atTaskHead.queuedResumeSession>[1];
   const step = makeStepState({ id: 'review', kind: STEP_KIND.agent, status: STEP_STATUS.failed, sessionId: 'claude-session', backend: 'claude' });
   // No attempt count: admission's write can land before the counter's debounced one.
   const retry = makeRunRecord({ status: RUN_STATUS.queued, runner: 'codex', steps: [step], workflowCursor: { stepId: 'review', mode: 'resume' as const }, autoResumeReason: 'provider-error' });
-  expect(atTaskHead.queuedResumeSession(context, host, retry, step)).toMatchObject({ backend: 'claude', recoveredSessionId: 'claude-session' });
+  expect(atTaskHead.queuedResumeSession(context, retry, step)).toMatchObject({ backend: 'claude', recoveredSessionId: 'claude-session' });
   // The held step's account too, not the run's.
   const ownedStep = { ...step, profileId: 'work-account' };
-  expect(atTaskHead.queuedResumeSession(context, host, { ...retry, agentProfile: 'personal', steps: [ownedStep] }, ownedStep)).toMatchObject({ backend: 'claude', sameAccount: true, recoveredSessionId: 'claude-session' });
+  expect(atTaskHead.queuedResumeSession(context, { ...retry, agentProfile: 'personal', steps: [ownedStep] }, ownedStep)).toMatchObject({ backend: 'claude', sameAccount: true, recoveredSessionId: 'claude-session' });
   // A step with no recorded account ran on the default one; the run's own profile does not move it.
-  expect(atTaskHead.queuedResumeSession(context, host, { ...retry, agentProfile: 'personal' }, step)).toMatchObject({ backend: 'claude', sameAccount: true, recoveredSessionId: 'claude-session' });
+  expect(atTaskHead.queuedResumeSession(context, { ...retry, agentProfile: 'personal' }, step)).toMatchObject({ backend: 'claude', sameAccount: true, recoveredSessionId: 'claude-session' });
   // Any other queued Continue keeps the run's runner, as before.
-  expect(atTaskHead.queuedResumeSession(context, host, { ...retry, autoResumeReason: undefined }, step)).toMatchObject({ backend: 'codex', recoveredSessionId: undefined });
+  expect(atTaskHead.queuedResumeSession(context, { ...retry, autoResumeReason: undefined }, step)).toMatchObject({ backend: 'codex', recoveredSessionId: undefined });
 });
 
 // C1 review B1/B2 (hearsay-tools/squawk#3936): a registered runner that is no built-in keeps its own
@@ -289,6 +288,5 @@ it('resolves a registered custom runner to itself on Continue', () => {
   store.eventLog.appendEvent(id, { type: 'step-start', stepId: 'first', name: 'First', kind: STEP_KIND.agent, iteration: 1 });
   const step = store.getRun(id)!.steps[0]!;
   expect(atContinue.resumableSessionId(store, id, step)).toBeUndefined();
-  const host = { workerStep: () => undefined, resumableSessionId: () => undefined } as unknown as Parameters<typeof atTaskHead.queuedResumeSession>[1];
-  expect(atTaskHead.queuedResumeSession(context, host, store.getRun(id)!, step)).toMatchObject({ backend: 'custom-runner' });
+  expect(atTaskHead.queuedResumeSession(context, store.getRun(id)!, step)).toMatchObject({ backend: 'custom-runner' });
 });

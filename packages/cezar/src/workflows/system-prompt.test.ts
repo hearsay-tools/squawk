@@ -286,9 +286,12 @@ describe('systemPrompt end-to-end (dry run)', () => {
       });
       const context: RunModuleContext = { createRunner, home: testHome(), store: seamStore, repoRoot: seamRoot, dataDir: join(seamRoot, '.ai/squawk'),
         semaphore: new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 0 } }), work: seamWork, disposed: () => false };
-      bookkeeper = new TurnBookkeeper(context, { isDisposedDelegatedRun: () => false,
-        sessionSkills: () => [], reviveWorkflow: async () => skillWorkflow,
-        trackTurn: (_id, task) => { seamWork.track('turn', task); } }, seamMemory);
+      bookkeeper = new TurnBookkeeper(
+        context,
+        { active: new Map() },
+        { runSkills: { enabledSkills: () => [] }, workerExecutions: { trackTurn: (_id, task) => { seamWork.track('turn', task); } } },
+        seamMemory,
+      );
     });
 
     afterAll(async () => {

@@ -188,8 +188,8 @@ describe('taskResultPreparation and worktree reclaim (E2 S2)', { timeout: 30_000
       worktreePath: workspace.path,
       branch: workspace.branch,
     });
-    const gen = store.workerExecutions.commitWorkerExecutionStart(worker.id);
-    store.workerExecutions.commitWorkerExecutionComplete(worker.id, gen);
+    const gen = store.taskExecutions.commitTaskExecutionStart(worker.id, { subject: 'worker' });
+    store.taskExecutions.commitTaskExecutionComplete(worker.id, gen);
 
     const stamp = await reclaimWorktree(root, store, store.getRun(worker.id)!);
     expect(stamp).toEqual(expect.any(String));

@@ -15,9 +15,9 @@ JSON:
   "baseBranch": "develop",   // branch worktrees fork from + PRs target (also settable in the Git view)
   "worktreeSetup": { "commands": ["npm ci"] }, // prepare each new worktree before the agent starts (below)
   "worktreeTeardown": { "commands": ["docker compose down"] }, // stop a task worktree's own services before removal (below)
-  "allowWorkers": true,      // project default for new tasks' "Allow Squawk workers" switch (overridable per task)
-  "allowMessaging": true,    // project default for new tasks' "Allow task messaging" switch (overridable per task)
-  "spawnGrant": {            // project root spawn grant tree (up to 3 delegation hops / 4 task layers)
+  "allowWorkers": true,      // project default for new tasks' "Allow Squawk workers" switch (overridable per workflow or task)
+  "allowMessaging": true,    // project default for new tasks' "Allow task messaging" switch (overridable per workflow or task)
+  "spawnGrant": {            // project root spawn grant tree (up to 3 delegation hops / 4 task layers; overridable per workflow)
     "kinds": ["owned-isolated", "shared"],
     "live": 32,
     "children": { "kinds": ["shared"], "live": 1 }
