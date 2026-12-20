@@ -36,6 +36,22 @@ export function onRunWrite(source: RunLifecycleSource, handler: (run: RunRecord,
  * poll. It rejects with the last assertion error when no write satisfies it within `ms`.
  */
 export function waitForRunWrite(source: RunLifecycleSource, assertion: () => void, ms = 20_000): Promise<void> {
+  return waitForPublished(handler => onRunWrite(source, handler), assertion, ms);
+}
+
+/**
+ * `waitForRunWrite` that also checks after each run event the store appends (`run.event`): for a
+ * test that waits on the event log as well as on the record.
+ */
+export function waitForRunActivity(source: RunLifecycleSource, assertion: () => void, ms = 20_000): Promise<void> {
+  return waitForPublished(handler => {
+    const stopWrites = onRunWrite(source, handler);
+    const stopEvents = source.subscribe({ 'run.event': () => handler() });
+    return () => { stopWrites(); stopEvents(); };
+  }, assertion, ms);
+}
+
+function waitForPublished(subscribe: (handler: () => void) => () => void, assertion: () => void, ms: number): Promise<void> {
   return new Promise((resolve, reject) => {
     let done = false, queued = false, last: unknown;
     const finish = (error?: unknown) => {
@@ -50,13 +66,13 @@ export function waitForRunWrite(source: RunLifecycleSource, assertion: () => voi
       if (done) return;
       try { assertion(); finish(); } catch (error) { last = error; }
     };
-    const stop = onRunWrite(source, () => {
+    const stop = subscribe(() => {
       if (queued || done) return;
       queued = true;
       queueMicrotask(check);
     });
     // bound: a hang guard only, below the callers' 30 s test timeout so the failure shows the last assertion; every write is the signal.
-    const guard = setTimeout(() => finish(last ?? new Error('no record write satisfied the assertion')), ms);
+    const guard = setTimeout(() => finish(last ?? new Error('no store write satisfied the assertion')), ms);
     check();
   });
 }

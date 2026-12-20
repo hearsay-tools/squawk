@@ -14,30 +14,6 @@
       "count": 1
     },
     {
-      "file": "core/harness-parity-ownership.cells.testkit.ts",
-      "rule": "short-bound",
-      "site": "await waitFor(() => { store.persistence.flush(); return !store.queries.heldIds().includes(runId); }, 10_000);",
-      "count": 1
-    },
-    {
-      "file": "core/harness-parity-session.cells.testkit.ts",
-      "rule": "short-bound",
-      "site": "else await waitFor(() => consumed.includes(id) || reported(), 10_000).catch(() => undefined);",
-      "count": 1
-    },
-    {
-      "file": "core/runner-shutdown.testkit.ts",
-      "rule": "short-bound",
-      "site": "await vi.waitFor(() => expect(alive(group)).toBe(false), { timeout: 10_000 });",
-      "count": 1
-    },
-    {
-      "file": "core/seam-contract.testkit.ts",
-      "rule": "short-bound",
-      "site": "export async function until(recorder: Recorder, cond: () => boolean, ms = 10_000): Promise<void> {",
-      "count": 1
-    },
-    {
       "file": "core/unread-input.test.ts",
       "rule": "short-bound",
       "site": "await waitFor(() => !!fixture.store.getRun(runId)?.agentInputs?.[0]?.deliveredAt, 10_000);",

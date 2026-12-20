@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createWorktree } from '../git-worktree.ts';
 import { RunStore } from '../runs/store.ts';
+import { waitForRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 import type { RunManager } from './run.ts';
 import type { WorkflowDef } from './types.ts';
 
@@ -84,28 +85,21 @@ describe('worktree retention fires on a terminal transition (#483)', () => {
     const record = manager.startRun(workflow, { task: 'mock:cezar-done tidy up', worktree: false });
 
     const terminal = new Set(['done', 'review', 'failed', 'cancelled']);
-    const deadline = Date.now() + 20_000;
-    while (!terminal.has(store.getRun(record.id)?.status ?? '')) {
-      if (Date.now() > deadline) throw new Error('run did not finish in time');
-      await new Promise((r) => setTimeout(r, 100));
-    }
+    await waitForRunWrite(store.lifecycle, () => expect(terminal.has(store.getRun(record.id)?.status ?? '')).toBe(true));
 
     // Retention fires fire-and-forget from dropActive. The stamp is the true
     // "reclaim complete" signal (the directory disappears one git call earlier),
     // so wait on that to avoid racing the enforcer mid-reclaim.
-    const reclaimDeadline = Date.now() + 10_000;
-    while (!store.getRun(older.recId)?.worktreeReclaimedAt) {
-      if (Date.now() > reclaimDeadline) break;
-      await new Promise((r) => setTimeout(r, 100));
-    }
-
-    // Oldest finished worktree reclaimed (dir gone, stamp set); newer + review spared.
-    expect(existsSync(older.path)).toBe(false);
-    expect(store.getRun(older.recId)?.worktreeReclaimedAt).toBeTruthy();
-    expect(existsSync(newer.path)).toBe(true);
-    expect(store.getRun(newer.recId)?.worktreeReclaimedAt).toBeUndefined();
-    expect(existsSync(review.path)).toBe(true);
-    expect(store.getRun(review.recId)?.worktreeReclaimedAt).toBeUndefined();
+    // Oldest finished worktree reclaimed (stamp set, dir gone); newer + review spared. One pass
+    // selects every worktree it reclaims, so the spared ones are read in the same snapshot.
+    await waitForRunWrite(store.lifecycle, () => {
+      expect(store.getRun(older.recId)?.worktreeReclaimedAt).toBeTruthy();
+      expect(existsSync(older.path)).toBe(false);
+      expect(existsSync(newer.path)).toBe(true);
+      expect(store.getRun(newer.recId)?.worktreeReclaimedAt).toBeUndefined();
+      expect(existsSync(review.path)).toBe(true);
+      expect(store.getRun(review.recId)?.worktreeReclaimedAt).toBeUndefined();
+    });
   }, 40_000);
 });
 

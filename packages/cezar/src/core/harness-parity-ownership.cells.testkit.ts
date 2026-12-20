@@ -3,6 +3,7 @@ import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit'
 import { join } from 'node:path';
 import { expect, vi } from 'vitest';
 import { crashStore, readPersistedRuns, seedRuns } from '../runs/run-store.testkit.ts';
+import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 import { RunStore, type RunRecord } from '../runs/store.ts';
 import { createFixtureManager, drainFixtureManagers, fixtureWork } from '../workflows/fixture-manager.testkit.ts';
 import { promptFor, waitFor } from './harness-parity-core.testkit.ts';
@@ -11,14 +12,38 @@ import { driveObservedRun, TERMINAL } from './harness-parity-run-tier.testkit.ts
 import { driveRun } from './workflow-parity-core.testkit.ts';
 // Its stores reach worker executions: the shipped ones (hearsay-tools/squawk#4039).
 
-/** Flush until `runId` has left the store's memory; false if it never does. */
-async function leavesMemory(store: RunStore, runId: string): Promise<boolean> {
-  try {
-    await waitFor(() => { store.persistence.flush(); return !store.queries.heldIds().includes(runId); }, 10_000);
-    return true;
-  } catch {
-    return false;
-  }
+/**
+ * Whether `runId` leaves the store's memory: flushed and checked now, then after each pin release,
+ * record write and run event, since a run leaves only once nothing pins it and its rows are written.
+ * False if it never does.
+ */
+function leavesMemory(store: RunStore, runId: string): Promise<boolean> {
+  return new Promise(resolve => {
+    const pins = store.runPins;
+    const unpin = pins.unpin.bind(pins);
+    let done = false, queued = false;
+    const finish = (left: boolean) => {
+      if (done) return;
+      done = true;
+      delete (pins as Partial<typeof pins>).unpin;
+      stopWrites(); stopEvents(); clearTimeout(guard);
+      resolve(left);
+    };
+    const check = () => {
+      queued = false;
+      if (done) return;
+      store.persistence.flush();
+      if (!store.queries.heldIds().includes(runId)) finish(true);
+    };
+    const wake = () => { if (queued || done) return; queued = true; queueMicrotask(check); };
+    pins.unpin = (id, holder) => { unpin(id, holder); wake(); };
+    const stopWrites = onRunWrite(store.lifecycle, wake);
+    const stopEvents = store.lifecycle.subscribe({ 'run.event': wake });
+    // bound: a hang guard only: a pin release or a write decides it first, and a run that stays
+    // held fails the cell's assertion instead of its timeout.
+    const guard = setTimeout(() => finish(false), 10_000);
+    check();
+  });
 }
 
 const OWNERSHIP_CELLS: OwnershipCells = {

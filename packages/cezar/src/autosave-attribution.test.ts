@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readlinkSync, rmSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,14 +11,29 @@ import { killFromPidFile, readPids, requirePid, writePidSource } from './pid-fil
 const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
 // Captured before any case fakes the product's timers, so the test's own waits stay real.
 const realSetTimeout = globalThis.setTimeout;
+const realClearTimeout = globalThis.clearTimeout;
 const delay = (ms: number) => new Promise(resolve => realSetTimeout(resolve, ms));
 /** Hang guard for a wait on a product or fixture signal; it bounds a hang, not a duration. */
 const HANG_CEILING_MS = 10_000;
-async function until(condition: () => boolean, what: string) {
-  for (const deadline = Date.now() + HANG_CEILING_MS; !condition();) {
-    if (Date.now() > deadline) throw new Error(`still waiting for ${what} after ${HANG_CEILING_MS} ms`);
-    await delay(10);
-  }
+/** The checks of the open `until` waits. */
+const waits = new Set<() => void>();
+/** Check every open wait again. The signals: a fixture file written in `bin` (inotify), a blocked
+ *  report from the product, and a save that settles. */
+const wake = () => { for (const check of [...waits]) check(); };
+/** The product's `onBlocked` callback: it records the call, then wakes the waits. */
+const onBlocked = () => vi.fn(() => { queueMicrotask(wake); });
+/** Ends when `condition` holds, checked now and on each signal `wake` gets. */
+function until(condition: () => boolean, what: string): Promise<void> {
+  if (condition()) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const end = () => { waits.delete(check); realClearTimeout(guard); };
+    const check = () => {
+      try { if (condition()) { end(); resolve(); } } catch (error) { end(); reject(error); }
+    };
+    waits.add(check);
+    // bound: a hang guard only, below the 30 s test timeout; every signal above checks the condition.
+    const guard = realSetTimeout(() => { end(); reject(new Error(`still waiting for ${what} after ${HANG_CEILING_MS} ms`)); }, HANG_CEILING_MS);
+  });
 }
 const gone = (pid: number) => { try { process.kill(pid, 0); return !existsSync(`/proc/${pid}/stat`) || readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]?.startsWith('Z'); } catch { return true; } };
 
@@ -31,9 +46,12 @@ describe.runIf(process.platform === 'linux')('autosave holder attribution (#958)
   const unrelated: ChildProcess[] = [];
   const jobs: Promise<unknown>[] = [];
   let clock: { start: () => void; stop: () => void } | undefined;
+  let fixtureFiles: FSWatcher | undefined;
   beforeEach(() => {
     repo = mkdtempSync(join(tmpdir(), 'cez-autosave-owner-'));
     bin = mkdtempSync(join(tmpdir(), 'cez-autosave-owner-bin-'));
+    // Pid files, markers and the case's own trigger files all land in `bin`.
+    fixtureFiles = watch(bin, wake);
     execFileSync(realGit, ['init', '-q', '-b', 'main'], { cwd: repo });
     execFileSync(realGit, ['config', 'user.name', 'test'], { cwd: repo });
     execFileSync(realGit, ['config', 'user.email', 'test@local'], { cwd: repo });
@@ -48,6 +66,7 @@ describe.runIf(process.platform === 'linux')('autosave holder attribution (#958)
     await Promise.allSettled(jobs.splice(0));
     clock?.stop(); clock = undefined;
     vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllEnvs();
+    fixtureFiles?.close(); fixtureFiles = undefined;
     rmSync(repo, { recursive: true, force: true });
     rmSync(bin, { recursive: true, force: true });
   });
@@ -145,11 +164,11 @@ setTimeout(() => process.exit(0), 50);
     vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
     // Outlives the case on purpose; afterEach kills it. Its lifetime is no bound.
     const other = startUnrelated(10 * HANG_CEILING_MS);
-    const blocked = vi.fn();
+    const blocked = onBlocked();
     let settled = false;
     const productClock = holdProductClock();
     const job = autosaveGit(repo, ['status'], { timeoutMs: 300, killGraceMs: 50, confirmMs: 50, onBlocked: blocked })
-      .then(result => { settled = true; return result; });
+      .then(result => { settled = true; wake(); return result; });
     jobs.push(job);
     await until(() => readPids(join(bin, 'pid')).length > 0, 'the detached descendant to publish its pid');
     const holder = requirePid(join(bin, 'pid'));
@@ -178,7 +197,7 @@ setTimeout(() => process.exit(0), 50);
 const fs = require('node:fs');
 ${writePidSource(join(bin, 'pid'), { append: true })}
 const timer = setInterval(() => {
-  if (fs.existsSync(${JSON.stringify(move)}) && process.cwd() !== ${JSON.stringify(bin)}) process.chdir(${JSON.stringify(bin)});
+  if (fs.existsSync(${JSON.stringify(move)}) && process.cwd() !== ${JSON.stringify(bin)}) { process.chdir(${JSON.stringify(bin)}); fs.writeFileSync(${JSON.stringify(join(bin, 'moved'))}, ''); }
   if (fs.existsSync(${JSON.stringify(release)})) { clearInterval(timer); process.exit(0); }
 }, 10);
 `);
@@ -188,7 +207,7 @@ if (process.argv.includes('status')) require('node:child_process').spawn(process
 setTimeout(() => process.exit(0), 50);
 `, { mode: 0o755 });
     vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
-    const blocked = vi.fn();
+    const blocked = onBlocked();
     let settled = false;
     const productClock = holdProductClock();
     const job = withAutosaveGit(repo, { timeoutMs: 300, killGraceMs: 50, confirmMs: 50, onBlocked: blocked }, 'unsuccessful', async git => {
@@ -199,7 +218,7 @@ setTimeout(() => process.exit(0), 50);
       await until(() => readlinkSync(`/proc/${holder}/cwd`) === bin, 'the descendant to leave the worktree');
       await git(['rev-parse']);
       return 'saved';
-    }).then(result => { settled = true; return result; });
+    }).then(result => { settled = true; wake(); return result; });
     jobs.push(job);
     await until(() => existsSync(move), 'the first command to end');
     const holder = requirePid(join(bin, 'pid'));
@@ -222,7 +241,7 @@ setTimeout(() => process.exit(0), 50);
 const fs = require('node:fs');
 ${writePidSource(join(bin, 'pid'), { append: true })}
 const timer = setInterval(() => {
-  if (fs.existsSync(${JSON.stringify(enter)}) && process.cwd() !== ${JSON.stringify(repo)}) process.chdir(${JSON.stringify(repo)});
+  if (fs.existsSync(${JSON.stringify(enter)}) && process.cwd() !== ${JSON.stringify(repo)}) { process.chdir(${JSON.stringify(repo)}); fs.writeFileSync(${JSON.stringify(join(bin, 'entered'))}, ''); }
   if (fs.existsSync(${JSON.stringify(release)})) { clearInterval(timer); process.exit(0); }
 }, 10);
 `);
@@ -232,7 +251,7 @@ if (process.argv.includes('status')) require('node:child_process').spawn(process
 setTimeout(() => process.exit(0), 50);
 `, { mode: 0o755 });
     vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
-    const blocked = vi.fn();
+    const blocked = onBlocked();
     let settled = false;
     const productClock = holdProductClock();
     const job = withAutosaveGit(repo, { timeoutMs: 300, killGraceMs: 50, confirmMs: 50, onBlocked: blocked }, 'unsuccessful', async git => {
@@ -243,7 +262,7 @@ setTimeout(() => process.exit(0), 50);
       await until(() => readlinkSync(`/proc/${holder}/cwd`) === repo, 'the descendant to enter the worktree');
       await git(['rev-parse']);
       return 'saved';
-    }).then(result => { settled = true; return result; });
+    }).then(result => { settled = true; wake(); return result; });
     jobs.push(job);
     await until(() => existsSync(enter), 'the first command to end');
     const holder = requirePid(join(bin, 'pid'));
@@ -271,7 +290,7 @@ setTimeout(() => process.exit(0), 50);
       if (pid < 0 && signal === 0 && obscure) throw Object.assign(new Error('unreadable'), { code: 'EPERM' });
       return kill(pid, signal);
     });
-    const blocked = vi.fn();
+    const blocked = onBlocked();
     const job = withAutosaveGit(repo, { timeoutMs: 100, killGraceMs: 20, confirmMs: 20, onBlocked: blocked }, 'unsuccessful', async git => {
       await git(['first']);
       return (await git(['stall'])).ok ? 'saved' : 'unsuccessful';
@@ -290,7 +309,7 @@ setTimeout(() => process.exit(0), 50);
     const late = { pid: 4343, startToken: 'after-the-last-command' };
     vi.spyOn(holders, 'watchAutosaveHolders').mockResolvedValue(Object.assign(async () => held,
       { diagnostics: () => ({ pids: held ? [late.pid] : [], processes: held ? [late] : [], inspectionFailed: false }) }));
-    const blocked = vi.fn();
+    const blocked = onBlocked();
     const job = withAutosaveGit(repo, { timeoutMs: 100, killGraceMs: 20, confirmMs: 20, onBlocked: blocked }, 'unsuccessful', async git => {
       await git(['status', '--porcelain']);
       held = true;
@@ -309,12 +328,12 @@ setTimeout(() => process.exit(0), 50);
     const left = { pid: 4545, startToken: 'left-before-the-throw' };
     vi.spyOn(holders, 'watchAutosaveHolders').mockResolvedValue(Object.assign(async () => held,
       { diagnostics: () => ({ pids: held ? [left.pid] : [], processes: held ? [left] : [], inspectionFailed: false }) }));
-    const blocked = vi.fn();
+    const blocked = onBlocked();
     let settled = false;
     const job = withAutosaveGit(repo, { timeoutMs: 100, killGraceMs: 20, confirmMs: 20, onBlocked: blocked }, 'unsuccessful', async git => {
       await git(['status']);
       throw new Error('unexpected');
-    }).finally(() => { settled = true; });
+    }).finally(() => { settled = true; wake(); });
     const rejected = job.catch((error: Error) => error.message);
     await until(() => settled || blocked.mock.calls.length > 0, 'the save to report the held worktree');
     expect(settled).toBe(false);
@@ -329,7 +348,7 @@ setTimeout(() => process.exit(0), 50);
     let holder = { pid: 4444, startToken: 'first' };
     vi.spyOn(holders, 'watchAutosaveHolders').mockResolvedValue(Object.assign(async () => held,
       { diagnostics: () => ({ pids: held ? [holder.pid] : [], processes: held ? [holder] : [], inspectionFailed: false }) }));
-    const blocked = vi.fn();
+    const blocked = onBlocked();
     const job = withAutosaveGit(repo, { timeoutMs: 100, killGraceMs: 20, confirmMs: 20, onBlocked: blocked }, 'unsuccessful', async git => (await git(['status'])).ok ? 'saved' : 'failed');
     jobs.push(job);
     const tokens = () => blocked.mock.calls.flatMap(([, proof]) => (proof as { processes: { startToken?: string }[] }).processes.map(entry => entry.startToken));
@@ -363,11 +382,11 @@ setTimeout(() => process.exit(0), 50);
 `, { mode: 0o755 });
     vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
     const warnings: string[] = [];
-    const blocked = vi.fn();
+    const blocked = onBlocked();
     const productClock = holdProductClock();
     let settled = false;
     const job = autosaveGit(repo, ['status'], { timeoutMs: 200, killGraceMs: 20, confirmMs: 20, onWarning: message => warnings.push(message), onBlocked: blocked })
-      .then(result => { settled = true; return result; });
+      .then(result => { settled = true; wake(); return result; });
     jobs.push(job);
     await until(() => readPids(join(bin, 'pid')).length > 0, 'the churning descendant to publish its pid');
     const holder = requirePid(join(bin, 'pid'));

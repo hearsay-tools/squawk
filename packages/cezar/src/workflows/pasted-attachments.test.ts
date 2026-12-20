@@ -2,7 +2,8 @@ import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import '../runners/claude/claude-runner.testkit.ts';
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { waitForRunActivity, waitForRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 import type { ContentBlock } from '../core/agent-runner.ts';
 import { handoffInstructions } from '../handoff.ts';
 import type { WorkflowDef } from './types.ts';
@@ -366,18 +367,28 @@ describe('pasted screenshots materialize to disk and reach the agent as file pat
   it.each(['live', 'deferred', 'continuation'] as const)('delivers mixed PDF/image attachments through %s without a file runner block', async (mode) => {
     writeFileSync(fx.stdinFile, '');
     const workflow: WorkflowDef = { name: 'mixed-delivery', source: 'built-in', steps: [{ id: 'work', prompt: '{{task}}' }] };
-    const record = fx.manager.startRun(workflow, { task: 'mixed delivery start', worktree: false });
     const attachments: PastedContent[] = [
       { type: 'file', mediaType: 'application/pdf', data: TINY_PDF_B64 },
       { type: 'image', source: { type: 'base64', media_type: 'image/png', data: TINY_PNG_B64 } },
     ];
+    let recordId: string | undefined;
+    let deferred: boolean | undefined;
     if (mode === 'deferred') {
-      const deadline = Date.now() + 10_000;
-      let deferred = false;
-      while (!deferred && Date.now() < deadline) {
-        deferred = fx.manager.deferMessage(record.id, [{ type: 'text', text: 'mixed delivery followup' }, ...attachments]);
-        if (!deferred) await new Promise((resolve) => setTimeout(resolve, 1));
-      }
+      // The manager pins a run `active` when it registers the execution, before the session
+      // opens: inside the start-up window that `deferMessage` serves.
+      const pin = fx.store.runPins.pin.bind(fx.store.runPins);
+      const pinned = vi.spyOn(fx.store.runPins, 'pin').mockImplementation((id, reason) => {
+        pin(id, reason);
+        if (id === recordId && reason === 'active' && deferred === undefined) {
+          deferred = fx.manager.deferMessage(id, [{ type: 'text', text: 'mixed delivery followup' }, ...attachments]);
+        }
+      });
+      onTestFinished(() => { pinned.mockRestore(); });
+    }
+    const record = fx.manager.startRun(workflow, { task: 'mixed delivery start', worktree: false });
+    recordId = record.id;
+    if (mode === 'deferred') {
+      await waitForRunWrite(fx.store.lifecycle, () => expect(deferred).toBeDefined());
       expect(deferred).toBe(true);
     } else {
       await waitForStatus(record.id, ['waiting']);
@@ -390,12 +401,13 @@ describe('pasted screenshots materialize to disk and reach the agent as file pat
       }
     }
     await waitForStatus(record.id, ['waiting']);
-    const deadline = Date.now() + 10_000;
-    while (!readStdinLines().some((line) => line.userText.includes('mixed delivery followup')) && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-    const message = readStdinLines().find((line) => line.userText.includes('mixed delivery followup'))!;
-    expect(message).toBeDefined();
+    // The mock records a line before it answers it, and each answer is a stored event.
+    let message: ReturnType<typeof readStdinLines>[number] | undefined;
+    await waitForRunActivity(fx.store.lifecycle, () => {
+      message = readStdinLines().find((line) => line.userText.includes('mixed delivery followup'));
+      expect(message).toBeDefined();
+    });
+    if (!message) throw new Error('the mock never read the follow-up');
     expect(message.imageCount).toBe(1);
     const pdfPath = message.userText.match(/- (.*pasted-\d+\.pdf)/)?.[1];
     expect(pdfPath).toBeDefined();

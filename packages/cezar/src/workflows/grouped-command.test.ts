@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CHECK_KILL_GRACE_MS, CHECK_TERMINATION_CONFIRM_MS, runGroupedCommand } from './grouped-command.ts';
-import { readPid, requirePid } from '../pid-file.testkit.ts';
+import { requirePid, requirePidText } from '../pid-file.testkit.ts';
+import { signalPipe } from '../features/workers/signal-pipe.testkit.ts';
 import { ignoreTermShell } from '../stubborn-child.testkit.ts';
 
 /**
@@ -21,16 +22,6 @@ function scratch(): string {
 }
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-
-async function waitForFile(path: string, ms = 10_000): Promise<number> {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    const pid = readPid(path);
-    if (pid !== undefined) return pid;
-    await new Promise((r) => setTimeout(r, 20));
-  }
-  throw new Error(`timed out waiting for ${path}`);
-}
 
 const base = (cwd: string) => ({ cwd, env: { ...process.env, TERM: 'xterm' },
   setInterrupt: () => undefined, keep: 'head' as const, cap: 20_000 });
@@ -85,14 +76,15 @@ describe('runGroupedCommand', () => {
 
   it('the stop function passed to setInterrupt stops the command', async () => {
     const dir = scratch();
-    const pidFile = join(dir, 'pid');
+    // The command writes its pid to the pipe once it runs: that write is the signal.
+    const started = signalPipe();
     let stop: () => void = () => undefined;
     const pending = runGroupedCommand({
       ...base(dir),
-      command: `echo $$ > ${pidFile}.tmp; mv ${pidFile}.tmp ${pidFile}; while true; do sleep 0.1; done`,
+      command: `echo $$ > ${started.path}; while true; do sleep 0.1; done`,
       setInterrupt: (fn) => { stop = fn; },
     });
-    const pid = await waitForFile(pidFile);
+    const pid = requirePidText(await started.written, 'the command');
     stop();
     const result = await pending;
     expect(result.exitCode).not.toBe(0);

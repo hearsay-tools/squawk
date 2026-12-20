@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
+import type { Readable } from 'node:stream';
 import { pidExists } from '../core/process-stat.ts';
 
 /** A real same-user Linux holder: only enumeration may be scoped by callers. Its cwd is
@@ -55,7 +56,8 @@ for line in sys.stdin:
 /** A group-leading holder that is not this process's child: its launcher exits at once, as a
  * crashed controller leaves its workers to init. A process this test spawned stays a zombie until
  * Node reaps it, which a synchronous wait in the code under test would never let happen. It runs
- * until `close` creates its stop file. */
+ * until `close` creates its stop file, or until something kills it. It holds the only open end of
+ * a socket (fd 3) until it exits, so that end's close is its exit signal. */
 export async function orphanedGroupHolder(cwd: string) {
   const stop = join(mkdtempSync(join(tmpdir(), 'cez-orphan-holder-')), 'stop');
   const launcher = spawn('python3', ['-u', '-c', `
@@ -67,7 +69,12 @@ print('ready', os.getpid(), flush=True)
 sys.stdout.close()
 while not os.path.exists(sys.argv[1]):
     time.sleep(0.01)
-`, stop], { cwd, stdio: ['ignore', 'pipe', 'ignore'] });
+`, stop], { cwd, stdio: ['ignore', 'pipe', 'ignore', 'pipe'] });
+  const gone = new Promise<void>(resolve => {
+    const lifeline = launcher.stdio[3] as Readable;
+    lifeline.once('close', () => resolve());
+    lifeline.resume();
+  });
   const line = await createInterface({ input: launcher.stdout })[Symbol.asyncIterator]().next();
   const [ready, printed] = String(line.value ?? '').split(' ');
   const pid = Number(printed);
@@ -77,9 +84,8 @@ while not os.path.exists(sys.argv[1]):
     get running() { return pidExists(pid); },
     async close() {
       writeFileSync(stop, '');
-      // bound: the holder polls its stop file every 10 ms; this only ends a hang.
-      const deadline = Date.now() + 10_000;
-      while (pidExists(pid) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
-      if (pidExists(pid)) try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
+      // bound: hang guard only; the holder polls its stop file every 10 ms, and its exit is the signal.
+      const guard = setTimeout(() => { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }, 10_000);
+      try { await gone; } finally { clearTimeout(guard); }
     } };
 }

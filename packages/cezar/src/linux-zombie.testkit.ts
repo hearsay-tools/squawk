@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ignoreTermPython } from './stubborn-child.testkit.ts';
+import { processExit } from './process-exit.testkit.ts';
 
 export const hasLinuxPython = process.platform === 'linux' && spawnSync('python3', ['-I', '-c', 'import ctypes'], { stdio: 'ignore' }).status === 0;
 
@@ -20,6 +21,8 @@ ctypes.CDLL(None).pthread_exit(None)
   try {
     const port = Number(await new Promise<string>(resolve => child.stdout!.once('data', data => resolve(String(data).trim()))));
     const deadline = Date.now() + 10_000;
+    // bound: hang guard only. The kernel gives no event when a group leader thread exits while
+    // other threads run (a thread pidfd needs Linux 6.9), so this reads /proc until the leader is a zombie.
     while (true) {
       const fields = readFileSync(`/proc/${child.pid}/stat`, 'utf8').split(')').at(-1)!.trim().split(/\s+/);
       if (fields[0] === 'Z' && Number(fields[17]) > 1) break;
@@ -41,13 +44,10 @@ export async function singleThreadZombie() {
   const exited = new Promise<void>(resolve => parent.once('exit', () => resolve()));
   try {
     const pid = Number(await new Promise<string>(resolve => parent.stdout!.once('data', data => resolve(String(data).trim()))));
-    const deadline = Date.now() + 10_000;
-    while (true) {
-      const fields = readFileSync(`/proc/${pid}/stat`, 'utf8').split(')').at(-1)!.trim().split(/\s+/);
-      if (fields[0] === 'Z' && Number(fields[17]) === 1) break;
-      if (Date.now() >= deadline) throw Error('child did not become a zombie');
-      await delay(20);
-    }
+    await processExit(pid);
+    const fields = readFileSync(`/proc/${pid}/stat`, 'utf8').split(')').at(-1)!.trim().split(/\s+/);
+    if (fields[0] !== 'Z' || Number(fields[17]) !== 1) throw Error(`child did not become a zombie: ${fields[0]}`);
     return { pid, stop: async () => { parent.kill('SIGKILL'); await exited; } };
   } catch (error) { parent.kill('SIGKILL'); await exited; throw error; }
 }
+
