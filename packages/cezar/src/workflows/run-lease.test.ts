@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { RunStore } from '../runs/store.ts';
+import { waitForRunActivity } from '../runs/lifecycle-listeners.testkit.ts';
 import type { RunManager } from './run.ts';
 import type { WorkflowDef } from './types.ts';
 
@@ -130,6 +131,7 @@ function fixtureRepo(): Fixture {
  */
 async function holdsTheLease(fixture: Fixture, runId: string): Promise<void> {
   await waitFor(
+    fixture.store,
     () =>
       fixture.store
         .eventLog.readEvents(runId)
@@ -138,13 +140,9 @@ async function holdsTheLease(fixture: Fixture, runId: string): Promise<void> {
   );
 }
 
-async function waitFor(predicate: () => boolean, what: string): Promise<void> {
-  const deadline = Date.now() + 10_000;
-  while (Date.now() < deadline) {
-    if (predicate()) return;
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  throw new Error(`timed out waiting for ${what}`);
+/** Ends when `predicate` holds: checked after each record write and each event the store appends. */
+function waitFor(store: RunStore, predicate: () => boolean, what: string): Promise<void> {
+  return waitForRunActivity(store.lifecycle, () => { if (!predicate()) throw new Error(`still waiting for ${what}`); });
 }
 
 afterEach(async () => {
@@ -179,6 +177,7 @@ describe('RunManager repository-root lease scheduling', () => {
       const isolated = start(INSTANT, { task: 'isolated' });
 
       await waitFor(
+        store,
         () => SETTLED.includes(store.getRun(isolated.id)?.status ?? ''),
         'the isolated worktree run to finish',
       );
@@ -193,6 +192,7 @@ describe('RunManager repository-root lease scheduling', () => {
 
       release();
       await waitFor(
+        store,
         () => [holder.id, blocked.id].every((id) => SETTLED.includes(store.getRun(id)?.status ?? '')),
         'the root runs to finish',
       );
@@ -224,6 +224,7 @@ describe('RunManager repository-root lease scheduling', () => {
       // the `running` status, which lands well before — is what pins the run to
       // the blocked state this test is about.
       await waitFor(
+        store,
         () =>
           store
             .eventLog.readEvents(blocked.id)
@@ -232,7 +233,7 @@ describe('RunManager repository-root lease scheduling', () => {
       );
 
       expect(manager.cancel(blocked.id)).toBe(true);
-      await waitFor(() => store.getRun(blocked.id)?.status === 'cancelled', 'the cancel to settle');
+      await waitFor(store, () => store.getRun(blocked.id)?.status === 'cancelled', 'the cancel to settle');
       // Settled while the holder still owns the tree — the lease wait aborted
       // rather than reporting success and sitting in `active` until the holder
       // released. Nothing has released the holder yet, so this is a fact about
@@ -243,7 +244,7 @@ describe('RunManager repository-root lease scheduling', () => {
       // tree once the holder hands it on.
       const after = start(INSTANT, { task: 'after', worktree: false });
       release();
-      await waitFor(() => SETTLED.includes(store.getRun(after.id)?.status ?? ''), 'the later run to finish');
+      await waitFor(store, () => SETTLED.includes(store.getRun(after.id)?.status ?? ''), 'the later run to finish');
       expect(store.getRun(after.id)?.status).toBe('done');
     },
     TEST_TIMEOUT_MS,

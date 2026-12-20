@@ -13,6 +13,7 @@ import type { AgentEvent, AgentRunSpec, AgentRunSpecField, ContentBlock, ToolGra
 import { AGENT_RUN_SPEC_FIELDS, inputDeliveryOf } from './agent-runner-values.ts';
 import { driveSeam, exemptionFor, PINNED_SESSION_ID, resumeSessionIdFor, seedMockSession, textEvents, waitFor, type ScenarioName, type SeamObservation } from './harness-parity-core.testkit.ts';
 import { sessionWire } from '../workflows/runner-session-wires.testkit.ts';
+import { agentEventLog } from './agent-event-log.testkit.ts';
 import type { WireRow } from '../workflows/native-session-wire.testkit.ts';
 import { describeHarnessPart, type HarnessPartScope, probeEnv, readRecording, type Cells, type HarnessGroup, type HarnessRegistrar, type HarnessRegistration, type SeamCriterion } from './harness-parity-registrar.testkit.ts';
 import { runsOn, type ParityFamilyName } from './parity-classes.testkit.ts';
@@ -41,21 +42,31 @@ async function observeInput(backend: string, scenario: ScenarioName, id: string)
   const consumed: string[] = [];
   let consumedBeforeTurnEnd = false;
   let seenTurnEnd = false;
+  // Each wait is checked again on the session's events and hints, never on a clock.
+  const log = agentEventLog();
   const obs = await driveSeam(backend, scenario, {
-    sessionOptions: { onAgentInputConsumed: ids => { consumed.push(...ids); if (!seenTurnEnd) consumedBeforeTurnEnd = true; } },
+    sessionOptions: log.options({ onAgentInputConsumed: ids => { consumed.push(...ids); if (!seenTurnEnd) consumedBeforeTurnEnd = true; } }),
+    onEvent: entry => { if ('v1' in entry) log.push(entry.v1); },
     whileOpen: async (session, { v1 }) => {
+      session.result.then(log.settle, log.settle);
       const firstTurnEnd = () => { seenTurnEnd ||= v1.some(e => e.type === 'turn-end'); return seenTurnEnd; };
-      await waitFor(() => v1.some(e => (scenario === 'steer-tool' ? e.type === 'tool-call' : e.type === 'text')) || firstTurnEnd());
+      await log.until(() => v1.some(e => (scenario === 'steer-tool' ? e.type === 'tool-call' : e.type === 'text')) || firstTurnEnd());
       let ack: false | Promise<void> = false;
       const text = `mock:agent-echo parity ${id}`;
-      await waitFor(() => (ack = session.sendAgentMessage([{ type: 'text', text }], [id])) !== false || firstTurnEnd());
+      // A refused offer is offered again on the next event or readiness hint.
+      await log.until(() => (ack = session.sendAgentMessage([{ type: 'text', text }], [id])) !== false || firstTurnEnd());
       if (ack) { await ack; acknowledged = true; }
-      await waitFor(() => firstTurnEnd());
+      await log.until(() => firstTurnEnd());
       // Late input is read by a follow-on turn or reported; OpenCode reports after a grace window.
       const reported = () => v1.some(e => (e.type === 'turn-end' && !!e.unconsumedInputIds?.length) || e.type === 'input-unconsumed');
-      // bound: wait for the reserved input's consumption receipt.
-      if (unobservable) await waitFor(() => answeredInItsTurn(v1, id));
-      else await waitFor(() => consumed.includes(id) || reported(), 10_000).catch(() => undefined);
+      if (unobservable) await log.until(() => answeredInItsTurn(v1, id));
+      else {
+        let guard: ReturnType<typeof setTimeout> | undefined;
+        // bound: a hang guard only: a correct runner reads or reports the input, and the cell asserts which.
+        const hang = new Promise<void>(resolve => { guard = setTimeout(resolve, 10_000); });
+        await Promise.race([log.until(() => consumed.includes(id) || reported()).catch(() => undefined), hang]);
+        clearTimeout(guard);
+      }
     },
   });
   const unconsumed = obs.v1.flatMap(e => e.type === 'input-unconsumed' ? [...e.inputIds]

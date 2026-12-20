@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentEvent, AgentRunResult, AgentRunner, AgentSession } from '../core/agent-runner.ts';
 import { CLAUDE_SPEC_SUPPORT } from '../runners/claude/spec-support.ts';
 import { RunStore } from '../runs/store.ts';
+import { waitForRunActivity } from '../runs/lifecycle-listeners.testkit.ts';
 import '../core/created-runners.testkit.ts';
 import { createFixtureManager, drainFixtureManagers } from './fixture-manager.testkit.ts';
 import { RunManager } from './run.ts';
@@ -50,19 +51,13 @@ async function doneTurn(manager: RunManager, onEvent: ((event: AgentEvent) => vo
   onEvent?.({ type: 'turn-end' });
 }
 
-/** Ends when `condition` holds; each call has its own deadline, which only ends a hang. */
-async function until(condition: () => boolean, what: () => string): Promise<void> {
-  const deadline = Date.now() + 10_000;
-  while (!condition()) {
-    if (Date.now() > deadline) throw new Error(what());
-    await new Promise(r => setTimeout(r, 20));
-  }
-}
-
 describe('held human input liveness bound (#486)', () => {
   let repoRoot: string;
   let store: RunStore;
   let manager: RunManager;
+  /** Ends when `condition` holds: checked after each record write and each event the store appends. */
+  const until = (condition: () => boolean, what: () => string): Promise<void> =>
+    waitForRunActivity(store.lifecycle, () => { if (!condition()) throw new Error(what()); });
 
   beforeEach(async () => {
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-486-live-'));

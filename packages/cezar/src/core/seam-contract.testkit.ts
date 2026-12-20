@@ -29,12 +29,12 @@
  * A fix to runner lifecycle, input delivery, holds or resume inside a runner class extends these
  * rows, which run on every runner.
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect } from 'vitest';
 import { createFailureControl } from '../../scripts/mock-failure-control.mjs';
-import type { AgentEvent, AgentSession, InputDelivery } from './agent-runner.ts';
+import type { AgentEvent, AgentSession, InputDelivery, SessionOptions } from './agent-runner.ts';
 import { inputDeliveryOf } from './agent-runner-values.ts';
 import { driveSeam, PINNED_SESSION_ID, promptFor, resumeSessionIdFor, seedMockSession, type DriveSeamOptions, type ScenarioName, type SeamObservation } from './harness-parity-core.testkit.ts';
 import { RUNNER_FACTS } from './runner-facts.ts';
@@ -128,17 +128,45 @@ export class Recorder {
   private poll: ReturnType<typeof setInterval> | undefined;
   /** `holdsHumanInput()` at each v1 `turn-end`, read as run.ts reads it there. */
   readonly holdsAtTurnEnd: boolean[] = [];
+  /** The checks of the open `until` waits: each signal below runs them again. */
+  readonly waits = new Set<() => void>();
+  private readonly files: FSWatcher[] = [];
 
   readonly onEvent = (entry: { readonly v1: AgentEvent } | { readonly v2: UiEvent }): void => {
     this.timeline.push(entry);
     if (isTurnEnd(entry) && this.session) this.holdsAtTurnEnd.push(this.session.holdsHumanInput());
     this.sample();
+    this.wakeSoon();
   };
 
   mark(label: string): number {
     this.timeline.push({ mark: label });
     this.at.set(label, this.timeline.length - 1);
+    this.wakeSoon();
     return this.timeline.length - 1;
+  }
+
+  /** Check every open wait again. */
+  readonly wake = (): void => { for (const check of [...this.waits]) check(); };
+
+  /** Wake once the event, callback or frame that signals has been handled: a check may call the
+   *  session, which must not run inside the session's own callback. */
+  private wakeSoon(): void { queueMicrotask(this.wake); }
+
+  /** `opts` with each session hint wrapped to wake the open waits: state a hint reports (an input
+   *  read, a pid, readiness) reaches no event. */
+  options(opts: SessionOptions = {}): SessionOptions {
+    const after = <A extends unknown[]>(callback: ((...args: A) => void) | undefined) => (...args: A) => {
+      callback?.(...args);
+      this.wakeSoon();
+    };
+    return { ...opts, onActivity: after(opts.onActivity), onAgentInputReady: after(opts.onAgentInputReady),
+      onAgentInputConsumed: after(opts.onAgentInputConsumed), onPidChange: after(opts.onPidChange) };
+  }
+
+  /** Wake the open waits on each file the mock or its control writes in `dir` (inotify). */
+  watchFiles(dir: string): void {
+    this.files.push(watch(dir, () => this.wakeSoon()));
   }
 
   /** Send a human message, read the hold right after it, and watch for its release. */
@@ -157,8 +185,8 @@ export class Recorder {
   watch(session: AgentSession): void {
     this.session = session;
     session.result.then(
-      () => { this.ended = 'its result resolved'; },
-      (error: unknown) => { this.ended = `its result rejected: ${error instanceof Error ? error.message : String(error)}`; },
+      () => { this.ended = 'its result resolved'; this.wake(); },
+      (error: unknown) => { this.ended = `its result rejected: ${error instanceof Error ? error.message : String(error)}`; this.wake(); },
     );
   }
 
@@ -174,6 +202,7 @@ export class Recorder {
   stop(): void {
     if (this.poll) clearInterval(this.poll);
     this.poll = undefined;
+    for (const files of this.files.splice(0)) files.close();
   }
 
   private sample(): void {
@@ -182,19 +211,29 @@ export class Recorder {
 }
 
 /**
- * Wait until `cond` holds for a contract row. A session whose result settles first fails the wait at
- * once with that result, since no later event can come; the bound stays a hang guard. Either failure
- * carries the session's state and the stream so far.
+ * Wait until `cond` holds for a contract row: checked now, then on each recorded event, mark,
+ * session hint and mock file write (`Recorder.wake`). A session whose result settles first fails the
+ * wait at once with that result, since no later event can come. Either failure carries the session's
+ * state and the stream so far.
  */
-export async function until(recorder: Recorder, cond: () => boolean, ms = 10_000): Promise<void> {
+// bound: a hang guard only; the recorder's signals and the session's own end decide every wait first.
+export function until(recorder: Recorder, cond: () => boolean, ms = 10_000): Promise<void> {
   const start = Date.now();
-  while (!cond()) {
-    if (recorder.ended !== undefined) throw new Error(`the session ended before ${cond.toString()}: ${recorder.ended}\n${recorder.describe()}`);
-    const elapsed = Date.now() - start;
-    // bound: hang guard only; the session's own end, checked above, is the earlier signal.
-    if (elapsed > ms) throw new Error(`waitFor timed out after ${elapsed}ms: ${cond.toString()}\n${recorder.describe()}`);
-    await new Promise(resolve => setTimeout(resolve, 10));
-  }
+  return new Promise((resolve, reject) => {
+    const end = () => { recorder.waits.delete(check); clearTimeout(guard); };
+    const check = () => {
+      let held: boolean;
+      try { held = cond(); } catch (error) { end(); reject(error); return; }
+      if (held) { end(); resolve(); return; }
+      if (recorder.ended !== undefined) { end(); reject(new Error(`the session ended before ${cond.toString()}: ${recorder.ended}\n${recorder.describe()}`)); }
+    };
+    const guard = setTimeout(() => {
+      end();
+      reject(new Error(`waitFor timed out after ${Date.now() - start}ms: ${cond.toString()}\n${recorder.describe()}`));
+    }, ms);
+    recorder.waits.add(check);
+    check();
+  });
 }
 
 /** The test's hands on the native mock. No real-time window decides a row's outcome. */
@@ -226,6 +265,8 @@ async function driveContract(backend: string, drive: DriveContract): Promise<Con
   const wireFiles = [join(dir, 'args.ndjson'), join(dir, 'stdin.ndjson')];
   const wire = () => wireFiles.map(file => existsSync(file) ? readFileSync(file, 'utf8') : '').join('\n');
   const recorder = new Recorder();
+  // The mock's wire records and the test's gates live here.
+  recorder.watchFiles(dir);
   try {
     const obs = await driveSeam(backend, drive.scenario, {
       spec: {
@@ -235,7 +276,7 @@ async function driveContract(backend: string, drive: DriveContract): Promise<Con
           HSQ_MOCK_RELEASE_FILE: releaseFile, ...(drive.steerGate ? { HSQ_MOCK_STEER_GATE: gateFile } : {}), ...drive.env,
         },
       },
-      sessionOptions: { ...drive.sessionOptions },
+      sessionOptions: recorder.options(drive.sessionOptions),
       onEvent: recorder.onEvent,
       whileOpen: async (session) => {
         recorder.watch(session);
@@ -680,6 +721,8 @@ async function observeProviderFailure(backend: string, variant: typeof FAILURE_V
       // A wake resumes the native session with its opening prompt (S14, S42).
       spec: variant === 'wake' ? { userPrompt: `${WAKE_OPENING} ${FOLLOW_UP}`, resume: true, sessionId: resumeSessionIdFor(backend, PINNED_SESSION_ID) } : {},
       whileOpen: async (session, rec) => {
+        // The failure control marks its held turn in `dir`.
+        rec.watchFiles(dir);
         if (variant === 'gated') {
           await until(rec, control.held);
           rec.mark('released');

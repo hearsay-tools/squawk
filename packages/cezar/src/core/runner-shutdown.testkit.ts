@@ -51,6 +51,7 @@ import { RUNNER_FACTS } from './runner-facts.js';
 import { HARNESS_ADAPTERS, SHUTDOWN_CRITERIA, promptFor } from './harness-parity-core.testkit.js';
 import { isSessionContained } from './session-containment.ts';
 import { killFromPidFile, readPid, requirePid } from '../pid-file.testkit.js';
+import { processExit } from '../process-exit.testkit.ts';
 
 /** The runners whose EOF cleanup cells (the `eof-` families) run. */
 export const EOF_CLEANUP_RUNNERS: readonly string[] = BUILT_IN_RUNNER_IDS.filter(runner => runner === 'claude' || runner === 'codex' || runner === 'pi');
@@ -250,11 +251,11 @@ function processGroups(backend: string, it: typeof registerTest = registerTest):
         const { group, session: setsid } = await leftovers(cwd);
         session.interrupt();
         await settled;
-        // bound: wait for process-group cleanup and reaping on a loaded host.
-        await vi.waitFor(() => expect(alive(group)).toBe(false), { timeout: 10_000 });
+        // The group leader's own exit event, from the kernel.
+        await processExit(group);
         if (RUNNER_FACTS[backend]!.shutdownDescendants === 'observed-tree' || isSessionContained()) {
-          // bound: observed detached children or contained-host session reaps escalate after leader exit.
-          await vi.waitFor(() => expect(alive(setsid)).toBe(false), { timeout: 10_000 });
+          // Observed detached children or contained-host session reaps escalate after leader exit.
+          await processExit(setsid);
         } else expect(alive(setsid)).toBe(true);
       }, 'no-progress-leftover');
     }, 40_000);
@@ -267,11 +268,11 @@ function processGroups(backend: string, it: typeof registerTest = registerTest):
         // bound: wait for SIGKILL delivery and native process exit.
         await vi.waitFor(() => expect(child.signalCode).toBe('SIGKILL'), { timeout: 10_000 });
         await settled;
-        // bound: wait for process-group cleanup and reaping on a loaded host.
-        await vi.waitFor(() => expect(alive(group)).toBe(false), { timeout: 10_000 });
+        // The group leader's own exit event, from the kernel.
+        await processExit(group);
         if (RUNNER_FACTS[backend]!.shutdownDescendants === 'observed-tree' || isSessionContained()) {
-          // bound: observed detached children or contained-host session reaps escalate after leader exit.
-          await vi.waitFor(() => expect(alive(setsid)).toBe(false), { timeout: 10_000 });
+          // Observed detached children or contained-host session reaps escalate after leader exit.
+          await processExit(setsid);
         } else expect(alive(setsid)).toBe(true);
       }, 'no-progress-leftover');
     }, 50_000);
@@ -291,12 +292,11 @@ function exitReaping(backend: string, it: typeof registerTest = registerTest): v
         session.end();
         await settled;
         if (!signalsOnEnd) expect(child.signalCode).toBeNull();
-        // bound: the exit drain, the grace, then signal delivery and reaping by the subreaper.
-
-        await vi.waitFor(() => expect(alive(group)).toBe(false), { timeout: 10_000 });
+        // The exit drain, the grace, then signal delivery: the leader's exit event ends the wait.
+        await processExit(group);
         if (RUNNER_FACTS[backend]!.shutdownDescendants === 'observed-tree') {
-          // bound: end() captured the detached child before EOF; its delayed KILL survives leader exit.
-          await vi.waitFor(() => expect(alive(setsid)).toBe(false), { timeout: 10_000 });
+          // end() captured the detached child before EOF; its delayed KILL survives leader exit.
+          await processExit(setsid);
         } else expect(alive(setsid)).toBe(true);
       }, 'no-progress-leftover', signalsOnEnd ? 100 : 10_000);
     }, 50_000);
@@ -311,14 +311,14 @@ function exitReaping(backend: string, it: typeof registerTest = registerTest): v
         try {
           child.kill('SIGKILL');
           await settled;
-          // bound: the exit drain, the grace, then signal delivery and reaping by the subreaper.
-          await vi.waitFor(() => expect(alive(group)).toBe(false), { timeout: 10_000 });
+          // The exit drain, the grace, then signal delivery: the leader's exit event ends the wait.
+          await processExit(group);
           expect(alive(sentinel.pid!)).toBe(true);
           // hearsay-tools/squawk#1345: contained hosts reap detached leftovers on outside SIGKILL.
           // Non-contained hosts retain the process-group detached-survivor rule.
           if (isSessionContained()) {
-            // bound: exit drain, SIGTERM grace, then cgroup.kill and reaping.
-            await vi.waitFor(() => expect(alive(setsid)).toBe(false), { timeout: 10_000 });
+            // Exit drain, SIGTERM grace, then cgroup.kill: the session's exit event ends the wait.
+            await processExit(setsid);
           } else if (RUNNER_FACTS[backend]!.shutdownDescendants === 'process-group') {
             expect(alive(setsid)).toBe(true);
           }

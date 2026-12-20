@@ -735,6 +735,8 @@ export async function driveSeam(
   if (scenario === 'missing-binary') process.env[adapter.binEnv]! = join(cwd, 'missing-executable');
   const v1: AgentEvent[] = [];
   const v2: UiEvent[] = [];
+  let firstTurnEnded!: () => void;
+  const firstTurn = new Promise<void>(resolve => { firstTurnEnded = resolve; });
   let session: AgentSession | undefined;
   let pid: number | undefined;
   try {
@@ -756,7 +758,11 @@ export async function driveSeam(
         },
         ...opts.spec,
       },
-      (event) => { v1.push(event); opts.onEvent?.({ v1: event }); },
+      (event) => {
+        v1.push(event);
+        opts.onEvent?.({ v1: event });
+        if (event.type === 'turn-end' || event.type === 'error') firstTurnEnded();
+      },
       { ...opts.sessionOptions, onUiEvent: (event) => { v2.push(event); opts.onEvent?.({ v2: event }); },
         onPidChange: (nextPid) => { pid = nextPid; opts.sessionOptions?.onPidChange?.(nextPid); } },
     );
@@ -768,7 +774,8 @@ export async function driveSeam(
     pid ??= session.pid;
     if (scenario === 'missing-binary') await settled;
     else if (opts.whileOpen) await opts.whileOpen(session, { v1, v2 });
-    else await waitFor(() => v1.some((e) => e.type === 'turn-end' || e.type === 'error'));
+    // The first turn-end or error, or a session that settles without one: its result says why.
+    else await Promise.race([firstTurn, settled]);
     session.end();
     const result = await settled;
     return { backend, v1, v2, result, pid, elapsedMs: Date.now() - started, ...(failure ? { failure } : {}) };
