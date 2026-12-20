@@ -217,7 +217,9 @@ export function GithubRoute({
         headerSpacing="compact"
         className="pb-4"
       >
-        <GithubSync sync={sync} retry={onRefresh} pending={refresh.isPending} />
+        {/* List, search and badge reads answer after the detail paints: only a failure may
+            mount above Back (hearsay-tools/squawk#5607). The list masthead shows freshness. */}
+        <GithubSync failuresOnly sync={sync} retry={onRefresh} pending={refresh.isPending} />
         <GithubDetailPane
           view={view}
           selected={selected}

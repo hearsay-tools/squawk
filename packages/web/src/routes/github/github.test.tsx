@@ -1480,6 +1480,23 @@ it('gives the standalone issue its H1 without the list masthead', async () => {
   expect(screen.getByRole('link', { name: 'Back to the list' })).toBeTruthy()
 })
 
+// hearsay-tools/squawk#5607: list, search and badge reads answer after the detail paints, so a
+// freshness line above Back moved it under a click. Only a failure may mount there.
+it.each([
+  { state: 'fresh', sync: { status: 'fresh', syncedAt: new Date().toISOString() }, shown: null },
+  { state: 'stale', sync: { status: 'stale', error: 'Offline' }, shown: 'Out of date · Offline' },
+] as const)('a detail shows a $state list sync above Back only as a failure', async ({ sync, shown }) => {
+  stubFetch({ 'GET /api/v1/github?limit=50': () => jsonResponse({ ...GITHUB, sync }) })
+  renderAt('/github/prs/137')
+  await waitFor(() => expect(detail()).not.toBeNull())
+  const back = document.querySelector('[data-slot="gh-back"]')!
+  const above = () => screen.queryAllByRole('status')
+    .filter(status => status.compareDocumentPosition(back) & Node.DOCUMENT_POSITION_FOLLOWING)
+    .map(status => status.textContent)
+  if (shown) await waitFor(() => expect(above().join()).toContain(shown))
+  else expect(above()).toEqual([])
+})
+
 it('keeps stale PR rows visible and forces the list and checks past cooldown on Retry', async () => {
   const sent = stubFetch({
     'GET /api/v1/github?limit=50': () => jsonResponse({ ...GITHUB, sync: { status: 'stale', error: 'Offline' } }),
