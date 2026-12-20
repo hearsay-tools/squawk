@@ -1,13 +1,16 @@
 import { ForgeRateLimitedError, z } from '@hearsay-tools/squawk/plugin';
 import {
   GITHUB_COMMENT_COUNTS_MAX,
+  type GithubComment,
   type GithubCommentCountsData,
+  type GithubCommentsData,
   type GithubItemResponse,
+  type GithubTimelineEvent,
 } from '@hearsay-tools/squawk/plugin/contract/github';
 import { defined } from '../../core/defined.ts';
 import { productEnv } from '../../core/product-env.ts';
-import { githubContext, type GithubContext } from '../../server/github-cli.ts';
-import { resolveRepoHandle } from '../../server/github-repo-handle.ts';
+import { githubContext, type GithubContext } from './github-cli.ts';
+import { resolveRepoHandle } from './github-repo-handle.ts';
 import { fetchTimelinePages, normalizeEvents, TIMELINE_PER_PAGE, type TimelinePages } from './github-timeline.ts';
 import { viewGithubItem } from './github-list.ts';
 import { CHECKS_CACHE_MAX, fetchCommitChecks } from './github-checks.ts';
@@ -27,7 +30,6 @@ import {
 } from './github-shared.ts';
 import { recordGithubCacheHit } from './github-telemetry.ts';
 import { BatchedSingleflight, SingleflightGroup } from './singleflight.ts';
-import type { ForgeComment, ForgeCommentsData, ForgeTimelineEvent } from './types.ts';
 
 const ghCommentUser = z.object({ login: z.string(), avatar_url: z.string().nullish() }).nullish();
 const ghIssueCommentSchema = z.object({
@@ -46,7 +48,7 @@ const ghReviewSchema = z.object({
   html_url: z.string(),
 });
 
-const REVIEW_STATE: Record<string, ForgeComment['reviewState']> = {
+const REVIEW_STATE: Record<string, GithubComment['reviewState']> = {
   APPROVED: 'approved',
   CHANGES_REQUESTED: 'changes_requested',
   COMMENTED: 'commented',
@@ -57,8 +59,8 @@ const REVIEW_STATE: Record<string, ForgeComment['reviewState']> = {
 export const THREAD_ENTRY_CAP = 200;
 const COMMENT_BODY_CAP = 8_000;
 
-/** `gh api …/issues/{n}/comments` JSON → `ForgeComment[]`. Exported for unit tests. */
-export function normalizeComments(raw: unknown): ForgeComment[] {
+/** `gh api …/issues/{n}/comments` JSON → `GithubComment[]`. Exported for unit tests. */
+export function normalizeComments(raw: unknown): GithubComment[] {
   return z.array(ghIssueCommentSchema).parse(raw).map((c) => defined({
     id: c.id,
     author: c.user?.login ?? '?',
@@ -70,8 +72,8 @@ export function normalizeComments(raw: unknown): ForgeComment[] {
   }));
 }
 
-/** `gh api …/pulls/{n}/reviews` JSON → `ForgeComment[]`. Exported for unit tests. */
-export function normalizeReviews(raw: unknown): ForgeComment[] {
+/** `gh api …/pulls/{n}/reviews` JSON → `GithubComment[]`. Exported for unit tests. */
+export function normalizeReviews(raw: unknown): GithubComment[] {
   return z
     .array(ghReviewSchema)
     .parse(raw)
@@ -94,19 +96,19 @@ export function normalizeReviews(raw: unknown): ForgeComment[] {
 
 /** Merge comment/review lists chronologically (oldest first) and apply the entry cap. */
 export function mergeThread(
-  parts: ForgeComment[][],
+  parts: GithubComment[][],
   cap = THREAD_ENTRY_CAP,
-): { comments: ForgeComment[]; truncated: boolean } {
+): { comments: GithubComment[]; truncated: boolean } {
   const all = parts.flat().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const truncated = all.length > cap;
   return { comments: truncated ? all.slice(0, cap) : all, truncated };
 }
 
-const commentsCache = new Map<string, { at: number; data: ForgeCommentsData }>();
-const commentsFlights = new SingleflightGroup<ForgeCommentsData>();
+const commentsCache = new Map<string, { at: number; data: GithubCommentsData }>();
+const commentsFlights = new SingleflightGroup<GithubCommentsData>();
 const COMMENTS_CACHE_MAX = 50;
 
-function cacheComments(key: string, data: ForgeCommentsData): void {
+function cacheComments(key: string, data: GithubCommentsData): void {
   commentsCache.delete(key);
   commentsCache.set(key, { at: Date.now(), data });
   while (commentsCache.size > COMMENTS_CACHE_MAX) {
@@ -200,7 +202,7 @@ async function fetchItemDetail(
   kind: 'issue' | 'pr',
   number: number,
   context: GithubContext,
-): Promise<ForgeCommentsData['detail']> {
+): Promise<GithubCommentsData['detail']> {
   try {
     const out = await runInteractiveGh(
       'comments',
@@ -337,7 +339,7 @@ function commentsCacheKey(context: GithubContext, kind: 'issue' | 'pr', number: 
   return `${context.key}\0${kind}#${number}`;
 }
 
-function cachedGithubComments(key: string, refresh: boolean): ForgeCommentsData | undefined {
+function cachedGithubComments(key: string, refresh: boolean): GithubCommentsData | undefined {
   const hit = commentsCache.get(key);
   if (!refresh && hit && Date.now() - hit.at < CACHE_MS) return hit.data;
   return undefined;
@@ -389,7 +391,7 @@ async function topUpTimelineComments(
 
 type GithubThreadSource = {
   commentRows: unknown[];
-  events: ForgeTimelineEvent[] | undefined;
+  events: GithubTimelineEvent[] | undefined;
   eventsTruncated: boolean;
   stoppedShort: boolean;
 };
@@ -430,7 +432,7 @@ async function loadGithubThreadSource(
 }
 
 function applyCommitChecks(
-  events: ForgeTimelineEvent[],
+  events: GithubTimelineEvent[],
   checks: Awaited<ReturnType<typeof fetchCommitChecks>>,
 ): void {
   for (const event of events) {
@@ -444,7 +446,7 @@ function applyCommitChecks(
 
 async function attachCommitChecks(
   repoRoot: string,
-  events: ForgeTimelineEvent[] | undefined,
+  events: GithubTimelineEvent[] | undefined,
   context: GithubContext,
 ): Promise<void> {
   const commitShas = (events ?? []).flatMap((event) => (event.kind === 'committed' && event.sha ? [event.sha] : []));
@@ -464,8 +466,8 @@ async function mergeGithubThread(
   number: number,
   commentRows: unknown[],
   context: GithubContext,
-): Promise<{ comments: ForgeComment[]; truncated: boolean }> {
-  const parts: ForgeComment[][] = [normalizeComments(commentRows)];
+): Promise<{ comments: GithubComment[]; truncated: boolean }> {
+  const parts: GithubComment[][] = [normalizeComments(commentRows)];
   if (kind === 'pr') {
     const reviewsOut = await runInteractiveGh(
       'comments',
@@ -494,7 +496,7 @@ async function loadGithubComments(
   key: string,
   context: GithubContext,
   isCurrent: () => boolean,
-): Promise<ForgeCommentsData> {
+): Promise<GithubCommentsData> {
   assertInteractiveGithubGateReady();
   const legacyComments = legacyIssueComments(repoRoot, number, context);
   const detail = fetchItemDetail(repoRoot, kind, number, context);
@@ -504,7 +506,7 @@ async function loadGithubComments(
     const source = await loadGithubThreadSource(repoRoot, number, legacyComments, context);
     await attachCommitChecks(repoRoot, source.events, context);
     const { comments, truncated } = await mergeGithubThread(repoRoot, kind, number, source.commentRows, context);
-    const data: ForgeCommentsData = defined({
+    const data: GithubCommentsData = defined({
       available: true as const,
       comments,
       truncated: truncated || source.eventsTruncated || source.stoppedShort || undefined,
@@ -525,7 +527,7 @@ export async function fetchGithubComments(
   kind: 'issue' | 'pr',
   number: number,
   refresh = false,
-): Promise<ForgeCommentsData> {
+): Promise<GithubCommentsData> {
   if (productEnv('DRY_RUN') === '1') return mockGithubComments(kind, number);
   const context = githubContext(repoRoot);
   const key = commentsCacheKey(context, kind, number);
@@ -552,10 +554,10 @@ const MOCK_AVATARS = {
   grace: mockAvatar('#1f883d'),
 };
 
-function mockGithubComments(kind: 'issue' | 'pr', number?: number): ForgeCommentsData {
+function mockGithubComments(kind: 'issue' | 'pr', number?: number): GithubCommentsData {
   const base = Date.now() - 3_600_000;
   const at = (offset: number) => new Date(base + offset).toISOString();
-  const comments: ForgeComment[] = [
+  const comments: GithubComment[] = [
     {
       id: 1,
       author: 'ada',
@@ -588,7 +590,7 @@ function mockGithubComments(kind: 'issue' | 'pr', number?: number): ForgeComment
   }
 
   const sha = (seed: string) => seed.repeat(40).slice(0, 40);
-  const events: ForgeTimelineEvent[] = [
+  const events: GithubTimelineEvent[] = [
     {
       id: 'evt-100',
       kind: 'labeled',

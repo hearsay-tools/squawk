@@ -24,13 +24,12 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { runsSearchResponseSchema } from '@open-mercato/cezar-contract/runs';
 import { runsIndexResponseSchema, type RunsIndexResponse } from '@open-mercato/cezar-contract/workspace-events';
 import { setRunStatus, readPersistedText, seedRuns } from '../runs/run-store.testkit.ts';
-import { createGithubDriver } from '../features/github/github.ts';
 import { githubProjectForge } from '../features/github/forge-fixture.testkit.ts';
 const resolveRepoHandle = vi.fn();
 const cachedRefStatuses = vi.fn(() => ({ prs: {}, issues: {} }));
-const projectForge = githubProjectForge((root: string) => ({
-  ...createGithubDriver(root, null),
-  resolveRepository: (signal?: AbortSignal) => resolveRepoHandle(root, signal),
+const projectForge = githubProjectForge((client, { repoRoot }) => ({
+  ...client,
+  resolveRepository: (signal?: AbortSignal) => resolveRepoHandle(repoRoot, signal),
   cachedRefStatuses,
 }));
 

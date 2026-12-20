@@ -1,5 +1,5 @@
 import { z } from '@hearsay-tools/squawk/plugin';
-import type { ForgeTimelineEvent, ForgeTimelineEventKind } from './types.ts';
+import type { GithubTimelineEvent, GithubTimelineEventKind } from '@hearsay-tools/squawk/plugin/contract/github';
 
 // ---- timeline events (hearsay-tools/cezarion#525) -------------------------------------------------
 // The thread's non-comment history — commits, label changes, assignments, merges, force-pushes,
@@ -14,7 +14,7 @@ import type { ForgeTimelineEvent, ForgeTimelineEventKind } from './types.ts';
  *  `reviewed` is deliberately absent: timeline `reviewed` rows DO carry a body and would work,
  *  but `/pulls/{n}/reviews` is already normalized, chipped and empty-body-filtered, so sourcing
  *  both would render every review twice. */
-export const TIMELINE_EVENT_KINDS = new Set<ForgeTimelineEventKind>([
+export const TIMELINE_EVENT_KINDS = new Set<GithubTimelineEventKind>([
   'committed',
   'labeled',
   'unlabeled',
@@ -77,7 +77,7 @@ type TimelineRow = z.infer<typeof ghTimelineEventSchema>;
  *  is at `author.date`. `author.date` arrives with a numeric offset (`+02:00`); normalize so the
  *  string compare the thread sorts by stays correct across zones. No resolvable timestamp → drop,
  *  rather than merge at an arbitrary spot. */
-function timelineCreatedAt(kind: ForgeTimelineEventKind, row: TimelineRow): string | undefined {
+function timelineCreatedAt(kind: GithubTimelineEventKind, row: TimelineRow): string | undefined {
   const rawAt = kind === 'committed' ? row.author?.date : row.created_at;
   if (!rawAt) return;
   const parsedAt = new Date(rawAt);
@@ -86,11 +86,11 @@ function timelineCreatedAt(kind: ForgeTimelineEventKind, row: TimelineRow): stri
 }
 
 /** Per-kind actor resolution — `committed` carries a git author, not a GitHub actor. */
-function timelineActor(kind: ForgeTimelineEventKind, row: TimelineRow): string {
+function timelineActor(kind: GithubTimelineEventKind, row: TimelineRow): string {
   return (kind === 'committed' ? row.author?.name : row.actor?.login) ?? '?';
 }
 
-function applyCommittedFields(event: ForgeTimelineEvent, row: TimelineRow): void {
+function applyCommittedFields(event: GithubTimelineEvent, row: TimelineRow): void {
   // Enforce the full-40-hex invariant the rollup query depends on rather than assuming it:
   // `oid` rejects anything else, and a malformed value embedded in the batched query would
   // cost the whole chunk its glyphs instead of just this commit.
@@ -99,22 +99,22 @@ function applyCommittedFields(event: ForgeTimelineEvent, row: TimelineRow): void
   if (row.html_url) event.url = row.html_url;
 }
 
-function applyLabeledFields(event: ForgeTimelineEvent, row: TimelineRow): void {
+function applyLabeledFields(event: GithubTimelineEvent, row: TimelineRow): void {
   if (row.label) {
     event.label = { name: row.label.name };
     if (row.label.color) event.label.color = row.label.color;
   }
 }
 
-function applyAssignedFields(event: ForgeTimelineEvent, row: TimelineRow): void {
+function applyAssignedFields(event: GithubTimelineEvent, row: TimelineRow): void {
   if (row.assignee?.login) event.subject = row.assignee.login;
 }
 
-function applyRenamedFields(event: ForgeTimelineEvent, row: TimelineRow): void {
+function applyRenamedFields(event: GithubTimelineEvent, row: TimelineRow): void {
   if (row.rename?.to) event.subject = row.rename.to;
 }
 
-function applyCrossReferencedFields(event: ForgeTimelineEvent, row: TimelineRow): void {
+function applyCrossReferencedFields(event: GithubTimelineEvent, row: TimelineRow): void {
   const issue = row.source?.issue;
   if (issue?.number != null) event.refNumber = issue.number;
   if (issue?.title) event.refTitle = issue.title;
@@ -122,7 +122,7 @@ function applyCrossReferencedFields(event: ForgeTimelineEvent, row: TimelineRow)
   if (issue?.html_url) event.url = issue.html_url;
 }
 
-function applyTimelineKindFields(event: ForgeTimelineEvent, row: TimelineRow): void {
+function applyTimelineKindFields(event: GithubTimelineEvent, row: TimelineRow): void {
   switch (event.kind) {
     case 'committed': {
       applyCommittedFields(event, row);
@@ -151,8 +151,8 @@ function applyTimelineKindFields(event: ForgeTimelineEvent, row: TimelineRow): v
   }
 }
 
-function mapTimelineEvent(row: TimelineRow, index: number): ForgeTimelineEvent | undefined {
-  const kind = row.event as ForgeTimelineEventKind;
+function mapTimelineEvent(row: TimelineRow, index: number): GithubTimelineEvent | undefined {
+  const kind = row.event as GithubTimelineEventKind;
   if (!TIMELINE_EVENT_KINDS.has(kind)) return; // unknown//noise → dropped, never rendered
 
   const createdAt = timelineCreatedAt(kind, row);
@@ -168,7 +168,7 @@ function mapTimelineEvent(row: TimelineRow, index: number): ForgeTimelineEvent |
   // shifts for every row below an insertion, remounting them on each 60 s refetch.
   const identity = row.id ?? row.sha ?? row.node_id ?? index;
 
-  const event: ForgeTimelineEvent = {
+  const event: GithubTimelineEvent = {
     id: `evt-${identity}`,
     kind,
     actor,
@@ -181,7 +181,7 @@ function mapTimelineEvent(row: TimelineRow, index: number): ForgeTimelineEvent |
 }
 
 /**
- * `gh api …/issues/{n}/timeline` JSON → `ForgeTimelineEvent[]`, plus whether the cap fired.
+ * `gh api …/issues/{n}/timeline` JSON → `GithubTimelineEvent[]`, plus whether the cap fired.
  *
  * Returns `truncated` rather than just the array because the caller has no other way to learn it:
  * `events.length === TIMELINE_EVENT_CAP` is ambiguous on a thread with exactly that many.
@@ -202,9 +202,9 @@ function mapTimelineEvent(row: TimelineRow, index: number): ForgeTimelineEvent |
 export function normalizeEvents(
   raw: unknown,
   cap = TIMELINE_EVENT_CAP,
-): { events: ForgeTimelineEvent[]; truncated: boolean } {
+): { events: GithubTimelineEvent[]; truncated: boolean } {
   const rows = z.array(ghTimelineEventSchema).parse(raw);
-  const mapped: ForgeTimelineEvent[] = [];
+  const mapped: GithubTimelineEvent[] = [];
 
   rows.forEach((row, index) => {
     const event = mapTimelineEvent(row, index);

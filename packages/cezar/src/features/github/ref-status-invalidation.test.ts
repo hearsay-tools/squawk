@@ -12,7 +12,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { RunStore } from '../../runs/store.ts';
 import type { RunManager } from '../../workflows/run.ts';
 import { apiRequest } from '../../server/loopback-request.testkit.ts';
-import { __seedRefStatusCacheForTests, readCachedRefStatuses, createGithubDriver, fetchGithubItem } from './github.ts';
+import { __seedRefStatusCacheForTests, readCachedRefStatuses, createGithubProjectClient, fetchGithubItem } from './github.ts';
 const execFileMock = vi.hoisted(() => vi.fn());
 /** `gh` goes to `execFileMock`, which answers through a promisify-style callback; every other
  *  command runs for real, called back (git through `runGit`) or promisified. */
@@ -164,7 +164,7 @@ describe('a reference Squawk changes itself is forgotten, not waited out', () =>
   });
   it('forgets only the pull requests passed after a branch push', () => {
     seed(128, 129, 130);
-    createGithubDriver(repoRoot, null).branchPushed([128, 130]);
+    createGithubProjectClient({ repoRoot }).branchPushed([128, 130]);
     expect(readCachedRefStatuses(repoRoot, [128, 129, 130])).toEqual({ prs: { 129: 'ready' }, issues: {} });
   });
 

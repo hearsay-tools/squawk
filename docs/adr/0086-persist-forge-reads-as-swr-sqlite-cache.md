@@ -28,7 +28,7 @@ contain private issue text and patches. File permissions do not encrypt it.
   independently. Above 32 MiB, do not cache the response at all.
 - Include checkout root and matched host, owner and repository in the context. A forge
   without `cacheContextKey()` uses this forge-scoped identity and permits disk storage.
-  [GitHub](../../packages/cezar/src/server/github-cli.ts) also keys driver caches by the
+  [GitHub](../../packages/cezar/src/features/github/github-cli.ts) also keys driver caches by the
   local remote, effective host (remote before `GH_HOST`), `GH_CONFIG_DIR` and local auth
   fingerprint. Use a 16-hex SHA-256 prefix of the applicable environment token, otherwise
   the active `hosts.yml` user plus a token digest if available. Do not store the token as

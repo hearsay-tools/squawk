@@ -18,12 +18,22 @@ export type {
   ForgeEnableAutoMergeResult,
   ForgeEnqueueInput,
   ForgeEnqueueResult,
+  ForgeListOptions,
+  ForgeMergeInput,
+  ForgeMergeMethod,
+  ForgeMergeResult,
+  ForgePrChange,
+  ForgePrDiffResult,
+  ForgePrMergeState,
+  ForgePrMergeStateResult,
   ForgeProjectClient,
+  ForgeProjectClientOptional,
   ForgePullRequest,
   ForgePullRequestIdentity,
   ForgeRemote,
   ForgeWebRefKind,
 } from '../core/forge-registry.ts';
+export type { RepoHandleDiscovery } from '../core/repo-handle-discovery.ts';
 /** Throw it from a forge method to report a rate limit: pollers pause instead of failing. */
 export { ForgeRateLimitedError } from '../core/forge-registry.ts';
 /** Throw it from a project client's `prDiff` for a pull request the forge does not have. */

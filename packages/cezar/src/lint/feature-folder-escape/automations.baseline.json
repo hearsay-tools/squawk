@@ -103,18 +103,6 @@
       "count": 1
     },
     {
-      "file": "packages/cezar/src/features/automations/github-repository.ts",
-      "kind": "import",
-      "target": "packages/cezar/src/server/github-repo-handle.ts",
-      "count": 1
-    },
-    {
-      "file": "packages/cezar/src/features/automations/github-repository.ts",
-      "kind": "import",
-      "target": "packages/cezar/src/core/github-request-gate.ts",
-      "count": 1
-    },
-    {
       "file": "packages/cezar/src/features/automations/prompts.ts",
       "kind": "import",
       "target": "packages/cezar/src/core/runner-registry.ts",

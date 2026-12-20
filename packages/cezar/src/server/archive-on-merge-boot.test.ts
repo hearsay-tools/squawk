@@ -19,7 +19,6 @@ import { RunManager } from '../workflows/run.ts';
 import { registerProject, listProjects, clearProjectProbeCache } from '../workspace/projects.ts';
 import { ProjectContexts } from './project-context.ts';
 import { ArchiveOnMergeCoordinator } from './archive-on-merge.ts';
-import { createGithubDriver } from '../features/github/github.ts';
 import { githubProjectForge } from '../features/github/forge-fixture.testkit.ts';
 const discoverRepoHandle = vi.fn();
 // The merged-PR lookup is the GitHub forge definition's (one batch per host), not the project's.
@@ -32,8 +31,8 @@ vi.mock('../features/github/github-mutations.ts', async (importOriginal) => ({
   lookupMergedPullRequests: merged.lookup,
 }));
 const lookupMergedPullRequests = merged.lookup;
-const projectForge = githubProjectForge((root) => ({
-  ...createGithubDriver(root, null),
+const projectForge = githubProjectForge((client) => ({
+  ...client,
   discoverRepository: () => discoverRepoHandle(),
 }), { host: 'github.com', owner: 'o', repo: 'r' });
 import { startServer } from './start-server.ts';

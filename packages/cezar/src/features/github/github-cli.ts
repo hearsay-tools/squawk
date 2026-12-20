@@ -4,9 +4,10 @@ import { readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { parse as parseYaml } from 'yaml';
-import { ghHostsFile } from '../core/backend-detect.ts';
-import { parseRemote, type ForgeRemote } from '../core/forge-registry.ts';
-import { GithubRateLimitedError, githubRequestGate } from '../core/github-request-gate.ts';
+import type { ForgeRemote } from '@hearsay-tools/squawk/plugin';
+import { ghHostsFile } from '../../core/backend-detect.ts';
+import { parseRemote } from '../../core/forge-registry.ts';
+import { GithubRateLimitedError, githubRequestGate } from '../../core/github-request-gate.ts';
 
 const exec = promisify(execFile);
 
@@ -245,6 +246,14 @@ export function runInteractiveGate<T>(
     },
     { priority: 'interactive', whenPaused: 'throw', ...(signal ? { signal } : {}) },
   );
+}
+
+/** Run one background GitHub operation through `githubRequestGate` with fail-fast pause. */
+export function runBackgroundGateFailFast<T>(
+  request: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  return githubRequestGate.run(request, { whenPaused: 'throw', ...(signal ? { signal } : {}) });
 }
 
 /** Run one interactive `gh` read through `githubRequestGate` with interactive priority and fail-fast pause. */

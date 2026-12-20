@@ -1,6 +1,7 @@
 import { probeGh } from '../../core/backend-detect.ts';
 import { productEnv } from '../../core/product-env.ts';
-import { ForgeRateLimitedError, z } from '@hearsay-tools/squawk/plugin';
+import { ForgeRateLimitedError, z, type ForgeAvailability } from '@hearsay-tools/squawk/plugin';
+import type { GithubData, GithubItem } from '@hearsay-tools/squawk/plugin/contract/github';
 import {
   assertInteractiveGithubGateReady,
   ghInteractive,
@@ -10,10 +11,9 @@ import {
   runInteractiveGate,
   type GithubAuthFingerprint,
   type GithubContext,
-} from '../../server/github-cli.ts';
-import { forgettingNameOnMiss, sharedRepoHandle } from '../../server/github-repo-handle.ts';
+} from './github-cli.ts';
+import { forgettingNameOnMiss, sharedRepoHandle } from './github-repo-handle.ts';
 import { recordGithubCacheHit, recordGithubSpawn, type GithubTelemetrySurface } from './github-telemetry.ts';
-import type { ForgeAvailability, ForgeItem } from './types.ts';
 
 export {
   assertInteractiveGithubGateReady,
@@ -43,9 +43,7 @@ export function runInteractiveGh(
 export const CACHE_MS = 60_000;
 
 /** One GitHub issue or pull request, flattened for the cockpit's GitHub tab. */
-export type GithubItem = ForgeItem;
-
-export type GithubData = import('@hearsay-tools/squawk/plugin/contract').GithubData;
+export type { GithubData, GithubItem };
 
 /** owner/repo parsed out of the origin remote — feeds `viewUrl`. Reads that name the repository
  *  use `canonicalRepoRef` instead, which follows a rename. */
@@ -77,15 +75,6 @@ export const ghCheckRunSchema = z.object({
   conclusion: z.string().nullish(),
 });
 export const ghStatusCheckRollup = z.array(ghCheckRunSchema).nullish();
-
-export const ghPrViewSchema = z.object({
-  number: z.number(),
-  url: z.string(),
-  state: z.string().default('OPEN'),
-  mergedAt: z.unknown().optional(),
-  isDraft: z.boolean().default(false),
-  statusCheckRollup: ghStatusCheckRollup,
-});
 
 export const ghMergeResultSchema = z.object({
   merged: z.boolean(),

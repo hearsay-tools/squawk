@@ -1,6 +1,5 @@
 import '../built-in-wait-kinds.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
-import { createGithubDriver } from '../features/github/github.ts';
 import { githubProjectForge } from '../features/github/forge-fixture.testkit.ts';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,7 +8,7 @@ import type { Hono } from 'hono';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
-import type { ForgeSearchData } from '../features/github/types.ts';
+import type { GithubSearchData } from '@open-mercato/cezar-contract/github';
 import { createApp } from './server.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 
@@ -54,7 +53,7 @@ describe('the github search API', () => {
   it('finds a PR by number', async () => {
     const res = await apiRequest(app, '/api/v1/github/search?kind=pr&q=128');
     expect(res.status).toBe(200);
-    const body = (await res.json()) as ForgeSearchData;
+    const body = (await res.json()) as GithubSearchData;
     expect(body.available).toBe(true);
     expect(body.items.map((i) => i.number)).toEqual([128]);
   });
@@ -62,7 +61,7 @@ describe('the github search API', () => {
   it('finds an issue by text', async () => {
     const res = await apiRequest(app, '/api/v1/github/search?kind=issue&q=Login');
     expect(res.status).toBe(200);
-    const body = (await res.json()) as ForgeSearchData;
+    const body = (await res.json()) as GithubSearchData;
     expect(body.items.map((i) => i.number)).toEqual([142]);
   });
 
@@ -84,16 +83,16 @@ describe('the github search API', () => {
     // Compared by identity, not deep-equality: the dry-run catalog stamps `createdAt` off the
     // clock at call time, so two calls a millisecond apart legitimately differ there.
     const numbers = async (res: Response) =>
-      ((await res.json()) as ForgeSearchData).items.map((i) => i.number);
+      ((await res.json()) as GithubSearchData).items.map((i) => i.number);
     expect(await numbers(scoped)).toEqual(await numbers(plain));
   });
   it('degrades when the driver omits searchItems', async () => {
     const withoutCapability = createApp({ home: testHome(),
       repoRoot, store, manager: {} as RunManager, version: 'test',
-      projectForge: githubProjectForge((root) => {
-        const driver = createGithubDriver(root, null);
-        delete driver.searchItems;
-        return driver;
+      projectForge: githubProjectForge((client) => {
+        const copy = { ...client };
+        delete copy.searchItems;
+        return copy;
       }),
     });
     for (const mount of ['/api/v1', '/api/v1/p/default']) {

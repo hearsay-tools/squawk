@@ -14,8 +14,8 @@ import { armRepoHandle } from '../../runs/arm-repo-handle.ts';
 import { RunStore } from '../../runs/store.ts';
 
 /** The GitHub client of a root, whatever its remote: the mocked gh answers for it. */
-const githubClient = async (repoRoot: string) => createGithubDriver(repoRoot, null);
-import { __clearRepoHandleCacheForTests, createGithubDriver, resolveRepoHandle } from './github.ts';
+const githubClient = async (repoRoot: string) => createGithubProjectClient({ repoRoot });
+import { __clearRepoHandleCacheForTests, createGithubProjectClient, resolveRepoHandle } from './github.ts';
 
 const foreignPr = 'https://github.com/other/repo/pull/42';
 const foreignIssue = 'https://github.com/other/repo/issues/43';

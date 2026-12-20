@@ -17,7 +17,7 @@ import {
   __clearPrDiffCacheForTests,
   __clearRefStatusCacheForTests,
   __clearRepoHandleCacheForTests,
-  createGithubDriver,
+  createGithubProjectClient,
   evictGithubProjectCaches,
   fetchGithub,
   fetchGithubChecks,
@@ -439,7 +439,7 @@ describe('refresh bypass, wasted-spawn elimination, gate priority, pause fail-fa
     githubRequestGate.record(true);
     expect(githubRequestGate.pausedUntil()).toBeTypeOf('number');
 
-    const driver = createGithubDriver(root, { owner: 'acme', repo: 'demo' });
+    const driver = createGithubProjectClient({ repoRoot: root, remote: { host: 'github.com', owner: 'acme', repo: 'demo' } });
     await expect(fetchGithub('/gate/paused')).rejects.toBeInstanceOf(ForgeRateLimitedError);
     await expect(fetchGithubItem('/gate/paused', 'pr', 42)).rejects.toBeInstanceOf(ForgeRateLimitedError);
     await expect(fetchGithubComments('/gate/paused', 'pr', 42)).rejects.toBeInstanceOf(ForgeRateLimitedError);

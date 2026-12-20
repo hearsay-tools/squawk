@@ -1,11 +1,9 @@
 import { productEnv } from '../../core/product-env.ts';
-import { ForgeRateLimitedError, z } from '@hearsay-tools/squawk/plugin';
-import { githubContext } from '../../server/github-cli.ts';
+import { ForgePrNotFoundError, ForgeRateLimitedError, z, type ForgePrDiffResult } from '@hearsay-tools/squawk/plugin';
+import { githubContext } from './github-cli.ts';
 import { assertInteractiveGithubGateReady, CACHE_MS, ghUnavailableReason, runInteractiveGh } from './github-shared.ts';
 import { recordGithubCacheHit } from './github-telemetry.ts';
 import { SingleflightGroup } from './singleflight.ts';
-import type { ForgePrDiffResult } from './types.ts';
-import { ForgePrNotFoundError } from '../../core/forge-registry.ts';
 
 export const GH_PR_DIFF_FILE_CAP = 300;
 export const GH_PR_PATCH_CAP = 512 * 1024;

@@ -11,8 +11,8 @@ import {
 } from './github-request-gate.ts';
 
 const gh = vi.hoisted(() => ({ calls: [] as string[][], reply: (_args: string[]): Promise<string> => Promise.resolve('') }));
-vi.mock('../server/github-cli.ts', async original => ({
-  ...await original<typeof import('../server/github-cli.ts')>(),
+vi.mock('../features/github/github-cli.ts', async original => ({
+  ...await original<typeof import('../features/github/github-cli.ts')>(),
   gh: (_root: string, args: string[]) => { gh.calls.push(args); return gh.reply(args); },
 }));
 

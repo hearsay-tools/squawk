@@ -1,11 +1,23 @@
-import { z } from '@hearsay-tools/squawk/plugin';
+import {
+  ForgeRateLimitedError,
+  z,
+  type ForgeEnableAutoMergeInput,
+  type ForgeEnableAutoMergeResult,
+  type ForgeEnqueueInput,
+  type ForgeEnqueueResult,
+  type ForgeMergeInput,
+  type ForgeMergeMethod,
+  type ForgeMergeResult,
+  type ForgePrMergeState,
+  type ForgePrMergeStateResult,
+} from '@hearsay-tools/squawk/plugin';
 import type { ArchivePullRequestIdentity, MergedPullRequest } from '@hearsay-tools/squawk/plugin/contract/runs';
 import { activeWorkflowRunsArgs, parseActiveWorkflowRuns } from './ci-wait/github.ts';
 import { productEnv } from '../../core/product-env.ts';
 import { matchesGithubPullRequest, mergedPullRequestObservations } from './merge-observations.ts';
 import { pullRequestHost, pullRequestKey } from '../../runs/pull-requests.ts';
 import { DEFAULT_PULL_REQUEST_HOST } from '@hearsay-tools/squawk/plugin/contract/pull-request-urls';
-import { gh, githubContext, type GithubContext } from '../../server/github-cli.ts';
+import { gh, githubContext, type GithubContext } from './github-cli.ts';
 import { evictGithubChecksCaches } from './github-checks.ts';
 import { evictGithubCommentCaches } from './github-comments.ts';
 import { evictGithubListCaches } from './github-list.ts';
@@ -14,9 +26,8 @@ import { fetchGithubMergeRequirements } from './github-merge-requirements.ts';
 import { mergePrSchema, normalizeMergeState, rollupCancelledNames } from './github-merge-state.ts';
 import { parseSupersededRuns, supersededChecksArgs, type CheckRun } from './github-superseded-checks.ts';
 import { mergedPullRequestChunk } from './github-merged-pr-chunk.ts';
-import { canonicalRepoRef, forgetRepoHandle } from '../../server/github-repo-handle.ts';
+import { canonicalRepoRef, forgetRepoHandle } from './github-repo-handle.ts';
 import { githubRequestGate, isGithubRateLimit } from '../../core/github-request-gate.ts';
-import { ForgeRateLimitedError } from '../../core/forge-registry.ts';
 import {
   assertInteractiveGithubGateReady,
   firstLine,
@@ -28,17 +39,6 @@ import {
 } from './github-shared.ts';
 import { recordGithubCacheHit } from './github-telemetry.ts';
 import { SingleflightGroup } from './singleflight.ts';
-import type {
-  ForgeEnableAutoMergeInput,
-  ForgeEnableAutoMergeResult,
-  ForgeEnqueueInput,
-  ForgeEnqueueResult,
-  ForgeMergeInput,
-  ForgeMergeMethod,
-  ForgeMergeResult,
-  ForgePrMergeState,
-  ForgePrMergeStateResult,
-} from './types.ts';
 
 const mergeStateCache = new Map<string, { at: number; value: ForgePrMergeStateResult }>();
 const mergeStateFlights = new SingleflightGroup<ForgePrMergeStateResult>();

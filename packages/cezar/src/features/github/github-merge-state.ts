@@ -1,7 +1,7 @@
-import { z } from '@hearsay-tools/squawk/plugin';
+import { z, type ForgeMergeMethod, type ForgePrMergeState } from '@hearsay-tools/squawk/plugin';
+import type { GithubPrCheck } from '@hearsay-tools/squawk/plugin/contract/github';
 import type { GithubMergeRequirements } from './github-merge-requirements.ts';
 import { supersedingRun, type CheckRun } from './github-superseded-checks.ts';
-import type { ForgeMergeMethod, ForgePrCheck, ForgePrMergeState } from './types.ts';
 
 const mergeCheckSchema = z.object({
   name: z.string().optional(),
@@ -54,13 +54,13 @@ type MergeEligibilityInput = {
   isDraft: boolean;
   mergeable: ForgePrMergeState['mergeable'];
   mergeStateStatus: string | null | undefined;
-  checks: ForgePrCheck[];
+  checks: GithubPrCheck[];
   reviewDecision: ForgePrMergeState['reviewDecision'];
   requirements: GithubMergeRequirements;
   methods: ForgeMergeMethod[];
 };
 
-function mergeCheckState(check: MergeCheck): ForgePrCheck['state'] {
+function mergeCheckState(check: MergeCheck): GithubPrCheck['state'] {
   const value = (check.conclusion || check.state || check.status || '').toUpperCase();
   if (['SUCCESS', 'NEUTRAL', 'SKIPPED'].includes(value)) return 'passing';
   if (['FAILURE', 'ERROR', 'TIMED_OUT', 'ACTION_REQUIRED', 'CANCELLED'].includes(value)) return 'failing';
@@ -95,7 +95,7 @@ function mergePrReviewDecision(
           : 'unknown';
 }
 
-function mergePrCheckRow(check: MergeCheck, requirements: GithubMergeRequirements): ForgePrCheck {
+function mergePrCheckRow(check: MergeCheck, requirements: GithubMergeRequirements): GithubPrCheck {
   const name = check.name ?? check.context ?? 'Check';
   const url = check.detailsUrl ?? check.targetUrl;
   return {
@@ -125,7 +125,7 @@ export function rollupCancelledNames(rollup: readonly MergeCheck[] | null | unde
   return [...new Set((rollup ?? []).filter((check) => isCancelled(check) && check.workflowName).flatMap((check) => check.name ? [check.name] : []))];
 }
 
-function mergePrChecks(pr: MergePr, requirements: GithubMergeRequirements, extraRuns: readonly CheckRun[]): ForgePrCheck[] {
+function mergePrChecks(pr: MergePr, requirements: GithubMergeRequirements, extraRuns: readonly CheckRun[]): GithubPrCheck[] {
   const rollup = pr.statusCheckRollup ?? [];
   // A cancelled run that a later run of its check and workflow replaced, such as a `cancel-in-progress`
   // run, stays on the head (hearsay-tools/squawk#5289). The rollup omits some runs, so `extraRuns` joins it.
@@ -133,7 +133,7 @@ function mergePrChecks(pr: MergePr, requirements: GithubMergeRequirements, extra
   const rollupRuns = new Map(rollup.map((check): [MergeCheck, CheckRun] => [check, mergeCheckRun(check)]));
   const fromRollup = new Set(rollupRuns.values());
   const runs = [...fromRollup, ...extraRuns];
-  const checks: ForgePrCheck[] = rollup.flatMap((check) => {
+  const checks: GithubPrCheck[] = rollup.flatMap((check) => {
     const replacement = supersedingRun(rollupRuns.get(check)!, runs);
     if (!replacement) return [mergePrCheckRow(check, requirements)];
     return fromRollup.has(replacement) ? [] : [mergePrCheckRow(replacementCheck(replacement), requirements)];

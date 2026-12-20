@@ -7,7 +7,7 @@ import type { Hono } from 'hono';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
-import type { ForgeCommentsData } from '../features/github/types.ts';
+import type { GithubCommentsData } from '@open-mercato/cezar-contract/github';
 import { createApp } from './server.ts';
 import { githubProjectForge } from '../features/github/forge-fixture.testkit.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
@@ -47,10 +47,10 @@ describe('the github comments API', () => {
   it('returns issue and PR threads with a merge event only for the PR', async () => {
     const issueResponse = await apiRequest(app, '/api/v1/github/comments/issue/142');
     expect(issueResponse.status).toBe(200);
-    const issue = (await issueResponse.json()) as ForgeCommentsData;
+    const issue = (await issueResponse.json()) as GithubCommentsData;
     expect(issue.available).toBe(true);
     expect(issue.comments.length).toBeGreaterThan(0);
-    const pr = (await (await apiRequest(app, '/api/v1/github/comments/pr/137')).json()) as ForgeCommentsData;
+    const pr = (await (await apiRequest(app, '/api/v1/github/comments/pr/137')).json()) as GithubCommentsData;
     expect(pr.events!.some((e) => e.kind === 'merged')).toBe(true);
     expect(issue.events!.some((e) => e.kind === 'merged')).toBe(false);
   });
