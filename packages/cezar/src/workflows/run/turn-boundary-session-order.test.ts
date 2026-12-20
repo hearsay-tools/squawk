@@ -26,9 +26,9 @@ it('fresh and continued completion preserve receipt-before-boundary order at the
     expect(f.state.waitIdentity.ciTurnId).toBe('old-turn');
     expect(f.state.boundary.atTurnBoundary).toBeUndefined();
   });
-  const host = unused<SessionHelperHost>('session host', { inputReceiptHost: unused('receipt host') });
+  const receiptHost = unused<receipts.InputReceiptsHost>('receipt host');
   f.log.length = 0;
-  markTurnBoundary(f.context, host, f.run.id, f.state, { type: 'turn-end', unconsumedInputIds: ['unread'] });
+  markTurnBoundary(f.context, receiptHost, f.run.id, f.state, { type: 'turn-end', unconsumedInputIds: ['unread'] });
   expect(f.log).toEqual(['retire', 'bundled', 'boundary:turn-end/ui-completed']);
   expect(f.state.boundary.waitWakeTurn).toBeUndefined();
   expect(f.state.boundary.atTurnBoundary).toBe(f.wire);
@@ -41,15 +41,19 @@ function activityFixture() {
   transitionTurnBoundary(f.state, { kind: 'nudge-fact', phase: 'record', session: f.wire, nudge: { cause: 'autonomous', state: 'refused' } });
   const host = unused<SessionHelperHost>('session host', {
     line: f.line,
-    trackSubagentEvent: () => {
-      f.log.push('children');
-      expect(f.state.boundary.atTurnBoundary).toBe(f.wire);
-    },
-    noteNoWaitNudgeContent: () => {
-      f.log.push('reply-content');
-      expect(f.state.boundary.atTurnBoundary).toBe(f.wire);
-    },
-    noteNudgeActivity: () => { f.log.push('nudge-activity'); },
+    subagentWaits: unused<SessionHelperHost['subagentWaits']>('subagent waits', {
+      trackEvent: () => {
+        f.log.push('children');
+        expect(f.state.boundary.atTurnBoundary).toBe(f.wire);
+      },
+    }),
+    turnNudges: unused<SessionHelperHost['turnNudges']>('turn nudges', {
+      noteNoWaitNudgeContent: () => {
+        f.log.push('reply-content');
+        expect(f.state.boundary.atTurnBoundary).toBe(f.wire);
+      },
+      noteNudgeActivity: () => { f.log.push('nudge-activity'); },
+    }),
   });
   const sink = unused<UiEventSink>('sink', { handle: () => { f.log.push('persist-ui'); return undefined; } });
   const originalUsage = usage.recordUsageUiEvent;

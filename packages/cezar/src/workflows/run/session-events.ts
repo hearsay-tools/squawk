@@ -1,60 +1,71 @@
 import { transitionTurnBoundary } from './turn-boundary.ts';
-import { nudgeAwaitsAcknowledgement, retireNudge } from './turn-nudges.ts';
+import { nudgeAwaitsAcknowledgement, retireNudge, type TurnNudges } from './turn-nudges.ts';
 import { randomUUID } from 'node:crypto';
 import { askPayloadOf, askRequestOf } from '@open-mercato/cezar-contract/pending-ask';
 import type { RunRecord } from '../../runs/store.ts';
 import { AgentTempDirError } from '../../runs/agent-tmpdir.ts';
 import { ToolsUnavailableError } from '../../ci-wait/errors.ts';
-import { createLaunchCleanup, type LaunchCleanup, type ResolvedLaunchParts } from '../../core/launch-registry.ts';
+import { createLaunchCleanup, type ResolvedLaunchParts } from '../../core/launch-registry.ts';
 import { handoffInstructions } from '../../handoff.ts';
-import type { SessionContext } from '../../session-context.ts';
 import type { UiEvent } from '../../core/ui-events.ts';
 import { runOpenWaitsFooter } from '../waits.ts';
 import { agentDirectories, composeSystemPrompt, withResumeContext } from './prompts.ts';
-import { isDisposedDelegatedRun } from './run-guards.ts';
+import { executionBlockedByRootFinish, isDisposedDelegatedRun, workerExecutionStopped } from './run-guards.ts';
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
 import { clearIdleTimer, clearHeldHumanInputTimer, clearUnreadInputTimer } from './input-timers.ts';
 import { isRunnerActivity } from './turn-markers.ts';
-import { recordUsageUiEvent } from './usage-accounting.ts';
-import type { LaunchOpening, StepProfile } from './types.ts';
+import { recordReportedCost, recordUsageUiEvent } from './usage-accounting.ts';
+import type { ExecutionEmit, FacadeHost, LaunchCiTools, LaunchOpening, RunModuleContext, SessionTurn, StepProfile } from './types.ts';
 import type { RunLine } from './run-line.ts';
 import type { HumanWaits } from './human-waits.ts';
-import type { NativeAskInput } from './question-card-actions.ts';
+import type { InputDelivery } from './input-delivery.ts';
+import type { WakeAdmission } from './wake-admission.ts';
+import type { SubagentWaits } from './subagent-waits.ts';
+import type { WorkerQuestions } from './worker-questions.ts';
+import type { QuestionCards, NativeAskInput } from './question-card-actions.ts';
+import type { TurnSettler } from './turn-settler.ts';
+import type { TurnBookkeeper } from './turn-bookkeeping.ts';
+import type { TaskExecutions } from './task-executions.ts';
 import * as inputReceipts from './input-receipts.ts';
-
+import * as launchContext from './launch-context.ts';
+import * as squawkTools from './squawk-tools.ts';
 import type { AgentEvent, AgentSession } from '../../core/agent-runner.ts';
 import { topLevelModelWork } from '../../core/managed-session.ts';
 import { UiEventSink } from '../../runs/ui-event-sink.ts';
 import type { ActiveRun } from '../active-run.ts';
-import type { ExecutionEmit, LaunchCiTools, RunModuleContext, SessionTurn } from './types.ts';
 import { nativeTimerDelay } from './turn-markers.ts';
-import { recordReportedCost } from './usage-accounting.ts';
 import { reportsNativeSubagents } from './subagent-waits.ts';
 
-export interface SessionEventHost {
-  disposedSessionEvent(runId: string, state: ActiveRun, event: AgentEvent): boolean;
-  handleReceiptEvent(runId: string, state: ActiveRun, turn: SessionTurn, event: AgentEvent, stepId: string, emit: ExecutionEmit, emitting: AgentSession | undefined): boolean;
-  recordSessionFault(state: ActiveRun, turn: SessionTurn, message: string): void;
-  markTurnBoundary(runId: string, state: ActiveRun, event: Extract<AgentEvent, { type: 'turn-end' }>): void;
-  trackTurnEnd(runId: string, text: string): void;
-  endTurn(runId: string, state: ActiveRun, sink: UiEventSink, turn: { stepId: string; scheduleWakeup: number | null | undefined }): void;
+export interface SessionEventDeps {
+  readonly inputReceiptHost: inputReceipts.InputReceiptsHost;
+  readonly inputReceiptSteps: inputReceipts.InputReceiptSteps;
+  readonly turnBookkeeper: Pick<TurnBookkeeper, 'trackTurnEnd'>;
+  readonly turnSettler: Pick<TurnSettler, 'endTurn'>;
 }
+
+export interface LaunchPreambleDeps {
+  readonly facade: Pick<FacadeHost, 'active' | 'ciResources' | 'squawkToolHandlers'>;
+  readonly launchSettings: Pick<launchContext.LaunchSettings, 'cockpit' | 'launchSession'>;
+  readonly workerExecutions: Pick<TaskExecutions, 'isStopped'>;
+}
+
+export interface SessionLaunchDeps extends LaunchPreambleDeps, SessionEventDeps {}
 
 /** A session's agent events, each with the session that emitted it: `undefined` while
  *  `startSession` has not returned. */
 export type SessionEventHandler = (event: AgentEvent, emitting: AgentSession | undefined) => void;
 
-export function createSessionEventHandler(context: RunModuleContext, host: SessionEventHost, options: {
+export function createSessionEventHandler(context: RunModuleContext, deps: SessionEventDeps, options: {
   runId: string; state: ActiveRun; turn: SessionTurn; stepId: string; backend: string; sink: UiEventSink;
   tokenBase: number; emit: ExecutionEmit; acknowledge(): boolean;
 }): SessionEventHandler {
   const { runId, state, turn, stepId, backend, sink, tokenBase, emit, acknowledge } = options;
   return (event, emitting) => {
-    if (host.disposedSessionEvent(runId, state, event)) return;
-    if (host.handleReceiptEvent(runId, state, turn, event, stepId, emit, emitting)) return;
+    if (disposedSessionEvent(context, runId, state, event)) return;
+    if (inputReceipts.handleReceiptEvent(context, deps.inputReceiptHost, deps.inputReceiptSteps, runId, state, turn, event, stepId, emit, emitting)) return;
     emit({ ...event, stepId });
     if (event.type === 'cost') recordReportedCost(context.store, runId, stepId, state, backend, event.usd);
-    if (event.type === 'error') { host.recordSessionFault(state, turn, event.message); return; }
+    if (event.type === 'error') { recordSessionFault(state, turn, event.message); return; }
     if (turn.sessionError || state.inputState.agentInputError) return;
     if (event.type === 'session') {
       // Every adapter reports its native session id: persist it so resume works.
@@ -64,24 +75,18 @@ export function createSessionEventHandler(context: RunModuleContext, host: Sessi
     const wakeDelay = nativeTimerDelay(event, backend);
     if (wakeDelay !== undefined) turn.scheduleWakeup = wakeDelay;
     if (event.type === 'turn-end') {
-      host.markTurnBoundary(runId, state, event);
+      markTurnBoundary(context, deps.inputReceiptHost, runId, state, event);
       if (!acknowledge()) return;
       // v2 `turn.completed` already flushed the delta coalescers; the v1 turn boundary
       // flushes again (idempotent), so no buffered delta can outlive its turn.
       sink.flushAll();
-      host.trackTurnEnd(runId, turn.text);
+      deps.turnBookkeeper.trackTurnEnd(runId, turn.text);
       turn.text = '';
       const turnWakeDelay = turn.scheduleWakeup;
       turn.scheduleWakeup = undefined;
-      host.endTurn(runId, state, sink, { stepId, scheduleWakeup: turnWakeDelay });
+      deps.turnSettler.endTurn(runId, state, sink, { stepId, scheduleWakeup: turnWakeDelay });
     }
   };
-}
-
-export interface LaunchPreambleHost {
-  launchParts(runId: string, env: Readonly<Record<string, string>>, runner: string | undefined, cleanup: LaunchCleanup): Promise<ResolvedLaunchParts>;
-  provisionCiSession(runId: string, state: ActiveRun, sessionEnv?: Readonly<Record<string, string>>, endSession?: () => void): Promise<LaunchCiTools>;
-  launchStale(runId: string, state: ActiveRun, launchParts: ResolvedLaunchParts, ciTools: LaunchCiTools): boolean;
 }
 
 /** A launch's provisioning. Installs the mutable launch cleanup owner on `state.liveSession`
@@ -89,8 +94,14 @@ export interface LaunchPreambleHost {
  *  far (spec 2026-12-03 P5). `toolsError` (hearsay-tools/cezarion#2397): the lifecycle tools could
  *  not start, so this launch spawns nothing; its launch parts are already revoked and the caller
  *  settles the run with the message. */
-export async function launchPreamble(host: LaunchPreambleHost, runId: string, state: ActiveRun, profileEnv: Readonly<Record<string, string>>, runner?: string):
-  Promise<{ launchParts: ResolvedLaunchParts; ciTools: LaunchCiTools; stale: boolean; toolsError?: string }> {
+export async function launchPreamble(
+  context: RunModuleContext,
+  deps: LaunchPreambleDeps,
+  runId: string,
+  state: ActiveRun,
+  profileEnv: Readonly<Record<string, string>>,
+  runner?: string,
+): Promise<{ launchParts: ResolvedLaunchParts; ciTools: LaunchCiTools; stale: boolean; toolsError?: string }> {
   state.liveSession.revokeLaunch?.();
   state.liveSession.clearLaunchRevoker();
   const cleanup = createLaunchCleanup();
@@ -98,19 +109,19 @@ export async function launchPreamble(host: LaunchPreambleHost, runId: string, st
   let launchParts: ResolvedLaunchParts;
   try {
     // Read before the cancellation checks below, which also cover this await (hearsay-tools/cezarion#1576).
-    launchParts = await host.launchParts(runId, profileEnv, runner, cleanup);
+    launchParts = await launchContext.launchParts(context, deps.launchSettings, runId, profileEnv, runner, cleanup);
   } catch (error) {
     cleanup.revokeAll();
     if (state.liveSession.revokeLaunch === cleanup.revokeAll) state.liveSession.clearLaunchRevoker();
     throw error;
   }
-  if (host.launchStale(runId, state, launchParts, undefined)) {
+  if (launchStale(context, deps, runId, state, launchParts, undefined)) {
     return { launchParts, ciTools: undefined, stale: true };
   }
   let ciTools: LaunchCiTools;
   let toolsError: string | undefined;
   try {
-    ciTools = await host.provisionCiSession(runId, state, { ...profileEnv, ...launchParts.env }, launchParts.revokeSession);
+    ciTools = await squawkTools.provisionCiSession(context, deps.facade, runId, state, { ...profileEnv, ...launchParts.env }, launchParts.revokeSession);
   } catch (error) {
     if (!(error instanceof ToolsUnavailableError)) {
       launchParts.revokeAll();
@@ -119,45 +130,28 @@ export async function launchPreamble(host: LaunchPreambleHost, runId: string, st
     }
     toolsError = error.message;
   }
-  const stale = host.launchStale(runId, state, launchParts, ciTools);
+  const stale = launchStale(context, deps, runId, state, launchParts, ciTools);
   if (stale || toolsError === undefined) return { launchParts, ciTools, stale };
   launchParts.revokeAll();
   if (state.liveSession.revokeLaunch === launchParts.revokeAll) state.liveSession.clearLaunchRevoker();
   return { launchParts, ciTools: undefined, stale: false, toolsError };
 }
 
-
 export interface SessionHelperHost {
-  active: ReadonlyMap<string, ActiveRun>;
-  line: RunLine;
-  humanWaits: HumanWaits;
-  inputReceiptHost: inputReceipts.InputReceiptsHost;
-  workerExecutionStopped(runId: string): boolean;
-  executionBlockedByRootFinish(run: RunRecord): boolean;
-  agentEnvForStep(runId: string, backend: string, options: { recordedProfileId?: string | undefined; stepId?: string | undefined; phase?: 'step-open' | 'continue' }): Promise<StepProfile>;
-  sessionContextFor(runId: string, state: ActiveRun, stepId: string, openingPrompt: string, options?: { recordEvent?: boolean }): SessionContext;
-  flushAgentInputs(runId: string): boolean;
-  resumeParkedRun(runId: string, state: ActiveRun): void;
-  noteNoWaitNudgeContent(runId: string, state: ActiveRun, emitting: AgentSession | undefined, event: { type: string; item?: { kind?: string; parentItemId?: string }; late?: true }): void;
-  noteNudgeActivity(runId: string, state: ActiveRun, emitting: AgentSession | undefined, event: UiEvent): void;
-  parkedOnWorkers(runId: string): boolean;
-  /** Native subagents (hearsay-tools/cezarion#2431): track a background child's events, and close
-   *  the subagent wait and the timers when the runner resumes the parent itself. */
-  trackSubagentEvent(runId: string, state: ActiveRun, event: UiEvent): void;
-  supersedeOnRunnerResume(runId: string): void;
-  releaseSlot(): void;
-  routeWorkerQuestion(runId: string): void;
-  /** Open a blocking `question` card (`payload.native: true`) for a runner-native ask (spec R5). */
-  openNativeAskCard(runId: string, state: ActiveRun, ask: NativeAskInput): unknown;
-  /** `TurnSettler.holdNativeAsk`: a native ask's park holds for native subagents up to their deadline, or arms its idle close. */
-  holdNativeAsk(runId: string, state: ActiveRun): void;
-  /** `SubagentWaits.endParkHold`: a permission park ends the park's hold for native subagents. */
-  endParkHold(runId: string, state: ActiveRun): void;
+  readonly line: Pick<RunLine, 'isParked' | 'inPool' | 'leavePool' | 'park' | 'releaseSlot'>;
+  readonly humanWaits: Pick<HumanWaits, 'prepareHumanAsk' | 'withdrawSquawkHumanWaits'>;
+  readonly inputDelivery: Pick<InputDelivery, 'flushAgentInputs' | 'resumeParkedRun'>;
+  readonly turnNudges: Pick<TurnNudges, 'noteNoWaitNudgeContent' | 'noteNudgeActivity'>;
+  readonly wakeAdmission: Pick<WakeAdmission, 'parkedOnWorkers'>;
+  readonly subagentWaits: Pick<SubagentWaits, 'trackEvent' | 'supersedeOnRunnerResume' | 'endParkHold'>;
+  readonly workerQuestions: Pick<WorkerQuestions, 'routeWorkerQuestion'>;
+  readonly questionCards: Pick<QuestionCards, 'openNativeAskCard'>;
+  readonly turnSettler: Pick<TurnSettler, 'holdNativeAsk'>;
 }
 
 /** Shutdown left this delegated run to restart recovery: its session's events are dropped, and an
  *  error still interrupts the session. */
-export function disposedSessionEvent(context: RunModuleContext, host: SessionHelperHost, runId: string, state: ActiveRun, event: AgentEvent): boolean {
+export function disposedSessionEvent(context: Pick<RunModuleContext, 'store' | 'disposed'>, runId: string, state: ActiveRun, event: AgentEvent): boolean {
   if (!isDisposedDelegatedRun(context.store, context.disposed, runId)) return false;
   if (event.type === 'error') state.liveSession.session?.interrupt();
   return true;
@@ -165,7 +159,7 @@ export function disposedSessionEvent(context: RunModuleContext, host: SessionHel
 
 /** A session's fault: the first one stands, an agent input error recorded before it wins, and the
  *  session is interrupted. */
-export function recordSessionFault(context: RunModuleContext, host: SessionHelperHost, state: ActiveRun, turn: SessionTurn, message: string): void {
+export function recordSessionFault(state: ActiveRun, turn: SessionTurn, message: string): void {
   // Preserve the initiating fault: interrupt may fail an in-flight HTTP request.
   turn.sessionError ??= selectSessionFault(undefined, () => state.inputState.agentInputError, message);
   state.liveSession.recordSessionError(turn.sessionError);
@@ -178,9 +172,15 @@ export function selectSessionFault(existing: string | undefined, inputFault: () 
 
 /** The session reached a turn end: retire the inputs it left unread, read the bundled inputs, and
  *  open the turn boundary with a fresh CI turn id. */
-export function markTurnBoundary(context: RunModuleContext, host: SessionHelperHost, runId: string, state: ActiveRun, event: Extract<AgentEvent, { type: 'turn-end' }>): void {
-  inputReceipts.retireUnreadInputs(context, host.inputReceiptHost, runId, state, event.unconsumedInputIds ?? [], false);
-  inputReceipts.readBundledInputs(context, host.inputReceiptHost, runId, state);
+export function markTurnBoundary(
+  context: RunModuleContext,
+  inputReceiptHost: inputReceipts.InputReceiptsHost,
+  runId: string,
+  state: ActiveRun,
+  event: Extract<AgentEvent, { type: 'turn-end' }>,
+): void {
+  inputReceipts.retireUnreadInputs(context, inputReceiptHost, runId, state, event.unconsumedInputIds ?? [], false);
+  inputReceipts.readBundledInputs(context, inputReceiptHost, runId, state);
   transitionTurnBoundary(state, { kind: 'turn-end', phase: 'ui-completed', session: state.liveSession.session });
   state.waitIdentity.rotateCiTurn(randomUUID());
 }
@@ -190,13 +190,15 @@ export function markTurnBoundary(context: RunModuleContext, host: SessionHelperH
  * (#785): the step fails with a named, actionable error instead of spawning a backend whose shell
  * would return empty output. Returns the profile, or that error's message.
  */
-export async function stepProfileFor(context: RunModuleContext, host: SessionHelperHost,
+export async function stepProfileFor(
+  context: Pick<RunModuleContext, 'store' | 'repoRoot' | 'dataDir' | 'home'>,
+  launchSettings: Pick<launchContext.LaunchSettings, 'cockpit'>,
   runId: string,
   stepBackend: string,
   options: { recordedProfileId?: string | undefined; stepId?: string | undefined; phase?: 'step-open' | 'continue' },
 ): Promise<StepProfile | string> {
   try {
-    return await host.agentEnvForStep(runId, stepBackend, options);
+    return await launchContext.agentEnvForStep(context, launchSettings.cockpit, runId, stepBackend, options);
   } catch (err) {
     if (err instanceof AgentTempDirError) return err.message;
     throw err;
@@ -209,10 +211,19 @@ export async function stepProfileFor(context: RunModuleContext, host: SessionHel
  * and delegation are revoked, and the run state forgets each one only while it is still this
  * launch's. The caller settles the run.
  */
-export function launchStale(context: RunModuleContext, host: SessionHelperHost, runId: string, state: ActiveRun, launchParts: ResolvedLaunchParts, ciTools: LaunchCiTools): boolean {
+export function launchStale(
+  context: Pick<RunModuleContext, 'store'>,
+  deps: Pick<LaunchPreambleDeps, 'facade' | 'workerExecutions'>,
+  runId: string,
+  state: ActiveRun,
+  launchParts: ResolvedLaunchParts,
+  ciTools: LaunchCiTools,
+): boolean {
   const launchRun = context.store.getRun(runId);
-  if (!(state.liveSession.cancelled || host.workerExecutionStopped(runId) || host.active.get(runId) !== state ||
-    (launchRun && host.executionBlockedByRootFinish(launchRun)))) return false;
+  if (!(state.liveSession.cancelled
+    || workerExecutionStopped(context.store, runId, id => deps.workerExecutions.isStopped(id))
+    || deps.facade.active.get(runId) !== state
+    || (launchRun && executionBlockedByRootFinish(context.store, launchRun)))) return false;
   ciTools?.revoke();
   if (state.liveSession.revokeCiTools === ciTools?.revoke) state.liveSession.clearCiRevoker();
   launchParts.revokeAll();
@@ -225,7 +236,8 @@ export function launchStale(context: RunModuleContext, host: SessionHelperHost, 
  *  resumes (`resume: true`) refresh the handoff file on disk and hold the context prefix only as a
  *  missing-session fallback instead of re-injecting it into the resumed session
  *  (hearsay-tools/squawk#4690). */
-export function launchOpening(context: RunModuleContext, host: SessionHelperHost,
+export function launchOpening(
+  context: Pick<RunModuleContext, 'store' | 'repoRoot' | 'dataDir' | 'home'>,
   runId: string,
   state: ActiveRun,
   stepId: string,
@@ -234,14 +246,14 @@ export function launchOpening(context: RunModuleContext, host: SessionHelperHost
   const footer = runOpenWaitsFooter(context.store.getRun(runId));
   const prompt = withResumeContext(footer ? `${launch.body}\n\n${footer}` : launch.body, launch.checkpoint);
   if (launch.resume) {
-    const fallback = host.sessionContextFor(runId, state, stepId, launch.fallbackForSkill ? '' : prompt, { recordEvent: false });
+    const fallback = launchContext.sessionContextFor(context, runId, state, stepId, launch.fallbackForSkill ? '' : prompt, { recordEvent: false });
     return {
       userPrompt: prompt,
       handoffInjected: false,
       ...(fallback.prefix ? { resumeFallbackContextPrefix: fallback.prefix } : {}),
     };
   }
-  const sessionContext = host.sessionContextFor(runId, state, stepId, prompt);
+  const sessionContext = launchContext.sessionContextFor(context, runId, state, stepId, prompt);
   return { userPrompt: sessionContext.prefix + prompt, handoffInjected: sessionContext.handoffInjected };
 }
 
@@ -249,7 +261,7 @@ export function launchOpening(context: RunModuleContext, host: SessionHelperHost
  * The system prompt after the skill playbook (hearsay-tools/cezarion#1632): the run's extra
  * prompt, the launch parts in their order, then the handoff contract.
  */
-export function launchSystemTail(context: RunModuleContext, host: SessionHelperHost, launch: {
+export function launchSystemTail(launch: {
   extraSystemPrompt: string | undefined;
   launchParts: ResolvedLaunchParts;
   ciTools: LaunchCiTools;
@@ -279,7 +291,7 @@ export function launchSessionEnvironment(
 
 /** Some adapters return assistant text only in their final result. Preserve that
  * evidence for collection without duplicating an already persisted transcript. */
-export function persistWorkerAssistantResult(context: RunModuleContext, host: SessionHelperHost, runId: string, stepId: string, text: string): void {
+export function persistWorkerAssistantResult(context: Pick<RunModuleContext, 'store'>, runId: string, stepId: string, text: string): void {
   if (context.store.getRun(runId)?.delegation?.role !== 'worker' || !text.trim()) return;
   const present = context.store.eventLog.readEvents(runId).some(event => {
     if (event.stepId !== stepId) return false;
@@ -299,7 +311,7 @@ export function persistWorkerAssistantResult(context: RunModuleContext, host: Se
  * guardrails). One sink per session: cumulative usage dedup and the
  * item-shape cache are session-scoped, like the mapper state feeding them.
  */
-export function makeUiSink(context: RunModuleContext, host: SessionHelperHost, runId: string, stepId: string): UiEventSink {
+export function makeUiSink(context: Pick<RunModuleContext, 'store'>, runId: string, stepId: string): UiEventSink {
   return new UiEventSink({
     persist: (event) => context.store.eventLog.appendEvent(runId, { ...event, stepId }),
     emitLive: (event) => context.store.eventLog.emitEphemeral(runId, { ...event, stepId }),
@@ -322,9 +334,9 @@ export function handleRunnerUiEvent(context: RunModuleContext, host: SessionHelp
   }
   sink.handle(event);
   if (state.liveSession.cancelled) return;
-  host.trackSubagentEvent(runId, state, event);
-  host.noteNoWaitNudgeContent(runId, state, emitting, event);
-  host.noteNudgeActivity(runId, state, emitting, event);
+  host.subagentWaits.trackEvent(runId, state, event);
+  host.turnNudges.noteNoWaitNudgeContent(runId, state, emitting, event);
+  host.turnNudges.noteNudgeActivity(runId, state, emitting, event);
   noteModelWork(state, event);
   if (isRunnerActivity(event)) {
     // Activity answers the nudge. A refused one's bound was the idle timer. One still owed its
@@ -349,9 +361,9 @@ export function handleRunnerUiEvent(context: RunModuleContext, host: SessionHelp
   // A list worker park (hearsay-tools/cezarion#1235), Squawk's completion wait included
   // (hearsay-tools/cezarion#1301), resumes the same way. A parent turn the runner starts itself, not
   // inside Squawk's own write, closes the subagent wait and every timer (hearsay-tools/cezarion#2431).
-  if (host.line.isParked(runId) && (host.line.inPool(runId) || host.parkedOnWorkers(runId)) && isRunnerActivity(event)) {
-    if (!state.inputState.writingInput) host.supersedeOnRunnerResume(runId);
-    host.resumeParkedRun(runId, state);
+  if (host.line.isParked(runId) && (host.line.inPool(runId) || host.wakeAdmission.parkedOnWorkers(runId)) && isRunnerActivity(event)) {
+    if (!state.inputState.writingInput) host.subagentWaits.supersedeOnRunnerResume(runId);
+    host.inputDelivery.resumeParkedRun(runId, state);
   }
 }
 
@@ -369,13 +381,13 @@ export function handlePermissionRequested(context: RunModuleContext, host: Sessi
   host.humanWaits.prepareHumanAsk(state);
   state.liveSession.session?.discardQueuedMessages();
   clearIdleTimer(state);
-  host.endParkHold(runId, state);
+  host.subagentWaits.endParkHold(runId, state);
   clearUnreadInputTimer(state);
   clearHeldHumanInputTimer(state);
   host.line.leavePool(runId); // released below; its waits stay open
   host.line.park(runId);
   context.store.move(runId, 'park', { hasPendingPermission: true }, { stepId: state.liveSession.currentStepId });
-  host.releaseSlot();
+  host.line.releaseSlot();
   // Authorization is the human's, even when this run is an owned worker.
 }
 
@@ -384,8 +396,8 @@ export function handlePermissionResolved(context: RunModuleContext, host: Sessio
     context.store.updateRun(runId, { hasPendingPermission: false });
     transitionTurnBoundary(state, { kind: 'human-wait-opened', phase: 'refresh-question', session: state.liveSession.session, pending: hasPendingHumanAsk(runId, id => pendingHumanAskSeq(context.store.transcriptFacts, id)) });
     if (!state.boundary.pendingHumanAsk && state.liveSession.sessionLive && !context.store.getRun(runId)?.stopping) {
-      host.resumeParkedRun(runId, state);
-      host.flushAgentInputs(runId);
+      host.inputDelivery.resumeParkedRun(runId, state);
+      host.inputDelivery.flushAgentInputs(runId);
     }
   }
 }
@@ -407,15 +419,16 @@ export function handleNativeAskRequested(
   sink.flushAll();
   host.humanWaits.prepareHumanAsk(state);
   host.humanWaits.withdrawSquawkHumanWaits(runId);
-  host.openNativeAskCard(runId, state, {
+  const nativeAsk: NativeAskInput = {
     requestId: ask.requestId,
     questions: parsed.questions,
     ...(parsed.context !== undefined ? { context: parsed.context } : {}),
-  });
+  };
+  host.questionCards.openNativeAskCard(runId, state, nativeAsk);
   host.line.park(runId);
   context.store.move(runId, 'park', {}, { stepId: state.liveSession.currentStepId });
   // The open turn holds the question; the idle close drops it, and the answer reopens the session.
-  host.holdNativeAsk(runId, state);
-  host.releaseSlot();
-  host.routeWorkerQuestion(runId);
+  host.turnSettler.holdNativeAsk(runId, state);
+  host.line.releaseSlot();
+  host.workerQuestions.routeWorkerQuestion(runId);
 }

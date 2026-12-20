@@ -54,9 +54,7 @@ it('resolves the fresh step account from the run context Home', async () => {
   const store = RunStore.open(join(root, 'runs'));
   try {
     const run = store.createRun({ title: 'Home', task: 'Home', workflow: 'quick-task', steps: [] });
-    const selectedEnv = await atStepOpen.agentEnvForStep({ store, repoRoot: root, dataDir: root, home: selected }, {
-      workerStep: () => undefined, agentEnv: () => ({}),
-    } as Parameters<typeof atStepOpen.agentEnvForStep>[1], run.id, 'claude');
+    const selectedEnv = await atStepOpen.agentEnvForStep({ store, repoRoot: root, dataDir: root, home: selected }, () => ({}), run.id, 'claude');
     expect(selectedEnv.env.CLAUDE_CONFIG_DIR).toBe(join(root, 'selected-account'));
   } finally { store.close(); }
 });

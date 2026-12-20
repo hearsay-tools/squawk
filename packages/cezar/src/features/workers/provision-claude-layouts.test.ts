@@ -2,7 +2,7 @@ import './boot.testkit.ts';
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import '../../core/created-runners.testkit.ts';
 import { testHome } from '../../home/test-home.testkit.ts';
-import { agentEnvForStep, workerStep } from '../../workflows/run/launch-context.ts';
+import { agentEnvForStep } from '../../workflows/run/launch-context.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -84,10 +84,8 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
   it('checks native Claude layout against merged session env, not only the host env', async () => {
     const a = await acceptClaudeLayout('native');
     const launchContext = { home: testHome(), store: f.store, repoRoot: f.root, dataDir: join(f.root, '.ai/squawk') };
-    const host = { workerStep: (id: string, stepId: string | undefined) => workerStep(launchContext, id, stepId),
-      agentEnv: () => ({ CLAUDE_CONFIG_DIR: a.home }) };
-    await expect(agentEnvForStep(launchContext, host, a.child.workerId, 'claude', { stepId: 'task' })).rejects.toThrow(/layout/);
-    await expect(agentEnvForStep(launchContext, { ...host, agentEnv: () => ({}) }, a.child.workerId, 'claude', { stepId: 'task' }))
+    await expect(agentEnvForStep(launchContext, () => ({ CLAUDE_CONFIG_DIR: a.home }), a.child.workerId, 'claude', { stepId: 'task' })).rejects.toThrow(/layout/);
+    await expect(agentEnvForStep(launchContext, () => ({}), a.child.workerId, 'claude', { stepId: 'task' }))
       .resolves.toMatchObject({ profileId: 'default', env: {} });
   });
   it.each(PROVISION_ROWS.privateLayout)('refuses missing private Claude layout evidence on %s', async mode => {

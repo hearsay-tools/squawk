@@ -63,8 +63,10 @@ it('permission resolution commits the flag before refreshing the question then r
   const update = f.store.updateRun.bind(f.store);
   vi.spyOn(f.store, 'updateRun').mockImplementation((...args) => { f.log.push('permission-commit'); return update(...args); });
   handlePermissionResolved(f.context, unused<import('./session-events.ts').SessionHelperHost>('permission host', {
-    resumeParkedRun: () => { f.log.push('resume'); expect(f.state.boundary.pendingHumanAsk).toBe(false); },
-    flushAgentInputs: () => { f.log.push('input-flush'); return false; },
+    inputDelivery: unused<import('./session-events.ts').SessionHelperHost['inputDelivery']>('input delivery', {
+      resumeParkedRun: () => { f.log.push('resume'); expect(f.state.boundary.pendingHumanAsk).toBe(false); },
+      flushAgentInputs: () => { f.log.push('input-flush'); return false; },
+    }),
   }), f.run.id, f.state, new Set());
   expect(f.log).toEqual(['permission-commit', 'boundary:human-wait-opened/refresh-question', 'resume', 'input-flush']);
 });

@@ -453,10 +453,9 @@ describe('SC4: atomic succeed-merged, cards composition, racing Stop, card-auto-
     const plain = store.createRun({ title: 'Plain', task: 'plain', workflow: 'quick-task', steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent }] });
     const autoMerge = store.createRun({ title: 'Auto', task: 'auto', workflow: 'quick-task', autoMergePr: true, steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent }] });
     const ctx = { store, repoRoot: dir, dataDir: dir, home: testHome() };
-    const host = { launchSession: () => undefined, historyDeletionPending: () => false };
 
-    const plainParts = await launchParts(ctx, host, undefined, plain.id, {});
-    const autoParts = await launchParts(ctx, host, undefined, autoMerge.id, {});
+    const plainParts = await launchParts(ctx, {}, plain.id, {});
+    const autoParts = await launchParts(ctx, {}, autoMerge.id, {});
     expect(plainParts.prompts).not.toContain(AUTO_MERGE_PR_GUIDANCE);
     expect(autoParts.prompts).toContain(AUTO_MERGE_PR_GUIDANCE);
   });

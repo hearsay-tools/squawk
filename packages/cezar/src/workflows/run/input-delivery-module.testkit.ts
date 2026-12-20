@@ -16,7 +16,7 @@ import { InputDelivery, type InputGroup } from './input-delivery.ts';
 import * as inputReceipts from './input-receipts.ts';
 import { clearHeldHumanInputTimer, clearUnreadInputTimer } from './input-timers.ts';
 import type { RunLine } from './run-line.ts';
-import { markTurnBoundary, type SessionHelperHost } from './session-events.ts';
+import { markTurnBoundary } from './session-events.ts';
 import type { RunModuleContext, SessionTurn } from './types.ts';
 import { pendingConversationWakes } from './wake-ledger.ts';
 import { closeAsk } from './pending-question-answer.ts';
@@ -107,6 +107,6 @@ export function inputDeliveryModule(policy: InputDeliveryPolicy): InputDeliveryM
     consumed: ids => inputReceipts.handleAgentInputConsumed(context, receiptHost, runId, state, session, ids),
     receiptEvent: event => inputReceipts.handleReceiptEvent(context, receiptHost, steps, runId, state, turn, event, 'task',
       published => { store.eventLog.appendEvent(runId, published as RunEventInput); }, session),
-    turnEnd: () => markTurnBoundary(context, unused<SessionHelperHost>('session helper host', { inputReceiptHost: receiptHost }), runId, state, { type: 'turn-end' }),
+    turnEnd: () => markTurnBoundary(context, receiptHost, runId, state, { type: 'turn-end' }),
   };
 }
