@@ -30,6 +30,8 @@ export interface PaletteHostsFixture {
   localRuns?: RunSummary[]
   localSearch?: Record<string, { runs: RunIndexEntry[]; truncated: string[] }>
   hosts?: HostProjectsEntry[]
+  /** Answers `GET /hosts/projects` instead of `hosts`: a held or failing directory read. */
+  hostsDirectory?: Promise<Response>
   hostsSearch?: Record<string, HostsRunsSearchResponse | Promise<Response>>
   hostsSearchError?: boolean
   onNavigateHostHref?: (href: string) => void
@@ -41,6 +43,7 @@ function respondPaletteRequest(
   localProjects: ProjectListEntry[],
 ): Response | Promise<Response> {
   if (url === '/api/v1/hosts/projects') {
+    if (fixture.hostsDirectory) return fixture.hostsDirectory
     return jsonResponse(makeHostsProjectsResponse({ localProjects, hosts: fixture.hosts ?? [] }))
   }
   if (url.startsWith('/api/v1/hosts/runs-search?')) {

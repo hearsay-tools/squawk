@@ -84,8 +84,18 @@ it('persists column choices, filters projects, and expands mobile resources thro
   browser.goto(base + scoped('/finished')); prepare(1440, 'light')
   browser.waitForFunction(`document.querySelector('[data-slot="tasks-summary"], [data-slot="task-cards"]') !== null`)
   browser.click('[data-slot="task-columns-trigger"]')
+  // The popover zooms in: a click on its small checkbox counts only once it has stopped moving.
+  browser.waitForFunction(`(() => {
+    const content = document.querySelector('[data-slot="popover-content"][data-state="open"]')
+    return document.querySelector('[data-slot="task-columns-trigger"]')?.getAttribute('aria-expanded') === 'true'
+      && content !== null && !content.getAnimations().some(a => a.playState === 'running')
+  })()`)
   browser.waitForFunction(`document.querySelector('[data-column-toggle="branch"]')?.checked === false`)
+  const branchHeader = '[data-slot="task-table-head"] [data-column-id="branch"]'
+  browser.waitForFunction(`document.querySelector('${branchHeader}') === null`)
   browser.click('[data-column-toggle="branch"]')
+  // The toggle's effect: the table gains its Branch column.
+  browser.waitForFunction(`document.querySelector('${branchHeader}') !== null`)
   browser.waitForFunction(`document.querySelector('[data-column-toggle="branch"]')?.checked === true`)
   dismissWithEscape(browser, { content: '[data-slot="popover-content"]', focus: '[data-slot="task-columns-trigger"]' })
   const state = await pollFor(async signal => {

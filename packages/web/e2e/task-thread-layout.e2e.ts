@@ -168,12 +168,17 @@ describe('task thread', () => {
     expect(waitForSettledSample(browser, `document.querySelector('${input}').getBoundingClientRect().height`)).toBeGreaterThan(44)
     expect(settledVisibility('[data-slot="follow-up-engine"]')).toBe(true)
     expect(waitForSettledSample(browser, `[...document.querySelectorAll('[data-slot="follow-up-engine"] button')].every(el => {const r=el.getBoundingClientRect(); return r.width >=44 && r.height >=44})`)).toBe(true)
-    browser.evaluate(`document.querySelector('[aria-label="Run actions"]').scrollIntoView({block:'center'})`)
+    // `click` brings the trigger into view itself; a scroll here would also leave the saved
+    // textarea handle unproven.
     browser.click('[aria-label="Run actions"]')
-    browser.press('Escape')
-    const kept = browser.waitForValue(`document.querySelector('[data-slot="run-actions-menu"]') === null
-      ? (() => { const el = document.querySelector('${input}'); return [el === window.__phoneTextarea, el.value, el.selectionStart, el.selectionEnd] })()
-      : null`)
+    // The phone menu is a bottom sheet: Escape counts only once it has slid in.
+    browser.waitForFunction(`(() => {
+      const sheet = document.querySelector('[data-slot="run-actions-sheet"]')
+      if (!sheet?.querySelector('[data-slot="run-actions-menu"]') || sheet.getAnimations().some(a => a.playState === 'running')) return false
+      return Math.abs(sheet.getBoundingClientRect().bottom - innerHeight) < 1
+    })()`)
+    dismissWithEscape(browser, { content: '[data-slot="run-actions-menu"]', focus: '[aria-label="Run actions"]' })
+    const kept = browser.waitForValue(`(() => { const el = document.querySelector('${input}'); return [el === window.__phoneTextarea, el.value, el.selectionStart, el.selectionEnd] })()`)
     expect(kept).toEqual([true, 'first line\nsecond line\nthird line', 2, 8])
     expect(browser.count('[data-slot="composer-thumbs"] button')).toBe(3)
     expect(settledVisibility('[aria-label="Attach files"]')).toBe(true)
@@ -609,6 +614,8 @@ describe('responsive session composer', () => {
     }, null, 2))
 
     browser.fill('[data-slot="composer"] textarea', 'Keep these follow-up instructions')
+    // Send enables only once the composer's own state holds a draft (no host allows an empty send).
+    browser.waitForFunction(`document.querySelector('[data-slot="composer-submit-row"] button[aria-label="Send"]')?.disabled === false`)
     const draft = browser.waitForValue(`document.querySelector('[data-slot="composer"] textarea')?.value === 'Keep these follow-up instructions' ? document.querySelector('[data-slot="composer"] textarea').value : null`)
     expect(draft).toBe('Keep these follow-up instructions')
     const sendLabel = browser.waitForValue(`document.querySelector('[data-slot="composer-submit-row"]')?.textContent?.includes('Send') ? document.querySelector('[data-slot="composer-submit-row"]').textContent : null`)
@@ -620,8 +627,8 @@ describe('responsive session composer', () => {
     // Exactly one Archive per screen: the phone kebab carries it, the desktop header slot does otherwise.
     if (width >= 768) expect(menu).not.toContain('Archive task')
     else expect(menu).toContain('Archive task')
-    browser.press('Escape')
-    const preservedDraft = browser.waitForValue(`document.querySelector('[data-slot="run-actions-menu"]') === null ? document.querySelector('[data-slot="composer"] textarea')?.value : null`)
+    dismissWithEscape(browser, { content: '[data-slot="run-actions-menu"]', focus: '[aria-label="Run actions"]' })
+    const preservedDraft = browser.waitForValue(`document.querySelector('[data-slot="composer"] textarea')?.value`)
     expect(preservedDraft).toBe('Keep these follow-up instructions')
   }, 90_000)
 

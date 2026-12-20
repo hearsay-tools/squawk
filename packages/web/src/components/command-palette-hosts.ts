@@ -1,6 +1,7 @@
 import * as React from 'react'
 import type { RunIndexEntry } from '@open-mercato/cezar-api-client'
 
+import { ApiError } from '@/api/client-core'
 import { useMainHostsRunsSearch, useRootHostsDirectory } from '@/api/hosts'
 import { MIN_RUNS_SEARCH_LENGTH } from '@/api/queries'
 import { isHostPrefixed } from '@/lib/host-context'
@@ -22,7 +23,12 @@ export type PaletteRemoteTask = Omit<RunIndexEntry, 'projectId'> & {
  * hearsay-tools/squawk#4541). Disabled when zero hosts are saved or under a `/h/<hostId>` prefix.
  */
 export function usePaletteRemoteSearch(search: string) {
-  const { hasHosts, hostLabels, hostStates, projectsByHost } = useRootHostsDirectory(isHostPrefixed())
+  const hostPrefixed = isHostPrefixed()
+  const { hasHosts, hostLabels, hostStates, projectsByHost, mainHostsProjects } = useRootHostsDirectory(hostPrefixed)
+  // Whether the saved hosts are known: a host-prefixed page searches no host, and a 404 means
+  // the hosts feature is absent. Until then a host search may still be due.
+  const directoryKnown = hostPrefixed || mainHostsProjects.isSuccess
+    || (mainHostsProjects.error instanceof ApiError && mainHostsProjects.error.status === 404)
   const [debouncedSearch, setDebouncedSearch] = React.useState('')
   React.useEffect(() => {
     if (!hasHosts || search.trim().length < MIN_RUNS_SEARCH_LENGTH) {
@@ -82,5 +88,7 @@ export function usePaletteRemoteSearch(search: string) {
     unanswered: freshData?.unanswered ?? [],
     searchError: querySettled && hostsSearch.isError,
     searchWarning: freshData?.warning,
+    /** The saved hosts are known, and no host search for `search` is due or it succeeded. */
+    answered: directoryKnown && (!searchReady || (querySettled && hostsSearch.isSuccess && hostsSearch.fetchStatus === 'idle')),
   }
 }

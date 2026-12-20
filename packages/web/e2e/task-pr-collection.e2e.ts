@@ -195,10 +195,10 @@ describe('complete task PR collection', () => {
         browser.goto(`${base}/finished`)
         const search = (query: string, matches: boolean, legacy = false) => {
           browser.fill('input[aria-label="Search tasks across projects"]', query)
-          // The row also exists before search. Wait for the debounced URL and its results.
+          // The row also exists before search. The page writes the debounced draft to the URL, so
+          // the URL's query proves the field took the text; then wait for its results.
           expect(browser.waitForValue(`(() => {
             return new URLSearchParams(location.search).get('q') === ${JSON.stringify(query)} &&
-              document.querySelector('input[aria-label="Search tasks across projects"]')?.value === ${JSON.stringify(query)} &&
               !!document.querySelector('${globalRow}') === ${matches} &&
               !!document.querySelector('[data-slot="global-task-row"][data-run-id="legacy"]') === ${legacy} &&
               !document.querySelector('[data-slot="global-task-row"][data-run-id="long"]')

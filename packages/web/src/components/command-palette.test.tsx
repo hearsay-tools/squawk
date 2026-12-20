@@ -13,12 +13,13 @@ import {
 import { toRunSummary } from '@open-mercato/cezar-api-client/contract/runs'
 import { summaryOf } from '@/test/run-summary-fixture'
 import { openHumanWait } from '@/test/run-summary-fixture'
-import { QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createQueryClient } from '@/api/query-client'
+import { workspaceQueryKeys } from '@/api/query-keys'
 import type {
   HealthResponse,
   ProjectListEntry,
@@ -26,6 +27,7 @@ import type {
   RunRecord, RunSummary,
 } from '@open-mercato/cezar-api-client'
 import {
+  answeredPaletteSearch,
   CommandPalette,
   openCommandPalette,
   mergeTasks,
@@ -216,8 +218,9 @@ function renderPalette({
     },
     ...extraRoutes,
   })
+  const client = createQueryClient()
   render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <ThemeProvider>
         <MemoryRouter initialEntries={[entry]}>
           <ProjectRouteMatcherContext.Provider value={matchProjectRoute}>
@@ -229,6 +232,7 @@ function renderPalette({
       </ThemeProvider>
     </QueryClientProvider>,
   )
+  return client
 }
 
 const dialog = () => screen.queryByRole('dialog')
@@ -1420,6 +1424,92 @@ describe('server search past the window', () => {
     const keywords = referenceKeywords(run({ id: 'r', title: 't', issueNumber: 864, referencedIssueUrl: 'https://github.com/o/r/issues/864', prNumber: 870 }))
     expect(keywords).toEqual(expect.arrayContaining(['864', '#864', '870', '#870']))
     expect(keywords).toHaveLength(4)
+  })
+
+  it.each([
+    ['nothing is searched', { search: '  ', searched: '  ', serverAnswered: true, remoteAnswered: true }, undefined],
+    ['the debounce has not fired', { search: '#864', searched: '#86', serverAnswered: true, remoteAnswered: true }, undefined],
+    ['the server search has not answered', { search: '#864', searched: '#864', serverAnswered: false, remoteAnswered: true }, undefined],
+    ['a host search has not answered', { search: '#864', searched: '#864', serverAnswered: true, remoteAnswered: false }, undefined],
+    ['every search answered', { search: ' #864 ', searched: ' #864 ', serverAnswered: true, remoteAnswered: true }, '#864'],
+    ['a query too short for the server', { search: '#', searched: '#', serverAnswered: false, remoteAnswered: true }, '#'],
+  ] as const)('answers the query only once its results are final: %s', (_case, input, answered) => {
+    expect(answeredPaletteSearch(input)).toBe(answered)
+  })
+
+  it('marks the list with the query once the server answered it', async () => {
+    renderPalette({
+      projects: [project({ id: 'cezar' }), project({ id: 'shop' })],
+      entry: '/p/cezar/',
+      extraRoutes: {
+        '/api/v1/workspace/runs-search?q=%23864': {
+          runs: [indexed({ id: 'shop-old', projectId: 'shop', title: 'Bound the lists', archived: true, issueNumber: 864 })],
+          truncated: [],
+        },
+      },
+    })
+    openWith({ metaKey: true })
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: '#864' } })
+    const list = document.querySelector('[cmdk-list]')
+    expect(list?.getAttribute('data-answered-search')).toBeNull()
+    await waitFor(() => expect(list?.getAttribute('data-answered-search')).toBe('#864'))
+    expect(document.querySelector('[data-slot="palette-task"][data-run-id="shop-old"]')).not.toBeNull()
+  })
+
+  it('never marks a search that failed as answered', async () => {
+    // No runs-search route: the server answers 404.
+    const client = renderPalette({ projects: [project({ id: 'cezar' }), project({ id: 'shop' })], entry: '/p/cezar/' })
+    openWith({ metaKey: true })
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: '#865' } })
+    const list = document.querySelector('[cmdk-list]')
+    const search = () => client.getQueryCache().find({ queryKey: workspaceQueryKeys.runsSearch('#865'), exact: true })?.state
+    await waitFor(() => expect(search()).toMatchObject({ status: 'error', fetchStatus: 'idle' }))
+    expect(list?.getAttribute('data-answered-search')).toBeNull()
+  })
+
+  it('does not mark a search that went offline as answered until the server answers', async () => {
+    const client = renderPalette({
+      projects: [project({ id: 'cezar' }), project({ id: 'shop' })],
+      entry: '/p/cezar/',
+      extraRoutes: { '/api/v1/workspace/runs-search?q=%23864': { runs: [], truncated: [] } },
+    })
+    openWith({ metaKey: true })
+    const input = await screen.findByRole('combobox')
+    onlineManager.setOnline(false)
+    try {
+      fireEvent.change(input, { target: { value: '#864' } })
+      const list = document.querySelector('[cmdk-list]')
+      // The debounce fires and the query pauses: it holds no data and does not fetch.
+      await waitFor(() => expect(client.getQueryCache().find({ queryKey: workspaceQueryKeys.runsSearch('#864'), exact: true })?.state.fetchStatus).toBe('paused'))
+      expect(list?.getAttribute('data-answered-search')).toBeNull()
+      onlineManager.setOnline(true)
+      await waitFor(() => expect(list?.getAttribute('data-answered-search')).toBe('#864'))
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
+
+  it('does not mark a cached search answered while its refetch is paused offline', async () => {
+    const client = renderPalette({
+      projects: [project({ id: 'cezar' }), project({ id: 'shop' })],
+      entry: '/p/cezar/',
+      extraRoutes: { '/api/v1/workspace/runs-search?q=%23864': { runs: [], truncated: [] } },
+    })
+    // An earlier answer, long stale: opening the query refetches it.
+    client.setQueryData(workspaceQueryKeys.runsSearch('#864'), { runs: [], truncated: [] }, { updatedAt: 1 })
+    openWith({ metaKey: true })
+    const input = await screen.findByRole('combobox')
+    onlineManager.setOnline(false)
+    try {
+      fireEvent.change(input, { target: { value: '#864' } })
+      const list = document.querySelector('[cmdk-list]')
+      await waitFor(() => expect(client.getQueryState(workspaceQueryKeys.runsSearch('#864'))).toMatchObject({ status: 'success', fetchStatus: 'paused' }))
+      expect(list?.getAttribute('data-answered-search')).toBeNull()
+      onlineManager.setOnline(true)
+      await waitFor(() => expect(list?.getAttribute('data-answered-search')).toBe('#864'))
+    } finally {
+      onlineManager.setOnline(true)
+    }
   })
 
   it('finds another project\'s archived run older than its newest 200 by issue number', async () => {
