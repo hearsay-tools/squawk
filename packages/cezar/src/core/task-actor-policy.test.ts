@@ -1275,19 +1275,19 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     const mountedSet = new Set(taskRouter.routes.map(route => `${route.method} ${normalizePath(route.path)}`));
     expect([...mountedSet].sort()).toEqual([...allowlistSet].sort());
 
-    // 3. Every allowlist entry matches on /api/v1 and /api/v1/p/p1, rejects unmounted verbs, and matches a mounted handler.
+    // 3. Every allowlist entry matches on /api/v1 and /api/v1/p/p1, matches a mounted handler, and agrees with the router on every HTTP verb.
     const allVerbs = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'] as const;
     for (const { method, path } of TASK_ACTOR_ALLOWED_ROUTES) {
       const sample = path.replace(/:([A-Za-z0-9_]+)/g, 'sample-$1');
       expect(isTaskActorRouteAllowed(method, `/api/v1${sample}`), `${method} /api/v1${sample}`).toBe(true);
       expect(isTaskActorRouteAllowed(method, `/api/v1/p/p1${sample}`), `${method} /api/v1/p/p1${sample}`).toBe(true);
-      for (const verb of allVerbs) {
-        if (allowlistSet.has(`${verb} ${path}`)) continue;
-        expect(isTaskActorRouteAllowed(verb, `/api/v1${sample}`), `${verb} /api/v1${sample}`).toBe(false);
-        expect(isTaskActorRouteAllowed(verb, `/api/v1/p/p1${sample}`), `${verb} /api/v1/p/p1${sample}`).toBe(false);
-      }
       const [matched] = taskRouter.router.match(method, sample);
       expect(matched.length, `router.match(${method}, ${sample})`).toBeGreaterThan(0);
+      for (const verb of allVerbs) {
+        const mounted = taskRouter.router.match(verb, sample)[0].length > 0;
+        expect(isTaskActorRouteAllowed(verb, `/api/v1${sample}`), `${verb} /api/v1${sample}`).toBe(mounted);
+        expect(isTaskActorRouteAllowed(verb, `/api/v1/p/p1${sample}`), `${verb} /api/v1/p/p1${sample}`).toBe(mounted);
+      }
     }
 
     // 4. Cross-router exclusivity between operator and task-actor routers.
