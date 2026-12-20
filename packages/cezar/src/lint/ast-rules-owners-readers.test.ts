@@ -374,7 +374,7 @@ ruleCases(AST_RULES.find(rule => rule.name === "wait-kind-literal-outside-engine
 });
 
 ruleCases(AST_RULES.find(rule => rule.name === "worktree-write-outside-manifest")!, {
-  "file": "packages/cezar/src/worktree-skill-cleanup.ts",
+  "file": "packages/cezar/src/agent-config/seed.ts",
   "valid": [
     "import { readFile, lstat } from 'node:fs/promises'",
     "import { existsSync, readFileSync } from 'node:fs'",

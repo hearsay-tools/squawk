@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
-import { cleanupTaskWorktreeSkills } from '../../worktree-skill-cleanup.ts';
 import { portableRunnerSkillList, portableRunnerSkillPath, resolveRunnerSkill } from '../../core/runner-skill-reference.ts';
 import type { AgentRunResult, AgentRunner, AgentSession, ContentBlock, SkillTrigger } from '../../core/agent-runner.ts';
 import { inputDeliveryOf } from '../../core/agent-runner-values.ts';
@@ -138,16 +137,6 @@ export class SessionRuntime {
 
   private isWorkerStopped(runId: string): boolean {
     return workerExecutionStopped(this.context.store, runId, id => this.peers.workerExecutions.isStopped(id));
-  }
-
-  private async prepareRunSkills(runId: string, state: ActiveRun, backend: string, profile: StepProfile): Promise<void> {
-    await cleanupTaskWorktreeSkills(
-      state.liveSession.cwd,
-      this.context.store.getRun(runId)?.worktreePath,
-      this.context.repoRoot,
-      message => this.context.store.eventLog.appendEvent(runId, { type: 'note', message }),
-    );
-    await this.peers.runSkills.loadRunSkills(state, backend, profile);
   }
 
   private applyLaunchProfile(
@@ -396,7 +385,7 @@ export class SessionRuntime {
     // reads the wrong account's config dir finds no session and silently starts a fresh one.
     const stepProfile = await sessionEvents.stepProfileFor(this.context, this.peers.launch.launchSettings, runId, stepBackend, { stepId: step.id });
     if (typeof stepProfile === 'string') return stepProfile;
-    await this.prepareRunSkills(runId, state, stepBackend, stepProfile);
+    await this.peers.runSkills.loadRunSkills(state, stepBackend, stepProfile);
     let skill: SkillTrigger | undefined;
     try { skill = await this.openingSkill(runId, state, step, opening); }
     catch (error) { return error instanceof Error ? error.message : String(error); }
@@ -995,7 +984,7 @@ export class SessionRuntime {
       skillPath: settings.owningStep?.skillPath,
     });
     const { runner } = await continuationRunner(backend, sessionId, settings.owningStep, this.context.createRunner);
-    await this.prepareRunSkills(runId, state, backend, settings.profile);
+    await this.peers.runSkills.loadRunSkills(state, backend, settings.profile);
     if (state.liveSession.cancelled) { this.settleContinuationPrelaunchCancel(runId, stepId, state); return undefined; }
     return { runner, settings };
   }

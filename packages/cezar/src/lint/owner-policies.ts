@@ -266,7 +266,6 @@ export const OWNER_POLICIES: Record<string, OwnerPolicy> = {
     "name": "worktree-write-outside-manifest",
     "message": "Write into a task worktree through withWorktreeFiles (packages/cezar/src/worktree-manifest.ts), which records each path Squawk wrote and never replaces or removes one the agent changed (hearsay-tools/cezarion#1814). A module that writes there imports no file-changing node:fs function.",
     "files": [
-      "packages/cezar/src/worktree-skill-cleanup.ts",
       "packages/cezar/src/agent-config/seed.ts"
     ],
     "ignores": []
