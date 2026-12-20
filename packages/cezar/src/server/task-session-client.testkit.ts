@@ -52,17 +52,17 @@ import type { RunManager } from '../workflows/run.ts';
 import { skillTaskSteps } from '../workflows/types.ts';
 import { createProjectPluginState } from '../core/server-hook-registry.ts';
 import { taskCleanups, type DestroyOptions, type TaskCleanupFactory, type TaskCleanupPort } from '../workspaces/task-cleanup.ts';
+import { destroyWorkerForOperator } from './delete-worker-family.ts';
 import type { ProjectContext } from './project-context.ts';
 import { createSessionRunsRouter } from './session-runs-mount.ts';
 import {
   acknowledgeTaskActorResult,
   cancelTaskActorRun,
   cancelTaskActorWait,
-  destroyWorkerForOperator,
   getTaskActorDiff,
   getTaskActorRun,
+  getTaskActorSummary,
   listTaskActorRuns,
-  readTaskSummaryPage,
   sendTaskActorMessage,
 } from './task-actor-runs.ts';
 import { startSupervisedTask } from './task-actor-spawn.ts';
@@ -329,9 +329,7 @@ export class TaskSessionClient {
 
   async summary(caller: Caller, { workerId }: { workerId: string }, req: WorkerSummaryRequest = {}) {
     const { project } = this.projectFor(caller.projectId);
-    const result = await readTaskSummaryPage(project, workerId, { offset: req.offset ?? 1, limit: req.limit ?? 500 }, caller);
-    if (result.status !== 200) throw new DelegationPolicyError('incompatible_state', result.body.error);
-    return result.body;
+    return getTaskActorSummary(project, caller, workerId, { offset: req.offset ?? 1, limit: req.limit ?? 500 });
   }
 
   async diff(caller: Caller, { workerId }: { workerId: string }) {

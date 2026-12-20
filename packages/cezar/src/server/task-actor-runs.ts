@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { z } from 'zod';
 import type {
   ApiRun,
   MessageResponse,
@@ -14,47 +15,48 @@ import type {
   TaskWaitHttpResponse,
   TaskWaitRelation,
 } from '@open-mercato/cezar-contract';
+import type { SubmitCardRequest } from '@open-mercato/cezar-contract/cards';
 import { hasTaskDeadline, peerWaitView } from '@open-mercato/cezar-contract/waits';
-import {
-  ownsDirectory,
-  type WorkerDestroyResult,
-} from '@open-mercato/cezar-contract/delegation';
-import { openQuestionCardAskSeqs } from '@open-mercato/cezar-contract/pending-ask';
+import { ownsDirectory } from '@open-mercato/cezar-contract/delegation';
+import type { hostDiscoveryRequestSchema } from '@open-mercato/cezar-contract/discovery';
+import type { AddressOperation } from '@open-mercato/cezar-contract/run-requests';
 import { toRunSummary } from '@open-mercato/cezar-contract/runs';
 import {
   TASK_RESULT_DIFF_DEFAULT_MAX_CHARS,
   taskResultAcknowledgeResponseSchema,
   taskResultSchema,
-  taskSummaryPageSchema,
   toPublicTaskResult,
   type TaskResultQuery,
 } from '@open-mercato/cezar-contract/task-result';
 import { readAgentModelSettings } from '../agent-config/models.ts';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../core/agent-model-policy.ts';
 import { DelegationPolicyError } from '../core/delegation-error.ts';
-import { catalogModelChecker, type HostDiscovery } from '../discovery/choices.ts';
+import { registeredRunnerId } from '../core/runner-registry.ts';
+import type { SessionProject, SessionRunManager } from '../core/session-controller.ts';
 import type { Caller } from '../core/session-credentials.ts';
 import {
   authorizeTaskAnswer,
   authorizeTaskCancelWait,
+  authorizeTaskCardAction,
+  authorizeTaskCardTarget,
   authorizeTaskContinue,
   authorizeTaskList,
   authorizeTaskOperation,
   authorizeTaskRetainedResult,
+  authorizeTaskSpawnReplay,
   authorizeTaskWait,
   denyTaskScope,
+  requireWorkersAllowed,
+  type TaskSessionActor,
 } from '../core/task-actor-policy.ts';
+import { catalogModelChecker, discoveredRunners, type HostDiscovery } from '../discovery/choices.ts';
 import type { Home } from '../home/home.ts';
 import { FRESH_SESSION_NOTICE, freshWorkerSession, workerObservation } from '../runs/delegation-state.ts';
-import { deriveRunContextEvents, readRunHistoryPage } from '../runs/event-history.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { supervisedRunsOf } from '../runs/supervised.ts';
 import {
   buildTaskResult,
-  finalTaskMessage,
-  readPublicTaskResult,
   revalidateRetainedTaskResult,
-  taskExecutionRevision,
 } from '../runs/task-result-builder.ts';
 import {
   familyRecordOf,
@@ -63,24 +65,33 @@ import {
   receiptsOf,
   supervisorIdOf,
 } from '../runs/task-rights.ts';
-import { summaryPage } from '../runs/task-summary.ts';
 import { prepareWorkerResume } from '../runs/worker-resume.ts';
 import { toPastedContent } from '../workflows/pasted-content.ts';
+import { CardActionError } from '../workflows/run/card-controller.ts';
 import { workerRevision } from '../workflows/run/supervisor-readiness.ts';
 import { identicalTaskWait, WAIT_KINDS } from '../workflows/run/wait-kinds.ts';
-import { toLegacyWorkerDestroyResult, type DestroyOptions, type TaskCleanupPort } from '../workspaces/task-cleanup.ts';
+import type { TaskCleanupPort } from '../workspaces/task-cleanup.ts';
 import { SHARED_NO_DIFF } from '../workspaces/shared-workspace-core.ts';
 import { readOwnedDiff, verifyOwnedWorkspace } from '../workspaces/workspace.ts';
 import { collectChanges, type ChangesPayload } from './git-changes.ts';
-import type { ProjectContext } from './project-context.ts';
+import { addressedRunId } from './squawk-codes.ts';
+import {
+  executeCardDismiss,
+  executeCardSubmit,
+  readTaskHistoryContextForRun,
+  readTaskHistoryForRun,
+  readTaskResultForRun,
+  readTaskSummaryForRun,
+  type CardExecutionDeps,
+} from './task-operations.ts';
 import { evaluateTaskWaitSnapshot, holdTaskWait } from './task-wait.ts';
 
-function assertTaskWriteAllowed(project: ProjectContext, id: string): void {
+function assertTaskWriteAllowed(project: Pick<SessionProject, 'store'>, id: string): void {
   const refusal = project.store.claims.writeRefusal(id);
   if (refusal) throw new DelegationPolicyError('incompatible_state', refusal);
 }
 
-function scopedRunsForActor(project: ProjectContext, caller: Caller): RunRecord[] {
+function scopedRunsForActor(project: Pick<SessionProject, 'id' | 'store'>, caller: Caller): RunRecord[] {
   const actorRun = project.store.getRun(caller.runId);
   authorizeTaskList(caller, actorRun, project.id);
   const family = familyRecordOf(actorRun, id => project.store.getRun(id));
@@ -135,7 +146,7 @@ export function compactTaskActorRun(run: RunRecord): ApiRun {
 }
 
 export function listTaskActorRuns(
-  project: ProjectContext,
+  project: Pick<SessionProject, 'id' | 'store'>,
   caller: Caller,
   projectRun: (run: RunRecord) => ApiRun,
 ): ApiRun[] {
@@ -143,7 +154,7 @@ export function listTaskActorRuns(
 }
 
 export function listTaskActorSummaries(
-  project: ProjectContext,
+  project: Pick<SessionProject, 'id' | 'store'>,
   caller: Caller,
   withUsage: (summary: RunSummary) => RunSummary,
 ): RunSummary[] {
@@ -151,7 +162,7 @@ export function listTaskActorSummaries(
 }
 
 export function getTaskActorRun(
-  project: ProjectContext,
+  project: Pick<SessionProject, 'id' | 'store'> & { manager: Pick<SessionRunManager, 'finishBlockedReason'> },
   caller: Caller,
   id: string,
   projectRun: (run: RunRecord, finishBlocked: string | null) => ApiRun,
@@ -162,22 +173,22 @@ export function getTaskActorRun(
   return projectRun(target!, project.manager.finishBlockedReason(target!.id) ?? null);
 }
 
-export async function getTaskActorHistory(project: ProjectContext, caller: Caller, id: string, cursor?: string) {
+export async function getTaskActorHistory(project: Pick<SessionProject, 'id' | 'store'>, caller: Caller, id: string, cursor?: string) {
   const actorRun = project.store.getRun(caller.runId);
   const target = project.store.getRun(id);
   authorizeTaskOperation(caller, actorRun, target, project.id, 'inspect');
-  return readRunHistoryPage(project.store.claims.sourceDataDir(id), id, cursor, undefined, project.store.eventLog.transcript);
+  return readTaskHistoryForRun(project.store, id, cursor);
 }
 
-export async function getTaskActorHistoryContext(project: ProjectContext, caller: Caller, id: string) {
+export async function getTaskActorHistoryContext(project: Pick<SessionProject, 'id' | 'store'>, caller: Caller, id: string) {
   const actorRun = project.store.getRun(caller.runId);
   const target = project.store.getRun(id);
   authorizeTaskOperation(caller, actorRun, target, project.id, 'inspect');
-  return deriveRunContextEvents(project.store.claims.sourceDataDir(id), id, openQuestionCardAskSeqs(target!), project.store.eventLog.transcript);
+  return readTaskHistoryContextForRun(project.store, target!);
 }
 
 export async function getTaskActorResult(
-  project: ProjectContext,
+  project: Pick<SessionProject, 'id' | 'root' | 'store'> & { manager: Pick<SessionRunManager, 'isActive'> },
   caller: Caller,
   id: string,
   query: TaskResultQuery,
@@ -198,16 +209,11 @@ export async function getTaskActorResult(
     }));
   }
   authorizeTaskOperation(caller, actorRun, target, project.id, 'inspect');
-  const result = await readPublicTaskResult(project.root, project.store, target!, {
-    isActive: project.manager.isActive(id) || project.store.claims.runOwnership(id) === 'foreign',
-    includeDiff,
-    ...(includeDiff ? { maxChars } : {}),
-  });
-  return taskResultSchema.parse(result);
+  return readTaskResultForRun(project, target!, query);
 }
 
 function commitRetainedAckResponse(
-  project: ProjectContext,
+  project: Pick<SessionProject, 'store'>,
   familyId: string,
   id: string,
   evidence: StoredTaskResult,
@@ -240,7 +246,7 @@ function commitRetainedAckResponse(
 }
 
 export async function acknowledgeTaskActorResult(
-  project: ProjectContext,
+  project: SessionProject,
   caller: Caller,
   id: string,
   query: TaskResultQuery = {},
@@ -320,42 +326,95 @@ export async function acknowledgeTaskActorResult(
   });
 }
 
-export async function readTaskSummaryPage(
-  project: ProjectContext,
+export async function getTaskActorSummary(
+  project: Pick<SessionProject, 'id' | 'store'>,
+  caller: Caller,
   id: string,
   query: TaskSummaryQuery,
-  caller?: Caller,
-): Promise<{ status: 200; body: TaskSummaryPage } | { status: 404 | 409; body: { error: string } }> {
+): Promise<TaskSummaryPage> {
+  const actorRun = project.store.getRun(caller.runId);
   const target = project.store.getRun(id);
-  if (caller) {
-    const actorRun = project.store.getRun(caller.runId);
-    authorizeTaskOperation(caller, actorRun, target, project.id, 'inspect');
-  } else if (!target) {
-    return project.store.isUnreadable(id)
-      ? { status: 409, body: { error: 'this run could not be read by this Squawk' } }
-      : { status: 404, body: { error: 'not found' } };
-  }
-  const events = await project.store.eventLog.readEventsAsync(id);
-  const message = finalTaskMessage(target!, events, { strictScope: target!.delegation?.role === 'worker' });
-  if (!message) {
-    if (caller) throw new DelegationPolicyError('incompatible_state', 'Task has no final message yet');
-    return { status: 409, body: { error: 'Task has no final message yet' } };
-  }
-  const page = summaryPage(message.text, query.offset, query.limit);
-  return {
-    status: 200,
-    body: taskSummaryPageSchema.parse({
-      taskId: id,
-      revision: taskExecutionRevision(target!),
-      source: message.source,
-      seq: message.seq,
-      ...page,
-      nextOffset: page.nextOffset ?? null,
-    }),
-  };
+  authorizeTaskOperation(caller, actorRun, target, project.id, 'inspect');
+  const page = await readTaskSummaryForRun(project.store, target!, query);
+  if (!page) throw new DelegationPolicyError('incompatible_state', 'Task has no final message yet');
+  return page;
 }
 
-function authorizeOwnedWorkerDiff(project: ProjectContext, caller: Caller, id: string): RunRecord {
+/** Resolving a code must not require inspect in addition to the requested operation. The
+ *  eventual write still authorizes the caller again against the current task state. */
+export function resolveTaskActorRunAddress(
+  project: Pick<SessionProject, 'id' | 'store'>,
+  caller: Caller,
+  ref: string,
+  operation: AddressOperation,
+): { id: string } {
+  const id = addressedRunId(project, ref);
+  const actor = project.store.getRun(caller.runId);
+  const target = project.store.getRun(id);
+  if (operation === 'answer') {
+    authorizeTaskAnswer(caller, actor, target, project.id);
+  } else {
+    authorizeTaskOperation(caller, actor, target, project.id, operation === 'continue' ? 'steer' : operation, { resolveOnly: true });
+  }
+  return { id };
+}
+
+function authorizeTaskActorCard(
+  project: Pick<SessionProject, 'id' | 'store'>,
+  caller: Caller,
+  id: string,
+  cardId: string,
+  action: 'submit' | 'dismiss',
+): void {
+  const actorRun = project.store.getRun(caller.runId);
+  const target = project.store.getRun(id);
+  authorizeTaskCardTarget(caller, actorRun, target, project.id);
+  const card = target!.cards?.find(entry => entry.id === cardId);
+  if (!card) throw new CardActionError(404, 'card_not_found', 'Card not found.');
+  authorizeTaskCardAction(caller, actorRun, target, project.id, card, action);
+}
+
+export function submitTaskActorCard(
+  project: Pick<SessionProject, 'id' | 'root' | 'store'> & { manager: Pick<SessionRunManager, 'submitCard'> },
+  caller: Caller,
+  actor: TaskSessionActor,
+  id: string,
+  cardId: string,
+  values: SubmitCardRequest['values'],
+  deps?: CardExecutionDeps,
+) {
+  authorizeTaskActorCard(project, caller, id, cardId, 'submit');
+  return executeCardSubmit(project, id, cardId, values, actor, deps);
+}
+
+export function dismissTaskActorCard(
+  project: Pick<SessionProject, 'id' | 'store'> & { manager: Pick<SessionRunManager, 'dismissCard'> },
+  caller: Caller,
+  actor: TaskSessionActor,
+  id: string,
+  cardId: string,
+) {
+  authorizeTaskActorCard(project, caller, id, cardId, 'dismiss');
+  return executeCardDismiss(project, id, cardId, actor);
+}
+
+export async function discoverForTaskActor(
+  project: Pick<SessionProject, 'id' | 'store'>,
+  caller: Caller,
+  request: z.output<typeof hostDiscoveryRequestSchema>,
+  discovery: HostDiscovery,
+) {
+  const actorRun = project.store.getRun(caller.runId);
+  authorizeTaskSpawnReplay(caller, actorRun, project.id);
+  const family = familyRecordOf(actorRun, id => project.store.getRun(id));
+  if (!family) denyTaskScope();
+  requireWorkersAllowed(family);
+  return request.kind === 'models'
+    ? discovery.models.get(registeredRunnerId(request.runner))
+    : discoveredRunners(await discovery.providers());
+}
+
+function authorizeOwnedWorkerDiff(project: Pick<SessionProject, 'id' | 'store'>, caller: Caller, id: string): RunRecord {
   const actorRun = project.store.getRun(caller.runId);
   const target = project.store.getRun(id);
   authorizeTaskOperation(caller, actorRun, target, project.id, 'diff');
@@ -365,13 +424,13 @@ function authorizeOwnedWorkerDiff(project: ProjectContext, caller: Caller, id: s
   return target!;
 }
 
-export async function getTaskActorDiff(project: ProjectContext, caller: Caller, id: string): Promise<string> {
+export async function getTaskActorDiff(project: Pick<SessionProject, 'id' | 'root' | 'store'>, caller: Caller, id: string): Promise<string> {
   const target = authorizeOwnedWorkerDiff(project, caller, id);
   const diff = await readOwnedDiff(project.root, target);
   return diff.diff;
 }
 
-export async function getTaskActorChanges(project: ProjectContext, caller: Caller, id: string): Promise<ChangesPayload> {
+export async function getTaskActorChanges(project: Pick<SessionProject, 'id' | 'root' | 'store'>, caller: Caller, id: string): Promise<ChangesPayload> {
   const target = authorizeOwnedWorkerDiff(project, caller, id);
   let workspace;
   try {
@@ -390,7 +449,7 @@ export async function getTaskActorChanges(project: ProjectContext, caller: Calle
   return result.changes;
 }
 
-export function cancelTaskActorRun(project: ProjectContext, caller: Caller, id: string): { cancelled: true; state: 'stopping' | 'terminated' } {
+export function cancelTaskActorRun(project: SessionProject, caller: Caller, id: string): { cancelled: true; state: 'stopping' | 'terminated' } {
   const actorRun = project.store.getRun(caller.runId);
   const target = project.store.getRun(id);
   authorizeTaskOperation(caller, actorRun, target, project.id, 'stop');
@@ -400,7 +459,7 @@ export function cancelTaskActorRun(project: ProjectContext, caller: Caller, id: 
 }
 
 export function sendTaskActorMessage(
-  project: ProjectContext,
+  project: SessionProject,
   caller: Caller,
   id: string,
   body: { text: string; images?: readonly unknown[] | undefined; askSeq?: number | undefined; answerInputId?: string | undefined },
@@ -443,7 +502,7 @@ export function sendTaskActorMessage(
 }
 
 export async function continueTaskActorRun(
-  project: ProjectContext,
+  project: SessionProject,
   caller: Caller,
   id: string,
   body: {
@@ -505,7 +564,7 @@ export async function continueTaskActorRun(
 }
 
 function parkTaskActorWait(
-  project: ProjectContext,
+  project: SessionProject,
   callerRunId: string,
   actorRun: RunRecord | undefined,
   body: TaskWaitHttpRequest,
@@ -536,7 +595,7 @@ function parkTaskActorWait(
 }
 
 export async function waitTaskActorRuns(
-  project: ProjectContext,
+  project: SessionProject,
   caller: Caller,
   body: TaskWaitHttpRequest,
   explicitFor: boolean,
@@ -595,7 +654,7 @@ export async function waitTaskActorRuns(
 
 /** Cancel a task actor's supervised or peer task wait (`POST /runs/cancel-wait`). */
 export function cancelTaskActorWait(
-  project: Pick<ProjectContext, 'id' | 'store'> & { manager: Pick<ProjectContext['manager'], 'cancelPeerWait' | 'cancelWorkerWait'> },
+  project: Pick<SessionProject, 'id' | 'store'> & { manager: Pick<SessionRunManager, 'cancelPeerWait' | 'cancelWorkerWait'> },
   caller: Caller,
   waitId: string,
 ) {
@@ -611,7 +670,7 @@ export function cancelTaskActorWait(
 }
 
 export async function removeTaskActorRun(
-  project: ProjectContext,
+  project: SessionProject,
   caller: Caller,
   id: string,
   discardWork: boolean,
@@ -648,26 +707,4 @@ export async function removeTaskActorRun(
     ...(result.teardownWarning ? { teardownWarning: result.teardownWarning } : {}),
   };
   return { status: result.state === 'incomplete' ? 409 : 200, body };
-}
-
-/** Human `POST /runs/:id/worker-destroy` directly over `workspaces/task-cleanup.ts`. */
-export async function destroyWorkerForOperator(
-  project: ProjectContext,
-  id: string,
-  options: DestroyOptions,
-  cleanup: TaskCleanupPort | undefined,
-): Promise<{ status: 200 | 409; body: WorkerDestroyResult }> {
-  const check = () => {
-    const worker = project.store.getRun(id);
-    if (worker?.delegation?.role !== 'worker' || worker.delegation.workspace.ownerRunId !== id) {
-      denyTaskScope();
-    }
-    return worker;
-  };
-  check();
-  if (!cleanup) {
-    throw new DelegationPolicyError('unavailable_transport', 'Worker cleanup is unavailable');
-  }
-  const result = toLegacyWorkerDestroyResult(await cleanup.request(id, check, options));
-  return { status: result.state === 'incomplete' ? 409 : 200, body: result };
 }

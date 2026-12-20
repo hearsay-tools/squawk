@@ -7,7 +7,9 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import type { ForgeDefinition, ForgePrMergeState, ForgeProjectClient } from '../core/forge-registry.ts';
-import { OPERATOR_ACTOR, type TaskActor } from '../core/task-actor-policy.ts';
+import type { TaskActorRouteEnv } from '../core/session-controller.ts';
+import { CredentialRegistry } from '../core/session-credentials.ts';
+import { OPERATOR_ACTOR, taskActorFromCaller } from '../core/task-actor-policy.ts';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import type { SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import { toSupervisorCardSummary } from '@open-mercato/cezar-contract/cards';
@@ -17,10 +19,9 @@ import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { CardActionError, CardController } from '../workflows/run/card-controller.ts';
 import { clearBlockingCardsOnStop } from '../workflows/run/card-barrier.ts';
 import { RunMemory } from '../workflows/run/run-memory.ts';
-import { createCardRoutes } from './card-routes.ts';
 import { normalizeMergeState } from '../features/github/github-merge-state.ts';
 import { mergePrCardKind } from '../features/pull-requests/merge-pr-card.ts';
-import type { ProjectApiEnv } from './server-types.ts';
+import { createTaskActorCardRoutes } from './task-actor-routes.ts';
 
 const UUID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const CARD_OPEN: SupervisorCard['phase'] = 'open';
@@ -196,22 +197,28 @@ describe('merge_pr operator card kind', () => {
       supervisorRunId: parent.id,
       delegation: { role: 'worker', parentRunId: parent.id, permissions: [], workspace: { ownerRunId: run.id, resourceId: UUID(8), kind: 'owned-isolated', path: dir, branch: 'b', baselineSha: SHA_A } },
     });
-    const app = new Hono<ProjectApiEnv>();
-    const caller = { runId: parent.id, projectId: 'p1', generation: 'g' };
-    // oxlint-disable-next-line cez/test-enum-literal -- TaskSessionActor kind
-    const actor: TaskActor = { kind: 'task', ...caller };
+    const credentials = new CredentialRegistry();
+    const token = credentials.issue('p1', parent.id, 'g');
+    const caller = credentials.authenticate(token)!;
+    const actor = taskActorFromCaller(caller);
+    const app = new Hono<TaskActorRouteEnv>();
     app.use('*', async (c, next) => {
-      c.set('project', { id: 'p1', root: dir, dataDir: dir, home: {} as never, store, manager: controller as never, state: new Map() } as never);
+      c.set('sessionProject', { id: 'p1', root: dir, dataDir: dir, home: {} as never, store, manager: controller as never });
       c.set('actor', actor);
-      c.set('caller', caller as never);
+      c.set('caller', caller);
       await next();
     });
-    app.route('/', createCardRoutes());
-    const subRes = await app.request(`/runs/${run.id}/cards/${created.card.id}/submit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-    expect(subRes.status).toBe(403);
-    expect(await subRes.json()).toMatchObject({ code: 'denied_scope' });
-    const disRes = await app.request(`/runs/${run.id}/cards/${created.card.id}/dismiss`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-    expect(disRes.status).toBe(403);
+    app.route('/', createTaskActorCardRoutes());
+    try {
+      const subRes = await app.request(`/runs/${run.id}/cards/${created.card.id}/submit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      expect(subRes.status).toBe(403);
+      expect(await subRes.json()).toMatchObject({ code: 'denied_scope' });
+      const disRes = await app.request(`/runs/${run.id}/cards/${created.card.id}/dismiss`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      expect(disRes.status).toBe(403);
+      expect(await disRes.json()).toMatchObject({ code: 'denied_scope' });
+    } finally {
+      credentials.close();
+    }
   });
 
   it('refuses a card for a PR that cannot merge now and names the blocker', async () => {

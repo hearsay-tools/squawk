@@ -1,16 +1,44 @@
+import type { WorkerDestroyResult } from '@open-mercato/cezar-contract/delegation';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
+import { DelegationPolicyError } from '../core/delegation-error.ts';
+import { denyTaskScope } from '../core/task-actor-policy.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { supervisedWorkers } from '../runs/supervised.ts';
-import type { TaskCleanupPort } from '../workspaces/task-cleanup.ts';
+import {
+  toLegacyWorkerDestroyResult,
+  type DestroyOptions,
+  type TaskCleanupPort,
+} from '../workspaces/task-cleanup.ts';
 import type { ProjectContext } from './project-context.ts';
 import { USAGE_HOLD_REMOVAL_REFUSAL } from './run-checkout.ts';
-import { destroyWorkerForOperator } from './task-actor-runs.ts';
 
 /** Deletes one worker's history; answers the refusal, or undefined once it is deleted. */
 type DeleteHistory = (workerId: string) => Promise<string | undefined>;
 
 /** The family's outcome: a refusal, or the root's maintenance claim, still held, for the caller to release. */
 export type FamilyDeletion = { refusal: string } | { release?: (() => void) | undefined };
+
+/** Human `POST /runs/:id/worker-destroy` directly over `workspaces/task-cleanup.ts`. */
+export async function destroyWorkerForOperator(
+  project: ProjectContext,
+  id: string,
+  options: DestroyOptions,
+  cleanup: TaskCleanupPort | undefined,
+): Promise<{ status: 200 | 409; body: WorkerDestroyResult }> {
+  const check = () => {
+    const worker = project.store.getRun(id);
+    if (worker?.delegation?.role !== 'worker' || worker.delegation.workspace.ownerRunId !== id) {
+      denyTaskScope();
+    }
+    return worker;
+  };
+  check();
+  if (!cleanup) {
+    throw new DelegationPolicyError('unavailable_transport', 'Worker cleanup is unavailable');
+  }
+  const result = toLegacyWorkerDestroyResult(await cleanup.request(id, check, options));
+  return { status: result.state === 'incomplete' ? 409 : 200, body: result };
+}
 
 /**
  * An operator's Delete of a root first removes its whole worker family. Each worker that is not

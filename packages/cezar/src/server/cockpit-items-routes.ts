@@ -6,7 +6,7 @@ import {
 } from '@open-mercato/cezar-contract/cockpit-items';
 import { runIdParamSchema } from '@open-mercato/cezar-contract/events';
 import { createCockpitPlaces } from '../core/cockpit-places/index.ts';
-import { UNREADABLE_RUN_ERROR } from './runs-routes-helpers.ts';
+import { UNREADABLE_RUN_ERROR } from './task-projections.ts';
 import type { ProjectApiEnv } from './server-types.ts';
 import { jsonZodValidator, paramZodValidator, queryZodValidator } from './validators.ts';
 

@@ -77,7 +77,8 @@ import { createOpenTargetsRoutes, createRepoRoutes, createWorktreesRoutes } from
 import { createFsBrowseRoutes, createRunsIndexRoutes, createWorkspaceConfigRoutes, createWorkspaceEventsRoutes } from './workspace-routes.ts';
 import { createSessionContextRoutes } from './session-context-routes.ts';
 import { createAgentConfigRoutes, createConfigRoutes, createPlanRoutes, createSkillsRoutes, createSseRoutes, createUiStateRoutes, createWorkflowsRoutes } from './project-settings-routes.ts';
-import { createRunsRoutes, withLiveUsage, withLiveUsageList } from './runs-routes.ts';
+import { createRunsRoutes } from './runs-routes.ts';
+import { withLiveUsage, withLiveUsageList } from './task-projections.ts';
 import type { AppType } from './app-type.ts';
 export interface ServerDeps {
   home: Home;
@@ -815,8 +816,6 @@ export function createApp(deps: ServerDeps): AppType {
     sessionController: deps.sessionController,
     workerCleanup: deps.workerCleanup,
     capabilities,
-    modelCatalog,
-    providerStatus,
     providerActionError,
     resolveWorkspaceProfile,
     openTerminal,
@@ -863,8 +862,8 @@ export function createApp(deps: ServerDeps): AppType {
     .route('/', agentConfigRoutes)
     .route('/', createSessionContextRoutes());
   for (const route of v1.routes) {
-    // Core project scope and task-actor guards pass admitted requests through.
-    // Capture their identities before any plugin bundle can add routes.
+    // Core project scope middleware passes admitted requests through.
+    // Capture its identity before any plugin bundle can add routes.
     if (route.method === 'ALL' && (route.path === '*' || route.path === '/*')) settingsMiddleware.add(route.handler);
     if (route.method === 'ALL') continue;
     for (const prefix of [V1_PREFIX, V1_SCOPED_PREFIX]) projectRoutePaths.add(`${route.method} ${prefix}${route.path}`);
