@@ -23,7 +23,7 @@ it('shares the source runtime, router, project context and cockpit components', 
   expect(kit.Button).toBe(Button)
   expect(kit.useActiveProjectId).toBe(useActiveProjectId)
   expect(Object.keys(router).sort()).toEqual(['Link', 'Navigate', 'Outlet', 'Route', 'Routes', 'useLocation', 'useNavigate', 'useParams', 'useSearchParams'])
-  expect(Object.keys(kit)).toHaveLength(76)
+  expect(Object.keys(kit)).toHaveLength(78)
   expect(pluginApiUrl('/demo', 'workspace', { q: 'a b', missing: undefined })).toBe('/api/v1/demo?q=a+b')
 })
 

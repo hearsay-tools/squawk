@@ -51,6 +51,7 @@ import {
 } from './new-task-draft'
 import { navigateBackToRoot } from './new-task-run-on'
 import {
+  QUICK_TASK,
   buildCreateRunBody,
   withPluginOptions,
   effortOptionsForModel,
@@ -336,7 +337,12 @@ export function useSourceSelection(draftSource: TaskSource | null, uiState: UiSt
   const selectedSkill: RunnerSkill | undefined = source?.source === 'skill'
     ? skillList.find((skill) => skill.id === source.ref && (source.path === undefined || skill.path === source.path))
     : undefined
-  return { skillList, skillUsage, workflowList, sourcesReady, source, selectedSkill, skillsSettled: !skills.isPending, listUnchecked: skills.unchecked, unchecked: skills.unchecked || (source?.source === 'skill' && !selectedSkill) }
+  const selectedWorkflow = source === null
+    ? workflowList.find((workflow) => workflow.name === QUICK_TASK)
+    : source.source === 'workflow'
+      ? workflowList.find((workflow) => workflow.name === source.ref)
+      : undefined
+  return { skillList, skillUsage, workflowList, sourcesReady, source, selectedSkill, selectedWorkflow, skillsSettled: !skills.isPending, listUnchecked: skills.unchecked, unchecked: skills.unchecked || (source?.source === 'skill' && !selectedSkill) }
 }
 
 /**
