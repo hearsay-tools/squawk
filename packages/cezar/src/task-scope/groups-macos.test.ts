@@ -30,26 +30,32 @@ function scopes() {
   return new TaskScopes(store, () => ({ backend: 'groups', reason: 'darwin has no cgroups' }));
 }
 
-/** A group leader started through the scope; `script` prints the pid of the process to watch. */
-async function launch(scope: TaskScopes, workerId: string, script: string): Promise<{ leader: number; watched: number }> {
+/** A group leader started through the scope; `script` prints the pid of the process to watch.
+ * `exited` resolves once this process has reaped the leader. */
+async function launch(scope: TaskScopes, workerId: string, script: string): Promise<{ leader: number; watched: number; exited: Promise<void> }> {
   const spawnScope = scope.spawnScope(workerId);
   const [file, args] = spawnScope.command(process.execPath, ['-e', script]);
   const child = spawn(file, args, { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
+  const exited = new Promise<void>(resolve => { child.once('exit', () => resolve()); });
   spawnScope.started(child.pid!);
   started.push(child.pid!);
   const watched = await new Promise<number>(resolve => child.stdout!.once('data', chunk => resolve(Number(String(chunk).trim()))));
   started.push(watched);
-  return { leader: child.pid!, watched };
+  return { leader: child.pid!, watched, exited };
 }
 
 describe.runIf(process.platform === 'darwin')('worker scope on macOS', () => {
   it('stop ends the worker\'s own group, its leader and a member', async () => {
     const scope = scopes(), workerId = randomUUID();
-    const { leader, watched } = await launch(scope, workerId,
+    const { leader, watched, exited } = await launch(scope, workerId,
       "const c = require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }); console.log(c.pid); setInterval(() => {}, 1000);");
     expect(scope.describe()).toEqual({ backend: 'groups', guarantee: 'scoped' });
     expect(await scope.stop(workerId, HANG_GUARD_MS)).toEqual({ stopped: true });
-    await vi.waitFor(() => { expect(pidExists(watched)).toBe(false); expect(pidExists(leader)).toBe(false); }, { timeout: HANG_GUARD_MS });
+    await exited;
+    expect(pidExists(leader)).toBe(false);
+    // bound: hang guard only. The member's parent died with it, so launchd reaps it and no exit
+    // event reaches this process; the poll ends within milliseconds of the reap.
+    await vi.waitFor(() => expect(pidExists(watched)).toBe(false), { timeout: HANG_GUARD_MS });
   });
 
   it('a detached descendant outlives stop: the accepted macOS limit', async () => {
@@ -62,9 +68,10 @@ describe.runIf(process.platform === 'darwin')('worker scope on macOS', () => {
 
   it('a group whose leader is gone is never signalled: no boot id proves its number', async () => {
     const scope = scopes(), workerId = randomUUID();
-    const { leader, watched } = await launch(scope, workerId,
+    const { leader, watched, exited } = await launch(scope, workerId,
       "const c = require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }); c.unref(); console.log(c.pid); setTimeout(() => process.exit(0), 200);");
-    await vi.waitFor(() => expect(pidExists(leader)).toBe(false), { timeout: HANG_GUARD_MS });
+    await exited;
+    expect(pidExists(leader)).toBe(false);
     expect(await scope.stop(workerId, HANG_GUARD_MS)).toEqual({ stopped: true });
     expect(running(watched)).toBe(true);
   });
