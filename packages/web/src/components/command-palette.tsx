@@ -182,20 +182,23 @@ const THEME_ACTION_MATCH: PaletteMatch = { value: 'action toggle theme' }
 export type PaletteTask = PaletteRemoteTask
 
 /**
- * The query whose results the palette lists in full, or `undefined` while a search for it is
- * still due: the debounce has not fired, or the server's run search or the host search has not
- * answered. A short query that no server searches is answered once the debounce fires. The list
- * carries it as `data-answered-search`, so a reader can tell "no match" from "not answered yet".
+ * The query whose results the palette lists in full, or `undefined` until they are: the debounce
+ * has not fired, or the server's run search or the host search has not answered it with success
+ * (a pending, offline-paused or failed search is not an answer). A short query that no server
+ * searches is answered once the debounce fires. The list carries it as `data-answered-search`,
+ * so a reader can tell "no match" from "not answered".
  */
-export function answeredPaletteSearch({ search, searched, serverPending, remoteSettled }: {
+export function answeredPaletteSearch({ search, searched, serverAnswered, remoteAnswered }: {
   search: string
   searched: string
-  serverPending: boolean
-  remoteSettled: boolean
+  /** The server's run search succeeded for `searched` and is not refetching. */
+  serverAnswered: boolean
+  /** No host search is due, or it succeeded for this query. */
+  remoteAnswered: boolean
 }): string | undefined {
   const query = search.trim()
-  if (query === '' || searched !== search || !remoteSettled) return undefined
-  if (query.length >= MIN_RUNS_SEARCH_LENGTH && serverPending) return undefined
+  if (query === '' || searched !== search || !remoteAnswered) return undefined
+  if (query.length >= MIN_RUNS_SEARCH_LENGTH && !serverAnswered) return undefined
   return query
 }
 
@@ -864,8 +867,8 @@ function PaletteContent({
   const answeredSearch = answeredPaletteSearch({
     search,
     searched,
-    serverPending: serverSearch.isFetching || serverSearch.isPlaceholderData,
-    remoteSettled: remoteSearch.settled,
+    serverAnswered: serverSearch.isSuccess && !serverSearch.isPlaceholderData && !serverSearch.isFetching,
+    remoteAnswered: remoteSearch.answered,
   })
   const serverHits = searching ? serverSearch.data?.runs : undefined
   // Projects whose matches the server capped (hearsay-tools/cezarion#864): said, not silently cut.

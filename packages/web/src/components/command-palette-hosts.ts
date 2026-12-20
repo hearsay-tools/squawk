@@ -82,7 +82,7 @@ export function usePaletteRemoteSearch(search: string) {
     unanswered: freshData?.unanswered ?? [],
     searchError: querySettled && hostsSearch.isError,
     searchWarning: freshData?.warning,
-    /** No host search for `search` is waiting: none is due, or its answer is on screen. */
-    settled: !searchReady || (querySettled && !hostsSearch.isFetching),
+    /** No host search for `search` is due, or it succeeded and its answer is on screen. */
+    answered: !searchReady || (querySettled && hostsSearch.isSuccess && !hostsSearch.isFetching),
   }
 }
