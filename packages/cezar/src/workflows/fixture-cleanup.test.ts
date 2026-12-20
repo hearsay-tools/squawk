@@ -29,6 +29,7 @@ import { createFixtureManager, removeFixtureRepo, fixtureWorkSettled, fixtureWor
 import { unused } from './unused.testkit.ts';
 import { noRunners } from '../core/runners-under-test.testkit.ts';
 import { RunMemory } from './run/run-memory.ts';
+import { waitForRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 
 sealTestRunners();
 
@@ -145,7 +146,7 @@ it.each(['root', 'continuation'] as const)('keeps the repo until a real %s sessi
     id = record.id; store.updateStep(id, 'work', { sessionId: 'prior-session', backend: 'claude' }); setRunStatus(store, id, RUN_STATUS.done, { worktree: false });
     expect(manager.continueRun(id, { text: 'hello' })).toEqual({ ok: true });
   }
-  await vi.waitFor(() => expect(store.getRun(id)?.status).toBe('waiting'), { timeout: 10_000 });
+  await waitForRunWrite(store.lifecycle, () => expect(store.getRun(id)?.status).toBe('waiting'));
   expect(track.mock.calls.some(([label]) => label === (mode === 'root' ? 'execute' : 'runContinuation'))).toBe(true);
   expect(track.mock.calls.some(([label]) => label === 'session')).toBe(true);
   // Root-directory runs have a no-op autosave. Extend its owned promise with the same
@@ -290,11 +291,13 @@ it('records a queued continuation at launch', async () => {
   expect(store.getRun(run.id)?.status).toBe('queued');
   try {
     await semaphore.refresh();
-    await vi.waitFor(() => expect(store.getRun(run.id)?.status).toBe('waiting'), { timeout: 10_000 });
+    await waitForRunWrite(store.lifecycle, () => expect(store.getRun(run.id)?.status).toBe('waiting'));
     expect(track.mock.calls.some(([label]) => label === 'runContinuation')).toBe(true);
   } finally {
     manager.cancel(run.id);
-    await vi.waitFor(() => expect(manager.isActive(run.id)).toBe(false), { timeout: 10_000 });
+    // The run leaves the active registries inside its owned continuation work.
+    await fixtureWorkSettled(root);
+    expect(manager.isActive(run.id)).toBe(false);
   }
 }, 20_000);
 

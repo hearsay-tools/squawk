@@ -29,7 +29,7 @@ import {
 import type { WorkflowDef } from './types.ts';
 import { AutoResumeScheduler } from './run/auto-resume.ts';
 import { createFailureControl } from '../../scripts/mock-failure-control.mjs';
-import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
+import { onRunWrite, waitForRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 
 sealTestRunners();
 
@@ -490,7 +490,7 @@ describe('a run stopped by a usage limit resumes itself', () => {
     const limited = manager.startRun(workflow, { task: 'mock:limit holder' });
     await settle(limited.id);
     const waiting = manager.startRun(workflow, { task: 'mock:cezar-done work' });
-    await expect.poll(() => store.getRun(waiting.id)?.status, { timeout: 10_000 }).toBe('queued');
+    await waitForRunWrite(store.lifecycle, () => expect(store.getRun(waiting.id)?.status).toBe('queued'));
 
     // While a real appointment is ahead, sitting still is CORRECT and the watchdog must not
     // touch it — otherwise the failsafe becomes the stampede.
@@ -526,7 +526,7 @@ describe('a run stopped by a usage limit resumes itself', () => {
     const limited = manager.startRun(workflow, { task: 'mock:limit holder', worktree: false });
     await settle(limited.id);
     const waiting = manager.startRun(workflow, { task: 'mock:cezar-done work', worktree: false });
-    await expect.poll(() => store.getRun(waiting.id)?.status, { timeout: 10_000 }).toBe('queued');
+    await waitForRunWrite(store.lifecycle, () => expect(store.getRun(waiting.id)?.status).toBe('queued'));
 
     // Wedge it: the holder holds with no deadline anyone is waiting for, and nothing is running.
     setRunStatus(store, limited.id, RUN_STATUS.queued, { autoResumeAt: undefined, autoResumeAttempts: 1 });
@@ -673,9 +673,7 @@ describe('a run stopped by a usage limit resumes itself', () => {
     store.updateRun(resigned.id, { autoResumeAt: new Date(Date.now() - 1_000).toISOString() });
     const second = createFixtureManager(store, repoRoot);
     await second.recover();
-    await expect
-      .poll(() => store.getRun(resigned.id)?.autoResumeAt, { timeout: 10_000 })
-      .toBeUndefined();
+    await waitForRunWrite(store.lifecycle, () => expect(store.getRun(resigned.id)?.autoResumeAt).toBeUndefined());
     expect(store.getRun(resigned.id)?.steps.some((step) => step.id === 'continue-1')).toBe(false);
     second.dispose();
   }, 40_000);
@@ -884,7 +882,7 @@ describe('a run stopped by a usage limit resumes itself', () => {
 
     manager = createFixtureManager(store, repoRoot);
     await manager.recover();
-    await expect.poll(() => store.getRun(record.id)?.waits?.find((wait) => wait.id === timerId)?.phase, { timeout: 10_000 }).toBe('resolved');
+    await waitForRunWrite(store.lifecycle, () => expect(store.getRun(record.id)?.waits?.find((wait) => wait.id === timerId)?.phase).toBe('resolved'));
     expect(store.getRun(record.id)?.status).toBe('waiting');
     expect(store.getRun(record.id)?.steps.some((step) => step.id === 'continue-1')).toBe(false);
 

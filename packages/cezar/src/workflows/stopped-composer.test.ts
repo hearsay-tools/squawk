@@ -16,17 +16,23 @@ import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import type { RunManager } from './run.ts';
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { randomUUID } from 'node:crypto';
+import { waitForRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 
-const captured = vi.hoisted(() => ({ specs: [] as AgentRunSpec[], release: undefined as (() => void) | undefined }));
+const captured = vi.hoisted(() => ({ specs: [] as AgentRunSpec[], release: undefined as (() => void) | undefined, started: [] as Array<() => void> }));
 useRunners(fakeRunnerFactory(() => ({
   backend: 'claude', systemPromptOnResume: 'resent' as const, interrupt: async () => {},
   startSession: (spec: AgentRunSpec) => {
     captured.specs.push(spec);
+    for (const wake of captured.started.splice(0)) wake();
     return { result: new Promise(resolve => { captured.release = () => resolve({ text: 'ok', toolCalls: [], tokensUsed: 0 }); }),
       sendMessage: () => true, discardQueuedMessages: () => {}, holdsHumanInput: () => false, end: () => {}, interrupt: () => {}, open: true };
   },
 })));
 sealTestRunners();
+/** Resolves once the mocked runner has started `count` sessions: its own `startSession` call is the signal. */
+async function sessionsStarted(count: number): Promise<void> {
+  while (captured.specs.length < count) await new Promise<void>(resolve => { captured.started.push(resolve); });
+}
 const workflow = { name: 'original', source: 'built-in' as const, steps: [{ id: 'work', prompt: '{{task}}', allowedTools: ['Read'] }] };
 const roots: string[] = [];
 const managers: RunManager[] = [];
@@ -44,10 +50,8 @@ afterEach(async () => {
   managers.length = 0;
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
   captured.specs.length = 0;
+  captured.started.length = 0;
 });
-// The waits cover a run manager spawning its (mocked) session. vi.waitFor's 1 s default lost that
-// race under the full suite's load (PR #1019 CI, Vitest shard 3/3, the stopping row at 1084 ms).
-const SETTLE = { timeout: 10_000 };
 describe('stopped composer engine', { timeout: 15_000 }, () => {
   it('requeues the same untouched workflow durably, preserving prompt, attachments and execution inputs across restart', async () => {
     const { root, data, store, manager } = fixture();
@@ -70,7 +74,8 @@ describe('stopped composer engine', { timeout: 15_000 }, () => {
     const reopened = RunStore.open(data, { keepLive: true });
     const next = createFixtureManager(reopened, root); managers.push(next);
     await next.recover();
-    await vi.waitFor(() => expect(captured.specs).toHaveLength(1), SETTLE);
+    await sessionsStarted(1);
+    expect(captured.specs).toHaveLength(1);
     expect(captured.specs[0]).toMatchObject({ model: 'sonnet', effort: 'high', toolGrant: { kind: 'explicit', tools: ['Read'] }, env: { CLAUDE_CONFIG_DIR: accountDir } });
     expect(JSON.stringify(captured.specs[0])).toContain('original task');
     expect(JSON.stringify(captured.specs[0])).toContain('new request');
@@ -109,13 +114,14 @@ describe('stopped composer engine', { timeout: 15_000 }, () => {
     const live = createFixtureManager(store, root); managers.push(live);
     // This row owns session settlement, not Git setup; start the held mock directly.
     const run = live.startRun(workflow, { task: 'task', worktree: false });
-    await vi.waitFor(() => expect(captured.specs).toHaveLength(1), SETTLE);
+    await sessionsStarted(1);
+    expect(captured.specs).toHaveLength(1);
     expect(live.cancel(run.id)).toBe(true);
     expect(store.getRun(run.id)).toHaveProperty('stopping', true);
     expect(live.continueRun(run.id)).toMatchObject({ ok: false });
     captured.release?.();
-    await vi.waitFor(() => expect(store.getRun(run.id)?.status).toBe('cancelled'), SETTLE);
-    expect(store.getRun(run.id)?.stopping).not.toBe(true);
+    // `stopping` outlives the `cancelled` status until the execution's final work ends: its clearing write ends the stop.
+    await waitForRunWrite(store.lifecycle, () => expect([store.getRun(run.id)?.status, store.getRun(run.id)?.stopping]).toEqual(['cancelled', undefined]));
   });
   it('honors Stop during continuation startup and refuses buffered Send or a duplicate Continue', async () => {
     const { store, manager } = fixture();
@@ -126,9 +132,9 @@ describe('stopped composer engine', { timeout: 15_000 }, () => {
     expect(manager.continueRun(run.id)).toMatchObject({ ok: false });
     expect(manager.cancel(run.id)).toBe(true);
     expect(manager.deferMessage(run.id, [{ type: 'text', text: 'must remain draft' }])).toBe(false);
-    await vi.waitFor(() => expect(store.getRun(run.id)?.status).toBe('cancelled'), SETTLE);
+    // `stopping` outlives the `cancelled` status until the execution's final work ends: its clearing write ends the stop.
+    await waitForRunWrite(store.lifecycle, () => expect([store.getRun(run.id)?.status, store.getRun(run.id)?.stopping]).toEqual(['cancelled', undefined]));
     expect(captured.specs).toHaveLength(0);
-    expect(store.getRun(run.id)?.stopping).not.toBe(true);
   });
   it('preserves old queued messages when an empty Continue requeues without inventing a new prompt', () => {
     const { manager, store } = fixture();
