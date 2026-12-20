@@ -76,5 +76,5 @@ export function claimsManager(store: RunStore): RunManager {
 
 /** A worker generation that started and completed, as the run line leaves a worker that ran. */
 export function executedWorker(store: RunStore, workerId: string): void {
-  store.workerExecutions.commitWorkerExecutionComplete(workerId, store.workerExecutions.commitWorkerExecutionStart(workerId));
+  store.taskExecutions.commitTaskExecutionComplete(workerId, store.taskExecutions.commitTaskExecutionStart(workerId, { subject: 'worker' }));
 }

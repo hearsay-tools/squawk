@@ -84,7 +84,7 @@ it.each(['run', 'step'] as const)('validates accepted worker %s pins against the
   const identityPath = join(root, 'worker.identity.json');
   writeFileSync(identityPath, JSON.stringify(identity), { mode: 0o600 });
   const store = { getRun: () => ({ delegation: { role: 'worker' }, runner: 'claude', agentProfile: 'work', ...pin }),
-    workerExecutions: { identityPath: () => identityPath } } as unknown as Parameters<typeof workerIdentity>[0];
+    taskExecutions: { identityPath: () => identityPath } } as unknown as Parameters<typeof workerIdentity>[0];
   expect(() => workerIdentity(store, root, 'worker', 'first', selected)).toThrow(AGENT_MODELS_LOCKED_ERROR);
   expect(workerIdentity(store, root, 'worker', 'first', testHome())).toEqual(identity);
 });

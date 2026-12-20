@@ -31,7 +31,7 @@ describe('explicit destroy of a worker that holds work', { timeout: 30_000 }, ()
   it('keeps process in a refusal while the worker execution has not completed', async () => {
     await cadence();
     const { workerId, workspace } = await settled(false);
-    f.store.workerExecutions.commitWorkerExecutionStart(workerId);
+    f.store.taskExecutions.commitTaskExecutionStart(workerId, { subject: 'worker' });
     writeFileSync(join(workspace.path, 'notes.txt'), 'unsaved');
     expect(await f.service.destroy(f.caller, { workerId })).toMatchObject({ state: 'incomplete', remaining: ['process', 'worktree', 'branch'],
       work: { uncommittedFiles: 1, commits: 0 } });

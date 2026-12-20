@@ -91,8 +91,8 @@ describe('terminal delegation checkpoint reconciliation (#661)', () => {
 
   const verifySettled = async () => {
     for (const { workerId } of [a, b]) {
-      const generation = store.workerExecutions.commitWorkerExecutionStart(workerId);
-      expect(store.workerExecutions.commitWorkerExecutionComplete(workerId, generation)).toBe(true);
+      const generation = store.taskExecutions.commitTaskExecutionStart(workerId, { subject: 'worker' });
+      expect(store.taskExecutions.commitTaskExecutionComplete(workerId, generation)).toBe(true);
     }
     // First repair the missing projections. Only a subsequent clean pass can certify them.
     await manager.recover();
@@ -234,7 +234,7 @@ describe('terminal delegation checkpoint reconciliation (#661)', () => {
 
   it.each(['dispose', 'failure', 'foreign', 'completed'] as const)('selected starting-proof readiness retains guard and rechecks %s', async outcome => {
     manager.dispose();
-    const generation = store.workerExecutions.commitWorkerExecutionStart(a.workerId);
+    const generation = store.taskExecutions.commitTaskExecutionStart(a.workerId, { subject: 'worker' });
     store.persistence.flush(); store.close();
     const dataDir = join(root, '.ai/squawk');
     // Prior-boot proof makes exit conclusive, independent of ambient process enumeration.
@@ -267,16 +267,16 @@ describe('terminal delegation checkpoint reconciliation (#661)', () => {
     expect(rescues).toHaveLength(1);
     await rescues[0]![1];
     expect(settlement).not.toHaveBeenCalled();
-    expect(store.workerExecutions.readWorkerExecution(a.workerId)).toMatchObject({ phase: 'starting', generation });
+    expect(store.taskExecutions.readTaskExecution(a.workerId)).toMatchObject({ phase: 'starting', generation });
     if (outcome === 'dispose') manager.dispose();
     if (outcome === 'foreign') {
       const refusal = store.claims.writeRefusal.bind(store.claims);
       vi.spyOn(store.claims, 'writeRefusal').mockImplementation(id => id === a.workerId ? 'RUN_IN_USE_ELSEWHERE' : refusal(id));
     }
-    if (outcome === 'completed') expect(store.workerExecutions.commitWorkerExecutionComplete(a.workerId, generation)).toBe(true);
+    if (outcome === 'completed') expect(store.taskExecutions.commitTaskExecutionComplete(a.workerId, generation)).toBe(true);
     release(); if (rejection) await rejection; else await recovery;
     expect(settlement).not.toHaveBeenCalled();
-    expect(store.workerExecutions.readWorkerExecution(a.workerId)?.phase).toBe(outcome === 'completed' ? 'complete' : 'starting');
+    expect(store.taskExecutions.readTaskExecution(a.workerId)?.phase).toBe(outcome === 'completed' ? 'complete' : 'starting');
     expect(store.eventLog.readEvents(a.workerId).some(e => e.type === 'lifecycle' && /execution was finalized/.test(String(e.message)))).toBe(false);
     store.close();
   });

@@ -51,9 +51,9 @@ describe('bundled worker CLI', { timeout: 20_000 }, () => {
     f.manager.cancel(workerId);
     await f.manager.awaitRunTermination(workerId, 10_000);
     f.store.updateStep(workerId, 'task', { status: STEP_STATUS.done, sessionId: 'previous-session', backend: 'claude' });
-    const generation = f.store.workerExecutions.commitWorkerExecutionStart(workerId);
+    const generation = f.store.taskExecutions.commitTaskExecutionStart(workerId, { subject: 'worker' });
     setRunStatus(f.store, workerId, RUN_STATUS.done);
-    f.store.workerExecutions.commitWorkerExecutionComplete(workerId, generation);
+    f.store.taskExecutions.commitTaskExecutionComplete(workerId, generation);
     expect(await runWorkerCommand(['resume', workerId, 'Fix review'], env)).toBe(0);
     expect(json()).toEqual({ workerId, continued: true });
   });

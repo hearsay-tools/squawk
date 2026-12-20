@@ -58,7 +58,7 @@ function fakeStore(repo: string, runs: RunRecord[]): RetentionStore & { runs: Ru
     runs,
     taskResults: { read: unused, commit: unused },
     eventLog: { readEventsAsync: unused },
-    workerExecutions: { readWorkerExecution: () => undefined },
+    taskExecutions: { readTaskExecution: () => undefined },
     claims: { sourceDataDir: () => projectPaths(repo).write },
     queries: { listRunsWithWorktree: () => runs.filter((r) => r.worktreePath !== undefined && r.worktreeReclaimedAt === undefined) },
     getRun: (id) => runs.find((r) => r.id === id),

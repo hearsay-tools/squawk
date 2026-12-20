@@ -128,7 +128,7 @@ export class ContinuationAcceptance {
     if (modelError) return modelError;
     const effort = continuation.normalizeWorkerOverrideEffort(opts.effort);
     if (!effort.ok) return effort;
-    const raw = readWorkerIdentity(this.context.store.workerExecutions, runId);
+    const raw = readWorkerIdentity(this.context.store.taskExecutions, runId);
     if (raw?.kind !== 'accepted') return undefined;
     const previous = resolveWorkerIdentity(admitted.run, raw);
     const model = opts.model === undefined ? undefined : opts.model.trim();
@@ -148,7 +148,7 @@ export class ContinuationAcceptance {
     let identityStaged = false;
     try {
       if (workerOverride) {
-        this.context.store.workerExecutions.updateWorkerIdentity(runId, { ...workerOverride.previous, pending: workerOverride.pending });
+        this.context.store.taskExecutions.updateWorkerIdentity(runId, { ...workerOverride.previous, pending: workerOverride.pending });
         identityStaged = true;
       }
       // Build the job from a detached projection so a checkpoint refusal leaves the held RunRecord untouched.
@@ -223,7 +223,7 @@ export class ContinuationAcceptance {
     let identityStaged = alreadyStaged;
     try {
       if (workerOverride && !identityStaged) {
-        this.context.store.workerExecutions.updateWorkerIdentity(runId, { ...workerOverride.previous, pending: workerOverride.pending });
+        this.context.store.taskExecutions.updateWorkerIdentity(runId, { ...workerOverride.previous, pending: workerOverride.pending });
         identityStaged = true;
       }
       // Use the throwing transactional commit so identity finalization never outruns runs.db.
@@ -242,7 +242,7 @@ export class ContinuationAcceptance {
 
   private finalizeWorkerIdentity(runId: string, identity: AcceptedWorkerIdentity): void {
     try {
-      this.context.store.workerExecutions.updateWorkerIdentity(runId, identity);
+      this.context.store.taskExecutions.updateWorkerIdentity(runId, identity);
     } catch { /* best-effort; crash-recovery pending reconciles against runs.db on read */ }
   }
 

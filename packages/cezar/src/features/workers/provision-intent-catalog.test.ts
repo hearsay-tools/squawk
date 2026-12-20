@@ -118,7 +118,7 @@ describe('manager session delegation lifecycle', { timeout: 15_000 }, () => {
     const dir = join(f.root, '.ai/squawk/workflows'); mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'review.yaml'), 'name: review\nsteps:\n  - id: inspect\n    prompt: "Review: {{task}}"\n  - id: verify\n    command: "true"\n');
     const a = await acceptIdentityWorker(undefined, undefined, { workflow: 'review' });
-    expect(readWorkerIdentity(f.store.workerExecutions, a.child.workerId)).toMatchObject({ workflowHash: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(readWorkerIdentity(f.store.taskExecutions, a.child.workerId)).toMatchObject({ workflowHash: expect.stringMatching(/^[0-9a-f]{64}$/) });
     if (mode === 'continue') {
       await launchAccepted(a, mode); await until(() => sessions.length === 2);
       sessions[1]!.finish(); expect(await f.manager.awaitRunTermination(a.child.workerId, 15000)).toBe(true);

@@ -29,7 +29,7 @@ describe('per-step worker identity across mixed-runner chains', { timeout: 15_00
     const home = join(f.root, 'codex-account'); mkdirSync(home); vi.stubEnv('CODEX_HOME', home);
     writeFileSync(join(home, 'config.toml'), 'model = "gpt-5.1-codex"');
     const a = await acceptIdentityWorker(undefined, { allowedTools: [], bashAllowlist: [] }, { backend: 'codex', context: { text: 'selected context only' } });
-    expect(readWorkerIdentity(f.store.workerExecutions, a.child.workerId)).toMatchObject({ account: { provider: 'codex', homePath: home }, model: 'gpt-5.1-codex', grants: { allowedTools: [], bashAllowlist: [] } });
+    expect(readWorkerIdentity(f.store.taskExecutions, a.child.workerId)).toMatchObject({ account: { provider: 'codex', homePath: home }, model: 'gpt-5.1-codex', grants: { allowedTools: [], bashAllowlist: [] } });
     writeFileSync(join(home, 'config.toml'), 'model = "gpt-5.1-codex-mini"');
     await launchAccepted(a, mode); await until(() => sessions.length === 2);
     expect(sessions[1]!.spec.userPrompt).toContain('selected context only');
@@ -54,7 +54,7 @@ describe('per-step worker identity across mixed-runner chains', { timeout: 15_00
     // Run-level columns follow the first agent step; the identity pins both.
     expect(worker).toMatchObject({ runner: 'codex', model: 'gpt-5.1-codex', agentProfile: 'default' });
     expect(worker.effort).toBeUndefined();
-    expect(readWorkerIdentity(f.store.workerExecutions, worker.id)).toMatchObject({ account: { provider: 'codex', homePath: codexHome }, steps: [
+    expect(readWorkerIdentity(f.store.taskExecutions, worker.id)).toMatchObject({ account: { provider: 'codex', homePath: codexHome }, steps: [
       { stepId: 'implement', account: { provider: 'codex', profileId: 'default', homePath: codexHome }, model: 'gpt-5.1-codex', grants: { allowedTools: ['Read'] } },
       { stepId: 'review', account: { provider: 'claude', profileId: 'account-a', homePath: a.home }, model: 'haiku', effort: 'high' },
     ] });
@@ -312,7 +312,7 @@ describe('per-step worker identity across mixed-runner chains', { timeout: 15_00
     const path = join(f.root, '.ai/squawk/runs', `${a.child.workerId}.identity.json`);
     const { steps: _steps, ...legacy } = JSON.parse(readFileSync(path, 'utf8'));
     expect(_steps).toHaveLength(1); writeFileSync(path, JSON.stringify(legacy));
-    expect(readWorkerIdentity(f.store.workerExecutions, a.child.workerId)).not.toHaveProperty('steps');
+    expect(readWorkerIdentity(f.store.taskExecutions, a.child.workerId)).not.toHaveProperty('steps');
     await launchAccepted(a, mode); await until(() => sessions.length === 2);
     if (mode === 'continue') {
       sessions[1]!.finish(); expect(await f.manager.awaitRunTermination(a.child.workerId, 15000)).toBe(true);
@@ -340,7 +340,7 @@ describe('per-step worker identity across mixed-runner chains', { timeout: 15_00
     });
     expect(sessions[2]!.spec.env?.CLAUDE_CONFIG_DIR).toBe(a.home);
     expect(f.store.getRun(a.child.workerId)).toMatchObject({ runner: 'claude', model: 'sonnet', effort: 'medium' });
-    expect(readWorkerIdentity(f.store.workerExecutions, a.child.workerId)).toMatchObject({
+    expect(readWorkerIdentity(f.store.taskExecutions, a.child.workerId)).toMatchObject({
       model: 'sonnet', effort: 'medium', account: { provider: 'claude', homePath: a.home },
       grants: { allowedTools: ['Read'], bashAllowlist: ['git status'] },
     });
@@ -360,7 +360,7 @@ describe('per-step worker identity across mixed-runner chains', { timeout: 15_00
     expect(f.manager.cancel(a.child.workerId)).toBe(true);
     expect(await f.manager.awaitRunTermination(a.child.workerId, 15000)).toBe(true);
     await f.releaseAdmission();
-    const spy = vi.spyOn(f.store.workerExecutions, 'commitWorkerExecutionStart').mockImplementationOnce(() => {
+    const spy = vi.spyOn(f.store.taskExecutions, 'commitTaskExecutionStart').mockImplementationOnce(() => {
       throw new Error('simulated checkpoint refusal');
     });
     const refused = f.manager.continueRun(a.child.workerId, { text: 'retry', model: 'sonnet', effort: 'low' });
@@ -368,14 +368,14 @@ describe('per-step worker identity across mixed-runner chains', { timeout: 15_00
     expect(refused).toMatchObject({ ok: false });
     // Both public run record and private identity keep the original settings so a retry succeeds.
     expect(f.store.getRun(a.child.workerId)).toMatchObject({ model: 'haiku', effort: 'high' });
-    expect(readWorkerIdentity(f.store.workerExecutions, a.child.workerId)).toMatchObject({ model: 'haiku', effort: 'high' });
-    expect(readWorkerIdentity(f.store.workerExecutions, a.child.workerId)).not.toHaveProperty('pending');
+    expect(readWorkerIdentity(f.store.taskExecutions, a.child.workerId)).toMatchObject({ model: 'haiku', effort: 'high' });
+    expect(readWorkerIdentity(f.store.taskExecutions, a.child.workerId)).not.toHaveProperty('pending');
 
     expect(f.manager.continueRun(a.child.workerId, { text: 'retry', model: 'sonnet', effort: 'low' })).toEqual({ ok: true });
     await until(() => sessions.length === 2);
     expect(sessions[1]!.spec).toMatchObject({ model: 'sonnet', effort: 'low' });
-    expect(readWorkerIdentity(f.store.workerExecutions, a.child.workerId)).toMatchObject({ model: 'sonnet', effort: 'low' });
-    expect(readWorkerIdentity(f.store.workerExecutions, a.child.workerId)).not.toHaveProperty('pending');
+    expect(readWorkerIdentity(f.store.taskExecutions, a.child.workerId)).toMatchObject({ model: 'sonnet', effort: 'low' });
+    expect(readWorkerIdentity(f.store.taskExecutions, a.child.workerId)).not.toHaveProperty('pending');
   });
 
   it('does not finalize untouched worker identity when runs.db fails to persist, and recovers after restart', async () => {
@@ -404,8 +404,8 @@ describe('per-step worker identity across mixed-runner chains', { timeout: 15_00
     await restartedManager.recover();
 
     expect(restartedStore.getRun(a.child.workerId)).toMatchObject({ status: RUN_STATUS.cancelled, model: 'haiku', effort: 'high' });
-    expect(readWorkerIdentity(restartedStore.workerExecutions, a.child.workerId)).toMatchObject({ model: 'haiku', effort: 'high' });
-    expect(readWorkerIdentity(restartedStore.workerExecutions, a.child.workerId)).not.toHaveProperty('pending');
+    expect(readWorkerIdentity(restartedStore.taskExecutions, a.child.workerId)).toMatchObject({ model: 'haiku', effort: 'high' });
+    expect(readWorkerIdentity(restartedStore.taskExecutions, a.child.workerId)).not.toHaveProperty('pending');
     expect(restartedManager.continueRun(a.child.workerId, { text: 'retry after restart', model: 'sonnet', effort: 'low' })).toEqual({ ok: true });
     await until(() => sessions.some(entry => entry.spec.env?.HSQ_TASK_ID === a.child.workerId));
     const launched = sessions.find(entry => entry.spec.env?.HSQ_TASK_ID === a.child.workerId)!;
@@ -429,7 +429,7 @@ describe('per-step worker identity across mixed-runner chains', { timeout: 15_00
     await until(() => sessions.length === 2);
     expect(sessions[1]!.spec).toMatchObject({ model: 'gpt-5.1-codex-mini', effort: 'medium' });
     expect(sessions[1]!.spec.env?.CODEX_HOME).toBe(codexHome);
-    expect(readWorkerIdentity(f.store.workerExecutions, a.child.workerId)).toMatchObject({
+    expect(readWorkerIdentity(f.store.taskExecutions, a.child.workerId)).toMatchObject({
       model: 'gpt-5.1-codex-mini',
       effort: 'medium',
       steps: [
@@ -447,20 +447,20 @@ describe('per-step worker identity across mixed-runner chains', { timeout: 15_00
     expect(await f.manager.awaitRunTermination(a.child.workerId, 15000)).toBe(true);
 
     // 1. Crash after staging pending identity, BEFORE runs.db commits.
-    const before = readWorkerIdentity(f.store.workerExecutions, a.child.workerId) as AcceptedWorkerIdentity;
+    const before = readWorkerIdentity(f.store.taskExecutions, a.child.workerId) as AcceptedWorkerIdentity;
     const stagedPatch = patchWorkerIdentity(f.store.getRun(a.child.workerId)!, before, undefined, { model: 'sonnet', effort: 'low' })!;
-    f.store.workerExecutions.updateWorkerIdentity(a.child.workerId, { ...before, pending: stagedPatch.pending });
+    f.store.taskExecutions.updateWorkerIdentity(a.child.workerId, { ...before, pending: stagedPatch.pending });
     expect(f.manager.continueRun(a.child.workerId, { text: 'recover before commit', model: 'sonnet', effort: 'medium' })).toEqual({ ok: true });
     await until(() => sessions.length === 3);
     expect(sessions[2]!.spec).toMatchObject({ model: 'sonnet', effort: 'medium' });
-    expect(readWorkerIdentity(f.store.workerExecutions, a.child.workerId)).not.toHaveProperty('pending');
+    expect(readWorkerIdentity(f.store.taskExecutions, a.child.workerId)).not.toHaveProperty('pending');
 
     // 2. Crash after runs.db commits, BEFORE finalizing the pending identity.
     sessions[2]!.finish('done 2');
     expect(await f.manager.awaitRunTermination(a.child.workerId, 15000)).toBe(true);
-    const current = readWorkerIdentity(f.store.workerExecutions, a.child.workerId) as AcceptedWorkerIdentity;
+    const current = readWorkerIdentity(f.store.taskExecutions, a.child.workerId) as AcceptedWorkerIdentity;
     const afterPatch = patchWorkerIdentity(f.store.getRun(a.child.workerId)!, current, undefined, { model: 'opus', effort: 'low' })!;
-    f.store.workerExecutions.updateWorkerIdentity(a.child.workerId, { ...current, pending: afterPatch.pending });
+    f.store.taskExecutions.updateWorkerIdentity(a.child.workerId, { ...current, pending: afterPatch.pending });
     f.store.updateRun(a.child.workerId, afterPatch.runPatch);
     f.store.persistence.flush();
     expect(f.manager.continueRun(a.child.workerId, { text: 'recover after commit' })).toEqual({ ok: true });

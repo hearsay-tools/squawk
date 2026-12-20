@@ -292,7 +292,7 @@ describe('createStoreOwnedRun mirrors top-level workspace on workers', () => {
         steps: [],
       }),
       writeWorkerIdentity: () => {},
-      writeWorkerExecution: () => {},
+      writeTaskExecution: () => {},
       commitIndex: (input) => {
         for (const [id, rec] of input) {
           committed.set(id, rec);

@@ -117,11 +117,7 @@ export function parentCompletionBlockers(context: RunModuleContext, host: Comple
   ])];
   return parentReadiness(parent, family, workerIds.map(workerId => {
     const run = context.store.getRun(workerId) ?? supervisedById.get(workerId);
-    const terminated = !run
-      ? false
-      : run.delegation?.role === 'worker'
-        ? context.store.workerExecutions.readWorkerExecution(workerId)?.phase === 'complete'
-        : isTaskExecutionEnded(run, context.store, id => host.isActive(id));
+    const terminated = run ? isTaskExecutionEnded(run, context.store, id => host.isActive(id)) : false;
     return {
       workerId,
       run,

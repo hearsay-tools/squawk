@@ -320,7 +320,7 @@ if (group === 'parent-cancellation') {
     expect(store.getRun(completed)?.status).toBe(RUN_STATUS.review);
     expect(readFileSync(join(store.getRun(completed)!.worktreePath!, 'shared.txt'), 'utf8')).toBe('retained\n');
     expect(store.taskResults.read(completed, { parentId: p.id })?.diffSnapshot).toContain('+retained');
-    expect(store.workerExecutions.readWorkerExecution(live)?.phase).toBe('complete');
+    expect(store.taskExecutions.readTaskExecution(live)?.phase).toBe('complete');
     expect(store.getRun(live)?.worktreePath && existsSync(store.getRun(live)!.worktreePath!)).toBe(true);
   }, 90_000);
 }

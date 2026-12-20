@@ -402,7 +402,7 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
     expect(finish.completionGate(rootRun.id)).toBe('accept');
   });
 
-  it('preserves main verdicts for humanFinish completionMayPass with unansweredQuestions, deleted workers, and workerExecutions overrides', async () => {
+  it('preserves main verdicts for humanFinish completionMayPass with unansweredQuestions, deleted workers, and taskExecutions overrides', async () => {
     const { activeRun, registry, delegationObligations, completionGate } = await loadFreshModules();
     delegationObligations.registerDelegationCompletionObligations();
     registry.sealCompletionObligations();
@@ -452,21 +452,19 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
 
     // 2. Deleted worker: settled + cleanup 'complete' clears; missing/incomplete stays outstanding (matching main).
     const readResult = vi.spyOn(store.taskResults, 'read');
-    const readWorkerExec = vi.spyOn(store.workerExecutions, 'readWorkerExecution');
     const readTaskState = vi.spyOn(store.taskExecutions, 'readTaskExecutionState');
 
     readResult.mockReturnValue(undefined);
-    readWorkerExec.mockReturnValue({ generation: randomUUID(), phase: 'complete' });
-    readTaskState.mockReturnValue('absent');
+    readTaskState.mockReturnValue({ generation: randomUUID(), phase: 'complete' });
 
     const blockersMissingDeleted = completionGate.parentCompletionBlockers(context, questionHost, rootRun.id);
-    // Deleted worker has no retained result -> outstanding; liveWorker uses workerExecutions ('complete') despite taskExecutions ('absent') -> uncollected.
+    // Deleted worker has no retained result -> outstanding; liveWorker has complete execution state -> uncollected.
     expect(blockersMissingDeleted).toEqual([
       { workerId: deletedWorkerId, reason: 'outstanding' },
       { workerId: liveWorker.id, reason: 'uncollected' },
     ]);
 
-    // Retained settled + cleanup: 'complete' clears deleted worker; workerExecutions undefined while taskExecutions 'complete' keeps worker outstanding (matching main).
+    // Retained settled + cleanup: 'complete' clears deleted worker; absent execution state keeps liveWorker outstanding.
     readResult.mockImplementation((_runId, opts) => (opts?.scope === 'deleted' ? {
       result: {
         taskId: deletedWorkerId,
@@ -487,8 +485,7 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
         artifacts: { state: 'available', items: [], truncated: false },
       },
     } : undefined));
-    readWorkerExec.mockReturnValue(undefined);
-    readTaskState.mockReturnValue({ generation: randomUUID(), phase: 'complete' });
+    readTaskState.mockReturnValue('absent');
 
     const blockersCompleteDeleted = completionGate.parentCompletionBlockers(context, questionHost, rootRun.id);
     expect(blockersCompleteDeleted).toEqual([
@@ -525,7 +522,7 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
       unused('worktreeAutosave'),
       unused('line'),
       unused('autoResumeScheduler'),
-      unused('workerExecutions'),
+      unused('taskExecutions'),
       gateHost,
       unused<ConstructorParameters<typeof runSettlement.RunSettlement>[8]>('settlementHost', {
         active,

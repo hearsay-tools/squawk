@@ -29,7 +29,6 @@ import type {
   RunQueries,
   RunRetention,
   TaskExecutions,
-  WorkerExecutions,
 } from '../runs/ports.ts';
 import type { ReclaimStore } from '../runs/removal-slots.ts';
 import { hostsLiveSharedWorker, SHARED_HOST_REFUSAL } from '../runs/shared-hosts.ts';
@@ -95,9 +94,6 @@ export interface TaskRemovalStore {
   readonly eventLog?: Partial<Pick<RunEventLog, 'appendEvent' | 'readEventsAsync'>> | undefined;
   readonly taskExecutions?: Partial<Pick<TaskExecutions,
     'readTaskExecution' | 'readTaskExecutionState' | 'readTaskProcesses' | 'taskResourceHolders' | 'taskResourcesSafe' | 'scopes'
-  >> | undefined;
-  readonly workerExecutions?: Partial<Pick<WorkerExecutions,
-    'readWorkerExecution' | 'readWorkerProcesses' | 'workerResourceHolders' | 'workerResourcesSafe' | 'scopes'
   >> | undefined;
   readonly taskResults?: ReclaimStore['taskResults'] | undefined;
 }
@@ -203,9 +199,7 @@ function initialResources(run: RunRecord, target: RemovalTarget, removeBranch: b
 }
 
 function readTaskProcessRecord(store: TaskRemovalStore, runId: string, generation: string) {
-  if (store.taskExecutions?.readTaskProcesses) return store.taskExecutions.readTaskProcesses(runId, generation);
-  if (store.workerExecutions?.readWorkerProcesses) return store.workerExecutions.readWorkerProcesses(runId, generation);
-  return 'absent' as const;
+  return store.taskExecutions?.readTaskProcesses?.(runId, generation) ?? ('absent' as const);
 }
 
 /** Why the task's scope is not this controller's to stop: its execution or process record is
@@ -215,7 +209,9 @@ export function foreignControl(store: TaskRemovalStore, runId: string, worker = 
   const label = worker ? 'worker' : 'task';
   const execState = store.taskExecutions?.readTaskExecutionState?.(runId);
   if (execState === 'unknown') return `${label} execution record is unreadable`;
-  const execution = typeof execState === 'object' ? execState : store.workerExecutions?.readWorkerExecution?.(runId);
+  const execution = execState === undefined
+    ? store.taskExecutions?.readTaskExecution?.(runId)
+    : execState === 'absent' ? undefined : execState;
   if (!execution) return undefined;
   const record = readTaskProcessRecord(store, runId, execution.generation);
   if (record === 'unknown') return `${label} process record is unreadable`;
@@ -484,7 +480,7 @@ async function runPhase1PreCheck(ctx: PhaseContext): Promise<TaskRemovalResult |
   if (reclaimError) return reclaimError;
   const workBlocker = await preCheckWork(repoRoot, target, options, removeBranch);
   if (!workBlocker) return undefined;
-  const settled = isWorker && store.workerExecutions?.readWorkerExecution?.(runId)?.phase === 'complete';
+  const settled = isWorker && store.taskExecutions?.readTaskExecution?.(runId)?.phase === 'complete';
   const remaining: RemovalResource[] = settled || options.mode === 'reclaim' ? resources : ['process', ...resources];
   return { runId, state: 'incomplete', remaining, error: workBlocker.error, ...(workBlocker.work ? { work: workBlocker.work } : {}) };
 }

@@ -15,7 +15,7 @@ export interface RunSlot {
   imageSeq?: number;
   /** The last "retained; continuation unavailable" note, owned by `WakeRetries`. */
   retainedNote?: string;
-  /** A Stop accepted for the worker's current generation, owned by `WorkerExecutions`. */
+  /** A Stop accepted for the worker's current generation, owned by `TaskExecutions`. */
   workerStopped?: true;
   /** The memory guard is closing this execution's session, owned by `MemoryGuard`. */
   memoryPausing?: true;

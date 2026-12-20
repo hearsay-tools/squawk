@@ -46,34 +46,33 @@ describe('saved worker sidecar files', () => {
   });
 
   it('reads the identity, execution, process and scope records an earlier Squawk wrote', () => {
-    expect(readWorkerIdentity(store.workerExecutions, ID)).toEqual({ kind: 'accepted', account: codex, grants: {}, model: 'gpt-5.1-codex', effort: 'high',
+    expect(readWorkerIdentity(store.taskExecutions, ID)).toEqual({ kind: 'accepted', account: codex, grants: {}, model: 'gpt-5.1-codex', effort: 'high',
       contextHash: 'a'.repeat(64), workflowHash: 'b'.repeat(64), steps: [
         { stepId: 'implement', account: codex, grants: {}, model: 'gpt-5.1-codex', effort: 'high' },
         { stepId: 'review', account: claude, grants: { allowedTools: ['Read'], bashAllowlist: ['git diff'] }, model: 'opus' },
       ] });
-    expect(store.workerExecutions.readWorkerExecution(ID)).toEqual({ generation: GENERATION, phase: 'complete', interrupted: true,
+    expect(store.taskExecutions.readTaskExecution(ID)).toEqual({ generation: GENERATION, phase: 'complete', interrupted: true,
       scratchCleanup: { resourceId: '9a4f2e6c-1b73-4d58-a0e9-5c3d8b7f1e26', path: `/home/worker/project/.ai/squawk/worktrees/${ID}` } });
-    expect(store.workerExecutions.readWorkerProcesses(ID, GENERATION)).toEqual({ generation: GENERATION, controller: { pid: 4242, startToken: 'linux:123456' },
+    expect(store.taskExecutions.readTaskProcesses(ID, GENERATION)).toEqual({ generation: GENERATION, controller: { pid: 4242, startToken: 'linux:123456' },
       processes: [{ pid: 4243, startToken: 'linux:123460', pgid: 4243 }, { pid: 4250, startToken: 'linux:123470' }] });
-    expect(store.taskExecutions.readWorkerScope(ID)).toEqual(scope);
     expect(store.taskExecutions.readTaskScope(ID)).toEqual(scope);
     expect(store.taskExecutions.scopes).toBe(store.taskExecutions.scopes);
   });
 
   it('reads a process record of another generation as unknown, and a missing one as absent', () => {
-    expect(store.workerExecutions.readWorkerProcesses(ID, '00000000-0000-4000-8000-000000000000')).toBe('unknown');
+    expect(store.taskExecutions.readTaskProcesses(ID, '00000000-0000-4000-8000-000000000000')).toBe('unknown');
     rmSync(sidecar('processes'));
     rmSync(sidecar('scope'));
-    expect(store.workerExecutions.readWorkerProcesses(ID, GENERATION)).toBe('absent');
-    expect(store.taskExecutions.readWorkerScope(ID)).toBe('absent');
+    expect(store.taskExecutions.readTaskProcesses(ID, GENERATION)).toBe('absent');
+    expect(store.taskExecutions.readTaskScope(ID)).toBe('absent');
   });
 
   it('refuses a record that others may read', () => {
     for (const kind of ['identity', 'execution', 'processes', 'scope']) chmodSync(sidecar(kind), 0o644);
-    expect(readWorkerIdentity(store.workerExecutions, ID)).toBeUndefined();
-    expect(store.workerExecutions.readWorkerExecution(ID)).toBeUndefined();
-    expect(store.workerExecutions.readWorkerProcesses(ID, GENERATION)).toBe('unknown');
-    expect(store.taskExecutions.readWorkerScope(ID)).toBe('unknown');
+    expect(readWorkerIdentity(store.taskExecutions, ID)).toBeUndefined();
+    expect(store.taskExecutions.readTaskExecution(ID)).toBeUndefined();
+    expect(store.taskExecutions.readTaskProcesses(ID, GENERATION)).toBe('unknown');
+    expect(store.taskExecutions.readTaskScope(ID)).toBe('unknown');
   });
 
   it('refuses a record that is a symbolic link', () => {
@@ -86,16 +85,16 @@ describe('saved worker sidecar files', () => {
         rmSync(sidecar(kind));
         symlinkSync(target, sidecar(kind));
       }
-      expect(readWorkerIdentity(store.workerExecutions, ID)).toBeUndefined();
-      expect(store.workerExecutions.readWorkerExecution(ID)).toBeUndefined();
-      expect(store.workerExecutions.readWorkerProcesses(ID, GENERATION)).toBe('unknown');
-      expect(store.taskExecutions.readWorkerScope(ID)).toBe('unknown');
+      expect(readWorkerIdentity(store.taskExecutions, ID)).toBeUndefined();
+      expect(store.taskExecutions.readTaskExecution(ID)).toBeUndefined();
+      expect(store.taskExecutions.readTaskProcesses(ID, GENERATION)).toBe('unknown');
+      expect(store.taskExecutions.readTaskScope(ID)).toBe('unknown');
     } finally { rmSync(elsewhere, { recursive: true, force: true }); }
   });
 
   it('writes a scope record with the same bytes', () => {
     rmSync(sidecar('scope'));
-    store.taskExecutions.writeWorkerScope(ID, scope);
+    store.taskExecutions.writeTaskScope(ID, scope);
     expect(readFileSync(sidecar('scope'), 'utf8')).toBe(readFileSync(join(FIXTURES, `${ID}.scope.json`), 'utf8'));
   });
 });

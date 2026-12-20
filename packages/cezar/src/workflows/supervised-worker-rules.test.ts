@@ -34,7 +34,7 @@ const family = (...runs: RunRecord[]) => {
   const all = runs.length ? runs : [root(), isolated(W), isolated(S), child()];
   const getRun = (id: string) => all.find(run => run.id === id);
   const workers = () => all.filter(run => run.delegation?.role === 'worker');
-  return { getRun, listWorkersOf: (id: string) => id === R ? workers() : [], queries: { listOwnedWorkers: (id: string) => id === R ? workers() : [], listWorkersOf: (id: string) => id === R ? workers() : [] }, workerExecutions: { readWorkerExecution: () => undefined } };
+  return { getRun, listWorkersOf: (id: string) => id === R ? workers() : [], queries: { listOwnedWorkers: (id: string) => id === R ? workers() : [], listWorkersOf: (id: string) => id === R ? workers() : [] }, taskExecutions: { readTaskExecution: () => undefined } };
 };
 const refusal = (check: () => void) => { try { check(); return undefined; } catch (error) { return (error as { code?: string }).code; } };
 

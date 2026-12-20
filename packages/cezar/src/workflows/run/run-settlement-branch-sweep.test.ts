@@ -41,7 +41,7 @@ function settlement(root: string, store: RunStore, sweepBranches?: (keep: number
   const context = { createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/squawk'), work, semaphore, disposed: () => false, sweepBranches };
   const host = unused<ConstructorParameters<typeof RunSettlement>[8]>('RunSettlement.host', { claimWorktreeReclaim: () => null });
   return new RunSettlement(context, unused('HumanWaits'), unused('WorkerQuestions'), unused('WorktreeAutosave'),
-    unused('RunLine'), unused('AutoResumeScheduler'), unused('WorkerExecutions'),
+    unused('RunLine'), unused('AutoResumeScheduler'), unused('TaskExecutions'),
     unused('CompletionGateHost'), host, '', '');
 }
 

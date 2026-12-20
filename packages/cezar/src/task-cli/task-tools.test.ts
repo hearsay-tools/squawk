@@ -393,7 +393,7 @@ async function createDualSurfaceHarness(): Promise<DualSurfaceHarness> {
         : existing.generation;
       setRunStatus(store, childId, status, { finishedAt: new Date().toISOString() });
       if (existing?.phase !== 'complete') {
-        store.taskExecutions.commitWorkerExecutionComplete(childId, generation);
+        store.taskExecutions.commitTaskExecutionComplete(childId, generation);
       }
       manager.reconcileWorkerWaits();
     },

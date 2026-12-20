@@ -44,14 +44,8 @@ export class TaskExecutions {
   /** Kept here: the callbacks of `proveRunTermination` calls in flight, not per-run memory. */
   private readonly terminationWaiters = new Set<() => void>();
 
-  private isWorkerRun(runId: string): boolean {
-    try { return this.context.store.getRun(runId)?.delegation?.role === 'worker'; } catch { return false; }
-  }
-
   private readExecution(runId: string) {
-    return this.isWorkerRun(runId)
-      ? this.context.store.workerExecutions.readWorkerExecution(runId)
-      : this.context.store.taskExecutions.readTaskExecution(runId);
+    return this.context.store.taskExecutions.readTaskExecution(runId);
   }
 
   private admitExistingExecution(runId: string, isWorker: boolean, admitted: boolean): boolean {
@@ -88,9 +82,10 @@ export class TaskExecutions {
       if (refusal) throw refusal;
     }
     if (this.admitExistingExecution(runId, isWorker, admitted)) return;
-    const generation = isWorker
-      ? this.context.store.workerExecutions.commitWorkerExecutionStart(runId)
-      : this.context.store.taskExecutions.commitTaskExecutionStart(runId);
+    const generation = this.context.store.taskExecutions.commitTaskExecutionStart(
+      runId,
+      isWorker ? { subject: 'worker' } : undefined,
+    );
     let resolve!: () => void;
     const promise = new Promise<void>(done => { resolve = done; });
     this.executions.set(runId, { generation, isWorker, admitted, promise, resolve, sessions: new Set(), turns: new Set(), deliveries: new Set() });
@@ -114,8 +109,7 @@ export class TaskExecutions {
       if (execution.turns.size) await Promise.allSettled([...execution.turns]);
       if (execution.deliveries.size) await Promise.allSettled([...execution.deliveries]);
       if (isWorker) await this.settleWorkspace(runId, generation);
-      const scopes = isWorker ? this.context.store.workerExecutions.scopes : this.context.store.taskExecutions.scopes;
-      await scopes.releaseKeeperIfIdle(runId);
+      await this.context.store.taskExecutions.scopes.releaseKeeperIfIdle(runId);
     } finally {
       // Every wrapper settles after runner result, workflow and final filesystem work.
       // A disposed manager cannot attest to the recovered generation's state: the live manager's
@@ -159,9 +153,7 @@ export class TaskExecutions {
     try {
       if (isWorker && this.isStopped(runId)) this.context.store.move(runId, 'stop-worker');
       if (!isWorker && this.context.store.getRun(runId)?.stopping) this.context.store.updateRun(runId, { stopping: undefined });
-      committed = isWorker
-        ? this.context.store.workerExecutions.commitWorkerExecutionComplete(runId, generation)
-        : this.context.store.taskExecutions.commitTaskExecutionComplete(runId, generation);
+      committed = this.context.store.taskExecutions.commitTaskExecutionComplete(runId, generation);
     } catch { /* Finalized in this process: a worker keeps the exact generation for an explicit retry. */ }
     if (committed) {
       this.finalizedWorkers.delete(runId);
@@ -183,9 +175,7 @@ export class TaskExecutions {
     const { generation, isWorker } = execution;
     const label = isWorker ? 'worker' : 'task';
     try {
-      const appended = isWorker
-        ? this.context.store.workerExecutions.appendWorkerProcess(runId, generation, pid, sessionGroupOf(pid))
-        : this.context.store.taskExecutions.appendTaskProcess(runId, generation, pid, sessionGroupOf(pid));
+      const appended = this.context.store.taskExecutions.appendTaskProcess(runId, generation, pid, sessionGroupOf(pid));
       if (!appended) console.warn(`[hsq] ${label} ${runId} process record unavailable; its scope still holds the process`);
     } catch { console.warn(`[hsq] ${label} ${runId} process record write failed; its scope still holds the process`); }
   }

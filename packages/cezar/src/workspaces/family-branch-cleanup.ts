@@ -16,12 +16,12 @@ import { cleanupSafety, workerFamilyEnded } from '../runs/retention.ts';
 import { assertRunSlotsSealed } from '../runs/removal-slots.ts';
 import { isLiveRecord } from '../runs/run-row.ts';
 import type { RunRecord } from '../runs/store.ts';
-import type { RunAccess, RunFamilyReads, RunLookup, RunQueries, RunReads, RunWrites, StoreHandle, WorkerExecutions } from '../runs/ports.ts';
+import type { RunAccess, RunFamilyReads, RunLookup, RunQueries, RunReads, RunWrites, StoreHandle, TaskExecutions } from '../runs/ports.ts';
 import { ownedWorkspaceReceipts } from './workspace-record.ts';
 import { releaseThenRemoveWorktree } from '../git-worktree-release.ts';
 
 export type FamilyEndStore = RunLookup & Partial<Pick<RunReads, 'isUnreadable'>> & { readonly queries: Pick<RunFamilyReads, 'listWorkersOf'> & Partial<Pick<RunQueries, 'verifiedWorkerReleases'>> } & Pick<RunWrites, 'commitDelegation'> &
-  { readonly workerExecutions: Pick<WorkerExecutions, 'readWorkerExecution' | 'workerResourcesSafe'> } & Pick<StoreHandle, 'unavailable'> & { readonly claims: Pick<RunAccess, 'sourceDataDir'> };
+  { readonly taskExecutions: Pick<TaskExecutions, 'readTaskExecution' | 'taskResourcesSafe'> } & Pick<StoreHandle, 'unavailable'> & { readonly claims: Pick<RunAccess, 'sourceDataDir'> };
 
 const SETTLED: ReadonlySet<string> = new Set(['done', 'failed', 'cancelled', 'review']);
 
