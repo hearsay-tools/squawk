@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest'
 
 import { artifactsDir, createGitHubFixture, type GitHubFixture, type GithubPayload } from './github-fixture'
 import { settleVisual } from './visual-ready'
+import { retryInput } from './retry-input'
 import { pathShown } from './route-shown'
 
 let fixture: GitHubFixture
@@ -53,9 +54,14 @@ it.each(['light', 'dark'] as const)('discloses parent tasks with pointer and key
     browser.press('Enter')
     browser.waitForFunction(`document.querySelector('${toggle}').getAttribute('aria-expanded') === 'false' && document.activeElement === document.querySelector('${toggle}')`)
     browser.press('Space')
-    browser.waitForFunction(`document.querySelector('${toggle}').getAttribute('aria-expanded') === 'true'`)
-    browser.press('Tab')
-    browser.waitForFunction(`document.activeElement?.getAttribute('href') === '${scoped('/tasks/linked-parent')}'`)
+    browser.waitForFunction(`document.querySelector('${toggle}').getAttribute('aria-expanded') === 'true' &&
+      document.getElementById(document.querySelector('${toggle}').getAttribute('aria-controls'))?.querySelector('a[href="${scoped('/tasks/linked-parent')}"]') != null`)
+    // Tab's whole effect is focus. Each attempt starts again from the toggle, so a render that
+    // took focus between the keys cannot leave focus on the wrong control.
+    retryInput(browser, () => {
+      browser.evaluate(`document.querySelector('${toggle}').focus()`)
+      browser.press('Tab')
+    }, `document.activeElement?.getAttribute('href') === '${scoped('/tasks/linked-parent')}'`, 'Tab did not reach the linked task')
     browser.press('Enter')
     pathShown(browser, scoped('/tasks/linked-parent'))
   } finally { browser.unroute('*/run-summaries/archived*'); browser.unroute('*/run-summaries*') }

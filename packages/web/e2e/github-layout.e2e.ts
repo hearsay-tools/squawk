@@ -464,9 +464,13 @@ it.each([1440, 402, 360].flatMap(width => ['light', 'dark'].map(theme => ({ widt
 
   // The page restores the previous case's draft. Clear it with trusted keys so React state
   // observes the clear, then type the draft.
+  const storedDraft = `Object.keys(localStorage).some(key => key.includes('cez-followup-prompt:') && localStorage.getItem(key) === 'Review this issue and keep this draft')`
   clearWithKeyboard(browser, '[data-slot="gh-custom-prompt"]')
+  browser.waitForFunction(`!${storedDraft}`)
   browser.fill('[data-slot="gh-custom-prompt"]', 'Review this issue and keep this draft')
-  browser.waitForFunction(`document.querySelector('[data-slot="gh-custom-prompt"]').value === 'Review this issue and keep this draft'`)
+  // The hand-off box stores what it holds as this item's draft: the stored draft shows that the
+  // box's state, not only the DOM, took the text.
+  browser.waitForFunction(storedDraft)
   settleVisual(browser, '[data-route="github"]', { theme, width: 'wide', idle: true })
   browser.screenshot(`${artifactsDir}/revised-github-handoff-${width}-${theme}.png`, { viewport: true })
   openWorkflowMenu(browser)

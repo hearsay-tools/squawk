@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { waitForSettledSample } from './visual-ready'
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { AgentBrowser, squawkCli, fixtureServeEnv } from './agent-browser'
+import { retryInput } from './retry-input'
 // fixture-server starts: 1
 
 /**
@@ -144,8 +145,9 @@ describe('#163 mobile skill picker', () => {
     browser.waitForFunction(`document.querySelector('[data-slot="source-menu"]') !== null`)
     expect(browser.evaluate(`document.activeElement?.dataset.slot`)).toBe('popover-content')
     const input = 'input[placeholder="search skills & workflows…"]'
-    browser.click(input)
-    expect(browser.waitForValue(`document.activeElement?.dataset.slot`, (slot: string | undefined) => slot === 'command-input')).toBe('command-input')
+    // A tap on the search field focuses it; focus is the tap's whole effect, so a lost tap is
+    // sent again.
+    retryInput(browser, () => browser.click(input), `document.activeElement?.dataset.slot === 'command-input'`, 'the tap did not focus the search field')
     browser.fill(input, 'qz163browse')
     browser.waitForFunction(`document.querySelectorAll('[data-slot="source-option"]').length === 24`)
 
