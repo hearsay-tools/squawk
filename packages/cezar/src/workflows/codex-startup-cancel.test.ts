@@ -31,6 +31,8 @@ const workflow: WorkflowDef = {
   steps: [{ id: 'task', name: 'Task', prompt: '{{task}}' }],
 };
 const fixture = fileURLToPath(new URL('./__fixtures__/codex-no-turn.mjs', import.meta.url));
+// bound: a hang guard only, below the 15 s test timeout, so a failure shows the last assertion; each record write is the signal.
+const GUARD_MS = 12_000;
 const processExited = (pid: number): boolean => {
   try { process.kill(pid, 0); return false; }
   catch (error) {
@@ -116,7 +118,7 @@ describe('Stop before the first Codex turn (#493)', { timeout: 15_000 }, () => {
     expect(a.manager.continueRun(runId).ok).toBe(false);
     // The stop ends with the write that clears `stopping`, after the execution's final work; the
     // `cancelled` status lands earlier, when the session result settles after the app-server's exit event.
-    await waitForRunWrite(a.store.lifecycle, () => expect([a.store.getRun(runId)?.status, a.store.getRun(runId)?.stopping]).toEqual(['cancelled', undefined]));
+    await waitForRunWrite(a.store.lifecycle, () => expect([a.store.getRun(runId)?.status, a.store.getRun(runId)?.stopping]).toEqual(['cancelled', undefined]), GUARD_MS);
     expect(processExited(pid)).toBe(true);
     // Cleared fields are absent once the settled run is read back from runs.db (#779).
     expect(a.store.getRun(runId)?.finishedAt).toEqual(expect.any(String));
@@ -129,7 +131,7 @@ describe('Stop before the first Codex turn (#493)', { timeout: 15_000 }, () => {
 
     // Nothing pokes pump/refresh: RunManager's actual teardown must broadcast
     // the released slot through the shared workspace semaphore.
-    await waitForRunWrite(b.store.lifecycle, () => expect(b.store.getRun(queued.id)?.status).toBe('done'));
+    await waitForRunWrite(b.store.lifecycle, () => expect(b.store.getRun(queued.id)?.status).toBe('done'), GUARD_MS);
     await trackedWorkSettled(b.work);
     expect(b.manager.isActive(queued.id)).toBe(false);
     expect(semaphore.busy()).toBe(0);

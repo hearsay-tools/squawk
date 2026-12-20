@@ -146,7 +146,8 @@ it.each(['root', 'continuation'] as const)('keeps the repo until a real %s sessi
     id = record.id; store.updateStep(id, 'work', { sessionId: 'prior-session', backend: 'claude' }); setRunStatus(store, id, RUN_STATUS.done, { worktree: false });
     expect(manager.continueRun(id, { text: 'hello' })).toEqual({ ok: true });
   }
-  await waitForRunWrite(store.lifecycle, () => expect(store.getRun(id)?.status).toBe('waiting'));
+  // bound: a hang guard only, below this row's 20 s timeout, so a failure shows the last assertion; each record write is the signal.
+  await waitForRunWrite(store.lifecycle, () => expect(store.getRun(id)?.status).toBe('waiting'), 15_000);
   expect(track.mock.calls.some(([label]) => label === (mode === 'root' ? 'execute' : 'runContinuation'))).toBe(true);
   expect(track.mock.calls.some(([label]) => label === 'session')).toBe(true);
   // Root-directory runs have a no-op autosave. Extend its owned promise with the same
@@ -291,7 +292,8 @@ it('records a queued continuation at launch', async () => {
   expect(store.getRun(run.id)?.status).toBe('queued');
   try {
     await semaphore.refresh();
-    await waitForRunWrite(store.lifecycle, () => expect(store.getRun(run.id)?.status).toBe('waiting'));
+    // bound: a hang guard only, below this row's 20 s timeout, so a failure shows the last assertion; each record write is the signal.
+    await waitForRunWrite(store.lifecycle, () => expect(store.getRun(run.id)?.status).toBe('waiting'), 15_000);
     expect(track.mock.calls.some(([label]) => label === 'runContinuation')).toBe(true);
   } finally {
     manager.cancel(run.id);

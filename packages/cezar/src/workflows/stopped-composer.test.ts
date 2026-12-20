@@ -52,6 +52,8 @@ afterEach(async () => {
   captured.specs.length = 0;
   captured.started.length = 0;
 });
+// bound: a hang guard only, below the 15 s test timeout, so a failure shows the last assertion; each record write is the signal.
+const GUARD_MS = 12_000;
 describe('stopped composer engine', { timeout: 15_000 }, () => {
   it('requeues the same untouched workflow durably, preserving prompt, attachments and execution inputs across restart', async () => {
     const { root, data, store, manager } = fixture();
@@ -121,7 +123,7 @@ describe('stopped composer engine', { timeout: 15_000 }, () => {
     expect(live.continueRun(run.id)).toMatchObject({ ok: false });
     captured.release?.();
     // `stopping` outlives the `cancelled` status until the execution's final work ends: its clearing write ends the stop.
-    await waitForRunWrite(store.lifecycle, () => expect([store.getRun(run.id)?.status, store.getRun(run.id)?.stopping]).toEqual(['cancelled', undefined]));
+    await waitForRunWrite(store.lifecycle, () => expect([store.getRun(run.id)?.status, store.getRun(run.id)?.stopping]).toEqual(['cancelled', undefined]), GUARD_MS);
   });
   it('honors Stop during continuation startup and refuses buffered Send or a duplicate Continue', async () => {
     const { store, manager } = fixture();
@@ -133,7 +135,7 @@ describe('stopped composer engine', { timeout: 15_000 }, () => {
     expect(manager.cancel(run.id)).toBe(true);
     expect(manager.deferMessage(run.id, [{ type: 'text', text: 'must remain draft' }])).toBe(false);
     // `stopping` outlives the `cancelled` status until the execution's final work ends: its clearing write ends the stop.
-    await waitForRunWrite(store.lifecycle, () => expect([store.getRun(run.id)?.status, store.getRun(run.id)?.stopping]).toEqual(['cancelled', undefined]));
+    await waitForRunWrite(store.lifecycle, () => expect([store.getRun(run.id)?.status, store.getRun(run.id)?.stopping]).toEqual(['cancelled', undefined]), GUARD_MS);
     expect(captured.specs).toHaveLength(0);
   });
   it('preserves old queued messages when an empty Continue requeues without inventing a new prompt', () => {
