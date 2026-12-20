@@ -104,7 +104,7 @@ describe('the answered question\'s wait yields its slot at the wait limit', () =
     const { f, settled, humanOpen, answered } = answeringAtLimit();
     f.state.liveSession.beginCiGeneration('generation');
     const waitEngine = new WaitEngine(f.context, unused<ConstructorParameters<typeof WaitEngine>[1]>('engine', {
-      withdrawSquawkHumanWaits: id => f.humanWaits.withdrawSquawkHumanWaits(id), isParked: () => false,
+      isParked: () => false,
     }), 40);
     const cards = new QuestionCards(f.context, unused<QuestionCardsHost>('cards', { waitEngine }));
     const registry = new WaitRegistry(f.context, unused<ConstructorParameters<typeof WaitRegistry>[1]>('registry', {

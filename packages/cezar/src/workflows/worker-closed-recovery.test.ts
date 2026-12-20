@@ -68,9 +68,9 @@ describe('restart recovery of a closed waiting worker', () => {
 
   it('settles any other closed worker done, its step with it', async () => {
     const id = closedWorker(false);
-    const { host } = await restart();
-    // Settlement itself is RunSettlement's: recovery hands the worker to it once.
-    expect(host.settleSuccess).toHaveBeenCalledExactlyOnceWith(id);
+    const { peers } = await restart();
+    // Settlement itself is RunFinish's: recovery hands the worker to it once.
+    expect(peers.runFinish.settleSuccess).toHaveBeenCalledExactlyOnceWith(id);
     expect(store.getRun(id)?.steps.map(step => step.status)).toEqual([STEP_STATUS.done]);
     expect(store.eventLog.readEvents(id).some(event => event.type === 'lifecycle' && event.message === 'cezar restarted — the open worker session was settled')).toBe(true);
   });

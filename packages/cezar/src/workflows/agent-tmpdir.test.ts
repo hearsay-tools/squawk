@@ -5,7 +5,7 @@ import { useTestHome } from '../home/test-home.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { execFileSync } from 'node:child_process';
 import { agentEnvForStep } from './run/launch-context.ts';
-import { terminalScratchDisposition } from './run/run-settlement.ts';
+import { terminalScratchDisposition } from './run/task-cleanup.ts';
 import { openQuestionCards, questionCardAskSeq } from './run/question-cards.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';

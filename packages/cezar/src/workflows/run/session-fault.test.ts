@@ -18,8 +18,7 @@ describe('session fault precedence in the session event handler', () => {
     const turn: SessionTurn = { text: '', scheduleWakeup: undefined, sessionError: undefined };
     const emitted: Parameters<ExecutionEmit>[0][] = [];
     const deps = unused<SessionEventDeps>('session event deps', {
-      inputReceiptHost: unused('receipt host'),
-      inputReceiptSteps: unused('receipt steps'),
+      inputDelivery: unused<SessionEventDeps['inputDelivery']>('input delivery', { handleReceiptEvent: () => false }),
     });
     const onEvent = createSessionEventHandler(context, deps, {
       runId: 'run', state, turn, stepId: 'task', backend: 'claude', sink: unused<UiEventSink>('sink'),

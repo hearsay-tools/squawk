@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { checkRule, ruleCases } from './ast-rule.testkit.ts';
 import { bundledFeatureImport, featureFolder, featureTarget } from './bundled-feature-import.ts';
 
-const core = 'packages/cezar/src/workflows/run/run-settlement.ts';
+const core = 'packages/cezar/src/workflows/run/task-cleanup.ts';
 const shell = 'packages/cezar/src/built-in-run-slots.ts';
 const feature = 'packages/cezar/src/features/jobs/removal-slot.ts';
 const sharedTestkit = 'packages/cezar/src/server/forge-fixture.testkit.ts';

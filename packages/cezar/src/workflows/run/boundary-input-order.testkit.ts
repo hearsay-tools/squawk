@@ -2,33 +2,54 @@ import type { RunLine } from './run-line.ts';
 import { vi } from 'vitest';
 import { unused } from '../unused.testkit.ts';
 import { boundaryOrderFixture } from './boundary-order.testkit.ts';
-import { InputDelivery } from './input-delivery.ts';
+import { InputDelivery, type InputDeliveryFacade, type InputDeliveryPeers } from './input-delivery.ts';
 import { closeAsk } from './pending-question-answer.ts';
 
-export function boundaryInputFixture(): ReturnType<typeof boundaryOrderFixture> & { delivery: InputDelivery; inputHost: ConstructorParameters<typeof InputDelivery>[1] } {
+export function boundaryInputFixture(): ReturnType<typeof boundaryOrderFixture> & {
+  delivery: InputDelivery;
+  inputFacade: InputDeliveryFacade;
+  inputPeers: InputDeliveryPeers;
+} {
   const f = boundaryOrderFixture(true, 'resume');
   const call = <T>(label: string, value: T) => vi.fn(() => { f.log.push(label); return value; });
-  type Host = ConstructorParameters<typeof InputDelivery>[1];
   const line = unused<RunLine>('input line', {
     isParked: () => false, isAdmitted: () => false, hasWake: () => false,
     unpark: call('unpark', undefined), retireAdmission: call('retire-admission', true), admissions: () => new Set(),
   });
-  const host = unused<Host>('input host', {
-    active: f.active, line, workerExecutionStopped: () => false, executionBlockedByRootFinish: () => false,
-    owesWake: call('owed', false), countAutomaticWakes: () => 0, canAutoContinue: () => true,
-    hasUnansweredHumanAsk: () => false, pendingConversationWakes: () => [],
-    unreadInputGraceMs: () => 0, reconcileWorkerWaits: call('reconcile', undefined),
-    workerExecutions: unused<Host['workerExecutions']>('worker executions', { trackDelivery: call('track', undefined) }),
-    workerQuestions: unused<Host['workerQuestions']>('questions', { supersedeWorkerFallback: call('supersede', false), pendingAnswer: () => undefined, isWorkerFallbackAsk: () => false, retireQuestionNotice: () => {},
-      closeAsk: (id, close) => closeAsk(f.store, () => undefined, id, close) }),
-    attachments: unused<Host['attachments']>('attachments', { persistPastedAttachments: () => [] }),
-    runSkills: unused<Host['runSkills']>('skills', { enabledSkills: () => [] }),
-    humanWaits: unused<Host['humanWaits']>('human waits', { holdsAgentWaits: () => true }),
-    inputReceiptHost: unused<Host['inputReceiptHost']>('receipts', { reconcileWorkerWaits: call('receipt-reconcile', undefined), isCurrentState: () => true, flushAgentInputs: call('retry-flush', undefined) }),
-    settleTurn: call('settle', true), endParkHold: () => undefined,
-    boundaryTurn: (_id, _state, session, done) => ({ session, done, stepId: 'step', ask: null, nudgedLastTurn: false, humanGate: false, monitoring: false }),
+  const inputFacade = unused<InputDeliveryFacade>('input facade', {
+    active: f.active,
+    unreadInputGraceMs: () => 0,
+    reconcileWorkerWaits: call('reconcile', undefined),
   });
-  const delivery = new InputDelivery(f.context, host, 40);
+  const inputPeers = unused<InputDeliveryPeers>('input peers', {
+    line,
+    workerExecutions: unused<InputDeliveryPeers['workerExecutions']>('worker executions', {
+      isStopped: () => false,
+      trackDelivery: call('track', undefined),
+    }),
+    workerQuestions: unused<InputDeliveryPeers['workerQuestions']>('questions', {
+      supersedeWorkerFallback: call('supersede', false),
+      pendingAnswer: () => undefined,
+      isWorkerFallbackAsk: () => false,
+      retireQuestionNotice: () => {},
+      closeAsk: (id, close) => closeAsk(f.store, () => undefined, id, close),
+    }),
+    attachments: unused<InputDeliveryPeers['attachments']>('attachments', { persistPastedAttachments: () => [] }),
+    runSkills: unused<InputDeliveryPeers['runSkills']>('skills', { enabledSkills: () => [] }),
+    humanWaits: unused<InputDeliveryPeers['humanWaits']>('human waits', { holdsAgentWaits: () => true }),
+    subagentWaits: unused<InputDeliveryPeers['subagentWaits']>('subagent waits', { endParkHold: () => undefined }),
+    turnNudges: unused<InputDeliveryPeers['turnNudges']>('turn nudges', { canAutoContinue: () => true }),
+    turnSettler: unused<InputDeliveryPeers['turnSettler']>('turn settler', {
+      settleTurn: call('settle', true),
+      boundaryTurn: (_id, _state, _session, done) => ({ done, stepId: 'step', ask: null, nudgedLastTurn: false, humanGate: false, monitoring: false }),
+    }),
+    wakeAdmission: unused<InputDeliveryPeers['wakeAdmission']>('wake admission', {
+      owesWake: call('owed', false),
+      automaticWakes: () => 0,
+      pendingConversationWakes: () => [],
+    }),
+  });
+  const delivery = new InputDelivery(f.context, inputFacade, inputPeers, 40);
   vi.spyOn(delivery, 'flushAgentInputs').mockImplementation(() => { f.log.push('input-flush'); return false; });
-  return { ...f, delivery, inputHost: host };
+  return { ...f, delivery, inputFacade, inputPeers };
 }

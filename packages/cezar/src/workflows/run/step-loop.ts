@@ -19,16 +19,14 @@ import { WAKE_SESSION_CLOSED_ERROR } from './constants.ts';
 import { taskModelIdentity } from './launch-settings.ts';
 import { acquireRepoRootIfNeeded, canonicalProjectRoot, executionBaseRef, executionSeedFiles, openExecutionWorktree, prepareWorktree, runOwnsDirectory } from './run-workspace.ts';
 import { clearAutosaveTimer } from './input-timers.ts';
-import { openingInputs } from './opening.ts';
 import type { RepoRootLease } from './repo-root-lease.ts';
 import type { RunLine } from './run-line.ts';
 import type { WorktreeAutosave } from './worktree-autosave.ts';
 import * as stepDecisions from './step-decisions.ts';
 import { executionBlockedByRootFinish, preserveRunAfterDisposal, workerExecutionStopped } from './run-guards.ts';
-import { holdsClosingWakes, type CompletionGateHost } from './completion-gate.ts';
 import type { HumanWaits } from './human-waits.ts';
 import type { QuestionCards } from './question-card-actions.ts';
-import type { RunSettlement } from './run-settlement.ts';
+import type { RunFinish } from './run-finish.ts';
 import type { SessionRuntime } from './session-runtime.ts';
 import type { TaskExecutions } from './task-executions.ts';
 import type { WakeAdmission } from './wake-admission.ts';
@@ -43,9 +41,8 @@ export interface StepLoopPeers {
   readonly line: RunLine;
   readonly worktreeAutosave: WorktreeAutosave;
   readonly humanWaits: HumanWaits;
-  readonly runSettlement: RunSettlement;
+  readonly runFinish: RunFinish;
   readonly sessionRuntime: Pick<SessionRuntime, 'runAgentStep'>;
-  readonly completionGateHost: CompletionGateHost;
   readonly wakeAdmission: Pick<WakeAdmission, 'closingWakeDecision' | 'cleanCloseFailsDelivery'>;
   readonly workerExecutions: Pick<TaskExecutions, 'isStopped'>;
   readonly questionCards: Pick<QuestionCards, 'closeQuestionsOnStepTimeout'>;
@@ -94,8 +91,8 @@ export class StepLoop {
 
     // Every entry path loads the registry — `runContinuation` loads its own, and the one that
     // skipped this leaked raw `/skill` text to the backend (open-mercato/cezar#811). A failed discovery fails the run.
-    const loop = await this.runWorkflowSteps(execution, launch, { ...openingInputs(this.context.store, this.context.dataDir, execution), setupNote });
-    if (loop) await this.peers.runSettlement.settleExecution(runId, state, loop);
+    const loop = await this.runWorkflowSteps(execution, launch, { ...atStepOpen.openingInputs(this.context.store, this.context.dataDir, execution), setupNote });
+    if (loop) await this.peers.runFinish.settleExecution(runId, state, loop);
   }
 
   /**
@@ -401,10 +398,10 @@ export class StepLoop {
     if (this.settleAgentStepWakes(execution, step.id, failure, loop)) return 'handed-off';
     if (failure || loop.deliveryCapped) return 'settle';
     // A session that closed without a done leaves its step resumable; the tail never starts.
-    const incomplete = this.peers.runSettlement.stepLeftOpen(state, step.id, attempt.nextStep);
+    const incomplete = this.peers.runFinish.stepLeftOpen(state, step.id, attempt.nextStep);
     transitionTurnBoundary(state, { kind: 'done-step-consumed', phase: 'consumed', session: state.liveSession.session });
     if (incomplete) { loop.incompleteStepId = step.id; return 'settle'; }
-    if (state.boundary.idleClosed || this.peers.runSettlement.supersedeFallbackThenWorkflowAsk(runId, state)) return 'settle';
+    if (state.boundary.idleClosed || this.peers.runFinish.supersedeFallbackThenWorkflowAsk(runId, state)) return 'settle';
     this.finishStep(runId, step.id, 'done', undefined, emit);
     // Finish is an explicit stop, not an answer or permission to run checks.
     return state.liveSession.finishRequested ? 'settle' : 'next';
@@ -435,7 +432,7 @@ export class StepLoop {
     // runAgentStep already emitted session.ended(error). Record the failed
     // attempt before parking so later successful CI recovery cannot erase it.
     if (failure) {
-      if (holdsClosingWakes(this.context, this.peers.completionGateHost, runId)) {
+      if (this.peers.runFinish.holdsClosingWakes(runId)) {
         // The cursor alone, on disk before the delivery decision and the final autosave await. A
         // run the step's turn already parked stays waiting, for the reason it parked.
         const parked = this.context.store.getRun(runId)?.status === 'waiting';
@@ -449,7 +446,7 @@ export class StepLoop {
     const undelivered = failure ?? (this.peers.wakeAdmission.cleanCloseFailsDelivery(runId, state) ? WAKE_SESSION_CLOSED_ERROR : undefined);
     const delivery = this.peers.wakeAdmission.closingWakeDecision(
       runId,
-      holdsClosingWakes(this.context, this.peers.completionGateHost, runId),
+      this.peers.runFinish.holdsClosingWakes(runId),
       state.liveSession.cancelled,
       undelivered || undefined,
     );

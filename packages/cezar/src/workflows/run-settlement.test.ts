@@ -2,7 +2,7 @@ import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
-import { RunSettlement } from './run/run-settlement.ts';
+import { RunFinish } from './run/run-finish.ts';
 import { createActiveRun, type ActiveRun } from './active-run.ts';
 import { TrackedWork } from './run/tracked-work.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
@@ -112,14 +112,19 @@ describe('successful run settlement (#473)', () => {
   }
 
   function policy(active: Map<string, ActiveRun>, disposed: boolean | (() => boolean), asyncSuccess = false) {
-    type Args = ConstructorParameters<typeof RunSettlement>;
-    return new RunSettlement({ createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/squawk'),
-      work: new TrackedWork(), semaphore: new WorkspaceSemaphore({ home: testHome() }), disposed: () => typeof disposed === 'function' ? disposed() : disposed },
-      unused<Args[1]>('humanWaits'), unused<Args[2]>('workerQuestions'), unused<Args[3]>('autosave', asyncSuccess ? { autosaveCleanupBlocker: () => undefined } : {}),
-      unused<Args[4]>('line'), unused<Args[5]>('resume'),
-      unused<Args[6]>('workers'), unused<Args[7]>('completionGate'),
-      unused<Args[8]>('host', { active, generation: () => undefined,
-        ...(asyncSuccess ? { deferParentCompletion: () => false } : {}) }), '', '');
+    type Args = ConstructorParameters<typeof RunFinish>;
+    const finish = new RunFinish(
+      { createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/squawk'),
+        work: new TrackedWork(), semaphore: new WorkspaceSemaphore({ home: testHome() }), disposed: () => typeof disposed === 'function' ? disposed() : disposed },
+      unused<Args[1]>('facade', { active }),
+      unused<Args[2]>('peers', {
+        worktreeAutosave: unused<Args[2]['worktreeAutosave']>('worktreeAutosave', asyncSuccess ? { autosaveCleanupBlocker: () => undefined } : {}),
+        continuationAcceptance: unused<Args[2]['continuationAcceptance']>('continuationAcceptance', { generation: () => undefined }),
+      }),
+      40, '', '',
+    );
+    if (asyncSuccess) vi.spyOn(finish, 'deferParentCompletion').mockReturnValue(false);
+    return finish;
   }
 
   it.each([false, true])('does not reconcile a replacement execution during diff I/O (disposed=%s)', async disposed => {

@@ -131,7 +131,7 @@ export let retryClock: ReturnType<typeof observationClock>;
 let admissionClock: ReturnType<typeof observationClock>;
 // No exported admission interval exists; match its one-second timer and exact owner.
 export function observeAdmissionRetries() {
-  admissionClock = observationClock(delay => delay === 1000 && /\bat WakeRetries\.retryWaitAdmission \(/.test(new Error().stack ?? ''));
+  admissionClock = observationClock(delay => delay === 1000 && /\bat WakeAdmission\.retryWaitAdmission \(/.test(new Error().stack ?? ''));
 }
 let accelerateRetries = false;
 // Only retry backoffs use fake time; child-process and drain timers stay native.
@@ -140,7 +140,7 @@ function observeBackoffs() {
   let index = 0;
   const clock = observationClock(delay => {
     const owned = delay !== undefined && delay >= WAKE_RETRY_BACKOFF.fastMs && delay <= WAKE_RETRY_BACKOFF.capMs &&
-      /\bat WakeRetries\.backoff \(/.test(new Error().stack ?? '');
+      /\bat WakeAdmission\.backoff \(/.test(new Error().stack ?? '');
     if (owned && accelerateRetries) { const captured = index++; nativeTimeout(() => clock.fire(captured), 0); }
     else if (owned) index++;
     return owned;

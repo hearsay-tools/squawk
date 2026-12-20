@@ -31,7 +31,13 @@ import { executionAccount } from '../execution-account.ts';
 import { accountHeldFor, queuedRecoveryInput, queuedStartAt, workflowStartIndex } from '../run-scheduling.ts';
 import { QUICK_TASK_WORKFLOW, chainStepNote, stepKind, stepToolGrant, type WorkflowDef, type WorkflowStepDef } from '../types.ts';
 import { agentInputOutcomeText } from './input-batch.ts';
-import type { OpeningHost } from './opening.ts';
+import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
+import type { QuestionAnswerSource } from './worker-questions.ts';
+
+export interface OpeningHost {
+  answerSource(runId: string, input: AgentInput): QuestionAnswerSource | undefined;
+  readPersistedAttachments(runId: string, urls: string[], kind: 'task' | 'queued' | 'continuation'): { blocks: ContentBlock[]; attachments: PersistedAttachment[] };
+}
 import { applyTemplate, resolveExtraSystemPrompt, resumeNotice } from './prompts.ts';
 import { historyDeletionPending } from './run-guards.ts';
 import type { PendingJob } from './run-line.ts';

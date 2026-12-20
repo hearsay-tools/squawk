@@ -16,12 +16,12 @@ import {
   WAIT_SOURCE,
   WAIT_VIA,
 } from '@open-mercato/cezar-contract/wait-factories.testkit';
-import { RunFinish } from './run/run-finish.ts';
-import { TurnSettler } from './run/turn-settler.ts';
+import { RunFinish, type RunFinishFacade, type RunFinishPeers } from './run/run-finish.ts';
+import { TurnSettler, type TurnSettlerPeers } from './run/turn-settler.ts';
 import { TrackedWork } from './run/tracked-work.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import type { RunModuleContext } from './run/types.ts';
-import { parentCompletionBlockers, type CompletionGateHost } from './run/completion-gate.ts';
+import * as turnEndModule from './turn-end.ts';
 import type { TurnEndOutcome } from './turn-end.ts';
 import { clearIdleTimer } from './run/input-timers.ts';
 import { createActiveRun, type ActiveRun } from './active-run.ts';
@@ -51,7 +51,7 @@ describe('the completion gate outside a turn end', () => {
   let store: RunStore;
   let finish: RunFinish;
   let settler: TurnSettler;
-  let gateHost: CompletionGateHost;
+  let blockersSpy: ReturnType<typeof vi.spyOn>;
   const active = new Map<string, ActiveRun>();
   const nudges = { queueCompletionRefusal: vi.fn(() => true) };
   const outcomes = vi.fn((_id: string, _entry: string, outcome: TurnEndOutcome) => outcome);
@@ -67,18 +67,29 @@ describe('the completion gate outside a turn end', () => {
   function modules() {
     const context: RunModuleContext = { createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/squawk'), work: new TrackedWork(),
       semaphore: new WorkspaceSemaphore({ home: testHome() }), disposed: () => false };
-    gateHost = unused<CompletionGateHost>('gateHost', { active, pendingHumanAskSeq: () => undefined,
-      parentCompletionBlockers: vi.fn(() => []), unansweredQuestions: () => [] });
-    type SettlerArgs = ConstructorParameters<typeof TurnSettler>;
-    settler = new TurnSettler(context, unused<SettlerArgs[1]>('heldDoneHost', {
-      completionGate: () => 'held', settledTurnOutcome: outcomes,
-      line: unused<SettlerArgs[1]['line']>('line', { inPool: () => false }),
+    vi.spyOn(turnEndModule, 'settledTurnOutcome').mockImplementation((...args) => {
+      outcomes(args[0], args[1], args[2]);
+      return args[2];
+    });
+    settler = new TurnSettler(context, unused<TurnSettlerPeers>('heldDonePeers', {
+      runFinish: unused<TurnSettlerPeers['runFinish']>('runFinish', { completionGate: () => 'held' }),
+      line: unused<TurnSettlerPeers['line']>('line', { inPool: () => false }),
+      inputDelivery: unused<TurnSettlerPeers['inputDelivery']>('inputDelivery', { releaseNativeInputs: () => false }),
     }), 60_000, 40, 'Wait for workers.', 3600);
-    type FinishArgs = ConstructorParameters<typeof RunFinish>;
-    finish = new RunFinish(context, gateHost, unused<FinishArgs[2]>('settlement'),
-      unused<FinishArgs[3]>('boundarySettler', { settleTurn: settleBoundary,
-        boundaryTurn: () => ({ stepId: 'task', monitoring: false, humanGate: false, ask: null, done: true, nudgedLastTurn: false }) }),
-      unused<FinishArgs[4]>('nudges', nudges), unused<FinishArgs[5]>('line'), unused<FinishArgs[6]>('host'));
+    finish = new RunFinish(
+      context,
+      unused<RunFinishFacade>('finishFacade', { active, isActive: (runId) => active.has(runId) }),
+      unused<RunFinishPeers>('finishPeers', {
+        workerQuestions: unused<RunFinishPeers['workerQuestions']>('workerQuestions', { unansweredQuestions: () => [] }),
+        workerExecutions: unused<RunFinishPeers['workerExecutions']>('workerExecutions', { has: () => false }),
+        turnSettler: unused<RunFinishPeers['turnSettler']>('boundarySettler', {
+          settleTurn: settleBoundary,
+          boundaryTurn: () => ({ stepId: 'task', monitoring: false, humanGate: false, ask: null, done: true, nudgedLastTurn: false }),
+        }),
+        turnNudges: unused<RunFinishPeers['turnNudges']>('nudges', nudges),
+      }),
+    );
+    blockersSpy = vi.spyOn(finish, 'parentCompletionBlockers').mockReturnValue([]);
   }
   let id: string;
   let state: State;
@@ -117,14 +128,14 @@ describe('the completion gate outside a turn end', () => {
 
     it('retires a legacy Finish intent before refusing a live session', () => {
       store.commitDelegation([{ id, delegation: { role: 'root', permissions: ['wait'], receipts: [], finishRequestedAt: new Date().toISOString() } }]);
-      vi.mocked(gateHost.parentCompletionBlockers).mockReturnValue([{ workerId, reason: 'outstanding' }]);
+      blockersSpy.mockReturnValue([{ workerId, reason: 'outstanding' }]);
       expect(finish.completionGate(id)).toMatchObject({ code: 'workers_outstanding' });
       expect(store.getRun(id)?.delegation).not.toHaveProperty('finishRequestedAt');
     });
 
     it('queues a refusal for a closed session', () => {
       vi.spyOn(session, 'open', 'get').mockReturnValue(false);
-      vi.mocked(gateHost.parentCompletionBlockers).mockReturnValue([{ workerId, reason: 'outstanding' }]);
+      blockersSpy.mockReturnValue([{ workerId, reason: 'outstanding' }]);
       const queue = vi.spyOn(nudges, 'queueCompletionRefusal').mockImplementation(() => true);
       expect(finish.completionGate(id)).toBe('held');
       expect(queue).toHaveBeenCalledWith(id, expect.objectContaining({ code: 'workers_outstanding' }));
@@ -147,7 +158,8 @@ describe('the completion gate outside a turn end', () => {
         { id, delegation: { role: 'worker', permissions: ['wait'], parentRunId: rootId, workspace: workspace(id) } },
         { id: childId, delegation: { role: 'worker', permissions: [], parentRunId: rootId, supervisorRunId: id, workspace: workspace(childId) } },
       ]);
-      vi.mocked(gateHost.parentCompletionBlockers).mockImplementation(runId => parentCompletionBlockers({ store } as RunModuleContext, gateHost, runId));
+      blockersSpy.mockRestore();
+      blockersSpy = vi.spyOn(finish, 'parentCompletionBlockers');
     });
 
     it('refuses the supervisor\'s done while its child is live, and names the child and the wait', () => {
@@ -162,7 +174,7 @@ describe('the completion gate outside a turn end', () => {
       const request = { id: randomUUID(), senderRunId: id, recipientRunId: childId, kind: 'request' as const, text: 'q', createdAt: new Date().toISOString(),
         deadline: new Date(Date.now() + 600_000).toISOString(), requestHash: 'a'.repeat(64), state: 'accepted' as const };
       store.commitConversation(rootId, { messages: [request], outcomes: [] });
-      vi.mocked(gateHost.parentCompletionBlockers).mockReturnValue([]);
+      blockersSpy.mockReturnValue([]);
       expect(finish.completionGate(id)).toMatchObject({ code: 'requests_outstanding', requestIds: [request.id] });
       store.commitConversation(rootId, { messages: [request], outcomes: [{ requestId: request.id, status: requestOutcomeSchema.shape.status.enum.cancelled, observedAt: new Date().toISOString() }] });
       expect(finish.completionGate(id)).toBe('accept');
@@ -182,7 +194,7 @@ describe('the completion gate outside a turn end', () => {
   /** A root whose live worker blocks its done: the real gate refuses it to the open session. */
   const blockedRoot = () => {
     store.commitDelegation([{ id, delegation: { role: 'root', permissions: ['wait'], receipts: [] } }]);
-    vi.mocked(gateHost.parentCompletionBlockers).mockReturnValue([{ workerId, reason: 'outstanding' }]);
+    blockersSpy.mockReturnValue([{ workerId, reason: 'outstanding' }]);
   };
 
   it.each([['queued input', queueInput], ['an open agent wait', openWorkerWait]])('mid-turn, %s leaves the refusal to the live turn end', (_name, setup) => {

@@ -9,7 +9,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CiWaitResult } from '@open-mercato/cezar-contract/ci-wait';
 import type { ProcessWaitResult, Wait } from '@open-mercato/cezar-contract/waits';
 import { RUN_STATUS, STEP_KIND } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { makeCardWait, makeHumanWait, makePluginWait, makePrWait, makeProcessWait, makeSubagentWait, makeTimerWait, makeWorkerRequestWait, makeWorkerWait, WAIT_PHASE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
+import { makeCardWait, makeHumanWait, makePluginWait, makePrWait, makeProcessWait, makeSubagentWait, makeTimerWait, makeWorkerRequestWait, makeWorkerWait, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { RunStore } from '../../runs/store.ts';
 import { WaitCapacityError } from '../../runs/wait-capacity.ts';
 import { createActiveRun } from '../active-run.ts';
@@ -57,7 +57,6 @@ function fixture() {
       }
     },
     noticeParkedWorkers: vi.fn(),
-    withdrawSquawkHumanWaits: vi.fn(),
     isParked: vi.fn(() => false),
     parkOnWaits: vi.fn(),
     subagentSessionLive: () => true,
@@ -128,11 +127,19 @@ it.each([
   { name: 'withdraw: false leaves them', withdraw: false },
 ])('$name', ({ withdraw }) => {
   const f = current = fixture();
+  const squawkHuman = makeHumanWait({ source: WAIT_SOURCE.cezar });
+  f.store.commitWait(f.run.id, squawkHuman);
+  const cancel = vi.spyOn(f.engine, 'cancel');
   const commit = vi.spyOn(f.store, 'commitWait');
   f.engine.open(f.run.id, undefined, makeTimerWait({ deadline: deadline() }), { withdraw, park: false });
-  if (!withdraw) { expect(f.host.withdrawSquawkHumanWaits).not.toHaveBeenCalled(); return; }
-  expect(f.host.withdrawSquawkHumanWaits).toHaveBeenCalledWith(f.run.id);
-  expect(vi.mocked(f.host.withdrawSquawkHumanWaits).mock.invocationCallOrder[0]).toBeLessThan(commit.mock.invocationCallOrder[0]!);
+  if (!withdraw) {
+    expect(cancel).not.toHaveBeenCalled();
+    expect(stored(f, squawkHuman.id)?.phase).toBe(WAIT_PHASE.open);
+    return;
+  }
+  expect(cancel).toHaveBeenCalledWith(f.run.id, [squawkHuman.id], expect.objectContaining({ onCommitFailure: 'skip' }));
+  expect(cancel.mock.invocationCallOrder[0]).toBeLessThan(commit.mock.invocationCallOrder[0]!);
+  expect(stored(f, squawkHuman.id)?.phase).toBe(WAIT_PHASE.cancelled);
 });
 
 it('a receipt commits with the wait', () => {

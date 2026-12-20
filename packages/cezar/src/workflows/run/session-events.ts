@@ -26,7 +26,6 @@ import type { QuestionCards, NativeAskInput } from './question-card-actions.ts';
 import type { TurnSettler } from './turn-settler.ts';
 import type { TurnBookkeeper } from './turn-bookkeeping.ts';
 import type { TaskExecutions } from './task-executions.ts';
-import * as inputReceipts from './input-receipts.ts';
 import * as launchContext from './launch-context.ts';
 import * as squawkTools from './squawk-tools.ts';
 import type { AgentEvent, AgentSession } from '../../core/agent-runner.ts';
@@ -37,8 +36,7 @@ import { nativeTimerDelay } from './turn-markers.ts';
 import { reportsNativeSubagents } from './subagent-waits.ts';
 
 export interface SessionEventDeps {
-  readonly inputReceiptHost: inputReceipts.InputReceiptsHost;
-  readonly inputReceiptSteps: inputReceipts.InputReceiptSteps;
+  readonly inputDelivery: Pick<InputDelivery, 'handleReceiptEvent' | 'retireUnreadInputs' | 'readBundledInputs'>;
   readonly turnBookkeeper: Pick<TurnBookkeeper, 'trackTurnEnd'>;
   readonly turnSettler: Pick<TurnSettler, 'endTurn'>;
 }
@@ -49,7 +47,9 @@ export interface LaunchPreambleDeps {
   readonly workerExecutions: Pick<TaskExecutions, 'isStopped'>;
 }
 
-export interface SessionLaunchDeps extends LaunchPreambleDeps, SessionEventDeps {}
+export interface SessionLaunchDeps extends LaunchPreambleDeps, SessionEventDeps {
+  readonly sessionHelperHost: SessionHelperHost;
+}
 
 /** A session's agent events, each with the session that emitted it: `undefined` while
  *  `startSession` has not returned. */
@@ -62,7 +62,7 @@ export function createSessionEventHandler(context: RunModuleContext, deps: Sessi
   const { runId, state, turn, stepId, backend, sink, tokenBase, emit, acknowledge } = options;
   return (event, emitting) => {
     if (disposedSessionEvent(context, runId, state, event)) return;
-    if (inputReceipts.handleReceiptEvent(context, deps.inputReceiptHost, deps.inputReceiptSteps, runId, state, turn, event, stepId, emit, emitting)) return;
+    if (deps.inputDelivery.handleReceiptEvent(runId, state, turn, event, stepId, emit, emitting)) return;
     emit({ ...event, stepId });
     if (event.type === 'cost') recordReportedCost(context.store, runId, stepId, state, backend, event.usd);
     if (event.type === 'error') { recordSessionFault(state, turn, event.message); return; }
@@ -75,7 +75,7 @@ export function createSessionEventHandler(context: RunModuleContext, deps: Sessi
     const wakeDelay = nativeTimerDelay(event, backend);
     if (wakeDelay !== undefined) turn.scheduleWakeup = wakeDelay;
     if (event.type === 'turn-end') {
-      markTurnBoundary(context, deps.inputReceiptHost, runId, state, event);
+      markTurnBoundary(deps.inputDelivery, runId, state, event);
       if (!acknowledge()) return;
       // v2 `turn.completed` already flushed the delta coalescers; the v1 turn boundary
       // flushes again (idempotent), so no buffered delta can outlive its turn.
@@ -173,14 +173,13 @@ export function selectSessionFault(existing: string | undefined, inputFault: () 
 /** The session reached a turn end: retire the inputs it left unread, read the bundled inputs, and
  *  open the turn boundary with a fresh CI turn id. */
 export function markTurnBoundary(
-  context: RunModuleContext,
-  inputReceiptHost: inputReceipts.InputReceiptsHost,
+  inputDelivery: Pick<InputDelivery, 'retireUnreadInputs' | 'readBundledInputs'>,
   runId: string,
   state: ActiveRun,
   event: Extract<AgentEvent, { type: 'turn-end' }>,
 ): void {
-  inputReceipts.retireUnreadInputs(context, inputReceiptHost, runId, state, event.unconsumedInputIds ?? [], false);
-  inputReceipts.readBundledInputs(context, inputReceiptHost, runId, state);
+  inputDelivery.retireUnreadInputs(runId, state, event.unconsumedInputIds ?? [], false);
+  inputDelivery.readBundledInputs(runId, state);
   transitionTurnBoundary(state, { kind: 'turn-end', phase: 'ui-completed', session: state.liveSession.session });
   state.waitIdentity.rotateCiTurn(randomUUID());
 }

@@ -14,7 +14,6 @@ import { UNREAD_INPUT_GRACE_MS, QUEUE_WATCHDOG_MS, REPO_REDISCOVERY_MS } from '.
 export { IDLE_TIMEOUT_MS, UNREAD_INPUT_GRACE_MS, NO_WAIT_NUDGE_REPLY_MS, COMPLETION_WILL_WAIT, MAX_AUTO_CONTINUES, MAX_WAKE_DELIVERY_ATTEMPTS, WAKE_DELIVERY_CAP_NOTE, WAKE_SESSION_CLOSED_ERROR, WAITS_DISCARDED_NOTE, REFUSAL_DISCARDED_NOTE, QUEUE_WATCHDOG_MS } from './run/constants.ts';
 export { repositoryRootLockDisabled } from './run/repo-root-lease.ts';
 export { isUntouchedCancelledRun } from './run/run-guards.ts';
-import * as completionGateReads from './run/completion-gate.ts';
 import { squawkToolHandlers } from './run/squawk-tools.ts';
 import type { DelegationExecutionSettings, StartRunInput, Execution, WorkerTerminationBlocker } from './run/types.ts';
 export type { DelegationExecutionSettings, StartRunInput, Execution, WorkerTerminationBlocker } from './run/types.ts';
@@ -288,7 +287,7 @@ export class RunManager {
     this.#modules.waitEngine.disposeWatches();
     this.#modules.waitRegistry.dispose();
     this.#modules.waitEngine.disposeRetries();
-    this.#modules.retries.dispose();
+    this.#modules.wakeAdmission.dispose();
     // Wait records stay as they are: a later manager re-arms them from their deadlines.
     this.#modules.waitEngine.dispose();
     this.#modules.subagentWaits.dispose();
@@ -471,7 +470,7 @@ export class RunManager {
     this.#active.delete(runId);
     this.#store.runPins.unpin(runId, 'active');
     try {
-      this.#modules.runSettlement.afterDropActive(runId);
+      this.#modules.runFinish.afterDropActive(runId);
     } catch (err) {
       console.warn(`[hsq] post-session teardown failed for ${runId}: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -551,7 +550,7 @@ export class RunManager {
   editTask(runId: string, task: string): boolean { return this.#modules.queuedInput.editTask(runId, task); }
   deferMessage(runId: string, content: PastedContent[]): boolean { return this.#modules.queuedInput.deferMessage(runId, content); }
 
-  finishBlockedReason(runId: string): string | undefined { return completionGateReads.finishBlockedReason(this.#context, this.#modules.completionGateHost, runId); }
+  finishBlockedReason(runId: string): string | undefined { return this.#modules.runFinish.finishBlockedReason(runId); }
 
   registerWorkerWait(parentId: string, request: WorkerWaitRequest): WorkerWait { return this.#modules.waitRegistry.registerWorkerWait(parentId, request); }
   registerWorkerListWait(runId: string, request: { workerIds?: string[]; requestIds?: string[] | undefined; mode?: WorkerWaitRequest['mode']; timeoutSeconds: number }, via: 'squawk_wait' | 'cez-worker-wait'): DeadlinedTaskWaitEntry | DeadlinedRequestWaitEntry { return this.#modules.waitRegistry.registerWorkerListWait(runId, request, via); }

@@ -30,7 +30,7 @@ it('unread expiry retries before restoring the boundary and ACK and settling', (
   f.state.inputState.resetUnreadInputs(); f.state.inputState.recordUnreadInput('unread');
   f.delivery.armUnreadInputTimer(f.run.id, f.state);
   clock.fire(0);
-  selectedOrder(f.log, ['event:note', 'retry-flush', 'boundary:unread-expired/restore-boundary', 'boundary:unread-expired/restore-ack', 'settle']);
+  selectedOrder(f.log, ['event:note', 'input-flush', 'boundary:unread-expired/restore-boundary', 'boundary:unread-expired/restore-ack', 'settle']);
   expect(f.state.boundary.atTurnBoundary).toBe(f.wire);
   expect(f.state.boundary.parkAfterAck?.session).toBe(f.wire);
   expect(f.state.inputState.unreadRetried?.has('unread')).toBe(true);
@@ -107,7 +107,7 @@ it('routed answer commits before retiring admission then refreshes question befo
   const ask = f.store.eventLog.appendEvent(f.run.id, { type: 'ask.requested', requestId: 'question', questions: [{ header: 'Choice', question: 'Next?' }] });
   const reply = { id: randomUUID(), parentRunId: parentId, source: WAIT_SOURCE.agent, text: 'Answer', createdAt: new Date().toISOString() };
   f.store.commitAgentInputs(f.run.id, [reply]);
-  vi.spyOn(f.inputHost.workerQuestions, 'pendingAnswer').mockReturnValue({ askSeq: ask.seq, source: 'parent', input: reply });
+  vi.spyOn(f.inputPeers.workerQuestions, 'pendingAnswer').mockReturnValue({ askSeq: ask.seq, source: 'parent', input: reply });
   const commit = f.store.commitOutcome.bind(f.store);
   vi.spyOn(f.store, 'commitOutcome').mockImplementation((...args) => { f.log.push('routed-commit'); return commit(...args); });
   f.log.length = 0; f.delivery.answerRoutedQuestion(f.run.id);

@@ -21,12 +21,10 @@ import { openWaits } from '../waits.ts';
 import { WAKE_DELIVERY_CAP_NOTE } from './constants.ts';
 import type { HumanWaits } from './human-waits.ts';
 import type { InputDelivery } from './input-delivery.ts';
-import * as inputReceipts from './input-receipts.ts';
 import { clearAutosaveTimer, clearIdleTimer } from './input-timers.ts';
 import * as launchContext from './launch-context.ts';
 import { atContinue, atStepOpen, type LaunchSource } from './launch-read-resolver.ts';
 import { continuationEffort, continuationModel, continuationRunner, stepModel } from './launch-settings.ts';
-import { continuationOpening } from './opening.ts';
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
 import { retireStaleAnswerContinuation } from './pending-question-answer.ts';
 import { composeSystemPrompt, leadingSlashSkillName } from './prompts.ts';
@@ -35,7 +33,6 @@ import type { RepoRootLease } from './repo-root-lease.ts';
 import type { RunFinish } from './run-finish.ts';
 import { executionBlockedByRootFinish, isDisposedDelegatedRun, preserveRunAfterDisposal, workerExecutionStopped } from './run-guards.ts';
 import type { RunLine } from './run-line.ts';
-import type { RunSettlement } from './run-settlement.ts';
 import type { RunSkills } from './run-skills.ts';
 import { acquireRepoRootIfNeeded, ownedContinuationWorkspace, prepareWorktree } from './run-workspace.ts';
 import { demoteRecoveredNativeCards } from './saved-ask-conversion.ts';
@@ -83,7 +80,6 @@ export interface SessionRuntimePeers {
   readonly humanWaits: HumanWaits;
   readonly queuedInput: QueuedInput;
   readonly workerQuestions: WorkerQuestions;
-  readonly runSettlement: RunSettlement;
   readonly workerExecutions: TaskExecutions;
   readonly waitEngine: WaitEngine;
   readonly inputDelivery: InputDelivery;
@@ -185,7 +181,7 @@ export class SessionRuntime {
   }
 
   private spawnManagedSession(options: ManagedSpawnOptions): AgentSession {
-    const { runId, state, runner, launchParts, ciTools, onEvent, turn, sink, openingAccepted } = options;
+    const { runId, state, runner, launchParts, ciTools, onEvent, sink, openingAccepted } = options;
     let session: AgentSession | undefined;
     try {
       session = startManagedSession(
@@ -215,16 +211,21 @@ export class SessionRuntime {
         },
         // Every agent event names the session that emitted it.
         event => onEvent(event, session),
-        inputReceipts.inputReceiptCallbacks(
-          this.context,
-          this.peers.launch.inputReceiptHost,
-          this.peers.launch.inputReceiptSteps,
+        this.peers.inputDelivery.inputReceiptCallbacks(
           runId,
           state,
           () => session,
-          turn,
           sink,
           openingAccepted,
+          (id, active, uiSink, event, emitting) => sessionEvents.handleRunnerUiEvent(
+            this.context,
+            this.peers.launch.sessionHelperHost,
+            id,
+            active,
+            uiSink,
+            event,
+            emitting,
+          ),
         ),
       );
     } catch (error) {
@@ -250,10 +251,7 @@ export class SessionRuntime {
     hooks.afterInterrupt?.();
     let setupComplete = false;
     try {
-      const result = await inputReceipts.sessionResultWithReceipts(
-        this.context,
-        this.peers.launch.inputReceiptHost,
-        this.peers.launch.inputReceiptSteps,
+      const result = await this.peers.inputDelivery.sessionResultWithReceipts(
         runId,
         state,
         session,
@@ -952,7 +950,7 @@ export class SessionRuntime {
     // backoff; any other run fails with the message.
     if (launch.toolsError !== undefined) {
       this.peers.inputDelivery.clearOpeningWake(state);
-      this.peers.runSettlement.settleFailedContinuation(runId, state, stepId, sink, turn, new Error(launch.toolsError));
+      this.peers.runFinish.settleFailedContinuation(runId, state, stepId, sink, turn, new Error(launch.toolsError));
       await this.releaseContinuationSession(runId, state, undefined, undefined, {});
       return;
     }
@@ -1002,7 +1000,7 @@ export class SessionRuntime {
       persistedAttachments: PersistedAttachment[];
     },
   ): Promise<{ opening: ContinuationOpening; answer: OpeningAnswer; skills: ContinuationSkills; prompt: string } | undefined> {
-    const opening = continuationOpening(this.context.store, {
+    const opening = atContinue.opening(this.context.store, {
       answerSource: (id, input) => this.peers.workerQuestions.answerSource(id, input),
       readPersistedAttachments: (...args) => this.peers.queuedInput.readPersistedAttachments(...args),
     }, runId, stepId, state, openingRecord, inputs);
@@ -1153,13 +1151,13 @@ export class SessionRuntime {
         sessionEvents.persistWorkerAssistantResult(this.context, runId, stepId, result.text);
         // A durable CI wait keeps recovery live, not this failed attempt successful.
         if (turn.sessionError || state.inputState.agentInputError) throw new Error(turn.sessionError ?? state.inputState.agentInputError);
-        const settled = this.peers.runSettlement.settleClosedContinuation(runId, state, stepId, sink, resumedNext, close);
+        const settled = this.peers.runFinish.settleClosedContinuation(runId, state, stepId, sink, resumedNext, close);
         if (settled) await settled;
       },
       onErrorStart: () => { this.peers.inputDelivery.clearOpeningWake(state); },
       onError: (err) => {
         if (preserveRunAfterDisposal(this.context.store, this.context.disposed, runId, state)) return;
-        this.peers.runSettlement.settleFailedContinuation(runId, state, stepId, sink, turn, err);
+        this.peers.runFinish.settleFailedContinuation(runId, state, stepId, sink, turn, err);
       },
       onRelease: () => this.releaseContinuationSession(runId, state, launch.launchParts, launch.ciTools, close),
     });

@@ -1,32 +1,37 @@
 import { existsSync } from 'node:fs';
-import { namingProfileEnv, namingTask, namingSkillHint, narrowTitleConfig } from './launch-read-resolver.ts';
+import { atTaskHead, namingProfileEnv, namingTask, namingSkillHint, narrowTitleConfig } from './launch-read-resolver.ts';
 import { worktreeShortstat } from '../../git-worktree.ts';
 import { autoNamingActive, generateRunName, liveTitleUpdatesEnabled, postValidateTitle } from '../../runs/auto-name.ts';
 import { extractTaskRefs } from '../../runs/task-refs.ts';
 import { parseTaskMarkers } from '../../runs/task-markers.ts';
 import type { RunRecord } from '../../runs/store.ts';
-import type { RunnerSkill } from '@open-mercato/cezar-contract/runner-skills';
-import type { WorkflowDef } from '../types.ts';
-import type { RunModuleContext } from './types.ts';
+import { isDisposedDelegatedRun } from './run-guards.ts';
+import type { FacadeHost, RunModuleContext } from './types.ts';
 import type { RunMemory } from './run-memory.ts';
+import type { RunSkills } from './run-skills.ts';
+import type { TaskExecutions } from './task-executions.ts';
 
-interface TurnBookkeeperHost {
-  isDisposedDelegatedRun(runId: string): boolean;
-  sessionSkills(runId: string): readonly RunnerSkill[];
-  reviveWorkflow(run: RunRecord): Promise<WorkflowDef | null>;
-  trackTurn(runId: string, task: Promise<void>): void;
+export type TurnBookkeeperFacade = Pick<FacadeHost, 'active'>;
+
+export interface TurnBookkeeperPeers {
+  readonly runSkills: Pick<RunSkills, 'enabledSkills'>;
+  readonly workerExecutions: Pick<TaskExecutions, 'trackTurn'>;
 }
 
 export class TurnBookkeeper {
   /** The last live-refresh namer inputs per run are `RunMemory`'s `namerKey`: unchanged inputs
    *  skip the call. */
-  constructor(private readonly context: RunModuleContext, private readonly host: TurnBookkeeperHost, private readonly memory: RunMemory) {}
+  constructor(
+    private readonly context: RunModuleContext,
+    private readonly facade: TurnBookkeeperFacade,
+    private readonly peers: TurnBookkeeperPeers,
+    private readonly memory: RunMemory,
+  ) {}
 
   trackTurnEnd(runId: string, text: string): void {
     const task = this.recordTurnEnd(runId, text);
-    this.host.trackTurn(runId, task);
+    this.peers.workerExecutions.trackTurn(runId, task);
   }
-
 
   /**
    * The namer's apply path (task auto-naming spec). Fire-and-forget: called
@@ -50,11 +55,12 @@ export class TurnBookkeeper {
     try {
       let skillDescription: string | undefined;
       if (skillName) {
-        const skills = this.host.sessionSkills(runId);
+        const state = this.facade.active.get(runId);
+        const skills = state ? this.peers.runSkills.enabledSkills(state) : [];
         skillDescription = skills.find((s) => s.id === skillName)?.description;
       }
       const result = await generateRunName(this.context.repoRoot, { task, skillName, skillDescription, ...live }, this.context.home, this.context.createRunner, namingProfileEnv);
-      if (!result || this.host.isDisposedDelegatedRun(runId)) return;
+      if (!result || isDisposedDelegatedRun(this.context.store, () => this.context.disposed(), runId)) return;
       const run = this.context.store.getRun(runId);
       // Marker-owned state outranks the namer (spec 2026-07-18-task-ref-markers):
       // a declared title blocks the whole apply (this call raced the marker),
@@ -95,7 +101,7 @@ export class TurnBookkeeper {
   }
 
   private async recordTurnEndWork(runId: string, turnText: string): Promise<void> {
-    if (this.host.isDisposedDelegatedRun(runId)) return;
+    if (isDisposedDelegatedRun(this.context.store, () => this.context.disposed(), runId)) return;
     try {
       const run = this.context.store.getRun(runId);
       if (!run) return;
@@ -112,7 +118,7 @@ export class TurnBookkeeper {
           taskBranch: run.branch,
           runStartedAt: run.startedAt,
         });
-        if (this.host.isDisposedDelegatedRun(runId)) return;
+        if (isDisposedDelegatedRun(this.context.store, () => this.context.disposed(), runId)) return;
         if (stat) this.context.store.updateRun(runId, { diffStat: stat });
         else this.context.store.eventLog.appendEvent(runId, { type: 'note', message: 'diff stat unavailable — git diff --shortstat failed in the worktree' });
       }
@@ -169,9 +175,8 @@ export class TurnBookkeeper {
     const key = `${turnText.slice(0, 200)}|${statText ?? ''}`;
     if (this.memory.read(runId, 'namerKey') === key) return;
     this.memory.write(runId, 'namerKey', key);
-    const workflow = await this.host.reviveWorkflow(run);
+    const workflow = await atTaskHead.reviveWorkflow(this.context, run);
     const skillName = namingSkillHint(workflow);
     void this.autoNameRun(runId, skillName, namingTask(run), { turnText, diffStat: statText });
   }
-
 }

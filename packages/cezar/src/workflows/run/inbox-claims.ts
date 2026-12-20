@@ -1,28 +1,46 @@
 import { randomUUID } from 'node:crypto';
-import type { AgentSession } from '../../core/agent-runner.ts';
 import { hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import type { InboxClaim } from '@open-mercato/cezar-contract/agent-input';
-import type { RunRecord } from '../../runs/store.ts';
+import type { RunLookup } from '../../runs/ports.ts';
 import type { ActiveRun } from '../active-run.ts';
-import { historyDeletionPending } from './run-guards.ts';
+import { executionBlockedByRootFinish, historyDeletionPending, workerExecutionStopped } from './run-guards.ts';
 import { isOpenQuestionAnswer } from './pending-question-answer.ts';
 import { LivenessTimers } from './liveness-timers.ts';
-import type { RunModuleContext } from './types.ts';
+import type { FacadeHost, RunModuleContext } from './types.ts';
+import type { TaskExecutions } from './task-executions.ts';
+import type { WakeAdmission } from './wake-admission.ts';
+import type { InputDelivery } from './input-delivery.ts';
+import type { RunLine } from './run-line.ts';
 
-interface InboxClaimsHost {
-  activeGet(runId: string): ActiveRun | undefined;
-  executionBlockedByRootFinish(run: RunRecord): boolean;
-  workerExecutionStopped(runId: string): boolean;
-  reconcileWorkerWaits(): void;
-  retireEmptyWake(runId: string): void;
-  deliverConversationInput(runId: string): void;
-  settleIdleBoundary(runId: string, state: ActiveRun, session: AgentSession): void;
-  releaseSlot(): void;
+/** A wait wake is only a pointer. Only provider submission/opening prompts own delivery. */
+export function providerOwnsInboxInput(
+  store: RunLookup,
+  active: ReadonlyMap<string, ActiveRun> | ((id: string) => ActiveRun | undefined),
+  runId: string,
+  id: string,
+): boolean {
+  const state = typeof active === 'function' ? active(runId) : active.get(runId);
+  return !!state?.inputState.agentInputFlight?.inputIds.includes(id) || state?.inputState.openingAgentInputId === id ||
+    !!state?.inputState.openingWake?.inputIds.includes(id) ||
+    store.getRun(runId)?.continuationMessage?.agentInputId === id;
+}
+
+export type InboxClaimsFacade = Pick<FacadeHost, 'active' | 'reconcileWorkerWaits' | 'deliverConversationInput'>;
+
+export interface InboxClaimsPeers {
+  readonly workerExecutions: Pick<TaskExecutions, 'isStopped'>;
+  readonly wakeAdmission: Pick<WakeAdmission, 'retireEmptyWake'>;
+  readonly inputDelivery: Pick<InputDelivery, 'settleIdleBoundary'>;
+  readonly line: Pick<RunLine, 'releaseSlot'>;
 }
 
 export class InboxClaims {
-  constructor(private readonly context: RunModuleContext, private readonly host: InboxClaimsHost,
-    private readonly timers = new LivenessTimers()) {}
+  constructor(
+    private readonly context: RunModuleContext,
+    private readonly facade: InboxClaimsFacade,
+    private readonly peers: InboxClaimsPeers,
+    private readonly timers = new LivenessTimers(),
+  ) {}
 
   dispose(): void {
     this.timers.clearKind('inbox-claim');
@@ -30,17 +48,15 @@ export class InboxClaims {
 
   /** A wait wake is only a pointer. Only provider submission/opening prompts own delivery. */
   providerOwnsInboxInput(runId: string, id: string): boolean {
-    const state = this.host.activeGet(runId);
-    return !!state?.inputState.agentInputFlight?.inputIds.includes(id) || state?.inputState.openingAgentInputId === id ||
-      !!state?.inputState.openingWake?.inputIds.includes(id) ||
-      this.context.store.getRun(runId)?.continuationMessage?.agentInputId === id;
+    return providerOwnsInboxInput(this.context.store, this.facade.active, runId, id);
   }
 
   canClaimInboxInput(runId: string, id: string): boolean {
     const run = this.context.store.getRun(runId);
     const input = run?.agentInputs?.find(entry => entry.id === id);
     return !this.context.disposed() && !!run && ['queued', 'running', 'waiting'].includes(run.status) &&
-      !historyDeletionPending(this.context.store, runId) && !this.host.executionBlockedByRootFinish(run) && !this.host.workerExecutionStopped(runId) &&
+      !historyDeletionPending(this.context.store, runId) && !executionBlockedByRootFinish(this.context.store, run) &&
+      !workerExecutionStopped(this.context.store, runId, target => this.peers.workerExecutions.isStopped(target)) &&
       !!input && input.source === 'agent' && !!input.conversation && !input.deliveredAt &&
       !isOpenQuestionAnswer(this.context.store, runId, input) &&
       !hasLiveInboxClaim(input) && !this.providerOwnsInboxInput(runId, id);
@@ -61,14 +77,14 @@ export class InboxClaims {
       !input.deliveredAt && this.providerOwnsInboxInput(runId, input.id))) throw new Error('inbox receipt displaced');
     const result = this.context.store.ackInboxInputs(runId, receiptId, generation, new Date().toISOString());
     this.armInboxClaimExpiry(runId);
-    this.host.reconcileWorkerWaits();
-    this.host.retireEmptyWake(runId);
-    this.host.deliverConversationInput(runId);
+    this.facade.reconcileWorkerWaits();
+    this.peers.wakeAdmission.retireEmptyWake(runId);
+    this.facade.deliverConversationInput(runId);
     // A done the turn end kept behind this claim settles now that the input is read: the inbox
     // acknowledgement is the boundary's last owed input (hearsay-tools/cezarion#1620).
-    const state = this.host.activeGet(runId);
-    if (state?.liveSession.session?.open) this.host.settleIdleBoundary(runId, state, state.liveSession.session);
-    this.host.releaseSlot();
+    const state = this.facade.active.get(runId);
+    if (state?.liveSession.session?.open) this.peers.inputDelivery.settleIdleBoundary(runId, state, state.liveSession.session);
+    this.peers.line.releaseSlot();
     return result;
   }
 
@@ -76,9 +92,9 @@ export class InboxClaims {
     if (this.context.disposed()) throw new Error('inbox manager disposed');
     const result = this.context.store.releaseInboxInputs(runId, receiptId, generation);
     this.armInboxClaimExpiry(runId);
-    this.host.reconcileWorkerWaits();
-    this.host.deliverConversationInput(runId);
-    this.host.releaseSlot();
+    this.facade.reconcileWorkerWaits();
+    this.facade.deliverConversationInput(runId);
+    this.peers.line.releaseSlot();
     return result;
   }
 
@@ -94,10 +110,10 @@ export class InboxClaims {
       if (this.context.disposed() || !this.context.store.getRun(runId)) return;
       try {
         this.context.store.clearExpiredInboxClaims(runId, new Date().toISOString());
-        this.host.reconcileWorkerWaits();
-        this.host.deliverConversationInput(runId);
+        this.facade.reconcileWorkerWaits();
+        this.facade.deliverConversationInput(runId);
         this.armInboxClaimExpiry(runId);
-        this.host.releaseSlot();
+        this.peers.line.releaseSlot();
       } catch {
         if (!warned) console.warn(`[hsq] inbox expiry checkpoint failed; retrying in 1 second`);
         warned = true;
@@ -107,5 +123,4 @@ export class InboxClaims {
     const arm = (delay: number) => { this.timers.arm({ kind: 'inbox-claim', runId, delayMs: delay }, expire); };
     arm(Math.max(0, Math.min(...deadlines) - Date.now()));
   }
-
 }

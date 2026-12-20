@@ -7,9 +7,8 @@ import { makePrWait, makeTimerWait, WAIT_KIND, WAIT_PHASE } from '@open-mercato/
 import { seedWaits } from '../../runs/run-store.testkit.ts';
 import { unused } from '../unused.testkit.ts';
 import { boundaryInputFixture } from './boundary-input-order.testkit.ts';
-import * as completion from './completion-gate.ts';
 import { InputFlight } from './input-delivery.ts';
-import { RunFinish } from './run-finish.ts';
+import { RunFinish, type RunFinishFacade, type RunFinishPeers } from './run-finish.ts';
 
 const AGENT_SOURCE = agentInputSchema.shape.source.enum.agent;
 const LIFECYCLE_SOURCE = agentInputSchema.shape.source.enum.lifecycle;
@@ -32,14 +31,22 @@ function createFinishFixture(opts: { automaticWakes?: number; maxAutoContinues?:
     f.log.push('cancel-cap');
     f.waitEngine.cancel(runId, waits.map(wait => wait.id));
   });
-  type Args = ConstructorParameters<typeof RunFinish>;
-  const finish = new RunFinish(f.context, unused<Args[1]>('done gate', { active: f.active }), unused<Args[2]>('settlement'),
-    f.settler, unused<Args[4]>('nudges'), f.line, unused<Args[6]>('done host', {
-      waitEngine: f.waitEngine, reconcileWorkerWaits, retireEmptyWake, cancelAutomaticAtCap,
-      countAutomaticWakes: () => (f.store.getRun(f.run.id)?.automaticWakes ?? 0) + (f.state.inputState.openingWake?.wakeReserved ? 1 : 0),
-      executionBlockedByRootFinish: () => false, hasUnansweredHumanAsk: () => false,
-    }), opts.maxAutoContinues ?? 40);
-  vi.spyOn(completion, 'completionRefusal').mockReturnValue(undefined);
+  const finish = new RunFinish(
+    f.context,
+    unused<RunFinishFacade>('done facade', { active: f.active, reconcileWorkerWaits }),
+    unused<RunFinishPeers>('done peers', {
+      waitEngine: f.waitEngine,
+      turnSettler: f.settler,
+      line: f.line,
+      wakeAdmission: unused<RunFinishPeers['wakeAdmission']>('wakeAdmission', {
+        retireEmptyWake,
+        cancelAutomaticAtCap,
+        automaticWakes: () => (f.store.getRun(f.run.id)?.automaticWakes ?? 0) + (f.state.inputState.openingWake?.wakeReserved ? 1 : 0),
+      }),
+    }),
+    opts.maxAutoContinues ?? 40,
+  );
+  vi.spyOn(finish, 'completionRefusal').mockReturnValue(undefined);
   return { ...f, finish, reconcileWorkerWaits, retireEmptyWake, cancelAutomaticAtCap };
 }
 
@@ -218,7 +225,15 @@ describe('RunFinish.acceptDone input_pending direct delivery (hearsay-tools/squa
     const openingMsg = makeInput(f.run.id, { text: 'already on turn 1', conversation: { senderRunId: randomUUID(), recipientRunId: f.run.id, kind: 'progress' } });
     seedWaits(f.store, f.run.id, { waits: [openingTimer] });
     f.store.commitAgentInputs(f.run.id, [makeInput(f.run.id, { id: openingTimer.id, source: LIFECYCLE_SOURCE }), openingMsg]);
-    Object.assign(f.inputHost, { waitEngine: f.waitEngine, restoreWorkerWaitInputs: () => undefined, routedAnswer: () => undefined, countAutomaticWakes: () => f.store.getRun(f.run.id)?.automaticWakes ?? 0 });
+    Object.assign(f.inputPeers, {
+      waitEngine: f.waitEngine,
+      wakeAdmission: unused<typeof f.inputPeers.wakeAdmission>('wakeAdmission', {
+        restoreWorkerWaitInputs: () => undefined,
+        routedAnswer: () => undefined,
+        pendingConversationWakes: () => f.store.getRun(f.run.id)?.agentInputs?.filter(i => !i.deliveredAt) ?? [],
+        automaticWakes: () => f.store.getRun(f.run.id)?.automaticWakes ?? 0,
+      }),
+    });
     const prepared = f.delivery.prepareOpeningWake(f.run.id, f.state, { id: randomUUID(), origin: 'lifecycle', text: '', waitWake: true, createdAt: new Date().toISOString() }, '');
     expect(prepared.kind).toBe('wake');
     expect(f.state.inputState.openingWake?.wakeReserved).toBe(true);

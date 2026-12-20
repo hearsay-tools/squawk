@@ -7,7 +7,8 @@ import { WAIT_LIMIT } from '@open-mercato/cezar-contract/wait-limits';
 import { observationClock } from '../../core/observation-clock.testkit.ts';
 import { unused } from '../unused.testkit.ts';
 import { boundaryOrderFixture } from './boundary-order.testkit.ts';
-import { TurnNudges } from './turn-nudges.ts';
+import { TurnNudges, type TurnNudgesFacade, type TurnNudgesPeers } from './turn-nudges.ts';
+import * as turnEndModule from '../turn-end.ts';
 import { WORKER_FALLBACK_NOTE } from '../turn-end.ts';
 import { questionNoticeId } from './worker-questions.ts';
 
@@ -25,7 +26,7 @@ function workerFixture() {
     expect(f.store.getRun(parent.id)?.status).toBe(RUN_STATUS.running);
     route(id);
   });
-  vi.spyOn(f.host, 'releaseSlot').mockImplementation(() => {
+  vi.spyOn(f.peers.line, 'releaseSlot').mockImplementation(() => {
     f.log.push('release');
     f.log.push('reconcile');
     f.store.move(parent.id, 'fail', { error: 'synchronous release reconciliation' });
@@ -91,12 +92,22 @@ it('worker budget fallback writes note and parks without alias or parent request
 it('worker reply-bound fallback parks without alias or parent request', () => {
   const time = clock();
   const f = workerFixture();
-  type Args = ConstructorParameters<typeof TurnNudges>;
-  const nudges = new TurnNudges(f.context, f.humanWaits, f.line, unused<Args[3]>('gate'), unused<Args[4]>('nudgeHost', {
-    active: f.active,
-    openTurnEndHumanWait: (...args) => f.settler.openTurnEndHumanWait(...args),
-    settledTurnOutcome: (_id, _entry, outcome) => { f.log.push('outcome'); return outcome; },
-  }), 40, 'wait for workers', 60_000);
+  vi.spyOn(turnEndModule, 'settledTurnOutcome').mockImplementation((_id, _entry, outcome) => {
+    f.log.push('outcome');
+    return outcome;
+  });
+  const nudges = new TurnNudges(
+    f.context,
+    unused<TurnNudgesFacade>('nudgeFacade', { active: f.active }),
+    unused<TurnNudgesPeers>('nudgePeers', {
+      humanWaits: f.humanWaits,
+      line: f.line,
+      turnSettler: unused<TurnNudgesPeers['turnSettler']>('turnSettler', {
+        openTurnEndHumanWait: (...args) => f.settler.openTurnEndHumanWait(...args),
+      }),
+    }),
+    40, 'wait for workers', 60_000,
+  );
   nudges.armNoWaitNudgeReplyTimer(f.run.id, f.state);
   expect(time.captured).toBe(1);
   f.log.length = 0;

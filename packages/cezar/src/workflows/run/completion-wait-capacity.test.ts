@@ -80,15 +80,22 @@ it.each(['endTurn', 'settleTurn'] as const)('%s parks and frees the slot after a
   const f = fixture(16);
   const refusal: CompletionRefusal = { code: 'workers_outstanding', workers: [], message: 'workers remain', liveWorkerIds: [f.worker.id] };
   vi.spyOn(rules, 'decideTurnEnd').mockReturnValue({ kind: 'completion-wait' });
-  type Host = ConstructorParameters<typeof WakeAdmission>[1];
-  const admission = new WakeAdmission(f.context, unused<Host>('admission', {
-    line: unused<Host['line']>('line', { park: vi.fn(), leavePool: () => false }),
-    armIdleTimer: vi.fn(), releaseSlot: f.host.releaseSlot,
-  }), 10, 10);
+  type Facade = ConstructorParameters<typeof WakeAdmission>[1];
+  type Peers = ConstructorParameters<typeof WakeAdmission>[2];
+  const admission = new WakeAdmission(
+    f.context,
+    unused<Facade>('admissionFacade', { active: f.active }),
+    unused<Peers>('admissionPeers', {
+      line: unused<Peers['line']>('line', { park: vi.fn(), leavePool: () => false, releaseSlot: f.peers.line.releaseSlot }),
+      turnSettler: unused<Peers['turnSettler']>('turnSettler', { armIdleTimer: vi.fn() }),
+    }),
+    10, 10,
+  );
   vi.spyOn(admission, 'queueWaitWake').mockImplementation(() => {});
-  Object.assign(f.host, {
-    waitRegistry: f.registry, completionGate: () => refusal,
-    parkOnWaits: (id: string, state: typeof f.state) => admission.parkOnWaits(id, state),
+  Object.assign(f.peers, {
+    waitRegistry: f.registry,
+    runFinish: { ...f.peers.runFinish, completionGate: () => refusal },
+    wakeAdmission: { ...f.peers.wakeAdmission, parkOnWaits: (id: string, state: typeof f.state) => admission.parkOnWaits(id, state) },
   });
   if (entry === 'endTurn') {
     f.store.commitOutcome(f.run.id, { kind: 'done-accepted', done: { session: 'generation', at: new Date().toISOString(), seq: f.store.transcriptFacts.transcriptFacts(f.run.id).lastSeq, ...factsAtDone(f.store.getRun(f.run.id)!) } });
@@ -100,6 +107,6 @@ it.each(['endTurn', 'settleTurn'] as const)('%s parks and frees the slot after a
   }
   expect(f.store.getRun(f.run.id)?.status).toBe(RUN_STATUS.waiting);
   expect(f.store.getRun(f.run.id)?.waits).toHaveLength(16);
-  expect(f.host.releaseSlot).toHaveBeenCalledTimes(1);
+  expect(f.peers.line.releaseSlot).toHaveBeenCalledTimes(1);
   expect(f.commit).not.toHaveBeenCalled();
 });
