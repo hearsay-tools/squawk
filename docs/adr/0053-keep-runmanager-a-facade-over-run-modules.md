@@ -23,4 +23,4 @@ about a dozen manager members waits until its dependencies have moved.
 
 Implementation: [run.ts](../../packages/cezar/src/workflows/run.ts), [2026-10-28-run-ts-decomposition.md](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-10-28-run-ts-decomposition.md).
 
-Coverage: [run-states.test.ts](../../packages/cezar/src/workflows/run-states.test.ts), the [cez/active-run-map-write](../../packages/cezar/src/lint/active-run.ts) AST rule, [file-length.test.ts](../../packages/cezar/src/file-length.test.ts), [AST rule cases](../../packages/cezar/src/lint/ast-rules.test.ts).
+Coverage: [run-states.test.ts](../../packages/cezar/src/workflows/run-states.test.ts), the [cez/active-run-map-write](../../packages/cezar/src/lint/active-run.ts) AST rule, [file-length.test.ts](https://github.com/hearsay-tools/squawk/blob/9f3e2cd5385b7a63fd2c076e5a554922ba0f7724/packages/cezar/src/file-length.test.ts), [AST rule cases](../../packages/cezar/src/lint/ast-rules.test.ts).

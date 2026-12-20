@@ -860,26 +860,6 @@ node .ai/skills/check-code-quality/scripts/complexity-gate.mjs --base origin/mai
 For an owner-approved increase, the owner adds the `baseline-growth` label. `.github/workflows/rerun-label-gates.yml` then re-runs the failed jobs automatically (waiting first if CI is still running); if it does not, re-run the failed `complexity-gate` job manually. An agent never adds the label. Auto-merge has no complexity check of its own.
 CRAP is not part of this gate; CI reports it without failing (§ CRAP report for changed functions).
 
-**File length.** `npm run lint` pins every non-test source file over 1,000 lines with one pin file,
-`packages/cezar/src/file-length.baseline/<source path>.json` holding `{ "lines": N }`. Oxlint's `cez/file-length`
-rule fails a pinned file that grows and another file that passes 1,000 lines, so Squeal's edit-time lint reports it
-on the edit (hearsay-tools/squawk#5077). The lint runner's repository pass keeps the pins: it lowers a pin when its
-file gets smaller and fails a stale or invalid pin. `npm run prepr` runs that pass, and the whole budget, even when
-Squeal supplies oxlint results.
-Make room by a verbatim move of whole functions to a sibling module; never join lines to fit. Print a
-file's lines left before you plan a change to it:
-
-```bash
-node packages/cezar/src/lint/file-length.ts headroom <path>...
-```
-
-When a file gets smaller, a local `npm run lint` or `npm run prepr` lowers its pin and says so. A file at or
-under the limit loses its pin file. Commit the pin files the run changed.
-Commit the baseline with the change. CI writes nothing and fails a pin that was not lowered
-(`.github/scripts/baseline-growth.cjs`). A run only lowers pins and drops entries. The `Reject baseline growth` step refuses a raised pin
-or a new entry, and the same `baseline-growth` label approves one. A pin that only follows its
-file to a new path needs no label.
-
 A PR that edits `ci.yml` does not run its own definition (see § Proving a `ci.yml` change). A bare
 `workflow_dispatch` runs `complexity-gate` on the dispatched branch against `main`, so the
 dispatch proves the job too.
@@ -1870,15 +1850,11 @@ Rows that "cannot happen" at k=1 are why the serial queue never needed them.
 ### Conflict-free ratchet records
 
 GitHub's merge queue runs no custom merge driver, so a record two pull requests both change must not
-share a file, or a line next to another record. File-length pins and equivalent mutants are stored one
-file per source file: `packages/cezar/src/file-length.baseline/<source path>.json` and
-`.github/mutants/equivalent/<source path>.json` (hearsay-tools/squawk#4362). Two pull requests then
-conflict only when they change the record of the same source file.
+share a file, or a line next to another record. Equivalent mutants are stored one file per source file
+under `.github/mutants/equivalent/<source path>.json` (hearsay-tools/squawk#4362). Two pull requests
+then conflict only when they change the record of the same source file.
 
-`baseline-growth.cjs` reads the pin directory as one ratchet keyed by source path: a raised pin or a
-new pin file is growth and needs the owner's `baseline-growth` label, and a deleted pin file is a dropped
-entry. A pin file renamed with the source file it pins is not growth. Auto-merge takes a lowered or
-deleted pin file and sends an added one to the owner. The other `*.baseline.json` files stay single files.
+The `*.baseline.json` ratchets stay single files checked by `.github/scripts/baseline-growth.cjs`.
 
 A clone that registered the removed `cezar-ratchet` merge driver can drop it with
 `git config --local --unset-all merge.cezar-ratchet.driver`.
