@@ -399,10 +399,6 @@ describe('the cez rules under oxlint', () => {
     expect(findingsFor(file)).toEqual([`${file}:1:1 cez(kebab-filenames): "Bad_Name.ts" must use kebab-case (lowercase letters, digits, hyphens and dots)`]);
   }, OXLINT_TIMEOUT_MS);
 
-  it.each(fixtureCases([['packages/cezar/src/core/long.ts', 'x;\n'.repeat(1001)]]))('oxlint refuses a source over 1,000 lines in %s', (file) => {
-    expect(findingsFor(file)).toEqual([expect.stringMatching(new RegExp(`^${file.replaceAll('.', '\\.')}:1001:1 cez\\(file-length\\): 1001 lines, over the limit of 1000\\. `))]);
-  }, OXLINT_TIMEOUT_MS);
-
   it('fails a file oxlint cannot parse', () => {
     expect(problems).toContainEqual(expect.stringMatching(/^packages\/cezar\/src\/broken\.ts:1:\d+ oxlint: /));
   });

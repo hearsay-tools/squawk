@@ -153,7 +153,6 @@ export function formatRunnerReaders(readers) {
  *  Such a record names its file by its path, not its content, so a move renames it. */
 export const PATH_PIN_DIRS = [
   '.github/mutants/equivalent',
-  'packages/cezar/src/file-length.baseline',
 ];
 
 /** The tracked and untracked, not ignored, records under PATH_PIN_DIRS whose path names the file. */

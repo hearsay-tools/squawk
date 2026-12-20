@@ -539,11 +539,11 @@ test('the lint fallback line names why it ran and carries the lint verdict', () 
 });
 
 test('a passing lint run keeps the baselines it lowered in the report, so the commit is not missed', () => {
-  const out = 'lowered: packages/cezar/src/file-length.baseline: a.ts: pinned at 1500, now 1480. Commit the pin files\nlint: repository checks passed\n';
-  assert.equal(loweredNotes(out), '\n  - lowered: packages/cezar/src/file-length.baseline: a.ts: pinned at 1500, now 1480. Commit the pin files');
+  const out = 'lowered: packages/cezar/src/test-wait-discipline.baseline.json: 1 stale entry lowered or dropped. Commit the baseline\nlint: repository checks passed\n';
+  assert.equal(loweredNotes(out), '\n  - lowered: packages/cezar/src/test-wait-discipline.baseline.json: 1 stale entry lowered or dropped. Commit the baseline');
   assert.equal(loweredNotes('lint: repository checks passed\n'), '');
   const clean = lintFallbackLine({ unfinished: 1 }, ok(out));
-  assert.match(clean.text, /^- pass: lint: .+`npm run lint`\n  - lowered: packages\/cezar\/src\/file-length\.baseline: a\.ts/);
+  assert.match(clean.text, /^- pass: lint: .+`npm run lint`\n  - lowered: packages\/cezar\/src\/test-wait-discipline\.baseline\.json: 1 stale entry/);
 });
 
 test('fallbackLines runs focused tests, node:test readers and lint, and reports their failures', async () => {
@@ -796,11 +796,11 @@ for (const change of ['removed', 'modified', 'readded', 'renamed', 'deletion-onl
 test('prepr fails on runner-only lint even when Squeal oxlint is clean', async () => {
   const io = fakeIo({ responses: {
     squeal: ok(live([], doneLint)),
-    'node packages/cezar/src/lint/run.ts --repository-only': { code: 1, out: '', err: 'stale file-length pin' },
+    'node packages/cezar/src/lint/run.ts --repository-only': { code: 1, out: '', err: 'stale baseline entry' },
   } });
   const result = await prepr({ io, waitMs: 1000 });
   assert.equal(result.failed, true);
-  assert.match(result.report, /FAIL: repository lint\nstale file-length pin/);
+  assert.match(result.report, /FAIL: repository lint\nstale baseline entry/);
 });
 
 test('prepr runs repository lint for docs-only changes too', async () => {
@@ -1184,7 +1184,7 @@ test('parsePreprArgs selects full, static, or tests-only mode and rejects invali
 });
 
 test('prepr static mode runs full lint and static checks without calling Squeal', async () => {
-  const lowered = 'lowered: packages/cezar/src/file-length.baseline: a.ts: pinned at 1100, now 1080\n';
+  const lowered = 'lowered: packages/cezar/src/test-wait-discipline.baseline.json: 1 stale entry lowered or dropped. Commit the baseline\n';
   const io = fakeIo({
     files: 'packages/a/src/x.ts\0',
     responses: { npm: args => (args[2] === 'lint' ? ok(lowered) : ok('')) },
@@ -1192,7 +1192,7 @@ test('prepr static mode runs full lint and static checks without calling Squeal'
   const r = await prepr({ io, mode: 'static', waitMs: 1000 });
   assert.equal(r.failed, false, r.report);
   assert.match(r.report, /^prepr \(--static\): PASS\n\n### Local gate \(`npm run prepr -- --static`\)/);
-  assert.match(r.report, /- pass: lint\n  - lowered: packages\/cezar\/src\/file-length\.baseline: a\.ts/);
+  assert.match(r.report, /- pass: lint\n  - lowered: packages\/cezar\/src\/test-wait-discipline\.baseline\.json: 1 stale entry/);
   for (const command of [
     'npm run --silent lint',
     'npm run --silent typecheck',
