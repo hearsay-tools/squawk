@@ -100,10 +100,20 @@ function emptyDraft(): Draft {
   return { name: 'my-workflow', description: '', steps: [] }
 }
 
+function delegationOf(source: Pick<Draft, 'allowWorkers' | 'allowMessaging' | 'spawnGrant'> | undefined) {
+  if (!source) return undefined
+  return {
+    ...(source.allowWorkers !== undefined ? { allowWorkers: source.allowWorkers } : {}),
+    ...(source.allowMessaging !== undefined ? { allowMessaging: source.allowMessaging } : {}),
+    ...(source.spawnGrant !== undefined ? { spawnGrant: structuredClone(source.spawnGrant) } : {}),
+  }
+}
+
 function draftFrom(workflow: WorkflowDef): Draft {
   return {
     name: workflow.name,
     description: workflow.description ?? '',
+    ...delegationOf(workflow),
     steps: structuredClone(workflow.steps ?? []),
   }
 }
@@ -176,7 +186,12 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
   const importMutation = useMutation({
     mutationFn: (yaml: string) => parseWorkflow(yaml),
     onSuccess: (parsed) => {
-      setDraft({ name: parsed.name, description: parsed.description ?? '', steps: parsed.steps })
+      setDraft({
+        name: parsed.name,
+        description: parsed.description ?? '',
+        ...delegationOf(parsed),
+        steps: parsed.steps,
+      })
       setImportOpen(false)
       setImportText('')
       setImportError('')
@@ -214,7 +229,7 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
     onMutate: () => canvas.sending(),
     mutationFn: (overwrite: boolean) =>
       createWorkflow({
-        ...saveBody(draft?.name ?? '', draft?.description ?? '', draft?.steps ?? []),
+        ...saveBody(draft?.name ?? '', draft?.description ?? '', draft?.steps ?? [], draft ?? undefined),
         ...(overwrite ? { overwrite: true } : {}),
       }),
     onSuccess: (saved, _overwrite, sent) => {
@@ -268,10 +283,10 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
   const steps = draft.steps
   const trimmedName = draft.name.trim()
   const savedFile = workflows.find((w) => w.name === trimmedName && w.source === 'file')
-  const yaml = workflowYaml(draft.name, draft.description, steps)
+  const yaml = workflowYaml(draft.name, draft.description, steps, draft)
   // A saved file whose canvas still matches it has nothing to save; any edit, a new name or an
   // unsaved canvas turns Save back on.
-  const unchanged = savedFile !== undefined && workflowYaml(savedFile.name, savedFile.description ?? '', savedFile.steps ?? []) === yaml
+  const unchanged = savedFile !== undefined && workflowYaml(savedFile.name, savedFile.description ?? '', savedFile.steps ?? [], savedFile) === yaml
   const saveCue = saveCueText(unchanged, steps)
 
   /** Palette → canvas, at `at` (or the end). One rule for drop, click and keyboard: the

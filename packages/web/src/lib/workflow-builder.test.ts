@@ -259,6 +259,35 @@ describe('workflowYaml', () => {
   it('an empty canvas previews as an empty (still valid) skills list, defaulting the name', () => {
     expect(parse(workflowYaml('  ', '', []))).toEqual({ name: 'my-workflow', skills: [] })
   })
+
+  it('round-trips workflow delegation config in YAML preview and saveBody alongside compact skills', () => {
+    const delegation = {
+      allowWorkers: true,
+      allowMessaging: false,
+      spawnGrant: {
+        kinds: ['owned-isolated', 'shared'] as Array<'owned-isolated' | 'shared'>,
+        live: 32,
+        children: {
+          kinds: ['owned-isolated', 'shared'] as Array<'owned-isolated' | 'shared'>,
+          live: 16,
+          children: { kinds: ['shared'] as Array<'owned-isolated' | 'shared'>, live: 1 },
+        },
+      },
+    }
+    const steps = [stackStep('campaign')]
+    expect(parse(workflowYaml('epic-campaign', 'Three-hop campaign', steps, delegation))).toEqual({
+      name: 'epic-campaign',
+      description: 'Three-hop campaign',
+      ...delegation,
+      skills: ['campaign'],
+    })
+    expect(saveBody('epic-campaign', 'Three-hop campaign', steps, delegation)).toEqual({
+      name: 'epic-campaign',
+      description: 'Three-hop campaign',
+      ...delegation,
+      skills: ['campaign'],
+    })
+  })
 })
 
 // ---- save body / labels / slug ------------------------------------------------------------------

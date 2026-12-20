@@ -1,6 +1,7 @@
 import { Hono, type Env, type MiddlewareHandler, type Schema } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type { DelegationState } from '@open-mercato/cezar-contract';
+import type { SpawnGrant } from '@open-mercato/cezar-contract/spawn-grant';
 import type { Home } from '../home/home.ts';
 import type { RunStore } from '../runs/store.ts';
 import { DEFAULT_GRANTS } from '../runs/task-rights.ts';
@@ -13,7 +14,7 @@ import { isLoopbackSessionHost, SESSION_BEARER_TOKEN_RE } from './session-http.t
 import { registeredSessionRoutes, sessionRoutesSealed, type SessionRouteDefinition, type SessionRouteEnv, type SessionRouteHost } from './session-route-registry.ts';
 import { startSessionTransport, type SessionTransport } from './session-transport.ts';
 import { isTaskActorRouteAllowed, taskActorFromCaller, type TaskActor } from './task-actor-policy.ts';
-import { projectRootSpawnGrant } from './task-grants-config.ts';
+import { resolveRootSpawnGrant } from './task-grants-config.ts';
 
 export type SessionRunManager = TaskCleanupManager & Pick<RunManager,
   | 'setLaunchSession'
@@ -74,8 +75,8 @@ export interface CoreSessionControllerOptions {
   sessionUrlPrefix?: string | undefined;
 }
 
-export function defaultRootDelegation(repoRoot?: string): DelegationState {
-  const spawnGrant = projectRootSpawnGrant(repoRoot);
+export function defaultRootDelegation(repoRoot?: string, workflowSpawnGrant?: SpawnGrant): DelegationState {
+  const spawnGrant = resolveRootSpawnGrant(repoRoot, workflowSpawnGrant);
   return {
     role: 'root',
     permissions: [...DEFAULT_GRANTS.root.operate],
@@ -99,8 +100,9 @@ export function attachLaunchSession(
       registerSessionSecret: token => project.store.redaction.registerSessionSecret(token),
     },
     ensureRootDelegation: runId => {
-      if (!project.store.getRun(runId)?.delegation) {
-        project.store.commitDelegation([{ id: runId, delegation: defaultRootDelegation(project.root) }]);
+      const run = project.store.getRun(runId);
+      if (!run?.delegation) {
+        project.store.commitDelegation([{ id: runId, delegation: defaultRootDelegation(project.root, run?.workflowDef?.spawnGrant) }]);
       }
     },
   });

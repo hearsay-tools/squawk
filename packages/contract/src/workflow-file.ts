@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { configuredSpawnGrantSchema } from './spawn-grant.ts';
 import { workflowStepDefSchema as workflowStepSchema } from './workflows.ts';
 
 /**
@@ -10,6 +11,9 @@ export const workflowFileSchema = z
   .object({
     name: z.string().min(1),
     description: z.string().optional(),
+    allowWorkers: z.boolean().optional(),
+    allowMessaging: z.boolean().optional(),
+    spawnGrant: configuredSpawnGrantSchema.optional(),
     steps: z.array(workflowStepSchema).min(1).optional(),
     skills: z.array(z.string().trim().min(1)).min(1).optional(),
   })

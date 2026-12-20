@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { runnerSchema, type Runner } from './runner.ts';
+import { configuredSpawnGrantSchema } from './spawn-grant.ts';
 
 /**
  * The WORKFLOWS family: the chain catalog, the save/parse routes, and the planner.
@@ -77,10 +78,21 @@ export const workflowStepDefSchema = z
   });
 export type WorkflowStepDef = z.infer<typeof workflowStepDefSchema>;
 
+/** Optional root-task worker delegation defaults authored on a workflow. */
+const workflowDelegationFields = {
+  /** Workflow default for new root tasks' `allowWorkers` switch; overrides project config. */
+  allowWorkers: z.boolean().optional(),
+  /** Workflow default for new root tasks' `allowMessaging` switch; overrides project config. */
+  allowMessaging: z.boolean().optional(),
+  /** Workflow root spawn grant tree (up to 3 delegation hops / 4 task layers); overrides project config. */
+  spawnGrant: configuredSpawnGrantSchema.optional(),
+};
+
 /** One catalog entry: the built-in `quick-task`, or a `.ai/cezar/workflows/*.yaml` file. */
 export const workflowDefSchema = z.object({
   name: z.string(),
   description: z.string().optional(),
+  ...workflowDelegationFields,
   steps: z.array(workflowStepDefSchema),
   source: z.enum(['built-in', 'file']),
   /** Absent on built-ins — which is exactly what makes them undeletable. */
@@ -123,6 +135,7 @@ export const saveWorkflowInputSchema = z
   .object({
     name: z.string().trim().min(1).max(80),
     description: z.string().max(2_000, 'must be at most 2000 characters').optional(),
+    ...workflowDelegationFields,
     steps: z.array(workflowStepDefSchema).min(1).max(8).optional(),
     skills: z.array(z.string().trim().min(1)).min(1).max(8).optional(),
     overwrite: z.boolean().optional(),
@@ -143,6 +156,7 @@ export type SaveWorkflowResponse = z.infer<typeof saveWorkflowResponseSchema>;
 export const parsedWorkflowSchema = z.object({
   name: z.string(),
   description: z.string().optional(),
+  ...workflowDelegationFields,
   steps: z.array(workflowStepDefSchema),
 });
 export type ParsedWorkflow = z.infer<typeof parsedWorkflowSchema>;

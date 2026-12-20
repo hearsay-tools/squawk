@@ -232,6 +232,71 @@ describe('request validation bounds (#429)', () => {
     ]);
   });
 
+  it('round-trips workflow delegation config through save, catalog load, and YAML parse, and rejects 4-hop grants', async () => {
+    const spawnGrant = {
+      kinds: ['owned-isolated', 'shared'] as const,
+      live: 16,
+      children: {
+        kinds: ['owned-isolated', 'shared'] as const,
+        live: 8,
+        children: { kinds: ['shared'] as const, live: 1 },
+      },
+    };
+    const saveRes = await postJson('/api/v1/workflows', {
+      name: 'campaign-flow',
+      description: 'Three-hop campaign',
+      allowWorkers: true,
+      allowMessaging: false,
+      spawnGrant,
+      skills: ['campaign'],
+    });
+    expect(saveRes.status).toBe(201);
+
+    const catalog = workflowsResponseSchema.parse(await (await apiRequest(app, '/api/v1/workflows')).json());
+    expect(catalog.issues).toEqual([]);
+    expect(catalog.workflows.find(w => w.name === 'campaign-flow')).toMatchObject({
+      name: 'campaign-flow',
+      allowWorkers: true,
+      allowMessaging: false,
+      spawnGrant,
+    });
+
+    const parseRes = await postJson('/api/v1/workflows/parse', {
+      yaml: [
+        'name: parsed-campaign',
+        'allowWorkers: false',
+        'allowMessaging: true',
+        'spawnGrant:',
+        '  kinds: [shared]',
+        '  live: 2',
+        'skills:',
+        '  - campaign',
+      ].join('\n'),
+    });
+    expect(parseRes.status).toBe(200);
+    expect(await parseRes.json()).toMatchObject({
+      name: 'parsed-campaign',
+      allowWorkers: false,
+      allowMessaging: true,
+      spawnGrant: { kinds: ['shared'], live: 2 },
+    });
+
+    const badRes = await postJson('/api/v1/workflows', {
+      name: 'too-deep-flow',
+      skills: ['campaign'],
+      spawnGrant: {
+        kinds: ['shared'],
+        live: 1,
+        children: {
+          kinds: ['shared'],
+          live: 1,
+          children: { kinds: ['shared'], live: 1, children: { kinds: ['shared'], live: 1 } },
+        },
+      },
+    });
+    expect(badRes.status).toBe(400);
+  });
+
   // ---- archive schema ------------------------------------------------------
   it('archives with no body', async () => {
     const run = store.createRun({ title: 't', workflow: 'w', task: 't', steps: [] });

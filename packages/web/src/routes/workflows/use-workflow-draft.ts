@@ -19,7 +19,7 @@ interface SentCanvas {
 }
 
 function baselineOf(draft: Draft, loadedName: string | undefined): Baseline {
-  return { yaml: workflowYaml(draft.name, draft.description, draft.steps), loadedName }
+  return { yaml: workflowYaml(draft.name, draft.description, draft.steps, draft), loadedName }
 }
 
 /**
