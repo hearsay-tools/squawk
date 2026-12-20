@@ -150,10 +150,14 @@ function tapEdge(selector: string, mobile: boolean) {
   browser.tapAt(Math.round(x), Math.round(y))
 }
 
+/** Reach the control with a real Tab, then wait for its keyboard focus ring. */
 function focus(selector: string) {
-  // Establish keyboard modality before focusing the control, then use a real key press.
-  browser.press('Tab')
-  browser.evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`)
+  focusWithKeyboard(browser, selector)
+  expectFocusRing(selector)
+}
+
+/** Wait until `selector` holds keyboard focus and draws a visible ring. */
+function expectFocusRing(selector: string) {
   expect(browser.waitForValue(`(() => {
     const el = document.querySelector(${JSON.stringify(selector)}), s = getComputedStyle(el);
     return document.activeElement === el && el.matches(':focus-visible') &&
@@ -405,9 +409,12 @@ describe('keyboard, draft and choice journeys across appearance changes (hearsay
       appearance(density, theme)
       expect(browser.text('[data-slot="model-pill"]')).toBe(model)
       if (mobile) {
-        clickInView(browser, '[aria-label^="Open projects"]')
+        // Open the drawer from the keyboard: it moves focus to its first button, Close menu, and
+        // after a key that focus draws a ring. A Tab from outside the drawer cannot reach it.
+        focusWithKeyboard(browser, '[aria-label^="Open projects"]')
+        browser.press('Enter')
         browser.waitForFunction(`document.querySelector('[data-slot="mobile-nav-drawer"]')?.getBoundingClientRect().x === 0`)
-        focus('[aria-label="Close menu"]')
+        expectFocusRing('[aria-label="Close menu"]')
         browser.press('Enter')
         browser.waitForFunction(`document.querySelector('[data-slot="mobile-nav-drawer"]') === null`)
       }

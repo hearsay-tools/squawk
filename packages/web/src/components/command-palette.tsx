@@ -7,7 +7,7 @@ import { BellIcon, CheckIcon, CircleCheckIcon, FolderOpenIcon, PlusIcon, SunMoon
 import { ActivityIcon } from 'lucide-react'
 import * as React from 'react'
 import { useNavigate as useRouterNavigate } from 'react-router'
-import { useHealth, useProjects, useRuns, useRunsIndex, useRunsSearch, useRunnerSkills, useUiState } from '@/api/queries'
+import { MIN_RUNS_SEARCH_LENGTH, useHealth, useProjects, useRuns, useRunsIndex, useRunsSearch, useRunnerSkills, useUiState } from '@/api/queries'
 import { usePaletteRemoteSearch, type PaletteRemoteTask } from '@/components/command-palette-hosts'
 import { HostSearchUnansweredNotice } from '@/components/host-search-unanswered'
 import { HostBadge, HostStalePill } from '@/components/host-state-pill'
@@ -180,6 +180,24 @@ const THEME_ACTION_MATCH: PaletteMatch = { value: 'action toggle theme' }
  * scope-wrapping navigate reads an unprefixed target.
  */
 export type PaletteTask = PaletteRemoteTask
+
+/**
+ * The query whose results the palette lists in full, or `undefined` while a search for it is
+ * still due: the debounce has not fired, or the server's run search or the host search has not
+ * answered. A short query that no server searches is answered once the debounce fires. The list
+ * carries it as `data-answered-search`, so a reader can tell "no match" from "not answered yet".
+ */
+export function answeredPaletteSearch({ search, searched, serverPending, remoteSettled }: {
+  search: string
+  searched: string
+  serverPending: boolean
+  remoteSettled: boolean
+}): string | undefined {
+  const query = search.trim()
+  if (query === '' || searched !== search || !remoteSettled) return undefined
+  if (query.length >= MIN_RUNS_SEARCH_LENGTH && serverPending) return undefined
+  return query
+}
 
 /** How long the palette waits after a keystroke before it asks the server to search runs. */
 const PALETTE_SEARCH_DEBOUNCE_MS = 150
@@ -662,8 +680,9 @@ function paletteInput({ search, setSearch }: {
 
 /** The results list: the ranked groups, with New task pinned first and the recently-finished
  *  section only in the default view. */
-function paletteResults({ search, searching, recentlyFinished, groups, taskProjectName, showProjectOnTasks, now, selectTask, go, showNewTask, close }: {
+function paletteResults({ search, answeredSearch, searching, recentlyFinished, groups, taskProjectName, showProjectOnTasks, now, selectTask, go, showNewTask, close }: {
   search: string
+  answeredSearch: string | undefined
   searching: boolean
   recentlyFinished: PaletteTask[]
   groups: PaletteGroup[]
@@ -680,7 +699,7 @@ function paletteResults({ search, searching, recentlyFinished, groups, taskProje
     // to the viewport instead, so a large screen actually shows the list it has room for.
     // `min-h` keeps a short result set from collapsing the box to nothing, which would move
     // the bottom edge as violently as the old centring moved the top.
-    <CommandList className="max-h-[55vh] min-h-[14rem] sm:max-h-[60vh] lg:max-h-[68vh]">
+    <CommandList data-answered-search={answeredSearch} className="max-h-[55vh] min-h-[14rem] sm:max-h-[60vh] lg:max-h-[68vh]">
       <CommandEmpty>Nothing matches.</CommandEmpty>
 
       {/* First, headless, and the row an empty query pre-selects: opening ⌘K and pressing
@@ -842,6 +861,12 @@ function PaletteContent({
   }, [search])
   const serverSearch = useRunsSearch(searched)
   const remoteSearch = usePaletteRemoteSearch(search)
+  const answeredSearch = answeredPaletteSearch({
+    search,
+    searched,
+    serverPending: serverSearch.isFetching || serverSearch.isPlaceholderData,
+    remoteSettled: remoteSearch.settled,
+  })
   const serverHits = searching ? serverSearch.data?.runs : undefined
   // Projects whose matches the server capped (hearsay-tools/cezarion#864): said, not silently cut.
   const localCapped = searching && !serverSearch.isPlaceholderData
@@ -940,6 +965,7 @@ function PaletteContent({
       {paletteInput({ search, setSearch })}
       {paletteResults({
         search,
+        answeredSearch,
         searching,
         recentlyFinished,
         groups,

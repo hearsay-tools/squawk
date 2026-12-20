@@ -1,4 +1,4 @@
-import { dismissWithEscape } from './contrast'
+import { dismissWithEscape, focusWithKeyboard } from './contrast'
 import { settleVisual, waitForSettledSample } from './visual-ready'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { AgentBrowser } from './agent-browser'
@@ -43,9 +43,16 @@ it('bounds rows, preserves focused controls and expansion, and follows pathname 
   dismissWithEscape(browser, { content: '[data-slot="task-telemetry-popover"]', focus: `${row} button[data-task-control="usage"]` })
   // Keyboard traversal advances cleanly to the next logical run.
   const next = browser.waitForValue(`(() => { const current=document.querySelector('${row}');const index=Number(current.getAttribute('aria-rowindex'))+1;return current.closest('[role="table"]').querySelector('[data-slot="task-summary-row"][aria-rowindex="'+index+'"]')?.dataset.runId })()`) as string
-  browser.evaluate(`const controls=document.querySelector('${row}').querySelectorAll('a[href],button:not([disabled]),[tabindex="0"]');controls[controls.length-1].focus()`)
-  browser.press('Tab')
-  expect(browser.waitForValue(`document.activeElement?.closest('[data-run-id]')?.dataset.runId`)).toBe(next)
+  const nextTitle = `[data-slot="task-summary-row"][data-run-id="${next}"] [data-task-control="title"]`
+  // In tab order, the control right before the next row's title is the last control of this row.
+  expect(browser.waitForValue(`(() => {
+    const controls = [...document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), details > summary:first-of-type, [tabindex]:not([tabindex="-1"])')]
+      .filter(el => el.getClientRects().length > 0 && el.checkVisibility({ visibilityProperty: true }))
+    const index = controls.indexOf(document.querySelector('${nextTitle}'))
+    return index > 0 ? controls[index - 1].closest('[data-run-id]')?.dataset.runId ?? null : null
+  })()`)).toBe(first)
+  // The helper holds focus there and sends a real Tab, which must land on the next row.
+  focusWithKeyboard(browser, nextTitle)
   // Focus is pinned with its keyboard neighbours even when the viewport moves far away.
   browser.evaluate(`document.querySelector('${row} a').focus();document.querySelector('[data-slot="main"]').scrollTop=7000`)
   expect(browser.waitForValue(`document.activeElement?.closest('[data-run-id]')?.dataset.runId`)).toBe(first)
@@ -59,6 +66,17 @@ it('bounds rows, preserves focused controls and expansion, and follows pathname 
   browser.click(`${row} [data-slot="row-rename"]`)
   browser.fill(`${row} input[aria-label="Task title"]`, 'Pinned rename draft')
   browser.evaluate(`document.querySelector('[data-slot="main"]').scrollTop=7000`)
+  // Read the draft only once the list has rendered the far window, so the read proves the row
+  // stayed pinned through the scroll.
+  browser.waitForFunction(`(() => {
+    const main = document.querySelector('[data-slot="main"]')
+    if (main.scrollTop < 1000) return false
+    const view = main.getBoundingClientRect()
+    return [...document.querySelectorAll('[data-slot="task-summary-row"]')].some(row => {
+      const box = row.getBoundingClientRect()
+      return !row.matches('${row}') && box.bottom > view.top && box.top < view.bottom
+    })
+  })()`)
   expect(browser.waitForValue(`document.activeElement?.value`)).toBe('Pinned rename draft')
   browser.evaluate(`document.querySelector('[data-slot="main"]').scrollTop=0`)
   browser.click(`${row} button[aria-label="Cancel rename"]`)

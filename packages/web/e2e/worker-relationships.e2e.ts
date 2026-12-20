@@ -17,6 +17,7 @@ import { seedTranscript } from './seed-transcript'
 import { largeThreadEvents } from './fixtures/make-large-thread'
 import { writeMockSkills } from './runner-skills-fixture'
 import { pathShown } from './route-shown'
+import { focusWithKeyboard } from './contrast'
 // fixture-server starts: 1
 
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e')
@@ -172,11 +173,9 @@ for (const [width, height] of [[1440, 900], [360, 640]]) for (const theme of ['l
     // mid-list (hearsay-tools/cezarion#913). The target is named
     // (the oldest worker, now last, which Enter opens below), never a positional row.
     browser.waitForFunction(`document.querySelectorAll('${region} button[aria-label^="Clean up worker"], ${region} button[aria-label^="Retry clean up of worker"]').length === 32`)
-    browser.evaluate(`document.querySelector('${region} a').focus()`)
-    const stops = browser.evaluate(`(() => { const controls = [...document.querySelectorAll('${region} a, ${region} button')];
-      const target = document.querySelector('${region} a[aria-label="Worker task ${ids[0]}"]');
-      return controls.indexOf(target) - controls.indexOf(document.activeElement); })()`) as number
-    for (let i = 0; i < stops; i++) browser.press('Tab')
+    // The helper holds focus on the control before the last link, then sends a real Tab: the
+    // list must scroll that link clear of the sticky header itself.
+    focusWithKeyboard(browser, `${region} a[aria-label="Worker task ${ids[0]}"]`)
     const facts = waitForSettledSample(browser, `(() => {
       const section = document.querySelector('${region}'); const list = section.querySelector('ul'); const links = [...section.querySelectorAll('a')];
       const last = links.at(-1), r = last.getBoundingClientRect(), container = list.getBoundingClientRect();
@@ -267,8 +266,9 @@ for (const width of [320, 360]) for (const theme of ['light', 'dark']) {
       expect(control.x).toBeGreaterThanOrEqual(index ? facts.controls[index - 1]!.right : 0)
       expect(control.right).toBeLessThanOrEqual(width)
     }
-    browser.evaluate(`document.querySelector('[data-slot="mobile-run-bar"] [data-slot="run-activity-trigger-mobile"]').focus()`)
-    browser.press('Tab')
+    // The control order above puts Session activity right before Parent, so the helper's Tab
+    // starts from it.
+    focusWithKeyboard(browser, link)
     const focus = waitForSettledSample(browser, `({ focused: document.activeElement === document.querySelector('${link}'), outline: getComputedStyle(document.querySelector('${link}')).outlineStyle })`) as { focused: boolean; outline: string }
     expect(focus.focused).toBe(true)
     expect(focus.outline).not.toBe('none')
@@ -374,14 +374,11 @@ it('global Working and cross-project palette keep parked-root status without lis
   browser.waitForFunction(`document.querySelector('[cmdk-list]')?.textContent.includes('Waiting root fixture')`)
   expect(browser.count('[cmdk-list] [aria-label="Waiting for 1 worker"]')).toBe(1)
   browser.fill('[cmdk-input]', 'Owned worker 1')
+  // An empty result means "no worker rows" only once the server's run search answered this query.
   const workerSearch = browser.waitForValue(`(() => {
-    const input = document.querySelector('[cmdk-input]')
-    if (!input || input.value !== 'Owned worker 1') return null
-    const list = document.querySelector('[cmdk-list]')
+    const list = document.querySelector('[cmdk-list][data-answered-search="Owned worker 1"]')
     if (!list) return null
-    const text = list.textContent ?? ''
-    if (text.includes('Waiting root fixture')) return null
-    return { text, tasks: [...list.querySelectorAll('[data-slot="palette-task"]')].map(el => el.getAttribute('data-run-id')) }
+    return { text: list.textContent ?? '', tasks: [...list.querySelectorAll('[data-slot="palette-task"]')].map(el => el.getAttribute('data-run-id')) }
   })()`) as { text: string; tasks: (string | null)[] }
   // An unchecked skill action can repeat the search text. Only task results represent runs.
   expect(workerSearch.tasks).toEqual([])
@@ -421,10 +418,9 @@ it('keeps request waits consistent in threads, global tasks and the palette at p
   expect(browser.evaluate(`document.querySelector('${workerRow}')`)).toBeNull()
   browser.press('Control+k')
   browser.fill('[cmdk-input]', 'Worker awaiting parent reply')
+  // A missing worker row proves something only once the server's run search answered this query.
   const workerWait = browser.waitForValue(`(() => {
-    const input = document.querySelector('[cmdk-input]')
-    if (!input || input.value !== 'Worker awaiting parent reply') return null
-    const list = document.querySelector('[cmdk-list]')
+    const list = document.querySelector('[cmdk-list][data-answered-search="Worker awaiting parent reply"]')
     if (!list) return null
     return {
       workerPresent: list.querySelector('[data-slot="palette-task"][data-run-id="${requestWorkerId}"]') !== null,

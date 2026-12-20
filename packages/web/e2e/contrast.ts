@@ -150,7 +150,9 @@ export function focusWithKeyboard(browser: AgentBrowser, selector: string): void
     const describe = ${describe}
     const target = document.querySelector(${target})
     const controls = [...document.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), details > summary:first-of-type, [tabindex]:not([tabindex="-1"])')]
-      .filter((element) => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden')
+      // checkVisibility also drops controls inside a closed <details>: they keep boxes, but Tab
+      // and focus() skip them.
+      .filter((element) => element.getClientRects().length > 0 && element.checkVisibility({ visibilityProperty: true }))
     const index = target ? controls.indexOf(target) : -1
     if (index !== 0) { ${dropTabStart} }
     if (index === -1) return { ready: false, predecessor: null }

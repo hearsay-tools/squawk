@@ -26,6 +26,7 @@ import type {
   RunRecord, RunSummary,
 } from '@open-mercato/cezar-api-client'
 import {
+  answeredPaletteSearch,
   CommandPalette,
   openCommandPalette,
   mergeTasks,
@@ -1420,6 +1421,36 @@ describe('server search past the window', () => {
     const keywords = referenceKeywords(run({ id: 'r', title: 't', issueNumber: 864, referencedIssueUrl: 'https://github.com/o/r/issues/864', prNumber: 870 }))
     expect(keywords).toEqual(expect.arrayContaining(['864', '#864', '870', '#870']))
     expect(keywords).toHaveLength(4)
+  })
+
+  it.each([
+    ['nothing is searched', { search: '  ', searched: '  ', serverPending: false, remoteSettled: true }, undefined],
+    ['the debounce has not fired', { search: '#864', searched: '#86', serverPending: false, remoteSettled: true }, undefined],
+    ['the server search is pending', { search: '#864', searched: '#864', serverPending: true, remoteSettled: true }, undefined],
+    ['a host search is pending', { search: '#864', searched: '#864', serverPending: false, remoteSettled: false }, undefined],
+    ['every search answered', { search: ' #864 ', searched: ' #864 ', serverPending: false, remoteSettled: true }, '#864'],
+    ['a query too short for the server', { search: '#', searched: '#', serverPending: true, remoteSettled: true }, '#'],
+  ] as const)('answers the query only once its results are final: %s', (_case, input, answered) => {
+    expect(answeredPaletteSearch(input)).toBe(answered)
+  })
+
+  it('marks the list with the query once the server answered it', async () => {
+    renderPalette({
+      projects: [project({ id: 'cezar' }), project({ id: 'shop' })],
+      entry: '/p/cezar/',
+      extraRoutes: {
+        '/api/v1/workspace/runs-search?q=%23864': {
+          runs: [indexed({ id: 'shop-old', projectId: 'shop', title: 'Bound the lists', archived: true, issueNumber: 864 })],
+          truncated: [],
+        },
+      },
+    })
+    openWith({ metaKey: true })
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: '#864' } })
+    const list = document.querySelector('[cmdk-list]')
+    expect(list?.getAttribute('data-answered-search')).toBeNull()
+    await waitFor(() => expect(list?.getAttribute('data-answered-search')).toBe('#864'))
+    expect(document.querySelector('[data-slot="palette-task"][data-run-id="shop-old"]')).not.toBeNull()
   })
 
   it('finds another project\'s archived run older than its newest 200 by issue number', async () => {
