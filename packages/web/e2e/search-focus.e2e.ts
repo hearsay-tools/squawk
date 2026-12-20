@@ -70,6 +70,8 @@ for (const picker of [
             browser.evaluate(`document.querySelector('${picker.trigger}').scrollIntoView({ block: 'center' })`)
             settleVisual(browser, picker.trigger)
             browser.click(picker.trigger)
+            // The click's answer is the open picker. Its search field takes focus after it opens.
+            browser.waitForFunction(`document.querySelector('${picker.trigger}')?.getAttribute('aria-expanded') === 'true' && document.querySelector('${picker.content}') !== null`)
             browser.waitForFunction(`document.activeElement === document.querySelector('${picker.input}')`)
             const row = picker.name === 'branch' ? '[data-slot="picker-search"]' : '[data-slot="command-input-wrapper"]'
             // Geometry and outline contrast come from one held observation of the open picker.

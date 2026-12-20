@@ -53,9 +53,16 @@ it.each(['light', 'dark'] as const)('discloses parent tasks with pointer and key
     browser.press('Enter')
     browser.waitForFunction(`document.querySelector('${toggle}').getAttribute('aria-expanded') === 'false' && document.activeElement === document.querySelector('${toggle}')`)
     browser.press('Space')
-    browser.waitForFunction(`document.querySelector('${toggle}').getAttribute('aria-expanded') === 'true'`)
+    // Tab moves focus from the toggle to the next control. It is ready when the toggle holds focus
+    // and the expanded list has mounted its link.
+    browser.waitForFunction(`(() => {
+      const button = document.querySelector('${toggle}');
+      return button.getAttribute('aria-expanded') === 'true' && document.activeElement === button &&
+        document.getElementById(button.getAttribute('aria-controls'))?.querySelector('a[href="${scoped('/tasks/linked-parent')}"]') != null;
+    })()`)
+    // Enter opens what Tab focused: the route shows that Tab reached the linked task. On the
+    // toggle, Enter would fold the list and the route would not change.
     browser.press('Tab')
-    browser.waitForFunction(`document.activeElement?.getAttribute('href') === '${scoped('/tasks/linked-parent')}'`)
     browser.press('Enter')
     pathShown(browser, scoped('/tasks/linked-parent'))
   } finally { browser.unroute('*/run-summaries/archived*'); browser.unroute('*/run-summaries*') }

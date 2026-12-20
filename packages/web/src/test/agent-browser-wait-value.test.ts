@@ -427,16 +427,21 @@ describe('dismissWithEscape (#410)', () => {
   const content = '[data-slot="popover-content"]'
   const focus = '[data-slot="task-columns-trigger"]'
 
-  it('presses Escape, then waits for the content to be gone AND focus to have returned', () => {
+  it('waits for the open content, presses Escape, then waits for the content to be gone AND focus to have returned', () => {
     const { browser, commands } = open([])
     dismissWithEscape(browser, { content, focus })
-    expect(actions(commands())).toEqual(['press', 'wait'])
-    expect(commands()[0]).toEqual(['press', 'Escape'])
-    const [, flag, predicate] = commands()[1] ?? []
+    expect(actions(commands())).toEqual(['wait', 'press', 'wait', 'wait'])
+    const node = `document.querySelector(${JSON.stringify(content)})`
+    // An Escape sent before the overlay mounts is lost: the key waits for the content.
+    expect(commands()[0]).toEqual(['wait', '--fn', `${node} !== null`])
+    expect(commands()[1]).toEqual(['press', 'Escape'])
+    // The unmount is the overlay's answer to the key; a lost key fails on that wait.
+    expect(commands()[2]).toEqual(['wait', '--fn', `${node} === null`])
+    const [, flag, predicate] = commands()[3] ?? []
     expect(flag).toBe('--fn')
     // The absence alone is the race (#410): Radix refocuses the trigger one task AFTER the
-    // content unmounts, so the wait must name where focus ends up, not only what disappears.
-    expect(predicate).toContain(`document.querySelector(${JSON.stringify(content)}) === null`)
+    // content unmounts, so the last wait names where focus ends up, not only what disappears.
+    expect(predicate).toContain(`${node} === null`)
     expect(predicate).toContain(`document.activeElement === document.querySelector(${JSON.stringify(focus)})`)
   })
 })

@@ -220,10 +220,13 @@ export function focusWithKeyboard(browser: AgentBrowser, selector: string): void
  * return it, and is not this helper's case.
  */
 export function dismissWithEscape(browser: AgentBrowser, { content, focus }: { content: string; focus: string }): void {
+  const node = `document.querySelector(${JSON.stringify(content)})`
+  // The overlay answers Escape only while it is mounted: an Escape sent before it mounts is lost.
+  browser.waitForFunction(`${node} !== null`)
   browser.press('Escape')
-  browser.waitForFunction(
-    `document.querySelector(${JSON.stringify(content)}) === null && document.activeElement === document.querySelector(${JSON.stringify(focus)})`,
-  )
+  // The content unmounting is the overlay's answer to the key. Focus returns one task later.
+  browser.waitForFunction(`${node} === null`)
+  browser.waitForFunction(`${node} === null && document.activeElement === document.querySelector(${JSON.stringify(focus)})`)
 }
 
 /**

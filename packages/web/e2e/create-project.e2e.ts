@@ -82,6 +82,8 @@ function openDialogFromRail(variant: ContrastQaVariant): void {
   applyContrastQaVariant(browser, variant)
   browser.click(RAIL_ADD)
   browser.click('[data-slot="add-project-new"]')
+  // The menu item's answer is the open dialog. The dialog then moves focus to the name field.
+  browser.waitForFunction(`document.querySelector(${JSON.stringify(DIALOG)}) !== null`)
   browser.waitForFunction(`document.activeElement?.matches(${JSON.stringify(NAME)}) === true`)
 }
 
@@ -200,6 +202,7 @@ describe('New project', () => {
       browser.waitForFunction(`document.querySelector('[data-slot="tool-row"]') !== null &&
         document.querySelector('[data-slot="projects-checkout"] [data-slot="path"]') !== null`)
       browser.click('[data-route="workspace-tools"] [data-action="new-project"]')
+      browser.waitForFunction(`document.querySelector(${JSON.stringify(DIALOG)}) !== null`)
       browser.waitForFunction(`document.activeElement?.matches(${JSON.stringify(NAME)}) === true`)
       waitForOwners()
 
