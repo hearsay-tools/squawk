@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { mainQueryKeys } from '@/api/hosts'
+import { workspaceQueryKeys } from '@/api/query-keys'
 import { openCommandPalette } from '@/components/command-palette'
 import { resetHostContextForTests } from '@/lib/host-context'
 import {
@@ -80,6 +81,33 @@ describe('CommandPalette multi-host search (hearsay-tools/squawk#4541)', () => {
     fireEvent.click(anchor)
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(onNavigateHostHref).not.toHaveBeenCalled()
+  })
+
+  it('marks a search answered only after the saved hosts are known and their search answered', async () => {
+    let releaseDirectory!: (response: Response) => void
+    const hosts = [makeHostProjectsEntry('lab-a', 'connected', [makeProject('api', 'Remote API')], 'Lab A')]
+    const { client, requests } = mountPaletteWithHosts({
+      hostsDirectory: new Promise<Response>((resolve) => { releaseDirectory = resolve }),
+    })
+    act(() => openCommandPalette())
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'deploy' } })
+    // The local run search answers while the directory read is still held.
+    await waitFor(() => expect(client.getQueryState(workspaceQueryKeys.runsSearch('deploy'))?.status).toBe('success'))
+    const list = document.querySelector('[cmdk-list]')
+    expect(list?.getAttribute('data-answered-search')).toBeNull()
+
+    releaseDirectory(jsonResponse(makeHostsProjectsResponse({ localProjects: [makeProject('local-app', 'Local App')], hosts })))
+    await waitFor(() => expect(list?.getAttribute('data-answered-search')).toBe('deploy'))
+    expect(requests.some((url) => url.startsWith('/api/v1/hosts/runs-search?q=deploy'))).toBe(true)
+  })
+
+  it('never marks a search answered when the saved hosts could not be read', async () => {
+    const { client } = mountPaletteWithHosts({ hostsDirectory: Promise.resolve(jsonResponse({ error: 'forbidden' }, 403)) })
+    act(() => openCommandPalette())
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'deploy' } })
+    await waitFor(() => expect(client.getQueryState(mainQueryKeys.hostsProjects)?.status).toBe('error'))
+    await waitFor(() => expect(client.getQueryState(workspaceQueryKeys.runsSearch('deploy'))?.status).toBe('success'))
+    expect(document.querySelector('[cmdk-list]')?.getAttribute('data-answered-search')).toBeNull()
   })
 
   it('aborts an in-flight remote search when superseded by a newer query or when the palette closes', async () => {
