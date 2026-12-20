@@ -1,6 +1,5 @@
 import '../built-in-wait-kinds.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
-import { createGithubDriver } from '../features/github/github.ts';
 import { githubProjectForge } from '../features/github/forge-fixture.testkit.ts';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,7 +7,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
-import type { ForgePrDiffResult } from '../features/github/types.ts';
+import type { ForgePrDiffResult } from '../core/forge-registry.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 import { createApp } from './server.ts';
 
@@ -56,10 +55,10 @@ describe('the GitHub PR changes API', () => {
   it('degrades when the driver omits prDiff', async () => {
     const withoutCapability = createApp({ home: testHome(),
       repoRoot, store, manager: {} as RunManager, version: 'test',
-      projectForge: githubProjectForge((root) => {
-        const driver = createGithubDriver(root, null);
-        delete driver.prDiff;
-        return driver;
+      projectForge: githubProjectForge((client) => {
+        const copy = { ...client };
+        delete copy.prDiff;
+        return copy;
       }),
     });
     for (const mount of ['/api/v1', '/api/v1/p/default']) {

@@ -10,7 +10,9 @@ import { z } from '@hearsay-tools/squawk/plugin';
 import { productEnv } from '../../core/product-env.ts';
 import type { ForgeCommitPullRequests, ForgeOpenPullRequests } from '../../core/forge-registry.ts';
 import { branchReadQueue, clientPrStates, type BranchForge, type ForgePr } from '../../server/repo-branch-forge.ts';
-import { ghGraphqlArgs, resolveRepoHandle, type GraphqlRunner, createGithubDriver } from './github.ts';
+import { fetchGithubRefStatus } from './github-ref-status.ts';
+import { resolveRepoHandle } from './github-repo-handle.ts';
+import { ghGraphqlArgs, type GraphqlRunner } from './github-shared.ts';
 
 const exec = promisify(execFile);
 
@@ -263,7 +265,7 @@ export function createGithubBranchForge(deps: GithubBranchForgeDeps = {}): Githu
   const graphql = deps.graphql ?? defaultGraphql;
   const handleOf = deps.handle ?? ((root: string) => resolveRepoHandle(root));
   return {
-    prStates: (repoRoot, numbers) => clientPrStates(createGithubDriver(repoRoot, null), numbers),
+    prStates: (repoRoot, numbers) => clientPrStates({ refStatus: (input, opts) => fetchGithubRefStatus(repoRoot, input, opts) }, numbers),
     openPrs(repoRoot) {
       if (productEnv('DRY_RUN') === '1') return Promise.resolve({ available: true, prs: [] });
       const hit = openListings.get(repoRoot);

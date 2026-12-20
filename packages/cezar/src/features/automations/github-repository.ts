@@ -1,6 +1,4 @@
-import { forgeKindOfRemote, parseRemote } from '../../core/forge-registry.ts';
-import { canonicalRepoRef, forgetRepoHandle, isRepositoryNameMiss } from '../../server/github-repo-handle.ts';
-import { githubRequestGate } from '../../core/github-request-gate.ts';
+import { forgeForRemote } from '../../core/forge-registry.ts';
 
 export interface GithubRepositoryName { owner: string; repo: string }
 
@@ -15,26 +13,42 @@ export interface GithubRepository extends GithubRepositoryName {
   forget?: () => void;
 }
 
-/** A poller request, so it goes through the shared gate. A refusal during a pause reads under the
- *  `origin` name, and the poll's own gated request then reports the pause. */
-function gatedCanonicalName(root: string, remote: GithubRepositoryName): Promise<GithubRepositoryName | null> {
-  return canonicalRepoRef(root, remote, request => githubRequestGate.run(request, { whenPaused: 'throw' }));
+/** A GitHub answer that can mean the name is no longer the repository's. */
+export function isRepositoryNameMiss(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const stderr = 'stderr' in error && typeof error.stderr === 'string' ? error.stderr : '';
+  return /HTTP 404|HTTP 422|Not Found|Validation Failed|Could not resolve to a Repository/i.test(`${error.message}\n${stderr}`);
 }
 
 /** The project's GitHub repository, or undefined when `origin` is not on github.com. */
 export function githubRepository(
   root: string,
   remote: string | undefined,
-  resolve: (root: string, remote: GithubRepositoryName) => Promise<GithubRepositoryName | null> = gatedCanonicalName,
-  forget: typeof forgetRepoHandle = forgetRepoHandle,
+  resolve?: (root: string, remote: GithubRepositoryName) => Promise<GithubRepositoryName | null>,
+  forget?: (repoRoot: string) => void,
 ): GithubRepository | undefined {
-  const parsed = parseRemote(remote ?? '');
-  if (!parsed || forgeKindOfRemote(remote) !== 'github') return undefined;
-  const fallback = { owner: parsed.owner, repo: parsed.repo };
+  const match = forgeForRemote(remote);
+  if (!match || match.forge.id !== 'github') return undefined;
+  const fallback: GithubRepositoryName = { owner: match.remote.owner, repo: match.remote.repo };
+  const client = resolve === undefined || forget === undefined
+    ? match.forge.open({ repoRoot: root, remote: match.remote })
+    : undefined;
+  const canonicalRepository = client?.canonicalRepository;
+  const forgetRepository = client?.forgetRepository;
+  const canonical = resolve
+    ? async () => (await resolve(root, fallback)) ?? fallback
+    : canonicalRepository
+      ? async () => (await canonicalRepository()) ?? fallback
+      : undefined;
+  const forgetFn = forget
+    ? () => forget(root)
+    : forgetRepository
+      ? () => forgetRepository()
+      : undefined;
   return {
     ...fallback,
-    canonical: async () => (await resolve(root, fallback)) ?? fallback,
-    forget: () => forget(root),
+    ...(canonical ? { canonical } : {}),
+    ...(forgetFn ? { forget: forgetFn } : {}),
   };
 }
 

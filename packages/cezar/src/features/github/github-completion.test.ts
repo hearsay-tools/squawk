@@ -4,12 +4,12 @@ vi.mock('node:child_process', async original => ({
   ...await original<typeof import('node:child_process')>(),
   execFile: (...args: unknown[]) => execFileMock(...args),
 }));
-import { createGithubDriver, evictGithubProjectCaches } from './github.ts';
+import { createGithubProjectClient, evictGithubProjectCaches } from './github.ts';
 import { mergedPullRequestObservations } from './merge-observations.ts';
 import { runTuple, runsPage } from './ci-wait/github-wire.testkit.ts';
 
 const root = '/completion-forge';
-const driver = createGithubDriver(root, { owner: 'org', repo: 'repo' });
+const driver = createGithubProjectClient({ repoRoot: root, remote: { host: 'github.com', owner: 'org', repo: 'repo' } });
 const sha = 'a'.repeat(40);
 const input = { method: 'squash' as const, expectedHeadSha: sha, expectedHeadRef: 'cez/task', requirePassingChecks: true };
 const readyInput = { expectedHeadSha: sha, expectedHeadRef: 'cez/task' };
@@ -205,7 +205,7 @@ describe('ready-for-review through gh', () => {
 
   it('supports dry-run ready and strict merging without gh', async () => {
     vi.stubEnv('HSQ_DRY_RUN', '1');
-    const dry = createGithubDriver('/dry', null);
+    const dry = createGithubProjectClient({ repoRoot: '/dry' });
     const expected = { expectedHeadSha: '0123456789abcdef0123456789abcdef01234567', expectedHeadRef: 'feat/dry-run' };
     expect((await dry.readyPR!(42, expected)).available).toBe(true);
     expect((await dry.mergePR!(42, { ...input, ...expected })).merged).toBe(true);

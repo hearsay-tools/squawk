@@ -1,9 +1,9 @@
-import { ForgeRateLimitedError, z } from '@hearsay-tools/squawk/plugin';
-import { GITHUB_SEARCH_MAX } from '@hearsay-tools/squawk/plugin/contract/github';
+import { ForgeRateLimitedError, z, type ForgeListOptions } from '@hearsay-tools/squawk/plugin';
+import { GITHUB_SEARCH_MAX, type GithubSearchData } from '@hearsay-tools/squawk/plugin/contract/github';
 import { productEnv } from '../../core/product-env.ts';
 import { mergedPullRequestObservations } from './merge-observations.ts';
-import { githubContext, parseOwnerName, type GithubContext } from '../../server/github-cli.ts';
-import { forgettingNameOnMiss, resolveRepoHandle } from '../../server/github-repo-handle.ts';
+import { githubContext, parseOwnerName, type GithubContext } from './github-cli.ts';
+import { forgettingNameOnMiss, resolveRepoHandle } from './github-repo-handle.ts';
 import { fetchViewerLogin } from './github-filters.ts';
 import {
   assertInteractiveGithubGateReady,
@@ -23,7 +23,6 @@ import {
 } from './github-shared.ts';
 import { recordGithubCacheHit, type GithubTelemetrySurface } from './github-telemetry.ts';
 import { SingleflightGroup } from './singleflight.ts';
-import type { ForgeItem, ForgeListOptions, ForgeSearchData } from './types.ts';
 
 /** GitHub GraphQL rejects `first` above 100 (EXCESSIVE_PAGINATION); larger limits walk pages. */
 export const GH_GRAPHQL_PAGE_MAX = 100;
@@ -341,11 +340,11 @@ function toSearchItem(
   kind: 'issue' | 'pr',
   hit: (z.infer<typeof ghSearchHitSchema> | z.infer<typeof ghViewHitSchema>) & { commentsCount: number },
   labelColors: Record<string, string>,
-): ForgeItem {
+): GithubItem {
   for (const label of hit.labels) {
     if (label.color && !labelColors[label.name]) labelColors[label.name] = label.color;
   }
-  const item: ForgeItem = {
+  const item: GithubItem = {
     kind,
     number: hit.number,
     title: hit.title,
@@ -407,7 +406,7 @@ async function finishViewHit(
   labelColors: Record<string, string>,
   context: GithubContext,
   surface: GithubTelemetrySurface,
-): Promise<ForgeItem> {
+): Promise<GithubItem> {
   const commentsCount = z.number().int().nonnegative().parse(JSON.parse(await runInteractiveGh(
     surface,
     repoRoot,
@@ -430,7 +429,7 @@ export async function viewGithubItem(
   labelColors: Record<string, string> = {},
   context = githubContext(repoRoot),
   surface: GithubTelemetrySurface = 'viewItem',
-): Promise<ForgeItem | null> {
+): Promise<GithubItem | null> {
   const hit = await viewGithubHit(repoRoot, kind, number, context, surface);
   return hit ? finishViewHit(repoRoot, kind, number, hit, labelColors, context, surface) : null;
 }
@@ -444,7 +443,7 @@ export async function searchGithubItems(
   kind: 'issue' | 'pr',
   query: string,
   limit = GH_SEARCH_MAX,
-): Promise<ForgeSearchData> {
+): Promise<GithubSearchData> {
   const trimmed = query.trim();
   if (trimmed === '') return { available: true, items: [] };
   const capped = Math.min(Math.max(limit, 1), GH_SEARCH_MAX);

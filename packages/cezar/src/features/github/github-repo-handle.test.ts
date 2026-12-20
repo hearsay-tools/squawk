@@ -4,7 +4,7 @@ vi.mock('node:child_process', async original => ({
   ...await original<typeof import('node:child_process')>(),
   execFile: (...args: unknown[]) => execFileMock(...args),
 }));
-import { __clearRepoHandleCacheForTests, createGithubDriver, evictGithubProjectCaches } from '../features/github/github.ts';
+import { __clearRepoHandleCacheForTests, createGithubProjectClient, evictGithubProjectCaches } from './github.ts';
 import { canonicalRepoRef, forgetRepoHandle, forgettingNameOnMiss, resolveRepoHandle } from './github-repo-handle.ts';
 
 const root = '/renamed-repo';
@@ -85,16 +85,27 @@ describe('canonicalRepoRef', () => {
 
 describe('the GitHub driver of a renamed repository', () => {
   it('reads merge state under the canonical name while origin keeps the old one', async () => {
-    const driver = createGithubDriver(root, { owner: 'acme', repo: 'cezarion' });
-    expect(await driver.prMergeState!(42)).toMatchObject({ available: true, mergeState: { number: 42 } });
+    const client = createGithubProjectClient({ repoRoot: root, remote: { host: 'github.com', owner: 'acme', repo: 'cezarion' } });
+    expect(await client.prMergeState(42)).toMatchObject({ available: true, mergeState: { number: 42 } });
     expect(calls.some((args) => args[0] !== 'repo' && args.join(' ').includes('cezarion'))).toBe(false);
   });
 
   it('forgets a stale cached name when GitHub returns the pull request under another name', async () => {
     current = 'acme/cezarion';
-    const driver = createGithubDriver(root, { owner: 'acme', repo: 'cezarion' });
-    expect(await driver.prMergeState!(42)).toEqual({ available: false, reason: 'GitHub returned a different pull request.' });
+    const client = createGithubProjectClient({ repoRoot: root, remote: { host: 'github.com', owner: 'acme', repo: 'cezarion' } });
+    expect(await client.prMergeState(42)).toEqual({ available: false, reason: 'GitHub returned a different pull request.' });
     current = 'acme/squawk';
-    expect(await driver.prMergeState!(42, { refresh: true })).toMatchObject({ available: true });
+    expect(await client.prMergeState(42, { refresh: true })).toMatchObject({ available: true });
+  });
+
+  it('exposes canonicalRepository and forgetRepository on the GitHub project client', async () => {
+    current = 'acme/cezarion';
+    const client = createGithubProjectClient({ repoRoot: root, remote: { host: 'github.com', owner: 'acme', repo: 'cezarion' } });
+    expect(await client.canonicalRepository()).toEqual({ owner: 'acme', repo: 'cezarion' });
+    current = 'acme/squawk';
+    expect(await client.canonicalRepository()).toEqual({ owner: 'acme', repo: 'cezarion' });
+    client.forgetRepository();
+    expect(await client.canonicalRepository()).toEqual({ owner: 'acme', repo: 'squawk' });
+    expect(await createGithubProjectClient({ repoRoot: root }).canonicalRepository()).toBeNull();
   });
 });

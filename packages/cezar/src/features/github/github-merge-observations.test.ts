@@ -4,7 +4,7 @@ vi.mock('node:child_process', async original => ({
   ...await original<typeof import('node:child_process')>(),
   execFile: (...args: unknown[]) => execFileMock(...args),
 }));
-import { __clearRepoHandleCacheForTests, createGithubDriver, evictGithubProjectCaches, fetchMergedPullRequests, fetchRefStatuses, lookupMergedPullRequests, viewGithubItem } from './github.ts';
+import { __clearRepoHandleCacheForTests, createGithubProjectClient, evictGithubProjectCaches, fetchMergedPullRequests, fetchRefStatuses, lookupMergedPullRequests, viewGithubItem } from './github.ts';
 import { mergedPullRequestObservations } from './merge-observations.ts';
 
 const identity = { owner: 'org', repo: 'repo', number: 42 };
@@ -75,7 +75,7 @@ it('does not overwrite a merge time on repeated authoritative observations', asy
   expect(execFileMock.mock.calls.length).toBe(0);
 });
 
-it.each(['detail', 'branch', 'merge-state'] as const)('publishes an authoritative %s observation', async source => {
+it.each(['detail', 'merge-state'] as const)('publishes an authoritative %s observation', async source => {
   const pr = { ...node, title: 'Merged', author: { login: 'author' }, createdAt: '2025-01-01T00:00:00Z',
     labels: [], isDraft: false, headRefName: 'cez/task', baseRefName: 'main', headRefOid: 'a'.repeat(40) };
   execFileMock.mockImplementation((_file, args: string[], _opts, reply) => {
@@ -86,10 +86,9 @@ it.each(['detail', 'branch', 'merge-state'] as const)('publishes an authoritativ
     // Repository discovery uses gh's jq projection (plain text).
     reply(null, { stdout: args[0] === 'repo' ? 'org/repo' : JSON.stringify(out), stderr: '' });
   });
-  const driver = createGithubDriver('/merge-observations', { owner: 'org', repo: 'repo' });
+  const client = createGithubProjectClient({ repoRoot: '/merge-observations', remote: { host: 'github.com', owner: 'org', repo: 'repo' } });
   if (source === 'detail') expect(await viewGithubItem('/merge-observations', 'pr', 42)).toMatchObject({ number: 42 });
-  if (source === 'branch') expect(await driver.prStatus('cez/task')).toMatchObject({ state: 'merged' });
-  if (source === 'merge-state') expect(await driver.prMergeState!(42)).toMatchObject({ available: true, mergeState: { state: 'merged' } });
+  if (source === 'merge-state') expect(await client.prMergeState(42)).toMatchObject({ available: true, mergeState: { state: 'merged' } });
   execFileMock.mockClear();
   expect(await lookupMergedPullRequests('/merge-observations', [identity], signal())).toEqual([{ ...identity, mergedAt }]);
   expect(execFileMock.mock.calls.length).toBe(0);

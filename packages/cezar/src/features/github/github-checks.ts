@@ -1,7 +1,7 @@
 import { ForgeRateLimitedError, z } from '@hearsay-tools/squawk/plugin';
-import { CHECKS_MAX } from '@hearsay-tools/squawk/plugin/contract/github';
+import { CHECKS_MAX, type GithubTimelineEvent } from '@hearsay-tools/squawk/plugin/contract/github';
 import { productEnv } from '../../core/product-env.ts';
-import { githubContext, type GithubContext } from '../../server/github-cli.ts';
+import { githubContext, type GithubContext } from './github-cli.ts';
 import {
   assertInteractiveGithubGateReady,
   CACHE_MS,
@@ -15,7 +15,6 @@ import {
 } from './github-shared.ts';
 import { recordGithubCacheHit } from './github-telemetry.ts';
 import { BatchedSingleflight } from './singleflight.ts';
-import type { ForgeTimelineEvent } from './types.ts';
 
 /** SHAs per rollup query. Aliases resolve independently, so a chunk that fails costs only its own
  *  glyphs — but an unbounded alias list would eventually blow the query size limit. */
@@ -42,8 +41,8 @@ export async function fetchCommitChecks(
   name: string,
   shas: string[],
   chunkSize = COMMIT_CHECKS_CHUNK,
-): Promise<Record<string, ForgeTimelineEvent['checks']>> {
-  const out: Record<string, ForgeTimelineEvent['checks']> = {};
+): Promise<Record<string, GithubTimelineEvent['checks']>> {
+  const out: Record<string, GithubTimelineEvent['checks']> = {};
   if (shas.length === 0) return out;
 
   for (let i = 0; i < shas.length; i += chunkSize) {

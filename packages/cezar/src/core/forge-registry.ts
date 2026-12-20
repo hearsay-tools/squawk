@@ -247,6 +247,14 @@ export interface ForgeProjectClientOptional {
   /** The repository this checkout's forge answers for. */
   discoverRepository?(signal?: AbortSignal): Promise<RepoHandleDiscovery>;
   resolveRepository?(signal?: AbortSignal): Promise<{ owner: string; name: string } | null>;
+  /**
+   * The repository's current `{ owner, repo }` on the forge (following renames of this remote,
+   * never a fork's default upstream), or null when the forge cannot say. Runs on the forge's
+   * background request lane and fails fast when rate-limited.
+   */
+  canonicalRepository?(signal?: AbortSignal): Promise<{ owner: string; repo: string } | null>;
+  /** Drop cached repository-identity lookups for this checkout after a rename miss (404/422). */
+  forgetRepository?(): void;
   list?(options?: ForgeListOptions): Promise<GithubData>;
   item?(kind: 'issue' | 'pr', number: number, options?: { refresh?: boolean }): Promise<GithubItemResponse>;
   issueComments?(number: number, options?: { refresh?: boolean }): Promise<GithubCommentsData>;

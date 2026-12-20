@@ -6,12 +6,12 @@ vi.mock('node:child_process', async original => ({
   execFile: (...args: unknown[]) => execFileMock(...args),
 }));
 import { githubRequestGate } from '../../core/github-request-gate.ts';
-import { createGithubDriver, evictGithubProjectCaches } from './github.ts';
+import { createGithubProjectClient, evictGithubProjectCaches } from './github.ts';
 import { githubForge } from './github-forge.ts';
 import { mergedPullRequestObservations } from './merge-observations.ts';
 
 const root = '/queue-mutations-forge';
-const driver = createGithubDriver(root, { owner: 'org', repo: 'repo' });
+const driver = createGithubProjectClient({ repoRoot: root, remote: { host: 'github.com', owner: 'org', repo: 'repo' } });
 const sha = 'a'.repeat(40);
 const prNodeId = 'PR_kwDOTest42';
 let pr: Record<string, unknown>;
@@ -259,7 +259,7 @@ describe('merge-queue state discovery and GraphQL mutations', () => {
     expect(client.enqueuePR).toBeTypeOf('function');
     expect(client.enableAutoMerge).toBeTypeOf('function');
     vi.stubEnv('HSQ_DRY_RUN', '1');
-    const dry = createGithubDriver('/dry', null);
+    const dry = createGithubProjectClient({ repoRoot: '/dry' });
     const expectedSha = '0123456789abcdef0123456789abcdef01234567';
     expect(await dry.enqueuePR!(42, { expectedHeadSha: expectedSha, expectedHeadRef: 'feat/dry-run' })).toMatchObject({ queued: true, number: 42 });
     expect(await dry.enableAutoMerge!(42, { method: 'squash', expectedHeadSha: expectedSha, expectedHeadRef: 'feat/dry-run' })).toMatchObject({ enabled: true, number: 42, method: 'squash' });

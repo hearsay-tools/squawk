@@ -12,21 +12,17 @@ import type { RunManager } from '../workflows/run.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 
 // Observe route dispatch through the factory while the real driver answers dry-run items.
-import { createGithubDriver } from '../features/github/github.ts';
-import type { ForgeDriver } from '../features/github/types.ts';
+import { createGithubProjectClient } from '../features/github/github.ts';
 import { githubProjectForge } from '../features/github/forge-fixture.testkit.ts';
 const spies = { fetch: vi.fn(), merge: vi.fn() };
-const projectForge = githubProjectForge((root, repoRef): ForgeDriver => {
-  const driver = createGithubDriver(root, repoRef);
-  return {
-    ...driver,
-    item: (kind, number, opts) => spies.fetch(root, kind, number, opts?.refresh),
-    mergePR: (number, input) => {
-      spies.merge(root, number, input);
-      return driver.mergePR!(number, input);
-    },
-  };
-}, { host: 'github.com', owner: 'acme', repo: 'demo' });
+const projectForge = githubProjectForge((client, { repoRoot }) => ({
+  ...client,
+  item: (kind, number, opts) => spies.fetch(repoRoot, kind, number, opts?.refresh),
+  mergePR: (number, input) => {
+    spies.merge(repoRoot, number, input);
+    return client.mergePR!(number, input);
+  },
+}), { host: 'github.com', owner: 'acme', repo: 'demo' });
 
 import { createApp } from './server.ts';
 
@@ -50,7 +46,7 @@ describe('the github item API', () => {
   });
 
   beforeEach(() => {
-    spies.fetch.mockReset().mockImplementation((root, kind, number, refresh) => createGithubDriver(root, null).item(kind, number, { refresh }));
+    spies.fetch.mockReset().mockImplementation((root, kind, number, refresh) => createGithubProjectClient({ repoRoot: root }).item(kind, number, { refresh }));
     spies.merge.mockClear();
     repoRoot = mkdtempSync(join(tmpdir(), 'cez-ghitem-'));
     mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });

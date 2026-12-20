@@ -112,6 +112,8 @@ export class CachedForgeClient implements ForgeProjectClient {
   readonly detectCached?: NonNullable<ForgeProjectClient['detectCached']>;
   readonly discoverRepository?: NonNullable<ForgeProjectClient['discoverRepository']>;
   readonly resolveRepository?: NonNullable<ForgeProjectClient['resolveRepository']>;
+  readonly canonicalRepository?: NonNullable<ForgeProjectClient['canonicalRepository']>;
+  readonly forgetRepository?: NonNullable<ForgeProjectClient['forgetRepository']>;
   readonly list?: NonNullable<ForgeProjectClient['list']>;
   readonly item?: NonNullable<ForgeProjectClient['item']>;
   readonly issueComments?: NonNullable<ForgeProjectClient['issueComments']>;
@@ -162,23 +164,45 @@ export class CachedForgeClient implements ForgeProjectClient {
     this.webUrl = (kind, ref) => raw.webUrl(kind, ref);
     const mutations = wrapWriteThroughLiveProjectForge(this.projectForge, this.repoRoot, this.coordinator, this.now).client;
     this.createPullRequest = mutations.createPullRequest;
-    if (mutations.branchPushed) this.branchPushed = mutations.branchPushed;
-    if (mutations.readyPR) this.readyPR = mutations.readyPR;
-    if (mutations.mergePR) this.mergePR = mutations.mergePR;
-    if (mutations.enqueuePR) this.enqueuePR = mutations.enqueuePR;
-    if (mutations.enableAutoMerge) this.enableAutoMerge = mutations.enableAutoMerge;
     this.pullRequestComments = this.cachedThread(raw, 'pullRequestComments');
 
-    if (raw.cacheContextKey) this.cacheContextKey = () => raw.cacheContextKey!();
-    if (raw.detectCached) this.detectCached = () => raw.detectCached!();
-    if (raw.discoverRepository) this.discoverRepository = (signal) => raw.discoverRepository!(signal);
-    if (raw.resolveRepository) this.resolveRepository = (signal) => raw.resolveRepository!(signal);
-    if (raw.viewItem) this.viewItem = (kind, number) => raw.viewItem!(kind, number);
-    if (raw.branchPullRequests) this.branchPullRequests = (heads) => raw.branchPullRequests!(heads);
-    if (raw.commitPullRequests) this.commitPullRequests = (commits) => raw.commitPullRequests!(commits);
-    if (raw.openPullRequests) this.openPullRequests = () => raw.openPullRequests!();
-
+    this.attachPassthroughMethods(raw, mutations);
     this.attachCachedReadMethods(raw);
+  }
+
+  private attachPassthroughMethods(raw: ForgeProjectClient, mutations: ForgeProjectClient): void {
+    const target = this as {
+      branchPushed?: ForgeProjectClient['branchPushed'];
+      readyPR?: ForgeProjectClient['readyPR'];
+      mergePR?: ForgeProjectClient['mergePR'];
+      enqueuePR?: ForgeProjectClient['enqueuePR'];
+      enableAutoMerge?: ForgeProjectClient['enableAutoMerge'];
+      cacheContextKey?: ForgeProjectClient['cacheContextKey'];
+      detectCached?: ForgeProjectClient['detectCached'];
+      discoverRepository?: ForgeProjectClient['discoverRepository'];
+      resolveRepository?: ForgeProjectClient['resolveRepository'];
+      canonicalRepository?: ForgeProjectClient['canonicalRepository'];
+      forgetRepository?: ForgeProjectClient['forgetRepository'];
+      viewItem?: ForgeProjectClient['viewItem'];
+      branchPullRequests?: ForgeProjectClient['branchPullRequests'];
+      commitPullRequests?: ForgeProjectClient['commitPullRequests'];
+      openPullRequests?: ForgeProjectClient['openPullRequests'];
+    };
+    if (mutations.branchPushed) target.branchPushed = mutations.branchPushed;
+    if (mutations.readyPR) target.readyPR = mutations.readyPR;
+    if (mutations.mergePR) target.mergePR = mutations.mergePR;
+    if (mutations.enqueuePR) target.enqueuePR = mutations.enqueuePR;
+    if (mutations.enableAutoMerge) target.enableAutoMerge = mutations.enableAutoMerge;
+    if (raw.cacheContextKey) target.cacheContextKey = () => raw.cacheContextKey!();
+    if (raw.detectCached) target.detectCached = () => raw.detectCached!();
+    if (raw.discoverRepository) target.discoverRepository = (signal) => raw.discoverRepository!(signal);
+    if (raw.resolveRepository) target.resolveRepository = (signal) => raw.resolveRepository!(signal);
+    if (raw.canonicalRepository) target.canonicalRepository = (signal) => raw.canonicalRepository!(signal);
+    if (raw.forgetRepository) target.forgetRepository = () => raw.forgetRepository!();
+    if (raw.viewItem) target.viewItem = (kind, number) => raw.viewItem!(kind, number);
+    if (raw.branchPullRequests) target.branchPullRequests = (heads) => raw.branchPullRequests!(heads);
+    if (raw.commitPullRequests) target.commitPullRequests = (commits) => raw.commitPullRequests!(commits);
+    if (raw.openPullRequests) target.openPullRequests = () => raw.openPullRequests!();
   }
 
   private cachedThread(raw: ForgeProjectClient, method: 'pullRequestComments' | 'issueComments'): ForgeProjectClient['pullRequestComments'] {
@@ -694,6 +718,8 @@ function forwardLiveReads(raw: ForgeProjectClient): ForgeProjectClient {
   if (raw.detectCached) client.detectCached = () => raw.detectCached!();
   if (raw.discoverRepository) client.discoverRepository = (signal) => raw.discoverRepository!(signal);
   if (raw.resolveRepository) client.resolveRepository = (signal) => raw.resolveRepository!(signal);
+  if (raw.canonicalRepository) client.canonicalRepository = (signal) => raw.canonicalRepository!(signal);
+  if (raw.forgetRepository) client.forgetRepository = () => raw.forgetRepository!();
   if (raw.list) client.list = (opts) => raw.list!(opts);
   if (raw.item) client.item = (itemType, number, opts) => raw.item!(itemType, number, opts);
   if (raw.issueComments) client.issueComments = (number, opts) => raw.issueComments!(number, opts);

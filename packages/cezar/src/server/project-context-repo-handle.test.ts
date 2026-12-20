@@ -8,10 +8,9 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setRunStatus, readPersistedText } from '../runs/run-store.testkit.ts';
 
-import { createGithubDriver } from '../features/github/github.ts';
 import { githubProjectForge } from '../features/github/forge-fixture.testkit.ts';
 const discoverRepoHandle = vi.fn();
-const projectForge = githubProjectForge((root) => ({ ...createGithubDriver(root, null), discoverRepository: (signal?: AbortSignal) => discoverRepoHandle(root, signal) }));
+const projectForge = githubProjectForge((client, { repoRoot }) => ({ ...client, discoverRepository: (signal?: AbortSignal) => discoverRepoHandle(repoRoot, signal) }));
 
 import { ProjectContexts } from './project-context.ts';
 import type { RepoHandleDiscovery } from '../features/github/github.ts';

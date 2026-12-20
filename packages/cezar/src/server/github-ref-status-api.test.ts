@@ -7,7 +7,7 @@ import type { Hono } from 'hono';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
-import type { GithubRefStatusData } from '../features/github/types.ts';
+import type { GithubRefStatusData } from '@open-mercato/cezar-contract/github';
 import { createApp } from './server.ts';
 import { githubProjectForge } from '../features/github/forge-fixture.testkit.ts';
 import { apiRequest } from './loopback-request.testkit.ts';

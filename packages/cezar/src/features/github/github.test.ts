@@ -1,4 +1,4 @@
-import { githubItemSchema } from '@open-mercato/cezar-contract/github';
+import { githubItemSchema, type GithubComment } from '@open-mercato/cezar-contract/github';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** Hang guard for the waits below: each ends the moment its condition holds, so the bound only ends a hang. */
@@ -23,7 +23,7 @@ import {
   resolveRepoHandle,
   detectGithubCached,
   HEALTH_AVAILABILITY_TTL_MS,
-  createGithubDriver,
+  createGithubProjectClient,
   fetchGithubComments,
   fetchGithubCommentCounts,
   ghFailureReason,
@@ -62,7 +62,6 @@ import {
   THREAD_ENTRY_CAP,
   TIMELINE_EVENT_CAP,
 } from './github.ts';
-import type { ForgeComment } from './types.ts';
 
 /** `rollupToChecks` collapses a `gh … --json statusCheckRollup` array — already zod-validated
  *  via `ghCheckRunSchema` at the call site — down to the single enum the GitHub tab renders,
@@ -202,7 +201,7 @@ describe('GitHub merge requirements', () => {
     strict_required_status_checks_policy: false,
   } };
   const root = '/merge-requirements';
-  const driver = createGithubDriver(root, { owner: 'acme', repo: 'demo' });
+  const driver = createGithubProjectClient({ repoRoot: root, remote: { host: 'github.com', owner: 'acme', repo: 'demo' } });
   let currentPr: Record<string, unknown>;
   let rules: unknown;
   let branch: unknown;
@@ -516,7 +515,7 @@ describe('normalizeReviews', () => {
 });
 
 describe('mergeThread', () => {
-  const at = (iso: string, over: Partial<ForgeComment> = {}): ForgeComment => ({
+  const at = (iso: string, over: Partial<GithubComment> = {}): GithubComment => ({
     id: 1,
     author: 'a',
     createdAt: iso,
@@ -1517,7 +1516,7 @@ describe('mergeThread is unaffected by events (#525)', () => {
   // still head-slices. Events are returned as their own array and interleaved client-side — there
   // is no server-side merge. These tests pin that separation so a later refactor cannot quietly
   // introduce a combined cap, which is the §2 defect the spec's review caught in its first draft.
-  const comment = (id: number, at: string): ForgeComment => ({
+  const comment = (id: number, at: string): GithubComment => ({
     id, author: 'a', createdAt: at, body: '', kind: 'comment', url: `u${id}`,
   });
 

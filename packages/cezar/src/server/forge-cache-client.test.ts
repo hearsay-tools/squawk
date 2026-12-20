@@ -7,8 +7,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GithubData, GithubRefStatusData, GithubSearchData } from '@open-mercato/cezar-contract/github';
 import { ForgePrNotFoundError, ForgeRateLimitedError, type ForgeCacheContextKey, type ForgePrMergeStateResult, type ForgeProjectClient } from '../core/forge-registry.ts';
-import { createGithubForge } from '../features/github/github-forge.ts';
-import { createGithubDriver } from '../features/github/github.ts';
+import { githubForge } from '../features/github/github-forge.ts';
 import { Home } from '../home/home.ts';
 import { RunStore } from '../runs/store.ts';
 import { registerProject } from '../workspace/projects.ts';
@@ -89,8 +88,7 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       vi.stubEnv('GITHUB_TOKEN', '');
       vi.stubEnv('GH_CONFIG_DIR', ghConfigDir);
 
-      const forge = createGithubForge(createGithubDriver);
-      const client = forge.open({ repoRoot, remote: { host: 'github.com', owner: 'acme', repo: 'alpha' } });
+      const client = githubForge.open({ repoRoot, remote: { host: 'github.com', owner: 'acme', repo: 'alpha' } });
       expect(typeof client.cacheContextKey).toBe('function');
 
       // Unknown local auth identity -> fail closed (`persistOnDisk: false`).
@@ -873,6 +871,35 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       lazyCoord.markContextActive(firstCtx);
       expect(cached3.cachedRefStatuses!([42])).toEqual({ prs: { 42: 'ready' }, issues: {} });
       lazyCoord.close();
+    });
+
+    it('forwards optional canonicalRepository and forgetRepository when present and omits them when absent', async () => {
+      const store = trackStore(new ForgeCacheStore({ home }));
+      const coordinator = new ForgeCacheCoordinator(store);
+      const canonicalRepository = vi.fn(async (_signal?: AbortSignal) => ({ owner: 'acme', repo: 'renamed' }));
+      const forgetRepository = vi.fn();
+
+      const withMembers = openedForge(fakeForge({ client: { canonicalRepository, forgetRepository } }), repoRoot, FAKE_FORGE_REMOTE);
+      const cached = new CachedForgeClient({ projectForge: withMembers, repoRoot, coordinator });
+      const live = wrapWriteThroughLiveProjectForge(withMembers, repoRoot, coordinator).client;
+      const controller = new AbortController();
+
+      expect(await cached.canonicalRepository!(controller.signal)).toEqual({ owner: 'acme', repo: 'renamed' });
+      expect(await live.canonicalRepository!(controller.signal)).toEqual({ owner: 'acme', repo: 'renamed' });
+      expect(canonicalRepository).toHaveBeenNthCalledWith(1, controller.signal);
+      expect(canonicalRepository).toHaveBeenNthCalledWith(2, controller.signal);
+      cached.forgetRepository!();
+      live.forgetRepository!();
+      expect(forgetRepository).toHaveBeenCalledTimes(2);
+
+      const withoutMembers = openedForge(fakeForge(), repoRoot, FAKE_FORGE_REMOTE);
+      const cachedPlain = new CachedForgeClient({ projectForge: withoutMembers, repoRoot, coordinator });
+      const livePlain = wrapWriteThroughLiveProjectForge(withoutMembers, repoRoot, coordinator).client;
+      expect(cachedPlain.canonicalRepository).toBeUndefined();
+      expect(cachedPlain.forgetRepository).toBeUndefined();
+      expect(livePlain.canonicalRepository).toBeUndefined();
+      expect(livePlain.forgetRepository).toBeUndefined();
+      coordinator.close();
     });
   });
 });
