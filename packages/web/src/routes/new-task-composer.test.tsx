@@ -110,6 +110,50 @@ describe('the hero surface', () => {
     expect(postedBody()).not.toHaveProperty('allowMessaging')
   })
 
+  it('inherits selected workflow delegation defaults and shows custom depth summary on /new', async () => {
+    serve({
+      config: { ...CONFIG, allowWorkers: false, effectiveAllowWorkers: false, allowMessaging: true, effectiveAllowMessaging: true },
+      workflows: {
+        workflows: [
+          { name: 'quick-task', description: 'One step', source: 'built-in', steps: [{ id: 'task', prompt: '{{task}}' }] },
+          {
+            name: 'epic-campaign',
+            description: 'Campaign workflow',
+            source: 'file',
+            allowWorkers: true,
+            allowMessaging: false,
+            spawnGrant: {
+              kinds: ['owned-isolated', 'shared'],
+              live: 10,
+              children: {
+                kinds: ['owned-isolated', 'shared'],
+                live: 3,
+                children: { kinds: ['shared'], live: 1 },
+              },
+            },
+            steps: [{ id: 'campaign', prompt: '{{task}}' }],
+          },
+        ],
+        issues: [],
+      },
+    })
+    writeDraft({ ...readDraft(), source: { source: 'workflow', ref: 'epic-campaign' } })
+    renderNewTask()
+    await pillReady('epic-campaign')
+    const workers = screen.getByRole('switch', { name: 'Allow Squawk workers' })
+    const messaging = screen.getByRole('switch', { name: 'Allow task messaging' })
+    expect(workers.getAttribute('aria-checked')).toBe('true')
+    expect(messaging.getAttribute('aria-checked')).toBe('false')
+    expect(document.querySelector('[data-slot="workflow-delegation-summary"]')?.textContent).toBe(
+      'Workflow delegation: 3 hops · Root → L1 → L2 → L3',
+    )
+    fireEvent.change(textarea(), { target: { value: 'Run epic' } })
+    await startTask()
+    expect(postedBody()).toMatchObject({ workflow: 'epic-campaign' })
+    expect(postedBody()).not.toHaveProperty('allowWorkers')
+    expect(postedBody()).not.toHaveProperty('allowMessaging')
+  })
+
   it.each([
     { label: 'workers absent alone', workers: false, conversations: true },
     { label: 'conversations absent alone', workers: true, conversations: false },

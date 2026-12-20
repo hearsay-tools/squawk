@@ -32,6 +32,8 @@ export {
 } from '@/components/page-shell'
 export { PickerPill, PickerPillGroup, UnavailableRunnerLinks } from '@/components/picker-pill'
 export { Pill } from '@/components/pill'
+export { spawnGrantDraft, type HopDraft, type HopKey, type SpawnGrantDraft, type WorkspaceKindsChoice } from '@/components/spawn-grant-draft'
+export { SpawnGrantLayers, type SpawnGrantLayersProps } from '@/components/spawn-grant-layers'
 export type { StatusDotShape, StatusDotTone } from '@/components/status-dot'
 export { TaskAccessControls } from '@/components/task-access-controls'
 

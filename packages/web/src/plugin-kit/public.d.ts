@@ -3,6 +3,7 @@ import type { ComponentProps, ReactElement, ReactNode, Ref } from 'react'
 import type { LinkProps, NavigateFunction } from 'react-router'
 import type { ConfigResponse, RunnerModelCatalogResponse } from '@hearsay-tools/squawk/plugin/contract/workspace'
 import type { RunnerModelPreset, RunnersResponse } from '@hearsay-tools/squawk/plugin/contract/runners'
+import type { ConfiguredSpawnGrant } from '@hearsay-tools/squawk/plugin/contract/spawn-grant'
 import type { WorkflowsResponse } from '@hearsay-tools/squawk/plugin/contract/workflows'
 
 type View<P> = (props: P) => ReactNode
@@ -83,6 +84,36 @@ export const CompletionControls: View<Controls<{ archiveWhenDone: boolean; autoM
 type Availability = 'available' | 'absent' | 'unknown'
 export const TaskAccessControls: View<Controls<{ allowWorkers: boolean; allowMessaging: boolean }> & {
   describedBy?: string; workers?: Availability; conversations?: Availability
+}>
+export type WorkspaceKindsChoice = 'both' | 'shared' | 'owned-isolated' | 'none'
+export type HopKey = 'hop1' | 'hop2' | 'hop3'
+export interface HopDraft {
+  readonly kinds: WorkspaceKindsChoice
+  readonly live: string
+}
+export interface SpawnGrantDraft {
+  readonly hop1: HopDraft
+  readonly hop2: HopDraft
+  readonly hop3: HopDraft
+}
+export interface SpawnGrantLayersProps {
+  draft: SpawnGrantDraft
+  errors: Partial<Record<HopKey, string>>
+  disabled?: boolean
+  onChange: (next: SpawnGrantDraft) => void
+}
+export const SpawnGrantLayers: View<SpawnGrantLayersProps>
+export const spawnGrantDraft: Readonly<{
+  DEFAULT_SPAWN_GRANT: ConfiguredSpawnGrant
+  FAMILY_CREATION_CAP: number
+  MAX_LIVE_WORKERS: number
+  draftToGrant: (draft: SpawnGrantDraft) => { grant?: ConfiguredSpawnGrant; errors: Partial<Record<HopKey, string>> }
+  effectiveDepthSummary: (grant: ConfiguredSpawnGrant) => string
+  grantToDraft: (grant: ConfiguredSpawnGrant) => SpawnGrantDraft
+  isDefaultSpawnGrant: (grant: ConfiguredSpawnGrant) => boolean
+  sameSpawnGrant: (a: ConfiguredSpawnGrant, b: ConfiguredSpawnGrant) => boolean
+  updateHopKinds: (draft: SpawnGrantDraft, key: HopKey, next: WorkspaceKindsChoice) => SpawnGrantDraft
+  updateHopLive: (draft: SpawnGrantDraft, key: HopKey, live: string) => SpawnGrantDraft
 }>
 export const RUNNER_DEFAULT_LABEL: string
 export function agentCardPath(runner: string): string

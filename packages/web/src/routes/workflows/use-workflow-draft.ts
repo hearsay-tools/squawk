@@ -26,7 +26,7 @@ function baselineOf(draft: Draft, loadedName: string | undefined): Baseline {
  * The builder's canvas draft and the starting point it is compared with. A Load or New that would
  * replace unsaved edits waits for the discard confirmation; the reload guard hears about them too.
  */
-export function useWorkflowDraft() {
+export function useWorkflowDraft(extraDirty = false, onReplace?: () => void) {
   const [draft, setDraft] = useState<Draft | null>(null)
   const [baseline, setBaseline] = useState<Baseline | null>(null)
   const [pending, setPending] = useState<{ draft: Draft; loadedName: string | undefined } | null>(null)
@@ -34,12 +34,13 @@ export function useWorkflowDraft() {
   // replaced canvas's starting point on the new one.
   const replacements = useRef(0)
 
-  const dirty = draft !== null && baseline !== null && baselineOf(draft, undefined).yaml !== baseline.yaml
+  const dirty = extraDirty || (draft !== null && baseline !== null && baselineOf(draft, undefined).yaml !== baseline.yaml)
   useUnsentDraft(dirty)
 
   /** Puts a loaded or new workflow on the canvas as its new starting point. */
   const replace = (next: Draft, loadedName: string | undefined) => {
     replacements.current += 1
+    onReplace?.()
     setDraft(next)
     setBaseline(baselineOf(next, loadedName))
   }

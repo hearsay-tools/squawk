@@ -160,7 +160,7 @@ export function NewTaskRoute() {
 
   const hasGit = repo.data === undefined || repo.data.info !== null
   const runMode = routeRunMode({ hasGit, draft, selectedSkill: sources.selectedSkill, workspaceConfig, source })
-  const taskAccess = resolveComposerTaskAccess(draft, config.data)
+  const taskAccess = resolveComposerTaskAccess(draft, config.data, sources.selectedWorkflow)
   const { plan, setPlan, planning, starting, submit, startPlanned } = useNewTaskSubmit({
     draft,
     draftProjectId,
@@ -279,6 +279,7 @@ export function NewTaskRoute() {
               hasGit={hasGit}
               runMode={runMode}
               taskAccess={taskAccess}
+              selectedWorkflow={sources.selectedWorkflow}
               options={composer.rows}
               completionDisabled={starting || planning}
             />

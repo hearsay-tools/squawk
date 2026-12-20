@@ -130,6 +130,73 @@ it('preserves inherited task access on unrelated edits without freezing project 
   expect(task).not.toHaveProperty('allowMessaging')
 })
 
+it('inherits selected workflow task-access defaults and shows workflow delegation summary', async () => {
+  const calls = stubWrites(() => json(saved, 201))
+  const onSaved = vi.fn()
+  const automation: AutomationDefinition = {
+    id: 'wf-inherit', revision: 1, name: 'Campaign', kind: 'schedule', enabled: false, schedule: { type: 'daily' },
+    task: { prompt: 'Run epic', workflow: 'epic-campaign' }, createdAt: '', updatedAt: '',
+  }
+  renderWithCockpitKit(<AutomationEditor automation={automation} forge={forgeOk} timeZone="Europe/Warsaw" onSaved={onSaved} />, {
+    capabilities: { workers: true, conversations: true },
+    config: {
+      configPath: '/repo/.ai/squawk/config.json',
+      archiveOnMerge: null,
+      effectiveArchiveOnMerge: false,
+      archiveOnMergeSource: 'default',
+      baseBranch: null,
+      defaultRunner: 'claude',
+      systemPrompt: null,
+      defaultModels: {},
+      modelsLocked: false,
+      maxParallel: 3,
+      memoryLimitMb: null,
+      worktreeRetention: 10,
+      liveTitleUpdates: null,
+      reviewGate: null,
+      worktreeSetup: null,
+      worktreeSetupIssue: null,
+      worktreeTeardown: null,
+      worktreeTeardownIssue: null,
+      allowWorkers: false,
+      effectiveAllowWorkers: false,
+      allowMessaging: true,
+      effectiveAllowMessaging: true,
+      spawnGrant: null,
+      effectiveSpawnGrant: { kinds: ['owned-isolated', 'shared'], live: 32, children: { kinds: ['shared'], live: 1 } },
+    },
+    workflows: {
+      workflows: [
+        { name: 'quick-task', description: '', steps: [] },
+        {
+          name: 'epic-campaign',
+          description: 'Campaign',
+          allowWorkers: true,
+          allowMessaging: false,
+          spawnGrant: {
+            kinds: ['owned-isolated', 'shared'],
+            live: 10,
+            children: { kinds: ['owned-isolated', 'shared'], live: 3, children: { kinds: ['shared'], live: 1 } },
+          },
+          steps: [],
+        },
+      ],
+    },
+    runners: { runners: [{ id: 'claude', pickerLabel: 'claude', models: { suggested: [], retired: [] } }] },
+    onPluginApi,
+  })
+  expect(screen.getByRole('switch', { name: 'Allow Squawk workers' }).getAttribute('aria-checked')).toBe('true')
+  expect(screen.getByRole('switch', { name: 'Allow task messaging' }).getAttribute('aria-checked')).toBe('false')
+  expect(document.querySelector('[data-slot="workflow-delegation-summary"]')?.textContent).toBe(
+    'Workflow delegation: 3 hops · Root → L1 → L2 → L3',
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() => expect(onSaved).toHaveBeenCalled())
+  const task = (calls.find(call => call.method === 'PUT')?.body as { task: Record<string, unknown> } | undefined)?.task
+  expect(task).not.toHaveProperty('allowWorkers')
+  expect(task).not.toHaveProperty('allowMessaging')
+})
+
 it.each<{
   label: string
   capabilities: Record<string, boolean> | 'unseeded'
