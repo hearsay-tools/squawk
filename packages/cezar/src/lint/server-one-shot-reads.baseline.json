@@ -644,12 +644,6 @@
       "count": 1
     },
     {
-      "file": "workflows/team-skill-materialize.test.ts",
-      "rule": "one-shot-read",
-      "site": "expect(store.getRun(record.id)?.error).toBeUndefined();",
-      "count": 1
-    },
-    {
       "file": "workflows/tool-activity-wiring.test.ts",
       "rule": "one-shot-read",
       "site": "expect(toolActivity.read(record.id, Date.now())).toBeUndefined();",
