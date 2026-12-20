@@ -1485,4 +1485,58 @@ describe('workflow delegation & access section', () => {
     expect(yamlText()).toContain('allowMessaging: false')
     expect(yamlText()).toContain('spawnGrant:')
   })
+
+  it('waits for project config before enabling Custom layers, preserves in-flight invalid edits, and guards overwrite saves', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+    let resolveConfig!: (response: Response) => void
+    const pendingConfig = new Promise<Response>((resolve) => { resolveConfig = resolve })
+    let resolveSave!: (response: Response) => void
+    const pendingSave = new Promise<Response>((resolve) => { resolveSave = resolve })
+    let resolveConflict!: (response: Response) => void
+    const pendingConflict = new Promise<Response>((resolve) => { resolveConflict = resolve })
+
+    const sent = stubFetch({
+      'GET /api/v1/health': [() => jsonResponse(HEALTH_WITH_WORKERS)],
+      'GET /api/v1/config': [() => pendingConfig],
+      'POST /api/v1/workflows': [() => pendingSave, () => pendingConflict],
+    })
+    renderAt('/workflows')
+    await waitFor(() => expect(stepIds()).toEqual(['om-fix', 'om-review']))
+
+    await waitFor(() => expect(document.querySelector('[data-slot="wb-delegation-toggle"]')).not.toBeNull())
+    fireEvent.click(document.querySelector('[data-slot="wb-delegation-toggle"]')!)
+
+    const customBtn = screen.getByRole('button', { name: 'Custom layers' }) as HTMLButtonElement
+    expect(customBtn.disabled).toBe(true)
+
+    resolveConfig(jsonResponse({
+      ...CONFIG_DEFAULT,
+      effectiveSpawnGrant: { kinds: ['shared'], live: 4 },
+    }))
+    await waitFor(() => expect(customBtn.disabled).toBe(false))
+    fireEvent.click(customBtn)
+    expect((screen.getByLabelText('Root → L1 workers max concurrent') as HTMLInputElement).value).toBe('4')
+
+    // Start saving valid grant (live: 4), then enter invalid 99 before save resolves.
+    fireEvent.click(document.querySelector('[data-slot="wb-save"]')!)
+    await waitFor(() => expect(sent.filter((r) => r.method === 'POST' && r.path === '/api/v1/workflows')).toHaveLength(1))
+    const hop1Live = screen.getByLabelText('Root → L1 workers max concurrent') as HTMLInputElement
+    fireEvent.change(hop1Live, { target: { value: '99' } })
+
+    resolveSave(jsonResponse({ path: '.ai/squawk/workflows/ship-it.yaml', name: 'ship-it' }, 201))
+    await screen.findByText('Saved — ship-it.yaml')
+    expect(hop1Live.value).toBe('99')
+    expect(document.querySelector('[data-slot="wb-save-cue"]')?.textContent).toBe('Fix delegation layer limits')
+
+    // Fix to valid 6, trigger a 409 overwrite dialog, enter invalid 99 before clicking Overwrite.
+    fireEvent.change(hop1Live, { target: { value: '6' } })
+    fireEvent.click(document.querySelector('[data-slot="wb-save"]')!)
+    await waitFor(() => expect(sent.filter((r) => r.method === 'POST' && r.path === '/api/v1/workflows')).toHaveLength(2))
+    fireEvent.change(hop1Live, { target: { value: '99' } })
+    resolveConflict(jsonResponse({ error: 'already exists', exists: true }, 409))
+    const overwriteBtn = await screen.findByRole('button', { name: 'Overwrite' })
+    fireEvent.click(overwriteBtn)
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Overwrite' })).toBeNull())
+    expect(sent.filter((r) => r.method === 'POST' && r.path === '/api/v1/workflows')).toHaveLength(2)
+  })
 })

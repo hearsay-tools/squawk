@@ -231,8 +231,8 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
   })
 
   const save = useMutation({
-    // The canvas as it was sent: edits made while the save runs stay unsaved.
-    onMutate: () => canvas.sending(),
+    // The canvas and delegation revision as sent: edits made while the save runs stay unsaved.
+    onMutate: () => ({ canvas: canvas.sending(), grantRevision: delegation.snapshotRevision() }),
     mutationFn: (overwrite: boolean) =>
       createWorkflow({
         ...saveBody(draft?.name ?? '', draft?.description ?? '', draft?.steps ?? [], draft ?? undefined),
@@ -240,8 +240,8 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
       }),
     onSuccess: (saved, _overwrite, sent) => {
       setConfirmOverwrite(false)
-      delegation.reset()
-      canvas.saved(sent)
+      if (sent) delegation.resetIfRevision(sent.grantRevision)
+      canvas.saved(sent?.canvas)
       toast(`Saved — ${saved.path.split('/').pop() ?? saved.path}`)
       // The chips + the Delete button now reflect the file (and the /new picker lists it).
       void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
@@ -347,8 +347,11 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
     autoPlan.mutate(text)
   }
 
-  const runSave = () => {
-    if (delegation.hasGrantError) return
+  const submitSave = (overwrite: boolean) => {
+    if (delegation.hasGrantError) {
+      setConfirmOverwrite(false)
+      return
+    }
     if (trimmedName === '') {
       nameInput.current?.focus()
       return
@@ -357,7 +360,7 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
       toast('Add at least one step first.', { tone: 'danger' })
       return
     }
-    save.mutate(false)
+    save.mutate(overwrite)
   }
 
   const exportYaml = () => {
@@ -404,7 +407,7 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
               className="disabled:text-muted-foreground disabled:opacity-100"
               disabled={save.isPending || saveCue !== undefined}
               aria-describedby={saveCue ? saveCueId : undefined}
-              onClick={runSave}
+              onClick={() => submitSave(false)}
             >
               <CheckIcon aria-hidden="true" className="size-4" />
               Save workflow
@@ -579,7 +582,7 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
         onOverwriteDismiss={() => setConfirmOverwrite(false)}
         deleteOpen={confirmDelete}
         onDeleteDismiss={() => setConfirmDelete(false)}
-        onOverwrite={() => save.mutate(true)}
+        onOverwrite={() => submitSave(true)}
         onDelete={() => del.mutate(trimmedName)}
       />
       <DiscardChangesDialog

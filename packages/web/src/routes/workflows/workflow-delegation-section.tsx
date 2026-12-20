@@ -1,4 +1,4 @@
-import { useId, useState, type Dispatch, type SetStateAction } from 'react'
+import { useId, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import type { ConfiguredSpawnGrant } from '@open-mercato/cezar-api-client/contract/spawn-grant'
 
 import { useConfig } from '@/api/queries'
@@ -95,6 +95,7 @@ function TriStateAccessSelect({
 
 function WorkflowGrantSection({
   isCustomGrant,
+  customDisabled,
   effectiveAllowWorkers,
   previewGrant,
   activeGrantDraft,
@@ -103,6 +104,7 @@ function WorkflowGrantSection({
   onDraftChange,
 }: {
   isCustomGrant: boolean
+  customDisabled: boolean
   effectiveAllowWorkers: boolean
   previewGrant: ConfiguredSpawnGrant
   activeGrantDraft: SpawnGrantDraft | null
@@ -121,7 +123,12 @@ function WorkflowGrantSection({
           value={isCustomGrant ? 'custom' : 'inherit'}
           options={[
             { value: 'inherit', label: 'Inherit project' },
-            { value: 'custom', label: 'Custom layers' },
+            {
+              value: 'custom',
+              label: 'Custom layers',
+              disabled: customDisabled,
+              ...(customDisabled ? { title: 'Loading project defaults…' } : {}),
+            },
           ]}
           onChange={onModeChange}
         />
@@ -173,6 +180,7 @@ function updateAccessFlag(
 
 export function useWorkflowDelegationState() {
   const [customGrantDraft, setCustomGrantDraft] = useState<SpawnGrantDraft | null>(null)
+  const revisionRef = useRef(0)
   const grantErrors = customGrantDraft ? draftToGrant(customGrantDraft).errors : {}
   const hasGrantError = Object.keys(grantErrors).length > 0
 
@@ -180,7 +188,14 @@ export function useWorkflowDelegationState() {
     customGrantDraft,
     grantErrors,
     hasGrantError,
-    reset: () => setCustomGrantDraft(null),
+    snapshotRevision: () => revisionRef.current,
+    reset: () => {
+      revisionRef.current += 1
+      setCustomGrantDraft(null)
+    },
+    resetIfRevision: (revision: number) => {
+      if (revisionRef.current === revision) setCustomGrantDraft(null)
+    },
     setAllowWorkers: (setDraft: Dispatch<SetStateAction<Draft | null>>, value: boolean | undefined) =>
       updateAccessFlag(setDraft, 'allowWorkers', value),
     setAllowMessaging: (setDraft: Dispatch<SetStateAction<Draft | null>>, value: boolean | undefined) =>
@@ -192,6 +207,7 @@ export function useWorkflowDelegationState() {
       projectGrant: ConfiguredSpawnGrant,
     ) => {
       if (mode === 'inherit') {
+        revisionRef.current += 1
         setCustomGrantDraft(null)
         setDraft((current) => {
           if (current === null) return current
@@ -202,10 +218,12 @@ export function useWorkflowDelegationState() {
       }
       if (draft.spawnGrant !== undefined) return
       const seeded = structuredClone(projectGrant)
+      revisionRef.current += 1
       setCustomGrantDraft(grantToDraft(seeded))
       setDraft((current) => (current === null ? current : { ...current, spawnGrant: seeded }))
     },
     setGrantDraft: (setDraft: Dispatch<SetStateAction<Draft | null>>, next: SpawnGrantDraft) => {
+      revisionRef.current += 1
       setCustomGrantDraft(next)
       const { grant } = draftToGrant(next)
       if (grant !== undefined) {
@@ -305,6 +323,7 @@ export function WorkflowDelegationSection({
           {workersVisible ? (
             <WorkflowGrantSection
               isCustomGrant={customGrant !== undefined}
+              customDisabled={customGrant === undefined && config.isPending}
               effectiveAllowWorkers={effectiveAllowWorkers}
               previewGrant={previewGrant}
               activeGrantDraft={activeGrantDraft}

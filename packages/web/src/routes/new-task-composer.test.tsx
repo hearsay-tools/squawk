@@ -147,6 +147,20 @@ describe('the hero surface', () => {
     expect(document.querySelector('[data-slot="workflow-delegation-summary"]')?.textContent).toBe(
       'Workflow delegation: 3 hops · Root → L1 → L2 → L3',
     )
+
+    // Plan-first runs inline steps with project defaults, not the selected workflow's overrides.
+    fireEvent.click(screen.getByRole('radio', { name: 'Plan first' }))
+    expect(workers.getAttribute('aria-checked')).toBe('false')
+    expect(messaging.getAttribute('aria-checked')).toBe('true')
+    expect(document.querySelector('[data-slot="workflow-delegation-summary"]')).toBeNull()
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Run now' }))
+    expect(workers.getAttribute('aria-checked')).toBe('true')
+    expect(messaging.getAttribute('aria-checked')).toBe('false')
+    expect(document.querySelector('[data-slot="workflow-delegation-summary"]')?.textContent).toBe(
+      'Workflow delegation: 3 hops · Root → L1 → L2 → L3',
+    )
+
     fireEvent.change(textarea(), { target: { value: 'Run epic' } })
     await startTask()
     expect(postedBody()).toMatchObject({ workflow: 'epic-campaign' })

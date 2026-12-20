@@ -42,6 +42,11 @@ export interface NewTaskDraft {
   allowMessaging: boolean | null
 }
 
+/** Plan-first runs execute inline steps with no named workflow, so they inherit project defaults. */
+export function workflowForComposerRun<T>(planFirst: boolean, selectedWorkflow: T | undefined): T | undefined {
+  return planFirst ? undefined : selectedWorkflow
+}
+
 /** Resolve effective task-access toggles from explicit draft overrides, selected workflow defaults, and project config defaults. */
 export function resolveComposerTaskAccess(
   draft: Pick<NewTaskDraft, 'allowWorkers' | 'allowMessaging'>,
