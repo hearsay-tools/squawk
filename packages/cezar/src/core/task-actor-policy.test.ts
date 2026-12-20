@@ -22,7 +22,13 @@ import {
 import { sealTestRunners } from './runner-registry.testkit.ts';
 import { CoreSessionController } from './session-controller.ts';
 import type { Caller } from './session-credentials.ts';
-import { isTaskActor, isTaskActorRouteAllowed, OPERATOR_ACTOR, taskActorFromCaller } from './task-actor-policy.ts';
+import {
+  isTaskActor,
+  isTaskActorRouteAllowed,
+  OPERATOR_ACTOR,
+  TASK_ACTOR_ALLOWED_ROUTES,
+  taskActorFromCaller,
+} from './task-actor-policy.ts';
 import { FRESH_SESSION_NOTICE } from '../runs/delegation-state.ts';
 import { workspaceKinds } from '../features/workers/workspace-kinds.ts';
 import { scopeFixtureProcesses } from '../task-scope/process-scope.testkit.ts';
@@ -32,11 +38,14 @@ import { projectPaths } from '../project-paths.ts';
 import { openTestRunStore } from '../runs/run-store-open.testkit.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import type { RunRecord, RunStore } from '../runs/store.ts';
+import { resolveCapabilities } from '../server/capabilities.ts';
 import { fakeRunManager, type FakeRunManager } from '../server/fake-run-manager.testkit.ts';
 import { connectedProviderAuth } from '../server/provider-auth.testkit.ts';
+import { createRunsRoutes } from '../server/runs-routes.ts';
 import { createApp } from '../server/server.ts';
 import { createSessionRunsRouter } from '../server/session-runs-mount.ts';
 import { startServer } from '../server/start-server.ts';
+import { createTaskActorRoutes } from '../server/task-actor-routes.ts';
 import { ContinuationChecks } from '../workflows/continuation-admission.ts';
 import { taskCleanups } from '../workspaces/task-cleanup.ts';
 
@@ -534,7 +543,7 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     expect(ack2Patch).not.toContain(diffSecret);
     expect(ack2Patch).toBe(harness.store.taskResults.read(child.id, { parentId: harness.parent.id })?.diffSnapshot);
 
-    // Operator caller on cockpit app is denied POST /result/acknowledge (403).
+    // Operator caller on cockpit app does not expose task-actor-only POST /result/acknowledge (404).
     const cockpit = createApp({
       home: harness.home,
       repoRoot: harness.root,
@@ -547,7 +556,7 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
       method: 'POST',
       headers: { host: '127.0.0.1' },
     });
-    expect(opAck.status).toBe(403);
+    expect(opAck.status).toBe(404);
 
     // Retained deleted result: destroy worktree, delete child row, parent still reads stored result via GET /result while GET /runs/:id returns 403.
     expect((await harness.request('DELETE', `/api/v1/runs/${child.id}?discardWork=1`)).status).toBe(200);
@@ -1244,6 +1253,80 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     expect((await harness.request('GET', '/api/v1/runs/cancel-wait')).status).toBe(403);
     expect(isTaskActorRouteAllowed('POST', '/api/v1/discover')).toBe(true);
     expect(isTaskActorRouteAllowed('GET', '/api/v1/discover')).toBe(false);
+  });
+
+  it('enforces exact 21-route bidirectional parity between TASK_ACTOR_ALLOWED_ROUTES, createTaskActorRoutes, and createRunsRoutes', () => {
+    const taskRouter = createTaskActorRoutes({
+      home: harness.home,
+      modelCatalog: emptyDiscovery.modelCatalog,
+      providerStatus: emptyDiscovery.providerStatus,
+    });
+
+    // 1. No ALL or wildcard (*) routes on the task-actor router.
+    expect(taskRouter.routes.some(route => route.method === 'ALL' || route.path.includes('*'))).toBe(false);
+
+    // 2. Deduplicated normalized (method, path) set of mounted routes equals TASK_ACTOR_ALLOWED_ROUTES (21 entries, no duplicates).
+    const normalizePath = (path: string) => (path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path);
+    const allowlistKeys = TASK_ACTOR_ALLOWED_ROUTES.map(route => `${route.method} ${normalizePath(route.path)}`);
+    const allowlistSet = new Set(allowlistKeys);
+    expect(TASK_ACTOR_ALLOWED_ROUTES).toHaveLength(21);
+    expect(allowlistSet.size).toBe(21);
+
+    const mountedSet = new Set(taskRouter.routes.map(route => `${route.method} ${normalizePath(route.path)}`));
+    expect([...mountedSet].sort()).toEqual([...allowlistSet].sort());
+
+    // 3. Every allowlist entry matches on /api/v1 and /api/v1/p/p1, rejects unmounted verbs, and matches a mounted handler.
+    const allVerbs = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'] as const;
+    for (const { method, path } of TASK_ACTOR_ALLOWED_ROUTES) {
+      const sample = path.replace(/:([A-Za-z0-9_]+)/g, 'sample-$1');
+      expect(isTaskActorRouteAllowed(method, `/api/v1${sample}`), `${method} /api/v1${sample}`).toBe(true);
+      expect(isTaskActorRouteAllowed(method, `/api/v1/p/p1${sample}`), `${method} /api/v1/p/p1${sample}`).toBe(true);
+      for (const verb of allVerbs) {
+        if (allowlistSet.has(`${verb} ${path}`)) continue;
+        expect(isTaskActorRouteAllowed(verb, `/api/v1${sample}`), `${verb} /api/v1${sample}`).toBe(false);
+        expect(isTaskActorRouteAllowed(verb, `/api/v1/p/p1${sample}`), `${verb} /api/v1/p/p1${sample}`).toBe(false);
+      }
+      const [matched] = taskRouter.router.match(method, sample);
+      expect(matched.length, `router.match(${method}, ${sample})`).toBeGreaterThan(0);
+    }
+
+    // 4. Cross-router exclusivity between operator and task-actor routers.
+    const operatorRouter = createRunsRoutes({
+      home: harness.home,
+      capabilities: () => resolveCapabilities({ bindHost: '127.0.0.1' }),
+      providerActionError: async () => null,
+      resolveWorkspaceProfile: async () => ({ error: 'unused' }),
+      openTerminal: async () => false,
+      openFile: async () => false,
+      openApp: async () => false,
+    });
+    const operatorSet = new Set(
+      operatorRouter.routes
+        .filter(route => route.method !== 'ALL')
+        .map(route => `${route.method} ${normalizePath(route.path)}`),
+    );
+    for (const taskOnly of [
+      'POST /runs/cancel-wait',
+      'POST /discover',
+      'POST /runs/:id/result/acknowledge',
+    ]) {
+      expect(operatorSet.has(taskOnly), `operator router must omit ${taskOnly}`).toBe(false);
+      expect(mountedSet.has(taskOnly), `task-actor router must mount ${taskOnly}`).toBe(true);
+    }
+    for (const operatorOnly of [
+      'PATCH /runs/:id',
+      'POST /runs/:id/finish',
+      'POST /runs/:id/archive',
+      'POST /runs/:id/pr',
+      'POST /runs/:id/worker-destroy',
+      'POST /runs/:id/remove-worktree',
+      'GET /run-summaries/archived',
+      'POST /runs/:id/squawk',
+      'POST /run-summaries/squawk',
+    ]) {
+      expect(mountedSet.has(operatorOnly), `task-actor router must omit ${operatorOnly}`).toBe(false);
+      expect(operatorSet.has(operatorOnly), `operator router must mount ${operatorOnly}`).toBe(true);
+    }
   });
 });
 

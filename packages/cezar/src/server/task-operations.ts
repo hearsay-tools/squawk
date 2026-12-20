@@ -1,0 +1,135 @@
+import type {
+  RunHistoryContext,
+  RunHistoryPage,
+  TaskResult,
+  TaskSummaryPage,
+  TaskSummaryQuery,
+} from '@open-mercato/cezar-contract';
+import type { SubmitCardRequest } from '@open-mercato/cezar-contract/cards';
+import { openQuestionCardAskSeqs } from '@open-mercato/cezar-contract/pending-ask';
+import {
+  TASK_RESULT_DIFF_DEFAULT_MAX_CHARS,
+  taskResultSchema,
+  taskSummaryPageSchema,
+  type TaskResultQuery,
+} from '@open-mercato/cezar-contract/task-result';
+import type { CoreSessionController, SessionProject, SessionRunManager } from '../core/session-controller.ts';
+import type { TaskActor } from '../core/task-actor-policy.ts';
+import { deriveRunContextEvents, readRunHistoryPage } from '../runs/event-history.ts';
+import type { RunRecord, RunStore } from '../runs/store.ts';
+import { finalTaskMessage, readPublicTaskResult, taskExecutionRevision } from '../runs/task-result-builder.ts';
+import { summaryPage } from '../runs/task-summary.ts';
+import { createCoreCardForgeServices } from '../workflows/run/card-forge.ts';
+import type { TaskCleanupFactory, TaskCleanupPort, TaskCleanupProject } from '../workspaces/task-cleanup.ts';
+import type { ProjectForgeResolver } from './project-forge.ts';
+import type { ProviderStatusBundle } from './server-types.ts';
+
+export interface CardExecutionDeps {
+  providerActionError?: ProviderStatusBundle['providerActionError'] | undefined;
+  projectForge?: ProjectForgeResolver | undefined;
+}
+
+export async function readTaskSummaryForRun(
+  store: RunStore,
+  target: RunRecord,
+  query: TaskSummaryQuery,
+): Promise<TaskSummaryPage | undefined> {
+  const events = await store.eventLog.readEventsAsync(target.id);
+  const message = finalTaskMessage(target, events, { strictScope: target.delegation?.role === 'worker' });
+  if (!message) return undefined;
+  const page = summaryPage(message.text, query.offset, query.limit);
+  return taskSummaryPageSchema.parse({
+    taskId: target.id,
+    revision: taskExecutionRevision(target),
+    source: message.source,
+    seq: message.seq,
+    ...page,
+    nextOffset: page.nextOffset ?? null,
+  });
+}
+
+export async function readTaskResultForRun(
+  project: Pick<SessionProject, 'root' | 'store'> & { manager: Pick<SessionRunManager, 'isActive'> },
+  run: RunRecord,
+  query: TaskResultQuery,
+): Promise<TaskResult> {
+  const includeDiff = query.includeDiff === '1';
+  const maxChars = query.maxChars ?? TASK_RESULT_DIFF_DEFAULT_MAX_CHARS;
+  const result = await readPublicTaskResult(project.root, project.store, run, {
+    isActive: project.manager.isActive(run.id) || project.store.claims.runOwnership(run.id) === 'foreign',
+    includeDiff,
+    ...(includeDiff ? { maxChars } : {}),
+  });
+  return taskResultSchema.parse(result);
+}
+
+export function readTaskHistoryForRun(
+  store: RunStore,
+  id: string,
+  cursor?: string,
+): Promise<RunHistoryPage> {
+  return readRunHistoryPage(store.claims.sourceDataDir(id), id, cursor, undefined, store.eventLog.transcript);
+}
+
+export function readTaskHistoryContextForRun(
+  store: RunStore,
+  run: RunRecord,
+): Promise<RunHistoryContext> {
+  return deriveRunContextEvents(store.claims.sourceDataDir(run.id), run.id, openQuestionCardAskSeqs(run), store.eventLog.transcript);
+}
+
+export function executeCardSubmit(
+  project: Pick<SessionProject, 'root'> & { manager: Pick<SessionRunManager, 'submitCard'> },
+  id: string,
+  cardId: string,
+  values: SubmitCardRequest['values'],
+  actor: TaskActor,
+  deps?: CardExecutionDeps,
+) {
+  const providerActionError = deps?.providerActionError;
+  const checkProviders = providerActionError
+    ? (required: readonly string[]) => providerActionError(required, { repoRoot: project.root })
+    : undefined;
+  const forge = deps?.projectForge
+    ? createCoreCardForgeServices(project.root, deps.projectForge)
+    : undefined;
+  const opts = checkProviders || forge
+    ? { ...(checkProviders ? { checkProviders } : {}), ...(forge ? { forge } : {}) }
+    : undefined;
+  return project.manager.submitCard(id, cardId, values, actor, opts);
+}
+
+export function executeCardDismiss(
+  project: { manager: Pick<SessionRunManager, 'dismissCard'> },
+  id: string,
+  cardId: string,
+  actor: TaskActor,
+) {
+  return project.manager.dismissCard(id, cardId, actor);
+}
+
+export function createCleanupResolver(
+  sessionController: CoreSessionController | undefined,
+  workerCleanup: TaskCleanupFactory | undefined,
+) {
+  const fallbackCleanups = new Map<string, { project: TaskCleanupProject; port: TaskCleanupPort }>();
+  const fallbackSerial = new Map<string, Promise<unknown>>();
+  const serializeCleanup = <T>(key: string, operation: () => Promise<T>): Promise<T> => {
+    const prior = fallbackSerial.get(key) ?? Promise.resolve();
+    const next = prior.catch(() => undefined).then(operation);
+    const tracked = next.finally(() => { if (fallbackSerial.get(key) === tracked) fallbackSerial.delete(key); });
+    fallbackSerial.set(key, tracked);
+    return next;
+  };
+  return (project: TaskCleanupProject, sessionCleanup?: TaskCleanupPort): TaskCleanupPort | undefined => {
+    const fromSession = sessionCleanup ?? sessionController?.cleanupFor(project.id);
+    if (fromSession) return fromSession;
+    if (!workerCleanup) return undefined;
+    const cached = fallbackCleanups.get(project.id);
+    if (cached?.project === project) return cached.port;
+    cached?.port.detach();
+    const port = workerCleanup(project, () => fallbackCleanups.get(project.id)?.project === project, serializeCleanup);
+    fallbackCleanups.set(project.id, { project, port });
+    return port;
+  };
+}

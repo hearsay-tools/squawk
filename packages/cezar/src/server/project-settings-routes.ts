@@ -48,7 +48,7 @@ import { jsonZodValidator, paramZodValidator, queryZodValidator } from './valida
 import { deleteSavedWorkflow } from './workflow-files.ts';
 import { currentRecord, type RunWrite } from './workspace-run-feed.ts';
 import type { ProjectContext } from './project-context.ts';
-import { withCardUis } from './runs-routes-helpers.ts';
+import { withCardUis } from './task-projections.ts';
 
 export interface SkillsRouteDeps {
   home: Home;

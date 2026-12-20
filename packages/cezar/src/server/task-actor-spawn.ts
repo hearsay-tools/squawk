@@ -12,6 +12,7 @@ import { DelegationPolicyError } from '../core/delegation-error.ts';
 import { parseDelegationEffort } from '../core/effort.ts';
 import { acceptedWorkerIdentitySchema, workerContextHash, workerWorkflowHash } from '../core/execution-identity.ts';
 import { resolveRunnerSkill } from '../core/runner-skill-reference.ts';
+import type { SessionProject } from '../core/session-controller.ts';
 import type { Caller } from '../core/session-credentials.ts';
 import {
   authorizeTaskSpawn,
@@ -54,7 +55,6 @@ import {
   type WorkflowDef,
 } from '../workflows/types.ts';
 import { resolveWorkerBaseline } from '../workspaces/workspace.ts';
-import type { ProjectContext } from './project-context.ts';
 
 type ParsedCreateRunInput = z.output<typeof createRunInputSchema>;
 
@@ -146,7 +146,7 @@ async function validateDefaultCatalogModels(
 }
 
 function resolveSteps(
-  project: ProjectContext,
+  project: SessionProject,
   actorId: string,
   body: ParsedCreateRunInput,
   workflow: WorkflowDef,
@@ -163,7 +163,7 @@ function resolveSteps(
 }
 
 function replayExistingSpawn(
-  project: ProjectContext,
+  project: SessionProject,
   family: RunRecord,
   actorRun: RunRecord,
   requestId: string,
@@ -191,7 +191,7 @@ function buildSupervisedIdentity(resolvedSteps: ResolvedSpawnStep[]) {
 }
 
 async function commitSupervisedRun(args: {
-  project: ProjectContext;
+  project: SessionProject;
   caller: Caller;
   actorRun: RunRecord;
   family: RunRecord;
@@ -276,7 +276,7 @@ function rejectForgedOwnershipFields(rawBody: string | undefined): void {
 }
 
 async function validateSpawnSkills(
-  project: ProjectContext,
+  project: SessionProject,
   resolvedSteps: readonly ResolvedSpawnStep[],
   cwd: string,
 ): Promise<void> {
@@ -315,7 +315,7 @@ async function validateSpawnSkills(
  * receipt (Decision 1 Verification (a)) so `parent_run_id` and family readers remain consistent.
  */
 export function startSupervisedTask(
-  project: ProjectContext,
+  project: SessionProject,
   caller: Caller,
   body: ParsedCreateRunInput,
   discovery?: HostDiscovery,

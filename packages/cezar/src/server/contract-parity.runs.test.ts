@@ -36,6 +36,7 @@ import type {
   taskWaitHttpResponseSchema,
 } from '@open-mercato/cezar-contract';
 import type { AppType } from './app-type.ts';
+import type { TaskActorAppType } from './task-actor-routes.ts';
 import type { AgentInput, DelegationState } from '@open-mercato/cezar-contract';
 import type { RunRecord as StoredRunRecord } from '../runs/store.ts';
 
@@ -55,6 +56,7 @@ import type { RunRecord as StoredRunRecord } from '../runs/store.ts';
  */
 describe('src/contract/runs.ts matches the runs routes exactly', () => {
   const client = hc<AppType>('http://127.0.0.1');
+  const taskActorClient = hc<TaskActorAppType>('http://127.0.0.1');
 
   /** `true` only when the two types are assignable BOTH ways. */
   type Mutual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : 'route-is-wider') : 'schema-is-wider';
@@ -92,7 +94,7 @@ describe('src/contract/runs.ts matches the runs routes exactly', () => {
   type CreatePr201 = InferResponseType<Run['pr']['$post'], 201>;
   type RemoveWorktree200 = InferResponseType<Run['remove-worktree']['$post'], 200>;
   type RunResult200 = InferResponseType<Run['result']['$get'], 200>;
-  type RunResultAck200 = InferResponseType<Run['result']['acknowledge']['$post'], 200>;
+  type RunResultAck200 = InferResponseType<(typeof taskActorClient.runs)[':id']['result']['acknowledge']['$post'], 200>;
   type RunSummary200 = InferResponseType<Run['summary']['$get'], 200>;
   type RunsWait200 = InferResponseType<Runs['wait']['$post'], 200>;
   type CardSubmit200 = InferResponseType<Run['cards'][':cardId']['submit']['$post'], 200>;

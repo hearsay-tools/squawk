@@ -1,0 +1,97 @@
+import type { ApiRun, RunSummary, WaitDisplay } from '@open-mercato/cezar-contract';
+import { cardUiDescriptorSchema, isOpenCardPhase, type CardUiDescriptor } from '@open-mercato/cezar-contract/cards';
+import { latestSession } from '@open-mercato/cezar-contract/run-predicates';
+import { cardKind, cardKindsSealed } from '../core/card-kind-registry.ts';
+import {
+  createCockpitPlaces,
+  type CockpitTaskListBatch,
+  type CockpitTaskRowLabelProject,
+} from '../core/cockpit-places/index.ts';
+import { currentUsage } from '../core/process-usage.ts';
+import { resumeCommand } from '../core/runner-cli.ts';
+import { resolveRunnerId, runnerDefinition } from '../core/runner-registry.ts';
+import type { RunLookup } from '../runs/ports.ts';
+import type { RunRecord } from '../runs/store.ts';
+import { projectWaitDisplay } from '../workflows/run/wait-display.ts';
+
+export const UNREADABLE_RUN_ERROR = `this run could not be read by this Squawk: its record in runs.db does not fit this version (a newer Squawk may have written it). It is left in the database untouched.`;
+
+const cockpitPlaces = createCockpitPlaces();
+
+function withRunSummaryProjections(
+  summary: RunSummary,
+  batch: CockpitTaskListBatch,
+): RunSummary {
+  const usage = currentUsage(summary.id);
+  return batch.applyToSummary(summary, usage ? { usage } : undefined);
+}
+
+export function withLiveUsage(
+  summary: RunSummary,
+  project?: CockpitTaskRowLabelProject,
+  preparedLabels?: CockpitTaskListBatch,
+): RunSummary {
+  const batch = cockpitPlaces.taskList(preparedLabels ?? project);
+  return withRunSummaryProjections(summary, batch);
+}
+
+export function withLiveUsageList(
+  summaries: readonly RunSummary[],
+  project?: CockpitTaskRowLabelProject,
+  preparedLabels?: CockpitTaskListBatch,
+): RunSummary[] {
+  if (summaries.length === 0) return [];
+  const batch = cockpitPlaces.taskList(preparedLabels ?? project);
+  return summaries.map((summary) => withRunSummaryProjections(summary, batch));
+}
+
+export function projectCardUis(run: RunRecord): Record<string, CardUiDescriptor> | undefined {
+  if (!run.cards?.length || !cardKindsSealed()) return undefined;
+  const cardUis: Record<string, CardUiDescriptor> = {};
+  for (const card of run.cards) {
+    if (!isOpenCardPhase(card.phase)) continue;
+    const def = cardKind(card.kind);
+    if (!def) continue;
+    const parsedInput = def.inputSchema.safeParse(card.payload);
+    if (!parsedInput.success) continue;
+    try {
+      const ui = def.describeUi(parsedInput.data, { run, card });
+      const validated = cardUiDescriptorSchema.safeParse(ui);
+      if (validated.success) cardUis[card.id] = validated.data;
+    } catch {
+      // Omit broken descriptor so one bad card never breaks run projection.
+    }
+  }
+  return Object.keys(cardUis).length > 0 ? cardUis : undefined;
+}
+
+export function withCardUis(
+  run: RunRecord,
+  store?: RunLookup,
+): RunRecord & { cardUis?: Record<string, CardUiDescriptor>; waitDisplay?: WaitDisplay } {
+  const cardUis = projectCardUis(run);
+  const waitDisplay = store ? projectWaitDisplay(run, store) : undefined;
+  if (!cardUis && !waitDisplay) return run;
+  return {
+    ...run,
+    ...(cardUis ? { cardUis } : {}),
+    ...(waitDisplay ? { waitDisplay } : {}),
+  };
+}
+
+export function withUsage(run: RunRecord, finishBlocked?: string | null, store?: RunLookup): ApiRun {
+  const usage = currentUsage(run.id);
+  const { sessionId, backend } = latestSession(run);
+  const command = sessionId ? resumeCommand(resolveRunnerId(backend), sessionId) : null;
+  const cardUis = projectCardUis(run);
+  const waitDisplay = store ? projectWaitDisplay(run, store) : undefined;
+  return {
+    ...run,
+    ...(usage ? { usage } : {}),
+    ...(command ? { cliResumeCommand: command } : {}),
+    ...(runnerDefinition(resolveRunnerId(backend)).cli.interactive === false ? { cliHandoff: false as const } : {}),
+    ...(finishBlocked !== undefined ? { finishBlocked } : {}),
+    ...(cardUis ? { cardUis } : {}),
+    ...(waitDisplay ? { waitDisplay } : {}),
+  };
+}

@@ -27,7 +27,7 @@ import { requestWaitKindRegistration } from '../../features/conversations/reques
 import { workflowRunWait } from '../../features/github/workflow-run-wait.ts';
 import { registerWaitKind } from './wait-kind-registry.ts';
 import { projectWaitDisplay } from './wait-display.ts';
-import { withCardUis, withUsage } from '../../server/runs-routes-helpers.ts';
+import { withCardUis, withUsage } from '../../server/task-projections.ts';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const FIXED_NOW = '2026-09-22T12:00:00.000Z';
