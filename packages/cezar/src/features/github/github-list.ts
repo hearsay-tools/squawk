@@ -7,7 +7,6 @@ import { forgettingNameOnMiss, resolveRepoHandle } from './github-repo-handle.ts
 import { fetchViewerLogin } from './github-filters.ts';
 import {
   assertInteractiveGithubGateReady,
-  CACHE_MS,
   firstLine,
   ghAuthor,
   ghFailureReason,
@@ -21,7 +20,7 @@ import {
   type GithubItem,
   type GraphqlRunner,
 } from './github-shared.ts';
-import { recordGithubCacheHit, type GithubTelemetrySurface } from './github-telemetry.ts';
+import type { GithubTelemetrySurface } from './github-telemetry.ts';
 import { SingleflightGroup } from './singleflight.ts';
 
 /** GitHub GraphQL rejects `first` above 100 (EXCESSIVE_PAGINATION); larger limits walk pages. */
@@ -113,22 +112,13 @@ export async function fetchListConnection(
   }
 }
 
-let listRequestOrder = 0;
-const listRefreshOrder = new Map<string, number>();
-const listCache = new Map<string, { contextKey: string; order: number; at: number; limit: number; data: GithubData }>();
 const listFlights = new SingleflightGroup<GithubData>();
-const LIST_CACHE_MAX = 50;
 
 export function __clearGithubListCacheForTests(): void {
-  listCache.clear();
-  listRefreshOrder.clear();
   listFlights.clear();
 }
 
 export function evictGithubListCaches(contextKey: string): void {
-  listCache.forEach((entry, key) => {
-    if (entry.contextKey === contextKey) listCache.delete(key);
-  });
   listFlights.invalidateMatching((key) => key.startsWith(`${contextKey}\0`));
 }
 
@@ -141,28 +131,8 @@ function listPageKey(contextKey: string, page: GithubPageRequest): string {
   return `${contextKey}\0${JSON.stringify([page.issuesCursor ?? null, page.prsCursor ?? null, !!page.issuesDone, !!page.prsDone])}`;
 }
 
-type ListCacheHit = NonNullable<ReturnType<typeof listCache.get>>;
-
 function isFirstGithubPage(page: GithubPageRequest): boolean {
   return !page.issuesCursor && !page.prsCursor && !page.issuesDone && !page.prsDone;
-}
-
-function cachedGithubPage(hit: ListCacheHit | undefined, refresh: boolean, capped: number): GithubData | undefined {
-  if (!refresh && hit && Date.now() - hit.at < CACHE_MS && hit.limit >= capped) return hit.data;
-  return undefined;
-}
-
-function rememberListRefresh(contextKey: string, order: number, key: string): void {
-  listRefreshOrder.delete(contextKey);
-  listRefreshOrder.set(contextKey, order);
-  while (listRefreshOrder.size > LIST_CACHE_MAX) {
-    const oldest = listRefreshOrder.keys().next().value;
-    if (oldest === undefined) break;
-    listRefreshOrder.delete(oldest);
-  }
-  for (const [cached, entry] of [...listCache]) {
-    if (entry.contextKey === contextKey && cached !== key) listCache.delete(cached);
-  }
 }
 
 function recordLabelColor(labelColors: Record<string, string>, label: { name: string; color: string }): void {
@@ -232,26 +202,11 @@ function githubListData(input: {
   };
 }
 
-function storeGithubPage(key: string, contextKey: string, order: number, capped: number, data: GithubData): void {
-  if ((listCache.get(key)?.order ?? -1) < order && order >= (listRefreshOrder.get(contextKey) ?? 0)) {
-    listCache.delete(key);
-    listCache.set(key, { contextKey, order, at: Date.now(), limit: capped, data });
-  }
-  while (listCache.size > LIST_CACHE_MAX) {
-    const oldest = listCache.keys().next().value;
-    if (oldest === undefined) break;
-    listCache.delete(oldest);
-  }
-}
-
 async function loadGithubPage(
   repoRoot: string,
   context: GithubContext,
   capped: number,
   page: GithubPageRequest,
-  key: string,
-  order: number,
-  isCurrent: () => boolean,
 ): Promise<GithubData> {
   const timeout = capped > 100 ? 30_000 : 15_000;
   assertInteractiveGithubGateReady();
@@ -271,7 +226,7 @@ async function loadGithubPage(
   const recordColor = (label: { name: string; color: string }) => recordLabelColor(labelColors, label);
   const issues = issuesPage.nodes.map((issue) => flattenGithubIssue(issue, recordColor));
   const prs = prsPage.nodes.map((pr) => flattenGithubPr(pr, recordColor));
-  const data = githubListData({
+  return githubListData({
     repo: `${ownerName.owner}/${ownerName.name}`,
     issues,
     prs,
@@ -282,27 +237,16 @@ async function loadGithubPage(
     issuesNextCursor: issuesPage.nextCursor,
     prsNextCursor: prsPage.nextCursor,
   });
-  if (isCurrent()) storeGithubPage(key, context.key, order, capped, data);
-  return data;
 }
 
 export async function fetchGithub(repoRoot: string, refresh = false, limit = 30, page: GithubPageRequest = {}): Promise<GithubData> {
   if (productEnv('DRY_RUN') === '1') return mockGithubPage(limit, page);
   const context = githubContext(repoRoot);
   const capped = Math.min(Math.max(limit, 1), GH_MAX_LIMIT);
-  const key = listPageKey(context.key, page);
-  const hit = listCache.get(key);
-  const cached = cachedGithubPage(hit, refresh, capped);
-  if (cached) {
-    recordGithubCacheHit('list');
-    return cached;
-  }
-  const flightKey = `${key}\0${capped}`;
-  return listFlights.run(flightKey, refresh, async (isCurrent) => {
-    const order = ++listRequestOrder;
-    if (refresh && isFirstGithubPage(page)) rememberListRefresh(context.key, order, key);
+  const flightKey = `${listPageKey(context.key, page)}\0${capped}`;
+  return listFlights.run(flightKey, refresh, async () => {
     try {
-      return await loadGithubPage(repoRoot, context, capped, page, key, order, isCurrent);
+      return await loadGithubPage(repoRoot, context, capped, page);
     } catch (err) {
       if (err instanceof ForgeRateLimitedError) throw err;
       return { available: false, reason: ghFailureReason(err), issues: [], prs: [] };

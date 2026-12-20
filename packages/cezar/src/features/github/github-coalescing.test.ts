@@ -6,7 +6,7 @@ vi.mock('node:child_process', async (original) => ({
   ...await original<typeof import('node:child_process')>(),
   execFile: (...args: unknown[]) => execFileMock(...args),
 }));
-import { __clearRepoHandleCacheForTests, __clearRefStatusCacheForTests, discoverRepoHandle,
+import { __clearRepoHandleCacheForTests, __clearRefStatusCacheForTests, createGithubProjectClient, discoverRepoHandle,
   resolveRepoHandle, fetchGithub, fetchGithubRefStatus, forgetRefStatus } from './github.ts';
 
 const DISCOVERY_STATUS = z.enum(REPO_HANDLE_DISCOVERY_STATUSES).enum;
@@ -162,7 +162,6 @@ describe('shared GitHub discovery and status misses', () => {
     expect(await a).toMatchObject({ available: true, issues: { 1: 'open' } });
     expect(await b).toMatchObject({ available: false, reason: 'HTTP 503' });
     const retry = fetchGithubRefStatus('/partial', { issues: [1, 2] }); await waitForCalls(queries, 3);
-    expect(queries().at(-1)!.args.join(' ')).not.toContain('number: 1)');
     statuses(queries().at(-1)!);
     expect(await retry).toMatchObject({ available: true, issues: { 1: 'open', 2: 'open' } });
   });
@@ -181,17 +180,31 @@ describe('shared GitHub discovery and status misses', () => {
     expect(await retry).toEqual({ owner: 'owner', name: 'repo' });
   });
 
-  it('detaches invalidated reference ownership so an old query cannot warm the cache', async () => {
-    const old = fetchGithubRefStatus('/invalidate', { issues: [1] });
+  it('detaches invalidated reference ownership on forgetRefStatus and branchPushed and resets UNKNOWN mergeability backoff', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const unknownPr = JSON.stringify({
+      data: { repository: { r0: { __typename: 'PullRequest', state: 'OPEN', isDraft: false, reviewDecision: null, mergeable: 'UNKNOWN', commits: { nodes: [] }, reviews: { nodes: [] } } } },
+    });
+    const old = fetchGithubRefStatus('/invalidate', { prs: [1] });
     await waitForCalls(discoveries, 1);
     answer(discoveries()[0]!); await waitForCalls(queries, 1);
     forgetRefStatus('/invalidate', 1);
-    const fresh = fetchGithubRefStatus('/invalidate', { issues: [1] }); await waitForCalls(queries, 2);
+    const fresh = fetchGithubRefStatus('/invalidate', { prs: [1] }); await waitForCalls(queries, 2);
     expect(queries()).toHaveLength(2);
-    answer(queries()[1]!, '{"data":{"repository":{"r0":{"__typename":"Issue","state":"CLOSED","stateReason":"COMPLETED"}}}}');
-    expect(await fresh).toMatchObject({ available: true, issues: { 1: 'completed' } });
-    statuses(queries()[0]!); await old;
-    expect(await fetchGithubRefStatus('/invalidate', { issues: [1] })).toMatchObject({ available: true, issues: { 1: 'completed' } });
+    answer(queries()[1]!, unknownPr);
+    expect(await fresh).toMatchObject({ available: true, prs: { 1: 'ready' }, recheckAfterMs: 5_000 });
+    // Advance past the 60s UNKNOWN window so the older detached flight cannot affect state and the backoff hits 60s.
+    vi.advanceTimersByTime(61_000);
+    answer(queries()[0]!, unknownPr);
+    await old;
+    const backedOff = fetchGithubRefStatus('/invalidate', { prs: [1] }); await waitForCalls(queries, 3);
+    answer(queries()[2]!, unknownPr);
+    expect(await backedOff).toMatchObject({ available: true, recheckAfterMs: 60_000 });
+    // branchPushed resets mergeabilityUnknownSince so the next UNKNOWN restarts the 5s fast cadence.
+    createGithubProjectClient({ repoRoot: '/invalidate' }).branchPushed([1]);
+    const afterPush = fetchGithubRefStatus('/invalidate', { prs: [1] }); await waitForCalls(queries, 4);
+    answer(queries()[3]!, unknownPr);
+    expect(await afterPush).toMatchObject({ available: true, recheckAfterMs: 5_000 });
   });
 
   it('bounds retained reference ownership and completes overflow without evicting live owners', async () => {
@@ -229,26 +242,31 @@ describe('shared GitHub discovery and status misses', () => {
     expect((await c).available).toBe(true);
   });
 
-  it('does not publish a late overflow result over a newer cached reference', async () => {
+  it('prevents a late overflow flight from seeding mergeabilityUnknownSince', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const unknownPr = JSON.stringify({
+      data: { repository: { r0: { __typename: 'PullRequest', state: 'OPEN', isDraft: false, reviewDecision: null, mergeable: 'UNKNOWN', commits: { nodes: [] }, reviews: { nodes: [] } } } },
+    });
     const holders = Array.from({ length: 5 }, (_, batch) => fetchGithubRefStatus('/overflow', {
       issues: Array.from({ length: 100 }, (_, n) => batch * 100 + n + 1),
     }));
     await waitForCalls(discoveries, 1);
     answer(discoveries()[0]!); await waitForCalls(queries, 4);
-    const old = fetchGithubRefStatus('/overflow', { issues: [600] });
+    const overflow = fetchGithubRefStatus('/overflow', { prs: [600] });
     queries().slice(0, 4).forEach(statuses);
     await waitForCalls(queries, 6);
-    const oldQuery = queries().find(c => c.args.join(' ').includes('number: 600)'))!;
-    const fifthHolder = queries().slice(4).find(c => c !== oldQuery)!;
+    const overflowQuery = queries().find(c => c.args.join(' ').includes('number: 600)'))!;
+    const fifthHolder = queries().slice(4).find(c => c !== overflowQuery)!;
     statuses(fifthHolder);
     await Promise.all(holders);
-    forgetRefStatus('/overflow', 600);
-    const fresh = fetchGithubRefStatus('/overflow', { issues: [600] }); await waitForCalls(queries, 7);
-    answer(queries()[6]!, '{"data":{"repository":{"r0":{"__typename":"Issue","state":"CLOSED","stateReason":"COMPLETED"}}}}');
-    expect(await fresh).toMatchObject({ available: true, issues: { 600: 'completed' } });
-    statuses(oldQuery);
-    expect(await old).toMatchObject({ available: true, issues: { 600: 'open' } });
-    expect(await fetchGithubRefStatus('/overflow', { issues: [600] })).toMatchObject({ available: true, issues: { 600: 'completed' } });
+    // Overflow flight settles with UNKNOWN when canStore() is false, so it must NOT seed mergeabilityUnknownSince.
+    answer(overflowQuery, unknownPr);
+    expect(await overflow).toMatchObject({ available: true, prs: { 600: 'ready' }, recheckAfterMs: 5_000 });
+    vi.advanceTimersByTime(61_000);
+    // Because the overflow flight did not seed mergeabilityUnknownSince, the next read starts a fresh 5s window.
+    const next = fetchGithubRefStatus('/overflow', { prs: [600] }); await waitForCalls(queries, 7);
+    answer(queries()[6]!, unknownPr);
+    expect(await next).toMatchObject({ available: true, prs: { 600: 'ready' }, recheckAfterMs: 5_000 });
   });
 
 });

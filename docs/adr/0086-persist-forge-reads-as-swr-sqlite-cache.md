@@ -28,12 +28,16 @@ contain private issue text and patches. File permissions do not encrypt it.
   independently. Above 32 MiB, do not cache the response at all.
 - Include checkout root and matched host, owner and repository in the context. A forge
   without `cacheContextKey()` uses this forge-scoped identity and permits disk storage.
-  [GitHub](../../packages/cezar/src/features/github/github-cli.ts) also keys driver caches by the
-  local remote, effective host (remote before `GH_HOST`), `GH_CONFIG_DIR` and local auth
-  fingerprint. Use a 16-hex SHA-256 prefix of the applicable environment token, otherwise
-  the active `hosts.yml` user plus a token digest if available. Do not store the token as
-  identity. No known identity means process memory only, not a disk lookup. A known viewer
-  also distinguishes `@me` searches. Changing keys isolates rather than erases prior rows.
+  [GitHub](../../packages/cezar/src/features/github/github-cli.ts) derives the cache context key
+  from the local remote, effective host (remote before `GH_HOST`), `GH_CONFIG_DIR` and local auth
+  fingerprint. GitHub keeps no in-memory TTL response maps for the 8 read surfaces cached by
+  `ForgeCacheStore` (retaining context-key derivation, in-flight singleflight coalescing,
+  `repoHandleCache`/`canonicalNames`, `prNodeIdCache`, `detect`, `githubBranchForge`, and bounded
+  `mergeabilityUnknownSince` timestamp tracking). Use a 16-hex SHA-256 prefix of the applicable
+  environment token, otherwise the active `hosts.yml` user plus a token digest if available. Do not
+  store the token as identity. No known identity means process memory only, not a disk lookup. A
+  known viewer also distinguishes `@me` searches. Changing keys isolates rather than erases prior
+  rows.
 - Rebuild a missing or damaged cache, clearing obsolete WAL and shared-memory files.
   Check SQLite ownership (`SQFC`) and schema version (1); do not rebuild over a recognized
   foreign database. Treat invalid JSON as a miss. If the cache directory is read-only or
@@ -51,7 +55,7 @@ filters), reference status, PR diffs and merge previews.
 
 | Read | Result |
 | --- | --- |
-| Miss or explicit `refresh=1` | Await a live read or join the matching refresh. Request `refresh: true` from the driver so its own cache does not renew an old answer. A successful response is `fresh`. |
+| Miss or explicit `refresh=1` | Await a live read or join the matching refresh. Request `refresh: true` from the driver to detach older in-flight singleflight reads (and bypass any plugin-local cache on non-GitHub forges). A successful response is `fresh`. |
 | Healthy hit less than 20 seconds old | Return `fresh` without a forge call. This means recent, not checked again now. |
 | Older hit | Return stored data with `syncedAt` and `refreshing`. Start one refresh per key in this coordinator. Other readers see `refreshing` while it runs, even within the cooldown. |
 | Transient failure with stored data | Keep the last good payload and its timestamp. Report `stale` with the error during the 20-second in-process failure cooldown. |
@@ -73,9 +77,10 @@ counts and threads.
 Keep the [bounded batches of ADR 0026](0026-read-forge-state-in-bounded-shared-batches.md),
 but replace its tab-local status memory. Store reference results by number, including
 conflicts separately from status. `GET /workspace/runs-index` can restore both without
-starting `gh`. Stored entries take precedence over driver memory, even when a conflict
-clears. Reference reads can fetch a missing subset and combine it with hits. The server
-supplies `recheckAfterMs` for normal reconciliation.
+starting `gh`. `ForgeCacheStore` is the sole `refStatus` cache for GitHub; for external forge
+plugins that still expose `cachedRefStatuses`, stored entries take precedence over driver memory
+via `supplementFromMemory`, even when a conflict clears. Reference reads can fetch a missing
+subset and combine it with hits. The server supplies `recheckAfterMs` for normal reconciliation.
 
 ### What must stay live
 

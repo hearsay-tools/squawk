@@ -901,5 +901,126 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       expect(livePlain.forgetRepository).toBeUndefined();
       coordinator.close();
     });
+
+    it('isolates all 8 cached read surfaces across live GH_TOKEN, hosts.yml, and git remote set-url switches', async () => {
+      execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
+      execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/acme/alpha.git'], { cwd: repoRoot });
+      const ghConfigDir = join(tempDir, 'gh-config-iso');
+      mkdirSync(ghConfigDir, { recursive: true });
+      vi.stubEnv('GH_CONFIG_DIR', ghConfigDir);
+      vi.stubEnv('GH_TOKEN', '');
+      vi.stubEnv('GITHUB_TOKEN', '');
+      vi.stubEnv('GH_HOST', '');
+
+      const ghRemote = { host: 'github.com', owner: 'acme', repo: 'alpha' };
+      const ghClient = githubForge.open({ repoRoot, remote: ghRemote });
+      const clock = makeClock();
+      const store = trackStore(new ForgeCacheStore({ home, now: clock.now }));
+
+      let label = 'A';
+      const pf = openedForge(fakeForge({
+        id: 'github',
+        client: {
+          cacheContextKey: () => ghClient.cacheContextKey!(),
+          list: vi.fn(async () => makeListData(`List ${label}`)),
+          // oxlint-disable-next-line cez/test-enum-literal -- GitHub item kind literal, not a wait kind
+          item: vi.fn(async () => ({ available: true as const, item: { kind: 'pr' as const, number: 42, title: `Item ${label}`, author: label, createdAt: '2026-12-18T12:00:00.000Z', labels: [], url: 'https://github.com/acme/alpha/pull/42', comments: 0 } })),
+          pullRequestComments: vi.fn(async () => ({ available: true as const, comments: [{ id: 1, author: label, createdAt: '2026-12-18T12:00:00.000Z', body: `Comment ${label}`, kind: 'comment' as const, url: 'https://github.com/acme/alpha/pull/42#c1' }] })),
+          commentCounts: vi.fn(async () => ({ available: true as const, counts: { 42: label.charCodeAt(0) } })),
+          checks: vi.fn(async () => ({ available: true as const, checks: { 42: label === 'A' ? 'passing' as const : 'failing' as const } })),
+          refStatus: vi.fn(async () => ({ available: true as const, prs: { 42: label === 'A' ? 'open' as const : 'merged' as const }, issues: {}, conflicts: [], recheckAfterMs: 60_000 })),
+          prDiff: vi.fn(async () => ({ available: true as const, number: 42, headSha: label === 'A' ? SHA_1 : SHA_2, files: [], additions: 0, deletions: 0, truncated: false })),
+          prMergeState: vi.fn(async () => makeMergeState(label === 'A' ? SHA_1 : SHA_2, true)),
+        },
+      }), repoRoot, ghRemote);
+      const cached = new CachedForgeClient({ projectForge: pf, repoRoot, store, swr: false, now: clock.now });
+
+      const readAll = async () => {
+        const list = await cached.list!();
+        const item = await cached.item!('pr', 42);
+        const comments = await cached.pullRequestComments(42);
+        const counts = await cached.commentCounts!('pr', [42]);
+        const checks = await cached.checks!([42]);
+        const refStatus = await cached.refStatus!({ prs: [42] });
+        const prDiff = await cached.prDiff!(42);
+        const prMergeState = await cached.prMergeState!(42);
+        return {
+          list: list.issues[0]?.title,
+          item: item.available ? item.item?.title : '',
+          comments: comments.comments[0]?.author,
+          commentCounts: counts.available ? counts.counts[42] : -1,
+          checks: checks.available ? checks.checks[42] : '',
+          refStatus: refStatus.available ? refStatus.prs[42] : '',
+          prDiff: prDiff.available ? prDiff.headSha : '',
+          prMergeState: prMergeState.available ? prMergeState.mergeState.headSha : '',
+        };
+      };
+
+      const expectSnapshot = (snap: Awaited<ReturnType<typeof readAll>>, expected: string) => {
+        expect(snap).toEqual({
+          list: `List ${expected}`,
+          item: `Item ${expected}`,
+          comments: expected,
+          commentCounts: expected.charCodeAt(0),
+          checks: expected === 'A' ? 'passing' : 'failing',
+          refStatus: expected === 'A' ? 'open' : 'merged',
+          prDiff: expected === 'A' ? SHA_1 : SHA_2,
+          prMergeState: expected === 'A' ? SHA_1 : SHA_2,
+        });
+      };
+
+      // 1. GH_TOKEN switch.
+      vi.stubEnv('GH_TOKEN', 'ghp_token_alpha');
+      label = 'A';
+      expectSnapshot(await readAll(), 'A');
+      vi.stubEnv('GH_TOKEN', 'ghp_token_beta');
+      label = 'B';
+      expectSnapshot(await readAll(), 'B');
+
+      // 2. hosts.yml active-user switch (with no env token).
+      vi.stubEnv('GH_TOKEN', '');
+      writeFileSync(join(ghConfigDir, 'hosts.yml'), 'github.com:\n    user: alice\n    oauth_token: gho_alice\n');
+      label = 'A';
+      expectSnapshot(await readAll(), 'A');
+      writeFileSync(join(ghConfigDir, 'hosts.yml'), 'github.com:\n    user: bob\n    oauth_token: gho_bob\n');
+      label = 'C';
+      expectSnapshot(await readAll(), 'C');
+
+      // 3. git remote set-url switch.
+      execFileSync('git', ['remote', 'set-url', 'origin', 'https://github.com/acme/beta.git'], { cwd: repoRoot });
+      label = 'D';
+      expectSnapshot(await readAll(), 'D');
+    });
+
+    it('supports boot-warm cachedRefStatuses and branchPushed invalidation when raw.cachedRefStatuses is omitted', async () => {
+      // Real GithubProjectClient omits cachedRefStatuses; ForgeCacheStore is its sole refStatus cache.
+      const realGh = githubForge.open({ repoRoot, remote: { host: 'github.com', owner: 'acme', repo: 'demo' } });
+      expect(realGh.cachedRefStatuses).toBeUndefined();
+
+      const clock = makeClock();
+      const store = trackStore(new ForgeCacheStore({ home, now: clock.now }));
+      const branchPushed = vi.fn();
+      const refStatus = vi.fn<NonNullable<ForgeProjectClient['refStatus']>>()
+        .mockResolvedValueOnce({ available: true, prs: { 42: 'ready' }, issues: { 7: 'open' }, conflicts: [42], recheckAfterMs: 60_000 });
+      const pf = openedForge(fakeForge({ client: { refStatus, branchPushed } }), repoRoot, FAKE_FORGE_REMOTE);
+      expect(pf.client.cachedRefStatuses).toBeUndefined();
+
+      const cached = new CachedForgeClient({ projectForge: pf, repoRoot, store, swr: true, now: clock.now });
+      expect(typeof cached.cachedRefStatuses).toBe('function');
+      await cached.refStatus!({ prs: [42], issues: [7] });
+
+      // Boot-warm read from SQLite store with zero upstream calls.
+      const coldStore = trackStore(new ForgeCacheStore({ home, now: clock.now }));
+      const coldRefSpy = vi.fn<NonNullable<ForgeProjectClient['refStatus']>>();
+      const coldPf = openedForge(fakeForge({ client: { refStatus: coldRefSpy, branchPushed } }), repoRoot, FAKE_FORGE_REMOTE);
+      const coldCached = new CachedForgeClient({ projectForge: coldPf, repoRoot, store: coldStore, swr: true, now: clock.now });
+      expect(coldCached.cachedRefStatuses!([42, 7])).toEqual({ prs: { 42: 'ready' }, issues: { 7: 'open' }, conflicts: [42] });
+      expect(coldRefSpy).not.toHaveBeenCalled();
+
+      // branchPushed invalidates the SQLite row and forwards to raw.branchPushed.
+      coldCached.branchPushed!([42]);
+      expect(branchPushed).toHaveBeenCalledWith([42]);
+      expect(coldCached.cachedRefStatuses!([42, 7])).toEqual({ prs: {}, issues: { 7: 'open' } });
+    });
   });
 });

@@ -1,6 +1,7 @@
 /**
- * Lightweight in-process telemetry counters for GitHub driver `gh` spawns and in-memory cache hits
- * (spec 2026-12-18-forge-local-cache, hearsay-tools/squawk#5555).
+ * Lightweight in-process telemetry counters for GitHub driver `gh` spawns and `detect` probe cache
+ * hits (spec 2026-12-18-forge-local-cache, hearsay-tools/squawk#5555). Read-surface caching lives
+ * in `ForgeCacheStore`; `cacheHits` tracks only in-driver `detect` availability cache hits.
  */
 export type GithubTelemetrySurface =
   | 'list'

@@ -39,9 +39,6 @@ export function runInteractiveGh(
   return ghInteractive(repoRoot, args, timeout, signal, context, () => recordGithubSpawn(surface));
 }
 
-/** Short cache TTL shared across GitHub list, diff, comment, check, and ref-status reads. */
-export const CACHE_MS = 60_000;
-
 /** One GitHub issue or pull request, flattened for the cockpit's GitHub tab. */
 export type { GithubData, GithubItem };
 
@@ -226,6 +223,7 @@ export function mockGithub(): GithubData {
  * Cached availability probe so `GET /api/health` never pays a full listing. Keyed by GitHub context (root, host, account).
  */
 const DETECT_CACHE_MAX = 64;
+const DETECT_CACHE_TTL_MS = 60_000;
 const detectCache = new Map<string, { at: number; result: ForgeAvailability }>();
 const detectInflight = new Map<string, Promise<ForgeAvailability>>();
 
@@ -262,7 +260,7 @@ export async function detectGithub(repoRoot: string): Promise<ForgeAvailability>
   if (productEnv('DRY_RUN') === '1') return { available: true };
   const context = githubContext(repoRoot);
   const hit = detectCache.get(context.key);
-  if (hit && Date.now() - hit.at < CACHE_MS) {
+  if (hit && Date.now() - hit.at < DETECT_CACHE_TTL_MS) {
     recordGithubCacheHit('detect');
     return hit.result;
   }

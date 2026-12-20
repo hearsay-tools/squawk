@@ -2,14 +2,12 @@ import { productEnv } from '../../core/product-env.ts';
 import { githubContext, type GithubContext } from './github-cli.ts';
 import {
   assertInteractiveGithubGateReady,
-  CACHE_MS,
   ghUnavailableReason,
   mockGithub,
   refStatusGraphql,
   resolveRepoHandleStrict,
 } from './github-shared.ts';
-import { recordGithubCacheHit } from './github-telemetry.ts';
-import { BatchedSingleflight } from './singleflight.ts';
+import { BATCH_FLIGHTS_MAX, BatchedSingleflight } from './singleflight.ts';
 import type { ChecksGlyph } from './github-checks.ts';
 import {
   derivePrReferenceStatus,
@@ -20,91 +18,64 @@ import {
   type ResolvedReference,
 } from './github-ref-status-derive.ts';
 
-const refStatusCache = new Map<
-  string,
-  { at: number; resolved: ResolvedReference | null; unknownSince?: number }
->();
-const REF_STATUS_CACHE_MAX = 500;
+/**
+ * Timestamp-only tracker for when a PR was first observed with `mergeable === 'unknown'`, so
+ * `refStatusRecheckAfter` backs off from 5s to 60s after `MERGEABILITY_UNKNOWN_WINDOW_MS`.
+ * Stores zero payloads and skips zero `gh` spawns.
+ */
+const mergeabilityUnknownSince = new Map<string, number>();
+const MERGEABILITY_UNKNOWN_MAX = 500;
 
 type RefStatusResult = { resolved: ResolvedReference | null; unknownSince?: number } | { reason: string };
-const refStatusFlights = new BatchedSingleflight<RefStatusResult>(REF_STATUS_CACHE_MAX);
+const refStatusFlights = new BatchedSingleflight<RefStatusResult>(BATCH_FLIGHTS_MAX);
 
-/** Test-only: drop the per-reference cache so cases don't leak state into each other. */
+/** Test-only: clear in-flight ref-status flights and UNKNOWN mergeability timestamps. */
 export function __clearRefStatusCacheForTests(): void {
-  refStatusCache.clear();
+  mergeabilityUnknownSince.clear();
   refStatusFlights.clear();
 }
 
-/** Test-only: warm the cache the way the lazy route would have. */
-export function __seedRefStatusCacheForTests(
-  repoRoot: string,
-  entries: Array<[number, ResolvedReference]>,
-): void {
-  const context = githubContext(repoRoot);
-  for (const [number, resolved] of entries) {
-    refStatusCache.set(refStatusKey(repoRoot, number, context), { at: Date.now(), resolved });
-  }
-}
-
 /**
- * Invalidate one reference after a known mutation.
+ * Detach in-flight reads and reset UNKNOWN mergeability backoff for one reference after a mutation.
  */
 export function forgetRefStatus(repoRoot: string, number: number): void {
   const key = refStatusKey(repoRoot, number);
-  refStatusCache.delete(key);
+  mergeabilityUnknownSince.delete(key);
   refStatusFlights.invalidate(key);
 }
 
-/**
- * Everything the cache ALREADY knows about these numbers. Never spawns `gh`, never awaits.
- */
-export function readCachedRefStatuses(
-  repoRoot: string,
-  numbers: Iterable<number>,
-): { prs: Record<number, ReferenceStatus>; issues: Record<number, ReferenceStatus> } {
-  const out = { prs: {} as Record<number, ReferenceStatus>, issues: {} as Record<number, ReferenceStatus> };
-  const unique = new Set(numbers);
-  if (unique.size === 0) return out;
-  const context = githubContext(repoRoot);
-  const now = Date.now();
-  for (const number of unique) {
-    const hit = refStatusCache.get(refStatusKey(repoRoot, number, context));
-    if (!hit || !hit.resolved || now - hit.at >= refStatusTtl(hit.resolved, hit.unknownSince, now)) continue;
-    out[hit.resolved.kind === 'pr' ? 'prs' : 'issues'][number] = hit.resolved.status;
+export function evictGithubRefStatusCaches(contextKey: string): void {
+  const prefix = `${contextKey}\0`;
+  for (const key of [...mergeabilityUnknownSince.keys()]) {
+    if (key.startsWith(prefix)) mergeabilityUnknownSince.delete(key);
   }
-  return out;
+  refStatusFlights.invalidateMatching((key) => key.startsWith(prefix));
 }
 
-const REF_STATUS_CLOSED_TTL = 10 * 60_000;
-const REF_STATUS_MERGED_TTL = 24 * 60 * 60_000;
-const MERGEABILITY_UNKNOWN_TTL_MS = 5_000;
+const REF_STATUS_OPEN_RECHECK_MS = 60_000;
+const REF_STATUS_CLOSED_RECHECK_MS = 10 * 60_000;
+const MERGEABILITY_UNKNOWN_RECHECK_MS = 5_000;
 const MERGEABILITY_UNKNOWN_WINDOW_MS = 60_000;
 const REF_STATUS_RETRY_MS = 5 * 60_000;
 
-function refStatusTtl(entry: ResolvedReference | null, unknownSince?: number, now = Date.now()): number {
-  if (!entry) return CACHE_MS;
+function refStatusRecheckAfter(entry: ResolvedReference | null, unknownSince?: number, now = Date.now()): number | null {
+  if (!entry) return REF_STATUS_OPEN_RECHECK_MS;
+  if (entry.status === 'merged') return null;
   if (
     entry.mergeable === 'unknown' &&
     unknownSince !== undefined &&
     now - unknownSince < MERGEABILITY_UNKNOWN_WINDOW_MS
   ) {
-    return MERGEABILITY_UNKNOWN_TTL_MS;
+    return MERGEABILITY_UNKNOWN_RECHECK_MS;
   }
   switch (entry.status) {
-    case 'merged':
-      return REF_STATUS_MERGED_TTL;
     case 'closed':
     case 'completed':
     case 'not-planned':
-      return REF_STATUS_CLOSED_TTL;
+      return REF_STATUS_CLOSED_RECHECK_MS;
     default:
-      return CACHE_MS;
+      return REF_STATUS_OPEN_RECHECK_MS;
   }
-}
-
-function refStatusRecheckAfter(entry: ResolvedReference | null, unknownSince?: number, now = Date.now()): number | null {
-  if (entry?.status === 'merged') return null;
-  return refStatusTtl(entry, unknownSince, now);
 }
 
 function batchRecheckAfter(rechecks: (number | null)[]): number | null {
@@ -114,6 +85,16 @@ function batchRecheckAfter(rechecks: (number | null)[]): number | null {
     soonest = soonest === null ? after : Math.min(soonest, after);
   }
   return soonest;
+}
+
+function recordUnknownMergeability(key: string, since: number): void {
+  mergeabilityUnknownSince.delete(key);
+  mergeabilityUnknownSince.set(key, since);
+  while (mergeabilityUnknownSince.size > MERGEABILITY_UNKNOWN_MAX) {
+    const oldest = mergeabilityUnknownSince.keys().next().value;
+    if (oldest === undefined) break;
+    mergeabilityUnknownSince.delete(oldest);
+  }
 }
 
 function sharedRefStatusMisses(
@@ -136,16 +117,15 @@ function sharedRefStatusMisses(
     },
     (n, key, result, canStore) => {
       if (result.failed.includes(n)) return { reason: result.reason ?? 'GitHub could not be reached' };
-      const storedAt = Date.now();
+      const now = Date.now();
       const entry = result.resolved[n] ?? null;
       const unknownSince = entry?.mergeable === 'unknown'
-        ? (refStatusCache.get(key)?.unknownSince ?? storedAt) : undefined;
-      const value = { resolved: entry, ...(unknownSince === undefined ? {} : { unknownSince }) };
+        ? (mergeabilityUnknownSince.get(key) ?? now) : undefined;
       if (canStore()) {
-        refStatusCache.set(key, { at: storedAt, ...value });
-        while (refStatusCache.size > REF_STATUS_CACHE_MAX) refStatusCache.delete(refStatusCache.keys().next().value!);
+        if (unknownSince !== undefined) recordUnknownMergeability(key, unknownSince);
+        else mergeabilityUnknownSince.delete(key);
       }
-      return value;
+      return { resolved: entry, ...(unknownSince === undefined ? {} : { unknownSince }) };
     },
   );
 }
@@ -164,6 +144,9 @@ export async function fetchGithubRefStatus(
   const asIssues = sanitizeRefNumbers(input.issues);
   if (productEnv('DRY_RUN') === '1') return mockGithubRefStatus(asPrs, asIssues);
   const wanted = [...new Set([...asPrs, ...asIssues])];
+  if (wanted.length === 0) {
+    return { available: true, prs: {}, issues: {}, conflicts: [], recheckAfterMs: null };
+  }
 
   const resolved = { prs: {} as Record<number, ReferenceStatus>, issues: {} as Record<number, ReferenceStatus> };
   const rechecks: (number | null)[] = [];
@@ -174,29 +157,8 @@ export async function fetchGithubRefStatus(
     resolved[entry.kind === 'pr' ? 'prs' : 'issues'][number] = entry.status;
     if (entry.mergeable === 'conflicting') conflicts.push(number);
   };
-  const misses: number[] = [];
-  let cacheHits = 0;
-  const now = Date.now();
-  for (const n of wanted) {
-    const hit = refStatusCache.get(refStatusKey(repoRoot, n, context));
-    if (refresh || !hit || now - hit.at >= refStatusTtl(hit.resolved, hit.unknownSince, now)) misses.push(n);
-    else {
-      cacheHits++;
-      file(n, hit.resolved, hit.unknownSince);
-    }
-  }
-  if (cacheHits > 0) recordGithubCacheHit('refStatus');
-  if (misses.length === 0) {
-    return {
-      available: true,
-      prs: resolved.prs,
-      issues: resolved.issues,
-      conflicts,
-      recheckAfterMs: batchRecheckAfter(rechecks),
-    };
-  }
   try {
-    const entries = await sharedRefStatusMisses(repoRoot, misses, context, refresh);
+    const entries = await sharedRefStatusMisses(repoRoot, wanted, context, refresh);
     let failure: string | undefined;
     for (const [n, result] of entries) {
       if ('reason' in result) failure ??= result.reason;
@@ -237,7 +199,7 @@ function mockGithubRefStatus(prs: number[], issues: number[]): GithubRefStatusDa
   const catalog = mockGithub();
   const byPr = new Map(catalog.prs.map((p) => [p.number, p]));
   const byIssue = new Set(catalog.issues.map((i) => i.number));
-  const out: GithubRefStatusData = { available: true, prs: {}, issues: {}, recheckAfterMs: CACHE_MS };
+  const out: GithubRefStatusData = { available: true, prs: {}, issues: {}, recheckAfterMs: REF_STATUS_OPEN_RECHECK_MS };
   for (const n of prs) {
     const pr = byPr.get(n);
     if (pr) {

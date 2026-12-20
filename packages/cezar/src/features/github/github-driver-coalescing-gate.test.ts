@@ -267,7 +267,7 @@ describe('singleflight coalescing across all 7 GitHub driver read paths', () => 
     expect(r2).toEqual(r1);
   });
 
-  it('coalesces concurrent misses on prDiff into one gh sequence and prevents stale overwrite on refresh', async () => {
+  it('coalesces concurrent misses on prDiff into one gh sequence and detaches on refresh', async () => {
     installQueuedMock();
     const p1 = fetchGithubPrDiff('/sf/diff', 42);
     const p2 = fetchGithubPrDiff('/sf/diff', 42);
@@ -276,53 +276,54 @@ describe('singleflight coalescing across all 7 GitHub driver read paths', () => 
     // Start a refresh while the normal miss is still in flight: it starts a separate flight and detaches normal.
     const pRefresh = fetchGithubPrDiff('/sf/diff', 42, true);
     await waitForCount(() => pendingCalls.filter((c) => c.args[0] === 'pr'), 2);
+    // A subsequent normal call while refresh is active joins the refresh flight rather than the detached flight.
+    const pJoinedRefresh = fetchGithubPrDiff('/sf/diff', 42);
     const [normalHead, refreshHead] = pendingCalls.filter((c) => c.args[0] === 'pr');
     // Finish refresh first with SHA_2 / v2
     answerCall(refreshHead!, defaultReplyFor(refreshHead!.args, 2));
     await waitForCount(() => pendingCalls.filter((c) => c.args[0] === 'api'), 1);
     answerCall(pendingCalls.find((c) => c.args[0] === 'api')!, defaultReplyFor(pendingCalls.find((c) => c.args[0] === 'api')!.args, 2));
-    expect(await pRefresh).toMatchObject({ available: true, headSha: SHA_2, files: [{ path: 'file-v2.ts' }] });
-    // Now finish older normal flight with SHA_1 / v1; it must NOT overwrite the newer cached v2!
+    const [rRefresh, rJoined] = await Promise.all([pRefresh, pJoinedRefresh]);
+    expect(rRefresh).toMatchObject({ available: true, headSha: SHA_2, files: [{ path: 'file-v2.ts' }] });
+    expect(rJoined).toEqual(rRefresh);
+    // Finish older detached normal flight with SHA_1 / v1.
     answerCall(normalHead!, defaultReplyFor(normalHead!.args, 1));
     await waitForCount(() => pendingCalls.filter((c) => c.args[0] === 'api'), 2);
     const normalFiles = pendingCalls.filter((c) => c.args[0] === 'api')[1]!;
     answerCall(normalFiles, defaultReplyFor(normalFiles.args, 1));
     const [r1, r2] = await Promise.all([p1, p2]);
-    expect(r1).toEqual(r2);
-    // Subsequent cached read still sees v2 and spawns 0 gh calls!
-    const countBefore = pendingCalls.length;
-    expect(await fetchGithubPrDiff('/sf/diff', 42)).toMatchObject({ available: true, headSha: SHA_2, files: [{ path: 'file-v2.ts' }] });
-    expect(pendingCalls).toHaveLength(countBefore);
+    expect(r1).toMatchObject({ available: true, headSha: SHA_1, files: [{ path: 'file-v1.ts' }] });
+    expect(r2).toEqual(r1);
   });
 
-  it('coalesces concurrent misses on mergeState into one gh sequence and respects mid-flight eviction', async () => {
+  it('coalesces concurrent misses on mergeState into one gh sequence and detaches on mid-flight eviction', async () => {
     installQueuedMock();
     const ref = { owner: 'acme', repo: 'demo' };
     const p1 = fetchPrMergeState('/sf/merge', ref, 42);
     const p2 = fetchPrMergeState('/sf/merge', ref, 42);
     await waitForCount(() => pendingCalls.filter((c) => c.args[0] === 'pr'), 1);
     expect(pendingCalls.filter((c) => c.args[0] === 'pr')).toHaveLength(1);
-    // Evict mid-flight so the settling read cannot warm the cache after invalidation.
+    // Evict mid-flight so a subsequent concurrent read starts a new flight instead of joining the evicted one.
     evictGithubProjectCaches('/sf/merge');
-    answerCall(pendingCalls[0]!, defaultReplyFor(pendingCalls[0]!.args, 1));
+    const p3 = fetchPrMergeState('/sf/merge', ref, 42);
+    await waitForCount(() => pendingCalls.filter((c) => c.args[0] === 'pr'), 2);
+    const [oldPr, newPr] = pendingCalls.filter((c) => c.args[0] === 'pr');
+    answerCall(newPr!, defaultReplyFor(newPr!.args, 2));
     await waitForCount(() => pendingCalls.filter((c) => c.args[0] === 'api'), 3);
-    for (const c of pendingCalls.filter((call) => call.args[0] === 'api')) answerCall(c, defaultReplyFor(c.args, 1));
+    for (const c of pendingCalls.filter((call) => call.args[0] === 'api')) answerCall(c, defaultReplyFor(c.args, 2));
+    expect(await p3).toMatchObject({ available: true, mergeState: { title: 'PR v2' } });
+    const apiBeforeOld = pendingCalls.filter((c) => c.args[0] === 'api').length;
+    answerCall(oldPr!, defaultReplyFor(oldPr!.args, 1));
+    await waitForCount(() => pendingCalls.filter((c) => c.args[0] === 'api'), apiBeforeOld + 3);
+    for (const c of pendingCalls.filter((call) => call.args[0] === 'api').slice(apiBeforeOld)) answerCall(c, defaultReplyFor(c.args, 1));
     const [r1, r2] = await Promise.all([p1, p2]);
     expect(r1).toMatchObject({ available: true, mergeState: { title: 'PR v1' } });
     expect(r2).toEqual(r1);
-    // Because evictGithubProjectCaches ran mid-flight, next read is a cold miss (spawns again).
-    const beforeNext = pendingCalls.length;
-    const p3 = fetchPrMergeState('/sf/merge', ref, 42);
-    await waitForCount(() => pendingCalls.slice(beforeNext), 1);
-    answerCall(pendingCalls.at(-1)!, defaultReplyFor(pendingCalls.at(-1)!.args, 2));
-    await waitForCount(() => pendingCalls.slice(beforeNext), 4);
-    for (const c of pendingCalls.slice(beforeNext + 1)) answerCall(c, defaultReplyFor(c.args, 2));
-    expect(await p3).toMatchObject({ available: true, mergeState: { title: 'PR v2' } });
   });
 });
 
-describe('refresh bypass, wasted-spawn elimination, gate priority, pause fail-fast, and telemetry', () => {
-  it('bypasses in-memory caches with refresh: true on all 8 methods (including driver and forge client)', async () => {
+describe('refresh isolation, wasted-spawn elimination, gate priority, pause fail-fast, and telemetry', () => {
+  it('fetches live responses with refresh: true on all 8 methods (including driver and forge client)', async () => {
     let version = 1;
     installAutoMock(() => version);
     const root = '/refresh/all';
@@ -348,7 +349,7 @@ describe('refresh bypass, wasted-spawn elimination, gate priority, pause fail-fa
     expect(await client.prMergeState!(42, { refresh: true })).toMatchObject({ available: true, mergeState: { title: 'PR v2' } });
   });
 
-  it('reuses resolveRepoHandleStrict in fetchGithubChecks and spawns zero gh processes on fresh prDiff hits', async () => {
+  it('reuses resolveRepoHandleStrict in fetchGithubChecks and fetches prDiff directly without repo discovery', async () => {
     let version = 1;
     const seen = installAutoMock(() => version);
     const root = '/spawns/clean';
@@ -362,27 +363,15 @@ describe('refresh bypass, wasted-spawn elimination, gate priority, pause fail-fa
     expect(seen.filter((a) => a[0] === 'repo')).toHaveLength(1);
     expect(getGithubTelemetrySnapshot().bySurface.checks).toEqual({ spawns: 3, cacheHits: 0 });
 
-    // Cold prDiff spawns pr view + files API; fresh hit spawns 0 gh processes.
+    // prDiff spawns pr view + files API directly (no repo discovery).
     const beforeColdDiff = seen.length;
     expect(await fetchGithubPrDiff(root, 42)).toMatchObject({ available: true, headSha: SHA_1, files: [{ path: 'file-v1.ts' }] });
-    expect(seen.length - beforeColdDiff).toBe(2);
+    expect(seen.slice(beforeColdDiff).map((a) => a[0])).toEqual(['pr', 'api']);
 
-    const beforeWarmDiff = seen.length;
-    expect(await fetchGithubPrDiff(root, 42)).toMatchObject({ available: true, headSha: SHA_1, files: [{ path: 'file-v1.ts' }] });
-    expect(seen.length - beforeWarmDiff).toBe(0);
-
-    // After TTL expiry, both headRefOid and /files revalidate (even if headRefOid is unchanged, e.g. base retarget).
-    clock += 65_000;
-    vi.setSystemTime(clock);
-    const beforeExpired = seen.length;
-    expect(await fetchGithubPrDiff(root, 42)).toMatchObject({ available: true, headSha: SHA_1, files: [{ path: 'file-v1.ts' }] });
-    expect(seen.slice(beforeExpired).map((a) => a[0])).toEqual(['pr', 'api']);
-
-    // Explicit refresh: true within TTL re-fetches both headRefOid and /files.
     version = 2;
-    const beforeForcedRefresh = seen.length;
+    const beforeRefreshDiff = seen.length;
     expect(await fetchGithubPrDiff(root, 42, true)).toMatchObject({ available: true, headSha: SHA_2, files: [{ path: 'file-v2.ts' }] });
-    expect(seen.slice(beforeForcedRefresh).map((a) => a[0])).toEqual(['pr', 'api']);
+    expect(seen.slice(beforeRefreshDiff).map((a) => a[0])).toEqual(['pr', 'api']);
   });
 
   it('routes interactive reads (including cold discovery) through githubRequestGate with interactive priority ahead of queued background callers', async () => {
@@ -417,21 +406,23 @@ describe('refresh bypass, wasted-spawn elimination, gate priority, pause fail-fa
     expect(order).toEqual(['interactive', 'background']);
   });
 
-  it('fails fast with ForgeRateLimitedError and zero gh spawns when the gate is paused, and tracks spawn/hit telemetry', async () => {
+  it('fails fast with ForgeRateLimitedError and zero gh spawns when the gate is paused, and tracks spawn/detect-hit telemetry', async () => {
     const seen = installAutoMock(() => 1);
     const root = '/gate/telemetry';
 
-    // Live miss + warm hit update telemetry counters accurately.
+    // Live prDiff spawns update spawn telemetry; detect cache hits update detect cacheHits telemetry.
     await fetchGithubPrDiff(root, 42);
     const afterMiss = getGithubTelemetrySnapshot();
     expect(afterMiss.bySurface.prDiff).toEqual({ spawns: 2, cacheHits: 0 });
     expect(afterMiss.totalSpawns).toBe(2);
     expect(afterMiss.totalCacheHits).toBe(0);
 
-    await fetchGithubPrDiff(root, 42);
-    const afterHit = getGithubTelemetrySnapshot();
-    expect(afterHit.bySurface.prDiff).toEqual({ spawns: 2, cacheHits: 1 });
-    expect(afterHit.totalCacheHits).toBe(1);
+    const driver = createGithubProjectClient({ repoRoot: root, remote: { host: 'github.com', owner: 'acme', repo: 'demo' } });
+    expect(await driver.detect()).toEqual({ available: true });
+    expect(await driver.detect()).toEqual({ available: true });
+    const afterDetectHit = getGithubTelemetrySnapshot();
+    expect(afterDetectHit.bySurface.detect).toEqual({ spawns: 1, cacheHits: 1 });
+    expect(afterDetectHit.totalCacheHits).toBe(1);
 
     // Pause the gate: every interactive read must fail fast with ForgeRateLimitedError and spawn 0 gh commands.
     resetGithubTelemetryForTests();
@@ -439,7 +430,6 @@ describe('refresh bypass, wasted-spawn elimination, gate priority, pause fail-fa
     githubRequestGate.record(true);
     expect(githubRequestGate.pausedUntil()).toBeTypeOf('number');
 
-    const driver = createGithubProjectClient({ repoRoot: root, remote: { host: 'github.com', owner: 'acme', repo: 'demo' } });
     await expect(fetchGithub('/gate/paused')).rejects.toBeInstanceOf(ForgeRateLimitedError);
     await expect(fetchGithubItem('/gate/paused', 'pr', 42)).rejects.toBeInstanceOf(ForgeRateLimitedError);
     await expect(fetchGithubComments('/gate/paused', 'pr', 42)).rejects.toBeInstanceOf(ForgeRateLimitedError);

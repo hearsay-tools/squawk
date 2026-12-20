@@ -2,7 +2,7 @@ import { testHome } from '../home/test-home.testkit.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RunRecord } from '../runs/store.ts';
 import type { BranchForge } from './repo-branches.ts';
 import { __clearPrListCacheForTests } from '../features/github/github-branch-forge.ts';
@@ -134,5 +134,26 @@ describe('the branch sweep', () => {
     await git(root, 'branch', 'cez/later001');
     expect(await sweepMergedBranches(project([...runs, runRecord('later001-1', 'done')]), { keep: 8, forge, log, minIntervalMs: 60_000 })).toBeNull();
     expect(await branches()).toContain('cez/later001');
+  });
+
+  it('memoizes forge.prStates within a single sweep across classifyBranches and deleteBranches', async () => {
+    const { runs, forge } = await everyCase();
+    // Attach a created PR URL to a branch with ahead commits so classifyBranches queries prStates.
+    const runsWithPr = runs.map((r) => (r.id === 'squash01-1'
+      ? { ...r, pullRequestUrl: 'https://github.com/acme/demo/pull/5' }
+      : r));
+    const queriedNumbers: number[][] = [];
+    const prStatesSpy = vi.fn<BranchForge['prStates']>(async (_repoRoot, numbers) => {
+      queriedNumbers.push([...numbers]);
+      return { available: true, states: Object.fromEntries(numbers.map((n) => [n, 'merged' as const])) };
+    });
+    const result = await sweepMergedBranches(project(runsWithPr), {
+      keep: 8,
+      forge: { ...forge, prStates: prStatesSpy },
+      log,
+    });
+    expect(result?.deleted.sort()).toEqual(['cez/merged01', 'cez/norecord', 'cez/squash01', 'cez/starter1', 'fix/named-pr']);
+    expect(prStatesSpy).toHaveBeenCalledTimes(1);
+    expect(queriedNumbers).toEqual([[5]]);
   });
 });

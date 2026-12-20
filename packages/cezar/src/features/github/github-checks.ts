@@ -4,7 +4,6 @@ import { productEnv } from '../../core/product-env.ts';
 import { githubContext, type GithubContext } from './github-cli.ts';
 import {
   assertInteractiveGithubGateReady,
-  CACHE_MS,
   forgettingNameOnMiss,
   refStatusGraphql,
   ghUnavailableReason,
@@ -13,8 +12,7 @@ import {
   rollupToChecks,
   type GraphqlRunner,
 } from './github-shared.ts';
-import { recordGithubCacheHit } from './github-telemetry.ts';
-import { BatchedSingleflight } from './singleflight.ts';
+import { BATCH_FLIGHTS_MAX, BatchedSingleflight } from './singleflight.ts';
 
 /** SHAs per rollup query. Aliases resolve independently, so a chunk that fails costs only its own
  *  glyphs — but an unbounded alias list would eventually blow the query size limit. */
@@ -149,23 +147,16 @@ async function readChecksChunk(runGraphql: GraphqlRunner, owner: string, name: s
   return checks;
 }
 
-const checksCache = new Map<string, { at: number; glyph: ChecksGlyph }>();
-export const CHECKS_CACHE_MAX = 500;
-
 type ChecksFlightResult = { glyph: ChecksGlyph } | { reason: string };
-const checksFlights = new BatchedSingleflight<ChecksFlightResult>(CHECKS_CACHE_MAX);
+const checksFlights = new BatchedSingleflight<ChecksFlightResult>(BATCH_FLIGHTS_MAX);
 
-/** Test hook — the per-PR checks cache would otherwise leak state across cases in one process. */
+/** Test hook — clears in-flight checks queries so cases don't leak state across one process. */
 export function __clearChecksCacheForTests(): void {
-  checksCache.clear();
   checksFlights.clear();
 }
 
 export function evictGithubChecksCaches(contextKey: string): void {
   const prefix = `${contextKey}\0`;
-  for (const key of [...checksCache.keys()]) {
-    if (key.startsWith(prefix)) checksCache.delete(key);
-  }
   checksFlights.invalidateMatching((key) => key.startsWith(prefix));
 }
 
@@ -189,18 +180,9 @@ function sharedChecksMisses(
         return { fetched };
       })();
     },
-    (n, key, result, canStore) => {
+    (n, _key, result) => {
       if ('reason' in result) return { reason: result.reason };
       const glyph: ChecksGlyph = n in result.fetched ? result.fetched[n]! : null;
-      if (canStore()) {
-        checksCache.delete(key);
-        checksCache.set(key, { at: Date.now(), glyph });
-        while (checksCache.size > CHECKS_CACHE_MAX) {
-          const oldest = checksCache.keys().next().value;
-          if (oldest === undefined) break;
-          checksCache.delete(oldest);
-        }
-      }
       return { glyph };
     },
   );
@@ -217,22 +199,11 @@ export async function fetchGithubChecks(
   if (productEnv('DRY_RUN') === '1') return mockGithubChecks(numbers);
   const refresh = options?.refresh === true;
   const wanted = [...new Set(numbers)].filter((n) => Number.isInteger(n) && n > 0).slice(0, GH_CHECKS_MAX);
+  if (wanted.length === 0) return { available: true, checks: {} };
   const checks: Record<number, ChecksGlyph> = {};
-  const misses: number[] = [];
-  let cacheHits = 0;
-  const now = Date.now();
   const context = githubContext(repoRoot);
-  for (const n of wanted) {
-    const hit = checksCache.get(`${context.key}\0${n}`);
-    if (!refresh && hit && now - hit.at < CACHE_MS) {
-      cacheHits++;
-      checks[n] = hit.glyph;
-    } else misses.push(n);
-  }
-  if (cacheHits > 0) recordGithubCacheHit('checks');
-  if (misses.length === 0) return { available: true, checks };
   try {
-    const entries = await sharedChecksMisses(repoRoot, misses, context, refresh);
+    const entries = await sharedChecksMisses(repoRoot, wanted, context, refresh);
     for (const [n, result] of entries) {
       if ('reason' in result) return { available: false, reason: result.reason };
       checks[n] = result.glyph;

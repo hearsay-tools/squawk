@@ -4,17 +4,22 @@ vi.mock('node:child_process', async original => ({
   ...await original<typeof import('node:child_process')>(),
   execFile: (...args: unknown[]) => execFileMock(...args),
 }));
+import { githubRequestGate } from '../../core/github-request-gate.ts';
 import { __clearRepoHandleCacheForTests, createGithubProjectClient, evictGithubProjectCaches } from './github.ts';
 import { canonicalRepoRef, forgetRepoHandle, forgettingNameOnMiss, resolveRepoHandle } from './github-repo-handle.ts';
 
 const root = '/renamed-repo';
+let clock = Date.parse('2026-12-18T12:00:00Z');
 let current = 'acme/squawk';
 let calls: string[][];
 
 beforeEach(() => {
+  clock += 30 * 60_000;
+  vi.useFakeTimers({ now: clock, toFake: ['Date'] });
   vi.stubEnv('HSQ_DRY_RUN', '0');
   __clearRepoHandleCacheForTests();
   evictGithubProjectCaches(root);
+  githubRequestGate.record(false);
   current = 'acme/squawk';
   calls = [];
   execFileMock.mockReset().mockImplementation((_file, args: string[], _opts, reply) => {
@@ -36,7 +41,13 @@ beforeEach(() => {
     return reply(Object.assign(new Error(`unexpected gh ${args.join(' ')}`), { stderr: 'gh: Not Found (HTTP 404)' }), { stdout: '', stderr: '' });
   });
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  clock += 30 * 60_000;
+  vi.setSystemTime(clock);
+  githubRequestGate.record(false);
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 describe('canonicalRepoRef', () => {
   it('answers the name GitHub reports, the remote without one, and null without a remote', async () => {
@@ -107,5 +118,30 @@ describe('the GitHub driver of a renamed repository', () => {
     client.forgetRepository();
     expect(await client.canonicalRepository()).toEqual({ owner: 'acme', repo: 'squawk' });
     expect(await createGithubProjectClient({ repoRoot: root }).canonicalRepository()).toBeNull();
+  });
+
+  it('canonicalRepository falls back to the configured remote without memoizing on gate pause or gh failure', async () => {
+    const client = createGithubProjectClient({ repoRoot: root, remote: { host: 'github.com', owner: 'acme', repo: 'cezarion' } });
+
+    // Paused gate: falls back immediately with zero gh spawns and does not memoize the fallback.
+    githubRequestGate.record(true);
+    expect(await client.canonicalRepository()).toEqual({ owner: 'acme', repo: 'cezarion' });
+    expect(calls).toEqual([]);
+
+    // Unpaused (after pause expires) but gh fails: falls back without throwing and does not memoize the failure.
+    clock += 30 * 60_000;
+    vi.setSystemTime(clock);
+    githubRequestGate.record(false);
+    execFileMock.mockImplementationOnce((_file, args: string[], _opts, reply) => {
+      calls.push(args);
+      reply(new Error('network error'), { stdout: '', stderr: '' });
+    });
+    expect(await client.canonicalRepository()).toEqual({ owner: 'acme', repo: 'cezarion' });
+    expect(calls).toHaveLength(1);
+
+    // Next call succeeds and resolves the renamed repository.
+    current = 'acme/squawk';
+    expect(await client.canonicalRepository()).toEqual({ owner: 'acme', repo: 'squawk' });
+    expect(calls).toHaveLength(2);
   });
 });
