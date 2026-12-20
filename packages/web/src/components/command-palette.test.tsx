@@ -1489,6 +1489,29 @@ describe('server search past the window', () => {
     }
   })
 
+  it('does not mark a cached search answered while its refetch is paused offline', async () => {
+    const client = renderPalette({
+      projects: [project({ id: 'cezar' }), project({ id: 'shop' })],
+      entry: '/p/cezar/',
+      extraRoutes: { '/api/v1/workspace/runs-search?q=%23864': { runs: [], truncated: [] } },
+    })
+    // An earlier answer, long stale: opening the query refetches it.
+    client.setQueryData(workspaceQueryKeys.runsSearch('#864'), { runs: [], truncated: [] }, { updatedAt: 1 })
+    openWith({ metaKey: true })
+    const input = await screen.findByRole('combobox')
+    onlineManager.setOnline(false)
+    try {
+      fireEvent.change(input, { target: { value: '#864' } })
+      const list = document.querySelector('[cmdk-list]')
+      await waitFor(() => expect(client.getQueryState(workspaceQueryKeys.runsSearch('#864'))).toMatchObject({ status: 'success', fetchStatus: 'paused' }))
+      expect(list?.getAttribute('data-answered-search')).toBeNull()
+      onlineManager.setOnline(true)
+      await waitFor(() => expect(list?.getAttribute('data-answered-search')).toBe('#864'))
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
+
   it('finds another project\'s archived run older than its newest 200 by issue number', async () => {
     renderPalette({
       projects: [project({ id: 'cezar' }), project({ id: 'shop' })],

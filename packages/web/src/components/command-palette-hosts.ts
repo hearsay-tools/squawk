@@ -89,6 +89,6 @@ export function usePaletteRemoteSearch(search: string) {
     searchError: querySettled && hostsSearch.isError,
     searchWarning: freshData?.warning,
     /** The saved hosts are known, and no host search for `search` is due or it succeeded. */
-    answered: directoryKnown && (!searchReady || (querySettled && hostsSearch.isSuccess && !hostsSearch.isFetching)),
+    answered: directoryKnown && (!searchReady || (querySettled && hostsSearch.isSuccess && hostsSearch.fetchStatus === 'idle')),
   }
 }

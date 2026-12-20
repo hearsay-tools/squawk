@@ -1,4 +1,5 @@
 // real-clock: palette debounce and Testing Library waitFor use real timers.
+import { onlineManager } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -108,6 +109,29 @@ describe('CommandPalette multi-host search (hearsay-tools/squawk#4541)', () => {
     await waitFor(() => expect(client.getQueryState(mainQueryKeys.hostsProjects)?.status).toBe('error'))
     await waitFor(() => expect(client.getQueryState(workspaceQueryKeys.runsSearch('deploy'))?.status).toBe('success'))
     expect(document.querySelector('[cmdk-list]')?.getAttribute('data-answered-search')).toBeNull()
+  })
+
+  it('does not mark a cached host search answered while its refetch is paused offline', async () => {
+    const { client } = mountPaletteWithHosts({
+      hosts: [makeHostProjectsEntry('lab-a', 'connected', [makeProject('api', 'Remote API')], 'Lab A')],
+    })
+    act(() => openCommandPalette())
+    const input = await screen.findByRole('combobox')
+    await waitFor(() => expect(client.getQueryState(mainQueryKeys.hostsProjects)?.status).toBe('success'))
+    // A fresh local answer and a long-stale host answer: only the host search refetches.
+    client.setQueryData(workspaceQueryKeys.runsSearch('deploy'), { runs: [], truncated: [] })
+    client.setQueryData(mainQueryKeys.hostsRunsSearch('deploy'), { runs: [], truncated: [], unanswered: [] }, { updatedAt: 1 })
+    onlineManager.setOnline(false)
+    try {
+      fireEvent.change(input, { target: { value: 'deploy' } })
+      const list = document.querySelector('[cmdk-list]')
+      await waitFor(() => expect(client.getQueryState(mainQueryKeys.hostsRunsSearch('deploy'))).toMatchObject({ status: 'success', fetchStatus: 'paused' }))
+      expect(list?.getAttribute('data-answered-search')).toBeNull()
+      onlineManager.setOnline(true)
+      await waitFor(() => expect(list?.getAttribute('data-answered-search')).toBe('deploy'))
+    } finally {
+      onlineManager.setOnline(true)
+    }
   })
 
   it('aborts an in-flight remote search when superseded by a newer query or when the palette closes', async () => {

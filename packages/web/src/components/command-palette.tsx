@@ -184,14 +184,15 @@ export type PaletteTask = PaletteRemoteTask
 /**
  * The query whose results the palette lists in full, or `undefined` until they are: the debounce
  * has not fired, or the server's run search or the host search has not answered it with success
- * (a pending, offline-paused or failed search is not an answer). A short query that no server
+ * (a pending or failed search, or one whose fetch is paused offline even over cached results, is
+ * not an answer). A short query that no server
  * searches is answered once the debounce fires. The list carries it as `data-answered-search`,
  * so a reader can tell "no match" from "not answered".
  */
 export function answeredPaletteSearch({ search, searched, serverAnswered, remoteAnswered }: {
   search: string
   searched: string
-  /** The server's run search succeeded for `searched` and is not refetching. */
+  /** The server's run search succeeded for `searched`, and no fetch of it is running or paused. */
   serverAnswered: boolean
   /** No host search is due, or it succeeded for this query. */
   remoteAnswered: boolean
@@ -867,7 +868,7 @@ function PaletteContent({
   const answeredSearch = answeredPaletteSearch({
     search,
     searched,
-    serverAnswered: serverSearch.isSuccess && !serverSearch.isPlaceholderData && !serverSearch.isFetching,
+    serverAnswered: serverSearch.isSuccess && !serverSearch.isPlaceholderData && serverSearch.fetchStatus === 'idle',
     remoteAnswered: remoteSearch.answered,
   })
   const serverHits = searching ? serverSearch.data?.runs : undefined
