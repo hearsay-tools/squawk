@@ -185,6 +185,41 @@ describe('Phase 1 Structural check 1 — Safety-bypass guard (hearsay-tools/squa
     expect(cacheStore.get({ contextKey: ctx.key, forgeId: forgeDef.id, method: 'list', argsKey: JSON.stringify({ limit: 30, issuesCursor: null, prsCursor: null, issuesDone: false, prsDone: false }) })).toBeUndefined();
   });
 
+  it('leaves cached ForgeCacheStore refStatus and item rows intact when POST /github/prs/:number/merge is refused (409 stale head)', async () => {
+    const runStore = RunStore.open(join(repoRoot, '.ai/squawk'));
+    runStores.push(runStore);
+
+    const mergePR = vi.fn<NonNullable<ForgeProjectClient['mergePR']>>(async () => ({
+      merged: false as const,
+      status: 409,
+      code: 'stale-head',
+      error: 'The pull request head changed. Review the new commits before merging.',
+      current: makeMergeState({ number: 42, headSha: SHA_LIVE }),
+    }));
+    const forgeDef = fakeForge({ client: { mergePR } });
+    const pf = openedForge(forgeDef, repoRoot, FAKE_FORGE_REMOTE);
+    const ctx = resolveForgeCacheContext(pf, repoRoot);
+    seedContradictoryCache(cacheStore, ctx.key, forgeDef.id, 42, now);
+
+    const app = createApp({
+      home, repoRoot, store: runStore,
+      manager: { isActive: () => false, claimForPublish: () => () => {} } as unknown as RunManager,
+      version: '0.0.0-test',
+      projectForge: projectForgeOf(forgeDef, FAKE_FORGE_REMOTE),
+      forgeCacheStore: cacheStore,
+      forgeCacheNow: () => now,
+    });
+
+    const refused = await apiRequest(app, '/api/v1/github/prs/42/merge', {
+      method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://127.0.0.1:4321' },
+      body: JSON.stringify({ method: 'squash', expectedHeadSha: SHA_STALE }),
+    });
+    expect(refused.status).toBe(409);
+    expect(mergePR).toHaveBeenCalledTimes(1);
+    expect(cacheStore.get({ contextKey: ctx.key, forgeId: forgeDef.id, method: 'refStatus', argsKey: '42' })).toBeDefined();
+    expect(cacheStore.get({ contextKey: ctx.key, forgeId: forgeDef.id, method: 'item', argsKey: 'pr:42' })).toBeDefined();
+  });
+
   it('CompletionActionCoordinator bypasses contradictory stale cache and invalidates on live merge', async () => {
     const dir = join(repoRoot, '.ai/squawk');
     const id = randomUUID();

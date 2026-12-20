@@ -22,6 +22,7 @@ import { evictGithubChecksCaches } from './github-checks.ts';
 import { evictGithubCommentCaches } from './github-comments.ts';
 import { evictGithubListCaches } from './github-list.ts';
 import { evictGithubPrDiffCaches } from './github-pr-diff.ts';
+import { evictGithubRefStatusCaches } from './github-ref-status.ts';
 import { fetchGithubMergeRequirements } from './github-merge-requirements.ts';
 import { mergePrSchema, normalizeMergeState, rollupCancelledNames } from './github-merge-state.ts';
 import { parseSupersededRuns, supersededChecksArgs, type CheckRun } from './github-superseded-checks.ts';
@@ -37,30 +38,16 @@ import {
   type GithubRepoRef,
   type GraphqlRunner,
 } from './github-shared.ts';
-import { recordGithubCacheHit } from './github-telemetry.ts';
 import { SingleflightGroup } from './singleflight.ts';
 
-const mergeStateCache = new Map<string, { at: number; value: ForgePrMergeStateResult }>();
 const mergeStateFlights = new SingleflightGroup<ForgePrMergeStateResult>();
 const prNodeIdCache = new Map<string, string>();
 const mergeInflight = new Set<string>();
-const MERGE_CACHE_MS = 15_000;
-const MERGE_STATE_CACHE_MAX = 200;
 const PR_NODE_ID_CACHE_MAX = 500;
 const SHA_RE = /^[0-9a-f]{40}$/i;
 
 function mergeKey(context: GithubContext, number: number): string {
   return `${context.key}\0${number}`;
-}
-
-function storeMergeState(key: string, value: ForgePrMergeStateResult): void {
-  mergeStateCache.delete(key);
-  mergeStateCache.set(key, { at: Date.now(), value });
-  while (mergeStateCache.size > MERGE_STATE_CACHE_MAX) {
-    const oldest = mergeStateCache.keys().next().value;
-    if (oldest === undefined) break;
-    mergeStateCache.delete(oldest);
-  }
 }
 
 function storePrNodeId(key: string, id: string): void {
@@ -73,9 +60,8 @@ function storePrNodeId(key: string, id: string): void {
   }
 }
 
-/** Test-only: drop merge-state caches and detach in-flight reads. */
+/** Test-only: detach in-flight merge-state reads and clear memoized PR node IDs. */
 export function __clearMergeStateCacheForTests(): void {
-  mergeStateCache.clear();
   mergeStateFlights.clear();
   prNodeIdCache.clear();
 }
@@ -141,11 +127,6 @@ export async function fetchPrMergeState(
   if (!repoRef) return { available: false, reason: 'GitHub remote could not be resolved' };
   const context = githubContext(repoRoot);
   const key = mergeKey(context, number);
-  const hit = mergeStateCache.get(key);
-  if (!refresh && hit && Date.now() - hit.at < MERGE_CACHE_MS) {
-    recordGithubCacheHit('prMergeState');
-    return hit.value;
-  }
   return mergeStateFlights.run(key, refresh, async (isCurrent) => {
     try {
       assertInteractiveGithubGateReady();
@@ -165,12 +146,10 @@ export async function fetchPrMergeState(
       if (requirements.queueHeadSha && requirements.queueHeadSha.toLowerCase() !== parsedPr.headRefOid.toLowerCase()) {
         return { available: false, reason: 'Pull request head changed while reading merge-queue state; retry.' };
       }
-      const value: ForgePrMergeStateResult = {
+      return {
         available: true,
         mergeState: normalizeMergeState(parsedPr, JSON.parse(policyOut), requirements, extraRuns),
       };
-      if (isCurrent()) storeMergeState(key, value);
-      return value;
     } catch (error) {
       if (error instanceof ForgeRateLimitedError) throw error;
       return { available: false, reason: firstLine(error instanceof Error ? error.message : String(error)) };
@@ -184,11 +163,9 @@ export function evictGithubProjectCaches(repoRoot: string): void {
   evictGithubListCaches(contextKey);
   evictGithubCommentCaches(contextKey);
   evictGithubChecksCaches(contextKey);
+  evictGithubRefStatusCaches(contextKey);
   evictGithubPrDiffCaches(contextKey);
   mergeStateFlights.invalidateMatching((key) => key.startsWith(prefix));
-  mergeStateCache.forEach((_value, key) => {
-    if (key.startsWith(prefix)) mergeStateCache.delete(key);
-  });
   prNodeIdCache.forEach((_value, key) => {
     if (key.startsWith(prefix)) prNodeIdCache.delete(key);
   });

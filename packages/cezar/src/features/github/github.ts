@@ -18,7 +18,7 @@ import {
   readyPullRequest,
 } from './github-mutations.ts';
 import { fetchGithubPrDiff } from './github-pr-diff.ts';
-import { fetchGithubRefStatus, forgetRefStatus, readCachedRefStatuses } from './github-ref-status.ts';
+import { fetchGithubRefStatus, forgetRefStatus } from './github-ref-status.ts';
 import {
   canonicalRepoRef,
   canonicalRepoRefGated,
@@ -119,10 +119,8 @@ export {
 } from './github-ref-status-derive.ts';
 export {
   __clearRefStatusCacheForTests,
-  __seedRefStatusCacheForTests,
   fetchGithubRefStatus,
   forgetRefStatus,
-  readCachedRefStatuses,
 } from './github-ref-status.ts';
 export {
   __clearMergeStateCacheForTests,
@@ -169,7 +167,6 @@ type GithubProjectClientImplemented =
   | 'searchItems'
   | 'viewItem'
   | 'refStatus'
-  | 'cachedRefStatuses'
   | 'branchPushed'
   | 'branchPullRequests'
   | 'commitPullRequests'
@@ -227,7 +224,6 @@ export function createGithubProjectClient({ repoRoot, remote = null }: GithubPro
     searchItems: (kind, query, opts) => searchGithubItems(repoRoot, kind, query, opts?.limit),
     viewItem: (kind, number) => viewGithubItem(repoRoot, kind, number),
     refStatus: (input, opts) => fetchGithubRefStatus(repoRoot, input, opts),
-    cachedRefStatuses: (numbers) => readCachedRefStatuses(repoRoot, numbers),
     branchPushed: (numbers) => {
       for (const number of numbers) forgetRefStatus(repoRoot, number);
     },

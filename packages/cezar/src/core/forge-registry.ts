@@ -248,9 +248,11 @@ export interface ForgeProjectClientOptional {
   discoverRepository?(signal?: AbortSignal): Promise<RepoHandleDiscovery>;
   resolveRepository?(signal?: AbortSignal): Promise<{ owner: string; name: string } | null>;
   /**
-   * The repository's current `{ owner, repo }` on the forge (following renames of this remote,
-   * never a fork's default upstream), or null when the forge cannot say. Runs on the forge's
-   * background request lane and fails fast when rate-limited.
+   * Resolves to the repository's current `{ owner, repo }` on the forge (following renames of
+   * this remote, never a fork's default upstream). Falls back to the client's configured remote
+   * `{ owner, repo }` or `null` when the forge cannot confirm a rename (and `null` when the
+   * client has no remote). Never throws, runs on the forge's background request lane without
+   * waiting when rate-limited, and does not memoize failures.
    */
   canonicalRepository?(signal?: AbortSignal): Promise<{ owner: string; repo: string } | null>;
   /** Drop cached repository-identity lookups for this checkout after a rename miss (404/422). */

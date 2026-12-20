@@ -45,7 +45,6 @@ import {
   searchGithubItems,
   fetchGithubItem,
   __clearGithubItemCacheForTests,
-  forgetGithubItem,
   evictGithubProjectCaches,
   GH_CHECKS_MAX,
   GH_SEARCH_MAX,
@@ -616,9 +615,9 @@ const ghByCwd = () => ghAs((opts) => (opts?.cwd?.includes('proj-b') ? 'b' : 'a')
 /** `gh` reads `GH_CONFIG_DIR` from the environment it inherits, or from the context it is given. */
 const ghByAccount = () => ghAs((opts) => ((opts?.env ?? process.env).GH_CONFIG_DIR === 'account-b' ? 'b' : 'a'));
 
-describe('fetchGithub per-project list-cache isolation (step 2.6)', () => {
+describe('fetchGithub per-project isolation (step 2.6)', () => {
   beforeEach(() => {
-    vi.stubEnv('HSQ_DRY_RUN', ''); // dry-run would short-circuit the cache path we're testing
+    vi.stubEnv('HSQ_DRY_RUN', '');
     execFileMock.mockReset();
     ghByCwd();
   });
@@ -627,27 +626,18 @@ describe('fetchGithub per-project list-cache isolation (step 2.6)', () => {
     vi.unstubAllEnvs();
   });
 
-  it('never serves project A\'s issues/PRs to project B inside the TTL window', async () => {
+  it('never serves project A\'s issues/PRs to project B', async () => {
     const a = await fetchGithub('/repo/list-iso/proj-a');
     expect(a.repo).toBe('owner/a');
     expect(a.issues[0]?.title).toBe('a-issue');
 
-    // Within A's 60 s TTL: B must trigger its own fetch, not read A's entry.
     const b = await fetchGithub('/repo/list-iso/proj-b');
     expect(b.repo).toBe('owner/b');
     expect(b.issues[0]?.title).toBe('b-issue');
-
-    // Per-key TTL semantics survive the scoping: A is still served from cache…
-    const calls = execFileMock.mock.calls.length;
-    const a2 = await fetchGithub('/repo/list-iso/proj-a');
-    expect(a2.issues).toEqual(a.issues); // metadata may settle; list rows stay cached
-    expect(execFileMock.mock.calls.length).toBe(calls);
-    // …and it is A's data, not B's (B's fetch didn't overwrite A's key).
-    expect(a2.issues[0]?.title).toBe('a-issue');
   });
 });
 
-describe('fetchGithubComments per-project cache isolation (step 2.6)', () => {
+describe('fetchGithubComments per-project isolation (step 2.6)', () => {
   beforeEach(() => {
     vi.stubEnv('HSQ_DRY_RUN', '');
     execFileMock.mockReset();
@@ -663,37 +653,15 @@ describe('fetchGithubComments per-project cache isolation (step 2.6)', () => {
     const a = await fetchGithubComments('/repo/thread-iso/proj-a', 'pr', 42);
     expect(a.comments[0]?.author).toBe('a-commenter');
 
-    // Old key was `pr#42` — B would have been served A's thread from cache.
     const b = await fetchGithubComments('/repo/thread-iso/proj-b', 'pr', 42);
     expect(b.comments[0]?.author).toBe('b-commenter');
     expect(b.comments[0]?.body).toBe('b says hi');
-
-    // A's entry survives B's write and still serves from cache (no new gh calls).
-    const calls = execFileMock.mock.calls.length;
-    const a2 = await fetchGithubComments('/repo/thread-iso/proj-a', 'pr', 42);
-    expect(a2).toBe(a);
-    expect(execFileMock.mock.calls.length).toBe(calls);
-  });
-
-  it('evictGithubProjectCaches drops only the selected root\'s comment threads (#733)', async () => {
-    // `/repo/thread-evict/a` is a string prefix of `/repo/thread-evict/a-other`: eviction must match
-    // the NUL-separated key exactly, not by loose prefix.
-    const a = await fetchGithubComments('/repo/thread-evict/a', 'pr', 42);
-    const sibling = await fetchGithubComments('/repo/thread-evict/a-other', 'pr', 42);
-
-    evictGithubProjectCaches('/repo/thread-evict/a');
-
-    const calls = execFileMock.mock.calls.length;
-    expect(await fetchGithubComments('/repo/thread-evict/a-other', 'pr', 42)).toBe(sibling);
-    expect(execFileMock.mock.calls.length).toBe(calls); // sibling still cached
-    expect(await fetchGithubComments('/repo/thread-evict/a', 'pr', 42)).not.toBe(a);
-    expect(execFileMock.mock.calls.length).toBeGreaterThan(calls); // evicted root refetched
   });
 });
 
 // hearsay-tools/squawk#3860: one repository root read under two GitHub accounts (`GH_CONFIG_DIR`)
 // must not share an item, comment thread, checks glyph or availability answer.
-describe('forge caches are scoped by GitHub context, not only by repository root', () => {
+describe('forge reads and availability cache are scoped by GitHub context, not only by repository root', () => {
   beforeEach(() => {
     vi.stubEnv('HSQ_DRY_RUN', '');
     execFileMock.mockReset();
@@ -707,27 +675,17 @@ describe('forge caches are scoped by GitHub context, not only by repository root
   it('serves each account its own item', async () => {
     const root = '/repo/context/item';
     vi.stubEnv('GH_CONFIG_DIR', 'account-a');
-    const a = await fetchGithubItem(root, 'pr', 42);
-    expect(a).toMatchObject({ item: { title: 'a-item' } });
+    expect(await fetchGithubItem(root, 'pr', 42)).toMatchObject({ item: { title: 'a-item' } });
     vi.stubEnv('GH_CONFIG_DIR', 'account-b');
     expect(await fetchGithubItem(root, 'pr', 42)).toMatchObject({ item: { title: 'b-item' } });
-    vi.stubEnv('GH_CONFIG_DIR', 'account-a');
-    const calls = execFileMock.mock.calls.length;
-    expect(await fetchGithubItem(root, 'pr', 42)).toBe(a);
-    expect(execFileMock.mock.calls.length).toBe(calls);
   });
 
   it('serves each account its own comment thread', async () => {
     const root = '/repo/context/comments';
     vi.stubEnv('GH_CONFIG_DIR', 'account-a');
-    const a = await fetchGithubComments(root, 'pr', 42);
-    expect(a.comments[0]?.author).toBe('a-commenter');
+    expect((await fetchGithubComments(root, 'pr', 42)).comments[0]?.author).toBe('a-commenter');
     vi.stubEnv('GH_CONFIG_DIR', 'account-b');
     expect((await fetchGithubComments(root, 'pr', 42)).comments[0]?.author).toBe('b-commenter');
-    vi.stubEnv('GH_CONFIG_DIR', 'account-a');
-    const calls = execFileMock.mock.calls.length;
-    expect(await fetchGithubComments(root, 'pr', 42)).toBe(a);
-    expect(execFileMock.mock.calls.length).toBe(calls);
   });
 
   it('serves each account its own checks glyph', async () => {
@@ -736,10 +694,6 @@ describe('forge caches are scoped by GitHub context, not only by repository root
     expect(await fetchGithubChecks(root, [42])).toEqual({ available: true, checks: { 42: 'passing' } });
     vi.stubEnv('GH_CONFIG_DIR', 'account-b');
     expect(await fetchGithubChecks(root, [42])).toEqual({ available: true, checks: { 42: 'failing' } });
-    vi.stubEnv('GH_CONFIG_DIR', 'account-a');
-    const calls = execFileMock.mock.calls.length;
-    expect(await fetchGithubChecks(root, [42])).toEqual({ available: true, checks: { 42: 'passing' } });
-    expect(execFileMock.mock.calls.length).toBe(calls);
   });
 
   it('keeps one availability answer per account', async () => {
@@ -1909,20 +1863,6 @@ describe('paged GitHub list (#1183)', () => {
     const data = await fetchGithub('/repo/paged-viewer', true, 50, { issuesCursor: 'i1' });
     expect(spawns.some((argv) => (graphqlVar(argv, 'query') ?? '').includes('viewer'))).toBe(false);
     expect(data.viewerLogin).toBeUndefined();
-  });
-
-  it('serves each page from its own cache entry', async () => {
-    const { spawns } = serveList({ issues: [listNode(1)], issuesNext: 'i1' });
-    // Background project lookups spawn too; count the list requests only.
-    const listed = () => spawns.filter((argv) => listSide(argv)).length;
-    await fetchGithub('/repo/paged-cache', false, 50);
-    expect(listed()).toBe(2);
-    const second = await fetchGithub('/repo/paged-cache', false, 50, { issuesCursor: 'i1' });
-    expect(second.available).toBe(true);
-    expect(listed()).toBe(4); // page 2 is not page 1's cache hit
-    await fetchGithub('/repo/paged-cache', false, 50, { issuesCursor: 'i1' });
-    await fetchGithub('/repo/paged-cache', false, 50);
-    expect(listed()).toBe(4);
   });
 
   it('reports gh stderr, not a line of the multi-line query argv', async () => {
@@ -3180,16 +3120,6 @@ describe('fetchGithubRefStatus', () => {
     });
   }
 
-  it('serves the second identical request from cache — one visible window, one query', async () => {
-    stubGh(JSON.stringify({ data: { repository: { r0: { __typename: 'PullRequest', state: 'MERGED', isDraft: false, reviewDecision: null, commits: { nodes: [] } } } } }));
-    const first = await fetchGithubRefStatus('/repo/ref-status-cache', { prs: [7] });
-    expect(first.available && first.prs[7]).toBe('merged');
-    const calls = execFileMock.mock.calls.length;
-    const second = await fetchGithubRefStatus('/repo/ref-status-cache', { prs: [7] });
-    expect(second.available && second.prs[7]).toBe('merged');
-    expect(execFileMock.mock.calls.length).toBe(calls); // nothing spawned the second time
-  });
-
   it('names the conflicting pull requests beside the statuses, and only those', async () => {
     // Both axes in one answer: #7 is `ready` AND unmergeable, #8 is merely ready. `conflicts` is
     // a list rather than a map because the empty case is the normal one.
@@ -3210,26 +3140,6 @@ describe('fetchGithubRefStatus', () => {
     expect(out.prs[7]).toBe('ready');
     expect(out.prs[8]).toBe('ready');
     expect(out.conflicts).toEqual([7]);
-  });
-
-  it('remembers the conflict alongside the status, so a cached answer still carries both', async () => {
-    // The cache stores the resolved reference, not the payload — a second read that spawns
-    // nothing must not quietly lose the axis the first one learned.
-    stubGh(
-      JSON.stringify({
-        data: {
-          repository: {
-            r0: { __typename: 'PullRequest', state: 'OPEN', isDraft: false, reviewDecision: null, mergeable: 'CONFLICTING', commits: { nodes: [] } },
-          },
-        },
-      }),
-    );
-    await fetchGithubRefStatus('/repo/ref-status-conflict-cache', { prs: [7] });
-    const calls = execFileMock.mock.calls.length;
-    const cached = await fetchGithubRefStatus('/repo/ref-status-conflict-cache', { prs: [7] });
-
-    expect(execFileMock.mock.calls.length).toBe(calls);
-    expect(cached.available && cached.conflicts).toEqual([7]);
   });
 
   it('keeps every good alias when gh exits non-zero on a PARTIAL failure', async () => {
@@ -3282,45 +3192,7 @@ describe('fetchGithubRefStatus', () => {
     expect(out.available).toBe(false);
   });
 
-  it('never re-asks about a MERGED pull request, and re-asks about a live one', async () => {
-    // The refresh policy's whole point: what a reader wants rechecked is what is still moving. A
-    // merged PR cannot change (GitHub has no un-merge), so re-asking about it every minute is pure
-    // cost — while a running build is the one thing that MUST be re-asked.
-    const node = (state: string, rollup: string | null) =>
-      JSON.stringify({
-        data: {
-          repository: {
-            r0: {
-              __typename: 'PullRequest',
-              state,
-              isDraft: false,
-              reviewDecision: null,
-              mergeable: 'MERGEABLE',
-              commits: { nodes: [{ commit: { committedDate: '2026-08-11T12:00:00Z', statusCheckRollup: rollup ? { state: rollup } : null } }] },
-              reviews: { nodes: [] },
-            },
-          },
-        },
-      });
-
-    stubGh(node('MERGED', null));
-    expect((await fetchGithubRefStatus('/repo/ttl-merged', { prs: [7] })).available).toBe(true);
-    const afterMerged = execFileMock.mock.calls.length;
-
-    stubGh(node('OPEN', 'PENDING'));
-    expect((await fetchGithubRefStatus('/repo/ttl-live', { prs: [8] })).available).toBe(true);
-    const afterLive = execFileMock.mock.calls.length;
-
-    // Both entries are now 61 s old — past the live TTL, nowhere near the merged one.
-    vi.setSystemTime(new Date(Date.now() + 61_000));
-    await fetchGithubRefStatus('/repo/ttl-merged', { prs: [7] });
-    expect(execFileMock.mock.calls.length).toBe(afterLive); // merged: served from cache, no spawn
-    await fetchGithubRefStatus('/repo/ttl-live', { prs: [8] });
-    expect(execFileMock.mock.calls.length).toBeGreaterThan(afterLive); // live: asked again
-    expect(afterMerged).toBeGreaterThan(0);
-  });
-
-  it('tells the cockpit when to ask again, from the same table its own cache uses', async () => {
+  it('tells the cockpit when to ask again based on forge reference mutability', async () => {
     // Responsibility lives HERE. Whether a status can still move is forge semantics, and the
     // cockpit holds no copy of them — it obeys `recheckAfterMs`. A value the cache would still be
     // serving is a value there is no point asking for, so the two come off one table.
@@ -3466,70 +3338,26 @@ describe('fetchGithubRefStatus', () => {
     expect(execFileMock.mock.calls.filter((call) => (call[1] as string[])[0] === 'api').length).toBe(2);
   });
 
-  it('re-asks about a reference cezar itself changed', async () => {
-    // The self-inflicted staleness: after this server merges a PR, its cached status is a value we
-    // KNOW is wrong, and the TTL would hold it for up to a minute. `forgetRefStatus` is what the
-    // merge and draft-PR routes call so the next reader pays one query and gets the truth.
-    const node = (state: string) =>
-      JSON.stringify({
-        data: {
-          repository: {
-            r0: {
-              __typename: 'PullRequest',
-              state,
-              isDraft: false,
-              reviewDecision: null,
-              commits: { nodes: [] },
-              reviews: { nodes: [] },
-              reviewRequests: { totalCount: 0 },
-            },
-          },
-        },
-      });
-
-    stubGh(node('OPEN'));
-    expect((await fetchGithubRefStatus('/repo/forget', { prs: [7] })).available).toBe(true);
-    const afterFirst = execFileMock.mock.calls.length;
-    // Well inside the TTL: without forgetting, this is served from cache.
-    await fetchGithubRefStatus('/repo/forget', { prs: [7] });
-    expect(execFileMock.mock.calls.length).toBe(afterFirst);
-
-    forgetRefStatus('/repo/forget', 7);
-    stubGh(node('MERGED'));
-    const after = await fetchGithubRefStatus('/repo/forget', { prs: [7] });
-    expect(execFileMock.mock.calls.length).toBeGreaterThan(afterFirst);
-    if (!after.available) throw new Error('expected available');
-    expect(after.prs[7]).toBe('merged');
-    // …and the cockpit is told to stop polling it, so invalidating REDUCES long-run traffic.
-    expect(after.recheckAfterMs).toBeNull();
-  });
-
-  it('forgets only the reference named, never the batch', async () => {
+  it('resets UNKNOWN mergeability backoff only for the reference passed to forgetRefStatus', async () => {
     stubGh(
       JSON.stringify({
         data: {
           repository: {
-            r0: { __typename: 'PullRequest', state: 'OPEN', isDraft: false, reviewDecision: null, commits: { nodes: [] }, reviews: { nodes: [] }, reviewRequests: { totalCount: 0 } },
-            r1: { __typename: 'PullRequest', state: 'OPEN', isDraft: false, reviewDecision: null, commits: { nodes: [] }, reviews: { nodes: [] }, reviewRequests: { totalCount: 0 } },
+            r0: { __typename: 'PullRequest', state: 'OPEN', isDraft: false, reviewDecision: null, mergeable: 'UNKNOWN', commits: { nodes: [] }, reviews: { nodes: [] } },
+            r1: { __typename: 'PullRequest', state: 'OPEN', isDraft: false, reviewDecision: null, mergeable: 'UNKNOWN', commits: { nodes: [] }, reviews: { nodes: [] } },
           },
         },
       }),
     );
     await fetchGithubRefStatus('/repo/forget-one', { prs: [7, 8] });
+    vi.advanceTimersByTime(61_000);
     forgetRefStatus('/repo/forget-one', 7);
 
-    let askedFor = '';
-    execFileMock.mockImplementation((...args: unknown[]) => {
-      const argv = args[1] as string[];
-      const cb = args[args.length - 1] as (e: unknown, r: unknown) => void;
-      if (argv[0] === 'repo') return cb(null, { stdout: 'owner/n\n', stderr: '' });
-      askedFor = argv.join(' ');
-      cb(null, { stdout: JSON.stringify({ data: { repository: { r0: null } } }), stderr: '' });
-    });
-    await fetchGithubRefStatus('/repo/forget-one', { prs: [7, 8] });
-
-    expect(askedFor).toContain('issueOrPullRequest(number: 7)');
-    expect(askedFor).not.toContain('issueOrPullRequest(number: 8)');
+    stubGh(unknownMergeability('UNKNOWN'));
+    const resetPr = await fetchGithubRefStatus('/repo/forget-one', { prs: [7] });
+    const siblingPr = await fetchGithubRefStatus('/repo/forget-one', { prs: [8] });
+    expect(resetPr.available && resetPr.recheckAfterMs).toBe(5_000);
+    expect(siblingPr.available && siblingPr.recheckAfterMs).toBe(60_000);
   });
 
   it('preserves the actionable missing-gh diagnostic after background discovery', async () => {
@@ -3692,20 +3520,16 @@ describe('fetchGithubItem (#692)', () => {
     });
   });
 
-  it.each(['issue', 'pr'] as const)('preserves %s label colours through cache hits and refresh without extra requests', async (kind) => {
+  it.each(['issue', 'pr'] as const)('preserves %s label colours on fetch and refresh without extra requests', async (kind) => {
     let labels = [{ name: 'bug', color: 'd73a4a' }, { name: 'unknown', color: '' }];
     const argvs = ghSpy((argv) => itemView(argv) ? JSON.stringify(view({ labels })) : happy(argv));
     const root = `/repo/item-colours-${kind}`;
     const first = await fetchGithubItem(root, kind, 42);
     expect(first).toMatchObject({ item: { labels: ['bug', 'unknown'] }, labelColors: { bug: 'd73a4a' } });
-    const calls = argvs.length;
-    expect(await fetchGithubItem(root, kind, 42)).toEqual(first);
-    expect(argvs).toHaveLength(calls);
     labels = [{ name: 'enhancement', color: 'a2eeef' }];
     const refreshed = await fetchGithubItem(root, kind, 42, true);
     expect(refreshed).toMatchObject({ item: { labels: ['enhancement'] }, labelColors: { enhancement: 'a2eeef' } });
     expect(refreshed.available && refreshed.labelColors).toEqual({ enhancement: 'a2eeef' });
-    expect(await fetchGithubItem(root, kind, 42)).toEqual(refreshed);
     // One cached auth and repository probe, plus a view and comment count call per lookup.
     expect(argvs).toHaveLength(6);
     expect(views(argvs)).toBe(2);
@@ -3716,42 +3540,6 @@ describe('fetchGithubItem (#692)', () => {
     expect(await fetchGithubItem('/repo/item-no-colours', 'issue', 42)).toMatchObject({
       item: { labels: ['unknown'] }, labelColors: {},
     });
-  });
-
-  it('does not cache an unavailable answer', async () => {
-    const argvs = ghSpy((argv) => (itemView(argv) ? new Error('connection reset') : ''));
-    await fetchGithubItem('/repo/item-nocache', 'pr', 42);
-    await fetchGithubItem('/repo/item-nocache', 'pr', 42);
-    expect(views(argvs)).toBe(2);
-  });
-
-  it('scopes the cache by repo root', async () => {
-    const argvs = ghSpy(happy);
-    await fetchGithubItem('/repo/item-a', 'pr', 42);
-    await fetchGithubItem('/repo/item-b', 'pr', 42);
-    expect(views(argvs)).toBe(2);
-  });
-
-  it('forgetGithubItem drops the cached entry', async () => {
-    const argvs = ghSpy(happy);
-    await fetchGithubItem('/repo/item-forget', 'pr', 42);
-    forgetGithubItem('/repo/item-forget', 'pr', 42);
-    await fetchGithubItem('/repo/item-forget', 'pr', 42);
-    expect(views(argvs)).toBe(2);
-  });
-
-  it('evictGithubProjectCaches drops only the selected root\'s item entries (#733)', async () => {
-    const argvs = ghSpy(happy);
-    await fetchGithubItem('/repo/item-evict/a', 'pr', 42);
-    await fetchGithubItem('/repo/item-evict/a-other', 'pr', 42);
-    expect(views(argvs)).toBe(2);
-
-    evictGithubProjectCaches('/repo/item-evict/a');
-
-    await fetchGithubItem('/repo/item-evict/a-other', 'pr', 42);
-    expect(views(argvs)).toBe(2); // sibling untouched
-    await fetchGithubItem('/repo/item-evict/a', 'pr', 42);
-    expect(views(argvs)).toBe(3); // evicted root refetched
   });
 
   it('in dry-run answers from the mock pools', async () => {
@@ -3801,7 +3589,7 @@ describe('comment counts and the detail tier (hearsay-tools/cezarion#1183)', () 
   };
   const graphqlCalls = (calls: string[][]) => calls.filter((argv) => argv[1] === 'graphql');
 
-  it('comment counts alias each number and cache per context', async () => {
+  it('comment counts alias each deduplicated number and omit missing entries', async () => {
     vi.stubEnv('GH_CONFIG_DIR', 'account-a');
     const calls = fakeGh(countsReply([7]));
     expect(await fetchGithubCommentCounts('/counts', 'issue', [142, 139, 142, 7])).toEqual({
@@ -3813,15 +3601,6 @@ describe('comment counts and the detail tier (hearsay-tools/cezarion#1183)', () 
     expect(query).toContain('n142: issueOrPullRequest(number: 142)');
     expect(query).toContain('... on Issue { comments { totalCount } }');
     expect(query).toContain('... on PullRequest { comments { totalCount } }');
-    // Served from the cache: same context, kind and numbers.
-    expect(await fetchGithubCommentCounts('/counts', 'issue', [139, 142])).toEqual({ available: true, counts: { 142: 143, 139: 140 } });
-    expect(graphqlCalls(calls)).toHaveLength(1);
-    // refresh, another kind and another account each ask again.
-    await fetchGithubCommentCounts('/counts', 'issue', [142], true);
-    await fetchGithubCommentCounts('/counts', 'pr', [142]);
-    vi.stubEnv('GH_CONFIG_DIR', 'account-b');
-    await fetchGithubCommentCounts('/counts', 'issue', [142]);
-    expect(graphqlCalls(calls)).toHaveLength(4);
   });
 
   it('a failed counts query degrades to available:false with the stderr reason', async () => {

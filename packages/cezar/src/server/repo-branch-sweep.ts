@@ -13,6 +13,7 @@
  * through the owned-workspace removal, which a receipt-owned branch needs.
  * `worktreeRetention: 0` ("keep every worktree") turns it off with retention. Never throws.
  */
+import type { BranchPrState } from '@open-mercato/cezar-contract';
 import { releaseEndedWorkerBranches, type FamilyEndStore } from '../workspaces/family-branch-cleanup.ts';
 import { claimRepoGitMutation } from './repo-pull.ts';
 import { classifyBranches, classifyInputFor, deleteBranches, projectBranchForge, type BranchForge, type ClassifyProject, type DeleteBranchesResult } from './repo-branches.ts';
@@ -57,8 +58,30 @@ export function sweepMergedBranches(project: SweepProject, options: SweepOptions
   return sweep;
 }
 
+/** Memoize `prStates` within one sweep so `classifyBranches` + `deleteBranches` query each PR once. */
+function memoizePrStates(forge: BranchForge): BranchForge {
+  const memo = new Map<number, BranchPrState | undefined>();
+  return {
+    ...forge,
+    async prStates(repoRoot, numbers) {
+      const missing = [...new Set(numbers)].filter((n) => !memo.has(n));
+      if (missing.length > 0) {
+        const res = await forge.prStates(repoRoot, missing);
+        if (!res.available) return res;
+        for (const n of missing) memo.set(n, res.states[n]);
+      }
+      const states: Record<number, BranchPrState> = {};
+      for (const n of numbers) {
+        const state = memo.get(n);
+        if (state !== undefined) states[n] = state;
+      }
+      return { available: true, states };
+    },
+  };
+}
+
 async function runSweep(project: SweepProject, options: SweepOptions): Promise<SweepResult | null> {
-  const input = await classifyInputFor(project, options.forge ?? projectBranchForge());
+  const input = await classifyInputFor(project, memoizePrStates(options.forge ?? projectBranchForge()));
   if (!input) return null;
   const release = claimRepoGitMutation(input.root);
   // A branch switch or pull is running: the next sweep tries again.

@@ -1,8 +1,7 @@
 import { productEnv } from '../../core/product-env.ts';
 import { ForgePrNotFoundError, ForgeRateLimitedError, z, type ForgePrDiffResult } from '@hearsay-tools/squawk/plugin';
 import { githubContext } from './github-cli.ts';
-import { assertInteractiveGithubGateReady, CACHE_MS, ghUnavailableReason, runInteractiveGh } from './github-shared.ts';
-import { recordGithubCacheHit } from './github-telemetry.ts';
+import { assertInteractiveGithubGateReady, ghUnavailableReason, runInteractiveGh } from './github-shared.ts';
 import { SingleflightGroup } from './singleflight.ts';
 
 export const GH_PR_DIFF_FILE_CAP = 300;
@@ -19,26 +18,15 @@ const ghPrFileSchema = z.object({
 });
 const ghPrHeadSchema = z.object({ headRefOid: z.string().regex(/^[0-9a-f]{40}$/i) });
 
-const prDiffCache = new Map<string, { at: number; data: ForgePrDiffResult }>();
 const prDiffFlights = new SingleflightGroup<ForgePrDiffResult>();
 
-/** Test-only: drop the PR diff cache and detach in-flight reads. */
+/** Test-only: detach in-flight PR diff reads. */
 export function __clearPrDiffCacheForTests(): void {
-  prDiffCache.clear();
   prDiffFlights.clear();
 }
 
 export function evictGithubPrDiffCaches(contextKey: string): void {
-  for (const key of [...prDiffCache.keys()]) {
-    if (key.startsWith(`${contextKey}\0`)) prDiffCache.delete(key);
-  }
   prDiffFlights.invalidateMatching((key) => key.startsWith(`${contextKey}\0`));
-}
-
-function storePrDiff(key: string, data: ForgePrDiffResult): void {
-  prDiffCache.delete(key);
-  prDiffCache.set(key, { at: Date.now(), data });
-  while (prDiffCache.size > 50) prDiffCache.delete(prDiffCache.keys().next().value!);
 }
 
 export type PrFilesPageRunner = (page: number) => Promise<string>;
@@ -62,12 +50,7 @@ export async function fetchGithubPrDiff(
   if (productEnv('DRY_RUN') === '1') return mockGithubPrDiff(number);
   const context = githubContext(repoRoot);
   const key = `${context.key}\0${number}`;
-  const hit = prDiffCache.get(key);
-  if (!refresh && hit && Date.now() - hit.at < CACHE_MS) {
-    recordGithubCacheHit('prDiff');
-    return hit.data;
-  }
-  return prDiffFlights.run(key, refresh, async (isCurrent) => {
+  return prDiffFlights.run(key, refresh, async () => {
     try {
       assertInteractiveGithubGateReady();
       const head = ghPrHeadSchema.parse(
@@ -117,7 +100,7 @@ export async function fetchGithubPrDiff(
       }
       if (kept.length < files.length) reasons.push('The response size limit omitted some files.');
       if (files.some((file) => file.truncated)) reasons.push('One or more patches exceeded the per-file limit.');
-      const data: ForgePrDiffResult = {
+      return {
         available: true,
         number,
         headSha: head,
@@ -127,8 +110,6 @@ export async function fetchGithubPrDiff(
         truncated: responseTruncated,
         ...(reasons.length ? { reason: reasons.join(' ') } : {}),
       };
-      if (isCurrent()) storePrDiff(key, data);
-      return data;
     } catch (err) {
       if (err instanceof ForgeRateLimitedError) throw err;
       const message = err instanceof Error ? err.message : String(err);

@@ -155,11 +155,13 @@ export async function resolveRepoHandle(
 type RepoRef = { owner: string; repo: string };
 const canonicalNames = new Map<string, RepoRef>();
 
-/** `gate` wraps the one gh request; automations pass the GitHub request gate (hearsay-tools/squawk#3127).
- *  The name to read `remote`'s repository under: GitHub's current name for that repository, or
- *  `remote` itself when `gh` cannot say. It names `remote` explicitly: an unqualified `gh repo
- *  view` follows gh's default repository, which in a fork checkout is `upstream`. Failures are not
- *  memoized. Null only without a remote. */
+/**
+ * Resolves to the repository's current `{ owner, repo }` on GitHub (following renames of `remote`,
+ * never a fork's default upstream — an unqualified `gh repo view` follows `gh`'s default repository).
+ * Falls back to `remote` when GitHub cannot confirm a rename (and `null` when `remote` is null).
+ * Never throws and does not memoize failures. `gate` wraps the `gh` request
+ * (hearsay-tools/squawk#3127).
+ */
 export async function canonicalRepoRef(
   repoRoot: string,
   remote: RepoRef | null,
@@ -188,7 +190,10 @@ export async function canonicalRepoRef(
   }
 }
 
-/** Background-lane gated `canonicalRepoRef` that fails fast when the shared gate is paused. */
+/**
+ * Background-lane gated `canonicalRepoRef` that falls back to `remote` (or `null` without one)
+ * without waiting when the shared gate is paused, never throws, and does not memoize failures.
+ */
 export function canonicalRepoRefGated(
   repoRoot: string,
   remote: RepoRef | null,

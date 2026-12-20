@@ -13,10 +13,9 @@ import { githubContext, type GithubContext } from './github-cli.ts';
 import { resolveRepoHandle } from './github-repo-handle.ts';
 import { fetchTimelinePages, normalizeEvents, TIMELINE_PER_PAGE, type TimelinePages } from './github-timeline.ts';
 import { viewGithubItem } from './github-list.ts';
-import { CHECKS_CACHE_MAX, fetchCommitChecks } from './github-checks.ts';
+import { fetchCommitChecks } from './github-checks.ts';
 import {
   assertInteractiveGithubGateReady,
-  CACHE_MS,
   detectGithub,
   firstLine,
   ghFailureReason,
@@ -28,8 +27,7 @@ import {
   runInteractiveGh,
   type GraphqlRunner,
 } from './github-shared.ts';
-import { recordGithubCacheHit } from './github-telemetry.ts';
-import { BatchedSingleflight, SingleflightGroup } from './singleflight.ts';
+import { BATCH_FLIGHTS_MAX, BatchedSingleflight, SingleflightGroup } from './singleflight.ts';
 
 const ghCommentUser = z.object({ login: z.string(), avatar_url: z.string().nullish() }).nullish();
 const ghIssueCommentSchema = z.object({
@@ -104,44 +102,26 @@ export function mergeThread(
   return { comments: truncated ? all.slice(0, cap) : all, truncated };
 }
 
-const commentsCache = new Map<string, { at: number; data: GithubCommentsData }>();
 const commentsFlights = new SingleflightGroup<GithubCommentsData>();
-const COMMENTS_CACHE_MAX = 50;
 
-function cacheComments(key: string, data: GithubCommentsData): void {
-  commentsCache.delete(key);
-  commentsCache.set(key, { at: Date.now(), data });
-  while (commentsCache.size > COMMENTS_CACHE_MAX) {
-    const oldest = commentsCache.keys().next().value;
-    if (oldest === undefined) break;
-    commentsCache.delete(oldest);
-  }
-}
-
-/** Test-only: drop the per-thread cache so cases don't leak state into each other. */
+/** Test-only: clear in-flight comment and count flights so cases don't leak state into each other. */
 export function __clearCommentsCacheForTests(): void {
-  commentsCache.clear();
   commentsFlights.clear();
-  commentCountsCache.clear();
   commentCountFlights.clear();
 }
 
-const itemCache = new Map<string, { at: number; data: Extract<GithubItemResponse, { available: true }> }>();
 const itemFlights = new SingleflightGroup<GithubItemResponse>();
 
-function itemCacheKey(context: GithubContext, kind: 'issue' | 'pr', number: number): string {
+function itemFlightKey(context: GithubContext, kind: 'issue' | 'pr', number: number): string {
   return `${context.key}\0${kind}#${number}`;
 }
 
 export function forgetGithubItem(repoRoot: string, kind: 'issue' | 'pr', number: number): void {
-  const key = itemCacheKey(githubContext(repoRoot), kind, number);
-  itemCache.delete(key);
-  itemFlights.invalidate(key);
+  itemFlights.invalidate(itemFlightKey(githubContext(repoRoot), kind, number));
 }
 
-/** Test-only: drop the single-item cache. */
+/** Test-only: clear in-flight single-item flights. */
 export function __clearGithubItemCacheForTests(): void {
-  itemCache.clear();
   itemFlights.clear();
 }
 
@@ -159,32 +139,17 @@ export async function fetchGithubItem(
       : { available: true, item: null };
   }
   const context = githubContext(repoRoot);
-  const key = itemCacheKey(context, kind, number);
-  const hit = itemCache.get(key);
-  if (!refresh && hit && Date.now() - hit.at < CACHE_MS) {
-    recordGithubCacheHit('item');
-    return hit.data;
-  }
-  return itemFlights.run(key, refresh, async (isCurrent) => {
+  const key = itemFlightKey(context, kind, number);
+  return itemFlights.run(key, refresh, async () => {
     try {
       assertInteractiveGithubGateReady();
       const forge = await detectGithub(repoRoot);
       if (!forge.available) return { available: false, reason: forge.reason ?? 'GitHub is unavailable' };
       const labelColors: Record<string, string> = {};
       const item = await viewGithubItem(repoRoot, kind, number, labelColors, context, 'item');
-      const data: Extract<GithubItemResponse, { available: true }> = {
+      return {
         available: true, item, ...(item ? { labelColors } : {}),
       };
-      if (isCurrent()) {
-        itemCache.delete(key);
-        itemCache.set(key, { at: Date.now(), data });
-        while (itemCache.size > COMMENTS_CACHE_MAX) {
-          const oldest = itemCache.keys().next().value;
-          if (oldest === undefined) break;
-          itemCache.delete(oldest);
-        }
-      }
-      return data;
     } catch (err) {
       return { available: false, reason: ghUnavailableReason(err) };
     }
@@ -224,9 +189,8 @@ async function fetchItemDetail(
   }
 }
 
-const commentCountsCache = new Map<string, { at: number; count: number }>();
 type CommentCountFlightResult = { count: number | undefined } | { reason: string };
-const commentCountFlights = new BatchedSingleflight<CommentCountFlightResult>(CHECKS_CACHE_MAX);
+const commentCountFlights = new BatchedSingleflight<CommentCountFlightResult>(BATCH_FLIGHTS_MAX);
 const commentCountsSchema = z.object({
   data: z.object({
     repository: z.record(z.string(), z.object({ comments: z.object({ totalCount: z.number().int().nonnegative() }) }).nullable()),
@@ -235,11 +199,6 @@ const commentCountsSchema = z.object({
 
 export function evictGithubCommentCaches(contextKey: string): void {
   const prefix = `${contextKey}\0`;
-  for (const map of [commentCountsCache, commentsCache, itemCache] as const) {
-    for (const key of [...map.keys()]) {
-      if (key.startsWith(prefix)) map.delete(key);
-    }
-  }
   commentCountFlights.invalidateMatching((key) => key.startsWith(prefix));
   commentsFlights.invalidateMatching((key) => key.startsWith(prefix));
   itemFlights.invalidateMatching((key) => key.startsWith(prefix));
@@ -272,18 +231,9 @@ function sharedCommentCountMisses(
         return { rows: commentCountsSchema.parse(JSON.parse(raw)).data.repository };
       })();
     },
-    (n, key, result, canStore) => {
+    (n, _key, result) => {
       if ('reason' in result) return { reason: result.reason };
       const count = result.rows[`n${n}`]?.comments.totalCount;
-      if (count !== undefined && canStore()) {
-        commentCountsCache.delete(key);
-        commentCountsCache.set(key, { at: Date.now(), count });
-        while (commentCountsCache.size > CHECKS_CACHE_MAX) {
-          const oldest = commentCountsCache.keys().next().value;
-          if (oldest === undefined) break;
-          commentCountsCache.delete(oldest);
-        }
-      }
       return { count };
     },
   );
@@ -298,22 +248,10 @@ export async function fetchGithubCommentCounts(
   if (productEnv('DRY_RUN') === '1') return mockGithubCommentCounts(kind, numbers);
   const context = githubContext(repoRoot);
   const wanted = [...new Set(numbers)].filter((n) => Number.isSafeInteger(n) && n > 0).slice(0, GITHUB_COMMENT_COUNTS_MAX);
+  if (wanted.length === 0) return { available: true, counts: {} };
   const counts: Record<number, number> = {};
-  const misses: number[] = [];
-  let cacheHits = 0;
-  const now = Date.now();
-  const keyOf = (n: number) => `${context.key}\0${kind}\0${n}`;
-  for (const n of wanted) {
-    const hit = commentCountsCache.get(keyOf(n));
-    if (!refresh && hit && now - hit.at < CACHE_MS) {
-      cacheHits++;
-      counts[n] = hit.count;
-    } else misses.push(n);
-  }
-  if (cacheHits > 0) recordGithubCacheHit('commentCounts');
-  if (misses.length === 0) return { available: true, counts };
   try {
-    const entries = await sharedCommentCountMisses(repoRoot, kind, misses, context, refresh);
+    const entries = await sharedCommentCountMisses(repoRoot, kind, wanted, context, refresh);
     for (const [n, result] of entries) {
       if ('reason' in result) return { available: false, reason: result.reason };
       if (result.count !== undefined) counts[n] = result.count;
@@ -335,14 +273,8 @@ function mockGithubCommentCounts(kind: 'issue' | 'pr', numbers: number[]): Githu
   return { available: true, counts };
 }
 
-function commentsCacheKey(context: GithubContext, kind: 'issue' | 'pr', number: number): string {
+function commentsFlightKey(context: GithubContext, kind: 'issue' | 'pr', number: number): string {
   return `${context.key}\0${kind}#${number}`;
-}
-
-function cachedGithubComments(key: string, refresh: boolean): GithubCommentsData | undefined {
-  const hit = commentsCache.get(key);
-  if (!refresh && hit && Date.now() - hit.at < CACHE_MS) return hit.data;
-  return undefined;
 }
 
 function legacyIssueComments(repoRoot: string, number: number, context: GithubContext): () => Promise<string> {
@@ -493,9 +425,7 @@ async function loadGithubComments(
   repoRoot: string,
   kind: 'issue' | 'pr',
   number: number,
-  key: string,
   context: GithubContext,
-  isCurrent: () => boolean,
 ): Promise<GithubCommentsData> {
   assertInteractiveGithubGateReady();
   const legacyComments = legacyIssueComments(repoRoot, number, context);
@@ -514,7 +444,6 @@ async function loadGithubComments(
     if (source.events) data.events = source.events;
     const itemDetail = await detail;
     if (itemDetail) data.detail = itemDetail;
-    if (isCurrent()) cacheComments(key, data);
     return data;
   } catch (err) {
     if (err instanceof ForgeRateLimitedError) throw err;
@@ -530,13 +459,8 @@ export async function fetchGithubComments(
 ): Promise<GithubCommentsData> {
   if (productEnv('DRY_RUN') === '1') return mockGithubComments(kind, number);
   const context = githubContext(repoRoot);
-  const key = commentsCacheKey(context, kind, number);
-  const cached = cachedGithubComments(key, refresh);
-  if (cached) {
-    recordGithubCacheHit('comments');
-    return cached;
-  }
-  return commentsFlights.run(key, refresh, (isCurrent) => loadGithubComments(repoRoot, kind, number, key, context, isCurrent));
+  const key = commentsFlightKey(context, kind, number);
+  return commentsFlights.run(key, refresh, () => loadGithubComments(repoRoot, kind, number, context));
 }
 
 /** A dry-run avatar the browser draws without a network request: an inline SVG data URI. The

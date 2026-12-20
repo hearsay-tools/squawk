@@ -4,17 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const readFileSyncSpy = vi.hoisted(() => vi.fn());
-vi.mock('node:fs', async (original) => {
-  const actual = await original<typeof import('node:fs')>();
-  return {
-    ...actual,
-    readFileSync: (...args: Parameters<typeof actual.readFileSync>) => {
-      readFileSyncSpy(...args);
-      return actual.readFileSync(...args);
-    },
-  };
-});
 const execFileMock = vi.hoisted(() => vi.fn());
 vi.mock('node:child_process', async (original) => {
   const actual = await original<typeof import('node:child_process')>();
@@ -41,7 +30,6 @@ import {
   __clearPrDiffCacheForTests,
   __clearRefStatusCacheForTests,
   __clearRepoHandleCacheForTests,
-  __seedRefStatusCacheForTests,
   fetchGithub,
   fetchGithubChecks,
   fetchGithubCommentCounts,
@@ -52,7 +40,6 @@ import {
   fetchPrMergeState,
   githubCacheContext,
   githubCacheContextKey,
-  readCachedRefStatuses,
   readLocalGitRemote,
   resolveGithubAuthFingerprint,
 } from './github.ts';
@@ -230,7 +217,7 @@ describe('GitHub cache context keying and local authFingerprint (hearsay-tools/s
     __clearGithubItemCacheForTests(); __clearCommentsCacheForTests();
     __clearChecksCacheForTests(); __clearRefStatusCacheForTests();
     __clearPrDiffCacheForTests(); __clearMergeStateCacheForTests();
-    execFileMock.mockReset(); readFileSyncSpy.mockClear();
+    execFileMock.mockReset();
   });
 
   afterEach(() => {
@@ -307,7 +294,7 @@ describe('GitHub cache context keying and local authFingerprint (hearsay-tools/s
     expect(synthetic.persistOnDisk).toBe(true);
   });
 
-  it('leaks zero cached entries across all 8 driver caches when switching GH_TOKEN without restarting', async () => {
+  it('leaks zero stale context across all 8 driver read surfaces and repo/detect memos when switching GH_TOKEN without restarting', async () => {
     const repoDir = join(tempDir, 'token-switch');
     mkdirSync(repoDir, { recursive: true });
     initRepo(repoDir, 'https://github.com/acme/alpha.git');
@@ -323,7 +310,7 @@ describe('GitHub cache context keying and local authFingerprint (hearsay-tools/s
     expectSurfacesMatch(await readAllSurfaces(repoDir, { owner: 'acme', repo: 'beta' }), VARIANT_B);
   });
 
-  it('leaks zero cached entries across all 8 driver caches when switching hosts.yml active user without restarting', async () => {
+  it('leaks zero stale context across all 8 driver read surfaces and repo/detect memos when switching hosts.yml active user without restarting', async () => {
     const repoDir = join(tempDir, 'hosts-switch');
     const configDir = join(tempDir, 'gh-dir');
     mkdirSync(repoDir, { recursive: true });
@@ -342,7 +329,7 @@ describe('GitHub cache context keying and local authFingerprint (hearsay-tools/s
     expectSurfacesMatch(await readAllSurfaces(repoDir, { owner: 'acme', repo: 'beta' }), VARIANT_B);
   });
 
-  it('leaks zero cached entries across all 8 driver caches when changing origin remote via git remote set-url without restarting', async () => {
+  it('leaks zero stale context across all 8 driver read surfaces and repo/detect memos when changing origin remote via git remote set-url without restarting', async () => {
     const repoDir = join(tempDir, 'remote-switch');
     mkdirSync(repoDir, { recursive: true });
     initRepo(repoDir, 'https://github.com/acme/alpha.git');
@@ -385,33 +372,5 @@ describe('GitHub cache context keying and local authFingerprint (hearsay-tools/s
     await fetchGithub(repoDir);
     const apiOpts = execFileMock.mock.calls.filter((c) => c[1][0] === 'api').map((c) => (c[2] as { env?: NodeJS.ProcessEnv }).env?.GH_HOST);
     expect(apiOpts.length).toBeGreaterThan(0); expect(apiOpts.every((h) => h === 'github.com')).toBe(true);
-  });
-
-  it('resolves git config and hosts.yml once per readCachedRefStatuses batch', () => {
-    const repoDir = join(tempDir, 'batch-read');
-    const configDir = join(tempDir, 'batch-gh');
-    mkdirSync(repoDir, { recursive: true });
-    mkdirSync(configDir, { recursive: true });
-    initRepo(repoDir, 'https://github.com/acme/alpha.git');
-    writeFileSync(join(configDir, 'hosts.yml'), 'github.com:\n    user: alice\n    oauth_token: gho_a\n');
-    vi.stubEnv('GH_CONFIG_DIR', configDir);
-    __seedRefStatusCacheForTests(repoDir, [
-      // oxlint-disable-next-line cez/test-enum-literal -- GitHub reference kind, not a Squawk wait kind
-      [1, { kind: 'pr', status: 'draft' }],
-      // oxlint-disable-next-line cez/test-enum-literal -- GitHub reference kind, not a Squawk wait kind
-      [2, { kind: 'pr', status: 'merged' }],
-      [3, { kind: 'issue', status: 'not-planned' }],
-    ]);
-    readFileSyncSpy.mockClear();
-    expect(readCachedRefStatuses(repoDir, [1, 2, 3, 4, 5])).toEqual({
-      issues: { 3: 'not-planned' },
-      prs: { 1: 'draft', 2: 'merged' },
-    });
-    const reads = readFileSyncSpy.mock.calls.map((c) => String(c[0]));
-    expect(reads.filter((p) => p.endsWith('hosts.yml'))).toHaveLength(1);
-    expect(reads.filter((p) => p.endsWith('/config'))).toHaveLength(1);
-    readFileSyncSpy.mockClear();
-    expect(readCachedRefStatuses(repoDir, [])).toEqual({ issues: {}, prs: {} });
-    expect(readFileSyncSpy).not.toHaveBeenCalled();
   });
 });
