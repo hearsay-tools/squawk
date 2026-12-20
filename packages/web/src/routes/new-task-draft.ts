@@ -45,8 +45,8 @@ export interface NewTaskDraft {
 /** Resolve effective task-access toggles from explicit draft overrides, selected workflow defaults, and project config defaults. */
 export function resolveComposerTaskAccess(
   draft: Pick<NewTaskDraft, 'allowWorkers' | 'allowMessaging'>,
-  config?: { effectiveAllowWorkers?: boolean; effectiveAllowMessaging?: boolean } | null,
-  workflow?: { allowWorkers?: boolean; allowMessaging?: boolean } | null,
+  config?: { effectiveAllowWorkers?: boolean | undefined; effectiveAllowMessaging?: boolean | undefined } | null,
+  workflow?: { allowWorkers?: boolean | undefined; allowMessaging?: boolean | undefined } | null,
 ): {
   allowWorkers: boolean
   allowMessaging: boolean

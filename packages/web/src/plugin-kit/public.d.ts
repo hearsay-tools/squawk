@@ -87,33 +87,21 @@ export const TaskAccessControls: View<Controls<{ allowWorkers: boolean; allowMes
 }>
 export type WorkspaceKindsChoice = 'both' | 'shared' | 'owned-isolated' | 'none'
 export type HopKey = 'hop1' | 'hop2' | 'hop3'
-export interface HopDraft {
-  readonly kinds: WorkspaceKindsChoice
-  readonly live: string
-}
-export interface SpawnGrantDraft {
-  readonly hop1: HopDraft
-  readonly hop2: HopDraft
-  readonly hop3: HopDraft
-}
-export interface SpawnGrantLayersProps {
-  draft: SpawnGrantDraft
-  errors: Partial<Record<HopKey, string>>
-  disabled?: boolean
-  onChange: (next: SpawnGrantDraft) => void
+export type HopDraft = Readonly<{ kinds: WorkspaceKindsChoice; live: string }>
+export type SpawnGrantDraft = Readonly<Record<HopKey, HopDraft>>
+export type SpawnGrantLayersProps = {
+  draft: SpawnGrantDraft; errors: Partial<Record<HopKey, string>>; disabled?: boolean; onChange: (next: SpawnGrantDraft) => void
 }
 export const SpawnGrantLayers: View<SpawnGrantLayersProps>
 export const spawnGrantDraft: Readonly<{
-  DEFAULT_SPAWN_GRANT: ConfiguredSpawnGrant
-  FAMILY_CREATION_CAP: number
-  MAX_LIVE_WORKERS: number
-  draftToGrant: (draft: SpawnGrantDraft) => { grant?: ConfiguredSpawnGrant; errors: Partial<Record<HopKey, string>> }
-  effectiveDepthSummary: (grant: ConfiguredSpawnGrant) => string
-  grantToDraft: (grant: ConfiguredSpawnGrant) => SpawnGrantDraft
-  isDefaultSpawnGrant: (grant: ConfiguredSpawnGrant) => boolean
-  sameSpawnGrant: (a: ConfiguredSpawnGrant, b: ConfiguredSpawnGrant) => boolean
-  updateHopKinds: (draft: SpawnGrantDraft, key: HopKey, next: WorkspaceKindsChoice) => SpawnGrantDraft
-  updateHopLive: (draft: SpawnGrantDraft, key: HopKey, live: string) => SpawnGrantDraft
+  DEFAULT_SPAWN_GRANT: ConfiguredSpawnGrant; FAMILY_CREATION_CAP: number; MAX_LIVE_WORKERS: number
+  draftToGrant(draft: SpawnGrantDraft): { grant?: ConfiguredSpawnGrant; errors: Partial<Record<HopKey, string>> }
+  effectiveDepthSummary(grant: ConfiguredSpawnGrant): string
+  grantToDraft(grant: ConfiguredSpawnGrant): SpawnGrantDraft
+  isDefaultSpawnGrant(grant: ConfiguredSpawnGrant): boolean
+  sameSpawnGrant(a: ConfiguredSpawnGrant, b: ConfiguredSpawnGrant): boolean
+  updateHopKinds(draft: SpawnGrantDraft, key: HopKey, next: WorkspaceKindsChoice): SpawnGrantDraft
+  updateHopLive(draft: SpawnGrantDraft, key: HopKey, live: string): SpawnGrantDraft
 }>
 export const RUNNER_DEFAULT_LABEL: string
 export function agentCardPath(runner: string): string
