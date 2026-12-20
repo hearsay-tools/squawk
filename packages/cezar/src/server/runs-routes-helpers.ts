@@ -1,28 +1,17 @@
 import type { Context, Next } from 'hono';
-import type { ApiRun, ArchivedRunsResponse, RunSummary, TaskRemoveResult, WaitDisplay } from '@open-mercato/cezar-contract';
+import type { ArchivedRunsResponse, TaskRemoveResult } from '@open-mercato/cezar-contract';
 import { ARCHIVED_RUNS_PAGE_DEFAULT } from '@open-mercato/cezar-contract/run-limits';
-import { cardUiDescriptorSchema, isOpenCardPhase, type CardUiDescriptor } from '@open-mercato/cezar-contract/cards';
-import { latestSession } from '@open-mercato/cezar-contract/run-predicates';
 import { removedRunnerMessage } from '@open-mercato/cezar-contract/runner';
 import { loadConfig } from '../config.ts';
 import { AGENT_MODELS_LOCKED_ERROR, agentModelsLocked } from '../core/agent-model-policy.ts';
 import { profileEnv } from '../core/agent-profiles.ts';
-import { cardKind, cardKindsSealed } from '../core/card-kind-registry.ts';
 import {
   createCockpitPlaces,
-  type CockpitTaskListBatch,
   type CockpitTaskRowLabelProject,
 } from '../core/cockpit-places/index.ts';
-import { delegationFailure } from '../core/delegation-error.ts';
-import { currentUsage } from '../core/process-usage.ts';
 import type { ProviderId } from '../core/provider-auth.ts';
-import { resumeCommand } from '../core/runner-cli.ts';
-import { resolveRunnerId, runnerDefinition } from '../core/runner-registry.ts';
-import type { CoreSessionController } from '../core/session-controller.ts';
 import { shellQuote, withEnvPrefix } from '../core/shell-env.ts';
-import { isTaskActor } from '../core/task-actor-policy.ts';
 import type { Home } from '../home/home.ts';
-import type { RunLookup } from '../runs/ports.ts';
 import type { RunRecord } from '../runs/store.ts';
 import { supervisorIdOf } from '../runs/task-rights.ts';
 import { pendingHumanAskSeq } from '../workflows/run/pending-ask-facts.ts';
@@ -31,13 +20,11 @@ import { isNativeQuestionCard, openQuestionCards, questionCardTarget, soleOpenQu
 import { questionCardAskSeq } from '../core/question-card.ts';
 import { toPastedContent } from '../workflows/pasted-content.ts';
 import { isUntouchedCancelledRun } from '../workflows/run/run-guards.ts';
-import { projectWaitDisplay } from '../workflows/run/wait-display.ts';
-import type { TaskCleanupFactory, TaskCleanupPort } from '../workspaces/task-cleanup.ts';
+import type { TaskCleanupPort } from '../workspaces/task-cleanup.ts';
 import { removeTaskWorkspace } from '../workspaces/task-removal.ts';
 import { deletePlainWorkspaceReceipts } from '../workspaces/workspace.ts';
 import type { ProjectContext } from './project-context.ts';
 import { deleteWorkerFamily } from './delete-worker-family.ts';
-import { adoptFallbackControl } from './project-run-files.ts';
 import { continueRunProviders } from './provider-action-gate.ts';
 import { runCheckout } from './run-checkout.ts';
 import type {
@@ -46,8 +33,7 @@ import type {
   ResolveWorkspaceProfileFn,
   ServerCapabilitiesFn,
 } from './server-types.ts';
-
-export const UNREADABLE_RUN_ERROR = `this run could not be read by this Squawk: its record in runs.db does not fit this version (a newer Squawk may have written it). It is left in the database untouched.`;
+import { UNREADABLE_RUN_ERROR, withLiveUsageList } from './task-projections.ts';
 
 export const MAX_QUEUED_MESSAGES = 20;
 export const MAX_QUEUED_ATTACHMENTS = 8;
@@ -76,33 +62,6 @@ export function foldedLength(task: string, stack: Array<{ text: string }>): numb
 
 const cockpitPlaces = createCockpitPlaces();
 
-function withRunSummaryProjections(
-  summary: RunSummary,
-  batch: CockpitTaskListBatch,
-): RunSummary {
-  const usage = currentUsage(summary.id);
-  return batch.applyToSummary(summary, usage ? { usage } : undefined);
-}
-
-export function withLiveUsage(
-  summary: RunSummary,
-  project?: CockpitTaskRowLabelProject,
-  preparedLabels?: CockpitTaskListBatch,
-): RunSummary {
-  const batch = cockpitPlaces.taskList(preparedLabels ?? project);
-  return withRunSummaryProjections(summary, batch);
-}
-
-export function withLiveUsageList(
-  summaries: readonly RunSummary[],
-  project?: CockpitTaskRowLabelProject,
-  preparedLabels?: CockpitTaskListBatch,
-): RunSummary[] {
-  if (summaries.length === 0) return [];
-  const batch = cockpitPlaces.taskList(preparedLabels ?? project);
-  return summaries.map((summary) => withRunSummaryProjections(summary, batch));
-}
-
 export function listProjectedArchivedRuns(
   project: ProjectContext,
   query: { before?: string | undefined; limit?: number | undefined; q?: string | undefined },
@@ -119,57 +78,6 @@ export function listProjectedArchivedRuns(
   });
   if ('error' in page) return page;
   return { ...page, runs: withLiveUsageList(page.runs, projectInfo, preparedLabels) };
-}
-
-export function projectCardUis(run: RunRecord): Record<string, CardUiDescriptor> | undefined {
-  if (!run.cards?.length || !cardKindsSealed()) return undefined;
-  const cardUis: Record<string, CardUiDescriptor> = {};
-  for (const card of run.cards) {
-    if (!isOpenCardPhase(card.phase)) continue;
-    const def = cardKind(card.kind);
-    if (!def) continue;
-    const parsedInput = def.inputSchema.safeParse(card.payload);
-    if (!parsedInput.success) continue;
-    try {
-      const ui = def.describeUi(parsedInput.data, { run, card });
-      const validated = cardUiDescriptorSchema.safeParse(ui);
-      if (validated.success) cardUis[card.id] = validated.data;
-    } catch {
-      // Omit broken descriptor so one bad card never breaks run projection.
-    }
-  }
-  return Object.keys(cardUis).length > 0 ? cardUis : undefined;
-}
-
-export function withCardUis(
-  run: RunRecord,
-  store?: RunLookup,
-): RunRecord & { cardUis?: Record<string, CardUiDescriptor>; waitDisplay?: WaitDisplay } {
-  const cardUis = projectCardUis(run);
-  const waitDisplay = store ? projectWaitDisplay(run, store) : undefined;
-  if (!cardUis && !waitDisplay) return run;
-  return {
-    ...run,
-    ...(cardUis ? { cardUis } : {}),
-    ...(waitDisplay ? { waitDisplay } : {}),
-  };
-}
-
-export function withUsage(run: RunRecord, finishBlocked?: string | null, store?: RunLookup): ApiRun {
-  const usage = currentUsage(run.id);
-  const { sessionId, backend } = latestSession(run);
-  const command = sessionId ? resumeCommand(resolveRunnerId(backend), sessionId) : null;
-  const cardUis = projectCardUis(run);
-  const waitDisplay = store ? projectWaitDisplay(run, store) : undefined;
-  return {
-    ...run,
-    ...(usage ? { usage } : {}),
-    ...(command ? { cliResumeCommand: command } : {}),
-    ...(runnerDefinition(resolveRunnerId(backend)).cli.interactive === false ? { cliHandoff: false as const } : {}),
-    ...(finishBlocked !== undefined ? { finishBlocked } : {}),
-    ...(cardUis ? { cardUis } : {}),
-    ...(waitDisplay ? { waitDisplay } : {}),
-  };
 }
 
 export function openHandoffCheckout(c: Context<ProjectApiEnv>, capabilities: ServerCapabilitiesFn, suffix = '') {
@@ -199,7 +107,6 @@ export function handoffFallbackCommand(cwd: string, command: string, env: Record
 }
 
 export async function requireRunControl(c: Context<ProjectApiEnv>, next: Next) {
-  if (isTaskActor(c.get('actor'))) return next();
   const id = c.req.param('id');
   const project = c.get('project');
   if (c.req.method === 'GET' || c.req.method === 'HEAD' || id === undefined || !project) return next();
@@ -213,42 +120,6 @@ export async function requireRunControl(c: Context<ProjectApiEnv>, next: Next) {
   return c.req.path.endsWith('/worker-destroy')
     ? c.json({ code: 'incompatible_state' as const, error: refusal }, 409)
     : c.json({ error: refusal }, 409);
-}
-
-export async function skipFallbackAdoptForTask(c: Context<ProjectApiEnv>, next: Next) {
-  if (isTaskActor(c.get('actor'))) return next();
-  return adoptFallbackControl(c, next);
-}
-
-export function createCleanupResolver(
-  sessionController: CoreSessionController | undefined,
-  workerCleanup: TaskCleanupFactory | undefined,
-) {
-  const fallbackCleanups = new Map<string, { project: ProjectContext; port: TaskCleanupPort }>();
-  const fallbackSerial = new Map<string, Promise<unknown>>();
-  const serializeCleanup = <T>(key: string, operation: () => Promise<T>): Promise<T> => {
-    const prior = fallbackSerial.get(key) ?? Promise.resolve();
-    const next = prior.catch(() => undefined).then(operation);
-    const tracked = next.finally(() => { if (fallbackSerial.get(key) === tracked) fallbackSerial.delete(key); });
-    fallbackSerial.set(key, tracked);
-    return next;
-  };
-  return (c: Context<ProjectApiEnv>, project: ProjectContext): TaskCleanupPort | undefined => {
-    const fromSession = c.get('sessionCleanup') ?? sessionController?.cleanupFor(project.id);
-    if (fromSession) return fromSession;
-    if (!workerCleanup) return undefined;
-    const cached = fallbackCleanups.get(project.id);
-    if (cached?.project === project) return cached.port;
-    cached?.port.detach();
-    const port = workerCleanup(project, () => fallbackCleanups.get(project.id)?.project === project, serializeCleanup);
-    fallbackCleanups.set(project.id, { project, port });
-    return port;
-  };
-}
-
-export function taskFailure(c: Context<ProjectApiEnv>, error: unknown) {
-  const failure = delegationFailure(error);
-  return c.json(failure.body, failure.status);
 }
 
 export function admitOperatorRemoval(project: ProjectApiEnv['Variables']['project'], id: string, deletion: 'worktree' | 'record') {

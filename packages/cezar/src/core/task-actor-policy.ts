@@ -89,38 +89,57 @@ export function taskActorFromCaller(caller: Caller): TaskSessionActor {
   };
 }
 
+export type TaskActorHttpMethod = 'GET' | 'POST' | 'DELETE';
+
+export interface TaskActorRouteSpec {
+  readonly method: TaskActorHttpMethod;
+  readonly path: `/${string}`;
+}
+
 /**
  * Default-deny route allowlist for task actors on `/runs*` (spec 2026-12-03-task-actors Decision 1
  * Verification). Every non-allowlisted route returns `403 denied_scope`.
  */
-const TASK_ACTOR_ALLOWED_ROUTES: Readonly<Record<string, readonly RegExp[]>> = {
-  GET: [
-    /^\/runs$/,
-    /^\/run-summaries$/,
-    /^\/runs\/[^/]+$/,
-    /^\/runs\/[^/]+\/resolve$/,
-    /^\/runs\/[^/]+\/history$/,
-    /^\/runs\/[^/]+\/history-context$/,
-    /^\/runs\/[^/]+\/result$/,
-    /^\/runs\/[^/]+\/summary$/,
-    /^\/runs\/[^/]+\/diff$/,
-    /^\/runs\/[^/]+\/changes$/,
-  ],
-  POST: [
-    /^\/runs$/,
-    /^\/runs\/wait$/,
-    /^\/runs\/cancel-wait$/,
-    /^\/runs\/[^/]+\/cancel$/,
-    /^\/runs\/[^/]+\/messages$/,
-    /^\/runs\/[^/]+\/continue$/,
-    /^\/runs\/[^/]+\/result\/acknowledge$/,
-    /^\/runs\/[^/]+\/cards\/[^/]+\/(submit|dismiss)$/,
-    /^\/discover$/,
-  ],
-  DELETE: [
-    /^\/runs\/[^/]+$/,
-  ],
-};
+export const TASK_ACTOR_ALLOWED_ROUTES: readonly TaskActorRouteSpec[] = [
+  { method: 'GET', path: '/runs' },
+  { method: 'GET', path: '/run-summaries' },
+  { method: 'GET', path: '/runs/:id' },
+  { method: 'GET', path: '/runs/:id/resolve' },
+  { method: 'GET', path: '/runs/:id/history' },
+  { method: 'GET', path: '/runs/:id/history-context' },
+  { method: 'GET', path: '/runs/:id/result' },
+  { method: 'GET', path: '/runs/:id/summary' },
+  { method: 'GET', path: '/runs/:id/diff' },
+  { method: 'GET', path: '/runs/:id/changes' },
+  { method: 'POST', path: '/runs' },
+  { method: 'POST', path: '/runs/wait' },
+  { method: 'POST', path: '/runs/cancel-wait' },
+  { method: 'POST', path: '/runs/:id/cancel' },
+  { method: 'POST', path: '/runs/:id/messages' },
+  { method: 'POST', path: '/runs/:id/continue' },
+  { method: 'POST', path: '/runs/:id/result/acknowledge' },
+  { method: 'POST', path: '/runs/:id/cards/:cardId/submit' },
+  { method: 'POST', path: '/runs/:id/cards/:cardId/dismiss' },
+  { method: 'POST', path: '/discover' },
+  { method: 'DELETE', path: '/runs/:id' },
+] as const;
+
+function compileTaskActorRoutePath(path: `/${string}`): RegExp {
+  const segments = path.split('/').map(segment => (
+    segment.startsWith(':')
+      ? '[^/]+'
+      : segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  ));
+  return new RegExp(`^${segments.join('/')}$`);
+}
+
+const TASK_ACTOR_ROUTE_MATCHERS: Readonly<Record<string, readonly RegExp[]>> = (() => {
+  const matchers: Record<string, RegExp[]> = {};
+  for (const route of TASK_ACTOR_ALLOWED_ROUTES) {
+    (matchers[route.method] ??= []).push(compileTaskActorRoutePath(route.path));
+  }
+  return matchers;
+})();
 
 function projectRelativePath(path: string): string {
   return path.replace(/^\/api\/v1(?:\/p\/[^/]+)?/, '') || '/';
@@ -128,7 +147,7 @@ function projectRelativePath(path: string): string {
 
 /** True only when `(method, path)` is explicitly on the task-actor `/runs*` allowlist. */
 export function isTaskActorRouteAllowed(method: string, path: string): boolean {
-  const patterns = TASK_ACTOR_ALLOWED_ROUTES[method.toUpperCase()];
+  const patterns = TASK_ACTOR_ROUTE_MATCHERS[method.toUpperCase()];
   if (!patterns) return false;
   const relative = projectRelativePath(path);
   return patterns.some(pattern => pattern.test(relative));

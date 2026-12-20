@@ -14,7 +14,7 @@ import type { SessionOptions } from '../core/agent-runner.ts';
 import * as runners from '../core/runner-registry.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
-import { withUsage } from '../server/runs-routes-helpers.ts';
+import { withUsage } from '../server/task-projections.ts';
 import { IDLE_TIMEOUT_MS } from './run.ts';
 import { stateOf } from './run-states.ts';
 import { matchTaskWait } from './run/task-wait-match.ts';

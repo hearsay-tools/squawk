@@ -17,7 +17,7 @@ import { blockingCardsCompletionObligation } from './run/card-barrier.ts';
 import { questionCardAskSeq } from './run/question-cards.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 import { createMonitoringWebhookProbe } from '../features/webhooks/fetch.testkit.ts';
-import { withUsage } from '../server/runs-routes-helpers.ts';
+import { withUsage } from '../server/task-projections.ts';
 import { IDLE_TIMEOUT_MS } from './run.ts';
 import { stateOf } from './run-states.ts';
 import {

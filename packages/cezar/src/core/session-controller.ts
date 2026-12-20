@@ -13,25 +13,36 @@ import { CredentialRegistry, type Caller } from './session-credentials.ts';
 import { isLoopbackSessionHost, SESSION_BEARER_TOKEN_RE } from './session-http.ts';
 import { registeredSessionRoutes, sessionRoutesSealed, type SessionRouteDefinition, type SessionRouteEnv, type SessionRouteHost } from './session-route-registry.ts';
 import { startSessionTransport, type SessionTransport } from './session-transport.ts';
-import { isTaskActorRouteAllowed, taskActorFromCaller, type TaskActor } from './task-actor-policy.ts';
+import { isTaskActorRouteAllowed, taskActorFromCaller, type TaskSessionActor } from './task-actor-policy.ts';
 import { resolveRootSpawnGrant } from './task-grants-config.ts';
 
 export type SessionRunManager = TaskCleanupManager & Pick<RunManager,
   | 'setLaunchSession'
   | 'acknowledgeInbox'
+  | 'activeWaitTurnId'
+  | 'answerPendingQuestion'
   | 'canClaimInboxInput'
   | 'cancelPeerWait'
   | 'cancelWorkerWait'
   | 'continueRun'
   | 'deliverConversationInput'
+  | 'dismissCard'
+  | 'enqueueOwnedRun'
+  | 'finishBlockedReason'
   | 'isActive'
-  | 'reconcileWorkerWaits'
+  | 'providerOwnsInboxInput'
+  | 'reconcileTaskWaits'
   | 'registerPeerWait'
   | 'registerRequestWait'
+  | 'registerTaskWait'
   | 'releaseInbox'
   | 'reserveInboxInputs'
+  | 'runnerSkills'
+  | 'selectDelegationExecutionSettings'
+  | 'setWorkerWorkspaces'
+  | 'settleOrphanedWorkerExecution'
+  | 'steerWorker'
   | 'submitCard'
-  | 'dismissCard'
 >;
 
 export interface SessionProject {
@@ -51,7 +62,7 @@ export type SessionAdmissionFn = (
 
 export interface TaskActorRouteEnv {
   Variables: {
-    actor: TaskActor;
+    actor: TaskSessionActor;
     caller: Caller;
     sessionProject: SessionProject;
     sessionCleanup: TaskCleanupPort | undefined;

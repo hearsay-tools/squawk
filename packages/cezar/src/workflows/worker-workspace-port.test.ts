@@ -7,6 +7,9 @@ import { runnersUnderTest } from '../core/runners-under-test.testkit.ts';
 import { acquireInertCiResources } from '../ci-wait/inert-ci-resources.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { RunManager } from './run.ts';
+import { TrackedWork } from './run/tracked-work.ts';
+import { trackedWorkSettled } from './run/tracked-work.testkit.ts';
+import { waitForRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
@@ -19,18 +22,19 @@ sealTestRunners();
 
 const NO_PORT = 'Worker workspaces are unavailable: no worker workspace port is registered';
 
-async function finished(store: RunStore, id: string) {
-  await vi.waitFor(() => {
-    expect(['done', 'review', 'failed', 'cancelled']).toContain(store.getRun(id)?.status);
-    expect(managers.some(manager => manager.isActive(id))).toBe(false);
-  }, { timeout: 10_000, interval: 20 }); // bound: a hang guard; the run's terminal status is the signal
+/** The run's terminal status write, then the manager's owned work settling: the run leaves the active registries inside that work. */
+async function finished(store: RunStore, work: TrackedWork, id: string) {
+  await waitForRunWrite(store.lifecycle, () => expect(['done', 'review', 'failed', 'cancelled']).toContain(store.getRun(id)?.status));
+  await trackedWorkSettled(work);
+  expect(managers.some(manager => manager.isActive(id))).toBe(false);
 }
 
 /** A manager no project registered: nothing gave it a worker workspace port. */
 function managerWithoutPort(store: RunStore, root: string) {
-  const manager = new RunManager(store, root, { skillCatalog: fixedSkillCatalog(), home: testHome(), createRunner: backend => runnersUnderTest()(backend), acquireCiResources: acquireInertCiResources });
+  const work = new TrackedWork();
+  const manager = new RunManager(store, root, { skillCatalog: fixedSkillCatalog(), home: testHome(), createRunner: backend => runnersUnderTest()(backend), acquireCiResources: acquireInertCiResources, work });
   managers.push(manager);
-  return manager;
+  return { manager, work };
 }
 
 describe('a worker run with no registered worker workspace port', { timeout: WORKSPACE_TEST_TIMEOUT_MS }, () => {
@@ -41,8 +45,9 @@ describe('a worker run with no registered worker workspace port', { timeout: WOR
     const workspace = await planOwnedWorkspace(root, randomUUID(), second);
     const { run, store } = durableRun(root, workspace);
     store.updateRun(run.id, { task: 'mock:cezar-done', runner: 'claude' });
-    managerWithoutPort(store, root).enqueueOwnedRun(run.id);
-    await finished(store, run.id);
+    const { manager, work } = managerWithoutPort(store, root);
+    manager.enqueueOwnedRun(run.id);
+    await finished(store, work, run.id);
     expect(store.getRun(run.id)).toMatchObject({ status: RUN_STATUS.failed, error: `worktree creation failed: ${NO_PORT}` });
     expect(store.getRun(run.id)?.worktreePath).toBeUndefined();
     expect(store.eventLog.readEvents(run.id).some(event => event.type === 'step-start')).toBe(false);
@@ -57,8 +62,9 @@ describe('a worker run with no registered worker workspace port', { timeout: WOR
     const { run, store } = durableRun(root, workspace);
     setRunStatus(store, run.id, RUN_STATUS.done, { runner: 'claude', worktreePath: workspace.path, branch: workspace.branch, baseBranch: second });
     store.updateStep(run.id, 'task', { status: STEP_STATUS.done, sessionId: 'mock-prior-session', backend: 'claude' });
-    expect(managerWithoutPort(store, root).continueRun(run.id, { text: 'mock:cezar-done' }).ok).toBe(true);
-    await finished(store, run.id);
+    const { manager, work } = managerWithoutPort(store, root);
+    expect(manager.continueRun(run.id, { text: 'mock:cezar-done' }).ok).toBe(true);
+    await finished(store, work, run.id);
     expect(store.getRun(run.id)).toMatchObject({ status: RUN_STATUS.failed, error: `owned workspace unavailable: ${NO_PORT}` });
     expect(store.eventLog.readEvents(run.id).some(event => event.type === 'step-start')).toBe(false);
     expect(existsSync(workspace.path)).toBe(true);

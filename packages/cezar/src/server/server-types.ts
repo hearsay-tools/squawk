@@ -1,8 +1,5 @@
 import { streamSSE } from 'hono/streaming';
 import type { ProjectContext } from './project-context.ts';
-import type { Caller } from '../core/session-credentials.ts';
-import type { TaskActor } from '../core/task-actor-policy.ts';
-import type { TaskCleanupPort } from '../workspaces/task-cleanup.ts';
 import type { ProviderId } from '../core/provider-auth.ts';
 import { productIdentity } from '../home/identity.ts';
 import type { ResolvedAgentProfile } from '../workspace/agent-profiles.ts';
@@ -15,9 +12,6 @@ export type ProjectApiEnv = {
   Variables: {
     project: ProjectContext;
     stoppedOnAdoption?: boolean;
-    actor?: TaskActor;
-    caller?: Caller;
-    sessionCleanup?: TaskCleanupPort | undefined;
   };
 };
 

@@ -56,20 +56,27 @@ Every task uses the same core primitives built across E1–E6 (hearsay-tools/squ
 
 ### 2. One task API for operators, outside clients, and task actors
 
-- **Core session controller and transport:** `CoreSessionController`
+- **Core session controller, separate routers, and shared seam:** `CoreSessionController`
   (`src/core/session-controller.ts`) owns the private `127.0.0.1:0` loopback listener
   (`src/core/session-transport.ts`, never exposed to `HSQ_REMOTE=1`), `CredentialRegistry`
   (`src/core/session-credentials.ts`, 43-char `Bearer` tokens with WeakSet-branded `Caller`),
-  `TaskCleanup`, and `/runs*` mounting (`src/server/session-runs-mount.ts`) for both cockpit
-  (`hsq serve`) and headless (`hsq run`) sessions. Core launch part `core:session-credential`
-  (`order: 1`) issues and revokes session tokens.
-- **Default-deny allowlist and single-point policy:** `src/core/task-actor-policy.ts` enforces an
-  18-route task-actor allowlist on `/runs*` (9 `GET`: `/runs`, `/run-summaries`, `/runs/:id`,
-  `/runs/:id/history`, `/runs/:id/history-context`, `/runs/:id/result`, `/runs/:id/summary`,
-  `/runs/:id/diff`, `/runs/:id/changes`; 8 `POST`: `/runs`, `/runs/wait`, `/runs/cancel-wait`,
-  `/runs/:id/cancel`, `/runs/:id/messages`, `/runs/:id/continue`, `/runs/:id/result/acknowledge`,
-  `/discover`; 1 `DELETE`: `/runs/:id`). Every other route and every absent, wrong-project,
-  unreadable, or unrelated target returns uniform `403 denied_scope`.
+  `TaskCleanup`, and task-actor `/runs*` mounting (`src/server/session-runs-mount.ts` ->
+  `src/server/task-actor-routes.ts`) for both cockpit (`hsq serve`) and headless (`hsq run`)
+  sessions. Operator cockpit routes live in `src/server/runs-routes.ts` (`ProjectApiEnv`),
+  while task-actor session routes live in `src/server/task-actor-routes.ts` (`TaskActorRouteEnv`);
+  both share Hono-free task operations and run projections (`src/server/task-operations.ts`,
+  `src/server/task-projections.ts`). Core launch part `core:session-credential` (`order: 1`)
+  issues and revokes session tokens.
+- **Default-deny allowlist and 1:1 router parity:** `src/core/task-actor-policy.ts` exports the
+  canonical 21-route `TASK_ACTOR_ALLOWED_ROUTES` table (10 `GET`: `/runs`, `/run-summaries`,
+  `/runs/:id`, `/runs/:id/resolve`, `/runs/:id/history`, `/runs/:id/history-context`,
+  `/runs/:id/result`, `/runs/:id/summary`, `/runs/:id/diff`, `/runs/:id/changes`; 10 `POST`:
+  `/runs`, `/runs/wait`, `/runs/cancel-wait`, `/runs/:id/cancel`, `/runs/:id/messages`,
+  `/runs/:id/continue`, `/runs/:id/result/acknowledge`, `/runs/:id/cards/:cardId/submit`,
+  `/runs/:id/cards/:cardId/dismiss`, `/discover`; 1 `DELETE`: `/runs/:id`) enforced as
+  defense-in-depth by `CoreSessionController` and locked 1:1 to `createTaskActorRoutes` by a
+  bidirectional parity test (`src/core/task-actor-policy.test.ts`). Every other route and every
+  absent, wrong-project, unreadable, or unrelated target returns uniform `403 denied_scope`.
 - **Server-derived supervision on start:** task-actor `POST /runs` requires a registered
   task-spawn gate (`hasTaskSpawnGate()`; absent returns `403 denied_scope`), rejects client-supplied
   `supervisorRunId`/`parentRunId`/`delegation` with `400 invalid_input`, always sets
@@ -86,7 +93,8 @@ Every task uses the same core primitives built across E1–E6 (hearsay-tools/squ
 - **Read-only results and explicit acknowledgement:** `GET /runs/:id/result` stays strictly
   read-only; a direct supervisor calling `task_result`, `hsq task result`, or `hsq worker collect`
   on a settled target commits snapshot and `workerAcknowledgements` through task-actor-only
-  `POST /runs/:id/result/acknowledge`.
+  `POST /runs/:id/result/acknowledge` (mounted only on the task-actor router; returns `404` on
+  the operator cockpit, matching `POST /runs/cancel-wait` and `POST /discover`).
 - **Unified removal (P5):** `DELETE /runs/:id` (`task_remove`, `hsq task remove`, cockpit Delete,
   `hsq worker destroy`) returns one `TaskRemoveResult` (`{ id, state, removedWorktree,
   removedHistory, deleted?, teardownWarning?, work?, remaining?, retryAt? }`). Operators default to
@@ -239,6 +247,9 @@ gates and completion obligations evaluate directly; both features share `prepare
 Implementation: [task-actor-policy.ts](../../packages/cezar/src/core/task-actor-policy.ts),
 [session-controller.ts](../../packages/cezar/src/core/session-controller.ts),
 [session-runs-mount.ts](../../packages/cezar/src/server/session-runs-mount.ts),
+[task-actor-routes.ts](../../packages/cezar/src/server/task-actor-routes.ts),
+[task-operations.ts](../../packages/cezar/src/server/task-operations.ts),
+[task-projections.ts](../../packages/cezar/src/server/task-projections.ts),
 [task-tools.ts](../../packages/cezar/src/task-cli/task-tools.ts),
 [task-wait-codec.ts](../../packages/cezar/src/runs/task-wait-codec.ts),
 [features/workers/index.ts](../../packages/cezar/src/features/workers/index.ts),
