@@ -75,7 +75,7 @@ while not os.path.exists(sys.argv[1]):
     lifeline.once('close', () => resolve());
     lifeline.resume();
   });
-  const line = await createInterface({ input: launcher.stdout })[Symbol.asyncIterator]().next();
+  const line = await createInterface({ input: launcher.stdout! })[Symbol.asyncIterator]().next();
   const [ready, printed] = String(line.value ?? '').split(' ');
   const pid = Number(printed);
   if (ready !== 'ready' || !Number.isSafeInteger(pid) || pid <= 1) throw Error('Expected holder acknowledgment: ready <pid>');

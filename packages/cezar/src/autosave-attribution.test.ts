@@ -21,7 +21,7 @@ const waits = new Set<() => void>();
  *  report from the product, and a save that settles. */
 const wake = () => { for (const check of [...waits]) check(); };
 /** The product's `onBlocked` callback: it records the call, then wakes the waits. */
-const onBlocked = () => vi.fn(() => { queueMicrotask(wake); });
+const onBlocked = () => vi.fn((..._report: unknown[]) => { queueMicrotask(wake); });
 /** Ends when `condition` holds, checked now and on each signal `wake` gets. */
 function until(condition: () => boolean, what: string): Promise<void> {
   if (condition()) return Promise.resolve();
