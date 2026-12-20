@@ -237,7 +237,8 @@ describe('TurnBookkeeper.recordTurnEnd', () => {
     store = RunStore.open(join(repoRoot, '.ai/squawk'));
     bookkeeper = new TurnBookkeeper({ createRunner: noRunners, home: testHome(), store, repoRoot, dataDir: join(repoRoot, '.ai/squawk'),
       work: new TrackedWork(), semaphore: new WorkspaceSemaphore({ home: testHome() }), disposed: () => false,
-    }, unused<ConstructorParameters<typeof TurnBookkeeper>[1]>('TurnBookkeeper.host', { isDisposedDelegatedRun: () => false }), new RunMemory());
+    }, unused<ConstructorParameters<typeof TurnBookkeeper>[1]>('TurnBookkeeper.facade', { active: new Map() }),
+    unused<ConstructorParameters<typeof TurnBookkeeper>[2]>('TurnBookkeeper.peers'), new RunMemory());
   });
 
   afterAll(async () => {

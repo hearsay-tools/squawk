@@ -17,6 +17,11 @@ import type { RunModuleContext } from './types.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import type { RunLookup, RunWrites } from '../../runs/ports.ts';
 
+/** Open Squawk-owned human wait IDs on `run` (e.g. `no-wait`, `budget`, `completion`). */
+export function squawkHumanWaitIds(run: Pick<RunRecord, 'waits'> | undefined): string[] {
+  return openWaits(run ?? {}).filter(isSquawkHumanWait).map(wait => wait.id);
+}
+
 /** The question the user still owes an answer: an open human wait the agent raised, other than the
  *  one whose answer is in flight (`answering`, its `askSeq`). Squawk's own human waits ask nothing. */
 export function pendingQuestion(run: Pick<RunRecord, 'waits'> | undefined, answering?: number): HumanWaitEntry | undefined {
@@ -189,7 +194,7 @@ export class HumanWaits {
    *  or question replaces that wait (hearsay-tools/cezarion#1234). It also ends with the session
    *  that opened it, so a close, an idle close or a failure settles as the plain park did. */
   withdrawSquawkHumanWaits(runId: string): void {
-    const ids = openWaits(this.context.store.getRun(runId) ?? {}).filter(isSquawkHumanWait).map(wait => wait.id);
+    const ids = squawkHumanWaitIds(this.context.store.getRun(runId));
     if (!ids.length) return;
     this.host.waitEngine.cancel(runId, ids, { onCommitFailure: 'skip', log: `[hsq] human wait checkpoint failed` });
   }

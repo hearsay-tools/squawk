@@ -18,9 +18,10 @@ import {
   WAIT_VIA,
 } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { clearIdleTimer } from './run/input-timers.ts';
-import { TurnNudges } from './run/turn-nudges.ts';
-import { InputDelivery } from './run/input-delivery.ts';
-import { TurnSettler } from './run/turn-settler.ts';
+import { TurnNudges, type TurnNudgesFacade, type TurnNudgesPeers } from './run/turn-nudges.ts';
+import { InputDelivery, type InputDeliveryFacade, type InputDeliveryPeers } from './run/input-delivery.ts';
+import { TurnSettler, type TurnSettlerPeers } from './run/turn-settler.ts';
+import * as turnEndModule from './turn-end.ts';
 import { TrackedWork } from './run/tracked-work.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import type { RunModuleContext } from './run/types.ts';
@@ -66,9 +67,8 @@ describe('autonomous nudge priority and lifecycle guards', () => {
   const arm = vi.fn();
   const count = vi.fn(() => 0);
   const stopped = vi.fn(() => false);
-  const blocked = vi.fn(() => false);
   const queued = vi.fn(() => false);
-  const settle = vi.fn<ConstructorParameters<typeof InputDelivery>[1]['settleTurn']>(() => true);
+  const settle = vi.fn<InputDeliveryPeers['turnSettler']['settleTurn']>(() => true);
   const canContinue = vi.fn(() => true);
   const readySubmit = vi.fn(() => true);
   function fakeState() {
@@ -77,17 +77,23 @@ describe('autonomous nudge priority and lifecycle guards', () => {
     return value;
   }
   function readiness() {
-    type Host = ConstructorParameters<typeof InputDelivery>[1];
-    const host = unused<Host>('inputHost', { active, workerExecutionStopped: stopped,
-      executionBlockedByRootFinish: blocked, countAutomaticWakes: count, canAutoContinue: canContinue,
-      settleTurn: settle, boundaryTurn: () => ({ stepId: 'task', humanGate: false, ask: null, done: false, monitoring: false, nudgedLastTurn: false }),
-      pendingConversationWakes: () => [], routedAnswer: () => undefined, hasUnansweredHumanAsk: () => false,
-      parkForUser: vi.fn(),
-      line: unused<Host['line']>('inputLine', { isParked: () => false, isAdmitted: () => false }),
-      humanWaits: unused<Host['humanWaits']>('inputHumanWaits', { holdsAgentWaits: () => false }),
-      workerQuestions: unused<Host['workerQuestions']>('inputWorkerQuestions', { supersedeWorkerFallback: () => false, retireQuestionNotice: () => {} }),
+    const facade = unused<InputDeliveryFacade>('inputFacade', { active });
+    const peers = unused<InputDeliveryPeers>('inputPeers', {
+      workerExecutions: unused<InputDeliveryPeers['workerExecutions']>('workerExecutions', { isStopped: stopped }),
+      wakeAdmission: unused<InputDeliveryPeers['wakeAdmission']>('wakeAdmission', {
+        automaticWakes: count, pendingConversationWakes: () => [], routedAnswer: () => undefined,
+      }),
+      turnNudges: unused<InputDeliveryPeers['turnNudges']>('turnNudges', { canAutoContinue: canContinue }),
+      turnSettler: unused<InputDeliveryPeers['turnSettler']>('turnSettler', {
+        settleTurn: settle,
+        boundaryTurn: () => ({ stepId: 'task', humanGate: false, ask: null, done: false, monitoring: false, nudgedLastTurn: false }),
+        parkForUser: vi.fn(),
+      }),
+      line: unused<InputDeliveryPeers['line']>('inputLine', { isParked: () => false, isAdmitted: () => false }),
+      humanWaits: unused<InputDeliveryPeers['humanWaits']>('inputHumanWaits', { holdsAgentWaits: () => false }),
+      workerQuestions: unused<InputDeliveryPeers['workerQuestions']>('inputWorkerQuestions', { supersedeWorkerFallback: () => false, retireQuestionNotice: () => {} }),
     });
-    const delivery = new InputDelivery(context, host, 40);
+    const delivery = new InputDelivery(context, facade, peers, 40);
     vi.spyOn(delivery, 'submitAgentInput').mockImplementation(readySubmit);
     return delivery;
   }
@@ -104,16 +110,22 @@ describe('autonomous nudge priority and lifecycle guards', () => {
     disposed = false; active.clear();
     vi.resetAllMocks();
     submit.mockReturnValue(true); charge.mockReturnValue(40); count.mockReturnValue(0);
-    stopped.mockReturnValue(false); blocked.mockReturnValue(false); queued.mockReturnValue(false);
+    stopped.mockReturnValue(false); queued.mockReturnValue(false);
     settle.mockReturnValue(true); canContinue.mockReturnValue(true); readySubmit.mockReturnValue(true);
     context = { createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/squawk'), work: new TrackedWork(),
       semaphore: new WorkspaceSemaphore({ home: testHome() }), disposed: () => disposed };
-    type Args = ConstructorParameters<typeof TurnNudges>;
-    nudges = new TurnNudges(context, unused<Args[1]>('nudgeHumanWaits'),
-      unused<Args[2]>('nudgeLine', { isParked: () => false }), unused<Args[3]>('completionGate'),
-      unused<Args[4]>('nudgeHost', { active, workerExecutionStopped: stopped, executionBlockedByRootFinish: blocked,
-        countAutomaticWakes: count, hasQueuedAgentInputs: queued, submitAgentInput: submit, chargeAutomaticWake: charge, armIdleTimer: arm }),
-      40, 'Wait for workers.', 300);
+    nudges = new TurnNudges(
+      context,
+      unused<TurnNudgesFacade>('nudgeFacade', { active }),
+      unused<TurnNudgesPeers>('nudgePeers', {
+        line: unused<TurnNudgesPeers['line']>('nudgeLine', { isParked: () => false }),
+        workerExecutions: unused<TurnNudgesPeers['workerExecutions']>('workerExecutions', { isStopped: stopped }),
+        wakeAdmission: unused<TurnNudgesPeers['wakeAdmission']>('wakeAdmission', { automaticWakes: count, chargeAutomaticWake: charge }),
+        inputDelivery: unused<TurnNudgesPeers['inputDelivery']>('inputDelivery', { hasQueuedAgentInputs: queued, submitAgentInput: submit }),
+        turnSettler: unused<TurnNudgesPeers['turnSettler']>('turnSettler', { armIdleTimer: arm }),
+      }),
+      40, 'Wait for workers.', 300,
+    );
     session = {
       open: true, result: Promise.resolve({ text: '', toolCalls: [], tokensUsed: 0 }),
       sendMessage: vi.fn(() => true), sendAgentMessage: vi.fn(() => Promise.resolve()),
@@ -147,7 +159,7 @@ describe('autonomous nudge priority and lifecycle guards', () => {
         id: randomUUID(), prUrl: 'https://github.com/acme/repo/pull/1', repository: 'acme/repo', prNumber: 1, headSha: 'a'.repeat(40),
         generation: 'generation', turnId: 'turn', timeoutSeconds: 60, until: 'checks' as const, wakeOnConflict: true, registeredAt: new Date().toISOString(), deadline: new Date(Date.now() + 60_000).toISOString(), phase: 'registered',
       })); break;
-      case 'root-finish': blocked.mockReturnValue(true); store.commitDelegation([{ id, delegation: { role: 'root', permissions: [], receipts: [], finishRequestedAt: new Date().toISOString() } }]); break;
+      case 'root-finish': store.commitDelegation([{ id, delegation: { role: 'root', permissions: [], receipts: [], finishRequestedAt: new Date().toISOString() } }]); break;
     }
   }
 
@@ -215,12 +227,13 @@ describe('autonomous nudge priority and lifecycle guards', () => {
   it('a pending autonomous retry is not replaced by the no-wait nudge', () => {
     pendingBoundary();
     // The turn end an acknowledgement settles late decides by the same rule (hearsay-tools/cezarion#1525).
-    type Args = ConstructorParameters<typeof TurnSettler>;
-    const outcomes = vi.fn();
-    const settler = new TurnSettler(context, unused<Args[1]>('settlerHost', {
-      line: unused<Args[1]['line']>('settlerLine', { isParked: () => false }),
-      humanWaits: unused<Args[1]['humanWaits']>('settlerHumanWaits', { holdsAgentWaits: () => false }),
-      countAutomaticWakes: count, hasQueuedAgentInputs: queued, settledTurnOutcome: outcomes,
+    const outcomes = vi.spyOn(turnEndModule, 'settledTurnOutcome');
+    const settler = new TurnSettler(context, unused<TurnSettlerPeers>('settlerPeers', {
+      line: unused<TurnSettlerPeers['line']>('settlerLine', { isParked: () => false }),
+      humanWaits: unused<TurnSettlerPeers['humanWaits']>('settlerHumanWaits', { holdsAgentWaits: () => false }),
+      wakeAdmission: unused<TurnSettlerPeers['wakeAdmission']>('wakeAdmission', { automaticWakes: count }),
+      inputDelivery: unused<TurnSettlerPeers['inputDelivery']>('inputDelivery', { hasQueuedAgentInputs: queued, releaseNativeInputs: () => false }),
+      workerExecutions: unused<TurnSettlerPeers['workerExecutions']>('workerExecutions', { isStopped: stopped }),
     }), 60_000, 40, 'Wait for workers.', 3600);
     expect(settler.settleTurn(id, state, 'ack', { stepId: 'task', humanGate: false, ask: null, done: false, monitoring: false, nudgedLastTurn: false })).toBe(true);
     expect(outcomes).toHaveBeenCalledWith(id, 'ack', { kind: 'readiness' });

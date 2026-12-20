@@ -82,11 +82,10 @@ describe('WakeAdmission.deliverAdmittedWake with held card wait', () => {
     const flushAgentInputs = vi.fn();
     const admission = new WakeAdmission(
       { store: { getRun: () => run, transcriptFacts: { transcriptFacts: () => ({}) } } } as never,
+      { active: new Map([[run.id, state]]) } as never,
       {
-        active: new Map([[run.id, state]]),
         workerQuestions: { pendingAnswer: () => ({ input: { id: 'reply-1' } }) },
-        answerRoutedQuestion,
-        flushAgentInputs,
+        inputDelivery: { answerRoutedQuestion, flushAgentInputs },
       } as never,
       40,
       5,
@@ -100,14 +99,15 @@ describe('WakeAdmission.deliverAdmittedWake with held card wait', () => {
 describe('WakeAdmission.failedWakeDelivery', () => {
   function makeAdmission(run: ReturnType<typeof makeRunRecord>) {
     const commitOutcome = vi.fn();
-    const backoff = vi.fn();
-    const stopRetry = vi.fn();
     const admission = new WakeAdmission(
       { store: { getRun: () => run, commitOutcome, transcriptFacts: { transcriptFacts: () => ({}) } } } as never,
-      { active: new Map(), retries: { backoff, stopRetry }, workerQuestions: { pendingAnswer: () => undefined } } as never,
+      { active: new Map() } as never,
+      { workerQuestions: { pendingAnswer: () => undefined } } as never,
       40,
       3,
     );
+    const backoff = vi.spyOn(admission, 'backoff');
+    const stopRetry = vi.spyOn(admission, 'stopRetry');
     return { admission, commitOutcome, backoff, stopRetry };
   }
 

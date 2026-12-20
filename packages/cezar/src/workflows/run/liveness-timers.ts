@@ -21,9 +21,9 @@ export const LIVENESS_BOUNDS = {
   'unread-input': { scope: 'execution' },
   /** A turn end deferred on a held human follow-up (`InputDelivery.armHeldHumanInputTimer`, hearsay-tools/cezarion#486). */
   'held-human-input': { scope: 'execution' },
-  /** A wake that could not be admitted yet (`WakeRetries.retryWaitAdmission`). */
+  /** A wake that could not be admitted yet (`WakeAdmission.retryWaitAdmission`). */
   'wake-retry': { scope: 'run' },
-  /** The pause after a failed automatic delivery (`WakeRetries.backoff`). */
+  /** The pause after a failed automatic delivery (`WakeAdmission.backoff`). */
   'wake-backoff': { scope: 'run' },
   /** A usage-limit or provider-error hold (`AutoResumeScheduler.armAutoResume`). */
   'auto-resume': { scope: 'run' },

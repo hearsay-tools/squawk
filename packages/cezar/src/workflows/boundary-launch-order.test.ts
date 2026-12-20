@@ -6,7 +6,7 @@ import { setupMonitoringFixture, waitForProduct } from './run-fixture.testkit.ts
 import { traceBoundary } from './run/boundary-order.testkit.ts';
 import type { ActiveRun } from './active-run.ts';
 import * as sessionEvents from './run/session-events.ts';
-import * as receipts from './run/input-receipts.ts';
+import { InputDelivery } from './run/input-delivery.ts';
 sealTestRunners();
 
 const f = setupMonitoringFixture();
@@ -28,8 +28,8 @@ beforeEach(() => {
   }, (_state, event) => { if (event.kind === 'session-retired') observeRetirement(); });
   const preamble = sessionEvents.launchPreamble;
   vi.spyOn(sessionEvents, 'launchPreamble').mockImplementation((...args) => { log.push('preamble'); return preamble(...args); });
-  const result = receipts.sessionResultWithReceipts;
-  vi.spyOn(receipts, 'sessionResultWithReceipts').mockImplementation((...args) => { log.push('receipt-setup'); return result(...args); });
+  const result = InputDelivery.prototype.sessionResultWithReceipts;
+  vi.spyOn(InputDelivery.prototype, 'sessionResultWithReceipts').mockImplementation(function (this: InputDelivery, ...args) { log.push('receipt-setup'); return result.apply(this, args); });
 
 });
 

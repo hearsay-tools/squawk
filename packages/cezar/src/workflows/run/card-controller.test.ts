@@ -95,7 +95,6 @@ describe('CardController, registry, and durability', () => {
       }),
       reconcileWorkerWaits: () => {},
       noticeParkedWorkers: () => {},
-      withdrawSquawkHumanWaits: () => {},
       subagentSessionLive: () => false,
       interruptSubagentWait: () => {},
       countAutomaticWakes: () => 0,

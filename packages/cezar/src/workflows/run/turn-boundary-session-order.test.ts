@@ -3,7 +3,7 @@ import type { UiEvent } from '../../core/ui-events.ts';
 import type { UiEventSink } from '../../runs/ui-event-sink.ts';
 import { unused } from '../unused.testkit.ts';
 import { boundaryOrderFixture } from './boundary-order.testkit.ts';
-import * as receipts from './input-receipts.ts';
+import type { InputDelivery } from './input-delivery.ts';
 import * as usage from './usage-accounting.ts';
 import { handleRunnerUiEvent, markTurnBoundary, type SessionHelperHost } from './session-events.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
@@ -14,21 +14,22 @@ it('fresh and continued completion preserve receipt-before-boundary order at the
   const f = boundaryOrderFixture();
   f.state.waitIdentity.rotateCiTurn('old-turn');
   transitionTurnBoundary(f.state, { kind: 'input-ack', phase: 'wake-turn', session: f.wire });
-  vi.spyOn(receipts, 'retireUnreadInputs').mockImplementation((_context, _host, id, state, ids, outOfTurn) => {
-    f.log.push('retire');
-    expect(id).toBe(f.run.id); expect(state).toBe(f.state);
-    expect(ids).toEqual(['unread']); expect(outOfTurn).toBe(false);
-    expect(state.boundary.waitWakeTurn).toBe(f.wire);
-    expect(state.boundary.atTurnBoundary).toBeUndefined();
+  const inputDelivery = unused<Pick<InputDelivery, 'retireUnreadInputs' | 'readBundledInputs'>>('input delivery', {
+    retireUnreadInputs: (id, state, ids, outOfTurn) => {
+      f.log.push('retire');
+      expect(id).toBe(f.run.id); expect(state).toBe(f.state);
+      expect(ids).toEqual(['unread']); expect(outOfTurn).toBe(false);
+      expect(state.boundary.waitWakeTurn).toBe(f.wire);
+      expect(state.boundary.atTurnBoundary).toBeUndefined();
+    },
+    readBundledInputs: () => {
+      f.log.push('bundled');
+      expect(f.state.waitIdentity.ciTurnId).toBe('old-turn');
+      expect(f.state.boundary.atTurnBoundary).toBeUndefined();
+    },
   });
-  vi.spyOn(receipts, 'readBundledInputs').mockImplementation(() => {
-    f.log.push('bundled');
-    expect(f.state.waitIdentity.ciTurnId).toBe('old-turn');
-    expect(f.state.boundary.atTurnBoundary).toBeUndefined();
-  });
-  const receiptHost = unused<receipts.InputReceiptsHost>('receipt host');
   f.log.length = 0;
-  markTurnBoundary(f.context, receiptHost, f.run.id, f.state, { type: 'turn-end', unconsumedInputIds: ['unread'] });
+  markTurnBoundary(inputDelivery, f.run.id, f.state, { type: 'turn-end', unconsumedInputIds: ['unread'] });
   expect(f.log).toEqual(['retire', 'bundled', 'boundary:turn-end/ui-completed']);
   expect(f.state.boundary.waitWakeTurn).toBeUndefined();
   expect(f.state.boundary.atTurnBoundary).toBe(f.wire);

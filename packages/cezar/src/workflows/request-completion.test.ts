@@ -6,7 +6,7 @@ import { claudeRunner } from '../runners/claude/definition.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { runnerHook } from './run-fixture.testkit.ts';
-import { completionRefusal, type CompletionGateHost } from './run/completion-gate.ts';
+import { RunFinish, type RunFinishFacade, type RunFinishPeers } from './run/run-finish.ts';
 import { TrackedWork } from './run/tracked-work.ts';
 import type { RunModuleContext } from './run/types.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
@@ -47,9 +47,15 @@ function obligation(senderRunId: string, recipientRunId: string, kind: 'request'
 function completionRefusalFor(id: string) {
   const context: RunModuleContext = { createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/squawk'),
     work: new TrackedWork(), semaphore: new WorkspaceSemaphore({ home: testHome() }), disposed: () => false };
-  const host = unused<CompletionGateHost>('completionHost', { active: new Map(),
-    unansweredQuestions: () => [], parentCompletionBlockers: () => [] });
-  return completionRefusal(context, host, id);
+  const finish = new RunFinish(
+    context,
+    unused<RunFinishFacade>('finishFacade', { active: new Map() }),
+    unused<RunFinishPeers>('finishPeers', {
+      workerQuestions: unused<RunFinishPeers['workerQuestions']>('workerQuestions', { unansweredQuestions: () => [] }),
+      workerExecutions: unused<RunFinishPeers['workerExecutions']>('workerExecutions', { has: () => false }),
+    }),
+  );
+  return finish.completionRefusal(id);
 }
 
 async function closingRoot() {

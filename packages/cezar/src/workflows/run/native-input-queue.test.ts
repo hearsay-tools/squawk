@@ -12,13 +12,12 @@ import { RunStore } from '../../runs/store.ts';
 import { WorkspaceSemaphore } from '../../workspace/semaphore.ts';
 import { createActiveRun, type ActiveRun } from '../active-run.ts';
 import { unused } from '../unused.testkit.ts';
-import { InputDelivery } from './input-delivery.ts';
+import { InputDelivery, type InputDeliveryFacade, type InputDeliveryPeers } from './input-delivery.ts';
 import { RunMemory } from './run-memory.ts';
 import { TrackedWork } from './tracked-work.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
 import type { RunModuleContext } from './types.ts';
 
-type Host = ConstructorParameters<typeof InputDelivery>[1];
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (error: Error) => void;
@@ -40,11 +39,10 @@ let wire: AgentSession;
 let work: TrackedWork;
 let delivery: InputDelivery;
 let memory: RunMemory;
-let host: Host;
 let parked: boolean;
 const active = new Map<string, ActiveRun>();
-const nativeInput = vi.fn<Host['runSkills']['nativeInput']>();
-const parkForUser = vi.fn<Host['parkForUser']>();
+const nativeInput = vi.fn<InputDeliveryPeers['runSkills']['nativeInput']>();
+const parkForUser = vi.fn<InputDeliveryPeers['turnSettler']['parkForUser']>();
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'native-input-queue-'));
@@ -65,20 +63,25 @@ beforeEach(() => {
   const context: RunModuleContext = { home: testHome(), createRunner: noRunners, store,
     repoRoot: root, dataDir: root, work, disposed: () => false,
     semaphore: new WorkspaceSemaphore({ home: testHome() }) };
-  host = unused<Host>('native input host', {
-    active, canProceedWithRun: () => true, workerExecutionStopped: () => false,
-    executionBlockedByRootFinish: () => false, endParkHold: () => {}, owesWake: () => false,
-    hasUnansweredHumanAsk: () => false, parkForUser,
-    line: unused<Host['line']>('line', { isParked: () => parked, isAdmitted: () => false,
-      unpark: () => { parked = false; } }),
-    attachments: unused<Host['attachments']>('attachments', { persistPastedAttachments: () => [] }),
-    workerQuestions: unused<Host['workerQuestions']>('worker questions', {
-      supersedeWorkerFallback: () => false, retireQuestionNotice: () => {} }),
-    runSkills: unused<Host['runSkills']>('skills', { nativeInput, enabledSkills: () => [] }),
-    humanWaits: unused<Host['humanWaits']>('human waits', { holdsAgentWaits: () => false }),
+  const facade = unused<InputDeliveryFacade>('native input facade', { active });
+  const peers = unused<InputDeliveryPeers>('native input peers', {
+    workerExecutions: unused<InputDeliveryPeers['workerExecutions']>('workerExecutions', { isStopped: () => false }),
+    subagentWaits: unused<InputDeliveryPeers['subagentWaits']>('subagentWaits', { endParkHold: () => {} }),
+    wakeAdmission: unused<InputDeliveryPeers['wakeAdmission']>('wakeAdmission', { owesWake: () => false }),
+    turnSettler: unused<InputDeliveryPeers['turnSettler']>('turnSettler', { parkForUser }),
+    line: unused<InputDeliveryPeers['line']>('line', {
+      isParked: () => parked, isAdmitted: () => false,
+      unpark: () => { parked = false; },
+    }),
+    attachments: unused<InputDeliveryPeers['attachments']>('attachments', { persistPastedAttachments: () => [] }),
+    workerQuestions: unused<InputDeliveryPeers['workerQuestions']>('worker questions', {
+      supersedeWorkerFallback: () => false, retireQuestionNotice: () => {},
+    }),
+    runSkills: unused<InputDeliveryPeers['runSkills']>('skills', { nativeInput, enabledSkills: () => [] }),
+    humanWaits: unused<InputDeliveryPeers['humanWaits']>('human waits', { holdsAgentWaits: () => false }),
   });
   memory = new RunMemory();
-  delivery = new InputDelivery(context, host, 40, memory.liveness, memory);
+  delivery = new InputDelivery(context, facade, peers, 40, memory.liveness, memory);
   vi.spyOn(delivery, 'flushAgentInputs').mockReturnValue(false);
 });
 afterEach(async () => {

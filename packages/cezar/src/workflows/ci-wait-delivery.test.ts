@@ -54,7 +54,7 @@ describe('CI wait delivery', { timeout: 30_000 }, () => {
     expect(answer.ok).toBe(true);
     emit({ type: 'turn-end' });
     await until(() => store.getRun(run.id)?.status === 'waiting' && store.eventLog.readEvents(run.id).some(event => event.type === 'ask.requested'));
-    observationClock(delay => delay === 1000 && /\bat WakeRetries\.retryWaitAdmission \(/.test(new Error().stack ?? ''));
+    observationClock(delay => delay === 1000 && /\bat WakeAdmission\.retryWaitAdmission \(/.test(new Error().stack ?? ''));
     const capacity = vi.spyOn(semaphore, 'maxParallel').mockReturnValue(0);
     external.settle(success());
     await until(() => ciWaitOf(run.id)?.phase === 'resolved');
@@ -125,7 +125,7 @@ describe('CI wait delivery', { timeout: 30_000 }, () => {
     expect(work.liveSessions.size).toBe(1);
     const [session] = work.liveSessions;
     const send = vi.spyOn(session!, 'sendAgentMessage').mockReturnValue(false);
-    const clock = observationClock(delay => delay === 1000 && /\bat WakeRetries\.retryWaitAdmission \(/.test(new Error().stack ?? ''));
+    const clock = observationClock(delay => delay === 1000 && /\bat WakeAdmission\.retryWaitAdmission \(/.test(new Error().stack ?? ''));
     external.settle(success());
     await until(() => send.mock.calls.length >= 1 && clock.pending > 0);
     await clock.advance(1000);

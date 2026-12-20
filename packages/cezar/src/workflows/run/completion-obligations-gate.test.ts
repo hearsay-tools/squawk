@@ -14,7 +14,6 @@ import { WorkspaceSemaphore } from '../../workspace/semaphore.ts';
 import type { ActiveRun } from '../active-run.ts';
 import { unused } from '../unused.testkit.ts';
 import { TrackedWork } from './tracked-work.ts';
-import type { CompletionGateHost } from './completion-gate.ts';
 import type { RunModuleContext } from './types.ts';
 
 const T1 = '2026-12-03T12:00:00.000Z';
@@ -63,12 +62,10 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
     clearIdle = inputTimers.clearIdleTimer;
     const registry = await import('../../core/completion-obligation-registry.ts');
     const delegationObligations = await import('../../features/conversations/completion-obligations.ts');
-    const completionGate = await import('./completion-gate.ts');
     const runFinish = await import('./run-finish.ts');
-    const runSettlement = await import('./run-settlement.ts');
     const turnSettler = await import('./turn-settler.ts');
     const launchContext = await import('./launch-context.ts');
-    return { activeRun, registry, delegationObligations, completionGate, runFinish, runSettlement, turnSettler, launchContext };
+    return { activeRun, registry, delegationObligations, runFinish, turnSettler, launchContext };
   }
 
   function makeContext(): RunModuleContext {
@@ -107,7 +104,7 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
   }
 
   it('enforces all three core done-gate checks for a non-family supervisor (live, pendingAsk, unacknowledged, acknowledged)', async () => {
-    const { activeRun, registry, completionGate, runFinish } = await loadFreshModules();
+    const { activeRun, registry, runFinish } = await loadFreshModules();
     registry.sealCompletionObligations();
 
     const supervisor = createRunningTask(activeRun.createActiveRun, 'non-family-supervisor');
@@ -126,27 +123,18 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
     vi.spyOn(store.queries, 'listWorkersOf').mockImplementation((id) =>
       id === supervisor.id ? [store.getRun(child.id)!] : []);
 
-    const gateHost: CompletionGateHost = unused<CompletionGateHost>('gateHost', {
-      active,
-      pendingHumanAskSeq: () => undefined,
-      isActive: (id) => id === child.id ? childActive : id === supervisor.id,
-      holdsAgentWaits: () => false,
-      waitingBeforeFinalWorkflowStep: () => false,
-      unansweredQuestions: () => [],
-      parentCompletionBlockers: (id) => completionGate.parentCompletionBlockers(context, gateHost, id),
-    });
     type FinishArgs = ConstructorParameters<typeof runFinish.RunFinish>;
     const finish = new runFinish.RunFinish(
       context,
-      gateHost,
-      unused<FinishArgs[2]>('settlement'),
-      unused<FinishArgs[3]>('settler'),
-      unused<FinishArgs[4]>('nudges'),
-      unused<FinishArgs[5]>('line'),
-      unused<FinishArgs[6]>('host', {
-        executionBlockedByRootFinish: () => false,
-        hasUnansweredHumanAsk: () => false,
-        countAutomaticWakes: () => 0,
+      unused<FinishArgs[1]>('facade', {
+        active,
+        isActive: (id) => id === child.id ? childActive : id === supervisor.id,
+      }),
+      unused<FinishArgs[2]>('peers', {
+        humanWaits: unused<FinishArgs[2]['humanWaits']>('humanWaits', { holdsAgentWaits: () => false }),
+        workerQuestions: unused<FinishArgs[2]['workerQuestions']>('workerQuestions', { unansweredQuestions: () => [] }),
+        workerExecutions: unused<FinishArgs[2]['workerExecutions']>('workerExecutions', { has: () => false }),
+        wakeAdmission: unused<FinishArgs[2]['wakeAdmission']>('wakeAdmission', { automaticWakes: () => 0 }),
       }),
     );
 
@@ -156,7 +144,7 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
       code: 'workers_outstanding',
       workers: [{ worker_id: child.id, reason: 'outstanding' }],
     });
-    expect(completionGate.delegationFinishBlockedReason(context, gateHost, supervisor.id)).toContain(child.id);
+    expect(finish.finishBlockedReason(supervisor.id)).toContain(child.id);
 
     // 2. Open pendingAsk on live supervised task blocks with worker_questions (highest core priority).
     setRunStatus(store, child.id, RUN_STATUS.waiting);
@@ -170,7 +158,7 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
       code: 'worker_questions',
       workers: [{ worker_id: child.id, reason: 'question' }],
     });
-    expect(completionGate.delegationFinishBlockedReason(context, gateHost, supervisor.id))
+    expect(finish.finishBlockedReason(supervisor.id))
       .toBe(`Answer your workers' questions before finishing: ${child.id}`);
 
     // Close the ask and settle status to done, but keep childActive = true -> still outstanding (not ended).
@@ -190,7 +178,7 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
       code: 'workers_uncollected',
       workers: [{ worker_id: child.id, reason: 'uncollected' }],
     });
-    expect(completionGate.delegationFinishBlockedReason(context, gateHost, supervisor.id))
+    expect(finish.finishBlockedReason(supervisor.id))
       .toContain(`${child.id} (uncollected)`);
 
     // 4. Acknowledge revision 2 with matching status -> squawk_done and human Finish pass.
@@ -203,11 +191,11 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
       completes: 'task',
     });
     expect(finish.completionGate(supervisor.id)).toBe('accept');
-    expect(completionGate.delegationFinishBlockedReason(context, gateHost, supervisor.id)).toBeUndefined();
+    expect(finish.finishBlockedReason(supervisor.id)).toBeUndefined();
   });
 
   it('supports sentRefused auto-wait, noWaitNudge, monitorsLiveObligation, and human Finish bypass through the registry', async () => {
-    const { activeRun, registry, delegationObligations, completionGate, runFinish, turnSettler, launchContext } = await loadFreshModules();
+    const { activeRun, registry, delegationObligations, runFinish, turnSettler, launchContext } = await loadFreshModules();
 
     const registerAutoWait = vi.fn();
     const observedSentRefused: boolean[] = [];
@@ -241,51 +229,47 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
     const context = makeContext();
     await store.transcriptFacts.factsWarmIdle();
 
-    const gateHost: CompletionGateHost = unused<CompletionGateHost>('gateHost', {
-      active,
-      pendingHumanAskSeq: () => undefined,
-      isActive: (id) => active.has(id),
-      holdsAgentWaits: () => false,
-      waitingBeforeFinalWorkflowStep: () => false,
-      unansweredQuestions: () => [],
-      parentCompletionBlockers: (id) => completionGate.parentCompletionBlockers(context, gateHost, id),
-    });
-
     const sentNudges: string[] = [];
     const registerCompletionWait = vi.fn();
     type FinishArgs = ConstructorParameters<typeof runFinish.RunFinish>;
     const finish = new runFinish.RunFinish(
       context,
-      gateHost,
-      unused<FinishArgs[2]>('settlement'),
-      unused<FinishArgs[3]>('settler'),
-      unused<FinishArgs[4]>('nudges'),
-      unused<FinishArgs[5]>('line'),
-      unused<FinishArgs[6]>('host', {
-        executionBlockedByRootFinish: () => false,
-        hasUnansweredHumanAsk: () => false,
-        countAutomaticWakes: () => 0,
+      unused<FinishArgs[1]>('facade', { active, isActive: (id) => active.has(id) }),
+      unused<FinishArgs[2]>('peers', {
+        humanWaits: unused<FinishArgs[2]['humanWaits']>('humanWaits', { holdsAgentWaits: () => false }),
+        workerQuestions: unused<FinishArgs[2]['workerQuestions']>('workerQuestions', { unansweredQuestions: () => [] }),
+        workerExecutions: unused<FinishArgs[2]['workerExecutions']>('workerExecutions', { has: () => false }),
+        wakeAdmission: unused<FinishArgs[2]['wakeAdmission']>('wakeAdmission', { automaticWakes: () => 0 }),
       }),
     );
 
     type SettlerArgs = ConstructorParameters<typeof turnSettler.TurnSettler>;
     const settler = new turnSettler.TurnSettler(
       context,
-      unused<SettlerArgs[1]>('settlerHost', {
-        completionGateHost: gateHost,
-        completionGate: (id) => finish.completionGate(id),
-        flushAgentInputs: () => false,
-        armUnreadInputTimer: vi.fn(),
-        hasQueuedAgentInputs: () => false,
-        countAutomaticWakes: () => 0,
-        canAutoContinue: () => true,
-        parkOnWaits: () => false,
-        releaseSlot: vi.fn(),
-        leaveMonitoringPool: vi.fn(),
-        queueWaitWake: vi.fn(),
-        noticeParkedWorker: vi.fn(),
-        settledTurnOutcome: (_id, _entry, outcome) => outcome,
-        sendTurnEndNudge: (_id, _state, _step, text) => { sentNudges.push(text); return true; },
+      unused<SettlerArgs[1]>('settlerPeers', {
+        runFinish: finish,
+        inputDelivery: unused<SettlerArgs[1]['inputDelivery']>('inputDelivery', {
+          flushAgentInputs: () => false,
+          armUnreadInputTimer: vi.fn(),
+          hasQueuedAgentInputs: () => false,
+          releaseNativeInputs: () => false,
+        }),
+        wakeAdmission: unused<SettlerArgs[1]['wakeAdmission']>('wakeAdmission', {
+          automaticWakes: () => 0,
+          parkOnWaits: () => false,
+          leaveMonitoringPool: vi.fn(),
+          queueWaitWake: vi.fn(),
+        }),
+        turnNudges: unused<SettlerArgs[1]['turnNudges']>('turnNudges', {
+          canAutoContinue: () => true,
+          sendTurnEndNudge: (_id, _state, _step, text) => { sentNudges.push(text); return true; },
+        }),
+        workerQuestions: unused<SettlerArgs[1]['workerQuestions']>('workerQuestions', {
+          noticeParkedWorker: vi.fn(),
+        }),
+        workerExecutions: unused<SettlerArgs[1]['workerExecutions']>('workerExecutions', {
+          isStopped: () => false,
+        }),
         humanWaits: unused<SettlerArgs[1]['humanWaits']>('humanWaits', {
           holdsAgentWaits: () => false,
           withdrawSquawkHumanWaits: vi.fn(),
@@ -294,6 +278,7 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
           park: vi.fn(),
           inPool: () => false,
           isParked: () => false,
+          releaseSlot: vi.fn(),
         }),
         subagentWaits: unused<SettlerArgs[1]['subagentWaits']>('subagentWaits', {
           holdsLiveSubagents: () => false,
@@ -352,29 +337,31 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
     expect(registerCompletionWait).not.toHaveBeenCalled();
 
     // 4. Human Finish bypasses obligations marked bypassOnHumanFinish: true, but blocks when bypassOnHumanFinish is false.
-    expect(completionGate.delegationFinishBlockedReason(context, gateHost, plain.id)).toBeUndefined();
+    expect(finish.finishBlockedReason(plain.id)).toBeUndefined();
     plain.state.liveSession.requestFinish();
-    expect(completionGate.completionMayPass(context, gateHost, plain.id)).toBe(true);
+    expect(finish.completionMayPass(plain.id)).toBe(true);
     expect(finish.completionGate(plain.id)).toBe('accept');
 
     customBypass = false;
-    expect(completionGate.delegationFinishBlockedReason(context, gateHost, plain.id)).toBe('Custom obligation still pending.');
-    expect(completionGate.completionMayPass(context, gateHost, plain.id)).toBe(false);
+    expect(finish.finishBlockedReason(plain.id)).toBe('Custom obligation still pending.');
+    expect(finish.completionMayPass(plain.id)).toBe(false);
 
     // 5. monitorsLiveObligation suppresses implicit live-worker monitoring when true.
     customActive = false;
     const liveWorkerId = randomUUID();
     const liveWorker = store.createRun({ title: 'w', task: 'w', workflow: 'quick-task', steps: [] });
     store.updateRun(liveWorker.id, { supervisorRunId: plain.id });
-    const liveGateHost = unused<import('./completion-gate.ts').CompletionGateHost>('liveGateHost', {
-      active,
-      parentCompletionBlockers: () => [{ workerId: liveWorker.id, reason: 'outstanding' as const }],
-    });
+    const liveFinish = new runFinish.RunFinish(
+      context,
+      unused<FinishArgs[1]>('liveFacade', { active }),
+      unused<FinishArgs[2]>('livePeers'),
+    );
+    vi.spyOn(liveFinish, 'parentCompletionBlockers').mockReturnValue([{ workerId: liveWorker.id, reason: 'outstanding' as const }]);
     expect(liveWorkerId).toBeTruthy();
     customMonitoring = false;
-    expect(completionGate.monitorsLiveWorkers(context, liveGateHost, plain.id)).toBe(true);
+    expect(liveFinish.monitorsLiveWorkers(plain.id)).toBe(true);
     customMonitoring = true;
-    expect(completionGate.monitorsLiveWorkers(context, liveGateHost, plain.id)).toBe(false);
+    expect(liveFinish.monitorsLiveWorkers(plain.id)).toBe(false);
 
     // 6. Human Finish bypasses conversations:open-requests on a family root with an open sent request.
     const rootRun = createRunningTask(activeRun.createActiveRun, 'family-root');
@@ -395,14 +382,14 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
       code: 'requests_outstanding',
       message: expect.stringContaining(sentReq.id),
     });
-    expect(completionGate.delegationFinishBlockedReason(context, gateHost, rootRun.id)).toBeUndefined();
+    expect(finish.finishBlockedReason(rootRun.id)).toBeUndefined();
     rootRun.state.liveSession.requestFinish();
-    expect(completionGate.completionMayPass(context, gateHost, rootRun.id)).toBe(true);
+    expect(finish.completionMayPass(rootRun.id)).toBe(true);
     expect(finish.completionGate(rootRun.id)).toBe('accept');
   });
 
   it('preserves main verdicts for humanFinish completionMayPass with unansweredQuestions, deleted workers, and taskExecutions overrides', async () => {
-    const { activeRun, registry, delegationObligations, completionGate } = await loadFreshModules();
+    const { activeRun, registry, delegationObligations, runFinish } = await loadFreshModules();
     delegationObligations.registerDelegationCompletionObligations();
     registry.sealCompletionObligations();
 
@@ -436,18 +423,25 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
     ]);
 
     const context = makeContext();
-    const questionHost = unused<import('./completion-gate.ts').CompletionGateHost>('questionHost', {
-      active,
-      isActive: () => false,
-      unansweredQuestions: () => [{ workerId: liveWorker.id, messageId: randomUUID() }],
-      parentCompletionBlockers: () => [],
-    });
+    type FinishArgs = ConstructorParameters<typeof runFinish.RunFinish>;
+    const questionFinish = new runFinish.RunFinish(
+      context,
+      unused<FinishArgs[1]>('questionFacade', { active, isActive: () => false }),
+      unused<FinishArgs[2]>('questionPeers', {
+        workerQuestions: unused<FinishArgs[2]['workerQuestions']>('workerQuestions', {
+          unansweredQuestions: () => [{ workerId: liveWorker.id, messageId: randomUUID(), askSeq: 1 }],
+        }),
+        workerExecutions: unused<FinishArgs[2]['workerExecutions']>('workerExecutions', { has: () => false }),
+      }),
+    );
+    const blockersSpy = vi.spyOn(questionFinish, 'parentCompletionBlockers').mockReturnValue([]);
 
     // 1. Without humanFinish, unansweredQuestions blocks completionMayPass; with humanFinish (and empty blockers),
     // completionMayPass preserves main's verdict and returns true.
-    expect(completionGate.completionMayPass(context, questionHost, rootRun.id)).toBe(false);
+    expect(questionFinish.completionMayPass(rootRun.id)).toBe(false);
     rootRun.state.liveSession.requestFinish();
-    expect(completionGate.completionMayPass(context, questionHost, rootRun.id)).toBe(true);
+    expect(questionFinish.completionMayPass(rootRun.id)).toBe(true);
+    blockersSpy.mockRestore();
 
     // 2. Deleted worker: settled + cleanup 'complete' clears; missing/incomplete stays outstanding (matching main).
     const readResult = vi.spyOn(store.taskResults, 'read');
@@ -456,7 +450,7 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
     readResult.mockReturnValue(undefined);
     readTaskState.mockReturnValue({ generation: randomUUID(), phase: 'complete' });
 
-    const blockersMissingDeleted = completionGate.parentCompletionBlockers(context, questionHost, rootRun.id);
+    const blockersMissingDeleted = questionFinish.parentCompletionBlockers(rootRun.id);
     // Deleted worker has no retained result -> outstanding; liveWorker has complete execution state -> uncollected.
     expect(blockersMissingDeleted).toEqual([
       { workerId: deletedWorkerId, reason: 'outstanding' },
@@ -486,14 +480,14 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
     } : undefined));
     readTaskState.mockReturnValue('absent');
 
-    const blockersCompleteDeleted = completionGate.parentCompletionBlockers(context, questionHost, rootRun.id);
+    const blockersCompleteDeleted = questionFinish.parentCompletionBlockers(rootRun.id);
     expect(blockersCompleteDeleted).toEqual([
       { workerId: liveWorker.id, reason: 'outstanding' },
     ]);
   });
 
   it('carries human Finish intent through sessionless waiting plain-task settlement for bypassable obligations and blocks non-bypassable ones', async () => {
-    const { registry, completionGate, runFinish, runSettlement } = await loadFreshModules();
+    const { registry, runFinish } = await loadFreshModules();
     let bypass = true;
     registry.registerCompletionObligation({
       id: 'test:plain-parked-obligation',
@@ -504,41 +498,24 @@ describe('core done gate and CompletionObligationRegistry integration (E5 S4)', 
 
     const context = makeContext();
     const queueCompletionRefusal = vi.fn();
-    const gateHost: CompletionGateHost = {
-      active,
-      pendingHumanAskSeq: () => undefined,
-      isActive: () => false,
-      holdsAgentWaits: () => false,
-      waitingBeforeFinalWorkflowStep: () => false,
-      parentCompletionBlockers: (runId) => completionGate.parentCompletionBlockers(context, gateHost, runId),
-      unansweredQuestions: () => [],
-    };
-    let finish!: InstanceType<typeof runFinish.RunFinish>;
-    const settlement = new runSettlement.RunSettlement(
+    type FinishArgs = ConstructorParameters<typeof runFinish.RunFinish>;
+    const finish = new runFinish.RunFinish(
       context,
-      unused('humanWaits'),
-      unused('workerQuestions'),
-      unused('worktreeAutosave'),
-      unused('line'),
-      unused('autoResumeScheduler'),
-      unused('taskExecutions'),
-      gateHost,
-      unused<ConstructorParameters<typeof runSettlement.RunSettlement>[8]>('settlementHost', {
-        active,
-        generation: () => undefined,
-        deferParentCompletion: (id: string, humanFinish?: boolean) => finish.deferParentCompletion(id, humanFinish),
+      unused<FinishArgs[1]>('facade', { active, isActive: () => false }),
+      unused<FinishArgs[2]>('peers', {
+        humanWaits: unused<FinishArgs[2]['humanWaits']>('humanWaits', { holdsAgentWaits: () => false }),
+        workerQuestions: unused<FinishArgs[2]['workerQuestions']>('workerQuestions', { unansweredQuestions: () => [] }),
+        workerExecutions: unused<FinishArgs[2]['workerExecutions']>('workerExecutions', { has: () => false }),
+        continuationAcceptance: unused<FinishArgs[2]['continuationAcceptance']>('continuationAcceptance', { generation: () => undefined }),
+        turnNudges: unused<FinishArgs[2]['turnNudges']>('turnNudges', { queueCompletionRefusal }),
+        questionCards: unused<FinishArgs[2]['questionCards']>('questionCards', { closeCardsOnFinish: () => undefined }),
+        worktreeAutosave: unused<FinishArgs[2]['worktreeAutosave']>('worktreeAutosave', { autosaveCleanupBlocker: () => undefined }),
+        taskCleanup: unused<FinishArgs[2]['taskCleanup']>('taskCleanup', { reapTerminalScratch() {}, enforceRetention: async () => {} }),
+        memory: unused<FinishArgs[2]['memory']>('memory', { forgetExecution() {}, releaseIfEnded() {} }),
       }),
+      40,
       'closed',
       'cap',
-    );
-    finish = new runFinish.RunFinish(
-      context,
-      gateHost,
-      settlement,
-      unused('turnSettler'),
-      unused<ConstructorParameters<typeof runFinish.RunFinish>[4]>('turnNudges', { queueCompletionRefusal }),
-      unused('line'),
-      unused<ConstructorParameters<typeof runFinish.RunFinish>[6]>('finishHost', { closeCardsOnFinish: () => undefined }),
     );
 
     const makeParkedPlain = (title: string) => {

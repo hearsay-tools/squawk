@@ -64,7 +64,7 @@ function modules(store: RunStore, root: string, active: Map<string, ActiveRun>, 
   const engineHost = unused<EngineHost>('engine host', {
     active: id => active.get(id), ciSupervisor: () => supervisor, countAutomaticWakes,
     canProceedWithRun: (id, run): run is NonNullable<typeof run> => canProceedWithRun(run, () => stopped(id), value => executionBlockedByRootFinish(store, value)),
-    withdrawSquawkHumanWaits: vi.fn(), isParked: () => false, queueWaitWake: vi.fn(),
+    isParked: () => false, queueWaitWake: vi.fn(),
     abortRegistrations: id => registry.abortRegistrations(id),
   });
   const engine = new WaitEngine(context, engineHost, MAX_AUTO_CONTINUES);

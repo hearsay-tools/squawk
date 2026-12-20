@@ -1,6 +1,6 @@
 import type { RunRecord } from '../../runs/store.ts';
 import type { PastedContent } from '../pasted-content.ts';
-import type { NativeInput, NativeInputRead } from './native-skill-input-queue.ts';
+import type { NativeInput, NativeInputRead } from './input-delivery.ts';
 import { LivenessTimers } from './liveness-timers.ts';
 
 /** A message `deferMessage` buffered before the session opened. `messageId` names its durable
@@ -13,7 +13,7 @@ export interface RunSlot {
   deferredMessages?: DeferredMessage[];
   /** The last attachment number written, owned by `AttachmentWriter`. Absent: seed from disk. */
   imageSeq?: number;
-  /** The last "retained; continuation unavailable" note, owned by `WakeRetries`. */
+  /** The last "retained; continuation unavailable" note, owned by `WakeAdmission`. */
   retainedNote?: string;
   /** A Stop accepted for the worker's current generation, owned by `TaskExecutions`. */
   workerStopped?: true;

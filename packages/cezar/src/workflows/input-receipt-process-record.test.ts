@@ -2,7 +2,7 @@ import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { ABSENT_PROCESS_PID } from '../task-scope/process-enumeration.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { createActiveRun } from './active-run.ts';
-import { sessionResultWithReceipts, type InputReceiptsHost, type InputReceiptSteps } from './run/input-receipts.ts';
+import { InputDelivery, type InputDeliveryFacade, type InputDeliveryPeers } from './run/input-delivery.ts';
 import type { RunModuleContext } from './run/types.ts';
 import { TrackedWork } from './run/tracked-work.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
@@ -65,15 +65,23 @@ it('the receipt setup contract propagates recordProcess failure before marking p
     semaphore: new WorkspaceSemaphore({ home: testHome() }), work: new TrackedWork(), disposed: () => false };
   const state = createActiveRun({ cwd: root, autonomous: false, pendingHumanAsk: false });
   const calls: string[] = [];
-  const host = unused<InputReceiptsHost>('receipts', { openDeliveryScope: () => { calls.push('scope'); }, flushAgentInputs: () => { calls.push('inputs'); } });
-  const steps = unused<InputReceiptSteps>('steps', {
-    flushDeferred: () => { calls.push('deferred'); },
-    recordProcess: (id, pid) => { calls.push('record'); expect([id, pid]).toEqual(['run', ABSENT_PROCESS_PID]); throw Error('record refused'); },
-  });
+  const delivery = new InputDelivery(
+    context,
+    unused<InputDeliveryFacade>('facade', { active: new Map() }),
+    unused<InputDeliveryPeers>('peers', {
+      queuedInput: unused<InputDeliveryPeers['queuedInput']>('queuedInput', { flushDeferred: () => { calls.push('deferred'); } }),
+      workerExecutions: unused<InputDeliveryPeers['workerExecutions']>('workerExecutions', {
+        recordWorkerProcess: (id, pid) => { calls.push('record'); expect([id, pid]).toEqual(['run', ABSENT_PROCESS_PID]); throw Error('record refused'); },
+      }),
+    }),
+    40,
+  );
+  vi.spyOn(delivery, 'openDeliveryScope').mockImplementation(() => { calls.push('scope'); });
+  vi.spyOn(delivery, 'flushAgentInputs').mockImplementation(() => { calls.push('inputs'); return false; });
   vi.spyOn(processes, 'registerRunProcess').mockImplementation(() => { calls.push('register'); });
   const prepared = vi.fn();
   const result = vi.spyOn(runner.session, 'result', 'get');
-  expect(() => sessionResultWithReceipts(context, host, steps, 'run', state, runner.session, prepared)).toThrow('record refused');
+  expect(() => delivery.sessionResultWithReceipts('run', state, runner.session, prepared)).toThrow('record refused');
   // The delivery scope opens before anything can be delivered into the session.
   expect(calls).toEqual(['scope', 'deferred', 'inputs', 'register', 'record']);
   expect(prepared).not.toHaveBeenCalled();

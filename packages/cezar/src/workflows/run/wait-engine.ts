@@ -20,6 +20,7 @@ import { WAIT_KINDS } from './wait-kinds.ts';
 import { registrationReceipt, type RegistrationIdentity } from './wait-registration.ts';
 import { watchDeadline } from './wait-watches.ts';
 import { openRowsOfWait } from './wait-display.ts';
+import { squawkHumanWaitIds } from './human-waits.ts';
 
 export function warnRegistrationRefused(code: WaitErrorCode | AskErrorCode): void {
   console.warn(`[hsq] wait registration refused: ${code}`);
@@ -34,11 +35,9 @@ const deadlineSignal = new AbortController().signal;
 export interface WaitEngineHost extends WaitFeatureServices {
   active(id: string): ActiveRun | undefined;
   isActive(id: string): boolean;
-  providerOwnsInboxInput?(id: string, inputId: string): boolean;
   canProceedWithRun(id: string, run: RunRecord | undefined): run is RunRecord;
   reconcileWorkerWaits(family?: string): void;
   noticeParkedWorkers(id: string): void;
-  withdrawSquawkHumanWaits(id: string): void;
   /** The session that holds a subagent wait's children is live (hearsay-tools/cezarion#2431). */
   subagentSessionLive(id: string): boolean;
   /** Resolve a subagent wait whose session is gone `interrupted`, ending its running children in the transcript (hearsay-tools/cezarion#2431). */
@@ -115,7 +114,10 @@ export class WaitEngine {
   /** Commit, arm and (at a boundary) park on a newly registered wait. A wait opened with the
    *  result its caller already holds arms nothing and resolves with it after the park. */
   open<W extends Wait>(runId: string, state: ActiveRun | undefined, wait: W, options: OpenOptions): OpenResult<W> {
-    if (options.withdraw) this.host.withdrawSquawkHumanWaits(runId);
+    if (options.withdraw) {
+      const ids = squawkHumanWaitIds(this.context.store.getRun(runId));
+      if (ids.length) this.cancel(runId, ids, { onCommitFailure: 'skip', log: `[hsq] human wait checkpoint failed` });
+    }
     if (!this.commitOpened(runId, wait, options.onCommitFailure, options.receipt)) return { status: 'refused' };
     const settled = 'result' in options;
     const hooks = this.startOpened(runId, wait, !settled);

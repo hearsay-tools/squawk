@@ -5,7 +5,7 @@ import type { RunModuleContext } from './types.ts';
 
 interface MaintenanceClaimsHost {
   isActive(runId: string): boolean;
-  autosaveCleanupBlocker(runId: string): unknown;
+  autosaveCleanupBlocker(runId: string): string | undefined;
   hasExecution(runId: string): boolean;
   scheduleScratchCleanup(runId: string): void;
   onMaintenanceReleased?(runId: string): void;
@@ -18,6 +18,9 @@ export class MaintenanceClaims {
   constructor(private readonly context: RunModuleContext, private readonly host: MaintenanceClaimsHost) {}
   /** Whether the run's own resources are claimed. */
   has(runId: string): boolean { return this.reclaiming.has(runId); }
+
+  /** The run's own retained autosave cleanup blocker, without directory lookup. */
+  ownAutosaveCleanupBlocker(runId: string): string | undefined { return this.host.autosaveCleanupBlocker(runId); }
 
   /** Whether a claim holds the run off a start: its own, or one on the run whose directory it
    *  works in. Only the start paths ask this (Continue admission, leaving the line, the worker

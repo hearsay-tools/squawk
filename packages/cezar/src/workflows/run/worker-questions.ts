@@ -33,6 +33,7 @@ import { workerQuestionRouting } from '../question-routing.ts';
 import { WORKER_FALLBACK_NOTE, WORKER_FALLBACK_REPLY_NOTE } from '../turn-end.ts';
 import { historyDeletionPending, rootFinishRequested } from './run-guards.ts';
 import { atContinue } from './launch-read-resolver.ts';
+import { providerOwnsInboxInput } from './inbox-claims.ts';
 import { pendingHumanAskSeq, hasPendingHumanAsk } from './pending-ask-facts.ts';
 import {
   boundAskSeqOfInput,
@@ -58,7 +59,6 @@ interface WorkerQuestionsHost {
   chargeAutomaticWake(id: string): number;
   countAutomaticWakes(id: string): number;
   hasQueuedAgentInputs(id: string): boolean;
-  providerOwnsInboxInput(id: string, input: string): boolean;
   reconcileWorkerWaits(id?: string): void;
   openHumanAlias(id: string, state: ActiveRun | undefined, via: WaitVia, card?: AskRequest): HumanWaitEntry | undefined;
   prepareHumanAsk(state: ActiveRun): void;
@@ -789,7 +789,7 @@ export class WorkerQuestions {
    *  task's queued answer to a question that closed. */
   retireUnreadParentQuestion(parentId: string, requestId: string): void {
     const input = this.context.store.getRun(parentId)?.agentInputs?.find(entry => entry.id === requestId);
-    if (!input || input.consumedAt || hasLiveInboxClaim(input) || this.host.providerOwnsInboxInput(parentId, requestId)) return;
+    if (!input || input.consumedAt || hasLiveInboxClaim(input) || providerOwnsInboxInput(this.context.store, this.host.active, parentId, requestId)) return;
     this.host.deleteUnreadInput(parentId, requestId);
     if (input.deliveredAt) this.context.store.commitAgentInputsUnconfirmed(parentId, [requestId]);
     else this.context.store.commitAgentInputs(parentId, (this.context.store.getRun(parentId)?.agentInputs ?? []).filter(entry => entry.id !== requestId));

@@ -7,7 +7,6 @@ import { atContinue } from './launch-read-resolver.ts';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import { hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import { holdsOwedResults, isSquawkHumanWait, openWaits } from '../waits.ts';
-import type { ContinueRunOptions } from '../continuation-admission.ts';
 import type { TaskScratchCleanup } from '../../runs/scratch-cleanup.ts';
 import type { HumanWaits } from './human-waits.ts';
 import type { InboxClaims } from './inbox-claims.ts';
@@ -16,50 +15,41 @@ import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
 import { retireStaleQueuedAnswers } from './pending-question-answer.ts';
 import { ciWorkflowResumeStepIndex } from './workflow-position.ts';
 import type { RunRecord } from '../../runs/store.ts';
+import type { RunLookup } from '../../runs/ports.ts';
 import { supervisedByFamilyRecord, supervisorIdOf } from '../../runs/task-rights.ts';
-import type { RunModuleContext } from './types.ts';
-import { familyOf, rootFinishRequested } from './run-guards.ts';
+import type { FacadeHost, RunModuleContext } from './types.ts';
+import { familyOf, rootFinishRequested, workerExecutionStopped } from './run-guards.ts';
 import type { FamilyReconciler } from './family-reconciler.ts';
 import type { WorkerQuestions } from './worker-questions.ts';
 import type { AutoResumeScheduler } from './auto-resume.ts';
+import type { TaskExecutions } from './task-executions.ts';
+import type { RunControl } from './run-control.ts';
+import type { InputDelivery } from './input-delivery.ts';
+import type { WakeAdmission } from './wake-admission.ts';
+import type { RunFinish } from './run-finish.ts';
+import type { CardController } from './card-controller.ts';
+import type { RunLine } from './run-line.ts';
 import { isTerminalStatus } from './task-execution-ended.ts';
 import { recoverInterruptedReclaims } from '../../workspaces/task-removal.ts';
 
-interface RunRecoveryHost {
-  waitEngine: WaitEngine;
-  workerScratchCleanup: TaskScratchCleanup; humanWaits: HumanWaits;
-  inboxClaims: InboxClaims; orphans: TaskOrphans;
-  isActive(id: string): boolean; workerExecutionStopped(id: string): boolean;
-  cancel(id: string): unknown;
-  continueRun(id: string, opts: ContinueRunOptions, defer: boolean): { ok: boolean; error?: string };
-  reviveQueuedRun(run: RunRecord, reason: string): Promise<void>;
-  requeueInterruptedRun(run: RunRecord, step: RunRecord['currentStepId']): boolean;
-  checkpointRestartContext(run: RunRecord): RunRecord;
-  deliverConversationInput(id: string): void; answerRoutedQuestion(id: string): void;
-  queueWaitWake(id: string): void; owesWake(run: RunRecord): boolean;
-  settleOrphanedWorkerExecution(id: string): boolean; settleRequestedRootFinish(id: string): Promise<void>;
-  settleSuccess(id: string): Promise<void>; reconcileWorkerWaits(family?: string): void;
-  finishNonWorkerExecution(id: string): void;
-  reconcileCards?(family?: string): Promise<void>;
-  pump(): Promise<void>; recover(family?: string): Promise<void>;
-}
-
-export class RunRecovery {
+/** Layer-1 recovery scope gate shared by scheduler, input delivery, wake admission and recovery. */
+export class RecoveryGate {
   /** What the recovery in progress covers: every run at boot (`family` undefined), or the one
    *  family an adoption hands it (#779, plan step 3). Undefined: no recovery in progress. */
   private recoveryScope: { family?: string } | undefined;
   /** Settles when the recovery in progress (if any) has finished. */
   private recoveryInFlight: Promise<void> | undefined;
-  /** Adoptions of dead processes' runs, one at a time (`adoptOrphanedRun`). */
-  private adoptionTail: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly context: RunModuleContext, private readonly familyReconciler: FamilyReconciler,
-    private readonly workerQuestions: WorkerQuestions, private readonly autoResumeScheduler: AutoResumeScheduler,
-    private readonly host: RunRecoveryHost, private readonly restartContinuationPrompt: string) {}
+  constructor(private readonly store: RunLookup) {}
 
   /** Whether any recovery is in progress: one at a time (`recover`), and `pump` waits for it. */
   get recovering(): boolean {
     return this.recoveryScope !== undefined;
+  }
+
+  /** Wait for the active recovery pass, if any, to settle. */
+  async waitIdle(): Promise<void> {
+    while (this.recovering && this.recoveryInFlight) await this.recoveryInFlight;
   }
 
   /**
@@ -72,79 +62,146 @@ export class RunRecovery {
     const scope = this.recoveryScope;
     if (!scope) return false;
     if (scope.family === undefined) return true;
-    const record = typeof run === 'string' ? this.context.store.getRun(run) : run;
+    const record = typeof run === 'string' ? this.store.getRun(run) : run;
     return record !== undefined && familyOf(record) === scope.family;
+  }
+
+  async withScope<T>(familyRootId: string | undefined, work: () => Promise<T>): Promise<T> {
+    this.recoveryScope = { ...(familyRootId === undefined ? {} : { family: familyRootId }) };
+    let settled!: () => void;
+    this.recoveryInFlight = new Promise<void>((resolve) => { settled = resolve; });
+    try {
+      return await work();
+    } finally {
+      this.recoveryScope = undefined;
+      this.recoveryInFlight = undefined;
+      settled();
+    }
+  }
+}
+
+export type RunRecoveryFacade = Pick<
+  FacadeHost,
+  | 'isActive'
+  | 'cancel'
+  | 'continueRun'
+  | 'deliverConversationInput'
+  | 'settleOrphanedWorkerExecution'
+  | 'reconcileWorkerWaits'
+  | 'finishNonWorkerExecution'
+  | 'recover'
+>;
+
+export interface RunRecoveryPeers {
+  readonly recoveryGate: RecoveryGate;
+  readonly familyReconciler: Pick<FamilyReconciler, 'setRecoveryFactsPending' | 'reconcileRecoveryWorkerFamilies' | 'reapDeferredScratch' | 'liveFamilyMembers' | 'familyMembers'>;
+  readonly workerQuestions: Pick<WorkerQuestions, 'recoverWorkerMessages' | 'closeRoutedQuestions' | 'closeQuestion' | 'supersedeWorkerFallback' | 'retireUnreadParentQuestion'>;
+  readonly autoResumeScheduler: Pick<AutoResumeScheduler, 'reconcileAutoResumes'>;
+  readonly waitEngine: WaitEngine;
+  readonly workerScratchCleanup: Pick<TaskScratchCleanup, 'recover' | 'schedule'>;
+  readonly humanWaits: Pick<HumanWaits, 'withdrawSquawkHumanWaits' | 'unsurfacedHumanWait' | 'surfaceHumanWait'>;
+  readonly inboxClaims: Pick<InboxClaims, 'armInboxClaimExpiry'>;
+  readonly orphans: Pick<TaskOrphans, 'armOrphanReprobe'>;
+  readonly workerExecutions: Pick<TaskExecutions, 'isStopped'>;
+  readonly runControl: Pick<RunControl, 'reviveQueuedRun' | 'requeueInterruptedRun' | 'checkpointRestartContext'>;
+  readonly inputDelivery: Pick<InputDelivery, 'answerRoutedQuestion'>;
+  readonly wakeAdmission: Pick<WakeAdmission, 'queueWaitWake' | 'owesWake'>;
+  readonly runFinish: Pick<RunFinish, 'settleRequestedRootFinish' | 'settleSuccess'>;
+  readonly cardController?: Pick<CardController, 'reconcileAll'> | undefined;
+  readonly line: Pick<RunLine, 'pump'>;
+}
+
+export class RunRecovery {
+  /** Adoptions of dead processes' runs, one at a time (`adoptOrphanedRun`). */
+  private adoptionTail: Promise<unknown> = Promise.resolve();
+
+  constructor(
+    private readonly context: RunModuleContext,
+    private readonly facade: RunRecoveryFacade,
+    private readonly peers: RunRecoveryPeers,
+    private readonly restartContinuationPrompt: string,
+  ) {}
+
+  /** Whether any recovery is in progress: one at a time (`recover`), and `pump` waits for it. */
+  get recovering(): boolean {
+    return this.peers.recoveryGate.recovering;
+  }
+
+  /** Whether a recovery in progress holds this run. */
+  recoveringRun(run: RunRecord | string | undefined): boolean {
+    return this.peers.recoveryGate.recoveringRun(run);
+  }
+
+  private workerStopped(runId: string): boolean {
+    return workerExecutionStopped(this.context.store, runId, id => this.peers.workerExecutions.isStopped(id));
   }
 
   async recover(familyRootId?: string): Promise<void> {
     // A store that could not open (#779) knows none of its runs: recovering it would read "none".
     if (this.context.disposed() || this.recovering || this.context.store.unavailable) return;
-    this.recoveryScope = { ...(familyRootId === undefined ? {} : { family: familyRootId }) };
-    let settled!: () => void;
-    this.recoveryInFlight = new Promise<void>((resolve) => { settled = resolve; });
     const inScope = (run: RunRecord) => familyRootId === undefined || familyOf(run) === familyRootId;
     let recoveredNonWorkerIds: string[] = [];
-    try {
-    this.familyReconciler.setRecoveryFactsPending(true);
-    await this.context.store.transcriptFacts.prepareRecoveryFacts(familyRootId);
-    if (this.context.disposed()) return;
-    // Public terminal state can precede the private completion checkpoint. Such a family
-    // has no live/deferred anchor, but orphan settlement still appends its lifecycle event.
-    // Prepare only eligible starting generations' families before any repair mutation;
-    // retain IDs, never an ownership or execution snapshot, across readiness.
-    const { orphanIds, orphanFactIds } = this.collectOrphanGenerations(familyRootId, inScope);
-    await this.context.store.transcriptFacts.prepareTranscriptFacts(orphanFactIds);
-    if (this.context.disposed()) return;
-    this.familyReconciler.setRecoveryFactsPending(false);
-    // Recovery reads the live set (#779): `listRuns()` is the runs `open` loaded by the `live`
-    // column, and finished runs have nothing to recover. The orphan passes below also scan
-    // `runs/*.execution.json` and indexed worker IDs.
-    this.recoverUnreadInputs(inScope);
-    // #469: a generation whose processes died with the old controller is finalized first, so it
-    // re-launches through the ordinary Continue path; live task scratch is retained.
-    // Any task, finished or not, may hold a generation a dead controller left `starting`. Its
-    // private proof is read first, so only those tasks' records are decoded: settling and
-    // re-probing are no-ops for every other proof phase.
-    // Another process's tasks are its own to settle.
-    this.settleOrphanGenerations(orphanIds, inScope);
-    this.host.reconcileWorkerWaits(familyRootId);
-    const live = this.context.store
-      .queries.listRuns()
-      .filter((r) => inScope(r) && ['queued', 'waiting', 'running'].includes(r.status))
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    recoveredNonWorkerIds = live.filter((r) => r.delegation?.role !== 'worker').map((r) => r.id);
-    // Scratch cleanup discovers private evidence independently of the salvageable run index.
-    // Terminal worker cleanup/retries and the generic orphan sweep share this boundary. An
-    // adopted family only schedules its own members: the sweep belongs to restart.
-    this.recoverWorkerScratch(familyRootId);
-    for (const run of live) {
-      // Await only what the run hands back, so a run that settles nothing recovers without
-      // yielding to the work an earlier run started.
-      const settling = this.recoverLiveRun(run);
-      if (settling) await settling;
-    }
-    if (familyRootId === undefined) {
-      if (this.context.store.queries.listRunsWithWorktree().some(run => run.workspaceRemoval?.mode === 'reclaim')) {
-        await recoverInterruptedReclaims(this.context.repoRoot, this.context.store).catch(() => undefined);
+    const completed = await this.peers.recoveryGate.withScope(familyRootId, async () => {
+      try {
+        this.peers.familyReconciler.setRecoveryFactsPending(true);
+        await this.context.store.transcriptFacts.prepareRecoveryFacts(familyRootId);
+        if (this.context.disposed()) return false;
+        // Public terminal state can precede the private completion checkpoint. Such a family
+        // has no live/deferred anchor, but orphan settlement still appends its lifecycle event.
+        // Prepare only eligible starting generations' families before any repair mutation;
+        // retain IDs, never an ownership or execution snapshot, across readiness.
+        const { orphanIds, orphanFactIds } = this.collectOrphanGenerations(familyRootId, inScope);
+        await this.context.store.transcriptFacts.prepareTranscriptFacts(orphanFactIds);
+        if (this.context.disposed()) return false;
+        this.peers.familyReconciler.setRecoveryFactsPending(false);
+        // Recovery reads the live set (#779): `listRuns()` is the runs `open` loaded by the `live`
+        // column, and finished runs have nothing to recover. The orphan passes below also scan
+        // `runs/*.execution.json` and indexed worker IDs.
+        this.recoverUnreadInputs(inScope);
+        // #469: a generation whose processes died with the old controller is finalized first, so it
+        // re-launches through the ordinary Continue path; live task scratch is retained.
+        // Any task, finished or not, may hold a generation a dead controller left `starting`. Its
+        // private proof is read first, so only those tasks' records are decoded: settling and
+        // re-probing are no-ops for every other proof phase.
+        // Another process's tasks are its own to settle.
+        this.settleOrphanGenerations(orphanIds, inScope);
+        this.facade.reconcileWorkerWaits(familyRootId);
+        const live = this.context.store
+          .queries.listRuns()
+          .filter((r) => inScope(r) && ['queued', 'waiting', 'running'].includes(r.status))
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        recoveredNonWorkerIds = live.filter((r) => r.delegation?.role !== 'worker').map((r) => r.id);
+        // Scratch cleanup discovers private evidence independently of the salvageable run index.
+        // Terminal worker cleanup/retries and the generic orphan sweep share this boundary. An
+        // adopted family only schedules its own members: the sweep belongs to restart.
+        this.recoverWorkerScratch(familyRootId);
+        for (const run of live) {
+          // Await only what the run hands back, so a run that settles nothing recovers without
+          // yielding to the work an earlier run started.
+          const settling = this.recoverLiveRun(run);
+          if (settling) await settling;
+        }
+        if (familyRootId === undefined) {
+          if (this.context.store.queries.listRunsWithWorktree().some(run => run.workspaceRemoval?.mode === 'reclaim')) {
+            await recoverInterruptedReclaims(this.context.repoRoot, this.context.store).catch(() => undefined);
+          }
+          await this.peers.familyReconciler.reconcileRecoveryWorkerFamilies();
+        }
+        return !this.context.disposed();
+      } finally {
+        this.peers.familyReconciler.setRecoveryFactsPending(false);
       }
-      await this.familyReconciler.reconcileRecoveryWorkerFamilies();
-    }
-    if (this.context.disposed()) return;
-    } finally {
-      this.familyReconciler.setRecoveryFactsPending(false);
-      this.recoveryScope = undefined;
-      this.recoveryInFlight = undefined;
-      settled();
-    }
-    this.familyReconciler.reapDeferredScratch();
+    });
+    if (!completed) return;
+    this.peers.familyReconciler.reapDeferredScratch();
     for (const id of recoveredNonWorkerIds) {
       const current = this.context.store.getRun(id);
-      if (current && isTerminalStatus(current.status) && !this.host.isActive(id)) {
-        this.host.finishNonWorkerExecution(id);
+      if (current && isTerminalStatus(current.status) && !this.facade.isActive(id)) {
+        this.facade.finishNonWorkerExecution(id);
       }
     }
     // Only a family with a live member has anyone left to route to or fall back from.
-    this.workerQuestions.recoverWorkerMessages(familyRootId === undefined ? this.familyReconciler.liveFamilyMembers() : this.familyReconciler.familyMembers(familyRootId), familyRootId);
+    this.peers.workerQuestions.recoverWorkerMessages(familyRootId === undefined ? this.peers.familyReconciler.liveFamilyMembers() : this.peers.familyReconciler.familyMembers(familyRootId), familyRootId);
     // A parent reply accepted just before the crash still answers its worker (#505), and only a
     // live worker takes one.
     this.answerRecoveredRoutedQuestions(inScope);
@@ -155,18 +212,18 @@ export class RunRecovery {
     // routinely longer than a Squawk session, so the deadline is durable and the timer is rebuilt
     // from it. `pump()` reconciles again on every sweep, so this is the fast path, not the only
     // one — see `reconcileAutoResumes`.
-    this.autoResumeScheduler.reconcileAutoResumes();
-    await this.host.reconcileCards?.(familyRootId);
-    void this.host.pump();
+    this.peers.autoResumeScheduler.reconcileAutoResumes();
+    await this.peers.cardController?.reconcileAll(familyRootId);
+    void this.peers.line.pump();
   }
 
   adoptOrphanedRun(runId: string, opts: { stop?: boolean } = {}): Promise<boolean> {
     const adoption = this.adoptionTail.then(async () => {
-      while (this.recovering && this.recoveryInFlight) await this.recoveryInFlight;
+      await this.peers.recoveryGate.waitIdle();
       if (this.context.disposed()) return false;
       const family = this.context.store.claims.adoptFamily(runId, opts);
       if (family === undefined) return false;
-      await this.host.recover(family);
+      await this.facade.recover(family);
       return true;
     });
     this.adoptionTail = adoption.catch(() => undefined);
@@ -210,10 +267,10 @@ export class RunRecovery {
   private recoverUnreadInputs(inScope: (run: RunRecord) => boolean): void {
     for (const run of this.context.store.queries.listRuns().filter(inScope)) {
       // A restarted controller cannot answer an old transport's permission RPC.
-      if (!this.host.isActive(run.id) && run.hasPendingPermission) {
+      if (!this.facade.isActive(run.id) && run.hasPendingPermission) {
         // A permission wait interrupted an unfinished native turn. Route it
         // through interrupted-turn recovery, never the settled-worker fallback.
-        if (run.status === 'waiting' && !run.stopping && !this.host.workerExecutionStopped(run.id)) {
+        if (run.status === 'waiting' && !run.stopping && !this.workerStopped(run.id)) {
           this.context.store.move(run.id, 'resume', {
             hasPendingPermission: false,
             ...(run.pendingFinish !== undefined ? { pendingFinish: undefined } : {}),
@@ -222,10 +279,10 @@ export class RunRecovery {
         else this.context.store.updateRun(run.id, { hasPendingPermission: false });
       }
       this.context.store.clearExpiredInboxClaims(run.id, new Date().toISOString());
-      this.host.inboxClaims.armInboxClaimExpiry(run.id);
+      this.peers.inboxClaims.armInboxClaimExpiry(run.id);
       // #505: the session that accepted this input died before the model read it.
       // Delivery is at-least-once: the replay keeps the input's ID in its text.
-      if (['queued', 'running', 'waiting'].includes(run.status) && !this.host.isActive(run.id)) {
+      if (['queued', 'running', 'waiting'].includes(run.status) && !this.facade.isActive(run.id)) {
         const replayed = this.context.store.requeueAwaitingReadInputs(run.id);
         if (replayed.length) this.context.store.eventLog.appendEvent(run.id, { type: 'note', message: `replaying ${replayed.length} message${replayed.length === 1 ? '' : 's'} accepted before the restart but not read` });
       }
@@ -238,14 +295,14 @@ export class RunRecovery {
       const run = this.context.store.getRun(id);
       if (!run || !inScope(run)) continue;
       if (this.context.store.taskExecutions.proofUndecided(id) && !this.context.store.claims.writeRefusal(id) &&
-        !this.host.settleOrphanedWorkerExecution(id)) this.host.orphans.armOrphanReprobe(id);
+        !this.facade.settleOrphanedWorkerExecution(id)) this.peers.orphans.armOrphanReprobe(id);
     }
   }
 
   /** Restart sweeps every worker's scratch; an adopted family schedules only its own members. */
   private recoverWorkerScratch(familyRootId: string | undefined): void {
-    if (familyRootId === undefined) this.host.workerScratchCleanup.recover();
-    else for (const run of this.familyReconciler.familyMembers(familyRootId)) this.host.workerScratchCleanup.schedule(run.id);
+    if (familyRootId === undefined) this.peers.workerScratchCleanup.recover();
+    else for (const run of this.peers.familyReconciler.familyMembers(familyRootId)) this.peers.workerScratchCleanup.schedule(run.id);
   }
 
   /**
@@ -253,23 +310,23 @@ export class RunRecovery {
    * re-queue or a settlement), else `undefined`.
    */
   private recoverLiveRun(found: RunRecord): Promise<void> | undefined {
-    if (this.host.isActive(found.id)) return undefined;
-    if (this.host.workerExecutionStopped(found.id)) return undefined;
+    if (this.facade.isActive(found.id)) return undefined;
+    if (this.workerStopped(found.id)) return undefined;
     if (this.recoveryLeavesWorkerToRoot(found)) return undefined;
-    if (rootFinishRequested(this.context.store, found.id)) return this.host.settleRequestedRootFinish(found.id);
+    if (rootFinishRequested(this.context.store, found.id)) return this.peers.runFinish.settleRequestedRootFinish(found.id);
     // A usage-limit hold ran no process, so nothing was interrupted: its waits re-arm and resolve,
     // and `reconcileAutoResumes` re-arms the resume that delivers them (hearsay-tools/cezarion#1236).
     if (isUsageLimitHold(found)) {
-      this.host.waitEngine.rearm(found);
+      this.peers.waitEngine.rearm(found);
       return undefined;
     }
     const run = this.reconcileRecoveredAsk(found);
     if (this.parkRecoveredRun(run)) return undefined;
     // A pending question or a queued message leaves the waits open: they re-arm, and a result
     // still wakes the run.
-    this.host.waitEngine.rearm(run);
-    if (run.status === 'queued') return this.host.reviveQueuedRun(run, 'cezar restarted');
-    this.host.deliverConversationInput(run.id);
+    this.peers.waitEngine.rearm(run);
+    if (run.status === 'queued') return this.peers.runControl.reviveQueuedRun(run, 'cezar restarted');
+    this.facade.deliverConversationInput(run.id);
     if (run.status === 'waiting') return this.recoverClosedWaitingRun(run);
     this.recoverInterruptedRun(run);
     return undefined;
@@ -286,26 +343,26 @@ export class RunRecovery {
       const supervisorId = supervisorIdOf(run)!;
       const supervisor = this.context.store.getRun(supervisorId);
       if (!supervisor || !['queued', 'running', 'waiting'].includes(supervisor.status)) {
-        if (supervisor) this.workerQuestions.closeRoutedQuestions(supervisor.id);
+        if (supervisor) this.peers.workerQuestions.closeRoutedQuestions(supervisor.id);
         else {
           const ask = this.context.store.transcriptFacts.transcriptFacts(run.id).pendingAsk;
-          if (ask) this.workerQuestions.closeQuestion(run.id, ask.seq, 'parent-stopped');
+          if (ask) this.peers.workerQuestions.closeQuestion(run.id, ask.seq, 'parent-stopped');
         }
-        this.host.cancel(run.id);
+        this.facade.cancel(run.id);
         return true;
       }
     }
     const parent = this.context.store.getRun(run.delegation.parentRunId);
     if (parent?.delegation?.role !== 'root') return false;
     if (parent.status === 'failed') {
-      this.workerQuestions.closeRoutedQuestions(parent.id);
+      this.peers.workerQuestions.closeRoutedQuestions(parent.id);
       return false;
     }
     if (['done', 'review', 'cancelled'].includes(parent.status)) {
       // The family pass skips a parent while recovery holds it: its workers' questions close here,
       // before the cancel, an accepted reply still waiting included (hearsay-tools/cezarion#2410).
-      this.workerQuestions.closeRoutedQuestions(parent.id);
-      this.host.cancel(run.id);
+      this.peers.workerQuestions.closeRoutedQuestions(parent.id);
+      this.facade.cancel(run.id);
       return true;
     }
     return Boolean(parent.delegation.finishRequestedAt);
@@ -319,9 +376,9 @@ export class RunRecovery {
     const askSeq = pendingHumanAskSeq(this.context.store.transcriptFacts, runId);
     const human = WAIT_KINDS.human.select(openWaits(this.context.store.getRun(runId) ?? {}));
     if (askSeq === undefined || !this.context.store.getRun(runId) || human.some(wait => !isSquawkHumanWait(wait) || wait.askSeq === askSeq)) return false;
-    this.host.humanWaits.withdrawSquawkHumanWaits(runId);
+    this.peers.humanWaits.withdrawSquawkHumanWaits(runId);
     if (WAIT_KINDS.human.select(openWaits(this.context.store.getRun(runId) ?? {})).length) return false;
-    return this.host.waitEngine.open(runId, undefined, WAIT_KINDS.human.recoveredEntry(askSeq), {
+    return this.peers.waitEngine.open(runId, undefined, WAIT_KINDS.human.recoveredEntry(askSeq), {
       withdraw: false, onCommitFailure: { log: `[hsq] human wait checkpoint failed` }, park: false,
     }).status === 'opened';
   }
@@ -348,16 +405,16 @@ export class RunRecovery {
     let run = found;
     // A worker no process survived for is a closed session: Squawk's fallback question goes as at an
     // idle close, and the worker recovers as its plain park did (hearsay-tools/cezarion#1301).
-    if (supervisorIdOf(run) !== undefined && run.status === 'waiting' && this.workerQuestions.supersedeWorkerFallback(run.id)) run = this.context.store.getRun(run.id)!;
+    if (supervisorIdOf(run) !== undefined && run.status === 'waiting' && this.peers.workerQuestions.supersedeWorkerFallback(run.id)) run = this.context.store.getRun(run.id)!;
     // A run saved with an open ask converts once into an open question card on the card barrier
     // (hearsay-tools/squawk#5226, spec §7). A question card whose ask was saved and whose card
     // write was not is restored on its barrier.
     // Squawk's own wait not replaced by that ask is withdrawn, as a live ask withdraws it.
-    const converted = convertSavedAsks(this.context.store, this.host.waitEngine, run.id);
-    const demoted = demoteRecoveredNativeCards(this.context.store, this.host.waitEngine, run.id);
+    const converted = convertSavedAsks(this.context.store, this.peers.waitEngine, run.id);
+    const demoted = demoteRecoveredNativeCards(this.context.store, this.peers.waitEngine, run.id);
     const restored = restoreUnsavedAskCards(this.context.store, run.id);
     if (converted || demoted || restored) {
-      this.host.humanWaits.withdrawSquawkHumanWaits(run.id);
+      this.peers.humanWaits.withdrawSquawkHumanWaits(run.id);
       run = this.context.store.getRun(run.id)!;
     }
     if (this.adoptTranscriptGate(run.id)) run = this.context.store.getRun(run.id)!;
@@ -366,15 +423,15 @@ export class RunRecovery {
     if (this.settleAnsweredLegacyAsk(run.id)) run = this.context.store.getRun(run.id)!;
     // Delivery-time guard on recovery: retire any queued question answer whose ask already closed
     // before `parkRecoveredRun` decides whether to park (hearsay-tools/squawk#4779).
-    return retireStaleQueuedAnswers(this.context.store, (id, req) => this.workerQuestions.retireUnreadParentQuestion(id, req), run.id).run ?? run;
+    return retireStaleQueuedAnswers(this.context.store, (id, req) => this.peers.workerQuestions.retireUnreadParentQuestion(id, req), run.id).run ?? run;
   }
 
   /** True when the recovered run stays parked: on a human wait, a pending question or its waits. */
   private parkRecoveredRun(run: RunRecord): boolean {
     // hearsay-tools/cezarion#1234: a crash after a human wait's registration and before its turn
     // end shows the question now. The run waits on the user, its other waits re-armed.
-    if (this.host.humanWaits.unsurfacedHumanWait(run.id)) {
-      this.host.humanWaits.surfaceHumanWait(run.id, undefined);
+    if (this.peers.humanWaits.unsurfacedHumanWait(run.id)) {
+      this.peers.humanWaits.surfaceHumanWait(run.id, undefined);
       this.parkOnOpenWaits(run);
       return true;
     }
@@ -384,8 +441,8 @@ export class RunRecovery {
       // Only the durable, explicitly human payload may resume an unanswered
       // question. A refused recovery leaves attention, not terminal failure.
       if (run.continuationMessage?.origin === 'human') {
-        const restarted = this.host.checkpointRestartContext(run);
-        this.host.continueRun(restarted.id, {}, true);
+        const restarted = this.peers.runControl.checkpointRestartContext(run);
+        this.facade.continueRun(restarted.id, {}, true);
       }
       return true;
     }
@@ -400,8 +457,8 @@ export class RunRecovery {
       // An accepted human continuation that crashed before opening-input delivery still owes its
       // turn beside the re-armed waits (e.g. human correction while a `kind: 'card'` barrier stays open).
       if (replayHuman) {
-        const restarted = this.host.checkpointRestartContext(this.context.store.getRun(run.id) ?? run);
-        this.host.continueRun(restarted.id, {}, true);
+        const restarted = this.peers.runControl.checkpointRestartContext(this.context.store.getRun(run.id) ?? run);
+        this.facade.continueRun(restarted.id, {}, true);
       }
       return true;
     }
@@ -414,7 +471,7 @@ export class RunRecovery {
     const hasPendingFinishWatch = run.pendingFinish !== undefined
       && (run.waits ?? []).some(wait => wait.phase === 'open' && isPrWait(wait) && wait.watchId === run.pendingFinish?.watchId);
     this.context.store.move(run.id, 'park', run.pendingFinish !== undefined && !hasPendingFinishWatch ? { pendingFinish: undefined } : {});
-    this.host.waitEngine.rearm(run);
+    this.peers.waitEngine.rearm(run);
   }
 
   /**
@@ -435,7 +492,7 @@ export class RunRecovery {
     if (ciWorkflowResumeStepIndex(run) >= 0) {
       // CI ACK retires the wait, but not the failed workflow source. A closed
       // worker at this boundary must resume before its remaining checks run.
-      const resumed = this.host.continueRun(run.id, { text: this.restartContinuationPrompt }, true);
+      const resumed = this.facade.continueRun(run.id, { text: this.restartContinuationPrompt }, true);
       this.context.store.eventLog.appendEvent(run.id, { type: 'lifecycle', message: resumed.ok
         ? 'cezar restarted — resuming the worker CI recovery from its last session'
         : `Squawk restarted — could not resume worker CI recovery (${resumed.error ?? 'unknown'})` });
@@ -451,7 +508,7 @@ export class RunRecovery {
       type: 'lifecycle',
       message: 'cezar restarted — the open worker session was settled',
     });
-    return this.host.settleSuccess(run.id);
+    return this.peers.runFinish.settleSuccess(run.id);
   }
 
   /** A recovered run whose structured question cannot be answered fails with its open steps. */
@@ -463,12 +520,12 @@ export class RunRecovery {
   private recoverInterruptedRun(found: RunRecord): void {
     // `running`: the process died mid-turn. Mark it interrupted (the state
     // continueRun expects), then pick the work back up from the last session.
-    const run = this.host.checkpointRestartContext(found);
+    const run = this.peers.runControl.checkpointRestartContext(found);
     const interruptedStepId = run.currentStepId;
     // The exit fails its running steps with the interrupted error and keeps a waiting one (B11).
     this.context.store.move(run.id, 'fail-interrupted');
-    if (this.host.requeueInterruptedRun(run, interruptedStepId)) return;
-    const resumed = this.host.continueRun(
+    if (this.peers.runControl.requeueInterruptedRun(run, interruptedStepId)) return;
+    const resumed = this.facade.continueRun(
       run.id,
       {
         text: atContinue.prompt(run, this.restartContinuationPrompt),
@@ -485,7 +542,7 @@ export class RunRecovery {
 
   /** Delivers the supervisor answers queued for each supervised task in scope. */
   private answerRecoveredRoutedQuestions(inScope: (run: RunRecord) => boolean): void {
-    for (const run of this.context.store.queries.listRuns().filter(inScope)) if (supervisorIdOf(run) !== undefined) this.host.answerRoutedQuestion(run.id);
+    for (const run of this.context.store.queries.listRuns().filter(inScope)) if (supervisorIdOf(run) !== undefined) this.peers.inputDelivery.answerRoutedQuestion(run.id);
   }
 
   /** Re-arms each live run's waits, or queues the wake it owes. */
@@ -493,11 +550,11 @@ export class RunRecovery {
     for (const run of this.context.store.queries.listRuns()) {
       // A terminal row keeps its waits (and stays live) until something cancels them. A failed run
       // that owes results keeps them for a human, and its open waits still resolve without a wake.
-      if (run.waits?.length && holdsOwedResults(run)) this.host.waitEngine.rearm(run);
-      else if (run.waits?.length && !['running', 'waiting', 'queued'].includes(run.status)) this.host.waitEngine.cancelAll(run.id);
-      else if (run.waits?.length) this.host.queueWaitWake(run.id);
+      if (run.waits?.length && holdsOwedResults(run)) this.peers.waitEngine.rearm(run);
+      else if (run.waits?.length && !['running', 'waiting', 'queued'].includes(run.status)) this.peers.waitEngine.cancelAll(run.id);
+      else if (run.waits?.length) this.peers.wakeAdmission.queueWaitWake(run.id);
       // A message the recovery window held back is a wake of its own (hearsay-tools/cezarion#1235).
-      else if (['running', 'waiting', 'queued'].includes(run.status) && this.host.owesWake(run)) this.host.queueWaitWake(run.id);
+      else if (['running', 'waiting', 'queued'].includes(run.status) && this.peers.wakeAdmission.owesWake(run)) this.peers.wakeAdmission.queueWaitWake(run.id);
     }
   }
 }

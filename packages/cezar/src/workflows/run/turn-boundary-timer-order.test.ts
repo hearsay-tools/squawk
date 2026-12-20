@@ -3,26 +3,40 @@ import { observationClock } from '../../core/observation-clock.testkit.ts';
 import { unused } from '../unused.testkit.ts';
 import { boundaryOrderFixture } from './boundary-order.testkit.ts';
 import { clearIdleTimer } from './input-timers.ts';
-import { TurnNudges } from './turn-nudges.ts';
-import * as completion from './completion-gate.ts';
+import { TurnNudges, type TurnNudgesFacade, type TurnNudgesPeers } from './turn-nudges.ts';
+import * as turnEndModule from '../turn-end.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
 
 function fixture(autonomous = false) {
   const time = observationClock(() => /\bat (?:[^ (\n]+\.)?(?:armIdleTimer|armNoWaitNudgeReplyTimer) \(/.test(new Error().stack ?? ''));
   const f = boundaryOrderFixture(autonomous);
-  type Args = ConstructorParameters<typeof TurnNudges>;
-  const host = unused<Args[4]>('nudges', {
-    active: f.active, workerExecutionStopped: () => false, executionBlockedByRootFinish: () => false,
-    countAutomaticWakes: () => 0, hasQueuedAgentInputs: () => false,
-    submitAgentInput: vi.fn(() => { f.log.push('submit'); return true; }),
-    chargeAutomaticWake: () => { f.log.push('charge'); return 1; },
-    armIdleTimer: (...args) => f.settler.armIdleTimer(...args),
-    resumeParkedRun: () => { f.log.push('resume'); },
-    openTurnEndHumanWait: (...args) => f.settler.openTurnEndHumanWait(...args),
-    settledTurnOutcome: (_id, _entry, outcome) => { f.log.push('outcome'); return outcome; },
+  vi.spyOn(turnEndModule, 'settledTurnOutcome').mockImplementation((_id, _entry, outcome) => {
+    f.log.push('outcome');
+    return outcome;
   });
-  const nudges = new TurnNudges(f.context, f.humanWaits, f.line, unused<Args[3]>('completion gate'), host, 40, 'workers remain', 300_000);
-  return { ...f, time, host, nudges };
+  const submitAgentInput = vi.fn(() => { f.log.push('submit'); return true; });
+  const completionRefusal = vi.fn<TurnNudgesPeers['runFinish']['completionRefusal']>(() => undefined);
+  const peers = unused<TurnNudgesPeers>('nudgesPeers', {
+    humanWaits: f.humanWaits,
+    line: f.line,
+    workerExecutions: unused<TurnNudgesPeers['workerExecutions']>('workerExecutions', { isStopped: () => false }),
+    runFinish: unused<TurnNudgesPeers['runFinish']>('runFinish', { completionRefusal }),
+    wakeAdmission: unused<TurnNudgesPeers['wakeAdmission']>('wakeAdmission', {
+      automaticWakes: () => 0,
+      chargeAutomaticWake: () => { f.log.push('charge'); return 1; },
+    }),
+    inputDelivery: unused<TurnNudgesPeers['inputDelivery']>('inputDelivery', {
+      hasQueuedAgentInputs: () => false,
+      submitAgentInput,
+      resumeParkedRun: () => { f.log.push('resume'); },
+    }),
+    turnSettler: unused<TurnNudgesPeers['turnSettler']>('turnSettler', {
+      armIdleTimer: (...args) => f.settler.armIdleTimer(...args),
+      openTurnEndHumanWait: (...args) => f.settler.openTurnEndHumanWait(...args),
+    }),
+  });
+  const nudges = new TurnNudges(f.context, unused<TurnNudgesFacade>('nudgesFacade', { active: f.active }), peers, 40, 'workers remain', 300_000);
+  return { ...f, time, submitAgentInput, completionRefusal, nudges };
 }
 function order(log: string[], expected: string[]): void {
   const selected = new Set(expected);
@@ -82,7 +96,7 @@ it('a no-wait nudge resets content before submit and arms its reply bound before
 
 it('a refused autonomous nudge retains its boundary before the idle bound and spends no budget', () => {
   const f = fixture(true);
-  vi.mocked(f.host.submitAgentInput).mockImplementation(() => { f.log.push('submit'); return false; });
+  f.submitAgentInput.mockImplementation(() => { f.log.push('submit'); return false; });
   expect(f.nudges.tryAutonomousNudge(f.run.id, f.state, 'step')).toBe(false);
   // The submitted fact is recorded before the send, and the refusal replaces it (hearsay-tools/squawk#2443).
   order(f.log, ['boundary:nudge-fact/retire', 'boundary:nudge-fact/record', 'submit', 'boundary:nudge-fact/record',
@@ -134,7 +148,7 @@ it('child content leaves the reply bound and parked fact untouched', () => {
 
 it('completion refusal records delivery before refusal and reply reset and timer arming', () => {
   const f = fixture();
-  const gate = vi.spyOn(completion, 'completionRefusal').mockImplementation(() => {
+  f.completionRefusal.mockImplementation(() => {
     f.log.push('refusal-gate'); expect(f.state.boundary.completionNudged).toBe(f.wire);
     return { code: 'requests_unanswered', workers: [], message: 'answer request', liveWorkerIds: [] };
   });
@@ -144,5 +158,4 @@ it('completion refusal records delivery before refusal and reply reset and timer
     'boundary:completion-refusal/reset-content', 'boundary:idle-expired/cancel', 'boundary:reply-expired/armed']);
   expect(f.state.boundary.incomingRequestRefused).toBe(true);
   expect(f.state.boundary.noWaitNudgeSawContent).toBe(false);
-  gate.mockRestore();
 });
