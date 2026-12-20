@@ -2,18 +2,21 @@ import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { unregisterRunProcess } from '../core/process-usage.ts';
-import { readPid, requirePid } from '../pid-file.testkit.ts';
+import { requirePidText } from '../pid-file.testkit.ts';
+import { waitForRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
+import { signalPipe } from '../features/workers/signal-pipe.testkit.ts';
 import { RunStore } from '../runs/store.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { RunManager } from './run.ts';
 import { acquireInertCiResources } from '../ci-wait/inert-ci-resources.testkit.ts';
 import { TrackedWork } from './run/tracked-work.ts';
+import { trackedWorkSettled } from './run/tracked-work.testkit.ts';
 import type { WorkflowDef } from './types.ts';
 import { createRunner } from '../core/runner-registry.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
@@ -28,7 +31,8 @@ const workflow: WorkflowDef = {
   steps: [{ id: 'task', name: 'Task', prompt: '{{task}}' }],
 };
 const fixture = fileURLToPath(new URL('./__fixtures__/codex-no-turn.mjs', import.meta.url));
-const waitOptions = { timeout: 10_000, interval: 10 };
+// bound: a hang guard only, below the 15 s test timeout, so a failure shows the last assertion; each record write is the signal.
+const GUARD_MS = 12_000;
 const processExited = (pid: number): boolean => {
   try { process.kill(pid, 0); return false; }
   catch (error) {
@@ -43,14 +47,14 @@ const processExited = (pid: number): boolean => {
 // Before #493 even an exited child left bootstrap/result pending, so Stop kept
 // the run active, its composer stopping, and another project's task queued.
 describe('Stop before the first Codex turn (#493)', { timeout: 15_000 }, () => {
-  const projects: Array<{ root: string; store: RunStore; manager: RunManager }> = [];
+  const projects: Array<{ root: string; store: RunStore; manager: RunManager; pid?: number }> = [];
 
   function project(semaphore: WorkspaceSemaphore) {
     const root = mkdtempSync(join(tmpdir(), 'cez-codex-startup-'));
     const store = RunStore.open(join(root, '.ai/squawk'));
     const work = new TrackedWork();
     const manager = new RunManager(store, root, { acquireCiResources: acquireInertCiResources, createRunner, home: testHome(), semaphore, work });
-    const result = { root, store, manager, work };
+    const result: { root: string; store: RunStore; manager: RunManager; work: TrackedWork; pid?: number } = { root, store, manager, work };
     projects.push(result);
     return result;
   }
@@ -63,13 +67,10 @@ describe('Stop before the first Codex turn (#493)', { timeout: 15_000 }, () => {
 
   afterEach(async () => {
     try {
-      for (const { root, manager, store } of projects.splice(0)) {
-        // Also clean up on the intentionally-red baseline: its result never
-        // settles even after SIGTERM has physically terminated the child.
+      for (const { root, manager, store, pid } of projects.splice(0)) {
         for (const record of store.queries.listRuns()) manager.cancel(record.id);
-        const ready = join(root, '.codex-startup-ready');
-        const pid = readPid(ready);
-        if (pid !== undefined) await vi.waitFor(() => expect(processExited(pid)).toBe(true), waitOptions);
+        // The test proves the product's own stop. Cleanup only must not leak the child when it failed.
+        if (pid !== undefined && !processExited(pid)) process.kill(pid, 'SIGKILL');
         for (const record of store.queries.listRuns()) unregisterRunProcess(record.id);
         manager.dispose();
         store.persistence.flush();
@@ -82,6 +83,9 @@ describe('Stop before the first Codex turn (#493)', { timeout: 15_000 }, () => {
     const semaphore = new WorkspaceSemaphore({ home: testHome(), initial: { maxParallel: 1 } });
     const a = project(semaphore);
     const b = project(semaphore);
+    // The fixture writes its pid here once initialize arrives: that write is the readiness signal.
+    const ready = signalPipe();
+    symlinkSync(ready.path, join(a.root, '.codex-startup-ready'));
     let runId: string;
     if (mode === 'fresh') {
       runId = a.manager.startRun(workflow, { task: 'wait before the first turn', runner: 'codex', worktree: false }).id;
@@ -95,8 +99,8 @@ describe('Stop before the first Codex turn (#493)', { timeout: 15_000 }, () => {
       expect(a.manager.continueRun(prior.id)).toEqual({ ok: true });
       runId = prior.id;
     }
-    const ready = join(a.root, '.codex-startup-ready');
-    const pid = await vi.waitFor(() => requirePid(ready), waitOptions);
+    const pid = requirePidText(await ready.written, 'codex startup pipe');
+    a.pid = pid;
     const stepId = a.store.getRun(runId)!.currentStepId!;
     expect(a.store.getRun(runId)).toMatchObject({ status: RUN_STATUS.running, tokensUsed: 0 });
     expect(a.store.eventLog.readEvents(runId).some(event => ['session', 'turn.started', 'turn-end', 'text'].includes(event.type))).toBe(false);
@@ -112,8 +116,10 @@ describe('Stop before the first Codex turn (#493)', { timeout: 15_000 }, () => {
     expect(a.manager.cancel(runId)).toBe(true);
     expect(a.store.getRun(runId)?.stopping).toBe(true);
     expect(a.manager.continueRun(runId).ok).toBe(false);
-    await vi.waitFor(() => expect(processExited(pid)).toBe(true), waitOptions);
-    await vi.waitFor(() => expect(a.store.getRun(runId)?.status).toBe('cancelled'), waitOptions);
+    // The stop ends with the write that clears `stopping`, after the execution's final work; the
+    // `cancelled` status lands earlier, when the session result settles after the app-server's exit event.
+    await waitForRunWrite(a.store.lifecycle, () => expect([a.store.getRun(runId)?.status, a.store.getRun(runId)?.stopping]).toEqual(['cancelled', undefined]), GUARD_MS);
+    expect(processExited(pid)).toBe(true);
     // Cleared fields are absent once the settled run is read back from runs.db (#779).
     expect(a.store.getRun(runId)?.finishedAt).toEqual(expect.any(String));
     expect([a.store.getRun(runId)?.currentStepId, a.store.getRun(runId)?.stopping]).toEqual([undefined, undefined]);
@@ -125,7 +131,8 @@ describe('Stop before the first Codex turn (#493)', { timeout: 15_000 }, () => {
 
     // Nothing pokes pump/refresh: RunManager's actual teardown must broadcast
     // the released slot through the shared workspace semaphore.
-    await vi.waitFor(() => expect(b.store.getRun(queued.id)?.status).toBe('done'), waitOptions);
+    await waitForRunWrite(b.store.lifecycle, () => expect(b.store.getRun(queued.id)?.status).toBe('done'), GUARD_MS);
+    await trackedWorkSettled(b.work);
     expect(b.manager.isActive(queued.id)).toBe(false);
     expect(semaphore.busy()).toBe(0);
   });
