@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentBrowser, WaitForValueError, configureFailureCapture } from '../../e2e/agent-browser'
 import { waitForSettledSample } from '../../e2e/visual-ready'
 import { dismissWithEscape, focusWithKeyboard, hoverVisiblePoint } from '../../e2e/contrast'
-import { retryInput } from '../../e2e/retry-input'
 
 /**
  * A stand-in `agent-browser` whose `eval` answers are scripted per call: the n-th `eval`
@@ -444,23 +443,6 @@ describe('dismissWithEscape (#410)', () => {
     // content unmounts, so the last wait names where focus ends up, not only what disappears.
     expect(predicate).toContain(`${node} === null`)
     expect(predicate).toContain(`document.activeElement === document.querySelector(${JSON.stringify(focus)})`)
-  })
-})
-
-describe('retryInput', () => {
-  it('sends the input again until the page shows its effect after a paint', () => {
-    // Each attempt reads one paint, then the settled expression: the first attempt was lost.
-    const { browser, commands } = open([true, false, true, true])
-    retryInput(browser, () => browser.press('Tab'), 'document.activeElement.id === "target"', 'Tab was lost')
-    expect(actions(commands())).toEqual(['press', 'eval', 'eval', 'press', 'eval', 'eval'])
-    expect(commands()[1]?.[1]).toContain('requestAnimationFrame')
-    expect(commands()[2]?.[1]).toContain('document.activeElement.id === "target"')
-  })
-
-  it('fails naming the effect when no attempt shows it', () => {
-    const { browser, commands } = open([false])
-    expect(() => retryInput(browser, () => browser.press('Tab'), 'false', 'Tab was lost')).toThrow(/Tab was lost after 5 attempts/)
-    expect(actions(commands()).filter(action => action === 'press')).toHaveLength(5)
   })
 })
 

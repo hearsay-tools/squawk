@@ -3,7 +3,6 @@ import { afterAll, beforeAll, expect, it } from 'vitest'
 
 import { artifactsDir, createGitHubFixture, type GitHubFixture, type GithubPayload } from './github-fixture'
 import { settleVisual } from './visual-ready'
-import { retryInput } from './retry-input'
 import { pathShown } from './route-shown'
 
 let fixture: GitHubFixture
@@ -54,14 +53,16 @@ it.each(['light', 'dark'] as const)('discloses parent tasks with pointer and key
     browser.press('Enter')
     browser.waitForFunction(`document.querySelector('${toggle}').getAttribute('aria-expanded') === 'false' && document.activeElement === document.querySelector('${toggle}')`)
     browser.press('Space')
-    browser.waitForFunction(`document.querySelector('${toggle}').getAttribute('aria-expanded') === 'true' &&
-      document.getElementById(document.querySelector('${toggle}').getAttribute('aria-controls'))?.querySelector('a[href="${scoped('/tasks/linked-parent')}"]') != null`)
-    // Tab's whole effect is focus. Each attempt starts again from the toggle, so a render that
-    // took focus between the keys cannot leave focus on the wrong control.
-    retryInput(browser, () => {
-      browser.evaluate(`document.querySelector('${toggle}').focus()`)
-      browser.press('Tab')
-    }, `document.activeElement?.getAttribute('href') === '${scoped('/tasks/linked-parent')}'`, 'Tab did not reach the linked task')
+    // Tab moves focus from the toggle to the next control. It is ready when the toggle holds focus
+    // and the expanded list has mounted its link.
+    browser.waitForFunction(`(() => {
+      const button = document.querySelector('${toggle}');
+      return button.getAttribute('aria-expanded') === 'true' && document.activeElement === button &&
+        document.getElementById(button.getAttribute('aria-controls'))?.querySelector('a[href="${scoped('/tasks/linked-parent')}"]') != null;
+    })()`)
+    // Enter opens what Tab focused: the route shows that Tab reached the linked task. On the
+    // toggle, Enter would fold the list and the route would not change.
+    browser.press('Tab')
     browser.press('Enter')
     pathShown(browser, scoped('/tasks/linked-parent'))
   } finally { browser.unroute('*/run-summaries/archived*'); browser.unroute('*/run-summaries*') }

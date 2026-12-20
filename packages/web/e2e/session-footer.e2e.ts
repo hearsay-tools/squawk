@@ -9,7 +9,6 @@ import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { largeThreadEvents } from './fixtures/make-large-thread'
 import recordJson from './fixtures/thread-run.record.json'
-import { retryInput } from './retry-input'
 import { seedTranscript } from './seed-transcript'
 import { openSessionActivityRow } from './session-activity'
 import { waitForSettledSample } from './visual-ready'
@@ -177,16 +176,15 @@ it('scrolls a keyboard-focused transcript control above the desktop footer', () 
     window.__footerFocusTarget = button;
   })()`)
   browser.waitForFunction(`document.activeElement === document.getElementById('footer-focus-start') && window.__footerFocusTarget.isConnected`)
-  // Focus is the Tab's whole effect. A transcript render can take focus from the start node, so
-  // each attempt puts the start back before the target and focuses it again.
-  retryInput(browser, () => {
-    browser.evaluate(`(() => {
-      const start = document.getElementById('footer-focus-start'), button = window.__footerFocusTarget;
-      if (start.nextElementSibling !== button) button.before(start);
-      start.focus({ preventScroll: true });
-    })()`)
-    browser.press('Tab')
-  }, `document.activeElement === window.__footerFocusTarget`, 'Tab did not move focus to the covered transcript control')
+  browser.press('Tab')
+  // The page's answer to Tab is the covered button scrolled clear of the header and the dock,
+  // where a tap would hit it. Focus is checked with that layout once it holds still.
+  browser.waitForFunction(`(() => {
+    const button = window.__footerFocusTarget, box = button.getBoundingClientRect();
+    const header = document.querySelector('[data-slot="run-header"]').getBoundingClientRect();
+    const footer = document.querySelector('[data-slot="thread-dock"]').getBoundingClientRect();
+    return box.top >= header.bottom && box.bottom <= footer.top && button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  })()`)
   browser.evaluate(`document.getElementById('footer-focus-start').remove()`)
   expect(waitForSettledSample(browser, `(() => {
     const button = window.__footerFocusTarget, box = button.getBoundingClientRect();

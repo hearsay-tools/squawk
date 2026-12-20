@@ -10,7 +10,6 @@ import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './f
 import { revealControl } from './control-ready'
 import { AgentBrowser, squawkCli, fixtureServeEnv } from './agent-browser'
 import { pathShown } from './route-shown'
-import { retryInput } from './retry-input'
 // fixture-server starts: 1
 
 /** Real-browser geometry and state preservation for the New Task execution disclosure.
@@ -105,12 +104,12 @@ describe('New Task hierarchy (#168)', () => {
         browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'}); document.documentElement.dataset.density = ${JSON.stringify(density)}`)
         expect(browser.waitForValue(`document.documentElement.classList.contains('light')`, (light: boolean) => light === (theme === 'light'))).toBe(theme === 'light')
         expect(browser.evaluate(`matchMedia('(prefers-reduced-motion: reduce)').matches`)).toBe(reduced)
-        // Tab puts the page in keyboard mode, so the focused summary draws its focus outline.
-        // Its effect is focus alone: a lost Tab or focus is sent again.
-        retryInput(browser, () => {
-          browser.press('Tab')
-          browser.evaluate(`document.querySelector('${summary}').focus()`)
-        }, `document.activeElement.matches('${summary}') && getComputedStyle(document.activeElement).outlineStyle !== 'none'`, 'the summary did not take keyboard focus')
+        // Tab only puts the page in keyboard mode, wherever focus goes, so the scripted focus
+        // below matches :focus-visible. The page's answer is the summary's focus outline.
+        browser.press('Tab')
+        browser.evaluate(`document.querySelector('${summary}').focus()`)
+        browser.waitForFunction(`getComputedStyle(document.querySelector('${summary}')).outlineStyle !== 'none'`)
+        expect(browser.waitForValue(`document.activeElement.matches('${summary}')`, (focused: boolean) => focused === true)).toBe(true)
         expect(browser.evaluate(`getComputedStyle(document.activeElement).outlineStyle`)).not.toBe('none')
         let layout = geometry()
         expect(layout.prompt.bottom).toBeLessThanOrEqual(layout.context.top)
