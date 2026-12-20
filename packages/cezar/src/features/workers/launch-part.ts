@@ -96,7 +96,7 @@ function rootRolePrompt(run: LaunchRunSnapshot, workerCmd: string, taskCmd: stri
   if (!run.allowWorkers || (run.spawnGrant !== undefined && !hasActiveSpawnGrant(run.spawnGrant))) {
     const notice = !run.allowWorkers
       ? WORKERS_OFF
-      : 'This task holds no spawn grant under the project configuration and cannot start new Squawk workers.';
+      : 'This task holds no spawn grant under the workflow or project configuration and cannot start new Squawk workers.';
     return [
       ...(allowNativeSubagents ? [`Use native subagents for research, code reading and focused analysis.`] : []),
       notice,

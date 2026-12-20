@@ -97,6 +97,9 @@ export function createWorkflowsRoutes() {
       const doc = {
         name: parsed.data.name,
         ...(parsed.data.description ? { description: parsed.data.description } : {}),
+        ...(parsed.data.allowWorkers !== undefined ? { allowWorkers: parsed.data.allowWorkers } : {}),
+        ...(parsed.data.allowMessaging !== undefined ? { allowMessaging: parsed.data.allowMessaging } : {}),
+        ...(parsed.data.spawnGrant !== undefined ? { spawnGrant: parsed.data.spawnGrant } : {}),
         ...(stack ? { skills: stack } : { steps }),
       };
       try {

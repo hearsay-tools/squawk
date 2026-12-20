@@ -4,6 +4,7 @@ import type { Home } from '../../home/home.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { isImageAttachmentName } from '@open-mercato/cezar-contract/attachments';
 import { delegationStateSchema } from '@open-mercato/cezar-contract/delegation';
+import type { SpawnGrant } from '@open-mercato/cezar-contract/spawn-grant';
 import { readAgentModelProvider, readAgentModelSettings } from '../../agent-config/models.ts';
 import { loadConfig, type CezConfig } from '../../config.ts';
 import { buildChildEnv } from '../../core/agent-env.ts';
@@ -219,7 +220,7 @@ function stepEffort(
     : stepIdentity ? stepIdentity.effort : authoredStepEffort ? stepEffort : store.getRun(runId)?.effort ?? input.effort;
 }
 
-export const atTaskHead = { executionPayload, queuedPayload, resumedPayload, acceptedWorkflowFields, recordedRunner, defaultRunner, runnerless, heldFor, accountFor, workerStep, executionInput, executionWorkflow, requeueJob, baseBranch, worktreeSetup: continuationWorktreeSetup, jobInput, jobWorkflow, resumedJob, storedWorkflow, interruptedIndex, interruptedDefinition, heldAccount, worktree: inputWorktree, workflowName, images: acceptedImages, task: acceptedTask, skillHint: acceptedSkillHint, ownedJob, verifyIdentity: verifyWorkerIdentity, autonomous: inputAutonomous, autoMergePr: runAutoMergePr, reviveWorkflow, queuedResumeSession, recoveryInput: queuedRecoveryInput, acceptedRunFields, acceptInput, resolveCardTaskStart, modelIdentity: taskModelIdentity, config: readLaunchConfig, runner: taskRunner, systemPrompt: taskSystemPrompt, hydrateQueuedInput, attachments: readPersistedAttachments };
+export const atTaskHead = { executionPayload, queuedPayload, resumedPayload, acceptedWorkflowFields, recordedRunner, defaultRunner, runnerless, heldFor, accountFor, workerStep, executionInput, executionWorkflow, requeueJob, baseBranch, worktreeSetup: continuationWorktreeSetup, jobInput, jobWorkflow, resumedJob, storedWorkflow, interruptedIndex, interruptedDefinition, heldAccount, worktree: inputWorktree, workflowName, workflowSpawnGrant, images: acceptedImages, task: acceptedTask, skillHint: acceptedSkillHint, ownedJob, verifyIdentity: verifyWorkerIdentity, autonomous: inputAutonomous, autoMergePr: runAutoMergePr, reviveWorkflow, queuedResumeSession, recoveryInput: queuedRecoveryInput, acceptedRunFields, acceptInput, resolveCardTaskStart, modelIdentity: taskModelIdentity, config: readLaunchConfig, runner: taskRunner, systemPrompt: taskSystemPrompt, hydrateQueuedInput, attachments: readPersistedAttachments };
 export const atStepOpen = { afterStepPayload, sessionPayload, sessionWaitPayload, retryIndex, workflowLength, workflowStep, workflowSlice, workflowChainNote, skillQuery: runSkillQuery, skillAccount, sessionSkills, runner: stepRunner, prompt: stepPrompt, skill: stepSkill, toolGrant: continuationToolGrant, projectUiState: readProjectUiState, projectUiStateSync: readProjectUiStateSync, contextVariables, model: stepModel, effort: stepEffort, openingInputs, agentEnvForStep, workerStep };
 export const atLiveInput = { projectUiState: readProjectUiState, projectUiStateSync: readProjectUiStateSync, queuedMessages: queuedMessageSource, attachments: readPersistedAttachments, taskAttachmentUrls, };
 export const atContinue = { skillQuery: runSkillQuery, task: retriedTask, heldStep: heldWorkflowStepId, heldRunner: heldStepRunner, resumedStep, storedWorkflow, workflowStep, workflowLength, agentEnvForStep, workerStep, workerHoldSettings, projectUiState: readProjectUiState, projectUiStateSync: readProjectUiStateSync, skill: continuedSkill, checkpoint: continuedCheckpoint, prompt: continuedPrompt, hasPendingText: hasPendingContinuationText, rejoinLine: rejoinContinuationLine, verifyIdentity: verifyWorkerIdentity, waitingBeforeFinalWorkflowStep, waitingWorkflowStepIndex, continuationNextStep, ciWorkflowResumeStepIndex, workflowStartIndex, resumableSessionId, continuedSessionId, isSyntheticContinuation, owningStep: continuationOwningStep, definitionStep: continuationDefStep, continuedStep: continuedStepId, toolGrant: continuationToolGrant, extraSystemPrompt: continuedSystemPrompt, recordedProfile: continuedProfileId, definitionId: continuationStepId, model: continuationModel, effort: continuationEffort, runner: continuationRunner, hydrateQueuedContinuation, config: readLaunchConfig, worktreeSetup: continuationWorktreeSetup, opening: continuationOpening, openingImages: continuationImages };
@@ -562,9 +563,9 @@ function acceptedRunFields(input: StartRunInput, workflow: WorkflowDef, effectiv
       autonomous: input.autonomous === true,
       archiveWhenDone: input.archiveWhenDone,
       autoMergePr: input.autoMergePr,
-      // Stored explicitly, so a later change of the default never widens an existing task.
-      allowWorkers: input.allowWorkers ?? projectGrants.allowWorkers,
-      allowMessaging: input.allowMessaging ?? projectGrants.allowMessaging,
+      // Stored explicitly, so a later change of the workflow or project default never widens an existing task.
+      allowWorkers: input.allowWorkers ?? workflow.allowWorkers ?? projectGrants.allowWorkers,
+      allowMessaging: input.allowMessaging ?? workflow.allowMessaging ?? projectGrants.allowMessaging,
       pluginOptions: input.pluginOptions,
       // Persist the explicit opt-out so queued-run restart recovery and the
       // session Git routes can distinguish it from a removed isolated worktree.
@@ -885,6 +886,7 @@ function sessionPayload<T extends object>(step: WorkflowStepDef, fields: T) { re
 function sessionWaitPayload<T extends object>(stepId: string, nextStep: WorkflowStepDef | undefined, fields: T) { return { stepId, nextStep, ...fields }; }
 function acceptedWorkflowFields(workflow: WorkflowDef): Pick<RunRecord, 'workflowDef'> { return { workflowDef: workflow }; }
 function workflowName(workflow: WorkflowDef): string { return workflow.name; }
+function workflowSpawnGrant(run: Pick<RunRecord, 'workflowDef'> | undefined): SpawnGrant | undefined { return run?.workflowDef?.spawnGrant; }
 function workflowLength(workflow: WorkflowDef): number { return workflow.steps.length; }
 function workflowStep(workflow: WorkflowDef, index: number): WorkflowStepDef | undefined { return workflow.steps[index]; }
 function workflowSlice(workflow: WorkflowDef, start: number, end: number): WorkflowStepDef[] { return workflow.steps.slice(start, end); }

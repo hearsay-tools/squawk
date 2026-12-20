@@ -23,7 +23,7 @@ workers it already started. Older tasks with no saved values count as on.
 
 For a top-level `hsq task start` or `hsq run`, pass `--no-workers` / `--workers` or `--no-messaging` / `--messaging`.
 For automations, set `task.allowWorkers` or `task.allowMessaging` to `true` or `false`.
-To change the project defaults for new tasks, open **Settings → Workers** (default worker access and delegation layers up to 3 hops / 4 task layers: root → L1 → L2 → L3) or **Settings → Messaging** (default peer task messaging), or set `allowWorkers`, `allowMessaging`, or `spawnGrant` in `.ai/squawk/config.json` (or via `PUT /api/v1/config`). Per-task flags and the new-task composer override those project defaults.
+To change the project defaults for new tasks, open **Settings → Workers** (default worker access and delegation layers up to 3 hops / 4 task layers: root → L1 → L2 → L3) or **Settings → Messaging** (default peer task messaging), or set `allowWorkers`, `allowMessaging`, or `spawnGrant` in `.ai/squawk/config.json` (or via `PUT /api/v1/config`). A workflow YAML file in `.ai/squawk/workflows/` may also set top-level `allowWorkers`, `allowMessaging`, and `spawnGrant` for root tasks started with that workflow; workflow settings override project defaults (and per-task flags or the new-task composer still override `allowWorkers` and `allowMessaging`). Worker spawns ignore workflow delegation fields and inherit only their supervisor's child grant.
 Neither switch changes native subagents.
 These settings control cooperation, not process isolation.
 

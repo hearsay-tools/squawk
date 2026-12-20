@@ -14,7 +14,7 @@ import {
   type ResolvedLaunchParts,
 } from '../../core/launch-registry.ts';
 import { messagingAllowed, workersAllowed } from '@open-mercato/cezar-contract/task-options';
-import { readProjectTaskGrantsSync, resolveProjectSpawnGrant } from '../../core/task-grants-config.ts';
+import { effectiveRootSpawnGrant } from '../../core/task-grants-config.ts';
 import { grantsOf, maySpawn, supervisedByFamilyRecord, supervisorIdOf } from '../../runs/task-rights.ts';
 import { supervisedRunsOf } from '../../runs/supervised.ts';
 import { hasPendingCompletionObligations } from '../../core/completion-obligation-registry.ts';
@@ -76,7 +76,7 @@ export function launchRunSnapshot(store: RunStore, runId: string, repoRoot?: str
   const autoMergePr = atTaskHead.autoMergePr(run);
   const spawnGrant = run.delegation !== undefined
     ? grantsOf(run).spawn
-    : resolveProjectSpawnGrant(readProjectTaskGrantsSync(repoRoot));
+    : effectiveRootSpawnGrant(repoRoot, atTaskHead.workflowSpawnGrant(run));
   const canSpawn = run.delegation !== undefined
     ? maySpawn(run)
     : Boolean(spawnGrant && spawnGrant.kinds.length > 0 && spawnGrant.live > 0);

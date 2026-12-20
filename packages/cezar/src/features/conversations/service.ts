@@ -341,7 +341,7 @@ export class ConversationsService {
       }
     } else {
       const provision = peer && !recipient.delegation;
-      commitAccepted(project.store, root.id, next, enqueue ? input : undefined, provision, provision ? defaultRootDelegation(project.root) : undefined);
+      commitAccepted(project.store, root.id, next, enqueue ? input : undefined, provision, provision ? defaultRootDelegation(project.root, recipient.workflowDef?.spawnGrant) : undefined);
     }
   }
 
