@@ -7,7 +7,6 @@ import { LivenessTimers } from './liveness-timers.ts';
 interface WakeRetriesHost {
   owesWake(run: RunRecord): boolean;
   queueWaitWake(runId: string): void;
-  retryWaitAdmission(runId: string): void;
 }
 
 export class WakeRetries {
@@ -24,7 +23,7 @@ export class WakeRetries {
     const run = this.context.store.getRun(runId);
     if (this.context.disposed() || this.timers.has('wake-retry', runId) || !run || !this.host.owesWake(run)) return;
     this.timers.arm({ kind: 'wake-retry', runId, delayMs: 1000 }, () => {
-      try { this.host.queueWaitWake(runId); } catch { this.host.retryWaitAdmission(runId); }
+      try { this.host.queueWaitWake(runId); } catch { this.retryWaitAdmission(runId); }
     });
   }
 
@@ -39,7 +38,7 @@ export class WakeRetries {
   /** The wait before the next automatic delivery attempt after a failed one. */
   backoff(runId: string, failures: number): void {
     this.timers.arm({ kind: 'wake-backoff', runId, delayMs: retryDelayMs(failures - 1, this.wakeRetryBackoff, noJitter) }, () => {
-      try { this.host.queueWaitWake(runId); } catch { this.host.retryWaitAdmission(runId); }
+      try { this.host.queueWaitWake(runId); } catch { this.retryWaitAdmission(runId); }
     });
   }
 

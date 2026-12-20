@@ -3,13 +3,11 @@ import { WAIT_KINDS, waitDeliveryLabel } from './wait-kinds.ts';
 import { type DoneErrorCode, type DoneOwedInput, type Wait } from '@open-mercato/cezar-contract/waits';
 import { squawkDoneRequestSchema, type SquawkDoneRequest, type SquawkDoneAnswer } from '@open-mercato/cezar-contract/wait-tools';
 import type { RunRecord } from '../../runs/store.ts';
-import type { RunPatchInput } from '../../runs/ports.ts';
 import type { RunLookup, RunWrites, TranscriptFactsPort } from '../../runs/ports.ts';
 import { doneErrorMessage, doneInputPendingMessage } from '../../ci-wait/errors.ts';
 import { hasFinishablePendingObligations } from '../../core/completion-obligation-registry.ts';
 import { recordRequestRefusal, startCompletionCycle, type CompletionRefusal } from '../completion-policy.ts';
 import type { ActiveRun } from '../active-run.ts';
-import type { RunExitId, ExitCall } from '../../runs/run-exits.ts';
 import { chargesBudget, openWaitList, openWaits, resolvedWaits, waitInputId } from '../waits.ts';
 import { chargedIf } from '../outcome-batches.ts';
 import { toolSessionRefusal } from './squawk-tools.ts';
@@ -30,7 +28,6 @@ import { supervisedRunsOf } from '../../runs/supervised.ts';
 import type { AskCloseEvent } from './pending-question-answer.ts';
 
 interface RunFinishHost {
-  move(id: string, exit: RunExitId, patch?: Omit<RunPatchInput, 'status'>, call?: ExitCall): RunRecord | undefined;
   dropActive(id: string): void;
   waitEngine: WaitEngine;
   reconcileWorkerWaits(id?: string): void;
@@ -226,7 +223,7 @@ export class RunFinish {
     if (refusal) { this.turnNudges.queueCompletionRefusal(runId, refusal); return 'held'; }
     // Every blocker but the pending human question is a refusal: the question parks for the user.
     this.context.store.eventLog.appendEvent(runId, { type: 'note', tone: 'warning', message: 'Completion blocked: answer the pending human question.' });
-    this.host.move(runId, 'park', { finishedAt: undefined }, { stepId: state?.liveSession.currentStepId });
+    this.context.store.move(runId, 'park', { finishedAt: undefined }, { stepId: state?.liveSession.currentStepId });
     this.context.store.persistence.flush();
     if (state) {
       clearIdleTimer(state);
@@ -255,7 +252,7 @@ export class RunFinish {
     if (!run || !this.host.executionBlockedByRootFinish(run)) return false;
     this.line.enqueueContinuation(runId, continuation, true);
     this.context.store.updateStep(runId, continuation.stepId, { status: 'pending' });
-    this.host.move(runId, 'requeue');
+    this.context.store.move(runId, 'requeue');
     if (state) clearAutosaveTimer(state);
     this.line.unmarkStarting(runId); this.host.dropActive(runId);
     return true;
@@ -269,7 +266,7 @@ export class RunFinish {
     try {
       const status = this.context.store.getRun(runId)?.status;
       if (status === 'review') { this.finish(runId); return; }
-      if (status === 'running') this.host.move(runId, 'park');
+      if (status === 'running') this.context.store.move(runId, 'park');
       this.host.reconcileWorkerWaits(runId);
       await this.runSettlement.settleSuccess(runId, true);
     }
@@ -324,7 +321,7 @@ export class RunFinish {
     if (decision.action === 'review') {
       try { this.acceptRootRequestFinish(runId); } catch { return false; }
       this.closeQuestionOnFinish(runId);
-      this.host.move(runId, 'accept-review');
+      this.context.store.move(runId, 'accept-review');
       this.context.store.eventLog.appendEvent(runId, { type: 'lifecycle', message: 'review accepted — finished without a PR' });
       return true;
     }

@@ -295,10 +295,10 @@ it.each(['replacement session', 'replacement state'] as const)(
     state.liveSession.attachSession(session);
     const record = store.createRun({ title: 'task', task: 'task', workflow: 'quick-task', steps: [] });
     setRunStatus(store, record.id, RUN_STATUS.running); store.commitAgentInputs(record.id, [input]);
-    const active = new Map([[record.id, state]]), move = vi.fn();
+    const active = new Map([[record.id, state]]), move = vi.spyOn(store, 'move');
     const owner = new InputDelivery({ createRunner: noRunners, home: testHome(), store, repoRoot: dir, dataDir: dir, semaphore: new WorkspaceSemaphore({ home: testHome() }),
       work: new TrackedWork(), disposed: () => false }, unused<DeliveryHost>({
-      active, move, owesWake: () => false, endParkHold: vi.fn(), hasUnansweredHumanAsk: () => false,
+      active, owesWake: () => false, endParkHold: vi.fn(), hasUnansweredHumanAsk: () => false,
       line: unused<DeliveryHost['line']>({ isAdmitted: () => false, unpark: vi.fn() }),
       workerExecutions: unused<DeliveryHost['workerExecutions']>({ trackDelivery: vi.fn() }),
     }), 10);

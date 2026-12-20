@@ -6,10 +6,8 @@ import { atTaskHead, atStepOpen, type LaunchSource } from './launch-read-resolve
 import { transitionTurnBoundary } from './turn-boundary.ts';
 
 import type { RunRecord } from '../../runs/store.ts';
-import type { RunPatchInput } from '../../runs/ports.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { WorkflowDef } from '../types.ts';
-import type { ExitCall, RunExitId } from '../../runs/run-exits.ts';
 import { getHeadCommit, getRepoInfo } from '../../core/git.ts';
 import { seedAgentConfigLocalLayer } from '../../agent-config/seed.ts';
 import { AgentTempDirError, agentTmpEnv } from '../../runs/agent-tmpdir.ts';
@@ -46,7 +44,6 @@ interface StepLoopHost {
   active: Map<string, ActiveRun>;
   closingWakeDecision(id: string, holds: boolean, cancelled: boolean, error: string | undefined): 'park' | 'settle' | 'capped';
   cleanCloseFailsDelivery(id: string, state: ActiveRun): boolean;
-  move(id: string, exit: RunExitId, patch?: Omit<RunPatchInput, 'status'>, call?: ExitCall): RunRecord | undefined;
   dropActive(id: string): void;
   workerExecutionStopped(id: string): boolean;
   workerWorkspaces(): WorkerWorkspacePort | undefined;
@@ -75,7 +72,7 @@ export class StepLoop {
     // the config default. Per-step `runner` can still override it at the step.
     const config = await atTaskHead.config(this.context.repoRoot, this.context.home);
     if (state.liveSession.cancelled || this.context.store.getRun(runId)?.stopping) {
-      this.host.move(runId, 'cancel');
+      this.context.store.move(runId, 'cancel');
       this.host.dropActive(runId);
       return undefined;
     }
@@ -90,7 +87,7 @@ export class StepLoop {
     const extraSystemPrompt = atTaskHead.systemPrompt(this.context.store, runId, input, config);
     const modelIdentity = await taskModelIdentity(this.context.repoRoot, taskBackend, input, this.context.home);
     if (state.liveSession.cancelled) {
-      this.host.move(runId, 'cancel');
+      this.context.store.move(runId, 'cancel');
       this.host.dropActive(runId);
       return undefined;
     }
@@ -181,7 +178,7 @@ export class StepLoop {
       const message = err instanceof Error ? err.message : String(err);
       const error = `${runOwnsDirectory(ownedRun) ? 'worktree creation failed' : 'shared workspace unavailable'}: ${message}`;
       emit({ type: 'note', message: `${error} — task stopped before workflow execution` });
-      this.host.move(runId, 'fail-start', { error });
+      this.context.store.move(runId, 'fail-start', { error });
       emit({ type: 'lifecycle', message: `run failed — ${error}` });
       this.host.dropActive(runId);
       return false;
@@ -309,7 +306,7 @@ export class StepLoop {
     state?.liveSession.releaseRepoRoot?.();
     if (state) { state.liveSession.clearRepoRootRelease(); clearAutosaveTimer(state); }
     this.line.enqueueJob(runId, atTaskHead.requeueJob(workflow, input, startAt));
-    this.host.move(runId, 'requeue', startAt !== undefined && startAt > 0 ? {} : { startedAt: undefined });
+    this.context.store.move(runId, 'requeue', startAt !== undefined && startAt > 0 ? {} : { startedAt: undefined });
     this.context.store.eventLog.appendEvent(runId, {
       type: 'note',
       message: finishHeld ? 'held in the queue — parent finish is pending' : 'held in the queue — this agent account is waiting out a usage limit',
@@ -343,7 +340,7 @@ export class StepLoop {
       const record = this.context.store.getRun(runId)?.steps.find((s) => s.id === step.id);
       const iteration = (record?.iterations ?? 0) + 1;
 
-      this.host.move(runId, 'start', { currentStepId: step.id }, { stepId: step.id });
+      this.context.store.move(runId, 'start', { currentStepId: step.id }, { stepId: step.id });
       this.context.store.updateStep(runId, step.id, {
         ...(step.kind === 'plugin' ? { pluginKind: step.pluginKind } : {}),
         status: 'running',
@@ -472,7 +469,7 @@ export class StepLoop {
         // The cursor alone, on disk before the delivery decision and the final autosave await. A
         // run the step's turn already parked stays waiting, for the reason it parked.
         const parked = this.context.store.getRun(runId)?.status === 'waiting';
-        this.host.move(runId, parked ? 'fail-attempt-parked' : 'fail-attempt', {}, { stepId, cursor: 'resume' });
+        this.context.store.move(runId, parked ? 'fail-attempt-parked' : 'fail-attempt', {}, { stepId, cursor: 'resume' });
         this.context.store.persistence.flush();
       }
       this.finishStep(runId, stepId, 'failed', failure, emit);
@@ -490,7 +487,7 @@ export class StepLoop {
     }
     if (delivery !== 'park') return false;
     this.humanWaits.surfaceHumanWait(runId, state);
-    this.host.move(runId, 'park-closing-wakes', {
+    this.context.store.move(runId, 'park-closing-wakes', {
       ...(failure ? { error: loop.runError! } : {}) });
     this.context.store.persistence.flush(); // checkpoint the failed attempt and its recoverable workflow cursor before parking
     this.host.dropActive(runId);
@@ -532,7 +529,7 @@ export class StepLoop {
         this.context.store.updateStep(runId, s.id, { status: 'pending' });
       }
       this.context.store.updateStep(runId, step.id, { retriesUsed: outcome.used + 1 });
-      this.host.move(runId, 'requeue');
+      this.context.store.move(runId, 'requeue');
       // The retry target and its consumed budget form one crash boundary: a
       // restart must observe the queued target, budget, and cursor together.
       this.context.store.persistence.flush();

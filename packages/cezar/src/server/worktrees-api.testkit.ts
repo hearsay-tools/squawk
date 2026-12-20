@@ -69,7 +69,6 @@ export function claimsManager(store: RunStore): RunManager {
     autosaveCleanupBlocker: runId => autosaveCleanupBlocker(store.claims.sourceDataDir(runId), runId),
     hasExecution: () => false,
     scheduleScratchCleanup: () => undefined,
-    holdForMaintenance: runIds => claims.holdForMaintenance(runIds),
   });
   return manager;
 }

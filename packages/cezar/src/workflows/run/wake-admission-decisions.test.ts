@@ -104,7 +104,7 @@ describe('WakeAdmission.failedWakeDelivery', () => {
     const stopRetry = vi.fn();
     const admission = new WakeAdmission(
       { store: { getRun: () => run, commitOutcome, transcriptFacts: { transcriptFacts: () => ({}) } } } as never,
-      { retries: { backoff, stopRetry }, workerQuestions: { pendingAnswer: () => undefined }, countAutomaticWakes: () => 0 } as never,
+      { active: new Map(), retries: { backoff, stopRetry }, workerQuestions: { pendingAnswer: () => undefined } } as never,
       40,
       3,
     );

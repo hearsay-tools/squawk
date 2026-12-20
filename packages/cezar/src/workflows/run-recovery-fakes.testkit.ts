@@ -10,7 +10,6 @@ export type RecoveryHost = ConstructorParameters<typeof RunRecovery>[4];
 /**
  * `RunRecovery` over a real store and no engine: no run is active or stopped, and the
  * collaborators a restart pass always calls are no-op spies. Any other read throws.
- * `move` is the store's own exit, as `RunManager` passes it.
  */
 export function recoveryOver(store: RunStore, overrides: Partial<RecoveryHost> = {}): { recovery: RunRecovery; host: RecoveryHost } {
   const host = unused<RecoveryHost>('RunRecovery.host', {
@@ -20,7 +19,6 @@ export function recoveryOver(store: RunStore, overrides: Partial<RecoveryHost> =
     inboxClaims: unused<RecoveryHost['inboxClaims']>('InboxClaims', { armInboxClaimExpiry: vi.fn() }),
     isActive: () => false,
     workerExecutionStopped: () => false,
-    move: vi.fn<RecoveryHost['move']>((id, exit, patch) => store.move(id, exit, patch)),
     reconcileWorkerWaits: vi.fn(),
     reconcileCards: vi.fn<NonNullable<RecoveryHost['reconcileCards']>>(async () => undefined),
     deliverConversationInput: vi.fn(),

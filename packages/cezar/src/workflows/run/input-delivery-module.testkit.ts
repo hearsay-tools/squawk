@@ -42,7 +42,7 @@ export interface InputDeliveryModule {
 }
 
 /** Wires a delivery host's own calls back into the module, as `run/compose.ts` does. */
-function deliveryHost(context: RunModuleContext, active: ReadonlyMap<string, ActiveRun>, delivery: () => InputDelivery,
+function deliveryHost(context: RunModuleContext, active: ReadonlyMap<string, ActiveRun>,
   receiptHost: inputReceipts.InputReceiptsHost): DeliveryHost {
   const line = unused<RunLine>('input line', { isParked: () => false, isAdmitted: () => false, hasWake: () => false,
     unpark: () => undefined, retireAdmission: () => false, admissions: () => new Set() });
@@ -52,9 +52,8 @@ function deliveryHost(context: RunModuleContext, active: ReadonlyMap<string, Act
     workerExecutionStopped: () => false, executionBlockedByRootFinish: () => false, hasUnansweredHumanAsk: () => false,
     recoveringRun: () => false, routedAnswer: () => undefined, owesWake: () => false, countAutomaticWakes: () => 0,
     pendingConversationWakes: run => pendingConversationWakes(run, reads, MAX_AUTO_CONTINUES), holdPeerWakesAtCap: () => undefined,
-    move: (id, exit) => context.store.move(id, exit), unreadInputGraceMs: () => UNREAD_INPUT_GRACE_MS,
+    unreadInputGraceMs: () => UNREAD_INPUT_GRACE_MS,
     reconcileWorkerWaits: () => undefined, endParkHold: () => undefined, canAutoContinue: () => true,
-    submitAgentInput: (...args) => delivery().submitAgentInput(...args),
     settleTurn: vi.fn(() => true), boundaryTurn: (_id, _state, session, done) => ({ session, done, stepId: 'task', ask: null, nudgedLastTurn: false, humanGate: false, monitoring: false }),
     waitEngine: unused<DeliveryHost['waitEngine']>('wait engine', { resolvePeerWaits: () => undefined }),
     workerExecutions: unused<DeliveryHost['workerExecutions']>('worker executions', { trackDelivery: () => undefined }),
@@ -93,7 +92,7 @@ export function inputDeliveryModule(policy: InputDeliveryPolicy): InputDeliveryM
     reconcileWorkerWaits: () => undefined, isCurrentState: (id, current) => active.get(id) === current,
     openDeliveryScope: (...args) => delivery.openDeliveryScope(...args), flushAgentInputs: id => { delivery.flushAgentInputs(id); },
   };
-  const delivery: InputDelivery = new InputDelivery(context, deliveryHost(context, active, () => delivery, receiptHost), MAX_AUTO_CONTINUES);
+  const delivery: InputDelivery = new InputDelivery(context, deliveryHost(context, active, receiptHost), MAX_AUTO_CONTINUES);
   const steps = unused<inputReceipts.InputReceiptSteps>('receipt steps', {
     clearUnread: clearUnreadInputTimer, clearHeld: clearHeldHumanInputTimer, noteActivity: () => undefined });
   const turn: SessionTurn = { text: '', scheduleWakeup: undefined, sessionError: undefined };

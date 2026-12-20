@@ -83,8 +83,9 @@ it.each(['endTurn', 'settleTurn'] as const)('%s parks and frees the slot after a
   type Host = ConstructorParameters<typeof WakeAdmission>[1];
   const admission = new WakeAdmission(f.context, unused<Host>('admission', {
     line: unused<Host['line']>('line', { park: vi.fn(), leavePool: () => false }),
-    armIdleTimer: vi.fn(), queueWaitWake: vi.fn(), releaseSlot: f.host.releaseSlot,
+    armIdleTimer: vi.fn(), releaseSlot: f.host.releaseSlot,
   }), 10, 10);
+  vi.spyOn(admission, 'queueWaitWake').mockImplementation(() => {});
   Object.assign(f.host, {
     waitRegistry: f.registry, completionGate: () => refusal,
     parkOnWaits: (id: string, state: typeof f.state) => admission.parkOnWaits(id, state),

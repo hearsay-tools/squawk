@@ -168,9 +168,6 @@ function inboxClaims(f: ReturnType<typeof openInputRun>): InboxClaims {
     reconcileWorkerWaits: () => undefined, retireEmptyWake: () => undefined, releaseSlot: () => undefined,
     deliverConversationInput: id => f.delivery.deliverConversationInput(id),
     settleIdleBoundary: (id, state, session) => f.delivery.settleIdleBoundary(id, state, session),
-    providerOwnsInboxInput: (id, inputId) => claims.providerOwnsInboxInput(id, inputId),
-    canClaimInboxInput: (id, inputId) => claims.canClaimInboxInput(id, inputId),
-    armInboxClaimExpiry: id => claims.armInboxClaimExpiry(id),
   });
   onTestFinished(() => claims.dispose());
   return claims;

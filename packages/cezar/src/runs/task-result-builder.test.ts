@@ -206,11 +206,9 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
         autosaveCleanupBlocker: () => undefined,
         hasExecution: () => false,
         scheduleScratchCleanup: () => undefined,
-        holdForMaintenance: () => null,
       });
       const host = {
         isActive: () => false,
-        move: (id: string, exit: Parameters<RunStore['move']>[1], patch?: Parameters<RunStore['move']>[2]) => store.move(id, exit, patch),
         ownedJob: () => { throw new Error('unused'); },
         executionBlockedByRootFinish: () => false,
         finishWorkerExecution: async () => undefined,

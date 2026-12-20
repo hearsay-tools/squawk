@@ -5,9 +5,7 @@ import { workerWaitEntryToLegacy, type DeadlinedRequestWaitEntry, type Deadlined
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
 import type { RunRecord } from '../../runs/store.ts';
-import type { RunPatchInput } from '../../runs/ports.ts';
 import type { ActiveRun } from '../active-run.ts';
-import type { RunExitId } from '../../runs/run-exits.ts';
 import { clearIdleTimer } from './input-timers.ts';
 import { WAITS_DISCARDED_NOTE, REFUSAL_DISCARDED_NOTE } from './constants.ts';
 import type { RunModuleContext } from './types.ts';
@@ -26,7 +24,6 @@ interface RunCancelHost {
   cancelAutoResume(id: string): boolean;
   rootFinishRequested(id: string): boolean;
   historyDeletionPending(id: string): boolean;
-  move(id: string, exit: RunExitId, patch?: Omit<RunPatchInput, 'status'>): RunRecord | undefined;
 }
 
 /** The cancellation event of a run Stop takes out of the line. */
@@ -110,7 +107,7 @@ export class RunCancel {
     const run = this.context.store.getRun(runId);
     if (run && (run.status === 'failed' || isUsageLimitHold(run)) && this.stopFailedRun(run, hadWaits, retiredRefusal)) return true;
     if (run && (run.delegation || hadWaits) && ['queued', 'running', 'waiting'].includes(run.status)) {
-      this.host.move(runId, 'cancel');
+      this.context.store.move(runId, 'cancel');
       return true;
     }
     return false;

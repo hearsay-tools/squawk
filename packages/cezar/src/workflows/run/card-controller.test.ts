@@ -321,7 +321,6 @@ describe('CardController, registry, and durability', () => {
         autosaveCleanupBlocker: () => undefined,
         hasExecution: () => false,
         scheduleScratchCleanup: () => {},
-        holdForMaintenance: (ids) => claims.holdForMaintenance(ids),
         onMaintenanceReleased: (id) => controller.onMaintenanceReleased(id),
       },
     );

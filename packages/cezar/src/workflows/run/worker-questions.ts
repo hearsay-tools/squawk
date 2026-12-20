@@ -65,9 +65,6 @@ interface WorkerQuestionsHost {
   markHumanWaitSurfaced(id: string, wait: HumanWaitEntry, card?: AskRequest): void;
   withdrawSquawkHumanWaits(id: string): void;
   withdrawQuestionWaits(id: string, askSeq: number): void;
-  routeWorkerQuestion(id: string): void;
-  noticeParkedWorker(id: string): void;
-  retireUnreadParentQuestion(id: string, request: string): void;
   deleteUnreadInput(id: string, input: string): void;
   updatePendingHumanAsk(id: string, value: boolean): void;
   answerNativeQuestion?(runId: string, requestId: string, answer: string): NativeQuestionAnswerResult;
@@ -163,7 +160,7 @@ export class WorkerQuestions {
     const targetSupervisorId = supervisorId ?? supervisorIdOf(this.context.store.getRun(taskId)) ?? tracked?.supervisorId;
     if (targetSupervisorId) {
       for (const noticeId of this.questionNoticeIds(taskId, askSeq, tracked, targetSupervisorId)) {
-        try { this.host.retireUnreadParentQuestion(targetSupervisorId, noticeId); }
+        try { this.retireUnreadParentQuestion(targetSupervisorId, noticeId); }
         catch (error) { console.warn(`[hsq] supervisor question notice not retired: ${error instanceof Error ? error.message : String(error)}`); }
       }
     }
@@ -174,7 +171,7 @@ export class WorkerQuestions {
   onRunDeleted(runId: string): void {
     const tracked = this.memory?.read(runId, 'questionNotice');
     if (tracked) {
-      try { this.host.retireUnreadParentQuestion(tracked.supervisorId, tracked.noticeId); }
+      try { this.retireUnreadParentQuestion(tracked.supervisorId, tracked.noticeId); }
       catch (error) { console.warn(`[hsq] deleted task question notice not retired: ${error instanceof Error ? error.message : String(error)}`); }
       this.memory?.write(runId, 'questionNotice', undefined);
       return;
@@ -185,7 +182,7 @@ export class WorkerQuestions {
     for (const candidate of this.context.store.queries.listRuns()) {
       for (const input of candidate.agentInputs ?? []) {
         if (input.source === 'lifecycle' && input.purpose === undefined && !input.consumedAt && input.text.startsWith(prefix)) {
-          try { this.host.retireUnreadParentQuestion(candidate.id, input.id); }
+          try { this.retireUnreadParentQuestion(candidate.id, input.id); }
           catch (error) { console.warn(`[hsq] deleted task question notice not retired: ${error instanceof Error ? error.message : String(error)}`); }
         }
       }
@@ -302,7 +299,7 @@ export class WorkerQuestions {
    *  claim stays, and Squawk does not answer beside it. */
   private answerForUnreadableParent(workerId: string, parentId: string, askSeq: number): void {
     if (!this.context.store.isUnreadable(parentId)) return;
-    try { for (const id of this.queuedAnswerIds(workerId)) this.host.retireUnreadParentQuestion(workerId, id); }
+    try { for (const id of this.queuedAnswerIds(workerId)) this.retireUnreadParentQuestion(workerId, id); }
     catch (error) { console.warn(`[hsq] parent reply not retired: ${error instanceof Error ? error.message : String(error)}`); return; }
     if (this.queuedAnswerIds(workerId).length) return;
     this.answerUndelivered(workerId, askSeq, 'the parent record cannot be read');
@@ -584,15 +581,15 @@ export class WorkerQuestions {
     for (const run of families) {
       if (supervisorIdOf(run) === undefined) continue;
       this.retireClosedAskNotices(run.id);
-      this.host.routeWorkerQuestion(run.id);
+      this.routeWorkerQuestion(run.id);
     }
     this.host.reconcileWorkerWaits(familyRootId);
-    for (const run of families) this.host.noticeParkedWorker(run.id);
+    for (const run of families) this.noticeParkedWorker(run.id);
   }
 
   /** `noticeParkedWorker` for every worker of the family `runId` belongs to. */
   noticeParkedWorkers(runId: string): void {
-    for (const child of familyWorkers(this.context.store.queries, this.context.store.getRun(runId))) this.host.noticeParkedWorker(child.id);
+    for (const child of familyWorkers(this.context.store.queries, this.context.store.getRun(runId))) this.noticeParkedWorker(child.id);
   }
 
   /** The one reader of what answers a supervised task's pending question: direct supervisor
@@ -695,7 +692,7 @@ export class WorkerQuestions {
       this.context.store.eventLog.appendEvent(runId, { type: 'ask.requested', requestId: randomUUID(), questions, ...(stepId ? { stepId } : {}) });
       this.host.prepareHumanAsk(state);
       this.host.markHumanWaitSurfaced(runId, wait, { questions });
-      this.host.routeWorkerQuestion(runId);
+      this.routeWorkerQuestion(runId);
     }
   }
 
@@ -731,9 +728,9 @@ export class WorkerQuestions {
     const supervisorId = supervisorIdOf(run);
     if (supervisorId === undefined || !ask || !this.isWorkerFallbackAsk(runId, ask.seq)) return false;
     try {
-      this.host.retireUnreadParentQuestion(supervisorId, questionNoticeId(runId, ask.seq));
+      this.retireUnreadParentQuestion(supervisorId, questionNoticeId(runId, ask.seq));
       if (ask.routedMessageId !== undefined) {
-        this.host.retireUnreadParentQuestion(supervisorId, ask.routedMessageId);
+        this.retireUnreadParentQuestion(supervisorId, ask.routedMessageId);
       }
       this.memory?.write(runId, 'questionNotice', undefined);
     } catch (error) {

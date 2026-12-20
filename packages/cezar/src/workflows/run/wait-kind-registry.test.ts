@@ -189,9 +189,10 @@ it.each([false, true])('uses the registered plugin slot policy when parking: kee
   const { unused } = await import('../unused.testkit.ts');
   const line = unused<import('./run-line.ts').RunLine>('line', { park: vi.fn(), joinPool: vi.fn(), leavePool: vi.fn(() => true) });
   const host = unused<ConstructorParameters<typeof WakeAdmission>[1]>('wake host', {
-    active: f.active, line, move: vi.fn(), queueWaitWake: vi.fn(), releaseSlot: vi.fn(),
+    active: f.active, line, releaseSlot: vi.fn(),
   });
   const admission = new WakeAdmission(unused<import('./types.ts').RunModuleContext>('context', { store: f.store }), host, 40, 3);
+  vi.spyOn(admission, 'queueWaitWake').mockImplementation(() => {});
   expect(admission.parkOnWaits(f.run.id, f.state)).toBe(true);
   expect(line.joinPool).toHaveBeenCalledTimes(keepsSlot ? 1 : 0);
   expect(line.leavePool).toHaveBeenCalledTimes(keepsSlot ? 0 : 1);

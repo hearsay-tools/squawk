@@ -20,7 +20,6 @@ interface QueuedInputHost {
   activeGet(runId: string): import('../active-run.ts').ActiveRun | undefined;
   startingHas(runId: string): boolean;
   persistPastedAttachments(runId: string, content: readonly PastedContent[]): PersistedAttachment[];
-  toQueuedMessage(runId: string, content: PastedContent[]): QueuedMessage;
   sendMessage(runId: string, content: PastedContent[], messageId?: string): boolean;
 }
 
@@ -119,7 +118,7 @@ export class QueuedInput {
     if (!this.isQueued(runId)) return null;
     const run = this.context.store.getRun(runId);
     if (!this.host.canProceedWithRun(runId, run)) return null;
-    const message = this.host.toQueuedMessage(runId, content);
+    const message = this.toQueuedMessage(runId, content);
     // Human input cancels no wait in the list (hearsay-tools/cezarion#1233, #1235): beside a wait
     // the message is accepted durably and opens the wake's continuation.
     if (run.waits?.length) this.context.store.commitHumanMessageBesideWaits(runId, message);
@@ -143,7 +142,7 @@ export class QueuedInput {
     const at = stack.findIndex((m) => m.id === msgId);
     if (at < 0) return null;
     const current = stack[at]!;
-    const uploaded = edit.images === undefined ? undefined : this.host.toQueuedMessage(runId, edit.images);
+    const uploaded = edit.images === undefined ? undefined : this.toQueuedMessage(runId, edit.images);
     const replacement = buildEditedQueuedMessage(current, msgId, edit.text, uploaded);
     const next = [...stack];
     next[at] = replacement;
@@ -246,7 +245,7 @@ export class QueuedInput {
     // needs live delivery, never a second fold into the already-created opening.
     // Beside a wait in the list it is accepted durably, and every wait stays
     // (hearsay-tools/cezarion#1235), so a crash before delivery replays it.
-    const message = run.waits?.length ? this.host.toQueuedMessage(runId, content) : undefined;
+    const message = run.waits?.length ? this.toQueuedMessage(runId, content) : undefined;
     if (message) this.context.store.commitHumanMessageBesideWaits(runId, message);
     const pending = this.memory.read(runId, 'deferredMessages') ?? [];
     this.memory.write(runId, 'deferredMessages', [...pending, { content, ...(message ? { messageId: message.id } : {}) }]);

@@ -8,7 +8,6 @@ interface MaintenanceClaimsHost {
   autosaveCleanupBlocker(runId: string): unknown;
   hasExecution(runId: string): boolean;
   scheduleScratchCleanup(runId: string): void;
-  holdForMaintenance(runIds: readonly string[]): (() => void) | null;
   onMaintenanceReleased?(runId: string): void;
 }
 
@@ -70,7 +69,7 @@ export class MaintenanceClaims {
     if (this.has(runId) || !!this.host.autosaveCleanupBlocker(runId) || this.host.isActive(runId) || this.context.store.claims.writeRefusal(runId)) return null;
     const run = this.context.store.getRun(runId);
     if (!run || !isReclaimable(run, (id) => this.context.store.getRun(id), (rootId) => this.context.store.queries.listWorkersOf(rootId))) return null;
-    return this.host.holdForMaintenance([runId]);
+    return this.holdForMaintenance([runId]);
   }
 
   /**
@@ -108,7 +107,7 @@ export class MaintenanceClaims {
    */
   claimForPublish(runId: string): (() => void) | null {
     if (this.has(runId) || !!this.host.autosaveCleanupBlocker(runId) || this.host.isActive(runId) || this.context.store.claims.writeRefusal(runId)) return null;
-    return this.host.holdForMaintenance([runId]);
+    return this.holdForMaintenance([runId]);
   }
 
   /**
@@ -125,7 +124,7 @@ export class MaintenanceClaims {
       return !!run && !['done', 'failed', 'cancelled'].includes(run.status) && !(run.status === 'review' && workerFamilyEnded(run, lookup));
     };
     if (runIds.some((id) => this.has(id) || !!this.host.autosaveCleanupBlocker(id) || this.host.isActive(id) || unfinished(id) || this.hostsLiveSharedWorker(lookup(id)) || this.context.store.claims.writeRefusal(id))) return null;
-    return this.host.holdForMaintenance(runIds);
+    return this.holdForMaintenance(runIds);
   }
 
 }

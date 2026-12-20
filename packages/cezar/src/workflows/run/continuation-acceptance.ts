@@ -6,10 +6,8 @@ import type { RunOutcome } from '../../runs/outcome-commit.ts';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import type { RunRecord, StepState } from '../../runs/store.ts';
 import type { RunWrites } from '../../runs/ports.ts';
-import type { RunPatchInput } from '../../runs/ports.ts';
 import * as continuation from '../continuation-admission.ts';
 import type { ContinueRunOptions } from '../continuation-admission.ts';
-import type { RunExitId } from '../../runs/run-exits.ts';
 import { contentBlocksOf, type PastedContent } from '../pasted-content.ts';
 import type { WorkflowDef } from '../types.ts';
 import type { RunModuleContext, StartRunInput } from './types.ts';
@@ -35,7 +33,6 @@ interface WorkerIdentityOverride {
 
 interface ContinuationAcceptanceHost {
   isActive(runId: string): boolean;
-  move(id: string, exit: RunExitId, patch?: Omit<RunPatchInput, 'status'>): RunRecord | undefined;
   ownedJob(run: RunRecord): { workflow: WorkflowDef; input: StartRunInput };
   executionBlockedByRootFinish(run: RunRecord): boolean;
   finishWorkerExecution(runId: string): Promise<void>;
@@ -202,7 +199,7 @@ export class ContinuationAcceptance {
     }
     try {
       this.context.store.archive.setArchived(runId, false);
-      this.host.move(runId, 'continue-line', { stopping: undefined, ...clearPendingFinish, ...queuedPatch, ...this.nonWorkerRevisionPatch(runId, current) });
+      this.context.store.move(runId, 'continue-line', { stopping: undefined, ...clearPendingFinish, ...queuedPatch, ...this.nonWorkerRevisionPatch(runId, current) });
       this.context.store.persistence.flush();
     } catch (error) {
       void this.host.finishWorkerExecution(runId);
@@ -369,7 +366,7 @@ export class ContinuationAcceptance {
   /** A Continue whose engine threw: the run fails and leaves the active set (exit `fail-crash`). */
   failCrashedContinuation(runId: string, err: unknown): void {
     const message = err instanceof Error ? err.message : String(err);
-    this.host.move(runId, 'fail-crash', { error: `continue crashed: ${message}` });
+    this.context.store.move(runId, 'fail-crash', { error: `continue crashed: ${message}` });
     this.line.unmarkStarting(runId);
     this.host.dropActive(runId);
   }

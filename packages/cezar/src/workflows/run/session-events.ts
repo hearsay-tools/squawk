@@ -3,14 +3,12 @@ import { nudgeAwaitsAcknowledgement, retireNudge } from './turn-nudges.ts';
 import { randomUUID } from 'node:crypto';
 import { askPayloadOf, askRequestOf } from '@open-mercato/cezar-contract/pending-ask';
 import type { RunRecord } from '../../runs/store.ts';
-import type { RunPatchInput } from '../../runs/ports.ts';
 import { AgentTempDirError } from '../../runs/agent-tmpdir.ts';
 import { ToolsUnavailableError } from '../../ci-wait/errors.ts';
 import { createLaunchCleanup, type LaunchCleanup, type ResolvedLaunchParts } from '../../core/launch-registry.ts';
 import { handoffInstructions } from '../../handoff.ts';
 import type { SessionContext } from '../../session-context.ts';
 import type { UiEvent } from '../../core/ui-events.ts';
-import type { RunExitId, ExitCall } from '../../runs/run-exits.ts';
 import { runOpenWaitsFooter } from '../waits.ts';
 import { agentDirectories, composeSystemPrompt, withResumeContext } from './prompts.ts';
 import { isDisposedDelegatedRun } from './run-guards.ts';
@@ -134,7 +132,6 @@ export interface SessionHelperHost {
   line: RunLine;
   humanWaits: HumanWaits;
   inputReceiptHost: inputReceipts.InputReceiptsHost;
-  move(runId: string, exit: RunExitId, patch?: Omit<RunPatchInput, 'status'>, call?: ExitCall): RunRecord | undefined;
   workerExecutionStopped(runId: string): boolean;
   executionBlockedByRootFinish(run: RunRecord): boolean;
   agentEnvForStep(runId: string, backend: string, options: { recordedProfileId?: string | undefined; stepId?: string | undefined; phase?: 'step-open' | 'continue' }): Promise<StepProfile>;
@@ -377,7 +374,7 @@ export function handlePermissionRequested(context: RunModuleContext, host: Sessi
   clearHeldHumanInputTimer(state);
   host.line.leavePool(runId); // released below; its waits stay open
   host.line.park(runId);
-  host.move(runId, 'park', { hasPendingPermission: true }, { stepId: state.liveSession.currentStepId });
+  context.store.move(runId, 'park', { hasPendingPermission: true }, { stepId: state.liveSession.currentStepId });
   host.releaseSlot();
   // Authorization is the human's, even when this run is an owned worker.
 }
@@ -416,7 +413,7 @@ export function handleNativeAskRequested(
     ...(parsed.context !== undefined ? { context: parsed.context } : {}),
   });
   host.line.park(runId);
-  host.move(runId, 'park', {}, { stepId: state.liveSession.currentStepId });
+  context.store.move(runId, 'park', {}, { stepId: state.liveSession.currentStepId });
   // The open turn holds the question; the idle close drops it, and the answer reopens the session.
   host.holdNativeAsk(runId, state);
   host.releaseSlot();
