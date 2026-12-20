@@ -521,7 +521,7 @@ describe('RunStore.taskExecutions core topic', () => {
       store.taskExecutions.writeTaskExecution(worker.id, { generation: randomUUID(), phase: 'queued' });
       store.taskExecutions.commitTaskExecutionStart(worker.id, { subject: 'worker' });
       appendSpy.mockReturnValueOnce(false);
-      expect(() => store.workerExecutions.spawnScope(worker.id)!.started(workerChild.pid!))
+      expect(() => store.taskExecutions.spawnScope(worker.id)!.started(workerChild.pid!))
         .toThrow(`worker ${worker.id} process record unavailable; stopped spawned process ${workerChild.pid}`);
       // bound: hang guard while SIGKILL terminates the unrecorded worker child.
       await vi.waitFor(() => expect(pidExists(workerChild.pid!)).toBe(false), { timeout: 5_000, interval: 15 });

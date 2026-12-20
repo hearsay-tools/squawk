@@ -32,7 +32,7 @@ import { SHARED_NO_DIFF, readSharedHead } from '../workspaces/shared-workspace-c
 import { readOwnedDiff, readOwnedHead } from '../workspaces/workspace.ts';
 import { workspaceChangeReport } from '../workspaces/workspace-state.ts';
 import { workerObservation } from './delegation-state.ts';
-import type { RunAccess, RunEventLog, TaskResults, WorkerExecutions } from './ports.ts';
+import type { RunAccess, RunEventLog, TaskExecutions, TaskResults } from './ports.ts';
 import type { RunEvent, RunRecord } from './store.ts';
 import { monotonicObservedAt } from './task-result-transforms.ts';
 
@@ -57,7 +57,7 @@ export type TaskWorktreeDiffRead =
 export interface TaskResultStore {
   readonly taskResults: Pick<TaskResults, 'read'>;
   readonly eventLog: Pick<RunEventLog, 'readEventsAsync'>;
-  readonly workerExecutions?: Pick<WorkerExecutions, 'readWorkerExecution'>;
+  readonly taskExecutions?: Pick<TaskExecutions, 'readTaskExecution'>;
   readonly claims: Pick<RunAccess, 'sourceDataDir'>;
 }
 
@@ -457,8 +457,8 @@ async function buildWorkerEvidence(
   delegation: WorkerDelegation,
   options: BuildTaskResultOptions,
 ): Promise<BuiltTaskResult> {
-  if (!store.workerExecutions) {
-    throw new Error('worker task result requires workerExecutions store port');
+  if (!store.taskExecutions) {
+    throw new Error('worker task result requires taskExecutions store port');
   }
   const previous = store.taskResults.read(run.id, { parentId: delegation.parentRunId })?.result;
   const allEvents = await store.eventLog.readEventsAsync(run.id);
@@ -466,7 +466,7 @@ async function buildWorkerEvidence(
   const destroyed = delegation.destroy?.phase === 'complete';
   const workspaceRemoved = isWorkerWorkspaceRemoved(run, delegation);
   const lastExecutionOutcome = taskExecutionOutcome(run.status);
-  const execution = store.workerExecutions.readWorkerExecution(run.id);
+  const execution = store.taskExecutions.readTaskExecution(run.id);
   const observation = workerObservation(run, execution);
   const head = await readWorkerHeadEvidence(repoRoot, run, delegation, previous, workspaceRemoved);
   const { diff, diffSnapshot, fromStored } = await readWorkerDiffEvidence(

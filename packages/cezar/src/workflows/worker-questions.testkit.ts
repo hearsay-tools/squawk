@@ -208,7 +208,7 @@ export async function replyAfterRestart(holdResources = false) {
     };
     await parentIdle();
     // The restart keeps the worker's `starting` execution record with a dead controller, as a crash leaves it.
-    expect(store.workerExecutions.readWorkerExecution(f.w.id)?.phase).toBe('starting');
+    expect(store.taskExecutions.readTaskExecution(f.w.id)?.phase).toBe('starting');
     await restart(false, undefined, eventCheckpoint());
     const credentials = new CredentialRegistry();
     let releaseHolder: (() => Promise<void>) | undefined;
@@ -221,7 +221,7 @@ export async function replyAfterRestart(holdResources = false) {
       await parentIdle();
       expect(manager.isActive(f.w.id)).toBe(false);
       if (holdResources) {
-        await until(() => store.workerExecutions.readWorkerExecution(f.w.id)?.phase === 'complete');
+        await until(() => store.taskExecutions.readTaskExecution(f.w.id)?.phase === 'complete');
         const delegation = store.getRun(f.w.id)!.delegation!;
         if (delegation.role !== 'worker') throw Error('missing worker');
         const holder = spawn(process.execPath, ['-e', "console.log('ready'); process.stdin.resume()"], {
@@ -230,11 +230,11 @@ export async function replyAfterRestart(holdResources = false) {
         const exited = once(holder, 'exit');
         releaseHolder = async () => { holder.stdin.end(); await exited; };
         await once(holder.stdout, 'data');
-        const resourcesSafe = store.workerExecutions.workerResourcesSafe.bind(store.workerExecutions);
+        const resourcesSafe = store.taskExecutions.taskResourcesSafe.bind(store.taskExecutions);
         // Release a real holder only after the first resource check sees it.
         // Without the pre-reply wait, admission refuses the one-shot answer;
         // closing the holder afterward cannot turn that refusal into success.
-        vi.spyOn(store.workerExecutions, 'workerResourcesSafe').mockImplementation((...args) => {
+        vi.spyOn(store.taskExecutions, 'taskResourcesSafe').mockImplementation((...args) => {
           const safe = resourcesSafe(...args);
           if (args[0] === f.w.id && !safe) holder.stdin.end();
           return safe;
@@ -248,10 +248,10 @@ export async function replyAfterRestart(holdResources = false) {
       // Wait for that physical precondition without finalizing the proof,
       // suppressing any PIDs, or retrying the answer under test.
       await until(() => {
-        const proof = store.workerExecutions.readWorkerExecution(f.w.id);
+        const proof = store.taskExecutions.readTaskExecution(f.w.id);
         const delegation = store.getRun(f.w.id)?.delegation;
         return !!proof && delegation?.role === 'worker' &&
-          store.workerExecutions.workerResourcesSafe(f.w.id, proof.generation, delegation.workspace.resourceId);
+          store.taskExecutions.taskResourcesSafe(f.w.id, proof.generation, delegation.workspace.resourceId);
       });
       await service.answer(parentCaller, { workerId: f.w.id }, { askSeq: f.askSeq, text: 'mock:agent-echo Use the parser' });
       await until(() => answered(f.w.id).length === 1);

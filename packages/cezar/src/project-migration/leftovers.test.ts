@@ -178,7 +178,7 @@ describe('a project move with tasks that can still resume', { timeout: TIMEOUT }
     try {
       const run = moved.getRun(WORKER)!;
       expect(run.workflowDef?.path).toBe(workflowDef.path);
-      expect(ownedWorkflow(run, readWorkerIdentity(moved.workerExecutions, WORKER))).toEqual(workflowDef);
+      expect(ownedWorkflow(run, readWorkerIdentity(moved.taskExecutions, WORKER))).toEqual(workflowDef);
       const recipe = run.delegation?.role === 'worker' ? run.delegation.context : undefined;
       expect(recipe && workerContextHash(recipe)).toBe(contextHash);
       await expect(verifyWorkerContext({ dataDir: project.newDir, parentId: PARENT, workspace: project.worker, context: recipe,

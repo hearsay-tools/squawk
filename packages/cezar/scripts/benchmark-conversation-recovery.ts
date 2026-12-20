@@ -30,8 +30,8 @@ try {
   const seed = RunStore.open(dataDir);
   for (let i = 0; i < count; i++) {
     const { workerId } = seedSettledFamily(seed, root);
-    const generation = seed.workerExecutions.commitWorkerExecutionStart(workerId);
-    if (!seed.workerExecutions.commitWorkerExecutionComplete(workerId, generation)) throw new Error('incomplete worker');
+    const generation = seed.taskExecutions.commitTaskExecutionStart(workerId, { subject: 'worker' });
+    if (!seed.taskExecutions.commitTaskExecutionComplete(workerId, generation)) throw new Error('incomplete worker');
   }
   seed.close();
   for (const phase of ['repair', 'verify', 'sample 1', 'sample 2', 'sample 3']) {

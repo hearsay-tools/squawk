@@ -2,10 +2,10 @@ import type { RunRelationships } from '@open-mercato/cezar-contract/delegation';
 import { workerCapacity } from '../runs/task-capacity.ts';
 import { workerDestroyView, workerObservation } from '../runs/delegation-state.ts';
 import type { RunRecord } from '../runs/store.ts';
-import type { RunFamilyReads, RunLookup, WorkerExecutions } from '../runs/ports.ts';
+import type { RunFamilyReads, RunLookup, TaskExecutions } from '../runs/ports.ts';
 import { familyRecordOf, isFamilyRecord, supervisedReceipts, supervisorIdOf } from '../runs/task-rights.ts';
 
-type Reads = RunLookup & { readonly queries: Pick<RunFamilyReads, 'listOwnedWorkers'> } & { readonly workerExecutions: Pick<WorkerExecutions, 'readWorkerExecution'> };
+type Reads = RunLookup & { readonly queries: Pick<RunFamilyReads, 'listOwnedWorkers'> } & { readonly taskExecutions: Pick<TaskExecutions, 'readTaskExecution'> };
 
 /**
  * What the cockpit shows around one run: a root's whole family, each worker naming the worker that
@@ -54,7 +54,7 @@ export function runRelationships(store: Reads, run: RunRecord): RunRelationships
     return [{ workerId: worker.id, parentRunId: owned.parentRunId,
       ...(workerSupervisorId === undefined ? {} : { supervisorRunId: workerSupervisorId }),
       status: worker.status, workspace: owned.workspace,
-      settled: workerObservation(worker, store.workerExecutions.readWorkerExecution(worker.id)).settled,
+      settled: workerObservation(worker, store.taskExecutions.readTaskExecution(worker.id)).settled,
       ...(worker.currentStepId === undefined ? {} : { currentStepId: worker.currentStepId }),
       ...(owned.destroy ? { destroy: workerDestroyView(worker) } : {}),
     }];

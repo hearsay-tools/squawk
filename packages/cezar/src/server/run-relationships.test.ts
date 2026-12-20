@@ -138,7 +138,7 @@ it('keeps supervisorRunId distinct from parentRunId on new E5 workers and dedupl
   const duplicateStore = {
     getRun: (id: string) => f.store.getRun(id),
     queries: { listOwnedWorkers: () => [f.store.getRun(workerId)!, f.store.getRun(workerId)!] },
-    workerExecutions: { readWorkerExecution: () => undefined },
+    taskExecutions: { readTaskExecution: () => undefined },
   };
   const deduped = runRelationships(duplicateStore, f.store.getRun(f.parent.id)!);
   expect(deduped.titles?.map(entry => entry.id)).toEqual([workerId]);

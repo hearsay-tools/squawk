@@ -831,7 +831,7 @@ function ownedJob(context: RunModuleContext, host: { historyDeletionPending(runI
     const grants = workerIdentity(context.store, context.repoRoot, run.id, undefined, context.home)?.grants
       ?? run.workflowDef?.steps.find(step => step.id === QUICK_TASK_WORKFLOW.steps[0]!.id);
     return {
-      workflow: ownedWorkflow(run, readWorkerIdentity(context.store.workerExecutions, run.id)) ?? { ...QUICK_TASK_WORKFLOW, steps: [{ ...QUICK_TASK_WORKFLOW.steps[0]!,
+      workflow: ownedWorkflow(run, readWorkerIdentity(context.store.taskExecutions, run.id)) ?? { ...QUICK_TASK_WORKFLOW, steps: [{ ...QUICK_TASK_WORKFLOW.steps[0]!,
         ...(grants?.allowedTools === undefined ? {} : { allowedTools: [...grants.allowedTools] }),
         ...(grants?.bashAllowlist === undefined ? {} : { bashAllowlist: [...grants.bashAllowlist] }),
       }] },

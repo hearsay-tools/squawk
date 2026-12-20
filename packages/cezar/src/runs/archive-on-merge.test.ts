@@ -137,8 +137,8 @@ describe('guarded automatic archive', () => {
     store.move(worker.id, 'stop-worker');
     expect(store.archive.archiveOnMergeSnapshot(id, repo)).toBeUndefined();
     expect(store.getRun(id)?.archiveBlocker?.runId).toBe(worker.id);
-    const proof = store.workerExecutions.readWorkerExecution(worker.id)!;
-    expect(store.workerExecutions.commitWorkerExecutionComplete(worker.id, proof.generation)).toBe(true);
+    const proof = store.taskExecutions.readTaskExecution(worker.id)!;
+    expect(store.taskExecutions.commitTaskExecutionComplete(worker.id, proof.generation)).toBe(true);
     store.persistence.flush();
     mkdirSync(join(dir, 'absent-worktree'));
     mkdirSync(join(dir, 'root-worktree'));
@@ -201,8 +201,8 @@ describe('guarded automatic archive', () => {
       role: 'worker', permissions: [], parentRunId: id, workspace: { ownerRunId: workerId, resourceId: randomUUID(), kind: 'owned-isolated', path: join(dir, 'absent-worktree'), branch: `cez/${workerId.slice(0, 8)}`, baselineSha: 'a'.repeat(40) },
     }, 'a'.repeat(64), spawnCapacityRefusal);
     store.move(worker.id, 'stop-worker');
-    const proof = store.workerExecutions.readWorkerExecution(worker.id)!;
-    expect(store.workerExecutions.commitWorkerExecutionComplete(worker.id, proof.generation)).toBe(true);
+    const proof = store.taskExecutions.readTaskExecution(worker.id)!;
+    expect(store.taskExecutions.commitTaskExecutionComplete(worker.id, proof.generation)).toBe(true);
     store.persistence.flush();
     const other = RunStore.open(dir, { keepLive: true }); stores.push(other);
     const snapshot = store.archive.archiveOnMergeSnapshot(id, repo)!;

@@ -38,8 +38,8 @@ describe('durable scratch cleanup evidence', () => {
     const parent = store.createRun({ title: 'parent', task: 'parent', workflow: 'quick-task', steps: [] });
     setRunStatus(store, parent.id, RUN_STATUS.waiting, { delegation: { role: 'root', permissions: ['spawn'], receipts: [] } });
     const run = await worker(parent.id);
-    const generation = store.workerExecutions.commitWorkerExecutionStart(run.id);
-    setRunStatus(store, run.id, RUN_STATUS.cancelled); store.workerExecutions.commitWorkerExecutionComplete(run.id, generation);
+    const generation = store.taskExecutions.commitTaskExecutionStart(run.id, { subject: 'worker' });
+    setRunStatus(store, run.id, RUN_STATUS.cancelled); store.taskExecutions.commitTaskExecutionComplete(run.id, generation);
     const dataDir = join(root, '.ai/squawk'), scratch = location === 'local' ? agentTmpDir(dataDir, run.id) : agentTmpEnv(dataDir, run.id, {}).TMPDIR!;
     if (location === 'fallback') {
       expect(scratch).not.toBe(agentTmpDir(dataDir, run.id));
@@ -109,10 +109,10 @@ describe('durable scratch cleanup evidence', () => {
       expect(readlinkSync(`/proc/${child.pid}/cwd`)).toBe(scratch);
       setTmpRoot('/tmp');
       if (run.delegation?.role !== 'worker') throw Error('missing worker');
-      expect(store.workerExecutions.workerScratchResourcesSafe(run.id, generation, run.delegation.workspace.resourceId)).toBe(false);
+      expect(store.taskExecutions.taskScratchResourcesSafe(run.id, generation, run.delegation.workspace.resourceId)).toBe(false);
       chmodSync(owner, 0);
       expect(() => readFileSync(owner)).toThrow(/EACCES/);
-      expect(store.workerExecutions.workerScratchResourcesSafe(run.id, generation, run.delegation.workspace.resourceId)).toBe(false);
+      expect(store.taskExecutions.taskScratchResourcesSafe(run.id, generation, run.delegation.workspace.resourceId)).toBe(false);
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       cleanup.recover(); await vi.advanceTimersByTimeAsync(120_000);
       expect(readFileSync(pointer, 'utf8')).toBe(scratch);
@@ -272,12 +272,12 @@ describe('durable scratch cleanup evidence', () => {
     const run = await worker(parent.id);
     if (run.delegation?.role !== 'worker') throw Error('missing worker');
     const scratch = agentTmpDir(join(root, '.ai/squawk'), run.id);
-    const generation = store.workerExecutions.commitWorkerExecutionStart(run.id);
-    setRunStatus(store, run.id, RUN_STATUS.cancelled); store.workerExecutions.commitWorkerExecutionComplete(run.id, generation);
+    const generation = store.taskExecutions.commitTaskExecutionStart(run.id, { subject: 'worker' });
+    setRunStatus(store, run.id, RUN_STATUS.cancelled); store.taskExecutions.commitTaskExecutionComplete(run.id, generation);
     mkdirSync(scratch, { recursive: true }); writeFileSync(join(scratch, 'retained'), 'task files');
     const outsider = await readableHolder(scratch);
     try {
-      expect(store.workerExecutions.commitWorkerExecutionStart(run.id)).not.toBe(generation);
+      expect(store.taskExecutions.commitTaskExecutionStart(run.id, { subject: 'worker' })).not.toBe(generation);
       expect(readFileSync(join(scratch, 'retained'), 'utf8')).toBe('task files');
       await outsider.write();
     } finally { await outsider.close(); }
@@ -289,10 +289,10 @@ describe('durable scratch cleanup evidence', () => {
     const service = await groupHolder(scratch);
     own(run.id, service.pid);
     try {
-      expect(store.workerExecutions.workerResourcesSafe(run.id, generation, run.delegation.workspace.resourceId)).toBe(false);
-      expect(store.workerExecutions.workerResourceHolders(run.id, generation, run.delegation.workspace.resourceId)).toBe('safe');
+      expect(store.taskExecutions.taskResourcesSafe(run.id, generation, run.delegation.workspace.resourceId)).toBe(false);
+      expect(store.taskExecutions.taskResourceHolders(run.id, generation, run.delegation.workspace.resourceId)).toBe('safe');
     } finally { await service.close(); }
-    expect(store.workerExecutions.workerResourcesSafe(run.id, generation, run.delegation.workspace.resourceId)).toBe(true);
+    expect(store.taskExecutions.taskResourcesSafe(run.id, generation, run.delegation.workspace.resourceId)).toBe(true);
   });
 
   it.each(['execution', 'processes'])('reconstructs and keeps retrying while the private %s evidence is unreadable', async sidecar => {
@@ -356,8 +356,8 @@ describe('scratch reprobe cadence (hearsay-tools/cezarion#879)', () => {
     const parent = store.createRun({ title: 'parent', task: 'parent', workflow: 'quick-task', steps: [] });
     setRunStatus(store, parent.id, RUN_STATUS.waiting, { delegation: { role: 'root', permissions: ['spawn'], receipts: [] } });
     const run = await worker(parent.id);
-    const generation = store.workerExecutions.commitWorkerExecutionStart(run.id);
-    setRunStatus(store, run.id, RUN_STATUS.cancelled); store.workerExecutions.commitWorkerExecutionComplete(run.id, generation);
+    const generation = store.taskExecutions.commitTaskExecutionStart(run.id, { subject: 'worker' });
+    setRunStatus(store, run.id, RUN_STATUS.cancelled); store.taskExecutions.commitTaskExecutionComplete(run.id, generation);
     const dataDir = join(root, '.ai/squawk'), scratch = agentTmpDir(dataDir, run.id);
     mkdirSync(scratch, { recursive: true }); writeFileSync(join(scratch, 'keep'), 'durable');
     return { run, dataDir, scratch };
@@ -410,8 +410,8 @@ describe('scratch reprobe cadence (hearsay-tools/cezarion#879)', () => {
       cleanup.schedule(run.id);
       expect(dueOf(cleanup).get(run.id)).toEqual(backedOff);
       await holder.close();
-      const next = store.workerExecutions.commitWorkerExecutionStart(run.id);
-      expect(store.workerExecutions.commitWorkerExecutionComplete(run.id, next)).toBe(true);
+      const next = store.taskExecutions.commitTaskExecutionStart(run.id, { subject: 'worker' });
+      expect(store.taskExecutions.commitTaskExecutionComplete(run.id, next)).toBe(true);
       cleanup.schedule(run.id);
       expect(dueOf(cleanup).get(run.id)).toMatchObject({ attempts: 0, generation: next });
       await vi.advanceTimersByTimeAsync(0);

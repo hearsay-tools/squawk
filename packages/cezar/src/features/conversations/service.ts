@@ -164,7 +164,7 @@ export class ConversationsService {
       id => project.store.getRun(id),
       new Date().toISOString(),
       run => run.delegation?.role === 'worker'
-        ? project.store.workerExecutions.readWorkerExecution(run.id)?.phase === 'complete'
+        ? project.store.taskExecutions.readTaskExecution(run.id)?.phase === 'complete'
         : !project.manager.isActive(run.id),
       id => project.store.isUnreadable(id),
     );

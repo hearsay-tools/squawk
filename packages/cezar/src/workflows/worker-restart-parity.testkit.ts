@@ -48,9 +48,9 @@ it.each(RESTART_RUNNERS.r60)('%s R60 cold terminal starting-proof recovery repai
     const w = await worker(p.id, adapter.scenarios.baseline!, runner);
     store.updateRun(w.id, { runner }); manager.enqueueOwnedRun(w.id);
     await until(() => store.getRun(w.id)?.status === 'waiting');
-    const proof = store.workerExecutions.readWorkerExecution(w.id)!;
+    const proof = store.taskExecutions.readTaskExecution(w.id)!;
     expect(proof.phase).toBe('starting');
-    const recorded = store.workerExecutions.readWorkerProcesses(w.id, proof.generation);
+    const recorded = store.taskExecutions.readTaskProcesses(w.id, proof.generation);
     if (typeof recorded === 'string') throw Error('missing native process ledger');
     expect(recorded.processes.length).toBeGreaterThan(0);
     manager.requestWorkerStop(w.id); expect(await manager.awaitRunTermination(w.id, 15_000)).toBe(true);
@@ -71,13 +71,13 @@ it.each(RESTART_RUNNERS.r60)('%s R60 cold terminal starting-proof recovery repai
     const joins = vi.spyOn(TranscriptFactsQueue.prototype, 'join');
     reopenRuntime();
     expect(store.queries.listRuns()).toEqual([]); // no live, legacy or deferred family anchor
-    expect(store.workerExecutions.readWorkerExecution(w.id)).toMatchObject({ phase: 'starting', generation: proof.generation });
+    expect(store.taskExecutions.readTaskExecution(w.id)).toMatchObject({ phase: 'starting', generation: proof.generation });
     expect(existsSync(historyPaths(dataDir, w.id).facts)).toBe(false);
     // No pre-awaited global warming: boot recovery itself owns readiness.
     await manager.recover();
     expect(joins).not.toHaveBeenCalled();
-    expect(store.workerExecutions.readWorkerExecution(w.id)).toMatchObject({ phase: 'complete', generation: proof.generation });
-    expect(store.workerExecutions.readWorkerExecution(w.id)?.abandoned).toBeUndefined();
+    expect(store.taskExecutions.readTaskExecution(w.id)).toMatchObject({ phase: 'complete', generation: proof.generation });
+    expect(store.taskExecutions.readTaskExecution(w.id)?.abandoned).toBeUndefined();
     expect(store.getRun(w.id)?.status).toBe('done'); expect(store.getRun(p.id)?.status).toBe('done');
     const events = store.eventLog.readEvents(w.id);
     const repaired = events.filter(e => e.type === 'lifecycle' && /execution was finalized/.test(String(e.message)));
@@ -95,8 +95,8 @@ it.each(RESTART_RUNNERS.r60)('%s R60 cold terminal starting-proof recovery repai
       const w = await worker(p.id, adapter.scenarios.baseline!, runner);
       store.updateRun(w.id, { runner }); manager.enqueueOwnedRun(w.id);
       await until(() => store.getRun(w.id)?.status === 'waiting');
-      const proof = store.workerExecutions.readWorkerExecution(w.id)!;
-      const recorded = store.workerExecutions.readWorkerProcesses(w.id, proof.generation);
+      const proof = store.taskExecutions.readTaskExecution(w.id)!;
+      const recorded = store.taskExecutions.readTaskProcesses(w.id, proof.generation);
       if (typeof recorded === 'string') throw Error('missing native process ledger');
       expect(recorded.processes.length).toBeGreaterThan(0);
       manager.requestWorkerStop(w.id); expect(await manager.awaitRunTermination(w.id, 15_000)).toBe(true);
@@ -115,18 +115,18 @@ it.each(RESTART_RUNNERS.r60)('%s R60 cold terminal starting-proof recovery repai
         processes: [...recorded.processes, { pid: survivor.pid, pgid: survivor.pid, startToken: processStartToken(survivor.pid) }] }));
       store.persistence.flush(); reopenRuntime();
       try {
-        expect(store.workerExecutions.readWorkerExecution(w.id)).toMatchObject({ phase: 'starting', generation: proof.generation });
+        expect(store.taskExecutions.readTaskExecution(w.id)).toMatchObject({ phase: 'starting', generation: proof.generation });
         expect(survivor.running).toBe(true);
         // Decision 6: Continue ends the old generation's processes instead of refusing.
         expect(manager.continueRun(w.id)).toMatchObject({ ok: true });
         await until(() => !survivor.running);
-        const next = store.workerExecutions.readWorkerExecution(w.id)!;
+        const next = store.taskExecutions.readTaskExecution(w.id)!;
         expect(next.generation).not.toBe(proof.generation);
         const lifecycle = store.eventLog.readEvents(w.id).filter(e => e.type === 'lifecycle').map(e => String(e.message));
         expect(lifecycle.filter(message => /Continue stopped the processes/.test(message))).toHaveLength(1);
         expect(lifecycle.some(message => /execution was finalized/.test(message))).toBe(true);
         await until(() => store.getRun(w.id)?.status === 'waiting');
-        expect(store.workerExecutions.readWorkerExecution(w.id)?.generation).toBe(next.generation);
+        expect(store.taskExecutions.readTaskExecution(w.id)?.generation).toBe(next.generation);
         expect(outside.running).toBe(true); // outside the worker's scope: never signalled
         await outside.write();
         manager.requestWorkerStop(w.id); expect(await manager.awaitRunTermination(w.id, 15_000)).toBe(true);
@@ -140,8 +140,8 @@ it.each(RESTART_RUNNERS.r60)('%s R60 cold terminal starting-proof recovery repai
       const w = await worker(p.id, adapter.scenarios.baseline!, runner);
       store.updateRun(w.id, { runner }); manager.enqueueOwnedRun(w.id);
       await until(() => store.getRun(w.id)?.status === 'waiting');
-      const proof = store.workerExecutions.readWorkerExecution(w.id)!;
-      const recorded = store.workerExecutions.readWorkerProcesses(w.id, proof.generation);
+      const proof = store.taskExecutions.readTaskExecution(w.id)!;
+      const recorded = store.taskExecutions.readTaskProcesses(w.id, proof.generation);
       if (typeof recorded === 'string') throw Error('missing native process ledger');
       manager.requestWorkerStop(w.id); expect(await manager.awaitRunTermination(w.id, 15_000)).toBe(true);
       await Promise.all(executions.splice(0)); await Promise.all(bookkeeping.splice(0)); manager.dispose();
@@ -157,13 +157,13 @@ it.each(RESTART_RUNNERS.r60)('%s R60 cold terminal starting-proof recovery repai
       try {
         // Recovery settles the generation first, and marks it interrupted.
         await manager.recover();
-        expect(store.workerExecutions.readWorkerExecution(w.id)).toMatchObject({ phase: 'complete', generation: proof.generation, interrupted: true });
+        expect(store.taskExecutions.readTaskExecution(w.id)).toMatchObject({ phase: 'complete', generation: proof.generation, interrupted: true });
         expect(service.running).toBe(true);
         expect(manager.continueRun(w.id)).toMatchObject({ ok: true });
         // Admission waited for the scope to empty: nothing old runs beside the new execution.
-        expect(store.workerExecutions.scopes.empty(w.id)).toBe(true);
+        expect(store.taskExecutions.scopes.empty(w.id)).toBe(true);
+        expect(store.taskExecutions.readTaskExecution(w.id)?.generation).not.toBe(proof.generation);
         await until(() => !service.running);
-        expect(store.workerExecutions.readWorkerExecution(w.id)?.generation).not.toBe(proof.generation);
         await until(() => store.getRun(w.id)?.status === 'waiting');
         manager.requestWorkerStop(w.id); expect(await manager.awaitRunTermination(w.id, 15_000)).toBe(true);
       } finally { await service.close(); }
@@ -179,8 +179,8 @@ it.each(RESTART_RUNNERS.r60)('%s R60 cold terminal starting-proof recovery repai
       const w = await worker(p.id, adapter.scenarios.baseline!, runner);
       store.updateRun(w.id, { runner }); manager.enqueueOwnedRun(w.id);
       await until(() => store.getRun(w.id)?.status === 'waiting');
-      const proof = store.workerExecutions.readWorkerExecution(w.id)!;
-      const recorded = store.workerExecutions.readWorkerProcesses(w.id, proof.generation);
+      const proof = store.taskExecutions.readTaskExecution(w.id)!;
+      const recorded = store.taskExecutions.readTaskProcesses(w.id, proof.generation);
       if (typeof recorded === 'string') throw Error('missing native process ledger');
       expect(recorded.processes.length).toBeGreaterThan(0);
       manager.requestWorkerStop(w.id); expect(await manager.awaitRunTermination(w.id, 15_000)).toBe(true);
@@ -207,12 +207,12 @@ it.each(RESTART_RUNNERS.r60)('%s R60 cold terminal starting-proof recovery repai
       store.taskExecutions.scopes.spawnScope(w.id).started(owned.pid);
       const service = new TaskSessionClient(workerCleanups({ terminationTimeoutMs: 4_000 })); const detach = service.registerProject({ home: testHome(), id: 'project', root, store, manager });
       try {
-        expect(store.workerExecutions.scopes.empty(w.id)).toBe(false);
+        expect(store.taskExecutions.scopes.empty(w.id)).toBe(false);
         expect(await service.destroyForHuman('project', w.id)).toMatchObject({ state: 'complete', remaining: [] });
         await until(() => !owned.running);
-        expect(store.workerExecutions.scopes.empty(w.id)).toBe(true);
-        expect(store.workerExecutions.readWorkerExecution(w.id)).toMatchObject({ generation: proof.generation, phase: 'complete' });
-        expect(store.workerExecutions.readWorkerExecution(w.id)?.abandoned).toBeUndefined();
+        expect(store.taskExecutions.scopes.empty(w.id)).toBe(true);
+        expect(store.taskExecutions.readTaskExecution(w.id)).toMatchObject({ generation: proof.generation, phase: 'complete' });
+        expect(store.taskExecutions.readTaskExecution(w.id)?.abandoned).toBeUndefined();
         expect(existsSync(workspace.path)).toBe(false);
         expect(execFileSync('git', ['branch', '--list', '--format=%(refname:short)', workspace.branch], { cwd: root, encoding: 'utf8' }).trim()).toBe('');
         // Outside the worker's scope: never signalled, and never waited for.
@@ -231,8 +231,8 @@ it.each(RESTART_RUNNERS.r47)('%s settles a same-boot crash as gone once recorded
     const w = await worker(p.id, adapter.scenarios.baseline!, runner);
     store.updateRun(w.id, { runner }); manager.enqueueOwnedRun(w.id);
     await until(() => store.getRun(w.id)?.status === 'waiting');
-    const proof = store.workerExecutions.readWorkerExecution(w.id)!;
-    const recorded = store.workerExecutions.readWorkerProcesses(w.id, proof.generation);
+    const proof = store.taskExecutions.readTaskExecution(w.id)!;
+    const recorded = store.taskExecutions.readTaskProcesses(w.id, proof.generation);
     if (typeof recorded === 'string') throw Error('missing native process ledger');
     expect(recorded.processes.length).toBeGreaterThan(0);
     manager.requestWorkerStop(w.id); expect(await manager.awaitRunTermination(w.id, 15_000)).toBe(true);
@@ -260,7 +260,7 @@ it.each(RESTART_RUNNERS.r47)('%s settles a same-boot crash as gone once recorded
       const partial = await service.collect(caller, { workerId: w.id });
       expect(partial).toMatchObject({ settled: false });
       expect(manager.finish(p.id)).toBe(false);
-      expect(store.workerExecutions.readWorkerExecution(w.id)).toMatchObject({ generation: proof.generation, phase: 'starting' });
+      expect(store.taskExecutions.readTaskExecution(w.id)).toMatchObject({ generation: proof.generation, phase: 'starting' });
       await descendant.write(); await descendant.close(); descendantClosed = true;
       // Include PID reuse: ambient PID cannot attest the exited old incarnation.
       writeFileSync(join(files, `${w.id}.processes.json`), JSON.stringify({ ...ledger,
@@ -269,8 +269,8 @@ it.each(RESTART_RUNNERS.r47)('%s settles a same-boot crash as gone once recorded
       // An explicit destroy waits its own bounded time for the lock; 1 s here, so the hang guard below stays far off.
       service = new TaskSessionClient(workerCleanups({ manualLockWaitMs: 1_000 })); detach = service.registerProject({ home: testHome(), id: 'project', root, store, manager });
       // Exit proof, not abandonment: the generation completes and nothing cancels the task.
-      expect(store.workerExecutions.readWorkerExecution(w.id)).toMatchObject({ phase: 'complete', generation: proof.generation });
-      expect(store.workerExecutions.readWorkerExecution(w.id)?.abandoned).toBeUndefined();
+      expect(store.taskExecutions.readTaskExecution(w.id)).toMatchObject({ phase: 'complete', generation: proof.generation });
+      expect(store.taskExecutions.readTaskExecution(w.id)?.abandoned).toBeUndefined();
       expect(store.eventLog.readEvents(w.id).some(e => e.type === 'lifecycle' && /execution was finalized/.test(String(e.message)))).toBe(true);
       expect(store.eventLog.readEvents(w.id).some(e => e.type === 'lifecycle' && /abandoned/.test(String(e.message)))).toBe(false);
       expect(manager.finish(p.id)).toBe(false); // earlier partial collection cannot authorize Finish

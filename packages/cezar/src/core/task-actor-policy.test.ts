@@ -161,7 +161,7 @@ async function createSessionHarness(options: {
       : existing.generation;
     setRunStatus(store, childId, RUN_STATUS.done);
     if (existing?.phase !== 'complete') {
-      expect(store.taskExecutions.commitWorkerExecutionComplete(childId, generation)).toBe(true);
+      expect(store.taskExecutions.commitTaskExecutionComplete(childId, generation)).toBe(true);
     }
   };
 
@@ -483,7 +483,7 @@ describe('task actor policy and CoreSessionController /runs* surface', () => {
     const activeRaceSpy = vi.spyOn(harness.manager, 'isActive').mockReturnValue(true);
     const origReadEvents = harness.store.eventLog.readEventsAsync.bind(harness.store.eventLog);
     const raceSpy = vi.spyOn(harness.store.eventLog, 'readEventsAsync').mockImplementationOnce(async (runId) => {
-      expect(harness.store.taskExecutions.commitWorkerExecutionComplete(child.id, preGen)).toBe(true);
+      expect(harness.store.taskExecutions.commitTaskExecutionComplete(child.id, preGen)).toBe(true);
       return origReadEvents(runId);
     });
     try {

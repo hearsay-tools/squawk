@@ -27,7 +27,7 @@ export interface ArchiveFamilyState {
   decodeCold(row: RunRow): RunRecord | undefined;
   writeRefusal(id: string): string | undefined;
   factsPeek(id: string): Readonly<TranscriptFacts> | undefined;
-  readWorkerExecution(id: string): WorkerExecution | undefined;
+  readTaskExecution(id: string): WorkerExecution | undefined;
 }
 
 /**
@@ -139,7 +139,7 @@ function archiveMemberPendingBlocker(
   if (!facts || facts.pendingAsk !== undefined) {
     return 'Task has an unanswered question or unread history. Open it to respond, or archive manually.';
   }
-  if (run.delegation?.role === 'worker' && state.readWorkerExecution(memberId)?.phase !== 'complete') {
+  if (run.delegation?.role === 'worker' && state.readTaskExecution(memberId)?.phase !== 'complete') {
     return 'Worker execution has not settled. Open the worker or archive manually.';
   }
   return undefined;

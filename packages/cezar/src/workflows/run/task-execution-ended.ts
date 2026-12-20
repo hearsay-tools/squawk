@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { RunStatus } from '@open-mercato/cezar-contract';
-import type { RunAccess, RunPersistence, TaskExecutions, WorkerExecutions } from '../../runs/ports.ts';
+import type { RunAccess, RunPersistence, TaskExecutions } from '../../runs/ports.ts';
 import type { RunOwnership } from '../../runs/run-claims-topic.ts';
 import type { RunRecord } from '../../runs/store.ts';
 
@@ -10,8 +10,7 @@ const ENDED_OWNERSHIPS: ReadonlySet<RunOwnership> = new Set(['held', 'free', 'or
 const uuidSchema = z.uuid();
 
 export type TaskExecutionEndedStore = {
-  readonly taskExecutions?: Pick<TaskExecutions, 'readTaskExecutionState'> | undefined;
-  readonly workerExecutions: Pick<WorkerExecutions, 'readWorkerExecution'>;
+  readonly taskExecutions: Pick<TaskExecutions, 'readTaskExecutionState'>;
   readonly claims: Pick<RunAccess, 'runOwnership'>;
   readonly persistence?: Pick<RunPersistence, 'artifactSource'> | undefined;
 };
@@ -25,7 +24,7 @@ function readNonWorkerExecutionProof(
   runId: string,
   store: TaskExecutionEndedStore,
 ): { kind: 'complete'; executionRevision?: number | undefined } | 'absent' | 'pending' {
-  if (!uuidSchema.safeParse(runId).success || !store.taskExecutions) return 'absent';
+  if (!uuidSchema.safeParse(runId).success) return 'absent';
   const state = store.taskExecutions.readTaskExecutionState(runId);
   if (state === 'absent') return 'absent';
   if (state === 'unknown' || state.phase !== 'complete') return 'pending';
@@ -33,11 +32,8 @@ function readNonWorkerExecutionProof(
 }
 
 function isWorkerExecutionEnded(runId: string, store: TaskExecutionEndedStore): boolean {
-  if (store.taskExecutions) {
-    const state = store.taskExecutions.readTaskExecutionState(runId);
-    return typeof state === 'object' && state.phase === 'complete';
-  }
-  return store.workerExecutions.readWorkerExecution(runId)?.phase === 'complete';
+  const state = store.taskExecutions.readTaskExecutionState(runId);
+  return typeof state === 'object' && state.phase === 'complete';
 }
 
 function isAbsentProofExecutionEnded(

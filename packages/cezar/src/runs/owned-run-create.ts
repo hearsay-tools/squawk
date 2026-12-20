@@ -31,7 +31,7 @@ export interface OwnedRunCreateState<TInput extends { worktree?: false | undefin
   buildRun(input: TInput, id: string): RunRecord;
   /** Checks `identity` against the worker identity schema before it writes it. */
   writeWorkerIdentity(id: string, identity: unknown): void;
-  writeWorkerExecution(id: string, proof: WorkerExecution, fresh?: boolean): void;
+  writeTaskExecution(id: string, proof: WorkerExecution, fresh?: boolean): void;
   commitIndex(input: ReadonlyMap<string, RunRecord | null>): void;
 }
 
@@ -189,7 +189,7 @@ function publishOwnedRun<TInput extends { worktree?: false | undefined }>(
   // This transaction precedes materialization. Every launch must rotate this
   // generation to starting before touching the workspace or a session.
   state.writeWorkerIdentity(run.id, executionIdentity);
-  state.writeWorkerExecution(run.id, { generation: randomUUID(), phase: 'queued' }, true);
+  state.writeTaskExecution(run.id, { generation: randomUUID(), phase: 'queued' }, true);
   // No pruning here: deleting run history cannot be part of a proposed index transaction.
   state.commitIndex(new Map([[parentId, { ...parent, delegation }], [run.id, run]]));
   return run;

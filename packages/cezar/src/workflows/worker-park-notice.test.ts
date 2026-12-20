@@ -72,7 +72,7 @@ describe('a parked worker tells its waiting supervisor why (hearsay-tools/squawk
     expect(lostEnqueue.mock.calls.some(([id, inputs]) => id === p.id && inputs.some(entry => entry.id === expectedId))).toBe(true);
     // Recovery finalizes the parked worker's execution and enqueues the notice once.
     await restart(false, undefined, eventCheckpoint());
-    expect(store.workerExecutions.readWorkerExecution(w.id)?.phase).toBe('complete');
+    expect(store.taskExecutions.readTaskExecution(w.id)?.phase).toBe('complete');
     await until(() => notices(p.id, w.id).length > 0, () => timeline(w.id));
     const [notice, ...more] = notices(p.id, w.id);
     expect(more).toEqual([]);
@@ -105,7 +105,7 @@ describe('a parked worker tells its waiting supervisor why (hearsay-tools/squawk
     const w = await worker(p.id, 'mock:limit Waiting on the account.');
     const wait = register(p.id, [w.id]);
     manager.enqueueOwnedRun(w.id);
-    await until(() => parked(w.id) && store.getRun(w.id)?.autoResumeAt !== undefined && store.workerExecutions.readWorkerExecution(w.id)?.phase === 'complete', () => timeline(w.id));
+    await until(() => parked(w.id) && store.getRun(w.id)?.autoResumeAt !== undefined && store.taskExecutions.readTaskExecution(w.id)?.phase === 'complete', () => timeline(w.id));
     await until(() => notices(p.id, w.id).length > 0, () => timeline(w.id));
     const [notice, ...more] = notices(p.id, w.id);
     expect(more).toEqual([]);

@@ -32,8 +32,8 @@ function makeStore(opts: {
   return {
     getRun: (id) => opts.runs[id],
     isUnreadable: (id) => unreadableSet.has(id),
-    workerExecutions: {
-      readWorkerExecution: (id) => completedSet.has(id) ? { generation: 'g1', phase: 'complete' } : undefined,
+    taskExecutions: {
+      readTaskExecutionState: (id) => completedSet.has(id) ? { generation: 'g1', phase: 'complete' } : 'absent',
     },
     claims: { runOwnership: () => 'held' },
     taskResults: {

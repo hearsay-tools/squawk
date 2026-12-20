@@ -148,10 +148,10 @@ it('queued wake after worker completion waits for capacity, not Needs you (#971)
       await until(() => store.getRun(blocker.id)?.status === 'running');
       // The wait settles on the worker's durable exit proof, not its status write:
       // finishWorkerExecution awaits the worker's sessions, turns and deliveries, then
-      // commitWorkerExecutionComplete emits the run that reconcileWorkerWaits reads.
+      // commitTaskExecutionComplete emits the run that reconcileWorkerWaits reads.
       // Hold the durable proof at its store boundary (hearsay-tools/cezarion#1113: the
       // gate read `parked` right after the worker reached `done`).
-      const complete = vi.spyOn(store.workerExecutions, 'commitWorkerExecutionComplete').mockReturnValue(false);
+      const complete = vi.spyOn(store.taskExecutions, 'commitTaskExecutionComplete').mockReturnValue(false);
       manager.finish(w.id);
       try {
         await until(() => terminal.includes(store.getRun(w.id)?.status ?? ''));

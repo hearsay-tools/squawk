@@ -54,7 +54,7 @@ describe('step completion mark at settlement callers', () => {
     settlement = new RunSettlement(context, unused<SettlementArgs[1]>('line'),
       unused<SettlementArgs[2]>('humanWaits', { supersedeWorkerFallback: vi.fn() }),
       unused<SettlementArgs[3]>('autoResume'),
-      unused<SettlementArgs[4]>('workerExecutions'), unused<SettlementArgs[5]>('workerQuestions'),
+      unused<SettlementArgs[4]>('taskExecutions'), unused<SettlementArgs[5]>('workerQuestions'),
       unused<SettlementArgs[6]>('subagentWaits'),
       unused<SettlementArgs[7]>('gate', { active, holdsAgentWaits: () => false }),
       unused<SettlementArgs[8]>('host', { move: (id, exit, patch) => store.move(id, exit, patch) }), '', '');

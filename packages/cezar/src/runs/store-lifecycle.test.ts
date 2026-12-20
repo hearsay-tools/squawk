@@ -564,19 +564,19 @@ describe('each write path publishes its before, source and exit', () => {
       .toEqual([rootId, workerId]);
   });
 
-  it('commitWorkerExecutionComplete publishes run.execution-ended once after phase complete without a synthetic second run.updated', () => {
+  it('commitTaskExecutionComplete publishes run.execution-ended once after phase complete without a synthetic second run.updated', () => {
     const fixture = setup();
     const { store } = fixture;
     const { workerId } = family(fixture);
     store.move(workerId, 'stop-worker');
-    const generation = store.workerExecutions.readWorkerExecution(workerId)!.generation;
+    const generation = store.taskExecutions.readTaskExecution(workerId)!.generation;
     const updatedPhases: Array<string | undefined> = [];
     const ended: Array<{ event: RunLifecycleEvents['run.execution-ended']; phase: string | undefined }> = [];
     store.lifecycle.subscribe({
-      'run.updated': ({ run }) => { if (run.id === workerId) updatedPhases.push(store.workerExecutions.readWorkerExecution(workerId)?.phase); },
-      'run.execution-ended': (event) => { if (event.runId === workerId) ended.push({ event, phase: store.workerExecutions.readWorkerExecution(workerId)?.phase }); },
+      'run.updated': ({ run }) => { if (run.id === workerId) updatedPhases.push(store.taskExecutions.readTaskExecution(workerId)?.phase); },
+      'run.execution-ended': (event) => { if (event.runId === workerId) ended.push({ event, phase: store.taskExecutions.readTaskExecution(workerId)?.phase }); },
     });
-    expect(store.workerExecutions.commitWorkerExecutionComplete(workerId, generation)).toBe(true);
+    expect(store.taskExecutions.commitTaskExecutionComplete(workerId, generation)).toBe(true);
     // Only the pre-completion commitIndex update fires run.updated; no second synthetic run.updated after phase complete.
     expect(updatedPhases).toEqual(['queued']);
     expect(ended).toHaveLength(1);

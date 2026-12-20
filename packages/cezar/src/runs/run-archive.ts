@@ -71,7 +71,7 @@ export interface ArchiveState {
   listOrder(run: RunRecord): ListOrder;
   commitIndex(input: ReadonlyMap<string, RunRecord | null>, source?: undefined, write?: { before?: ReadonlyMap<string, Readonly<RunRecord>>; exits?: ReadonlyMap<string, RunExitId | undefined> }): void;
   touch(run: RunRecord, before: Readonly<RunRecord> | undefined, exit?: RunExitId): void;
-  readWorkerExecution(id: string): WorkerExecution | undefined;
+  readTaskExecution(id: string): WorkerExecution | undefined;
 }
 
 export class RunArchiveTopic implements RunArchive, RunCompletionActions {
@@ -90,7 +90,7 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
       if (!facts || !['done', 'review', 'failed', 'cancelled'].includes(run.status) || run.waits?.some(wait => wait.phase === 'open') ||
         run.hasPendingPermission || facts.pendingAsk !== undefined || hasCardArchiveBlocker(run))
         return 'Task or worker work still needs attention. Open the task or archive manually.';
-      if (run.delegation?.role === 'invalid' || (run.delegation?.role === 'worker' && this.state.readWorkerExecution(run.id)?.phase !== 'complete'))
+      if (run.delegation?.role === 'invalid' || (run.delegation?.role === 'worker' && this.state.readTaskExecution(run.id)?.phase !== 'complete'))
         return 'Worker execution has not settled. Open the worker or archive manually.';
     }
     return undefined;
@@ -169,7 +169,7 @@ export class RunArchiveTopic implements RunArchive, RunCompletionActions {
       decodeCold: (row) => this.state.decodeCold(row),
       writeRefusal: (memberId) => this.state.writeRefusal(memberId),
       factsPeek: (memberId) => this.state.transcriptFacts.factsFor(memberId).peek(memberId),
-      readWorkerExecution: (memberId) => this.state.readWorkerExecution(memberId),
+      readTaskExecution: (memberId) => this.state.readTaskExecution(memberId),
     }, id, isActive);
   }
 
