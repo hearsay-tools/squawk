@@ -16,6 +16,7 @@ import { ProjectContexts } from './project-context.ts';
 import { startServer } from './start-server.ts';
 import { createRunner } from '../core/runner-registry.ts';
 import { createFakeRunManager } from './fake-run-manager.testkit.ts';
+import { contextBuilt } from './context-built.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 
 sealTestRunners(claudeRunner);
@@ -70,8 +71,9 @@ describe('startServer cockpit address', () => {
       const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
       expect(setCockpitAddress).toHaveBeenCalledWith({ origin, projectId: bootId });
       // Built by the background warm-up after listening.
-      await vi.waitFor(() => expect(contexts.peek(otherId)).toBeDefined(), { timeout: 10_000, interval: 20 });
-      expect(contexts.peek(otherId)!.manager.cockpitAddress()).toEqual({ origin, projectId: otherId });
+      const other = await contextBuilt(contexts, otherId);
+      expect(contexts.peek(otherId)).toBe(other);
+      expect(other.manager.cockpitAddress()).toEqual({ origin, projectId: otherId });
     } finally {
       server.close();
       contexts.disposeAll();

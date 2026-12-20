@@ -656,18 +656,13 @@ setInterval(()=>{},1000);`,
     expect(err.message).toBe(`Chromium was silent for 0.4 s, twice (${bin})`);
     const children = spawned.filter(candidate => candidate.spawnfile === bin);
     expect(children).toHaveLength(2);
-    // Reaping the killed child is OS work, the same class as the 1 s vi.waitFor default that
-    // timed out in run 38774681222 (hearsay-tools/cezarion#1071). It has not failed in CI; the
-    // explicit budget keeps a loaded runner from tripping it.
-    await vi.waitFor(
-      () => {
-        for (const child of children) {
-          expect(child.signalCode).toBe('SIGKILL');
-          expect(() => process.kill(child.pid!, 0)).toThrow();
-        }
-      },
-      { timeout: 10_000, interval: 50 },
-    );
+    // Both are this process's children: each one's exit event comes once it is reaped.
+    await Promise.all(children.map(child => child.exitCode !== null || child.signalCode !== null
+      ? undefined : new Promise<void>(resolve => { child.once('exit', () => resolve()); })));
+    for (const child of children) {
+      expect(child.signalCode).toBe('SIGKILL');
+      expect(() => process.kill(child.pid!, 0)).toThrow();
+    }
   });
 });
 
