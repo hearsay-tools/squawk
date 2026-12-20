@@ -175,7 +175,7 @@ For delivery, [record both prepr phases](worker-delivery.md#record-delivery-evid
 with Apptension SDLC 1.1.0 and check publication before each push and PR open.
 A combined `npm run prepr` is diagnostic only: it writes no receipts.
 It reads Squeal's results for the changed files and for
-oxlint, and always runs the lint runner’s repository-only checks (file length, design CSS,
+oxlint, and always runs the lint runner’s repository-only checks (design CSS,
 wait discipline and stale entries). It also runs typecheck (not for a docs-only change), `npm run typecheck:package:source` (only when a non-docs file under `packages/cezar/`, `packages/contract/` or `packages/web/src/plugin-kit/`, or the root `package.json`, `pnpm-lock.yaml` or `pnpm-workspace.yaml` changed), citations, clones,
 spec statuses (`check-spec-status.cjs`), Markdown links (`check-markdown-links.cjs`), the policy and anchor guards, CI's function complexity ratchet and the
 [GitHub patch limits](#github-patch-limits). It reports the [test line budget](#test-line-budget);
@@ -817,10 +817,10 @@ fails every bare citation left in it. On a PR, the step checks the merge commit
 against its first parent (`--base HEAD^1`). A push to `main` skips the step,
 because every change reaches `main` through a PR that the step already checked.
 
-### Checking function complexity and file length
+### Checking function complexity
 
-Two gates stop long functions and long files from growing (hearsay-tools/cezarion#1800). Neither
-changes behavior at shipped defaults.
+The complexity gate stops long functions from growing (hearsay-tools/cezarion#1800) and does not
+change behavior at shipped defaults.
 
 **Function complexity.** The `complexity-gate` job runs
 `.ai/skills/check-code-quality/scripts/complexity-gate.mjs` on the functions a pull request
