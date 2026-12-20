@@ -57,7 +57,7 @@ describe('step completion mark at settlement callers', () => {
       unused<SettlementArgs[4]>('taskExecutions'), unused<SettlementArgs[5]>('workerQuestions'),
       unused<SettlementArgs[6]>('subagentWaits'),
       unused<SettlementArgs[7]>('gate', { active, holdsAgentWaits: () => false }),
-      unused<SettlementArgs[8]>('host', { move: (id, exit, patch) => store.move(id, exit, patch) }), '', '');
+      unused<SettlementArgs[8]>('host'), '', '');
     type LoopArgs = ConstructorParameters<typeof StepLoop>;
     stepLoop = new StepLoop(context,
       unused<LoopArgs[1]>('loopHost', { active, executionBlockedByRootFinish: () => false,

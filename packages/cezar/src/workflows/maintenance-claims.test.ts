@@ -46,7 +46,7 @@ describe('claims that admit work on a finished run', () => {
     const context = unused<RunModuleContext>('RunModuleContext', { store, disposed: () => false });
     const claims: MaintenanceClaims = new MaintenanceClaims(context, {
       isActive: () => false, autosaveCleanupBlocker: () => undefined, hasExecution: () => false,
-      scheduleScratchCleanup: () => undefined, holdForMaintenance: ids => claims.holdForMaintenance(ids),
+      scheduleScratchCleanup: () => undefined,
     });
     return claims;
   }

@@ -658,7 +658,7 @@ function contextVariables(run: RunRecord): { task: string; 'workflow.name': stri
   return { task: run.task, 'workflow.name': run.workflow };
 }
 
-async function reviveWorkflow(context: RunModuleContext, host: QueuedRevivalHost, run: RunRecord): Promise<WorkflowDef | null> {
+async function reviveWorkflow(context: RunModuleContext, run: RunRecord): Promise<WorkflowDef | null> {
   // "Looks sane" is the STORE's job now: it parses `workflowDef` against the definition schema
   // and `.catch`es a def that no longer fits to `undefined`, so anything present here already
   // has the `steps` array the old inline `Array.isArray` check was asking for.

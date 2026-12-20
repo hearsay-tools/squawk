@@ -828,7 +828,7 @@ describe('AttachmentWriter.persistAttachment without a session (#472)', () => {
     memory = new RunMemory();
     attachments = new AttachmentWriter({ createRunner: noRunners, home: testHome(), store, repoRoot, dataDir: join(repoRoot, '.ai/squawk'),
       work: new TrackedWork(), semaphore: new WorkspaceSemaphore({ home: testHome() }), disposed: () => false,
-    }, unused('AttachmentWriter.host'), memory);
+    }, memory);
   });
 
   afterEach(async () => {

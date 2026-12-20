@@ -16,7 +16,6 @@ import type { PastedContent, PersistedAttachment } from '../pasted-content.ts';
 import { contentBlocksOf, pastedAttachmentsNote } from '../pasted-content.ts';
 import { startCompletionCycle } from '../completion-policy.ts';
 import { hasPrWait, runOpenWaitsFooter, resolvedWaits, waitInputId } from '../waits.ts';
-import type { RunExitId, RunPatch } from '../../runs/run-exits.ts';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
 import { enqueueAgentInput, agentInputBatch } from '../../core/agent-input-queue.ts';
 import { acknowledgedBatch } from '../outcome-batches.ts';
@@ -298,7 +297,7 @@ interface InputDeliveryHost {
   line: RunLine; workerExecutions: TaskExecutions; runSkills: RunSkills; attachments: AttachmentWriter;
   humanWaits: HumanWaits; workerQuestions: WorkerQuestions; waitEngine: WaitEngine;
   inputReceiptHost: inputReceipts.InputReceiptsHost;
-  isActive(id: string): boolean; move(id: string, exit: RunExitId, patch?: RunPatch): unknown;
+  isActive(id: string): boolean;
   workerExecutionStopped(id: string): boolean; executionBlockedByRootFinish(run: RunRecord): boolean;
   hasUnansweredHumanAsk(id: string): boolean; countAutomaticWakes(id: string, budget?: HumanAnswerBudget): number;
   answerQuestionCard(id: string, cardId: string, text: string, actor: QuestionAnswerActor, message?: QuestionCardMessageDelivery, images?: readonly string[]): QuestionCardAnswer;
@@ -315,7 +314,6 @@ interface InputDeliveryHost {
   restoreWorkerWaitInputs(id: string): void;
   reparkWithoutWaits(id: string, state: ActiveRun): void; holdPeerWakesAtCap(id: string): void;
   reconcileWorkerWaits(): void; unreadInputGraceMs(): number;
-  submitAgentInput(id: string, state: ActiveRun, content: ContentBlock[], inputs?: readonly string[], budget?: HumanAnswerBudget): boolean;
   /** `SubagentWaits.endParkHold`: a park's hold for native subagents ends when the run leaves it. */
   endParkHold(id: string, state: ActiveRun): void;
   /** `TurnNudges.acknowledgeNudge`: the harness acknowledged the nudge `session` was sent. */
@@ -874,7 +872,7 @@ export class InputDelivery {
     if (resolved.length && admitted) {
       const batch = resolvedWaitInputBatch(run, resolved, queue, input => formatAgentInput(input, this.context.store.conversations), { workerStatus: this.host.waitEngine.workerStatus });
       if (!batch) return false;
-      return this.host.submitAgentInput(runId, state, [{ type: 'text', text: batch.text }], batch.inputIds, beforeHumanReset);
+      return this.submitAgentInput(runId, state, [{ type: 'text', text: batch.text }], batch.inputIds, beforeHumanReset);
     }
     // Messages beside a pending question go only with an admitted wake (hearsay-tools/cezarion#1235).
     if (askPending && !admitted) return false;
@@ -885,7 +883,7 @@ export class InputDelivery {
     const batch = agentInputBatch(queue, input => formatAgentInput(input, this.context.store.conversations));
     if (!batch) return false;
     const text = batch.inputs.map(input => formatAgentInput(input, this.context.store.conversations)).join('\n\n');
-    return this.host.submitAgentInput(runId, state, [{ type: 'text', text }], batch.inputs.map(input => input.id), beforeHumanReset);
+    return this.submitAgentInput(runId, state, [{ type: 'text', text }], batch.inputs.map(input => input.id), beforeHumanReset);
   }
 
   /** Restore active lifecycle/accounting when either Squawk or the backend
@@ -905,7 +903,7 @@ export class InputDelivery {
     // Its waits stay open and a pool member keeps its slot: only a turn end or a terminal path
     // changes either (hearsay-tools/cezarion#1233). Resuming out of waiting clears any Pending Finish.
     this.host.line.unpark(runId);
-    this.host.move(runId, 'resume', owing?.pendingFinish !== undefined ? { pendingFinish: undefined } : {});
+    this.context.store.move(runId, 'resume', owing?.pendingFinish !== undefined ? { pendingFinish: undefined } : {});
     if (state.liveSession.currentStepId) {
       this.context.store.updateStep(runId, state.liveSession.currentStepId, { status: 'running' });
     }

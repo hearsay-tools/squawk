@@ -6,7 +6,7 @@ import { InputDelivery } from './input-delivery.ts';
 import { closeAsk } from './pending-question-answer.ts';
 
 export function boundaryInputFixture(): ReturnType<typeof boundaryOrderFixture> & { delivery: InputDelivery; inputHost: ConstructorParameters<typeof InputDelivery>[1] } {
-  const f = boundaryOrderFixture(true);
+  const f = boundaryOrderFixture(true, 'resume');
   const call = <T>(label: string, value: T) => vi.fn(() => { f.log.push(label); return value; });
   type Host = ConstructorParameters<typeof InputDelivery>[1];
   const line = unused<RunLine>('input line', {
@@ -17,7 +17,6 @@ export function boundaryInputFixture(): ReturnType<typeof boundaryOrderFixture> 
     active: f.active, line, workerExecutionStopped: () => false, executionBlockedByRootFinish: () => false,
     owesWake: call('owed', false), countAutomaticWakes: () => 0, canAutoContinue: () => true,
     hasUnansweredHumanAsk: () => false, pendingConversationWakes: () => [],
-    move: (id, exit) => { f.log.push('resume'); return f.store.move(id, exit); },
     unreadInputGraceMs: () => 0, reconcileWorkerWaits: call('reconcile', undefined),
     workerExecutions: unused<Host['workerExecutions']>('worker executions', { trackDelivery: call('track', undefined) }),
     workerQuestions: unused<Host['workerQuestions']>('questions', { supersedeWorkerFallback: call('supersede', false), pendingAnswer: () => undefined, isWorkerFallbackAsk: () => false, retireQuestionNotice: () => {},

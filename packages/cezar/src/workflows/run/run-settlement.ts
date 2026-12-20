@@ -7,12 +7,10 @@ import { reclaimWorktrees } from '../../runs/retention.ts';
 import type { TaskScratchCleanup } from '../../runs/scratch-cleanup.ts';
 import { existsSync } from 'node:fs';
 import type { RunRecord, StepState } from '../../runs/store.ts';
-import type { RunPatchInput } from '../../runs/ports.ts';
 import type { UiEventSink } from '../../runs/ui-event-sink.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { WorkflowDef, WorkflowStepDef } from '../types.ts';
 import type { ContinuationClose, SessionTurn, StepLoop, RunModuleContext } from './types.ts';
-import type { ExitCall, RunExitId } from '../../runs/run-exits.ts';
 import { atTaskHead, atContinue, narrowReviewConfig } from './launch-read-resolver.ts';
 import { worktreeDiff } from '../../git-worktree.ts';
 import type { AutosaveReason } from '../../autosave-commit.ts';
@@ -37,10 +35,8 @@ interface RunSettlementHost {
   isSyntheticContinuation(run: RunRecord, step: StepState): boolean;
   generation(id: string): symbol | undefined;
   isActive(id: string): boolean;
-  move(id: string, exit: RunExitId, patch?: Omit<RunPatchInput, 'status'>, call?: ExitCall): RunRecord | undefined;
   dropActive(id: string): void;
   saveWorktree(id: string, state: ActiveRun, reason: AutosaveReason): Promise<void>;
-  settleSuccess(id: string, durableRootFinish?: boolean, keepStepId?: string, humanFinish?: boolean): Promise<void>;
   deferParentCompletion(id: string, humanFinish?: boolean): boolean;
   closingWakeDecision(id: string, holds: boolean, cancelled: boolean, error: string | undefined): 'park' | 'settle' | 'capped';
   cleanCloseFailsDelivery(id: string, state: ActiveRun): boolean;
@@ -221,12 +217,12 @@ export class RunSettlement {
     if (delivery === 'park') {
       // No turn end will show a human wait this session registered (hearsay-tools/cezarion#1234).
       this.humanWaits.surfaceHumanWait(runId, state);
-      this.host.move(runId, 'park-closing-wakes');
+      this.context.store.move(runId, 'park-closing-wakes');
       return;
     }
     this.context.store.updateStep(runId, stepId, { status: 'failed', error: this.wakeSessionClosedError, finishedAt: new Date().toISOString() });
     this.context.store.eventLog.appendEvent(runId, { type: 'step-end', stepId, status: 'failed' });
-    this.host.move(runId, 'fail', { error: `continue failed: ${this.wakeSessionClosedError}` });
+    this.context.store.move(runId, 'fail', { error: `continue failed: ${this.wakeSessionClosedError}` });
     this.context.store.eventLog.appendEvent(runId, { type: 'lifecycle', message: `continue failed — ${this.wakeSessionClosedError}` });
     this.context.store.eventLog.appendEvent(runId, { type: 'note', message: this.wakeDeliveryCapNote });
   }
@@ -234,7 +230,7 @@ export class RunSettlement {
   /** A Stop ended the Continue's session: cancel its step and the run. */
   settleCancelledContinuation(runId: string, stepId: string): void {
     this.context.store.updateStep(runId, stepId, { status: 'cancelled', finishedAt: new Date().toISOString() });
-    this.host.move(runId, 'cancel');
+    this.context.store.move(runId, 'cancel');
   }
 
   /** The Continue's step is done: queue the workflow from its `start` cursor (a Continue that
@@ -291,7 +287,7 @@ export class RunSettlement {
       close.resumeWorkflow = atTaskHead.resumedPayload(workflow, next, atTaskHead.recoveryInput(completed));
       // The cursor holds the position until the step loop enters that step, so a setup that fails
       // first leaves it for the next Continue (hearsay-tools/squawk#1621).
-      this.host.move(runId, 'requeue', {}, { stepId: atContinue.workflowStep(workflow, next)!.id, cursor: 'start' });
+      this.context.store.move(runId, 'requeue', {}, { stepId: atContinue.workflowStep(workflow, next)!.id, cursor: 'start' });
       // The workflow remainder is a crash boundary. Persist it before the
       // finally block awaits worktree autosave and installs its in-memory job.
       this.context.store.persistence.flush();
@@ -302,7 +298,7 @@ export class RunSettlement {
 
   /** Settle the run after a successful Continue. */
   async succeedContinuation(runId: string): Promise<void> {
-    await this.host.settleSuccess(runId);
+    await this.settleSuccess(runId);
   }
 
   /** The Continue's session failed, or its settlement threw: fail its step, then park the run
@@ -326,11 +322,11 @@ export class RunSettlement {
       // settleSuccess only completes running/waiting steps, so its failure is durable.
       this.humanWaits.surfaceHumanWait(runId, state);
       this.context.store.eventLog.appendEvent(runId, { type: 'step-end', stepId, status: 'failed' });
-      this.host.move(runId, 'park-closing-wakes', { error: `continue failed: ${message}` });
+      this.context.store.move(runId, 'park-closing-wakes', { error: `continue failed: ${message}` });
       return;
     }
     if (this.autoResumeScheduler.holdFailure(runId, `continue failed: ${message}`)) return;
-    this.host.move(runId, 'fail-continue', { error: `continue failed: ${message}` });
+    this.context.store.move(runId, 'fail-continue', { error: `continue failed: ${message}` });
     this.context.store.eventLog.appendEvent(runId, { type: 'lifecycle', message: `continue failed — ${message}` });
     if (delivery === 'capped') this.context.store.eventLog.appendEvent(runId, { type: 'note', message: this.wakeDeliveryCapNote });
   }
@@ -365,7 +361,7 @@ export class RunSettlement {
       this.host.dropActive(runId);
       return;
     } else {
-      await this.host.settleSuccess(runId);
+      await this.settleSuccess(runId);
     }
     clearIdleTimer(state);
     this.host.dropActive(runId);
@@ -373,13 +369,13 @@ export class RunSettlement {
 
   /** The cancelled settlement: the run and its running and waiting steps become cancelled. */
   settleCancelledRun(runId: string): void {
-    this.host.move(runId, 'cancel');
+    this.context.store.move(runId, 'cancel');
   }
 
   /** The failed settlement. A capped wake delivery adds the cap's note. */
   settleFailedRun(runId: string, runError: string, deliveryCapped: boolean): void {
     if (this.autoResumeScheduler.holdFailure(runId, runError)) return;
-    this.host.move(runId, 'fail', { error: runError });
+    this.context.store.move(runId, 'fail', { error: runError });
     this.context.store.eventLog.appendEvent(runId, { type: 'lifecycle', message: `run failed — ${runError}` });
     if (deliveryCapped) this.context.store.eventLog.appendEvent(runId, { type: 'note', message: this.wakeDeliveryCapNote });
   }
@@ -471,7 +467,7 @@ export class RunSettlement {
   /** A Stop accepted while the success settlement read the diff: the run and its running and
    *  waiting steps become cancelled, and a step keeps a finish time it already has. */
   settleCancelledSuccess(runId: string): void {
-    this.host.move(runId, 'cancel');
+    this.context.store.move(runId, 'cancel');
   }
 
   /** The ordinary success path (not a root finish): the run as `review` or `done`. The exit
@@ -494,7 +490,7 @@ export class RunSettlement {
     for (const step of run.steps) {
       if (step.status === 'running') this.context.store.updateStep(runId, step.id, { status: 'waiting' });
     }
-    this.host.move(runId, 'park');
+    this.context.store.move(runId, 'park');
     this.context.store.persistence.flush();
   }
 
@@ -510,7 +506,7 @@ export class RunSettlement {
     if (run?.delegation?.role !== 'worker' || hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id))) return false;
     if (run.invalidAsk) {
       // The exit fails its running step and keeps the waiting one a parent resume re-enters (B11).
-      this.host.move(runId, 'fail', { error: 'invalid structured question' });
+      this.context.store.move(runId, 'fail', { error: 'invalid structured question' });
       return true;
     }
     const finishedAt = new Date().toISOString();
@@ -519,7 +515,7 @@ export class RunSettlement {
         this.context.store.updateStep(runId, step.id, { status: 'done', finishedAt });
       }
     }
-    await this.host.settleSuccess(runId, false, keepStepId);
+    await this.settleSuccess(runId, false, keepStepId);
     return true;
   }
 
@@ -538,7 +534,7 @@ export class RunSettlement {
     if (run.steps.find(step => step.id === stepId)?.status !== 'failed') this.context.store.updateStep(runId, stepId, { status: 'waiting' });
     this.context.store.eventLog.appendEvent(runId, { type: 'lifecycle', stepId, message: `step "${stepId}" ended without done — Continue to resume it` });
     if (run.delegation?.role === 'worker' && await this.settleIdleClosedWorker(runId, stepId)) return;
-    this.host.move(runId, 'park');
+    this.context.store.move(runId, 'park');
     this.context.store.persistence.flush();
   }
 

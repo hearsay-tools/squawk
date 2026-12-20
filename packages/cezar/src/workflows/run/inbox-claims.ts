@@ -18,9 +18,6 @@ interface InboxClaimsHost {
   deliverConversationInput(runId: string): void;
   settleIdleBoundary(runId: string, state: ActiveRun, session: AgentSession): void;
   releaseSlot(): void;
-  providerOwnsInboxInput(runId: string, id: string): boolean;
-  canClaimInboxInput(runId: string, id: string): boolean;
-  armInboxClaimExpiry(runId: string): void;
 }
 
 export class InboxClaims {
@@ -46,24 +43,24 @@ export class InboxClaims {
       !historyDeletionPending(this.context.store, runId) && !this.host.executionBlockedByRootFinish(run) && !this.host.workerExecutionStopped(runId) &&
       !!input && input.source === 'agent' && !!input.conversation && !input.deliveredAt &&
       !isOpenQuestionAnswer(this.context.store, runId, input) &&
-      !hasLiveInboxClaim(input) && !this.host.providerOwnsInboxInput(runId, id);
+      !hasLiveInboxClaim(input) && !this.providerOwnsInboxInput(runId, id);
   }
 
   /** The service supplies authorized, bounded IDs; claim and flight reservations are synchronous. */
   reserveInboxInputs(runId: string, generation: string, ids: readonly string[]): { receiptId: string; expiresAt: string; inputIds: string[] } | undefined {
-    if (!ids.length || ids.some(id => !this.host.canClaimInboxInput(runId, id)) ||
+    if (!ids.length || ids.some(id => !this.canClaimInboxInput(runId, id)) ||
       this.context.store.getRun(runId)?.agentInputs?.some(input => !input.deliveredAt && hasLiveInboxClaim(input))) return undefined;
     const claim: InboxClaim = { receiptId: randomUUID(), generation, expiresAt: new Date(Date.now() + 120_000).toISOString() };
     this.context.store.claimInboxInputs(runId, ids, claim);
-    this.host.armInboxClaimExpiry(runId);
+    this.armInboxClaimExpiry(runId);
     return { receiptId: claim.receiptId, expiresAt: claim.expiresAt, inputIds: [...ids] };
   }
 
   acknowledgeInbox(runId: string, generation: string, receiptId: string): 'acknowledged' | 'already-acknowledged' {
     if (this.context.disposed() || this.context.store.getRun(runId)?.agentInputs?.some(input => input.inboxClaim?.receiptId === receiptId &&
-      !input.deliveredAt && this.host.providerOwnsInboxInput(runId, input.id))) throw new Error('inbox receipt displaced');
+      !input.deliveredAt && this.providerOwnsInboxInput(runId, input.id))) throw new Error('inbox receipt displaced');
     const result = this.context.store.ackInboxInputs(runId, receiptId, generation, new Date().toISOString());
-    this.host.armInboxClaimExpiry(runId);
+    this.armInboxClaimExpiry(runId);
     this.host.reconcileWorkerWaits();
     this.host.retireEmptyWake(runId);
     this.host.deliverConversationInput(runId);
@@ -78,7 +75,7 @@ export class InboxClaims {
   releaseInbox(runId: string, generation: string, receiptId: string): 'released' {
     if (this.context.disposed()) throw new Error('inbox manager disposed');
     const result = this.context.store.releaseInboxInputs(runId, receiptId, generation);
-    this.host.armInboxClaimExpiry(runId);
+    this.armInboxClaimExpiry(runId);
     this.host.reconcileWorkerWaits();
     this.host.deliverConversationInput(runId);
     this.host.releaseSlot();
@@ -99,7 +96,7 @@ export class InboxClaims {
         this.context.store.clearExpiredInboxClaims(runId, new Date().toISOString());
         this.host.reconcileWorkerWaits();
         this.host.deliverConversationInput(runId);
-        this.host.armInboxClaimExpiry(runId);
+        this.armInboxClaimExpiry(runId);
         this.host.releaseSlot();
       } catch {
         if (!warned) console.warn(`[hsq] inbox expiry checkpoint failed; retrying in 1 second`);

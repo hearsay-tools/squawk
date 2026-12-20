@@ -19,10 +19,11 @@ function workerFixture() {
   f.store.updateRun(f.run.id, { delegation: { role: 'worker', permissions: [], parentRunId: parent.id,
     workspace: { ownerRunId: f.run.id, resourceId: randomUUID(), kind: 'owned-isolated', path: f.root, branch: 'worker', baselineSha: 'a'.repeat(40) } } });
   vi.spyOn(f.questionHost, 'deliverConversationInput').mockImplementation(() => { f.log.push('parent-input'); });
-  vi.spyOn(f.questionHost, 'routeWorkerQuestion').mockImplementation(id => {
+  const route = f.questions.routeWorkerQuestion.bind(f.questions);
+  vi.spyOn(f.questions, 'routeWorkerQuestion').mockImplementation(id => {
     f.log.push('route');
     expect(f.store.getRun(parent.id)?.status).toBe(RUN_STATUS.running);
-    f.questions.routeWorkerQuestion(id);
+    route(id);
   });
   vi.spyOn(f.host, 'releaseSlot').mockImplementation(() => {
     f.log.push('release');

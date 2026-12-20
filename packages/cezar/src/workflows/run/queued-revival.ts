@@ -3,10 +3,8 @@ import { removedRunnerMessage } from '@open-mercato/cezar-contract/runner';
 import { atTaskHead, atContinue } from './launch-read-resolver.ts';
 import type { WorkerStepIdentity } from '../../core/execution-identity.ts';
 import type { RunRecord, QueuedMessage } from '../../runs/store.ts';
-import type { RunPatchInput } from '../../runs/ports.ts';
 import { queuedStartAt } from '../run-scheduling.ts';
-import type { RunExitId } from '../../runs/run-exits.ts';
-import { stepKind, type WorkflowDef } from '../types.ts';
+import { stepKind } from '../types.ts';
 import type { PastedContent } from '../pasted-content.ts';
 import type { PendingJob } from './run-line.ts';
 import type { RunModuleContext, PendingContinuation, StartRunInput } from './types.ts';
@@ -14,7 +12,6 @@ import { withCutOff } from './cut-off-work.ts';
 import { waitsForUnregisteredRunner } from '../../runs/legacy-run-rows.ts';
 
 export interface QueuedRevivalHost {
-  move(runId: string, exit: RunExitId, patch?: Omit<RunPatchInput, 'status'>): RunRecord | undefined;
   isActive(runId: string): boolean;
   workerExecutionStopped(runId: string): boolean;
   ownedJob(run: RunRecord): PendingJob;
@@ -26,9 +23,6 @@ export interface QueuedRevivalHost {
   enqueueContinuation(runId: string, continuation: PendingContinuation): void;
   isSyntheticContinuation(run: RunRecord, step: RunRecord['steps'][number]): boolean;
   restartContinuationPrompt: string;
-  reviveQueuedRun(run: RunRecord, reason: string): Promise<void>;
-  reviveWorkflow(run: RunRecord): Promise<WorkflowDef | null>;
-  checkpointRestartContext(run: RunRecord, queuedStepId?: string): RunRecord;
 }
 
 /** Save restart evidence before queue admission or the next startup await. */
@@ -70,16 +64,16 @@ export async function reviveQueuedRun(context: RunModuleContext, host: QueuedRev
   // A task queued on a runner Squawk no longer ships has no runner to start on: the project
   // default is no one's choice for it (hearsay-tools/squawk#3715).
   if (run.removedRunner !== undefined) {
-    failRemovedRunner(context, host, run.id, run.removedRunner, reason);
+    failRemovedRunner(context, run.id, run.removedRunner, reason);
     return;
   }
   if (run.delegation?.role === 'worker') {
     reviveQueuedWorker(context, host, run, reason);
     return;
   }
-  const workflow = await host.reviveWorkflow(run);
+  const workflow = await reviveWorkflow(context, run);
   if (!workflow) {
-    host.move(run.id, 'fail-start', { error: 'interrupted — workflow definition not recoverable after a restart' });
+    context.store.move(run.id, 'fail-start', { error: 'interrupted — workflow definition not recoverable after a restart' });
     context.store.eventLog.appendEvent(run.id, {
       type: 'lifecycle',
       message: `${reason} — workflow definition not recoverable, task failed`,
@@ -96,10 +90,10 @@ export async function reviveQueuedRun(context: RunModuleContext, host: QueuedRev
 }
 
 export function reviveQueuedContinuation(context: RunModuleContext, host: QueuedRevivalHost, run: RunRecord, reason: string, queuedStepId: string, sessionStep: RunRecord['steps'][number]): void {
-  if (reason === 'cezar restarted') run = host.checkpointRestartContext(run, queuedStepId);
+  if (reason === 'cezar restarted') run = checkpointRestartContext(context, host, run, queuedStepId);
   if (run.removedRunner !== undefined) {
     context.store.updateStep(run.id, queuedStepId, { status: 'failed', error: removedRunnerMessage(run.removedRunner), finishedAt: new Date().toISOString() });
-    failRemovedRunner(context, host, run.id, run.removedRunner, reason);
+    failRemovedRunner(context, run.id, run.removedRunner, reason);
     return;
   }
   const { backend, recoveredSessionId } = queuedResumeSession(context, host, run, sessionStep);
@@ -130,7 +124,7 @@ export function reviveQueuedWorker(context: RunModuleContext, host: QueuedReviva
     host.enqueueJob(run.id, atTaskHead.resumedJob(run, job));
     context.store.eventLog.appendEvent(run.id, { type: 'lifecycle', message: `${reason} — owned task re-queued` });
   } catch (error) {
-    host.move(run.id, 'fail-start', { error: String(error) });
+    context.store.move(run.id, 'fail-start', { error: String(error) });
   }
 }
 
@@ -141,14 +135,14 @@ export function requeueInterruptedRun(context: RunModuleContext, host: QueuedRev
   // Worktree setup (hearsay-tools/cezarion#917) interrupted before any agent session: there is no session to
   // continue, so start the workflow over. `execute` sees setup still `running` and reruns it.
   if (atTaskHead.storedWorkflow(run) && run.worktreeSetup?.status === 'running' && !run.steps.some(step => step.sessionId)) {
-    host.move(run.id, 'requeue', { error: undefined, finishedAt: undefined });
+    context.store.move(run.id, 'requeue', { error: undefined, finishedAt: undefined });
     context.store.persistence.flush();
     host.enqueueJob(run.id, { workflow: atTaskHead.storedWorkflow(run)!, startAt: 0, input: atTaskHead.recoveryInput(run) });
     return true;
   }
   if (atTaskHead.storedWorkflow(run) && interruptedDef && stepKind(interruptedDef) !== 'agent') {
     context.store.updateStep(run.id, interruptedDef.id, { status: 'pending', error: undefined, finishedAt: undefined });
-    host.move(run.id, 'requeue', { error: undefined, finishedAt: undefined });
+    context.store.move(run.id, 'requeue', { error: undefined, finishedAt: undefined });
     context.store.persistence.flush();
     host.enqueueJob(run.id, {
       workflow: atTaskHead.storedWorkflow(run)!,
@@ -164,8 +158,8 @@ export function requeueInterruptedRun(context: RunModuleContext, host: QueuedRev
 export const reviveWorkflow = atTaskHead.reviveWorkflow;
 
 /** Fail a queued task saved on a removed runner before it starts (hearsay-tools/squawk#3715). */
-function failRemovedRunner(context: RunModuleContext, host: QueuedRevivalHost, runId: string, removedRunner: string, reason: string): void {
+function failRemovedRunner(context: RunModuleContext, runId: string, removedRunner: string, reason: string): void {
   const error = removedRunnerMessage(removedRunner);
-  host.move(runId, 'fail-start', { error, finishedAt: new Date().toISOString() });
+  context.store.move(runId, 'fail-start', { error, finishedAt: new Date().toISOString() });
   context.store.eventLog.appendEvent(runId, { type: 'lifecycle', message: `${reason} — task failed: ${error}` });
 }

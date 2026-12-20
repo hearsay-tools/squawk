@@ -17,7 +17,7 @@ afterEach(() => vi.restoreAllMocks());
 
 it('memory pause writes cause and lifecycle before disabling autonomy and closing the session', async () => {
   const f = boundaryOrderFixture(true);
-  const guard = new MemoryGuard(f.context, { active: f.active }, new RunMemory());
+  const guard = new MemoryGuard(f.context, f.active, new RunMemory());
   await guard.enforceMemoryLimit({ [f.run.id]: { cpuPct: 0, rssBytes: 2 * 1024 * 1024, procCount: 1 } });
   expect(f.log).toEqual(['event:note', 'event:lifecycle', 'boundary:mode-disabled/disable', 'end']);
   expect(f.state.boundary.autonomous).toBe(false);
@@ -40,9 +40,9 @@ it('wait park records the child hold before durable park then pool admission wak
   seedWaits(f.store, f.run.id, { waits: [makeTimerWait()] });
   type Host = ConstructorParameters<typeof WakeAdmission>[1];
   const admission = new WakeAdmission(f.context, unused<Host>('wake host', {
-    line: f.line, move: (...args) => { f.log.push('move'); return f.store.move(...args); },
-    queueWaitWake: () => f.log.push('wake'), releaseSlot: () => f.log.push('release'),
+    line: f.line, releaseSlot: () => f.log.push('release'),
   }), 40, 3);
+  vi.spyOn(admission, 'queueWaitWake').mockImplementation(() => { f.log.push('wake'); });
   expect(admission.parkOnWaits(f.run.id, f.state)).toBe(true);
   expect(f.log).toEqual(['boundary:wait-wake-admitted/hold-children', 'move', 'line-park', 'join', 'wake', 'release']);
 });

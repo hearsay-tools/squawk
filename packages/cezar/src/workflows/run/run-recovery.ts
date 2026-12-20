@@ -6,7 +6,6 @@ import { WAIT_KINDS } from './wait-kinds.ts';
 import { atContinue } from './launch-read-resolver.ts';
 import { isUsageLimitHold } from '@open-mercato/cezar-contract/usage-limit-hold';
 import { hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
-import type { RunExitId } from '../../runs/run-exits.ts';
 import { holdsOwedResults, isSquawkHumanWait, openWaits } from '../waits.ts';
 import type { ContinueRunOptions } from '../continuation-admission.ts';
 import type { TaskScratchCleanup } from '../../runs/scratch-cleanup.ts';
@@ -17,7 +16,6 @@ import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
 import { retireStaleQueuedAnswers } from './pending-question-answer.ts';
 import { ciWorkflowResumeStepIndex } from './workflow-position.ts';
 import type { RunRecord } from '../../runs/store.ts';
-import type { RunPatchInput } from '../../runs/ports.ts';
 import { supervisedByFamilyRecord, supervisorIdOf } from '../../runs/task-rights.ts';
 import type { RunModuleContext } from './types.ts';
 import { familyOf, rootFinishRequested } from './run-guards.ts';
@@ -32,7 +30,6 @@ interface RunRecoveryHost {
   workerScratchCleanup: TaskScratchCleanup; humanWaits: HumanWaits;
   inboxClaims: InboxClaims; orphans: TaskOrphans;
   isActive(id: string): boolean; workerExecutionStopped(id: string): boolean;
-  move(id: string, exit: RunExitId, patch?: Omit<RunPatchInput, 'status'>): unknown;
   cancel(id: string): unknown;
   continueRun(id: string, opts: ContinueRunOptions, defer: boolean): { ok: boolean; error?: string };
   reviveQueuedRun(run: RunRecord, reason: string): Promise<void>;
@@ -416,7 +413,7 @@ export class RunRecovery {
   private parkOnOpenWaits(run: RunRecord): void {
     const hasPendingFinishWatch = run.pendingFinish !== undefined
       && (run.waits ?? []).some(wait => wait.phase === 'open' && isPrWait(wait) && wait.watchId === run.pendingFinish?.watchId);
-    this.host.move(run.id, 'park', run.pendingFinish !== undefined && !hasPendingFinishWatch ? { pendingFinish: undefined } : {});
+    this.context.store.move(run.id, 'park', run.pendingFinish !== undefined && !hasPendingFinishWatch ? { pendingFinish: undefined } : {});
     this.host.waitEngine.rearm(run);
   }
 
@@ -459,7 +456,7 @@ export class RunRecovery {
 
   /** A recovered run whose structured question cannot be answered fails with its open steps. */
   private failRecoveredInvalidAsk(run: RunRecord): void {
-    this.host.move(run.id, 'fail', { error: 'invalid structured question' });
+    this.context.store.move(run.id, 'fail', { error: 'invalid structured question' });
   }
 
   /** A `running` run whose process died mid-turn. */
@@ -469,7 +466,7 @@ export class RunRecovery {
     const run = this.host.checkpointRestartContext(found);
     const interruptedStepId = run.currentStepId;
     // The exit fails its running steps with the interrupted error and keeps a waiting one (B11).
-    this.host.move(run.id, 'fail-interrupted');
+    this.context.store.move(run.id, 'fail-interrupted');
     if (this.host.requeueInterruptedRun(run, interruptedStepId)) return;
     const resumed = this.host.continueRun(
       run.id,

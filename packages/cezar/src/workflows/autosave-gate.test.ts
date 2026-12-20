@@ -48,7 +48,6 @@ describe('periodic autosave gate (#471)', () => {
     manager = new WorktreeAutosave({ createRunner: noRunners, home: testHome(), store, repoRoot, dataDir: join(repoRoot, '.ai/squawk'),
       work, semaphore: new WorkspaceSemaphore({ home: testHome() }), disposed: () => false,
     }, unused<ConstructorParameters<typeof WorktreeAutosave>[1]>('WorktreeAutosave.host', {
-      saveWorktree: (id, state, reason) => manager.saveWorktree(id, state, reason),
       trackTurn: (_id, task) => { saves.push(task); },
     }));
     const record = store.createRun({ title: 't', workflow: 'quick-task', task: 't', steps: [] });

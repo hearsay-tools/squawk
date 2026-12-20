@@ -13,7 +13,6 @@ import { parseUsageLimit } from '../../core/usage-limit.ts';
 import { classifyProviderError } from '../../core/provider-error.ts';
 import { atTaskHead } from './launch-read-resolver.ts';
 import { chargesBudgetMessage, openWaits, resolvedWaits, waitInputId, waitKeepsSlot, waitResultText } from '../waits.ts';
-import type { RunExitId, ExitCall, RunPatch } from '../../runs/run-exits.ts';
 import type { ContinueRunOptions } from '../continuation-admission.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { DeliveryAttempt } from './input-delivery.ts';
@@ -39,14 +38,14 @@ interface WakeAdmissionHost {
   active: ReadonlyMap<string, ActiveRun>;
   retries: WakeRetries; line: RunLine;
   inboxClaims: InboxClaims; workerQuestions: WorkerQuestions; humanWaits: HumanWaits;
-  isActive(id: string): boolean; move(id: string, exit: RunExitId, patch?: RunPatch, call?: ExitCall): unknown;
+  isActive(id: string): boolean;
   recoveringRun(run: RunRecord | string | undefined): boolean;
   continueRun(id: string, opts: ContinueRunOptions, defer: boolean): { ok: boolean; error?: string };
   releaseSlot(): void;
   parkForUser(id: string, state: ActiveRun, step: string | undefined): void;
   armIdleTimer(id: string, state: ActiveRun): void; flushAgentInputs(id: string): void;
-  answerRoutedQuestion(id: string, flush: boolean): void; queueWaitWake(id: string): void;
-  retryWaitAdmission(id: string): void; countAutomaticWakes(id: string, budget?: HumanAnswerBudget): number;
+  answerRoutedQuestion(id: string, flush: boolean): void;
+  retryWaitAdmission(id: string): void;
   workerExecutionStopped(id: string): boolean; executionBlockedByRootFinish(run: RunRecord): boolean;
 }
 
@@ -179,7 +178,7 @@ export class WakeAdmission {
     this.host.line.unpark(runId); clearIdleTimer(state);
     if (turnRuns) {
       const clearPendingFinish = this.context.store.getRun(runId)?.pendingFinish !== undefined ? { pendingFinish: undefined } : {};
-      this.host.move(runId, 'resume', clearPendingFinish);
+      this.context.store.move(runId, 'resume', clearPendingFinish);
     }
   }
 
@@ -235,7 +234,7 @@ export class WakeAdmission {
     this.host.line.park(runId);
     if (keepsSlot) this.host.line.joinPool(runId); else this.leaveMonitoringPool(runId);
     if (shouldArmIdleAfterPark(holdsSubagents, keepsSlot, top, Boolean(pendingFinishPark), liveSubagents(state) > 0)) this.host.armIdleTimer(runId, state);
-    this.host.queueWaitWake(runId);
+    this.queueWaitWake(runId);
     this.host.releaseSlot();
     return true;
   }
@@ -252,7 +251,7 @@ export class WakeAdmission {
       });
       return;
     }
-    if (keepsSlot) this.host.move(runId, 'park', {}, { stepId: state.liveSession.currentStepId });
+    if (keepsSlot) this.context.store.move(runId, 'park', {}, { stepId: state.liveSession.currentStepId });
     else this.context.store.move(runId, 'park-release', {}, { stepId: state.liveSession.currentStepId });
   }
 
@@ -335,7 +334,7 @@ export class WakeAdmission {
       return true;
     }
     // No live session: create a scheduler-owned continuation whose opening turn delivers the wake directly.
-    this.host.move(runId, 'park-for-wake');
+    this.context.store.move(runId, 'park-for-wake');
     const resumed = this.host.continueRun(runId, { waitWake: true }, true);
     if (!resumed.ok) {
       const message = `${resolved.length ? 'Wait result' : 'Messages'} retained; continuation unavailable: ${resumed.error ?? 'unknown'}`;
@@ -381,7 +380,7 @@ export class WakeAdmission {
   pendingConversationWakes(run: RunRecord, beforeHumanReset?: HumanAnswerBudget): AgentInput[] {
     return wakeLedger.pendingConversationWakes(run, {
       routedAnswer: id => this.routedAnswer(id),
-      countAutomaticWakes: (id, budget) => this.host.countAutomaticWakes(id, budget),
+      countAutomaticWakes: (id, budget) => this.automaticWakes(id, budget),
       providerOwnsInboxInput: (id, inputId) => this.host.inboxClaims.providerOwnsInboxInput(id, inputId),
       questionAnswerState: (id, input) => questionAnswerState(this.context.store, id, input),
     }, this.maxAutoContinues, beforeHumanReset);
@@ -392,7 +391,7 @@ export class WakeAdmission {
    *  `budget` human wait opens and is shown, and a human message resets the budget. */
   holdPeerWakesAtCap(runId: string): void {
     const run = this.context.store.getRun(runId);
-    if (!run || this.host.countAutomaticWakes(runId) < this.maxAutoContinues ||
+    if (!run || this.automaticWakes(runId) < this.maxAutoContinues ||
       !run.agentInputs?.some(input => !input.deliveredAt && !hasLiveInboxClaim(input) && chargesBudgetMessage(input))) return;
     const state = this.host.active.get(runId);
     if (state?.liveSession.session?.open && state.boundary.atTurnBoundary !== state.liveSession.session) { if (!this.host.recoveringRun(runId)) this.host.flushAgentInputs(runId); return; }

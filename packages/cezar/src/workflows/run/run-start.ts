@@ -4,11 +4,9 @@ import { DelegationPolicyError } from '../../core/delegation-error.ts';
 import { clientRequestHash } from '../../runs/client-request.ts';
 import { extractTaskRefs, refineTaskRefs } from '../../runs/task-refs.ts';
 import type { RunRecord } from '../../runs/store.ts';
-import type { RunPatchInput } from '../../runs/ports.ts';
 import type { ContentBlock } from '../../core/agent-runner.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { PastedContent, PersistedAttachment } from '../pasted-content.ts';
-import type { RunExitId } from '../../runs/run-exits.ts';
 import type { WorkflowDef } from '../types.ts';
 import { clearIdleTimer, clearAutosaveTimer } from './input-timers.ts';
 import type { PendingJob, RunLine } from './run-line.ts';
@@ -25,7 +23,6 @@ interface RunStartHost {
   execute(runId: string, workflow: WorkflowDef, input: StartRunInput, startAt?: number): Promise<void>;
   runContinuation(runId: string, stepId: string, sessionId: string | undefined, backend: string, prompt: string,
     images?: PastedContent[], persistedImages?: ContentBlock[], persistedAttachments?: PersistedAttachment[]): Promise<void>;
-  move(runId: string, exit: RunExitId, patch?: Omit<RunPatchInput, 'status'>): RunRecord | undefined;
   dropActive(runId: string): void;
   historyDeletionPending(runId: string): boolean;
 }
@@ -185,7 +182,7 @@ export class RunStart {
         await this.host.execute(runId, atTaskHead.jobWorkflow(job), input, job.startAt);
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : String(err);
-        this.host.move(runId, 'fail-crash', { error: `engine crashed: ${message}` });
+        this.context.store.move(runId, 'fail-crash', { error: `engine crashed: ${message}` });
         const state = this.host.active.get(runId);
         if (state) {
           clearIdleTimer(state);

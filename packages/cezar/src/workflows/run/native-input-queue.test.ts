@@ -69,7 +69,6 @@ beforeEach(() => {
     active, canProceedWithRun: () => true, workerExecutionStopped: () => false,
     executionBlockedByRootFinish: () => false, endParkHold: () => {}, owesWake: () => false,
     hasUnansweredHumanAsk: () => false, parkForUser,
-    move: (runId, exit) => store.move(runId, exit),
     line: unused<Host['line']>('line', { isParked: () => parked, isAdmitted: () => false,
       unpark: () => { parked = false; } }),
     attachments: unused<Host['attachments']>('attachments', { persistPastedAttachments: () => [] }),

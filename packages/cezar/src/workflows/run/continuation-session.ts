@@ -51,14 +51,12 @@ import { rematerializeReclaimedWorktreeResult } from '../../runs/retention.ts';
 import { isOwnedWorkspaceRemoved, verifyOwnedWorkspace } from '../../workspaces/workspace.ts';
 import { ownedContinuationWorkspace } from './run-workspace.ts';
 import type { WorkerWorkspacePort } from './worker-workspace-port.ts';
-import type { RunExitId, RunPatch } from '../../runs/run-exits.ts';
 import type { RunLine } from './run-line.ts';
 import type { PreparedOpeningWake } from './input-delivery.ts';
 import { WAKE_DELIVERY_CAP_NOTE } from './constants.ts';
 import type { RunModuleContext, WorkerDelegationRecord } from './types.ts';
 
 export interface ContinuationSessionHost {
-  move(runId: string, exit: RunExitId, patch?: RunPatch): void;
   dropActive(runId: string): void;
   repositoryRootLockDisabled(): boolean;
   beginUsageInvocation(runId: string, state: ActiveRun, stepId: string): void;
@@ -190,7 +188,7 @@ export class ContinuationSession {
   private failWorkspace(runId: string, stepId: string, message: string): void {
     const finishedAt = new Date().toISOString();
     this.context.store.updateStep(runId, stepId, { status: 'failed', error: message, finishedAt });
-    this.host.move(runId, 'fail-start', { error: message, finishedAt });
+    this.context.store.move(runId, 'fail-start', { error: message, finishedAt });
     this.context.store.eventLog.appendEvent(runId, { type: 'lifecycle', message });
     this.line.unmarkStarting(runId);
     this.host.dropActive(runId);
@@ -200,7 +198,7 @@ export class ContinuationSession {
    *  becomes active. */
   settleStoppedContinuation(runId: string): boolean {
     if (!this.context.store.getRun(runId)?.stopping) return false;
-    this.host.move(runId, 'cancel');
+    this.context.store.move(runId, 'cancel');
     this.line.unmarkStarting(runId);
     this.host.dropActive(runId);
     return true;
@@ -227,7 +225,7 @@ export class ContinuationSession {
   /** Wait for the repository-root lease; a Stop during the wait cancels the run. */
   private async acquireContinuationRepoRoot(runId: string, state: ActiveRun): Promise<boolean> {
     if (await this.repoRootLease.acquireRepoRoot(runId, state)) return true;
-    this.host.move(runId, 'cancel');
+    this.context.store.move(runId, 'cancel');
     this.host.dropActive(runId);
     return false;
   }
@@ -260,7 +258,7 @@ export class ContinuationSession {
     sessionId: string | undefined,
     backend: string,
   ): void {
-    this.host.move(runId, 'start', {
+    this.context.store.move(runId, 'start', {
       error: undefined,
       finishedAt: undefined,
       currentStepId: stepId,
@@ -383,7 +381,7 @@ export class ContinuationSession {
       error: message,
       finishedAt: failedAt,
     });
-    this.host.move(runId, 'fail-start', { error: `continue failed: ${message}`, finishedAt: failedAt });
+    this.context.store.move(runId, 'fail-start', { error: `continue failed: ${message}`, finishedAt: failedAt });
     this.context.store.eventLog.appendEvent(runId, {
       type: 'lifecycle',
       message: `continue failed — ${message}`,
@@ -409,7 +407,7 @@ export class ContinuationSession {
   private settleContinuationPrelaunchCancel(runId: string, stepId: string, state: ActiveRun): void {
     // Its own step may not have started: the exit settles only running and waiting steps (B10).
     this.context.store.updateStep(runId, stepId, { status: 'cancelled', finishedAt: new Date().toISOString() });
-    this.host.move(runId, 'cancel');
+    this.context.store.move(runId, 'cancel');
     clearAutosaveTimer(state); this.host.dropActive(runId);
   }
 
@@ -424,12 +422,12 @@ export class ContinuationSession {
     clearAutosaveTimer(state);
     if (blocked && this.host.failedWakeDelivery(runId, 'wake payload blocked') === 'capped') {
       this.context.store.eventLog.appendEvent(runId, { type: 'note', message: WAKE_DELIVERY_CAP_NOTE });
-      this.host.move(runId, 'fail', { continuationMessage: undefined, error: 'continue failed: wake payload blocked', finishedAt });
+      this.context.store.move(runId, 'fail', { continuationMessage: undefined, error: 'continue failed: wake payload blocked', finishedAt });
       this.host.dropActive(runId);
       return;
     }
     this.context.store.updateStep(runId, stepId, { status: 'cancelled', finishedAt });
-    this.host.move(runId, 'park', { continuationMessage: undefined });
+    this.context.store.move(runId, 'park', { continuationMessage: undefined });
     this.host.dropActive(runId);
     if (capped) this.host.waitOnUserWithoutSession(runId);
   }
@@ -728,7 +726,7 @@ export class ContinuationSession {
     if (state.liveSession.cancelled) {
       close.resumeWorkflow = undefined;
       if (this.context.store.getRun(runId)?.status !== 'cancelled') {
-        this.host.move(runId, 'cancel-late');
+        this.context.store.move(runId, 'cancel-late');
       }
     }
     this.host.dropActive(runId);

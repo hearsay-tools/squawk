@@ -4,12 +4,11 @@ import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
 import type { ContentBlock } from '../../core/agent-runner.ts';
 import type { AgentSession } from '../../core/agent-runner.ts';
 import type { RunRecord } from '../../runs/store.ts';
-import type { RunEventInput, RunPatchInput } from '../../runs/ports.ts';
+import type { RunEventInput } from '../../runs/ports.ts';
 import { enqueueAgentInput, hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import { recordRequestRefusal, type CompletionRefusal } from '../completion-policy.ts';
 import { NO_WAIT_NUDGE_NOTE, NO_WAIT_NO_REPLY_NOTE, COMPLETION_NO_REPLY_NOTE, COMPLETION_NUDGE_NOTE, AUTONOMOUS_NUDGE, AUTONOMOUS_NO_ACK_NOTE, AUTONOMOUS_NO_REPLY_NOTE, stepScopedNudge, type TurnEndOutcome } from '../turn-end.ts';
 import type { ActiveRun } from '../active-run.ts';
-import type { RunExitId } from '../../runs/run-exits.ts';
 import { clearIdleTimer, clearNoWaitNudgeReplyTimer, harnessOwesInput } from './input-timers.ts';
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
 import * as completionGateReads from './completion-gate.ts';
@@ -70,7 +69,6 @@ type NudgeEvent = { type: string; item?: { kind?: string; parentItemId?: string 
 
 interface TurnNudgesHost {
   active: Map<string, ActiveRun>;
-  move(id: string, exit: RunExitId, patch: Omit<RunPatchInput, 'status'>): RunRecord | undefined;
   workerExecutionStopped(id: string): boolean;
   executionBlockedByRootFinish(run: RunRecord): boolean;
   countAutomaticWakes(id: string): number;
@@ -133,7 +131,7 @@ export class TurnNudges {
   queueCompletionRefusal(runId: string, refusal: CompletionRefusal): boolean {
     const state = this.host.active.get(runId);
     this.context.store.eventLog.appendEvent(runId, { type: 'note', tone: 'warning', message: `Completion blocked: ${refusal.message}` });
-    this.host.move(runId, 'park', { finishedAt: undefined });
+    this.context.store.move(runId, 'park', { finishedAt: undefined });
     this.context.store.persistence.flush();
     const decision = completionRefusalQueueDecision(runId, {
       holdsAgentWaits: id => this.humanWaits.holdsAgentWaits(id),

@@ -37,6 +37,7 @@ function fixture() {
       appendEvent: vi.fn((_id: string, event: { type: string; message?: string }) => { log.push(`event:${event.type}`); }),
     },
     updateRun: vi.fn((_id: string, patch: object) => { log.push(`update:${Object.keys(patch).join(',')}`); }),
+    move: call('move', undefined),
     updateStep: call('step', undefined), persistence: { flush: call('flush', undefined) }, commitWait: call('commitWait', undefined),
   };
   const humanWaits = {
@@ -51,7 +52,7 @@ function fixture() {
     humanWaits, line: { isParked: call('isParked', false), inPool: call('inPool', false), park: call('parkLine', undefined) },
     waitRegistry: { registerCompletionWait: call('completionWait', undefined) },
     workerQuestions: { askParentForWorker: call('askParent', undefined) }, completionGateHost: { parentCompletionBlockers: () => [] },
-    move: call('move', undefined), releaseSlot: call('release', undefined), completionGate: call('gate', 'accept' as 'accept' | 'held' | CompletionRefusal),
+    releaseSlot: call('release', undefined), completionGate: call('gate', 'accept' as 'accept' | 'held' | CompletionRefusal),
     countAutomaticWakes: call('wakes', 0), workerExecutionStopped: () => false,
     executionBlockedByRootFinish: () => false, submitAgentInput: call('submit', true), flushAgentInputs: call('input', false),
     hasQueuedAgentInputs: call('queued', false), armUnreadInputTimer: call('unread', undefined), armHeldHumanInputTimer: call('held', undefined),
@@ -366,7 +367,7 @@ describe('turn settler carrier orders', () => {
     vi.spyOn(f.settler, 'armIdleTimer').mockImplementation((id, state) => { f.log.push('idle'); arm(id, state); });
     f.settler.parkForUser('run', f.state, 'step');
     order(f, ['move', 'flush', 'parkLine', 'leavePool', 'idle', 'release', 'wake']);
-    expect(f.host.move).toHaveBeenCalledWith('run', 'park', {}, { stepId: 'step' });
+    expect(f.store.move).toHaveBeenCalledWith('run', 'park', {}, { stepId: 'step' });
     expect(f.state.boundary.idleTimer).toBeDefined();
   });
 });

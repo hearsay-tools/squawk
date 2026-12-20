@@ -5,15 +5,11 @@ import type { ActiveRun } from '../active-run.ts';
 import type { ProcessUsage } from '../../core/process-usage.ts';
 import { clearIdleTimer } from './input-timers.ts';
 
-interface MemoryGuardHost {
-  active: Map<string, ActiveRun>;
-}
-
 export class MemoryGuard {
   /** A run the memory guard is pausing is `RunMemory`'s `memoryPausing`: it dedupes the ~2 s
    *  samples so one breach triggers one pause, not a burst. Cleared in dropActive when the run
    *  leaves the registry (`RunMemory.forgetExecution`). */
-  constructor(private readonly context: RunModuleContext, private readonly host: MemoryGuardHost, private readonly memory: RunMemory) {}
+  constructor(private readonly context: RunModuleContext, private readonly active: Map<string, ActiveRun>, private readonly memory: RunMemory) {}
 
   /**
    * Pause any active run whose whole process tree exceeds the WORKSPACE
@@ -26,7 +22,7 @@ export class MemoryGuard {
     // The sampler is module-global (one `ps` for the whole process), so with
     // multiple projects a snapshot carries EVERY project's runs. Act only on
     // rows this manager owns (multi-project spec, step 2.4).
-    const runIds = Object.keys(snapshot).filter((runId) => this.host.active.has(runId));
+    const runIds = Object.keys(snapshot).filter((runId) => this.active.has(runId));
     if (runIds.length === 0) return;
     // Workspace limit from the shared semaphore's in-memory cache (step 2.5:
     // refreshed at boot and on PUT /api/workspace/config — never N per-tick
@@ -39,7 +35,7 @@ export class MemoryGuard {
       const usage = snapshot[runId];
       if (!usage || usage.rssBytes <= limitBytes) continue;
       if (this.memory.read(runId, 'memoryPausing')) continue;
-      const state = this.host.active.get(runId);
+      const state = this.active.get(runId);
       if (!state?.liveSession.session?.open || state.liveSession.cancelled) continue;
       this.memory.write(runId, 'memoryPausing', true);
       const usedMb = Math.round(usage.rssBytes / (1024 * 1024));

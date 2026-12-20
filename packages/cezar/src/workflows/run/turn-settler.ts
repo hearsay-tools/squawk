@@ -13,7 +13,6 @@ import type { RunEvent, RunRecord } from '../../runs/store.ts';
 import type { RunEventInput } from '../../runs/ports.ts';
 import type { RunEventLog, RunLookup, RunWrites } from '../../runs/ports.ts';
 import { failedResultAfter, humanMessageAfter, instructionAfter, laterTurn, registeredAfter } from './done-accepted.ts';
-import type { RunExitId, ExitCall, RunPatch } from '../../runs/run-exits.ts';
 import type { ActiveRun } from '../active-run.ts';
 import { completionObligationNoWaitNudges } from '../../core/completion-obligation-registry.ts';
 import type { CompletionRefusal } from '../completion-policy.ts';
@@ -45,7 +44,7 @@ interface TurnSettlerHost {
   waitEngine: WaitEngine;
   humanWaits: HumanWaits; line: RunLine; waitRegistry: WaitRegistry; workerQuestions: WorkerQuestions; completionGateHost: CompletionGateHost;
   subagentWaits: SubagentWaits;
-  move(id: string, exit: RunExitId, patch?: RunPatch, call?: ExitCall): unknown; releaseSlot(): void; completionGate(id: string): 'accept' | 'held' | CompletionRefusal;
+  releaseSlot(): void; completionGate(id: string): 'accept' | 'held' | CompletionRefusal;
   countAutomaticWakes(id: string): number; workerExecutionStopped(id: string): boolean; executionBlockedByRootFinish(run: RunRecord): boolean;
   submitAgentInput(id: string, state: ActiveRun, content: ContentBlock[]): boolean; flushAgentInputs(id: string): boolean; hasQueuedAgentInputs(id: string, except?: readonly string[]): boolean;
   armUnreadInputTimer(id: string, state: ActiveRun): void; armHeldHumanInputTimer(id: string, state: ActiveRun): void;
@@ -630,7 +629,7 @@ export class TurnSettler {
   /** The turn-end tail's park for the user: `waiting` with the idle timer, no slot. A result
    *  already in (a pending question beside a resolved wait) still queues its wake. */
   parkForUser(runId: string, state: ActiveRun, stepId: string | undefined): void {
-    this.host.move(runId, 'park', {}, { stepId });
+    this.context.store.move(runId, 'park', {}, { stepId });
     this.context.store.persistence.flush();
     this.host.line.park(runId);
     this.holdChildrenOrArmIdle(runId, state);

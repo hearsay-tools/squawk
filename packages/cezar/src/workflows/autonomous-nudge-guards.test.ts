@@ -82,12 +82,14 @@ describe('autonomous nudge priority and lifecycle guards', () => {
       executionBlockedByRootFinish: blocked, countAutomaticWakes: count, canAutoContinue: canContinue,
       settleTurn: settle, boundaryTurn: () => ({ stepId: 'task', humanGate: false, ask: null, done: false, monitoring: false, nudgedLastTurn: false }),
       pendingConversationWakes: () => [], routedAnswer: () => undefined, hasUnansweredHumanAsk: () => false,
-      submitAgentInput: readySubmit, parkForUser: vi.fn(),
+      parkForUser: vi.fn(),
       line: unused<Host['line']>('inputLine', { isParked: () => false, isAdmitted: () => false }),
       humanWaits: unused<Host['humanWaits']>('inputHumanWaits', { holdsAgentWaits: () => false }),
       workerQuestions: unused<Host['workerQuestions']>('inputWorkerQuestions', { supersedeWorkerFallback: () => false, retireQuestionNotice: () => {} }),
     });
-    return new InputDelivery(context, host, 40);
+    const delivery = new InputDelivery(context, host, 40);
+    vi.spyOn(delivery, 'submitAgentInput').mockImplementation(readySubmit);
+    return delivery;
   }
   let id: string;
   let state: State;

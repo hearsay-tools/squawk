@@ -47,7 +47,7 @@ interface BoundaryOrderFixture {
   questionHost: ConstructorParameters<typeof WorkerQuestions>[1]; host: ConstructorParameters<typeof TurnSettler>[1];
   line: RunLine; settler: TurnSettler;
 }
-export function boundaryOrderFixture(autonomous = false): BoundaryOrderFixture {
+export function boundaryOrderFixture(autonomous = false, moveLabel = 'move'): BoundaryOrderFixture {
   const root = mkdtempSync(join(tmpdir(), 'cez-boundary-order-'));
   const log: string[] = [];
   const store = RunStore.open(join(root, '.ai/squawk'));
@@ -65,6 +65,8 @@ export function boundaryOrderFixture(autonomous = false): BoundaryOrderFixture {
   vi.spyOn(store.eventLog, 'appendEvent').mockImplementation((id, event) => { log.push(`event:${event.type}`); return append(id, event); });
   const flush = store.persistence.flush.bind(store.persistence);
   vi.spyOn(store.persistence, 'flush').mockImplementation(() => { log.push('flush'); flush(); });
+  const move = store.move.bind(store);
+  vi.spyOn(store, 'move').mockImplementation((id, exit, patch, details) => { if (id === run.id) log.push(moveLabel); return move(id, exit, patch, details); });
   const context = unused<RunModuleContext>('context', { store, repoRoot: root, dataDir: join(root, '.ai/squawk'), disposed: () => false,
     semaphore: unused<WorkspaceSemaphore>('semaphore', { monitoringWakeIntervalMinutes: () => 1, memoryLimitMb: () => 1 }) });
   const waitEngine = new WaitEngine(context, unused<ConstructorParameters<typeof WaitEngine>[1]>('engine', {
@@ -76,7 +78,6 @@ export function boundaryOrderFixture(autonomous = false): BoundaryOrderFixture {
     active: id => active.get(id), deliverConversationInput: call('parent-input', undefined), openHumanAlias: (...args) => { log.push('alias'); return humanWaits.openHumanAlias(...args); },
     prepareHumanAsk: value => { log.push('prepare'); humanWaits.prepareHumanAsk(value); },
     markHumanWaitSurfaced: (...args) => { log.push('surfaced'); humanWaits.markHumanWaitSurfaced(...args); },
-    routeWorkerQuestion: call('route', undefined),
   });
   const questions = new WorkerQuestions(context, questionHost, 40);
   type Host = ConstructorParameters<typeof TurnSettler>[1];
@@ -86,7 +87,6 @@ export function boundaryOrderFixture(autonomous = false): BoundaryOrderFixture {
     waitEngine, humanWaits, line, workerQuestions: questions,
     completionGateHost: unused<Host['completionGateHost']>('completionGate', { parentCompletionBlockers: () => [] }),
     subagentWaits: unused<Host['subagentWaits']>('subagents', { holdsLiveSubagents: () => false, atTurnEnd: call('subagents', undefined) }),
-    move: (id, exit, patch, details) => { log.push('move'); return store.move(id, exit, patch, details); },
     releaseSlot: call('release', undefined), queueWaitWake: call('wake', undefined), leaveMonitoringPool: call('leave-pool', undefined),
     noticeParkedWorker: call('notice', undefined), canAutoContinue: () => true, countAutomaticWakes: () => 0,
     hasQueuedAgentInputs: () => false, workerExecutionStopped: () => false, executionBlockedByRootFinish: () => false,
