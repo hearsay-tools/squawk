@@ -2,7 +2,8 @@ import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { projectPaths } from '../project-paths.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { RUN_STATUS, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { createFixtureManager, drainFixtureManagers } from '../workflows/fixture-claude.testkit.ts';
+import { createFixtureManager, drainFixtureManagers, fixtureWork } from '../workflows/fixture-claude.testkit.ts';
+import { waitForEngine } from '../workflows/engine-settle.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
@@ -17,18 +18,19 @@ sealTestRunners();
 // The timeout of a test that runs a dry-run task to completion through finished().
 // The two such tests take 2.4-2.7 s alone and 2.7-2.9 s in an idle full `npm test`
 // (measured 2026-10-07); a loaded full suite pushed them past vitest's 5 s default
-// (hearsay-tools/cezarion#873). Sized to cover the fixture plus finished()'s 10 s wait.
+// (hearsay-tools/cezarion#873). finished() waits on the engine, so this bounds the whole run.
 const RUN_SETTLE_TEST_MS = 20_000;
 
 // Vitest runs afterEach hooks in reverse order, so this drain runs before the shared
 // fixture disposes the managers and removes the roots.
 afterEach(async () => { for (const root of roots) await drainFixtureManagers(root); });
 
-async function finished(store: RunStore, id: string) {
-  await vi.waitFor(() => {
+/** The run is terminal and no manager holds it: checked after each record write and each settled engine call. */
+async function finished(root: string, store: RunStore, id: string) {
+  await waitForEngine(store.lifecycle, fixtureWork(root), () => {
     expect(['done', 'review', 'failed', 'cancelled']).toContain(store.getRun(id)?.status);
     expect(managers.some(manager => manager.isActive(id))).toBe(false);
-  }, { timeout: 10_000, interval: 20 });
+  });
 }
 function managerFor(store: RunStore, root: string) {
   const manager = createFixtureManager(store, root); managers.push(manager); return manager;
@@ -48,7 +50,7 @@ describe('RunManager.enqueueOwnedRun', { timeout: WORKSPACE_TEST_TIMEOUT_MS }, (
     const manager = managerFor(store, root);
     manager.enqueueOwnedRun(run.id);
     manager.enqueueOwnedRun(run.id);
-    await finished(store, run.id);
+    await finished(root, store, run.id);
     expect(['done', 'review']).toContain(run.status);
     expect(run).toMatchObject({ worktreePath: workspace.path, branch: workspace.branch, baseBranch: second, runner: 'claude', model: 'sonnet', systemPrompt: 'Inherited worker instruction' });
     expect(run.worktree).toBeUndefined(); // Persisted isolation is absence of the explicit opt-out.
@@ -71,7 +73,7 @@ describe('RunManager.enqueueOwnedRun', { timeout: WORKSPACE_TEST_TIMEOUT_MS }, (
       else await writeFile(join(git(workspace.path, 'rev-parse', '--absolute-git-dir'), 'cezar-owned-resource'), 'wrong');
     }
     managerFor(store, root).enqueueOwnedRun(run.id);
-    await finished(store, run.id);
+    await finished(root, store, run.id);
     expect(run.status).toBe('failed');
     expect(run.error).toContain('worktree creation failed');
     expect(store.eventLog.readEvents(run.id).some(event => event.type === 'step-start')).toBe(false);
@@ -104,7 +106,7 @@ describe('owned workspace continuation and queued recovery', { timeout: WORKSPAC
     else await writeFile(join(git(workspace.path, 'rev-parse', '--absolute-git-dir'), 'cezar-owned-resource'), 'wrong');
     const manager = managerFor(store, root);
     expect(manager.continueRun(run.id, { text: 'mock:cezar-done' }).ok).toBe(true);
-    await finished(store, run.id);
+    await finished(root, store, run.id);
     expect(run.status).toBe('failed');
     expect(run.error).toContain('owned workspace unavailable');
     expect(store.eventLog.readEvents(run.id).some(event => event.type === 'step-start')).toBe(false);
@@ -121,7 +123,7 @@ describe('owned workspace continuation and queued recovery', { timeout: WORKSPAC
     store.close(); // a restart: the old store must not still own the queued run
     const recoveredStore = RunStore.open(projectPaths(root).write, { keepLive: true }); stores.push(recoveredStore);
     await managerFor(recoveredStore, root).recover();
-    await finished(recoveredStore, run.id);
+    await finished(root, recoveredStore, run.id);
     expect(['done', 'review']).toContain(recoveredStore.getRun(run.id)?.status);
     expect(recoveredStore.getRun(run.id)).toMatchObject({ worktreePath: workspace.path, baseBranch: second, systemPrompt: 'Recovered inherited instruction', startedAt: '2022-01-01T00:00:00.000Z' });
   }, RUN_SETTLE_TEST_MS);

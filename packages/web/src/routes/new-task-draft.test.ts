@@ -108,6 +108,30 @@ describe('the new-task draft store', () => {
       defaultAllowWorkers: false,
       defaultAllowMessaging: false,
     })
+    expect(
+      resolveComposerTaskAccess(
+        { allowWorkers: null, allowMessaging: null },
+        { effectiveAllowWorkers: false, effectiveAllowMessaging: true },
+        { allowWorkers: true, allowMessaging: false },
+      ),
+    ).toEqual({
+      allowWorkers: true,
+      allowMessaging: false,
+      defaultAllowWorkers: true,
+      defaultAllowMessaging: false,
+    })
+    expect(
+      resolveComposerTaskAccess(
+        { allowWorkers: false, allowMessaging: true },
+        { effectiveAllowWorkers: false, effectiveAllowMessaging: true },
+        { allowWorkers: true, allowMessaging: false },
+      ),
+    ).toEqual({
+      allowWorkers: false,
+      allowMessaging: true,
+      defaultAllowWorkers: true,
+      defaultAllowMessaging: false,
+    })
   })
 
   it('migrates pre-v2 default-on access fields to inherit while keeping explicit opt-outs and v2 opt-ins', () => {

@@ -6,18 +6,19 @@ import { unused } from '../unused.testkit.ts';
 import { boundaryOrderFixture } from './boundary-order.testkit.ts';
 import { MemoryGuard } from './memory-guard.ts';
 import { SubagentWaits } from './subagent-waits.ts';
-import { WakeAdmission } from './wake-admission.ts';
-import { RunFinish } from './run-finish.ts';
+import { WakeAdmission, type WakeAdmissionFacade, type WakeAdmissionPeers } from './wake-admission.ts';
+import { RunFinish, type RunFinishFacade, type RunFinishPeers } from './run-finish.ts';
 import { handlePermissionResolved } from './session-events.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
-import * as completion from './completion-gate.ts';
+import * as runGuards from './run-guards.ts';
+import * as pendingAskFacts from './pending-ask-facts.ts';
 import { RunMemory } from './run-memory.ts';
 
 afterEach(() => vi.restoreAllMocks());
 
 it('memory pause writes cause and lifecycle before disabling autonomy and closing the session', async () => {
   const f = boundaryOrderFixture(true);
-  const guard = new MemoryGuard(f.context, { active: f.active }, new RunMemory());
+  const guard = new MemoryGuard(f.context, f.active, new RunMemory());
   await guard.enforceMemoryLimit({ [f.run.id]: { cpuPct: 0, rssBytes: 2 * 1024 * 1024, procCount: 1 } });
   expect(f.log).toEqual(['event:note', 'event:lifecycle', 'boundary:mode-disabled/disable', 'end']);
   expect(f.state.boundary.autonomous).toBe(false);
@@ -38,11 +39,20 @@ it('last native child clears its held park before the release adapter runs', () 
 it('wait park records the child hold before durable park then pool admission wake and release', () => {
   const f = boundaryOrderFixture();
   seedWaits(f.store, f.run.id, { waits: [makeTimerWait()] });
-  type Host = ConstructorParameters<typeof WakeAdmission>[1];
-  const admission = new WakeAdmission(f.context, unused<Host>('wake host', {
-    line: f.line, move: (...args) => { f.log.push('move'); return f.store.move(...args); },
-    queueWaitWake: () => f.log.push('wake'), releaseSlot: () => f.log.push('release'),
-  }), 40, 3);
+  const admission = new WakeAdmission(
+    f.context,
+    unused<WakeAdmissionFacade>('wake facade', { active: f.active }),
+    unused<WakeAdmissionPeers>('wake peers', {
+      line: unused<RunLine>('wake line', {
+        park: (...args) => f.line.park(...args),
+        joinPool: (...args) => f.line.joinPool(...args),
+        leavePool: (...args) => f.line.leavePool(...args),
+        releaseSlot: () => { f.log.push('release'); },
+      }),
+    }),
+    40, 3,
+  );
+  vi.spyOn(admission, 'queueWaitWake').mockImplementation(() => { f.log.push('wake'); });
   expect(admission.parkOnWaits(f.run.id, f.state)).toBe(true);
   expect(f.log).toEqual(['boundary:wait-wake-admitted/hold-children', 'move', 'line-park', 'join', 'wake', 'release']);
 });
@@ -63,8 +73,10 @@ it('permission resolution commits the flag before refreshing the question then r
   const update = f.store.updateRun.bind(f.store);
   vi.spyOn(f.store, 'updateRun').mockImplementation((...args) => { f.log.push('permission-commit'); return update(...args); });
   handlePermissionResolved(f.context, unused<import('./session-events.ts').SessionHelperHost>('permission host', {
-    resumeParkedRun: () => { f.log.push('resume'); expect(f.state.boundary.pendingHumanAsk).toBe(false); },
-    flushAgentInputs: () => { f.log.push('input-flush'); return false; },
+    inputDelivery: unused<import('./session-events.ts').SessionHelperHost['inputDelivery']>('input delivery', {
+      resumeParkedRun: () => { f.log.push('resume'); expect(f.state.boundary.pendingHumanAsk).toBe(false); },
+      flushAgentInputs: () => { f.log.push('input-flush'); return false; },
+    }),
   }), f.run.id, f.state, new Set());
   expect(f.log).toEqual(['permission-commit', 'boundary:human-wait-opened/refresh-question', 'resume', 'input-flush']);
 });
@@ -72,12 +84,14 @@ it('permission resolution commits the flag before refreshing the question then r
 function finishFixture() {
   const f = boundaryOrderFixture();
   f.state.liveSession.beginCiGeneration('generation');
-  type Args = ConstructorParameters<typeof RunFinish>;
-  const finish = new RunFinish(f.context, unused<Args[1]>('done gate', { active: f.active }),
-    unused<Args[2]>('settlement'), f.settler, unused<Args[4]>('nudges'), f.line,
-    unused<Args[6]>('done host', { executionBlockedByRootFinish: () => { f.log.push('root-gate'); return false; },
-      hasUnansweredHumanAsk: () => { f.log.push('question-gate'); return false; } }));
-  vi.spyOn(completion, 'completionRefusal').mockImplementation(() => { f.log.push('completion-gate'); return undefined; });
+  const finish = new RunFinish(
+    f.context,
+    unused<RunFinishFacade>('done facade', { active: f.active }),
+    unused<RunFinishPeers>('done peers', { turnSettler: f.settler, line: f.line }),
+  );
+  vi.spyOn(runGuards, 'executionBlockedByRootFinish').mockImplementation(() => { f.log.push('root-gate'); return false; });
+  vi.spyOn(pendingAskFacts, 'hasUnansweredHumanAsk').mockImplementation(() => { f.log.push('question-gate'); return false; });
+  vi.spyOn(finish, 'completionRefusal').mockImplementation(() => { f.log.push('completion-gate'); return undefined; });
   return { ...f, finish };
 }
 it('done admission keeps gates before the done record and preserves its synchronous return', () => {
@@ -103,16 +117,19 @@ it.each([true, false])('empty wake retirement parks only at a turn boundary (%s)
   const f = boundaryOrderFixture();
   f.store.move(f.run.id, 'park');
   if (atBoundary) transitionTurnBoundary(f.state, { kind: 'turn-end', phase: 'ui-completed', session: f.wire });
-  type Host = ConstructorParameters<typeof WakeAdmission>[1];
-  const admission = new WakeAdmission(f.context, unused<Host>('retirement host', {
-    active: f.active,
-    line: unused<RunLine>('retirement line', {
-      removeWake: () => { f.log.push('remove'); return true; },
-      retireAdmission: () => { f.log.push('retire'); return true; },
-      park: () => { f.log.push('park'); },
+  const admission = new WakeAdmission(
+    f.context,
+    unused<WakeAdmissionFacade>('retirement facade', { active: f.active }),
+    unused<WakeAdmissionPeers>('retirement peers', {
+      line: unused<RunLine>('retirement line', {
+        removeWake: () => { f.log.push('remove'); return true; },
+        retireAdmission: () => { f.log.push('retire'); return true; },
+        park: () => { f.log.push('park'); },
+      }),
     }),
-    retries: unused<Host['retries']>('retirement retries', { stopRetry: () => { f.log.push('stop-retry'); } }),
-  }), 40, 3);
+    40, 3,
+  );
+  vi.spyOn(admission, 'stopRetry').mockImplementation(() => { f.log.push('stop-retry'); });
   vi.spyOn(admission, 'owesWake').mockReturnValue(true);
   f.log.length = 0;
   admission.retireEmptyWake(f.run.id);

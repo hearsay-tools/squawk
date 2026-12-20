@@ -8,7 +8,7 @@ import { createActiveRun } from './active-run.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { QUEUE_WATCHDOG_MS } from './run.ts';
 import { RunLine } from './run/run-line.ts';
-import { RunSettlement } from './run/run-settlement.ts';
+import { TaskCleanup } from './run/task-cleanup.ts';
 import { RunFinish } from './run/run-finish.ts';
 import { TaskExecutions } from './run/task-executions.ts';
 import { TurnBookkeeper } from './run/turn-bookkeeping.ts';
@@ -200,7 +200,7 @@ it('keeps draining while owned work settles one operation at a time past one bou
   });
   // One module runs one pass at a time, so three overlapping passes need three modules.
   const context = moduleContext(root, store, manager, fixtureWork(root));
-  const retained = Promise.allSettled(passes.map(() => settlementModule(context).enforceRetention()));
+  const retained = Promise.allSettled(passes.map(() => cleanupModule(context).enforceRetention()));
   await Promise.all(passes.map(pass => pass.entered));
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   try {
@@ -241,29 +241,36 @@ function moduleContext(root: string, store: RunStore, manager: RunManager, work:
   return { createRunner: noRunners, home: testHome(), repoRoot: root, dataDir: join(root, '.ai/squawk'), store, semaphore: new WorkspaceSemaphore({ home: testHome() }), work, disposed: () => managerDisposed(manager) };
 }
 
-function settlementModule(context: RunModuleContext): RunSettlement {
-  const host = unused<ConstructorParameters<typeof RunSettlement>[8]>('RunSettlement.host', {
-    active: new Map(), generation: () => undefined, deferParentCompletion: () => true, claimWorktreeReclaim: () => null,
-  });
-  return new RunSettlement(context, unused('HumanWaits'), unused('WorkerQuestions'), unused('WorktreeAutosave'),
-    unused('RunLine'), unused('AutoResumeScheduler'), unused('WorkerExecutions'),
-    unused('CompletionGateHost'), host, '', '');
+function cleanupModule(context: RunModuleContext): TaskCleanup {
+  type Args = ConstructorParameters<typeof TaskCleanup>;
+  return new TaskCleanup(context, unused<Args[1]>('TaskCleanup.facade', { active: new Map(), claimWorktreeReclaim: () => null }), unused('TaskCleanup.peers'));
+}
+
+function finishModule(context: RunModuleContext): RunFinish {
+  type Args = ConstructorParameters<typeof RunFinish>;
+  const finish = new RunFinish(
+    context,
+    unused<Args[1]>('RunFinish.facade', { active: new Map(), reconcileWorkerWaits() {} }),
+    unused<Args[2]>('RunFinish.peers', {
+      continuationAcceptance: unused<Args[2]['continuationAcceptance']>('continuationAcceptance', { generation: () => undefined }),
+      worktreeAutosave: unused<Args[2]['worktreeAutosave']>('worktreeAutosave', { autosaveCleanupBlocker: () => undefined }),
+    }),
+    40, '', '',
+  );
+  vi.spyOn(finish, 'deferParentCompletion').mockReturnValue(true);
+  return finish;
 }
 
 const ownedOperations: Array<{ label: string; invoke(context: RunModuleContext, id: string): Promise<void> }> = [
   { label: 'pump', invoke: context => new RunLine(new RunMemory(), { ...context, disposed: () => true }).pump() },
   { label: 'rescueStalledQueue', invoke: context => new RunLine(new RunMemory(), { ...context, disposed: () => true }).rescueStalledQueue() },
-  { label: 'finishWorkerExecution', invoke: (context, id) => new TaskExecutions(context, unused('WorkerCleanup'), unused('WorkerExecutions.host'), new RunMemory()).finishWorkerExecution(id) },
-  { label: 'recordTurnEnd', invoke: (context, id) => new TurnBookkeeper(context, unused('TurnBookkeeper.host', {
-    isDisposedDelegatedRun: () => true, sessionSkills: () => [], reviveWorkflow: async () => null, trackTurn() {},
-  }), new RunMemory()).recordTurnEnd(id, 'hello') },
-  { label: 'autoNameRun', invoke: (context, id) => new TurnBookkeeper(context, unused('TurnBookkeeper.host'), new RunMemory()).autoNameRun(id, undefined, 'hello') },
+  { label: 'finishWorkerExecution', invoke: (context, id) => new TaskExecutions(context, unused('WorkerCleanup'), unused('TaskExecutions.host'), new RunMemory()).finishWorkerExecution(id) },
+  { label: 'recordTurnEnd', invoke: (context, id) => new TurnBookkeeper(context, unused('TurnBookkeeper.facade', { active: new Map() }), unused('TurnBookkeeper.peers'), new RunMemory()).recordTurnEnd(id, 'hello') },
+  { label: 'autoNameRun', invoke: (context, id) => new TurnBookkeeper(context, unused('TurnBookkeeper.facade', { active: new Map() }), unused('TurnBookkeeper.peers'), new RunMemory()).autoNameRun(id, undefined, 'hello') },
   { label: 'saveWorktree', invoke: (context, id) => new WorktreeAutosave(context, unused('WorktreeAutosave.host')).saveWorktree(id, createActiveRun({ cwd: context.repoRoot, pendingHumanAsk: false, autonomous: false }), 'turn end') },
-  { label: 'settleSuccess', invoke: (context, id) => settlementModule(context).settleSuccess(id) },
-  { label: 'enforceRetention', invoke: context => settlementModule(context).enforceRetention() },
-  { label: 'settleRequestedRootFinish', invoke: (context, id) => new RunFinish(context, unused('RunLine'),
-    unused<RunSettlement>('RunSettlement', { settleSuccess: async () => {} }), unused('HumanWaits'), unused('WorkerQuestions'), unused('AutoResumeScheduler'),
-    unused<ConstructorParameters<typeof RunFinish>[6]>('RunFinish.host', { reconcileWorkerWaits() {} })).settleRequestedRootFinish(id) },
+  { label: 'settleSuccess', invoke: (context, id) => finishModule(context).settleSuccess(id) },
+  { label: 'enforceRetention', invoke: context => cleanupModule(context).enforceRetention() },
+  { label: 'settleRequestedRootFinish', invoke: (context, id) => finishModule(context).settleRequestedRootFinish(id) },
 ];
 
 it.each(ownedOperations)('records module-owned $label before returning', async ({ label, invoke }) => {
@@ -327,7 +334,7 @@ it('keeps a session until close, interrupts it after dispose, and shares ownersh
     interrupt: vi.fn(closed.release), end: closed.release, open: true,
     sendMessage: () => false, sendAgentMessage: () => false, discardQueuedMessages() {}, holdsHumanInput: () => false,
   };
-  const promise = new TaskExecutions(moduleContext(root, store, manager, work), unused('WorkerCleanup'), unused('WorkerExecutions.host'), new RunMemory()).trackWorkerSessionResult('sessionless', session);
+  const promise = new TaskExecutions(moduleContext(root, store, manager, work), unused('WorkerCleanup'), unused('TaskExecutions.host'), new RunMemory()).trackWorkerSessionResult('sessionless', session);
   expect(work.pending.get(promise)).toBe('session');
   expect(work.liveSessions.has(session)).toBe(true);
   manager.dispose();

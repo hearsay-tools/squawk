@@ -1,9 +1,11 @@
 import '../ci-wait/tools.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
-import { staleContinuationDisposition } from './run/continuation-session.ts';
+import { staleContinuationDisposition } from './run/session-runtime.ts';
 import { createActiveRun } from './active-run.ts';
-import { launchPreamble, launchStale, type SessionHelperHost, type LaunchPreambleHost } from './run/session-events.ts';
+import * as launchContext from './run/launch-context.ts';
+import * as squawkTools from './run/squawk-tools.ts';
+import { launchPreamble, type LaunchPreambleDeps } from './run/session-events.ts';
 import type { RunModuleContext } from './run/types.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
@@ -213,22 +215,26 @@ describe('Stop during CI-tool prelaunch setup (#493)', { timeout: 30_000 }, () =
     replacement.liveSession.installLaunchRevoker(revokeReplacementLaunch);
     const active = new Map([[record.id, previous]]);
     const context = unused<RunModuleContext>('launch context', { store: p.store });
-    const helper = unused<SessionHelperHost>('launch helper', { active,
-      workerExecutionStopped: () => false, executionBlockedByRootFinish: () => false });
+    const deps: LaunchPreambleDeps = {
+      facade: unused<LaunchPreambleDeps['facade']>('launch facade', { active }),
+      launchSettings: unused<LaunchPreambleDeps['launchSettings']>('launch settings'),
+      workerExecutions: unused<LaunchPreambleDeps['workerExecutions']>('worker executions', { isStopped: () => false }),
+    };
     let releaseTools!: () => void;
     const toolsGate = new Promise<void>(resolve => { releaseTools = resolve; });
     let toolsEntered!: () => void;
     const entered = new Promise<void>(resolve => { toolsEntered = resolve; });
-    const ciTools = { descriptor: unused<NonNullable<Awaited<ReturnType<LaunchPreambleHost['provisionCiSession']>>>['descriptor']>('CI descriptor'), env: {}, revoke: previous.liveSession.revokeCiTools! };
-    const host: LaunchPreambleHost = {
-      launchParts: async (_runId, _env, _runner, cleanup) => {
-        cleanup.add(revokePreviousLaunch);
-        return { env: {}, prompts: [], restrictCrossSessionMessaging: false, revokeAll: cleanup.revokeAll, revokeSession: () => {} };
-      },
-      provisionCiSession: async () => { toolsEntered(); await toolsGate; return ciTools; },
-      launchStale: (...args) => launchStale(context, helper, ...args),
-    };
-    const completion = launchPreamble(host, record.id, previous, {});
+    const ciTools = { descriptor: unused<NonNullable<Awaited<ReturnType<typeof squawkTools.provisionCiSession>>>['descriptor']>('CI descriptor'), env: {}, revoke: previous.liveSession.revokeCiTools! };
+    vi.spyOn(launchContext, 'launchParts').mockImplementation(async (_ctx, _settings, _runId, _env, _runner, cleanup) => {
+      cleanup?.add(revokePreviousLaunch);
+      return { env: {}, prompts: [], restrictCrossSessionMessaging: false, revokeAll: cleanup!.revokeAll, revokeSession: () => {} };
+    });
+    vi.spyOn(squawkTools, 'provisionCiSession').mockImplementation(async () => {
+      toolsEntered();
+      await toolsGate;
+      return ciTools;
+    });
+    const completion = launchPreamble(context, deps, record.id, previous, {});
     await entered;
     active.set(record.id, replacement);
     const before = structuredClone(p.store.getRun(record.id));

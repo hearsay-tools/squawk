@@ -334,6 +334,9 @@ describe('reopening and reduced motion', () => {
     openTask(1440, 900)
     scrollAwayFromTail()
     browser.click(PILL)
+    // The jump's answer is the pinned card in view, which hides the pill. Focus moves to the
+    // card's first chip once the card is mounted.
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(PILL)}) === null`)
     browser.waitForValue(`document.activeElement === document.querySelector(${JSON.stringify(FIRST_CHIP)}) && ${inViewport(FIRST_CHIP)}`,
       (value): value is true => value === true, { failure: 'the reduced-motion jump did not land on the first chip' })
   })

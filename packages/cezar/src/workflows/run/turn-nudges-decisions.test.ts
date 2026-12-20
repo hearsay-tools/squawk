@@ -122,7 +122,7 @@ describe('closed-session refusal effects through public recovery', () => {
       return list(...args);
     });
     const retry = observationClock(delay => {
-      if (delay !== 1000 || !/\bat WakeRetries\.retryWaitAdmission \(/.test(new Error().stack ?? '')) return false;
+      if (delay !== 1000 || !/\bat WakeAdmission\.retryWaitAdmission \(/.test(new Error().stack ?? '')) return false;
       if (inGate) trace.push('retry');
       return true;
     });

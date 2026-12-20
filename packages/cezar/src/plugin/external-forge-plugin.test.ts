@@ -199,7 +199,7 @@ describe('a plain-JS host forge plugin in <config>/plugins/', { timeout: 120_000
       workspace: { ownerRunId: owner, resourceId: randomUUID(), kind: 'owned-isolated', path: join(root, 'worker-worktree'), branch: `cez/${owner.slice(0, 8)}`, baselineSha: 'a'.repeat(40) },
     }, 'a'.repeat(64), spawnCapacityRefusal).id;
     store.move(workerId, 'stop-worker');
-    expect(store.workerExecutions.commitWorkerExecutionComplete(workerId, store.workerExecutions.readWorkerExecution(workerId)!.generation)).toBe(true);
+    expect(store.taskExecutions.commitTaskExecutionComplete(workerId, store.taskExecutions.readTaskExecution(workerId)!.generation)).toBe(true);
     store.persistence.flush();
   });
 

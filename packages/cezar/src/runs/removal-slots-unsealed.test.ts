@@ -12,7 +12,7 @@ import { runSlotsSealed } from './removal-slots.ts';
 import { setRunStatus, seedRuns } from './run-store.testkit.ts';
 import { RunStore } from './store.ts';
 import { sweepAgentTmpDirs } from './agent-tmpdir.ts';
-import { RunSettlement } from '../workflows/run/run-settlement.ts';
+import { TaskCleanup } from '../workflows/run/task-cleanup.ts';
 import { unused } from '../workflows/unused.testkit.ts';
 
 // This file seals no removal slot, as a process entry that forgot registerBuiltInRunSlots() would
@@ -101,13 +101,11 @@ it('a terminal scratch reap throws before it reads anything and keeps the tmp di
   const dataDir = join(scratch('cez-unsealed-reap-'), '.ai/squawk');
   const tmp = join(dataDir, 'tmp', 'ended-run');
   mkdirSync(tmp, { recursive: true });
-  type Args = ConstructorParameters<typeof RunSettlement>;
+  type Args = ConstructorParameters<typeof TaskCleanup>;
   // Every collaborator throws on its first use, so only the seal check can name the registration.
-  const settlement = new RunSettlement(unused<Args[0]>('context'), unused<Args[1]>('humanWaits'), unused<Args[2]>('workerQuestions'),
-    unused<Args[3]>('autosave'), unused<Args[4]>('line'), unused<Args[5]>('resume'), unused<Args[6]>('workers'),
-    unused<Args[7]>('completionGate'), unused<Args[8]>('host'), '', '');
+  const cleanup = new TaskCleanup(unused<Args[0]>('context'), unused<Args[1]>('facade'), unused<Args[2]>('peers'));
 
-  expect(() => settlement.reapTerminalScratch('ended-run')).toThrow(UNSEALED);
+  expect(() => cleanup.reapTerminalScratch('ended-run')).toThrow(UNSEALED);
   expect(existsSync(tmp)).toBe(true);
 });
 

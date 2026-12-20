@@ -96,7 +96,7 @@ function loggingUnreadable(store: ActivityStore, log: (runId: string) => void): 
     getRun,
     isUnreadable: (id) => store.isUnreadable(id),
     get claims() { return store.claims; },
-    get workerExecutions() { return store.workerExecutions; },
+    get taskExecutions() { return store.taskExecutions; },
     get conversations() { return store.conversations; },
     queries: {
       listRuns: () => store.queries.listRuns(),

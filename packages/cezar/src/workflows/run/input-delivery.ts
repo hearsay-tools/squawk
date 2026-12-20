@@ -1,65 +1,73 @@
+import { randomUUID } from 'node:crypto';
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, waitDeliveryLabel, waitPolicyForWait } from './wait-kinds.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
-import { nudgeAwaitsAcknowledgement, nudgeRefusedAt, retireNudge } from './turn-nudges.ts';
+import { nudgeAwaitsAcknowledgement, nudgeRefusedAt, retireNudge, type TurnNudges } from './turn-nudges.ts';
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
-import type { Wait } from '@open-mercato/cezar-contract/waits';
-import type { InputDelivery as InputDeliveryPolicy } from '../../core/agent-runner.ts';
-import { ReadonlySetView } from './readonly-collections.ts';
+import type { SupervisorCard } from '@open-mercato/cezar-contract/cards';
+import type { InputDelivery as InputDeliveryPolicy, AgentEvent, AgentSession, ContentBlock } from '../../core/agent-runner.ts';
 import type { NativeQuestionAnswerResult } from '../../core/card-kind-registry.ts';
-import type { ContentBlock } from '../../core/agent-runner.ts';
-import type { AgentSession } from '../../core/agent-runner.ts';
-import type { RunRecord } from '../../runs/store.ts';
-import type { ContinueRunOptions } from '../continuation-admission.ts';
+import { registerRunProcess, replaceRunProcess } from '../../core/process-usage.ts';
+import { isNativeQuestionCard, questionCardAskSeq } from '../../core/question-card.ts';
+import { RUNNER_FACTS } from '../../core/runner-facts.ts';
+import type { UiEvent } from '../../core/ui-events.ts';
+import type { QueuedMessage, RunRecord } from '../../runs/store.ts';
+import type { RunOutcome } from '../../runs/outcome-commit.ts';
+import { stripTaskMarkers } from '../../runs/task-markers.ts';
+import { supervisorIdOf } from '../../runs/task-rights.ts';
+import type { UiEventSink } from '../../runs/ui-event-sink.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { PastedContent, PersistedAttachment } from '../pasted-content.ts';
-import { contentBlocksOf, pastedAttachmentsNote } from '../pasted-content.ts';
+import { contentBlocksOf, pastedAttachmentsNote, pastedAttachmentsText } from '../pasted-content.ts';
 import { startCompletionCycle } from '../completion-policy.ts';
-import { hasPrWait, runOpenWaitsFooter, resolvedWaits, waitInputId } from '../waits.ts';
-import type { RunExitId, RunPatch } from '../../runs/run-exits.ts';
+import { chargesBudget, chargesBudgetMessage, hasPrWait, runOpenWaitsFooter, resolvedWaits, waitInputId } from '../waits.ts';
 import { DelegationPolicyError } from '../../core/delegation-error.ts';
-import { enqueueAgentInput, agentInputBatch } from '../../core/agent-input-queue.ts';
-import { acknowledgedBatch } from '../outcome-batches.ts';
+import { enqueueAgentInput, agentInputBatch, hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
+import { acknowledgedBatch, answerOutcomes, chargedIf, retryDeliveryCheckpoint } from '../outcome-batches.ts';
 import { analyseAcknowledgedInput, type AcknowledgedInput } from '../input-acknowledgement.ts';
+import { DONE_KEPT_NOTE, DONE_RECONSIDERED_NOTE, WORKER_FALLBACK_REPLY_NOTE } from '../turn-end.ts';
+import { ReadonlySetView } from './readonly-collections.ts';
 import { pendingConversationBatch, reservesAutomaticWake, formatAgentInput } from './input-batch.ts';
-import { clearHeldHumanInputTimer, harnessOwesInput, harnessHoldsHumanInput, clearIdleTimer } from './input-timers.ts';
-import {
-  HELD_HUMAN_INPUT_RECHECK_MS,
-  armHeldHumanInputTimer as armHeldHumanInputTimerHelper,
-  armUnreadInputTimer as armUnreadInputTimerHelper,
-  createInputLivenessTimerHost,
-} from './input-delivery-timers.ts';
-export { HELD_HUMAN_INPUT_RECHECK_MS };
-import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
-import { canProceedWithRun, historyDeletionPending } from './run-guards.ts';
+import { clearHeldHumanInputTimer, clearUnreadInputTimer, harnessOwesInput, harnessHoldsHumanInput, clearIdleTimer } from './input-timers.ts';
+import { hasPendingHumanAsk, hasUnansweredHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
+import { canProceedWithRun, executionBlockedByRootFinish, historyDeletionPending, workerExecutionStopped } from './run-guards.ts';
 import { withFailuresCleared } from './wake-ledger.ts';
-import { NativeSkillInputQueue } from './native-skill-input-queue.ts';
 import { RunMemory } from './run-memory.ts';
 import { resolvedWaitInputBatch } from './resolved-wait-input-batch.ts';
-import * as inputReceipts from './input-receipts.ts';
-import type { RunModuleContext, SettledTurn } from './types.ts';
+import { atContinue, atLiveInput } from './launch-read-resolver.ts';
+import { leadingSlashSkillName } from './prompts.ts';
+import { appendTurnText } from './turn-markers.ts';
+import type { ExecutionEmit, FacadeHost, RunModuleContext, SessionTurn } from './types.ts';
 import type { RunLine } from './run-line.ts';
 import type { TaskExecutions } from './task-executions.ts';
 import type { RunSkills } from './run-skills.ts';
 import type { AttachmentWriter } from './attachment-writer.ts';
 import { answeringAskSeq, isQuestionPending, type HumanWaits } from './human-waits.ts';
 import type { WorkerQuestions } from './worker-questions.ts';
-import { hasLiveNativeQuestionCard, questionCardTarget } from './question-cards.ts';
-import type { QuestionCardAnswer, QuestionCardMessageDelivery, QuestionAnswerActor } from './question-card-actions.ts';
-import { answerQuestionCardTarget, executeAnswerPendingQuestion, isOpenQuestionAnswer, reopenRoutedAnswerSession, resolvePendingRoutedAnswer, retireStaleQueuedAnswers, type AnswerPendingQuestionOptions, type AnswerPendingQuestionResult, type RoutedAnswer } from './pending-question-answer.ts';
+import { hasLiveNativeQuestionCard, questionCardTarget, type QuestionCardTarget } from './question-cards.ts';
+import type { QuestionCardMessageDelivery, QuestionCards } from './question-card-actions.ts';
+import type { RecoveryGate } from './run-recovery.ts';
+import type { SubagentWaits } from './subagent-waits.ts';
+import type { TurnSettler } from './turn-settler.ts';
+import type { WakeAdmission } from './wake-admission.ts';
+import type { QueuedInput } from './queued-input.ts';
+import {
+  bindAnswerInputId,
+  boundAskSeqForAnswerInput,
+  isOpenQuestionAnswer,
+  LIVE_SESSION_PICK_REFUSAL,
+  questionAnswerInputId,
+  recordQuestionAnswerBinding,
+  retireStaleQueuedAnswers,
+  type AnswerPendingQuestionOptions,
+  type AnswerPendingQuestionResult,
+  type RoutedAnswer,
+} from './pending-question-answer.ts';
+export { LIVE_SESSION_PICK_REFUSAL };
 export type { AnswerPendingQuestionOptions, AnswerPendingQuestionResult, AnswerPendingQuestionSource } from './pending-question-answer.ts';
 import { cancelLivenessTimer, LivenessTimers } from './liveness-timers.ts';
 import { spendDoneFreeTurn } from './turn-settler.ts';
 import { acceptedDoneDelivery } from './done-accepted.ts';
-import { DONE_KEPT_NOTE, DONE_RECONSIDERED_NOTE } from '../turn-end.ts';
-import {
-  acknowledgeOpeningWake as acknowledgeOpeningWakeHelper,
-  prepareOpeningWake as prepareOpeningWakeHelper,
-  recordOpeningWakeTurn as recordOpeningWakeTurnHelper,
-  type OpeningWake,
-  type OpeningWakeOps,
-  type PreparedOpeningWake,
-} from './opening-wake.ts';
 
 import {
   acknowledgedExit,
@@ -70,7 +78,57 @@ import {
 } from './input-delivery-decisions.ts';
 
 export { acknowledgedExit, cappedTimersBeforeFlush, latchInputFault, rejectedAcknowledgement };
-export type { OpeningWake, PreparedOpeningWake };
+
+export const HELD_HUMAN_INPUT_RECHECK_MS = 250;
+
+export function unreadInputUnconfirmedNote(count: number): string {
+  return `delivered ${count} message${count === 1 ? '' : 's'}; the agent did not confirm reading ${count === 1 ? 'it' : 'them'}`;
+}
+
+/** Owed wake payload carried directly on a sessionless continuation's opening turn
+ *  (hearsay-tools/squawk#4689). Committed once that opening turn ends; until then a
+ *  clean close or failure counts as a failed wake delivery and leaves every input owed. */
+export interface OpeningWake {
+  readonly inputIds: readonly string[];
+  readonly wakeReserved: boolean;
+  readonly refusal: boolean;
+}
+
+export type PreparedOpeningWake =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'empty'; readonly capped: boolean; readonly blocked: boolean }
+  | { readonly kind: 'wake'; readonly text: string };
+
+export type NativeInput = { session: AgentSession; content: PastedContent[]; messageId: string; persisted: PersistedAttachment[] };
+export type NativeInputRead = { state: ActiveRun; entry: NativeInput; ready: boolean };
+type NativeInputResult = 'sent' | 'held' | 'refused' | 'stale';
+
+/** Bundled messages and answer outcomes commit together. A refused write retries its
+ *  accounting best effort; `retryDeliveryCheckpoint` preserves a deferred message's replay
+ *  policy (hearsay-tools/cezarion#1805). Returns why the first write was refused. */
+export function commitBundledDelivery(
+  context: RunModuleContext,
+  runId: string,
+  state: ActiveRun,
+  ids: readonly string[],
+  also: readonly RunOutcome[] = [],
+  clearPendingFinish = false,
+): string | undefined {
+  const deliveredAt = new Date().toISOString();
+  const awaiting = state.inputState.inputDelivery?.consumption === 'observable' ? { awaitingRead: true as const } : {};
+  const outcomes = [...also, ...(ids.length ? [{ kind: 'delivered' as const, inputIds: ids, at: deliveredAt, ...awaiting }] : [])];
+  const deps = clearPendingFinish ? { patch: { pendingFinish: undefined } } : {};
+  let refused: string | undefined;
+  try { context.store.commitOutcome(runId, outcomes, deps); } catch (error) {
+    refused = error instanceof Error ? error.message : String(error);
+    console.warn(`[hsq] bundled delivery checkpoint failed: ${refused}`);
+    const retry = retryDeliveryCheckpoint(context.store, runId, outcomes, deps);
+    if (retry.outcomes !== outcomes) return refused;
+    if (retry.committed) refused = undefined;
+  }
+  if (ids.length) state.inputState.bundleInputs(ids);
+  return refused;
+}
 
 // The flight keeps its identity across asynchronous acknowledgement. Only this module can
 // change the reservation or attach the settled promise; readers receive getters only.
@@ -293,98 +351,406 @@ function handToTransport<T>(state: ActiveRun, session: AgentSession, inputIds: r
   return sent;
 }
 
-interface InputDeliveryHost {
-  active: ReadonlyMap<string, ActiveRun>;
-  line: RunLine; workerExecutions: TaskExecutions; runSkills: RunSkills; attachments: AttachmentWriter;
-  humanWaits: HumanWaits; workerQuestions: WorkerQuestions; waitEngine: WaitEngine;
-  inputReceiptHost: inputReceipts.InputReceiptsHost;
-  isActive(id: string): boolean; move(id: string, exit: RunExitId, patch?: RunPatch): unknown;
-  workerExecutionStopped(id: string): boolean; executionBlockedByRootFinish(run: RunRecord): boolean;
-  hasUnansweredHumanAsk(id: string): boolean; countAutomaticWakes(id: string, budget?: HumanAnswerBudget): number;
-  answerQuestionCard(id: string, cardId: string, text: string, actor: QuestionAnswerActor, message?: QuestionCardMessageDelivery, images?: readonly string[]): QuestionCardAnswer;
-  recoveringRun(id: string): boolean; continueRun(id: string, opts: ContinueRunOptions, defer: boolean): { ok: boolean; error?: string };
-  canProceedWithRun(id: string, run: RunRecord | undefined): boolean;
-  parkForUser(id: string, state: ActiveRun, step: string | undefined): void;
-  settleTurn(id: string, state: ActiveRun, entry: 'ack' | 'ready', turn: SettledTurn): boolean;
-  boundaryTurn(id: string, state: ActiveRun, session: AgentSession, done: boolean): SettledTurn;
-  canAutoContinue(id: string, state: ActiveRun): boolean; armNoWaitNudgeReplyTimer(id: string, state: ActiveRun): void;
-  awaitCompletionNudgeReply(id: string, state: ActiveRun, session: AgentSession, armTimer?: boolean): void;
-  queueWaitWake(id: string): void; owesWake(run: RunRecord, budget?: HumanAnswerBudget): boolean; owedWakeInputIds(run: RunRecord): string[];
-  pendingConversationWakes(run: RunRecord, budget?: HumanAnswerBudget): AgentInput[]; routedAnswer(id: string): AgentInput | undefined;
-  spendWakeAdmission(id: string, state: ActiveRun, owed: boolean, turnRuns: boolean): void; cancelAutomaticAtCap(id: string, waits: readonly Wait[]): void;
-  restoreWorkerWaitInputs(id: string): void;
-  reparkWithoutWaits(id: string, state: ActiveRun): void; holdPeerWakesAtCap(id: string): void;
-  reconcileWorkerWaits(): void; unreadInputGraceMs(): number;
-  submitAgentInput(id: string, state: ActiveRun, content: ContentBlock[], inputs?: readonly string[], budget?: HumanAnswerBudget): boolean;
-  /** `SubagentWaits.endParkHold`: a park's hold for native subagents ends when the run leaves it. */
-  endParkHold(id: string, state: ActiveRun): void;
-  /** `TurnNudges.acknowledgeNudge`: the harness acknowledged the nudge `session` was sent. */
-  acknowledgeNudge(id: string, state: ActiveRun, session: AgentSession): void;
+export type InputDeliveryFacade = Pick<
+  FacadeHost,
+  'active' | 'isActive' | 'continueRun' | 'reconcileWorkerWaits' | 'unreadInputGraceMs'
+>;
+
+export interface InputDeliveryPeers {
+  readonly line: RunLine;
+  readonly workerExecutions: Pick<TaskExecutions, 'isStopped' | 'trackDelivery' | 'recordWorkerProcess'>;
+  readonly runSkills: RunSkills;
+  readonly attachments: AttachmentWriter;
+  readonly humanWaits: HumanWaits;
+  readonly workerQuestions: WorkerQuestions;
+  readonly waitEngine: WaitEngine;
+  readonly questionCards: Pick<QuestionCards, 'answerQuestionCard'>;
+  readonly recoveryGate: RecoveryGate;
+  readonly subagentWaits: Pick<SubagentWaits, 'endParkHold'>;
+  readonly turnSettler: Pick<TurnSettler, 'parkForUser' | 'settleTurn' | 'boundaryTurn'>;
+  readonly turnNudges: Pick<TurnNudges, 'canAutoContinue' | 'armNoWaitNudgeReplyTimer' | 'awaitCompletionNudgeReply' | 'acknowledgeNudge' | 'noteNudgeActivity' | 'noteNoWaitNudgeContent'>;
+  readonly wakeAdmission: Pick<WakeAdmission, 'automaticWakes' | 'queueWaitWake' | 'owesWake' | 'owedWakeInputIds' | 'pendingConversationWakes' | 'routedAnswer' | 'spendWakeAdmission' | 'cancelAutomaticAtCap' | 'restoreWorkerWaitInputs' | 'reparkWithoutWaits' | 'holdPeerWakesAtCap'>;
+  readonly queuedInput: Pick<QueuedInput, 'flushDeferred'>;
 }
 
 export class InputDelivery {
-  private readonly nativeInputs: NativeSkillInputQueue;
+  constructor(
+    private readonly context: RunModuleContext,
+    private readonly facade: InputDeliveryFacade,
+    private readonly peers: InputDeliveryPeers,
+    private readonly maxAutoContinues: number,
+    private readonly timers = new LivenessTimers(),
+    private readonly memory = new RunMemory(),
+  ) {}
 
-  constructor(private readonly context: RunModuleContext, private readonly host: InputDeliveryHost, private readonly maxAutoContinues: number,
-    private readonly timers = new LivenessTimers(), memory = new RunMemory()) {
-    this.nativeInputs = new NativeSkillInputQueue(context, {
-      get active() { return host.active; }, get attachments() { return host.attachments; },
-      get runSkills() { return host.runSkills; }, get line() { return host.line; },
-      canProceedWithRun: (id, run) => host.canProceedWithRun(id, run),
-      questionPending: (id, state) => this.questionPending(id, state, this.context.store.getRun(id)),
-      parkForUser: (id, state, step) => host.parkForUser(id, state, step),
-      authorizeHumanMessage: id => this.authorizeHumanMessage(id),
-      recordHumanMessage: (id, state, content, persisted) => this.recordHumanMessage(id, state, content, persisted),
-      latchAgentInputError: (id, state, session, message) => this.latchAgentInputError(id, state, session, message),
-      deliverMessage: (id, content, messageId, blocks, persisted) => this.deliverMessage(id, content, messageId, blocks, persisted),
-      handleAgentInputReady: (id, state, session) => this.handleAgentInputReady(id, state, session),
-    }, memory);
+  private workerStopped(runId: string): boolean {
+    return workerExecutionStopped(this.context.store, runId, id => this.peers.workerExecutions.isStopped(id));
+  }
+
+  private canProceed(runId: string, run: RunRecord | undefined): run is RunRecord {
+    return canProceedWithRun(run, () => this.workerStopped(runId), record => executionBlockedByRootFinish(this.context.store, record));
+  }
+
+  private hasUnansweredAsk(runId: string): boolean {
+    return hasUnansweredHumanAsk(runId, this.facade.active, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id));
+  }
+
+  // ---- Native skill input queue -------------------------------------------
+
+  private handlesNativeSkill(runId: string, content: PastedContent[]): boolean {
+    const first = content.find(block => block.type === 'text');
+    return !!this.memory.read(runId, 'nativeSkillInputs')?.length ||
+      !!atLiveInput.queuedMessages(this.context.store.getRun(runId))?.some(message => message.replayAfterOpen) ||
+      !!(first?.type === 'text' && leadingSlashSkillName(first.text));
+  }
+
+  /** Accepted human input owns the next delivery until it reaches its transport. */
+  private pendingNativeInputs(runId: string): boolean {
+    return !!this.memory.read(runId, 'nativeSkillInputs')?.length ||
+      !!atLiveInput.queuedMessages(this.context.store.getRun(runId))?.some(message => message.replayAfterOpen);
+  }
+
+  /** Readiness during a synchronous send belongs to that read until it finishes. */
+  private markNativeInputReady(runId: string, state: ActiveRun, session: AgentSession): boolean {
+    const read = this.memory.read(runId, 'nativeSkillRead');
+    if (read?.state !== state || read.entry.session !== session) return false;
+    read.ready = true;
+    return true;
+  }
+
+  /** A held trigger stays durable and is resolved only when it can reach the transport. */
+  private enqueueNativeSkillInput(runId: string, content: PastedContent[], messageId?: string): boolean {
+    const state = this.facade.active.get(runId);
+    const session = state?.liveSession.session;
+    const run = this.context.store.getRun(runId);
+    if (this.context.disposed() || !state || !session?.open || state.liveSession.cancelled || state.liveSession.finishRequested || state.liveSession.pendingPermissions?.size || !this.canProceed(runId, run)) return false;
+    const id = messageId ?? randomUUID();
+    const queued = atLiveInput.queuedMessages(this.context.store.getRun(runId)) ?? [];
+    const pending = this.restorePendingNativeInputs(runId, session, queued);
+    if (pending.some(entry => entry.messageId === id)) { this.releaseNativeInputs(runId, state); return true; }
+    if (!this.authorizeHumanMessage(runId)) return false;
+    const snapshot = structuredClone(content);
+    const persisted = this.peers.attachments.persistPastedAttachments(runId, snapshot);
+    this.recordHumanMessage(runId, state, snapshot, persisted);
+    const existing = queued.find(message => message.id === id);
+    const message: QueuedMessage = existing ? { ...existing, replayAfterOpen: true } : {
+      id, text: snapshot.filter(block => block.type === 'text').map(block => block.text).join('\n'),
+      images: persisted.map(file => file.url), createdAt: new Date().toISOString(), replayAfterOpen: true,
+    };
+    this.context.store.updateRun(runId, {
+      queuedMessages: existing
+        ? queued.map(entry => entry.id === id ? message : entry) : [...queued, message],
+      ...(run?.pendingFinish !== undefined ? { pendingFinish: undefined } : {}),
+    });
+    this.context.store.persistence.flush();
+    pending.push({ session, content: snapshot, messageId: id, persisted });
+    this.memory.write(runId, 'nativeSkillInputs', pending);
+    this.releaseNativeInputs(runId, state);
+    return true;
+  }
+
+  /** Restore before accepting later live input, including the session-open → deferred-flush gap. */
+  private restorePendingNativeInputs(runId: string, session: AgentSession, queued: QueuedMessage[]): NativeInput[] {
+    const current = this.memory.read(runId, 'nativeSkillInputs');
+    if (current?.length && current.every(entry => entry.session === session)) return current;
+    const restored = queued.filter(message => message.replayAfterOpen).map(message => {
+      const persisted = atLiveInput.attachments(this.context, runId, message.images ?? [], 'queued');
+      return { session, messageId: message.id, content: [{ type: 'text' as const, text: message.text }, ...persisted.blocks],
+        persisted: persisted.attachments };
+    });
+    this.memory.write(runId, 'nativeSkillInputs', restored.length ? restored : undefined);
+    return restored;
+  }
+
+  private holdsNativeSkill(state: ActiveRun, content: PastedContent[]): boolean {
+    const query = state.skills.query;
+    if (!query || RUNNER_FACTS[query.runner]!.skillTriggerMidTurn) return false;
+    const first = content.find(block => block.type === 'text');
+    const id = first?.type === 'text' ? leadingSlashSkillName(first.text) : undefined;
+    return !!id && this.peers.runSkills.enabledSkills(state).some(skill => skill.id === id) && state.boundary.atTurnBoundary !== state.liveSession.session;
   }
 
   /** Returning true keeps turn settlement behind accepted human input. */
-  releaseNativeInputs(runId: string, state: ActiveRun): boolean { return this.nativeInputs.release(runId, state); }
-  clearNativeInputs(runId: string): void { this.nativeInputs.clear(runId); }
+  releaseNativeInputs(runId: string, state: ActiveRun): boolean {
+    const pending = this.memory.read(runId, 'nativeSkillInputs');
+    const entry = pending?.[0];
+    if (!entry || !this.nativeInputCurrent(runId, state, entry) || state.inputState.agentInputError || state.liveSession.agentSessionError) return false;
+    // Surface the turn's question before starting any held follow-up.
+    if (this.questionPending(runId, state, this.context.store.getRun(runId))) return false;
+    if (this.memory.read(runId, 'nativeSkillRead') || this.holdsNativeSkill(state, entry.content)) return true;
+    const read: NativeInputRead = { state, entry, ready: false };
+    this.memory.write(runId, 'nativeSkillRead', read);
+    const work = this.sendNativeInput(runId, state, entry)
+      .then(result => this.finishNativeRead(runId, read, result))
+      .catch(error => {
+        if (this.nativeInputCurrent(runId, state, entry)) this.latchAgentInputError(runId, state, entry.session,
+          `human skill input failed: ${error instanceof Error ? error.message : String(error)}`);
+      })
+      .finally(() => { if (this.memory.read(runId, 'nativeSkillRead') === read) this.memory.write(runId, 'nativeSkillRead', undefined); });
+    void this.context.work.track('nativeSkillInput', work);
+    return true;
+  }
+
+  clearNativeInputs(runId: string): void {
+    this.memory.write(runId, 'nativeSkillInputs', undefined);
+    this.memory.write(runId, 'nativeSkillRead', undefined);
+  }
+
+  private nativeInputCurrent(runId: string, state: ActiveRun, entry: NativeInput): boolean {
+    return !this.context.disposed() && this.facade.active.get(runId) === state && state.liveSession.session === entry.session &&
+      entry.session.open && !state.liveSession.cancelled && !state.liveSession.finishRequested && this.memory.read(runId, 'nativeSkillInputs')?.[0] === entry;
+  }
+
+  private async sendNativeInput(runId: string, state: ActiveRun, entry: NativeInput): Promise<NativeInputResult> {
+    const blocks = await this.peers.runSkills.nativeInput(runId, state, contentBlocksOf(entry.content));
+    if (!this.nativeInputCurrent(runId, state, entry)) return 'stale';
+    // A live-list runner may discover a name that was absent at enqueue time.
+    if (this.questionPending(runId, state, this.context.store.getRun(runId))) return 'held';
+    if (blocks[0]?.type === 'skill' && this.nativeTriggerBusy(state)) return 'held';
+    return this.deliverMessage(runId, entry.content, entry.messageId, blocks, entry.persisted) ? 'sent' : 'refused';
+  }
+
+  private finishNativeRead(runId: string, read: NativeInputRead, result: NativeInputResult): void {
+    if (this.memory.read(runId, 'nativeSkillRead') !== read) return;
+    this.memory.write(runId, 'nativeSkillRead', undefined);
+    const { state, entry } = read;
+    if (!this.nativeInputCurrent(runId, state, entry)) return;
+    if (result === 'sent') {
+      const pending = this.memory.read(runId, 'nativeSkillInputs')!;
+      pending.shift();
+      if (!pending.length) this.memory.write(runId, 'nativeSkillInputs', undefined);
+      if (pending.length) this.releaseNativeInputs(runId, state);
+      if (read.ready) this.handleAgentInputReady(runId, state, entry.session);
+      return;
+    }
+    // A refused transport may become ready later. Keep the durable message, release the slot,
+    // and let its readiness callback retry; retrying from this promise would spin without input.
+    if (result === 'refused' && state.boundary.atTurnBoundary === entry.session && !this.peers.line.isParked(runId)) {
+      this.peers.turnSettler.parkForUser(runId, state, state.liveSession.currentStepId);
+    }
+  }
+
+  private nativeTriggerBusy(state: ActiveRun): boolean {
+    const runner = state.skills.query?.runner;
+    return !!runner && !RUNNER_FACTS[runner]!.skillTriggerMidTurn && state.boundary.atTurnBoundary !== state.liveSession.session;
+  }
+
+  // ---- Input receipts & runner session hooks ------------------------------
+
+  /** Only the current session's observation writes consumedAt (hearsay-tools/cezarion#505). An ID reported
+   * before its acceptance checkpoint lands is applied when that checkpoint commits. */
+  handleAgentInputConsumed(runId: string, state: ActiveRun, session: AgentSession | undefined, ids: readonly string[]): void {
+    if (!session || this.facade.active.get(runId) !== state || state.liveSession.session !== session) return;
+    const inFlight = state.inputState.agentInputFlight?.inputIds ?? [];
+    for (const id of ids) if (inFlight.includes(id)) state.inputState.recordEarlyConsumption(id);
+    const read = ids.filter(id => !inFlight.includes(id));
+    for (const id of read) state.inputState.forgetUnreadInput(id);
+    if (!harnessOwesInput(state)) clearUnreadInputTimer(state);
+    try {
+      if (!read.length) return;
+      // The read and the failure count it ends are one commit (hearsay-tools/cezarion#1805).
+      this.context.store.commitOutcome(runId, withFailuresCleared(this.context.store, runId, [{ kind: 'consumed', inputIds: read, at: new Date().toISOString() }], read));
+      this.facade.reconcileWorkerWaits(); // projects the consumed receipt
+    } catch (error) { console.warn(`[hsq] agent input consumption checkpoint failed: ${error instanceof Error ? error.message : String(error)}`); }
+  }
+
+  /** hearsay-tools/cezarion#505: input the harness accepted but will never read returns to the queue, so
+   * DONE, auto-end and park see queued work. Out of a turn (an OpenCode lost wake)
+   * it is submitted right away; at a turn-end the handler's own flush submits it. */
+  retireUnreadInputs(runId: string, state: ActiveRun, ids: readonly string[], outOfTurn: boolean): void {
+    if (!ids.length || state.liveSession.cancelled || this.facade.active.get(runId) !== state) return;
+    // Durable first: a failed checkpoint must never let this boundary finish (DONE, park)
+    // over input that is still marked delivered but was never read.
+    try { this.context.store.commitOutcome(runId, { kind: 'requeued', inputIds: ids }); }
+    catch (error) {
+      if (state.inputState.agentInputError) return;
+      state.inputState.recordInputError(`agent input requeue checkpoint failed: ${error instanceof Error ? error.message : String(error)}`);
+      try { state.liveSession.session?.interrupt(); } finally {
+        try { this.context.store.eventLog.appendEvent(runId, { type: 'error', message: state.inputState.agentInputError }); }
+        catch { console.error(`[hsq] ${state.inputState.agentInputError}`); }
+      }
+      return;
+    }
+    for (const id of ids) state.inputState.forgetUnreadInput(id);
+    // Reported before its own acknowledgement landed: that acknowledgement must not
+    // mark it delivered again.
+    for (const id of ids) if (state.inputState.agentInputFlight?.inputIds.includes(id)) state.inputState.retireInFlight(id);
+    this.context.store.eventLog.appendEvent(runId, { type: 'note', message: `resubmitting ${ids.length} message${ids.length === 1 ? '' : 's'} the agent did not read` });
+    if (outOfTurn) this.flushAgentInputs(runId);
+  }
+
+  /** hearsay-tools/cezarion#505: the harness started the opening turn, so the opening input was accepted.
+   * Its replay-prompt retirement still waits for that turn's successful end. */
+  recordOpeningAccepted(runId: string, state: ActiveRun): void {
+    const id = state.inputState.openingAgentInputId;
+    if (!id || state.liveSession.cancelled || this.facade.active.get(runId) !== state) return;
+    const inputs = this.context.store.getRun(runId)?.agentInputs ?? [];
+    if (!inputs.some(input => input.id === id && !input.deliveredAt)) return;
+    const deliveredAt = new Date().toISOString();
+    try {
+      this.context.store.commitOutcome(runId, { kind: 'delivered', inputIds: [id], at: deliveredAt });
+      this.facade.reconcileWorkerWaits();
+    } catch (error) { console.warn(`[hsq] opening input acceptance checkpoint failed: ${error instanceof Error ? error.message : String(error)}`); }
+  }
+
+  /** The turn that carried bundled messages has ended: the model read them. */
+  readBundledInputs(runId: string, state: ActiveRun): void {
+    const ids = state.inputState.bundledInputIds ?? [];
+    state.inputState.clearBundledInputs();
+    if (!ids.length || state.liveSession.cancelled) return;
+    try { this.context.store.commitOutcome(runId, { kind: 'consumed', inputIds: ids, at: new Date().toISOString() }); this.facade.reconcileWorkerWaits(); }
+    catch (error) { console.warn(`[hsq] bundled read checkpoint failed: ${error instanceof Error ? error.message : String(error)}`); }
+  }
+
+  /** hearsay-tools/cezarion#505: the session closed without reporting it read (failure, stop, exit): the input
+   * goes back to the queue so a later session delivers it; never shown as delivered. */
+  requeueUnreadAtClose(runId: string, state: ActiveRun, session: AgentSession | undefined): void {
+    clearUnreadInputTimer(state);
+    clearHeldHumanInputTimer(state);
+    // Everything this session accepted but never saw read: steered input, messages bundled
+    // behind a human answer, and an opening instruction whose turn never succeeded.
+    const opening = state.inputState.openingAgentInputId && this.context.store.getRun(runId)?.agentInputs?.some(input =>
+      input.id === state.inputState.openingAgentInputId && input.deliveredAt && !input.consumedAt) ? [state.inputState.openingAgentInputId] : [];
+    const ids = [...new Set([...(state.inputState.unreadInputIds ?? []), ...(state.inputState.bundledInputIds ?? []), ...opening])];
+    if (!session || !ids.length || this.facade.active.get(runId) !== state || state.liveSession.session !== session) return;
+    state.inputState.clearUnreadInputs();
+    state.inputState.clearBundledInputs();
+    try { this.context.store.commitOutcome(runId, { kind: 'requeued', inputIds: ids }); }
+    catch (error) { console.warn(`[hsq] agent input requeue failed: ${error instanceof Error ? error.message : String(error)}`); }
+  }
+
+  /** Both launch entries process images, text, unread receipts and tool activity in this order. */
+  handleReceiptEvent(runId: string, state: ActiveRun, turn: SessionTurn, event: AgentEvent, stepId: string, emit: ExecutionEmit, emitting: AgentSession | undefined): boolean {
+    if (event.type === 'image') {
+      this.noteNudgeActivity(runId, state, event, emitting);
+      const saved = this.peers.attachments.persistAttachment(runId, event.mediaType, event.data);
+      if (saved) emit({ type: 'image', stepId, ...saved });
+      return true;
+    }
+    if (event.type === 'text') {
+      clearUnreadInputTimer(state); // real content: the harness is working
+      clearHeldHumanInputTimer(state);
+      this.noteNudgeActivity(runId, state, event, emitting);
+      turn.text = appendTurnText(turn.text, event.text);
+      const text = stripTaskMarkers(event.text);
+      if (text) emit({ type: 'text', text, stepId });
+      return true;
+    }
+    if (event.type === 'input-unconsumed') { this.retireUnreadInputs(runId, state, event.inputIds, true); return true; }
+    if (event.type === 'tool-call' || event.type === 'tool-result') {
+      clearUnreadInputTimer(state);
+      clearHeldHumanInputTimer(state);
+      this.noteNudgeActivity(runId, state, event, emitting);
+    }
+    return false;
+  }
+
+  private noteNudgeActivity(runId: string, state: ActiveRun, event: AgentEvent, emitting: AgentSession | undefined): void {
+    this.peers.turnNudges.noteNudgeActivity(runId, state, emitting, event);
+    this.peers.turnNudges.noteNoWaitNudgeContent(runId, state, emitting, event);
+  }
+
+  /** Read the session when the runner calls back; startSession has not returned at setup. */
+  inputReceiptCallbacks(
+    runId: string,
+    state: ActiveRun,
+    session: () => AgentSession | undefined,
+    sink: UiEventSink,
+    openingAccepted: boolean,
+    onUi: (id: string, active: ActiveRun, uiSink: UiEventSink, event: UiEvent, emitting: AgentSession | undefined) => void,
+  ) {
+    return {
+      onUiEvent: (event: UiEvent) => {
+        if (openingAccepted && event.type === 'turn.started') this.recordOpeningAccepted(runId, state);
+        onUi(runId, state, sink, event, session());
+      },
+      onAgentInputReady: () => this.handleAgentInputReady(runId, state, session()),
+      onAgentInputConsumed: (ids: readonly string[]) => this.handleAgentInputConsumed(runId, state, session(), ids),
+      onPidChange: (pid: number) => {
+        replaceRunProcess(runId, pid);
+        this.peers.workerExecutions.recordWorkerProcess(runId, pid);
+      },
+    };
+  }
+
+  /** Setup precedes the result wait; close waits for acknowledgement before unread requeue. */
+  sessionResultWithReceipts(runId: string, state: ActiveRun, session: AgentSession, prepared: () => void): AgentSession['result'] {
+    this.openDeliveryScope(runId, state, session);
+    this.peers.queuedInput.flushDeferred(runId);
+    this.flushAgentInputs(runId);
+    if (session.pid !== undefined) {
+      registerRunProcess(runId, session.pid);
+      this.peers.workerExecutions.recordWorkerProcess(runId, session.pid);
+    }
+    prepared();
+    return session.result
+      .finally(() => state.inputState.agentInputFlight?.settled)
+      .finally(() => this.requeueUnreadAtClose(runId, state, session));
+  }
+
+  /** The fallback reply's charge, the question it answers and the reply it delivers are one commit
+   *  (hearsay-tools/cezarion#1805): no restart reads the charge without the reply. */
+  private commitRoutedAnswer(runId: string, state: ActiveRun, answer: { askSeq: number; delivered: readonly string[] }, fallback: boolean): void {
+    const spent = fallback ? (this.context.store.getRun(runId)?.automaticWakes ?? 0) + 1 : undefined;
+    commitBundledDelivery(this.context, runId, state, answer.delivered, [{ kind: 'answered', askSeq: answer.askSeq }, ...chargedIf(spent)]);
+    if (spent !== undefined) this.context.store.eventLog.appendEvent(runId, { type: 'note', message: `${WORKER_FALLBACK_REPLY_NOTE} (${spent}/${this.maxAutoContinues})` });
+  }
+
+  /** One commit (hearsay-tools/cezarion#1805): the human waits a message answers, the messages bundled
+   *  with it, a deferred message's queue entry, and retiring any active `pendingFinish`. A refused
+   *  queue entry interrupts the session: stdin and disk cannot transact, so it stays for conservative recovery. */
+  commitAnswer(runId: string, state: ActiveRun, answer: { askSeq: number | undefined; bundle: { inputs: AgentInput[] } | undefined }, messageId: string | undefined): void {
+    const { askSeq, bundle } = answer;
+    const current = this.context.store.getRun(runId);
+    const clearPendingFinish = current?.pendingFinish !== undefined;
+    const refused = commitBundledDelivery(this.context, runId, state, bundle?.inputs.map(input => input.id) ?? [], answerOutcomes(messageId, current?.automaticWakes, askSeq), clearPendingFinish);
+    if (!refused || !messageId) return;
+    state.inputState.recordInputError(`human input delivery checkpoint failed: ${refused}`);
+    state.liveSession.session?.interrupt();
+  }
+
+  // ---- Steering, human messages & pending question answers ----------------
 
   steerWorker(runId: string, input: AgentInput): 'queued' | 'delivered' {
     const run = this.context.store.getRun(runId);
     if (!run || run.delegation?.role !== 'worker' || run.delegation.parentRunId !== input.parentRunId) {
       throw new DelegationPolicyError('denied_scope', 'not an owned worker');
     }
-    if (this.host.executionBlockedByRootFinish(run)) throw new DelegationPolicyError('incompatible_state', 'parent finish is pending');
+    if (executionBlockedByRootFinish(this.context.store, run)) throw new DelegationPolicyError('incompatible_state', 'parent finish is pending');
     const queue = enqueueAgentInput(run, input);
     this.context.store.commitAgentInputs(runId, queue);
     this.context.store.eventLog.appendEvent(runId, { type: 'agent-input', input: queue[queue.length - 1] });
     this.flushAgentInputs(runId);
-    const error = this.host.active.get(runId)?.inputState.agentInputError;
+    const error = this.facade.active.get(runId)?.inputState.agentInputError;
     if (error) throw new DelegationPolicyError('incompatible_state', error);
     return this.context.store.getRun(runId)?.agentInputs?.find(entry => entry.id === input.id)?.deliveredAt ? 'delivered' : 'queued';
   }
 
   sendMessage(runId: string, content: PastedContent[], messageId?: string): boolean {
-    const state = this.host.active.get(runId);
+    const state = this.facade.active.get(runId);
     // An answer unblocks this turn; a held skill starts only after that turn ends.
     if (state && this.questionPending(runId, state, this.context.store.getRun(runId))) return this.deliverMessage(runId, content, messageId);
-    if (this.nativeInputs.handles(runId, content)) return this.nativeInputs.enqueue(runId, content, messageId);
+    if (this.handlesNativeSkill(runId, content)) return this.enqueueNativeSkillInput(runId, content, messageId);
     return this.deliverMessage(runId, content, messageId);
   }
 
   respondPermission(runId: string, requestId: string, optionId: string): boolean {
-    const state = this.host.active.get(runId);
+    const state = this.facade.active.get(runId);
     const run = this.context.store.getRun(runId);
-    if (this.context.disposed() || !state?.liveSession.sessionLive || state.liveSession.cancelled || state.liveSession.finishRequested || !this.host.canProceedWithRun(runId, run) ||
+    if (this.context.disposed() || !state?.liveSession.sessionLive || state.liveSession.cancelled || state.liveSession.finishRequested || !this.canProceed(runId, run) ||
         !state.liveSession.pendingPermissions?.has(requestId)) return false;
     return state.liveSession.session!.respondPermission?.(requestId, optionId) ?? false;
   }
 
   /** True when `runId` holds a live open runner session (not cancelled or closing). */
   isLiveNativeSession(runId: string): boolean {
-    const state = this.host.active.get(runId);
+    const state = this.facade.active.get(runId);
     return !!state?.liveSession.session?.open && !state.liveSession.cancelled;
   }
 
   /** Deliver a native question card's answer directly to its live runner tool call (spec R5). */
   answerNativeQuestion(runId: string, requestId: string, answer: string): NativeQuestionAnswerResult {
-    const state = this.host.active.get(runId);
+    const state = this.facade.active.get(runId);
     const session = state?.liveSession.session;
     if (!state || !session?.open || state.liveSession.cancelled || !session.respondQuestion) {
       return { status: 'no_live_session' };
@@ -393,7 +759,7 @@ export class InputDelivery {
       return { status: 'refused', error: 'Resolve the pending permission request before answering this question.' };
     }
     const run = this.context.store.getRun(runId);
-    if (this.context.disposed() || !canProceedWithRun(run, () => this.host.workerExecutionStopped(runId), r => this.host.executionBlockedByRootFinish(r))) {
+    if (this.context.disposed() || !this.canProceed(runId, run)) {
       return { status: 'refused', error: 'Task is no longer accepting answers.' };
     }
     const accepted = handToTransport(state, session, [], wire => wire.respondQuestion!(requestId, answer));
@@ -402,7 +768,7 @@ export class InputDelivery {
 
   /** Post-commit lifecycle transition after a live native question card is submitted and detached. */
   afterNativeQuestionAnswered(runId: string): void {
-    const state = this.host.active.get(runId);
+    const state = this.facade.active.get(runId);
     const session = state?.liveSession.session;
     if (!state || !session?.open || state.liveSession.cancelled) return;
     const beforeHumanReset = { spent: this.context.store.getRun(runId)?.automaticWakes ?? 0, atTurnBoundary: state.boundary.atTurnBoundary === session };
@@ -432,60 +798,213 @@ export class InputDelivery {
     if (this.context.disposed()) return;
     const run = this.context.store.getRun(runId);
     if (!run || run.delegation?.role === 'invalid' || historyDeletionPending(this.context.store, runId) ||
-      this.host.executionBlockedByRootFinish(run) || !['queued', 'running', 'waiting'].includes(run.status) ||
-      this.host.workerExecutionStopped(runId)) return;
+      executionBlockedByRootFinish(this.context.store, run) || !['queued', 'running', 'waiting'].includes(run.status) ||
+      this.workerStopped(runId)) return;
     this.retireStaleAnswers(runId);
     // Only the parent's reply to a routed question answers it (#505), through the answer seam.
     // An answer already executing keeps its checkpoint until turn-end but holds no input (#935).
-    if (this.host.hasUnansweredHumanAsk(runId)) this.answerRoutedQuestion(runId);
-    this.host.waitEngine.resolvePeerWaits([runId]); // The one exception: a named peer's message ends a peer wait (hearsay-tools/cezarion#1995).
+    if (this.hasUnansweredAsk(runId)) this.answerRoutedQuestion(runId);
+    this.peers.waitEngine.resolvePeerWaits([runId]); // The one exception: a named peer's message ends a peer wait (hearsay-tools/cezarion#1995).
     // Messages are not waits (hearsay-tools/cezarion#1235): one the run has not received wakes it
     // through the wait list's admission, beside every open wait and a pending question, and ends
     // none of them. A turn in progress takes it at once, as steering.
     const current = this.context.store.getRun(runId);
-    if (!current || !this.host.pendingConversationWakes(current).length) { this.host.holdPeerWakesAtCap(runId); return; }
-    const state = this.host.active.get(runId);
-    if (current.status === 'waiting' && (!state || state.boundary.atTurnBoundary === state.liveSession.session)) this.host.queueWaitWake(runId);
-    else if (!this.host.recoveringRun(runId)) this.flushAgentInputs(runId);
+    if (!current || !this.peers.wakeAdmission.pendingConversationWakes(current).length) { this.peers.wakeAdmission.holdPeerWakesAtCap(runId); return; }
+    const state = this.facade.active.get(runId);
+    if (current.status === 'waiting' && (!state || state.boundary.atTurnBoundary === state.liveSession.session)) this.peers.wakeAdmission.queueWaitWake(runId);
+    else if (!this.peers.recoveryGate.recoveringRun(runId)) this.flushAgentInputs(runId);
   }
 
-  /** Shared core answer operation (hearsay-tools/squawk#4779): delegates to `pending-question-answer.ts`. */
+  /** Shared core answer operation (hearsay-tools/squawk#4779): binds to one open ask (`askSeq`
+   *  checked when given), delivers via live wire or scheduler continuation, records
+   *  `human-input-delivered`, resolves `HumanWaitEntry`, and retires any unread supervisor notice. */
   answerPendingQuestion(taskId: string, opts: AnswerPendingQuestionOptions): AnswerPendingQuestionResult {
-    const host = {
-      workerQuestions: this.host.workerQuestions,
-      workerExecutionStopped: (id: string) => this.host.workerExecutionStopped(id),
-      sendMessage: (id: string, content: PastedContent[]) => this.sendMessage(id, content),
-      continueRun: (id: string, continueOpts: ContinueRunOptions, defer: boolean) => this.host.continueRun(id, continueOpts, defer),
-      answerRoutedQuestion: (id: string) => this.answerRoutedQuestion(id),
-      answerQuestionCard: (...args: Parameters<InputDeliveryHost['answerQuestionCard']>) => this.host.answerQuestionCard(...args),
-      isActive: (id: string) => this.host.isActive(id),
-      persistAttachments: (id: string, content: PastedContent[]) => this.host.attachments.persistPastedAttachments(id, content),
-    };
     const target = questionCardTarget(this.context.store.getRun(taskId), opts.askSeq);
-    if (target) return answerQuestionCardTarget(this.context, host, taskId, target, opts);
-    return executeAnswerPendingQuestion(this.context, host, taskId, opts);
+    if (target) return this.answerQuestionCardTarget(taskId, target, opts);
+    return this.executeAnswerPendingQuestion(taskId, opts);
+  }
+
+  private executeAnswerPendingQuestion(taskId: string, opts: AnswerPendingQuestionOptions): AnswerPendingQuestionResult {
+    const validated = this.validatePendingAnswerTarget(taskId, opts.askSeq, opts.answerInputId);
+    if (!validated.ok) return validated;
+    const { run, pendingSeq } = validated;
+    if (opts.source === 'user') return this.deliverOperatorAnswer(taskId, pendingSeq, opts);
+    return this.deliverSupervisorAnswer(taskId, run, pendingSeq, opts);
+  }
+
+  private validatePendingAnswerTarget(
+    taskId: string,
+    askSeq: number | undefined,
+    answerInputId: string | undefined,
+  ): { ok: true; run: RunRecord; pendingSeq: number } | Extract<AnswerPendingQuestionResult, { ok: false }> {
+    const run = this.context.store.getRun(taskId);
+    if (!run) return { ok: false, code: 'not_found', error: 'Task not found' };
+    if (!this.acceptsPendingAnswer(taskId, run)) {
+      return { ok: false, code: 'incompatible_state', error: 'Task is no longer accepting answers' };
+    }
+    const facts = this.context.store.transcriptFacts.transcriptFacts(taskId);
+    const pendingSeq = pendingHumanAskSeq(this.context.store.transcriptFacts, taskId);
+    if (pendingSeq === undefined) {
+      return { ok: false, code: 'stale_question', error: 'Question is no longer open' };
+    }
+    if (askSeq !== undefined && pendingSeq !== askSeq) {
+      return { ok: false, code: 'stale_question', error: `Question ${askSeq} is no longer open (current open question is ${pendingSeq})` };
+    }
+    if (answerInputId !== undefined) {
+      const boundSeq = boundAskSeqForAnswerInput(facts.projectionIds, answerInputId);
+      if (boundSeq !== undefined && boundSeq !== pendingSeq) {
+        return { ok: false, code: 'stale_question', error: `Answer ID ${answerInputId} is bound to question ${boundSeq}, not ${pendingSeq}` };
+      }
+    }
+    return { ok: true, run, pendingSeq };
+  }
+
+  private acceptsPendingAnswer(taskId: string, run: RunRecord): boolean {
+    const destroyed = run.delegation?.role === 'worker' && Boolean(run.delegation.destroy);
+    return !this.context.disposed() &&
+      !historyDeletionPending(this.context.store, taskId) &&
+      ['queued', 'running', 'waiting'].includes(run.status) &&
+      !run.stopping &&
+      !destroyed &&
+      !this.workerStopped(taskId);
+  }
+
+  private answerQuestionCardTarget(taskId: string, target: QuestionCardTarget, opts: AnswerPendingQuestionOptions): AnswerPendingQuestionResult {
+    const run = this.context.store.getRun(taskId);
+    if (!run) return { ok: false, code: 'not_found', error: 'Task not found' };
+    if (!this.acceptsPendingAnswer(taskId, run)) return { ok: false, code: 'incompatible_state', error: 'Task is no longer accepting answers' };
+    const replay = this.answerIdReplay(taskId, target, opts);
+    if (replay) return replay;
+    if ('stale' in target) return { ok: false, code: 'stale_question', error: `Question ${opts.askSeq} is no longer open` };
+    if ('several' in target) return { ok: false, code: 'incompatible_state', error: 'Several questions are open: answer each by its askSeq' };
+    if (opts.continueWith !== undefined && this.facade.isActive(taskId)) return { ok: false, code: 'incompatible_state', error: LIVE_SESSION_PICK_REFUSAL };
+    const nativeAttachments = this.prepareNativeAnswerAttachments(taskId, target.card, opts);
+    const asMessage = Boolean(opts.images?.length) || opts.continueWith !== undefined;
+    const answered = this.peers.questionCards.answerQuestionCard(
+      taskId,
+      target.card.id,
+      nativeAttachments?.text ?? opts.text,
+      opts.source,
+      asMessage ? () => this.deliverCardAnswerMessage(taskId, opts) : undefined,
+      nativeAttachments?.images,
+    );
+    if (!answered.ok) return answered;
+    if (opts.answerInputId !== undefined && answered.askSeq !== undefined) bindAnswerInputId(this.context.store, taskId, opts.answerInputId, answered.askSeq);
+    return { ok: true, askSeq: answered.askSeq ?? 0, state: answered.state };
+  }
+
+  private prepareNativeAnswerAttachments(
+    taskId: string,
+    card: Pick<SupervisorCard, 'kind' | 'payload'>,
+    opts: AnswerPendingQuestionOptions,
+  ): { text: string; images: string[] } | undefined {
+    if (!opts.images?.length || !isNativeQuestionCard(card) || !this.facade.isActive(taskId)) return undefined;
+    const saved = this.peers.attachments.persistPastedAttachments(taskId, opts.images);
+    const note = saved.length
+      ? pastedAttachmentsText(saved)
+      : 'The user attached a document, but it could not be saved. Ask them to attach it again before discussing its contents.';
+    const trimmed = opts.text.trim();
+    return { text: trimmed ? `${trimmed}\n\n${note}` : note, images: saved.map((entry) => entry.url) };
+  }
+
+  private answerIdReplay(taskId: string, target: QuestionCardTarget, opts: AnswerPendingQuestionOptions): AnswerPendingQuestionResult | undefined {
+    if (opts.answerInputId === undefined) return undefined;
+    const boundSeq = boundAskSeqForAnswerInput(this.context.store.transcriptFacts.transcriptFacts(taskId).projectionIds, opts.answerInputId);
+    if (boundSeq === undefined) return undefined;
+    const askSeq = 'card' in target ? questionCardAskSeq(target.card) : opts.askSeq;
+    if (askSeq !== boundSeq) return { ok: false, code: 'stale_question', error: `Answer ID ${opts.answerInputId} is bound to question ${boundSeq}, not ${askSeq}` };
+    return 'stale' in target ? { ok: true, askSeq: boundSeq, state: 'delivered' } : undefined;
+  }
+
+  /** The message that answers a question card, delivered as itself: live, or by a Continue. A
+   *  Continue's pick goes only by that Continue, so the pick is never dropped. */
+  private deliverCardAnswerMessage(taskId: string, opts: AnswerPendingQuestionOptions): ReturnType<QuestionCardMessageDelivery> {
+    const content: PastedContent[] = [...(opts.images ?? []), ...(opts.text.trim() ? [{ type: 'text' as const, text: opts.text }] : [])];
+    if (!opts.continueWith && this.sendMessage(taskId, content)) return { ok: true, state: 'delivered' };
+    const resumed = this.facade.continueRun(taskId, { text: opts.text, ...(opts.images?.length ? { images: opts.images } : {}), ...opts.continueWith }, false);
+    if (!resumed.ok) return { ok: false, error: resumed.error ?? 'Answer could not be delivered' };
+    return { ok: true, state: 'queued' };
+  }
+
+  private deliverOperatorAnswer(taskId: string, pendingSeq: number, opts: AnswerPendingQuestionOptions): AnswerPendingQuestionResult {
+    const content: PastedContent[] = [
+      ...(opts.images ?? []),
+      ...(opts.text.trim() ? [{ type: 'text' as const, text: opts.text }] : []),
+    ];
+    if (this.sendMessage(taskId, content)) return { ok: true, askSeq: pendingSeq, state: 'delivered' };
+    const resumed = this.facade.continueRun(taskId, {
+      text: opts.text,
+      ...(opts.images?.length ? { images: opts.images } : {}),
+    }, false);
+    if (!resumed.ok) return { ok: false, code: 'incompatible_state', error: resumed.error ?? 'Answer could not be delivered' };
+    const continuationId = atContinue.checkpoint(this.context.store.getRun(taskId))?.id;
+    if (continuationId) recordQuestionAnswerBinding(this.context.store, taskId, continuationId, pendingSeq);
+    this.peers.workerQuestions.retireQuestionNotice(taskId, pendingSeq);
+    return { ok: true, askSeq: pendingSeq, state: 'queued' };
+  }
+
+  private deliverSupervisorAnswer(taskId: string, run: RunRecord, pendingSeq: number, opts: AnswerPendingQuestionOptions): AnswerPendingQuestionResult {
+    const supervisorId = supervisorIdOf(run) ?? taskId;
+    const isCezar = opts.source === 'cezar';
+    const storedId = isCezar ? this.peers.workerQuestions.undeliveredAnswerId(taskId, pendingSeq) : questionAnswerInputId(taskId, pendingSeq);
+    // The binding goes first: an answer input is never on the queue without the ask it answers.
+    recordQuestionAnswerBinding(this.context.store, taskId, storedId, pendingSeq);
+    if (!run.agentInputs?.some(entry => entry.id === storedId)) {
+      const input: AgentInput = isCezar
+        ? { id: storedId, parentRunId: taskId, source: 'lifecycle', purpose: 'undelivered-question', text: opts.text, createdAt: new Date().toISOString() }
+        : { id: storedId, source: 'agent', parentRunId: supervisorId, text: opts.text, createdAt: new Date().toISOString() };
+      this.context.store.commitAgentInputs(taskId, [...(run.agentInputs ?? []), input]);
+    }
+    if (opts.answerInputId !== undefined) bindAnswerInputId(this.context.store, taskId, opts.answerInputId, pendingSeq);
+    this.peers.workerQuestions.retireQuestionNotice(taskId, pendingSeq, supervisorId);
+    this.answerRoutedQuestion(taskId);
+    const delivered = !!this.context.store.getRun(taskId)?.agentInputs?.find(entry => entry.id === storedId)?.deliveredAt;
+    return { ok: true, askSeq: pendingSeq, state: delivered ? 'delivered' : 'queued' };
   }
 
   /** The parent's reply answers the routed question like a human answer would: through the
    * live session's native answer seam, or by reopening a session that is gone (#505). */
   answerRoutedQuestion(runId: string, admitted = false): void {
-    const answer = resolvePendingRoutedAnswer(this.context, this.host.workerQuestions, this.host.active, runId);
+    const answer = this.resolvePendingRoutedAnswer(runId);
     if (!answer) return;
     const { state } = answer;
-    if (!state) reopenRoutedAnswerSession(this.context, this.host, runId, answer);
+    if (!state) this.reopenRoutedAnswerSession(runId, answer);
     else this.deliverRoutedAnswer(runId, state, answer, admitted);
+  }
+
+  private resolvePendingRoutedAnswer(runId: string): RoutedAnswer | undefined {
+    const answer = this.peers.workerQuestions.pendingAnswer(runId);
+    const run = this.context.store.getRun(runId);
+    // A stopped task is the human's to continue; a supervisor answer never revives it.
+    if (!answer || !run || supervisorIdOf(run) === undefined || !['queued', 'running', 'waiting'].includes(run.status)) return undefined;
+    // Verbatim: a native answer seam parses `Header: label` lines, exactly as a human's.
+    const reply = answer.input;
+    const text = reply.text;
+    const state = this.facade.active.get(runId);
+    const fallback = this.peers.workerQuestions.isWorkerFallbackAsk(runId, answer.askSeq);
+    return { askSeq: answer.askSeq, source: answer.source, reply, text, state, fallback };
+  }
+
+  private reopenRoutedAnswerSession(runId: string, answer: RoutedAnswer): void {
+    const { text, reply, fallback } = answer;
+    // An automated answer is not a human override: the reopened session waits for capacity.
+    // It withdraws no wait (hearsay-tools/cezarion#1235).
+    if (this.facade.isActive(runId)) return;
+    const result = this.facade.continueRun(runId, { text, answerInputId: reply.id }, true);
+    if (!result.ok) this.context.store.eventLog.appendEvent(runId, { type: 'note', tone: 'warning', message: `parent answer not delivered: ${result.error}` });
+    else if (fallback) this.peers.workerQuestions.chargeWorkerFallbackReply(runId);
   }
 
   private deliverRoutedAnswer(runId: string, state: ActiveRun, answer: RoutedAnswer, admitted: boolean): void {
     const { askSeq, source, reply, text, fallback } = answer;
     if (!state.liveSession.session?.open || state.liveSession.cancelled || state.inputState.openingAgentInputId === reply.id) return;
     // Already waiting for admission: only the admission itself may deliver it.
-    if (!admitted && (this.host.line.hasWake(runId) || this.host.line.isAdmitted(runId))) return;
-    if (!admitted && this.host.line.isParked(runId)) {
+    if (!admitted && (this.peers.line.hasWake(runId) || this.peers.line.isAdmitted(runId))) return;
+    if (!admitted && this.peers.line.isParked(runId)) {
       // The parked worker released its slot: the answer is a wake (`owesWake`), which the
       // scheduler's admission delivers here (`deliverAdmittedWake`). It withdraws no wait the
       // worker registered before asking (hearsay-tools/cezarion#1235).
-      this.host.queueWaitWake(runId);
+      this.peers.wakeAdmission.queueWaitWake(runId);
       return;
     }
     const bundle = state.boundary.atTurnBoundary === state.liveSession.session ? pendingConversationBatch(this.context.store.getRun(runId), state, input => formatAgentInput(input, this.context.store.conversations), reply.id, input => isOpenQuestionAnswer(this.context.store, runId, input)) : undefined;
@@ -495,11 +1014,11 @@ export class InputDelivery {
     const opensTurn = state.boundary.atTurnBoundary === session;
     if (!handToTransport(state, session, delivered, wire => wire.sendMessage(content))) return;
     state.inputState.markTurnOpeners(delivered, opensTurn);
-    this.host.workerQuestions.closeAsk(runId, { type: 'human-input-delivered', askSeq, source, closingInputId: reply.id });
-    this.host.workerQuestions.retireQuestionNotice(runId, askSeq);
-    inputReceipts.commitRoutedAnswer(this.context, runId, state, { askSeq, delivered: [reply.id, ...(bundle?.inputs.map(input => input.id) ?? [])] }, fallback, this.maxAutoContinues);
+    this.peers.workerQuestions.closeAsk(runId, { type: 'human-input-delivered', askSeq, source, closingInputId: reply.id });
+    this.peers.workerQuestions.retireQuestionNotice(runId, askSeq);
+    this.commitRoutedAnswer(runId, state, { askSeq, delivered: [reply.id, ...(bundle?.inputs.map(input => input.id) ?? [])] }, fallback);
     // Spend the answer's admission now so later messages can steer before its turn ends.
-    if (this.host.line.retireAdmission(runId)) transitionTurnBoundary(state, { kind: 'input-ack', phase: 'wake-turn', session: state.liveSession.session });
+    if (this.peers.line.retireAdmission(runId)) transitionTurnBoundary(state, { kind: 'input-ack', phase: 'wake-turn', session: state.liveSession.session });
     transitionTurnBoundary(state, { kind: 'input-submitted', phase: 'refresh-question', session: state.liveSession.session, pending: hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)) });
     if (!state.boundary.pendingHumanAsk) this.flushAgentInputs(runId);
     this.resumeParkedRun(runId, state);
@@ -512,7 +1031,7 @@ export class InputDelivery {
     const run = this.context.store.getRun(runId);
     return !!run && ['queued', 'running', 'waiting'].includes(run.status) &&
       !(run.delegation?.role === 'worker' && run.delegation.destroy) &&
-      (!!run.agentInputs?.some(input => !input.deliveredAt && !except.includes(input.id)) || harnessOwesInput(this.host.active.get(runId)));
+      (!!run.agentInputs?.some(input => !input.deliveredAt && !except.includes(input.id)) || harnessOwesInput(this.facade.active.get(runId)));
   }
 
   /** An idle, open boundary with nothing left to deliver: DONE closes, otherwise the
@@ -530,9 +1049,9 @@ export class InputDelivery {
     // queued and accepted input still taking priority above (hearsay-tools/cezarion#1234, #1525).
     // Squawk's own human wait is not owed: the rule decides, and the agent's wait replaces it.
     const done = state.boundary.doneAtBoundary === session;
-    if (!done && (this.host.line.isParked(runId) ||
-      (state.boundary.parkAfterAck?.session !== session && (proseGate || !this.host.humanWaits.holdsAgentWaits(runId))))) return;
-    this.host.settleTurn(runId, state, 'ack', this.host.boundaryTurn(runId, state, session, done));
+    if (!done && (this.peers.line.isParked(runId) ||
+      (state.boundary.parkAfterAck?.session !== session && (proseGate || !this.peers.humanWaits.holdsAgentWaits(runId))))) return;
+    this.peers.turnSettler.settleTurn(runId, state, 'ack', this.peers.turnSettler.boundaryTurn(runId, state, session, done));
   }
 
   private reparkPendingQuestion(runId: string, state: ActiveRun, session: AgentSession, proseGate: boolean | undefined): boolean {
@@ -540,37 +1059,97 @@ export class InputDelivery {
     // checkpoint takes the run out of the question's park: park for the question again
     // (hearsay-tools/cezarion#1233).
     if (state.boundary.pendingHumanAsk && !proseGate && state.boundary.atTurnBoundary === session && session.open &&
-      !this.host.line.isParked(runId) && state.liveSession.currentStepId) {
-      this.host.parkForUser(runId, state, state.liveSession.currentStepId);
+      !this.peers.line.isParked(runId) && state.liveSession.currentStepId) {
+      this.peers.turnSettler.parkForUser(runId, state, state.liveSession.currentStepId);
       return true;
     }
     return false;
   }
 
-  private timerHost() {
-    return createInputLivenessTimerHost(this.host, (id, state, session) => this.settleIdleBoundary(id, state, session));
-  }
+  // ---- Input liveness timers ----------------------------------------------
 
   /** #505 liveness bound: a harness that accepted input and then neither read it nor ran
-   * another turn must not hold the run and its slot forever. */
+   * another turn must not hold the run and its slot forever. After a quiet grace window the
+   * input is resubmitted once; after a second it is left delivered but unconfirmed. */
   armUnreadInputTimer(runId: string, state: ActiveRun): void {
-    armUnreadInputTimerHelper(this.context, this.timerHost(), this.timers, runId, state);
+    clearUnreadInputTimer(state);
+    const session = state.liveSession.session;
+    if (!session?.open || state.boundary.pendingHumanAsk || !harnessOwesInput(state) || state.inputState.agentInputFlight) return;
+    const timer = this.timers.arm({ kind: 'unread-input', runId, delayMs: this.facade.unreadInputGraceMs(),
+      session: { armed: session, current: () => state.liveSession.session }, forget: () => state.inputState.unreadTimerFired() }, () => {
+      if (this.context.disposed() || this.facade.active.get(runId) !== state || !session.open || state.liveSession.cancelled ||
+        state.boundary.pendingHumanAsk || state.inputState.agentInputFlight || !harnessOwesInput(state)) return;
+      const ids = [...state.inputState.unreadInputIds!];
+      const retried = ids.filter(id => state.inputState.unreadRetried?.has(id));
+      const fresh = ids.filter(id => !state.inputState.unreadRetried?.has(id));
+      if (retried.length) {
+        for (const id of retried) state.inputState.forgetUnreadInput(id);
+        try { this.context.store.commitAgentInputsUnconfirmed(runId, retried); } catch { /* receipt stays awaiting; a restart replays it */ }
+        this.context.store.eventLog.appendEvent(runId, { type: 'note', message: unreadInputUnconfirmedNote(retried.length) });
+      }
+      if (fresh.length) {
+        state.inputState.prepareUnreadRetry();
+        for (const id of fresh) state.inputState.recordUnreadRetry(id);
+        this.retireUnreadInputs(runId, state, fresh, true);
+      }
+      // No content since the last turn ended: the harness is idle, whatever turn it announced.
+      if (!harnessOwesInput(state) && !state.inputState.agentInputFlight) {
+        transitionTurnBoundary(state, { kind: 'unread-expired', phase: 'restore-boundary', session });
+        if (state.boundary.parkAfterAck?.session !== session) transitionTurnBoundary(state, { kind: 'unread-expired', phase: 'restore-ack', session });
+        this.settleIdleBoundary(runId, state, session);
+      }
+    });
+    state.inputState.retainUnreadTimer(timer);
   }
 
-  /** #486: a turn-end deferred close/park only because the harness still held a human follow-up. */
+  /** hearsay-tools/squawk#486: a turn-end deferred close/park only because the harness still held a human follow-up. */
   armHeldHumanInputTimer(runId: string, state: ActiveRun): void {
-    armHeldHumanInputTimerHelper(this.context, this.timerHost(), this.timers, runId, state);
+    clearHeldHumanInputTimer(state, false);
+    const session = state.liveSession.session;
+    if (!session?.open || !harnessHoldsHumanInput(state)) {
+      state.inputState.clearHeldClock();
+      return;
+    }
+    state.inputState.beginHeldClock();
+    const timer = this.timers.arm({ kind: 'held-human-input', runId, delayMs: HELD_HUMAN_INPUT_RECHECK_MS,
+      session: { armed: session, current: () => state.liveSession.session }, forget: () => state.inputState.heldTimerFired() }, () => {
+      if (this.context.disposed() || this.facade.active.get(runId) !== state || !session.open ||
+        state.liveSession.cancelled || state.boundary.idleClosed || state.boundary.atTurnBoundary !== session) return;
+      if (harnessHoldsHumanInput(state)) {
+        // An in-flight ACK still owns this boundary; its .then re-settles.
+        if (state.inputState.agentInputFlight) {
+          this.armHeldHumanInputTimer(runId, state);
+          return;
+        }
+        if (Date.now() - (state.inputState.heldHumanInputSince ?? 0) >= this.facade.unreadInputGraceMs()) {
+          const held = session.heldHumanInputCount?.() ?? 0;
+          this.context.store.eventLog.appendEvent(runId, {
+            type: 'note',
+            message: held > 0
+              ? unreadInputUnconfirmedNote(held)
+              : 'delivered held messages; the agent did not confirm reading them',
+          });
+          transitionTurnBoundary(runId, state, { kind: 'held-input-expired', phase: 'expire', session }, { expireHeldInput: () => state.inputState.expireHeldInput() });
+          this.settleIdleBoundary(runId, state, session);
+          return;
+        }
+        this.armHeldHumanInputTimer(runId, state);
+        return;
+      }
+      this.settleIdleBoundary(runId, state, session);
+    });
+    state.inputState.retainHeldTimer(timer);
   }
 
   private inputReadyAuthorized(runId: string, state: ActiveRun, session: AgentSession | undefined): session is AgentSession {
-    return !(!session || this.context.disposed() || this.host.active.get(runId) !== state || state.liveSession.session !== session ||
+    return !(!session || this.context.disposed() || this.facade.active.get(runId) !== state || state.liveSession.session !== session ||
       !session.open || state.boundary.idleClosed || state.liveSession.cancelled || state.liveSession.finishRequested || state.inputState.agentInputError || state.liveSession.agentSessionError);
   }
 
   /** A callback from an old/replaced/disposed session carries no authority. */
   handleAgentInputReady(runId: string, state: ActiveRun, session: AgentSession | undefined): void {
     if (!this.inputReadyAuthorized(runId, state, session)) return;
-    if (this.nativeInputs.markReady(runId, state, session)) return;
+    if (this.markNativeInputReady(runId, state, session)) return;
     if (this.releaseNativeInputs(runId, state)) return;
     // Durable input always gets the first opportunity. Only the same refused,
     // completed boundary may retry; ordinary/native question parks are not wakes.
@@ -585,8 +1164,8 @@ export class InputDelivery {
     // It keeps tryAutonomousNudge's own guards: a run that may not continue on its own keeps the
     // retry pending, bounded by the idle timer.
     if (idle && nudgeRefusedAt(state, session) && state.boundary.doneAtBoundary !== session && state.liveSession.currentStepId &&
-      state.boundary.autonomous && this.host.canAutoContinue(runId, state)) {
-      this.host.settleTurn(runId, state, 'ready', { ...this.host.boundaryTurn(runId, state, session, false), monitoring: false });
+      state.boundary.autonomous && this.peers.turnNudges.canAutoContinue(runId, state)) {
+      this.peers.turnSettler.settleTurn(runId, state, 'ready', { ...this.peers.turnSettler.boundaryTurn(runId, state, session, false), monitoring: false });
       return;
     }
     if (idle) this.settleIdleBoundary(runId, state, session);
@@ -599,35 +1178,131 @@ export class InputDelivery {
   openDeliveryScope(runId: string, state: ActiveRun, session: AgentSession): void {
     const opening = state.inputState.openingAgentInputId;
     const wakeIds = state.inputState.openingWake?.inputIds ?? [];
-    const run = this.host.line.isAdmitted(runId) ? this.context.store.getRun(runId) : undefined;
-    const owed = run ? this.host.owedWakeInputIds(run) : [];
+    const run = this.peers.line.isAdmitted(runId) ? this.context.store.getRun(runId) : undefined;
+    const owed = run ? this.peers.wakeAdmission.owedWakeInputIds(run) : [];
     const inputIds = [...new Set([...(opening ? [opening] : []), ...wakeIds, ...owed])];
     attemptWrites.open(state.inputState, inputIds.length ? { session, inputIds } : undefined);
   }
 
-  private openingWakeOps(): OpeningWakeOps {
-    return {
-      maxAutoContinues: this.maxAutoContinues,
-      supersedeFallbackBeforeFlush: (id, state, run) => this.supersedeFallbackBeforeFlush(id, state, run),
-      questionPending: (id, state, run) => this.questionPending(id, state, run),
-      noteAcceptedDone: (id, ids) => this.noteAcceptedDone(id, ids),
-      latchAgentInputError: (id, state, session, message) => this.latchAgentInputError(id, state, session, message),
-      setOpeningWake: (state, wake) => openingWakeWrites.set(state.inputState, wake),
-      clearOpeningWake: state => openingWakeWrites.clear(state.inputState),
-      settleAttempt: (state, session, ids) => attemptWrites.settle(state.inputState, session, ids, 'acknowledged'),
-    };
-  }
+  // ---- Opening wake delivery (sessionless continuations) ------------------
 
+  /** Assemble a sessionless wake's payload directly into its reopening turn
+   *  (hearsay-tools/squawk#4689). Returns `none` when the continuation is not a sessionless wake,
+   *  `empty` when nothing remains to deliver before launch, or `wake` with the opening prompt text. */
   prepareOpeningWake(runId: string, state: ActiveRun, checkpoint: RunRecord['continuationMessage'], prompt: string): PreparedOpeningWake {
-    return prepareOpeningWakeHelper(this.context, this.host, this.openingWakeOps(), runId, state, checkpoint, prompt);
+    if (checkpoint?.origin !== 'lifecycle' || !checkpoint.waitWake) return { kind: 'none' };
+    this.peers.wakeAdmission.restoreWorkerWaitInputs(runId);
+    let run = this.context.store.getRun(runId);
+    if (!run) return { kind: 'empty', capped: false, blocked: false };
+    run = this.supersedeFallbackBeforeFlush(runId, state, run);
+    const cappedWaits = this.cancelCappedOpeningWaits(runId, run);
+    if (cappedWaits) run = this.context.store.getRun(runId)!;
+    const selected = this.selectOpeningWakeBatch(runId, state, run);
+    if (!selected.batch) {
+      if (prompt.trim()) return { kind: 'none' };
+      const askPending = this.questionPending(runId, state, run);
+      const eligibleResolved = resolvedWaits(run).filter(wait => !askPending || !WAIT_KINDS.card.is(wait));
+      const blocked = eligibleResolved.length > 0 || this.peers.wakeAdmission.pendingConversationWakes(run).length > 0;
+      return { kind: 'empty', capped: cappedWaits || selected.cappedMessage, blocked };
+    }
+    const done = this.noteAcceptedDone(runId, selected.batch.inputIds);
+    const doneNote = done === undefined ? undefined : done === 'withdrawn' ? DONE_RECONSIDERED_NOTE : DONE_KEPT_NOTE;
+    const text = doneNote ? `${selected.batch.text}\n\n${doneNote}` : selected.batch.text;
+    const refusal = (run.agentInputs ?? []).some(input => input.purpose === 'completion-refusal' && selected.batch!.inputIds.includes(input.id));
+    const wakeReserved = done !== 'free' && reservesAutomaticWake(run, { admittedWake: true }, selected.batch.inputIds, () => this.peers.wakeAdmission.automaticWakes(runId), this.maxAutoContinues);
+    openingWakeWrites.set(state.inputState, { inputIds: selected.batch.inputIds, wakeReserved, refusal });
+    return { kind: 'wake', text };
   }
 
+  private cancelCappedOpeningWaits(runId: string, run: RunRecord): boolean {
+    if (this.peers.wakeAdmission.automaticWakes(runId) < this.maxAutoContinues) return false;
+    const owedTimers = resolvedWaits(run).filter(chargesBudget);
+    if (!owedTimers.length) return false;
+    this.peers.wakeAdmission.cancelAutomaticAtCap(runId, owedTimers);
+    return true;
+  }
+
+  private selectOpeningWakeBatch(runId: string, state: ActiveRun, run: RunRecord): { batch?: { text: string; inputIds: string[] } | undefined; cappedMessage: boolean } {
+    const allResolved = resolvedWaits(run);
+    const askPending = this.questionPending(runId, state, run);
+    const resolved = allResolved.filter(wait => !askPending || !WAIT_KINDS.card.is(wait));
+    const owed = new Set(allResolved.map(waitInputId));
+    const routedId = this.peers.wakeAdmission.routedAnswer(runId)?.id;
+    const beside = new Set(this.peers.wakeAdmission.pendingConversationWakes(run).map(input => input.id));
+    const atCap = this.peers.wakeAdmission.automaticWakes(runId) >= this.maxAutoContinues;
+    const format = (input: AgentInput) => formatAgentInput(input, this.context.store.conversations);
+    const queue = (run.agentInputs ?? []).filter(input => !owed.has(input.id) && input.id !== routedId &&
+      (!askPending || beside.has(input.id)) && (resolved.length > 0 || !atCap || !chargesBudgetMessage(input)));
+    if (resolved.length) {
+      const waitBatch = resolvedWaitInputBatch(run, resolved, queue, format, { workerStatus: this.peers.waitEngine.workerStatus });
+      if (waitBatch) return { batch: waitBatch, cappedMessage: false };
+    }
+    const batch = agentInputBatch(queue, format);
+    if (batch) {
+      return { batch: { text: batch.inputs.map(format).join('\n\n'), inputIds: batch.inputs.map(input => input.id) }, cappedMessage: false };
+    }
+    const cappedMessage = !askPending && atCap &&
+      (run.agentInputs ?? []).some(input => !input.deliveredAt && !hasLiveInboxClaim(input) && chargesBudgetMessage(input));
+    return { cappedMessage };
+  }
+
+  /** Record opening-turn boundary state for a sessionless wake right after its session attaches.
+   *  When a runner exposes `openingReady` (async startup before opening acceptance), arm the
+   *  silent-refusal reply bound only after that promise resolves so a stalled startup never
+   *  commits receipts before the provider accepted the prompt. */
   recordOpeningWakeTurn(runId: string, state: ActiveRun, session: AgentSession): void {
-    recordOpeningWakeTurnHelper(this.host, runId, state, session);
+    const wake = state.inputState.openingWake;
+    if (!wake) return;
+    transitionTurnBoundary(state, { kind: 'input-ack', phase: 'wake-turn', session });
+    if (!wake.refusal) {
+      startCompletionCycle(state);
+      return;
+    }
+    this.peers.turnNudges.awaitCompletionNudgeReply(runId, state, session, !session.openingReady);
+    if (session.openingReady) {
+      void session.openingReady.then(() => {
+        if (state.liveSession.session !== session || !session.open || !state.inputState.openingWake?.refusal) return;
+        this.peers.turnNudges.armNoWaitNudgeReplyTimer(runId, state);
+      }, () => {});
+    }
   }
 
+  /** Commit an opening wake once its opening turn finishes (`turn-end`). Uses the same atomic
+   *  outcome commit as `sendAgentInput` (messages, wait results, automatic-wake charge, cleared
+   *  delivery failures) together with clearing `continuationMessage`. Returns false when the
+   *  checkpoint failed and latched an input error. */
   acknowledgeOpeningWake(runId: string, state: ActiveRun, session: AgentSession): boolean {
-    return acknowledgeOpeningWakeHelper(this.context, this.host, this.openingWakeOps(), runId, state, session);
+    const wake = state.inputState.openingWake;
+    if (!wake) return true;
+    const batch = analyseAcknowledgedInput(runId, state, { admittedWake: true, wakeReserved: wake.wakeReserved },
+      wake.inputIds, this.context.store, this.peers.line.admissions(), run => this.peers.wakeAdmission.owesWake(run));
+    const outcomes = batch
+      ? withFailuresCleared(this.context.store, runId,
+        acknowledgedBatch({ accepted: batch.accepted, resolvedIds: batch.resolvedIds, early: batch.accepted, spent: batch.spent, observable: false, at: batch.at }),
+        batch.accepted, batch.resolvedIds.length > 0)
+      : [];
+    try {
+      this.context.store.commitOutcome(runId, outcomes, { patch: { continuationMessage: undefined } });
+    } catch (error) {
+      this.latchAgentInputError(runId, state, session, `agent input delivery checkpoint failed: ${error instanceof Error ? error.message : String(error)}`);
+      return false;
+    }
+    openingWakeWrites.clear(state.inputState);
+    attemptWrites.settle(state.inputState, session, wake.inputIds, 'acknowledged');
+    this.applyAcknowledgedOpeningWake(runId, state, batch);
+    return true;
+  }
+
+  private applyAcknowledgedOpeningWake(runId: string, state: ActiveRun, batch: AcknowledgedInput | undefined): void {
+    if (batch?.spent !== undefined) {
+      const kind = !batch.timers.length && batch.peers.length ? 'peer message' : waitDeliveryLabel(batch.timers);
+      this.context.store.eventLog.appendEvent(runId, { type: 'note', message: `automatic ${kind} wake-up (${batch.spent}/${this.maxAutoContinues})` });
+    }
+    this.peers.line.removeWake(runId, false);
+    this.peers.line.retireAdmission(runId);
+    const current = this.context.store.getRun(runId);
+    this.peers.wakeAdmission.spendWakeAdmission(runId, state, !!current && this.peers.wakeAdmission.owesWake(current), false);
+    this.facade.reconcileWorkerWaits();
   }
 
   clearOpeningWake(state: ActiveRun): void {
@@ -639,9 +1314,11 @@ export class InputDelivery {
     this.acknowledgeOpeningWake(runId, state, session);
   }
 
+  // ---- Agent input submission & flush -------------------------------------
+
   /** Reservation is synchronous; only an acknowledged transport may checkpoint delivery. */
   submitAgentInput(runId: string, state: ActiveRun, content: ContentBlock[], inputIds: readonly string[] = [], beforeHumanReset?: HumanAnswerBudget): boolean {
-    if (this.nativeInputs.pending(runId)) return false;
+    if (this.pendingNativeInputs(runId)) return false;
     const session = state.liveSession.session;
     if (!session?.open || state.inputState.agentInputFlight || state.liveSession.cancelled || state.liveSession.finishRequested || state.inputState.agentInputError) return false;
     if (!this.admitsAgentInput(runId, state, session, inputIds, beforeHumanReset)) return false;
@@ -650,16 +1327,16 @@ export class InputDelivery {
     // A refusal queued for a closed session (hearsay-tools/cezarion#1301): this turn is the nudge's.
     const refusal = !!this.context.store.getRun(runId)?.agentInputs?.some(input => input.purpose === 'completion-refusal' && inputIds.includes(input.id));
     const atBoundary = state.boundary.atTurnBoundary === session;
-    const flight = new InputFlight(session, inputIds, this.host.line.isAdmitted(runId) && atBoundary ? true : undefined);
+    const flight = new InputFlight(session, inputIds, this.peers.line.isAdmitted(runId) && atBoundary ? true : undefined);
     // A batch with timer results is an automatic wake: it reserves one unit of the budget now, so a timer that comes due before this acknowledgement counts it, and gives it back if the batch is refused or its acknowledgement rejects (hearsay-tools/cezarion#1233).
     // The accepted done's one free delivery turn costs no wake: the run finishes when it ends (hearsay-tools/squawk#2587).
-    if (done !== 'free' && reservesAutomaticWake(this.context.store.getRun(runId), flight, inputIds, () => this.host.countAutomaticWakes(runId, beforeHumanReset), this.maxAutoContinues)) flightWrites.reserve(flight, true);
+    if (done !== 'free' && reservesAutomaticWake(this.context.store.getRun(runId), flight, inputIds, () => this.peers.wakeAdmission.automaticWakes(runId, beforeHumanReset), this.maxAutoContinues)) flightWrites.reserve(flight, true);
     state.inputState.attachFlight(flight);
     const settled = this.sendAgentInput(runId, state, flight, content, refusal);
     if (!settled) return false;
     // Only a send the transport accepted at a boundary opens the turn after it (hearsay-tools/squawk#2587).
     state.inputState.markTurnOpeners(inputIds, atBoundary);
-    this.host.workerExecutions.trackDelivery(runId, settled);
+    this.peers.workerExecutions.trackDelivery(runId, settled);
     this.resumeParkedRun(runId, state, beforeHumanReset);
     this.recordAgentInputTurn(runId, state, flight, refusal);
     return true;
@@ -688,7 +1365,7 @@ export class InputDelivery {
     const { session, inputIds } = flight;
     if (flight.admittedWake || resolvedWaits(this.context.store.getRun(runId) ?? {}).some(wait => inputIds.includes(waitInputId(wait)))) transitionTurnBoundary(state, { kind: 'input-ack', phase: 'wake-turn', session });
     // A refusal queued while the session was gone makes this the nudge's turn; any other input is a wake, which starts a fresh cycle (hearsay-tools/cezarion#1301). A live nudge carries no input.
-    if (refusal) this.host.awaitCompletionNudgeReply(runId, state, session);
+    if (refusal) this.peers.turnNudges.awaitCompletionNudgeReply(runId, state, session);
     else if (inputIds.length) startCompletionCycle(state);
   }
 
@@ -696,9 +1373,9 @@ export class InputDelivery {
     // A pending question admits only a wake made of resolved-wait results and messages, at a turn boundary: it stays answerable, and nothing else is delivered until it is answered (hearsay-tools/cezarion#1233, #1235).
     // A live native ask holds a live tool call and takes nothing but its answer (spec R5, R6).
     const run = this.context.store.getRun(runId);
-    if (hasLiveNativeQuestionCard(run, this.host.active)) return false;
+    if (hasLiveNativeQuestionCard(run, this.facade.active)) return false;
     if (this.questionPending(runId, state, run)) {
-      const owed = new Set(run ? [...resolvedWaits(run).map(waitInputId), ...this.host.pendingConversationWakes(run, beforeHumanReset).map(input => input.id)] : []);
+      const owed = new Set(run ? [...resolvedWaits(run).map(waitInputId), ...this.peers.wakeAdmission.pendingConversationWakes(run, beforeHumanReset).map(input => input.id)] : []);
       if (state.boundary.atTurnBoundary !== session || !inputIds.length || !inputIds.every(id => owed.has(id))) return false;
     }
     return true;
@@ -707,9 +1384,9 @@ export class InputDelivery {
   private sendAgentInput(runId: string, state: ActiveRun, flight: NonNullable<ActiveRun['inputState']['agentInputFlight']>, content: ContentBlock[], refusal: boolean): Promise<void> | false {
     const { session, inputIds } = flight;
     const refund = (): void => { flightWrites.reserve(flight, false); };
-    const current = (): boolean => !this.context.disposed() && this.host.active.get(runId) === state && state.liveSession.session === session &&
-      state.inputState.agentInputFlight === flight && !state.liveSession.cancelled && !state.liveSession.finishRequested && !this.host.workerExecutionStopped(runId) &&
-      !!this.context.store.getRun(runId) && !this.host.executionBlockedByRootFinish(this.context.store.getRun(runId)!);
+    const current = (): boolean => !this.context.disposed() && this.facade.active.get(runId) === state && state.liveSession.session === session &&
+      state.inputState.agentInputFlight === flight && !state.liveSession.cancelled && !state.liveSession.finishRequested && !this.workerStopped(runId) &&
+      !!this.context.store.getRun(runId) && !executionBlockedByRootFinish(this.context.store, this.context.store.getRun(runId)!);
     const faults = { current, sessionFault: () => state.liveSession.agentSessionError, inputFault: () => state.inputState.agentInputError };
     const fail = (error: unknown, checkpoint: boolean): void => {
       if (!latchInputFault(faults)) return;
@@ -727,7 +1404,7 @@ export class InputDelivery {
       if (!current()) return;
       try {
         if (inputIds.length) {
-          const batch = analyseAcknowledgedInput(runId, state, flight, inputIds, this.context.store, this.host.line.admissions(), run => this.host.owesWake(run));
+          const batch = analyseAcknowledgedInput(runId, state, flight, inputIds, this.context.store, this.peers.line.admissions(), run => this.peers.wakeAdmission.owesWake(run));
           if (!batch) return;
           const { accepted, resolvedIds, early, spent, observable, at } = batch;
           const turnEnded = state.boundary.atTurnBoundary === session;
@@ -736,7 +1413,7 @@ export class InputDelivery {
             acknowledgedExit(batch, turnEnded, state.liveSession.currentStepId));
           attemptWrites.settle(state.inputState, session, inputIds, 'acknowledged');
           this.applyAcknowledgedInput(runId, state, flight, batch, refusal, turnEnded);
-        } else this.host.acknowledgeNudge(runId, state, session);
+        } else this.peers.turnNudges.acknowledgeNudge(runId, state, session);
       } catch (error) { fail(error, true); }
     }, error => {
       refund();
@@ -779,31 +1456,31 @@ export class InputDelivery {
       this.context.store.eventLog.appendEvent(runId, { type: 'note', message: `automatic ${kind} wake-up (${spent}/${this.maxAutoContinues})` });
     }
     // A wake of results always spends its admission; a wake of messages alone, only one it holds.
-    if (resumes && (this.host.line.retireAdmission(runId) || resolvedIds.length > 0)) {
-      this.host.spendWakeAdmission(runId, state, resolvedIds.length ? resolvedWaits(this.context.store.getRun(runId) ?? {}).length > 0 : owedBefore, !turnEnded);
+    if (resumes && (this.peers.line.retireAdmission(runId) || resolvedIds.length > 0)) {
+      this.peers.wakeAdmission.spendWakeAdmission(runId, state, resolvedIds.length ? resolvedWaits(this.context.store.getRun(runId) ?? {}).length > 0 : owedBefore, !turnEnded);
     }
     // Rearm the refusal turn's bound after the wake checkpoint cleared the park's timers.
-    if (refusal && state.boundary.completionNudged === session) this.host.armNoWaitNudgeReplyTimer(runId, state);
+    if (refusal && state.boundary.completionNudged === session) this.peers.turnNudges.armNoWaitNudgeReplyTimer(runId, state);
     // Until observed read, a failed steering session requeues the input and counts a failure.
     for (const id of observable ? accepted : []) { if (early.includes(id)) state.inputState.forgetEarlyConsumption(id); else state.inputState.recordUnreadInput(id); }
-    this.host.reconcileWorkerWaits();
+    this.facade.reconcileWorkerWaits();
   }
 
   /** False leaves the durable entry untouched. The answer commits its reset before this flush,
    *  but this one synchronous flush keeps the budget decisions it made before that reset
    *  (hearsay-tools/cezarion#1906). Later acknowledgements read the restarted budget normally. */
   flushAgentInputs(runId: string, beforeHumanReset?: HumanAnswerBudget): boolean {
-    if (this.nativeInputs.pending(runId)) return false;
-    const state = this.host.active.get(runId);
+    if (this.pendingNativeInputs(runId)) return false;
+    const state = this.facade.active.get(runId);
     let run = this.context.store.getRun(runId);
     if (!state?.liveSession.session?.open || state.liveSession.cancelled || state.inputState.agentInputError || state.inputState.agentInputFlight || !run ||
-      !['queued', 'running', 'waiting'].includes(run.status) || this.host.executionBlockedByRootFinish(run) ||
+      !['queued', 'running', 'waiting'].includes(run.status) || executionBlockedByRootFinish(this.context.store, run) ||
       (run.delegation?.role === 'worker' && run.delegation.destroy)) return false;
     run = this.retireStaleAnswers(runId) ?? run;
     run = this.supersedeFallbackBeforeFlush(runId, state, run, beforeHumanReset);
     // A live native ask takes nothing but its own answer (spec R5, R6), even on runners whose
     // native ask ends the turn (Antigravity).
-    if (hasLiveNativeQuestionCard(run, this.host.active)) return false;
+    if (hasLiveNativeQuestionCard(run, this.facade.active)) return false;
     // A question pending at a turn boundary still takes an admitted wake of resolved-wait results
     // and messages; one pending mid-turn takes nothing until its turn ends.
     const askPending = this.questionPending(runId, state, run);
@@ -818,21 +1495,21 @@ export class InputDelivery {
    *  end therefore finds it pending before the turn end prepares its card. */
   private questionPending(runId: string, state: ActiveRun, run: RunRecord | undefined): boolean {
     return isQuestionPending(run, answeringAskSeq(state))
-      || hasLiveNativeQuestionCard(run, this.host.active)
+      || hasLiveNativeQuestionCard(run, this.facade.active)
       || state.boundary.pendingHumanAsk
-      || this.host.hasUnansweredHumanAsk(runId);
+      || this.hasUnansweredAsk(runId);
   }
 
   private supersedeFallbackBeforeFlush(runId: string, state: ActiveRun, run: RunRecord, beforeHumanReset?: HumanAnswerBudget): RunRecord {
     // A parent's input to a worker supersedes Squawk's fallback question, charged as its reply would
     // be (hearsay-tools/cezarion#1301); the parent's reply to it goes through the answer seam.
-    const answer = this.host.routedAnswer(runId)?.id;
+    const answer = this.peers.wakeAdmission.routedAnswer(runId)?.id;
     const wakeIds = new Set(state.inputState.openingWake?.inputIds ?? []);
     if (run.agentInputs?.some(input => !input.deliveredAt && input.source === 'agent' && input.id !== answer && input.id !== state.inputState.openingAgentInputId && !wakeIds.has(input.id)) &&
-      this.host.workerQuestions.supersedeWorkerFallback(runId)) {
+      this.peers.workerQuestions.supersedeWorkerFallback(runId)) {
       // The old post-flush reset erased this charge. Keep its decision and note, without writing
       // an old charge over the reset already committed with the human answer.
-      this.host.workerQuestions.chargeWorkerFallbackReply(runId, beforeHumanReset);
+      this.peers.workerQuestions.chargeWorkerFallbackReply(runId, beforeHumanReset);
       run = this.context.store.getRun(runId)!;
     }
     return run;
@@ -842,15 +1519,15 @@ export class InputDelivery {
     // A timer result still owed when the budget is spent is cancelled before its batch is sent; the
     // CI results beside it are delivered.
     const owedTimers = cappedTimersBeforeFlush(run, beforeHumanReset, {
-      countAutomaticWakes: before => this.host.countAutomaticWakes(runId, before),
-      isAdmitted: () => this.host.line.isAdmitted(runId),
+      countAutomaticWakes: before => this.peers.wakeAdmission.automaticWakes(runId, before),
+      isAdmitted: () => this.peers.line.isAdmitted(runId),
       atTurnBoundary: () => beforeHumanReset?.atTurnBoundary ?? state.boundary.atTurnBoundary === state.liveSession.session,
     }, this.maxAutoContinues);
     if (owedTimers.length) {
-      this.host.cancelAutomaticAtCap(runId, owedTimers);
+      this.peers.wakeAdmission.cancelAutomaticAtCap(runId, owedTimers);
       run = this.context.store.getRun(runId)!;
       // Nothing left to wake for: the admission ends here, and a parked run becomes a plain park.
-      if (!resolvedWaits(run).length) { this.host.line.retireAdmission(runId); this.host.reparkWithoutWaits(runId, state); }
+      if (!resolvedWaits(run).length) { this.peers.line.retireAdmission(runId); this.peers.wakeAdmission.reparkWithoutWaits(runId, state); }
     }
     return run;
   }
@@ -864,17 +1541,17 @@ export class InputDelivery {
     const owed = new Set(allResolved.map(waitInputId));
     // A resolved wait's input is delivered only by its admitted wake, never as ordinary input.
     // Beside a pending question only messages go with it (hearsay-tools/cezarion#1235).
-    const beside = new Set(this.host.pendingConversationWakes(run, beforeHumanReset).map(input => input.id));
+    const beside = new Set(this.peers.wakeAdmission.pendingConversationWakes(run, beforeHumanReset).map(input => input.id));
     // A refusal queued for a closed session waits for the reopened session's turn boundary: the
     // turn that answers it is the nudge's (hearsay-tools/cezarion#1301), not the opening turn.
     const boundary = state.boundary.atTurnBoundary === state.liveSession.session;
     const queue = (run.agentInputs ?? []).filter(input => input.id !== state.inputState.openingAgentInputId && !wakeIds.has(input.id) && !owed.has(input.id) &&
       (!askPending || beside.has(input.id)) && (boundary || input.purpose !== 'completion-refusal'));
-    const admitted = this.host.line.isAdmitted(runId) && state.boundary.atTurnBoundary === state.liveSession.session;
+    const admitted = this.peers.line.isAdmitted(runId) && state.boundary.atTurnBoundary === state.liveSession.session;
     if (resolved.length && admitted) {
-      const batch = resolvedWaitInputBatch(run, resolved, queue, input => formatAgentInput(input, this.context.store.conversations), { workerStatus: this.host.waitEngine.workerStatus });
+      const batch = resolvedWaitInputBatch(run, resolved, queue, input => formatAgentInput(input, this.context.store.conversations), { workerStatus: this.peers.waitEngine.workerStatus });
       if (!batch) return false;
-      return this.host.submitAgentInput(runId, state, [{ type: 'text', text: batch.text }], batch.inputIds, beforeHumanReset);
+      return this.submitAgentInput(runId, state, [{ type: 'text', text: batch.text }], batch.inputIds, beforeHumanReset);
     }
     // Messages beside a pending question go only with an admitted wake (hearsay-tools/cezarion#1235).
     if (askPending && !admitted) return false;
@@ -885,7 +1562,7 @@ export class InputDelivery {
     const batch = agentInputBatch(queue, input => formatAgentInput(input, this.context.store.conversations));
     if (!batch) return false;
     const text = batch.inputs.map(input => formatAgentInput(input, this.context.store.conversations)).join('\n\n');
-    return this.host.submitAgentInput(runId, state, [{ type: 'text', text }], batch.inputs.map(input => input.id), beforeHumanReset);
+    return this.submitAgentInput(runId, state, [{ type: 'text', text }], batch.inputs.map(input => input.id), beforeHumanReset);
   }
 
   /** Restore active lifecycle/accounting when either Squawk or the backend
@@ -897,15 +1574,15 @@ export class InputDelivery {
     if (!nudgeAwaitsAcknowledgement(state, state.liveSession.session)) retireNudge(state);
     transitionTurnBoundary(state, { kind: 'input-submitted', phase: 'resume', session: state.liveSession.session });
     clearIdleTimer(state);
-    this.host.endParkHold(runId, state);
+    this.peers.subagentWaits.endParkHold(runId, state);
     // A wake command can emit activity before its transport ACK. Keep its park
     // until the durable delivery checkpoint; admission already reserves capacity.
     const owing = this.context.store.getRun(runId);
-    if (owing && this.host.owesWake(owing, beforeHumanReset) && this.host.line.isAdmitted(runId)) return;
+    if (owing && this.peers.wakeAdmission.owesWake(owing, beforeHumanReset) && this.peers.line.isAdmitted(runId)) return;
     // Its waits stay open and a pool member keeps its slot: only a turn end or a terminal path
     // changes either (hearsay-tools/cezarion#1233). Resuming out of waiting clears any Pending Finish.
-    this.host.line.unpark(runId);
-    this.host.move(runId, 'resume', owing?.pendingFinish !== undefined ? { pendingFinish: undefined } : {});
+    this.peers.line.unpark(runId);
+    this.context.store.move(runId, 'resume', owing?.pendingFinish !== undefined ? { pendingFinish: undefined } : {});
     if (state.liveSession.currentStepId) {
       this.context.store.updateStep(runId, state.liveSession.currentStepId, { status: 'running' });
     }
@@ -913,11 +1590,11 @@ export class InputDelivery {
 
   /** A human message into the live session. */
   private deliverMessage(runId: string, content: PastedContent[], messageId?: string, nativeBlocks?: ContentBlock[], saved?: PersistedAttachment[]): boolean {
-    const state = this.host.active.get(runId);
+    const state = this.facade.active.get(runId);
     if (!state?.liveSession.session?.open || state.liveSession.cancelled || state.liveSession.pendingPermissions?.size) return false;
     const run = this.context.store.getRun(runId);
-    if (hasLiveNativeQuestionCard(run, this.host.active)) return false;
-    if (!canProceedWithRun(run, () => this.host.workerExecutionStopped(runId), run => this.host.executionBlockedByRootFinish(run))) return false;
+    if (hasLiveNativeQuestionCard(run, this.facade.active)) return false;
+    if (!this.canProceed(runId, run)) return false;
 
     if (!this.authorizeHumanMessage(runId)) return false;
     const prepared = this.prepareMessageContent(runId, state, content, nativeBlocks, saved);
@@ -939,13 +1616,13 @@ export class InputDelivery {
   private authorizeHumanMessage(runId: string): boolean {
     // Operators can answer any pending ask directly (hearsay-tools/squawk#4779, P2 Option 1);
     // Squawk's fallback question is superseded first so it closes cleanly.
-    this.host.workerQuestions.supersedeWorkerFallback(runId);
+    this.peers.workerQuestions.supersedeWorkerFallback(runId);
     return true;
   }
 
   private prepareMessageContent(runId: string, state: ActiveRun, content: PastedContent[], nativeBlocks?: ContentBlock[], saved?: PersistedAttachment[]) {
     // Persist human attachments before the user-message event so the thread can render them.
-    const persisted = saved ?? this.host.attachments.persistPastedAttachments(runId, content);
+    const persisted = saved ?? this.peers.attachments.persistPastedAttachments(runId, content);
     if (nativeBlocks === undefined) this.recordHumanMessage(runId, state, content, persisted);
 
     // Send paths beside image blocks: backends that drop images still receive usable files.
@@ -983,15 +1660,17 @@ export class InputDelivery {
     startCompletionCycle(state);
     if (answeringAskSeq !== undefined) {
       const answer = prepared.blocks.filter((b): b is Extract<ContentBlock, { type: 'text' }> => b.type === 'text').map(b => b.text).join('\n').trim() || undefined;
-      this.host.workerQuestions.closeAsk(runId, { type: 'human-input-delivered', askSeq: answeringAskSeq, closingInputId: messageId, answer });
-      this.host.workerQuestions.retireQuestionNotice(runId, answeringAskSeq);
+      this.peers.workerQuestions.closeAsk(runId, { type: 'human-input-delivered', askSeq: answeringAskSeq, closingInputId: messageId, answer });
+      this.peers.workerQuestions.retireQuestionNotice(runId, answeringAskSeq);
     }
-    inputReceipts.commitAnswer(this.context, runId, state, { askSeq: answeringAskSeq, bundle }, messageId);
+    this.commitAnswer(runId, state, { askSeq: answeringAskSeq, bundle }, messageId);
     transitionTurnBoundary(state, { kind: 'input-submitted', phase: 'refresh-question', session: state.liveSession.session, pending: hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)) });
     // A native answer or a full bundle leaves remaining messages to steer behind the answer.
     if (answeringAskSeq !== undefined && !state.boundary.pendingHumanAsk) this.flushAgentInputs(runId, beforeHumanReset);
     this.resumeParkedRun(runId, state, beforeHumanReset);
   }
 
-  private retireStaleAnswers(runId: string): RunRecord | undefined { return retireStaleQueuedAnswers(this.context.store, (id, req) => this.host.workerQuestions.retireUnreadParentQuestion(id, req), runId).run; }
+  private retireStaleAnswers(runId: string): RunRecord | undefined {
+    return retireStaleQueuedAnswers(this.context.store, (id, req) => this.peers.workerQuestions.retireUnreadParentQuestion(id, req), runId).run;
+  }
 }

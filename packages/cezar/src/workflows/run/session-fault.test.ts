@@ -3,7 +3,7 @@ import type { AgentSession } from '../../core/agent-runner.ts';
 import type { UiEventSink } from '../../runs/ui-event-sink.ts';
 import { createActiveRun } from '../active-run.ts';
 import { unused } from '../unused.testkit.ts';
-import { createSessionEventHandler, recordSessionFault, type SessionEventHost, type SessionHelperHost } from './session-events.ts';
+import { createSessionEventHandler, type SessionEventDeps } from './session-events.ts';
 import type { ExecutionEmit, RunModuleContext, SessionTurn } from './types.ts';
 
 describe('session fault precedence in the session event handler', () => {
@@ -11,16 +11,16 @@ describe('session fault precedence in the session event handler', () => {
     const interrupt = vi.fn();
     const state = createActiveRun({ cwd: '/work', pendingHumanAsk: false, autonomous: false });
     state.liveSession.attachSession(unused<AgentSession>('session', { interrupt }));
-    const context = unused<RunModuleContext>('context');
+    const context = unused<RunModuleContext>('context', {
+      store: unused<RunModuleContext['store']>('store', { getRun: () => undefined }),
+      disposed: () => false,
+    });
     const turn: SessionTurn = { text: '', scheduleWakeup: undefined, sessionError: undefined };
     const emitted: Parameters<ExecutionEmit>[0][] = [];
-    const host = unused<SessionEventHost>('session event host', {
-      disposedSessionEvent: () => false,
-      handleReceiptEvent: () => false,
-      recordSessionFault: (faulted, faultTurn, message) =>
-        recordSessionFault(context, unused<SessionHelperHost>('session helper host'), faulted, faultTurn, message),
+    const deps = unused<SessionEventDeps>('session event deps', {
+      inputDelivery: unused<SessionEventDeps['inputDelivery']>('input delivery', { handleReceiptEvent: () => false }),
     });
-    const onEvent = createSessionEventHandler(context, host, {
+    const onEvent = createSessionEventHandler(context, deps, {
       runId: 'run', state, turn, stepId: 'task', backend: 'claude', sink: unused<UiEventSink>('sink'),
       tokenBase: 0, emit: event => { emitted.push(event); }, acknowledge: () => true,
     });

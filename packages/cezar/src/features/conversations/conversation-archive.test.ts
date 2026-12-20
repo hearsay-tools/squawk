@@ -63,9 +63,9 @@ describe('archived conversation history', () => {
     f.manager.cancel(w.id);
     await f.manager.awaitRunTermination(w.id, 5_000);
     f.store.updateStep(w.id, 'task', { status: STEP_STATUS.done, sessionId: 'previous-session', backend: 'claude' });
-    const generation = f.store.workerExecutions.commitWorkerExecutionStart(w.id);
+    const generation = f.store.taskExecutions.commitTaskExecutionStart(w.id, { subject: 'worker' });
     setRunStatus(f.store, w.id, RUN_STATUS.done);
-    f.store.workerExecutions.commitWorkerExecutionComplete(w.id, generation);
+    f.store.taskExecutions.commitTaskExecutionComplete(w.id, generation);
     return w;
   }
   function peer(status: RunRecord['status'] = RUN_STATUS.running) {

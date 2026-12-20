@@ -11,7 +11,7 @@ import { groupEntry, killGroups } from '../task-scope/groups.ts';
 import { scopeRecordSchema, type ScopeRecord } from '../task-scope/scope.ts';
 import { TaskScopes } from '../task-scope/task-scopes.ts';
 import { agentTmpDirMayExist, agentTmpDirOwnershipProven } from './agent-tmpdir.ts';
-import type { TaskExecutions, TaskResults, WorkerExecutionRecords, WorkerExecutions } from './ports.ts';
+import type { TaskExecutions, TaskResults } from './ports.ts';
 import { readPrivateRecord, writePrivateRecord } from './private-record-file.ts';
 import { deletionRefusal } from './removal-slots.ts';
 import { storedWorkspaceMatchesWorker } from './task-result-transforms.ts';
@@ -114,7 +114,7 @@ export interface TaskExecutionsState {
  * (`runs/<id>.execution.json`, `.processes.json`, `.scope.json`, `.identity.json`), its
  * `TaskScopes` container, and `workerDeletionEvidence` (E4 S2/S5, E6 S1, ADR 0032).
  */
-export class TaskExecutionsTopic implements TaskExecutions, WorkerExecutions, WorkerExecutionRecords {
+export class TaskExecutionsTopic implements TaskExecutions {
   /** Every task's process scope (ADR 0032): spawn sites, Continue and removal reach it here. */
   readonly scopes: TaskScopes = new TaskScopes({
     readWorkerScope: (id) => this.readTaskScope(id), writeWorkerScope: (id, record) => this.writeTaskScope(id, record),
@@ -561,55 +561,6 @@ export class TaskExecutionsTopic implements TaskExecutions, WorkerExecutions, Wo
   /** Atomically update an existing worker identity (same-runner model/effort override). */
   updateWorkerIdentity(id: string, identity: unknown): void {
     updateWorkerIdentity(this, id, workerExecutionIdentitySchema.parse(identity));
-  }
-
-  readWorkerExecution(id: string): WorkerExecution | undefined {
-    return this.readTaskExecution(id);
-  }
-
-  writeWorkerExecution(id: string, proof: WorkerExecution, fresh = false): void {
-    this.writeTaskExecution(id, proof, fresh);
-  }
-
-  workerResourcesSafe(id: string, generation: string, resourceId: string): boolean {
-    return this.taskResourcesSafe(id, generation, resourceId);
-  }
-
-  workerResourceHolders(id: string, generation: string, resourceId: string,
-    opts: { admittingQueued?: boolean } = {}): 'safe' | number[] {
-    return this.taskResourceHolders(id, generation, resourceId, opts);
-  }
-
-  retainWorkerScratchCleanup(id: string): void {
-    this.retainTaskScratchCleanup(id);
-  }
-
-  workerScratchResourcesSafe(id: string, generation: string, resourceId: string): boolean {
-    return this.taskScratchResourcesSafe(id, generation, resourceId);
-  }
-
-  commitWorkerExecutionStart(id: string): string {
-    return this.commitTaskExecutionStart(id, { subject: 'worker' });
-  }
-
-  readWorkerProcesses(id: string, generation: string): WorkerProcessRecord | 'absent' | 'unknown' {
-    return this.readTaskProcesses(id, generation);
-  }
-
-  readWorkerScope(id: string): ScopeRecord | 'absent' | 'unknown' {
-    return this.readTaskScope(id);
-  }
-
-  writeWorkerScope(id: string, record: ScopeRecord): void {
-    this.writeTaskScope(id, record);
-  }
-
-  appendWorkerProcess(id: string, generation: string, pid: number, pgid?: number): boolean {
-    return this.appendTaskProcess(id, generation, pid, pgid);
-  }
-
-  commitWorkerExecutionComplete(id: string, generation: string, opts: { interrupted?: boolean } = {}): boolean {
-    return this.commitTaskExecutionComplete(id, generation, opts);
   }
 
   /** A deleted child's receipt replaces the private proof only after the deletion checkpoint. */

@@ -5,7 +5,7 @@ import { codexRunner } from '../runners/codex/definition.ts';
 import { opencodeRunner } from '../runners/opencode/definition.ts';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -16,6 +16,8 @@ import { fixtureWork } from '../workflows/fixture-manager.testkit.ts';
 import './created-runners.testkit.ts';
 import { HARNESS_ADAPTERS, waitFor } from './harness-parity-core.testkit.ts';
 import { withOwnedInputRun } from './worker-parity-core.testkit.ts';
+import { waitForRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
+import { fileIncludes } from '../file-text.testkit.ts';
 
 sealTestRunners(claudeRunner, codexRunner, opencodeRunner);
 
@@ -58,7 +60,7 @@ describe('unread agent input is resubmitted (#505)', () => {
         const input = late(parentRunId);
         manager.steerWorker(runId, input);
         // The gated window is still open: the steer was accepted inside the turn.
-        await waitFor(() => !!store.getRun(runId)?.agentInputs?.[0]?.deliveredAt, 10_000);
+        await waitForRunWrite(store.lifecycle, () => expect(store.getRun(runId)?.agentInputs?.[0]?.deliveredAt).toBeDefined());
         release();
         await waitFor(() => !!store.getRun(runId)?.agentInputs?.[0]?.consumedAt, 15_000);
         expect(store.eventLog.readEvents(runId).some(e => e.type === 'note' && String(e.message).includes('did not read'))).toBe(true);
@@ -82,7 +84,7 @@ describe('unread agent input is resubmitted (#505)', () => {
         await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes('late window')));
         manager.steerWorker(runId, late(parentRunId));
         // The gated window is still open: the steer was accepted inside the turn.
-        await waitFor(() => !!store.getRun(runId)?.agentInputs?.[0]?.deliveredAt, 10_000);
+        await waitForRunWrite(store.lifecycle, () => expect(store.getRun(runId)?.agentInputs?.[0]?.deliveredAt).toBeDefined());
         release();
         await waitFor(() => !!store.getRun(runId)?.agentInputs?.[0]?.consumedAt, 15_000);
         await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes('late parent guidance')), 15_000);
@@ -109,7 +111,7 @@ describe('unread agent input is resubmitted (#505)', () => {
         fixture.manager.steerWorker(runId, input);
         // The gated hold keeps the turn open: the steer was accepted inside it, and the restart
         // below ends the turn before the mock could read it. No timer decides.
-        await waitFor(() => !!fixture.store.getRun(runId)?.agentInputs?.[0]?.deliveredAt, 10_000);
+        await waitForRunWrite(fixture.store.lifecycle, () => expect(fixture.store.getRun(runId)?.agentInputs?.[0]?.deliveredAt).toBeDefined());
         expect(fixture.store.getRun(runId)?.agentInputs?.[0]).toMatchObject({ awaitingRead: true });
         // The resumed session replays the steer-tool scenario, whose hold uses the same gate:
         // release it once the old session is gone and before the new one spawns.
@@ -159,7 +161,7 @@ describe('unread agent input is resubmitted (#505)', () => {
         // The steer POST is on the mock's request wire while the gated window still holds the
         // turn; its acknowledgement is deliberately still pending,
         // so the delivery checkpoint cannot be the release signal here.
-        await waitFor(() => existsSync(wire) && readFileSync(wire, 'utf8').includes('late parent guidance'), 10_000);
+        await fileIncludes(wire, 'late parent guidance');
         release();
         await waitFor(() => !!store.getRun(runId)?.agentInputs?.[0]?.consumedAt, 20_000);
         await waitFor(() => store.getRun(runId)?.status === 'waiting', 20_000);
@@ -184,7 +186,7 @@ describe('unread agent input is resubmitted (#505)', () => {
         manager.steerWorker(runId, late(parentRunId));
         // The gated window is still open: the steer was accepted inside the turn, so the turn's
         // end requeues it and reaches the injected requeue failure, never a fresh turn's read.
-        await waitFor(() => !!store.getRun(runId)?.agentInputs?.[0]?.deliveredAt, 10_000);
+        await waitForRunWrite(store.lifecycle, () => expect(store.getRun(runId)?.agentInputs?.[0]?.deliveredAt).toBeDefined());
         release();
         await waitFor(() => !manager.isActive(runId), 15_000);
         expect(store.getRun(runId)?.status).toBe('failed');

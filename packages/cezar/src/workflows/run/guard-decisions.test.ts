@@ -4,8 +4,9 @@ import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-fac
 import type { RunRecord } from '../../runs/store.ts';
 import { createActiveRun } from '../active-run.ts';
 import { workerExecutionStopped } from './run-guards.ts';
-import { staleContinuationDisposition } from './continuation-session.ts';
-import { sessionCloseKeepsWaiting, terminalScratchDisposition } from './run-settlement.ts';
+import { staleContinuationDisposition } from './session-runtime.ts';
+import { sessionCloseKeepsWaiting } from './run-finish.ts';
+import { terminalScratchDisposition } from './task-cleanup.ts';
 import { latchInputFault } from './input-delivery.ts';
 import { selectSessionFault } from './session-events.ts';
 

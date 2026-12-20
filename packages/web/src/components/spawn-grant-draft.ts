@@ -1,4 +1,4 @@
-import type { ConfiguredSpawnGrant } from '@hearsay-tools/squawk/plugin/contract/spawn-grant'
+import type { ConfiguredSpawnGrant } from '@open-mercato/cezar-api-client/contract/spawn-grant'
 
 export type WorkspaceKindsChoice = 'both' | 'shared' | 'owned-isolated' | 'none'
 export type HopKey = 'hop1' | 'hop2' | 'hop3'
@@ -150,3 +150,17 @@ export function effectiveDepthSummary(grant: ConfiguredSpawnGrant): string {
   if (!hop3Active) return '2 hops · Root → L1 → L2'
   return '3 hops · Root → L1 → L2 → L3'
 }
+
+/** Shared pure helpers exported to plugin screens through `cockpit-kit`. */
+export const spawnGrantDraft = Object.freeze({
+  DEFAULT_SPAWN_GRANT,
+  FAMILY_CREATION_CAP,
+  MAX_LIVE_WORKERS,
+  draftToGrant,
+  effectiveDepthSummary,
+  grantToDraft,
+  isDefaultSpawnGrant,
+  sameSpawnGrant,
+  updateHopKinds,
+  updateHopLive,
+})

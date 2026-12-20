@@ -7,10 +7,6 @@ import type { RunRecord, RunStore, StepState } from '../../runs/store.ts';
 import type { ActiveRun } from '../active-run.ts';
 import { resolveRunnerId } from '../../core/runner-registry.ts';
 
-export interface UsageAccountingHost {
-  isDisposedDelegatedRun(runId: string): boolean;
-}
-
 // These capabilities stay in this module. Static initialization grants access to private
 // state without adding a public mutation method to a group, invocation or read facade.
 let invocationWrites: {
@@ -243,9 +239,9 @@ export function persistUsageCheckpoint(
  * a run can hold several sessions (multiple agent steps, Continue) and the
  * record keeps the highest water mark across all of them.
  */
-export function recordUsagePeaks(store: RunStore, host: UsageAccountingHost, runId: string): void {
+export function recordUsagePeaks(store: RunStore, isDisposedDelegatedRun: (runId: string) => boolean, runId: string): void {
   const peaks = unregisterRunProcess(runId);
-  if (!peaks || host.isDisposedDelegatedRun(runId)) return;
+  if (!peaks || isDisposedDelegatedRun(runId)) return;
   const run = store.getRun(runId);
   store.updateRun(runId, {
     peakRssBytes: Math.max(run?.peakRssBytes ?? 0, peaks.peakRssBytes),

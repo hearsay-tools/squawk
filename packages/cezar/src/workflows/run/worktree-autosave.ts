@@ -9,7 +9,6 @@ interface WorktreeAutosaveHost {
   holdForMaintenance(runIds: readonly string[]): (() => void) | null;
   reapTerminalScratch(runId: string): void;
   releaseSlot(): void;
-  saveWorktree(runId: string, state: ActiveRun, reason: AutosaveReason): Promise<void>;
   trackTurn(runId: string, task: Promise<void>): void;
 }
 
@@ -164,7 +163,7 @@ export class WorktreeAutosave {
     if (!periodicAutosaveEnabled()) return;
     if (state.liveSession.cwd === this.context.repoRoot || state.autosave.autosaveTimer || state.liveSession.sharesDirectory) return;
     state.autosave.armAutosave(() => {
-      const task = this.host.saveWorktree(runId, state, 'periodic');
+      const task = this.saveWorktree(runId, state, 'periodic');
       this.host.trackTurn(runId, task);
     });
   }

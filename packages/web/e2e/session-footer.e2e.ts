@@ -177,6 +177,14 @@ it('scrolls a keyboard-focused transcript control above the desktop footer', () 
   })()`)
   browser.waitForFunction(`document.activeElement === document.getElementById('footer-focus-start') && window.__footerFocusTarget.isConnected`)
   browser.press('Tab')
+  // The page's answer to Tab is the covered button scrolled clear of the header and the dock,
+  // where a tap would hit it. Focus is checked with that layout once it holds still.
+  browser.waitForFunction(`(() => {
+    const button = window.__footerFocusTarget, box = button.getBoundingClientRect();
+    const header = document.querySelector('[data-slot="run-header"]').getBoundingClientRect();
+    const footer = document.querySelector('[data-slot="thread-dock"]').getBoundingClientRect();
+    return box.top >= header.bottom && box.bottom <= footer.top && button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  })()`)
   browser.evaluate(`document.getElementById('footer-focus-start').remove()`)
   expect(waitForSettledSample(browser, `(() => {
     const button = window.__footerFocusTarget, box = button.getBoundingClientRect();

@@ -19,7 +19,9 @@ import { hostsLiveSharedWorker } from '../../runs/shared-hosts.ts';
 import { descendantWorkers } from '../../runs/supervised.ts';
 import { setRunStatus } from '../../runs/run-store.testkit.ts';
 import { scopeFixtureProcesses } from '../../task-scope/process-scope.testkit.ts';
-import { QUICK_TASK_WORKFLOW } from '../../workflows/types.ts';
+import { ConversationsService } from '../conversations/service.ts';
+import { testHome } from '../../home/test-home.testkit.ts';
+import { QUICK_TASK_WORKFLOW, type WorkflowDef } from '../../workflows/types.ts';
 import { workerCleanups } from '../../workspaces/task-cleanup.ts';
 import { workersInstructions } from './launch-part.ts';
 import { fixture } from './service-engine.testkit.ts';
@@ -177,7 +179,7 @@ describe('per-project task grants', { timeout: 90_000 }, () => {
     expect(workersInstructions({ ...baseRun, spawnGrant: { kinds: ['owned-isolated', 'shared'], live: 8 } }, 'claude', true))
       .toContain('Workers you start cannot spawn sub-workers.');
     expect(workersInstructions({ ...baseRun, spawnGrant: { kinds: [], live: 0 }, maySpawn: false }, 'claude', true))
-      .toContain('This task holds no spawn grant under the project configuration');
+      .toContain('This task holds no spawn grant under the workflow or project configuration');
 
     const nestedWorkerPrompt = workersInstructions(
       { ...baseRun, delegationRole: 'worker', supervisorRunId: randomUUID(), spawnGrant: { kinds: ['owned-isolated', 'shared'], live: 3, children: { kinds: ['shared'], live: 1 } } },
@@ -195,5 +197,138 @@ describe('per-project task grants', { timeout: 90_000 }, () => {
     );
     expect(sharedOnlyWorkerPrompt).toContain('up to 2 shared-workspace Squawk workers at a time');
     expect(sharedOnlyWorkerPrompt).not.toContain('Omitting --workspace uses');
+  });
+
+  it('applies workflow allowWorkers/allowMessaging above project config while still honoring explicit per-task overrides', () => {
+    writeSquawkConfig({ allowWorkers: false, allowMessaging: false });
+    const workflow: WorkflowDef = {
+      ...QUICK_TASK_WORKFLOW,
+      name: 'campaign-access',
+      source: 'file',
+      allowWorkers: true,
+      allowMessaging: true,
+    };
+
+    const fromWorkflow = f.manager.startRun(workflow, { task: 'from workflow', worktree: false });
+    expect(run(fromWorkflow.id)).toMatchObject({ allowWorkers: true, allowMessaging: true });
+
+    const explicitOverride = f.manager.startRun(workflow, {
+      task: 'explicit override',
+      worktree: false,
+      allowWorkers: false,
+      allowMessaging: false,
+    });
+    expect(run(explicitOverride.id)).toMatchObject({ allowWorkers: false, allowMessaging: false });
+  });
+
+  it('uses workflow spawnGrant on turn-1 system prompt and root delegation init even when project config is tighter', async () => {
+    writeSquawkConfig({ spawnGrant: { kinds: ['shared'], live: 1 } });
+    const threeHop: SpawnGrant = {
+      kinds: ['owned-isolated', 'shared'],
+      live: 6,
+      children: {
+        kinds: ['shared'],
+        live: 2,
+        children: { kinds: ['shared'], live: 1 },
+      },
+    };
+    const workflow: WorkflowDef = {
+      ...QUICK_TASK_WORKFLOW,
+      name: 'epic-campaign-test',
+      source: 'file',
+      spawnGrant: threeHop,
+    };
+
+    const root = f.manager.startRun(workflow, { task: 'campaign root', worktree: false });
+    await f.releaseAdmission();
+    await until(() => sessions.length >= 1 && run(root.id).delegation?.role === 'root');
+
+    // Turn-1 system prompt already reflects the workflow grant (not the tighter project grant).
+    expect(sessions[0]!.spec.systemPrompt).toContain('At most 6 outstanding workers for this task (32 across the family)');
+    expect(sessions[0]!.spec.systemPrompt).toContain('further nesting is allowed within the family 32-worker cap');
+    const rootDelegation = run(root.id).delegation;
+    expect(rootDelegation?.role === 'root' && rootDelegation.spawnGrant).toEqual(threeHop);
+  });
+
+  it('honors zero-grant workflow override even when project allows workers', async () => {
+    const workflow: WorkflowDef = {
+      ...QUICK_TASK_WORKFLOW,
+      name: 'no-workers-grant',
+      source: 'file',
+      spawnGrant: { kinds: [], live: 0 },
+    };
+
+    const root = f.manager.startRun(workflow, { task: 'no spawn root', worktree: false });
+    await f.releaseAdmission();
+    await until(() => sessions.length >= 1 && run(root.id).delegation?.role === 'root');
+
+    expect(sessions[0]!.spec.systemPrompt).toContain('This task holds no spawn grant under the workflow or project configuration');
+    sessions[0]!.finish();
+    expect(await f.manager.awaitRunTermination(root.id, 15_000)).toBe(true);
+    setRunStatus(f.store, root.id, RUN_STATUS.running);
+    await expect(f.service.spawn(callerOf(root.id), { task: 'blocked', workspace: 'shared', requestId: randomUUID() }))
+      .rejects.toMatchObject({ code: 'denied_scope', message: NO_SPAWN_GRANT });
+  });
+
+  it('stamps workflow spawnGrant when a peer message provisions an unstarted root task early', async () => {
+    writeSquawkConfig({ spawnGrant: { kinds: ['shared'], live: 1 } });
+    const workflowGrant: SpawnGrant = {
+      kinds: ['owned-isolated', 'shared'],
+      live: 8,
+      children: { kinds: ['owned-isolated', 'shared'], live: 4, children: { kinds: ['shared'], live: 1 } },
+    };
+    const recipient = f.manager.startRun(
+      { ...QUICK_TASK_WORKFLOW, name: 'queued-campaign', source: 'file', spawnGrant: workflowGrant },
+      { task: 'queued recipient', worktree: false },
+    );
+    expect(run(recipient.id).delegation).toBeUndefined();
+
+    const conversations = new ConversationsService();
+    conversations.registerProject({ home: testHome(), id: 'project', root: f.root, store: f.store, manager: f.manager });
+    await conversations.send(f.caller, {
+      id: randomUUID(),
+      recipientRunId: recipient.id,
+      kind: 'progress',
+      text: 'heads up before first turn',
+      timeoutSeconds: 600,
+    });
+
+    const delegation = run(recipient.id).delegation;
+    expect(delegation?.role === 'root' && delegation.spawnGrant).toEqual(workflowGrant);
+  });
+
+  it('prevents a worker from escalating grants via --workflow and strips root delegation keys from worker workflowDef', async () => {
+    const dir = join(f.root, '.ai', 'squawk', 'workflows');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'epic-campaign.yaml'), [
+      'name: epic-campaign',
+      'allowWorkers: true',
+      'allowMessaging: true',
+      'spawnGrant:',
+      '  kinds: [owned-isolated, shared]',
+      '  live: 32',
+      '  children:',
+      '    kinds: [owned-isolated, shared]',
+      '    live: 16',
+      '    children:',
+      '      kinds: [shared]',
+      '      live: 1',
+      'steps:',
+      '  - id: task',
+      '    prompt: "{{task}}"',
+    ].join('\n'), 'utf8');
+
+    // f.parent has default root grant (children get { kinds: ['shared'], live: 1 }).
+    const { workerId } = await f.service.spawn(f.caller, {
+      task: 'spawned with privileged workflow',
+      workspace: 'shared',
+      workflow: 'epic-campaign',
+      requestId: randomUUID(),
+    });
+    const worker = run(workerId);
+    expect(worker.delegation?.role === 'worker' && worker.delegation.spawnGrant).toEqual({ kinds: ['shared'], live: 1 });
+    expect(worker.workflowDef?.spawnGrant).toBeUndefined();
+    expect(worker.workflowDef?.allowWorkers).toBeUndefined();
+    expect(worker.workflowDef?.allowMessaging).toBeUndefined();
   });
 });

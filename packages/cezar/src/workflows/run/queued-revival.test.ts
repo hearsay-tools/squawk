@@ -7,13 +7,33 @@ import { RunStore } from '../../runs/store.ts';
 import { testHome } from '../../home/test-home.testkit.ts';
 import { WorkspaceSemaphore } from '../../workspace/semaphore.ts';
 import { noRunners } from '../../core/runners-under-test.testkit.ts';
+import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
+import { claudeRunner } from '../../runners/claude/definition.ts';
+import { codexRunner } from '../../runners/codex/definition.ts';
 import { TrackedWork } from './tracked-work.ts';
-import { reviveQueuedRun, type QueuedRevivalHost } from './queued-revival.ts';
+import { RunControl } from './run-control.ts';
 import type { RunModuleContext } from './types.ts';
+import { unused } from '../unused.testkit.ts';
 import { removedRunnerMessage } from '@open-mercato/cezar-contract/runner';
+
+sealTestRunners(claudeRunner, codexRunner);
 
 let root: string | undefined;
 afterEach(() => { if (root) rmSync(root, { recursive: true, force: true }); root = undefined; });
+
+function makeControl(
+  context: RunModuleContext,
+  enqueueContinuation: ConstructorParameters<typeof RunControl>[2]['line']['enqueueContinuation'],
+  enqueueJob: ConstructorParameters<typeof RunControl>[2]['line']['enqueueJob'],
+) {
+  type ControlArgs = ConstructorParameters<typeof RunControl>;
+  const facade = unused<ControlArgs[1]>('control facade', { isActive: () => false });
+  const peers = unused<ControlArgs[2]>('control peers', {
+    workerExecutions: unused<ControlArgs[2]['workerExecutions']>('worker executions', { isStopped: () => false }),
+    line: unused<ControlArgs[2]['line']>('run line', { enqueueContinuation, enqueueJob }),
+  });
+  return new RunControl(context, facade, peers);
+}
 
 // hearsay-tools/squawk#3337: a queued fresh-session retry revives as its continuation, never as the job.
 it('revives a queued continuation with no earlier session as that continuation', async () => {
@@ -30,10 +50,7 @@ it('revives a queued continuation with no earlier session as that continuation',
   const run = makeRunRecord({ id: created.id, status: RUN_STATUS.queued, runner: 'codex', steps, workflowCursor: { stepId: 'build', mode: 'resume' as const }, autoResumeReason: 'provider-error',
     continuationMessage: { id: 'continue-1', text: 'A provider error stopped this step. Your instructions: build it', origin: 'lifecycle', createdAt: new Date().toISOString() } });
   const enqueueContinuation = vi.fn(); const enqueueJob = vi.fn();
-  const host = { isActive: () => false, workerExecutionStopped: () => false, isSyntheticContinuation: (_run: unknown, step: { synthetic?: string }) => step.synthetic === 'continuation',
-    workerStep: () => undefined, resumableSessionId: () => undefined, restartContinuationPrompt: 'Continue.', enqueueContinuation, enqueueJob,
-    reviveWorkflow: async () => null } as unknown as QueuedRevivalHost;
-  await reviveQueuedRun(context, host, run, 'queue watchdog');
+  await makeControl(context, enqueueContinuation, enqueueJob).reviveQueuedRun(run, 'queue watchdog');
   expect(enqueueJob).not.toHaveBeenCalled();
   expect(enqueueContinuation).toHaveBeenCalledWith(run.id, expect.objectContaining({ stepId: 'continue-1', sessionId: undefined, backend: 'claude',
     prompt: expect.stringContaining('Your instructions: build it') }));
@@ -49,10 +66,8 @@ it('fails a queued task saved on a removed runner instead of starting it on the 
     steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent }] });
   const run = makeRunRecord({ id: created.id, status: RUN_STATUS.queued, removedRunner: 'cursor',
     steps: [makeStepState({ id: 'task', kind: STEP_KIND.agent, status: STEP_STATUS.pending })] });
-  const enqueueContinuation = vi.fn(); const enqueueJob = vi.fn(); const move = vi.fn();
-  const host = { isActive: () => false, workerExecutionStopped: () => false, isSyntheticContinuation: () => false,
-    enqueueContinuation, enqueueJob, move, reviveWorkflow: async () => ({ name: 'quick-task', steps: [] }) } as unknown as QueuedRevivalHost;
-  await reviveQueuedRun(context, host, run, 'cezar restarted');
+  const enqueueContinuation = vi.fn(); const enqueueJob = vi.fn(); const move = vi.spyOn(store, 'move');
+  await makeControl(context, enqueueContinuation, enqueueJob).reviveQueuedRun(run, 'cezar restarted');
   expect(enqueueJob).not.toHaveBeenCalled();
   expect(enqueueContinuation).not.toHaveBeenCalled();
   expect(move).toHaveBeenCalledWith(run.id, 'fail-start', expect.objectContaining({ error: removedRunnerMessage('cursor') }));
@@ -71,11 +86,9 @@ it.each([false, true])('leaves a task queued on an unregistered runner queued an
     ...(continuation ? [makeStepState({ id: 'continue-1', kind: STEP_KIND.agent, status: STEP_STATUS.pending, synthetic: 'continuation' })] : [])];
   const run = makeRunRecord({ id: created.id, status: RUN_STATUS.queued, removedRunner: 'gemini', steps });
   const before = JSON.stringify(store.getRun(created.id));
-  const enqueueContinuation = vi.fn(); const enqueueJob = vi.fn(); const move = vi.fn(); const checkpointRestartContext = vi.fn();
-  const host = { isActive: () => false, workerExecutionStopped: () => false, isSyntheticContinuation: (_run: unknown, step: { synthetic?: string }) => step.synthetic === 'continuation',
-    enqueueContinuation, enqueueJob, move, checkpointRestartContext, reviveWorkflow: async () => ({ name: 'quick-task', steps: [] }) } as unknown as QueuedRevivalHost;
-  await reviveQueuedRun(context, host, run, 'cezar restarted');
-  for (const call of [enqueueJob, enqueueContinuation, move, checkpointRestartContext]) expect(call).not.toHaveBeenCalled();
+  const enqueueContinuation = vi.fn(); const enqueueJob = vi.fn(); const move = vi.spyOn(store, 'move'); const updateRun = vi.spyOn(store, 'updateRun');
+  await makeControl(context, enqueueContinuation, enqueueJob).reviveQueuedRun(run, 'cezar restarted');
+  for (const call of [enqueueJob, enqueueContinuation, move, updateRun]) expect(call).not.toHaveBeenCalled();
   expect(JSON.stringify(store.getRun(created.id))).toBe(before);
   expect(store.eventLog.readEvents(created.id)).toEqual([]);
 });
@@ -95,10 +108,7 @@ it('revives a continuation queued after a removed-runner step as a new session',
   const run = makeRunRecord({ id: created.id, status: RUN_STATUS.queued, runner: 'claude', steps,
     continuationMessage: { id: 'continue-1', text: 'keep going', origin: 'human', createdAt: new Date().toISOString() } });
   const enqueueContinuation = vi.fn();
-  const host = { isActive: () => false, workerExecutionStopped: () => false, isSyntheticContinuation: (_run: unknown, step: { synthetic?: string }) => step.synthetic === 'continuation',
-    workerStep: () => undefined, resumableSessionId: () => 'plan-session', restartContinuationPrompt: 'Continue.', enqueueContinuation, enqueueJob: vi.fn(),
-    reviveWorkflow: async () => null } as unknown as QueuedRevivalHost;
-  await reviveQueuedRun(context, host, run, 'queue watchdog');
+  await makeControl(context, enqueueContinuation, vi.fn()).reviveQueuedRun(run, 'queue watchdog');
   expect(enqueueContinuation).toHaveBeenCalledWith(run.id, expect.objectContaining({ stepId: 'continue-1', sessionId: undefined, backend: 'claude' }));
 });
 
@@ -122,10 +132,7 @@ async function reviveSessionWithoutBackend(options: { heldBackend: 'claude' | 'c
   const created = store.createRun({ title: 'held', task: 'build it', workflow: 'quick-task', steps: [] });
   const run = sessionWithoutBackendRun(created.id, options);
   const enqueueContinuation = vi.fn();
-  const host = { isActive: () => false, workerExecutionStopped: () => false, isSyntheticContinuation: (_run: unknown, step: { synthetic?: string }) => step.synthetic === 'continuation',
-    workerStep: () => undefined, resumableSessionId: () => 'plan-session', restartContinuationPrompt: 'Continue.', enqueueContinuation, enqueueJob: vi.fn(),
-    reviveWorkflow: async () => null } as unknown as QueuedRevivalHost;
-  await reviveQueuedRun(context, host, run, 'queue watchdog');
+  await makeControl(context, enqueueContinuation, vi.fn()).reviveQueuedRun(run, 'queue watchdog');
   return { run, enqueueContinuation };
 }
 

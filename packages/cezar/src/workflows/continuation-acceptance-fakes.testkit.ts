@@ -28,7 +28,6 @@ export function acceptanceOver(store: RunStore, repoRoot: string): {
   });
   const host = unused<Args[1]>('ContinuationAcceptance.host', {
     isActive: () => false,
-    move: (id, exit, patch) => store.move(id, exit, patch),
     executionBlockedByRootFinish: () => false,
     finishWorkerExecution: vi.fn<Args[1]['finishWorkerExecution']>(async () => undefined),
     clearWakeBackoff: vi.fn(),

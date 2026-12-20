@@ -65,6 +65,7 @@ import {
   WbWorkflowSwitcher,
 } from './workflows-builder-sections'
 import { useWorkflowDraft } from './use-workflow-draft'
+import { useWorkflowDelegationState, WorkflowDelegationSection } from './workflow-delegation-section'
 import { type AddStepKind, WbAddStepDialog } from './workflows-step-authoring'
 import { WorkflowsLoading } from './workflows-loading'
 
@@ -100,17 +101,33 @@ function emptyDraft(): Draft {
   return { name: 'my-workflow', description: '', steps: [] }
 }
 
+function delegationOf(source: Pick<Draft, 'allowWorkers' | 'allowMessaging' | 'spawnGrant'> | undefined) {
+  if (!source) return undefined
+  return {
+    ...(source.allowWorkers !== undefined ? { allowWorkers: source.allowWorkers } : {}),
+    ...(source.allowMessaging !== undefined ? { allowMessaging: source.allowMessaging } : {}),
+    ...(source.spawnGrant !== undefined ? { spawnGrant: structuredClone(source.spawnGrant) } : {}),
+  }
+}
+
 function draftFrom(workflow: WorkflowDef): Draft {
   return {
     name: workflow.name,
     description: workflow.description ?? '',
+    ...delegationOf(workflow),
     steps: structuredClone(workflow.steps ?? []),
   }
 }
 
-/** Why Save is off, when it is: nothing changed, or a Prompt or Command step has blank text the
- *  server would refuse (hearsay-tools/squawk#4451). */
-function saveCueText(unchanged: boolean, steps: readonly WorkflowStepDef[]): string | undefined {
+function initialWorkflowDraft(list: readonly WorkflowDef[], routeName: string | undefined) {
+  const wanted = (routeName ? list.find((w) => w.name === routeName) : undefined) ?? list.find((w) => w.source === 'file')
+  return { draft: wanted ? draftFrom(wanted) : emptyDraft(), loadedName: wanted?.name }
+}
+
+/** Why Save is off, when it is: invalid delegation limits, nothing changed, or a Prompt or
+ *  Command step has blank text the server would refuse (hearsay-tools/squawk#4451). */
+function saveCueText(unchanged: boolean, steps: readonly WorkflowStepDef[], hasGrantError: boolean): string | undefined {
+  if (hasGrantError) return 'Fix delegation layer limits'
   if (unchanged) return 'No unsaved changes'
   return hasBlankTextStep(steps) ? 'A step has no text' : undefined
 }
@@ -128,7 +145,8 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
   const uiStateQuery = useUiState()
   const queryClient = useQueryClient()
 
-  const canvas = useWorkflowDraft()
+  const delegation = useWorkflowDelegationState()
+  const canvas = useWorkflowDraft(delegation.hasGrantError, delegation.reset)
   const { draft, setDraft } = canvas
   const [query, setQuery] = useState('')
   const [addOpen, setAddOpen] = useState(false)
@@ -163,11 +181,8 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
   // yet → an empty canvas + the drop hint.
   useEffect(() => {
     if (draft !== null || workflowsQuery.data === undefined) return
-    const list = workflowsQuery.data.workflows
-    const wanted =
-      (routeName ? list.find((w) => w.name === routeName) : undefined) ??
-      list.find((w) => w.source === 'file')
-    canvas.replace(wanted ? draftFrom(wanted) : emptyDraft(), wanted?.name)
+    const initial = initialWorkflowDraft(workflowsQuery.data.workflows, routeName)
+    canvas.replace(initial.draft, initial.loadedName)
   }, [draft, workflowsQuery.data, routeName, canvas.replace])
 
   const setSteps = (steps: WorkflowStepDef[]) =>
@@ -176,7 +191,13 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
   const importMutation = useMutation({
     mutationFn: (yaml: string) => parseWorkflow(yaml),
     onSuccess: (parsed) => {
-      setDraft({ name: parsed.name, description: parsed.description ?? '', steps: parsed.steps })
+      delegation.reset()
+      setDraft({
+        name: parsed.name,
+        description: parsed.description ?? '',
+        ...delegationOf(parsed),
+        steps: parsed.steps,
+      })
       setImportOpen(false)
       setImportText('')
       setImportError('')
@@ -210,16 +231,17 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
   })
 
   const save = useMutation({
-    // The canvas as it was sent: edits made while the save runs stay unsaved.
-    onMutate: () => canvas.sending(),
+    // The canvas and delegation revision as sent: edits made while the save runs stay unsaved.
+    onMutate: () => ({ canvas: canvas.sending(), grantRevision: delegation.snapshotRevision() }),
     mutationFn: (overwrite: boolean) =>
       createWorkflow({
-        ...saveBody(draft?.name ?? '', draft?.description ?? '', draft?.steps ?? []),
+        ...saveBody(draft?.name ?? '', draft?.description ?? '', draft?.steps ?? [], draft ?? undefined),
         ...(overwrite ? { overwrite: true } : {}),
       }),
     onSuccess: (saved, _overwrite, sent) => {
       setConfirmOverwrite(false)
-      canvas.saved(sent)
+      if (sent) delegation.resetIfRevision(sent.grantRevision)
+      canvas.saved(sent?.canvas)
       toast(`Saved — ${saved.path.split('/').pop() ?? saved.path}`)
       // The chips + the Delete button now reflect the file (and the /new picker lists it).
       void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
@@ -234,6 +256,7 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
     mutationFn: (workflowName: string) => deleteWorkflow(workflowName),
     onSuccess: (_, workflowName) => {
       setConfirmDelete(false)
+      delegation.reset()
       toast(`Deleted "${workflowName}".`)
       canvas.replace(emptyDraft(), undefined)
       void queryClient.invalidateQueries({ queryKey: queryKeys.workflows })
@@ -268,11 +291,11 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
   const steps = draft.steps
   const trimmedName = draft.name.trim()
   const savedFile = workflows.find((w) => w.name === trimmedName && w.source === 'file')
-  const yaml = workflowYaml(draft.name, draft.description, steps)
+  const yaml = workflowYaml(draft.name, draft.description, steps, draft)
   // A saved file whose canvas still matches it has nothing to save; any edit, a new name or an
   // unsaved canvas turns Save back on.
-  const unchanged = savedFile !== undefined && workflowYaml(savedFile.name, savedFile.description ?? '', savedFile.steps ?? []) === yaml
-  const saveCue = saveCueText(unchanged, steps)
+  const unchanged = savedFile !== undefined && workflowYaml(savedFile.name, savedFile.description ?? '', savedFile.steps ?? [], savedFile) === yaml
+  const saveCue = saveCueText(unchanged, steps, delegation.hasGrantError)
 
   /** Palette → canvas, at `at` (or the end). One rule for drop, click and keyboard: the
    *  server's 8-step limit answers a toast, never a silent no-op. */
@@ -324,7 +347,11 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
     autoPlan.mutate(text)
   }
 
-  const runSave = () => {
+  const submitSave = (overwrite: boolean) => {
+    if (delegation.hasGrantError) {
+      setConfirmOverwrite(false)
+      return
+    }
     if (trimmedName === '') {
       nameInput.current?.focus()
       return
@@ -333,7 +360,7 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
       toast('Add at least one step first.', { tone: 'danger' })
       return
     }
-    save.mutate(false)
+    save.mutate(overwrite)
   }
 
   const exportYaml = () => {
@@ -380,7 +407,7 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
               className="disabled:text-muted-foreground disabled:opacity-100"
               disabled={save.isPending || saveCue !== undefined}
               aria-describedby={saveCue ? saveCueId : undefined}
-              onClick={runSave}
+              onClick={() => submitSave(false)}
             >
               <CheckIcon aria-hidden="true" className="size-4" />
               Save workflow
@@ -464,37 +491,49 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
           />
 
           <div className="grid min-w-0 items-start gap-[22px] @min-[700px]:grid-cols-[minmax(0,1fr)_300px]">
-            <section data-slot="wb-main" className="min-w-0 rounded-xl border border-border bg-card p-5">
-              <p className="text-xs text-muted-foreground" title={`A workflow holds at most ${WB_MAX_STEPS} steps`}>
-                Steps · {steps.length} of {WB_MAX_STEPS} max
-                <span data-slot="wb-count" className="sr-only">
-                  {stepCountLabel(steps)}
-                </span>
-              </p>
-              <Canvas
-                steps={steps}
-                skills={skills}
-                dragging={dragging !== null}
-                overId={overId}
-                activeStepId={dragging?.type === 'step' ? dragging.step.id : null}
-                onRemove={(index) => setSteps(removeStep(steps, index))}
-                onTextChange={(index, text) => setSteps(setStepText(steps, index, text))}
-                onMove={(from, to) => setSteps(moveStep(steps, from, to))}
+            <div className="flex min-w-0 flex-col gap-4">
+              <section data-slot="wb-main" className="min-w-0 rounded-xl border border-border bg-card p-5">
+                <p className="text-xs text-muted-foreground" title={`A workflow holds at most ${WB_MAX_STEPS} steps`}>
+                  Steps · {steps.length} of {WB_MAX_STEPS} max
+                  <span data-slot="wb-count" className="sr-only">
+                    {stepCountLabel(steps)}
+                  </span>
+                </p>
+                <Canvas
+                  steps={steps}
+                  skills={skills}
+                  dragging={dragging !== null}
+                  overId={overId}
+                  activeStepId={dragging?.type === 'step' ? dragging.step.id : null}
+                  onRemove={(index) => setSteps(removeStep(steps, index))}
+                  onTextChange={(index, text) => setSteps(setStepText(steps, index, text))}
+                  onMove={(from, to) => setSteps(moveStep(steps, from, to))}
+                />
+                <Button
+                  ref={addStepButton}
+                  variant="outline"
+                  className="mt-4"
+                  onClick={() => { setSelectedSkill(null); setAddQuery(''); setAddKind('skill'); setAddText(''); setAddOpen(true) }}
+                >
+                  <PlusIcon aria-hidden="true" className="size-4" />
+                  Add step
+                </Button>
+                <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
+                  <span className="hidden @min-[900px]:inline">Drag to reorder. The agent follows this sequence from top to bottom.</span>
+                  <span className="@min-[900px]:hidden">Use Move up / Move down to reorder without dragging.</span>
+                </p>
+              </section>
+
+              <WorkflowDelegationSection
+                draft={draft}
+                customGrantDraft={delegation.customGrantDraft}
+                grantErrors={delegation.grantErrors}
+                onAllowWorkersChange={(value) => delegation.setAllowWorkers(setDraft, value)}
+                onAllowMessagingChange={(value) => delegation.setAllowMessaging(setDraft, value)}
+                onGrantModeChange={(mode, projectGrant) => delegation.setGrantMode(draft, setDraft, mode, projectGrant)}
+                onGrantDraftChange={(next) => delegation.setGrantDraft(setDraft, next)}
               />
-              <Button
-                ref={addStepButton}
-                variant="outline"
-                className="mt-4"
-                onClick={() => { setSelectedSkill(null); setAddQuery(''); setAddKind('skill'); setAddText(''); setAddOpen(true) }}
-              >
-                <PlusIcon aria-hidden="true" className="size-4" />
-                Add step
-              </Button>
-              <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
-                <span className="hidden @min-[900px]:inline">Drag to reorder. The agent follows this sequence from top to bottom.</span>
-                <span className="@min-[900px]:hidden">Use Move up / Move down to reorder without dragging.</span>
-              </p>
-            </section>
+            </div>
 
             {/* ---- palette + YAML preview ------------------------------------------------- */}
             <WbAside
@@ -543,7 +582,7 @@ function WorkflowsBuilder({ routeName }: { routeName: string | undefined }) {
         onOverwriteDismiss={() => setConfirmOverwrite(false)}
         deleteOpen={confirmDelete}
         onDeleteDismiss={() => setConfirmDelete(false)}
-        onOverwrite={() => save.mutate(true)}
+        onOverwrite={() => submitSave(true)}
         onDelete={() => del.mutate(trimmedName)}
       />
       <DiscardChangesDialog

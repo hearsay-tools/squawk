@@ -60,8 +60,8 @@ function makeParityStore(targets: Record<string, TargetCase>): {
   const store: ParityStore = {
     getRun: (id) => (id === WAITER_ID ? waiter : targets[id]?.run),
     isUnreadable: (id) => Boolean(targets[id]?.unreadable) && targets[id]?.run === undefined,
-    workerExecutions: {
-      readWorkerExecution: (id) => targets[id]?.workerComplete ? { generation: 'g1', phase: 'complete' } : undefined,
+    taskExecutions: {
+      readTaskExecutionState: (id) => targets[id]?.workerComplete ? { generation: 'g1', phase: 'complete' } : 'absent',
     },
     claims: {
       runOwnership: (id) => targets[id]?.ownership ?? 'held',

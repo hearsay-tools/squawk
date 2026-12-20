@@ -265,7 +265,7 @@ describe('a run stopped by a usage limit resumes itself', () => {
 
   it('plans no hold for a run a Stop already cancelled', () => {
     const scheduler = new AutoResumeScheduler({ store, semaphore: new WorkspaceSemaphore({ home: testHome() }) } as unknown as ConstructorParameters<typeof AutoResumeScheduler>[0],
-      { move: () => undefined, continueRun: () => ({ ok: true }), pump: async () => undefined });
+      { continueRun: () => ({ ok: true }), pump: async () => undefined });
     const run = store.createRun({ title: 'stopped', task: 'ship it', workflow: 'quick-task', steps: [] });
     const error = 'step "work" failed: API Error: 429 rate_limit_error';
     setRunStatus(store, run.id, RUN_STATUS.failed, { error });

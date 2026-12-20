@@ -60,10 +60,15 @@ describe('worker waits through RunManager', { timeout: 30_000 }, () => {
 
   it('disposed turn bookkeeping leaves durable fields unchanged before applying title markers', async () => {
     const run = store.createRun({ title: 'disposed root', task: 'task', workflow: 'quick-task', steps: [] });
+    store.commitDelegation([{ id: run.id, delegation: { role: 'root', permissions: [], receipts: [] } }]);
     const disposed = () => true;
     const context = { createRunner: noRunners, home: testHome(), store, repoRoot: root, dataDir: join(root, '.ai/squawk'), semaphore, work, disposed };
-    const host = unused<ConstructorParameters<typeof TurnBookkeeper>[1]>('TurnBookkeeperHost', { isDisposedDelegatedRun: disposed });
-    const bookkeeper = new TurnBookkeeper(context, host, new RunMemory());
+    const bookkeeper = new TurnBookkeeper(
+      context,
+      unused<ConstructorParameters<typeof TurnBookkeeper>[1]>('TurnBookkeeper.facade', { active: new Map() }),
+      unused<ConstructorParameters<typeof TurnBookkeeper>[2]>('TurnBookkeeper.peers'),
+      new RunMemory(),
+    );
     const snapshot = structuredClone(store.getRun(run.id));
     await bookkeeper.recordTurnEnd(run.id, 'HSQ:TITLE=late disposed callback');
     expect(store.getRun(run.id)).toEqual(snapshot);

@@ -70,3 +70,13 @@ export function resolveProjectTaskAccess(config: {
 export function projectRootSpawnGrant(repoRoot: string | undefined): SpawnGrant | undefined {
   return readProjectTaskGrantsSync(repoRoot).spawnGrant;
 }
+
+/** Resolve the explicit spawn grant for a new root delegation record: workflow overrides project config. */
+export function resolveRootSpawnGrant(repoRoot: string | undefined, workflowSpawnGrant?: SpawnGrant): SpawnGrant | undefined {
+  return workflowSpawnGrant ?? projectRootSpawnGrant(repoRoot);
+}
+
+/** Resolve the effective root spawn grant for a launching root task before delegation is committed. */
+export function effectiveRootSpawnGrant(repoRoot: string | undefined, workflowSpawnGrant?: SpawnGrant): SpawnGrant {
+  return workflowSpawnGrant ?? resolveProjectSpawnGrant(readProjectTaskGrantsSync(repoRoot));
+}

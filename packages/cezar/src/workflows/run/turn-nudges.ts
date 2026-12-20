@@ -1,23 +1,24 @@
 import { transitionTurnBoundary } from './turn-boundary.ts';
 import { randomUUID } from 'node:crypto';
 import type { AgentInput } from '@open-mercato/cezar-contract/agent-input';
-import type { ContentBlock } from '../../core/agent-runner.ts';
-import type { AgentSession } from '../../core/agent-runner.ts';
-import type { RunRecord } from '../../runs/store.ts';
-import type { RunEventInput, RunPatchInput } from '../../runs/ports.ts';
+import type { ContentBlock, AgentSession } from '../../core/agent-runner.ts';
 import { enqueueAgentInput, hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import { recordRequestRefusal, type CompletionRefusal } from '../completion-policy.ts';
-import { NO_WAIT_NUDGE_NOTE, NO_WAIT_NO_REPLY_NOTE, COMPLETION_NO_REPLY_NOTE, COMPLETION_NUDGE_NOTE, AUTONOMOUS_NUDGE, AUTONOMOUS_NO_ACK_NOTE, AUTONOMOUS_NO_REPLY_NOTE, stepScopedNudge, type TurnEndOutcome } from '../turn-end.ts';
+import { NO_WAIT_NUDGE_NOTE, NO_WAIT_NO_REPLY_NOTE, COMPLETION_NO_REPLY_NOTE, COMPLETION_NUDGE_NOTE, AUTONOMOUS_NUDGE, AUTONOMOUS_NO_ACK_NOTE, AUTONOMOUS_NO_REPLY_NOTE, settledTurnOutcome, stepScopedNudge } from '../turn-end.ts';
 import type { ActiveRun } from '../active-run.ts';
-import type { RunExitId } from '../../runs/run-exits.ts';
 import { clearIdleTimer, clearNoWaitNudgeReplyTimer, harnessOwesInput } from './input-timers.ts';
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
-import * as completionGateReads from './completion-gate.ts';
+import { executionBlockedByRootFinish, workerExecutionStopped } from './run-guards.ts';
 import type { HumanWaits } from './human-waits.ts';
 import type { RunLine } from './run-line.ts';
-import type { RunModuleContext } from './types.ts';
+import type { FacadeHost, RunModuleContext } from './types.ts';
 import { LivenessTimers } from './liveness-timers.ts';
 import type { Nudge } from './turn-boundary.ts';
+import type { TaskExecutions } from './task-executions.ts';
+import type { RunFinish } from './run-finish.ts';
+import type { WakeAdmission } from './wake-admission.ts';
+import type { InputDelivery } from './input-delivery.ts';
+import type { TurnSettler } from './turn-settler.ts';
 
 /** Record how far the nudge Squawk just sent or tried at a turn end of the live session got. This
  *  module is the nudge fact's only writer (hearsay-tools/squawk#2452). */
@@ -68,27 +69,16 @@ function isModelActivity(event: NudgeEvent): boolean {
 }
 type NudgeEvent = { type: string; item?: { kind?: string; parentItemId?: string }; late?: true };
 
-interface TurnNudgesHost {
-  active: Map<string, ActiveRun>;
-  move(id: string, exit: RunExitId, patch: Omit<RunPatchInput, 'status'>): RunRecord | undefined;
-  workerExecutionStopped(id: string): boolean;
-  executionBlockedByRootFinish(run: RunRecord): boolean;
-  countAutomaticWakes(id: string): number;
-  hasQueuedAgentInputs(id: string): boolean;
-  submitAgentInput(id: string, state: ActiveRun, content: ContentBlock[]): boolean;
-  resumeParkedRun(id: string, state: ActiveRun): void;
-  chargeAutomaticWake(id: string): number;
-  retryWaitAdmission(id: string): void;
-  armIdleTimer(id: string, state: ActiveRun): void;
-  /** `TurnSettler.closeIdleSession`: the idle path's close. */
-  closeIdleSession(id: string, state: ActiveRun, event: RunEventInput): void;
-  /** `InputDelivery.abandonNudgeFlight`: drop the nudge's flight before its session closes. */
-  abandonNudgeFlight(state: ActiveRun, session: AgentSession): void;
-  openTurnEndHumanWait(id: string, state: ActiveRun, step: string | undefined, via: 'no-wait' | 'budget', note: string): void;
-  settledTurnOutcome(id: string, entry: 'turn-end' | 'ack' | 'ready' | 'gate' | 'reply-timer', outcome: TurnEndOutcome): TurnEndOutcome | undefined;
-  queueWaitWake(id: string): void;
-  /** `InputDelivery.acknowledgeSilentOpeningWake`: commit a silent completion-refusal opening wake before parking. */
-  acknowledgeSilentOpeningWake?(id: string, state: ActiveRun, session: AgentSession): void;
+export type TurnNudgesFacade = Pick<FacadeHost, 'active'>;
+
+export interface TurnNudgesPeers {
+  readonly humanWaits: Pick<HumanWaits, 'holdsAgentWaits' | 'surfaceHumanWait' | 'openHumanAlias'>;
+  readonly line: Pick<RunLine, 'isParked'>;
+  readonly workerExecutions: Pick<TaskExecutions, 'isStopped'>;
+  readonly runFinish: Pick<RunFinish, 'completionRefusal' | 'owesCompletionRefusal'>;
+  readonly wakeAdmission: Pick<WakeAdmission, 'automaticWakes' | 'chargeAutomaticWake' | 'retryWaitAdmission' | 'queueWaitWake'>;
+  readonly inputDelivery: Pick<InputDelivery, 'hasQueuedAgentInputs' | 'submitAgentInput' | 'resumeParkedRun' | 'abandonNudgeFlight' | 'acknowledgeSilentOpeningWake'>;
+  readonly turnSettler: Pick<TurnSettler, 'armIdleTimer' | 'closeIdleSession' | 'openTurnEndHumanWait'>;
 }
 
 /** Decide a closed-session refusal without reading past the first matching guard. */
@@ -104,18 +94,24 @@ export function completionRefusalQueueDecision(runId: string, reads: {
 }
 
 export class TurnNudges {
-  constructor(private readonly context: RunModuleContext, private readonly humanWaits: HumanWaits,
-    private readonly line: RunLine, private readonly completionGateHost: completionGateReads.CompletionGateHost,
-    private readonly host: TurnNudgesHost, private readonly maxAutoContinues: number, private readonly completionWillWait: string,
+  constructor(
+    private readonly context: RunModuleContext,
+    private readonly facade: TurnNudgesFacade,
+    private readonly peers: TurnNudgesPeers,
+    private readonly maxAutoContinues: number,
+    private readonly completionWillWait: string,
     /** Quiet window after a final-message nudge before a still-silent session parks (#544). */
-    public noWaitNudgeReplyMs: number, private readonly timers = new LivenessTimers()) {}
+    public noWaitNudgeReplyMs: number,
+    private readonly timers = new LivenessTimers(),
+  ) {}
+
   /** The session just took a refusal nudge, live or queued (hearsay-tools/cezarion#1301): its turn is
    *  the nudge's, and its reply is bounded by the no-wait nudge's reply timer, so a harness that
    *  reads the refusal and says nothing parks on Squawk's human wait instead of holding the slot. */
   awaitCompletionNudgeReply(runId: string, state: ActiveRun, session: AgentSession, armTimer = true): void {
     transitionTurnBoundary(state, { kind: 'completion-refusal', phase: 'nudge-delivered', session });
     recordNudge(state, { cause: 'completion', state: 'submitted' });
-    const refusal = completionGateReads.completionRefusal(this.context, this.completionGateHost, runId);
+    const refusal = this.peers.runFinish.completionRefusal(runId);
     if (refusal) recordRequestRefusal(state, refusal);
     transitionTurnBoundary(state, { kind: 'completion-refusal', phase: 'reset-content', session: state.liveSession.session });
     clearIdleTimer(state);
@@ -131,23 +127,23 @@ export class TurnNudges {
    * input the full inbox refuses leaves the run waiting for the user. Always true.
    */
   queueCompletionRefusal(runId: string, refusal: CompletionRefusal): boolean {
-    const state = this.host.active.get(runId);
+    const state = this.facade.active.get(runId);
     this.context.store.eventLog.appendEvent(runId, { type: 'note', tone: 'warning', message: `Completion blocked: ${refusal.message}` });
-    this.host.move(runId, 'park', { finishedAt: undefined });
+    this.context.store.move(runId, 'park', { finishedAt: undefined });
     this.context.store.persistence.flush();
     const decision = completionRefusalQueueDecision(runId, {
-      holdsAgentWaits: id => this.humanWaits.holdsAgentWaits(id),
-      owesCompletionRefusal: id => completionGateReads.owesCompletionRefusal(this.context, this.completionGateHost, id),
-      countAutomaticWakes: id => this.host.countAutomaticWakes(id),
+      holdsAgentWaits: id => this.peers.humanWaits.holdsAgentWaits(id),
+      owesCompletionRefusal: id => this.peers.runFinish.owesCompletionRefusal(id),
+      countAutomaticWakes: id => this.peers.wakeAdmission.automaticWakes(id),
     }, this.maxAutoContinues);
     if (decision === 'held') return true;
     // One refusal owed at a time: the copy already queued reopens the run (hearsay-tools/cezarion#1301).
     if (decision === 'owed') {
-      try { this.host.queueWaitWake(runId); } catch { this.host.retryWaitAdmission(runId); }
+      try { this.peers.wakeAdmission.queueWaitWake(runId); } catch { this.peers.wakeAdmission.retryWaitAdmission(runId); }
       return true;
     }
     if (decision === 'budget') {
-      this.humanWaits.surfaceHumanWait(runId, state, this.humanWaits.openHumanAlias(runId, state, 'budget'));
+      this.peers.humanWaits.surfaceHumanWait(runId, state, this.peers.humanWaits.openHumanAlias(runId, state, 'budget'));
       return true;
     }
     const text = refusal.liveWorkerIds.length ? `${refusal.message} ${this.completionWillWait}` : refusal.message;
@@ -165,7 +161,7 @@ export class TurnNudges {
     }
     this.context.store.eventLog.appendEvent(runId, { type: 'agent-input', input });
     this.context.store.eventLog.appendEvent(runId, { type: 'note', message: `${COMPLETION_NUDGE_NOTE} (${spent}/${this.maxAutoContinues}): ${refusal.code}` });
-    try { this.host.queueWaitWake(runId); } catch { this.host.retryWaitAdmission(runId); }
+    try { this.peers.wakeAdmission.queueWaitWake(runId); } catch { this.peers.wakeAdmission.retryWaitAdmission(runId); }
     return true;
   }
 
@@ -188,8 +184,8 @@ export class TurnNudges {
     const run = this.context.store.getRun(runId);
     return !!run && !this.context.disposed() && !run.stopping && !state.liveSession.cancelled && !state.liveSession.finishRequested &&
       !state.inputState.agentInputError && !state.boundary.pendingHumanAsk && !hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)) && !!state.liveSession.session?.open &&
-      !this.host.workerExecutionStopped(runId) && !this.host.executionBlockedByRootFinish(run) && !run.waits?.length &&
-      !state.inputState.agentInputFlight && !harnessOwesInput(state) && !this.host.hasQueuedAgentInputs(runId);
+      !workerExecutionStopped(this.context.store, runId, id => this.peers.workerExecutions.isStopped(id)) && !executionBlockedByRootFinish(this.context.store, run) && !run.waits?.length &&
+      !state.inputState.agentInputFlight && !harnessOwesInput(state) && !this.peers.inputDelivery.hasQueuedAgentInputs(runId);
   }
 
   /**
@@ -210,7 +206,7 @@ export class TurnNudges {
     retireNudge(state);
     clearIdleTimer(state);
     // One budget with the timer wakes (hearsay-tools/cezarion#1234).
-    if (this.host.countAutomaticWakes(runId) >= this.maxAutoContinues) {
+    if (this.peers.wakeAdmission.automaticWakes(runId) >= this.maxAutoContinues) {
       this.context.store.eventLog.appendEvent(runId, { type: 'note', stepId, message: `autonomous — safety cap reached (${this.maxAutoContinues}); automatic continuation paused` });
       return false;
     }
@@ -221,17 +217,17 @@ export class TurnNudges {
     recordNudge(state, { cause: 'autonomous', state: 'submitted' });
     this.armAutonomousNudgeBound(runId, state);
     // The nudge keeps #505's acknowledged agent-input failure semantics.
-    if (!this.host.submitAgentInput(runId, state, content)) {
+    if (!this.peers.inputDelivery.submitAgentInput(runId, state, content)) {
       this.timers.clear('acknowledgement', runId);
       // Keep this exact boundary running until onAgentInputReady retries, without charging
       // the cap or claiming delivery. Missing readiness closes via the idle bound.
       if (session.open && !state.inputState.agentInputError && !state.liveSession.agentSessionError) {
         recordNudge(state, { cause: 'autonomous', state: 'refused' });
-        this.host.armIdleTimer(runId, state);
+        this.peers.turnSettler.armIdleTimer(runId, state);
       } else retireNudge(state);
       return false;
     }
-    const spent = this.host.chargeAutomaticWake(runId);
+    const spent = this.peers.wakeAdmission.chargeAutomaticWake(runId);
     this.context.store.eventLog.appendEvent(runId, {
       type: 'note', stepId,
       message: `autonomous — continuing without pausing (${spent}/${this.maxAutoContinues})`,
@@ -266,10 +262,10 @@ export class TurnNudges {
     if (!session?.open || !holds(state, session)) return;
     this.timers.arm({ kind, runId, delayMs: this.noWaitNudgeReplyMs,
       session: { armed: session, current: () => state.liveSession.session } }, () => {
-      if (this.context.disposed() || this.host.active.get(runId) !== state || !session.open || state.liveSession.cancelled ||
+      if (this.context.disposed() || this.facade.active.get(runId) !== state || !session.open || state.liveSession.cancelled ||
         state.liveSession.finishRequested || !holds(state, session)) return;
-      this.host.abandonNudgeFlight(state, session);
-      this.host.closeIdleSession(runId, state, { type: 'note', tone: 'warning', ...(state.liveSession.currentStepId ? { stepId: state.liveSession.currentStepId } : {}), message });
+      this.peers.inputDelivery.abandonNudgeFlight(state, session);
+      this.peers.turnSettler.closeIdleSession(runId, state, { type: 'note', tone: 'warning', ...(state.liveSession.currentStepId ? { stepId: state.liveSession.currentStepId } : {}), message });
     });
   }
 
@@ -288,7 +284,7 @@ export class TurnNudges {
    *  end that still finds the acknowledgement missing arms it again. Both event paths name the session
    *  that emitted the event, so a retired session's late events stop nothing (hearsay-tools/squawk#2443). */
   noteNudgeActivity(runId: string, state: ActiveRun, emitting: AgentSession | undefined, event: NudgeEvent): void {
-    if (!emitting || this.host.active.get(runId) !== state || state.liveSession.session !== emitting ||
+    if (!emitting || this.facade.active.get(runId) !== state || state.liveSession.session !== emitting ||
       state.boundary.nudge?.session !== emitting || !isModelActivity(event)) return;
     const nudge = state.boundary.nudge;
     if (event.type !== 'turn.started' && nudge.state === 'submitted' && !nudge.answered) recordNudge(state, { cause: nudge.cause, state: nudge.state, answered: true });
@@ -303,12 +299,12 @@ export class TurnNudges {
     if (state.boundary.autonomous) return !!stepId && this.tryAutonomousNudge(runId, state, stepId, text);
     if (!this.canAutoContinue(runId, state)) return false;
     transitionTurnBoundary(state, { kind: 'turn-end', phase: 'reset-content', session: state.liveSession.session });
-    if (!this.host.submitAgentInput(runId, state, [{ type: 'text', text }])) return false;
+    if (!this.peers.inputDelivery.submitAgentInput(runId, state, [{ type: 'text', text }])) return false;
     transitionTurnBoundary(state, { kind: 'input-submitted', phase: 'nudge-delivered', session: state.liveSession.session });
     recordNudge(state, { cause: 'no-wait', state: 'submitted' });
     clearIdleTimer(state);
     this.armNoWaitNudgeReplyTimer(runId, state);
-    const spent = this.host.chargeAutomaticWake(runId);
+    const spent = this.peers.wakeAdmission.chargeAutomaticWake(runId);
     this.context.store.eventLog.appendEvent(runId, { type: 'note', ...(stepId ? { stepId } : {}), message: `${NO_WAIT_NUDGE_NOTE} (${spent}/${this.maxAutoContinues})` });
     return true;
   }
@@ -335,13 +331,13 @@ export class TurnNudges {
    *  spans workflow steps, so a retired step's late reply must not clear the current bound
    *  (hearsay-tools/squawk#3740). */
   noteNoWaitNudgeContent(runId: string, state: ActiveRun, emitting: AgentSession | undefined, event: NudgeEvent): void {
-    if (!emitting || this.host.active.get(runId) !== state || state.liveSession.session !== emitting ||
+    if (!emitting || this.facade.active.get(runId) !== state || state.liveSession.session !== emitting ||
       !this.isNoWaitNudgeReply(state, event)) return;
     transitionTurnBoundary(state, { kind: 'reply-content', phase: 'received', session: state.liveSession.session });
     clearNoWaitNudgeReplyTimer(state);
-    if (state.boundary.noWaitNudgeParked !== state.liveSession.session || !this.line.isParked(runId)) return;
+    if (state.boundary.noWaitNudgeParked !== state.liveSession.session || !this.peers.line.isParked(runId)) return;
     if (state.boundary.pendingHumanAsk || hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id))) return;
-    this.host.resumeParkedRun(runId, state);
+    this.peers.inputDelivery.resumeParkedRun(runId, state);
     transitionTurnBoundary(state, { kind: 'reply-content', phase: 'resumed', session: state.liveSession.session });
   }
 
@@ -356,13 +352,13 @@ export class TurnNudges {
     const timer = this.timers.arm({ kind: 'nudge-reply', runId, delayMs: this.noWaitNudgeReplyMs,
       session: { armed: session, current: () => state.liveSession.session },
       forget: () => transitionTurnBoundary(state, { kind: 'reply-expired', phase: 'fired', session }) }, () => {
-      if (this.context.disposed() || this.host.active.get(runId) !== state || !session.open ||
-        state.liveSession.cancelled || state.liveSession.finishRequested || this.line.isParked(runId)) return;
+      if (this.context.disposed() || this.facade.active.get(runId) !== state || !session.open ||
+        state.liveSession.cancelled || state.liveSession.finishRequested || this.peers.line.isParked(runId)) return;
       transitionTurnBoundary(state, { kind: 'reply-expired', phase: 'park', session });
-      if (state.inputState.openingWake?.refusal) this.host.acknowledgeSilentOpeningWake?.(runId, state, session);
+      if (state.inputState.openingWake?.refusal) this.peers.inputDelivery.acknowledgeSilentOpeningWake(runId, state, session);
       // The note names the nudge left unanswered (hearsay-tools/cezarion#1301).
-      this.host.openTurnEndHumanWait(runId, state, state.liveSession.currentStepId, 'no-wait', state.boundary.completionNudged === session ? COMPLETION_NO_REPLY_NOTE : NO_WAIT_NO_REPLY_NOTE);
-      this.host.settledTurnOutcome(runId, 'reply-timer', { kind: 'park', keepsSlot: false });
+      this.peers.turnSettler.openTurnEndHumanWait(runId, state, state.liveSession.currentStepId, 'no-wait', state.boundary.completionNudged === session ? COMPLETION_NO_REPLY_NOTE : NO_WAIT_NO_REPLY_NOTE);
+      settledTurnOutcome(runId, 'reply-timer', { kind: 'park', keepsSlot: false });
     });
     transitionTurnBoundary(state, { kind: 'reply-expired', phase: 'armed', session, timer });
   }

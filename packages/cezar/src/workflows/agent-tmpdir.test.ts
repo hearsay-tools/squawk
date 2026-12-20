@@ -4,8 +4,8 @@ import { Home } from '../home/home.ts';
 import { useTestHome } from '../home/test-home.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { execFileSync } from 'node:child_process';
-import { agentEnv, agentEnvForStep } from './run/launch-context.ts';
-import { terminalScratchDisposition } from './run/run-settlement.ts';
+import { agentEnvForStep } from './run/launch-context.ts';
+import { terminalScratchDisposition } from './run/task-cleanup.ts';
 import { openQuestionCards, questionCardAskSeq } from './run/question-cards.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
@@ -52,7 +52,7 @@ describe('RunManager — task-scoped agent TMPDIR (#785)', () => {
 
   const resolveStepEnv = (runId: string, backend: Parameters<typeof agentEnvForStep>[3], options?: Parameters<typeof agentEnvForStep>[4]) => {
     const context = { home: testHome(), store, repoRoot, dataDir };
-    return agentEnvForStep(context, { agentEnv: id => agentEnv(context, undefined, id), workerStep: () => undefined }, runId, backend, options);
+    return agentEnvForStep(context, undefined, runId, backend, options);
   };
 
   beforeEach(async () => {
@@ -370,7 +370,7 @@ describe('RunManager — deep checkout falls back to a socket-safe TMPDIR (#387)
 
   const resolveStepEnv = (runId: string, backend: Parameters<typeof agentEnvForStep>[3], options?: Parameters<typeof agentEnvForStep>[4]) => {
     const context = { home: testHome(), store, repoRoot, dataDir };
-    return agentEnvForStep(context, { agentEnv: id => agentEnv(context, undefined, id), workerStep: () => undefined }, runId, backend, options);
+    return agentEnvForStep(context, undefined, runId, backend, options);
   };
 
   beforeEach(async () => {

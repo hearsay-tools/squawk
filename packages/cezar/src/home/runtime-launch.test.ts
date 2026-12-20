@@ -54,9 +54,7 @@ it('resolves the fresh step account from the run context Home', async () => {
   const store = RunStore.open(join(root, 'runs'));
   try {
     const run = store.createRun({ title: 'Home', task: 'Home', workflow: 'quick-task', steps: [] });
-    const selectedEnv = await atStepOpen.agentEnvForStep({ store, repoRoot: root, dataDir: root, home: selected }, {
-      workerStep: () => undefined, agentEnv: () => ({}),
-    } as Parameters<typeof atStepOpen.agentEnvForStep>[1], run.id, 'claude');
+    const selectedEnv = await atStepOpen.agentEnvForStep({ store, repoRoot: root, dataDir: root, home: selected }, () => ({}), run.id, 'claude');
     expect(selectedEnv.env.CLAUDE_CONFIG_DIR).toBe(join(root, 'selected-account'));
   } finally { store.close(); }
 });
@@ -84,7 +82,7 @@ it.each(['run', 'step'] as const)('validates accepted worker %s pins against the
   const identityPath = join(root, 'worker.identity.json');
   writeFileSync(identityPath, JSON.stringify(identity), { mode: 0o600 });
   const store = { getRun: () => ({ delegation: { role: 'worker' }, runner: 'claude', agentProfile: 'work', ...pin }),
-    workerExecutions: { identityPath: () => identityPath } } as unknown as Parameters<typeof workerIdentity>[0];
+    taskExecutions: { identityPath: () => identityPath } } as unknown as Parameters<typeof workerIdentity>[0];
   expect(() => workerIdentity(store, root, 'worker', 'first', selected)).toThrow(AGENT_MODELS_LOCKED_ERROR);
   expect(workerIdentity(store, root, 'worker', 'first', testHome())).toEqual(identity);
 });

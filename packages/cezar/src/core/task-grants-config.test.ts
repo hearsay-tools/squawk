@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { configuredSpawnGrantSchema, DEFAULT_ROOT_SPAWN_GRANT, SPAWN_GRANT_MAX_DEPTH, spawnGrantDepth, type ConfiguredSpawnGrant } from '@open-mercato/cezar-contract/spawn-grant';
 import { afterEach, describe, expect, it } from 'vitest';
-import { projectRootSpawnGrant, readProjectTaskGrantsSync, resolveProjectSpawnGrant, resolveProjectTaskAccess } from './task-grants-config.ts';
+import { effectiveRootSpawnGrant, projectRootSpawnGrant, readProjectTaskGrantsSync, resolveProjectSpawnGrant, resolveProjectTaskAccess, resolveRootSpawnGrant } from './task-grants-config.ts';
 
 const temps: string[] = [];
 
@@ -105,5 +105,25 @@ describe('task-grants-config', () => {
       allowMessaging: true,
       spawnGrant: undefined,
     });
+  });
+
+  it('prefers workflow spawnGrant over project config (including zero-grant tightening) and falls back cleanly', () => {
+    const repo = makeRepo();
+    const projectGrant: ConfiguredSpawnGrant = { kinds: ['shared'], live: 2 };
+    const workflowGrant: ConfiguredSpawnGrant = {
+      kinds: ['owned-isolated', 'shared'],
+      live: 12,
+      children: { kinds: ['owned-isolated', 'shared'], live: 4, children: { kinds: ['shared'], live: 1 } },
+    };
+    const zeroGrant: ConfiguredSpawnGrant = { kinds: [], live: 0 };
+    writeProjectConfig(repo, '.ai/squawk', { spawnGrant: projectGrant });
+
+    expect(resolveRootSpawnGrant(repo, undefined)).toEqual(projectGrant);
+    expect(effectiveRootSpawnGrant(repo, undefined)).toEqual(projectGrant);
+    expect(resolveRootSpawnGrant(repo, workflowGrant)).toEqual(workflowGrant);
+    expect(effectiveRootSpawnGrant(repo, workflowGrant)).toEqual(workflowGrant);
+    expect(resolveRootSpawnGrant(repo, zeroGrant)).toEqual(zeroGrant);
+    expect(effectiveRootSpawnGrant(repo, zeroGrant)).toEqual(zeroGrant);
+    expect(effectiveRootSpawnGrant(makeRepo(), undefined)).toEqual(DEFAULT_ROOT_SPAWN_GRANT);
   });
 });

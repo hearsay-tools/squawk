@@ -7,14 +7,10 @@ import { highestImageSeq, type PastedContent, type PersistedAttachment } from '.
 import type { RunModuleContext } from './types.ts';
 import type { RunMemory } from './run-memory.ts';
 
-interface AttachmentWriterHost {
-  persistAttachment(runId: string, mediaType: string, data: string, namePrefix?: string): PersistedAttachment | null;
-}
-
 export class AttachmentWriter {
   /** The per-run counter is `RunMemory`'s `imageSeq`, independent of ActiveRun, so queued runs can
    *  persist attachments. Seeded lazily from disk on the first write after its slot opens. */
-  constructor(private readonly context: RunModuleContext, private readonly host: AttachmentWriterHost, private readonly memory: RunMemory) {}
+  constructor(private readonly context: RunModuleContext, private readonly memory: RunMemory) {}
 
   /**
    * Persist every attachment a user message carries — images and files alike (open-mercato/cezar#950) — into the
@@ -28,9 +24,9 @@ export class AttachmentWriter {
     return content
       .map((b) => {
         const saved = b.type === 'image'
-          ? this.host.persistAttachment(runId, b.source.media_type, b.source.data, 'pasted')
+          ? this.persistAttachment(runId, b.source.media_type, b.source.data, 'pasted')
           : b.type === 'file'
-            ? this.host.persistAttachment(runId, b.mediaType, b.data, 'pasted')
+            ? this.persistAttachment(runId, b.mediaType, b.data, 'pasted')
             : null;
         if (b.type === 'file' && !saved) {
           this.context.store.eventLog.appendEvent(runId, {

@@ -1,11 +1,10 @@
 import { registeredAgentTools, type AgentToolSession } from '../../ci-wait/tool-registry.ts';
 import { registrationToolHandler } from './wait-registration-tool.ts';
 import { randomUUID } from 'node:crypto';
-import type { CiToolController, CiToolSession } from '../../ci-wait/controller.ts';
+import type { CiToolSession, SquawkToolHandlers } from '../../ci-wait/controller.ts';
 import type { RunStore, RunRecord } from '../../runs/store.ts';
 import type { ActiveRun } from '../active-run.ts';
-import type { RunModuleContext } from './types.ts';
-import type { SquawkToolHandlers } from '../../ci-wait/controller.ts';
+import type { FacadeHost, RunModuleContext } from './types.ts';
 import { askErrorMessage, waitErrorMessage } from '../../ci-wait/errors.ts';
 import type { SquawkActionAnswer, SquawkActionRequest } from '@open-mercato/cezar-contract/cards';
 import { askErrorCodeSchema, type WaitVia, type PrWaitEntry, type TimerWaitEntry, type TaskWaitEntry, type RequestWaitEntry, type ProcessWaitEntry } from '@open-mercato/cezar-contract/waits';
@@ -131,16 +130,10 @@ export function toolSessionRefusal(run: RunRecord | undefined, state: ActiveRun 
 }
 
 
-export interface CiSessionHost {
-  active: ReadonlyMap<string, ActiveRun>;
-  ciResources(): { controller(): Promise<CiToolController> };
-  squawkToolHandlers(runId: string, generation: string): SquawkToolHandlers;
-}
-
 /** Provision the same capability and descriptor on every start, Continue and recovered launch. */
 export async function provisionCiSession(
   context: RunModuleContext,
-  host: CiSessionHost,
+  facade: Pick<FacadeHost, 'active' | 'ciResources' | 'squawkToolHandlers'>,
   runId: string,
   state: ActiveRun,
   sessionEnv?: Readonly<Record<string, string>>,
@@ -153,9 +146,9 @@ export async function provisionCiSession(
   const generation = state.liveSession.ciGeneration!;
   // hearsay-tools/cezarion#2397: a controller that cannot start throws `ToolsUnavailableError`,
   // which fails this launch; no session runs without the lifecycle tools.
-  const controller = await host.ciResources().controller();
-  if (context.disposed() || state.liveSession.cancelled || host.active.get(runId) !== state) return;
-  const session = controller.provision(host.squawkToolHandlers(runId, generation), sessionEnv);
+  const controller = await facade.ciResources.controller();
+  if (context.disposed() || state.liveSession.cancelled || facade.active.get(runId) !== state) return;
+  const session = controller.provision(facade.squawkToolHandlers(runId, generation), sessionEnv);
   // Launch parts that end with the session (a Preview browser grant) revoke with its tools.
   const provisioned: CiToolSession = endSession ? { ...session, revoke: () => { session.revoke(); endSession(); } } : session;
   state.liveSession.installCiRevoker(provisioned.revoke);

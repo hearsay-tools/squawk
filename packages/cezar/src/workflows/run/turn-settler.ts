@@ -1,29 +1,25 @@
 import type { WaitEngine } from './wait-engine.ts';
 import { WAIT_KINDS, waitPolicyForWait } from './wait-kinds.ts';
 import { transitionTurnBoundary, type BoundaryCarry, type BoundaryCarrierEffects, type DoneRequest } from './turn-boundary.ts';
-import { nudgeRefusedAt, retireNudge } from './turn-nudges.ts';
+import { nudgeRefusedAt, retireNudge, type TurnNudges } from './turn-nudges.ts';
 import type { PrWatchTrigger } from '@open-mercato/cezar-contract/ci-wait';
 import type { HumanWaitEntry, PrWaitEntry, WaitVia } from '@open-mercato/cezar-contract/waits';
 import { TIMER_MIN_SECONDS } from '@open-mercato/cezar-contract/wait-limits';
 import type { AgentSession } from '../../core/agent-runner.ts';
-import type { ContentBlock } from '../../core/agent-runner.ts';
 import type { AskRequest } from '../../core/ask.ts';
 import type { UiEventSink } from '../../runs/ui-event-sink.ts';
 import type { RunEvent, RunRecord } from '../../runs/store.ts';
-import type { RunEventInput } from '../../runs/ports.ts';
-import type { RunEventLog, RunLookup, RunWrites } from '../../runs/ports.ts';
+import type { RunEventInput, RunEventLog, RunLookup, RunWrites } from '../../runs/ports.ts';
 import { failedResultAfter, humanMessageAfter, instructionAfter, laterTurn, registeredAfter } from './done-accepted.ts';
-import type { RunExitId, ExitCall, RunPatch } from '../../runs/run-exits.ts';
 import type { ActiveRun } from '../active-run.ts';
 import { completionObligationNoWaitNudges } from '../../core/completion-obligation-registry.ts';
 import type { CompletionRefusal } from '../completion-policy.ts';
-import { NO_WAIT_NOTE, COMPLETION_NUDGE_NOTE, decideTurnEnd, type TurnEndDecision, type TurnEndFacts, type TurnEndOutcome } from '../turn-end.ts';
+import { NO_WAIT_NOTE, COMPLETION_NUDGE_NOTE, decideTurnEnd, settledTurnOutcome, type TurnEndDecision, type TurnEndFacts, type TurnEndOutcome } from '../turn-end.ts';
 import { isSquawkHumanWait, openWaits } from '../waits.ts';
 import { classifyTurnEnd, discardQueuedMessagesOnAsk, emitAskRequested } from './turn-markers.ts';
 import { clearHeldHumanInputTimer, clearIdleTimer, harnessOwesInput, harnessHoldsHumanInput } from './input-timers.ts';
-import { canProceedWithRun } from './run-guards.ts';
+import { canProceedWithRun, executionBlockedByRootFinish, workerExecutionStopped } from './run-guards.ts';
 import { hasPendingHumanAsk, pendingHumanAskSeq } from './pending-ask-facts.ts';
-import { monitorsLiveWorkers, type CompletionGateHost } from './completion-gate.ts';
 import type { RunModuleContext, SettledTurn } from './types.ts';
 import { LivenessTimers } from './liveness-timers.ts';
 import type { HumanWaits } from './human-waits.ts';
@@ -34,34 +30,38 @@ import type { WorkerQuestions } from './worker-questions.ts';
 import { hasOpenAgentQuestion } from './question-cards.ts';
 import { prLifecycle } from './wait-kind-registry.ts';
 import { prKeyOfWait } from './pr-watch-obligation.ts';
-import type { PendingFinishPark } from './wake-admission.ts';
+import type { WakeAdmission } from './wake-admission.ts';
+import type { TaskExecutions } from './task-executions.ts';
+import type { RunFinish } from './run-finish.ts';
+import type { InputDelivery } from './input-delivery.ts';
 
 const PENDING_FINISH_PARK_RETRY_MS = 1_000;
 const PENDING_FINISH_PARK_MAX_RETRIES = 5;
 
-
-
-interface TurnSettlerHost {
-  waitEngine: WaitEngine;
-  humanWaits: HumanWaits; line: RunLine; waitRegistry: WaitRegistry; workerQuestions: WorkerQuestions; completionGateHost: CompletionGateHost;
-  subagentWaits: SubagentWaits;
-  move(id: string, exit: RunExitId, patch?: RunPatch, call?: ExitCall): unknown; releaseSlot(): void; completionGate(id: string): 'accept' | 'held' | CompletionRefusal;
-  countAutomaticWakes(id: string): number; workerExecutionStopped(id: string): boolean; executionBlockedByRootFinish(run: RunRecord): boolean;
-  submitAgentInput(id: string, state: ActiveRun, content: ContentBlock[]): boolean; flushAgentInputs(id: string): boolean; hasQueuedAgentInputs(id: string, except?: readonly string[]): boolean;
-  armUnreadInputTimer(id: string, state: ActiveRun): void; armHeldHumanInputTimer(id: string, state: ActiveRun): void;
-  parkOnWaits(id: string, state: ActiveRun, pendingFinishPark?: PendingFinishPark): boolean; queueWaitWake(id: string): void; leaveMonitoringPool(id: string): void; chargeAutomaticWake(id: string): number;
-  canAutoContinue(id: string, state: ActiveRun): boolean;
-  sendTurnEndNudge(id: string, state: ActiveRun, step: string | undefined, text: string): boolean; awaitCompletionNudgeReply(id: string, state: ActiveRun, session: AgentSession): void;
-  armAutonomousNudgeBound(id: string, state: ActiveRun): void;
-  noticeParkedWorker(id: string): void; routeWorkerQuestion(id: string): void; settledTurnOutcome(id: string, entry: 'turn-end' | 'ack' | 'ready' | 'gate' | 'reply-timer', outcome: TurnEndOutcome): TurnEndOutcome | undefined;
+export interface TurnSettlerPeers {
+  readonly waitEngine: WaitEngine;
+  readonly humanWaits: HumanWaits;
+  readonly line: RunLine;
+  readonly waitRegistry: WaitRegistry;
+  readonly workerQuestions: WorkerQuestions;
+  readonly subagentWaits: SubagentWaits;
+  readonly workerExecutions: Pick<TaskExecutions, 'isStopped'>;
+  readonly wakeAdmission: Pick<WakeAdmission, 'automaticWakes' | 'parkOnWaits' | 'queueWaitWake' | 'leaveMonitoringPool' | 'chargeAutomaticWake'>;
+  readonly turnNudges: Pick<TurnNudges, 'canAutoContinue' | 'sendTurnEndNudge' | 'awaitCompletionNudgeReply' | 'armAutonomousNudgeBound'>;
+  readonly runFinish: Pick<RunFinish, 'monitorsLiveWorkers' | 'completionGate'>;
+  readonly inputDelivery: Pick<InputDelivery, 'submitAgentInput' | 'flushAgentInputs' | 'hasQueuedAgentInputs' | 'armUnreadInputTimer' | 'armHeldHumanInputTimer' | 'releaseNativeInputs'>;
 }
 
 export class TurnSettler {
-  constructor(private readonly context: RunModuleContext, private readonly host: TurnSettlerHost,
-    private readonly idleTimeoutMs: number, private readonly maxAutoContinues: number,
-    private readonly completionWillWait: string, private readonly scheduleWakeupMaxSeconds: number,
+  constructor(
+    private readonly context: RunModuleContext,
+    private readonly peers: TurnSettlerPeers,
+    private readonly idleTimeoutMs: number,
+    private readonly maxAutoContinues: number,
+    private readonly completionWillWait: string,
+    private readonly scheduleWakeupMaxSeconds: number,
     private readonly timers = new LivenessTimers(),
-    private readonly releaseNativeInputs: (runId: string, state: ActiveRun) => boolean = () => false) {}
+  ) {}
 
   /** The done this turn end takes to the completion gate: the run's accepted done
    *  (`doneAccepted`, hearsay-tools/squawk#2587) while it still holds (`heldDone`), or this
@@ -106,7 +106,7 @@ export class TurnSettler {
     retireDoneAccepted(this.context.store, runId, 'completed', step ? 'step complete' : 'goal achieved');
     if (close?.summary) this.context.store.eventLog.appendEvent(runId, { type: 'note', message: close.summary });
     this.context.store.eventLog.appendEvent(runId, { type: 'lifecycle', message: step ? 'step complete — session closed' : 'goal achieved — session closed', via: close?.via ?? 'squawk_done' });
-    this.host.waitEngine.cancelAll(runId);
+    this.peers.waitEngine.cancelAll(runId);
     if (session?.endWhenQuiet) session.endWhenQuiet();
     else session?.end();
   }
@@ -121,13 +121,13 @@ export class TurnSettler {
     stepId: string; scheduleWakeup: number | null | undefined;
   }): void {
     const sessionOpen = !state.liveSession.cancelled && !!state.liveSession.session?.open;
-    const humanWait = this.host.humanWaits.turnEndHumanWait(runId);
+    const humanWait = this.peers.humanWaits.turnEndHumanWait(runId);
     const doneRequest = this.takeDoneRequest(runId, state, turn.scheduleWakeup !== undefined);
     const read = classifyTurnEnd({
       sessionOpen, pendingHumanAsk: !!state.boundary.pendingHumanAsk,
       scheduledWake: turn.scheduleWakeup !== undefined,
       questionCardOpen: hasOpenAgentQuestion(this.context.store.getRun(runId)),
-      liveWorkers: monitorsLiveWorkers(this.context, this.host.completionGateHost, runId),
+      liveWorkers: this.peers.runFinish.monitorsLiveWorkers(runId),
       humanWait, doneRequested: !!doneRequest,
     });
     const { monitoring, humanGate, ask } = read;
@@ -140,7 +140,7 @@ export class TurnSettler {
     this.prepareTurnAsk(runId, state, humanWait, read);
     discardQueuedMessagesOnAsk(state.liveSession.session, read);
     // Native subagents still running: Squawk waits on them, instead of a timer (hearsay-tools/cezarion#2431).
-    this.host.subagentWaits.atTurnEnd(runId, state, { sessionOpen, done: read.done, asks: !!ask || humanGate });
+    this.peers.subagentWaits.atTurnEnd(runId, state, { sessionOpen, done: read.done, asks: !!ask || humanGate });
     transitionTurnBoundary(state, { kind: 'turn-end', phase: 'save-ack', session: state.liveSession.session, boundary: sessionOpen && state.liveSession.session
       ? { session: state.liveSession.session, monitoring, humanGate, nudgedLastTurn, scheduleWakeup: turn.scheduleWakeup } : undefined });
     const settled = this.settleTurn(runId, state, 'turn-end', {
@@ -161,9 +161,9 @@ export class TurnSettler {
    *  the run parks on. */
   private prepareTurnAsk(runId: string, state: ActiveRun, humanWait: HumanWaitEntry | undefined, read: { ask: AskRequest | null; humanGate: boolean }): void {
     const { humanGate, ask } = read;
-    if (ask) this.host.humanWaits.prepareHumanAsk(state);
-    if (humanGate && !ask && !state.boundary.pendingHumanAsk) this.host.humanWaits.raiseHumanGate(runId, state);
-    if (humanGate && !ask) this.host.humanWaits.recordTurnEndQuestion(runId, humanWait, null);
+    if (ask) this.peers.humanWaits.prepareHumanAsk(state);
+    if (humanGate && !ask && !state.boundary.pendingHumanAsk) this.peers.humanWaits.raiseHumanGate(runId, state);
+    if (humanGate && !ask) this.peers.humanWaits.recordTurnEndQuestion(runId, humanWait, null);
   }
 
   /** The turn end an entry settles after it (`settleIdleBoundary`, `handleAgentInputReady`), and
@@ -173,7 +173,7 @@ export class TurnSettler {
     return {
       stepId: state.liveSession.currentStepId, humanGate: !!ack?.humanGate, ask: null, done,
       // A done names no monitoring, as the turn end's own reading of it does (`classifyTurnEnd`).
-      monitoring: !done && !!ack && (ack.monitoring || (!ack.humanGate && monitorsLiveWorkers(this.context, this.host.completionGateHost, runId))),
+      monitoring: !done && !!ack && (ack.monitoring || (!ack.humanGate && this.peers.runFinish.monitorsLiveWorkers(runId))),
       nudgedLastTurn: !!ack?.nudgedLastTurn, scheduleWakeup: ack?.scheduleWakeup,
     };
   }
@@ -189,12 +189,12 @@ export class TurnSettler {
    */
   settleTurn(runId: string, state: ActiveRun, entry: 'turn-end' | 'ack' | 'ready' | 'gate', settled: SettledTurn,
     refusal?: CompletionRefusal): boolean {
-    if (this.releaseNativeInputs(runId, state)) return false;
+    if (this.peers.inputDelivery.releaseNativeInputs(runId, state)) return false;
     const turn = entry === 'turn-end' ? settled : this.recheckBoundaryDone(runId, state, settled);
     const session = state.liveSession.session;
     const stepId = turn.stepId;
     // A done goes to the completion gate first (hearsay-tools/cezarion#1301). A refused done is not a done.
-    const gate = refusal ?? (turn.done && session?.open ? this.host.completionGate(runId) : 'accept');
+    const gate = refusal ?? (turn.done && session?.open ? this.peers.runFinish.completionGate(runId) : 'accept');
     if (gate === 'held') return this.settleHeldTurn(runId, state, entry, turn);
     const refused = typeof gate === 'object' ? gate : undefined;
     if (entry === 'ready') retireNudge(state);
@@ -207,13 +207,13 @@ export class TurnSettler {
     const { decision, tried } = this.decideSettledTurn(runId, state, session, entry, turn, refused, noteRefusal);
     if (entry === 'turn-end' && !this.settleTurnEndInput(runId, state, turn, tried, decision)) return false;
     // A run an earlier entry already parked keeps that park: a second one would free its slot twice.
-    if (entry !== 'turn-end' && decision.kind === 'park' && this.host.line.isParked(runId)) return true;
+    if (entry !== 'turn-end' && decision.kind === 'park' && this.peers.line.isParked(runId)) return true;
     const outcome = this.carryOutTurnEnd(runId, state, stepId, decision, refused, noteRefusal);
     if (outcome.kind === 'done') return false;
     // A run left running on an autonomous nudge's missing acknowledgement is bounded again
     // (hearsay-tools/squawk#2443).
-    if (outcome.kind === 'running') this.host.armAutonomousNudgeBound(runId, state);
-    this.host.settledTurnOutcome(runId, entry, outcome);
+    if (outcome.kind === 'running') this.peers.turnNudges.armAutonomousNudgeBound(runId, state);
+    settledTurnOutcome(runId, entry, outcome);
     return true;
   }
 
@@ -234,7 +234,7 @@ export class TurnSettler {
       clearHeldHumanInputTimer(state);
       if (state.inputState.agentInputError) return false;
     }
-    this.host.settledTurnOutcome(runId, entry, { kind: 'park', keepsSlot: this.host.line.inPool(runId) });
+    settledTurnOutcome(runId, entry, { kind: 'park', keepsSlot: this.peers.line.inPool(runId) });
     return true;
   }
 
@@ -267,19 +267,19 @@ export class TurnSettler {
       done: turn.done,
       ...(refused ? { doneRefused: { liveWorkers: refused.liveWorkerIds.length > 0 || autoWait } } : {}),
       inputInFlight: !!state.inputState.agentInputFlight,
-      inputQueued: this.host.hasQueuedAgentInputs(runId, state.inputState.agentInputFlight?.inputIds),
+      inputQueued: this.peers.inputDelivery.hasQueuedAgentInputs(runId, state.inputState.agentInputFlight?.inputIds),
       inputTaken,
       nudgePending: nudgeRefusedAt(state, session),
       turnAsk: !!turn.ask,
       nativeAsk: !!state.boundary.pendingHumanAsk,
       question: !!turn.ask || turn.humanGate || !!state.boundary.pendingHumanAsk || hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)),
-      agentWaits: this.host.humanWaits.holdsAgentWaits(runId),
+      agentWaits: this.peers.humanWaits.holdsAgentWaits(runId),
       squawkHumanWait: (run?.waits ?? []).some(isSquawkHumanWait),
       stepScope: !!session && state.boundary.nextStep?.session === session,
       noWaitNudgedLastTurn: turn.nudgedLastTurn,
       completionNudgedLastTurn: (!!session && state.boundary.completionNudgeAnswered === session) || (autoWait && !!state.boundary.sentRequestRefused),
       autonomous: !!state.boundary.autonomous,
-      budgetSpent: this.host.countAutomaticWakes(runId) >= this.maxAutoContinues,
+      budgetSpent: this.peers.wakeAdmission.automaticWakes(runId) >= this.maxAutoContinues,
     };
   }
 
@@ -304,22 +304,22 @@ export class TurnSettler {
    *  #505: input the harness accepted but has not read yet runs as its next turn. An in-flight
    *  submission is settled by its acknowledgement (parkAfterAck), not here. */
   private takeOwedInput(runId: string, state: ActiveRun, turn: SettledTurn): boolean {
-    return this.host.flushAgentInputs(runId) || (!turn.humanGate && harnessOwesInput(state)) ||
+    return this.peers.inputDelivery.flushAgentInputs(runId) || (!turn.humanGate && harnessOwesInput(state)) ||
       !!state.inputState.agentInputFlight || harnessHoldsHumanInput(state);
   }
 
   /** A turn end's own steps after the rule decided (`settleTurn`): the unread and held input timers,
    *  then the human wait's card. False when the input checkpoint failed. */
   private settleTurnEndInput(runId: string, state: ActiveRun, turn: SettledTurn, tried: boolean, decision: TurnEndDecision): boolean {
-    if (tried) this.host.armUnreadInputTimer(runId, state);
-    if (tried && harnessHoldsHumanInput(state)) this.host.armHeldHumanInputTimer(runId, state);
+    if (tried) this.peers.inputDelivery.armUnreadInputTimer(runId, state);
+    if (tried && harnessHoldsHumanInput(state)) this.peers.inputDelivery.armHeldHumanInputTimer(runId, state);
     else clearHeldHumanInputTimer(state);
     if (state.inputState.agentInputError) return false;
     // The human wait's card surfaces as an ask card (#473) before the rule parks on it.
-    if (turn.ask && turn.sink && decision.kind !== 'closed' && decision.kind !== 'input' && !this.host.humanWaits.humanWaitShown(runId, turn.humanWait)) {
+    if (turn.ask && turn.sink && decision.kind !== 'closed' && decision.kind !== 'input' && !this.peers.humanWaits.humanWaitShown(runId, turn.humanWait)) {
       emitAskRequested(turn.sink, turn.ask);
-      this.host.humanWaits.recordTurnEndQuestion(runId, turn.humanWait, turn.ask);
-      this.host.routeWorkerQuestion(runId);
+      this.peers.humanWaits.recordTurnEndQuestion(runId, turn.humanWait, turn.ask);
+      this.peers.workerQuestions.routeWorkerQuestion(runId);
     }
     return true;
   }
@@ -334,7 +334,7 @@ export class TurnSettler {
     // A refusal that settles the turn end replaces Squawk's own human wait, as the agent's own wait would.
     const keepsDone = decision.kind === 'defer' && !!decision.keepDone;
     const settlesRefusal = !!refused && !decisionRefused && !keepsDone;
-    if (settlesRefusal) this.host.humanWaits.withdrawSquawkHumanWaits(runId);
+    if (settlesRefusal) this.peers.humanWaits.withdrawSquawkHumanWaits(runId);
     // The completion gate refused the done: the agent must call it again (hearsay-tools/squawk#2587).
     if (refused && !keepsDone) retireDoneAccepted(this.context.store, runId, 'reconsidered', `completion refused: ${refused.code}`);
     return transitionTurnBoundary(runId, state, { kind: 'turn-end', phase: 'carry', session,
@@ -355,8 +355,8 @@ export class TurnSettler {
   /** Every park returns this once it is carried out, so a worker's park notice goes here whichever
    *  decision parked it (hearsay-tools/cezarion#1327). */
   private parkedOutcome(runId: string): TurnEndOutcome {
-    this.host.noticeParkedWorker(runId);
-    return { kind: 'park', keepsSlot: this.host.line.inPool(runId) };
+    this.peers.workerQuestions.noticeParkedWorker(runId);
+    return { kind: 'park', keepsSlot: this.peers.line.inPool(runId) };
   }
 
   /** A refused autonomous nudge waits for readiness at this boundary, bounded by the idle timer. */
@@ -407,7 +407,7 @@ export class TurnSettler {
     }
     if (upgradedWakeOn) {
       const updatedWatch = committed.waits?.find((wait) => wait.id === watchWaitId && wait.phase === 'open');
-      if (updatedWatch) this.host.waitEngine.refresh(runId, updatedWatch, updatedWatch, undefined, undefined, true);
+      if (updatedWatch) this.peers.waitEngine.refresh(runId, updatedWatch, updatedWatch, undefined, undefined, true);
     }
     try {
       if (pendingFinish.summary) this.context.store.eventLog.appendEvent(runId, { type: 'note', message: pendingFinish.summary });
@@ -435,12 +435,12 @@ export class TurnSettler {
     const mergeWatch = run ? policy.mergeInFlight(run) : undefined;
     if (!run || !mergeWatch?.watchId) return 'none';
     const pendingFinish = this.buildPendingFinishRecord(run, mergeWatch, state, stepId);
-    const supported = this.host.waitEngine.supportedStandingTriggers?.(mergeWatch.prUrl, policy.requiredTriggers) ?? policy.requiredTriggers;
+    const supported = this.peers.waitEngine.supportedStandingTriggers?.(mergeWatch.prUrl, policy.requiredTriggers) ?? policy.requiredTriggers;
     const upgradedWakeOn = policy.upgradeTriggers(mergeWatch.wakeOn, supported);
     const via = state.boundary.doneClose?.via ?? 'squawk_done';
     let parked: boolean;
     try {
-      parked = this.host.parkOnWaits(runId, state, { pendingFinish, watchWaitId: mergeWatch.id, upgradedWakeOn });
+      parked = this.peers.wakeAdmission.parkOnWaits(runId, state, { pendingFinish, watchWaitId: mergeWatch.id, upgradedWakeOn });
     } catch (error) {
       console.warn(`[hsq] pending finish park checkpoint failed: ${error instanceof Error ? error.message : String(error)}`);
       if (attempt < PENDING_FINISH_PARK_MAX_RETRIES) {
@@ -472,7 +472,7 @@ export class TurnSettler {
     if (!run || run.pendingFinish || run.stopping || run.status !== 'running') return true;
     if (!session || state.liveSession.session !== session || !session.open) return true;
     if (state.liveSession.cancelled || state.liveSession.finishRequested || state.liveSession.pendingPermissions.size > 0) return true;
-    return state.boundary.atTurnBoundary !== session || state.boundary.pendingHumanAsk || this.host.line.isParked(run.id) || Boolean(state.inputState.agentInputFlight);
+    return state.boundary.atTurnBoundary !== session || state.boundary.pendingHumanAsk || this.peers.line.isParked(run.id) || Boolean(state.inputState.agentInputFlight);
   }
 
   private classifyPendingFinishRetryState(run: RunRecord | undefined, state: ActiveRun, session: AgentSession | undefined): 'ignore' | 'resettle' | 'retry' {
@@ -484,7 +484,7 @@ export class TurnSettler {
 
   private isStrandedAtBoundary(runId: string, state: ActiveRun, session: AgentSession): boolean {
     const after = this.context.store.getRun(runId);
-    if (after?.status !== 'running' || this.host.line.isParked(runId)) return false;
+    if (after?.status !== 'running' || this.peers.line.isParked(runId)) return false;
     if (state.liveSession.session !== session || !session.open || state.boundary.atTurnBoundary !== session) return false;
     return !state.inputState.agentInputFlight && !state.boundary.idleTimer && !this.timers.has('pending-finish-park-retry', runId);
   }
@@ -520,7 +520,7 @@ export class TurnSettler {
   /** A human wait is shown and parks for the user; CI and timer waits keep their slot. A question
    *  with no wait parks for the user, and the freed slot can start a queued run. */
   private carryOutPark({ runId, state, stepId }: BoundaryCarry): TurnEndOutcome {
-    if (!this.host.parkOnWaits(runId, state)) this.parkForUser(runId, state, stepId);
+    if (!this.peers.wakeAdmission.parkOnWaits(runId, state)) this.parkForUser(runId, state, stepId);
     return this.parkedOutcome(runId);
   }
 
@@ -528,15 +528,15 @@ export class TurnSettler {
   private carryOutCompletionWait(carry: BoundaryCarry): TurnEndOutcome {
     carry.noteRefusal();
     if (carry.refused!.registerAutoWait) carry.refused!.registerAutoWait();
-    else this.host.waitRegistry.registerCompletionWait(carry.runId, carry.refused!.liveWorkerIds, carry.refused!.requestIds);
+    else this.peers.waitRegistry.registerCompletionWait(carry.runId, carry.refused!.liveWorkerIds, carry.refused!.requestIds);
     return this.carryOutPark(carry);
   }
 
   /** The completion cause's human wait: the refusal is its note, and Squawk's own wait shows it. */
   private carryOutCompletionHumanWait({ runId, state, stepId, refused, noteRefusal }: BoundaryCarry): TurnEndOutcome {
     noteRefusal();
-    const wait = this.host.humanWaits.openHumanAlias(runId, state, 'completion');
-    if (wait?.source === 'cezar' && wait.askSeq === undefined) this.host.humanWaits.showSquawkHumanWait(runId, state, wait, refused!.message);
+    const wait = this.peers.humanWaits.openHumanAlias(runId, state, 'completion');
+    if (wait?.source === 'cezar' && wait.askSeq === undefined) this.peers.humanWaits.showSquawkHumanWait(runId, state, wait, refused!.message);
     this.parkForUser(runId, state, stepId);
     return this.parkedOutcome(runId);
   }
@@ -551,7 +551,7 @@ export class TurnSettler {
       return this.parkedOutcome(runId);
     }
     // Stopping, finishing, parent completion and owed input keep today's plain park.
-    if (!this.host.canAutoContinue(runId, state)) this.parkForUser(runId, state, stepId);
+    if (!this.peers.turnNudges.canAutoContinue(runId, state)) this.parkForUser(runId, state, stepId);
     else this.openTurnEndHumanWait(runId, state, stepId, via, via === 'no-wait' ? NO_WAIT_NOTE : capNote, true);
     return this.parkedOutcome(runId);
   }
@@ -560,14 +560,14 @@ export class TurnSettler {
   private carryOutCompletionNudge({ runId, state, session, stepId, refused, noteRefusal }: BoundaryCarry): TurnEndOutcome {
     const text = refused!.liveWorkerIds.length ? `${refused!.message} ${this.completionWillWait}` : refused!.message;
     transitionTurnBoundary(state, { kind: 'turn-end', phase: 'reset-content', session });
-    if (!session || !this.host.canAutoContinue(runId, state) || !this.host.submitAgentInput(runId, state, [{ type: 'text', text }])) {
-      if (session && this.host.canAutoContinue(runId, state)) transitionTurnBoundary(state, { kind: 'turn-end', phase: 'retain-done', session });
+    if (!session || !this.peers.turnNudges.canAutoContinue(runId, state) || !this.peers.inputDelivery.submitAgentInput(runId, state, [{ type: 'text', text }])) {
+      if (session && this.peers.turnNudges.canAutoContinue(runId, state)) transitionTurnBoundary(state, { kind: 'turn-end', phase: 'retain-done', session });
       noteRefusal();
       this.parkForUser(runId, state, stepId);
       return this.parkedOutcome(runId);
     }
-    this.host.awaitCompletionNudgeReply(runId, state, session);
-    const spent = this.host.chargeAutomaticWake(runId);
+    this.peers.turnNudges.awaitCompletionNudgeReply(runId, state, session);
+    const spent = this.peers.wakeAdmission.chargeAutomaticWake(runId);
     this.context.store.eventLog.appendEvent(runId, { type: 'note', ...(stepId ? { stepId } : {}), message: `${COMPLETION_NUDGE_NOTE} (${spent}/${this.maxAutoContinues}): ${refused!.code}` });
     return { kind: 'nudge', cause: 'completion', autonomous: !!state.boundary.autonomous };
   }
@@ -578,9 +578,9 @@ export class TurnSettler {
     const run = this.context.store.getRun(runId);
     const nudges = run ? completionObligationNoWaitNudges({ runId, run, store: this.context.store }) : [];
     if (nudges.length) text += ` ${nudges.join(' ')}`;
-    if (this.host.sendTurnEndNudge(runId, state, stepId, text)) return { kind: 'nudge', cause: 'no-wait', autonomous: !!state.boundary.autonomous };
+    if (this.peers.turnNudges.sendTurnEndNudge(runId, state, stepId, text)) return { kind: 'nudge', cause: 'no-wait', autonomous: !!state.boundary.autonomous };
     if (nudgeRefusedAt(state, session)) return { kind: 'readiness' };
-    if (!this.host.canAutoContinue(runId, state)) this.parkForUser(runId, state, stepId);
+    if (!this.peers.turnNudges.canAutoContinue(runId, state)) this.parkForUser(runId, state, stepId);
     else this.openTurnEndHumanWait(runId, state, stepId, 'no-wait', NO_WAIT_NOTE, true);
     return this.parkedOutcome(runId);
   }
@@ -591,12 +591,12 @@ export class TurnSettler {
    *  any other worker fallback stays a plain park. */
   openTurnEndHumanWait(runId: string, state: ActiveRun, stepId: string | undefined, via: 'no-wait' | 'budget', note: string, turnEnd = false): void {
     const worker = this.context.store.getRun(runId)?.delegation?.role === 'worker';
-    if (worker && via === 'no-wait' && turnEnd) { this.host.workerQuestions.askParentForWorker(runId, state, stepId); this.parkForUser(runId, state, stepId); return; }
-    const wait = worker ? undefined : this.host.humanWaits.openHumanAlias(runId, state, via);
-    if (wait?.source === 'cezar' && wait.askSeq === undefined) this.host.humanWaits.showSquawkHumanWait(runId, state, wait, note);
+    if (worker && via === 'no-wait' && turnEnd) { this.peers.workerQuestions.askParentForWorker(runId, state, stepId); this.parkForUser(runId, state, stepId); return; }
+    const wait = worker ? undefined : this.peers.humanWaits.openHumanAlias(runId, state, via);
+    if (wait?.source === 'cezar' && wait.askSeq === undefined) this.peers.humanWaits.showSquawkHumanWait(runId, state, wait, note);
     else {
       this.context.store.eventLog.appendEvent(runId, { type: 'note', ...(stepId ? { stepId } : {}), message: note });
-      if (wait) this.host.humanWaits.surfaceHumanWait(runId, state, wait);
+      if (wait) this.peers.humanWaits.surfaceHumanWait(runId, state, wait);
     }
     this.parkForUser(runId, state, stepId);
   }
@@ -612,7 +612,7 @@ export class TurnSettler {
   }
 
   /** The idle path's close: `event` says why, the open session ends, and the run settles once its
-   *  process has exited (`RunSettlement.settleIdleClosedRun`). Audit logging is best-effort so a
+   *  process has exited (`RunFinish.settleIdleClosedRun`). Audit logging is best-effort so a
    *  persistent store/disk failure can never skip `session.end()` and leak the slot. */
   closeIdleSession(runId: string, state: ActiveRun, event: RunEventInput): void {
     const session = state.liveSession.session;
@@ -630,27 +630,27 @@ export class TurnSettler {
   /** The turn-end tail's park for the user: `waiting` with the idle timer, no slot. A result
    *  already in (a pending question beside a resolved wait) still queues its wake. */
   parkForUser(runId: string, state: ActiveRun, stepId: string | undefined): void {
-    this.host.move(runId, 'park', {}, { stepId });
+    this.context.store.move(runId, 'park', {}, { stepId });
     this.context.store.persistence.flush();
-    this.host.line.park(runId);
+    this.peers.line.park(runId);
     this.holdChildrenOrArmIdle(runId, state);
-    this.host.releaseSlot();
-    this.host.queueWaitWake(runId);
+    this.peers.line.releaseSlot();
+    this.peers.wakeAdmission.queueWaitWake(runId);
   }
 
   /** A park for the user: native subagents still running in this session keep it and its slot
    *  beside the question; with none, the run leaves the monitoring pool and its idle close is armed. */
   private holdChildrenOrArmIdle(runId: string, state: ActiveRun): void {
-    transitionTurnBoundary(state, { kind: 'wait-wake-admitted', phase: 'hold-children', session: state.liveSession.session, held: this.host.subagentWaits.holdsLiveSubagents(runId) || undefined });
-    if (state.boundary.heldForSubagents) this.host.line.joinPool(runId);
-    else { this.host.leaveMonitoringPool(runId); this.armIdleTimer(runId, state); }
+    transitionTurnBoundary(state, { kind: 'wait-wake-admitted', phase: 'hold-children', session: state.liveSession.session, held: this.peers.subagentWaits.holdsLiveSubagents(runId) || undefined });
+    if (state.boundary.heldForSubagents) this.peers.line.joinPool(runId);
+    else { this.peers.wakeAdmission.leaveMonitoringPool(runId); this.armIdleTimer(runId, state); }
   }
 
   /** A native ask parks mid-turn as a park for the user; a hold for its children ends at the
    *  subagent deadline, since no turn end opens a subagent wait for them. */
   holdNativeAsk(runId: string, state: ActiveRun): void {
     this.holdChildrenOrArmIdle(runId, state);
-    this.host.subagentWaits.boundNativeAskHold(runId, state);
+    this.peers.subagentWaits.boundNativeAskHold(runId, state);
   }
 
   /**
@@ -667,8 +667,12 @@ export class TurnSettler {
    */
   private openTimerAlias(runId: string, state: ActiveRun, scheduleWakeup: number | null | undefined): void {
     const run = this.context.store.getRun(runId);
-    if (!canProceedWithRun(run, () => this.host.workerExecutionStopped(runId), value => this.host.executionBlockedByRootFinish(value))) return;
-    if (state.boundary.autonomous && this.host.countAutomaticWakes(runId) < this.maxAutoContinues && this.host.canAutoContinue(runId, state)) return;
+    if (!canProceedWithRun(
+      run,
+      () => workerExecutionStopped(this.context.store, runId, id => this.peers.workerExecutions.isStopped(id)),
+      value => executionBlockedByRootFinish(this.context.store, value),
+    )) return;
+    if (state.boundary.autonomous && this.peers.wakeAdmission.automaticWakes(runId) < this.maxAutoContinues && this.peers.turnNudges.canAutoContinue(runId, state)) return;
     const via: WaitVia = scheduleWakeup === undefined ? 'monitoring-line' : 'schedule-wakeup';
     const open = openWaits(run);
     // The live-workers timer is a fallback, not another poll beside a wait that already supplies
@@ -679,11 +683,11 @@ export class TurnSettler {
     if (minutes === null) {
       if (WAIT_KINDS.timer.timersDisabled) {
         this.context.store.eventLog.appendEvent(runId, { type: 'note', message: 'automatic re-checks are off; waiting for you' });
-        this.host.humanWaits.openHumanAlias(runId, state, 'monitoring-line');
+        this.peers.humanWaits.openHumanAlias(runId, state, 'monitoring-line');
       }
       return;
     }
-    if (this.host.countAutomaticWakes(runId) >= this.maxAutoContinues) {
+    if (this.peers.wakeAdmission.automaticWakes(runId) >= this.maxAutoContinues) {
       if (!state.boundary.monitoringCapNoted) {
         transitionTurnBoundary(state, { kind: 'turn-end', phase: 'monitoring-cap', session: state.liveSession.session });
         this.context.store.eventLog.appendEvent(runId, {
@@ -691,14 +695,14 @@ export class TurnSettler {
           message: `automatic monitoring wake-up cap reached (${this.maxAutoContinues}); session remains parked`,
         });
       }
-      this.host.humanWaits.openHumanAlias(runId, state, 'budget');
+      this.peers.humanWaits.openHumanAlias(runId, state, 'budget');
       return;
     }
-    if (!this.host.waitEngine.hasRoom(run)) return;
+    if (!this.peers.waitEngine.hasRoom(run)) return;
     const delay = typeof scheduleWakeup === 'number' ? Math.min(this.scheduleWakeupMaxSeconds, Math.max(TIMER_MIN_SECONDS, Math.round(scheduleWakeup))) : undefined;
     const now = Date.now();
     const wait = WAIT_KINDS.timer.monitoringEntry(via, now, delay, minutes, state.waitIdentity.ciTurnId ?? 'monitoring');
-    this.host.waitEngine.open(runId, state, wait, { withdraw: true, onCommitFailure: { log: `[hsq] monitoring timer checkpoint failed` }, park: false });
+    this.peers.waitEngine.open(runId, state, wait, { withdraw: true, onCommitFailure: { log: `[hsq] monitoring timer checkpoint failed` }, park: false });
   }
 }
 

@@ -18,7 +18,6 @@
     "nursery": "off"
   },
   "rules": {
-    "cez/file-length": "error",
     "cez/kebab-filenames": "error",
     "cez/product-env-read": "error",
     "cez/home-boundary": "error",

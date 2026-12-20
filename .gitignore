@@ -20,6 +20,8 @@ dist/
 !/.ai/cezar/context.yaml
 /.ai/squawk/*
 !/.ai/squawk/context.yaml
+!/.ai/squawk/workflows/
+/.ai/squawk/workflows/e2e-*.yaml
 /.ai/squawk-migration.json
 /.ai/squawk-migration.lock*
 /*/**/.ai/cezar/

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import type { RunRecord } from '../../runs/store.ts';
 import { MaintenanceClaims } from './maintenance-claims.ts';
-import { terminalScratchDisposition } from './run-settlement.ts';
+import { terminalScratchDisposition } from './task-cleanup.ts';
 import type { RunModuleContext } from './types.ts';
 
 const HOST = '10000000-0000-4000-8000-000000000001', SHARED = '10000000-0000-4000-8000-000000000002', ISOLATED = '10000000-0000-4000-8000-000000000003';
@@ -19,7 +19,6 @@ function claims(autosaveBlocked?: string): MaintenanceClaims {
   const store = { getRun: (id: string) => runs.get(id), runPins: { pin: () => true, unpin: () => undefined }, claims: { writeRefusal: () => undefined }, queries: { listWorkersOf: () => [] } };
   const instance: MaintenanceClaims = new MaintenanceClaims({ store, disposed: () => false } as unknown as RunModuleContext, {
     isActive: () => false, autosaveCleanupBlocker: id => id === autosaveBlocked ? 'autosave cleanup pending' : undefined, hasExecution: () => false, scheduleScratchCleanup: () => undefined,
-    holdForMaintenance: ids => instance.holdForMaintenance(ids),
   });
   return instance;
 }

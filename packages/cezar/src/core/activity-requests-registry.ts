@@ -6,14 +6,14 @@
  * `requests: []` without importing any feature. Register first, seal at `boot.ts`, read.
  */
 import type { ActivityClosedRequest, ActivityRequest } from '@open-mercato/cezar-contract';
-import type { RunClaims, RunQueries, RunReads, WorkerExecutions } from '../runs/ports.ts';
+import type { RunClaims, RunQueries, RunReads, TaskExecutions } from '../runs/ports.ts';
 import { createKeyedRegistry } from './registry.ts';
 
 /** What the Activity request read needs from a project's run store. */
 export type ActivityRequestStore = RunReads
   & { readonly queries: Pick<RunQueries, 'listRuns'> }
   & { readonly claims: Pick<RunClaims, 'listForeignClaimedRunIds'> }
-  & { readonly workerExecutions: Pick<WorkerExecutions, 'readWorkerExecution'> };
+  & { readonly taskExecutions: Pick<TaskExecutions, 'readTaskExecution'> };
 
 export interface ActivityRequestOptions {
   now: number;

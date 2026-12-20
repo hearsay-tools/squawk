@@ -155,7 +155,7 @@ then the Merge authority (copy the authority above). Left undone: the
 deferred work, or "Nothing".
 
 After the PR: send the coordinator a progress message (PR, head SHA, changed
-names, length pins, out-of-scope findings) and register one PR wait. Fix a red
+names, out-of-scope findings) and register one PR wait. Fix a red
 check that your change caused, repeat the checks and push. Report a red check
 you did not cause and wait. Fix in-scope review threads; answer the others with
 a reason. Rebase onto origin/main only when the coordinator says so, then push

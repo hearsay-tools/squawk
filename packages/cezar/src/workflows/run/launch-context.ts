@@ -4,7 +4,6 @@ import { productEnvEntries } from '../../core/product-env.ts';
 import { atStepOpen, atContinue, atTaskHead } from './launch-read-resolver.ts';
 import { handoffPath, refreshHandoffRecords } from '../../handoff.ts';
 import { agentTmpEnv } from '../../runs/agent-tmpdir.ts';
-import type { WorkerStepIdentity } from '../../core/execution-identity.ts';
 import {
   resolveLaunchParts,
   type LaunchCleanup,
@@ -14,17 +13,18 @@ import {
   type ResolvedLaunchParts,
 } from '../../core/launch-registry.ts';
 import { messagingAllowed, workersAllowed } from '@open-mercato/cezar-contract/task-options';
-import { readProjectTaskGrantsSync, resolveProjectSpawnGrant } from '../../core/task-grants-config.ts';
+import { effectiveRootSpawnGrant } from '../../core/task-grants-config.ts';
 import { grantsOf, maySpawn, supervisedByFamilyRecord, supervisorIdOf } from '../../runs/task-rights.ts';
 import { supervisedRunsOf } from '../../runs/supervised.ts';
 import { hasPendingCompletionObligations } from '../../core/completion-obligation-registry.ts';
 import type { RunStore } from '../../runs/store.ts';
 import { buildSessionContext, formatSessionContextReport, type SessionContext } from '../../session-context.ts';
 import type { ActiveRun } from '../active-run.ts';
+import { historyDeletionPending } from './run-guards.ts';
 import type { RunModuleContext } from './types.ts';
 
 type LaunchContext = Pick<RunModuleContext, 'store' | 'repoRoot' | 'dataDir' | 'home'>;
-type CockpitAddress = { origin: string; projectId: string } | undefined;
+export type CockpitAddress = { origin: string; projectId: string } | undefined;
 
 /** Per-project private session listener handle attached to a RunManager. */
 export interface LaunchSessionAttachment {
@@ -33,17 +33,43 @@ export interface LaunchSessionAttachment {
   ensureRootDelegation?(runId: string): void;
 }
 
-export interface LaunchSettingsHost {
-  active: ReadonlyMap<string, ActiveRun>;
-  setCockpit(address: CockpitAddress): void;
-  launchSession(): LaunchSessionAttachment | undefined;
-  setLaunchSession(attachment: LaunchSessionAttachment | undefined): void;
-  historyDeletionPending(runId: string): boolean;
-}
+/** Owns the manager's cockpit address and private launch-session attachment. */
+export class LaunchSettings {
+  #cockpit: CockpitAddress;
+  #launchSession: LaunchSessionAttachment | undefined;
 
-export interface LaunchContextHost {
-  agentEnv(runId: string): Record<string, string>;
-  workerStep(runId: string, stepId: string | undefined): WorkerStepIdentity | undefined;
+  constructor(private readonly active: ReadonlyMap<string, ActiveRun>) {}
+
+  get cockpit(): CockpitAddress {
+    return this.#cockpit;
+  }
+
+  get launchSession(): LaunchSessionAttachment | undefined {
+    return this.#launchSession;
+  }
+
+  setCockpitAddress(address: CockpitAddress): void {
+    this.#cockpit = address ? { ...address } : undefined;
+  }
+
+  cockpitAddress(): CockpitAddress {
+    return this.#cockpit ? { ...this.#cockpit } : undefined;
+  }
+
+  setLaunchSession(attachment: LaunchSessionAttachment): () => void {
+    this.#launchSession = attachment;
+    return () => {
+      if (this.#launchSession === attachment) this.#launchSession = undefined;
+      for (const state of this.active.values()) {
+        state.liveSession.revokeLaunch?.();
+        state.liveSession.clearLaunchRevoker();
+      }
+    };
+  }
+
+  clearLaunchSession(): void {
+    this.#launchSession = undefined;
+  }
 }
 
 /** Env for the rolling handoff, the task and the cockpit. Launch parts add their own env.
@@ -62,9 +88,18 @@ export function agentEnv({ dataDir }: LaunchContext, cockpit: CockpitAddress, ru
   };
 }
 
-export function agentEnvForStep(...args: Parameters<typeof atStepOpen.agentEnvForStep>): ReturnType<typeof atStepOpen.agentEnvForStep> {
-  const reads = args[4]?.phase === 'continue' ? atContinue : atStepOpen;
-  return reads.agentEnvForStep(...args);
+export function agentEnvForStep(
+  context: LaunchContext,
+  cockpitOrBaseEnv: CockpitAddress | ((runId: string) => Record<string, string>),
+  runId: string,
+  backend: string,
+  options: { recordedProfileId?: string | undefined; stepId?: string | undefined; phase?: 'step-open' | 'continue' } = {},
+): ReturnType<typeof atStepOpen.agentEnvForStep> {
+  const baseEnv = typeof cockpitOrBaseEnv === 'function'
+    ? cockpitOrBaseEnv
+    : (id: string) => agentEnv(context, cockpitOrBaseEnv, id);
+  const reads = options.phase === 'continue' ? atContinue : atStepOpen;
+  return reads.agentEnvForStep(context, baseEnv, runId, backend, options);
 }
 
 /** Read-only snapshot of the launching run's supervision and delegation facts for launch parts. */
@@ -76,7 +111,7 @@ export function launchRunSnapshot(store: RunStore, runId: string, repoRoot?: str
   const autoMergePr = atTaskHead.autoMergePr(run);
   const spawnGrant = run.delegation !== undefined
     ? grantsOf(run).spawn
-    : resolveProjectSpawnGrant(readProjectTaskGrantsSync(repoRoot));
+    : effectiveRootSpawnGrant(repoRoot, atTaskHead.workflowSpawnGrant(run));
   const canSpawn = run.delegation !== undefined
     ? maySpawn(run)
     : Boolean(spawnGrant && spawnGrant.kinds.length > 0 && spawnGrant.live > 0);
@@ -104,15 +139,15 @@ export function launchRunSnapshot(store: RunStore, runId: string, repoRoot?: str
  *  which each part can read. */
 export async function launchParts(
   { store, repoRoot, dataDir, home }: LaunchContext,
-  host: Pick<LaunchSettingsHost, 'launchSession' | 'historyDeletionPending'>,
-  cockpit: CockpitAddress,
+  settings: { readonly cockpit?: CockpitAddress; readonly launchSession?: LaunchSessionAttachment | undefined },
   runId: string,
   env: Readonly<Record<string, string>>,
   runner?: string,
   cleanup?: LaunchCleanup,
 ): Promise<ResolvedLaunchParts> {
+  const cockpit = settings.cockpit;
   const address: LaunchCockpitAddress = cockpit ? { origin: cockpit.origin, projectId: cockpit.projectId } : undefined;
-  const attachment = host.historyDeletionPending(runId) ? undefined : host.launchSession();
+  const attachment = historyDeletionPending(store, runId) ? undefined : settings.launchSession;
   const projectId = attachment?.projectId ?? address?.projectId;
   const run = launchRunSnapshot(store, runId, repoRoot);
   const ensureRootDelegation = attachment?.ensureRootDelegation
@@ -183,19 +218,3 @@ export function sessionContextFor(
 
 /** The pinned identity one agent step of an owned worker runs under; undefined for ordinary and internal runs. */
 export const workerStep = atStepOpen.workerStep;
-
-export function setCockpitAddress(host: LaunchSettingsHost, address: CockpitAddress): void {
-  host.setCockpit(address ? { ...address } : undefined);
-}
-
-export function cockpitAddress(cockpit: CockpitAddress): CockpitAddress {
-  return cockpit ? { ...cockpit } : undefined;
-}
-
-export function setLaunchSession(host: LaunchSettingsHost, attachment: LaunchSessionAttachment): () => void {
-  host.setLaunchSession(attachment);
-  return () => {
-    if (host.launchSession() === attachment) host.setLaunchSession(undefined);
-    for (const state of host.active.values()) { state.liveSession.revokeLaunch?.(); state.liveSession.clearLaunchRevoker(); }
-  };
-}

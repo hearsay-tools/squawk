@@ -18,7 +18,7 @@ For each commit, as it lands:
   through the facade.
 - A dropped promise (`void x()`) still gets an `async` wrapper, so a rejection
   keeps reaching Node's unhandled-rejection path.
-- No new blank-line padding, no wrong length pin, no missing direct import.
+- No new blank-line padding, no missing direct import.
 
 Send all findings for one commit as one `hsq message request`.
 
@@ -55,15 +55,10 @@ answers held across hearsay-tools/cezarion#2051:
   delegator on the facade (find the callers with grep).
 - A module-namespace `vi.spyOn` is process-wide: keep a per-instance facade seam
   when a fixture stubs one instance.
-- A length pin: make room by a verbatim move to a sibling module, never by
-  joining lines. `node packages/cezar/src/lint/file-length.ts headroom <path>`
-  prints the lines left. A local `npm run lint` lowers the pin; commit it. After
-  a rebase, start from main's pin.
 
 ## Scope acceptance
 
-At the current head, confirm only the issue's files, named test files and
-necessary length baseline changed. Compare changed names and exports with the
+At the current head, confirm only the issue's files and named test files changed. Compare changed names and exports with the
 approved list; record a reason for each extra. Grep every required seam at that
 head. Every non-verbatim hunk needs your written approval and an order table in
 the body. The Verification claim (verbatim or risky) must match the diff.

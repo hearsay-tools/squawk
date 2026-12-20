@@ -13,7 +13,7 @@ import { assertRunSlotsSealed, deletionRefusal, prepareReclaim, type ReclaimStor
 import { hostsLiveSharedWorker } from './shared-hosts.ts';
 import { createWorktree } from '../git-worktree.ts';
 import { isEndedRoot, isLiveRecord } from './run-row.ts';
-import type { RunPins, RunAccess, RunFamilyReads, RunQueries, TaskExecutions, WorkerExecutions } from './ports.ts';
+import type { RunPins, RunAccess, RunFamilyReads, RunQueries, TaskExecutions } from './ports.ts';
 import type { RunRecord, RunStatus } from './store.ts';
 import { isUuid, removeTaskWorkspace } from '../workspaces/task-removal.ts';
 import { rematerializeOwnedWorkspace } from '../workspaces/workspace.ts';
@@ -106,7 +106,6 @@ type RealStoreMembers = Partial<{
   readonly claims: Partial<RunAccess>;
   readonly runPins: Partial<RunPins>;
   readonly taskExecutions: Partial<TaskExecutions>;
-  readonly workerExecutions: Partial<WorkerExecutions>;
 }>;
 
 /** The slice of the runs store the enforcer and its reclaim preparations need. Kept structural so
@@ -245,7 +244,7 @@ function assertNonWorkerScopeSafe(store: RealStoreMembers, run: RunRecord): void
  * resource holders. Structural test stores have no execution machinery and skip that part.
  */
 export function cleanupSafety(repoRoot: string, store: RealStoreMembers, run: RunRecord): () => void {
-  const execution = store.workerExecutions?.readWorkerExecution?.(run.id);
+  const execution = store.taskExecutions?.readTaskExecution?.(run.id);
   return () => {
     const refusal = deletionRefusal(run.id, 'worktree', store.claims?.sourceDataDir?.(run.id) ?? projectPaths(repoRoot).write);
     if (refusal) throw Error(refusal);
@@ -253,8 +252,8 @@ export function cleanupSafety(repoRoot: string, store: RealStoreMembers, run: Ru
       assertNonWorkerScopeSafe(store, run);
       return;
     }
-    if (typeof store.workerExecutions?.workerResourcesSafe === 'function' && (!execution ||
-      !store.workerExecutions.workerResourcesSafe(run.id, execution.generation, run.delegation.workspace.resourceId))) throw Error('Worker resources are not safe to reclaim');
+    if (typeof store.taskExecutions?.taskResourcesSafe === 'function' && (!execution ||
+      !store.taskExecutions.taskResourcesSafe(run.id, execution.generation, run.delegation.workspace.resourceId))) throw Error('Worker resources are not safe to reclaim');
   };
 }
 

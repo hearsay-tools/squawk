@@ -104,8 +104,11 @@ describe('New Task hierarchy (#168)', () => {
         browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'}); document.documentElement.dataset.density = ${JSON.stringify(density)}`)
         expect(browser.waitForValue(`document.documentElement.classList.contains('light')`, (light: boolean) => light === (theme === 'light'))).toBe(theme === 'light')
         expect(browser.evaluate(`matchMedia('(prefers-reduced-motion: reduce)').matches`)).toBe(reduced)
+        // Tab only puts the page in keyboard mode, wherever focus goes, so the scripted focus
+        // below matches :focus-visible. The page's answer is the summary's focus outline.
         browser.press('Tab')
         browser.evaluate(`document.querySelector('${summary}').focus()`)
+        browser.waitForFunction(`getComputedStyle(document.querySelector('${summary}')).outlineStyle !== 'none'`)
         expect(browser.waitForValue(`document.activeElement.matches('${summary}')`, (focused: boolean) => focused === true)).toBe(true)
         expect(browser.evaluate(`getComputedStyle(document.activeElement).outlineStyle`)).not.toBe('none')
         let layout = geometry()

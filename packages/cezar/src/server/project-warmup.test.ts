@@ -14,6 +14,7 @@ import { ProjectContexts } from './project-context.ts';
 import { startServer } from './start-server.ts';
 import { createRunner } from '../core/runner-registry.ts';
 import { createFakeRunManager } from './fake-run-manager.testkit.ts';
+import { contextBuilt } from './context-built.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 
 sealTestRunners(claudeRunner);
@@ -95,7 +96,8 @@ describe('startServer project warm-up', () => {
   it('builds every other registered project after listening, with no request', async () => {
     const { contexts, bootId, otherId, close } = await boot();
     try {
-      await vi.waitFor(() => expect(contexts.peek(otherId)).toBeDefined(), { timeout: 10_000, interval: 20 });
+      await contextBuilt(contexts, otherId);
+      expect(contexts.peek(otherId)).toBeDefined();
       // The boot project already has its context; the map never opens a second store for it.
       expect(contexts.peek(bootId)).toBeUndefined();
     } finally {

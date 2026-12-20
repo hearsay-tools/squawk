@@ -1,6 +1,6 @@
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
-import { completionRefusal, type CompletionGateHost } from './run/completion-gate.ts';
+import { RunFinish, type RunFinishFacade, type RunFinishPeers } from './run/run-finish.ts';
 import type { RunModuleContext } from './run/types.ts';
 import { TrackedWork } from './run/tracked-work.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
@@ -25,13 +25,19 @@ describe('unanswered worker question completion guidance', () => {
   afterEach(async () => { await f.close(); vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
   it.each([1, 100])('teaches usable message commands for %i questions without a live session', count => {
-    const questions = Array.from({ length: count }, () => ({ workerId: randomUUID(), messageId: randomUUID() }));
+    const questions = Array.from({ length: count }, (_, index) => ({ workerId: randomUUID(), messageId: randomUUID(), askSeq: index + 1 }));
     const asked = vi.fn(() => questions);
     const context: RunModuleContext = { createRunner: noRunners, home: testHome(), store: f.store, repoRoot: f.root, dataDir: join(f.root, '.ai/squawk'),
       work: new TrackedWork(), semaphore: new WorkspaceSemaphore({ home: testHome() }), disposed: () => false };
-    const host = unused<CompletionGateHost>('completionHost', { active: new Map(),
-      unansweredQuestions: asked, parentCompletionBlockers: () => [] });
-    const gate = completionRefusal(context, host, f.parent.id)!;
+    const finish = new RunFinish(
+      context,
+      unused<RunFinishFacade>('finishFacade', { active: new Map() }),
+      unused<RunFinishPeers>('finishPeers', {
+        workerQuestions: unused<RunFinishPeers['workerQuestions']>('workerQuestions', { unansweredQuestions: asked }),
+        workerExecutions: unused<RunFinishPeers['workerExecutions']>('workerExecutions', { has: () => false }),
+      }),
+    );
+    const gate = finish.completionRefusal(f.parent.id)!;
     expect(asked).toHaveBeenCalledWith(f.parent.id);
     expect(gate.code).toBe('worker_questions');
     expect(gate.message).toContain('hsq message reply');

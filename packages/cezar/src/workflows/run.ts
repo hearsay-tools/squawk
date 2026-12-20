@@ -7,34 +7,29 @@ import { removedRunnerMessage } from '@open-mercato/cezar-contract/runner';
 import { assertProjectAdmitted, projectAdmissionRefusal } from '../server/cockpit-ownership.ts';
 import { isLiveRecord } from '../runs/run-row.ts';
 import type { Home } from '../home/home.ts';
-import { atContinue, atDelegation, atStepOpen, atTaskHead, bindLaunchSource } from './run/launch-read-resolver.ts';
+import { atContinue, atDelegation, atTaskHead, bindLaunchSource } from './run/launch-read-resolver.ts';
 import { composeRunModules, type RunModules } from './run/compose.ts';
 import { RunMemory } from './run/run-memory.ts';
 import { UNREAD_INPUT_GRACE_MS, QUEUE_WATCHDOG_MS, REPO_REDISCOVERY_MS } from './run/constants.ts';
 export { IDLE_TIMEOUT_MS, UNREAD_INPUT_GRACE_MS, NO_WAIT_NUDGE_REPLY_MS, COMPLETION_WILL_WAIT, MAX_AUTO_CONTINUES, MAX_WAKE_DELIVERY_ATTEMPTS, WAKE_DELIVERY_CAP_NOTE, WAKE_SESSION_CLOSED_ERROR, WAITS_DISCARDED_NOTE, REFUSAL_DISCARDED_NOTE, QUEUE_WATCHDOG_MS } from './run/constants.ts';
-import { isSyntheticContinuation } from './run/workflow-position.ts';
-import { repositoryRootLockDisabled } from './run/repo-root-lease.ts';
 export { repositoryRootLockDisabled } from './run/repo-root-lease.ts';
 export { isUntouchedCancelledRun } from './run/run-guards.ts';
-import * as completionGateReads from './run/completion-gate.ts';
 import { squawkToolHandlers } from './run/squawk-tools.ts';
 import type { DelegationExecutionSettings, StartRunInput, Execution, WorkerTerminationBlocker } from './run/types.ts';
 export type { DelegationExecutionSettings, StartRunInput, Execution, WorkerTerminationBlocker } from './run/types.ts';
 import type { ContinuationResult, ContinueRunOptions } from './continuation-admission.ts';
 import { type DeadlinedRequestWaitEntry, type DeadlinedTaskWaitEntry, type PrWaitEntry, type ProcessWaitEntry, type RequestWaitEntry, type TaskWaitEntry, type TimerWaitEntry, type WaitVia } from '@open-mercato/cezar-contract/waits';
 import { type SquawkDoneAnswer, type SquawkDoneRequest, type SquawkWaitRequestInput } from '@open-mercato/cezar-contract/wait-tools';
-import { NO_WAIT_NUDGE_NOTE, NO_WAIT_NOTE, NO_WAIT_NO_REPLY_NOTE, COMPLETION_NO_REPLY_NOTE, WORKER_FALLBACK_NOTE, WORKER_FALLBACK_REPLY_NOTE, COMPLETION_NUDGE_NOTE, AUTONOMOUS_NUDGE, type TurnEndOutcome } from './turn-end.ts';
+import { NO_WAIT_NUDGE_NOTE, NO_WAIT_NOTE, NO_WAIT_NO_REPLY_NOTE, COMPLETION_NO_REPLY_NOTE, WORKER_FALLBACK_NOTE, WORKER_FALLBACK_REPLY_NOTE, COMPLETION_NUDGE_NOTE, AUTONOMOUS_NUDGE } from './turn-end.ts';
 import { createActiveRun, type ActiveRun } from './active-run.ts';
 export { nativeTimerDelay, appendTurnText, classifyTurnEnd } from './run/turn-markers.ts';
-import { canProceedWithRun, executionBlockedByRootFinish, historyDeletionPending, rootFinishRequested, workerExecutionStopped } from './run/run-guards.ts';
-import { REPOSITORY_ROOT_LOCK_DISABLED_NOTE, runOwnsDirectory } from './run/run-workspace.ts';
+import { workerExecutionStopped } from './run/run-guards.ts';
+import { runOwnsDirectory } from './run/run-workspace.ts';
 export { AUTO_RESUME_GRACE_MS, MAX_AUTO_RESUMES, AUTO_RESUME_MISSED_WINDOW_MS } from './run/auto-resume.ts';
 import { TrackedWork } from './run/tracked-work.ts';
 import type { RunModuleContext } from './run/types.ts';
 import type { AnswerPendingQuestionOptions, AnswerPendingQuestionResult } from './run/input-delivery.ts';
 export type { AnswerPendingQuestionOptions, AnswerPendingQuestionResult, AnswerPendingQuestionSource } from './run/input-delivery.ts';
-import * as launchContext from './run/launch-context.ts';
-import { openingInputs } from './run/opening.ts';
 import { releaseActiveResources } from './run/drop-active.ts';
 import { delegationExecutionSettings, selectDelegationExecutionSettings, type ReadModelSettings } from './run/execution-settings.ts';
 export { agentDirectories, composeSystemPrompt, leadingSlashSkillName, resolveExtraSystemPrompt } from './run/prompts.ts';
@@ -42,22 +37,18 @@ export { stepLabel } from './run/steps.ts';
 export { makeRunTitle } from '../runs/run-title.ts';
 import { clearHeldHumanInputTimer, clearIdleTimer, clearAutosaveTimer, clearUnreadInputTimer } from './run/input-timers.ts';
 import * as pendingAskFacts from './run/pending-ask-facts.ts';
-import * as workflowPosition from './run/workflow-position.ts';
-import { type RunExitId, type RunPatch, type ExitCall } from '../runs/run-exits.ts';
 import { deriveAccountHolds } from './run-scheduling.ts';
 export { runAccountKey } from './run-scheduling.ts';
 import type { WaitRowActionRequest } from '@open-mercato/cezar-contract/run-requests';
 import type { CiResources } from '../ci-wait/resource-pool.ts';
 import type { CiProgressRegistry } from '../ci-wait/progress.ts';
 import type { SquawkToolHandlers } from '../ci-wait/controller.ts';
-import type { WorkerAccountBinding } from '../core/execution-identity.ts';
 import { type LaunchSessionAttachment } from './run/launch-context.ts';
 import type { FamilyReconcileParticipant } from './run/family-reconciler.ts';
 import type { WorkerWorkspacePort } from './run/worker-workspace-port.ts';
 import { registeredTaskSpawnWorkspaces, taskSpawnGatesSealed } from '../core/task-spawn-registry.ts';
 import { onUsage, type ProcessUsage } from '../core/process-usage.ts';
 import type { RunnerFactory } from '../core/agent-runner.ts';
-import { seedHandoffFile } from '../handoff.ts';
 // Contract VALUES, like `workspaceUiStateSchema` in workspace/migrations.ts: the attachment
 // vocabulary the routes validate with is the same one the engine stores and re-reads by, so the
 // wire and the disk can never disagree about what counts as an image (#950).
@@ -71,10 +62,9 @@ import {
 import { type PastedContent, type PersistedAttachment } from './pasted-content.ts';
 export { contentBlocksOf, highestImageSeq, mediaTypeFor, pastedAttachmentsNote, pastedAttachmentsText, toPastedContent, type FileBlock, type PastedContent, type PersistedAttachment } from './pasted-content.ts';
 import type { ContentBlock } from '../core/agent-runner.ts';
-import * as queuedRevival from './run/queued-revival.ts';
 import { isTerminalStatus } from './run/task-execution-ended.ts';
 import type { RunStatusCause, RunUpdateSource } from '../runs/lifecycle.ts';
-import { type QueuedMessage, type RunRecord, type RunStore, type StepState } from '../runs/store.ts';
+import { type QueuedMessage, type RunRecord, type RunStore } from '../runs/store.ts';
 import { RUN_IN_USE_ELSEWHERE } from '../runs/run-claims-topic.ts';
 import type { RunWrites } from '../runs/ports.ts';
 import { WorkspaceSemaphore, type AccountHolds } from '../workspace/semaphore.ts';
@@ -114,18 +104,10 @@ export class RunManager {
   settleOrphanedWorkerExecution(runId: string, opts: { admitting?: boolean; fresh?: boolean } = {}): boolean { return this.#modules.orphans.settleOrphanedWorkerExecution(runId, opts); }
   takeWorkerTerminationBlocker(runId: string): { blocker: WorkerTerminationBlocker; changed: boolean } | undefined { return this.#modules.orphans.takeWorkerTerminationBlocker(runId); }
 
-  requestWorkerStop(runId: string): WorkerStopResult { return this.#modules.runCancel.requestWorkerStop(runId); }
+  requestWorkerStop(runId: string): WorkerStopResult { return this.#modules.runControl.requestWorkerStop(runId); }
 
   async awaitRunTermination(runId: string, timeoutMs: number, opts: { reapOrphans?: boolean } = {}): Promise<boolean> {
     return this.#modules.workerExecutions.proveRunTermination(runId, timeoutMs, opts);
-  }
-
-  #historyDeletionPending(runId: string): boolean {
-    return historyDeletionPending(this.#store, runId);
-  }
-
-  #workerExecutionStopped(runId: string): boolean {
-    return workerExecutionStopped(this.#store, runId, id => this.#modules.workerExecutions.isStopped(id));
   }
 
   readonly #ciResources: CiResources;
@@ -207,48 +189,26 @@ export class RunManager {
       unreadInputGraceMs: () => unreadInputGraceMs,
       noWaitNudgeReplyMs: () => options.noWaitNudgeReplyMs,
       subagentWaitMs: () => ({ graceMs: options.subagentGraceMs, deadlineMs: options.subagentDeadlineMs }),
-      pendingHumanAskSeq: (...args) => this.#pendingHumanAskSeq(...args),
-      waitingBeforeFinalWorkflowStep: (...args) => this.#waitingBeforeFinalWorkflowStep(...args),
-      parentCompletionBlockers: (...args) => this.#parentCompletionBlockers(...args),
       get ciResources() { return facade.#ciResources; },
-      squawkToolHandlers: (...args) => this.squawkToolHandlers(...args),
-      get launchSession() { return facade.#launchSession; },
-      set launchSession(value) { facade.#launchSession = value; },
       workerWorkspaces: () => this.#workerWorkspaces,
-      claimWorktreeReclaim: (...args) => this.claimWorktreeReclaim(...args),
-      move: (...args) => this.#move(...args),
-      isActive: (...args) => this.isActive(...args),
-      workerExecutionStopped: (...args) => this.#workerExecutionStopped(...args),
-      resumableSessionId: (...args) => this.#resumableSessionId(...args),
-      reviveQueuedRun: (...args) => this.#reviveQueuedRun(...args),
       get active() { return facade.#active; },
-      autosaveCleanupBlocker: (...args) => this.#autosaveCleanupBlocker(...args),
-      cancel: (...args) => this.cancel(...args),
-      deliverConversationInput: (...args) => this.deliverConversationInput(...args),
-      reconcileWorkerWaits: (...args) => this.reconcileWorkerWaits(...args),
-      canProceedWithRun: (id, run): run is RunRecord => this.#canProceedWithRun(id, run),
-      executionBlockedByRootFinish: (...args) => this.#executionBlockedByRootFinish(...args),
-      agentEnvForStep: (...args) => this.#agentEnvForStep(...args),
-      get cockpit() { return facade.#cockpit; },
-      set cockpit(value) { facade.#cockpit = value; },
-      settledTurnOutcome: (...args) => this.#settledTurnOutcome(...args),
-      settleOrphanedWorkerExecution: (...args) => this.settleOrphanedWorkerExecution(...args),
-      sendMessage: (...args) => this.sendMessage(...args),
-      canClaimInboxInput: (...args) => this.canClaimInboxInput(...args),
-      continueRun: (...args) => this.continueRun(...args),
-      recover: (...args) => this.recover(...args),
       dropActive: (...args) => this.#dropActive(...args),
       finishNonWorkerExecution: (...args) => this.#finishNonWorkerExecution(...args),
       runContinuation: (...args) => this.#runContinuation(...args),
-      startRun: (...args) => this.startRun(...args),
       execute: (...args) => this.#execute(...args),
-      historyDeletionPending: (...args) => this.#historyDeletionPending(...args),
-      hasUnansweredHumanAsk: (...args) => this.#hasUnansweredHumanAsk(...args),
-      cancelAutoResume: (...args) => this.cancelAutoResume(...args),
-      rootFinishRequested: (...args) => this.#rootFinishRequested(...args),
-      registerWait: (...args) => this.registerWait(...args),
-      cancelWait: (...args) => this.cancelWait(...args),
       acceptDone: (...args) => this.acceptDone(...args),
+      cancel: (...args) => this.cancel(...args),
+      claimWorktreeReclaim: (...args) => this.claimWorktreeReclaim(...args),
+      continueRun: (...args) => this.continueRun(...args),
+      deliverConversationInput: (...args) => this.deliverConversationInput(...args),
+      isActive: (...args) => this.isActive(...args),
+      reconcileWorkerWaits: (...args) => this.reconcileWorkerWaits(...args),
+      recover: (...args) => this.recover(...args),
+      registerWait: (...args) => this.registerWait(...args),
+      sendMessage: (...args) => this.sendMessage(...args),
+      settleOrphanedWorkerExecution: (...args) => this.settleOrphanedWorkerExecution(...args),
+      squawkToolHandlers: (...args) => this.squawkToolHandlers(...args),
+      startRun: (...args) => this.startRun(...args),
     }, options.memory ?? new RunMemory());
     // #774: `serve` knows its bound origin before it recovers, so recovered runs carry it too.
     if (options.cockpit) this.setCockpitAddress(options.cockpit);
@@ -327,12 +287,12 @@ export class RunManager {
     this.#modules.waitEngine.disposeWatches();
     this.#modules.waitRegistry.dispose();
     this.#modules.waitEngine.disposeRetries();
-    this.#modules.retries.dispose();
+    this.#modules.wakeAdmission.dispose();
     // Wait records stay as they are: a later manager re-arms them from their deadlines.
     this.#modules.waitEngine.dispose();
     this.#modules.subagentWaits.dispose();
     this.#ciResources.release();
-    this.#launchSession = undefined;
+    this.#modules.launchSettings.clearLaunchSession();
     this.#workerWorkspaces = undefined;
     this.#modules.orphans.dispose();
     this.#modules.workerExecutions.dispose();
@@ -364,30 +324,14 @@ export class RunManager {
     return this.#modules.memoryGuard.enforceMemoryLimit(snapshot);
   }
 
-  #agentEnv(runId: string): Record<string, string> {
-    return launchContext.agentEnv(this.#context, this.#cockpit, runId);
-  }
-
-  #agentEnvForStep(
-    runId: string,
-    backend: string,
-    options: { recordedProfileId?: string | undefined; stepId?: string | undefined; phase?: 'step-open' | 'continue' } = {},
-  ): Promise<{ env: Record<string, string>; profileId: string; accountBinding?: WorkerAccountBinding | undefined }> {
-    return launchContext.agentEnvForStep(this.#context, {
-      agentEnv: (id) => this.#agentEnv(id),
-      workerStep: (id, stepId) => (options.phase === 'continue' ? atContinue : atStepOpen).workerStep(this.#context, id, stepId),
-    }, runId, backend, options);
-  }
-
   /**
    * The cockpit serving this manager's project, set by `startServer` once it listens (#774).
    * Every agent env then carries it as `HSQ_COCKPIT_URL`/`HSQ_PROJECT_ID`, which is how
    * `cez automation` reaches the cockpit without probing ports. A headless `cez run` never
    * sets it, so it is also the "a cockpit is attached" signal for the automations gate.
    */
-  #cockpit: { origin: string; projectId: string } | undefined;
-  setCockpitAddress(address: { origin: string; projectId: string } | undefined): void { return launchContext.setCockpitAddress(this.#modules.launchSettingsHost, address); }
-  cockpitAddress(): { origin: string; projectId: string } | undefined { return launchContext.cockpitAddress(this.#cockpit); }
+  setCockpitAddress(address: { origin: string; projectId: string } | undefined): void { this.#modules.launchSettings.setCockpitAddress(address); }
+  cockpitAddress(): { origin: string; projectId: string } | undefined { return this.#modules.launchSettings.cockpitAddress(); }
 
   /**
    * hearsay-tools/cezarion#1465: the project's automation service behind
@@ -410,8 +354,7 @@ export class RunManager {
   }
 
 
-  #launchSession: LaunchSessionAttachment | undefined;
-  setLaunchSession(attachment: LaunchSessionAttachment): () => void { return launchContext.setLaunchSession(this.#modules.launchSettingsHost, attachment); }
+  setLaunchSession(attachment: LaunchSessionAttachment): () => void { return this.#modules.launchSettings.setLaunchSession(attachment); }
 
   /** Attach the single per-project family reconcile participant; returns an idempotent unregister. */
   setFamilyReconcileParticipant(participant: FamilyReconcileParticipant): () => void {
@@ -457,7 +400,7 @@ export class RunManager {
    * synchronous path, so the event loop serialises concurrent retries: the first creates, every
    * later one with the same hash gets that run back, and a different hash is a conflict.
    */
-  startRunIdempotent(workflow: WorkflowDef, input: StartRunInput, request: { id: string; hash: string }): { run: RunRecord; created: boolean } | { conflict: true } { return this.#modules.runStart.startRunIdempotent(workflow, input, request); }
+  startRunIdempotent(workflow: WorkflowDef, input: StartRunInput, request: { id: string; hash: string }): { run: RunRecord; created: boolean } | { conflict: true } { return this.#modules.runControl.startRunIdempotent(workflow, input, request); }
 
   /** Async work this manager still owns (`TrackedWork`): a project migration fence waits for none. */
   pendingWork(): number { return this.#context.work.pending.size; }
@@ -465,13 +408,11 @@ export class RunManager {
   /** Every task start, from any source, passes the project's migration admission first. */
   startRun(workflow: WorkflowDef, input: StartRunInput, clientRequest?: { id: string; hash: string }): RunRecord {
     assertProjectAdmitted(this.#dataDir);
-    return this.#modules.runStart.startRun(workflow, input, clientRequest);
+    return this.#modules.runControl.startRun(workflow, input, clientRequest);
   }
 
   /** Accept only the store's already-durable owned creation, never caller-supplied paths/workflows. */
-  enqueueOwnedRun(runId: string): void { this.#modules.runStart.enqueueOwnedRun(runId); }
-
-  async #reviveQueuedRun(run: RunRecord, reason: string): Promise<void> { return queuedRevival.reviveQueuedRun(this.#context, this.#modules.queuedRevivalHost, run, reason); }
+  enqueueOwnedRun(runId: string): void { this.#modules.runControl.enqueueOwnedRun(runId); }
 
   /**
    * Startup recovery (#367) — re-adopt runs that were live when the previous
@@ -529,7 +470,7 @@ export class RunManager {
     this.#active.delete(runId);
     this.#store.runPins.unpin(runId, 'active');
     try {
-      this.#modules.runSettlement.afterDropActive(runId);
+      this.#modules.runFinish.afterDropActive(runId);
     } catch (err) {
       console.warn(`[hsq] post-session teardown failed for ${runId}: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -593,7 +534,7 @@ export class RunManager {
 
   /** Test seam: the module owns this same map for its whole lifetime. */
 
-  cancel(runId: string): boolean { return this.#modules.runCancel.cancel(runId); }
+  cancel(runId: string): boolean { return this.#modules.runControl.cancel(runId); }
 
   isActive(runId: string): boolean {
     return this.#modules.workerExecutions.has(runId) || this.#active.has(runId) || this.#modules.line.hasStarting(runId) || this.#modules.line.hasQueued(runId);
@@ -609,9 +550,7 @@ export class RunManager {
   editTask(runId: string, task: string): boolean { return this.#modules.queuedInput.editTask(runId, task); }
   deferMessage(runId: string, content: PastedContent[]): boolean { return this.#modules.queuedInput.deferMessage(runId, content); }
 
-  #parentCompletionBlockers(runId: string) { return completionGateReads.parentCompletionBlockers(this.#context, this.#modules.completionGateHost, runId); }
-
-  finishBlockedReason(runId: string): string | undefined { return completionGateReads.finishBlockedReason(this.#context, this.#modules.completionGateHost, runId); }
+  finishBlockedReason(runId: string): string | undefined { return this.#modules.runFinish.finishBlockedReason(runId); }
 
   registerWorkerWait(parentId: string, request: WorkerWaitRequest): WorkerWait { return this.#modules.waitRegistry.registerWorkerWait(parentId, request); }
   registerWorkerListWait(runId: string, request: { workerIds?: string[]; requestIds?: string[] | undefined; mode?: WorkerWaitRequest['mode']; timeoutSeconds: number }, via: 'squawk_wait' | 'cez-worker-wait'): DeadlinedTaskWaitEntry | DeadlinedRequestWaitEntry { return this.#modules.waitRegistry.registerWorkerListWait(runId, request, via); }
@@ -625,10 +564,6 @@ export class RunManager {
   ): DeadlinedTaskWaitEntry { return this.#modules.waitRegistry.registerTaskWait(runId, request, via, expectedRelation); }
   cancelPeerWait(runId: string, waitId: string): DeadlinedTaskWaitEntry { return this.#modules.waitRegistry.cancelPeerWait(runId, waitId); }
   performWaitRowAction(runId: string, waitId: string, request: WaitRowActionRequest) { return this.#modules.waitEngine.performRowAction(runId, waitId, request); }
-
-  #hasUnansweredHumanAsk(runId: string): boolean {
-    return pendingAskFacts.hasUnansweredHumanAsk(runId, this.#active, id => this.#pendingHumanAskSeq(id));
-  }
 
   canClaimInboxInput(runId: string, id: string): boolean {
     return this.#modules.inboxClaims.canClaimInboxInput(runId, id);
@@ -669,19 +604,7 @@ export class RunManager {
    * nothing. A resolved wait is owed: it is returned as its `wake-pending` receipt and arrives with
    * the next wake. A settled one returns its receipt; an unknown id is `incompatible_state`.
    */
-  cancelWorkerWait(parentId: string, waitId: string): WorkerWait { return this.#modules.runCancel.cancelWorkerWait(parentId, waitId); }
-
-  #rootFinishRequested(runId: string): boolean {
-    return rootFinishRequested(this.#store, runId);
-  }
-
-  #executionBlockedByRootFinish(run: RunRecord): boolean {
-    return executionBlockedByRootFinish(this.#store, run);
-  }
-
-  #canProceedWithRun(runId: string, run: RunRecord | undefined): run is RunRecord {
-    return canProceedWithRun(run, () => this.#workerExecutionStopped(runId), run => this.#executionBlockedByRootFinish(run));
-  }
+  cancelWorkerWait(parentId: string, waitId: string): WorkerWait { return this.#modules.runControl.cancelWorkerWait(parentId, waitId); }
 
   reconcileWorkerWaits(familyRootId?: string): void { this.#modules.familyReconciler.reconcileWorkerWaits(familyRootId); }
   reconcileTaskWaits(runId: string, relation: 'supervised' | 'peer'): void {
@@ -696,14 +619,6 @@ export class RunManager {
 
   /** Durable queue is the single hydration source for fresh, continuing and recovered runs. */
   steerWorker(runId: string, input: AgentInput): 'queued' | 'delivered' { return this.#modules.inputDelivery.steerWorker(runId, input); }
-
-  #pendingHumanAskSeq(runId: string): number | undefined {
-    return pendingAskFacts.pendingHumanAskSeq(this.#store.transcriptFacts, runId);
-  }
-
-  #hasPendingHumanAsk(runId: string): boolean {
-    return pendingAskFacts.hasPendingHumanAsk(runId, id => this.#pendingHumanAskSeq(id));
-  }
 
   /**
    * Deliver a user message into the run's live claude session (mid-turn or
@@ -736,22 +651,6 @@ export class RunManager {
   respondPermission(runId: string, requestId: string, optionId: string): boolean { return this.#modules.inputDelivery.respondPermission(runId, requestId, optionId); }
 
   finish(runId: string): boolean { return this.#modules.runFinish.finish(runId); }
-
-  #waitingBeforeFinalWorkflowStep(run: RunRecord): boolean {
-    return workflowPosition.waitingBeforeFinalWorkflowStep(run, isSyntheticContinuation, record => this.#waitingWorkflowStepIndex(record));
-  }
-
-  #waitingWorkflowStepIndex(run: RunRecord): number {
-    return workflowPosition.waitingWorkflowStepIndex(run, isSyntheticContinuation, record => this.#ciWorkflowResumeStepIndex(record));
-  }
-
-  #ciWorkflowResumeStepIndex(run: RunRecord): number {
-    return workflowPosition.ciWorkflowResumeStepIndex(run);
-  }
-
-  #resumableSessionId(runId: string, sessionStep: StepState | undefined): string | undefined {
-    return workflowPosition.resumableSessionId(this.#store, runId, sessionStep);
-  }
 
   /**
    * "Continue" (spec 003): reopen a finished run's claude session in-process
@@ -817,30 +716,30 @@ export class RunManager {
     // for retention again — otherwise it keeps a dir on disk while staying
     // invisible to the enforcer forever. Ordinary runs retain their best-effort
     // repoRoot fallback; owned workers must never adopt/recreate an unverified resource.
-    if (this.#workerExecutionStopped(runId)) { this.#modules.line.unmarkStarting(runId); return; }
+    if (workerExecutionStopped(this.#store, runId, id => this.#modules.workerExecutions.isStopped(id))) { this.#modules.line.unmarkStarting(runId); return; }
     if (this.#modules.runFinish.holdContinuationForRootFinish(runId, { stepId, sessionId, backend, prompt, images, lineJoinedAt: Date.now() })) return;
     atContinue.verifyIdentity(this.#store, this.#repoRoot, runId, this.#context.home);
     const record = this.#store.getRun(runId);
-    const workspace = await this.#modules.continuationSession.continuationWorkspace(runId, stepId, record);
+    const workspace = await this.#modules.sessionRuntime.continuationWorkspace(runId, stepId, record);
     if (!workspace) return;
-    if (this.#modules.continuationSession.settleStoppedContinuation(runId)) return;
+    if (this.#modules.sessionRuntime.settleStoppedContinuation(runId)) return;
     // Continue and restart recovery build their own ActiveRun: hydrate the durable mode here.
     const state = createActiveRun({
       cwd: workspace.cwd,
-      pendingHumanAsk: this.#hasPendingHumanAsk(runId),
+      pendingHumanAsk: pendingAskFacts.pendingHumanAskSeq(this.#store.transcriptFacts, runId) !== undefined,
       autonomous: record?.autonomous === true,
     });
     if (!runOwnsDirectory(record)) state.liveSession.markSharedDirectory();
     this.#activate(runId, state);
     this.#modules.line.unmarkStarting(runId);
-    return this.#modules.continuationSession.launchContinuation(runId, stepId, sessionId, backend, prompt,
+    return this.#modules.sessionRuntime.launchContinuation(runId, stepId, sessionId, backend, prompt,
       images, persistedImages, persistedAttachments, state, record, workspace.rematerialized);
   }
 
   // ---- execution -----------------------------------------------------------
 
   async #execute(runId: string, workflow: WorkflowDef, input: StartRunInput, startAt = 0): Promise<void> {
-    if (this.#workerExecutionStopped(runId)) { this.#modules.line.unmarkStarting(runId); return; }
+    if (workerExecutionStopped(this.#store, runId, id => this.#modules.workerExecutions.isStopped(id))) { this.#modules.line.unmarkStarting(runId); return; }
     // A task saved on a runner Squawk no longer ships starts only once a Continue names a live
     // runner, which clears the mark; every other start would run the project default, which no one
     // chose for it (hearsay-tools/squawk#3715).
@@ -848,14 +747,14 @@ export class RunManager {
     if (removedRunner !== undefined) {
       const error = removedRunnerMessage(removedRunner);
       this.#modules.line.unmarkStarting(runId);
-      this.#move(runId, 'fail-start', { error, finishedAt: new Date().toISOString() });
+      this.#store.move(runId, 'fail-start', { error, finishedAt: new Date().toISOString() });
       this.#store.eventLog.appendEvent(runId, { type: 'lifecycle', message: `run failed — ${error}` });
       return;
     }
     atTaskHead.verifyIdentity(this.#store, this.#repoRoot, runId, this.#context.home);
     const state = createActiveRun({
       cwd: this.#repoRoot,
-      pendingHumanAsk: this.#hasPendingHumanAsk(runId),
+      pendingHumanAsk: pendingAskFacts.pendingHumanAskSeq(this.#store.transcriptFacts, runId) !== undefined,
       autonomous: atTaskHead.autonomous(input),
     });
     this.#activate(runId, state);
@@ -863,69 +762,7 @@ export class RunManager {
     const emit = (event: { type: string; stepId?: string; [k: string]: unknown }) =>
       this.#store.eventLog.appendEvent(runId, event);
     const execution: Execution = atTaskHead.executionPayload(runId, workflow, { input: bindLaunchSource(input), startAt, state, emit });
-
-    const launch = await this.#modules.stepLoop.startExecution(execution);
-    if (!launch) return;
-    if (!(await this.#modules.stepLoop.prepareExecutionWorktree(execution, launch))) return;
-
-    if (state.liveSession.cwd === this.#repoRoot && !state.liveSession.sharesDirectory) {
-      if (repositoryRootLockDisabled()) {
-        emit({
-          type: 'note',
-          message: REPOSITORY_ROOT_LOCK_DISABLED_NOTE,
-        });
-      } else {
-        emit({
-          type: 'note',
-          message: 'waiting for exclusive access to the repository working tree',
-        });
-        // A cancel during the wait leaves the lease ungranted; the step loop
-        // below breaks on `cancelled` before touching the tree and settles the
-        // run through the usual path.
-        await this.#modules.repoRootLease.acquireRepoRoot(runId, state);
-      }
-      // THE window that matters for an in-place run. Waiting for the exclusive tree can take
-      // minutes, and a run parked on that lease holds no slot (#347) — so the queue keeps
-      // advancing behind it and the dequeue-time gate is long past. Measured with five in-place
-      // tasks and `maxParallel: 2`: four of them started. Re-ask here, where the very next thing
-      // is a spawn, and hand the run back to the queue if the account closed meanwhile. This
-      // check also covers the explicit lock-bypass path, where the account may close while the
-      // run is preparing its first step.
-      if (this.#modules.stepLoop.requeueWhileHeld(runId, workflow, input, launch.taskBackend, state, startAt)) return;
-    }
-
-    // Handoff journal (spec 007) — seeded after the worktree exists so the
-    // header can name the branch. Idempotent: an existing file stays as-is.
-    const seeded = this.#store.getRun(runId);
-    if (seeded) seedHandoffFile(this.#dataDir, seeded);
-    // Worktree setup (#917): before the first step, so the agent starts in a prepared tree. Its
-    // note rides the first agent step's opening message only, like the task's attachments.
-    const setupNote = await this.#modules.stepLoop.prepareWorktree(runId, state, atTaskHead.worktreeSetup(launch.config), emit, 'start');
-
-    // Every entry path loads the registry — `runContinuation` loads its own, and the one that
-    // skipped this leaked raw `/skill` text to the backend (open-mercato/cezar#811). A failed discovery fails the run.
-
-    const loop = await this.#modules.stepLoop.runWorkflowSteps(execution, launch, { ...openingInputs(this.#store, this.#dataDir, execution), setupNote });
-    if (loop) await this.#modules.runSettlement.settleExecution(runId, state, loop);
-  }
-
-
-  /** The outcome a settled turn reached, for the parity cells that prove which path ran
-   *  (hearsay-tools/cezarion#1809, which removed the handoff heartbeat line that recorded it). No
-   *  outcome for the completion gate's refusal outside a turn end, nor while input readiness waits. */
-  #settledTurnOutcome(runId: string, entry: 'turn-end' | 'ack' | 'ready' | 'gate' | 'reply-timer',
-    outcome: TurnEndOutcome): TurnEndOutcome | undefined {
-    return entry === 'gate' || (entry === 'ready' && outcome.kind === 'readiness') ? undefined : outcome;
-  }
-
-  /** Every run status `run.ts` writes comes from the run state table (hearsay-tools/cezarion#1804).
-   *  The exit settles its own fields, the Finish intent of a failed run among them. */
-  #move(runId: string, exit: RunExitId, patch: RunPatch = {}, call: ExitCall = {}): RunRecord | undefined {
-    return this.#store.move(runId, exit, patch, call);
-  }
-
-  #autosaveCleanupBlocker(runId: string): string | undefined {
-    return this.#modules.worktreeAutosave.autosaveCleanupBlocker(runId);
+    return this.#modules.stepLoop.execute(execution);
   }
 
 }

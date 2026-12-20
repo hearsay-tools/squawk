@@ -9,8 +9,9 @@ import { putConfig } from '@/api/client'
 import { hasAccountChoice } from '@/api/agent-accounts'
 import { runnerDisplayName, useRunners } from '@/api/runners'
 import { queryKeys } from '@/api/queries'
-import type { RepoResponse } from '@open-mercato/cezar-api-client'
+import type { RepoResponse, WorkflowDef } from '@open-mercato/cezar-api-client'
 import { CompletionControls } from '@/components/completion-controls'
+import { effectiveDepthSummary } from '@/components/spawn-grant-draft'
 import { TaskAccessControls } from '@/components/task-access-controls'
 import { PickerPill, PickerPillGroup, RunnerPill } from '@/components/picker-pill'
 import { DisclosureSummary } from '@/components/ui/disclosure'
@@ -163,6 +164,7 @@ export function ExecutionSettings({
   hasGit,
   runMode,
   taskAccess,
+  selectedWorkflow,
   options,
   completionDisabled,
 }: {
@@ -173,9 +175,11 @@ export function ExecutionSettings({
   hasGit: boolean
   runMode: { worktree: boolean; autonomous: boolean }
   taskAccess: { allowWorkers: boolean; allowMessaging: boolean }
+  selectedWorkflow?: WorkflowDef | undefined
   options: OptionRow[]
   completionDisabled: boolean
 }) {
+  const workflowSpawnGrant = selectedWorkflow?.spawnGrant
   const { displayRunner } = engine
   const registered = useRunners().data
   const workers = useWorkersAvailability()
@@ -218,6 +222,14 @@ export function ExecutionSettings({
         </div>
         <CompletionControls embedded archiveWhenDone={draft.archiveWhenDone} autoMergePr={draft.autoMergePr} onChange={update} disabled={completionDisabled} disabledReason="Unavailable while starting the task or preparing its plan." />
         <TaskAccessControls embedded allowWorkers={taskAccess.allowWorkers} allowMessaging={taskAccess.allowMessaging} onChange={update} disabled={completionDisabled} workers={workers} conversations={conversations}>
+          {workers === 'available' && workflowSpawnGrant ? (
+            <p
+              data-slot="workflow-delegation-summary"
+              className="border-t border-border py-2.5 text-xs leading-relaxed text-muted-foreground"
+            >
+              Workflow delegation: <span className="font-medium text-foreground">{effectiveDepthSummary(workflowSpawnGrant)}</span>
+            </p>
+          ) : null}
           {optionRows(options, 'access')}
         </TaskAccessControls>
       </div>

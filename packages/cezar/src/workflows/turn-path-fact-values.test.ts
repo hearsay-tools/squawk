@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import type { InputDelivery } from '../core/agent-runner.ts';
 import { createActiveRun } from './active-run.ts';
 import { inputDeliveryModule } from './run/input-delivery-module.testkit.ts';
-import { commitBundledDelivery } from './run/input-receipts.ts';
+import { commitBundledDelivery } from './run/input-delivery.ts';
 import type { RunModuleContext } from './run/types.ts';
 
 // Shared parity rows run on one runner (docs/adr/0063-one-scenario-runner.md). These cells drive

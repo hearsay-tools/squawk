@@ -1,4 +1,11 @@
-import type { PlanResponse, SaveWorkflowInput, WorkflowStepDef } from '@open-mercato/cezar-api-client'
+import type { PlanResponse, SaveWorkflowInput, WorkflowDef, WorkflowStepDef } from '@open-mercato/cezar-api-client'
+
+/** Optional root-task worker delegation fields preserved on a workflow draft. */
+export type WorkflowDelegationConfig = {
+  allowWorkers?: boolean | undefined
+  allowMessaging?: boolean | undefined
+  spawnGrant?: WorkflowDef['spawnGrant'] | undefined
+}
 
 /**
  * The workflow builder's pure rules (R6 Step 1.6, spec §"Skills, Workflows, Inbox"), ported
@@ -210,6 +217,26 @@ function yamlStepLines(step: WorkflowStepDef): string[] {
   ]
 }
 
+function yamlSpawnGrant(grant: NonNullable<WorkflowDef['spawnGrant']>, indent: number): string[] {
+  const pad = ' '.repeat(indent)
+  return [
+    `${pad}kinds: [${grant.kinds.map(yamlScalar).join(', ')}]`,
+    `${pad}live: ${grant.live}`,
+    ...(grant.children ? [`${pad}children:`, ...yamlSpawnGrant(grant.children, indent + 2)] : []),
+  ]
+}
+
+function yamlDelegationLines(delegation?: WorkflowDelegationConfig): string[] {
+  if (!delegation) return []
+  const lines: string[] = []
+  if (delegation.allowWorkers !== undefined) lines.push(`allowWorkers: ${delegation.allowWorkers}`)
+  if (delegation.allowMessaging !== undefined) lines.push(`allowMessaging: ${delegation.allowMessaging}`)
+  if (delegation.spawnGrant !== undefined) {
+    lines.push('spawnGrant:', ...yamlSpawnGrant(delegation.spawnGrant, 2))
+  }
+  return lines
+}
+
 /**
  * The `workflow.yaml` text the preview shows, Export downloads and Copy copies — byte-for-byte
  * the legacy `wbYamlText()` serialization. Pure skill stacks emit the portable compact form
@@ -220,9 +247,11 @@ export function workflowYaml(
   name: string,
   description: string,
   steps: readonly WorkflowStepDef[],
+  delegation?: WorkflowDelegationConfig,
 ): string {
   const lines = [`name: ${yamlScalar(name.trim() || 'my-workflow')}`]
   if (description.trim()) lines.push(...yamlBlock('description', description.trim(), 0))
+  lines.push(...yamlDelegationLines(delegation))
   const stack = skillStack(steps)
   if (stack) {
     lines.push('skills:')
@@ -282,11 +311,15 @@ export function saveBody(
   name: string,
   description: string,
   steps: readonly WorkflowStepDef[],
+  delegation?: WorkflowDelegationConfig,
 ): SaveWorkflowInput {
   const stack = skillStack(steps)
   return {
     name: name.trim(),
     ...(description.trim() ? { description: description.trim() } : {}),
+    ...(delegation?.allowWorkers !== undefined ? { allowWorkers: delegation.allowWorkers } : {}),
+    ...(delegation?.allowMessaging !== undefined ? { allowMessaging: delegation.allowMessaging } : {}),
+    ...(delegation?.spawnGrant !== undefined ? { spawnGrant: delegation.spawnGrant } : {}),
     ...(stack ? { skills: stack } : { steps: [...steps] }),
   }
 }

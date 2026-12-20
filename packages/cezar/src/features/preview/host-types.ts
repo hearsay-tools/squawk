@@ -1,7 +1,7 @@
 import type { PreviewQuality, PreviewServer } from '@hearsay-tools/squawk/plugin/contract';
 import type { SpawnScope } from '../../core/spawn-scope.ts';
 import type { Home } from '../../home/home.ts';
-import type { RunAccess, RunEventLog, RunLookup, TaskExecutions, WorkerExecutions } from '../../runs/ports.ts';
+import type { RunAccess, RunEventLog, RunLookup, TaskExecutions } from '../../runs/ports.ts';
 import type { BrowserHandle } from './browser-launch.ts';
 import type { AgentCdpLink } from './cdp-proxy.ts';
 import type { DevServerLike } from './host-entry.ts';
@@ -14,7 +14,7 @@ export type RunContext = {
   title: string;
   worktreePath: string;
   dataDir: string;
-  store: RunLookup & { readonly eventLog: Pick<RunEventLog, 'appendEvent'> } & Partial<{ readonly claims: Pick<RunAccess, 'writeRefusal'>; readonly taskExecutions: Pick<TaskExecutions, 'spawnScope'>; readonly workerExecutions: Pick<WorkerExecutions, 'spawnScope'> }>;
+  store: RunLookup & { readonly eventLog: Pick<RunEventLog, 'appendEvent'> } & Partial<{ readonly claims: Pick<RunAccess, 'writeRefusal'>; readonly taskExecutions: Pick<TaskExecutions, 'spawnScope'> }>;
 };
 
 export type PreviewTarget = { port: number } | { url: string } | { agent: true };

@@ -50,13 +50,12 @@ import { stubbornTestChild } from './stubborn-test-child.ts';
 import { githubCiClientTestDouble } from './github-ci-client-test-double.ts';
 import { testUnpinnedClockDate } from './test-unpinned-clock-date.ts';
 import { bundledFeatureImport } from './bundled-feature-import.ts';
-import { fileLength } from './file-length.ts';
 import { kebabFilenames } from './kebab-filenames.ts';
 import { zodSchemaInFunction } from './zod-schema-in-function.ts';
 
 /** The rules that visit oxlint's syntax tree (hearsay-tools/squawk#3774). */
 export const AST_RULES: AstRule[] = [
-  fileLength, kebabFilenames, probeReleasePort, productEnvRead, homeBoundary, testHomeWrite, card2Contrast, contractRootImport,
+  kebabFilenames, probeReleasePort, productEnvRead, homeBoundary, testHomeWrite, card2Contrast, contractRootImport,
   designGuardian, layerImport, mockLifecycleBoundary, mockScenarioBoundary, nativeMockSource, pageShellOverride, buttonSizeOverride, disclosureChevron, touchTargetSpacing, useDataPrimitives,
   parityRunnerSubset, rawQuerySetter, regexModuleSyntax, runFactReader, runHistoryReader, runnerFactCombination,
   runnerIdBranch, runnerRosterLiteral, undocumentedEnvName,

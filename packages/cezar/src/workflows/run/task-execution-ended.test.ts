@@ -35,22 +35,20 @@ function fakeStore(opts: {
   db?: RunDatabase | null;
 } = {}): TaskExecutionEndedStore {
   return {
-    ...(opts.taskExecution === undefined ? {} : {
-      taskExecutions: {
-        readTaskExecutionState: () => {
+    taskExecutions: {
+      readTaskExecutionState: () => {
+        if (opts.taskExecution !== undefined) {
           if (opts.taskExecution === 'absent' || opts.taskExecution === 'unknown') return opts.taskExecution;
           return {
             generation: '00000000-0000-4000-8000-000000000099',
-            phase: opts.taskExecution!,
+            phase: opts.taskExecution,
             ...(opts.taskExecutionRevision === undefined ? {} : { executionRevision: opts.taskExecutionRevision }),
           };
-        },
+        }
+        return opts.workerPhase
+          ? { generation: '00000000-0000-4000-8000-000000000099', phase: opts.workerPhase }
+          : 'absent';
       },
-    }),
-    workerExecutions: {
-      readWorkerExecution: () => opts.workerPhase
-        ? { generation: 'gen-1', phase: opts.workerPhase, pids: [], updatedAt: NOW }
-        : undefined,
     },
     claims: { runOwnership: () => opts.ownership },
     persistence: {

@@ -42,18 +42,24 @@ export interface NewTaskDraft {
   allowMessaging: boolean | null
 }
 
-/** Resolve effective task-access toggles from explicit draft overrides and project config defaults. */
+/** Plan-first runs execute inline steps with no named workflow, so they inherit project defaults. */
+export function workflowForComposerRun<T>(planFirst: boolean, selectedWorkflow: T | undefined): T | undefined {
+  return planFirst ? undefined : selectedWorkflow
+}
+
+/** Resolve effective task-access toggles from explicit draft overrides, selected workflow defaults, and project config defaults. */
 export function resolveComposerTaskAccess(
   draft: Pick<NewTaskDraft, 'allowWorkers' | 'allowMessaging'>,
-  config?: { effectiveAllowWorkers?: boolean; effectiveAllowMessaging?: boolean } | null,
+  config?: { effectiveAllowWorkers?: boolean | undefined; effectiveAllowMessaging?: boolean | undefined } | null,
+  workflow?: { allowWorkers?: boolean | undefined; allowMessaging?: boolean | undefined } | null,
 ): {
   allowWorkers: boolean
   allowMessaging: boolean
   defaultAllowWorkers: boolean
   defaultAllowMessaging: boolean
 } {
-  const defaultAllowWorkers = config?.effectiveAllowWorkers ?? true
-  const defaultAllowMessaging = config?.effectiveAllowMessaging ?? true
+  const defaultAllowWorkers = workflow?.allowWorkers ?? config?.effectiveAllowWorkers ?? true
+  const defaultAllowMessaging = workflow?.allowMessaging ?? config?.effectiveAllowMessaging ?? true
   return {
     allowWorkers: draft.allowWorkers ?? defaultAllowWorkers,
     allowMessaging: draft.allowMessaging ?? defaultAllowMessaging,
