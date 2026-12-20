@@ -1,20 +1,25 @@
 import { randomUUID } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
-import { normalize } from 'node:path';
+import { normalize, relative } from 'node:path';
 import type { OwnedTaskWorkspace, OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
 import { ownedWorkspaceSchema, ownsDirectory } from '@open-mercato/cezar-contract/delegation';
 import { atTaskHead } from './launch-read-resolver.ts';
 import { branchFor, createWorktree, resolveBaseRef, worktreePathFor } from '../../git-worktree.ts';
 import { isSafeGitRef } from '../../git-refs.ts';
 import { getRepoInfo } from '../../core/git.ts';
+import { projectConfigFile } from '../../project-paths.ts';
+import { AgentTempDirError, agentTmpEnv } from '../../runs/agent-tmpdir.ts';
 import type { RunRecord, RunStore } from '../../runs/store.ts';
 import { recordedDirectory } from '../../runs/shared-hosts.ts';
+import { resolveWorktreeSetup, runWorktreeSetup, worktreeSetupAgentNote, worktreeSetupEndNote, worktreeSetupEnv, worktreeSetupRecordError, worktreeSetupStartNote, type WorktreeSetupOutcome } from '../../worktree-setup.ts';
 import { isUuid } from '../../workspaces/task-removal.ts';
 import { entryExists } from '../../workspaces/entry-exists.ts';
 import { createOwnedWorkspace, plainReceiptReflogReadable, verifyOwnedWorkspace } from '../../workspaces/workspace.ts';
 import { receiptLocation } from '../../workspaces/workspace-record.ts';
 import { checkedGit } from '../../workspaces/workspace-git.ts';
-import type { Execution, ExecutionLaunch, WorkerDelegationRecord } from './types.ts';
+import type { ActiveRun } from '../active-run.ts';
+import { repositoryRootLockDisabled, type RepoRootLease } from './repo-root-lease.ts';
+import type { Execution, ExecutionLaunch, RunModuleContext, WorkerDelegationRecord } from './types.ts';
 import { requireWorkerWorkspaces, type WorkerWorkspaceOpened, type WorkerWorkspacePort } from './worker-workspace-port.ts';
 
 export type ExecutionWorktreeOpened = WorkerWorkspaceOpened & { workspace?: OwnedTaskWorkspace };
@@ -249,4 +254,102 @@ export async function openExecutionWorktree(
     return createWorktree(repoRoot, runId, base);
   }
   return openPlainOwnedWorktree(store, repoRoot, runId, run, base);
+}
+
+export type RepoRootAcquireResult = 'not-needed' | 'disabled' | 'acquired' | 'cancelled';
+
+/** Acquire the exclusive repository-root lease when a run operates directly in `repoRoot`.
+ *  Returns synchronously (`'not-needed'` / `'disabled'`) when no await is needed, so isolated
+ *  worktree runs do not yield an extra tick. */
+export function acquireRepoRootIfNeeded(
+  repoRoot: string,
+  repoRootLease: Pick<RepoRootLease, 'acquireRepoRoot'>,
+  runId: string,
+  state: ActiveRun,
+  emit: (event: { type: string; [k: string]: unknown }) => void,
+): RepoRootAcquireResult | Promise<'acquired' | 'cancelled'> {
+  if (state.liveSession.cwd !== repoRoot || state.liveSession.sharesDirectory) return 'not-needed';
+  if (repositoryRootLockDisabled()) {
+    emit({ type: 'note', message: REPOSITORY_ROOT_LOCK_DISABLED_NOTE });
+    return 'disabled';
+  }
+  emit({ type: 'note', message: 'waiting for exclusive access to the repository working tree' });
+  return repoRootLease.acquireRepoRoot(runId, state).then(granted => (granted ? 'acquired' : 'cancelled'));
+}
+
+/**
+ * Worktree setup (#917, spec `.ai/specs/2026-10-07-worktree-setup.md`): run the project's
+ * `worktreeSetup` commands in this run's isolated worktree when it needs them, and return the
+ * paragraph for the agent's opening message. `start` is a new task or worker, `rematerialized`
+ * a Continue that rebuilt a reclaimed directory, and `resume` any other Continue, which only
+ * finishes a setup a restart interrupted. In-place and non-Git runs never get setup: that tree
+ * is the user's own checkout.
+ */
+export async function prepareWorktree(
+  context: Pick<RunModuleContext, 'store' | 'repoRoot' | 'dataDir'>,
+  runId: string,
+  state: ActiveRun,
+  raw: unknown,
+  emit: (event: { type: string; [k: string]: unknown }) => void,
+  trigger: 'start' | 'rematerialized' | 'resume',
+): Promise<string | undefined> {
+  const record = context.store.getRun(runId);
+  if (!record || state.liveSession.cwd === context.repoRoot || state.liveSession.sharesDirectory) return undefined;
+  const plan = resolveWorktreeSetup(raw);
+  const interrupted = record.worktreeSetup?.status === 'running';
+  if (plan.kind === 'none') {
+    // A restart interrupted setup the project has since removed: nothing is left to finish.
+    if (interrupted) context.store.updateRun(runId, { worktreeSetup: undefined });
+    return undefined;
+  }
+  const fresh = trigger === 'start' && record.worktreeSetup === undefined &&
+    !record.steps.some((step) => step.kind === 'agent' && step.iterations > 0);
+  if (!interrupted && !fresh && trigger !== 'rematerialized') return undefined;
+
+  const startedAt = new Date().toISOString();
+  const configFile = relative(context.repoRoot, projectConfigFile(context.repoRoot));
+  let outcome: WorktreeSetupOutcome;
+  if (plan.kind === 'invalid') {
+    outcome = { status: 'invalid', issue: plan.issue };
+  } else {
+    // Durable before the first command: recovery reads `running` to requeue a run a restart
+    // interrupted here, instead of failing it with no agent session to resume.
+    context.store.updateRun(runId, { worktreeSetup: { status: 'running', startedAt } });
+    context.store.persistence.flush();
+    emit({ type: 'note', message: worktreeSetupStartNote(plan.commands.length, configFile) });
+    let tmpEnv: Record<string, string> = {};
+    try {
+      tmpEnv = agentTmpEnv(context.dataDir, runId);
+    } catch (err) {
+      if (!(err instanceof AgentTempDirError)) throw err;
+    }
+    outcome = await runWorktreeSetup({
+      plan,
+      cwd: state.liveSession.cwd,
+      env: worktreeSetupEnv({ projectRoot: context.repoRoot, runId, tmpEnv }),
+      setInterrupt: (stop) => { state.liveSession.installInterrupt(stop); },
+      isCancelled: () => state.liveSession.cancelled,
+      scope: context.store.taskExecutions.spawnScope(runId),
+      onCommandResult: (result) => emit({
+        type: 'check-output',
+        command: result.command,
+        text: result.output,
+        exitCode: result.exitCode ?? -1,
+      }),
+    });
+  }
+  const finishedAt = new Date().toISOString();
+  const error = worktreeSetupRecordError(outcome);
+  context.store.updateRun(runId, {
+    worktreeSetup: {
+      status: outcome.status === 'done' ? 'done' : 'failed',
+      startedAt,
+      finishedAt,
+      durationMs: 'durationMs' in outcome ? outcome.durationMs : 0,
+      ...(error !== undefined ? { error } : {}),
+    },
+  });
+  const endNote = worktreeSetupEndNote(outcome, configFile);
+  emit({ type: 'note', message: endNote });
+  return worktreeSetupAgentNote(outcome, configFile);
 }

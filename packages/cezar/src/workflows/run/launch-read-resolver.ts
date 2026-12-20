@@ -31,11 +31,10 @@ import { executionAccount } from '../execution-account.ts';
 import { accountHeldFor, queuedRecoveryInput, queuedStartAt, workflowStartIndex } from '../run-scheduling.ts';
 import { QUICK_TASK_WORKFLOW, chainStepNote, stepKind, stepToolGrant, type WorkflowDef, type WorkflowStepDef } from '../types.ts';
 import { agentInputOutcomeText } from './input-batch.ts';
-import type { LaunchContextHost } from './launch-context.ts';
 import type { OpeningHost } from './opening.ts';
 import { applyTemplate, resolveExtraSystemPrompt, resumeNotice } from './prompts.ts';
+import { historyDeletionPending } from './run-guards.ts';
 import type { PendingJob } from './run-line.ts';
-import type { QueuedRevivalHost } from './queued-revival.ts';
 import type { ContinuationOpening, Execution, PendingContinuation, RunModuleContext, StartRunInput, StepModel, StepProfile } from './types.ts';
 import { resolveRunnerId, registeredRunnerId, registeredRunners, runnersSealed, savedRunnerId, savedRunnerRegistration } from '../../core/runner-registry.ts';
 import { providersRequiredByWorkflow } from '@open-mercato/cezar-contract/workflows';
@@ -448,18 +447,19 @@ function openingInputs(store: RunStore, dataDir: string, execution: Execution): 
 }
 
 async function agentEnvForStep(
-  { store, repoRoot, home }: LaunchContext,
-  host: LaunchContextHost,
+  context: LaunchContext,
+  baseEnv: (runId: string) => Record<string, string>,
   runId: string,
   backend: string,
   options: { recordedProfileId?: string | undefined; stepId?: string | undefined; phase?: 'step-open' | 'continue' } = {},
 ): Promise<{ env: Record<string, string>; profileId: string; accountBinding?: WorkerAccountBinding | undefined }> {
+  const { store, repoRoot, home } = context;
   // An owned worker binds the account its identity pinned for THIS step; a legacy identity
   // answers every step with its single run-level account, so the one-provider rule still holds there.
-  const step = host.workerStep(runId, options.stepId);
+  const step = workerStep(context, runId, options.stepId);
   if (step) {
     if (backend !== step.account.provider) throw new WorkerIdentityError('Accepted worker provider identity cannot change');
-    const env = host.agentEnv(runId);
+    const env = baseEnv(runId);
     return { env: { ...env, ...boundWorkerAccountEnv(step.account, buildChildEnv({ backend, extraEnv: env })) },
       profileId: step.account.profileId, accountBinding: step.account };
   }
@@ -467,7 +467,7 @@ async function agentEnvForStep(
   const profileId = options.recordedProfileId
     ?? (backend === (run?.runner ?? DEFAULT_RUNNER_ID) ? run?.agentProfile : undefined);
   const resolved = await resolveProfileEnvForRoot(repoRoot, backend, profileId, process.env, home);
-  const env = { ...host.agentEnv(runId), ...resolved.env };
+  const env = { ...baseEnv(runId), ...resolved.env };
   return {
     env,
     profileId: resolved.profile.id,
@@ -669,13 +669,13 @@ async function reviveWorkflow(context: RunModuleContext, run: RunRecord): Promis
   return workflows.find((w) => w.name === run.workflow) ?? null;
 }
 
-function queuedResumeSession(context: RunModuleContext, host: QueuedRevivalHost, run: RunRecord, sessionStep: RunRecord['steps'][number]) {
+function queuedResumeSession(context: RunModuleContext, run: RunRecord, sessionStep: RunRecord['steps'][number]) {
   // An accepted worker's continuation extends the step owning the resumed session, so its
   // runner and account come from that step's pinned identity, never the run-level
   // first-step fields — those would re-queue a claude review's Continue as a codex turn with
   // no session to resume. Broken identity evidence is left for the launch to report.
   let resumeIdentity: WorkerStepIdentity | undefined;
-  try { resumeIdentity = host.workerStep(run.id, continuationDefStep(context.store, run, sessionStep.sessionId)?.id); }
+  try { resumeIdentity = workerStep(context, run.id, continuationDefStep(context.store, run, sessionStep.sessionId)?.id); }
   catch (error) { if (!(error instanceof WorkerIdentityError)) throw error; }
   const backend = resumeIdentity?.account.provider ?? retryInFlightRunner(run) ?? savedRunnerId(run.runner) ?? DEFAULT_RUNNER_ID;
   const sessionBackend = sessionRunner(sessionStep, run);
@@ -686,7 +686,7 @@ function queuedResumeSession(context: RunModuleContext, host: QueuedRevivalHost,
   // Work on a removed runner after this session means a new session (hearsay-tools/squawk#3715).
   const fresh = removedRunnerStepAfter(run.steps, sessionStep.sessionId) !== undefined;
   const recoveredSessionId = sessionBackend === backend && sameAccount && !fresh
-    ? host.resumableSessionId(run.id, sessionStep) : undefined;
+    ? resumableSessionId(context.store, run.id, sessionStep) : undefined;
   return { backend, sessionBackend, sameAccount, recoveredSessionId };
 }
 
@@ -821,9 +821,9 @@ function verifyWorkerIdentity(store: RunStore, repoRoot: string, runId: string, 
 }
 function inputAutonomous(input: StartRunInput): boolean { return input.autonomous === true; }
 
-function ownedJob(context: RunModuleContext, host: { historyDeletionPending(runId: string): boolean }, run: RunRecord): { workflow: WorkflowDef; input: StartRunInput } {
+function ownedJob(context: RunModuleContext, run: RunRecord): { workflow: WorkflowDef; input: StartRunInput } {
     const delegation = delegationStateSchema.safeParse(run.delegation);
-    if (host.historyDeletionPending(run.id) || run.status !== 'queued' || !delegation.success || delegation.data.role !== 'worker' ||
+    if (historyDeletionPending(context.store, run.id) || run.status !== 'queued' || !delegation.success || delegation.data.role !== 'worker' ||
         delegation.data.workspace.ownerRunId !== run.id || delegation.data.destroy) {
       throw new DelegationPolicyError('incompatible_state', 'Run is not an executable owned creation');
     }

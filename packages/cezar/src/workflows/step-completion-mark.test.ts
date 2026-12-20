@@ -59,12 +59,19 @@ describe('step completion mark at settlement callers', () => {
       unused<SettlementArgs[7]>('gate', { active, holdsAgentWaits: () => false }),
       unused<SettlementArgs[8]>('host'), '', '');
     type LoopArgs = ConstructorParameters<typeof StepLoop>;
-    stepLoop = new StepLoop(context,
-      unused<LoopArgs[1]>('loopHost', { active, executionBlockedByRootFinish: () => false,
-        cleanCloseFailsDelivery: () => false, closingWakeDecision: () => 'settle' }),
-      unused<LoopArgs[2]>('line'), unused<LoopArgs[3]>('autosave'),
-      unused<LoopArgs[4]>('humanWaits', { withdrawSquawkHumanWaits: vi.fn() }), settlement,
-      unused<LoopArgs[6]>('stepSession'), unused<LoopArgs[7]>('gate', { holdsAgentWaits: () => false }), '');
+    stepLoop = new StepLoop(
+      context,
+      unused<LoopArgs[1]>('loopFacade', { active }),
+      unused<LoopArgs[2]>('loopPeers', {
+        humanWaits: unused<LoopArgs[2]['humanWaits']>('humanWaits', { withdrawSquawkHumanWaits: vi.fn() }),
+        runSettlement: settlement,
+        completionGateHost: unused<LoopArgs[2]['completionGateHost']>('gate', { holdsAgentWaits: () => false }),
+        wakeAdmission: unused<LoopArgs[2]['wakeAdmission']>('wakeAdmission', {
+          cleanCloseFailsDelivery: () => false,
+          closingWakeDecision: () => 'settle',
+        }),
+      }),
+    );
     runId = store.createRun({ title: 'mark', task: 'work', workflow: 'chain', steps: [] }).id;
     store.addStep(runId, { id: step.id, name: step.id, kind: STEP_KIND.agent });
     setRunStatus(store, runId, RUN_STATUS.running);

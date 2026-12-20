@@ -2,25 +2,20 @@ import { WaitEngine } from './wait-engine.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
 import { MemoryGuard } from './memory-guard.ts';
 import type { RunMemory } from './run-memory.ts';
-import { RunCancel } from './run-cancel.ts';
 import { IDLE_TIMEOUT_MS, NO_WAIT_NUDGE_REPLY_MS, COMPLETION_WILL_WAIT, MAX_AUTO_CONTINUES, SCHEDULE_WAKEUP_MAX_SECONDS, MAX_WAKE_DELIVERY_ATTEMPTS, WAKE_DELIVERY_CAP_NOTE, WAKE_SESSION_CLOSED_ERROR, RESTART_CONTINUATION_PROMPT } from './constants.ts';
 import * as workflowPosition from './workflow-position.ts';
-import { repositoryRootLockDisabled } from './repo-root-lease.ts';
 import {
   canProceedWithRun,
   executionBlockedByRootFinish,
-  historyDeletionPending,
   isDisposedDelegatedRun,
   isUntouchedCancelledRun,
   preserveRunAfterDisposal,
-  rootFinishRequested,
   workerExecutionStopped,
 } from './run-guards.ts';
-import { ContinuationSession } from './continuation-session.ts';
 import { StepLoop as WorkflowStepLoop } from './step-loop.ts';
 import { RunRecovery } from './run-recovery.ts';
 import { TurnSettler } from './turn-settler.ts';
-import { StepSession } from './step-session.ts';
+import { SessionRuntime } from './session-runtime.ts';
 import * as sessionEvents from './session-events.ts';
 import { WakeAdmission } from './wake-admission.ts';
 import { RunFinish } from './run-finish.ts';
@@ -35,14 +30,14 @@ import { WakeRetries } from './wake-retries.ts';
 import type { LivenessTimers } from './liveness-timers.ts';
 import { HumanWaits } from './human-waits.ts';
 import { SubagentWaits } from './subagent-waits.ts';
-import { RunStart } from './run-start.ts';
+import { RunControl } from './run-control.ts';
 import { RunLine } from './run-line.ts';
 import { WorktreeAutosave } from './worktree-autosave.ts';
 import { RunSkills } from './run-skills.ts';
 import { InboxClaims } from './inbox-claims.ts';
 import { TaskExecutions } from './task-executions.ts';
 import { TurnBookkeeper } from './turn-bookkeeping.ts';
-import { PluginToolServicesSlot, provisionCiSession, type ToolHost, type CiSessionHost } from './squawk-tools.ts';
+import { PluginToolServicesSlot, type ToolHost } from './squawk-tools.ts';
 import { AttachmentWriter } from './attachment-writer.ts';
 import { CardController } from './card-controller.ts';
 import { QuestionCards } from './question-card-actions.ts';
@@ -51,33 +46,20 @@ import { QueuedInput } from './queued-input.ts';
 import { RepoRootLease } from './repo-root-lease.ts';
 import { MaintenanceClaims } from './maintenance-claims.ts';
 import { TaskOrphans } from './task-orphans.ts';
-import type { StartRunInput } from './types.ts';
-import type { ContinueRunOptions } from '../continuation-admission.ts';
-import { type PrWaitEntry, type ProcessWaitEntry, type RequestWaitEntry, type TaskWaitEntry, type TimerWaitEntry, type WaitVia } from '@open-mercato/cezar-contract/waits';
-import { type SquawkDoneAnswer, type SquawkDoneRequest, type SquawkWaitRequestInput } from '@open-mercato/cezar-contract/wait-tools';
 import { settledTurnOutcome } from '../turn-end.ts';
-import { type ActiveRun } from '../active-run.ts';
-import { beginUsageInvocation, recordUsagePeaks } from './usage-accounting.ts';
 import * as inputReceipts from './input-receipts.ts';
 import { ContinuationAcceptance } from './continuation-acceptance.ts';
 import { AutoResumeScheduler } from './auto-resume.ts';
-import type { RunModuleContext } from './types.ts';
+import type { FacadeHost, RunModuleContext } from './types.ts';
 import * as launchContext from './launch-context.ts';
-import { atContinue, atStepOpen } from './launch-read-resolver.ts';
+import { atTaskHead } from './launch-read-resolver.ts';
 import * as pendingAskFacts from './pending-ask-facts.ts';
 import { clearUnreadInputTimer, clearHeldHumanInputTimer } from './input-timers.ts';
-import type { CiResources } from '../../ci-wait/resource-pool.ts';
-import type { SquawkToolHandlers } from '../../ci-wait/controller.ts';
-import type { WorkerWorkspacePort } from './worker-workspace-port.ts';
 import { replaceRunProcess } from '../../core/process-usage.ts';
 import { TaskScratchCleanup } from '../../runs/scratch-cleanup.ts';
-
-import { type PastedContent, type PersistedAttachment } from '../pasted-content.ts';
-import type { ContentBlock } from '../../core/agent-runner.ts';
-import * as queuedRevival from './queued-revival.ts';
 import { type RunRecord } from '../../runs/store.ts';
-import type { RunWrites } from '../../runs/ports.ts';
-import { type WorkflowDef } from '../types.ts';
+
+export type { FacadeHost } from './types.ts';
 
 export interface RunModules {
   /** The one timer owner of every run's liveness bounds (hearsay-tools/squawk#3662). */
@@ -87,12 +69,8 @@ export interface RunModules {
   memoryGuard: MemoryGuard;
   workerScratchCleanup: TaskScratchCleanup;
   completionGateHost: completionGateReads.CompletionGateHost;
-  inputReceiptSteps: inputReceipts.InputReceiptSteps;
-  inputReceiptHost: inputReceipts.InputReceiptsHost;
-  ciSessionHost: CiSessionHost;
-  launchSettingsHost: launchContext.LaunchSettingsHost;
+  launchSettings: launchContext.LaunchSettings;
   retries: WakeRetries;
-  queuedRevivalHost: queuedRevival.QueuedRevivalHost;
   line: RunLine;
   workerQuestions: WorkerQuestions;
   familyReconciler: FamilyReconciler;
@@ -100,7 +78,6 @@ export interface RunModules {
   waitEngine: WaitEngine;
   subagentWaits: SubagentWaits;
   humanWaits: HumanWaits;
-  sessionHelperHost: sessionEvents.SessionHelperHost;
   turnNudges: TurnNudges;
   worktreeAutosave: WorktreeAutosave;
   orphans: TaskOrphans;
@@ -115,53 +92,20 @@ export interface RunModules {
   repoRootLease: RepoRootLease;
   turnBookkeeper: TurnBookkeeper;
   runSkills: RunSkills;
-  stepSession: StepSession;
   autoResumeScheduler: AutoResumeScheduler;
   recovery: RunRecovery;
   wakeAdmission: WakeAdmission;
   continuationAcceptance: ContinuationAcceptance;
   runSettlement: RunSettlement;
-  continuationSession: ContinuationSession;
+  sessionRuntime: SessionRuntime;
   stepLoop: WorkflowStepLoop;
-  runStart: RunStart;
+  runControl: RunControl;
   turnSettler: TurnSettler;
   runFinish: RunFinish;
-  runCancel: RunCancel;
   inputDelivery: InputDelivery;
   cardController: CardController;
   questionCards: QuestionCards;
   squawkToolsHost: ToolHost;
-}
-
-export interface FacadeHost {
-  cardForge?: import('../../core/card-kind-registry.ts').CardForgeServices | undefined;
-  unreadInputGraceMs(): number;
-  noWaitNudgeReplyMs(): number | undefined;
-  /** Test seams for the subagent wait's grace and deadline (hearsay-tools/cezarion#2431). */
-  subagentWaitMs(): { graceMs?: number | undefined; deadlineMs?: number | undefined };
-  ciResources: CiResources;
-  launchSession?: launchContext.LaunchSessionAttachment | undefined;
-  cockpit?: { origin: string; projectId: string } | undefined;
-  workerWorkspaces(): WorkerWorkspacePort | undefined;
-  active: Map<string, ActiveRun>;
-  dropActive(runId: string): void;
-  finishNonWorkerExecution(runId: string): void;
-  runContinuation(runId: string, stepId: string, sessionId: string | undefined, backend: string, prompt: string, images?: PastedContent[], persistedImages?: ContentBlock[], persistedAttachments?: PersistedAttachment[]): Promise<void>;
-  execute(runId: string, workflow: WorkflowDef, input: StartRunInput, startAt?: number): Promise<void>;
-  // Public RunManager methods spied on by tests (kept on FacadeHost so vi.spyOn observes every call).
-  acceptDone(runId: string, generation: string, request: SquawkDoneRequest, signal?: AbortSignal): SquawkDoneAnswer;
-  cancel(runId: string): boolean;
-  claimWorktreeReclaim(runId: string): ReturnType<MaintenanceClaims['claimWorktreeReclaim']>;
-  continueRun(runId: string, opts?: ContinueRunOptions, deferForCapacity?: boolean, conversation?: Parameters<RunWrites['commitWorkerContinuation']>[4]): { ok: boolean; error?: string };
-  deliverConversationInput(runId: string): void;
-  isActive(runId: string): boolean;
-  reconcileWorkerWaits(familyRootId?: string): void;
-  recover(familyRootId?: string): Promise<void>;
-  registerWait(runId: string, request: SquawkWaitRequestInput, via: WaitVia, generation: string, capabilitySignal?: AbortSignal): Promise<PrWaitEntry | TimerWaitEntry | TaskWaitEntry | RequestWaitEntry | ProcessWaitEntry | import('@open-mercato/cezar-contract/waits').PluginWaitEntry>;
-  sendMessage(runId: string, content: PastedContent[], messageId?: string): boolean;
-  settleOrphanedWorkerExecution(runId: string, opts?: { admitting?: boolean; fresh?: boolean }): boolean;
-  squawkToolHandlers(runId: string, generation: string): SquawkToolHandlers;
-  startRun(workflow: WorkflowDef, input: StartRunInput, clientRequest?: { id: string; hash: string }): RunRecord;
 }
 
 /** Explicit typed late-binding slot for genuine mutual cycles between run modules. */
@@ -178,7 +122,7 @@ function lateRef<T>(name: string): { get(): T; set(value: T): void } {
 
 /** Build modules in typed dependency phases; late-binding refs cover only genuine mutual cycles. */
 export function composeRunModules(context: RunModuleContext, host: FacadeHost, memory: RunMemory): RunModules {
-  // Phase 1: leaf modules, shared pure helpers, and facade-backed settings hosts.
+  // Phase 1: leaf modules, shared pure helpers, and owned launch settings.
   const liveness = memory.liveness;
   const releaseRunMemory = (id: string) => memory.releaseIfEnded(id, () => context.store.getRun(id), () => host.isActive(id));
   const isDisposedDelegated = (id: string) => isDisposedDelegatedRun(context.store, () => context.disposed(), id);
@@ -190,34 +134,17 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     workflowPosition.isSyntheticContinuation,
     record => workflowPosition.waitingWorkflowStepIndex(record, workflowPosition.isSyntheticContinuation, workflowPosition.ciWorkflowResumeStepIndex),
   );
-  const agentEnvForStep: sessionEvents.SessionHelperHost['agentEnvForStep'] = (runId, backend, options = {}) =>
-    launchContext.agentEnvForStep(context, {
-      agentEnv: id => launchContext.agentEnv(context, host.cockpit, id),
-      workerStep: (id, stepId) => (options.phase === 'continue' ? atContinue : atStepOpen).workerStep(context, id, stepId),
-    }, runId, backend, options);
 
+  const launchSettings = new launchContext.LaunchSettings(host.active);
   const runSkills = new RunSkills(context);
   const attachments = new AttachmentWriter(context, memory);
   const memoryGuard = new MemoryGuard(context, host.active, memory);
-  const toolServicesSlot = new PluginToolServicesSlot(context, () => !!host.cockpit);
-  const ciSessionHost: CiSessionHost = {
-    active: host.active,
-    ciResources: () => host.ciResources,
-    squawkToolHandlers: (...args) => host.squawkToolHandlers(...args),
-  };
-  const launchSettingsHost: launchContext.LaunchSettingsHost = {
-    active: host.active,
-    setCockpit: address => { host.cockpit = address; },
-    launchSession: () => host.launchSession,
-    setLaunchSession: attachment => { host.launchSession = attachment; },
-    historyDeletionPending: id => historyDeletionPending(context.store, id),
-  };
+  const toolServicesSlot = new PluginToolServicesSlot(context, () => !!launchSettings.cockpit);
 
   // Narrow late-binding references for the genuine mutual cycles across modules.
   const claimsRef = lateRef<MaintenanceClaims>('claims');
   const workerScratchCleanupRef = lateRef<TaskScratchCleanup>('workerScratchCleanup');
   const workerExecutionsRef = lateRef<TaskExecutions>('workerExecutions');
-  const queuedRevivalHostRef = lateRef<queuedRevival.QueuedRevivalHost>('queuedRevivalHost');
   const humanWaitsRef = lateRef<HumanWaits>('humanWaits');
   const subagentWaitsRef = lateRef<SubagentWaits>('subagentWaits');
   const workerQuestionsRef = lateRef<WorkerQuestions>('workerQuestions');
@@ -225,7 +152,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
   const inboxClaimsRef = lateRef<InboxClaims>('inboxClaims');
   const recoveryRef = lateRef<RunRecovery>('recovery');
   const wakeAdmissionRef = lateRef<WakeAdmission>('wakeAdmission');
-  const runStartRef = lateRef<RunStart>('runStart');
+  const runControlRef = lateRef<RunControl>('runControl');
   const runSettlementRef = lateRef<RunSettlement>('runSettlement');
   const turnSettlerRef = lateRef<TurnSettler>('turnSettler');
   const runFinishRef = lateRef<RunFinish>('runFinish');
@@ -251,8 +178,8 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     cancel: id => host.cancel(id),
     beginWorkerExecution: id => workerExecutionsRef.get().beginWorkerExecution(id),
     admitQueuedWaitWake: id => wakeAdmissionRef.get().admitQueuedWaitWake(id),
-    launchQueuedRun: (id, job, continuation) => runStartRef.get().launchQueuedRun(id, job, continuation),
-    reviveQueuedRun: (run, reason) => queuedRevival.reviveQueuedRun(context, queuedRevivalHostRef.get(), run, reason),
+    launchQueuedRun: (id, job, continuation) => runControlRef.get().launchQueuedRun(id, job, continuation),
+    reviveQueuedRun: (run, reason) => runControlRef.get().reviveQueuedRun(run, reason),
   });
   const repoRootLease = new RepoRootLease(context, {
     park: id => { line.park(id); },
@@ -317,27 +244,13 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
   const turnBookkeeper = new TurnBookkeeper(context, {
     isDisposedDelegatedRun: isDisposedDelegated,
     sessionSkills: id => { const state = host.active.get(id); return state ? runSkills.enabledSkills(state) : []; },
-    reviveWorkflow: run => queuedRevival.reviveWorkflow(context, run),
+    reviveWorkflow: run => atTaskHead.reviveWorkflow(context, run),
     trackTurn: (id, task) => workerExecutions.trackTurn(id, task),
   }, memory);
   const retries = new WakeRetries(context, {
     owesWake: run => wakeAdmissionRef.get().owesWake(run),
     queueWaitWake: id => wakeAdmissionRef.get().queueWaitWake(id),
   }, memory, liveness);
-  const queuedRevivalHost: queuedRevival.QueuedRevivalHost = {
-    isActive: id => host.isActive(id),
-    workerExecutionStopped: isWorkerExecutionStopped,
-    ownedJob: run => runStartRef.get().ownedJob(run),
-    resumableSessionId: (id, step) => workflowPosition.resumableSessionId(context.store, id, step),
-    workerStep: (id, step) => launchContext.workerStep(context, id, step),
-    toQueuedMessage: (id, content) => queuedInput.toQueuedMessage(id, content),
-    hydrateQueuedInput: (id, input) => queuedInput.hydrateQueuedInput(id, input),
-    enqueueJob: (id, job) => line.enqueueJob(id, job),
-    enqueueContinuation: (id, continuation) => line.enqueueContinuation(id, continuation),
-    isSyntheticContinuation: (run, step) => workflowPosition.isSyntheticContinuation(run, step),
-    restartContinuationPrompt: RESTART_CONTINUATION_PROMPT,
-  };
-  queuedRevivalHostRef.set(queuedRevivalHost);
 
   // Phase 3: waits, questions, cards, inbox claims, and completion gate.
   const waitEngine = new WaitEngine(context, {
@@ -484,7 +397,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     unansweredQuestions: id => workerQuestions.unansweredQuestions(id),
   };
 
-  // Phase 4: turn nudges, session event hosts, recovery, wake admission, and settlement.
+  // Phase 4: turn nudges, continuation acceptance, run control, recovery, wake admission, and settlement.
   const turnNudges = new TurnNudges(context, humanWaits, line, completionGateHost, {
     active: host.active,
     workerExecutionStopped: isWorkerExecutionStopped,
@@ -504,77 +417,32 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     acknowledgeSilentOpeningWake: (id, state, session) => inputDeliveryRef.get().acknowledgeSilentOpeningWake(id, state, session),
   }, MAX_AUTO_CONTINUES, COMPLETION_WILL_WAIT, host.noWaitNudgeReplyMs() ?? NO_WAIT_NUDGE_REPLY_MS, liveness);
 
-  const inputReceiptHost: inputReceipts.InputReceiptsHost = {
-    reconcileWorkerWaits: () => host.reconcileWorkerWaits(),
-    openDeliveryScope: (id, state, session) => inputDeliveryRef.get().openDeliveryScope(id, state, session),
-    flushAgentInputs: id => inputDeliveryRef.get().flushAgentInputs(id),
-    isCurrentState: (id, state) => host.active.get(id) === state,
-  };
-  const sessionHelperHost: sessionEvents.SessionHelperHost = {
-    active: host.active,
+  const continuationAcceptance = new ContinuationAcceptance(context, {
+    isActive: id => host.isActive(id),
+    ownedJob: run => atTaskHead.ownedJob(context, run),
+    executionBlockedByRootFinish: isBlockedByRootFinish,
+    finishWorkerExecution: id => workerExecutions.finishWorkerExecution(id),
+    clearWakeBackoff: id => retries.clearWakeBackoff(id),
+    dropActive: id => host.dropActive(id),
+    pump: () => line.pump(),
+    runContinuation: (...args) => host.runContinuation(...args),
+    workerStep: (id, step) => launchContext.workerStep(context, id, step),
+    isUntouchedCancelledRun: run => isUntouchedCancelledRun(run),
+    isSyntheticContinuation: (run, step) => workflowPosition.isSyntheticContinuation(run, step),
+  }, claims, line, workerExecutions, queuedInput, autoResumeScheduler, worktreeAutosave, workerQuestions, RESTART_CONTINUATION_PROMPT);
+
+  const runControl = new RunControl(context, host, {
     line,
-    humanWaits,
-    inputReceiptHost,
-    workerExecutionStopped: isWorkerExecutionStopped,
-    executionBlockedByRootFinish: isBlockedByRootFinish,
-    agentEnvForStep,
-    sessionContextFor: (...args) => launchContext.sessionContextFor(context, ...args),
-    flushAgentInputs: id => inputDeliveryRef.get().flushAgentInputs(id),
-    resumeParkedRun: (...args) => inputDeliveryRef.get().resumeParkedRun(...args),
-    noteNoWaitNudgeContent: (...args) => turnNudges.noteNoWaitNudgeContent(...args),
-    noteNudgeActivity: (id, state, emitting, event) => turnNudges.noteNudgeActivity(id, state, emitting, event),
-    parkedOnWorkers: id => wakeAdmissionRef.get().parkedOnWorkers(id),
-    trackSubagentEvent: (id, state, event) => subagentWaits.trackEvent(id, state, event),
-    supersedeOnRunnerResume: id => subagentWaits.supersedeOnRunnerResume(id),
-    releaseSlot: () => line.releaseSlot(),
-    routeWorkerQuestion: id => workerQuestions.routeWorkerQuestion(id),
-    openNativeAskCard: (id, state, ask) => questionCards.openNativeAskCard(id, state, ask),
-    holdNativeAsk: (id, state) => turnSettlerRef.get().holdNativeAsk(id, state),
-    endParkHold: (id, state) => subagentWaits.endParkHold(id, state),
-  };
-  const inputReceiptSteps: inputReceipts.InputReceiptSteps = {
-    clearUnread: state => clearUnreadInputTimer(state),
-    clearHeld: state => clearHeldHumanInputTimer(state),
-    noteActivity: (id, state, event, emitting) => {
-      turnNudges.noteNudgeActivity(id, state, emitting, event);
-      turnNudges.noteNoWaitNudgeContent(id, state, emitting, event);
-    },
-    persistAttachment: (id, mediaType, data) => attachments.persistAttachment(id, mediaType, data),
-    ready: (id, state, session) => inputDeliveryRef.get().handleAgentInputReady(id, state, session),
-    pid: (id, pid) => { replaceRunProcess(id, pid); workerExecutions.recordWorkerProcess(id, pid); },
-    ui: (id, state, sink, event, emitting) => sessionEvents.handleRunnerUiEvent(context, sessionHelperHost, id, state, sink, event, emitting),
-    flushDeferred: id => queuedInput.flushDeferred(id),
-    recordProcess: (id, pid) => workerExecutions.recordWorkerProcess(id, pid),
-  };
-
-  function sessionEventHost(): sessionEvents.SessionEventHost {
-    return {
-      disposedSessionEvent: (...args) => sessionEvents.disposedSessionEvent(context, sessionHelperHost, ...args),
-      handleReceiptEvent: (...args) => inputReceipts.handleReceiptEvent(context, inputReceiptHost, inputReceiptSteps, ...args),
-      recordSessionFault: (...args) => sessionEvents.recordSessionFault(context, sessionHelperHost, ...args),
-      markTurnBoundary: (...args) => sessionEvents.markTurnBoundary(context, sessionHelperHost, ...args),
-      trackTurnEnd: (...args) => turnBookkeeper.trackTurnEnd(...args),
-      endTurn: (...args) => turnSettlerRef.get().endTurn(...args),
-    };
-  }
-
-  function launchPreambleHost(): sessionEvents.LaunchPreambleHost {
-    return {
-      launchParts: (runId, env, runner, cleanup) => launchContext.launchParts(context, launchSettingsHost, host.cockpit, runId, env, runner, cleanup),
-      provisionCiSession: (...args) => provisionCiSession(context, ciSessionHost, ...args),
-      launchStale: (...args) => sessionEvents.launchStale(context, sessionHelperHost, ...args),
-    };
-  }
-
-  const stepSession = new StepSession(context, {
-    workerExecutionStopped: isWorkerExecutionStopped,
-    executionBlockedByRootFinish: isBlockedByRootFinish,
-    trackWorkerSessionResult: (...args) => workerExecutions.trackWorkerSessionResult(...args),
-    workerStep: (...args) => launchContext.workerStep(context, ...args),
-    beginUsageInvocation: (...args) => beginUsageInvocation(context.store, ...args),
-    recordUsagePeaks: id => recordUsagePeaks(context.store, isDisposedDelegated, id),
-    demoteNativeCards: id => { demoteRecoveredNativeCards(context.store, waitEngine, id); },
-  }, sessionEventHost(), launchPreambleHost(), sessionHelperHost, line, runSkills, humanWaits, inputReceiptHost, inputReceiptSteps);
+    attachments,
+    turnBookkeeper,
+    queuedInput,
+    continuationAcceptance,
+    workerExecutions,
+    waitEngine,
+    turnNudges,
+    autoResumeScheduler,
+  });
+  runControlRef.set(runControl);
 
   const recovery = new RunRecovery(context, familyReconciler, workerQuestions, autoResumeScheduler, {
     waitEngine,
@@ -586,9 +454,9 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     workerExecutionStopped: isWorkerExecutionStopped,
     cancel: (...args) => host.cancel(...args),
     continueRun: (...args) => host.continueRun(...args),
-    reviveQueuedRun: (run, reason) => queuedRevival.reviveQueuedRun(context, queuedRevivalHost, run, reason),
-    requeueInterruptedRun: (...args) => queuedRevival.requeueInterruptedRun(context, queuedRevivalHost, ...args),
-    checkpointRestartContext: (...args) => queuedRevival.checkpointRestartContext(context, queuedRevivalHost, ...args),
+    reviveQueuedRun: (run, reason) => runControl.reviveQueuedRun(run, reason),
+    requeueInterruptedRun: (...args) => runControl.requeueInterruptedRun(...args),
+    checkpointRestartContext: (...args) => runControl.checkpointRestartContext(...args),
     deliverConversationInput: (...args) => host.deliverConversationInput(...args),
     answerRoutedQuestion: (...args) => inputDeliveryRef.get().answerRoutedQuestion(...args),
     queueWaitWake: (...args) => wakeAdmissionRef.get().queueWaitWake(...args),
@@ -625,30 +493,6 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     executionBlockedByRootFinish: isBlockedByRootFinish,
   }, MAX_AUTO_CONTINUES, MAX_WAKE_DELIVERY_ATTEMPTS);
   wakeAdmissionRef.set(wakeAdmission);
-
-  const continuationAcceptance = new ContinuationAcceptance(context, {
-    isActive: id => host.isActive(id),
-    ownedJob: run => runStartRef.get().ownedJob(run),
-    executionBlockedByRootFinish: isBlockedByRootFinish,
-    finishWorkerExecution: id => workerExecutions.finishWorkerExecution(id),
-    clearWakeBackoff: id => retries.clearWakeBackoff(id),
-    dropActive: id => host.dropActive(id),
-    pump: () => line.pump(),
-    runContinuation: (...args) => host.runContinuation(...args),
-    workerStep: (id, step) => launchContext.workerStep(context, id, step),
-    isUntouchedCancelledRun: run => isUntouchedCancelledRun(run),
-    isSyntheticContinuation: (run, step) => workflowPosition.isSyntheticContinuation(run, step),
-  }, claims, line, workerExecutions, queuedInput, autoResumeScheduler, worktreeAutosave, workerQuestions, RESTART_CONTINUATION_PROMPT);
-
-  const runStart = new RunStart(context, {
-    active: host.active,
-    startRun: (...args) => host.startRun(...args),
-    execute: (...args) => host.execute(...args),
-    runContinuation: (...args) => host.runContinuation(...args),
-    dropActive: id => host.dropActive(id),
-    historyDeletionPending: id => historyDeletionPending(context.store, id),
-  }, line, attachments, turnBookkeeper, queuedInput, continuationAcceptance, workerExecutions);
-  runStartRef.set(runStart);
 
   const runSettlement = new RunSettlement(context, humanWaits, workerQuestions, worktreeAutosave, line, autoResumeScheduler, workerExecutions, completionGateHost, {
     active: host.active,
@@ -706,7 +550,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
   }, IDLE_TIMEOUT_MS, MAX_AUTO_CONTINUES, COMPLETION_WILL_WAIT, SCHEDULE_WAKEUP_MAX_SECONDS, liveness, (id, state) => inputDeliveryRef.get().releaseNativeInputs(id, state));
   turnSettlerRef.set(turnSettler);
 
-  // Phase 5: finish, cancel, input delivery, cards, step loop, continuation session, and tools host.
+  // Phase 5: finish, input delivery, cards, session runtime, step loop, and tools host.
   const runFinish = new RunFinish(context, completionGateHost, runSettlement, turnSettler, turnNudges, line, {
     dropActive: id => host.dropActive(id),
     waitEngine,
@@ -722,15 +566,12 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
   }, MAX_AUTO_CONTINUES);
   runFinishRef.set(runFinish);
 
-  const runCancel = new RunCancel(context, line, workerExecutions, waitEngine, turnNudges, {
-    active: host.active,
-    cancel: id => host.cancel(id),
-    isActive: id => host.isActive(id),
-    cancelAutoResume: id => autoResumeScheduler.cancelAutoResume(id),
-    rootFinishRequested: id => rootFinishRequested(context.store, id),
-    waitEngine,
-    historyDeletionPending: id => historyDeletionPending(context.store, id),
-  });
+  const inputReceiptHost: inputReceipts.InputReceiptsHost = {
+    reconcileWorkerWaits: () => host.reconcileWorkerWaits(),
+    openDeliveryScope: (id, state, session) => inputDeliveryRef.get().openDeliveryScope(id, state, session),
+    flushAgentInputs: id => inputDeliveryRef.get().flushAgentInputs(id),
+    isCurrentState: (id, state) => host.active.get(id) === state,
+  };
 
   const inputDelivery = new InputDelivery(context, {
     active: host.active,
@@ -778,48 +619,76 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     active: host.active,
     waitEngine,
     forge: host.cardForge,
-    createTask: (input, opts) => runStart.createTaskFromCard(input, opts),
+    createTask: (input, opts) => runControl.createTaskFromCard(input, opts),
     deliverConversationInput: id => host.deliverConversationInput(id),
     continueRun: (id, opts, defer) => host.continueRun(id, opts, defer),
     ...questionCallbacks,
   });
   cardControllerRef.set(cardController);
 
-  const stepLoop = new WorkflowStepLoop(context, {
+  const sessionHelperHost: sessionEvents.SessionHelperHost = {
+    line,
+    humanWaits,
+    inputDelivery,
+    turnNudges,
+    wakeAdmission,
+    subagentWaits,
+    workerQuestions,
+    questionCards,
+    turnSettler,
+  };
+  const inputReceiptSteps: inputReceipts.InputReceiptSteps = {
+    clearUnread: state => clearUnreadInputTimer(state),
+    clearHeld: state => clearHeldHumanInputTimer(state),
+    noteActivity: (id, state, event, emitting) => {
+      turnNudges.noteNudgeActivity(id, state, emitting, event);
+      turnNudges.noteNoWaitNudgeContent(id, state, emitting, event);
+    },
+    persistAttachment: (id, mediaType, data) => attachments.persistAttachment(id, mediaType, data),
+    ready: (id, state, session) => inputDelivery.handleAgentInputReady(id, state, session),
+    pid: (id, pid) => { replaceRunProcess(id, pid); workerExecutions.recordWorkerProcess(id, pid); },
+    ui: (id, state, sink, event, emitting) => sessionEvents.handleRunnerUiEvent(context, sessionHelperHost, id, state, sink, event, emitting),
+    flushDeferred: id => queuedInput.flushDeferred(id),
+    recordProcess: (id, pid) => workerExecutions.recordWorkerProcess(id, pid),
+  };
+  const sessionLaunch: sessionEvents.SessionLaunchDeps = {
+    facade: host,
+    launchSettings,
+    workerExecutions,
+    inputReceiptHost,
+    inputReceiptSteps,
+    turnBookkeeper,
+    turnSettler,
+  };
+  const sessionRuntime = new SessionRuntime(context, host, {
+    launch: sessionLaunch,
+    line,
+    repoRootLease,
+    autosave: worktreeAutosave,
+    runSkills,
+    humanWaits,
+    queuedInput,
+    workerQuestions,
+    runSettlement,
+    workerExecutions,
     waitEngine,
-    active: host.active,
-    dropActive: id => host.dropActive(id),
-    closingWakeDecision: (id, holds, cancelled, error) => wakeAdmission.closingWakeDecision(id, holds, cancelled, error),
-    cleanCloseFailsDelivery: (id, state) => wakeAdmission.cleanCloseFailsDelivery(id, state),
-    workerExecutionStopped: isWorkerExecutionStopped,
-    workerWorkspaces: () => host.workerWorkspaces(),
-    executionBlockedByRootFinish: isBlockedByRootFinish,
-    closeQuestionsOnStepTimeout: id => questionCards.closeQuestionsOnStepTimeout(id),
-  }, line, worktreeAutosave, humanWaits, runSettlement, stepSession, completionGateHost, WAKE_SESSION_CLOSED_ERROR);
-
-  const continuationSession = new ContinuationSession(context, {
-    dropActive: id => host.dropActive(id),
-    isSyntheticContinuation: (run, step) => workflowPosition.isSyntheticContinuation(run, step),
-    beginUsageInvocation: (...args) => beginUsageInvocation(context.store, ...args),
-    trackWorkerSessionResult: (...args) => workerExecutions.trackWorkerSessionResult(...args),
-    recordUsagePeaks: id => recordUsagePeaks(context.store, isDisposedDelegated, id),
-    saveWorktree: (...args) => worktreeAutosave.saveWorktree(...args),
-    pump: () => line.pump(),
-    makeUiSink: (...args) => sessionEvents.makeUiSink(context, sessionHelperHost, ...args),
-    repositoryRootLockDisabled: () => repositoryRootLockDisabled(),
-    prepareWorktree: (...args) => stepLoop.prepareWorktree(...args),
-    workerStep: (...args) => launchContext.workerStep(context, ...args),
-    latchAgentInputError: (...args) => inputDelivery.latchAgentInputError(...args),
-    reconcileWorkerWaits: () => host.reconcileWorkerWaits(),
-    workerWorkspaces: () => host.workerWorkspaces(),
-    holdContinuationForRootFinish: (...args) => runFinish.holdContinuationForRootFinish(...args),
-    prepareOpeningWake: (...args) => inputDelivery.prepareOpeningWake(...args),
-    acknowledgeOpeningWake: (...args) => inputDelivery.acknowledgeOpeningWake(...args),
-    recordOpeningWakeTurn: (...args) => inputDelivery.recordOpeningWakeTurn(...args),
-    clearOpeningWake: state => inputDelivery.clearOpeningWake(state),
-    failedWakeDelivery: (id, error) => wakeAdmission.failedWakeDelivery(id, error),
-    waitOnUserWithoutSession: id => wakeAdmission.waitOnUserWithoutSession(id),
-  }, line, sessionHelperHost, repoRootLease, worktreeAutosave, runSkills, sessionEventHost(), launchPreambleHost(), inputReceiptHost, inputReceiptSteps, humanWaits, queuedInput, workerQuestions, runSettlement);
+    inputDelivery,
+    runFinish,
+    wakeAdmission,
+  });
+  const stepLoop = new WorkflowStepLoop(context, host, {
+    waitEngine,
+    line,
+    worktreeAutosave,
+    humanWaits,
+    runSettlement,
+    sessionRuntime,
+    completionGateHost,
+    wakeAdmission,
+    workerExecutions,
+    questionCards,
+    repoRootLease,
+  });
 
   const squawkToolsHost: ToolHost = {
     store: context.store,
@@ -839,12 +708,8 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     memoryGuard,
     workerScratchCleanup,
     completionGateHost,
-    inputReceiptSteps,
-    inputReceiptHost,
-    ciSessionHost,
-    launchSettingsHost,
+    launchSettings,
     retries,
-    queuedRevivalHost,
     line,
     workerQuestions,
     familyReconciler,
@@ -852,7 +717,6 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     waitEngine,
     subagentWaits,
     humanWaits,
-    sessionHelperHost,
     turnNudges,
     worktreeAutosave,
     orphans,
@@ -865,18 +729,16 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     repoRootLease,
     turnBookkeeper,
     runSkills,
-    stepSession,
     autoResumeScheduler,
     recovery,
     wakeAdmission,
     continuationAcceptance,
     runSettlement,
-    continuationSession,
+    sessionRuntime,
     stepLoop,
-    runStart,
+    runControl,
     turnSettler,
     runFinish,
-    runCancel,
     inputDelivery,
     cardController,
     questionCards,
