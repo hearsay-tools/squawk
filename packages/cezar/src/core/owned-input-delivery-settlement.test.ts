@@ -6,23 +6,30 @@ import { randomUUID } from 'node:crypto';
 
 import { expect, it, vi } from 'vitest';
 import { runnersWhere } from './runner-facts.ts';
-import { inFlightWithHeldAck, withDelayedAck } from './owned-input-delivery.testkit.ts';
+import { untilInFlightWithHeldAck, withDelayedAck } from './owned-input-delivery.testkit.ts';
 import { autoEndObservationClock } from './observation-clock.testkit.ts';
 import { AUTO_END_DELAY_MS } from './runner-runtime.ts';
 
-import { driveSeam, waitFor } from './harness-parity.testkit.ts';
+import { driveSeam } from './harness-parity.testkit.ts';
+import { agentEventLog } from './agent-event-log.testkit.ts';
 import { withOwnedInputRun } from './worker-parity.testkit.ts';
+import { waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 
 
 for (const backend of runnersWhere(facts => facts.inputDelivery.acknowledgement === 'response')) {
   it(`${backend} a completed turn with a delayed ACK holds auto-end and resumes it after acceptance`, async () => {
     await withDelayedAck(backend, async (release, held) => {
       const autoEnd = autoEndObservationClock();
+      // Each wait is checked again on the session's events and hints: the runner reports input
+      // ready right before it arms the close window.
+      const log = agentEventLog();
       try {
         await driveSeam(backend, 'hold', {
-          sessionOptions: { autoEndAfterFirstTurn: true },
+          sessionOptions: log.options({ autoEndAfterFirstTurn: true }),
+          onEvent: entry => { if ('v1' in entry) log.push(entry.v1); },
           whileOpen: async (session, { v1 }) => {
-            await waitFor(() => v1.some(event => event.type === 'turn-end'));
+            session.result.then(log.settle, log.settle);
+            await log.until(() => v1.some(event => event.type === 'turn-end'));
             const ack = session.sendAgentMessage([{ type: 'text', text: 'mock:agent-echo delay-owned-ack' }]);
             expect(ack).toBeInstanceOf(Promise);
             let accepted = false;
@@ -30,10 +37,10 @@ for (const backend of runnersWhere(facts => facts.inputDelivery.acknowledgement 
             void ack.then(() => { accepted = true; }, () => {});
             if (runnerDefinition(backend).mock.promptResponseEndsTurn) {
               // The turn's first agent work acknowledges the input, so its held turn has not run yet.
-              await waitFor(held);
+              await held.when();
               expect(v1.filter(event => event.type === 'turn-end')).toHaveLength(1);
             } else {
-              await waitFor(() => v1.filter(event => event.type === 'turn-end').length === 2);
+              await log.until(() => v1.filter(event => event.type === 'turn-end').length === 2);
             }
             // The turn end arms its close window in the same handler: a held ACK arms none.
             expect(autoEnd.pending).toBe(0);
@@ -41,9 +48,9 @@ for (const backend of runnersWhere(facts => facts.inputDelivery.acknowledgement 
             expect(accepted).toBe(false); expect(session.open).toBe(true);
             expect(session.sendAgentMessage([{ type: 'text', text: 'duplicate' }])).toBe(false);
             release(); await ack;
-            await waitFor(() => v1.filter(event => event.type === 'turn-end').length === 2);
+            await log.until(() => v1.filter(event => event.type === 'turn-end').length === 2);
             // Acceptance resumes the close window.
-            await waitFor(() => autoEnd.pending === 1);
+            await log.until(() => autoEnd.pending === 1);
             await autoEnd.advance(AUTO_END_DELAY_MS);
             await session.result;
             expect(session.open).toBe(false);
@@ -57,7 +64,7 @@ for (const backend of runnersWhere(facts => facts.inputDelivery.acknowledgement 
     await withDelayedAck(backend, async (release, held) => {
       await withOwnedInputRun(backend, 'baseline', async ({ store, manager, runId, parentRunId }) => {
         manager.enqueueOwnedRun(runId);
-        await waitFor(() => store.getRun(runId)?.status === 'waiting');
+        await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting');
         const input = { id: randomUUID(), source: agentInputSchema.shape.source.enum.agent, parentRunId,
           text: 'mock:agent-echo delay-owned-ack stopped', createdAt: new Date().toISOString() };
         const work = fixtureWork(manager);
@@ -70,7 +77,7 @@ for (const backend of runnersWhere(facts => facts.inputDelivery.acknowledgement 
           return result;
         });
         expect(manager.steerWorker(runId, input)).toBe('queued');
-        await waitFor(() => inFlightWithHeldAck(backend, held, store.eventLog.readEvents(runId).flatMap(event => event.type === 'text' ? [String(event.text)] : []), 'stopped'));
+        await untilInFlightWithHeldAck(backend, held, store, runId, 'stopped');
         expect(accepted).toBeInstanceOf(Promise);
         try {
           if (stop === 'dispose') manager.dispose();
@@ -82,13 +89,13 @@ for (const backend of runnersWhere(facts => facts.inputDelivery.acknowledgement 
             expect(manager.isActive(runId)).toBe(true);
           }
           else {
-            await waitFor(() => !manager.isActive(runId));
+            await waitForProduct(manager, store, () => !manager.isActive(runId));
             expect(stop === 'cancel' ? ['cancelled'] : ['done', 'review']).toContain(store.getRun(runId)?.status);
           }
         } finally {
           session.interrupt();
           await session.result.catch(() => undefined);
-          await waitFor(() => !work.liveSessions.has(session));
+          await waitForProduct(manager, store, () => !work.liveSessions.has(session));
           await Promise.all([...work.pending].filter(([, label]) => label === 'finishWorkerExecution').map(([task]) => task));
           expect(store.getRun(runId)?.agentInputs).toEqual([input]);
         }
