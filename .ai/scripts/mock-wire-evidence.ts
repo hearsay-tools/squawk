@@ -1,18 +1,19 @@
 /** Explicit wire recipes for hearsay-tools/cezarion#2768. No normalized events are injected. */
 import childProcess from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, expect, test, vi } from 'vitest';
+import { agentEventLog, type AgentEventLog } from '../../packages/cezar/src/core/agent-event-log.testkit.ts';
 import type { AgentEvent, AgentSession } from '../../packages/cezar/src/core/agent-runner.ts';
 import { BUILT_IN_RUNNER_IDS } from '../../packages/cezar/src/core/built-in-runner-ids.testkit.ts';
 import { createRunner } from '../../packages/cezar/src/core/runner-registry.ts';
 import { installPluginResolveHook } from '../../packages/cezar/src/plugin/resolve-hook.ts';
 
 installPluginResolveHook();
-const { HARNESS_ADAPTERS, PINNED_SESSION_ID, waitFor } = await import('../../packages/cezar/src/core/harness-parity.testkit.ts');
+const { HARNESS_ADAPTERS, PINNED_SESSION_ID } = await import('../../packages/cezar/src/core/harness-parity.testkit.ts');
 const { loadBundledRunners } = await import('../../packages/cezar/src/plugin/loader.ts');
 const { sealRunners } = await import('../../packages/cezar/src/core/runner-registry.ts');
 await loadBundledRunners();
@@ -53,6 +54,19 @@ function prompt(scenario: string, runner: string, park: string): string {
   if (scenario === 'provider-error') return runner === 'claude' ? 'mock:auth-error' : 'mock:provider-error';
   if (scenario === 'cezar-tool') return `mock:cezar-tool squawk_done ${Buffer.from('{}').toString('base64')}`;
     return `mock:${scenario}`;
+}
+
+let recipeLog: AgentEventLog | undefined;
+
+/** Resolves when `ready` holds. The recipe's event log rechecks it on each session event and
+ *  callback, each fixture exit and each write to the wire file or the fixture directory. */
+async function waitFor(ready: () => boolean, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([recipeLog!.until(ready), new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`Not reached in ${ms} ms: ${ready}`)), ms);
+    })]);
+  } finally { clearTimeout(timer); }
 }
 
 const turns = (events: AgentEvent[]) => events.filter(event => event.type === 'turn-end').length;
@@ -112,7 +126,7 @@ function stopFixture(session: AgentSession, scenario: string, cwd: string) {
 }
 
 /** Observe OS exit directly; do not infer it from a runner error or turn-end. */
-function observeExits(file: string) {
+function observeExits(file: string, onExit: () => void) {
   const spawn = childProcess.spawn;
   const exits: Array<{ code: number | null; signal: NodeJS.Signals | null }> = [];
   const spy = vi.spyOn(childProcess, 'spawn').mockImplementation((...args: Parameters<typeof spawn>) => {
@@ -120,6 +134,7 @@ function observeExits(file: string) {
     const options = args[2];
     if (options?.env?.HSQ_MOCK_WIRE_FILE === file) child.once('exit', (code, signal) => {
       exits.push({ code, signal });
+      onExit();
     });
     return child;
   });
@@ -141,12 +156,14 @@ function openingTurnActive(runner: string, file: string, events: AgentEvent[]): 
 
 async function sendSteer(session: AgentSession, runner: string, file: string, events: AgentEvent[]) {
   let accepted: false | Promise<void> = false;
+  let closed = false;
   // bound: the opening native ACK must clear before the runner admits agent input.
   await waitFor(() => {
-    if (!openingTurnActive(runner, file, events)) throw new Error(`Steering window closed: ${runner}`);
+    if (!openingTurnActive(runner, file, events)) return closed = true;
     accepted = session.sendAgentMessage([{ type: 'text', text: 'mock:agent-echo Evidence steer.' }], ['wire-steer']);
     return accepted !== false;
   }, 5_000);
+  if (closed) throw new Error(`Steering window closed: ${runner}`);
   if (accepted) await accepted;
 }
 
@@ -242,8 +259,11 @@ async function recordRecipe(runner: string, scenario: string) {
   const cwd = mkdtempSync(join(tmpdir(), 'wire-evidence-'));
   const saved = process.env[adapter.binEnv];
   process.env[adapter.binEnv] = adapter.mockBin;
-  const observed = observeExits(file);
-  const events: AgentEvent[] = [];
+  const log = agentEventLog();
+  recipeLog = log;
+  const observed = observeExits(file, log.wake);
+  const watchers = [watch(dir, log.wake), watch(cwd, log.wake)];
+  const events = log.events;
   let activity = 0;
   let asked = false;
   let session: AgentSession | undefined;
@@ -258,7 +278,7 @@ async function recordRecipe(runner: string, scenario: string) {
         HSQ_MOCK_STEER_LINES: scenario === 'steer-tool' ? '1' : '0',
         HSQ_HANDOFF_FILE: '', HSQ_TODOS_FILE: '', HSQ_TOOL_SOCKET: '', HSQ_TOOL_TOKEN: '',
         NODE_V8_COVERAGE: process.env.NODE_V8_COVERAGE ?? '' },
-    }, event => events.push(event), { onActivity: () => { activity += 1; }, onUiEvent: event => { if (event.type === 'ask.requested') asked = true; } });
+    }, log.push, log.options({ onActivity: () => { activity += 1; }, onUiEvent: event => { if (event.type === 'ask.requested') asked = true; } }));
     const settled = session.result.catch(() => undefined);
     const selectedTranscript = await driveRecipe(scenario, runner, session, events, () => activity, cwd, file, observed.exits, () => asked);
     const transcript = selectedTranscript ?? readFileSync(file, 'utf8');
@@ -274,6 +294,8 @@ async function recordRecipe(runner: string, scenario: string) {
   } finally {
     if (session) { stopFixture(session, scenario, cwd); session.interrupt(); }
     observed.restore();
+    for (const watcher of watchers) watcher.close();
+    recipeLog = undefined;
     if (saved === undefined) delete process.env[adapter.binEnv]; else process.env[adapter.binEnv] = saved;
     rmSync(cwd, { recursive: true, force: true });
   }
