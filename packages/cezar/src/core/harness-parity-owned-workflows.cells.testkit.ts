@@ -8,10 +8,12 @@ import { expect } from 'vitest';
 import { workerWorkflowHash, type WorkerAccountBinding, type WorkerExecutionIdentity } from './execution-identity.ts';
 import { plannedWorkflow, skillTaskSteps, type WorkflowDef } from '../workflows/types.ts';
 import { supportsProfiles } from './agent-profiles.ts';
-import { promptFor, waitFor } from './harness-parity-core.testkit.ts';
+import { promptFor } from './harness-parity-core.testkit.ts';
 import { describeHarnessPart, type HarnessPartScope, probeEnv, readRecording, type HarnessRegistration } from './harness-parity-registrar.testkit.ts';
 import { ownedWorkflowsGroups, type OwnedWorkflowsCells } from './harness-parity-owned-workflows.rows.testkit.ts';
 import { withOwnedInputRun, withSkillParentRun } from './worker-parity-core.testkit.ts';
+// After the worker and workflow kits: they register the launch parts this kit's registries seal.
+import { waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 
 const OWNED_WORKFLOWS_CELLS: OwnedWorkflowsCells = {
   R13: backend => async () => {
@@ -25,7 +27,7 @@ const OWNED_WORKFLOWS_CELLS: OwnedWorkflowsCells = {
       process.env.HSQ_PARITY_CWD = cwdFile;
       try {
         manager.enqueueOwnedRun(runId);
-        await waitFor(() => !manager.isActive(runId), 30_000);
+        await waitForProduct(manager, store, () => !manager.isActive(runId), 30_000);
       } finally { delete process.env.HSQ_PARITY_CWD; }
       const run = store.getRun(runId)!;
       expect(run.error).toBeUndefined();
@@ -44,7 +46,7 @@ const OWNED_WORKFLOWS_CELLS: OwnedWorkflowsCells = {
       expect(parentRecording).toContain('probe-project');
       expect(parentRecording).not.toContain('PARENT SKILL BODY 778');
       expect(parentRecording).toContain('parent extra');
-      await waitFor(() => !manager.isActive(runId), 30_000);
+      await waitForProduct(manager, store, () => !manager.isActive(runId), 30_000);
       const worker = store.getRun(runId)!;
       expect(worker.error).toBeUndefined();
       expect(worker.steps.map(step => ({ id: step.id, status: step.status }))).toEqual([{ id: 'task', status: STEP_STATUS.done }]);
@@ -66,10 +68,10 @@ const OWNED_WORKFLOWS_CELLS: OwnedWorkflowsCells = {
       store.updateRun(runId, { systemPrompt: 'parent extra' });
       manager.enqueueOwnedRun(runId);
       // The native probe skill returns text without tools. Its parent then asks it to finish.
-      await waitFor(() => store.getRun(runId)?.status === 'waiting', 30_000);
+      await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting', 30_000);
       expect(store.eventLog.readEvents(runId).some(event => event.type === 'text' && String(event.text).includes('TRIGGER-FIXTURE'))).toBe(true);
       await answer(promptFor(backend, 'cezar-done'));
-      await waitFor(() => !manager.isActive(runId), 30_000);
+      await waitForProduct(manager, store, () => !manager.isActive(runId), 30_000);
       const run = store.getRun(runId)!;
       expect(run.error).toBeUndefined();
       expect(run.steps.map(step => ({ id: step.id, status: step.status }))).toEqual([{ id: 'task', status: STEP_STATUS.done }]);
@@ -104,7 +106,7 @@ const OWNED_WORKFLOWS_CELLS: OwnedWorkflowsCells = {
     try {
       await withOwnedInputRun(backend, 'cezar-done', async ({ store, manager, runId }) => {
         manager.enqueueOwnedRun(runId);
-        await waitFor(() => !manager.isActive(runId), 30_000);
+        await waitForProduct(manager, store, () => !manager.isActive(runId), 30_000);
         const run = store.getRun(runId)!;
         expect(run.error).toBeUndefined();
         // Each step launched on ITS runner under ITS pinned account; the run-level runner is the first step's.

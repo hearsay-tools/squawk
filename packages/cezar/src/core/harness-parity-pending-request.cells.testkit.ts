@@ -5,7 +5,7 @@
  */
 import { describeHarnessPart, type CellBody, type HarnessPartScope, type HarnessRegistration } from './harness-parity-registrar.testkit.ts';
 import { RUN_STATUS, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect } from 'vitest';
@@ -15,10 +15,14 @@ import type { RunRecord } from '../runs/store.ts';
 import { apiRequest } from '../server/loopback-request.testkit.ts';
 import { createApp } from '../server/server.ts';
 import type { WorkflowDef } from '../workflows/types.ts';
-import { driveSeam, HARNESS_ADAPTERS, promptFor, textEvents, waitFor, type ScenarioName } from './harness-parity-core.testkit.ts';
+import { driveSeam, HARNESS_ADAPTERS, promptFor, textEvents, type ScenarioName } from './harness-parity-core.testkit.ts';
+import { agentEventLog, type AgentEventLog } from './agent-event-log.testkit.ts';
+import { fileIncludes } from '../file-text.testkit.ts';
 import { pendingRequestGroups, type LateDoneStep, type PendingRequestCells } from './harness-parity-pending-request.rows.testkit.ts';
 import type { UiEvent } from './ui-events.ts';
+import type { AgentEvent } from './agent-runner.ts';
 import { driveRun, type RunObservation } from './workflow-parity-core.testkit.ts';
+import { waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 
 import { answerThroughRoute, type StoredEvent } from './harness-parity-permission-route.testkit.ts';
 import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
@@ -26,6 +30,12 @@ import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 type PermissionRequestedEvent = Extract<UiEvent, { type: 'permission.requested' }>;
 const joinedText = (events: readonly StoredEvent[]) => events.filter(event => event.type === 'text').map(event => event.text).join('');
 const permissionResolutionsOf = (events: readonly StoredEvent[]) => events.filter(event => event.type === 'permission.resolved');
+
+/** `driveSeam`'s `onEvent` for a wait on either stream: a v1 event goes into `log`, and a v2 event
+ *  rechecks the open waits, since `driveSeam` records it before this runs. */
+const observeEvent = (log: AgentEventLog) => (entry: { readonly v1: AgentEvent } | { readonly v2: UiEvent }): void => {
+  if ('v1' in entry) log.push(entry.v1); else log.wake();
+};
 
 /** A fresh `HSQ_MOCK_RELEASE_FILE` path; the mock waits for the file before its next step. */
 async function withRelease<T>(body: (release: string) => Promise<T>): Promise<T> {
@@ -50,13 +60,13 @@ function retirementCell(backend: string, id: 'P3' | 'P4', scenario: ScenarioName
       const observation = await driveRun(backend, scenario, settled, 30_000, undefined, {
         env: { HSQ_MOCK_RELEASE_FILE: release },
         during: async ({ store, manager, runId }) => {
-          await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'permission.requested'));
+          await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(event => event.type === 'permission.requested'));
           const request = store.eventLog.readEvents(runId).find(event => event.type === 'permission.requested')!;
           requestId = request.requestId as string;
           expect(store.getRun(runId)).toMatchObject({ status: RUN_STATUS.waiting, hasPendingPermission: true });
           expect(manager.sendMessage(runId, [{ type: 'text', text: 'accept' }])).toBe(false);
           writeFileSync(release, 'go');
-          await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'permission.resolved' && event.requestId === requestId));
+          await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(event => event.type === 'permission.resolved' && event.requestId === requestId));
           // The retired card answers nothing, whether or not the run has moved on yet.
           expect(manager.respondPermission(runId, requestId, (request.options as Array<{ id: string }>)[0]!.id)).toBe(false);
         },
@@ -89,7 +99,7 @@ function lateDoneStepCell(backend: string, where: LateDoneStep): CellBody {
       workflowDef,
       beforeStart: context => { repoRoot = context.repoRoot; },
       during: async ({ store, manager, runId }) => {
-        await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'permission.requested'));
+        await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(event => event.type === 'permission.requested'));
         expect(store.getRun(runId)).toMatchObject({ status: RUN_STATUS.waiting, hasPendingPermission: true });
         expect(store.getRun(runId)?.steps.map(step => step.status)).toEqual(steps.map((_, index) => index === 0 ? STEP_STATUS.waiting : STEP_STATUS.pending));
         const request = store.eventLog.readEvents(runId).find(event => event.type === 'permission.requested')!;
@@ -119,7 +129,7 @@ const PENDING_REQUEST_CELLS: PendingRequestCells = {
       beforeStart: context => { repoRoot = context.repoRoot; },
       during: async ({ store, manager, runId }) => {
         const requests = () => store.eventLog.readEvents(runId).filter(event => event.type === 'permission.requested');
-        await waitFor(() => requests().length === 1);
+        await waitForProduct(manager, store, () => requests().length === 1);
         const first = requests()[0]!;
         const firstChoice = optionPicked(first, pick);
         // From the refused answer to the replacement card, the run never stops waiting on a card.
@@ -132,7 +142,7 @@ const PENDING_REQUEST_CELLS: PendingRequestCells = {
           const response = await answerThroughRoute(repoRoot, store, manager, runId, first, firstChoice.id);
           expect(response.status).toBe(200);
           expect(await response.json()).toEqual({ delivered: true });
-          await waitFor(() => requests().length === 2 &&
+          await waitForProduct(manager, store, () => requests().length === 2 &&
             store.eventLog.readEvents(runId).some(event => event.type === 'permission.resolved' && event.requestId === first.requestId));
         } finally { stopRecordChange(); }
         for (const change of changes) expect(change).toEqual({ status: RUN_STATUS.waiting, hasPendingPermission: true });
@@ -172,25 +182,29 @@ const PENDING_REQUEST_CELLS: PendingRequestCells = {
     await withRelease(async (release) => {
       const argsFile = `${release}.args.ndjson`;
       let inputReady = 0;
+      const log = agentEventLog();
       const observation = await driveSeam(backend, 'permission-classify', {
         spec: { env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_RELEASE_FILE: release } },
-        sessionOptions: { onAgentInputReady: () => { inputReady += 1; } },
+        sessionOptions: log.options({ onAgentInputReady: () => { inputReady += 1; } }),
+        onEvent: observeEvent(log),
         whileOpen: async (session, observed) => {
-          await waitFor(() => existsSync(`${release}.config-read`));
+          session.result.then(log.settle, log.settle);
+          // The mock writes this marker once it read its config.
+          await fileIncludes(`${release}.config-read`, '');
           expect(session.sendAgentMessage([{ type: 'text', text: 'steer' }])).toBe(false);
           const before = inputReady;
           writeFileSync(`${release}.settle`, 'go');
           // SSE frames are handled in order: the text after the native reply proves it was read.
-          await waitFor(() => observed.v2.some(event => JSON.stringify(event).includes(settledEcho)));
-          await waitFor(() => inputReady > before);
+          await log.until(() => observed.v2.some(event => JSON.stringify(event).includes(settledEcho)));
+          await log.until(() => inputReady > before);
           writeFileSync(release, 'go');
-          await waitFor(() => observed.v2.some(event => event.type === 'permission.requested'));
+          await log.until(() => observed.v2.some(event => event.type === 'permission.requested'));
           const requests = observed.v2.filter((event): event is PermissionRequestedEvent => event.type === 'permission.requested');
           expect(requests).toHaveLength(1);
           expect(JSON.parse(requests[0]!.details!)).toMatchObject({ patterns: ['marker'] });
           const allow = requests[0]!.options.find(option => option.label.toLowerCase().includes('allow once'))!;
           expect(session.respondPermission!(requests[0]!.requestId, allow.id)).toBe(true);
-          await waitFor(() => observed.v1.some(event => event.type === 'turn-end'));
+          await log.until(() => observed.v1.some(event => event.type === 'turn-end'));
         },
       });
       expect(observation.failure).toBeUndefined();
@@ -200,24 +214,31 @@ const PENDING_REQUEST_CELLS: PendingRequestCells = {
     });
   },
   closeOnDone: (backend, closesWhenQuiet) => async () => {
+    const log = agentEventLog();
     const observation = await driveSeam(backend, 'baseline', {
+      sessionOptions: log.options(),
+      onEvent: observeEvent(log),
       whileOpen: async (session, observed) => {
-        await waitFor(() => observed.v1.some(event => event.type === 'turn-end'));
+        session.result.then(log.settle, log.settle);
+        await log.until(() => observed.v1.some(event => event.type === 'turn-end'));
         expect(typeof session.endWhenQuiet).toBe(closesWhenQuiet ? 'function' : 'undefined');
         if (!session.endWhenQuiet) return;
         session.endWhenQuiet();
         expect(session.open).toBe(false);
-        await waitFor(() => observed.v1.some(event => event.type === 'done'));
+        await log.until(() => observed.v1.some(event => event.type === 'done'));
       },
     });
     expect(observation.failure).toBeUndefined();
   },
   P8: backend => async () => {
+    const log = agentEventLog();
     const observation = await driveSeam(backend, 'permission-late', {
-      sessionOptions: { autoEndAfterFirstTurn: true },
+      sessionOptions: log.options({ autoEndAfterFirstTurn: true }),
+      onEvent: observeEvent(log),
       whileOpen: async (session, observed) => {
+        session.result.then(log.settle, log.settle);
         const turnEnds = () => observed.v1.filter(event => event.type === 'turn-end').length;
-        await waitFor(() => observed.v2.some(event => event.type === 'permission.requested'));
+        await log.until(() => observed.v2.some(event => event.type === 'permission.requested'));
         expect(turnEnds()).toBe(1);
         const started = observed.v2.flatMap((event, index) => event.type === 'turn.started' ? [index] : []);
         expect(started).toHaveLength(2);
@@ -227,7 +248,8 @@ const PENDING_REQUEST_CELLS: PendingRequestCells = {
         const request = observed.v2.find((event): event is PermissionRequestedEvent => event.type === 'permission.requested')!;
         const allow = request.options.find(option => option.label.toLowerCase().includes('allow once'))!;
         expect(session.respondPermission!(request.requestId, allow.id)).toBe(true);
-        await waitFor(() => !session.open);
+        // The session closes with its last frame or its result; each wakes this wait.
+        await log.until(() => !session.open);
         expect(turnEnds()).toBe(2);
       },
     });
@@ -243,15 +265,15 @@ const PENDING_REQUEST_CELLS: PendingRequestCells = {
     let allowId = '';
     // bound: hang guard for the live mock run; the predicate waits on the first session settling.
     const observation = await driveRun(backend, 'cezar-done', run => !!run && ['done', 'review'].includes(run.status), 30_000, async ({ store, manager, runId }) => {
-      await waitFor(() => !manager.isActive(runId));
+      await waitForProduct(manager, store, () => !manager.isActive(runId));
       expect(manager.continueRun(runId, { text: promptFor(backend, 'permission-late') })).toEqual({ ok: true });
-      await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'permission.requested'));
+      await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(event => event.type === 'permission.requested'));
       expect(store.getRun(runId)).toMatchObject({ status: RUN_STATUS.waiting, hasPendingPermission: true });
       const request = store.eventLog.readEvents(runId).find(event => event.type === 'permission.requested')!;
       allowId = (request.options as Array<{ id: string; label: string }>).find(option => option.label.toLowerCase().includes('allow once'))!.id;
       const response = await answerThroughRoute(repoRoot, store, manager, runId, request, allowId);
       expect(await response.json()).toEqual({ delivered: true });
-      await waitFor(() => ['done', 'review'].includes(store.getRun(runId)?.status ?? '') && !manager.isActive(runId));
+      await waitForProduct(manager, store, () => ['done', 'review'].includes(store.getRun(runId)?.status ?? '') && !manager.isActive(runId));
     }, { beforeStart: context => { repoRoot = context.repoRoot; } });
     expect(observation.record?.status).toBe('done');
     expect(observation.record?.hasPendingPermission).toBe(false);
@@ -264,7 +286,7 @@ const PENDING_REQUEST_CELLS: PendingRequestCells = {
     const observation = await driveRun(backend, 'permission-late', run => !!run && ['done', 'review'].includes(run.status), 30_000, undefined, {
       beforeStart: context => { repoRoot = context.repoRoot; },
       during: async ({ store, manager, runId }) => {
-        await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'permission.requested'));
+        await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(event => event.type === 'permission.requested'));
         expect(store.getRun(runId)).toMatchObject({ status: RUN_STATUS.waiting, hasPendingPermission: true });
         expect(manager.finishBlockedReason(runId)).toBeUndefined();
         const response = await apiRequest(createApp({ home: testHome(), repoRoot, store, manager, version: 'test' }), `/api/v1/runs/${runId}/finish`, { method: 'POST' });

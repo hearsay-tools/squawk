@@ -5,8 +5,8 @@ import { expect, vi } from 'vitest';
 import { crashStore, readPersistedRuns, seedRuns } from '../runs/run-store.testkit.ts';
 import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 import { RunStore, type RunRecord } from '../runs/store.ts';
-import { createFixtureManager, drainFixtureManagers, fixtureWork } from '../workflows/fixture-manager.testkit.ts';
-import { promptFor, waitFor } from './harness-parity-core.testkit.ts';
+import { createFixtureManager, drainFixtureManagers, fixtureWork, waitForProduct } from '../workflows/fixture-manager.testkit.ts';
+import { promptFor } from './harness-parity-core.testkit.ts';
 import { ownershipGroups, type OwnershipCells } from './harness-parity-ownership.rows.testkit.ts';
 import { driveObservedRun, TERMINAL } from './harness-parity-run-tier.testkit.ts';
 import { driveRun } from './workflow-parity-core.testkit.ts';
@@ -62,11 +62,11 @@ const OWNERSHIP_CELLS: OwnershipCells = {
       let left = false, heldWhileContinuing = false, leftAgain = false;
       const obs = await driveRun(backend, 'cezar-done', record => TERMINAL.includes(record?.status ?? ''), 30_000,
         async ({ store, manager, runId }) => {
-          await waitFor(() => !manager.isActive(runId));
+          await waitForProduct(manager, store, () => !manager.isActive(runId));
           left = await leavesMemory(store, runId);
           expect(manager.continueRun(runId, { text: promptFor(backend, 'cezar-done') }).ok).toBe(true);
           heldWhileContinuing = store.queries.heldIds().includes(runId);
-          await waitFor(() => TERMINAL.includes(store.getRun(runId)?.status ?? '') && !manager.isActive(runId), 30_000);
+          await waitForProduct(manager, store, () => TERMINAL.includes(store.getRun(runId)?.status ?? '') && !manager.isActive(runId), 30_000);
           leftAgain = await leavesMemory(store, runId);
         },
         { beforeStart: ({ store }) => {
@@ -90,7 +90,7 @@ const OWNERSHIP_CELLS: OwnershipCells = {
       let final: RunRecord | undefined;
       await driveObservedRun(backend, 'cezar-done', record => TERMINAL.includes(record?.status ?? ''), 30_000,
         async ({ store, manager, runId, repoRoot }) => {
-          await waitFor(() => !manager.isActive(runId));
+          await waitForProduct(manager, store, () => !manager.isActive(runId));
           const dataDir = join(repoRoot, '.ai/squawk');
           store.persistence.flush();
           const records = readPersistedRuns(dataDir);
@@ -107,7 +107,7 @@ const OWNERSHIP_CELLS: OwnershipCells = {
             repaired = root?.role === 'root' && root.finishRequestedAt === undefined;
             left = await leavesMemory(rebooted, runId);
             continued = recovered.continueRun(runId, { text: promptFor(backend, 'cezar-done') });
-            if (continued.ok) await waitFor(() => TERMINAL.includes(rebooted.getRun(runId)?.status ?? '') && !recovered.isActive(runId), 30_000);
+            if (continued.ok) await waitForProduct(recovered, rebooted, () => TERMINAL.includes(rebooted.getRun(runId)?.status ?? '') && !recovered.isActive(runId), 30_000);
             final = structuredClone(rebooted.getRun(runId));
           } finally {
             await drainFixtureManagers(repoRoot);
@@ -135,7 +135,8 @@ const OWNERSHIP_CELLS: OwnershipCells = {
       // Mid-turn, with the session the owner opened recorded: what a restart would resume.
       await driveObservedRun(backend, 'hold', record => record?.status === 'running' && record.steps.some((step) => step.sessionId !== undefined), 30_000,
         async ({ store, manager, runId, repoRoot }) => {
-          await waitFor(() => [...fixtureWork(manager).liveSessions].some(session => session.open));
+          // The tracked session's first frames write the store: its native session id and its events.
+          await waitForProduct(manager, store, () => [...fixtureWork(manager).liveSessions].some(session => session.open));
           const dataDir = join(repoRoot, '.ai/squawk');
           store.persistence.flush();
           // This cockpit was already running beside the owner, which then crashed mid-session.
@@ -148,8 +149,13 @@ const OWNERSHIP_CELLS: OwnershipCells = {
             let adopting = true;
             const work = fixtureWork(recovered);
             const realTrack = work.track.bind(work);
+            let continueStarted!: () => void;
+            const continueStart = new Promise<void>(resolve => { continueStarted = resolve; });
             vi.spyOn(work, 'track').mockImplementation((label, promise) => {
-              if (label === 'execute' || label === 'runContinuation') (adopting ? startedByAdoption : startedByContinue).push(label);
+              if (label === 'execute' || label === 'runContinuation') {
+                (adopting ? startedByAdoption : startedByContinue).push(label);
+                if (!adopting) continueStarted();
+              }
               return realTrack(label, promise);
             });
             // Recovery dispatches transcript work with setImmediate; keep that signal real.
@@ -160,7 +166,8 @@ const OWNERSHIP_CELLS: OwnershipCells = {
             adopting = false;
             settled = structuredClone(cockpit.getRun(runId));
             continued = recovered.continueRun(runId, { text: promptFor(backend, 'cezar-done') });
-            if (continued.ok) await waitFor(() => startedByContinue.length > 0, 30_000);
+            // The track call that records the continuation is the signal; the cell's timeout bounds it.
+            if (continued.ok) await continueStart;
             resumed = structuredClone(cockpit.getRun(runId));
           } finally {
             vi.useRealTimers();
@@ -186,7 +193,8 @@ const OWNERSHIP_CELLS: OwnershipCells = {
       let stopped: RunRecord | undefined;
       await driveObservedRun(backend, 'hold', record => record?.status === 'running' && record.steps.some((step) => step.sessionId !== undefined), 30_000,
         async ({ store, manager, runId, repoRoot }) => {
-          await waitFor(() => [...fixtureWork(manager).liveSessions].some(session => session.open));
+          // The tracked session's first frames write the store: its native session id and its events.
+          await waitForProduct(manager, store, () => [...fixtureWork(manager).liveSessions].some(session => session.open));
           const dataDir = join(repoRoot, '.ai/squawk');
           store.persistence.flush();
           const cockpit = RunStore.open(dataDir, { keepLive: true });

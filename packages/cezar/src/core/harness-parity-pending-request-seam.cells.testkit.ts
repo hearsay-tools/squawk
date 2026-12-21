@@ -5,7 +5,8 @@
  */
 import { expect } from 'vitest';
 import { describeHarnessPart, type HarnessGroup, type HarnessPartScope, type HarnessRegistrar, type HarnessRegistration } from './harness-parity-registrar.testkit.ts';
-import { driveSeam, PERMISSION_CRITERIA, waitFor, type ScenarioName } from './harness-parity-core.testkit.ts';
+import { driveSeam, PERMISSION_CRITERIA, type ScenarioName } from './harness-parity-core.testkit.ts';
+import { agentEventLog } from './agent-event-log.testkit.ts';
 import { RUNNER_FACTS } from './runner-facts.ts';
 
 function expectExempt(r: HarnessRegistrar, id: string, backend: string, scenario: ScenarioName): void {
@@ -39,9 +40,13 @@ const SEAM_PENDING_REQUEST_GROUPS: Readonly<Record<string, HarnessGroup>> = {
           throw new Error(`${backend} declares nativePermission after-turn: import harness-parity-pending-request.cells.testkit.ts instead`);
         }
         r.it(`${backend} closes on an accepted done at once, as its nativePermission declares`, async () => {
+          const log = agentEventLog();
           const observation = await driveSeam(backend, 'baseline', {
+            sessionOptions: log.options(),
+            onEvent: entry => { if ('v1' in entry) log.push(entry.v1); },
             whileOpen: async (session, observed) => {
-              await waitFor(() => observed.v1.some(event => event.type === 'turn-end'));
+              session.result.then(log.settle, log.settle);
+              await log.until(() => observed.v1.some(event => event.type === 'turn-end'));
               expect(typeof session.endWhenQuiet).toBe('undefined');
             },
           });
