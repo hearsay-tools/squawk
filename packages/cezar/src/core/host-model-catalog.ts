@@ -27,8 +27,15 @@ export function hostModelCatalogAdapters(options: HostModelCatalogOptions = {}):
 
 let neutralDir: Promise<string> | undefined;
 
-/** One empty directory per process, created on first use. A failed create falls back to the temp root. */
+/**
+ * One empty directory per process, created on first use. A failed create fails the probe, so the
+ * catalog reads unavailable, and the next probe tries again: the temp root itself is not empty
+ * and can hold runner config.
+ */
 function neutralProbeDir(): Promise<string> {
-  neutralDir ??= mkdtemp(join(tmpdir(), 'hsq-model-probe-')).catch(() => tmpdir());
+  neutralDir ??= mkdtemp(join(tmpdir(), 'hsq-model-probe-')).catch((error: unknown) => {
+    neutralDir = undefined;
+    throw error;
+  });
   return neutralDir;
 }
