@@ -237,3 +237,20 @@ it('the home entry calls an argument list a restore exactly when the command res
     expect(isValidRestore(argv), argv.join(' ')).toBe(restored);
   }
 });
+
+it('backs up plugins.json on each change and `hsq backup restore plugins.json` restores it', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-21T10:00:00Z'));
+  const trusted = { schemaVersion: 1, plugins: { reports: { id: 'reports', trustedAt: '2026-12-21T09:00:00.000Z' } } };
+  Home.seed(testHome(), testHome().pluginsManifest, trusted);
+  vi.setSystemTime(new Date('2026-12-21T11:00:00Z'));
+  Home.seedBytes(testHome(), testHome().pluginsManifest, Buffer.from('{ truncated'));
+  expect(testHome().pluginsManifest).toBe(join(testHome().config, 'plugins.json'));
+  expect(listBackups(undefined, testHome()).map(entry => entry.file)).toEqual(['plugins.json']);
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  expect(await runBackupCommand(['list', 'plugins.json'], process.env, testHome())).toBe(0);
+  expect(JSON.parse(log.mock.calls[0]![0])).toHaveLength(1);
+  expect(await runBackupCommand(['restore', 'plugins.json', '--at', listBackups('plugins.json', testHome())[0]!.time], process.env, testHome())).toBe(0);
+  expect(JSON.parse(readFileSync(testHome().pluginsManifest, 'utf8'))).toEqual(trusted);
+  expect(isValidRestore(['restore', 'plugins.json'])).toBe(true);
+});

@@ -108,3 +108,24 @@ it('prunes only local snapshot links and leaves their live-home target intact', 
   expect(readdirSync(directory)).not.toContain(snapshots[0]);
   expect(readFileSync(target)).toEqual(before);
 });
+
+it('keeps plugins.json a <config> HomeStore file and installed packages under <data>/plugins, outside backups', () => {
+  const home = Home.sandbox(storeRoot());
+  expect(home.pluginsManifest).toBe(join(home.config, 'plugins.json'));
+  expect(home.installedPlugins).toBe(join(home.data, 'plugins'));
+  expect(home.plugins).toBe(join(home.config, 'plugins'));
+  expect(homePathLocation(home, home.pluginsManifest)).toEqual({ root: home.config, file: 'plugins.json' });
+  expect(() => homePathLocation(home, join(home.installedPlugins, 'reports', 'package.json'))).toThrow(/Not a HomeStore file/);
+  new HomeStore(home).writeJson(home.pluginsManifest, { schemaVersion: 1, plugins: {} });
+  expect(JSON.parse(readFileSync(home.pluginsManifest, 'utf8'))).toEqual({ schemaVersion: 1, plugins: {} });
+  expect(readdirSync(home.config)).toContain('plugins.json');
+  // The two new paths are named fields, not part of the enumerable legacy path table.
+  expect(Object.keys(home)).not.toContain('installedPlugins');
+  expect(Object.keys(home)).not.toContain('pluginsManifest');
+});
+
+it('admits plugins.json to the legacy migration JSON list', async () => {
+  const { isSquawkMigrationJson } = await import('./migration-plan.ts');
+  expect(isSquawkMigrationJson('plugins.json')).toBe(true);
+  expect(isSquawkMigrationJson('plugins/reports/package.json')).toBe(false);
+});

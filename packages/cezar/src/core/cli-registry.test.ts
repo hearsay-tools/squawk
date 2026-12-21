@@ -61,9 +61,14 @@ it('passes root arguments to runtime predicates before loading the command', asy
   vi.resetModules();
   // This table is sealed before boot, so a bundled feature that adds a command cannot join it: load none.
   const noFeatures = join(tmpdir(), `hsq-no-features-${randomUUID()}`);
-  vi.doMock('../plugin/bundled-features.ts', async original => ({
-    ...await original<typeof import('../plugin/bundled-features.ts')>(), bundledFeaturesDir: () => noFeatures,
-  }));
+  vi.doMock('../plugin/bundled-features.ts', async original => {
+    const actual = await original<typeof import('../plugin/bundled-features.ts')>();
+    return {
+      ...actual, bundledFeaturesDir: () => noFeatures,
+      // Boot forwards an omitted folder as undefined, so default discovery must point at the empty folder too.
+      bundledFeatureFolders: (dir?: string) => actual.bundledFeatureFolders(dir ?? noFeatures),
+    };
+  });
   const { registerCliCommand, sealCliCommands } = await import('./cli-registry.ts');
   const { registeredRunners } = await import('./runner-registry.ts');
   const { runSlotsSealed } = await import('../runs/removal-slots.ts');

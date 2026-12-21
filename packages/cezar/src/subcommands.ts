@@ -2,7 +2,7 @@ import type { Home } from './home/home.ts';
 import { resolveHome } from './home/resolve.ts';
 import { cliCommand, cliCommandsSealed, commandNeedsRuntime } from './core/cli-registry.ts';
 import { builtInCliCommand } from './built-in-cli-commands.ts';
-import { bootRuntime, hostPluginsDir } from './boot.ts';
+import { bootRuntime, hostPluginRoots } from './boot.ts';
 export type { SubcommandRunner } from './core/cli-registry.ts';
 
 export async function loadSubcommand(name: string | undefined, home: (env: NodeJS.ProcessEnv) => Home = env => resolveHome({ purpose: 'cli', env })) {
@@ -26,5 +26,5 @@ export async function runSubcommand(argv: string[], env: NodeJS.ProcessEnv, home
 export async function prepareCommandRuntime(command: string, argv: readonly string[] = []): Promise<void> {
   const definition = cliCommandsSealed() ? cliCommand(command) : builtInCliCommand(command);
   if (!definition || !commandNeedsRuntime(definition, argv)) return;
-  await bootRuntime({ pluginsDir: hostPluginsDir(() => resolveHome({ purpose: 'cli' })) });
+  await bootRuntime(hostPluginRoots(() => resolveHome({ purpose: 'cli' })));
 }

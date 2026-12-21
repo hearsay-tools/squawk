@@ -15,6 +15,10 @@ export interface Home {
   readonly layout: HomeLayout;
   /** Host-folder plugins, `<config>/plugins/`. Each child folder is one plugin. */
   readonly plugins: string;
+  /** Installed plugin packages, `<data>/plugins/`: release trees, staging and process leases. Not backed up. */
+  readonly installedPlugins: string;
+  /** Installed plugin manifest and trust registry, `<config>/plugins.json`. Backed up. */
+  readonly pluginsManifest: string;
   readonly workspaceConfig: string;
   readonly workspaceUiState: string;
   readonly agentAccounts: string;
@@ -71,6 +75,8 @@ export function kindHomePaths(roots: HomeRoots, layout: HomeLayout, platform: No
     runtime: { value: roots.runtime }, layout: { value: layout }, plugins: { value: join(config, 'plugins') },
     mcpTokens: { value: join(config, 'mcp-tokens') },
     hosts: { value: join(config, 'hosts.json') },
+    installedPlugins: { value: join(data, 'plugins') },
+    pluginsManifest: { value: join(config, 'plugins.json') },
   })) as Home;
 }
 

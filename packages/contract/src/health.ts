@@ -95,12 +95,17 @@ export const capabilitiesSchema = z.object({
 }).catchall(z.boolean().optional());
 export type Capabilities = z.infer<typeof capabilitiesSchema>;
 
-/** One plugin the server loaded from a plugin folder. */
+/** One plugin the server loaded from a plugin folder or an installed package. */
 export const pluginHealthEntrySchema = z.object({
-  /** The plugin's folder name. */
+  /** The plugin's folder name, or an installed plugin's id. */
   name: z.string(),
-  /** `bundled` ships inside Squawk; `host` comes from `<config>/plugins/`. */
-  source: z.enum(['bundled', 'host']),
+  /**
+   * `bundled` ships inside Squawk; `installed` is a package `hsq plugins install` recorded in
+   * `<config>/plugins.json`; `host` comes from `<config>/plugins/`.
+   */
+  source: z.enum(['bundled', 'installed', 'host']),
+  /** An installed plugin's package version. Sent in hosted mode too: it names no host path. */
+  version: z.string().optional(),
   /** The plugin's folder. Absent in hosted mode (`HSQ_REMOTE=1` or a non-loopback bind). */
   path: z.string().optional(),
 });

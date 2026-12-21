@@ -12,13 +12,25 @@ export function bootColdCli(): void {
   sealBuiltInCliCommands();
 }
 
-/** The operator's `<config>/plugins/`. An unresolvable home loads no host plugin and warns once. */
-export function hostPluginsDir(home: () => Home, warn: (line: string) => void = line => console.error(line)): string | undefined {
+/** Where the operator's plugins come from: the boot options that name them. */
+export interface HostPluginRoots {
+  /** `<config>/plugins/`, the manual host plugin folders. */
+  readonly pluginsDir?: string;
+  /** The home whose `<config>/plugins.json` lists installed plugins under `<data>/plugins/`. */
+  readonly managedHome?: Home;
+}
+
+/**
+ * The operator's `<config>/plugins/` and installed-plugin home. An unresolvable home loads no
+ * host or installed plugin and warns once.
+ */
+export function hostPluginRoots(home: () => Home, warn: (line: string) => void = line => console.error(line)): HostPluginRoots {
   try {
-    return home().plugins;
+    const resolved = home();
+    return { pluginsDir: resolved.plugins, managedHome: resolved };
   } catch (error) {
     warn(`[hsq] plugin folder unavailable (${error instanceof Error ? error.message : String(error)}) — continuing without plugins`);
-    return undefined;
+    return {};
   }
 }
 
@@ -29,6 +41,12 @@ export interface BootRuntimeOptions {
    * Absent: no host plugin loads, so a test boot never reads the operator's folder.
    */
   pluginsDir?: string | undefined;
+  /**
+   * The home whose `<config>/plugins.json` lists installed plugins (ADR 0087). They load after
+   * the bundled features and before `pluginsDir`.
+   * Absent: no installed plugin loads, and boot reads no plugins.json.
+   */
+  managedHome?: Home | undefined;
   /**
    * Test-only override for the bundled runners folder.
    * Absent: reads this Squawk copy's `runners/` folder and fails closed when it is empty.
@@ -51,9 +69,11 @@ let bundledRunnersLoad: Promise<unknown> | undefined;
 let bundledFeaturesLoad: Promise<unknown> | undefined;
 /** A retry after a failed hook keeps what the plugins committed and does not load them twice. */
 let hostPluginsLoaded = false;
+let managedPluginsLoaded = false;
 
 /**
- * Register every built-in extension table, load the bundled runners and then the host plugins
+ * Register every built-in extension table, load the bundled runners, the bundled features, the
+ * installed plugins and then the host plugins
  * through the plugin loader, run the optional hook, then seal every registry in this one place.
  * A second call returns the same boot and does not load plugins or run the hook again.
  */
@@ -66,7 +86,7 @@ export function bootRuntime(options?: BootRuntimeOptions): Promise<void> {
   return runtimeBoot;
 }
 
-async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, beforeSeal }: BootRuntimeOptions): Promise<void> {
+async function sealRuntime({ pluginsDir, managedHome, bundledRunnersDir, bundledFeaturesDir, beforeSeal }: BootRuntimeOptions): Promise<void> {
   // Built-in runners and host plugins import `@hearsay-tools/squawk/plugin`; map it before either loads.
   installPluginResolveHook();
   // A test may seal a custom command table before dispatch asks for a full boot.
@@ -108,6 +128,10 @@ async function sealRuntime({ pluginsDir, bundledRunnersDir, bundledFeaturesDir, 
     ? loader.loadBundledRunners()
     : loader.loadBundledRunners(bundledRunnersDir, { allowEmpty: true }));
   await (bundledFeaturesLoad ??= loader.loadBundledFeatures(bundledFeaturesDir));
+  if (managedHome !== undefined && !managedPluginsLoaded) {
+    managedPluginsLoaded = true;
+    await loader.loadManagedPlugins({ home: managedHome });
+  }
   if (pluginsDir !== undefined && !hostPluginsLoaded) {
     hostPluginsLoaded = true;
     await loader.loadPluginFolder({ dir: pluginsDir, source: 'host' });
