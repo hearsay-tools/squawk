@@ -25,8 +25,10 @@ import { IDLE_TIMEOUT_MS } from '../workflows/run.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 
-import { promptFor, waitFor } from './harness-parity-core.testkit.ts';
+import { promptFor } from './harness-parity-core.testkit.ts';
 import { observationClock } from './observation-clock.testkit.ts';
+import { capturedTimers, waitForCell, type OnSignal } from './workflow-cell-waits.testkit.ts';
+import { waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 import { withHeldAck } from './owned-input-delivery.testkit.ts';
 import { driveRun } from './workflow-parity-core.testkit.ts';
 
@@ -46,7 +48,8 @@ const STEER_ADMITTING_WIRES = new Set(['pi', 'omp']);
 const followUpText = (backend: string) => STEER_ADMITTING_WIRES.has(backend) ? `${HELD_ACK} ${DEFERRED_TURN_START_TOKEN}` : HELD_ACK;
 
 type Fixture = { store: RunStore; manager: RunManager; runId: string };
-type Cell = { semaphore: WorkspaceSemaphore; clock: () => ReturnType<typeof observationClock>; state: () => activeRuns.ActiveRun };
+/** `armed` fires each time the product arms an idle timer the clock captures. */
+type Cell = { semaphore: WorkspaceSemaphore; clock: () => ReturnType<typeof observationClock>; armed: OnSignal; state: () => activeRuns.ActiveRun };
 
 const continued = (events: readonly { type: string; message?: unknown }[]) =>
   events.filter(e => e.type === 'note' && String(e.message).includes('continuing without pausing'));
@@ -58,15 +61,15 @@ type Start = { seq: number; armed: number };
  *  acknowledgement the mock withholds, and release the turn. */
 async function sendHeldFollowUp(backend: string, continuation: boolean, releaseFile: string, { store, manager, runId }: Fixture, cell: Cell): Promise<Start> {
   if (continuation) {
-    await waitFor(() => store.getRun(runId)?.status === 'waiting', STEP_MS);
+    await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting', STEP_MS);
     manager.finish(runId);
-    await waitFor(() => !manager.isActive(runId), STEP_MS);
+    await waitForProduct(manager, store, () => !manager.isActive(runId), STEP_MS);
     store.updateRun(runId, { autonomous: true });
   }
   // The first run's park armed its own idle timer; the Continue's turn starts after it.
   const start = { seq: store.eventLog.readEvents(runId).length, armed: cell.clock().captured };
   if (continuation) expect(manager.continueRun(runId, { text: promptFor(backend, 'hold-gated') }).ok).toBe(true);
-  await waitFor(() => store.eventLog.readEvents(runId).slice(start.seq).some(e => e.type === 'turn.started'), STEP_MS);
+  await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).slice(start.seq).some(e => e.type === 'turn.started'), STEP_MS);
   expect(manager.sendMessage(runId, [{ type: 'text', text: followUpText(backend) }])).toBe(true);
   writeFileSync(releaseFile, '');
   return start;
@@ -76,7 +79,7 @@ async function sendHeldFollowUp(backend: string, continuation: boolean, releaseF
  *  the session, and it settles `waiting` with its step `waiting` once the process has exited. */
 async function assertRefusedUntilIdle(backend: string, { store, manager, runId }: Fixture, start: Start, cell: Cell): Promise<void> {
   // The refusal arms the idle bound; nothing else arms it while an autonomous run runs.
-  await waitFor(() => cell.clock().captured > start.armed && cell.clock().pending > 0, STEP_MS);
+  await waitForCell(manager, store, () => cell.clock().captured > start.armed && cell.clock().pending > 0, { on: [cell.armed] }, STEP_MS);
   const state = cell.state();
   const session = state.liveSession.session!;
   expect(state.boundary.nudge).toEqual({ session, cause: 'autonomous', state: 'refused' });
@@ -87,7 +90,7 @@ async function assertRefusedUntilIdle(backend: string, { store, manager, runId }
   const sent = vi.spyOn(session, 'sendAgentMessage');
   await cell.clock().advance(IDLE_TIMEOUT_MS);
   expect(store.eventLog.readEvents(runId).some(e => e.type === 'lifecycle' && String(e.message).includes('of inactivity'))).toBe(true);
-  await waitFor(() => !manager.isActive(runId), STEP_MS);
+  await waitForProduct(manager, store, () => !manager.isActive(runId), STEP_MS);
   expect(cell.semaphore.busy()).toBe(0);
   expect(store.getRun(runId)?.status).toBe('waiting');
   expect(store.getRun(runId)?.steps.at(-1)?.status).toBe(STEP_STATUS.waiting);
@@ -95,13 +98,13 @@ async function assertRefusedUntilIdle(backend: string, { store, manager, runId }
   sent.mockRestore();
   // The idle close left the run resumable.
   expect(manager.continueRun(runId, { text: promptFor(backend, 'cezar-done') }).ok).toBe(true);
-  await waitFor(() => store.getRun(runId)?.status === 'done', STEP_MS);
+  await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'done', STEP_MS);
 }
 
 /** The inverted row: the wire admits the nudge at that turn end, so no idle bound is armed and
  *  the run continues to its done. */
-async function assertNudgeAdmitted({ store, runId }: Fixture, start: Start, cell: Cell): Promise<void> {
-  await waitFor(() => store.getRun(runId)?.status === 'done', STEP_MS);
+async function assertNudgeAdmitted({ store, manager, runId }: Fixture, start: Start, cell: Cell): Promise<void> {
+  await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'done', STEP_MS);
   expect(continued(store.eventLog.readEvents(runId).slice(start.seq)).length).toBeGreaterThanOrEqual(1);
   expect(cell.clock().captured).toBe(start.armed);
 }
@@ -125,12 +128,13 @@ export async function refusedNudgeIdleClose(backend: string, continuation: boole
     return state;
   });
   let clock: ReturnType<typeof observationClock> | undefined;
-  const cell: Cell = { semaphore, clock: () => clock!, state: () => states.at(-1)! };
+  const idle = capturedTimers((delay, stack) => delay === IDLE_TIMEOUT_MS && /armIdleTimer/.test(stack));
+  const cell: Cell = { semaphore, clock: () => clock!, armed: idle.on, state: () => states.at(-1)! };
   let finished = false;
   const drive = (releaseAck: () => void) => driveRun(backend, continuation ? 'autonomous' : 'hold-gated', () => finished, 60_000, undefined, {
     semaphore, autonomous: !continuation, env: { HSQ_MOCK_RELEASE_FILE: releaseFile },
     // Only the product's idle clock is frozen; native processes keep real time.
-    beforeStart: () => { clock = observationClock(delay => delay === IDLE_TIMEOUT_MS && /armIdleTimer/.test(new Error().stack ?? '')); },
+    beforeStart: () => { clock = observationClock(idle.capture); },
     beforeCleanup: () => { clock?.restore(); releaseAck(); },
     during: async fixture => {
       const start = await sendHeldFollowUp(backend, continuation, releaseFile, fixture, cell);

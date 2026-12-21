@@ -1,7 +1,7 @@
 import { BUILT_IN_RUNNER_IDS } from '../core/built-in-runner-ids.testkit.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { createFixtureManager, drainFixtureManagers } from './fixture-cleanup.testkit.ts';
+import { createFixtureManager, drainFixtureManagers, waitForProduct } from './fixture-cleanup.testkit.ts';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,7 +9,8 @@ import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { RUNNER_FACTS } from '../core/runner-facts.ts';
-import { HARNESS_ADAPTERS, promptFor, waitFor } from '../core/harness-parity.testkit.ts';
+import { HARNESS_ADAPTERS, promptFor } from '../core/harness-parity.testkit.ts';
+import { waitForCell } from '../core/workflow-cell-waits.testkit.ts';
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from './run.ts';
 import type { WorkflowDef } from './types.ts';
@@ -117,8 +118,8 @@ describe('Continue after a crash before the native session event', () => {
     // A turn that ended or a run that settled has written whatever its mock records.
     const settled = () => ['failed', 'review', 'done'].includes(store.getRun(runId)?.status ?? '')
       || store.eventLog.readEvents(runId).some(event => event.type === 'turn-end');
-    // bound: hang guard; the turn's first request on the wire is the product signal.
-    await waitFor(() => wireOf(backend).started(read()) || settled(), 30_000);
+    // The mock writes its wire log in the repo root: each write there, or a store write, checks again.
+    await waitForCell(manager!, store, () => wireOf(backend).started(read()) || settled(), { dirs: [repoRoot] }, 30_000);
     if (!existsSync(argsFile)) {
       throw new Error(`scripts/${basename(HARNESS_ADAPTERS[backend]!.mockBin)} recorded nothing to HSQ_MOCK_ARGS_FILE, so `
         + `runners/${backend}/session-wire.testkit.ts has no wire to read: the mock must record its launch and requests there.`);
@@ -142,8 +143,8 @@ describe('Continue after a crash before the native session event', () => {
       // The Continue runs as `implement`, the step whose session it continues.
       expect(wireOf(backend).effort(wire)).toBe('high');
       if (source === 'native') {
-        // bound: hang guard; the runner reports its own id, which the Continue step records.
-        await waitFor(() => store.eventLog.readEvents(id).some(event => event.type === 'session' && event.stepId === 'continue-1'), 15_000);
+        // The runner reports its own id, which the Continue step records.
+        await waitForProduct(manager!, store, () => store.eventLog.readEvents(id).some(event => event.type === 'session' && event.stepId === 'continue-1'), 15_000);
         expect(store.getRun(id)?.steps.find(step => step.id === 'continue-1')?.sessionId).not.toBe(LAUNCH_SESSION_ID);
       }
     }, 60_000);
