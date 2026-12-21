@@ -4,14 +4,16 @@ import { WAIT_SOURCE } from '@open-mercato/cezar-contract/wait-factories.testkit
 import { workflowNoProgressParity } from './workflow-no-progress-rows.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { readPid, requirePid } from '../pid-file.testkit.ts';
+import { watch, type FSWatcher } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, vi } from 'vitest';
 import * as sessionProcess from './session-process.ts';
 import { driveSeam } from './harness-parity-core.testkit.ts';
 import { withOwnedInputRun } from './worker-parity-core.testkit.ts';
 import { waitForProduct } from '../workflows/fixture-manager.testkit.ts';
-import { cellSignal, waitForCell } from './workflow-cell-waits.testkit.ts';
+import { cellSignal, waitForCell, type OnSignal } from './workflow-cell-waits.testkit.ts';
 import { workflowDefSchema } from '../workflows/types.ts';
+import type { RunStore } from '../runs/store.ts';
 
 
 // Keep native startup, IPC, polling and process exit on real time. Only the
@@ -45,6 +47,23 @@ function controlDeadlines(killEscalation: boolean, onDeadlineArmed?: () => void)
 
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
+/** Wakes on each entry change in the run's worktree, watched from the first session-leader spawn
+ *  on: the worktree exists once a leader spawns in it. */
+function worktreeChanges(store: RunStore, runId: string, onSpawn: OnSignal, spawnedAlready: () => boolean): OnSignal {
+  return wake => {
+    let watcher: FSWatcher | undefined;
+    const open = () => {
+      const cwd = store.getRun(runId)?.worktreePath;
+      if (watcher || cwd === undefined) return;
+      watcher = watch(cwd, wake);
+      wake();
+    };
+    const stop = onSpawn(open);
+    if (spawnedAlready()) open();
+    return () => { stop(); watcher?.close(); };
+  };
+}
+
 export const describeWorkflowNoProgressParity = workflowNoProgressParity({
   exemption: backend => async () => {
     if (runnerDefinition(backend).mock.promptResponseEndsTurn) {
@@ -58,12 +77,13 @@ export const describeWorkflowNoProgressParity = workflowNoProgressParity({
     const exits = new Map<number, NodeJS.Signals | null>();
     const exited = cellSignal();
     // The run's worktree exists once a session leader spawns in it.
-    let leaderSpawned!: () => void;
-    const firstLeader = new Promise<void>(resolve => { leaderSpawned = resolve; });
+    const spawned = cellSignal();
+    let leaders = 0;
     const spawn = sessionProcess.spawnSessionLeader;
     vi.spyOn(sessionProcess, 'spawnSessionLeader').mockImplementation((...args) => {
       const child = spawn(...args);
-      leaderSpawned();
+      leaders += 1;
+      spawned.fire();
       child.once('exit', (_code, signal) => { if (child.pid) exits.set(child.pid, signal); exited.fire(); });
       return child;
     });
@@ -116,11 +136,15 @@ export const describeWorkflowNoProgressParity = workflowNoProgressParity({
       if (row.id !== 'N2') {
         // bound: native mock startup includes Node imports and runner IPC;
         // give PID publication its own guard, independent of inactivity.
-        await firstLeader;
-        const cwd = store.getRun(runId)?.worktreePath;
-        expect(cwd).toBeDefined();
-        // The mock publishes its pid by a rename in the worktree: that entry change is the signal.
-        await waitForCell(manager, store, () => readPid(join(cwd!, 'watchdog.pid')) !== undefined, { dirs: [cwd!] }, 15_000);
+        const pidFile = () => {
+          const cwd = store.getRun(runId)?.worktreePath;
+          return cwd === undefined ? undefined : readPid(join(cwd, 'watchdog.pid'));
+        };
+        // The mock publishes its pid by a rename in the worktree. A launch that fails before it
+        // spawns fails the run, and that write ends the wait.
+        const changes = worktreeChanges(store, runId, spawned.on, () => leaders > 0);
+        await waitForCell(manager, store, () => pidFile() !== undefined || store.getRun(runId)?.status === 'failed', { on: [changes] }, 15_000);
+        expect(pidFile(), `no watchdog pid; run ${store.getRun(runId)?.status}: ${store.getRun(runId)?.error}`).toBeDefined();
         await vi.advanceTimersByTimeAsync(800);
       }
       // Let the real native wire and process exit settle; no synthetic turn events.
