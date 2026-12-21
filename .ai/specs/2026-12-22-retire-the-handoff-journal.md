@@ -116,10 +116,13 @@ for periodic saves, posts a cockpit note. The agent sees the block only when it 
 
 After this change:
 
-- **Who:** only the run whose `workspace.kind` is `owned`. A shared-workspace worker gets no notice:
-  the commits belong to its parent.
-- **What:** Squawk lists commits in `<workspace.baselineSha>..<workspace.branch>` whose subject starts
-  with `cezar autosave (` (`autosave-commit.ts:320`). It reads the branch ref, not the worktree, so a
+- **Who:** every run that owns its branch: a root with `workspace.kind` `owned`, an isolated worker
+  with `owned-isolated` (`contract/src/delegation.ts:40–48`), and a task from before workspaces with
+  no `workspace` field but its own worktree and branch (`run-workspace.ts:250–254`). A
+  shared-workspace worker gets no notice: the commits belong to its parent.
+- **What:** Squawk lists commits on the run's branch since its base whose subject starts with
+  `cezar autosave (` (`autosave-commit.ts:320`): `<workspace.baselineSha>..<workspace.branch>`, or for
+  a task without `workspace`, `<baseBranch>..<branch>`. It reads the branch ref, not the worktree, so a
   removed worktree still works; an unborn or missing branch lists nothing.
 - **When:** at each launch, and with each later input Squawk delivers anyway (a message, a wait
   result, a Continue) when the newest autosave SHA differs from `run.autosaveNoticeSha`. It never
@@ -153,7 +156,7 @@ with `*.ndjson`. Run `node scripts/readers.mjs 'HSQ_HANDOFF_FILE' 'HSQ_TASK_DIR'
 
 | Saved data | After the change |
 | --- | --- |
-| `runs/<id>.handoff.md` in `.ai/squawk/` and legacy `.ai/cezar/` | Never shown. At the first launch after the upgrade, a file whose Progress log or Resume notes is not empty is copied to `<id>-notes/handoff.md`: write to a temporary name in that folder, then rename, so an interrupted copy leaves no partial file and the next launch copies again. No copy when the target exists, the notes folder could not be created, or the read fails; then no notice names it. Run retention still deletes the original (`run-retention.ts:172–176, 297–300`). |
+| `runs/<id>.handoff.md` in `.ai/squawk/` and legacy `.ai/cezar/` | Never shown. At the first launch after the upgrade, a file that holds anything beyond its seed is copied to `<id>-notes/handoff.md`. "Beyond its seed" means any line other than the seeded header, the `## Goal` section, the empty `## Progress log` and `## Resume notes` headings, and Squawk's records block, so notes under an agent's own headings are kept too. The copy: write to a temporary name in that folder, then rename, so an interrupted copy leaves no partial file and the next launch copies again. No copy when the target exists, the notes folder could not be created, or the read fails; then no notice names it. Run retention still deletes the original (`run-retention.ts:172–176, 297–300`). |
 | The upgrade notice | Sent once per run, with the first input after the copy, only when the copy exists. `run.handoffRetiredNoticeAt` records it after the runner accepted the input; a crash in between sends it once more. |
 | A process started before the upgrade (old env) | Its `HSQ_HANDOFF_FILE` path still exists on disk. The moved-task check in `task-files/artifact-cli.ts:77` keeps checking `<id>.handoff.md` beside the new `<id>-notes/`. |
 | `RunRecord.handoffRecords` | Decoded by `handoffRecordsSchema` (`contract/src/runs.ts:27,479`, `run-decode.ts:88–89`) and ignored. Not written. |
@@ -169,9 +172,9 @@ with `*.ndjson`. Run `node scripts/readers.mjs 'HSQ_HANDOFF_FILE' 'HSQ_TASK_DIR'
 | | | After 1, before 2 | A temp file, no `handoff.md` | The next launch removes stale temp files of this name and copies again | Copy exists |
 | | | After 2 | Copy exists | None | Copy exists |
 | Upgrade notice | 1. input with the notice accepted by the runner 2. `run.handoffRetiredNoticeAt` | Before 1 | No notice, no flag | The next input carries it | Notice sent once, flag set |
-| | | After 1, before 2 | Notice sent, no flag | The next input carries it again | Notice sent twice at most, flag set |
+| | | After 1, before 2 | Notice sent, no flag | The next input carries it again | Sent once more per such crash, flag set |
 | Autosave notice | 1. input with the notice accepted 2. `run.autosaveNoticeSha` | Before 1 | Old SHA | The next launch or input carries it | Notice sent, SHA set |
-| | | After 1, before 2 | Notice sent, old SHA | The next launch or input carries it again | Sent twice at most, SHA set |
+| | | After 1, before 2 | Notice sent, old SHA | The next launch or input carries it again | Sent once more per such crash, SHA set |
 | Repeated recovery | Same | A crash during each retry | As above | Each launch or input repeats the same check | Converges: each step is idempotent or harmless when repeated |
 | No live session | — | — | — | The copy and both flags are read at the next launch or input; nothing runs without a session | As above |
 

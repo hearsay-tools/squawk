@@ -155,7 +155,11 @@ forge write methods.
 ### Submit
 
 - One submit carries a choice for every thread: `resolve`, `return` or `leave`, each with an optional
-  note. `execute` records them in the outcome; it does no GitHub call.
+  note, and the id of the latest comment the view showed for that thread.
+- `execute` reads each thread again (read-only). A thread whose latest comment differs from the one
+  shown, or that is now resolved, gets outcome `changed` instead of the operator's choice, and the
+  submit answer asks the operator to look at it. The other choices are recorded. `execute` makes no
+  GitHub write.
 - The outcome reaches the agent through the existing card delivery (`card-delivery.ts:74–102`). The
   agent then, per thread: posts the proposed reply (or one that follows the note) and resolves it;
   or reworks it; or leaves it. The guidance text says so.
@@ -177,13 +181,13 @@ generic grid, the question card and the new views all send it.
 ## Crash consistency
 
 The card uses the existing submit machinery unchanged: `submitting` with a `submitToken`, then
-`execute`, then `submitted`, then delivery (`card-controller.ts:497–537`). `execute` writes nothing
-outside the card, so no new partial state exists.
+`execute`, then `submitted`, then delivery (`card-controller.ts:497–537`). `execute` only reads GitHub
+and writes nothing outside the card, so no new partial state exists.
 
 | Transition | Persisted writes in order | Interruption | State left | Recovery |
 | --- | --- | --- | --- | --- |
 | Submit | 1. card `submitting`, token, values 2. card `submitted`, outcome, `deliveryPending` 3. agent input or Continue | Before 1 | Card open | None needed; the operator submits again. |
-| | | After 1, before 2 | `submitting` | Restart recovery calls the kind's `reconcile` (`core/card-kind-registry.ts:145–147`), which for this kind re-runs the pure `execute` and returns `submitted`. A thrown `execute` takes the existing failed-execution path (`card-controller.ts:528, 558`). |
+| | | After 1, before 2 | `submitting` | Restart recovery calls the kind's `reconcile` (`core/card-kind-registry.ts:145–147`), which for this kind re-runs the read-only `execute` and returns `submitted`; a thread that changed in between gets `changed`. A thrown `execute` takes the existing failed-execution path (`card-controller.ts:528, 558`). |
 | | | After 2, before 3 | `submitted`, `deliveryPending` set | The existing delivery retry on `run.updated` and at recovery. |
 | Repeated recovery | Same | During recovery | As above | Idempotent: notice ids are derived from run and card ids (`cardOutcomeNoticeId`, `card-delivery.ts:184`). |
 | No live session | Same | Any | As above | Delivery continues the task (notify `always`) or reports `no_session` (row below). |

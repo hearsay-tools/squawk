@@ -67,9 +67,10 @@ by reading a 3.8 MB NDJSON file.
 
 ```ts
 // packages/contract/src/task-report.ts
-const line = z.string().trim().min(1).max(200);
+const oneLine = /^[^\r\n\u2028\u2029]*$/;           // no line breaks
+const line = z.string().trim().min(1).max(200).regex(oneLine);
 taskReportSchema = z.object({
-  headline: z.string().trim().min(1).max(120),   // one line: rows, peers
+  headline: z.string().trim().min(1).max(120).regex(oneLine),   // one line: rows, peers
   state: z.string().trim().max(800).optional(),  // where it stands, a short paragraph
   done: z.array(line).max(8).optional(),
   next: z.array(line).max(8).optional(),
@@ -155,7 +156,7 @@ the paths.
 | Native resume falls back to a fresh session | antigravity (`antigravity-session.ts:274–288`), opencode (`opencode-server-runner.ts:741–772`), pi and omp (`pi-rpc-turn.ts:413–425`) | Yes | Yes, in `resumeFallbackContextPrefix`. |
 | Native resume of a missing session | Claude (`claude-cli-runner.ts:267`), Codex (`codex-app-server-runner.ts:630–656`) | Yes | No fallback: the resume fails as today. |
 | Root Continue without a session | — | — | Refused today (`continuation-admission.ts:112`). |
-| Opening that starts with a native `/command` (`launch-context.ts:194–198`) | Any | Any | Not prepended; the event says `brief skipped (slash command)`. |
+| Opening that starts with a native `/command` (`launch-context.ts:194–198`) | Any | Yes | The block is not prepended, so the command stays at character zero. The system prompt gets one line instead: "This task did work before this session. Run `hsq task brief` before you act." The event says `brief pointer (slash command)`. |
 
 - Budget: 24 KiB for the whole block, framing included. Reserved first: the goal (first 4 KB of
   `run.task` and the step name) and the latest operator message (first 4 KB). Then the report (at
@@ -180,16 +181,16 @@ list in `squawkNames` (`tool-grant-parity-cells.testkit.ts:81–84`), so the `{s
 
 | Case (`TOOL_GRANT_CASES`) | Emitted runner flags | `squawk_report` callable at shipped defaults |
 | --- | --- | --- |
-| TG1 an unset grant | Each runner's golden for TG1, with the Squawk placeholder one name longer | Wherever `squawk_wait` is |
-| TG2 the step default | As TG1 | Wherever `squawk_wait` is |
-| TG3 a list inherited from another runner's default | As TG1 | Wherever `squawk_wait` is |
-| TG4 a hand-written copy of the default | As TG1 | Wherever `squawk_wait` is |
-| TG5 the default plus a built-in | As TG1 | Wherever `squawk_wait` is |
-| TG6 the default plus an `mcp__` name | As TG1 | Wherever `squawk_wait` is |
-| TG7 a narrowed list | Claude `--allowedTools Read,Grep,{squawk-mcp}`; OMP `--tools read,grep,{squawk}`; others per golden | Wherever `squawk_wait` is; antigravity denies per its golden |
-| TG8 an empty list | Claude `--tools "" --allowedTools {squawk-mcp}`; OMP `--no-tools` (no Squawk tools, `omp-runner.test.ts:182`) | Claude: yes. OMP: no, as `squawk_wait`. Others per golden |
-| TG9 the step default with a `bashAllowlist` | As TG1 | Wherever `squawk_wait` is |
-| TG10 an unset grant with a `bashAllowlist` | As TG1 | Wherever `squawk_wait` is |
+| TG1 an unset grant | Each runner's TG1 golden, with `squawk_report` added where its Squawk placeholder expands | Wherever `squawk_wait` is |
+| TG2 the step default | Each runner's TG2 golden, same addition | Wherever `squawk_wait` is |
+| TG3 a list inherited from another runner's default | Each runner's TG3 golden, same addition | Wherever `squawk_wait` is |
+| TG4 a hand-written copy of the default | Each runner's TG4 golden, same addition | Wherever `squawk_wait` is |
+| TG5 the default plus a built-in | Each runner's TG5 golden, same addition | Wherever `squawk_wait` is |
+| TG6 the default plus an `mcp__` name | Each runner's TG6 golden, same addition | Wherever `squawk_wait` is |
+| TG7 a narrowed list | Claude `--allowedTools Read,Grep,{squawk-mcp}`; OMP `--tools read,grep,{squawk}`; others per their TG7 golden | Wherever `squawk_wait` is; antigravity denies per its golden |
+| TG8 an empty list | Claude `--tools "" --allowedTools {squawk-mcp}`; OMP `--no-tools` (no Squawk tools, `omp-runner.test.ts:182`); others per their TG8 golden | Claude: yes. OMP: no, as `squawk_wait` |
+| TG9 the step default with a `bashAllowlist` | Each runner's TG9 golden (Bash restricted), same addition | Wherever `squawk_wait` is |
+| TG10 an unset grant with a `bashAllowlist` | Each runner's TG10 golden, same addition | Wherever `squawk_wait` is |
 
 The rule: `squawk_report` is callable exactly where `squawk_wait` is, on every runner and case. No
 runner gets a new flag. The golden cells pin each case on each runner; a session without
