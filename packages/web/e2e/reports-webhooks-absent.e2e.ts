@@ -11,6 +11,7 @@ import { AgentBrowser, bootProjectId, squawkCli, fixtureServeEnv } from './agent
 import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './fixture-server'
 import { pollFor } from './poll'
 import { seedRuns } from './seed-runs'
+import { settleVisual } from './visual-ready'
 // fixture-server starts: 1
 
 let root: string
@@ -106,6 +107,7 @@ it('hides Reports nav items, renders Not Found on direct /reports with no report
     // The view rows wait for health and the project list; the version chip shows health only.
     + ` && document.querySelector('[data-slot="view-tabs"] a[aria-current="page"]') !== null`,
   )
+  settleVisual(browser, `[data-run-id="${seededRunId}"]`, { idle: true })
   expect(browser.count('[data-slot="sidebar"] a[href$="/reports"]')).toBe(0)
   expect(browser.count('[data-slot="view-tabs"] a[href$="/reports"]')).toBe(0)
   expect(browser.count(`[data-run-id="${seededRunId}"] [data-slot="task-row-notify"]`)).toBe(0)
@@ -195,33 +197,69 @@ it('hides Reports nav items, renders Not Found on direct /reports with no report
   expect(observed.reportsRequests).toEqual([])
   expect(observed.reportsTopics).toEqual([])
 
-  // Project settings: General renders without the Webhooks section.
-  browser.goto(`${base}/p/${project}/settings`)
-  browser.waitForFunction(
-    `document.querySelector('[data-slot="project-facts"]') !== null`
-    + ` && document.querySelector('[data-slot="version-chip"]') !== null`,
+  const waitForItemSource = async (
+    url: string,
+    expectedPaths: readonly string[],
+    readySelector: string,
+    afterIdle?: () => void,
+  ) => {
+    await browser.withOwnPage(async ({ sessionId }, request, subscribe) => {
+      const answered = new Set<string>()
+      const off = subscribe((event) => {
+        if (event.sessionId !== sessionId || event.method !== 'Network.responseReceived') return
+        const { response } = event.params as { response: { url: string; status: number } }
+        if (response.status >= 200 && response.status < 300) {
+          answered.add(new URL(response.url).pathname)
+        }
+      })
+      try {
+        await request('Network.enable', {}, sessionId)
+        browser.goto(url)
+        await pollFor(
+          () => (expectedPaths.every((path) => answered.has(path)) ? true : undefined),
+          () => `timed out waiting for item sources ${expectedPaths.join(', ')}; saw ${[...answered].join(', ')}`,
+        )
+        settleVisual(browser, readySelector, { idle: true })
+        afterIdle?.()
+      } finally {
+        off()
+      }
+    })
+  }
+
+  // Project settings: General waits for /api/v1/health (settings fields/components) and idle before asserting absence.
+  await waitForItemSource(
+    `${base}/p/${project}/settings`,
+    ['/api/v1/health'],
+    '[data-slot="project-facts"]',
   )
   expect(browser.count('[data-slot="project-webhooks"]')).toBe(0)
 
-  // New task form: Execution settings renders without the Notify webhook option.
-  browser.goto(`${base}/p/${project}/new`)
-  browser.waitForFunction(
-    `document.querySelector('[data-slot="autonomous-toggle"]') !== null`
-    + ` && document.querySelector('[data-slot="version-chip"]') !== null`,
+  // New task form: Execution settings waits for /cockpit/new-task-options and /api/v1/health before asserting absence.
+  await waitForItemSource(
+    `${base}/p/${project}/new`,
+    ['/api/v1/health', `/api/v1/p/${project}/cockpit/new-task-options`],
+    '[data-slot="execution-options"]',
+    () => {
+      if (!browser.count('[data-slot="execution-options"][open]')) {
+        browser.click('[data-slot="execution-options"] > summary')
+      }
+      settleVisual(browser, '[data-slot="autonomous-toggle"]', { idle: true })
+    },
   )
   expect(browser.count('[data-slot="notify-webhook-toggle"]')).toBe(0)
 
-  // Task header: seeded run with notify: true and saved project webhook shows no notifying mark,
-  // and its run actions menu has no webhook group (hearsay-tools/squawk#4694).
-  browser.goto(`${base}/p/${project}/tasks/${seededRunId}`)
-  browser.waitForFunction(
-    `document.querySelector('[data-slot="run-header"]') !== null`
-    + ` && document.querySelector('[data-slot="version-chip"]') !== null`,
+  // Task header: waits for /runs/:id/cockpit-items and /api/v1/health before asserting badges and actions are absent
+  // (hearsay-tools/squawk#4694).
+  await waitForItemSource(
+    `${base}/p/${project}/tasks/${seededRunId}`,
+    ['/api/v1/health', `/api/v1/p/${project}/runs/${seededRunId}/cockpit-items`],
+    '[data-slot="run-header"]',
   )
   expect(browser.count('[data-slot="notifying-status"]')).toBe(0)
   expect(browser.count(`[data-run-id="${seededRunId}"] [data-slot="task-row-notify"]`)).toBe(0)
   browser.click('[data-slot="run-title-row"] [aria-label="Run actions"]')
-  browser.waitForFunction(`document.querySelector('[data-slot="run-actions-menu"] [data-action="task-settings"]') !== null`)
+  settleVisual(browser, '[data-slot="run-actions-menu"] [data-action="task-settings"]', { idle: true })
   expect(browser.count('[data-slot="run-actions-menu"] [data-action^="handoff"]')).toBe(0)
   // The webhook names sit on the first webhook row; with no such row the only row text is the labels.
   expect(browser.evaluate(`document.querySelector('[data-slot="run-actions-menu"]').textContent.includes('Webhook')`)).toBe(false)
