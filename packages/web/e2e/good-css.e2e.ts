@@ -270,7 +270,8 @@ it('older-browser composer fallback responds to width changes and keeps focus', 
   open('/p/default/new', selector, 1440, 900)
   // Navigation restores the previous test's draft. Clear it through React-observed
   // keyboard input before fill: direct value clearing can retain controlled state.
-  clearWithKeyboard(browser, selector)
+  // The composer turns its submit button off only when its own text is empty.
+  clearWithKeyboard(browser, selector, `document.querySelector('[data-slot="composer"] button[aria-label="Start task"], [data-slot="composer"] button[aria-label="Plan task"]')?.disabled === true`)
   // Simulate an engine lacking field-sizing without replacing the textarea or its React state.
   browser.evaluate(`window.__originalSupports = CSS.supports; CSS.supports = (...args) => args[0] === 'field-sizing' ? false : window.__originalSupports(...args)`)
   try {

@@ -191,8 +191,7 @@ describe('the full-screen /new against a live dry-run server', () => {
       expect(geometry.optionHeight).toBeGreaterThanOrEqual(44)
       browser.screenshot(`${artifactsDir}/base-branch-filter-${theme}.png`, { viewport: true })
       // agent-browser fill('') clears the DOM without the input event React needs.
-      clearWithKeyboard(browser, search)
-      expect(browser.waitForValue(`document.querySelectorAll('[role="menuitemradio"]').length`, value => value === 4)).toBe(4)
+      clearWithKeyboard(browser, search, `document.querySelectorAll('[role="menuitemradio"]').length === 4`)
       browser.fill(search, 'mainx')
       browser.waitForFunction(`document.querySelector('[data-testid="base-pill-menu"] [role="status"]') !== null`)
       // ArrowDown with no match must keep focus in the field. Focus is already there, so a focus

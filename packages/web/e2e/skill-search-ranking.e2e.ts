@@ -145,7 +145,11 @@ describe('#163 mobile skill picker', () => {
     expect(browser.evaluate(`document.activeElement?.dataset.slot`)).toBe('popover-content')
     const input = 'input[placeholder="search skills & workflows…"]'
     browser.click(input)
-    expect(browser.waitForValue(`document.activeElement?.dataset.slot`, (slot: string | undefined) => slot === 'command-input')).toBe('command-input')
+    // The click counts once the field takes a key: the picker offers the typed text as a skill
+    // id only when its search state holds that text.
+    browser.press('q')
+    browser.waitForFunction(`Array.from(document.querySelectorAll('[data-slot="source-menu"] [data-slot="command-item"]'), item => item.textContent).includes('Use skill id “q” (unchecked)')`)
+    expect(browser.evaluate(`document.activeElement?.dataset.slot`)).toBe('command-input')
     browser.fill(input, 'qz163browse')
     browser.waitForFunction(`document.querySelectorAll('[data-slot="source-option"]').length === 24`)
 

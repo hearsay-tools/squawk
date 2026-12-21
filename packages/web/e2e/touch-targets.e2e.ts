@@ -67,6 +67,10 @@ afterAll(async () => {
 
 const controls = 'button, select, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="option"], nav a, a[data-slot="button"], [data-slot="run-tabs"] a'
 
+/** The builder's YAML names a nameless workflow `my-workflow`: its own state holds no name.
+ *  The fixture's workflows are `touch-flow` and `Kept workflow draft`. */
+const WORKFLOW_NAME_CLEARED = `document.querySelector('[data-slot="wb-yaml"]')?.textContent.startsWith('name: my-workflow\\n') === true`
+
 function appearance(density: string, theme: string) {
   browser.evaluate(`(() => {
     document.documentElement.dataset.density = ${JSON.stringify(density)};
@@ -312,7 +316,7 @@ describe('density-independent mobile action targets (#166)', () => {
           browser.goto(`${baseUrl}/p/${project}/workflows`)
           browser.waitForFunction(`document.querySelector('[data-slot="wb-step-remove"]') !== null`)
           appearance(density, theme)
-          clearWithKeyboard(browser, '[data-slot="wb-name"]')
+          clearWithKeyboard(browser, '[data-slot="wb-name"]', WORKFLOW_NAME_CLEARED)
           browser.fill('[data-slot="wb-name"]', 'Kept workflow draft')
           expect(targetAudit().overlaps).toEqual([])
           region('[data-slot="wb-step-grip"]', mobile)
@@ -431,7 +435,7 @@ describe('keyboard, draft and choice journeys across appearance changes (hearsay
       browser.waitForFunction(`document.querySelector('[data-slot="wb-step-remove"]') !== null`)
       appearance(density, theme)
       clickInView(browser, '[data-slot="wb-name"]')
-      clearWithKeyboard(browser, '[data-slot="wb-name"]')
+      clearWithKeyboard(browser, '[data-slot="wb-name"]', WORKFLOW_NAME_CLEARED)
       browser.fill('[data-slot="wb-name"]', 'Kept workflow draft')
       clickInView(browser, '[data-slot="wb-step-remove"]')
       browser.waitForFunction(`document.querySelectorAll('[data-slot="wb-step"]').length === 0`)

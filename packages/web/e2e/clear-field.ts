@@ -18,13 +18,16 @@ export function clearField(browser: Pick<AgentBrowser, 'evaluate' | 'waitForValu
 /** Empty a controlled field with trusted keys, so React state sees the clear.
  *  `press` goes to whatever holds focus. A click aimed at a field that a late mount moved can
  *  leave focus on <body>; Control+a then selects the page and the field keeps its value.
- *  So focus the field itself and wait for that focus before the first key. */
-export function clearWithKeyboard(browser: Pick<AgentBrowser, 'evaluate' | 'waitForFunction' | 'press'>, selector: string): void {
+ *  So focus the field itself and wait for that focus before the first key.
+ *  The field's DOM value is only the browser's copy: a render of a controlled field can put the
+ *  old text back. So the caller names `cleared`, an in-page condition on what the product does
+ *  once its own state is empty (a stored draft gone, a list unfiltered, a button disabled). */
+export function clearWithKeyboard(browser: Pick<AgentBrowser, 'evaluate' | 'waitForFunction' | 'press'>, selector: string, cleared: string): void {
   const field = `document.querySelector(${JSON.stringify(selector)})`
   browser.waitForFunction(`${field} !== null`)
   browser.evaluate(`${field}.focus()`)
   browser.waitForFunction(`document.activeElement === ${field}`)
   browser.press('Control+a')
   browser.press('Backspace')
-  browser.waitForFunction(`${field}.value === ''`)
+  browser.waitForFunction(cleared)
 }
