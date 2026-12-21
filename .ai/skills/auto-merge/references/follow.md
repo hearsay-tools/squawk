@@ -95,10 +95,17 @@ that has not been requested.
 - Leave every review thread for the reviewer to resolve. Fix the code and push:
   the reviewer resolves a thread it judges Addressed. When you disagree with a
   finding, reply with your reason and continue the discussion with the reviewer.
-  Codex cannot resolve its own thread: ask `@codex, is this addressed?` and, after
-  it confirms the fix, resolve the thread with `node .github/scripts/resolve-codex-thread.cjs`
+  Codex cannot resolve its own thread. After pushing the fix, wait for any running
+  Codex head review to finish; do not request another full review just to ask.
+  Run `node .github/scripts/resolve-codex-thread.cjs --question` and post its stdout
+  (`@codex, is this addressed?`) verbatim as its own standalone reply, separate from
+  the fix explanation. A clean review receipt is not a fix confirmation, even when
+  it names the current head. After a receipt, retry the question once after the head
+  review finishes; without confirmation, leave resolution to the owner. With merge
+  authority and an explicit fix confirmation, resolve the thread with the helper
   ([Review apps](../../../../docs/sdlc/ci.md#review-apps)). Record the answer's link
-  in the PR body.
+  in the PR body. Other apps' threads and acknowledged accepted limits stay for
+  the owner to resolve.
   After a thread is reopened or resolved by hand, see AGENTS.md § Dev flow bindings, Board.
 - Before each push, [record both phases and check publication](../../../../docs/sdlc/worker-delivery.md#record-delivery-evidence). Review fixes can take the PR over +400
   net test lines: prepr then reads the PR body and fails when it has no
