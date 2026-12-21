@@ -15,7 +15,7 @@ export function globalRouteFallbackLabel(pathname: string, navigation?: Navigati
   if (lower === '/working') return 'Working'
   if (lower === '/finished') return 'Finished'
   if (isToolsPathname(clean)) return 'Tools'
-  if (clean === '/settings/global' || clean.startsWith('/settings/global/')) return 'Settings'
+  if (lower === '/settings/global' || lower.startsWith('/settings/global/')) return 'Settings'
   return activeNavItem(clean, workspaceNavItems(navigation))?.label ?? null
 }
 

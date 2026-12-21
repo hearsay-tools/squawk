@@ -9,7 +9,6 @@ export type ScreenEntityCheck = {
 
 export type ProjectRouteMatch = {
   pattern: string
-  navigationPage?: string
   params: Record<string, string | undefined>
   /** Present when a plugin screen matched a sub-route declaring `checkEntity: true`. */
   screenEntity?: ScreenEntityCheck

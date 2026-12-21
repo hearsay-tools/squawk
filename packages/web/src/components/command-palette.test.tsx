@@ -426,6 +426,92 @@ describe('Views group', () => {
     expect(targets).not.toContain('/automations')
   })
 
+  it.each([
+    { label: 'no forge', activeForge: undefined },
+    { label: 'a non-GitHub forge', activeForge: 'forgejo' },
+  ])('hides the GitHub view when the active project has $label even if the boot project uses GitHub', async ({ activeForge }) => {
+    renderPalette({
+      forge: true,
+      entry: '/p/other/needs-you',
+      projects: [
+        project({ id: 'boot', forge: 'github' }),
+        project({ id: 'other', ...(activeForge !== undefined ? { forge: activeForge } : {}) }),
+      ],
+      extraRoutes: {
+        '/api/v1/health': { ...health(true), bootProject: 'boot' },
+      },
+    })
+    openWith({ metaKey: true })
+    // Wait for both health (Reports) and projects registry (All projects · Working) to settle.
+    await screen.findByRole('option', { name: 'Reports' })
+    await screen.findByRole('option', { name: 'All projects · Working' })
+
+    const targets = [...document.querySelectorAll('[data-slot="palette-view"]')].map((view) =>
+      view.getAttribute('data-nav-to'),
+    )
+    expect(targets).not.toContain('/github')
+  })
+
+  it('shows the GitHub view when the active non-boot project uses GitHub even if workspace health has no forge', async () => {
+    renderPalette({
+      forge: false,
+      entry: '/p/web/needs-you',
+      projects: [
+        project({ id: 'boot' }),
+        project({ id: 'web', forge: 'github' }),
+      ],
+      extraRoutes: {
+        '/api/v1/health': { ...health(false), bootProject: 'boot' },
+      },
+    })
+    openWith({ metaKey: true })
+    fireEvent.click(await screen.findByRole('option', { name: 'GitHub' }))
+
+    expect(location()).toBe('/p/web/github')
+    await waitFor(() => expect(dialog()).toBeNull())
+  })
+
+  it('keeps the GitHub view for a GitHub boot project when health reports available: false (matching shellForgeAvailable)', async () => {
+    renderPalette({
+      entry: '/p/boot/needs-you',
+      projects: [project({ id: 'boot', forge: 'github' })],
+      extraRoutes: {
+        '/api/v1/health': { ...health(false), bootProject: 'boot', forge: { kind: 'github', available: false, reason: 'gh not logged in' } },
+      },
+    })
+    openWith({ metaKey: true })
+    expect(await screen.findByRole('option', { name: 'GitHub' })).toBeTruthy()
+  })
+
+  it('hides the GitHub view until the project registry resolves', async () => {
+    renderPalette({
+      forge: true,
+      entry: '/p/other/needs-you',
+      projects: [project({ id: 'boot', forge: 'github' }), project({ id: 'other', forge: 'github' })],
+      extraRoutes: {
+        '/api/v1/health': { ...health(true), bootProject: 'boot' },
+      },
+    })
+    const fallback = fetchMock.getMockImplementation()!
+    let resolveProjects!: (response: Response) => void
+    const pendingProjects = new Promise<Response>((resolve) => { resolveProjects = resolve })
+    fetchMock.mockImplementation((input, init) => String(input) === '/api/v1/projects' ? pendingProjects : fallback(input, init))
+
+    openWith({ metaKey: true })
+    // Health has answered with a GitHub forge, while /api/v1/projects is still pending.
+    await screen.findByRole('option', { name: 'Reports' })
+    expect(screen.queryByRole('option', { name: 'GitHub' })).toBeNull()
+
+    await act(async () => {
+      resolveProjects(new Response(JSON.stringify({
+        projects: [project({ id: 'boot', forge: 'github' }), project({ id: 'other', forge: 'github' })],
+        bootProject: 'boot',
+        projectsDir: '/repos',
+      }), { status: 200, headers: { 'content-type': 'application/json' } }))
+    })
+    expect(await screen.findByRole('option', { name: 'GitHub' })).toBeTruthy()
+  })
+
   it('drops the Reports view when health omits capabilities.reports', async () => {
     renderPalette({ reports: false })
     openWith({ metaKey: true })

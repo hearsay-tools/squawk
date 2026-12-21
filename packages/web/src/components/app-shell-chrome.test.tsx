@@ -116,6 +116,7 @@ describe('mobile top bar title', () => {
     ['/finished', 'Finished'],
     ['/tools', 'Tools'],
     ['/settings/global/projects', 'Settings'],
+    ['/Settings/Global/projects', 'Settings'],
   ])('shows workspace scope instead of repo and branch on global route %s', (entry, expectedTitle) => {
     renderShell(entry, { navigation: bundledNavigation(), repo: { name: 'demo', branch: 'main' } })
     const bar = slot('mobile-top-bar') as HTMLElement
