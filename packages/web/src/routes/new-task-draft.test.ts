@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { setApiBaseUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
 import {
   clearStartedDraft,
   composerRunModeNote,
   draftStored,
+  migrateLegacyBootDraft,
   readDraft,
   resetDraft,
   resolveComposerRunMode,
@@ -265,6 +267,23 @@ describe('the new-task draft store', () => {
       allowWorkers: null,
       allowMessaging: null,
     })
+  })
+
+  it('migrates bare boot drafts (local and host-prefixed) without overwriting an existing project draft', () => {
+    try {
+      setApiBaseUrl('/api/v1/hosts/remote-b')
+      localStorage.setItem('cez-host:remote-b:cez-new-task-draft', JSON.stringify({ text: 'remote boot draft', effort: 'high' }))
+      migrateLegacyBootDraft('boot')
+      expect(readDraft('boot')).toMatchObject({ text: 'remote boot draft', effort: 'high' })
+      expect(localStorage.getItem('cez-host:remote-b:cez-new-task-draft')).toBeNull()
+
+      localStorage.setItem('cez-host:remote-b:cez-new-task-draft', JSON.stringify({ text: 'older draft' }))
+      migrateLegacyBootDraft('boot')
+      expect(readDraft('boot').text).toBe('remote boot draft')
+      expect(localStorage.getItem('cez-host:remote-b:cez-new-task-draft')).toBeNull()
+    } finally {
+      setApiBaseUrl('')
+    }
   })
 })
 

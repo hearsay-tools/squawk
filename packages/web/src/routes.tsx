@@ -25,6 +25,7 @@ import { Navigate as ScopedNavigate, Redirect, pathnameProjectId, stripProjectPr
 import { ActivityLoading } from './routes/activity/activity-loading'
 import { GithubLoading } from './routes/github/github-loading'
 import { NewTaskRoute } from './routes/new-task'
+import { migrateLegacyBootDraft } from './routes/new-task-draft'
 import { NoProjectsRoute } from './routes/no-projects'
 import { NotFoundRoute } from './routes/not-found'
 import { RepoGitLoading } from './routes/repo-git/repo-git-loading'
@@ -207,6 +208,9 @@ function ProjectScopeRoute() {
   } else if (!projects.isError) {
     return <ScopeResolving />
   }
+
+  const bootProject = projects.data !== undefined ? projects.data.bootProject : health.data?.bootProject
+  if (bootProject && bootProject === projectId) migrateLegacyBootDraft(bootProject)
 
   return (
     <ProjectScopeProvider projectId={projectId}>

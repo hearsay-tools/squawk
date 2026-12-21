@@ -310,6 +310,30 @@ function storageKey(projectId: string | null): string {
   return hostStorageKey(base)
 }
 
+/**
+ * One-time upgrade migration: pre-scoping builds stored the boot project's draft under the bare
+ * `cez-new-task-draft` key (and host-prefixed `cez-host:<hostId>:cez-new-task-draft`). Move it to
+ * `cez-new-task-draft:<bootProjectId>` when the suffixed key does not exist yet so an upgrade
+ * preserves in-progress prompts and picker choices without overwriting a newer suffixed draft.
+ */
+export function migrateLegacyBootDraft(bootProjectId: string | null | undefined): void {
+  if (!bootProjectId || bootProjectId === 'default') return
+  const legacyKey = storageKey(null)
+  const targetKey = storageKey(bootProjectId)
+  try {
+    const legacyRaw = localStorage.getItem(legacyKey)
+    if (legacyRaw === null) return
+    if (localStorage.getItem(targetKey) === null) {
+      localStorage.setItem(targetKey, legacyRaw)
+      cache.delete(targetKey)
+    }
+    localStorage.removeItem(legacyKey)
+    cache.delete(legacyKey)
+  } catch {
+    // Storage disabled or full: leave the legacy key intact.
+  }
+}
+
 /** Coerce arbitrary parsed JSON back into a NewTaskDraft, defaulting anything malformed — the
  *  store must survive a hand-edited or older-shape localStorage value without throwing. */
 function normalize(raw: unknown): NewTaskDraft {

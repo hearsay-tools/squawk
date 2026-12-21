@@ -372,4 +372,26 @@ describe('switching project', () => {
     expect(JSON.parse(localStorage.getItem(`cez-new-task-draft:${BOOT}`)!).text).toBe('left behind in cezar')
     expect(JSON.parse(localStorage.getItem(`cez-new-task-draft:${OTHER}`)!).text).toBe('')
   })
+
+  it('migrates a pre-upgrade bare boot draft to the scoped key without overwriting an existing one', async () => {
+    localStorage.setItem('cez-new-task-draft', JSON.stringify({ text: 'saved before upgrade', planFirst: true }))
+    serve()
+    renderAt(`/p/${BOOT}/new`)
+    await composerReady()
+
+    expect(textarea().value).toBe('saved before upgrade')
+    expect(JSON.parse(localStorage.getItem(`cez-new-task-draft:${BOOT}`)!)).toMatchObject({
+      text: 'saved before upgrade',
+      planFirst: true,
+    })
+    expect(localStorage.getItem('cez-new-task-draft')).toBeNull()
+
+    // An existing project-scoped draft must never be overwritten by a stray bare key.
+    cleanup()
+    localStorage.setItem('cez-new-task-draft', JSON.stringify({ text: 'stale legacy draft' }))
+    renderAt(`/p/${BOOT}/new`)
+    await composerReady()
+    expect(textarea().value).toBe('saved before upgrade')
+    expect(localStorage.getItem('cez-new-task-draft')).toBeNull()
+  })
 })
