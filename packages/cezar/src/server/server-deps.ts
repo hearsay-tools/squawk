@@ -54,13 +54,13 @@ type HostServices = { [K in HostServiceKey]: Exclude<ServerDeps[K], undefined> }
  * built only when its dependency is absent (`??` short-circuits), in the order below, so a test
  * that injects a service never pays for the real one.
  */
-export function resolveServerDeps(deps: Pick<ServerDeps, HostServiceKey> & Pick<ServerDeps, 'home'>, bootRoot: string | undefined): HostServices {
+export function resolveServerDeps(deps: Pick<ServerDeps, HostServiceKey> & Pick<ServerDeps, 'home'>): HostServices {
   const home = deps.home;
   return {
     // One adapter per registered runner, built at run time from `knownRunnerIds()`. No typecheck
     // ties the maps to the contract: `modelDiscoveryRunnerSchema` is the open runner schema.
     skillCatalog: deps.skillCatalog ?? new RunnerSkillCatalog({ adapters: hostSkillCatalogAdapters() }),
-    modelCatalog: deps.modelCatalog ?? new RunnerModelCatalog({ adapters: hostModelCatalogAdapters(bootRoot ?? process.cwd()) }),
+    modelCatalog: deps.modelCatalog ?? new RunnerModelCatalog({ adapters: hostModelCatalogAdapters() }),
     providerAuth: deps.providerAuth ?? new ProviderAuthService(),
     detectEnvironment: deps.detectEnvironment ?? detectEnvironment,
     workspaceConfig: deps.workspaceConfig ?? {

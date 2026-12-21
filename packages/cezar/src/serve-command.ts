@@ -245,7 +245,7 @@ async function bootServe(
     ? undefined
     : openBootProject({ home, repoRoot, bootProjectId, bindHost, listener, semaphore, skillCatalog, deps, stop });
   const providerAuth = new deps.ProviderAuthService();
-  const discovery = deps.createHostDiscovery(repoRoot ?? deps.process.cwd(), providerAuth, home);
+  const discovery = deps.createHostDiscovery(providerAuth, home);
   const forgeCacheCoordinator = new ForgeCacheCoordinator(() => new ForgeCacheStore({ home }));
   parts.forgeCacheCoordinator = forgeCacheCoordinator;
   const sessionProjectForge = createWriteThroughLiveProjectForgeResolver(resolveLiveProjectForge, forgeCacheCoordinator);

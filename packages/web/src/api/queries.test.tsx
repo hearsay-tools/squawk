@@ -209,6 +209,25 @@ describe('useRunnerModels', () => {
     expect(result.current.data?.models[0]?.id).toBe('opus[1m]')
     expect(fetchMock.mock.calls.at(-1)?.[0]).toBe('/api/v1/models?runner=claude')
   })
+
+  it('reads the catalog of the project page it renders in, one cache entry per project', async () => {
+    fetchMock.mockImplementation(async () => json({ runner: 'claude', models: [], source: 'live', stale: false }))
+    const client = createQueryClient()
+    const inProject = (projectId: string) => function Wrapper({ children }: { children: ReactNode }) {
+      return (
+        <QueryClientProvider client={client}>
+          <ProjectScopeContext.Provider value={{ projectId, apiBase: `/api/v1/p/${projectId}` }}>{children}</ProjectScopeContext.Provider>
+        </QueryClientProvider>
+      )
+    }
+    for (const projectId of ['alpha', 'beta']) {
+      const { result } = renderHook(() => useRunnerModels('claude'), { wrapper: inProject(projectId) })
+      await waitFor(() => expect(result.current.isSuccess).toBe(true))
+      expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(`/api/v1/models?runner=claude&projectId=${projectId}`)
+      expect(client.getQueryState(workspaceQueryKeys.models('claude', null, projectId))?.status).toBe('success')
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('provider status workspace query', () => {

@@ -413,7 +413,7 @@ export function dismissTaskActorCard(
 }
 
 export async function discoverForTaskActor(
-  project: Pick<SessionProject, 'id' | 'store'>,
+  project: Pick<SessionProject, 'id' | 'root' | 'store'>,
   caller: Caller,
   request: z.output<typeof hostDiscoveryRequestSchema>,
   discovery: HostDiscovery,
@@ -424,7 +424,7 @@ export async function discoverForTaskActor(
   if (!family) denyTaskScope();
   requireWorkersAllowed(family);
   return request.kind === 'models'
-    ? discovery.models.get(registeredRunnerId(request.runner))
+    ? discovery.models.get(registeredRunnerId(request.runner), { cwd: project.root })
     : discoveredRunners(await discovery.providers());
 }
 
@@ -553,7 +553,7 @@ export async function continueTaskActorRun(
     requestedModel: requestedModel || undefined,
     checkAuth,
     readConfiguredProvider: (runner, root, env) => readAgentModelSettings(runner, root, env).then(s => s.provider),
-    checkCatalogModel: catalogModelChecker(discovery),
+    checkCatalogModel: catalogModelChecker(discovery, project.root),
   });
   const target = prepared.target!;
   const needsFreshSession = freshWorkerSession(target);

@@ -177,6 +177,7 @@ describe('request shapes', () => {
     { name: 'getRunnerModels', call: () => getRunnerModels('codex'), path: '/api/v1/models?runner=codex', method: 'GET' },
     { name: 'getRunnerModels(opencode)', call: () => getRunnerModels('opencode'), path: '/api/v1/models?runner=opencode', method: 'GET' },
     { name: 'getRunnerModels(pi)', call: () => getRunnerModels('pi'), path: '/api/v1/models?runner=pi', method: 'GET' },
+    { name: 'getRunnerModels(project)', call: () => getRunnerModels('claude', undefined, null, 'alpha'), path: '/api/v1/models?runner=claude&projectId=alpha', method: 'GET' },
     { name: 'getRuns', call: () => getRuns(projectAddress()), path: '/api/v1/run-summaries?archived=recent', method: 'GET' },
     { name: 'getArchivedRuns', call: () => getArchivedRuns({ before: 'c1', limit: 200, q: '#864' }), path: '/api/v1/run-summaries/archived?before=c1&limit=200&q=%23864', method: 'GET' },
     { name: 'getRun', call: () => getRun(runAddress('run-1')), path: '/api/v1/runs/run-1', method: 'GET' },

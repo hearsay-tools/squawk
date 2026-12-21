@@ -42,15 +42,14 @@ describe('resolveServerDeps', () => {
       openFile: vi.fn(),
       openApp: vi.fn(),
     };
-    // `/does/not/exist` proves the default catalog's adapters are never built for it.
-    const resolved = resolveServerDeps({ ...injected, home: testHome() }, '/does/not/exist');
+    const resolved = resolveServerDeps({ ...injected, home: testHome() });
     for (const key of Object.keys(injected) as (keyof typeof injected)[]) expect(resolved[key]).toBe(injected[key]);
   });
 
   it('falls back to the real default for every service that is absent', async () => {
     const root = mkdtempSync(join(tmpdir(), 'cez-default-services-'));
     const home = testHome({ HSQ_HOME: root });
-    const resolved = resolveServerDeps({ home }, process.cwd());
+    const resolved = resolveServerDeps({ home });
     expect(resolved.modelCatalog).toBeInstanceOf(RunnerModelCatalog);
     expect(resolved.providerAuth).toBeInstanceOf(ProviderAuthService);
     // The default store binds the injected Home; wrappers replace the former function identities.
@@ -66,7 +65,7 @@ describe('resolveServerDeps', () => {
 
   it('mixes injected and default services one by one', () => {
     const openApp = vi.fn();
-    const resolved = resolveServerDeps({ home: testHome(), openApp }, process.cwd());
+    const resolved = resolveServerDeps({ home: testHome(), openApp });
     expect(resolved.openApp).toBe(openApp);
     expect(resolved.openFile).toBe(openFileInDefaultApp);
   });

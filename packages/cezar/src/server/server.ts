@@ -262,7 +262,7 @@ export function createApp(deps: ServerDeps): AppType {
   // turns into a compile error instead.
   const bootRoot = deps.repoRoot;
   // The host-wide services and the provider closures built on them live in `./server-deps.ts`.
-  const { skillCatalog, modelCatalog, providerAuth, workspaceConfig, openTerminal, openFile, openApp, detectEnvironment } = resolveServerDeps(deps, bootRoot);
+  const { skillCatalog, modelCatalog, providerAuth, workspaceConfig, openTerminal, openFile, openApp, detectEnvironment } = resolveServerDeps(deps);
   const { providerStatus, providerActionError, invalidateHostModels } =
     createProviderStatus({ modelCatalog, providerAuth, workspaceConfig }, deps.home);
 
@@ -892,7 +892,7 @@ export function createApp(deps: ServerDeps): AppType {
     .route('/', createCockpitScreenRoutes())
     .route('/', liveRoutes)
     .route('/', healthRoutes).route('/', createRunnersRoutes({ home: deps.home, settingsAdmin: () => capabilities().settingsAdmin }))
-    .route('/', createModelsRoutes({ resolveWorkspaceProfile, modelCatalog }))
+    .route('/', createModelsRoutes({ resolveWorkspaceProfile, projectRootFor: async (id) => (await workspaceProjects.lookupProject(id))?.root ?? null, modelCatalog }))
     .route('/', providersRoutes)
     .route('/', createProviderSignInRoutes({ settingsAdmin: () => capabilities().settingsAdmin, resolve: resolveWorkspaceProfile, auth: providerAuth, invalidateModels: invalidateHostModels }))
     .route('/', projectsRoutes)

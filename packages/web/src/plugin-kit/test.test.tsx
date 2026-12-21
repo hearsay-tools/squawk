@@ -15,7 +15,7 @@ it('seeds isolated query clients with the same keys as the cockpit', () => {
     runnerModels: { demo: { models: [] } }, config: { agent: 'demo' }, workflows: { workflows: [] },
   })
   expect(client.getQueryData(['workspace', 'health'])).toMatchObject({ version: 'test', cockpitScreens: [] })
-  expect(client.getQueryData(['workspace', 'models', 'demo'])).toEqual({ models: [] })
+  expect(client.getQueryData(['workspace', 'models', 'demo', null, null])).toEqual({ models: [] })
   expect(client.getQueryData(['workspace', 'providers', 'status'])).toEqual({ providers: [] })
   expect(client.getQueryData(['default', 'config'])).toEqual({ agent: 'demo' })
   expect(client.getQueryData(['default', 'workflows'])).toEqual({ workflows: [] })

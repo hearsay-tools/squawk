@@ -106,6 +106,23 @@ describe('workspace model catalog API', () => {
     expect((await apiRequest(createApp(hostedDeps), '/api/v1/models?runner=antigravity&profileId=unknown')).status).toBe(400);
   });
 
+  it('probes in the named project root, else without a directory, and refuses an unknown project', async () => {
+    const dirs: Array<string | undefined> = [];
+    const discover = async (options?: ModelDiscoveryContext) => {
+      dirs.push(options?.cwd);
+      return [{ id: 'model', label: 'Model', description: '' }];
+    };
+    const server = createApp({ home: Home.sandbox(join(root, 'home')), repoRoot: root, store, manager: {} as RunManager,
+      version: 'test', modelCatalog: new RunnerModelCatalog({ adapters: { claude: { discover } } }) });
+    expect((await apiRequest(server, '/api/v1/models?runner=claude&projectId=default')).status).toBe(200);
+    expect((await apiRequest(server, '/api/v1/models?runner=claude')).status).toBe(200);
+    expect(dirs).toEqual([root, undefined]);
+    const unknown = await apiRequest(server, '/api/v1/models?runner=claude&projectId=missing');
+    expect(unknown.status).toBe(400);
+    expect(await unknown.json()).toEqual({ error: 'unknown project: missing' });
+    expect(dirs).toHaveLength(2);
+  });
+
   it('degrades discovery failures to an unavailable 200 response', async () => {
     const response = await apiRequest(app(async () => { throw new Error('secret detail'); }), '/api/v1/models?runner=codex');
     expect(response.status).toBe(200);

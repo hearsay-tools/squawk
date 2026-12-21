@@ -144,9 +144,14 @@ export const queryKeys = {
 export const workspaceQueryKeys = {
   /** Workspace-level server health (`GET /api/v1/health`) — shared across every project scope. */
   health: ['workspace', 'health'] as const,
-  models: (runner: string, profileId?: string | null) => profileId && profileId !== DEFAULT_AGENT_ACCOUNT_ID
-    ? ['workspace', 'models', runner, profileId] as const
-    : ['workspace', 'models', runner] as const,
+  /** One runner's catalog for an account and a project (`null`: the neutral, project-free catalog). */
+  models: (runner: string, profileId?: string | null, projectId?: string | null) => [
+    'workspace', 'models', runner,
+    profileId && profileId !== DEFAULT_AGENT_ACCOUNT_ID ? profileId : null,
+    projectId ?? null,
+  ] as const,
+  /** Prefix of every account's and project's catalog of one runner, for invalidation. */
+  runnerModels: (runner: string) => ['workspace', 'models', runner] as const,
   providerStatus: ['workspace', 'providers', 'status'] as const,
   projects: ['workspace', 'projects'] as const,
   /** The accounts a new GitHub repository may belong to — read only while the New project dialog

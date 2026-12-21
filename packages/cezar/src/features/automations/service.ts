@@ -153,7 +153,7 @@ export function createAutomationService(deps: AutomationServiceDeps) {
     // A preserved unknown default is checked as the runner it executes as.
     const runner = task.runner ?? resolveRunnerId((await loadConfig(root, deps.home)).defaultRunner);
     if (!isRegisteredRunner(runner)) return undefined;
-    const choices = await missingModelChoices(deps.discovery, runner, task.model);
+    const choices = await missingModelChoices(deps.discovery, runner, task.model, { cwd: root });
     if (!choices) return undefined;
     const available = choices.availableModels.map((row) => row.id).join('; ');
     const others = choices.otherRunners.join(', ') || 'none';

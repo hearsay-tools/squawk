@@ -35,7 +35,7 @@ export function seedCockpitTestState(client: QueryClient, state: CockpitTestStat
     if (state[key] !== undefined) client.setQueryData([scope, key], state[key])
   }
   if (state.runners) client.setQueryData(runnersQueryKey, state.runners)
-  for (const [runner, data] of Object.entries(state.runnerModels ?? {})) client.setQueryData(workspaceQueryKeys.models(runner), data)
+  for (const [runner, data] of Object.entries(state.runnerModels ?? {})) client.setQueryData(workspaceQueryKeys.models(runner, null, state.projectId ?? null), data)
   if (state.runnerAvailability) {
     client.setQueryData(workspaceQueryKeys.providerStatus, state.runnerAvailability)
     client.setQueryData(workspaceQueryKeys.agentProfiles, { profiles: [], selections: {} })

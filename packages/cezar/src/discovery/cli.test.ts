@@ -19,7 +19,7 @@ import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { projectPaths } from '../project-paths.ts';
 import { startTaskSessionController } from '../server/task-session-client.testkit.ts';
 import { applyProviderEnablement } from '../core/provider-availability.ts';
-import { RunnerModelCatalog } from '../core/runner-model-catalog.ts';
+import { RunnerModelCatalog, type ModelDiscoveryContext } from '../core/runner-model-catalog.ts';
 import { connectedProviderAuth } from '../server/provider-auth.testkit.ts';
 import { createApp } from '../server/server.ts';
 import { runDiscoverCommand } from './cli.ts';
@@ -34,13 +34,14 @@ describe('cez discover', () => {
   let server: ServerType;
   let origin: string;
   let output: string[];
+  let probeDirs: Array<string | undefined>;
   beforeEach(async () => {
-    f = fixture(); output = [];
-    const models = new RunnerModelCatalog({ adapters: { codex: { discover: async () => [
+    f = fixture(); output = []; probeDirs = [];
+    const models = new RunnerModelCatalog({ adapters: { codex: { discover: async (options?: ModelDiscoveryContext) => { probeDirs.push(options?.cwd); return [
       { id: 'current', label: 'Current', description: '', effortLevels: ['low', 'high'] },
       { id: 'unknown-efforts', label: 'Unknown', description: '' },
       { id: 'no-efforts', label: 'None', description: '', effortLevels: [] },
-    ] } } });
+    ]; } } } });
     const providerAuth = connectedProviderAuth();
     controller = await startTaskSessionController({
       home: testHome(),
@@ -74,6 +75,8 @@ describe('cez discover', () => {
     ]);
     expect(await run(['models', '--runner=codex'], env())).toBe(0);
     expect(last()).toEqual({ ...operator, source: 'cache' });
+    // Both read the catalog of the project, probed once in its root.
+    expect(probeDirs).toEqual([f.root]);
   });
   it('lists runner status and scope for operators and parents', async () => {
     expect(await run(['runners'])).toBe(0);

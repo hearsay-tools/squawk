@@ -65,7 +65,7 @@ it('validates automation models with the selected default runner', async () => {
   expect(await service.create(project, { name: 'Home', kind: 'schedule',
     schedule: { type: 'once', at: '2099-01-01T09:00', timeZone: 'UTC' },
     task: { prompt: 'Home isolation', model: 'selected-model' } })).toMatchObject({ ok: true });
-  expect(get).toHaveBeenCalledWith('codex');
+  expect(get).toHaveBeenCalledWith('codex', { cwd: root });
 });
 
 it('opens a fresh terminal CLI with the selected account', async () => {
