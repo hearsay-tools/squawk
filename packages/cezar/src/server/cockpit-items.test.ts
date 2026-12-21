@@ -914,17 +914,63 @@ it('serves project-specific new-task toggle data without plugin assets', async (
   } finally { store.close(); }
 });
 
-it('never publishes a partial run for unauthorized, malformed or asynchronous option writes', async () => {
-  const { store } = await fixture(true, `export default api => {
-    for (const [id, onRunStart] of Object.entries({
-      foreign: () => ({ notify: true }), malformed: () => ({ archived: true }), late: () => Promise.resolve({}),
-    })) api.registerCockpitNewTaskOption({ id, group: 'run', order: 1, describe: () => null, onRunStart });
-  }`);
+it('delivers non-webhooks new-task option values to the plugin at task start, persists them across restarts, and rejects unknown options', async () => {
+  const { RunStore } = await import('../runs/store.ts');
+  const { projectPaths } = await import('../project-paths.ts');
+  const { app, store, repoRoot } = await fixture(true, `
+    const received = [];
+    export default api => {
+      api.registerCockpitNewTaskOption({
+        id: 'notes-auto', group: 'access', order: 2,
+        describe: () => ({ kind: 'toggle', label: 'Auto notes', defaultValue: false }),
+      });
+      api.registerCockpitNewTaskOption({
+        id: 'notes-strict', group: 'run', order: 3,
+        describe: () => ({ kind: 'toggle', label: 'Strict notes', defaultValue: true }),
+      });
+      api.onRunLifecycle({
+        'run.created': ({ run }) => {
+          received.push({ id: run.id, pluginOptions: run.pluginOptions ?? null, notify: run.notify ?? null });
+        },
+      });
+      api.registerCockpitTaskBadge({
+        id: 'notes-opt', order: 5,
+        describe: (_project, run) => run.pluginOptions?.['notes-auto'] ? { icon: 'sparkles', label: 'Auto notes on' } : null,
+      });
+      api.registerHttpRoute({
+        id: 'notes-received', method: 'GET', path: '/api/v1/notes/received',
+        handle: () => Response.json(received),
+      });
+    };
+  `);
+  let reopened: ReturnType<typeof RunStore.open> | undefined;
   try {
-    for (const id of ['foreign', 'malformed', 'late']) {
-      expect(() => store.createRun({ title: 'test', task: 'test', workflow: 'quick-task', steps: [], pluginOptions: { [id]: true } }))
-        .toThrow(`Invalid task option: ${id}`);
-    }
-    expect(store.queries.listRuns()).toHaveLength(1); // Only the fixture row.
-  } finally { store.close(); }
+    const created = store.createRun({
+      title: 'Plugin opt', task: 'Plugin opt', workflow: 'quick-task', steps: [],
+      pluginOptions: { 'notes-auto': true, 'notes-strict': false },
+    });
+    expect(created.pluginOptions).toEqual({ 'notes-auto': true, 'notes-strict': false });
+    expect(created.notify).toBeUndefined();
+
+    const received = await (await apiRequest(app, '/api/v1/notes/received')).json() as Array<{ id: string; pluginOptions: Record<string, boolean> | null; notify: boolean | null }>;
+    expect(received).toContainEqual({ id: created.id, pluginOptions: { 'notes-auto': true, 'notes-strict': false }, notify: null });
+
+    const items = await (await apiRequest(app, `/api/v1/runs/${created.id}/cockpit-items`)).json() as { badges: Array<{ label: string }> };
+    expect(items.badges).toMatchObject([{ label: 'Auto notes on' }]);
+
+    expect(() => store.createRun({ title: 'bad', task: 'bad', workflow: 'quick-task', steps: [], pluginOptions: { ghost: true } }))
+      .toThrow('Invalid task option: ghost');
+    expect(() => store.createRun({ title: 'bad', task: 'bad', workflow: 'quick-task', steps: [], pluginOptions: { 'notes-auto': 'yes' as unknown as boolean } }))
+      .toThrow('Invalid task option: notes-auto');
+    expect(store.queries.listRuns()).toHaveLength(2);
+
+    store.close();
+    reopened = RunStore.open(projectPaths(repoRoot).write);
+    expect(reopened.getRun(created.id)?.pluginOptions).toEqual({ 'notes-auto': true, 'notes-strict': false });
+    expect(reopened.queries.listRunSummaries().runs.find(r => r.id === created.id)?.pluginOptions)
+      .toEqual({ 'notes-auto': true, 'notes-strict': false });
+  } finally {
+    reopened?.close();
+    store.close();
+  }
 });

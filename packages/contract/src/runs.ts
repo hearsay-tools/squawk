@@ -230,6 +230,11 @@ export const squawkCodeSchema = z.string().regex(SQUAWK_CODE_PATTERN);
 
 /** A stored run. A new field is optional or has a default, so a row an older version wrote still
  *  parses (`packages/cezar/src/runs/run-record-fields.test.ts` pins the required fields). */
+/** Bounded per-task boolean plugin options (`POST /runs` -> `RunRecord` -> `RunSummary`). */
+export const pluginOptionsSchema = z.custom<Record<string, boolean>>(values => values !== null && typeof values === 'object'
+  && !Array.isArray(values) && Object.keys(values).length <= 16 && !Object.hasOwn(values, '__proto__'))
+  .pipe(z.record(cockpitItemIdSchema, z.boolean()));
+
 export const runRecordSchema = z.object({
   id: z.string(),
   squawkCode: squawkCodeSchema.optional(),
@@ -362,6 +367,8 @@ export const runRecordSchema = z.object({
    *  Absent = off. Changes after start through `POST /runs/:id/notify`, which is why it is not
    *  part of the idempotent-start hash. */
   notify: z.boolean().optional(),
+  /** Accepted per-task boolean plugin choices set at task start. */
+  pluginOptions: pluginOptionsSchema.optional(),
   /** The last webhook delivery's outcome (#589). Absent until a delivery was attempted. */
   webhook: runWebhookOutcomeSchema.optional(),
   status: runStatusSchema,
@@ -633,6 +640,7 @@ export const runSummarySchema = z.object({
   removedRunner: runRecordSchema.shape.removedRunner,
   model: z.string().optional(),
   notify: z.boolean().optional(),
+  pluginOptions: pluginOptionsSchema.optional(),
   diffStat: diffStatSchema.optional(),
   tokensUsed: z.number(),
   inputTokens: runRecordSchema.shape.inputTokens,
@@ -685,7 +693,7 @@ const SUMMARY_OPTIONAL_KEYS = [
   'squawkCode', 'titleSummary', 'titleOrigin', 'hasPendingPermission', 'supervisorRunId', 'proposedByRunId', 'finishedAt', 'seenAt',
   'autoResumeAt', 'autoResumeReason', 'branch', 'startedAt', 'pullRequestUrl', 'pullRequests', 'referencedPullRequestUrl', 'prNumber',
   'issueNumber', 'referencedIssueUrl', 'markerRefs', 'costUsd', 'peakRssBytes', 'peakProcCount',
-  'groupId', 'variant', 'pinned', 'runner', 'removedRunner', 'model', 'notify', 'diffStat', 'inputTokens',
+  'groupId', 'variant', 'pinned', 'runner', 'removedRunner', 'model', 'notify', 'pluginOptions', 'diffStat', 'inputTokens',
   'outputTokens', 'currentStepId', 'error', 'worktreePath',
 ] as const satisfies readonly (keyof RunSummary & keyof RunRecord)[];
 
@@ -916,9 +924,7 @@ export const createRunInputSchema = createRunInputBaseSchema
      *  on the base schema, so an automation's task definition cannot carry one. */
     clientRequestId: z.string().uuid().optional(),
     /** Only manual starts carry plugin choices. Hash the request, not the mutable run. */
-    pluginOptions: z.custom<Record<string, boolean>>(values => values !== null && typeof values === 'object'
-      && !Array.isArray(values) && Object.keys(values).length <= 16 && !Object.hasOwn(values, '__proto__'))
-      .pipe(z.record(cockpitItemIdSchema, z.boolean())).optional(),
+    pluginOptions: pluginOptionsSchema.optional(),
     /** Workspace mode for task-actor and operator starts (spec 2026-12-03-task-actors Decision 1). */
     workspace: z.enum(['owned', 'shared', 'project']).optional(),
     /** Baseline ref for an `owned` task-actor start (default `parent-head`). */

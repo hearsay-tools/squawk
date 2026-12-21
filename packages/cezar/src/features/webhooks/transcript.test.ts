@@ -22,6 +22,40 @@ it('translates historical handoffs, failures, dry runs and reports without priva
   expect(translate(line(10, 'handoff', { notify: true }))).toEqual({ ...send, text: 'Handed off to webhook' });
 });
 
+it('keeps hand-off note line breaks, marks shortened notes within 2000 chars, and preserves full evidence', async () => {
+  const { cockpitNoteEventSchema } = await import('@hearsay-tools/squawk/plugin/contract/events');
+  const translate = webhookTranscript.createTranslator();
+  const line = (seq: number, message: string) => ({ seq, type: 'handoff', ts: new Date(0).toISOString(), notify: true, message });
+
+  const multiline = translate(line(1, 'Line one\r\nLine two\rLine three\u2028Line four\tcol'));
+  expect(multiline?.detail).toBe('Line one\nLine two\nLine three\nLine four col');
+  expect(cockpitNoteEventSchema.safeParse({ type: 'cockpit.note', seq: 1, ts: new Date(0).toISOString(), ...multiline }).success).toBe(true);
+
+  const blank = translate(line(2, ' \r\n\t\n '));
+  expect(blank?.detail).toBeUndefined();
+
+  const longNote = `Header line\n${'😀'.repeat(2050)}`;
+  const shortened = translate(line(3, longNote));
+  expect(shortened?.detail).toMatch(/^Header line\n😀+… \(shortened\)$/u);
+  expect([...shortened!.detail!].length).toBeLessThanOrEqual(2000);
+  expect(cockpitNoteEventSchema.safeParse({ type: 'cockpit.note', seq: 3, ts: new Date(0).toISOString(), ...shortened }).success).toBe(true);
+
+  const dataDir = mkdtempSync(join(tmpdir(), 'handoff-multiline-'));
+  const store = RunStore.open(dataDir);
+  try {
+    const runId = store.createRun({ title: 'Note', workflow: 'quick-task', task: 'Note', steps: [] }).id;
+    await appendHandoff(store, runId, true, longNote);
+    const events = store.eventLog.readEvents(runId);
+    expect(events).toHaveLength(1);
+    expect(events[0]?.detail).toMatch(/^Header line\n😀+… \(shortened\)$/u);
+    expect((events[0]?.evidence as { message?: string })?.message).toBe(longNote);
+    expect(cockpitNoteEventSchema.safeParse(events[0]).success).toBe(true);
+  } finally {
+    store.close();
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
 it('uses the last handoff or stop across mixed logs, interleaved pages, reconnect and restart', async () => {
   const { readFiniteRunFeed } = await import('../../server/run-event-feed.ts');
   const { prepareCockpitPlaces, sealCockpitPlaces } = await import('../../core/cockpit-places/index.ts');

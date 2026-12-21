@@ -89,3 +89,43 @@ it('seeds once across ephemeral gaps in a complete slice, but never assumes anot
   expect((await projection.events('r', lines.slice(-1)))[0]?.text).toBe('Sent 6');
   expect(read).toHaveBeenCalledTimes(2);
 });
+
+it('warns once per invalid translated note or throwing translator naming plugin and place, and stays silent on null', async () => {
+  vi.resetModules();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const { runPluginSetup } = await import('../../plugin/api.ts');
+  const { sealCockpitPlaces } = await import('./index.ts');
+  const { TranscriptProjection } = await import('./transcript.ts');
+  const secret = 'SECRET_TRANSCRIPT_PAYLOAD';
+  await runPluginSetup(api => {
+    api.registerCockpitTranscriptEvent({
+      id: 'bad-note', eventTypes: ['bad.note'],
+      createTranslator: () => () => ({ text: `${secret}\nline`, tone: 'dim' }),
+    });
+    api.registerCockpitTranscriptEvent({
+      id: 'null-note', eventTypes: ['null.note'],
+      createTranslator: () => () => null,
+    });
+    api.registerCockpitTranscriptEvent({
+      id: 'throw-note', eventTypes: ['throw.note'],
+      createTranslator: () => (e) => { throw new Error(`boom at ${e.seq}`); },
+    });
+  }, { pluginName: 'transcript-plugin' });
+  sealCockpitPlaces();
+  try {
+    const projection = new TranscriptProjection(() => []);
+    for (let seq = 1; seq <= 5; seq++) {
+      expect(await projection.event('r', event(seq, 'bad.note'))).toBeNull();
+      expect(await projection.event('r', event(seq, 'null.note'))).toBeNull();
+      expect(await projection.event('r', event(seq, 'throw.note'))).toBeNull();
+    }
+    const messages = warn.mock.calls.map(([msg]) => String(msg));
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toMatch(/^Cockpit transcript events 'bad-note' from plugin 'transcript-plugin' returned invalid data: schema validation failed/);
+    expect(messages[1]).toMatch(/^Cockpit transcript events 'throw-note' failed \(plugin 'transcript-plugin'\): boom at 1$/);
+    expect(messages.join('\n')).not.toContain(secret);
+    expect(messages.join('\n')).not.toContain('null-note');
+  } finally {
+    warn.mockRestore();
+  }
+});

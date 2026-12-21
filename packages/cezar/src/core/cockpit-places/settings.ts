@@ -30,7 +30,7 @@ export interface MountedRouteRef {
   readonly handler: unknown;
 }
 
-type SettingsEntry<T> = { item: T; enabled: EnabledPredicate | undefined };
+type SettingsEntry<T> = { item: T; enabled: EnabledPredicate | undefined; pluginName?: string | undefined };
 type ComponentOwnership = (id: string, place: 'settings-section' | 'settings-field') => boolean;
 type ClaimedHandlers = ReturnType<typeof claimedHttpHandlers>;
 
@@ -76,6 +76,7 @@ function stageSettingsGroup<T extends SettingsItem>(
   parse: (value: unknown) => { data?: T; error?: Error },
   handlers: ClaimedHandlers,
   ownsComponent: ComponentOwnership,
+  pluginName?: string,
 ) {
   const pending = new Map<string, SettingsEntry<T>>();
   const methods = new Map(handlers.map(r => [r.path, r.method]));
@@ -86,7 +87,7 @@ function stageSettingsGroup<T extends SettingsItem>(
       throw new Error(`Invalid cockpit settings '${data.id}': ${parsed.error?.message ?? 'unexpected method or enabled callback'}`);
     }
     const item = parsed.data;
-    target.check(item.id, { item, enabled });
+    target.check(item.id, { item, enabled, pluginName });
     if (pending.has(item.id)) throw new Error(`Duplicate cockpit settings '${item.id}'`);
     if (item.kind === 'component') {
       if (!ownsComponent(item.componentId, 'scope' in item ? 'settings-section' : 'settings-field')) {
@@ -96,7 +97,7 @@ function stageSettingsGroup<T extends SettingsItem>(
       checkRouteOwnership(item, handlers);
       if (methods.get(item.readRoute) !== 'GET') throw new Error(`Cockpit settings '${item.id}' needs its own GET handler`);
     }
-    pending.set(item.id, { item, enabled });
+    pending.set(item.id, { item, enabled, pluginName });
   }
   return {
     entries: pending.values(),
@@ -112,10 +113,11 @@ export function prepareSettings(
   fieldDefs: readonly CockpitSettingsFieldDefinition[],
   routes: readonly HttpRouteDefinition[],
   ownsComponent: ComponentOwnership,
+  pluginName?: string,
 ): () => void {
   const handlers = routes.filter(r => r.kind !== 'bundle');
-  const pages = stageSettingsGroup(sectionDefs, cockpitSettingsSectionsRegistry, MAX_COCKPIT_SETTINGS_SECTIONS, cockpitSettingsSectionSchema.safeParse, handlers, ownsComponent);
-  const anchors = stageSettingsGroup(fieldDefs, cockpitSettingsFieldsRegistry, MAX_COCKPIT_SETTINGS_FIELDS, cockpitSettingsEmbeddedFieldSchema.safeParse, handlers, ownsComponent);
+  const pages = stageSettingsGroup(sectionDefs, cockpitSettingsSectionsRegistry, MAX_COCKPIT_SETTINGS_SECTIONS, cockpitSettingsSectionSchema.safeParse, handlers, ownsComponent, pluginName);
+  const anchors = stageSettingsGroup(fieldDefs, cockpitSettingsFieldsRegistry, MAX_COCKPIT_SETTINGS_FIELDS, cockpitSettingsEmbeddedFieldSchema.safeParse, handlers, ownsComponent, pluginName);
   const data = [...pages.entries, ...anchors.entries].map(e => e.item).filter((item): item is DataSettingsItem => item.kind === 'fields');
   const guarded = new Set(data.filter(item => item.requiresSettingsAdmin).map(item => item.writeRoute));
   for (const item of data) if (guarded.has(item.writeRoute)) item.requiresSettingsAdmin = true;
@@ -155,7 +157,7 @@ function visibleSettings<T extends SettingsItem>(
 ): T[] {
   if (!target.isSealed()) return [];
   return target.values()
-    .filter(({ item, enabled }) => isPlaceEnabled(SETTINGS_SEAM, item.id, enabled, env))
+    .filter(({ item, enabled, pluginName }) => isPlaceEnabled(SETTINGS_SEAM, item.id, enabled, env, pluginName))
     .map(({ item }) => structuredClone(item))
     .filter(item => !servesCockpitLink || item.kind === 'component' || (servesCockpitLink(item.readRoute) && servesCockpitLink(item.writeRoute, item.writeMethod)))
     .sort(byOrderAndId);

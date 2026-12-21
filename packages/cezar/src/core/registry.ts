@@ -96,6 +96,34 @@ export function createSingleRegistry<V>(options: RegistryOptions) {
   };
 }
 
+const MAX_PLUGIN_WARNINGS = 256;
+const warnedPluginKeys = new Set<string>();
+
+function rememberWarningKey(key: string): boolean {
+  if (warnedPluginKeys.has(key)) return false;
+  if (warnedPluginKeys.size >= MAX_PLUGIN_WARNINGS) {
+    const oldest = warnedPluginKeys.values().next().value;
+    if (oldest !== undefined) warnedPluginKeys.delete(oldest);
+  }
+  warnedPluginKeys.add(key);
+  return true;
+}
+
+/**
+ * Emit one warning per `(place, plugin, id, reason)` for invalid plugin data without leaking
+ * raw values. Bounded so long-running hosts never grow unbounded warning sets.
+ */
+export function warnPluginOnce(
+  place: string,
+  id: string,
+  pluginName: string | undefined,
+  reason: string,
+): void {
+  const owner = pluginName ?? id;
+  if (!rememberWarningKey(`invalid\0${place}\0${owner}\0${id}\0${reason}`)) return;
+  console.warn(`${place} '${id}' from plugin '${owner}' returned invalid data: ${reason}`);
+}
+
 function formatSeamError(error: unknown): string {
   try {
     return error instanceof Error ? error.message : String(error);
@@ -104,7 +132,10 @@ function formatSeamError(error: unknown): string {
   }
 }
 
-function warnPluginSeamError(seam: string, id: string, error: unknown): void {
+function warnPluginSeamError(seam: string, id: string, error: unknown, pluginName?: string): void {
+  const owner = pluginName ?? id;
+  if (!rememberWarningKey(`throw\0${seam}\0${owner}\0${id}`)) return;
+  const from = pluginName ? ` (plugin '${pluginName}')` : '';
   try {
     const raw = formatSeamError(error);
     const safe = redactSecrets(raw, collectSecretValues())
@@ -112,39 +143,40 @@ function warnPluginSeamError(seam: string, id: string, error: unknown): void {
       .replace(/[\r\n\x00-\x1f\x7f]+/g, ' ')
       .trim()
       .slice(0, 240);
-    console.warn(`${seam} '${id}' failed${safe ? `: ${safe}` : ''}`);
+    console.warn(`${seam} '${id}' failed${from}${safe ? `: ${safe}` : ''}`);
   } catch {
-    console.warn(`${seam} '${id}' failed`);
+    console.warn(`${seam} '${id}' failed${from}`);
   }
 }
 
 /**
  * Invoke one plugin-registered seam callback through a single error boundary.
- * Logs redacted failure diagnostics without exposing secrets and returns `fallback`.
+ * Logs one redacted warning per throwing provider without exposing secrets and returns `fallback`.
  */
-export function runPluginSeam<T>(seam: string, id: string, fn: () => T, fallback: T): T {
+export function runPluginSeam<T>(seam: string, id: string, fn: () => T, fallback: T, pluginName?: string): T {
   try {
     return fn();
   } catch (error) {
-    warnPluginSeamError(seam, id, error);
+    warnPluginSeamError(seam, id, error, pluginName);
     return fallback;
   }
 }
 
 /**
  * Invoke one async plugin-registered seam callback through the same redacted error boundary.
- * Catches synchronous throws and rejected promises, logs redacted diagnostics, and returns `fallback`.
+ * Catches synchronous throws and rejected promises, logs one redacted warning per throwing provider, and returns `fallback`.
  */
 export async function runPluginSeamAsync<T>(
   seam: string,
   id: string,
   fn: () => Promise<T>,
   fallback: T,
+  pluginName?: string,
 ): Promise<T> {
   try {
     return await fn();
   } catch (error) {
-    warnPluginSeamError(seam, id, error);
+    warnPluginSeamError(seam, id, error, pluginName);
     return fallback;
   }
 }

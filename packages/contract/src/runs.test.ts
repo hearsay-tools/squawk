@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { createRunInputSchema } from './runs.ts';
+import { createRunInputSchema, runRecordSchema, runSummarySchema, toRunSummary } from './runs.ts';
+import { makeRunRecord } from './test-factories.testkit.ts';
 
 const start = { task: 'test', workflow: 'quick-task' };
 it('accepts at most 16 boolean option ids and strips the retired start flag', () => {
@@ -8,4 +9,17 @@ it('accepts at most 16 boolean option ids and strips the retired start flag', ()
   for (const pluginOptions of [{ ...options, extra: true }, { bad: 'true' }, { 'bad key': true }, { ['__proto__']: true }, [], null]) {
     expect(createRunInputSchema.safeParse({ ...start, pluginOptions }).success).toBe(false);
   }
+});
+
+it('persists bounded pluginOptions on RunRecord and projects them onto RunSummary', () => {
+  const base = makeRunRecord({ id: 'run-opt', title: 'Opt', task: 'Opt' });
+  const options = { 'custom-flag': true, 'other-flag': false };
+  const parsed = runRecordSchema.parse({ ...base, pluginOptions: options });
+  expect(parsed.pluginOptions).toEqual(options);
+  const summary = toRunSummary(parsed);
+  expect(summary.pluginOptions).toEqual(options);
+  expect(runSummarySchema.parse(summary).pluginOptions).toEqual(options);
+  expect('pluginOptions' in toRunSummary(base)).toBe(false);
+  expect(runRecordSchema.safeParse({ ...base, pluginOptions: { 'bad key': true } }).success).toBe(false);
+  expect(runRecordSchema.safeParse({ ...base, pluginOptions: { custom: 'yes' } }).success).toBe(false);
 });

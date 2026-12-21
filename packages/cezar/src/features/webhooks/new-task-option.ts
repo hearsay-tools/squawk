@@ -35,5 +35,4 @@ export const notifyOption: CockpitNewTaskOptionDefinition = {
     if (value && !(await destinations(project)).length) return { error: NO_WEBHOOK_ERROR };
     return undefined;
   },
-  onRunStart: value => value ? { notify: true } : {},
 };

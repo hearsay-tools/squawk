@@ -5,14 +5,13 @@ import {
   MAX_COCKPIT_NEW_TASK_OPTIONS,
   type CockpitNewTaskOption,
 } from '@open-mercato/cezar-contract/cockpit-items';
-import { runPluginSeamAsync, withPluginTimeout } from '../registry.ts';
+import { runPluginSeamAsync, warnPluginOnce, withPluginTimeout } from '../registry.ts';
 import {
   assertLegacyNotifyOptionOwnership,
   isAllowedLegacyWebhookEventType,
   isLegacyWebhookEventType,
-  type LegacyInitialRunFields,
 } from './legacy-webhooks-compat.ts';
-import { byOrderAndId, isPlaceEnabled, syncFunction } from './primitives.ts';
+import { byOrderAndId, isPlaceEnabled, safeSchemaFailureReason, syncFunction } from './primitives.ts';
 import {
   NEW_TASK_OPTIONS_SEAM,
   newTaskOptionProviders,
@@ -37,7 +36,6 @@ const newTaskOptionDefinitionSchema = optionIdentity.extend({
   enabled: syncFunction<(env: NodeJS.ProcessEnv) => boolean>().optional(),
   describe: z.custom<DescribeOption>(fn => typeof fn === 'function'),
   validate: z.custom<ValidateOption>(fn => typeof fn === 'function').optional(),
-  onRunStart: syncFunction<(value: boolean) => LegacyInitialRunFields>().optional(),
 });
 
 export type CockpitNewTaskOptionDefinition = z.infer<typeof newTaskOptionDefinitionSchema>;
@@ -53,14 +51,17 @@ export type CockpitTranscriptEventDefinition = z.infer<typeof transcriptEventDef
 const CORE_EVENT_PREFIXES = /^(?:ask|card|permission|session|turn|item|usage|plan|preview|cockpit|run|step|tool|agent|task|worker|supervisor|thread|message|model|provider|context|response|input)\./;
 const PLUGIN_EVENT_PATTERN = /^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)+$/;
 
+const OPTION_DESCRIPTION_FIELDS = new Set(Object.keys(optionDescription.shape));
+
 export function prepareRunHookPlaces(
   optionDefs: readonly CockpitNewTaskOptionDefinition[],
   transcriptDefs: readonly CockpitTranscriptEventDefinition[],
   bundledFeature?: string,
+  pluginName?: string,
 ): () => void {
   const pendingOptions = new Map<string, RegisteredNewTaskOptionEntry>();
   for (const raw of optionDefs) {
-    const entry: RegisteredNewTaskOptionEntry = { ...newTaskOptionDefinitionSchema.parse(raw), bundledFeature };
+    const entry: RegisteredNewTaskOptionEntry = { ...newTaskOptionDefinitionSchema.parse(raw), bundledFeature, pluginName };
     assertLegacyNotifyOptionOwnership(NEW_TASK_OPTIONS_SEAM, entry.id, bundledFeature);
     newTaskOptionProviders.check(entry.id, entry);
     if (pendingOptions.has(entry.id)) throw new Error(`${NEW_TASK_OPTIONS_SEAM}: duplicate option '${entry.id}'.`);
@@ -69,7 +70,10 @@ export function prepareRunHookPlaces(
 
   const seenIds = new Set<string>();
   const seenTypes = new Set<string>();
-  const pendingTranscripts: RegisteredTranscriptEventEntry[] = transcriptDefs.map(raw => transcriptEventDefinitionSchema.parse(raw));
+  const pendingTranscripts: RegisteredTranscriptEventEntry[] = transcriptDefs.map(raw => ({
+    ...transcriptEventDefinitionSchema.parse(raw),
+    pluginName,
+  }));
   for (const entry of pendingTranscripts) {
     transcriptEventsById.check(entry.id, entry);
     if (seenIds.has(entry.id)) throw Error(`${TRANSCRIPT_EVENTS_SEAM}: duplicate '${entry.id}'`);
@@ -105,12 +109,22 @@ export async function listNewTaskOptions(
 ): Promise<CockpitNewTaskOption[]> {
   if (!newTaskOptionProviders.isSealed()) return [];
   const entries = newTaskOptionProviders.values()
-    .filter(entry => isPlaceEnabled(NEW_TASK_OPTIONS_SEAM, entry.id, entry.enabled, env));
+    .filter(entry => isPlaceEnabled(NEW_TASK_OPTIONS_SEAM, entry.id, entry.enabled, env, entry.pluginName));
   const rows = await Promise.all(entries.map(entry => runPluginSeamAsync(NEW_TASK_OPTIONS_SEAM, entry.id, async () => {
     const raw = await withPluginTimeout(Promise.resolve(entry.describe(projectView(project), env)), timeoutMs);
+    if (raw === null || raw === undefined) return null;
+    if (typeof raw !== 'object' || Array.isArray(raw)) {
+      warnPluginOnce(NEW_TASK_OPTIONS_SEAM, entry.id, entry.pluginName, 'must return an object or null');
+      return null;
+    }
+    const parsed = optionDescription.safeParse(raw);
+    if (!parsed.success) {
+      warnPluginOnce(NEW_TASK_OPTIONS_SEAM, entry.id, entry.pluginName, safeSchemaFailureReason(parsed.error.issues, OPTION_DESCRIPTION_FIELDS));
+      return null;
+    }
     const { id, order, group } = entry;
-    return raw === null ? null : { ...optionDescription.parse(raw), id, order, group };
-  }, null)));
+    return { ...parsed.data, id, order, group };
+  }, null, entry.pluginName ?? entry.id)));
   return rows
     .filter((row): row is CockpitNewTaskOption => row !== null)
     .sort(byOrderAndId)
@@ -125,12 +139,15 @@ export async function validateNewTaskOptions(
 ): Promise<{ error: string; status: 400 } | undefined> {
   const results = await Promise.all(Object.entries(options ?? {}).map(async ([id, value]) => {
     const entry = newTaskOptionProviders.isSealed() && newTaskOptionProviders.get(id);
-    if (!entry || !isPlaceEnabled(NEW_TASK_OPTIONS_SEAM, id, entry.enabled, env)) return `Unknown task option: ${id}`;
+    if (!entry || !isPlaceEnabled(NEW_TASK_OPTIONS_SEAM, id, entry.enabled, env, entry.pluginName)) return `Unknown task option: ${id}`;
     return runPluginSeamAsync<string | undefined>(NEW_TASK_OPTIONS_SEAM, id, async () => {
       const result = await withPluginTimeout(Promise.resolve(entry.validate?.(projectView(project), value, env)), timeoutMs);
       if (result === undefined) return undefined;
-      return z.string().min(1).parse((result as { error?: unknown }).error);
-    }, `Invalid task option: ${id}`);
+      const error = typeof result === 'object' && result !== null ? (result as { error?: unknown }).error : undefined;
+      if (typeof error === 'string' && error.length > 0) return error;
+      warnPluginOnce(NEW_TASK_OPTIONS_SEAM, id, entry.pluginName, 'validate must return { error } or undefined');
+      return `Invalid task option: ${id}`;
+    }, `Invalid task option: ${id}`, entry.pluginName ?? id);
   }));
   const error = results.find(result => result !== undefined);
   return error ? { error, status: 400 as const } : undefined;

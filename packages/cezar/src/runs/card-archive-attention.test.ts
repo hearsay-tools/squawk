@@ -84,14 +84,16 @@ describe('Supervisor Cards attention, webhooks, projections, and 5 archive paths
       },
     });
 
-    const run = store.createRun({ title: 'root', workflow: 'quick-task', task: 't', steps: [], notify: true });
+    const run = store.createRun({ title: 'root', workflow: 'quick-task', task: 't', steps: [] });
+    store.updateRun(run.id, { notify: true });
     setRunStatus(store, run.id, RUN_STATUS.running);
     const c1 = makeCard(1);
     store.updateRun(run.id, { cards: [c1] });
     // Opening a second card must NOT fire a duplicate needs-you webhook
     store.updateRun(run.id, { cards: [c1, makeCard(2)] });
     // Combined status change + first open card in one event still emits needs-you
-    const runBoth = store.createRun({ title: 'both', workflow: 'quick-task', task: 't', steps: [], notify: true });
+    const runBoth = store.createRun({ title: 'both', workflow: 'quick-task', task: 't', steps: [] });
+    store.updateRun(runBoth.id, { notify: true });
     setRunStatus(store, runBoth.id, RUN_STATUS.running);
     setRunStatus(store, runBoth.id, RUN_STATUS.done, { cards: [makeCard(4)] });
     await webhook.idle();

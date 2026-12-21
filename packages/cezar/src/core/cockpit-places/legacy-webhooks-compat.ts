@@ -3,16 +3,9 @@
  * saved runs (`run.notify`) and persisted transcripts (`handoff`, `webhook.*`).
  * Kept isolated here so every other Cockpit Place file stays feature-blind.
  */
-import { z } from 'zod';
 import { cockpitNoteEventSchema, type CockpitNotePayload, type RunEvent } from '@open-mercato/cezar-contract/events';
 
 export const LEGACY_NOTIFY_OPTION_ID = 'notify';
-
-export const legacyInitialRunFieldsSchema = z.strictObject({
-  notify: z.boolean().optional(),
-});
-
-export type LegacyInitialRunFields = z.infer<typeof legacyInitialRunFieldsSchema>;
 
 export function ownsLegacyNotifyOption(id: string, bundledFeature: string | undefined): boolean {
   return id === LEGACY_NOTIFY_OPTION_ID && bundledFeature === 'webhooks';

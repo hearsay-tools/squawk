@@ -9,13 +9,14 @@ import {
   type CockpitPageAction,
   type CockpitTaskLine,
 } from '@open-mercato/cezar-contract/cockpit-items';
-import { createKeyedRegistry, runPluginSeam } from '../registry.ts';
+import { createKeyedRegistry, runPluginSeam, warnPluginOnce } from '../registry.ts';
 import type { RegisteredScreen } from './hosted-assets.ts';
 import {
   byOrderAndId,
   COCKPIT_PLACES_BOOT_HINT,
   isAsyncResult,
   isPlaceEnabled,
+  safeSchemaFailureReason,
   syncFunction,
   type CockpitTaskSummary,
 } from './primitives.ts';
@@ -47,13 +48,16 @@ const taskLineSchema = z.strictObject({
 });
 
 type ItemEntry =
-  | { item: CockpitNavigationItem; enabled: CockpitNavigationDefinition['enabled'] }
-  | { provider: CockpitTaskLineDefinition; paths: ReadonlySet<string>; pages: readonly string[] };
+  | { item: CockpitNavigationItem; enabled: CockpitNavigationDefinition['enabled']; pluginName?: string | undefined }
+  | { provider: CockpitTaskLineDefinition; paths: ReadonlySet<string>; pages: readonly string[]; pluginName?: string | undefined };
 
 type PageActionEntry = {
   item: CockpitPageAction;
   enabled: CockpitPageActionDefinition['enabled'];
+  pluginName?: string | undefined;
 };
+
+const TASK_LINE_FIELDS = new Set(Object.keys(cockpitTaskLineSchema.shape));
 
 export const cockpitItemsRegistry = createKeyedRegistry<string, ItemEntry>({
   name: 'Cockpit items',
@@ -74,6 +78,7 @@ export function prepareNavigationAndActions(
   paths: ReadonlySet<string>,
   screens: readonly RegisteredScreen[],
   pages: readonly string[],
+  pluginName?: string,
 ): () => void {
   const pendingItems = new Map<string, ItemEntry>();
   const pendingDestinations = new Set<string>();
@@ -99,13 +104,13 @@ export function prepareNavigationAndActions(
       throw new Error(`Cockpit navigation: conflicting destination '${key}'.`);
     }
     pendingDestinations.add(key);
-    addItem(item.id, { item, enabled });
+    addItem(item.id, { item, enabled, pluginName });
   }
 
   for (const definition of taskLineDefs) {
     const result = taskLineSchema.safeParse(definition);
     if (!result.success) throw new Error(`Cockpit task line: ${result.error.message}`);
-    addItem(result.data.id, { provider: result.data, paths, pages });
+    addItem(result.data.id, { provider: result.data, paths, pages, pluginName });
   }
 
   const pendingActions = new Map<string, PageActionEntry>();
@@ -120,7 +125,7 @@ export function prepareNavigationAndActions(
       && !pages.some(screenRoute => item.target.path === screenRoute || item.target.path.startsWith(`${screenRoute}/`))) {
       throw new Error(`Cockpit page action: '${item.id}' needs its own project screen for '${item.target.path}'.`);
     }
-    const entry: PageActionEntry = { item: structuredClone(item), enabled };
+    const entry: PageActionEntry = { item: structuredClone(item), enabled, pluginName };
     cockpitPageActionsRegistry.check(item.id, entry);
     if (pendingActions.has(item.id)) throw new Error(`Cockpit page actions: the plugin registers '${item.id}' twice.`);
     pendingActions.set(item.id, entry);
@@ -145,7 +150,7 @@ export function navigationAndActionsHealth(
     for (const entry of cockpitItemsRegistry.values()) {
       if (!('item' in entry)) continue;
       if (entry.item.target.kind === 'route' && servesCockpitLink && !servesCockpitLink(entry.item.target.path)) continue;
-      if (isPlaceEnabled('Cockpit navigation', entry.item.id, entry.enabled, env)) {
+      if (isPlaceEnabled('Cockpit navigation', entry.item.id, entry.enabled, env, entry.pluginName)) {
         navigation.push(structuredClone(entry.item));
       }
     }
@@ -155,9 +160,9 @@ export function navigationAndActionsHealth(
   const visibleActions: CockpitPageAction[] = [];
   if (cockpitPageActionsRegistry.isSealed()) {
     for (const entry of cockpitPageActionsRegistry.values()) {
-      const { enabled, item } = entry;
+      const { enabled, item, pluginName } = entry;
       if (item.target.kind === 'route' && servesCockpitLink && !servesCockpitLink(item.target.path)) continue;
-      if (isPlaceEnabled('Cockpit page action', item.id, enabled, env)) {
+      if (isPlaceEnabled('Cockpit page action', item.id, enabled, env, pluginName)) {
         visibleActions.push(structuredClone(item));
       }
     }
@@ -178,6 +183,46 @@ export function navigationAndActionsHealth(
   };
 }
 
+function parseTaskLineOutput(
+  entry: Extract<ItemEntry, { provider: CockpitTaskLineDefinition }>,
+  output: unknown,
+  servesCockpitLink?: (path: string, method?: string) => boolean,
+): CockpitTaskLine | undefined {
+  const { id: providerId } = entry.provider;
+  if (output === null || output === undefined) return undefined;
+  if (isAsyncResult(output)) {
+    warnPluginOnce('Cockpit task line', providerId, entry.pluginName, 'returned a Promise');
+    return undefined;
+  }
+  if (typeof output !== 'object' || Array.isArray(output)) {
+    warnPluginOnce('Cockpit task line', providerId, entry.pluginName, 'must return an object or null');
+    return undefined;
+  }
+  if ('id' in output) {
+    warnPluginOnce('Cockpit task line', providerId, entry.pluginName, "must not set 'id'");
+    return undefined;
+  }
+  const line = cockpitTaskLineSchema.safeParse({ ...output, id: providerId });
+  if (!line.success) {
+    warnPluginOnce('Cockpit task line', providerId, entry.pluginName, safeSchemaFailureReason(line.error.issues, TASK_LINE_FIELDS));
+    return undefined;
+  }
+  const target = line.data.link?.target;
+  if (target?.kind === 'route') {
+    if (!entry.paths.has(target.path)) {
+      warnPluginOnce('Cockpit task line', providerId, entry.pluginName, 'link route target is not owned by this plugin');
+      return undefined;
+    }
+    if (servesCockpitLink && !servesCockpitLink(target.path)) return undefined;
+  }
+  if (target?.kind === 'page'
+    && !entry.pages.some(page => target.path === page || target.path.startsWith(`${page}/`))) {
+    warnPluginOnce('Cockpit task line', providerId, entry.pluginName, 'link page target is not owned by this plugin');
+    return undefined;
+  }
+  return line.data;
+}
+
 export function evaluateTaskLines(
   summary: Readonly<CockpitTaskSummary>,
   env: NodeJS.ProcessEnv,
@@ -189,19 +234,9 @@ export function evaluateTaskLines(
     if (!('provider' in entry)) continue;
     const { render, id: providerId } = entry.provider;
     runPluginSeam('Cockpit task line', providerId, () => {
-      const output = render(summary, env);
-      if (!output || isAsyncResult(output) || 'id' in output) return;
-      const line = cockpitTaskLineSchema.safeParse({ ...output, id: providerId });
-      if (!line.success) return;
-      const target = line.data.link?.target;
-      if (target?.kind === 'route') {
-        if (!entry.paths.has(target.path)) return;
-        if (servesCockpitLink && !servesCockpitLink(target.path)) return;
-      }
-      if (target?.kind === 'page'
-        && !entry.pages.some(page => target.path === page || target.path.startsWith(`${page}/`))) return;
-      lines.push(line.data);
-    }, undefined);
+      const line = parseTaskLineOutput(entry, render(summary, env), servesCockpitLink);
+      if (line) lines.push(line);
+    }, undefined, entry.pluginName ?? providerId);
   }
   return lines;
 }

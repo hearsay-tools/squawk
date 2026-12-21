@@ -1,11 +1,10 @@
 /**
  * Type-only Hono route schema for the bundled webhooks feature (hearsay-tools/squawk#4569).
  *
- * Composed into the cockpit typed client via
- * `createSquawkClient<AppType | AutomationsAppType | ReportsAppType | WebhooksAppType>()` so
- * webhook routes live outside the server's `AppType` RPC chain while keeping compile-time
- * checking against `@open-mercato/cezar-contract`. Bidirectional parity against the real Hono
- * handlers is enforced in `packages/cezar/src/server/contract-parity.webhooks.test.ts`.
+ * Keeps webhook route types outside the server's `AppType` RPC chain while preserving compile-time
+ * checking against `@open-mercato/cezar-contract` (the cockpit no longer composes `WebhooksAppType`;
+ * Webhooks UI lives inside the plugin's own component bundle). Bidirectional parity against the real
+ * Hono handlers is enforced in `packages/cezar/src/server/contract-parity.webhooks.test.ts`.
  */
 import type { NotifyRunInput } from '@open-mercato/cezar-contract/run-requests';
 import type { RunRecord } from '@open-mercato/cezar-contract/runs';
