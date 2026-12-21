@@ -214,8 +214,9 @@ const browseInput = () => document.querySelector<HTMLInputElement>('[data-slot="
 const saveBrowse = saveRoot
 const browseError = () => document.querySelector<HTMLElement>('[data-slot="projects-browse-root-error"]')
 const confirmButton = () => document.querySelector<HTMLButtonElement>('[data-action="projects-confirm-remove"]')
+const logged = (list: readonly ApiRequest[]) => list.map(({ method, url, body }) => ({ method, url, body }))
 const deletes = () => requests.filter((r) => r.method === 'DELETE')
-const patches = () => requests.filter((r) => r.method === 'PATCH')
+const patches = () => logged(requests.filter((r) => r.method === 'PATCH'))
 const maxParallelSelect = (id: string) =>
   row(id)?.querySelector<HTMLButtonElement>('[data-slot="project-max-parallel"]')
 const tagInput = (id: string) =>
@@ -312,7 +313,7 @@ describe('Global settings → Projects', () => {
     fireEvent.change(rootInput()!, { target: { value: '~/code' } })
     fireEvent.click(saveRoot()!)
     await waitFor(() =>
-      expect(requests.filter((r) => r.method === 'PUT' && r.url === '/api/v1/workspace/config')).toMatchObject([
+      expect(logged(requests.filter((r) => r.method === 'PUT' && r.url === '/api/v1/workspace/config'))).toEqual([
         { method: 'PUT', url: '/api/v1/workspace/config', body: { projectsDir: '~/code' } },
       ]),
     )
@@ -337,7 +338,7 @@ describe('Global settings → Projects', () => {
     fireEvent.change(browseInput()!, { target: { value: '~/source' } })
     fireEvent.click(saveBrowse()!)
     await waitFor(() =>
-      expect(requests.filter((r) => r.method === 'PUT' && r.url === '/api/v1/workspace/config')).toMatchObject([
+      expect(logged(requests.filter((r) => r.method === 'PUT' && r.url === '/api/v1/workspace/config'))).toEqual([
         { method: 'PUT', url: '/api/v1/workspace/config', body: { browseRoot: '~/source' } },
       ]),
     )
@@ -404,7 +405,7 @@ describe('Global settings → Projects', () => {
     // Choosing a number PATCHes the per-project ceiling…
     await chooseOption(select!, '1')
     await waitFor(() =>
-      expect(patches()).toMatchObject([
+      expect(patches()).toEqual([
         { method: 'PATCH', url: '/api/v1/projects/shop-backend', body: { maxParallel: 1 } },
       ]),
     )
@@ -415,7 +416,7 @@ describe('Global settings → Projects', () => {
     // Selecting "Inherit" clears the override with an explicit null.
     await chooseOption(maxParallelSelect('shop-backend')!, /^Inherit workspace/)
     await waitFor(() =>
-      expect(patches().at(-1)).toMatchObject({
+      expect(patches().at(-1)).toEqual({
         method: 'PATCH',
         url: '/api/v1/projects/shop-backend',
         body: { maxParallel: null },
@@ -439,7 +440,7 @@ describe('Global settings → Projects', () => {
       fireEvent.keyDown(tagInput('shop-backend')!, { key: 'Enter' })
 
       await waitFor(() =>
-        expect(patches()).toMatchObject([
+        expect(patches()).toEqual([
           { method: 'PATCH', url: '/api/v1/projects/shop-backend', body: { tags: ['storefront'] } },
         ]),
       )

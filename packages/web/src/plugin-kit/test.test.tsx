@@ -49,9 +49,11 @@ it('reads nested rules from raw CSS', () => {
 
 it('requires an explicit 204 response instead of accepting an unhandled request', async () => {
   const onPluginApi = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockRejectedValueOnce('offline')
   renderWithCockpitKit(<div />, { onPluginApi })
   await expect(pluginApiRequest('/missing')).rejects.toThrow('Unhandled plugin request: GET /api/v1/p/default/missing')
   await expect(pluginApiRequest('/done')).resolves.toBeUndefined()
+  await expect(pluginApiRequest('/primitive')).rejects.toBe('offline')
 })
 
 it('requires exclusive use of the shared transport and releases it on unmount and cleanup', async () => {

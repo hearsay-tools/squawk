@@ -31,14 +31,22 @@ export class UnhandledApiRequestError extends Error {
 
 const passthroughErrors = new WeakSet<object>()
 
-export function markTransportPassthroughError<T>(error: T): T {
+class TransportPassthroughBox {
+  constructor(readonly value: unknown) {}
+}
+
+export function markTransportPassthroughError<T extends object>(error: T): T
+export function markTransportPassthroughError(error: unknown): unknown
+export function markTransportPassthroughError(error: unknown): unknown {
   if (error !== null && (typeof error === 'object' || typeof error === 'function')) {
     passthroughErrors.add(error as object)
+    return error
   }
-  return error
+  return new TransportPassthroughBox(error)
 }
 
 export function isTransportPassthroughError(error: unknown): boolean {
+  if (error instanceof TransportPassthroughBox) return true
   if (error instanceof DOMException && error.name === 'AbortError') return true
   if (error instanceof UnhandledApiRequestError) return true
   return (
@@ -46,6 +54,10 @@ export function isTransportPassthroughError(error: unknown): boolean {
     (typeof error === 'object' || typeof error === 'function') &&
     passthroughErrors.has(error as object)
   )
+}
+
+export function unwrapTransportPassthroughError(error: unknown): unknown {
+  return error instanceof TransportPassthroughBox ? error.value : error
 }
 
 const defaultTransport: ApiTransport = (url, init) => globalThis.fetch(url, init)

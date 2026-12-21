@@ -1,7 +1,12 @@
 import { defined } from '@open-mercato/cezar-api-client/contract/defined'
 import { invalidateLiveReads } from './live-coordinator'
 import { observeGateway } from './host-connection'
-import { isTransportPassthroughError, performTransportFetch, type ApiTransportChannel } from './transport'
+import {
+  isTransportPassthroughError,
+  performTransportFetch,
+  unwrapTransportPassthroughError,
+  type ApiTransportChannel,
+} from './transport'
 import { getMainApiBaseUrl } from '@/lib/host-context'
 import type { ActivityAppType, HostsAppType, WorkerDestroyWork, OkJson } from '@open-mercato/cezar-api-client'
 import {
@@ -345,7 +350,7 @@ export async function fetchOrThrow(
     if (response.ok && init?.method && !['GET', 'HEAD'].includes(init.method.toUpperCase())) invalidateLiveReads()
     return response
   } catch (cause) {
-    if (isTransportPassthroughError(cause)) throw cause
+    if (isTransportPassthroughError(cause)) throw unwrapTransportPassthroughError(cause)
     throw new ApiError(0, `cannot reach the Squawk server (${url})`, { hostId, cause })
   }
 }

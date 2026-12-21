@@ -84,6 +84,11 @@ describe('web client transport seam', () => {
     })
     await expect(fetchOrThrow('/api/v1/x')).rejects.toBe(marked)
 
+    setApiTransport(async () => {
+      throw markTransportPassthroughError('offline')
+    })
+    await expect(fetchOrThrow('/api/v1/x')).rejects.toBe('offline')
+
     const abortErr = new DOMException('aborted', 'AbortError')
     setApiTransport(async () => {
       throw abortErr
