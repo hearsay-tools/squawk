@@ -6,6 +6,7 @@ import { parse } from '@babel/parser';
 import { traverse } from '@babel/types';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { runtimeImports } from '../core/module-imports.testkit.ts';
+import { productIdentity } from '../home/identity.ts';
 import { buildCockpitKitRuntime } from '../../scripts/build-cockpit-kit-runtime.mjs';
 
 const cezar = resolve(import.meta.dirname, '../..');
@@ -92,6 +93,10 @@ it('keeps an external lazy import, and fails the build on a require or a static 
     const raw = entry('raw.js', "import text from './notes.txt?raw'\nexport { text }");
     await expect(buildCockpitKitRuntime(join(dir, 'raw'), { 'cockpit-kit': raw, 'cockpit-kit-test': plain }))
       .rejects.toThrow('./notes.txt?raw: the cockpit-kit test runtime loads no ?raw text');
+    const ambient = join(dir, 'ambient.ts');
+    writeFileSync(ambient, "import { shared } from './shared.js'\nexport { shared }\ndeclare const __MISSING__: string\nexport const missing = () => __MISSING__\n");
+    await expect(buildCockpitKitRuntime(join(dir, 'ambient'), { 'cockpit-kit': ambient, 'cockpit-kit-test': plain }))
+      .rejects.toThrow('The cockpit-kit runtime does not define: __MISSING__');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -100,20 +105,21 @@ it('keeps an external lazy import, and fails the build on a require or a static 
 // Node loads the package as an external plugin's Vitest run would: through its exports, outside this workspace.
 const SCREEN = `
   import { createElement, useEffect, useState } from 'react'
-  import { pluginApiRequest, useActiveProjectId } from '@hearsay-tools/squawk/cockpit-kit'
+  import { pluginApiRequest, productCommand, useActiveProjectId } from '@hearsay-tools/squawk/cockpit-kit'
   function Screen() {
     const [reply, setReply] = useState('pending')
     useEffect(() => { pluginApiRequest('/ping').then(value => setReply(value.pong), error => setReply(String(error))) }, [])
     return createElement('p', null, String(useActiveProjectId()) + ' ' + reply)
   }
   export const ui = createElement(Screen)
+  export const command = productCommand()
 `;
 const SCREEN_TEST = `
   import { JSDOM } from 'jsdom'
   const { window } = new JSDOM('<!doctype html><body></body>', { url: 'http://localhost/' })
   for (const key of Object.getOwnPropertyNames(window)) if (!(key in globalThis)) globalThis[key] = window[key]
   Object.assign(globalThis, { window, document: window.document })
-  const { ui } = await import('./screen.js')
+  const { command, ui } = await import('./screen.js')
   const { renderWithCockpitKit } = await import('@hearsay-tools/squawk/cockpit-kit/test')
   const requests = []
   const onPluginApi = request => { requests.push({ url: request.url, method: request.method }); return { pong: 'stubbed' } }
@@ -121,13 +127,13 @@ const SCREEN_TEST = `
   const view = renderWithCockpitKit(ui, { projectId: 'demo', initialEntries: ['/'], routes: children => children, onPluginApi })
   const text = await view.findByText(/stubbed|Error/).then(node => node.textContent, () => view.container.textContent)
   view.unmount()
-  process.stdout.write(JSON.stringify({ text, requests }))
+  process.stdout.write(JSON.stringify({ text, requests, command }))
   process.exit(0)
 `;
 
-it('gives a screen and its test one project scope and one plugin request stub', () => {
+it('gives a screen and its test one project scope and one plugin request stub, with the build identity', () => {
   writeFileSync(join(consumer, 'screen.js'), SCREEN);
   writeFileSync(join(consumer, 'screen.test.js'), SCREEN_TEST);
   const result = JSON.parse(execFileSync(process.execPath, ['screen.test.js'], { cwd: consumer, encoding: 'utf8' }));
-  expect(result).toEqual({ text: 'demo stubbed', requests: [{ url: '/api/v1/p/demo/ping', method: 'GET' }] });
+  expect(result).toEqual({ text: 'demo stubbed', requests: [{ url: '/api/v1/p/demo/ping', method: 'GET' }], command: productIdentity().command });
 });

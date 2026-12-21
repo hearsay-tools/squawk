@@ -4,6 +4,7 @@ import { build } from 'esbuild';
 import { readFileSync } from 'node:fs';
 import { dirname, extname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { readProductIdentity } from '../../web/product-identity.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const kit = resolve(root, '../web/src/plugin-kit');
@@ -69,17 +70,30 @@ function lazyRequire(dynamicImports) {
 
 const ENTRIES = { 'cockpit-kit': resolve(kit, 'index.ts'), 'cockpit-kit-test': resolve(kit, 'test.tsx') };
 
-const options = (out, entryPoints) => ({
-  entryPoints, outdir: out, chunkNames: 'cockpit-kit-shared', bundle: true, splitting: true, minify: true, metafile: true, absWorkingDir: root,
-  platform: 'browser', format: 'esm', target: 'es2022', jsx: 'automatic', loader: { '.css': 'empty' },
-  tsconfig: resolve(root, '../web/tsconfig.json'), external: PEERS, logLevel: 'silent',
-  // Vite replaces these in the cockpit. A published test runtime is never the e2e build.
-  define: { 'import.meta.env': JSON.stringify({ DEV: false, PROD: true, MODE: 'production' }) },
+// Every constant Vite defines in the cockpit build. A published test runtime is never the e2e build.
+const buildConstants = () => ({
+  'import.meta.env': JSON.stringify({ DEV: false, PROD: true, MODE: 'production' }),
+  __PRODUCT_IDENTITY__: JSON.stringify(readProductIdentity()),
 });
 
+const options = (out, entryPoints, define) => ({
+  entryPoints, outdir: out, chunkNames: 'cockpit-kit-shared', bundle: true, splitting: true, minify: true, metafile: true, absWorkingDir: root,
+  platform: 'browser', format: 'esm', target: 'es2022', jsx: 'automatic', loader: { '.css': 'empty' },
+  tsconfig: resolve(root, '../web/tsconfig.json'), external: PEERS, logLevel: 'silent', define,
+});
+
+const AMBIENT = /^\s*declare\s+const\s+([A-Za-z_$][\w$]*)/gm;
+
+/** A bundled `declare const` has no value at run time unless the build defines it. */
+function undefinedConstants(metafile, define) {
+  const names = Object.keys(metafile.inputs).filter(file => /\.tsx?$/.test(file) && !file.includes('node_modules/'))
+    .flatMap(file => [...read(resolve(root, file)).matchAll(AMBIENT)].map(match => match[1]));
+  return [...new Set(names)].filter(name => !(name in define)).sort();
+}
+
 // An external import() needs no chunk and stays as it is: a require() of it would throw in ESM.
-async function dynamicImports(out, entryPoints) {
-  const { metafile } = await build({ ...options(out, entryPoints), chunkNames: '[name]-[hash]', write: false, plugins: [rawImports(true)] });
+async function dynamicImports(out, entryPoints, define) {
+  const { metafile } = await build({ ...options(out, entryPoints, define), chunkNames: '[name]-[hash]', write: false, plugins: [rawImports(true)] });
   const found = new Map();
   for (const [file, { imports }] of Object.entries(metafile.inputs)) {
     const specifiers = imports.filter(item => item.kind === 'dynamic-import' && !item.external).map(item => item.original);
@@ -95,8 +109,11 @@ async function dynamicImports(out, entryPoints) {
  * import-mapped build.
  */
 export async function buildCockpitKitRuntime(out = resolve(root, 'dist'), entryPoints = ENTRIES) {
-  const lazy = await dynamicImports(out, entryPoints);
-  const { metafile } = await build({ ...options(out, entryPoints), plugins: [rawImports(false), lazyRequire(lazy)] });
+  const define = buildConstants();
+  const lazy = await dynamicImports(out, entryPoints, define);
+  const { metafile } = await build({ ...options(out, entryPoints, define), plugins: [rawImports(false), lazyRequire(lazy)] });
+  const missing = undefinedConstants(metafile, define);
+  if (missing.length) throw new Error(`The cockpit-kit runtime does not define: ${missing.join(', ')}`);
   const required = Object.values(metafile.outputs).flatMap(({ imports }) => imports.filter(item => item.external && item.kind === 'require-call'));
   if (required.length) throw new Error(`ESM cannot require external modules: ${required.map(item => item.path).join(', ')}`);
   const outputs = Object.keys(metafile.outputs).map(file => resolve(root, file)).sort();
