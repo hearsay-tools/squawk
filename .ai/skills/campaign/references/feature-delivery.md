@@ -117,6 +117,10 @@ Findings scored 4 or lower do not block; list them in the PR body
 (.ai/skills/auto-merge/SKILL.md § Arm it only after the review).
 Class-fix escalation: when two rounds in a row, of any review source, each
 find a new case of one state or lifecycle mechanism, stop patching cases.
+For agent-instruction prose, when a second round finds another unhandled state
+of the same product object, stop expanding prose, propose a product-side check,
+and keep only the durable rule in text. Get scope and design approval before
+implementing that check (CODE_REVIEW.md § Instruction prose escalation).
 Before the next round, write a state model (every state, including unknown,
 absent and terminal) and one class fix, and send both to the coordinator. A
 finding that the last class fix covers but an input missed is widening, not a
@@ -195,6 +199,14 @@ it cannot stand in for a required pre-merge check.
 Both workers and the coordinator apply this rule, on every review source:
 the pre-PR review round, the coordinator's review and PR review threads. The
 cleanup brief applies it too.
+
+For agent-instruction prose, apply
+[CODE_REVIEW.md § Instruction prose escalation](../../../../CODE_REVIEW.md#instruction-prose-escalation):
+when a second review round finds another unhandled state of the same product
+object, stop expanding the prose, propose a product-side check that enforces the
+invariant, and keep only the durable rule in text. Get the required scope and
+design approval before implementing the check. The state-model and handoff rules
+below still apply; they do not authorize a product change outside approved scope.
 
 - A **mechanism** is one state or lifecycle question, such as when a list
   loads, who owns a reprobe, or when an ask is stale.
