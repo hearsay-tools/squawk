@@ -257,7 +257,7 @@ function serve({
       },
       {
         method: 'GET',
-        path: /^\/api\/v1\/models\?runner=(.+)$/,
+        path: /^\/api\/v1\/models\?runner=([^&]+)(?:&projectId=([^&]+))?$/,
         respond: (_req, match) => {
           const runner = match![1]!
           return jsonResponse({ runner, models: hostModels[runner] ?? [], source: 'live', stale: false })
