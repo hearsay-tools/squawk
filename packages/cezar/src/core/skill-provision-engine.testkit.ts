@@ -3,8 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect } from 'vitest';
-import { waitFor } from './harness-parity-core.testkit.ts';
 import { driveRun } from './workflow-parity-core.testkit.ts';
+import { waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 import { fixedSkillCatalog } from './runner-skill-fixture.testkit.ts';
 import { hostSkillCatalogAdapters } from './host-skill-catalog.ts';
 import { RunnerSkillCatalog, type SkillCatalogQuery } from './runner-skill-catalog.ts';
@@ -26,12 +26,12 @@ async function heldTrigger(runner: string): Promise<void> {
       env: { HSQ_MOCK_STDIN_FILE: wire, HSQ_MOCK_RELEASE_FILE: release },
       beforeStart: ({ manager }) => manager.setSkillCatalog(fixedSkillCatalog([{ id: 'probe-project', name: 'Probe', path: '/listed/SKILL.md', scope: 'repo' }])),
       during: async ({ store, manager, runId }) => {
-        await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'turn.started'));
+        await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(event => event.type === 'turn.started'));
         expect(manager.sendMessage(runId, [{ type: 'text', text: '/probe-project held arguments' }])).toBe(true);
         expect(store.getRun(runId)?.queuedMessages?.[0]?.text).toBe('/probe-project held arguments');
         expect(read(wire)).not.toContain('probe-project'); // The gate holds the turn; no time-based absence wait.
         writeFileSync(release, 'baseline');
-        await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'text' && String(event.text).includes('TRIGGER-FIXTURE')));
+        await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(event => event.type === 'text' && String(event.text).includes('TRIGGER-FIXTURE')));
         expect(read(wire)).toContain('probe-project');
       },
     });
@@ -110,7 +110,7 @@ const ENGINE_CELLS: SkillProvisionEngineCells = {
   typedTrigger: runner => async () => {
     await driveRun(runner, 'baseline', run => run?.status === 'waiting', 30_000, async ({ store, manager, runId }) => {
       expect(manager.sendMessage(runId, [{ type: 'text', text: '/probe-project typed arguments' }])).toBe(true);
-      await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'text' && String(event.text).includes('TRIGGER-FIXTURE')));
+      await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(event => event.type === 'text' && String(event.text).includes('TRIGGER-FIXTURE')));
       const cwd = manager.delegationExecutionSettings(runId)?.cwd;
       if (!cwd) throw new Error('expected live session cwd');
       expect(existsSync(join(cwd, '.claude/skills'))).toBe(false);
@@ -130,14 +130,15 @@ const ENGINE_CELLS: SkillProvisionEngineCells = {
   stopDuringDiscovery: runner => async () => {
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
-    let readStarted = false;
+    let discoveryStarted!: () => void;
+    const readStarted = new Promise<void>(resolve => { discoveryStarted = resolve; });
     try {
       const result = await driveRun(runner, { prompt: 'do it' }, run => run?.status === 'cancelled', 30_000, undefined, {
         workflowDef: plannedWorkflow(skillTaskSteps('probe-project')),
         beforeStart: ({ manager }) => manager.setSkillCatalog(new RunnerSkillCatalog({ adapters: { [runner]: {
-          discover: async () => { readStarted = true; await held; return { skills: [], problems: [] }; },
+          discover: async () => { discoveryStarted(); await held; return { skills: [], problems: [] }; },
         } } })),
-        during: async ({ manager, runId }) => { await waitFor(() => readStarted); manager.cancel(runId); release(); },
+        during: async ({ manager, runId }) => { await readStarted; manager.cancel(runId); release(); },
       });
       expect(result.events.some(event => event.type === 'session')).toBe(false);
     } finally { release?.(); }

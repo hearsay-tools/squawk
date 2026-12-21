@@ -16,11 +16,11 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 import { RunStore, type RunRecord } from '../runs/store.ts';
-import { createFixtureManager, drainFixtureManagers, fixtureWork } from '../workflows/fixture-manager.testkit.ts';
+import { createFixtureManager, drainFixtureManagers, fixtureWork, waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 import { RunManager } from '../workflows/run.ts';
 import { type WorkflowDef } from '../workflows/types.ts';
 import type { WorkspaceSemaphore } from '../workspace/semaphore.ts';
-import { HARNESS_ADAPTERS, promptFor, waitFor, type ScenarioName } from './harness-parity-core.testkit.ts';
+import { HARNESS_ADAPTERS, promptFor, type ScenarioName } from './harness-parity-core.testkit.ts';
 import { observationClock } from './observation-clock.testkit.ts';
 
 const execFileAsync = promisify(execFile);
@@ -216,10 +216,10 @@ export async function driveUnavailableProvider(backend: string, scenario: Scenar
         clock = observationClock(delay => delay === 60_000 &&
           /\bhandleStreamError\b/.test(new Error().stack ?? ''));
       },
-      during: async ({ store, runId }) => {
-        // bound: the real native mock must deliver both retry frames before the
+      during: async ({ store, manager, runId }) => {
+        // The real native mock must deliver both retry frames before the
         // product's no-progress timer can report its stored latest reason.
-        await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'session.error' &&
+        await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(event => event.type === 'session.error' &&
           String(event.message).includes('Connection failed: error sending request')));
         if (clock!.captured !== 1) throw new Error(`Expected one stream retry timer, got ${clock!.captured}`);
         await clock!.advance(60_000);

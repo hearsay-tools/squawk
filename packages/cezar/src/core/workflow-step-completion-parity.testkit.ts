@@ -6,13 +6,13 @@ import { join } from 'node:path';
 import { expect, vi } from 'vitest';
 import type { RunRecord } from '@open-mercato/cezar-contract';
 import type { RunManager } from '../workflows/run.ts';
-import { promptFor, waitFor } from './harness-parity-core.testkit.ts';
+import { promptFor } from './harness-parity-core.testkit.ts';
 import { driveRun } from './workflow-parity-core.testkit.ts';
 import { RunStore } from '../runs/store.ts';
 import { IDLE_TIMEOUT_MS, NO_WAIT_NOTE, NO_WAIT_NUDGE_NOTE } from '../workflows/run.ts';
 import { AUTONOMOUS_NUDGE, noWaitNudge, STEP_NUDGE_SUFFIX } from '../workflows/turn-end.ts';
 import { workflowDefSchema } from '../workflows/types.ts';
-import { createFixtureManager, drainFixtureManagers, fixtureWork } from '../workflows/fixture-manager.testkit.ts';
+import { createFixtureManager, drainFixtureManagers, fixtureWork, waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 import { readPersistedRuns, seedRuns } from '../runs/run-store.testkit.ts';
 import { execFileSync } from 'node:child_process';
 // Its stores reach worker executions: the shipped ones (hearsay-tools/squawk#4039).
@@ -58,14 +58,14 @@ export const describeWorkflowStepCompletionParity = workflowStepCompletionParity
     const statuses = () => run().steps.filter(step => workflowDef.steps.some(def => def.id === step.id)).map(step => [step.id, step.status]);
     const notes = (message: string) => store.eventLog.readEvents(runId).filter(event => event.type === 'note' && String(event.message).startsWith(message));
     const complete = async () => {
-      await waitFor(() => finished(run()) && !manager.isActive(runId), 15_000);
+      await waitForProduct(manager, store, () => finished(run()) && !manager.isActive(runId), 15_000);
       expect(run().status).toBe('done');
       expect(statuses()).toEqual([['implement', 'done'], ['review', 'done'], ['verify', 'done']]);
       expect(store.eventLog.readEvents(runId).filter(event => event.type === 'check-output')).toMatchObject([{ stepId: 'verify', exitCode: 0 }]);
     };
     // The session closed without done: the step stays resumable and the tail never starts.
     const incomplete = async () => {
-      await waitFor(() => !manager.isActive(runId));
+      await waitForProduct(manager, store, () => !manager.isActive(runId));
       expect(run().status).toBe('waiting');
       expect(statuses()).toEqual([['implement', 'waiting'], ['review', 'pending'], ['verify', 'pending']]);
     };
@@ -101,7 +101,7 @@ export const describeWorkflowStepCompletionParity = workflowStepCompletionParity
       await incomplete();
       // A Continue whose turn signals nothing parks on the same step; only done advances it.
       expect(manager.continueRun(runId, { text: 'Carry on.' }).ok).toBe(true);
-      await waitFor(() => manager.isActive(runId) && parked(run()), 15_000);
+      await waitForProduct(manager, store, () => manager.isActive(runId) && parked(run()), 15_000);
       expect(run().steps.find(step => step.id === 'review')?.status).toBe('pending');
       expect(manager.sendMessage(runId, [{ type: 'text', text: 'Carry on. mock:cezar-done' }])).toBe(true);
       await complete();
@@ -126,7 +126,7 @@ export const describeWorkflowStepCompletionParity = workflowStepCompletionParity
       const git = (...args: string[]) => execFileSync('git', ['-C', worktreePath!, ...args]);
       git('checkout', '-q', '-b', 'elsewhere');
       expect(manager.continueRun(runId, { text: 'Carry on. mock:cezar-done' }).ok).toBe(true);
-      await waitFor(() => run().status === 'failed' && !manager.isActive(runId), 15_000);
+      await waitForProduct(manager, store, () => run().status === 'failed' && !manager.isActive(runId), 15_000);
       expect(run().error).toContain('managed worktree path is registered to refs/heads/elsewhere');
       expect(statuses()).toEqual([['implement', 'done'], ['review', 'pending'], ['verify', 'pending']]);
       // No live session after a restart: the position is read from the saved row.
