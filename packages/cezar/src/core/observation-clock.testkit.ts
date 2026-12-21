@@ -7,7 +7,7 @@ const nativeTimeout = nodeTimeout;
 const nativeClearTimeout = nodeClearTimeout;
 
 type OwnedTimer = { handle: ReturnType<typeof setTimeout>; active: boolean; fire(): void };
-type Observer = { capture(delay: number | undefined): boolean; timers: OwnedTimer[] };
+type Observer = { capture(delay: number | undefined): boolean; timers: OwnedTimer[]; onCapture?: () => void };
 const observers = new Set<Observer>();
 
 /** One fake clock serves every observer; unmatched process and drain timers keep real time. */
@@ -28,6 +28,7 @@ function installObservationClock(): void {
     const handle = fakeTimeout(invoke, args[1]);
     timer = { handle, active: true, fire() { fakeClearTimeout(handle); invoke(); } };
     for (const owner of owners) owner.timers.push(timer);
+    for (const owner of owners) owner.onCapture?.();
     return handle;
   }) as typeof setTimeout;
   // Preserve fake-timer metadata so useRealTimers restores the global functions.
@@ -39,10 +40,11 @@ function installObservationClock(): void {
   Object.assign(globalThis.clearTimeout, fakeClearTimeout);
 }
 
-/** Freeze selected product timers while native processes and their drains keep real time. */
-export function observationClock(capture: (delay: number | undefined) => boolean) {
+/** Freeze selected product timers while native processes and their drains keep real time.
+ *  `onCapture` runs after the product arms each captured timer, so a test can wait on that arm. */
+export function observationClock(capture: (delay: number | undefined) => boolean, onCapture?: () => void) {
   installObservationClock();
-  const observer: Observer = { capture, timers: [] };
+  const observer: Observer = { capture, timers: [], ...(onCapture ? { onCapture } : {}) };
   observers.add(observer);
   const clock = {
     get captured() { return observer.timers.length; },
@@ -67,7 +69,7 @@ export function observationClock(capture: (delay: number | undefined) => boolean
 }
 
 /** Every native runner owns its one-shot close timer in scheduleAutoEnd. */
-export function autoEndObservationClock() {
+export function autoEndObservationClock(onCapture?: () => void) {
   return observationClock(delay => delay === AUTO_END_DELAY_MS &&
-    /\bat (?:[^ (\n]+\.)?scheduleAutoEnd \(/.test(new Error().stack ?? ''));
+    /\bat (?:[^ (\n]+\.)?scheduleAutoEnd \(/.test(new Error().stack ?? ''), onCapture);
 }

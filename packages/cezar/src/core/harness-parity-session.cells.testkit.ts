@@ -11,9 +11,10 @@ import { mockEnvRecording } from './mock-env-record.testkit.ts';
 import { allowedToolsForStep } from '../workflows/types.ts';
 import type { AgentEvent, AgentRunSpec, AgentRunSpecField, ContentBlock, ToolGrant } from './agent-runner.ts';
 import { AGENT_RUN_SPEC_FIELDS, inputDeliveryOf } from './agent-runner-values.ts';
-import { driveSeam, exemptionFor, PINNED_SESSION_ID, resumeSessionIdFor, seedMockSession, textEvents, waitFor, type ScenarioName, type SeamObservation } from './harness-parity-core.testkit.ts';
+import { driveSeam, exemptionFor, PINNED_SESSION_ID, resumeSessionIdFor, seedMockSession, textEvents, type ScenarioName, type SeamObservation } from './harness-parity-core.testkit.ts';
 import { sessionWire } from '../workflows/runner-session-wires.testkit.ts';
 import { agentEventLog } from './agent-event-log.testkit.ts';
+import { seamEventLog } from './seam-event-log.testkit.ts';
 import type { WireRow } from '../workflows/native-session-wire.testkit.ts';
 import { describeHarnessPart, type HarnessPartScope, probeEnv, readRecording, type Cells, type HarnessGroup, type HarnessRegistrar, type HarnessRegistration, type SeamCriterion } from './harness-parity-registrar.testkit.ts';
 import { runsOn, type ParityFamilyName } from './parity-classes.testkit.ts';
@@ -109,7 +110,8 @@ const answeredInItsTurn = (v1: readonly AgentEvent[], id: string) => {
 };
 async function observeFollowOn(backend: string): Promise<FollowOnObservation> {
   const consumed: string[] = [];
-  const obs = await driveSeam(backend, 'steer-tool', {
+  const log = seamEventLog();
+  const obs = await driveSeam(backend, 'steer-tool', log.drive({
     // The OpenCode mock answers steers in a follow-on run 300 ms after the idle; other mocks ignore it.
     spec: { env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '', HSQ_MOCK_OPENCODE_FOLLOW_ON_MS: '300' } },
     sessionOptions: { onAgentInputConsumed: ids => { consumed.push(...ids); } },
@@ -117,17 +119,21 @@ async function observeFollowOn(backend: string): Promise<FollowOnObservation> {
       const turnEnded = () => v1.some(e => e.type === 'turn-end');
       const submit = async (id: string) => {
         let ack: false | Promise<void> = false;
-        await waitFor(() => (ack = session.sendAgentMessage([{ type: 'text', text: `mock:agent-echo parity ${id}` }], [id])) !== false);
+        // A refused offer is offered again on the next event or readiness hint.
+        await log.until(() => (ack = session.sendAgentMessage([{ type: 'text', text: `mock:agent-echo parity ${id}` }], [id])) !== false);
         if (ack) await ack;
       };
-      await waitFor(() => v1.some(e => e.type === 'tool-call') || turnEnded());
+      await log.until(() => v1.some(e => e.type === 'tool-call') || turnEnded());
       await submit(FOLLOW_ON_STEERED);
-      await waitFor(turnEnded);
+      await log.until(turnEnded);
       await submit(FOLLOW_ON_NEXT);
-      // bound: the red case never answers; the assertion below reports what arrived instead.
-      await waitFor(() => answeredInItsTurn(v1, FOLLOW_ON_NEXT), 10_000).catch(() => undefined);
+      let guard: ReturnType<typeof setTimeout> | undefined;
+      // bound: a hang guard only: the red case never answers; the assertion below reports what arrived instead.
+      const hang = new Promise<void>(resolve => { guard = setTimeout(resolve, 10_000); });
+      await Promise.race([log.until(() => answeredInItsTurn(v1, FOLLOW_ON_NEXT)).catch(() => undefined), hang]);
+      clearTimeout(guard);
     },
-  });
+  }));
   return { obs, consumed, observable: inputDeliveryOf(await runnersUnderTest()(backend)).consumption === 'observable' };
 }
 export const FOLLOW_ON_CRITERION: SeamCriterion<FollowOnObservation> = {
@@ -254,15 +260,16 @@ export const SESSION_GROUPS = {
         for (const resume of [false, true]) {
           it(`${backend} S14 ${resume ? 'resumes' : 'starts'} and completes repeated human messages under provider policy`, async () => {
             const resumeSessionId = resumeSessionIdFor(backend);
-            const obs = await driveSeam(backend, 'baseline', {
+            const log = seamEventLog();
+            const obs = await driveSeam(backend, 'baseline', log.drive({
               spec: { resume, ...(resumeSessionId ? { sessionId: resumeSessionId } : {}), env: { MOCK_CODEX_REQUIREMENTS: JSON.stringify({ allowedSandboxModes: ['read-only', 'workspace-write'] }), HSQ_HANDOFF_FILE: '', } },
               whileOpen: async (session, { v1 }) => {
                 for (let count = 1; count <= 3; count++) {
-                  await waitFor(() => v1.filter(e => e.type === 'turn-end').length >= count);
+                  await log.until(() => v1.filter(e => e.type === 'turn-end').length >= count);
                   if (count < 3) expect(session.sendMessage([{ type: 'text', text: `mock:agent-echo human follow-up ${count}` }])).toBe(true);
                 }
               },
-            });
+            }));
             expect(obs.v1.filter(e => e.type === 'turn-end')).toHaveLength(3);
             expect(obs.v1.filter(e => e.type === 'error')).toEqual([]);
             expect(obs.v1.filter(e => e.type === 'note' && e.message.includes('disallowed'))).toEqual([]);
@@ -272,26 +279,29 @@ export const SESSION_GROUPS = {
 
         it(`${backend} S13 auto-end checks a late hold at execution and resumes after the next admitted turn`, async () => {
           let hold = false; let checks = 0;
-          const autoEnd = autoEndObservationClock();
+          const log = seamEventLog();
+          // The product arms its auto-end timer in scheduleAutoEnd: each capture rechecks the waits
+          // once the product's call returns.
+          const autoEnd = autoEndObservationClock(() => queueMicrotask(log.wake));
           try {
-            await driveSeam(backend, 'hold', {
+            await driveSeam(backend, 'hold', log.drive({
               sessionOptions: { autoEndAfterFirstTurn: true, shouldAutoEnd: () => { checks++; return !hold; } },
               whileOpen: async (session, { v1 }) => {
-                await waitFor(() => v1.some(e => e.type === 'turn-end'));
-                await waitFor(() => autoEnd.pending === 1);
+                await log.until(() => v1.some(e => e.type === 'turn-end'));
+                await log.until(() => autoEnd.pending === 1);
                 // The runner has already armed its timer. The new wait must still veto it.
                 hold = true;
                 await autoEnd.advance(AUTO_END_DELAY_MS);
                 expect(checks).toBeGreaterThan(0); expect(session.open).toBe(true);
                 hold = false;
                 await expect(session.sendAgentMessage([{ type: 'text', text: 'mock:agent-echo admitted wake' }])).resolves.toBeUndefined();
-                await waitFor(() => v1.filter(e => e.type === 'turn-end').length >= 2);
-                await waitFor(() => autoEnd.pending === 1);
+                await log.until(() => v1.filter(e => e.type === 'turn-end').length >= 2);
+                await log.until(() => autoEnd.pending === 1);
                 await autoEnd.advance(AUTO_END_DELAY_MS);
                 await session.result;
                 expect(session.open).toBe(false); expect(checks).toBeGreaterThan(1);
               },
-            });
+            }));
           } finally { autoEnd.restore(); }
         }, 45_000);
 
@@ -301,15 +311,16 @@ export const SESSION_GROUPS = {
         // the exemption pins that the seam admits it.
         const s11 = exemptionFor('S11', backend);
         it(s11 ? `${backend} is exempt from S11 — ${s11.reason}` : `${backend} S11 non-human input cannot answer a native ask`, async () => {
-          const obs = await driveSeam(backend, runnerDefinition(backend).mock.nativeAskScenario ?? 'ask', {
+          const log = seamEventLog();
+          const obs = await driveSeam(backend, runnerDefinition(backend).mock.nativeAskScenario ?? 'ask', log.drive({
             whileOpen: async (session, { v1, v2 }) => {
-              await waitFor(() => v2.some(e => e.type === 'ask.requested') || v1.some(e => e.type === 'turn-end'));
+              await log.until(() => v2.some(e => e.type === 'ask.requested') || v1.some(e => e.type === 'turn-end'));
               const ends = v1.filter(e => e.type === 'turn-end').length;
               if (s11) {
                 expect(s11.kind).toBe('capability-absent');
                 expect(v2.some(e => e.type === 'ask.requested')).toBe(false);
                 await expect(session.sendAgentMessage([{ type: 'text', text: 'mock:agent-echo agent steering' }])).resolves.toBeUndefined();
-                await waitFor(() => textEvents(v1).some(text => text.includes('agent steering')));
+                await log.until(() => textEvents(v1).some(text => text.includes('agent steering')));
                 return;
               }
               const ask = v2.find((e): e is Extract<typeof e, { type: 'ask.requested' }> => e.type === 'ask.requested')!;
@@ -317,13 +328,13 @@ export const SESSION_GROUPS = {
               expect(session.sendMessage([{ type: 'text', text: 'must not hijack native ask' }])).toBe(false);
               expect(session.respondQuestion?.('wrong-request-id', 'Vitest')).toBe(false);
               expect(session.respondQuestion?.(ask.requestId, 'Vitest')).toBe(true);
-              await waitFor(() => v1.filter(e => e.type === 'turn-end').length > ends);
+              await log.until(() => v1.filter(e => e.type === 'turn-end').length > ends);
               // The human answer, not the refused steering, ended the asking turn.
               expect(v1.filter(e => e.type === 'turn-end')).toHaveLength(ends + 1);
               await expect(session.sendAgentMessage([{ type: 'text', text: 'mock:agent-echo agent steering' }])).resolves.toBeUndefined();
-              await waitFor(() => textEvents(v1).some(text => text.includes('agent steering')));
+              await log.until(() => textEvents(v1).some(text => text.includes('agent steering')));
             },
-          });
+          }));
           // driveSeam returns after the session result, so the wire has drained: refused steering never reached it.
           if (!s11) expect(textEvents(obs.v1).join('\n')).not.toContain('refused steering');
         }, 45_000);
@@ -332,38 +343,40 @@ export const SESSION_GROUPS = {
         // it until the turn ends. Either way the input is eventually read, and a closed session refuses.
         it(`${backend} S12 non-human input follows the runner's declared delivery mode`, async () => {
           const steer = inputDeliveryOf(await runnersUnderTest()(backend)).mode === 'steer';
-          await driveSeam(backend, 'hold', {
+          const log = seamEventLog();
+          await driveSeam(backend, 'hold', log.drive({
             whileOpen: async (session, { v1 }) => {
               let busy = session.sendAgentMessage([{ type: 'text', text: 'mock:agent-echo retried steering' }]);
               if (steer) {
                 // Startup may refuse (codex has no thread yet); the running turn then admits it.
-                if (busy === false) await waitFor(() => (busy = session.sendAgentMessage([{ type: 'text', text: 'mock:agent-echo retried steering' }])) !== false);
+                if (busy === false) await log.until(() => (busy = session.sendAgentMessage([{ type: 'text', text: 'mock:agent-echo retried steering' }])) !== false);
                 expect(v1.some(e => e.type === 'turn-end')).toBe(false);
                 await expect(busy).resolves.toBeUndefined();
               } else {
                 expect(busy).toBe(false);
-                await waitFor(() => v1.some(e => e.type === 'turn-end'));
+                await log.until(() => v1.some(e => e.type === 'turn-end'));
                 await expect(session.sendAgentMessage([{ type: 'text', text: 'mock:agent-echo retried steering' }])).resolves.toBeUndefined();
               }
-              await waitFor(() => textEvents(v1).some(text => text.includes('retried steering')));
+              await log.until(() => textEvents(v1).some(text => text.includes('retried steering')));
               session.end();
               expect(session.sendAgentMessage([{ type: 'text', text: 'closed' }])).toBe(false);
             },
-          });
+          }));
         }, 45_000);
 
         // Group 7 — mid-task follow-ups are the whole reason a session outlives a turn.
         it(
           `${backend} S5 accepts a follow-up message and completes a second turn`,
           async () => {
-            const obs = await driveSeam(backend, 'baseline', {
+            const log = seamEventLog();
+            const obs = await driveSeam(backend, 'baseline', log.drive({
               whileOpen: async (session, { v1 }) => {
-                await waitFor(() => v1.some((e) => e.type === 'turn-end'));
+                await log.until(() => v1.some((e) => e.type === 'turn-end'));
                 expect(session.open).toBe(true);
                 expect(session.sendMessage([{ type: 'text', text: 'now the second turn' }])).toBe(true);
-                await waitFor(() => v1.filter((e) => e.type === 'turn-end').length >= 2);
+                await log.until(() => v1.filter((e) => e.type === 'turn-end').length >= 2);
               },
-            });
+            }));
             expect(obs.v1.filter((e) => e.type === 'turn-end').length).toBeGreaterThanOrEqual(2);
           },
           45_000,
@@ -373,12 +386,13 @@ export const SESSION_GROUPS = {
         it(
           `${backend} S6 settles result on interrupt without reporting an agent error`,
           async () => {
-            const obs = await driveSeam(backend, 'baseline', {
+            const log = seamEventLog();
+            const obs = await driveSeam(backend, 'baseline', log.drive({
               whileOpen: async (session, { v1 }) => {
-                await waitFor(() => v1.some((e) => e.type === 'text'));
+                await log.until(() => v1.some((e) => e.type === 'text'));
                 session.interrupt();
               },
-            });
+            }));
             expect(obs.v1.some((e) => e.type === 'error')).toBe(false);
             expect(obs.v2.some((e) => e.type === 'turn.completed' && e.stopReason === 'error')).toBe(
               false,
@@ -561,7 +575,7 @@ export const SESSION_GROUPS = {
               const name = `probe-${n++}`;
               const policy = runnerDefinition(backend).mock.toolGrantObservation === 'permission-policy';
               const obs = await driveSeam(backend, 'baseline', {
-                ...(policy ? { whileOpen: allowProbePermissions } : {}),
+                ...(policy ? allowProbePermissions() : {}),
                 spec: { cwd: dir, sessionId: undefined, ...spec, env: { ...probeEnv(name), ...(policy ? { HSQ_MOCK_PERMISSION_PROBE: '1' } : {}), ...spec.env } },
               });
               expect(obs.v1.filter((e) => e.type === 'error')).toEqual([]);

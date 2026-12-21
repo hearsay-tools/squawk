@@ -1,10 +1,12 @@
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import type { AgentSession } from '../../core/agent-runner.ts';
-import { driveSeam, waitFor } from '../../core/harness-parity-core.testkit.ts';
+import { driveSeam } from '../../core/harness-parity-core.testkit.ts';
+import { seamEventLog } from '../../core/seam-event-log.testkit.ts';
+import { fileIncludes } from '../../file-text.testkit.ts';
 import { nativeRecording, sessionWire } from '../../workflows/runner-session-wires.testkit.ts';
 import { OmpRunner } from './omp-runner.ts';
 import { onlyRunner, useRunners } from '../../core/runners-under-test.testkit.ts';
@@ -37,13 +39,13 @@ it.each(['human', 'agent'] as const)('correlates an omp expanded mid-turn %s tri
   const dir = mkdtempSync(join(tmpdir(), 'omp-skill-consumption-'));
   const gate = join(dir, 'release');
   const stdin = join(dir, 'stdin.ndjson');
-  const steerAdmitted = () => existsSync(stdin) && readFileSync(stdin, 'utf8').includes('"streamingBehavior":"steer"');
   const consumed: string[] = [];
   let live: AgentSession | undefined;
   let heldAtReply: boolean | undefined;
   let consumedAtReply: string[] = [];
   try {
-    const obs = await driveSeam('omp', 'steer-tool', {
+    const log = seamEventLog();
+    const obs = await driveSeam('omp', 'steer-tool', log.drive({
       spec: { env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_STEER_GATE: gate, HSQ_MOCK_STDIN_FILE: stdin } },
       sessionOptions: { onAgentInputConsumed: ids => consumed.push(...ids) },
       onEvent: entry => {
@@ -54,7 +56,7 @@ it.each(['human', 'agent'] as const)('correlates an omp expanded mid-turn %s tri
       },
       whileOpen: async (session, { v1 }) => {
         live = session;
-        await waitFor(() => v1.some(event => event.type === 'tool-call'));
+        await log.until(() => v1.some(event => event.type === 'tool-call'));
         const content = [{ type: 'skill' as const, id: 'probe-project', args: 'mid-turn </skill> arguments  ' }];
         if (origin === 'human') {
           expect(session.sendMessage(content)).toBe(true);
@@ -65,11 +67,11 @@ it.each(['human', 'agent'] as const)('correlates an omp expanded mid-turn %s tri
           await ack;
         }
         // The mock admits the steer into the held turn before the gate lets that turn end.
-        await waitFor(steerAdmitted);
+        await fileIncludes(stdin, '"streamingBehavior":"steer"');
         writeFileSync(gate, '');
-        await waitFor(() => v1.some(event => event.type === 'turn-end'));
+        await log.until(() => v1.some(event => event.type === 'turn-end'));
       },
-    });
+    }));
     const expanded = obs.v2.filter(event => event.type === 'item.completed' && event.item.kind === 'message' && event.item.role === 'user');
     expect(expanded).toMatchObject([{ item: { skillInput: { id: expect.any(String), source: origin } } }]);
     expect(obs.v1.filter(event => event.type === 'error')).toEqual([]);
@@ -123,7 +125,8 @@ it('omits resumeFallbackContextPrefix on a resumed omp session and injects it wh
     expect(fallbackPrompts).toContain('keep going');
 
     for (const file of [argsFile, stdinFile]) writeFileSync(file, '');
-    await driveSeam('omp', 'baseline', {
+    const follow = seamEventLog();
+    await driveSeam('omp', 'baseline', follow.drive({
       spec: {
         cwd: dir, userPrompt: 'continue opening', resume: true, sessionId: first.result.sessionId,
         resumeFallbackContextPrefix: contextPrefix,
@@ -132,10 +135,10 @@ it('omits resumeFallbackContextPrefix on a resumed omp session and injects it wh
       whileOpen: async (session, { v1 }) => {
         expect(session.sendMessage([{ type: 'text', text: 'immediate human follow-up' }])).toBe(true);
         expect(session.holdsHumanInput()).toBe(true);
-        await waitFor(() => v1.filter(event => event.type === 'turn-end').length >= 2);
+        await follow.until(() => v1.filter(event => event.type === 'turn-end').length >= 2);
         expect(session.holdsHumanInput()).toBe(false);
       },
-    });
+    }));
     expect(sessionWire('omp').prompts(nativeRecording(argsFile, stdinFile))).toEqual([
       'continue opening',
       'immediate human follow-up',
