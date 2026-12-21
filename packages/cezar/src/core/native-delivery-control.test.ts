@@ -455,6 +455,8 @@ it('pi keeps turn framing for a prompt queued behind a held response', async () 
             if (control.held()) resolve();
           })]);
         } finally { marker.close(); }
+        // Frames that settle without the hold would compare two ordinary runs.
+        expect(control.held(), 'the mock held the first prompt').toBe(true);
         control.release();
       }
       await framed;
