@@ -41,8 +41,10 @@ judgement. Review threads that need a person have no card; the agent asks in pro
   the `merge_pr` refusal without a brief on `set`, for saved cards without a brief, for the thread
   checks at `set`, for `card_changed` on every view, and for every Both ends row; browser E2E screenshots of both views at
   desktop size and 360 × 640, light and dark.
-- **Failure:** `squawk_action set kind: merge_pr` without `brief.summary` or without one `verified`
-  item is refused with `brief_required`, naming the missing fields. A thread that is not in the
+- **Failure:** `squawk_action set kind: merge_pr` without `brief` or without `expectedHeadSha` is
+  refused by `checkCreate` with `brief_required`. A `brief` that is present but malformed (no
+  `summary`, an empty `verified`) fails the schema first with `invalid_request`, and the issue names
+  the field. A thread that is not in the
   card's pull request is refused at `set` with `invalid_request`. A submit after the agent changed the
   card is refused with `card_changed`.
 
@@ -208,6 +210,22 @@ Card on task T, submitted by the operator. Delivery follows `deliverCardOutcome`
 | Restart | As the Crash consistency table | As the Crash consistency table. |
 | Other process owns T | Refused by the run-family fence | None. |
 | Unreadable record | Refused, `unavailable` | None. |
+
+## Transitions out
+
+The card adds no run state and no exit. Its outcome uses the existing exits only: an agent input
+for a live run, and the existing Continue (`continueRun` from `deliverContinueOutcome`,
+`card-delivery.ts:189–225`) for a settled one, with the refusals listed in Both ends.
+
+## Resume cases
+
+| Case | What resumes it, and the step, session and runner | Behavior at shipped defaults |
+| --- | --- | --- |
+| Queued continuation across a restart | A submitted card with `deliveryPending` is delivered again at recovery; the Continue resumes the run's current step and its session on that step's runner | The outcome text arrives once: notice ids and the accepted-continuation check (`hasAcceptedCardContinuation`) prevent a second copy. |
+| Continuation with no session | `deliverContinueOutcome` gets `no_session` | The refusal is returned with the submit answer and shown; the outcome stays on the card. |
+| Mixed-runner workflow step | The Continue resumes the current step on its runner; a new step's session is fresh | A fresh session also gets the task brief ([Task brief](2026-12-22-task-brief.md) §5). |
+| Multi-step workflow resumed mid-way | The Continue resumes the held step | As above. |
+| Human Continue racing the delivery | Whichever Continue is accepted first launches; the other sees an active run | `activeContinueRace` turns the card's Continue into an agent input for the now-live run (`card-delivery.ts:209–212`), so the outcome is not lost. |
 
 ## Plan
 

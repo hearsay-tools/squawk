@@ -132,7 +132,7 @@ Computed when read, never stored. Each source fails alone and shows "unavailable
 | --- | --- | --- |
 | Task thread **Brief** tab, `/tasks/:id/brief` | Report sections, then facts. "Updated N ago", a "changed since" note when stale, **Final note** when done. Light by default. **Publish** saves an HTML snapshot as a task artifact, which opens as the existing artifact tab (`/tasks/:id/report/:artifactId`). | Operator |
 | Task rows (Tasks, sidebar) | The headline, in place of the removed Progress log preview line | Operator |
-| `hsq message tasks` | Entries with `accepts: true` add `headline`, `state` and `reportUpdatedAt`; entries with `accepts: false` (messaging off on that task) add nothing. Changes `toRunSummary` (`contract/src/runs.ts:736`), the discovery schema and its projection (`contract/src/discovery.ts:25–35`, `task-discovery.ts:20–26`). | Unchanged gate: a root caller with messaging on, same project (`task-discovery.ts:13–15`) |
+| `hsq message tasks` | Each entry adds `headline`, `state` and `reportUpdatedAt` when that task has messaging on (`messagingAllowed`, `task-discovery.ts:21`), whatever its status; an entry for a task with messaging off adds nothing. `accepts` is not the gate: it is also false for settled, stopping and finishing tasks (`task-discovery.ts:22`). Changes `toRunSummary` (`contract/src/runs.ts:736`), the discovery schema and its projection (`contract/src/discovery.ts:25–35`, `task-discovery.ts:20–26`). | Unchanged gate: a root caller with messaging on, same project (`task-discovery.ts:13–15`) |
 | `GET /runs/:id/brief`, `hsq task brief <id>`, `task_status { includeBrief: true }` | The brief as Markdown | Operator. A task actor (active, `task-actor-policy.ts:192–195`) when the target is itself (a new rule: `mayOperate` refuses self, `runs/task-rights.ts:129–133`) or when `mayOperate` allows it: its direct supervisor or a family-record holder (`task-rights.ts:154–158`). Added to `TASK_ACTOR_ALLOWED_ROUTES`. A worker does not read its parent's. |
 | Fresh-session opening | `<cezar-context id="brief">` (§5) | The session's own task |
 
@@ -171,6 +171,29 @@ the paths.
   A successful native resume records nothing.
 - The system prompt says once: "When your opening message has a `brief` block, it is how this task
   stood when this session started."
+
+## Tool-list kinds
+
+`squawk_report` is served by the Squawk MCP server beside `squawk_wait`. It joins the Squawk tool
+list in `squawkNames` (`tool-grant-parity-cells.testkit.ts:81–84`), so the `{squawk-mcp}` and
+`{squawk}` placeholders of every golden gain it.
+
+| Case (`TOOL_GRANT_CASES`) | Emitted runner flags | `squawk_report` callable at shipped defaults |
+| --- | --- | --- |
+| TG1 an unset grant | Each runner's golden for TG1, with the Squawk placeholder one name longer | Wherever `squawk_wait` is |
+| TG2 the step default | As TG1 | Wherever `squawk_wait` is |
+| TG3 a list inherited from another runner's default | As TG1 | Wherever `squawk_wait` is |
+| TG4 a hand-written copy of the default | As TG1 | Wherever `squawk_wait` is |
+| TG5 the default plus a built-in | As TG1 | Wherever `squawk_wait` is |
+| TG6 the default plus an `mcp__` name | As TG1 | Wherever `squawk_wait` is |
+| TG7 a narrowed list | Claude `--allowedTools Read,Grep,{squawk-mcp}`; OMP `--tools read,grep,{squawk}`; others per golden | Wherever `squawk_wait` is; antigravity denies per its golden |
+| TG8 an empty list | Claude `--tools "" --allowedTools {squawk-mcp}`; OMP `--no-tools` (no Squawk tools, `omp-runner.test.ts:182`) | Claude: yes. OMP: no, as `squawk_wait`. Others per golden |
+| TG9 the step default with a `bashAllowlist` | As TG1 | Wherever `squawk_wait` is |
+| TG10 an unset grant with a `bashAllowlist` | As TG1 | Wherever `squawk_wait` is |
+
+The rule: `squawk_report` is callable exactly where `squawk_wait` is, on every runner and case. No
+runner gets a new flag. The golden cells pin each case on each runner; a session without
+`squawk_report` simply has no report, and the brief shows "No report yet".
 
 ## Saved data
 
@@ -224,6 +247,7 @@ Target T's state:
 | Other process owns T | Read-only read of the run row, as other `GET /runs/:id/*` routes | Unchanged |
 | Unreadable record | The decoder drops an invalid `report`; the brief shows facts only. A run that does not decode: `unavailable` | Listed without headline, or not listed, as today |
 | Messaging off on T | Unchanged | Listed with `accepts: false`, without report fields |
+| Settled, stopping or finishing T with messaging on | Unchanged | Listed with `accepts: false` and with report fields |
 
 ## Lock and ownership
 

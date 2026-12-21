@@ -125,11 +125,12 @@ After this change:
   result, a Continue) when the newest autosave SHA differs from `run.autosaveNoticeSha`. It never
   starts a turn or wakes a parked task by itself. Squawk stores the SHA after the runner accepted the
   input. A crash in between sends the same notice once more, which is harmless.
-- **How:** at launch, a separate context block `<cezar-context id="squawk-notices">` before the
-  opening text; with a later input, a separate paragraph after that input's text, starting with
-  `SUPERVISOR_NOTICE_PREFIX` (`supervisor-notices.ts:16`). Neither is placed before the user's
-  text, so a message that starts with a native `/command` (`launch-context.ts:194–198`) is not
-  changed. `squawk-notices` becomes a reserved context id.
+- **How:** always after the input's own text, never before it: a separate paragraph that starts
+  with `SUPERVISOR_NOTICE_PREFIX` (`supervisor-notices.ts:16`), at launch after the opening text and
+  later after that input's text. A message that starts with a native `/command`
+  (`launch-context.ts:194–198`) keeps it at character zero. When the runner sends a slash-command
+  opening without any appended text (as it drops the context prefix today), the notice waits for
+  the next input.
 - **Text:** "Squawk made N autosave commit(s) on your branch, newest `<sha>`." When the worktree
   exists, has the task branch checked out, and HEAD equals that SHA, it adds: "To fold it into your
   next commit, run `git reset --soft <sha>~1`." Otherwise no command: a reset would also drop later
@@ -159,6 +160,20 @@ with `*.ndjson`. Run `node scripts/readers.mjs 'HSQ_HANDOFF_FILE' 'HSQ_TASK_DIR'
 | `continuationMessage.text` equal to the old `RESTART_CONTINUATION_PROMPT` | `run-control.ts:365` and `continuation-admission.ts:176–178` accept the old and the new text. Each keeps its other conditions: `origin: 'lifecycle'` on a recovered message, or, without one, a deferred Continue with no conversation and no answer input. Text a person typed stays verbatim. |
 | Project migration journal entries with `kind: 'handoff'` | The schema still parses them. Recovery (`steps.ts:266–274`) today requires a regular file; it changes to skip the entry when the file is missing, and to apply it otherwise. |
 | User `context.yaml` rules with `{{handoff.path}}` or `id: handoff` | `{{handoff.path}}` is an unknown variable: the rule is skipped with that error. `id: handoff` becomes a valid id. |
+
+## Crash consistency
+
+| Transition | Persisted writes in order | Interruption | State left on disk | Recovery trigger and step | Recovered state |
+| --- | --- | --- | --- | --- | --- |
+| Upgrade copy | 1. temp file in `<id>-notes/` 2. rename to `handoff.md` | Before 1 | No copy | The next launch copies | Copy exists |
+| | | After 1, before 2 | A temp file, no `handoff.md` | The next launch removes stale temp files of this name and copies again | Copy exists |
+| | | After 2 | Copy exists | None | Copy exists |
+| Upgrade notice | 1. input with the notice accepted by the runner 2. `run.handoffRetiredNoticeAt` | Before 1 | No notice, no flag | The next input carries it | Notice sent once, flag set |
+| | | After 1, before 2 | Notice sent, no flag | The next input carries it again | Notice sent twice at most, flag set |
+| Autosave notice | 1. input with the notice accepted 2. `run.autosaveNoticeSha` | Before 1 | Old SHA | The next launch or input carries it | Notice sent, SHA set |
+| | | After 1, before 2 | Notice sent, old SHA | The next launch or input carries it again | Sent twice at most, SHA set |
+| Repeated recovery | Same | A crash during each retry | As above | Each launch or input repeats the same check | Converges: each step is idempotent or harmless when repeated |
+| No live session | — | — | — | The copy and both flags are read at the next launch or input; nothing runs without a session | As above |
 
 ## Removed rule text
 
