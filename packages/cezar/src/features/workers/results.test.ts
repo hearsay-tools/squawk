@@ -100,8 +100,13 @@ describe('parent-owned collected worker results', () => {
   });
   it('rejects collection that races a new accepted execution revision', async () => {
     const run = await worker();
+    // The new revision lands while collect builds the result from its snapshot.
+    const readEvents = f.store.eventLog.readEventsAsync.bind(f.store.eventLog);
+    vi.spyOn(f.store.eventLog, 'readEventsAsync').mockImplementationOnce(async (...args) => {
+      f.store.commitWorkerContinuation(run.id, 'continue-line');
+      return readEvents(...args);
+    });
     const collecting = f.service.collect(f.caller, { workerId: run.id });
-    f.store.commitWorkerContinuation(run.id, 'continue-line');
     await expect(collecting).rejects.toMatchObject({ code: 'incompatible_state' });
     expect(f.store.taskResults.read(run.id, { parentId: f.parent.id })).toBeUndefined();
   });

@@ -278,6 +278,7 @@ function createTaskActorWriteRoutes(
               c.get('caller'),
               c.req.valid('param').id,
               c.req.valid('query'),
+              resolveCleanup(c.get('sessionProject'), c.get('sessionCleanup')),
             ),
             200,
           );

@@ -318,8 +318,8 @@ export class TaskSessionClient {
   }
 
   async collect(caller: Caller, { workerId }: { workerId: string }) {
-    const { project } = this.projectFor(caller.projectId);
-    await acknowledgeTaskActorResult(project, caller, workerId);
+    const { project, cleanup } = this.projectFor(caller.projectId);
+    await acknowledgeTaskActorResult(project, caller, workerId, {}, cleanup);
     const actorRun = project.store.getRun(caller.runId);
     const family = familyRecordOf(actorRun, id => project.store.getRun(id));
     const stored = family ? project.store.taskResults.read(workerId, { parentId: family.id }) : undefined;

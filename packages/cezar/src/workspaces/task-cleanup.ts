@@ -56,6 +56,8 @@ export type TaskCleanupPort = {
   request(workerId: string, check: () => RunRecord, options?: DestroyOptions): Promise<TaskCleanupResult>;
   retryDueAt?(workerId: string): string | undefined;
   armAfterRecovery(): void;
+  /** Runs `operation` while no cleanup of the worker writes it: every cleanup write takes this hold. */
+  holdWorker<T>(workerId: string, operation: () => Promise<T>): Promise<T>;
   detach(): void;
 };
 
@@ -200,6 +202,10 @@ export class TaskCleanup implements TaskCleanupPort {
       const run = this.project.store.getRun(id);
       if (run && failedBeforeFirstStep(this.project.store, run)) this.releaseFailedStart(id);
     }
+  }
+
+  holdWorker<T>(workerId: string, operation: () => Promise<T>): Promise<T> {
+    return this.serialized(`worker:${this.project.id}:${workerId}`, operation);
   }
 
   detach(): void {

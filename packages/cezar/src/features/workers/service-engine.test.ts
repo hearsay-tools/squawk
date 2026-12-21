@@ -70,12 +70,12 @@ describe('delegation service durable authority', () => {
     expect(await f.service.cancelWait(f.caller, { waitId })).toEqual(settled);
     expect(f.store.getRun(f.parent.id)).toEqual(before);
   });
-  it('collect settles a worker whose crashed generation left no live process (#469)', async () => {
+  // A failed start is released by cleanup once collect settles it (hearsay-tools/squawk#3817):
+  // collect must hold the worker against that release (hearsay-tools/squawk#5603).
+  it.each([{ stepStarted: true }, { stepStarted: false }])('collect settles a worker whose crashed generation left no live process (#469), step started: $stepStarted', async ({ stepStarted }) => {
     const { workerId } = await f.service.spawn(f.caller, input());
     const generation = f.store.taskExecutions.commitTaskExecutionStart(workerId, { subject: 'worker' });
-    // The crashed generation ran its agent: a worker that failed before its first step would be
-    // released by cleanup on the settle (hearsay-tools/squawk#3817), and that destroy would race this collect.
-    f.store.updateStep(workerId, f.store.getRun(workerId)!.steps[0]!.id, { startedAt: new Date().toISOString() });
+    if (stepStarted) f.store.updateStep(workerId, f.store.getRun(workerId)!.steps[0]!.id, { startedAt: new Date().toISOString() });
     setRunStatus(f.store, workerId, RUN_STATUS.failed, { finishedAt: new Date().toISOString() });
     const record = join(f.root, '.ai/squawk/runs', `${workerId}.processes.json`);
     const dead = spawn(process.execPath, ['-e', '']); await new Promise(resolve => dead.once('exit', resolve));

@@ -245,11 +245,25 @@ function commitRetainedAckResponse(
   });
 }
 
+/** Collect holds the worker against its cleanup: the settle below can end a failed start's
+ * execution, and the release that starts (hearsay-tools/squawk#3817) would write the worker
+ * while its result is built. */
 export async function acknowledgeTaskActorResult(
   project: SessionProject,
   caller: Caller,
   id: string,
   query: TaskResultQuery = {},
+  cleanup?: TaskCleanupPort,
+): Promise<TaskResultAcknowledgeResponse> {
+  if (!cleanup) return acknowledgeHeld(project, caller, id, query);
+  return cleanup.holdWorker(id, () => acknowledgeHeld(project, caller, id, query));
+}
+
+async function acknowledgeHeld(
+  project: SessionProject,
+  caller: Caller,
+  id: string,
+  query: TaskResultQuery,
 ): Promise<TaskResultAcknowledgeResponse> {
   const includeDiff = query.includeDiff === '1';
   const maxChars = query.maxChars ?? TASK_RESULT_DIFF_DEFAULT_MAX_CHARS;
