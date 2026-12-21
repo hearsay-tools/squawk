@@ -384,7 +384,8 @@ export async function loadManagedPlugins({ home, squawkVersion = runningSquawkVe
   for (const entry of entries) {
     const path = installedReleasePath(home, entry);
     try {
-      const holder = report.loaded.find(plugin => plugin.name === entry.id);
+      // The schema keeps ids unique within plugins.json; this pass's own loads count as loaded too.
+      const holder = [...report.loaded, ...loaded].find(plugin => plugin.name === entry.id);
       if (holder) throw new PluginLoadFailure('setup', `the ${holder.source} plugin "${entry.id}" is already loaded with this name`);
       const contributions = await loadInstalledPlugin(home, entry, path, squawkVersion);
       loaded.push(Object.freeze({ name: entry.id, source: 'installed' as const, path, version: entry.version, contributions }));

@@ -542,6 +542,26 @@ describe('loadManagedPlugins', () => {
     expect(report.failed).toEqual([]);
   });
 
+  it('refuses two plugins.json keys that name one id as trust-corrupt, so the plugin never imports twice', async () => {
+    const home = Home.sandbox(storeRoot());
+    const plugin = installed(home, 'x');
+    Home.seed(home, home.pluginsManifest, { schemaVersion: 1, plugins: { a: plugin.entry, b: plugin.entry } });
+    const { report, warnings } = await loadManaged(home);
+    expect(runs()).toEqual([]);
+    expect(report.loaded).toEqual([]);
+    expect(report.failed.map(entry => [entry.name, entry.reason])).toEqual([['plugins.json', 'trust-corrupt']]);
+    expect(warnings).toEqual([expect.stringContaining('each plugins key must equal its entry id')]);
+    expect(existsSync(join(home.installedPlugins, '.leases'))).toBe(false);
+  });
+
+  it('reads the running version from packages/cezar/package.json', async () => {
+    const loader = await import('./loader.ts');
+    const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { name: string; version: string };
+    expect(pkg.name).toBe('@wjarka/cezarion');
+    expect(loader.runningSquawkVersion()).toBe(pkg.version);
+    expect(loader.runningSquawkVersion()).not.toBe('0.0.0');
+  });
+
   it('loads installed plugins in code-point order of id', async () => {
     const home = Home.sandbox(storeRoot());
     trustPlugins(home, [installed(home, 'zeta'), installed(home, 'a.b'), installed(home, 'a-b')]);
