@@ -40,10 +40,8 @@ export function useTaskThreads(id: string | undefined): {
  * is `/tasks/:id/overview/*`; the sub-path picks the view (`activityView`). At
  * `/tasks/:id/overview/agent/:agentId` the list gives way to that subagent under a back row
  * (hearsay-tools/squawk#4712). A route that names no agent of the task shows the list, once the
- * history that can hold the agent has loaded (`canLoadOlderPage`); the URL does not change. At
- * `/tasks/:id/overview/task/:taskId` it gives way to a supervised task's read-only transcript
- * (hearsay-tools/squawk#4713); an id that `RunRelationships` does not list as supervised by this
- * task shows the list, once the relationships have loaded.
+ * history that can hold the agent has loaded (`canLoadOlderPage`); the URL does not change.
+ * Supervised workers open on their own `/tasks/:workerId` page (hearsay-tools/squawk#5641).
  */
 export function TaskActivityView({ placement }: { placement: 'page' | 'side' }) {
   const { id } = useParams<{ id: string }>()

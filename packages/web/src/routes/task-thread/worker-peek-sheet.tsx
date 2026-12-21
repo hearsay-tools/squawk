@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { EyeIcon } from 'lucide-react'
 
 import type { WorkerInspection } from '@open-mercato/cezar-api-client'
@@ -7,7 +7,7 @@ import { useRun } from '@/api/queries'
 import { useRunHistory } from '@/api/run-history'
 import { CodedTitle } from '@/components/squawk-code'
 import { Button } from '@/components/ui/button'
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Link } from '@/lib/project-router'
 import { runTitle } from '@/lib/task-groups'
 
@@ -16,35 +16,39 @@ import { WorkerGlyph, shownWorkerStatus, workerAgentLine, workerStatusLabel, typ
 import { reduceThreadOnce } from './shared-thread'
 import { TaskTranscript } from './task-transcript'
 
-/** Secondary Peek trigger on a worker row (hearsay-tools/squawk#5641): reuses the same `<Sheet>` +
- *  `<TaskTranscript>` mechanism as `PeekSession` on Needs you, so operators can inspect a worker's
- *  live transcript without leaving the parent Overview or changing the URL. */
-export function WorkerPeekButton({ workerId, worker, shown, title }: {
-  workerId: string
+/** Secondary Peek button on a worker row (hearsay-tools/squawk#5641). State is owned by
+ *  `WorkerRoster` so a worker moving from `In progress` to `Finished` never closes an open sheet. */
+export function WorkerPeekTrigger({ workerId, onPeek }: { workerId: string; onPeek: () => void }) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      data-slot="worker-peek-trigger"
+      aria-label={`Peek at worker ${workerId}`}
+      title="Peek at session"
+      className="shrink-0 text-muted-foreground hover:text-foreground"
+      onClick={onPeek}
+    >
+      <EyeIcon aria-hidden="true" className="size-3.5" />
+    </Button>
+  )
+}
+
+/** Controlled `<Sheet>` reusing the same `<TaskTranscript>` mechanism as `PeekSession` on Needs you. */
+export function WorkerPeekSheet({ workerId, worker, shown, title, onClose }: {
+  workerId: string | null
   worker: WorkerInspection | undefined
   shown: ShownWorkerStatus | undefined
   title: ReactNode
+  onClose: () => void
 }) {
-  const [open, setOpen] = useState(false)
   const agent = worker ? workerAgentLine(worker) : undefined
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          data-slot="worker-peek-trigger"
-          aria-label={`Peek at worker ${workerId}`}
-          title="Peek at session"
-          className="shrink-0 text-muted-foreground hover:text-foreground"
-        >
-          <EyeIcon aria-hidden="true" className="size-3.5" />
-        </Button>
-      </SheetTrigger>
+    <Sheet open={workerId !== null} onOpenChange={(next) => { if (!next) onClose() }}>
       <SheetContent size="task" className="gap-0" aria-describedby={undefined}>
-        {open ? (
-          <WorkerPeekBody workerId={workerId} worker={worker} shown={shown} title={title} agent={agent} onNavigate={() => setOpen(false)} />
+        {workerId !== null ? (
+          <WorkerPeekBody key={workerId} workerId={workerId} worker={worker} shown={shown} title={title} agent={agent} onNavigate={onClose} />
         ) : null}
       </SheetContent>
     </Sheet>

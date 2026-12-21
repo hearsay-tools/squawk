@@ -63,14 +63,16 @@ function SiblingWorkerSwitcher({ parentId, parentDelegation, currentRunId }: {
   currentRunId: string
 }) {
   const [open, setOpen] = useState(false)
-  const knownCount = parentDelegation?.role === 'root' ? parentDelegation.receipts.length : 0
-  // Only fetch relationships once the menu opens (already cached when navigating from parent Overview).
-  const relationships = useRunRelationships(parentId, { enabled: open && knownCount >= 2 })
+  const isRootWithSiblings = parentDelegation?.role === 'root' && parentDelegation.receipts.length >= 2
+  const isSupervisingWorker = parentDelegation?.role === 'worker' && parentDelegation.spawnGrant !== undefined
+  // Root parents know their sibling count from receipts, so relationships fetch lazily on menu open.
+  // Worker supervisors lack root receipts, so we read their relationships only when they hold a spawn grant.
+  const relationships = useRunRelationships(parentId, { enabled: isSupervisingWorker || (open && isRootWithSiblings) })
   const titleOfRun = useRelatedRunTitle(relationships.data)
   const shownStatus = useShownWorkerStatus()
-  if (knownCount < 2) return null
   const workers = new Map(relationships.data?.workers.map(worker => [worker.workerId, worker]))
   const ids = workerIdsOf(parentDelegation, relationships.data)
+  if (ids.length < 2) return null
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>

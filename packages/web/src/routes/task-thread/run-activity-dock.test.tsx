@@ -306,9 +306,9 @@ describe('RunActivityDock — the workers section', () => {
     expect(rows[0]!.textContent).toContain('auditing stale roles')
     expect(rows[0]!.textContent?.toLowerCase()).toContain('done')
     expect(rows[1]!.textContent?.toLowerCase()).toContain('cancelled')
-    // A supervised task opens inside Activity (hearsay-tools/squawk#4713).
+    // A supervised task opens directly on its own page (hearsay-tools/squawk#5641).
     expect(screen.getByRole('link', { name: `Worker task ${doneWorkerId}` }).getAttribute('href')).toBe(
-      `/p/sample/tasks/${root.id}/overview/task/${doneWorkerId}`,
+      `/p/sample/tasks/${doneWorkerId}`,
     )
   })
 

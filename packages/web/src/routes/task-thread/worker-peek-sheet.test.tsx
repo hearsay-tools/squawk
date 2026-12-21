@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { workerInspectionSchema } from '@open-mercato/cezar-api-client/contract/delegation'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -9,7 +10,7 @@ import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { createQueryClient } from '@/api/query-client'
 import type { ApiRun, WorkerInspection } from '@open-mercato/cezar-api-client'
 
-import { WorkerPeekButton } from './worker-peek-sheet'
+import { WorkerPeekSheet, WorkerPeekTrigger } from './worker-peek-sheet'
 
 vi.mock('./task-transcript', () => ({
   TaskTranscript: ({ run }: { run: ApiRun }) => <div data-slot="mock-transcript">Transcript for {run.id}</div>,
@@ -48,7 +49,17 @@ const json = (value: unknown, status = 200) => new Response(JSON.stringify(value
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
-describe('WorkerPeekButton (hearsay-tools/squawk#5641)', () => {
+function PeekHarness() {
+  const [peekId, setPeekId] = useState<string | null>(null)
+  return (
+    <>
+      <WorkerPeekTrigger workerId={WORKER} onPeek={() => setPeekId(WORKER)} />
+      <WorkerPeekSheet workerId={peekId} worker={inspection} shown="running" title="Re-review candidate" onClose={() => setPeekId(null)} />
+    </>
+  )
+}
+
+describe('WorkerPeekSheet (hearsay-tools/squawk#5641)', () => {
   it('opens a sheet with worker title, agent metadata, transcript, and an Open task link', async () => {
     const workerRun = {
       id: WORKER, squawkCode: '4533.7', title: 'Re-review candidate', task: 'Re-review candidate',
@@ -60,7 +71,7 @@ describe('WorkerPeekButton (hearsay-tools/squawk#5641)', () => {
       <QueryClientProvider client={client}>
         <ProjectScopeProvider projectId="sample">
           <MemoryRouter initialEntries={[`/p/sample/tasks/${PARENT}/overview`]}>
-            <WorkerPeekButton workerId={WORKER} worker={inspection} shown="running" title="Re-review candidate" />
+            <PeekHarness />
           </MemoryRouter>
         </ProjectScopeProvider>
       </QueryClientProvider>,
@@ -83,7 +94,7 @@ describe('WorkerPeekButton (hearsay-tools/squawk#5641)', () => {
       <QueryClientProvider client={client}>
         <ProjectScopeProvider projectId="sample">
           <MemoryRouter initialEntries={[`/p/sample/tasks/${PARENT}/overview`]}>
-            <WorkerPeekButton workerId={WORKER} worker={inspection} shown="running" title="Re-review candidate" />
+            <PeekHarness />
           </MemoryRouter>
         </ProjectScopeProvider>
       </QueryClientProvider>,
