@@ -951,10 +951,12 @@ trust decision; then more feature kit work on the exceptions that
 `cez/feature-folder-escape` still lists (431 on 2026-12-15, 396 at `7cfd61287`).
 
 Installable plugins started on 2026-12-21, before the remaining step 6 moves (epic
-hearsay-tools/squawk#5661, spec issue hearsay-tools/squawk#5662). No feature has run from
-outside this repository yet. The epic adds install, update and remove commands and the trust
-decision, and it proves them with Reports as a package built outside the source tree. Reports
-is first because its folder has no exception.
+hearsay-tools/squawk#5661, spec issue hearsay-tools/squawk#5662). The built reports folder
+already loads from the host plugin folder with no bundled copy (hearsay-tools/squawk#5342). No
+feature is built or tested outside this repository yet, and a user still copies the folder by
+hand. The epic adds install, update and remove commands and the trust decision, and it proves
+them with Reports as a package built outside the source tree. Reports is first because its
+folder has no exception.
 
 When the GitHub views move, the forge routes in `server/forge-routes.ts` stay in core and get
 forge-neutral names: the `/api/v1/github/*` URLs, the cockpit client calls and the contract's
