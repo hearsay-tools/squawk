@@ -170,7 +170,6 @@
     "packages/cezar/src/core/harness-autosave-settlement.test.ts": 18888,
     "packages/cezar/src/core/harness-autosave.test.ts": 29474,
     "packages/cezar/src/core/harness-parity.test.ts": 610,
-    "packages/cezar/src/core/harness-parity.testkit.test.ts": 15,
     "packages/cezar/src/core/input-submissions.test.ts": 28,
     "packages/cezar/src/core/managed-session.test.ts": 34,
     "packages/cezar/src/core/mock-opencode-orphan.test.ts": 1846,
