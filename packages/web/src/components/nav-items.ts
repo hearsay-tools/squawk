@@ -140,8 +140,7 @@ export function activeNavItem(pathname: string, items: readonly NavItem[] = NAV_
  * `/changes` `/commits` `/files` sub-tabs), or one GitHub issue or pull request
  * (`/github/issues/:n`, `/github/prs/:n` and its `/changes`).
  *
- * The `/tasks` INDEX is not one: that is the all-projects overview, a list like any other. A
- * `/p/:projectId` prefix is stripped first, so the scoped and flat spellings answer alike.
+ * A `/p/:projectId` prefix is stripped first, so the scoped and flat spellings answer alike.
  */
 export function isPushedRoute(pathname: string): boolean {
   return pushedRouteList(pathname) !== null
@@ -154,9 +153,9 @@ export function isPushedRoute(pathname: string): boolean {
  */
 export function pushedRouteList(pathname: string, search = ''): string | null {
   const flat = stripProjectPrefix(pathname)
-  if (/^\/tasks\/[^/]+(?:\/|$)/.test(flat)) return '/needs-you'
-  const item = /^\/github\/(issues|prs)\/\d+(?:\/|$)/.exec(flat)
+  if (/^\/tasks\/[^/]+(?:\/|$)/i.test(flat)) return '/needs-you'
+  const item = /^\/github\/(issues|prs)\/\d+(?:\/|$)/i.exec(flat)
   // An item URL carries its list's filter and narrows as its own query, so the list keeps them.
-  if (item) return `${item[1] === 'prs' ? '/github/prs' : '/github'}${search}`
+  if (item) return `${item[1]?.toLowerCase() === 'prs' ? '/github/prs' : '/github'}${search}`
   return null
 }

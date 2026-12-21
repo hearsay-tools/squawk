@@ -65,7 +65,7 @@ export function LastLocationController(): null {
       const page = parsedLastLocation(stored)
       if (!page) return false
       const saved = matchRoute(page.pathname, screens, settings)
-      return !saved || saved.navigationPage
+      return !saved
     })) return
     // Cheap, but not free: skipping the equal write keeps a re-render storm off the disk-backed
     // storage, and keeps the stored JSON byte-identical across a reload.
