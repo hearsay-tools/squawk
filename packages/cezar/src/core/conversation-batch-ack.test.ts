@@ -4,8 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { runnersWhere } from './runner-facts.ts';
 import type { AgentInput, ConversationMessage } from '@open-mercato/cezar-contract';
-import { waitFor } from './harness-parity.testkit.ts';
 import { withOwnedInputRun } from './worker-parity.testkit.ts';
+import { waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 import { inFlightWithHeldAck, withDelayedAck } from './owned-input-delivery.testkit.ts';
 import type { RunStore } from '../runs/store.ts';
 
@@ -16,7 +16,7 @@ for (const backend of runnersWhere(facts => facts.inputDelivery.acknowledgement 
     await withDelayedAck(backend, async (release, held) => {
       await withOwnedInputRun(backend, 'baseline', async ({ store, manager, runId, parentRunId }) => {
         manager.enqueueOwnedRun(runId);
-        await waitFor(() => store.getRun(runId)?.status === 'waiting');
+        await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting');
         const messages: ConversationMessage[] = [];
         const enqueue = (text: string): AgentInput => {
           const input: AgentInput = { id: randomUUID(), source: agentInputSchema.shape.source.enum.agent, parentRunId, text, createdAt: new Date().toISOString(),
@@ -28,23 +28,25 @@ for (const backend of runnersWhere(facts => facts.inputDelivery.acknowledgement 
         const first = enqueue('mock:agent-echo delay-owned-ack first');
         const second = enqueue('mock:agent-echo second in same batch');
         manager.deliverConversationInput(runId);
-        await waitFor(() => inFlightWithHeldAck(backend, held, texts(store, runId), second.text));
+        // The held marker is a mock file write, not a store event: wait on it first.
+        await held.when();
+        await waitForProduct(manager, store, () => inFlightWithHeldAck(backend, held, texts(store, runId), second.text));
         const third = enqueue('mock:agent-echo arrived during acknowledgement');
         manager.deliverConversationInput(runId);
         expect(store.getRun(runId)?.agentInputs).toEqual([first, second, third]);
         if (mode === 'cancelled') manager.cancel(runId);
         release();
         if (mode === 'cancelled') {
-          await waitFor(() => !manager.isActive(runId));
+          await waitForProduct(manager, store, () => !manager.isActive(runId));
           expect(store.getRun(runId)?.agentInputs).toEqual([first, second, third]);
         } else {
-          await waitFor(() => store.getRun(runId)?.agentInputs?.every(input => !!input.deliveredAt) === true);
+          await waitForProduct(manager, store, () => store.getRun(runId)?.agentInputs?.every(input => !!input.deliveredAt) === true);
           const inputs = store.getRun(runId)!.agentInputs!;
           expect(inputs.map(input => input.id)).toEqual([first.id, second.id, third.id]);
           expect(inputs[0]!.deliveredAt).toBe(inputs[1]!.deliveredAt);
           // OpenCode's HTTP ACK and SSE text arrive independently. Wait for
           // the final observed turn before asserting how messages were batched.
-          await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'text' && String(event.text).includes(third.text)));
+          await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(event => event.type === 'text' && String(event.text).includes(third.text)));
           const turns = store.eventLog.readEvents(runId).filter(event => event.type === 'text' && String(event.text).includes('Agent conversation'));
           expect(turns).toHaveLength(2);
           expect(String(turns[0]!.text)).toContain(first.text);
@@ -63,7 +65,7 @@ for (const backend of runnersWhere(facts => facts.inputDelivery.acknowledgement 
     await withDelayedAck(backend, async (release, held) => {
       await withOwnedInputRun(backend, 'baseline', async ({ store, manager, runId, parentRunId }) => {
         manager.enqueueOwnedRun(runId);
-        await waitFor(() => store.getRun(runId)?.status === 'waiting');
+        await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting');
         const enqueue = (text: string): AgentInput => {
           const input: AgentInput = { id: randomUUID(), source: agentInputSchema.shape.source.enum.agent, parentRunId, text, createdAt: new Date().toISOString(),
             conversation: { senderRunId: parentRunId, recipientRunId: runId, kind: 'progress' } };
@@ -71,21 +73,23 @@ for (const backend of runnersWhere(facts => facts.inputDelivery.acknowledgement 
         };
         const first = enqueue('mock:agent-echo delay-owned-ack provider owns this');
         manager.deliverConversationInput(runId);
-        await waitFor(() => inFlightWithHeldAck(backend, held, texts(store, runId), first.text));
+        // The held marker is a mock file write, not a store event: wait on it first.
+        await held.when();
+        await waitForProduct(manager, store, () => inFlightWithHeldAck(backend, held, texts(store, runId), first.text));
         const second = enqueue('mock:agent-echo inbox owns this'); const generation = randomUUID();
         expect(manager.canClaimInboxInput(runId, first.id)).toBe(false);
         expect(manager.reserveInboxInputs(runId, generation, [first.id])).toBeUndefined();
         expect(manager.canClaimInboxInput(runId, second.id)).toBe(true);
         const receipt = manager.reserveInboxInputs(runId, generation, [second.id])!;
         release();
-        await waitFor(() => !!store.getRun(runId)?.agentInputs?.[0]?.deliveredAt);
+        await waitForProduct(manager, store, () => !!store.getRun(runId)?.agentInputs?.[0]?.deliveredAt);
         expect(store.getRun(runId)?.agentInputs?.[1]).toEqual({ ...second, inboxClaim: {
           receiptId: receipt.receiptId, expiresAt: receipt.expiresAt, generation, memberIds: [second.id],
         } });
         expect(manager.acknowledgeInbox(runId, generation, receipt.receiptId)).toBe('acknowledged');
         // A wire whose first agent work acknowledges the input can record the ACK before the
         // runner closes the text block. Wait for the turn's text before counting turns.
-        await waitFor(() => texts(store, runId).some(text => text.includes(first.text)));
+        await waitForProduct(manager, store, () => texts(store, runId).some(text => text.includes(first.text)));
         const turns = store.eventLog.readEvents(runId).filter(event => event.type === 'text' && String(event.text).includes('Agent conversation'));
         expect(turns).toHaveLength(1); expect(String(turns[0]!.text)).not.toContain(second.id);
       });

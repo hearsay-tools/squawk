@@ -12,9 +12,9 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AgentInput } from '@open-mercato/cezar-contract';
 import type { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
-import { fixtureWork } from '../workflows/fixture-manager.testkit.ts';
+import { fixtureWork, waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 import './created-runners.testkit.ts';
-import { HARNESS_ADAPTERS, waitFor } from './harness-parity-core.testkit.ts';
+import { HARNESS_ADAPTERS } from './harness-parity-core.testkit.ts';
 import { withOwnedInputRun } from './worker-parity-core.testkit.ts';
 import { waitForRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 import { fileIncludes } from '../file-text.testkit.ts';
@@ -56,18 +56,18 @@ describe('unread agent input is resubmitted (#505)', () => {
     try {
       await withOwnedInputRun('codex', 'steer-late', async ({ store, manager, runId, parentRunId }) => {
         manager.enqueueOwnedRun(runId);
-        await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes('late window')));
+        await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes('late window')));
         const input = late(parentRunId);
         manager.steerWorker(runId, input);
         // The gated window is still open: the steer was accepted inside the turn.
         await waitForRunWrite(store.lifecycle, () => expect(store.getRun(runId)?.agentInputs?.[0]?.deliveredAt).toBeDefined());
         release();
-        await waitFor(() => !!store.getRun(runId)?.agentInputs?.[0]?.consumedAt, 15_000);
+        await waitForProduct(manager, store, () => !!store.getRun(runId)?.agentInputs?.[0]?.consumedAt, 15_000);
         expect(store.eventLog.readEvents(runId).some(e => e.type === 'note' && String(e.message).includes('did not read'))).toBe(true);
         // Codex marks it read when it enters the thread history, before the reply text lands.
         const echoes = () => store.eventLog.readEvents(runId).filter(e => e.type === 'text' && String(e.text).includes('late parent guidance'));
-        await waitFor(() => echoes().length > 0, 15_000);
-        await waitFor(() => settled(store, manager, runId), 15_000);
+        await waitForProduct(manager, store, () => echoes().length > 0, 15_000);
+        await waitForProduct(manager, store, () => settled(store, manager, runId), 15_000);
         expect(echoes()).toHaveLength(1);
       }, { env: { HSQ_MOCK_STEER_GATE: gate } });
     } finally { cleanup(); }
@@ -81,13 +81,13 @@ describe('unread agent input is resubmitted (#505)', () => {
     try {
       await withOwnedInputRun('codex', 'steer-late', async ({ store, manager, runId, parentRunId }) => {
         manager.enqueueOwnedRun(runId);
-        await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes('late window')));
+        await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes('late window')));
         manager.steerWorker(runId, late(parentRunId));
         // The gated window is still open: the steer was accepted inside the turn.
         await waitForRunWrite(store.lifecycle, () => expect(store.getRun(runId)?.agentInputs?.[0]?.deliveredAt).toBeDefined());
         release();
-        await waitFor(() => !!store.getRun(runId)?.agentInputs?.[0]?.consumedAt, 15_000);
-        await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes('late parent guidance')), 15_000);
+        await waitForProduct(manager, store, () => !!store.getRun(runId)?.agentInputs?.[0]?.consumedAt, 15_000);
+        await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes('late parent guidance')), 15_000);
         // The goal-achieved close never ran over the unread input.
         const closed = store.eventLog.readEvents(runId).findIndex(e => e.type === 'lifecycle' && String(e.message).includes('goal achieved'));
         const echoed = store.eventLog.readEvents(runId).findIndex(e => e.type === 'text' && String(e.text).includes('late parent guidance'));
@@ -106,7 +106,7 @@ describe('unread agent input is resubmitted (#505)', () => {
       await withOwnedInputRun('claude', 'steer-tool', async fixture => {
         const { runId, parentRunId } = fixture;
         fixture.manager.enqueueOwnedRun(runId);
-        await waitFor(() => fixture.store.eventLog.readEvents(runId).some(e => e.type === 'tool-call'));
+        await waitForProduct(fixture.manager, fixture.store, () => fixture.store.eventLog.readEvents(runId).some(e => e.type === 'tool-call'));
         const input = late(parentRunId);
         fixture.manager.steerWorker(runId, input);
         // The gated hold keeps the turn open: the steer was accepted inside it, and the restart
@@ -119,7 +119,7 @@ describe('unread agent input is resubmitted (#505)', () => {
         expect(store.getRun(runId)?.agentInputs?.[0]?.deliveredAt).toBeUndefined();
         if (!manager.isActive(runId)) expect(manager.continueRun(runId, { text: 'mock:agent-echo resume' }).ok).toBe(true);
         try {
-          await waitFor(() => !!store.getRun(runId)?.agentInputs?.[0]?.consumedAt, 15_000);
+          await waitForProduct(manager, store, () => !!store.getRun(runId)?.agentInputs?.[0]?.consumedAt, 15_000);
         } catch (error) {
           console.error('DEBUG run record:', JSON.stringify(store.getRun(runId), null, 2));
           console.error('DEBUG events:', JSON.stringify(store.eventLog.readEvents(runId), null, 2));
@@ -128,8 +128,8 @@ describe('unread agent input is resubmitted (#505)', () => {
         expect(store.getRun(runId)?.agentInputs?.[0]?.awaitingRead).toBeUndefined();
         // Re-delivered exactly once after the restart.
         const echoes = () => store.eventLog.readEvents(runId).filter(e => e.type === 'text' && String(e.text).includes('late parent guidance'));
-        await waitFor(() => echoes().length > 0, 15_000);
-        await waitFor(() => settled(store, manager, runId), 15_000);
+        await waitForProduct(manager, store, () => echoes().length > 0, 15_000);
+        await waitForProduct(manager, store, () => settled(store, manager, runId), 15_000);
         expect(echoes()).toHaveLength(1);
       }, { env: { HSQ_MOCK_STEER_GATE: gate } });
     } finally { cleanup(); }
@@ -140,10 +140,10 @@ describe('unread agent input is resubmitted (#505)', () => {
     try {
       await withOwnedInputRun('codex', 'baseline', async ({ store, manager, runId, parentRunId }) => {
         manager.enqueueOwnedRun(runId);
-        await waitFor(() => store.getRun(runId)?.status === 'waiting');
+        await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting');
         const input: AgentInput = { id: randomUUID(), source: agentInputSchema.shape.source.enum.agent, parentRunId, text: 'mock:provider-error guidance', createdAt: new Date().toISOString() };
         manager.steerWorker(runId, input);
-        await waitFor(() => !manager.isActive(runId), 15_000);
+        await waitForProduct(manager, store, () => !manager.isActive(runId), 15_000);
         expect(store.getRun(runId)?.status).toBe('failed');
         // Never reported read: it is queued again, not shown as delivered.
         expect(store.getRun(runId)?.agentInputs).toEqual([input]);
@@ -156,15 +156,15 @@ describe('unread agent input is resubmitted (#505)', () => {
     try {
       await withOwnedInputRun('opencode', 'steer-late', async ({ store, manager, runId, parentRunId }) => {
         manager.enqueueOwnedRun(runId);
-        await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes('late window')));
+        await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes('late window')));
         manager.steerWorker(runId, late(parentRunId));
         // The steer POST is on the mock's request wire while the gated window still holds the
         // turn; its acknowledgement is deliberately still pending,
         // so the delivery checkpoint cannot be the release signal here.
         await fileIncludes(wire, 'late parent guidance');
         release();
-        await waitFor(() => !!store.getRun(runId)?.agentInputs?.[0]?.consumedAt, 20_000);
-        await waitFor(() => store.getRun(runId)?.status === 'waiting', 20_000);
+        await waitForProduct(manager, store, () => !!store.getRun(runId)?.agentInputs?.[0]?.consumedAt, 20_000);
+        await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting', 20_000);
       }, { env: { HSQ_MOCK_OPENCODE_STEER_ACK_MS: '3000', HSQ_MOCK_STEER_GATE: gate, HSQ_MOCK_ARGS_FILE: wire } });
     } finally { cleanup(); }
   }, 60_000);
@@ -182,13 +182,13 @@ describe('unread agent input is resubmitted (#505)', () => {
           return commit(id, outcomes, ...rest);
         });
         manager.enqueueOwnedRun(runId);
-        await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes('late window')));
+        await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes('late window')));
         manager.steerWorker(runId, late(parentRunId));
         // The gated window is still open: the steer was accepted inside the turn, so the turn's
         // end requeues it and reaches the injected requeue failure, never a fresh turn's read.
         await waitForRunWrite(store.lifecycle, () => expect(store.getRun(runId)?.agentInputs?.[0]?.deliveredAt).toBeDefined());
         release();
-        await waitFor(() => !manager.isActive(runId), 15_000);
+        await waitForProduct(manager, store, () => !manager.isActive(runId), 15_000);
         expect(store.getRun(runId)?.status).toBe('failed');
         expect(store.eventLog.readEvents(runId).some(e => e.type === 'error' && String(e.message).includes('requeue'))).toBe(true);
       }, { env: { HSQ_MOCK_STEER_GATE: gate } });
