@@ -146,7 +146,7 @@ export function useGithubSidebarFilter(
   // Fetched only while such a filter is on; the sidebar asks for the same cache entry anyway.
   const projectScope = queryScope()
   const taskFilter = view === 'issues' && (activeFilter === 'no-task' || activeFilter === 'has-task')
-  const runsQuery = useProjectRuns(projectScope, taskFilter, projectScope === 'default')
+  const runsQuery = useProjectRuns(projectScope, taskFilter)
   const taskNumbers = useMemo(
     () => (runsQuery.data ? issueNumbersWithTask(runsQuery.data, gh?.repo, projectScope) : null),
     [runsQuery.data, gh?.repo, projectScope],

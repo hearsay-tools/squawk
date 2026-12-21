@@ -200,7 +200,7 @@ describe('the Files tab against a live dry-run worktree', () => {
     browser.waitForFunction(`document.querySelector('[data-slot="file-preview-image"]') !== null`)
     expect(
       browser.evaluate(`document.querySelector('[data-slot="file-preview-image"]').getAttribute('src')`),
-    ).toBe(`/api/v1/runs/${runId}/file-link?path=logo.png&raw=1`)
+    ).toBe(`/api/v1/p/${bootProject}/runs/${runId}/file-link?path=logo.png&raw=1`)
     // naturalWidth is only non-zero once the browser has fetched AND decoded the bytes.
     browser.waitForFunction(
       `document.querySelector('[data-slot="file-preview-image"]').naturalWidth === 1`,
@@ -242,7 +242,7 @@ describe('the Files tab against a live dry-run worktree', () => {
         browser.waitForFunction(`document.querySelector('[data-slot="file-preview"]')?.textContent.includes('Snapshot survives source removal.')`)
         browser.evaluate(`document.documentElement.classList.toggle('light', ${theme === 'light'}); document.documentElement.classList.toggle('dark', ${theme === 'dark'})`)
         const evidence = waitForSettledSample(browser, `(() => { const pane = document.querySelector('[data-slot="file-preview"]'); if (!pane) return null; pane.scrollIntoView({ block: 'start' }); return { text: pane.textContent, images: pane.querySelectorAll('img').length, overflow: document.documentElement.scrollWidth > innerWidth, download: pane.querySelector('a[href$="/download"]')?.getAttribute('href') } })()`)
-        expect(evidence).toMatchObject({ images: 0, overflow: false, download: `/api/v1/runs/${runId}/artifacts/${artifact.id}/download` })
+        expect(evidence).toMatchObject({ images: 0, overflow: false, download: `/api/v1/p/${bootProject}/runs/${runId}/artifacts/${artifact.id}/download` })
         browser.screenshot(`${artifactsDir}/published-${theme}-360.png`)
       }
       focusWithKeyboard(browser, '[data-slot="file-preview"] button')

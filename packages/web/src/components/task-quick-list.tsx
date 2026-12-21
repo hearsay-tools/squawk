@@ -743,12 +743,12 @@ function RunRowMetaLine({
  * stream, Step 3.2), the router for which row is open, and the sidebar's origin filter —
  * independent of the Tasks table's own origin.
  */
-export function TaskQuickListContainer({ showViewControls = true, projectId: explicitProjectId, boot = false, enabled = true }: { showViewControls?: boolean; projectId?: string | undefined; boot?: boolean; enabled?: boolean }) {
+export function TaskQuickListContainer({ showViewControls = true, projectId: explicitProjectId, enabled = true }: { showViewControls?: boolean; projectId?: string | undefined; enabled?: boolean }) {
   const onNavigate = useSidebarNavigate()
   const scope = explicitProjectId ?? queryScope()
-  const runs = useProjectRuns(scope, enabled, boot)
-  const pin = usePinRun(projectAddress({ projectId: scope, boot }))
-  const archive = useSidebarArchive(projectAddress({ projectId: scope, boot }), onNavigate)
+  const runs = useProjectRuns(scope, enabled)
+  const pin = usePinRun(projectAddress({ projectId: scope }))
+  const archive = useSidebarArchive(projectAddress({ projectId: scope }), onNavigate)
   const health = useHealth()
   const [origin, setOrigin, taskFilters] = useSidebarOrigin()
   // Project-prefix-agnostic matches (step 3.2): `/p/<id>/tasks/:id` must light its row too.

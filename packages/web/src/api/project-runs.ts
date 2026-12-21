@@ -13,20 +13,13 @@ import { projectAddress } from './run-address'
  * scope's events). `enabled: false` parks the fetch — a COLLAPSED group costs one registry
  * row, never a runs request (spec, "40 registered projects" row) — while still reading any
  * cached answer, which is what lets a collapsed group keep its attention badge.
- *
- * `boot: true` aliases the key scope to `'default'`: the boot project's main view and the SSE
- * patcher keep its list there, so reading any other entry would freeze it. The fetch still goes
- * to `/api/p/<bootId>/runs` (route parity). If health or the registry names the boot project
- * after the list answered under its id key, that list stays as placeholder data until `'default'`
- * answers, so the sidebar rows never unmount (hearsay-tools/squawk#3048). Other moves start empty.
  */
-export function useProjectRuns<T = RunSummary[]>(projectId: string, enabled = true, boot = false, select?: (runs: RunSummary[]) => T) {
+export function useProjectRuns<T = RunSummary[]>(projectId: string, enabled = true, select?: (runs: RunSummary[]) => T) {
   return useQuery<RunSummary[], Error, T>({
-    queryKey: [projectAddress({ projectId, boot }).cacheScope, 'runs', 'list'] as const,
-    queryFn: ({ signal }) => getRuns(projectAddress({ projectId, boot }), { signal }),
+    queryKey: [projectId, 'runs', 'list'] as const,
+    queryFn: ({ signal }) => getRuns(projectAddress({ projectId }), { signal }),
     enabled,
     ...(select ? { select } : {}),
-    placeholderData: (previous, previousQuery) => (boot && previousQuery?.queryKey[0] === projectId ? previous : undefined),
   })
 }
 

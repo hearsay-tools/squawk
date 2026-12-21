@@ -25,7 +25,7 @@ function LinkedTasks({ number, repo, scope }: { number: number; repo?: string | 
   const headingId = useId()
   const contentId = useId()
   const [expanded, setExpanded] = useState(false)
-  const query = useProjectRuns(scope, true, scope === 'default')
+  const query = useProjectRuns(scope, true)
   // The run list carries only the newest archived tasks (#864), so an issue's older, archived
   // tasks come from the server's search for its number. The list's own row wins a duplicate.
   const archived = useArchivedRuns(`#${number}`, true)

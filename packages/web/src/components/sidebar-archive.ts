@@ -98,16 +98,14 @@ const linkOf = (row: Element | undefined) => row?.querySelector('a') ?? null
 
 /**
  * The sidebar's archive actions for one project's list. The address is the same one
- * `usePinRun` takes: the request goes to the row's own project, and the invalidated cache is the
- * one that project's list is stored under (`'default'` for the boot project).
+ * `usePinRun` takes: both the request and the invalidated cache belong to that project.
  */
 export function useSidebarArchive(address: ProjectAddress | undefined, onArchived?: () => void) {
   const projectId = address?.projectId
-  const cacheScope = address?.cacheScope
   const writer = useRunCacheWriter()
   const [sweeping, setSweeping] = React.useState<ArchiveFinishedScope | null>(null)
 
-  const refresh = (scope: string) => writer.invalidateAfter('runs', projectAddress({ projectId, cacheScope: scope }))
+  const refresh = (scope: string) => writer.invalidateAfter('runs', projectAddress({ projectId: scope }))
   const offerUndo = (message: string, scope: string, ids: readonly string[], pinnedIds: readonly string[]) =>
     toast(message, {
       action: {
@@ -125,7 +123,7 @@ export function useSidebarArchive(address: ProjectAddress | undefined, onArchive
     const pending = inFlight.current.get(run.id)
     if (pending) return pending
     // Captured before the request: navigation during the round trip must not retarget either half.
-    const scope = cacheScope ?? queryScope()
+    const scope = projectId ?? queryScope()
     const wasPinned = Boolean(run.pinned)
     const row = rowElement(run.id)
     const restoreFocus = keepFocusAfterRemoval(
@@ -159,7 +157,7 @@ export function useSidebarArchive(address: ProjectAddress | undefined, onArchive
 
   /** `filter` narrows the sweep to the sidebar task filter it was pressed on (hearsay-tools/squawk#5459). */
   const sweep = (scopeOfSweep: ArchiveFinishedScope, filter?: string) => {
-    const scope = cacheScope ?? queryScope()
+    const scope = projectId ?? queryScope()
     setSweeping(scopeOfSweep)
     const active = document.activeElement
     const button = active?.matches('[data-action="archive-group"]') ? active : null

@@ -152,7 +152,7 @@ export type HostDraftHandoffMode = 'replace' | 'append'
 
 export interface HostDraftHandoff {
   text: string
-  /** Root composer's draft storage scope (`null` for the boot project, else project id). */
+  /** Root composer's draft storage scope (`null` when unmounted, else project id). */
   rootProjectId: string | null
   /** Root composer's URL project id so Cancel on the host can fall back when history is empty. */
   rootUrlProjectId: string | null
@@ -301,10 +301,9 @@ export function clearRootDraftIfUnchanged(rootProjectId: string | null, movedTex
  * Drafts are project state — a half-typed task for the shop frontend must not surface in the
  * Squawk composer when the project pill swaps scope — so each project gets its own key.
  *
- * `null` (the argument's default) keeps the BARE legacy key. That is the same "unscoped means
- * byte-identical" invariant the rest of step 3.1 keeps (`apiPath`, `queryScope`): the boot
- * project mounts unscoped, so its draft stays exactly where it has always been and a task typed
- * before this upgrade is still there after it. Only non-boot projects pay the suffix.
+ * `null` (the argument's default) keeps the bare `'cez-new-task-draft'` key only for unmounted
+ * callers (`projectId === null`). Every routed project — including the boot project — mounts
+ * with its real project id and stores its draft under `'cez-new-task-draft:<projectId>'`.
  */
 function storageKey(projectId: string | null): string {
   const base = projectId === null ? STORAGE_KEY : `${STORAGE_KEY}:${projectId}`

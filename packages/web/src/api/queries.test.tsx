@@ -34,7 +34,6 @@ import {
   usePutAgentConfigFile,
   useRun,
   useRunChanges,
-  useProjectRuns,
   useRuns,
   useArchivedRuns,
   useRunnerSkills,
@@ -798,39 +797,6 @@ describe('useRuns', () => {
   })
 })
 
-describe('useProjectRuns key changes (hearsay-tools/squawk#3048)', () => {
-  // The first props answer; the second props' fetch is held, so the hook shows what it keeps
-  // while the new key has no data of its own.
-  it.each([
-    { name: 'keeps the same project\'s list when its id key moves to the default alias', from: { projectId: 'boot', boot: false }, to: { projectId: 'boot', boot: true }, kept: true },
-    { name: 'starts empty when another project moves to the default alias', from: { projectId: 'shop', boot: false }, to: { projectId: 'boot', boot: true }, kept: false },
-    { name: 'starts empty when the default alias moves to a project id key', from: { projectId: 'boot', boot: true }, to: { projectId: 'boot', boot: false }, kept: false },
-  ])('$name', async ({ from, to, kept }) => {
-    const first = [makeRunSummary('first-run', 'First')]
-    const held = deferredResponse()
-    fetchMock.mockResolvedValueOnce(json(first)).mockReturnValueOnce(held.promise)
-    const client = createQueryClient()
-    const { result, rerender } = renderHook(({ projectId, boot }) => useProjectRuns(projectId, true, boot), {
-      wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
-      initialProps: from,
-    })
-    await waitFor(() => expect(result.current.data).toEqual(first))
-
-    rerender(to)
-    const toKey = [projectAddress(to).cacheScope, 'runs', 'list']
-    await waitFor(() => expect(client.getQueryState(toKey)?.fetchStatus).toBe('fetching'))
-    expect(result.current.data).toEqual(kept ? first : undefined)
-    expect(result.current.isPlaceholderData).toBe(kept)
-    // A placeholder is shown only: the new key holds nothing until its own fetch answers.
-    expect(client.getQueryData(toKey)).toBeUndefined()
-
-    const second = [makeRunSummary('second-run', 'Second')]
-    await act(async () => { held.resolve(json(second)) })
-    await waitFor(() => expect(result.current.data).toEqual(second))
-    expect(result.current.isPlaceholderData).toBe(false)
-  })
-})
-
 describe('useRun', () => {
   it('does not fetch until it has an id', async () => {
     fetchMock.mockResolvedValue(json({ id: 'run-1' }))
@@ -1417,7 +1383,7 @@ describe('read receipts keep their invocation scope across navigation', () => {
 
   it('keeps receipt callbacks stable for effects and preserves mutateAsync string callbacks', async () => {
     const client = createQueryClient()
-    const { result, rerender } = renderHook(() => useMarkRunSeen(projectAddress({ projectId: 'alpha', cacheScope: 'default' })), {
+    const { result, rerender } = renderHook(() => useMarkRunSeen(projectAddress({ projectId: 'alpha' })), {
       wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
     })
     const original = result.current.mutate
@@ -1428,12 +1394,12 @@ describe('read receipts keep their invocation scope across navigation', () => {
     await act(async () => { await result.current.mutateAsync(run.id, { onSuccess: success }) })
     expect(success.mock.calls[0]?.[1]).toBe('same-id')
     await waitFor(() => expect(result.current.variables).toBe('same-id'))
-    expect(client.getQueryData(queryKeys.runs.detail(run.id, 'default'))).toEqual({ ...run, seenAt: receipt })
+    expect(client.getQueryData(queryKeys.runs.detail(run.id, 'alpha'))).toEqual({ ...run, seenAt: receipt })
   })
 
   it.each([false, true])('freezes endpoint and caches before cancellation awaits (explicit=%s)', async (explicit) => {
     const client = createQueryClient()
-    setApiScope('alpha-cache')
+    setApiScope(explicit ? 'alpha' : 'alpha-cache')
     const list = queryKeys.runs.list()
     const detail = queryKeys.runs.detail(run.id)
     client.setQueryData(list, [run])
@@ -1442,7 +1408,7 @@ describe('read receipts keep their invocation scope across navigation', () => {
     const cancel = vi.spyOn(client, 'cancelQueries').mockImplementationOnce(async () => { await gate.promise })
     fetchMock.mockResolvedValue(json({ ...run, seenAt: receipt }))
     setApiScope(explicit ? 'elsewhere' : 'alpha-cache')
-    const { result } = renderHook(() => useMarkRunSeen(explicit ? projectAddress({ projectId: 'alpha', cacheScope: 'alpha-cache' }) : undefined), {
+    const { result } = renderHook(() => useMarkRunSeen(explicit ? projectAddress({ projectId: 'alpha' }) : undefined), {
       wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
     })
     act(() => result.current.mutate(run.id))

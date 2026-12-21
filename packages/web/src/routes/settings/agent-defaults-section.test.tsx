@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
 import type {
@@ -199,7 +200,7 @@ function serve({
   }
   const api = installApiRoutes(
     [
-      { method: 'GET', path: '/api/v1/config', respond: () => jsonResponse(state) },
+      { method: 'GET', path: '/api/v1/p/boot/config', respond: () => jsonResponse(state) },
       {
         method: 'GET',
         path: '/api/v1/providers/status',
@@ -218,7 +219,7 @@ function serve({
       },
       {
         method: 'PUT',
-        path: '/api/v1/config',
+        path: '/api/v1/p/boot/config',
         respond: ({ body }) => {
           if (putStatus !== 200) return jsonResponse({ error: putError }, putStatus)
           // The server's merge semantics, mimicked: null clears, defaultModels merges per runner.
@@ -228,7 +229,7 @@ function serve({
       },
       {
         method: 'GET',
-        path: '/api/v1/repo',
+        path: '/api/v1/p/boot/repo',
         respond: () => (repoRead ? repoRead() : jsonResponse(REPO)),
       },
       {
@@ -269,9 +270,8 @@ function serve({
   return api
 }
 
-/** Seeds the step-3.2 route gates — boot id (legacy redirect) + registry (known-check) — so a
- *  flat entry URL lands scoped immediately. The boot project mounts UNSCOPED, so the exact
- *  `/api/v1/*` paths this file's fetch stub matches stay byte-identical. */
+/** Seeds the route gates — boot id (legacy redirect) + registry (known-check) — so an entry
+ *  URL lands scoped immediately under `/p/boot`. */
 function gateSeededClient(withRunners = true) {
   const client = createQueryClient()
   client.setDefaultOptions({
@@ -304,7 +304,7 @@ function renderAt(entry: string, withRunners = true) {
   return client
 }
 
-const puts = () => requests.filter((r) => r.method === 'PUT' && r.url === '/api/v1/config')
+const puts = () => requests.filter((r) => r.method === 'PUT' && r.url === '/api/v1/p/boot/config')
 const form = () => document.querySelector('[data-slot="agent-defaults-section"]')
 
 const barState = () => document.querySelector('[data-slot="settings-save-bar"]')?.getAttribute('data-state') ?? null
@@ -720,9 +720,11 @@ describe('the agent defaults form', () => {
       <QueryClientProvider client={client}>
         <MemoryRouter>
           <VersionReloadNotice reload={reload} />
-          <SettingsDraftScope>
-            <AgentDefaultsSection />
-          </SettingsDraftScope>
+          <ProjectScopeProvider projectId="boot">
+            <SettingsDraftScope>
+              <AgentDefaultsSection />
+            </SettingsDraftScope>
+          </ProjectScopeProvider>
           <Toaster />
         </MemoryRouter>
       </QueryClientProvider>,
@@ -895,7 +897,7 @@ describe('the agent defaults form', () => {
 
       await waitFor(() => expect(selections()).toHaveLength(1))
       expect(selections()[0]?.body).toEqual({
-        projectId: 'default',
+        projectId: 'boot',
         provider: 'claude',
         profileId: 'klaudiusz',
       })
@@ -920,7 +922,7 @@ describe('the agent defaults form', () => {
 
       await waitFor(() => expect(selections()).toHaveLength(1))
       expect(selections()[0]?.body).toEqual({
-        projectId: 'default',
+        projectId: 'boot',
         provider: 'claude',
         profileId: null,
       })
@@ -978,7 +980,7 @@ describe('the agent defaults form', () => {
       fireEvent.click(rowFor('claude', '')!)
       await waitFor(() => expect(selections()).toHaveLength(1))
       expect(selections()[0]?.body).toEqual({
-        projectId: 'default',
+        projectId: 'boot',
         provider: 'claude',
         profileId: null,
       })

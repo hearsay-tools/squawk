@@ -381,7 +381,7 @@ describe('scoped route map (/p/:projectId)', () => {
   it('remounts the same page and loads its new scope when the project param changes', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input).replace('?archived=recent', '')
-      if (path === '/api/v1/run-summaries' || path === '/api/v1/p/other/run-summaries') {
+      if (path === `/api/v1/p/${BOOT}/run-summaries` || path === '/api/v1/p/other/run-summaries') {
         return new Response('[]', { headers: { 'content-type': 'application/json' } })
       }
       return new Promise<never>(() => {})
@@ -407,7 +407,7 @@ describe('scoped route map (/p/:projectId)', () => {
     )
 
     await waitFor(() =>
-      expect(fetchMock.mock.calls.some(([path]) => String(path) === '/api/v1/run-summaries?archived=recent')).toBe(true),
+      expect(fetchMock.mock.calls.some(([path]) => String(path) === `/api/v1/p/${BOOT}/run-summaries?archived=recent`)).toBe(true),
     )
     fireEvent.change(screen.getByLabelText('Search tasks'), { target: { value: 'stale filter' } })
     fireEvent.click(screen.getByRole('button', { name: 'Switch project' }))

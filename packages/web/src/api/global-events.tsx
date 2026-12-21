@@ -1,5 +1,4 @@
 import { bootProjectOf, projectCacheScopes } from './project-cache'
-import { projectAddress } from './run-address'
 import { LiveWorkspaceSource } from './live-workspace-source'
 import { onLiveReconcile, onLiveResync } from './live-coordinator'
 import { useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query'
@@ -214,13 +213,6 @@ function activeProject(queryClient: QueryClient): string | undefined {
   return getApiScope() ?? bootProjectOf(queryClient)
 }
 
-/** Sidebar groups key the boot project as `'default'` (`useProjectRuns(..., boot)`); every other
- *  group uses its registry id. A stamped run must land in that same entry, not in whatever
- *  scope is currently mounted (#129). */
-function runListCacheKey(project: string, bootProject: string | undefined): readonly [string, 'runs', 'list'] {
-  return [projectAddress({ projectId: project, boot: project === bootProject }).cacheScope, 'runs', 'list'] as const
-}
-
 /** Archive cascades can send dozens of rows before a frame paints. Keep their list writes
  * together while detail/permission handling stays immediate. Keys are captured at receipt time:
  * changing project scope before the frame must not move an earlier project's update. */
@@ -337,16 +329,8 @@ function createRunListBatcher(queryClient: QueryClient) {
     return reconcileKeys
   }
 
-  const keysFor = (project: string): Array<readonly [string, 'runs', 'list']> => {
-    const stamped = runListCacheKey(project, bootProjectOf(queryClient))
-    const keys = [stamped]
-    // A boot project can retain both aliases after navigation. Inactive caches must receive
-    // the same news; otherwise revisiting the scoped alias restores its obsolete snapshot.
-    const scoped = [project, 'runs', 'list'] as const
-    if (project === activeProject(queryClient) || queryClient.getQueryState(scoped)) keys.push(scoped)
-    if (project === activeProject(queryClient)) keys.push(queryKeys.runs.list())
-    return [...new Map(keys.map(key => [JSON.stringify(key), key])).values()]
-  }
+  const keysFor = (project: string): Array<readonly [string, 'runs', 'list']> =>
+    projectCacheScopes(queryClient, project).map(scope => [scope, 'runs', 'list'] as const)
 
   return {
     onEvent(project: string, event: WorkspaceRunEvent): void {

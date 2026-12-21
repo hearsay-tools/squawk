@@ -32,12 +32,12 @@ function openDrawer(route: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   client.setQueryData(queryKeys.health, { bootProject: 'boot', capabilities: {} })
   client.setQueryData(workspaceQueryKeys.projects, { bootProject: 'boot', projects: [] })
-  client.setQueryData(queryKeys.runs.list(), [
+  client.setQueryData(queryKeys.runs.list('boot'), [
     { id: 'finished', title: 'Finished task', task: 't', workflow: 'w', status: RUN_STATUS.done, pinned: true, createdAt, tokensUsed: 0, archived: false, steps: [] },
     { id: 'unpinned-finished', title: 'Unpinned finished task', task: 't', workflow: 'w', status: RUN_STATUS.done, createdAt, tokensUsed: 0, archived: false, steps: [] },
   ])
   render(<QueryClientProvider client={client}><ThemeProvider><MemoryRouter initialEntries={[route]}><SidebarOriginProvider>
-    <AppShell sidebarProjectId="boot" taskQuickList={<TaskQuickListContainer projectId="boot" boot />}><Location /></AppShell>
+    <AppShell sidebarProjectId="boot" taskQuickList={<TaskQuickListContainer projectId="boot" />}><Location /></AppShell>
     <Toaster />
   </SidebarOriginProvider></MemoryRouter></ThemeProvider></QueryClientProvider>)
   fireEvent.click(screen.getByRole('button', { name: /^Open projects/ }))

@@ -186,9 +186,11 @@ function serve({
       if (`${method} ${url}` in workspace) return json(workspace[`${method} ${url}`])
 
       // Split the scope off the path so each route is written once.
-      const scoped = url.startsWith(`/api/v1/p/${OTHER}/`)
-      const path = scoped ? `/api/v1${url.slice(`/api/v1/p/${OTHER}`.length)}` : url
-      const pick = <T,>(boot: T, other: T): T => (scoped ? other : boot)
+      const match = /^\/api\/v1\/p\/([^/]+)(\/.*)$/.exec(url)
+      if (!match) return json({ error: `unmocked ${method} ${url}` }, 404)
+      const [, projectScope, rest] = match
+      const path = `/api/v1${rest}`
+      const pick = <T,>(boot: T, other: T): T => (projectScope === OTHER ? other : boot)
 
       const project: Record<string, unknown> = {
         'GET /api/v1/health': health,
@@ -331,10 +333,9 @@ describe('switching project', () => {
     expect(textarea().value).toBe('')
     fireEvent.change(textarea(), { target: { value: 'ship the storefront' } })
 
-    // The boot project keeps the bare legacy key (unscoped invariant); the second project
-    // gets the spec's suffixed one.
+    // Every routed project (including boot) gets its own suffixed key.
     await waitFor(() => {
-      expect(JSON.parse(localStorage.getItem('cez-new-task-draft')!).text).toBe('fix the cezar flake')
+      expect(JSON.parse(localStorage.getItem(`cez-new-task-draft:${BOOT}`)!).text).toBe('fix the cezar flake')
       expect(JSON.parse(localStorage.getItem(`cez-new-task-draft:${OTHER}`)!).text).toBe(
         'ship the storefront',
       )
@@ -368,7 +369,7 @@ describe('switching project', () => {
 
     // Started runs land on the selected project's thread URL, and the other draft is intact.
     await waitFor(() => expect(pathname()).toBe(`/p/${OTHER}/tasks/run-1`))
-    expect(JSON.parse(localStorage.getItem('cez-new-task-draft')!).text).toBe('left behind in cezar')
+    expect(JSON.parse(localStorage.getItem(`cez-new-task-draft:${BOOT}`)!).text).toBe('left behind in cezar')
     expect(JSON.parse(localStorage.getItem(`cez-new-task-draft:${OTHER}`)!).text).toBe('')
   })
 })

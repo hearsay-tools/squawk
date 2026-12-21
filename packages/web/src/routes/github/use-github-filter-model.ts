@@ -14,8 +14,7 @@ import {
  * What the sidebar list and the phone's filter pills both read: the shared open list, the
  * project's runs (for the task join) and the two qualifier searches, reduced to counts.
  *
- * `scope` is the EXPLICIT cache/request scope — `'default'` for the boot project, the id
- * otherwise (the `useProjectRuns` convention). The sidebar renders in the shell, above the
+ * `scope` is the EXPLICIT project scope. The sidebar renders in the shell, above the
  * `ProjectScopeProvider`, so `queryScope()` there still names the previous project; binding the
  * scope here is what keeps these reads on the entries the routed GitHub view fills.
  *
@@ -27,7 +26,7 @@ export function useGithubFilterModel(scope: string) {
   // Every loaded page, flattened: presets count what is loaded and say `N+` until a side is done.
   const gh = useProjectGithubPages(scope, GITHUB_PAGE_SIZE).data
   const forge = gh?.available === true
-  const runs = useProjectRuns(scope, true, scope === 'default')
+  const runs = useProjectRuns(scope, true)
   const review = useProjectGithubSearch(scope, 'pr', REVIEW_QUERY, forge)
   const failing = useProjectGithubSearch(scope, 'pr', FAILING_QUERY, forge)
   const tasks = useMemo(

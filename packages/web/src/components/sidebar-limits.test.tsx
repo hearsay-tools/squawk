@@ -47,29 +47,27 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); localStorage.clear(); setApiScope(null); vi.unstubAllGlobals() })
 
-function renderSidebar(client: ReturnType<typeof createQueryClient>, surface: 'desktop' | 'mobile', projectId: string, boot: boolean) {
+function renderSidebar(client: ReturnType<typeof createQueryClient>, surface: 'desktop' | 'mobile', projectId: string) {
   render(<QueryClientProvider client={client}><ThemeProvider><MemoryRouter initialEntries={[`/p/${projectId}/`]}><SidebarOriginProvider>
-    <AppShell sidebarProjectId={projectId} taskQuickList={<TaskQuickListContainer projectId={projectId} boot={boot} />}><p>route</p></AppShell>
+    <AppShell sidebarProjectId={projectId} taskQuickList={<TaskQuickListContainer projectId={projectId} />}><p>route</p></AppShell>
   </SidebarOriginProvider></MemoryRouter></ThemeProvider></QueryClientProvider>)
   if (surface === 'mobile') fireEvent.click(screen.getByRole('button', { name: /^Open projects/ }))
   const container = document.querySelector(surface === 'desktop' ? '[data-slot="sidebar"]' : '[data-slot="drawer-tasks"]')!
   return () => Array.from(container.querySelectorAll('[data-slot="task-row"]')).map(el => el.getAttribute('data-run-id'))
 }
 
-it.each([['desktop', true], ['mobile', true], ['desktop', false], ['mobile', false]] as const)('%s renders uncapped Needs you and all Working and pinned history and requests matching references (boot alias: %s)', async (surface, boot) => {
-  const projectId = boot ? 'boot' : 'shop'
-  const cacheScope = boot ? 'default' : projectId
+it.each([['desktop', 'boot'], ['mobile', 'boot'], ['desktop', 'shop'], ['mobile', 'shop']] as const)('%s renders uncapped Needs you and all Working and pinned history and requests matching references (project: %s)', async (surface, projectId) => {
   // Legacy stored sidebarLimits remain readable in cache/storage without capping Needs you.
   setApiScope('other')
   const client = createQueryClient()
-  client.setQueryData([cacheScope, 'ui-state'], { sidebarLimits: { overall: 3, needsYou: 1, finished: 1, working: 1 } })
+  client.setQueryData([projectId, 'ui-state'], { sidebarLimits: { overall: 3, needsYou: 1, finished: 1, working: 1 } })
   const requested: string[] = []
   vi.stubGlobal('fetch', vi.fn(async input => {
     const url = String(input).replace('?archived=recent', ''); requested.push(url)
     const body = url.endsWith('/projects') ? { projects: [{ ...project, id: projectId }], bootProject: 'boot' } : url.endsWith('/run-summaries') ? runs : url.endsWith('/health') ? makeHealthResponse('boot') : url.includes('/ref-status') ? { available: true, prs: {}, issues: {}, conflicts: [], recheckAfterMs: null } : {}
     return new Response(JSON.stringify(body), { status: 200 })
   }))
-  const visible = renderSidebar(client, surface, projectId, boot)
+  const visible = renderSidebar(client, surface, projectId)
   await waitFor(() => expect(visible()).toEqual(EXPECTED_IDS))
   await waitFor(() => expect(requested.some(url => url.includes('/ref-status'))).toBe(true))
   const numbers = () => [...new Set(requested.filter(url => url.includes('/ref-status')).flatMap(url => new URL(url, 'http://localhost').searchParams.get('issues')?.split(',') ?? []))].sort()
@@ -79,13 +77,13 @@ it.each([['desktop', true], ['mobile', true], ['desktop', false], ['mobile', fal
 
 it.each((['desktop', 'mobile'] as const).flatMap(surface => [null, [], 3, 'bad', { overall: -1, needsYou: 1, finished: 0, working: 1.5 }].map(sidebarLimits => ({ surface, sidebarLimits }))))('$surface ignores malformed stored sidebarLimits $sidebarLimits without error', async ({ surface, sidebarLimits }) => {
   const client = createQueryClient()
-  client.setQueryData(['default', 'ui-state'], { sidebarLimits })
+  client.setQueryData(['boot', 'ui-state'], { sidebarLimits })
   const requested: string[] = []
   vi.stubGlobal('fetch', vi.fn(async input => {
     const url = String(input).replace('?archived=recent', ''); requested.push(url)
     return new Response(JSON.stringify(url.endsWith('/projects') ? { projects: [project], bootProject: 'boot' } : url.endsWith('/run-summaries') ? runs : url.endsWith('/health') ? makeHealthResponse('boot') : url.includes('/ref-status') ? { available: true, prs: {}, issues: {}, conflicts: [], recheckAfterMs: null } : {}))
   }))
-  const visible = renderSidebar(client, surface, 'boot', true)
+  const visible = renderSidebar(client, surface, 'boot')
   await waitFor(() => expect(visible()).toEqual(EXPECTED_IDS))
   await waitFor(() => expect(requested.some(url => url.includes('/ref-status'))).toBe(true))
   expect([...new Set(requested.filter(url => url.includes('/ref-status')).flatMap(url => new URL(url, 'http://localhost').searchParams.get('issues')?.split(',') ?? []))].sort()).toEqual(EXPECTED_ISSUES)

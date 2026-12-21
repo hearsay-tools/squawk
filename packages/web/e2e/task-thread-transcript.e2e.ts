@@ -219,7 +219,7 @@ describe('task thread', () => {
     browser.waitForFunction(`document.querySelector('[data-slot="thread-image"]')?.naturalWidth > 0`)
     expect(
       browser.evaluate(`document.querySelector('[data-slot="thread-image"]').getAttribute('src')`),
-    ).toBe(`/api/v1/runs/${RUN_ID}/images/screenshot-1.png`)
+    ).toBe(`/api/v1/p/${bootProject}/runs/${RUN_ID}/images/screenshot-1.png`)
   })
 
   it('renders hook entries as cards that expand readably in every QA variant (#961)', () => {

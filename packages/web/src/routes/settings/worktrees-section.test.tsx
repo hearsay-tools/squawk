@@ -81,9 +81,9 @@ function serve(config: Partial<ConfigResponse> = {}) {
       const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined
       requests.push({ method, url, body })
       if (url === '/api/v1/health' && liveHealth !== undefined) return json(liveHealth)
-      if (url === '/api/v1/config' && method === 'GET') return json(state)
+      if (url === '/api/v1/p/boot/config' && method === 'GET') return json(state)
       if (url === '/api/v1/p/other/config' && method === 'GET') return json({ ...state, configPath: '/host/other project/.ai/cezar/config.json' })
-      if (url === '/api/v1/config' && method === 'PUT') {
+      if (url === '/api/v1/p/boot/config' && method === 'PUT') {
         if (body?.worktreeRetention !== undefined) {
           state.worktreeRetention = body.worktreeRetention as number
         }
@@ -98,9 +98,8 @@ function serve(config: Partial<ConfigResponse> = {}) {
   )
 }
 
-/** Seeds the step-3.2 route gates — boot id (legacy redirect) + registry (known-check) — so a
- *  flat entry URL lands scoped immediately. The boot project mounts UNSCOPED, so the exact
- *  `/api/v1/*` paths this file's fetch stub matches stay byte-identical. */
+/** Seeds the route gates — boot id (legacy redirect) + registry (known-check) — so an entry
+ *  URL lands scoped immediately under `/p/boot`. */
 interface SeededCapabilities { localHandoff: boolean; settingsAdmin?: boolean; remoteSettingsAdmin?: boolean }
 
 function gateSeededClient(seeded?: SeededCapabilities) {
@@ -142,7 +141,7 @@ const saveDisabled = () => saveButton()?.disabled ?? true
 const barState = () => document.querySelector('[data-slot="settings-save-bar"]')?.getAttribute('data-state') ?? null
 const puts = () =>
   requests.filter(
-    (r) => r.method === 'PUT' && r.url === '/api/v1/config' && (r.body as { worktreeRetention?: unknown })?.worktreeRetention !== undefined,
+    (r) => r.method === 'PUT' && r.url === '/api/v1/p/boot/config' && (r.body as { worktreeRetention?: unknown })?.worktreeRetention !== undefined,
   )
 
 afterEach(() => {
@@ -221,7 +220,7 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
   const commandsBox = () => document.querySelector<HTMLTextAreaElement>('[data-slot="worktree-setup-commands"]')
   const timeoutInput = () => document.querySelector<HTMLInputElement>('[data-slot="worktree-setup-timeout"]')
   const setupPuts = () =>
-    requests.filter((r) => r.method === 'PUT' && r.url === '/api/v1/config' && r.body !== undefined && 'worktreeSetup' in (r.body as object))
+    requests.filter((r) => r.method === 'PUT' && r.url === '/api/v1/p/boot/config' && r.body !== undefined && 'worktreeSetup' in (r.body as object))
   const LOCAL = { localHandoff: true }
 
   it.each([
@@ -396,7 +395,7 @@ describe('Project settings → Worktrees: worktree setup commands (#917)', () =>
 describe('Project settings → Worktrees: worktree teardown commands (hearsay-tools/squawk#914)', () => {
   const commandsBox = () => document.querySelector<HTMLTextAreaElement>('[data-slot="worktree-teardown-commands"]')
   const timeoutInput = () => document.querySelector<HTMLInputElement>('[data-slot="worktree-teardown-timeout"]')
-  const configPuts = () => requests.filter((r) => r.method === 'PUT' && r.url === '/api/v1/config')
+  const configPuts = () => requests.filter((r) => r.method === 'PUT' && r.url === '/api/v1/p/boot/config')
   const EMPTY = 'No teardown commands configured. No commands will run before worktree removal.'
   const HINT =
     'Runs in a task’s own worktree before Squawk removes it.'

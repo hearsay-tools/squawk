@@ -80,7 +80,7 @@ describe('configurable composer run defaults', () => {
     try {
       browser.goto(`${baseUrl}/p/${bootProject}/new`)
       browser.waitForFunction(`document.querySelector('[data-slot="composer"] textarea') !== null`)
-      browser.evaluate(`localStorage.removeItem('cez-new-task-draft')`)
+      browser.evaluate(`for (const k of Object.keys(localStorage)) if (k.startsWith('cez-new-task-draft')) localStorage.removeItem(k)`)
       browser.goto(`${baseUrl}/p/${bootProject}/new`)
       // A cold composer picks nothing: the source pill is the empty invitation, and the run it
       // would start is the plain built-in quick-task. Wait on the LABEL, not on the kind — an
@@ -160,7 +160,7 @@ describe('configurable composer run defaults', () => {
     expect(defaults.composerDefaults.inheritedAutonomous).toBe('source-dependent')
     browser.goto(`${baseUrl}/p/${bootProject}/new`)
     browser.waitForFunction(`document.querySelector('[data-slot="composer"] textarea') !== null`)
-    browser.evaluate(`localStorage.removeItem('cez-new-task-draft')`)
+    browser.evaluate(`for (const k of Object.keys(localStorage)) if (k.startsWith('cez-new-task-draft')) localStorage.removeItem(k)`)
     // A full navigation resets the in-memory draft as well as browser storage.
     browser.goto(`${baseUrl}/p/${bootProject}/new?skill=setup`)
     browser.waitForFunction(`document.querySelector('[data-slot="source-pill"]')?.textContent.includes('setup')`)
