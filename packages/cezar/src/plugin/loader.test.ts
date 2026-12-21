@@ -1,7 +1,12 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+// real-clock: installed-plugin trust records hold fixed ISO times as data; no check compares them with the clock.
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Home } from '../home/home.ts';
+import { cleanStoreRoots, storeRoot } from '../home/store.testkit.ts';
+import { pluginTreeDigest, releaseDirForDigest } from './trust-store.ts';
 
 let dir: string;
 
@@ -318,5 +323,382 @@ describe('loadBundledFeatures', () => {
     cli.sealCliCommands();
     expect(cli.hasCliCommand('shared-feature')).toBe(true);
     expect(cli.hasCliCommand('partial-feature')).toBe(false);
+  });
+});
+
+describe('loadBundledFeatures default and explicit folders (regression)', () => {
+  it('loadBundledFeatures() with no folder loads every shipped feature of this copy, as before', async () => {
+    const { bundledFeatureFolders, bundledFeaturesDir } = await import('./bundled-features.ts');
+    const loader = await import('./loader.ts');
+    const expected = bundledFeatureFolders(bundledFeaturesDir()).map(folder => folder.id);
+    expect(expected.length).toBeGreaterThan(0);
+    const report = await loader.loadBundledFeatures();
+    expect(report.folders).toEqual([bundledFeaturesDir()]);
+    expect(report.loaded.map(plugin => [plugin.name, plugin.source])).toEqual(expected.map(id => [id, 'bundled']));
+    expect(report.failed).toEqual([]);
+  });
+
+  it('loadBundledFeatures(emptyDir) scans only that folder and loads no feature, as before', async () => {
+    const loader = await import('./loader.ts');
+    expect(await loader.loadBundledFeatures(dir)).toEqual({ folders: [], loaded: [], failed: [] });
+    expect(order()).toEqual([]);
+  });
+});
+
+// ---- Installed (managed) plugins: ADR 0087 trust, digest and version gates ----------------
+
+type Runs = Array<{ id: string; leases: string[] }>;
+const runs = () => (globalThis as { managedPluginRuns?: Runs }).managedPluginRuns!;
+
+interface InstallOptions {
+  /** Extra package.json fields, or a replacement engines value. */
+  packageJson?: Record<string, unknown>;
+  /** The recorded engines.squawk. Default: the package's own. */
+  squawkEngine?: unknown;
+  /** Leave trustedAt and digest out of the entry. */
+  untrusted?: boolean;
+  /** Extra setup body. */
+  setup?: string;
+}
+
+/** Write one installed plugin release under `<data>/plugins/<id>/releases/<digest16>/` and return its plugins.json entry. */
+function installed(home: import('../home/home.ts').Home, id: string, options: InstallOptions = {}) {
+  const stage = join(home.installedPlugins, id, 'stage');
+  mkdirSync(stage, { recursive: true });
+  const leases = join(home.installedPlugins, '.leases');
+  const packageJson = { name: `@fixture/${id}`, version: '1.2.3', type: 'module', main: './index.mjs', engines: { squawk: '^0.19.0' }, ...options.packageJson };
+  writeFileSync(join(stage, 'package.json'), JSON.stringify(packageJson));
+  writeFileSync(join(stage, 'index.mjs'), `import { existsSync, readdirSync } from 'node:fs';
+globalThis.managedPluginRuns.push({ id: ${JSON.stringify(id)}, leases: existsSync(${JSON.stringify(leases)}) ? readdirSync(${JSON.stringify(leases)}) : [] });
+export default function setup(api) {
+${options.setup ?? ''}
+}
+`);
+  writeFileSync(join(stage, 'lib.mjs'), 'export const lib = 1;\n');
+  const digest = pluginTreeDigest(stage);
+  const releaseDir = releaseDirForDigest(digest);
+  const release = join(home.installedPlugins, id, ...releaseDir.split('/'));
+  mkdirSync(join(release, '..'), { recursive: true });
+  renameSync(stage, release);
+  const engines = (packageJson as { engines?: { squawk?: unknown } }).engines;
+  return {
+    release,
+    entry: {
+      id, packageName: `@fixture/${id}`, version: '1.2.3', entry: 'index.mjs',
+      squawkEngine: options.squawkEngine ?? engines?.squawk ?? '^0.19.0',
+      source: { kind: 'folder', spec: `/src/${id}` }, releaseDir,
+      ...(options.untrusted ? {} : { digest, trustedAt: '2026-12-21T20:00:00.000Z' }),
+      installedAt: '2026-12-21T20:00:00.000Z',
+    },
+  };
+}
+
+function trustPlugins(home: import('../home/home.ts').Home, entries: Array<{ entry: Record<string, unknown> }>): void {
+  Home.seed(home, home.pluginsManifest, { schemaVersion: 1, plugins: Object.fromEntries(entries.map(({ entry }) => [entry.id, entry])) });
+}
+
+/** Every path under `root`, to prove a step created nothing. */
+function listing(root: string): string[] {
+  return (readdirSync(root, { recursive: true }) as string[]).sort();
+}
+
+async function loadManaged(home: import('../home/home.ts').Home) {
+  const loader = await import('./loader.ts');
+  const warnings: string[] = [];
+  const report = await loader.loadManagedPlugins({ home, squawkVersion: '0.19.0', warn: line => warnings.push(line) });
+  return { loader, report, warnings };
+}
+
+describe('loadManagedPlugins', () => {
+  beforeEach(() => { (globalThis as { managedPluginRuns?: Runs }).managedPluginRuns = []; });
+  afterEach(() => { delete (globalThis as { managedPluginRuns?: Runs }).managedPluginRuns; cleanStoreRoots(); });
+
+  it('loads a trusted installed plugin as `installed` with its version, holding a live lease during import (Live)', async () => {
+    const home = Home.sandbox(storeRoot());
+    const plugin = installed(home, 'good', { setup: "  api.registerCliCommand({ name: 'installed-cmd', usage: [], parseMode: 'subcommand', homeMode: 'none', runtimeMode: 'none', load: async () => async () => 0 });" });
+    trustPlugins(home, [plugin]);
+    const { report, warnings } = await loadManaged(home);
+    expect(warnings).toEqual([]);
+    expect(report.folders).toEqual([home.installedPlugins]);
+    expect(report.loaded).toMatchObject([{ name: 'good', source: 'installed', version: '1.2.3', path: plugin.release, contributions: { cliCommands: ['installed-cmd'] } }]);
+    expect(runs()).toEqual([{ id: 'good', leases: [expect.stringMatching(new RegExp(`^${process.pid}-[0-9a-f-]{36}\\.json$`))] }]);
+    const { readPluginLeases } = await import('./trust-store.ts');
+    expect(readPluginLeases(home)).toMatchObject([{ state: 'live', lease: { pid: process.pid, pluginId: 'good', releaseDir: plugin.entry.releaseDir } }]);
+  });
+
+  it('skips an entry with no trust record before import() as not-trusted, and removes its lease again', async () => {
+    const home = Home.sandbox(storeRoot());
+    trustPlugins(home, [installed(home, 'untrusted', { untrusted: true })]);
+    const { report, warnings } = await loadManaged(home);
+    expect(runs()).toEqual([]);
+    expect(report.loaded).toEqual([]);
+    expect(report.failed).toMatchObject([{ name: 'untrusted', source: 'installed', reason: 'not-trusted', version: '1.2.3' }]);
+    expect(warnings).toEqual([expect.stringMatching(/^\[hsq\] plugin "untrusted" skipped: plugins\.json holds no trust record/)]);
+    expect(readdirSync(join(home.installedPlugins, '.leases'))).toEqual([]);
+  });
+
+  it.each([
+    ['changed', (release: string) => writeFileSync(join(release, 'lib.mjs'), 'export const lib = 2;\n')],
+    ['added', (release: string) => writeFileSync(join(release, 'extra.mjs'), 'globalThis.managedPluginRuns.push("extra");\n')],
+    ['deleted', (release: string) => rmSync(join(release, 'lib.mjs'))],
+  ] as const)('skips a plugin with one file %s after trust before import() as trust-mismatch', async (_kind, tamper) => {
+    const home = Home.sandbox(storeRoot());
+    const plugin = installed(home, 'tampered');
+    trustPlugins(home, [plugin]);
+    tamper(plugin.release);
+    const { report, warnings } = await loadManaged(home);
+    expect(runs()).toEqual([]);
+    expect(report.loaded).toEqual([]);
+    expect(report.failed).toMatchObject([{ name: 'tampered', reason: 'trust-mismatch' }]);
+    expect(warnings).toEqual([expect.stringMatching(/^\[hsq\] plugin "tampered" skipped: its installed files changed after trust \(trusted sha256:[a-f0-9]{64}, found sha256:[a-f0-9]{64}\)$/)]);
+    expect(readdirSync(join(home.installedPlugins, '.leases'))).toEqual([]);
+  });
+
+  it('skips a plugin whose release directory is gone, or holds a symlink, as trust-mismatch', async () => {
+    const home = Home.sandbox(storeRoot());
+    const gone = installed(home, 'gone');
+    const linked = installed(home, 'linked');
+    trustPlugins(home, [gone, linked]);
+    rmSync(gone.release, { recursive: true });
+    symlinkSync(join(linked.release, 'lib.mjs'), join(linked.release, 'alias.mjs'));
+    const { report } = await loadManaged(home);
+    expect(runs()).toEqual([]);
+    expect(report.failed.map(plugin => [plugin.name, plugin.reason])).toEqual([['gone', 'trust-mismatch'], ['linked', 'trust-mismatch']]);
+  });
+
+  it('skips an incompatible engines.squawk before import() as version-mismatch, naming plugin, range and running version in stderr and `hsq plugins`', async () => {
+    const home = Home.sandbox(storeRoot());
+    trustPlugins(home, [installed(home, 'old', { packageJson: { engines: { squawk: '^0.18.0' } } })]);
+    const { report, warnings } = await loadManaged(home);
+    expect(runs()).toEqual([]);
+    expect(report.failed).toMatchObject([{ name: 'old', reason: 'version-mismatch', version: '1.2.3' }]);
+    expect(warnings).toEqual(['[hsq] plugin "old" skipped: requires Squawk ^0.18.0, but this host runs Squawk 0.19.0']);
+    const { formatPluginReport } = await import('./cli.ts');
+    const printed = formatPluginReport(report);
+    expect(printed).toContain('old  installed');
+    expect(printed).toContain('error: requires Squawk ^0.18.0, but this host runs Squawk 0.19.0');
+  });
+
+  it.each([
+    ['a recorded range the host does not match', { squawkEngine: '>=0.20.0' }, 'requires Squawk >=0.20.0, but this host runs Squawk 0.19.0'],
+    ['a malformed recorded range', { squawkEngine: 'latest' }, 'declares engines.squawk "latest", which is not a valid range; this host runs Squawk 0.19.0'],
+    ['a missing on-disk range', { packageJson: { engines: {} }, squawkEngine: '^0.19.0' }, 'declares engines.squawk missing, which is not a valid range; this host runs Squawk 0.19.0'],
+    ['a non-string on-disk range', { packageJson: { engines: { squawk: true } }, squawkEngine: '^0.19.0' }, 'declares engines.squawk true, which is not a valid range; this host runs Squawk 0.19.0'],
+    ['a malformed on-disk range', { packageJson: { engines: { squawk: '^^1' } }, squawkEngine: '^0.19.0' }, 'declares engines.squawk "^^1", which is not a valid range; this host runs Squawk 0.19.0'],
+    ['an on-disk range the host does not match', { packageJson: { engines: { squawk: '~0.18.1' } }, squawkEngine: '^0.19.0' }, 'requires Squawk ~0.18.1, but this host runs Squawk 0.19.0'],
+  ] as const)('skips %s before import() as version-mismatch', async (_case, options, message) => {
+    const home = Home.sandbox(storeRoot());
+    trustPlugins(home, [installed(home, 'p', options)]);
+    const { report, warnings } = await loadManaged(home);
+    expect(runs()).toEqual([]);
+    expect(report.failed).toMatchObject([{ name: 'p', reason: 'version-mismatch', error: message }]);
+    expect(warnings).toEqual([`[hsq] plugin "p" skipped: ${message}`]);
+  });
+
+  it('skips every installed plugin on a corrupt plugins.json with one stderr error, while bundled and manual plugins still load', async () => {
+    const home = Home.sandbox(storeRoot());
+    installed(home, 'would-run');
+    Home.seedBytes(home, home.pluginsManifest, Buffer.from('{ "schemaVersion": 1, "plugins": '));
+    commandPlugin('bundled-one', ['bundled-cmd']);
+    const manual = mkdtempSync(join(tmpdir(), 'hsq-manual-'));
+    try {
+      mkdirSync(join(manual, 'manual-one'));
+      writeFileSync(join(manual, 'manual-one', 'index.mjs'), "export default () => { globalThis.pluginLoadOrder.push('manual-one'); };\n");
+      const loader = await import('./loader.ts');
+      await loader.loadBundledFeatures(dir);
+      const { report, warnings } = await loadManaged(home);
+      const final = await loader.loadPluginFolder({ dir: manual, source: 'host', warn: line => warnings.push(line) });
+      expect(runs()).toEqual([]);
+      expect(warnings).toEqual([`[hsq] installed plugins skipped: ${home.pluginsManifest}: it is not valid JSON; restore it with \`hsq backup restore plugins.json\``]);
+      expect(report.failed).toEqual([{ name: 'plugins.json', source: 'installed', path: home.pluginsManifest, reason: 'trust-corrupt', error: `${home.pluginsManifest}: it is not valid JSON` }]);
+      expect(final.loaded.map(plugin => [plugin.name, plugin.source])).toEqual([['bundled-one', 'bundled'], ['manual-one', 'host']]);
+      expect(order()).toEqual(['bundled-one', 'manual-one']);
+      expect(existsSync(join(home.installedPlugins, '.leases'))).toBe(false);
+    } finally {
+      rmSync(manual, { recursive: true, force: true });
+    }
+  });
+
+  it('reports a schema-invalid plugins.json as trust-corrupt too', async () => {
+    const home = Home.sandbox(storeRoot());
+    const plugin = installed(home, 'p');
+    Home.seed(home, home.pluginsManifest, { schemaVersion: 1, plugins: { p: { ...plugin.entry, extra: true } } });
+    const { report, warnings } = await loadManaged(home);
+    expect(runs()).toEqual([]);
+    expect(report.failed.map(plugin => plugin.reason)).toEqual(['trust-corrupt']);
+    expect(warnings).toHaveLength(1);
+  });
+
+  it('never loads a directory under <data>/plugins/ that no trusted plugins.json entry names', async () => {
+    const home = Home.sandbox(storeRoot());
+    const listed = installed(home, 'listed');
+    installed(home, 'orphan');
+    mkdirSync(join(home.installedPlugins, '.stage-01234567-89ab-cdef-0123-456789abcdef'), { recursive: true });
+    writeFileSync(join(home.installedPlugins, '.stage-01234567-89ab-cdef-0123-456789abcdef', 'index.mjs'), 'globalThis.managedPluginRuns.push("stage");\n');
+    trustPlugins(home, [listed]);
+    const { report } = await loadManaged(home);
+    expect(runs().map(run => run.id)).toEqual(['listed']);
+    expect(report.loaded.map(plugin => plugin.name)).toEqual(['listed']);
+    expect(report.failed).toEqual([]);
+  });
+
+  it('refuses two plugins.json keys that name one id as trust-corrupt, so the plugin never imports twice', async () => {
+    const home = Home.sandbox(storeRoot());
+    const plugin = installed(home, 'x');
+    Home.seed(home, home.pluginsManifest, { schemaVersion: 1, plugins: { a: plugin.entry, b: plugin.entry } });
+    const { report, warnings } = await loadManaged(home);
+    expect(runs()).toEqual([]);
+    expect(report.loaded).toEqual([]);
+    expect(report.failed.map(entry => [entry.name, entry.reason])).toEqual([['plugins.json', 'trust-corrupt']]);
+    expect(warnings).toEqual([expect.stringContaining('each plugins key must equal its entry id')]);
+    expect(existsSync(join(home.installedPlugins, '.leases'))).toBe(false);
+  });
+
+  it('reads the running version from packages/cezar/package.json', async () => {
+    const loader = await import('./loader.ts');
+    const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { name: string; version: string };
+    expect(pkg.name).toBe('@wjarka/cezarion');
+    expect(loader.runningSquawkVersion()).toBe(pkg.version);
+    expect(loader.runningSquawkVersion()).not.toBe('0.0.0');
+  });
+
+  it('loads installed plugins in code-point order of id', async () => {
+    const home = Home.sandbox(storeRoot());
+    trustPlugins(home, [installed(home, 'zeta'), installed(home, 'a.b'), installed(home, 'a-b')]);
+    await loadManaged(home);
+    expect(runs().map(run => run.id)).toEqual(['a-b', 'a.b', 'zeta']);
+  });
+
+  it('Absent at defaults: a plugins.json with zero entries takes no lock and creates no file or directory', async () => {
+    const home = Home.sandbox(storeRoot());
+    Home.seed(home, home.pluginsManifest, { schemaVersion: 1, plugins: {} });
+    const before = listing(home.root);
+    const { report, warnings } = await loadManaged(home);
+    expect(report).toEqual({ folders: [], loaded: [], failed: [] });
+    expect(warnings).toEqual([]);
+    expect(listing(home.root)).toEqual(before);
+    expect(existsSync(home.installedPlugins)).toBe(false);
+    expect(existsSync(join(home.data, '.locks'))).toBe(false);
+  });
+
+  it('a legacy home loads no installed plugin: no lease, no lock, no file (<data>/plugins is <config>/plugins there)', async () => {
+    const root = storeRoot();
+    const home = Home.sandbox(root, { layout: 'legacy' });
+    expect(home.installedPlugins).toBe(home.plugins);
+    const plugin = installed(home, 'legacy');
+    writeFileSync(home.pluginsManifest, JSON.stringify({ schemaVersion: 1, plugins: { legacy: plugin.entry } }));
+    const before = listing(root);
+    const { report, warnings } = await loadManaged(home);
+    expect(report).toEqual({ folders: [], loaded: [], failed: [] });
+    expect(warnings).toEqual([]);
+    expect(runs()).toEqual([]);
+    expect(listing(root)).toEqual(before);
+  });
+
+  it('prunes stale leases (Stale -> Absent) and keeps unreadable ones without throwing when plugins.json has entries', async () => {
+    const home = Home.sandbox(storeRoot());
+    trustPlugins(home, [installed(home, 'p')]);
+    const leases = join(home.installedPlugins, '.leases');
+    mkdirSync(leases, { recursive: true });
+    const dead = spawnSync(process.execPath, ['-e', ''], { stdio: 'ignore' }).pid!;
+    const stale = join(leases, `${dead}-01234567-89ab-cdef-0123-456789abcdef.json`);
+    const unreadable = join(leases, '1-11111111-89ab-cdef-0123-456789abcdef.json');
+    writeFileSync(stale, JSON.stringify({ pid: dead, pluginId: 'p', releaseDir: 'releases/0000000000000000' }));
+    writeFileSync(unreadable, '{ not json');
+    const { report } = await loadManaged(home);
+    expect(report.loaded.map(plugin => plugin.name)).toEqual(['p']);
+    expect(existsSync(stale)).toBe(false);
+    expect(readFileSync(unreadable, 'utf8')).toBe('{ not json');
+  });
+
+  it('skips an installed id that a bundled plugin already loaded, before import()', async () => {
+    const home = Home.sandbox(storeRoot());
+    commandPlugin('dup');
+    trustPlugins(home, [installed(home, 'dup')]);
+    const loader = await import('./loader.ts');
+    await loader.loadBundledFeatures(dir);
+    const { report } = await loadManaged(home);
+    expect(runs()).toEqual([]);
+    expect(report.failed).toMatchObject([{ name: 'dup', source: 'installed', reason: 'setup', error: 'the bundled plugin "dup" is already loaded with this name' }]);
+  });
+
+  it('skips a manual <config>/plugins/ folder whose name an installed plugin already loaded', async () => {
+    const home = Home.sandbox(storeRoot());
+    trustPlugins(home, [installed(home, 'shared')]);
+    plugin('shared', "export default () => { globalThis.pluginLoadOrder.push('manual-shared'); };\n");
+    const { loader } = await loadManaged(home);
+    const warnings: string[] = [];
+    const report = await loader.loadPluginFolder({ dir, source: 'host', warn: line => warnings.push(line) });
+    expect(order()).toEqual([]);
+    expect(report.loaded.map(entry => [entry.name, entry.source])).toEqual([['shared', 'installed']]);
+    expect(report.failed).toMatchObject([{ name: 'shared', source: 'host', reason: 'setup' }]);
+    expect(warnings).toEqual(['[hsq] plugin "shared" skipped: the installed plugin "shared" is already loaded with this name']);
+  });
+
+  it('hosted health omits path and local source paths and sends only fixed failure texts; local health sends the release path', async () => {
+    const home = Home.sandbox(storeRoot());
+    const good = installed(home, 'good');
+    const old = installed(home, 'old', { packageJson: { engines: { squawk: '^0.18.0' } } });
+    const untrusted = installed(home, 'untrusted', { untrusted: true });
+    const tampered = installed(home, 'tampered');
+    trustPlugins(home, [good, old, untrusted, tampered]);
+    writeFileSync(join(tampered.release, 'lib.mjs'), 'changed');
+    const { loader, report } = await loadManaged(home);
+    const hosted = loader.pluginHealth(report, { hostPaths: false });
+    expect(hosted).toEqual({
+      loaded: [{ name: 'good', source: 'installed', version: '1.2.3' }],
+      failed: [
+        { name: 'old', source: 'installed', version: '1.2.3', error: 'incompatible Squawk version; run `hsq plugins` on the host for details' },
+        { name: 'tampered', source: 'installed', version: '1.2.3', error: 'the installed plugin changed after it was trusted; run `hsq plugins` on the host for details' },
+        { name: 'untrusted', source: 'installed', version: '1.2.3', error: 'the installed plugin has no trust record; run `hsq plugins` on the host for details' },
+      ],
+    });
+    expect(JSON.stringify(hosted)).not.toContain(home.root);
+    expect(JSON.stringify(hosted)).not.toContain('/src/');
+    expect(loader.pluginHealth(report, { hostPaths: true }).loaded).toEqual([{ name: 'good', source: 'installed', version: '1.2.3', path: good.release }]);
+  });
+
+  it('hosted health for a corrupt plugins.json sends only the fixed text', async () => {
+    const home = Home.sandbox(storeRoot());
+    Home.seedBytes(home, home.pluginsManifest, Buffer.from('nope'));
+    const { loader, report } = await loadManaged(home);
+    expect(loader.pluginHealth(report, { hostPaths: false })).toEqual({
+      loaded: [],
+      failed: [{ name: 'plugins.json', source: 'installed', error: 'plugins.json is unreadable or invalid; run `hsq plugins` on the host for details' }],
+    });
+  });
+});
+
+describe('zero-config boot', () => {
+  afterEach(() => { vi.restoreAllMocks(); cleanStoreRoots(); });
+
+  it('zero-config boot: no plugins.json and no manual plugin folder makes no prompt, creates no file or directory and makes no network call', async () => {
+    const home = Home.sandbox(storeRoot());
+    const empty = storeRoot();
+    const before = listing(home.root);
+    const net = await import('node:net');
+    const dns = await import('node:dns');
+    const readline = await import('node:readline');
+    const connect = vi.spyOn(net.Socket.prototype, 'connect');
+    const lookup = vi.spyOn(dns.default, 'lookup');
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    const prompt = vi.spyOn(readline.default, 'createInterface');
+    const stdin = vi.spyOn(process.stdin, 'on');
+    const stderr = vi.spyOn(process.stderr, 'write');
+    const boot = await import('../boot.ts');
+    const roots = boot.hostPluginRoots(() => home);
+    expect(roots).toEqual({ pluginsDir: home.plugins, managedHome: home });
+    await boot.bootRuntime({ ...roots, bundledRunnersDir: empty, bundledFeaturesDir: empty });
+    expect(listing(home.root)).toEqual(before);
+    expect(existsSync(home.pluginsManifest)).toBe(false);
+    expect(existsSync(home.installedPlugins)).toBe(false);
+    expect(connect).not.toHaveBeenCalled();
+    expect(lookup).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(prompt).not.toHaveBeenCalled();
+    expect(stdin).not.toHaveBeenCalled();
+    expect(stderr).not.toHaveBeenCalled();
+    const { pluginLoadReport } = await import('./loader.ts');
+    expect(pluginLoadReport()).toEqual({ folders: [empty, home.plugins], loaded: [], failed: [] });
   });
 });

@@ -38,10 +38,10 @@ const cliArgs = rawArgs.slice(argIndex);
 const distDir = join(realpathSync(packageRoot), 'dist');
 const emptyBundled = mkdtempSync(join(tmpdir(), 'hsq-no-bundled-'));
 try {
-  const { bootRuntime, hostPluginsDir } = await import(pathToFileURL(join(distDir, 'boot.js')).href);
+  const { bootRuntime, hostPluginRoots } = await import(pathToFileURL(join(distDir, 'boot.js')).href);
   const { resolveHome } = await import(pathToFileURL(join(distDir, 'home/resolve.js')).href);
-  const pluginsDir = hostPluginsDir(() => resolveHome({ purpose: 'cli' }));
-  await bootRuntime({ bundledRunnersDir: emptyBundled, pluginsDir });
+  // Boot like the CLI: host folders and installed plugins from the resolved home.
+  await bootRuntime({ bundledRunnersDir: emptyBundled, ...hostPluginRoots(() => resolveHome({ purpose: 'cli' })) });
 } finally {
   rmSync(emptyBundled, { recursive: true, force: true });
 }

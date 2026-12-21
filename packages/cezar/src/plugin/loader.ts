@@ -1,12 +1,24 @@
-import { readdirSync, statSync, type Dirent } from 'node:fs';
+import { readdirSync, readFileSync, statSync, type Dirent } from 'node:fs';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { PluginHealthEntry, PluginsHealth } from '@open-mercato/cezar-contract';
+import type { Home } from '../home/home.ts';
 import { markBundledCapability } from '../core/capability-registry.ts';
 import { runPluginSetup, type PluginContributions, type PluginSetupOwner, type SquawkPlugin } from './api.ts';
 import { bundledFeatureFolders, bundledFeaturesDir } from './bundled-features.ts';
 import { bundledRunnerFolders, bundledRunnersDir } from './bundled-runners.ts';
+import { readSquawkEngine } from './manifest.ts';
 import { installPluginResolveHook } from './resolve-hook.ts';
+import { satisfiesRange } from './semver.ts';
+import {
+  acquirePluginLease,
+  hasTrustRecord,
+  installedReleasePath,
+  pluginTreeDigest,
+  pruneStalePluginLeases,
+  readPluginsManifest,
+  type InstalledPluginEntry,
+} from './trust-store.ts';
 
 /**
  * The plugin loader (spec 2026-11-24-plugin-loader-and-runner-kit § 4). A plugin is one folder
@@ -17,23 +29,35 @@ import { installPluginResolveHook } from './resolve-hook.ts';
  * boot, because it is a defect of Squawk itself.
  */
 
-/** `bundled` ships inside Squawk; `host` comes from `<config>/plugins/`. */
-export type PluginSource = 'bundled' | 'host';
+/**
+ * `bundled` ships inside Squawk; `installed` is a package recorded in `<config>/plugins.json`
+ * and stored under `<data>/plugins/`; `host` comes from `<config>/plugins/`.
+ */
+export type PluginSource = 'bundled' | 'installed' | 'host';
 
 export interface LoadedPlugin {
   readonly name: string;
   readonly source: PluginSource;
   readonly path: string;
+  /** An installed plugin's package version. */
+  readonly version?: string;
   readonly contributions: PluginContributions;
 }
 
-/** Why a plugin was skipped. Health sends only this; the message can carry any text. */
-export type PluginFailureReason = 'missing-entry' | 'no-setup' | 'import' | 'setup';
+/**
+ * Why a plugin was skipped. Health sends only this; the message can carry any text. The last
+ * four are the installed-plugin gates that run before `import()` (ADR 0087 § 2).
+ */
+export type PluginFailureReason =
+  | 'missing-entry' | 'no-setup' | 'import' | 'setup'
+  | 'not-trusted' | 'trust-mismatch' | 'trust-corrupt' | 'version-mismatch';
 
 export interface FailedPlugin {
   readonly name: string;
   readonly source: PluginSource;
   readonly path: string;
+  /** An installed plugin's package version, when its plugins.json entry parsed. */
+  readonly version?: string;
   readonly reason: PluginFailureReason;
   /** The full message, for the operator: stderr and `hsq plugins`. Never sent on health. */
   readonly error: string;
@@ -134,11 +158,15 @@ async function loadEntry(path: string, entry: string, owner: PluginSetupOwner = 
   });
 }
 
+function writeStderr(line: string): void {
+  process.stderr.write(`${line}\n`);
+}
+
 /**
  * Load every plugin folder under `dir` in code-point order of folder name and add the outcome to
  * the process report. Installs the `@hearsay-tools/squawk/plugin` resolve hook first.
  */
-export async function loadPluginFolder({ dir, source, warn = line => { process.stderr.write(`${line}\n`); } }: LoadPluginFolderOptions): Promise<PluginLoadReport> {
+export async function loadPluginFolder({ dir, source, warn = writeStderr }: LoadPluginFolderOptions): Promise<PluginLoadReport> {
   const names = pluginFolders(dir, warn);
   const loaded: LoadedPlugin[] = [];
   const failed: FailedPlugin[] = [];
@@ -146,6 +174,9 @@ export async function loadPluginFolder({ dir, source, warn = line => { process.s
   for (const name of names) {
     const path = join(dir, name);
     try {
+      // A bundled or installed plugin loaded first keeps its id; the folder is skipped unread.
+      const holder = report.loaded.find(plugin => plugin.name === name);
+      if (holder) throw new PluginLoadFailure('setup', `the ${holder.source} plugin "${name}" is already loaded with this name`);
       loaded.push(Object.freeze({ name, source, path, contributions: await loadOne(path, name) }));
     } catch (error) {
       const reason = error instanceof PluginLoadFailure ? error.reason : 'setup';
@@ -223,12 +254,149 @@ export async function loadBundledRunners(
   return loadBundledEntries('runner', dir, folders);
 }
 
-/** Load shipped features after runners. A broken shipped feature stops boot. */
-export async function loadBundledFeatures(dir: string = bundledFeaturesDir()): Promise<PluginLoadReport> {
+/**
+ * Load shipped features after runners. A broken shipped feature stops boot. An omitted `dir`
+ * stays `undefined` for `bundledFeatureFolders`, so its default discovery decides which
+ * folders a source checkout scans; an explicit `dir` scans only that folder.
+ */
+export async function loadBundledFeatures(dir?: string): Promise<PluginLoadReport> {
   const folders = bundledFeatureFolders(dir);
   // Do not advertise absent or unused feature folders in `hsq plugins`.
   if (folders.length === 0) return report;
-  return loadBundledEntries('feature', dir, folders);
+  return loadBundledEntries('feature', dir ?? bundledFeaturesDir(), folders);
+}
+
+/** The version of the running Squawk package, from its `package.json`; `0.0.0` when unreadable. */
+export function runningSquawkVersion(): string {
+  try {
+    const pkg = JSON.parse(readFileSync(fileURLToPath(new URL('../../package.json', import.meta.url)), 'utf8')) as { version?: unknown };
+    return typeof pkg.version === 'string' ? pkg.version : '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
+}
+
+export interface LoadManagedPluginsOptions {
+  /** The home whose `<config>/plugins.json` lists the installed plugins under `<data>/plugins/`. */
+  home: Home;
+  /** The version `engines.squawk` must match. Default: the running package's version. */
+  squawkVersion?: string;
+  /** Receives one line per skipped plugin, and one line for a corrupt plugins.json. Default: stderr. */
+  warn?: (line: string) => void;
+}
+
+/**
+ * Refuse an `engines.squawk` value that does not admit `current`. The message names the declared
+ * range (or the invalid value) and the running version; the caller's line names the plugin.
+ */
+function assertEngineAdmits(declared: { ok: true; range: string } | { ok: false; declared: string }, current: string): void {
+  if (!declared.ok) {
+    throw new PluginLoadFailure('version-mismatch', `declares engines.squawk ${declared.declared}, which is not a valid range; this host runs Squawk ${current}`);
+  }
+  if (!satisfiesRange(current, declared.range)) {
+    throw new PluginLoadFailure('version-mismatch', `requires Squawk ${declared.range}, but this host runs Squawk ${current}`);
+  }
+}
+
+function readPackageJson(root: string): unknown {
+  try {
+    return JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The gates an installed plugin passes before `import()` (spec 2026-12-21-installable-plugins
+ * § 3): a trust record, the recorded `engines.squawk`, the SHA-256 tree digest of its release
+ * directory, then the `engines.squawk` of the verified on-disk `package.json`. Reading the
+ * on-disk range after the digest means it reads only trusted bytes. Throws the skip reason.
+ */
+function checkInstalledPlugin(entry: InstalledPluginEntry, releasePath: string, squawkVersion: string): string {
+  if (!hasTrustRecord(entry)) {
+    throw new PluginLoadFailure('not-trusted', 'plugins.json holds no trust record for it (trustedAt and digest); install it again with `hsq plugins install`');
+  }
+  assertEngineAdmits(readSquawkEngine({ engines: { squawk: entry.squawkEngine } }), squawkVersion);
+  let digest: string;
+  try {
+    digest = pluginTreeDigest(releasePath);
+  } catch (error) {
+    throw new PluginLoadFailure('trust-mismatch', `its installed files cannot be verified: ${errorText(error)}`);
+  }
+  if (digest !== entry.digest) {
+    throw new PluginLoadFailure('trust-mismatch', `its installed files changed after trust (trusted ${entry.digest}, found ${digest})`);
+  }
+  assertEngineAdmits(readSquawkEngine(readPackageJson(releasePath)), squawkVersion);
+  const entryPath = join(releasePath, ...entry.entry.split('/'));
+  if (!isFile(entryPath)) throw new PluginLoadFailure('missing-entry', `missing its entry ${entry.entry}`);
+  return entryPath;
+}
+
+/**
+ * Lease the release, run the gates, then import and set up. A failed gate removes the lease
+ * again (no code ran). Once `import()` started, the lease stays until exit: the process may
+ * hold the module's files.
+ */
+async function loadInstalledPlugin(home: Home, entry: InstalledPluginEntry, releasePath: string, squawkVersion: string): Promise<PluginContributions> {
+  let lease;
+  try {
+    lease = acquirePluginLease(home, { pluginId: entry.id, releaseDir: entry.releaseDir });
+  } catch (error) {
+    throw new PluginLoadFailure('import', `cannot record its process lease: ${errorText(error)}`);
+  }
+  let entryPath: string;
+  try {
+    entryPath = checkInstalledPlugin(entry, releasePath, squawkVersion);
+  } catch (error) {
+    lease.release();
+    throw error;
+  }
+  return loadEntry(releasePath, entryPath, { pluginName: entry.id });
+}
+
+/**
+ * Load the installed plugins `<config>/plugins.json` lists, in code-point order of id, after the
+ * bundled features and before `<config>/plugins/`. Each entry passes the trust, version and
+ * digest gates before `import()`; a directory under `<data>/plugins/` that no entry names never
+ * loads. A missing or empty plugins.json, or a legacy home (where `<data>/plugins` is
+ * `<config>/plugins`), reads and writes nothing more: no lock, no lease, no directory. A corrupt
+ * plugins.json skips every installed plugin as `trust-corrupt` with one stderr line.
+ */
+export async function loadManagedPlugins({ home, squawkVersion = runningSquawkVersion(), warn = writeStderr }: LoadManagedPluginsOptions): Promise<PluginLoadReport> {
+  if (home.layout === 'legacy') return report;
+  const manifest = readPluginsManifest(home);
+  if (manifest.kind === 'absent') return report;
+  if (manifest.kind === 'corrupt') {
+    const error = `${home.pluginsManifest}: ${manifest.error}`;
+    warn(`[hsq] installed plugins skipped: ${error}; restore it with \`hsq backup restore plugins.json\``);
+    return addToReport(home.installedPlugins, [], [Object.freeze({ name: 'plugins.json', source: 'installed' as const, path: home.pluginsManifest, reason: 'trust-corrupt' as const, error })]);
+  }
+  const entries = Object.values(manifest.manifest.plugins).sort((a, b) => byCodePoint(a.id, b.id));
+  if (entries.length === 0) return report;
+  try {
+    pruneStalePluginLeases(home);
+  } catch (error) {
+    warn(`[hsq] stale plugin leases were not pruned: ${errorText(error)}`);
+  }
+  installPluginResolveHook();
+  const loaded: LoadedPlugin[] = [];
+  const failed: FailedPlugin[] = [];
+  for (const entry of entries) {
+    const path = installedReleasePath(home, entry);
+    try {
+      // The schema keeps ids unique within plugins.json; this pass's own loads count as loaded too.
+      const holder = [...report.loaded, ...loaded].find(plugin => plugin.name === entry.id);
+      if (holder) throw new PluginLoadFailure('setup', `the ${holder.source} plugin "${entry.id}" is already loaded with this name`);
+      const contributions = await loadInstalledPlugin(home, entry, path, squawkVersion);
+      loaded.push(Object.freeze({ name: entry.id, source: 'installed' as const, path, version: entry.version, contributions }));
+    } catch (error) {
+      const reason = error instanceof PluginLoadFailure ? error.reason : 'setup';
+      const failure = Object.freeze({ name: entry.id, source: 'installed' as const, path, version: entry.version, reason, error: errorText(error) });
+      failed.push(failure);
+      warn(`[hsq] plugin "${entry.id}" skipped: ${failure.error}`);
+    }
+  }
+  return addToReport(home.installedPlugins, loaded, failed);
 }
 
 /**
@@ -240,6 +408,10 @@ export const PLUGIN_FAILURE_TEXT: Readonly<Record<PluginFailureReason, string>> 
   'no-setup': 'the entry has no default-exported setup function',
   import: 'the entry failed to import; run `hsq plugins` on the host for the error',
   setup: 'setup failed or a registration was refused; run `hsq plugins` on the host for the error',
+  'not-trusted': 'the installed plugin has no trust record; run `hsq plugins` on the host for details',
+  'trust-mismatch': 'the installed plugin changed after it was trusted; run `hsq plugins` on the host for details',
+  'trust-corrupt': 'plugins.json is unreadable or invalid; run `hsq plugins` on the host for details',
+  'version-mismatch': 'incompatible Squawk version; run `hsq plugins` on the host for details',
 };
 
 /**
@@ -248,8 +420,12 @@ export const PLUGIN_FAILURE_TEXT: Readonly<Record<PluginFailureReason, string>> 
  * fixed text for its reason.
  */
 export function pluginHealth(source: PluginLoadReport, { hostPaths }: { hostPaths: boolean }): PluginsHealth {
-  const entry = (plugin: LoadedPlugin | FailedPlugin): PluginHealthEntry =>
-    hostPaths ? { name: plugin.name, source: plugin.source, path: plugin.path } : { name: plugin.name, source: plugin.source };
+  const entry = (plugin: LoadedPlugin | FailedPlugin): PluginHealthEntry => ({
+    name: plugin.name,
+    source: plugin.source,
+    ...(plugin.version === undefined ? {} : { version: plugin.version }),
+    ...(hostPaths ? { path: plugin.path } : {}),
+  });
   return {
     loaded: source.loaded.map(entry),
     failed: source.failed.map(plugin => ({ ...entry(plugin), error: PLUGIN_FAILURE_TEXT[plugin.reason] })),

@@ -48,3 +48,30 @@ it('keeps the note available for retry on refusal', async () => {
   expect((screen.getByLabelText('Note') as HTMLTextAreaElement).value).toBe('PR is green')
   expect(onClose).not.toHaveBeenCalled()
 })
+
+it('uses plural wording for multiple destinations and blocks submission while refreshing', () => {
+  const onPluginApi = vi.fn(() => ({ notify: true }))
+  const payload = {
+    mode: 'note',
+    names: 'Team bot and Ops pager',
+    multiple: true,
+    destinations: 'Team bot: bot.example/hooks/cez\nOps pager: ops.example/page',
+  }
+  const view = renderWithCockpitKit(
+    <HandoffDialog projectId="demo" runId="r1" payload={payload} />,
+    { projectId: 'demo', onPluginApi },
+  )
+  expect(document.querySelector('[data-slot="dialog-description"]')?.textContent)
+    .toContain('Team bot and Ops pager get this note')
+  expect(document.querySelector('[data-webhook-destination]')?.getAttribute('title'))
+    .toBe('Team bot: bot.example/hooks/cez\nOps pager: ops.example/page')
+
+  const note = screen.getByLabelText<HTMLTextAreaElement>('Note')
+  fireEvent.change(note, { target: { value: 'Draft note' } })
+  view.rerender(<HandoffDialog projectId="demo" runId="r1" payload={payload} refreshing />)
+  expect(screen.getByText('Checking webhook destinations…')).toBeTruthy()
+  expect(document.querySelector('[data-webhook-destination]')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Send note' }).hasAttribute('disabled')).toBe(true)
+  fireEvent.submit(note.form!)
+  expect(onPluginApi).not.toHaveBeenCalled()
+})

@@ -517,19 +517,11 @@ describe('the Start | Plan first toggle', () => {
   })
 })
 
-describe('the Notify webhook toggle (#589)', () => {
-  const registry = (webhook?: { url: string; tokenSet: boolean }) => ({
-    projects: [{
-      id: 'demo', name: 'demo', root: '/repo', addedAt: '', lastOpenedAt: '', source: 'local', status: 'ok',
-      ...(webhook ? { webhook } : {}),
-    }],
-    bootProject: 'demo',
-    projectsDir: '~/cezar/projects',
-  })
-  const options = [{ id: 'notify', group: 'run', kind: 'toggle', order: 10, label: 'Notify webhook', defaultValue: false,
-    hint: 'Send status changes', slot: 'notify-webhook-toggle', hintSlot: 'notify-webhook-subtitle',
-    title: 'Turn on to send to bot.example/hooks/cez', titleOn: 'Status changes go to bot.example/hooks/cez' }]
-  const toggle = () => document.querySelector('[data-slot="notify-webhook-toggle"]') as HTMLButtonElement | null
+describe('plugin new-task options', () => {
+  const options = [{ id: 'review', group: 'run', kind: 'toggle', order: 10, label: 'Request review', defaultValue: false,
+    hint: 'Ask for review', slot: 'review-option-toggle', hintSlot: 'review-option-subtitle',
+    title: 'Turn on to send to review.example/hook', titleOn: 'Updates go to review.example/hook' }]
+  const toggle = () => document.querySelector('[data-slot="review-option-toggle"]') as HTMLButtonElement | null
 
   it('fetches data only and resets the choice across project and host switches', async () => {
     serve({ options })
@@ -542,7 +534,7 @@ describe('the Notify webhook toggle (#589)', () => {
         rerender(id)
         await waitFor(() => expect(result.current.rows[0]?.on).toBe(false))
         act(() => result.current.rows[0]!.onChange(true))
-        expect(result.current.pluginOptions()).toEqual({ notify: true })
+        expect(result.current.pluginOptions()).toEqual({ review: true })
       }
       initHostContext({ pathname: '/h/remote/p/second/new' })
       rerender('second')
@@ -574,7 +566,7 @@ describe('the Notify webhook toggle (#589)', () => {
     await act(async () => pending.release([...options, { ...options[0]!, id: 'unrelated', slot: 'other' }]))
     await waitFor(() => expect(toggle()?.getAttribute('aria-checked')).toBe('true'))
     await startTask()
-    expect(postedBody()).toHaveProperty('pluginOptions', { notify: true })
+    expect(postedBody()).toHaveProperty('pluginOptions', { review: true })
   })
 
   it('keeps untouched plugin rows mounted across background refreshes and remounts without flickering', async () => {
@@ -601,11 +593,11 @@ describe('the Notify webhook toggle (#589)', () => {
       wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
     })
     try {
-      expect(remount.result.current.rows.map(row => row.id)).toEqual(['notify'])
+      expect(remount.result.current.rows.map(row => row.id)).toEqual(['review'])
       await waitFor(() => expect(read).toHaveBeenCalledTimes(3))
-      expect(remount.result.current.rows.map(row => row.id)).toEqual(['notify'])
+      expect(remount.result.current.rows.map(row => row.id)).toEqual(['review'])
       await act(async () => pendingRemount.release(options))
-      expect(remount.result.current.rows.map(row => row.id)).toEqual(['notify'])
+      expect(remount.result.current.rows.map(row => row.id)).toEqual(['review'])
     } finally {
       remount.unmount()
     }
@@ -653,7 +645,7 @@ describe('the Notify webhook toggle (#589)', () => {
     expect(textarea().value).toBe('keep me')
     fireEvent.click(choice)
     await startTask()
-    if (decision === 'Use updated option') expect(postedBody()).toHaveProperty('pluginOptions', { notify: true })
+    if (decision === 'Use updated option') expect(postedBody()).toHaveProperty('pluginOptions', { review: true })
     else expect(postedBody()).not.toHaveProperty('pluginOptions')
   })
 
@@ -669,7 +661,7 @@ describe('the Notify webhook toggle (#589)', () => {
     await refresh(client)
     await screen.findByText(/Sending to new.example/)
     await refresh(client)
-    await screen.findByText(/Status changes go to bot.example/)
+    await screen.findByText(/Updates go to review.example/)
     expect(toggle()).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Continue without it' }))
     await startTask()
@@ -692,7 +684,7 @@ describe('the Notify webhook toggle (#589)', () => {
     expect(toggle()).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Continue without it' }))
     await startTask()
-    expect(postedBody()).toHaveProperty('pluginOptions', { notify: false })
+    expect(postedBody()).toHaveProperty('pluginOptions', { review: false })
   })
 
   it('offers only Continue without it after removal during plan review', async () => {
@@ -726,7 +718,7 @@ describe('the Notify webhook toggle (#589)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Continue without it' }))
     await startTask()
-    expect(postedBody()).toHaveProperty('pluginOptions', { notify: false })
+    expect(postedBody()).toHaveProperty('pluginOptions', { review: false })
   })
 
   it('never gates a start on failed discovery without a choice', async () => {
@@ -760,73 +752,40 @@ describe('the Notify webhook toggle (#589)', () => {
     expect(document.querySelector<HTMLButtonElement>('[data-slot="direct"]')?.disabled).toBe(true)
     fireEvent.click(document.querySelector('[data-slot="plan-start"]') as HTMLElement)
     await waitFor(() => expect(postedBody()).toBeDefined())
-    expect(postedBody()).toHaveProperty('pluginOptions', { notify: true })
+    expect(postedBody()).toHaveProperty('pluginOptions', { review: true })
   })
 
-  it('is not rendered when the project has no webhook, and the start body says nothing', async () => {
-    serve({ projects: registry() })
+  it('is not rendered when the server returns no plugin options, and the start body omits pluginOptions', async () => {
+    serve({ options: [] })
     renderNewTask()
     await pillReady()
-    await waitFor(() => expect(requests.some((r) => r.url === '/api/v1/projects')).toBe(true))
+    await waitFor(() => expect(requests.some((r) => r.url.endsWith('/cockpit/new-task-options'))).toBe(true))
     expect(toggle()).toBeNull()
     fireEvent.change(textarea(), { target: { value: 'do it' } })
     await startTask()
-    expect(postedBody()).not.toHaveProperty('notify')
     expect(postedBody()).not.toHaveProperty('pluginOptions')
   })
 
-  it('renders off when the project has a webhook, and sends notify:true once checked', async () => {
-    serve({ options, projects: registry({ url: 'https://bot.example/hooks/cez', tokenSet: true }) })
+  it('renders off when a toggle option is returned, swaps title and titleOn tooltips, and sends pluginOptions once checked', async () => {
+    serve({ options })
     renderNewTask()
     await pillReady()
     await waitFor(() => expect(toggle()).not.toBeNull())
     expect(toggle()!.getAttribute('aria-checked')).toBe('false')
-    // The row names the action. The host and path stay on the tooltip (#614).
-    expect(toggle()!.closest('label')!.textContent).toContain('Send status changes')
-    expect(toggle()!.closest('label')!.textContent).not.toContain('bot.example')
+    expect(toggle()!.closest('label')!.textContent).toContain('Ask for review')
+    expect(toggle()!.closest('label')!.textContent).not.toContain('review.example')
+    expect(toggle()!.closest('label')!.getAttribute('title')).toBe('Turn on to send to review.example/hook')
     fireEvent.click(toggle()!)
     expect(toggle()!.getAttribute('aria-checked')).toBe('true')
+    expect(toggle()!.closest('label')!.getAttribute('title')).toBe('Updates go to review.example/hook')
     fireEvent.change(textarea(), { target: { value: 'do it' } })
     await startTask()
-    expect(postedBody()).toMatchObject({ pluginOptions: { notify: true } })
-  })
-
-  it('never shows the query string in the label or the tooltip (#594 review)', async () => {
-    serve({ options, projects: registry({ url: 'https://bot.example/hooks/cez?key=secret', tokenSet: true }) })
-    renderNewTask()
-    await pillReady()
-    await waitFor(() => expect(toggle()).not.toBeNull())
-    for (const on of [false, true]) {
-      if (on) fireEvent.click(toggle()!)
-      expect(toggle()!.getAttribute('aria-checked')).toBe(String(on))
-      expect(toggle()!.closest('label')!.outerHTML).not.toContain('secret')
-      expect(toggle()!.closest('label')!.getAttribute('title')).toContain('bot.example/hooks/cez')
-    }
-  })
-
-  it('hides the toggle and omits notify when capabilities.webhooks is absent', async () => {
-    const { webhooks: _omitted, ...capabilitiesWithoutWebhooks } = HEALTH.capabilities
-    serve({
-      health: { ...HEALTH, capabilities: capabilitiesWithoutWebhooks },
-      projects: registry({ url: 'https://bot.example/hooks/cez', tokenSet: true }),
-    })
-    renderNewTask()
-    await pillReady()
-    await waitFor(() => expect(requests.some((r) => r.url === '/api/v1/projects')).toBe(true))
-    await waitFor(() => expect(requests.some((r) => r.url === '/api/v1/health')).toBe(true))
-    expect(toggle()).toBeNull()
-    fireEvent.change(textarea(), { target: { value: 'do it' } })
-    await startTask()
-    expect(postedBody()).not.toHaveProperty('notify')
-    expect(postedBody()).not.toHaveProperty('pluginOptions')
+    expect(postedBody()).toMatchObject({ pluginOptions: { review: true } })
   })
 
   it('keeps the toggle visible while health is still loading', async () => {
     const pendingHealth = deferredJson<typeof HEALTH>()
-    serve({
-      health: pendingHealth.fetch, options,
-      projects: registry({ url: 'https://bot.example/hooks/cez', tokenSet: true }),
-    })
+    serve({ health: pendingHealth.fetch, options })
     renderNewTask()
     await pillReady()
     await waitFor(() => expect(toggle()).not.toBeNull())

@@ -20,7 +20,7 @@ import { BUNDLED_FEATURE_CAPABILITIES } from '@/test/capabilities.testkit'
  * it deregisters the project whose URL the page is rendered at.
  */
 
-const load = vi.fn(async () => ({ Field: () => <input data-slot="project-webhooks" aria-label="Webhook draft" /> }))
+const load = vi.fn(async () => ({ Field: () => <input data-slot="review-plugin-field" aria-label="Review draft" /> }))
 vi.mock('../plugin-screens/plugin-component-host', async original => {
   const { PluginComponentHost } = await original<typeof import('../plugin-screens/plugin-component-host')>()
   return { PluginComponentHost: (props: Parameters<typeof PluginComponentHost>[0]) => <PluginComponentHost {...props} load={load} /> }
@@ -87,21 +87,21 @@ function project(id: 'boot' | 'demo') {
 function seededClient({
   registry,
   bootProject = 'boot',
-  webhooks = 'available',
+  healthReady = true,
 }: {
   registry?: ProjectListEntry[]
   bootProject?: string | null
-  webhooks?: 'available' | 'absent' | 'unknown'
+  healthReady?: boolean
 } = {}) {
   const client = createQueryClient()
-  if (webhooks !== 'unknown') {
+  if (healthReady) {
     const health = {
       bootProject,
       capabilities: {
         localHandoff: true,
         settingsAdmin: true,
         remoteSettingsAdmin: false,
-        ...(webhooks === 'available' ? BUNDLED_FEATURE_CAPABILITIES : { reports: true }),
+        ...BUNDLED_FEATURE_CAPABILITIES,
       },
     }
     client.setQueryData(queryKeys.health, health)
@@ -195,46 +195,55 @@ describe('the General page', () => {
 
   it('waits for a field and matching component, retains a draft while refetching and drops it on removal', async () => {
     load.mockClear()
-    const client = seededClient({ webhooks: 'unknown' })
+    const client = seededClient({ healthReady: false })
     const key = queryKeys.health
-    const registration = { cockpitSettingsFields: [{ id: 'webhooks', section: 'project-general', kind: 'component', order: 10, componentId: 'editor' }] }
-    const editor = { id: 'editor', place: 'settings-field', title: 'Webhooks', exportName: 'Field', entryUrl: '/api/v1/cockpit/components/editor/entry.mjs' }
+    const registration = { cockpitSettingsFields: [{ id: 'review', section: 'project-general', kind: 'component', order: 10, componentId: 'editor' }] }
+    const editor = { id: 'editor', place: 'settings-field', title: 'Review', exportName: 'Field', entryUrl: '/api/v1/cockpit/components/editor/entry.mjs' }
     render(<QueryClientProvider client={client}><SidebarOriginProvider>
       <MemoryRouter initialEntries={['/p/demo/settings']}><AppRoutes /></MemoryRouter>
     </SidebarOriginProvider></QueryClientProvider>)
     await waitFor(() => expect(document.querySelector('[data-slot="project-facts"]')).not.toBeNull())
     expect(load).not.toHaveBeenCalled()
-    expect(document.querySelector('[data-slot="project-webhooks"]')).toBeNull()
+    expect(document.querySelector('[data-slot="review-plugin-field"]')).toBeNull()
     client.setQueryData(key, { ...registration, cockpitComponents: [editor] })
-    const input = await screen.findByLabelText<HTMLInputElement>('Webhook draft')
-    expect(document.querySelector('[data-slot="project-webhooks"]')).toBe(input)
+    const input = await screen.findByLabelText<HTMLInputElement>('Review draft')
+    expect(document.querySelector('[data-slot="review-plugin-field"]')).toBe(input)
     fireEvent.change(input, { target: { value: 'editing' } })
     void client.invalidateQueries({ queryKey: key })
     await waitFor(() => expect(client.isFetching({ queryKey: key })).toBeGreaterThan(0))
-    expect(screen.getByLabelText<HTMLInputElement>('Webhook draft').value).toBe('editing')
+    expect(screen.getByLabelText<HTMLInputElement>('Review draft').value).toBe('editing')
     expect(load).toHaveBeenCalledTimes(1)
     client.setQueryData(key, { cockpitComponents: [editor] })
-    await waitFor(() => expect(document.querySelector('[data-slot="project-webhooks"]')).toBeNull())
+    await waitFor(() => expect(document.querySelector('[data-slot="review-plugin-field"]')).toBeNull())
   })
 
   it('does not request the module if only the field is registered', async () => {
     load.mockClear()
     const client = seededClient()
     client.setQueryData(queryKeys.health, {
-      cockpitSettingsFields: [{ id: 'webhooks', section: 'project-general', kind: 'component', order: 10, componentId: 'editor' }],
+      cockpitSettingsFields: [{ id: 'review', section: 'project-general', kind: 'component', order: 10, componentId: 'editor' }],
     })
     render(<QueryClientProvider client={client}><SidebarOriginProvider>
       <MemoryRouter initialEntries={['/p/demo/settings']}><AppRoutes /></MemoryRouter>
     </SidebarOriginProvider></QueryClientProvider>)
     await waitFor(() => expect(document.querySelector('[data-slot="project-facts"]')).not.toBeNull())
     expect(load).not.toHaveBeenCalled()
-    expect(document.querySelector('[data-slot="project-webhooks"]')).toBeNull()
+    expect(document.querySelector('[data-slot="review-plugin-field"]')).toBeNull()
   })
 
-  it('hides Webhooks when absent', async () => {
-    renderAt('/p/demo/settings', { webhooks: 'absent' })
+  it('does not mount or load a component when only cockpitComponents is registered without a field', async () => {
+    load.mockClear()
+    const client = seededClient()
+    client.setQueryData(queryKeys.health, {
+      cockpitSettingsFields: [],
+      cockpitComponents: [{ id: 'editor', place: 'settings-field', title: 'Review', exportName: 'Field', entryUrl: '/api/v1/cockpit/components/editor/entry.mjs' }],
+    })
+    render(<QueryClientProvider client={client}><SidebarOriginProvider>
+      <MemoryRouter initialEntries={['/p/demo/settings']}><AppRoutes /></MemoryRouter>
+    </SidebarOriginProvider></QueryClientProvider>)
     await waitFor(() => expect(document.querySelector('[data-slot="project-facts"]')).not.toBeNull())
-    expect(document.querySelector('[data-slot="project-webhooks"]')).toBeNull()
+    expect(load).not.toHaveBeenCalled()
+    expect(document.querySelector('[data-slot="review-plugin-field"]')).toBeNull()
   })
 
   it('removes the project after a confirm, then leaves the URL that just stopped resolving', async () => {
