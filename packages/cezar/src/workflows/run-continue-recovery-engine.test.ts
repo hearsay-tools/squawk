@@ -1,6 +1,7 @@
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
-import { runnerHook, run, GIT_ID, waitForProduct, setupMonitoringFixture, FINISHED_RUN_STATUSES } from './run-fixture.testkit.ts';
+import { runnerHook, run, GIT_ID, setupMonitoringFixture, FINISHED_RUN_STATUSES } from './run-fixture.testkit.ts';
+import { waitForProduct } from './fixture-manager.testkit.ts';
 import { createFixtureManager, drainFixtureManagers } from './fixture-manager.testkit.ts';
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

@@ -114,7 +114,8 @@ const UNUSED_TEST_LINES = [
   "import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';\n",
   "import { harnessAdapter } from '../../core/harness-parity-core.testkit.ts';\n",
   "import { RUNNER_FACTS } from '../../core/runner-facts.ts';\n",
-  "import { setupMonitoringFixture, waitForProduct } from '../../workflows/run-fixture.testkit.ts';\n",
+  "import { setupMonitoringFixture } from '../../workflows/run-fixture.testkit.ts';\n",
+  "import { waitForProduct } from '../../workflows/fixture-manager.testkit.ts';\n",
   "import { BUILT_IN_RUNNER_IDS } from '../../core/built-in-runner-ids.testkit.ts';\n",
 ];
 

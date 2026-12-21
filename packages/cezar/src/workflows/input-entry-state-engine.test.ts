@@ -9,7 +9,8 @@ import { makeTimerWait } from '@open-mercato/cezar-contract/wait-factories.testk
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { createActiveRun } from './active-run.ts';
 import type { InputGroup } from './run/input-delivery.ts';
-import { runnerHook, setupMonitoringFixture, waitForProduct } from './run-fixture.testkit.ts';
+import { runnerHook, setupMonitoringFixture } from './run-fixture.testkit.ts';
+import { waitForProduct } from './fixture-manager.testkit.ts';
 import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 sealTestRunners();
 

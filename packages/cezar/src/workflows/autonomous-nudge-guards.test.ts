@@ -5,7 +5,8 @@ import { claudeRunner } from '../runners/claude/definition.ts';
 import { testHome } from '../home/test-home.testkit.ts';
 import { transitionTurnBoundary } from './run/turn-boundary.ts';
 import { InputFlight } from './run/input-delivery.ts';
-import { runnerHook, setupMonitoringFixture, waitForProduct } from './run-fixture.testkit.ts';
+import { runnerHook, setupMonitoringFixture } from './run-fixture.testkit.ts';
+import { waitForProduct } from './fixture-manager.testkit.ts';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
 import {
   RUN_STATUS,

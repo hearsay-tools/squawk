@@ -22,7 +22,7 @@ import { RunStore, type RunRecord } from '../runs/store.ts';
 import { setHostScope } from '../task-scope/task-scopes.ts';
 import { createFixtureManager, drainFixtureManagers } from '../workflows/fixture-claude.testkit.ts';
 import { openExecutionWorktree } from '../workflows/run/run-workspace.ts';
-import { waitForProduct } from '../workflows/run-fixture.testkit.ts';
+import { waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 import type { WorkflowDef } from '../workflows/types.ts';
 import {
   foreignControl,

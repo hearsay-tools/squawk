@@ -3,7 +3,8 @@ import '../runners/claude/claude-runner.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useBoundaryRunner } from './boundary-runner.testkit.ts';
-import { setupMonitoringFixture, waitForProduct } from './run-fixture.testkit.ts';
+import { setupMonitoringFixture } from './run-fixture.testkit.ts';
+import { waitForProduct } from './fixture-manager.testkit.ts';
 sealTestRunners();
 
 const f = setupMonitoringFixture();

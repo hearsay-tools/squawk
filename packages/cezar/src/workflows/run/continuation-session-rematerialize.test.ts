@@ -16,7 +16,7 @@ import { setHostScope } from '../../task-scope/task-scopes.ts';
 import { verifyOwnedWorkspace } from '../../workspaces/workspace.ts';
 import { readReceipt, receiptLocation } from '../../workspaces/workspace-record.ts';
 import { createFixtureManager, drainFixtureManagers } from '../fixture-claude.testkit.ts';
-import { waitForProduct } from '../run-fixture.testkit.ts';
+import { waitForProduct } from '../fixture-manager.testkit.ts';
 import type { WorkflowDef } from '../types.ts';
 
 sealTestRunners();

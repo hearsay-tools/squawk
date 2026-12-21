@@ -1,7 +1,8 @@
 import '../built-in-run-slots.testkit.ts';
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import '../runners/claude/claude-runner.testkit.ts';
-import { GIT_ID, waitForProduct } from './run-fixture.testkit.ts';
+import { GIT_ID } from './run-fixture.testkit.ts';
+import { waitForProduct } from './fixture-manager.testkit.ts';
 import { shellQuote } from '../core/shell-env.ts';
 import { createFixtureManager, drainFixtureManagers } from './fixture-claude.testkit.ts';
 import { execFileSync } from 'node:child_process';

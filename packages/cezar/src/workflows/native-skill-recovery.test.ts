@@ -9,7 +9,8 @@ import { fixedSkillCatalog } from '../core/runner-skill-fixture.testkit.ts';
 import { crashStore } from '../runs/run-store.testkit.ts';
 import { RunStore } from '../runs/store.ts';
 import { createFixtureManager, fixtureWork, fixtureWorkSettled } from './fixture-manager.testkit.ts';
-import { runnerHook, setupMonitoringFixture, waitForProduct } from './run-fixture.testkit.ts';
+import { runnerHook, setupMonitoringFixture } from './run-fixture.testkit.ts';
+import { waitForProduct } from './fixture-manager.testkit.ts';
 import type { RunManager } from './run.ts';
 import { join } from 'node:path';
 

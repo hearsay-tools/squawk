@@ -4,7 +4,8 @@ import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit'
 import { afterEach, expect, it, vi } from 'vitest';
 import { observationClock } from '../core/observation-clock.testkit.ts';
 import { useBoundaryRunner } from './boundary-runner.testkit.ts';
-import { setupMonitoringFixture, waitForProduct } from './run-fixture.testkit.ts';
+import { setupMonitoringFixture } from './run-fixture.testkit.ts';
+import { waitForProduct } from './fixture-manager.testkit.ts';
 sealTestRunners();
 
 const f = setupMonitoringFixture();
