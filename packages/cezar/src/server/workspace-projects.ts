@@ -126,6 +126,15 @@ export function createWorkspaceProjects(options: { bootRoot?: string | undefined
     if (!validProjectId(raw)) return undefined;
     return registryEntry(raw).catch(() => undefined);
   };
+  /**
+   * A served project's root without opening it: the boot root for `default` or the boot id, else
+   * the registry entry's root. `null` only for an id that names no project.
+   */
+  const projectRoot = async (raw: string): Promise<string | null> => {
+    if (!validProjectId(raw)) return null;
+    if (bootRoot !== undefined && (raw === 'default' || raw === await resolveBootProject())) return bootRoot;
+    return (await resolveRegistryEntry(raw))?.root ?? null;
+  };
   // Identity precedes the lazy context supplier; createApp binds its completed contexts once.
   let boundBoot: ProjectContext | undefined;
   let boundContexts: Pick<ProjectContexts, 'context'>;
@@ -185,7 +194,7 @@ export function createWorkspaceProjects(options: { bootRoot?: string | undefined
     if (failure.kind === 'missing-root') return { error: `project folder not found: ${failure.error.projectId}`, status: 409 };
     return { error: failure.error.message, status: failure.kind === 'unknown-project' ? 404 : 409 };
   };
-  return { resolveBootProject, canonicalProjectId, resolveProjectId, listProjects: () => listProjects(home), registryEntry, resolveRegistryEntry, resolveProject, bindContexts, lookupProject, resolveLiveProject, projectFailure };
+  return { resolveBootProject, canonicalProjectId, resolveProjectId, listProjects: () => listProjects(home), registryEntry, resolveRegistryEntry, projectRoot, resolveProject, bindContexts, lookupProject, resolveLiveProject, projectFailure };
 }
 
 export type WorkspaceProjects = ReturnType<typeof createWorkspaceProjects>;

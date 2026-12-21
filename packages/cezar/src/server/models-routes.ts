@@ -8,7 +8,7 @@ import { queryZodValidator } from './validators.ts';
 
 export function createModelsRoutes(options: {
   resolveWorkspaceProfile(provider: string, profileId?: string): Promise<{ profile: ResolvedAgentProfile } | { error: string }>;
-  /** A served project's root (`default` is the boot project), or null when it is unknown or unavailable. */
+  /** A served project's root (`default` is the boot project), read without opening it; null for an unknown id. */
   projectRootFor(projectId: string): Promise<string | null>;
   modelCatalog: RunnerModelCatalog;
 }) {

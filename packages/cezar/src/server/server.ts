@@ -892,7 +892,7 @@ export function createApp(deps: ServerDeps): AppType {
     .route('/', createCockpitScreenRoutes())
     .route('/', liveRoutes)
     .route('/', healthRoutes).route('/', createRunnersRoutes({ home: deps.home, settingsAdmin: () => capabilities().settingsAdmin }))
-    .route('/', createModelsRoutes({ resolveWorkspaceProfile, projectRootFor: async (id) => (await workspaceProjects.lookupProject(id))?.root ?? null, modelCatalog }))
+    .route('/', createModelsRoutes({ resolveWorkspaceProfile, projectRootFor: workspaceProjects.projectRoot, modelCatalog }))
     .route('/', providersRoutes)
     .route('/', createProviderSignInRoutes({ settingsAdmin: () => capabilities().settingsAdmin, resolve: resolveWorkspaceProfile, auth: providerAuth, invalidateModels: invalidateHostModels }))
     .route('/', projectsRoutes)
