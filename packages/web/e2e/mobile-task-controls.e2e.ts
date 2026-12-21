@@ -188,8 +188,7 @@ describe('mobile Tasks controls', () => {
       `document.querySelector('[data-slot="task-card"]')?.innerText ?? null`,
       (text: string | null) => text?.includes('Needle done') === true,
     )).toContain('Needle done')
-    clearWithKeyboard(browser, search)
-    browser.waitForFunction(`document.querySelectorAll('[data-slot="task-card"]').length === 4`)
+    clearWithKeyboard(browser, search, `document.querySelectorAll('[data-slot="task-card"]').length === 4`)
     expect(browser.count('[data-slot="task-card"]')).toBe(4)
     browser.screenshot(join(artifacts, 'archived-reduced-motion.png'), { viewport: true })
   })

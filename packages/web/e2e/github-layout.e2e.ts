@@ -463,10 +463,10 @@ it.each([1440, 402, 360].flatMap(width => ['light', 'dark'].map(theme => ({ widt
   })()`)).toBeLessThan(1)
 
   // The page restores the previous case's draft. Clear it with trusted keys so React state
-  // observes the clear, then type the draft.
+  // observes the clear, then type the draft. The stored draft goes only when the box's state
+  // is empty.
   const storedDraft = `Object.keys(localStorage).some(key => key.includes('cez-followup-prompt:') && localStorage.getItem(key) === 'Review this issue and keep this draft')`
-  clearWithKeyboard(browser, '[data-slot="gh-custom-prompt"]')
-  browser.waitForFunction(`!${storedDraft}`)
+  clearWithKeyboard(browser, '[data-slot="gh-custom-prompt"]', `!${storedDraft}`)
   browser.fill('[data-slot="gh-custom-prompt"]', 'Review this issue and keep this draft')
   // The hand-off box stores what it holds as this item's draft: the stored draft shows that the
   // box's state, not only the DOM, took the text.
