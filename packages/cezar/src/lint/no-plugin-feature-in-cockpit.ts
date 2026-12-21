@@ -44,6 +44,8 @@ const BLOCKED_BARREL_PACKAGES = new Set([
   '@open-mercato/cezar-contract',
 ]);
 const BLOCKED_BARREL_RELATIVE = /^packages\/(?:api-client|contract)\/src(?:\/index)?$/;
+const CONTRACT_SUBPATH_PACKAGE = /^@open-mercato\/cezar-(?:api-client\/contract|contract)\//;
+const CONTRACT_SUBPATH_RELATIVE = /^packages\/(?:api-client\/src\/contract|contract\/src)\//;
 
 const BLOCKED_IMPORT_NAMES = new Set([
   'AutomationsAppType',
@@ -51,6 +53,9 @@ const BLOCKED_IMPORT_NAMES = new Set([
   'WebhooksAppType',
   'AutomationsRoutesSchema',
   'ReportsRoutesSchema',
+  'WebhooksRoutesSchema',
+  'NotifyRunInput',
+  'notifyRunInputSchema',
 ]);
 const BLOCKED_BARREL_EXACT = new Set([
   'Report',
@@ -64,6 +69,8 @@ const BLOCKED_BARREL_EXACT = new Set([
 ]);
 const BLOCKED_CAPABILITIES = new Set(['automations', 'reports', 'webhooks']);
 const BLOCKED_FEATURE_IDS = new Set(['automations', 'automation', 'reports', 'webhooks']);
+const WEBHOOK_MEMBER_KEYS = new Set(['webhooks', 'webhook', 'agent-webhooks']);
+const CARD_NOTIFY_POLICIES = new Set(['always', 'while-open', 'never']);
 const CAPABILITY_HOOKS = new Set(['useCapabilityAvailability', 'useCapabilityAvailable']);
 
 const SCOPE_NODES = ['BlockStatement', 'FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression', 'CatchClause'] as const;
@@ -244,12 +251,18 @@ function isCapabilitiesObject(node: EsNode | undefined, isAlias: AliasPredicate)
   return isCapabilitiesBranch(expr, isAlias);
 }
 
-// Only run receivers own the Webhooks flag. Supervisor Cards also have a notify policy.
-function isRunObject(node: EsNode | undefined): boolean {
+// Supervisor Cards own a `notify` policy (`packages/web/src/lib/supervisor-cards.ts`).
+// Every other `.notify` property read or destructure in cockpit source is a Webhooks run flag or client call.
+function isCardObject(node: EsNode | undefined): boolean {
   const expr = unwrap(node);
   if (!expr) return false;
   const name = memberKey(expr) ?? nameOf(expr);
-  return name !== undefined && /(?:^run|Run)$/.test(name);
+  return name !== undefined && /(?:^card|Card)$/.test(name);
+}
+
+function isCardNotifyLiteral(node: EsNode | undefined): boolean {
+  const value = staticString(node);
+  return value !== undefined && CARD_NOTIFY_POLICIES.has(value);
 }
 
 function extractImportSource(node: EsNode): string | undefined {
@@ -280,46 +293,60 @@ function isFeatureBarrelSource(file: string, specifier: string | undefined): boo
   return resolved !== undefined && BLOCKED_BARREL_RELATIVE.test(resolved);
 }
 
+function isContractSubpathSource(file: string, specifier: string | undefined): boolean {
+  if (!specifier) return false;
+  if (CONTRACT_SUBPATH_PACKAGE.test(specifier)) return true;
+  const resolved = resolveRelativeImport(file, specifier);
+  return resolved !== undefined && CONTRACT_SUBPATH_RELATIVE.test(resolved);
+}
+
+function isBlockedWebhookSymbol(name: string): boolean {
+  return /webhook/i.test(name);
+}
+
 function isBlockedBarrelSymbol(name: string): boolean {
   return BLOCKED_BARREL_EXACT.has(name)
     || /automation/i.test(name)
+    || isBlockedWebhookSymbol(name)
     || /^(?:Reports|reports|REPORTS_)/.test(name);
 }
 
-function isBlockedImportName(name: string, fromBarrel: boolean): boolean {
-  return BLOCKED_IMPORT_NAMES.has(name) || (fromBarrel && isBlockedBarrelSymbol(name));
+function isBlockedImportName(name: string, fromBarrel: boolean, fromContractSubpath = false): boolean {
+  return BLOCKED_IMPORT_NAMES.has(name)
+    || (fromBarrel && isBlockedBarrelSymbol(name))
+    || (fromContractSubpath && isBlockedWebhookSymbol(name));
 }
 
-function blockedQualifierName(node: EsNode | undefined, fromBarrel: boolean): string | undefined {
+function blockedQualifierName(node: EsNode | undefined, fromBarrel: boolean, fromContractSubpath = false): string | undefined {
   if (!node) return undefined;
   if (node.type === 'Identifier') {
     const name = nameOf(node);
-    return name && isBlockedImportName(name, fromBarrel) ? name : undefined;
+    return name && isBlockedImportName(name, fromBarrel, fromContractSubpath) ? name : undefined;
   }
   if (node.type === 'TSQualifiedName') {
-    return blockedQualifierName(child(node, 'right'), fromBarrel)
-      ?? blockedQualifierName(child(node, 'left'), fromBarrel);
+    return blockedQualifierName(child(node, 'right'), fromBarrel, fromContractSubpath)
+      ?? blockedQualifierName(child(node, 'left'), fromBarrel, fromContractSubpath);
   }
   return undefined;
 }
 
-function specifierBlockedName(spec: EsNode, fromBarrel: boolean): string | undefined {
+function specifierBlockedName(spec: EsNode, fromBarrel: boolean, fromContractSubpath = false): string | undefined {
   const primary = child(spec, spec.type === 'ImportSpecifier' ? 'imported' : 'local');
   const secondary = child(spec, spec.type === 'ImportSpecifier' ? 'local' : 'exported');
   const firstName = nameOf(primary) ?? stringOf(primary);
-  if (firstName !== undefined && isBlockedImportName(firstName, fromBarrel)) return firstName;
+  if (firstName !== undefined && isBlockedImportName(firstName, fromBarrel, fromContractSubpath)) return firstName;
   const secondName = nameOf(secondary) ?? stringOf(secondary);
   return secondName !== undefined && BLOCKED_IMPORT_NAMES.has(secondName) ? secondName : undefined;
 }
 
-function checkImportSpecifiers(node: EsNode, report: Report, fromBarrel: boolean): void {
+function checkImportSpecifiers(node: EsNode, report: Report, fromBarrel: boolean, fromContractSubpath = false): void {
   if (node.type === 'TSImportType') {
-    const name = blockedQualifierName(child(node, 'qualifier'), fromBarrel);
+    const name = blockedQualifierName(child(node, 'qualifier'), fromBarrel, fromContractSubpath);
     if (name) report(node, `Cockpit source must not import \`${name}\`. ${REASON}`);
     return;
   }
   for (const spec of children(node, 'specifiers')) {
-    const bad = specifierBlockedName(spec, fromBarrel);
+    const bad = specifierBlockedName(spec, fromBarrel, fromContractSubpath);
     if (bad) report(spec, `Cockpit source must not import \`${bad}\`. ${REASON}`);
   }
 }
@@ -406,6 +433,11 @@ function isHandledCapabilitiesLiteral(outer: EsNode, isAlias: AliasPredicate): b
 function isHandledStringPosition(node: EsNode, exact: string | undefined, isAlias: AliasPredicate): boolean {
   const outer = outerExpression(node);
   if (isImportSourceLiteral(outer)) return true;
+  if (exact !== undefined && WEBHOOK_MEMBER_KEYS.has(exact)) {
+    const parent = outer.parent;
+    if (parent?.type === 'MemberExpression' && parent.computed && child(parent, 'property') === outer) return true;
+    if (parent?.type === 'TSLiteralType' && parent.parent?.type === 'TSIndexedAccessType') return true;
+  }
   if (exact !== undefined && BLOCKED_CAPABILITIES.has(exact)) {
     return isHandledCapabilitiesLiteral(outer, isAlias);
   }
@@ -494,22 +526,19 @@ export function noPluginFeatureInCockpitVisitors(report: Report, file: string): 
       return;
     }
     const fromBarrel = isFeatureBarrelSource(file, spec);
-    if (fromBarrel && node.type === 'ImportDeclaration') {
+    const fromContractSubpath = !fromBarrel && isContractSubpathSource(file, spec);
+    if ((fromBarrel || fromContractSubpath) && node.type === 'ImportDeclaration') {
       for (const s of children(node, 'specifiers')) {
         if (s.type !== 'ImportNamespaceSpecifier') continue;
         const local = nameOf(child(s, 'local'));
         if (local) bindings.declare(local, 'barrel');
       }
     }
-    checkImportSpecifiers(node, report, fromBarrel);
+    checkImportSpecifiers(node, report, fromBarrel, fromContractSubpath);
   };
 
   const checkMemberAccess = (node: EsNode, target: EsNode | undefined, key: string | undefined): boolean => {
     if (!key) return false;
-    if (key === 'notify' && isRunObject(target)) {
-      report(node, `Cockpit source must not read \`run.notify\`. ${REASON}`);
-      return true;
-    }
     const barrel = barrelNamespaceOf(target, bindings.isBarrelNamespace);
     if (barrel && isBlockedImportName(key, true)) {
       report(node, `Cockpit source must not import \`${key}\` via barrel namespace \`${barrel}\`. ${REASON}`);
@@ -517,6 +546,14 @@ export function noPluginFeatureInCockpitVisitors(report: Report, file: string): 
     }
     if (BLOCKED_CAPABILITIES.has(key) && isCapabilitiesObject(target, bindings.isAlias)) {
       report(node, `Cockpit source must not read \`capabilities.${key}\`. ${REASON}`);
+      return true;
+    }
+    if (WEBHOOK_MEMBER_KEYS.has(key)) {
+      report(node, `Cockpit source must not access Webhooks endpoint or field \`${key}\`. ${REASON}`);
+      return true;
+    }
+    if (key === 'notify' && !isCardObject(target)) {
+      report(node, `Cockpit source must not read \`.notify\` outside SupervisorCard. ${REASON}`);
       return true;
     }
     return false;
@@ -547,7 +584,7 @@ export function noPluginFeatureInCockpitVisitors(report: Report, file: string): 
     TSIndexedAccessType(node) {
       const key = tsIndexedString(child(node, 'indexType'));
       if (!key) return;
-      if (isBlockedIdentifier(key)) {
+      if (isBlockedIdentifier(key) || WEBHOOK_MEMBER_KEYS.has(key)) {
         report(node, `Cockpit source must not access plugin feature field \`${key}\`. ${REASON}`);
         return;
       }
@@ -558,8 +595,13 @@ export function noPluginFeatureInCockpitVisitors(report: Report, file: string): 
 
     ObjectPattern(node) {
       const parent = node.parent;
-      const source = parent?.type === 'VariableDeclarator' ? child(parent, 'init') : parent ? child(parent, 'right') : undefined;
-      if (isRunObject(source)) checkObjectPatternKeys(node, key => key === 'notify', () => 'Cockpit source must not destructure `run.notify`.', report);
+      const prop = parent?.type === 'AssignmentPattern' && child(parent, 'left') === node ? parent.parent : parent;
+      if (prop?.type === 'Property') {
+        const key = propKey(prop);
+        if (key && /(?:^card|Card)$/.test(key)) return;
+      }
+      const source = parent?.type === 'VariableDeclarator' ? child(parent, 'init') : parent?.type === 'AssignmentExpression' ? child(parent, 'right') : undefined;
+      if (!isCardObject(source)) checkObjectPatternKeys(node, key => key === 'notify', () => 'Cockpit source must not destructure `notify` outside SupervisorCard.', report);
     },
 
     JSXIdentifier(node) {
@@ -605,6 +647,9 @@ export function noPluginFeatureInCockpitVisitors(report: Report, file: string): 
         const aliasName = nameOf(target);
         if (aliasName && aliasName !== 'capabilities') bindings.declare(aliasName, 'capabilities');
         else checkCapabilitiesPattern(target, report);
+      }
+      if (node.parent?.type === 'ObjectExpression' && key === 'notify' && !isCardNotifyLiteral(child(node, 'value'))) {
+        report(node, `Cockpit source must not pass a Webhooks \`notify\` property. ${REASON}`);
       }
       if ((node.computed || child(node, 'key')?.type === 'Literal') && isBlockedIdentifier(key)) {
         report(node, `Cockpit source must not reference plugin feature field \`${key}\`. ${REASON}`);

@@ -134,6 +134,16 @@ describe('cez/no-plugin-feature-in-cockpit', () => {
 
   it.each([
     "import type { WebhooksAppType as Client } from '@open-mercato/cezar-api-client';",
+    "import type { WebhooksRoutesSchema } from '@open-mercato/cezar-api-client';",
+    "import type { ProjectWebhook } from '@open-mercato/cezar-api-client';",
+    "import type { WebhookTrigger } from '@open-mercato/cezar-api-client';",
+    "import { WEBHOOK_TRIGGERS } from '@open-mercato/cezar-contract';",
+    "import type { ProjectWebhook } from '@open-mercato/cezar-api-client/contract/projects';",
+    "import { WEBHOOK_TRIGGERS } from '@open-mercato/cezar-api-client/contract/attention-constants';",
+    "import type { NotifyRunInput } from '@open-mercato/cezar-contract';",
+    "import type * as Api from '@open-mercato/cezar-api-client'; type W = Api.ProjectWebhook;",
+    "import type * as Projects from '@open-mercato/cezar-api-client/contract/projects'; type W = Projects.ProjectWebhook;",
+    "type W = Project['webhooks'];",
     "import { x } from '@open-mercato/cezar-api-client/webhooks-routes';",
     "import { x } from '@/lib/webhook';",
     "import { x } from '../lib/webhook.ts';",
@@ -153,7 +163,14 @@ describe('cez/no-plugin-feature-in-cockpit', () => {
     "fetch('/webhook/test');",
     "fetch('/agent-webhooks?test');",
     'fetch(`/runs/${id}/notify`);',
+    "client.api.v1.projects[':projectId'].webhooks.$get({ param: { projectId } });",
+    "client.api.v1.projects[':projectId']['webhooks'].$post({ param: { projectId } });",
+    "client.api.v1.projects[':projectId'].webhook.test.$post({ param: { projectId } });",
+    "client.api.v1.p[':projectId']['agent-webhooks'].$get();",
+    "client.api.v1.p[':projectId'].runs[':id'].notify.$post({ param: { id }, json: {} });",
     'run.notify;', 'props.run?.["notify"];', 'const { notify } = run;',
+    'task.notify;', 'item?.["notify"];', 'const { notify } = task;',
+    'const body = { notify: true };', 'const body = { notify: false };', 'const body = { notify };',
     'const el = <HandoffDialog />;',
     ...['webhooksAvailability', 'webhooksAvailabilityQuery', 'webhooksAvailable', 'useWebhooksAvailability',
       'useNotifyRun', 'notifyRun', 'useNotifyWebhook', 'taskWebhooks', 'webhookLabel', 'webhookNames',
@@ -171,7 +188,7 @@ describe('cez/no-plugin-feature-in-cockpit', () => {
 
   it('allows core HTML report code, prompt-templates drop, and generic UI states', () => {
     const allowed = [
-      'const policy = card.notify; const { notify } = card;',
+      "const policy = card.notify; const { notify } = card; const { card: { notify: nested } } = wrapper; const draft = { notify: 'while-open' };",
       "getRunHandoff('/runs/:id/handoff'); useRunHandoff('Notes / handoff');",
       'const github = "gh-handoff-action";',
       "import { reportTitle } from '@open-mercato/cezar-api-client/contract/report-title';",
