@@ -32,9 +32,10 @@ by reading a 3.8 MB NDJSON file.
   37 compactions.
 - A summary written by a model at read time. The operator chose agent-written fields.
 - A progress card. An open card marks the task "needs you" and notifies.
-- A report field on `squawk_wait`, `squawk_ask` or `squawk_done`. Their strict schemas, 16 KiB
-  transport cap and retry hashes (`wait-registration.ts:16–31`) would let a bad report refuse a wait
-  or a finish. The operator chose a separate tool.
+- A report field on `squawk_wait`, `squawk_ask` or `squawk_done`. Their strict schemas, transport
+  caps (16 KiB for wait and done, 256 KiB for ask, `built-in-tool-definitions.ts:20–35`) and retry
+  hashes (`wait-registration.ts:16–31`) would let a bad report refuse a wait or a finish. The
+  operator chose a separate tool.
 
 ## Done when
 
@@ -56,6 +57,8 @@ by reading a 3.8 MB NDJSON file.
 - Audit: task `@7346` (`d08a932a`), 2026-12-21; verified by `@7346.1` and `@7346.2`.
 - Spec review by the same two, 2026-12-22: report on lifecycle calls is unsafe (strict schemas,
   retry hashes); fresh-session paths differ per runner; peer authority must not widen.
+- Second review, 2026-12-22: durability of the report write, self and supervisor authority,
+  fresh-session rule by prior work, budget reservation, messaging-off targets.
 - Operator decisions, 2026-12-22: agent-written structured fields; one spec for the brief and the
   fresh-session opening; a separate `squawk_report` tool; peers see headline, state and update time;
   the full brief goes to the operator, the task itself and a parent for its workers.
@@ -76,7 +79,9 @@ taskReportSchema = z.object({
 }).strict();   // whole report at most 12 KiB JSON-encoded
 ```
 
-- Stored on the run as `report: { ...fields, updatedAt }`, one store write. Each accepted report
+- Stored on the run as `report: { ...fields, updatedAt, fingerprint }` (fingerprint in §3), one
+  store write that commits at once, before the tool answers: `report` joins the patches that
+  `runs/store.ts:852–858` commits immediately. Each accepted report
   replaces the earlier one whole. History needs no extra event: the transcript already holds each
   `squawk_report` tool call with its input.
 - Inline Markdown (code, links, emphasis) in `state` and lines; no headings, images or HTML. `href`
@@ -87,12 +92,15 @@ taskReportSchema = z.object({
 
 ## 2. `squawk_report`
 
-- A new Squawk tool on every session, beside `squawk_wait`. Input: the report fields and an optional
-  `operation_id`. Transport cap 16 KiB.
-- Answer: `{ ok: true, updatedAt }`, `{ ok: true, unchanged: true }` when the report equals the
-  stored one, or `{ ok: false, code: 'invalid_report', issues }`.
-- `operation_id`: Squawk keeps the last 8 per run. A repeat of a known id is a no-op that returns the
-  first answer, so a late retry cannot overwrite a newer report.
+- A new Squawk tool on every session, beside `squawk_wait`, in every tool-grant case that has the
+  other Squawk lifecycle tools (`tool-grant-parity-cells.testkit.ts` gains its cells). Input: the
+  report fields. Transport cap 16 KiB.
+- Answer: `{ ok: true, updatedAt }`; `{ ok: true, unchanged: true }` when the fields equal the
+  stored ones; `{ ok: false, code: 'invalid_report', issues }`; or `{ ok: false, code: 'unavailable' }`
+  when the store write fails, with the earlier report kept.
+- No retry key. The tool answers only after the commit, so a retry after an unknown outcome sends
+  the same fields and gets `unchanged`. A report is the agent's latest view; the agent decides what
+  it sends, so "newer" is simply the last accepted call.
 - It never ends a turn and never changes a wait, card or run state.
 - The session instructions get one paragraph: "Call `squawk_report` when the task reaches a
   milestone: plan settled, PR opened, blocker found or cleared, before finishing. Write for a person
@@ -116,7 +124,7 @@ Computed when read, never stored. Each source fails alone and shows "unavailable
 | Artifacts | Published artifacts of the task | 10, newest first |
 | Notes | `HSQ_TASK_DIR` names, sizes, modification times; missing folder = none | 20 files |
 | Time and cost | Run start, last activity, tokens | — |
-| Staleness | Commits, PR state or workers changed after `report.updatedAt` | — |
+| Staleness | The report stores a fingerprint at write time: branch head SHA, each declared PR's head SHA and state, each owned worker's status. The brief compares it with the current values and names what changed. | — |
 
 ## 4. Where it shows, and who may read it
 
@@ -124,50 +132,87 @@ Computed when read, never stored. Each source fails alone and shows "unavailable
 | --- | --- | --- |
 | Task thread **Brief** tab, `/tasks/:id/brief` | Report sections, then facts. "Updated N ago", a "changed since" note when stale, **Final note** when done. Light by default. **Publish** saves an HTML snapshot as a task artifact, which opens as the existing artifact tab (`/tasks/:id/report/:artifactId`). | Operator |
 | Task rows (Tasks, sidebar) | The headline, in place of the removed Progress log preview line | Operator |
-| `hsq message tasks` | Each entry adds `headline`, `state` and `reportUpdatedAt` (added to `toRunSummary`, `contract/src/runs.ts:737`) | Unchanged gate: root tasks, messaging on, same project (`task-discovery.ts:13–15`) |
-| `GET /runs/:id/brief`, `hsq task brief <id>`, `task_status { includeBrief: true }` | The brief as Markdown | Operator; the task itself; a parent for its owned workers (existing `mayOperate`, `task-actor-policy.ts:185–191`). Added to `TASK_ACTOR_ALLOWED_ROUTES`. A worker does not read its parent's. |
+| `hsq message tasks` | Entries with `accepts: true` add `headline`, `state` and `reportUpdatedAt`; entries with `accepts: false` (messaging off on that task) add nothing. Changes `toRunSummary` (`contract/src/runs.ts:736`), the discovery schema and its projection (`contract/src/discovery.ts:25–35`, `task-discovery.ts:20–26`). | Unchanged gate: a root caller with messaging on, same project (`task-discovery.ts:13–15`) |
+| `GET /runs/:id/brief`, `hsq task brief <id>`, `task_status { includeBrief: true }` | The brief as Markdown | Operator. A task actor (active, `task-actor-policy.ts:192–195`) when the target is itself (a new rule: `mayOperate` refuses self, `runs/task-rights.ts:129–133`) or when `mayOperate` allows it: its direct supervisor or a family-record holder (`task-rights.ts:154–158`). Added to `TASK_ACTOR_ALLOWED_ROUTES`. A worker does not read its parent's. |
 | Fresh-session opening | `<cezar-context id="brief">` (§5) | The session's own task |
 
 The cockpit restores no client state for the tab beyond its URL.
 
 ## 5. Fresh-session opening
 
-| Trigger | Runner | Brief |
-| --- | --- | --- |
-| First session of a run | Any | No: the prompt is the task. |
-| Provider retry before the first session | Any | No: still the first session. |
-| Later workflow step (`session-runtime.ts:314` starts a new session) | Any | Yes. |
-| Continue on another runner or account | Any | Yes. |
-| Native resume falls back to a fresh session | antigravity (`antigravity-session.ts:274–288`), opencode (`opencode-server-runner.ts:741–772`), pi and omp (`pi-rpc-turn.ts:413–425`) | Yes, in `resumeFallbackContextPrefix`. |
-| Native resume of a missing session | Claude (`claude-cli-runner.ts:267`), Codex (`codex-app-server-runner.ts:630–656`) | No fallback: the resume fails as today. |
-| Root Continue without a session | — | Refused today (`continuation-admission.ts:112`). |
-| Opening that starts with a native `/command` (`launch-context.ts:194–198`) | Any | Not prepended; the event says `brief skipped (slash command)`. |
+The rule: a session gets the brief when Squawk opens it fresh (not a native resume) on a run that
+already has prior work, meaning an earlier session that produced assistant output. The table lists
+the paths.
 
-- Content, in this order, inside a 24 KiB budget: the goal (always), the report, the facts, then the
-  conversation tail: the latest operator message (always), then older operator messages, the latest
-  3 assistant texts and the latest answered card, newest first, each cut at 4 KB, until the budget
-  is used.
+| Trigger | Runner | Prior work | Brief |
+| --- | --- | --- | --- |
+| First session of a run | Any | No | No: the prompt is the task. |
+| Provider retry before the first session | Any | No | No. |
+| A workflow whose earlier steps never ran a session | Any | No | No. |
+| Later workflow step (`session-runtime.ts:314` starts a new session) | Any | Yes | Yes. |
+| Continue on another runner or account, or after the step's runner was removed (`continuation-admission.ts:370–383`) | Any | Yes | Yes. |
+| A parent resumes a worker that has no session (`continuation-admission.ts:370–383`) | Any | When the worker ran before | Yes when it did. |
+| Native resume falls back to a fresh session | antigravity (`antigravity-session.ts:274–288`), opencode (`opencode-server-runner.ts:741–772`), pi and omp (`pi-rpc-turn.ts:413–425`) | Yes | Yes, in `resumeFallbackContextPrefix`. |
+| Native resume of a missing session | Claude (`claude-cli-runner.ts:267`), Codex (`codex-app-server-runner.ts:630–656`) | Yes | No fallback: the resume fails as today. |
+| Root Continue without a session | — | — | Refused today (`continuation-admission.ts:112`). |
+| Opening that starts with a native `/command` (`launch-context.ts:194–198`) | Any | Any | Not prepended; the event says `brief skipped (slash command)`. |
+
+- Budget: 24 KiB for the whole block, framing included. Reserved first: the goal (first 4 KB of
+  `run.task` and the step name) and the latest operator message (first 4 KB). Then the report (at
+  most 12 KiB), then the facts rendered within 6 KiB (lists cut from the oldest, with "+N more"),
+  then the conversation tail: older operator messages, the latest 3 assistant texts and the latest
+  answered card, newest first, each cut at 4 KB, until the budget is used. What does not fit is cut
+  in that reverse order: tail first, then facts, then report; the reserved parts are never cut.
 - `brief` becomes a reserved context id. The brief is counted first against the session context
   budget (`session-context.ts:359–375`); `context.yaml` rules get the rest.
-- The event `session context: brief applied (<bytes> B)` is recorded when the opening is sent. On
-  the fallback path it is recorded when the adapter reports `resumed: false`, not before, so a
-  successful resume records nothing (`session-events.ts:248–253` keeps `recordEvent: false` for the
-  speculative prefix).
+- The event `session context: brief applied (<bytes> B)` is recorded after the runner adapter has
+  sent an opening that contains the block, not when the adapter reports the session (pi and
+  opencode report it before sending, `pi-rpc-turn.ts:418–425`, `opencode-server-runner.ts:757–772`).
+  A successful native resume records nothing.
 - The system prompt says once: "When your opening message has a `brief` block, it is how this task
   stood when this session started."
+
+## Saved data
+
+| Saved data | After the change |
+| --- | --- |
+| User `context.yaml` rules with `id: brief` | Skipped with the reserved-id error, as `id: handoff` is today. Breaking (`!`); the docs say so. |
+| Runs without `report` | "No report yet". |
 
 ## Crash consistency
 
 | Transition | Persisted writes in order | Interruption | State left | Recovery |
 | --- | --- | --- | --- | --- |
-| Accept a report | 1. run row: `report` and the operation id, one transaction | Before 1 | Old report | The agent's retry (same `operation_id`) writes it. |
-| | | After 1, before the answer | New report | The retry returns the first answer; nothing changes. |
-| Repeated recovery | — | — | — | Not needed: one write. |
-| No live session | — | — | — | The report is read from the run row; no session is needed to show it. |
+| Accept a report | 1. run row: `report` with `updatedAt` and fingerprint, committed at once | Before 1 | Old report | The tool answered nothing; the agent's retry writes it. |
+| | | After 1, before the answer | New report | The agent's retry gets `unchanged`. |
+| Repeated recovery | — | — | — | Not needed: one write, no recovery step. |
+| No live session | — | — | — | Readers use the run row; no session is needed. |
+
+## Report record
+
+| Case | Behavior |
+| --- | --- |
+| Writer and authority | Only the task's own session, through `squawk_report`. Operators and other tasks cannot write it. |
+| Unfinished record | Not possible: one committed write. |
+| Record from another writer | Not possible: the tool writes the calling session's run. |
+| Older format | Runs saved before this change have no `report`: "No report yet". |
+| Absent or unreadable | The decoder drops an invalid `report` and keeps the run; the brief shows facts only. |
 
 ## Both ends
 
 Reader R reads target T's brief or headline.
+
+Reader R's state:
+
+| R's state | Full brief | Headline in discovery |
+| --- | --- | --- |
+| Operator (cockpit or operator CLI) | Any T | Any listed T |
+| Task actor, running or waiting | As §4 | As today's discovery |
+| Task actor not active (settled, stopping, deleted) | Refused by the actor check (`task-actor-policy.ts:192–195`) | Refused as today |
+| Messaging off on R | Unchanged (brief access does not use messaging) | Refused as today |
+| Unreadable R record | Refused, `unavailable` | Refused as today |
+
+Target T's state:
 
 | T's state | Full brief (operator, self, parent) | Headline in `hsq message tasks` (peer) |
 | --- | --- | --- |
@@ -178,14 +223,16 @@ Reader R reads target T's brief or headline.
 | Restart | Read from the run row | Unchanged |
 | Other process owns T | Read-only read of the run row, as other `GET /runs/:id/*` routes | Unchanged |
 | Unreadable record | The decoder drops an invalid `report`; the brief shows facts only. A run that does not decode: `unavailable` | Listed without headline, or not listed, as today |
-| Messaging off | Unchanged | Not listed (as today) |
+| Messaging off on T | Unchanged | Listed with `accepts: false`, without report fields |
 
 ## Lock and ownership
 
-The brief takes no lock. Writers: only T's own session writes `report`, through `squawk_report`,
-which carries the session's run id; the run-family fence refuses another process's write. Readers:
-the route checks `mayOperate` (self or ancestor) for task actors; a missing or unreadable target
-record answers `404` or `unavailable`, never another task's data.
+| Path | Locks or claims taken | Owner check, and its result for a missing or unreadable record |
+| --- | --- | --- |
+| `squawk_report` write | The run-family fence of the session's own run, as every run-row write | The session's run id; a missing run refuses with `unavailable` |
+| Brief read by an operator | None | Missing: `404`; unreadable: `unavailable` |
+| Brief read by a task actor | None | Self, or `mayOperate` (supervisor or family holder); a missing or unreadable target: `404` or `unavailable`, never another task's data |
+| Discovery headline | None, as today | As today's discovery |
 
 ## Resume cases
 
@@ -195,7 +242,7 @@ record answers `404` or `unavailable`, never another task's data.
 | Continuation with no session | A workflow step without a session starts fresh; a root Continue is refused | Yes for the step. |
 | Mixed-runner workflow step | Next step, new session on its runner | Yes, with the earlier step's report. |
 | Multi-step workflow resumed mid-way | The held step's session | As above. |
-| Human Continue racing the automatic one | Whichever launches | The brief is read at launch; both see the same record. |
+| Human Continue racing the automatic one | The first accepted Continue launches; the other is refused as today | The launching session gets the brief when §5 says so; it is read at launch. |
 
 ## Plan
 
