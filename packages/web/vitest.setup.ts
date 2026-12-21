@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { configure } from '@testing-library/react'
 import { afterAll, afterEach, beforeEach } from 'vitest'
 
+import { resetApiTransport } from '@/api/transport'
 import { highlighterSettledForTests } from '@/lib/highlighter-loads'
 
 import { createTestSandbox, removeTestSandboxes } from '../../scripts/test-sandbox.mjs'
@@ -44,6 +45,7 @@ afterAll(() => removeTestSandboxes([gitSandbox]))
 // budget (#601; measured 223ms vs 62ms on the Files-tab snapshot case). Free when nothing
 // highlighted: settling an empty list resolves on the next microtask.
 afterEach(() => highlighterSettledForTests())
+afterEach(() => resetApiTransport())
 
 // Testing Library's async utilities (waitFor, findBy*) give up after 1000 ms by default, which a
 // loaded host overruns with no product change (hearsay-tools/cezarion#1055: two waits failed at

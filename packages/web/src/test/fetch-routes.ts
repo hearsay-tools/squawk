@@ -1,12 +1,20 @@
 /**
- * A route table for a mocked `fetch` (hearsay-tools/cezarion#1615). Each route names a method and
- * a path; the first route that matches a request answers it, in table order. The test keeps its
- * own `vi.stubGlobal('fetch', …)`, body parsing and request log, and builds the table inside it,
- * so a route can close over the test's fixtures and over any state a stateful mock keeps.
+ * A route table for mocked API requests (hearsay-tools/cezarion#1615). Each route names a method
+ * and a path; the first route that matches a request answers it, in table order. Callers can drive
+ * `answerFromRoutes` directly or install a transport via `installApiRoutes`.
  */
+
+import { setApiTransport, type ApiTransport } from '@/api/transport'
 
 /** What a route sees of one request. A test passes its own record, which may carry more. */
 export type RoutedRequest = { method: string; url: string }
+
+/** Request record captured and routed by `createRouteTransport` / `installApiRoutes`. */
+export type ApiRequest = RoutedRequest & {
+  body?: unknown
+  headers: Headers
+  signal: AbortSignal | null
+}
 
 /** A route's answer. `undefined` passes the request on to the next route. */
 export type RouteAnswer = Response | Promise<Response> | undefined
@@ -20,9 +28,28 @@ export type FetchRoute<Request extends RoutedRequest = RoutedRequest> = {
   respond: (request: Request, match: RegExpExecArray | null) => RouteAnswer
 }
 
+export type UnmatchedHandler = (request: ApiRequest) => Response | Promise<Response>
+
+export type ApiRoutesOptions = {
+  unmatched?: UnmatchedHandler | undefined
+}
+
+export type InstalledApiRoutes = {
+  readonly requests: readonly ApiRequest[]
+  prepend: (...routes: FetchRoute<ApiRequest>[]) => void
+  restore: () => void
+}
+
 export function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } })
 }
+
+/** Unmatched handler that leaves unexpected requests pending forever. */
+export const pendingResponse: UnmatchedHandler = () => new Promise<never>(() => {})
+
+/** Default unmatched handler returning a 404 naming the unmocked method and URL. */
+export const unmockedResponse: UnmatchedHandler = ({ method, url }) =>
+  jsonResponse({ error: `unmocked ${method} ${url}` }, 404)
 
 /** A route's fixture: a payload answered as JSON, or a handler for a delayed or failing answer. */
 export type JsonFixture<T> = T | (() => Promise<Response>)
@@ -52,4 +79,58 @@ export function answerFromRoutes<Request extends RoutedRequest>(
     if (answer !== undefined) return answer
   }
   return unmatched(request)
+}
+
+function parseRequestBody(body: BodyInit | null | undefined): unknown {
+  if (body === undefined || body === null) return undefined
+  if (typeof body !== 'string') return body
+  try {
+    return JSON.parse(body) as unknown
+  } catch {
+    return body
+  }
+}
+
+/** Build an `ApiTransport` backed by a declarative route table and recorded request log. */
+export function createRouteTransport(
+  routes: readonly FetchRoute<ApiRequest>[],
+  options?: ApiRoutesOptions,
+): {
+  transport: ApiTransport
+  requests: readonly ApiRequest[]
+  prepend: (...routes: FetchRoute<ApiRequest>[]) => void
+} {
+  const table: FetchRoute<ApiRequest>[] = [...routes]
+  const requests: ApiRequest[] = []
+  const unmatched = options?.unmatched ?? unmockedResponse
+
+  const transport: ApiTransport = (url, init) => {
+    const request: ApiRequest = {
+      method: (init?.method ?? 'GET').toUpperCase(),
+      url,
+      body: parseRequestBody(init?.body),
+      headers: new Headers(init?.headers),
+      signal: init?.signal ?? null,
+    }
+    requests.push(request)
+    return Promise.resolve(answerFromRoutes(table, request, unmatched))
+  }
+
+  return {
+    transport,
+    requests,
+    prepend: (...extra) => {
+      table.unshift(...extra)
+    },
+  }
+}
+
+/** Install a declarative route-table transport on the active web API transport seam. */
+export function installApiRoutes(
+  routes: readonly FetchRoute<ApiRequest>[],
+  options?: ApiRoutesOptions,
+): InstalledApiRoutes {
+  const { transport, requests, prepend } = createRouteTransport(routes, options)
+  const restore = setApiTransport(transport)
+  return { requests, prepend, restore }
 }

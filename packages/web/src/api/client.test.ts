@@ -53,17 +53,17 @@ import {
   retryProviderAuth,
 } from './client'
 import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
+import { setApiTransport, type ApiTransport } from './transport'
 
-/** The one seam under test: every call must go through `fetch` and nothing else. */
-const fetchMock = vi.fn<typeof fetch>()
+/** The one seam under test: every call must go through the API transport and nothing else. */
+const fetchMock = vi.fn<ApiTransport>()
 
 beforeEach(() => {
-  vi.stubGlobal('fetch', fetchMock)
+  setApiTransport(fetchMock)
 })
 
 afterEach(() => {
   fetchMock.mockReset()
-  vi.unstubAllGlobals()
 })
 
 function reply(body: unknown, init: ResponseInit = {}): void {

@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
-import { answerFixture, answerFromRoutes, jsonResponse, type FetchRoute } from './fetch-routes'
+import { performTransportFetch } from '@/api/transport'
+import {
+  answerFixture,
+  answerFromRoutes,
+  createRouteTransport,
+  installApiRoutes,
+  jsonResponse,
+  pendingResponse,
+  unmockedResponse,
+  type FetchRoute,
+} from './fetch-routes'
 
 const notFound = ({ method, url }: { method: string; url: string }) =>
   jsonResponse({ error: `unmocked ${method} ${url}` }, 404)
@@ -111,5 +121,67 @@ describe('answerFixture', () => {
     }), 201)
     release()
     expect(await read(answer)).toEqual({ status: 404, body: { error: 'no repo' } })
+  })
+})
+
+describe('installApiRoutes and createRouteTransport', () => {
+  it('normalizes methods, parses JSON/non-JSON bodies, and logs requests', async () => {
+    const api = installApiRoutes([
+      { method: 'POST', path: '/api/v1/items', respond: ({ body }) => jsonResponse({ echoed: body }, 201) },
+      { method: 'PUT', path: /^\/api\/v1\/raw\/(.+)$/, respond: ({ body }, m) => jsonResponse({ id: m?.[1], raw: body }) },
+    ])
+
+    const jsonRes = await performTransportFetch('/api/v1/items', {
+      method: 'post',
+      headers: { 'x-test': '1' },
+      body: JSON.stringify({ name: 'alpha' }),
+    })
+    expect(await read(jsonRes)).toEqual({ status: 201, body: { echoed: { name: 'alpha' } } })
+
+    const textRes = await performTransportFetch('/api/v1/raw/42', { method: 'PUT', body: 'plain text' })
+    expect(await read(textRes)).toEqual({ status: 200, body: { id: '42', raw: 'plain text' } })
+
+    const blob = new Blob(['bin'])
+    const controller = new AbortController()
+    await performTransportFetch('/api/v1/raw/bin', { method: 'PUT', body: blob, signal: controller.signal })
+
+    expect(api.requests).toHaveLength(3)
+    expect(api.requests[0]).toMatchObject({ method: 'POST', url: '/api/v1/items', body: { name: 'alpha' } })
+    expect(api.requests[0]!.headers.get('x-test')).toBe('1')
+    expect(api.requests[2]!.body).toBe(blob)
+    expect(api.requests[2]!.signal).toBe(controller.signal)
+    api.restore()
+  })
+
+  it('checks prepended routes first and defaults unmatched requests to unmockedResponse', async () => {
+    const { transport, requests, prepend } = createRouteTransport([
+      { method: 'GET', path: '/api/v1/config', respond: () => jsonResponse({ v: 1 }) },
+    ])
+
+    expect(await read(transport('/api/v1/config'))).toEqual({ status: 200, body: { v: 1 } })
+    prepend({ method: 'GET', path: '/api/v1/config', respond: () => jsonResponse({ v: 2 }) })
+    expect(await read(transport('/api/v1/config'))).toEqual({ status: 200, body: { v: 2 } })
+    expect(await read(transport('/api/v1/missing', { method: 'DELETE' }))).toEqual({
+      status: 404,
+      body: { error: 'unmocked DELETE /api/v1/missing' },
+    })
+    expect(requests.map((r) => `${r.method} ${r.url}`)).toEqual([
+      'GET /api/v1/config',
+      'GET /api/v1/config',
+      'DELETE /api/v1/missing',
+    ])
+  })
+
+  it('supports pendingResponse and unmockedResponse unmatched handlers', async () => {
+    const { transport } = createRouteTransport([], { unmatched: pendingResponse })
+    let settled = false
+    void transport('/api/v1/slow').then(() => { settled = true })
+    await Promise.resolve()
+    expect(settled).toBe(false)
+
+    expect(await read(unmockedResponse({ method: 'GET', url: '/api/v1/x', headers: new Headers(), signal: null }))).toEqual({
+      status: 404,
+      body: { error: 'unmocked GET /api/v1/x' },
+    })
   })
 })

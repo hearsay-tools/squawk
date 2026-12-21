@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from './client'
 import { createQueryClient } from './query-client'
+import { setApiTransport, type ApiTransport } from './transport'
 import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { ProjectScopeContext } from './project-scope-context'
 import type { GithubRefStatusData } from '@open-mercato/cezar-api-client'
@@ -53,11 +54,11 @@ vi.mock('./ws', () => ({ subscribeTopic: (topic: string, listener: (data: unknow
   return () => socket.close()
 } }))
 
-const fetchMock = vi.fn<typeof fetch>()
+const fetchMock = vi.fn<ApiTransport>()
 const visibilityState = Object.getOwnPropertyDescriptor(document, 'visibilityState')
 
 beforeEach(() => {
-  vi.stubGlobal('fetch', fetchMock)
+  setApiTransport(fetchMock)
   configureLiveSession({ bootProject: 'boot', apiBase: '' })
 })
 

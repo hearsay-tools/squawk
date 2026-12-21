@@ -4,18 +4,18 @@ import type { ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { useArtifactMetadata } from './queries'
+import { setApiTransport, type ApiTransport } from './transport'
 
-const fetchMock = vi.fn<typeof fetch>()
+const fetchMock = vi.fn<ApiTransport>()
 afterEach(() => {
   cleanup()
-  vi.unstubAllGlobals()
   fetchMock.mockReset()
   setApiScope(null)
 })
 
 it('fetches scoped metadata only when selected and separates each report cache', async () => {
   setApiScope('project')
-  vi.stubGlobal('fetch', fetchMock)
+  setApiTransport(fetchMock)
   fetchMock.mockImplementation(async input => new Response(JSON.stringify({ artifact: { name: String(input) } }), { headers: { 'content-type': 'application/json' } }))
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>

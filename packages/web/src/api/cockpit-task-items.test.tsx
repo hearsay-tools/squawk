@@ -1,16 +1,16 @@
 // real-clock: no time-dependent data; wait for query notifications.
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it } from 'vitest'
 import type { ReactNode } from 'react'
 import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { initHostContext } from '@/lib/host-context'
 import { useCockpitTaskItems } from './queries'
 import { createQueryClient } from './query-client'
+import { setApiTransport } from './transport'
 
 afterEach(() => {
   cleanup()
-  vi.unstubAllGlobals()
   setApiScope(null)
   initHostContext({ pathname: '/' })
 })
@@ -25,7 +25,7 @@ it('separates hosts, projects and tasks and ignores a late answer after navigati
   let finish!: (response: Response) => void
   const late = new Promise<Response>(resolve => { finish = resolve })
   const answer = (text: string) => Response.json({ lines: [{ id: 'source', text }] })
-  vi.stubGlobal('fetch', vi.fn(async (path: string) => path.includes('/runs/one/') ? late : answer(path)))
+  setApiTransport(async (path) => (path.includes('/runs/one/') ? late : answer(path)))
   setApiScope('first')
   const { result, rerender } = mount()
   rerender('two')
@@ -45,9 +45,9 @@ it('separates hosts, projects and tasks and ignores a late answer after navigati
 })
 
 it('rejects a malformed line before its target can render', async () => {
-  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ lines: [
+  setApiTransport(async () => Response.json({ lines: [
     { id: 'bad', text: 'Read', link: { label: 'Details', target: { kind: 'page', path: 'https://example.org' } } },
-  ] })))
+  ] }))
   const { result } = mount()
   await waitFor(() => expect(result.current.isError).toBe(true))
   expect(result.current.data).toBeUndefined()

@@ -8,20 +8,21 @@ import { queryKeys, workspaceQueryKeys } from './queries'
 import { subscribeTopic } from './ws'
 import { getHomeRecovery, HOME_RECOVERY_QUERY_KEY, useAcceptHomeRecovery, useHomeRecovery,
   useHomeRecoverySubscription, useImportHomeRecovery, useRestoreHomeRecovery } from './home-recovery'
+import { setApiTransport, type ApiTransport } from './transport'
 
 vi.mock('./ws', () => ({ subscribeTopic: vi.fn() }))
 vi.mock('./live-coordinator', async original => ({
   ...await original<typeof import('./live-coordinator')>(), onLiveReconcile: vi.fn(), invalidateLiveReads: vi.fn(),
 }))
 
-const fetchMock = vi.fn<typeof fetch>()
+const fetchMock = vi.fn<ApiTransport>()
 const clients: QueryClient[] = []
 const flagged = { files: [{ file: 'config.json', reason: 'outside-write', detectedAt: '2026-11-07T09:00:00.000Z', canRestore: true }] }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status,
   headers: { 'content-type': 'application/json' } })
 
 beforeEach(() => {
-  vi.stubGlobal('fetch', fetchMock)
+  setApiTransport(fetchMock)
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
   vi.mocked(subscribeTopic).mockReturnValue(() => {})
   vi.mocked(onLiveReconcile).mockReturnValue(() => {})
@@ -32,7 +33,6 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.clearAllMocks()
   fetchMock.mockReset()
-  vi.unstubAllGlobals()
 })
 
 function setup(local = false) {

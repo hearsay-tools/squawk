@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { attachQueryIdle } from '@/lib/cez-idle'
 import { createLiveCoordinator, onLiveReconcile, onLiveResync } from './live-coordinator'
 import { LIVE_CHANNEL_REFUSED, LIVE_PROTOCOL } from './live-protocol'
+import { setApiTransport, type ApiTransport } from './transport'
 
 class Worker {
   static all: Worker[] = []
@@ -17,10 +18,13 @@ class Worker {
 }
 const visibilityState = Object.getOwnPropertyDescriptor(document, 'visibilityState')
 let coordinator: ReturnType<typeof createLiveCoordinator>
+const defaultFetch: ApiTransport = async (path) => new Response(JSON.stringify(path.endsWith('/health') ? { bootProject: 'boot', capabilities: { localHandoff: true, settingsAdmin: true, remoteSettingsAdmin: false, automations: false, preview: false, tokenMetrics: true, tokenUsageMetrics: true, costMetrics: true } } : { generation: 'one', results: [] }))
+let fetchMock: ReturnType<typeof vi.fn<ApiTransport>>
 beforeEach(() => {
   vi.useFakeTimers(); Worker.all = []
   vi.stubGlobal('SharedWorker', Worker)
-  vi.stubGlobal('fetch', vi.fn(async path => new Response(JSON.stringify(String(path).endsWith('/health') ? { bootProject: 'boot', capabilities: { localHandoff: true, settingsAdmin: true, remoteSettingsAdmin: false, automations: false, preview: false, tokenMetrics: true, tokenUsageMetrics: true, costMetrics: true } } : { generation: 'one', results: [] }))))
+  fetchMock = vi.fn<ApiTransport>(defaultFetch)
+  setApiTransport(fetchMock)
   Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
   coordinator = createLiveCoordinator()
 })
@@ -54,7 +58,7 @@ describe('document live demand', () => {
     coordinator.configure(local)
     coordinator.subscribe({ kind: 'workspace' }, {})
     expect(Worker.all).toHaveLength(0)
-    expect(fetch).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
     expect(vi.getTimerCount()).toBe(0)
   })
   it('moves a silent worker to finite HTTP within 15 seconds', async () => {
@@ -62,7 +66,7 @@ describe('document live demand', () => {
     coordinator.subscribe({ kind: 'run', projectId: 'default', runId: 'run', afterSeq: 0 }, {})
     await vi.advanceTimersByTimeAsync(15_000)
     expect(Worker.all[0]!.port.close).toHaveBeenCalled()
-    expect(fetch).toHaveBeenCalledWith('/api/v1/workspace/run-event-batches', expect.objectContaining({ credentials: 'include', method: 'POST' }))
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/workspace/run-event-batches', expect.objectContaining({ credentials: 'include', method: 'POST' }))
   })
   it('opens no EventSource or ordinary socket of its own: shared delivery goes through the worker (hearsay-tools/squawk#4014)', async () => {
     const eventSource = vi.fn(), socket = vi.fn()
@@ -74,7 +78,7 @@ describe('document live demand', () => {
     await vi.advanceTimersByTimeAsync(2_000)
     expect(Worker.all).toHaveLength(1); expect(eventSource).not.toHaveBeenCalled(); expect(socket).not.toHaveBeenCalled()
     expect(coordinator.transport()).toBe('topics')
-    expect(fetch).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
   it.each([LIVE_CHANNEL_REFUSED, 'authentication required'])('stays on finite HTTP after the worker reports %s, also after a visibility restore (hearsay-tools/squawk#4014)', async reason => {
     coordinator.configure(local)
@@ -84,12 +88,12 @@ describe('document live demand', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(worker.port.close).toHaveBeenCalled()
     expect(coordinator.transport()).toBe('finite')
-    expect(fetch).not.toHaveBeenCalledWith('/api/v1/health', expect.anything())
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/v1/health', expect.anything())
     // A restore authenticates again but does not retry a path that refused the channels.
     window.dispatchEvent(new Event('pagehide'))
     window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
     await vi.advanceTimersByTimeAsync(0)
-    expect(fetch).toHaveBeenCalledWith('/api/v1/health', expect.anything())
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/health', expect.anything())
     expect(Worker.all).toHaveLength(1)
     expect(coordinator.transport()).toBe('finite')
     // A new session (a new bootstrap) tries the shared channels again.
@@ -163,7 +167,7 @@ describe('document live demand', () => {
 describe('worker recovery boundaries', () => {
   it.each(['/cezar', `${location.origin}/cezar`])('delivers finite run updates through the configured API prefix %s', async apiBase => {
     const frame = vi.fn()
-    vi.mocked(fetch).mockImplementation(async path => {
+    fetchMock.mockImplementation(async path => {
       if (String(path) !== `${apiBase}/api/v1/workspace/run-event-batches`) return new Response('', { status: 404 })
       return new Response(JSON.stringify({ generation: 'one', results: [{ type: 'batch', projectId: 'boot', runId: 'run',
         afterSeq: 1, cursor: 'cursor-1', hasMore: false, events: [{ type: 'note', seq: 1, ts: '' }] }] }))
@@ -172,14 +176,14 @@ describe('worker recovery boundaries', () => {
     coordinator.subscribe({ kind: 'run', projectId: 'boot', runId: 'run', afterSeq: 0 }, { frame })
     await vi.advanceTimersByTimeAsync(0)
     expect(frame).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'boot', runId: 'run', event: { type: 'note', seq: 1, ts: '' } }))
-    expect(fetch).toHaveBeenCalledWith(`${apiBase}/api/v1/workspace/run-event-batches`, expect.objectContaining({ credentials: 'include' }))
+    expect(fetchMock).toHaveBeenCalledWith(`${apiBase}/api/v1/workspace/run-event-batches`, expect.objectContaining({ credentials: 'include' }))
     expect(Worker.all).toHaveLength(0)
   })
   it('keeps an explicit same-origin root API base on shared transport', () => {
     coordinator.configure({ ...local, apiBase: location.origin })
     coordinator.subscribe({ kind: 'workspace' }, {})
     expect(Worker.all).toHaveLength(1)
-    expect(fetch).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
   it('rejects incompatible worker protocols and catches up by authenticated finite HTTP', async () => {
     coordinator.configure(local)
@@ -187,7 +191,7 @@ describe('worker recovery boundaries', () => {
     Worker.all[0]!.reply({ type: 'hello', version: LIVE_PROTOCOL + 1 })
     await vi.advanceTimersByTimeAsync(0)
     expect(Worker.all[0]!.port.close).toHaveBeenCalled()
-    expect(fetch).toHaveBeenCalledWith('/api/v1/workspace/run-event-batches', expect.objectContaining({ credentials: 'include' }))
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/workspace/run-event-batches', expect.objectContaining({ credentials: 'include' }))
   })
   it('does not attach a workspace demand to a worker that announces protocol 2 (hearsay-tools/cezarion#2729)', async () => {
     // An older open tab keeps a version-2 worker alive across an upgrade. That worker never sends
@@ -230,7 +234,7 @@ describe('worker recovery boundaries', () => {
     worker.reply({ type: 'unavailable', version: LIVE_PROTOCOL, epoch, reason: 'authentication required' })
     await vi.advanceTimersByTimeAsync(0)
     expect(worker.port.close).toHaveBeenCalled()
-    expect(fetch).toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalled()
     expect(frame).not.toHaveBeenCalled()
   })
 })
@@ -319,7 +323,7 @@ describe('authoritative restoration barriers', () => {
     try {
       window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
       await vi.advanceTimersByTimeAsync(0)
-      expect(fetch).toHaveBeenCalledWith('/api/v1/health', expect.objectContaining({ credentials: 'include' }))
+      expect(fetchMock).toHaveBeenCalledWith('/api/v1/health', expect.objectContaining({ credentials: 'include' }))
       expect(Worker.all).toHaveLength(1)
       finish(); await vi.advanceTimersByTimeAsync(0)
       expect(Worker.all).toHaveLength(2)
@@ -327,7 +331,7 @@ describe('authoritative restoration barriers', () => {
   })
   it('aborts stalled reset hydration at the finite-cycle deadline and retries', async () => {
     let signal: AbortSignal | undefined
-    vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({ generation: 'one', results: [{ type: 'reset', projectId: 'boot', runId: 'a', status: 409, error: 'expired' }] })))
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ generation: 'one', results: [{ type: 'reset', projectId: 'boot', runId: 'a', status: 409, error: 'expired' }] })))
     vi.stubGlobal('SharedWorker', undefined)
     coordinator.configure(local)
     coordinator.subscribe({ kind: 'run', projectId: 'boot', runId: 'a', afterSeq: 0 }, {
@@ -339,7 +343,7 @@ describe('authoritative restoration barriers', () => {
     await vi.advanceTimersByTimeAsync(10_001)
     expect(initial!.aborted).toBe(true)
     await vi.advanceTimersByTimeAsync(4000)
-    expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThan(1)
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(1)
   })
 })
 
@@ -347,13 +351,13 @@ it('keeps shared delivery closed after restore authentication fails, then retrie
   coordinator.configure(local)
   coordinator.subscribe({ kind: 'workspace' }, {})
   window.dispatchEvent(new Event('pagehide'))
-  const healthy = vi.mocked(fetch).getMockImplementation()!
-  vi.mocked(fetch).mockImplementationOnce(async () => new Response('', { status: 401 }))
+  const healthy = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementationOnce(async () => new Response('', { status: 401 }))
   window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
   await vi.advanceTimersByTimeAsync(0)
   coordinator.configure(local) // A retained query-cache notification cannot bypass the barrier.
   expect(Worker.all).toHaveLength(1)
-  vi.mocked(fetch).mockImplementation(healthy)
+  fetchMock.mockImplementation(healthy)
   await vi.advanceTimersByTimeAsync(2_000)
   expect(Worker.all).toHaveLength(2)
 })
@@ -362,8 +366,8 @@ it('uses the restored boot alias before resubscribing a task; remote mode keeps 
   coordinator.configure(local)
   coordinator.subscribe({ kind: 'run', projectId: 'default', runId: 'a', afterSeq: 5 }, { reset: async () => ({ afterSeq: 8 }) })
   window.dispatchEvent(new Event('pagehide'))
-  const healthy = vi.mocked(fetch).getMockImplementation()!
-  vi.mocked(fetch).mockImplementation(async (path, init) => {
+  const healthy = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation(async (path, init) => {
     const response = await healthy(path, init)
     if (!String(path).endsWith('/health')) return response
     const health = await response.json()
@@ -374,15 +378,15 @@ it('uses the restored boot alias before resubscribing a task; remote mode keeps 
   expect(Worker.all).toHaveLength(2)
   const sync = Worker.all[1]!.port.postMessage.mock.calls.map(([message]) => message as any).filter(message => message.type === 'sync').at(-1)
   expect(sync.entries.map((entry: any) => entry.demand)).toEqual([{ kind: 'run', projectId: 'new-boot', runId: 'a', afterSeq: 8 }])
-  expect(vi.mocked(fetch).mock.calls.some(([path]) => String(path).endsWith('/run-event-batches'))).toBe(false)
+  expect(fetchMock.mock.calls.some(([path]) => String(path).endsWith('/run-event-batches'))).toBe(false)
 })
 
 it('restores live delivery from an older server whose health lacks newer capabilities', async () => {
   coordinator.subscribe({ kind: 'workspace' }, {})
   coordinator.configure(local)
   window.dispatchEvent(new Event('pagehide'))
-  const healthy = vi.mocked(fetch).getMockImplementation()!
-  vi.mocked(fetch).mockImplementation(async (path, init) => String(path).endsWith('/health')
+  const healthy = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation(async (path, init) => String(path).endsWith('/health')
     ? new Response(JSON.stringify({ bootProject: 'boot', capabilities: { localHandoff: true, settingsAdmin: true, remoteSettingsAdmin: false } }))
     : healthy(path, init))
   window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
@@ -396,12 +400,12 @@ it('keeps report-state reads in the finite document transport and sends only the
   const worker = Worker.all[0]!
   const sync = worker.port.postMessage.mock.calls.at(-1)![0] as any
   expect(sync.entries.map((entry: any) => entry.demand)).toEqual([{ kind: 'topic', topic: 'reports:project:P' }])
-  expect(fetch).not.toHaveBeenCalled()
+  expect(fetchMock).not.toHaveBeenCalled()
   worker.reply({ type: 'unavailable', version: LIVE_PROTOCOL, epoch: lastEpoch(worker), reason: LIVE_CHANNEL_REFUSED })
   await vi.advanceTimersByTimeAsync(0)
   const offRead = coordinator.subscribe({ kind: 'read', path: '/api/v1/p/P/reports/state', intervalMs: 5_000 }, {})
   await vi.advanceTimersByTimeAsync(5_000)
-  expect(fetch).toHaveBeenCalledWith('/api/v1/p/P/reports/state', expect.objectContaining({ credentials: 'include' }))
+  expect(fetchMock).toHaveBeenCalledWith('/api/v1/p/P/reports/state', expect.objectContaining({ credentials: 'include' }))
   expect(Worker.all).toHaveLength(1)
   expect(worker.port.close).toHaveBeenCalled()
   expect(worker.port.postMessage.mock.calls.every(([message]) => !message.entries?.some((entry: any) => entry.demand.kind === 'read'))).toBe(true)

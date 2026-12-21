@@ -16,6 +16,7 @@ import { mainQueryKeys } from './hosts'
 import { makeHostProjectsEntry, makeHostsProjectsResponse, makeProject } from './hosts-sync.testkit'
 import { resyncLive } from './live-coordinator'
 import { runsIndexSync } from './runs-index-sync'
+import { setApiTransport, type ApiTransport } from './transport'
 import { queryKeys, useCockpitTaskItems, useHealth, useRun, useRuns, useProjectRuns, useProviderStatus, workspaceQueryKeys } from './queries'
 import { TaskQuickList } from '../components/task-quick-list'
 import { TaskBadges } from '../routes/task-thread/run-header'
@@ -163,6 +164,7 @@ function stampedDeleted(id: string, project = BOOT, seq = ++frameSeq): string {
 
 let client: QueryClient
 let usage: UsageStore
+let fetchMock: ReturnType<typeof vi.fn<ApiTransport>>
 
 function wrapper({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -206,7 +208,8 @@ beforeEach(() => {
   // No fetch: every query here is seeded via setQueryData, and an invalidate of a query nothing
   // observes never fetches. A stub that threw would be noise; one that answered would let a
   // refetch, rather than the reducer under test, be what put data in the cache.
-  vi.stubGlobal('fetch', vi.fn())
+  fetchMock = vi.fn<ApiTransport>()
+  setApiTransport(fetchMock)
   client = createQueryClient()
   usage = createUsageStore()
   // What the app's first health fetch establishes: which project this unscoped cockpit IS.
@@ -262,20 +265,20 @@ describe('useGlobalEvents — archived run bursts (#657)', () => {
     const list = renderHook(() => useRuns(), { wrapper })
     const first = deferredResponse()
     const second = deferredResponse()
-    vi.mocked(fetch).mockReturnValueOnce(first.promise).mockReturnValue(second.promise)
+    fetchMock.mockReturnValueOnce(first.promise).mockReturnValue(second.promise)
     const { source } = mount()
     source.emit('run-summary', stampedRun({ ...a, archived: true }))
     client.setQueryData<ApiRun[]>(queryKeys.runs.list(), [{ ...a }, { ...b }])
     act(() => vi.advanceTimersByTime(50))
-    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
     source.emit('run-summary', stampedRun({ ...b, tokensUsed: 42 }))
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(true)
 
     list.unmount()
-    expect(vi.mocked(fetch).mock.calls[0]?.[1]?.signal?.aborted).toBe(true)
+    expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true)
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(true)
     renderHook(() => useRuns(), { wrapper })
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
     await act(async () => second.resolve(summariesJson([{ ...a, archived: true }, { ...b, tokensUsed: 42 }])))
     expect(client.getQueryData<ApiRun[]>(queryKeys.runs.list())?.[0]?.archived).toBe(true)
   })
@@ -294,9 +297,9 @@ describe('useGlobalEvents — archived run bursts (#657)', () => {
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(true)
 
     const fresh = deferredResponse()
-    vi.mocked(fetch).mockReturnValue(fresh.promise)
+    fetchMock.mockReturnValue(fresh.promise)
     renderHook(() => useRuns(), { wrapper })
-    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
     await act(async () => fresh.resolve(summariesJson([{ ...run, archived: true }])))
     expect(client.getQueryData<ApiRun[]>(queryKeys.runs.list())?.[0]?.archived).toBe(true)
   })
@@ -310,22 +313,22 @@ describe('useGlobalEvents — archived run bursts (#657)', () => {
     const old = deferredResponse()
     const fresh = deferredResponse()
     client.setQueryData<ApiRun[]>(queryKeys.runs.list(), [a, b])
-    vi.mocked(fetch).mockReturnValueOnce(old.promise).mockReturnValue(fresh.promise)
+    fetchMock.mockReturnValueOnce(old.promise).mockReturnValue(fresh.promise)
     renderHook(() => useRuns(), { wrapper })
     const { source } = mount()
     await act(async () => { void client.invalidateQueries({ queryKey: queryKeys.runs.list() }) })
-    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
     source.emit('run-summary', stampedRun({ ...a, archived: true }))
     client.setQueryData<ApiRun[]>(queryKeys.runs.list(), [a, { ...b, seenAt: '2026-09-28T01:00:00.000Z' }])
     source.emit('run-summary', stampedRun({ ...b, seenAt: '2026-09-28T01:00:00.000Z', tokensUsed: 42 }))
 
-    expect(fetch).toHaveBeenCalledTimes(2)
-    expect(vi.mocked(fetch).mock.calls[0]?.[1]?.signal?.aborted).toBe(true)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true)
     await act(async () => old.resolve(summariesJson([a, b])))
     await act(async () => fresh.resolve(summariesJson([{ ...a, archived: true }, b])))
     act(() => vi.advanceTimersByTime(50))
     await act(async () => {})
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(client.getQueryData<ApiRun[]>(queryKeys.runs.list())?.[0]?.archived).toBe(true)
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(false)
   })
@@ -345,13 +348,13 @@ describe('useGlobalEvents — archived run bursts (#657)', () => {
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(true)
 
     const fresh = deferredResponse()
-    vi.mocked(fetch).mockReturnValue(fresh.promise)
+    fetchMock.mockReturnValue(fresh.promise)
     renderHook(() => useRuns(), { wrapper })
     await act(async () => fresh.resolve(summariesJson([{ ...run, archived: true }])))
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(false)
     source.emit('run-summary', stampedRun({ ...run, archived: true, status: RUN_STATUS.done }))
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(false)
-    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('keeps dirty recovery after a failed fetch until a later fetch succeeds', async () => {
@@ -363,7 +366,7 @@ describe('useGlobalEvents — archived run bursts (#657)', () => {
     const b = runRecord('b')
     client.setQueryData<ApiRun[]>(queryKeys.runs.list(), [a, b])
     renderHook(() => useRuns(), { wrapper })
-    vi.mocked(fetch).mockRejectedValueOnce(new Error('offline'))
+    fetchMock.mockRejectedValueOnce(new Error('offline'))
     const { source } = mount()
     source.emit('run-summary', stampedRun({ ...a, archived: true }))
     client.setQueryData<ApiRun[]>(queryKeys.runs.list(), [{ ...a }, { ...b }])
@@ -371,9 +374,9 @@ describe('useGlobalEvents — archived run bursts (#657)', () => {
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(true)
 
     const fresh = deferredResponse()
-    vi.mocked(fetch).mockReturnValue(fresh.promise)
+    fetchMock.mockReturnValue(fresh.promise)
     source.emit('run-summary', stampedRun({ ...b, tokensUsed: 42 }))
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
     await act(async () => fresh.resolve(summariesJson([{ ...a, archived: true }, b])))
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(false)
   })
@@ -390,26 +393,26 @@ describe('useGlobalEvents — archived run bursts (#657)', () => {
     const trailing = deferredResponse()
     client.setQueryData<ApiRun[]>(queryKeys.runs.list(), [a, b, c])
     renderHook(() => useRuns(), { wrapper })
-    vi.mocked(fetch).mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise).mockReturnValue(trailing.promise)
+    fetchMock.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise).mockReturnValue(trailing.promise)
     const { source } = mount()
     source.emit('run-summary', stampedRun({ ...a, archived: true }))
     client.setQueryData<ApiRun[]>(queryKeys.runs.list(), [{ ...a }, b, c])
     act(() => vi.advanceTimersByTime(50))
-    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
 
     source.emit('run-summary', stampedRun({ ...c, archived: true }))
     client.setQueryData<ApiRun[]>(queryKeys.runs.list(), [a, { ...b, seenAt: '2026-09-28T01:00:00.000Z' }, c])
     source.emit('run-summary', stampedRun({ ...b, tokensUsed: 42 }))
-    expect(fetch).toHaveBeenCalledTimes(2)
-    expect(vi.mocked(fetch).mock.calls[0]?.[1]?.signal?.aborted).toBe(true)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true)
     source.emit('run-summary', stampedRun({ ...b, tokensUsed: 43 }))
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
 
     await act(async () => first.resolve(summariesJson([a, b, c])))
     await act(async () => second.resolve(summariesJson([{ ...a, archived: true }, b, { ...c, archived: true }])))
     expect(client.getQueryData<ApiRun[]>(queryKeys.runs.list())?.filter(run => run.archived)).toHaveLength(2)
     // The token update overlapped the replacement GET, so it also needs a trailing snapshot.
-    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(true)
     await act(async () => trailing.resolve(summariesJson([{ ...a, archived: true }, { ...b, tokensUsed: 43 }, { ...c, archived: true }])))
     expect(client.getQueryData<ApiRun[]>(queryKeys.runs.list())?.[1]?.tokensUsed).toBe(43)
@@ -433,9 +436,9 @@ describe('useGlobalEvents — archived run bursts (#657)', () => {
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(true)
 
     const fresh = deferredResponse()
-    vi.mocked(fetch).mockReturnValue(fresh.promise)
+    fetchMock.mockReturnValue(fresh.promise)
     renderHook(() => useRuns(), { wrapper })
-    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
     await act(async () => fresh.resolve(summariesJson([{ ...a, status: RUN_STATUS.done, archived: true }, { ...b, tokensUsed: 42 }])))
     expect(client.getQueryData<ApiRun[]>(queryKeys.runs.list())?.[0]?.archived).toBe(true)
   })
@@ -450,24 +453,24 @@ describe('useGlobalEvents — archived run bursts (#657)', () => {
     renderHook(() => useRuns(), { wrapper })
     const fresh = deferredResponse()
     const trailing = deferredResponse()
-    vi.mocked(fetch).mockReturnValueOnce(fresh.promise).mockReturnValue(trailing.promise)
+    fetchMock.mockReturnValueOnce(fresh.promise).mockReturnValue(trailing.promise)
     const { source } = mount()
     source.emit('run-summary', stampedRun({ ...a, archived: true }))
     client.setQueryData<ApiRun[]>(queryKeys.runs.list(), [{ ...a }, { ...b }])
     act(() => vi.advanceTimersByTime(50))
-    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
 
     for (let tokensUsed = 40; tokensUsed <= 42; tokensUsed++) {
       source.emit('run-summary', stampedRun({ ...b, tokensUsed }))
     }
-    expect(fetch).toHaveBeenCalledTimes(1)
-    expect(vi.mocked(fetch).mock.calls[0]?.[1]?.signal?.aborted).toBe(false)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(false)
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(true)
     expect(client.getQueryData<ApiRun[]>(queryKeys.runs.list())?.[1]?.tokensUsed).toBe(42)
     // Recovery captured its snapshot before the live updates. Its success must not
     // settle recovery with b's old value or start one request per intervening event.
     await act(async () => fresh.resolve(summariesJson([{ ...a, archived: true }, b])))
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(true)
     await act(async () => trailing.resolve(summariesJson([{ ...a, archived: true }, { ...b, tokensUsed: 42 }])))
     expect(client.getQueryData<ApiRun[]>(queryKeys.runs.list())?.[0]?.archived).toBe(true)
@@ -475,7 +478,7 @@ describe('useGlobalEvents — archived run bursts (#657)', () => {
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(false)
 
     source.emit('run-summary', stampedRun({ ...b, tokensUsed: 43 }))
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
   it('stops watching dirty list writes after the stream unmounts', () => {
@@ -501,7 +504,7 @@ describe('useGlobalEvents — archived run bursts (#657)', () => {
     vi.stubGlobal('cancelAnimationFrame', vi.fn())
     const run = runRecord('r1', { status: RUN_STATUS.done })
     const response = deferredResponse()
-    vi.mocked(fetch).mockReturnValue(response.promise)
+    fetchMock.mockReturnValue(response.promise)
     client.setQueryData<RunSummary[]>(queryKeys.runs.list(), [toRunSummary(run)])
     const original = client.getQueryData(queryKeys.runs.list())
     const count = client.getQueryState(queryKeys.runs.list())?.dataUpdateCount
@@ -595,17 +598,17 @@ describe('useGlobalEvents — archived run bursts (#657)', () => {
     const run = runRecord('r1', { status: RUN_STATUS.done })
     const stale = deferredResponse()
     const fresh = deferredResponse()
-    vi.mocked(fetch).mockReturnValueOnce(stale.promise).mockReturnValueOnce(fresh.promise)
+    fetchMock.mockReturnValueOnce(stale.promise).mockReturnValueOnce(fresh.promise)
     client.setQueryData<ApiRun[]>(queryKeys.runs.list(), [run])
     renderHook(() => useRuns(), { wrapper })
     await act(async () => { void client.invalidateQueries({ queryKey: queryKeys.runs.list() }) }) // starts before the event
-    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
     const { source } = mount()
     source.emit('run-summary', stampedRun({ ...run, archived: true }))
 
     await act(async () => stale.resolve(summariesJson([{ ...run, tokensUsed: 42 }])))
     expect(client.getQueryData<ApiRun[]>(queryKeys.runs.list())?.[0]?.tokensUsed).toBe(42)
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
     await act(async () => fresh.resolve(summariesJson([{ ...run, archived: true, tokensUsed: 42 }])))
 
     await waitFor(() => expect(client.getQueryData<ApiRun[]>(queryKeys.runs.list())?.[0]).toMatchObject({
@@ -870,7 +873,7 @@ describe('useGlobalEvents — run events', () => {
       toRunSummary(runRecord('r1', { status: RUN_STATUS.queued })),
     ])
     // The whole point: a live run emits constantly, and none of it may become HTTP traffic.
-    expect(fetch).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('fetches an observed detail at once, then at most one trailing fetch per 400 ms under a burst (D1)', async () => {
@@ -878,10 +881,10 @@ describe('useGlobalEvents — run events', () => {
     try {
       const run = { ...runRecord('r1', { status: RUN_STATUS.waiting }), finishBlocked: null }
       client.setQueryData<ApiRun>(queryKeys.runs.detail('r1'), run)
-      vi.mocked(fetch).mockImplementation(async () => json(run))
+      fetchMock.mockImplementation(async () => json(run))
       renderHook(() => useRun('r1'), { wrapper })
       const { source } = mount()
-      const detailGets = () => vi.mocked(fetch).mock.calls.filter(([input]) => String(input).endsWith('/runs/r1')).length
+      const detailGets = () => fetchMock.mock.calls.filter(([input]) => String(input).endsWith('/runs/r1')).length
 
       source.emit('run-summary', stampedRun(runRecord('r1', { status: RUN_STATUS.waiting })))
       // About one round trip after the event, not after the burst settles.
@@ -910,11 +913,11 @@ describe('useGlobalEvents — run events', () => {
     const stale = deferredResponse()
     const fresh = deferredResponse()
     client.setQueryData<ApiRun>(key, before)
-    vi.mocked(fetch).mockReturnValueOnce(stale.promise).mockReturnValueOnce(fresh.promise)
+    fetchMock.mockReturnValueOnce(stale.promise).mockReturnValueOnce(fresh.promise)
     const { result } = renderHook(() => useRun('r1'), { wrapper })
     const { source } = mount()
     void client.refetchQueries({ queryKey: key })
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
 
     source.emit('run-summary', stampedRun(runRecord('r1', { status: RUN_STATUS.waiting, tokensUsed: 42 })))
     // The verdict is gone at once; the record stays the last fetched one, never the summary.
@@ -922,14 +925,14 @@ describe('useGlobalEvents — run events', () => {
     expect(client.getQueryData<ApiRun>(key)?.finishBlocked).toBeUndefined()
     // The fetch in flight is kept, not cancelled and not doubled.
     expect(client.getQueryState(key)?.fetchStatus).toBe('fetching')
-    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
 
     await act(async () => stale.resolve(json({ ...before, status: RUN_STATUS.waiting, finishBlocked: null })))
     // It started before the event: its record lands, its verdict does not.
     await waitFor(() => expect(client.getQueryData<ApiRun>(key)?.status).toBe('waiting'))
     expect(client.getQueryData<ApiRun>(key)?.finishBlocked).toBeUndefined()
 
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
     await act(async () => fresh.resolve(json({ ...before, status: RUN_STATUS.waiting, finishBlocked: 'Wait for the worker.' })))
     await waitFor(() => expect(client.getQueryData<ApiRun>(key)?.finishBlocked).toBe('Wait for the worker.'))
     expect(result.current.isError).toBe(false)
@@ -941,11 +944,11 @@ describe('useGlobalEvents — run events', () => {
     const stale = deferredResponse()
     const fresh = deferredResponse()
     client.setQueryData<ApiRun>(key, before)
-    vi.mocked(fetch).mockReturnValueOnce(stale.promise).mockReturnValueOnce(fresh.promise)
+    fetchMock.mockReturnValueOnce(stale.promise).mockReturnValueOnce(fresh.promise)
     const { result } = renderHook(() => useRun(PARENT_ID), { wrapper })
     const { source } = mount()
     void client.refetchQueries({ queryKey: key })
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     expect(client.getQueryState(key)?.fetchStatus).toBe('fetching')
 
     source.emit('run-summary', stampedRun(workerRecord(PARENT_ID)))
@@ -960,9 +963,9 @@ describe('useGlobalEvents — run events', () => {
     expect(client.getQueryData<ApiRun>(key)?.finishBlocked).toBeUndefined()
     await act(async () => stale.resolve(json({ ...before, finishBlocked: null })))
     expect(client.getQueryData<ApiRun>(key)?.finishBlocked).toBeUndefined()
-    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
 
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
     await act(async () => fresh.resolve(json({ ...before, status: RUN_STATUS.waiting, finishBlocked: 'Wait for the worker.' })))
     await waitFor(() => expect(client.getQueryData<ApiRun>(key)?.finishBlocked).toBe('Wait for the worker.'))
     expect(result.current.isError).toBe(false)
@@ -987,10 +990,10 @@ describe('useGlobalEvents — run events', () => {
   it('an own event during initial loading keeps the load, drops its verdict and fetches once more', async () => {
     const stale = deferredResponse()
     const fresh = deferredResponse()
-    vi.mocked(fetch).mockReturnValueOnce(stale.promise).mockReturnValue(fresh.promise)
+    fetchMock.mockReturnValueOnce(stale.promise).mockReturnValue(fresh.promise)
     renderHook(() => useRun('r1'), { wrapper })
     const { source } = mount()
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     source.emit('run-summary', stampedRun(runRecord('r1', { status: RUN_STATUS.waiting })))
     // No summary seeds the detail; the initial load stays pending, not error.
     expect(client.getQueryData(queryKeys.runs.detail('r1'))).toBeUndefined()
@@ -998,7 +1001,7 @@ describe('useGlobalEvents — run events', () => {
     stale.resolve(json({ ...runRecord('r1', { status: RUN_STATUS.waiting }), finishBlocked: null }))
     await waitFor(() => expect(client.getQueryData<ApiRun>(queryKeys.runs.detail('r1'))?.status).toBe('waiting'))
     expect(client.getQueryData<ApiRun>(queryKeys.runs.detail('r1'))?.finishBlocked).toBeUndefined()
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
     fresh.resolve(json({ ...runRecord('r1', { status: RUN_STATUS.waiting }), finishBlocked: 'Answer the pending human question.' }))
     await waitFor(() => expect(client.getQueryData<ApiRun>(queryKeys.runs.detail('r1'))?.finishBlocked).toBe('Answer the pending human question.'))
   })
@@ -1006,7 +1009,7 @@ describe('useGlobalEvents — run events', () => {
   it('a worker event during the parent\'s initial loading replaces the stale in-flight verdict', async () => {
     const stale = deferredResponse()
     const fresh = deferredResponse()
-    vi.mocked(fetch).mockReturnValueOnce(stale.promise).mockReturnValue(fresh.promise)
+    fetchMock.mockReturnValueOnce(stale.promise).mockReturnValue(fresh.promise)
     renderHook(() => useRun(PARENT_ID), { wrapper })
     const { source } = mount()
     source.emit('run-summary', stampedRun(workerRecord(PARENT_ID)))
@@ -1019,7 +1022,7 @@ describe('useGlobalEvents — run events', () => {
     stale.resolve(json({ ...runRecord(PARENT_ID, { status: RUN_STATUS.waiting }), finishBlocked: null }))
     await act(async () => {})
     expect(client.getQueryData(queryKeys.runs.detail(PARENT_ID))).toBeUndefined()
-    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
     fresh.resolve(json({ ...runRecord(PARENT_ID, { status: RUN_STATUS.waiting }), finishBlocked: 'Answer the pending human question.' }))
     await waitFor(() => expect(client.getQueryData<ApiRun>(queryKeys.runs.detail(PARENT_ID))?.finishBlocked).toBe('Answer the pending human question.'))
   })
@@ -1028,7 +1031,7 @@ describe('useGlobalEvents — run events', () => {
     const parent = { ...runRecord(PARENT_ID, { status: RUN_STATUS.waiting }), finishBlocked: null }
     client.setQueryData<ApiRun>(queryKeys.runs.detail(PARENT_ID), parent)
     const response = deferredResponse()
-    vi.mocked(fetch).mockReturnValue(response.promise)
+    fetchMock.mockReturnValue(response.promise)
     renderHook(() => useRun(PARENT_ID), { wrapper })
     const { source } = mount()
     source.emit('run-summary', stampedRun(workerRecord(PARENT_ID)))
@@ -1040,13 +1043,13 @@ describe('useGlobalEvents — run events', () => {
   it('refreshes the mounted run after its own event without refetching the list', async () => {
     client.setQueryData<ApiRun>(queryKeys.runs.detail('r1'), { ...runRecord('r1'), finishBlocked: 'no open session' })
     const response = deferredResponse()
-    vi.mocked(fetch).mockReturnValue(response.promise)
+    fetchMock.mockReturnValue(response.promise)
     renderHook(() => useRun('r1'), { wrapper })
     const { source } = mount()
     source.emit('run-summary', stampedRun(runRecord('r1', { status: RUN_STATUS.waiting })))
     response.resolve(json({ ...runRecord('r1', { status: RUN_STATUS.waiting }), finishBlocked: null }))
     await waitFor(() => expect(client.getQueryData<ApiRun>(queryKeys.runs.detail('r1'))?.finishBlocked).toBeNull())
-    expect(vi.mocked(fetch).mock.calls.every(([input]) => String(input).replace('?archived=recent', '').endsWith('/runs/r1'))).toBe(true)
+    expect(fetchMock.mock.calls.every(([input]) => String(input).replace('?archived=recent', '').endsWith('/runs/r1'))).toBe(true)
   })
 
   it('updates in place on a second event for the same run — no duplicate row', () => {
@@ -1077,7 +1080,7 @@ describe('useGlobalEvents — run events', () => {
     expect(detail?.finishBlocked).toBeUndefined()
     // Marked stale for its next mount, without a fetch nobody is looking at.
     expect(client.getQueryState(queryKeys.runs.detail('r1'))?.isInvalidated).toBe(true)
-    expect(fetch).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
     // r2 was never opened: a summary must not masquerade as a fetched detail.
     expect(client.getQueryData(queryKeys.runs.detail('r2'))).toBeUndefined()
   })
@@ -1088,7 +1091,7 @@ describe('useGlobalEvents — run events', () => {
   ] as const)('a detail whose only reader is %s fetches only when that reader can fetch', (_, enabled, fetches) => {
     const run = { ...runRecord('r1', { status: RUN_STATUS.waiting }), finishBlocked: null }
     client.setQueryData<ApiRun>(queryKeys.runs.detail('r1'), run)
-    vi.mocked(fetch).mockImplementation(async () => json(run))
+    fetchMock.mockImplementation(async () => json(run))
     const queryFn = vi.fn(async () => run)
     const observer = new QueryObserver<ApiRun>(client, { queryKey: queryKeys.runs.detail('r1'), queryFn, enabled })
     const unsubscribe = observer.subscribe(() => undefined)
@@ -1152,7 +1155,7 @@ describe('useGlobalEvents — run events', () => {
     expect(client.getQueryData<{ runs: RunSummary[] }>(workspaceQueryKeys.runsIndex)?.runs[0]).toMatchObject({ status: RUN_STATUS.done, title: 'renamed' })
     act(() => void vi.advanceTimersByTime(60_000))
     expect(invalidate).not.toHaveBeenCalledWith({ queryKey: workspaceQueryKeys.runsIndex })
-    expect(fetch).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('refreshes the cross-project index when a project finishes preparing (#667)', async () => {
@@ -1403,7 +1406,7 @@ describe('useGlobalEvents — usage', () => {
     // task row in the app forever, and would write telemetry into records that are never persisted.
     expect(client.getQueryData<ApiRun[]>(queryKeys.runs.list())).toBe(list)
     expect(client.getQueryData<ApiRun>(queryKeys.runs.detail('r1'))?.usage).toBeUndefined()
-    expect(fetch).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('clears the samples on the empty tick that follows a project\'s last live row (hearsay-tools/cezarion#2730)', () => {
@@ -1424,7 +1427,7 @@ describe('useGlobalEvents — usage', () => {
     expect(invalidate).not.toHaveBeenCalled()
     expect(client.getQueryData<ApiRun[]>(queryKeys.runs.list())).toEqual([])
     expect(usage.get()).toEqual({})
-    expect(fetch).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })
 
@@ -1438,7 +1441,7 @@ describe('useGlobalEvents — provider status', () => {
     }
     client.removeQueries({ queryKey: queryKeys.health })
     const initial = deferredResponse()
-    vi.mocked(fetch).mockReturnValue(initial.promise)
+    fetchMock.mockReturnValue(initial.promise)
     const { source } = mount()
     const { result } = renderHook(() => useHealth(), { wrapper })
     source.emit('health', 'invalid json')
@@ -1448,7 +1451,7 @@ describe('useGlobalEvents — provider status', () => {
     await waitFor(() => expect(result.current.data?.checks).toEqual(health.checks))
     await act(async () => initial.resolve(json({ ...health, checks: [] })))
     expect(result.current.data?.checks).toEqual(health.checks)
-    expect(fetch).toHaveBeenCalledOnce()
+    expect(fetchMock).toHaveBeenCalledOnce()
   })
 
   it('delivers remote health from an older server whose capabilities lack the newer flags', async () => {
@@ -1459,7 +1462,7 @@ describe('useGlobalEvents — provider status', () => {
       checks: [{ name: 'codex', available: true }],
     }
     client.removeQueries({ queryKey: queryKeys.health })
-    vi.mocked(fetch).mockReturnValue(deferredResponse().promise)
+    fetchMock.mockReturnValue(deferredResponse().promise)
     const { source } = mount()
     const { result } = renderHook(() => useHealth(), { wrapper })
     source.emit('health', JSON.stringify(health))
@@ -1486,7 +1489,7 @@ describe('useGlobalEvents — provider status', () => {
       enabled: true,
       hint: 'Authentication was rejected during a run. Reconnect, then try again.',
     })
-    expect(fetch).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('ignores malformed frames without poisoning the next provider-status event', () => {
@@ -1514,7 +1517,7 @@ describe('useGlobalEvents — provider status', () => {
       status: 'disconnected',
       enabled: false,
     })
-    expect(fetch).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('does not invent an unfetched provider cache', () => {
@@ -1526,7 +1529,7 @@ describe('useGlobalEvents — provider status', () => {
     }))
 
     expect(client.getQueryData(workspaceQueryKeys.providerStatus)).toBeUndefined()
-    expect(fetch).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('ignores malformed and unknown unfetched provider events without starting a query', () => {
@@ -1536,7 +1539,7 @@ describe('useGlobalEvents — provider status', () => {
     source.emit('provider-status', JSON.stringify({ provider: 'future', status: 'disconnected' }))
 
     expect(client.getQueryData(workspaceQueryKeys.providerStatus)).toBeUndefined()
-    expect(fetch).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('cancels a stale initial provider request and refetches after an SSE incident', async () => {
@@ -1562,7 +1565,7 @@ describe('useGlobalEvents — provider status', () => {
         { provider: 'opencode', status: 'connected', enabled: true },
       ],
     }
-    vi.mocked(fetch).mockReturnValueOnce(initial.promise).mockReturnValueOnce(replacement.promise)
+    fetchMock.mockReturnValueOnce(initial.promise).mockReturnValueOnce(replacement.promise)
 
     function ProviderProbe() {
       const status = useProviderStatus()
@@ -1576,7 +1579,7 @@ describe('useGlobalEvents — provider status', () => {
         </GlobalEventsProvider>
       </QueryClientProvider>,
     )
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
 
     FakeEventSource.last.emit('provider-status', JSON.stringify({
       provider: 'claude',
@@ -1584,7 +1587,7 @@ describe('useGlobalEvents — provider status', () => {
       authFailureId: 'incident-1',
       hint: 'Reconnect, then try again.',
     }))
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
 
     await act(async () => initial.resolve(json(staleConnected)))
     expect(client.getQueryData(workspaceQueryKeys.providerStatus)).toBeUndefined()
@@ -1594,7 +1597,7 @@ describe('useGlobalEvents — provider status', () => {
     await waitFor(() => expect(client.getQueryData<ProviderStatusResponse>(
       workspaceQueryKeys.providerStatus,
     )?.providers[0]).toMatchObject({ status: 'disconnected', authFailureId: 'incident-1' }))
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
   it('coalesces a second uncached provider event into one trailing refetch', async () => {
@@ -1622,7 +1625,7 @@ describe('useGlobalEvents — provider status', () => {
         { provider: 'opencode', status: 'connected', enabled: true },
       ],
     }
-    vi.mocked(fetch)
+    fetchMock
       .mockReturnValueOnce(initial.promise)
       .mockReturnValueOnce(replacement.promise)
       .mockReturnValueOnce(final.promise)
@@ -1639,28 +1642,28 @@ describe('useGlobalEvents — provider status', () => {
         </GlobalEventsProvider>
       </QueryClientProvider>,
     )
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
 
     FakeEventSource.last.emit('provider-status', JSON.stringify({
       provider: 'claude', status: 'disconnected', authFailureId: 'incident-a',
     }))
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
     FakeEventSource.last.emit('provider-status', JSON.stringify({
       provider: 'codex', status: 'disconnected', authFailureId: 'incident-b',
     }))
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
 
     await act(async () => initial.resolve(json(staleConnected)))
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
     await act(async () => replacement.resolve(json(onlyClaudeIncident)))
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
     await act(async () => final.resolve(json(bothIncidents)))
 
     await waitFor(() => expect(client.getQueryData<ProviderStatusResponse>(
       workspaceQueryKeys.providerStatus,
     )).toEqual(bothIncidents))
     await act(async () => {})
-    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 
   it('applies provider status while a different project scope is active', () => {
@@ -1895,7 +1898,7 @@ describe('useGlobalEvents — reconcile doctrine', () => {
     const stale = deferredResponse()
     const option = { id: 'notes', order: 1, label: 'New', kind: 'toggle', group: 'run', defaultValue: false }
     const reads = vi.fn(async () => json([option])).mockImplementationOnce(() => stale.promise)
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/new-task-options') ? reads() : json({})))
+    setApiTransport(async (url) => (url.endsWith('/new-task-options') ? reads() : json({})))
     const view = renderHook(() => useNewTaskOptions(BOOT), { wrapper })
     const remoteKey = [BOOT, 'new-task-options', 'other-host']
     client.setQueryData(remoteKey, [])
@@ -1918,7 +1921,7 @@ describe('useGlobalEvents — reconcile doctrine', () => {
     const { source } = mount()
     await act(async () => source.open())
     const reads = vi.fn(() => json({ lines: [] }))
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/cockpit-items') ? reads() : json({})))
+    setApiTransport(async (url) => (url.endsWith('/cockpit-items') ? reads() : json({})))
     const view = renderHook(() => useCockpitTaskItems('visible'), { wrapper })
     await waitFor(() => expect(view.result.current.isSuccess).toBe(true))
     source.emit('run-summary', stampedRun(runRecord('other')))
@@ -1936,17 +1939,18 @@ describe('useGlobalEvents — reconcile doctrine', () => {
     await act(async () => source.open())
     const first = deferredResponse()
     const second = deferredResponse()
-    const fetchMock = vi.fn(async (url: string) => {
-      if (url.endsWith('/cockpit-items')) return fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/cockpit-items')).length === 1 ? first.promise : second.promise
+    let itemsCalls = 0
+    const itemsFetch = vi.fn<ApiTransport>(async (url) => {
+      if (url.endsWith('/cockpit-items')) return ++itemsCalls === 1 ? first.promise : second.promise
       return json({})
     })
-    vi.stubGlobal('fetch', fetchMock)
+    setApiTransport(itemsFetch)
     const artifactsKey = [BOOT, 'runs', 'artifacts', 'r1'] as const
     const otherArtifactsKey = [BOOT, 'runs', 'artifacts', 'r2'] as const
     client.setQueryData(artifactsKey, { artifacts: [] })
     client.setQueryData(otherArtifactsKey, { artifacts: [] })
     const view = renderHook(() => useCockpitTaskItems('r1'), { wrapper })
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(itemsFetch).toHaveBeenCalledTimes(1))
 
     // Unrelated project/run events leave r1 untouched.
     source.emit('cockpit-items-changed', JSON.stringify({ projectId: 'other-project', runId: 'r1', invalidateArtifacts: true }))
@@ -1956,7 +1960,7 @@ describe('useGlobalEvents — reconcile doctrine', () => {
 
     // Matching cold in-flight event cancels the cold read and refetches post-event data.
     source.emit('cockpit-items-changed', JSON.stringify({ projectId: BOOT, runId: 'r1', invalidateArtifacts: true }))
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(itemsFetch).toHaveBeenCalledTimes(2))
     expect(client.getQueryState(artifactsKey)?.isInvalidated).toBe(true)
     await act(async () => {
       first.resolve(json({ lines: [], tabGroups: [] }))
@@ -2517,7 +2521,7 @@ describe('relationships refresh (#659)', () => {
     const parentRefreshes = invalidate.mock.calls.filter(([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(key))
     expect(parentRefreshes.length).toBeLessThanOrEqual(2)
     expect(parentRefreshes.length).toBeGreaterThan(0)
-    expect(fetch).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('refreshes the known parent of a deleted worker and drops the worker\'s own entry', async () => {
@@ -2574,7 +2578,7 @@ describe('live run list responses overlapping newer workspace events (#795)', ()
     const badge = () => document.querySelector('[data-slot="notifying-status"]')
     const off = { ...record, notify: undefined }
     const stale = deferredResponse(), fresh = deferredResponse()
-    vi.mocked(fetch).mockImplementation(input => {
+    fetchMock.mockImplementation(input => {
       if (String(input).replace('?archived=recent', '').endsWith('/run-summaries')) return stale.promise
       return Promise.resolve(response(input))
     })
@@ -2604,7 +2608,7 @@ describe('live run list responses overlapping newer workspace events (#795)', ()
     await waitFor(() => expect(glyph()).toBeNull())
     await act(async () => { void client.invalidateQueries({ queryKey: key, exact: true }) })
     expect(client.getQueryState(key)?.fetchStatus).toBe('fetching')
-    vi.mocked(fetch).mockImplementation(input => String(input).replace('?archived=recent', '').endsWith('/run-summaries') ? fresh.promise : Promise.resolve(response(input)))
+    fetchMock.mockImplementation(input => String(input).replace('?archived=recent', '').endsWith('/run-summaries') ? fresh.promise : Promise.resolve(response(input)))
     enabled = true
     source.emit('run-summary', JSON.stringify({ project, seq: ++frameSeq, run: projected, relationships: relationshipsDigestOf(record) }))
     await waitFor(() => expect(badge()).not.toBeNull())
@@ -2628,7 +2632,7 @@ describe('ordinary run events while authoritative lists are fetching (#795)', ()
     const newerRow = toRunSummary(newer)
     const deleted = kind.endsWith('delete')
     const stale = deferredResponse(), fresh = deferredResponse()
-    vi.mocked(fetch).mockReturnValueOnce(stale.promise).mockReturnValue(fresh.promise)
+    fetchMock.mockReturnValueOnce(stale.promise).mockReturnValue(fresh.promise)
     if (kind.startsWith('warm')) client.setQueryData(queryKeys.runs.list(), [record])
     const list = renderHook(() => useRuns(), { wrapper })
     if (kind.startsWith('warm')) await act(async () => { void client.invalidateQueries({ queryKey: queryKeys.runs.list() }) })
@@ -2655,14 +2659,14 @@ describe('ordinary run events while authoritative lists are fetching (#795)', ()
     source.emit('run-deleted', stampedDeleted(record.id, BOOT))
     expect(client.getQueryData(['default', 'runs', 'list'])).toEqual([])
     expect(client.getQueryData([BOOT, 'runs', 'list'])).toEqual([])
-    expect(fetch).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('bounds a live event burst to replacement plus one trailing authoritative fetch', async () => {
     const record = runRecord('r1')
     const stale = deferredResponse(), replacement = deferredResponse(), trailing = deferredResponse()
     client.setQueryData(queryKeys.runs.list(), [record])
-    vi.mocked(fetch).mockReturnValueOnce(stale.promise).mockReturnValueOnce(replacement.promise).mockReturnValue(trailing.promise)
+    fetchMock.mockReturnValueOnce(stale.promise).mockReturnValueOnce(replacement.promise).mockReturnValue(trailing.promise)
     const list = renderHook(() => useRuns(), { wrapper })
     await act(async () => { void client.invalidateQueries({ queryKey: queryKeys.runs.list() }) })
     const { source } = mount()
@@ -2670,20 +2674,20 @@ describe('ordinary run events while authoritative lists are fetching (#795)', ()
     await act(async () => {})
     for (let tokensUsed = 2; tokensUsed <= 60; tokensUsed++) source.emit('run-summary', stampedRun({ ...record, tokensUsed }))
     await act(async () => stale.resolve(summariesJson([record])))
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(list.result.current.data?.[0]?.tokensUsed).toBe(60)
     await act(async () => replacement.resolve(summariesJson([{ ...record, tokensUsed: 1 }])))
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
     await act(async () => trailing.resolve(summariesJson([{ ...record, tokensUsed: 60 }])))
     await waitFor(() => expect(list.result.current.data?.[0]?.tokensUsed).toBe(60))
-    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 
   it('retains reconciliation after the last observer leaves and returns', async () => {
     const record = runRecord('r1')
     const stale = deferredResponse(), replacement = deferredResponse(), fresh = deferredResponse()
     client.setQueryData(queryKeys.runs.list(), [record])
-    vi.mocked(fetch).mockReturnValueOnce(stale.promise).mockReturnValueOnce(replacement.promise).mockReturnValue(fresh.promise)
+    fetchMock.mockReturnValueOnce(stale.promise).mockReturnValueOnce(replacement.promise).mockReturnValue(fresh.promise)
     const list = renderHook(() => useRuns(), { wrapper })
     await act(async () => { void client.invalidateQueries({ queryKey: queryKeys.runs.list() }) })
     const { source } = mount()
@@ -2702,7 +2706,7 @@ describe('cold recovery obligations recorded at event receipt (#795)', () => {
   it.each(['update', 'delete'] as const)('a second %s during cold recovery requires a trailing full snapshot', async kind => {
     const record = runRecord('r1')
     const stale = deferredResponse(), replacement = deferredResponse(), trailing = deferredResponse()
-    vi.mocked(fetch).mockReturnValueOnce(stale.promise).mockReturnValueOnce(replacement.promise).mockReturnValue(trailing.promise)
+    fetchMock.mockReturnValueOnce(stale.promise).mockReturnValueOnce(replacement.promise).mockReturnValue(trailing.promise)
     const list = renderHook(() => useRuns(), { wrapper })
     const { source } = mount()
     source.emit('run-summary', stampedRun({ ...record, tokensUsed: 1 }))
@@ -2713,11 +2717,11 @@ describe('cold recovery obligations recorded at event receipt (#795)', () => {
     expect(list.result.current.data).toBeUndefined()
     await act(async () => stale.resolve(summariesJson([record])))
     await act(async () => replacement.resolve(summariesJson([{ ...record, tokensUsed: 1 }])))
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
     const final = kind === 'delete' ? [] : [toRunSummary({ ...record, tokensUsed: 2 })]
     await act(async () => trailing.resolve(json(final)))
     await waitFor(() => expect(list.result.current.data).toEqual(final))
-    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 
   it('keeps a newly inserted row ordered and unique after the pre-event response', async () => {
@@ -2725,7 +2729,7 @@ describe('cold recovery obligations recorded at event receipt (#795)', () => {
     const newer = runRecord('newer', { createdAt: '2026-07-15T00:00:00.000Z' })
     client.setQueryData(queryKeys.runs.list(), [first])
     const stale = deferredResponse(), fresh = deferredResponse()
-    vi.mocked(fetch).mockReturnValueOnce(stale.promise).mockReturnValue(fresh.promise)
+    fetchMock.mockReturnValueOnce(stale.promise).mockReturnValue(fresh.promise)
     const list = renderHook(() => useRuns(), { wrapper })
     await act(async () => { void client.invalidateQueries({ queryKey: queryKeys.runs.list() }) })
     const { source } = mount()
@@ -2742,19 +2746,19 @@ describe('requested list attachment and recovery lifecycle (#795)', () => {
   it('reconciles once at the post-attachment ping even when open preceded the missed update', async () => {
     const record = runRecord('r1')
     const stale = deferredResponse(), preAttachment = deferredResponse(), fresh = deferredResponse()
-    vi.mocked(fetch).mockReturnValueOnce(stale.promise).mockReturnValueOnce(preAttachment.promise).mockReturnValue(fresh.promise)
+    fetchMock.mockReturnValueOnce(stale.promise).mockReturnValueOnce(preAttachment.promise).mockReturnValue(fresh.promise)
     const list = renderHook(() => useRuns(), { wrapper })
     const { source } = mount()
     source.open()
     await act(async () => {})
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
     source.emit('ping', '') // server listeners are now attached; earlier update was not delivered
     await act(async () => {})
-    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
     await act(async () => { stale.resolve(summariesJson([record])); preAttachment.resolve(summariesJson([record])); fresh.resolve(summariesJson([{ ...record, notify: true }])) })
     await waitFor(() => expect(list.result.current.data?.[0]?.notify).toBe(true))
     for (let beat = 0; beat < 20; beat++) source.emit('ping', '')
-    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 
   it('publishes __cezLive only between the attachment ping and the next open or unmount (hearsay-tools/cezarion#1069)', async () => {
@@ -2785,7 +2789,7 @@ describe('requested list attachment and recovery lifecycle (#795)', () => {
     source.open()
     source.emit('ping', '')
     await act(async () => {})
-    expect(fetch).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
     expect(client.getQueryState(['other', 'runs', 'list'])?.isInvalidated).toBe(true)
     expect(client.getQueryData(['never-requested', 'runs', 'list'])).toBeUndefined()
   })
@@ -2795,7 +2799,7 @@ describe('requested list attachment and recovery lifecycle (#795)', () => {
     const record = runRecord('r1')
     client.setQueryData(queryKeys.runs.list(), [record])
     const stale = deferredResponse(), fresh = deferredResponse()
-    vi.mocked(fetch).mockReturnValueOnce(stale.promise).mockRejectedValueOnce(new Error('offline')).mockReturnValue(fresh.promise)
+    fetchMock.mockReturnValueOnce(stale.promise).mockRejectedValueOnce(new Error('offline')).mockReturnValue(fresh.promise)
     const list = renderHook(() => useRuns(), { wrapper })
     await act(async () => { void client.invalidateQueries({ queryKey: queryKeys.runs.list() }) })
     const { source } = mount()
@@ -2804,18 +2808,18 @@ describe('requested list attachment and recovery lifecycle (#795)', () => {
     await act(async () => stale.resolve(summariesJson([record])))
     expect(client.getQueryData<ApiRun[]>(queryKeys.runs.list())?.[0]?.notify).toBe(true)
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(true)
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
     await act(async () => { void client.invalidateQueries({ queryKey: queryKeys.runs.list() }) })
     await act(async () => fresh.resolve(summariesJson([{ ...record, notify: true }])))
     await waitFor(() => expect(list.result.current.data?.[0]?.notify).toBe(true))
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(false)
-    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 
   it('retains an ordinary recovery obligation across removal and recreation of the same key', async () => {
     const record = runRecord('r1')
     const stale = deferredResponse(), replacement = deferredResponse(), fresh = deferredResponse()
-    vi.mocked(fetch).mockReturnValueOnce(stale.promise).mockReturnValueOnce(replacement.promise).mockReturnValue(fresh.promise)
+    fetchMock.mockReturnValueOnce(stale.promise).mockReturnValueOnce(replacement.promise).mockReturnValue(fresh.promise)
     client.setQueryData(queryKeys.runs.list(), [record])
     const list = renderHook(() => useRuns(), { wrapper })
     await act(async () => { void client.invalidateQueries({ queryKey: queryKeys.runs.list() }) })
@@ -2855,12 +2859,12 @@ describe('archive flush and failed recovery freshness (#795)', () => {
     const record = runRecord('r1'), unrelated = runRecord('unrelated')
     const final = [{ ...record, archived: true }, unrelated]
     const stale = deferredResponse(), fresh = deferredResponse()
-    vi.mocked(fetch).mockReset().mockReturnValueOnce(stale.promise).mockReturnValue(fresh.promise)
+    fetchMock.mockReset().mockReturnValueOnce(stale.promise).mockReturnValue(fresh.promise)
     if (!cold) client.setQueryData(key, [record, unrelated])
     const flushFrame = captureFrame()
     const list = renderHook(() => useProjectRuns(project, true, scope === 'boot-alias'), { wrapper })
     if (!cold) await act(async () => { void client.invalidateQueries({ queryKey: key, exact: true }) })
-    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
     const stream = mount()
     stream.source.emit('run-summary', stampedRun(final[0]!, project))
     flushFrame() // Never release the stale GET until the archive batch has written.
@@ -2868,12 +2872,12 @@ describe('archive flush and failed recovery freshness (#795)', () => {
     else expect(client.getQueryData<ApiRun[]>(key)?.[0]?.archived).toBe(true)
     await act(async () => stale.resolve(summariesJson([record, unrelated])))
     expect(client.getQueryData<ApiRun[]>(key)?.[0]?.archived).not.toBe(false)
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
     const finalSummaries = final.map(toRunSummary)
     await act(async () => fresh.resolve(json(finalSummaries)))
     await waitFor(() => expect(list.result.current.data).toEqual(finalSummaries))
     expect(client.getQueryState(key)?.isInvalidated).toBe(false)
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
     list.unmount(); stream.unmount()
   })
 
@@ -2881,7 +2885,7 @@ describe('archive flush and failed recovery freshness (#795)', () => {
     const records = Array.from({ length: 30 }, (_, i) => runRecord(`r${i}`))
     const final = records.map(record => ({ ...record, archived: true }))
     const stale = deferredResponse(), replacement = deferredResponse(), trailing = deferredResponse()
-    vi.mocked(fetch).mockReturnValueOnce(stale.promise).mockReturnValueOnce(replacement.promise).mockReturnValue(trailing.promise)
+    fetchMock.mockReturnValueOnce(stale.promise).mockReturnValueOnce(replacement.promise).mockReturnValue(trailing.promise)
     if (temperature === 'warm') client.setQueryData(queryKeys.runs.list(), records)
     const flushFrame = captureFrame()
     const list = renderHook(() => useRuns(), { wrapper })
@@ -2889,24 +2893,24 @@ describe('archive flush and failed recovery freshness (#795)', () => {
     const { source } = mount()
     for (const record of final.slice(0, 15)) source.emit('run-summary', stampedRun(record))
     flushFrame()
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
     for (const record of final.slice(15)) source.emit('run-summary', stampedRun(record))
     flushFrame()
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
     if (temperature === 'cold') expect(client.getQueryData(queryKeys.runs.list())).toBeUndefined()
     await act(async () => stale.resolve(summariesJson(records)))
     await act(async () => replacement.resolve(summariesJson(records.map((record, i) => i < 15 ? final[i]! : record))))
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
     const finalSummaries = final.map(toRunSummary)
     await act(async () => trailing.resolve(json(finalSummaries)))
     await waitFor(() => expect(list.result.current.data).toEqual(finalSummaries))
-    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 
   it('records a cold archive as dirty before its deferred frame can patch anything', async () => {
     const record = runRecord('r1')
     const stale = deferredResponse(), replacement = deferredResponse(), afterEvent = deferredResponse(), afterFlush = deferredResponse()
-    vi.mocked(fetch).mockReturnValueOnce(stale.promise).mockReturnValueOnce(replacement.promise).mockReturnValueOnce(afterEvent.promise).mockReturnValue(afterFlush.promise)
+    fetchMock.mockReturnValueOnce(stale.promise).mockReturnValueOnce(replacement.promise).mockReturnValueOnce(afterEvent.promise).mockReturnValue(afterFlush.promise)
     const flushFrame = captureFrame()
     const list = renderHook(() => useRuns(), { wrapper })
     const { source } = mount()
@@ -2915,20 +2919,20 @@ describe('archive flush and failed recovery freshness (#795)', () => {
     expect(client.getQueryData(queryKeys.runs.list())).toBeUndefined()
     // Recovery completes before the archive frame. Receipt itself must retain its obligation.
     await act(async () => replacement.resolve(summariesJson([{ ...record, notify: true }])))
-    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(true)
     flushFrame() // The intervening success keeps the existing generation-conflict recovery rule.
-    expect(fetch).toHaveBeenCalledTimes(4)
+    expect(fetchMock).toHaveBeenCalledTimes(4)
     await act(async () => { stale.resolve(summariesJson([record])); afterEvent.resolve(summariesJson([{ ...record, archived: true }])); afterFlush.resolve(summariesJson([{ ...record, archived: true }])) })
     await waitFor(() => expect(list.result.current.data?.[0]?.archived).toBe(true))
-    expect(fetch).toHaveBeenCalledTimes(4)
+    expect(fetchMock).toHaveBeenCalledTimes(4)
   })
 
   it.each(['warm-update', 'cold-update', 'warm-delete', 'cold-delete', 'warm-archive', 'cold-archive'] as const)('%s new event resumes failed recovery once without automatic retry', async kind => {
     client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: false } })
     const record = runRecord('r1'), unrelated = runRecord('unrelated')
     const stale = deferredResponse(), fresh = deferredResponse()
-    vi.mocked(fetch).mockReturnValueOnce(stale.promise).mockRejectedValueOnce(new Error('offline')).mockReturnValue(fresh.promise)
+    fetchMock.mockReturnValueOnce(stale.promise).mockRejectedValueOnce(new Error('offline')).mockReturnValue(fresh.promise)
     if (kind.startsWith('warm')) client.setQueryData(queryKeys.runs.list(), [record, unrelated])
     const flushFrame = captureFrame()
     const list = renderHook(() => useRuns(), { wrapper })
@@ -2938,7 +2942,7 @@ describe('archive flush and failed recovery freshness (#795)', () => {
     source.emit('run-summary', stampedRun({ ...record, notify: true }))
     await waitFor(() => expect(list.result.current.isError).toBe(true))
     await act(async () => stale.resolve(summariesJson([record, unrelated])))
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(true)
     const newer = { ...record, notify: true, title: 'New name', archived: kind.endsWith('archive') }
     const final = (kind.endsWith('delete') ? [unrelated] : [newer, unrelated]).map(toRunSummary)
@@ -2946,12 +2950,12 @@ describe('archive flush and failed recovery freshness (#795)', () => {
     else source.emit('run-summary', stampedRun(newer))
     if (kind.endsWith('archive')) flushFrame()
     await act(async () => {})
-    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
     if (kind.startsWith('cold')) expect(client.getQueryData(queryKeys.runs.list())).toBeUndefined()
     await act(async () => fresh.resolve(json(final)))
     await waitFor(() => expect(list.result.current.data).toEqual(final))
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(false)
-    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 })
 
@@ -2960,7 +2964,7 @@ describe('failed cold recovery with no enabled reader (#795)', () => {
     client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: false } })
     const record = runRecord('r1')
     const stale = deferredResponse(), fresh = deferredResponse()
-    vi.mocked(fetch).mockReturnValueOnce(stale.promise).mockRejectedValueOnce(new Error('offline')).mockReturnValue(fresh.promise)
+    fetchMock.mockReturnValueOnce(stale.promise).mockRejectedValueOnce(new Error('offline')).mockReturnValue(fresh.promise)
     const list = renderHook(({ enabled }) => useProjectRuns(BOOT, enabled, true), { wrapper, initialProps: { enabled: true } })
     expect(list.result.current.data).toBeUndefined() // subscribe to data as well as the error state
     const { source } = mount()
@@ -2969,11 +2973,11 @@ describe('failed cold recovery with no enabled reader (#795)', () => {
     list.rerender({ enabled: false })
     source.emit('run-summary', stampedRun({ ...record, notify: true, title: 'Latest' }))
     await act(async () => stale.resolve(summariesJson([record])))
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(client.getQueryData(queryKeys.runs.list())).toBeUndefined()
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(true)
     list.rerender({ enabled: true })
-    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
     await act(async () => fresh.resolve(summariesJson([{ ...record, notify: true, title: 'Latest' }])))
     await waitFor(() => expect(list.result.current.data?.[0]?.title).toBe('Latest'))
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(false)
@@ -2993,7 +2997,7 @@ describe('incomplete inactive snapshots remain stale across live patches (#795)'
     client.setQueryData(['default', 'runs', 'list'], [record, missedDeletion])
     client.setQueryData([BOOT, 'runs', 'list'], [record, missedDeletion])
     const fresh = deferredResponse()
-    vi.mocked(fetch).mockReturnValue(fresh.promise)
+    fetchMock.mockReturnValue(fresh.promise)
     let frame: FrameRequestCallback | undefined
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frame = callback; return 1 })
     vi.stubGlobal('cancelAnimationFrame', vi.fn())
@@ -3008,7 +3012,7 @@ describe('incomplete inactive snapshots remain stale across live patches (#795)'
     // Attachment's queued cancel/invalidate callbacks finish while the reader is still disabled.
     await act(async () => {})
     expect(client.getQueryState(key)?.isInvalidated).toBe(true)
-    expect(fetch).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
     if (kind === 'delete') source.emit('run-deleted', stampedDeleted(record.id, BOOT))
     else source.emit('run-summary', stampedRun(newer))
     if (kind === 'archive') {
@@ -3018,14 +3022,14 @@ describe('incomplete inactive snapshots remain stale across live patches (#795)'
     // Immediate complete-record news is visible, but cannot certify all rows we missed offline.
     expect(client.getQueryData<ApiRun[]>(key)?.find(row => row.id === record.id)).toEqual(kind === 'delete' ? undefined : toRunSummary(newer))
     expect(client.getQueryState(key)?.isInvalidated).toBe(true)
-    expect(fetch).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
     list.rerender({ enabled: true })
-    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
     const final = kind === 'delete' ? [] : [toRunSummary(newer)]
     await act(async () => fresh.resolve(json(final)))
     await waitFor(() => expect(list.result.current.data).toEqual(final))
     expect(client.getQueryState(key)?.isInvalidated).toBe(false)
-    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -3034,27 +3038,27 @@ describe('exhausted cold recovery remains event driven (#795)', () => {
     client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: false } })
     const record = runRecord('r1'), unrelated = runRecord('unrelated')
     const stale = deferredResponse(), fresh = deferredResponse()
-    vi.mocked(fetch).mockReturnValueOnce(stale.promise)
+    fetchMock.mockReturnValueOnce(stale.promise)
       .mockRejectedValueOnce(new Error('offline once')).mockRejectedValueOnce(new Error('offline again')).mockReturnValue(fresh.promise)
     const list = renderHook(() => useRuns(), { wrapper })
     expect(list.result.current.data).toBeUndefined()
     const { source } = mount()
     source.emit('run-summary', stampedRun({ ...record, tokensUsed: 1 }))
     await waitFor(() => expect(list.result.current.isError).toBe(true))
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
     for (let tokensUsed = 2; tokensUsed <= 30; tokensUsed++) source.emit('run-summary', stampedRun({ ...record, tokensUsed }))
     await waitFor(() => expect(client.getQueryState(queryKeys.runs.list())?.errorUpdateCount).toBe(2))
-    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
     expect(list.result.current.data).toBeUndefined()
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(true)
     await act(async () => stale.resolve(summariesJson([record, unrelated])))
-    expect(fetch).toHaveBeenCalledTimes(3) // Exhaustion itself has no retry timer or self-loop.
+    expect(fetchMock).toHaveBeenCalledTimes(3) // Exhaustion itself has no retry timer or self-loop.
     source.emit('run-summary', stampedRun({ ...record, tokensUsed: 31 }))
-    expect(fetch).toHaveBeenCalledTimes(4)
+    expect(fetchMock).toHaveBeenCalledTimes(4)
     const finalSummaries = [{ ...record, tokensUsed: 31 }, unrelated].map(toRunSummary)
     await act(async () => fresh.resolve(json(finalSummaries)))
     await waitFor(() => expect(list.result.current.data).toEqual(finalSummaries))
-    expect(fetch).toHaveBeenCalledTimes(4)
+    expect(fetchMock).toHaveBeenCalledTimes(4)
     expect(client.getQueryState(queryKeys.runs.list())?.isInvalidated).toBe(false)
   })
 })

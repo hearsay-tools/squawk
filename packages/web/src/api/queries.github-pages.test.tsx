@@ -7,10 +7,11 @@ import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { GithubData, GithubItem } from '@open-mercato/cezar-api-client'
 import { createQueryClient } from './query-client'
 import { useGithubCommentCounts, useGithubPages } from './queries'
+import { setApiTransport, type ApiTransport } from './transport'
 
 /** The paged GitHub list (hearsay-tools/cezarion#1183): one infinite query and a live head read.
- *  Every request goes through `fetch`, routed here by URL. */
-const fetchMock = vi.fn<typeof fetch>()
+ *  Every request goes through the API transport, routed here by URL. */
+const fetchMock = vi.fn<ApiTransport>()
 const BASE = '/api/v1/p/shop/github'
 
 const issue = (number: number, over: Partial<GithubItem> = {}): GithubItem => ({
@@ -44,7 +45,7 @@ async function tick(ms = 1) {
 }
 
 beforeEach(() => {
-  vi.stubGlobal('fetch', fetchMock)
+  setApiTransport(fetchMock)
   configureLiveSession({ bootProject: 'boot', apiBase: '' })
   vi.useFakeTimers()
   Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
@@ -56,7 +57,6 @@ afterEach(() => {
   cleanup()
   resetLiveSession()
   fetchMock.mockReset()
-  vi.unstubAllGlobals()
   vi.useRealTimers()
   focusManager.setFocused(undefined)
   setApiScope(null)

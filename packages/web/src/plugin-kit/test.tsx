@@ -6,7 +6,7 @@ import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { workspaceQueryKeys } from '@/api/query-keys'
 import { runnersQueryKey } from '@/api/runners'
-import { pluginTransport } from './plugin-api'
+import { addApiTransportInterceptor, markTransportPassthroughError, UnhandledApiRequestError } from '@/api/transport'
 
 export { cssRules } from '@/test/css-rules'
 
@@ -53,15 +53,21 @@ function mountTransport(handler?: Handler) {
   mounts++
   if (!handler) return () => { mounts-- }
   intercepted = true
-  const original = pluginTransport.request
-  pluginTransport.request = async (url, init) => {
-    const method = init?.method ?? 'GET'
-    const value = await handler({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined, signal: init?.signal ?? null })
-    if (value === undefined) throw new Error(`Unhandled plugin request: ${method} ${url}`)
+  const remove = addApiTransportInterceptor(async (req, next) => {
+    if (req.channel !== 'plugin') return next()
+    const method = req.init?.method ?? 'GET'
+    const body = req.init?.body ? JSON.parse(String(req.init.body)) : undefined
+    let value: unknown
+    try {
+      value = await handler({ url: req.url, method, body, signal: req.init?.signal ?? null })
+    } catch (err) {
+      throw markTransportPassthroughError(err)
+    }
+    if (value === undefined) throw new UnhandledApiRequestError(`Unhandled plugin request: ${method} ${req.url}`)
     return value instanceof Response ? value : Response.json(value)
-  }
+  })
   return () => {
-    pluginTransport.request = original
+    remove()
     intercepted = false
     mounts--
   }

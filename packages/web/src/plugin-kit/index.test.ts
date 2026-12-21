@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parse } from '@babel/parser'
-import { afterEach, expect, it, vi } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import React from 'react'
 import { jsx } from 'react/jsx-runtime'
 import { Link } from 'react-router'
@@ -10,6 +10,7 @@ import { pluginApiUrl } from './plugin-api'
 import * as shim from './react-shim'
 import * as jsxShim from './jsx-runtime-shim'
 import * as router from './react-router-shim'
+import { setApiTransport, type ApiTransport } from '@/api/transport'
 import { Button } from '@/components/ui/button'
 import { useActiveProjectId } from '@/lib/project-router'
 
@@ -91,14 +92,12 @@ it('implements every declared public value without leaking extra runtime helpers
   expect(true satisfies (keyof typeof kit extends keyof typeof surface ? true : false)).toBe(true)
 })
 
-afterEach(() => { vi.unstubAllGlobals() })
-
 it('uses cockpit credentials and errors for plugin requests, including offline and empty responses', async () => {
-  const request = vi.fn().mockRejectedValueOnce(new TypeError('offline'))
+  const request = vi.fn<ApiTransport>().mockRejectedValueOnce(new TypeError('offline'))
     .mockResolvedValueOnce(Response.json({ error: 'Missing note' }, { status: 404 }))
     .mockResolvedValueOnce(new Response('not json'))
     .mockResolvedValueOnce(new Response(null, { status: 204 }))
-  vi.stubGlobal('fetch', request)
+  setApiTransport(request)
   await expect(kit.pluginApiRequest('/notes')).rejects.toMatchObject({ name: 'ApiError', status: 0 })
   await expect(kit.pluginApiRequest('/notes')).rejects.toMatchObject({ status: 404, message: 'Missing note' })
   await expect(kit.pluginApiRequest('/notes')).rejects.toMatchObject({ name: 'ApiError', status: 200 })

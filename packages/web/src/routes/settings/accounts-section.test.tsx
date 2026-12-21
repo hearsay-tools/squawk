@@ -1,13 +1,14 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
 import type { AgentProfile, AgentProfilesResponse } from '@open-mercato/cezar-api-client'
 import { RUNNER_IDS, RUNNERS_RESPONSE, seedRunners } from '@/test/runners.testkit'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
+import { installApiRoutes, jsonResponse, pendingResponse, type ApiRequest } from '@/test/fetch-routes'
 import { selectedValue } from '@/test/option-select.testkit'
 import { AppRoutes } from '@/routes'
 
@@ -48,7 +49,7 @@ const DEFAULTS: AgentProfile[] = [
   }),
 ]
 
-let requests: Array<{ method: string; url: string; body?: unknown }> = []
+let requests: readonly ApiRequest[] = []
 /** Every `…/status` GET — the listing must never carry auth, so each row asks for its own. */
 let statusReads: string[] = []
 
@@ -72,62 +73,80 @@ function serve(
   requests = []
   statusReads = []
   let state: AgentProfilesResponse = { projectSelections: {}, ...response }
-  const json = (payload: unknown, status = 200) =>
-    new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } })
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      const method = init?.method ?? 'GET'
-      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined
-      requests.push({ method, url, body })
-      if (url === '/api/v1/workspace/agent-profiles' && method === 'GET') return json(state)
-      if (url.startsWith('/api/v1/workspace/agent-profiles/') && method === 'DELETE') {
-        if (options.deleteStatus) return json({ error: options.deleteError }, options.deleteStatus)
-        const id = url.split('/').pop()!
-        state = { ...state, profiles: state.profiles.filter((p) => p.isDefault || p.id !== id) }
-        return json({ removed: true, id })
-      }
-      if (url.startsWith('/api/v1/workspace/agent-profiles/') && method === 'PATCH') {
-        const id = url.split('/').pop()!
-        state = {
-          ...state,
-          profiles: state.profiles.map((p) =>
-            !p.isDefault && p.id === id ? { ...p, label: String(body?.label ?? p.label) } : p,
-          ),
-        }
-        return json({ profile: state.profiles.find((p) => !p.isDefault && p.id === id) })
-      }
-      if (url === '/api/v1/workspace/agent-profiles' && method === 'POST') {
-        if (options.createStatus) return json({ error: options.createError }, options.createStatus)
-        const created = profile({
-          id: 'added',
-          label: String(body?.label ?? 'added'),
-          configDir: String(body?.configDir),
-          path: String(body?.configDir).replace('~', '/home/u'),
-          provider: body?.provider as AgentProfile['provider'],
-        })
-        state = { ...state, profiles: [...state.profiles, created] }
-        return json({ profile: created }, 201)
-      }
-      if (url.includes('/agent-profiles/') && url.includes('/status') && method === 'GET') {
-        statusReads.push(url)
-        return json({ status: statusAnswer(url, options) })
-      }
-      if (url.startsWith('/api/v1/fs/browse') && method === 'GET') {
-        return json({
-          path: '/home/u',
-          parent: null,
-          dirs: [{ name: '.claude-second', path: '/home/u/.claude-second', isRepo: false }],
-          truncated: false,
-        })
-      }
-      if (url === '/api/v1/projects' && method === 'GET') {
-        return json({ projects: [], bootProject: 'boot', projectsDir: '~/cezar/projects' })
-      }
-      return new Promise<never>(() => {})
-    }),
+  const api = installApiRoutes(
+    [
+      { method: 'GET', path: '/api/v1/workspace/agent-profiles', respond: () => jsonResponse(state) },
+      {
+        method: 'DELETE',
+        path: /^\/api\/v1\/workspace\/agent-profiles\/([^/]+)$/,
+        respond: (_req, match) => {
+          if (options.deleteStatus) return jsonResponse({ error: options.deleteError }, options.deleteStatus)
+          const id = match![1]!
+          state = { ...state, profiles: state.profiles.filter((p) => p.isDefault || p.id !== id) }
+          return jsonResponse({ removed: true, id })
+        },
+      },
+      {
+        method: 'PATCH',
+        path: /^\/api\/v1\/workspace\/agent-profiles\/([^/]+)$/,
+        respond: ({ body }, match) => {
+          const id = match![1]!
+          const label = (body as Record<string, unknown> | undefined)?.label
+          state = {
+            ...state,
+            profiles: state.profiles.map((p) =>
+              !p.isDefault && p.id === id ? { ...p, label: String(label ?? p.label) } : p,
+            ),
+          }
+          return jsonResponse({ profile: state.profiles.find((p) => !p.isDefault && p.id === id) })
+        },
+      },
+      {
+        method: 'POST',
+        path: '/api/v1/workspace/agent-profiles',
+        respond: ({ body }) => {
+          if (options.createStatus) return jsonResponse({ error: options.createError }, options.createStatus)
+          const payload = (body ?? {}) as Record<string, unknown>
+          const created = profile({
+            id: 'added',
+            label: String(payload.label ?? 'added'),
+            configDir: String(payload.configDir),
+            path: String(payload.configDir).replace('~', '/home/u'),
+            provider: payload.provider as AgentProfile['provider'],
+          })
+          state = { ...state, profiles: [...state.profiles, created] }
+          return jsonResponse({ profile: created }, 201)
+        },
+      },
+      {
+        method: 'GET',
+        path: /\/agent-profiles\/.*\/status/,
+        respond: ({ url }) => {
+          statusReads.push(url)
+          return jsonResponse({ status: statusAnswer(url, options) })
+        },
+      },
+      {
+        method: 'GET',
+        path: /^\/api\/v1\/fs\/browse/,
+        respond: () =>
+          jsonResponse({
+            path: '/home/u',
+            parent: null,
+            dirs: [{ name: '.claude-second', path: '/home/u/.claude-second', isRepo: false }],
+            truncated: false,
+          }),
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/projects',
+        respond: () => jsonResponse({ projects: [], bootProject: 'boot', projectsDir: '~/cezar/projects' }),
+      },
+    ],
+    { unmatched: pendingResponse },
   )
+  requests = api.requests
+  return api
 }
 
 function renderAccounts(
@@ -180,7 +199,6 @@ const rowFor = (id: string) => document.querySelector(`[data-slot="account-row"]
 afterEach(() => {
   act(() => resetToasts())
   cleanup()
-  vi.unstubAllGlobals()
 })
 
 const waitForRow = (id: string) =>
@@ -449,13 +467,15 @@ describe('the global Agents section', () => {
 
   describe('auth status arrives per row (perf split)', () => {
     it('shows neutral checking without sign-in or folder claims until the account status is known', async () => {
-      serve({ editable: true, profileCapableProviders: ['claude'], selections: {}, profiles: [
+      const api = serve({ editable: true, profileCapableProviders: ['claude'], selections: {}, profiles: [
         profile({ id: 'new', exists: false, looksValid: false, status: undefined }),
       ] } as never)
-      const fetchNow = globalThis.fetch
       let answer!: (response: Response) => void
-      vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => String(input).includes('/agent-profiles/new/status')
-        ? new Promise<Response>(resolve => { answer = resolve }) : fetchNow(input, init)))
+      api.prepend({
+        method: 'GET',
+        path: /\/agent-profiles\/new\/status/,
+        respond: () => new Promise<Response>((resolve) => { answer = resolve }),
+      })
       renderAccounts()
       await waitFor(() => expect(rowFor('new')?.querySelector('[data-slot="account-status"]')?.textContent).toBe('Checking…'))
       expect(rowFor('new')?.querySelector('[data-slot="account-missing"]')).toBeNull()

@@ -18,8 +18,6 @@ export function pluginApiUrl(path: string, scope: 'project' | 'workspace' = 'pro
   return `${prefix}${path}${suffix}`
 }
 
-export const pluginTransport = { request: fetchOrThrow }
-
 /** Call a plugin-owned JSON endpoint and unwrap responses into the cockpit's `ApiError` contract. */
 export async function pluginApiRequest<T>(path: string, opts: KitRequestOptions = {}): Promise<T> {
   const url = pluginApiUrl(path, opts.scope ?? 'project', opts.query)
@@ -29,12 +27,17 @@ export async function pluginApiRequest<T>(path: string, opts: KitRequestOptions 
     headers['content-type'] = 'application/json'
     body = JSON.stringify(opts.body)
   }
-  const res = await pluginTransport.request(url, {
-    method: opts.method ?? 'GET',
-    headers,
-    body: body ?? null,
-    signal: opts.signal ?? null,
-  })
+  const res = await fetchOrThrow(
+    url,
+    {
+      method: opts.method ?? 'GET',
+      headers,
+      body: body ?? null,
+      signal: opts.signal ?? null,
+    },
+    undefined,
+    'plugin',
+  )
   if (res.status === 204) return undefined as T
   if (!res.ok) throw errorFor(res.status, res.statusText, await res.text())
   const parsed = parseJson(await res.text())
