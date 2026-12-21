@@ -56,8 +56,15 @@ Each item must hold at the same current head:
    that can still post on `H`. An earlier verdict is not evidence for this gate.
    With merge authority, resolve a Codex thread only through
    `node .github/scripts/resolve-codex-thread.cjs` after Codex confirms the fix
-   ([Review apps](../../../docs/sdlc/ci.md#review-apps)), and record the answer's
-   link in the PR body or campaign state. Every other thread stays for the owner.
+   ([Review apps](../../../docs/sdlc/ci.md#review-apps)). After pushing the fix, wait
+   for any running Codex head review to finish before asking; do not request another
+   full review just to ask. Run the helper with `--question` and post its stdout
+   verbatim as its own standalone reply, separate from the fix explanation. A clean
+   review receipt is not a fix confirmation, even when it names the current head.
+   After a receipt, retry the question once after the head review finishes; without
+   confirmation, leave resolution to the owner. Record the confirming answer's link
+   in the PR body or campaign state. Every other thread stays for the owner,
+   including another app's thread or an acknowledged accepted limit.
    Queue admission reads the same threads again
    ([merge-queue-admission.cjs](../../../.github/scripts/merge-queue-admission.cjs)).
    `needs-qa` has `qa-approved` when present.

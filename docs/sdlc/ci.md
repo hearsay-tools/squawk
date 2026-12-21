@@ -133,14 +133,21 @@ thread is unresolved, then one line for each app.
   finding of the local review, which the same fix closed, still needs its own reply. The
   owner resolves a thread, so `THREADS` with every thread answered does not stop a
   hand-off. A Codex thread is the one exception, below.
-- After you push the fix for a Codex thread and reply, post `@codex, is this addressed?`
-  (exactly this text) as a second reply in the same thread. Codex reacts 👀 on that
-  comment and answers in about a minute, either with a bare `👍` or with a free-text
+- After you push the fix for a Codex thread, wait for any running Codex head review
+  to finish before asking a follow-up. Do not request another full review just to
+  ask. Run `node .github/scripts/resolve-codex-thread.cjs --question`: stdout is the
+  exact question, and stderr explains how to post it. Post stdout verbatim
+  (`@codex, is this addressed?`) as its own standalone reply in the same thread,
+  separate from the fix explanation. Appending it to a fix reply does not count.
+  Codex may confirm the fix with a bare `👍` or with a free-text
   answer whose first line, after an optional heading such as `## Answer`, starts with
   "Yes": "**Yes, this is addressed in the current PR head, `<sha>`.**". Either one
   confirms the fix. Codex sometimes re-reviews the PR instead, and posts a receipt that
   says "Didn't find any major issues". A receipt is not a confirmation: in a live probe
-  it said so on heads where the finding was not fixed. After a receipt, ask once more.
+  it said so on heads where the finding was not fixed. Even a receipt naming the
+  current head does not confirm the specific finding. After a receipt, wait for the
+  head review to finish and retry the question once. If confirmation is still absent,
+  leave resolution to the owner. Waiting for the head review does not guarantee a reply.
   Do not add an answer format to the question: Codex then re-reviews instead of
   answering. Codex cannot resolve the thread, even when you ask it to.
 - A task with merge authority resolves a Codex thread that Codex confirmed:
@@ -155,8 +162,9 @@ thread is unresolved, then one line for each app.
   Otherwise
   it prints `REFUSED` and the reason: check the original finding against your fix, and
   leave the thread for the owner. Every thread that another author
-  opened, a human included, stays for the owner. Record the link of Codex's answer that
-  the script prints in the PR body or campaign state, then dispatch **PR Readiness** as
+  opened, a human included, stays for the owner. An app acknowledging a documented
+  accepted limit does not authorize an agent to resolve the thread. Record the link
+  of Codex's answer that the script prints in the PR body or campaign state, then dispatch **PR Readiness** as
   it says. The owner can unresolve the thread on GitHub to undo it. Without merge
   authority, leave the answered thread for the owner.
 - Arm auto-merge only when `node .ai/skills/auto-merge/arm-check.mjs --pr <n> --head <sha>` prints

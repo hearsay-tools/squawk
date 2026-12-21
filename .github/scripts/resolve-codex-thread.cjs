@@ -7,7 +7,8 @@
 //   node .github/scripts/resolve-codex-thread.cjs --question
 //   node .github/scripts/resolve-codex-thread.cjs --pr <number> --thread <id> [--repo <owner/name>]
 //
-// `--question` prints the question to post in the thread. The second form prints
+// `--question` prints the exact question on stdout and standalone-reply guidance on
+// stderr. Post stdout verbatim as its own reply in the thread. The second form prints
 //   RESOLVED <thread>  the thread is resolved: dispatch PR Readiness (exit 0)
 //   REFUSED <thread>   a condition does not hold: the owner resolves it (exit 1)
 // An error exits 2. It resolves only when every condition holds:
@@ -167,6 +168,7 @@ async function main() {
     const { values } = parseArgs({ options: { pr: { type: 'string' }, thread: { type: 'string' }, repo: { type: 'string' }, question: { type: 'boolean' } } });
     if (values.question) {
       console.log(QUESTION);
+      console.error('Post the question verbatim as its own standalone reply in the review thread. Keep the fix explanation in a separate reply.');
       return;
     }
     const pullNumber = Number(values.pr);

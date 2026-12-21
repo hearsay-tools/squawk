@@ -4,6 +4,8 @@
 // every other thread stays for the owner.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const path = require('node:path');
 const { QUESTION, THREAD_QUERY, RESOLVE_MUTATION, confirms, decideResolution, resolveCodexThread } = require('./resolve-codex-thread.cjs');
 
 const REPO = 'hearsay-tools/squawk';
@@ -27,6 +29,16 @@ const forcePush = (oid, minutes) => ({ createdAt: at(minutes), afterCommit: oid 
 const suites = [{ created_at: at(5) }, { created_at: PUSHED }];
 const decide = (comments, options) => decideResolution({ thread: thread(comments, options), pullNumber: PR, fullName: REPO, head: HEAD, suites });
 
+test('--question keeps stdout copyable and explains the standalone reply on stderr', () => {
+  const result = spawnSync(process.execPath, [path.join(__dirname, 'resolve-codex-thread.cjs'), '--question'], {
+    encoding: 'utf8', timeout: 10_000,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, `${QUESTION}\n`);
+  assert.match(result.stderr, /verbatim as its own standalone reply/);
+  assert.match(result.stderr, /fix explanation in a separate reply/);
+});
+
 test('a Codex thread with a single 👍 after the question on the current head may be resolved', () => {
   const decision = decide([FINDING, human('Fixed in the head.', 1), human(QUESTION, 2), codex('👍\n\n [View task →](https://chatgpt.com/s/x)', 3)]);
   assert.equal(decision.outcome, 'resolve');
@@ -42,6 +54,13 @@ test('a review receipt is not a confirmation, though it says no major issues or 
     assert.match(decision.reason, /review receipt is not a confirmation/);
     assert.equal(decision.reply.url, 'https://example.test/codex-3');
   }
+});
+
+test('a clean receipt naming the current head still needs a separate question and confirmation', () => {
+  const receipt = RECEIPT.replace('bbac6df3a0', HEAD.slice(0, 10));
+  const comments = [FINDING, human(QUESTION, 1), codex(receipt, 2)];
+  assert.match(decide(comments).reason, /review receipt is not a confirmation/);
+  assert.equal(decide([...comments, human(QUESTION, 3), codex('👍', 4)]).outcome, 'resolve');
 });
 
 test('a force-push back to the head dates its push: A, B, force-push to A does not reuse the answer on B', () => {
@@ -115,6 +134,15 @@ test('the question matches only the fixed text, with or without the comma', () =
   assert.match(decide([FINDING]).reason, /no one asked the question/);
   for (const body of ['@codex review', '@codex is this addressed? If not, fix it.', 'Is this addressed?']) {
     assert.match(decide([FINDING, human(body, 2), codex('👍', 3)]).reason, /no one asked the question/, body);
+  }
+});
+
+test('a question appended to a fix reply does not count until posted as a separate reply', () => {
+  for (const body of [`Fixed in the head. ${QUESTION}`, `Fixed in the head.\n\n${QUESTION}`]) {
+    const comments = [FINDING, human(body, 1), codex('👍', 2)];
+    assert.match(decide(comments).reason, /no one asked the question/);
+    assert.match(decide([...comments, human(QUESTION, 3)]).reason, /has not answered the question yet/);
+    assert.equal(decide([...comments, human(QUESTION, 3), codex('👍', 4)]).outcome, 'resolve');
   }
 });
 
