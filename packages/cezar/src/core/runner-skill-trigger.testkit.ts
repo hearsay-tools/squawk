@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import type { AgentRunSpec } from './agent-runner.ts';
-import { driveSeam, waitFor, type SeamObservation } from './harness-parity-core.testkit.ts';
+import { driveSeam, type SeamObservation } from './harness-parity-core.testkit.ts';
+import { seamEventLog } from './seam-event-log.testkit.ts';
 import { parityRunners } from './parity-classes.testkit.ts';
 import { RUNNER_FACTS } from './runner-facts.ts';
 import { runnerDefinition } from './runner-registry.ts';
@@ -92,19 +93,20 @@ export function describeNativeSkillTriggers(runner: string): void {
           return;
         }
         if (row === 'later' || row === 'position') {
-          const obs = await driveSeam(runner, 'baseline', {
+          const log = seamEventLog();
+          const obs = await driveSeam(runner, 'baseline', log.drive({
             spec: { ...base, userPrompt: 'inspect the tree' },
             whileOpen: async (session, { v1 }) => {
-              await waitFor(() => v1.some(event => event.type === 'turn-end'));
+              await log.until(() => v1.some(event => event.type === 'turn-end'));
               if (row === 'position') {
                 expect(session.sendMessage([{ type: 'text', text: 'context' }, { type: 'skill', ...skill }])).toBe(false);
                 return;
               }
               expect(session.sendMessage([{ type: 'skill', ...skill }])).toBe(true);
-              await waitFor(() => v1.filter(event => event.type === 'turn-end').length === 2);
+              await log.until(() => v1.filter(event => event.type === 'turn-end').length === 2);
               expect(session.holdsHumanInput()).toBe(false);
             },
-          });
+          }));
           if (row === 'later') expect(obs.result.text).toContain(TOKEN);
           expect(obs.v1.filter(event => event.type === 'error')).toEqual([]);
           return;

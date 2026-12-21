@@ -1,6 +1,7 @@
 import { BUILT_IN_RUNNER_IDS } from './built-in-runner-ids.testkit.ts';
 import { describe, expect, it } from 'vitest';
-import { driveSeam, MODEL_REFUSAL_CRITERIA, promptFor, waitFor } from './harness-parity.testkit.ts';
+import { driveSeam, MODEL_REFUSAL_CRITERIA, promptFor } from './harness-parity.testkit.ts';
+import { seamEventLog } from './seam-event-log.testkit.ts';
 
 // Use each runner's native rejection. Claude alone has the selected-model +
 // zero-usage result that this change classifies; other wires keep their existing
@@ -9,16 +10,17 @@ describe('post-success provider refusal parity (hearsay-tools/cezarion#1351)', (
   for (const backend of BUILT_IN_RUNNER_IDS) {
     const criterion = MODEL_REFUSAL_CRITERIA[0];
     it(`${backend} ${criterion.id} ${criterion.name}`, async () => {
-      const observed = await driveSeam(backend, criterion.scenario, {
+      const log = seamEventLog();
+      const observed = await driveSeam(backend, criterion.scenario, log.drive({
         timeoutMs: 45_000,
         spec: { userPrompt: backend === 'claude' ? 'mock:model-refusal:seed' : promptFor(backend, 'baseline') },
         whileOpen: async (session, { v1 }) => {
-          await waitFor(() => v1.some(e => e.type === 'turn-end'));
+          await log.until(() => v1.some(e => e.type === 'turn-end'));
           expect(v1.some(e => e.type === 'error')).toBe(false);
           expect(session.sendMessage([{ type: 'text', text: promptFor(backend, criterion.scenario) }])).toBe(true);
-          await waitFor(() => v1.some(e => e.type === 'error'), 40_000);
+          await log.until(() => v1.some(e => e.type === 'error'));
         },
-      });
+      }));
       expect(observed.v1.some(e => e.type === 'error' && e.message.trim() !== '')).toBe(true);
       if (backend === 'claude') {
         expect(observed.v1.filter(e => e.type === 'note' && /retrying.*\/2/.test(e.message))).toHaveLength(2);

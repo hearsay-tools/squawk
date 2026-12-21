@@ -146,7 +146,7 @@ export function describeToolGrantParity(scope: string | 'once', featureTools: re
       for (const entry of TOOL_GRANT_CASES) {
         // Relative recording paths: the mock resolves them against its cwd, which is `dir`.
         const policy = runnerDefinition(backend).mock.toolGrantObservation === 'permission-policy';
-        const obs = await driveSeam(backend, 'baseline', { ...(policy ? { whileOpen: allowProbePermissions } : {}), spec: {
+        const obs = await driveSeam(backend, 'baseline', { ...(policy ? allowProbePermissions() : {}), spec: {
           cwd: dir, sessionId: undefined, toolGrant: entry.grant(backend), squawkTools: DESCRIPTOR,
           env: { HSQ_MOCK_ARGS_FILE: `${entry.id}.args.ndjson`, HSQ_MOCK_STDIN_FILE: `${entry.id}.stdin.ndjson`, HSQ_HANDOFF_FILE: '', ...(policy ? { HSQ_MOCK_PERMISSION_PROBE: '1' } : {}), ...entry.env },
         } });

@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CODEX_MINIMAL_CONFIG } from './codex-thread-config.ts';
 import '../../core/created-runners.testkit.ts';
-import { driveSeam, waitFor } from '../../core/harness-parity-core.testkit.ts';
+import { driveSeam } from '../../core/harness-parity-core.testkit.ts';
+import { seamEventLog } from '../../core/seam-event-log.testkit.ts';
 
 sealTestRunners(claudeRunner, codexRunner);
 
@@ -28,15 +29,16 @@ const managedCases = [
 async function observe(requirements: unknown, resume: boolean, extraEnv: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'cez-permissions-')); directories.push(dir);
   const record = join(dir, 'wire.ndjson');
-  const obs = await driveSeam('codex', 'baseline', {
+  const log = seamEventLog();
+  const obs = await driveSeam('codex', 'baseline', log.drive({
     spec: { resume, sessionId: 'th_mock_1', env: { HSQ_MOCK_ARGS_FILE: record, MOCK_CODEX_REQUIREMENTS: JSON.stringify(requirements), ...extraEnv } },
     whileOpen: async (session, { v1 }) => {
       for (let completed = 1; completed <= 3; completed++) {
-        await waitFor(() => v1.filter(e => e.type === 'turn-end').length >= completed);
+        await log.until(() => v1.filter(e => e.type === 'turn-end').length >= completed);
         if (completed < 3) expect(session.sendMessage([{ type: 'text', text: `follow-up ${completed}` }])).toBe(true);
       }
     },
-  });
+  }));
   const wire = readFileSync(record, 'utf8').trim().split('\n').map(line => JSON.parse(line));
   return { obs, wire, thread: wire.find(m => m.method === (resume ? 'thread/resume' : 'thread/start')).params };
 }
@@ -139,14 +141,15 @@ describe('Codex managed permissions (#708)', () => {
     expect(readFileSync(record, 'utf8')).not.toContain('"method":"turn/start"');
   });
   it('preserves managed permissions when steering a running turn', async () => {
-    const obs = await driveSeam('codex', 'steer-tool', {
+    const log = seamEventLog();
+    const obs = await driveSeam('codex', 'steer-tool', log.drive({
       spec: { env: { MOCK_CODEX_REQUIREMENTS: JSON.stringify({ allowedSandboxModes: ['read-only'] }) } },
       whileOpen: async (session, { v1 }) => {
-        await waitFor(() => v1.some(e => e.type === 'tool-call'));
+        await log.until(() => v1.some(e => e.type === 'tool-call'));
         expect(session.sendMessage([{ type: 'text', text: 'managed steering' }])).toBe(true);
-        await waitFor(() => v1.some(e => e.type === 'turn-end'));
+        await log.until(() => v1.some(e => e.type === 'turn-end'));
       },
-    });
+    }));
     expect(obs.result.text).toContain('managed steering');
     expect(obs.v1.filter(e => e.type === 'note' && e.message.includes('disallowed'))).toEqual([]);
   });
