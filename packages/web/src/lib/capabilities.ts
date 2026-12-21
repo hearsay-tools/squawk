@@ -87,16 +87,14 @@ export function usePageActions(page: string): readonly CockpitPageAction[] {
   }, [actions, page])
 }
 
-/** The route table marks each plugin page and its children with their owning destination. */
+/** A matched route is available; an unmatched path may belong to a plugin screen or settings
+ *  section until health loads its navigation and screen registry. */
 export function rememberedPageAvailability(
   route: ReturnType<ProjectRouteMatcher>,
   navigation: HealthResponse['navigation'],
 ): FeatureAvailability {
   if (!route) return navigation ? 'absent' : 'unknown'
-  if (!route.navigationPage) return 'available'
-  if (!navigation) return 'unknown'
-  return navigation.some(item => item.scope === 'project' && item.target.kind === 'page' && item.target.path === route.navigationPage)
-    ? 'available' : 'absent'
+  return 'available'
 }
 
 /**

@@ -29,7 +29,7 @@ export function taskImageArtifact(src: string, { projectId, runId }: TaskFileCon
   return ARTIFACT_ID.test(id) ? id : null
 }
 
-const COCKPIT_PATH = /^\/(?:api|p|tasks|new|settings|skills|workflows|git|github)(?:\/|[?#]|$)/
+const COCKPIT_PATH = /^\/(?:api|p|needs-you|working|finished|tools|tasks|new|settings|skills|workflows|git|github)(?:\/|[?#]|$)/
 
 function matchesScreenRoute(href: string, screenRoutes: readonly string[] | undefined): boolean {
   if (!screenRoutes?.length) return false

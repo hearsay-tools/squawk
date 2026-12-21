@@ -14,10 +14,11 @@ import { HostBadge, HostStalePill } from '@/components/host-state-pill'
 import { useProjectSwitch } from '@/components/use-project-switch'
 import { hostTaskHref } from '@/lib/host-context'
 import { scopeTo, useActiveProjectId, useNavigate } from '@/lib/project-router'
-import type { ProjectListEntry, RunIndexEntry, RunSummary } from '@open-mercato/cezar-api-client'
+import type { ProjectListEntry, ProjectsResponse, RunIndexEntry, RunSummary } from '@open-mercato/cezar-api-client'
 import { visibleNavItems } from '@/components/nav-items'
 import { cockpitRouteHref } from '@/lib/cockpit-route'
 import { useHostHealth } from '@/lib/capabilities'
+import { projectForgeInfo } from '@/lib/git-actions'
 import { RelativeTime } from '@/components/data-primitives'
 import { StatusDot } from '@/components/status-dot'
 import { NEXT_THEME } from '@/components/theme-toggle'
@@ -494,13 +495,18 @@ type PaletteView = {
 }
 
 /** The Views rows: workspace views first (multi-project only — with one project they would repeat
- *  that project's own views), then the health-gated project nav items. */
-function paletteViews({ multiProject, hasProjectScope, health }: {
+ *  that project's own views), then the project nav items gated by the active project's forge and
+ *  the host's navigation. */
+function paletteViews({ multiProject, hasProjectScope, projectId, registry, health }: {
   multiProject: boolean
   hasProjectScope: boolean
+  projectId: string | null
+  registry: ProjectsResponse | undefined
   health: ReturnType<typeof useHostHealth>
 }): PaletteView[] {
-  const items = visibleNavItems({ forge: health?.forge?.available === true, navigation: health?.navigation })
+  const bootProjectId = registry !== undefined ? registry.bootProject : (health?.bootProject ?? null)
+  const forge = projectForgeInfo(projectId, registry?.projects, bootProjectId, health?.forge)?.kind === 'github'
+  const items = visibleNavItems({ forge, navigation: health?.navigation })
   return [
     ...(multiProject ? [
       { label: 'All projects · Needs you', to: '/needs-you', icon: BellIcon, global: true },
@@ -824,8 +830,8 @@ function PaletteContent({
   // can offer everywhere — including global settings, which has no active project at all. The
   // shell already holds this cache entry; opening the palette costs no extra request.
   const projects = useProjects()
-  // Health is cached by the shell's chips; here it gates the forge-gated Views row (R6 1.1) —
-  // the palette must not offer a GitHub view the sidebar honestly hides.
+  // Health is cached by the shell's chips; together with the project registry it gates the
+  // Views rows so the palette matches the sidebar's active-project forge and navigation items.
   const health = useHealth()
   const registry = projects.data
   // The hand-picked project order (hearsay-tools/cezarion#438), read from the same cached
@@ -941,7 +947,13 @@ function PaletteContent({
   }
   const nextTheme = NEXT_THEME[theme]
   const shellHealth = useHostHealth(health.data)
-  const views = paletteViews({ multiProject: multiProject || remoteSearch.hasHosts, hasProjectScope, health: shellHealth })
+  const views = paletteViews({
+    multiProject: multiProject || remoteSearch.hasHosts,
+    hasProjectScope,
+    projectId: activeProjectId ?? fallbackProjectId,
+    registry,
+    health: shellHealth,
+  })
   const groups = paletteGroups({
     views,
     go,

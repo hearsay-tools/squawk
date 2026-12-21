@@ -8,6 +8,7 @@ import { queryKeys } from '@/api/queries'
 import {
   conversationsAvailability,
   conversationsAvailable,
+  rememberedPageAvailability,
   useCapabilityAvailability,
   useConversationsAvailability,
   usePageActions,
@@ -17,6 +18,13 @@ import {
 } from '@/lib/capabilities'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+
+it('waits on health for unmatched remembered routes and accepts matched ones', () => {
+  expect(rememberedPageAvailability(null, undefined)).toBe('unknown')
+  expect(rememberedPageAvailability(null, [])).toBe('absent')
+  expect(rememberedPageAvailability({ pattern: '/git', params: {} }, undefined)).toBe('available')
+  expect(rememberedPageAvailability({ pattern: '/notes', params: {}, pluginScreen: true }, [])).toBe('available')
+})
 
 it('reads arbitrary plugin capabilities from the active health response', async () => {
   vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)))
