@@ -10,9 +10,11 @@ export function bootProjectOf(queryClient: QueryClient): string | undefined {
   return queryClient.getQueryData<HealthResponse>(queryKeys.health)?.bootProject ?? undefined
 }
 
-/** Bridge `[boot, 'default']` only for unmounted callers (`getApiScope() === null`). */
+/** Resolve cache scope(s) for an event's `project` stamp: canonical single key when mounted
+ *  (normalizing `'default'` to the boot slug), bridging `[boot, 'default']` only when unmounted. */
 export function projectCacheScopes(client: QueryClient, project: string): string[] {
-  if (getApiScope() !== null) return [project]
   const boot = bootProjectOf(client)
+  const canonical = project === 'default' ? (boot ?? project) : project
+  if (getApiScope() !== null) return [canonical]
   return boot && (project === boot || project === 'default') ? [boot, 'default'] : [project]
 }

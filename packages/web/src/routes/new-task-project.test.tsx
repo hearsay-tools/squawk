@@ -395,7 +395,14 @@ describe('switching project', () => {
     expect(localStorage.getItem('cez-new-task-draft')).toBeNull()
   })
 
-  it('preserves and migrates a bare boot draft when /projects fails before /health answers', async () => {
+  it.each([
+    { label: 'plain route', query: '', expectedSourceLabel: 'Skill', expectedSource: null },
+    { label: 'metadata-only skill link', query: '?skill=om-fix', expectedSourceLabel: 'om-fix', expectedSource: { source: 'skill', ref: 'om-fix' } },
+  ])('preserves and migrates a bare boot draft when /projects fails before /health answers ($label)', async ({
+    query,
+    expectedSourceLabel,
+    expectedSource,
+  }) => {
     localStorage.setItem('cez-new-task-draft', JSON.stringify({ text: 'survived registry error', planFirst: true }))
     let resolveHealth!: () => void
     const healthGate = new Promise<void>((resolve) => { resolveHealth = resolve })
@@ -421,18 +428,127 @@ describe('switching project', () => {
 
     const client = createQueryClient()
     client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: false } })
-    renderAt(`/p/${BOOT}/new`, client)
+    renderAt(`/p/${BOOT}/new${query}`, client)
     // Composer mounts on /projects error while /health is still pending — must not clobber legacy draft.
     await waitFor(() => expect(textarea()).not.toBeNull())
     expect(localStorage.getItem(`cez-new-task-draft:${BOOT}`)).toBeNull()
     expect(JSON.parse(localStorage.getItem('cez-new-task-draft')!).text).toBe('survived registry error')
 
     resolveHealth()
-    await composerReady()
+    await composerReady(expectedSourceLabel)
     await waitFor(() => expect(textarea().value).toBe('survived registry error'))
     expect(JSON.parse(localStorage.getItem(`cez-new-task-draft:${BOOT}`)!)).toMatchObject({
       text: 'survived registry error',
       planFirst: true,
+      ...(expectedSource !== null ? { source: expectedSource } : {}),
+    })
+    expect(localStorage.getItem('cez-new-task-draft')).toBeNull()
+  })
+
+  it('flushes a deferred non-boot deep-link draft once /health resolves and migrates the legacy boot draft', async () => {
+    localStorage.setItem('cez-new-task-draft', JSON.stringify({ text: 'boot legacy prompt', planFirst: true }))
+    let resolveHealth!: () => void
+    const healthGate = new Promise<void>((resolve) => { resolveHealth = resolve })
+    const json = (payload: unknown, status = 200) =>
+      new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } })
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/v1/projects') return json({ error: 'registry unavailable' }, 500)
+      if (url === '/api/v1/health') {
+        await healthGate
+        return json(HEALTH)
+      }
+      if (url === '/api/v1/providers/status') return json(PROVIDERS)
+      if (url === RUNNERS_PATH) return json(RUNNERS_RESPONSE)
+      if (url === `/api/v1/p/${OTHER}/runner-skills?runner=claude`) return json({ runner: 'claude', skills: OTHER_SKILLS, problems: [], source: 'live' })
+      if (url === `/api/v1/p/${OTHER}/workflows`) return json(OTHER_WORKFLOWS)
+      if (url === `/api/v1/p/${OTHER}/repo`) return json(OTHER_REPO)
+      if (url === `/api/v1/p/${OTHER}/ui-state`) return json({})
+      if (url === `/api/v1/p/${OTHER}/config`) return json({ baseBranch: null, defaultRunner: 'claude', systemPrompt: null, defaultModels: { claude: 'opus' } })
+      return json({ error: `unmocked ${url}` }, 404)
+    }))
+
+    const client = createQueryClient()
+    client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: false } })
+    renderAt(`/p/${OTHER}/new?ref=linked-task`, client)
+    await waitFor(() => expect(textarea().value).toBe('linked-task'))
+    expect(localStorage.getItem(`cez-new-task-draft:${OTHER}`)).toBeNull()
+
+    resolveHealth()
+    await composerReady()
+    await waitFor(() => expect(localStorage.getItem(`cez-new-task-draft:${OTHER}`)).not.toBeNull())
+    expect(JSON.parse(localStorage.getItem(`cez-new-task-draft:${OTHER}`)!).text).toBe('linked-task')
+    expect(JSON.parse(localStorage.getItem(`cez-new-task-draft:${BOOT}`)!)).toMatchObject({
+      text: 'boot legacy prompt',
+      planFirst: true,
+    })
+    expect(localStorage.getItem('cez-new-task-draft')).toBeNull()
+  })
+
+  it.each([
+    { label: 'resolves while away', remountBeforeHealth: false, query: '?ref=linked-boot-task', expectedText: 'linked-boot-task', expectedSource: null },
+    { label: 'clean remount before health', remountBeforeHealth: true, query: '?skill=om-fix', expectedText: 'boot legacy prompt', expectedSource: { source: 'skill', ref: 'om-fix' } },
+  ])('preserves a deferred boot deep-link overlay across unmount/remount ($label)', async ({
+    remountBeforeHealth,
+    query,
+    expectedText,
+    expectedSource,
+  }) => {
+    localStorage.setItem('cez-new-task-draft', JSON.stringify({ text: 'boot legacy prompt', planFirst: true }))
+    let resolveHealth!: () => void
+    const healthGate = new Promise<void>((resolve) => { resolveHealth = resolve })
+    const json = (payload: unknown, status = 200) =>
+      new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } })
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/v1/projects') return json({ error: 'registry unavailable' }, 500)
+      if (url === '/api/v1/health') {
+        await healthGate
+        return json(HEALTH)
+      }
+      if (url === '/api/v1/providers/status') return json(PROVIDERS)
+      if (url === RUNNERS_PATH) return json(RUNNERS_RESPONSE)
+      if (url === `/api/v1/p/${BOOT}/runner-skills?runner=claude`) return json({ runner: 'claude', skills: BOOT_SKILLS, problems: [], source: 'live' })
+      if (url === `/api/v1/p/${BOOT}/workflows`) return json(BOOT_WORKFLOWS)
+      if (url === `/api/v1/p/${BOOT}/repo`) return json(REPO)
+      if (url === `/api/v1/p/${BOOT}/ui-state`) return json({})
+      if (url === `/api/v1/p/${BOOT}/config`) return json({ baseBranch: null, defaultRunner: 'claude', systemPrompt: null, defaultModels: { claude: 'sonnet' } })
+      if (url === `/api/v1/p/${OTHER}/runner-skills?runner=claude`) return json({ runner: 'claude', skills: OTHER_SKILLS, problems: [], source: 'live' })
+      if (url === `/api/v1/p/${OTHER}/workflows`) return json(OTHER_WORKFLOWS)
+      if (url === `/api/v1/p/${OTHER}/repo`) return json(OTHER_REPO)
+      if (url === `/api/v1/p/${OTHER}/ui-state`) return json({})
+      if (url === `/api/v1/p/${OTHER}/config`) return json({ baseBranch: null, defaultRunner: 'claude', systemPrompt: null, defaultModels: { claude: 'opus' } })
+      return json({ error: `unmocked ${url}` }, 404)
+    }))
+
+    const client = createQueryClient()
+    client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: false } })
+    const first = renderAt(`/p/${BOOT}/new${query}`, client)
+    await waitFor(() => expect(textarea()).not.toBeNull())
+    expect(localStorage.getItem(`cez-new-task-draft:${BOOT}`)).toBeNull()
+
+    // Navigate away before /health answers so boot's composer unmounts and drops its live listener.
+    first.unmount()
+    const away = renderAt(`/p/${OTHER}/new`, client)
+    await waitFor(() => expect(textarea().value).toBe(''))
+    if (remountBeforeHealth) {
+      away.unmount()
+      renderAt(`/p/${BOOT}/new`, client)
+      await waitFor(() => expect(textarea()).not.toBeNull())
+      resolveHealth()
+    } else {
+      resolveHealth()
+      await waitFor(() => expect(localStorage.getItem(`cez-new-task-draft:${BOOT}`)).not.toBeNull())
+      away.unmount()
+      renderAt(`/p/${BOOT}/new`, client)
+    }
+
+    await composerReady(expectedSource ? 'om-fix' : 'Skill')
+    await waitFor(() => expect(textarea().value).toBe(expectedText))
+    expect(JSON.parse(localStorage.getItem(`cez-new-task-draft:${BOOT}`)!)).toMatchObject({
+      text: expectedText,
+      planFirst: true,
+      source: expectedSource,
     })
     expect(localStorage.getItem('cez-new-task-draft')).toBeNull()
   })

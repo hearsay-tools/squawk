@@ -314,6 +314,26 @@ function storageKey(projectId: string | null): string {
 }
 
 const migrationListeners = new Map<string, Set<(draft: NewTaskDraft) => void>>()
+const deferredClaims = new Map<string, ((base: NewTaskDraft) => NewTaskDraft) | undefined>()
+
+function flushDeferredClaims(skipKey?: string): void {
+  const hostPrefix = `${storageKey(null)}:`
+  for (const deferredKey of [...deferredClaims.keys()]) {
+    if (!deferredKey.startsWith(hostPrefix)) continue
+    deferredClaims.delete(deferredKey)
+    if (deferredKey === skipKey) continue
+    const pending = cache.get(deferredKey)
+    if (!pending || isEmptyDraft(pending)) continue
+    try {
+      if (localStorage.getItem(deferredKey) === null) {
+        localStorage.setItem(deferredKey, serializeDraft(pending))
+        stored.set(deferredKey, true)
+      }
+    } catch {
+      stored.set(deferredKey, false)
+    }
+  }
+}
 
 /** Subscribe to a late legacy boot-draft migration for `projectId` (registry-error recovery path). */
 export function onDraftMigrated(
@@ -340,15 +360,25 @@ export function onDraftMigrated(
  * preserves in-progress prompts and picker choices without overwriting a newer suffixed draft.
  */
 export function migrateLegacyBootDraft(bootProjectId: string | null | undefined): void {
-  if (!bootProjectId || bootProjectId === 'default') return
+  if (bootProjectId === undefined || bootProjectId === 'default') return
+  if (bootProjectId === null) {
+    flushDeferredClaims()
+    return
+  }
   const legacyKey = storageKey(null)
   const targetKey = storageKey(bootProjectId)
   try {
     const legacyRaw = localStorage.getItem(legacyKey)
-    if (legacyRaw === null) return
+    if (legacyRaw === null) {
+      flushDeferredClaims()
+      return
+    }
     let migrated = false
     if (localStorage.getItem(targetKey) === null) {
-      localStorage.setItem(targetKey, legacyRaw)
+      const overlay = deferredClaims.get(targetKey)
+      const nextRaw = overlay ? serializeDraft(overlay(parseRawDraft(legacyRaw))) : legacyRaw
+      localStorage.setItem(targetKey, nextRaw)
+      deferredClaims.delete(targetKey)
       cache.delete(targetKey)
       revisions.set(targetKey, draftRevision(bootProjectId) + 1)
       stored.set(targetKey, true)
@@ -356,6 +386,7 @@ export function migrateLegacyBootDraft(bootProjectId: string | null | undefined)
     }
     localStorage.removeItem(legacyKey)
     cache.delete(legacyKey)
+    flushDeferredClaims(migrated ? targetKey : undefined)
     if (migrated) {
       const listeners = migrationListeners.get(targetKey)
       if (listeners && listeners.size > 0) {
@@ -413,10 +444,18 @@ export function draftRevision(projectId: string | null = null): number {
   return revisions.get(storageKey(projectId)) ?? 0
 }
 
+function parseRawDraft(raw: string): NewTaskDraft {
+  try {
+    return normalize(JSON.parse(raw))
+  } catch {
+    return { ...EMPTY } // private mode / bad JSON — start clean, still works this session
+  }
+}
+
 function readDraftFromStorage(key: string): NewTaskDraft {
   try {
     const raw = localStorage.getItem(key)
-    return raw ? normalize(JSON.parse(raw)) : { ...EMPTY }
+    return raw ? parseRawDraft(raw) : { ...EMPTY }
   } catch {
     return { ...EMPTY } // private mode / bad JSON — start clean, still works this session
   }
@@ -441,14 +480,28 @@ export function readFreshDraft(projectId: string | null = null): NewTaskDraft {
   return { ...draft }
 }
 
+function hasPendingLegacyDraft(projectId: string | null): boolean {
+  if (!projectId || projectId === 'default') return false
+  try {
+    return localStorage.getItem(storageKey(null)) !== null
+  } catch {
+    return false
+  }
+}
+
 /**
  * Claim the draft slot on composer mount so an older in-flight submission cannot clear it.
- * Avoid persisting a brand-new empty entry into `localStorage` so a late boot-project migration
- * (when `/projects` errored before `/health` answered) can still promote a legacy bare draft.
+ * Avoid persisting a brand-new entry into `localStorage` when empty or while a legacy bare draft
+ * is still waiting on boot identity (when `/projects` errored before `/health` answered) so late
+ * migration can promote the legacy prompt before metadata-only deep-link params write the key.
  */
-export function claimMountedDraft(next: NewTaskDraft, projectId: string | null = null): void {
+export function claimMountedDraft(
+  next: NewTaskDraft,
+  projectId: string | null = null,
+  overlay?: (base: NewTaskDraft) => NewTaskDraft,
+): void {
   const key = storageKey(projectId)
-  if (isEmptyDraft(next)) {
+  if (isEmptyDraft(next) || hasPendingLegacyDraft(projectId)) {
     let hasStored = false
     try {
       hasStored = localStorage.getItem(key) !== null
@@ -458,6 +511,15 @@ export function claimMountedDraft(next: NewTaskDraft, projectId: string | null =
     if (!hasStored) {
       revisions.set(key, draftRevision(projectId) + 1)
       cache.set(key, { ...next })
+      if (!isEmptyDraft(next)) {
+        const previous = deferredClaims.get(key)
+        deferredClaims.set(
+          key,
+          previous && overlay
+            ? (base) => overlay(previous(base))
+            : (overlay ?? previous),
+        )
+      }
       return
     }
   }
@@ -466,6 +528,7 @@ export function claimMountedDraft(next: NewTaskDraft, projectId: string | null =
 
 export function writeDraft(next: NewTaskDraft, projectId: string | null = null): void {
   const key = storageKey(projectId)
+  deferredClaims.delete(key)
   revisions.set(key, draftRevision(projectId) + 1)
   cache.set(key, { ...next })
   try {
@@ -489,6 +552,7 @@ export function persistDraft(next: NewTaskDraft, projectId: string | null = null
     stored.set(key, false)
     return false
   }
+  deferredClaims.delete(key)
   revisions.set(key, draftRevision(projectId) + 1)
   cache.set(key, { ...next })
   stored.set(key, true)
@@ -520,6 +584,7 @@ export function resetDraft(): void {
   revisions.clear()
   stored.clear()
   migrationListeners.clear()
+  deferredClaims.clear()
   claimedInMemoryHandoffs.clear()
   try {
     for (const key of Object.keys(localStorage)) {

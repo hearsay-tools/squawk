@@ -284,9 +284,7 @@ it.each(['direct', 'gateway'] as const)('uses the host-folder review plugin acro
   expect(JSON.parse(starts[0]!)).toMatchObject({ pluginOptions: { review: true } })
   const paths = urls.map(url => url.pathname)
   expect(paths).toContain(`${api}/p/${project}/review-state/save`)
-  // The boot project uses the default alias, which client-core strips on direct requests.
-  const taskApi = gateway ? `${api}/p/default` : api
-  expect(paths.filter(path => path.includes('/cockpit-actions/'))).toEqual([`${taskApi}/runs/${id}/cockpit-actions/approve`])
+  expect(paths.filter(path => path.includes('/cockpit-actions/'))).toEqual([`${api}/p/${project}/runs/${id}/cockpit-actions/approve`])
   const assets = urls.filter(url => url.pathname.includes('/cockpit/components/'))
   expect(assets.filter(url => url.origin !== server || !url.pathname.startsWith('/api/v1/cockpit/components/'))).toEqual([])
   expect(assets.some(url => url.pathname.includes('/private-review/'))).toBe(false)

@@ -210,7 +210,7 @@ function ProjectScopeRoute() {
   }
 
   const bootProject = projects.data !== undefined ? projects.data.bootProject : health.data?.bootProject
-  if (bootProject && bootProject === projectId) migrateLegacyBootDraft(bootProject)
+  if (bootProject !== undefined) migrateLegacyBootDraft(bootProject)
 
   return (
     <ProjectScopeProvider projectId={projectId}>

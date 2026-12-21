@@ -147,6 +147,22 @@ function resolveInitialArrival(
   return { base: stored, autoTake: null, claimedArrival: null, pendingArrival: arrival, discardArrival: null }
 }
 
+function applyDeepLinkOverlay(
+  base: NewTaskDraft,
+  deepLink: NewTaskParams,
+  linkedRunner?: Runner,
+): NewTaskDraft {
+  const runner = deepLink.runner ?? linkedRunner
+  return {
+    ...base,
+    ...(runner !== undefined ? linkedRunnerPatch(runner, deepLink.account, base.runner) : {}),
+    ...(deepLink.ref !== '' ? { text: deepLink.ref } : {}),
+    ...(deepLink.skill !== ''
+      ? { source: { source: 'skill', ref: deepLink.skill, ...(deepLink.skillPath !== undefined ? { path: deepLink.skillPath } : {}) } as TaskSource }
+      : {}),
+  }
+}
+
 function initialDraft(
   draftProjectId: string | null,
   urlProjectId: string | undefined,
@@ -164,14 +180,7 @@ function initialDraft(
     deepLink.ref !== '',
   )
   return {
-    draft: {
-      ...base,
-      ...(deepLink.runner !== undefined ? linkedRunnerPatch(deepLink.runner, deepLink.account, base.runner) : {}),
-      ...(deepLink.ref !== '' ? { text: deepLink.ref } : {}),
-      ...(deepLink.skill !== ''
-        ? { source: { source: 'skill', ref: deepLink.skill, ...(deepLink.skillPath !== undefined ? { path: deepLink.skillPath } : {}) } as TaskSource }
-        : {}),
-    },
+    draft: applyDeepLinkOverlay(base, deepLink),
     autoTake,
     claimedArrival,
     pendingArrival,
@@ -230,13 +239,15 @@ export function useNewTaskDraft(
           setArrivalError(null)
         }
       } else {
-        claimMountedDraft(currentDraft.current, draftProjectId)
+        claimMountedDraft(currentDraft.current, draftProjectId, (base) =>
+          applyDeepLinkOverlay(base, deepLink, appliedLinkedRunner.current))
       }
     }
-  }, [autoTake, discardArrival, draftProjectId, initialArrival, urlProjectId])
+  }, [autoTake, deepLink, discardArrival, draftProjectId, initialArrival, urlProjectId])
 
   const submissionPending = useRef(false)
   const userEdited = useRef(false)
+  const appliedLinkedRunner = useRef<Runner | undefined>(undefined)
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -269,8 +280,14 @@ export function useNewTaskDraft(
   useEffect(() => {
     if (!runnerPending.current || linkedRunner === undefined) return
     runnerPending.current = false
-    update(linkedRunnerPatch(linkedRunner, deepLink.account, currentDraft.current.runner))
-    // `update` is rebuilt each render; the patch applies once, when the runners list answers.
+    appliedLinkedRunner.current = linkedRunner
+    if (!mounted.current || submissionPending.current) return
+    const next = { ...currentDraft.current, ...linkedRunnerPatch(linkedRunner, deepLink.account, currentDraft.current.runner) }
+    currentDraft.current = next
+    if (userEdited.current) writeDraft(next, draftProjectId)
+    else claimMountedDraft(next, draftProjectId, (base) => applyDeepLinkOverlay(base, deepLink, linkedRunner))
+    setDraft(next)
+    // Applies once when the runners list answers; does not count as a user edit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linkedRunner])
   // A suspended thread transition can return to this same mounted form. Clear it too.

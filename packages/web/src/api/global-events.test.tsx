@@ -1985,6 +1985,24 @@ describe('useGlobalEvents — reconcile doctrine', () => {
     await waitFor(() => expect(view.result.current.data?.tabGroups[0]?.tabs[0]?.id).toBe('a1'))
   })
 
+  it('canonicalizes default-stamped cockpit-items-changed events to the boot slug when mounted', async () => {
+    setApiScope(BOOT)
+    const { source } = mount()
+    await act(async () => source.open())
+    const itemsKey = queryKeys.runs.cockpitItems('r1', BOOT)
+    const defaultItemsKey = queryKeys.runs.cockpitItems('r1', 'default')
+    const artifactsKey = [BOOT, 'runs', 'artifacts', 'r1'] as const
+    client.setQueryData(itemsKey, { lines: [], tabGroups: [] })
+    client.setQueryData(defaultItemsKey, { lines: [], tabGroups: [] })
+    client.setQueryData(artifactsKey, { artifacts: [] })
+
+    source.emit('cockpit-items-changed', JSON.stringify({ projectId: 'default', runId: 'r1', invalidateArtifacts: true }))
+
+    expect(client.getQueryState(itemsKey)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(artifactsKey)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(defaultItemsKey)?.isInvalidated).toBe(false)
+  })
+
   it.each(['cold', 'warm'] as const)(
     'refetches an in-flight %s artifact list when cockpit-items-changed invalidates artifacts',
     async (mode) => {
