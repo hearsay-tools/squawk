@@ -650,17 +650,6 @@ export function exemptionFor(criterion: string, backend: string): ParityExemptio
   return exemptionForFacts(criterion, backend, definition.facts, definition.mock);
 }
 
-/** Poll a condition. Generous on purpose: under a full suite run these share the
- *  machine with hundreds of files, and a tight bound is a flake, not a check. */
-export async function waitFor(cond: () => boolean, ms = 10_000): Promise<void> {
-  const start = Date.now();
-  while (!cond()) {
-    const elapsed = Date.now() - start;
-    if (elapsed > ms) throw new Error(`waitFor timed out after ${elapsed}ms: ${cond.toString()}`);
-    await new Promise((r) => setTimeout(r, 10));
-  }
-}
-
 /** `Array.prototype.findLastIndex` is ES2023; this package's lib is ES2022. */
 export function lastIndexWhere<T>(items: readonly T[], match: (item: T) => boolean): number {
   for (let i = items.length - 1; i >= 0; i -= 1) {
