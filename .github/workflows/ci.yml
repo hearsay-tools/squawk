@@ -31,7 +31,8 @@ concurrency:
   # cancel main's pull_request_target run while both triggers coexist, while PR
   # events and PR-targeted workflow_dispatch still share one group.
   group: ci-${{ github.workflow }}-${{ (github.event.pull_request.number || inputs.pr_number) && 'pr-' || '' }}${{ github.event.pull_request.number || inputs.pr_number || github.ref }}
-  cancel-in-progress: true
+  # Let running main CI finish; pending pushes still coalesce in the ref group.
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
   queue-proof:
