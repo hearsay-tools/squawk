@@ -678,8 +678,7 @@ export function matchProjectRoute(
     .map((match) => match.route.path)
     .filter((path): path is string => path !== undefined)
     .join('/')
-  const navigationPage: unknown = leaf.route.handle?.navigationPage
-  return { ...(typeof navigationPage === 'string' ? { navigationPage } : {}), pattern: `/${pattern}`.replace(/\/$/, '') || '/', params: leaf.params }
+  return { pattern: `/${pattern}`.replace(/\/$/, '') || '/', params: leaf.params }
 }
 
 /** The route map from the spec's "Routing — every surface is a URL" section.

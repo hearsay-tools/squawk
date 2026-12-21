@@ -9,6 +9,33 @@ describe('task file links', () => {
   it.each(['https://example.com/doc', 'http://example.com', '//example.com/path', '#heading', 'mailto:a@example.com', 'javascript:void(0)', 'data:text/html,bad', '/api/v1/health', '/p/other/tasks/x', '/tasks/another', '/tmp/%zz'])('does not reinterpret %s', href => {
     expect(taskFileHref(href, context)).toBeNull()
   })
+  it.each([
+    '/needs-you',
+    '/needs-you/',
+    '/needs-you/details',
+    '/needs-you?filter=all',
+    '/needs-you#top',
+    '/working',
+    '/working/all',
+    '/working?q=sse',
+    '/working#active',
+    '/finished',
+    '/finished/recent',
+    '/finished?view=archived',
+    '/finished#done',
+    '/tools',
+    '/tools/runners',
+    '/tools?tab=checks',
+    '/tools#forge',
+  ])('keeps workspace cockpit route %s as a cockpit link rather than a file link', href => {
+    expect(taskFileHref(href, context)).toBeNull()
+  })
+  it.each(['/needs-you-doc.md', '/working-notes.md', '/finished-log.md', '/tools-guide.md'])(
+    'still treats non-segment-boundary path %s as a file link',
+    path => {
+      expect(taskFileHref(path, context)).toBe(`/p/project/tasks/task/files?path=${encodeURIComponent(path)}`)
+    },
+  )
   it('decodes Markdown URI encoding once, before encoding the raw path query', () => {
     expect(taskFileHref('docs/a%20b.md', context)).toBe('/p/project/tasks/task/files?path=docs%2Fa%20b.md')
     expect(taskFileHref('docs/literal%2520.md', context)).toBe('/p/project/tasks/task/files?path=docs%2Fliteral%2520.md')

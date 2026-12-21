@@ -127,8 +127,11 @@ describe('isPushedRoute', () => {
 describe('pushedRouteList', () => {
   it.each([
     ['/tasks/abc123/files', '/needs-you'],
+    ['/Tasks/abc123/files', '/needs-you'],
     ['/p/cezar/github/issues/142', '/github'],
+    ['/p/cezar/GitHub/Issues/142', '/github'],
     ['/github/prs/42/changes', '/github/prs'],
+    ['/GitHub/PRs/42/changes', '/github/prs'],
     ['/github/prs', null],
   ])('%s → %s', (pathname, list) => {
     expect(pushedRouteList(pathname)).toBe(list)
