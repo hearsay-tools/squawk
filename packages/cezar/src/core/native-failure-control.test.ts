@@ -1,12 +1,14 @@
 import { BUILT_IN_RUNNER_IDS } from './built-in-runner-ids.testkit.ts';
-import { mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, watch, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFailureControl } from '../../scripts/mock-failure-control.mjs';
 import { createDeliveryControl } from '../../scripts/mock-delivery-control.mjs';
 import { runnersWhere, RUNNER_FACTS } from './runner-facts.ts';
-import { driveSeam, HARNESS_ADAPTERS, waitFor } from './harness-parity.testkit.ts';
+import { driveSeam, HARNESS_ADAPTERS } from './harness-parity.testkit.ts';
+import { agentEventLog } from './agent-event-log.testkit.ts';
+import { heldSignal } from './owned-input-delivery.testkit.ts';
 
 // These tests exercise the native mocks as test infrastructure: ignoring a configured
 // control would make wait recovery tests silently run the success scenario.
@@ -21,7 +23,8 @@ function fixture(config: unknown) {
   writeFileSync(path, JSON.stringify(config));
   return {
     path,
-    held: () => existsSync(`${path}.held`),
+    // `held.when()` resolves on the mock's held-marker write.
+    held: heldSignal({ path, held: () => existsSync(`${path}.held`) }),
     release: () => writeFileSync(`${path}.released`, ''),
     lift: () => writeFileSync(`${path}.lifted`, ''),
   };
@@ -48,22 +51,26 @@ describe.each(runnersWhere(facts => facts.inputDelivery.acknowledgement === 'res
     const delivery = createDeliveryControl(join(control.path, '..'), { kind: 'hold-response', match: opening });
     const wire = join(control.path, '..', 'wire.ndjson');
     const consumed: string[] = [];
+    // A refused offer is retried on the session's next event or hint, never on a clock.
+    const log = agentEventLog();
     const observation = await driveSeam(runner, 'baseline', {
       spec: { userPrompt: opening, env: { HSQ_MOCK_FAILURE_CONTROL: control.path,
         HSQ_MOCK_DELIVERY_CONTROL: delivery.path, HSQ_MOCK_WIRE_FILE: wire,
         HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '' } },
-      sessionOptions: { onAgentInputConsumed: ids => consumed.push(...ids) },
+      sessionOptions: log.options({ onAgentInputConsumed: ids => consumed.push(...ids) }),
+      onEvent: entry => { if ('v1' in entry) log.push(entry.v1); },
       whileOpen: async (session, { v1 }) => {
+        session.result.then(log.settle, log.settle);
         try {
-          await waitFor(delivery.held);
+          await heldSignal(delivery).when();
           let acknowledgement: false | Promise<void> = false;
-          await waitFor(() => {
+          await log.until(() => {
             acknowledgement = session.sendAgentMessage([{ type: 'text', text: 'queued worker progress' }], ['unread-progress']);
             return acknowledgement !== false;
-          });
+          }, 'the session admits the queued progress');
           if (acknowledgement) await acknowledgement;
         } finally { delivery.release(); }
-        await waitFor(() => v1.some(event => event.type === 'turn-end') && (!failing || v1.some(event => event.type === 'error')));
+        await log.until(() => v1.some(event => event.type === 'turn-end') && (!failing || v1.some(event => event.type === 'error')));
       },
     });
     if (failing) {
@@ -105,14 +112,18 @@ describe.each(BUILT_IN_RUNNER_IDS)('%s native failure control', runner => {
     const control = fixture({ mode: 'gated-once' });
     expectSuccess(await run(runner, control.path, 'inspect the working tree'));
     expect(control.held()).toBe(false);
+    const log = agentEventLog();
     const observation = await driveSeam(runner, 'provider-error-controlled', {
       spec: { env: { HSQ_MOCK_FAILURE_CONTROL: control.path, HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '' } },
-      whileOpen: async (_session, { v1 }) => {
+      sessionOptions: log.options(),
+      onEvent: entry => { if ('v1' in entry) log.push(entry.v1); },
+      whileOpen: async (session, { v1 }) => {
+        session.result.then(log.settle, log.settle);
         try {
-          await waitFor(control.held);
+          await control.held.when();
           expect(v1.filter(event => event.type === 'error')).toEqual([]);
         } finally { control.release(); }
-        await waitFor(() => v1.some(event => event.type === 'error'));
+        await log.until(() => v1.some(event => event.type === 'error'));
       },
     });
     expectFailure(observation);
@@ -149,28 +160,39 @@ describe.each(BUILT_IN_RUNNER_IDS)('%s native failure control', runner => {
 
 it('keeps a Pi echo scenario from holding or consuming a later provider failure', async () => {
   const control = fixture({ mode: 'gated-once' });
+  const echoLog = agentEventLog();
   const echo = await driveSeam('pi', 'baseline', {
     spec: { userPrompt: 'mock:agent-echo mock:provider-error',
       env: { HSQ_MOCK_FAILURE_CONTROL: control.path, HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '' } },
-    whileOpen: async (_session, { v1 }) => {
+    sessionOptions: echoLog.options(),
+    onEvent: entry => { if ('v1' in entry) echoLog.push(entry.v1); },
+    whileOpen: async (session, { v1 }) => {
+      session.result.then(echoLog.settle, echoLog.settle);
+      // A held failure writes its marker in the control's directory and sends no event.
+      const marker = watch(dirname(control.path), () => echoLog.wake());
       try {
-        await waitFor(() => control.held() || v1.some(event => event.type === 'turn-end'));
+        await echoLog.until(() => control.held() || v1.some(event => event.type === 'turn-end'));
         expect(control.held(), 'the echo scenario must finish before the failure gate is considered').toBe(false);
       } finally {
+        marker.close();
         // Release a broken implementation so its native subprocess can close.
         if (control.held()) control.release();
       }
     },
   });
   expectSuccess(echo);
+  const failureLog = agentEventLog();
   const failure = await driveSeam('pi', 'provider-error', {
     spec: { env: { HSQ_MOCK_FAILURE_CONTROL: control.path, HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '' } },
-    whileOpen: async (_session, { v1 }) => {
+    sessionOptions: failureLog.options(),
+    onEvent: entry => { if ('v1' in entry) failureLog.push(entry.v1); },
+    whileOpen: async (session, { v1 }) => {
+      session.result.then(failureLog.settle, failureLog.settle);
       try {
-        await waitFor(control.held);
+        await control.held.when();
         expect(v1.filter(event => event.type === 'error')).toEqual([]);
       } finally { control.release(); }
-      await waitFor(() => v1.some(event => event.type === 'error'));
+      await failureLog.until(() => v1.some(event => event.type === 'error'));
     },
   });
   expectFailure(failure);

@@ -1,16 +1,18 @@
 import { runnerDefinition } from './runner-registry.ts';
 import { BUILT_IN_RUNNER_IDS } from './built-in-runner-ids.testkit.ts';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, watch, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDeliveryControl, readDeliveryControl, type DeliveryControlOptions, type DeliveryKind } from '../../scripts/mock-delivery-control.mjs';
 import { readMockRecords } from '../mock-records.testkit.ts';
 import { sessionWire } from '../workflows/runner-session-wires.testkit.ts';
 import type { WireRow } from '../workflows/native-session-wire.testkit.ts';
 import type { AgentEvent, AgentSession } from './agent-runner.ts';
-import { driveSeam, exemptionFor, HARNESS_ADAPTERS, waitFor } from './harness-parity.testkit.ts';
+import { driveSeam, exemptionFor, HARNESS_ADAPTERS } from './harness-parity.testkit.ts';
+import { agentEventLog, type AgentEventLog } from './agent-event-log.testkit.ts';
+import { heldSignal, type Held } from './owned-input-delivery.testkit.ts';
 import { httpDeliveryControlRunners } from './parity-exemptions.testkit.ts';
 import type { UiEvent } from './ui-events.ts';
 import { runnerGolden } from './runner-golden.testkit.ts';
@@ -133,16 +135,32 @@ describe('native delivery control module', () => {
 const KIND_CRITERION: Partial<Record<DeliveryKind, string>> = { reject: 'U13', 'hold-ack': 'U12' };
 const ENV_BASE = { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '' };
 type Wire = { v1: readonly AgentEvent[]; v2: readonly UiEvent[] };
-/** A baseline turn on a fresh native subprocess, then `exercise` once it has ended. */
-function seam(runner: string, path: string, exercise?: (session: AgentSession, wire: Wire) => Promise<void>) {
+/** A native delivery control whose `held.when()` resolves on the mock's held-marker write. */
+function deliveryControl(options: DeliveryControlOptions) {
+  const native = createDeliveryControl(tempRoot(), options);
+  return { ...native, held: heldSignal(native) };
+}
+/** A baseline turn on a fresh native subprocess, then `exercise` once it has ended. `log` waits on
+ * the session's events and hints, never on a clock. */
+function seam(runner: string, path: string, exercise?: (session: AgentSession, wire: Wire, log: AgentEventLog) => Promise<void>) {
+  const log = agentEventLog();
   return driveSeam(runner, 'baseline', {
     spec: { env: { ...ENV_BASE, HSQ_MOCK_DELIVERY_CONTROL: path } },
+    sessionOptions: log.options(),
+    onEvent: entry => { if ('v1' in entry) log.push(entry.v1); },
     whileOpen: async (session, wire) => {
-      await waitFor(() => wire.v1.some(event => event.type === 'turn-end' || event.type === 'error'));
+      session.result.then(log.settle, log.settle);
+      await log.until(() => wire.v1.some(event => event.type === 'turn-end' || event.type === 'error'));
       expect(wire.v1.filter(event => event.type === 'error')).toEqual([]);
-      await exercise?.(session, wire);
+      await exercise?.(session, wire, log);
     },
   });
+}
+/** Wakes `log` on each file a mock writes under `dir` (its markers and records) until the returned
+ * function runs. */
+function wakeOnFiles(log: AgentEventLog, dir: string): () => void {
+  const watcher = watch(dir, () => log.wake());
+  return () => watcher.close();
 }
 const send = (session: AgentSession, text: string) => {
   const ack = session.sendAgentMessage([{ type: 'text', text }]);
@@ -156,29 +174,28 @@ const turnEnds = (wire: Wire) => wire.v1.filter(event => event.type === 'turn-en
 
 describe.each(BUILT_IN_RUNNER_IDS)('%s native delivery control', runner => {
   const exempt = (kind: DeliveryKind) => KIND_CRITERION[kind] !== undefined && exemptionFor(KIND_CRITERION[kind], runner) !== undefined;
-  const control = (options: DeliveryControlOptions) => createDeliveryControl(tempRoot(), options);
 
   it('rejects one matching input, and a reopened process accepts it', async () => {
     if (exempt('reject')) return;
-    const rejectOnce = control({ kind: 'reject', match: 'reject-owned-turn' });
+    const rejectOnce = deliveryControl({ kind: 'reject', match: 'reject-owned-turn' });
     await seam(runner, rejectOnce.path, async (session, wire) => {
       const input = send(session, 'mock:agent-echo reject-owned-turn');
       await input.done;
       expect(input.state.rejected).toBe(true);
       expect(echoed(wire, 'reject-owned-turn')).toBe(false);
     });
-    await seam(runner, rejectOnce.path, async (session, wire) => {
+    await seam(runner, rejectOnce.path, async (session, wire, log) => {
       const input = send(session, 'mock:agent-echo reject-owned-turn');
       await input.done;
       expect(input.state.rejected).toBe(false);
-      await waitFor(() => echoed(wire, 'reject-owned-turn') && turnEnds(wire) === 2);
+      await log.until(() => echoed(wire, 'reject-owned-turn') && turnEnds(wire) === 2);
     });
   }, 60_000);
 
   it('keeps a persistent rejection across processes until lift, without affecting another fixture', async () => {
     if (exempt('reject')) return;
     const options = { kind: 'reject', match: 'reject-owned-turn', persistent: true } as const;
-    const persistent = control(options), other = control(options);
+    const persistent = deliveryControl(options), other = deliveryControl(options);
     const rejected = (path: string) => seam(runner, path, async session => {
       const input = send(session, 'mock:agent-echo reject-owned-turn');
       await input.done;
@@ -187,19 +204,19 @@ describe.each(BUILT_IN_RUNNER_IDS)('%s native delivery control', runner => {
     await rejected(persistent.path);
     await rejected(persistent.path);
     persistent.lift();
-    await seam(runner, persistent.path, async (session, wire) => {
+    await seam(runner, persistent.path, async (session, wire, log) => {
       const input = send(session, 'mock:agent-echo reject-owned-turn');
       await input.done;
       expect(input.state.rejected).toBe(false);
-      await waitFor(() => echoed(wire, 'reject-owned-turn'));
+      await log.until(() => echoed(wire, 'reject-owned-turn'));
     });
     await rejected(other.path);
   }, 60_000);
 
   it('accepts a matching input on the same process once the rejection is lifted', async () => {
     if (exempt('reject')) return;
-    const persistent = control({ kind: 'reject', match: 'reject-owned-turn', persistent: true });
-    await seam(runner, persistent.path, async (session, wire) => {
+    const persistent = deliveryControl({ kind: 'reject', match: 'reject-owned-turn', persistent: true });
+    await seam(runner, persistent.path, async (session, wire, log) => {
       const rejected = send(session, 'mock:agent-echo reject-owned-turn first');
       await rejected.done;
       expect(rejected.state.rejected).toBe(true);
@@ -210,20 +227,20 @@ describe.each(BUILT_IN_RUNNER_IDS)('%s native delivery control', runner => {
       const accepted = send(session, 'mock:agent-echo reject-owned-turn second');
       await accepted.done;
       expect(accepted.state.rejected).toBe(false);
-      await waitFor(() => echoed(wire, 'reject-owned-turn second'));
+      await log.until(() => echoed(wire, 'reject-owned-turn second'));
     });
   }, 60_000);
 
   it('holds the acknowledgement until release, then accepts later matches at once', async () => {
     if (exempt('hold-ack')) return;
-    const holdAck = control({ kind: 'hold-ack', match: 'delay-owned-ack' });
-    await seam(runner, holdAck.path, async (session, wire) => {
+    const holdAck = deliveryControl({ kind: 'hold-ack', match: 'delay-owned-ack' });
+    await seam(runner, holdAck.path, async (session, wire, log) => {
       const input = send(session, 'mock:agent-echo delay-owned-ack');
-      await waitFor(holdAck.held);
+      await holdAck.held.when();
       if (runnerDefinition(runner).mock.promptResponseEndsTurn) {
         // The mock holds the response that ends the turn; the turn's first agent work already
         // acknowledged the prompt.
-        await waitFor(() => echoed(wire, 'delay-owned-ack'));
+        await log.until(() => echoed(wire, 'delay-owned-ack'));
         await input.done;
         expect(input.state.rejected).toBe(false);
         expect(turnEnds(wire)).toBe(1);
@@ -231,26 +248,26 @@ describe.each(BUILT_IN_RUNNER_IDS)('%s native delivery control', runner => {
       } else {
         // The turn's content and its end follow on the wire while the ACK is held, so the runner
         // has read past the point where it could settle the input.
-        await waitFor(() => echoed(wire, 'delay-owned-ack') && turnEnds(wire) === 2);
+        await log.until(() => echoed(wire, 'delay-owned-ack') && turnEnds(wire) === 2);
         expect(input.state.settled).toBe(false);
         holdAck.release();
         await input.done;
         expect(input.state.rejected).toBe(false);
       }
-      await waitFor(() => echoed(wire, 'delay-owned-ack') && turnEnds(wire) === 2);
+      await log.until(() => echoed(wire, 'delay-owned-ack') && turnEnds(wire) === 2);
     });
-    await seam(runner, holdAck.path, async (session, wire) => {
+    await seam(runner, holdAck.path, async (session, wire, log) => {
       const input = send(session, 'mock:agent-echo delay-owned-ack');
       await input.done;
-      await waitFor(() => echoed(wire, 'delay-owned-ack'));
+      await log.until(() => echoed(wire, 'delay-owned-ack'));
     });
   }, 60_000);
 
   it('admits the input but sends no turn content until release', async () => {
-    const holdResponse = control({ kind: 'hold-response', match: 'hold-owned-response' });
-    await seam(runner, holdResponse.path, async (session, wire) => {
+    const holdResponse = deliveryControl({ kind: 'hold-response', match: 'hold-owned-response' });
+    await seam(runner, holdResponse.path, async (session, wire, log) => {
       const input = send(session, 'mock:agent-echo hold-owned-response');
-      await waitFor(holdResponse.held);
+      await holdResponse.held.when();
       // ACP acknowledges an idle prompt at its turn's first agent work, which is held here.
       if (runnerDefinition(runner).mock.promptResponseEndsTurn) expect(input.state.settled).toBe(false);
       else {
@@ -265,16 +282,16 @@ describe.each(BUILT_IN_RUNNER_IDS)('%s native delivery control', runner => {
       holdResponse.release();
       await input.done;
       expect(input.state.rejected).toBe(false);
-      await waitFor(() => echoed(wire, 'hold-owned-response') && turnEnds(wire) === 2);
+      await log.until(() => echoed(wire, 'hold-owned-response') && turnEnds(wire) === 2);
       // A release is permanent: a later matching input on the same process is not held.
       const later = send(session, 'mock:agent-echo hold-owned-response later');
       await later.done;
-      await waitFor(() => echoed(wire, 'hold-owned-response later') && turnEnds(wire) === 3);
+      await log.until(() => echoed(wire, 'hold-owned-response later') && turnEnds(wire) === 3);
     });
-    await seam(runner, holdResponse.path, async (session, wire) => {
+    await seam(runner, holdResponse.path, async (session, wire, log) => {
       const reopened = send(session, 'mock:agent-echo hold-owned-response reopened');
       await reopened.done;
-      await waitFor(() => echoed(wire, 'hold-owned-response reopened'));
+      await log.until(() => echoed(wire, 'hold-owned-response reopened'));
     });
   }, 60_000);
 
@@ -282,7 +299,7 @@ describe.each(BUILT_IN_RUNNER_IDS)('%s native delivery control', runner => {
     const criterion = KIND_CRITERION[kind]!;
     if (exempt(kind)) it(`${kind} is the named exemption ${criterion}, and the mock fails closed`, async () => {
       expect(exemptionFor(criterion, runner)?.kind).toBe('capability-absent');
-      const unsupported = control({ kind, match: 'unsupported-control' });
+      const unsupported = deliveryControl({ kind, match: 'unsupported-control' });
       // Unmatched inputs run as if unconfigured: a mixed-runner fixture reaches this mock too.
       expect((await driveSeam(runner, 'baseline', { spec: { env: { ...ENV_BASE, HSQ_MOCK_DELIVERY_CONTROL: unsupported.path } } }))
         .v1.some(event => event.type === 'turn-end')).toBe(true);
@@ -328,10 +345,10 @@ describe('controls reach every scenario branch', () => {
     ['omp', 'mock:ack-only delay-owned-ack'],
     ['omp', 'mock:deferred-turn-start delay-owned-ack'],
   ] as const)('%s holds the acknowledgement of %s', async (runner, text) => {
-    const holdAck = createDeliveryControl(tempRoot(), { kind: 'hold-ack', match: 'delay-owned-ack' });
+    const holdAck = deliveryControl({ kind: 'hold-ack', match: 'delay-owned-ack' });
     await seam(runner, holdAck.path, async session => {
       const input = send(session, text);
-      await waitFor(holdAck.held);
+      await holdAck.held.when();
       // bound: proves an absence; a settled acknowledgement would arrive within a few ms.
       await new Promise(resolve => setTimeout(resolve, 100));
       expect(input.state.settled).toBe(false);
@@ -342,16 +359,16 @@ describe('controls reach every scenario branch', () => {
   }, 60_000);
 
   it('pi holds the response of mock:autonomous', async () => {
-    const holdResponse = createDeliveryControl(tempRoot(), { kind: 'hold-response', match: 'hold-owned-response' });
-    await seam('pi', holdResponse.path, async (session, wire) => {
+    const holdResponse = deliveryControl({ kind: 'hold-response', match: 'hold-owned-response' });
+    await seam('pi', holdResponse.path, async (session, wire, log) => {
       const input = send(session, 'mock:autonomous hold-owned-response');
-      await waitFor(holdResponse.held);
+      await holdResponse.held.when();
       await input.done;
       // bound: proves an absence; unheld content would arrive within a few ms.
       await new Promise(resolve => setTimeout(resolve, 100));
       expect(turnEnds(wire)).toBe(1);
       holdResponse.release();
-      await waitFor(() => turnEnds(wire) === 2);
+      await log.until(() => turnEnds(wire) === 2);
     });
   }, 60_000);
 });
@@ -368,25 +385,35 @@ describe.each(httpDeliveryControlRunners())('%s HTTP delivery control', runner =
 
   // hearsay-tools/cezarion#2127: busy input uses a different native HTTP acknowledgement.
   it('holds a busy input acknowledgement through the native turn end', async () => {
-    const holdAck = createDeliveryControl(tempRoot(), { kind: 'hold-ack', match: 'delay-owned-ack' });
+    const holdAck = deliveryControl({ kind: 'hold-ack', match: 'delay-owned-ack' });
     const releaseTurn = join(tempRoot(), 'release-turn');
     const requests = join(tempRoot(), 'requests.ndjson');
+    const log = agentEventLog();
     await driveSeam(runner, 'hold-gated', {
       spec: { env: { ...ENV_BASE, HSQ_MOCK_DELIVERY_CONTROL: holdAck.path,
         HSQ_MOCK_RELEASE_FILE: releaseTurn, HSQ_MOCK_ARGS_FILE: requests } },
+      sessionOptions: log.options(),
+      onEvent: entry => { if ('v1' in entry) log.push(entry.v1); },
       whileOpen: async (session, wire) => {
-        // The native request record proves the opening turn reached the server. Its
-        // content stays behind releaseTurn, so host load cannot end it before the steer.
-        await waitFor(() => existsSync(requests) && sessionWire(runner).started(readMockRecords<WireRow>(requests)));
-        const input = send(session, 'busy delay-owned-ack');
+        session.result.then(log.settle, log.settle);
+        // The mock writes its request records and the held marker in these directories.
+        const stopWatching = [wakeOnFiles(log, dirname(requests)), wakeOnFiles(log, dirname(holdAck.path))];
         try {
-          await waitFor(() => holdAck.held() || input.state.settled);
+          // The native request record proves the opening turn reached the server. Its
+          // content stays behind releaseTurn, so host load cannot end it before the steer.
+          await log.until(() => existsSync(requests) && sessionWire(runner).started(readMockRecords<WireRow>(requests)));
+        } finally { stopWatching[0]!(); }
+        const input = send(session, 'busy delay-owned-ack');
+        void input.done.then(log.wake);
+        try {
+          await log.until(() => holdAck.held() || input.state.settled);
+          stopWatching[1]!();
           writeFileSync(releaseTurn, '');
-          await waitFor(() => turnEnds(wire) === 1);
+          await log.until(() => turnEnds(wire) === 1);
           expect(input.state.settled).toBe(false);
           expect(holdAck.held()).toBe(true);
           expect(echoed(wire, 'busy delay-owned-ack')).toBe(true);
-        } finally { writeFileSync(releaseTurn, ''); holdAck.release(); }
+        } finally { stopWatching[1]!(); writeFileSync(releaseTurn, ''); holdAck.release(); }
         await input.done;
         expect(input.state.rejected).toBe(false);
       },
@@ -397,24 +424,30 @@ describe.each(httpDeliveryControlRunners())('%s HTTP delivery control', runner =
 // A held response keeps pi's prompt queue in order: the next prompt's turn and user message
 // follow the held turn's settlement, exactly as on an unconfigured wire.
 it('pi keeps turn framing for a prompt queued behind a held response', async () => {
-  const frames = async (env: Record<string, string>, release?: () => void, held?: () => boolean) => {
+  const frames = async (env: Record<string, string>, release?: () => void, held?: Held) => {
     const child = spawn(process.execPath, [HARNESS_ADAPTERS.pi!.mockBin, '--mode', 'rpc'], {
       cwd: tempRoot(), env: { ...process.env, ...ENV_BASE, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
     const lines: Array<Record<string, unknown>> = [];
-    let buffer = '';
-    child.stdout.on('data', (chunk: Buffer) => {
-      buffer += chunk.toString();
-      for (let at = buffer.indexOf('\n'); at >= 0; at = buffer.indexOf('\n')) {
-        const line = buffer.slice(0, at); buffer = buffer.slice(at + 1);
-        try { lines.push(JSON.parse(line)); } catch { /* not a frame */ }
-      }
+    const settledTwice = () => lines.filter(frame => frame.type === 'agent_settled').length === 2;
+    // Each stdout chunk checks the frames again; a child that closes first fails the wait.
+    const framed = new Promise<void>((resolve, reject) => {
+      let buffer = '';
+      child.stdout.on('data', (chunk: Buffer) => {
+        buffer += chunk.toString();
+        for (let at = buffer.indexOf('\n'); at >= 0; at = buffer.indexOf('\n')) {
+          const line = buffer.slice(0, at); buffer = buffer.slice(at + 1);
+          try { lines.push(JSON.parse(line)); } catch { /* not a frame */ }
+        }
+        if (settledTwice()) resolve();
+      });
+      child.once('close', () => reject(new Error(`pi mock closed before two agent_settled frames: ${JSON.stringify(lines.map(frame => frame.type))}`)));
     });
     try {
       for (const [id, text] of [['p1', 'mock:agent-echo held one'], ['p2', 'mock:agent-echo held two']]) {
         child.stdin.write(`${JSON.stringify({ id, type: 'prompt', message: text })}\n`);
       }
-      if (held && release) { await waitFor(held); release(); }
-      await waitFor(() => lines.filter(frame => frame.type === 'agent_settled').length === 2);
+      if (held && release) { await held.when(); release(); }
+      await framed;
       return lines.flatMap(frame => {
         if (['agent_start', 'turn_start', 'agent_settled'].includes(String(frame.type))) return [String(frame.type)];
         const message = frame.message as { role?: string; content?: Array<{ text?: string }> } | undefined;
@@ -423,7 +456,7 @@ it('pi keeps turn framing for a prompt queued behind a held response', async () 
     } finally { child.kill(); }
   };
   const ordinary = await frames({});
-  const hold = createDeliveryControl(tempRoot(), { kind: 'hold-response', match: 'held one' });
+  const hold = deliveryControl({ kind: 'hold-response', match: 'held one' });
   expect(await frames({ HSQ_MOCK_DELIVERY_CONTROL: hold.path }, hold.release, hold.held)).toEqual(ordinary);
   expect(ordinary.filter(frame => frame.startsWith('user:'))).toEqual(['user:mock:agent-echo held one', 'user:mock:agent-echo held two']);
 }, 60_000);
