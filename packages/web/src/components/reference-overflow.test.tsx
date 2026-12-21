@@ -119,4 +119,101 @@ describe('shared reference overflow', () => {
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
     await waitFor(() => expect(document.activeElement).toBe(trigger))
   })
+  it('does not oscillate when a portaled overflow pill shrinks from +10 to +11', async () => {
+    const twelve = Array.from({ length: 12 }, (_, index) => ({
+      kind: 'PR' as const,
+      number: 5597 - index,
+      url: `https://github.com/o/r/pull/${5597 - index}`,
+    }))
+    // Mimic proportional font widths: `+10` (28.5px) is wider than `+11` (25px), while 2 chips
+    // need 56 + 57 + 4 = 117px. At rowWidth 215 (left 70 -> 145px total):
+    //   with +10: 145 - 28.5 = 116.5 < 117 (2 chips do NOT fit)
+    //   with +11: 145 - 25.0 = 120.0 >= 117 (without per-count width cache, 2 chips look like they fit!)
+    let rowWidth = 215
+    const observers: Array<() => void> = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { observers.push(callback) }
+      observe() {} unobserve() {} disconnect() {}
+    })
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const slot = this.getAttribute('data-slot')
+      const button = document.querySelector<HTMLElement>('[data-slot="fit-overflow"] [data-slot="reference-overflow"]')
+      const overflowWidth = button ? (button.textContent === '+10' ? 28.5 : 25) : 0
+      const left = slot === 'reference-list' ? 70 : 0
+      const width = slot === 'fit-line'
+        ? rowWidth - overflowWidth
+        : slot === 'fit-overflow' || slot === 'reference-overflow'
+          ? overflowWidth
+          : slot === 'pr-chip'
+            ? (this.textContent === '#5597' ? 56 : 57)
+            : 50
+      return { left, right: left + width, width, top: 0, bottom: 16, height: 16, x: left, y: 0, toJSON() {} }
+    })
+    function FittingRow() {
+      const [overflow, setOverflow] = useState<HTMLSpanElement | null>(null)
+      return <><span data-slot="fit-line"><ReferenceList references={twelve} maxVisible={2}
+        taskTitle="Deepening modules" runId="run" plain fitContainer overflowContainer={overflow} /></span>
+        <span data-slot="fit-overflow" ref={setOverflow} /></>
+    }
+    try {
+      const { container } = render(<MemoryRouter><FittingRow /></MemoryRouter>)
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Show all 12 references for Deepening modules' }).textContent).toBe('+11'))
+      expect(container.querySelectorAll('[data-slot="pr-chip"]')).toHaveLength(1)
+      // Re-measuring at the same rowWidth must stay at 1 chip (+11), never bounce back to 2 chips (+10).
+      for (let cycle = 0; cycle < 4; cycle += 1) {
+        act(() => observers.forEach((callback) => callback()))
+        expect(container.querySelectorAll('[data-slot="pr-chip"]')).toHaveLength(1)
+        expect(screen.getByRole('button', { name: 'Show all 12 references for Deepening modules' }).textContent).toBe('+11')
+      }
+      // Growing the row enough to fit both chips AND `+10` plus 1px slack expands cleanly to 2 chips.
+      rowWidth = 217
+      act(() => observers.forEach((callback) => callback()))
+      await waitFor(() => expect(container.querySelectorAll('[data-slot="pr-chip"]')).toHaveLength(2))
+      expect(screen.getByRole('button', { name: 'Show all 12 references for Deepening modules' }).textContent).toBe('+10')
+    } finally {
+      rect.mockRestore()
+      vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+    }
+  })
+  it('does not oscillate when an inline overflow pill shrinks from +10 to +11', async () => {
+    const twelve = Array.from({ length: 12 }, (_, index) => ({
+      kind: 'PR' as const,
+      number: 5597 - index,
+      url: `https://github.com/o/r/pull/${5597 - index}`,
+    }))
+    // Inline overflow: 2 chips + 2 gaps + +10 = 56 + 57 + 8 + 28.5 = 149.5; with +11 = 146.
+    // Available = 218 - 70 = 148: too tight for +10, wide enough for +11.
+    const observers: Array<() => void> = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { observers.push(callback) }
+      observe() {} unobserve() {} disconnect() {}
+    })
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const slot = this.getAttribute('data-slot')
+      const left = slot === 'reference-list' ? 70 : 0
+      const width = slot === 'fit-line'
+        ? 218
+        : slot === 'reference-overflow'
+          ? (this.textContent === '+10' ? 28.5 : 25)
+          : slot === 'pr-chip'
+            ? (this.textContent === '#5597' ? 56 : 57)
+            : 50
+      return { left, right: left + width, width, top: 0, bottom: 16, height: 16, x: left, y: 0, toJSON() {} }
+    })
+    try {
+      const { container } = render(<MemoryRouter><span data-slot="fit-line">
+        <ReferenceList references={twelve} maxVisible={2} taskTitle="Deepening modules" runId="run" plain fitContainer />
+      </span></MemoryRouter>)
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Show all 12 references for Deepening modules' }).textContent).toBe('+11'))
+      expect(container.querySelectorAll('[data-slot="pr-chip"]')).toHaveLength(1)
+      for (let cycle = 0; cycle < 4; cycle += 1) {
+        act(() => observers.forEach((callback) => callback()))
+        expect(container.querySelectorAll('[data-slot="pr-chip"]')).toHaveLength(1)
+        expect(screen.getByRole('button', { name: 'Show all 12 references for Deepening modules' }).textContent).toBe('+11')
+      }
+    } finally {
+      rect.mockRestore()
+      vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+    }
+  })
 })
