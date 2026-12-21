@@ -248,7 +248,7 @@ Squawk follows semver (`0.x` minor bumps may contain breaking changes; `>=1.0.0`
   - **Standalone E2E proof (`packages/cezar/test/e2e/plugin-install-reports.test.ts`):**
     1. Packs `@hearsay-tools/squawk` tarball and installs it into a temp directory outside the repo.
     2. Copies `plugins/reports/` source to a second temp directory outside the repo (no workspace `node_modules` ancestor), installs its `devDependencies` against that `@hearsay-tools/squawk` tarball, builds `plugins/reports/`, and runs both its server and screen unit tests — asserting all pass.
-    3. Removes bundled `dist/features/reports/` from the installed Squawk copy, installs the built Reports package via `hsq plugins install <path> --yes` (and proves without `--yes` in non-TTY it refuses and runs zero plugin code), verifies `hsq plugins --json` shows `reports` with `source: "installed"` and its version, boots Squawk, and verifies Reports routes, navigation, and screen work.
+    3. Removes bundled `dist/features/reports/` from the installed Squawk copy, installs the built Reports package via `hsq plugins install <path> --name reports --yes` (and proves without `--yes` in non-TTY it refuses and runs zero plugin code), verifies `hsq plugins --json` shows `reports` with `source: "installed"` and its version, boots Squawk, and verifies Reports routes, navigation, and screen work.
     4. Runs `hsq plugins remove reports`, restarts Squawk, and verifies `/api/v1/health` and navigation show no Reports item, `/reports` returns 404, and previously published report files remain intact on disk.
 
 ## Plan
@@ -319,7 +319,7 @@ Six slices with **disjoint file sets** (zero shared files between parallel slice
 | Source checkout (`npm run dev` / `tsx src/index.ts`) | Default `bootRuntime()` → `loadBundledFeatures(undefined)` | `loadBundledFeatures` forwards `undefined` to `bundledFeatureFolders()`, which scans `src/features/` and `<repo>/plugins/`, loading `plugins/reports/src/index.ts` as `source: 'bundled'` |
 | Source checkout with explicit `bundledFeaturesDir: empty` | Absent-feature tests (`absent-reports-webhooks-features.test.ts`) | `loadBundledFeatures(empty)` forwards the explicit `empty` path; `bundledFeatureFolders(empty)` scans only `empty` and loads zero bundled features |
 | Standalone `plugins/reports/` unit tests | `vitest` run outside repo against installed `@hearsay-tools/squawk` tarball | Server tests pass via `@hearsay-tools/squawk/plugin/test`; screen tests pass via `@hearsay-tools/squawk/cockpit-kit` + `/cockpit-kit/test` sharing one runtime chunk; zero private repo imports |
-| Host without bundled Reports installs `plugins/reports/` | `hsq plugins install <pkg> --yes` + restart | `hsq plugins --json` lists `reports` with `source: 'installed'` and version; Reports nav, screen, task tab, and live updates match bundled behavior |
+| Host without bundled Reports installs `plugins/reports/` | `hsq plugins install <pkg> --name reports --yes` + restart | `hsq plugins --json` lists `reports` with `source: 'installed'` and version; Reports nav, screen, task tab, and live updates match bundled behavior |
 | Host removes installed Reports package | `hsq plugins remove reports` + restart | Cockpit shows no Reports nav item, `/reports` renders Not found, `/api/v1/p/:id/reports` returns 404, and published report files under `.ai/squawk/runs/<id>-artifacts/` stay intact on disk |
 
 ### Amended rule text (ADR 0070 and ADR 0065)
