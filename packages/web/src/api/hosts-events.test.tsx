@@ -11,6 +11,7 @@ import type { LiveWorkspaceSource } from './live-workspace-source'
 import { createQueryClient } from './query-client'
 import { hostRunDetailKey } from './query-keys'
 import { HOSTS_RUNS_INDEX_QUERY_KEY, hostsRunsIndexSync } from './runs-index-sync'
+import { setApiTransport } from './transport'
 import {
   createDeferred, createQueryWrapper, emitHostEvent, hostSlice, jsonResponse, makeHostProjectsEntry,
   makeHostRunSummary, makeHostsListResponse, makeHostsProjectsResponse, makeHostSummary, makeProject,
@@ -261,8 +262,7 @@ describe('topics transport polling, cold bootstrap retry, detail invalidation, a
     let searchCalls = 0
     let aborted = 0
     let hold: ReturnType<typeof createDeferred> | null = null
-    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
+    setApiTransport((url, init) => {
       if (!url.startsWith('/api/v1/hosts/runs-search?')) return Promise.resolve(jsonResponse({}))
       searchCalls += 1
       const callNum = searchCalls
@@ -276,7 +276,7 @@ describe('topics transport polling, cold bootstrap retry, detail invalidation, a
         truncated: [],
         unanswered: callNum === 1 ? [{ hostId: 'h1', label: 'Lab 1', state: 'unreachable', reason: 'not-connected' }] : [],
       }))
-    }))
+    })
 
     const { result } = renderHook(() => useMainHostsRunsSearch('needle', true), { wrapper })
     await waitFor(() => expect(result.current.data?.unanswered).toHaveLength(1))

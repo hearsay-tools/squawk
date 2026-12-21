@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { Route, Routes, useLocation, useNavigate } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
+import { setApiTransport } from '@/api/transport'
 import { ListDetailScreen, type ListDetailScreenProps } from './index'
 import { cssRules, renderWithCockpitKit } from './test'
 import css from './list-detail-screen.css?raw'
@@ -91,7 +92,7 @@ it('opens a built-in frame, displays literal source, goes Back and clears the po
 })
 
 it('waits for health and declines absent capabilities before requesting data or live demand', async () => {
-  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
+  setApiTransport(() => new Promise(() => {}))
   const fetchPage = vi.fn()
   const { queryClient } = renderWithCockpitKit(<ListDetailScreen {...props} capability="demo" liveTopicPrefix="notes:" fetchPage={fetchPage} />)
   expect(screen.getByRole('status')).toBeTruthy()

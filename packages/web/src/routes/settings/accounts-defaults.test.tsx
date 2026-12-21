@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
@@ -13,6 +13,7 @@ import { RUNNER_IDS, seedRunners } from '@/test/runners.testkit'
 import { makeHealthResponse } from '@/test/multi-host.testkit'
 import { runnerRow, runnerRows } from '@/test/settings-agent-picker.testkit'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
+import { installApiRoutes, jsonResponse, pendingResponse, type ApiRequest } from '@/test/fetch-routes'
 import { chooseOption, selectedValue } from '@/test/option-select.testkit'
 import { AppRoutes } from '@/routes'
 
@@ -25,7 +26,7 @@ import { AppRoutes } from '@/routes'
  * reach the per-repo `/api/v1/config`, which is committable.
  */
 
-let requests: Array<{ method: string; url: string; body?: unknown }> = []
+let requests: readonly ApiRequest[] = []
 
 const ACCOUNTS: AgentProfilesResponse = {
   editable: true,
@@ -91,35 +92,37 @@ function serve({ agentDefaults = {} }: { agentDefaults?: WorkspaceConfigResponse
     },
     agentDefaults,
   }
-  const json = (payload: unknown, status = 200) =>
-    new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } })
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      const method = init?.method ?? 'GET'
-      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined
-      requests.push({ method, url, body })
-      if (url === '/api/v1/workspace/config' && method === 'GET') return json(state)
-      if (url === '/api/v1/workspace/config' && method === 'PUT') {
-        const patch = (body?.agentDefaults ?? {}) as { runner?: string | undefined; models?: Record<string, string | null> }
-        if (patch.runner !== undefined) state.agentDefaults.runner = patch.runner as never
-        if (patch.models) {
-          state.agentDefaults.models = { ...state.agentDefaults.models, ...patch.models } as never
-        }
-        return json(state)
-      }
-      if (url === '/api/v1/workspace/agent-profiles' && method === 'GET') return json(ACCOUNTS)
-      if (url === '/api/v1/providers/status' && method === 'GET') return json(PROVIDERS)
+  const api = installApiRoutes(
+    [
+      { method: 'GET', path: '/api/v1/workspace/config', respond: () => jsonResponse(state) },
+      {
+        method: 'PUT',
+        path: '/api/v1/workspace/config',
+        respond: ({ body }) => {
+          const patch = ((body as Record<string, unknown> | undefined)?.agentDefaults ?? {}) as {
+            runner?: string | undefined
+            models?: Record<string, string | null>
+          }
+          if (patch.runner !== undefined) state.agentDefaults.runner = patch.runner as never
+          if (patch.models) {
+            state.agentDefaults.models = { ...state.agentDefaults.models, ...patch.models } as never
+          }
+          return jsonResponse(state)
+        },
+      },
+      { method: 'GET', path: '/api/v1/workspace/agent-profiles', respond: () => jsonResponse(ACCOUNTS) },
+      { method: 'GET', path: '/api/v1/providers/status', respond: () => jsonResponse(PROVIDERS) },
       // The accounts page also paints per-agent facts from health; an empty answer is a real state
       // (it renders "Checking…") and keeps this file about the defaults block.
-      if (url === '/api/v1/health' && method === 'GET') return json(makeHealthResponse('boot'))
-      if (url.startsWith('/api/v1/open-targets')) return json({ targets: [] })
-      if (url === '/api/v1/models?runner=claude') return json({ runner: 'claude', models: [], source: 'unavailable', stale: false })
-      if (url === '/api/v1/models?runner=codex') return json({ models: [] })
-      return new Promise<never>(() => {})
-    }),
+      { method: 'GET', path: '/api/v1/health', respond: () => jsonResponse(makeHealthResponse('boot')) },
+      { path: /^\/api\/v1\/open-targets/, respond: () => jsonResponse({ targets: [] }) },
+      { path: '/api/v1/models?runner=claude', respond: () => jsonResponse({ runner: 'claude', models: [], source: 'unavailable', stale: false }) },
+      { path: '/api/v1/models?runner=codex', respond: () => jsonResponse({ models: [] }) },
+    ],
+    { unmatched: pendingResponse },
   )
+  requests = api.requests
+  return api
 }
 
 function renderAccounts() {
@@ -151,7 +154,6 @@ const repoConfigWrites = () => requests.filter((r) => r.url === '/api/v1/config'
 afterEach(() => {
   act(() => resetToasts())
   cleanup()
-  vi.unstubAllGlobals()
 })
 
 describe('Agents → Defaults for new projects', () => {
@@ -161,42 +163,31 @@ describe('Agents → Defaults for new projects', () => {
     // `agentDefaults` at all and the block read `.runner` off undefined. Fixed at the client
     // boundary — one place a missing key becomes the empty answer it means — so this guards the
     // whole class rather than the one line that happened to blow up.
-    serve()
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = String(input)
-        requests.push({ method: init?.method ?? 'GET', url })
-        const json = (payload: unknown) =>
-          new Response(JSON.stringify(payload), { headers: { 'content-type': 'application/json' } })
-        if (url === '/api/v1/workspace/config') {
-          return json({
-            browseRoot: '~/',
-            projectsDir: '~/cezar/projects',
-            composerDefaults: {
-              autonomous: null,
-              worktree: null,
-              inheritedAutonomous: 'source-dependent',
-              inheritedWorktree: true,
-            },
-            resources: {
-              maxParallel: 2,
-              maxMonitoringSessions: 2,
-              monitoringWakeIntervalMinutes: null,
-              autoResumeOnUsageLimit: true,
-              memoryLimitMb: null,
-              worktreeRetentionDefault: 10,
-            },
-            // …and no `agentDefaults`.
-          })
-        }
-        if (url === '/api/v1/workspace/agent-profiles') return json(ACCOUNTS)
-        if (url === '/api/v1/providers/status') return json(PROVIDERS)
-        if (url === '/api/v1/health') return json(makeHealthResponse('boot'))
-        if (url.startsWith('/api/v1/open-targets')) return json({ targets: [] })
-        return new Promise<never>(() => {})
-      }),
-    )
+    const api = serve()
+    api.prepend({
+      method: 'GET',
+      path: '/api/v1/workspace/config',
+      respond: () =>
+        jsonResponse({
+          browseRoot: '~/',
+          projectsDir: '~/cezar/projects',
+          composerDefaults: {
+            autonomous: null,
+            worktree: null,
+            inheritedAutonomous: 'source-dependent',
+            inheritedWorktree: true,
+          },
+          resources: {
+            maxParallel: 2,
+            maxMonitoringSessions: 2,
+            monitoringWakeIntervalMinutes: null,
+            autoResumeOnUsageLimit: true,
+            memoryLimitMb: null,
+            worktreeRetentionDefault: 10,
+          },
+          // …and no `agentDefaults`.
+        }),
+    })
     renderAccounts()
 
     await waitFor(() => expect(rows()).toHaveLength(RUNNER_IDS.length))

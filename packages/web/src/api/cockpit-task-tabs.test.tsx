@@ -6,6 +6,7 @@ import type { CockpitTaskTab, CockpitTaskTabGroup } from '@open-mercato/cezar-ap
 import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { useCockpitTaskTabs } from './cockpit-task-tabs'
 import { queryKeys } from './query-keys'
+import { setApiTransport, type ApiTransport } from './transport'
 
 const runId = '93d9b907-7b9c-4cdb-bac4-414f40ab64eb'
 const A_ID = 'a38758b1-daa2-48e0-a9ac-021da66a2601'
@@ -33,7 +34,6 @@ const body = (tabGroups: CockpitTaskTabGroup[]) => Response.json({ lines: [], ta
 
 afterEach(() => {
   cleanup()
-  vi.unstubAllGlobals()
   setApiScope(null)
   onlineManager.setOnline(true)
 })
@@ -46,8 +46,8 @@ function setupClient() {
 }
 
 it('answers on the first read for a direct visit to a missing artifact without a second fetch', async () => {
-  const fetcher = vi.fn().mockResolvedValueOnce(body([group([artifactTab(B_ID, 'B')])]))
-  vi.stubGlobal('fetch', fetcher)
+  const fetcher = vi.fn<ApiTransport>().mockResolvedValueOnce(body([group([artifactTab(B_ID, 'B')])]))
+  setApiTransport(fetcher)
   const { client, wrapper } = setupClient()
   const { result } = renderHook(() => useCockpitTaskTabs(runId, C_ID), { wrapper })
   await waitFor(() => expect(result.current.hasArtifact).toBe(false))
@@ -57,11 +57,11 @@ it('answers on the first read for a direct visit to a missing artifact without a
 
 it('refetches once when navigating from a cached task to a newly published or missing artifact', async () => {
   let resolveSecond!: (res: Response) => void
-  const fetcher = vi.fn()
+  const fetcher = vi.fn<ApiTransport>()
     .mockResolvedValueOnce(body([group([artifactTab(B_ID, 'B')])]))
     .mockReturnValueOnce(new Promise<Response>(resolve => { resolveSecond = resolve }))
     .mockResolvedValueOnce(body([group([artifactTab(B_ID, 'B')])]))
-  vi.stubGlobal('fetch', fetcher)
+  setApiTransport(fetcher)
   const { client, wrapper } = setupClient()
   const { result, rerender } = renderHook(
     ({ artifactId }: { artifactId?: string }) => useCockpitTaskTabs(runId, artifactId),
@@ -83,8 +83,8 @@ it('refetches once when navigating from a cached task to a newly published or mi
 })
 
 it('matches older snapshot IDs through matchIds without triggering a refetch or redirect', async () => {
-  const fetcher = vi.fn().mockResolvedValueOnce(body([group([artifactTab(A_ID, 'A', [A_ID, OLDER_ID])])]))
-  vi.stubGlobal('fetch', fetcher)
+  const fetcher = vi.fn<ApiTransport>().mockResolvedValueOnce(body([group([artifactTab(A_ID, 'A', [A_ID, OLDER_ID])])]))
+  setApiTransport(fetcher)
   const { client, wrapper } = setupClient()
   const { result } = renderHook(() => useCockpitTaskTabs(runId, OLDER_ID), { wrapper })
   await waitFor(() => expect(result.current.hasArtifact).toBe(true))
@@ -101,8 +101,8 @@ it('keeps hasArtifact undefined when no artifact provider is loaded, when a prov
     new Response(JSON.stringify({ error: 'failed' }), { status: 500 }),
   ]) {
     cleanup()
-    const fetcher = vi.fn().mockResolvedValueOnce(response)
-    vi.stubGlobal('fetch', fetcher)
+    const fetcher = vi.fn<ApiTransport>().mockResolvedValueOnce(response)
+    const restore = setApiTransport(fetcher)
     const { client, wrapper } = setupClient()
     const { result } = renderHook(() => useCockpitTaskTabs(runId, C_ID), { wrapper })
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1))
@@ -110,12 +110,13 @@ it('keeps hasArtifact undefined when no artifact provider is loaded, when a prov
     expect(result.current.hasArtifact).toBeUndefined()
     expect(fetcher).toHaveBeenCalledTimes(1)
     client.clear()
+    restore()
   }
 })
 
 it('never treats a stale pre-mount cache or offline pause as authoritative until a fresh read succeeds', async () => {
-  const fetcher = vi.fn().mockResolvedValueOnce(body([group([artifactTab(B_ID, 'B')])]))
-  vi.stubGlobal('fetch', fetcher)
+  const fetcher = vi.fn<ApiTransport>().mockResolvedValueOnce(body([group([artifactTab(B_ID, 'B')])]))
+  setApiTransport(fetcher)
   onlineManager.setOnline(false)
   const { client, wrapper } = setupClient()
   client.setQueryData(queryKeys.runs.cockpitItems(runId), { lines: [], tabGroups: [group([artifactTab(B_ID, 'B')])] })
@@ -131,10 +132,10 @@ it('never treats a stale pre-mount cache or offline pause as authoritative until
 })
 
 it('does not treat a manual live cache patch after a failed read as authoritative until a real read succeeds', async () => {
-  const fetcher = vi.fn()
+  const fetcher = vi.fn<ApiTransport>()
     .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'store unavailable' }), { status: 409 }))
     .mockResolvedValueOnce(body([group([artifactTab(B_ID, 'B')])]))
-  vi.stubGlobal('fetch', fetcher)
+  setApiTransport(fetcher)
   const { client, wrapper } = setupClient()
   const key = queryKeys.runs.cockpitItems(runId)
   client.setQueryData(key, { lines: [], tabGroups: [group([artifactTab(B_ID, 'B')])] })

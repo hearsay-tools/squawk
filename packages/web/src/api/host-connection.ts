@@ -337,6 +337,26 @@ export function observeGatewayResponse(url: string, response: Response, parsedEr
   }
 }
 
+/**
+ * Observe an HTTP response for active remote host gateway state updates.
+ * Awaits the cloned body for 409 and 502 responses so host-connection and `onlineManager`
+ * update before callers react to the response.
+ */
+export async function observeGateway(url: string, response: Response): Promise<void> {
+  if (response.ok || (response.status >= 400 && response.status < 500 && response.status !== 409)) {
+    observeGatewayResponse(url, response)
+  } else if (response.status === 502 || response.status === 409) {
+    const text = await response.clone().text().catch(() => '')
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(text)
+    } catch {
+      // Non-JSON proxy or upstream error body.
+    }
+    observeGatewayResponse(url, response, parsed)
+  }
+}
+
 export function useHostConnection(): HostConnectionSnapshot {
   return useSyncExternalStore(subscribeHostConnection, getHostConnectionSnapshot, () => CONNECTED_SNAPSHOT)
 }

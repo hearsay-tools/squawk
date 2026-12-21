@@ -1,10 +1,11 @@
 import { cleanup, screen } from '@testing-library/react'
 import { useLocation } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
+import { setApiTransport, type ApiTransport } from '@/api/transport'
 import { pluginApiRequest, useActiveProjectId, useCapabilityAvailability, useRunners } from './index'
 import { createCockpitTestClient, cssRules, renderWithCockpitKit, seedCockpitTestState } from './test'
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup() })
 
 it('seeds isolated query clients with the same keys as the cockpit', () => {
   const client = createCockpitTestClient()
@@ -22,8 +23,8 @@ it('seeds isolated query clients with the same keys as the cockpit', () => {
 })
 
 it('scopes the router, hook data and request stub to the mounted screen', async () => {
-  const fetch = vi.fn().mockResolvedValue(Response.json({ real: true }))
-  vi.stubGlobal('fetch', fetch)
+  const transport = vi.fn<ApiTransport>().mockResolvedValue(Response.json({ real: true }))
+  setApiTransport(transport)
   function Probe() {
     return <p>{useActiveProjectId()} {useLocation().search} {useCapabilityAvailability('demo')} {useRunners().data?.runners.length}</p>
   }
@@ -35,7 +36,7 @@ it('scopes the router, hook data and request stub to the mounted screen', async 
   await expect(pluginApiRequest('/demo', { method: 'POST', body: { id: 1 } })).resolves.toEqual({ saved: true })
   expect(handler).toHaveBeenCalledWith(expect.objectContaining({ url: '/api/v1/p/one/demo', method: 'POST', body: { id: 1 } }))
   await expect(pluginApiRequest('/demo')).rejects.toMatchObject({ status: 404 })
-  expect(fetch).not.toHaveBeenCalled()
+  expect(transport).not.toHaveBeenCalled()
   view.unmount()
   await expect(pluginApiRequest('/demo')).resolves.toEqual({ real: true })
 })

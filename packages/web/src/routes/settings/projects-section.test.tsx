@@ -1,12 +1,13 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { queryKeys, workspaceQueryKeys } from '@/api/queries'
 import { createQueryClient } from '@/api/query-client'
 import type { ProjectListEntry, ProjectsResponse, WorkspaceConfigResponse } from '@open-mercato/cezar-api-client'
 import { Toaster, resetToasts } from '@/components/ui/toaster'
+import { installApiRoutes, jsonResponse, pendingResponse, type ApiRequest } from '@/test/fetch-routes'
 import { chooseOption, selectedValue } from '@/test/option-select.testkit'
 import { AppRoutes } from '@/routes'
 
@@ -24,9 +25,31 @@ import { AppRoutes } from '@/routes'
  *   touched) is pinned in src/server/projects-api.test.ts.
  */
 
-let requests: Array<{ method: string; url: string; body?: unknown }> = []
+let requests: readonly ApiRequest[] = []
 /** Set by a test to make every subsequent PATCH answer 400 with this message. */
 let failPatches: string | null = null
+
+function applyProjectPatch(entry: ProjectListEntry, body: unknown): void {
+  if (!body || typeof body !== 'object') return
+  const patch = body as Record<string, unknown>
+  // Mirrors the route: each key applies only when the body NAMED it, so a tags-only
+  // PATCH must leave maxParallel alone (and vice versa).
+  if ('maxParallel' in patch) {
+    if (patch.maxParallel === null) delete entry.maxParallel
+    else entry.maxParallel = patch.maxParallel as number
+  }
+  if ('tags' in patch) {
+    const raw = Array.isArray(patch.tags) ? (patch.tags as string[]) : []
+    // The server normalizes (trim, case-insensitive dedupe, sort) before storing.
+    const bySpelling = new Map<string, string>()
+    for (const tag of raw.map((t) => t.trim()).filter(Boolean)) {
+      if (!bySpelling.has(tag.toLowerCase())) bySpelling.set(tag.toLowerCase(), tag)
+    }
+    const tags = [...bySpelling.values()].sort((a, b) => a.localeCompare(b))
+    if (tags.length === 0) delete entry.tags
+    else entry.tags = tags
+  }
+}
 
 const PROJECTS: ProjectListEntry[] = [
   {
@@ -102,58 +125,50 @@ function serve(answers: Answers = {}) {
       worktreeRetentionDefault: 10,
     },
   }
-  const json = (payload: unknown, status = 200) =>
-    new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } })
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      const method = init?.method ?? 'GET'
-      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined
-      requests.push({ method, url, body })
-      if (url === '/api/v1/projects' && method === 'GET') return json(registry)
-      if (url === '/api/v1/workspace/config' && method === 'GET') return json(config)
-      if (url === '/api/v1/workspace/config' && method === 'PUT') {
-        if (answers.putConfig) return json(answers.putConfig.payload, answers.putConfig.status)
-        config.browseRoot = String(body?.browseRoot ?? config.browseRoot)
-        config.projectsDir = String(body?.projectsDir ?? config.projectsDir)
-        return json(config)
-      }
-      if (url.startsWith('/api/v1/projects/') && method === 'PATCH') {
-        if (failPatches) return json({ error: failPatches }, 400)
-        const id = url.split('/').pop() ?? ''
-        const entry = registry.projects.find((p) => p.id === id)
-        if (!entry) return json({ error: `unknown project: ${id}` }, 404)
-        // Mirrors the route: each key applies only when the body NAMED it, so a tags-only
-        // PATCH must leave maxParallel alone (and vice versa).
-        if (body && 'maxParallel' in body) {
-          const mp = body.maxParallel
-          if (mp === null) delete entry.maxParallel
-          else entry.maxParallel = mp as number
-        }
-        if (body && 'tags' in body) {
-          const raw = Array.isArray(body.tags) ? (body.tags as string[]) : []
-          // The server normalizes (trim, case-insensitive dedupe, sort) before storing.
-          const bySpelling = new Map<string, string>()
-          for (const tag of raw.map((t) => t.trim()).filter(Boolean)) {
-            if (!bySpelling.has(tag.toLowerCase())) bySpelling.set(tag.toLowerCase(), tag)
+  const api = installApiRoutes(
+    [
+      { method: 'GET', path: '/api/v1/projects', respond: () => jsonResponse(registry) },
+      { method: 'GET', path: '/api/v1/workspace/config', respond: () => jsonResponse(config) },
+      {
+        method: 'PUT',
+        path: '/api/v1/workspace/config',
+        respond: ({ body }) => {
+          if (answers.putConfig) return jsonResponse(answers.putConfig.payload, answers.putConfig.status)
+          const patch = (body ?? {}) as Record<string, unknown>
+          config.browseRoot = String(patch.browseRoot ?? config.browseRoot)
+          config.projectsDir = String(patch.projectsDir ?? config.projectsDir)
+          return jsonResponse(config)
+        },
+      },
+      {
+        method: 'PATCH',
+        path: /^\/api\/v1\/projects\/([^/]+)$/,
+        respond: ({ body }, match) => {
+          if (failPatches) return jsonResponse({ error: failPatches }, 400)
+          const id = match![1]!
+          const entry = registry.projects.find((p) => p.id === id)
+          if (!entry) return jsonResponse({ error: `unknown project: ${id}` }, 404)
+          applyProjectPatch(entry, body)
+          return jsonResponse({ project: entry })
+        },
+      },
+      {
+        method: 'DELETE',
+        path: /^\/api\/v1\/projects\/([^/]+)$/,
+        respond: (_req, match) => {
+          const id = match![1]!
+          const answer = answers.del ?? { status: 200, payload: { removed: true, id } }
+          if (answer.status === 200) {
+            registry.projects = registry.projects.filter((p) => p.id !== id)
           }
-          const tags = [...bySpelling.values()].sort((a, b) => a.localeCompare(b))
-          if (tags.length === 0) delete entry.tags
-          else entry.tags = tags
-        }
-        return json({ project: entry })
-      }
-      if (url.startsWith('/api/v1/projects/') && method === 'DELETE') {
-        const answer = answers.del ?? { status: 200, payload: { removed: true, id: url.split('/').pop() } }
-        if (answer.status === 200) {
-          registry.projects = registry.projects.filter((p) => !url.endsWith(`/${p.id}`))
-        }
-        return json(answer.payload, answer.status)
-      }
-      return new Promise<never>(() => {})
-    }),
+          return jsonResponse(answer.payload, answer.status)
+        },
+      },
+    ],
+    { unmatched: pendingResponse },
   )
+  requests = api.requests
+  return api
 }
 
 /** Seeds the step-3.2 route gates so the (unscoped) global settings shell renders immediately. */
@@ -219,7 +234,6 @@ const suggestions = () =>
 afterEach(() => {
   act(() => resetToasts())
   cleanup()
-  vi.unstubAllGlobals()
 })
 
 describe('Global settings → Projects', () => {
@@ -298,7 +312,7 @@ describe('Global settings → Projects', () => {
     fireEvent.change(rootInput()!, { target: { value: '~/code' } })
     fireEvent.click(saveRoot()!)
     await waitFor(() =>
-      expect(requests.filter((r) => r.method === 'PUT' && r.url === '/api/v1/workspace/config')).toEqual([
+      expect(requests.filter((r) => r.method === 'PUT' && r.url === '/api/v1/workspace/config')).toMatchObject([
         { method: 'PUT', url: '/api/v1/workspace/config', body: { projectsDir: '~/code' } },
       ]),
     )
@@ -323,7 +337,7 @@ describe('Global settings → Projects', () => {
     fireEvent.change(browseInput()!, { target: { value: '~/source' } })
     fireEvent.click(saveBrowse()!)
     await waitFor(() =>
-      expect(requests.filter((r) => r.method === 'PUT' && r.url === '/api/v1/workspace/config')).toEqual([
+      expect(requests.filter((r) => r.method === 'PUT' && r.url === '/api/v1/workspace/config')).toMatchObject([
         { method: 'PUT', url: '/api/v1/workspace/config', body: { browseRoot: '~/source' } },
       ]),
     )
@@ -390,7 +404,7 @@ describe('Global settings → Projects', () => {
     // Choosing a number PATCHes the per-project ceiling…
     await chooseOption(select!, '1')
     await waitFor(() =>
-      expect(patches()).toEqual([
+      expect(patches()).toMatchObject([
         { method: 'PATCH', url: '/api/v1/projects/shop-backend', body: { maxParallel: 1 } },
       ]),
     )
@@ -401,7 +415,7 @@ describe('Global settings → Projects', () => {
     // Selecting "Inherit" clears the override with an explicit null.
     await chooseOption(maxParallelSelect('shop-backend')!, /^Inherit workspace/)
     await waitFor(() =>
-      expect(patches().at(-1)).toEqual({
+      expect(patches().at(-1)).toMatchObject({
         method: 'PATCH',
         url: '/api/v1/projects/shop-backend',
         body: { maxParallel: null },
@@ -425,7 +439,7 @@ describe('Global settings → Projects', () => {
       fireEvent.keyDown(tagInput('shop-backend')!, { key: 'Enter' })
 
       await waitFor(() =>
-        expect(patches()).toEqual([
+        expect(patches()).toMatchObject([
           { method: 'PATCH', url: '/api/v1/projects/shop-backend', body: { tags: ['storefront'] } },
         ]),
       )

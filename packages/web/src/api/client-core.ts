@@ -1,6 +1,7 @@
 import { defined } from '@open-mercato/cezar-api-client/contract/defined'
 import { invalidateLiveReads } from './live-coordinator'
-import { observeGatewayResponse } from './host-connection'
+import { observeGateway } from './host-connection'
+import { isTransportPassthroughError, performTransportFetch, type ApiTransportChannel } from './transport'
 import { getMainApiBaseUrl } from '@/lib/host-context'
 import type { ActivityAppType, HostsAppType, WorkerDestroyWork, OkJson } from '@open-mercato/cezar-api-client'
 import {
@@ -332,23 +333,19 @@ export async function unwrapValidated<R extends ClientResponse<unknown, number, 
  * convert unreachable transport failures to status-0 ApiError, and rethrow caller aborts
  * unchanged.
  */
-export async function fetchOrThrow(url: string, init?: RequestInit, hostId?: string | undefined): Promise<Response> {
+export async function fetchOrThrow(
+  url: string,
+  init?: RequestInit,
+  hostId?: string | undefined,
+  channel: ApiTransportChannel = 'cockpit',
+): Promise<Response> {
   try {
-    const response = await fetch(url, { ...init, credentials: 'include' })
-    if (response.ok) {
-      observeGatewayResponse(url, response)
-      if (init?.method && !['GET', 'HEAD'].includes(init.method.toUpperCase())) invalidateLiveReads()
-    } else if (response.status === 502 || response.status === 409) {
-      // Await the cloned body before returning so host-connection and onlineManager update
-      // before any caller (e.g. unwrap / TanStack Query) throws on this response.
-      const body = await response.clone().text().catch(() => '')
-      observeGatewayResponse(url, response, parseJson(body))
-    } else if (response.status >= 400 && response.status < 500) {
-      observeGatewayResponse(url, response)
-    }
+    const response = await performTransportFetch(url, { ...init, credentials: 'include' }, channel)
+    await observeGateway(url, response)
+    if (response.ok && init?.method && !['GET', 'HEAD'].includes(init.method.toUpperCase())) invalidateLiveReads()
     return response
   } catch (cause) {
-    if (cause instanceof DOMException && cause.name === 'AbortError') throw cause
+    if (isTransportPassthroughError(cause)) throw cause
     throw new ApiError(0, `cannot reach the Squawk server (${url})`, { hostId, cause })
   }
 }

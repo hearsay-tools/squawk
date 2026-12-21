@@ -6,6 +6,7 @@ import { ACTIVITY_READ_MS, UNEXPECTED_ACTIVITY, activityQueryKey, useActivityLiv
 import { configureLiveSession, resetLiveSession } from './live-coordinator'
 import { LIVE_CHANNEL_REFUSED, LIVE_PROTOCOL } from './live-protocol'
 import { createQueryClient } from './query-client'
+import { setApiTransport, type ApiTransport } from './transport'
 import { run } from '@/routes/activity/activity.testkit'
 
 class Worker {
@@ -26,15 +27,17 @@ const readPath = '/api/v1/workspace/activity?project=shop'
 let served = 'first'
 /** When set, the activity route refuses the read with this answer. */
 let refusal: { status: number; error: string } | undefined
+let fetchMock: ReturnType<typeof vi.fn<ApiTransport>>
 beforeEach(() => {
   vi.useFakeTimers()
   Worker.all = []
   served = 'first'
   refusal = undefined
   vi.stubGlobal('SharedWorker', Worker)
-  vi.stubGlobal('fetch', vi.fn(async () => refusal
+  fetchMock = vi.fn<ApiTransport>(async () => refusal
     ? new Response(JSON.stringify({ error: refusal.error }), { status: refusal.status })
-    : new Response(JSON.stringify(snapshot(served)))))
+    : new Response(JSON.stringify(snapshot(served))))
+  setApiTransport(fetchMock)
   Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
 })
 afterEach(() => { cleanup(); resetLiveSession(); vi.useRealTimers(); vi.unstubAllGlobals() })
@@ -49,7 +52,7 @@ function mount(scope: ActivityScope = shop) {
   return { client, hook, title, project }
 }
 
-const reads = () => vi.mocked(fetch).mock.calls.filter(([path]) => String(path) === readPath)
+const reads = () => fetchMock.mock.calls.filter(([path]) => path === readPath)
 /** The demands the document last handed the shared worker. */
 const synced = (worker: Worker) => {
   const sync = worker.port.postMessage.mock.calls.map(([message]) => message as { type: string; epoch: number; entries: Array<{ id: string; demand: { kind: string; topic?: string } }> })
@@ -83,7 +86,7 @@ describe('useActivityLive', () => {
 
   it('keeps a topic snapshot when an older initial read answers after it', async () => {
     let answer!: (response: Response) => void
-    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { answer = resolve })))
+    setApiTransport(() => new Promise<Response>((resolve) => { answer = resolve }))
     configureLiveSession({ bootProject: 'boot', apiBase: '' })
     const { title } = mount()
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
@@ -101,7 +104,7 @@ describe('useActivityLive', () => {
   })
 
   it('never lets a delayed older topic frame replace a newer snapshot', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(snapshot('read', '2026-11-05T00:00:05.000Z')))))
+    setApiTransport(async () => new Response(JSON.stringify(snapshot('read', '2026-11-05T00:00:05.000Z'))))
     configureLiveSession({ bootProject: 'boot', apiBase: '' })
     const { title } = mount()
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
@@ -133,7 +136,7 @@ describe('useActivityLive', () => {
     mount({ kind: 'workspace' })
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
     expect(synced(Worker.all[0]!).entries.map((entry) => entry.demand)).toEqual([{ kind: 'topic', topic: 'activity:workspace' }])
-    expect(vi.mocked(fetch)).toHaveBeenCalledWith('/api/v1/workspace/activity', expect.anything())
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/workspace/activity', expect.anything())
   })
 
   it.each([
@@ -211,7 +214,7 @@ describe('useActivityLive', () => {
   })
 
   it('reports a read that fails the contract as the query error', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ generatedAt: 'x', projects: 'nope' }))))
+    setApiTransport(async () => new Response(JSON.stringify({ generatedAt: 'x', projects: 'nope' })))
     configureLiveSession({ bootProject: 'boot', apiBase: '' })
     const { client } = mount()
     // The query client retries a failed read once; the second answer is just as malformed.

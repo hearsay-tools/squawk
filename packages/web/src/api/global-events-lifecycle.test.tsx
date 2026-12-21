@@ -7,6 +7,7 @@ import { useGlobalEvents } from './global-events'
 import { configureLiveSession, resetLiveSession } from './live-coordinator'
 import { createQueryClient } from './query-client'
 import { queryKeys, useArtifacts, useCockpitTaskItems } from './queries'
+import { setApiTransport, type ApiTransport } from './transport'
 
 class Worker {
   static all: Worker[] = []
@@ -36,7 +37,8 @@ it.each([true, false].flatMap(shared => ['visibility', 'bfcache', 'freeze'].map(
   expect(Worker.all).toHaveLength(shared ? 1 : 0)
   const invalidation = vi.spyOn(client, 'invalidateQueries')
   let authenticate!: (response: Response) => void
-  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(resolve => { authenticate = resolve })))
+  const fetchMock = vi.fn<ApiTransport>(() => new Promise<Response>(resolve => { authenticate = resolve }))
+  setApiTransport(fetchMock)
   act(() => {
     if (lifecycle === 'visibility') {
       Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
@@ -52,7 +54,7 @@ it.each([true, false].flatMap(shared => ['visibility', 'bfcache', 'freeze'].map(
     } else if (lifecycle === 'bfcache') window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
     else document.dispatchEvent(new Event('resume'))
   })
-  expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/v1/health', expect.objectContaining({ credentials: 'include' }))
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/v1/health', expect.objectContaining({ credentials: 'include' }))
   expect(invalidation).not.toHaveBeenCalled()
   expect(Worker.all).toHaveLength(shared ? 1 : 0)
   await act(async () => {
@@ -87,8 +89,7 @@ it('refreshes cockpit-items and artifact version lists during finite periodic po
   let versions = [v1]
   let artifactReads = 0
   let itemReads = 0
-  vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+  setApiTransport(async (url) => {
     if (url.endsWith('/runs/r1/artifacts')) {
       artifactReads += 1
       return new Response(JSON.stringify({ artifacts: versions }), { status: 200, headers: { 'content-type': 'application/json' } })
@@ -102,7 +103,7 @@ it('refreshes cockpit-items and artifact version lists during finite periodic po
       }), { status: 200, headers: { 'content-type': 'application/json' } })
     }
     return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } })
-  }))
+  })
 
   client.setQueryData(queryKeys.runs.diff('r1'), { files: [] })
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>

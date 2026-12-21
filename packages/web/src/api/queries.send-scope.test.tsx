@@ -6,12 +6,13 @@ import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { configureLiveSession, resetLiveSession } from './live-coordinator'
 import { createQueryClient } from './query-client'
 import { useContinueRun, useSendMessage } from './queries'
+import { setApiTransport, type ApiTransport } from './transport'
 
 // Send and continue refresh the run's own project and the current scope (hearsay-tools/cezarion#2327).
-const fetchMock = vi.fn<typeof fetch>()
+const fetchMock = vi.fn<ApiTransport>()
 
 beforeEach(() => {
-  vi.stubGlobal('fetch', fetchMock)
+  setApiTransport(fetchMock)
   configureLiveSession({ bootProject: 'boot', apiBase: '' })
   setApiScope('active')
 })
@@ -20,7 +21,6 @@ afterEach(() => {
   cleanup()
   resetLiveSession()
   fetchMock.mockReset()
-  vi.unstubAllGlobals()
   setApiScope(null)
 })
 

@@ -9,6 +9,7 @@ import { LIVE_PROTOCOL } from './live-protocol'
 import type { LiveWorkspaceSource } from './live-workspace-source'
 import { createQueryClient } from './query-client'
 import { HOSTS_RUNS_INDEX_QUERY_KEY, type HostsRunsIndexSync } from './runs-index-sync'
+import { setApiTransport } from './transport'
 import {
   jsonResponse, makeHostRunEntry, makeHostRunSummary, makeHostRunsIndexState, makeHostsRunsIndexResponse,
 } from '@/test/multi-host.testkit'
@@ -108,11 +109,10 @@ export function stubFetchUrls(
   respond: (url: string, init?: RequestInit) => Response | Promise<Response>,
 ): string[] {
   const urls: string[] = []
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input)
+  setApiTransport(async (url, init) => {
     urls.push(url)
     return respond(url, init)
-  }))
+  })
   return urls
 }
 
@@ -124,8 +124,7 @@ export function stubAskGatewayFetch() {
   const posted: string[] = []
   let messagesCalls = 0
   let continueAttempts = 0
-  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input)
+  setApiTransport(async (url, init) => {
     if (init?.method === 'POST') posted.push(url)
     if (url.endsWith('/continue')) {
       continueAttempts += 1
@@ -139,6 +138,6 @@ export function stubAskGatewayFetch() {
         : jsonResponse({ error: 'session closed' }, 409)
     }
     return jsonResponse({})
-  }))
+  })
   return { posted, continueCount: () => continueAttempts }
 }

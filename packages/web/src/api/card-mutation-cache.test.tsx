@@ -11,10 +11,11 @@ import { resetCardDockMemoryForTests, TODO_TAB_ID, useCardDockState } from '@/li
 import { configureLiveSession, resetLiveSession } from './live-coordinator'
 import { createQueryClient } from './query-client'
 import { useDismissRunCard, useProjectRun, useSubmitRunCard } from './queries'
+import { setApiTransport, type ApiTransport } from './transport'
 
 // A card the server answered never reads as open while the run detail refetch is in flight
 // (hearsay-tools/squawk#5328).
-const fetchMock = vi.fn<typeof fetch>()
+const fetchMock = vi.fn<ApiTransport>()
 
 const PHASE = cardPhaseSchema.enum
 
@@ -62,9 +63,8 @@ const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200
 /** Answer card POSTs at once; hold every run detail GET until the test releases them. */
 function serve() {
   const heldReads: ((response: Response) => void)[] = []
-  fetchMock.mockImplementation((input, init) => {
-    const url = String(input instanceof Request ? input.url : input)
-    const method = input instanceof Request ? input.method : init?.method ?? 'GET'
+  fetchMock.mockImplementation((url, init) => {
+    const method = init?.method ?? 'GET'
     const answered = /\/cards\/([^/]+)\/(submit|dismiss)$/.exec(url)
     if (method === 'POST' && answered) {
       const open = [qCard, qStart, qManual, qNote].find(entry => entry.id === decodeURIComponent(answered[1]!))!
@@ -108,7 +108,7 @@ function renderDock(cards: SupervisorCard[]) {
 }
 
 beforeEach(() => {
-  vi.stubGlobal('fetch', fetchMock)
+  setApiTransport(fetchMock)
   configureLiveSession({ bootProject: 'boot', apiBase: '' })
   setApiScope('p')
 })
@@ -118,7 +118,6 @@ afterEach(() => {
   resetCardDockMemoryForTests()
   resetLiveSession()
   fetchMock.mockReset()
-  vi.unstubAllGlobals()
   setApiScope(null)
 })
 

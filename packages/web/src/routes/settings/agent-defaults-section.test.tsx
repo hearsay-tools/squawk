@@ -15,6 +15,7 @@ import type {
   RepoResponse,
   Runner,
 } from '@open-mercato/cezar-api-client'
+import { installApiRoutes, jsonResponse, pendingResponse, type ApiRequest } from '@/test/fetch-routes'
 import { chooseOption, openOptions, optionValues, selectedValue } from '@/test/option-select.testkit'
 import { RUNNER_IDS, seedRunners } from '@/test/runners.testkit'
 import { findRunnerRadio, openRunnerPicker, runnerRadio, runnerRow, runnerRows } from '@/test/settings-agent-picker.testkit'
@@ -108,7 +109,22 @@ function applySelection(
   return { selections, projectSelections }
 }
 
-let requests: Array<{ method: string; url: string; body?: unknown }> = []
+function applyConfigPatch(state: ConfigResponse, body: unknown): void {
+  if (!body || typeof body !== 'object') return
+  const patch = body as Record<string, unknown>
+  if (patch.defaultRunner !== undefined) state.defaultRunner = patch.defaultRunner as Runner
+  if (patch.baseBranch !== undefined) state.baseBranch = (patch.baseBranch as string | null) || null
+  if (patch.systemPrompt !== undefined) state.systemPrompt = (patch.systemPrompt as string | null) || null
+  if (patch.liveTitleUpdates !== undefined) state.liveTitleUpdates = patch.liveTitleUpdates as boolean | null
+  if (patch.reviewGate !== undefined) state.reviewGate = patch.reviewGate as boolean | null
+  if (!patch.defaultModels) return
+  for (const [runner, model] of Object.entries(patch.defaultModels as Record<string, string | null>)) {
+    if (!model) delete state.defaultModels[runner as Runner]
+    else state.defaultModels[runner as Runner] = model
+  }
+}
+
+let requests: readonly ApiRequest[] = []
 
 function serve({
   config = {},
@@ -181,70 +197,76 @@ function serve({
     effectiveSpawnGrant: { kinds: ['owned-isolated', 'shared'], live: 32, children: { kinds: ['shared'], live: 1 } },
     ...config,
   }
-  const json = (payload: unknown, status = 200) =>
-    new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } })
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      const method = init?.method ?? 'GET'
-      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined
-      requests.push({ method, url, body })
-      if (url === '/api/v1/config' && method === 'GET') return json(state)
-      if (url === '/api/v1/providers/status' && method === 'GET') {
-        if (providerStatusPending) return new Promise<never>(() => {})
-        if (providerStatusReads++ > 0 && providerStatusAfterFirstError) {
-          return json({ error: providerStatusAfterFirstError }, 500)
-        }
-        return json(providerStatus, providerStatusCode)
-      }
-      if (url === '/api/v1/providers/status?refresh=1' && method === 'GET') {
-        return json(providerStatus, providerStatusCode)
-      }
-      if (url === '/api/v1/config' && method === 'PUT') {
-        if (putStatus !== 200) return json({ error: putError }, putStatus)
-        // The server's merge semantics, mimicked: null clears, defaultModels merges per runner.
-        if (body?.defaultRunner !== undefined) state.defaultRunner = body.defaultRunner as Runner
-        if (body?.baseBranch !== undefined) state.baseBranch = (body.baseBranch as string | null) || null
-        if (body?.systemPrompt !== undefined) {
-          state.systemPrompt = (body.systemPrompt as string | null) || null
-        }
-        if (body?.liveTitleUpdates !== undefined) {
-          state.liveTitleUpdates = body.liveTitleUpdates as boolean | null
-        }
-        if (body?.reviewGate !== undefined) {
-          state.reviewGate = body.reviewGate as boolean | null
-        }
-        if (body?.defaultModels !== undefined) {
-          for (const [runner, model] of Object.entries(body.defaultModels as Record<string, string | null>)) {
-            if (model === null || model === '') delete state.defaultModels[runner as Runner]
-            else state.defaultModels[runner as Runner] = model
+  const api = installApiRoutes(
+    [
+      { method: 'GET', path: '/api/v1/config', respond: () => jsonResponse(state) },
+      {
+        method: 'GET',
+        path: '/api/v1/providers/status',
+        respond: () => {
+          if (providerStatusPending) return pendingResponse({ method: 'GET', url: '/api/v1/providers/status', headers: new Headers(), signal: null })
+          if (providerStatusReads++ > 0 && providerStatusAfterFirstError) {
+            return jsonResponse({ error: providerStatusAfterFirstError }, 500)
           }
-        }
-        return json(state)
-      }
-      if (url === '/api/v1/repo' && method === 'GET') return repoRead ? repoRead() : json(REPO)
-      if (url === '/api/v1/workspace/agent-profiles' && method === 'GET' && agentProfiles) {
-        // Served from the mutable copy, so a PUT is visible to the refetch the mutation triggers —
-        // which is how the real store behaves, and the only way to assert what the pane shows AFTER
-        // a pick rather than just what it sent.
-        return json({ ...agentProfiles, selections, projectSelections })
-      }
-      if (url === '/api/v1/workspace/agent-profiles/selection' && method === 'PUT') {
-        return json(applySelection(selections, projectSelections, body as { provider: string; profileId: string | null }, agentProfiles?.editable !== false))
-      }
-      if (url === '/api/v1/projects' && method === 'GET') {
-        return json({ projects: [PROJECT], bootProject: 'boot', projectsDir: '~/cezar/projects' })
-      }
-      // One catalog per discovery runner (#794): this screen renders a row per runner, so it
-      // asks each host CLI separately rather than reusing Codex's answer everywhere.
-      if (url.startsWith('/api/v1/models?runner=') && method === 'GET') {
-        const runner = url.slice('/api/v1/models?runner='.length)
-        return json({ runner, models: hostModels[runner] ?? [], source: 'live', stale: false })
-      }
-      return new Promise<never>(() => {})
-    }),
+          return jsonResponse(providerStatus, providerStatusCode)
+        },
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/providers/status?refresh=1',
+        respond: () => jsonResponse(providerStatus, providerStatusCode),
+      },
+      {
+        method: 'PUT',
+        path: '/api/v1/config',
+        respond: ({ body }) => {
+          if (putStatus !== 200) return jsonResponse({ error: putError }, putStatus)
+          // The server's merge semantics, mimicked: null clears, defaultModels merges per runner.
+          applyConfigPatch(state, body)
+          return jsonResponse(state)
+        },
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/repo',
+        respond: () => (repoRead ? repoRead() : jsonResponse(REPO)),
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/workspace/agent-profiles',
+        respond: () => (agentProfiles ? jsonResponse({ ...agentProfiles, selections, projectSelections }) : undefined),
+      },
+      {
+        method: 'PUT',
+        path: '/api/v1/workspace/agent-profiles/selection',
+        respond: ({ body }) =>
+          jsonResponse(
+            applySelection(
+              selections,
+              projectSelections,
+              body as { provider: string; profileId: string | null },
+              agentProfiles?.editable !== false,
+            ),
+          ),
+      },
+      {
+        method: 'GET',
+        path: '/api/v1/projects',
+        respond: () => jsonResponse({ projects: [PROJECT], bootProject: 'boot', projectsDir: '~/cezar/projects' }),
+      },
+      {
+        method: 'GET',
+        path: /^\/api\/v1\/models\?runner=(.+)$/,
+        respond: (_req, match) => {
+          const runner = match![1]!
+          return jsonResponse({ runner, models: hostModels[runner] ?? [], source: 'live', stale: false })
+        },
+      },
+    ],
+    { unmatched: pendingResponse },
   )
+  requests = api.requests
+  return api
 }
 
 /** Seeds the step-3.2 route gates — boot id (legacy redirect) + registry (known-check) — so a
@@ -291,7 +313,6 @@ afterEach(() => {
   act(() => resetToasts())
   cleanup()
   vi.useRealTimers()
-  vi.unstubAllGlobals()
   sessionStorage.clear()
 })
 

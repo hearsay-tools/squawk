@@ -1,7 +1,8 @@
 import type { LiveRunDemand } from '@open-mercato/cezar-api-client'
 import { addIdleProbe } from '@/lib/cez-idle'
 import { healthPayloadSchema } from './health-payload'
-import { getHostConnectionSnapshot, observeGatewayResponse, subscribeHostConnection } from './host-connection'
+import { getHostConnectionSnapshot, observeGateway, subscribeHostConnection } from './host-connection'
+import { performTransportFetch } from './transport'
 import { createLiveFallback, type FallbackEntry } from './live-fallback'
 import { LEASE_MS, LIVE_PROTOCOL, LIVE_WORKER_NAME, RENEW_MS, liveDemandSchema, ownerOutputSchema, type LiveDemand, type LiveFrame } from './live-protocol'
 import { pageIsActive, subscribePageActivity } from './live-visibility'
@@ -66,17 +67,8 @@ function signalReady(entries: readonly Subscription[]): void {
 
 /** Documents own their cursors. The worker owns only local wire work for visible demand. */
 async function observeLiveFetch(url: string, init?: RequestInit): Promise<Response> {
-  const response = await fetch(url, init)
-  if (response.ok || (response.status >= 400 && response.status < 500 && response.status !== 409)) {
-    observeGatewayResponse(url, response)
-  } else if (response.status === 502 || response.status === 409) {
-    // Await cloned body before returning so host-connection stops finite reads before any
-    // gateway 409/502 error can reach finite-read consumers (e.g. project Activity).
-    const text = await response.clone().text().catch(() => '')
-    let parsed: unknown
-    try { parsed = JSON.parse(text) } catch { /* non-JSON */ }
-    observeGatewayResponse(url, response, parsed)
-  }
+  const response = await performTransportFetch(url, init, 'live')
+  await observeGateway(url, response)
   return response
 }
 

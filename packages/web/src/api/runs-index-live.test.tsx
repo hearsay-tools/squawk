@@ -13,6 +13,7 @@ import { LIVE_PROTOCOL } from './live-protocol'
 import { createQueryClient } from './query-client'
 import { RUNS_INDEX_BACKSTOP_MS, useRunsIndex, workspaceQueryKeys } from './queries'
 import { RUNS_INDEX_RECONCILE_HOLD_MS, runsIndexSync } from './runs-index-sync'
+import { setApiTransport, type ApiTransport } from './transport'
 
 /**
  * The runs index through the real live coordinator (hearsay-tools/cezarion#2729): the shared
@@ -41,15 +42,17 @@ function snapshot(runs: RunIndexEntry[], eventSeq: number): RunsIndexResponse {
 
 let served: RunsIndexResponse
 let client: QueryClient
+let fetchMock: ReturnType<typeof vi.fn<ApiTransport>>
 
 beforeEach(() => {
   vi.useFakeTimers()
   Worker.all = []
   served = snapshot([{ projectId: 'a', ...summary('a1') }], 10)
   vi.stubGlobal('SharedWorker', Worker)
-  vi.stubGlobal('fetch', vi.fn(async (path: string) => new Response(JSON.stringify(
-    String(path).endsWith('/health') ? HEALTH : String(path).startsWith(INDEX_PATH) ? served : {},
-  ))))
+  fetchMock = vi.fn<ApiTransport>(async (path) => new Response(JSON.stringify(
+    path.endsWith('/health') ? HEALTH : path.startsWith(INDEX_PATH) ? served : {},
+  )))
+  setApiTransport(fetchMock)
   Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
   client = createQueryClient()
 })
@@ -58,7 +61,7 @@ afterEach(() => { cleanup(); resetLiveSession(); vi.useRealTimers(); vi.unstubAl
 
 const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
 const title = () => client.getQueryData<RunsIndexResponse>(workspaceQueryKeys.runsIndex)?.runs[0]?.title
-const indexReads = () => vi.mocked(fetch).mock.calls.filter(([path]) => String(path).startsWith(INDEX_PATH))
+const indexReads = () => fetchMock.mock.calls.filter(([path]) => path.startsWith(INDEX_PATH))
 const lastSync = (worker: Worker) => worker.port.postMessage.mock.calls.map(([message]) => message as SyncMessage).filter((message) => message.type === 'sync').at(-1)!
 const readDemands = (worker: Worker) => lastSync(worker).entries.filter((entry) => entry.demand.kind === 'read' && entry.demand.path === INDEX_PATH)
 
@@ -100,7 +103,7 @@ describe('runs index backstop (D2)', () => {
     renderHook(() => useRunsIndex(), { wrapper })
     await act(async () => vi.advanceTimersByTimeAsync(0))
     act(() => setVisibility('hidden'))
-    vi.mocked(fetch).mockClear()
+    fetchMock.mockClear()
     await act(async () => vi.advanceTimersByTimeAsync(RUNS_INDEX_BACKSTOP_MS * 2))
     expect(indexReads()).toHaveLength(0)
   })

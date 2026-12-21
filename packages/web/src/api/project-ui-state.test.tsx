@@ -1,26 +1,26 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it } from 'vitest'
 import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { createQueryClient } from '@/api/query-client'
 import { useProjectUiState } from '@/api/queries'
+import { setApiTransport } from '@/api/transport'
 
 const json = (value: unknown) => new Response(JSON.stringify(value))
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); setApiScope(null) })
+afterEach(() => { cleanup(); setApiScope(null) })
 
 it('captures late read scope while switching projects and ignores ambient scope', async () => {
   const client = createQueryClient()
   const requested: string[] = []
   let release!: () => void
-  vi.stubGlobal('fetch', vi.fn(async input => {
-    const url = String(input)
+  setApiTransport(async (url) => {
     requested.push(url)
     if (url.includes('/p/shop/')) {
       await new Promise<void>(resolve => { release = resolve })
       return json({ sidebarLimits: { overall: 3 } })
     }
     return json({ sidebarLimits: { overall: 7 } })
-  }))
+  })
   function Read({ project }: { project: string }) {
     const result = useProjectUiState(project)
     return <output>{result.data?.sidebarLimits?.overall ?? 'loading'}</output>
@@ -44,10 +44,10 @@ it('captures late read scope while switching projects and ignores ambient scope'
 it('disabled demand does not fetch until expanded and boot shares the default cache', async () => {
   const client = createQueryClient()
   const requests: string[] = []
-  vi.stubGlobal('fetch', vi.fn(async input => {
-    requests.push(String(input))
+  setApiTransport(async (url) => {
+    requests.push(url)
     return json({ sidebarLimits: { overall: 2 } })
-  }))
+  })
   function Read({ enabled }: { enabled: boolean }) {
     const result = useProjectUiState('boot', enabled, true)
     return <output>{result.data?.sidebarLimits?.overall ?? 'loading'}</output>

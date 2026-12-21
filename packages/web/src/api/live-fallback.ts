@@ -1,5 +1,6 @@
 import { liveRunBatchResponseSchema, type LiveRunDemand } from '@open-mercato/cezar-api-client/contract/live'
 import type { LiveDemand, LiveFrame } from './live-protocol'
+import { performTransportFetch, type ApiTransport } from './transport'
 
 export interface FallbackEntry {
   id: string
@@ -16,7 +17,7 @@ const DEADLINE = new Error('finite cycle deadline')
  * with the answer's JSON body (`HTTP 0`: no answer), as the shared owner reports it, and still
  * throws, so the cycle backs off. A deadline abort is such a failure; only a stop is silent.
  */
-async function readFor(fetcher: typeof fetch, path: string, consumers: readonly FallbackEntry[], signal: AbortSignal): Promise<void> {
+async function readFor(fetcher: ApiTransport, path: string, consumers: readonly FallbackEntry[], signal: AbortSignal): Promise<void> {
   const deliver = (value: unknown, error?: string) => { for (const consumer of consumers) consumer.value(value, error) }
   const stopped = () => signal.aborted && signal.reason !== DEADLINE
   const response = await fetcher(path, { credentials: 'include', signal }).catch((error: unknown) => {
@@ -38,7 +39,7 @@ async function readFor(fetcher: typeof fetch, path: string, consumers: readonly 
 export function createLiveFallback(
   entries: () => FallbackEntry[],
   reconcile: (signal: AbortSignal) => Promise<void>,
-  fetcher: typeof fetch = (...args) => fetch(...args),
+  fetcher: ApiTransport = (url, init) => performTransportFetch(url, init, 'live'),
 ) {
   let controller: AbortController | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
