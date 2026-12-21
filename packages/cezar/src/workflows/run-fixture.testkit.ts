@@ -20,7 +20,7 @@ import { readPersistedRuns } from '../runs/run-store.testkit.ts';
 import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 // Its stores reach worker executions: the shipped ones (hearsay-tools/squawk#4039).
 
-export { runnerHook };
+export { runnerHook, waitForProduct };
 
 // Naming has its own suite; no background LLM call may outlive these fixtures. The mocks answer
 // Squawk's no-wait nudge in plain text (hearsay-tools/cezarion#1234), so a turn end with no wait

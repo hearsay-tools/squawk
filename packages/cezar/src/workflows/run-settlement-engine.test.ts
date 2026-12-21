@@ -1,7 +1,6 @@
 import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
-import { runnerHook, setupMonitoringFixture } from './run-fixture.testkit.ts';
-import { waitForProduct } from './fixture-manager.testkit.ts';
+import { runnerHook, setupMonitoringFixture, waitForProduct } from './run-fixture.testkit.ts';
 import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { createFixtureManager, fixtureWorkSettled } from './fixture-manager.testkit.ts';
 import { seedSettlementRun } from './run-settlement.testkit.ts';

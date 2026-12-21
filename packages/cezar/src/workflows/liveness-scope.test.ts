@@ -6,8 +6,7 @@ import type { AgentEvent, AgentRunResult } from '../core/agent-runner.ts';
 import { CLAUDE_SPEC_SUPPORT } from '../runners/claude/spec-support.ts';
 import { LivenessTimers } from './run/liveness-timers.ts';
 import { InputDelivery } from './run/input-delivery.ts';
-import { runnerHook, setupMonitoringFixture } from './run-fixture.testkit.ts';
-import { waitForProduct } from './fixture-manager.testkit.ts';
+import { runnerHook, setupMonitoringFixture, waitForProduct } from './run-fixture.testkit.ts';
 sealTestRunners();
 
 /** hearsay-tools/squawk#3662: an execution's liveness bounds end at `dropActive`, the unread-input bound too. */

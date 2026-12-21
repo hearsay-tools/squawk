@@ -6,8 +6,7 @@ import type { AgentEvent, AgentRunResult, AgentRunSpec, ContentBlock } from '../
 import { CLAUDE_SPEC_SUPPORT } from '../runners/claude/spec-support.ts';
 import { RUNNER_FACTS } from '../core/runner-facts.ts';
 import { fixedSkillCatalog } from '../core/runner-skill-fixture.testkit.ts';
-import { runnerHook, setupMonitoringFixture } from './run-fixture.testkit.ts';
-import { waitForProduct } from './fixture-manager.testkit.ts';
+import { runnerHook, setupMonitoringFixture, waitForProduct } from './run-fixture.testkit.ts';
 import { factsAtDone } from './run/done-accepted.ts';
 import { fixtureWork } from './fixture-manager.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';

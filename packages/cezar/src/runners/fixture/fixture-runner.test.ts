@@ -8,8 +8,7 @@ import { describeHarnessGroups, vitestRegistration, type HarnessGroup } from '..
 import { SEAM_CRITERIA, seamRows } from '../../core/harness-parity-seam-tier.testkit.ts';
 import { RUNNER_FACTS } from '../../core/runner-facts.ts';
 import { knownRunnerIds, registeredRunners, resolveRunnerId } from '../../core/runner-registry.ts';
-import { setupMonitoringFixture } from '../../workflows/run-fixture.testkit.ts';
-import { waitForProduct } from '../../workflows/fixture-manager.testkit.ts';
+import { setupMonitoringFixture, waitForProduct } from '../../workflows/run-fixture.testkit.ts';
 import { BUILT_IN_RUNNER_IDS } from '../../core/built-in-runner-ids.testkit.ts';
 import { fixtureRunner } from './definition.testkit.ts';
 import { FIXTURE_BIN_ENV } from './data.testkit.ts';
