@@ -143,7 +143,7 @@ function warnPluginSeamError(seam: string, id: string, error: unknown, pluginNam
       .replace(/[\r\n\x00-\x1f\x7f]+/g, ' ')
       .trim()
       .slice(0, 240);
-    console.warn(`${seam} '${id}' failed${from}${safe ? `: ${safe}` : ''}`);
+    console.warn(`${seam} '${id}' failed${safe ? `: ${safe}` : ''}${from}`);
   } catch {
     console.warn(`${seam} '${id}' failed${from}`);
   }

@@ -709,6 +709,6 @@ it('deduplicates warnings from providers that throw on every call even when the 
   expect(lineCalls).toBe(20);
   const messages = warn.mock.calls.map(([msg]) => String(msg));
   expect(messages).toHaveLength(2);
-  expect(messages[0]).toMatch(/^Cockpit task row label 'row-boom' failed \(plugin 'boom-plugin'\): boom on r-0$/);
-  expect(messages[1]).toMatch(/^Cockpit task line 'line-boom' failed \(plugin 'boom-plugin'\): line boom on r-0$/);
+  expect(messages[0]).toMatch(/^Cockpit task row label 'row-boom' failed: boom on r-0 \(plugin 'boom-plugin'\)$/);
+  expect(messages[1]).toMatch(/^Cockpit task line 'line-boom' failed: line boom on r-0 \(plugin 'boom-plugin'\)$/);
 });

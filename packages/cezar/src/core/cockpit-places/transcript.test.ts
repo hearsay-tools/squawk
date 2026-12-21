@@ -122,7 +122,7 @@ it('warns once per invalid translated note or throwing translator naming plugin 
     const messages = warn.mock.calls.map(([msg]) => String(msg));
     expect(messages).toHaveLength(2);
     expect(messages[0]).toMatch(/^Cockpit transcript events 'bad-note' from plugin 'transcript-plugin' returned invalid data: schema validation failed/);
-    expect(messages[1]).toMatch(/^Cockpit transcript events 'throw-note' failed \(plugin 'transcript-plugin'\): boom at 1$/);
+    expect(messages[1]).toMatch(/^Cockpit transcript events 'throw-note' failed: boom at 1 \(plugin 'transcript-plugin'\)$/);
     expect(messages.join('\n')).not.toContain(secret);
     expect(messages.join('\n')).not.toContain('null-note');
   } finally {
