@@ -1,5 +1,6 @@
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
-import { waitFor } from '../../core/harness-parity-core.testkit.ts';
+import { agentEventLog } from '../../core/agent-event-log.testkit.ts';
+import { processExit } from '../../process-exit.testkit.ts';
 import { withRejectedInput } from '../../core/owned-input-delivery.testkit.ts';
 import { mkdtemp, rm, readFile, writeFile, access } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -324,19 +325,21 @@ it.each([false, true])('uses the task cwd and writes no native skill into it (re
 });
 
 it.runIf(process.platform !== 'win32')('waits for native cancellation and reaps a detached foreground command after its harness exits', async () => {
-  const cwd = await workspace(); const ui: UiEvent[] = []; const events: AgentEvent[] = [];
+  const cwd = await workspace(); const ui: UiEvent[] = []; const log = agentEventLog(); const { events } = log;
   let commandPid: number | undefined;
   const session = new AntigravityRunner({ bin }).startSession({ cwd, toolGrant: { kind: 'unset' }, userPrompt: 'mock:acp-detached-command',
     timings: { eofTermGraceMs: 1_000, eofKillGraceMs: 50 } }, event => {
-    events.push(event);
     if (event.type === 'tool-call') commandPid = (event.input as { pid: number }).pid;
-  }, { onUiEvent: event => ui.push(event) });
+    log.push(event);
+  }, log.options({ onUiEvent: event => ui.push(event) }));
+  void session.result.catch(() => undefined).finally(log.settle);
   try {
-    await waitFor(() => commandPid !== undefined);
+    await log.until(() => commandPid !== undefined);
     expect(pidExists(commandPid!)).toBe(true);
     session.interrupt();
     await session.result;
-    await waitFor(() => !pidExists(commandPid!));
+    // The runner's SIGKILL follows the result by its kill grace: wait for the kernel's exit event.
+    await processExit(commandPid!);
     expect(events).toContainEqual({ type: 'tool-result', toolCallId: 'foreground', result: 'Cancelled by agent', isError: true });
     expect(ui).toContainEqual(expect.objectContaining({ type: 'turn.completed', stopReason: 'cancelled' }));
     // oxlint-disable-next-line cez/test-enum-literal -- UI tool status is independent of run status.
@@ -364,15 +367,16 @@ it('keeps one logical turn when a steer ends the running prompt first, and sums 
 });
 
 it('maps work after the turn to an agent-started turn and closes quietly once it ends', async () => {
-  const cwd = await workspace(); const ui: UiEvent[] = []; const events: AgentEvent[] = [];
+  const cwd = await workspace(); const ui: UiEvent[] = []; const log = agentEventLog(); const { events } = log;
   const session = new AntigravityRunner({ bin }).startSession({ cwd, toolGrant: { kind: 'unset' }, userPrompt: 'mock:permission-late' }, event => {
-    events.push(event);
-    if (event.type === 'turn-end' && events.filter(item => item.type === 'turn-end').length === 1) session.endWhenQuiet!();
-  }, { onUiEvent: event => {
+    log.push(event);
+    if (event.type === 'turn-end' && events.filter(item => item.type === 'turn-end').length === 1) { session.endWhenQuiet!(); log.wake(); }
+  }, log.options({ onUiEvent: event => {
     ui.push(event);
     if (event.type === 'permission.requested') expect(session.respondPermission?.(event.requestId, 'allow-once')).toBe(true);
-  } });
-  await waitFor(() => session.closingQuietly === true || !session.open);
+  } }));
+  void session.result.catch(() => undefined).finally(log.settle);
+  await log.until(() => session.closingQuietly === true || !session.open);
   expect(session.open).toBe(false);
   await session.result;
   expect(ui.filter(event => event.type === 'turn.started')).toHaveLength(2);
@@ -404,15 +408,16 @@ it('reports native execution errors as a failed turn and a failed result', async
 });
 
 it('holds a steered human message until the response that ends its turn', async () => {
-  const cwd = await workspace(); const gate = join(cwd, 'release'); const events: AgentEvent[] = [];
+  const cwd = await workspace(); const gate = join(cwd, 'release'); const log = agentEventLog(); const { events, until } = log;
   const session = new AntigravityRunner({ bin }).startSession({ cwd, toolGrant: { kind: 'unset' },
-    userPrompt: 'mock:steer-tool', env: { HSQ_MOCK_STEER_GATE: gate } }, event => events.push(event), { autoEndAfterFirstTurn: true });
+    userPrompt: 'mock:steer-tool', env: { HSQ_MOCK_STEER_GATE: gate } }, log.push, log.options({ autoEndAfterFirstTurn: true }));
+  void session.result.catch(() => undefined).finally(log.settle);
   try {
-    await waitFor(() => events.some(event => event.type === 'tool-call'));
+    await until(() => events.some(event => event.type === 'tool-call'));
     expect(session.sendMessage([{ type: 'text', text: 'human steer' }])).toBe(true);
     expect(session.holdsHumanInput()).toBe(true);
     await writeFile(gate, 'release');
-    await waitFor(() => events.some(event => event.type === 'turn-end'));
+    await until(() => events.some(event => event.type === 'turn-end'));
     expect(session.holdsHumanInput()).toBe(false);
     await session.result;
     expect(events.filter(event => event.type === 'turn-end')).toHaveLength(1);
@@ -421,19 +426,19 @@ it('holds a steered human message until the response that ends its turn', async 
 
 it.each(['discard', 'close', 'reject'] as const)('releases a human hold on %s', async action => {
   await withRejectedInput('antigravity', async () => {
-    const cwd = await workspace(); const events: AgentEvent[] = []; let ready = 0;
+    const cwd = await workspace(); const log = agentEventLog(); const { events, until } = log; let ready = 0;
     const session = new AntigravityRunner({ bin }).startSession({ cwd, toolGrant: { kind: 'unset' },
-      userPrompt: 'mock:steer-tool', env: { HSQ_MOCK_STEER_GATE: join(cwd, 'release') } }, event => events.push(event),
-    { onAgentInputReady: () => { ready++; } });
-    const settled = session.result.catch(() => undefined);
+      userPrompt: 'mock:steer-tool', env: { HSQ_MOCK_STEER_GATE: join(cwd, 'release') } }, log.push,
+    log.options({ onAgentInputReady: () => { ready++; } }));
+    const settled = session.result.catch(() => undefined).finally(log.settle);
     try {
-      await waitFor(() => events.some(event => event.type === 'tool-call'));
+      await until(() => events.some(event => event.type === 'tool-call'));
       ready = 0;
       expect(session.sendMessage([{ type: 'text', text: action === 'reject' ? 'reject-owned-turn' : 'human input' }])).toBe(true);
       expect(session.holdsHumanInput()).toBe(true);
       if (action === 'discard') session.discardQueuedMessages();
       else if (action === 'close') session.end();
-      else await waitFor(() => ready > 0);
+      else await until(() => ready > 0);
       expect(session.holdsHumanInput()).toBe(false);
     } finally { session.interrupt(); await settled; }
   });

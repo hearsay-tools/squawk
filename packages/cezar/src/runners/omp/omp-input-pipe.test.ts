@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { HARNESS_ADAPTERS, exemptionFor, driveSeam, promptFor, waitFor } from '../../core/harness-parity.testkit.ts';
+import { HARNESS_ADAPTERS, exemptionFor, driveSeam, promptFor } from '../../core/harness-parity.testkit.ts';
+import { agentEventLog } from '../../core/agent-event-log.testkit.ts';
 
 describe('OMP native input pipe', () => {
   it('fails queued-before-ready writes even when the child would exit zero', async () => {
@@ -36,9 +37,14 @@ describe('native live closed-input parity', () => {
       const cwd = mkdtempSync(join(tmpdir(), 'cez-input-pipe-'));
       try {
         let receiptError: unknown;
+        // Waits recheck on the session's events and hints; the session's end fails the ones left.
+        const log = agentEventLog();
         const obs = await driveSeam(backend, 'input-closed-live', {
           spec: { cwd, ...(backend === 'pi' || backend === 'omp' ? { userPrompt: `${promptFor(backend, 'input-closed-live')} mock:gate-prompt-ack` } : {}) },
+          sessionOptions: log.options(),
+          onEvent: entry => { if ('v1' in entry) log.push(entry.v1); },
           whileOpen: async session => {
+            session.result.then(log.settle, log.settle);
             // The mock's real closeSync(0) precedes its marker. The session's cwd is
             // passed through the production spawn; no normalized events are injected.
             // bound: wait for the fixture's native process receipt on a loaded host.
@@ -54,11 +60,12 @@ describe('native live closed-input parity', () => {
               await vi.waitFor(() => expect(session.holdsHumanInput?.()).toBe(false), { timeout: 10_000 });
             }
             // Codex can report `open` before the first main-thread turn exists, so
-            // sendAgentMessage still returns false (hearsay-tools/cezarion#969). Poll
-            // Codex admission; Pi/OMP admission is confirmed by the native ACK above.
+            // sendAgentMessage still returns false (hearsay-tools/cezarion#969). Offer
+            // Codex input again on each session event or readiness hint; Pi/OMP admission
+            // is confirmed by the native ACK above.
             let receipt: false | Promise<void> = false;
             if (backend === 'codex') {
-              await waitFor(() => {
+              await log.until(() => {
                 if (receipt !== false) return true;
                 receipt = session.sendAgentMessage([{ type: 'text', text: 'force broken native agent input write' }]);
                 return receipt !== false || !session.open;
@@ -101,7 +108,7 @@ describe('native live closed-input parity', () => {
       } finally {
         rmSync(cwd, { recursive: true, force: true });
       }
-      // Marker wait is 5s; Codex then polls waitFor (10s default) after that.
+      // Marker wait is 10s; Codex admission then waits on session events.
       // 10s total cannot cover both plus teardown (hearsay-tools/cezarion#976).
     }, 20_000);
   }
