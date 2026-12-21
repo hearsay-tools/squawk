@@ -3,6 +3,8 @@ import { runnerDefinition } from './runner-registry.ts';
 import { driveSeam } from './harness-parity-core.testkit.ts';
 import { agentEventLog } from './agent-event-log.testkit.ts';
 import { fileIncludes } from '../file-text.testkit.ts';
+import { waitForRunActivity } from '../runs/lifecycle-listeners.testkit.ts';
+import type { RunStore } from '../runs/store.ts';
 import type { UiEvent } from './ui-events.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,6 +17,11 @@ import { HARNESS_ADAPTERS } from './harness-parity-core.testkit.ts';
  * its held marker, so a test waits on that write and not on a clock. */
 export type Held = (() => boolean) & { when(): Promise<void> };
 
+/** The `Held` signal of a native mock control (delivery or failure): both write `<path>.held`. */
+export function heldSignal(control: { path: string; held(): boolean }): Held {
+  return Object.assign(() => control.held(), { when: () => fileIncludes(`${control.path}.held`, '') });
+}
+
 /** Run `body` with a Native delivery control set for the fixture: the real native mock
  * reads it; nothing rewrites mock source. Every
  * environment value this sets is restored afterwards, absence included. */
@@ -26,7 +33,7 @@ async function withDeliveryControl<T>(runner: string, options: DeliveryControlOp
   const saved = keys.map(key => process.env[key]);
   try {
     const native = createDeliveryControl(root, options);
-    const held: Held = Object.assign(() => native.held(), { when: () => fileIncludes(`${native.path}.held`, '') });
+    const held = heldSignal(native);
     const control = { ...native, held };
     process.env.HSQ_MOCK_DELIVERY_CONTROL = control.path;
     process.env.HSQ_DRY_RUN = '0';
@@ -76,6 +83,14 @@ export function withDelayedAck(runner: string, body: (release: () => void, held:
  * no text yet. */
 export function inFlightWithHeldAck(runner: string, held: () => boolean, texts: readonly string[], text: string): boolean {
   return held() && (runnerDefinition(runner).mock.promptResponseEndsTurn === true || texts.some(seen => seen.includes(text)));
+}
+
+/** Resolves once `inFlightWithHeldAck` holds for `runId`: on the mock's held-marker write, then,
+ * on a wire that streams the held turn's text, on the run event that carries `text`. */
+export async function untilInFlightWithHeldAck(runner: string, held: Held, store: RunStore, runId: string, text: string): Promise<void> {
+  await held.when();
+  const texts = () => store.eventLog.readEvents(runId).flatMap(event => event.type === 'text' ? [String(event.text)] : []);
+  await waitForRunActivity(store.lifecycle, () => expect(inFlightWithHeldAck(runner, held, texts(), text)).toBe(true));
 }
 
 /** Acknowledge a matching input, then keep its turn open until release. A wire whose turn's

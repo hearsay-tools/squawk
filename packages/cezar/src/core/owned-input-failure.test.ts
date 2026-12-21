@@ -9,8 +9,8 @@ import { expect, it, vi } from 'vitest';
 import type { AgentSession } from './agent-runner.ts';
 import { OpencodeServerRunner } from '../runners/opencode/opencode-server-runner.ts';
 import './created-runners.testkit.ts';
-import { waitFor } from './harness-parity-core.testkit.ts';
 import { withOwnedInputRun } from './worker-parity-core.testkit.ts';
+import { waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 import { blockRunWrites, muteLockedDatabaseLogs } from '../runs/run-store.testkit.ts';
 
 sealTestRunners(claudeRunner, opencodeRunner);
@@ -20,16 +20,16 @@ type Fixture = Parameters<Parameters<typeof withOwnedInputRun>[2]>[0];
 async function openSession(fixture: Fixture, mode: 'fresh' | 'continuation'): Promise<void> {
   const { manager, store, runId } = fixture;
   manager.enqueueOwnedRun(runId);
-  await waitFor(() => store.getRun(runId)?.status === 'waiting');
+  await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting');
   if (mode === 'continuation') {
     manager.finish(runId);
-    await waitFor(() => !manager.isActive(runId));
+    await waitForProduct(manager, store, () => !manager.isActive(runId));
     expect(manager.continueRun(runId, { text: 'continue baseline' }).ok).toBe(true);
-    await waitFor(() => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting');
+    await waitForProduct(manager, store, () => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting');
   }
   // The idle worker parks on Squawk's fallback question, notifying its supervisor
   // (hearsay-tools/cezarion#1301, hearsay-tools/squawk#4779).
-  await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'supervisor-question-notified'));
+  await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(event => event.type === 'supervisor-question-notified'));
 }
 
 /** The checkpoint now follows the real HTTP ACK, so the previous fixture's
@@ -53,11 +53,14 @@ it.each(['fresh', 'continuation'] as const)('%s acknowledged input checkpoint re
       const checkpointReports = () => store.eventLog.readEvents(runId).filter(event => event.type === 'error' &&
         typeof event.message === 'string' && event.message.includes('agent input delivery checkpoint failed'));
       const reportsAtInterrupt: number[] = [];
+      // The interrupt spy injects the later error once; the test waits on that call.
       let injected = false;
+      let markInjected!: () => void;
+      const injection = new Promise<void>(resolve => { markInjected = resolve; });
       vi.spyOn(session, 'interrupt').mockImplementation(() => {
         reportsAtInterrupt.push(checkpointReports().length);
         expect(checkpointReports()).toEqual([]);
-        if (!injected) { injected = true; emitError?.(); }
+        if (!injected) { injected = true; emitError?.(); markInjected(); }
         interrupt();
         expect(checkpointReports()).toEqual([]);
       });
@@ -73,9 +76,9 @@ it.each(['fresh', 'continuation'] as const)('%s acknowledged input checkpoint re
       const unmute = muteLockedDatabaseLogs();
       try {
         expect(manager.steerWorker(runId, input)).toBe('queued');
-        await waitFor(() => injected);
+        await injection;
         unblock?.();
-        await waitFor(() => !manager.isActive(runId));
+        await waitForProduct(manager, store, () => !manager.isActive(runId));
         const errors = store.eventLog.readEvents(runId).filter(event => event.type === 'error').map(event => event.message);
         expect(reportsAtInterrupt.length).toBeGreaterThan(0);
         expect(reportsAtInterrupt.every(count => count === 0)).toBe(true);
@@ -108,7 +111,7 @@ it.each(['fresh', 'continuation'] as const)('%s provider failure is recorded bef
       interrupt();
     });
     expect(manager.sendMessage(runId, [{ type: 'text', text: 'mock:provider-error' }])).toBe(true);
-    await waitFor(() => !manager.isActive(runId));
+    await waitForProduct(manager, store, () => !manager.isActive(runId));
     expect(observedProviderInterrupt).toBe(true);
     expect(store.eventLog.readEvents(runId).some(event => event.type === 'error' && typeof event.message === 'string' && event.message.includes('invalid_request_error'))).toBe(true);
     expect(store.getRun(runId)?.status).toBe('failed');

@@ -6,7 +6,8 @@ import { createServer } from 'node:net';
 import { expect, it, vi } from 'vitest';
 
 import './created-runners.testkit.ts';
-import { driveSeam, waitFor } from './harness-parity-core.testkit.ts';
+import { driveSeam } from './harness-parity-core.testkit.ts';
+import { agentEventLog } from './agent-event-log.testkit.ts';
 
 sealTestRunners(claudeRunner, opencodeRunner);
 
@@ -18,11 +19,14 @@ it('opencode session reaches its first turn end when the requested runner port i
   // Force the runner's candidate port to collide with a real listening socket.
   const random = vi.spyOn(Math, 'random').mockReturnValue((address.port - 40_000 + 0.5) / 20_000);
   try {
+    const log = agentEventLog();
     const observed = await driveSeam('opencode', 'baseline', {
+      sessionOptions: log.options(),
+      onEvent: entry => { if ('v1' in entry) log.push(entry.v1); },
       whileOpen: async (session, { v1 }) => {
         let settled = false;
-        void session.result.finally(() => { settled = true; }).catch(() => undefined);
-        await waitFor(() => v1.some(e => e.type === 'turn-end' || e.type === 'error'));
+        void session.result.finally(() => { settled = true; log.settle(); }).catch(() => undefined);
+        await log.until(() => v1.some(e => e.type === 'turn-end' || e.type === 'error'));
         expect(v1.some(e => e.type === 'error')).toBe(false);
         expect(settled).toBe(false);
       },
