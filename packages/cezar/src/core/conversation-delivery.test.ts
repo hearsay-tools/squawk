@@ -8,8 +8,8 @@ import { projectConversationEvents } from '../features/conversations/conversatio
 import { WORKER_FALLBACK_HEADER } from '../workflows/run.ts';
 import { isNativeQuestionCard, questionCardOfAsk } from '../workflows/run/question-cards.ts';
 import { conversationHeader, inputRequestDeadline } from '../runs/conversation-ledger.ts';
-import { waitFor } from './harness-parity.testkit.ts';
 import { withOwnedInputRun } from './worker-parity.testkit.ts';
+import { waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 
 // R6/R7 already pin native/portable answer routing and queue recovery. This
 // integration adds the conversation-specific seam: durable structured identity
@@ -24,11 +24,11 @@ for (const backend of BUILT_IN_RUNNER_IDS) {
       const { runId, parentRunId } = fixture;
       let { store, manager } = fixture;
       manager.enqueueOwnedRun(runId);
-      await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'ask.requested'));
+      await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(event => event.type === 'ask.requested'));
       const ask = store.eventLog.readEvents(runId).find(event => event.type === 'ask.requested')!;
       const requestId = randomUUID();
       // The worker's question notifies its supervisor first (no conversation ledger entry).
-      await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'supervisor-question-notified' && event.askSeq === ask.seq));
+      await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(event => event.type === 'supervisor-question-notified' && event.askSeq === ask.seq));
       const existing = (() => { const d = store.getRun(parentRunId)!.delegation!; return d.role === 'root' ? d.conversation ?? { messages: [], outcomes: [] } : { messages: [], outcomes: [] }; })();
       const messages: ConversationMessage[] = [...existing.messages];
       const inputs: AgentInput[] = [];
@@ -58,10 +58,10 @@ for (const backend of BUILT_IN_RUNNER_IDS) {
       };
       const portable = !nativeAsk();
       if (portable) {
-        await waitFor(() => store.getRun(runId)?.agentInputs?.every(input => !!input.deliveredAt) === true);
+        await waitForProduct(manager, store, () => store.getRun(runId)?.agentInputs?.every(input => !!input.deliveredAt) === true);
         // The beside turn ends and parks for the question again before the restart.
-        await waitFor(() => inputs.every(input => store.eventLog.readEvents(runId).some(event => event.type === 'text' && String(event.text).includes(input.text))));
-        await waitFor(() => store.getRun(runId)?.status === 'waiting');
+        await waitForProduct(manager, store, () => inputs.every(input => store.eventLog.readEvents(runId).some(event => event.type === 'text' && String(event.text).includes(input.text))));
+        await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting');
       }
       // Delivered beside a question card (one submission), held behind a native ask.
       const beforeAnswer = portable ? store.getRun(runId)!.agentInputs! : inputs;
@@ -84,8 +84,8 @@ for (const backend of BUILT_IN_RUNNER_IDS) {
       // Supervisor answers the worker's pending ask through the shared answer seam.
       await fixture.answer('Vitest');
       expect(question()?.phase).toBe('submitted');
-      await waitFor(() => store.getRun(runId)?.agentInputs?.every(input => !!input.deliveredAt) === true);
-      await waitFor(() => store.getRun(runId)?.status === 'waiting');
+      await waitForProduct(manager, store, () => store.getRun(runId)?.agentInputs?.every(input => !!input.deliveredAt) === true);
+      await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting');
       for (const input of inputs) {
         const echoed = store.eventLog.readEvents(runId).filter(event => event.type === 'text' && String(event.text).includes(input.text));
         expect(echoed).toHaveLength(1);
@@ -100,8 +100,8 @@ for (const backend of BUILT_IN_RUNNER_IDS) {
       // A genuine human follow-up is a transport barrier after repeated replay:
       // no correlated turn should have been re-enqueued by observing the ledger.
       expect(manager.sendMessage(runId, [{ type: 'text', text: 'mock:agent-echo human barrier' }])).toBe(true);
-      await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'text' && String(event.text).includes('human barrier')));
-      await waitFor(() => store.getRun(runId)?.status === 'waiting');
+      await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(event => event.type === 'text' && String(event.text).includes('human barrier')));
+      await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting');
       expect(store.getRun(runId)?.agentInputs).toEqual(checkpoints);
       for (const input of inputs) {
         expect(store.eventLog.readEvents(runId).filter(event => event.type === 'text' && String(event.text).includes(input.text))).toHaveLength(1);

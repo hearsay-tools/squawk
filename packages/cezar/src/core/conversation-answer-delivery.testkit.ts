@@ -13,9 +13,10 @@ import type { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { inputDeliveryOf } from './agent-runner-values.ts';
 import { createRunner } from './runner-registry.ts';
-import { HARNESS_ADAPTERS, promptFor, waitFor } from './harness-parity-core.testkit.ts';
+import { HARNESS_ADAPTERS, promptFor } from './harness-parity-core.testkit.ts';
 import { ANSWER_DELIVERY_GROUPS, answerDeliveryFamilies } from './conversation-answer-delivery-rows.testkit.ts';
 import { withOwnedInputRun } from './worker-parity-core.testkit.ts';
+import { waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 import { questionNoticeProjectionId } from '../workflows/run/worker-questions.ts';
 import { openQuestionCards, questionCardAskSeq, questionCardOfAsk } from '../workflows/run/question-cards.ts';
 import { openCardBarrierWait } from '../workflows/run/card-barrier.ts';
@@ -35,6 +36,8 @@ interface AnswerFixture {
   /** The supervisor's answer to the supervised task's question card `targetAskSeq`; returns the
    *  agent input of the card barrier's wake that carries it. */
   answer: (text: string, targetAskSeq?: number) => Promise<string>;
+  /** Resolves once `condition` holds, checked on each run write, run event and owned-work settle. */
+  until: (condition: () => boolean) => Promise<void>;
 }
 
 /** A worker whose own question, notifying its supervisor, survives a closed session as an open
@@ -43,8 +46,8 @@ async function withAnsweredWorker(backend: string, env: Record<string, string>, 
   await withOwnedInputRun(backend, 'ask', async fixture => {
     const { repoRoot, runId, parentRunId } = fixture;
     fixture.manager.enqueueOwnedRun(runId);
-    await waitFor(() => fixture.store.eventLog.readEvents(runId).some(event => event.type === 'supervisor-question-notified'));
-    await waitFor(() => fixture.store.getRun(runId)?.status === RUN_STATUS.waiting);
+    await waitForProduct(fixture.manager, fixture.store, () => fixture.store.eventLog.readEvents(runId).some(event => event.type === 'supervisor-question-notified'));
+    await waitForProduct(fixture.manager, fixture.store, () => fixture.store.getRun(runId)?.status === RUN_STATUS.waiting);
     const askSeq = fixture.store.eventLog.readEvents(runId).find(event => event.type === 'ask.requested')!.seq;
     // Native question turns stay open, so a restart is the session close every wire shares.
     const { store, manager } = await fixture.restart();
@@ -64,7 +67,8 @@ async function withAnsweredWorker(backend: string, env: Record<string, string>, 
       await service.answer(caller, { workerId: runId }, { askSeq: targetAskSeq, text });
       return wake;
     };
-    try { await body({ store, manager, runId, askSeq, send, answer }); } finally { credentials.close(); }
+    const until = (condition: () => boolean) => waitForProduct(manager, store, condition);
+    try { await body({ store, manager, runId, askSeq, send, answer, until }); } finally { credentials.close(); }
   }, { env });
 }
 
@@ -93,17 +97,17 @@ export const answerDeliveryCells = answerDeliveryFamilies({
   },
   steering: (backend, steer) => async () => {
     // Long enough that a held message cannot reach the tool before it returns.
-    await withAnsweredWorker(backend, { HSQ_MOCK_STEER_MS: '1500' }, async ({ store, runId, askSeq, send, answer }) => {
+    await withAnsweredWorker(backend, { HSQ_MOCK_STEER_MS: '1500' }, async ({ store, runId, askSeq, send, answer, until }) => {
       const start = lastSeq(store, runId);
       const answerText = `Vitest ${promptFor(backend, steer.scenario)}`;
       const wake = await answer(answerText);
       expectSubmittedByParent(store, runId, askSeq, answerText);
-      await waitFor(() => firstAfter(store, runId, 'tool-call', start) !== undefined);
+      await until(() => firstAfter(store, runId, 'tool-call', start) !== undefined);
       const id = await send('mock:agent-echo review progress during the answer');
       const observable = inputDeliveryOf(await createRunner(backend)).consumption === 'observable';
-      if (observable) await waitFor(() => !!input(store, runId, id)?.consumedAt);
-      else await waitFor(() => !!input(store, runId, id)?.deliveredAt);
-      await waitFor(() => firstAfter(store, runId, 'turn-end', start) !== undefined);
+      if (observable) await until(() => !!input(store, runId, id)?.consumedAt);
+      else await until(() => !!input(store, runId, id)?.deliveredAt);
+      await until(() => firstAfter(store, runId, 'turn-end', start) !== undefined);
       const turnStart = firstAfter(store, runId, 'turn.started', start)!;
       const turnEnd = firstAfter(store, runId, 'turn-end', start)!;
       // The wake opened the answer's turn; the receipt was recorded at submit, before it.
@@ -117,24 +121,24 @@ export const answerDeliveryCells = answerDeliveryFamilies({
         expect(input(store, runId, id)?.consumedAt).toBeUndefined();
         expect(projectionSeq(store, runId, id, 'consumed')).toBeUndefined();
       }
-      await waitFor(() => store.getRun(runId)?.status === RUN_STATUS.waiting);
+      await until(() => store.getRun(runId)?.status === RUN_STATUS.waiting);
       expectSubmittedByParent(store, runId, askSeq, answerText);
     });
   },
   declaredDelivery: (backend, declared) => async () => {
     const releaseFile = join(tmpdir(), `cez-5226-release-${randomUUID()}`);
     try {
-      await withAnsweredWorker(backend, { HSQ_MOCK_RELEASE_FILE: releaseFile }, async ({ store, runId, askSeq, send, answer }) => {
+      await withAnsweredWorker(backend, { HSQ_MOCK_RELEASE_FILE: releaseFile }, async ({ store, runId, askSeq, send, answer, until }) => {
         const mode = inputDeliveryOf(await createRunner(backend)).mode;
         const start = lastSeq(store, runId);
         const answerText = `Vitest ${promptFor(backend, declared.scenario)}`;
         await answer(answerText);
-        await waitFor(() => firstAfter(store, runId, 'turn.started', start) !== undefined);
+        await until(() => firstAfter(store, runId, 'turn.started', start) !== undefined);
         const turnStart = firstAfter(store, runId, 'turn.started', start)!;
         const id = await send('mock:agent-echo review progress during the held answer');
         if (mode === 'steer') {
           // The harness accepts it while the answer's turn is still held before any content.
-          await waitFor(() => !!input(store, runId, id)?.deliveredAt);
+          await until(() => !!input(store, runId, id)?.deliveredAt);
           expect(firstAfter(store, runId, 'turn-end', start)).toBeUndefined();
         } else {
           // A boundary wire refuses busy input: `send` offered it to the session, which refused it.
@@ -145,8 +149,8 @@ export const answerDeliveryCells = answerDeliveryFamilies({
         expectSubmittedByParent(store, runId, askSeq, answerText);
         expect(receipts(store, runId, askSeq)[0]!.seq).toBeLessThan(turnStart);
         writeFileSync(releaseFile, '');
-        await waitFor(() => !!input(store, runId, id)?.deliveredAt);
-        await waitFor(() => firstAfter(store, runId, 'turn-end', start) !== undefined);
+        await until(() => !!input(store, runId, id)?.deliveredAt);
+        await until(() => firstAfter(store, runId, 'turn-end', start) !== undefined);
         const turnEnd = firstAfter(store, runId, 'turn-end', start)!;
         const delivered = projectionSeq(store, runId, id, 'delivered')!;
         if (mode === 'steer') expect(delivered).toBeLessThan(turnEnd);
@@ -156,17 +160,17 @@ export const answerDeliveryCells = answerDeliveryFamilies({
     } finally { rmSync(releaseFile, { force: true }); }
   },
   pendingQuestion: (backend, held) => async () => {
-    await withAnsweredWorker(backend, {}, async ({ store, runId, askSeq, send, answer }) => {
+    await withAnsweredWorker(backend, {}, async ({ store, runId, askSeq, send, answer, until }) => {
       // hearsay-tools/cezarion#1235 phase 3a, hearsay-tools/squawk#5226: an open question card holds
       // no message. The message is delivered beside the card: the session reopens, the turn ends and
       // the run parks on the card again, which stays open and unanswered. The restart converted the
       // native ask into a card (spec §7), and the newer question is squawk_ask's.
       const userMessages = (text: string) => store.eventLog.readEvents(runId).filter(event => event.type === 'user-message' && String(event.text).includes(text));
       const expectBeside = async (id: string, seq: number) => {
-        await waitFor(() => !!input(store, runId, id)?.deliveredAt);
+        await until(() => !!input(store, runId, id)?.deliveredAt);
         const text = input(store, runId, id)!.text;
-        await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'text' && String(event.text).includes(text)));
-        await waitFor(() => store.getRun(runId)?.status === RUN_STATUS.waiting);
+        await until(() => store.eventLog.readEvents(runId).some(event => event.type === 'text' && String(event.text).includes(text)));
+        await until(() => store.getRun(runId)?.status === RUN_STATUS.waiting);
         expect(cardPhase(store, runId, seq)).toBe('open');
         expect(openCardBarrierWait(store.getRun(runId))?.cardIds).toContain(questionCardOfAsk(store.getRun(runId), seq)!.id);
         expect(receipts(store, runId, seq)).toEqual([]);
@@ -181,11 +185,11 @@ export const answerDeliveryCells = answerDeliveryFamilies({
       const answerText = `Vitest ${promptFor(backend, held.scenario)}`;
       const firstWake = await answer(answerText);
       expectSubmittedByParent(store, runId, askSeq, answerText);
-      await waitFor(() => !!input(store, runId, firstWake)?.deliveredAt);
-      await waitFor(() => firstAfter(store, runId, 'ask.requested', start) !== undefined);
+      await until(() => !!input(store, runId, firstWake)?.deliveredAt);
+      await until(() => firstAfter(store, runId, 'ask.requested', start) !== undefined);
       const newer = firstAfter(store, runId, 'ask.requested', start)!;
-      await waitFor(() => cardPhase(store, runId, newer) === 'open' && store.getRun(runId)?.status === RUN_STATUS.waiting);
-      await waitFor(() => store.eventLog.hasProjection(runId, questionNoticeProjectionId(newer)));
+      await until(() => cardPhase(store, runId, newer) === 'open' && store.getRun(runId)?.status === RUN_STATUS.waiting);
+      await until(() => store.eventLog.hasProjection(runId, questionNoticeProjectionId(newer)));
       const later = await send('mock:agent-echo progress after the newer question');
       await expectBeside(later, newer);
 
@@ -193,8 +197,8 @@ export const answerDeliveryCells = answerDeliveryFamilies({
       // as an answer.
       const newerWake = await answer('Vitest', newer);
       expectSubmittedByParent(store, runId, newer, 'Vitest');
-      await waitFor(() => !!input(store, runId, newerWake)?.deliveredAt);
-      await waitFor(() => store.getRun(runId)?.status === RUN_STATUS.waiting);
+      await until(() => !!input(store, runId, newerWake)?.deliveredAt);
+      await until(() => store.getRun(runId)?.status === RUN_STATUS.waiting);
       expectSubmittedByParent(store, runId, askSeq, answerText);
       expectSubmittedByParent(store, runId, newer, 'Vitest');
     });

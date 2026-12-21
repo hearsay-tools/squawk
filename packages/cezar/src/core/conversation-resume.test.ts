@@ -6,8 +6,8 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
 import { CredentialRegistry } from './session-credentials.ts';
 import { TaskSessionClient as DelegationService } from '../server/task-session-client.testkit.ts';
-import { waitFor } from './harness-parity.testkit.ts';
 import { withOwnedInputRun } from './worker-parity.testkit.ts';
+import { waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 
 // This suite enters through the opt-in service, unlike the manager-only fixtures.
 afterEach(() => vi.unstubAllEnvs());
@@ -19,9 +19,9 @@ for (const backend of BUILT_IN_RUNNER_IDS) {
       const { repoRoot, runId, parentRunId } = fixture;
       let { store, manager } = fixture;
       manager.enqueueOwnedRun(runId);
-      await waitFor(() => store.getRun(runId)?.status === 'waiting');
+      await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting');
       manager.finish(runId);
-      await waitFor(() => !manager.isActive(runId));
+      await waitForProduct(manager, store, () => !manager.isActive(runId));
       expect(store.getRun(runId)?.status).toBe('done');
       const parent = store.getRun(parentRunId)!;
       if (parent.delegation?.role !== 'root') throw Error('fixture');
@@ -47,8 +47,8 @@ for (const backend of BUILT_IN_RUNNER_IDS) {
           service = new DelegationService();
           service.registerProject({ home: testHome(), id: 'project', root: repoRoot, store, manager });
         }
-        await waitFor(() => !!store.getRun(runId)?.agentInputs?.find(input => input.id === request.id)?.deliveredAt);
-        await waitFor(() => store.getRun(runId)?.status === 'waiting');
+        await waitForProduct(manager, store, () => !!store.getRun(runId)?.agentInputs?.find(input => input.id === request.id)?.deliveredAt);
+        await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting');
         expect(store.getRun(runId)?.continuationMessage).toBeUndefined();
         const echoed = store.eventLog.readEvents(runId).filter(event => event.type === 'text' && String(event.text).includes(request.text));
         expect(echoed)
@@ -60,7 +60,7 @@ for (const backend of BUILT_IN_RUNNER_IDS) {
         expect(store.eventLog.readEvents(runId).filter(event => event.type === 'human-input-delivered')).toEqual([]);
         expect(store.eventLog.readEvents(runId).filter(event => event.type === 'user-message' && String(event.text).includes(request.text))).toEqual([]);
         manager.finish(runId);
-        await waitFor(() => !manager.isActive(runId));
+        await waitForProduct(manager, store, () => !manager.isActive(runId));
         const revision = structuredClone(store.getRun(runId)?.delegation);
         // #505: the successful opening turn handled the resume instruction, so it reads as consumed.
         expect(await service.send(caller, request)).toMatchObject({ delivery: 'consumed', message: first.message });
