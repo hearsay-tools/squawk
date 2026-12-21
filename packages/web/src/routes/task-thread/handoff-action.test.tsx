@@ -11,13 +11,12 @@ import { Toaster, resetToasts } from '@/components/ui/toaster'
 import { BUNDLED_FEATURE_CAPABILITIES } from '@/test/capabilities.testkit'
 import { makeHealthResponse } from '@/test/multi-host.testkit'
 
-import { handoffComponents, handoffItems, loadHandoff, stopPath, type HandoffState } from './handoff-actions.testkit'
+import { approvePath, pluginComponents, pluginItems, type PluginPlaceState } from './handoff-actions.testkit'
 import { RunHeader, type RunTab } from './run-header'
 
-/** The thread header's "Hand off" (#589): offered only where the project has a webhook, sends
- *  the optional note to `POST /runs/:id/notify`. At a desktop width the run actions menu holds
- *  the hand-off items, and a mark after the status shows a run that notifies
- *  (hearsay-tools/squawk#4694). The phone header has its own tests in run-header-mobile.test.tsx. */
+/** Desktop RunHeader places for plugin task actions and badges (ADR 0085): server-described
+ *  actions render in the Run actions menu, dialog actions mount inside PluginTaskDialog, request
+ *  actions POST to `/runs/:id/cockpit-actions/:actionId`, and badges render after the status. */
 
 beforeEach(() => {
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })))
@@ -46,11 +45,10 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
 function serve(
-  state: HandoffState | (() => Promise<Response>),
-  notifyAnswer: (body: unknown) => Response = (body) => json({ ...run(), notify: (body as { notify: boolean }).notify }),
+  state: PluginPlaceState | (() => Promise<Response>),
+  submitAnswer: (body: unknown) => Response = (body) => json({ ok: true, received: body }),
   health: 'available' | 'absent' | 'unknown' = 'available',
 ) {
-  loadHandoff.mockImplementation(() => vi.importActual<Record<string, unknown>>('../../../../cezar/src/features/webhooks/screen-src/components'))
   const sent: Array<{ path: string; method: string; body: unknown }> = []
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const path = String(input).replace('?archived=recent', '')
@@ -61,12 +59,12 @@ function serve(
       if (health === 'unknown') return new Promise<Response>(() => {})
       return json({
         ...makeHealthResponse('demo'),
-        cockpitComponents: health === 'available' ? handoffComponents : [],
-        capabilities: health === 'available' ? BUNDLED_FEATURE_CAPABILITIES : { reports: true },
+        cockpitComponents: health === 'available' ? pluginComponents : [],
+        capabilities: BUNDLED_FEATURE_CAPABILITIES,
       })
     }
-    if (path.endsWith('/cockpit-items')) return typeof state === 'function' ? state() : json(handoffItems(state))
-    if (path.endsWith(stopPath) && method === 'POST') return json({ ok: true })
+    if (path.endsWith('/cockpit-items')) return typeof state === 'function' ? state() : json(pluginItems(state))
+    if (path.endsWith(approvePath) && method === 'POST') return json({ ok: true })
     if (path === '/api/v1/projects') {
       return json({
         projects: [{ id: 'demo', name: 'demo', root: '/repo', addedAt: '', lastOpenedAt: '', source: 'local', status: 'ok' }],
@@ -75,7 +73,7 @@ function serve(
       })
     }
     if (path === '/api/v1/run-summaries') return json([])
-    if (path.endsWith('/notify') && method === 'POST') return notifyAnswer(body)
+    if (path.endsWith('/review-submit') && method === 'POST') return submitAnswer(body)
     return json({})
   }))
   return sent
@@ -95,171 +93,146 @@ function renderHeader(record: ApiRun, tab: RunTab = 'session', client = createQu
 }
 
 const titleRow = () => document.querySelector<HTMLElement>('[data-slot="run-title-row"]')!
-const mark = () => document.querySelector<HTMLElement>('[data-slot="notifying-status"]')
+const badge = () => document.querySelector<HTMLElement>('[data-slot="review-status"]')
 const openActions = async () => {
   fireEvent.pointerDown(await within(titleRow()).findByRole('button', { name: 'Run actions' }), { button: 0 })
   return within(await screen.findByRole('menu'))
 }
-// The first webhook row also carries the webhook names, so its accessible name starts with the label.
-const handOffItem = (menu: ReturnType<typeof within>) => menu.queryByRole('menuitem', { name: /^Hand off to webhook…/ })
-const noteItem = (menu: ReturnType<typeof within>) => menu.queryByRole('menuitem', { name: /^Send a note…/ })
-const webhookRows = () => [...document.querySelectorAll<HTMLElement>('[data-slot="run-actions-menu"] [data-action^="handoff"]')]
-/** The webhook names at the end of a webhook row; their tooltip holds the destinations. */
-const webhookMeta = (item: HTMLElement | null) => item?.querySelector<HTMLElement>('[data-slot="task-menu-meta"]') ?? null
+const dialogItem = (menu: ReturnType<typeof within>) => menu.queryByRole('menuitem', { name: /^Request review…/ })
+const noteItem = (menu: ReturnType<typeof within>) => menu.queryByRole('menuitem', { name: /^Add review note…/ })
+const pluginRows = () => [...document.querySelectorAll<HTMLElement>('[data-slot="run-actions-menu"] [data-action^="review-"]')]
+const rowMeta = (item: HTMLElement | null) => item?.querySelector<HTMLElement>('[data-slot="task-menu-meta"]') ?? null
 const itemsRead = (sent: ReturnType<typeof serve>) => sent.some((r) => r.path.endsWith('/cockpit-items'))
 
-describe('Hand off in the run actions menu', () => {
-  it('is not offered when the project has no webhook', async () => {
+describe('Plugin task actions in the run actions menu', () => {
+  it('offers no plugin rows or badge when cockpit-items returns none', async () => {
     const sent = serve('none')
     renderHeader(run())
     await waitFor(() => expect(itemsRead(sent)).toBe(true))
     const menu = await openActions()
-    expect(handOffItem(menu)).toBeNull()
-    expect(webhookRows()).toEqual([])
+    expect(dialogItem(menu)).toBeNull()
+    expect(pluginRows()).toEqual([])
+    expect(badge()).toBeNull()
   })
 
-  it('leaves the title row with the title, the status and the menu: no Hand off button, no Notifying chip', async () => {
-    serve('note')
-    renderHeader(run({ notify: true }))
-    await waitFor(() => expect(mark()).not.toBeNull())
+  it('leaves the title row with the title, the status, the badge and the menu buttons only', async () => {
+    serve('active')
+    renderHeader(run())
+    await waitFor(() => expect(badge()).not.toBeNull())
     const row = titleRow()
-    expect(row.querySelector('[data-action="handoff"], [data-slot="notifying-chip"]')).toBeNull()
     expect([...row.querySelectorAll('button')].map((button) => button.getAttribute('aria-label'))).toEqual(['Rename task', 'Run actions'])
   })
 
-  it('opens the dialog, says where the note goes, and sends it with notify:true', async () => {
-    const sent = serve('handoff')
+  it('opens the plugin dialog with payload, submits trimmed input, closes, and toasts', async () => {
+    const sent = serve('dialog')
     renderHeader(run())
     const menu = await openActions()
-    expect(webhookRows().map((row) => row.dataset.action)).toEqual(['handoff'])
-    const names = webhookMeta(handOffItem(menu))
-    expect(names?.textContent).toBe('Team bot')
-    expect(names?.getAttribute('title')).toBe('Team bot: bot.example/hooks/cez')
-    fireEvent.click(handOffItem(menu)!)
+    expect(pluginRows().map((row) => row.dataset.action)).toEqual(['review-request'])
+    const names = rowMeta(dialogItem(menu))
+    expect(names?.textContent).toBe('Alice')
+    expect(names?.getAttribute('title')).toBe('Alice: review.example/a')
+    fireEvent.click(dialogItem(menu)!)
 
     // The dialog renders beside the menu, so it stays open after the menu closes.
     const dialog = within(await screen.findByRole('dialog'))
     await dialog.findByLabelText('Note')
     expect(screen.queryByRole('menu')).toBeNull()
-    expect(dialog.getByText('Hand off to webhook')).toBeTruthy()
-    // Primary copy stays short. Host and path are the description tooltip, never the query string (#614).
+    expect(dialog.getByText('Request review')).toBeTruthy()
     const description = document.querySelector('[data-slot="dialog-description"]')
-    expect(description?.textContent).not.toContain('bot.example')
-    expect(description?.querySelector('[data-webhook-destination]')?.getAttribute('title')).toContain('bot.example/hooks/cez')
-    expect(document.querySelector('[data-slot="handoff-dialog"]')?.textContent).not.toContain('secret')
+    expect(description?.textContent).toContain('Alice receives this update.')
+    expect(description?.querySelector('[data-plugin-destination]')?.getAttribute('title')).toBe('Alice: review.example/a')
 
-    fireEvent.change(dialog.getByLabelText('Note'), { target: { value: '  Take over from here  ' } })
-    fireEvent.click(dialog.getByRole('button', { name: 'Hand off' }))
+    fireEvent.change(dialog.getByLabelText('Note'), { target: { value: '  Check error handling  ' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Submit review' }))
 
     await waitFor(() => {
-      expect(sent.find((r) => r.method === 'POST' && r.path.endsWith('/runs/r1/notify'))?.body).toEqual({
-        notify: true,
-        message: 'Take over from here',
+      expect(sent.find((r) => r.method === 'POST' && r.path.endsWith('/runs/r1/review-submit'))?.body).toEqual({
+        mode: 'review',
+        message: 'Check error handling',
       })
     })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(await screen.findByText('Handed off to the webhook')).toBeTruthy()
+    expect(await screen.findByText('Submitted for review')).toBeTruthy()
   })
 
-  it('hands off without a note', async () => {
-    const sent = serve('handoff')
+  it('submits a dialog action without a note', async () => {
+    const sent = serve('dialog')
     renderHeader(run())
-    fireEvent.click(handOffItem(await openActions())!)
-    fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Hand off' }))
+    fireEvent.click(dialogItem(await openActions())!)
+    fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Submit review' }))
     await waitFor(() => {
-      expect(sent.find((r) => r.method === 'POST' && r.path.endsWith('/notify'))?.body).toEqual({ notify: true })
+      expect(sent.find((r) => r.method === 'POST' && r.path.endsWith('/review-submit'))?.body).toEqual({ mode: 'review' })
     })
   })
 
-  it('keeps the dialog open and toasts the refusal when the server says no', async () => {
-    serve('handoff', () => json({ error: 'this project has no task webhook' }, 400))
+  it('keeps the dialog open and toasts the refusal when the plugin endpoint fails', async () => {
+    serve('dialog', () => json({ error: 'refused' }, 400))
     renderHeader(run())
-    fireEvent.click(handOffItem(await openActions())!)
-    fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Hand off' }))
-    expect(await screen.findByText(/Could not hand off/)).toBeTruthy()
+    fireEvent.click(dialogItem(await openActions())!)
+    fireEvent.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Submit review' }))
+    expect(await screen.findByText('Could not submit review')).toBeTruthy()
     expect(screen.queryByRole('dialog')).not.toBeNull()
   })
 
-  it('is not offered when every webhook is agent-only', async () => {
-    const sent = serve('none')
-    renderHeader(run())
-    await waitFor(() => expect(itemsRead(sent)).toBe(true))
-    expect(handOffItem(await openActions())).toBeNull()
-  })
-
-  it('keeps Hand off offered while health is still loading', async () => {
-    serve('handoff', undefined, 'unknown')
+  it('keeps plugin actions offered while health is still loading', async () => {
+    serve('dialog', undefined, 'unknown')
     renderHeader(run())
     const menu = await openActions()
-    await waitFor(() => expect(handOffItem(menu)).not.toBeNull())
+    await waitFor(() => expect(dialogItem(menu)).not.toBeNull())
   })
 })
 
-describe('A run that notifies', () => {
-  it('shows the mark after the status, named by the webhooks', async () => {
-    serve('note')
-    renderHeader(run({ notify: true }))
-    const notifying = await screen.findByRole('img', { name: 'Notifying Team bot' })
-    expect(notifying.getAttribute('title')).toBe('Team bot: bot.example/hooks/cez')
+describe('Plugin badges and request actions', () => {
+  it('shows the badge after the status with label and tooltip', async () => {
+    serve('active')
+    renderHeader(run())
+    const rendered = await screen.findByRole('img', { name: 'In review: Alice' })
+    expect(rendered.getAttribute('title')).toBe('Alice: review.example/a')
     const status = titleRow().querySelector('[data-slot="run-status-slot"]')!
-    expect(notifying.closest('[data-slot="run-title-row"]')).toBe(titleRow())
-    expect(status.compareDocumentPosition(notifying) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(rendered.closest('[data-slot="run-title-row"]')).toBe(titleRow())
+    expect(status.compareDocumentPosition(rendered) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('offers "Send a note…" and "Stop notifying" in the menu instead of Hand off', async () => {
-    serve('note')
-    renderHeader(run({ notify: true }))
-    await waitFor(() => expect(mark()).not.toBeNull())
+  it('renders dialog and request rows with meta only on the row that sets it', async () => {
+    serve('active')
+    renderHeader(run())
+    await waitFor(() => expect(badge()).not.toBeNull())
     const menu = await openActions()
-    expect(handOffItem(menu)).toBeNull()
+    expect(dialogItem(menu)).toBeNull()
     expect(noteItem(menu)).not.toBeNull()
-    const stop = menu.getByRole('menuitem', { name: 'Stop notifying' })
-    expect(webhookRows().map((row) => row.dataset.action)).toEqual(['handoff-note', 'handoff-stop'])
-    // Stopping deletes nothing, so only "Delete task…" is red.
-    expect(stop.getAttribute('data-variant')).toBe('default')
-    // The names sit on the first webhook row only.
-    const names = webhookMeta(noteItem(menu))
-    expect(names?.textContent).toBe('Team bot')
-    expect(names?.getAttribute('title')).toContain('bot.example/hooks/cez')
-    expect(webhookMeta(stop)).toBeNull()
+    const approve = menu.getByRole('menuitem', { name: 'Approve review' })
+    expect(pluginRows().map((row) => row.dataset.action)).toEqual(['review-note', 'review-approve'])
+    expect(approve.getAttribute('data-variant')).toBe('default')
+    const names = rowMeta(noteItem(menu))
+    expect(names?.textContent).toBe('Alice')
+    expect(names?.getAttribute('title')).toBe('Alice: review.example/a')
+    expect(rowMeta(approve)).toBeNull()
   })
 
-  it.each(['session', 'changes', 'commits', 'files'] as const)('shows the mark and the menu items on the %s tab', async (tab) => {
-    serve('note')
-    renderHeader(run({ notify: true }), tab)
-    expect(await screen.findByRole('img', { name: 'Notifying Team bot' })).toBeTruthy()
-    expect((await openActions()).getByRole('menuitem', { name: 'Stop notifying' })).toBeTruthy()
+  it.each(['session', 'changes', 'commits', 'files'] as const)('shows the badge and menu items on the %s tab', async (tab) => {
+    serve('active')
+    renderHeader(run(), tab)
+    expect(await screen.findByRole('img', { name: 'In review: Alice' })).toBeTruthy()
+    expect((await openActions()).getByRole('menuitem', { name: 'Approve review' })).toBeTruthy()
   })
 
-  it('sends another note from "Send a note…"', async () => {
-    const sent = serve('note')
-    renderHeader(run({ notify: true }))
-    await waitFor(() => expect(mark()).not.toBeNull())
-    fireEvent.click(noteItem(await openActions())!)
-    const dialog = within(await screen.findByRole('dialog'))
-    await dialog.findByLabelText('Note')
-    const noteDescription = document.querySelector('[data-slot="dialog-description"]')
-    expect(noteDescription?.textContent).not.toContain('bot.example')
-    expect(noteDescription?.querySelector('[data-webhook-destination]')?.getAttribute('title')).toContain('bot.example/hooks/cez')
-    const send = dialog.getByRole('button', { name: 'Send note' })
-    // A note dialog with no note has nothing to send.
-    expect(send.hasAttribute('disabled')).toBe(true)
-    fireEvent.change(dialog.getByLabelText('Note'), { target: { value: 'PR is green' } })
-    fireEvent.click(send)
-    await waitFor(() => {
-      expect(sent.find((r) => r.method === 'POST' && r.path.endsWith('/notify'))?.body).toEqual({ notify: true, message: 'PR is green' })
-    })
-  })
-
-  it('opens "Send a note…" empty after a note was sent (#594 review)', async () => {
-    serve('note')
-    renderHeader(run({ notify: true }))
-    await waitFor(() => expect(mark()).not.toBeNull())
+  it('mounts a fresh dialog state each time a dialog action reopens', async () => {
+    const sent = serve('active')
+    renderHeader(run())
+    await waitFor(() => expect(badge()).not.toBeNull())
     fireEvent.click(noteItem(await openActions())!)
     let dialog = within(await screen.findByRole('dialog'))
     await dialog.findByLabelText('Note')
-    fireEvent.change(dialog.getByLabelText('Note'), { target: { value: 'PR is green' } })
-    fireEvent.click(dialog.getByRole('button', { name: 'Send note' }))
+    const send = dialog.getByRole('button', { name: 'Send note' })
+    expect(send.hasAttribute('disabled')).toBe(true)
+    fireEvent.change(dialog.getByLabelText('Note'), { target: { value: 'Looks good' } })
+    fireEvent.click(send)
+    await waitFor(() => {
+      expect(sent.find((r) => r.method === 'POST' && r.path.endsWith('/review-submit'))?.body).toEqual({
+        mode: 'note',
+        message: 'Looks good',
+      })
+    })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
     fireEvent.click(noteItem(await openActions())!)
@@ -268,84 +241,73 @@ describe('A run that notifies', () => {
     expect((dialog.getByLabelText('Note') as HTMLTextAreaElement).value).toBe('')
   })
 
-  it('stops notifying', async () => {
-    const sent = serve('note')
-    renderHeader(run({ notify: true }))
-    await waitFor(() => expect(mark()).not.toBeNull())
-    fireEvent.click((await openActions()).getByRole('menuitem', { name: 'Stop notifying' }))
+  it('dispatches a request action to cockpit-actions/:actionId with its providerId', async () => {
+    const sent = serve('active')
+    renderHeader(run())
+    await waitFor(() => expect(badge()).not.toBeNull())
+    fireEvent.click((await openActions()).getByRole('menuitem', { name: 'Approve review' }))
     await waitFor(() => {
-      expect(sent.find((r) => r.method === 'POST' && r.path.endsWith(stopPath))?.body).toEqual({ providerId: 'webhooks' })
+      expect(sent.find((r) => r.method === 'POST' && r.path.endsWith(approvePath))?.body).toEqual({ providerId: 'reviews' })
     })
   })
 
-  it('names every task webhook it reaches, and no agent-only one', async () => {
+  it('renders server-supplied multi-target meta, tooltip, badge, and dialog payload verbatim', async () => {
     serve('several')
-    renderHeader(run({ notify: true }))
-    const notifying = await screen.findByRole('img', { name: 'Notifying Team bot and Ops pager' })
-    expect(notifying.getAttribute('title')).toBe('Team bot: bot.example/hooks/cez; Ops pager: ops.example/page')
+    renderHeader(run())
+    const rendered = await screen.findByRole('img', { name: 'In review: Alice and Bob' })
+    expect(rendered.getAttribute('title')).toBe('Alice: review.example/a; Bob: review.example/b')
     const menu = await openActions()
-    const names = webhookMeta(noteItem(menu))
-    expect(names?.textContent).toBe('Team bot and Ops pager')
-    expect(names?.getAttribute('title')).toBe('Team bot: bot.example/hooks/cez; Ops pager: ops.example/page')
-    expect(menu.queryByText(/Reports/)).toBeNull()
+    const names = rowMeta(noteItem(menu))
+    expect(names?.textContent).toBe('Alice and Bob')
+    expect(names?.getAttribute('title')).toBe('Alice: review.example/a; Bob: review.example/b')
     fireEvent.click(noteItem(menu)!)
     await screen.findByRole('dialog')
     await screen.findByLabelText('Note')
-    expect(document.querySelector('[data-slot="dialog-description"]')?.textContent).toContain('Team bot and Ops pager get this note')
+    expect(document.querySelector('[data-slot="dialog-description"]')?.textContent).toContain('Alice and Bob receive this update.')
   })
 
-  it('renders the server mark for a saved single webhook', async () => {
-    serve('legacy')
-    renderHeader(run({ notify: true }))
-    expect(await screen.findByRole('img', { name: 'Notifying Task webhook' })).toBeTruthy()
-  })
-
-  it('still lets a run stop notifying after the project webhook was removed', async () => {
-    const sent = serve('removed')
-    renderHeader(run({ notify: true }))
+  it('renders request-only actions and fallback badge without meta', async () => {
+    const sent = serve('request-only')
+    renderHeader(run())
     await waitFor(() => expect(itemsRead(sent)).toBe(true))
-    expect(await screen.findByRole('img', { name: 'Notifying' })).toBeTruthy()
+    expect(await screen.findByRole('img', { name: 'In review' })).toBeTruthy()
     const menu = await openActions()
-    // A removed webhook leaves "Stop notifying" alone, with no webhook to name.
-    expect(webhookRows().map((row) => row.dataset.action)).toEqual(['handoff-stop'])
+    expect(pluginRows().map((row) => row.dataset.action)).toEqual(['review-approve'])
     expect(noteItem(menu)).toBeNull()
-    const stop = menu.getByRole('menuitem', { name: 'Stop notifying' })
-    expect(webhookMeta(stop)).toBeNull()
-    fireEvent.click(stop)
-    await waitFor(() => expect(sent.find((r) => r.method === 'POST' && r.path.endsWith(stopPath))?.body).toEqual({ providerId: 'webhooks' }))
+    const approve = menu.getByRole('menuitem', { name: 'Approve review' })
+    expect(rowMeta(approve)).toBeNull()
+    fireEvent.click(approve)
+    await waitFor(() => expect(sent.find((r) => r.method === 'POST' && r.path.endsWith(approvePath))?.body).toEqual({ providerId: 'reviews' }))
   })
 
-  it('hides the menu group and the mark when capabilities.webhooks is absent', async () => {
-    const sent = serve('none', undefined, 'absent')
-    const view = renderHeader(run())
-    await waitFor(() => expect(sent.some((r) => r.path === '/api/v1/health')).toBe(true))
-    await waitFor(() => expect(itemsRead(sent)).toBe(true))
-    const menu = await openActions()
-    await waitFor(() => expect(handOffItem(menu)).toBeNull())
-    expect(webhookRows()).toEqual([])
-    view.unmount()
+  it('drops the plugin menu group and badge when cockpit-items clears or fails', async () => {
+    const client = createQueryClient()
+    let response: () => Promise<Response> = async () => json(pluginItems('active'))
+    serve(() => response())
+    renderHeader(run(), 'session', client)
+    expect(await screen.findByRole('img', { name: 'In review: Alice' })).toBeTruthy()
 
-    renderHeader(run({ notify: true }))
-    await waitFor(() => expect(sent.filter((r) => r.path === '/api/v1/health').length).toBeGreaterThanOrEqual(2))
-    const notifyingMenu = await openActions()
-    await waitFor(() => expect(notifyingMenu.queryByRole('menuitem', { name: 'Stop notifying' })).toBeNull())
-    expect(webhookRows()).toEqual([])
-    expect(mark()).toBeNull()
+    response = async () => json({ error: 'Unavailable' }, 500)
+    await act(async () => { await client.invalidateQueries({ queryKey: queryKeys.runs.cockpitItems('r1') }) })
+    await waitFor(() => expect(badge()).toBeNull())
+    const menu = await openActions()
+    expect(menu.queryByRole('menuitem', { name: 'Approve review' })).toBeNull()
+    expect(pluginRows()).toEqual([])
   })
 })
 
 it('blocks stale submissions on refresh, failure and provider replacement without handing over the draft', async () => {
   const client = createQueryClient()
   const refresh = () => client.invalidateQueries({ queryKey: queryKeys.runs.cockpitItems('r1') })
-  let read = async () => json(handoffItems('note'))
+  let read = async () => json(pluginItems('active'))
   const sent = serve(() => read())
-  renderHeader(run({ notify: true }), 'session', client)
+  renderHeader(run(), 'session', client)
   fireEvent.click(noteItem(await openActions())!)
   const note = await screen.findByLabelText<HTMLTextAreaElement>('Note')
   note.focus()
   fireEvent.change(note, { target: { value: 'draft' } })
   const blocked = () => {
-    expect(document.querySelector('[data-webhook-destination]')).toBeNull()
+    expect(document.querySelector('[data-plugin-destination]')).toBeNull()
     expect(note.form?.querySelector('button[type="submit"]:disabled')).toBeTruthy()
     expect(fireEvent.submit(note.form!)).toBe(false)
     expect(sent.filter(request => request.method === 'POST')).toEqual([])
@@ -354,23 +316,23 @@ it('blocks stale submissions on refresh, failure and provider replacement withou
   const response = new Promise<Response>(resolve => { finish = resolve })
   read = () => response
   act(() => { void refresh() })
-  await screen.findByText('Checking webhook destinations…')
+  await screen.findByText('Checking review targets…')
   blocked()
   expect(document.activeElement).toBe(note)
   fireEvent.change(note, { target: { value: 'still typing' } })
   finish(json({ error: 'Unavailable' }, 500))
   const retry = await screen.findByRole('button', { name: 'Retry' })
   blocked()
-  const replacement = handoffItems('note')
+  const replacement = pluginItems('active')
   replacement.actions[0]!.action.providerId = 'different'
   read = async () => json(replacement)
   fireEvent.click(retry)
   await waitFor(() => expect(client.getQueryData(queryKeys.runs.cockpitItems('r1'))).toEqual(replacement))
   blocked()
   expect(screen.queryByRole('textbox')).toBeNull()
-  read = async () => json(handoffItems('several'))
+  read = async () => json(pluginItems('several'))
   await act(refresh)
   expect(await screen.findByRole('textbox')).toBe(note)
   expect(note.value).toBe('still typing')
-  expect(document.querySelector('[data-webhook-destination]')?.textContent).toContain('Ops pager')
+  expect(document.querySelector('[data-plugin-destination]')?.textContent).toContain('Bob')
 })

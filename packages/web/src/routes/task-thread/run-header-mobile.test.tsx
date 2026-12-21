@@ -6,6 +6,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { queryKeys } from '@/api/query-keys'
 import { createQueryClient } from '@/api/query-client'
 import { AppShell } from '@/components/app-shell'
 import { ThemeProvider } from '@/components/theme-provider'
@@ -14,7 +15,7 @@ import type { ApiRun } from '@open-mercato/cezar-api-client'
 import { BUNDLED_FEATURE_CAPABILITIES, seedHealthCapabilities } from '@/test/capabilities.testkit'
 import { makeHealthResponse } from '@/test/multi-host.testkit'
 
-import { handoffComponents, handoffItems, loadHandoff, stopPath, type HandoffState } from './handoff-actions.testkit'
+import { approvePath, pluginComponents, pluginItems, type PluginPlaceState } from './handoff-actions.testkit'
 import { RunHeader, type RunTab } from './run-header'
 import { SessionHeaderPortal } from './session-header'
 import { SessionHeaderHarness } from './session-header.testkit'
@@ -530,18 +531,17 @@ describe('RunHeader phone layout under the top bar (#621)', () => {
   })
 })
 
-describe('the webhook on a phone (hearsay-tools/squawk#4581)', () => {
-  const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
-  function serve(state: HandoffState, capabilities: Record<string, unknown> = BUNDLED_FEATURE_CAPABILITIES) {
-    loadHandoff.mockImplementation(() => vi.importActual<Record<string, unknown>>('../../../../cezar/src/features/webhooks/screen-src/components'))
+describe('plugin task actions and badges on a phone (hearsay-tools/squawk#4581)', () => {
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+  function serve(state: PluginPlaceState | (() => Promise<Response>)) {
     const sent: Array<{ path: string; method: string; body: unknown }> = []
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
       const path = String(input).replace('?archived=recent', '')
       const method = init.method ?? 'GET'
       sent.push({ path, method, body: typeof init.body === 'string' ? JSON.parse(init.body) as unknown : undefined })
-      if (path === '/api/v1/health') return json({ ...makeHealthResponse('demo'), capabilities, cockpitComponents: capabilities.webhooks ? handoffComponents : [] })
-      if (path.endsWith('/cockpit-items')) return json(handoffItems(state))
-      if (path.endsWith(stopPath) && method === 'POST') return json({ ok: true })
+      if (path === '/api/v1/health') return json({ ...makeHealthResponse('demo'), capabilities: BUNDLED_FEATURE_CAPABILITIES, cockpitComponents: pluginComponents })
+      if (path.endsWith('/cockpit-items')) return typeof state === 'function' ? state() : json(pluginItems(state))
+      if (path.endsWith(approvePath) && method === 'POST') return json({ ok: true })
       if (path === '/api/v1/projects') {
         return json({
           projects: [{ id: 'demo', name: 'demo', root: '/repo', addedAt: '', lastOpenedAt: '', source: 'local', status: 'ok' }],
@@ -549,7 +549,7 @@ describe('the webhook on a phone (hearsay-tools/squawk#4581)', () => {
           projectsDir: '~/cezar/projects',
         })
       }
-      if (path.endsWith('/notify') && method === 'POST') return json({ ...record, notify: (init.body as string).includes('true') })
+      if (path.endsWith('/review-submit') && method === 'POST') return json({ ok: true })
       return json({})
     }))
     return sent
@@ -559,67 +559,70 @@ describe('the webhook on a phone (hearsay-tools/squawk#4581)', () => {
     return within(await screen.findByRole('menu'))
   }
 
-  it('hands off from the run actions menu, on a row that names the webhook', async () => {
-    const sent = serve('handoff')
+  it('opens a plugin dialog action from the run actions menu with its meta row', async () => {
+    const sent = serve('dialog')
     renderScreen()
     const header = document.querySelector('[data-slot="run-header"]') as HTMLElement
     await waitFor(() => expect(sent.some((r) => r.path === '/api/v1/projects')).toBe(true))
-    expect(within(header).queryByRole('button', { name: 'Hand off to webhook' })).toBeNull()
+    expect(within(header).queryByRole('button', { name: 'Request review' })).toBeNull()
     const menu = await openMenu()
-    const handOff = await menu.findByRole('menuitem', { name: /^Hand off to webhook…/ })
-    expect(handOff.getAttribute('data-action')).toBe('handoff')
-    const names = handOff.querySelector('[data-slot="task-menu-meta"]')
-    expect(names?.textContent).toBe('Team bot')
-    expect(names?.getAttribute('title')).toBe('Team bot: bot.example/hooks/cez')
-    fireEvent.click(handOff)
+    const action = await menu.findByRole('menuitem', { name: /^Request review…/ })
+    expect(action.getAttribute('data-action')).toBe('review-request')
+    const names = action.querySelector('[data-slot="task-menu-meta"]')
+    expect(names?.textContent).toBe('Alice')
+    expect(names?.getAttribute('title')).toBe('Alice: review.example/a')
+    fireEvent.click(action)
     const dialog = within(await screen.findByRole('dialog'))
     await dialog.findByLabelText('Note')
-    expect(dialog.getByText('Hand off to webhook')).toBeTruthy()
-    fireEvent.click(dialog.getByRole('button', { name: 'Hand off' }))
-    await waitFor(() => expect(sent.some((r) => r.path.endsWith('/notify') && (r.body as { notify: boolean }).notify)).toBe(true))
+    expect(dialog.getByText('Request review')).toBeTruthy()
+    fireEvent.click(dialog.getByRole('button', { name: 'Submit review' }))
+    await waitFor(() => expect(sent.some((r) => r.path.endsWith('/review-submit') && (r.body as { mode: string }).mode === 'review')).toBe(true))
   })
 
-  it('offers "Send a note…" and "Stop notifying" while the run notifies, and marks the status line', async () => {
-    const sent = serve('note')
-    renderScreen('/p/demo/tasks/r1', { ...record, notify: true })
-    const mark = await within(topBar()).findByRole('img', { name: 'Notifying Team bot' })
+  it('renders dialog and request actions with a badge in mobile-status-room', async () => {
+    const sent = serve('active')
+    renderScreen('/p/demo/tasks/r1', record)
+    const mark = await within(topBar()).findByRole('img', { name: 'In review: Alice' })
     expect(mark.textContent).toBe('')
     expect(mark.closest('[data-slot="mobile-status-room"]')).not.toBeNull()
     const menu = await openMenu()
-    fireEvent.click(await menu.findByRole('menuitem', { name: /^Send a note…/ }))
-    expect(within(await screen.findByRole('dialog')).getByText('Send a note to the webhook')).toBeTruthy()
+    fireEvent.click(await menu.findByRole('menuitem', { name: /^Add review note…/ }))
+    expect(within(await screen.findByRole('dialog')).getByText('Add review note')).toBeTruthy()
     await screen.findByLabelText('Note')
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    fireEvent.click((await openMenu()).getByRole('menuitem', { name: 'Stop notifying' }))
-    await waitFor(() => expect(sent.find((r) => r.method === 'POST' && r.path.endsWith(stopPath))?.body).toEqual({ providerId: 'webhooks' }))
+    fireEvent.click((await openMenu()).getByRole('menuitem', { name: 'Approve review' }))
+    await waitFor(() => expect(sent.find((r) => r.method === 'POST' && r.path.endsWith(approvePath))?.body).toEqual({ providerId: 'reviews' }))
   })
 
-  it('still offers "Stop notifying" when the webhook the run notifies was removed', async () => {
-    serve('removed')
-    renderScreen('/p/demo/tasks/r1', { ...record, notify: true })
-    expect(await within(topBar()).findByRole('img', { name: 'Notifying' })).toBeTruthy()
+  it('renders a request-only action and badge without meta', async () => {
+    serve('request-only')
+    renderScreen('/p/demo/tasks/r1', record)
+    expect(await within(topBar()).findByRole('img', { name: 'In review' })).toBeTruthy()
     const menu = await openMenu()
-    expect(await menu.findByRole('menuitem', { name: 'Stop notifying' })).toBeTruthy()
-    expect(menu.queryByRole('menuitem', { name: /^Send a note…/ })).toBeNull()
-    // No webhook is left to name.
-    expect(document.querySelector('[data-slot="run-actions-menu"] [data-action^="handoff"] [data-slot="task-menu-meta"]')).toBeNull()
+    expect(await menu.findByRole('menuitem', { name: 'Approve review' })).toBeTruthy()
+    expect(menu.queryByRole('menuitem', { name: /^Add review note…/ })).toBeNull()
+    expect(document.querySelector('[data-slot="run-actions-menu"] [data-action^="review-"] [data-slot="task-menu-meta"]')).toBeNull()
   })
 
-  it('shows no webhook item and no mark without the webhooks plugin', async () => {
-    const sent = serve('none', { reports: true })
-    renderScreen('/p/demo/tasks/r1', { ...record, notify: true })
-    await waitFor(() => expect(sent.some((r) => r.path === '/api/v1/health')).toBe(true))
+  it('drops plugin items and badge when cockpit-items fails after loading', async () => {
+    let response: () => Promise<Response> = async () => json(pluginItems('active'))
+    serve(() => response())
+    const entry = '/p/demo/tasks/r1'
+    renderScreen(entry, record)
+    expect(await within(topBar()).findByRole('img', { name: 'In review: Alice' })).toBeTruthy()
+    response = async () => json({ error: 'Unavailable' }, 500)
+    await queryClientFor(entry).invalidateQueries({ queryKey: queryKeys.runs.cockpitItems('r1') })
+    await waitFor(() => expect(within(topBar()).queryByRole('img', { name: /In review/ })).toBeNull())
     const menu = await openMenu()
-    expect(menu.queryByRole('menuitem', { name: /Stop notifying|Hand off|Send a note/ })).toBeNull()
-    expect(within(topBar()).queryByRole('img', { name: /Notifying/ })).toBeNull()
+    expect(menu.queryByRole('menuitem', { name: /Approve review|Request review|Add review note/ })).toBeNull()
   })
 
-  it('shows no mark while the run does not notify', async () => {
-    const sent = serve('handoff')
+  it('shows no badge when cockpit-items returns actions without badges', async () => {
+    const sent = serve('dialog')
     renderScreen()
-    await waitFor(() => expect(sent.some((r) => r.path === '/api/v1/projects')).toBe(true))
-    expect(topBar().querySelector('[data-slot="notifying-status"]')).toBeNull()
+    await waitFor(() => expect(sent.some((r) => r.path.endsWith('/cockpit-items'))).toBe(true))
+    expect(topBar().querySelector('[data-slot="review-status"]')).toBeNull()
   })
 })
 

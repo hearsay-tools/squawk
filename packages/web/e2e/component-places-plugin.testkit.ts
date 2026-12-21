@@ -41,8 +41,16 @@ const places = `
   api.registerCockpitTaskRowLabel({ id: 'review', order: 40,
     prepare: () => () => ({ text: 'Under review', icon: 'file-text', sidebarMark: true, sidebarOnly: true }) })
   api.registerCockpitComponent({ ...assets, id: 'private-review', place: 'task-dialog', title: 'Private review' })
+  api.registerCockpitTranscriptEvent({ id: 'review-note', eventTypes: ['review.approved'],
+    createTranslator: () => event => ({
+      tone: 'dim', icon: 'check', text: 'Review approved by plugin',
+      ...(typeof event.note === 'string' ? { detail: event.note } : {}),
+    }) })
   api.registerCockpitTaskAction({ id: 'reviews', order: 40,
-    handlers: { approve: async (project, run) => project.store.updateRun(run.id, { title: 'Approved ' + run.id }) },
+    handlers: { approve: async (project, run) => {
+      project.store.updateRun(run.id, { title: 'Approved ' + run.id })
+      project.store.eventLog.appendEvent(run.id, { type: 'review.approved', note: 'Checked ' + run.id })
+    } },
     actions: () => [
       { id: 'approve', order: 1, icon: 'check', label: 'Approve', action: { kind: 'request', actionId: 'approve' } },
       ...['review-dialog', 'private-review'].map((id, i) => ({ id, order: i + 2, icon: 'file-text',
