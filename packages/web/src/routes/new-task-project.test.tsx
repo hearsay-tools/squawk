@@ -219,9 +219,9 @@ function LocationProbe() {
   return <output data-testid="location">{location.pathname}</output>
 }
 
-function renderAt(entry: string) {
+function renderAt(entry: string, client = createQueryClient()) {
   return render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[entry]}>
         <AppRoutes />
         <LocationProbe />
@@ -392,6 +392,48 @@ describe('switching project', () => {
     renderAt(`/p/${BOOT}/new`)
     await composerReady()
     expect(textarea().value).toBe('saved before upgrade')
+    expect(localStorage.getItem('cez-new-task-draft')).toBeNull()
+  })
+
+  it('preserves and migrates a bare boot draft when /projects fails before /health answers', async () => {
+    localStorage.setItem('cez-new-task-draft', JSON.stringify({ text: 'survived registry error', planFirst: true }))
+    let resolveHealth!: () => void
+    const healthGate = new Promise<void>((resolve) => { resolveHealth = resolve })
+    const json = (payload: unknown, status = 200) =>
+      new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } })
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/v1/projects') return json({ error: 'registry unavailable' }, 500)
+      if (url === '/api/v1/health') {
+        await healthGate
+        return json(HEALTH)
+      }
+      if (url === '/api/v1/providers/status') return json(PROVIDERS)
+      if (url === RUNNERS_PATH) return json(RUNNERS_RESPONSE)
+      if (url === '/api/v1/workspace/ui-state') return json({ sidebar: { projectOrder: [OTHER, BOOT] } })
+      if (url === `/api/v1/p/${BOOT}/runner-skills?runner=claude`) return json({ runner: 'claude', skills: BOOT_SKILLS, problems: [], source: 'live' })
+      if (url === `/api/v1/p/${BOOT}/workflows`) return json(BOOT_WORKFLOWS)
+      if (url === `/api/v1/p/${BOOT}/repo`) return json(REPO)
+      if (url === `/api/v1/p/${BOOT}/ui-state`) return json({})
+      if (url === `/api/v1/p/${BOOT}/config`) return json({ baseBranch: null, defaultRunner: 'claude', systemPrompt: null, defaultModels: { claude: 'sonnet' } })
+      return json({ error: `unmocked ${url}` }, 404)
+    }))
+
+    const client = createQueryClient()
+    client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: false } })
+    renderAt(`/p/${BOOT}/new`, client)
+    // Composer mounts on /projects error while /health is still pending — must not clobber legacy draft.
+    await waitFor(() => expect(textarea()).not.toBeNull())
+    expect(localStorage.getItem(`cez-new-task-draft:${BOOT}`)).toBeNull()
+    expect(JSON.parse(localStorage.getItem('cez-new-task-draft')!).text).toBe('survived registry error')
+
+    resolveHealth()
+    await composerReady()
+    await waitFor(() => expect(textarea().value).toBe('survived registry error'))
+    expect(JSON.parse(localStorage.getItem(`cez-new-task-draft:${BOOT}`)!)).toMatchObject({
+      text: 'survived registry error',
+      planFirst: true,
+    })
     expect(localStorage.getItem('cez-new-task-draft')).toBeNull()
   })
 })

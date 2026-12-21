@@ -31,6 +31,7 @@ import { useNavigate } from '@/lib/project-router'
 
 import { prefillToast, unknownSkillPrefillText } from './new-task-prefill'
 import {
+  claimMountedDraft,
   clearForeignHostDraftHandoffs,
   clearHostDraftHandoff,
   clearRootDraftIfUnchanged,
@@ -39,6 +40,7 @@ import {
   draftStored,
   isHostDraftHandoffClaimed,
   markHostDraftHandoffClaimed,
+  onDraftMigrated,
   peekHostDraftHandoff,
   persistDraft,
   readDraft,
@@ -219,24 +221,38 @@ export function useNewTaskDraft(
     }
     if (initialArrival === null) {
       // Claim this mounted draft even when its text matches the previous visit.
-      writeDraft(currentDraft.current, draftProjectId)
-      if (unpersistedArrival.current && draftStored(draftProjectId)) {
-        finalizeHandoff(unpersistedArrival.current)
-        unpersistedArrival.current = null
-        autoTakeDone.current = true
-        setArrivalError(null)
+      if (unpersistedArrival.current) {
+        writeDraft(currentDraft.current, draftProjectId)
+        if (draftStored(draftProjectId)) {
+          finalizeHandoff(unpersistedArrival.current)
+          unpersistedArrival.current = null
+          autoTakeDone.current = true
+          setArrivalError(null)
+        }
+      } else {
+        claimMountedDraft(currentDraft.current, draftProjectId)
       }
     }
   }, [autoTake, discardArrival, draftProjectId, initialArrival, urlProjectId])
 
   const submissionPending = useRef(false)
+  const userEdited = useRef(false)
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
+  useEffect(() => {
+    if (autoTake !== null || initialArrival !== null) return
+    return onDraftMigrated(draftProjectId, (migrated) => {
+      if (!mounted.current || userEdited.current || submissionPending.current) return
+      currentDraft.current = migrated
+      setDraft(migrated)
+    })
+  }, [autoTake, draftProjectId, initialArrival])
   const update: DraftUpdate = (patch) => {
     if (!mounted.current || submissionPending.current) return
+    userEdited.current = true
     const next = { ...currentDraft.current, ...patch }
     currentDraft.current = next
     // Dictation can edit and submit in one event. Persist before submit captures its revision.
@@ -523,7 +539,9 @@ function reconcileChoices(values: Map<string, Choice>, options: OptionDescriptio
 
 /** Choices belong to one composer, never the saved draft, a different host or another project. */
 export function useComposerOptions(urlProjectId: string | undefined, planFirst: boolean) {
-  const projects = useProjects()
+  // Never retry an errored registry on mount — ProjectScopeRoute renders this route on projects.isError,
+  // and retrying would flip projects back to pending, unmount NewTaskRoute, and loop.
+  const projects = useProjects({ retryOnMount: false })
   const discovery = useNewTaskOptions(urlProjectId)
   const { hostId, projectId, options, ready, errored, failed, retry } = discovery
   const [selection, setSelection] = useState({ hostId, projectId, values: new Map<string, Choice>() })

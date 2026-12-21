@@ -141,6 +141,9 @@ function serializeDraft(draft: NewTaskDraft): string {
   return JSON.stringify({ ...draft, draftVersion: DRAFT_VERSION })
 }
 
+const EMPTY_SERIALIZED = serializeDraft(EMPTY)
+const isEmptyDraft = (draft: NewTaskDraft): boolean => serializeDraft(draft) === EMPTY_SERIALIZED
+
 function normalizeAccessOverride(value: unknown, versioned: boolean): boolean | null {
   if (typeof value !== 'boolean') return null
   // Pre-v2 drafts stored `true` by default even when untouched; migrate legacy `true` to inherit (`null`)
@@ -310,6 +313,26 @@ function storageKey(projectId: string | null): string {
   return hostStorageKey(base)
 }
 
+const migrationListeners = new Map<string, Set<(draft: NewTaskDraft) => void>>()
+
+/** Subscribe to a late legacy boot-draft migration for `projectId` (registry-error recovery path). */
+export function onDraftMigrated(
+  projectId: string | null,
+  listener: (draft: NewTaskDraft) => void,
+): () => void {
+  const key = storageKey(projectId)
+  let listeners = migrationListeners.get(key)
+  if (!listeners) {
+    listeners = new Set()
+    migrationListeners.set(key, listeners)
+  }
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+    if (listeners.size === 0) migrationListeners.delete(key)
+  }
+}
+
 /**
  * One-time upgrade migration: pre-scoping builds stored the boot project's draft under the bare
  * `cez-new-task-draft` key (and host-prefixed `cez-host:<hostId>:cez-new-task-draft`). Move it to
@@ -323,12 +346,25 @@ export function migrateLegacyBootDraft(bootProjectId: string | null | undefined)
   try {
     const legacyRaw = localStorage.getItem(legacyKey)
     if (legacyRaw === null) return
+    let migrated = false
     if (localStorage.getItem(targetKey) === null) {
       localStorage.setItem(targetKey, legacyRaw)
       cache.delete(targetKey)
+      revisions.set(targetKey, draftRevision(bootProjectId) + 1)
+      stored.set(targetKey, true)
+      migrated = true
     }
     localStorage.removeItem(legacyKey)
     cache.delete(legacyKey)
+    if (migrated) {
+      const listeners = migrationListeners.get(targetKey)
+      if (listeners && listeners.size > 0) {
+        const next = readDraft(bootProjectId)
+        queueMicrotask(() => {
+          for (const listener of [...listeners]) listener(next)
+        })
+      }
+    }
   } catch {
     // Storage disabled or full: leave the legacy key intact.
   }
@@ -405,6 +441,29 @@ export function readFreshDraft(projectId: string | null = null): NewTaskDraft {
   return { ...draft }
 }
 
+/**
+ * Claim the draft slot on composer mount so an older in-flight submission cannot clear it.
+ * Avoid persisting a brand-new empty entry into `localStorage` so a late boot-project migration
+ * (when `/projects` errored before `/health` answered) can still promote a legacy bare draft.
+ */
+export function claimMountedDraft(next: NewTaskDraft, projectId: string | null = null): void {
+  const key = storageKey(projectId)
+  if (isEmptyDraft(next)) {
+    let hasStored = false
+    try {
+      hasStored = localStorage.getItem(key) !== null
+    } catch {
+      hasStored = false
+    }
+    if (!hasStored) {
+      revisions.set(key, draftRevision(projectId) + 1)
+      cache.set(key, { ...next })
+      return
+    }
+  }
+  writeDraft(next, projectId)
+}
+
 export function writeDraft(next: NewTaskDraft, projectId: string | null = null): void {
   const key = storageKey(projectId)
   revisions.set(key, draftRevision(projectId) + 1)
@@ -460,6 +519,7 @@ export function resetDraft(): void {
   cache.clear()
   revisions.clear()
   stored.clear()
+  migrationListeners.clear()
   claimedInMemoryHandoffs.clear()
   try {
     for (const key of Object.keys(localStorage)) {
