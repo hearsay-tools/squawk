@@ -415,7 +415,7 @@ describe('the checkout block', () => {
       'POST /api/v1/repo/branch': () => json({ branch: 'feature', created: false }),
     })
     const bootClient = createQueryClient()
-    bootClient.setQueryData(['default', 'health'], hostedHealth)
+    bootClient.setQueryData(workspaceQueryKeys.health, hostedHealth)
     const { unmount } = render(
       <QueryClientProvider client={bootClient}>
         <MemoryRouter initialEntries={['/git']}>
@@ -428,7 +428,7 @@ describe('the checkout block', () => {
     openMenu(q('[data-slot="git-branch-menu"]')!)
     fireEvent.click(await screen.findByRole('menuitemradio', { name: 'feature' }))
     await waitFor(() => expect(document.body.textContent).toContain('Switched to feature'))
-    expect(bootClient.getQueryData<HealthResponse>(['default', 'health'])?.repo?.branch).toBe('feature')
+    expect(bootClient.getQueryData<HealthResponse>(workspaceQueryKeys.health)?.repo?.branch).toBe('feature')
     unmount()
 
     // Explicit bootProject slug scope ('boot') also patches cached health.
@@ -437,7 +437,7 @@ describe('the checkout block', () => {
       'POST /api/v1/p/boot/repo/branch': () => json({ branch: 'feature', created: false }),
     })
     const slugClient = createQueryClient()
-    slugClient.setQueryData(['boot', 'health'], hostedHealth)
+    slugClient.setQueryData(workspaceQueryKeys.health, hostedHealth)
     const slugView = render(
       <QueryClientProvider client={slugClient}>
         <MemoryRouter initialEntries={['/p/boot/git']}>
@@ -450,7 +450,7 @@ describe('the checkout block', () => {
     openMenu(q('[data-slot="git-branch-menu"]')!)
     fireEvent.click(await screen.findByRole('menuitemradio', { name: 'feature' }))
     await waitFor(() => expect(document.body.textContent).toContain('Switched to feature'))
-    expect(slugClient.getQueryData<HealthResponse>(['boot', 'health'])?.repo?.branch).toBe('feature')
+    expect(slugClient.getQueryData<HealthResponse>(workspaceQueryKeys.health)?.repo?.branch).toBe('feature')
     slugView.unmount()
 
     // Non-boot scope ('beta') leaves cached boot health untouched even when folder basenames match.
@@ -459,7 +459,7 @@ describe('the checkout block', () => {
       'POST /api/v1/p/beta/repo/branch': () => json({ branch: 'feature', created: false }),
     })
     const betaClient = createQueryClient()
-    betaClient.setQueryData(['beta', 'health'], hostedHealth)
+    betaClient.setQueryData(workspaceQueryKeys.health, hostedHealth)
     render(
       <QueryClientProvider client={betaClient}>
         <MemoryRouter initialEntries={['/p/beta/git']}>
@@ -473,7 +473,7 @@ describe('the checkout block', () => {
     fireEvent.click(await screen.findByRole('menuitemradio', { name: 'feature' }))
     await waitFor(() => expect(document.body.textContent).toContain('Switched to feature'))
     expect(betaClient.getQueryData<RepoResponse>(['beta', 'repo'])?.info?.branch).toBe('feature')
-    expect(betaClient.getQueryData<HealthResponse>(['beta', 'health'])?.repo?.branch).toBe('main')
+    expect(betaClient.getQueryData<HealthResponse>(workspaceQueryKeys.health)?.repo?.branch).toBe('main')
   })
 
   it('the branch menu links to All branches to create one', async () => {

@@ -2,7 +2,7 @@ import type { HealthResponse } from '@open-mercato/cezar-api-client'
 import { QueryClientContext, type QueryClient } from '@tanstack/react-query'
 import { useCallback, useContext, useMemo, useSyncExternalStore, type ReactNode } from 'react'
 import { useInRouterContext, useParams } from 'react-router'
-import { queryKeys } from '@/api/query-keys'
+import { workspaceQueryKeys } from '@/api/query-keys'
 import { TaskFileContext } from './file-links'
 
 type ScopeProps = { runId: string; projectId?: string | undefined; screenRoutes?: readonly string[] | undefined; children: ReactNode }
@@ -10,7 +10,7 @@ type ScopeProps = { runId: string; projectId?: string | undefined; screenRoutes?
 const NOOP_UNSUBSCRIBE = () => {}
 
 function readCachedScreens(queryClient: QueryClient | undefined): HealthResponse['cockpitScreens'] {
-  return queryClient?.getQueryData<HealthResponse>(queryKeys.health)?.cockpitScreens
+  return queryClient?.getQueryData<HealthResponse>(workspaceQueryKeys.health)?.cockpitScreens
 }
 
 export function TaskFileScope({ runId, projectId, children }: { runId: string; projectId?: string | undefined; children: ReactNode }) {
@@ -20,7 +20,7 @@ export function TaskFileScope({ runId, projectId, children }: { runId: string; p
       if (!queryClient) return NOOP_UNSUBSCRIBE
       return queryClient.getQueryCache().subscribe((event) => {
         const key = event.query.queryKey
-        if (key.length === 2 && key[1] === 'health') onStoreChange()
+        if (key.length === 2 && key[0] === workspaceQueryKeys.health[0] && key[1] === workspaceQueryKeys.health[1]) onStoreChange()
       })
     },
     [queryClient],

@@ -27,7 +27,7 @@ export function patchHealthRepoBranch(
 function refreshCheckout(queryClient: QueryClient, scope: string) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: [scope, 'repo'] }),
-    queryClient.invalidateQueries({ queryKey: [scope, 'health'] }),
+    queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.health }),
     queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.projects }),
   ])
 }
@@ -61,7 +61,7 @@ export function useSwitchBranch(scope: string, onError?: (error: Error) => void)
         current?.info ? { ...current, info: { ...current.info, branch: result.branch } } : current,
       )
       // Health is workspace-level, so only patch it when it describes this project.
-      queryClient.setQueryData<HealthResponse>([scope, 'health'], (current) =>
+      queryClient.setQueryData<HealthResponse>(workspaceQueryKeys.health, (current) =>
         patchHealthRepoBranch(current, scope, result.branch),
       )
     },

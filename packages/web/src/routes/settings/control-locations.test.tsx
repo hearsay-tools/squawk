@@ -36,7 +36,6 @@ function settingsClient() {
     }],
   }
   client.setQueryData(queryKeys.health, health)
-  client.setQueryData(['boot', 'health'], health)
   client.setQueryData(workspaceQueryKeys.projects, {
     bootProject: 'boot', projectsDir: '~/projects',
     projects: [{ id: 'boot', name: 'Demo', root: '/demo', addedAt: '2026-01-01T00:00:00Z', source: 'local', status: 'ok' }],

@@ -138,8 +138,8 @@ function renderAt(
 ) {
   const client = createQueryClient()
   if (seed) {
-    // Scope is unset while seeding, so `queryKeys.health` is the unscoped `['default','health']`
-    // key the root landing gate reads.
+    // `queryKeys.health` is workspace-led (`['workspace', 'health']`), shared by the root landing
+    // gate and project routes.
     if (health !== null) client.setQueryData(queryKeys.health, health)
     if (registry !== null) client.setQueryData(workspaceQueryKeys.projects, registry)
     if (uiState !== null) client.setQueryData(workspaceQueryKeys.uiState, uiState)

@@ -359,7 +359,7 @@ describe('sidebar wiring', () => {
     expect((await mainNav().findByRole('link', { name: 'Automations' })).getAttribute('href')).toBe('/p/cezar/automations')
   })
 
-  it('keeps confirmed optional-view capabilities while a new project health cache is pending', async () => {
+  it('reuses workspace health on project switch and keeps confirmed optional-view capabilities while refetching', async () => {
     const health = { ...HEALTH, navigation: bundledNavigation(), capabilities: { ...HEALTH.capabilities, automations: true } }
     serve({
       '/api/v1/health': health,
@@ -387,17 +387,27 @@ describe('sidebar wiring', () => {
     const { rerender } = render(tree(null))
     await waitFor(() => expect(mainNav().getByRole('link', { name: 'Automations' }).getAttribute('href')).toBe('/p/shop/automations'))
 
-    // Health is workspace-level on the wire, but the query key follows the provider's scope.
-    // Hold its next response so a subsequent shell render observes the empty sibling cache.
+    // Health is workspace-led, so switching project scope reuses the cached entry without refetching.
     const originalFetch = fetchMock.getMockImplementation()!
     let releaseHealth!: (response: Response) => void
     const pendingHealth = new Promise<Response>(resolve => { releaseHealth = resolve })
-    fetchMock.mockImplementation((input, init) => String(input) === '/api/v1/health'
-      ? pendingHealth : originalFetch(input, init))
+    let healthFetchesAfterSwitch = 0
+    fetchMock.mockImplementation((input, init) => {
+      if (String(input) !== '/api/v1/health') return originalFetch(input, init)
+      healthFetchesAfterSwitch += 1
+      return pendingHealth
+    })
     rerender(tree('shop'))
     rerender(tree('shop'))
-    await waitFor(() => expect(client.getQueryState(['shop', 'health'])?.fetchStatus).toBe('fetching'))
+    expect(healthFetchesAfterSwitch).toBe(0)
     expect(client.getQueryData(['shop', 'health'])).toBeUndefined()
+    expect(client.getQueryData(workspaceQueryKeys.health)).toEqual(health)
+    expect(mainNav().getByRole('link', { name: 'Automations' }).getAttribute('href')).toBe('/p/shop/automations')
+
+    // When workspace health is reset and refetched, useHostHealth keeps confirmed capabilities while pending.
+    act(() => { void client.resetQueries({ queryKey: workspaceQueryKeys.health }) })
+    await waitFor(() => expect(client.getQueryState(workspaceQueryKeys.health)?.fetchStatus).toBe('fetching'))
+    expect(client.getQueryData(workspaceQueryKeys.health)).toBeUndefined()
     expect(mainNav().getByRole('link', { name: 'Automations' }).getAttribute('href')).toBe('/p/shop/automations')
 
     // A new authoritative response still wins, including explicit capability removal.

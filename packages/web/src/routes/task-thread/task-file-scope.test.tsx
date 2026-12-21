@@ -122,6 +122,14 @@ describe('TaskFileScope project ownership (#925)', () => {
         projectId: 'cezar',
       })
       act(() => {
+        // Non-workspace health keys (such as `mainQueryKeys.health`) must not trigger or populate screens.
+        client.setQueryData(['main', 'health'], { cockpitScreens: [reportsScreen] })
+      })
+      expect(JSON.parse(screen.getByTestId('context').textContent ?? 'null')).toEqual({
+        runId: 'run-1',
+        projectId: 'cezar',
+      })
+      act(() => {
         client.setQueryData(queryKeys.health, { cockpitScreens: [reportsScreen, automationsScreen] })
       })
       expect(JSON.parse(screen.getByTestId('context').textContent ?? 'null')).toEqual({

@@ -16,8 +16,7 @@ export const BUNDLED_FEATURE_CAPABILITIES = {
 export function seedHealthCapabilities<Client extends QueryClient>(
   queryClient: Client,
   capabilities: Partial<Capabilities> = BUNDLED_FEATURE_CAPABILITIES,
-  scope?: string | null,
 ): Client {
-  queryClient.setQueryData(scope ? [scope, 'health'] : queryKeys.health, { capabilities })
+  queryClient.setQueryData(queryKeys.health, { capabilities })
   return queryClient
 }
