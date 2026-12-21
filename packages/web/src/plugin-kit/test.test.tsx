@@ -3,7 +3,9 @@ import { useLocation } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import { setApiTransport, type ApiTransport } from '@/api/transport'
 import { pluginApiRequest, useActiveProjectId, useCapabilityAvailability, useRunners } from './index'
-import { createCockpitTestClient, cssRules, renderWithCockpitKit, seedCockpitTestState } from './test'
+import { createCockpitTestClient, cssRules, renderWithCockpitKit, seedCockpitTestState, type CockpitTestOptions, type CockpitTestState } from './test'
+import * as testKit from './test'
+import type * as published from './test-public'
 
 afterEach(() => { cleanup() })
 
@@ -70,4 +72,13 @@ it('requires exclusive use of the shared transport and releases it on unmount an
   cleanup()
   renderWithCockpitKit(<div />, options)
   await expect(pluginApiRequest('/demo')).resolves.toBe('first')
+})
+
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
+
+it('implements every published test kit declaration', () => {
+  const surface: typeof import('./test-public') = testKit
+  expect(Object.keys(surface)).toEqual(expect.arrayContaining(['SettingsDraftScope', 'cssRules', 'renderWithCockpitKit', 'seedCockpitTestState']))
+  expect(true satisfies Same<published.CockpitTestOptions, CockpitTestOptions>).toBe(true)
+  expect(true satisfies Same<published.CockpitTestState, CockpitTestState>).toBe(true)
 })
