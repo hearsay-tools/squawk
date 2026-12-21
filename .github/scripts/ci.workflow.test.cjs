@@ -14,6 +14,13 @@ function workflow() {
   return yaml.parse(fs.readFileSync(workflowPath, 'utf8'));
 }
 
+function cancelInProgress(ci, eventName) {
+  const cancel = ci.concurrency['cancel-in-progress'];
+  return typeof cancel === 'boolean' ? cancel : require('node:vm').runInNewContext(cancel.slice(3, -2), {
+    github: { event_name: eventName },
+  });
+}
+
 // The first command of an install step: `npm ci`, or the shared bounded pnpm install body.
 const INSTALL_RUN = /^npm ci$|\bpnpm install --frozen-lockfile\b/m;
 
@@ -495,7 +502,7 @@ test('CI runs on push to main and publishes dev snapshots from main', () => {
   const ci = workflow();
   assert.deepEqual(ci.on.push.branches, ['main']);
   assert.equal(ci.concurrency.group, "ci-${{ github.workflow }}-${{ (github.event.pull_request.number || inputs.pr_number) && 'pr-' || '' }}${{ github.event.pull_request.number || inputs.pr_number || github.ref }}");
-  assert.equal(ci.concurrency['cancel-in-progress'], true);
+  assert.equal(cancelInProgress(ci, 'push'), false, 'a later main push must let running CI finish');
   const publishIf = ci.jobs['publish-snapshot'].if;
   assert.match(publishIf, /github\.ref == 'refs\/heads\/main'/);
 });
@@ -770,7 +777,19 @@ test('event routing keeps one PR verifier and preserves push/manual publication 
   }));
   assert.equal(group(7, 'old'), group(7, 'new'), 'superseded heads must compete');
   assert.notEqual(group(7, 'new'), group(8, 'new'), 'different PRs must not compete');
-  assert.equal(ci.concurrency['cancel-in-progress'], true);
+  assert.equal(cancelInProgress(ci, 'pull_request'), true);
+});
+
+test('main pushes keep running CI while other events retain cancellation', () => {
+  const { runInNewContext } = require('node:vm');
+  const ci = workflow();
+  const group = sha => ci.concurrency.group.replace(/\$\{\{(.*?)\}\}/g, (_, expression) => runInNewContext(expression, {
+    github: { workflow: 'CI', event_name: 'push', sha, ref: 'refs/heads/main', event: { pull_request: {} } }, inputs: {},
+  }));
+  assert.equal(group('old'), group('new'), 'main pushes retain one group and pending-run coalescing');
+  for (const [event, cancels] of [['push', false], ['pull_request', true], ['workflow_dispatch', true], ['merge_group', true]]) {
+    assert.equal(cancelInProgress(ci, event), cancels, `${event} cancellation policy`);
+  }
 });
 
 test('PR dispatch and event share concurrency while native suites pin immutable inputs', () => {
