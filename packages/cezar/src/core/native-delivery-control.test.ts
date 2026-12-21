@@ -12,7 +12,7 @@ import type { WireRow } from '../workflows/native-session-wire.testkit.ts';
 import type { AgentEvent, AgentSession } from './agent-runner.ts';
 import { driveSeam, exemptionFor, HARNESS_ADAPTERS } from './harness-parity.testkit.ts';
 import { agentEventLog, type AgentEventLog } from './agent-event-log.testkit.ts';
-import { heldSignal, type Held } from './owned-input-delivery.testkit.ts';
+import { heldSignal } from './owned-input-delivery.testkit.ts';
 import { httpDeliveryControlRunners } from './parity-exemptions.testkit.ts';
 import type { UiEvent } from './ui-events.ts';
 import { runnerGolden } from './runner-golden.testkit.ts';
@@ -402,20 +402,19 @@ describe.each(httpDeliveryControlRunners())('%s HTTP delivery control', runner =
           // The native request record proves the opening turn reached the server. Its
           // content stays behind releaseTurn, so host load cannot end it before the steer.
           await log.until(() => existsSync(requests) && sessionWire(runner).started(readMockRecords<WireRow>(requests)));
-        } finally { stopWatching[0]!(); }
-        const input = send(session, 'busy delay-owned-ack');
-        void input.done.then(log.wake);
-        try {
-          await log.until(() => holdAck.held() || input.state.settled);
-          stopWatching[1]!();
-          writeFileSync(releaseTurn, '');
-          await log.until(() => turnEnds(wire) === 1);
-          expect(input.state.settled).toBe(false);
-          expect(holdAck.held()).toBe(true);
-          expect(echoed(wire, 'busy delay-owned-ack')).toBe(true);
-        } finally { stopWatching[1]!(); writeFileSync(releaseTurn, ''); holdAck.release(); }
-        await input.done;
-        expect(input.state.rejected).toBe(false);
+          const input = send(session, 'busy delay-owned-ack');
+          void input.done.then(log.wake);
+          try {
+            await log.until(() => holdAck.held() || input.state.settled);
+            writeFileSync(releaseTurn, '');
+            await log.until(() => turnEnds(wire) === 1);
+            expect(input.state.settled).toBe(false);
+            expect(holdAck.held()).toBe(true);
+            expect(echoed(wire, 'busy delay-owned-ack')).toBe(true);
+          } finally { writeFileSync(releaseTurn, ''); holdAck.release(); }
+          await input.done;
+          expect(input.state.rejected).toBe(false);
+        } finally { for (const stop of stopWatching) stop(); }
       },
     });
   }, 60_000);
@@ -424,7 +423,7 @@ describe.each(httpDeliveryControlRunners())('%s HTTP delivery control', runner =
 // A held response keeps pi's prompt queue in order: the next prompt's turn and user message
 // follow the held turn's settlement, exactly as on an unconfigured wire.
 it('pi keeps turn framing for a prompt queued behind a held response', async () => {
-  const frames = async (env: Record<string, string>, release?: () => void, held?: Held) => {
+  const frames = async (env: Record<string, string>, control?: { path: string; held(): boolean; release(): void }) => {
     const child = spawn(process.execPath, [HARNESS_ADAPTERS.pi!.mockBin, '--mode', 'rpc'], {
       cwd: tempRoot(), env: { ...process.env, ...ENV_BASE, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
     const lines: Array<Record<string, unknown>> = [];
@@ -446,7 +445,18 @@ it('pi keeps turn framing for a prompt queued behind a held response', async () 
       for (const [id, text] of [['p1', 'mock:agent-echo held one'], ['p2', 'mock:agent-echo held two']]) {
         child.stdin.write(`${JSON.stringify({ id, type: 'prompt', message: text })}\n`);
       }
-      if (held && release) { await held.when(); release(); }
+      if (control) {
+        // The mock writes its held marker in the control's directory. A child that closes before
+        // it rejects `framed`, which ends this wait too.
+        const marker = watch(dirname(control.path));
+        try {
+          await Promise.race([framed, new Promise<void>(resolve => {
+            marker.on('change', () => { if (control.held()) resolve(); });
+            if (control.held()) resolve();
+          })]);
+        } finally { marker.close(); }
+        control.release();
+      }
       await framed;
       return lines.flatMap(frame => {
         if (['agent_start', 'turn_start', 'agent_settled'].includes(String(frame.type))) return [String(frame.type)];
@@ -457,6 +467,6 @@ it('pi keeps turn framing for a prompt queued behind a held response', async () 
   };
   const ordinary = await frames({});
   const hold = deliveryControl({ kind: 'hold-response', match: 'held one' });
-  expect(await frames({ HSQ_MOCK_DELIVERY_CONTROL: hold.path }, hold.release, hold.held)).toEqual(ordinary);
+  expect(await frames({ HSQ_MOCK_DELIVERY_CONTROL: hold.path }, hold)).toEqual(ordinary);
   expect(ordinary.filter(frame => frame.startsWith('user:'))).toEqual(['user:mock:agent-echo held one', 'user:mock:agent-echo held two']);
 }, 60_000);
