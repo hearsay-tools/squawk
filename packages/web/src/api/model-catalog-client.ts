@@ -2,12 +2,20 @@ import { DEFAULT_AGENT_ACCOUNT_ID } from '@open-mercato/cezar-api-client/contrac
 import type { ModelDiscoveryRunner, RunnerModelCatalogResponse } from '@open-mercato/cezar-api-client'
 import { cez, init, unwrap, type ReadOptions } from './client'
 
-/** Host-local model catalog, separated by the optional selected account. */
+/**
+ * Host-local model catalog, separated by the optional selected account. With `projectId`, the
+ * catalog of that project: a runner applies its project's own config. Without it, the catalog a
+ * neutral directory gives.
+ */
 export async function getRunnerModels(
   runner: ModelDiscoveryRunner,
   opts?: ReadOptions,
   profileId?: string | null,
+  projectId?: string | null,
 ): Promise<RunnerModelCatalogResponse> {
-  return unwrap(await cez.api.v1.models.$get({ query: { runner, ...(profileId && profileId !== DEFAULT_AGENT_ACCOUNT_ID ? { profileId } : {}) } }, init(opts)), '/models')
+  return unwrap(await cez.api.v1.models.$get({ query: {
+    runner,
+    ...(profileId && profileId !== DEFAULT_AGENT_ACCOUNT_ID ? { profileId } : {}),
+    ...(projectId ? { projectId } : {}),
+  } }, init(opts)), '/models')
 }
-

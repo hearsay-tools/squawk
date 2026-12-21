@@ -121,6 +121,7 @@ async function validateDefaultCatalogModels(
   discovery: HostDiscovery | undefined,
   body: ParsedCreateRunInput,
   resolved: Pick<ResolvedSpawnStep, 'step' | 'settings'>[],
+  root: string,
 ): Promise<void> {
   if (!discovery) return;
   const checked = new Set<string>();
@@ -131,7 +132,7 @@ async function validateDefaultCatalogModels(
     const key = JSON.stringify([settings.runner, model]);
     if (checked.has(key)) continue;
     checked.add(key);
-    const choices = await missingModelChoices(discovery, settings.runner, model, settings.model, settings.modelIdentity);
+    const choices = await missingModelChoices(discovery, settings.runner, model, { effectiveModel: settings.model, modelIdentity: settings.modelIdentity, cwd: root });
     if (!choices) continue;
     const alternatives = choices.otherRunners.join(', ') || 'none';
     const available = choices.availableModels
@@ -157,7 +158,7 @@ function resolveSteps(
     actorId,
     { runner: body.runner, model: body.model, effort: body.effort },
     workflow,
-    (step, settings) => validateDefaultCatalogModels(discovery, body, [{ step, settings }]),
+    (step, settings) => validateDefaultCatalogModels(discovery, body, [{ step, settings }], project.root),
     readAgentModelSettings,
   );
 }

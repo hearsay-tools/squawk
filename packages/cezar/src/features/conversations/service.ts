@@ -236,7 +236,7 @@ export class ConversationsService {
       requestedModel: request.model,
       checkAuth,
       readConfiguredProvider: (runner, root, env) => readAgentModelSettings(runner, root, env).then(s => s.provider),
-      checkCatalogModel: catalogModelChecker(this.host.discovery?.()),
+      checkCatalogModel: catalogModelChecker(this.host.discovery?.(), initial.project.root),
     });
     if (!prepared.target || !hasOverrides) return undefined;
     return {

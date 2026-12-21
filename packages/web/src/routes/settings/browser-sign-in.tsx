@@ -61,7 +61,7 @@ function useBrowserSignIn(provider: string, profileId?: string) {
     void Promise.all([
       client.invalidateQueries({ queryKey: workspaceQueryKeys.agentProfiles }),
       client.invalidateQueries({ queryKey: workspaceQueryKeys.providerStatus }),
-      client.invalidateQueries({ queryKey: workspaceQueryKeys.models(provider) }),
+      client.invalidateQueries({ queryKey: workspaceQueryKeys.runnerModels(provider) }),
     ])
   }, [result, client, provider])
   const error = start.error ?? replay.error ?? status.error

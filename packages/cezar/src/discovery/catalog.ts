@@ -9,9 +9,9 @@ import type { HostDiscovery } from './choices.ts';
 export { discoveredRunners, missingModelChoices, type HostDiscovery } from './choices.ts';
 
 /** Initialize before recovery or headless execution; the cockpit reuses this same model cache. */
-export function createHostDiscovery(root: string, auth: ProviderAuthService, home: Home): HostDiscovery & { models: RunnerModelCatalog } {
+export function createHostDiscovery(auth: ProviderAuthService, home: Home): HostDiscovery & { models: RunnerModelCatalog } {
   return {
-    models: new RunnerModelCatalog({ adapters: hostModelCatalogAdapters(root) }),
+    models: new RunnerModelCatalog({ adapters: hostModelCatalogAdapters() }),
     providers: async () => applyProviderEnablement(await auth.status(), providerAuthChecksDisabled() ? [] : (await loadWorkspaceConfig(home.workspaceConfig)).disabledProviders),
   };
 }

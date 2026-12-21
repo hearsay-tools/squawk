@@ -1,6 +1,7 @@
 import { cleanup, screen } from '@testing-library/react'
 import { useLocation } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
+import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { setApiTransport, type ApiTransport } from '@/api/transport'
 import { pluginApiRequest, useActiveProjectId, useCapabilityAvailability, useRunners } from './index'
 import { createCockpitTestClient, cssRules, renderWithCockpitKit, seedCockpitTestState } from './test'
@@ -15,11 +16,22 @@ it('seeds isolated query clients with the same keys as the cockpit', () => {
     runnerModels: { demo: { models: [] } }, config: { agent: 'demo' }, workflows: { workflows: [] },
   })
   expect(client.getQueryData(['workspace', 'health'])).toMatchObject({ version: 'test', cockpitScreens: [] })
-  expect(client.getQueryData(['workspace', 'models', 'demo'])).toEqual({ models: [] })
+  expect(client.getQueryData(['workspace', 'models', 'demo', null, null])).toEqual({ models: [] })
   expect(client.getQueryData(['workspace', 'providers', 'status'])).toEqual({ providers: [] })
   expect(client.getQueryData(['default', 'config'])).toEqual({ agent: 'demo' })
   expect(client.getQueryData(['default', 'workflows'])).toEqual({ workflows: [] })
   expect(createCockpitTestClient().getQueryCache().getAll()).toHaveLength(0)
+})
+
+it('seeds runner models for the project mounted at seed time', () => {
+  const client = createCockpitTestClient()
+  setApiScope('mounted')
+  try {
+    seedCockpitTestState(client, { runnerModels: { demo: { models: [] } } })
+  } finally {
+    setApiScope(null)
+  }
+  expect(client.getQueryData(['workspace', 'models', 'demo', null, 'mounted'])).toEqual({ models: [] })
 })
 
 it('scopes the router, hook data and request stub to the mounted screen', async () => {

@@ -41,9 +41,9 @@ it('chooses the selected machine runner for planner and namer', async () => {
 });
 
 it('applies selected provider preferences to host discovery', async () => {
-  const { root, selected } = runtimeHomes();
+  const { selected } = runtimeHomes();
   const auth = { status: async () => ({ providers: [{ provider: 'claude', available: true, authenticated: true }] }) } as unknown as ProviderAuthService;
-  const discovery = createHostDiscovery(root, auth, selected);
+  const discovery = createHostDiscovery(auth, selected);
   expect((await discovery.providers()).providers).toEqual([expect.objectContaining({ provider: 'claude', enabled: false })]);
 });
 import { Home } from './home.ts';

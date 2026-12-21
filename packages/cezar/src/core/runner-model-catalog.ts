@@ -8,7 +8,16 @@ export interface ModelOption {
   effortLevels?: EffortLevel[];
 }
 
-export interface ModelDiscoveryContext { accountHome?: string | undefined }
+export interface ModelDiscoveryContext {
+  accountHome?: string | undefined;
+  /**
+   * The project root to probe in. A runner CLI applies the project-level config of its working
+   * directory (for example Claude's `.claude/settings.local.json` model pins), so each project
+   * gets its own catalog. Absent: the probe runs in an empty neutral directory, never in the
+   * directory where the server started (hearsay-tools/squawk#5668).
+   */
+  cwd?: string | undefined;
+}
 
 export type ModelCatalogSource = 'live' | 'cache' | 'unavailable';
 
@@ -71,7 +80,7 @@ export class RunnerModelCatalog {
 
   get(runner: string, options: ModelDiscoveryContext = {}): Promise<RunnerModelCatalogResult> {
     const adapter = this.#adapters[runner];
-    const key = options.accountHome ? `${runner}\u0000${options.accountHome}` : runner;
+    const key = catalogKey(runner, options);
     if (!adapter?.cacheKey) return this.#get(runner, key, options);
     const generation = this.#runnerGeneration.get(runner) ?? 0;
     return adapter.cacheKey(options).then(value => {
@@ -124,7 +133,7 @@ export class RunnerModelCatalog {
     try {
       const adapter = this.#adapters[runner];
       if (!adapter) throw new Error('adapter unavailable');
-      const models = await (options.accountHome ? adapter.discover(options) : adapter.discover());
+      const models = await adapter.discover(discoveryOptions(options));
       const value = { models: [...models], expiresAt: this.#now() + this.#ttlMs };
       if (current()) this.#cache.set(key, value);
       return { runner, models: value.models, source: 'live', stale: false };
@@ -142,6 +151,18 @@ export class RunnerModelCatalog {
       return { runner, models: [], source: 'unavailable', stale: false, reason };
     }
   }
+}
+
+/** One cache entry per runner, account and project root; `invalidate` matches the runner prefix. */
+function catalogKey(runner: string, options: ModelDiscoveryContext): string {
+  return [runner, options.accountHome ?? '', options.cwd ?? ''].join('\u0000');
+}
+
+function discoveryOptions(options: ModelDiscoveryContext): ModelDiscoveryContext {
+  return {
+    ...(options.accountHome ? { accountHome: options.accountHome } : {}),
+    ...(options.cwd ? { cwd: options.cwd } : {}),
+  };
 }
 
 function unavailableReason(runner: string): string {

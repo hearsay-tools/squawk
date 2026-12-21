@@ -96,7 +96,7 @@ export async function runHeadless(
     deps.process.exitCode = 1;
     return;
   }
-  const discovery = deps.createHostDiscovery(repoRoot, providerAuth, home);
+  const discovery = deps.createHostDiscovery(providerAuth, home);
   const sessionController = await deps.CoreSessionController.start({
     cleanup: deps.workerCleanup,
     discovery,

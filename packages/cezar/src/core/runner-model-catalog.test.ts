@@ -32,6 +32,18 @@ describe('RunnerModelCatalog', () => {
     catalog.invalidate('antigravity'); await catalog.get('antigravity', { accountHome: '/one' });
     expect(discover).toHaveBeenCalledTimes(5);
   });
+  it('caches each project root separately and invalidates them with their runner', async () => {
+    const discover = vi.fn(async () => models);
+    const catalog = new RunnerModelCatalog({ adapters: { codex: { discover } } });
+    await catalog.get('codex', { cwd: '/projects/a' });
+    expect((await catalog.get('codex', { cwd: '/projects/a' })).source).toBe('cache');
+    expect((await catalog.get('codex', { cwd: '/projects/b' })).source).toBe('live');
+    expect((await catalog.get('codex')).source).toBe('live');
+    expect(discover.mock.calls).toEqual([[{ cwd: '/projects/a' }], [{ cwd: '/projects/b' }], [{}]]);
+    catalog.invalidate('codex');
+    expect((await catalog.get('codex', { cwd: '/projects/a' })).source).toBe('live');
+    expect(discover).toHaveBeenCalledTimes(4);
+  });
   it('rechecks an identity probe invalidated before it settles', async () => {
     let resolveIdentity!: (value: string) => void;
     const cacheKey = vi.fn().mockImplementationOnce(() => new Promise<string>(resolve => { resolveIdentity = resolve; }))

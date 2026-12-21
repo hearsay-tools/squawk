@@ -40,7 +40,9 @@ Catalog source/stale/reason describe discovery availability and freshness.
 Inside a parent session, discovery uses its authenticated controller, including
 headless runs. It never falls back to another cockpit on authentication failure.
 Outside a session, it finds an existing cockpit; it never starts one.
-Catalogs describe host default accounts, not every named account or spawn policy.`;
+Catalogs describe host default accounts, not every named account or spawn policy.
+Models are listed for the project of the checkout (or the session's project):
+project config such as Claude's .claude/settings.local.json can change them.`;
 
 /** Discovery through the session's own controller. A failure never escapes to another cockpit. */
 async function sessionDiscovery(env: NodeJS.ProcessEnv, request: z.infer<typeof discoveryRequestSchema>, schema: z.ZodType, print: (value: unknown) => void): Promise<number> {
@@ -59,7 +61,7 @@ async function sessionDiscovery(env: NodeJS.ProcessEnv, request: z.infer<typeof 
 /** Discover through an existing cockpit; never starts one. Fetches and decodes the catalog for one request kind. */
 async function cockpitDiscovery(io: DiscoveryIo, env: NodeJS.ProcessEnv, values: { url?: string; repo?: string }, request: z.infer<typeof discoveryRequestSchema>, print: (value: unknown) => void): Promise<number> {
   const cockpit = await (io.discover ?? discoverCockpit)({ repoDir: values.repo ?? process.cwd(), ...(values.url ?? productEnv('URL', env) ? { url: values.url ?? productEnv('URL', env) } : {}) });
-  const response = await fetchJson(`${cockpit.origin}/api/v1/${request.kind === 'runners' ? 'providers/status' : `models?runner=${encodeURIComponent(request.runner)}`}`);
+  const response = await fetchJson(`${cockpit.origin}/api/v1/${request.kind === 'runners' ? 'providers/status' : `models?runner=${encodeURIComponent(request.runner)}&projectId=${encodeURIComponent(cockpit.projectId)}`}`);
   if (response.status !== 200) refuse(response);
   if (request.kind === 'runners') {
     const parsed = providerStatusResponseSchema.safeParse(response.data);

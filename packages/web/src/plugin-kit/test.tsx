@@ -2,7 +2,7 @@ import { useInsertionEffect, type ReactElement, type ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, type MemoryRouterProps } from 'react-router'
-import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
+import { getApiScope, queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { ProjectScopeProvider } from '@/api/project-scope-context'
 import { workspaceQueryKeys } from '@/api/query-keys'
 import { runnersQueryKey } from '@/api/runners'
@@ -35,7 +35,7 @@ export function seedCockpitTestState(client: QueryClient, state: CockpitTestStat
     if (state[key] !== undefined) client.setQueryData([scope, key], state[key])
   }
   if (state.runners) client.setQueryData(runnersQueryKey, state.runners)
-  for (const [runner, data] of Object.entries(state.runnerModels ?? {})) client.setQueryData(workspaceQueryKeys.models(runner), data)
+  for (const [runner, data] of Object.entries(state.runnerModels ?? {})) client.setQueryData(workspaceQueryKeys.models(runner, null, state.projectId ?? getApiScope()), data)
   if (state.runnerAvailability) {
     client.setQueryData(workspaceQueryKeys.providerStatus, state.runnerAvailability)
     client.setQueryData(workspaceQueryKeys.agentProfiles, { profiles: [], selections: {} })

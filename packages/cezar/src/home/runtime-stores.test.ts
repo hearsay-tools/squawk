@@ -68,7 +68,7 @@ it('binds server identity, registry and config writes to the selected Home', asy
   expect(await registry.resolveBootProject()).toBe('selected');
   expect(await registry.registryEntry('selected')).toMatchObject({ name: 'Selected' });
   const before = readFileSync(ambient.workspaceConfig, 'utf8');
-  const services = resolveServerDeps({ home: selected }, root);
+  const services = resolveServerDeps({ home: selected });
   expect((await services.workspaceConfig.load()).agentDefaults.runner).toBe('codex');
   await services.workspaceConfig.mergeWrite(config => { config.modelsLocked = false; });
   expect(agentModelsLocked(root, process.env, selected)).toBe(false);

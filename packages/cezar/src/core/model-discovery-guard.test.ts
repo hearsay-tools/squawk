@@ -59,7 +59,7 @@ describe('host model discovery guard', () => {
   });
 
   it.each(required)('%s is registered on the host RunnerModelCatalog', (runner) => {
-    const adapters = hostModelCatalogAdapters('/nonexistent') as Partial<Record<string, unknown>>;
+    const adapters = hostModelCatalogAdapters() as Partial<Record<string, unknown>>;
     expect(adapters[runner], `hostModelCatalogAdapters() has no ${runner} entry`).toBeDefined();
   });
 

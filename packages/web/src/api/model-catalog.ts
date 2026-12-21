@@ -1,6 +1,7 @@
 import { useQuery, useQueries, type QueryClient } from '@tanstack/react-query'
 import type { Runner } from '@open-mercato/cezar-api-client'
 import { getRunnerModels } from './model-catalog-client'
+import { useProjectScope } from './project-scope-context'
 import { workspaceQueryKeys } from './queries'
 
 /** Drop the cockpit's host model catalog so the next picker open rediscovers. Omit `runner` to bust every discovery runner (Providers "Recheck"). */
@@ -10,7 +11,7 @@ export function invalidateRunnerModels(
   refetchType: 'active' | 'none' = 'active',
 ) {
   return queryClient.invalidateQueries({
-    queryKey: runner === undefined ? (['workspace', 'models'] as const) : workspaceQueryKeys.models(runner),
+    queryKey: runner === undefined ? (['workspace', 'models'] as const) : workspaceQueryKeys.runnerModels(runner),
     refetchType,
   })
 }
@@ -24,14 +25,18 @@ export function invalidateRunnerModels(
  *
  * `enabled` lets a caller that only MIGHT render the model pills (the thread's Continue — hooks
  * cannot be called conditionally) skip the fetch when it definitely won't.
+ *
+ * Inside a project page the catalog is that project's: a runner applies the project's own config,
+ * such as model pins (hearsay-tools/squawk#5668). On workspace pages it is the neutral catalog.
  */
 export function useRunnerModels(runner: Runner, enabled = true, profileId?: string | null) {
-  return useQuery({ ...runnerModelsQuery(runner, profileId), enabled })
+  const { projectId } = useProjectScope()
+  return useQuery({ ...runnerModelsQuery(runner, projectId, profileId), enabled })
 }
 
-const runnerModelsQuery = (runner: string, profileId?: string | null) => ({
-  queryKey: workspaceQueryKeys.models(runner, profileId),
-  queryFn: ({ signal }: { signal: AbortSignal }) => getRunnerModels(runner, { signal }, profileId),
+const runnerModelsQuery = (runner: string, projectId: string | null, profileId?: string | null) => ({
+  queryKey: workspaceQueryKeys.models(runner, profileId, projectId),
+  queryFn: ({ signal }: { signal: AbortSignal }) => getRunnerModels(runner, { signal }, profileId, projectId),
   staleTime: 5 * 60 * 1_000,
 })
 
@@ -45,7 +50,8 @@ export function useRunnerModelCatalogs(
   runners: readonly string[],
   enabled = true,
 ): Record<string, ReturnType<typeof useRunnerModels>> {
-  const results = useQueries({ queries: runners.map((runner) => ({ ...runnerModelsQuery(runner), enabled })) })
+  const { projectId } = useProjectScope()
+  const results = useQueries({ queries: runners.map((runner) => ({ ...runnerModelsQuery(runner, projectId), enabled })) })
   return Object.fromEntries(runners.map((runner, index) => [runner, results[index] as (typeof results)[number]]))
 }
 

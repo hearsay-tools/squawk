@@ -15,5 +15,6 @@ it('never starts a picker-only native session during task/worker model admission
 it('does not start a picker-only probe while finding alternatives for another runner', async () => {
   const get = vi.fn(async (runner: string) => ({ runner, models: [{ id: 'known', label: 'Known', description: '' }], source: 'live' as const, stale: false }));
   expect(await missingModelChoices({ models: { get }, providers: async () => ({ providers: [] }) }, 'claude', 'unknown')).toMatchObject({ runner: 'claude', requestedModel: 'unknown', otherRunners: [] });
-  expect(get).toHaveBeenCalledExactlyOnceWith('claude');
+  expect(get).toHaveBeenCalledExactlyOnceWith('claude', {});
 });
+
