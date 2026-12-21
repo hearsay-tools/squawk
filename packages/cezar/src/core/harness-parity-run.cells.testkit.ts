@@ -12,9 +12,10 @@ import { nativeRecording, sessionWire } from '../workflows/runner-session-wires.
 import { hasPendingAsk, readPersistedRuns } from '../runs/run-store.testkit.ts';
 import { questionCardOfAsk } from '../workflows/run/question-cards.ts';
 import { RunStore, type RunRecord } from '../runs/store.ts';
-import { createFixtureManager, drainFixtureManagers } from '../workflows/fixture-manager.testkit.ts';
+import { createFixtureManager, drainFixtureManagers, waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 import { IDLE_TIMEOUT_MS } from '../workflows/run.ts';
-import { promptFor, waitFor } from './harness-parity-core.testkit.ts';
+import { promptFor } from './harness-parity-core.testkit.ts';
+import { harnessSignal } from './harness-signal.testkit.ts';
 import { runGroups, type ServerFatalScenario, type RunCells } from './harness-parity-run.rows.testkit.ts';
 import { answerWorkerQuestion, driveObservedRun, openTimerWait, runRowCell, TERMINAL, timerWakeOf } from './harness-parity-run-tier.testkit.ts';
 import { observationClock } from './observation-clock.testkit.ts';
@@ -33,9 +34,9 @@ async function continueDiagnosticRun(backend: string, prompt: string): Promise<R
   return driveObservedRun(backend, 'baseline', record => record?.status === 'waiting', 30_000,
     async ({ store, manager, runId, idle }) => {
       await idle.advance(IDLE_TIMEOUT_MS);
-      await waitFor(() => !manager.isActive(runId));
+      await waitForProduct(manager, store, () => !manager.isActive(runId));
       expect(manager.continueRun(runId, { text: prompt }).ok).toBe(true);
-      await waitFor(() => TERMINAL.includes(store.getRun(runId)?.status ?? ''), 30_000);
+      await waitForProduct(manager, store, () => TERMINAL.includes(store.getRun(runId)?.status ?? ''), 30_000);
     });
 }
 
@@ -96,10 +97,10 @@ const monitoringContractCell = (backend: string, continued: boolean) => async ()
       async ({ store, manager, runId, idle }) => {
         if (continued) {
           await idle.advance(IDLE_TIMEOUT_MS);
-          await waitFor(() => !manager.isActive(runId));
+          await waitForProduct(manager, store, () => !manager.isActive(runId));
           clearRecording(dir);
           expect(manager.continueRun(runId, { text: promptFor(backend, 'baseline') }).ok).toBe(true);
-          await waitFor(() => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting');
+          await waitForProduct(manager, store, () => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting');
         }
         assertRules(systemPrompt(backend, dir), MONITORING_PROMPT_RULES);
         expect(systemPrompt(backend, dir)).toContain('When a user decision or missing input is needed, call squawk_ask');
@@ -115,9 +116,9 @@ const multiPrCell = (backend: string, continuation: boolean) => async () => {
       expect(store.getRun(runId)?.pullRequests?.map(pr => pr.number)).toEqual([812, 813, 814, 815, 816]);
       expect(store.getRun(runId)?.markerRefs?.pr).toBe(816);
       if (continuation) {
-        await waitFor(() => !manager.isActive(runId));
+        await waitForProduct(manager, store, () => !manager.isActive(runId));
         expect(manager.continueRun(runId, { text: 'mock:multi-pr-refs-continue' }).ok).toBe(true);
-        await waitFor(() => !manager.isActive(runId) && store.getRun(runId)?.status === 'done', 60_000);
+        await waitForProduct(manager, store, () => !manager.isActive(runId) && store.getRun(runId)?.status === 'done', 60_000);
         expect(store.getRun(runId)?.markerRefs?.pr).toBe(817);
       }
       store.persistence.flush();
@@ -151,7 +152,7 @@ const RUN_CELLS: RunCells = {
     try {
       await driveRun(backend, { prompt: `${promptFor(backend, 'subagent-after-park')} parity-release=${release}` },
         record => record?.status === 'waiting', 30_000,
-        async ({ store, runId }) => {
+        async ({ store, manager, runId }) => {
           expect(store.getRun(runId)).toMatchObject({ status: RUN_STATUS.waiting });
           const wake = timerWakeOf(store.getRun(runId));
           expect(wake).toBeDefined();
@@ -164,7 +165,7 @@ const RUN_CELLS: RunCells = {
           try {
             writeFileSync(release, 'go');
             const discarded = runnerGolden(backend, 'postParkChildFrames') === 'discarded';
-            await waitFor(() => store.eventLog.readEvents(runId).slice(before).some(event =>
+            await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).slice(before).some(event =>
               discarded
                 ? event.type === 'usage.updated' && (event.usage as { total?: number } | undefined)?.total === 424242
                 : JSON.stringify(event).includes('Post-park child update processed.')));
@@ -186,7 +187,7 @@ const RUN_CELLS: RunCells = {
     try {
       await driveRun(backend, { prompt: `${promptFor(backend, 'hook-after-park')} parity-release=${release}` },
         record => record?.status === 'waiting', 30_000,
-        async ({ store, runId }) => {
+        async ({ store, manager, runId }) => {
           expect(store.getRun(runId)).toMatchObject({ status: RUN_STATUS.waiting });
           const wake = timerWakeOf(store.getRun(runId));
           expect(wake).toBeDefined();
@@ -198,7 +199,7 @@ const RUN_CELLS: RunCells = {
           const stopRecordChange = onRunWrite(store.lifecycle, recordChange);
           try {
             writeFileSync(release, 'go');
-            await waitFor(() => store.eventLog.readEvents(runId).slice(before).some(event => JSON.stringify(event).includes('Late hook processed.')));
+            await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).slice(before).some(event => JSON.stringify(event).includes('Late hook processed.')));
             expect({ ...store.getRun(runId), monitoringWakeAt: timerWakeOf(store.getRun(runId)) }).toMatchObject({ status: RUN_STATUS.waiting, monitoringWakeAt: wake });
             for (const change of changes) expect(change).toEqual({ status: RUN_STATUS.waiting, monitoringWakeAt: wake });
             expect(store.eventLog.readEvents(runId).slice(before).some(event => event.type === 'turn.started')).toBe(false);
@@ -214,7 +215,7 @@ const RUN_CELLS: RunCells = {
   R26: (backend, ask) => async () => {
     await withOwnedInputRun(backend, ask.scenario, async ({ store, manager, runId }) => {
       manager.enqueueOwnedRun(runId);
-      await waitFor(() => store.getRun(runId)?.status === 'waiting');
+      await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting');
       // hearsay-tools/squawk#5226: a squawk_ask question is an open question card; a native ask is
       // the transcript's pending ask.
       const askSeq = store.eventLog.readEvents(runId).find(event => event.type === 'ask.requested')!.seq;
@@ -235,9 +236,9 @@ const RUN_CELLS: RunCells = {
       try {
         // The parent answers (hearsay-tools/cezarion#2410): the parked worker takes it as a wake.
         await answerWorkerQuestion(store, manager, runId, ask.answer);
-        await waitFor(() => store.getRun(runId)?.status !== 'waiting');
+        await waitForProduct(manager, store, () => store.getRun(runId)?.status !== 'waiting');
         statuses.length = 0;
-        await waitFor(() => !manager.isActive(runId) || statuses.includes('waiting'));
+        await waitForProduct(manager, store, () => !manager.isActive(runId) || statuses.includes('waiting'));
         expect(statuses).not.toContain('waiting');
         expect(store.getRun(runId)?.status).toBe('done');
         expect(store.getRun(runId)?.steps[0]?.status).toBe('done');
@@ -257,7 +258,7 @@ const RUN_CELLS: RunCells = {
     await withOwnedInputRun(backend, 'ask', async fixture => {
       fixture.manager.enqueueOwnedRun(fixture.runId);
       const asks = (store: typeof fixture.store) => store.eventLog.readEvents(fixture.runId).filter(event => event.type === 'ask.requested');
-      await waitFor(() => asks(fixture.store).length === 1 && fixture.store.getRun(fixture.runId)?.status === 'waiting');
+      await waitForProduct(fixture.manager, fixture.store, () => asks(fixture.store).length === 1 && fixture.store.getRun(fixture.runId)?.status === 'waiting');
       const { store, manager } = await fixture.restart();
       // The open question and the wait that carries its answer: a question card on the card barrier
       // for a squawk_ask question, and for a native ask saved across a restart, which converts into
@@ -277,7 +278,7 @@ const RUN_CELLS: RunCells = {
       const first = asks(store)[0]!;
       const firstWait = openQuestion(first.seq, first.questions);
       await answerWorkerQuestion(store, manager, fixture.runId, `Vitest. ${promptFor(backend, RUNNER_FACTS[backend]!.nativeAsk === 'answerable' ? 'ask' : 'cezar-ask')}`);
-      await waitFor(() => asks(store).length === 2 && store.getRun(fixture.runId)?.status === 'waiting');
+      await waitForProduct(manager, store, () => asks(store).length === 2 && store.getRun(fixture.runId)?.status === 'waiting');
       // The answer's turn asks again: its question opens on its own, never on the answered one.
       const second = asks(store)[1]!;
       const nextWait = openQuestion(second.seq, second.questions);
@@ -289,7 +290,7 @@ const RUN_CELLS: RunCells = {
       // respondQuestion and detaches/cancels the empty card barrier instead of queuing a barrier wake.
       const secondReply = await answerWorkerQuestion(store, manager, fixture.runId, 'Library: Vitest');
       const settled = (id: string) => store.getRun(fixture.runId)?.lastWaits?.find(wait => wait.id === id);
-      await waitFor(() => !!settled(firstWait) && !!settled(nextWait));
+      await waitForProduct(manager, store, () => !!settled(firstWait) && !!settled(nextWait));
       expect(questionCardOfAsk(store.getRun(fixture.runId), second.seq)?.phase).toBe(CARD_SUBMITTED);
       expect([settled(firstWait)?.phase, settled(nextWait)?.phase]).toEqual([
         WAIT_PHASE.delivered,
@@ -303,15 +304,21 @@ const RUN_CELLS: RunCells = {
     await recording(async dir => {
       await withOwnedInputRun(backend, 'cezar-wait', async fixture => {
         fixture.manager.enqueueOwnedRun(fixture.runId);
-        await waitFor(() => fixture.store.getRun(fixture.runId)?.status === 'waiting' && !!timerWakeOf(fixture.store.getRun(fixture.runId)));
+        await waitForProduct(fixture.manager, fixture.store, () => fixture.store.getRun(fixture.runId)?.status === 'waiting' && !!timerWakeOf(fixture.store.getRun(fixture.runId)));
         clearRecording(dir);
         const wakeClock = observationClock(() => /WaitEngine\.armWait/.test(new Error().stack ?? ''));
-        const { manager } = await fixture.restart();
+        const { store, manager } = await fixture.restart();
         // hearsay-tools/cezarion#1233: recovery re-arms the park's persisted monitoring timer
         // instead of resuming at once; its wake starts the recovered session.
         expect(wakeClock.pending).toBe(1);
-        wakeClock.fire(0);
-        await waitFor(() => manager.isActive(fixture.runId) && messages(backend, dir).length > 0);
+        // The mock records each prompt it reads in `dir`.
+        const wire = harnessSignal();
+        const stopWire = wire.watch(dir);
+        try {
+          wakeClock.fire(0);
+          await wire.until(() => messages(backend, dir).length > 0, 'the recovered session to read a prompt');
+          await waitForProduct(manager, store, () => manager.isActive(fixture.runId));
+        } finally { stopWire(); }
         assertRules(systemPrompt(backend, dir), MONITORING_PROMPT_RULES);
       });
     });
@@ -323,8 +330,13 @@ const RUN_CELLS: RunCells = {
         async ({ store, runId }) => {
           const waitId = openTimerWait(store.getRun(runId))!.id;
           expect(wakeClock.pending).toBe(1);
-          wakeClock.fire(0);
-          await waitFor(() => messages(backend, dir).length > 1);
+          // The mock records each prompt it reads in `dir`.
+          const wire = harnessSignal();
+          const stopWire = wire.watch(dir);
+          try {
+            wakeClock.fire(0);
+            await wire.until(() => messages(backend, dir).length > 1, 'the timer wake prompt');
+          } finally { stopWire(); }
           const wake = messages(backend, dir)[1]!;
           expect(wake).toContain(`Timer ${waitId} fired: Re-check the downstream work.`);
           expect(wake).toContain('Continue toward the task goal; register another wait if you are still waiting.');
@@ -337,8 +349,8 @@ const RUN_CELLS: RunCells = {
       async ({ store, manager, runId }) => {
         const prose = 'The PR merged. No further monitoring is needed. Everything is complete.';
         expect(manager.sendMessage(runId, [{ type: 'text', text: `mock:agent-echo ${prose}` }])).toBe(true);
-        await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'text' && String(event.text).includes(prose)));
-        await waitFor(() => store.getRun(runId)?.status === 'waiting');
+        await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(event => event.type === 'text' && String(event.text).includes(prose)));
+        await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting');
         expect(manager.isActive(runId)).toBe(true);
       });
   },
@@ -375,7 +387,7 @@ const RUN_CELLS: RunCells = {
             answered = card
               ? { ok: recovered.answerPendingQuestion(runId, { askSeq: asked.seq, text: promptFor(backend, 'cezar-done'), source: 'user' }).ok }
               : recovered.continueRun(runId, { text: promptFor(backend, 'cezar-done') });
-            if (answered.ok) await waitFor(() => TERMINAL.includes(rebooted.getRun(runId)?.status ?? '') && !recovered.isActive(runId), 30_000);
+            if (answered.ok) await waitForProduct(recovered, rebooted, () => TERMINAL.includes(rebooted.getRun(runId)?.status ?? '') && !recovered.isActive(runId), 30_000);
             final = structuredClone(rebooted.getRun(runId));
           } finally {
             await drainFixtureManagers(repoRoot);

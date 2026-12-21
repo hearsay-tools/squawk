@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { readHandoff } from '../handoff.ts';
 import { AUTOSAVE_INTERVAL_MS } from '../workflows/run.ts';
-import { waitFor } from './harness-parity.testkit.ts';
 import { withOwnedInputRun } from './worker-parity.testkit.ts';
+import { waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 
 const FOREIGN = 'fix/1004-x';
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -41,14 +41,14 @@ describe('harness parity — autosave on an agent-checked-out branch (#1004)', (
             const autosave = () => autosaveLines(readHandoff(dataDir, runId));
             const progress = () => section(readHandoff(dataDir, runId), '## Progress log');
             manager.enqueueOwnedRun(runId);
-            await waitFor(() => store.getRun(runId)?.status === 'waiting');
+            await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting');
             const { worktreePath: dir, branch: taskBranch } = store.getRun(runId)!;
             const git = (args: string[]) => execFileSync('git', args, { cwd: dir!, encoding: 'utf8' }).trim();
             expect(taskBranch).toMatch(/^cez\//);
             if (continuation) {
               writeFileSync(join(dir!, 'first.txt'), 'commit me\n');
               manager.finish(runId);
-              await waitFor(() => !manager.isActive(runId));
+              await waitForProduct(manager, store, () => !manager.isActive(runId));
               expect(git(['log', '-1', '--format=%s', taskBranch!])).toBe('cezar autosave (run finalize)');
               const sha = git(['rev-parse', '--short', taskBranch!]);
               const committed = `run finalize: Squawk autosave committed ${sha} on ${taskBranch}; to fold it into your own commits while it is HEAD, run \`git reset --soft ${sha}~1\``;
@@ -56,14 +56,14 @@ describe('harness parity — autosave on an agent-checked-out branch (#1004)', (
               expect(progress()).not.toContain(committed);
               expect(notes()).toContain(committed);
               expect(manager.continueRun(runId, { text: 'mock:baseline' }).ok).toBe(true);
-              await waitFor(() => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting');
+              await waitForProduct(manager, store, () => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting');
             }
             git(['checkout', '-q', '-b', FOREIGN]);
             const tip = git(['rev-parse', 'HEAD']);
             writeFileSync(join(dir!, 'progress.txt'), 'keep me uncommitted\n');
 
             expect(manager.finish(runId)).toBe(true);
-            await waitFor(() => !manager.isActive(runId));
+            await waitForProduct(manager, store, () => !manager.isActive(runId));
 
             expect(git(['rev-parse', FOREIGN])).toBe(tip);
             expect(git(['status', '--porcelain']).split('\n')).toContain('?? progress.txt');
@@ -92,25 +92,25 @@ describe('harness parity — autosave on an agent-checked-out branch (#1004)', (
           const autosave = () => autosaveLines(readHandoff(dataDir, runId));
           const progress = () => section(readHandoff(dataDir, runId), '## Progress log');
           manager.enqueueOwnedRun(runId);
-          await waitFor(() => store.getRun(runId)?.status === 'waiting');
+          await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting');
           const { worktreePath: dir, branch: taskBranch } = store.getRun(runId)!;
           const git = (args: string[]) => execFileSync('git', args, { cwd: dir!, encoding: 'utf8' }).trim();
           expect(manager.finish(runId)).toBe(true);
-          await waitFor(() => !manager.isActive(runId));
+          await waitForProduct(manager, store, () => !manager.isActive(runId));
           intervals.mockClear();
           expect(manager.continueRun(runId, { text: 'mock:baseline' }).ok).toBe(true);
-          await waitFor(() => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting');
+          await waitForProduct(manager, store, () => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting');
           // The Continue's own timer, fired by hand instead of after 90 s.
           const tick = intervals.mock.calls.filter(call => call[1] === AUTOSAVE_INTERVAL_MS).at(-1)?.[0];
           expect(tick).toBeTypeOf('function');
           writeFileSync(join(dir!, 'periodic.txt'), 'commit me\n');
           (tick as () => void)();
-          await waitFor(() => autosave().includes('periodic: '));
+          await waitForProduct(manager, store, () => autosave().includes('periodic: '));
           expect(git(['log', '-1', '--format=%s', taskBranch!])).toBe('cezar autosave (periodic)');
           const sha = git(['rev-parse', '--short', taskBranch!]);
 
           expect(manager.finish(runId)).toBe(true);
-          await waitFor(() => !manager.isActive(runId));
+          await waitForProduct(manager, store, () => !manager.isActive(runId));
 
           // The turn-end flush had nothing to save, so the periodic line is still the newest.
           expect(git(['rev-parse', '--short', taskBranch!])).toBe(sha);

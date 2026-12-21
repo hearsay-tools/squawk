@@ -11,8 +11,10 @@ import { describe, expect, it, vi } from 'vitest';
 import * as worktrees from '../autosave-commit.ts';
 import { RunStore } from '../runs/store.ts';
 import { IDLE_TIMEOUT_MS, RunManager } from '../workflows/run.ts';
-import { createFixtureManager } from '../workflows/fixture-manager.testkit.ts';
-import { HARNESS_ADAPTERS, waitFor } from './harness-parity-core.testkit.ts';
+import { createFixtureManager, waitForProduct } from '../workflows/fixture-manager.testkit.ts';
+import { HARNESS_ADAPTERS } from './harness-parity-core.testkit.ts';
+import { harnessSignal, type HarnessSignal } from './harness-signal.testkit.ts';
+import { processExit } from '../process-exit.testkit.ts';
 import { withOwnedInputRun } from './worker-parity-core.testkit.ts';
 import { readPid, requirePid } from '../pid-file.testkit.ts';
 // Its stores reach worker executions: the shipped ones (hearsay-tools/squawk#4039).
@@ -49,11 +51,11 @@ async function parkForSettlement({ store, manager, runId }: SettlementFixture,
     try {
       manager.enqueueOwnedRun(runId);
       // bound: the native mock must park before Finish or Continue can act.
-      await waitFor(() => store.getRun(runId)?.status === 'waiting', FIXTURE_STEP_MS);
+      await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting', FIXTURE_STEP_MS);
       if (hasTail) {
         // bound: wait for the squawk_ask question to notify the supervisor before expiring the
         // continuation (hearsay-tools/squawk#4779).
-        await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'supervisor-question-notified'), FIXTURE_STEP_MS);
+        await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(event => event.type === 'supervisor-question-notified'), FIXTURE_STEP_MS);
         expect(store.getRun(runId)?.steps.map(step => step.status)).toEqual(['waiting', 'pending']);
       }
       if (continuation) {
@@ -64,7 +66,7 @@ async function parkForSettlement({ store, manager, runId }: SettlementFixture,
             event.message === 'session closed after 15m of inactivity')).toBe(true);
         } else manager.finish(runId);
         // bound: the first Finish saves through real Git under the product budget.
-        await waitFor(() => !manager.isActive(runId), FIXTURE_STEP_MS);
+        await waitForProduct(manager, store, () => !manager.isActive(runId), FIXTURE_STEP_MS);
       }
     } finally { idleClock?.restore(); }
   }
@@ -91,7 +93,7 @@ function installGitHolder(bin: string, setBudget: (budget: SaveBudget) => void) 
     git = nativeSpawn(process.execPath, ['-e', `
 const fs = require('node:fs');
 // A real detached descendant inherits autosave's marker, cwd and environment.
-const holder = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(`setInterval(() => { if (require('node:fs').existsSync(${JSON.stringify(join(bin, 'move'))})) process.chdir(${JSON.stringify(bin)}); }, 10)`)}], { detached: true, stdio: 'ignore' });
+const holder = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(`const fs = require('node:fs'); let moved = false; setInterval(() => { if (!moved && fs.existsSync(${JSON.stringify(join(bin, 'move'))})) { process.chdir(${JSON.stringify(bin)}); moved = true; fs.writeFileSync(${JSON.stringify(join(bin, 'moved'))}, ''); } }, 10)`)}], { detached: true, stdio: 'ignore' });
 holder.unref();
 fs.writeFileSync(${JSON.stringify(join(bin, 'holder'))}, String(holder.pid));
 const timer = setInterval(() => {
@@ -155,7 +157,7 @@ async function startSettlement({ store, manager, runId, answer }: SettlementFixt
     await reopenSettled({ store, manager, runId, answer }, backend, outcome, prompt);
     if (outcome === 'success') {
       // bound: the continued native turn must park before Finish.
-      await waitFor(() => store.getRun(runId)?.status === 'waiting', FIXTURE_STEP_MS);
+      await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting', FIXTURE_STEP_MS);
     }
   } else if (outcome === 'failed') {
     store.updateRun(runId, { task: prompt });
@@ -167,18 +169,18 @@ async function startSettlement({ store, manager, runId, answer }: SettlementFixt
 async function settleAndAssertRefusal({ store, manager, runId }: SettlementFixture,
   outcome: SettlementOutcome, bin: string, dir: string, holder: number, unrelated: ChildProcess,
   interception: ReturnType<typeof installGitHolder>): Promise<void> {
-  const gitPid = interception.git!.pid!;
-  // bound: observe the Git leader's actual exit after releasing it.
-  await waitFor(() => { try { process.kill(gitPid, 0); return false; } catch { return true; } });
+  // The Git leader's own exit event, after the release file lets it go.
+  expect(interception.gitExit).toBeDefined();
+  await interception.gitExit;
   if (outcome === 'cancelled') expect(manager.cancel(runId)).toBe(true);
   // bound: the first blocked report can precede the first holder poll under load ("process
   // inspection pending; retained cwd holder PIDs: none", seen in the full suite at load
   // 30+); the refusal below quotes the latest report, so wait for the one naming the holder.
-  await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'note' && String(event.message).includes('termination not confirmed') &&
+  await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(event => event.type === 'note' && String(event.message).includes('termination not confirmed') &&
     String(event.message).includes(`holder PIDs: ${holder}`)), 5000);
   // bound: wait for settlement and the real turn-end diff stat. Independence
   // from cleanup is proven by the live holder below, not by elapsed time.
-  await waitFor(() => !manager.isActive(runId), FIXTURE_STEP_MS);
+  await waitForProduct(manager, store, () => !manager.isActive(runId), FIXTURE_STEP_MS);
   expect(outcome === 'success' ? ['done', 'review'] : [outcome]).toContain(store.getRun(runId)?.status);
   expect(store.getRun(runId)?.stopping).toBeUndefined();
   expect(store.taskExecutions.readTaskExecution(runId)?.phase).toBe('complete');
@@ -198,10 +200,10 @@ async function settleAndAssertRefusal({ store, manager, runId }: SettlementFixtu
 }
 
 async function recoverWithReplacement({ store, manager, runId, repoRoot, adoptContext }: SettlementFixture,
-  bin: string, holder: number, setReplacement: (context: { store: RunStore; manager: RunManager }) => void): Promise<void> {
+  bin: string, files: HarnessSignal, holder: number, setReplacement: (context: { store: RunStore; manager: RunManager }) => void): Promise<void> {
   writeFileSync(join(bin, 'move'), 'move');
-  // bound: the holder must move its real cwd before replacement-manager recovery.
-  await waitFor(() => readlinkSync(`/proc/${holder!}/cwd`) === bin);
+  // The holder moves its real cwd before replacement-manager recovery, then writes `moved`.
+  await files.until(() => readlinkSync(`/proc/${holder!}/cwd`) === bin, 'the holder to leave the worktree');
   manager.dispose(); store.close();
   const reopened = RunStore.open(join(repoRoot, '.ai/squawk'), { keepLive: true });
   const replacement = { store: reopened, manager: createFixtureManager(reopened, repoRoot) };
@@ -237,6 +239,9 @@ export function describeAutosaveSettlement(outcome: 'failed' | 'cancelled' | 'su
                 const { store, manager, runId, repoRoot } = fixture;
                 await parkForSettlement(fixture, continuation, outcome, hasTail);
                 const bin = mkdtempSync(join(tmpdir(), 'cez-settlement-git-'));
+                // The holder's pid and the fixture's markers all land in `bin`.
+                const files = harnessSignal();
+                const stopFiles = files.watch(bin);
                 let replacement: { store: RunStore; manager: RunManager } | undefined;
                 let unrelated: ReturnType<typeof spawn> | undefined;
                 let unrelatedExit: Promise<unknown> | undefined;
@@ -244,8 +249,8 @@ export function describeAutosaveSettlement(outcome: 'failed' | 'cancelled' | 'su
                 const interception = installGitHolder(bin, value => { budget = value; });
                 try {
                   await startSettlement(fixture, backend, continuation, outcome);
-                  // bound: fixture startup ends when the real detached holder publishes a complete PID.
-                  await waitFor(() => readPid(join(bin, 'holder')) !== undefined, FIXTURE_STEP_MS);
+                  // Fixture startup ends when the real detached holder publishes a complete PID.
+                  await files.until(() => readPid(join(bin, 'holder')) !== undefined, 'the holder to publish its pid', FIXTURE_STEP_MS);
                   if (hasTail) expect(store.getRun(runId)?.steps.slice(0, 2).map(step => step.status)).toEqual(['done', 'pending']);
                   const dir = store.getRun(runId)!.worktreePath!;
                   writeFileSync(join(dir, 'progress.txt'), 'recover me\n');
@@ -262,9 +267,10 @@ export function describeAutosaveSettlement(outcome: 'failed' | 'cancelled' | 'su
                   interception.releaseIndex();
                   await settleAndAssertRefusal(fixture, outcome, bin, dir, holder, unrelated, interception);
                   if (!continuation && outcome === 'failed') {
-                    await recoverWithReplacement(fixture, bin, holder, context => { replacement = context; });
+                    await recoverWithReplacement(fixture, bin, files, holder, context => { replacement = context; });
                   }
                 } finally {
+                  stopFiles();
                   interception.deadlineClock.mockRestore();
                   writeFileSync(join(bin, 'exit'), 'exit');
                   interception.releaseIndex();
@@ -276,18 +282,23 @@ export function describeAutosaveSettlement(outcome: 'failed' | 'cancelled' | 'su
                   holder ??= readPid(join(bin, 'holder'));
                   if (holder) {
                     try { process.kill(holder, 'SIGKILL'); } catch { /* gone */ }
-                    // bound: reap the owned holder before releasing its durable cleanup hold.
-                    await waitFor(() => { try { process.kill(holder!, 0); return false; } catch { return true; } });
+                    // The owned holder's exit event, from the kernel, before its durable cleanup hold is released.
+                    await processExit(holder);
                   }
                   await interception.saveTask;
                   if (replacement) {
-                    // bound: replacement-manager recovery must remove the persisted cleanup proof.
-                    await waitFor(() => !existsSync(join(repoRoot, '.ai/squawk/runs', `${runId}.autosave-cleanup.json`)));
+                    // Replacement-manager recovery removes the persisted cleanup proof.
+                    const runsDir = join(repoRoot, '.ai/squawk/runs');
+                    const proofs = harnessSignal();
+                    const stopProofs = proofs.watch(runsDir);
+                    try {
+                      await proofs.until(() => !existsSync(join(runsDir, `${runId}.autosave-cleanup.json`)), 'recovery to remove the cleanup proof');
+                    } finally { stopProofs(); }
                     const release = replacement.manager.claimForPublish(runId);
                     expect(release).not.toBeNull(); release?.();
                   }
                   // bound: Finish must settle before fixture process interception is removed.
-                  await waitFor(() => !manager.isActive(runId), FIXTURE_STEP_MS);
+                  await waitForProduct(manager, store, () => !manager.isActive(runId), FIXTURE_STEP_MS);
                   interception.interceptExec.mockRestore();
                   interception.interceptSpawn.mockRestore();
                   syncBuiltinESMExports();
@@ -295,7 +306,7 @@ export function describeAutosaveSettlement(outcome: 'failed' | 'cancelled' | 'su
                 }
                 if (!replacement) {
                   // bound: wait for autosave's cleanup confirmation after the holder exits.
-                  await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'note' && String(event.message).includes('cleanup confirmed')));
+                  await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(event => event.type === 'note' && String(event.message).includes('cleanup confirmed')));
                 }
                 if (!replacement) {
                   const release = manager.claimForPublish(runId);
@@ -327,26 +338,30 @@ export function describeAutosaveChurn(registration = { describe, it }): void {
           const save = worktrees.autosaveCommit;
           const saves: ReturnType<typeof save>[] = [];
           const settled = new Set<ReturnType<typeof save>>();
+          // Woken by each save that starts or settles and by each churner birth.
+          const churn = harnessSignal();
           let onSaveStart: (() => Promise<void>) | undefined;
           vi.spyOn(worktrees, 'autosaveCommit').mockImplementation((dir, reason, options) => {
             // This cell exercises attribution, not a Git timeout. Real saves, including
             // the Continue setup save, keep their normal command and cleanup budgets.
             const task = (async () => { await onSaveStart?.(); return save(dir, reason, options); })();
             saves.push(task);
-            void task.then(() => settled.add(task), () => settled.add(task));
+            const settle = () => { settled.add(task); churn.wake(); };
+            void task.then(settle, settle);
+            queueMicrotask(churn.wake);
             return task;
           });
           vi.spyOn(console, 'warn').mockImplementation(() => undefined);
           try {
             await withOwnedInputRun(backend, 'baseline', async ({ store, manager, runId }) => {
               manager.enqueueOwnedRun(runId);
-              await waitFor(() => store.getRun(runId)?.status === 'waiting');
+              await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting');
               if (continuation) {
                 manager.finish(runId);
-                await waitFor(() => !manager.isActive(runId));
+                await waitForProduct(manager, store, () => !manager.isActive(runId));
                 await Promise.allSettled(saves);
                 expect(manager.continueRun(runId, { text: 'mock:baseline' }).ok).toBe(true);
-                await waitFor(() => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting');
+                await waitForProduct(manager, store, () => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting');
               }
               const dir = store.getRun(runId)!.worktreePath!;
               const signalled = join(mkdtempSync(join(tmpdir(), 'cez-unrelated-')), 'signalled');
@@ -361,24 +376,24 @@ export function describeAutosaveChurn(registration = { describe, it }): void {
     child.once('exit', churn);
   }
   churn();`], { cwd: dir, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
-              unrelated.on('message', () => { births++; });
+              unrelated.on('message', () => { births++; churn.wake(); });
               const unrelatedExit = new Promise(resolve => unrelated.once('exit', resolve));
               try {
-                await waitFor(() => births > 0);
+                await churn.until(() => births > 0, 'the first unrelated birth');
                 writeFileSync(join(dir, 'progress.txt'), 'save me\n');
                 saves.length = 0;
                 // bound: hang guard; the churner reports a birth per child. A save takes two
                 // process scans, less than one child's Node boot under load
                 // (hearsay-tools/squawk#1694): start it right after a birth, so a fresh unrelated
                 // child is in the worktree while it scans.
-                onSaveStart = async () => { const before = births; await waitFor(() => births > before); };
+                onSaveStart = async () => { const before = births; await churn.until(() => births > before, 'an unrelated birth beside the save'); };
                 expect(manager.finish(runId)).toBe(true);
                 // bound: with CPU 1 and two busy loops, the bounded-churn save took
                 // 5.076 s (hearsay-tools/cezarion#1308). Allow 30 s for real Git and
                 // process attribution, then guard registry release separately below.
-                await waitFor(() => saves.length > 0 && saves.every(task => settled.has(task)), 30_000);
+                await churn.until(() => saves.length > 0 && saves.every(task => settled.has(task)), 'every final save to settle', 30_000);
                 expect(await Promise.all(saves)).toContain('committed');
-                await waitFor(() => !manager.isActive(runId));
+                await waitForProduct(manager, store, () => !manager.isActive(runId));
                 const notes = store.eventLog.readEvents(runId).filter(event => event.type === 'note').map(event => String(event.message));
                 expect(notes.filter(note => /autosave (failed|unsuccessful)|termination not confirmed|cleanup/.test(note))).toEqual([]);
                 expect(execFileSync('git', ['show', 'HEAD:progress.txt'], { cwd: dir, encoding: 'utf8' })).toBe('save me\n');
