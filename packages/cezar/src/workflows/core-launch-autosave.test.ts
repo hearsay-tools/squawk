@@ -102,7 +102,8 @@ it.each([true, false])('keeps task saves and native config with Preview and Acti
     await boot(root, present);
     await import('../core/created-runners.testkit.ts');
     const { withOwnedInputRun } = await import('../core/worker-parity-core.testkit.ts');
-    const { waitFor } = await import('../core/harness-parity-core.testkit.ts');
+    // After the worker-parity testkit: it seals the launch parts this module's fixtures read.
+    const { waitForProduct } = await import('./fixture-manager.testkit.ts');
     const { retainAutosaveCleanup, clearAutosaveCleanup } = await import('../autosave-cleanup.ts');
     const { deletionRefusal } = await import('../runs/removal-slots.ts');
     vi.stubEnv('HSQ_AUTOSAVE', '0');
@@ -110,20 +111,20 @@ it.each([true, false])('keeps task saves and native config with Preview and Acti
     await withOwnedInputRun('claude', 'baseline', async ({ repoRoot, manager, store, runId, restart }) => {
       await saveSettings(repoRoot, root);
       manager.enqueueOwnedRun(runId);
-      await waitFor(() => store.getRun(runId)?.status === 'waiting', 30_000);
+      await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting', 30_000);
       const run = store.getRun(runId)!;
       const dir = run.worktreePath!, branch = run.branch!;
       await checkSeed(repoRoot, dir);
       writeFileSync(join(dir, 'a.txt'), 'initial');
       expect(manager.finish(runId)).toBe(true);
-      await waitFor(() => !manager.isActive(runId), 30_000);
+      await waitForProduct(manager, store, () => !manager.isActive(runId), 30_000);
       const first = checkCommit(dir, branch, 'run finalize', 'initial');
 
       expect(manager.continueRun(runId, { text: 'mock:baseline' }).ok).toBe(true);
-      await waitFor(() => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting', 30_000);
+      await waitForProduct(manager, store, () => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting', 30_000);
       writeFileSync(join(dir, 'a.txt'), 'continued');
       expect(manager.finish(runId)).toBe(true);
-      await waitFor(() => !manager.isActive(runId), 30_000);
+      await waitForProduct(manager, store, () => !manager.isActive(runId), 30_000);
       const second = checkCommit(dir, branch, 'turn end', 'continued');
       expect(git(dir, 'rev-parse', 'HEAD^')).toBe(first);
 

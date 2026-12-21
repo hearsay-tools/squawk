@@ -518,19 +518,24 @@ it('steers non-human input behind a queued human turn', async () => {
   // Pre-#505 the queued human turn refused all agent input until it ended. Claude now
   // steers a mid-turn line into the running turn. A pending `squawk_ask` question is the
   // workflow's to hold (`InputDelivery.admitsAgentInput`), not the runner's.
-  // bound: waitFor defaults to 10s; Vitest's 5s testTimeout cut this cell off before
-  // (hearsay-tools/cezarion#976).
-  const { driveSeam, waitFor } = await import('../../core/harness-parity-core.testkit.ts');
+  // bound: the 25 s test timeout is a hang guard; the cell starts the real mock, and Vitest's
+  // 5 s default cut it off before (hearsay-tools/cezarion#976).
+  const { driveSeam } = await import('../../core/harness-parity-core.testkit.ts');
   const gate = mkdtempSync(join(tmpdir(), 'cez-claude-steer-ask-'));
   const release = join(gate, 'release');
+  // Waits on the session's own events, never on a clock.
+  const log = agentEventLog();
   try {
     await driveSeam('claude', 'hold', {
       spec: { env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '', HSQ_MOCK_RELEASE_FILE: release } },
+      sessionOptions: log.options(),
+      onEvent: entry => { if ('v1' in entry) log.push(entry.v1); },
       whileOpen: async (session, { v1 }) => {
+        session.result.then(log.settle, log.settle);
         try {
-          // Hold the queued human turn on `release` so it cannot end before waitFor observes the first turn-end.
+          // Hold the queued human turn on `release` so it cannot end before the first turn-end is observed.
           expect(session.sendMessage([{ type: 'text', text: 'mock:hold-cezar-ask' }])).toBe(true);
-          await waitFor(() => v1.filter(event => event.type === 'turn-end').length === 1);
+          await log.until(() => v1.filter(event => event.type === 'turn-end').length === 1);
           expect(session.sendAgentMessage([{ type: 'text', text: 'steered while busy' }])).not.toBe(false);
         } finally {
           writeFileSync(release, '');
