@@ -28,16 +28,16 @@ What replaces each job:
 
 | Job the journal did | Replacement |
 | --- | --- |
-| Context for a fresh session (runner or account switch, lost native session, restart) | The fresh-session brief that Squawk builds from the run record, Git and the event log: [task brief spec](TODO-task-brief.md). Lands first. |
+| Context for a fresh session (runner or account switch, lost native session, restart) | The fresh-session brief that Squawk builds from the run record, Git and the event log: [task brief spec](2026-12-22-task-brief.md). Lands first. |
 | Agent scratch notes that outlive the session and worktree | `HSQ_TASK_DIR` (this spec, §2). Optional, no template, never injected. |
 | Autosave notice ("fold this commit back") | One line in the next agent input, derived from Git (this spec, §3). |
-| Operator summary | The task report: [task brief spec](TODO-task-brief.md). |
+| Operator summary | The task report: [task brief spec](2026-12-22-task-brief.md). |
 | Cross-task baton (6 of 200 runs read another task's handoff) | `hsq task brief <id>`, which lists the other task's `HSQ_TASK_DIR` files. |
 | Draft PR body (`POST /runs/:id/pr`) | `run.task` and the branch's commit subjects. |
 
 ## Out of scope
 
-- The fresh-session brief and the task report. They are in the [task brief spec](TODO-task-brief.md),
+- The fresh-session brief and the task report. They are in the [task brief spec](2026-12-22-task-brief.md),
   and this spec's removal step starts only after the brief ships.
 - Session context rules (`context.yaml`, `docs/context-injection.md`). They stay; only the built-in `handoff` block goes.
 - Everything else named "handoff": the webhooks notify hand-off (ADR 0075/0085), "hand to agent" in
