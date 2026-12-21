@@ -12,12 +12,13 @@ import type { SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import { questionAnswerInputId } from '../workflows/run/pending-question-answer.ts';
 import { isAgentQuestionCard, isNativeQuestionCard, openQuestionCards, questionCardAskSeq } from '../workflows/run/question-cards.ts';
 import { questionNoticeProjectionId } from '../workflows/run/worker-questions.ts';
-import { waitFor, type ScenarioName } from './harness-parity-core.testkit.ts';
+import type { ScenarioName } from './harness-parity-core.testkit.ts';
 import type { Cells } from './harness-parity-registrar.testkit.ts';
 import { RUN_ROWS } from './harness-parity-rows.testkit.ts';
 import type { RunRowCell } from './harness-parity-run-tier.rows.testkit.ts';
 import { observationClock } from './observation-clock.testkit.ts';
 import { driveRun, driveUnavailableProvider, type RunObservation } from './workflow-parity-core.testkit.ts';
+import { waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 
 /** The run tier's row cells (R1–R17, R126–R128) and the run drive the run-level parts share. */
 
@@ -66,7 +67,8 @@ export async function answerWorkerQuestion(store: RunStore, manager: RunManager,
     const ask = store.transcriptFacts.transcriptFacts(runId).pendingAsk;
     return ask !== undefined && (ask.routedMessageId !== undefined || store.eventLog.hasProjection(runId, questionNoticeProjectionId(ask.seq))) ? ask.seq : undefined;
   };
-  await waitFor(() => notifiedQuestionCard(store, runId) !== undefined || foldAsk() !== undefined);
+  // The notice is a projection event and a native ask a folded event: each lands with a store event.
+  await waitForProduct(manager, store, () => notifiedQuestionCard(store, runId) !== undefined || foldAsk() !== undefined);
   const card = notifiedQuestionCard(store, runId);
   const askSeq = card ? questionCardAskSeq(card)! : foldAsk()!;
   const result = manager.answerPendingQuestion(runId, { text, source: 'parent', askSeq });

@@ -28,13 +28,13 @@ import { testHome } from '../home/test-home.testkit.ts';
 import { historyPaths } from '../runs/history-file.ts';
 import { setRunStatus, readPersistedRuns, seedRuns } from '../runs/run-store.testkit.ts';
 import { RunStore, type RunRecord } from '../runs/store.ts';
-import { createFixtureManager, drainFixtureManagers } from '../workflows/fixture-manager.testkit.ts';
+import { createFixtureManager, drainFixtureManagers, waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 import { RunManager } from '../workflows/run.ts';
 import { plannedWorkflow, skillTaskSteps, stepKind, type WorkflowDef } from '../workflows/types.ts';
 import type { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { profileEnv } from './agent-profiles.ts';
 import { fixedSkillCatalog } from './runner-skill-fixture.testkit.ts';
-import { HARNESS_ADAPTERS, promptFor, waitFor, type ScenarioName } from './harness-parity-core.testkit.ts';
+import { HARNESS_ADAPTERS, promptFor, type ScenarioName } from './harness-parity-core.testkit.ts';
 import { trackTurnBookkeeping } from './workflow-parity-core.testkit.ts';
 import { questionAnswerInputId, questionNoticeProjectionId } from '../workflows/run/worker-questions.ts';
 import { isAgentQuestionCard, openQuestionCards, questionCardAskSeq } from '../workflows/run/question-cards.ts';
@@ -55,7 +55,8 @@ export async function answerAsParent(store: RunStore, manager: RunManager, _pare
     const ask = store.transcriptFacts.transcriptFacts(workerRunId).pendingAsk;
     return ask !== undefined && (ask.routedMessageId !== undefined || store.eventLog.hasProjection(workerRunId, questionNoticeProjectionId(ask.seq))) ? ask.seq : undefined;
   };
-  await waitFor(() => notifiedCard() !== undefined || foldAsk() !== undefined);
+  // The notice is a projection event and a native ask a folded event: each lands with a store event.
+  await waitForProduct(manager, store, () => notifiedCard() !== undefined || foldAsk() !== undefined);
   const card = notifiedCard();
   const askSeq = card ? questionCardAskSeq(card)! : foldAsk()!;
   const result = manager.answerPendingQuestion(workerRunId, { text, source: 'parent', askSeq });
@@ -166,7 +167,7 @@ async function restartOwnedInputRun(
   // Stop only test-owned processes, then restore the precise pre-crash disk
   // checkpoint. No fake manager/session: recovery opens a new real store.
   state.manager!.cancel(state.runId!);
-  await waitFor(() => !state.manager!.isActive(state.runId!));
+  await waitForProduct(state.manager!, state.store!, () => !state.manager!.isActive(state.runId!));
   await state.drainBookkeeping();
   state.manager!.dispose();
   state.store!.close();
@@ -191,7 +192,7 @@ async function teardownOwnedInputRun(
   try {
     if (state.runId && state.manager) {
       state.manager.cancel(state.runId);
-      await waitFor(() => !state.manager!.isActive(state.runId!));
+      await waitForProduct(state.manager!, state.store!, () => !state.manager!.isActive(state.runId!));
     }
     await state.drainBookkeeping();
     await drainFixtureManagers(repoRoot);
@@ -305,7 +306,7 @@ export async function withSkillParentRun(
     const parent = manager.startRun(plannedWorkflow(skillTaskSteps('probe-project')), {
       task: promptFor(backend, 'baseline'), runner: backend, worktree: false, systemPrompt: 'parent extra',
     });
-    await waitFor(() => store!.getRun(parent.id)?.status === 'waiting', 30_000);
+    await waitForProduct(manager, store, () => store!.getRun(parent.id)?.status === 'waiting', 30_000);
     // Authenticate a test-owned caller through the real registry. Execution settings still
     // come exclusively from the parent's actual live native session.
     const caller = controller.credentials.authenticate(controller.credentials.issue('project', parent.id, randomUUID()))!;
@@ -315,7 +316,7 @@ export async function withSkillParentRun(
     await body({ repoRoot, parentRunId: parent.id, runId: child.workerId, store, manager });
   } finally {
     for (const id of store?.queries.listRunIds() ?? []) manager?.cancel(id);
-    if (manager && store) await waitFor(() => store!.queries.listRunIds().every(id => !manager!.isActive(id)), 30_000);
+    if (manager && store) await waitForProduct(manager, store, () => store!.queries.listRunIds().every(id => !manager!.isActive(id)), 30_000);
     await drainBookkeeping();
     await controller?.close();
     await drainFixtureManagers(repoRoot);

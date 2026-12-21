@@ -12,11 +12,11 @@ import { expect, vi } from 'vitest';
 import { historyPaths } from '../runs/history-file.ts';
 import { blockRunWrites, muteLockedDatabaseLogs } from '../runs/run-store.testkit.ts';
 import { TranscriptFactsQueue } from '../runs/transcript-facts-queue.ts';
-import { fixtureWork } from '../workflows/fixture-manager.testkit.ts';
+import { fixtureWork, waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 import { isNativeQuestionCard, openQuestionCards, questionCardOfAsk } from '../workflows/run/question-cards.ts';
 import type { RunStore } from '../runs/store.ts';
 import { inputDeliveryOf } from './agent-runner-values.ts';
-import { promptFor, waitFor } from './harness-parity-core.testkit.ts';
+import { promptFor } from './harness-parity-core.testkit.ts';
 import { answerWorkerQuestion } from './harness-parity-run-tier.testkit.ts';
 import { runnersUnderTest } from './runners-under-test.testkit.ts';
 import { withOwnedInputRun } from './worker-parity-core.testkit.ts';
@@ -50,7 +50,7 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       manager.enqueueOwnedRun(runId);
       // A squawk_ask question card opens mid-turn (hearsay-tools/squawk#5226); the run parks on it
       // at the turn end, where a native ask parks too.
-      await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'ask.requested') && store.getRun(runId)?.status === 'waiting');
+      await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'ask.requested') && store.getRun(runId)?.status === 'waiting');
       const askSeq = store.eventLog.readEvents(runId).find(e => e.type === 'ask.requested')!.seq;
       // A live native ask takes nothing but its answer; a squawk_ask question is a non-native
       // question card, which holds no delivery (hearsay-tools/squawk#5226, hearsay-tools/squawk#5233).
@@ -67,7 +67,7 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
         // already pending: the parent's instruction waits for the answer (hearsay-tools/squawk#2444).
         const steer = inputDeliveryOf(await runnersUnderTest()(backend)).mode === 'steer';
         // The opening turn's acknowledgement records the delivery.
-        if (steer) await waitFor(() => delivered(first.id));
+        if (steer) await waitForProduct(manager, store, () => delivered(first.id));
         else expect(delivered(first.id)).toBe(false);
         // Input accepted while the native ask is pending never reaches the session before the answer.
         // Each flush offers input synchronously: in steerWorker, or in the handler that recorded
@@ -81,7 +81,7 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
         expect(['queued', 'delivered']).toContain(manager.steerWorker(runId, second));
         // Beside the open question card both inputs reach the agent before any answer; the card
         // stays open, and the run parks on the card barrier again.
-        await waitFor(() => delivered(first.id) && delivered(second.id) && echoed('second steering') && store.getRun(runId)?.status === 'waiting');
+        await waitForProduct(manager, store, () => delivered(first.id) && delivered(second.id) && echoed('second steering') && store.getRun(runId)?.status === 'waiting');
         expect(questionCardOfAsk(store.getRun(runId), askSeq)?.phase).toBe(CARD_OPEN);
       }
       expect(store.eventLog.readEvents(runId).filter(e => e.type === 'user-message')).toEqual([]);
@@ -90,8 +90,8 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       expect(attributed).toEqual([first, second]);
       const reply = await answerWorkerQuestion(store, manager, runId, 'Vitest');
       expect(reply.askSeq).toBe(askSeq);
-      await waitFor(() => store.getRun(runId)?.agentInputs?.every(input => !!input.deliveredAt) === true);
-      await waitFor(() => echoed('second steering'));
+      await waitForProduct(manager, store, () => store.getRun(runId)?.agentInputs?.every(input => !!input.deliveredAt) === true);
+      await waitForProduct(manager, store, () => echoed('second steering'));
       const texts = store.eventLog.readEvents(runId).filter(e => e.type === 'text').map(e => e.text).join('\n');
       expect(texts).toContain(first.text);
       expect(texts).not.toContain('EXPANDED HUMAN SKILL');
@@ -105,10 +105,10 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       // on the idle worker (hearsay-tools/cezarion#1301), which is a new one.
       else expect(store.transcriptFacts.transcriptFacts(runId).pendingAsk?.seq).not.toBe(askSeq);
       expect(store.eventLog.readEvents(runId).filter(e => e.type === 'human-input-delivered')).toEqual([expect.objectContaining({ askSeq, source: 'parent' })]);
-      await waitFor(() => store.getRun(runId)?.status === 'waiting');
+      await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting');
       const afterAsk = agentInput(parentRunId, 'mock:agent-echo after ask');
       expect(manager.steerWorker(runId, afterAsk)).toBe('queued');
-      await waitFor(() => !!store.getRun(runId)?.agentInputs?.find(input => input.id === afterAsk.id)?.deliveredAt);
+      await waitForProduct(manager, store, () => !!store.getRun(runId)?.agentInputs?.find(input => input.id === afterAsk.id)?.deliveredAt);
     });
   },
   R131: backend => async () => {
@@ -129,7 +129,7 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       const echoed = () => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes('beside the question'));
       // The open card holds no delivery: the input reaches the agent before any answer, the card
       // stays open, and the run parks on the card barrier again.
-      await waitFor(() => delivered() && echoed() && store.getRun(runId)?.status === 'waiting');
+      await waitForProduct(manager, store, () => delivered() && echoed() && store.getRun(runId)?.status === 'waiting');
       expect(['queued', 'delivered']).toContain(steered);
       const askSeq = store.eventLog.readEvents(runId).find(e => e.type === 'ask.requested')!.seq;
       expect(questionCardOfAsk(store.getRun(runId), askSeq)?.phase).toBe(CARD_OPEN);
@@ -137,7 +137,7 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       // The parent's answer still submits the card, and its wake carries it.
       const reply = await answerWorkerQuestion(store, manager, runId, 'Vitest');
       expect(reply).toMatchObject({ askSeq, card: true });
-      await waitFor(() => !!store.getRun(runId)?.agentInputs?.find(input => input.id === reply.inputId)?.deliveredAt);
+      await waitForProduct(manager, store, () => !!store.getRun(runId)?.agentInputs?.find(input => input.id === reply.inputId)?.deliveredAt);
       expect(questionCardOfAsk(store.getRun(runId), askSeq)?.phase).toBe(CARD_SUBMITTED);
     });
   },
@@ -145,7 +145,7 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
     await withOwnedInputRun(backend, 'ask', async fixture => {
       const { runId, parentRunId } = fixture;
       fixture.manager.enqueueOwnedRun(runId);
-      await waitFor(() => fixture.store.eventLog.readEvents(runId).some(e => e.type === 'ask.requested'));
+      await waitForProduct(fixture.manager, fixture.store, () => fixture.store.eventLog.readEvents(runId).some(e => e.type === 'ask.requested'));
       const input = agentInput(parentRunId);
       expect(fixture.manager.steerWorker(runId, input)).toBe('queued');
       const joins = vi.spyOn(TranscriptFactsQueue.prototype, 'join');
@@ -168,13 +168,13 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       expect(manager.continueRun(runId).ok).toBe(false);
       expect(store.eventLog.readEvents(runId).filter(e => e.type === 'user-message')).toEqual([]);
       const reply = await answerWorkerQuestion(store, manager, runId, 'Vitest');
-      await waitFor(() => store.getRun(runId)?.agentInputs?.[0]?.deliveredAt !== undefined);
-      await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes('parent steering')));
+      await waitForProduct(manager, store, () => store.getRun(runId)?.agentInputs?.[0]?.deliveredAt !== undefined);
+      await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes('parent steering')));
       expect(store.eventLog.readEvents(runId).filter(e => e.type === 'user-message')).toEqual([]);
       // The answer submits that card at once, and its barrier wake reopens the session
       // (hearsay-tools/squawk#5226).
       expect(reply).toMatchObject({ askSeq, card: true });
-      await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'human-input-delivered'));
+      await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'human-input-delivered'));
       expect(store.eventLog.readEvents(runId).filter(e => e.type === 'human-input-delivered')).toEqual([expect.objectContaining({ askSeq: reply.askSeq, source: 'parent' })]);
     });
   },
@@ -182,22 +182,26 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
     await withOwnedInputRun(backend, 'ask', async fixture => {
       const { manager, store, runId, parentRunId } = fixture;
       manager.enqueueOwnedRun(runId);
-      await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'ask.requested'));
+      await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'ask.requested'));
       const asked = store.eventLog.readEvents(runId).find(e => e.type === 'ask.requested')!;
       const askSeq = asked.seq;
-      await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'supervisor-question-notified' && e.askSeq === askSeq) && store.getRun(runId)?.status === 'waiting');
+      await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'supervisor-question-notified' && e.askSeq === askSeq) && store.getRun(runId)?.status === 'waiting');
       const session = [...fixtureWork(manager).liveSessions][0]!;
       const openedCard = questionCardOfAsk(store.getRun(runId), askSeq);
       if (openedCard && !isNativeQuestionCard(openedCard)) {
         // hearsay-tools/squawk#5226: a squawk_ask answer submits its question card at once and
         // reaches the agent in the card barrier's wake. The session refuses that wake: the answer
         // stays recorded and owed, live and after a restart, and no human answers it.
-        const refuse = vi.spyOn(session, 'sendAgentMessage').mockReturnValue(false);
+        // A refused offer writes nothing, so the spy itself signals it.
+        let refused!: () => void;
+        const offered = new Promise<void>(resolve => { refused = resolve; });
+        const refuse = vi.spyOn(session, 'sendAgentMessage').mockImplementation(() => { refused(); return false; });
         const barrierId = openedCard.waitId!;
         const reply = await answerWorkerQuestion(store, manager, runId, 'refused answer');
         expect(reply).toEqual({ askSeq, card: true, native: false, inputId: barrierId });
         const wake = (from: RunStore) => from.getRun(runId)?.agentInputs?.find(entry => entry.id === barrierId);
-        await waitFor(() => refuse.mock.calls.length > 0 || !!wake(store)?.deliveredAt);
+        // The live session is the only one: the wake reaches the agent only through this offer.
+        await offered;
         expect(wake(store)).toBeDefined();
         expect(wake(store)?.deliveredAt).toBeUndefined();
         expect(questionCardOfAsk(store.getRun(runId), askSeq)?.phase).toBe(CARD_SUBMITTED);
@@ -210,8 +214,8 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
         // Recovery delivers the owed wake that carries the parent's answer; no human answers it.
         expect(recovered.manager.continueRun(runId).ok).toBe(false);
         expect(recovered.store.eventLog.readEvents(runId).filter(e => e.type === 'user-message')).toEqual([]);
-        await waitFor(() => !!recovered.store.getRun(runId)?.agentInputs?.find(entry => entry.id === input.id)?.deliveredAt);
-        await waitFor(() => cardBarrierOf(recovered.store, runId, barrierId)?.phase === WAIT_PHASE.delivered);
+        await waitForProduct(recovered.manager, recovered.store, () => !!recovered.store.getRun(runId)?.agentInputs?.find(entry => entry.id === input.id)?.deliveredAt);
+        await waitForProduct(recovered.manager, recovered.store, () => cardBarrierOf(recovered.store, runId, barrierId)?.phase === WAIT_PHASE.delivered);
         expect(wake(recovered.store)?.deliveredAt).toBeDefined();
         expect(recovered.store.eventLog.readEvents(runId).filter(e => e.type === 'human-input-delivered')).toEqual([expect.objectContaining({ askSeq, source: 'parent' })]);
         expect(questionCardOfAsk(recovered.store.getRun(runId), askSeq)?.phase).toBe(CARD_SUBMITTED);
@@ -235,8 +239,8 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       const reply = await answerWorkerQuestion(recovered.store, recovered.manager, runId, 'refused answer');
       expect(reply).toMatchObject({ askSeq, card: true, native: false });
       expect(recovered.store.eventLog.readEvents(runId).filter(e => e.type === 'user-message')).toEqual([]);
-      await waitFor(() => !!recovered.store.getRun(runId)?.agentInputs?.find(entry => entry.id === input.id)?.deliveredAt);
-      await waitFor(() => recovered.store.eventLog.readEvents(runId).some(e => e.type === 'human-input-delivered'));
+      await waitForProduct(recovered.manager, recovered.store, () => !!recovered.store.getRun(runId)?.agentInputs?.find(entry => entry.id === input.id)?.deliveredAt);
+      await waitForProduct(recovered.manager, recovered.store, () => recovered.store.eventLog.readEvents(runId).some(e => e.type === 'human-input-delivered'));
       expect(recovered.store.eventLog.readEvents(runId).filter(e => e.type === 'human-input-delivered')).toEqual([expect.objectContaining({ askSeq, source: 'parent' })]);
       expect(questionCardOfAsk(recovered.store.getRun(runId), askSeq)?.phase).toBe(CARD_SUBMITTED);
     });
@@ -247,7 +251,7 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
         const accepted = agentInput(parentRunId, 'mock:hold');
         expect(manager.steerWorker(runId, accepted)).toBe('queued');
         manager.enqueueOwnedRun(runId);
-        await waitFor(() => !!store.getRun(runId)?.agentInputs?.[0]?.deliveredAt);
+        await waitForProduct(manager, store, () => !!store.getRun(runId)?.agentInputs?.[0]?.deliveredAt);
         const pending = agentInput(parentRunId);
         expect(manager.steerWorker(runId, pending)).toBe('queued');
         if (stop === 'destroy') {
@@ -260,7 +264,7 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
         }
         if (stop === 'cancel') manager.cancel(runId);
         else manager.finish(runId);
-        await waitFor(() => !manager.isActive(runId));
+        await waitForProduct(manager, store, () => !manager.isActive(runId));
         expect(store.getRun(runId)?.agentInputs?.[1]).toEqual(pending);
         expect(['review', 'done', 'cancelled']).toContain(store.getRun(runId)?.status);
         expect(store.eventLog.readEvents(runId).filter(e => e.type === 'user-message')).toEqual([]);
@@ -272,7 +276,7 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       manager.enqueueOwnedRun(runId);
       // The idle worker parks on Squawk's fallback question, routed to its parent
       // (hearsay-tools/cezarion#1301, hearsay-tools/cezarion#2410).
-      await waitFor(() => store.getRun(runId)?.status === 'waiting' && store.eventLog.readEvents(runId).some(e => e.type === 'supervisor-question-notified'));
+      await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting' && store.eventLog.readEvents(runId).some(e => e.type === 'supervisor-question-notified'));
       store.persistence.flush();
       let unblock: (() => void) | undefined;
       // The input supersedes that question with a write to the parent's conversation first; the
@@ -285,14 +289,14 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       const unmute = muteLockedDatabaseLogs();
       try {
         expect(manager.steerWorker(runId, input)).toBe('queued');
-        await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'error' && String(event.message).includes('agent input delivery checkpoint failed')));
+        await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(event => event.type === 'error' && String(event.message).includes('agent input delivery checkpoint failed')));
         expect(store.getRun(runId)?.agentInputs).toEqual([input]);
       } finally {
         stopFailAfterEnqueue();
         unblock?.();
         unmute();
       }
-      await waitFor(() => !manager.isActive(runId));
+      await waitForProduct(manager, store, () => !manager.isActive(runId));
       expect(store.getRun(runId)?.status).toBe('failed');
       expect(store.getRun(runId)?.error).toContain('agent input delivery checkpoint failed');
       expect(store.getRun(runId)?.agentInputs).toEqual([input]);
@@ -301,20 +305,20 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
   R9: backend => async () => {
     await withOwnedInputRun(backend, 'baseline', async ({ store, manager, runId, parentRunId }) => {
       manager.enqueueOwnedRun(runId);
-      await waitFor(() => store.getRun(runId)?.status === 'waiting');
+      await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting');
       manager.finish(runId);
-      await waitFor(() => !manager.isActive(runId));
+      await waitForProduct(manager, store, () => !manager.isActive(runId));
       // The idle worker's park may already be Squawk's fallback question (hearsay-tools/cezarion#1301):
       // wait for the continuation's own ask.
       const asked = store.eventLog.readEvents(runId).filter(e => e.type === 'ask.requested').length;
       expect(manager.continueRun(runId, { text: promptFor(backend, 'ask-reply-late') }).ok).toBe(true);
-      await waitFor(() => store.eventLog.readEvents(runId).filter(e => e.type === 'ask.requested').length > asked);
+      await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).filter(e => e.type === 'ask.requested').length > asked);
       const input = agentInput(parentRunId);
       expect(manager.steerWorker(runId, input)).toBe('queued');
       // The continuation's ask is the worker's own: its parent answers it (hearsay-tools/cezarion#2410).
       await answerWorkerQuestion(store, manager, runId, 'Vitest');
-      await waitFor(() => store.getRun(runId)?.agentInputs?.[0]?.deliveredAt !== undefined);
-      await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes(input.text)));
+      await waitForProduct(manager, store, () => store.getRun(runId)?.agentInputs?.[0]?.deliveredAt !== undefined);
+      await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes(input.text)));
       expect(store.eventLog.readEvents(runId).filter(e => e.type === 'user-message').map(e => e.text))
         .toEqual([promptFor(backend, 'ask-reply-late')]);
     });
@@ -334,11 +338,11 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       const { store, manager } = await fixture.restart();
       const second = agentInput(parentRunId, 'mock:agent-echo during startup');
       expect(manager.steerWorker(runId, second)).toBe('queued');
-      await waitFor(() => store.getRun(runId)?.agentInputs?.every(input => !!input.deliveredAt) === true);
-      await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes('during startup')));
+      await waitForProduct(manager, store, () => store.getRun(runId)?.agentInputs?.every(input => !!input.deliveredAt) === true);
+      await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes('during startup')));
       expect(store.eventLog.readEvents(runId).filter(e => e.type === 'user-message')).toEqual([]);
       manager.finish(runId);
-      await waitFor(() => !manager.isActive(runId));
+      await waitForProduct(manager, store, () => !manager.isActive(runId));
       expect(() => manager.steerWorker(runId, agentInput(parentRunId))).toThrow(/state/i);
     });
   },
@@ -346,7 +350,7 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
     await withOwnedInputRun(backend, 'ask', async fixture => {
       const { runId, parentRunId } = fixture;
       fixture.manager.enqueueOwnedRun(runId);
-      await waitFor(() => fixture.store.eventLog.readEvents(runId).some(e => e.type === 'supervisor-question-notified'));
+      await waitForProduct(fixture.manager, fixture.store, () => fixture.store.eventLog.readEvents(runId).some(e => e.type === 'supervisor-question-notified'));
       const input = agentInput(parentRunId);
       expect(fixture.manager.steerWorker(runId, input)).toBe('queued');
       const { store, manager } = await fixture.restart();
@@ -358,13 +362,13 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       const reply = await answerWorkerQuestion(store, manager, runId, outcome === 'rejected' ? 'mock:reject-agent-post' : 'mock:hold');
       expect(reply).toMatchObject({ askSeq, card: true });
       // The reopened session waits for capacity, so it may not have started yet.
-      await waitFor(() => manager.isActive(runId) || store.getRun(runId)?.status === 'failed');
+      await waitForProduct(manager, store, () => manager.isActive(runId) || store.getRun(runId)?.status === 'failed');
       if (outcome !== 'rejected') {
-        await waitFor(() => store.eventLog.readEvents(runId).some(e => e.seq > before && e.type === 'turn.started'));
+        await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.seq > before && e.type === 'turn.started'));
         if (outcome === 'finished') expect(manager.finish(runId)).toBe(true);
         else manager.cancel(runId);
       }
-      await waitFor(() => !manager.isActive(runId));
+      await waitForProduct(manager, store, () => !manager.isActive(runId));
       const events = store.eventLog.readEvents(runId).filter(e => e.seq > before);
       if (outcome === 'rejected') {
         // A parent's rejected answer stays queued for another try, so the worker waits.
@@ -398,51 +402,51 @@ const OWNED_INPUT_CELLS: OwnedInputCells = {
       manager.enqueueOwnedRun(runId);
       let asked = 0;
       if (mode === 'continuation') {
-        await waitFor(() => store.getRun(runId)?.status === 'waiting');
+        await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting');
         manager.finish(runId);
-        await waitFor(() => !manager.isActive(runId));
+        await waitForProduct(manager, store, () => !manager.isActive(runId));
         // The idle worker's park may already be Squawk's fallback question (hearsay-tools/cezarion#1301).
         asked = store.eventLog.readEvents(runId).filter(e => e.type === 'ask.requested').length;
         expect(manager.continueRun(runId, { text: prompt }).ok).toBe(true);
       }
-      await waitFor(() => store.eventLog.readEvents(runId).filter(e => e.type === 'ask.requested').length > asked);
+      await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).filter(e => e.type === 'ask.requested').length > asked);
       const input = agentInput(parentRunId);
       expect(manager.steerWorker(runId, input)).toBe('queued');
       await answerWorkerQuestion(store, manager, runId, 'Vitest');
-      await waitFor(() => !!store.getRun(runId)?.agentInputs?.[0]?.deliveredAt);
-      await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes(input.text)));
+      await waitForProduct(manager, store, () => !!store.getRun(runId)?.agentInputs?.[0]?.deliveredAt);
+      await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'text' && String(e.text).includes(input.text)));
       expect(manager.isActive(runId)).toBe(true);
     });
   },
   durableRejectedHumanPost: backend => async () => {
     await withOwnedInputRun(backend, 'baseline', async ({ store, manager, runId }) => {
       manager.enqueueOwnedRun(runId);
-      await waitFor(() => store.getRun(runId)?.status === 'waiting');
+      await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting');
       expect(manager.sendMessage(runId, [{ type: 'text', text: 'mock:reject-agent-post' }])).toBe(true);
-      await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'note' && String(e.message).includes('prompt failed')));
+      await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'note' && String(e.message).includes('prompt failed')));
       expect(store.eventLog.readEvents(runId).filter(e => e.type === 'error')).toEqual([]);
       expect(manager.isActive(runId)).toBe(true);
       manager.finish(runId);
-      await waitFor(() => !manager.isActive(runId));
+      await waitForProduct(manager, store, () => !manager.isActive(runId));
       expect(['done', 'review']).toContain(store.getRun(runId)?.status);
     });
   },
   durableRejectedAgentPost: (backend, mode) => async () => {
     await withOwnedInputRun(backend, 'baseline', async ({ store, manager, runId, parentRunId }) => {
       manager.enqueueOwnedRun(runId);
-      await waitFor(() => store.getRun(runId)?.status === 'waiting');
+      await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting');
       if (mode === 'continuation') {
         manager.finish(runId);
-        await waitFor(() => !manager.isActive(runId));
+        await waitForProduct(manager, store, () => !manager.isActive(runId));
         expect(manager.continueRun(runId, { text: 'mock:baseline' }).ok).toBe(true);
-        await waitFor(() => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting');
+        await waitForProduct(manager, store, () => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting');
       }
       const rejected = agentInput(parentRunId, 'mock:reject-agent-post');
       expect(manager.steerWorker(runId, rejected)).toBe('queued');
       const pending = agentInput(parentRunId);
       expect(manager.steerWorker(runId, pending)).toBe('queued');
-      await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'error'));
-      await waitFor(() => !manager.isActive(runId));
+      await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'error'));
+      await waitForProduct(manager, store, () => !manager.isActive(runId));
       expect(store.getRun(runId)?.status).toBe('failed');
       expect(store.getRun(runId)?.error).toContain('agent input failed');
       expect(store.getRun(runId)?.agentInputs?.[1]).toEqual(pending);
