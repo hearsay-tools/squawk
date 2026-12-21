@@ -108,6 +108,13 @@ client state need the applicable
 [case tables](.ai/specs/TEMPLATE.md#case-tables) in the spec or plan before implementation.
 A spec or plan that deletes or retires rule text needs the Removed rule text table.
 
+## Instruction prose escalation
+
+When a second review round on agent-instruction prose finds another unhandled
+state of the same product object, stop expanding the prose. Propose a product-side
+check that enforces the invariant, and keep only the durable rule in text. Get the
+required scope and design approval before implementing the product check.
+
 ## CI surface rules
 
 [AGENTS.md § Validation](AGENTS.md#validation) owns local validation. The
