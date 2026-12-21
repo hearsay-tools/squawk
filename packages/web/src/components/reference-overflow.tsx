@@ -87,6 +87,7 @@ export function ReferenceOverflow({
         <button
           type="button"
           data-slot="reference-overflow"
+          data-hidden={hidden}
           title={names}
           aria-label={`Show all ${references.length} references for ${taskTitle}`}
           onPointerEnter={onPointerEnter}
@@ -176,6 +177,91 @@ function renderReferenceChip({
   )
 }
 
+const OVERFLOW_CACHE_DRIFT_PX = 0.5
+const EXPAND_SLACK_PX = 1
+
+function overflowWidthKey(inertInline: boolean, hidden: number): string {
+  return `${inertInline ? 1 : 0}:${hidden}`
+}
+
+function measureTrailingWidth(element: HTMLElement): number {
+  let trailing = 0
+  for (let sibling = element.nextElementSibling; sibling; sibling = sibling.nextElementSibling) {
+    if (sibling.getAttribute('data-slot') === 'task-row-age' ||
+      (sibling.getAttribute('aria-hidden') === 'true' && sibling.nextElementSibling?.getAttribute('data-slot') === 'task-row-age')) continue
+    const style = getComputedStyle(sibling)
+    trailing += sibling.getBoundingClientRect().width + (parseFloat(style.marginLeft) || 0) + (parseFloat(style.marginRight) || 0)
+  }
+  return trailing
+}
+
+function recordOverflowWidth({
+  overflowContainer,
+  element,
+  inertInline,
+  cache,
+}: {
+  overflowContainer: HTMLElement | null | undefined
+  element: HTMLElement
+  inertInline: boolean
+  cache: Map<string, number>
+}): { measured: number; fallback: number } {
+  const portaled = overflowContainer !== undefined
+  const host = portaled ? overflowContainer : element
+  const button = host?.querySelector<HTMLElement>('[data-slot="reference-overflow"]') ?? null
+  const measured = (portaled ? overflowContainer?.getBoundingClientRect().width : button?.getBoundingClientRect().width) ?? 0
+  const currentHidden = button ? Number(button.dataset.hidden) : 0
+  if (currentHidden > 0 && measured > 0) {
+    const key = overflowWidthKey(inertInline, currentHidden)
+    const previous = cache.get(key)
+    // Font loading or density switches change every overflow label's width; drop stale entries.
+    if (previous !== undefined && Math.abs(previous - measured) > OVERFLOW_CACHE_DRIFT_PX) cache.clear()
+    cache.set(key, measured)
+  }
+  return { measured, fallback: measured || (inertInline ? 44 : 26) }
+}
+
+function fitReferenceCount({
+  references,
+  maxVisible,
+  chipWidths,
+  overflowWidths,
+  inertInline,
+  portaled,
+  totalAvailable,
+  fallbackOverflow,
+  currentVisible,
+}: {
+  references: readonly TaskReference[]
+  maxVisible: number
+  chipWidths: ReadonlyMap<string, number>
+  overflowWidths: ReadonlyMap<string, number>
+  inertInline: boolean
+  portaled: boolean
+  totalAvailable: number
+  fallbackOverflow: number
+  currentVisible: number
+}): number {
+  let count = Math.min(maxVisible, references.length)
+  // Cached chip and per-count overflow widths survive hiding a chip so thresholds cannot oscillate
+  // when a larger hidden count renders narrower digits (for example `+11` vs `+10`).
+  while (count > 0) {
+    const hidden = references.length - count
+    const inlineOverflow = !portaled && hidden > 0
+    const gaps = (inlineOverflow ? count : Math.max(0, count - 1)) * 4
+    const overflowNeeded = hidden > 0
+      ? (overflowWidths.get(overflowWidthKey(inertInline, hidden)) ?? fallbackOverflow)
+      : 0
+    const needed = references.slice(0, count).reduce((sum, reference) => sum + (chipWidths.get(referenceKey(reference)) ?? 48), 0)
+      + gaps
+      + overflowNeeded
+    const slack = count > currentVisible ? EXPAND_SLACK_PX : 0
+    if (needed + slack <= totalAvailable) break
+    count--
+  }
+  return count
+}
+
 /** Both surfaces share partitioning, so hidden counts and destinations cannot diverge. */
 export function ReferenceList({ references, maxVisible, taskTitle, projectId, hostId, runId, repoBase,
   plain = false, inertInline = false, fitContainer = false, overflowContainer,
@@ -186,12 +272,15 @@ export function ReferenceList({ references, maxVisible, taskTitle, projectId, ho
   const container = React.useRef<HTMLSpanElement>(null)
   const [visibleCount, setVisibleCount] = React.useState(maxVisible)
   const widths = React.useRef(new Map<string, number>())
+  const overflowWidths = React.useRef(new Map<string, number>())
   const signature = references.map(referenceKey).join('|')
   React.useLayoutEffect(() => {
     const element = container.current
     if (!fitContainer || !element?.parentElement) { setVisibleCount(maxVisible); return }
     const parent = element.parentElement
+    let live = true
     const measure = () => {
+      if (!live) return
       const children = [...element.querySelectorAll<HTMLElement>(':scope > [data-slot="pr-chip"], :scope > [data-slot="issue-chip"]')]
       children.forEach((child, index) => {
         const width = child.getBoundingClientRect().width
@@ -206,37 +295,46 @@ export function ReferenceList({ references, maxVisible, taskTitle, projectId, ho
         sum + (widths.current.get(referenceKey(reference)) ?? 48), 0) + Math.max(0, preferred - 1) * 4)
       // Overflow rendered into a row's protected sibling already reserves its own width.
       // Keep trailing tokens out of the inline budget. Age and its separator drop first.
-      let trailing = 0
-      for (let sibling = element.nextElementSibling; sibling; sibling = sibling.nextElementSibling) {
-        if (sibling.getAttribute('data-slot') === 'task-row-age' ||
-          (sibling.getAttribute('aria-hidden') === 'true' && sibling.nextElementSibling?.getAttribute('data-slot') === 'task-row-age')) continue
-        const style = getComputedStyle(sibling)
-        trailing += sibling.getBoundingClientRect().width + (parseFloat(style.marginLeft) || 0) + (parseFloat(style.marginRight) || 0)
-      }
-      const available = rect.right - element.getBoundingClientRect().left - trailing
-      const overflowWidth = element.querySelector('[data-slot="reference-overflow"]')?.getBoundingClientRect().width || (inertInline ? 44 : 26)
-      let count = Math.min(maxVisible, references.length)
-      // Cached intrinsic widths survive removing a chip; thresholds do not oscillate on resize.
-      while (count > 0) {
-        const inlineOverflow = overflowContainer === undefined && count < references.length
-        const gaps = (inlineOverflow ? count : Math.max(0, count - 1)) * 4
-        const needed = references.slice(0, count).reduce((sum, reference) => sum + (widths.current.get(referenceKey(reference)) ?? 48), 0)
-          + gaps
-          + (inlineOverflow ? overflowWidth : 0)
-        // Showing the last reference removes the protected overflow button. Its current width
-        // must be returned to that candidate's budget, or a narrow row can stay stuck at +1.
-        const reclaimed = count === references.length ? overflowContainer?.getBoundingClientRect().width ?? 0 : 0
-        if (needed <= available + reclaimed) break
-        count--
-      }
-      setVisibleCount(count)
+      const available = rect.right - element.getBoundingClientRect().left - measureTrailingWidth(element)
+      const portaled = overflowContainer !== undefined
+      const { measured, fallback } = recordOverflowWidth({
+        overflowContainer,
+        element,
+        inertInline,
+        cache: overflowWidths.current,
+      })
+      // Add the portaled overflow's current width back to recover the invariant row budget, then
+      // charge each candidate count its own overflow width.
+      const totalAvailable = available + (portaled ? measured : 0)
+      setVisibleCount(fitReferenceCount({
+        references,
+        maxVisible,
+        chipWidths: widths.current,
+        overflowWidths: overflowWidths.current,
+        inertInline,
+        portaled,
+        totalAvailable,
+        fallbackOverflow: fallback,
+        currentVisible: children.length,
+      }))
     }
     measure()
-    if (typeof ResizeObserver === 'undefined') return
+    if (document.fonts && document.fonts.status !== 'loaded') {
+      void document.fonts.ready.then(() => {
+        if (!live) return
+        overflowWidths.current.clear()
+        measure()
+      })
+    }
+    if (typeof ResizeObserver === 'undefined') return () => { live = false }
     const observer = new ResizeObserver(measure)
     observer.observe(parent)
     observer.observe(element)
-    return () => observer.disconnect()
+    if (overflowContainer) observer.observe(overflowContainer)
+    return () => {
+      live = false
+      observer.disconnect()
+    }
   }, [fitContainer, maxVisible, signature, inertInline, references, overflowContainer])
   const count = Math.min(visibleCount, maxVisible, references.length)
   const overflow = <ReferenceOverflow references={references} visibleCount={count} taskTitle={taskTitle} projectId={projectId}

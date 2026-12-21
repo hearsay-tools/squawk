@@ -2,6 +2,7 @@ import type { ChildProcess } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
 import { RUN_STATUS, STEP_STATUS, STEP_KIND } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import type { RunRecord } from '@open-mercato/cezar-api-client/contract/runs'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -19,6 +20,9 @@ import { spawnFixtureServer, stopFixtureServer, waitForFixtureServer } from './f
 const id = 'ellipsis-row'
 const row = `[data-slot="task-row"][data-run-id="${id}"]`
 const meta = `${row} [data-slot="task-row-meta"]`
+const oscillationId = 'overflow-oscillation'
+const oscillationRow = `[data-slot="task-row"][data-run-id="${oscillationId}"]`
+const CARD_OPEN: SupervisorCard['phase'] = 'open'
 const originalArgs = process.env.AGENT_BROWSER_ARGS
 let browser: AgentBrowser
 let server: ChildProcess
@@ -34,14 +38,40 @@ beforeAll(async () => {
   mkdirSync(join(root, '.ai/squawk'), { recursive: true })
   const finished = new Date(Date.now() - 60 * 60_000).toISOString()
   // Three references with long numbers: wider than the default 264px column's meta line.
-  seedRuns(root, [({
-    id, title: 'Designing remote MCP operations', task: 'Designing remote MCP operations', workflow: 'quick-task',
-    runner: 'claude', status: RUN_STATUS.failed, createdAt: finished, finishedAt: finished, tokensUsed: 0, archived: false, pinned: true,
-    pullRequestUrl: 'https://github.com/o/r/pull/47240001',
-    referencedPullRequestUrl: 'https://github.com/o/r/pull/47120002',
-    referencedIssueUrl: 'https://github.com/o/r/issues/46390003',
-    steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent, status: STEP_STATUS.failed, iterations: 1, tokensUsed: 0, sessionId: 'ellipsis-fixture' }],
-  } satisfies Partial<RunRecord>)])
+  seedRuns(root, [
+    ({
+      id, title: 'Designing remote MCP operations', task: 'Designing remote MCP operations', workflow: 'quick-task',
+      runner: 'claude', status: RUN_STATUS.failed, createdAt: finished, finishedAt: finished, tokensUsed: 0, archived: false, pinned: true,
+      pullRequestUrl: 'https://github.com/o/r/pull/47240001',
+      referencedPullRequestUrl: 'https://github.com/o/r/pull/47120002',
+      referencedIssueUrl: 'https://github.com/o/r/issues/46390003',
+      steps: [{ id: 'task', name: 'Task', kind: STEP_KIND.agent, status: STEP_STATUS.failed, iterations: 1, tokensUsed: 0, sessionId: 'ellipsis-fixture' }],
+    } satisfies Partial<RunRecord>),
+    ({
+      id: oscillationId, title: 'deepening cockpit-place modules', task: 'deepening cockpit-place modules', workflow: 'quick-task',
+      runner: 'claude', status: RUN_STATUS.done, createdAt: finished, finishedAt: finished, tokensUsed: 0, archived: false, pinned: true,
+      diffStat: { adds: 2581, dels: 1932, files: 40 },
+      pullRequests: Array.from({ length: 12 }, (_, index) => ({
+        number: 5597 - index,
+        url: `https://github.com/o/r/pull/${5597 - index}`,
+        source: 'created' as const,
+      })),
+      cards: [{
+        id: '11111111-1111-4111-8111-111111111111',
+        kind: 'manual',
+        authority: 'supervisor',
+        blocking: true,
+        notify: 'while-open',
+        phase: CARD_OPEN,
+        title: 'Review rollout',
+        payload: {},
+        createdAt: finished,
+        updatedAt: finished,
+        createdByRunId: oscillationId,
+      }],
+      steps: [],
+    } satisfies Partial<RunRecord>),
+  ])
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], {
     env: fixtureServeEnv(root), stdio: 'ignore',
   })
@@ -92,5 +122,47 @@ describe('sidebar meta line fitting', () => {
       return list ? [...list.querySelectorAll('a')].map(a => a.getAttribute('href')) : null
     })()`)
     expect(destinations).toEqual(['https://github.com/o/r/pull/47240001', 'https://github.com/o/r/pull/47120002', 'https://github.com/o/r/issues/46390003'])
+  }, 60_000)
+
+  it('does not flicker between +10 and +11 at the sidebar width where the two-chip fit boundary sits', () => {
+    try {
+      browser.goto(`${base}/p/${project}`)
+      browser.waitForFunction(`document.querySelector(${JSON.stringify(oscillationRow)}) !== null`)
+      browser.evaluate(`localStorage.setItem('cez-sidebar-width', '420')`)
+      browser.goto(`${base}/p/${project}`)
+      const wide = waitForSettledSample<{ overflow: string; chips: number; slack: number }>(browser, `(() => {
+        const target = document.querySelector(${JSON.stringify(oscillationRow)})
+        const line = target?.querySelector('[data-slot="task-row-meta"]')
+        const list = line?.querySelector('[data-slot="reference-list"]')
+        const overflow = target?.querySelector('[data-slot="reference-overflow"]')
+        const chips = target?.querySelectorAll('[data-slot="pr-chip"]').length ?? 0
+        if (!line || !list || !overflow || chips !== 2) return null
+        return {
+          overflow: overflow.textContent ?? '',
+          chips,
+          slack: line.getBoundingClientRect().right - list.getBoundingClientRect().right,
+        }
+      })()`, undefined, oscillationRow)
+      expect(wide.overflow).toBe('+10')
+      expect(wide.chips).toBe(2)
+
+      // Place the sidebar right inside the boundary where 2 chips + `+10` overflows by ~1.5px,
+      // while 2 chips + the narrower `+11` would have fit.
+      const boundaryWidth = Math.max(369, Math.min(419, Math.floor(420 - wide.slack) - 1))
+      browser.evaluate(`localStorage.setItem('cez-sidebar-width', '${boundaryWidth}')`)
+      browser.goto(`${base}/p/${project}`)
+      const settled = waitForSettledSample<{ chips: string[]; overflow: string }>(browser, `(() => {
+        const target = document.querySelector(${JSON.stringify(oscillationRow)})
+        const overflow = target?.querySelector('[data-slot="reference-overflow"]')
+        if (!target || !overflow) return null
+        return {
+          chips: [...target.querySelectorAll('[data-slot="pr-chip"]')].map((chip) => chip.textContent ?? ''),
+          overflow: overflow.textContent ?? '',
+        }
+      })()`, undefined, oscillationRow)
+      expect(settled).toEqual({ chips: ['#5597'], overflow: '+11' })
+    } finally {
+      browser.evaluate(`localStorage.removeItem('cez-sidebar-width')`)
+    }
   }, 60_000)
 })
