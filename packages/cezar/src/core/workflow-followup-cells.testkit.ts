@@ -9,15 +9,18 @@
  * Each BUILT_IN_RUNNER_IDS backend is driven through its own HARNESS_ADAPTERS native mock.
  */
 import { randomUUID } from 'node:crypto';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { promptFor, waitFor } from './harness-parity-core.testkit.ts';
+import { promptFor } from './harness-parity-core.testkit.ts';
 import { workflowFollowup } from './workflow-followup-rows.testkit.ts';
 import { driveRun } from './workflow-parity-core.testkit.ts';
 import type { RunStore } from '../runs/store.ts';
+import type { RunManager } from '../workflows/run.ts';
+import { waitForProduct } from '../workflows/fixture-manager.testkit.ts';
+import { waitForCell } from './workflow-cell-waits.testkit.ts';
 import { questionCardOfAsk } from '../workflows/run/question-cards.ts';
 
 const KEEP = 'followup-486-keep';
@@ -51,9 +54,9 @@ function turnStartsCarryingKeep(files: readonly string[]): number {
  *  sendMessage only queues the RPC; releasing first lets the hold turn complete with
  *  no pending steer, after which the reverse wrapper held the late error forever
  *  and the coalesce wrapper held the late result forever (#938). */
-async function waitForHumanSteer(files: readonly string[]): Promise<void> {
-  await waitFor(() => rpcLines(files).some(msg =>
-    msg.method === 'turn/steer' && JSON.stringify(msg.params ?? {}).includes(KEEP)));
+async function waitForHumanSteer(manager: RunManager, store: RunStore, dir: string, files: readonly string[]): Promise<void> {
+  await waitForCell(manager, store, () => rpcLines(files).some(msg =>
+    msg.method === 'turn/steer' && JSON.stringify(msg.params ?? {}).includes(KEEP)), { dirs: [dir] });
 }
 
 function followUpTurnStartedIndex(
@@ -97,22 +100,24 @@ function assertCloseAfterLastTurn(events: readonly { type: string; message?: unk
   expect(followUpText).toBeLessThan(closed);
 }
 
-function withMockLogs<T>(body: (files: {
-  argsFile: string; stdinFile: string; releaseFile: string; files: string[];
+/** The native mock's logs, in a directory of their own: each write there is a signal to watch. */
+interface MockLogs {
+  dir: string; argsFile: string; stdinFile: string; releaseFile: string; files: string[];
   release: () => void;
-}) => Promise<T>): Promise<T> {
-  const argsFile = join(tmpdir(), `cez-486-args-${randomUUID()}.ndjson`);
-  const stdinFile = join(tmpdir(), `cez-486-stdin-${randomUUID()}.ndjson`);
-  const releaseFile = join(tmpdir(), `cez-486-release-${randomUUID()}`);
+}
+
+function withMockLogs<T>(body: (logs: MockLogs) => Promise<T>): Promise<T> {
+  const dir = mkdtempSync(join(tmpdir(), 'cez-486-'));
+  const argsFile = join(dir, `args-${randomUUID()}.ndjson`);
+  const stdinFile = join(dir, `stdin-${randomUUID()}.ndjson`);
+  const releaseFile = join(dir, `release-${randomUUID()}`);
   writeFileSync(argsFile, '');
   writeFileSync(stdinFile, '');
   return body({
-    argsFile, stdinFile, releaseFile, files: [argsFile, stdinFile],
+    dir, argsFile, stdinFile, releaseFile, files: [argsFile, stdinFile],
     release: () => writeFileSync(releaseFile, ''),
   }).finally(() => {
-    rmSync(argsFile, { force: true });
-    rmSync(stdinFile, { force: true });
-    rmSync(releaseFile, { force: true });
+    rmSync(dir, { recursive: true, force: true });
   });
 }
 
@@ -121,7 +126,7 @@ export function describeCodexCoalesced(registration = { describe, it }) {
   const { describe, it } = registration;
   describe('Codex follow-up coalesced parity', () => {
   it('codex coalesced steer+completed settles instead of staying running (#486)', async () => {
-    await withMockLogs(async ({ argsFile, stdinFile, releaseFile, files, release }) => {
+    await withMockLogs(async ({ dir, argsFile, stdinFile, releaseFile, files, release }) => {
       const observed = await driveRun('codex', 'hold-cezar-done', run =>
         ['done', 'review', 'failed', 'waiting'].includes(run?.status ?? ''), 20_000,
         async ({ store, runId }) => {
@@ -139,9 +144,9 @@ export function describeCodexCoalesced(registration = { describe, it }) {
           mockBin: COALESCE_BIN,
           env: { HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile, HSQ_MOCK_RELEASE_FILE: releaseFile },
           during: async ({ manager, runId, store }) => {
-            await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
+            await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
             expect(manager.sendMessage(runId, [{ type: 'text', text: `${KEEP} mock:cezar-done` }])).toBe(true);
-            await waitForHumanSteer(files);
+            await waitForHumanSteer(manager, store, dir, files);
             release();
           },
         });
@@ -156,7 +161,7 @@ export function describeCodexReverseOrder(registration = { describe, it }) {
   const { describe, it } = registration;
   describe('Codex follow-up reverse-order parity', () => {
   it('codex reverse-order unread hold-done runs the follow-up as a turn before close (#486)', async () => {
-    await withMockLogs(async ({ argsFile, stdinFile, releaseFile, files, release }) => {
+    await withMockLogs(async ({ dir, argsFile, stdinFile, releaseFile, files, release }) => {
       await driveRun('codex', 'hold-cezar-done', run =>
         ['done', 'review', 'failed', 'waiting'].includes(run?.status ?? ''), 20_000,
         async ({ store, runId }) => {
@@ -167,9 +172,9 @@ export function describeCodexReverseOrder(registration = { describe, it }) {
           mockBin: REVERSE_BIN,
           env: { HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile, HSQ_MOCK_RELEASE_FILE: releaseFile },
           during: async ({ manager, runId, store }) => {
-            await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
+            await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
             expect(manager.sendMessage(runId, [{ type: 'text', text: `${KEEP} mock:cezar-done` }])).toBe(true);
-            await waitForHumanSteer(files);
+            await waitForHumanSteer(manager, store, dir, files);
             release();
           },
         });
@@ -177,7 +182,7 @@ export function describeCodexReverseOrder(registration = { describe, it }) {
   }, 30_000);
 
   it('codex reverse-order read-in-turn does not restart the same human text (#486)', async () => {
-    await withMockLogs(async ({ argsFile, stdinFile, releaseFile, files, release }) => {
+    await withMockLogs(async ({ dir, argsFile, stdinFile, releaseFile, files, release }) => {
       await driveRun('codex', 'hold-gated', run =>
         run?.status === 'waiting' || ['done', 'review', 'failed'].includes(run?.status ?? ''), 20_000,
         async ({ store, runId }) => {
@@ -191,11 +196,11 @@ export function describeCodexReverseOrder(registration = { describe, it }) {
             HSQ_MOCK_REVERSE_ECHO: '1',
           },
           during: async ({ manager, runId, store }) => {
-            await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
+            await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
             expect(manager.sendMessage(runId, [{ type: 'text', text: KEEP }])).toBe(true);
-            await waitForHumanSteer(files);
+            await waitForHumanSteer(manager, store, dir, files);
             release();
-            await waitFor(() => store.getRun(runId)?.status === 'waiting'
+            await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting'
               || ['done', 'review', 'failed'].includes(store.getRun(runId)?.status ?? ''));
             const until = Date.now() + 1_500;
             // bound: observe the real reverse-steer Codex child's reordered result boundary for 1,500 ms, past the 250 ms runner settle timer.
@@ -206,7 +211,7 @@ export function describeCodexReverseOrder(registration = { describe, it }) {
   }, 30_000);
 
   it('codex reverse-order unread hold does not run a turn while waiting (#486)', async () => {
-    await withMockLogs(async ({ argsFile, stdinFile, releaseFile, files, release }) => {
+    await withMockLogs(async ({ dir, argsFile, stdinFile, releaseFile, files, release }) => {
       let turnsWhileWaiting = 0;
       let waitingBeforeKeepTurn = false;
       const observed = await driveRun('codex', 'hold-gated', run =>
@@ -220,9 +225,9 @@ export function describeCodexReverseOrder(registration = { describe, it }) {
           mockBin: REVERSE_BIN,
           env: { HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile, HSQ_MOCK_RELEASE_FILE: releaseFile },
           during: async ({ manager, runId, store }) => {
-            await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
+            await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
             expect(manager.sendMessage(runId, [{ type: 'text', text: KEEP }])).toBe(true);
-            await waitForHumanSteer(files);
+            await waitForHumanSteer(manager, store, dir, files);
             release();
             // Sample from send time: a park-then-restart can start the follow-up
             // turn before waitFor(waiting) resolves, which hid the H3 violation.
@@ -270,7 +275,7 @@ export function describeCodexDelayedStart(registration = { describe, it }) {
   const { describe, it } = registration;
   describe('Codex follow-up delayed-start parity', () => {
   it('codex reverse-order delayed turn/started unread hold-done runs the follow-up as a turn before close (#486)', async () => {
-    await withMockLogs(async ({ argsFile, stdinFile, releaseFile, files, release }) => {
+    await withMockLogs(async ({ dir, argsFile, stdinFile, releaseFile, files, release }) => {
       await driveRun('codex', 'hold-cezar-done', run =>
         ['done', 'review', 'failed', 'waiting'].includes(run?.status ?? ''), 20_000,
         async ({ store, runId }) => {
@@ -284,9 +289,9 @@ export function describeCodexDelayedStart(registration = { describe, it }) {
             HSQ_MOCK_DELAY_TURN_STARTED_MS: '800',
           },
           during: async ({ manager, runId, store }) => {
-            await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
+            await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
             expect(manager.sendMessage(runId, [{ type: 'text', text: `${KEEP} mock:cezar-done` }])).toBe(true);
-            await waitForHumanSteer(files);
+            await waitForHumanSteer(manager, store, dir, files);
             release();
           },
         });
@@ -294,7 +299,7 @@ export function describeCodexDelayedStart(registration = { describe, it }) {
   }, 30_000);
 
   it('codex reverse-order delayed turn/started unread hold does not wait before the follow-up turn (#486)', async () => {
-    await withMockLogs(async ({ argsFile, stdinFile, releaseFile, files, release }) => {
+    await withMockLogs(async ({ dir, argsFile, stdinFile, releaseFile, files, release }) => {
       let turnsWhileWaiting = 0;
       let waitingBeforeKeepTurn = false;
       const observed = await driveRun('codex', 'hold-gated', run =>
@@ -311,9 +316,9 @@ export function describeCodexDelayedStart(registration = { describe, it }) {
             HSQ_MOCK_DELAY_TURN_STARTED_MS: '800',
           },
           during: async ({ manager, runId, store }) => {
-            await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
+            await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
             expect(manager.sendMessage(runId, [{ type: 'text', text: KEEP }])).toBe(true);
-            await waitForHumanSteer(files);
+            await waitForHumanSteer(manager, store, dir, files);
             release();
             let turnsAtFirstWaiting: number | undefined;
             const until = Date.now() + 10_000;
@@ -362,7 +367,7 @@ export function describeCodexAdmission(registration = { describe, it }) {
   it('codex in-turn admitted unread steer restarts as turn/start before close (#486)', async () => {
     // Steer RPC succeeds while the turn is still active; the mock never echoes the
     // userMessage. Admission is not a read — the follow-up must run as its own turn.
-    await withMockLogs(async ({ argsFile, stdinFile, releaseFile, files, release }) => {
+    await withMockLogs(async ({ dir, argsFile, stdinFile, releaseFile, files, release }) => {
       await driveRun('codex', 'hold-cezar-done', run =>
         ['done', 'review', 'failed', 'waiting'].includes(run?.status ?? ''), 20_000,
         async ({ store, runId }) => {
@@ -375,9 +380,9 @@ export function describeCodexAdmission(registration = { describe, it }) {
             HSQ_MOCK_CODEX_NO_STEER_ECHO: '1',
           },
           during: async ({ manager, runId, store }) => {
-            await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
+            await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
             expect(manager.sendMessage(runId, [{ type: 'text', text: `${KEEP} mock:cezar-done` }])).toBe(true);
-            await waitForHumanSteer(files);
+            await waitForHumanSteer(manager, store, dir, files);
             release();
           },
         });
@@ -385,7 +390,7 @@ export function describeCodexAdmission(registration = { describe, it }) {
   }, 30_000);
 
   it('codex in-turn echoed steer does not restart as a second turn/start (#486)', async () => {
-    await withMockLogs(async ({ argsFile, stdinFile, releaseFile, files, release }) => {
+    await withMockLogs(async ({ dir, argsFile, stdinFile, releaseFile, files, release }) => {
       await driveRun('codex', 'hold-cezar-done', run =>
         ['done', 'review', 'failed', 'waiting'].includes(run?.status ?? ''), 20_000,
         async ({ store, runId }) => {
@@ -395,9 +400,9 @@ export function describeCodexAdmission(registration = { describe, it }) {
         }, {
           env: { HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile, HSQ_MOCK_RELEASE_FILE: releaseFile },
           during: async ({ manager, runId, store }) => {
-            await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
+            await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
             expect(manager.sendMessage(runId, [{ type: 'text', text: `${KEEP} mock:cezar-done` }])).toBe(true);
-            await waitForHumanSteer(files);
+            await waitForHumanSteer(manager, store, dir, files);
             release();
           },
         });
@@ -417,7 +422,7 @@ export function describeCodexAdmission(registration = { describe, it }) {
         }, {
           env: { HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile, HSQ_MOCK_RELEASE_FILE: releaseFile },
           during: async ({ manager, runId, store }) => {
-            await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'tool-call'));
+            await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'tool-call'));
             expect(manager.sendMessage(runId, [{ type: 'text', text: `${KEEP} mock:cezar-done` }])).toBe(true);
             release();
           },
@@ -439,7 +444,7 @@ export const describeWorkflowFollowup = workflowFollowup({
         }, {
           env: { HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile, HSQ_MOCK_RELEASE_FILE: releaseFile },
           during: async ({ manager, runId, store }) => {
-            await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
+            await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
             expect(manager.sendMessage(runId, [{ type: 'text', text: FOLLOW_UP }])).toBe(true);
             release();
           },
@@ -447,7 +452,7 @@ export const describeWorkflowFollowup = workflowFollowup({
     });
   },
   row: (backend, row, mode, lateStart) => async () => {
-    await withMockLogs(async ({ argsFile, stdinFile, releaseFile, files, release }) => {
+    await withMockLogs(async ({ dir, argsFile, stdinFile, releaseFile, files, release }) => {
       const env = { HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_STDIN_FILE: stdinFile, HSQ_MOCK_RELEASE_FILE: releaseFile };
       if (row.id === 'H1') {
         await driveRun(backend, 'hold-cezar-done', run =>
@@ -462,7 +467,7 @@ export const describeWorkflowFollowup = workflowFollowup({
           }, {
             env,
             during: async ({ manager, runId, store }) => {
-              await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
+              await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
               expect(manager.sendMessage(runId, [{ type: 'text', text: `${KEEP} mock:cezar-done` }])).toBe(true);
               release();
             },
@@ -505,16 +510,16 @@ export const describeWorkflowFollowup = workflowFollowup({
             async ({ store, manager, runId }) => {
               expect(store.getRun(runId)?.status).toBe('waiting');
               manager.finish(runId);
-              await waitFor(() => !manager.isActive(runId));
+              await waitForProduct(manager, store, () => !manager.isActive(runId));
               rmSync(releaseFile, { force: true });
               const startSeq = store.eventLog.readEvents(runId).length;
               const statuses: string[] = [];
               const continued = manager.continueRun(runId, { text: promptFor(backend, 'hold-gated') });
               expect(continued.ok).toBe(true);
-              await waitFor(() => store.eventLog.readEvents(runId).slice(startSeq).some(e => e.type === 'turn.started'));
+              await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).slice(startSeq).some(e => e.type === 'turn.started'));
               expect(manager.sendMessage(runId, [{ type: 'text', text: followUp }])).toBe(true);
               release();
-              await waitFor(() => {
+              await waitForProduct(manager, store, () => {
                 const status = store.getRun(runId)?.status;
                 if (status && statuses.at(-1) !== status) statuses.push(status);
                 return status === 'waiting' || ['done', 'review', 'failed'].includes(status ?? '');
@@ -534,7 +539,7 @@ export const describeWorkflowFollowup = workflowFollowup({
           async ({ store, runId }) => { await noNudge(store, runId); }, {
             env,
             during: async ({ manager, runId, store }) => {
-              await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
+              await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
               expect(manager.sendMessage(runId, [{ type: 'text', text: followUp }])).toBe(true);
               release();
             },
@@ -544,10 +549,10 @@ export const describeWorkflowFollowup = workflowFollowup({
       }
       await driveRun(backend, 'hold-cezar-ask', run =>
         run?.status === 'waiting' || ['done', 'review', 'failed'].includes(run?.status ?? ''), 30_000,
-        async ({ store, runId }) => {
+        async ({ store, manager, runId }) => {
           // A wire that holds mid-turn human input writes it once the turn ends: the follow-up
           // reaches the agent beside the open question card and answers nothing.
-          await waitFor(() => mockLog(files).includes(FOLLOW_UP) && store.getRun(runId)?.status === 'waiting');
+          await waitForCell(manager, store, () => mockLog(files).includes(FOLLOW_UP) && store.getRun(runId)?.status === 'waiting', { dirs: [dir] });
           const events = store.eventLog.readEvents(runId);
           const asked = events.find(e => e.type === 'ask.requested')!;
           expect(questionCardOfAsk(store.getRun(runId), asked.seq)?.phase).toBe('open');
@@ -556,7 +561,7 @@ export const describeWorkflowFollowup = workflowFollowup({
         }, {
           env,
           during: async ({ manager, runId, store }) => {
-            await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
+            await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'turn.started'));
             expect(manager.sendMessage(runId, [{ type: 'text', text: FOLLOW_UP }])).toBe(true);
             release();
           },

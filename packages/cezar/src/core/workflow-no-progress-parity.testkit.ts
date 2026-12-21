@@ -7,8 +7,10 @@ import { readPid, requirePid } from '../pid-file.testkit.ts';
 import { join } from 'node:path';
 import { afterEach, expect, vi } from 'vitest';
 import * as sessionProcess from './session-process.ts';
-import { driveSeam, waitFor } from './harness-parity-core.testkit.ts';
+import { driveSeam } from './harness-parity-core.testkit.ts';
 import { withOwnedInputRun } from './worker-parity-core.testkit.ts';
+import { waitForProduct } from '../workflows/fixture-manager.testkit.ts';
+import { cellSignal, waitForCell } from './workflow-cell-waits.testkit.ts';
 import { workflowDefSchema } from '../workflows/types.ts';
 
 
@@ -54,10 +56,15 @@ export const describeWorkflowNoProgressParity = workflowNoProgressParity({
   },
   row: (backend, row) => async () => {
     const exits = new Map<number, NodeJS.Signals | null>();
+    const exited = cellSignal();
+    // The run's worktree exists once a session leader spawns in it.
+    let leaderSpawned!: () => void;
+    const firstLeader = new Promise<void>(resolve => { leaderSpawned = resolve; });
     const spawn = sessionProcess.spawnSessionLeader;
     vi.spyOn(sessionProcess, 'spawnSessionLeader').mockImplementation((...args) => {
       const child = spawn(...args);
-      child.once('exit', (_code, signal) => { if (child.pid) exits.set(child.pid, signal); });
+      leaderSpawned();
+      child.once('exit', (_code, signal) => { if (child.pid) exits.set(child.pid, signal); exited.fire(); });
       return child;
     });
     // N2: each native progress event re-arms the deadline, and only a re-arm moves the
@@ -80,7 +87,7 @@ export const describeWorkflowNoProgressParity = workflowNoProgressParity({
     await withOwnedInputRun(backend, row.scenario, async ({ store, manager, runId, parentRunId, answer }) => {
       manager.enqueueOwnedRun(runId);
       if (row.id === 'N3' || row.id === 'N4' || row.id === 'N6' || row.id === 'N8') {
-        await waitFor(() => store.getRun(runId)?.status === 'waiting');
+        await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting');
         await vi.advanceTimersByTimeAsync(1_600);
         expect(store.getRun(runId)?.status).toBe('waiting');
         expect(manager.isActive(runId)).toBe(true);
@@ -89,18 +96,18 @@ export const describeWorkflowNoProgressParity = workflowNoProgressParity({
           const turns = store.eventLog.readEvents(runId).filter(e => e.type === 'turn.completed').length;
           // The worker's own question is its parent's to answer (hearsay-tools/cezarion#2410).
           await answer('Vitest');
-          await waitFor(() => store.eventLog.readEvents(runId).filter(e => e.type === 'turn.completed').length > turns && store.getRun(runId)?.status === 'waiting');
+          await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).filter(e => e.type === 'turn.completed').length > turns && store.getRun(runId)?.status === 'waiting');
           manager.finish(runId);
-          await waitFor(() => !manager.isActive(runId));
+          await waitForProduct(manager, store, () => !manager.isActive(runId));
           expect(store.getRun(runId)?.error).toBeUndefined();
           return;
         }
         if (row.id === 'N8') {
           expect(manager.steerWorker(runId, { id: randomUUID(), source: WAIT_SOURCE.agent, parentRunId, text: 'mock:no-progress-ack-only', createdAt: new Date().toISOString() })).toBe('queued');
-          await waitFor(() => store.getRun(runId)?.agentInputs?.[0]?.deliveredAt !== undefined);
+          await waitForProduct(manager, store, () => store.getRun(runId)?.agentInputs?.[0]?.deliveredAt !== undefined);
         } else if (row.id === 'N4') {
           manager.finish(runId);
-          await waitFor(() => !manager.isActive(runId));
+          await waitForProduct(manager, store, () => !manager.isActive(runId));
           expect(manager.continueRun(runId, { text: 'mock:no-progress' }).ok).toBe(true);
         } else {
           expect(manager.sendMessage(runId, [{ type: 'text', text: 'mock:no-progress' }])).toBe(true);
@@ -109,15 +116,16 @@ export const describeWorkflowNoProgressParity = workflowNoProgressParity({
       if (row.id !== 'N2') {
         // bound: native mock startup includes Node imports and runner IPC;
         // give PID publication its own guard, independent of inactivity.
-        await waitFor(() => {
-          const cwd = store.getRun(runId)?.worktreePath;
-          return cwd !== undefined && readPid(join(cwd, 'watchdog.pid')) !== undefined;
-        }, 15_000);
+        await firstLeader;
+        const cwd = store.getRun(runId)?.worktreePath;
+        expect(cwd).toBeDefined();
+        // The mock publishes its pid by a rename in the worktree: that entry change is the signal.
+        await waitForCell(manager, store, () => readPid(join(cwd!, 'watchdog.pid')) !== undefined, { dirs: [cwd!] }, 15_000);
         await vi.advanceTimersByTimeAsync(800);
       }
       // Let the real native wire and process exit settle; no synthetic turn events.
       if (row.id === 'N5' || row.id === 'N7') {
-        await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'error' && typeof e.message === 'string' && e.message.includes('no progress')));
+        await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'error' && typeof e.message === 'string' && e.message.includes('no progress')));
         const pid = requirePid(join(store.getRun(runId)!.worktreePath!, 'watchdog.pid'));
         if (row.id === 'N5') {
           expect(() => process.kill(pid, 0)).not.toThrow();
@@ -127,16 +135,16 @@ export const describeWorkflowNoProgressParity = workflowNoProgressParity({
         // bound: native exit follows TERM/KILL delivery, independent of
         // output drain and store settlement. N5 must exit from SIGKILL;
         // its mock's 12 s natural-exit backstop cannot make this pass.
-        await waitFor(() => exits.has(pid), 15_000);
+        await waitForCell(manager, store, () => exits.has(pid), { on: [exited.on] }, 15_000);
         if (row.id === 'N5') expect(exits.get(pid)).toBe('SIGKILL');
         // bound: after confirmed process exit, allow the bounded output
         // drain (up to 2 s) and the manager's durable capacity release.
-        await waitFor(() => !manager.isActive(runId), 15_000);
+        await waitForProduct(manager, store, () => !manager.isActive(runId), 15_000);
         expect(() => process.kill(pid, 0)).toThrow();
       } else {
         // bound: N4 starts a new native session and N8 admits another input;
         // expiry above starts this separate exit/drain/settlement phase.
-        await waitFor(() => !manager.isActive(runId), 15_000);
+        await waitForProduct(manager, store, () => !manager.isActive(runId), 15_000);
       }
       expect(manager.isActive(runId)).toBe(false);
       const run = store.getRun(runId)!;

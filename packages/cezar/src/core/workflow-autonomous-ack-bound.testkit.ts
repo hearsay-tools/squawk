@@ -23,7 +23,8 @@ import { AUTONOMOUS_NO_ACK_NOTE, AUTONOMOUS_NUDGE } from '../workflows/turn-end.
 import type { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
 
-import { waitFor } from './harness-parity-core.testkit.ts';
+import { waitForProduct } from '../workflows/fixture-manager.testkit.ts';
+import { capturedTimers, waitForCell, type OnSignal } from './workflow-cell-waits.testkit.ts';
 import { observationClock } from './observation-clock.testkit.ts';
 import { withHeldAck } from './owned-input-delivery.testkit.ts';
 import { driveRun } from './workflow-parity-core.testkit.ts';
@@ -32,7 +33,8 @@ import { driveRun } from './workflow-parity-core.testkit.ts';
 const STEP_MS = 20_000;
 
 type Fixture = { store: RunStore; manager: RunManager; runId: string };
-type Cell = { semaphore: WorkspaceSemaphore; clock: () => ReturnType<typeof observationClock>; state: () => activeRuns.ActiveRun };
+/** `armed` fires each time the product arms a nudge bound the clock captures. */
+type Cell = { semaphore: WorkspaceSemaphore; clock: () => ReturnType<typeof observationClock>; armed: OnSignal; state: () => activeRuns.ActiveRun };
 
 const notesOf = (store: RunStore, runId: string, text: string) =>
   store.eventLog.readEvents(runId).filter(e => e.type === 'note' && String(e.message).includes(text));
@@ -44,7 +46,7 @@ const notesOf = (store: RunStore, runId: string, text: string) =>
 async function assertBoundCloses({ store, manager, runId }: Fixture, cell: Cell): Promise<void> {
   const nudged = () => store.eventLog.readEvents(runId).findIndex(e => e.type === 'note' && String(e.message).includes('continuing without pausing'));
   const replied = () => nudged() >= 0 && store.eventLog.readEvents(runId).slice(nudged()).some(e => e.type === 'text');
-  await waitFor(() => nudged() >= 0 && replied() && cell.clock().pending > 0, STEP_MS);
+  await waitForCell(manager, store, () => nudged() >= 0 && replied() && cell.clock().pending > 0, { on: [cell.armed] }, STEP_MS);
   // One bound at the submission; a reply stopped it and its turn end armed a second.
   expect(cell.clock().captured).toBe(2);
   const state = cell.state();
@@ -54,7 +56,7 @@ async function assertBoundCloses({ store, manager, runId }: Fixture, cell: Cell)
   expect(cell.semaphore.busy()).toBe(1);
   await cell.clock().advance(NO_WAIT_NUDGE_REPLY_MS);
   expect(notesOf(store, runId, AUTONOMOUS_NO_ACK_NOTE)).toHaveLength(1);
-  await waitFor(() => !manager.isActive(runId), STEP_MS);
+  await waitForProduct(manager, store, () => !manager.isActive(runId), STEP_MS);
   expect(cell.semaphore.busy()).toBe(0);
   expect(store.getRun(runId)?.status).toBe('waiting');
   expect(store.getRun(runId)?.steps.at(-1)?.status).toBe(STEP_STATUS.waiting);
@@ -64,8 +66,8 @@ async function assertBoundCloses({ store, manager, runId }: Fixture, cell: Cell)
 }
 
 /** The inverted row: each acknowledgement cancels its bound, so the run continues to the cap. */
-async function assertAcknowledged({ store, runId }: Fixture, cell: Cell): Promise<void> {
-  await waitFor(() => store.getRun(runId)?.status === 'waiting', STEP_MS);
+async function assertAcknowledged({ store, manager, runId }: Fixture, cell: Cell): Promise<void> {
+  await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting', STEP_MS);
   expect(notesOf(store, runId, 'continuing without pausing')).toHaveLength(MAX_AUTO_CONTINUES);
   expect(cell.clock().captured).toBeGreaterThanOrEqual(MAX_AUTO_CONTINUES);
   expect(cell.clock().pending).toBe(0);
@@ -88,12 +90,13 @@ export async function unacknowledgedNudgeBound(backend: string, { heldAck }: { h
     return state;
   });
   let clock: ReturnType<typeof observationClock> | undefined;
-  const cell: Cell = { semaphore, clock: () => clock!, state: () => states.at(-1)! };
+  const bound = capturedTimers((delay, stack) => delay === NO_WAIT_NUDGE_REPLY_MS && /armAutonomousNudgeBound/.test(stack));
+  const cell: Cell = { semaphore, clock: () => clock!, armed: bound.on, state: () => states.at(-1)! };
   let finished = false;
   const drive = (releaseAck: () => void) => driveRun(backend, 'autonomous-cap', () => finished, 60_000, undefined, {
     semaphore, autonomous: true,
     // Only the nudge's bound is frozen; native processes keep real time.
-    beforeStart: () => { clock = observationClock(delay => delay === NO_WAIT_NUDGE_REPLY_MS && /armAutonomousNudgeBound/.test(new Error().stack ?? '')); },
+    beforeStart: () => { clock = observationClock(bound.capture); },
     beforeCleanup: () => { clock?.restore(); releaseAck(); },
     during: async fixture => {
       if (heldAck) await assertBoundCloses(fixture, cell);
