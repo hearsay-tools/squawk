@@ -57,7 +57,7 @@ an interface in the source, and the set is closed there. No step is a rewrite.
 | 3 | Open the small tables: agent tools, wait kinds, step kinds, CLI commands | Done: epic hearsay-tools/squawk#4152, [spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-23-open-registries-and-tables.md), [ADR 0069](../../docs/adr/0069-adopt-register-then-seal-registries-for-extension-tables.md) |
 | 4 | Loader and package format | Done (first version, host folder only): epic hearsay-tools/squawk#4188, [spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-24-plugin-loader-and-runner-kit.md), [ADR 0070](../../docs/adr/0070-load-host-folder-plugins-and-export-the-runner-kit.md); self-contained runner folders done (epic hearsay-tools/squawk#4232, [spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-25-self-contained-runner-folders.md), [ADR 0071](../../docs/adr/0071-keep-runner-folders-self-contained.md)); project plugins, a trust gate and npm or git installation wait for a later epic |
 | 5 | Move features out of the core, smallest first | Done. First epic: hearsay-tools/squawk#4309 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-26-launch-slot-and-bundled-jobs.md), [ADR 0072](../../docs/adr/0072-add-a-launch-slot-and-load-bundled-feature-plugins.md)), launch slot and `jobs` as the first bundled feature plugin. Second epic done: hearsay-tools/squawk#4420 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-28-server-slots-and-bundled-automations.md), [ADR 0073](../../docs/adr/0073-add-server-slots-and-load-automations-as-a-bundled-feature.md)), server slots and `automations` as the first bundled feature with typed routes. Third epic done: hearsay-tools/squawk#4425 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-28-forge-plugin-seam.md), [ADR 0074](../../docs/adr/0074-put-the-git-forge-behind-the-plugin-api.md)), the forge registry and GitHub as a bundled forge plugin. Fourth epic done: hearsay-tools/squawk#4559 ([spec](https://github.com/hearsay-tools/squawk/blob/39efa00d380dcaec8490a88ea8019d9a817bbec1/.ai/specs/2026-11-30-task-file-store-and-bundled-webhooks-reports.md), [ADR 0075](../../docs/adr/0075-add-a-task-file-store-live-topics-and-bundled-reports-and-webhooks.md)), core task file store with kinds, `registerLiveTopic`, and `reports` and `webhooks` as bundled feature plugins. Final epic done: hearsay-tools/squawk#5014 ([spec](2026-12-12-empty-layer-baseline.md), [ADR 0079](../../docs/adr/0079-enforce-the-core-layer-without-exceptions.md)), no layer exceptions |
-| 6 | Cockpit slots | Navigation and task lines as data (hearsay-tools/squawk#5382), [screen components](2026-12-15-plugin-screen-components.md) (hearsay-tools/squawk#5397), and [embedded cockpit places](2026-12-16-embedded-cockpit-places.md) for Reports and Automations (hearsay-tools/squawk#5450, [ADR 0084](../../docs/adr/0084-embedded-cockpit-places.md)) delivered. Component places with Webhooks are in work (hearsay-tools/squawk#5499). Activity, GitHub, Preview, and Workers remain for later step-6 epics. |
+| 6 | Cockpit slots | Navigation and task lines as data (hearsay-tools/squawk#5382), [screen components](2026-12-15-plugin-screen-components.md) (hearsay-tools/squawk#5397), and [embedded cockpit places](2026-12-16-embedded-cockpit-places.md) for Reports and Automations (hearsay-tools/squawk#5450, [ADR 0084](../../docs/adr/0084-embedded-cockpit-places.md)) delivered. [Component places](2026-12-17-component-places.md) with Webhooks delivered (hearsay-tools/squawk#5499, [ADR 0085](../../docs/adr/0085-component-places.md)). Every kind of place exists. Activity, GitHub, Preview, and Workers remain; the moves wait for the four stations shell (hearsay-tools/squawk#5567). Installable plugins come first (hearsay-tools/squawk#5661). |
 
 Steps 0 to 3 pay off with no outside plugin: the code is modular and every change is internal.
 Step 4 is the first step that only an outside plugin needs.
@@ -911,9 +911,18 @@ directly, through a remote host and with its contributions absent. The cockpit l
 `cez/no-plugin-feature-in-cockpit` and CSS checks now guard Webhooks in `packages/web/src`
 with zero baseline entries. The remaining Webhooks server `feature-folder-escape` entries are separate work.
 
+A review at `8a922921c` found that the fourth epic works and keeps saved webhooks, tokens,
+tasks and transcripts readable. Two follow-ups record its gaps. hearsay-tools/squawk#5659: five
+cockpit tests can no longer fail, three cockpit tests import the Webhooks folder, and two
+browser proofs and the guard are thin. hearsay-tools/squawk#5660: the new-task option place
+keeps a value only for Webhooks, a hand-off note loses its line breaks in the transcript,
+and four places drop invalid plugin data without a warning.
+
 After the fourth epic every kind of place exists: navigation items, task lines, screens, data
 places and component places. Later epics move the Activity and GitHub screens, the Preview
-pane and the Workers section of a task onto them.
+pane and the Workers section of a task onto them. These moves wait (owner, 2026-12-21): the
+four stations shell (hearsay-tools/squawk#5567) changes the GitHub page and the task page, so
+a move now would edit the same files.
 
 Where tests live (owner, 2026-12-15): a test lives with the thing it proves. A feature test
 proves the feature's own routes, logic and data. It lives in the feature folder, uses only the
@@ -938,8 +947,14 @@ kit, the folder rule extended to the tests of the other 11 features, and a proof
 reports folder passes its tests against the installed package. No issue is filed for this yet.
 
 After step 6 the order is (owner, 2026-12-15): first plugins that someone can install, with a
-trust decision; then more feature kit work on the 431 exceptions that
-`cez/feature-folder-escape` still lists.
+trust decision; then more feature kit work on the exceptions that
+`cez/feature-folder-escape` still lists (431 on 2026-12-15, 396 at `7cfd61287`).
+
+Installable plugins started on 2026-12-21, before the remaining step 6 moves (epic
+hearsay-tools/squawk#5661, spec issue hearsay-tools/squawk#5662). No feature has run from
+outside this repository yet. The epic adds install, update and remove commands and the trust
+decision, and it proves them with Reports as a package built outside the source tree. Reports
+is first because its folder has no exception.
 
 When the GitHub views move, the forge routes in `server/forge-routes.ts` stay in core and get
 forge-neutral names: the `/api/v1/github/*` URLs, the cockpit client calls and the contract's
