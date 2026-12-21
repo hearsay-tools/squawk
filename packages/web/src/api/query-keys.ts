@@ -13,8 +13,9 @@ export const hostRunDetailKey = (hostId: string, projectId: string, runId: strin
  * handlers and consumers must use these keys for matching invalidation.
  */
 export const queryKeys = {
+  /** Workspace-level alias for `workspaceQueryKeys.health` — does not vary by project scope. */
   get health() {
-    return [queryScope(), 'health'] as const
+    return workspaceQueryKeys.health
   },
   runs: {
     get all() {
@@ -141,6 +142,8 @@ export const queryKeys = {
  * scope changes → key changes → data gone → provider unmounts).
  */
 export const workspaceQueryKeys = {
+  /** Workspace-level server health (`GET /api/v1/health`) — shared across every project scope. */
+  health: ['workspace', 'health'] as const,
   models: (runner: string, profileId?: string | null) => profileId && profileId !== DEFAULT_AGENT_ACCOUNT_ID
     ? ['workspace', 'models', runner, profileId] as const
     : ['workspace', 'models', runner] as const,

@@ -96,7 +96,7 @@ it('waits for health and declines absent capabilities before requesting data or 
   const fetchPage = vi.fn()
   const { queryClient } = renderWithCockpitKit(<ListDetailScreen {...props} capability="demo" liveTopicPrefix="notes:" fetchPage={fetchPage} />)
   expect(screen.getByRole('status')).toBeTruthy()
-  act(() => { queryClient.setQueryData(['default', 'health'], { capabilities: {} }) })
+  act(() => { queryClient.setQueryData(['workspace', 'health'], { capabilities: {} }) })
   await screen.findByText('Page not found')
   expect(fetchPage).not.toHaveBeenCalled()
   expect(live.topic).not.toHaveBeenCalled()

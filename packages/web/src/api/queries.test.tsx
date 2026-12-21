@@ -581,7 +581,8 @@ describe('queryKeys', () => {
     setApiScope('proj-a')
     try {
       expect(queryKeys.runs.list()).toEqual(['proj-a', 'runs', 'list'])
-      expect(queryKeys.health).toEqual(['proj-a', 'health'])
+      // Health is workspace-led and does not vary with the active project scope.
+      expect(queryKeys.health).toEqual(['workspace', 'health'])
       expect(queryKeys.runnerSkills('codex', 'work')).toEqual(['proj-a', 'runner-skills', 'codex', 'work'])
       expect(queryKeys.agentConfig).toEqual(['proj-a', 'agent-config'])
       expect(queryKeys.agentConfigFile('claude.project.settings')).toEqual([
@@ -595,6 +596,7 @@ describe('queryKeys', () => {
       setApiScope('proj-b')
       // The same call under another scope is a DIFFERENT cache entry — the whole point.
       expect(queryKeys.runs.detail('a')).not.toEqual(scoped)
+      expect(queryKeys.health).toEqual(['workspace', 'health'])
     } finally {
       setApiScope(null)
     }

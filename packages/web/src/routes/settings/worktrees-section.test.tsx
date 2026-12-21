@@ -111,7 +111,6 @@ function gateSeededClient(seeded?: SeededCapabilities) {
     : undefined
   const health = { bootProject: 'boot', ...(capabilities ? { capabilities } : {}) }
   client.setQueryData(queryKeys.health, health)
-  client.setQueryData(['other', 'health'], health)
   client.setQueryData(workspaceQueryKeys.projects, {
     projects: [
       { id: 'boot', root: '/host/boot', status: 'ok' },

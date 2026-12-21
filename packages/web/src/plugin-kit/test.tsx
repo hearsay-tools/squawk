@@ -30,7 +30,7 @@ export interface CockpitTestState {
 export function seedCockpitTestState(client: QueryClient, state: CockpitTestState) {
   const scope = state.projectId ?? queryScope()
   const { capabilities, cockpitScreens, health } = state
-  if (capabilities || cockpitScreens || health) client.setQueryData([scope, 'health'], { capabilities, cockpitScreens, ...health })
+  if (capabilities || cockpitScreens || health) client.setQueryData(workspaceQueryKeys.health, { capabilities, cockpitScreens, ...health })
   for (const key of ['config', 'workflows'] as const) {
     if (state[key] !== undefined) client.setQueryData([scope, key], state[key])
   }

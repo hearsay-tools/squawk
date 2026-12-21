@@ -124,7 +124,7 @@ function renderHeader(
 ) {
   const prefix = projectId ? `/p/${projectId}` : ''
   const client = createQueryClient()
-  if (capabilities !== 'unseeded') seedHealthCapabilities(client, capabilities, projectId)
+  if (capabilities !== 'unseeded') seedHealthCapabilities(client, capabilities)
   return render(
     <QueryClientProvider client={client}>
       <ProjectScopeProvider projectId={projectId}>

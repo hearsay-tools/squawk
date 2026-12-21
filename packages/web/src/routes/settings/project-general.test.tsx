@@ -105,11 +105,6 @@ function seededClient({
       },
     }
     client.setQueryData(queryKeys.health, health)
-    // Non-boot project routes mount ProjectScopeProvider with the project id, so `useHealth()`
-    // reads `[projectId, 'health']`. Seed each listed project scope alongside `'default'`.
-    for (const entry of registry ?? [project('boot'), project('demo')]) {
-      client.setQueryData([entry.id, 'health'], health)
-    }
   }
   client.setQueryData(workspaceQueryKeys.projects, {
     projects: registry ?? [project('boot'), project('demo')],
@@ -201,7 +196,7 @@ describe('the General page', () => {
   it('waits for a field and matching component, retains a draft while refetching and drops it on removal', async () => {
     load.mockClear()
     const client = seededClient({ webhooks: 'unknown' })
-    const key = ['demo', 'health']
+    const key = queryKeys.health
     const registration = { cockpitSettingsFields: [{ id: 'webhooks', section: 'project-general', kind: 'component', order: 10, componentId: 'editor' }] }
     const editor = { id: 'editor', place: 'settings-field', title: 'Webhooks', exportName: 'Field', entryUrl: '/api/v1/cockpit/components/editor/entry.mjs' }
     render(<QueryClientProvider client={client}><SidebarOriginProvider>
@@ -225,7 +220,7 @@ describe('the General page', () => {
   it('does not request the module if only the field is registered', async () => {
     load.mockClear()
     const client = seededClient()
-    client.setQueryData(['demo', 'health'], {
+    client.setQueryData(queryKeys.health, {
       cockpitSettingsFields: [{ id: 'webhooks', section: 'project-general', kind: 'component', order: 10, componentId: 'editor' }],
     })
     render(<QueryClientProvider client={client}><SidebarOriginProvider>

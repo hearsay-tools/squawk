@@ -651,7 +651,7 @@ describe('the Git view All branches section', () => {
     fireEvent.click(document.querySelector('[data-action="switch-branch"]')!)
     await waitFor(() => expect(document.body.textContent).toContain('Switched to feature'))
     await waitFor(() => expect(client.getQueryData<RepoResponse>(['beta', 'repo'])?.info?.branch).toBe('feature'))
-    expect(client.getQueryData<HealthResponse>(['beta', 'health'])?.repo?.branch).toBe('main')
+    expect(client.getQueryData<HealthResponse>(queryKeys.health)?.repo?.branch).toBe('main')
   })
 
   it('filters branch rows, and leaves the base-branch picker to the checkout block', async () => {

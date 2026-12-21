@@ -1780,7 +1780,6 @@ describe('useGlobalEvents — project scoping (multi-project spec, step 3.1)', (
 
   it('aliases boot from the registry when health has not answered yet', () => {
     client.removeQueries({ queryKey: queryKeys.health })
-    client.removeQueries({ queryKey: ['default', 'health'] })
     client.setQueryData(workspaceQueryKeys.projects, { bootProject: BOOT, projects: [], projectsDir: '/' })
     setApiScope('other-project')
     client.setQueryData<ApiRun[]>(['default', 'runs', 'list'], [])
