@@ -24,11 +24,10 @@ import { IDLE_TIMEOUT_MS } from '../workflows/run/constants.ts';
 import {
   HARNESS_ADAPTERS,
   promptFor,
-  waitFor,
 } from './harness-parity-core.testkit.ts';
 import { setRunStatus, readPersistedRuns, seedRuns } from '../runs/run-store.testkit.ts';
 import { RunStore } from '../runs/store.ts';
-import { createFixtureManager, drainFixtureManagers, fixtureWork } from '../workflows/fixture-manager.testkit.ts';
+import { createFixtureManager, drainFixtureManagers, fixtureWork, waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 import { RunManager } from '../workflows/run.ts';
 import { plannedWorkflow, skillTaskSteps } from '../workflows/types.ts';
 import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
@@ -133,7 +132,7 @@ async function idleClose(manager: RunManager, runId: string): Promise<void> {
   const closed = () => owner.store.eventLog.readEvents(runId).filter(event => event.type === 'lifecycle' && event.message === message);
   const before = closed().length;
   await owner.clock.advance(IDLE_TIMEOUT_MS);
-  await waitFor(() => !manager.isActive(runId));
+  await waitForProduct(manager, owner.store, () => !manager.isActive(runId));
   await Promise.all([...fixtureWork(manager).pending.keys()]);
   expect(closed()).toHaveLength(before + 1);
 }

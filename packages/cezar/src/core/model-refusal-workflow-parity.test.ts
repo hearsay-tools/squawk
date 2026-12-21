@@ -1,7 +1,7 @@
 import { sealTestRunners } from './runner-registry.testkit.ts';
 import './created-runners.testkit.ts';
 import { expect, it } from 'vitest';
-import { waitFor } from './harness-parity-core.testkit.ts';
+import { waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 import { driveRun } from './workflow-parity-core.testkit.ts';
 import { claudeRunner } from '../runners/claude/definition.ts';
 
@@ -14,13 +14,13 @@ it('Claude retry keeps the workflow step active until the recovered turn ends', 
   const observation = await driveRun('claude', { prompt: 'mock:model-refusal:seed' },
     () => completed, 30_000, undefined, {
       during: async ({ store, manager, runId }) => {
-        await waitFor(() => store.getRun(runId)?.status === 'waiting');
+        await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting');
         expect(manager.sendMessage(runId, [{ type: 'text', text: 'mock:model-refusal:once' }])).toBe(true);
-        await waitFor(() => store.eventLog.readEvents(runId).some(e => e.type === 'note' && /retrying/.test(String(e.message))));
+        await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(e => e.type === 'note' && /retrying/.test(String(e.message))));
         expect(store.getRun(runId)?.status).toBe('running');
         expect(store.getRun(runId)?.steps[0]?.status).toBe('running');
         expect(store.eventLog.readEvents(runId).some(e => e.type === 'error')).toBe(false);
-        await waitFor(() => store.getRun(runId)?.status === 'waiting'
+        await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting'
           && store.eventLog.readEvents(runId).some(e => e.type === 'text' && e.text === 'Completed mock:model-refusal:once'), 15_000);
         completed = true;
       },

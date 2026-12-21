@@ -1,6 +1,6 @@
 import { expect } from 'vitest';
-import { waitFor } from './harness-parity-core.testkit.ts';
 import { withOwnedInputRun } from './worker-parity-core.testkit.ts';
+import { waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 import { setWorkflowTimeoutEngineCell } from './workflow-timeout-parity.testkit.ts';
 import type { WorkflowTimeoutCell } from './workflow-timeout-rows.testkit.ts';
 import { workflowDefSchema } from '../workflows/types.ts';
@@ -12,10 +12,10 @@ const engineCell: WorkflowTimeoutCell = (backend, criterion) => async () => {
   if (criterion.id === 'T6') {
     await withOwnedInputRun(backend, criterion.scenario, async ({ store, manager, runId }) => {
       manager.enqueueOwnedRun(runId);
-      await waitFor(() => ['waiting', 'failed'].includes(store.getRun(runId)?.status ?? ''));
+      await waitForProduct(manager, store, () => ['waiting', 'failed'].includes(store.getRun(runId)?.status ?? ''));
       expect(store.getRun(runId)?.status).toBe('waiting');
       manager.finish(runId);
-      await waitFor(() => !manager.isActive(runId));
+      await waitForProduct(manager, store, () => !manager.isActive(runId));
       expect(store.getRun(runId)?.error).toBeUndefined();
     }, { timings: { runTimeoutMs: 150 } });
     return;
@@ -27,8 +27,8 @@ const engineCell: WorkflowTimeoutCell = (backend, criterion) => async () => {
   ] });
   await withOwnedInputRun(backend, criterion.scenario, async ({ store, manager, runId }) => {
     manager.enqueueOwnedRun(runId);
-    await waitFor(() => ['done', 'review', 'failed'].includes(store.getRun(runId)?.status ?? ''));
-    await waitFor(() => !manager.isActive(runId));
+    await waitForProduct(manager, store, () => ['done', 'review', 'failed'].includes(store.getRun(runId)?.status ?? ''));
+    await waitForProduct(manager, store, () => !manager.isActive(runId));
     const run = store.getRun(runId)!;
     if (criterion.id === 'T3') {
       expect(run.status).toBe('failed');

@@ -7,11 +7,11 @@ import { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { join } from 'node:path';
 import { expect, vi } from 'vitest';
 import { workflowAsk } from './workflow-ask-rows.testkit.ts';
-import { SQUAWK_ASK_QUESTION, promptFor, waitFor } from './harness-parity-core.testkit.ts';
+import { SQUAWK_ASK_QUESTION, promptFor } from './harness-parity-core.testkit.ts';
 import { driveRun } from './workflow-parity-core.testkit.ts';
 import { RunStore } from '../runs/store.ts';
 import { workflowDefSchema } from '../workflows/types.ts';
-import { createFixtureManager, drainFixtureManagers, fixtureWork } from '../workflows/fixture-manager.testkit.ts';
+import { createFixtureManager, drainFixtureManagers, fixtureWork, waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 import { readPersistedRuns, seedRuns } from '../runs/run-store.testkit.ts';
 import { openQuestionCards, questionCardAskSeq } from '../workflows/run/question-cards.ts';
 // Its stores reach worker executions: the shipped ones (hearsay-tools/squawk#4039).
@@ -65,7 +65,7 @@ export const describeWorkflowAsk = workflowAsk((backend, row) => async () => {
       const askSeqs = () => openQuestionCards(run()).map(card => questionCardAskSeq(card));
       const answer = (text: string) => manager.answerPendingQuestion(runId, { text, source: 'user', askSeq: askSeqs()[0]! });
       const complete = async () => {
-        await waitFor(() => !manager.isActive(runId));
+        await waitForProduct(manager, store, () => !manager.isActive(runId));
         expect(run().status).toBe('done');
         expect(run().steps.find(s => s.id === 'implement')?.status).toBe('done');
         expect(checks()).toMatchObject([{ stepId: 'verify', exitCode: 0 }]);
@@ -78,7 +78,7 @@ export const describeWorkflowAsk = workflowAsk((backend, row) => async () => {
       expect(checks()).toEqual([]);
       const session = [...fixtureWork(manager).liveSessions][0]!;
       // The ask is durable before the native turn ends. Reach that boundary first.
-      await waitFor(() => events().some(event => event.type === 'turn-end'));
+      await waitForProduct(manager, store, () => events().some(event => event.type === 'turn-end'));
       await Promise.all([...fixtureWork(manager).pending].filter(([, label]) => label === 'recordTurnEnd').map(([work]) => work));
       expect(clock!.captured).toBe(0);
       await clock!.advance(AUTO_END_DELAY_MS + 100);
@@ -108,11 +108,11 @@ export const describeWorkflowAsk = workflowAsk((backend, row) => async () => {
       }
       if (row.id === 'Q6') {
         manager.cancel(runId);
-        await waitFor(() => !manager.isActive(runId));
+        await waitForProduct(manager, store, () => !manager.isActive(runId));
         expect(run().status).toBe('cancelled');
       } else if (row.id === 'Q8') {
         expireDeadline!();
-        await waitFor(() => !manager.isActive(runId));
+        await waitForProduct(manager, store, () => !manager.isActive(runId));
         expect(run().status).toBe('failed');
         expect(run().error).toContain('timed out');
         expect(run().steps[0]?.status).toBe('failed');
@@ -121,17 +121,17 @@ export const describeWorkflowAsk = workflowAsk((backend, row) => async () => {
         // the open card (spec R1), so no second ask. That Continue closes cleanly before its answer
         // and keeps the question; the card's answer then runs the tail.
         await idleClock!.advance(IDLE_TIMEOUT_MS);
-        await waitFor(() => !manager.isActive(runId));
+        await waitForProduct(manager, store, () => !manager.isActive(runId));
         expect(run().status).toBe('waiting');
         expect(run().steps.map(s => s.status)).toEqual(['waiting', 'pending']);
         const asked = events().find(e => e.type === 'ask.requested')!.seq;
         const before = events().at(-1)!.seq;
         expect(manager.continueRun(runId, { text: promptFor(backend, 'cezar-ask') }).ok).toBe(true);
-        await waitFor(() => run().status === 'waiting' && events().some(e => e.type === 'turn-end' && e.seq > before));
+        await waitForProduct(manager, store, () => run().status === 'waiting' && events().some(e => e.type === 'turn-end' && e.seq > before));
         expect(events().filter(e => e.type === 'ask.requested')).toHaveLength(1);
         expect(askSeqs()).toEqual([asked]);
         [...fixtureWork(manager).liveSessions][0]!.end();
-        await waitFor(() => !manager.isActive(runId));
+        await waitForProduct(manager, store, () => !manager.isActive(runId));
         expect(run().status).toBe('waiting');
         expect(run().steps.map(s => s.status)).toEqual(['waiting', 'pending', 'waiting']);
         expect(askSeqs()).toEqual([asked]);

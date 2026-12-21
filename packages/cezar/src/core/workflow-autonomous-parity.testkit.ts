@@ -1,11 +1,11 @@
 import '../built-in-run-slots.testkit.ts';
 import { runnerDefinition } from './runner-registry.ts';
 import { workflowAutonomousParity } from './workflow-autonomous-rows.testkit.ts';
-import { fixtureWork } from '../workflows/fixture-manager.testkit.ts';
+import { fixtureWork, waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 import { randomUUID } from 'node:crypto';
 import { expect, onTestFinished, vi } from 'vitest';
 import type { RunRecord } from '../runs/store.ts';
-import { driveSeam, promptFor, waitFor } from './harness-parity-core.testkit.ts';
+import { driveSeam, promptFor } from './harness-parity-core.testkit.ts';
 import { withOwnedInputRun } from './worker-parity-core.testkit.ts';
 import { refusedNudgeIdleClose } from './workflow-autonomous-idle-close.testkit.ts';
 import { unacknowledgedNudgeBound } from './workflow-autonomous-ack-bound.testkit.ts';
@@ -69,9 +69,9 @@ export const describeWorkflowAutonomousParity = workflowAutonomousParity({
       async function prepareContinuation(): Promise<void> {
         if (mode === 'continuation') {
           manager.enqueueOwnedRun(runId);
-          await waitFor(() => store.getRun(runId)?.status === 'waiting', ROW_SETTLE_MS);
+          await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting', ROW_SETTLE_MS);
           manager.finish(runId);
-          await waitFor(() => !manager.isActive(runId), ROW_SETTLE_MS);
+          await waitForProduct(manager, store, () => !manager.isActive(runId), ROW_SETTLE_MS);
         }
       }
       await prepareContinuation();

@@ -12,11 +12,12 @@ import { join } from 'node:path';
 import { setTimeout as realDelay } from 'node:timers/promises';
 import { expect, vi } from 'vitest';
 import type { CellBody } from './parity-partition.testkit.ts';
-import { HARNESS_ADAPTERS, driveSeam, promptFor, waitFor } from './harness-parity-core.testkit.ts';
+import { HARNESS_ADAPTERS, driveSeam, promptFor } from './harness-parity-core.testkit.ts';
 import { workflowFinalMessage } from './workflow-final-message-rows.testkit.ts';
 import { withOwnedInputRun } from './worker-parity-core.testkit.ts';
 import { NO_WAIT_NO_REPLY_NOTE, NO_WAIT_NUDGE_NOTE } from '../workflows/run.ts';
 import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
+import { waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 
 function replyObservationClock() {
   return observationClock(delay => delay === 300 &&
@@ -64,10 +65,10 @@ const EXEMPTION_CELLS: Record<string, (backend: string) => CellBody> = {
     if (runnerDefinition(backend).mock.promptResponseEndsTurn) await assertPromptResponseCompletion(backend);
     await withOwnedInputRun(backend, 'baseline', async ({ store, manager, runId }) => {
       manager.enqueueOwnedRun(runId);
-      await waitFor(() => store.getRun(runId)?.status === 'waiting');
+      await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting');
       const started = store.eventLog.readEvents(runId).filter(e => e.type === 'turn.started').length;
       expect(manager.sendMessage(runId, [{ type: 'text', text: 'mock:hold' }])).toBe(true);
-      await waitFor(() => store.eventLog.readEvents(runId).filter(e => e.type === 'turn.started').length > started);
+      await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).filter(e => e.type === 'turn.started').length > started);
     });
   },
   F9: backend => async () => {
@@ -88,19 +89,19 @@ const ROW_CELLS: Record<string, (backend: string) => CellBody> = {
     const semaphore = new WorkspaceSemaphore({ home: testHome() });
     await withOwnedInputRun(backend, 'baseline', async ({ store, manager, runId, parentRunId }) => {
       manager.enqueueOwnedRun(runId);
-      await waitFor(() => store.getRun(runId)?.status === 'waiting');
+      await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting');
       const startSeq = store.eventLog.readEvents(runId).length;
       const inputId = randomUUID();
       expect(manager.steerWorker(runId, {
         id: inputId, source: agentInputSchema.shape.source.enum.agent, parentRunId,
         text: promptFor(backend, 'silent-tail-ack-delay'), createdAt: new Date().toISOString(),
       })).toBe('queued');
-      await waitFor(() => store.eventLog.readEvents(runId).slice(startSeq).some(e => e.type === 'turn-end'));
+      await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).slice(startSeq).some(e => e.type === 'turn-end'));
       const input = store.getRun(runId)?.agentInputs?.find(input => input.id === inputId);
       expect(input).toBeDefined();
       expect(input?.deliveredAt).toBeUndefined();
       expect(nudgeNotes(store.eventLog.readEvents(runId).slice(startSeq))).toHaveLength(0);
-      await waitFor(() => store.getRun(runId)?.agentInputs?.find(input => input.id === inputId)?.deliveredAt !== undefined);
+      await waitForProduct(manager, store, () => store.getRun(runId)?.agentInputs?.find(input => input.id === inputId)?.deliveredAt !== undefined);
       expect(nudgeNotes(store.eventLog.readEvents(runId).slice(startSeq))).toEqual([expect.objectContaining({
         stepId: store.getRun(runId)?.steps.at(-1)?.id,
       })]);
@@ -138,7 +139,7 @@ const ROW_CELLS: Record<string, (backend: string) => CellBody> = {
       await withOwnedInputRun(backend, 'silent-tail-late-reply', async ({ store, manager, runId }) => {
         const startSeq = store.eventLog.readEvents(runId).length;
         manager.enqueueOwnedRun(runId);
-        await waitFor(() => noReplyNotes(store.eventLog.readEvents(runId).slice(startSeq)).length === 1);
+        await waitForProduct(manager, store, () => noReplyNotes(store.eventLog.readEvents(runId).slice(startSeq)).length === 1);
         expect(store.getRun(runId)?.status).toBe('waiting');
         expectParkedOutsidePool(semaphore);
         // The native reply stays blocked until parking and slot release are observed.
@@ -150,9 +151,9 @@ const ROW_CELLS: Record<string, (backend: string) => CellBody> = {
         const stopOnRun = onRunWrite(store.lifecycle, onRun);
         try {
           writeFileSync(release, 'go');
-          await waitFor(() => resumedSlots !== undefined);
+          await waitForProduct(manager, store, () => resumedSlots !== undefined);
           expect(resumedSlots).toBe(1);
-          await waitFor(() => store.getRun(runId)?.status === 'done');
+          await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'done');
         } finally { stopOnRun(); }
         expect(nudgeNotes(store.eventLog.readEvents(runId).slice(startSeq))).toHaveLength(1);
         expect(noReplyNotes(store.eventLog.readEvents(runId).slice(startSeq))).toHaveLength(1);
@@ -167,18 +168,18 @@ const ROW_CELLS: Record<string, (backend: string) => CellBody> = {
       await withOwnedInputRun(backend, 'silent-tail-late-turn-start', async ({ store, manager, runId }) => {
         const startSeq = store.eventLog.readEvents(runId).length;
         manager.enqueueOwnedRun(runId);
-        await waitFor(() => noReplyNotes(store.eventLog.readEvents(runId).slice(startSeq)).length === 1);
+        await waitForProduct(manager, store, () => noReplyNotes(store.eventLog.readEvents(runId).slice(startSeq)).length === 1);
         expect(store.getRun(runId)?.status).toBe('waiting');
         expectParkedOutsidePool(semaphore);
         const parkedSeq = store.eventLog.readEvents(runId).length;
         // The mock waits for observed parking instead of racing a 200 ms window.
         writeFileSync(release, 'go');
         // Content has its own gate, so only native turn-start can resume the run here.
-        await waitFor(() => store.getRun(runId)?.status === 'running');
+        await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'running');
         expect(semaphore.busy()).toBe(1);
         expect(lateDoneContent(store.eventLog.readEvents(runId).slice(parkedSeq))).toBe(false);
         writeFileSync(`${release}.content`, 'go');
-        await waitFor(() => store.getRun(runId)?.status === 'done');
+        await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'done');
         expect(nudgeNotes(store.eventLog.readEvents(runId).slice(startSeq))).toHaveLength(1);
         expect(noReplyNotes(store.eventLog.readEvents(runId).slice(startSeq))).toHaveLength(1);
       }, { semaphore, noWaitNudgeReplyMs: 300, env: { HSQ_MOCK_RELEASE_FILE: release } });
@@ -189,7 +190,7 @@ const ROW_CELLS: Record<string, (backend: string) => CellBody> = {
     await withOwnedInputRun(backend, 'silent-tail-slow-done', async ({ store, manager, runId }) => {
       const startSeq = store.eventLog.readEvents(runId).length;
       manager.enqueueOwnedRun(runId);
-      await waitFor(() => store.getRun(runId)?.status === 'done' || store.getRun(runId)?.status === 'waiting');
+      await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'done' || store.getRun(runId)?.status === 'waiting');
       expect(store.getRun(runId)?.status).toBe('done');
       expect(nudgeNotes(store.eventLog.readEvents(runId).slice(startSeq))).toHaveLength(1);
       expect(noReplyNotes(store.eventLog.readEvents(runId).slice(startSeq))).toHaveLength(0);
