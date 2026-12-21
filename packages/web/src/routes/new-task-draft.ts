@@ -141,6 +141,9 @@ function serializeDraft(draft: NewTaskDraft): string {
   return JSON.stringify({ ...draft, draftVersion: DRAFT_VERSION })
 }
 
+const EMPTY_SERIALIZED = serializeDraft(EMPTY)
+const isEmptyDraft = (draft: NewTaskDraft): boolean => serializeDraft(draft) === EMPTY_SERIALIZED
+
 function normalizeAccessOverride(value: unknown, versioned: boolean): boolean | null {
   if (typeof value !== 'boolean') return null
   // Pre-v2 drafts stored `true` by default even when untouched; migrate legacy `true` to inherit (`null`)
@@ -152,7 +155,7 @@ export type HostDraftHandoffMode = 'replace' | 'append'
 
 export interface HostDraftHandoff {
   text: string
-  /** Root composer's draft storage scope (`null` for the boot project, else project id). */
+  /** Root composer's draft storage scope (`null` when unmounted, else project id). */
   rootProjectId: string | null
   /** Root composer's URL project id so Cancel on the host can fall back when history is empty. */
   rootUrlProjectId: string | null
@@ -301,14 +304,101 @@ export function clearRootDraftIfUnchanged(rootProjectId: string | null, movedTex
  * Drafts are project state — a half-typed task for the shop frontend must not surface in the
  * Squawk composer when the project pill swaps scope — so each project gets its own key.
  *
- * `null` (the argument's default) keeps the BARE legacy key. That is the same "unscoped means
- * byte-identical" invariant the rest of step 3.1 keeps (`apiPath`, `queryScope`): the boot
- * project mounts unscoped, so its draft stays exactly where it has always been and a task typed
- * before this upgrade is still there after it. Only non-boot projects pay the suffix.
+ * `null` (the argument's default) keeps the bare `'cez-new-task-draft'` key only for unmounted
+ * callers (`projectId === null`). Every routed project — including the boot project — mounts
+ * with its real project id and stores its draft under `'cez-new-task-draft:<projectId>'`.
  */
 function storageKey(projectId: string | null): string {
   const base = projectId === null ? STORAGE_KEY : `${STORAGE_KEY}:${projectId}`
   return hostStorageKey(base)
+}
+
+const migrationListeners = new Map<string, Set<(draft: NewTaskDraft) => void>>()
+const deferredClaims = new Map<string, ((base: NewTaskDraft) => NewTaskDraft) | undefined>()
+
+function flushDeferredClaims(skipKey?: string): void {
+  const hostPrefix = `${storageKey(null)}:`
+  for (const deferredKey of [...deferredClaims.keys()]) {
+    if (!deferredKey.startsWith(hostPrefix)) continue
+    deferredClaims.delete(deferredKey)
+    if (deferredKey === skipKey) continue
+    const pending = cache.get(deferredKey)
+    if (!pending || isEmptyDraft(pending)) continue
+    try {
+      if (localStorage.getItem(deferredKey) === null) {
+        localStorage.setItem(deferredKey, serializeDraft(pending))
+        stored.set(deferredKey, true)
+      }
+    } catch {
+      stored.set(deferredKey, false)
+    }
+  }
+}
+
+/** Subscribe to a late legacy boot-draft migration for `projectId` (registry-error recovery path). */
+export function onDraftMigrated(
+  projectId: string | null,
+  listener: (draft: NewTaskDraft) => void,
+): () => void {
+  const key = storageKey(projectId)
+  let listeners = migrationListeners.get(key)
+  if (!listeners) {
+    listeners = new Set()
+    migrationListeners.set(key, listeners)
+  }
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+    if (listeners.size === 0) migrationListeners.delete(key)
+  }
+}
+
+/**
+ * One-time upgrade migration: pre-scoping builds stored the boot project's draft under the bare
+ * `cez-new-task-draft` key (and host-prefixed `cez-host:<hostId>:cez-new-task-draft`). Move it to
+ * `cez-new-task-draft:<bootProjectId>` when the suffixed key does not exist yet so an upgrade
+ * preserves in-progress prompts and picker choices without overwriting a newer suffixed draft.
+ */
+export function migrateLegacyBootDraft(bootProjectId: string | null | undefined): void {
+  if (bootProjectId === undefined || bootProjectId === 'default') return
+  if (bootProjectId === null) {
+    flushDeferredClaims()
+    return
+  }
+  const legacyKey = storageKey(null)
+  const targetKey = storageKey(bootProjectId)
+  try {
+    const legacyRaw = localStorage.getItem(legacyKey)
+    if (legacyRaw === null) {
+      flushDeferredClaims()
+      return
+    }
+    let migrated = false
+    if (localStorage.getItem(targetKey) === null) {
+      const overlay = deferredClaims.get(targetKey)
+      const nextRaw = overlay ? serializeDraft(overlay(parseRawDraft(legacyRaw))) : legacyRaw
+      localStorage.setItem(targetKey, nextRaw)
+      deferredClaims.delete(targetKey)
+      cache.delete(targetKey)
+      revisions.set(targetKey, draftRevision(bootProjectId) + 1)
+      stored.set(targetKey, true)
+      migrated = true
+    }
+    localStorage.removeItem(legacyKey)
+    cache.delete(legacyKey)
+    flushDeferredClaims(migrated ? targetKey : undefined)
+    if (migrated) {
+      const listeners = migrationListeners.get(targetKey)
+      if (listeners && listeners.size > 0) {
+        const next = readDraft(bootProjectId)
+        queueMicrotask(() => {
+          for (const listener of [...listeners]) listener(next)
+        })
+      }
+    }
+  } catch {
+    // Storage disabled or full: leave the legacy key intact.
+  }
 }
 
 /** Coerce arbitrary parsed JSON back into a NewTaskDraft, defaulting anything malformed — the
@@ -354,10 +444,18 @@ export function draftRevision(projectId: string | null = null): number {
   return revisions.get(storageKey(projectId)) ?? 0
 }
 
+function parseRawDraft(raw: string): NewTaskDraft {
+  try {
+    return normalize(JSON.parse(raw))
+  } catch {
+    return { ...EMPTY } // private mode / bad JSON — start clean, still works this session
+  }
+}
+
 function readDraftFromStorage(key: string): NewTaskDraft {
   try {
     const raw = localStorage.getItem(key)
-    return raw ? normalize(JSON.parse(raw)) : { ...EMPTY }
+    return raw ? parseRawDraft(raw) : { ...EMPTY }
   } catch {
     return { ...EMPTY } // private mode / bad JSON — start clean, still works this session
   }
@@ -382,8 +480,55 @@ export function readFreshDraft(projectId: string | null = null): NewTaskDraft {
   return { ...draft }
 }
 
+function hasPendingLegacyDraft(projectId: string | null): boolean {
+  if (!projectId || projectId === 'default') return false
+  try {
+    return localStorage.getItem(storageKey(null)) !== null
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Claim the draft slot on composer mount so an older in-flight submission cannot clear it.
+ * Avoid persisting a brand-new entry into `localStorage` when empty or while a legacy bare draft
+ * is still waiting on boot identity (when `/projects` errored before `/health` answered) so late
+ * migration can promote the legacy prompt before metadata-only deep-link params write the key.
+ */
+export function claimMountedDraft(
+  next: NewTaskDraft,
+  projectId: string | null = null,
+  overlay?: (base: NewTaskDraft) => NewTaskDraft,
+): void {
+  const key = storageKey(projectId)
+  if (isEmptyDraft(next) || hasPendingLegacyDraft(projectId)) {
+    let hasStored = false
+    try {
+      hasStored = localStorage.getItem(key) !== null
+    } catch {
+      hasStored = false
+    }
+    if (!hasStored) {
+      revisions.set(key, draftRevision(projectId) + 1)
+      cache.set(key, { ...next })
+      if (!isEmptyDraft(next)) {
+        const previous = deferredClaims.get(key)
+        deferredClaims.set(
+          key,
+          previous && overlay
+            ? (base) => overlay(previous(base))
+            : (overlay ?? previous),
+        )
+      }
+      return
+    }
+  }
+  writeDraft(next, projectId)
+}
+
 export function writeDraft(next: NewTaskDraft, projectId: string | null = null): void {
   const key = storageKey(projectId)
+  deferredClaims.delete(key)
   revisions.set(key, draftRevision(projectId) + 1)
   cache.set(key, { ...next })
   try {
@@ -407,6 +552,7 @@ export function persistDraft(next: NewTaskDraft, projectId: string | null = null
     stored.set(key, false)
     return false
   }
+  deferredClaims.delete(key)
   revisions.set(key, draftRevision(projectId) + 1)
   cache.set(key, { ...next })
   stored.set(key, true)
@@ -437,6 +583,8 @@ export function resetDraft(): void {
   cache.clear()
   revisions.clear()
   stored.clear()
+  migrationListeners.clear()
+  deferredClaims.clear()
   claimedInMemoryHandoffs.clear()
   try {
     for (const key of Object.keys(localStorage)) {

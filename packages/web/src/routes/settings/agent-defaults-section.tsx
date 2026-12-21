@@ -388,7 +388,7 @@ function DefaultAgentField({
   const repo = useRepo()
   const select = useSelectAgentProfile()
 
-  // `projectId: null` is the boot project, which every route addresses by the reserved `default`
+  // Routed pages supply the real project id; unmounted callers fall back to the reserved `default`
   // alias. The repo ROOT is the key the account store uses, and `useRepo` is project-scoped so it
   // already answers for the ACTIVE project.
   const projectId = scope.projectId ?? 'default'

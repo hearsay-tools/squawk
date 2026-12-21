@@ -4,7 +4,7 @@ import { CORE_WORKSPACE_EVENT_NAMES } from '@open-mercato/cezar-api-client/contr
 
 import { getActiveHostId } from '@/lib/host-context'
 import { mainQueryKeys, shouldRefreshHostsProjects } from './hosts'
-import { bootProjectOf } from './project-cache'
+import { projectCacheScopes } from './project-cache'
 import { workspaceQueryKeys } from './query-keys'
 import type { RunsIndexSync } from './runs-index-sync'
 
@@ -48,13 +48,7 @@ export function screenWorkspaceEventNames(screens: HealthResponse['cockpitScreen
 
 function projectScopesOf(queryClient: QueryClient, rawId: unknown): Set<string> | undefined {
   const projectId = typeof rawId === 'string' && rawId !== '' ? rawId : undefined
-  if (projectId === undefined) return undefined
-  const bootProject = bootProjectOf(queryClient)
-  return new Set([
-    projectId,
-    ...(projectId === 'default' && bootProject !== undefined ? [bootProject] : []),
-    ...(bootProject === undefined || bootProject === projectId ? ['default'] : []),
-  ])
+  return projectId === undefined ? undefined : new Set(projectCacheScopes(queryClient, projectId))
 }
 
 function invalidateWithColdCancel(

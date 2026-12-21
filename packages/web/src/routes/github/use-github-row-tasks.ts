@@ -16,7 +16,7 @@ export type GithubRowTask = { runId: string; status: StatusPresentation }
  */
 export function useGithubRowTasks(repo: string | undefined): (item: GithubItem) => GithubRowTask | null {
   const scope = queryScope()
-  const runs = useProjectRuns(scope, true, scope === 'default').data
+  const runs = useProjectRuns(scope, true).data
   const newest = useMemo(() => (runs ? newestIssueTasks(runs, repo, scope) : null), [runs, repo, scope])
   return useCallback((item: GithubItem) => {
     const run = item.kind === 'issue' ? newest?.get(item.number) : undefined

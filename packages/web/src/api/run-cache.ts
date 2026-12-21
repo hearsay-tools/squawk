@@ -10,15 +10,14 @@ import type {
 import type { SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { ProjectAddress, RunAddress } from './run-address'
-import { liveBootProject } from './live-coordinator'
 import { hostRunDetailKey } from './query-keys'
 import { HOSTS_RUNS_INDEX_QUERY_KEY } from './runs-index-sync'
 
 const indexKey = ['workspace', 'runs-index'] as const
-const listKey = (address: ProjectAddress) => [address.cacheScope, 'runs', 'list'] as const
+const listKey = (address: ProjectAddress) => [address.projectId, 'runs', 'list'] as const
 const detailKey = (address: RunAddress) =>
   address.hostId === undefined
-    ? ([address.cacheScope, 'runs', 'detail', address.runId] as const)
+    ? ([address.projectId, 'runs', 'detail', address.runId] as const)
     : hostRunDetailKey(address.hostId, address.projectId, address.runId)
 export type AddressSource = RunAddress | (() => RunAddress)
 const resolve = (source: AddressSource) => typeof source === 'function' ? source() : source
@@ -65,15 +64,9 @@ function diffRowKeys(previous: RunIndexEntry, patched: RunIndexEntry): (keyof Ru
   return changed
 }
 
-/**
- * The scopes one local run is cached under: its own project, the scope that holds it, the current
- * scope read at call time, and both keys of the boot project when either names it.
- */
+/** The scopes one local run is cached under: its own project and the current scope at call time. */
 function runScopes(target: ProjectAddress) {
-  const boot = liveBootProject()
-  const named = [target.projectId, target.cacheScope]
-  const aliases = boot !== undefined && named.some(scope => scope === boot || scope === 'default') ? [boot, 'default'] : []
-  return [...new Set([...named, ...aliases, queryScope()])]
+  return [...new Set([target.projectId, queryScope()])]
 }
 
 export function createRunCacheWriter(client: QueryClient) {
@@ -99,8 +92,7 @@ export function createRunCacheWriter(client: QueryClient) {
    * An explicit-project request comes from All tasks, whose Resolve conflicts button reads the
    * run under its own project: refreshing only the current scope left that record claiming a
    * session the server had closed. The current scope stays, read at callback time, as before.
-   * Callers capture the target when the request starts. The boot project and its `'default'`
-   * alias are one project under two keys, so naming either refreshes both.
+   * Callers capture the target when the request starts.
    */
   function invalidateAfter(action: 'runs' | 'continue' | 'send' | 'index' | 'indexed', address: ProjectAddress | (() => ProjectAddress)) {
     if (action === 'index') return invalidateIndex()
@@ -118,7 +110,7 @@ export function createRunCacheWriter(client: QueryClient) {
       void client.invalidateQueries({ queryKey: [target.projectId, 'runs', 'list'] })
       return
     }
-    if (action === 'runs') return client.invalidateQueries({ queryKey: [target.cacheScope, 'runs'] })
+    if (action === 'runs') return client.invalidateQueries({ queryKey: [target.projectId, 'runs'] })
     return Promise.all(runScopes(target).map(scope => client.invalidateQueries({ queryKey: [scope, 'runs'] })))
       .then(() => undefined)
   }

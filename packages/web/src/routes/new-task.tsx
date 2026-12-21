@@ -98,14 +98,12 @@ export function NewTaskRoute() {
   const composerRef = useRef<ComposerHandle>(null)
   const draftPanelRef = useRef<HTMLDivElement>(null)
 
-  // The composer's project (multi-project spec, step 3.4). TWO ids, deliberately:
+  // The composer's project (multi-project spec, step 3.4):
   //  - `urlProjectId` is what the URL names — always a real project, boot included. It is the
   //    pill's selected value and what a swap navigates away from.
-  //  - `scope.projectId` is the API/cache scope, which is NULL for the boot project (the
-  //    step-3.1 invariant). It keys the draft, so the boot project keeps the bare legacy
-  //    storage key and a draft typed before this upgrade survives it.
-  // Both are absent when this route renders outside a `/p/:projectId` prefix (a component
-  // test), and everything below degrades to exactly the unscoped (boot project) behavior.
+  //  - `scope.projectId` is the API/cache scope — the real project id for every routed project
+  //    (boot included), or `null` when rendered unmounted in a standalone component test. It keys
+  //    the draft (`cez-new-task-draft:<projectId>` when mounted, bare `'cez-new-task-draft'` when unmounted).
   const { projectId: urlProjectId } = useParams()
   const draftProjectId = useProjectScope().projectId
 

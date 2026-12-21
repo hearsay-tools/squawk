@@ -3,7 +3,6 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
-import { configureLiveSession, resetLiveSession } from './live-coordinator'
 import { createQueryClient } from './query-client'
 import { useContinueRun, useSendMessage } from './queries'
 import { setApiTransport, type ApiTransport } from './transport'
@@ -13,13 +12,11 @@ const fetchMock = vi.fn<ApiTransport>()
 
 beforeEach(() => {
   setApiTransport(fetchMock)
-  configureLiveSession({ bootProject: 'boot', apiBase: '' })
   setApiScope('active')
 })
 
 afterEach(() => {
   cleanup()
-  resetLiveSession()
   fetchMock.mockReset()
   setApiScope(null)
 })
@@ -104,7 +101,7 @@ it('a 409 send from another project refreshes both scopes, so the record stops c
   expect(stale(client)).toEqual(['active', 'other'])
 })
 
-it('a send to the boot project that settles after navigation refreshes its slug, its default alias and the new scope', async () => {
+it('a send to the boot project that settles after navigation refreshes its slug and the new scope', async () => {
   const client = seededClient()
   let release!: (response: Response) => void
   fetchMock.mockReturnValue(new Promise<Response>(resolve => { release = resolve }))
@@ -115,14 +112,14 @@ it('a send to the boot project that settles after navigation refreshes its slug,
   setApiScope('next')
   await act(async () => release(respond(200)))
   await waitFor(() => expect(result.current.isSuccess).toBe(true))
-  expect(stale(client)).toEqual(['boot', 'default', 'next'])
+  expect(stale(client)).toEqual(['boot', 'next'])
 })
 
 describe.each(['send', 'continue'] as const)('%s started in one project and settled in another', (name) => {
   it.each([
     { start: 'active', expected: ['active', 'next'] },
-    { start: null, expected: ['boot', 'default', 'next'] },
-  ])('from $start refreshes the starting project, its boot alias and the new scope', async ({ start, expected }) => {
+    { start: null, expected: ['default', 'next'] },
+  ])('from $start refreshes the starting project and the new scope', async ({ start, expected }) => {
     setApiScope(start)
     const client = seededClient()
     let release!: (response: Response) => void

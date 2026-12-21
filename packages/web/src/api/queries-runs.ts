@@ -362,7 +362,6 @@ export function usePatchRun(id: string) {
 export function useMarkRunSeen(address?: ProjectAddress) {
   const writer = useRunCacheWriter()
   const projectId = address?.projectId
-  const cacheScope = address?.cacheScope
   const hostId = address?.hostId
   type Receipt = RunAddress & { id: string }
   type Snapshot = ReadPatch
@@ -373,8 +372,8 @@ export function useMarkRunSeen(address?: ProjectAddress) {
     onSuccess: (updated, _target, snapshot) => snapshot?.settle(updated),
   })
   const capture = useCallback((id: string): Receipt => {
-    return { ...runAddress(id, { projectId, cacheScope, hostId }), id }
-  }, [projectId, cacheScope, hostId])
+    return { ...runAddress(id, { projectId, hostId }), id }
+  }, [projectId, hostId])
   // Preserve the existing string-variable API, including per-call callbacks and variables.
   type Options = MutateOptions<RunRecord, Error, string, Snapshot>
   const callbacks = useCallback((options?: Options): MutateOptions<RunRecord, Error, Receipt, Snapshot> => ({
@@ -399,12 +398,11 @@ export function useMarkRunSeen(address?: ProjectAddress) {
 export function useMarkRunUnseen(address?: ProjectAddress) {
   const writer = useRunCacheWriter()
   const projectId = address?.projectId
-  const cacheScope = address?.cacheScope
   const hostId = address?.hostId
   return useMutation({
-    mutationFn: (id: string) => setRunRead(runAddress(id, { projectId, cacheScope, hostId }), false),
+    mutationFn: (id: string) => setRunRead(runAddress(id, { projectId, hostId }), false),
     // Preserve late scope reads when no explicit address is supplied; keep explicit host/project intact.
-    onMutate: (id: string) => writer.patchRead(() => runAddress(id, { projectId, cacheScope, hostId }), false),
+    onMutate: (id: string) => writer.patchRead(() => runAddress(id, { projectId, hostId }), false),
     onError: (_error, _id, context) => context?.rollback(),
     onSuccess: (updated, _id, context) => context?.settle(updated),
   })

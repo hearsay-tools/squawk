@@ -31,8 +31,8 @@ function serve(targets: Array<{ id: string; label: string; icon?: string | undef
       requests.push({ method, url, body })
       const json = (payload: unknown) =>
         new Response(JSON.stringify(payload), { status: 200, headers: { 'content-type': 'application/json' } })
-      if (url === '/api/v1/open-targets') return json({ targets })
-      if (url === '/api/v1/open-in') return json({ opened: true, path: ROOT })
+      if (url === '/api/v1/p/boot/open-targets') return json({ targets })
+      if (url === '/api/v1/p/boot/open-in') return json({ opened: true, path: ROOT })
       return new Promise<never>(() => {})
     }),
   )
@@ -138,10 +138,10 @@ describe('the project folder in settings', () => {
     fireEvent.click(document.querySelector('[data-target="vscode"]')!)
 
     await waitFor(() => {
-      expect(requests.find((r) => r.method === 'POST' && r.url === '/api/v1/open-in')).toBeDefined()
+      expect(requests.find((r) => r.method === 'POST' && r.url === '/api/v1/p/boot/open-in')).toBeDefined()
     })
     // The target and nothing else: the server resolves the folder from the scope it already has.
-    expect(requests.find((r) => r.url === '/api/v1/open-in')?.body).toEqual({ target: 'vscode' })
+    expect(requests.find((r) => r.url === '/api/v1/p/boot/open-in')?.body).toEqual({ target: 'vscode' })
   })
 
   it('hosted mode has no apps to offer, so no menu is rendered', async () => {
@@ -151,7 +151,7 @@ describe('the project folder in settings', () => {
       expect(document.querySelector('[data-slot="project-location"]')).not.toBeNull()
     })
     await waitFor(() => {
-      expect(requests.some((r) => r.url === '/api/v1/open-targets')).toBe(true)
+      expect(requests.some((r) => r.url === '/api/v1/p/boot/open-targets')).toBe(true)
     })
     expect(document.querySelector('[data-slot="project-location-open"]')).toBeNull()
   })

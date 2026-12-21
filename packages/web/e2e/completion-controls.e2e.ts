@@ -208,7 +208,7 @@ it.each([360, 1440])('keeps all settings inside one disclosure at %s px', width 
 it.each([{ width: 360, theme: 'dark' }, { width: 360, theme: 'light' }, { width: 1440, theme: 'light' }])('persists a new-task draft and submits keyboard choices at $width px in $theme', ({ width, theme }) => {
   browser.setViewport(width, width === 360 ? 640 : 900)
   open('new', theme)
-  browser.evaluate(`localStorage.removeItem('cez-new-task-draft')`)
+  browser.evaluate(`for (const k of Object.keys(localStorage)) if (k.startsWith('cez-new-task-draft')) localStorage.removeItem(k)`)
   open('new', theme)
   browser.waitForFunction(`document.querySelectorAll('${switches}').length === 2`)
   expect(checked()).toEqual(['false', 'false'])
@@ -274,7 +274,7 @@ it.each([{ width: 360, theme: 'light' }, { width: 360, theme: 'dark' }, { width:
 it.each(['light', 'dark'])('creates a task with workers off, then turns workers back on for an existing task in %s (hearsay-tools/cezarion#2784)', theme => {
   browser.setViewport(360, 640)
   open('new', theme)
-  browser.evaluate(`localStorage.removeItem('cez-new-task-draft')`)
+  browser.evaluate(`for (const k of Object.keys(localStorage)) if (k.startsWith('cez-new-task-draft')) localStorage.removeItem(k)`)
   open('new', theme)
   const access = '[data-slot="task-access-controls"] [role="switch"]'
   const accessChecked = () => browser.evaluate(`[...document.querySelectorAll('${access}')].map(el => el.getAttribute('aria-checked'))`)

@@ -31,6 +31,7 @@ import { useNavigate } from '@/lib/project-router'
 
 import { prefillToast, unknownSkillPrefillText } from './new-task-prefill'
 import {
+  claimMountedDraft,
   clearForeignHostDraftHandoffs,
   clearHostDraftHandoff,
   clearRootDraftIfUnchanged,
@@ -39,6 +40,7 @@ import {
   draftStored,
   isHostDraftHandoffClaimed,
   markHostDraftHandoffClaimed,
+  onDraftMigrated,
   peekHostDraftHandoff,
   persistDraft,
   readDraft,
@@ -145,6 +147,22 @@ function resolveInitialArrival(
   return { base: stored, autoTake: null, claimedArrival: null, pendingArrival: arrival, discardArrival: null }
 }
 
+function applyDeepLinkOverlay(
+  base: NewTaskDraft,
+  deepLink: NewTaskParams,
+  linkedRunner?: Runner,
+): NewTaskDraft {
+  const runner = deepLink.runner ?? linkedRunner
+  return {
+    ...base,
+    ...(runner !== undefined ? linkedRunnerPatch(runner, deepLink.account, base.runner) : {}),
+    ...(deepLink.ref !== '' ? { text: deepLink.ref } : {}),
+    ...(deepLink.skill !== ''
+      ? { source: { source: 'skill', ref: deepLink.skill, ...(deepLink.skillPath !== undefined ? { path: deepLink.skillPath } : {}) } as TaskSource }
+      : {}),
+  }
+}
+
 function initialDraft(
   draftProjectId: string | null,
   urlProjectId: string | undefined,
@@ -162,14 +180,7 @@ function initialDraft(
     deepLink.ref !== '',
   )
   return {
-    draft: {
-      ...base,
-      ...(deepLink.runner !== undefined ? linkedRunnerPatch(deepLink.runner, deepLink.account, base.runner) : {}),
-      ...(deepLink.ref !== '' ? { text: deepLink.ref } : {}),
-      ...(deepLink.skill !== ''
-        ? { source: { source: 'skill', ref: deepLink.skill, ...(deepLink.skillPath !== undefined ? { path: deepLink.skillPath } : {}) } as TaskSource }
-        : {}),
-    },
+    draft: applyDeepLinkOverlay(base, deepLink),
     autoTake,
     claimedArrival,
     pendingArrival,
@@ -219,24 +230,40 @@ export function useNewTaskDraft(
     }
     if (initialArrival === null) {
       // Claim this mounted draft even when its text matches the previous visit.
-      writeDraft(currentDraft.current, draftProjectId)
-      if (unpersistedArrival.current && draftStored(draftProjectId)) {
-        finalizeHandoff(unpersistedArrival.current)
-        unpersistedArrival.current = null
-        autoTakeDone.current = true
-        setArrivalError(null)
+      if (unpersistedArrival.current) {
+        writeDraft(currentDraft.current, draftProjectId)
+        if (draftStored(draftProjectId)) {
+          finalizeHandoff(unpersistedArrival.current)
+          unpersistedArrival.current = null
+          autoTakeDone.current = true
+          setArrivalError(null)
+        }
+      } else {
+        claimMountedDraft(currentDraft.current, draftProjectId, (base) =>
+          applyDeepLinkOverlay(base, deepLink, appliedLinkedRunner.current))
       }
     }
-  }, [autoTake, discardArrival, draftProjectId, initialArrival, urlProjectId])
+  }, [autoTake, deepLink, discardArrival, draftProjectId, initialArrival, urlProjectId])
 
   const submissionPending = useRef(false)
+  const userEdited = useRef(false)
+  const appliedLinkedRunner = useRef<Runner | undefined>(undefined)
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
+  useEffect(() => {
+    if (autoTake !== null || initialArrival !== null) return
+    return onDraftMigrated(draftProjectId, (migrated) => {
+      if (!mounted.current || userEdited.current || submissionPending.current) return
+      currentDraft.current = migrated
+      setDraft(migrated)
+    })
+  }, [autoTake, draftProjectId, initialArrival])
   const update: DraftUpdate = (patch) => {
     if (!mounted.current || submissionPending.current) return
+    userEdited.current = true
     const next = { ...currentDraft.current, ...patch }
     currentDraft.current = next
     // Dictation can edit and submit in one event. Persist before submit captures its revision.
@@ -253,8 +280,14 @@ export function useNewTaskDraft(
   useEffect(() => {
     if (!runnerPending.current || linkedRunner === undefined) return
     runnerPending.current = false
-    update(linkedRunnerPatch(linkedRunner, deepLink.account, currentDraft.current.runner))
-    // `update` is rebuilt each render; the patch applies once, when the runners list answers.
+    appliedLinkedRunner.current = linkedRunner
+    if (!mounted.current || submissionPending.current) return
+    const next = { ...currentDraft.current, ...linkedRunnerPatch(linkedRunner, deepLink.account, currentDraft.current.runner) }
+    currentDraft.current = next
+    if (userEdited.current) writeDraft(next, draftProjectId)
+    else claimMountedDraft(next, draftProjectId, (base) => applyDeepLinkOverlay(base, deepLink, linkedRunner))
+    setDraft(next)
+    // Applies once when the runners list answers; does not count as a user edit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linkedRunner])
   // A suspended thread transition can return to this same mounted form. Clear it too.
@@ -523,7 +556,9 @@ function reconcileChoices(values: Map<string, Choice>, options: OptionDescriptio
 
 /** Choices belong to one composer, never the saved draft, a different host or another project. */
 export function useComposerOptions(urlProjectId: string | undefined, planFirst: boolean) {
-  const projects = useProjects()
+  // Never retry an errored registry on mount — ProjectScopeRoute renders this route on projects.isError,
+  // and retrying would flip projects back to pending, unmount NewTaskRoute, and loop.
+  const projects = useProjects({ retryOnMount: false })
   const discovery = useNewTaskOptions(urlProjectId)
   const { hostId, projectId, options, ready, errored, failed, retry } = discovery
   const [selection, setSelection] = useState({ hostId, projectId, values: new Map<string, Choice>() })

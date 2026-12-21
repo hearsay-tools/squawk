@@ -114,7 +114,7 @@ function stubServer(kind: 'issue' | 'pr') {
       if (path === '/api/v1/projects') {
         return json({ projects: [{ id: 'boot', name: 'r', root: '/r' }], bootProject: 'boot' })
       }
-      if (path === '/api/v1/github' || path.startsWith('/api/v1/github?')) {
+      if (path === '/api/v1/p/boot/github' || path.startsWith('/api/v1/p/boot/github?')) {
         return json({
           available: true,
           repo: 'acme/demo',
@@ -123,16 +123,16 @@ function stubServer(kind: 'issue' | 'pr') {
           prs: [OPEN_PR],
         })
       }
-      if (path.includes('/api/v1/github/search')) {
+      if (path.includes('/api/v1/p/boot/github/search')) {
         return json({ available: true, items: [kind === 'issue' ? CLOSED_ISSUE : MERGED_PR] })
       }
-      if (path.startsWith('/api/v1/github/checks')) return json({ available: true, checks: {} })
-      if (path.startsWith('/api/v1/github/comments/')) return json({ available: true, comments: [] })
+      if (path.startsWith('/api/v1/p/boot/github/checks')) return json({ available: true, checks: {} })
+      if (path.startsWith('/api/v1/p/boot/github/comments/')) return json({ available: true, comments: [] })
       if (path.startsWith('/api/v1/models?')) return json({ runner: 'claude', models: [], source: 'unavailable', stale: false })
-      if (path === '/api/v1/run-summaries') return json([])
-      if (path.startsWith('/api/v1/run-summaries/archived')) return json({ runs: [], nextCursor: null, total: 0 })
-      if (path === '/api/v1/runner-skills?runner=claude') return json({ runner: 'claude', skills: [], problems: [], source: 'live' })
-      if (path === '/api/v1/workflows') return json({ workflows: [] })
+      if (path === '/api/v1/p/boot/run-summaries') return json([])
+      if (path.startsWith('/api/v1/p/boot/run-summaries/archived')) return json({ runs: [], nextCursor: null, total: 0 })
+      if (path === '/api/v1/p/boot/runner-skills?runner=claude') return json({ runner: 'claude', skills: [], problems: [], source: 'live' })
+      if (path === '/api/v1/p/boot/workflows') return json({ workflows: [] })
       return json({})
     }),
   )

@@ -98,7 +98,7 @@ export function TaskMention({ code, sentAt, inlineCode = false }: { code: string
   const projectId = useContext(TaskFileContext)?.projectId
   const address = projectAddress({ projectId })
   const { data } = useQuery({
-    queryKey: [address.cacheScope, 'runs', 'squawk', code],
+    queryKey: [address.projectId, 'runs', 'squawk', code],
     queryFn: () => lookup(address, code),
     retry: false,
   })

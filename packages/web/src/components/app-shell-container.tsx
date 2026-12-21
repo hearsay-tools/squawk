@@ -1,4 +1,3 @@
-import { projectAddress } from '@/api/run-address'
 import { useCallback, useMemo, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 
@@ -82,12 +81,11 @@ function shellProjectScope(
 ) {
   const bootProjectId = registry !== undefined ? registry.bootProject : (health?.bootProject ?? null)
   const sidebarProjectId = projectId ?? fallbackSidebarProjectId(registry, health)
-  const sidebarBoot = sidebarProjectId !== null && sidebarProjectId === bootProjectId
   const isBootProject = projectId !== null && projectId === bootProjectId
   const activeProject = projectId === null ? undefined : registry?.projects.find((project) => project.id === projectId)
   const projectQueriesEnabled =
     sidebarProjectId !== null && (projectId !== null || bootProjectId !== null || registry !== undefined)
-  return { bootProjectId, sidebarProjectId, sidebarBoot, isBootProject, activeProject, projectQueriesEnabled }
+  return { bootProjectId, sidebarProjectId, isBootProject, activeProject, projectQueriesEnabled }
 }
 
 /** Global settings intentionally has no selected project. Everywhere else the URL id selects
@@ -141,7 +139,7 @@ function shellViewSidebar(
   flatPathname: string,
   forgeAvailable: boolean,
   sidebarProjectId: string | null,
-  sidebarBoot: boolean,
+  bootProjectId: string | null,
   registry: ProjectsResponse | undefined,
   health: HealthResponse | undefined,
 ): ReactNode {
@@ -155,7 +153,7 @@ function shellViewSidebar(
           sidebarProjectId === null
             ? null
             : (registry?.projects.find((project) => project.id === sidebarProjectId)?.name ??
-              (sidebarBoot ? (repoChipOf(health)?.name ?? null) : null))
+              (sidebarProjectId === bootProjectId ? (repoChipOf(health)?.name ?? null) : null))
         }
       />
     )
@@ -163,9 +161,9 @@ function shellViewSidebar(
   if (sidebarProjectId === null) return undefined
   return /^\/github(?:\/|$)/.test(flatPathname) && forgeAvailable ? (
     // Explicit scope, not `queryScope()`: this subtree sits above the ProjectScopeProvider.
-    <GithubSidebar scope={projectAddress({ projectId: sidebarProjectId, boot: sidebarBoot }).cacheScope} />
+    <GithubSidebar scope={sidebarProjectId} />
   ) : /^\/git(?:\/|$)/.test(flatPathname) ? (
-    <GitSidebar scope={projectAddress({ projectId: sidebarProjectId, boot: sidebarBoot }).cacheScope} />
+    <GitSidebar scope={sidebarProjectId} />
   ) : undefined
 }
 
@@ -278,11 +276,11 @@ function shellProjectRail(
   return projectsPending ? <ProjectRailPlaceholder /> : null
 }
 
-function shellProjectSlots(sidebarProjectId: string | null, sidebarBoot: boolean, queriesEnabled: boolean) {
+function shellProjectSlots(sidebarProjectId: string | null, queriesEnabled: boolean) {
   if (sidebarProjectId === null) return { hasProjects: false, taskQuickList: undefined, projectHeader: undefined, sidebarProjectId: undefined }
   return {
     hasProjects: true,
-    taskQuickList: <TaskQuickListContainer projectId={sidebarProjectId} boot={sidebarBoot} enabled={queriesEnabled} />,
+    taskQuickList: <TaskQuickListContainer projectId={sidebarProjectId} enabled={queriesEnabled} />,
     projectHeader: <SidebarProjectHeader />,
     sidebarProjectId,
   }
@@ -297,9 +295,8 @@ function useNavCounts(
   projectId: string | null,
   registry: ProjectsResponse | undefined,
   projectQueriesEnabled: boolean,
-  sidebarBoot: boolean,
 ) {
-  const projectCounts = useProjectRuns(sidebarProjectId ?? '', projectQueriesEnabled, sidebarBoot, navCounts).data
+  const projectCounts = useProjectRuns(sidebarProjectId ?? '', projectQueriesEnabled, navCounts).data
   const indexProjectId = registry !== undefined ? sidebarProjectId : (projectId !== 'default' ? projectId : null)
   const selectProjectIndexCounts = useMemo(() => indexCountsSelector(indexProjectId), [indexProjectId])
   const selectWorkspaceCounts = useMemo(() => indexCountsSelector(), [])
@@ -350,15 +347,14 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   const mobileProjects = shellMobileProjects(workspace, hostsData)
   const projectSwitch = useProjectSwitch()
   const titleContext = pageTitleContext(pathname, navigation, cockpitScreens, shellHealth?.cockpitSettingsSections)
-  const { bootProjectId, sidebarProjectId, sidebarBoot, isBootProject, activeProject, projectQueriesEnabled } =
+  const { bootProjectId, sidebarProjectId, isBootProject, activeProject, projectQueriesEnabled } =
     shellProjectScope(projectId, registry, health.data)
-  const projectSlots = shellProjectSlots(sidebarProjectId, sidebarBoot, projectQueriesEnabled)
+  const projectSlots = shellProjectSlots(sidebarProjectId, projectQueriesEnabled)
   const { projectCounts, workspaceCounts } = useNavCounts(
     sidebarProjectId,
     projectId,
     registry,
     projectQueriesEnabled,
-    sidebarBoot,
   )
   const selectTitle = useCallback((runs: RunSummary[]): ShellTitleRun | undefined => {
     const run = runs.find((row) => row.id === titleContext.taskId)
@@ -366,11 +362,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
   }, [titleContext.taskId])
   const selectedTitle = useProjectRuns(
     projectId ?? '',
-    // Wait for the registry to identify the project before choosing the boot/non-boot cache
-    // key. Health can arrive first; fetching then would briefly populate a project-scoped key
-    // for the boot project before switching to the authoritative `default` key.
     activeProject !== undefined && titleContext.taskId !== null,
-    isBootProject,
     selectTitle,
   ).data
 
@@ -396,7 +388,7 @@ export function AppShellContainer({ children }: { children: ReactNode }) {
     flatPathname,
     forgeAvailable,
     sidebarProjectId,
-    sidebarBoot,
+    bootProjectId,
     registry,
     shellHealth,
   )

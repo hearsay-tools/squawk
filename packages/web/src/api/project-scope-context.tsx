@@ -3,16 +3,15 @@ import { createContext, useContext, useLayoutEffect, useMemo, type ReactNode } f
 import { API_PREFIX, getApiBaseUrl, getApiScope, setApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 
 /**
- * The React face of the project scope (multi-project spec, step 3.1): components read
- * `{projectId, apiBase}` from context; the module-level client seam (project-scope.ts) is kept
- * in sync by the provider. Step 3.2 mounts the provider from the `/p/:projectId` URL param —
- * until then nothing mounts it, the default below applies, and the app is byte-identical to the
- * pre-workspace cockpit.
+ * The React face of the project scope: components read `{projectId, apiBase}` from context,
+ * and `ProjectScopeProvider` keeps the module-level client seam (`project-scope.ts`) in sync.
+ * Every routed `/p/:projectId` page mounts the provider with its real project id (boot included);
+ * `null` is only the unmounted/workspace fallback.
  */
 export interface ProjectScope {
-  /** The registered project id from the URL, or null when unscoped (the boot project). */
+  /** The registered project id from the URL, or null when unmounted / on workspace routes. */
   projectId: string | null
-  /** `/api/p/<id>` when scoped, `/api` when not — for the rare caller that builds URLs itself. */
+  /** `/api/p/<id>` when scoped, `/api` when unmounted — for the rare caller that builds URLs itself. */
   apiBase: string
 }
 
@@ -20,8 +19,7 @@ const UNSCOPED: ProjectScope = { projectId: null, apiBase: API_PREFIX }
 
 export const ProjectScopeContext = createContext<ProjectScope>(UNSCOPED)
 
-/** The active scope. Outside a provider this is the unscoped default, not an error — that IS
- *  the boot project's normal state until 3.2 mounts the provider. */
+/** The active scope. Outside a provider this returns the unmounted/workspace fallback (`null`). */
 export function useProjectScope(): ProjectScope {
   return useContext(ProjectScopeContext)
 }

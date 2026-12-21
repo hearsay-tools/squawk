@@ -388,7 +388,6 @@ export const configureLiveSession = coordinator.configure
 export const subscribeLive = coordinator.subscribe
 export const invalidateLiveReads = coordinator.invalidateReads
 export const resyncLive = coordinator.resync
-export const liveBootProject = coordinator.bootProject
 export const liveTransport = coordinator.transport
 export const onLiveTransport = coordinator.onTransport
 

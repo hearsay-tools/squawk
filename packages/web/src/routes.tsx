@@ -25,6 +25,7 @@ import { Navigate as ScopedNavigate, Redirect, pathnameProjectId, stripProjectPr
 import { ActivityLoading } from './routes/activity/activity-loading'
 import { GithubLoading } from './routes/github/github-loading'
 import { NewTaskRoute } from './routes/new-task'
+import { migrateLegacyBootDraft } from './routes/new-task-draft'
 import { NoProjectsRoute } from './routes/no-projects'
 import { NotFoundRoute } from './routes/not-found'
 import { RepoGitLoading } from './routes/repo-git/repo-git-loading'
@@ -208,16 +209,11 @@ function ProjectScopeRoute() {
     return <ScopeResolving />
   }
 
-  // The BOOT project mounts UNSCOPED (projectId null): the step-3.1 invariant keeps its API
-  // requests byte-identical to the pre-workspace cockpit — the protected legacy `/api/*`
-  // surface — and its cache under the same `'default'`-led keys the shell chrome (which
-  // renders outside this provider) already uses. Only non-boot projects pay the `/api/p/<id>`
-  // prefix. Links carry the URL prefix either way (project-router falls back to the URL).
-  const scopeId =
-    projects.data?.bootProject !== null && projects.data?.bootProject === projectId ? null : projectId
+  const bootProject = projects.data !== undefined ? projects.data.bootProject : health.data?.bootProject
+  if (bootProject !== undefined) migrateLegacyBootDraft(bootProject)
 
   return (
-    <ProjectScopeProvider projectId={scopeId}>
+    <ProjectScopeProvider projectId={projectId}>
       {/* React Router keeps the matched child mounted when only this parent param changes.
           Project-local queries and mount-time state must instead start from the project the URL
           now names. Key the child boundary (not the provider, whose unmount resets API scope). */}

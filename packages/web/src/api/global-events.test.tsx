@@ -1744,12 +1744,13 @@ describe('useGlobalEvents — project scoping (multi-project spec, step 3.1)', (
   })
 
   it('patches the stamped project\'s run list, never another project\'s (#129)', () => {
-    // Sidebar groups keep their own list caches. A boot-stamped run arriving while another
-    // project is the mounted scope must land in the boot group's `default` key — the one
-    // `useProjectRuns(..., boot)` reads — and must not insert into the active project's list.
+    // Sidebar groups keep their own list caches keyed by project id. A boot-stamped run arriving
+    // while another project is the mounted scope lands only in `[BOOT, 'runs', 'list']`, without
+    // touching the active project's list or the unmounted `'default'` alias.
     setApiScope('other-project')
     const otherRun = runRecord('theirs')
     client.setQueryData<ApiRun[]>(['default', 'runs', 'list'], [])
+    client.setQueryData<ApiRun[]>([BOOT, 'runs', 'list'], [])
     client.setQueryData<ApiRun[]>(['other-project', 'runs', 'list'], [otherRun])
     const { source } = mount()
 
@@ -1758,9 +1759,10 @@ describe('useGlobalEvents — project scoping (multi-project spec, step 3.1)', (
     expect(client.getQueryData<ApiRun[]>(['other-project', 'runs', 'list'])?.map((r) => r.id)).toEqual([
       'theirs',
     ])
-    expect(client.getQueryData<ApiRun[]>(['default', 'runs', 'list'])?.map((r) => r.id)).toEqual([
+    expect(client.getQueryData<ApiRun[]>([BOOT, 'runs', 'list'])?.map((r) => r.id)).toEqual([
       'boot-run',
     ])
+    expect(client.getQueryData<ApiRun[]>(['default', 'runs', 'list'])).toEqual([])
   })
 
   it('patches a non-boot list while unscoped, without touching the boot list (#129)', () => {
@@ -1778,11 +1780,12 @@ describe('useGlobalEvents — project scoping (multi-project spec, step 3.1)', (
     ])
   })
 
-  it('aliases boot from the registry when health has not answered yet', () => {
+  it('bridges boot from the registry when unmounted and health has not answered yet', () => {
     client.removeQueries({ queryKey: queryKeys.health })
     client.setQueryData(workspaceQueryKeys.projects, { bootProject: BOOT, projects: [], projectsDir: '/' })
-    setApiScope('other-project')
+    setApiScope(null)
     client.setQueryData<ApiRun[]>(['default', 'runs', 'list'], [])
+    client.setQueryData<ApiRun[]>([BOOT, 'runs', 'list'], [])
     client.setQueryData<ApiRun[]>(['other-project', 'runs', 'list'], [runRecord('theirs')])
     const { source } = mount()
 
@@ -1791,15 +1794,16 @@ describe('useGlobalEvents — project scoping (multi-project spec, step 3.1)', (
     expect(client.getQueryData<ApiRun[]>(['other-project', 'runs', 'list'])?.map((r) => r.id)).toEqual([
       'theirs',
     ])
+    expect(client.getQueryData<ApiRun[]>([BOOT, 'runs', 'list'])?.map((r) => r.id)).toEqual([
+      'boot-run',
+    ])
     expect(client.getQueryData<ApiRun[]>(['default', 'runs', 'list'])?.map((r) => r.id)).toEqual([
       'boot-run',
     ])
   })
 
-  it('writes a boot-stamped run to both default and the boot id when the boot project is scoped', () => {
-    // Registry error path: `/p/<boot>` mounts scoped under the real id, so the main view
-    // reads `[bootId, 'runs', 'list']` while sidebar groups (when present) still alias boot
-    // to `'default'`. Both entries must receive the event.
+  it('writes a boot-stamped run only to the boot id when mounted, while unmounted bridges default', () => {
+    // Mounted routes mount every project (boot included) under its real id with no dual-key fanout.
     setApiScope(BOOT)
     client.setQueryData<ApiRun[]>(['default', 'runs', 'list'], [])
     client.setQueryData<ApiRun[]>([BOOT, 'runs', 'list'], [])
@@ -1807,11 +1811,21 @@ describe('useGlobalEvents — project scoping (multi-project spec, step 3.1)', (
 
     source.emit('run-summary', stampedRun(runRecord('boot-run'), BOOT))
 
-    expect(client.getQueryData<ApiRun[]>(['default', 'runs', 'list'])?.map((r) => r.id)).toEqual([
-      'boot-run',
-    ])
     expect(client.getQueryData<ApiRun[]>([BOOT, 'runs', 'list'])?.map((r) => r.id)).toEqual([
       'boot-run',
+    ])
+    expect(client.getQueryData<ApiRun[]>(['default', 'runs', 'list'])).toEqual([])
+
+    // Unmounted callers (`getApiScope() === null`) keep the Q3 `[boot, 'default']` bridge.
+    setApiScope(null)
+    source.emit('run-summary', stampedRun(runRecord('unmounted-run'), BOOT))
+
+    expect(client.getQueryData<ApiRun[]>([BOOT, 'runs', 'list'])?.map((r) => r.id)).toEqual([
+      'boot-run',
+      'unmounted-run',
+    ])
+    expect(client.getQueryData<ApiRun[]>(['default', 'runs', 'list'])?.map((r) => r.id)).toEqual([
+      'unmounted-run',
     ])
   })
 })
@@ -1969,6 +1983,24 @@ describe('useGlobalEvents — reconcile doctrine', () => {
       }))
     })
     await waitFor(() => expect(view.result.current.data?.tabGroups[0]?.tabs[0]?.id).toBe('a1'))
+  })
+
+  it('canonicalizes default-stamped cockpit-items-changed events to the boot slug when mounted', async () => {
+    setApiScope(BOOT)
+    const { source } = mount()
+    await act(async () => source.open())
+    const itemsKey = queryKeys.runs.cockpitItems('r1', BOOT)
+    const defaultItemsKey = queryKeys.runs.cockpitItems('r1', 'default')
+    const artifactsKey = [BOOT, 'runs', 'artifacts', 'r1'] as const
+    client.setQueryData(itemsKey, { lines: [], tabGroups: [] })
+    client.setQueryData(defaultItemsKey, { lines: [], tabGroups: [] })
+    client.setQueryData(artifactsKey, { artifacts: [] })
+
+    source.emit('cockpit-items-changed', JSON.stringify({ projectId: 'default', runId: 'r1', invalidateArtifacts: true }))
+
+    expect(client.getQueryState(itemsKey)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(artifactsKey)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(defaultItemsKey)?.isInvalidated).toBe(false)
   })
 
   it.each(['cold', 'warm'] as const)(
@@ -2589,7 +2621,7 @@ describe('live run list responses overlapping newer workspace events (#795)', ()
     })
     function LiveHandoff() {
       useGlobalEvents(usage)
-      const list = useProjectRuns(project, true, scope === 'boot-alias')
+      const list = useProjectRuns(scope === 'boot-alias' ? 'default' : project, true)
       const detail = useRun(record.id)
       return <MemoryRouter initialEntries={[`/p/${project}/tasks/${record.id}`]}>
         <TaskQuickList runs={list.data ?? []} origin="all" taskFilters={[]} onOriginChange={() => undefined} now={Date.parse(record.createdAt)} />
@@ -2646,18 +2678,18 @@ describe('ordinary run events while authoritative lists are fetching (#795)', ()
     await waitFor(() => expect(list.result.current.data).toEqual(deleted ? [] : [newerRow]))
   })
 
-  it('keeps both inactive boot aliases fresh without fetching for absent observers', async () => {
+  it('keeps the inactive boot project list fresh without fetching for absent observers', async () => {
     const record = runRecord('r1')
     client.setQueryData(['default', 'runs', 'list'], [record])
     client.setQueryData([BOOT, 'runs', 'list'], [record])
     setApiScope('other')
     const { source } = mount()
     source.emit('run-summary', stampedRun({ ...record, notify: true }))
-    expect(client.getQueryData<ApiRun[]>(['default', 'runs', 'list'])?.[0]?.notify).toBe(true)
     expect(client.getQueryData<ApiRun[]>([BOOT, 'runs', 'list'])?.[0]?.notify).toBe(true)
+    expect(client.getQueryData<ApiRun[]>(['default', 'runs', 'list'])?.[0]?.notify).toBeUndefined()
     source.emit('run-deleted', stampedDeleted(record.id, BOOT))
-    expect(client.getQueryData(['default', 'runs', 'list'])).toEqual([])
     expect(client.getQueryData([BOOT, 'runs', 'list'])).toEqual([])
+    expect(client.getQueryData(['default', 'runs', 'list'])).toEqual([record])
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
@@ -2861,7 +2893,7 @@ describe('archive flush and failed recovery freshness (#795)', () => {
     fetchMock.mockReset().mockReturnValueOnce(stale.promise).mockReturnValue(fresh.promise)
     if (!cold) client.setQueryData(key, [record, unrelated])
     const flushFrame = captureFrame()
-    const list = renderHook(() => useProjectRuns(project, true, scope === 'boot-alias'), { wrapper })
+    const list = renderHook(() => useProjectRuns(scope === 'boot-alias' ? 'default' : project, true), { wrapper })
     if (!cold) await act(async () => { void client.invalidateQueries({ queryKey: key, exact: true }) })
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const stream = mount()
@@ -2960,11 +2992,12 @@ describe('archive flush and failed recovery freshness (#795)', () => {
 
 describe('failed cold recovery with no enabled reader (#795)', () => {
   it('keeps the obligation stale without a background fetch until the disabled reader returns', async () => {
+    setApiScope(BOOT)
     client.setDefaultOptions({ queries: { ...client.getDefaultOptions().queries, retry: false } })
     const record = runRecord('r1')
     const stale = deferredResponse(), fresh = deferredResponse()
     fetchMock.mockReturnValueOnce(stale.promise).mockRejectedValueOnce(new Error('offline')).mockReturnValue(fresh.promise)
-    const list = renderHook(({ enabled }) => useProjectRuns(BOOT, enabled, true), { wrapper, initialProps: { enabled: true } })
+    const list = renderHook(({ enabled }) => useProjectRuns(BOOT, enabled), { wrapper, initialProps: { enabled: true } })
     expect(list.result.current.data).toBeUndefined() // subscribe to data as well as the error state
     const { source } = mount()
     source.emit('run-summary', stampedRun({ ...record, notify: true }))
@@ -2988,7 +3021,7 @@ describe('incomplete inactive snapshots remain stale across live patches (#795)'
     (['invalidate', 'first-open', 'reconnect'] as const).flatMap(boundary =>
       (['update', 'delete', 'archive'] as const).map(kind => ({ alias, boundary, kind }))))
   )('$alias $boundary $kind preserves missed-history reconciliation until enabled', async ({ alias, boundary, kind }) => {
-    setApiScope('other')
+    setApiScope(alias === 'default' ? null : 'other')
     client.setQueryData(workspaceQueryKeys.projects, { bootProject: BOOT, projects: [] })
     const record = runRecord('r1'), missedDeletion = runRecord('removed-while-offline')
     const newer = { ...record, title: 'Latest', archived: kind === 'archive' }
@@ -3000,7 +3033,7 @@ describe('incomplete inactive snapshots remain stale across live patches (#795)'
     let frame: FrameRequestCallback | undefined
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frame = callback; return 1 })
     vi.stubGlobal('cancelAnimationFrame', vi.fn())
-    const list = renderHook(({ enabled }) => useProjectRuns(BOOT, enabled, alias === 'default'), { wrapper, initialProps: { enabled: false } })
+    const list = renderHook(({ enabled }) => useProjectRuns(alias === 'default' ? 'default' : BOOT, enabled), { wrapper, initialProps: { enabled: false } })
     const { source } = mount()
     if (boundary === 'invalidate') await act(async () => { await client.invalidateQueries({ queryKey: key, exact: true, refetchType: 'none' }) })
     else {

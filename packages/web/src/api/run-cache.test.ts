@@ -5,26 +5,24 @@ import { makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-fact
 import { summaryOf } from '@/test/run-summary-fixture'
 import { projectAddress, runAddress } from './run-address'
 import { createRunCacheWriter } from './run-cache'
-import { configureLiveSession, resetLiveSession } from './live-coordinator'
 
 afterEach(() => setApiScope(null))
 
 describe('run cache ownership', () => {
   it.each([
-    { name: 'scoped', options: {}, projectId: 'active', scope: 'active' },
-    { name: 'explicit', options: { projectId: 'other' }, projectId: 'other', scope: 'other' },
-    { name: 'boot', options: { projectId: 'boot', boot: true }, projectId: 'boot', scope: 'default' },
-    { name: 'project switch mid-flight', options: {}, projectId: 'active', scope: 'active' },
-  ])('$name keeps receipt writes and rollback in the captured cache', async ({ name, options, projectId, scope }) => {
+    { name: 'scoped', options: {}, projectId: 'active' },
+    { name: 'explicit', options: { projectId: 'other' }, projectId: 'other' },
+    { name: 'project switch mid-flight', options: {}, projectId: 'active' },
+  ])('$name keeps receipt writes and rollback in the captured cache', async ({ name, options, projectId }) => {
     setApiScope('active')
     const address = runAddress('r', options)
-    expect(address).toEqual({ projectId, cacheScope: scope, runId: 'r' })
-    expect(projectAddress(options)).toEqual({ projectId, cacheScope: scope })
+    expect(address).toEqual({ projectId, runId: 'r' })
+    expect(projectAddress(options)).toEqual({ projectId })
     const client = new QueryClient()
     const writer = createRunCacheWriter(client)
     const original = makeRunRecord({ id: 'r', title: 'before' })
-    const list = [scope, 'runs', 'list']
-    const detail = [scope, 'runs', 'detail', 'r']
+    const list = [projectId, 'runs', 'list']
+    const detail = [projectId, 'runs', 'detail', 'r']
     client.setQueryData(list, [summaryOf(original)])
     client.setQueryData(detail, original)
     const pending = writer.patchRead(address, true)
@@ -54,22 +52,6 @@ describe('run cache ownership', () => {
       [{ queryKey: ['other', 'runs'] }],
       [{ queryKey: ['after', 'runs'] }],
     ])
-  })
-
-  it('invalidates the boot slug, its default alias and the late current scope for a boot-project send', async () => {
-    configureLiveSession({ bootProject: 'boot', apiBase: '' })
-    setApiScope(null)
-    const address = runAddress('r', { projectId: 'boot' })
-    const client = new QueryClient()
-    const invalidate = vi.spyOn(client, 'invalidateQueries')
-    setApiScope('next')
-    await createRunCacheWriter(client).invalidateAfter('send', address)
-    expect(invalidate.mock.calls).toEqual([
-      [{ queryKey: ['boot', 'runs'] }],
-      [{ queryKey: ['default', 'runs'] }],
-      [{ queryKey: ['next', 'runs'] }],
-    ])
-    resetLiveSession()
   })
 
   it('invalidates one scope for continue and send inside the run project', async () => {

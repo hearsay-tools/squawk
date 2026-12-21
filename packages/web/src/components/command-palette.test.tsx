@@ -202,12 +202,21 @@ function renderPalette({
   extraRoutes?: Record<string, unknown>
 } = {}) {
   if (theme) localStorage.setItem(THEME_STORAGE_KEY, theme)
+  const bootProject = projects[0]?.id ?? 'default'
+  const scopedBootRoutes = bootProject === 'default'
+    ? {}
+    : {
+        [`/api/v1/p/${bootProject}/run-summaries`]: runs,
+        [`/api/v1/p/${bootProject}/runner-skills?runner=claude`]: { runner: 'claude', skills, problems: [], source: 'live' },
+        [`/api/v1/p/${bootProject}/ui-state`]: uiState,
+      }
   serve({
     '/api/v1/run-summaries': runs,
     '/api/v1/runner-skills?runner=claude': { runner: 'claude', skills, problems: [], source: 'live' },
     '/api/v1/health': health(forge, automations, reports, activity),
     '/api/v1/ui-state': uiState,
-    '/api/v1/projects': { projects, bootProject: projects[0]?.id ?? 'default', projectsDir: '/repos' },
+    '/api/v1/projects': { projects, bootProject, projectsDir: '/repos' },
+    ...scopedBootRoutes,
     '/api/v1/workspace/runs-index': {
       runs: indexed,
       referenceStatuses: {},
@@ -643,6 +652,7 @@ describe('Tasks group', () => {
     })
     openWith({ metaKey: true })
     await screen.findByText('Fix the flaky test')
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/v1/p/cezar/run-summaries'))).toBe(true)
 
     const tasks = [...document.querySelectorAll('[data-slot="palette-task"]')]
     expect(tasks.map((task) => task.getAttribute('data-run-id'))).toEqual(['r-new', 'r-old'])

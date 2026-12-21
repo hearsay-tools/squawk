@@ -772,7 +772,13 @@ function resolvePaletteScope(
   }
   if (registry !== undefined) {
     if (registry.bootProject !== null) {
-      return { fallbackProjectId: registry.bootProject, queryProjectId: undefined, fetchProjectQueries: true, hasProjectScope: true, runsProjectId: registry.bootProject }
+      return {
+        fallbackProjectId: registry.bootProject,
+        queryProjectId: registry.bootProject,
+        fetchProjectQueries: true,
+        hasProjectScope: true,
+        runsProjectId: registry.bootProject,
+      }
     }
     const fallbackProjectId =
       orderProjects(registry.projects, null, projectOrder).find((project) => project.status !== 'missing')?.id ?? null
@@ -788,7 +794,7 @@ function resolvePaletteScope(
   const hasBootProject = health !== undefined && health.bootProject !== null
   return {
     fallbackProjectId: health?.bootProject ?? 'default',
-    queryProjectId: undefined,
+    queryProjectId: health?.bootProject ?? undefined,
     fetchProjectQueries: hasBootProject,
     hasProjectScope: health === undefined ? canCreateTask : hasBootProject,
     runsProjectId: null,

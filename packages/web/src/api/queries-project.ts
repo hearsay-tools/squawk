@@ -2,7 +2,6 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { normalizeSidebarLimits } from '@open-mercato/cezar-api-client/contract/workspace'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type { SessionContextRole, SetAgentConfigInput, SetSessionContextInput } from '@open-mercato/cezar-api-client'
-import { projectAddress } from './run-address'
 import { queryKeys } from './query-keys'
 import {
   getAgentConfig,
@@ -107,8 +106,7 @@ export function useWorktrees() {
 }
 
 /**
- * `useWorktrees` for an EXPLICIT scope (`'default'` for the boot project, the id otherwise — the
- * `useProjectRuns` convention). The Git sidebar renders in the shell, above the
+ * `useWorktrees` for an EXPLICIT project scope. The Git sidebar renders in the shell, above the
  * `ProjectScopeProvider`, so `queryScope()` there still names the previous project. Shares
  * `queryKeys.worktrees`' entry for the project on screen, so the global stream's worktrees
  * invalidation keeps it live.
@@ -125,11 +123,10 @@ export function useProjectWorktrees(scope: string) {
   })
 }
 
-/** Explicit scope for shell consumers above ProjectScopeProvider. Boot shares its cache
- * with routed settings; capture the request scope before any asynchronous work. */
-export function useProjectUiState(projectId: string, enabled = true, boot = false) {
+/** Explicit scope for shell consumers above ProjectScopeProvider, sharing the routed cache key. */
+export function useProjectUiState(projectId: string, enabled = true) {
   return useQuery({
-    queryKey: [projectAddress({ projectId, boot }).cacheScope, 'ui-state'] as const,
+    queryKey: [projectId, 'ui-state'] as const,
     queryFn: ({ signal }) => getUiState({ signal }, projectId),
     // Cached state may come from an older server or predate validation. Keep the bag open.
     select: state => state.sidebarLimits === undefined ? state : { ...state, sidebarLimits: normalizeSidebarLimits(state.sidebarLimits) },

@@ -145,8 +145,8 @@ export function ProjectMenu({ projectId, onNavigate, triggerRef, triggerClassNam
   const [marking, setMarking] = useState(false)
   const { bootId, project, root } = menuProjectIdentity(registry, health, projectId)
   const runsEnabled = projectId !== null && (projectId !== 'default' || bootId !== null)
-  const runs = useProjectRuns(projectId ?? 'default', runsEnabled, bootId !== null && projectId === bootId)
-  const seen = useMarkRunSeen(projectAddress({ projectId: projectId ?? 'default', boot: projectId === bootId }))
+  const runs = useProjectRuns(projectId ?? 'default', runsEnabled)
+  const seen = useMarkRunSeen(projectAddress({ projectId: projectId ?? 'default' }))
   const currentProject = useRef(projectId)
   currentProject.current = projectId
   const local = health.data?.capabilities.localHandoff === true

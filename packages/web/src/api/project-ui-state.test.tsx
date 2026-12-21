@@ -41,7 +41,7 @@ it('captures late read scope while switching projects and ignores ambient scope'
   expect(requested).toEqual(['/api/v1/p/shop/ui-state', '/api/v1/p/other/ui-state'])
 })
 
-it('disabled demand does not fetch until expanded and boot shares the default cache', async () => {
+it('disabled demand does not fetch until expanded and caches under its project id', async () => {
   const client = createQueryClient()
   const requests: string[] = []
   setApiTransport(async (url) => {
@@ -49,7 +49,7 @@ it('disabled demand does not fetch until expanded and boot shares the default ca
     return json({ sidebarLimits: { overall: 2 } })
   })
   function Read({ enabled }: { enabled: boolean }) {
-    const result = useProjectUiState('boot', enabled, true)
+    const result = useProjectUiState('boot', enabled)
     return <output>{result.data?.sidebarLimits?.overall ?? 'loading'}</output>
   }
   const tree = (enabled: boolean) => <QueryClientProvider client={client}><Read enabled={enabled} /></QueryClientProvider>
@@ -58,5 +58,5 @@ it('disabled demand does not fetch until expanded and boot shares the default ca
   rendered.rerender(tree(true))
   await waitFor(() => expect(screen.getByRole('status').textContent).toBe('2'))
   expect(requests).toEqual(['/api/v1/p/boot/ui-state'])
-  expect(client.getQueryData(['default', 'ui-state'])).toMatchObject({ sidebarLimits: { overall: 2 } })
+  expect(client.getQueryData(['boot', 'ui-state'])).toMatchObject({ sidebarLimits: { overall: 2 } })
 })

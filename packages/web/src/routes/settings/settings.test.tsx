@@ -45,10 +45,10 @@ function serve(uiState: Record<string, unknown> = {}) {
       if (url === '/api/v1/workspace/ui-state' && method === 'GET') return json(uiState)
       if (url === '/api/v1/workspace/ui-state' && method === 'PUT')
         return json({ ...uiState, ...(body as Record<string, unknown>) })
-      if (url === '/api/v1/ui-state' && method === 'GET') return json(projectUiState)
-      if (url === '/api/v1/ui-state' && method === 'PUT')
+      if (url === '/api/v1/p/boot/ui-state' && method === 'GET') return json(projectUiState)
+      if (url === '/api/v1/p/boot/ui-state' && method === 'PUT')
         return json({ ...projectUiState, ...(body as Record<string, unknown>) })
-      if (url === '/api/v1/config') return json(AGENTS_CONFIG)
+      if (url === '/api/v1/p/boot/config') return json(AGENTS_CONFIG)
       if (url === RUNNERS_PATH) return json(RUNNERS_RESPONSE)
       if (url === '/api/v1/providers/status')
         return json({
@@ -83,9 +83,8 @@ const AGENTS_CONFIG = {
   configPath: '/acme-api/.ai/squawk/config.json',
 }
 
-/** Seeds the step-3.2 route gates — boot id (legacy redirect) + registry (known-check) — so a
- *  flat entry URL lands scoped immediately. The boot project mounts UNSCOPED, so the exact
- *  `/api/v1/*` paths this file's fetch stub matches stay byte-identical. */
+/** Seeds the route gates — boot id (legacy redirect) + registry (known-check) — so an entry
+ *  URL lands scoped immediately under `/p/boot`. */
 function gateSeededClient() {
   const client = createQueryClient()
   client.setQueryData(queryKeys.health, {
@@ -347,7 +346,7 @@ describe('the appearance section (global scope)', () => {
       })
     })
 
-    expect(requests.filter((r) => r.method === 'PUT' && r.url === '/api/v1/ui-state')).toHaveLength(0)
+    expect(requests.filter((r) => r.method === 'PUT' && r.url === '/api/v1/p/boot/ui-state')).toHaveLength(0)
 
     // Narrow is the default — the attribute must come OFF the root, not be written as data-width="narrow".
     fireEvent.click(screen.getByRole('radio', { name: 'Narrow' }))
@@ -398,10 +397,10 @@ describe('the settings split writes the right store', () => {
 
     await waitFor(() => expect(putsTo('/api/v1/workspace/ui-state')).toHaveLength(1))
     expect(putsTo('/api/v1/workspace/ui-state')[0]?.body).toEqual({ notifications: { enabled: true } })
-    expect(putsTo('/api/v1/ui-state')).toHaveLength(0)
+    expect(putsTo('/api/v1/p/boot/ui-state')).toHaveLength(0)
   })
 
-  it('agent defaults → the project-scoped /api/v1/config, never the workspace routes', async () => {
+  it('agent defaults → the project-scoped /api/v1/p/boot/config, never the workspace routes', async () => {
     await renderAt('/p/boot/settings/agent-defaults')
     const runner = await waitFor(() => {
       const el = runnerRow('[data-value="codex"]')
@@ -411,8 +410,8 @@ describe('the settings split writes the right store', () => {
 
     fireEvent.click(runner)
 
-    await waitFor(() => expect(putsTo('/api/v1/config')).toHaveLength(1))
-    expect(putsTo('/api/v1/config')[0]?.body).toEqual({ defaultRunner: 'codex' })
+    await waitFor(() => expect(putsTo('/api/v1/p/boot/config')).toHaveLength(1))
+    expect(putsTo('/api/v1/p/boot/config')[0]?.body).toEqual({ defaultRunner: 'codex' })
     expect(requests.some((r) => r.method === 'PUT' && r.url.startsWith('/api/v1/workspace/'))).toBe(false)
   })
 })

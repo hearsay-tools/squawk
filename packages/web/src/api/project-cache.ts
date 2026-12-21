@@ -1,18 +1,20 @@
 import type { QueryClient } from '@tanstack/react-query'
 import type { HealthResponse, ProjectsResponse } from '@open-mercato/cezar-api-client'
+import { getApiScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 import { queryKeys, workspaceQueryKeys } from './query-keys'
 
 export function bootProjectOf(queryClient: QueryClient): string | undefined {
-  // Registry first: sidebar groups key boot as `'default'` from `projects.bootProject`, and
-  // both caches are workspace-led (`workspaceQueryKeys.projects` and `queryKeys.health`).
   const registry = queryClient.getQueryData<ProjectsResponse>(workspaceQueryKeys.projects)
   if (registry?.bootProject === null) return undefined
   if (typeof registry?.bootProject === 'string' && registry.bootProject !== '') return registry.bootProject
   return queryClient.getQueryData<HealthResponse>(queryKeys.health)?.bootProject ?? undefined
 }
 
-/** The boot project can have both explicitly addressed and unscoped readers. */
+/** Resolve cache scope(s) for an event's `project` stamp: canonical single key when mounted
+ *  (normalizing `'default'` to the boot slug), bridging `[boot, 'default']` only when unmounted. */
 export function projectCacheScopes(client: QueryClient, project: string): string[] {
   const boot = bootProjectOf(client)
+  const canonical = project === 'default' ? (boot ?? project) : project
+  if (getApiScope() !== null) return [canonical]
   return boot && (project === boot || project === 'default') ? [boot, 'default'] : [project]
 }

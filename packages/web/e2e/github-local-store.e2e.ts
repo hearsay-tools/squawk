@@ -120,7 +120,7 @@ it.each(['local', 'gateway'])('restores saved GitHub rows, chips and filters the
     main = host?.server
     const base = host?.base ?? origin
     const page = `${base}${host ? '/h/lab' : ''}/p/${project}`
-    const api = `${base}/api/v1/${host ? 'hosts/lab/api/v1/' : ''}github`
+    const api = `${base}/api/v1/${host ? 'hosts/lab/api/v1/' : ''}p/${project}/github`
     browser = AgentBrowser.open(`store-restored-${lane}-${process.pid}`)
     browser.setViewport(1440, 900)
     browser.goto('about:blank')

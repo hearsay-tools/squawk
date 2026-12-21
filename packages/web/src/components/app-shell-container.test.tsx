@@ -1271,13 +1271,13 @@ it('does not render shell chrome for unrelated token ticks or active-task usage'
   try {
     await act(async () => vi.advanceTimersByTimeAsync(0))
     const before = renders.mock.calls.length
-    act(() => client.setQueryData(['default', 'runs', 'list'], [
+    act(() => client.setQueryData(['cezar', 'runs', 'list'], [
       { ...activeRun, tokensUsed: 55, usage: { cpuPct: 1, rssBytes: 100, procCount: 1 } },
       { ...other, tokensUsed: 88 },
     ]))
     await act(async () => vi.advanceTimersByTimeAsync(0))
     expect(renders).toHaveBeenCalledTimes(before)
-    act(() => client.setQueryData(['default', 'runs', 'list'], [{ ...activeRun, title: 'Changed task' }]))
+    act(() => client.setQueryData(['cezar', 'runs', 'list'], [{ ...activeRun, title: 'Changed task' }]))
     await act(async () => vi.advanceTimersByTimeAsync(0))
     expect(document.title).toContain('Changed task')
   } finally {
