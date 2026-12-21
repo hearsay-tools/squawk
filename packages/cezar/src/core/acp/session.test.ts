@@ -4,8 +4,8 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { waitFor } from '../harness-parity-core.testkit.ts';
-import type { AgentEvent } from '../agent-runner.ts';
+import { agentEventLog } from '../agent-event-log.testkit.ts';
+import { fileIncludes } from '../../file-text.testkit.ts';
 import type { UiEvent } from '../ui-events.ts';
 import { AcpSession, type AcpSessionOptions } from './session.ts';
 import { createDeliveryControl } from '../../../scripts/mock-delivery-control.mjs';
@@ -30,14 +30,16 @@ afterEach(async () => {
 function start(options: Partial<AcpSessionOptions> = {}, env: Record<string, string> = {}) {
   const child = spawn(process.execPath, [join(import.meta.dirname, '../../../scripts/mock-acp.mjs')], { stdio: 'pipe', env: { ...process.env, ...env } });
   children.push(child);
-  const events: AgentEvent[] = [];
+  // Waits recheck on each session event; the mock's exit fails the ones left.
+  const log = agentEventLog();
+  child.once('exit', log.settle);
   const ui: UiEvent[] = [];
   const session = new AcpSession({ input: child.stdin, output: child.stdout }, {
     backend: 'fixture-acp', clientInfo: { name: 'squawk-test', version: '1' },
-    ...options, event: event => { events.push(event); options.event?.(event); },
-    uiEvent: event => { ui.push(event); options.uiEvent?.(event); },
+    ...options, event: event => { log.push(event); options.event?.(event); },
+    uiEvent: event => { ui.push(event); options.uiEvent?.(event); log.wake(); },
   });
-  return { session, events, ui };
+  return { session, events: log.events, ui, until: log.until };
 }
 
 describe('shared ACP session over the native mock wire', () => {
@@ -214,14 +216,14 @@ it('keeps one logical turn when a steer ends the running prompt first, and sums 
 });
 
 it('maps work after the turn to an agent-started turn that asks and ends on its own', async () => {
-  const { session, ui, events } = start({ hooks: {
+  const { session, ui, events, until } = start({ hooks: {
     agentWorkEnds: (update, previous) => update.sessionUpdate === 'usage_update' && previous === 'agent_message_chunk',
   }, uiEvent: event => {
     if (event.type === 'permission.requested') expect(session.respondPermission(event.requestId, 'allow-once')).toBe(true);
   } });
   await session.initialize(); await session.open({ cwd: tmpdir() });
   await session.prompt([{ type: 'text', text: 'mock:permission-late' }]);
-  await waitFor(() => ui.filter(event => event.type === 'turn.completed').length === 2);
+  await until(() => ui.filter(event => event.type === 'turn.completed').length === 2);
   expect(ui.filter(event => event.type === 'turn.started')).toHaveLength(2);
   expect(session.agentWorking).toBe(false);
   expect(ui).toContainEqual(expect.objectContaining({ type: 'permission.resolved', optionId: 'allow-once' }));
@@ -229,10 +231,10 @@ it('maps work after the turn to an agent-started turn that asks and ends on its 
 });
 
 it('lets a prompt carry an open agent-started turn instead of starting a second one', async () => {
-  const { session, ui, events } = start({ hooks: { agentWorkEnds: () => false, permissionPolicy: () => ({ outcome: 'selected', optionId: 'allow-once' }) } });
+  const { session, ui, events, until } = start({ hooks: { agentWorkEnds: () => false, permissionPolicy: () => ({ outcome: 'selected', optionId: 'allow-once' }) } });
   await session.initialize(); await session.open({ cwd: tmpdir() });
   await session.prompt([{ type: 'text', text: 'mock:permission-late' }]);
-  await waitFor(() => events.some(event => event.type === 'text' && event.text.startsWith('Approval response: {"reply":"once"}')));
+  await until(() => events.some(event => event.type === 'text' && event.text.startsWith('Approval response: {"reply":"once"}')));
   expect(session.agentWorking).toBe(true);
   await session.prompt([{ type: 'text', text: 'mock:agent-echo joined' }]);
   expect(ui.filter(event => event.type === 'turn.started')).toHaveLength(2);
@@ -258,13 +260,13 @@ async function heldResponse(match: string) {
   return { control, env: { HSQ_MOCK_DELIVERY_CONTROL: control.path } };
 }
 
-/** Wait until the child holds the prompt response AND the parent has read the expected wire frames,
+/** Wait until the child writes its held marker AND the parent has read the expected wire frames,
  * then verify state while held, release, and return the settled prompt result. Tracking `pending`
  * upfront prevents an unhandled rejection if an assertion throws before release. */
 async function whileHeld<T>(
-  control: { held(): boolean; release(): void },
+  control: { path: string; release(): void },
   pending: Promise<T>,
-  ready: () => boolean,
+  ready: () => Promise<void>,
   assertHeld: () => void,
 ): Promise<T> {
   let settled: { ok: true; value: T } | { ok: false; error: unknown } | undefined;
@@ -272,14 +274,13 @@ async function whileHeld<T>(
     value => { settled = { ok: true, value }; },
     error => { settled = { ok: false, error }; },
   );
+  // A prompt that settles before release fails the wait instead of the held marker.
+  const early = tracked.then(() => {
+    if (!settled!.ok) throw settled!.error;
+    throw new Error('ACP prompt resolved before its held response was released');
+  });
   try {
-    await waitFor(() => {
-      if (settled) {
-        if (!settled.ok) throw settled.error;
-        throw new Error('ACP prompt resolved before its held response was released');
-      }
-      return control.held() && ready();
-    });
+    await Promise.race([early, fileIncludes(`${control.path}.held`, '').then(ready)]);
     assertHeld();
   } catch (error) {
     control.release();
@@ -294,14 +295,14 @@ async function whileHeld<T>(
 describe('acknowledging a prompt that opens a turn', () => {
   it('acknowledges at the turn\'s first agent work, while its response is still held', async () => {
     const { control, env } = await heldResponse('first-work');
-    const { session, events, ui } = start({}, env);
+    const { session, events, ui, until } = start({}, env);
     await session.initialize(); await session.open({ cwd: tmpdir() });
     let acknowledged = false;
     const response = session.prompt([{ type: 'text', text: 'Inspect first-work' }], () => { acknowledged = true; });
     const result = await whileHeld(
       control,
       response,
-      () => events.some(event => event.type === 'text' && event.text.includes('Inspect first-work')),
+      () => until(() => events.some(event => event.type === 'text' && event.text.includes('Inspect first-work'))),
       () => {
         expect(acknowledged).toBe(true);
         expect(ui.filter(event => event.type === 'turn.completed')).toEqual([]);
@@ -323,7 +324,7 @@ describe('acknowledging a prompt that opens a turn', () => {
     const dir = await mkdtemp(join(tmpdir(), 'squawk-acp-quiet-')); dirs.push(dir);
     let acknowledged = false;
     let next: Promise<unknown> | undefined;
-    const { session, events, ui } = start({ uiEvent: event => {
+    const { session, events, ui, until } = start({ uiEvent: event => {
       if (event.type === 'turn.completed' && !next) next = session.prompt([{ type: 'text', text: 'Inspect next-turn' }], () => { acknowledged = true; });
     } }, env);
     await session.initialize(); await session.open({ cwd: dir });
@@ -332,7 +333,7 @@ describe('acknowledging a prompt that opens a turn', () => {
     await whileHeld(
       control,
       next!,
-      () => events.some(event => event.type === 'text' && event.text.includes('Inspect next-turn')),
+      () => until(() => events.some(event => event.type === 'text' && event.text.includes('Inspect next-turn'))),
       () => {
         expect(acknowledged).toBe(true);
         expect(ui.filter(event => event.type === 'turn.completed')).toHaveLength(1);
@@ -360,17 +361,17 @@ describe('acknowledging a prompt that opens a turn', () => {
 
   it('acknowledges a prompt that joins an agent-started turn only at its response', async () => {
     const { control, env } = await heldResponse('joined');
-    const { session, events } = start({ hooks: { agentWorkEnds: () => false, permissionPolicy: () => ({ outcome: 'selected', optionId: 'allow-once' }) } }, env);
+    const { session, events, until } = start({ hooks: { agentWorkEnds: () => false, permissionPolicy: () => ({ outcome: 'selected', optionId: 'allow-once' }) } }, env);
     await session.initialize(); await session.open({ cwd: tmpdir() });
     await session.prompt([{ type: 'text', text: 'mock:permission-late' }]);
-    await waitFor(() => events.some(event => event.type === 'text' && event.text.startsWith('Approval response: {"reply":"once"}')));
+    await until(() => events.some(event => event.type === 'text' && event.text.startsWith('Approval response: {"reply":"once"}')));
     expect(session.agentWorking).toBe(true);
     let acknowledged = false;
     const response = session.prompt([{ type: 'text', text: 'mock:agent-echo joined' }], () => { acknowledged = true; });
     await whileHeld(
       control,
       response,
-      () => events.some(event => event.type === 'text' && event.text.includes('joined')),
+      () => until(() => events.some(event => event.type === 'text' && event.text.includes('joined'))),
       () => { expect(acknowledged).toBe(false); },
     );
     expect(acknowledged).toBe(true);

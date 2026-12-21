@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { AgentEvent, AgentSession } from '../../core/agent-runner.ts';
 import { SessionEndedBeforeAcknowledgement } from '../../core/agent-runner-values.ts';
-import { waitFor } from '../../core/harness-parity-core.testkit.ts';
+import { agentEventLog } from '../../core/agent-event-log.testkit.ts';
 import { observationClock } from '../../core/observation-clock.testkit.ts';
 import { OpencodeServerRunner } from './opencode-server-runner.ts';
 import { opencodeRunner } from './definition.ts';
@@ -29,21 +29,22 @@ afterEach(async () => {
 });
 function start() {
   const dir = mkdtempSync(join(tmpdir(), 'opencode-skill-'));
-  const events: AgentEvent[] = [];
+  const log = agentEventLog();
   const ui: UiEvent[] = [];
   const session = new OpencodeServerRunner({ bin, timeoutMs: 0 }).startSession(
     { cwd: dir, toolGrant: UNSET_TOOL_GRANT, userPrompt: 'inspect the tree' },
-    event => events.push(event), { onUiEvent: event => ui.push(event) },
+    log.push, log.options({ onUiEvent: event => ui.push(event) }),
   );
+  void session.result.catch(() => undefined).finally(log.settle);
   owned.push({ dir, session });
-  return { dir, session, events, ui };
+  return { dir, session, events: log.events, ui, until: log.until };
 }
 const ends = (events: AgentEvent[]) => events.filter(event => event.type === 'turn-end').length;
 const skill = (args: string, id = 'probe-project') => [{ type: 'skill' as const, id, args }];
 
 it.each(['drop', 'headers-timeout'] as const)('keeps a command alive after %s and beyond 300 seconds, then completes from SSE', async mode => {
-  const { dir, session, events } = start();
-  await waitFor(() => ends(events) === 1);
+  const { dir, session, events, until } = start();
+  await until(() => ends(events) === 1);
   const gate = join(dir, 'release');
   // Fake the parent deadline clock; the child waits on a file, so no wall-clock race decides completion.
   const clock = observationClock(delay => delay !== undefined && delay >= 300_000);
@@ -66,13 +67,13 @@ it.each(['drop', 'headers-timeout'] as const)('keeps a command alive after %s an
   expect(ends(events)).toBe(1);
   expect(events.filter(event => event.type === 'error')).toEqual([]);
   writeFileSync(gate, '');
-  await waitFor(() => ends(events) === 2);
+  await until(() => ends(events) === 2);
   expect(events.some(event => event.type === 'text' && event.text.includes('TRIGGER-FIXTURE'))).toBe(true);
 });
 
 it.each(['end', 'interrupt', 'exit'] as const)('rejects an unacknowledged skill on %s and settles the session', async action => {
-  const { session, events } = start();
-  await waitFor(() => ends(events) === 1);
+  const { session, events, until } = start();
+  await until(() => ends(events) === 1);
   const ack = session.sendAgentMessage(skill('mock:skill-no-ack'));
   expect(ack).not.toBe(false);
   const rejected = expect(ack).rejects.toBeInstanceOf(SessionEndedBeforeAcknowledgement);
@@ -83,12 +84,12 @@ it.each(['end', 'interrupt', 'exit'] as const)('rejects an unacknowledged skill 
 });
 
 it.each(['http', 'sse'] as const)('fails an agent skill on a %s error before acknowledgement', async transport => {
-  const { session, events, ui } = start();
-  await waitFor(() => ends(events) === 1);
+  const { session, events, ui, until } = start();
+  await until(() => ends(events) === 1);
   const ack = session.sendAgentMessage(skill(transport === 'http' ? 'mock:http-error-only' : 'mock:skill-sse-error', transport === 'http' ? 'probe-missing' : 'probe-project'));
   expect(ack).not.toBe(false);
   await expect(ack).rejects.toThrow();
-  await waitFor(() => ends(events) === 2);
+  await until(() => ends(events) === 2);
   expect(events.filter(event => event.type === 'error')).toHaveLength(1);
   expect(ui.some(event => event.type === 'session.error')).toBe(true);
   expect(ui.filter(event => event.type === 'turn.completed')).toHaveLength(2);
