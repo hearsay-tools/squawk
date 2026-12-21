@@ -5,7 +5,7 @@ Status: draft
 
 Delete the per-task handoff journal (`runs/<id>.handoff.md`, spec 007) and everything that
 writes, injects or reads it. Give agents one optional folder that outlives the session
-(`HSQ_TASK_DIR`), and tell them about Squawk autosave commits from Git, not from a file.
+(`HSQ_TASK_DIR`), and tell them about Squawk autosave commits with a Squawk notice, not a file.
 
 Why: an audit of the last 100 runs in this project and 100 in Squeal (2026-12-21, checked again
 on 237 runs by two independent reviewers) found:
@@ -15,9 +15,10 @@ on 237 runs by two independent reviewers) found:
   project (3.1 MB in 100 runs, 2.9 MB of it from review workers' 45 KB context file).
 - All 128 continuations resumed the native session, so the block never carried a Progress log,
   Resume notes or Squawk records.
-- Agents spent 3.0–4.9% of their tool calls on the journal; review workers spent none. 13 of 17
-  multi-session runs here never read it. One long-lived root (`@1825` in Squeal) used it as memory
-  and grew it to 180 KB by appending, past the 64 KiB injection cap.
+- Agents spent an estimated 3.0–4.9% of their tool calls on the journal (calls that name the file);
+  review workers spent none. Of the 19 multi-session runs in this project's cohort, about half never
+  read it again. One long-lived root (`@1825` in Squeal) used it as memory and grew it to 180 KB by
+  appending, past the 64 KiB injection cap.
 - The operator never opens the cockpit Notes panel. No run called `task_status includeHandoff`,
   `GET /runs/:id/handoff` or `POST /runs/:id/pr` in the window.
 - The one case the journal exists for, a fresh session after a runner switch, happened on the
@@ -28,138 +29,169 @@ What replaces each job:
 
 | Job the journal did | Replacement |
 | --- | --- |
-| Context for a fresh session (runner or account switch, lost native session, restart) | The fresh-session brief that Squawk builds from the run record, Git and the event log: [task brief spec](2026-12-22-task-brief.md). Lands first. |
-| Agent scratch notes that outlive the session and worktree | `HSQ_TASK_DIR` (this spec, §2). Optional, no template, never injected. |
-| Autosave notice ("fold this commit back") | One line in the next agent input, derived from Git (this spec, §3). |
-| Operator summary | The task report: [task brief spec](2026-12-22-task-brief.md). |
-| Cross-task baton (6 of 200 runs read another task's handoff) | `hsq task brief <id>`, which lists the other task's `HSQ_TASK_DIR` files. |
+| Context for a fresh session (runner switch, later workflow step, lost native session) | The fresh-session brief that Squawk builds: [Task brief](2026-12-22-task-brief.md). Ships first. |
+| Agent scratch notes that outlive the session and worktree | `HSQ_TASK_DIR` (§2). Optional, no template, never injected. |
+| Autosave notice ("fold this commit back") | A Squawk notice, derived from Git (§3). |
+| Operator summary | The task report: [Task brief](2026-12-22-task-brief.md). |
+| Cross-task baton (6 of 200 runs read another task's handoff) | The task brief, and `HSQ_TASK_DIR` files listed in it. |
 | Draft PR body (`POST /runs/:id/pr`) | `run.task` and the branch's commit subjects. |
 
 ## Out of scope
 
-- The fresh-session brief and the task report. They are in the [task brief spec](2026-12-22-task-brief.md),
-  and this spec's removal step starts only after the brief ships.
-- Session context rules (`context.yaml`, `docs/context-injection.md`). They stay; only the built-in `handoff` block goes.
+- The task brief and the task report. They are in [Task brief](2026-12-22-task-brief.md); this
+  spec's removal starts after the brief ships.
+- Session context rules (`context.yaml`, `docs/context-injection.md`). Only the built-in `handoff`
+  block goes.
 - Everything else named "handoff": the webhooks notify hand-off (ADR 0075/0085), "hand to agent" in
   the GitHub view, `HostDraftHandoff`, `capabilities.localHandoff`, the terminal hand-off (ADR 0031),
-  and the `handoffCard`/`handoffWait` guidance strings.
+  the `handoffCard`/`handoffWait` guidance strings, and the lint rule
+  `agent-session-send-outside-handoff`.
 - Autosave itself (spec 006). Only how its report reaches the agent changes.
+- Where the campaign skill keeps `state.json`. It stays in the worktree; only the "update the task
+  handoff" lines go.
+- Specs with `Status: done`. They are design records and are not edited.
 
 ## Done when
 
 - **Outcome:** A new task's opening message has no `handoff` block, its system prompt has no journal
-  section, its environment has `HSQ_TASK_DIR` and no `HSQ_HANDOFF_FILE`, and no file named
-  `<id>.handoff.md` is created. A resume, retry or restart prompt never names a handoff file. After an
-  autosave commit, the agent's next input names the commit and the fold command.
-- **Proof:** unit tests for the launch (system prompt, opening message, env), for the three retry
-  prompts and `resumeNotice`, for the Git-derived autosave line, and for the settings preview. In review,
-  `rg -n "HSQ_HANDOFF_FILE|handoff\.md|handoffInjected" packages scripts .ai docs`
-  returns only the saved-data readers this spec keeps (§5).
+  section, its environment has `HSQ_TASK_DIR` and no `HSQ_HANDOFF_FILE`, and no `<id>.handoff.md` is
+  created. No resume, retry or restart prompt names a handoff file. After an autosave commit, the
+  task that owns the worktree gets one Squawk notice with the commit, and the fold command only while
+  that commit is HEAD.
+- **Proof:** unit tests for the launch (system prompt, opening message, env), the three retry prompts,
+  `resumeNotice`, both restart-text comparisons with old and new text, the autosave notice cases (§3),
+  the upgrade copy (§5), and the settings preview. `rg -n "HANDOFF_FILE|handoff\.md|handoffInjected"
+  packages scripts .ai/scripts docs` returns only the saved-data readers listed in §5.
 - **Failure:** A saved run from before the change still opens, continues and is deleted: its
-  `<id>.handoff.md` stays on disk, is never shown, and run retention still deletes it. A saved
-  `continuationMessage` holding the old restart prompt text is still recognized as the restart
-  prompt. A `context.yaml` rule that uses `{{handoff.path}}` is skipped with the unknown-variable
-  error, as for any unknown variable.
+  `<id>.handoff.md` is never shown, and run retention still deletes it. A saved `continuationMessage`
+  that holds the old restart text is still recognized as the restart prompt, and the same text typed
+  by a person stays verbatim. A `context.yaml` rule that uses `{{handoff.path}}` is skipped with the
+  unknown-variable error.
+
+## Evidence
+
+- Audit and verification: task `@7346` (`d08a932a`), steps 1–3, 2026-12-21. Workers `@7346.1`
+  (Claude Opus) and `@7346.2` (Codex GPT 6.3 Astra). Spec review by the same two, 2026-12-22.
+- Operator decisions, 2026-12-21/22: remove the journal; keep old files on disk, hidden; add an
+  optional task folder.
 
 ## 1. What goes
 
 | Area | Removed |
 | --- | --- |
-| Core | `seedHandoffFile`, `handoffPath` callers in `step-loop.ts` and `session-runtime.ts`, `renderHandoffRecords`, `writeHandoffRecords`, `refreshHandoffRecords`, `readHandoff`, `deleteHandoff` (`handoff.ts`). The journal section and its three step strings (`handoff.ts:197–207`). `handoffInstructions` keeps the lifecycle, time zone, reference marker, messaging and attachment text and is renamed `sessionInstructions`. |
+| Core | `seedHandoffFile` and its callers (`step-loop.ts:87`, `session-runtime.ts:697`), `renderHandoffRecords`, `writeHandoffRecords`, `refreshHandoffRecords` (and its call at `launch-context.ts:193`), `readHandoff`, `deleteHandoff`, `recordHandoffAutosave`, `recordHandoffPeriodicAutosave` (`handoff.ts`). The journal section and its step strings (`handoff.ts:197–207`). `handoffInstructions` keeps the lifecycle, time zone, reference marker, messaging and attachment text and is renamed `sessionInstructions`. |
 | Session context | `HANDOFF_CONTEXT_ID` and its reservation, the `handoff.path` variable, the handoff block in `buildSessionContext`, `handoffInjected` in `launchOpening`, `launchSystemTail` and `workflows/run/types.ts`, the sample handoff in the settings preview. |
-| Env | `HSQ_HANDOFF_FILE` in `launch-context.ts`, and the scripts that clear it (`scripts/test-git-env.mjs`, `packages/web/e2e/tab-fixture.ts`, `.ai/scripts/mock-wire-evidence.ts`, `.ai/scripts/probe-approvals.ts`). |
-| Prompts | "Read the handoff file (HSQ_HANDOFF_FILE)…" in `AUTO_RESUME_PROMPT`, `PROVIDER_RETRY_PROMPT`, `freshRetryPrompt` (`auto-resume.ts`), `RESTART_CONTINUATION_PROMPT` (`constants.ts`), `resumeNotice` (`prompts.ts`), and "or in this run's handoff file" (`workflows/types.ts:88`). Each says instead that a fresh session's opening message carries the task brief; a resumed session needs no pointer. |
-| Tools and routes | `includeHandoff`, `handoff`, `handoffTruncated`, `handoffUrl` in `task_status` and `hsq task status`; `DEFAULT_HANDOFF_MAX_CHARS`; `GET /runs/:id/handoff`; the Goal/Progress log reader in `draft-pr.ts`. |
-| Cockpit | The **Notes / handoff** menu item and `NotesPanel` (`run-header.tsx`, `run-header.css`, `run-actions.ts`), `useRunHandoff`, `useTaskPreviewHandoff`, `getRunHandoff`, the query key, the Progress log lines in the task preview (`task-status-groups.tsx`, `lib/task-preview.ts`), and the **Handoff block** card in Settings → Session context. |
-| Project migration | The `handoff` Worktree-line rewrite in `plan.ts` and `steps.ts`. |
-| Lint | `handoff-write-outside-writers` and `handoff-written-outside-handoff-module` (`owner-policies.ts`, `owner-process-rules.ts`, `.oxlintrc.json`, `layers.json`). `agent-session-send-outside-handoff` stays; it is about input delivery. |
-| Contract | `exactLineIndex`/`nextLineIndex` move out of `contract/src/handoff.ts` if a caller is left, else go. The `./plugin/contract/handoff` export goes (breaking, `!`). |
-| Test mocks | `writeHandoff` in `scripts/mock-claude.mjs`; the Goal check in `mock-session-context.mjs`; the `<cezar-context id="handoff">` fixture in `scripts/readme-screenshots.test.mjs`. |
+| Env | `productEnvEntries('HANDOFF_FILE', …)` (`launch-context.ts:84`), and the scripts that clear it (`scripts/test-git-env.mjs`, `packages/web/e2e/tab-fixture.ts`, `.ai/scripts/mock-wire-evidence.ts`, `.ai/scripts/probe-approvals.ts`). |
+| Prompts | "Read the handoff file (HSQ_HANDOFF_FILE)…" in `AUTO_RESUME_PROMPT`, `PROVIDER_RETRY_PROMPT`, `freshRetryPrompt` (`auto-resume.ts:43–51`), `RESTART_CONTINUATION_PROMPT` (`constants.ts:55`), `resumeNotice` (`prompts.ts:51`), and "or in this run's handoff file" (`workflows/types.ts:88`). A resumed native session needs no pointer; a fresh one has the brief in its opening message. The doc comment of `agentDirectories` (`prompts.ts:33–43`) stops naming the file; the grant of the `runs/` folder stays (artifacts and `HSQ_TASK_DIR` live there). |
+| Tools and routes | `includeHandoff`, `handoff`, `handoffTruncated`, `handoffUrl` in `task_status` and `hsq task status`; `DEFAULT_HANDOFF_MAX_CHARS`; `GET /runs/:id/handoff`; the Goal and Progress log reader in `draft-pr.ts`. |
+| Cockpit | The **Notes / handoff** menu item and `NotesPanel` (`run-header.tsx`, `run-header.css`, `run-actions.ts`), `useRunHandoff`, `useTaskPreviewHandoff`, `getRunHandoff`, the query key, the Progress log lines in the task preview (`task-status-groups.tsx`, `lib/task-preview.ts`; the task brief puts the report headline there), and the **Handoff block** card in Settings → Session context. |
+| Project migration | Planning a `handoff` rewrite for new migrations (`plan.ts:208–243`). Applying one stays (§5). |
+| Store | The immediate-commit branch for `handoffRecords` patches (`runs/store.ts:852–858`). |
+| Lint | `handoff-write-outside-writers` and `handoff-written-outside-handoff-module` (`owner-policies.ts`, `owner-process-rules.ts`, `.oxlintrc.json:53–54`, `packages/cezar/src/lint/layers.json`). |
+| Contract | `exactLineIndex`/`nextLineIndex` move to the module of their last caller. The plugin subpath `./plugin/contract/handoff` (`packages/cezar/package.json:52`, `plugin/contract-modules.ts:11`) and the api-client re-export `packages/api-client/src/contract/handoff.ts` go (breaking). `handoffRecordsSchema` stays for decoding saved rows (§5). |
+| Test mocks | `writeHandoff` in `scripts/mock-claude.mjs` (`productEnv('HANDOFF_FILE')`); the `<cezar-context id="handoff">` fixture in `scripts/readme-screenshots.test.mjs`. |
 
 ## 2. `HSQ_TASK_DIR`
 
-- Path: `<dataDir>/runs/<id>-notes/`, beside the `<id>-artifacts/` folder, outside the worktree. Each
-  worker gets its own. Squawk creates it at the first launch, empty, and sets `HSQ_TASK_DIR` in
-  every session of the task.
-- The system prompt adds one sentence: "`HSQ_TASK_DIR` is a folder that outlives this session and
-  its worktree. Keep files there that a later session or task would need; Squawk lists them in
-  this task's brief." No template, no required file, no duties.
-- Squawk never injects its files. The task brief lists their names, sizes and modification times, so
-  a fresh session or a successor task can read them on purpose.
-- Run retention deletes the folder with the run. Project migration moves it like `<id>-artifacts/`.
-- The moved-task check in `artifact-cli.ts:76` used the seeded handoff file as its second signal.
-  It uses `HSQ_TASK_DIR` instead, which is also created at every task start.
+- Path: `<dataDir>/runs/<id>-notes/`, beside `<id>-artifacts/`, outside the worktree.
+- Owner: the task whose id names it. A worker, including a shared-workspace worker, gets its own.
+- Created at every launch when missing, so runs from before the upgrade get one at their next launch.
+  When the data dir is read-only or the create fails, Squawk leaves `HSQ_TASK_DIR` unset and the
+  session starts as usual; no error reaches the agent.
+- The system prompt adds one sentence, only when the variable is set: "`HSQ_TASK_DIR` is a folder
+  that outlives this session and its worktree. Keep files there that a later session would need;
+  Squawk lists them in this task's brief." No template, no required file, no duties.
+- Squawk never injects its files. The task brief lists names, sizes and modification times.
+- Run retention deletes it with the run. Project migration plans and applies its move like
+  `<id>-artifacts/`, with the same journal entry kind.
+- The moved-task check in `task-files/artifact-cli.ts:77` keeps checking `<id>.handoff.md` (a process
+  started before the upgrade has the old env and no notes folder) and adds `<id>-notes/`.
 
-## 3. Autosave notice from Git
+## 3. Autosave notice
 
-Today an autosave writes `RunRecord.handoffRecords` and rewrites the file's records block. The
-agent reads that block only when it reads the file (2 of 6 autosave runs in Squeal did; 4 found
-the commit with `git log`).
+Today an autosave writes `RunRecord.handoffRecords`, rewrites the file's records block and, except
+for periodic saves, posts a cockpit note. The agent sees the block only when it reads the file
+(2 of 6 autosave runs in Squeal did; 4 found the commit with `git log`).
 
 After this change:
 
-- At each launch and each turn that delivers input (a Continue, a wait result, a message), Squawk
-  lists the commits on the task branch since its base whose subject starts with `cezar autosave (`.
-  When the list is not empty, the input starts with one line: "Squawk autosave commits on your
-  branch: N, latest <sha>. To fold the latest into your own commit while it is HEAD, run
-  `git reset --soft <sha>~1`." A folded commit is no longer on the branch, so the line goes away by
-  itself. No cursor is stored, so there is no crash state.
-- The cockpit notes that autosave already posts stay. The periodic timer posts none today; it posts
-  one note per run of consecutive periodic commits, as the merged record does now.
-- Squawk stops writing `handoffRecords`. The run decoder keeps accepting the field on saved rows and
-  ignores it.
-- A skip report ("work left uncommitted") needs no line: the work is in `git status`.
+- **Who:** only the run whose `workspace.kind` is `owned`. A shared-workspace worker gets no notice:
+  the commits belong to its parent.
+- **What:** Squawk lists commits in `<workspace.baselineSha>..<workspace.branch>` whose subject starts
+  with `cezar autosave (` (`autosave-commit.ts:320`). It reads the branch ref, not the worktree, so a
+  removed worktree still works; an unborn or missing branch lists nothing.
+- **When:** at each launch, and before each later input when the newest autosave SHA differs from
+  `run.autosaveNoticeSha`. Squawk stores that SHA after the notice is handed to the runner. A crash
+  in between sends the same notice once more, which is harmless.
+- **How:** as a Squawk notice (`SUPERVISOR_NOTICE_PREFIX`, `supervisor-notices.ts:16`), the channel
+  that wait results and worker notices use. It is never prepended to a user message, so a message
+  that starts with a native `/command` (`launch-context.ts:194–198`) is not changed.
+- **Text:** "Squawk made N autosave commit(s) on your branch, newest `<sha>`." When the worktree
+  exists, has the task branch checked out, and HEAD equals that SHA, it adds: "To fold it into your
+  next commit, run `git reset --soft <sha>~1`." Otherwise no command: a reset would also drop later
+  commits.
+- **Cockpit notes:** commit and skip notes stay. The periodic timer, which posts none today, posts
+  one note for the first periodic commit of each process run; a restart may post one more.
+- `handoffRecords` is no longer written. A skip report ("work left uncommitted") needs no notice:
+  the work is in `git status`.
 
-## 4. Docs, skills and specs
+## 4. Docs and skills
 
 Edit, in the same change: `docs/context-injection.md` (the handoff sections and the `{{handoff.path}}`
-row), `docs/configuration.md`, `.env.example`, `README.md`, `CODE_REVIEW.md:92`, `docs/migration.md`,
-ADR 0021 and ADR 0056 (add a superseded note for the records part), the active specs
-`2026-10-17-unified-waits.md`, `2026-12-03-task-actors.md` and `2026-12-17-component-places.md`, and
-the campaign skill (`SKILL.md`, `references/cleanup-worker-brief.md`, `feature-delivery.md`,
-`state.md`, `epic-mode.md`). Run `node scripts/readers.mjs 'HSQ_HANDOFF_FILE' 'HSQ_TASK_DIR'` and
+row), `docs/configuration.md`, `.env.example`, `README.md:30`, `docs/migration.md`, ADR 0021 and
+ADR 0056 (a superseded note for the records part), and the campaign skill (rows below).
+`CODE_REVIEW.md:92` uses `*.handoff.md` as an example in the reader-search rule; replace the example
+with `*.ndjson`. Run `node scripts/readers.mjs 'HSQ_HANDOFF_FILE' 'HSQ_TASK_DIR'` and
 `node scripts/readers.mjs 'handoff file' ''` for the rest.
 
-## 5. Saved data that upgrades must still handle
+## 5. Saved data and live runs
 
 | Saved data | After the change |
 | --- | --- |
-| `runs/<id>.handoff.md` in `.ai/squawk/` and legacy `.ai/cezar/` | Stays on disk, never read or shown. Run retention still deletes it (`run-retention.ts:172–176, 297–300`). |
-| `RunRecord.handoffRecords` | Decoded and ignored. Not written. |
-| `continuationMessage.text` equal to the old `RESTART_CONTINUATION_PROMPT` | `run-control.ts:365` compares against the old string and the new one, so an upgraded run in a restart is still recognized. |
-| Project migration journal entries with `kind: 'handoff'` | The schema still parses them; crash recovery applies the rewrite when the file exists and skips it otherwise. |
+| `runs/<id>.handoff.md` in `.ai/squawk/` and legacy `.ai/cezar/` | Never shown. At the first launch after the upgrade, a file whose Progress log or Resume notes is not empty is copied once to `<id>-notes/handoff.md` (no copy when that file exists). Run retention still deletes the original (`run-retention.ts:172–176, 297–300`). |
+| `RunRecord.handoffRecords` | Decoded by `handoffRecordsSchema` (`contract/src/runs.ts:27,479`, `run-decode.ts:88–89`) and ignored. Not written. |
+| `continuationMessage.text` equal to the old `RESTART_CONTINUATION_PROMPT` | Both comparisons, `run-control.ts:365` and `continuation-admission.ts:176`, accept the old and the new text, still only with `origin: 'lifecycle'`, so text a person typed stays verbatim. |
+| Project migration journal entries with `kind: 'handoff'` | The schema still parses them, and recovery (`steps.ts:273–274`) applies the rewrite when the file exists and skips it otherwise. |
 | User `context.yaml` rules with `{{handoff.path}}` or `id: handoff` | `{{handoff.path}}` is an unknown variable: the rule is skipped with that error. `id: handoff` becomes a valid id. |
 
 ## Removed rule text
 
 | Paragraph | Disposition |
 | --- | --- |
-| System prompt "## Handoff (Squawk)" steps 1–3 and the Squawk records note (`handoff.ts:197–207`) | Dropped because: no run used the injected file; the brief replaces recovery (task brief spec). |
-| "Read the handoff file (HSQ_HANDOFF_FILE) to recover context" in the retry, restart and resume prompts | Moved to: the task brief spec's fresh-session rule. |
-| `docs/context-injection.md` "The handoff block" and the restart paragraphs | Dropped because: the block no longer exists; rules sections stay. |
-| Campaign skill "keep/update the task handoff" lines (`SKILL.md:46,248`, `cleanup-worker-brief.md:115,169`, `feature-delivery.md:128,177,228`, `state.md:53`, `epic-mode.md:131`) | Moved to: `HSQ_TASK_DIR` for the campaign state file; the progress duty to the task report. |
+| System prompt "## Handoff (Squawk)" intro line (`handoff.ts:204`) | Dropped because: no run used the injected file. |
+| Step 1, read variant (`handoff.ts:198`) | Moved to: the fresh-session brief ([Task brief](2026-12-22-task-brief.md) §5). |
+| Step 1, injected variant (`handoff.ts:200`) | Moved to: the fresh-session brief. |
+| Step 2, Progress log line (`handoff.ts:206`) | Moved to: the task report instruction ([Task brief](2026-12-22-task-brief.md) §2). |
+| Step 3, Resume notes (`handoff.ts:207`) | Moved to: the task report instruction. |
+| Squawk records note (`handoff.ts:197`) | Moved to: the autosave notice (§3). |
+| "Read the handoff file…" in `AUTO_RESUME_PROMPT`, `PROVIDER_RETRY_PROMPT`, `freshRetryPrompt`, `RESTART_CONTINUATION_PROMPT`, `resumeNotice` | Moved to: the fresh-session brief; a native resume keeps its own context. |
+| `docs/context-injection.md` "The handoff block" | Dropped because: the block no longer exists. |
+| `docs/context-injection.md` "Native resume" paragraphs on `refreshHandoffRecords` and `resumeNotice` | Moved to: the task brief docs. |
+| `campaign/SKILL.md:46` handoff line | Dropped because: the campaign state stays in `state.json`; progress goes to the task report. |
+| `campaign/SKILL.md:248` | Moved to: the task report instruction. |
+| `cleanup-worker-brief.md:115` | Moved to: the task report instruction. |
+| `cleanup-worker-brief.md:169` | Moved to: the task report instruction. |
+| `feature-delivery.md:128`, `:177`, `:228` (one row each in the PR) | Moved to: the task report instruction. |
+| `feature-delivery.md:208` "Previous handoff/state" | Duplicate of: `state.json` handling, which stays. |
+| `state.md:53` | Duplicate of: `state.json` handling. |
+| `epic-mode.md:131` "Previous handoff/state" | Duplicate of: `state.json` handling. |
 | Lint rules `handoff-write-outside-writers`, `handoff-written-outside-handoff-module` | Dropped because: no writer is left. |
-| `CODE_REVIEW.md:92` handoff check | Dropped because: no handoff file is left to check. |
 
 ## Resume cases
 
-| Case | What the agent gets after this change |
-| --- | --- |
-| Queued continuation across a restart | `resumeNotice` says the process restarted. A resumed native session needs nothing else; a fresh one gets the brief. |
-| Continuation with no session | A fresh session: its opening message carries the brief. |
-| Mixed-runner workflow step | The next step opens a fresh session on another runner: the brief, as above. |
-| Multi-step workflow resumed mid-way | The step prompt names earlier steps' reports (`workflows/types.ts:88` without "handoff file"). |
-| Human Continue racing the automatic one | Unchanged; only the prompt text changes. |
-| Provider retry before the first session | `freshRetryPrompt` carries the step prompt; no handoff pointer. |
+| Case | What resumes it: step, session, runner | What the agent gets |
+| --- | --- | --- |
+| Queued continuation across a restart | Same step; native resume of the step's session on its runner (Claude, Codex: resume or fail; antigravity, opencode, pi, omp: may fall back to a fresh session) | `resumeNotice` says the process restarted. A fresh fallback session gets the brief. |
+| Continuation with no session | A root Continue without a session is refused (`continuation-admission.ts:112`); a workflow step without a session starts fresh | Fresh: the brief. |
+| Mixed-runner workflow step | Next step, new session on that step's runner | Fresh: the brief, with the earlier step's report. |
+| Multi-step workflow resumed mid-way | The held step's session, as above | As above; the step prompt names earlier steps' reports (`workflows/types.ts:88`). |
+| Human Continue racing the automatic one | Unchanged | Only the prompt text changes. |
+| Provider retry before the first session | Same step, new session | `freshRetryPrompt` with the step prompt; no brief (first session). |
+| Session that started before the upgrade, resumed after it | Native resume | Its old system prompt names `HSQ_HANDOFF_FILE`, now unset. The resume input carries one Squawk notice: "The handoff file is retired. Your earlier notes, if any, are in `$HSQ_TASK_DIR/handoff.md`." |
 
 ## Plan
 
-One PR, after the task brief ships. Order inside it: prompts and env, session context, tools and
-routes, cockpit, migration and lint, docs and skills. Breaking (`!`): `HSQ_HANDOFF_FILE`,
-`{{handoff.path}}`, `GET /runs/:id/handoff`, `includeHandoff`, the plugin contract export.
-
-## Evidence
-
-- Audit and verification: task `@7346` (`d08a932a`), steps 1–3, 2026-12-21. Workers `@7346.1`
-  (Claude Opus) and `@7346.2` (Codex GPT 6.3 Astra).
-- Surface map: read-only sweep at `836593e6d`, listed in §1, §4 and §5.
+One PR, after the task brief ships. Breaking (`!`): `HSQ_HANDOFF_FILE`, `{{handoff.path}}`,
+`GET /runs/:id/handoff`, `includeHandoff`, the plugin contract export and the api-client export.
+Order inside the PR: prompts, env and the notes folder; session context; autosave notice; tools and
+routes; cockpit; migration, store and lint; docs and skills.
