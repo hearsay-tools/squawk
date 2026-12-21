@@ -7,6 +7,7 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import { installReviewPlaces } from './component-places-plugin.testkit'
 import { dismissWithEscape } from './contrast'
 import { seedRuns } from './seed-runs'
+import { seedTranscript } from './seed-transcript'
 import { Home } from '../../cezar/src/home/home.ts'
 import { AgentBrowser, bootProjectId, fixtureServeEnv, getJson, squawkCli } from './agent-browser'
 import { componentFixture, installComponents, writeSettingsPlugin } from './component-places.testkit'
@@ -54,6 +55,12 @@ beforeAll(async () => {
   installComponents(Home.sandbox(local.HSQ_HOME!).plugins, 'main')
   installReviewPlaces(Home.sandbox(local.HSQ_HOME!).plugins, 'main')
   seedRuns(repo, [{ id: 'absent', status: RUN_STATUS.review }])
+  mkdirSync(join(repo, '.ai/squawk/runs'), { recursive: true })
+  const seededAt = Date.now()
+  seedTranscript(join(repo, '.ai/squawk/runs/absent.ndjson'), [
+    { seq: 1, ts: new Date(seededAt - 2_000).toISOString(), type: 'review.approved', note: 'Checked absent' },
+    { seq: 2, ts: new Date(seededAt - 1_000).toISOString(), type: 'cockpit.note', tone: 'dim', text: 'Control transcript note' },
+  ].map(event => JSON.stringify(event)).join('\n') + '\n')
   local.PATH = `${bin}:${local.PATH}`
   main = spawnFixtureServer([squawkCli, 'serve', '--repo', repo, '--port', '0', '--no-open'], { env: local, stdio: 'ignore' })
   origin = await waitForFixtureServer(main)
@@ -307,6 +314,7 @@ it('keeps every review place absent on main without the host-folder plugin', asy
     expect(browser.count(option)).toBe(0)
     await flush()
     browser.goto(`${base}/tasks/absent`)
+    browser.waitForFunction(`document.querySelector('[data-route="task-thread"]')?.textContent.includes('Control transcript note')`)
     settleVisual(browser, '[data-slot="task-row"][data-run-id="absent"]', { idle: true })
     browser.click(trigger)
     settleVisual(browser, '[data-slot="run-actions-menu"]', { idle: true })
