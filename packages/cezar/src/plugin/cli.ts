@@ -7,25 +7,47 @@ Lists the plugins this process loaded, what each one registered, and the plugins
 the reason: first the runners and features bundled with Squawk (source "bundled"), then the plugins in
 <config>/plugins/ (source "host"). --json prints the same report as JSON.`;
 
-const CONTRIBUTION_LABELS: ReadonlyArray<[keyof PluginContributions, string]> = [
-  ['cliCommands', 'commands'], ['httpRoutes', 'HTTP routes'],
-  ['cockpitSettingsSections', 'cockpit settings sections'],
-  ['cockpitSettingsFields', 'cockpit settings fields'],
-  ['cockpitNewTaskOptions', 'cockpit new-task options'],
-  ['cockpitTaskBadges', 'cockpit task badges'],
-  ['cockpitTranscriptEvents', 'cockpit transcript events'],
-  ['cockpitTaskActions', 'cockpit task actions'],
-  ['cockpitComponents', 'cockpit components'],
-  ['cockpitScreens', 'cockpit screens'], ['cockpitNavigation', 'cockpit navigation'], ['cockpitTaskLines', 'cockpit task lines'], ['cockpitTaskTabs', 'cockpit task tabs'], ['cockpitTaskFilters', 'cockpit task filters'], ['cockpitTaskRowLabels', 'cockpit task row labels'], ['cockpitPageActions', 'cockpit page actions'],
-  ['liveTopics', 'live topics'], ['serverHooks', 'server hooks'], ['capabilities', 'capabilities'], ['forges', 'forges'], ['runners', 'runners'], ['agentTools', 'agent tools'],
-  ['waitKinds', 'wait kinds'], ['stepKinds', 'step kinds'], ['cardKinds', 'card kinds'],
-  ['removalSlots', 'removal slots'], ['runLifecycleListeners', 'run lifecycle listeners'],
-  ['launchParts', 'launch parts'], ['completionObligations', 'completion obligations'], ['taskSpawnGates', 'task spawn gates'],
-  ['activityRequestReaders', 'activity request readers'], ['sessionRoutes', 'session routes'], ['familyReconcileParticipants', 'family reconcile participants'],
-];
+const CONTRIBUTION_LABELS = {
+  cliCommands: 'commands',
+  httpRoutes: 'HTTP routes',
+  cockpitSettingsSections: 'cockpit settings sections',
+  cockpitSettingsFields: 'cockpit settings fields',
+  cockpitNewTaskOptions: 'cockpit new-task options',
+  cockpitTaskBadges: 'cockpit task badges',
+  cockpitTranscriptEvents: 'cockpit transcript events',
+  cockpitTaskActions: 'cockpit task actions',
+  cockpitComponents: 'cockpit components',
+  cockpitScreens: 'cockpit screens',
+  cockpitNavigation: 'cockpit navigation',
+  cockpitTaskLines: 'cockpit task lines',
+  cockpitTaskTabs: 'cockpit task tabs',
+  cockpitTaskFilters: 'cockpit task filters',
+  cockpitTaskRowLabels: 'cockpit task row labels',
+  cockpitPageActions: 'cockpit page actions',
+  liveTopics: 'live topics',
+  serverHooks: 'server hooks',
+  capabilities: 'capabilities',
+  forges: 'forges',
+  runners: 'runners',
+  agentTools: 'agent tools',
+  waitKinds: 'wait kinds',
+  stepKinds: 'step kinds',
+  cardKinds: 'card kinds',
+  removalSlots: 'removal slots',
+  runLifecycleListeners: 'run lifecycle listeners',
+  launchParts: 'launch parts',
+  completionObligations: 'completion obligations',
+  taskSpawnGates: 'task spawn gates',
+  activityRequestReaders: 'activity request readers',
+  sessionRoutes: 'session routes',
+  familyReconcileParticipants: 'family reconcile participants',
+} as const satisfies Record<keyof PluginContributions, string>;
+
+const CONTRIBUTION_KEYS = Object.keys(CONTRIBUTION_LABELS) as ReadonlyArray<keyof PluginContributions>;
 
 function contributionLines(contributions: PluginContributions): string[] {
-  return CONTRIBUTION_LABELS.flatMap(([key, label]) => {
+  return CONTRIBUTION_KEYS.flatMap(key => {
+    const label = CONTRIBUTION_LABELS[key];
     const value = contributions[key];
     if (Array.isArray(value)) return value.length > 0 ? [`    ${label}: ${value.join(', ')}`] : [];
     return value ? [`    ${label}: ${value}`] : [];
