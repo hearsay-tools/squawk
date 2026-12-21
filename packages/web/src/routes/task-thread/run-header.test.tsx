@@ -155,7 +155,7 @@ it.each(['session', 'changes', 'commits', 'files'] as const)('keeps parent navig
   const sent = stubFetch({ [`/api/v1/p/sample/runs/${parentId}`]: () => jsonResponse(run('running', { id: parentId, title: 'Parent task title', titleSummary: 'Parent task title' })) })
   renderHeader(workerRun(), undefined, tab, 'sample')
   const link = screen.getByRole('link', { name: `Parent task ${parentId}` })
-  expect(link.getAttribute('href')).toBe(`/p/sample/tasks/${parentId}`)
+  expect(link.getAttribute('href')).toBe(`/p/sample/tasks/${parentId}/overview`)
   expect(link.textContent).toContain(parentId) // usable before the parent lookup completes
   expect(link.closest('[data-slot="run-header"]')).toBeTruthy()
   expect(link.compareDocumentPosition(screen.getByRole('heading', { level: 1 })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -171,7 +171,7 @@ it('retains the parent link after lookup failure and retries the parent record',
   renderHeader(workerRun())
   expect(await screen.findByText('Parent record unavailable or deleted')).toBeTruthy()
   const link = screen.getByRole('link', { name: `Parent task ${parentId}` })
-  expect(link.getAttribute('href')).toBe(`/tasks/${parentId}`)
+  expect(link.getAttribute('href')).toBe(`/tasks/${parentId}/overview`)
   fireEvent.click(screen.getByRole('button', { name: 'Retry parent task' }))
   await waitFor(() => expect(link.textContent).toContain('Recovered parent'))
   expect(screen.queryByText('Parent record unavailable or deleted')).toBeNull()
@@ -194,7 +194,7 @@ describe('fixed mobile parent navigation', () => {
     renderHeader(workerRun(), undefined, tab, 'sample', slot)
     const bar = within(slot)
     const link = bar.getByRole('link', { name: `Parent task ${parentId}` })
-    expect(link.getAttribute('href')).toBe(`/p/sample/tasks/${parentId}`)
+    expect(link.getAttribute('href')).toBe(`/p/sample/tasks/${parentId}/overview`)
     expect(link.closest('[data-slot="run-header"]')).toBeNull()
     expect(bar.getByRole('heading', { level: 1 })).toBeTruthy()
     // Rename lives in the run actions menu on a phone (hearsay-tools/squawk#4581).

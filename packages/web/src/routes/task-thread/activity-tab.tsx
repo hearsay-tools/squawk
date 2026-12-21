@@ -9,7 +9,6 @@ import { ReadingPage } from '@/components/page-shell'
 
 import { ActivityAgent, findActivityAgent } from './activity-agent-view'
 import { activityView, type ActivityView } from './activity-route'
-import { ActivityTaskView, useActivityTask } from './activity-task-view'
 import { ActivityBoard } from './activity-board'
 import { reduceThreadOnce } from './shared-thread'
 import { useTaskHistory } from './task-history'
@@ -52,14 +51,10 @@ export function TaskActivityView({ placement }: { placement: 'page' | 'side' }) 
   const { run, history, thread, currentThread } = useTaskThreads(id)
   const loaded = history.isPending ? undefined : run.data
   const agent = useActivityAgent(loaded, view, history, thread, currentThread)
-  const task = useActivityTask(loaded, view.kind === 'task' ? view.taskId : undefined)
   if (loaded && agent?.state === 'found') {
     return <AgentPlacement placement={placement}><ActivityAgent key={agent.agent.id} run={loaded} agent={agent.agent} thread={thread} currentThread={currentThread} /></AgentPlacement>
   }
-  if (task.state === 'found') {
-    return <AgentPlacement placement={placement}><ActivityTaskView key={task.task.workerId} supervisorId={task.supervisorId} task={task.task} relationships={task.relationships} /></AgentPlacement>
-  }
-  const content = loaded && agent?.state !== 'loading' && task.state !== 'loading'
+  const content = loaded && agent?.state !== 'loading'
     ? <ActivityBoard run={loaded} thread={thread} currentThread={currentThread} currentComplete={history.currentComplete} />
     : <p role="status" className="p-6 text-sm text-muted-foreground">{run.isError ? 'Could not load this task.' : LOADING[view.kind]}</p>
   return <ListPlacement placement={placement} agentRoute={view.kind !== 'list'}>{content}</ListPlacement>
@@ -79,7 +74,7 @@ function useActivityAgent(loaded: ApiRun | undefined, view: ActivityView, histor
   return agent
 }
 
-const LOADING: Record<ActivityView['kind'], string> = { list: 'Loading overview…', agent: 'Loading the agent…', task: 'Loading the task…' }
+const LOADING: Record<ActivityView['kind'], string> = { list: 'Loading overview…', agent: 'Loading the agent…' }
 
 /** An older page may hold the agent a route names. The history keeps `MAX_HISTORY_PAGES` pages and
  *  drops the newest one for each older page past that, which would move Session beside the tab

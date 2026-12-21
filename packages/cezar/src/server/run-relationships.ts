@@ -51,9 +51,13 @@ export function runRelationships(store: Reads, run: RunRecord): RunRelationships
     const owned = worker.delegation;
     if (owned?.role !== 'worker') return [];
     const workerSupervisorId = distinctSupervisorId(worker, owned.parentRunId);
+    const backend = worker.runner ?? [...worker.steps].reverse().find(step => step.backend !== undefined)?.backend;
     return [{ workerId: worker.id, parentRunId: owned.parentRunId,
       ...(workerSupervisorId === undefined ? {} : { supervisorRunId: workerSupervisorId }),
       status: worker.status, workspace: owned.workspace,
+      ...(backend === undefined ? {} : { backend }),
+      ...(worker.model === undefined ? {} : { model: worker.model }),
+      ...(worker.effort === undefined ? {} : { effort: worker.effort }),
       settled: workerObservation(worker, store.taskExecutions.readTaskExecution(worker.id)).settled,
       ...(worker.currentStepId === undefined ? {} : { currentStepId: worker.currentStepId }),
       ...(owned.destroy ? { destroy: workerDestroyView(worker) } : {}),

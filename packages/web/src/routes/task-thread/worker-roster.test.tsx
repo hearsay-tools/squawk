@@ -88,9 +88,9 @@ const items = () => [...document.querySelectorAll('[data-slot="worker-item"]')]
 const groupLabels = () => [...document.querySelectorAll('[data-slot="worker-group"] h4')].map(head => head.textContent)
 const filters = () => within(screen.getByRole('group', { name: 'Filter workers by status' }))
 
-// hearsay-tools/squawk#5223: the roster lists the receipts before the answer arrives. A supervised
-// task's link points into Activity from the first render; a sub-worker keeps its own page.
-it('points a supervised task\'s row into Activity while the relationships answer loads', () => {
+// hearsay-tools/squawk#5641: every worker row links directly to its own task page, even while the
+// relationships answer is still loading.
+it('links every worker row directly to its own task page while relationships load', () => {
   const supervised = idOf(0)
   const sub = idOf(1)
   vi.stubGlobal('fetch', vi.fn(async (url: RequestInfo | URL) => String(url).endsWith('/relationships') ? new Promise<Response>(() => {}) : json([])))
@@ -110,7 +110,7 @@ it('points a supervised task\'s row into Activity while the relationships answer
   )
   expect(screen.getByText(/Loading relationships/)).toBeTruthy()
   const hrefs = items().map(item => item.querySelector('a')?.getAttribute('href'))
-  expect(hrefs).toEqual([`/p/sample/tasks/${sub}`, `/p/sample/tasks/${parentId}/overview/task/${supervised}`])
+  expect(hrefs).toEqual([`/p/sample/tasks/${sub}`, `/p/sample/tasks/${supervised}`])
 })
 
 it('leaves the worker wait to the Overview status card that lists it, instead of saying it twice (hearsay-tools/squawk#5130)', async () => {

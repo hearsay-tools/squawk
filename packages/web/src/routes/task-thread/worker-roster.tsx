@@ -3,7 +3,6 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ArrowUpRightIcon, GitBranchIcon, Trash2Icon, TriangleAlertIcon } from '@/components/design-icons'
 import type { ApiRun, RunRelationships, WorkerInspection } from '@open-mercato/cezar-api-client'
 import { completionWaitView, workerWaitView } from '@open-mercato/cezar-api-client/contract/waits'
-import { ownsDirectory } from '@open-mercato/cezar-api-client/contract/delegation'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 
 import { ApiError } from '@/api/client'
@@ -16,13 +15,13 @@ import { Button } from '@/components/ui/button'
 import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
 
-import { activityTaskPath } from './activity-route'
 import { ActivityRow } from './run-activity-row'
 import type { SectionDisclosure } from './run-activity-dock'
 import {
-  CapacityNote, CleanUpWorker, Cleanup, WaitNote, WorkerGlyph, offersCleanUp, opensInActivity, useRelatedRunTitle,
-  useShownWorkerStatus, workerDependencyLabel, workerIdsOf, workerStatusLabel, workerStatusTone, type ShownWorkerStatus,
+  CapacityNote, CleanUpWorker, Cleanup, WaitNote, WorkerGlyph, offersCleanUp, useRelatedRunTitle,
+  useShownWorkerStatus, workerAgentLine, workerDependencyLabel, workerIdsOf, workerStatusLabel, workerStatusTone, type ShownWorkerStatus,
 } from './run-relationships'
+import { WorkerPeekButton } from './worker-peek-sheet'
 
 type WorkerStatus = WorkerInspection['status']
 
@@ -216,32 +215,33 @@ function RosterGroup({ label, entries, total, run, titles, lookedUp, loading }: 
   )
 }
 
-/** One worker: a link to its task (inside Activity when this task supervises it), its status in
- *  words, and the clean up offer at the row's end. */
-function RosterRow({ entry: { id, worker, shown }, run, titleOfRun, lookedUp, loading }: {
+/** One worker: a direct link to its task page, its runner/model/effort line, a secondary Peek
+ *  sheet trigger, and the clean up offer at the row's end (hearsay-tools/squawk#5641). */
+function RosterRow({ entry: { id, worker, shown }, run, titleOfRun, lookedUp }: {
   entry: RosterEntry
   run: ApiRun
   titleOfRun: ReturnType<typeof useRelatedRunTitle>
   lookedUp: boolean
   loading: boolean
 }) {
-  const inPlace = opensInActivity({ run, id, worker, loading })
   const detail = worker ? workerDetail(worker, run.id, titleOfRun) : undefined
+  const title = titleOfRun(id) ?? `Worker ${id.slice(0, 8)}`
   return (
     <li data-slot="worker-item" data-status={worker?.status} className="flex min-w-0 flex-wrap items-center gap-x-1">
       <Link
-        to={inPlace ? activityTaskPath(run.id, id) : `/tasks/${id}`}
+        to={`/tasks/${id}`}
         aria-label={`Worker task ${id}`}
         className="group flex min-h-tap min-w-0 flex-1 basis-48 items-center gap-2.5 rounded-md px-1.5 py-1 text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <WorkerGlyph status={shown} />
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium">{titleOfRun(id) ?? `Worker ${id.slice(0, 8)}`}</span>
+          <span className="block truncate font-medium">{title}</span>
           {detail}
         </span>
         <span className={cn('max-w-[45%] shrink-0 truncate text-xs', workerStatusTone(shown))}>{shown ? workerStatusLabel(shown) : unknownStatus(lookedUp)}</span>
-        {inPlace ? null : <ArrowUpRightIcon aria-hidden className="size-3.5 shrink-0 text-soft-foreground" />}
+        <ArrowUpRightIcon aria-hidden className="size-3.5 shrink-0 text-soft-foreground" />
       </Link>
+      {worker ? <WorkerPeekButton workerId={id} worker={worker} shown={shown} title={title} /> : null}
       {worker ? <CleanUpWorker parentRunId={run.id} worker={worker} compact /> : null}
       {worker?.destroy ? <div className="basis-full empty:hidden"><Cleanup state={worker.destroy} /></div> : null}
     </li>
@@ -265,13 +265,6 @@ function workerDetail(worker: WorkerInspection, runId: string, titleOfRun: Retur
       {agent ? <span data-slot="worker-agent">{agent}</span> : null}
     </span>
   )
-}
-
-/** `codex · gpt-6.1 · high`, and that the worker shares this task's worktree. */
-function workerAgentLine(worker: WorkerInspection): string | undefined {
-  const parts = [worker.backend, worker.model, worker.effort, ownsDirectory(worker.workspace) ? undefined : 'shared worktree']
-    .filter((part): part is string => typeof part === 'string' && part !== '')
-  return parts.length > 0 ? parts.join(' · ') : undefined
 }
 
 type BulkResult = { cleaned: number; held: number; failed: number; changed: number }
