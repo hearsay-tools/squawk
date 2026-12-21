@@ -85,6 +85,7 @@
     "cez/stubborn-test-child": "error",
     "cez/github-ci-client-test-double": "error",
     "cez/test-unpinned-clock-date": "error",
+    "cez/web-test-global-fetch": "error",
     "cez/use-data-primitives": "error",
     "constructor-super": "error",
     "for-direction": "error",

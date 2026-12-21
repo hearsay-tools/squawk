@@ -136,6 +136,7 @@ const VIOLATIONS: Record<string, [string, string]> = {
   'feature-folder-escape': ['packages/cezar/src/features/reports/escape.testkit.ts', "import { z } from 'zod';\n"],
   'bundled-feature-import': ['packages/cezar/src/server/feature-reach.ts', "import setup from '../features/jobs/index.ts';\n"],
   'test-unpinned-clock-date': ['packages/web/src/clock-violation.test.ts', "const at = '2026-10-27T00:00:00Z';\n"],
+  'web-test-global-fetch': ['packages/web/src/fetch-stub-violation.test.ts', "vi.stubGlobal('fetch', vi.fn());\n"],
   'stubborn-test-child': ['packages/cezar/src/stubborn-violation.test.ts', "spawn(process.execPath, ['-e', \"process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)\"]);\n"],
   'github-ci-client-test-double': ['packages/cezar/src/github-double-violation.test.ts', 'class Double extends GithubCiClient {}\n'],
   'zod-schema-in-function': ['packages/cezar/src/runners/codex/zod-per-call.ts', "import { z } from '@hearsay-tools/squawk/plugin';\nexport const f = (v: unknown) => z.string().parse(v);\n"],
@@ -203,6 +204,9 @@ const APPROVED: Record<string, string> = {
   // test-unpinned-clock-date: a pinned clock and a reasoned real clock.
   'packages/web/src/clock-pinned.test.ts': "vi.setSystemTime(Date.parse('2026-10-27'));\n",
   'packages/web/src/clock-real.test.ts': "// real-clock: compares two fixed dates only\nconst at = new Date(Date.now() - 1000);\n",
+  // web-test-global-fetch: installApiRoutes, non-fetch stubGlobal, and packages/web/src/test/ harness test.
+  'packages/web/src/fetch-stub-approved.test.ts': "vi.stubGlobal('ResizeObserver', class {});\ninstallApiRoutes([]);\n",
+  'packages/web/src/test/fetch-harness.test.ts': "vi.stubGlobal('fetch', vi.fn());\n",
   // undocumented-env-name: a documented name, a mock control, and a test.
   'packages/cezar/src/j.ts': "process.env.HSQ_DRY_RUN = '1'; env.HSQ_MOCK_ANYTHING = '1';\n",
   'packages/cezar/src/k.test.ts': 'const c = process.env.HSQ_NOT_DOCUMENTED_ANYWHERE;\n',
@@ -449,6 +453,7 @@ describe('stale entries', () => {
     'packages/cezar/src/lint/runner-id-branch.baseline.json': JSON.stringify({ entries: [] }),
     'packages/cezar/src/lint/runner-roster-literal.baseline.json': JSON.stringify({ entries: [] }),
     'packages/cezar/src/lint/test-unpinned-clock-date.baseline.json': JSON.stringify({ files: { 'packages/web/src/gone.test.ts': 2 } }),
+    'packages/cezar/src/lint/web-test-global-fetch.baseline.json': JSON.stringify({ files: { 'packages/web/src/gone.test.ts': 2 } }),
     'packages/cezar/src/lint/layers.json': JSON.stringify({ layers: {} }),
     'packages/cezar/src/lint/runner-core-import.baseline.json': JSON.stringify({ entries: [] }),
     'packages/cezar/src/lint/feature-folder-escape/jobs.baseline.json': JSON.stringify({ entries: [] }),
@@ -471,6 +476,7 @@ describe('stale entries', () => {
       'packages/cezar/src/lint/runner-folder-escape/pi.baseline.json cez/runner-folder-escape: stale or invalid entry packages/cezar/src/runners/pi/gone.ts [package] → zod (lists 1, the file has 0); lower the count or remove the entry',
       'packages/cezar/src/lint/feature-folder-escape/reports.baseline.json cez/feature-folder-escape: missing baseline file for bundled feature reports',
       'packages/cezar/src/lint/test-unpinned-clock-date.baseline.json cez/test-unpinned-clock-date: stale or invalid entry packages/web/src/gone.test.ts (2); remove it',
+      'packages/cezar/src/lint/web-test-global-fetch.baseline.json cez/web-test-global-fetch: stale or invalid entry packages/web/src/gone.test.ts (2); remove it',
       'packages/web/src/test/search-params-discipline.baseline.json cez/raw-query-setter: routes/x.tsx no longer has [query, setQuery] = useSearchParams(); remove the entry',
       'packages/web/src/test/card-2-contrast.baseline.json cez/card-2-contrast: stale entry gone.tsx: <p className="bg-card-2 text-danger">. Fix new sites; remove fixed entries from the baseline. Never add allowances. (hearsay-tools/cezarion#1133, hearsay-tools/cezarion#2423).',
     ]);

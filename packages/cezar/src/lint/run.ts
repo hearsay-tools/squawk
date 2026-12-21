@@ -24,6 +24,7 @@ import { staleRunnerCoreImports } from './runner-core-import.ts';
 import { staleRunnerFolderEscapes } from './runner-folder-escape.ts';
 import { staleFeatureFolderEscapes } from './feature-folder-escape.ts';
 import { staleClockDates } from './test-unpinned-clock-date.ts';
+import { staleWebTestGlobalFetches } from './web-test-global-fetch.ts';
 import { repoRoot } from './source-rule.ts';
 
 /**
@@ -144,7 +145,7 @@ export function staleEntries(root = repoRoot): string[] {
       problems.push(`${READERS} cez/run-fact-reader: ${file} no longer reads autoResumeAt; remove it from the list`);
     }
   }
-  problems.push(...staleHistoryReaders(root), ...staleHomeReaders(root), ...staleRunnerIdBranches(root), ...staleRunnerRosters(root), ...staleRunnerCoreImports(root), ...staleRunnerFolderEscapes(root), ...staleFeatureFolderEscapes(root), ...staleClockDates(root));
+  problems.push(...staleHistoryReaders(root), ...staleHomeReaders(root), ...staleRunnerIdBranches(root), ...staleRunnerRosters(root), ...staleRunnerCoreImports(root), ...staleRunnerFolderEscapes(root), ...staleFeatureFolderEscapes(root), ...staleClockDates(root), ...staleWebTestGlobalFetches(root));
   const baseline = readSetterBaseline(join(root, SETTERS));
   const actual = [...new Set(baseline.map((entry) => entry.file))].flatMap((file) => {
     const text = source(`${WEB_SRC}${file}`);

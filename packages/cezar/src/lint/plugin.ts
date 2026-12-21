@@ -49,6 +49,7 @@ import { unitWaitDiscipline } from './unit-wait-discipline.ts';
 import { stubbornTestChild } from './stubborn-test-child.ts';
 import { githubCiClientTestDouble } from './github-ci-client-test-double.ts';
 import { testUnpinnedClockDate } from './test-unpinned-clock-date.ts';
+import { webTestGlobalFetch } from './web-test-global-fetch.ts';
 import { bundledFeatureImport } from './bundled-feature-import.ts';
 import { kebabFilenames } from './kebab-filenames.ts';
 import { zodSchemaInFunction } from './zod-schema-in-function.ts';
@@ -62,7 +63,7 @@ export const AST_RULES: AstRule[] = [
   childKilledRead, runStoreTestkitImport, runnerCoreImport, runnerFolderEscape, featureFolderEscape, bundledFeatureImport, launchReadOutsideResolver,
   attentionBucketCompareOutsideOwner, automationsCapabilityReadOutsideOwner, capabilityReadOutsideOwner,
   liveTransportOutsideOwner, noJsonStringifyShell, noPluginFeatureInCockpit, packageBoundaryImport,
-  subagentChildrenOutsideDock, testEnumLiteral, stubbornTestChild, githubCiClientTestDouble, testUnpinnedClockDate,
+  subagentChildrenOutsideDock, testEnumLiteral, stubbornTestChild, githubCiClientTestDouble, testUnpinnedClockDate, webTestGlobalFetch,
   activeRunLiteral, activeRunMapWrite, ...activeRunWriteRules, testWaitDiscipline, unitWaitDiscipline, zodSchemaInFunction,
   ...PROCESS_OWNER_RULES, ...STATE_OWNER_RULES, ...READER_OWNER_RULES,
 ];
