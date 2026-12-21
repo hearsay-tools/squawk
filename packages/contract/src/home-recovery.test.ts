@@ -3,12 +3,12 @@ import { z } from 'zod';
 import { filterHomeRecoveryReasons, homeFileSchema, homeRecoveryActionSchema, homeRecoveryReaderSchema, homeRecoverySchema } from './home-recovery.ts';
 
 it('admits every HomeStore file family and no caller-selected path', () => {
-  const files = ['config.json', 'config.json.bak', 'agent-accounts.json', 'ui-state.json', 'server.json',
+  const files = ['config.json', 'config.json.bak', 'agent-accounts.json', 'hosts.json', 'plugins.json', 'ui-state.json', 'server.json',
     'server.install.lock', 'remote-settings/4321.json', 'mcp-tokens/4321.json', 'server-instances/shop.json',
     'server-instances/shop.install.lock', 'remote-settings/4321.install.lock'];
   for (const file of files) expect(homeFileSchema.parse(file)).toBe(file);
   for (const file of ['../config.json', '/config.json', 'remote-settings/../config.json',
-    'server-instances/a/b.json', 'config.json/HEAD', 'install.json', 'server-instances/a\\b.json']) {
+    'server-instances/a/b.json', 'config.json/HEAD', 'install.json', 'server-instances/a\\b.json', 'plugins/plugins.json', 'plugins.json.bak']) {
     expect(homeFileSchema.safeParse(file).success).toBe(false);
   }
   expect(homeRecoveryActionSchema.safeParse({ file: 'config.json', path: '/elsewhere' }).success).toBe(false);

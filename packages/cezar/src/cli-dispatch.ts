@@ -1,5 +1,5 @@
 import { cliCommand, cliCommandsSealed, commandNeedsRuntime, registeredCliCommands } from './core/cli-registry.ts';
-import { bootColdCli, bootRuntime, hostPluginsDir } from './boot.ts';
+import { bootColdCli, bootRuntime, hostPluginRoots } from './boot.ts';
 import { builtInCliCommand } from './built-in-cli-commands.ts';
 import { assertStartupEnv } from './core/product-env.ts';
 import { createLegacyEnvWarning } from './home/deprecation.ts';
@@ -145,7 +145,7 @@ async function bootCli(deps: CliDeps, argv: readonly string[]): Promise<void> {
     return;
   }
   const warn = kind === 'help' ? () => {} : (line: string) => deps.console.error(line);
-  await bootRuntime({ pluginsDir: hostPluginsDir(deps.resolveCliHome, warn) });
+  await bootRuntime(hostPluginRoots(deps.resolveCliHome, warn));
 }
 
 /** Project commands finish an unfinished migration journal, then refuse a project under a
