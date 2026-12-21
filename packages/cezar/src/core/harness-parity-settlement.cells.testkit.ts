@@ -14,10 +14,11 @@ import { hasOpenAgentQuestion } from '../workflows/run/question-cards.ts';
 import { apiRequest } from '../server/loopback-request.testkit.ts';
 import { createApp } from '../server/server.ts';
 import { cleanupCheckpoint, seedSettledFamily } from '../workflows/delegation-reconcile.testkit.ts';
-import { fixtureWork } from '../workflows/fixture-manager.testkit.ts';
+import { fixtureWork, waitForProduct } from '../workflows/fixture-manager.testkit.ts';
 import { IDLE_TIMEOUT_MS, type RunManager } from '../workflows/run.ts';
 import { answerThroughRoute } from './harness-parity-permission-route.testkit.ts';
-import { promptFor, waitFor } from './harness-parity-core.testkit.ts';
+import { promptFor } from './harness-parity-core.testkit.ts';
+import { harnessSignal } from './harness-signal.testkit.ts';
 import { driveObservedRun } from './harness-parity-run-tier.testkit.ts';
 import { settlementGroups, type IdleClosedAnswer, type PendingScratchObservation, type SettlementCells } from './harness-parity-settlement.rows.testkit.ts';
 import { observationClock } from './observation-clock.testkit.ts';
@@ -35,6 +36,18 @@ function observeSettlements(manager: RunManager) {
   return { pending, restore: () => spy.mockRestore() };
 }
 
+/** Hold the product's next worktree diff until `release`; `entered` ends when the product calls it. */
+function holdNextDiff() {
+  const called = harnessSignal();
+  let release: ((diff: string) => void) | undefined;
+  const spy = vi.spyOn(gitWorktree, 'worktreeDiff').mockImplementationOnce(() => new Promise(resolve => { release = resolve; called.wake(); }));
+  return {
+    entered: () => called.until(() => release !== undefined, 'the held worktree diff to start'),
+    release: (diff: string) => release?.(diff),
+    restore: () => spy.mockRestore(),
+  };
+}
+
 /** R28, R29 and R30: a multi-Continue run finishes as done, review or cancelled and closes every live step. */
 const multiContinueCell = (backend: string, status: 'done' | 'review' | 'cancelled') => async () => {
   vi.stubEnv('HSQ_REVIEW_GATE', status === 'review' ? '1' : '0');
@@ -43,12 +56,12 @@ const multiContinueCell = (backend: string, status: 'done' | 'review' | 'cancell
       async ({ store, manager, runId, repoRoot, idle }) => {
         for (let turn = 0; turn < 2; turn++) {
           await idle.advance(IDLE_TIMEOUT_MS);
-          await waitFor(() => !manager.isActive(runId));
+          await waitForProduct(manager, store, () => !manager.isActive(runId));
           // Idle close remains a park, not successful task completion.
           expect(store.getRun(runId)?.status).toBe('waiting');
           expect(store.getRun(runId)?.steps.every(step => step.status === 'waiting' && !step.finishedAt)).toBe(true);
           expect(manager.continueRun(runId, { text: promptFor(backend, 'baseline') }).ok).toBe(true);
-          await waitFor(() => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting');
+          await waitForProduct(manager, store, () => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting');
         }
         const before = store.getRun(runId)!;
         expect(before.steps.map(step => step.id)).toEqual(['task', 'continue-1', 'continue-2']);
@@ -56,18 +69,17 @@ const multiContinueCell = (backend: string, status: 'done' | 'review' | 'cancell
         store.updateRun(runId, { worktreePath: repoRoot, baseBranch: 'main' });
         writeFileSync(join(repoRoot, 'a.txt'), 'changed for review\n');
         if (status === 'cancelled') {
-          let release!: (diff: string) => void;
-          const diff = vi.spyOn(gitWorktree, 'worktreeDiff').mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+          const diff = holdNextDiff();
           try {
             expect(manager.finish(runId)).toBe(true);
-            await waitFor(() => release !== undefined);
+            await diff.entered();
             expect(manager.cancel(runId)).toBe(true);
           } finally {
-            release?.('changed');
-            diff.mockRestore();
+            diff.release('changed');
+            diff.restore();
           }
         } else expect(manager.finish(runId)).toBe(true);
-        await waitFor(() => !manager.isActive(runId));
+        await waitForProduct(manager, store, () => !manager.isActive(runId));
         const completed = store.getRun(runId)!;
         expect(completed.status).toBe(status);
         expect(completed.steps.map(step => step.status)).toEqual(['done', status === 'cancelled' ? 'cancelled' : 'done', 'done']);
@@ -83,32 +95,31 @@ const supersededCell = (backend: string, queued: boolean) => async () => {
     async ({ store, manager, runId, repoRoot, idle, semaphore }) => {
       const idleClose = async () => {
         await idle.advance(IDLE_TIMEOUT_MS);
-        await waitFor(() => !manager.isActive(runId));
+        await waitForProduct(manager, store, () => !manager.isActive(runId));
         expect(store.getRun(runId)?.status).toBe('waiting');
       };
       await idleClose();
       store.updateRun(runId, { worktreePath: repoRoot, baseBranch: 'main' });
-      let release: ((diff: string) => void) | undefined;
-      const diff = vi.spyOn(gitWorktree, 'worktreeDiff').mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+      const diff = holdNextDiff();
       // Observe the real fire-and-forget settlement, including its config I/O.
       const settlement = observeSettlements(manager);
       // Hold only scheduler capacity; the run and its idle close use native wires.
       const capacity = queued ? vi.spyOn(semaphore, 'busy').mockReturnValue(Number.MAX_SAFE_INTEGER) : undefined;
       try {
         expect(manager.finish(runId)).toBe(true);
-        await waitFor(() => release !== undefined);
+        await diff.entered();
         expect(settlement.pending).toHaveLength(1);
         const pending = settlement.pending[0]!;
         expect(manager.continueRun(runId, { text: promptFor(backend, 'baseline') }, queued).ok).toBe(true);
         if (!queued) {
-          await waitFor(() => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting');
+          await waitForProduct(manager, store, () => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting');
           await idleClose();
         }
         expect(fixtureWork(manager).liveSessions.size).toBe(0);
         const before = structuredClone(store.getRun(runId)!);
         expect(before.status).toBe(queued ? 'queued' : 'waiting');
         expect(before.steps.at(-1)).toMatchObject({ id: 'continue-1', status: queued ? 'pending' : 'waiting' });
-        release!('changed');
+        diff.release('changed');
         await pending;
         const after = store.getRun(runId)!;
         expect(after.status).toBe(before.status);
@@ -117,9 +128,9 @@ const supersededCell = (backend: string, queued: boolean) => async () => {
         expect(store.eventLog.readEvents(runId).some(event => event.type === 'lifecycle' &&
           (event.message === 'run finished' || (typeof event.message === 'string' && event.message.startsWith('changes ready for review'))))).toBe(false);
       } finally {
-        release?.('changed');
+        diff.release('changed');
         await Promise.allSettled(settlement.pending);
-        diff.mockRestore();
+        diff.restore();
         settlement.restore();
         // Cancel queued work before restoring capacity so teardown cannot launch it.
         manager.cancel(runId);
@@ -136,21 +147,20 @@ const disposalCell = (backend: string, continuation: boolean) => async () => {
       async ({ store, manager, runId, repoRoot, idle }) => {
         if (continuation) {
           await idle.advance(IDLE_TIMEOUT_MS);
-          await waitFor(() => !manager.isActive(runId));
+          await waitForProduct(manager, store, () => !manager.isActive(runId));
           expect(manager.continueRun(runId, { text: promptFor(backend, 'baseline') }).ok).toBe(true);
-          await waitFor(() => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting');
+          await waitForProduct(manager, store, () => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting');
         }
         store.updateRun(runId, { worktreePath: repoRoot, baseBranch: 'main' });
-        let release: ((diff: string) => void) | undefined;
-        const diff = vi.spyOn(gitWorktree, 'worktreeDiff').mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+        const diff = holdNextDiff();
         // dispose clears active immediately. Observe actual engine cleanup,
         // so assertions and fixture deletion wait for the settlement callback.
         const settlement = observeSettlements(manager);
         try {
           expect(manager.finish(runId)).toBe(true);
-          await waitFor(() => release !== undefined);
+          await diff.entered();
           manager.dispose();
-          release!('changed');
+          diff.release('changed');
           expect(settlement.pending).toHaveLength(1);
           await Promise.all(settlement.pending);
           const completed = store.getRun(runId)!;
@@ -160,21 +170,33 @@ const disposalCell = (backend: string, continuation: boolean) => async () => {
           expect(completed.steps).toHaveLength(continuation ? 2 : 1);
           for (const step of completed.steps) expect(step).toMatchObject({ status: STEP_STATUS.done, finishedAt: expect.any(String) });
         } finally {
-          release?.('changed');
-          diff.mockRestore();
+          diff.release('changed');
+          diff.restore();
           settlement.restore();
         }
       });
   } finally { vi.unstubAllEnvs(); }
 };
 
+/** The shipped idle timer, frozen; `whenArmed` ends once the product arms it (its `setTimeout` call). */
+function idleClock() {
+  const armed = harnessSignal();
+  const clock = observationClock(delay => {
+    const idle = delay === IDLE_TIMEOUT_MS && /armIdleTimer/.test(new Error().stack ?? '');
+    // The clock records the timer once this capture returns.
+    if (idle) queueMicrotask(armed.wake);
+    return idle;
+  });
+  return Object.assign(clock, { whenArmed: () => armed.until(() => clock.pending > 0, 'the idle timer to arm') });
+}
+
 const SETTLEMENT_CELLS: SettlementCells = {
   R20: backend => async () => {
     await withOwnedInputRun(backend, 'baseline', async ({ store, manager, runId, repoRoot }) => {
       manager.enqueueOwnedRun(runId);
-      await waitFor(() => store.getRun(runId)?.status === 'waiting');
+      await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting');
       expect(manager.finish(runId)).toBe(true);
-      await waitFor(() => !manager.isActive(runId) && store.taskExecutions.readTaskExecution(runId)?.phase === 'complete');
+      await waitForProduct(manager, store, () => !manager.isActive(runId) && store.taskExecutions.readTaskExecution(runId)?.phase === 'complete');
       const unrelated = seedSettledFamily(store, repoRoot);
       const reads = vi.spyOn(store.eventLog, 'readEvents');
       try {
@@ -208,16 +230,16 @@ const SETTLEMENT_CELLS: SettlementCells = {
           }
           for (let turn = 0; turn < 2; turn++) {
             await idle.advance(IDLE_TIMEOUT_MS);
-            await waitFor(() => !manager.isActive(runId));
+            await waitForProduct(manager, store, () => !manager.isActive(runId));
             expect(store.getRun(runId)?.status).toBe('waiting');
             for (const dir of dirs) expect(readFileSync(join(dir, 'notes'), 'utf8')).toBe('keep across turns');
             expect(resolveAgentTmpDir(join(repoRoot, '.ai/squawk'), runId)).toBe(original);
             expect(manager.continueRun(runId, { text: promptFor(backend, 'baseline') }).ok).toBe(true);
-            await waitFor(() => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting');
+            await waitForProduct(manager, store, () => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting');
             for (const dir of dirs) expect(readFileSync(join(dir, 'notes'), 'utf8')).toBe('keep across turns');
           }
           expect(manager.finish(runId)).toBe(true);
-          await waitFor(() => !manager.isActive(runId));
+          await waitForProduct(manager, store, () => !manager.isActive(runId));
           expect(['done', 'review']).toContain(store.getRun(runId)?.status);
           for (const dir of dirs) expect(existsSync(dir)).toBe(false);
         } finally {
@@ -237,20 +259,20 @@ const SETTLEMENT_CELLS: SettlementCells = {
       expect(observation.scratch).toBe('pending answer');
     },
     observe: async () => {
-      const idle = observationClock(delay => delay === IDLE_TIMEOUT_MS && /armIdleTimer/.test(new Error().stack ?? ''));
+      const idle = idleClock();
       let observation!: { active: boolean; status: string | undefined; phase: string | undefined; scratch: string };
       try {
         await withOwnedInputRun(backend, 'ask', async ({ manager, store, runId, repoRoot }) => {
           manager.enqueueOwnedRun(runId);
           // bound: the public native or portable ask frame identifies the parked question.
-          await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'ask.requested'));
+          await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(event => event.type === 'ask.requested'));
           const scratch = resolveAgentTmpDir(join(repoRoot, '.ai/squawk'), runId);
           writeFileSync(join(scratch, 'notes'), 'pending answer');
           // bound: the parked question, native or portable, arms its shipped idle timer.
-          await waitFor(() => idle.pending > 0);
+          await idle.whenArmed();
           await idle.advance(IDLE_TIMEOUT_MS);
           // bound: idle expiry closes the owned process and releases its active run.
-          await waitFor(() => !manager.isActive(runId));
+          await waitForProduct(manager, store, () => !manager.isActive(runId));
           observation = { active: manager.isActive(runId), status: store.getRun(runId)?.status,
             phase: store.taskExecutions.readTaskExecution(runId)?.phase, scratch: readFileSync(join(scratch, 'notes'), 'utf8') };
         });
@@ -269,19 +291,19 @@ const SETTLEMENT_CELLS: SettlementCells = {
       expect(observation.reopened).toBe(1);
     },
     observe: async () => {
-      const idle = observationClock(delay => delay === IDLE_TIMEOUT_MS && /armIdleTimer/.test(new Error().stack ?? ''));
+      const idle = idleClock();
       let observation!: IdleClosedAnswer;
       try {
         await withOwnedInputRun(backend, ask.scenario, async ({ manager, store, runId, answer }) => {
           const hasOpenAsk = () => hasPendingAsk(store, runId) || hasOpenAgentQuestion(store.getRun(runId));
           manager.enqueueOwnedRun(runId);
           // bound: the native ask frame parks the run with its question open.
-          await waitFor(() => store.getRun(runId)?.status === RUN_STATUS.waiting && hasOpenAsk());
+          await waitForProduct(manager, store, () => store.getRun(runId)?.status === RUN_STATUS.waiting && hasOpenAsk());
           // bound: the parked native ask arms its shipped idle timer.
-          await waitFor(() => idle.pending > 0);
+          await idle.whenArmed();
           await idle.advance(IDLE_TIMEOUT_MS);
           // bound: idle expiry closes the native process and releases its active run.
-          await waitFor(() => !manager.isActive(runId));
+          await waitForProduct(manager, store, () => !manager.isActive(runId));
           const closedWhileAsking = { active: manager.isActive(runId), status: store.getRun(runId)?.status, pendingAsk: hasOpenAsk() };
           idle.restore();
           const answerSeq = store.eventLog.readEvents(runId).length;
@@ -289,7 +311,7 @@ const SETTLEMENT_CELLS: SettlementCells = {
           // answer carries the mock's plan to finish once answered.
           await answer(`${ask.answer}\n\nmock:resume-cezar-done`);
           // bound: the answer reopens the session, whose turn ends the run.
-          await waitFor(() => !manager.isActive(runId) && ['done', 'review', 'failed'].includes(store.getRun(runId)?.status ?? ''), 30_000);
+          await waitForProduct(manager, store, () => !manager.isActive(runId) && ['done', 'review', 'failed'].includes(store.getRun(runId)?.status ?? ''), 30_000);
           const events = store.eventLog.readEvents(runId);
           const run = store.getRun(runId);
           observation = {
@@ -310,9 +332,9 @@ const SETTLEMENT_CELLS: SettlementCells = {
       // Continue builds ActiveRun at a second site. Old capabilities must stay
       // retired while a fresh native approval parks the resumed generation.
       const first = store.eventLog.readEvents(runId).find(event => event.type === 'permission.requested')!;
-      await waitFor(() => !manager.isActive(runId));
+      await waitForProduct(manager, store, () => !manager.isActive(runId));
       expect(manager.continueRun(runId, { text: 'mock:approval' })).toEqual({ ok: true });
-      await waitFor(() => store.eventLog.readEvents(runId).filter(event => event.type === 'permission.requested').length === 2);
+      await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).filter(event => event.type === 'permission.requested').length === 2);
       const request = store.eventLog.readEvents(runId).filter(event => event.type === 'permission.requested')[1]!;
       expect(request.requestId).not.toBe(first.requestId);
       expect(store.getRun(runId)).toMatchObject({ status: RUN_STATUS.waiting, hasPendingPermission: true });
@@ -320,12 +342,12 @@ const SETTLEMENT_CELLS: SettlementCells = {
       expect(manager.respondPermission(runId, first.requestId as string, old.id)).toBe(false);
       const choice = (request.options as Array<{ id: string; label: string }>).find(option => option.label.toLowerCase().includes(decision))!;
       expect(manager.respondPermission(runId, request.requestId as string, choice.id)).toBe(true);
-      await waitFor(() => ['done', 'review'].includes(store.getRun(runId)?.status ?? '') && !manager.isActive(runId));
+      await waitForProduct(manager, store, () => ['done', 'review'].includes(store.getRun(runId)?.status ?? '') && !manager.isActive(runId));
     }, {
       autonomous: true,
       beforeStart: context => { repoRoot = context.repoRoot; },
       during: async ({ store, manager, runId }) => {
-        await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'permission.requested'));
+        await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(event => event.type === 'permission.requested'));
         expect(store.getRun(runId)).toMatchObject({ status: RUN_STATUS.waiting, hasPendingPermission: true });
         const request = store.eventLog.readEvents(runId).find(event => event.type === 'permission.requested')!;
         const options = request.options as Array<{ id: string; label: string }>;
@@ -364,7 +386,7 @@ const SETTLEMENT_CELLS: SettlementCells = {
     const observation = await driveRun(backend, 'mcp-approval', run => !!run && ['done', 'review'].includes(run.status), 30_000, undefined, {
       beforeStart: context => { repoRoot = context.repoRoot; },
       during: async ({ store, manager, runId }) => {
-        await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'permission.requested'));
+        await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(event => event.type === 'permission.requested'));
         expect(store.getRun(runId)).toMatchObject({ status: RUN_STATUS.waiting, hasPendingPermission: true });
         const request = store.eventLog.readEvents(runId).find(event => event.type === 'permission.requested')!;
         expect(request.title).toBe('Codex requests an MCP tool call');

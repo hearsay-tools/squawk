@@ -5,8 +5,9 @@ import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import * as worktrees from '../autosave-commit.ts';
-import { waitFor } from './harness-parity.testkit.ts';
 import { withOwnedInputRun } from './worker-parity.testkit.ts';
+import { waitForProduct } from '../workflows/fixture-manager.testkit.ts';
+import { harnessSignal } from './harness-signal.testkit.ts';
 
 // The hang guard for a fixture step that runs a native mock turn or a real save, sized like
 // driveRun's 30 s settle bound in harness-parity.test.ts. Pinned to one CPU beside eight busy
@@ -42,14 +43,14 @@ describe('harness parity — autosave cleanup (#495)', () => {
           await withOwnedInputRun(backend, 'baseline', async ({ store, manager, runId }) => {
             manager.enqueueOwnedRun(runId);
             // bound: FIXTURE_STEP_MS, for the native mock's first turn; the predicate is the run parking.
-            await waitFor(() => store.getRun(runId)?.status === 'waiting', FIXTURE_STEP_MS);
+            await waitForProduct(manager, store, () => store.getRun(runId)?.status === 'waiting', FIXTURE_STEP_MS);
             if (continuation) {
               manager.finish(runId);
               // bound: FIXTURE_STEP_MS, for the first Finish and its real final save under the product budget.
-              await waitFor(() => !manager.isActive(runId), FIXTURE_STEP_MS);
+              await waitForProduct(manager, store, () => !manager.isActive(runId), FIXTURE_STEP_MS);
               expect(manager.continueRun(runId, { text: 'mock:baseline' }).ok).toBe(true);
               // bound: FIXTURE_STEP_MS, for the continuation's turn; the predicate is the run parking again.
-              await waitFor(() => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting', FIXTURE_STEP_MS);
+              await waitForProduct(manager, store, () => manager.isActive(runId) && store.getRun(runId)?.status === 'waiting', FIXTURE_STEP_MS);
             }
             const dir = store.getRun(runId)!.worktreePath!;
             writeFileSync(join(dir, 'progress.txt'), 'recover me\n');
@@ -62,6 +63,7 @@ describe('harness parity — autosave cleanup (#495)', () => {
             // pid, so the wait for that pid could never pass.
             const spawn = childProcess.spawn;
             let git: ChildProcess | undefined;
+            const spawned = harnessSignal();
             let obscure = true;
             const kill = process.kill.bind(process);
             const probe = vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
@@ -82,6 +84,7 @@ describe('harness parity — autosave cleanup (#495)', () => {
                 return Reflect.apply(spawn, childProcess, args);
               }
               git = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], options as SpawnOptions);
+              queueMicrotask(spawned.wake);
               return git;
             }) as typeof spawn);
             // autosave-git.ts imports `spawn` by name; this republishes the spy to it.
@@ -92,11 +95,11 @@ describe('harness parity — autosave cleanup (#495)', () => {
               // bound: hang guard from Finish to the intercepted spawn: the session end, the
               // turn-end diff stat and the save's start, all with real Git (hearsay-tools/cezarion#950).
               // Pinned beside eight busy loops it took under 1 s.
-              await waitFor(() => git !== undefined);
+              await spawned.until(() => git !== undefined, 'the intercepted Git to spawn');
               // bound: hang guard; the stubbed budget reports the blocked cleanup 700 ms after the spawn.
-              await waitFor(() => store.eventLog.readEvents(runId).some(event => event.type === 'note' && String(event.message).includes('termination not confirmed')));
+              await waitForProduct(manager, store, () => store.eventLog.readEvents(runId).some(event => event.type === 'note' && String(event.message).includes('termination not confirmed')));
               // bound: hang guard for the run settling while the blocked save keeps its cleanup hold.
-              await waitFor(() => !manager.isActive(runId));
+              await waitForProduct(manager, store, () => !manager.isActive(runId));
               expect(store.taskExecutions.readTaskExecution(runId)?.phase).toBe('complete');
               expect(manager.claimForPublish(runId)).toBeNull();
               expect(manager.claimWorktreeReclaim(runId)).toBeNull();
@@ -112,7 +115,7 @@ describe('harness parity — autosave cleanup (#495)', () => {
               // Each save settles on autosave's own proof that its Git process group is gone.
               await Promise.allSettled(saves);
               // bound: hang guard; the run already settled above unless an earlier step failed.
-              await waitFor(() => !manager.isActive(runId));
+              await waitForProduct(manager, store, () => !manager.isActive(runId));
             }
             expect(store.taskExecutions.readTaskExecution(runId)?.phase).toBe('complete');
             expect(store.eventLog.readEvents(runId).some(event => event.type === 'note' && String(event.message).includes('autosave failed'))).toBe(true);
