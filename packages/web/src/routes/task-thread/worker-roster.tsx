@@ -3,7 +3,6 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ArrowUpRightIcon, GitBranchIcon, Trash2Icon, TriangleAlertIcon } from '@/components/design-icons'
 import type { ApiRun, RunRelationships, WorkerInspection } from '@open-mercato/cezar-api-client'
 import { completionWaitView, workerWaitView } from '@open-mercato/cezar-api-client/contract/waits'
-import { ownsDirectory } from '@open-mercato/cezar-api-client/contract/delegation'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
 
 import { ApiError } from '@/api/client'
@@ -16,13 +15,13 @@ import { Button } from '@/components/ui/button'
 import { Link } from '@/lib/project-router'
 import { cn } from '@/lib/utils'
 
-import { activityTaskPath } from './activity-route'
 import { ActivityRow } from './run-activity-row'
 import type { SectionDisclosure } from './run-activity-dock'
 import {
-  CapacityNote, CleanUpWorker, Cleanup, WaitNote, WorkerGlyph, offersCleanUp, opensInActivity, useRelatedRunTitle,
-  useShownWorkerStatus, workerDependencyLabel, workerIdsOf, workerStatusLabel, workerStatusTone, type ShownWorkerStatus,
+  CapacityNote, CleanUpWorker, Cleanup, WaitNote, WorkerGlyph, offersCleanUp, useRelatedRunTitle,
+  useShownWorkerStatus, workerAgentLine, workerDependencyLabel, workerIdsOf, workerStatusLabel, workerStatusTone, type ShownWorkerStatus,
 } from './run-relationships'
+import { WorkerPeekSheet, WorkerPeekTrigger } from './worker-peek-sheet'
 
 type WorkerStatus = WorkerInspection['status']
 
@@ -72,7 +71,9 @@ export function WorkerRoster({ run, open, onToggle, className }: { run: ApiRun; 
   const query = useRunRelationships(run.id)
   const [filter, setFilter] = useState<ShownWorkerStatus | 'all'>('all')
   const [showAll, setShowAll] = useState(false)
+  const [peekWorkerId, setPeekWorkerId] = useState<string | null>(null)
   const shownStatus = useShownWorkerStatus()
+  const titleOfRun = useRelatedRunTitle(query.data)
   const workers = new Map(query.data?.workers.map(worker => [worker.workerId, worker]))
   const entries: RosterEntry[] = workerIdsOf(run.delegation, query.data).map(id => {
     const worker = workers.get(id)
@@ -132,8 +133,8 @@ export function WorkerRoster({ run, open, onToggle, className }: { run: ApiRun; 
             </div>
           </div>
         ) : null}
-        <RosterGroup label="In progress" entries={inProgress} total={inProgress.length} run={run} titles={query.data} lookedUp={query.isSuccess} loading={query.isPending} />
-        <RosterGroup label="Finished" entries={visibleFinished} total={finished.length} run={run} titles={query.data} lookedUp={query.isSuccess} loading={query.isPending} />
+        <RosterGroup label="In progress" entries={inProgress} total={inProgress.length} run={run} titles={query.data} lookedUp={query.isSuccess} loading={query.isPending} onPeek={setPeekWorkerId} />
+        <RosterGroup label="Finished" entries={visibleFinished} total={finished.length} run={run} titles={query.data} lookedUp={query.isSuccess} loading={query.isPending} onPeek={setPeekWorkerId} />
         {finished.length > visibleFinished.length ? (
           <div>
             <Button variant="ghost" size="sm" data-slot="worker-show-all" className="text-link-foreground" onClick={() => setShowAll(true)}>
@@ -143,8 +144,20 @@ export function WorkerRoster({ run, open, onToggle, className }: { run: ApiRun; 
         ) : null}
         <LookupState empty={entries.length === 0} query={query} />
       </div>
+      <RosterPeekSheet peekWorkerId={peekWorkerId} entries={entries} titleOfRun={titleOfRun} onClose={() => setPeekWorkerId(null)} />
     </ActivityRow>
   )
+}
+
+function RosterPeekSheet({ peekWorkerId, entries, titleOfRun, onClose }: {
+  peekWorkerId: string | null
+  entries: RosterEntry[]
+  titleOfRun: ReturnType<typeof useRelatedRunTitle>
+  onClose: () => void
+}) {
+  const entry = peekWorkerId ? entries.find(candidate => candidate.id === peekWorkerId) : undefined
+  const title = peekWorkerId ? (titleOfRun(peekWorkerId) ?? `Worker ${peekWorkerId.slice(0, 8)}`) : null
+  return <WorkerPeekSheet workerId={peekWorkerId} worker={entry?.worker} shown={entry?.shown} title={title} onClose={onClose} />
 }
 
 /** What the relationships lookup has to say when it is not a plain answer. */
@@ -195,7 +208,7 @@ function FilterPill({ tone, shape, pressed, onPress, children }: {
   )
 }
 
-function RosterGroup({ label, entries, total, run, titles, lookedUp, loading }: {
+function RosterGroup({ label, entries, total, run, titles, lookedUp, loading, onPeek }: {
   label: string
   entries: RosterEntry[]
   total: number
@@ -203,6 +216,7 @@ function RosterGroup({ label, entries, total, run, titles, lookedUp, loading }: 
   titles: Parameters<typeof useRelatedRunTitle>[0]
   lookedUp: boolean
   loading: boolean
+  onPeek: (workerId: string) => void
 }) {
   const titleOfRun = useRelatedRunTitle(titles)
   if (entries.length === 0) return null
@@ -210,38 +224,40 @@ function RosterGroup({ label, entries, total, run, titles, lookedUp, loading }: 
     <div data-slot="worker-group" className="min-w-0">
       <h4 className="flex items-center gap-1.5 pb-0.5 text-xs font-semibold text-muted-foreground">{label} <Count value={total} variant="badge" /></h4>
       <ul className="-mx-1.5 grid min-w-0 gap-px">
-        {entries.map(entry => <RosterRow key={entry.id} entry={entry} run={run} titleOfRun={titleOfRun} lookedUp={lookedUp} loading={loading} />)}
+        {entries.map(entry => <RosterRow key={entry.id} entry={entry} run={run} titleOfRun={titleOfRun} lookedUp={lookedUp} loading={loading} onPeek={onPeek} />)}
       </ul>
     </div>
   )
 }
 
-/** One worker: a link to its task (inside Activity when this task supervises it), its status in
- *  words, and the clean up offer at the row's end. */
-function RosterRow({ entry: { id, worker, shown }, run, titleOfRun, lookedUp, loading }: {
+/** One worker: a direct link to its task page, its runner/model/effort line, a secondary Peek
+ *  sheet trigger, and the clean up offer at the row's end (hearsay-tools/squawk#5641). */
+function RosterRow({ entry: { id, worker, shown }, run, titleOfRun, lookedUp, onPeek }: {
   entry: RosterEntry
   run: ApiRun
   titleOfRun: ReturnType<typeof useRelatedRunTitle>
   lookedUp: boolean
   loading: boolean
+  onPeek: (workerId: string) => void
 }) {
-  const inPlace = opensInActivity({ run, id, worker, loading })
   const detail = worker ? workerDetail(worker, run.id, titleOfRun) : undefined
+  const title = titleOfRun(id) ?? `Worker ${id.slice(0, 8)}`
   return (
     <li data-slot="worker-item" data-status={worker?.status} className="flex min-w-0 flex-wrap items-center gap-x-1">
       <Link
-        to={inPlace ? activityTaskPath(run.id, id) : `/tasks/${id}`}
+        to={`/tasks/${id}`}
         aria-label={`Worker task ${id}`}
         className="group flex min-h-tap min-w-0 flex-1 basis-48 items-center gap-2.5 rounded-md px-1.5 py-1 text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <WorkerGlyph status={shown} />
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium">{titleOfRun(id) ?? `Worker ${id.slice(0, 8)}`}</span>
+          <span className="block truncate font-medium">{title}</span>
           {detail}
         </span>
         <span className={cn('max-w-[45%] shrink-0 truncate text-xs', workerStatusTone(shown))}>{shown ? workerStatusLabel(shown) : unknownStatus(lookedUp)}</span>
-        {inPlace ? null : <ArrowUpRightIcon aria-hidden className="size-3.5 shrink-0 text-soft-foreground" />}
+        <ArrowUpRightIcon aria-hidden className="size-3.5 shrink-0 text-soft-foreground" />
       </Link>
+      {worker ? <WorkerPeekTrigger workerId={id} onPeek={() => onPeek(id)} /> : null}
       {worker ? <CleanUpWorker parentRunId={run.id} worker={worker} compact /> : null}
       {worker?.destroy ? <div className="basis-full empty:hidden"><Cleanup state={worker.destroy} /></div> : null}
     </li>
@@ -265,13 +281,6 @@ function workerDetail(worker: WorkerInspection, runId: string, titleOfRun: Retur
       {agent ? <span data-slot="worker-agent">{agent}</span> : null}
     </span>
   )
-}
-
-/** `codex · gpt-6.1 · high`, and that the worker shares this task's worktree. */
-function workerAgentLine(worker: WorkerInspection): string | undefined {
-  const parts = [worker.backend, worker.model, worker.effort, ownsDirectory(worker.workspace) ? undefined : 'shared worktree']
-    .filter((part): part is string => typeof part === 'string' && part !== '')
-  return parts.length > 0 ? parts.join(' · ') : undefined
 }
 
 type BulkResult = { cleaned: number; held: number; failed: number; changed: number }

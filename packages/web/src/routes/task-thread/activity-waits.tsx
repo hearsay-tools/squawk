@@ -14,7 +14,6 @@ import { Link } from '@/lib/project-router'
 import { cn, isHttpUrl } from '@/lib/utils'
 import { clockOf, fullTimeOf } from '@/routes/activity/activity-format'
 
-import { activityTaskPath } from './activity-route'
 import { WaitDeadline } from './run-relationships'
 
 /** The open waits the card shows before the rest fold behind "Show all". */
@@ -124,7 +123,7 @@ function WaitLine({ runId, row, settled = false }: { runId: string; row: WaitDis
       <Icon aria-hidden className={cn('size-3.5 shrink-0 translate-y-0.5', ink)} />
       <span className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
         <span className={cn('min-w-0 [overflow-wrap:anywhere]', !row.detail && 'flex-[1_1_16rem]')}>
-          <WaitLabel runId={runId} label={row.label} link={row.link} />
+          <WaitLabel label={row.label} link={row.link} />
         </span>
         {row.detail ? <span data-slot="activity-wait-detail" className="min-w-0 flex-[1_1_auto] [overflow-wrap:anywhere]">{row.detail}</span> : null}
         <WaitTime row={row} settled={settled} />
@@ -134,14 +133,13 @@ function WaitLine({ runId, row, settled = false }: { runId: string; row: WaitDis
   )
 }
 
-function WaitLabel({ runId, label, link }: { runId: string; label: string; link?: WaitDisplayLink | undefined }) {
+function WaitLabel({ label, link }: { label: string; link?: WaitDisplayLink | undefined }) {
   if (!link) return <span className="font-medium text-foreground">{label}</span>
   if (link.kind === 'run') {
-    const to = link.inActivity ? activityTaskPath(runId, link.runId) : `/tasks/${link.runId}`
     return (
       <>
         {link.squawkCode ? <><SquawkCode code={link.squawkCode} />{' '}</> : null}
-        <Link to={to} className={cn('font-medium text-foreground', LINK_STYLE)}>{label}</Link>
+        <Link to={`/tasks/${link.runId}`} className={cn('font-medium text-foreground', LINK_STYLE)}>{label}</Link>
       </>
     )
   }

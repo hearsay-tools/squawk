@@ -62,13 +62,13 @@ function setup(run: ApiRun, response: () => Promise<Response> = async () => json
 }
 afterEach(() => { cleanup(); onlineManager.setOnline(true); vi.unstubAllGlobals() })
 
-const inActivity = (id: string) => `/p/sample/tasks/${parentId}/overview/task/${id}`
+const taskPage = (id: string) => `/p/sample/tasks/${id}`
 
 it('renders complete worker status and incomplete cleanup in accessible scoped links', async () => {
   setup(root, async () => json({ workers: [worker] }))
   const group = await screen.findByRole('group', { name: 'Task relationships' })
   await within(group).findByText('Failed')
-  expect(within(group).getByRole('link', { name: `Worker task ${workerId}` }).getAttribute('href')).toBe(inActivity(workerId))
+  expect(within(group).getByRole('link', { name: `Worker task ${workerId}` }).getAttribute('href')).toBe(taskPage(workerId))
   expect(within(group).getByText(/Cleanup incomplete/)).toBeTruthy()
   expect(within(group).getByText(/branch/)).toBeTruthy()
   expect(group.querySelector('a a')).toBeNull()
@@ -141,9 +141,9 @@ it.each([true, false])('keeps every one of 32 worker links newest first (receipt
   }))
   const receipts = withReceipts ? workers.map(worker => ({ requestId: worker.workerId, workerId: worker.workerId, requestHash: 'b'.repeat(64) })) : []
   setup({ ...root, delegation: { role: 'root', permissions: [], receipts } }, async () => json({ workers: [...workers].reverse() }))
-  // Receipts list the rows before the answer arrives; the answer sends each into Activity.
+  // Every worker row links directly to its own task page.
   await waitFor(() => expect(screen.getAllByRole('link', { name: /^Worker task/ }).map(link => link.getAttribute('href'))).toEqual(
-    [...workers].reverse().map(worker => inActivity(worker.workerId)),
+    [...workers].reverse().map(worker => taskPage(worker.workerId)),
   ))
 })
 
@@ -246,20 +246,21 @@ it('collapses worker navigation on phones and preserves its scoped links when re
   expect(screen.queryByRole('link', { name: `Worker task ${workerId}` })).toBeNull()
   fireEvent.click(switcher)
   expect(switcher.getAttribute('aria-expanded')).toBe('true')
-  expect(screen.getByRole('link', { name: `Worker task ${workerId}` }).getAttribute('href')).toBe(inActivity(workerId))
+  expect(screen.getByRole('link', { name: `Worker task ${workerId}` }).getAttribute('href')).toBe(taskPage(workerId))
   fireEvent.click(switcher)
   expect(screen.queryByRole('link', { name: `Worker task ${workerId}` })).toBeNull()
 })
 
-// hearsay-tools/squawk#4713: a supervised task opens inside Activity; a sub-worker, which another
-// worker supervises, and a receipt the answer does not list keep their link to their own page.
-it('sends a supervised task\'s row into Activity and keeps a sub-worker\'s and an unlisted receipt\'s own links', async () => {
+// hearsay-tools/squawk#5641: every worker row links directly to its own task page, shows its
+// runner/model/effort metadata inline, and closes the Activity popover on click.
+it('links every worker row directly to its own task page and renders agent metadata inline', async () => {
   const subWorkerId = '10000000-0000-4000-8000-000000000005'
   const goneId = '10000000-0000-4000-8000-000000000006'
+  const directWorker: WorkerInspection = { ...worker, backend: 'codex', model: 'gpt-6.1-sol', effort: 'high' }
   const subWorker: WorkerInspection = { ...worker, workerId: subWorkerId, supervisorRunId: workerId }
   const receipts = [workerId, subWorkerId, goneId].map(id => ({ requestId: id, workerId: id, requestHash: 'b'.repeat(64) }))
   const onOpenTask = vi.fn()
-  vi.stubGlobal('fetch', vi.fn(async (url: RequestInfo | URL) => String(url).endsWith('/relationships') ? json({ workers: [worker, subWorker] }) : json([])))
+  vi.stubGlobal('fetch', vi.fn(async (url: RequestInfo | URL) => String(url).endsWith('/relationships') ? json({ workers: [directWorker, subWorker] }) : json([])))
   const client = createQueryClient(); client.setDefaultOptions({ queries: { retry: false } })
   render(
     <QueryClientProvider client={client}>
@@ -272,22 +273,19 @@ it('sends a supervised task\'s row into Activity and keeps a sub-worker\'s and a
   )
   await screen.findByText(/Started by/)
   const link = (id: string) => screen.getByRole('link', { name: `Worker task ${id}` })
-  expect(link(workerId).getAttribute('href')).toBe(inActivity(workerId))
-  expect(link(subWorkerId).getAttribute('href')).toBe(`/p/sample/tasks/${subWorkerId}`)
-  expect(link(goneId).getAttribute('href')).toBe(`/p/sample/tasks/${goneId}`)
-  // The jump glyph marks only a row that leaves the task.
-  expect(link(workerId).lastElementChild?.tagName.toLowerCase()).toBe('span')
+  expect(link(workerId).getAttribute('href')).toBe(taskPage(workerId))
+  expect(link(subWorkerId).getAttribute('href')).toBe(taskPage(subWorkerId))
+  expect(link(goneId).getAttribute('href')).toBe(taskPage(goneId))
+  expect(link(workerId).textContent).toContain('codex · gpt-6.1-sol · high')
+  expect(link(workerId).lastElementChild?.tagName.toLowerCase()).toBe('svg')
   expect(link(subWorkerId).lastElementChild?.tagName.toLowerCase()).toBe('svg')
   fireEvent.click(link(subWorkerId))
-  expect(onOpenTask).not.toHaveBeenCalled()
   fireEvent.click(link(workerId))
-  expect(onOpenTask).toHaveBeenCalledTimes(1)
+  expect(onOpenTask).toHaveBeenCalledTimes(2)
 })
 
-// hearsay-tools/squawk#5223: the rows render from the run's receipts before the answer arrives. A
-// supervised task's link must point into Activity from the first render, or a click while the
-// answer loads leaves for the task's own page.
-it('points a supervised task\'s row into Activity while the relationships answer loads', async () => {
+// hearsay-tools/squawk#5641: links stay stable on `/tasks/:id` while loading and on error.
+it('links every worker row to its own task page while relationships load and on error', async () => {
   const subWorkerId = '10000000-0000-4000-8000-000000000005'
   const deletedId = '10000000-0000-4000-8000-000000000007'
   const receipts = [
@@ -299,14 +297,12 @@ it('points a supervised task\'s row into Activity while the relationships answer
   setup({ ...root, delegation: { role: 'root', permissions: [], receipts } }, () => new Promise(resolve => { finish = resolve }))
   const link = (id: string) => screen.getByRole('link', { name: `Worker task ${id}` })
   expect(screen.getByText(/Loading relationships/)).toBeTruthy()
-  expect(link(workerId).getAttribute('href')).toBe(inActivity(workerId))
-  expect(link(subWorkerId).getAttribute('href')).toBe(`/p/sample/tasks/${subWorkerId}`)
-  // A deleted task's history is not in the answer, so its row keeps its own page.
-  expect(link(deletedId).getAttribute('href')).toBe(`/p/sample/tasks/${deletedId}`)
+  expect(link(workerId).getAttribute('href')).toBe(taskPage(workerId))
+  expect(link(subWorkerId).getAttribute('href')).toBe(taskPage(subWorkerId))
+  expect(link(deletedId).getAttribute('href')).toBe(taskPage(deletedId))
   await act(async () => finish(json({ error: 'offline' }, 503)))
   expect(await screen.findByText(/Could not load relationships/)).toBeTruthy()
-  // A failed answer names no task inside Activity, so the row keeps its own page.
-  expect(link(workerId).getAttribute('href')).toBe(`/p/sample/tasks/${workerId}`)
+  expect(link(workerId).getAttribute('href')).toBe(taskPage(workerId))
 })
 
 // #816: capacity is reclaimable, so history beyond the old 32 is listed in full.

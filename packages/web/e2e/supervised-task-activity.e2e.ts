@@ -17,19 +17,20 @@ import { waitForSettledSample } from './visual-ready'
 // real-clock: the seeded records carry the current time as a label; no check reads a date.
 
 /**
- * A supervised task opens inside its supervisor's Activity tab (hearsay-tools/squawk#4713, the
- * supervised-task half of the task-page spec's second browser spec): from its row, on the whole
- * page and beside Session at 1440 px and as a page at 390 px. The view is the task's own read-only
- * transcript with its live tail, under the back row; Back and the back row return to the list.
+ * Supervised worker navigation and Peek sheet (hearsay-tools/squawk#5641): worker rows show
+ * runner/model/effort inline and open directly on `/tasks/:workerId`; a secondary Peek trigger
+ * opens the worker's read-only transcript in a `<Sheet>` without leaving the parent Overview;
+ * `ParentTaskLink` returns to `/tasks/:parentId/overview` with a sibling worker switcher.
  */
 const artifacts = resolve(import.meta.dirname, '../../../.ai/qa/artifacts_e2e/supervised-task-activity')
 const parentId = randomUUID(), taskId = randomUUID(), askingId = randomUUID(), subId = randomUUID()
 const now = new Date().toISOString()
 const hourAhead = new Date(Date.now() + 3_600_000).toISOString()
 const LIVE = 'live-tail-marker-4713'
-const VIEW = '[data-slot="activity-task"]'
+const SHEET = '[role="dialog"]'
 const LIST = '[data-slot="run-activity-dock"][data-presentation="board"]'
 const row = (id: string) => `[aria-label="Task relationships"] a[aria-label="Worker task ${id}"]`
+const peekButton = (id: string) => `[aria-label="Task relationships"] button[aria-label="Peek at worker ${id}"]`
 let root: string, base: string, project: string, server: ChildProcess, browser: AgentBrowser
 let diagnostic = ''
 
@@ -71,9 +72,9 @@ beforeAll(async () => {
       waits: [{ id: randomUUID(), kind: WAIT_KIND.timer, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, registeredAt: now, phase: WAIT_PHASE.open, turnId: 'turn-1', seconds: 3600, deadline: hourAhead }],
     }),
     // Its step records the agent session that a Continue resumes.
-    record(taskId, 'Audit the parser grammar', { status: RUN_STATUS.review, worktreePath: root, delegation: worker(taskId, head), steps: [{ ...step[0]!, sessionId: randomUUID() }] }),
+    record(taskId, 'Audit the parser grammar', { status: RUN_STATUS.review, model: 'claude-sonnet-4-6', effort: 'high', worktreePath: root, delegation: worker(taskId, head), steps: [{ ...step[0]!, sessionId: randomUUID() }] }),
     record(askingId, 'Pick the parser entry point', {
-      status: RUN_STATUS.waiting, worktreePath: root, delegation: worker(askingId, head),
+      status: RUN_STATUS.waiting, model: 'claude-opus-4-6', effort: 'medium', worktreePath: root, delegation: worker(askingId, head),
       waits: [{ id: randomUUID(), kind: WAIT_KIND.human, source: WAIT_SOURCE.agent, via: WAIT_VIA['ask-line'], registeredAt: now, phase: WAIT_PHASE.open, turnId: 'turn-1', askSeq: 2,
         questions: [{ header: 'Entry', question: 'Which parser entry point should I keep?' }] }],
     }),
@@ -141,40 +142,19 @@ function clickOnScreen(selector: string) {
   browser.click(selector)
 }
 
-/** What the view shows: where it is, its transcript and the controls it must not have. */
-function viewFacts() {
+/** What the Peek sheet shows: its transcript, metadata, Open task link, and read-only controls. */
+function sheetFacts() {
   return waitForSettledSample(browser, `(() => {
-    const view = document.querySelector(${JSON.stringify(VIEW)})
-    const side = document.querySelector('[data-slot="side-pane"]')
+    const dialog = document.querySelector(${JSON.stringify(SHEET)})
     return {
       path: location.pathname,
-      inSidePane: side?.contains(view) ?? false,
-      sessionMounted: document.querySelector('[data-route="task-thread"]') !== null,
-      text: view?.textContent ?? '',
-      composerInView: view?.querySelector('textarea, [contenteditable="true"]') !== null,
-      buttonsInView: [...(view?.querySelectorAll('button') ?? [])].map(button => button.getAttribute('aria-label') ?? button.textContent?.trim()),
-      openTask: view?.querySelector('[data-slot="activity-open-task"]')?.getAttribute('href') ?? null,
-      activityTab: document.querySelector('[data-slot="run-tabs"] [aria-current="page"]')?.textContent ?? null,
+      text: dialog?.textContent ?? '',
+      meta: dialog?.querySelector('[data-slot="worker-peek-meta"]')?.textContent ?? '',
+      composerInView: dialog?.querySelector('textarea, [contenteditable="true"]') !== null,
+      openTask: dialog?.querySelector('[data-slot="worker-peek-open-task"]')?.getAttribute('href') ?? null,
       overflow: document.documentElement.scrollWidth > innerWidth,
-      dialog: document.querySelector('[role="dialog"]') !== null,
     }
-  })()`) as { path: string; inSidePane: boolean; sessionMounted: boolean; text: string; composerInView: boolean; buttonsInView: string[]; openTask: string | null; activityTab: string | null; overflow: boolean; dialog: boolean }
-}
-
-function expectTaskView(facts: ReturnType<typeof viewFacts>) {
-  expect(facts.path).toBe(route(parentId, `/overview/task/${taskId}`))
-  expect(facts.text).toContain('Audit the parser grammar')
-  expect(facts.text).toContain('Read the parser grammar: three rules overlap.')
-  expect(facts.composerInView).toBe(false)
-  expect(facts.buttonsInView.filter(name => /Send|Stop|Finish|Continue|Archive/.test(name ?? ''))).toEqual([])
-  expect(facts.openTask).toBe(route(taskId))
-  expect(facts.overflow).toBe(false)
-  expect(facts.dialog).toBe(false)
-}
-
-/** The list again at `path`: the dock in its panel presentation, and no task view. */
-function waitForList(path: string) {
-  browser.waitForFunction(`document.querySelector(${JSON.stringify(VIEW)}) === null && document.querySelector(${JSON.stringify(LIST)}) !== null && location.pathname === ${JSON.stringify(path)}`)
+  })()`) as { path: string; text: string; meta: string; composerInView: boolean; openTask: string | null; overflow: boolean }
 }
 
 const cases = [
@@ -183,85 +163,83 @@ const cases = [
   { name: '390 px: a page under the header', width: 390, sidePane: false, start: '/overview' },
 ] as const
 
-describe('a supervised task inside the Activity tab (hearsay-tools/squawk#4713)', () => {
+describe('supervised worker navigation and Peek sheet (hearsay-tools/squawk#5641)', () => {
   for (const mode of cases) for (const theme of ['light', 'dark'] as const) {
-    it(`${mode.name}, ${theme}: its row opens the read-only transcript; Back and the back row return to the list`, () => {
+    it(`${mode.name}, ${theme}: roster shows model inline, Peek opens sheet, row opens worker task`, () => {
       openAt(route(parentId, mode.start), { width: mode.width, sidePane: mode.sidePane, theme })
-      browser.waitForFunction(`document.querySelector(${JSON.stringify(row(taskId))}) !== null && document.querySelector('[aria-label="Task relationships"] [data-slot="worker-item"][data-status]') !== null`)
-      // A sub-worker (another worker supervises it) keeps its link to its own page.
+      browser.waitForFunction(`document.querySelector(${JSON.stringify(row(taskId))}) !== null && document.querySelector('[aria-label="Task relationships"] [data-slot="worker-agent"]') !== null`)
       expect(browser.evaluate(`document.querySelector(${JSON.stringify(row(subId))}).getAttribute('href')`)).toBe(route(subId))
-      expect(browser.evaluate(`document.querySelector(${JSON.stringify(row(taskId))}).getAttribute('href')`)).toBe(route(parentId, `/overview/task/${taskId}`))
+      expect(browser.evaluate(`document.querySelector(${JSON.stringify(row(taskId))}).getAttribute('href')`)).toBe(route(taskId))
+      expect(browser.text(row(taskId))).toContain('claude · claude-sonnet-4-6 · high')
+      if (mode.width === 1440 && !mode.sidePane) {
+        browser.screenshot(join(artifacts, `roster-inline-model-${theme}.png`), { viewport: true })
+      }
 
+      // Secondary Peek button opens the worker transcript in a Sheet without leaving the parent URL.
+      clickOnScreen(peekButton(taskId))
+      browser.waitForFunction(`document.querySelector(${JSON.stringify(SHEET)})?.textContent.includes('three rules overlap')`)
+      const facts = sheetFacts()
+      expect(facts.path).toBe(route(parentId, mode.start))
+      expect(facts.text).toContain('Audit the parser grammar')
+      expect(facts.meta).toContain('claude · claude-sonnet-4-6 · high')
+      expect(facts.composerInView).toBe(false)
+      expect(facts.openTask).toBe(route(taskId))
+      expect(facts.overflow).toBe(false)
+      browser.screenshot(join(artifacts, `peek-${mode.width}-${mode.sidePane ? 'side' : 'page'}-${theme}.png`), { viewport: true })
+
+      // Close sheet via Escape, then click the row to navigate directly to the worker's own task page.
+      browser.press('Escape')
+      browser.waitForFunction(`document.querySelector(${JSON.stringify(SHEET)}) === null`)
       clickOnScreen(row(taskId))
-      browser.waitForFunction(`document.querySelector(${JSON.stringify(VIEW)})?.textContent.includes('three rules overlap')`)
-      const facts = viewFacts()
-      expectTaskView(facts)
-      expect(facts.inSidePane).toBe(mode.sidePane)
-      expect(facts.sessionMounted).toBe(mode.sidePane)
-      browser.screenshot(join(artifacts, `task-${mode.width}-${mode.sidePane ? 'side' : 'page'}-${theme}.png`), { viewport: true })
-
-      // Back returns to where the row was clicked: the Activity tab, or Session beside the list.
-      browser.evaluate('history.back(); true')
-      waitForList(route(parentId, mode.start))
-      browser.evaluate('history.forward(); true')
-      browser.waitForFunction(`document.querySelector(${JSON.stringify(VIEW)}) !== null`)
-      clickOnScreen('[data-slot="activity-back"]')
-      waitForList(route(parentId, '/overview'))
-      if (mode.sidePane) expect(browser.evaluate(`localStorage.getItem('cez-side-tab')`)).toBe('overview')
+      browser.waitForFunction(`location.pathname === ${JSON.stringify(route(taskId))} && document.querySelector('[data-route="task-thread"]') !== null`)
+      browser.waitForFunction(`document.querySelector('[data-slot="parent-task-link"]')?.getAttribute('href') === ${JSON.stringify(route(parentId, '/overview'))}`)
+      if (mode.width === 1440 && !mode.sidePane) {
+        browser.screenshot(join(artifacts, `worker-session-${theme}.png`), { viewport: true })
+        // Clicking Overview on the worker page opens the worker's own Overview, never the parent's.
+        clickOnScreen('[data-slot="run-tabs"] a[href$="/overview"]')
+        browser.waitForFunction(`location.pathname === ${JSON.stringify(route(taskId, '/overview'))} && document.body.textContent.includes('claude-sonnet-4-6')`)
+        browser.screenshot(join(artifacts, `worker-overview-${theme}.png`), { viewport: true })
+      }
     }, 120_000)
   }
 
-  it('the Activity popover: a supervised task\'s row opens the task inside Activity and the popover closes', () => {
+  it('the Activity popover: worker rows show model inline and navigate directly to /tasks/:workerId', () => {
     openAt(route(parentId), { width: 1440, sidePane: false, theme: 'dark' })
     const trigger = '[data-slot="run-activity-trigger"]'
     browser.waitForFunction(`document.querySelector('${trigger}') !== null`)
     clickOnScreen(trigger)
     const popoverRow = `[data-slot="run-activity-popover"] ${row(taskId)}`
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(popoverRow)}) !== null`)
-    // The row points into Activity from its first render (hearsay-tools/squawk#5223).
-    expect(browser.evaluate(`document.querySelector(${JSON.stringify(popoverRow)}).getAttribute('href')`)).toBe(route(parentId, `/overview/task/${taskId}`))
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(popoverRow)}) !== null && document.querySelector('[data-slot="run-activity-popover"] [data-slot="worker-agent"]') !== null`)
+    expect(browser.evaluate(`document.querySelector(${JSON.stringify(popoverRow)}).getAttribute('href')`)).toBe(route(taskId))
+    expect(browser.text(popoverRow)).toContain('claude · claude-sonnet-4-6 · high')
     clickOnScreen(popoverRow)
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(VIEW)}) !== null && document.querySelector('[data-slot="run-activity-popover"]') === null`)
-    expectTaskView(viewFacts())
+    browser.waitForFunction(`location.pathname === ${JSON.stringify(route(taskId))} && document.querySelector('[data-slot="run-activity-popover"]') === null`)
   }, 120_000)
 
-  it('the transcript updates while the supervised task runs', async () => {
-    openAt(route(parentId, `/overview/task/${taskId}`), { width: 1440, sidePane: true, theme: 'light' })
-    browser.waitForFunction(`document.querySelector(${JSON.stringify(VIEW)})?.textContent.includes('three rules overlap')`)
+  it('the Peek sheet updates while the worker runs and links asking workers to Needs you', async () => {
+    openAt(route(parentId, '/overview'), { width: 1440, sidePane: false, theme: 'light' })
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(peekButton(taskId))}) !== null`)
+    clickOnScreen(peekButton(taskId))
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(SHEET)})?.textContent.includes('three rules overlap')`)
     const continued = await fetch(`${base}/api/v1/runs/${taskId}/continue`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: `Check the overlap again. ${LIVE}` }),
     })
     expect(continued.ok, await continued.text()).toBe(true)
-    // The task's own reply arrives over its live tail: the view was not reloaded.
-    browser.waitForFunction(`(document.querySelector(${JSON.stringify(VIEW)})?.textContent.split(${JSON.stringify(LIVE)}).length ?? 0) > 2`)
-    expectTaskView(viewFacts())
-    browser.screenshot(join(artifacts, 'task-live-tail.png'), { viewport: true })
+    browser.waitForFunction(`(document.querySelector(${JSON.stringify(SHEET)})?.textContent.split(${JSON.stringify(LIVE)}).length ?? 0) > 2`)
+    browser.press('Escape')
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(SHEET)}) === null`)
+
+    // Asking worker shows read-only question card in Peek and links Open task to /needs-you.
+    clickOnScreen(peekButton(askingId))
+    const card = `${SHEET} [data-slot="ask-card"][data-read-only="true"]`
+    browser.waitForFunction(`document.querySelector(${JSON.stringify(card)})?.textContent.includes('Which parser entry point should I keep?')`)
+    expect(browser.text(`${card} [data-slot="ask-supervisor-notified"]`)).toBe('Supervisor notified')
+    expect(browser.evaluate(`document.querySelector('${SHEET} [data-slot="worker-peek-open-task"]').getAttribute('href')`)).toBe(route(askingId, '/needs-you'))
   }, 120_000)
 
-  for (const theme of ['light', 'dark'] as const) {
-    it(`${theme}: a supervised question shows read-only inside the Activity tab with Supervisor notified; Open task goes to its Needs you tab`, () => {
-      openAt(route(parentId, `/overview/task/${askingId}`), { width: 1440, sidePane: true, theme })
-      const card = `${VIEW} [data-slot="ask-card"][data-read-only="true"]`
-      browser.waitForFunction(`document.querySelector(${JSON.stringify(card)})?.textContent.includes('Which parser entry point should I keep?')`)
-      expect(browser.text(`${card} [data-slot="ask-supervisor-notified"]`)).toBe('Supervisor notified')
-      expect(browser.count(`${VIEW} [data-slot="ask-card"] button`)).toBe(0)
-      expect(browser.count(`${VIEW} textarea`)).toBe(0)
-      expect(browser.evaluate(`document.querySelector('${VIEW} [data-slot="activity-open-task"]').getAttribute('href')`)).toBe(route(askingId, '/needs-you'))
-      browser.screenshot(join(artifacts, `task-routed-question-${theme}.png`), { viewport: true })
-    }, 120_000)
-  }
-
-  it('Open task leaves for the supervised task\'s own page', () => {
+  it('retired /tasks/:id/overview/task/:taskId URLs fall back to the Overview list', () => {
     openAt(route(parentId, `/overview/task/${taskId}`), { width: 1440, sidePane: false, theme: 'light' })
-    browser.waitForFunction(`document.querySelector('${VIEW} [data-slot="activity-open-task"]') !== null`)
-    clickOnScreen(`${VIEW} [data-slot="activity-open-task"]`)
-    browser.waitForFunction(`location.pathname === ${JSON.stringify(route(taskId))} && document.querySelector('[data-route="task-thread"]') !== null`)
-  }, 120_000)
-
-  it('a task id this task does not supervise shows the Activity list; the URL does not change', () => {
-    openAt(route(parentId, `/overview/task/${subId}`), { width: 1440, sidePane: false, theme: 'light' })
     browser.waitForFunction(`document.querySelector(${JSON.stringify(LIST)}) !== null`)
-    expect(browser.count(VIEW)).toBe(0)
-    expect(browser.evaluate('location.pathname')).toBe(route(parentId, `/overview/task/${subId}`))
+    expect(browser.count('[data-slot="activity-task"]')).toBe(0)
   }, 120_000)
 })

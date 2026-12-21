@@ -166,7 +166,7 @@ function sessionKindLabel(delegation: ApiRun['delegation']): string {
 function WorkerParentLink({ run, compact = false }: { run: ApiRun; compact?: boolean }) {
   if (run.delegation?.role !== 'worker') return null
   const id = run.delegation.supervisorRunId ?? run.delegation.parentRunId
-  return compact ? <CompactParentTaskLink id={id} /> : <ParentTaskLink id={id} />
+  return compact ? <CompactParentTaskLink id={id} /> : <ParentTaskLink id={id} currentRunId={run.id} />
 }
 
 /** Provenance row under the title; the phone top bar moves it into the "⋯" menu instead. */

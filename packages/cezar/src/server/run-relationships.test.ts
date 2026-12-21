@@ -143,3 +143,24 @@ it('keeps supervisorRunId distinct from parentRunId on new E5 workers and dedupl
   const deduped = runRelationships(duplicateStore, f.store.getRun(f.parent.id)!);
   expect(deduped.titles?.map(entry => entry.id)).toEqual([workerId]);
 });
+
+it('populates worker backend, model, and effort from the worker record and falls back to step backend', async () => {
+  const explicit = await f.service.spawn(f.caller, { task: 'explicit model', baseline: 'HEAD', requestId: randomUUID() });
+  f.store.updateRun(explicit.workerId, { runner: 'codex', model: 'gpt-6.1-sol', effort: 'high' });
+
+  const stepOnly = await f.service.spawn(f.caller, { task: 'step backend only', baseline: 'HEAD', requestId: randomUUID() });
+  f.store.updateRun(stepOnly.workerId, { runner: undefined, model: 'gemini-4-neon' });
+  const firstStepId = f.store.getRun(stepOnly.workerId)!.steps[0]!.id;
+  f.store.updateStep(stepOnly.workerId, firstStepId, { backend: 'antigravity' });
+
+  const rel = runRelationshipsSchema.parse(runRelationships(f.store, f.store.getRun(f.parent.id)!));
+  expect(rel.workers.find(entry => entry.workerId === explicit.workerId)).toMatchObject({
+    backend: 'codex',
+    model: 'gpt-6.1-sol',
+    effort: 'high',
+  });
+  expect(rel.workers.find(entry => entry.workerId === stepOnly.workerId)).toMatchObject({
+    backend: 'antigravity',
+    model: 'gemini-4-neon',
+  });
+});

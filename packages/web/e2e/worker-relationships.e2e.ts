@@ -191,16 +191,12 @@ for (const [width, height] of [[1440, 900], [360, 640]]) for (const theme of ['l
     expect(facts.theme).toBe(true); expect(facts.reducedMotion).toBe(true); expect(facts.focusRing).not.toBe('none')
     browser.screenshot(join(artifacts, `workers-${width}-${theme}.png`), { viewport: true })
     browser.press('Enter')
-    // A supervised task opens inside Activity (hearsay-tools/squawk#4713); its back row's Open task
-    // leads to the worker's own page.
-    browser.waitForFunction(`location.pathname === '${route(parentId)}/overview/task/${ids[0]!}' && document.querySelector('[data-slot="activity-open-task"]') !== null`)
-    browser.click('[data-slot="activity-open-task"]')
-    // Parent navigation is available without opening either activity disclosure.
+    // A supervised task opens directly on its own page (hearsay-tools/squawk#5641).
     pathShown(browser, `${route(ids[0]!)}`)
     reveal(`Owned worker 1`)
     const parentLink = '[data-slot="parent-task-link"]'
     browser.waitForFunction(`document.querySelector('${parentLink}')?.textContent.includes('Relationship parent')`)
-    expect(browser.evaluate(`document.querySelector('${parentLink}').getAttribute('href')`)).toBe(route(parentId))
+    expect(browser.evaluate(`document.querySelector('${parentLink}').getAttribute('href')`)).toBe(`${route(parentId)}/overview`)
     expect(browser.count('[data-slot="run-activity-workers"]')).toBe(0)
     const parentFacts = waitForSettledSample(browser, `(() => {
       const link = document.querySelector('${parentLink}'), rect = link.getBoundingClientRect();
@@ -212,7 +208,7 @@ for (const [width, height] of [[1440, 900], [360, 640]]) for (const theme of ['l
     expect(parentFacts.visible).toBe(true)
     browser.screenshot(join(artifacts, `worker-parent-${width}-${theme}.png`), { viewport: true })
     browser.click(parentLink)
-    pathShown(browser, `${route(parentId)}`)
+    pathShown(browser, `${route(parentId)}/overview`)
     reveal('Relationship parent with 32 workers')
     browser.waitForFunction(`document.querySelector('[data-slot="run-activity-workers"]') !== null`)
   }, 120_000)
@@ -255,7 +251,7 @@ for (const width of [320, 360]) for (const theme of ['light', 'dark']) {
     expect(facts.height).toBeGreaterThanOrEqual(44); expect(facts.width).toBeGreaterThanOrEqual(44)
     expect(facts.overflow).toBe(false); expect(facts.theme).toBe(true)
     expect(facts.titleWidth).toBeGreaterThan(0); expect(facts.titleLineClamp).toBe('2')
-    expect(facts.href).toBe(route(parentId))
+    expect(facts.href).toBe(`${route(parentId)}/overview`)
     // The status line under the title is the Session activity trigger; Rename is a menu item
     // (hearsay-tools/squawk#4581).
     expect(facts.controls.map(control => control.name)).toEqual([
@@ -274,7 +270,7 @@ for (const width of [320, 360]) for (const theme of ['light', 'dark']) {
     expect(focus.outline).not.toBe('none')
     browser.screenshot(join(artifacts, `worker-parent-bottom-${width}-${theme}.png`), { viewport: true })
     browser.press('Enter')
-    browser.waitForFunction(`location.pathname === '${route(parentId)}' && document.querySelector('h1')?.textContent.includes('Relationship parent')`)
+    browser.waitForFunction(`location.pathname === '${route(parentId)}/overview' && document.querySelector('h1')?.textContent.includes('Relationship parent')`)
     expect(browser.count(link)).toBe(0)
   }, 120_000)
 }

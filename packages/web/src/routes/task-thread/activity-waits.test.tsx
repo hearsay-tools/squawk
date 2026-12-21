@@ -99,7 +99,7 @@ describe('ActivityWaits', () => {
 
     const workerLink = lines(open!)[1]!.querySelector('a')!
     expect(workerLink.textContent).toBe('Fix review for #5382')
-    expect(workerLink.getAttribute('href')).toBe(`/p/sample/tasks/${uuid(1)}/overview/task/${uuid(901)}`)
+    expect(workerLink.getAttribute('href')).toBe(`/p/sample/tasks/${uuid(901)}`)
     expect(workerLink.className).toContain('touch:min-h-tap')
     expect(lines(open!)[1]!.querySelector('time')!.getAttribute('datetime')).toBe(minute(10))
     expect(lines(open!)[1]!.querySelector('time')!.textContent).toMatch(/\(in 9m\)$/)

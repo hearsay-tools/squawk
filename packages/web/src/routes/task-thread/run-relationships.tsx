@@ -19,7 +19,6 @@ import { relativeIn } from '@/lib/format-relative'
 import { useNow } from '@/lib/use-now'
 import { clockOf, fullTimeOf } from '@/routes/activity/activity-format'
 
-import { activityTaskPath } from './activity-route'
 import { ActivityRow } from './run-activity-row'
 import { listsWorkers as recordListsWorkers, ownsDirectory } from '@open-mercato/cezar-api-client/contract/delegation'
 
@@ -47,21 +46,11 @@ export function supervisedBy(worker: WorkerInspection, runId: string): boolean {
   return (worker.supervisorRunId ?? worker.parentRunId) === runId
 }
 
-/** Whether a Workers row opens its task inside Activity (hearsay-tools/squawk#4713): a supervised
- *  task does; a sub-worker, and a receipt the answer does not list, keep their link to their own
- *  page. While the answer loads, the run's own receipt names the supervisor, so the link does not
- *  change under the pointer when the answer arrives (hearsay-tools/squawk#5223). */
-export function opensInActivity({ run, id, worker, loading }: { run: ApiRun; id: string; worker: WorkerInspection | undefined; loading: boolean }): boolean {
-  if (worker) return supervisedBy(worker, run.id)
-  if (!loading || run.delegation?.role !== 'root') return false
-  const receipt = run.delegation.receipts.find(candidate => candidate.workerId === id)
-  // A receipt whose history was deleted is not listed in the answer, so it keeps its own page.
-  return receipt !== undefined && receipt.deletion === undefined && (receipt.supervisorRunId ?? run.id) === run.id
-}
-
-/** A supervised task of `runId` that the relationships answer lists (hearsay-tools/squawk#4713). */
-export function findSupervisedTask(data: RunRelationships, runId: string, taskId: string): WorkerInspection | undefined {
-  return data.workers.find(worker => worker.workerId === taskId && supervisedBy(worker, runId))
+/** `codex · gpt-6.1 · high`, and that the worker shares this task's worktree. */
+export function workerAgentLine(worker: WorkerInspection): string | undefined {
+  const parts = [worker.backend, worker.model, worker.effort, ownsDirectory(worker.workspace) ? undefined : 'shared worktree']
+    .filter((part): part is string => typeof part === 'string' && part !== '')
+  return parts.length > 0 ? parts.join(' · ') : undefined
 }
 
 /** A related run's title from the run list or the relationships answer, which names the runs the
@@ -171,22 +160,29 @@ export function WorkerActivitySection({ run, open, onToggle, onOpenTask }: {
               const worker = workers.get(id)
               const shown = worker ? shownStatus(worker) : undefined
               const status = shown ? workerStatusLabel(shown) : query.isSuccess ? 'Record unavailable or deleted' : 'Status unavailable'
-              const inPlace = opensInActivity({ run, id, worker, loading: query.isPending })
+              const supervisor = worker?.supervisorRunId && worker.supervisorRunId !== run.id ? worker.supervisorRunId : undefined
+              const agent = worker ? workerAgentLine(worker) : undefined
               return (
                 <li key={id} data-slot="worker-item" data-status={worker?.status} className="min-w-0">
                   <Link
-                    to={inPlace ? activityTaskPath(run.id, id) : `/tasks/${id}`}
+                    to={`/tasks/${id}`}
                     aria-label={`Worker task ${id}`}
-                    onClick={inPlace ? onOpenTask : undefined}
+                    onClick={onOpenTask}
                     className="group flex min-h-tap min-w-0 items-center gap-2.5 rounded-md px-1 text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <WorkerGlyph status={shown} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate">{titleOfRun(id) ?? `Worker ${id.slice(0, 8)}`}</span>
-                      {worker?.supervisorRunId && worker.supervisorRunId !== run.id ? <span data-slot="worker-supervisor" className="block truncate text-xs text-muted-foreground">Started by {titleOf(worker.supervisorRunId)}</span> : null}
+                      {supervisor || agent ? (
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {supervisor ? <span data-slot="worker-supervisor">Started by {titleOf(supervisor)}</span> : null}
+                          {supervisor && agent ? ' · ' : null}
+                          {agent ? <span data-slot="worker-agent">{agent}</span> : null}
+                        </span>
+                      ) : null}
                     </span>
                     <span className={cn('max-w-[45%] shrink-0 truncate text-xs', workerStatusTone(shown))}>{status}</span>
-                    {inPlace ? null : <ArrowUpRightIcon aria-hidden className="size-3.5 shrink-0 text-soft-foreground" />}
+                    <ArrowUpRightIcon aria-hidden className="size-3.5 shrink-0 text-soft-foreground" />
                   </Link>
                   {worker ? <CleanUpWorker parentRunId={run.id} worker={worker} /> : null}
                   {worker?.destroy ? <Cleanup state={worker.destroy} /> : null}
