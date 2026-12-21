@@ -41,6 +41,18 @@ afterAll(async () => {
 const trigger = '[aria-label="Run actions"]'
 const frame = '[data-slot="plugin-task-dialog"]'
 
+/** Removes every webhook of the project. Shuffled runs reorder the tests on one server, so each
+ *  test that reads destinations starts from none and deletes the ones it adds. */
+const withoutWebhooks = async () => {
+  const listed = await fetch(hooks)
+  if (!listed.ok) throw new Error(`webhook GET answered ${listed.status}`)
+  const { webhooks } = await listed.json() as { webhooks: Array<{ id: string }> }
+  for (const webhook of webhooks) {
+    const removed = await fetch(`${hooks}/${webhook.id}`, { method: 'DELETE' })
+    if (!removed.ok) throw new Error(`webhook DELETE answered ${removed.status}`)
+  }
+}
+
 it('dispatches without browser code, then retries a failed module inside the task frame', () => {
   browser.setViewport(1280, 800)
   browser.goto(`${task}/notes`)
@@ -63,6 +75,7 @@ it('dispatches without browser code, then retries a failed module inside the tas
 })
 
 it('refreshes the open task menu when another client adds and removes a destination', async () => {
+  await withoutWebhooks()
   browser.goto(`${task}/updates`)
   browser.click(trigger)
   const stop = '[data-action="handoff-stop"]'
@@ -84,6 +97,7 @@ it('refreshes the open task menu when another client adds and removes a destinat
 })
 
 it('keeps the draft but only offers the current recipients in an open dialog', async () => {
+  await withoutWebhooks()
   const headers = { 'content-type': 'application/json' }
   const create = async () => {
     const body = JSON.stringify({ name: 'Team bot', url: 'https://bot.example/hook', tasks: true })
@@ -110,9 +124,10 @@ it('keeps the draft but only offers the current recipients in an open dialog', a
   settleVisual(browser, '[data-slot="task-action-unavailable"]')
   expect(browser.evaluate(`document.querySelector('[data-slot="handoff-dialog"]').innerText.includes('Ops pager')`)).toBe(false)
   expect(browser.evaluate(`document.querySelector('[data-action="handoff-submit"]')?.checkVisibility()`)).toBe(false)
-  await create()
+  const restored = await create()
   settleVisual(browser, note)
   expect(browser.text(destination)).toContain('Team bot')
   expect(browser.evaluate(`document.querySelector('${note}').value`)).toBe('Preserve this draft')
   dismissWithEscape(browser, { content: '[data-slot="handoff-dialog"]', focus: trigger })
+  expect((await fetch(restored, { method: 'DELETE' })).ok).toBe(true)
 })
