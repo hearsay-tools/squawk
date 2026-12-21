@@ -4,6 +4,7 @@ import { testHome } from '../home/test-home.testkit.ts';
 import { rmSync } from 'node:fs';
 import type { AgentSession, RunnerFactory } from '../core/agent-runner.ts';
 import type { RunStore } from '../runs/store.ts';
+import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 import { runnersUnderTest } from '../core/runners-under-test.testkit.ts';
 import { RunManager } from './run.ts';
 import { TrackedWork } from './run/tracked-work.ts';
@@ -71,6 +72,39 @@ export function fixtureWork(root: string | RunManager): TrackedWork {
   const work = typeof root === 'string' ? fixtures.get(root)?.work : managerWork.get(root);
   if (!work) throw new Error(typeof root === 'string' ? `No fixture owns work under ${root}` : 'No fixture owns work for unregistered manager');
   return work;
+}
+
+/** Observe durable updates and owned operation settlement; time only bounds a missing signal. */
+export function waitForProduct(manager: RunManager, store: RunStore, predicate: () => boolean, ms = 15_000): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let queued = false;
+    const finish = (error?: unknown) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      stopRun();
+      stopEvent();
+      offWork();
+      if (error) reject(error); else resolve();
+    };
+    const check = () => {
+      queued = false;
+      if (settled) return;
+      try { if (predicate()) finish(); } catch (error) { finish(error); }
+    };
+    const schedule = () => {
+      if (queued || settled) return;
+      queued = true;
+      queueMicrotask(check);
+    };
+    const offWork = fixtureWork(manager).onSettle(schedule);
+    // bound: preserve the caller's original per-transition hang guard without polling.
+    const timer = setTimeout(() => finish(new Error(`condition not met in time: ${predicate}`)), ms);
+    const stopRun = onRunWrite(store.lifecycle, schedule);
+    const stopEvent = store.lifecycle.subscribe({ 'run.event': schedule });
+    check();
+  });
 }
 
 /** Wait until every engine call the fixtures under `root` observe has settled, cancelling and

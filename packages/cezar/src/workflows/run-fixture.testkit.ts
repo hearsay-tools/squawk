@@ -1,6 +1,6 @@
 import '../built-in-wait-kinds.testkit.ts';
 import { testHome } from '../home/test-home.testkit.ts';
-import { createFixtureManager, drainFixtureManagers, fixtureWork } from './fixture-manager.testkit.ts';
+import { createFixtureManager, drainFixtureManagers, waitForProduct } from './fixture-manager.testkit.ts';
 import { execFile } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,7 +20,7 @@ import { readPersistedRuns } from '../runs/run-store.testkit.ts';
 import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 // Its stores reach worker executions: the shipped ones (hearsay-tools/squawk#4039).
 
-export { runnerHook };
+export { runnerHook, waitForProduct };
 
 // Naming has its own suite; no background LLM call may outlive these fixtures. The mocks answer
 // Squawk's no-wait nudge in plain text (hearsay-tools/cezarion#1234), so a turn end with no wait
@@ -38,39 +38,6 @@ afterAll(() => {
 export const run = promisify(execFile);
 export const GIT_ID = ['-c', 'user.name=test', '-c', 'user.email=test@local'];
 export const FINISHED_RUN_STATUSES: ReadonlySet<RunRecord['status']> = new Set([RUN_STATUS.done, RUN_STATUS.review, RUN_STATUS.failed, RUN_STATUS.cancelled]);
-
-/** Observe durable updates and owned operation settlement; time only bounds a missing signal. */
-export function waitForProduct(manager: RunManager, store: RunStore, predicate: () => boolean, ms = 15_000): Promise<void> {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    let queued = false;
-    const finish = (error?: unknown) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      stopRun();
-      stopEvent();
-      offWork();
-      if (error) reject(error); else resolve();
-    };
-    const check = () => {
-      queued = false;
-      if (settled) return;
-      try { if (predicate()) finish(); } catch (error) { finish(error); }
-    };
-    const schedule = () => {
-      if (queued || settled) return;
-      queued = true;
-      queueMicrotask(check);
-    };
-    const offWork = fixtureWork(manager).onSettle(schedule);
-    // bound: preserve the caller's original per-transition hang guard without polling.
-    const timer = setTimeout(() => finish(new Error('condition not met in time')), ms);
-    const stopRun = onRunWrite(store.lifecycle, schedule);
-    const stopEvent = store.lifecycle.subscribe({ 'run.event': schedule });
-    check();
-  });
-}
 
 export const TURN_TEXT =
   "I'll catch the AuthError in the login handler so wrong passwords answer 401.\n\nDetails follow.";

@@ -1,6 +1,8 @@
 import { expect } from 'vitest';
 import { runnerDefinition } from './runner-registry.ts';
-import { driveSeam, waitFor } from './harness-parity-core.testkit.ts';
+import { driveSeam } from './harness-parity-core.testkit.ts';
+import { agentEventLog } from './agent-event-log.testkit.ts';
+import { fileIncludes } from '../file-text.testkit.ts';
 import type { UiEvent } from './ui-events.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,17 +11,23 @@ import { createDeliveryControl, type DeliveryControlOptions } from '../../script
 
 import { HARNESS_ADAPTERS } from './harness-parity-core.testkit.ts';
 
+/** Whether the native mock holds a matching input now; `when()` resolves on the mock's write of
+ * its held marker, so a test waits on that write and not on a clock. */
+export type Held = (() => boolean) & { when(): Promise<void> };
+
 /** Run `body` with a Native delivery control set for the fixture: the real native mock
  * reads it; nothing rewrites mock source. Every
  * environment value this sets is restored afterwards, absence included. */
 async function withDeliveryControl<T>(runner: string, options: DeliveryControlOptions,
-  body: (control: ReturnType<typeof createDeliveryControl>) => Promise<T>): Promise<T> {
+  body: (control: Omit<ReturnType<typeof createDeliveryControl>, 'held'> & { held: Held }) => Promise<T>): Promise<T> {
   const root = mkdtempSync(join(tmpdir(), 'cez-delivery-'));
   const adapter = HARNESS_ADAPTERS[runner]!;
   const keys = ['HSQ_MOCK_DELIVERY_CONTROL', 'HSQ_DRY_RUN', adapter.binEnv];
   const saved = keys.map(key => process.env[key]);
   try {
-    const control = createDeliveryControl(root, options);
+    const native = createDeliveryControl(root, options);
+    const held: Held = Object.assign(() => native.held(), { when: () => fileIncludes(`${native.path}.held`, '') });
+    const control = { ...native, held };
     process.env.HSQ_MOCK_DELIVERY_CONTROL = control.path;
     process.env.HSQ_DRY_RUN = '0';
     process.env[adapter.binEnv]! = adapter.mockBin;
@@ -42,7 +50,7 @@ export function withRejectedInput(runner: string, body: (lift: () => void) => Pr
  * still reach the runner. On a wire whose prompt response ends the turn
  * (`promptResponseEndsTurn`), the mock holds that response: the turn's first agent work still
  * acknowledges the input, so this holds only the turn end there. */
-export function withHeldAck(runner: string, body: (release: () => void, held: () => boolean) => Promise<void>,
+export function withHeldAck(runner: string, body: (release: () => void, held: Held) => Promise<void>,
   match = 'delay-owned-ack'): Promise<void> {
   return withDeliveryControl(runner, { kind: 'hold-ack', match }, control => body(control.release, control.held));
 }
@@ -50,7 +58,7 @@ export function withHeldAck(runner: string, body: (release: () => void, held: ()
 /** Admit a matching input, then send no turn content until release. Claude acknowledges
  * agent input with its local stdin write, so on Claude this is the executable form of the
  * pipe-write exemption: holding the response cannot construct a turn-end-before-ACK race. */
-export function withHeldResponse(runner: string, body: (release: () => void, held: () => boolean) => Promise<void>,
+export function withHeldResponse(runner: string, body: (release: () => void, held: Held) => Promise<void>,
   match = 'mock:agent-echo'): Promise<void> {
   return withDeliveryControl(runner, { kind: 'hold-response', match }, control => body(control.release, control.held));
 }
@@ -58,7 +66,7 @@ export function withHeldResponse(runner: string, body: (release: () => void, hel
 /** Hold a matching input's acknowledgement until release. A wire whose turn's first agent work
  * acknowledges a prompt (`promptResponseEndsTurn`) holds the turn's content; every other wire
  * holds the transport acknowledgement alone, and the turn's frames still arrive. */
-export function withDelayedAck(runner: string, body: (release: () => void, held: () => boolean) => Promise<void>,
+export function withDelayedAck(runner: string, body: (release: () => void, held: Held) => Promise<void>,
   match = 'delay-owned-ack'): Promise<void> {
   return runnerDefinition(runner).mock.promptResponseEndsTurn ? withHeldResponse(runner, body, match) : withHeldAck(runner, body, match);
 }
@@ -73,7 +81,7 @@ export function inFlightWithHeldAck(runner: string, held: () => boolean, texts: 
 /** Acknowledge a matching input, then keep its turn open until release. A wire whose turn's
  * first agent work acknowledges a prompt holds the prompt response that ends the turn; every
  * other wire holds the turn's content after its acknowledgement. */
-export function withTurnOpenAfterAck(runner: string, body: (release: () => void, held: () => boolean) => Promise<void>,
+export function withTurnOpenAfterAck(runner: string, body: (release: () => void, held: Held) => Promise<void>,
   match: string): Promise<void> {
   return runnerDefinition(runner).mock.promptResponseEndsTurn ? withHeldAck(runner, body, match) : withHeldResponse(runner, body, match);
 }
@@ -91,8 +99,10 @@ export function assistantText(event: UiEvent): string {
 export async function assertPromptResponseCompletion(runner: string): Promise<void> {
   expect(runnerDefinition(runner).mock.promptResponseEndsTurn).toBe(true);
   await withHeldAck(runner, async (release, held) => {
-    await driveSeam(runner, 'baseline', { whileOpen: async (session, { v1, v2 }) => {
-      await waitFor(() => v1.some(event => event.type === 'turn-end'));
+    const log = agentEventLog();
+    await driveSeam(runner, 'baseline', { sessionOptions: log.options(), onEvent: entry => { if ('v1' in entry) log.push(entry.v1); }, whileOpen: async (session, { v1, v2 }) => {
+      session.result.then(log.settle, log.settle);
+      await log.until(() => v1.some(event => event.type === 'turn-end'));
       const ends = v1.filter(event => event.type === 'turn-end').length;
       const response = session.sendAgentMessage([{ type: 'text', text: 'mock:agent-echo delay-owned-ack completion-control' }]);
       expect(response).toBeInstanceOf(Promise);
@@ -101,10 +111,10 @@ export async function assertPromptResponseCompletion(runner: string): Promise<vo
       // A runner may hold v1 `text` until its message block closes; v2 streams it at once.
       const streamed = v2.map(assistantText).join('');
       expect(v1.some(event => event.type === 'text' && event.text.includes('completion-control')) || streamed.includes('completion-control')).toBe(true);
-      await waitFor(held);
+      await held.when();
       expect(v1.filter(event => event.type === 'turn-end')).toHaveLength(ends);
       release();
-      await waitFor(() => v1.filter(event => event.type === 'turn-end').length === ends + 1);
+      await log.until(() => v1.filter(event => event.type === 'turn-end').length === ends + 1);
     } });
   });
 }
