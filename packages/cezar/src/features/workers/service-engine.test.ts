@@ -70,9 +70,12 @@ describe('delegation service durable authority', () => {
     expect(await f.service.cancelWait(f.caller, { waitId })).toEqual(settled);
     expect(f.store.getRun(f.parent.id)).toEqual(before);
   });
-  it('collect settles a worker whose crashed generation left no live process (#469)', { timeout: 15_000 }, async () => {
+  // A failed start is released by cleanup once collect settles it (hearsay-tools/squawk#3817):
+  // collect must hold the worker against that release (hearsay-tools/squawk#5603).
+  it.each([{ stepStarted: true }, { stepStarted: false }])('collect settles a worker whose crashed generation left no live process (#469), step started: $stepStarted', async ({ stepStarted }) => {
     const { workerId } = await f.service.spawn(f.caller, input());
     const generation = f.store.taskExecutions.commitTaskExecutionStart(workerId, { subject: 'worker' });
+    if (stepStarted) f.store.updateStep(workerId, f.store.getRun(workerId)!.steps[0]!.id, { startedAt: new Date().toISOString() });
     setRunStatus(f.store, workerId, RUN_STATUS.failed, { finishedAt: new Date().toISOString() });
     const record = join(f.root, '.ai/squawk/runs', `${workerId}.processes.json`);
     const dead = spawn(process.execPath, ['-e', '']); await new Promise(resolve => dead.once('exit', resolve));
@@ -83,10 +86,8 @@ describe('delegation service durable authority', () => {
     const reopened = RunStore.open(join(f.root, '.ai/squawk'), { keepLive: true }); const manager = createFixtureManager(reopened, f.root);
     f.service.registerProject({ home: testHome(), id: 'project', root: f.root, store: reopened, manager });
     try {
-      // Under full-suite load the host-wide process scan can transiently return alive/unknown.
-      // collect caches that conservative result for 2 s; poll it (not the finalizer) so the
-      // assertion waits for proof of termination and still catches a missing collect hook (#703).
-      await expect.poll(() => f.service.collect(f.caller, { workerId }), { timeout: 10_000, interval: 250 }).toMatchObject({ settled: true });
+      // One collect, not the reprobe timer, must settle it: that catches a missing collect hook (#703).
+      expect(await f.service.collect(f.caller, { workerId })).toMatchObject({ settled: true });
       expect(reopened.taskExecutions.readTaskExecution(workerId)).toMatchObject({ generation, phase: 'complete' });
     } finally { manager.dispose(); reopened.persistence.flush(); }
   });

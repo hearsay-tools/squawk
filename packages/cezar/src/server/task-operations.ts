@@ -117,7 +117,7 @@ export function createCleanupResolver(
   const serializeCleanup = <T>(key: string, operation: () => Promise<T>): Promise<T> => {
     const prior = fallbackSerial.get(key) ?? Promise.resolve();
     const next = prior.catch(() => undefined).then(operation);
-    const tracked = next.finally(() => { if (fallbackSerial.get(key) === tracked) fallbackSerial.delete(key); });
+    const tracked = next.catch(() => undefined).finally(() => { if (fallbackSerial.get(key) === tracked) fallbackSerial.delete(key); });
     fallbackSerial.set(key, tracked);
     return next;
   };

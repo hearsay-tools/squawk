@@ -6,12 +6,6 @@
       "rule": "short-bound",
       "site": "export async function waitFor(cond: () => boolean, ms = 10_000): Promise<void> {",
       "count": 1
-    },
-    {
-      "file": "features/workers/service-engine.test.ts",
-      "rule": "short-bound",
-      "site": "await expect.poll(() => f.service.collect(f.caller, { workerId }), { timeout: 10_000, interval: 250 }).toMatchObject({ settled: true });",
-      "count": 1
     }
   ]
 }
