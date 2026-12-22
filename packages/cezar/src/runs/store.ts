@@ -4,7 +4,7 @@ import { assertProjectAdmitted, assertProjectWritable } from '../project-fence.t
 import { decodeRunRow, parseRunRecords, type RunRecord, type StepState } from './run-decode.ts';
 import { registeredWaitRecord, registeredReceiptRecord } from './wait-registration-write.ts';
 import { stageDurableUpdate, stageDebouncedUpdate, stageConversation, stageStepUpdate, stepTotals, redactPatch, type RecordPatch } from './record-write-rules.ts';
-import { RunLifecycle, snapshotRun, type RunLifecycleSource } from './lifecycle.ts';
+import { RunLifecycle, snapshotRun, type RunLifecycleHandlers, type RunLifecycleSource } from './lifecycle.ts';
 import { attachRunLifecycleListeners } from './lifecycle-registry.ts';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -116,8 +116,8 @@ export class RunStore {
   /** The typed lifecycle events the store publishes after each write (lifecycle.ts). */
   private readonly published = new RunLifecycle();
   readonly lifecycle: RunLifecycleSource = this.published;
-  /** Unsubscribe handles of the process-wide listeners (lifecycle-registry.ts), attached before any write can publish. */
-  private readonly listenerHandles = attachRunLifecycleListeners(this.published);
+  /** Unsubscribe handles of the process-wide listeners (lifecycle-registry.ts) or of `open()`'s own, attached before any write can publish. */
+  private readonly listenerHandles: Array<() => void>;
   /** The lifecycle events run exits write (B12). */
   private readonly exitEvents = new ExitEvents((id, event) => this.eventLog.appendEvent(id, event));
   /** Runs gone from memory whose rows the next save or commit deletes. */
@@ -179,7 +179,8 @@ export class RunStore {
     return { events: this.liveItems.read(runId), throughSeq: this.seqs.get(runId) ?? Infinity };
   }
 
-  private constructor(private readonly dataDir: string, persist?: RunStorePersistence) {
+  private constructor(private readonly dataDir: string, persist?: RunStorePersistence, listeners?: readonly RunLifecycleHandlers[]) {
+    this.listenerHandles = attachRunLifecycleListeners(this.published, listeners);
     this.rows = new RunColdReadsTopic({
       db: () => this.db, keepLive: () => this.keepLive, repoHandle: () => this.repoScope.repoHandle, held: this.held, pins: this.pins,
       committing: this.committing, dirty: this.dirty, deleted: this.deleted, quarantined: this.quarantined, claimed: this.claimed,
@@ -288,14 +289,17 @@ export class RunStore {
    * about 3.5 s in all, before it gives up. Open is synchronous, so the wait blocks this thread:
    * only a boot passes it, while nothing else runs yet. Without it a busy database fails after
    * one busy timeout.
+   *
+   * `listeners` replaces the process-wide run-lifecycle listeners for this store; an empty list
+   * attaches none.
    */
-  static open(dataDir: string, opts?: { keepLive?: boolean | undefined; retryBusy?: boolean; maintenance?: boolean; persist?: RunStorePersistence }): RunStore {
+  static open(dataDir: string, opts?: { keepLive?: boolean | undefined; retryBusy?: boolean; maintenance?: boolean; persist?: RunStorePersistence; listeners?: readonly RunLifecycleHandlers[] }): RunStore {
     const path = join(dataDir, RUNS_DB_FILE);
     const delays = opts?.retryBusy ? OPEN_RETRY_DELAYS_MS : [];
     const started = Date.now();
     for (let attempt = 0; ; attempt++) {
       try {
-        return RunStore.openOnce(dataDir, path, opts?.keepLive === true, opts?.maintenance === true, opts?.persist);
+        return RunStore.openOnce(dataDir, path, opts?.keepLive === true, opts?.maintenance === true, opts?.persist, opts?.listeners);
       } catch (error) {
         const transient = error instanceof RunDatabaseBusyError || (error instanceof LegacyWriterError && error.reason === 'cockpit');
         if (!transient || attempt >= delays.length) {
@@ -305,10 +309,10 @@ export class RunStore {
       }
     }
   }
-  private static openOnce(dataDir: string, path: string, keepLive: boolean, maintenance: boolean, persist?: RunStorePersistence): RunStore {
+  private static openOnce(dataDir: string, path: string, keepLive: boolean, maintenance: boolean, persist?: RunStorePersistence, listeners?: readonly RunLifecycleHandlers[]): RunStore {
     assertProjectAdmitted(dataDir);
     mkdirSync(join(dataDir, 'runs'), { recursive: true });
-    const store = new RunStore(dataDir, persist);
+    const store = new RunStore(dataDir, persist, listeners);
     store.keepLive = keepLive;
     const db = RunDatabase.open(path);
     try {

@@ -2,9 +2,10 @@
  * The server test kit for plugins, `@hearsay-tools/squawk/plugin/test` (spec
  * 2026-12-21-installable-plugins § 6.1, ADR 0087). `createPluginTestHost` runs one plugin's setup
  * against a private staging api and serves what it registered from an isolated cockpit app: a
- * sandbox Home and project in a new temp directory, its own run store, and route, live topic,
- * server-hook and capability lists passed to `createApp`. It never registers into, compares
- * with or seals the process-wide registries, and never reads or writes the real Squawk home.
+ * sandbox Home and project in a new temp directory, its own run store with the plugin's run
+ * lifecycle handlers, and route, live topic, server-hook and capability lists passed to
+ * `createApp`. It never registers into, compares with or seals the process-wide registries, and
+ * never reads or writes the real Squawk home.
  *
  * The host has no HTTP listener: `cockpitOrigin` resolves to `''` and `onServerStart` does not run.
  * Server hooks, route bundles, topic publishers and capabilities run as they run for an installed
@@ -250,7 +251,7 @@ class TestHost implements PluginTestHost {
     const dataDir = projectPaths(root).write;
     mkdirSync(dataDir, { recursive: true });
     const { id } = await registerProject(root, 'local', this.#home);
-    const store = RunStore.open(dataDir);
+    const store = RunStore.open(dataDir, { listeners: this.#staged.lifecycle });
     this.#project = { id, root, dataDir, store };
     this.#serve();
     return { id, root, dataDir };

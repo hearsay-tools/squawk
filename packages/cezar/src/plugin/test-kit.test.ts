@@ -10,6 +10,8 @@ import { registeredHttpRoutes, sealHttpRoutes } from '../core/http-route-registr
 import { registeredLiveTopics, sealLiveTopics } from '../core/live-topic-registry.ts';
 import { registeredServerHooks, sealServerHooks } from '../core/server-hook-registry.ts';
 import { repoRoot } from '../lint/source-rule.ts';
+import type { RunLifecycleHandlers } from '../runs/lifecycle.ts';
+import { registerRunLifecycleListener, sealRunLifecycleListeners } from '../runs/lifecycle-registry.ts';
 import reports from '../features/reports/index.ts';
 import type { SquawkPlugin, SquawkPluginApi } from './api.ts';
 import { createPluginTestHost, type PluginTestHost, type PluginTestLiveTopic } from './test-kit.ts';
@@ -20,6 +22,9 @@ sealServerHooks();
 sealLiveTopics();
 sealCapabilities();
 sealCockpitPlaces();
+const processWideRuns: string[] = [];
+registerRunLifecycleListener({ 'run.created': ({ run }) => { processWideRuns.push(run.id); } });
+sealRunLifecycleListeners();
 
 const hosts: PluginTestHost[] = [];
 async function host(plugin = reports): Promise<PluginTestHost> {
@@ -319,6 +324,28 @@ describe('plugin test host cockpit parity', () => {
     expect(kit.navigation().map(item => item.id)).toEqual(['own']);
     await kit.close();
     expect(() => kit.navigation()).toThrow('closed');
+  });
+});
+
+describe('plugin test host run lifecycle', () => {
+  it("delivers the fixture runs to the plugin's own handlers and to no sealed process-wide listener", async () => {
+    processWideRuns.length = 0;
+    const seen: string[] = [];
+    const handlers: RunLifecycleHandlers = {
+      'run.created': ({ run }) => { seen.push(`created:${run.title}`); },
+      'run.status-changed': ({ from, to }) => { seen.push(`${from}->${to}`); },
+      'run.updated': ({ run, before }) => { if (run.title !== before.title) seen.push(`renamed:${run.title}`); },
+      'store.closed': () => { seen.push('closed'); },
+    };
+    // As in the product, registering one handlers object twice subscribes it once.
+    const kit = await host(api => { api.onRunLifecycle(handlers); api.onRunLifecycle(handlers); });
+    await kit.createProject();
+    const run = await kit.seedRun({ title: 'Seeded' });
+    await kit.setRunStatus(run.id, 'done');
+    await kit.updateRunTitle(run.id, 'Renamed');
+    await kit.close();
+    expect(seen).toEqual(['created:Seeded', 'queued->done', 'renamed:Renamed', 'closed']);
+    expect(processWideRuns).toEqual([]);
   });
 });
 
