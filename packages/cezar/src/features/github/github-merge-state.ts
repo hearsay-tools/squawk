@@ -303,12 +303,11 @@ function mergePrEligibility(
 function mergeQueueEligibilityFlags(
   requiresMergeQueue: boolean,
   eligibilityInput: MergeEligibilityInput,
-): Partial<Pick<ForgePrMergeState, 'canEnqueue' | 'canEnqueueWithoutOptionalChecks' | 'requiresMergeQueue'>> {
+): Partial<Pick<ForgePrMergeState, 'canEnqueue' | 'canEnqueueWithoutOptionalChecks'>> {
   if (!requiresMergeQueue) return {};
   const canEnqueue = mergePrEligibility(eligibilityInput, true, true).eligibility === 'ready';
   const canEnqueueWithoutOptionalChecks = !canEnqueue && mergePrEligibility(eligibilityInput, false, true).eligibility === 'ready';
   return {
-    requiresMergeQueue: true,
     ...(canEnqueue ? { canEnqueue: true } : {}),
     ...(canEnqueueWithoutOptionalChecks ? { canEnqueueWithoutOptionalChecks: true } : {}),
   };
@@ -318,10 +317,9 @@ function mergeQueueStateFlags(
   pr: z.infer<typeof mergePrSchema>,
   policy: z.infer<typeof repoMergePolicySchema>,
   requirements: GithubMergeRequirements,
-  eligibilityInput: MergeEligibilityInput,
 ): Partial<Pick<
   ForgePrMergeState,
-  'canEnqueue' | 'canEnqueueWithoutOptionalChecks' | 'requiresMergeQueue' | 'isInMergeQueue' | 'autoMergeEnabled' | 'autoMergeAllowed' | 'mergeQueueEvicted' | 'queueStateUnknown'
+  'requiresMergeQueue' | 'isInMergeQueue' | 'autoMergeEnabled' | 'autoMergeAllowed' | 'mergeQueueEvicted' | 'queueStateUnknown'
 >> {
   const requiresMergeQueue = requirements.requiresMergeQueue === true;
   const headMismatch =
@@ -334,7 +332,7 @@ function mergeQueueStateFlags(
   const mergeQueueEvicted =
     !queueStateUnknown && !isInMergeQueue && (pr.mergeQueueEvicted === true || requirements.mergeQueueEvicted === true);
   return {
-    ...mergeQueueEligibilityFlags(requiresMergeQueue, eligibilityInput),
+    ...(requiresMergeQueue ? { requiresMergeQueue: true } : {}),
     ...(isInMergeQueue ? { isInMergeQueue: true } : {}),
     ...(autoMergeEnabled ? { autoMergeEnabled: true } : {}),
     ...(autoMergeAllowed ? { autoMergeAllowed: true } : {}),
@@ -351,6 +349,29 @@ function blockersWithoutOptionalChecks(
   if (canMerge) return {};
   const optional = mergePrEligibility(input, false, input.requirements.requiresMergeQueue === true);
   return optional.eligibility === 'ready' ? {} : { blockersWithoutOptionalChecks: optional.blockers };
+}
+
+type MergeVerdict = NonNullable<ForgePrMergeState['whenReady']>;
+
+function mergeVerdict(input: MergeEligibilityInput): MergeVerdict {
+  const { eligibility, blockers } = mergePrEligibility(input, true);
+  const canMerge = eligibility === 'ready';
+  const canMergeWithoutOptionalChecks = !canMerge && mergePrEligibility(input, false).eligibility === 'ready';
+  return {
+    eligibility,
+    blockers,
+    ...blockersWithoutOptionalChecks(input, canMerge),
+    canMerge,
+    ...(canMergeWithoutOptionalChecks ? { canMergeWithoutOptionalChecks: true } : {}),
+    ...mergeQueueEligibilityFlags(input.requirements.requiresMergeQueue === true, input),
+  };
+}
+
+/** The verdict of an open draft once it is marked ready. GitHub's `DRAFT` status names no other blocker. */
+function verdictWhenReady(input: MergeEligibilityInput): Pick<ForgePrMergeState, 'whenReady'> {
+  if (!input.isDraft || input.state !== 'open') return {};
+  const mergeStateStatus = input.mergeStateStatus?.toUpperCase() === 'DRAFT' ? 'CLEAN' : input.mergeStateStatus;
+  return { whenReady: mergeVerdict({ ...input, isDraft: false, mergeStateStatus }) };
 }
 
 /** `extraRuns` are runs of the head the rollup omits; they can show that a cancelled rollup run was replaced. */
@@ -377,11 +398,9 @@ export function normalizeMergeState(
     requirements,
     methods,
   };
-  const { eligibility, blockers } = mergePrEligibility(eligibilityInput, true);
-  const canMerge = eligibility === 'ready';
-  const canMergeWithoutOptionalChecks = !canMerge && mergePrEligibility(eligibilityInput, false).eligibility === 'ready';
+  const verdict = mergeVerdict(eligibilityInput);
   const canOverride =
-    !canMerge &&
+    !verdict.canMerge &&
     state === 'open' &&
     !pr.isDraft &&
     mergeable !== 'conflicting' &&
@@ -400,12 +419,9 @@ export function normalizeMergeState(
     checks,
     methods,
     defaultMethod,
-    eligibility,
-    blockers,
-    ...blockersWithoutOptionalChecks(eligibilityInput, canMerge),
-    canMerge,
+    ...verdict,
     canOverride,
-    ...(canMergeWithoutOptionalChecks ? { canMergeWithoutOptionalChecks: true } : {}),
-    ...mergeQueueStateFlags(pr, policy, requirements, eligibilityInput),
+    ...verdictWhenReady(eligibilityInput),
+    ...mergeQueueStateFlags(pr, policy, requirements),
   };
 }
