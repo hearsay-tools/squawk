@@ -240,7 +240,7 @@ export function createGithubProjectClient({ repoRoot, remote = null }: GithubPro
       );
       return fetchPrMergeState(repoRoot, ref, number, opts?.refresh);
     },
-    prOverview: (number) => fetchGithubPrOverview(repoRoot, number),
+    prOverview: (number) => fetchGithubPrOverview(repoRoot, repoRef, number),
     readyPR: (number, input) => readyPullRequest(repoRoot, repoRef, number, input),
 
     mergePR: async (number, input) => {

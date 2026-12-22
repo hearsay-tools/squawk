@@ -1,10 +1,16 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ForgeRateLimitedError, type ForgePrOverview } from '@hearsay-tools/squawk/plugin';
+const execFileMock = vi.hoisted(() => vi.fn());
+vi.mock('node:child_process', async original => ({
+  ...await original<typeof import('node:child_process')>(),
+  execFile: (...args: unknown[]) => execFileMock(...args),
+}));
+import { createGithubProjectClient } from './github.ts';
 import { readGithubPrOverview, topAreas } from './github-pr-overview.ts';
 
 /** The size, reviews and threads of a merge card (spec 2026-12-22-decision-cards §1). */
 
-const REPOSITORY = { owner: 'o', name: 'r' };
+const REPOSITORY = { owner: 'o', repo: 'r' };
 type Read = 'totals' | 'files' | 'reviews' | 'threads';
 interface Answers {
   totals?: unknown;
@@ -49,7 +55,7 @@ async function settled({ size, reviews, threads }: ForgePrOverview) {
 }
 const overview = (answers: Answers) => {
   const run = gh(answers);
-  return { run, read: settled(readGithubPrOverview(run, async () => REPOSITORY, 7)) };
+  return { run, read: settled(readGithubPrOverview(run, REPOSITORY, 7)) };
 };
 
 describe('GitHub pull request overview', () => {
@@ -73,11 +79,6 @@ describe('GitHub pull request overview', () => {
         expect(result[other]).not.toHaveProperty('failed');
       }
     });
-
-  it('an unknown repository leaves the size', async () => {
-    const result = await settled(readGithubPrOverview(gh({}), async () => { throw new Error('no repository'); }, 7));
-    expect(result).toMatchObject({ size: { files: 2 }, reviews: { failed: expect.any(Error) }, threads: { failed: expect.any(Error) } });
-  });
 
   it('reads at most 300 files: totals stay from the pull request, areas name the limit', async () => {
     const files = vi.fn((page: number) => Array.from({ length: 100 }, (_, index) => [`src/page-${page}/${index}.ts`, 1, 0]));
@@ -107,7 +108,7 @@ describe('GitHub pull request overview', () => {
   it('a slow page of threads holds back neither the size nor the reviews', async () => {
     const answer = gh({});
     const run = (args: string[]) => (readOf(args) === 'threads' ? new Promise<string>(() => {}) : answer(args));
-    const { size, reviews } = readGithubPrOverview(run, async () => REPOSITORY, 7);
+    const { size, reviews } = readGithubPrOverview(run, REPOSITORY, 7);
     expect(await size).toMatchObject({ files: 2 });
     expect(await reviews).toEqual({ approvedBy: [], changesRequestedBy: [] });
   });
@@ -125,5 +126,41 @@ describe('GitHub pull request overview', () => {
     ])).toEqual([
       { path: 'packages/web', lines: 10 }, { path: 'm/m', lines: 4 }, { path: 'a/a', lines: 3 }, { path: 'z/z', lines: 3 }, { path: 'docs/adr', lines: 2 },
     ]);
+  });
+});
+
+describe('the overview of a fork checkout', () => {
+  afterEach(() => { vi.unstubAllEnvs(); execFileMock.mockReset(); });
+
+  /** `gh` in a fork: a request that names no repository answers for the upstream, which has a pull request 7 too. */
+  function forkCheckout() {
+    vi.stubEnv('HSQ_DRY_RUN', '0');
+    const own = gh({ reviews: [{ state: 'APPROVED', author: { login: 'fork-reviewer' } }], threads: () => ({ totalCount: 1, resolved: [false], next: null }) });
+    const upstream = gh({
+      totals: { additions: 900, deletions: 900, changedFiles: 90 }, files: () => [['upstream/x.ts', 900, 900]],
+      reviews: [{ state: 'APPROVED', author: { login: 'upstream-reviewer' } }], threads: () => ({ totalCount: 40, resolved: [true], next: null }),
+    });
+    execFileMock.mockImplementation((_file, args: string[], _options, reply) => {
+      if (args[0] === 'repo') return reply(null, { stdout: 'upstream/app\n', stderr: '' });
+      const text = args.join(' ');
+      const answer = text.includes('me/app') || (text.includes('owner=me') && /\b(name|repo)=app\b/.test(text)) ? own : upstream;
+      void answer(args).then((stdout) => reply(null, { stdout, stderr: '' }));
+    });
+  }
+
+  it('reads the pull request of the project, not the one with the same number upstream', async () => {
+    forkCheckout();
+    const client = createGithubProjectClient({ repoRoot: '/fork', remote: { host: 'github.com', owner: 'me', repo: 'app' } });
+    expect(await settled(client.prOverview(7))).toMatchObject({
+      size: { files: 2, additions: 15, deletions: 4, areas: [{ path: 'packages/web' }, { path: 'top-level files' }] },
+      reviews: { approvedBy: ['fork-reviewer'] },
+      threads: { total: 1, unresolved: 1 },
+    });
+  });
+
+  it('reads nothing for a project without a remote', () => {
+    forkCheckout();
+    expect(() => createGithubProjectClient({ repoRoot: '/fork' }).prOverview(7)).toThrow('This project has no GitHub remote.');
+    expect(execFileMock).not.toHaveBeenCalled();
   });
 });

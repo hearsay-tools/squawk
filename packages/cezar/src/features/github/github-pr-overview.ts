@@ -2,7 +2,7 @@ import { ForgeRateLimitedError, z, type ForgePrOverview } from '@hearsay-tools/s
 import type { GithubPrReviews, GithubPrSize, GithubPrThreads } from '@hearsay-tools/squawk/plugin/contract/github';
 import { githubContext } from './github-cli.ts';
 import { fetchPrFilePages, GH_PR_DIFF_FILE_CAP } from './github-pr-diff.ts';
-import { ghGraphqlArgs, ghUnavailableReason, isGithubDryRun, resolveRepoHandleStrict, runInteractiveGh } from './github-shared.ts';
+import { ghGraphqlArgs, ghUnavailableReason, isGithubDryRun, runInteractiveGh } from './github-shared.ts';
 
 /** `gh` for one pull request overview; a test passes its own. */
 export type PrOverviewRunner = (args: string[]) => Promise<string>;
@@ -18,6 +18,9 @@ const prTotalsSchema = z.object({
 });
 const fileRowsSchema = z.array(z.tuple([z.string().min(1), z.number().int().nonnegative(), z.number().int().nonnegative()]));
 
+/** Every read names it: on a fork checkout, `gh` alone picks the upstream. GitHub follows a renamed repository. */
+type Repository = { owner: string; repo: string };
+
 /** The first two folder levels of a path: one top-level folder can hold a whole monorepo. */
 function areaOf(path: string): string {
   return path.split('/').slice(0, -1).slice(0, 2).join('/') || ROOT_AREA;
@@ -32,11 +35,11 @@ export function topAreas(files: readonly { path: string; lines: number }[]): Git
     .slice(0, PR_AREAS_SHOWN);
 }
 
-async function readSize(run: PrOverviewRunner, number: number): Promise<GithubPrSize> {
+async function readSize(run: PrOverviewRunner, { owner, repo }: Repository, number: number): Promise<GithubPrSize> {
   const [totals, rows] = await Promise.all([
-    run(['pr', 'view', String(number), '--json', 'additions,deletions,changedFiles']).then((out) => prTotalsSchema.parse(JSON.parse(out))),
+    run(['pr', 'view', String(number), '--repo', `github.com/${owner}/${repo}`, '--json', 'additions,deletions,changedFiles']).then((out) => prTotalsSchema.parse(JSON.parse(out))),
     // Only the three values are printed: a file's patch can be large.
-    fetchPrFilePages((page) => run(['api', `repos/{owner}/{repo}/pulls/${number}/files?per_page=100&page=${page}`,
+    fetchPrFilePages((page) => run(['api', `repos/${owner}/${repo}/pulls/${number}/files?per_page=100&page=${page}`,
       '--jq', '[.[] | [.filename, .additions, .deletions]]'])).then((pages) => fileRowsSchema.parse(pages)),
   ]);
   return {
@@ -58,10 +61,8 @@ const reviewsSchema = pullRequestOf(z.object({
   latestOpinionatedReviews: z.object({ nodes: z.array(z.object({ state: z.string(), author: z.object({ login: z.string() }).nullish() })) }),
 }));
 
-type Repository = { owner: string; name: string };
-
-async function readReviews(run: PrOverviewRunner, repository: Repository, number: number): Promise<GithubPrReviews> {
-  const { nodes } = reviewsSchema.parse(JSON.parse(await run(ghGraphqlArgs(REVIEWS_QUERY, { ...repository, number }))))
+async function readReviews(run: PrOverviewRunner, { owner, repo }: Repository, number: number): Promise<GithubPrReviews> {
+  const { nodes } = reviewsSchema.parse(JSON.parse(await run(ghGraphqlArgs(REVIEWS_QUERY, { owner, name: repo, number }))))
     .data.repository.pullRequest.latestOpinionatedReviews;
   const by = (state: string) => nodes.filter((review) => review.state === state).map((review) => review.author?.login ?? 'ghost');
   return { approvedBy: by('APPROVED'), changesRequestedBy: by('CHANGES_REQUESTED') };
@@ -77,11 +78,11 @@ const threadsSchema = pullRequestOf(z.object({
   }),
 }));
 
-async function readThreads(run: PrOverviewRunner, repository: Repository, number: number): Promise<GithubPrThreads> {
+async function readThreads(run: PrOverviewRunner, { owner, repo }: Repository, number: number): Promise<GithubPrThreads> {
   const threads: GithubPrThreads = { total: 0, read: 0, unresolved: 0 };
   let after: string | null = null;
   for (let page = 0; page < PR_THREAD_PAGES; page++) {
-    const out: string = await run(ghGraphqlArgs(threadsQuery(after !== null), { ...repository, number, ...(after !== null ? { after } : {}) }));
+    const out: string = await run(ghGraphqlArgs(threadsQuery(after !== null), { owner, name: repo, number, ...(after !== null ? { after } : {}) }));
     const { totalCount, pageInfo, nodes } = threadsSchema.parse(JSON.parse(out)).data.repository.pullRequest.reviewThreads;
     threads.total = totalCount;
     threads.read += nodes.length;
@@ -104,27 +105,19 @@ async function explained<T>(read: Promise<T>): Promise<T> {
 }
 
 /** Size, reviews and review threads of a pull request, each read alone. */
-export function readGithubPrOverview(run: PrOverviewRunner, resolveRepository: () => Promise<Repository>, number: number): ForgePrOverview {
-  const repository = resolveRepository();
+export function readGithubPrOverview(run: PrOverviewRunner, repository: Repository, number: number): ForgePrOverview {
   return {
-    size: explained(readSize(run, number)),
-    reviews: explained(repository.then((repo) => readReviews(run, repo, number))),
-    threads: explained(repository.then((repo) => readThreads(run, repo, number))),
+    size: explained(readSize(run, repository, number)),
+    reviews: explained(readReviews(run, repository, number)),
+    threads: explained(readThreads(run, repository, number)),
   };
 }
 
-export function fetchGithubPrOverview(repoRoot: string, number: number): ForgePrOverview {
+export function fetchGithubPrOverview(repoRoot: string, repository: Repository | null, number: number): ForgePrOverview {
   if (isGithubDryRun()) return mockGithubPrOverview();
+  if (!repository) throw new Error('This project has no GitHub remote.');
   const context = githubContext(repoRoot);
-  return readGithubPrOverview(
-    (args) => runInteractiveGh('prOverview', repoRoot, args, 15_000, undefined, context),
-    async () => {
-      const handle = await resolveRepoHandleStrict(repoRoot, context, 'prOverview');
-      if (!handle) throw new Error('GitHub did not name the repository of this checkout.');
-      return handle;
-    },
-    number,
-  );
+  return readGithubPrOverview((args) => runInteractiveGh('prOverview', repoRoot, args, 15_000, undefined, context), repository, number);
 }
 
 function mockGithubPrOverview(): ForgePrOverview {

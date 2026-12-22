@@ -80,6 +80,17 @@ describe('readForgePrFacts', () => {
     expect(await readForgePrFacts(endless.projectForge, 7, 20)).toMatchObject({ ...whole, [fact]: { available: false, reason: 'The read took too long.' } });
   });
 
+  it('an overview that throws makes its three facts unavailable, and leaves the rest', async () => {
+    const facts = await readForgePrFacts(setup({ prOverview: () => { throw new Error('no session'); } }).projectForge, 7);
+    const unread = { available: false, reason: 'no session' };
+    expect(facts).toMatchObject({ head: { available: true, sha: HEAD }, checks: { available: true }, size: unread, reviews: unread, threads: unread });
+  });
+
+  it('an overview that throws a rate limit ends every read', async () => {
+    const { projectForge } = setup({ prOverview: () => { throw new ForgeRateLimitedError('slow down'); } });
+    await expect(readForgePrFacts(projectForge, 7)).rejects.toBeInstanceOf(ForgeRateLimitedError);
+  });
+
   it('a read that never answers ends alone', async () => {
     const facts = await readForgePrFacts(setup({ readChecks: () => new Promise(() => {}) }).projectForge, 7, 20);
     expect(facts).toMatchObject({ checks: { available: false, reason: 'The read took too long.' }, ...OVERVIEW });

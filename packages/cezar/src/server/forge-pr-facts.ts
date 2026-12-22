@@ -5,7 +5,7 @@
  */
 import type { GithubPrFacts, GithubPrFactsResponse } from '@open-mercato/cezar-contract/github';
 import type { ForgeCheck } from '../core/forge-pr-wait.ts';
-import { ForgeRateLimitedError } from '../core/forge-registry.ts';
+import { ForgeRateLimitedError, type ForgePrOverview } from '../core/forge-registry.ts';
 import type { ProjectForge } from './project-forge.ts';
 
 export type ForgePrFactsRead =
@@ -79,12 +79,13 @@ export async function readForgePrFacts(
         prUrl: forge.pullRequestUrl(identity), repository: `${remote.owner}/${remote.repo}`, prNumber: number, headSha: read.sha,
       }, signal)).checks))
     : read));
-  const overview = client.prOverview?.(number);
-  const part = <T extends object>(read: Promise<T> | undefined) =>
-    read && reads.read(async () => ({ ...await read, available: true as const }));
+  // Async, so that a client that throws fails the three facts of the overview, not the whole answer.
+  const overview = client.prOverview && (async () => client.prOverview!(number))();
+  const part = <T extends object>(pick: (from: ForgePrOverview) => Promise<T>) =>
+    overview && reads.read(async () => ({ ...await pick(await overview), available: true as const }));
 
   const [headFact, checksRead, size, reviews, threads] = await Promise.all(
-    [head, checks, part(overview?.size), part(overview?.reviews), part(overview?.threads)]);
+    [head, checks, part((from) => from.size), part((from) => from.reviews), part((from) => from.threads)]);
   return {
     number,
     head: headFact,
