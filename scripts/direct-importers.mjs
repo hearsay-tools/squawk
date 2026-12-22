@@ -19,6 +19,12 @@ const ALIASES = [
 
 const IMPORT_FROM = /\b(?:import|export)\s+(?:type\s+)?(?:(\*)\s*(?:as\s+\w+\s*)?|\{([^}]*)\}|(\w+)(?:\s*,\s*\{([^}]*)\})?)\s*from\s*['"]([^'"]+)['"]/g;
 const SIDE_EFFECT_IMPORT = /(?:^|[\n;])\s*import\s+['"]([^'"]+)['"]/g;
+const DYNAMIC_LOADS = [
+  /(?<!\btypeof\s+)\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+  /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+  /\bimportActual\s*(?:<[^>]*>)?\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+  /\bvi\.mock\s*\(\s*['"]([^'"]+)['"]\s*,\s*(?:async\s+)?(?:function\s*)?(?:\(\s*[A-Za-z_$][\w$]*|[A-Za-z_$][\w$]*\s*=>)/g,
+];
 const STAR_EXPORT = /\bexport\s+\*\s+from\s+['"]([^'"]+)['"]/g;
 const NS_EXPORT = /\bexport\s+\*\s+as\s+(\w+)\s+from\s+['"]([^'"]+)['"]/g;
 const NAMED_EXPORT = /\bexport\s+(?:type\s+)?\{([^}]*)\}\s+from\s+['"]([^'"]+)['"]/g;
@@ -154,6 +160,15 @@ function exportedSymbols(file, ctx) {
   return result;
 }
 
+function extractDynamicLoads(file, code, resolve, list) {
+  for (const pattern of DYNAMIC_LOADS) {
+    for (const m of code.matchAll(pattern)) {
+      const target = resolve(file, m[1]);
+      if (target) list.push({ target, star: true, names: [] });
+    }
+  }
+}
+
 function extractImports(file, code, resolve) {
   const list = [];
   for (const m of code.matchAll(IMPORT_FROM)) {
@@ -170,6 +185,7 @@ function extractImports(file, code, resolve) {
     const target = resolve(file, m[1]);
     if (target) list.push({ target, star: true, names: [] });
   }
+  extractDynamicLoads(file, code, resolve, list);
   return list;
 }
 

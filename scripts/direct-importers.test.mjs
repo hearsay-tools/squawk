@@ -197,3 +197,30 @@ test('nearConsumers matches 1-hop testkits and companion tests of consumer modul
   assert.deepEqual(nearConsumers(root, [], ['src/changed.ts']), []);
   assert.deepEqual(nearConsumers(root, candidates, []), []);
 });
+
+test('nearConsumers matches barrels loaded via dynamic import, require, importActual and partial vi.mock, but skips full mocks and type-only typeof import', t => {
+  const root = tree(t, {
+    'src/changed.ts': 'export const alpha = 1;\n',
+    'src/barrel.ts': "export { alpha } from './changed';\n",
+    'src/dyn.test.ts': "const mod = await import('./barrel');\n",
+    'src/cjs.test.ts': "const mod = require('./barrel');\n",
+    'src/actual.test.ts': "const mod = await vi.importActual<typeof import('./barrel')>('./barrel');\n",
+    'src/partial-mock.test.ts': "vi.mock('./barrel', async (original) => ({ ...(await original<typeof import('./barrel')>()), other: 1 }));\n",
+    'src/partial-mock-bare.test.ts': "vi.mock('./barrel', async importOriginal => ({ ...await importOriginal<object>() }));\n",
+    'src/full-mock.test.ts': "vi.mock('./barrel', () => ({ other: vi.fn() }));\n",
+    'src/type-only.test.ts': "type Barrel = typeof import('./barrel');\n",
+  });
+  const candidates = [
+    'src/dyn.test.ts',
+    'src/cjs.test.ts',
+    'src/actual.test.ts',
+    'src/partial-mock.test.ts',
+    'src/partial-mock-bare.test.ts',
+    'src/full-mock.test.ts',
+    'src/type-only.test.ts',
+  ];
+  assert.deepEqual(
+    nearConsumers(root, candidates, ['src/changed.ts']),
+    ['src/dyn.test.ts', 'src/cjs.test.ts', 'src/actual.test.ts', 'src/partial-mock.test.ts', 'src/partial-mock-bare.test.ts'],
+  );
+});
