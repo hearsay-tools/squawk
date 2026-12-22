@@ -56,6 +56,7 @@ const KIND_SUBMIT_LABEL: Record<string, string> = {
   manual: 'Done',
   start_task: 'Start task',
   merge_pr: 'Merge',
+  review_threads: 'Send choices',
   question: 'Answer',
 }
 
@@ -356,6 +357,7 @@ export function describeCardActionError(error: unknown, action: 'submit' | 'dism
       if (error.code === 'blocking_card') {
         return 'Required items cannot be dismissed. Complete the action to unblock the task.'
       }
+      if (error.code === 'threads_unavailable') return formatApiError(error)
       if (error.code === 'incompatible_state') {
         return `${formatApiError(error)} Refreshing the task state now.`
       }

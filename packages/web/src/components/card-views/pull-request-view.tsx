@@ -10,7 +10,7 @@ import {
 import { DEFAULT_PULL_REQUEST_HOST } from '@open-mercato/cezar-api-client/contract/pull-request-urls'
 import { queryKeys, useGithubPrFacts } from '@/api/queries'
 import { DiffStat, Sha } from '@/components/data-primitives'
-import { CheckIcon, CircleXIcon, TriangleAlertIcon } from '@/components/design-icons'
+import { CheckIcon, CircleXIcon } from '@/components/design-icons'
 import { GithubSync } from '@/components/github-sync'
 import { Button } from '@/components/ui/button'
 import { DisclosureSummary } from '@/components/ui/disclosure'
@@ -18,6 +18,7 @@ import { cn, isHttpUrl } from '@/lib/utils'
 import { Markdown } from '@/routes/task-thread/markdown'
 import { TaskLink } from '@/routes/task-thread/task-link'
 import { CardAttachments } from './card-attachments'
+import { CardNotice } from './card-notice'
 import { fieldsView } from './fields-view'
 import { pullRequestTarget, sameRepository, type PullRequestTarget } from './pull-request-target'
 import type { CardViewDefinition, CardViewProps } from './types'
@@ -240,15 +241,6 @@ function LiveFacts({ target, own, projectId }: { target: PullRequestTarget; own:
   )
 }
 
-function Notice({ slot, children }: { slot: string; children: ReactNode }) {
-  return (
-    <p data-slot={slot} role="status" className="flex min-w-0 items-start gap-2 rounded-lg border border-pending-strong/40 bg-pending/10 px-3 py-2 text-[13px] text-foreground">
-      <TriangleAlertIcon aria-hidden="true" className="mt-[3px] size-3.5 shrink-0 text-semantic-amber" />
-      <span className="min-w-0 wrap-anywhere">{children}</span>
-    </p>
-  )
-}
-
 /** The brief is about one head of one pull request, so it says when it is not about this one. */
 function BriefSection({ brief, host, target, briefHead, projectId }: {
   brief: PullRequestBrief
@@ -258,15 +250,15 @@ function BriefSection({ brief, host, target, briefHead, projectId }: {
   projectId: string | undefined
 }) {
   const facts = useGithubPrFacts(target.changed ? undefined : target.pr?.number, projectId).data
-  if (target.changed) return <Notice slot="pr-brief-hidden">You changed the merge target. The agent's brief is about the original one, so it is hidden.</Notice>
+  if (target.changed) return <CardNotice slot="pr-brief-hidden">You changed the merge target. The agent's brief is about the original one, so it is hidden.</CardNotice>
   const head = facts?.available && facts.facts.head.available ? facts.facts.head.sha : undefined
   const older = head !== undefined && briefHead !== undefined && head !== briefHead.toLowerCase()
   return (
     <>
       {older ? (
-        <Notice slot="pr-brief-older">
+        <CardNotice slot="pr-brief-older">
           This brief was written for an older head, <Sha sha={briefHead} variant="inline" />. The pull request is now at <Sha sha={head} variant="inline" />.
-        </Notice>
+        </CardNotice>
       ) : null}
       <Brief brief={brief} host={host} />
     </>

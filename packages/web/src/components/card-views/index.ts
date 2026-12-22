@@ -19,5 +19,6 @@ export {
   resolveCardFields,
   type ResolvedCardView,
 } from './registry'
+export { reviewThreadsView } from './review-threads-view'
 export { taskLaunchView } from './task-launch-view'
-export type { CardViewDefinition, CardViewHost, CardViewProps } from './types'
+export type { CardValueAuthor, CardViewDefinition, CardViewHost, CardViewProps } from './types'
