@@ -106,10 +106,11 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-// An included config file can hold the remotes. Then only the project's own remote names them.
+// An included config file can hold `origin`. Then only the project's own remote names it.
 describe.each([
   ['the checkout', ORIGIN + UPSTREAM],
   ['the project, with a config that names no remote', '[core]\n\tbare = false\n'],
+  ['the project, with a config that names only upstream', UPSTREAM],
 ])('a fork with an upstream, its remote read from %s', (_source, config) => {
   it('lists and finds the issues and pull requests of origin', async () => {
     const client = checkout(config);

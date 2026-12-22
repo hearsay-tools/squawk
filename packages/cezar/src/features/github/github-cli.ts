@@ -175,26 +175,29 @@ function extractRemoteUrlsFromConfig(content: string): { origin?: string; first?
   return { ...(origin ? { origin } : {}), ...(first ? { first } : {}) };
 }
 
+/** The parsed `origin` that the repository's own config files hold, or their first remote without one. */
+function readConfigRemotes(repoRoot: string): { origin: ForgeRemote | null; first: ForgeRemote | null } {
+  let origin: string | undefined;
+  let first: string | undefined;
+  for (const configPath of resolveGitConfigPaths(repoRoot)) {
+    try {
+      const extracted = extractRemoteUrlsFromConfig(readFileSync(configPath, 'utf8'));
+      if (extracted.origin) origin = extracted.origin;
+      first ??= extracted.first;
+    } catch {
+      // missing or unreadable config file
+    }
+  }
+  return { origin: origin ? parseRemote(origin) : null, first: first && !origin ? parseRemote(first) : null };
+}
+
 /**
  * Read the local repository's matched remote (`origin`, or first configured remote) directly from
  * `.git/config` without spawning `git`, so `git remote set-url origin` takes effect immediately.
  */
 export function readLocalGitRemote(repoRoot: string): ForgeRemote | null {
-  const configPaths = resolveGitConfigPaths(repoRoot);
-  if (configPaths.length === 0) return null;
-  let originUrl: string | undefined;
-  let firstUrl: string | undefined;
-  for (const configPath of configPaths) {
-    try {
-      const extracted = extractRemoteUrlsFromConfig(readFileSync(configPath, 'utf8'));
-      if (extracted.origin) originUrl = extracted.origin;
-      if (extracted.first && firstUrl === undefined) firstUrl = extracted.first;
-    } catch {
-      // missing or unreadable config file
-    }
-  }
-  const chosen = originUrl ?? firstUrl;
-  return chosen ? parseRemote(chosen) : null;
+  const { origin, first } = readConfigRemotes(repoRoot);
+  return origin ?? first;
 }
 
 /**
@@ -206,7 +209,10 @@ export function githubContext(
   options?: { remote?: ForgeRemote | null | undefined; env?: NodeJS.ProcessEnv | undefined },
 ): GithubContext {
   const sourceEnv = options?.env ?? process.env;
-  const remote = readLocalGitRemote(repoRoot) ?? options?.remote ?? projectRemote(repoRoot);
+  const local = readConfigRemotes(repoRoot);
+  // `git` resolved the project's remote, so it can be an `origin` from an included file. It goes
+  // before another remote that `.git/config` itself holds.
+  const remote = local.origin ?? options?.remote ?? projectRemote(repoRoot) ?? local.first;
   const effectiveHost = (remote?.host || sourceEnv.GH_HOST?.trim() || DEFAULT_GITHUB_HOST).toLowerCase();
   const env = { GH_HOST: effectiveHost, GH_CONFIG_DIR: sourceEnv.GH_CONFIG_DIR };
   const auth = resolveGithubAuthFingerprint(sourceEnv, effectiveHost);
