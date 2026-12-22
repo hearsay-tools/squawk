@@ -23,6 +23,7 @@ import {
 import { getLogWithParents } from '../core/git.ts';
 import { attributeLog } from './repo-log-attribution.ts';
 import { commit, fakeForge, git, mergedPr, owners, runRecord, taskBranch } from './repo-branches.testkit.ts';
+import { gitCommitterDateIsoStrict } from '../git-date.testkit.ts';
 
 describe('the branch classifier (issue 08 §A)', () => {
   let root: string;
@@ -431,7 +432,7 @@ describe('the branch classifier (issue 08 §A)', () => {
     const { payload } = await classesOf();
     const rows = payload.branches.filter((row) => row.name.startsWith('cez/'));
     expect(rows.map((row) => row.name)).toEqual(['cez/new', 'cez/a', 'cez/z']);
-    expect(rows[0]?.lastCommit).toEqual({ sha: await git(root, 'rev-parse', 'cez/new'), subject: 'cez/new', at: await git(root, 'for-each-ref', '--format=%(committerdate:iso-strict)', 'refs/heads/cez/new') });
+    expect(rows[0]?.lastCommit).toEqual({ sha: await git(root, 'rev-parse', 'cez/new'), subject: 'cez/new', at: await gitCommitterDateIsoStrict(root, 'refs/heads/cez/new') });
   });
 
   it('protects a reported current branch even when the checkout is detached', async () => {
