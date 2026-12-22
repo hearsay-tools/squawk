@@ -36,6 +36,7 @@ import type { SessionProject, SessionRunManager } from '../core/session-controll
 import type { Caller } from '../core/session-credentials.ts';
 import {
   authorizeTaskAnswer,
+  authorizeTaskBrief,
   authorizeTaskCancelWait,
   authorizeTaskCardAction,
   authorizeTaskCardTarget,
@@ -74,15 +75,19 @@ import type { TaskCleanupPort } from '../workspaces/task-cleanup.ts';
 import { SHARED_NO_DIFF } from '../workspaces/shared-workspace-core.ts';
 import { readOwnedDiff, verifyOwnedWorkspace } from '../workspaces/workspace.ts';
 import { collectChanges, type ChangesPayload } from './git-changes.ts';
+import type { ProjectForgeResolver } from './project-forge.ts';
 import { addressedRunId } from './squawk-codes.ts';
 import {
   executeCardDismiss,
   executeCardSubmit,
+  readTaskBriefById,
   readTaskHistoryContextForRun,
   readTaskHistoryForRun,
   readTaskResultForRun,
   readTaskSummaryForRun,
+  UNREADABLE_BRIEF,
   type CardExecutionDeps,
+  type TaskBriefAnswer,
 } from './task-operations.ts';
 import { evaluateTaskWaitSnapshot, holdTaskWait } from './task-wait.ts';
 
@@ -171,6 +176,19 @@ export function getTaskActorRun(
   const target = project.store.getRun(id);
   authorizeTaskOperation(caller, actorRun, target, project.id, 'inspect');
   return projectRun(target!, project.manager.finishBlockedReason(target!.id) ?? null);
+}
+
+export async function getTaskActorBrief(
+  project: Pick<SessionProject, 'id' | 'root' | 'store'>,
+  caller: Caller,
+  id: string,
+  projectForge: ProjectForgeResolver,
+): Promise<TaskBriefAnswer> {
+  const { store } = project;
+  const actorRun = store.getRun(caller.runId);
+  if (!actorRun && store.isUnreadable(caller.runId)) return UNREADABLE_BRIEF;
+  authorizeTaskBrief(caller, actorRun, { id, run: store.getRun(id) }, project.id, runId => store.getRun(runId));
+  return readTaskBriefById(project, id, projectForge);
 }
 
 export async function getTaskActorHistory(project: Pick<SessionProject, 'id' | 'store'>, caller: Caller, id: string, cursor?: string) {

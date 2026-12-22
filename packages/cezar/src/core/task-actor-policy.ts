@@ -16,6 +16,7 @@ import {
   grantsOf,
   historyDeleting,
   holdsOperation,
+  inspectableReceipts,
   mayOperate,
   maySpawn,
   receiptsOf,
@@ -111,6 +112,7 @@ export const TASK_ACTOR_ALLOWED_ROUTES: readonly TaskActorRouteSpec[] = [
   { method: 'GET', path: '/runs/:id/summary' },
   { method: 'GET', path: '/runs/:id/diff' },
   { method: 'GET', path: '/runs/:id/changes' },
+  { method: 'GET', path: '/runs/:id/brief' },
   { method: 'POST', path: '/runs' },
   { method: 'POST', path: '/runs/wait' },
   { method: 'POST', path: '/runs/cancel-wait' },
@@ -207,6 +209,25 @@ export function authorizeTaskOperation(
       : '';
     throw new DelegationPolicyError('incompatible_state', `Worker no longer accepts steering.${instruction}`);
   }
+}
+
+/** Brief (`GET /runs/:id/brief`): the actor's own, or one it may `inspect`. A target with no record passes
+ *  only when the actor holds its receipt, so the caller's `404` tells nothing about other tasks. */
+export function authorizeTaskBrief(
+  caller: Caller,
+  actorRun: RunRecord | undefined,
+  target: { id: string; run: RunRecord | undefined },
+  projectId: string,
+  getRun: Lookup,
+): asserts actorRun is RunRecord {
+  if (target.id === caller.runId) {
+    requireActorRecord(caller, actorRun, projectId);
+    return requireActiveActor(actorRun);
+  }
+  if (target.run) return authorizeTaskOperation(caller, actorRun, target.run, projectId, 'inspect');
+  requireActorRecord(caller, actorRun, projectId, 'inspect');
+  if (!inspectableReceipts(actorRun, familyRecordOf(actorRun, getRun)).some(receipt => receipt.workerId === target.id)) denyTaskScope();
+  requireActiveActor(actorRun);
 }
 
 /** Direct-supervisor answer to a supervised task's open `pendingAsk` (`POST /runs/:id/messages` with `askSeq`). */

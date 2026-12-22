@@ -43,6 +43,7 @@ import {
   continueTaskActorRun,
   discoverForTaskActor,
   dismissTaskActorCard,
+  getTaskActorBrief,
   getTaskActorChanges,
   getTaskActorDiff,
   getTaskActorHistory,
@@ -59,7 +60,7 @@ import {
   waitTaskActorRuns,
 } from './task-actor-runs.ts';
 import { startSupervisedTask } from './task-actor-spawn.ts';
-import { createCleanupResolver } from './task-operations.ts';
+import { createCleanupResolver, MARKDOWN } from './task-operations.ts';
 import { withLiveUsageList, withUsage } from './task-projections.ts';
 import { jsonZodValidator, paramZodValidator, queryZodValidator } from './validators.ts';
 
@@ -75,6 +76,8 @@ export interface SessionRunsMountDeps {
   workerCleanup?: TaskCleanupFactory | undefined;
   conversationsAvailable?: boolean | undefined;
   projectForge?: ProjectForgeResolver | undefined;
+  /** Answers a brief from the forge cache; without it a brief asks `projectForge`. */
+  cachedProjectForge?: ProjectForgeResolver | undefined;
 }
 
 function taskActorErrorResponse(c: Context<TaskActorRouteEnv>, error: unknown) {
@@ -88,7 +91,7 @@ function taskActorErrorResponse(c: Context<TaskActorRouteEnv>, error: unknown) {
   return c.json(failure.body, failure.status);
 }
 
-function createTaskActorReadRoutes() {
+function createTaskActorReadRoutes(briefForge: ProjectForgeResolver) {
   return new Hono<TaskActorRouteEnv>()
     .get('/runs', (c) => {
       const project = c.get('sessionProject');
@@ -164,6 +167,15 @@ function createTaskActorReadRoutes() {
         }
       },
     )
+    .get('/runs/:id/brief', async (c) => {
+      const project = c.get('sessionProject');
+      try {
+        const brief = await getTaskActorBrief(project, c.get('caller'), addressedRunId(project, c.req.param('id')), briefForge);
+        return brief.status === 200 ? c.text(brief.markdown, 200, MARKDOWN) : c.json(brief.body, brief.status);
+      } catch (error) {
+        return taskActorErrorResponse(c, error);
+      }
+    })
     .get('/runs/:id/diff', async (c) => {
       try {
         return c.text(await getTaskActorDiff(c.get('sessionProject'), c.get('caller'), c.req.param('id')));
@@ -369,7 +381,7 @@ export function createTaskActorRoutes(
 ) {
   const projectForge = deps.projectForge ?? resolveProjectForge;
   return new Hono<TaskActorRouteEnv>()
-    .route('/', createTaskActorReadRoutes())
+    .route('/', createTaskActorReadRoutes(deps.cachedProjectForge ?? projectForge))
     .route('/', createTaskActorWriteRoutes(deps, sessionController))
     .route('/', createTaskActorCardRoutes(projectForge))
     .route('/', createTaskActorResolveAndDiscoverRoutes(deps));

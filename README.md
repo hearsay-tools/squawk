@@ -297,7 +297,7 @@ restore them or select them in the mention picker. Browsing does not assign one.
 
 ### Drive the cockpit from scripts (`hsq task`)
 
-Every `hsq task` command returns structured JSON and meaningful exit codes, making it easy to drive a running cockpit from shell scripts or bots:
+Every `hsq task` command returns meaningful exit codes and structured JSON (`brief` returns Markdown), making it easy to drive a running cockpit from shell scripts or bots:
 
 ```bash
 id=$(hsq task start --task-file - <<'EOF' | jq -r .id
@@ -306,6 +306,7 @@ EOF
 )
 hsq task wait "$id" --timeout-seconds 900       # waits until done, review, needs you, or failed
 hsq task status "$id"                           # status, attention state, branch, PR URL
+hsq task brief "$id"                            # the agent's report and what Squawk knows, as Markdown
 hsq task send "$id" 'Use the existing formatter'
 hsq task result "$id" --diff
 ```

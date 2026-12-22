@@ -70,6 +70,7 @@ import {
   SHARED_SEND_PROPS,
   SHARED_START_PROPS,
   sharedStartOptions,
+  INCLUDE_BRIEF_PROP,
   TASK_ID_PROP,
   TASK_TEXT_MAX_CHARS,
   TASK_WAIT_HTTP_MAX_IDS,
@@ -264,7 +265,7 @@ export const OPERATOR_MCP_TOOLS: readonly OperatorToolEntry[] = [
   {
     definition: {
       name: 'task_status',
-      description: 'Read a task status projection, including attention/attentionLabel, pending question/questionContext, and optional bounded handoff text.',
+      description: 'Read a task status projection, including attention/attentionLabel, pending question/questionContext, and optional bounded handoff text or brief.',
       inputSchema: {
         type: 'object',
         required: ['project', 'id'],
@@ -274,6 +275,7 @@ export const OPERATOR_MCP_TOOLS: readonly OperatorToolEntry[] = [
           id: TASK_ID_PROP,
           full: { type: 'boolean', description: 'Return the full contract ApiRun record instead of the slim projection.' },
           includeHandoff: { type: 'boolean', description: 'Include bounded handoff markdown text.' },
+          includeBrief: INCLUDE_BRIEF_PROP,
           maxChars: { type: 'integer', minimum: 1, maximum: MAX_BOUNDED_CHARS, description: `Max characters for handoff text when includeHandoff is true (default ${DEFAULT_HANDOFF_MAX_CHARS}).` },
         },
       },
@@ -285,6 +287,7 @@ export const OPERATOR_MCP_TOOLS: readonly OperatorToolEntry[] = [
         id: args.id,
         full: args.full,
         includeHandoff: args.includeHandoff,
+        includeBrief: args.includeBrief,
         maxChars: args.maxChars ?? DEFAULT_HANDOFF_MAX_CHARS,
         signal: ctx.signal,
       });
@@ -632,8 +635,8 @@ export function createSessionTaskTools(options: SessionTaskToolOptions = {}): Ag
     buildSessionTaskTool({
       name: 'task_status',
       label: 'Task status',
-      description: 'Read a supervised task status projection, including attention/attentionLabel and any pending question.',
-      trigger: 'load when inspecting the current state or pending question of a supervised worker.',
+      description: 'Read a supervised task status projection, including attention/attentionLabel and any pending question. With includeBrief, also its brief; for your own task, only the brief.',
+      trigger: 'load when inspecting the current state, brief or pending question of a supervised worker.',
       inputSchema: {
         type: 'object',
         required: ['id'],
@@ -641,10 +644,11 @@ export function createSessionTaskTools(options: SessionTaskToolOptions = {}): Ag
         properties: {
           id: TASK_ID_PROP,
           full: { type: 'boolean', description: 'Return the full contract ApiRun record instead of the slim projection.' },
+          includeBrief: INCLUDE_BRIEF_PROP,
         },
       },
       schema: sessionTaskStatusInputSchema,
-      run: (cockpit, args, signal) => getTaskStatus(cockpit, { id: args.id, full: args.full, signal }),
+      run: (cockpit, args, signal) => getTaskStatus(cockpit, { id: args.id, full: args.full, includeBrief: args.includeBrief, signal }),
     }, options),
     buildSessionTaskTool({
       name: 'task_log',

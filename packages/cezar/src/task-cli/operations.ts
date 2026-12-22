@@ -404,6 +404,7 @@ export interface GetTaskStatusInput {
   id: string;
   full?: boolean | undefined;
   includeHandoff?: boolean | undefined;
+  includeBrief?: boolean | undefined;
   maxChars?: number | undefined;
   signal?: AbortSignal | undefined;
 }
@@ -423,7 +424,26 @@ async function readBoundedHandoff(
   return { handoff: result.data };
 }
 
+/** The task's brief as Markdown. The route resolves a code itself: a task may read its own brief, but not resolve its own code. */
+export async function getTaskBrief(cockpit: Cockpit, id: string, signal?: AbortSignal): Promise<string> {
+  const result = await request(cockpit, `/runs/${encodeURIComponent(id)}/brief`, { signal });
+  if (result.status !== 200) refuse(result);
+  return typeof result.data === 'string' ? result.data : invalidResponse('brief');
+}
+
+/** `includeBrief` reads the brief first: a task may read its own brief but no other part of its own status. */
 export async function getTaskStatus(cockpit: Cockpit, input: GetTaskStatusInput): Promise<Record<string, unknown>> {
+  if (!input.includeBrief) return readTaskStatus(cockpit, input);
+  const brief = await getTaskBrief(cockpit, input.id, input.signal);
+  try {
+    return { ...await readTaskStatus(cockpit, input), brief };
+  } catch (error) {
+    if (cockpit.actor === 'task' && error instanceof TaskCliError && error.body.code === 'denied_scope') return { id: input.id, brief };
+    throw error;
+  }
+}
+
+async function readTaskStatus(cockpit: Cockpit, input: GetTaskStatusInput): Promise<Record<string, unknown>> {
   const run = await getRun(cockpit, input.id, input.signal);
   const handoffFields = input.includeHandoff
     ? await readBoundedHandoff(cockpit, run.id, input.maxChars ?? DEFAULT_HANDOFF_MAX_CHARS, input.signal)

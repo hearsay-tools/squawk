@@ -105,6 +105,11 @@ export function historyDeleting(run: RunRecord | undefined): boolean {
   return isFamilyRecord(run) && !!run.delegation.historyDeletion;
 }
 
+/** A run whose own history is being deleted: by its family record, or by the receipt that record holds for it. */
+export function historyDeletionPending(run: RunRecord, getRun: Lookup): boolean {
+  return historyDeleting(run) || receiptsOf(familyRecordOf(run, getRun)).some(receipt => receipt.workerId === run.id && receipt.deletion);
+}
+
 /** A task whose human pressed Finish, which has not settled yet. */
 export function finishing(run: RunRecord | undefined): boolean {
   return isFamilyRecord(run) && !!run.delegation.finishRequestedAt;

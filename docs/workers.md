@@ -143,6 +143,7 @@ messages, see [Task messaging](#task-messaging).
 hsq task start --baseline parent-head 'Implement the assigned change'
 hsq task start --workspace shared 'Review the committed change; do not edit files'
 hsq task wait <task-id> --for settled --mode one --timeout-seconds 600
+hsq task brief <task-id>
 hsq task result <task-id>
 hsq task send <task-id> --ask-seq <askSeq> 'Choice: Parser'
 hsq task send <task-id> --resume [--model <model>] [--effort <level>] 'Correct the returned result'
@@ -303,6 +304,9 @@ hsq message cancel-wait <wait-id>
 hsq message cancel-request <request-UUID>
 ```
 
+`hsq message tasks` also shows `headline`, `state` and `reportUpdatedAt` from the
+[report](#read-a-tasks-brief) of each task that has messaging on, finished tasks included.
+
 `hsq message request` requires a reply. Its message ID is the request ID.
 `hsq message progress` does not require a reply. Follow-ups clarify an existing request; only an explicit correlated
 `reply` settles it as replied. Retry a message with the same ID and exact payload, including
@@ -358,6 +362,17 @@ and conversation never answers a pending human question.
 Durable IDs deduplicate accepted queue entries and event replay, but a crash between provider
 acceptance and its durable delivery checkpoint can leave transport delivery ambiguous; this is not
 an exactly-once execution guarantee.
+
+## Read a task's brief
+
+A brief is one Markdown page about a task: the last report its agent sent with `squawk_report`, what
+Squawk saw change since that report, and the facts Squawk holds. The facts are the goal, pull
+requests, workers, open cards and waits, branch, artifacts, notes, time and cost. Squawk reads them
+when you ask and stores nothing. A source that fails shows "unavailable" and hides no other.
+
+Read it with `hsq task brief <task-id>`, `task_status` with `includeBrief: true`, or
+`GET /api/v1/p/:projectId/runs/:id/brief`. An active task can read its own brief and the brief of a
+worker it may inspect. It cannot read the brief of its parent or of a peer.
 
 ## Collect and review results
 

@@ -2,7 +2,7 @@ import { sealTestRunners } from '../core/runner-registry.testkit.ts';
 import { productIdentity } from '../home/identity.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { randomUUID } from 'node:crypto';
-import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
+import { NOW, RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { apiRunSchema, runStatusSchema } from '@open-mercato/cezar-contract/runs';
 import { describe, expect, it, vi } from 'vitest';
@@ -20,6 +20,26 @@ const openTimer = () => ({
 describe('cez task', () => {
   const ctx = taskCliFixture();
   const { run, last, start, worker } = ctx;
+
+  describe('brief', () => {
+    it('prints the brief as Markdown, by id and by code', async () => {
+      const id = await start('Write the brief');
+      const code = last().squawkCode as string;
+      ctx.store.updateRun(id, { report: { headline: 'Half done', updatedAt: NOW, fingerprint: { pullRequests: [], workers: [] } } });
+      expect(await run(['brief', id])).toBe(0);
+      const printed = ctx.out.at(-1)!;
+      expect(printed).toMatch(/^# .+\n\n@\d+, queued\n\n## Report\n\n\*\*Half done\*\*\n/);
+      expect(printed.indexOf('## Changed since the report')).toBeLessThan(printed.indexOf('## Goal\n\n> Write the brief'));
+      expect(await run(['brief', `@${code}`])).toBe(0);
+      expect(ctx.out.at(-1)).toBe(printed);
+    });
+
+    it('refuses an unknown task and a missing id', async () => {
+      expect(await run(['brief', randomUUID()])).toBe(2);
+      expect(last()).toMatchObject({ status: 404, error: 'not found' });
+      expect(await run(['brief'])).toBe(64);
+    });
+  });
 
   describe('status', () => {
     it('uses the code from start for status, open and send without replacing UUIDs in responses or links', async () => {

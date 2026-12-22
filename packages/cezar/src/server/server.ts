@@ -822,6 +822,7 @@ export function createApp(deps: ServerDeps): AppType {
     servesCockpitLink: path => servesCockpitLink(path),
     home: deps.home,
     projectForge: liveProjectForge,
+    cachedProjectForge,
     sessionController: deps.sessionController,
     workerCleanup: deps.workerCleanup,
     capabilities,

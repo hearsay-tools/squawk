@@ -12,7 +12,7 @@ export type { SessionRunsMountDeps };
  * Build the task-actor `/runs*` router for `CoreSessionController.mountTaskRoutes`
  * (spec 2026-12-03-task-actors Decision 1).
  *
- * Mounts the dedicated 21-route `createTaskActorRoutes` table directly on `TaskActorRouteEnv`
+ * Mounts the dedicated 22-route `createTaskActorRoutes` table directly on `TaskActorRouteEnv`
  * (`sessionProject`, `actor`, `caller`, `sessionCleanup`) so cockpit (`hsq serve`) and headless
  * (`hsq run`) share the exact same task-actor `/runs*` surface with zero operator route coupling.
  */
@@ -30,6 +30,7 @@ export function sessionRunsDepsFromDiscovery(
   discovery: HostDiscovery,
   workerCleanup?: TaskCleanupFactory,
   projectForge?: ProjectForgeResolver,
+  cachedProjectForge?: ProjectForgeResolver,
 ): SessionRunsMountDeps {
   return {
     home,
@@ -37,5 +38,6 @@ export function sessionRunsDepsFromDiscovery(
     providerStatus: discovery.providers,
     workerCleanup,
     ...(projectForge ? { projectForge } : {}),
+    ...(cachedProjectForge ? { cachedProjectForge } : {}),
   };
 }

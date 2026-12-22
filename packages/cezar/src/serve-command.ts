@@ -245,10 +245,10 @@ async function bootServe(
   const skillCatalog = new RunnerSkillCatalog({ adapters: hostSkillCatalogAdapters() });
   const forgeCacheCoordinator = new ForgeCacheCoordinator(() => new ForgeCacheStore({ home }));
   parts.forgeCacheCoordinator = forgeCacheCoordinator;
+  const cachedProjectForge = createCachedProjectForgeResolver(resolveLiveProjectForge, forgeCacheCoordinator);
   const bootProject = repoRoot === undefined
     ? undefined
-    : openBootProject({ home, repoRoot, bootProjectId, bindHost, listener, semaphore, skillCatalog, deps, stop,
-      cachedProjectForge: createCachedProjectForgeResolver(resolveLiveProjectForge, forgeCacheCoordinator) });
+    : openBootProject({ home, repoRoot, bootProjectId, bindHost, listener, semaphore, skillCatalog, deps, stop, cachedProjectForge });
   const providerAuth = new deps.ProviderAuthService();
   const discovery = deps.createHostDiscovery(providerAuth, home);
   const sessionProjectForge = createWriteThroughLiveProjectForgeResolver(resolveLiveProjectForge, forgeCacheCoordinator);
@@ -256,7 +256,7 @@ async function bootServe(
     cleanup: deps.workerCleanup,
     discovery,
     withAdmission: (dataDir, operation, onRefused) => withProjectAdmission(dataDir, operation, onRefused),
-    buildTaskRoutes: createSessionRunsRouter(sessionRunsDepsFromDiscovery(home, discovery, deps.workerCleanup, sessionProjectForge)),
+    buildTaskRoutes: createSessionRunsRouter(sessionRunsDepsFromDiscovery(home, discovery, deps.workerCleanup, sessionProjectForge, cachedProjectForge)),
   });
   parts.sessionController = sessionController;
   if (repoRoot !== undefined && bootProject) {

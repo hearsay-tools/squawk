@@ -27,6 +27,8 @@ export const discoveredTasksSchema = z.object({
     status: runStatusSchema,
     attention: z.enum(['permission', 'error', 'waiting', 'running', 'unseen', 'none']),
     attentionLabel: z.string(), accepts: z.boolean(), reason: z.string().optional(),
+    /** From the task's report, when its messaging is on. */
+    headline: z.string().optional(), state: z.string().optional(), reportUpdatedAt: z.string().optional(),
   })).max(32),
   nextOffset: z.number().int().nonnegative().optional(),
   /** The caller's own family ledger load; no recipient inbox. */
