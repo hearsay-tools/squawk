@@ -52,7 +52,7 @@ export function autosaveNotice(repoRoot: string, run: RunRecord): { sha: string;
   const branch = workspace.branch ?? run.branch;
   const base = workspace.baselineSha ?? run.baseBranch;
   if (branch === undefined || base === undefined || !isSafeGitRef(base)) return undefined;
-  const log = read(repoRoot, ['log', '--format=%H %h %s', `--grep=^${AUTOSAVE_SUBJECT_PREFIX}`, `${base}..refs/heads/${branch}`, '--']);
+  const log = read(repoRoot, ['log', '--format=%H %h %s', '--basic-regexp', `--grep=^${AUTOSAVE_SUBJECT_PREFIX}`, `${base}..refs/heads/${branch}`, '--']);
   const commits = (log ?? '').split('\n').flatMap(row => {
     const [sha, short, ...subject] = row.split(' ');
     return sha && short && subject.join(' ').startsWith(AUTOSAVE_SUBJECT_PREFIX) ? [{ sha, short }] : [];

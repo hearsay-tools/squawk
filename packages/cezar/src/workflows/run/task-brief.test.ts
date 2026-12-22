@@ -210,6 +210,13 @@ describe('bounds of a brief', () => {
     expect(lines.at(-1)).toBe('  - +2 more');
   });
 
+  it('counts the autosaves when the user\'s Git reads patterns as Perl', async () => {
+    git('config', 'grep.patternType', 'perl');
+    const id = task();
+    ownBranch(id);
+    expect(sectionOf(await text(id), 'Branch').split('\n')).toContain('- 2 commits ahead of its base, 1 autosave');
+  });
+
   it('shows the newest 10 artifacts, one version of each', async () => {
     const id = task();
     const source = join(root, 'page.txt');

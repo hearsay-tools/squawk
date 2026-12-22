@@ -49,6 +49,13 @@ describe('the autosave notice (hearsay-tools/squawk#5693)', () => {
     expect(notice(task.id)).toEqual({ sha: second.sha, text: made(2, second.short) + fold(second.short) });
   });
 
+  it.each(['perl', 'extended'])('is found when the user\'s Git reads patterns as %s', type => {
+    const task = ownedTask();
+    git(root, 'config', 'grep.patternType', type);
+    const saved = commit(task.path, AUTOSAVE);
+    expect(notice(task.id)?.sha).toBe(saved.sha);
+  });
+
   it('reads only a subject that Squawk writes', () => {
     const task = ownedTask();
     git(task.path, 'commit', '--allow-empty', '-qm', 'docs: a body', '-m', AUTOSAVE);

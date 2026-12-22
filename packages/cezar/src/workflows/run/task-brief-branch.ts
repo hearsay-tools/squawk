@@ -34,7 +34,7 @@ export async function readBriefBranch(repoRoot: string, run: RunRecord, limits: 
   const range = `${base}..${head}`;
   const [ahead, autosaves, subjects, stat] = await Promise.all([
     read('rev-list', '--count', range, '--'),
-    read('rev-list', '--count', `--grep=^${AUTOSAVE_SUBJECT_PREFIX}`, range, '--'),
+    read('rev-list', '--count', '--basic-regexp', `--grep=^${AUTOSAVE_SUBJECT_PREFIX}`, range, '--'),
     read('log', `--max-count=${limits.subjects}`, '--format=%h %s', range, '--'),
     read('diff', '--shortstat', '--no-ext-diff', '--no-textconv', `${base}...${head}`, '--'),
   ]);
