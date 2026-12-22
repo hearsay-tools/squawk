@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -167,6 +168,24 @@ it('follows a changed origin with a client that is already open, also when git r
   writeFileSync(join(root, '.git', 'config'), ORIGIN.replace('me/app', 'new/app'));
   expect(client.cacheContextKey().key).not.toBe(before);
   expect(await client.list()).toMatchObject({ repo: 'new/app' });
+});
+
+it.each([
+  ['origin', 'https://github.com/old/two.git', 'https://github.com/me/', 'me/two'],
+  ['the rewrite rule', 'https://github.com/old/app.git', 'https://github.com/new/', 'new/app'],
+])('asks git again with a client that is already open when %s changes under a rewrite rule', async (_name, url, base, repo) => {
+  execFileSync('git', ['init', '-q', root]);
+  const path = join(root, '.git', 'config');
+  const config = (origin: string, target: string) => `[core]\n\trepositoryformatversion = 0\n[url "${target}"]\n\tinsteadOf = https://github.com/old/\n[remote "origin"]\n\turl = ${origin}\n`;
+  writeFileSync(path, config('https://github.com/old/app.git', 'https://github.com/me/'));
+  const client = createGithubProjectClient({ repoRoot: root, remote });
+  expect(await client.list()).toMatchObject({ repo: 'me/app' });
+  writeFileSync(path, config(url, base));
+  const { key } = client.cacheContextKey();
+  expect(await client.list()).toMatchObject({ repo });
+  const [owner, name] = repo.split('/');
+  createGithubProjectClient({ repoRoot: root, remote: { ...remote, owner: owner!, repo: name! } });
+  expect(client.cacheContextKey().key).toBe(key);
 });
 
 it('keeps the merge states of two repositories apart when origin changes during a read', async () => {

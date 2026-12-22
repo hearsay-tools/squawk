@@ -1,22 +1,22 @@
 import type { ForgeRemote } from '@hearsay-tools/squawk/plugin';
 
 /**
- * The remote each open GitHub project was matched by, as `git` resolved it with every config file and
- * `insteadOf` rule, and the remote that `.git/config` itself held then. A changed `.git/config` ends
- * the match, so a client that is already open follows `git remote set-url` at once. Every cache key
- * and every `gh` command of a project read the remote here, so they see the same one.
+ * The remote of each open GitHub project as `git` resolves it, with every config file and `insteadOf`
+ * rule, and the text of the project's own config files then. Git answers again when that text changes,
+ * so a client that is already open follows `git remote set-url` at once. A change outside those files
+ * counts from the next client. Every cache key and every `gh` command of a project read the remote
+ * here, so they see the same one.
  */
-const remotes = new Map<string, { resolved: ForgeRemote; configured: string }>();
+const remotes = new Map<string, { resolved: ForgeRemote | null; config: string; askGit: () => ForgeRemote | null }>();
 
-const nameOf = (remote: ForgeRemote | null): string => remote ? `${remote.host}/${remote.owner}/${remote.repo}`.toLowerCase() : '';
-
-export function setProjectRemote(repoRoot: string, resolved: ForgeRemote | null, configured: ForgeRemote | null = null): void {
-  if (resolved) remotes.set(repoRoot, { resolved, configured: nameOf(configured) });
+export function setProjectRemote(repoRoot: string, resolved: ForgeRemote | null, config: string, askGit: () => ForgeRemote | null): void {
+  if (resolved) remotes.set(repoRoot, { resolved, config, askGit });
   else remotes.delete(repoRoot);
 }
 
-/** The remote `git` resolved, while `.git/config` still holds the `configured` remote of that time. */
-export function projectRemote(repoRoot: string, configured: ForgeRemote | null): ForgeRemote | null {
+/** The remote `git` resolves while the project's config files hold `config`; null when git names none. */
+export function projectRemote(repoRoot: string, config: string): ForgeRemote | null {
   const match = remotes.get(repoRoot);
-  return match?.configured === nameOf(configured) ? match.resolved : null;
+  if (match && match.config !== config) Object.assign(match, { resolved: match.askGit(), config });
+  return match?.resolved ?? null;
 }

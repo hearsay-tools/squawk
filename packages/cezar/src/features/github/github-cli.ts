@@ -8,7 +8,7 @@ import type { ForgeRemote } from '@hearsay-tools/squawk/plugin';
 import { ghHostsFile } from '../../core/backend-detect.ts';
 import { parseRemote } from '../../core/forge-registry.ts';
 import { GithubRateLimitedError, githubRequestGate } from '../../core/github-request-gate.ts';
-import { projectRemote } from './project-remote.ts';
+import { projectRemote, setProjectRemote } from './project-remote.ts';
 
 const exec = promisify(execFile);
 
@@ -175,26 +175,40 @@ function extractRemoteUrlsFromConfig(content: string): { origin?: string; first?
   return { ...(origin ? { origin } : {}), ...(first ? { first } : {}) };
 }
 
+/** The text of each config file of the local repository; an unreadable one is empty. */
+function readLocalGitConfigs(repoRoot: string): string[] {
+  return resolveGitConfigPaths(repoRoot).map((configPath) => {
+    try {
+      return readFileSync(configPath, 'utf8');
+    } catch {
+      return '';
+    }
+  });
+}
+
+function remoteOfConfigs(configs: string[]): ForgeRemote | null {
+  let originUrl: string | undefined;
+  let firstUrl: string | undefined;
+  for (const config of configs) {
+    const extracted = extractRemoteUrlsFromConfig(config);
+    if (extracted.origin) originUrl = extracted.origin;
+    if (extracted.first && firstUrl === undefined) firstUrl = extracted.first;
+  }
+  const chosen = originUrl ?? firstUrl;
+  return chosen ? parseRemote(chosen) : null;
+}
+
 /**
  * Read the local repository's matched remote (`origin`, or first configured remote) directly from
  * `.git/config` without spawning `git`, so `git remote set-url origin` takes effect immediately.
  */
 export function readLocalGitRemote(repoRoot: string): ForgeRemote | null {
-  const configPaths = resolveGitConfigPaths(repoRoot);
-  if (configPaths.length === 0) return null;
-  let originUrl: string | undefined;
-  let firstUrl: string | undefined;
-  for (const configPath of configPaths) {
-    try {
-      const extracted = extractRemoteUrlsFromConfig(readFileSync(configPath, 'utf8'));
-      if (extracted.origin) originUrl = extracted.origin;
-      if (extracted.first && firstUrl === undefined) firstUrl = extracted.first;
-    } catch {
-      // missing or unreadable config file
-    }
-  }
-  const chosen = originUrl ?? firstUrl;
-  return chosen ? parseRemote(chosen) : null;
+  return remoteOfConfigs(readLocalGitConfigs(repoRoot));
+}
+
+/** Record the remote `git` resolved for a project whose client opens now; `readUrl` asks git again after a change. */
+export function openProjectRemote(repoRoot: string, resolved: ForgeRemote | null, readUrl: (repoRoot: string) => string | null): void {
+  setProjectRemote(repoRoot, resolved, readLocalGitConfigs(repoRoot).join('\0'), () => parseRemote(readUrl(repoRoot) ?? ''));
 }
 
 /**
@@ -206,8 +220,8 @@ export function githubContext(
   options?: { remote?: ForgeRemote | null | undefined; env?: NodeJS.ProcessEnv | undefined },
 ): GithubContext {
   const sourceEnv = options?.env ?? process.env;
-  const configured = readLocalGitRemote(repoRoot);
-  const remote = projectRemote(repoRoot, configured) ?? configured ?? options?.remote ?? null;
+  const configs = readLocalGitConfigs(repoRoot);
+  const remote = projectRemote(repoRoot, configs.join('\0')) ?? remoteOfConfigs(configs) ?? options?.remote ?? null;
   const effectiveHost = (remote?.host || sourceEnv.GH_HOST?.trim() || DEFAULT_GITHUB_HOST).toLowerCase();
   const env = { GH_HOST: effectiveHost, GH_CONFIG_DIR: sourceEnv.GH_CONFIG_DIR };
   const auth = resolveGithubAuthFingerprint(sourceEnv, effectiveHost);

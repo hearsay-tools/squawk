@@ -24,7 +24,7 @@ vi.mock('../task-branch-head.ts', () => ({ headLeftTaskBranch: async () => undef
 
 import { createDraftPr } from '../server/draft-pr.ts';
 import { fetchGithubPrDiff, fetchGithubChecks } from '../features/github/github.ts';
-import { setProjectRemote } from '../features/github/project-remote.ts';
+import { openProjectRemote } from '../features/github/github-cli.ts';
 
 afterEach(() => { vi.unstubAllEnvs(); tools.output.mockReset(); });
 
@@ -45,7 +45,7 @@ it('an empty preferred dry-run permits actual diff and checks queries over a leg
     if (args[1] === 'graphql') return JSON.stringify({ data: { repository: { pr0: null } } });
     return JSON.stringify([{ filename: 'changed.ts', status: 'modified', additions: 1, deletions: 1, patch: '@@ -1 +1 @@\n-old\n+new' }]);
   });
-  setProjectRemote('/repo/preferred-live', TEST_GITHUB_REMOTE);
+  openProjectRemote('/repo/preferred-live', TEST_GITHUB_REMOTE, () => null);
   const diff = await fetchGithubPrDiff('/repo/preferred-live', 71);
   expect(diff).toMatchObject({ available: true, files: [{ path: 'changed.ts' }], additions: 1 });
   expect(await fetchGithubChecks('/repo/preferred-live', [71, -1, 71])).toEqual({ available: true, checks: { 71: null } });

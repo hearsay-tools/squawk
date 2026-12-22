@@ -1,7 +1,7 @@
 import { execFile, type ExecFileException } from 'node:child_process';
 import { withoutHomeEnv } from '../../core/agent-env.ts';
 import type { ForgeCreatePullRequestInput, ForgeCreatePullRequestOutcome } from '../../core/forge-registry.ts';
-import { gitEnv } from '../../git-command.ts';
+import { gitEnv, gitSync } from '../../git-command.ts';
 import { ghRepository } from './github-cli.ts';
 import type { GithubRepoRef } from './github-shared.ts';
 
@@ -51,4 +51,16 @@ function execGh(args: string[], cwd: string): Promise<{ ok: boolean; stdout: str
         ok: !err, stdout: stdout ?? '', stderr: stderr ?? '', notFound: err?.code === 'ENOENT',
       }));
   });
+}
+
+/** The URL of `origin`, or of the first remote, as `git` resolves it. Synchronous, because a cache key waits for it. */
+export function gitRemoteUrl(repoRoot: string): string | null {
+  const git = (args: string[]) => gitSync(args, { cwd: repoRoot, timeout: 2_000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  try {
+    const names = git(['remote']).split('\n');
+    const name = names.includes('origin') ? 'origin' : names[0];
+    return name ? git(['remote', 'get-url', name]) : null;
+  } catch {
+    return null;
+  }
 }
