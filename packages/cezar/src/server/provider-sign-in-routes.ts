@@ -39,8 +39,9 @@ export function createProviderSignInRoutes(options: {
           async () => (await loader())(profile.isDefault ? undefined : profile.path),
           async () => {
             const current = await options.resolve(provider, profile.id);
+            const active = options.auth.runtimeFailureGeneration(provider, profile.id);
             if ('error' in current || current.profile.path !== profile.path
-              || options.auth.runtimeFailureGeneration(provider, profile.id) !== observed) {
+              || (active !== undefined && active !== observed)) {
               throw new Error('The sign-in target changed.');
             }
             options.invalidateModels(provider);

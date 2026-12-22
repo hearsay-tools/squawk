@@ -81,7 +81,7 @@ it('refuses every browser endpoint without settings administration before resolv
   expect(resolve).not.toHaveBeenCalled();
 });
 
-it.each([false, true])('only completes sign-in for the observed account generation (superseded=%s)', async superseded => {
+it.each([1, 2, undefined])('verifies browser sign-in unless a newer incident is active (generation=%s)', async active => {
   let finish!: () => void;
   const native = { url: 'https://accounts.google.com/o/oauth2/auth?state=fixture', completion: new Promise<void>(resolve => { finish = resolve; }),
     redirect: vi.fn(async (_url: string) => { finish(); }), close: vi.fn(async () => {}) };
@@ -97,11 +97,11 @@ it.each([false, true])('only completes sign-in for the observed account generati
     const started = await app.request('/providers/sign-in/start', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ provider: 'antigravity', profileId: 'work' }) });
     const flow = providerSignInSchema.parse(await started.json());
     expect(started.headers.get('cache-control')).toBe('no-store'); expect(create).toHaveBeenCalledWith('/private/work');
-    if (superseded) generation.mockReturnValue(2);
+    generation.mockReturnValue(active);
     const redirected = await app.request(`/providers/sign-in/${flow.id}/redirect`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ redirectUrl: ' 4/fixture-code ' }) });
     expect(redirected.status).toBe(200);
     expect(native.redirect).toHaveBeenCalledWith('4/fixture-code');
-    if (superseded) {
+    if (active === 2) {
       // bound: only the mocked native completion and its promise handlers remain.
       await vi.waitFor(async () => expect(await (await app.request(`/providers/sign-in/${flow.id}`)).json()).toMatchObject({ state: 'failed' }));
       expect(recheck).not.toHaveBeenCalled();
