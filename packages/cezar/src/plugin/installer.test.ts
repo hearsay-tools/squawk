@@ -526,6 +526,63 @@ describe('hsq plugins update', () => {
     expect(manifestOf(home).greeter).toMatchObject({ digest: entry.digest, releaseDir: entry.releaseDir, installedAt: entry.installedAt, trustedAt: expect.any(String) });
   });
 
+  it('repairs a missing release from its source after trust confirmation, and refuses non-TTY without --yes', async () => {
+    const home = Home.sandbox(storeRoot());
+    const { entry } = await installed(home);
+    rmSync(releasePath(home, entry), { recursive: true, force: true });
+    expect((await bootInstalled(home)).report.failed).toMatchObject([{ name: 'greeter', reason: 'trust-mismatch' }]);
+
+    const nonTty = context(home, { io: terminal({ isTTY: false }) });
+    expect(await updatePlugins('greeter', {}, nonTty)).toMatchObject([{ id: 'greeter', outcome: 'failed', exitCode: 2, error: /needs a terminal answer/ }]);
+    expect(nonTty.io.lines.err).toContain('  repair:         installed release files are missing on disk; restoring from source');
+    expect(existsSync(releasePath(home, entry))).toBe(false);
+
+    const ctx = context(home, { io: terminal({ isTTY: true, answer: async () => true }), now: () => new Date('2026-12-23T11:00:00.000Z') });
+    expect(await updatePlugins('greeter', {}, ctx)).toEqual([{
+      id: 'greeter', outcome: 'updated', repaired: 'missing',
+      from: { version: '1.0.0', digest: entry.digest },
+      to: expect.objectContaining({ id: 'greeter', version: '1.0.0', digest: entry.digest, releaseDir: entry.releaseDir }),
+    }]);
+    expect(ctx.io.asked).toEqual(['Trust and update plugin "greeter"? [y/N] ']);
+    expect(manifestOf(home).greeter).toMatchObject({ installedAt: NOW, trustedAt: '2026-12-23T11:00:00.000Z', digest: entry.digest });
+    expect(pluginTreeDigest(releasePath(home, entry))).toBe(entry.digest);
+    expect((await bootInstalled(home)).report.loaded.map(plugin => plugin.name)).toEqual(['greeter']);
+  });
+
+  it('repairs a modified release on disk after trust confirmation, keeps tampered files if declined, and refuses while leased', async () => {
+    const home = Home.sandbox(storeRoot());
+    const { entry } = await installed(home);
+    const target = releasePath(home, entry);
+    writeFileSync(join(target, 'index.mjs'), 'export default () => "tampered";\n');
+    expect((await bootInstalled(home)).report.failed).toMatchObject([{ name: 'greeter', reason: 'trust-mismatch' }]);
+
+    // Declined repair leaves the directory untouched.
+    const declined = context(home, { io: terminal({ isTTY: true, answer: async () => false }) });
+    expect(await updatePlugins('greeter', {}, declined)).toMatchObject([{ id: 'greeter', outcome: 'failed', exitCode: 1, error: /you did not trust it/ }]);
+    expect(declined.io.lines.err).toContain('  repair:         installed release files changed on disk; replacing from source');
+    expect(readFileSync(join(target, 'index.mjs'), 'utf8')).toContain('tampered');
+
+    // A live lease on the release blocks overwriting it.
+    mkdirSync(pluginLeasesDir(home), { recursive: true });
+    const leaseFile = join(pluginLeasesDir(home), `${process.pid}-${UUID}.json`);
+    writeFileSync(leaseFile, JSON.stringify({ pid: process.pid, pluginId: 'greeter', releaseDir: entry.releaseDir }));
+    expect(await updatePlugins('greeter', { yes: true }, context(home))).toMatchObject([{
+      id: 'greeter', outcome: 'failed', exitCode: 1, error: /still used by a running Squawk process/,
+    }]);
+    rmSync(leaseFile);
+
+    // Once no live lease holds it, --yes restores the exact trusted tree and boot loads it cleanly.
+    const repaired = await updatePlugins('greeter', { yes: true }, context(home, { now: () => new Date('2026-12-23T12:00:00.000Z') }));
+    expect(repaired).toEqual([{
+      id: 'greeter', outcome: 'updated', repaired: 'changed',
+      from: { version: '1.0.0', digest: entry.digest },
+      to: expect.objectContaining({ id: 'greeter', version: '1.0.0', digest: entry.digest, releaseDir: entry.releaseDir }),
+    }]);
+    expect(pluginTreeDigest(target)).toBe(entry.digest);
+    expect(stages(home)).toEqual([]);
+    expect((await bootInstalled(home)).report.loaded.map(plugin => plugin.name)).toEqual(['greeter']);
+  });
+
   interface FailedUpdate { label: string; io?: () => Terminal; change?: (folder: string) => void; exitCode: 1 | 2; message: RegExp }
   const failedUpdates: FailedUpdate[] = [
     { label: 'refused without a terminal', io: () => terminal({ isTTY: false }), exitCode: 2, message: /needs a terminal answer/ },

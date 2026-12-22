@@ -260,6 +260,10 @@ describe('hsq plugins install, update and remove on the command line', () => {
       expect(updated.exit).toBe(0);
       expect(JSON.parse(updated.lines.out[0]!)).toEqual([expect.objectContaining({ id: 'greeter', outcome: 'unchanged' })]);
       expect((await run(['update', 'greeter'])).lines.out).toEqual(['Plugin "greeter" is up to date (1.0.0).']);
+      rmSync(join(home.installedPlugins, 'greeter'), { recursive: true, force: true });
+      const restored = await run(['update', 'greeter', '--yes']);
+      expect(restored.exit).toBe(0);
+      expect(restored.lines.out).toEqual([expect.stringMatching(/^Restored plugin "greeter" \(1\.0\.0, sha256:[a-f0-9]{64}\)\. Restart `hsq serve` to load it\.$/)]);
       for (const argv of [['remove'], ['install'], ['remove', 'a', 'b'], ['install', folder, '--bogus'], ['remove', 'greeter', '--yes'], ['update', '--name', 'x']]) {
         const bad = await run(argv);
         expect(bad.exit, argv.join(' ')).toBe(1);

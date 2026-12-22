@@ -46,15 +46,35 @@ describe('satisfiesRange', () => {
     expect(satisfiesRange(version, range)).toBe(expected);
   });
 
-  it('admits a prerelease only through a comparator on its own major.minor.patch (npm rule)', () => {
-    expect(satisfiesRange('0.19.0-nightly.1', '^0.19.0')).toBe(false);
+  it('matches prerelease builds by base major.minor.patch on normal ranges, and compares strictly when the set names a prerelease on that tuple', () => {
+    // Nightly / dev / PR snapshots of a matching version satisfy normal ranges.
+    expect(satisfiesRange('0.19.0-nightly.20261222.1', '^0.19.0')).toBe(true);
+    expect(satisfiesRange('0.19.0-pr5736.12', '^0.19.0')).toBe(true);
+    expect(satisfiesRange('0.19.1-nightly.1', '^0.19.0')).toBe(true);
+    expect(satisfiesRange('0.19.1-nightly.1', '>=0.19.0 <0.20.0')).toBe(true);
+    expect(satisfiesRange('0.19.1-nightly.1', '>=0.19.0-0 <0.20.0')).toBe(true);
     expect(satisfiesRange('0.19.0-nightly.1', '>=0.19.0-0 <0.20.0')).toBe(true);
-    expect(satisfiesRange('0.19.1-nightly.1', '>=0.19.0-0 <0.20.0')).toBe(false);
+    expect(satisfiesRange('0.19.0-nightly.1', '0.19.0')).toBe(true);
+    expect(satisfiesRange('1.3.0-beta', '>1.2')).toBe(true);
+    expect(satisfiesRange('0.19.0-nightly.1', '*')).toBe(true);
+    expect(satisfiesRange('0.19.0-nightly.1', '^0.18.0 || ^0.19.0')).toBe(true);
+
+    // Prereleases of a non-matching major/minor/patch stay excluded.
+    expect(satisfiesRange('0.20.0-nightly.1', '^0.19.0')).toBe(false);
+    expect(satisfiesRange('0.20.0-nightly.1', '>=0.19.0 <0.20.0')).toBe(false);
+    expect(satisfiesRange('0.18.9-nightly.1', '^0.19.0')).toBe(false);
+    expect(satisfiesRange('2.0.0-beta', '^1.2.3')).toBe(false);
+    expect(satisfiesRange('1.2.9-beta', '>1.2')).toBe(false);
+    expect(satisfiesRange('0.19.0-nightly.1', '<0.19.0')).toBe(false);
+    expect(satisfiesRange('0.19.0-nightly.1', '>0.19.0')).toBe(false);
+
+    // Explicit prerelease comparators on the same tuple compare prerelease tags strictly.
     expect(satisfiesRange('0.19.0-beta.2', '^0.19.0-beta.1')).toBe(true);
     expect(satisfiesRange('0.19.0-alpha', '^0.19.0-beta.1')).toBe(false);
-    expect(satisfiesRange('1.3.0-beta', '>1.2')).toBe(false);
-    expect(satisfiesRange('2.0.0-beta', '^1.2.3')).toBe(false);
+    expect(satisfiesRange('0.19.1-nightly.1', '^0.19.0-beta.1')).toBe(true);
     expect(satisfiesRange('0.19.0-nightly.1', '0.19.0-nightly.1')).toBe(true);
+    expect(satisfiesRange('0.19.0-nightly.2', '0.19.0-nightly.1')).toBe(false);
+    expect(satisfiesRange('0.19.0', '0.19.0-nightly.1')).toBe(false);
   });
 
   it.each([undefined, null, true, 1, '', '   ', 'latest', '^', '>=', '>=0.19.0 - 0.20.0', '0.19.0 -', '1.2.3.4', '<*', '>*', '^01.0.0', 'x'.repeat(300)])(

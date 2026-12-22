@@ -405,10 +405,10 @@ function listing(root: string): string[] {
   return (readdirSync(root, { recursive: true }) as string[]).sort();
 }
 
-async function loadManaged(home: import('../home/home.ts').Home) {
+async function loadManaged(home: import('../home/home.ts').Home, squawkVersion = '0.19.0') {
   const loader = await import('./loader.ts');
   const warnings: string[] = [];
-  const report = await loader.loadManagedPlugins({ home, squawkVersion: '0.19.0', warn: line => warnings.push(line) });
+  const report = await loader.loadManagedPlugins({ home, squawkVersion, warn: line => warnings.push(line) });
   return { loader, report, warnings };
 }
 
@@ -480,6 +480,21 @@ describe('loadManagedPlugins', () => {
     const printed = formatPluginReport(report);
     expect(printed).toContain('old  installed');
     expect(printed).toContain('error: requires Squawk ^0.18.0, but this host runs Squawk 0.19.0');
+  });
+
+  it('loads a normal engines.squawk range on a matching prerelease build and skips a non-matching one', async () => {
+    const home = Home.sandbox(storeRoot());
+    trustPlugins(home, [installed(home, 'normal', { packageJson: { engines: { squawk: '^0.19.0' } } })]);
+    for (const version of ['0.19.0-nightly.20261222.1', '0.19.1-pr5736.1']) {
+      vi.resetModules();
+      const loaded = await loadManaged(home, version);
+      expect(loaded.report.loaded.map(plugin => plugin.name), version).toEqual(['normal']);
+      expect(loaded.report.failed, version).toEqual([]);
+    }
+    vi.resetModules();
+    const skipped = await loadManaged(home, '0.20.0-nightly.1');
+    expect(skipped.report.loaded).toEqual([]);
+    expect(skipped.report.failed).toMatchObject([{ name: 'normal', reason: 'version-mismatch' }]);
   });
 
   it.each([

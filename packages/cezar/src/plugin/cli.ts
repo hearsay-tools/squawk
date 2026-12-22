@@ -251,8 +251,13 @@ function parseManagement(argv: string[]): ManagementArgs {
 
 function printUpdate(io: PluginCommandIo, result: UpdateResult): void {
   if (result.outcome === 'unchanged') io.out(`Plugin "${result.id}" is up to date (${result.version}).`);
-  else if (result.outcome === 'updated') io.out(`Updated plugin "${result.id}" from ${result.from.version} to ${result.to.version} (${result.to.digest}). Restart \`hsq serve\` to load it.`);
-  else io.err(`Plugin "${result.id}" was not updated: ${result.error}`);
+  else if (result.outcome === 'updated') {
+    if (result.repaired && result.from.digest === result.to.digest) {
+      io.out(`Restored plugin "${result.id}" (${result.to.version}, ${result.to.digest}). Restart \`hsq serve\` to load it.`);
+    } else {
+      io.out(`Updated plugin "${result.id}" from ${result.from.version} to ${result.to.version} (${result.to.digest}). Restart \`hsq serve\` to load it.`);
+    }
+  } else io.err(`Plugin "${result.id}" was not updated: ${result.error}`);
 }
 
 async function manage(args: ManagementArgs, context: PluginCommandContext): Promise<{ value: unknown; exitCode: number; print: () => void }> {

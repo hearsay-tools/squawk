@@ -414,7 +414,15 @@ export function describeSource(source: InstalledPluginSource): string {
   }
 }
 
-function candidateLines(context: PluginCommandContext, id: string, candidate: Candidate, previous?: InstalledPluginEntry): string[] {
+type RepairReason = 'missing' | 'changed';
+
+function candidateLines(
+  context: PluginCommandContext,
+  id: string,
+  candidate: Candidate,
+  previous?: InstalledPluginEntry,
+  repair?: RepairReason,
+): string[] {
   const { manifest } = candidate;
   return [
     `Plugin "${id}"`,
@@ -424,14 +432,23 @@ function candidateLines(context: PluginCommandContext, id: string, candidate: Ca
     `  entry:          ${manifest.entry}`,
     `  digest:         ${candidate.digest}`,
     ...(previous ? [`  replaces:       ${previous.version} ${describeSource(previous.source)} ${previous.digest ?? '(no trust record)'}`] : []),
+    ...(repair === 'missing' ? ['  repair:         installed release files are missing on disk; restoring from source'] : []),
+    ...(repair === 'changed' ? ['  repair:         installed release files changed on disk; replacing from source'] : []),
     '',
     `Warning: ${TRUST_WARNING}`,
   ];
 }
 
 /** Show the metadata and warning, then require --yes, or a yes on a terminal. Non-TTY without --yes exits 2. */
-async function decideTrust(context: PluginCommandContext, yes: boolean, id: string, candidate: Candidate, previous?: InstalledPluginEntry): Promise<void> {
-  for (const line of candidateLines(context, id, candidate, previous)) context.io.err(line);
+async function decideTrust(
+  context: PluginCommandContext,
+  yes: boolean,
+  id: string,
+  candidate: Candidate,
+  previous?: InstalledPluginEntry,
+  repair?: RepairReason,
+): Promise<void> {
+  for (const line of candidateLines(context, id, candidate, previous, repair)) context.io.err(line);
   if (yes) return;
   const [verb, done] = previous ? ['update', 'updated'] : ['install', 'installed'];
   if (!context.io.isTTY) {
@@ -444,7 +461,21 @@ async function decideTrust(context: PluginCommandContext, yes: boolean, id: stri
 
 // ---- Activation --------------------------------------------------------------------------
 
-interface Activated { readonly releaseDir: string; readonly path: string; readonly created: boolean }
+interface Activated {
+  readonly releaseDir: string;
+  readonly path: string;
+  readonly created: boolean;
+  readonly replacedBackup?: string;
+}
+
+function pathExists(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ENOENT';
+  }
+}
 
 function existingDigest(path: string): string | undefined {
   try {
@@ -454,22 +485,61 @@ function existingDigest(path: string): string | undefined {
   }
 }
 
-/** Rename the stage to `<id>/releases/<digest16>`, or reuse that directory when it holds the same tree. */
-function activateRelease(context: PluginCommandContext, id: string, candidate: Candidate): Activated {
+type InstalledReleaseState = 'intact' | 'missing' | 'changed';
+
+function inspectInstalledRelease(home: Home, entry: InstalledPluginEntry): InstalledReleaseState {
+  const path = assertHomePath(home.data, installedReleasePath(home, entry));
+  if (!pathExists(path)) return 'missing';
+  if (entry.digest === undefined) return 'changed';
+  return existingDigest(path) === entry.digest ? 'intact' : 'changed';
+}
+
+function assertReleaseNotLeased(home: Home, id: string, releaseDir: string, path: string): void {
+  withHomeLock(home.data, () => {
+    pruneStalePluginLeases(home);
+    const leases = livePluginReleases(home);
+    if (leases.unreadable) {
+      throw new PluginCommandError(`A plugin lease under ${join(home.installedPlugins, '.leases')} is unreadable, so ${path} cannot be replaced safely. Remove the unreadable lease file once no Squawk process runs, then try again.`);
+    }
+    if (leases.releases.has(`${id}/${releaseDir}`)) {
+      throw new PluginCommandError(`${path} is still used by a running Squawk process. Stop that process before repairing plugin "${id}".`);
+    }
+  });
+}
+
+/** Rename the stage to `<id>/releases/<digest16>`, reuse an intact copy, or replace a damaged copy when repairing. */
+function activateRelease(context: PluginCommandContext, id: string, candidate: Candidate, replaceReleaseDir?: string): Activated {
   const releaseDir = releaseDirForDigest(candidate.digest);
   const path = assertHomePath(context.home.data, installedReleasePath(context.home, { id, releaseDir }));
-  if (existsSync(path)) {
+  if (pathExists(path)) {
     if (existingDigest(path) === candidate.digest) return { releaseDir, path, created: false };
-    throw new PluginCommandError(`${path} already exists with other files. Run \`hsq plugins\` once no Squawk process uses it, or remove that folder, then try again.`);
+    if (replaceReleaseDir !== releaseDir) {
+      throw new PluginCommandError(`${path} already exists with other files. Run \`hsq plugins\` once no Squawk process uses it, or remove that folder, then try again.`);
+    }
+    assertReleaseNotLeased(context.home, id, releaseDir, path);
+    const replacedBackup = assertHomePath(context.home.data, join(candidate.stage, 'replaced-release'));
+    renameSync(path, replacedBackup);
+    try {
+      renameSync(candidate.root, path);
+    } catch (error) {
+      try { renameSync(replacedBackup, path); } catch { /* best-effort restore */ }
+      throw error;
+    }
+    return { releaseDir, path, created: true, replacedBackup };
   }
   privateDirectory(dirname(path));
   renameSync(candidate.root, path);
   return { releaseDir, path, created: true };
 }
 
-/** After a failed commit: remove a release this command created, unless plugins.json now names it. */
+/** After a failed commit: remove a release this command created, or restore one it replaced. */
 function rollBackRelease(context: PluginCommandContext, id: string, activated: Activated): void {
   if (!activated.created) return;
+  if (activated.replacedBackup !== undefined) {
+    removeTree(context.home, activated.path);
+    renameSync(activated.replacedBackup, activated.path);
+    return;
+  }
   const read = readPluginsManifest(context.home);
   if (read.kind === 'ok' && installedEntry(read.manifest, id)?.releaseDir === activated.releaseDir) return;
   removeTree(context.home, activated.path);
@@ -487,9 +557,14 @@ function entryFor(context: PluginCommandContext, id: string, candidate: Candidat
 }
 
 /** Rename, commit plugins.json with `change`, and roll back the release on any failure before the commit. */
-async function activateAndCommit(context: PluginCommandContext, id: string, candidate: Candidate,
-  change: (current: PluginsManifest, entry: InstalledPluginEntry) => PluginsManifest): Promise<InstalledPluginEntry> {
-  const activated = activateRelease(context, id, candidate);
+async function activateAndCommit(
+  context: PluginCommandContext,
+  id: string,
+  candidate: Candidate,
+  change: (current: PluginsManifest, entry: InstalledPluginEntry) => PluginsManifest,
+  replaceReleaseDir?: string,
+): Promise<InstalledPluginEntry> {
+  const activated = activateRelease(context, id, candidate, replaceReleaseDir);
   try {
     await context.onStep?.('renamed');
     const entry = entryFor(context, id, candidate, activated.releaseDir);
@@ -588,7 +663,7 @@ export async function installPlugin(sourceText: string, options: InstallOptions,
 
 export type UpdateResult =
   | { readonly id: string; readonly outcome: 'unchanged'; readonly version: string; readonly digest: string }
-  | { readonly id: string; readonly outcome: 'updated'; readonly from: { readonly version: string; readonly digest: string | undefined }; readonly to: InstalledResult }
+  | { readonly id: string; readonly outcome: 'updated'; readonly from: { readonly version: string; readonly digest: string | undefined }; readonly to: InstalledResult; readonly repaired?: RepairReason }
   | { readonly id: string; readonly outcome: 'failed'; readonly error: string; readonly exitCode: 1 | 2 };
 
 async function updateCandidate(context: PluginCommandContext, previous: InstalledPluginEntry, candidate: Candidate, yes: boolean): Promise<UpdateResult> {
@@ -596,16 +671,26 @@ async function updateCandidate(context: PluginCommandContext, previous: Installe
   if (candidate.manifest.name !== previous.packageName) {
     throw new PluginCommandError(`The source of plugin "${id}" now holds package ${candidate.manifest.name}, not ${previous.packageName}; nothing changed.`);
   }
-  if (candidate.digest === previous.digest && hasTrustRecord(previous)) return { id, outcome: 'unchanged', version: previous.version, digest: previous.digest };
-  await decideTrust(context, yes, id, candidate, previous);
+  const releaseState = inspectInstalledRelease(context.home, previous);
+  if (candidate.digest === previous.digest && hasTrustRecord(previous) && releaseState === 'intact') {
+    return { id, outcome: 'unchanged', version: previous.version, digest: previous.digest };
+  }
+  const repaired = releaseState === 'intact' ? undefined : releaseState;
+  await decideTrust(context, yes, id, candidate, previous, repaired);
   const entry = await activateAndCommit(context, id, candidate, (current, next) => {
     const now = installedEntry(current, id);
     if (!now || now.releaseDir !== previous.releaseDir || now.digest !== previous.digest) {
       throw new PluginCommandError(`Plugin "${id}" changed while this command ran; nothing changed.`);
     }
     return withEntry(current, { ...next, installedAt: previous.installedAt });
-  });
-  return { id, outcome: 'updated', from: { version: previous.version, digest: previous.digest }, to: resultFor(entry) };
+  }, repaired === 'changed' ? previous.releaseDir : undefined);
+  return {
+    id,
+    outcome: 'updated',
+    from: { version: previous.version, digest: previous.digest },
+    to: resultFor(entry),
+    ...(repaired === undefined ? {} : { repaired }),
+  };
 }
 
 async function updateOne(context: PluginCommandContext, previous: InstalledPluginEntry, yes: boolean): Promise<UpdateResult> {

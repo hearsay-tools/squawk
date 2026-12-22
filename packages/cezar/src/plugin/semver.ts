@@ -3,8 +3,9 @@
  * 2026-12-21-installable-plugins § 4, ADR 0087 § 3). It covers the npm range forms a plugin
  * declares: exact (`0.19.0`), caret (`^0.19.0`), tilde (`~0.19.0`), comparators (`>=`, `>`,
  * `<=`, `<`, `=`), space-separated AND sets, `||` unions, hyphen ranges (`0.19.0 - 0.20.0`),
- * x-ranges (`0.19.x`, `*`) and prerelease tags with npm's rule: a prerelease version satisfies
- * a set only when a comparator of that set names the same `major.minor.patch` with a prerelease.
+ * x-ranges (`0.19.x`, `*`) and prerelease builds: a prerelease host version matches a comparator
+ * set by its base `major.minor.patch` unless that set explicitly names a prerelease tag on the
+ * same `major.minor.patch` (in which case prerelease tags compare strictly).
  * Install, update and boot use it; it never throws for user input.
  */
 
@@ -67,7 +68,12 @@ export function compareSemVer(a: SemVer, b: SemVer): number {
 }
 
 type Operator = '<' | '<=' | '>' | '>=' | '=';
-interface Comparator { readonly operator: Operator; readonly version: SemVer }
+interface Comparator {
+  readonly operator: Operator;
+  readonly version: SemVer;
+  /** True when the range author wrote a prerelease tag (distinct from synthetic `floor()` upper bounds). */
+  readonly explicitPrerelease?: boolean;
+}
 /** One AND set. An empty set matches every release version. */
 type ComparatorSet = readonly Comparator[];
 
@@ -102,6 +108,14 @@ function lowerBound(p: Partial): SemVer {
   return version(p.major ?? 0, p.minor ?? 0, p.patch ?? 0, p.prerelease);
 }
 
+function explicit(operator: Operator, p: Partial): Comparator {
+  return {
+    operator,
+    version: lowerBound(p),
+    ...(p.prerelease.length > 0 ? { explicitPrerelease: true } : {}),
+  };
+}
+
 /** `<` the first version past the partial: `1.2` → `<1.3.0-0`, `1` → `<2.0.0-0`. */
 function upperExclusive(p: Partial): Comparator | undefined {
   if (p.major === undefined) return undefined;
@@ -111,7 +125,7 @@ function upperExclusive(p: Partial): Comparator | undefined {
 
 function caret(p: Partial): ComparatorSet {
   if (p.major === undefined) return all;
-  const low: Comparator = { operator: '>=', version: lowerBound(p) };
+  const low: Comparator = explicit('>=', p);
   if (p.major > 0 || p.minor === undefined) return [low, { operator: '<', version: floor(p.major + 1, 0, 0) }];
   if (p.minor > 0 || p.patch === undefined) return [low, { operator: '<', version: floor(0, p.minor + 1, 0) }];
   return [low, { operator: '<', version: floor(0, 0, p.patch + 1) }];
@@ -119,34 +133,33 @@ function caret(p: Partial): ComparatorSet {
 
 function tilde(p: Partial): ComparatorSet {
   if (p.major === undefined) return all;
-  return [{ operator: '>=', version: lowerBound(p) }, upperExclusive(p.minor === undefined ? p : { ...p, patch: undefined })!];
+  return [explicit('>=', p), upperExclusive(p.minor === undefined ? p : { ...p, patch: undefined })!];
 }
 
 function exact(p: Partial): ComparatorSet {
   if (p.major === undefined) return all;
-  if (p.patch !== undefined) return [{ operator: '=', version: lowerBound(p) }];
-  return [{ operator: '>=', version: lowerBound(p) }, upperExclusive(p)!];
+  if (p.patch !== undefined) return [explicit('=', p)];
+  return [explicit('>=', p), upperExclusive(p)!];
 }
 
 /** Comparator forms over a partial: `>1.2` means `>=1.3.0`, `<=1.2` means `<1.3.0-0`. */
 function compare(operator: Operator, p: Partial): ComparatorSet | undefined {
   if (operator === '=') return exact(p);
   if (p.major === undefined) return operator === '<' || operator === '>' ? undefined : all;
-  if (p.patch !== undefined) return [{ operator, version: lowerBound(p) }];
+  if (p.patch !== undefined) return [explicit(operator, p)];
   const next = upperExclusive(p)!.version;
-  // `>1.2` is `>=1.3.0`: a release bound, so `1.3.0-beta` stays out as in npm.
   if (operator === '>') return [{ operator: '>=', version: version(next.major, next.minor, next.patch) }];
   if (operator === '<=') return [{ operator: '<', version: next }];
-  return [{ operator, version: lowerBound(p) }];
+  return [explicit(operator, p)];
 }
 
 function hyphen(fromText: string, toText: string): ComparatorSet | undefined {
   const from = parsePartial(fromText);
   const to = parsePartial(toText);
   if (!from || !to) return undefined;
-  const low: Comparator[] = from.major === undefined ? [] : [{ operator: '>=', version: lowerBound(from) }];
+  const low: Comparator[] = from.major === undefined ? [] : [explicit('>=', from)];
   if (to.major === undefined) return low;
-  if (to.patch !== undefined) return [...low, { operator: '<=', version: lowerBound(to) }];
+  if (to.patch !== undefined) return [...low, explicit('<=', to)];
   return [...low, upperExclusive(to)!];
 }
 
@@ -216,11 +229,24 @@ function test(comparator: Comparator, candidate: SemVer): boolean {
   }
 }
 
-/** npm's rule: a prerelease only matches a set that names its own `major.minor.patch` with a prerelease. */
-function prereleaseAllowed(set: ComparatorSet, candidate: SemVer): boolean {
-  if (candidate.prerelease.length === 0) return true;
-  return set.some(({ version: bound }) => bound.prerelease.length > 0
-    && bound.major === candidate.major && bound.minor === candidate.minor && bound.patch === candidate.patch);
+/** Whether `set` explicitly specifies a prerelease tag on `candidate`'s `major.minor.patch`. */
+function hasExplicitPrereleaseOnTuple(set: ComparatorSet, candidate: SemVer): boolean {
+  return set.some(comparator => comparator.explicitPrerelease === true
+    && comparator.version.major === candidate.major
+    && comparator.version.minor === candidate.minor
+    && comparator.version.patch === candidate.patch);
+}
+
+/**
+ * Match a comparator set against `candidate`. For a prerelease host version (such as a nightly or
+ * PR snapshot), compare its base `major.minor.patch` unless `set` explicitly names a prerelease on
+ * that tuple — in which case prerelease identifiers compare strictly.
+ */
+function satisfiesSet(set: ComparatorSet, candidate: SemVer): boolean {
+  const effective = candidate.prerelease.length > 0 && !hasExplicitPrereleaseOnTuple(set, candidate)
+    ? version(candidate.major, candidate.minor, candidate.patch)
+    : candidate;
+  return set.every(comparator => test(comparator, effective));
 }
 
 function isParsed<T>(value: unknown, key: string): value is T {
@@ -233,5 +259,5 @@ export function satisfiesRange(candidate: string | SemVer, range: string | SemVe
   const parsedVersion = isParsed<SemVer>(candidate, 'prerelease') ? candidate : parseSemVer(candidate as string);
   const parsedRange = isParsed<SemVerRange>(range, 'sets') ? range : parseSemVerRange(range);
   if (!parsedVersion || !parsedRange) return false;
-  return parsedRange.sets.some(set => set.every(comparator => test(comparator, parsedVersion)) && prereleaseAllowed(set, parsedVersion));
+  return parsedRange.sets.some(set => satisfiesSet(set, parsedVersion));
 }
