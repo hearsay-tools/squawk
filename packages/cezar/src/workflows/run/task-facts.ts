@@ -3,6 +3,10 @@ import type { RunRecord, RunStore } from '../../runs/store.ts';
 import { supervisedRunsOf } from '../../runs/supervised.ts';
 import { familyRecordOf, supervisedReceipts } from '../../runs/task-rights.ts';
 
+export const UNAVAILABLE = 'unavailable';
+/** What a source gave, or `unavailable` when it could not be read. */
+export type Fact<T> = T | typeof UNAVAILABLE;
+
 /** `read`'s value, or undefined when it fails or is late: a reader never waits on a stuck source. */
 export async function readFact<T>(read: () => Promise<T>, limitMs: number): Promise<T | undefined> {
   let timer: NodeJS.Timeout | undefined;
