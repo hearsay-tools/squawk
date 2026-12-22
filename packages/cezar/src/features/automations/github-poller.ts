@@ -153,8 +153,15 @@ export class GithubPoller {
       const sourceSince = source.labels && definition.filters.includeExisting
         ? new Date(Date.parse(scan.until) - definition.filters.lookbackDays * 86_400_000).toISOString()
         : scan.since;
-      const query = buildSearchQuery(owner, repo, definition, source.family, source.activity, sourceSince)
-        + (source.labels ? '' : ` ${source.activity}:<=${scan.until}`);
+      const query = buildSearchQuery(
+        owner,
+        repo,
+        definition,
+        source.family,
+        source.activity,
+        sourceSince,
+        source.labels ? undefined : scan.until,
+      );
       const raw = await this.run('gh', [
         'api', '--method', 'GET', '/search/issues', '-f', `q=${query}`,
         '-f', 'per_page=100', '-f', `page=${scan.page}`,
@@ -285,13 +292,14 @@ export function buildSearchQuery(
   family: 'issues' | 'prs' | 'mixed' = 'mixed',
   activity: 'created' | 'updated' = 'created',
   since?: string,
+  until?: string,
 ): string {
   const start = since
     ?? new Date(Date.now() - definition.filters.lookbackDays * 86_400_000).toISOString().slice(0, 10);
   const terms = [
     `repo:${owner}/${repo}`,
     family === 'prs' ? 'is:pr' : family === 'issues' ? 'is:issue' : '',
-    `${activity}:>=${start}`,
+    until ? `${activity}:${start}..${until}` : `${activity}:>=${start}`,
   ];
   for (const author of definition.filters.authors ?? []) terms.push(`author:${safeQualifier(author)}`);
   // Apply mutable label/assignee filters locally. Removing either from a passed item
