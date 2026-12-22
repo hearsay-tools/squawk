@@ -1,4 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
+// real-clock: installed-plugin trust records hold fixed ISO times as data; no check compares them with the clock.
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Home } from '../home/home.ts';
+import { cleanStoreRoots, storeRoot } from '../home/store.testkit.ts';
 import type { PluginLoadReport } from './loader.ts';
 
 const none = { runners: [], agentTools: [], waitKinds: [], stepKinds: [], cliCommands: [], httpRoutes: [], cockpitScreens: [], cockpitComponents: [], cockpitSettingsSections: [], cockpitSettingsFields: [], cockpitNavigation: [], cockpitTaskLines: [], cockpitTaskTabs: [], cockpitTaskFilters: [], cockpitTaskRowLabels: [], cockpitPageActions: [], liveTopics: [], serverHooks: [], capabilities: [], forges: [], removalSlots: 0, runLifecycleListeners: 0, launchParts: [], completionObligations: [], taskSpawnGates: [], activityRequestReaders: [], sessionRoutes: [], familyReconcileParticipants: [], cardKinds: [] };
@@ -14,7 +20,12 @@ const report: PluginLoadReport = {
   failed: [{ name: 'broken', source: 'host', path: '/cfg/plugins/broken', reason: 'missing-entry', error: 'missing index.mjs or index.js' }],
 };
 
-vi.mock('./loader.ts', () => ({ pluginLoadReport: () => report }));
+let currentReport: PluginLoadReport = report;
+vi.mock('./loader.ts', async importOriginal => ({ ...await importOriginal<typeof import('./loader.ts')>(), pluginLoadReport: () => currentReport }));
+afterEach(() => {
+  currentReport = report;
+  cleanStoreRoots();
+});
 
 function out() {
   return { log: vi.fn(), error: vi.fn() } as unknown as Console & { log: ReturnType<typeof vi.fn>; error: ReturnType<typeof vi.fn> };
@@ -86,5 +97,205 @@ describe('hsq plugins', () => {
     const wrong = out();
     expect(await runPluginsCommand(['--yaml'], {}, wrong)).toBe(1);
     expect(wrong.error.mock.calls[0]![0]).toMatch(/^unknown argument: --yaml/);
+  });
+});
+
+const NOW = '2026-12-21T20:00:00.000Z';
+const DIGEST = `sha256:${'ab'.repeat(32)}`;
+const COMMIT = 'c'.repeat(40);
+
+function installedEntry(id: string, source: Record<string, unknown>, extra: Record<string, unknown> = {}) {
+  return {
+    id, packageName: `@fixture/${id}`, version: '1.2.3', entry: 'index.mjs', squawkEngine: '^0.19.0', source,
+    releaseDir: 'releases/abababababababab', digest: DIGEST, installedAt: NOW, trustedAt: NOW, ...extra,
+  };
+}
+
+function installedHome(): Home {
+  const home = Home.sandbox(storeRoot());
+  Home.seed(home, home.pluginsManifest, {
+    schemaVersion: 1,
+    plugins: {
+      gitty: installedEntry('gitty', { kind: 'git', url: 'https://example.invalid/org/gitty', ref: 'v1.2.3', commit: COMMIT }),
+      npmmy: installedEntry('npmmy', { kind: 'npm', spec: '@fixture/npmmy@^1.2.0', resolvedName: '@fixture/npmmy', integrity: 'sha512-x' }),
+      tampered: installedEntry('tampered', { kind: 'folder', spec: '/src/tampered' }),
+      untrusted: installedEntry('untrusted', { kind: 'tarball', spec: '/src/untrusted.tgz', integrity: 'sha512-y' }, { digest: undefined, trustedAt: undefined }),
+    },
+  });
+  return home;
+}
+
+const installedReport = (home: Home): PluginLoadReport => ({
+  folders: [...report.folders, home.installedPlugins],
+  loaded: [
+    report.loaded[0]!, report.loaded[4]!,
+    { name: 'gitty', source: 'installed', path: join(home.installedPlugins, 'gitty', 'releases', 'abababababababab'), version: '1.2.3', contributions: none },
+    { name: 'npmmy', source: 'installed', path: join(home.installedPlugins, 'npmmy', 'releases', 'abababababababab'), version: '1.2.3', contributions: { ...none, cockpitScreens: ['notes'] } },
+  ],
+  failed: [
+    report.failed[0]!,
+    { name: 'tampered', source: 'installed', path: join(home.installedPlugins, 'tampered', 'releases', 'abababababababab'), version: '1.2.3', reason: 'trust-mismatch', error: 'its installed files changed after trust' },
+    { name: 'untrusted', source: 'installed', path: join(home.installedPlugins, 'untrusted', 'releases', 'abababababababab'), version: '1.2.3', reason: 'not-trusted', error: 'plugins.json holds no trust record for it' },
+  ],
+});
+
+describe('hsq plugins: installed plugins', () => {
+  it('attaches plugins.json details only to the release that loaded, not to a newer release an update committed later', async () => {
+    const home = installedHome();
+    const { listPlugins } = await import('./cli.ts');
+    const base = installedReport(home);
+    const older = { ...base.loaded[2]!, path: join(home.installedPlugins, 'gitty', 'releases', '0101010101010101'), version: '1.0.0' };
+    const listed = listPlugins({ ...base, loaded: [older, base.loaded[3]!], failed: [] }, home);
+    expect(listed.loaded[0]).toEqual(older);
+    expect(listed.loaded[1]!.installed?.packageName).toBe('@fixture/npmmy');
+  });
+
+  it('shows the source kind, version, ref and commit or package name, and trust state of each installed plugin', async () => {
+    const home = installedHome();
+    const { formatPluginReport, listPlugins } = await import('./cli.ts');
+    const text = formatPluginReport(listPlugins(installedReport(home), home));
+    const release = (id: string) => join(home.installedPlugins, id, 'releases', 'abababababababab');
+    expect(text).toContain([
+      `  gitty  installed  ${release('gitty')}`,
+      `    installed: git https://example.invalid/org/gitty ref v1.2.3 commit ${COMMIT}`,
+      '    version: 1.2.3  trust: trusted',
+      `  npmmy  installed  ${release('npmmy')}`,
+      '    installed: npm @fixture/npmmy (@fixture/npmmy@^1.2.0)',
+      '    version: 1.2.3  trust: trusted',
+      '    cockpit screens: notes',
+    ].join('\n'));
+    expect(text).toContain([
+      `  tampered  installed  ${release('tampered')}`,
+      '    installed: folder /src/tampered',
+      '    version: 1.2.3  trust: changed',
+      '    error: its installed files changed after trust',
+      `  untrusted  installed  ${release('untrusted')}`,
+      '    installed: tarball /src/untrusted.tgz',
+      '    version: 1.2.3  trust: not-trusted',
+    ].join('\n'));
+    expect(text).toContain('  greeter  host  /cfg/plugins/greeter\n    commands: greet');
+  });
+
+  it('--json keeps the bundled and host entries as they were and adds `installed` details to installed plugins only', async () => {
+    const home = installedHome();
+    currentReport = installedReport(home);
+    const { runPluginsCommand } = await import('./cli.ts');
+    const console = out();
+    expect(await runPluginsCommand(['--json'], {}, console, { home: () => home })).toBe(0);
+    const printed = JSON.parse(console.log.mock.calls[0]![0] as string) as PluginLoadReport & { loaded: Array<Record<string, unknown>>; failed: Array<Record<string, unknown>> };
+    expect(printed.loaded[0]).toEqual(report.loaded[0]);
+    expect(printed.loaded[1]).toEqual(report.loaded[4]);
+    expect(printed.failed[0]).toEqual(report.failed[0]);
+    expect(printed.loaded[2]).toEqual({
+      ...currentReport.loaded[2],
+      installed: { packageName: '@fixture/gitty', version: '1.2.3', source: { kind: 'git', url: 'https://example.invalid/org/gitty', ref: 'v1.2.3', commit: COMMIT }, digest: DIGEST, releaseDir: 'releases/abababababababab', trust: 'trusted' },
+    });
+    expect(printed.failed[2]).toMatchObject({ name: 'untrusted', installed: { trust: 'not-trusted', source: { kind: 'tarball' } } });
+    expect(printed.failed[2]!.installed).not.toHaveProperty('digest');
+  });
+
+  it('plain `hsq plugins` reads plugins.json only: no lock, no write, and a missing or corrupt file only drops the details', async () => {
+    const home = installedHome();
+    currentReport = installedReport(home);
+    const { runPluginsCommand } = await import('./cli.ts');
+    // Inode and change times too: a rewrite, or a lock taken and released, changes the file or its folder.
+    const files = () => ['.', ...(readdirSync(home.root, { recursive: true }) as string[]).sort()].map(path => {
+      const { ino, mtimeNs, ctimeNs } = lstatSync(join(home.root, path), { bigint: true });
+      return { path, ino, mtimeNs, ctimeNs };
+    });
+    const before = files();
+    expect(await runPluginsCommand([], {}, out(), { home: () => home })).toBe(0);
+    expect(files()).toEqual(before);
+    expect(existsSync(join(home.installedPlugins, '.lock'))).toBe(false);
+    Home.seedBytes(home, home.pluginsManifest, Buffer.from('{'));
+    const console = out();
+    expect(await runPluginsCommand(['--json'], {}, console, { home: () => { throw new Error('no home'); } })).toBe(0);
+    expect(await runPluginsCommand(['--json'], {}, console, { home: () => home })).toBe(0);
+    expect(JSON.parse(console.log.mock.calls[1]![0] as string).loaded[2]).not.toHaveProperty('installed');
+  });
+
+  it('install, update and remove run cold and only they prepare the home for writing; the listing and help do not', async () => {
+    const { cliNeedsRuntime } = await import('../cli-dispatch.ts');
+    const { builtInCliCommand } = await import('../built-in-cli-commands.ts');
+    for (const argv of [['plugins', 'install', './x'], ['plugins', 'update'], ['plugins', 'remove', 'x'], ['plugins', '--help'], ['plugins', 'install', '--help']]) {
+      expect(cliNeedsRuntime(argv), argv.join(' ')).toBe(false);
+    }
+    for (const argv of [['plugins'], ['plugins', '--json']]) expect(cliNeedsRuntime(argv), argv.join(' ')).toBe(true);
+    const plugins = builtInCliCommand('plugins')!;
+    expect(plugins.homeEntry?.(['plugins', 'install', './x'])).toBe('plugins');
+    expect(plugins.homeEntry?.(['plugins', 'remove', 'x'])).toBe('plugins');
+    for (const argv of [['plugins'], ['plugins', '--json'], ['plugins', 'install', '--help'], ['plugins', 'help']]) expect(plugins.homeEntry?.(argv)).toBe('plugins-read');
+  });
+});
+
+describe('hsq plugins install, update and remove on the command line', () => {
+  function pluginFolder(): string {
+    const folder = join(realpathSync(mkdtempSync(join(tmpdir(), 'hsq-plugins-cli-'))), 'greeter');
+    mkdirSync(folder);
+    writeFileSync(join(folder, 'package.json'), JSON.stringify({ name: '@fixture/greeter', version: '1.0.0', type: 'module', engines: { squawk: '^0.19.0' } }));
+    writeFileSync(join(folder, 'index.mjs'), 'export default function setup() {}\n');
+    return folder;
+  }
+
+  function terminal() {
+    const lines = { out: [] as string[], err: [] as string[] };
+    return { lines, io: { out: (line: string) => lines.out.push(line), err: (line: string) => lines.err.push(line), isTTY: false, confirm: async () => false } };
+  }
+
+  it('prints results as text or --json, and exits 1 with usage on a bad command line', async () => {
+    const home = Home.sandbox(storeRoot());
+    const folder = pluginFolder();
+    try {
+      const { runPluginsCommand } = await import('./cli.ts');
+      const run = async (argv: string[]) => {
+        const { lines, io } = terminal();
+        const console = out();
+        const exit = await runPluginsCommand(argv, {}, console, { home: () => home, context: { io, squawkVersion: '0.19.0', bundledIds: () => [] } });
+        return { exit, lines, console };
+      };
+      const installed = await run(['install', folder, '--yes']);
+      expect(installed.exit).toBe(0);
+      expect(installed.lines.out).toEqual([expect.stringMatching(/^Installed plugin "greeter" \(@fixture\/greeter@1\.0\.0, sha256:[a-f0-9]{64}\)\. Restart `hsq serve` to load it\.$/)]);
+      const updated = await run(['update', '--json']);
+      expect(updated.exit).toBe(0);
+      expect(JSON.parse(updated.lines.out[0]!)).toEqual([expect.objectContaining({ id: 'greeter', outcome: 'unchanged' })]);
+      expect((await run(['update', 'greeter'])).lines.out).toEqual(['Plugin "greeter" is up to date (1.0.0).']);
+      for (const argv of [['remove'], ['install'], ['remove', 'a', 'b'], ['install', folder, '--bogus'], ['remove', 'greeter', '--yes'], ['update', '--name', 'x']]) {
+        const bad = await run(argv);
+        expect(bad.exit, argv.join(' ')).toBe(1);
+        expect(bad.console.error.mock.calls[0]![0], argv.join(' ')).toMatch(/\n\nusage: hsq plugins/);
+      }
+      const missing = await run(['remove', 'nothing']);
+      expect(missing).toMatchObject({ exit: 1, lines: { err: ['No installed plugin is named "nothing". Run `hsq plugins` to list the plugins.'] } });
+      const removed = await run(['remove', 'greeter', '--json']);
+      expect(removed.exit).toBe(0);
+      expect(JSON.parse(removed.lines.out[0]!)).toEqual({ id: 'greeter', kept: [], pruneSkipped: false });
+      const refused = await run(['install', folder]);
+      expect(refused.exit).toBe(2);
+    } finally {
+      rmSync(join(folder, '..'), { recursive: true, force: true });
+    }
+  });
+
+  it('`hsq plugins install <folder> --yes` dispatches cold through the real command line and loads no plugin', async () => {
+    vi.resetModules();
+    const home = Home.sandbox(storeRoot());
+    const folder = pluginFolder();
+    try {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      const { defaultCliDeps, main } = await import('../cli-dispatch.ts');
+      const processStub = { argv: ['/bin/node', '/bin/hsq', 'plugins', 'install', folder, '--yes'], env: {}, cwd: vi.fn(() => '/work'), exitCode: undefined as number | undefined };
+      await main({
+        ...defaultCliDeps, process: processStub, console: { log: vi.fn(), error: vi.fn() },
+        resolveCliHome: vi.fn(() => home), prepareOperatorHome: vi.fn(() => home),
+      } as unknown as Parameters<typeof main>[0]);
+      expect(processStub.exitCode).toBe(0);
+      expect(log.mock.calls.flat().join('\n')).toMatch(/Installed plugin "greeter"/);
+      expect((await import('./trust-store.ts')).readPluginsManifest(home)).toMatchObject({ kind: 'ok', manifest: { plugins: { greeter: { packageName: '@fixture/greeter' } } } });
+      expect((await import('../core/runner-registry.ts')).runnersSealed()).toBe(false);
+    } finally {
+      rmSync(join(folder, '..'), { recursive: true, force: true });
+      vi.restoreAllMocks();
+    }
   });
 });
