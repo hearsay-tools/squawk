@@ -7,7 +7,7 @@ import { scenarioFor, play } from './mock-scenario.mjs';
 import readline from 'node:readline';
 import { appendFileSync, closeSync } from 'node:fs';
 import { rawMessage, stripCommandMessage } from './mock-session-context.mjs';
-const { failureControl, delivery } = await loadControls({ delivery: ['reject', 'hold-ack', 'hold-response'] });
+const { failureControl, delivery } = await loadControls({ delivery: ['reject', 'hold-ack', 'hold-steer-ack', 'hold-response'] });
 // Offline OMP (Oh My Pi) `--mode rpc` mock in OMP's own wire shape (v18.4.11, #595): the `ready`
 // frame, id-echoed responses, `prompt_result`, `session_settled`. Startup argv and model errors
 // are copied from the real binary (2026-10-05).
@@ -120,6 +120,7 @@ const sessionId = process.env.HSQ_MOCK_OMP_RESUME_MOVED === '1' ? '019a0000-0000
 let steeringMode = 'one-at-a-time';
 let messageUpdates = 'full';
 const write = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
+const sendProbe = marker => write({ type: 'extension_error', error: marker });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const record = (value) => {
@@ -307,7 +308,7 @@ rl.on('line', (line) => {
       localResult(command, 'error', { message: 'steer failed', retryable: false });
     } else {
       activeTurn.steers.push({ id: command.id, message: command.message });
-      respond(command);
+      if (delivery) { delivery.steerAck(command.message, () => respond(command)); delivery.probe(sendProbe); } else respond(command);
     }
     return;
   }
@@ -508,7 +509,9 @@ function scenarioEncoder(command, ack, state = { acknowledged: false, opened: fa
       if (step.ackOnly || state.opened) return;
       beginTurn(command);
       state.opened = true;
-      return delivery?.holdResponse(command.message);
+      const held = delivery?.holdResponse(command.message);
+      delivery?.probe(sendProbe);
+      return held;
     },
     text: ({ parts }) => assistantText(parts),
     reply: () => respondDefault(command, command.message),
@@ -534,7 +537,11 @@ async function prompt(command, sent = command.message) {
   if (delivery?.rejects(sent)) { fail(command, 'owned turn rejected'); return; }
   // Every successful admission acknowledges through here, so a configured hold-ack holds it
   // whichever scenario branch answers the prompt.
-  const ack = (extra) => { if (delivery) delivery.ack(sent, () => respond(command, extra)); else respond(command, extra); };
+  const ack = (extra) => {
+    if (!delivery) { respond(command, extra); return; }
+    delivery.ack(sent, () => respond(command, extra));
+    delivery.probe(sendProbe);
+  };
   const local = localPromptScenarios.find(scenario => scenario.matches(message));
   if (local) { local.respond(command, message, ack); return; }
 

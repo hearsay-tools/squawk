@@ -10,7 +10,7 @@ import { createInterface } from 'node:readline';
 import { appendFileSync } from 'node:fs';
 import { withoutSessionContextParts } from './mock-session-context.mjs';
 import { answersLibraryQuestion } from './mock-ask-answer.mjs';
-const { failureControl, delivery } = await loadControls({ delivery: ['reject', 'hold-ack', 'hold-response'] });
+const { failureControl, delivery } = await loadControls({ delivery: ['reject', 'hold-ack', 'hold-steer-ack', 'hold-response'] });
 // Bundled dry-run mock of `codex app-server` — speaks just enough JSON-RPC 2.0
 // JSONL (§3 of agent-event-protocols.md) for the runner wiring test in
 // `codex-ui-mapper.test.ts`: initialize/thread/turn handshake, one scripted
@@ -163,6 +163,7 @@ function scenarioEncoder(msg, prompt, scenario, alreadyOpened = false) {
       if (!prompt.includes('mock:no-progress-ack-only')) emit({ method: 'turn/started', params: { turn: { id: 'turn_mock_1', status: 'inProgress', items: [] } } });
       const content = () => emitOpeningInput(msg, prompt);
       const hold = delivery?.holdResponse(prompt);
+      delivery?.probe(sendProbe);
       if (hold) return hold.then(content);
       content();
     },
@@ -368,7 +369,8 @@ function handleSteer(msg) {
   }
   if (canQueueSteer(msg, turn)) {
     queueSteer(msg);
-    emit({ id: msg.id, result: {} });
+    const ack = () => emit({ id: msg.id, result: {} });
+    if (delivery) { delivery.steerAck(queuedSteerText(msg), ack); delivery.probe(sendProbe); } else ack();
     return;
   }
   if (!turn || msg.params?.expectedTurnId !== turn.id) {
@@ -391,6 +393,8 @@ function handleSteer(msg) {
   turn.steered.push({ clientId: msg.params?.clientUserMessageId ?? null, text });
   emit({ id: msg.id, result: {} });
 }
+
+const sendProbe = marker => emit({ method: 'warning', params: { threadId: 'th_mock_1', message: marker } });
 
 function isHeldSteer(msg) {
   return heldTurn && activeTurnId && msg.params?.expectedTurnId === activeTurnId;

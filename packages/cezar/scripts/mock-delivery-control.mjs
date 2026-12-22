@@ -6,15 +6,17 @@ import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from 'no
 import { isAbsolute, join, resolve } from 'node:path';
 
 const ENV = 'HSQ_MOCK_DELIVERY_CONTROL';
-const KINDS = ['reject', 'hold-ack', 'hold-response'];
+const KINDS = ['reject', 'hold-ack', 'hold-steer-ack', 'hold-response'];
+/** What a probe frame carries: digits, so a wire whose only passive frame is a usage report fits it. */
+export const DELIVERY_PROBE = '987654321';
 
 function validate(config) {
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('expected a control object');
-  const keys = config.kind === 'reject' ? ['kind', 'match', 'persistent'] : ['kind', 'match'];
+  const keys = config.kind === 'reject' ? ['kind', 'match', 'persistent'] : ['kind', 'match', 'probe'];
   if (KINDS.includes(config.kind) && typeof config.match === 'string' && config.match.trim()
-    && (config.persistent === undefined || typeof config.persistent === 'boolean')
+    && ['persistent', 'probe'].every(key => config[key] === undefined || typeof config[key] === 'boolean')
     && Object.keys(config).every(key => keys.includes(key))) return config;
-  throw new Error('expected reject (optionally persistent), hold-ack or hold-response with a nonempty match');
+  throw new Error('expected reject (optionally persistent), or hold-ack, hold-steer-ack or hold-response (optionally with a probe), with a nonempty match');
 }
 
 /** Fixture setup and handles use the same marker paths as the mock reader. The
@@ -55,6 +57,13 @@ export function readDeliveryControl(supportedKinds) {
     return config.kind === kind;
   };
   const released = () => existsSync(`${path}.released`);
+  let probeDue = false;
+  const hold = () => { probeDue = config.probe === true; writeFileSync(`${path}.held`, ''); };
+  const holdAck = (kind, text, send) => {
+    if (!matches(kind, text) || released()) { send(); return; }
+    hold();
+    const timer = setInterval(() => { if (released()) { clearInterval(timer); send(); } }, 5);
+  };
   return {
     kind: config.kind,
     rejects(text) {
@@ -66,15 +75,18 @@ export function readDeliveryControl(supportedKinds) {
       catch (error) { if (error.code === 'EEXIST') return false; throw error; }
       return true;
     },
-    ack(text, send) {
-      if (!matches('hold-ack', text) || released()) { send(); return; }
-      writeFileSync(`${path}.held`, '');
-      const timer = setInterval(() => { if (released()) { clearInterval(timer); send(); } }, 5);
-    },
+    ack: (text, send) => holdAck('hold-ack', text, send),
+    steerAck: (text, send) => holdAck('hold-steer-ack', text, send),
     holdResponse(text) {
       if (!matches('hold-response', text) || released()) return undefined;
-      writeFileSync(`${path}.held`, '');
+      hold();
       return (async () => { while (!released()) await new Promise(resolve => setTimeout(resolve, 5)); })();
+    },
+    probe(send) {
+      if (!probeDue) return;
+      probeDue = false;
+      // Behind every frame the current event-loop turn still writes: one a broken hold lets out.
+      setImmediate(() => send(DELIVERY_PROBE));
     },
   };
 }

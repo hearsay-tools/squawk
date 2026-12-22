@@ -7,7 +7,7 @@ import { closeSync } from 'node:fs';
 import readline from 'node:readline';
 import { appendFileSync } from 'node:fs';
 import { rawMessage, stripCommandMessage } from './mock-session-context.mjs';
-const { failureControl, delivery } = await loadControls({ delivery: ['reject', 'hold-ack', 'hold-response'] });
+const { failureControl, delivery } = await loadControls({ delivery: ['reject', 'hold-ack', 'hold-steer-ack', 'hold-response'] });
 const { answerNudge } = await import('./mock-nudge.mjs');
 
 if (process.env.HSQ_MOCK_ARGS_FILE) appendFileSync(process.env.HSQ_MOCK_ARGS_FILE, `${JSON.stringify(process.argv.slice(2))}\n`);
@@ -86,6 +86,7 @@ function replaySteer(text, failure) {
     write({ type: 'message_end', message: { role: 'assistant', usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: { total: 0 } } } });
   }
 }
+const sendProbe = marker => write({ type: 'extension_error', error: marker });
 // A configured delivery control decides when a prompt's acknowledgement and its turn content
 // go out. Every scripted branch sends through here, so none of them needs its own hook.
 const deliveryTexts = new Map();
@@ -121,6 +122,8 @@ async function handleControlled(command) {
   const hold = delivery.holdResponse(command.message);
   const frames = hold ? heldFrames = [] : undefined;
   await handleCommand(command);
+  // The command has written or buffered all its frames, so the probe follows any that got out.
+  delivery.probe(sendProbe);
   if (!hold) return;
   await hold;
   heldFrames = undefined;
@@ -180,7 +183,8 @@ rl.on('line', (line) => {
     !deferredStart(command.message)) {
     if (process.env.HSQ_MOCK_STDIN_FILE) appendFileSync(process.env.HSQ_MOCK_STDIN_FILE, `${JSON.stringify({ userText: rawMessage(command), imageCount: 0, streamingBehavior: 'steer' })}\n`);
     activeTurn.steers.push(command.message);
-    write({ id: command.id, type: 'response', command: 'prompt', success: true });
+    const ack = () => write({ id: command.id, type: 'response', command: 'prompt', success: true });
+    if (delivery) { delivery.steerAck(command.message, ack); delivery.probe(sendProbe); } else ack();
     return;
   }
   queue = queue.then(() => { currentPrompt = command.type === 'prompt' ? command.message : undefined; return handle(command); });

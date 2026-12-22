@@ -123,7 +123,11 @@ function writeHandoff() {
 
 async function respond(userText, imageCount, uuid) {
   respondingUuid = uuid;
-  if (delivery) await delivery.holdResponse(userText);
+  if (delivery) {
+    const held = delivery.holdResponse(userText);
+    delivery.probe(marker => emit({ type: 'system', subtype: 'hook_response', hook_id: 'delivery-probe', hook_name: 'Notification', hook_event: 'Notification', stdout: marker, stderr: '', exit_code: 0, outcome: 'success' }));
+    await held;
+  }
   // Native refusal and crash handling stay before deferred input and replay.
   // hearsay-tools/cezarion#1351: native refusals before any model work.
   if (userText.startsWith('mock:model-refusal')) {

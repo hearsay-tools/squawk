@@ -33,6 +33,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync, ty
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect } from 'vitest';
+import { createDeliveryControl, DELIVERY_PROBE } from '../../scripts/mock-delivery-control.mjs';
 import { createFailureControl } from '../../scripts/mock-failure-control.mjs';
 import type { AgentEvent, AgentSession, InputDelivery, SessionOptions } from './agent-runner.ts';
 import { inputDeliveryOf } from './agent-runner-values.ts';
@@ -53,7 +54,7 @@ export interface ContractObservation {
   /** The timeline position of each mark. */
   readonly at: ReadonlyMap<string, number>;
   /** Session state read at a named moment: `heldAtSend`, `heldAtTurnEnd` (the first turn end),
-   *  `ackedWhileStopped`. */
+   *  `ackedUnanswered` (S36: before the native process could answer). */
   readonly read: Readonly<Record<string, boolean | undefined>>;
   /** The timeline length when `holdsHumanInput()` first read false after the watched send. */
   readonly released?: number;
@@ -367,17 +368,60 @@ function describeEntry(entry: ContractEntry, index: number): string {
 
 // ---- S36: acknowledgement ------------------------------------------------------------------------
 
-const ACK_IDS = ['contract-S36-running', 'contract-S36-stopped'] as const;
+const ACK_IDS = ['contract-S36-answered', 'contract-S36-unanswered'] as const;
 
 /** The runner reported agent input `id` unread: at a turn end, or on its own. */
 const reportedUnread = (timeline: readonly ContractEntry[], id: string) => timeline.some(entry => 'v1' in entry &&
   ((entry.v1.type === 'turn-end' && !!entry.v1.unconsumedInputIds?.includes(id)) || (entry.v1.type === 'input-unconsumed' && entry.v1.inputIds.includes(id))));
 
+/** Send `second` while the native process is stopped: it can neither read the wire nor answer it, so
+ *  only a local write can acknowledge the input. */
+async function sendWhileStopped(session: AgentSession, second: () => Promise<void>, acked: () => boolean): Promise<{ ack: Promise<void>; acked: boolean }> {
+  const pid = session.pid;
+  expect(pid).toBeTypeOf('number');
+  process.kill(pid!, 'SIGSTOP');
+  try {
+    const ack = second();
+    // bound: a write acknowledges with the process stopped; the assertion reports one that waits.
+    await Promise.race([ack, new Promise(resolve => setTimeout(resolve, 10_000))]);
+    return { ack, acked: acked() };
+  } finally {
+    process.kill(pid!, 'SIGCONT');
+  }
+}
+
+/** Send `second` while the mock holds its answer. The mock writes the probe frame once it has read
+ *  the input, so when the runner has mapped the probe, every local step of its write is over: a
+ *  runner that acknowledges from one of them has done so. */
+async function sendWhileHeld(rec: Recorder, release: () => void, second: () => Promise<void>, acked: () => boolean): Promise<{ ack: Promise<void>; acked: boolean }> {
+  try {
+    const ack = second();
+    await until(rec, () => JSON.stringify(rec.timeline).includes(DELIVERY_PROBE));
+    // Runs every promise reaction that a step before the probe queued.
+    await new Promise(resolve => setImmediate(resolve));
+    return { ack, acked: acked() };
+  } finally {
+    release();
+  }
+}
+
 async function observeAcknowledgement(backend: string): Promise<ContractObservation> {
+  const { mode, acknowledgement } = inputDeliveryOf(await runnersUnderTest()(backend));
+  if (mode !== 'steer' || acknowledgement === 'write') return driveAcknowledgement(backend);
+  const root = mkdtempSync(join(tmpdir(), `cez-contract-ack-${backend}-`));
+  try {
+    return await driveAcknowledgement(backend, createDeliveryControl(root, { kind: 'hold-steer-ack', match: ACK_IDS[1], probe: true }));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+async function driveAcknowledgement(backend: string, held?: ReturnType<typeof createDeliveryControl>): Promise<ContractObservation> {
   const consumed: string[] = [];
   let recorder: Recorder | undefined;
   return driveContract(backend, {
     scenario: 'hold-gated', variant: 'acknowledgement',
+    ...(held ? { env: { HSQ_MOCK_DELIVERY_CONTROL: held.path } } : {}),
     sessionOptions: { onAgentInputConsumed: ids => { for (const id of ids) { consumed.push(id); recorder?.mark(`consumed:${id}`); } } },
     whileOpen: async (session, rec, mock) => {
       recorder = rec;
@@ -395,31 +439,16 @@ async function observeAcknowledgement(backend: string): Promise<ContractObservat
         });
         rec.mark(`sent:${ACK_IDS[0]}`);
         await acknowledged(ACK_IDS[0], first as unknown as Promise<void>);
-        // A stopped native process can neither read the wire nor answer it: only a local write
-        // can acknowledge input while it is stopped.
-        const pid = session.pid;
-        expect(pid).toBeTypeOf('number');
-        process.kill(pid!, 'SIGSTOP');
-        let second: false | Promise<void> = false;
-        try {
-          second = send(ACK_IDS[1]);
+        const second = () => {
+          const ack = send(ACK_IDS[1]);
           rec.mark(`sent:${ACK_IDS[1]}`);
-          expect(second).not.toBe(false);
-          const ack = acknowledged(ACK_IDS[1], second as Promise<void>);
-          if (delivery.acknowledgement === 'write') {
-            // bound: a write acknowledges with the process stopped; the assertion reports one that waits.
-            await Promise.race([ack, new Promise(resolve => setTimeout(resolve, 10_000))]);
-          } else {
-            // bound: proves a response-acknowledged input stays unacknowledged while its process is
-            // stopped. A stopped process cannot answer at any load, so the observed time decides only
-            // how long the row looks, never whether a correct runner passes.
-            await new Promise(resolve => setTimeout(resolve, 300));
-          }
-          rec.read.ackedWhileStopped = rec.at.has(`ack:${ACK_IDS[1]}`);
-        } finally {
-          process.kill(pid!, 'SIGCONT');
-        }
-        await second;
+          expect(ack).not.toBe(false);
+          return acknowledged(ACK_IDS[1], ack as Promise<void>);
+        };
+        const acked = () => rec.at.has(`ack:${ACK_IDS[1]}`);
+        const unanswered = held ? await sendWhileHeld(rec, held.release, second, acked) : await sendWhileStopped(session, second, acked);
+        rec.read.ackedUnanswered = unanswered.acked;
+        await unanswered.ack;
         mock.release();
       } else {
         mock.release();
@@ -465,7 +494,7 @@ function assertAcknowledgement({ delivery, timeline, at, read }: ContractObserva
   }
   if (delivery.mode === 'steer') {
     expect(sent).toEqual([...ACK_IDS]);
-    expect(read.ackedWhileStopped, `acknowledged while the native process was stopped${trace}`).toBe(delivery.acknowledgement === 'write');
+    expect(read.ackedUnanswered, `acknowledged before the native process answered${trace}`).toBe(delivery.acknowledgement === 'write');
   }
 }
 
