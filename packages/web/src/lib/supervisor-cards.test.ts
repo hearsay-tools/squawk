@@ -6,6 +6,7 @@ import { ApiError } from '@/api/client'
 import {
   advancedFieldsSummary,
   barrierCounterLabel,
+  cardFormValues,
   cardLinkPill,
   describeCardActionError,
   describeResumeRefusal,
@@ -34,6 +35,51 @@ const makeCard = (over: Partial<SupervisorCard> = {}): SupervisorCard => ({
   updatedAt: '2025-12-06T10:00:00.000Z',
   createdByRunId: 'run-1',
   ...over,
+})
+
+describe('cardFormValues', () => {
+  const options = [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }]
+  const newOptions = [{ value: 'a', label: 'Not A' }, { value: 'c', label: 'C' }]
+  const text = { type: 'text', id: 'f', label: 'Name', defaultValue: 'old' } satisfies CardField
+  const single = { type: 'single_select', id: 'f', label: 'Target', options, defaultValue: 'a' } satisfies CardField
+  const multi = { type: 'multi_select', id: 'f', label: 'Checks', options, defaultValues: ['a'] } satisfies CardField
+  const toggle = { type: 'toggle', id: 'f', label: 'Delete the branch', defaultValue: false } satisfies CardField
+  const engine = { type: 'engine', id: 'f', label: 'Engine', runner: 'claude' } satisfies CardField
+
+  const rows: Array<[string, CardField, unknown, CardField, unknown]> = [
+    ['typed text, when the label and default change', text, 'typed', { ...text, label: 'Task name', defaultValue: 'new' }, 'typed'],
+    ['text typed back to the old default', text, 'old', { ...text, defaultValue: 'new' }, 'old'],
+    ['cleared text', text, '', { ...text, defaultValue: 'new' }, ''],
+    ['a choice, when only the default changes', single, 'b', { ...single, defaultValue: 'b' }, 'b'],
+    ['typed text in a choice whose options change', { ...single, allowFreeText: true }, 'mine', { ...single, options: newOptions, allowFreeText: true }, 'mine'],
+    ['typed text in a list whose options change', { ...multi, allowFreeText: true }, ['b', 'mine'], { ...multi, options: newOptions, defaultValues: ['c'], allowFreeText: true }, ['c', 'mine']],
+    ['an emptied list', multi, [], { ...multi, defaultValues: ['b'] }, []],
+    ['a toggle, when only the default changes', toggle, true, { ...toggle }, true],
+    ['an engine pick', engine, { runner: 'codex' }, { ...engine, runner: 'pi' }, { runner: 'codex' }],
+  ]
+  it.each(rows)('keeps %s', (_name, was, value, now, expected) => {
+    expect(cardFormValues([now], { f: { field: was, value } })).toEqual({ f: expected })
+  })
+
+  const replaced: Array<[string, CardField, unknown, CardField, unknown]> = [
+    ['an engine that only reports its old default', engine, { runner: 'claude' }, { ...engine, runner: 'pi' }, { runner: 'pi' }],
+    ['a choice with other options', single, 'b', { ...single, options: newOptions, defaultValue: 'c' }, 'c'],
+    ['a choice with another label', single, 'b', { ...single, label: 'Source' }, 'a'],
+    ['typed text in a choice that takes no text now', { ...single, allowFreeText: true }, 'mine', { ...single, options: newOptions, defaultValue: 'c' }, 'c'],
+    ['a list with other options', multi, ['b'], { ...multi, options: newOptions, defaultValues: ['c'] }, ['c']],
+    ['a toggle with another label', toggle, true, { ...toggle, label: 'Skip the tests' }, false],
+    ['a toggle with another description', toggle, true, { ...toggle, description: 'Also on the remote' }, false],
+    ['an engine pick under another label', engine, { runner: 'codex' }, { ...engine, label: 'Reviewer' }, { runner: 'claude' }],
+    ['a field of another type', text, 'typed', { ...toggle, defaultValue: true }, true],
+  ]
+  it.each(replaced)('takes the new default for %s', (_name, was, value, now, expected) => {
+    expect(cardFormValues([now], { f: { field: was, value } })).toEqual(initialCardValues([now]))
+    expect(cardFormValues([now], { f: { field: was, value } })).toMatchObject({ f: expected })
+  })
+
+  it('leaves out an edit whose field is gone', () => {
+    expect(cardFormValues([{ ...text, id: 'g' }], { f: { field: text, value: 'typed' } })).toEqual({ g: 'old' })
+  })
 })
 
 describe('supervisor-cards helpers', () => {

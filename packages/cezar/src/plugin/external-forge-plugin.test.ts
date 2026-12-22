@@ -18,6 +18,7 @@ import { setRunStatus } from '../runs/run-store.testkit.ts';
 import { RunStore } from '../runs/store.ts';
 import type { RunManager } from '../workflows/run.ts';
 import { loadPluginFolder } from './loader.ts';
+import { submitAsShown } from '../workflows/run/submit-card.testkit.ts';
 
 // real-clock: the PR merges at the real time, because archive-on-merge refuses a merge time after
 // its own clock; the comment time is a stored fact that nothing compares.
@@ -129,7 +130,7 @@ async function submitMergeCard() {
   }, 'gen');
   if (!created.ok) throw new Error(created.message);
   expect(created.card.pr).toEqual(PR);
-  await cards.submitCard(run.id, created.card.id, {}, OPERATOR_ACTOR);
+  await submitAsShown(cards, store, run.id, created.card.id, {}, OPERATOR_ACTOR);
   expect(store.getRun(run.id)?.cards?.[0]?.phase).toBe('submitted');
 }
 

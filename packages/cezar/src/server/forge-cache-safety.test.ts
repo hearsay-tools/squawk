@@ -32,6 +32,7 @@ import { ForgeCacheStore } from './forge-cache-store.ts';
 import { FAKE_FORGE_REMOTE, fakeForge, openedForge, projectForgeOf } from './forge-fixture.testkit.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 import { createApp } from './server.ts';
+import { shownUpdatedAt } from '../workflows/run/submit-card.testkit.ts';
 
 const SHA_STALE = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const SHA_LIVE = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
@@ -342,10 +343,10 @@ describe('Phase 1 Structural check 1 — Safety-bypass guard (hearsay-tools/squa
       { active: new Map(), deliverConversationInput: vi.fn(), continueRun: vi.fn(() => ({ ok: true })) as never },
     );
     const manager = {
-      submitCard: async (id: string, targetCardId: string, values: Record<string, unknown> | undefined, actor: Parameters<CardController['submitCard']>[3], opts: Parameters<CardController['submitCard']>[4]) => {
+      submitCard: async (id: string, targetCardId: string, submission: Parameters<CardController['submitCard']>[2], actor: Parameters<CardController['submitCard']>[3], opts: Parameters<CardController['submitCard']>[4]) => {
         const pf = await opts?.forge?.resolveProjectForge();
         await pf?.client.mergePR?.(42, { method: 'squash', expectedHeadSha: SHA_LIVE });
-        return cardCtrl.submitCard(id, targetCardId, values, actor, opts);
+        return cardCtrl.submitCard(id, targetCardId, submission, actor, opts);
       },
       setLaunchSession: () => () => {},
       isActive: () => false,
@@ -369,7 +370,7 @@ describe('Phase 1 Structural check 1 — Safety-bypass guard (hearsay-tools/squa
       sessionController.attachProject({ home, id: 'p1', root: repoRoot, dataDir: join(repoRoot, '.ai/squawk'), store: runStore, manager });
       const token = sessionController.credentials.issue('p1', parent.id, randomUUID());
       const sub = await fetch(`${sessionController.url}/runs/${worker.id}/cards/${cardId}/submit`, {
-        method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: '{}',
+        method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ updatedAt: shownUpdatedAt(runStore, worker.id, cardId) }),
       });
       expect(sub.status, await sub.text()).toBe(200);
       expect(mergePR).toHaveBeenCalledTimes(1);

@@ -169,10 +169,11 @@ function transcriptAsk(store: RunStore, runId: string, ask: SavedAsk, cardId: st
 }
 
 /** A native ask's card outlives its tool call after a restart: it becomes an ordinary question card.
+ *  The person reads the same question, so the card keeps its `updatedAt`.
  *  The caller gives it the `squawk_ask` key of its ask, so a repeat of that ask returns this card. */
 function convertedNativeCard(card: SupervisorCard, waitId: string | undefined): SupervisorCard {
   const { native: _native, ...payload } = card.payload;
-  return { ...card, payload, ...(waitId !== undefined ? { waitId } : {}), updatedAt: new Date().toISOString() };
+  return { ...card, payload, ...(waitId !== undefined ? { waitId } : {}) };
 }
 
 /** After a restart, no live native tool call survived: demote any open `payload.native: true`

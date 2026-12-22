@@ -8,6 +8,7 @@ export {
   matchesQuestionCardAsk,
   questionView,
   StandaloneAskView,
+  questionCardAsk,
   threadAskFromQuestionCard,
 } from './question-view'
 export {

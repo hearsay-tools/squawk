@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 
+import type { UiAskQuestion } from '@open-mercato/cezar-api-client'
 import type { PendingAttachment } from '@/components/composer/composer-attachments'
 
 import { dropDraftsWhenAnswered } from './answered-draft-drop'
@@ -27,6 +28,8 @@ export interface AnswerDraft {
   commentOpen: boolean
   mode: AskMode
   stepIndex: number
+  /** The questions as they were drawn at the last edit. */
+  questions?: readonly UiAskQuestion[] | undefined
 }
 
 export const EMPTY_ANSWER_DRAFT: AnswerDraft = {
@@ -38,6 +41,51 @@ export const EMPTY_ANSWER_DRAFT: AnswerDraft = {
   commentOpen: false,
   mode: 'options',
   stepIndex: 0,
+}
+
+/**
+ * Where each question of `now` was in `drawn`, or -1. Each old question counts once, so one answer
+ * never lands under two questions: first by an id that is unique in both lists, then by the
+ * question's text, then by its place when only its words changed.
+ */
+function drawnIndexes(drawn: readonly UiAskQuestion[], now: readonly UiAskQuestion[]): number[] {
+  const from = now.map(() => -1)
+  const match = (same: (was: UiAskQuestion, question: UiAskQuestion, at: number, index: number) => boolean) =>
+    now.forEach((question, index) => {
+      if (from[index] === -1) from[index] = drawn.findIndex((was, at) => !from.includes(at) && same(was, question, at, index))
+    })
+  const uniqueId = (questions: readonly UiAskQuestion[], id: string) => questions.filter((question) => question.id === id).length === 1
+  match((was, question) => was.id !== undefined && was.id === question.id && uniqueId(drawn, was.id) && uniqueId(now, was.id))
+  match((was, question) => was.question === question.question)
+  if (drawn.length === now.length) match((was, question, at, index) => at === index && was.id === question.id)
+  return from
+}
+
+/**
+ * The draft as it still answers `questions`: an agent can replace an open question card. An answer
+ * follows its question. A chosen option stays only for a question that is the same; typed text
+ * stays while its question takes text.
+ */
+export function draftForQuestions(draft: AnswerDraft, questions: readonly UiAskQuestion[]): AnswerDraft {
+  const drawn = draft.questions
+  if (!drawn || JSON.stringify(drawn) === JSON.stringify(questions)) return draft
+  const from = drawnIndexes(drawn, questions)
+  const keep = <T>(answers: Readonly<Record<number, T>>, kept: (now: UiAskQuestion, was: UiAskQuestion) => boolean) => {
+    const next: Record<number, T> = {}
+    questions.forEach((question, index) => {
+      const at = from[index]!
+      const was = drawn[at]
+      const answer = answers[at]
+      if (was && answer !== undefined && kept(question, was)) next[index] = answer
+    })
+    return next
+  }
+  return {
+    ...draft,
+    selections: keep(draft.selections, (now, was) => JSON.stringify(was) === JSON.stringify(now)),
+    otherAnswers: keep(draft.otherAnswers, (now) => !now.options || now.allowFreeText !== false),
+    stepIndex: 0,
+  }
 }
 
 /** A reload would lose input: a chosen option, a typed other answer, a comment, or a reply draft. */

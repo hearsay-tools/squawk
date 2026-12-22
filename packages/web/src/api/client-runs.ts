@@ -44,6 +44,7 @@ import type {
   Runner,
   RunsIndexResponse,
   RunsSearchResponse,
+  SubmitCardRequest,
   SubmitCardResponse,
   TaskResult,
   WaitRowActionResponse,
@@ -696,7 +697,7 @@ export async function submitRunCard(
   projectId: string | undefined,
   runId: string,
   cardId: string,
-  values?: Record<string, unknown>,
+  submission: SubmitCardRequest,
   hostId?: string,
 ): Promise<SubmitCardResponse> {
   const scope = projectId ?? queryScope()
@@ -704,7 +705,7 @@ export async function submitRunCard(
   const parsed = submitCardResponseSchema.safeParse(await unwrap(
     await clientForHost(hostId).api.v1.p[':projectId'].runs[':id'].cards[':cardId'].submit.$post({
       param: { projectId: scope, id: encodeURIComponent(runId), cardId: encodeURIComponent(cardId) },
-      json: values !== undefined ? { values } : {},
+      json: submission,
     }),
     label,
   ))

@@ -9,6 +9,7 @@ import { setRunStatus, readPersistedRuns } from '../runs/run-store.testkit.ts';
 import { openQuestionCards, questionCardAskSeq } from './run/question-cards.ts';
 import { OPERATOR_ACTOR } from '../core/task-actor-policy.ts';
 import { useWorkerCapacityFixture } from './worker-wait-capacity.testkit.ts';
+import { submitAsShown } from './run/submit-card.testkit.ts';
 
 sealTestRunners();
 
@@ -63,7 +64,7 @@ it('restart durably reconciles cancelled roots with superseded Finish intent', a
     const [question, ...more] = openQuestionCards(store.getRun(p.id));
     expect(more).toEqual([]);
     const askSeq = questionCardAskSeq(question!);
-    expect(await manager.submitCard(p.id, question!.id, { q_0: 'Vitest' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true, card: { outcomeSummary: 'Library: Vitest' } });
+    expect(await submitAsShown(manager, store, p.id, question!.id, { q_0: 'Vitest' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true, card: { outcomeSummary: 'Library: Vitest' } });
     expect(store.eventLog.readEvents(p.id).filter(event => event.type === 'human-input-delivered')).toEqual([expect.objectContaining({ askSeq, source: 'human' })]);
     expect(manager.continueRun(p.id, { text: 'actual human follow-up mock:hold' }).ok).toBe(true);
     await until(() => manager.isActive(p.id) && store.getRun(p.id)?.status !== RUN_STATUS.cancelled);

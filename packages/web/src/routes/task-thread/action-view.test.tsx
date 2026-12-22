@@ -48,7 +48,7 @@ describe('ActionView', () => {
     expect(firstActionControl(container)).toBe(screen.getByRole('button', { name: 'Merge' }))
   })
 
-  it('uses only matching live context and ignores ask toolbar controls in both modes', () => {
+  it('draws the context of the card, not of the transcript, and ignores ask toolbar controls in both modes', () => {
     const question = { ...card, kind: 'question', blocking: true, payload: { askRequestId: ask.id } }
     const ui = { view: { id: 'question' }, fields: [], submitLabel: 'Answer', tabLabel: 'Question' }
     const tab = buildDockModel({ cards: [question], cardUis: { m: ui } }).tabs[0]!
@@ -62,7 +62,8 @@ describe('ActionView', () => {
       </ActionView>
     )
     const { container, rerender } = render(page(ask, 'options'))
-    expect(screen.getByText('Live context')).toBeTruthy()
+    expect(screen.queryByText('Live context')).toBeNull()
+    expect(screen.getByText('the report')).toBeTruthy()
     expect(screen.getByText('Required')).toBeTruthy()
     expect(firstActionControl(container)).toBe(screen.getByText('East'))
     rerender(page({ ...ask, id: 'other' }, 'reply'))

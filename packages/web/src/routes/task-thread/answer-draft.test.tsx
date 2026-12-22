@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createQueryClient } from '@/api/query-client'
 import { seedRunners } from '@/test/runners.testkit'
 import { AskCard } from './ask-card'
-import { useDropAnsweredDraft } from './answer-draft'
+import { draftForQuestions, EMPTY_ANSWER_DRAFT, useDropAnsweredDraft } from './answer-draft'
 import type { ThreadAsk } from './thread-state'
 
 /** Live tokens the answer draft holder took from the reload guard. */
@@ -202,5 +202,27 @@ describe('one answer draft per question id (hearsay-tools/squawk#4730)', () => {
     await act(async () => { fireEvent.click(within(first).getByRole('button', { name: 'Send answer' })) })
     expect(holds.active).toBe(0)
     expect(cards().every((card) => card.querySelector('[data-slot="ask-step-indicator"]')?.textContent === '1 of 2')).toBe(true)
+  })
+})
+
+describe('an answer follows its question when the agent replaces the card', () => {
+  const region = { header: 'Region', question: 'Deploy where?', options: [{ label: 'East' }, { label: 'West' }] }
+  const note = { header: 'Note', question: 'What must they know?' }
+  const extra = { header: 'When', question: 'Deploy when?' }
+  const named = { ...note, id: 'note' }
+  const both = [region, note]
+  it.each([
+    ['one is removed', both, [note], {}, { 0: 'After lunch' }],
+    ['they change places', both, [note, region], { 1: ['East'] }, { 0: 'After lunch', 1: 'Near the users' }],
+    ['one is added before them', both, [extra, region, note], { 1: ['East'] }, { 1: 'Near the users', 2: 'After lunch' }],
+    ['one gets other words in its place', both, [region, { ...note, question: 'What else?' }], { 0: ['East'] }, { 0: 'Near the users', 1: 'After lunch' }],
+    ['one with the same id is added', [{ ...region, id: 'q' }], [{ ...region, id: 'q' }, { ...note, id: 'q' }], { 0: ['East'] }, { 0: 'Near the users' }],
+    ['two with the same id change places', [{ ...region, id: 'q' }, { ...note, id: 'q' }], [{ ...note, id: 'q' }, { ...region, id: 'q' }], { 1: ['East'] }, { 0: 'After lunch', 1: 'Near the users' }],
+    ['one with another id takes the place of one', [region, named], [region, { ...extra, id: 'when' }], { 0: ['East'] }, { 0: 'Near the users' }],
+    ['one with an id gets other words in another place', [region, named], [{ ...named, question: 'What else?' }], {}, { 0: 'After lunch' }],
+  ])('when %s', (_name, questions, next, selections, otherAnswers) => {
+    const draft = { ...EMPTY_ANSWER_DRAFT, questions, selections: { 0: ['East'] }, otherAnswers: { 0: 'Near the users', 1: 'After lunch' } }
+    const kept = draftForQuestions(draft, next)
+    expect([kept.selections, kept.otherAnswers]).toEqual([selections, otherAnswers])
   })
 })

@@ -199,7 +199,15 @@ export const supervisorCardSchema = z.object({
   attachments: cardAttachmentsSchema.optional(),
   payload: z.record(z.string(), z.unknown()),
   createdAt: z.string(),
+  /**
+   * The version of an open card's content: only a `set` with other content moves it, and always
+   * forward. A submit names the value the person read, so a write that changes only the card's
+   * state keeps it (`.ai/specs/2026-12-22-decision-cards.md` §3 "Stale display").
+   */
   updatedAt: z.string(),
+  /** When Squawk last wrote this open card without new content: a submit that ended open, or an
+   *  identical `set`. The card sweep drops a pull request read that began before it. */
+  touchedAt: z.string().optional(),
   createdByRunId: z.string().min(1),
   resolvedAt: z.string().optional(),
   resolvedBy: cardResolvedBySchema.optional(),
@@ -224,6 +232,8 @@ export const supervisorCardSummarySchema = z.object({
   phase: cardOpenPhaseSchema,
   // Older saved index entries omit the card creation time.
   createdAt: z.string().optional(),
+  // The card's content version (`supervisorCardSchema.updatedAt`); older saved index entries omit it.
+  updatedAt: z.string().optional(),
   title: z.string().min(1).max(CARD_TITLE_MAX),
   preview: z.string().min(1).max(CARD_PREVIEW_MAX).optional(),
   pr: cardPullRequestIdentitySchema.optional(),
@@ -236,7 +246,14 @@ export const cardParamsSchema = z.object({
 });
 export type CardParams = z.infer<typeof cardParamsSchema>;
 
+/** The refusal of a submit that names another `updatedAt` than the open card has: its content changed since it was read. */
+export const CARD_CHANGED_CODE = 'card_changed';
+
+const SUBMIT_NEEDS_UPDATED_AT = 'a submit names the updatedAt of the card that was read. In the cockpit, reload the page. From a task, read the card with GET /runs/<task-id> first.';
+
 export const submitCardRequestSchema = z.object({
+  /** `updatedAt` of the card as the person or the parent task read it. */
+  updatedAt: z.string({ error: SUBMIT_NEEDS_UPDATED_AT }).min(1, SUBMIT_NEEDS_UPDATED_AT),
   values: z.record(z.string(), z.unknown()).optional(),
 }).strict();
 export type SubmitCardRequest = z.infer<typeof submitCardRequestSchema>;
@@ -493,6 +510,7 @@ export function toSupervisorCardSummary(card: SupervisorCard): SupervisorCardSum
     notify: card.notify,
     phase: card.phase,
     createdAt: card.createdAt,
+    updatedAt: card.updatedAt,
     title: card.title,
     ...(preview ? { preview } : {}),
     ...(pr ? { pr } : {}),

@@ -67,7 +67,12 @@ interface OpenCheckTarget {
 interface BlockedStreak {
   readonly projectId: string;
   readonly count: number;
-  readonly updatedAt: string;
+  readonly writing: string;
+}
+
+/** Which writing of an open card a pull request read saw: `touchedAt` moves without new content. */
+function cardWriting(card: SupervisorCard): string {
+  return `${card.updatedAt} ${card.touchedAt ?? ''}`;
 }
 
 function streakKey(target: Pick<OpenCheckTarget, 'runId' | 'card'>): string {
@@ -214,7 +219,7 @@ export function applyAutoClearToRun(
   }), manager);
 }
 
-/** Clear cards whose re-check stayed blocked; a card that left `open` or changed since its read is kept. */
+/** Clear cards whose re-check stayed blocked; a card that left `open` or was written since its read is kept. */
 export function applyBlockedClearToRun(
   store: RunStore,
   runId: string,
@@ -223,7 +228,7 @@ export function applyBlockedClearToRun(
 ): number {
   return clearCardsOnRun(store, runId, (cards) => blocked.flatMap((entry) => {
     const card = cards.find((candidate) => candidate.id === entry.card.id);
-    if (card?.phase !== 'open' || card.updatedAt !== entry.card.updatedAt) return [];
+    if (card?.phase !== 'open' || cardWriting(card) !== cardWriting(entry.card)) return [];
     return [{ card, prKey: entry.prKey, reason: entry.reason }];
   }), manager);
 }
@@ -362,12 +367,13 @@ export class CardAutoClearCoordinator extends BoundedProjectPoller<ArchiveProjec
     if (cleared) this.streaks.delete(streakKey(entry));
   }
 
-  /** Count one blocked read; true when the card reached the clear threshold. An updated card restarts. */
+  /** Count one blocked read; true when the card reached the clear threshold. A card written again restarts. */
   private countBlocked(projectId: string, target: OpenCheckTarget): boolean {
     const key = streakKey(target);
     const previous = this.streaks.get(key);
-    const count = previous && previous.updatedAt === target.card.updatedAt ? previous.count + 1 : 1;
-    this.streaks.set(key, { projectId, count, updatedAt: target.card.updatedAt });
+    const writing = cardWriting(target.card);
+    const count = previous?.writing === writing ? previous.count + 1 : 1;
+    this.streaks.set(key, { projectId, count, writing });
     return count >= BLOCKED_READS_TO_CLEAR;
   }
 

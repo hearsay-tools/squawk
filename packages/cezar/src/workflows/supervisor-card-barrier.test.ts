@@ -31,6 +31,7 @@ import {
   useWorkerWaitFixture,
 } from './worker-wait-core.testkit.ts';
 import { fireCapturedTimer } from './waits.testkit.ts';
+import { submitAsShown } from './run/submit-card.testkit.ts';
 
 sealTestRunners(claudeRunner);
 
@@ -130,11 +131,11 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     expect(stateOf(store.getRun(run.id)!)).toBe('waiting:card');
 
     // Partial submit stays parked; final submit wakes live session once with bundled outcomes in submission order
-    const firstSubmit = await manager.submitCard(run.id, c2.id, { note: 'Window OK' }, OPERATOR_ACTOR);
+    const firstSubmit = await submitAsShown(manager, store, run.id, c2.id, { note: 'Window OK' }, OPERATOR_ACTOR);
     expect(firstSubmit).toMatchObject({ submitted: true, resumed: false });
     expect(stateOf(store.getRun(run.id)!)).toBe('waiting:card');
 
-    const finalSubmit = await manager.submitCard(run.id, c1.id, { note: 'Schema OK' }, OPERATOR_ACTOR);
+    const finalSubmit = await submitAsShown(manager, store, run.id, c1.id, { note: 'Schema OK' }, OPERATOR_ACTOR);
     expect(finalSubmit).toMatchObject({ submitted: true, resumed: true });
     await until(() => Boolean(store.getRun(run.id)?.lastWaits?.some((w) => w.kind === WAIT_KIND.card && w.phase === WAIT_PHASE.delivered)));
     const deliveredInput = store.getRun(run.id)?.agentInputs?.find((i) => i.text.includes('Confirm window') && i.text.includes('Approve schema'));
@@ -222,9 +223,9 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     expect(stateOf(store.getRun(run.id)!)).toBe('waiting:card');
 
     // Partial submit stays parked; final submit reopens via continuation and delivers bundled outcomes
-    await manager.submitCard(run.id, c1.id, { note: 'First done' }, OPERATOR_ACTOR);
+    await submitAsShown(manager, store, run.id, c1.id, { note: 'First done' }, OPERATOR_ACTOR);
     expect(manager.isActive(run.id)).toBe(false);
-    await manager.submitCard(run.id, c2.id, { note: 'Second done' }, OPERATOR_ACTOR);
+    await submitAsShown(manager, store, run.id, c2.id, { note: 'Second done' }, OPERATOR_ACTOR);
     await until(() => Boolean(store.getRun(run.id)?.lastWaits?.some((w) => w.kind === WAIT_KIND.card && w.phase === WAIT_PHASE.delivered)));
 
     // Spontaneous runner activity while parked in waiting:card resumes to running, cancels timers, and preserves the card barrier
@@ -272,7 +273,7 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     // hearsay-tools/squawk#5226: a squawk_ask question is a blocking card, not a human wait, so the
     // run waits on the card barrier, before and after the other blocking card is submitted.
     expect(stateOf(store.getRun(run2.id)!)).toBe('waiting:card');
-    expect(await manager.submitCard(run2.id, blk.id, {}, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: false });
+    expect(await submitAsShown(manager, store, run2.id, blk.id, {}, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: false });
     expect(stateOf(store.getRun(run2.id)!)).toBe('waiting:card');
 
     // Slice 4: squawk_ask joins the shared card barrier, so submitting `blk` keeps the barrier open
@@ -284,7 +285,7 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     await idleClock.advance(IDLE_TIMEOUT_MS);
     await until(() => Boolean(store.getRun(run2.id)?.waits?.some((w) => w.id === timerId && w.phase === WAIT_PHASE.resolved)));
     expect(store.getRun(run2.id)?.waits?.some((w) => w.kind === WAIT_KIND.card && w.phase === WAIT_PHASE.open)).toBe(true);
-    expect(await manager.submitCard(run2.id, qCard!.id, { q_0: 'A' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: true });
+    expect(await submitAsShown(manager, store, run2.id, qCard!.id, { q_0: 'A' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: true });
     await until(() => Boolean(store.getRun(run2.id)?.lastWaits?.some((w) => w.id === timerId && w.phase === WAIT_PHASE.delivered)));
     await until(() => manager.isActive(run2.id));
 
@@ -318,13 +319,13 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
 
     // D3: operator provider gate refuses disabled runner and reopens the card without creating a run
     await expect(
-      manager.submitCard(run.id, created.card.id, { task: 'Run full smoke suite' }, OPERATOR_ACTOR, {
+      submitAsShown(manager, store, run.id, created.card.id, { task: 'Run full smoke suite' }, OPERATOR_ACTOR, {
         checkProviders: async (required) => (required.length > 0 ? `${required[0]} is disabled.` : null),
       }),
     ).rejects.toThrow(/is disabled/);
     expect(store.getRun(run.id)?.cards?.find((c) => c.id === created.card.id)?.phase).toBe(CARD_OPEN);
 
-    const submitted = await manager.submitCard(
+    const submitted = await submitAsShown(manager, store, 
       run.id,
       created.card.id,
       { task: 'Run full smoke suite', title: 'Operator smoke suite', engine: { effort: 'auto' }, worktree: false },
@@ -355,7 +356,7 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
       }
       return realUpdate(id, patch);
     });
-    const recovered = await manager.submitCard(run.id, partial.card.id, { task: 'Partial work', worktree: false }, OPERATOR_ACTOR);
+    const recovered = await submitAsShown(manager, store, run.id, partial.card.id, { task: 'Partial work', worktree: false }, OPERATOR_ACTOR);
     updateSpy.mockRestore();
     expect(recovered.card.phase).toBe('submitted');
     expect(store.getRun(String(recovered.card.outcomeData?.taskId))?.proposedByRunId).toBe(run.id);
@@ -372,7 +373,7 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     if (!lookupFail.ok) throw new Error(lookupFail.message);
     const failLookupSpy = vi.spyOn(store.queries, 'findRunByClientRequestId').mockImplementationOnce(() => { throw new Error('db busy'); });
     await expect(
-      manager.submitCard(run.id, lookupFail.card.id, {}, OPERATOR_ACTOR, { checkProviders: async () => 'runner down' }),
+      submitAsShown(manager, store, run.id, lookupFail.card.id, {}, OPERATOR_ACTOR, { checkProviders: async () => 'runner down' }),
     ).rejects.toThrow(/runner down/);
     failLookupSpy.mockRestore();
     const kept = store.getRun(run.id)?.cards?.find((c) => c.id === lookupFail.card.id);
@@ -388,7 +389,7 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     if (!blkStart.ok) throw new Error(blkStart.message);
     let releaseGate!: () => void;
     const gate = new Promise<null>((resolve) => { releaseGate = () => resolve(null); });
-    const raceSubmit = manager.submitCard(run.id, blkStart.card.id, {}, OPERATOR_ACTOR, { checkProviders: () => gate });
+    const raceSubmit = submitAsShown(manager, store, run.id, blkStart.card.id, {}, OPERATOR_ACTOR, { checkProviders: () => gate });
     await until(() => store.getRun(run.id)?.cards?.find((c) => c.id === blkStart.card.id)?.phase === 'submitting');
     const runsBeforeRace = store.queries.listRuns().length;
     manager.cancel(run.id);

@@ -15,6 +15,7 @@ import {
   type CardViewHost,
   type CardViewProps,
 } from '@/components/card-views'
+import { CardChangedNotice, useCardContentChange } from '@/components/card-views/card-changed-notice'
 import type { EnginePick } from '@/components/engine-pills'
 import { StackPanelSlot, StackStrip } from '@/components/needs-you-card-selector'
 import { CardEngineDraftContext } from '@/components/supervisor-card-fields'
@@ -30,16 +31,20 @@ import {
 } from '@/lib/card-dock-state'
 import {
   barrierCounterLabel,
+  cardFormValues,
   cardLinkPill,
   describeCardActionError,
   describeResumeRefusal,
   hasMissingRequiredField,
   initialCardValues,
+  isCardChangedError,
   submitButtonLabel,
   submittingButtonLabel,
+  type CardFieldEdit,
 } from '@/lib/supervisor-cards'
 import { useIsDesktop } from '@/lib/use-desktop'
 import { cn } from '@/lib/utils'
+import { useAnswerDraft } from '@/routes/task-thread/answer-draft'
 import { ActionHeader, ActionView, CardPullRequestChip } from '@/routes/task-thread/action-view'
 import { Markdown } from '@/routes/task-thread/markdown'
 import { TaskFileScope } from '@/routes/task-thread/task-file-scope'
@@ -211,6 +216,12 @@ export function SupervisorCardStack({
   )
 }
 
+function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
+  if (!(key in record)) return record
+  const { [key]: _removed, ...rest } = record
+  return rest
+}
+
 function inActionView(host: CardViewHost | undefined) {
   return Boolean(host?.needsYou || host?.inlineDecision)
 }
@@ -227,7 +238,8 @@ export function useCardControls({
   const dismissMutation = useDismissRunCard(run.id, projectId, hostId)
   const [inFlight, setInFlight] = useState<Record<string, 'submit' | 'dismiss'>>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
-  const [formValues, setFormValues] = useState<Record<string, Record<string, unknown>>>({})
+  const [changed, setChanged] = useState<Record<string, true>>({})
+  const [edits, setEdits] = useState<Record<string, Record<string, CardFieldEdit>>>({})
   const [enginePicks, setEnginePicks] = useState<Record<string, EnginePick>>({})
   const [notices, setNotices] = useState<RefusalNotice[]>([])
   const activeRunIdRef = useRef(run.id)
@@ -236,56 +248,49 @@ export function useCardControls({
   useEffect(() => {
     setInFlight({})
     setErrors({})
-    setFormValues({})
+    setChanged({})
+    setEdits({})
     setEnginePicks({})
     setNotices([])
   }, [run.id])
 
+  const noteChanged = useCallback((cardId: string) => setChanged((prev) => ({ ...prev, [cardId]: true })), [])
+  const clearChanged = useCallback((cardId: string) => setChanged((prev) => withoutKey(prev, cardId)), [])
+
   const setEnginePick = useCallback((key: string, next: EnginePick) => {
+    clearChanged(key.slice(0, key.indexOf(':')))
     setEnginePicks((prev) => ({ ...prev, [key]: next }))
-  }, [])
+  }, [clearChanged])
   const engineDraftStore = useMemo(
     () => ({ picks: enginePicks, setPick: setEnginePick }),
     [enginePicks, setEnginePick],
   )
 
-  const getValues = (card: SupervisorCard, fields: readonly CardField[]): Record<string, unknown> => ({
-    ...initialCardValues(fields),
-    ...formValues[card.id],
-  })
-  const setFieldValue = (card: SupervisorCard, fieldId: string, next: unknown) => {
-    setFormValues((prev) => ({
+  const getValues = (card: SupervisorCard, fields: readonly CardField[]) => cardFormValues(fields, edits[card.id])
+  const setFieldValue = (card: SupervisorCard, field: CardField, value: unknown) => {
+    // An engine field also reports what its pills resolved to; the person's own pick is `setEnginePick`.
+    if (field.type !== 'engine') clearChanged(card.id)
+    setEdits((prev) => ({
       ...prev,
-      [card.id]: { ...prev[card.id], [fieldId]: next },
+      [card.id]: { ...prev[card.id], [field.id]: { field, value } },
     }))
   }
 
-  const clearInFlight = (cardId: string) => {
-    setInFlight((prev) => {
-      const next = { ...prev }
-      delete next[cardId]
-      return next
-    })
-  }
+  const clearInFlight = (cardId: string) => setInFlight((prev) => withoutKey(prev, cardId))
+  const clearError = (cardId: string) => setErrors((prev) => withoutKey(prev, cardId))
 
-  const clearError = (cardId: string) => {
-    setErrors((prev) => {
-      if (!(cardId in prev)) return prev
-      const next = { ...prev }
-      delete next[cardId]
-      return next
-    })
-  }
-
+  /** `card` is the card as it is drawn; `readUpdatedAt` says so when the person read an older one. */
   const handleSubmit = async (
     card: SupervisorCard,
     fields: readonly CardField[],
     explicitValues?: Record<string, unknown>,
+    readUpdatedAt = card.updatedAt,
   ): Promise<string | undefined> => {
     if (inFlight[card.id] !== undefined || card.phase === 'submitting') {
       return 'This item is already being submitted.'
     }
     clearError(card.id)
+    clearChanged(card.id)
     setInFlight((prev) => ({ ...prev, [card.id]: 'submit' }))
     const hasInteractive = fields.some((field) => field.type !== 'display')
     const values = explicitValues !== undefined
@@ -295,7 +300,7 @@ export function useCardControls({
         : undefined
     const originRunId = run.id
     try {
-      const response = await submitMutation.mutateAsync({ cardId: card.id, values })
+      const response = await submitMutation.mutateAsync({ cardId: card.id, updatedAt: readUpdatedAt, ...(values !== undefined ? { values } : {}) })
       if (activeRunIdRef.current !== originRunId) return undefined
       settleCard(card.id)
       if (!response.resumed && response.resumeRefusal) {
@@ -310,7 +315,8 @@ export function useCardControls({
       if (activeRunIdRef.current !== originRunId) return undefined
       onActionError?.(error)
       const message = describeCardActionError(error, 'submit')
-      setErrors((prev) => ({ ...prev, [card.id]: message }))
+      if (isCardChangedError(error)) noteChanged(card.id)
+      else setErrors((prev) => ({ ...prev, [card.id]: message }))
       return message
     } finally {
       if (activeRunIdRef.current === originRunId) clearInFlight(card.id)
@@ -353,8 +359,14 @@ export function useCardControls({
         variant={variant}
         inFlight={inFlight[card.id]}
         error={errors[card.id]}
+        changed={changed[card.id] === true}
+        onChanged={() => noteChanged(card.id)}
+        onChangeSeen={() => clearChanged(card.id)}
         values={getValues(card, fields)}
-        onFieldChange={(fieldId, value) => setFieldValue(card, fieldId, value)}
+        onFieldChange={(fieldId, value) => {
+          const field = fields.find((entry) => entry.id === fieldId)
+          if (field) setFieldValue(card, field, value)
+        }}
         onSubmit={(nextFields, explicitValues) => handleSubmit(card, nextFields, explicitValues)}
         onDismiss={() => void handleDismiss(card)}
         onSettled={() => {
@@ -365,7 +377,7 @@ export function useCardControls({
     )
   }
 
-  return { engineDraftStore, notices, setNotices, getValues, renderCard, handleSubmit, errors, inFlight }
+  return { engineDraftStore, notices, setNotices, getValues, renderCard, handleSubmit, errors, inFlight, changed, noteChanged }
 }
 
 function cardBorderClass(card: SupervisorCard): string {
@@ -518,6 +530,11 @@ interface SupervisorCardItemProps {
   variant: CardShellVariant
   inFlight: 'submit' | 'dismiss' | undefined
   error: string | undefined
+  /** The agent replaced the content after this card was drawn, and the person has not acted on it yet. */
+  changed: boolean
+  onChanged: () => void
+  /** The person edited an answer or left the card, so the notice goes. */
+  onChangeSeen: () => void
   values: Record<string, unknown>
   onFieldChange: (fieldId: string, value: unknown) => void
   onSubmit: (fields: readonly CardField[], explicitValues?: Record<string, unknown>) => Promise<string | undefined>
@@ -628,6 +645,7 @@ function DockCardShell({
   variant,
   inFlight,
   link,
+  changed,
   replacesContentView = false,
 }: {
   view: CardViewDefinition<unknown>
@@ -637,6 +655,7 @@ function DockCardShell({
   variant: CardShellVariant
   inFlight: 'submit' | 'dismiss' | undefined
   link: { href: string; label: string } | undefined
+  changed: boolean
   /** This view stands in for a failed one that draws the context itself, so the action view did not draw it. */
   replacesContentView?: boolean
 }) {
@@ -690,9 +709,10 @@ function DockCardShell({
               !actionView && 'sticky bottom-0 -mx-3 -mb-2.5 rounded-b-xl bg-card px-3 py-2 max-md:border-t max-md:border-border',
             )}
           >
+            <CardChangedNotice shown={changed} className="w-full" />
             {actions}
           </div>
-        ) : null}
+        ) : <CardChangedNotice shown={changed} />}
 
         {error ? (
           <p data-slot="card-error" role="alert" className="text-xs leading-snug break-words text-semantic-red">
@@ -703,6 +723,14 @@ function DockCardShell({
       </TaskFileScope>
     </CardDockReadyContext.Provider>
   )
+}
+
+/** Calls `onEdit` when the person edits the card's question answer, and when the card leaves the screen. */
+function useAnswerEdit(runId: string, cardId: string, onEdit: () => void) {
+  const { draft } = useAnswerDraft(runId, cardId)
+  const latest = useRef(onEdit)
+  latest.current = onEdit
+  useEffect(() => () => latest.current(), [draft])
 }
 
 function SupervisorCardItem({
@@ -717,12 +745,17 @@ function SupervisorCardItem({
   variant,
   inFlight,
   error,
+  changed,
+  onChanged,
+  onChangeSeen,
   values,
   onFieldChange,
   onSubmit,
   onDismiss,
   onSettled,
 }: SupervisorCardItemProps) {
+  useCardContentChange(card.updatedAt, onChanged)
+  useAnswerEdit(run.id, card.id, onChangeSeen)
   const link = cardLinkPill(card)
   const fields = link
     ? rawFields.filter((field) => !(field.type === 'display' && field.href === link.href))
@@ -759,6 +792,7 @@ function SupervisorCardItem({
       variant={variant}
       inFlight={inFlight}
       link={link}
+      changed={changed}
       replacesContentView={view.drawsContent === true}
     />
   )
@@ -771,6 +805,8 @@ function SupervisorCardItem({
       {...cardArticleAttrs(card, view.id, busy)}
       className={cn('min-w-0', surface === 'drawer' && 'flex min-h-0 flex-1 flex-col')}
     >
+      {/* Above the options: one tap on an option can send the answer. */}
+      <CardChangedNotice shown={changed} className="px-1 pb-1.5" />
       <ViewOpen {...baseViewProps} viewProps={viewProps} />
     </article>
   ) : (
@@ -782,6 +818,7 @@ function SupervisorCardItem({
       variant={variant}
       inFlight={inFlight}
       link={link}
+      changed={changed}
     />
   )
 

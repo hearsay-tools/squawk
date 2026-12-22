@@ -20,6 +20,8 @@ const CARD_OPEN: SupervisorCard['phase'] = 'open'
 const CARD_SUBMITTED: SupervisorCard['phase'] = 'submitted'
 const CARD_SUBMITTING: SupervisorCard['phase'] = 'submitting'
 
+const CARD_VERSION = '2025-12-06T10:00:00.000Z'
+
 const card = (id: string, over: Partial<SupervisorCard> = {}): SupervisorCard => ({
   id,
   kind: 'manual',
@@ -30,7 +32,7 @@ const card = (id: string, over: Partial<SupervisorCard> = {}): SupervisorCard =>
   title: 'Verify rollout',
   payload: {},
   createdAt: '2025-12-06T10:00:00.000Z',
-  updatedAt: '2025-12-06T10:00:00.000Z',
+  updatedAt: CARD_VERSION,
   createdByRunId: 'run-1',
   ...over,
 })
@@ -213,7 +215,8 @@ describe('SupervisorCardStack', () => {
       </QueryClientProvider>,
     )
     fireEvent.click(screen.getByRole('button', { name: 'Done & continue: Confirm release' }))
-    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('no resumable agent session'))
+    const notice = await screen.findByText(/no resumable agent session/)
+    expect(notice.closest('[role="status"]')).not.toBeNull()
     expect(onAllResolved).not.toHaveBeenCalled()
 
     // Even after the card closes on the run, the dock stays drawn while the notice is pending.
@@ -226,7 +229,7 @@ describe('SupervisorCardStack', () => {
         />
       </QueryClientProvider>,
     )
-    expect(screen.getByRole('status').textContent).toContain('no resumable agent session')
+    expect(screen.getByText(/no resumable agent session/)).toBeTruthy()
     expect(container.querySelector('[data-slot="card-dock-strip"]')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss notice' }))
@@ -374,7 +377,7 @@ describe('SupervisorCardStack', () => {
     expect((screen.getByPlaceholderText('Custom value…') as HTMLInputElement).value).toBe('beta')
     fireEvent.click(screen.getByRole('button', { name: 'Send: Updateable' }))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
-    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ values: { mode: 'beta' } })
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({ updatedAt: CARD_VERSION, values: { mode: 'beta' } })
   })
 
   it('renders ProposedByLink provenance with link to proposing task', async () => {
@@ -427,6 +430,7 @@ describe('SupervisorCardStack', () => {
     fireEvent.click(submitBtn)
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+      updatedAt: CARD_VERSION,
       values: { q_0: 'Staging', q_1: ['Unit', 'E2E'], q_2: 'Watch error budget' },
     })
   })

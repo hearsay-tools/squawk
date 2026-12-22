@@ -81,7 +81,7 @@ describe('Card HTTP routes and authorizeTaskCardAction', () => {
     store.updateRun(run.id, { cards: [c1, c2, cBlock] });
 
     const sub = await apiRequest(app, `/api/v1/p/p1/runs/${run.id}/cards/${c1.id}/submit`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ values: { note: 'ok' } }),
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ updatedAt: c1.updatedAt, values: { note: 'ok' } }),
     });
     expect(sub.status).toBe(200);
     expect(await sub.json()).toMatchObject({ submitted: true, resumed: false, card: { id: c1.id, phase: 'submitted', resolvedBy: 'operator' } });
@@ -96,6 +96,25 @@ describe('Card HTTP routes and authorizeTaskCardAction', () => {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
     });
     expect(blockDis.status).toBe(409);
+  });
+
+  it('refuses a submit that names no version of the card, also with an empty body', async () => {
+    const app = createApp({ home: testHome(), repoRoot: repoDir, store, manager, version: 'test', bootProjectId: 'p1' });
+    const run = store.createRun({ title: 'op', workflow: 'quick-task', task: 't', steps: [] });
+    const card = makeCard(UUID(10), { notify: 'never' });
+    store.updateRun(run.id, { cards: [card] });
+    const submit = (body?: string) => apiRequest(app, `/api/v1/p/p1/runs/${run.id}/cards/${card.id}/submit`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, ...(body !== undefined ? { body } : {}),
+    });
+    for (const body of [undefined, '{}', '{"values":{"note":"ok"}}', '{"updatedAt":""}']) {
+      const res = await submit(body);
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(await res.json())).toMatch(/names the updatedAt of the card that was read\. In the cockpit, reload the page\. From a task, read the card/);
+    }
+    const stale = await submit('{"updatedAt":"2026-12-06T09:00:00.000Z"}');
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ code: 'card_changed' });
+    expect(store.getRun(run.id)?.cards).toEqual([card]);
   });
 
   it('enforces authorizeTaskCardAction: 403 on operator cards/unrelated targets, direct-parent submit/dismiss, cancelled dismiss-only', async () => {
@@ -122,13 +141,23 @@ describe('Card HTTP routes and authorizeTaskCardAction', () => {
     const post = (path: string, body = '{}') =>
       fetch(`${controller.url}${path}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body });
 
-    const opRes = await post(`/runs/${worker.id}/cards/${opCard.id}/submit`);
+    const asRead = JSON.stringify({ updatedAt: supCard.updatedAt });
+    const opRes = await post(`/runs/${worker.id}/cards/${opCard.id}/submit`, asRead);
     expect(opRes.status).toBe(403);
     expect(await opRes.json()).toMatchObject({ code: 'denied_scope' });
 
-    expect((await post(`/runs/${other.id}/cards/${UUID(24)}/submit`)).status).toBe(403);
+    expect((await post(`/runs/${other.id}/cards/${UUID(24)}/submit`, asRead)).status).toBe(403);
 
-    const supRes = await post(`/runs/${worker.id}/cards/${supCard.id}/submit`);
+    // The card changed after the parent read it: the parent must read it again, so the answer does not name the version.
+    const staleRes = await post(`/runs/${worker.id}/cards/${supCard.id}/submit`, JSON.stringify({ updatedAt: '2026-12-06T09:00:00.000Z' }));
+    expect(staleRes.status).toBe(409);
+    const refusal = await staleRes.json() as { code: string; error: string };
+    expect(refusal.code).toBe('card_changed');
+    expect(refusal.error).toContain(`GET /runs/${worker.id}`);
+    expect(JSON.stringify(refusal)).not.toContain(supCard.updatedAt);
+    expect(store.getRun(worker.id)?.cards?.[0]).toEqual(supCard);
+
+    const supRes = await post(`/runs/${worker.id}/cards/${supCard.id}/submit`, asRead);
     expect(supRes.status).toBe(200);
     expect(await supRes.json()).toMatchObject({ submitted: true, card: { id: supCard.id, phase: 'submitted', resolvedBy: 'parent' } });
 
@@ -136,7 +165,7 @@ describe('Card HTTP routes and authorizeTaskCardAction', () => {
     expect((await post(`/runs/${worker.id}/cards/${disCard.id}/dismiss`, '{"broken')).status).toBe(400);
 
     setRunStatus(store, worker.id, RUN_STATUS.cancelled);
-    expect((await post(`/runs/${worker.id}/cards/${disCard.id}/submit`)).status).toBe(409);
+    expect((await post(`/runs/${worker.id}/cards/${disCard.id}/submit`, asRead)).status).toBe(409);
     const disRes = await post(`/runs/${worker.id}/cards/${disCard.id}/dismiss`);
     expect(disRes.status).toBe(200);
     expect(await disRes.json()).toMatchObject({ dismissed: true, card: { id: disCard.id, phase: 'dismissed', resolvedBy: 'parent' } });

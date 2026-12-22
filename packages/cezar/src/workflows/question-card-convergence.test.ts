@@ -31,6 +31,7 @@ import {
   until,
   useWorkerWaitFixture,
 } from './worker-wait-core.testkit.ts';
+import { submitAsShown } from './run/submit-card.testkit.ts';
 
 sealTestRunners(claudeRunner);
 
@@ -160,7 +161,7 @@ describe('Supervisor Cards S4 question convergence', () => {
       ],
     });
 
-    const submitted = await manager.submitCard(run.id, qCard!.id, { q_0: 'Staging', q_1: 'Ship after smoke tests' }, OPERATOR_ACTOR);
+    const submitted = await submitAsShown(manager, store, run.id, qCard!.id, { q_0: 'Staging', q_1: 'Ship after smoke tests' }, OPERATOR_ACTOR);
     expect(submitted).toMatchObject({ submitted: true, resumed: true });
     expect(submitted.card.phase).toBe('submitted');
     expect(submitted.card.outcomeSummary).toBe('Env: Staging\nNotes: Ship after smoke tests');
@@ -280,7 +281,7 @@ describe('Supervisor Cards S4 question convergence', () => {
     expect(cardBarrier(run.id, barrierId)?.outcomes ?? []).toHaveLength(0);
 
     // Closing the other blocking card resolves the barrier once, with only its own outcome.
-    expect(await manager.submitCard(run.id, manualCard.id, { note: 'Deploy approved' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: true });
+    expect(await submitAsShown(manager, store, run.id, manualCard.id, { note: 'Deploy approved' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: true });
     await until(() => Boolean(deliveredBarrier(run.id, barrierId)));
     expect(deliveredBarrier(run.id, barrierId)?.outcomes?.map((o) => o.cardId)).toEqual([manualCard.id]);
     const barrierInput = store.getRun(run.id)?.agentInputs?.find((i) => i.id === barrierId);
@@ -296,7 +297,7 @@ describe('Supervisor Cards S4 question convergence', () => {
     const release = join(root, `answer-${randomUUID()}`);
     const { run, wire, manualCard, qCard, askSeq, barrierId } = await setupBarrierNativeAsk(release);
 
-    expect(await manager.submitCard(run.id, manualCard.id, { note: 'Approved earlier' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: false });
+    expect(await submitAsShown(manager, store, run.id, manualCard.id, { note: 'Approved earlier' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: false });
     expect(cardBarrier(run.id, barrierId)).toMatchObject({ phase: WAIT_PHASE.open, cardIds: [qCard.id] });
 
     expect(manager.answerPendingQuestion(run.id, {
@@ -354,7 +355,7 @@ describe('Supervisor Cards S4 question convergence', () => {
   it('submitting a live native ask question card beside another blocking card detaches it without duplicating the barrier outcome', async () => {
     const { run, manualCard, qCard, barrierId, releaseFirst } = await setupBarrierNativeAsk(undefined, { closeOnIdle: false });
 
-    const submitted = await manager.submitCard(run.id, qCard.id, { q_0: 'Staging' }, OPERATOR_ACTOR);
+    const submitted = await submitAsShown(manager, store, run.id, qCard.id, { q_0: 'Staging' }, OPERATOR_ACTOR);
     expect(submitted).toMatchObject({ submitted: true, resumed: true, card: { phase: 'submitted' } });
     expect(submitted.card.waitId).toBeUndefined();
     expect(cardBarrier(run.id, barrierId)).toMatchObject({ phase: WAIT_PHASE.open, cardIds: [manualCard.id] });
@@ -362,7 +363,7 @@ describe('Supervisor Cards S4 question convergence', () => {
 
     releaseFirst();
     await until(() => stateOf(store.getRun(run.id)!) === 'waiting:card');
-    expect(await manager.submitCard(run.id, manualCard.id, { note: 'Deploy approved' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: true });
+    expect(await submitAsShown(manager, store, run.id, manualCard.id, { note: 'Deploy approved' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true, resumed: true });
     await until(() => Boolean(deliveredBarrier(run.id, barrierId)));
     expect(deliveredBarrier(run.id, barrierId)?.outcomes?.map((o) => o.cardId)).toEqual([manualCard.id]);
     expect(store.getRun(run.id)?.agentInputs?.find((i) => i.id === barrierId)?.text).not.toContain('Choice: Staging');
@@ -390,13 +391,13 @@ describe('Supervisor Cards S4 question convergence', () => {
     expect(barrier?.kind === WAIT_KIND.card ? barrier.cardIds : []).toEqual([manualRes.card.id, qCard!.id]);
 
     // Submit question first -> settles linked ask but keeps barrier open on manual card (no premature wake)
-    const first = await manager.submitCard(run.id, qCard!.id, { window: 'Tonight' }, OPERATOR_ACTOR);
+    const first = await submitAsShown(manager, store, run.id, qCard!.id, { window: 'Tonight' }, OPERATOR_ACTOR);
     expect(first).toMatchObject({ submitted: true, resumed: false });
     expect(store.transcriptFacts.transcriptFacts(run.id).pendingAsk).toBeUndefined();
     expect(stateOf(store.getRun(run.id)!)).toBe('waiting:card');
 
     // Submit manual second -> resolves shared barrier ONCE with bundled outcomes in submission order
-    const second = await manager.submitCard(run.id, manualRes.card.id, { note: 'Schema approved' }, OPERATOR_ACTOR);
+    const second = await submitAsShown(manager, store, run.id, manualRes.card.id, { note: 'Schema approved' }, OPERATOR_ACTOR);
     expect(second).toMatchObject({ submitted: true, resumed: true });
     await until(() => Boolean(store.getRun(run.id)?.lastWaits?.some((w) => w.kind === WAIT_KIND.card && w.phase === WAIT_PHASE.delivered)));
     const deliveredInput = store.getRun(run.id)?.agentInputs?.find((i) => i.text.includes('Window: Tonight') && i.text.includes('Approve schema migration'));
@@ -434,7 +435,7 @@ describe('Supervisor Cards S4 question convergence', () => {
     release();
     await until(() => stateOf(store.getRun(run.id)!) === 'waiting:card');
     if (!created.ok) return;
-    const submitted = await manager.submitCard(run.id, created.card.id, { go: 'Yes' }, OPERATOR_ACTOR);
+    const submitted = await submitAsShown(manager, store, run.id, created.card.id, { go: 'Yes' }, OPERATOR_ACTOR);
     expect(submitted).toMatchObject({ submitted: true, resumed: true });
     expect(submitted.card.outcomeSummary).toBe('Go: Yes');
   });
@@ -474,7 +475,7 @@ describe('Supervisor Cards S4 question convergence', () => {
     expect(store.getRun(run.id)?.cards?.find((c) => c.id === qCard!.id)?.phase).toBe('open');
 
     // The reverted card takes its answer again.
-    const retried = await manager.submitCard(run.id, qCard!.id, { q_0: 'Auto' }, OPERATOR_ACTOR);
+    const retried = await submitAsShown(manager, store, run.id, qCard!.id, { q_0: 'Auto' }, OPERATOR_ACTOR);
     expect(retried).toMatchObject({ submitted: true, card: { phase: 'submitted', outcomeSummary: 'Mode: Auto' } });
   });
 
@@ -490,12 +491,12 @@ describe('Supervisor Cards S4 question convergence', () => {
 
     // hearsay-tools/squawk#5226: a squawk_ask answer is a card submit with no immediate delivery to
     // refuse; a refused submit (no answer given) reverts the card to open instead of committing it.
-    await expect(manager.submitCard(run.id, qCard.id, {}, OPERATOR_ACTOR))
+    await expect(submitAsShown(manager, store, run.id, qCard.id, {}, OPERATOR_ACTOR))
       .rejects.toMatchObject({ status: 400, code: 'invalid_request' });
     expect(store.getRun(run.id)?.cards?.find((c) => c.id === qCard.id)?.phase).toBe('open');
 
     // A retry with an answer submits it.
-    const retried = await manager.submitCard(run.id, qCard.id, { q_0: 'Staging' }, OPERATOR_ACTOR);
+    const retried = await submitAsShown(manager, store, run.id, qCard.id, { q_0: 'Staging' }, OPERATOR_ACTOR);
     expect(retried).toMatchObject({ submitted: true, resumed: true, card: { phase: 'submitted' } });
 
     // Barrier already at CARD_BARRIER_OUTCOMES_MAX (32): squawk_ask is refused and opens no card.

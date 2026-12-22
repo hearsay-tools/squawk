@@ -23,6 +23,7 @@ import {
   detachBlockingCardFromBarrier,
   openCardBarrierWait,
 } from './card-barrier.ts';
+import { reopenedCard } from './card-helpers.ts';
 import {
   NATIVE_ASK_SUPERSEDED_NOTE,
   askCardKey,
@@ -344,9 +345,8 @@ export class QuestionCards {
   private moveCardPhase(runId: string, cardId: string, from: 'open' | 'submitting', to: 'open' | 'submitting'): void {
     const cards = this.context.store.getRun(runId)?.cards;
     if (!cards?.some((card) => card.id === cardId && card.phase === from)) return;
-    const updatedAt = new Date().toISOString();
     this.context.store.updateRun(runId, {
-      cards: cards.map((card) => (card.id === cardId ? supervisorCardSchema.parse({ ...card, phase: to, updatedAt }) : card)),
+      cards: cards.map((card) => (card.id === cardId ? supervisorCardSchema.parse(to === 'open' ? reopenedCard(card) : { ...card, phase: to }) : card)),
     });
   }
 

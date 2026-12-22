@@ -205,7 +205,7 @@ function TaskLaunchOpen({
             value={values[field.id]}
             disabled={busy}
             projectId={projectId}
-            draftKey={`${card.id}:${field.id}`}
+            draftKey={`${card.id}:${field.id}:${field.label}`}
             onChange={(next) => setValue(field.id, next)}
             onReadyChange={(ready) =>
               setEngineReady((prev) => (prev[field.id] === ready ? prev : { ...prev, [field.id]: ready }))

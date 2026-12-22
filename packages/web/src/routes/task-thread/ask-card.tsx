@@ -17,7 +17,7 @@ import { cn } from '@/lib/utils'
 
 import { useAskAnswer, type AskAnswerDelivery } from './ask-answer'
 import { AskAnswers } from './ask-answers'
-import { useAnswerDraft, useDropAnswerDraft, type AnswerDraft, type AskMode } from './answer-draft'
+import { draftForQuestions, useAnswerDraft, useDropAnswerDraft, type AnswerDraft, type AskMode } from './answer-draft'
 import {
   AskCommentStep,
   AskDeliveryNotices,
@@ -264,7 +264,13 @@ function usePendingAskState(
   const questions = ask.questions
   const stepped = questions.length > 1
   const commentStepIndex = questions.length
-  const { draft, update, clear } = useAnswerDraft(runId, draftKey)
+  const { draft: saved, update: write, clear } = useAnswerDraft(runId, draftKey)
+  const draft = draftForQuestions(saved, questions)
+  // A paste writes after its files are read; the agent can have replaced the questions by then.
+  const drawn = useRef(questions)
+  drawn.current = questions
+  const update = (next: (previous: AnswerDraft) => AnswerDraft) =>
+    write((previous) => ({ ...next(draftForQuestions(previous, drawn.current)), questions: drawn.current }))
   // Invalidate in-flight paste encodings whenever the draft is cleared, the card target changes, or the card unmounts.
   const pasteEpochRef = useRef(0)
   useEffect(() => {

@@ -44,7 +44,7 @@ async function runOperatorCardAction<T>(
 export function createCardRoutes(deps?: CardRouteDeps) {
   return new Hono<ProjectApiEnv>()
     .post('/runs/:id/cards/:cardId/submit', jsonZodValidator(submitCardRequestSchema, { absent: {}, malformed: null }), (c) =>
-      runOperatorCardAction(c, (project, id, cardId) => executeCardSubmit(project, id, cardId, c.req.valid('json').values, OPERATOR_ACTOR, deps)))
+      runOperatorCardAction(c, (project, id, cardId) => executeCardSubmit(project, id, cardId, c.req.valid('json'), OPERATOR_ACTOR, deps)))
     .post('/runs/:id/cards/:cardId/dismiss', jsonZodValidator(dismissCardRequestSchema, { absent: {}, malformed: null }), (c) =>
       runOperatorCardAction(c, (project, id, cardId) => executeCardDismiss(project, id, cardId, OPERATOR_ACTOR)));
 }

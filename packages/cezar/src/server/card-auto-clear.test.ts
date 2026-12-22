@@ -196,6 +196,7 @@ describe('PR-merge auto-clear sweep and archiveOnMerge card-PR matching', () => 
         makeCard(402, { phase: 'submitting', submitToken: UUID(510) }),
         makeCard(403),
         makeCard(404, { key: 'updated' }),
+        makeCard(405),
       ],
     });
     const failing = mergeState(0, { checks: [{ name: 'ci', state: 'failing', required: true }] });
@@ -205,6 +206,7 @@ describe('PR-merge auto-clear sweep and archiveOnMerge card-PR matching', () => 
       402: ['blocked', 'blocked', 'blocked'],
       403: ['blocked', 'ok', 'blocked'],
       404: ['blocked', 'blocked', 'blocked'],
+      405: ['blocked', 'blocked', 'ok'],
     };
     let round = 0;
     const forge = scriptedForge((number) => {
@@ -224,14 +226,16 @@ describe('PR-merge auto-clear sweep and archiveOnMerge card-PR matching', () => 
 
     await coordinator.tick();
     expect(card(401)?.phase).toBe('open');
-    // The agent updates card 404 between rounds: its streak restarts.
-    store.updateRun(run.id, { cards: store.getRun(run.id)!.cards!.map((c) => (c.id === UUID(404) ? { ...c, updatedAt: '2026-12-07T11:00:00.000Z' } : c)) });
+    // The agent updates card 404 between rounds, and a submit of card 405 ends open: their streaks restart.
+    const written: Record<string, Partial<SupervisorCard>> = { [UUID(404)]: { updatedAt: '2026-12-07T11:00:00.000Z' }, [UUID(405)]: { touchedAt: '2026-12-07T11:00:00.000Z' } };
+    store.updateRun(run.id, { cards: store.getRun(run.id)!.cards!.map((c) => ({ ...c, ...written[c.id] })) });
 
     round = 1;
     await coordinator.tick();
     expect(card(401)).toMatchObject({ phase: 'cleared', resolvedBy: 'auto-clear', outcomeSummary: 'Waiting for all CI checks on the current PR head to pass.' });
     expect(card(403)?.phase).toBe('open');
     expect(card(404)?.phase).toBe('open');
+    expect(card(405)?.phase).toBe('open');
     const notices = store.getRun(run.id)?.agentInputs ?? [];
     expect(notices.map((input) => input.id)).toEqual([cardAutoClearNoticeId(run.id, UUID(401))]);
     expect(notices[0]?.text).toBe('Pull request hearsay-tools/squawk#401 can no longer merge: Waiting for all CI checks on the current PR head to pass. Its supervisor card "Card 401" (merge_pr, id: 00000000-0000-4000-8000-000000000401) was auto-cleared.');
@@ -422,6 +426,11 @@ describe('PR-merge auto-clear sweep and archiveOnMerge card-PR matching', () => 
     const blocked = (card: SupervisorCard) => ({ runId: run.id, card, prKey: `hearsay-tools/squawk#${card.pr!.number}`, reason: 'Checks failed.' });
     expect(applyBlockedClearToRun(store, run.id, [blocked(read), blocked(makeCard(702))])).toBe(0);
     expect(store.getRun(run.id)?.cards?.map((c) => c.phase)).toEqual(['open', 'submitting']);
+
+    // A submit that ended open keeps the content version, and still outdates a read that began before it.
+    store.updateRun(run.id, { cards: [{ ...read, touchedAt: '2026-12-07T11:00:00.000Z' }] });
+    expect(applyBlockedClearToRun(store, run.id, [blocked(read)])).toBe(0);
+    expect(applyBlockedClearToRun(store, run.id, [blocked(store.getRun(run.id)!.cards![0]!)])).toBe(1);
   });
 
   it('retains deliveryPending on full inbox, delivers when drained, and clears silently on done without Continue', async () => {

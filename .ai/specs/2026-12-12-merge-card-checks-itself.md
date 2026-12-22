@@ -101,7 +101,7 @@ state (several GitHub calls), so a tick reads at most 8 cards: cards one blocked
 read from a clear first, then the least recently read. The read time is recorded
 before the read, so a read that outlasts the tick still rotates the card back. A
 card whose clear write was refused gets no priority. It keeps an in-memory streak per
-card (run id, card id, card `updatedAt`):
+card (run id, card id, and the card's `updatedAt` and `touchedAt`):
 
 | Read or round | Streak |
 | --- | --- |
@@ -109,7 +109,7 @@ card (run id, card id, card `updatedAt`):
 | `ok` or `unknown` | Reset this card to 0. The round goes on, so one card that keeps failing cannot stop others from clearing. |
 | The merged-PR lookup fails or is rate-limited (a GitHub outage) | Every streak in the project resets. |
 | The tick goes stale (30 s budget) | Reading stops. The card whose read outlasted the tick resets to 0, so it loses its priority; no other count changes. |
-| Card updated (`updatedAt` changed) | Restart at this read. |
+| Card written again (`updatedAt` or `touchedAt` changed) | Restart at this read. |
 
 So "two in a row" means two reads of the card with no `ok` or `unknown` read, no
 read of it that outlasted a tick, and no outage between them, and a clear already earned in a round is written even
@@ -152,7 +152,7 @@ A delayed redelivery reads the reason from `outcomeSummary`.
 | One card's read fails every round | That card never counts; the other cards still clear. |
 | Submit without a branch; the branch read fails | `merge_unavailable`; no merge. |
 | Open card in `submitting` | Not read, not counted, never cleared by the sweep. |
-| Card turns `submitting` during the read | Clear is skipped: the write re-reads the card under the family claim and requires `phase: 'open'` and the same `updatedAt`. |
+| Card turns `submitting` during the read | Clear is skipped: the write re-reads the card under the family claim and requires `phase: 'open'` and the same `updatedAt` and `touchedAt`. |
 | Agent updates the card (same key) between rounds | Streak restarts. |
 | PR merged | Merged pass clears it with the merged notice; the re-check does not count it. |
 | PR is the run's Pending Finish PR | Skipped, as in the merged pass. |
@@ -164,5 +164,5 @@ A delayed redelivery reads the reason from `outcomeSummary`.
 | Path | Locks or claims taken, in order | Owner check, missing or unreadable record |
 | --- | --- | --- |
 | Sweep re-check read | None; reads the run record, then the forge. | Missing or archived run: skipped. |
-| Sweep clear | `claimFamilies([familyOf(run)])`, then re-read the run and the card. | Foreign-claimed, missing, archived run, card not `open` or `updatedAt` changed: no write. A refused write keeps the streak, so the next blocked read retries. |
+| Sweep clear | `claimFamilies([familyOf(run)])`, then re-read the run and the card. | Foreign-claimed, missing, archived run, card not `open`, or `updatedAt` or `touchedAt` changed: no write. A refused write keeps the streak, so the next blocked read retries. |
 | `squawk_action set` | Unchanged (forge read before the family revalidation). | Unchanged. |

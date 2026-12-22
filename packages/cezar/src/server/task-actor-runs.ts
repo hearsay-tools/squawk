@@ -412,11 +412,11 @@ export function submitTaskActorCard(
   actor: TaskSessionActor,
   id: string,
   cardId: string,
-  values: SubmitCardRequest['values'],
+  submission: SubmitCardRequest,
   deps?: CardExecutionDeps,
 ) {
   authorizeTaskActorCard(project, caller, id, cardId, 'submit');
-  return executeCardSubmit(project, id, cardId, values, actor, deps);
+  return executeCardSubmit(project, id, cardId, submission, actor, deps);
 }
 
 export function dismissTaskActorCard(

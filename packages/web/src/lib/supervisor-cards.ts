@@ -1,4 +1,5 @@
 import {
+  CARD_CHANGED_CODE,
   cardFieldSchema,
   isOpenCardPhase,
   type CardField,
@@ -232,6 +233,70 @@ export function initialCardValues(fields: readonly CardField[]): Record<string, 
   return values
 }
 
+/** A person's edit of one field, with the field as it was drawn at the edit. */
+export interface CardFieldEdit {
+  field: CardField
+  value: unknown
+}
+
+type ChoiceCardField = Extract<CardField, { type: 'single_select' | 'multi_select' }>
+
+const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/** An engine field also reports the default that its pills resolved to, which is no edit. */
+function isEngineDefault({ field, value }: CardFieldEdit): boolean {
+  return field.type === 'engine' && sameEngineValue(value, engineFieldDefaults(field))
+}
+
+/** True when a toggle or an engine field still asks the same. */
+function sameQuestion(was: CardField, now: CardField): boolean {
+  const words = (field: CardField) => [field.label, 'description' in field ? field.description : undefined]
+  return sameJson(words(was), words(now))
+}
+
+function sameChoice(was: ChoiceCardField, now: ChoiceCardField): boolean {
+  return was.label === now.label && sameJson(was.options, now.options)
+}
+
+/** Chosen options stay only while label and options are the same; typed text stays while the field takes it. */
+function keptChoice(was: ChoiceCardField, now: ChoiceCardField, value: unknown): unknown {
+  if (was.type !== now.type) return undefined
+  if (sameChoice(was, now)) return value
+  const options = new Set(was.options.map((option) => option.value))
+  const typed = [value].flat().map(String).filter((entry) => entry !== '' && !options.has(entry))
+  if (!now.allowFreeText || typed.length === 0) return undefined
+  return now.type === 'multi_select' ? [...new Set([...(now.defaultValues ?? []), ...typed])] : typed[0]
+}
+
+/**
+ * The value an edit still gives `now`, which can differ from the field that the person edited: the
+ * agent can replace an open card. Undefined takes the new default. Typed text stays while its field
+ * exists. A choice, toggle or engine pick answers its own label and options only.
+ */
+function keptEdit(edit: CardFieldEdit, now: CardField): unknown {
+  const { field: was, value } = edit
+  if (isEngineDefault(edit)) return undefined
+  if (was.type === 'single_select' || was.type === 'multi_select') {
+    return now.type === 'single_select' || now.type === 'multi_select' ? keptChoice(was, now, value) : undefined
+  }
+  if (was.type !== now.type) return undefined
+  return now.type === 'text' || sameQuestion(was, now) ? value : undefined
+}
+
+/** The form values of a card: the field defaults, and over them the edits that still answer their field. */
+export function cardFormValues(
+  fields: readonly CardField[],
+  edits: Readonly<Record<string, CardFieldEdit>> | undefined,
+): Record<string, unknown> {
+  const values = initialCardValues(fields)
+  for (const field of fields) {
+    const edit = edits?.[field.id]
+    const kept = edit ? keptEdit(edit, field) : undefined
+    if (kept !== undefined) values[field.id] = kept
+  }
+  return values
+}
+
 /** True when any required text or choice field is missing a non-empty value. */
 export function hasMissingRequiredField(
   fields: readonly CardField[],
@@ -266,8 +331,17 @@ export function describeResumeRefusal(refusal: CardResumeRefusal, cardTitle: str
   }
 }
 
+/** Said once when an agent replaced the content of a card that is on the screen, or a submit was refused for it. */
+export const CARD_CHANGED_NOTICE = 'This card changed. Check it before you submit.'
+
+/** True for the refusal of a submit of content that is not the card's any more. */
+export function isCardChangedError(error: unknown): boolean {
+  return error instanceof ApiError && error.code === CARD_CHANGED_CODE
+}
+
 /** Actionable error text for failed card submit/dismiss requests (never discards operator input). */
 export function describeCardActionError(error: unknown, action: 'submit' | 'dismiss'): string {
+  if (isCardChangedError(error)) return CARD_CHANGED_NOTICE
   if (error instanceof ApiError) {
     if (error.status === 0) {
       return 'Cannot reach the Squawk server. Your input is kept; check your connection and try again.'

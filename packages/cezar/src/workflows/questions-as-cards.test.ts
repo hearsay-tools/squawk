@@ -17,6 +17,7 @@ import { MAX_AUTO_CONTINUES } from './run.ts';
 import { stateOf } from './run-states.ts';
 import { LIVE_SESSION_PICK_REFUSAL } from './run/pending-question-answer.ts';
 import { controlledWire, manager, parent, restart, root, store, toolGenerationOf, until, useWorkerWaitFixture } from './worker-wait-core.testkit.ts';
+import { submitAsShown } from './run/submit-card.testkit.ts';
 
 sealTestRunners(claudeRunner);
 
@@ -116,7 +117,7 @@ describe('questions as cards (hearsay-tools/squawk#5226)', () => {
     const second = await opened(run.id, ask('Docs', 'Update the docs?'));
     release();
     await until(() => stateOf(store.getRun(run.id)!) === 'waiting:card');
-    const submitted = await manager.submitCard(run.id, first.cardId, { q_0: 'Yes' }, OPERATOR_ACTOR);
+    const submitted = await submitAsShown(manager, store, run.id, first.cardId, { q_0: 'Yes' }, OPERATOR_ACTOR);
     expect(submitted).toMatchObject({ submitted: true, resumed: false });
     expect(stateOf(store.getRun(run.id)!)).toBe('waiting:card');
     const secondSeq = questionCards(run.id).find((card) => card.id === second.cardId)!.payload.askSeq as number;
@@ -136,7 +137,7 @@ describe('questions as cards (hearsay-tools/squawk#5226)', () => {
     release();
     await until(() => stateOf(store.getRun(run.id)!) === 'waiting:card');
     const seqOf = (cardId: string) => questionCards(run.id).find((card) => card.id === cardId)!.payload.askSeq as number;
-    await manager.submitCard(run.id, first.cardId, { q_0: 'Yes' }, OPERATOR_ACTOR);
+    await submitAsShown(manager, store, run.id, first.cardId, { q_0: 'Yes' }, OPERATOR_ACTOR);
     expect(manager.answerPendingQuestion(run.id, { text: 'Docs: No', source: 'user', askSeq: seqOf(second.cardId) })).toMatchObject({ ok: true });
     const answers = store.eventLog.readEvents(run.id).filter((event) => event.type === 'user-message' || event.type === 'human-input-delivered')
       .map((event) => event.type === 'user-message' ? { type: event.type, text: event.text } : { type: event.type, askSeq: event.askSeq, source: event.source });
@@ -174,7 +175,7 @@ describe('questions as cards (hearsay-tools/squawk#5226)', () => {
     release();
     await until(() => stateOf(store.getRun(run.id)!) === 'waiting:card');
     store.updateRun(run.id, { automaticWakes: MAX_AUTO_CONTINUES, waitDeliveryFailures: 2 });
-    expect(await manager.submitCard(run.id, first.cardId, { q_0: 'Yes' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true });
+    expect(await submitAsShown(manager, store, run.id, first.cardId, { q_0: 'Yes' }, OPERATOR_ACTOR)).toMatchObject({ submitted: true });
     expect(store.getRun(run.id)).toMatchObject({ automaticWakes: 0, waitDeliveryFailures: undefined });
     await until(() => Boolean(store.getRun(run.id)?.lastWaits?.some((wait) => wait.id === first.waitId && wait.phase === WAIT_PHASE.delivered)));
   });
@@ -285,7 +286,7 @@ describe('questions as cards (hearsay-tools/squawk#5226)', () => {
     expect(barrier(run.id)).toMatchObject({ id: first.waitId, cardIds: [manualCard.id] });
     expect(barrier(run.id)?.outcomes ?? []).toHaveLength(0);
 
-    expect(await manager.submitCard(run.id, manualCard.id, { note: 'Approved' }, OPERATOR_ACTOR))
+    expect(await submitAsShown(manager, store, run.id, manualCard.id, { note: 'Approved' }, OPERATOR_ACTOR))
       .toMatchObject({ submitted: true, resumed: true });
     await until(() => Boolean(store.getRun(run.id)?.lastWaits?.some((wait) => wait.id === first.waitId && wait.phase === WAIT_PHASE.delivered)));
     const delivered = store.getRun(run.id)!.lastWaits!.find(
@@ -298,7 +299,7 @@ describe('questions as cards (hearsay-tools/squawk#5226)', () => {
     const answerGate = join(root, `answer-${randomUUID()}`);
     const { run, wire, manualCard, first, askSeq } = await setupManualAndAsk(answerGate);
 
-    expect(await manager.submitCard(run.id, manualCard.id, { note: 'Approved first' }, OPERATOR_ACTOR))
+    expect(await submitAsShown(manager, store, run.id, manualCard.id, { note: 'Approved first' }, OPERATOR_ACTOR))
       .toMatchObject({ submitted: true, resumed: false });
     expect(manager.answerPendingQuestion(run.id, {
       text: 'human answer mock:hold',

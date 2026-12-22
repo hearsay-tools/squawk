@@ -18,6 +18,7 @@ import {
   PULL_REQUEST_BRIEF_LIMITS,
   pullRequestBriefSchema,
   pullRequestCardViewPropsSchema,
+  submitCardRequestSchema,
   supervisorCardSummarySchema,
   toSupervisorCardSummary,
   validateCardPolicy,
@@ -145,6 +146,16 @@ describe('Supervisor Cards contract', () => {
     expect(runIndexEntrySchema.parse({ projectId: 'p1', ...projected }).openCards).toHaveLength(1);
   });
 
+  it('names the content version of a card in list summaries, and needs it on a submit', () => {
+    const card = makeCard(1, { updatedAt: '2026-12-06T11:00:00.000Z' });
+    const entry = runIndexEntrySchema.parse({ projectId: 'p1', ...toRunSummary(makeRunRecord({ cards: [card] })) });
+    expect(entry.openCards?.[0]?.updatedAt).toBe(card.updatedAt);
+    expect(submitCardRequestSchema.parse({ updatedAt: card.updatedAt })).toEqual({ updatedAt: card.updatedAt });
+    for (const body of [{}, { values: {} }, { updatedAt: '' }, { updatedAt: 1 }]) {
+      expect(submitCardRequestSchema.safeParse(body).error?.issues[0]?.message).toContain('reload the page');
+    }
+  });
+
   it('keeps the original card creation time in run summaries and index entries', () => {
     const card = makeCard(1, { updatedAt: '2026-12-06T11:00:00.000Z' });
     const summary = toRunSummary(makeRunRecord({ cards: [card] }));
@@ -208,7 +219,7 @@ describe('Supervisor Cards contract', () => {
     });
   });
 
-  it('reads saved index entries whose card summaries predate createdAt and preview', () => {
+  it('reads saved index entries whose card summaries predate createdAt, updatedAt and preview', () => {
     const summary = toRunSummary(makeRunRecord());
     const { id, kind, authority, blocking, notify, title } = makeCard(1);
     const openCards = [{ id, kind, authority, blocking, notify, phase: CARD_OPEN, title }];

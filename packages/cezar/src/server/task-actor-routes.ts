@@ -329,7 +329,7 @@ export function createTaskActorCardRoutes(projectForge: ProjectForgeResolver = r
             c.get('actor'),
             c.req.param('id'),
             c.req.param('cardId'),
-            c.req.valid('json').values,
+            c.req.valid('json'),
             { projectForge },
           ),
           200,

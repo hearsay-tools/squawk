@@ -55,7 +55,7 @@ export function CardFieldsGrid({
         value={values[field.id]}
         disabled={disabled}
         projectId={projectId}
-        engineDraftKey={cardId ? `${cardId}:${field.id}` : undefined}
+        engineDraftKey={cardId ? `${cardId}:${field.id}:${field.label}` : undefined}
         onChange={(next) => onFieldChange(field.id, next)}
         onReadyChange={(ready) => onEngineReady(field.id, ready)}
       />

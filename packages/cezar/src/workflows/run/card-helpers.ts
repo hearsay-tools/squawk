@@ -1,11 +1,14 @@
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import {
+  CARD_CHANGED_CODE,
   CARD_OUTCOME_SUMMARY_MAX,
   pruneClosedCards,
   supervisorCardSchema,
   type CardDeliveryPending,
   type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
+import { isTaskActor, type TaskActor } from '../../core/task-actor-policy.ts';
 import { uuidFrom } from '../../core/uuid-from.ts';
 import type { RunWrites } from '../../runs/ports.ts';
 import {
@@ -47,6 +50,35 @@ export class CardActionError extends Error {
   }
 }
 
+/** Now, or one millisecond after `previous` when the clock has not passed it. */
+export function laterTimestamp(previous: string | undefined): string {
+  const after = previous === undefined ? Number.NaN : Date.parse(previous) + 1;
+  return new Date(Number.isNaN(after) ? Date.now() : Math.max(Date.now(), after)).toISOString();
+}
+
+/** A card whose submit ended without a result: open again, with the same content version. */
+export function reopenedCard(card: SupervisorCard): SupervisorCard {
+  return { ...stripSubmitScratch(card), phase: 'open', touchedAt: laterTimestamp(card.touchedAt) };
+}
+
+/** What a person reads and decides on, as it is saved. */
+function cardContent({ title, context, attachments, payload, blocking, notify, pr }: SupervisorCard): unknown {
+  return JSON.parse(JSON.stringify({ title, context, attachments, payload, blocking, notify, pr }));
+}
+
+export function sameCardContent(a: SupervisorCard, b: SupervisorCard): boolean {
+  return isDeepStrictEqual(cardContent(a), cardContent(b));
+}
+
+/** Refuse a submit of content that is not the card's. A parent task must read the card again, so
+ *  the refusal says where, and never names the new `updatedAt`. */
+export function assertCardAsRead(card: SupervisorCard, readUpdatedAt: string, runId: string, actor: TaskActor): void {
+  if (card.updatedAt === readUpdatedAt) return;
+  throw new CardActionError(409, CARD_CHANGED_CODE, isTaskActor(actor)
+    ? `This card changed after you read it. Nothing was submitted. Read it again with GET /runs/${runId} before you decide.`
+    : 'This card changed after you read it. Nothing was submitted. Check it before you submit.');
+}
+
 /** The first problem of a refused value, with the name of its field. */
 export function firstIssueText(error: z.ZodError): string {
   const issue = error.issues[0];
@@ -86,7 +118,8 @@ export function formatWorkerCardNotice(workerId: string, card: SupervisorCard): 
   const lines = [
     `Your supervised task ${workerId} opened a supervisor card (${card.id}, kind: ${card.kind}): "${card.title}".`,
     ...(card.context?.trim() ? [`Context: ${card.context.trim().slice(0, 600)}`] : []),
-    `Submit or dismiss it via POST /runs/${workerId}/cards/${card.id}/submit or /dismiss.`,
+    `Submit it with POST /runs/${workerId}/cards/${card.id}/submit and the body {"updatedAt":"${card.updatedAt}","values":{…}}, or dismiss it with POST /runs/${workerId}/cards/${card.id}/dismiss.`,
+    `updatedAt names the content you read. When the card changed since, the submit is refused with ${CARD_CHANGED_CODE}: read the card again with GET /runs/${workerId}.`,
   ];
   return lines.join('\n');
 }

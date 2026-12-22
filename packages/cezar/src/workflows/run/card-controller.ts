@@ -16,6 +16,7 @@ import {
   type SquawkActionClearRequest,
   type SquawkActionRequest,
   type SquawkActionSetRequest,
+  type SubmitCardRequest,
   type SubmitCardResponse,
   type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
@@ -37,6 +38,7 @@ import { isNativeQuestionCard, questionCardAskSeq } from '../../core/question-ca
 import { isAgentQuestionCard, recordQuestionAnswer } from './question-cards.ts';
 import { isTaskActor, type TaskActor } from '../../core/task-actor-policy.ts';
 import { RUN_IN_USE_ELSEWHERE } from '../../runs/run-claims-topic.ts';
+import { redactPatch } from '../../runs/record-write-rules.ts';
 import type { RunRecord } from '../../runs/store.ts';
 import { supervisedRunsOf } from '../../runs/supervised.ts';
 import { familyRecordIdOf, supervisorIdOf } from '../../runs/task-rights.ts';
@@ -65,10 +67,14 @@ import {
 import {
   CardActionError,
   LIVE_STATUSES,
+  assertCardAsRead,
   cardOutcomeNoticeId,
   deliveryIntentFor,
   firstIssueText,
   isPlainRecord,
+  laterTimestamp,
+  reopenedCard,
+  sameCardContent,
   stripDeliveryPending,
   stripSubmitScratch,
   supervisorCardNoticeId,
@@ -243,12 +249,11 @@ export class CardController {
       matched: SupervisorCard | undefined;
       pr?: CardPullRequestIdentity | undefined;
     },
-    now: string,
   ): SupervisorCard {
     const { matched, kindDef, payload, blocking, notify, pr } = validated;
     if (matched) {
       const { context: _prevContext, attachments: _prevAttachments, pr: _prevPr, ...base } = matched;
-      return {
+      const next: SupervisorCard = {
         ...base,
         title: request.title,
         ...(request.context !== undefined ? { context: request.context } : {}),
@@ -257,9 +262,14 @@ export class CardController {
         blocking,
         notify,
         ...(pr ? { pr } : {}),
-        updatedAt: now,
       };
+      // The saved card is redacted, so the new one is compared as it would be saved.
+      const asSaved = redactPatch({ cards: [next] }, (text) => this.context.store.redaction.redactText(text)).cards![0]!;
+      return sameCardContent(asSaved, matched)
+        ? { ...next, touchedAt: laterTimestamp(matched.touchedAt) }
+        : { ...next, updatedAt: laterTimestamp(matched.updatedAt) };
     }
+    const now = new Date().toISOString();
     return {
       id: randomUUID(),
       ...(request.key !== undefined ? { key: request.key } : {}),
@@ -344,7 +354,7 @@ export class CardController {
     const { pr } = prepared;
     const { matched } = validated;
     const existingCards = run.cards ?? [];
-    const baseCard = this.buildNextCard(run, request, { ...validated, pr }, new Date().toISOString());
+    const baseCard = this.buildNextCard(run, request, { ...validated, pr });
     let nextCard = baseCard;
     let downgradedBlockingId: string | undefined;
     if (validated.blocking) {
@@ -452,11 +462,15 @@ export class CardController {
     );
   }
 
-  /** Submit a card (`POST /runs/:id/cards/:cardId/submit`). Caller already authorized the actor. */
+  /**
+   * Submit a card (`POST /runs/:id/cards/:cardId/submit`). Caller already authorized the actor.
+   * `submission.updatedAt` is the card as it was read: other content is refused with `card_changed`,
+   * at entry and again after the kind's own reads.
+   */
   async submitCard(
     runId: string,
     cardId: string,
-    values: Record<string, unknown> | undefined,
+    submission: SubmitCardRequest,
     actor: TaskActor,
     opts?: CardSubmitOptions,
   ): Promise<SubmitCardResponse> {
@@ -464,6 +478,7 @@ export class CardController {
     const initial = this.requireClaimedRun(runId);
     const card = this.requireCard(initial, cardId);
     this.assertCardSubmittable(card);
+    assertCardAsRead(card, submission.updatedAt, runId, actor);
     const kindDef = cardKind(card.kind);
     if (!kindDef) throw new CardActionError(409, 'unknown_card_kind', `Card kind "${card.kind}" is not registered.`);
 
@@ -471,7 +486,7 @@ export class CardController {
     if (!parsedInput.success) {
       throw new CardActionError(409, 'invalid_card_payload', 'Stored card payload is invalid.');
     }
-    const parsedSubmit = kindDef.submitSchema.safeParse(values ?? {});
+    const parsedSubmit = kindDef.submitSchema.safeParse(submission.values ?? {});
     if (!parsedSubmit.success) {
       const issue = parsedSubmit.error.issues[0];
       throw new CardActionError(400, 'invalid_request', `Invalid submit values: ${issue?.message ?? 'validation failed'}`);
@@ -489,19 +504,7 @@ export class CardController {
     const claimed = this.requireClaimedRun(runId);
     const currentCard = this.requireCard(claimed, cardId);
     this.assertCardSubmittable(currentCard);
-    if (
-      currentCard.updatedAt !== card.updatedAt
-      || currentCard.kind !== card.kind
-      || currentCard.blocking !== card.blocking
-      || currentCard.notify !== card.notify
-      || JSON.stringify(currentCard.payload) !== JSON.stringify(card.payload)
-    ) {
-      throw new CardActionError(
-        409,
-        'incompatible_state',
-        'Card changed while preparing submission; review the updated card and try again.',
-      );
-    }
+    assertCardAsRead(currentCard, submission.updatedAt, runId, actor);
 
     this.addActiveSubmit(runId, cardId);
     try {
@@ -797,13 +800,12 @@ export class CardController {
     const run = this.context.store.getRun(runId);
     if (!run || !run.cards?.length) return;
     let changed = false;
-    const now = new Date().toISOString();
     const nextCards = run.cards.map((card) => {
       if (card.phase !== 'submitting' || this.isSubmitActiveInProcess(runId, card.id)) return card;
       const def = cardKind(card.kind);
       if (def?.reconcileSubmitting) return card;
       changed = true;
-      return { ...stripSubmitScratch(card), phase: 'open' as const, updatedAt: now };
+      return reopenedCard(card);
     });
     if (changed) this.persistCards(runId, nextCards);
   }
@@ -903,7 +905,6 @@ export class CardController {
       submitStartedAt: claim.submitStartedAt,
       submittedValues: claim.submittedValues,
       ...(claim.effectiveTarget !== undefined ? { effectiveTarget: claim.effectiveTarget } : {}),
-      updatedAt: claim.submitStartedAt,
     };
     const nextCards = (current.cards ?? []).map((entry) => (entry.id === cardId ? submitting : entry));
     const committed = this.persistCards(run.id, nextCards);
@@ -916,13 +917,7 @@ export class CardController {
     const card = run.cards.find((entry) => entry.id === cardId);
     if (!card || card.phase !== 'submitting') return;
     if (expectedToken !== undefined && card.submitToken !== expectedToken) return;
-    const now = new Date().toISOString();
-    const reverted: SupervisorCard = {
-      ...stripSubmitScratch(card),
-      phase: 'open',
-      updatedAt: now,
-    };
-    this.persistCards(runId, run.cards.map((entry) => (entry.id === cardId ? reverted : entry)));
+    this.persistCards(runId, run.cards.map((entry) => (entry.id === cardId ? reopenedCard(card) : entry)));
   }
 
   private commitSubmitted(

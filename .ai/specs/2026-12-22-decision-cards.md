@@ -83,8 +83,9 @@ brief: z.object({
 - Callers updated in the same change: the guidance payload example (`guidance.ts:16–19`), `MERGE_HINT`
   (`pr-wait-kind.ts:44`), the auto-merge skill recipe (`.ai/skills/auto-merge/SKILL.md:71–99`), the
   campaign relay (`campaign/references/epic-mode.md:16–17, 140`), mocks and examples.
-  `brief_required`, `attachment_not_found` and `card_changed` join `squawkActionErrorCodeSchema`
-  (`contract/src/cards.ts:250`). Breaking (`!`): a call valid today is refused.
+  `brief_required` and `attachment_not_found` join `squawkActionErrorCodeSchema`
+  (`contract/src/cards.ts:250`). `card_changed` does not: it refuses a submit, not a
+  `squawk_action` call. It is the shared constant `CARD_CHANGED_CODE`. Breaking (`!`): a call valid today is refused.
 - Guidance text gains: "Fill `brief` so the owner can decide in a minute: one-sentence summary, what
   they must judge (or nothing), how you verified it, the risk, open findings. Squawk adds checks,
   size, areas and reviews; do not repeat them. Name a finding or a follow-up with
@@ -183,6 +184,38 @@ An agent can replace a card's content with a new `set` after the operator read i
 carries the card's `updatedAt` as the operator saw it. The controller refuses a submit whose value
 differs with `card_changed`, and the cockpit redraws the card. This applies to every card kind; the
 generic grid, the question card and the new views all send it.
+
+- **Content version.** `updatedAt` is the version of an open card's content: title, context,
+  attachments, payload, `blocking`, `notify` and `pr`. Only a `set` with other content moves it, and
+  always forward, also within one millisecond. A `set` with the same content is accepted and keeps
+  it. A write that changes only the card's state keeps it: a submit that starts or ends open, a
+  restart, a native question that becomes an ordinary one. So a person can submit an unchanged card
+  again after any of these.
+- **Check.** `updatedAt` is required on every submit. The controller compares it before it validates
+  the values, and again after the kind's own reads, before the card turns `submitting`. A refusal
+  writes nothing. A dismiss carries no version.
+- **A parent task** that submits its worker's card follows the same rule. Its notice names the
+  version. The refusal does not name the new version: the parent must read the card again. An answer
+  by question number (`hsq worker answer`, `askSeq`) names one question and carries no version.
+- **Pull request sweep.** `touchedAt` says when Squawk last wrote an open card without new content.
+  The sweep ([Merge card checks itself](2026-12-12-merge-card-checks-itself.md)) compares both
+  values, so a read that began before a submit cannot clear the card after it, and the streak still
+  restarts.
+- **Lists.** A card summary carries `updatedAt`; a summary saved before it has none. The one-click
+  button in a list names the older of the row's version and the full card's version. After a change
+  or a refusal, and when the two versions differ, the row shows the notice and a merge button becomes
+  **Review**, which opens the card. **Done** on a `manual` card stays.
+- **Notice.** The cockpit says "This card changed. Check it before you submit." after a refusal, and
+  also when the content of a card on the screen changes. It does not show on the first draw or for a
+  state change, it does not block the submit, and it does not move the focus. A screen reader hears
+  it once. It goes away when the person edits an answer, submits or leaves the card.
+- **One source.** A question card draws the question and the context that the card holds. The
+  transcript keeps the text that was asked first, and gives only the place and the time.
+- **What the person entered.** Typed text stays while a text field with the same id exists. A choice,
+  a toggle or an engine pick stays only while its label, description and options are the same; else the field
+  takes the new default. A field that the person did not edit always takes the new default, such as
+  **Expected head SHA** on a merge card. An answer to a question follows that question when the
+  agent adds, removes or moves questions.
 
 ### Clear
 

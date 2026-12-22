@@ -91,13 +91,21 @@ export function threadAskFromQuestionCard(
   }
 }
 
-function resolveQuestionCardAsk(
+/**
+ * The ask that a `question` card draws. Its transcript entry `live` gives the place and the state;
+ * the card gives the words, because the agent can replace them after it asked, and a submit names
+ * the content of the card.
+ */
+export function questionCardAsk(
   card: SupervisorCard,
   run: Pick<ApiRun, 'delegation'> | undefined,
-  host: CardViewHost | undefined,
+  live: ThreadAsk | undefined,
 ): ThreadAsk | undefined {
-  if (host?.ask && matchesQuestionCardAsk(card, host.ask)) return host.ask
-  return threadAskFromQuestionCard(card, run)
+  const fromCard = threadAskFromQuestionCard(card, run)
+  if (!live || !matchesQuestionCardAsk(card, live)) return fromCard
+  if (!fromCard) return live
+  const { context: _asked, ...entry } = live
+  return { ...entry, questions: fromCard.questions, ...(fromCard.context !== undefined ? { context: fromCard.context } : {}) }
 }
 
 function questionPayloadFields(payload: Record<string, unknown>): CardField[] {
@@ -307,7 +315,7 @@ function QuestionCardView({
   compact,
   host,
 }: CardViewProps<Record<string, never>>) {
-  const ask = resolveQuestionCardAsk(card, run, host)
+  const ask = questionCardAsk(card, run, host?.ask)
   if (!ask) return null
 
   const effectiveDelivery: AskAnswerDelivery = host?.replyDelivery
@@ -385,7 +393,7 @@ export const questionView: CardViewDefinition<Record<string, never>> = {
   id: 'question',
   propsSchema: emptyCardViewPropsSchema,
   frame: 'own',
-  canRender: (card, host) => Boolean(resolveQuestionCardAsk(card, undefined, host)),
+  canRender: (card, host) => Boolean(questionCardAsk(card, undefined, host?.ask)),
   coversHostAsk: coversQuestionCardAsk,
   fallbackFields: (card) => (card.kind === 'question' ? questionPayloadFields(card.payload) : undefined),
   Open: QuestionCardView,
