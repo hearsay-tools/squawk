@@ -7,7 +7,7 @@ import {
   type CockpitSettingsSection,
 } from '@open-mercato/cezar-contract/cockpit-items';
 import { claimedHttpHandlers, type HttpRouteDefinition } from '../http-route-registry.ts';
-import { createKeyedRegistry } from '../registry.ts';
+import { createKeyedRegistry, detachedChecksActive } from '../registry.ts';
 import { byOrderAndId, COCKPIT_PLACES_BOOT_HINT, isPlaceEnabled, isSyncFunction } from './primitives.ts';
 
 type SettingsItem = CockpitSettingsSection | CockpitSettingsEmbeddedField;
@@ -80,7 +80,7 @@ function stageSettingsGroup<T extends SettingsItem>(
 ) {
   const pending = new Map<string, SettingsEntry<T>>();
   const methods = new Map(handlers.map(r => [r.path, r.method]));
-  if (target.peekKeys().length + definitions.length > limit) throw new Error('Too many cockpit settings entries');
+  if ((detachedChecksActive() ? 0 : target.peekKeys().length) + definitions.length > limit) throw new Error('Too many cockpit settings entries');
   for (const { enabled, ...data } of definitions) {
     const parsed = parse(data.kind === 'fields' ? { ...data, writeMethod: methods.get(data.writeRoute) } : data);
     if (!parsed.data || 'writeMethod' in data || (enabled !== undefined && !isSyncFunction(enabled))) {

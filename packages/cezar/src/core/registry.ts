@@ -6,6 +6,33 @@ interface RegistryOptions {
   bootHint: string;
 }
 
+let detachedChecks = false;
+
+/** Whether `withDetachedChecks` is running. A registry's side table then skips its comparison with live owners. */
+export function detachedChecksActive(): boolean { return detachedChecks; }
+
+/**
+ * Run `fn` with every registry check detached from this process's registrations: a check keeps its
+ * shape and reserved-key rules, and skips the comparison with live entries and the sealed state.
+ * Registering inside `fn` throws. `fn` must be synchronous (a returned promise throws), and a
+ * nested call throws and leaves the outer scope active.
+ */
+export function withDetachedChecks<T>(fn: () => T): T {
+  if (detachedChecks) throw new Error('Detached registry checks do not nest.');
+  detachedChecks = true;
+  try {
+    const result = fn();
+    if (typeof (result as { then?: unknown } | null | undefined)?.then === 'function') {
+      // Consume a rejection so the refused promise cannot end the process.
+      void Promise.resolve(result).catch(() => undefined);
+      throw new Error('Detached registry checks must be synchronous: the callback returned a promise.');
+    }
+    return result;
+  } finally {
+    detachedChecks = false;
+  }
+}
+
 function lifecycle({ name, bootHint }: RegistryOptions) {
   let sealed = false;
   return {
@@ -13,6 +40,9 @@ function lifecycle({ name, bootHint }: RegistryOptions) {
     isSealed: () => sealed,
     assertReadable() {
       if (!sealed) throw new Error(`${name} is unsealed: ${bootHint}`);
+    },
+    assertAttached() {
+      if (detachedChecks) throw new Error(`${name}: nothing may register while detached registry checks run.`);
     },
     assertWritable() {
       if (sealed) throw new Error(`${name} is sealed: register every entry before sealing. ${bootHint}`);
@@ -28,6 +58,7 @@ export function createKeyedRegistry<K extends string, V>(options: RegistryOption
   /** Throws what `register` would throw, without writing. True when the entry is new. */
   function check(key: K, value: V): boolean {
     if (reserved.has(key)) throw new Error(`${options.name}: reserved legacy key '${key}'.`);
+    if (detachedChecks) return true;
     if (entries.has(key)) {
       if (entries.get(key) === value) return false;
       throw new Error(`${options.name}: conflicting registration for '${key}'.`);
@@ -40,6 +71,7 @@ export function createKeyedRegistry<K extends string, V>(options: RegistryOption
     isSealed: state.isSealed,
     check(key: K, value: V): void { check(key, value); },
     register(key: K, value: V) {
+      state.assertAttached();
       if (check(key, value)) entries.set(key, value);
     },
     get(key: K) { state.assertReadable(); return entries.get(key); },
@@ -61,9 +93,11 @@ export function createListRegistry<V>(options: RegistryOptions) {
     isSealed: state.isSealed,
     /** Throws what `register` would throw, without writing. */
     check(item: V): void {
+      if (detachedChecks) return;
       if (!items.some(value => value === item)) state.assertWritable();
     },
     register(item: V) {
+      state.assertAttached();
       if (items.some(value => value === item)) return;
       state.assertWritable();
       items.push(item);
@@ -80,6 +114,7 @@ export function createSingleRegistry<V>(options: RegistryOptions) {
     seal: state.seal,
     isSealed: state.isSealed,
     register(value: V) {
+      state.assertAttached();
       if (entry) {
         if (entry.value === value) return;
         throw new Error(`${options.name}: a different value is already registered.`);

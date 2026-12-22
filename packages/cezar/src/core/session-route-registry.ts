@@ -12,7 +12,7 @@ import type { ProviderStatusResponse } from '@open-mercato/cezar-contract/worksp
 import type { RunnerModelCatalog } from './runner-model-catalog.ts';
 import type { Caller } from './session-credentials.ts';
 import type { SessionProject } from './session-controller.ts';
-import { createKeyedRegistry } from './registry.ts';
+import { createKeyedRegistry, detachedChecksActive } from './registry.ts';
 
 /** Authenticated session route environment provided by `CoreSessionController`. */
 export interface SessionRouteEnv {
@@ -67,6 +67,7 @@ function checkShape(definition: SessionRouteDefinition): void {
 }
 
 function checkPrefixConflict(definition: SessionRouteDefinition): void {
+  if (detachedChecksActive()) return;
   const owner = prefixOwners.get(definition.prefix);
   if (owner && owner !== definition) {
     throw new Error(`Session routes: prefix '${definition.prefix}' is already registered by '${owner.id}'.`);

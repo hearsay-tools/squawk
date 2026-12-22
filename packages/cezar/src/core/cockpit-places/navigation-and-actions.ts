@@ -9,7 +9,7 @@ import {
   type CockpitPageAction,
   type CockpitTaskLine,
 } from '@open-mercato/cezar-contract/cockpit-items';
-import { createKeyedRegistry, runPluginSeam, warnPluginOnce } from '../registry.ts';
+import { createKeyedRegistry, detachedChecksActive, runPluginSeam, warnPluginOnce } from '../registry.ts';
 import type { RegisteredScreen } from './hosted-assets.ts';
 import {
   byOrderAndId,
@@ -100,7 +100,7 @@ export function prepareNavigationAndActions(
       throw new Error(`Cockpit navigation: '${item.id}' needs its own ${item.scope} screen for '${item.target.path}'.`);
     }
     const key = `${item.scope}:${item.target.path}`;
-    if (claimedDestinations.has(key) || pendingDestinations.has(key)) {
+    if ((!detachedChecksActive() && claimedDestinations.has(key)) || pendingDestinations.has(key)) {
       throw new Error(`Cockpit navigation: conflicting destination '${key}'.`);
     }
     pendingDestinations.add(key);

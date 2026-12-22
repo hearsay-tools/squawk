@@ -3,21 +3,20 @@
  * 2026-12-21-installable-plugins § 6.1, ADR 0087). `createPluginTestHost` runs one plugin's setup
  * against a private staging api and serves what it registered from an isolated cockpit app: a
  * sandbox Home and project in a new temp directory, its own run store, and route, live topic,
- * server-hook and capability lists passed to `createApp`. It never registers into, checks or
- * seals the process-wide registries, and never reads or writes the real Squawk home.
+ * server-hook and capability lists passed to `createApp`. It never registers into, compares
+ * with or seals the process-wide registries, and never reads or writes the real Squawk home.
  *
  * The host has no HTTP listener: `cockpitOrigin` resolves to `''` and `onServerStart` does not run.
  * Server hooks, route bundles, topic publishers and capabilities run as they run for an installed
  * plugin; the kit itself evaluates navigation, task tabs, screens and components from the staged
  * definitions. Everything reads `process.env`, as the product does. A host serves one project.
  *
- * The kit does not yet run the product's registration validation, so a definition the product
- * rejects can pass in the kit (hearsay-tools/squawk#5673).
+ * A plugin that takes a name core registers (an agent tool, step kind, CLI command or wait kind)
+ * passes in the kit, and the product refuses it (hearsay-tools/squawk#5681).
  */
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { CapabilityDefinition } from '../core/capability-registry.ts';
 import { byOrderAndId, freezeTaskSummary, isPlaceEnabled } from '../core/cockpit-places/primitives.ts';
 import type {
   CockpitComponentDefinition,
@@ -25,7 +24,6 @@ import type {
   CockpitScreenDefinition,
 } from '../core/cockpit-places/index.ts';
 import { COCKPIT_TASK_TAB_TIMEOUT_MS, evaluateTaskTabEntries, taskTabEntry } from '../core/cockpit-places/task-detail.ts';
-import type { HttpRouteDefinition } from '../core/http-route-registry.ts';
 import type { LiveTopicDefinition, LiveTopicPublisher } from '../core/live-topic-registry.ts';
 import type { ServerHookDefinition, ServerPluginContext, ServerProjectHandle } from '../core/server-hook-registry.ts';
 import { Home } from '../home/home.ts';
@@ -37,7 +35,7 @@ import type { ProjectRunManager } from '../server/project-context.ts';
 import { createApp } from '../server/server.ts';
 import { artifactDirectory, publishArtifact as publishTaskArtifact } from '../task-files/artifact-kind.ts';
 import { registerProject } from '../workspace/projects.ts';
-import type { SquawkPlugin, SquawkPluginApi } from './api.ts';
+import { validatePluginSetup, type SquawkPlugin } from './api.ts';
 import type { CockpitTaskTabGroup } from './index.ts';
 
 /** A navigation item as the cockpit receives it. */
@@ -116,38 +114,13 @@ export interface PluginTestHost {
   close(): Promise<void>;
 }
 
-type ApiMethod = keyof SquawkPluginApi;
-type Staged = { readonly [K in ApiMethod]: Parameters<SquawkPluginApi[K]>[0][] };
+type StagedPlugin = Awaited<ReturnType<typeof validatePluginSetup>>;
 
-const API_METHODS = [
-  'registerRunner', 'registerAgentTool', 'registerWaitKind', 'registerStepKind', 'registerCliCommand',
-  'registerCockpitSettingsSection', 'registerCockpitSettingsField', 'registerHttpRoute', 'registerCockpitScreen',
-  'registerCockpitComponent', 'registerCockpitNavigation', 'registerCockpitTaskLine', 'registerCockpitTaskBadge',
-  'registerCockpitTranscriptEvent', 'registerCockpitTaskAction', 'registerCockpitNewTaskOption', 'registerCockpitTaskTab',
-  'registerCockpitTaskFilter', 'registerCockpitTaskRowLabel', 'registerCockpitPageAction', 'registerLiveTopic',
-  'registerServerHook', 'registerCapability', 'registerForge', 'registerRemovalSlots', 'registerLaunchPart',
-  'registerCompletionObligation', 'registerTaskSpawnGate', 'registerActivityRequestReader', 'registerSessionRoute',
-  'registerFamilyReconcileParticipant', 'registerCardKind', 'onRunLifecycle',
-] as const satisfies readonly ApiMethod[];
-// Fails to compile when `SquawkPluginApi` gains a method this list does not stage.
-const everyMethodStaged: Exclude<ApiMethod, typeof API_METHODS[number]> extends never ? true : never = true;
-void everyMethodStaged;
-
-/** Runs `plugin` against a staging api; register calls after setup ends throw, as in the product. */
-async function stagePlugin(plugin: SquawkPlugin): Promise<Staged> {
-  let open = true;
-  const staged = Object.fromEntries(API_METHODS.map(name => [name, [] as unknown[]])) as Record<ApiMethod, unknown[]>;
-  const api = Object.fromEntries(API_METHODS.map(name => [name, (value: unknown) => {
-    if (!open) throw new Error('A plugin may register only while its setup function runs.');
-    staged[name].push(value);
-  }])) as unknown as SquawkPluginApi;
-  try {
-    await plugin(api);
-  } finally {
-    open = false;
-  }
-  return staged as unknown as Staged;
-}
+/**
+ * A name no reserved capability, option or event belongs to. Only a source checkout of Squawk
+ * treats a bundled owner differently: it accepts the TypeScript screen entries of its own features.
+ */
+const KIT_OWNER = { bundledFeature: 'plugin-test-host' } as const;
 
 /** The run engine is out of scope: a hook or route that starts a run gets a clear error. */
 function noRunEngine(): ProjectRunManager {
@@ -246,7 +219,7 @@ interface OpenProject extends PluginTestProject {
 }
 
 class TestHost implements PluginTestHost {
-  readonly #staged: Staged;
+  readonly #staged: StagedPlugin;
   readonly #root: string;
   readonly #home: Home;
   readonly #version: string;
@@ -256,7 +229,7 @@ class TestHost implements PluginTestHost {
   #served: Served | undefined;
   #closed = false;
 
-  constructor(staged: Staged, options: PluginTestHostOptions) {
+  constructor(staged: StagedPlugin, options: PluginTestHostOptions) {
     this.#staged = staged;
     this.#root = realpathSync(mkdtempSync(join(tmpdir(), 'hsq-plugin-test-')));
     this.#home = Home.sandbox(join(this.#root, 'home'));
@@ -312,7 +285,7 @@ class TestHost implements PluginTestHost {
   async subscribeLiveTopic(topic: string): Promise<PluginTestLiveTopic> {
     this.#assertOpen();
     const name = parseTopic(topic);
-    const definition = this.#staged.registerLiveTopic.find(item => item.id === name.id && item.scope === name.scope);
+    const definition = this.#staged.liveTopics.find(item => item.id === name.id && item.scope === name.scope);
     if (!definition) throw new Error(`The plugin registers no live topic for '${topic}'.`);
     const { context } = this.#serve();
     let pending = this.#shared.get(topic);
@@ -333,15 +306,15 @@ class TestHost implements PluginTestHost {
     const { store } = this.#openProject();
     const run = store.getRun(runId);
     if (!run) throw new Error(`Unknown task ${runId}.`);
-    const pages = this.#staged.registerCockpitScreen.flatMap(screen => screen.scope === 'project' ? [screen.route] : []);
-    const paths = new Set(this.#staged.registerHttpRoute.flatMap(route => route.kind !== 'bundle' && route.method === 'GET' ? [route.path] : []));
-    const entries = this.#staged.registerCockpitTaskTab.map(definition => taskTabEntry(definition, paths, pages));
+    const pages = this.#staged.cockpitScreens.flatMap(screen => screen.scope === 'project' ? [screen.route] : []);
+    const paths = new Set(this.#staged.httpRoutes.flatMap(route => route.kind !== 'bundle' && route.method === 'GET' ? [route.path] : []));
+    const entries = this.#staged.cockpitTaskTabs.map(definition => taskTabEntry(definition, paths, pages));
     return evaluateTaskTabEntries(entries, this.#bootHandle(), freezeTaskSummary(run), process.env, undefined, COCKPIT_TASK_TAB_TIMEOUT_MS);
   }
 
   navigation(): CockpitNavigationItem[] {
-    return this.#staged.registerCockpitNavigation
-      .filter((item: CockpitNavigationDefinition) => isPlaceEnabled('Cockpit navigation', item.id, item.enabled, process.env))
+    return this.#staged.cockpitNavigation
+      .filter(item => isPlaceEnabled('Cockpit navigation', item.id, item.enabled, process.env))
       .map(({ enabled: _enabled, ...item }) => structuredClone(item))
       .sort(byOrderAndId);
   }
@@ -349,8 +322,8 @@ class TestHost implements PluginTestHost {
   capabilities(): Record<string, boolean> {
     this.#assertOpen();
     // createApp's own call for this host, so building no app leaves createProject() available.
-    const served = resolveCapabilities(process.env, undefined, undefined, this.#home, this.#stagedCapabilities());
-    return Object.fromEntries(this.#staged.registerCapability.map(({ name }) => {
+    const served = resolveCapabilities(process.env, undefined, undefined, this.#home, this.#staged.capabilities);
+    return Object.fromEntries(this.#staged.capabilities.map(({ name }) => {
       const value = served[name];
       if (value === undefined) throw new Error(`Capability '${name}' failed in the cockpit server; it has no value.`);
       return [name, value];
@@ -358,11 +331,11 @@ class TestHost implements PluginTestHost {
   }
 
   screens(): readonly CockpitScreenDefinition[] {
-    return [...this.#staged.registerCockpitScreen];
+    return [...this.#staged.cockpitScreens];
   }
 
   components(): readonly CockpitComponentDefinition[] {
-    return [...this.#staged.registerCockpitComponent];
+    return [...this.#staged.cockpitComponents];
   }
 
   async close(): Promise<void> {
@@ -409,10 +382,6 @@ class TestHost implements PluginTestHost {
     return { publisher, subscribers: new Set(), stop: undefined };
   }
 
-  #stagedCapabilities(): readonly CapabilityDefinition[] {
-    return this.#staged.registerCapability as readonly CapabilityDefinition[];
-  }
-
   #topicProject(topic: string, projectId: string): ServerProjectHandle {
     const boot = this.#bootHandle();
     if (projectId !== 'default' && projectId !== boot.id) throw new Error(`Live topic '${topic}' names a project this host does not serve.`);
@@ -428,10 +397,10 @@ class TestHost implements PluginTestHost {
       home: this.#home,
       version: this.#version,
       ...(project ? { repoRoot: project.root, bootProjectId: project.id, store: project.store, manager: noRunEngine() } : {}),
-      httpRoutes: this.#staged.registerHttpRoute as readonly HttpRouteDefinition[],
-      liveTopics: this.#staged.registerLiveTopic as readonly LiveTopicDefinition[],
-      serverHooks: [capture, ...this.#staged.registerServerHook],
-      capabilities: this.#stagedCapabilities(),
+      httpRoutes: this.#staged.httpRoutes,
+      liveTopics: this.#staged.liveTopics,
+      serverHooks: [capture, ...this.#staged.serverHooks],
+      capabilities: this.#staged.capabilities,
     });
     if (!context) throw new Error('The cockpit app ran no server hooks.');
     this.#served = { app, context };
@@ -454,10 +423,10 @@ class TestHost implements PluginTestHost {
 }
 
 /**
- * Runs `plugin`'s setup in an isolated host. A setup that throws rejects with its error and
- * leaves no temp folder behind. Call `close()` when the test ends.
+ * Runs `plugin`'s setup in an isolated host. A setup that throws, or that registers a definition
+ * the product refuses, rejects with that error and leaves no temp folder behind. Call `close()` when the test ends.
  */
 export async function createPluginTestHost(plugin: SquawkPlugin, options: PluginTestHostOptions = {}): Promise<PluginTestHost> {
-  const staged = await stagePlugin(plugin);
+  const staged = await validatePluginSetup(plugin, KIT_OWNER);
   return new TestHost(staged, options);
 }

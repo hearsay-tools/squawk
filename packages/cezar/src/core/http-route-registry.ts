@@ -6,7 +6,7 @@
  */
 import type { Hono } from 'hono';
 import type { Home } from '../home/home.ts';
-import { createKeyedRegistry } from './registry.ts';
+import { createKeyedRegistry, detachedChecksActive } from './registry.ts';
 import type { ServerPluginContext } from './server-hook-registry.ts';
 
 export const HTTP_ROUTE_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'ALL'] as const;
@@ -72,7 +72,10 @@ const routes = createKeyedRegistry<string, HttpRouteDefinition>({
 
 const claimedPaths = new Map<string, HttpHandlerRouteDefinition>();
 
-export function claimedHttpHandlers(): HttpHandlerRouteDefinition[] { return [...claimedPaths.values()]; }
+/** The live handler routes, or none while detached registry checks run. */
+export function claimedHttpHandlers(): HttpHandlerRouteDefinition[] {
+  return detachedChecksActive() ? [] : [...claimedPaths.values()];
+}
 
 function checkHandlerShape(route: HttpHandlerRouteDefinition): void {
   if (!(HTTP_ROUTE_METHODS as readonly string[]).includes(route.method)) {
@@ -122,7 +125,7 @@ function checkShape(route: HttpRouteDefinition): void {
 export function checkHttpRouteRegistration(route: HttpRouteDefinition): void {
   checkShape(route);
   routes.check(route.id, route);
-  if (!isHttpBundleRoute(route)) {
+  if (!isHttpBundleRoute(route) && !detachedChecksActive()) {
     const owner = claimedPaths.get(route.path);
     if (owner !== undefined && owner !== route) {
       throw new Error(`HTTP routes: path '${route.path}' is already registered by '${owner.id}'.`);

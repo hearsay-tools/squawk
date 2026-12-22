@@ -33,6 +33,7 @@ import { checkForgeRegistration, registerForge, type ForgeDefinition } from '../
 import { checkHttpRouteRegistration, isHttpBundleRoute, registerHttpRoute, type HttpRouteDefinition } from '../core/http-route-registry.ts';
 import { checkLaunchPartRegistration, registerLaunchPart, type LaunchPartDefinition } from '../core/launch-registry.ts';
 import { checkLiveTopicRegistration, liveTopicKey, registerLiveTopic, type LiveTopicDefinition } from '../core/live-topic-registry.ts';
+import { withDetachedChecks } from '../core/registry.ts';
 import { checkServerHookRegistration, registerServerHook, type ServerHookDefinition } from '../core/server-hook-registry.ts';
 import { checkSessionRouteRegistration, registerSessionRoute, type SessionRouteDefinition } from '../core/session-route-registry.ts';
 import { checkTaskSpawnGateRegistration, registerTaskSpawnGate, type TaskSpawnGateDefinition } from '../core/task-spawn-registry.ts';
@@ -385,27 +386,44 @@ function createCoreSlots(isOpen: () => boolean) {
   };
 }
 
-function createCockpitSlots(isOpen: () => boolean) {
+/** Named, so the declaration of `validatePluginSetup` can refer to each slot's definition type. */
+interface CockpitSlots {
+  readonly cockpitSettingsSections: CockpitPlaceSlot<CockpitSettingsSectionDefinition>;
+  readonly cockpitSettingsFields: CockpitPlaceSlot<CockpitSettingsFieldDefinition>;
+  readonly cockpitScreens: CockpitPlaceSlot<CockpitScreenDefinition>;
+  readonly cockpitComponents: CockpitPlaceSlot<CockpitComponentDefinition>;
+  readonly cockpitNavigation: CockpitPlaceSlot<CockpitNavigationDefinition>;
+  readonly cockpitTaskLines: CockpitPlaceSlot<CockpitTaskLineDefinition>;
+  readonly cockpitTaskBadges: CockpitPlaceSlot<CockpitTaskBadgeDefinition>;
+  readonly cockpitTranscriptEvents: CockpitPlaceSlot<CockpitTranscriptEventDefinition>;
+  readonly cockpitTaskActions: CockpitPlaceSlot<CockpitTaskActionDefinition>;
+  readonly cockpitNewTaskOptions: CockpitPlaceSlot<CockpitNewTaskOptionDefinition>;
+  readonly cockpitTaskTabs: CockpitPlaceSlot<CockpitTaskTabDefinition>;
+  readonly cockpitTaskFilters: CockpitPlaceSlot<CockpitTaskFilterDefinition>;
+  readonly cockpitTaskRowLabels: CockpitPlaceSlot<CockpitTaskRowLabelDefinition>;
+  readonly cockpitPageActions: CockpitPlaceSlot<CockpitPageActionDefinition>;
+}
+
+function createCockpitSlots(isOpen: () => boolean): CockpitSlots {
   return {
-    cockpitSettingsSections: cockpitPlaceSlot<CockpitSettingsSectionDefinition>(isOpen),
-    cockpitSettingsFields: cockpitPlaceSlot<CockpitSettingsFieldDefinition>(isOpen),
-    cockpitScreens: cockpitPlaceSlot<CockpitScreenDefinition>(isOpen),
-    cockpitComponents: cockpitPlaceSlot<CockpitComponentDefinition>(isOpen),
-    cockpitNavigation: cockpitPlaceSlot<CockpitNavigationDefinition>(isOpen),
-    cockpitTaskLines: cockpitPlaceSlot<CockpitTaskLineDefinition>(isOpen),
-    cockpitTaskBadges: cockpitPlaceSlot<CockpitTaskBadgeDefinition>(isOpen),
-    cockpitTranscriptEvents: cockpitPlaceSlot<CockpitTranscriptEventDefinition>(isOpen),
-    cockpitTaskActions: cockpitPlaceSlot<CockpitTaskActionDefinition>(isOpen),
-    cockpitNewTaskOptions: cockpitPlaceSlot<CockpitNewTaskOptionDefinition>(isOpen),
-    cockpitTaskTabs: cockpitPlaceSlot<CockpitTaskTabDefinition>(isOpen),
-    cockpitTaskFilters: cockpitPlaceSlot<CockpitTaskFilterDefinition>(isOpen),
-    cockpitTaskRowLabels: cockpitPlaceSlot<CockpitTaskRowLabelDefinition>(isOpen),
-    cockpitPageActions: cockpitPlaceSlot<CockpitPageActionDefinition>(isOpen),
+    cockpitSettingsSections: cockpitPlaceSlot(isOpen),
+    cockpitSettingsFields: cockpitPlaceSlot(isOpen),
+    cockpitScreens: cockpitPlaceSlot(isOpen),
+    cockpitComponents: cockpitPlaceSlot(isOpen),
+    cockpitNavigation: cockpitPlaceSlot(isOpen),
+    cockpitTaskLines: cockpitPlaceSlot(isOpen),
+    cockpitTaskBadges: cockpitPlaceSlot(isOpen),
+    cockpitTranscriptEvents: cockpitPlaceSlot(isOpen),
+    cockpitTaskActions: cockpitPlaceSlot(isOpen),
+    cockpitNewTaskOptions: cockpitPlaceSlot(isOpen),
+    cockpitTaskTabs: cockpitPlaceSlot(isOpen),
+    cockpitTaskFilters: cockpitPlaceSlot(isOpen),
+    cockpitTaskRowLabels: cockpitPlaceSlot(isOpen),
+    cockpitPageActions: cockpitPlaceSlot(isOpen),
   };
 }
 
 type CoreSlots = ReturnType<typeof createCoreSlots>;
-type CockpitSlots = ReturnType<typeof createCockpitSlots>;
 
 function stagingApi(core: CoreSlots, cockpit: CockpitSlots): SquawkPluginApi {
   return {
@@ -510,13 +528,13 @@ function contributions(core: CoreSlots, cockpit: CockpitSlots): PluginContributi
   };
 }
 
-/**
- * Run one plugin's setup and commit what it registered, all or nothing. A setup that throws or
- * rejects, or a staged entry that a live registry would refuse (a taken or reserved key, a
- * duplicate within the plugin, an invalid shape, a sealed registry), commits no entry anywhere and
- * rethrows that error. The api refuses calls once setup has ended. Returns what it committed.
- */
-export async function runPluginSetup(plugin: SquawkPlugin, owner: PluginSetupOwner = {}): Promise<PluginContributions> {
+interface StagedSetup {
+  readonly core: CoreSlots;
+  readonly cockpit: CockpitSlots;
+}
+
+/** Run `plugin` against a staging api that refuses calls once setup has ended. */
+async function stageSetup(plugin: SquawkPlugin): Promise<StagedSetup> {
   let open = true;
   const isOpen = () => open;
   const core = createCoreSlots(isOpen);
@@ -526,11 +544,44 @@ export async function runPluginSetup(plugin: SquawkPlugin, owner: PluginSetupOwn
   } finally {
     open = false;
   }
-  const coreSlots = Object.values(core);
-  for (const slot of coreSlots) slot.check(owner);
-  const commitCockpitPlaces = prepareCockpitPlaces(stagedCockpitPlaces(core.httpRoutes.entries, cockpit), owner);
-  const report = contributions(core, cockpit);
-  for (const slot of coreSlots) slot.commit(owner);
+  return { core, cockpit };
+}
+
+/** Throws the first refusal of a staged setup, without writing. Returns the commit of its cockpit places. */
+function checkSetup({ core, cockpit }: StagedSetup, owner: PluginSetupOwner): () => void {
+  for (const slot of Object.values(core)) slot.check(owner);
+  return prepareCockpitPlaces(stagedCockpitPlaces(core.httpRoutes.entries, cockpit), owner);
+}
+
+/**
+ * Run one plugin's setup and commit what it registered, all or nothing. A setup that throws or
+ * rejects, or a staged entry that a live registry would refuse (a taken or reserved key, a
+ * duplicate within the plugin, an invalid shape, a sealed registry), commits no entry anywhere and
+ * rethrows that error. The api refuses calls once setup has ended. Returns what it committed.
+ */
+export async function runPluginSetup(plugin: SquawkPlugin, owner: PluginSetupOwner = {}): Promise<PluginContributions> {
+  const staged = await stageSetup(plugin);
+  const commitCockpitPlaces = checkSetup(staged, owner);
+  const report = contributions(staged.core, staged.cockpit);
+  for (const slot of Object.values(staged.core)) slot.commit(owner);
   commitCockpitPlaces();
   return report;
+}
+
+type SlotEntries<S extends { readonly [K in keyof S]: { readonly entries: readonly unknown[] } }> = { readonly [K in keyof S]: S[K]['entries'] };
+
+/**
+ * Run one plugin's setup and every check `runPluginSetup` applies, and commit nothing. The checks
+ * run detached from this process's registrations: they skip the comparison with live entries and
+ * the sealed state. Throws the error `runPluginSetup` throws when nothing else is registered.
+ * Returns the staged definitions per slot, in call order.
+ */
+export async function validatePluginSetup(
+  plugin: SquawkPlugin,
+  owner: PluginSetupOwner = {},
+): Promise<SlotEntries<CoreSlots> & SlotEntries<CockpitSlots>> {
+  const staged = await stageSetup(plugin);
+  withDetachedChecks(() => { checkSetup(staged, owner); });
+  const entries = Object.entries({ ...staged.core, ...staged.cockpit }).map(([name, slot]) => [name, slot.entries]);
+  return Object.fromEntries(entries) as SlotEntries<CoreSlots> & SlotEntries<CockpitSlots>;
 }

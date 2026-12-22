@@ -8,7 +8,7 @@ import {
   type CockpitTaskFilterItem,
   type CockpitTaskRowLabel,
 } from '@open-mercato/cezar-contract/cockpit-items';
-import { createKeyedRegistry, runPluginSeam, warnPluginOnce } from '../registry.ts';
+import { createKeyedRegistry, detachedChecksActive, runPluginSeam, warnPluginOnce } from '../registry.ts';
 import {
   byOrderAndId,
   COCKPIT_PLACES_BOOT_HINT,
@@ -127,7 +127,7 @@ export function prepareTaskListPlaces(
     if (pendingFilters.has(item.id)) throw new Error(`Cockpit task filters: the plugin registers '${item.id}' twice.`);
     pendingFilters.set(item.id, entry);
   }
-  if (cockpitTaskFiltersRegistry.peekKeys().length + pendingFilters.size > MAX_COCKPIT_TASK_FILTERS) {
+  if ((detachedChecksActive() ? 0 : cockpitTaskFiltersRegistry.peekKeys().length) + pendingFilters.size > MAX_COCKPIT_TASK_FILTERS) {
     throw new Error(`Cockpit task filters: at most ${MAX_COCKPIT_TASK_FILTERS} filters per host.`);
   }
 
