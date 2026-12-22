@@ -13,7 +13,9 @@
  * definitions. Everything reads `process.env`, as the product does. A host serves one project.
  *
  * The kit refuses a plugin that takes a name core registers, as the product does. It does not
- * compare the plugin with other plugins, bundled ones included.
+ * compare the plugin with other plugins, bundled ones included. It does not apply the
+ * `settingsAdmin` gate to a settings write route, so a write that passes in `request()` does not
+ * show that the product allows it.
  */
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -115,6 +117,7 @@ export interface PluginTestHost {
   capabilities(): Record<string, boolean>;
   /** The plugin's screens, each with the scope the cockpit registers it with. */
   screens(): readonly CockpitScreenDefinition[];
+  /** The plugin's components, each with the `exportName` the cockpit registers it with. */
   components(): readonly CockpitComponentDefinition[];
   /**
    * Closes every subscription, stops the server hooks, closes the run store and removes every
@@ -237,6 +240,7 @@ interface OpenProject extends PluginTestProject {
 class TestHost implements PluginTestHost {
   readonly #staged: StagedPlugin;
   readonly #screens: readonly CockpitScreenDefinition[];
+  readonly #components: readonly CockpitComponentDefinition[];
   readonly #root: string;
   readonly #home: Home;
   readonly #version: string;
@@ -250,8 +254,9 @@ class TestHost implements PluginTestHost {
 
   constructor(staged: StagedPlugin, options: PluginTestHostOptions) {
     this.#staged = staged;
-    const registered = withDetachedChecks(() => prepareHostedAssets(staged.cockpitScreens, [], KIT_OWNER.bundledFeature).screens);
-    this.#screens = staged.cockpitScreens.map((screen, index) => ({ ...screen, scope: registered[index]!.scope }));
+    const registered = withDetachedChecks(() => prepareHostedAssets(staged.cockpitScreens, staged.cockpitComponents, KIT_OWNER.bundledFeature));
+    this.#screens = staged.cockpitScreens.map((screen, index) => ({ ...screen, scope: registered.screens[index]!.scope }));
+    this.#components = registered.components;
     this.#root = realpathSync(mkdtempSync(join(tmpdir(), 'hsq-plugin-test-')));
     this.#home = Home.sandbox(join(this.#root, 'home'));
     this.#version = options.version ?? '0.0.0-test';
@@ -358,7 +363,7 @@ class TestHost implements PluginTestHost {
   }
 
   components(): readonly CockpitComponentDefinition[] {
-    return [...this.#staged.cockpitComponents];
+    return [...this.#components];
   }
 
   async close(): Promise<void> {

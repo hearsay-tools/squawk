@@ -345,6 +345,17 @@ describe('plugin test host screen scope', () => {
   });
 });
 
+describe('plugin test host components', () => {
+  it('shows the default export name of a component that leaves it out', async () => {
+    const entryPath = join(repoRoot, 'packages/cezar/src/features/reports/screen-src/index.tsx');
+    const kit = await host(api => {
+      api.registerCockpitComponent({ id: 'plain', place: 'settings-section', title: 'Plain', entryPath });
+      api.registerCockpitComponent({ id: 'named', place: 'settings-section', title: 'Named', entryPath, exportName: 'Named' });
+    });
+    expect(kit.components().map(({ id, exportName }) => ({ id, exportName }))).toEqual([{ id: 'plain', exportName: 'default' }, { id: 'named', exportName: 'Named' }]);
+  });
+});
+
 describe('plugin test host run lifecycle', () => {
   it("delivers the fixture runs to the plugin's own handlers and to no sealed process-wide listener", async () => {
     processWideRuns.length = 0;

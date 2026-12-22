@@ -139,6 +139,7 @@ export function prepareHostedAssets(
 
   return {
     screens: [...pendingScreens.values()],
+    components: [...pendingComponents.values()],
     // References must resolve within this setup, never against a previous plugin's entries.
     ownsComponent: (key: string, expected: CockpitComponent['place']) => pendingComponents.get(key)?.place === expected,
     commit() {
