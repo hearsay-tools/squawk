@@ -1015,12 +1015,16 @@ describe('CachedForgeClient and Phase 1 structural checks 2-4 (hearsay-tools/squ
       const coldPf = openedForge(fakeForge({ client: { refStatus: coldRefSpy, branchPushed } }), repoRoot, FAKE_FORGE_REMOTE);
       const coldCached = new CachedForgeClient({ projectForge: coldPf, repoRoot, store: coldStore, swr: true, now: clock.now });
       expect(coldCached.cachedRefStatuses!([42, 7])).toEqual({ prs: { 42: 'ready' }, issues: { 7: 'open' }, conflicts: [42] });
+      const readAt = clock.now();
+      clock.advance(5_000);
+      expect(coldCached.cachedPullRequestTimes!([42, 43])).toEqual({ 42: { status: readAt }, 43: {} });
       expect(coldRefSpy).not.toHaveBeenCalled();
 
       // branchPushed invalidates the SQLite row and forwards to raw.branchPushed.
       coldCached.branchPushed!([42]);
       expect(branchPushed).toHaveBeenCalledWith([42]);
       expect(coldCached.cachedRefStatuses!([42, 7])).toEqual({ prs: {}, issues: { 7: 'open' } });
+      expect(coldCached.cachedPullRequestTimes!([42])).toEqual({ 42: {} });
     });
   });
 });

@@ -81,6 +81,23 @@ export function readCachedRefStatusesFromStore(
   return supplementFromMemory(result, raw.cachedRefStatuses([...unique]), unique);
 }
 
+/** When each stored row was read; the driver's own memory keeps no times. */
+export function readCachedPullRequestTimes(
+  env: Pick<RefStatusReaderEnv, 'coordinator' | 'projectForge' | 'repoRoot'>,
+  numbers: Iterable<number>,
+): Record<number, { status?: number; mergeState?: number }> {
+  const ctx = resolveForgeCacheContext(env.projectForge, env.repoRoot);
+  const syncedAt = (method: string, number: number) => env.coordinator.isClosed() ? undefined : env.coordinator.store.get(
+    { contextKey: ctx.key, forgeId: env.projectForge.forge.id, method, argsKey: String(number) },
+    { persistOnDisk: ctx.persistOnDisk },
+  )?.syncedAt;
+  return Object.fromEntries([...new Set(numbers)].map((number) => {
+    const status = syncedAt('refStatus', number);
+    const mergeState = syncedAt('prMergeState', number);
+    return [number, { ...(status === undefined ? {} : { status }), ...(mergeState === undefined ? {} : { mergeState }) }];
+  }));
+}
+
 /** A stored row wins over driver memory, including an explicit conflict clear. */
 function supplementFromMemory(stored: ForgeRefStatuses, memory: ForgeRefStatuses, requested: Set<number>): ForgeRefStatuses {
   const marks = memory.conflicts && new Set(memory.conflicts);

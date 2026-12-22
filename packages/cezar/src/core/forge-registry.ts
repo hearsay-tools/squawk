@@ -267,6 +267,9 @@ export interface ForgeProjectClientOptional {
   refStatus?(input: { prs?: number[]; issues?: number[] }, options?: { refresh?: boolean }): Promise<GithubRefStatusData>;
   /** Statuses the client already holds; never starts a request. */
   cachedRefStatuses?(numbers: Iterable<number>): ForgeRefStatuses;
+  /** When the client read what it holds for each pull request (ms since the epoch); never starts a
+   *  request. `status` dates `cachedRefStatuses`, `mergeState` the held `prMergeState` answer. */
+  cachedPullRequestTimes?(numbers: Iterable<number>): Record<number, { status?: number; mergeState?: number }>;
   /** Forget cached state of the task's own PRs after Squawk pushed their branch. */
   branchPushed?(numbers: readonly number[]): void;
   /** Every PR whose head is one of `heads` (branch classification). */

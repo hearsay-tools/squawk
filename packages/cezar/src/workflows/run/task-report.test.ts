@@ -17,12 +17,14 @@ const STATUS = referenceStatusSchema.enum;
 const own: RunPullRequest = { number: 12, url: 'https://github.com/acme/repo/pull/12', source: 'created' };
 
 /** Services that answer from memory; `cached` is what the forge client already holds. */
-function forge(cached: Record<number, ReferenceStatus> = {}, over: Partial<CardForgeServices> = {}) {
+function forge(cached: Record<number, ReferenceStatus> = {}, over: Partial<CardForgeServices> = {}, cachedAt?: string) {
   const cachedRefStatuses = vi.fn((_numbers: Iterable<number>) => ({ prs: cached, issues: {} }));
+  const cachedPullRequestTimes = (numbers: Iterable<number>) =>
+    Object.fromEntries(cachedAt === undefined ? [] : [...numbers].map(number => [number, { status: Date.parse(cachedAt) }]));
   // An async function resolves to this object, so only its parts can refuse an unexpected read.
   const project: CardProjectForge = {
     forge: unused('forge definition'), remote: { host: 'github.com', owner: 'acme', repo: 'repo' },
-    client: unused<CardProjectForge['client']>('forge client', { cachedRefStatuses }),
+    client: unused<CardProjectForge['client']>('forge client', { cachedRefStatuses, cachedPullRequestTimes }),
   };
   const services = unused<CardForgeServices>('forge', {
     getBranchHead: async () => HEAD,
@@ -103,8 +105,8 @@ describe('TaskReporter.accept (hearsay-tools/squawk#5690)', () => {
 });
 
 describe('report fingerprint', () => {
-  async function facts(setup: { cached?: Record<number, ReferenceStatus>; prs?: RunPullRequest[]; waits?: PrWaitEntry[]; lastWaits?: PrWaitEntry[] }) {
-    const { services, cachedRefStatuses } = forge(setup.cached);
+  async function facts(setup: { cached?: Record<number, ReferenceStatus>; cachedAt?: string; forge?: Partial<CardForgeServices>; prs?: RunPullRequest[]; waits?: PrWaitEntry[]; lastWaits?: PrWaitEntry[] }) {
+    const { services, cachedRefStatuses } = forge(setup.cached, setup.forge, setup.cachedAt);
     const f = fixture(services);
     f.store.updateRun(f.run.id, { branch: 'cez/x', pullRequests: setup.prs ?? [own] });
     seedWaits(f.store, f.run.id, { waits: setup.waits ?? [], lastWaits: setup.lastWaits ?? [] });
@@ -127,6 +129,50 @@ describe('report fingerprint', () => {
     }, { headSha: 'd'.repeat(40), state: 'merged' }],
   ])('takes %s', async (_name, setup, expected) => {
     expect((await facts(setup)).fingerprint.pullRequests).toEqual([{ number: 12, url: own.url, ...expected }]);
+  });
+
+  const settled = (over: Partial<NonNullable<PrWaitEntry['result']>>): Partial<PrWaitEntry> => ({
+    phase: WAIT_PHASE.delivered,
+    result: { outcome: 'passed', headSha: 'a'.repeat(40), observedAt: '2099-01-01T00:00:00.000Z', checks: [], totalChecks: 0, truncated: false, ...over },
+  });
+
+  it.each<[string, Parameters<typeof facts>[0], string]>([
+    ['the close over an older cached open state', { cachedAt: '2098-12-31T00:00:00.000Z' }, 'closed'],
+    ['a newer cached open state over the close, for a reopened pull request', { cachedAt: '2099-01-02T00:00:00.000Z' }, 'open'],
+    ['the close over a cached open state of unknown time', {}, 'closed'],
+  ])('takes %s', async (_name, setup, state) => {
+    const { fingerprint } = await facts({ cached: { 12: STATUS.ready }, lastWaits: [makePrWait(settled({ outcome: 'closed' }))], ...setup });
+    expect(fingerprint.pullRequests[0]?.state).toBe(state);
+  });
+
+  describe('a pull request declared only by number', () => {
+    const declared: RunPullRequest = { number: 12, source: 'declared' };
+    const elsewhere = makePrWait({ ...settled({ outcome: 'merged' }), prUrl: 'https://github.com/other/repo/pull/12', repository: 'other/repo' });
+    it.each<[string, Parameters<typeof facts>[0], { headSha: string; state: string }]>([
+      ['takes nothing from a wait on another repository', { lastWaits: [elsewhere] }, { headSha: 'unknown', state: 'unknown' }],
+      ['takes the wait on the project repository', { lastWaits: [makePrWait(settled({ outcome: 'merged' })), elsewhere] }, { headSha: 'a'.repeat(40), state: 'merged' }],
+      ['takes no wait while the project repository is unknown', { lastWaits: [makePrWait(settled({ outcome: 'merged' }))], forge: { resolveProjectForge: async () => null } }, { headSha: 'unknown', state: 'unknown' }],
+    ])('%s', async (_name, setup, expected) => {
+      expect((await facts({ prs: [declared], ...setup })).fingerprint.pullRequests).toEqual([{ number: 12, ...expected }]);
+    });
+  });
+
+  describe('a head the caller pushed and GitHub has not shown', () => {
+    const pushed = 'a'.repeat(40);
+    const checks = { total: 1, passed: 1, failed: 0, pending: 0, skipped: 0, cancelled: 0 };
+    it.each<[string, Partial<PrWaitEntry>, string]>([
+      ['is not taken from the registration', {}, 'unknown'],
+      ['is not taken from a summary without checks', { lastObservationSummary: summary({ headSha: pushed }) }, 'unknown'],
+      ['is not taken from a cancelled wait', settled({ outcome: 'cancelled' }), 'unknown'],
+      ['is not taken from a close', settled({ outcome: 'closed' }), 'unknown'],
+      ['is taken once a summary has checks for it', { lastObservationSummary: summary({ headSha: pushed, checks }) }, pushed],
+      ['is taken once a result has checks for it', settled({ checks: [{ name: 'ci', state: 'SUCCESS', link: '' }], totalChecks: 1 }), pushed],
+      ['gives way to the head GitHub showed instead', settled({ outcome: 'head_changed', observedHeadSha: 'e'.repeat(40) }), 'e'.repeat(40)],
+      ['gives way to the other head of a summary', { lastObservationSummary: summary() }, 'b'.repeat(40)],
+    ])('%s', async (_name, over, headSha) => {
+      const { fingerprint } = await facts({ waits: [], lastWaits: [makePrWait({ callerHead: true, headSha: pushed, ...over })] });
+      expect(fingerprint.pullRequests[0]?.headSha).toBe(headSha);
+    });
   });
 
   it('gives a pull request of another repository neither the cached state nor the wait of the same number', async () => {
