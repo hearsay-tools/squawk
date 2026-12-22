@@ -7,16 +7,19 @@ import { literal, propertyName, unwrap } from './ast-syntax.ts';
  *
  * Static scope: production files under `features/github/`. The rule reads argument lists written as
  * an array: `[…, '<verb>', …]` after `pr`, `issue`, `repo` or a computed command word, and
- * `['search', …]`. Each must hold `--repo` or `-R`. A verb that acts on one item also takes, as its
- * first argument, a value whose name ends in `url`. `repo` takes the repository itself there. The rule reports the `{owner}` and `{repo}` placeholders of
- * `gh api` too. It does not check the variables of a GraphQL query, or a list built in steps.
+ * `['search', …]`. Each must hold `--repo` or `-R`. After `pr` or `issue`, a verb that acts on one
+ * item also takes, as its first argument, a URL or a value whose name ends in `url`. `repo` takes the
+ * repository itself there. The rule reports the `{owner}` and `{repo}` placeholders of `gh api` too.
+ * It does not check the variables of a GraphQL query, or a list built in steps.
  */
 
 const SCOPE = 'packages/cezar/src/features/github/';
 const TEST_FILE = /\.(?:test|testkit)\.ts$/;
 const COMMANDS = new Set(['pr', 'issue', 'repo', 'run', 'workflow', 'release', 'label']);
 const VERBS = new Set(['view', 'list', 'create', 'ready', 'merge', 'checks', 'edit', 'close', 'reopen', 'comment', 'review', 'diff', 'status', 'update-branch', 'rerun', 'cancel', 'watch', 'run', 'delete']);
-/** Verbs whose first argument is no pull request or issue, so a URL there names no repository. */
+/** Commands whose items a URL can name, with the repository. A computed word is one of them. */
+const ITEM_COMMANDS = new Set(['pr', 'issue', undefined]);
+/** Verbs whose first argument is no pull request or issue. */
 const VERBS_WITHOUT_ITEM = new Set(['create', 'list', 'status']);
 const PLACEHOLDER = /\{(?:owner|repo)\}/;
 
@@ -36,6 +39,7 @@ function argumentStart(items: readonly EsNode[]): number {
 }
 
 function namesUrl(node: EsNode): boolean {
+  if (literal(node)?.startsWith('https://')) return true;
   const value = unwrap(node);
   const named = value?.type === 'CallExpression' ? child(value, 'callee') : value;
   return named !== undefined && named.type !== 'Literal' && /url$/i.test(propertyName(named) ?? '');
@@ -46,9 +50,10 @@ function namesRepository(items: readonly EsNode[], start: number): boolean {
   if (rest.some((item) => ['--repo', '-R'].includes(literal(item) ?? ''))) return true;
   const target = rest[0];
   if (target === undefined || target.type === 'SpreadElement') return false;
-  if (literal(items[start - 2]) === 'repo') return !literal(target)?.startsWith('-');
+  const command = literal(items[start - 2]);
+  if (command === 'repo') return !literal(target)?.startsWith('-');
   const verb = literal(items[start - 1]) ?? '';
-  return verb !== 'search' && !VERBS_WITHOUT_ITEM.has(verb) && namesUrl(target);
+  return verb !== 'search' && ITEM_COMMANDS.has(command) && !VERBS_WITHOUT_ITEM.has(verb) && namesUrl(target);
 }
 
 export const ghCommandRepository: AstRule = {

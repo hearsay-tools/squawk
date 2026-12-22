@@ -1,8 +1,10 @@
 import type { ForgeRemote } from '@hearsay-tools/squawk/plugin';
 
 /**
- * The remote each open GitHub project was matched by. `githubContext` reads `origin` from
- * `.git/config` and takes this one when that file has no `origin`, or when it includes other files. Every cache key and every `gh` command of a project therefore see the same remote.
+ * The remote each open GitHub project was matched by, as `git` resolved it. Each request makes a
+ * client from the remote that `getRepoInfo` keeps while the config files are unchanged, so a changed
+ * `origin` replaces the entry. Every cache key and every `gh` command of a project therefore see the
+ * same remote.
  */
 const remotes = new Map<string, ForgeRemote>();
 
