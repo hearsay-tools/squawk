@@ -68,6 +68,12 @@ function invalidateWithColdCancel(
   }
 }
 
+/** After a stream gap we cannot know which login changed. Include the per-login child keys. */
+export function refreshAllAccounts(client: QueryClient) {
+  return invalidateWithColdCancel(client, ({ queryKey }) =>
+    workspaceQueryKeys.agentProfiles.every((part, index) => queryKey[index] === part))
+}
+
 /** Account status keys are children of the list key. Do not refresh siblings. */
 export function refreshAccountStatus(client: QueryClient, profileId: string) {
   const keys = [workspaceQueryKeys.agentProfiles, workspaceQueryKeys.agentAccountStatus(profileId)]

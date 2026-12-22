@@ -2102,6 +2102,16 @@ describe('useGlobalEvents — reconcile doctrine', () => {
     ]))
   })
 
+  it('refreshes missed account changes when the stream reconnects', () => {
+    const { source } = mount()
+    source.open()
+    const keys = [workspaceQueryKeys.agentProfiles, workspaceQueryKeys.agentAccountStatus('work')]
+    for (const key of keys) client.setQueryData(key, {})
+    source.drop()
+    source.open()
+    for (const key of keys) expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+  })
+
   it('invalidates cached GitHub lists across projects on reconnect without invalidating threads', () => {
     const { source } = mount()
     source.open()
