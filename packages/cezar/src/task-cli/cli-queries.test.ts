@@ -48,7 +48,7 @@ describe('cez task', () => {
       expect(code).toMatch(/^\d{4,}$/);
       const url = `${ctx.cockpit.origin}/p/default/tasks/${id}`;
       expect(await run(['status', `@${code}`])).toBe(0);
-      expect(last()).toMatchObject({ id, squawkCode: code, url, handoffUrl: expect.stringContaining(id) });
+      expect(last()).toMatchObject({ id, squawkCode: code, url });
       expect(await run(['open', code, '--no-open'])).toBe(0);
       expect(last()).toMatchObject({ id, url });
       expect(await run(['send', `@${code}`, 'continue'])).toBe(0);
@@ -61,7 +61,7 @@ describe('cez task', () => {
       expect(await run(['status', id])).toBe(0);
       const printed = last();
       expect(Object.keys(printed).sort()).toEqual(
-        ['id', 'squawkCode', 'title', 'status', 'attention', 'attentionLabel', 'tokensUsed', 'url', 'handoffUrl'].sort(),
+        ['id', 'squawkCode', 'title', 'status', 'attention', 'attentionLabel', 'tokensUsed', 'url'].sort(),
       );
       expect(printed).toMatchObject({ id, status: RUN_STATUS.queued, attention: 'none', attentionLabel: 'queued' });
     });
@@ -218,16 +218,6 @@ describe('cez task', () => {
       for (const field of ['currentStepId', 'pullRequestUrl', 'error', 'branch', 'diffStat', 'tokensUsed']) {
         expect(row).not.toHaveProperty(field);
       }
-    });
-
-    it('always prints the existing handoff route on default status, including an unseeded run', async () => {
-      const id = await start();
-      expect(await run(['status', id])).toBe(0);
-      expect(last().handoffUrl).toBe(`${ctx.cockpit.origin}/api/v1/p/default/runs/${id}/handoff`);
-      const response = await fetch(last().handoffUrl as string);
-      expect(response.status).toBe(200);
-      expect(await run(['status', id, '--full'])).toBe(0);
-      expect(last()).not.toHaveProperty('handoffUrl');
     });
 
     it.each([['list', '--help'], ['--help']])('enumerates exactly the contract statuses in %j', async (...args) => {

@@ -24,7 +24,6 @@ import { workflowDefSchema, workflowStepDefSchema } from './workflows.ts';
 import { isUsageLimitHold } from './usage-limit-hold.ts';
 import { taskWaitExtraSchema, waitDisplaySchema, waitingOnSchema, waitSchema, waitRegistrationReceiptSchema, type WaitingOn } from './waits.ts';
 import { computeWaitingOn, hasResolvedWait, questionWaits, runningStandingPrWatchNumber, withRootLedger } from './waiting-on.ts';
-import { handoffRecordsSchema } from './handoff.ts';
 import { storedTaskReportSchema } from './task-report.ts';
 import {
   cardPullRequestIdentitySchema,
@@ -38,7 +37,7 @@ import {
 } from './cards.ts';
 import { completionControlsShape, taskAccessShape } from './task-options.ts';
 import { taskResultReferenceSchema, workerAcknowledgementSchema } from './task-result.ts';
-import { taskWorkspaceRemovalSchema, taskWorkspaceSchema } from './task-workspace.ts';
+import { commitShaSchema, taskWorkspaceRemovalSchema, taskWorkspaceSchema } from './task-workspace.ts';
 
 export { runStatusSchema, type RunStatus, stepStatusSchema, type StepStatus, stepKindSchema, type StepKind } from './run-status.ts';
 
@@ -228,6 +227,20 @@ export const pendingFinishSchema = z.object({
 export type PendingFinish = z.infer<typeof pendingFinishSchema>;
 
 export const squawkCodeSchema = z.string().regex(SQUAWK_CODE_PATTERN);
+
+/** `RunRecord.handoffRecords` as releases with a handoff file wrote it. */
+const handoffRecordsSchema = z.object({
+  autosave: z.array(z.object({
+    at: z.string(),
+    note: z.string(),
+    periodic: z.object({
+      branch: z.string().nullable(),
+      count: z.number().int().positive(),
+      first: z.string().nullable(),
+      latest: z.string().nullable(),
+    }).optional(),
+  })),
+});
 
 /** A stored run. A new field is optional or has a default, so a row an older version wrote still
  *  parses (`packages/cezar/src/runs/run-record-fields.test.ts` pins the required fields). */
@@ -483,8 +496,12 @@ export const runRecordSchema = z.object({
    * like every other key.
    */
   workflowDef: workflowDefSchema.optional(),
-  /** Squawk's autosave records for the handoff file (hearsay-tools/cezarion#1809). */
+  /** Autosave records of the retired handoff file. Read from saved runs and ignored; never written. */
   handoffRecords: handoffRecordsSchema.optional(),
+  /** The newest autosave commit that the task was told about. */
+  autosaveNoticeSha: commitShaSchema.optional(),
+  /** When the task was told that its handoff file is retired. */
+  handoffRetiredNoticeAt: z.string().optional(),
   /** The agent's last accepted `squawk_report`; absent until the task sends one. */
   report: storedTaskReportSchema.optional(),
   /** Supervisor Cards attached to this run (optional; omitted when empty to avoid write amplification). */

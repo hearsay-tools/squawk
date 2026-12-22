@@ -1,5 +1,5 @@
 # Retire the handoff journal
-Status: draft
+Status: done
 
 ## Goal
 
@@ -81,10 +81,10 @@ What replaces each job:
 | Area | Removed |
 | --- | --- |
 | Core | `seedHandoffFile` and its callers (`step-loop.ts:87`, `session-runtime.ts:697`), `renderHandoffRecords`, `writeHandoffRecords`, `refreshHandoffRecords` (and its call at `launch-context.ts:193`), `readHandoff`, `deleteHandoff`, `recordHandoffAutosave`, `recordHandoffPeriodicAutosave` (`handoff.ts`). The journal section and its step strings (`handoff.ts:197–207`). `handoffInstructions` keeps the lifecycle, time zone, reference marker, messaging and attachment text and is renamed `sessionInstructions`. |
-| Session context | `HANDOFF_CONTEXT_ID` and its reservation, the `handoff.path` variable, the handoff block in `buildSessionContext`, `handoffInjected` in `launchOpening`, `launchSystemTail` and `workflows/run/types.ts`, the sample handoff in the settings preview. |
+| Session context | `HANDOFF_CONTEXT_ID` and its reservation (`id: brief` stays reserved), the `handoff.path` variable, the handoff block in `buildSessionContext`, `handoffInjected` in `launchOpening`, `launchSystemTail` and `workflows/run/types.ts`, the sample handoff in the settings preview. |
 | Env | `productEnvEntries('HANDOFF_FILE', …)` (`launch-context.ts:84`), and the scripts that clear it (`scripts/test-git-env.mjs`, `packages/web/e2e/tab-fixture.ts`, `.ai/scripts/mock-wire-evidence.ts`, `.ai/scripts/probe-approvals.ts`). |
 | Prompts | "Read the handoff file (HSQ_HANDOFF_FILE)…" in `AUTO_RESUME_PROMPT`, `PROVIDER_RETRY_PROMPT`, `freshRetryPrompt` (`auto-resume.ts:43–51`), `RESTART_CONTINUATION_PROMPT` (`constants.ts:55`), `resumeNotice` (`prompts.ts:51`), and "or in this run's handoff file" (`workflows/types.ts:88`). A resumed native session needs no pointer; a fresh one has the brief in its opening message. The doc comment of `agentDirectories` (`prompts.ts:33–43`) stops naming the file; the grant of the `runs/` folder stays (artifacts and `HSQ_TASK_DIR` live there). |
-| Tools and routes | `includeHandoff`, `handoff`, `handoffTruncated`, `handoffUrl` in `task_status` and `hsq task status`; `DEFAULT_HANDOFF_MAX_CHARS`; `GET /runs/:id/handoff`; the Goal and Progress log reader in `draft-pr.ts`. |
+| Tools and routes | `includeHandoff`, `maxChars` (it only cut the handoff text), `handoff`, `handoffTruncated`, `handoffUrl` in `task_status` and `hsq task status`; `DEFAULT_HANDOFF_MAX_CHARS`; `GET /runs/:id/handoff`; the Goal and Progress log reader in `draft-pr.ts`. |
 | Cockpit | The **Notes / handoff** menu item and `NotesPanel` (`run-header.tsx`, `run-header.css`, `run-actions.ts`), `useRunHandoff`, `getRunHandoff`, the query key, and the **Handoff block** card in Settings → Session context. |
 | Project migration | Planning a `handoff` rewrite for new migrations (`plan.ts:208–243`). Applying one stays (§5). |
 | Store | The immediate-commit branch for `handoffRecords` patches (`runs/store.ts:852–858`). |
@@ -103,6 +103,8 @@ What replaces each job:
   that outlives this session and its worktree. Keep files there that a later session would need;
   Squawk lists them in this task's brief." No template, no required file, no duties.
 - Squawk never injects its files. The task brief lists names, sizes and modification times.
+- An inherited `HSQ_TASK_DIR` never reaches a session (`core/agent-env.ts`): a task that another
+  task's process started, and that got no folder of its own, must not write to its parent's.
 - Run retention deletes it with the run, from the run's own data dir (`sourceDataDir`,
   `run-retention.ts:297–300`), as it does `<id>-artifacts/`. Project migration moves it with the
   whole data folder; it needs no journal entry (artifacts get only a metadata rewrite,
@@ -127,13 +129,14 @@ After this change:
 - **When:** at each launch, and with each later input Squawk delivers anyway (a message, a wait
   result, a Continue) when the newest autosave SHA differs from `run.autosaveNoticeSha`. It never
   starts a turn or wakes a parked task by itself. Squawk stores the SHA after the runner accepted the
-  input. A crash in between sends the same notice once more, which is harmless.
+  input. A crash in between sends the same notice once more, which is harmless. For a live session
+  it reads Git again only after this process made another autosave commit.
 - **How:** always after the input's own text, never before it: a separate paragraph that starts
   with `SUPERVISOR_NOTICE_PREFIX` (`supervisor-notices.ts:16`), at launch after the opening text and
   later after that input's text. A message that starts with a native `/command`
-  (`launch-context.ts:194–198`) keeps it at character zero. When the runner sends a slash-command
-  opening without any appended text (as it drops the context prefix today), the notice waits for
-  the next input.
+  keeps it at character zero. A skill that Squawk sends as a native trigger carries the notice at the
+  end of its arguments. Every bundled runner delivers text after a slash command, so no opening has
+  to hold its notice back. A nudge from Squawk itself carries no notice: it is not an input.
 - **Text:** "Squawk made N autosave commit(s) on your branch, newest `<sha>`." When the worktree
   exists, has the task branch checked out, and HEAD equals that SHA, it adds: "To fold it into your
   next commit, run `git reset --soft <sha>~1`." Otherwise no command: a reset would also drop later
@@ -156,8 +159,8 @@ with `*.ndjson`. Run `node scripts/readers.mjs 'HSQ_HANDOFF_FILE' 'HSQ_TASK_DIR'
 
 | Saved data | After the change |
 | --- | --- |
-| `runs/<id>.handoff.md` in `.ai/squawk/` and legacy `.ai/cezar/` | Never shown. At the first launch after the upgrade, a file that holds anything beyond its seed is copied to `<id>-notes/handoff.md`. "Beyond its seed" means any line other than the seeded header, the `## Goal` section, the empty `## Progress log` and `## Resume notes` headings, and Squawk's records block, so notes under an agent's own headings are kept too. Squawk writes the copy to a temporary name in that folder, then rename, so an interrupted copy leaves no partial file and the next launch copies again. No copy when the target exists, the notes folder could not be created, or the read fails; then no notice names it. Run retention still deletes the original (`run-retention.ts:172–176, 297–300`). |
-| The upgrade notice | Sent once per run, with the first input after the copy, only when the copy exists. `run.handoffRetiredNoticeAt` records it after the runner accepted the input; a crash in between sends it once more. |
+| `runs/<id>.handoff.md` in `.ai/squawk/` and legacy `.ai/cezar/` | Never shown. At the first launch after the upgrade, a file that holds anything beyond its seed is copied to `<id>-notes/handoff.md`. "Beyond its seed" means any line other than the seeded header, the `## Goal` section, the empty `## Progress log` and `## Resume notes` headings, and Squawk's records block, so notes under an agent's own headings are kept too. Only a regular file is read: a FIFO would block the launch, and a link can name any file. Squawk writes the copy to a temporary name in that folder, then rename, so an interrupted copy leaves no partial file and the next launch copies again. No copy when the target exists, the notes folder could not be created, or the read fails; then no notice names it. Run retention still deletes the original (`run-retention.ts:172–176, 297–300`). |
+| The upgrade notice | Sent once per run, in the opening of the launch that made or found the copy, only when the copy exists. `run.handoffRetiredNoticeAt` records it after the runner accepted the input; a crash in between sends it once more. |
 | A process started before the upgrade (old env) | Its `HSQ_HANDOFF_FILE` path still exists on disk. The moved-task check in `task-files/artifact-cli.ts:77` keeps checking `<id>.handoff.md` beside the new `<id>-notes/`. |
 | `RunRecord.handoffRecords` | Decoded by `handoffRecordsSchema` (`contract/src/runs.ts:27,479`, `run-decode.ts:88–89`) and ignored. Not written. |
 | `continuationMessage.text` equal to the old `RESTART_CONTINUATION_PROMPT` | `run-control.ts:365` and `continuation-admission.ts:176–178` accept the old and the new text. Each keeps its other conditions: `origin: 'lifecycle'` on a recovered message, or, without one, a deferred Continue with no conversation and no answer input. Text a person typed stays verbatim. |
@@ -171,8 +174,8 @@ with `*.ndjson`. Run `node scripts/readers.mjs 'HSQ_HANDOFF_FILE' 'HSQ_TASK_DIR'
 | Upgrade copy | 1. temp file in `<id>-notes/` 2. rename to `handoff.md` | Before 1 | No copy | The next launch copies | Copy exists |
 | | | After 1, before 2 | A temp file, no `handoff.md` | The next launch removes stale temp files of this name and copies again | Copy exists |
 | | | After 2 | Copy exists | None | Copy exists |
-| Upgrade notice | 1. input with the notice accepted by the runner 2. `run.handoffRetiredNoticeAt` | Before 1 | No notice, no flag | The next input carries it | Notice sent once, flag set |
-| | | After 1, before 2 | Notice sent, no flag | The next input carries it again | Sent once more per such crash, flag set |
+| Upgrade notice | 1. input with the notice accepted by the runner 2. `run.handoffRetiredNoticeAt` | Before 1 | No notice, no flag | The next launch carries it | Notice sent once, flag set |
+| | | After 1, before 2 | Notice sent, no flag | The next launch carries it again | Sent once more per such crash, flag set |
 | Autosave notice | 1. input with the notice accepted 2. `run.autosaveNoticeSha` | Before 1 | Old SHA | The next launch or input carries it | Notice sent, SHA set |
 | | | After 1, before 2 | Notice sent, old SHA | The next launch or input carries it again | Sent once more per such crash, SHA set |
 | Repeated recovery | Same | A crash during each retry | As above | Each launch or input repeats the same check | Converges: each step is idempotent or harmless when repeated |

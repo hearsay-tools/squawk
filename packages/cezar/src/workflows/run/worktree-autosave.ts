@@ -1,7 +1,6 @@
 import { productEnv } from '../../core/product-env.ts';
 import { autosaveCleanupBlocker, autosaveCleanupIds, retainAutosaveCleanup, clearAutosaveCleanup } from '../../autosave-cleanup.ts';
 import { autosaveCommit, type AutosaveOutcome, type AutosaveReason } from '../../autosave-commit.ts';
-import { recordHandoffAutosave, recordHandoffPeriodicAutosave } from '../../handoff.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { RunModuleContext } from './types.ts';
 
@@ -38,14 +37,13 @@ export function createAutosaveGroup(): AutosaveGroup { return new AutosaveGroup(
 
 /**
  * Periodic saves are opt-in. Turn-end, finalization and pre-PR flushes remain enabled; only
- * pre-PR follows a repointed HEAD. Coalesce timer-save evidence in the handoff.
+ * pre-PR follows a repointed HEAD.
  */
 export function periodicAutosaveEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return productEnv('AUTOSAVE', env) === '1';
 }
 
-/** The handoff block's autosave record and cockpit note for a save that committed or left work
- *  behind (hearsay-tools/cezarion#1004): a resumed session reads this, not `git log`. */
+/** The cockpit note for a save that committed or left work behind (hearsay-tools/cezarion#1004). */
 function autosaveReportLine(reason: AutosaveReason, outcome: AutosaveOutcome, taskBranch: string | undefined): string {
   const where = outcome.branch ?? 'detached HEAD';
   if (outcome.result === 'committed') {
@@ -63,6 +61,8 @@ export class WorktreeAutosave {
   /** The save may finish execution while its strict writer proof remains pending. Kept here, not
    *  in `RunMemory`: cleanup evidence that outlives an execution. */
   private readonly autosaveTasks = new Map<string, { settlement: Promise<void>; blocker?: string }>();
+  /** The runs whose first periodic commit in this process has its note. */
+  private readonly periodicNoted = new Set<string>();
 
   /** Cleanup evidence survives manager disposal and store close/reopen. */
   autosaveCleanupBlocker(runId: string): string | undefined {
@@ -76,9 +76,8 @@ export class WorktreeAutosave {
 
   /** Keep a separate maintenance hold until autosave proves all its processes exited.
    *  Commits only while HEAD is the run's recorded branch (hearsay-tools/cezarion#1004), and
-   *  records a commit or a skip in the run store, shown in the handoff's records block, and as a
-   *  note; a periodic save records only a commit, with no note, merged with the
-   *  periodic commits right before it. A run with no recorded branch keeps committing on
+   *  records a commit or a skip as a note. Of the periodic commits only the first one in this
+   *  process gets a note. A run with no recorded branch keeps committing on
    *  whatever HEAD is. */
   async saveWorktree(runId: string, state: ActiveRun, reason: AutosaveReason): Promise<void> {
     return this.context.work.track('saveWorktree', this.saveWorktreeWork(runId, state, reason));
@@ -128,18 +127,13 @@ export class WorktreeAutosave {
       if (result === 'failed') note(`${reason} autosave failed; working files remain in ${state.liveSession.cwd}`);
       else if (result === 'refused') note(`${reason} autosave refused: unresolved conflicts or an unfinished merge, cherry-pick or revert; working files remain in ${state.liveSession.cwd}`);
       else if (outcome && reason === 'periodic') {
-        // The timer reports its commits too, since a clean closing flush reports nothing
-        // (review on hearsay-tools/cezarion#1111): one coalesced handoff line per run of
-        // periodic commits and no note, as a note every 90 s would flood the timeline. A
-        // periodic skip stays silent; the closing flush reports one with the final count.
-        if (outcome.result === 'committed') {
-          recordHandoffPeriodicAutosave(this.context.store, this.context.dataDir, runId, outcome);
+        // A note every 90 s would flood the timeline. A periodic skip stays silent; the closing
+        // flush reports one with the final count.
+        if (outcome.result === 'committed' && !this.periodicNoted.has(runId)) {
+          this.periodicNoted.add(runId);
+          note(autosaveReportLine(reason, outcome, taskBranch));
         }
-      } else if (outcome) {
-        const message = autosaveReportLine(reason, outcome, taskBranch);
-        note(message);
-        recordHandoffAutosave(this.context.store, this.context.dataDir, runId, message);
-      }
+      } else if (outcome) note(autosaveReportLine(reason, outcome, taskBranch));
     }, error => note(`${reason} autosave failed: ${String(error)}; working files remain in ${state.liveSession.cwd}`)).finally(() => {
       if (this.autosaveTasks.get(runId) === entry) this.autosaveTasks.delete(runId);
       if (retained && cleanupConfirmed) {
@@ -168,5 +162,5 @@ export class WorktreeAutosave {
     });
   }
 
-  dispose(): void { this.autosaveTasks.clear(); }
+  dispose(): void { this.autosaveTasks.clear(); this.periodicNoted.clear(); }
 }

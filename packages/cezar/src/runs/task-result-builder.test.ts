@@ -230,7 +230,6 @@ describe('core task result builder (E2 S2)', { timeout: 30_000 }, () => {
         { clearAutoResume: () => undefined } as never,
         unused('autosave'),
         { pendingWorkerFallback: () => undefined, supersedeWorkerFallback: () => undefined, retireQuestionNotice: () => {} } as never,
-        'restart prompt',
       );
     };
 

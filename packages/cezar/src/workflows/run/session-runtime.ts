@@ -6,7 +6,7 @@ import type { AgentRunResult, AgentRunner, AgentRunSpec, AgentSession, ContentBl
 import { inputDeliveryOf } from '../../core/agent-runner-values.ts';
 import { startManagedSession } from '../../core/managed-session.ts';
 import type { ResolvedLaunchParts } from '../../core/launch-registry.ts';
-import { seedHandoffFile } from '../../handoff.ts';
+import { productEnv } from '../../core/product-env.ts';
 import { runDataDir } from '../../legacy-runs.ts';
 import { fallbackProjectWriteError } from '../../project-paths.ts';
 import type { RunOutcome } from '../../runs/outcome-commit.ts';
@@ -21,6 +21,7 @@ import { openWaits } from '../waits.ts';
 import { WAKE_DELIVERY_CAP_NOTE } from './constants.ts';
 import type { HumanWaits } from './human-waits.ts';
 import type { InputDelivery } from './input-delivery.ts';
+import { launchNotices, openingWithNotices, reportOpeningNotices } from './input-notices.ts';
 import { clearAutosaveTimer, clearIdleTimer } from './input-timers.ts';
 import * as launchContext from './launch-context.ts';
 import { atContinue, atStepOpen, type LaunchSource } from './launch-read-resolver.ts';
@@ -187,18 +188,18 @@ export class SessionRuntime {
     const { runId, state, runner, launchParts, ciTools, onEvent, sink, openingAccepted } = options;
     let session: AgentSession | undefined;
     try {
+      const added = launchNotices(this.context, runId, productEnv('TASK_DIR', options.profileEnv));
       const spec: AgentRunSpec = {
         timings: this.context.timings,
         scope: this.context.store.taskExecutions.spawnScope(runId),
         ...sessionEvents.withBriefPointer(runId, options.systemPrompt, options.brief, options.resume === true, runner),
         ...(options.resumeFallbackSkill ? { resumeFallbackSkill: options.resumeFallbackSkill } : {}),
         ...(options.resumeFallbackContextPrefix ? { resumeFallbackContextPrefix: options.resumeFallbackContextPrefix } : {}),
-        ...(options.skill ? { skill: options.skill } : {}),
-        userPrompt: options.userPrompt,
+        ...openingWithNotices(options, added),
         ...(options.images ? { images: options.images } : {}),
         cwd: state.liveSession.cwd,
         toolGrant: options.toolGrant,
-        // The handoff file lives outside the worktree — grant access.
+        // The notes folder and the artifacts live outside the worktree — grant access.
         ...sessionEvents.launchSessionEnvironment(join(runDataDir(this.context.dataDir, runId), 'runs'), {
           profileEnv: options.profileEnv, launchParts, ciTools,
         }),
@@ -233,6 +234,7 @@ export class SessionRuntime {
         ),
       );
       sessionEvents.reportBriefDelivery(this.context, runId, options.stepId, session, spec, options.brief);
+      reportOpeningNotices(session, added);
     } catch (error) {
       this.revokeLaunchTools(state, launchParts, ciTools);
       throw error;
@@ -481,10 +483,10 @@ export class SessionRuntime {
         runId,
         state,
         runner,
-        // Each step receives the extra prompt and handoff contract.
+        // Each step receives the extra prompt and the session instructions.
         systemPrompt: composeSystemPrompt(undefined, sessionEvents.launchSystemTail({
           extraSystemPrompt: launch.extraSystemPrompt, launchParts,
-          ciTools, handoffInjected: launch.opening.handoffInjected, runner: state.liveSession.delegationSettings?.runner,
+          ciTools, profileEnv: profile.env, runner: state.liveSession.delegationSettings?.runner,
         })),
         userPrompt: launch.opening.userPrompt,
         brief: launch.opening.brief,
@@ -692,7 +694,7 @@ export class SessionRuntime {
     });
   }
 
-  /** Arm autosave, seed the handoff file, and run worktree setup. Returns setup's note for the
+  /** Arm autosave and run worktree setup. Returns setup's note for the
    *  opening message. */
   private async prepareContinuationWorktree(
     runId: string,
@@ -701,7 +703,6 @@ export class SessionRuntime {
     rematerialized: boolean,
   ): Promise<string | undefined> {
     this.peers.autosave.armAutosave(runId, state);
-    if (record) seedHandoffFile(this.context.dataDir, record); // idempotent — normally already there
     // Worktree setup (#917) for a directory retention rebuilt, or one a restart interrupted.
     return prepareWorktree(
       this.context,
@@ -1096,7 +1097,7 @@ export class SessionRuntime {
       const resumeFallbackContextPrefix = resumed.resumeFallbackContextPrefix ?? (fallback?.prefix || undefined);
       const continuationTail = sessionEvents.launchSystemTail({
         extraSystemPrompt: settings.extraSystemPrompt, launchParts,
-        ciTools, handoffInjected: resumed.handoffInjected, runner: state.liveSession.delegationSettings?.runner,
+        ciTools, profileEnv: settings.profile.env, runner: state.liveSession.delegationSettings?.runner,
       });
       return this.spawnManagedSession({
         runId,

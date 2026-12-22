@@ -43,7 +43,8 @@ integration branch return to planning for independently landable slices. A branc
 that is stacked anyway restacks after its base squash-merges as
 [Stacked and overlapping branches](../../../docs/sdlc/worker-delivery.md#stacked-and-overlapping-branches) says.
 
-Keep `.ai/qa/campaign/state.json` in this worktree and link it from the handoff.
+Keep `.ai/qa/campaign/state.json` in this worktree and link it from the `evidence` of
+your task report (`squawk_report`).
 Read [state](references/state.md) before inventory and on every resume. Record
 each transition there, including the plan revision, worker baseline, reviewed
 head, landing result and acceptance evidence. Reconcile it against Squawk, Git
@@ -245,7 +246,8 @@ follows the prompt or admission rule, every worker is collected and destroyed,
 and friction is deduplicated
 and posted under [the friction inbox rules](../../../docs/sdlc/friction.md#friction-inbox).
 Cleanup behavior questions become linked issues. Send the phase report to the
-epic planner too. Update the handoff and call `squawk_done`.
+epic planner too. Send the final task report
+with `squawk_report` and call `squawk_done`.
 
 ## Holds
 

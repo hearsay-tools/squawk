@@ -16,7 +16,7 @@ const fileContentSchema = z
     error: `context.local.yaml must be at most ${SESSION_CONTEXT_FILE_MAX_BYTES} bytes`,
   });
 
-export const sessionContextSourceSchema = z.enum(['built-in', 'shared', 'local']);
+export const sessionContextSourceSchema = z.enum(['shared', 'local']);
 export type SessionContextSource = z.infer<typeof sessionContextSourceSchema>;
 
 /** The editable local file (`context.local.yaml`) as it is on disk, with its stale-write token. */
@@ -81,8 +81,8 @@ export type SessionContextProblem = z.infer<typeof sessionContextProblemSchema>;
 export const sessionContextPreviewBlockSchema = z.object({
   id: z.string(),
   source: sessionContextSourceSchema,
-  /** `built-in` for the handoff block; null when the file names no target for the entry. */
-  target: z.enum(['built-in', 'parent', 'worker', 'both']).nullable(),
+  /** Null when the file names no target for the entry. */
+  target: z.enum(['parent', 'worker', 'both']).nullable(),
   status: z.enum(['applied', 'skipped', 'not-for-role']),
   /** True when a local rule replaced or muted a shared rule with the same id. */
   overridesShared: z.boolean(),

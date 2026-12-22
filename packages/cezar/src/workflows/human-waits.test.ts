@@ -15,7 +15,7 @@ import type { AskQuestion, HumanWaitEntry } from '@open-mercato/cezar-contract';
 import { questionMessage } from '../features/conversations/questions.ts';
 import '../core/created-runners.testkit.ts';
 import { HARNESS_ADAPTERS } from '../core/harness-parity-core.testkit.ts';
-import { handoffInstructions } from '../handoff.ts';
+import { sessionInstructions } from '../session-instructions.ts';
 import { PROSE_HUMAN_GATE } from '../runs/transcript-facts.ts';
 import { readPersistedRuns } from '../runs/run-store.testkit.ts';
 import { eventCheckpoint, manager, parent, restart, root, store, until, delegatingParent, useWorkerWaitFixture, worker, work, toolGenerationOf, fixtureUpdateRun } from './worker-wait-core.testkit.ts';
@@ -280,8 +280,8 @@ describe('the lifecycle prompt teaches the Squawk tools', { timeout: 45_000 }, (
     expect(manager.continueRun(run.id, { text: 'carry on' }).ok).toBe(true);
     await until(() => prompts().length === 2 && store.getRun(run.id)?.status === 'waiting');
     const [opening, resumed] = prompts();
-    expect(opening).toContain(handoffInstructions({ handoffInjected: true, nativeSubagents: true }));
-    expect(resumed).toContain(handoffInstructions({ handoffInjected: false, nativeSubagents: true }));
+    expect(opening).toContain(sessionInstructions({ taskDir: true, nativeSubagents: true }));
+    expect(resumed).toContain(sessionInstructions({ taskDir: true, nativeSubagents: true }));
   });
 });
 

@@ -420,10 +420,10 @@ describe('the phone run actions menu (hearsay-tools/squawk#4581)', () => {
     expect(items.find(i => i.action === 'handoff')?.meta).toBe('Ops bot')
     expect(browser.count('[data-slot="handoff-menu-label"]')).toBe(0)
     // Actions only, in their fixed order; the settings are one row.
-    const order = ['rename-task', 'notes', 'pin-run', 'mark-unread', 'open-in', 'copy-resume-command', 'handoff', 'task-settings', 'archive-task', 'delete-task']
+    const order = ['rename-task', 'pin-run', 'mark-unread', 'open-in', 'copy-resume-command', 'handoff', 'task-settings', 'archive-task', 'delete-task']
     const actions = items.map(i => i.action)
     expect(actions).toEqual(order.filter(action => actions.includes(action)))
-    expect(actions).toEqual(expect.arrayContaining(['rename-task', 'notes', 'handoff', 'task-settings']))
+    expect(actions).toEqual(expect.arrayContaining(['rename-task', 'handoff', 'task-settings']))
     expect(browser.count(`${MENU} :is([role="menuitemcheckbox"], [role="switch"])`)).toBe(0)
     browser.click(item('handoff'))
     settledDialog('Hand off to webhook')

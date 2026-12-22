@@ -1,12 +1,10 @@
 #!/usr/bin/env node
 import { claudeTrigger, skillFrames, knownSkill, SKILL_TOKEN } from './mock-skill-trigger.mjs';
-import { productEnv } from './product-env.mjs';
 import { CLAUDE_FAILURES } from './mock-provider-failures.mjs';
 import { loadControls } from './mock-controls.mjs';
 import { scenarioFor, play, afterParityPark, holdSteerLines } from './mock-scenario.mjs';
-import { closeSync } from 'node:fs';
+import { appendFileSync, closeSync } from 'node:fs';
 import { createInterface } from 'node:readline';
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { withoutSessionContext } from './mock-session-context.mjs';
 // Claude acknowledges agent input with the local stdin write, so only a held response is native.
 const { failureControl, delivery } = await loadControls({ failure: ['provider', 'usage-limit', 'unread'], delivery: ['hold-response'] });
@@ -99,27 +97,6 @@ let droppedOnce = false;
 // A tiny generated PNG (320x200) standing in for a browser screenshot.
 const MOCK_SCREENSHOT_B64 =
   'iVBORw0KGgoAAAANSUhEUgAAAUAAAADICAIAAAAWZq/8AAACMklEQVR42u3csQnAIBRFUQdJY+b4tfvP4AhCLKyyghAMMRw4Ezz/bU0RBdhUMgEIGBAwIGAQMCBgQMCAgEHAgIABAYOAAQEDAgYEDAIGBAwsCLhfDdiUgEHAgIABAYOAAQEDAgYEDAIGBAwIGAT8vlEr/ImAQcACBgELGAQsYAQsYBCwgEHAAgYBe3IELGAQsIBBwAJGwAIGAQsYBCxgELCAEbCAQcACBgELGAQMAhYwCFjAIGABI2D/QgMCBgEDAgYEDAgYBAwIGBAwCBgQMCBgQMAgYEDAgIBBwCYAAQMCBgQMAgYEDAgYEDAIGBAwIGAQMCBgQMCAgEHAgIABAQMCBgEDAgYEDAIGBAwIGBAwCBgQMCBgQMAgYEDAgIBBwICAAQEDAgYBAwIGBAwCtgIIGBAwIGAQMCBgQMCAgEHAgIABAYOAeejMB/McjIAFLGABW0HAAhYwmhSwgAUsYAQsYAELGAELWMACRsACFrCAEbCABSxgBCxgAQtYwAhYwAIWMAIWsIAFjIAFLGABI2ABC1jACFjAAhYwAhawgAWMgAUsYAEjYAELWMACRsACFrCAEbCABSxgBCxgAQsYAQtYwAJGwAIWMCBgQMAgYEDAgIBBwICAAQEDAgYBAwIGBAwCBgQMCBgQMAgYEDAgYEDAIGBAwICAQcCAgAEBAwIGAQMCBgQMCBgEDAgYEDAIGBAwIGBAwCBgQMCAgAEBg4ABAQMCBgEDAgYEDAgYBAx8xQ1bxBr9kelHqgAAAABJRU5ErkJggg==';
-
-// Spec 007: behave like an agent that read the handoff instructions —
-// append a progress line to HSQ_HANDOFF_FILE so handoff continuity is testable without tokens.
-function writeHandoff() {
-  try {
-    const handoff = productEnv('HANDOFF_FILE');
-    if (handoff) {
-      const text = readFileSync(handoff, 'utf8');
-      const line = `- ${new Date().toISOString()} — mock: implemented the change (dry run)\n`;
-      const marker = '## Progress log\n';
-      const idx = text.indexOf(marker);
-      const next =
-        idx >= 0
-          ? text.slice(0, idx + marker.length) + '\n' + line + text.slice(idx + marker.length).replace(/^\n+/, '')
-          : text + line;
-      writeFileSync(handoff, next, 'utf8');
-    }
-  } catch {
-    // best effort — the mock still answers without a handoff file
-  }
-}
 
 async function respond(userText, imageCount, uuid) {
   respondingUuid = uuid;
@@ -456,7 +433,6 @@ async function replyWithScheduleWakeup(userText, uuid) {
 
 async function replyWithFirstTurn(userText, { refsMarkers, calls }) {
   writeNotesTrace(userText);
-  writeHandoff();
   emit({
     type: 'assistant',
     message: {
@@ -654,7 +630,6 @@ function scenarioEncoder(scenario, prompt, uuid, parent, imageCount = 0) {
     open(step) {
       if (['cezar-done', 'cezar-ask', 'cezar-wait'].includes(name) && turn === 1 && !step.acknowledged) {
         writeNotesTrace(prompt);
-        writeHandoff();
       }
       if (name === 'ack-only' && uuid) heldUuids.push(uuid);
       if (name === 'silent-tail' && step.ackOnly) acknowledgedOnly = true;

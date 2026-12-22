@@ -54,7 +54,7 @@ export interface AgentRunSpec {
   /** Extra directories the agent may read/write besides `cwd`. */
   additionalDirectories?: string[];
   /** Extra env vars for the agent process (merged over `process.env`) —
-   *  e.g. HSQ_HANDOFF_FILE / HSQ_ARTIFACTS_DIR / HSQ_TASK_ID (spec 007). */
+   *  e.g. HSQ_TASK_DIR / HSQ_ARTIFACTS_DIR / HSQ_TASK_ID. */
   env?: Record<string, string>;
   model?: string | undefined;
   /** Reasoning-effort pin (#45). Canonical `low`/`medium`/`high`/`xhigh`/`max`;
@@ -74,7 +74,7 @@ export interface AgentRunSpec {
    */
   resume?: boolean;
   /**
-   * Full system prompt (skill + extra + handoff) used only when an in-thread
+   * Full system prompt (skill + extra + session instructions) used only when an in-thread
    * resume cannot reopen the stored session and the runner falls back to a
    * fresh one. Continue omits the skill from `systemPrompt` on in-thread
    * resumes; this carries it for that fallback. Absent on resent runners.
@@ -332,7 +332,7 @@ export type InputDelivery = InputDeliveryFacts & (
  *
  * - `resent`: every session/process receives `spec.systemPrompt` again. Claude
  *   `--resume` keeps the launch `--append-system-prompt` and ignores new flags
- *   (resending is harmless; changed extra/delegation/artifact/handoff
+ *   (resending is harmless; changed extra/delegation/artifact/session
  *   instructions never reach a resumed session). Pi `--session` *replaces*
  *   stored prompt sections with the new flags, so resend is required — a
  *   resumed skill task lacks the playbook unless the caller sends it. OMP was
@@ -345,7 +345,7 @@ export type InputDelivery = InputDeliveryFacts & (
  *
  * The flag is the caller's dedupe policy for the skill prefix, not a statement
  * that in-thread runners ignore `systemPrompt` on resume. Codex and
- * OpenCode still re-prepend the whole `spec.systemPrompt` (extra prompt + handoff)
+ * OpenCode still re-prepend the whole `spec.systemPrompt` (extra prompt + session instructions)
  * on every resumed opening turn; Continue omits only the skill prefix on a
  * same-session in-thread resume.
  */

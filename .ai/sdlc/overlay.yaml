@@ -111,7 +111,7 @@ auto_merge:
     - path: ".cursor/**"
     - path: ".opencode/**"
     # prompt text that ships
-    - path: "packages/cezar/src/handoff.ts"
+    - path: "packages/cezar/src/session-instructions.ts"
     - path: "packages/cezar/src/planner.ts"
     - path: "packages/cezar/src/features/workers/launch-part.ts"
     - path: "packages/cezar/src/features/conversations/launch-part.ts"

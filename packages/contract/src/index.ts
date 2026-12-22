@@ -47,7 +47,6 @@ export * from './pull-request-urls.ts';
 export * from './waits.ts';
 export * from './wait-tools.ts';
 export * from './run-predicates.ts';
-export * from './handoff.ts';
 export * from './task-report.ts';
 export * from './run-search.ts';
 export * from './artifacts.ts';

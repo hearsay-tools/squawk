@@ -26,13 +26,12 @@ const DOCS_URL = 'https://github.com/hearsay-tools/squawk/blob/main/docs/context
 /**
  * Settings → Session context (hearsay-tools/squawk#4308, hearsay-tools/squawk#4341): edits host-local gitignored
  * `context.local.yaml` by default, shows repo-tracked `context.yaml` read-only with tracked status,
- * and previews the combined launch output (handoff, shared, then local).
+ * and previews the combined launch output (shared, then local).
  */
 export function SessionContextSection() {
   const query = useSessionContext()
   return (
     <div data-slot="session-context" className="flex flex-col gap-4 p-4 md:p-6">
-      <HandoffCard />
       {query.data !== undefined ? (
         // A failed reload keeps the last good state, so the editor and its draft stay mounted.
         <>
@@ -59,22 +58,6 @@ export function SessionContextSection() {
       ) : (
         <LoadingShape />
       )}
-    </div>
-  )
-}
-
-function HandoffCard() {
-  return (
-    <div data-slot="session-context-handoff" className="flex items-start gap-3 rounded-lg border border-border bg-card p-3">
-      <div className="flex flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-sm font-semibold">Handoff block</h3>
-          <Badge variant="outline" className="border-accent-strong/40 text-xs text-link-foreground">Built in · always first</Badge>
-        </div>
-        <p className="text-[13px] text-muted-foreground">
-          Each task’s own handoff file: Goal, Progress log and Resume notes. It needs no setup and cannot be turned off. Shared and local rules come after it.
-        </p>
-      </div>
     </div>
   )
 }
@@ -632,7 +615,7 @@ function EmptyRules({
         icon={<FileStackIcon />}
         title="No project rules yet"
         heading="h2"
-        subtitle={`Every session already starts with its handoff block. Commit shared team rules in ${sharedPath}, or add host-local rules in ${localPath} (gitignored; overrides shared rules with the same id).`}
+        subtitle={`Commit shared team rules in ${sharedPath}, or add host-local rules in ${localPath} (gitignored; overrides shared rules with the same id).`}
         actions={
           <>
             {onAdd && <Button onClick={onAdd}>Add a local rule</Button>}

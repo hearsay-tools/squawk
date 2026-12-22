@@ -2,7 +2,7 @@
 [data-slot='task-confirmation'] [data-slot='alert-dialog-title'] { font-size: 20px; font-weight: 500; }
 [data-slot='task-confirmation'] [data-slot='alert-dialog-description'] { font-size: 13px; line-height: 1.6; }
 @media (max-width: 767px) {
-  [data-slot='notes-panel'], .task-action-panel { padding: 18px; }
+  .task-action-panel { padding: 18px; }
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -17,11 +17,7 @@
   [data-slot='run-title-row'] > span:last-child { grid-column: 3; grid-row: 1; }
 }
 
-[data-slot='notes-panel'] .thread-markdown { font-size: 13px; line-height: 1.6; color: var(--muted-foreground); }
-[data-slot='notes-panel'] .thread-markdown :is(h1, h2, h3) { margin-block-start: 20px; margin-block-end: 8px; font-size: 16px; font-weight: 400; line-height: 1.5; color: var(--foreground); }
-[data-slot='notes-panel'] > div:first-child h2,
 .task-action-panel h2 { font-size: 18px; font-weight: 400; }
-[data-slot='notes-panel'] button,
 .task-action-panel button { font-size: 13px; font-weight: 400; }
 .task-action-panel h3 { font-size: 16px; font-weight: 400; }
 

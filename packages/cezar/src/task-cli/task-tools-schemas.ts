@@ -17,7 +17,6 @@ import { z } from 'zod';
 import { TaskCliError, type Cockpit } from './http.ts';
 import {
   DEFAULT_DIFF_MAX_CHARS,
-  DEFAULT_HANDOFF_MAX_CHARS,
   getTaskDiff,
   getTaskLog,
   getTaskResult,
@@ -41,7 +40,7 @@ export const MAX_SESSION_WAIT_TIMEOUT_SECONDS = TASK_WAIT_TASK_ACTOR_MAX_TIMEOUT
 export const DEFAULT_HEARTBEAT_MS = 15_000;
 export const STATUS_LIST = runStatusSchema.options.join(', ');
 
-export { DEFAULT_HANDOFF_MAX_CHARS, TASK_WAIT_HTTP_MAX_IDS };
+export { TASK_WAIT_HTTP_MAX_IDS };
 
 const nonEmptyString = z.string().trim().min(1);
 const boundedText = z.string()
@@ -108,9 +107,7 @@ export const operatorTaskStatusInputSchema = z.object({
   project: nonEmptyString,
   id: nonEmptyString,
   full: z.boolean().optional(),
-  includeHandoff: z.boolean().optional(),
   includeBrief: z.boolean().optional(),
-  maxChars: z.number().int().min(1).max(MAX_BOUNDED_CHARS).optional(),
 }).strict();
 
 export const sessionTaskStatusInputSchema = z.object({

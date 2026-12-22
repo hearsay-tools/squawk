@@ -2,7 +2,7 @@ import { prLifecycle } from './wait-kind-registry.ts';
 import { leadingSlashSkillName } from './prompts.ts';
 import { productEnvEntries } from '../../core/product-env.ts';
 import { atStepOpen, atContinue, atTaskHead } from './launch-read-resolver.ts';
-import { handoffPath, refreshHandoffRecords } from '../../handoff.ts';
+import { keepRetiredHandoff, provisionTaskNotes } from '../../task-notes.ts';
 import { agentTmpEnv } from '../../runs/agent-tmpdir.ts';
 import {
   resolveLaunchParts,
@@ -72,16 +72,22 @@ export class LaunchSettings {
   }
 }
 
-/** Env for the rolling handoff, the task and the cockpit. Launch parts add their own env.
+/** Env for the notes folder, the task and the cockpit. Launch parts add their own env.
  *
  *  `TMPDIR`/`TEMP`/`TMP` (#785) point at this run's own scratch directory
  *  instead of the machine-wide one every agent used to share. Created and
  *  write-probed here, on the last common path before a spawn, so an unusable
  *  temp directory throws `AgentTempDirError` at the caller rather than
- *  turning into empty command output inside a running agent. */
-export function agentEnv({ dataDir }: LaunchContext, cockpit: CockpitAddress, runId: string): Record<string, string> {
+ *  turning into empty command output inside a running agent.
+ *
+ *  A notes folder that cannot be written leaves `HSQ_TASK_DIR` out. */
+export function agentEnv({ store, dataDir }: LaunchContext, cockpit: CockpitAddress, runId: string): Record<string, string> {
+  const notes = provisionTaskNotes(dataDir, runId);
+  const run = notes === undefined ? undefined : store.getRun(runId);
+  // Before the brief lists the folder, and only until the run was told where its old notes are.
+  if (notes !== undefined && run && run.handoffRetiredNoticeAt === undefined) keepRetiredHandoff(dataDir, run, notes);
   return {
-    ...productEnvEntries('HANDOFF_FILE', handoffPath(dataDir, runId)),
+    ...(notes === undefined ? {} : productEnvEntries('TASK_DIR', notes)),
     ...productEnvEntries('TASK_ID', runId),
     ...agentTmpEnv(dataDir, runId),
     ...(cockpit ? { ...productEnvEntries('COCKPIT_URL', cockpit.origin), ...productEnvEntries('PROJECT_ID', cockpit.projectId) } : {}),
@@ -173,14 +179,14 @@ export async function launchParts(
 }
 
 /**
- * One launch's session-start context (hearsay-tools/cezarion#1584): the run's own handoff,
- * then the project's `context.yaml` rules for this recipient, read now and rendered once.
+ * One launch's session-start context (hearsay-tools/cezarion#1584): the task's brief, then
+ * the project's `context.yaml` rules for this recipient, read now and rendered once.
  * Every launch reports its outcome as one lifecycle line. Both launch sites — a fresh step
  * and `runContinuation` — come here; a live message never does. The prefix goes into the
  * opening message only, never the system prompt a worker inherits (#778).
  */
 export function sessionContextFor(
-  { store, repoRoot, dataDir }: LaunchContext,
+  { store, repoRoot }: LaunchContext,
   runId: string,
   state: ActiveRun,
   stepId: string,
@@ -189,17 +195,14 @@ export function sessionContextFor(
 ): SessionContext {
   const run = store.getRun(runId);
   const role = run?.delegation?.role === 'worker' ? 'worker' : 'parent';
-  const handoff = handoffPath(dataDir, runId);
-  refreshHandoffRecords(store, dataDir, runId);
   // A structured skill has already consumed its slash text. Unconverted native commands
-  // still need character zero, so they keep the handoff read instruction instead of a prefix.
+  // still need character zero, so they get no prefix.
   const context: SessionContext = leadingSlashSkillName(openingPrompt)
-    ? { prefix: '', handoffInjected: false, reports: [{ id: 'session-context', status: 'skipped', sources: [], reason: 'the opening message is a slash command, which must stay at its start' }] }
+    ? { prefix: '', reports: [{ id: 'session-context', status: 'skipped', sources: [], reason: 'the opening message is a slash command, which must stay at its start' }] }
     : buildSessionContext({
       projectRoot: repoRoot,
       cwd: state.liveSession.cwd,
       role,
-      handoffPath: handoff,
       brief: options?.brief,
       variables: {
         ...(run ? atStepOpen.contextVariables(run) : {}),
@@ -208,7 +211,6 @@ export function sessionContextFor(
         'step.id': stepId,
         'project.root': repoRoot,
         'worktree.root': state.liveSession.cwd,
-        'handoff.path': handoff,
       },
     });
   if (options?.recordEvent !== false) {

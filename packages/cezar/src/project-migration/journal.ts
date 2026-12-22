@@ -32,7 +32,8 @@ export const trackedFileSchema = z.object({ from: z.string().min(1), to: z.strin
 /** A registered task worktree that the move carried: `git worktree repair` points Git at its new path. */
 export const worktreeRepairSchema = z.object({ ...pathChange }).strict();
 
-/** Where a stored path lives: a JSON field of a file, a field of a run row, or the handoff's worktree line. */
+/** Where a stored path lives: a JSON field of a file, a field of a run row, or the worktree line of a
+ *  retired handoff file, which only a journal of an older build has. */
 export const pathRewriteSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.enum(['receipt', 'cleanup-checkpoint', 'worker-execution', 'autosave-cleanup', 'worker-result', 'task-result', 'artifact-metadata']), file: absolute,
     field: z.array(z.string().min(1)).min(1), ...pathChange }).strict(),

@@ -780,8 +780,7 @@ export class RunFinish {
    */
   async settleExecution(runId: string, state: ActiveRun, loop: StepLoop): Promise<void> {
     // Final autosave: the task branch ends holding the finished state; on a branch the
-    // agent checked out, the work stays uncommitted and the handoff's Autosave section
-    // says so (#1004).
+    // agent checked out, the work stays uncommitted and a note says so (#1004).
     clearAutosaveTimer(state);
     await this.peers.worktreeAutosave.saveWorktree(runId, state, 'run finalize');
 

@@ -3,7 +3,6 @@ import { waitPolicyForWait } from './wait-kinds.ts';
 import { withoutHomeEnv } from '../../core/agent-env.ts';
 import { atTaskHead, atStepOpen, type LaunchSource } from './launch-read-resolver.ts';
 import { transitionTurnBoundary } from './turn-boundary.ts';
-import { seedHandoffFile } from '../../handoff.ts';
 import type { RunRecord, StepState } from '../../runs/store.ts';
 import type { ActiveRun } from '../active-run.ts';
 import type { WorkflowDef, WorkflowStepDef } from '../types.ts';
@@ -81,10 +80,6 @@ export class StepLoop {
       if (this.requeueWhileHeld(runId, workflow, input, launch.taskBackend, state, startAt)) return;
     }
 
-    // Handoff journal (spec 007) — seeded after the worktree exists so the
-    // header can name the branch. Idempotent: an existing file stays as-is.
-    const seeded = this.context.store.getRun(runId);
-    if (seeded) seedHandoffFile(this.context.dataDir, seeded);
     // Worktree setup (#917): before the first step, so the agent starts in a prepared tree. Its
     // note rides the first agent step's opening message only, like the task's attachments.
     const setupNote = await prepareWorktree(this.context, runId, state, atTaskHead.worktreeSetup(launch.config), emit, 'start');

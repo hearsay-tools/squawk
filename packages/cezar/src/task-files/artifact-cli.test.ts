@@ -5,7 +5,9 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { projectMovedMarker } from '../project-paths.ts';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { artifactDirectory, readArtifact } from './artifact-kind.ts';
@@ -39,6 +41,25 @@ it('rejects publication without task context', async () => {
   const error = vi.spyOn(console, 'error').mockImplementation(() => {});
   expect(await runArtifactCommand(['publish', '/tmp/report.md'], {})).toBe(1);
   expect(JSON.parse(String(error.mock.calls[0]?.[0])).error).toMatch(/context/i);
+});
+it.each(['-notes', '.handoff.md'])('refuses a task context from before a project migration, seen by its moved %s', async suffix => {
+  const root = await mkdtemp(join(tmpdir(), 'cez-artifact-moved-'));
+  try {
+    const runId = randomUUID();
+    const source = join(root, 'report.md');
+    await writeFile(source, 'snapshot');
+    const old = join(root, '.ai', 'cezar');
+    // The project moved, then something made the old folder again: only the task's own entry tells.
+    await mkdir(join(root, '.git'));
+    const marker = projectMovedMarker(root)!.path;
+    await mkdir(dirname(marker), { recursive: true });
+    await writeFile(marker, JSON.stringify({ root: realpathSync(root) }));
+    await mkdir(join(old, 'runs'), { recursive: true });
+    await mkdir(join(root, '.ai', 'squawk', 'runs', `${runId}${suffix}`), { recursive: true });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await runArtifactCommand(['publish', source], { HSQ_HOME: join(root, 'home'), HSQ_ARTIFACTS_DIR: artifactDirectory(old, runId), HSQ_TASK_ID: runId })).toBe(1);
+    expect(JSON.parse(String(error.mock.calls[0]?.[0])).error).toContain(`moved ${join(old, 'runs', `${runId}${suffix}`)}`);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 it('shows help successfully without context', async () => {
   const output = vi.spyOn(console, 'log').mockImplementation(() => {});

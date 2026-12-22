@@ -25,6 +25,7 @@ import { DelegationPolicyError } from '../../core/delegation-error.ts';
 import { enqueueAgentInput, agentInputBatch, hasLiveInboxClaim } from '../../core/agent-input-queue.ts';
 import { acknowledgedBatch, answerOutcomes, chargedIf, retryDeliveryCheckpoint } from '../outcome-batches.ts';
 import { analyseAcknowledgedInput, type AcknowledgedInput } from '../input-acknowledgement.ts';
+import { liveNotices, withNotices, type InputNotices } from './input-notices.ts';
 import { DONE_KEPT_NOTE, DONE_RECONSIDERED_NOTE, WORKER_FALLBACK_REPLY_NOTE } from '../turn-end.ts';
 import { ReadonlySetView } from './readonly-collections.ts';
 import { pendingConversationBatch, reservesAutomaticWake, formatAgentInput } from './input-batch.ts';
@@ -1012,7 +1013,7 @@ export class InputDelivery {
     const content = [{ type: 'text' as const, text }, ...(bundle ? [{ type: 'text' as const, text: bundle.text }] : [])];
     const delivered = [reply.id, ...(bundle?.inputs.map(input => input.id) ?? [])];
     const opensTurn = state.boundary.atTurnBoundary === session;
-    if (!handToTransport(state, session, delivered, wire => wire.sendMessage(content))) return;
+    if (!this.sendMessageWithNotices(runId, state, session, delivered, content)) return;
     state.inputState.markTurnOpeners(delivered, opensTurn);
     this.peers.workerQuestions.closeAsk(runId, { type: 'human-input-delivered', askSeq, source, closingInputId: reply.id });
     this.peers.workerQuestions.retireQuestionNotice(runId, askSeq);
@@ -1022,6 +1023,15 @@ export class InputDelivery {
     transitionTurnBoundary(state, { kind: 'input-submitted', phase: 'refresh-question', session: state.liveSession.session, pending: hasPendingHumanAsk(runId, id => pendingHumanAskSeq(this.context.store.transcriptFacts, id)) });
     if (!state.boundary.pendingHumanAsk) this.flushAgentInputs(runId);
     this.resumeParkedRun(runId, state);
+  }
+
+  /** A send that the transport takes is accepted: `sendMessage` has no acknowledgement. */
+  private sendMessageWithNotices(runId: string, state: ActiveRun, session: AgentSession, inputIds: readonly string[], content: ContentBlock[]): boolean {
+    const added = liveNotices(this.context, runId, session);
+    if (!handToTransport(state, session, inputIds, wire => wire.sendMessage(withNotices(content, added)))) return false;
+    added?.sent(session);
+    added?.accepted();
+    return true;
   }
 
   /** Accepted input may be temporarily refused while a backend HTTP ack is
@@ -1323,7 +1333,9 @@ export class InputDelivery {
     if (!session?.open || state.inputState.agentInputFlight || state.liveSession.cancelled || state.liveSession.finishRequested || state.inputState.agentInputError) return false;
     if (!this.admitsAgentInput(runId, state, session, inputIds, beforeHumanReset)) return false;
     const done = this.noteAcceptedDone(runId, inputIds);
-    content = this.withTurnNotes(runId, content, done);
+    // A nudge carries no input, so it takes no notice either.
+    const added = inputIds.length ? liveNotices(this.context, runId, session) : undefined;
+    content = withNotices(this.withTurnNotes(runId, content, done), added);
     // A refusal queued for a closed session (hearsay-tools/cezarion#1301): this turn is the nudge's.
     const refusal = !!this.context.store.getRun(runId)?.agentInputs?.some(input => input.purpose === 'completion-refusal' && inputIds.includes(input.id));
     const atBoundary = state.boundary.atTurnBoundary === session;
@@ -1332,8 +1344,9 @@ export class InputDelivery {
     // The accepted done's one free delivery turn costs no wake: the run finishes when it ends (hearsay-tools/squawk#2587).
     if (done !== 'free' && reservesAutomaticWake(this.context.store.getRun(runId), flight, inputIds, () => this.peers.wakeAdmission.automaticWakes(runId, beforeHumanReset), this.maxAutoContinues)) flightWrites.reserve(flight, true);
     state.inputState.attachFlight(flight);
-    const settled = this.sendAgentInput(runId, state, flight, content, refusal);
+    const settled = this.sendAgentInput(runId, state, flight, content, refusal, added);
     if (!settled) return false;
+    added?.sent(session);
     // Only a send the transport accepted at a boundary opens the turn after it (hearsay-tools/squawk#2587).
     state.inputState.markTurnOpeners(inputIds, atBoundary);
     this.peers.workerExecutions.trackDelivery(runId, settled);
@@ -1381,7 +1394,7 @@ export class InputDelivery {
     return true;
   }
 
-  private sendAgentInput(runId: string, state: ActiveRun, flight: NonNullable<ActiveRun['inputState']['agentInputFlight']>, content: ContentBlock[], refusal: boolean): Promise<void> | false {
+  private sendAgentInput(runId: string, state: ActiveRun, flight: NonNullable<ActiveRun['inputState']['agentInputFlight']>, content: ContentBlock[], refusal: boolean, added: InputNotices | undefined): Promise<void> | false {
     const { session, inputIds } = flight;
     const refund = (): void => { flightWrites.reserve(flight, false); };
     const current = (): boolean => !this.context.disposed() && this.facade.active.get(runId) === state && state.liveSession.session === session &&
@@ -1413,6 +1426,7 @@ export class InputDelivery {
             acknowledgedExit(batch, turnEnded, state.liveSession.currentStepId));
           attemptWrites.settle(state.inputState, session, inputIds, 'acknowledged');
           this.applyAcknowledgedInput(runId, state, flight, batch, refusal, turnEnded);
+          added?.accepted();
         } else this.peers.turnNudges.acknowledgeNudge(runId, state, session);
       } catch (error) { fail(error, true); }
     }, error => {
@@ -1604,9 +1618,9 @@ export class InputDelivery {
     // A human message withdraws an accepted done: its turn end reads the message (hearsay-tools/squawk#2587).
     const sent = this.context.store.getRun(runId)?.doneAccepted ? [...deliverable, { type: 'text' as const, text: `\n\n${DONE_RECONSIDERED_NOTE}` }] : deliverable;
     const bundled = prepared.bundle?.inputs.map(input => input.id) ?? [];
-    const delivered = handToTransport(state, session, bundled, wire => wire.sendMessage(sent));
-    if (delivered) state.inputState.markTurnOpeners(bundled, atTurnBoundary);
+    const delivered = this.sendMessageWithNotices(runId, state, session, bundled, sent);
     if (delivered) {
+      state.inputState.markTurnOpeners(bundled, atTurnBoundary);
       this.applyHumanMessageDelivery(runId, state, prepared, messageId, atTurnBoundary);
       transitionTurnBoundary(state, { kind: 'input-submitted', phase: 'monitoring-reset', session: state.liveSession.session });
     }

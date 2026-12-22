@@ -84,7 +84,7 @@ async function publish(run: RunRecord, remote: string) {
   const forge = fakeForge();
   git(dir, 'init', '--bare', '-q', remote);
   git(dir, 'remote', 'add', 'origin', remote);
-  const input = { run, handoffText: '', projectForge: openedForge(forge, dir, FAKE_FORGE_REMOTE) };
+  const input = { run, projectForge: openedForge(forge, dir, FAKE_FORGE_REMOTE) };
   const head = git(dir, 'rev-parse', branch);
   writeFileSync(join(dir, 'a.txt'), '<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> other\n');
   expect(await createDraftPr(input)).toMatchObject({ ok: false, error: expect.stringContaining('unresolved merge conflicts') });

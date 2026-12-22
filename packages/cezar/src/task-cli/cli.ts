@@ -132,7 +132,7 @@ export const OPERATIONS: Record<string, Operation> = {
   },
   status: {
     args: '<id>',
-    description: 'Show one task, including handoffUrl (the handoff endpoint) and the full error when set.',
+    description: 'Show one task, including the full error when set.',
     positionals: [1, 1],
     flags: { full: { type: 'boolean', help: '               Print the contract ApiRun.' } },
   },

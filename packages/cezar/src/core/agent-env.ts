@@ -269,7 +269,7 @@ function isTruthy(value: string | undefined): boolean {
 
 export interface BuildChildEnvOptions {
   backend: string;
-  /** Per-run env (HSQ_HANDOFF_FILE etc.) — always applied, wins over host. */
+  /** Per-run env (HSQ_TASK_DIR etc.) — always applied, wins over host. */
   extraEnv?: Record<string, string> | undefined;
   /** Source env; defaults to `process.env`. */
   source?: NodeJS.ProcessEnv;
@@ -341,6 +341,8 @@ function curateEnv(
     // hearsay-tools/cezarion#784: the address of THIS session's preview browser. An inherited one
     // would point a nested agent at its parent's browser.
     'HSQ_PREVIEW_CDP_URL',
+    // One task's notes folder. A launch that could not create its own must not get its parent's.
+    'HSQ_TASK_DIR',
   ]);
 
   // Escape hatch: restore legacy full-inheritance (opt-in, off by default).

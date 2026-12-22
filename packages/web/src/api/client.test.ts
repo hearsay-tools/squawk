@@ -33,7 +33,6 @@ import {
   getRunnerModels,
   getRun,
   getRunDiff,
-  getRunHandoff,
   getRunHistory,
   getRunHistoryContext,
   getRunResult,
@@ -182,7 +181,6 @@ describe('request shapes', () => {
     { name: 'getArchivedRuns', call: () => getArchivedRuns({ before: 'c1', limit: 200, q: '#864' }), path: '/api/v1/run-summaries/archived?before=c1&limit=200&q=%23864', method: 'GET' },
     { name: 'getRun', call: () => getRun(runAddress('run-1')), path: '/api/v1/runs/run-1', method: 'GET' },
     { name: 'getRunDiff', call: () => getRunDiff('run-1'), path: '/api/v1/runs/run-1/diff', method: 'GET' },
-    { name: 'getRunHandoff', call: () => getRunHandoff(runAddress('run-1')), path: '/api/v1/runs/run-1/handoff', method: 'GET' },
     { name: 'getUiState', call: () => getUiState(), path: '/api/v1/ui-state', method: 'GET' },
     { name: 'getWorkflows', call: () => getWorkflows(), path: '/api/v1/workflows', method: 'GET' },
     { name: 'getRunnerSkills', call: () => getRunnerSkills('codex', 'work'), path: '/api/v1/runner-skills?runner=codex&account=work', method: 'GET' },
@@ -555,13 +553,6 @@ describe('response parsing', () => {
     fetchMock.mockReset()
     reply({ invalid: true })
     await expect(getRunResult('run-1', { includeDiff: true })).rejects.toThrow(ApiError)
-  })
-
-  it('reads the handoff journal as markdown text — an empty file is an empty string, not an error', async () => {
-    fetchMock.mockResolvedValue(
-      new Response('', { status: 200, headers: { 'content-type': 'text/markdown; charset=utf-8' } }),
-    )
-    await expect(getRunHandoff(runAddress('run-1'))).resolves.toBe('')
   })
 
   it('passes an unavailable GitHub through as data — it is a hint, not a failure', async () => {

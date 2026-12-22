@@ -8,7 +8,7 @@ const modules = [
   'ask', 'attachments', 'attention', 'automation-requests', 'automation-schedule',
   'automation-storage', 'automation-tool', 'automations', 'card-attachments', 'cards', 'ci-wait', 'cockpit-items', 'config-requests',
   'control-locations', 'conversations', 'create-run-input', 'defined', 'delegation', 'discovery', 'effort',
-  'events', 'github', 'github-requests', 'handoff', 'health', 'home-recovery', 'hosts', 'image-path', 'live',
+  'events', 'github', 'github-requests', 'health', 'home-recovery', 'hosts', 'image-path', 'live',
   'live-coordination', 'live-limits', 'model-choices', 'own-lookup', 'pending-ask', 'permissions', 'preview',
   'project-signal', 'projects', 'provider-requests', 'pull-request-urls', 'query-requests',
   'queued-messages', 'reference-status', 'repo', 'repo-info', 'repo-requests', 'report-title', 'reports',

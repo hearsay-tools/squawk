@@ -362,7 +362,7 @@ export async function send(path: string, init: RequestInit): Promise<Response> {
 }
 
 /**
- * For the endpoints that answer `text/plain` (diffs, the handoff journal).
+ * For the endpoints that answer `text/plain` (diffs).
  *
  * These say so in `Accept`. Two of the server's routes now negotiate the representation from that
  * header when no query flag decides it (`/repo/commit/:sha`, `/runs/:id/files`), and a reader that

@@ -125,7 +125,8 @@ Before the next round, write a state model (every state, including unknown,
 absent and terminal) and one class fix, and send both to the coordinator. A
 finding that the last class fix covers but an input missed is widening, not a
 new case; after a single-case patch, there is no widening. Record each round's
-mechanism and case in your handoff. campaign/references/feature-delivery.md
+mechanism and case in the `decisions` of your task report (`squawk_report`).
+campaign/references/feature-delivery.md
 § Class-fix escalation has the detail. When the
 spawn is refused or after two failed rounds, run the same prompt in a native
 subagent of your runner and say so in the PR body. docs/sdlc/worker-delivery.md § Run a
@@ -174,7 +175,8 @@ overlapping branches), never a plain merge or rebase of origin/main.
 
 When checks and review are clear, report readiness at the exact head and
 finish the worker with squawk_done. A settled worker can be resumed for review
-or repair. Keep the branch on cez/<id8> and keep the handoff current.
+or repair. Keep the branch on cez/<id8> and send a task report with
+squawk_report at each milestone.
 ```
 
 ## Review
@@ -205,7 +207,7 @@ For agent-instruction prose, apply
 when a second review round finds another unhandled state of the same product
 object, stop expanding the prose, propose a product-side check that enforces the
 invariant, and keep only the durable rule in text. Get the required scope and
-design approval before implementing the check. The state-model and handoff rules
+design approval before implementing the check. The state-model and report rules
 below still apply; they do not authorize a product change outside approved scope.
 
 - A **mechanism** is one state or lifecycle question, such as when a list
@@ -225,8 +227,9 @@ shipped defaults. Then it makes one class fix that covers the model, commits
 it, and sends the model and the commit SHA to the coordinator. The coordinator
 checks the model against the findings before the next round starts. The count
 of rounds with a new case restarts at the class fix. The worker records each
-round's mechanism and new case in its handoff, so a replacement worker keeps
-the count.
+round's mechanism and new case in the `decisions` of its task report. The
+coordinator passes the old worker's brief (`hsq task brief <id>`) to a
+replacement worker, so the count continues.
 
 A new case after the class fix shows that the model is wrong. The worker sends
 it to the coordinator as a design question under step 4 of the

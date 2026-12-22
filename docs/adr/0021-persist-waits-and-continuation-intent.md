@@ -20,7 +20,9 @@ exactly-once model delivery. The unified-waits spec holds the detailed transitio
 Queued prompt hydration is read-only: compose task and message stack for execution without
 writing the composite back to the task. Recovery must not append the same stack repeatedly.
 
-Chained agent steps share a task and handoff, but each must finish its own goal. The step
+Chained agent steps share a task, but each must finish its own goal. (Amended 2026-12-22: they shared a
+handoff file too, until [the handoff journal was
+retired](../../.ai/specs/2026-12-22-retire-the-handoff-journal.md). A later step now opens with the task brief.) The step
 note explicitly prevents an earlier step’s done report from completing a later step’s work.
 
 See also [ADR 0061](0061-one-wait-engine-executes-wait-kind-rows.md): one wait engine executes a

@@ -83,11 +83,10 @@ describe('RunManager agent-profile resolution', () => {
     const run = newRun();
     const { env, profileId } = await resolveStepEnv(run.id, 'claude');
     expect(profileId).toBe('default');
-    // The base run env only: the handoff contract (spec 007) plus the task-scoped
-    // temp directory (#785). Launch parts (artifacts) add theirs at launch. No ACCOUNT
+    // The base run env only: the notes folder plus the task-scoped temp directory (#785). Launch parts (artifacts) add theirs at launch. No ACCOUNT
     // variable, which is this test's subject.
     expect(Object.keys(env).sort()).toEqual([
-      'HSQ_HANDOFF_FILE',
+      'HSQ_TASK_DIR',
       'HSQ_TASK_ID',
       'TEMP',
       'TMP',
@@ -104,7 +103,7 @@ describe('RunManager agent-profile resolution', () => {
     const { env, profileId } = await resolveStepEnv(run.id, 'claude');
     expect(profileId).toBe('work');
     expect(env.CLAUDE_CONFIG_DIR).toBe(join(home, 'claude-klaudiusz'));
-    // The handoff plumbing still rides along — the account is additive, not a replacement.
+    // The run's own variables still ride along — the account is additive, not a replacement.
     expect(env.HSQ_TASK_ID).toBe(run.id);
   });
 

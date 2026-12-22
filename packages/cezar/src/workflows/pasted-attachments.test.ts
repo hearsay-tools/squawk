@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { waitForRunActivity, waitForRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 import type { ContentBlock } from '../core/agent-runner.ts';
-import { handoffInstructions } from '../handoff.ts';
+import { sessionInstructions } from '../session-instructions.ts';
 import type { WorkflowDef } from './types.ts';
 import {
   contentBlocksOf,
@@ -22,22 +22,22 @@ sealTestRunners();
 // Task start, queued, follow-up and live/deferred/continuation delivery. The Continue cases live in
 // pasted-attachments-continue.test.ts; shared setup in pasted-attachments.testkit.ts.
 
-const HANDOFF_INSTRUCTIONS = handoffInstructions();
+const SESSION_INSTRUCTIONS = sessionInstructions();
 
 /** The static system-prompt note every agent step gets (#357) — the agent
  *  contract that says "use the on-disk path, the inline image is view-only". */
-describe('HANDOFF_INSTRUCTIONS pasted-attachments note', () => {
+describe('SESSION_INSTRUCTIONS pasted-attachments note', () => {
   it('tells the agent pasted files are real files with paths, not just inline images', () => {
-    expect(HANDOFF_INSTRUCTIONS).toContain('## Pasted attachments');
-    expect(HANDOFF_INSTRUCTIONS).toMatch(/saved as real files/);
-    expect(HANDOFF_INSTRUCTIONS).toMatch(/that copy is for viewing only/);
+    expect(SESSION_INSTRUCTIONS).toContain('## Pasted attachments');
+    expect(SESSION_INSTRUCTIONS).toMatch(/saved as real files/);
+    expect(SESSION_INSTRUCTIONS).toMatch(/that copy is for viewing only/);
   });
 
   /** #950 — a file has no inline copy at all, and an agent that assumes one would answer about a
    *  document it never saw. The contract has to say so, not merely imply it. */
   it('says a non-image attachment exists only as the file on disk', () => {
-    expect(HANDOFF_INSTRUCTIONS).toMatch(/PDF, TXT, MD/);
-    expect(HANDOFF_INSTRUCTIONS).toMatch(/a non-image attachment exists ONLY as the file at that path/);
+    expect(SESSION_INSTRUCTIONS).toMatch(/PDF, TXT, MD/);
+    expect(SESSION_INSTRUCTIONS).toMatch(/a non-image attachment exists ONLY as the file at that path/);
   });
 });
 

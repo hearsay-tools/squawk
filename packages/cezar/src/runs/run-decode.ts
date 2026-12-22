@@ -85,8 +85,9 @@ export const runRecordSchema = contractRunRecordSchema.extend({
   automationTrigger: contractRunRecordSchema.shape.automationTrigger.unwrap().extend({
     automationRevision: z.number().int().positive(),
   }).optional(),
-  /** The handoff file's autosave records (hearsay-tools/cezarion#1809); unreadable drops the field. */
   handoffRecords: contractRunRecordSchema.shape.handoffRecords.catch(undefined),
+  autosaveNoticeSha: contractRunRecordSchema.shape.autosaveNoticeSha.catch(undefined),
+  handoffRetiredNoticeAt: contractRunRecordSchema.shape.handoffRetiredNoticeAt.catch(undefined),
   report: contractRunRecordSchema.shape.report.catch(undefined),
   cards: z.preprocess((value) => {
     if (!Array.isArray(value)) return undefined;

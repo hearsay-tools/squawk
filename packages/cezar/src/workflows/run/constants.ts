@@ -53,4 +53,13 @@ export const QUEUE_WATCHDOG_MS = 60_000;
 export const REPO_REDISCOVERY_MS = 30_000;
 
 export const RESTART_CONTINUATION_PROMPT =
-  `The Squawk process restarted while you were working on this task. Read the handoff file (HSQ_HANDOFF_FILE) to recover context, then continue the task from where you left off.`;
+  'The Squawk process restarted while you were working on this task. Continue the task from where you left off.';
+
+/** The restart prompt that a Continue saved before the handoff file was retired can hold. */
+export const SAVED_RESTART_CONTINUATION_PROMPT =
+  'The Squawk process restarted while you were working on this task. Read the handoff file (HSQ_HANDOFF_FILE) to recover context, then continue the task from where you left off.';
+
+/** Whether `text` reads as a restart prompt. A person can type the same text: the caller also checks who sent it. */
+export function isRestartPrompt(text: string): boolean {
+  return text === RESTART_CONTINUATION_PROMPT || text === SAVED_RESTART_CONTINUATION_PROMPT;
+}

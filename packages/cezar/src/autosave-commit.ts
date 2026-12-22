@@ -256,6 +256,13 @@ async function publishAutosaveCommit(
   return 'committed';
 }
 
+/** How the subject of every autosave commit starts. */
+export const AUTOSAVE_SUBJECT_PREFIX = 'cezar autosave (';
+
+let commitsMade = 0;
+/** How many autosave commits this process made, in all worktrees. */
+export function autosaveCommitsMade(): number { return commitsMade; }
+
 /**
  * Stage and commit everything in the worktree as a "cezar autosave" commit
  * (janitor pattern) — the agent's progress is recoverable from the `cez/<id8>`
@@ -286,7 +293,11 @@ export async function autosaveCommit(dir: string, reason: AutosaveReason, option
     return withAutosaveGit<AutosaveResult>(dir, options, 'failed', git => save((_dir, args) => git(args)));
   })();
   autosaves.set(key, task);
-  try { return await task; }
+  try {
+    const result = await task;
+    if (result === 'committed') commitsMade += 1;
+    return result;
+  }
   finally { if (autosaves.get(key) === task) autosaves.delete(key); }
 
   async function save(git: AutosaveGitFn): Promise<AutosaveResult> {
@@ -317,7 +328,7 @@ export async function autosaveCommit(dir: string, reason: AutosaveReason, option
       if (pending) return pending;
     }
     if (!(await git(dir, ['add', '-A'])).ok) return 'failed';
-    const message = `cezar autosave (${reason})`;
+    const message = `${AUTOSAVE_SUBJECT_PREFIX}${reason})`;
     if (taskBranch === undefined) {
       const identityArgs = await autosaveIdentityArgs(dir, git);
       if (identityArgs === 'failed') return 'failed';

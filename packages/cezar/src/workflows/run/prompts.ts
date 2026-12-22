@@ -6,7 +6,7 @@ import { cutOffSentence } from './cut-off-work.ts';
  * the per-run override (`POST /api/runs` `systemPrompt`) REPLACES the
  * `config.json` default — they are the same knob at two scopes, so the more
  * specific one wins outright; they never concatenate. Whichever wins is
- * ADDITIVE to the skill body and the handoff contract, which always ride
+ * ADDITIVE to the skill body and the session instructions, which always ride
  * along (see `composeSystemPrompt`). Blank strings count as unset.
  */
 export function resolveExtraSystemPrompt(
@@ -19,9 +19,9 @@ export function resolveExtraSystemPrompt(
 /**
  * Joins the parts of one agent step's system prompt in fixed order — skill
  * body (most task-specific), then the run's extra prompt (user guidance, can
- * amend the skill), then the handoff contract (always last, never optional in
+ * amend the skill), then the session instructions (always last, never optional in
  * practice). Blank parts drop out; survivors join with the same `\n\n---\n\n`
- * divider the skill+handoff composition has always used.
+ * divider the composition has always used.
  */
 export function composeSystemPrompt(...parts: Array<string | undefined>): string {
   return parts
@@ -32,7 +32,7 @@ export function composeSystemPrompt(...parts: Array<string | undefined>): string
 
 /**
  * The directories a spawned agent may reach outside its worktree: the run-state
- * folder that holds its handoff file, plus its own temp directory when this run
+ * folder that holds its artifacts and notes folder, plus its own temp directory when this run
  * got one (#785). Handing an agent a `TMPDIR` its file tools are not allowed to
  * write would trade one silent failure for another, so the two travel together;
  * under `HSQ_AGENT_TMPDIR=0` there is no per-run directory and the list is
@@ -48,7 +48,7 @@ export function resumeNotice(message: RunRecord['continuationMessage']): string 
   const context = message?.resumeContext;
   if (!context?.failure && !context?.restarted) return undefined;
   const parts: string[] = [];
-  if (context.restarted) parts.push(`The Squawk process restarted while you were working on this task. Read the handoff file (HSQ_HANDOFF_FILE) to recover context.`);
+  if (context.restarted) parts.push(`The Squawk process restarted while you were working on this task.`);
   if (context.failure) {
     const { stepId, error } = context.failure;
     // Error messages can contain newlines; keep the diagnostic on one line without changing

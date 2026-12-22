@@ -248,17 +248,6 @@ export async function getRunDiff(id: string, opts?: ReadOptions): Promise<string
   return requestText(runPath(id, '/diff'), { method: 'GET', ...defined({ signal: opts?.signal }) })
 }
 
-/** The journal: '' until seeded; only unknown runs 404. All tasks names its project to avoid the boot scope (hearsay-tools/cezarion#1616). */
-export async function getRunHandoff({ projectId, runId: id, hostId }: RunAddress, opts?: ReadOptions): Promise<string> {
-  const res = await clientForHost(hostId).api.v1.p[':projectId'].runs[':id'].handoff.$get(
-    { param: { projectId, id: encodeURIComponent(id) } },
-    { init: { ...defined({ signal: opts?.signal }) }, headers: { accept: 'text/plain' } },
-  )
-  const body = await res.text()
-  if (!res.ok) throw errorFor(res.status, res.statusText, body, hostId)
-  return body
-}
-
 /** The run's structured working-directory-vs-base diff (R5): per-file status/±/patch + the
  *  aggregate stat. Worktree-off runs read the repo checkout they executed in. */
 export async function getRunChanges(id: string, opts?: ReadOptions): Promise<ChangesPayload> {

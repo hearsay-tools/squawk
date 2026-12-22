@@ -184,7 +184,7 @@ const PENDING_REQUEST_CELLS: PendingRequestCells = {
       let inputReady = 0;
       const log = agentEventLog();
       const observation = await driveSeam(backend, 'permission-classify', {
-        spec: { env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_RELEASE_FILE: release } },
+        spec: { env: { HSQ_MOCK_ARGS_FILE: argsFile, HSQ_MOCK_RELEASE_FILE: release } },
         sessionOptions: log.options({ onAgentInputReady: () => { inputReady += 1; } }),
         onEvent: observeEvent(log),
         whileOpen: async (session, observed) => {

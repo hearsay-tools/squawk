@@ -10,7 +10,7 @@ import { z } from 'zod';
  *
  * Every cezar-managed launch — a fresh step, a check retry, Continue, recovery, an owned
  * worker — opens with a prefix of labeled blocks before the task: the task's brief when the run
- * has earlier work, the run's whole handoff, then the project's optional `.ai/squawk/context.yaml` rules in file order. Inputs are
+ * has earlier work, then the project's optional `.ai/squawk/context.yaml` rules in file order. Inputs are
  * read again for each launch; the rendered prefix is fixed for that launch. Nothing here
  * throws: every failure skips the block it affects and says why in the reports.
  */
@@ -21,8 +21,6 @@ export const SESSION_CONTEXT_LIMIT_BYTES = 65_536;
 export const SESSION_CONTEXT_FILE = '.ai/squawk/context.yaml';
 /** Host-local project rules, relative to the project root (gitignored). Optional. */
 export const SESSION_CONTEXT_LOCAL_FILE = '.ai/squawk/context.local.yaml';
-/** The built-in handoff block's id; a custom rule cannot take it. */
-export const HANDOFF_CONTEXT_ID = 'handoff';
 /** The block that holds the task's brief (`.ai/specs/2026-12-22-task-brief.md` §5). */
 export const BRIEF_CONTEXT_ID = 'brief';
 /** The whole brief block, its tags included, in UTF-8 bytes. */
@@ -30,13 +28,13 @@ export const BRIEF_BLOCK_LIMIT_BYTES = 24 * 1024;
 /** What the text of the brief block can take. */
 export const BRIEF_BODY_LIMIT_BYTES = BRIEF_BLOCK_LIMIT_BYTES - Buffer.byteLength(renderBlock(BRIEF_CONTEXT_ID, ''), 'utf8');
 /** The ids a rule cannot take, and the built-in block each one names. */
-const RESERVED_IDS: ReadonlyMap<string, string> = new Map([[HANDOFF_CONTEXT_ID, 'handoff'], [BRIEF_CONTEXT_ID, 'task brief']]);
+const RESERVED_IDS: ReadonlyMap<string, string> = new Map([[BRIEF_CONTEXT_ID, 'task brief']]);
 /** Divides the prefix from the opening message. */
 export const SESSION_CONTEXT_SEPARATOR = '\n\n---\n\n';
 
 /** Variables a template may name; `{{file:<path>}}` is the one other token form. */
 export const SESSION_CONTEXT_VARIABLES = [
-  'task', 'run.id', 'role', 'workflow.name', 'step.id', 'project.root', 'worktree.root', 'handoff.path',
+  'task', 'run.id', 'role', 'workflow.name', 'step.id', 'project.root', 'worktree.root',
 ] as const;
 export type SessionContextVariable = typeof SESSION_CONTEXT_VARIABLES[number];
 
@@ -59,7 +57,7 @@ export type SessionContextReportStatus = (typeof SESSION_CONTEXT_REPORT_STATUSES
 export interface SessionContextReport {
   id: string;
   status: SessionContextReportStatus;
-  /** Files the block read: the handoff's absolute path, or a rule's paths as written. */
+  /** Files the block read: a rule's paths as written. */
   sources: string[];
   /** UTF-8 bytes of the block as rendered, when it was rendered. */
   bytes?: number;
@@ -71,8 +69,6 @@ export interface SessionContext {
   prefix: string;
   /** The bytes of the brief block, when the prefix has one. */
   briefBytes?: number;
-  /** Whether the handoff block made it in — when not, the agent keeps the read instruction. */
-  handoffInjected: boolean;
   reports: SessionContextReport[];
 }
 
@@ -349,22 +345,20 @@ export interface SessionContextInput {
   /** The receiving session's working directory: where `{{file:…}}` paths resolve. */
   cwd: string;
   role: SessionContextRole;
-  handoffPath: string;
   /** The text of the brief block, at most `BRIEF_BODY_LIMIT_BYTES`. Absent when the session gets no brief. */
   brief?: string | undefined;
   variables: Partial<Record<SessionContextVariable, string>>;
 }
 
-/** Build one launch's prefix: read the handoff and the rules now, render for this recipient. */
+/** Build one launch's prefix: read the rules now, render for this recipient. */
 export function buildSessionContext(input: SessionContextInput): SessionContext {
-  return assemble(input, readBoundedUtf8(input.handoffPath, SESSION_CONTEXT_LIMIT_BYTES), loadSessionContextRules(input.projectRoot));
+  return assemble(input, loadSessionContextRules(input.projectRoot));
 }
 
 type RenderedBlock = (id: string, body: string) => void;
 
 function assemble(
   input: SessionContextInput,
-  handoff: ReadResult,
   loaded: { rules: SessionContextRule[]; reports: SessionContextReport[] },
   onApplied?: RenderedBlock,
 ): SessionContext {
@@ -372,24 +366,8 @@ function assemble(
   // The brief comes first and is counted first. Its launch reports it once the runner has sent it.
   const blocks: string[] = input.brief === undefined ? [] : [renderBlock(BRIEF_CONTEXT_ID, input.brief)];
   const briefBytes = blocks[0] === undefined ? undefined : Buffer.byteLength(blocks[0], 'utf8');
-  let handoffInjected = false;
   const fits = (block: string) =>
     Buffer.byteLength([...blocks, block].join('\n\n') + SESSION_CONTEXT_SEPARATOR, 'utf8') <= SESSION_CONTEXT_LIMIT_BYTES;
-
-  if (!handoff.ok) {
-    reports.push({ ...skip(HANDOFF_CONTEXT_ID, handoff.reason), sources: [input.handoffPath] });
-  } else {
-    const block = renderBlock(HANDOFF_CONTEXT_ID, handoff.text, input.handoffPath);
-    const bytes = Buffer.byteLength(block, 'utf8');
-    if (fits(block)) {
-      blocks.push(block);
-      handoffInjected = true;
-      reports.push({ id: HANDOFF_CONTEXT_ID, status: 'applied', sources: [input.handoffPath], bytes });
-      onApplied?.(HANDOFF_CONTEXT_ID, handoff.text);
-    } else {
-      reports.push({ ...skip(HANDOFF_CONTEXT_ID, `does not fit the ${SESSION_CONTEXT_LIMIT_BYTES}-byte limit`), sources: [input.handoffPath], bytes });
-    }
-  }
 
   reports.push(...loaded.reports);
   for (const rule of loaded.rules) {
@@ -419,19 +397,17 @@ function assemble(
     });
     onApplied?.(rule.id, rendered.text);
   }
-  return { prefix: blocks.length ? blocks.join('\n\n') + SESSION_CONTEXT_SEPARATOR : '', ...(briefBytes === undefined ? {} : { briefBytes }), handoffInjected, reports };
+  return { prefix: blocks.length ? blocks.join('\n\n') + SESSION_CONTEXT_SEPARATOR : '', ...(briefBytes === undefined ? {} : { briefBytes }), reports };
 }
 
 /** The preview keeps this many characters of each block's text; its byte count stays whole. */
 export const SESSION_CONTEXT_PREVIEW_TEXT_CHARS = 2_000;
-const SAMPLE_HANDOFF_PATH = '<handoff.path>';
-const SAMPLE_HANDOFF = '# Handoff — <task>\n\n## Goal\n\n<task>\n\n## Progress log\n\n## Resume notes\n';
 
 export interface SessionContextPreviewBlock {
   id: string;
-  source: 'built-in' | SessionContextRuleSource;
-  /** `built-in` for the handoff; null for an entry the file could not name a target for. */
-  target: SessionContextRule['target'] | 'built-in' | null;
+  source: SessionContextRuleSource;
+  /** Null for an entry the file could not name a target for. */
+  target: SessionContextRule['target'] | null;
   status: SessionContextReportStatus | 'not-for-role';
   overridesShared: boolean;
   bytes: number | null;
@@ -450,7 +426,7 @@ export interface SessionContextPreview {
 }
 
 /**
- * Render the combined launch output for one role: sample handoff, shared `context.yaml` on disk
+ * Render the combined launch output for one role: shared `context.yaml` on disk
  * in `projectRoot`, and the unsaved `context.local.yaml` draft `content`. `problems` lists issues
  * in the local draft only, so broken shared YAML does not block fixing or saving local rules.
  */
@@ -462,14 +438,13 @@ export function previewSessionContext(options: { projectRoot: string; content: s
   const variables = Object.fromEntries(SESSION_CONTEXT_VARIABLES.map((name) => [name, `<${name}>`])) as Record<SessionContextVariable, string>;
   variables.role = options.role;
   const input: SessionContextInput = {
-    projectRoot: options.projectRoot, cwd: options.projectRoot, role: options.role, handoffPath: SAMPLE_HANDOFF_PATH, variables,
+    projectRoot: options.projectRoot, cwd: options.projectRoot, role: options.role, variables,
   };
   const texts = new Map<string, string>();
-  const context = assemble(input, { ok: true, text: SAMPLE_HANDOFF }, merged, (id, body) => texts.set(id, body.replace(/\n+$/, '')));
-  // `assemble` reports the handoff first, then the files' own skips, then each merged rule.
-  // Valid rule ids are unique and never `handoff`; a skipped entry can share any id.
-  const [handoffReport, ...rest] = context.reports;
-  const reportFor = new Map(rest.slice(merged.reports.length).map((report) => [report.id, report]));
+  const context = assemble(input, merged, (id, body) => texts.set(id, body.replace(/\n+$/, '')));
+  // `assemble` reports the files' own skips first, then each merged rule.
+  // Valid rule ids are unique; a skipped entry can share any id.
+  const reportFor = new Map(context.reports.slice(merged.reports.length).map((report) => [report.id, report]));
   const block = (
     report: SessionContextReport,
     source: SessionContextPreviewBlock['source'],
@@ -484,7 +459,7 @@ export function previewSessionContext(options: { projectRoot: string; content: s
       truncated: text !== null && text.length > SESSION_CONTEXT_PREVIEW_TEXT_CHARS,
     };
   };
-  const blocks: SessionContextPreviewBlock[] = [block(handoffReport!, 'built-in', 'built-in', false)];
+  const blocks: SessionContextPreviewBlock[] = [];
   for (const rule of merged.rules) {
     const report = reportFor.get(rule.id);
     blocks.push(report
@@ -505,9 +480,8 @@ export function formatSessionContextReport(reports: readonly SessionContextRepor
   return `session context: ${parts.length ? parts.join('; ') : 'nothing to inject'}`;
 }
 
-function renderBlock(id: string, body: string, source?: string): string {
-  const attrs = source ? ` id="${id}" source="${escapeAttribute(source)}"` : ` id="${id}"`;
-  return `<cezar-context${attrs}>\n${body.replace(/\n+$/, '')}\n</cezar-context>`;
+function renderBlock(id: string, body: string): string {
+  return `<cezar-context id="${id}">\n${body.replace(/\n+$/, '')}\n</cezar-context>`;
 }
 
 type Rendered = { ok: true; text: string; sources: string[] } | { ok: false; reason: string; sources: string[] };
@@ -608,8 +582,4 @@ function skip(id: string, reason: string): SessionContextReport {
 
 function oneLine(text: string): string {
   return text.replace(/\s+/g, ' ').trim().slice(0, 300);
-}
-
-function escapeAttribute(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 }

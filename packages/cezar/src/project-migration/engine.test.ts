@@ -36,7 +36,7 @@ describe.each([{ linked: false }, { linked: true }])('a project migration (linke
   beforeAll(async () => { project = await buildMigrationProject({ linked, checkpoint }); }, TIMEOUT);
   afterAll(() => { if (project) removeMigrationProject(project); });
 
-  it('repairs worktrees, rewrites receipts, checkpoints, rows, artifacts and handoffs, and leaves tracked files and other projects alone', async () => {
+  it('repairs worktrees, rewrites receipts, checkpoints, rows and artifacts, and leaves tracked files and other projects alone', async () => {
     project.restore();
     const receiptDir = join(git(project.root, 'rev-parse', '--path-format=absolute', '--git-common-dir'), 'cezar-owned-workspaces');
     const receiptsBefore = Object.fromEntries(readdirSync(receiptDir).map(name => [name, readFileSync(join(receiptDir, name), 'utf8')]));
@@ -73,7 +73,7 @@ describe.each([{ linked: false }, { linked: true }])('a project migration (linke
     expect(worker.delegation.context.inputs[0].path).toBe(join(moved(project, project.worker.path), 'tracked.txt'));
     expect(new Set(after.filter(row => row.id !== PARENT).map(row => row.revision)).size).toBe(1);
 
-    // A store opened on the project reads the moved rows, artifacts, handoffs and receipts, and the
+    // A store opened on the project reads the moved rows, artifacts, notes and receipts, and the
     // emptied legacy directory neither shadows them nor gains a run store.
     const store = RunStore.open(project.newDir);
     try {
@@ -82,9 +82,9 @@ describe.each([{ linked: false }, { linked: true }])('a project migration (linke
       const artifact = await readArtifact(artifactDirectory(store.claims.sourceDataDir(TASK), TASK), TASK, project.artifactId);
       expect(artifact?.bytes.toString()).toBe('<title>Report</title>report');
       expect(artifact?.metadata.sourcePath).toBe(join(moved(project, project.taskPath), 'report.html'));
-      const handoff = readFileSync(join(project.newDir, 'runs', `${TASK}.handoff.md`), 'utf8');
-      expect(handoff).toContain(`**Worktree:** ${moved(project, project.taskPath)}\n`);
-      expect(handoff).toContain(`Prose naming ${project.taskPath} stays`);
+      expect(readFileSync(join(project.newDir, 'runs', `${TASK}-notes`, 'plan.md'), 'utf8')).toBe('PLAN');
+      // The retired handoff file moved with the task, as its agent left it.
+      expect(readFileSync(join(project.newDir, 'runs', `${TASK}.handoff.md`), 'utf8')).toContain(`**Worktree:** ${project.taskPath}\n`);
       await expect(verifyOwnedWorkspace(project.root, store.getRun(WORKER)!)).resolves.toMatchObject({ path: moved(project, project.worker.path) });
       await expect(verifyOwnedWorkspace(project.root, store.getRun(CHECKPOINTED)!)).resolves.toMatchObject({ path: moved(project, project.checkpointed.path) });
     } finally { store.close(); }
@@ -128,7 +128,7 @@ describe.each([{ linked: false }, { linked: true }])('a project migration (linke
       '.ai/cezar/skills/review/local.txt', '.ai/cezar/workflows/local.yaml', '.ai/cezar/worktrees'].sort());
     expect(plan.worktrees.map(item => item.to).sort()).toEqual([project.taskPath, project.worker.path, project.checkpointed.path].map(path => moved(project, path)).sort());
     expect([...new Set(plan.rewrites.map(rewrite => rewrite.kind))].sort()).toEqual(['artifact-metadata', 'autosave-cleanup', 'cleanup-checkpoint',
-      'handoff', 'receipt', 'run-row', 'worker-execution', 'worker-result']);
+      'receipt', 'run-row', 'worker-execution', 'worker-result']);
     expect(plan.tracked.map(file => file.from).sort()).toEqual(['.ai/cezar/context.yaml', '.ai/cezar/skills/review/SKILL.md',
       '.ai/cezar/workflows/flow.yaml', `.ai/cezar/workflows/${TRICKY}`].sort());
     const text = describeProjectMigrationPlan(plan);

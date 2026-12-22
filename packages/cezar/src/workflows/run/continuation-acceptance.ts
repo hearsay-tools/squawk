@@ -53,8 +53,7 @@ export class ContinuationAcceptance {
   constructor(private readonly context: RunModuleContext, private readonly host: ContinuationAcceptanceHost,
     private readonly claims: MaintenanceClaims, private readonly line: RunLine, private readonly workerExecutions: TaskExecutions,
     private readonly queuedInput: QueuedInput, private readonly autoResumeScheduler: AutoResumeScheduler,
-    private readonly worktreeAutosave: WorktreeAutosave, private readonly workerQuestions: WorkerQuestions,
-    private readonly restartContinuationPrompt: string) {}
+    private readonly worktreeAutosave: WorktreeAutosave, private readonly workerQuestions: WorkerQuestions) {}
   /** Accepted Continues supersede in-flight settlement even before launch or after
    * idle close. Retain these across dropActive/dispose so absence cannot look like
    * the earlier execution again; disposal alone never revokes terminal intent.
@@ -258,8 +257,7 @@ export class ContinuationAcceptance {
     if (run.delegation?.role !== 'worker') this.context.store.addStep(runId, continuationStep);
     const recovered = deferForCapacity && !conversation && !opts.answerInputId ? atContinue.checkpoint(run) : undefined;
     const message = recovered ?? this.queuedInput.toQueuedMessage(runId, continuation.content(opts));
-    const opened = continuation.opening(message, recovered, deferForCapacity, conversation, opts,
-      this.restartContinuationPrompt, failure);
+    const opened = continuation.opening(message, recovered, deferForCapacity, conversation, opts, failure);
     const prompt = opened.prompt;
     // A first interrupted turn has no checkpoint to carry the cut-off work (hearsay-tools/squawk#3909).
     const resumeContext = opened.resumeContext && withCutOff(this.context.store, runId, opened.resumeContext);

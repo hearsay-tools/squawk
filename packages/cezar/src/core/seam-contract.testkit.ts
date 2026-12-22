@@ -273,7 +273,7 @@ async function driveContract(backend: string, drive: DriveContract): Promise<Con
       spec: {
         ...drive.spec,
         env: {
-          HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: wireFiles[0]!, HSQ_MOCK_STDIN_FILE: wireFiles[1]!,
+          HSQ_MOCK_ARGS_FILE: wireFiles[0]!, HSQ_MOCK_STDIN_FILE: wireFiles[1]!,
           HSQ_MOCK_RELEASE_FILE: releaseFile, ...(drive.steerGate ? { HSQ_MOCK_STEER_GATE: gateFile } : {}), ...drive.env,
         },
       },

@@ -68,7 +68,7 @@ describe('parseSessionContextText: problems for the editor', () => {
     const text = [
       'version: 1',
       'rules:',
-      '  - id: handoff',
+      '  - id: brief',
       '    on: session_start',
       '    template: x',
       '  - id: dup',
@@ -88,7 +88,7 @@ describe('parseSessionContextText: problems for the editor', () => {
     expect(rules.map((r) => r.id)).toEqual(['dup']);
     // Sorted by line. A duplicate id counts every rule that carries it, valid or not.
     expect(problems).toEqual([
-      { line: 3, rule: 1, message: 'id "handoff" is reserved for the built-in handoff block' },
+      { line: 3, rule: 1, message: 'id "brief" is reserved for the built-in task brief block' },
       { line: 6, rule: 2, message: 'duplicate id "dup"' },
       { line: 8, rule: 2, message: 'target must be parent, worker or both' },
       { line: 10, rule: 3, message: 'duplicate id "dup"' },
@@ -122,22 +122,21 @@ describe('previewSessionContext', () => {
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-  it('renders the draft for a parent against the project checkout, with a sample handoff first', () => {
+  it('renders the draft for a parent against the project checkout, in the order of the draft', () => {
     const preview = previewSessionContext({ projectRoot: root, content: RULES, role: 'parent' });
     expect(preview.problems).toEqual([]);
     expect(preview.limitBytes).toBe(SESSION_CONTEXT_LIMIT_BYTES);
     expect(preview.blocks.map((b) => [b.id, b.source, b.target, b.status, b.overridesShared])).toEqual([
-      ['handoff', 'built-in', 'built-in', 'applied', false],
       ['vision', 'local', 'both', 'applied', false],
       ['worker-brief', 'local', 'worker', 'not-for-role', false],
       ['missing', 'local', 'both', 'skipped', false],
     ]);
-    const vision = preview.blocks[1]!;
+    const vision = preview.blocks[0]!;
     expect(vision.text).toBe('Vision:\nLocal first.');
     expect(vision.bytes).toBeGreaterThan(0);
     expect(vision.sources).toEqual(['docs/vision.md']);
-    expect(preview.blocks[3]!.reason).toBe('file NOPE.md: not found');
-    expect(preview.usedBytes).toBe(preview.blocks.reduce((sum, b) => sum + (b.status === 'applied' ? b.bytes! : 0), 0) + 2 + 7);
+    expect(preview.blocks[2]!.reason).toBe('file NOPE.md: not found');
+    expect(preview.usedBytes).toBe(preview.blocks.reduce((sum, b) => sum + (b.status === 'applied' ? b.bytes! : 0), 0) + '\n\n---\n\n'.length);
   });
 
   it('uses labelled sample values for task variables when previewing as a worker', () => {
@@ -150,7 +149,7 @@ describe('previewSessionContext', () => {
   it('shows the problems and skips local rules when the draft cannot be parsed', () => {
     const preview = previewSessionContext({ projectRoot: root, content: 'version: 3\n', role: 'parent' });
     expect(preview.problems).toHaveLength(1);
-    expect(preview.blocks.map((b) => [b.id, b.source, b.status])).toEqual([['handoff', 'built-in', 'applied'], ['context.local.yaml', 'local', 'skipped']]);
+    expect(preview.blocks.map((b) => [b.id, b.source, b.status])).toEqual([['context.local.yaml', 'local', 'skipped']]);
   });
 
   it('previews combined shared context.yaml and local draft with overrides and mutes', () => {
@@ -186,13 +185,12 @@ describe('previewSessionContext', () => {
     const preview = previewSessionContext({ projectRoot: root, content: localDraft, role: 'parent' });
     expect(preview.problems).toEqual([]);
     expect(preview.blocks.map((b) => [b.id, b.source, b.status, b.overridesShared, b.reason])).toEqual([
-      ['handoff', 'built-in', 'applied', false, null],
       ['vision', 'local', 'applied', true, 'overrides context.yaml'],
       ['conventions', 'shared', 'applied', false, null],
       ['noisy', 'local', 'skipped', true, 'muted by context.local.yaml'],
       ['host-note', 'local', 'applied', false, null],
     ]);
-    expect(preview.blocks[1]!.text).toBe('Local vision');
+    expect(preview.blocks[0]!.text).toBe('Local vision');
   });
 
   it('keeps local draft saveable when shared context.yaml on disk is malformed', () => {
@@ -201,27 +199,25 @@ describe('previewSessionContext', () => {
     const preview = previewSessionContext({ projectRoot: root, content: 'version: 1\nrules:\n  - id: local\n    on: session_start\n    template: Local\n', role: 'parent' });
     expect(preview.problems).toEqual([]);
     expect(preview.blocks.map((b) => [b.id, b.source, b.status])).toEqual([
-      ['handoff', 'built-in', 'applied'],
       ['local', 'local', 'applied'],
       ['context.yaml', 'shared', 'skipped'],
     ]);
   });
 
-  it('keeps the built-in handoff applied when a draft rule takes its reserved id, and lists that rule as skipped', () => {
-    const content = RULES.replace('id: vision', 'id: handoff');
+  it('lists a draft rule with a reserved id as skipped, and applies one with the id of the retired handoff block', () => {
+    const content = RULES.replace('id: vision', 'id: handoff').replace('id: worker-brief', 'id: brief');
     const preview = previewSessionContext({ projectRoot: root, content, role: 'parent' });
-    expect(preview.blocks[0]).toMatchObject({ id: 'handoff', source: 'built-in', target: 'built-in', status: 'applied' });
-    expect(preview.blocks.slice(1).map((b) => [b.id, b.source, b.target, b.status])).toEqual([
-      ['worker-brief', 'local', 'worker', 'not-for-role'],
+    expect(preview.blocks.map((b) => [b.id, b.source, b.target, b.status])).toEqual([
+      ['handoff', 'local', 'both', 'applied'],
       ['missing', 'local', 'both', 'skipped'],
-      ['handoff', 'local', null, 'skipped'],
+      ['brief', 'local', null, 'skipped'],
     ]);
   });
 
   it('cuts a long block text for the preview but counts its whole size', () => {
     writeFileSync(join(root, 'docs/vision.md'), 'x'.repeat(10_000));
     const preview = previewSessionContext({ projectRoot: root, content: RULES, role: 'parent' });
-    const vision = preview.blocks[1]!;
+    const vision = preview.blocks[0]!;
     expect(vision.text!.length).toBeLessThan(10_000);
     expect(vision.truncated).toBe(true);
     expect(vision.bytes).toBeGreaterThan(10_000);

@@ -686,14 +686,13 @@ describe('cez task', () => {
       const lastSession = () => JSON.parse(lines.at(-1) ?? 'null') as Record<string, unknown>;
 
       // 1. start --workspace shared creates a shared supervised worker without discovery,
-      // and uses HSQ_COCKPIT_URL for thread/handoff URLs while API traffic stays on session controller.
+      // and uses HSQ_COCKPIT_URL for thread URLs while API traffic stays on session controller.
       const cockpitOrigin = 'http://127.0.0.1:43123';
       expect(await runInSession(['start', '--workspace', 'shared', 'review committed diff'], { HSQ_COCKPIT_URL: `${cockpitOrigin}/` })).toBe(0);
       const sharedId = lastSession().id as string;
       expect(lastSession().url).toBe(`${cockpitOrigin}/p/project/tasks/${sharedId}`);
       expect(await runInSession(['status', sharedId], { HSQ_COCKPIT_URL: cockpitOrigin })).toBe(0);
       expect(lastSession().url).toBe(`${cockpitOrigin}/p/project/tasks/${sharedId}`);
-      expect(lastSession().handoffUrl).toBe(`${cockpitOrigin}/api/v1/p/project/runs/${sharedId}/handoff`);
       const sharedRec = session.store.getRun(sharedId)!;
       expect(sharedRec.delegation?.role).toBe('worker');
       if (sharedRec.delegation?.role === 'worker') {

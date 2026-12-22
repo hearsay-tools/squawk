@@ -48,7 +48,6 @@ import {
   getRunDiff,
   getRunFile,
   getReportChanges,
-  getRunHandoff,
   getRunRelationships,
   getRunResult,
   getRuns,
@@ -326,16 +325,6 @@ export function useRunCommit(id: string | undefined, sha: string | undefined) {
     queryFn: ({ signal }) => getRunCommit(id as string, sha as string, { signal }),
     enabled: Boolean(id) && Boolean(sha),
     retry: false,
-  })
-}
-
-/** The handoff journal behind the header's Notes panel. `enabled` gates the fetch on the panel
- *  actually being open — notes are read on demand, not on every thread visit. */
-export function useRunHandoff(id: string | undefined, enabled = true) {
-  return useQuery({
-    queryKey: queryKeys.runs.handoff(id ?? ''),
-    queryFn: ({ signal }) => getRunHandoff(runAddress(id as string), { signal }),
-    enabled: Boolean(id) && enabled,
   })
 }
 

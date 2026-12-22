@@ -537,7 +537,6 @@ describe('ClaudeCliRunner token usage', () => {
           userPrompt: 'fix the login redirect',
           cwd,
           env: {
-            HSQ_HANDOFF_FILE: '',
             HSQ_MOCK_ARGS_FILE: '',
           },
           sessionId: '5f701b42-382a-4a6e-b831-0ab9e56eff58',
@@ -570,7 +569,7 @@ it('steers non-human input behind a queued human turn', async () => {
   const log = agentEventLog();
   try {
     await driveSeam('claude', 'hold', {
-      spec: { env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '', HSQ_MOCK_RELEASE_FILE: release } },
+      spec: { env: { HSQ_MOCK_ARGS_FILE: '', HSQ_MOCK_RELEASE_FILE: release } },
       sessionOptions: log.options(),
       onEvent: entry => { if ('v1' in entry) log.push(entry.v1); },
       whileOpen: async (session, { v1 }) => {
@@ -787,7 +786,7 @@ describe('Claude auto-end with a prompt turn still pending (#146)', () => {
       { toolGrant: UNSET_TOOL_GRANT,
         userPrompt: 'mock:hold opening',
         cwd,
-        env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '', },
+        env: { HSQ_MOCK_ARGS_FILE: '' },
         sessionId: '5f701b42-382a-4a6e-b831-0ab9e56eff58',
       },
       (event) => {
@@ -829,7 +828,7 @@ describe('agent input steering (#505)', () => {
   const start = (opts: Parameters<ClaudeCliRunner['startSession']>[2] = {}) => {
     const log = agentEventLog();
     const session = new ClaudeCliRunner({ bin: mockBin, timeoutMs: 0 }).startSession(
-      { toolGrant: UNSET_TOOL_GRANT, userPrompt: 'mock:steer-tool', cwd: process.cwd(), sessionId: '0e5f1a7c-1c3e-4d2a-9b64-2f7a5c8d1e90', env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_NOTES: '0' } },
+      { toolGrant: UNSET_TOOL_GRANT, userPrompt: 'mock:steer-tool', cwd: process.cwd(), sessionId: '0e5f1a7c-1c3e-4d2a-9b64-2f7a5c8d1e90', env: { HSQ_MOCK_NOTES: '0' } },
       log.push, opts);
     void session.result.catch(() => undefined).finally(log.settle);
     const { events } = log;
@@ -893,7 +892,7 @@ describe('agent input written after the last model call (#505)', () => {
   it('reports a line the CLI ran as its next queued turn as consumed then', async () => {
     const log = agentEventLog(); const { events } = log; const consumed: string[][] = []; const ui: UiEvent[] = [];
     const session = new ClaudeCliRunner({ bin: mockBin, timeoutMs: 0 }).startSession(
-      { toolGrant: UNSET_TOOL_GRANT, userPrompt: 'mock:hold', cwd: process.cwd(), sessionId: '0e5f1a7c-1c3e-4d2a-9b64-2f7a5c8d1e90', env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_NOTES: '0' } },
+      { toolGrant: UNSET_TOOL_GRANT, userPrompt: 'mock:hold', cwd: process.cwd(), sessionId: '0e5f1a7c-1c3e-4d2a-9b64-2f7a5c8d1e90', env: { HSQ_MOCK_NOTES: '0' } },
       log.push, { onAgentInputConsumed: ids => consumed.push([...ids]), onUiEvent: event => ui.push(event) });
     void session.result.catch(() => undefined).finally(log.settle);
     // The mock answers each stdin line as its own queued turn outside mock:steer-tool.
@@ -1035,7 +1034,7 @@ describe('Claude failed result (#505 review)', () => {
   it('never marks a line read by an error result', async () => {
     const log = agentEventLog(); const { events } = log; const consumed: string[][] = [];
     const session = new ClaudeCliRunner({ bin: mockBin, timeoutMs: 0 }).startSession(
-      { toolGrant: UNSET_TOOL_GRANT, userPrompt: 'inspect the working tree', cwd: process.cwd(), sessionId: '0e5f1a7c-1c3e-4d2a-9b64-2f7a5c8d1e90', env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_NOTES: '0', HSQ_MOCK_CLAUDE_NO_REPLAY: '1' } },
+      { toolGrant: UNSET_TOOL_GRANT, userPrompt: 'inspect the working tree', cwd: process.cwd(), sessionId: '0e5f1a7c-1c3e-4d2a-9b64-2f7a5c8d1e90', env: { HSQ_MOCK_NOTES: '0', HSQ_MOCK_CLAUDE_NO_REPLAY: '1' } },
       log.push, { onAgentInputConsumed: ids => consumed.push([...ids]) });
     void session.result.catch(() => undefined).finally(log.settle);
     await log.until(() => events.some(e => e.type === 'turn-end'), 'the opening turn end');
@@ -1093,7 +1092,7 @@ describe('Claude queued-turn announcement with a synchronous follow-up (#505 loc
     const ends = () => log.events.filter(e => e.type === 'turn-end').length;
     let session!: ReturnType<ClaudeCliRunner['startSession']>;
     session = new ClaudeCliRunner({ bin: mockBin, timeoutMs: 0 }).startSession(
-      { toolGrant: UNSET_TOOL_GRANT, userPrompt: 'inspect the working tree', cwd: process.cwd(), sessionId: '0e5f1a7c-1c3e-4d2a-9b64-2f7a5c8d1e90', env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_NOTES: '0' } },
+      { toolGrant: UNSET_TOOL_GRANT, userPrompt: 'inspect the working tree', cwd: process.cwd(), sessionId: '0e5f1a7c-1c3e-4d2a-9b64-2f7a5c8d1e90', env: { HSQ_MOCK_NOTES: '0' } },
       event => { log.push(event); if (event.type === 'turn-end' && ends() === 1) session.sendMessage([{ type: 'text', text: 'mock:agent-echo nudge' }]); },
       { onUiEvent: event => ui.push(event) });
     void session.result.catch(() => undefined).finally(log.settle);

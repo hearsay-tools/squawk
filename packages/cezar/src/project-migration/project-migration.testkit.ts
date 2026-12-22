@@ -13,7 +13,6 @@ import { ensureDataGitignore } from '../data-gitignore.ts';
 import { createOwnedWorkspace } from '../workspaces/workspace.ts';
 import { copyWorkspaceSeed } from '../workspaces/workspace-seed.testkit.ts';
 import { createWorktree } from '../git-worktree.ts';
-import { seedHandoffFile } from '../handoff.ts';
 import { seedRuns } from '../runs/run-store.testkit.ts';
 import { PROJECT_MIGRATION_STEPS, writeProjectMigrationJournal } from './journal.ts';
 
@@ -108,7 +107,10 @@ export async function buildMigrationProject(options: { linked: boolean; checkpoi
       context: { inputs: [{ source: { kind: 'baseline-file', path: 'tracked.txt' }, path: join(worker.path, 'tracked.txt'), sha256: 'a'.repeat(64), bytes: 4 }] } } }),
     workerRecord(checkpointed),
   ]);
-  seedHandoffFile(dataDir, { id: TASK, title: 'task', workflow: 'quick-task', task: `Prose naming ${task.path} stays`, worktreePath: task.path });
+  // Of a task from before the notes folder.
+  writeFileSync(join(runs, `${TASK}.handoff.md`), `# Handoff — task\n\n**Task id:** ${TASK}\n**Workflow:** quick-task\n**Worktree:** ${task.path}\n\n## Goal\n\nWork\n`);
+  mkdirSync(join(runs, `${TASK}-notes`), { mode: 0o700 });
+  writeFileSync(join(runs, `${TASK}-notes`, 'plan.md'), 'PLAN');
   writeFileSync(join(runs, `${WORKER}.execution.json`), JSON.stringify({ generation: SNAPSHOT, phase: 'complete',
     scratchCleanup: { resourceId: worker.resourceId, path: worker.path } }), { mode: 0o600 });
   retainAutosaveCleanup(dataDir, TASK, task.path, 'autosave cleanup pending', { processes: [], groups: [], uncertain: false });

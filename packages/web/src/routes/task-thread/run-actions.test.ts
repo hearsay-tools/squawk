@@ -69,14 +69,14 @@ describe('runActionFlags — the visibility matrix, all 7 statuses × archived',
   // The legacy header's rules verbatim (web/app.js `updateDetail`):
   //   active(running|queued|waiting) → cancel, no delete/archive/continue/terminal;
   //   finish only at the waiting/review gates; continue+terminal need a closed run WITH a
-  //   session; notes always. `archived` flips nothing here — it only relabels Archive.
+  //   session. `archived` flips nothing here — it only relabels Archive.
   // `pin` (#935) is the one flag `archived` does turn off, since archiving retires the pin: the
   // archived rows below assert exactly that, and every live row offers it whatever the status,
   // because a pin is about what YOU are working on rather than what the engine is doing.
   // `markUnread` (#775) is false in every cell of this matrix because the fixture carries no
   // `finishedAt` — a record with no finish instant can never wear the unread marker, whatever
   // its status says. The flag's real matrix is the FINISHED one in its own describe below.
-  const matrix: Array<{ status: RunStatus; expected: Omit<ReturnType<typeof runActionFlags>, 'notes'> }> = [
+  const matrix: Array<{ status: RunStatus; expected: ReturnType<typeof runActionFlags> }> = [
     { status: RUN_STATUS.queued, expected: { finish: false, continueRun: false, terminal: false, archive: false, markUnread: false, pin: true, cancel: true, deleteRun: false } },
     { status: RUN_STATUS.running, expected: { finish: false, continueRun: false, terminal: false, archive: false, markUnread: false, pin: true, cancel: true, deleteRun: false } },
     { status: RUN_STATUS.waiting, expected: { finish: true, continueRun: false, terminal: false, archive: false, markUnread: false, pin: true, cancel: true, deleteRun: false } },
@@ -87,11 +87,11 @@ describe('runActionFlags — the visibility matrix, all 7 statuses × archived',
   ]
 
   it.each(matrix)('$status (live)', ({ status, expected }) => {
-    expect(runActionFlags(run(status))).toEqual({ ...expected, notes: true })
+    expect(runActionFlags(run(status))).toEqual(expected)
   })
 
   it.each(matrix)('$status (archived — same flags but the pin, and the Archive label flips)', ({ status, expected }) => {
-    expect(runActionFlags(run(status, { archived: true }))).toEqual({ ...expected, notes: true, pin: false })
+    expect(runActionFlags(run(status, { archived: true }))).toEqual({ ...expected, pin: false })
   })
 
   it('cancel and delete are mutually exclusive in every cell', () => {
@@ -108,7 +108,7 @@ describe('runActionFlags — the visibility matrix, all 7 statuses × archived',
   it.each([false, true])('a failed run holding wait results offers Stop beside Continue, Archive and Delete, never Finish (archived: %s)', (archived) => {
     expect(runActionFlags(heldFailed({ archived }))).toEqual({
       finish: false, continueRun: true, terminal: true, archive: true, markUnread: false, pin: !archived,
-      cancel: true, deleteRun: true, notes: true,
+      cancel: true, deleteRun: true,
     })
   })
 
@@ -119,7 +119,7 @@ describe('runActionFlags — the visibility matrix, all 7 statuses × archived',
     const held = run('waiting', { autoResumeAt: '2026-07-14T13:00:00.000Z' })
     expect(runActionFlags(held)).toEqual({
       finish: false, continueRun: true, terminal: true, archive: true, markUnread: false, pin: true,
-      cancel: false, deleteRun: true, notes: true,
+      cancel: false, deleteRun: true,
     })
     expect(runActionFlags({ ...held, waits: [heldWait('resolved')] }).cancel).toBe(true)
     expect(engineOwnsRun(held)).toBe(false)

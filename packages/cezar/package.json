@@ -52,7 +52,6 @@
     "./plugin/contract/events": { "types": "./dist/contract/events.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/github": { "types": "./dist/contract/github.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/github-requests": { "types": "./dist/contract/github-requests.d.ts", "default": "./dist/contract/index.js" },
-    "./plugin/contract/handoff": { "types": "./dist/contract/handoff.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/health": { "types": "./dist/contract/health.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/home-recovery": { "types": "./dist/contract/home-recovery.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/hosts": { "types": "./dist/contract/hosts.d.ts", "default": "./dist/contract/index.js" },

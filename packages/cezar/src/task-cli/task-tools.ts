@@ -25,14 +25,12 @@ import {
   waitForTasks,
 } from './operations.ts';
 import {
-  DEFAULT_HANDOFF_MAX_CHARS,
   DEFAULT_HEARTBEAT_MS,
   DEFAULT_OPERATOR_WAIT_TIMEOUT_SECONDS,
   DEFAULT_SESSION_WAIT_TIMEOUT_SECONDS,
   formatStartResult,
   formatZodError,
   isTaskToolErrorPayload,
-  MAX_BOUNDED_CHARS,
   MAX_OPERATOR_WAIT_TIMEOUT_SECONDS,
   MAX_SESSION_WAIT_TIMEOUT_SECONDS,
   operatorTaskDiffInputSchema,
@@ -265,7 +263,7 @@ export const OPERATOR_MCP_TOOLS: readonly OperatorToolEntry[] = [
   {
     definition: {
       name: 'task_status',
-      description: 'Read a task status projection, including attention/attentionLabel, pending question/questionContext, and optional bounded handoff text or brief.',
+      description: 'Read a task status projection, including attention/attentionLabel, pending question/questionContext, and the optional brief.',
       inputSchema: {
         type: 'object',
         required: ['project', 'id'],
@@ -274,9 +272,7 @@ export const OPERATOR_MCP_TOOLS: readonly OperatorToolEntry[] = [
           project: PROJECT_PROP,
           id: TASK_ID_PROP,
           full: { type: 'boolean', description: 'Return the full contract ApiRun record instead of the slim projection.' },
-          includeHandoff: { type: 'boolean', description: 'Include bounded handoff markdown text.' },
           includeBrief: INCLUDE_BRIEF_PROP,
-          maxChars: { type: 'integer', minimum: 1, maximum: MAX_BOUNDED_CHARS, description: `Max characters for handoff text when includeHandoff is true (default ${DEFAULT_HANDOFF_MAX_CHARS}).` },
         },
       },
     },
@@ -286,9 +282,7 @@ export const OPERATOR_MCP_TOOLS: readonly OperatorToolEntry[] = [
       const status = await getTaskStatus(cockpit, {
         id: args.id,
         full: args.full,
-        includeHandoff: args.includeHandoff,
         includeBrief: args.includeBrief,
-        maxChars: args.maxChars ?? DEFAULT_HANDOFF_MAX_CHARS,
         signal: ctx.signal,
       });
       return { project: cockpit.projectId, ...status };

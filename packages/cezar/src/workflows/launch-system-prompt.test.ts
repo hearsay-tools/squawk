@@ -19,7 +19,7 @@ import { artifactInstructions } from '../task-files/lifecycle.ts';
 import { jobInstructions } from '../features/jobs/command.ts';
 import { automationCliCommand, automationsPrompt } from '../features/automations/prompts.ts';
 import type { AgentRunSpec } from '../core/agent-runner.ts';
-import { handoffInstructions } from '../handoff.ts';
+import { sessionInstructions } from '../session-instructions.ts';
 import { RunStore } from '../runs/store.ts';
 import { agentWebhooksPrompt, webhookCliCommand } from '../features/webhooks/prompt.ts';
 import { mergeWriteWorkspaceConfig } from '../workspace/config.ts';
@@ -74,7 +74,7 @@ const WORKFLOW: WorkflowDef = { name: 'pinned', source: 'built-in', steps: [{ id
 /**
  * hearsay-tools/cezarion#1632: the whole system prompt, byte for byte, at both launch sites, with
  * every system part present: the run's extra prompt, the delegation instructions,
- * automations, project webhooks, the artifact contract and the handoff contract, in that order.
+ * automations, project webhooks, the artifact contract and the session instructions, in that order.
  * The expected text joins the parts directly, so it does not depend on how the sites compose them.
  */
 describe('launch system prompt at both sites (#1632)', () => {
@@ -95,6 +95,8 @@ describe('launch system prompt at both sites (#1632)', () => {
     writeFileSync(join(repoRoot, '.ai/skills', SKILL.name, 'SKILL.md'),
       `---\nname: ${SKILL.name}\ndescription: ${SKILL.description}\n---\n${SKILL.body}\n`, 'utf8');
     writeFileSync(join(repoRoot, 'a.txt'), 'one\n');
+    mkdirSync(join(repoRoot, '.ai/squawk'), { recursive: true });
+    writeFileSync(join(repoRoot, '.ai/squawk/context.yaml'), 'version: 1\nrules:\n  - id: launch\n    on: session_start\n    template: LAUNCH-RULE\n');
     await run('git', ['add', '-A'], { cwd: repoRoot });
     await run('git', [...GIT_ID, 'commit', '-q', '-m', 'base'], { cwd: repoRoot });
     projectId = (await registerProject(repoRoot, undefined, testHome())).id;
@@ -168,12 +170,12 @@ describe('launch system prompt at both sites (#1632)', () => {
   }
 
   /** The system parts, as the spec's own environment and tools make them. */
-  async function tail(spec: AgentRunSpec, runId: string, handoffInjected = true): Promise<string[]> {
+  async function tail(spec: AgentRunSpec, runId: string): Promise<string[]> {
     const webhooks = agentWebhooksPrompt(webhookCliCommand(), agentWebhooks(await registryEntry(projectId, repoRoot, testHome())));
     const snap = launchRunSnapshot(store, runId)!;
     return [
       EXTRA, automationsPrompt(automationCliCommand()), workersInstructions(snap, 'claude', true), webhooks!, conversationsInstructions(snap, 'claude', true),
-      artifactInstructions(spec.env?.HSQ_ARTIFACTS_DIR), jobInstructions(), handoffInstructions({ handoffInjected, nativeSubagents: true }),
+      artifactInstructions(spec.env?.HSQ_ARTIFACTS_DIR), jobInstructions(), sessionInstructions({ taskDir: true, nativeSubagents: true }),
     ];
   }
 
@@ -188,26 +190,26 @@ describe('launch system prompt at both sites (#1632)', () => {
     expect(opening.restrictCrossSessionMessaging).toBe(true);
     expect(continued.restrictCrossSessionMessaging).toBe(true);
     for (const part of await tail(opening, runId)) expect(part.trim()).not.toBe('');
-    expect(opening.systemPrompt).toBe((await tail(opening, runId, true)).join(DIVIDER));
-    expect(continued.systemPrompt).toBe((await tail(continued, runId, false)).join(DIVIDER));
+    expect(opening.systemPrompt).toBe((await tail(opening, runId)).join(DIVIDER));
+    expect(continued.systemPrompt).toBe((await tail(continued, runId)).join(DIVIDER));
     expect(opening.skill).toMatchObject({ id: SKILL.name, args: 'do it' });
     expect(continued.skill).toBeUndefined();
     expect(continued.resumeFallbackSkill).toMatchObject({ id: SKILL.name, args: '' });
     expect(continued.resumeFallbackSystemPrompt).toBeUndefined();
     expect(continued.userPrompt).not.toContain('<cezar-context');
-    expect(continued.resumeFallbackContextPrefix).toContain('<cezar-context id="handoff"');
+    expect(continued.resumeFallbackContextPrefix).toContain('LAUNCH-RULE');
     expect(opening.systemPrompt).not.toContain(SKILL.body);
   });
 
   it('an in-thread Continue carries the native trigger and context only as a fresh-session fallback', async () => {
     launched.resume = 'in-thread';
     const [runId, , continued] = await startAndContinue();
-    expect(continued.systemPrompt).toBe((await tail(continued, runId, false)).join(DIVIDER));
+    expect(continued.systemPrompt).toBe((await tail(continued, runId)).join(DIVIDER));
     expect(continued.resumeFallbackSystemPrompt).toBeUndefined();
     expect(continued.skill).toBeUndefined();
     expect(continued.resumeFallbackSkill).toMatchObject({ id: SKILL.name, args: '' });
     expect(continued.userPrompt).toContain('keep going');
     expect(continued.userPrompt).not.toContain('<cezar-context');
-    expect(continued.resumeFallbackContextPrefix).toContain('<cezar-context id="handoff"');
+    expect(continued.resumeFallbackContextPrefix).toContain('LAUNCH-RULE');
   });
 });
