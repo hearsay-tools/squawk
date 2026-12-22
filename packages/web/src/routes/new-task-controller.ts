@@ -61,7 +61,7 @@ import {
   pushRecentSource,
   resolveEffort,
   resolveModel,
-  resolveRunner,
+  resolveStartRunner,
   resolveSource,
   sourceExists,
   startedRunPath,
@@ -423,11 +423,10 @@ export function useEngineSelection(draft: NewTaskDraft, config: ConfigQuery) {
   const { runners, uninstalled, signedOut } = availability
   const defaultRunner = config.data?.defaultRunner
   const preferredRunner = defaultRunner ?? 'claude'
-  const runner = runners.length > 0 ? resolveRunner(draft.runner, runners, preferredRunner) : null
+  const runner = runners.length > 0 ? resolveStartRunner(draft.runner, draft.agentProfile, preferredRunner, availability) : null
   // A stored default whose plugin did not load resolves to the runner the server runs instead. The
   // catalog waits for the runners list, so an unknown id is not sent to /models.
   const { runner: displayRunner, ready: displayReady } = useResolvedRunner(runner ?? preferredRunner)
-  const providersReady = providers.isSuccess && runners.length > 0
   // The pickers read the provider status and the runners list: either one pending or failed
   // holds them the same way.
   const providerState = {
@@ -436,6 +435,7 @@ export function useEngineSelection(draft: NewTaskDraft, config: ConfigQuery) {
   }
   const pickedAccount = availability.accountFor(displayRunner, draft.agentProfile)
     ?? availability.repoAccount?.[displayRunner]
+  const providersReady = providers.isSuccess && runners.includes(displayRunner) && availability.readyOn(displayRunner, pickedAccount)
   // Plan first and the model catalog run on the runner the stored default resolves to. A stored
   // unknown id is not a registered account key, so both lookups use the resolved runner.
   const planner = planRunner(defaultRunner, runnerIds(registered.data))
@@ -483,8 +483,7 @@ export function useAccountSelection(displayRunner: Runner, draftAgentProfile: st
   const profiles = useAgentProfiles()
   const { accounts: accountChoices, repoAccount, accountFor } = useRunnerAvailability()
   // A draft account belonging to ANOTHER runner is ignored rather than sent: switching runner must
-  // not silently carry a foreign account along. A signed-out account (the pick, or the one the
-  // project's selection resolves to) is replaced by a connected one (hearsay-tools/squawk#4116).
+  // not silently carry a foreign account along.
   return { accountChoices, repoAccount, accountsSettled: !profiles.isPending, agentProfile: accountFor(displayRunner, draftAgentProfile) }
 }
 

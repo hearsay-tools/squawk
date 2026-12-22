@@ -55,6 +55,8 @@ describe('provider-status SSE rows', () => {
 
   it.each([
     null,
+    { provider: 'claude', profileId: 1, status: 'disconnected' },
+    { provider: 'claude', profileId: '', status: 'disconnected' },
     { provider: '', status: 'disconnected' },
     { provider: 'claude', status: 'future' },
     { provider: 'claude', status: 'disconnected', hint: 1 },
@@ -428,8 +430,8 @@ describe('runner availability with agent accounts (hearsay-tools/squawk#4116)', 
     const accounts = [defaultClaude, work]
     // Untouched picker, project follows the default account: name the connected account explicitly.
     expect(runnableAccount(DEFAULT_SIGNED_OUT, accounts, 'claude', null, undefined)).toBe('work')
-    // An explicit pick of the signed-out default account is replaced too.
-    expect(runnableAccount(DEFAULT_SIGNED_OUT, accounts, 'claude', 'default', undefined)).toBe('work')
+    // An explicit pick must not be changed.
+    expect(runnableAccount(DEFAULT_SIGNED_OUT, accounts, 'claude', 'default', undefined)).toBe('default')
     // The project's selection is connected: follow it and send no key.
     expect(runnableAccount(DEFAULT_SIGNED_OUT, accounts, 'claude', null, { claude: 'work' })).toBeNull()
   })
@@ -440,8 +442,8 @@ describe('runner availability with agent accounts (hearsay-tools/squawk#4116)', 
     }
     expect(runnableAccount(connected, [defaultClaude, work], 'claude', 'work', undefined)).toBe('work')
     expect(runnableAccount(connected, [defaultClaude, work], 'claude', null, undefined)).toBeNull()
-    // A signed-out project selection falls back to the connected default account.
-    expect(runnableAccount(connected, [defaultClaude, old], 'claude', null, { claude: 'old' })).toBe('default')
+    // A signed-out project selection still follows the project.
+    expect(runnableAccount(connected, [defaultClaude, old], 'claude', null, { claude: 'old' })).toBeNull()
     // A pick that belongs to another runner is dropped.
     expect(runnableAccount(connected, [defaultClaude, work], 'codex', 'work', undefined)).toBeNull()
   })
@@ -458,13 +460,21 @@ describe('runner availability with agent accounts (hearsay-tools/squawk#4116)', 
       .toEqual(['codex'])
   })
 
-  it('lets a standing runtime incident block every account of the provider, as the server does', () => {
+  it('keeps a default incident while the CLI is missing without enabling named accounts', () => {
+    const row = { provider: 'claude', status: 'not-installed', enabled: true, authFailureId: 'incident' }
+    expect(parseProviderStatusEventRow(row)).toEqual(row)
+    const status = parseProviderStatusResponse({ providers: [row] })
+    expect(usableRunners(status, RUNNERS_RESPONSE, [work])).toEqual([])
+    expect(uninstalledRunners(status, RUNNERS_RESPONSE)).toEqual(['claude'])
+  })
+
+  it('keeps a default incident local to the default login', () => {
     const incident: ProviderStatusResponse = {
       providers: [{ provider: 'claude', status: 'disconnected', enabled: true, authFailureId: 'incident-1' }],
     }
-    expect(usableRunners(incident, RUNNERS_RESPONSE, [defaultClaude, work])).toEqual([])
-    expect(signedOutRunners(incident, RUNNERS_RESPONSE, [defaultClaude, work])).toEqual(['claude'])
-    expect(runnersOnAccount(incident, RUNNERS_RESPONSE, [defaultClaude, work], () => 'work').runners).toEqual([])
+    expect(usableRunners(incident, RUNNERS_RESPONSE, [defaultClaude, work])).toEqual(['claude'])
+    expect(signedOutRunners(incident, RUNNERS_RESPONSE, [defaultClaude, work])).toEqual([])
+    expect(runnersOnAccount(incident, RUNNERS_RESPONSE, [defaultClaude, work], () => 'work').runners).toEqual(['claude'])
   })
 
   it('sends no account when no account of the runner is connected', () => {

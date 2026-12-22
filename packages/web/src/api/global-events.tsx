@@ -9,7 +9,7 @@ import { isHostPrefixed } from '@/lib/host-context'
 import { applyProviderStatusRow, parseProviderStatusEventRow } from '@/lib/provider-status'
 import { mainQueryKeys } from './hosts'
 import { attachHostWorkspaceListeners, reconcileMainHosts } from './global-host-events'
-import { applyWorkspaceStreamEvent, refreshNewTaskOptions, screenWorkspaceEventNames, WORKSPACE_EVENT_NAMES, type WorkspaceEventName } from './global-workspace-events'
+import { applyWorkspaceStreamEvent, refreshAccountStatus, refreshNewTaskOptions, screenWorkspaceEventNames, WORKSPACE_EVENT_NAMES, type WorkspaceEventName } from './global-workspace-events'
 import {
   applyRunDeleted,
   applyRunSummary,
@@ -809,6 +809,10 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
         }
         const row = parseProviderStatusEventRow(payload)
         if (!row) return
+        if (row.profileId !== undefined) {
+          void refreshAccountStatus(queryClient, row.profileId)
+          return
+        }
         const key = workspaceQueryKeys.providerStatus
         const response = queryClient.getQueryData<ProviderStatusResponse>(key)
         const updated = applyProviderStatusRow(response, row)

@@ -119,7 +119,7 @@ function providerAvailability(
   }
   // A named account answers for itself: the provider row describes the default account only
   // (hearsay-tools/squawk#4116). One not probed yet is left to the server's gate.
-  if (account && row?.authFailureId === undefined) {
+  if (account && row?.enabled && row.status !== 'not-installed') {
     if (account.status === undefined || account.status === 'connected') return { provider, usable: true }
     return {
       provider,

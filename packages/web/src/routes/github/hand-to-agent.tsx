@@ -294,12 +294,12 @@ export function HandToAgent({
           layout="row"
           pick={engine}
           onChange={onEngineChange}
-          disabled={start.isPending || !resolved.canRun}
+          disabled={start.isPending}
           accounts
         />
         <div className="gh-field"><span>Account</span><AccountPicker
           resolved={resolved}
-          disabled={start.isPending || !resolved.canRun}
+          disabled={start.isPending || !resolved.runners.includes(resolved.runner)}
           onPick={(account) => onEngineChange({ ...engine, account })}
         /></div>
         {!resolved.providerPending && !resolved.canRun ? (
@@ -491,25 +491,17 @@ function AccountPicker({
   onPick: (account: string) => void
 }) {
   const logins = resolved.accounts.filter((a) => a.provider === resolved.runner)
-  // The explicit Default row exists only when the discovered account is not among the logins —
-  // otherwise "Default" IS a login row, and naming it twice would be two ways to say one thing.
-  const options = [
-    ...(logins.some((a) => a.id === DEFAULT_AGENT_ACCOUNT_ID)
-      ? []
-      : [{ value: DEFAULT_AGENT_ACCOUNT_ID, label: 'Default' }]),
-    ...logins.map((a) => ({ value: a.id, label: a.label, ...(a.configDir ? { desc: a.configDir } : {}) })),
-  ]
-  // What is in force right now: the override, else the repo's selection, else the discovered
-  // account. A value matching no row (the repo names a since-deleted login) displays as
-  // Default — also what the server resolves such a selection to — while the wire keeps the
-  // override rules of `useResolvedEngine`.
+  // Only a zero-config host needs a synthetic default. A filtered-out login is not a choice.
+  const options = logins.length === 0 && resolved.canRun
+    ? [{ value: DEFAULT_AGENT_ACCOUNT_ID, label: 'Default' }]
+    : logins.map((a) => ({ value: a.id, label: a.label, ...(a.configDir ? { desc: a.configDir } : {}) }))
   const value = resolved.account ?? resolved.repoAccount?.[resolved.runner] ?? DEFAULT_AGENT_ACCOUNT_ID
   return (
     <PickerPill
       icon={<UserRoundIcon aria-hidden="true" className="size-[18px] shrink-0 text-accent-text" />}
       slot="account-pill"
       ariaLabel="Account"
-      label={options.find((option) => option.value === value)?.label ?? 'Default'}
+      label={options.find((option) => option.value === value)?.label ?? 'Not connected'}
       value={value}
       options={options}
       disabled={disabled}

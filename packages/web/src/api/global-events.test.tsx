@@ -1470,6 +1470,19 @@ describe('useGlobalEvents — provider status', () => {
     expect(result.current.data?.capabilities.preview).toBeUndefined()
   })
 
+  it.each(['connected', 'disconnected'])('refreshes only the list and named login on %s', (status) => {
+    const work = workspaceQueryKeys.agentAccountStatus('work')
+    const other = workspaceQueryKeys.agentAccountStatus('other')
+    for (const key of [work, other, workspaceQueryKeys.agentProfiles]) client.setQueryData(key, {})
+    client.setQueryData(workspaceQueryKeys.providerStatus, CONNECTED_PROVIDERS)
+    const { source } = mount()
+    source.emit('provider-status', JSON.stringify({ provider: 'claude', profileId: 'work', status }))
+    expect(client.getQueryData(workspaceQueryKeys.providerStatus)).toBe(CONNECTED_PROVIDERS)
+    expect(client.getQueryState(workspaceQueryKeys.agentProfiles)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(work)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(other)?.isInvalidated).toBe(false)
+  })
+
   it('patches the provider cache immediately from a workspace provider-status event', () => {
     client.setQueryData(workspaceQueryKeys.providerStatus, CONNECTED_PROVIDERS)
     const { source } = mount()

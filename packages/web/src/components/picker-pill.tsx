@@ -452,6 +452,8 @@ export interface RunnerAccountChoice {
   configDir?: string | undefined
   /** True for the discovered account, whose sign-in state is the provider-status row. */
   isDefault?: boolean | undefined
+  /** Other logins exist, even if none of them is currently connected. */
+  hasAlternatives?: boolean
   /** A named account's own sign-in state; absent until the server has probed it. */
   status?: ProviderStatus['status'] | undefined
 }
@@ -519,9 +521,9 @@ export function RunnerPill({
   const available = runnerEntries(registered).filter((r) => runners.includes(r.id))
   const options = available.flatMap((runner) => {
     const logins = accounts.filter((entry) => entry.provider === runner.id)
-    // One login is not a choice, so it does not become a row of its own — the agent is the row.
+    // The last healthy login must remain an explicit choice when a sibling fails.
     const name = runner.displayName
-    if (logins.length < 2) return [{ value: choiceValue(runner.id, null), label: name, desc: runner.pickerDescription }]
+    if (logins.length < 2 && !logins[0]?.hasAlternatives) return [{ value: choiceValue(runner.id, null), label: name, desc: runner.pickerDescription }]
     return logins.map((login) => ({
       value: choiceValue(runner.id, login.id),
       label: `${name} · ${login.label}`,
@@ -530,17 +532,16 @@ export function RunnerPill({
     }))
   })
 
-  // What is selected right now: the override if the user made one, else whatever the repo resolves
-  // to, else the discovered account. Falls back to the plain runner row for an agent with one login
-  // — and for an override naming an account that has since been deleted, which must not leave the
-  // pill pointing at nothing.
+  // A disconnected selection has no menu row. Do not mark a healthy sibling as selected.
   // A disabled pill still opens when it lists a missing CLI: the install links are the way out of
   // "no runner is ready", so they stay reachable while the choices stay locked.
   const linksOnly = disabled && (uninstalled.length > 0 || signedOut.length > 0)
   const selected = account ?? repoAccount?.[value] ?? DEFAULT_AGENT_ACCOUNT_ID
-  const value_ = options.some((option) => option.value === choiceValue(value, selected))
-    ? choiceValue(value, selected)
-    : choiceValue(value, null)
+  const selectedLogin = choiceValue(value, selected)
+  const plain = choiceValue(value, null)
+  const current = options.find(option => option.value === selectedLogin || option.value === plain)
+  const unavailable = signedOut.includes(value) || available.some(runner => runner.id === value)
+  const fallback = runnerDisplayName(registered, value) + (unavailable ? ' · Not connected' : '')
 
   return (
     <PickerPill
@@ -548,8 +549,8 @@ export function RunnerPill({
       fieldLabel={fieldLabel}
       slot="runner-pill"
       ariaLabel="Runner"
-      label={options.find((option) => option.value === value_)?.label ?? runnerDisplayName(registered, value)}
-      value={value_}
+      label={current?.label ?? fallback}
+      value={current?.value ?? selectedLogin}
       disabled={disabled && !linksOnly}
       choicesDisabled={linksOnly}
       onPick={(next) => {

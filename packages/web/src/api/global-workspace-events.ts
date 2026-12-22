@@ -68,6 +68,13 @@ function invalidateWithColdCancel(
   }
 }
 
+/** Account status keys are children of the list key. Do not refresh siblings. */
+export function refreshAccountStatus(client: QueryClient, profileId: string) {
+  const keys = [workspaceQueryKeys.agentProfiles, workspaceQueryKeys.agentAccountStatus(profileId)]
+  return invalidateWithColdCancel(client, ({ queryKey }) => keys.some(key =>
+    key.length === queryKey.length && key.every((part, index) => part === queryKey[index])))
+}
+
 export function refreshNewTaskOptions(client: QueryClient, projectId?: unknown) {
   const scopes = projectScopesOf(client, projectId)
   const hostId = getActiveHostId()

@@ -11,7 +11,7 @@ import {
   catalogQueryStatus,
   resolveEffort,
   resolveModel,
-  resolveRunner,
+  resolveStartRunner,
   runnerOverride,
 } from '@/routes/new-task-form'
 import './engine-row.css'
@@ -89,16 +89,16 @@ export function useResolvedEngine(pick: EnginePick, projectId?: string): Resolve
   // Agent accounts (spec 2026-07-29-agent-profiles), read through the shared hook the /new composer
   // and the thread's Continue read, so no start surface can disagree about which login runs — or
   // drop a runner whose default account is signed out while another account is connected.
-  const { runners, uninstalled, signedOut, accounts, repoAccount, accountFor } = useRunnerAvailability(projectId)
+  const availability = useRunnerAvailability(projectId)
+  const { runners, uninstalled, signedOut, accounts, repoAccount, accountFor } = availability
   // `/api/health` is deliberately boot-project-only. Runner policy is per project, so every
   // scoped start surface must read the active project's `/api/config` instead (#699).
   const defaultRunner = config.data?.defaultRunner
-  const runner = resolveRunner(pick.runner, runners, defaultRunner ?? runners[0] ?? 'claude')
+  const runner = resolveStartRunner(pick.runner, pick.account, defaultRunner ?? runners[0] ?? 'claude', availability)
   // Resolved first: each runner has its own host catalog (#794), so the fetch follows the pick.
   const modelsLocked = config.data?.modelsLocked === true
   // An account belonging to ANOTHER runner is dropped rather than sent: switching runner must not
-  // silently carry the previous runner's login along. A signed-out account is replaced by a
-  // connected one, so the task never starts on it. Same rule as the composer's.
+  // silently carry the previous runner's login along.
   const account = accountFor(runner, pick.account)
   const catalog = useRunnerModels(runner, true, account ?? repoAccount?.[runner])
   const model = resolveModel(
@@ -119,7 +119,7 @@ export function useResolvedEngine(pick: EnginePick, projectId?: string): Resolve
     uninstalled,
     signedOut,
     defaultRunner,
-    canRun: providers.isSuccess && runners.length > 0,
+    canRun: providers.isSuccess && runners.includes(runner) && availability.readyOn(runner, account ?? repoAccount?.[runner]),
     modelsLocked,
     providerPending: providers.isPending,
     providerError: providers.isError,
@@ -231,7 +231,7 @@ export function EnginePills({
       accounts={accountChoices}
       account={accounts ? resolved.account : null}
       repoAccount={accounts ? resolved.repoAccount : undefined}
-      disabled={unavailable}
+      disabled={disabled || runners.length === 0}
       // Changing the AGENT drops the model pick: the presets are per-runner, so a kept model
       // would be a preset the new runner does not have (composer rule). Changing only the
       // ACCOUNT keeps it — the catalog is identical across logins of the same runner.

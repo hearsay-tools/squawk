@@ -102,7 +102,7 @@ function RoutedRunnerPill({ engine, accounts, update }: { engine: Engine; accoun
       }
       // Until the account list answers, the menu has no login rows: a pick would clear a saved
       // account override.
-      disabled={!engine.providersReady || !accounts.accountsSettled}
+      disabled={engine.runners.length === 0 || !accounts.accountsSettled}
     />
   )
 }
