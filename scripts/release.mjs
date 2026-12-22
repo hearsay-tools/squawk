@@ -11,7 +11,7 @@
 
 import { productEnv } from '../packages/cezar/src/core/product-env.ts';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isPublishable, publicationManifests, RELEASE_MANIFEST_DIRS, releaseRunCommand } from '../packages/cezar/src/release/manifests.ts';
@@ -28,7 +28,12 @@ const repoRoot = productEnv('RELEASE_ROOT')
   ? path.resolve(productEnv('RELEASE_ROOT'))
   : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // The workspace root publishes nothing; every stamped manifest is named by RELEASE_MANIFEST_DIRS.
-const order = Object.keys(RELEASE_MANIFEST_DIRS);
+// A rollback publishes an older checkout, which may predate the Reports package.
+const order = Object.keys(RELEASE_MANIFEST_DIRS).filter((key) => {
+  if (key !== 'reports' || existsSync(path.join(repoRoot, RELEASE_MANIFEST_DIRS.reports, 'package.json'))) return true;
+  console.log(`release: this checkout has no ${RELEASE_MANIFEST_DIRS.reports}/package.json; not stamped.`);
+  return false;
+});
 const dirs = Object.fromEntries(
   Object.entries(RELEASE_MANIFEST_DIRS).map(([key, rel]) => [key, path.join(repoRoot, rel)]),
 );

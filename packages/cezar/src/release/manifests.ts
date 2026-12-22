@@ -18,6 +18,7 @@ export interface ManifestLike {
   private?: boolean;
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
+  engines?: Record<string, string>;
   [key: string]: unknown;
 }
 
@@ -37,16 +38,18 @@ export function isPublishable(pkg: ManifestLike): boolean {
 
 /**
  * Relative dirs of every manifest a release stamps, keyed as `ReleaseManifests`.
+ * `plugins/reports` is no workspace: only the release moves its version.
  *
  * The completeness test walks the workspace root's `workspaces` array against these values, so a
  * new workspace that is not listed here fails CI rather than shipping a bump `npm ci` cannot
  * install. The new identity has no alias package: npm refuses the unscoped name `hsq`.
  */
-export const RELEASE_MANIFEST_DIRS: { readonly [K in keyof ReleaseManifests]: string } = {
+export const RELEASE_MANIFEST_DIRS: { readonly [K in keyof ReleaseManifests]-?: string } = {
   contract: 'packages/contract',
   apiClient: 'packages/api-client',
   cezar: 'packages/cezar',
   web: 'packages/web',
+  reports: 'plugins/reports',
 };
 
 /** Source workspaces keep their names so builds and version-only bump PRs still work. */
@@ -89,6 +92,11 @@ export interface ReleaseManifests {
    * version-bump branch fail the same way an unstamped contract does.
    */
   web: ManifestLike;
+  /**
+   * The bundled Reports plugin, built against the published service. `private`, so never published.
+   * A rollback publishes an older checkout, which may not have it.
+   */
+  reports?: ManifestLike;
 }
 
 /** The one-off command that runs `version` (or a dist-tag) of this release set. npx installs
@@ -118,20 +126,27 @@ export function pinDependency(pkg: ManifestLike, depName: string, range: string)
   return out;
 }
 
+/** A bundled plugin follows the service it ships in: its dev dependency on it and the `squawk` range it accepts. */
+function stampPlugin(plugin: ManifestLike, version: string, range: string): ManifestLike {
+  const pinned = pinDependency({ ...plugin, version }, productIdentity().npmPackage, range);
+  return pinned.engines?.squawk === undefined ? pinned : { ...pinned, engines: { ...pinned.engines, squawk: range } };
+}
+
 /**
  * Stamp every manifest to `version` and re-pin the intra-release dependencies.
  *
  * Pins, all derived from the manifests rather than hardcoded:
  *   - the service → the api-client (and the contract), so a published service can never resolve
  *     a client build it was not released with;
- *   - the cockpit → the api-client and the service, so a bump branch stays `npm ci`-able.
+ *   - the cockpit → the api-client and the service, so a bump branch stays `npm ci`-able;
+ *   - a bundled plugin → the published service, and the range of Squawk versions that load it.
  */
 export function stampManifestSet(
   manifests: ReleaseManifests,
   version: string,
   pin: PinStyle,
 ): ReleaseManifests {
-  const { contract, apiClient, cezar, web } = manifests;
+  const { contract, apiClient, cezar, web, reports } = manifests;
   const range = pin(version);
 
   return {
@@ -147,5 +162,6 @@ export function stampManifestSet(
       cezar.name,
       range,
     ),
+    ...(reports && { reports: stampPlugin(reports, version, range) }),
   };
 }

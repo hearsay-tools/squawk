@@ -39,6 +39,7 @@ function fixture() {
     put(`packages/${folder}/package.json`, `${JSON.stringify(pkg, null, 2)}\n`);
     put(`packages/${folder}/entry.js`, 'export {};\n');
   }
+  put('plugins/reports/package.json', JSON.stringify({ name: '@hearsay-tools/squawk-plugin-reports', version: '1.2.3', private: true, engines: { squawk: '^1.2.3' } }));
   put('packages/cezar/web/dist/index.html', 'real cockpit');
   put('npm-cli.js', `import { appendFileSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -196,7 +197,7 @@ test('CI packs and cleanup use the scoped identity without forwarding packages',
     assert.equal('alias' in releasePackages(dir).dirs, false);
     assert.equal(RELEASE_BUMP_FILE_RE.test('alias-cezarion/package.json'), false);
     assert.equal(RELEASE_BUMP_FILE_RE.test('packages/cezar/package.json'), true);
-    assert.deepEqual(releaseBumpPaths(), ['packages/*/package.json', 'pnpm-lock.yaml']);
+    assert.deepEqual(releaseBumpPaths(), ['packages/*/package.json', 'plugins/reports/package.json', 'pnpm-lock.yaml']);
     const cleanup = [];
     const names = cleanupTags({ root: dir, tag: 'pr-7', execute: (cmd, args) => cleanup.push({ cmd, args }) });
     assert.deepEqual(names, ['@hearsay-tools/squawk', '@open-mercato/cezar-api-client']);

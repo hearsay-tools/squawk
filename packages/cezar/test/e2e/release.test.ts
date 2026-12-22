@@ -87,6 +87,7 @@ const readPkg = async (root: string, ...segments: string[]) =>
     version: string;
     dependencies?: Record<string, string>;
     devDependencies?: Record<string, string>;
+    engines?: Record<string, string>;
   };
 
 function runScript(fixtureRoot: string, args: string[], extraEnv: Record<string, string> = {}) {
@@ -123,6 +124,8 @@ test('a patch bump stamps every manifest, keeps the caret ranges, and emits the 
     await writeFile(join(root, 'github-output.txt'), '');
     const { stdout } = await runScript(root, ['patch', '--dry-run']);
     assert.match(stdout, /dist-tag latest/);
+    // This checkout predates the Reports package, as the source of a rollback can.
+    assert.match(stdout, /^release: this checkout has no plugins\/reports\/package\.json; not stamped\.$/m);
     assert.ok(
       stdout.indexOf('(@scope/fake-client)') < stdout.indexOf('(@hearsay-tools/squawk)'),
       'the api-client must be published before the service',
@@ -146,6 +149,42 @@ test('a patch bump stamps every manifest, keeps the caret ranges, and emits the 
     assert.match(output, /^version=0\.1\.6$/m);
     assert.match(output, /^published=false$/m);
     assert.match(output, /^dryRun=true$/m);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a checkout with the Reports package stamps its three release fields and does not publish it', { timeout: 120_000 }, async () => {
+  const root = await makeFixture('0.1.5');
+  try {
+    await mkdir(join(root, 'plugins', 'reports'), { recursive: true });
+    const reports = {
+      name: '@scope/fake-reports', version: '0.1.5', private: true, engines: { squawk: '^0.1.5', node: '>=24' },
+      devDependencies: { '@hearsay-tools/squawk': '^0.1.5', react: '^19.0.0' },
+    };
+    await writeFile(join(root, 'plugins', 'reports', 'package.json'), JSON.stringify(reports));
+    const { stdout } = await runScript(root, ['minor', '--dry-run']);
+    assert.deepEqual(await readPkg(root, 'plugins', 'reports'), {
+      ...reports, version: '0.2.0', engines: { squawk: '^0.2.0', node: '>=24' },
+      devDependencies: { '@hearsay-tools/squawk': '^0.2.0', react: '^19.0.0' },
+    });
+    assert.match(stdout, /@scope\/fake-reports is private — stamped to 0\.2\.0, not published/);
+    assert.doesNotMatch(stdout, /has no plugins/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('a broken Reports manifest, or any other missing manifest, stops the release', { timeout: 120_000 }, async () => {
+  const root = await makeFixture('0.1.5');
+  try {
+    await mkdir(join(root, 'plugins', 'reports'), { recursive: true });
+    await writeFile(join(root, 'plugins', 'reports', 'package.json'), '{broken');
+    await assert.rejects(runScript(root, ['patch', '--dry-run']), /SyntaxError/);
+    await rm(join(root, 'plugins'), { recursive: true });
+    await rm(join(root, 'packages', 'web', 'package.json'));
+    await assert.rejects(runScript(root, ['patch', '--dry-run']), /ENOENT[^\n]*packages\/web\/package\.json/);
+    assert.equal((await readPkg(root, 'packages', 'cezar')).version, '0.1.5');
   } finally {
     await rm(root, { recursive: true, force: true });
   }
