@@ -1,5 +1,5 @@
 // real-clock: installed-plugin trust records hold fixed ISO times as data; no check compares them with the clock.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -198,7 +198,11 @@ describe('hsq plugins: installed plugins', () => {
     const home = installedHome();
     currentReport = installedReport(home);
     const { runPluginsCommand } = await import('./cli.ts');
-    const files = () => (readdirSync(home.root, { recursive: true }) as string[]).sort();
+    // Inode and change times too: a rewrite, or a lock taken and released, changes the file or its folder.
+    const files = () => ['.', ...(readdirSync(home.root, { recursive: true }) as string[]).sort()].map(path => {
+      const { ino, mtimeNs, ctimeNs } = lstatSync(join(home.root, path), { bigint: true });
+      return { path, ino, mtimeNs, ctimeNs };
+    });
     const before = files();
     expect(await runPluginsCommand([], {}, out(), { home: () => home })).toBe(0);
     expect(files()).toEqual(before);

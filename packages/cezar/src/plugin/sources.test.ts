@@ -228,6 +228,20 @@ describe('stagePluginSource: local folder', () => {
     expect(listing(staged.root)).toEqual(['dist', 'dist/index.js', 'package.json']);
   });
 
+  it('copies node_modules/ whole when the package declares runtime dependencies, and refuses a symlink in it', async () => {
+    const source = folder();
+    writeFileSync(join(source, 'package.json'), JSON.stringify({ ...JSON.parse(PACKAGE), dependencies: { dep: '^1.0.0' } }));
+    mkdirSync(join(source, 'node_modules', 'dep'), { recursive: true });
+    writeFileSync(join(source, 'node_modules', 'dep', 'package.json'), '{}');
+    const { root } = await stagePluginSource({ kind: 'folder', path: source }, newStage(), stageOptions);
+    expect(listing(join(root, 'node_modules'))).toEqual(listing(join(source, 'node_modules')));
+    expect(listing(root)).toContain('node_modules/dep/package.json');
+    if (process.platform === 'win32') return;
+    symlinkSync('dep', join(source, 'node_modules', 'linked'));
+    await expect(stagePluginSource({ kind: 'folder', path: source }, newStage(), stageOptions))
+      .rejects.toThrow(new PluginManifestError('tree', 'node_modules/linked is a symlink; plugin packages hold regular files only'));
+  });
+
   it.each([
     ['an escaping symlink', (source: string) => symlinkSync('/etc/hostname', join(source, 'dist', 'leak'))],
     ['an inner symlink', (source: string) => symlinkSync('index.js', join(source, 'dist', 'alias.js'))],

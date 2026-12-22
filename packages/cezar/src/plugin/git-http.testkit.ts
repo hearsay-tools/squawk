@@ -1,4 +1,5 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import { realpathSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -35,7 +36,7 @@ function writeCgiHeaders(head: string, res: ServerResponse): void {
   }
 }
 
-function serveGit(root: string, req: IncomingMessage, res: ServerResponse): void {
+function serveGit(root: string, backends: Set<ChildProcess>, req: IncomingMessage, res: ServerResponse): void {
   const url = new URL(req.url ?? '/', 'http://127.0.0.1');
   const header = (name: string) => { const value = req.headers[name]; return typeof value === 'string' ? value : ''; };
   const child = spawn('git', ['http-backend'], {
@@ -46,6 +47,11 @@ function serveGit(root: string, req: IncomingMessage, res: ServerResponse): void
     },
     stdio: ['pipe', 'pipe', 'ignore'],
   });
+  backends.add(child);
+  child.on('close', () => backends.delete(child));
+  // An aborted request never ends the backend's stdin, so stop the backend with its response.
+  res.on('close', () => child.kill());
+  child.stdin.on('error', () => { /* the backend ended before it read the whole request */ });
   req.pipe(child.stdin);
   let head: Buffer | undefined = Buffer.alloc(0);
   child.stdout.on('data', (chunk: Buffer) => {
@@ -63,7 +69,8 @@ function serveGit(root: string, req: IncomingMessage, res: ServerResponse): void
 
 export async function startGitHttpServer(rootFolder: string): Promise<GitHttpServer> {
   const root = realpathSync(rootFolder);
-  const server = createServer((req, res) => serveGit(root, req, res));
+  const backends = new Set<ChildProcess>();
+  const server = createServer((req, res) => serveGit(root, backends, req, res));
   await new Promise<void>(resolveListen => server.listen(0, '127.0.0.1', resolveListen));
   const { port } = server.address() as AddressInfo;
   return {
@@ -72,6 +79,16 @@ export async function startGitHttpServer(rootFolder: string): Promise<GitHttpSer
       if (path.startsWith('..')) throw new Error(`${repo} is outside the git server root ${root}`);
       return `http://127.0.0.1:${port}/${path}`;
     },
-    close: () => new Promise<void>(resolveClose => { server.closeAllConnections(); server.close(() => resolveClose()); }),
+    close: async () => {
+      const closed = once(server, 'close');
+      server.close();
+      server.closeAllConnections();
+      await closed;
+      await Promise.all([...backends].map(async backend => {
+        const ended = once(backend, 'close');
+        backend.kill();
+        await ended;
+      }));
+    },
   };
 }

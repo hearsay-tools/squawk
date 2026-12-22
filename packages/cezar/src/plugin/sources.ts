@@ -182,19 +182,34 @@ async function stageGit(url: string, ref: string | undefined, root: string, { ru
   return ref === undefined ? { kind: 'git', url, commit } : { kind: 'git', url, ref, commit };
 }
 
-/** The folders a folder copy leaves out at the package root: VCS data and dev installs. */
+/**
+ * The folders a folder copy leaves out at the package root: VCS data, and `node_modules/`, a dev
+ * install unless the package declares runtime dependencies (then `stageFolder` copies it too).
+ */
 const FOLDER_SKIP = new Set(['.git', 'node_modules']);
 
 function copyRegularTree(from: string, to: string, relativePath: string): void {
   mkdirSync(to, { recursive: true });
   for (const name of readdirSync(from)) {
     if (relativePath === '' && FOLDER_SKIP.has(name)) continue;
-    const child = relativePath === '' ? name : `${relativePath}/${name}`;
-    const stat = lstatSync(join(from, name));
-    if (stat.isSymbolicLink()) throw new PluginManifestError('tree', `${child} is a symlink; plugin packages hold regular files only`);
-    if (stat.isDirectory()) copyRegularTree(join(from, name), join(to, name), child);
-    else if (stat.isFile()) copyFileSync(join(from, name), join(to, name), constants.COPYFILE_EXCL);
-    else throw new PluginManifestError('tree', `${child} is not a regular file or directory`);
+    copyRegularEntry(from, to, name, relativePath === '' ? name : `${relativePath}/${name}`);
+  }
+}
+
+function copyRegularEntry(from: string, to: string, name: string, child: string): void {
+  const stat = lstatSync(join(from, name));
+  if (stat.isSymbolicLink()) throw new PluginManifestError('tree', `${child} is a symlink; plugin packages hold regular files only`);
+  if (stat.isDirectory()) copyRegularTree(join(from, name), join(to, name), child);
+  else if (stat.isFile()) copyFileSync(join(from, name), join(to, name), constants.COPYFILE_EXCL);
+  else throw new PluginManifestError('tree', `${child} is not a regular file or directory`);
+}
+
+/** Whether the staged package.json declares runtime dependencies. An unreadable one declares none; the manifest check refuses it. */
+function declaresDependencies(root: string): boolean {
+  try {
+    return Object.keys(runtimeDependencies(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as Record<string, unknown>)).length > 0;
+  } catch {
+    return false;
   }
 }
 
@@ -209,6 +224,7 @@ function stageFolder(path: string, root: string, stage: string): InstalledPlugin
   const inside = relative(spec, stage);
   if (inside === '' || (!inside.startsWith('..') && !isAbsolute(inside))) throw new PluginSourceError(`${path} contains the Squawk plugin store; choose the plugin folder itself`);
   copyRegularTree(spec, root, '');
+  if (declaresDependencies(root) && existsSync(join(spec, 'node_modules'))) copyRegularEntry(spec, root, 'node_modules', 'node_modules');
   return { kind: 'folder', spec };
 }
 
@@ -302,6 +318,12 @@ async function stageNpm(spec: string, stage: string, root: string, { run, env }:
   return { kind: 'npm', spec, resolvedName: packed.name, integrity };
 }
 
+/** The runtime `dependencies` a package.json declares; none when the field is missing or no object. */
+function runtimeDependencies(packageJson: Record<string, unknown>): Record<string, unknown> {
+  const declared = packageJson.dependencies;
+  return typeof declared === 'object' && declared !== null ? declared as Record<string, unknown> : {};
+}
+
 /** The declared runtime dependencies that `<root>/node_modules/` does not ship. */
 function missingDependencies(root: string, dependencies: Record<string, unknown>): string[] {
   return Object.keys(dependencies).filter(name => !existsSync(join(root, 'node_modules', ...name.split('/'), 'package.json')));
@@ -315,9 +337,8 @@ function missingDependencies(root: string, dependencies: Record<string, unknown>
  * - no shipped `node_modules/`: refused.
  */
 export function assertBundledDependencies(root: string, packageJson: Record<string, unknown>): void {
-  const declared = packageJson.dependencies;
-  if (typeof declared !== 'object' || declared === null || Object.keys(declared).length === 0) return;
-  const dependencies = declared as Record<string, unknown>;
+  const dependencies = runtimeDependencies(packageJson);
+  if (Object.keys(dependencies).length === 0) return;
   if (!existsSync(join(root, 'node_modules'))) {
     throw new PluginManifestError('tree', `dependencies lists ${Object.keys(dependencies).join(', ')}, but the package ships no node_modules/; runtime dependencies must ship in node_modules/`);
   }

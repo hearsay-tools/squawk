@@ -230,7 +230,10 @@ describe('hsq plugins install: every source form', () => {
     expect(await removePlugin('constructor', context(home))).toEqual({ id: 'constructor', kept: [], pruneSkipped: false });
   });
 
-  it('a package whose node_modules/ ships every declared dependency installs with it, and runs no npm', async () => {
+  it.each([
+    ['.tgz', (folder: string) => packFolder(folder, join(work, 'bundled-1.0.0.tgz'))],
+    ['folder', (folder: string) => folder],
+  ] as const)('a %s whose node_modules/ ships every declared dependency installs with it, and runs no npm', async (_label, source) => {
     const home = Home.sandbox(storeRoot());
     const bundled = writePlugin(join(work, 'bundled'), {
       name: '@fixture/bundled', packageJson: { dependencies: { shipped: '^1.0.0', '@scope/tool': 'github:org/tool#v1' } },
@@ -240,7 +243,7 @@ describe('hsq plugins install: every source form', () => {
       },
     });
     const noNpm: CommandRunner = async command => { throw new Error(`unexpected ${command}`); };
-    const shipped = await installPlugin(packFolder(bundled, join(work, 'bundled-1.0.0.tgz')), { yes: true }, context(home, { run: noNpm }));
+    const shipped = await installPlugin(source(bundled), { yes: true }, context(home, { run: noNpm }));
     expect(JSON.parse(readFileSync(join(releasePath(home, shipped), 'node_modules', 'shipped', 'package.json'), 'utf8'))).toEqual({ name: 'shipped', version: '1.0.0' });
     expect(pluginTreeDigest(releasePath(home, shipped))).toBe(shipped.digest);
   });
