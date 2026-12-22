@@ -1,8 +1,9 @@
-import { readdirSync, readFileSync, statSync, type Dirent } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, type Dirent } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { PluginHealthEntry, PluginsHealth } from '@open-mercato/cezar-contract';
 import type { Home } from '../home/home.ts';
+import { withHomeLock } from '../home/write-lock.ts';
 import { markBundledCapability } from '../core/capability-registry.ts';
 import { runPluginSetup, type PluginContributions, type PluginSetupOwner, type SquawkPlugin } from './api.ts';
 import { bundledFeatureFolders, bundledFeaturesDir } from './bundled-features.ts';
@@ -14,10 +15,13 @@ import {
   acquirePluginLease,
   hasTrustRecord,
   installedReleasePath,
+  pluginLeasesDir,
   pluginTreeDigest,
   pruneStalePluginLeases,
   readPluginsManifest,
   type InstalledPluginEntry,
+  type PluginLease,
+  type PluginsManifestRead,
 } from './trust-store.ts';
 
 /**
@@ -332,64 +336,130 @@ function checkInstalledPlugin(entry: InstalledPluginEntry, releasePath: string, 
   return entryPath;
 }
 
-/**
- * Lease the release, run the gates, then import and set up. A failed gate removes the lease
- * again (no code ran). Once `import()` started, the lease stays until exit: the process may
- * hold the module's files.
- */
-async function loadInstalledPlugin(home: Home, entry: InstalledPluginEntry, releasePath: string, squawkVersion: string): Promise<PluginContributions> {
-  let lease;
+/** One plugins.json entry boot acts on, with its process lease or the reason it has none. */
+interface SelectedPlugin {
+  readonly entry: InstalledPluginEntry;
+  readonly lease: PluginLease | PluginLoadFailure;
+  /** Set just before `import()`: from then on the process may hold the module's files. */
+  importStarted: boolean;
+}
+
+interface PluginSelection {
+  readonly read: PluginsManifestRead;
+  readonly plugins: readonly SelectedPlugin[];
+  readonly pruneError?: unknown;
+}
+
+/** The entries in load order: code-point order of id. None when plugins.json is absent, corrupt or empty. */
+function manifestEntries(read: PluginsManifestRead): InstalledPluginEntry[] {
+  return read.kind === 'ok' ? Object.values(read.manifest.plugins).sort((a, b) => byCodePoint(a.id, b.id)) : [];
+}
+
+function leaseFailure(error: unknown): PluginLoadFailure {
+  return new PluginLoadFailure('import', `cannot record its process lease: ${errorText(error)}`);
+}
+
+function selectPlugin(home: Home, entry: InstalledPluginEntry): SelectedPlugin {
+  let lease: PluginLease | PluginLoadFailure;
   try {
     lease = acquirePluginLease(home, { pluginId: entry.id, releaseDir: entry.releaseDir });
   } catch (error) {
-    throw new PluginLoadFailure('import', `cannot record its process lease: ${errorText(error)}`);
+    lease = leaseFailure(error);
   }
-  let entryPath: string;
+  return { entry, lease, importStarted: false };
+}
+
+/** Release the lease of an entry whose `import()` never started. A started import keeps it until exit. */
+function releaseUnusedLease({ lease, importStarted }: SelectedPlugin): void {
+  if (!importStarted && !(lease instanceof PluginLoadFailure)) lease.release();
+}
+
+/**
+ * Read plugins.json and lease every release it names in one `withHomeLock(home.data)` section.
+ * A command commits plugins.json before it prunes under the same lock, so its prune runs either
+ * before this read, which then sees the new entries, or after it, when it sees every lease.
+ * Other commands wait for this lock: no gate, digest or import runs here. When the lock cannot
+ * be taken, each entry of `first`, the read that found entries, fails with that one error.
+ */
+function selectInstalledPlugins(home: Home, first: PluginsManifestRead): PluginSelection {
+  const plugins: SelectedPlugin[] = [];
   try {
-    entryPath = checkInstalledPlugin(entry, releasePath, squawkVersion);
+    return withHomeLock(home.data, () => {
+      let pruneError: unknown;
+      try {
+        pruneStalePluginLeases(home);
+      } catch (error) {
+        pruneError = error;
+      }
+      const read = readPluginsManifest(home);
+      for (const entry of manifestEntries(read)) plugins.push(selectPlugin(home, entry));
+      return { read, plugins, pruneError };
+    });
   } catch (error) {
-    lease.release();
-    throw error;
+    plugins.forEach(releaseUnusedLease);
+    return {
+      read: first,
+      plugins: manifestEntries(first).map(entry => ({ entry, lease: leaseFailure(error), importStarted: false })),
+      ...(existsSync(pluginLeasesDir(home)) ? { pruneError: error } : {}),
+    };
   }
-  return loadEntry(releasePath, entryPath, { pluginName: entry.id });
+}
+
+/** The outcome of a plugins.json with no entry to load: a corrupt one is reported, absent and empty are not. */
+function reportWithoutEntries(home: Home, read: PluginsManifestRead, warn: (line: string) => void): PluginLoadReport {
+  if (read.kind !== 'corrupt') return report;
+  const error = `${home.pluginsManifest}: ${read.error}`;
+  warn(`[hsq] installed plugins skipped: ${error}; restore it with \`hsq backup restore plugins.json\``);
+  return addToReport(home.installedPlugins, [], [Object.freeze({ name: 'plugins.json', source: 'installed' as const, path: home.pluginsManifest, reason: 'trust-corrupt' as const, error })]);
+}
+
+/** Run the gates of a leased release, then import and set it up. */
+async function loadInstalledPlugin(plugin: SelectedPlugin, releasePath: string, squawkVersion: string): Promise<PluginContributions> {
+  if (plugin.lease instanceof PluginLoadFailure) throw plugin.lease;
+  const entryPath = checkInstalledPlugin(plugin.entry, releasePath, squawkVersion);
+  plugin.importStarted = true;
+  return loadEntry(releasePath, entryPath, { pluginName: plugin.entry.id });
 }
 
 /**
  * Load the installed plugins `<config>/plugins.json` lists, in code-point order of id, after the
- * bundled features and before `<config>/plugins/`. Each entry passes the trust, version and
- * digest gates before `import()`; a directory under `<data>/plugins/` that no entry names never
- * loads. A missing or empty plugins.json, or a legacy home (where `<data>/plugins` is
- * `<config>/plugins`), reads and writes nothing more: no lock, no lease, no directory. A corrupt
- * plugins.json skips every installed plugin as `trust-corrupt` with one stderr line.
+ * bundled features and before `<config>/plugins/`. Every selected release is leased before the
+ * first gate or `import()`, so a concurrent `hsq plugins update` or `remove` cannot prune one that
+ * waits for its turn. Each entry passes the trust, version and digest gates before `import()`; a
+ * directory under `<data>/plugins/` that no entry names never loads. A missing or empty
+ * plugins.json, or a legacy home (where `<data>/plugins` is `<config>/plugins`), reads and writes
+ * nothing more: no lock, no lease, no directory. A corrupt plugins.json skips every installed
+ * plugin as `trust-corrupt` with one stderr line.
  */
 export async function loadManagedPlugins({ home, squawkVersion = runningSquawkVersion(), warn = writeStderr }: LoadManagedPluginsOptions): Promise<PluginLoadReport> {
   if (home.layout === 'legacy') return report;
-  const manifest = readPluginsManifest(home);
-  if (manifest.kind === 'absent') return report;
-  if (manifest.kind === 'corrupt') {
-    const error = `${home.pluginsManifest}: ${manifest.error}`;
-    warn(`[hsq] installed plugins skipped: ${error}; restore it with \`hsq backup restore plugins.json\``);
-    return addToReport(home.installedPlugins, [], [Object.freeze({ name: 'plugins.json', source: 'installed' as const, path: home.pluginsManifest, reason: 'trust-corrupt' as const, error })]);
-  }
-  const entries = Object.values(manifest.manifest.plugins).sort((a, b) => byCodePoint(a.id, b.id));
-  if (entries.length === 0) return report;
+  const first = readPluginsManifest(home);
+  if (manifestEntries(first).length === 0) return reportWithoutEntries(home, first, warn);
+  const { read, plugins, pruneError } = selectInstalledPlugins(home, first);
   try {
-    pruneStalePluginLeases(home);
-  } catch (error) {
-    warn(`[hsq] stale plugin leases were not pruned: ${errorText(error)}`);
+    if (pruneError !== undefined) warn(`[hsq] stale plugin leases were not pruned: ${errorText(pruneError)}`);
+    if (plugins.length === 0) return reportWithoutEntries(home, read, warn);
+    installPluginResolveHook();
+    return await loadSelectedPlugins(home, plugins, squawkVersion, warn);
+  } finally {
+    plugins.forEach(releaseUnusedLease);
   }
-  installPluginResolveHook();
+}
+
+async function loadSelectedPlugins(home: Home, plugins: readonly SelectedPlugin[], squawkVersion: string, warn: (line: string) => void): Promise<PluginLoadReport> {
   const loaded: LoadedPlugin[] = [];
   const failed: FailedPlugin[] = [];
-  for (const entry of entries) {
+  for (const plugin of plugins) {
+    const { entry } = plugin;
     const path = installedReleasePath(home, entry);
     try {
       // The schema keeps ids unique within plugins.json; this pass's own loads count as loaded too.
-      const holder = [...report.loaded, ...loaded].find(plugin => plugin.name === entry.id);
+      const holder = [...report.loaded, ...loaded].find(other => other.name === entry.id);
       if (holder) throw new PluginLoadFailure('setup', `the ${holder.source} plugin "${entry.id}" is already loaded with this name`);
-      const contributions = await loadInstalledPlugin(home, entry, path, squawkVersion);
+      const contributions = await loadInstalledPlugin(plugin, path, squawkVersion);
       loaded.push(Object.freeze({ name: entry.id, source: 'installed' as const, path, version: entry.version, contributions }));
     } catch (error) {
+      releaseUnusedLease(plugin);
       const reason = error instanceof PluginLoadFailure ? error.reason : 'setup';
       const failure = Object.freeze({ name: entry.id, source: 'installed' as const, path, version: entry.version, reason, error: errorText(error) });
       failed.push(failure);
