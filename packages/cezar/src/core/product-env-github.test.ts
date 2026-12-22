@@ -68,6 +68,10 @@ it('cockpit address aliases keep preferred values, clears, discovery and error h
   await expect(resolveCockpit({ HSQ_COCKPIT_URL: 'invalid', HSQ_PROJECT_ID: 'p' }, {}, discover, 'missing')).rejects.toMatchObject({ exitCode: 2 });
   expect(await resolveCockpit({ HSQ_URL: '', CEZ_URL: 'http://legacy' }, { repo: '/repo' }, discover, 'missing')).toBe(found);
   expect(discover).toHaveBeenCalledWith({ url: undefined, repoDir: '/repo' });
+  expect(await resolveCockpit({ HSQ_URL: 'http://127.0.0.1:4321' }, {}, discover, 'missing')).toBe(found);
+  expect(discover).toHaveBeenLastCalledWith({ url: 'http://127.0.0.1:4321', urlSource: 'HSQ_URL', requireRepoForLocalDiscovery: true, repoDir: process.cwd() });
+  expect(await resolveCockpit({ HSQ_URL: 'http://127.0.0.1:4321' }, { url: 'http://127.0.0.1:5000' }, discover, 'missing')).toBe(found);
+  expect(discover).toHaveBeenLastCalledWith({ url: 'http://127.0.0.1:5000', urlSource: '--url', requireRepoForLocalDiscovery: true, repoDir: process.cwd() });
   const failure = async () => { throw new TaskCliError(2, { code: 'no-cockpit', error: 'absent', hint: 'start a cockpit' }); };
   await expect(resolveCockpit({}, { repo: '/repo' }, failure, 'missing', { removeDiscoveryHint: true })).rejects.toMatchObject({ body: { code: 'no-cockpit', error: 'absent' } });
   await expect(resolveCockpit({}, { repo: '/repo' }, failure, 'missing')).rejects.toMatchObject({ body: { hint: 'start a cockpit' } });

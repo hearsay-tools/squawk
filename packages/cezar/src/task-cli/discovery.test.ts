@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { checkoutRoot, discoverCockpit } from './discovery.ts';
+import { checkoutRoot, discoverCockpit, discoverCockpitOrigin, resolveCockpit, resolveUrlOverride } from './discovery.ts';
 import { TaskCliError } from './http.ts';
 
 /** `cez task` discovery (#504): find the cockpit whose registry holds THIS checkout. */
@@ -141,15 +141,127 @@ describe('discoverCockpit', () => {
     const repo = gitRepo();
     const error = await discoverCockpit({ url: 'http://127.0.0.1:1', repoDir: repo }).catch((e: unknown) => e);
     expect((error as TaskCliError).exitCode).toBe(2);
-    expect((error as TaskCliError).body).toMatchObject({ code: 'no-cockpit' });
+    expect((error as TaskCliError).body).toMatchObject({ code: 'no-cockpit', error: 'no Squawk cockpit answered at http://127.0.0.1:1' });
+  });
+
+  it('names --url and hints to check or omit it when --url does not answer', async () => {
+    const repo = gitRepo();
+    const error = await discoverCockpit({ url: 'http://127.0.0.1:1', urlSource: '--url', repoDir: repo }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(TaskCliError);
+    expect((error as TaskCliError).exitCode).toBe(2);
+    expect((error as TaskCliError).body).toMatchObject({
+      code: 'no-cockpit',
+      error: 'no Squawk cockpit answered at http://127.0.0.1:1 (from --url)',
+      hint: expect.stringContaining('check --url or omit it'),
+    });
+  });
+
+  it('names HSQ_URL and hints to unset it when a stale HSQ_URL does not answer, without falling back to local ports', async () => {
+    const repo = gitRepo();
+    const livePort = await cockpit([project('mine', repo)]);
+    const error = await discoverCockpit({ url: 'http://127.0.0.1:1', urlSource: 'HSQ_URL', repoDir: repo, ports: [livePort] }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(TaskCliError);
+    expect((error as TaskCliError).exitCode).toBe(2);
+    expect((error as TaskCliError).body).toMatchObject({
+      code: 'no-cockpit',
+      error: 'no Squawk cockpit answered at http://127.0.0.1:1 (from HSQ_URL)',
+      hint: `unset HSQ_URL to discover the local cockpit for ${repo}, or start the cockpit at http://127.0.0.1:1`,
+    });
+  });
+
+  it('names the override source when the explicit URL is malformed (exit 64)', async () => {
+    const repo = gitRepo();
+    const fromFlag = await discoverCockpit({ url: 'not-a-url', urlSource: '--url', repoDir: repo }).catch((e: unknown) => e);
+    expect((fromFlag as TaskCliError).exitCode).toBe(64);
+    expect((fromFlag as TaskCliError).body).toMatchObject({ code: 'invalid_input', error: 'invalid cockpit url (from --url): not-a-url' });
+
+    const fromEnv = await discoverCockpit({ url: 'not-a-url', urlSource: 'HSQ_URL', repoDir: repo }).catch((e: unknown) => e);
+    expect((fromEnv as TaskCliError).exitCode).toBe(64);
+    expect((fromEnv as TaskCliError).body).toMatchObject({ code: 'invalid_input', error: 'invalid cockpit url (from HSQ_URL): not-a-url' });
   });
 
   it('with --url pointing at a no-boot-project cockpit that does not serve this repo, fails with no-cockpit (exit 2)', async () => {
     const repo = gitRepo();
     const port = await cockpit([], null);
-    const error = await discoverCockpit({ url: `http://127.0.0.1:${port}`, repoDir: repo }).catch((e: unknown) => e);
+    const error = await discoverCockpit({ url: `http://127.0.0.1:${port}`, urlSource: 'HSQ_URL', repoDir: repo }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(TaskCliError);
     expect((error as TaskCliError).exitCode).toBe(2);
-    expect((error as TaskCliError).body).toMatchObject({ code: 'no-cockpit' });
+    expect((error as TaskCliError).body).toMatchObject({
+      code: 'no-cockpit',
+      error: `cockpit at http://127.0.0.1:${port} (from HSQ_URL) has no boot project and does not serve ${repo}`,
+      hint: `unset HSQ_URL to discover the local cockpit for ${repo}, or start the cockpit at http://127.0.0.1:${port}`,
+    });
+  });
+
+  it('discoverCockpitOrigin names --url vs HSQ_URL when unreachable', async () => {
+    const fromFlag = await discoverCockpitOrigin({ url: 'http://127.0.0.1:1', urlSource: '--url' }).catch((e: unknown) => e);
+    expect((fromFlag as TaskCliError).body).toMatchObject({
+      code: 'no-cockpit',
+      error: 'no Squawk cockpit answered at http://127.0.0.1:1 (from --url)',
+      hint: expect.stringContaining('check --url or omit it'),
+    });
+
+    const fromEnv = await discoverCockpitOrigin({ url: 'http://127.0.0.1:1', urlSource: 'HSQ_URL' }).catch((e: unknown) => e);
+    expect((fromEnv as TaskCliError).body).toMatchObject({
+      code: 'no-cockpit',
+      error: 'no Squawk cockpit answered at http://127.0.0.1:1 (from HSQ_URL)',
+      hint: 'unset HSQ_URL to discover a local cockpit, or start the cockpit at http://127.0.0.1:1',
+    });
+  });
+
+  it('resolveUrlOverride prefers --url over HSQ_URL, trims whitespace, preserves empty --url for local discovery, and ignores HSQ_COCKPIT_URL', () => {
+    expect(resolveUrlOverride(' http://127.0.0.1:5000 ', { HSQ_URL: 'http://127.0.0.1:4321' })).toEqual({ url: 'http://127.0.0.1:5000', urlSource: '--url' });
+    expect(resolveUrlOverride(undefined, { HSQ_URL: '  http://127.0.0.1:4321  ' })).toEqual({ url: 'http://127.0.0.1:4321', urlSource: 'HSQ_URL' });
+    expect(resolveUrlOverride(undefined, { HSQ_URL: '   ', HSQ_COCKPIT_URL: 'http://127.0.0.1:9999' })).toEqual({});
+    expect(resolveUrlOverride('', { HSQ_URL: 'http://127.0.0.1:4321' })).toEqual({});
+    expect(resolveUrlOverride('   ', { HSQ_URL: 'http://127.0.0.1:4321' })).toEqual({ url: '   ', urlSource: '--url' });
+  });
+
+  it('preserves local discovery when --url is an empty string in discoverCockpit, discoverCockpitOrigin, and resolveCockpit', async () => {
+    const repo = gitRepo();
+    const port = await cockpit([project('mine', repo)]);
+    const found = await discoverCockpit({ url: '', repoDir: repo, ports: [port] });
+    expect(found.projectId).toBe('mine');
+    const origin = await discoverCockpitOrigin({ url: '', repoDir: repo, ports: [port] });
+    expect(origin).toEqual({ origin: `http://127.0.0.1:${port}` });
+    const resolved = await resolveCockpit(
+      { HSQ_URL: 'http://127.0.0.1:1' },
+      { url: '' },
+      (options) => discoverCockpit({ ...options, repoDir: repo, ports: [port] }),
+      'missing',
+    );
+    expect(resolved.projectId).toBe('mine');
+  });
+
+  it('resolveCockpit includes --repo . in the override hint when no --repo was given, and preserves (from HSQ_URL) when hint is removed', async () => {
+    const repo = gitRepo();
+    const withoutRepoEnv = await resolveCockpit({ HSQ_URL: 'http://127.0.0.1:1' }, {}, undefined, 'missing').catch((e: unknown) => e);
+    expect((withoutRepoEnv as TaskCliError).body).toMatchObject({
+      code: 'no-cockpit',
+      error: 'no Squawk cockpit answered at http://127.0.0.1:1 (from HSQ_URL)',
+      hint: expect.stringContaining('unset HSQ_URL and pass --repo . to discover'),
+    });
+
+    const withoutRepoFlag = await resolveCockpit({}, { url: 'http://127.0.0.1:1' }, undefined, 'missing').catch((e: unknown) => e);
+    expect((withoutRepoFlag as TaskCliError).body).toMatchObject({
+      code: 'no-cockpit',
+      error: 'no Squawk cockpit answered at http://127.0.0.1:1 (from --url)',
+      hint: expect.stringContaining('replace it with --repo . to discover'),
+    });
+
+    const withRepo = await resolveCockpit({ HSQ_URL: 'http://127.0.0.1:1' }, { repo }, undefined, 'missing').catch((e: unknown) => e);
+    expect((withRepo as TaskCliError).body).toMatchObject({
+      code: 'no-cockpit',
+      error: 'no Squawk cockpit answered at http://127.0.0.1:1 (from HSQ_URL)',
+      hint: `unset HSQ_URL to discover the local cockpit for ${repo}, or start the cockpit at http://127.0.0.1:1`,
+    });
+
+    const stripped = await resolveCockpit({ HSQ_URL: 'http://127.0.0.1:1' }, { repo }, undefined, 'missing', { removeDiscoveryHint: true }).catch((e: unknown) => e);
+    expect(stripped).toBeInstanceOf(TaskCliError);
+    expect((stripped as TaskCliError).exitCode).toBe(2);
+    expect((stripped as TaskCliError).body).toEqual({
+      code: 'no-cockpit',
+      error: 'no Squawk cockpit answered at http://127.0.0.1:1 (from HSQ_URL)',
+    });
   });
 });
