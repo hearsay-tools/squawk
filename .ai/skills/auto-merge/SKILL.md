@@ -105,6 +105,9 @@ Until both hold, the status alone is correct: attach no card. Then call
   - `breaking`: what breaks, when the PR title has `!`
   - `findings`: open non-blocking review findings
   - `followUps`: issues filed or work left for later
+
+  Name a finding or a follow-up with its link or `owner/repo#N`: the card makes
+  both a link.
 - `context`: why the owner merges (the rule that failed) and longer reasoning.
   The card folds it under **Details**.
 

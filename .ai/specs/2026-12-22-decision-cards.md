@@ -87,7 +87,10 @@ brief: z.object({
   (`contract/src/cards.ts:250`). Breaking (`!`): a call valid today is refused.
 - Guidance text gains: "Fill `brief` so the owner can decide in a minute: one-sentence summary, what
   they must judge (or nothing), how you verified it, the risk, open findings. Squawk adds checks,
-  size, areas and reviews; do not repeat them. Put longer reasoning in `context`; it is folded."
+  size, areas and reviews; do not repeat them. Name a finding or a follow-up with
+  its link or `owner/repo#N`. Put longer reasoning in `context`; it is folded."
+- In the brief lines, a web address and `owner/repo#N` are links to the card's forge, behind the
+  cockpit's confirm step. On a phone each is a 44 px touch target. HTML stays text and no image loads.
 
 Live facts, read when the card draws through the forge cache, never sent by the agent:
 
