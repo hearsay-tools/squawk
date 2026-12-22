@@ -387,7 +387,8 @@ export class ProviderAuthService {
     if ((this.discardedAt.get(key) ?? 0) > generation) return { ...identity, status: 'unknown' };
     const current = this.completedProfiles.get(key);
     if (this.runtimeFailures.get(key) !== incident || (current && current.generation > generation)) {
-      return this.effectiveStatus(current?.status ?? row);
+      // A stale probe cannot authorize sign-in, even if the incident kept its public id.
+      return { ...identity, status: 'unknown', authFailureId: this.runtimeFailureId(provider, profileId) };
     }
     this.rememberAccount(row, generation);
     if (incident && row.status === 'connected') this.runtimeFailures.delete(key);
@@ -458,7 +459,7 @@ export class ProviderAuthService {
   private effectiveStatus(row: ProviderStatus): ProviderStatus {
     const authFailureId = this.runtimeFailureId(row.provider, row.profileId);
     if (authFailureId === undefined) return row;
-    if (!row.profileId && row.status === 'not-installed') return { ...row, authFailureId };
+    if (row.status === 'not-installed') return { ...row, authFailureId };
     return { ...row, status: 'disconnected', hint: RUNTIME_AUTH_HINT, authFailureId };
   }
 

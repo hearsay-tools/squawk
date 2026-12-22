@@ -1011,6 +1011,16 @@ describe('ProviderAuthService', () => {
       });
     });
 
+    it('does not offer sign-in when a named recheck finds no CLI', async () => {
+      const service = new ProviderAuthService({
+        runCommand: runner(() => ({ stdout: '', stderr: '', exitCode: null, errorCode: 'ENOENT' })),
+      });
+      const report = service.reportRuntimeAuthFailure('claude', 'work')!;
+      await expect(service.recheckAccount('claude', { id: 'work', configDir: '/work' })).resolves.toMatchObject({
+        status: 'not-installed', authFailureId: report.status.authFailureId,
+      });
+    });
+
     it('keeps a repeated default rejection during recheck without changing its id', async () => {
       const service = new ProviderAuthService({ runCommand: runner() });
       const first = service.reportRuntimeAuthFailure('claude', 'default')!;
@@ -1019,7 +1029,7 @@ describe('ProviderAuthService', () => {
       expect(newer.transitioned).toBe(false);
       expect(service.runtimeFailureGeneration('claude', 'default')).toBeGreaterThan(first.generation);
       expect(service.runtimeFailureId('claude')).toBe(first.status.authFailureId);
-      await expect(checking).resolves.toEqual(newer.status);
+      await expect(checking).resolves.toMatchObject({ status: 'unknown', authFailureId: first.status.authFailureId });
     });
 
     it('does not cache or clear from a stale successful recheck', async () => {
@@ -1032,7 +1042,7 @@ describe('ProviderAuthService', () => {
       const checking = service.recheckAccount('claude', profile);
       await expect(service.recheckAccount('claude', profile)).resolves.toEqual(report.status);
       release(connectedResults.claude!);
-      await expect(checking).resolves.toEqual(report.status);
+      await expect(checking).resolves.toMatchObject({ status: 'unknown', authFailureId: report.status.authFailureId });
       service.clearRuntimeAuthFailure('claude', report.status.authFailureId, 'work');
       expect(service.peekProfileStatus('claude', 'work')?.status).toBe('disconnected');
     });
