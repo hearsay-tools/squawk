@@ -21,6 +21,7 @@ import { acquireInertCiResources } from '../ci-wait/inert-ci-resources.testkit.t
 import type { BranchForge } from './repo-branches.ts';
 import { createApp } from './server.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
+import { gitCommitterDateIsoStrict } from '../git-date.testkit.ts';
 import { createRunner } from '../core/runner-registry.ts';
 
 sealTestRunners(claudeRunner);
@@ -143,7 +144,7 @@ describe('the repo branches API', () => {
       env: { ...process.env, GIT_COMMITTER_DATE: '2026-09-29T23:50:00+02:00', GIT_AUTHOR_DATE: '2026-09-29T23:50:00+02:00' },
     });
     const body = (await (await apiRequest(app, '/api/v1/repo')).json()) as Extract<RepoResponse, { info: object }>;
-    expect(body.log[0]).toMatchObject({ subject: 'dated', at: '2026-09-29T23:50:00+02:00' });
+    expect(body.log[0]).toMatchObject({ subject: 'dated', at: await gitCommitterDateIsoStrict(repoRoot) });
     expect(Date.parse(body.log[0]!.at)).toBe(Date.parse('2026-09-29T21:50:00Z'));
     // The full hash, as the commit route answers it: the cockpit cuts both to one length (hearsay-tools/squawk#5109).
     expect(body.log[0]!.hash).toBe((await git(repoRoot, 'rev-parse', 'HEAD')).trim());

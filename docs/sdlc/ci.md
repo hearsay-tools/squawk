@@ -385,6 +385,40 @@ again.
 ([configuration](../configuration.md)). Then none of the lookups in this section reaches a
 checkout, and no boundary is needed.
 
+#### Git version differences and pseudoref rules
+
+<a id="git-version-and-pseudorefs"></a>
+
+GitHub Actions runners ship a newer `git` than typical agent hosts, and GitHub upgrades runner
+images independently of hosts. Probed on 2026-12-22:
+
+- **Agent host:** `git version 2.43.0`
+- **CI runners (`ubuntu-24.04`, `ubuntu-latest` / `ubuntu-26.04`, `macos-26-arm64`):** `git version 2.56.1` (`2.56.1.windows.2` on `windows-2025`)
+
+Tests and scripts must stay portable across both versions instead of relying on older-host
+behaviour:
+
+- **Strict ISO 8601 UTC dates (`+00:00` vs `Z`).** Git 2.43 formats UTC commits as
+  `2025-02-01T00:00:00+00:00` under `%cI` and `%(committerdate:iso-strict)`, while Git 2.56+ emits
+  `2025-02-01T00:00:00Z`. Never hardcode git's formatted UTC timestamp string in a test assertion.
+  Derive the expected string from git with `gitCommitterDateIsoStrict` in
+  [`packages/cezar/src/git-date.testkit.ts`](../../packages/cezar/src/git-date.testkit.ts) (or
+  `git show -s --format=%cI` / `git for-each-ref --format=%(committerdate:iso-strict)`), and check
+  the parsed instant with `Date.parse` when testing exact time (hearsay-tools/squawk#5714).
+- **Pseudorefs (`FETCH_HEAD`, `MERGE_HEAD`).** Git 2.46+ refuses `git update-ref` (create, update,
+  or `-d`) on pseudorefs (`fatal: refusing to update pseudoref 'FETCH_HEAD'`), even though Git 2.43
+  accepts it. Pass `--no-write-fetch-head` to `git fetch` when a scratch checkout should not create
+  `FETCH_HEAD`, and write or remove `.git/FETCH_HEAD` and `.git/MERGE_HEAD` as plain files in
+  fixtures. Root refs stored in the ref backend (`CHERRY_PICK_HEAD`, `REVERT_HEAD`) still accept
+  `git update-ref` (see [`packages/cezar/src/autosave-probes.test.ts`](../../packages/cezar/src/autosave-probes.test.ts)).
+  `npm run lint` enforces this rule across `packages/`, `plugins/`, `scripts/`, `.github/scripts/`,
+  and `.ai/scripts/` via
+  [`packages/cezar/src/lint/git-pseudoref-update.ts`](../../packages/cezar/src/lint/git-pseudoref-update.ts).
+- **Reftable and background maintenance.** `git init --ref-format=reftable` requires Git 2.45+, so
+  reftable fixtures skip when local `git` rejects the flag. Test setups pin `gc.auto=0` and
+  `maintenance.auto=false` so Git 2.54+ background maintenance does not repack loose objects while
+  a fixture runs.
+
 ### Clone comparison
 
 `node .github/scripts/check-clones.cjs --base origin/main --head HEAD` scans

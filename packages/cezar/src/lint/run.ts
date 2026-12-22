@@ -2,6 +2,7 @@ import { staleProductEnvReads } from './product-env-read.ts';
 import { staleHomeReaders } from './home-boundary.ts';
 import { externalTestHomeProblems } from './test-home-repository.ts';
 import { scriptGhPrViewProblems } from './script-gh-pr-view.ts';
+import { gitPseudorefUpdateProblems } from './git-pseudoref-update.ts';
 import { guardianCssProblems } from './design-guardian-css.ts';
 import { serverWaitProblems, unitWaitProblems } from './wait-discipline-runner.ts';
 import { execFile } from 'node:child_process';
@@ -203,7 +204,7 @@ export function waitProblems(): string[] {
  */
 export function repositoryProblems(oxlintRan = false): string[] {
   const perFile = !oxlintRan;
-  return [...staleEntries(), ...layerMapProblems(repoRoot, perFile), ...staleProductEnvReads(), ...kebabFilenameProblems(repoRoot, oxlintRan), ...contractShimProblems(), ...guardianCssProblems(), ...externalTestHomeProblems(), ...scriptGhPrViewProblems()];
+  return [...staleEntries(), ...layerMapProblems(repoRoot, perFile), ...staleProductEnvReads(), ...kebabFilenameProblems(repoRoot, oxlintRan), ...contractShimProblems(), ...guardianCssProblems(), ...externalTestHomeProblems(), ...scriptGhPrViewProblems(), ...gitPseudorefUpdateProblems()];
 }
 
 async function lintProblems(withOxlint: boolean): Promise<string[]> {

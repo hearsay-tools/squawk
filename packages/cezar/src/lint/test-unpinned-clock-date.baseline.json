@@ -146,7 +146,7 @@
     "packages/cezar/src/server/queued-messages.test.ts": 3,
     "packages/cezar/src/server/read-run.test.ts": 1,
     "packages/cezar/src/server/removal-cases.test.ts": 5,
-    "packages/cezar/src/server/repo-branches-api.test.ts": 4,
+    "packages/cezar/src/server/repo-branches-api.test.ts": 3,
     "packages/cezar/src/server/repo-branches-witness.test.ts": 5,
     "packages/cezar/src/server/repo-branches.test.ts": 5,
     "packages/cezar/src/server/run-accounts.test.ts": 6,

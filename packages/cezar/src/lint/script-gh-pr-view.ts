@@ -199,7 +199,7 @@ function exprToShellText(node: EsNode | undefined, depth = 0): string | undefine
   return undefined;
 }
 
-function stripShellComment(line: string): string {
+export function stripShellComment(line: string): string {
   let quote: '"' | "'" | null = null;
   let escaped = false;
   for (let i = 0; i < line.length; i += 1) {
