@@ -970,7 +970,8 @@ hearsay-tools/squawk#5737, spec issue hearsay-tools/squawk#5738. Webhooks is the
 that Squawk does not bundle and the first plugin in a repository of its own. It needs a URL and
 an external service, so `VISION.md` principle 1 puts it outside the package. The epic amends
 section 5 of ADR 0087, tells a user with saved webhooks to install the plugin, and adds a check
-that catches a Squawk change which breaks the released plugin.
+that catches a Squawk change which breaks the released plugin. The decisions and slices are in the
+[spec](2026-12-22-webhooks-external-plugin.md) and in draft [ADR 0088](../../docs/adr/0088-unbundle-webhooks.md).
 
 When the GitHub views move, the forge routes in `server/forge-routes.ts` stay in core and get
 forge-neutral names: the `/api/v1/github/*` URLs, the cockpit client calls and the contract's

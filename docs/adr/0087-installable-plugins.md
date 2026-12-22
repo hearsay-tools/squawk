@@ -49,6 +49,8 @@ Squawk manages installed plugin packages through `hsq plugins`:
 
 ### 5. Standalone Reports package and bundled defaults
 
+Draft [ADR 0088](0088-unbundle-webhooks.md) proposes to take Webhooks out of the bundled features below.
+
 - All 6 runners and 12 built-in features — including **Reports** — stay bundled in `@hearsay-tools/squawk` by default (`VISION.md` Principle 1, ADR 0065 rule 2).
 - Reports source moves to a standalone package (`plugins/reports/`) outside `packages/cezar/src/`, built solely against installed `@hearsay-tools/squawk` public entries (owning its own `contract.ts`, `constants.ts` and self-contained `@scope` CSS with zero reads of `packages/web/src/styles/index.css`) and tested with `@hearsay-tools/squawk/plugin/test` and `@hearsay-tools/squawk/cockpit-kit/test` (sharing one runtime chunk with `@hearsay-tools/squawk/cockpit-kit`). Standalone core `artifactIndex` / SQLite backfill tests live in `packages/cezar/src/runs/artifact-index-api.test.ts`.
 - `packages/cezar` copies built `plugins/reports/dist/` into `dist/features/reports/` at build time (verified by `check:pack`), while `loadBundledFeatures(dir?: string)` forwards omitted `dir` as `undefined` so default source-mode `bundledFeatureFolders()` discovers `<repo>/plugins/` alongside `src/features/` under `npm run dev` (leaving explicit `bundledFeaturesDir` test overrides isolated). A feature id in both folders stops boot. A packaged E2E test installs and removes `plugins/reports/` on a host with bundled Reports omitted and proves saved reports stay intact on disk.
