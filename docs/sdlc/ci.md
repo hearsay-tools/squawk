@@ -1382,17 +1382,58 @@ rerun. `count-test-ci-failures.cjs` prints each failure in this form.
 `gh run view <run-id> --log` and `--log-failed` read the latest attempt unless
 you pass `--attempt <n>`. `--job <job-id>` does not select that job's attempt:
 `gh` reads the latest attempt and takes the job with the same name, so after a
-rerun it can show the passing log. Read a failed attempt that a rerun replaced
-by its job ID:
+rerun it can show the passing log. `gh run view --log` and `--log-failed` also
+exit 1 while a run is still in progress, and `--log-failed` can print empty
+output (or untagged `UNKNOWN STEP` lines) for a failed Vitest or cockpit
+browser E2E shard job.
+
+Read a completed job's raw log directly by job ID in all three cases — a
+finished job in an in-progress CI run, a failed shard job where `gh run view
+<run-id> --log-failed` prints nothing, or a failed attempt that a rerun
+replaced:
 
 ```bash
+# List failed jobs on the latest attempt (or use /attempts/<n>/jobs for an older attempt):
+gh api --paginate repos/hearsay-tools/squawk/actions/runs/<run-id>/jobs --jq '.jobs[] | select(.conclusion == "failure") | {id, name, conclusion}'
+gh api --paginate repos/hearsay-tools/squawk/actions/runs/<run-id>/attempts/<n>/jobs --jq '.jobs[] | {id, name, conclusion}'
+
+# Read one completed job's raw log (gh 2.100.0+ requires --allow-escape-sequences; omit it on gh 2.96.0):
 gh api --allow-escape-sequences repos/hearsay-tools/squawk/actions/jobs/<job-id>/logs > job.log
-# List the job IDs of one attempt of a run:
-gh api repos/hearsay-tools/squawk/actions/runs/<run-id>/attempts/<n>/jobs --jq '.jobs[] | {id, name, conclusion}'
 ```
 
-Without `--allow-escape-sequences`, `gh api` exits 1 and writes no log.
-`gh run view <run-id> --attempt <n> --log-failed` also reads the failed attempt.
+`gh` CLI versions split on `--allow-escape-sequences`: `gh 2.100.0+` refuses a
+job log that contains ANSI escape sequences and exits 1 with 0 bytes written
+(even when redirected to a file) unless you pass `--allow-escape-sequences`,
+whereas older `gh` (`2.96.0`) rejects `--allow-escape-sequences` as an unknown
+flag and prints the log without it. In scripts, reuse `ghRequest` in
+[`.github/scripts/ci-recovery.cjs`](../../.github/scripts/ci-recovery.cjs),
+which calls `gh api` without the flag first and retries with
+`--allow-escape-sequences` only after that refusal. For a completed run,
+`gh run view <run-id> --attempt <n> --log-failed` also reads a specific failed
+attempt when its step logs resolve.
+
+**Failed cockpit browser E2E shard logs and failure bundles.** Strip ANSI escape
+codes from the raw shard job log to print the failing test and failure-bundle
+path, then download the shard's `cockpit-failures-shard-<N>` artifact (or
+`cockpit-failures-first-run-shard-<N>` when a merge-group shard failed its first
+run before rerunning; artifacts stay available for 14 days unless `.expired` is
+`true`):
+
+```bash
+# Extract failing test names and failure-bundle paths (omit --allow-escape-sequences on gh 2.96.0):
+gh api --allow-escape-sequences repos/hearsay-tools/squawk/actions/jobs/<job-id>/logs \
+  | sed -E $'s/\x1b\\[[0-9;]*[A-Za-z]//g' \
+  | grep -E 'FAIL |failure bundle:'
+
+# List and download the shard's failure-bundle artifact outside the repository:
+gh api --paginate repos/hearsay-tools/squawk/actions/runs/<run-id>/artifacts \
+  --jq '.artifacts[] | select(.name | startswith("cockpit-failures")) | {name, expired}'
+gh run download <run-id> --repo hearsay-tools/squawk -n cockpit-failures-shard-<N> -D /tmp/e2e-failures
+```
+
+See [packages/web/e2e/README.md § Reading a failure bundle](../../packages/web/e2e/README.md#reading-a-failure-bundle)
+for the files inside each bundle (`screenshot.png`, `snapshot.txt`, `probe.json`,
+and optional `layout.json`).
 
 **When filing a load-dependent test failure, preserve the diagnostic evidence.**
 Quote the full error line verbatim, with nothing cut, including any list after
