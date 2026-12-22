@@ -228,8 +228,8 @@ export class TaskWebhook {
 
   private attentionChanged({ run, before, previous, current }: RunLifecycleEvents['run.attention-changed']): void {
     if (!run.notify || this.disposed) return;
-    const state = current.webhookState;
-    if (state !== undefined && previous.webhookState !== state) {
+    const state = current.taskState;
+    if (state !== undefined && previous.taskState !== state) {
       // One delivery per entry: a question that parks the run is one `task.question`, not a
       // `task.status` to `waiting` beside it.
       const event = state === 'needs-you' && current.asksQuestion ? 'task.question' : 'task.status';
@@ -238,7 +238,7 @@ export class TaskWebhook {
     }
     // A question that opens while the run is already under Needs you (an open card, or the card
     // barrier `squawk_ask` commits before its card) is its own `task.question`.
-    if (state === 'needs-you' && previous.webhookState === 'needs-you' && !previous.asksQuestion && current.asksQuestion) {
+    if (state === 'needs-you' && previous.taskState === 'needs-you' && !previous.asksQuestion && current.asksQuestion) {
       this.enqueue({ event: 'task.question', run, previousStatus: before.status, state, occurredAt: new Date().toISOString() });
       return;
     }
@@ -248,8 +248,8 @@ export class TaskWebhook {
       run.delegation?.role !== 'worker' &&
       previous.openCardCount === 0 &&
       current.openCardCount > 0 &&
-      previous.webhookState !== 'needs-you' &&
-      current.webhookState !== 'needs-you'
+      previous.taskState !== 'needs-you' &&
+      current.taskState !== 'needs-you'
     ) {
       this.enqueue({ event: 'task.status', run, previousStatus: before.status, state: 'needs-you', occurredAt: new Date().toISOString() });
     }

@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { deriveAttention, deriveWebhookState } from '@open-mercato/cezar-contract/attention';
+import { deriveAttention, deriveTaskState } from '@open-mercato/cezar-contract/attention';
 import { computeWaitingOn } from '@open-mercato/cezar-contract/waiting-on';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE, WAIT_SOURCE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
@@ -115,7 +115,7 @@ describe('Supervisor Cards S2 barrier & start_task lifecycle', () => {
     expect(parked.parkReason).toBe('turn');
     expect(computeWaitingOn(parked)).toEqual({ kind: WAIT_KIND.card, count: 2 });
     expect(deriveAttention(parked).rung).toBe('needs-you');
-    expect(deriveWebhookState(parked)).toBe('needs-you');
+    expect(deriveTaskState(parked)).toBe('needs-you');
     expect(matchTaskWait({ run: parked, unreadable: false, executionEnded: false }, ['attention'])).toMatchObject({ state: 'matched', reason: 'attention' });
 
     // Open blocking cards hold no delivery (hearsay-tools/squawk#5226): a worker message is delivered

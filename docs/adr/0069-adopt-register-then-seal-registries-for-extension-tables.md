@@ -78,7 +78,7 @@ and `createSingleRegistry`. Every process-wide registry follows the same rules:
   arms stay strict and one open `kind: 'plugin'` member (`pluginKind`, `summary`, optional
   `deadline`, `via`, `payload`, optional `result`) carries plugin waits. `computeWaitingOn` ranks
   `plugin` after `process` and before `timer`; `deriveAttention` maps it to `monitoring` with
-  `label: waitingOn.summary || 'waiting'` (never `needs-you`), and `deriveWebhookState` maps it to
+  `label: waitingOn.summary || 'waiting'` (never `needs-you`), and `deriveTaskState` maps it to
   `'waiting-other'`; cockpit `packages/web/src/routes/task-thread/activity-waits.tsx` and
   `packages/web/src/routes/activity/now-box.ts` render `summary` and optional `deadline`, while
   `packages/web/src/lib/run-row-meta.ts` renders `summary` generically. `wait-engine.ts` delegates watch lifecycle to the registered row,

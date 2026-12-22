@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { deriveAttention, deriveWebhookState } from '@open-mercato/cezar-contract/attention';
+import { deriveAttention, deriveTaskState } from '@open-mercato/cezar-contract/attention';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { computeWaitingOn } from '@open-mercato/cezar-contract/waiting-on';
 import { makePluginWait, WAIT_KIND, WAIT_PHASE, WAIT_VIA } from '@open-mercato/cezar-contract/wait-factories.testkit';
@@ -62,7 +62,7 @@ it('opens, watches and resolves a plugin wait through squawk_wait and the engine
   const waitingOn = computeWaitingOn(parked);
   expect(waitingOn).toEqual({ kind: WAIT_KIND.plugin, pluginKind: 'deploy', waitId: opened.wait.id, summary: 'deploy to staging' });
   expect(deriveAttention({ ...parked, waitingOn })).toMatchObject({ rung: 'monitoring', label: 'waiting on deploy to staging' });
-  expect(deriveWebhookState({ ...parked, waitingOn })).toBe('waiting-other');
+  expect(deriveTaskState({ ...parked, waitingOn })).toBe('waiting-other');
 
   watches[0]!.resolve({ rollout: 'finished' });
   const resolved = f.waitById(opened.wait.id);

@@ -1,5 +1,5 @@
 /**
- * Zero-dependency attention and webhook trigger constants shared across contract schemas,
+ * Zero-dependency attention, task state and webhook trigger constants shared across contract schemas,
  * the server, and the cockpit.
  *
  * No runtime imports, so a consumer of these constants loads no attention classifier or
@@ -55,12 +55,10 @@ export const ATTENTION_RUNGS = [
 export type AttentionRung = (typeof ATTENTION_RUNGS)[number];
 
 /**
- * The task states a project's webhook can send deliveries for (hearsay-tools/cezarion#1356),
- * named as the cockpit names them. `waiting-other` is every wait kind without an option of its
- * own, including kinds added later. A change that gives a kind its own option adds that option,
- * by config migration, to every stored list holding `waiting-other`.
+ * The states a task can be in (hearsay-tools/cezarion#1356), named as the cockpit names them.
+ * `waiting-other` is every wait kind without a state of its own, including kinds added later.
  */
-export const WEBHOOK_TRIGGERS = [
+export const TASK_STATES = [
   'needs-you',
   'failed',
   'done',
@@ -72,7 +70,14 @@ export const WEBHOOK_TRIGGERS = [
   'waiting-other',
 ] as const;
 
-export type WebhookTrigger = (typeof WEBHOOK_TRIGGERS)[number];
+export type TaskState = (typeof TASK_STATES)[number];
+
+/**
+ * A project's webhook can send a delivery for every task state. A change that gives a wait kind its
+ * own state adds that state, by config migration, to every stored list holding `waiting-other`.
+ */
+export const WEBHOOK_TRIGGERS = TASK_STATES;
+export type WebhookTrigger = TaskState;
 
 /** What a webhook with no stored `triggers` sends: the states that end a task or need a person. */
 export const DEFAULT_WEBHOOK_TRIGGERS: readonly WebhookTrigger[] = ['needs-you', 'failed', 'done', 'cancelled'];
