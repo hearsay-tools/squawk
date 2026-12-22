@@ -13,35 +13,20 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { readPersistedRuns } from '../../src/runs/run-store.testkit.ts';
 import { requiredTarballMockPaths } from '../../src/core/runner-mock-rows.testkit.ts';
+import { npmInstall, npmPack } from './npm.ts';
 
 const execFile = promisify(execFileCallback);
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 
 async function installTarball(root: string) {
   const packDir = join(root, 'pack');
   await mkdir(packDir);
-  const packed = await execFile(
-    npm,
-    ['pack', '--json', '--ignore-scripts', '--pack-destination', packDir],
-    { cwd: repoRoot, maxBuffer: 10 * 1024 * 1024 },
-  );
-  const records = JSON.parse(packed.stdout) as Array<{
-    filename: string;
-    files: Array<{ path: string }>;
-  }>;
-  const record = records[0];
-  assert.ok(record, 'npm pack should describe the generated tarball');
+  const record = npmPack(repoRoot, packDir);
 
   const consumerDir = join(root, 'consumer');
   await mkdir(consumerDir);
   await writeFile(join(consumerDir, 'package.json'), '{"private":true}\n', 'utf8');
-  const tarball = join(packDir, record.filename);
-  await execFile(
-    npm,
-    ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', tarball],
-    { cwd: consumerDir, maxBuffer: 10 * 1024 * 1024 },
-  );
+  await npmInstall(consumerDir, [join(packDir, record.filename)]);
 
   const packageRoot = join(consumerDir, 'node_modules', '@wjarka', 'cezarion');
   return { record, consumerDir, packageRoot };

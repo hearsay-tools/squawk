@@ -1,9 +1,9 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { bundledFeatureFolders, bundledFeaturesDir } from './bundled-features.ts';
 
 let dir: string;
@@ -50,15 +50,24 @@ it('finds Reports in its own package from a source checkout, in the same order a
   expect(folders.map(folder => folder.id)).toEqual(folders.map(folder => folder.id).sort());
 });
 
-it('scans only its own features folder in a build, also beside a plugins folder', async () => {
-  const built = join(dir, 'packages/cezar/dist/plugin');
-  for (const folder of [built, join(dir, 'packages/cezar/dist/features/own'), join(dir, 'plugins/other/src')]) mkdirSync(folder, { recursive: true });
-  writeFileSync(join(dir, 'packages/cezar/dist/features/own/index.js'), '');
-  writeFileSync(join(dir, 'plugins/other/src/index.ts'), '');
-  const source = readFileSync(join(import.meta.dirname, 'bundled-features.ts'), 'utf8');
-  for (const [file, ids] of [['bundled-features.mjs', ['own']], ['bundled-features.ts', ['other', 'own']]] as const) {
-    writeFileSync(join(built, file), stripTypeScriptTypes(source));
+describe('a checkout copy with a features folder and a plugins folder', () => {
+  /** The scan of `<dir>/packages/cezar/dist/plugin/<file>`: a `.ts` copy runs as a source checkout, a `.mjs` copy as a build. */
+  async function scan(file: string, plugins: string[]) {
+    const built = join(dir, 'packages/cezar/dist/plugin');
+    const entries = [join(dir, 'packages/cezar/dist/features/own/index.js'), ...plugins.map(id => join(dir, 'plugins', id, 'src/index.ts'))];
+    for (const path of [join(built, file), ...entries]) mkdirSync(dirname(path), { recursive: true });
+    for (const entry of entries) writeFileSync(entry, '');
+    writeFileSync(join(built, file), stripTypeScriptTypes(readFileSync(join(import.meta.dirname, 'bundled-features.ts'), 'utf8')));
     const copy = await import(pathToFileURL(join(built, file)).href) as typeof import('./bundled-features.ts');
-    expect(copy.bundledFeatureFolders().map(folder => folder.id)).toEqual(ids);
+    return () => copy.bundledFeatureFolders().map(folder => folder.id);
   }
+
+  it('reads both folders as a source checkout and only the features folder as a build', async () => {
+    expect((await scan('bundled-features.ts', ['other']))()).toEqual(['other', 'own']);
+    expect((await scan('bundled-features.mjs', ['other', 'own']))()).toEqual(['own']);
+  });
+
+  it('refuses a feature that is in both folders of a source checkout', async () => {
+    expect(await scan('bundled-features.ts', ['other', 'own'])).toThrow(/Two bundled features have the id "own": .*features.own and .*plugins.own.src\. Remove one\./);
+  });
 });

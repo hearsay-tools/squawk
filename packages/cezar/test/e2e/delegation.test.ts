@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
+import { npmInstall, npmPack } from './npm.ts';
 
 const execFile = promisify(execFileCallback);
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -107,10 +108,9 @@ test('installed CLI completes owned-worker lifecycle with lost spawn reply and o
   try {
     const pack = join(root, 'pack'); const consumer = join(root, "installation's directory");
     await mkdir(pack); await mkdir(consumer);
-    const packed = await execFile('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', pack], { cwd: packageRoot });
-    const tarball = JSON.parse(packed.stdout)[0].filename as string;
+    const { filename } = npmPack(packageRoot, pack);
     await writeFile(join(consumer, 'package.json'), '{"private":true}');
-    await execFile('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', join(pack, tarball)], { cwd: consumer });
+    await npmInstall(consumer, [join(pack, filename)]);
     const installed = join(consumer, 'node_modules/@wjarka/cezarion');
     const load = (file: string) => import(pathToFileURL(join(installed, 'dist', file)).href);
     const { RunStore } = await load('runs/store.js') as typeof import('../../src/runs/store.ts');

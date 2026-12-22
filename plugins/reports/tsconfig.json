@@ -14,7 +14,12 @@
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    // The tests import this package by name. Its exports name the built files, which have no declarations.
+    "paths": {
+      "@hearsay-tools/squawk-plugin-reports": ["./src/index.ts"],
+      "@hearsay-tools/squawk-plugin-reports/screen": ["./src/screen/index.tsx"]
+    }
   },
   "include": ["src", "test", "vitest.config.ts"]
 }
