@@ -9,6 +9,7 @@ import { PluginManifestError } from './manifest.ts';
 import {
   extractPackageTarball,
   installRuntimeDependencies,
+  isGitDependencySpec,
   npmInvocation,
   parsePluginSource,
   PluginSourceError,
@@ -367,14 +368,14 @@ describe('stagePluginSource: prebuilt git', () => {
     expect(control()).toBe(true);
   });
 
-  it.skipIf(process.platform === 'win32').each(HOOK_SOURCES)('runs no git hook that $source names while npm fetches a git dependency', async ({ source }) => {
+  it.skipIf(process.platform === 'win32').each(HOOK_SOURCES)('runs no git hook that $source names while npm fetches the git dependency of a dependency', async ({ source }) => {
     const fixture = repository();
     const { env, marker, control } = hookedEnv(source);
     const root = join(dir, 'stage', 'package');
-    mkdirSync(root, { recursive: true });
-    const dependencies = { demo: `git+${fixture.url}#main` };
+    mkdirSync(join(root, 'vendor', 'mid'), { recursive: true });
+    writeFileSync(join(root, 'vendor', 'mid', 'package.json'), JSON.stringify({ name: 'mid', version: '1.0.0', dependencies: { demo: `git+${fixture.url}#main` } }));
     const npmEnv = { ...env, npm_config_cache: join(dir, 'npm-cache') };
-    expect(await installRuntimeDependencies(root, { name: 'host', version: '1.0.0', dependencies }, { run: runCommand, env: npmEnv })).toBe(true);
+    expect(await installRuntimeDependencies(root, { name: 'host', version: '1.0.0', dependencies: { mid: 'file:./vendor/mid' } }, { run: runCommand, env: npmEnv })).toBe(true);
     expect(readFileSync(join(root, 'node_modules', 'demo', 'index.mjs'), 'utf8')).toBe('export default () => 3;');
     expect(existsSync(marker)).toBe(false);
     rmSync(fixture.repo, { recursive: true, force: true });
@@ -517,4 +518,30 @@ describe('installRuntimeDependencies', () => {
     expect(lstatSync(join(root, 'node_modules', 'dep')).isSymbolicLink()).toBe(false);
     expect(readFileSync(join(root, 'node_modules', 'dep', 'index.js'), 'utf8')).toBe('module.exports = 1;');
   }, 120_000);
+
+  it.each([
+    'git+https://example.invalid/org/repo.git', 'git+ssh://git@example.invalid/org/repo.git#v1', 'git+file:///srv/repo', 'git://example.invalid/org/repo.git',
+    'github:org/repo', 'gitlab:org/repo#main', 'bitbucket:org/repo', 'gist:11081aaa281', 'org/repo', 'org/repo#v1.0.0',
+    'git@example.invalid:org/repo.git', 'ssh://git@example.invalid/org/repo', 'https://github.com/org/repo', 'https://example.invalid/org/repo.git#main',
+  ])('counts %s as a git dependency', spec => {
+    expect(isGitDependencySpec(spec)).toBe(true);
+  });
+
+  it.each([
+    '^1.0.0', '1.x || 2', '>=1.0.0 <2', 'latest', '*', 'file:./vendor/dep', 'file:../dep-1.0.0.tgz', './vendor/dep',
+    'https://example.invalid/dep-1.0.0.tgz', 'https://github.com/org/repo/archive/v1.tar.gz', 'npm:other@^1.0.0', '@scope/name',
+  ])('does not count %s as a git dependency', spec => {
+    expect(isGitDependencySpec(spec)).toBe(false);
+  });
+
+  it('refuses git dependencies without a shipped node_modules/, naming each, and runs no npm', async () => {
+    const run = vi.fn<CommandRunner>();
+    const root = join(dir, 'stage', 'package');
+    mkdirSync(root, { recursive: true });
+    const dependencies = { a: '^1.0.0', b: 'github:org/b', c: 'git+https://example.invalid/c.git' };
+    await expect(installRuntimeDependencies(root, { name: 'demo', version: '1.0.0', dependencies }, { run, env: {} }))
+      .rejects.toThrow(new PluginManifestError('tree', 'dependencies lists the git dependencies b (github:org/b), c (git+https://example.invalid/c.git); ship node_modules/ with every dependency instead'));
+    expect(run).not.toHaveBeenCalled();
+    expect(existsSync(join(dir, 'stage', 'deps'))).toBe(false);
+  });
 });

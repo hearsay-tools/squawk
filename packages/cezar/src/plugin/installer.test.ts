@@ -379,6 +379,26 @@ describe('hsq plugins install: refusals', () => {
     expect(listing(home.installedPlugins)).toEqual([]);
   });
 
+  it('refuses a package with a git dependency and no node_modules/, before the trust prompt, with exit 1; one that ships it installs with no npm', async () => {
+    const home = Home.sandbox(storeRoot());
+    const noNpm: CommandRunner = async command => { throw new Error(`unexpected ${command}`); };
+    const ctx = context(home, { run: noNpm, io: terminal({ isTTY: true, answer: async () => true }) });
+    const refused = writePlugin(join(work, 'greeter'), { packageJson: { dependencies: { tool: 'github:org/tool#v1' } } });
+    const error = await installPlugin(packFolder(refused, join(work, 'greeter-1.0.0.tgz')), {}, ctx).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(PluginCommandError);
+    expect(error).toMatchObject({ exitCode: 1, message: 'The plugin package was refused: dependencies lists the git dependency tool (github:org/tool#v1); ship node_modules/ with every dependency instead.' });
+    expect(ctx.io.asked).toEqual([]);
+    expect(existsSync(home.pluginsManifest)).toBe(false);
+    expect(listing(home.installedPlugins)).toEqual([]);
+    const shipped = writePlugin(join(work, 'shipped'), {
+      name: '@fixture/shipped',
+      packageJson: { dependencies: { tool: 'github:org/tool#v1' } },
+      files: { 'node_modules/tool/package.json': JSON.stringify({ name: 'tool', version: '1.0.0' }) },
+    });
+    await installPlugin(packFolder(shipped, join(work, 'shipped-1.0.0.tgz')), {}, ctx);
+    expect(Object.keys(manifestOf(home))).toEqual(['shipped']);
+  });
+
   it('refuses a package that ships only some of its dependencies in node_modules/, before the trust prompt, with exit 1', async () => {
     const home = Home.sandbox(storeRoot());
     const folder = writePlugin(join(work, 'greeter'), {

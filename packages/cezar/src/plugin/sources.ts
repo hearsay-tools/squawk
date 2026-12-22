@@ -282,6 +282,40 @@ function missingDependencies(root: string, dependencies: Record<string, unknown>
   return Object.keys(dependencies).filter(name => !existsSync(join(root, 'node_modules', ...name.split('/'), 'package.json')));
 }
 
+const GIT_HOSTS = new Set(['github.com', 'gitlab.com', 'bitbucket.org', 'gist.github.com']);
+
+/**
+ * Whether npm would fetch `spec` with git: a `git+` or `git://` URL, a `github:`, `gitlab:`,
+ * `bitbucket:` or `gist:` shorthand, an `ssh://` or `user@host:path` address, an `owner/repo`
+ * GitHub shorthand, a URL ending in `.git`, or a page URL on a known git host.
+ */
+export function isGitDependencySpec(spec: unknown): boolean {
+  if (typeof spec !== 'string') return false;
+  const text = spec.trim();
+  if (/^(?:git\+|git:\/\/|ssh:\/\/|github:|gitlab:|bitbucket:|gist:)/i.test(text)) return true;
+  if (/^[^@\s/:]+@[^\s/:]+:/.test(text)) return true;
+  if (/^https?:\/\//i.test(text)) {
+    const path = text.split('#')[0]!;
+    if (/\.git$/i.test(path)) return true;
+    let host: string;
+    try {
+      host = new URL(path).hostname.toLowerCase();
+    } catch {
+      return false;
+    }
+    return GIT_HOSTS.has(host) && !/\.(?:tgz|tar\.gz)$/i.test(path);
+  }
+  return /^[^.@\s/:~][^\s/:]*\/[^\s/:#]+(?:#\S*)?$/.test(text);
+}
+
+/** A runtime dependency npm would fetch with git. Squawk never runs git that a dependency's attributes steer. */
+function refuseGitDependencies(dependencies: Record<string, unknown>): void {
+  const git = Object.entries(dependencies).filter(([, spec]) => isGitDependencySpec(spec));
+  if (git.length === 0) return;
+  const named = git.map(([name, spec]) => `${name} (${String(spec)})`).join(', ');
+  throw new PluginManifestError('tree', `dependencies lists the git ${git.length === 1 ? 'dependency' : 'dependencies'} ${named}; ship node_modules/ with every dependency instead`);
+}
+
 /**
  * A dependency spec for the sibling npm folder: a relative `file:` path is made absolute against
  * the package root, where the file ships. Every other spec is passed as written.
@@ -303,6 +337,7 @@ function refusePartialBundle(missing: readonly string[]): never {
  * - no dependencies: npm never runs;
  * - a shipped `node_modules/` that holds every declared dependency: npm never runs;
  * - a shipped `node_modules/` that misses some: refused;
+ * - no shipped `node_modules/` and a git dependency: refused;
  * - no shipped `node_modules/`: npm installs every dependency in a sibling folder that holds only
  *   the package name, version and dependencies (relative `file:` specs made absolute against the
  *   package root, and a local folder copied, never linked), so no file of the plugin (its scripts
@@ -319,6 +354,7 @@ export async function installRuntimeDependencies(root: string, packageJson: Reco
     if (missing.length > 0) refusePartialBundle(missing);
     return false;
   }
+  refuseGitDependencies(dependencies);
   const work = join(dirname(root), 'deps');
   mkdirSync(work, { recursive: true });
   const install = Object.fromEntries(Object.entries(dependencies).map(([name, spec]) => [name, rootedSpec(root, spec)]));
