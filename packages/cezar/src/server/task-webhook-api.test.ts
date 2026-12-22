@@ -338,7 +338,7 @@ describe('task webhook API', () => {
       try {
         if (!server.listening) await once(server, 'listening');
         const port = (server.address() as AddressInfo).port;
-        const run = store.createRun({ title: 't', workflow: 'quick-task', task: 't', notify: true, steps: [] });
+        const run = store.createRun({ title: 't', workflow: 'quick-task', task: 't', pluginOptions: { notify: true }, steps: [] });
         await waitForWebhookIdle(store);
         expect(posted[0]!.body.url).toBe(`http://127.0.0.1:${port}/p/${projectId}/tasks/${run.id}`);
       } finally {

@@ -35,7 +35,8 @@ it('delivers task webhooks from the selected registry', async () => {
   const hooks = new TaskWebhooks({ home: selected, origin: 'http://localhost:4321', fetch });
   const hook = hooks.attach({ id: 'selected', root, store });
   try {
-    const run = store.createRun({ title: 'Home', task: 'Home', workflow: 'quick-task', notify: true, steps: [] });
+    const run = store.createRun({ title: 'Home', task: 'Home', workflow: 'quick-task', steps: [] });
+    store.updateRun(run.id, { notify: true });
     setRunStatus(store, run.id, 'done');
     await hook.idle();
     expect(fetch).toHaveBeenCalledWith('https://selected.invalid/hook', expect.anything());

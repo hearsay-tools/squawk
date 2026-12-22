@@ -17,9 +17,9 @@ import type { AppType } from './app-type.ts';
 import type { createAgentWebhooksRoutes, createProjectWebhooksRoutes } from '../features/webhooks/routes.ts';
 
 /**
- * Webhook routes live outside `AppType` RPC inference (`hearsay-tools/squawk#4569`), and the
- * cockpit composes `AppType | AutomationsAppType | ReportsAppType | WebhooksAppType` via
- * `packages/api-client/src/webhooks-routes.ts`.
+ * Webhook routes live outside `AppType` RPC inference (`hearsay-tools/squawk#4569`); their
+ * type-only schema lives in `packages/api-client/src/webhooks-routes.ts` (the cockpit no longer
+ * composes `WebhooksAppType`).
  *
  * This guard checks BOTH sides bidirectionally so neither the contract schemas nor the real Hono
  * handlers can drift from `WebhooksAppType`:

@@ -262,12 +262,14 @@ export function prepareCockpitPlaces(
   owner: CockpitPlaceOwner = {},
   options: PrepareCockpitPlacesOptions = {},
 ): () => void {
+  const pluginName = owner.pluginName ?? owner.bundledFeature;
   const httpRoutes = staged.httpRoutes ?? [];
   const assets = prepareHostedAssets(
     staged.cockpitScreens ?? [],
     staged.cockpitComponents ?? [],
     owner.bundledFeature,
     options.sourceCheckout,
+    pluginName,
   );
   const pages = assets.screens.filter(screen => screen.scope === 'project').map(screen => screen.route);
   const getPaths = new Set(httpRoutes.flatMap(route => route.kind !== 'bundle' && route.method === 'GET' ? [route.path] : []));
@@ -279,6 +281,7 @@ export function prepareCockpitPlaces(
     getPaths,
     assets.screens,
     pages,
+    pluginName,
   );
   const commitTaskDetail = prepareTaskDetail(
     staged.cockpitTaskTabs ?? [],
@@ -287,22 +290,25 @@ export function prepareCockpitPlaces(
     getPaths,
     pages,
     id => assets.ownsComponent(id, 'task-dialog'),
+    pluginName,
   );
   const commitTaskList = prepareTaskListPlaces(
     staged.cockpitTaskFilters ?? [],
     staged.cockpitTaskRowLabels ?? [],
-    owner.pluginName ?? owner.bundledFeature,
+    pluginName,
   );
   const commitRunHooks = prepareRunHookPlaces(
     staged.cockpitNewTaskOptions ?? [],
     staged.cockpitTranscriptEvents ?? [],
     owner.bundledFeature,
+    pluginName,
   );
   const commitSettings = prepareSettings(
     staged.cockpitSettingsSections ?? [],
     staged.cockpitSettingsFields ?? [],
     httpRoutes,
     assets.ownsComponent,
+    pluginName,
   );
 
   return () => {

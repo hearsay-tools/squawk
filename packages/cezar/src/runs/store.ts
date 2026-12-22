@@ -393,8 +393,6 @@ export class RunStore {
     autonomous?: boolean | undefined;
     archiveWhenDone?: boolean | undefined;
     autoMergePr?: boolean | undefined;
-    /** Task webhook opt-in (#589), set at creation so the first transition is already covered. */
-    notify?: boolean | undefined;
     pluginOptions?: Record<string, boolean> | undefined;
     worktree?: false | undefined;
     workspace?: TaskWorkspace | undefined;
@@ -451,7 +449,8 @@ export class RunStore {
       autonomous: input.autonomous,
       archiveWhenDone: input.archiveWhenDone,
       autoMergePr: input.autoMergePr, allowWorkers: input.allowWorkers, allowMessaging: input.allowMessaging,
-      ...((input.notify || initial.notify) ? { notify: true } : {}),
+      ...(initial.pluginOptions ? { pluginOptions: initial.pluginOptions } : {}),
+      ...(initial.notify ? { notify: true } : {}),
       worktree: input.worktree,
       workspace: input.workspace ?? this.defaultWorkspace(input.worktree, id),
       groupId: input.groupId,

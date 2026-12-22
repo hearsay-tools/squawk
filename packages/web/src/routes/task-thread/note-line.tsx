@@ -23,7 +23,7 @@ export function NoteLine({ note }: { note: ThreadNote }) {
         <span aria-hidden="true" className="mt-[-1px] flex size-5 shrink-0 items-center justify-center rounded-full border border-border text-success">
           <Icon className="size-3" />
         </span>
-        <span className="min-w-0 break-words">{note.text}</span>
+        <span className="min-w-0 whitespace-pre-wrap break-words">{note.text}</span>
       </div>
     )
   }
@@ -88,7 +88,7 @@ export function NoteLine({ note }: { note: ThreadNote }) {
     <div
       data-slot="note-line"
       data-tone={note.tone}
-      className={cn('px-0.5 text-xs', note.tone === 'danger' ? 'text-semantic-red' : 'text-soft-foreground')}
+      className={cn('px-0.5 text-xs whitespace-pre-wrap break-words', note.tone === 'danger' ? 'text-semantic-red' : 'text-soft-foreground')}
     >
       {note.tone === 'danger' ? '✗ ' : null}
       {note.text}

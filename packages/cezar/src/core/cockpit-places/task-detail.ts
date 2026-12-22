@@ -15,7 +15,7 @@ import {
   type CockpitTaskTab,
   type CockpitTaskTabGroup,
 } from '@open-mercato/cezar-contract/cockpit-items';
-import { createKeyedRegistry, runPluginSeam, runPluginSeamAsync, withPluginTimeout } from '../registry.ts';
+import { createKeyedRegistry, runPluginSeam, runPluginSeamAsync, warnPluginOnce, withPluginTimeout } from '../registry.ts';
 import type { ServerPluginContext, ServerProjectHandle } from '../server-hook-registry.ts';
 import {
   byOrderAndId,
@@ -23,6 +23,7 @@ import {
   DEFAULT_COCKPIT_TIMEOUT_MS,
   isAsyncResult,
   isPlaceEnabled,
+  safeSchemaFailureReason,
   syncFunction,
   type CockpitTaskSummary,
 } from './primitives.ts';
@@ -90,11 +91,22 @@ type TaskTabEntry = {
   definition: CockpitTaskTabDefinition;
   paths: ReadonlySet<string>;
   pages: readonly string[];
+  pluginName?: string | undefined;
 };
-type TaskActionEntry = CockpitTaskActionDefinition & { ownsDialog: (id: string) => boolean };
+type TaskActionEntry = CockpitTaskActionDefinition & {
+  ownsDialog: (id: string) => boolean;
+  pluginName?: string | undefined;
+};
+type TaskBadgeEntry = CockpitTaskBadgeDefinition & {
+  pluginName?: string | undefined;
+};
 
+const TASK_TABS_SEAM = 'Cockpit task tab';
 const TASK_ACTIONS_SEAM = 'Cockpit task actions';
 const TASK_BADGES_SEAM = 'Cockpit task badges';
+const TASK_TAB_FIELDS = new Set(Object.keys(cockpitTaskTabSchema.shape));
+const TASK_ACTION_FIELDS = new Set(Object.keys(cockpitTaskActionSchema.shape));
+const TASK_BADGE_FIELDS = new Set(Object.keys(cockpitTaskBadgeSchema.shape));
 
 export const cockpitTaskTabsRegistry = createKeyedRegistry<string, TaskTabEntry>({
   name: 'Cockpit task tabs',
@@ -106,7 +118,7 @@ export const cockpitTaskActionsRegistry = createKeyedRegistry<string, TaskAction
   bootHint: COCKPIT_PLACES_BOOT_HINT,
 });
 
-export const cockpitTaskBadgesRegistry = createKeyedRegistry<string, CockpitTaskBadgeDefinition>({
+export const cockpitTaskBadgesRegistry = createKeyedRegistry<string, TaskBadgeEntry>({
   name: TASK_BADGES_SEAM,
   bootHint: COCKPIT_PLACES_BOOT_HINT,
 });
@@ -118,12 +130,13 @@ export function prepareTaskDetail(
   paths: ReadonlySet<string>,
   pages: readonly string[],
   ownsDialog: (id: string) => boolean,
+  pluginName?: string,
 ): () => void {
   const pendingTabs = new Map<string, TaskTabEntry>();
   for (const definition of tabDefs) {
     const result = taskTabSchema.safeParse(definition);
     if (!result.success) throw new Error(`Cockpit task tab: ${result.error.message}`);
-    const entry: TaskTabEntry = { definition: result.data, paths, pages };
+    const entry: TaskTabEntry = { definition: result.data, paths, pages, pluginName };
     cockpitTaskTabsRegistry.check(result.data.id, entry);
     if (pendingTabs.has(result.data.id)) throw new Error(`Cockpit task tabs: the plugin registers '${result.data.id}' twice.`);
     pendingTabs.set(result.data.id, entry);
@@ -131,15 +144,15 @@ export function prepareTaskDetail(
 
   const pendingActions = new Map<string, TaskActionEntry>();
   for (const raw of actionDefs) {
-    const entry = { ...taskActionSchema.parse(raw), ownsDialog };
+    const entry: TaskActionEntry = { ...taskActionSchema.parse(raw), ownsDialog, pluginName };
     cockpitTaskActionsRegistry.check(entry.id, entry);
     if (pendingActions.has(entry.id)) throw new Error(`${TASK_ACTIONS_SEAM}: duplicate provider '${entry.id}'.`);
     pendingActions.set(entry.id, entry);
   }
 
-  const pendingBadges = new Map<string, CockpitTaskBadgeDefinition>();
+  const pendingBadges = new Map<string, TaskBadgeEntry>();
   for (const raw of badgeDefs) {
-    const badge = taskBadgeSchema.parse(raw);
+    const badge: TaskBadgeEntry = { ...taskBadgeSchema.parse(raw), pluginName };
     if (pendingBadges.has(badge.id)) throw new Error(`${TASK_BADGES_SEAM}: duplicate provider '${badge.id}'.`);
     cockpitTaskBadgesRegistry.check(badge.id, badge);
     pendingBadges.set(badge.id, badge);
@@ -176,38 +189,51 @@ function incompleteTabGroup(definition: CockpitTaskTabDefinition): CockpitTaskTa
   return definition.targetKind === 'artifact' ? buildTabGroup(definition, [], { incomplete: true }) : null;
 }
 
+function parseSingleTab(
+  entry: TaskTabEntry,
+  raw: unknown,
+  seenIds: Set<string>,
+): { tab: CockpitTaskTab; matchTruncated: boolean } | { invalid: string } {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return { invalid: 'tab item must be an object' };
+  const candidate = raw as Record<string, unknown>;
+  let normalized = candidate;
+  let matchTruncated = false;
+  if (Array.isArray(candidate.matchIds) && candidate.matchIds.length > MAX_COCKPIT_TASK_TAB_MATCH_IDS) {
+    matchTruncated = true;
+    normalized = { ...candidate, matchIds: candidate.matchIds.slice(0, MAX_COCKPIT_TASK_TAB_MATCH_IDS) };
+  }
+  const parsed = cockpitTaskTabSchema.safeParse(normalized);
+  if (!parsed.success) return { invalid: safeSchemaFailureReason(parsed.error.issues, TASK_TAB_FIELDS) };
+  const tab = parsed.data;
+  if (seenIds.has(tab.id)) return { invalid: 'duplicate tab id' };
+  const { target } = tab;
+  if (target.kind === 'page' && !entry.pages.some(page => target.path === page || target.path.startsWith(`${page}/`))) {
+    return { invalid: 'tab page target is not owned by this plugin' };
+  }
+  if (target.kind === 'route' && !entry.paths.has(target.path)) {
+    return { invalid: 'tab route target is not owned by this plugin' };
+  }
+  return { tab, matchTruncated };
+}
+
 function parseProviderTabs(
   entry: TaskTabEntry,
   rawTabs: unknown,
   servesCockpitLink?: (path: string, method?: string) => boolean,
-): { tabs: CockpitTaskTab[]; truncated: boolean } | null {
-  if (!Array.isArray(rawTabs)) return null;
+): { tabs: CockpitTaskTab[]; truncated: boolean } | { invalid: string } {
+  if (!Array.isArray(rawTabs)) return { invalid: 'must return an array' };
   let truncated = rawTabs.length > MAX_COCKPIT_TASK_TABS;
   const bounded = truncated ? rawTabs.slice(0, MAX_COCKPIT_TASK_TABS) : rawTabs;
   const tabs: CockpitTaskTab[] = [];
   const seenIds = new Set<string>();
   for (const raw of bounded) {
-    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
-    const candidate = raw as Record<string, unknown>;
-    let normalized = candidate;
-    if (Array.isArray(candidate.matchIds) && candidate.matchIds.length > MAX_COCKPIT_TASK_TAB_MATCH_IDS) {
-      truncated = true;
-      normalized = { ...candidate, matchIds: candidate.matchIds.slice(0, MAX_COCKPIT_TASK_TAB_MATCH_IDS) };
-    }
-    const parsed = cockpitTaskTabSchema.safeParse(normalized);
-    if (!parsed.success) return null;
-    const tab = parsed.data;
-    if (seenIds.has(tab.id)) return null;
-    const { target } = tab;
-    if (target.kind === 'page' && !entry.pages.some(page => target.path === page || target.path.startsWith(`${page}/`))) {
-      return null;
-    }
-    if (target.kind === 'route') {
-      if (!entry.paths.has(target.path)) return null;
-      if (servesCockpitLink && !servesCockpitLink(target.path)) {
-        if (entry.definition.targetKind === 'artifact') truncated = true;
-        continue;
-      }
+    const result = parseSingleTab(entry, raw, seenIds);
+    if ('invalid' in result) return result;
+    if (result.matchTruncated) truncated = true;
+    const { tab } = result;
+    if (tab.target.kind === 'route' && servesCockpitLink && !servesCockpitLink(tab.target.path)) {
+      if (entry.definition.targetKind === 'artifact') truncated = true;
+      continue;
     }
     seenIds.add(tab.id);
     tabs.push(tab);
@@ -218,14 +244,18 @@ function parseProviderTabs(
 function checkTabEnabled(entry: TaskTabEntry, env: NodeJS.ProcessEnv): 'enabled' | 'disabled' | 'failed' {
   const { enabled, id } = entry.definition;
   if (!enabled) return 'enabled';
-  return runPluginSeam<'enabled' | 'disabled' | 'failed'>('Cockpit task tab', id, () => {
+  return runPluginSeam<'enabled' | 'disabled' | 'failed'>(TASK_TABS_SEAM, id, () => {
     const show = enabled(env);
     if (isAsyncResult(show)) {
-      console.warn(`Cockpit task tab '${id}' enabled returned a Promise`);
+      warnPluginOnce(TASK_TABS_SEAM, id, entry.pluginName, 'enabled returned a Promise');
       return 'failed';
     }
-    return show === true ? 'enabled' : 'disabled';
-  }, 'failed');
+    if (typeof show !== 'boolean') {
+      warnPluginOnce(TASK_TABS_SEAM, id, entry.pluginName, 'enabled must return a boolean');
+      return 'failed';
+    }
+    return show ? 'enabled' : 'disabled';
+  }, 'failed', entry.pluginName ?? id);
 }
 
 const TABS_FAILED = Symbol('tabs-failed');
@@ -245,16 +275,19 @@ export async function evaluateTaskTabs(
     if (state === 'disabled') return null;
     if (state === 'failed') return incompleteTabGroup(entry.definition);
     const { definition } = entry;
+    const owner = entry.pluginName ?? definition.id;
     const rawTabs = await runPluginSeamAsync<unknown>(
-      'Cockpit task tab',
+      TASK_TABS_SEAM,
       definition.id,
       () => withPluginTimeout(Promise.resolve().then(() => definition.tabs(project, summary, env)), timeoutMs),
       TABS_FAILED,
+      owner,
     );
     if (rawTabs === TABS_FAILED) return incompleteTabGroup(definition);
-    const parsed = runPluginSeam('Cockpit task tab', definition.id, () => parseProviderTabs(entry, rawTabs, servesCockpitLink), null);
-    if (!parsed) {
-      console.warn(`Cockpit task tab '${definition.id}' returned invalid tabs`);
+    const parsed = runPluginSeam(TASK_TABS_SEAM, definition.id, () => parseProviderTabs(entry, rawTabs, servesCockpitLink), null, owner);
+    if (!parsed) return incompleteTabGroup(definition);
+    if ('invalid' in parsed) {
+      warnPluginOnce(TASK_TABS_SEAM, definition.id, entry.pluginName, parsed.invalid);
       return incompleteTabGroup(definition);
     }
     if (parsed.tabs.length === 0 && definition.targetKind !== 'artifact') return null;
@@ -271,13 +304,31 @@ function actionHandler(entry: TaskActionEntry, id: string): ActionHandler | unde
   return entry.handlers && Object.hasOwn(entry.handlers, id) ? entry.handlers[id] : undefined;
 }
 
-function ownedActionItem(entry: TaskActionEntry, raw: ActionItem): CockpitTaskAction | null {
-  const candidate = { ...raw, action: { ...raw?.action, providerId: entry.id } };
+function ownedActionItem(entry: TaskActionEntry, raw: unknown): CockpitTaskAction | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    warnPluginOnce(TASK_ACTIONS_SEAM, entry.id, entry.pluginName, 'action item must be an object');
+    return null;
+  }
+  const rawAction = (raw as { action?: unknown }).action;
+  const actionObj = typeof rawAction === 'object' && rawAction !== null && !Array.isArray(rawAction) ? rawAction : undefined;
+  const candidate = { ...raw, action: actionObj ? { ...actionObj, providerId: entry.id } : rawAction };
   const parsed = cockpitTaskActionSchema.safeParse(candidate);
-  if (!parsed.success) return null;
+  if (!parsed.success) {
+    warnPluginOnce(TASK_ACTIONS_SEAM, entry.id, entry.pluginName, safeSchemaFailureReason(parsed.error.issues, TASK_ACTION_FIELDS));
+    return null;
+  }
   const { action } = parsed.data;
   const owned = action.kind === 'dialog' ? entry.ownsDialog(action.componentId) : actionHandler(entry, action.actionId);
-  return owned ? parsed.data : null;
+  if (!owned) {
+    warnPluginOnce(
+      TASK_ACTIONS_SEAM,
+      entry.id,
+      entry.pluginName,
+      action.kind === 'dialog' ? 'dialog component is not owned by this plugin' : 'action handler is not registered by this plugin',
+    );
+    return null;
+  }
+  return parsed.data;
 }
 
 export async function evaluateTaskActions(
@@ -288,18 +339,24 @@ export async function evaluateTaskActions(
 ): Promise<CockpitTaskAction[]> {
   if (!cockpitTaskActionsRegistry.isSealed()) return [];
   const entries = cockpitTaskActionsRegistry.values()
-    .filter(entry => isPlaceEnabled(TASK_ACTIONS_SEAM, entry.id, entry.enabled, env))
+    .filter(entry => isPlaceEnabled(TASK_ACTIONS_SEAM, entry.id, entry.enabled, env, entry.pluginName))
     .sort(byOrderAndId);
-  const groups = await Promise.all(entries.map(entry => runPluginSeamAsync<CockpitTaskAction[]>(TASK_ACTIONS_SEAM, entry.id, async () => {
-    const rows = await withPluginTimeout(Promise.resolve(entry.actions(project, summary, env)), timeoutMs);
-    if (!Array.isArray(rows)) return [];
-    const items: CockpitTaskAction[] = [];
-    for (const row of rows) {
-      const item = runPluginSeam(TASK_ACTIONS_SEAM, entry.id, () => ownedActionItem(entry, row), null);
-      if (item) items.push(item);
-    }
-    return items;
-  }, [])));
+  const groups = await Promise.all(entries.map(entry => {
+    const owner = entry.pluginName ?? entry.id;
+    return runPluginSeamAsync<CockpitTaskAction[]>(TASK_ACTIONS_SEAM, entry.id, async () => {
+      const rows = await withPluginTimeout(Promise.resolve(entry.actions(project, summary, env)), timeoutMs);
+      if (!Array.isArray(rows)) {
+        warnPluginOnce(TASK_ACTIONS_SEAM, entry.id, entry.pluginName, 'must return an array');
+        return [];
+      }
+      const items: CockpitTaskAction[] = [];
+      for (const row of rows) {
+        const item = runPluginSeam(TASK_ACTIONS_SEAM, entry.id, () => ownedActionItem(entry, row), null, owner);
+        if (item) items.push(item);
+      }
+      return items;
+    }, [], owner);
+  }));
   const unique = new Map<string, CockpitTaskAction>();
   for (const item of groups.flat().sort(byOrderAndId)) {
     if (!unique.has(item.id)) unique.set(item.id, item);
@@ -317,13 +374,32 @@ export async function dispatchTaskAction(
   timeoutMs: number,
 ): Promise<'ok' | 'missing' | 'failed'> {
   const entry = cockpitTaskActionsRegistry.isSealed() && cockpitTaskActionsRegistry.get(request.providerId);
-  if (!entry || !isPlaceEnabled(TASK_ACTIONS_SEAM, entry.id, entry.enabled, env)) return 'missing';
+  if (!entry || !isPlaceEnabled(TASK_ACTIONS_SEAM, entry.id, entry.enabled, env, entry.pluginName)) return 'missing';
   const execute = actionHandler(entry, actionId);
   if (!execute) return 'missing';
   return runPluginSeamAsync<'ok' | 'failed'>(TASK_ACTIONS_SEAM, entry.id, async () => {
     await withPluginTimeout(Promise.resolve(execute(project, summary, request.payload, env)), timeoutMs);
     return 'ok';
-  }, 'failed');
+  }, 'failed', entry.pluginName ?? entry.id);
+}
+
+function parseTaskBadgeOutput(entry: TaskBadgeEntry, value: unknown): CockpitTaskBadge | null {
+  const { id, order, pluginName } = entry;
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    warnPluginOnce(TASK_BADGES_SEAM, id, pluginName, 'must return an object or null');
+    return null;
+  }
+  if ('id' in value || 'order' in value) {
+    warnPluginOnce(TASK_BADGES_SEAM, id, pluginName, "must not set 'id' or 'order'");
+    return null;
+  }
+  const parsed = cockpitTaskBadgeSchema.safeParse({ ...value, id, order });
+  if (!parsed.success) {
+    warnPluginOnce(TASK_BADGES_SEAM, id, pluginName, safeSchemaFailureReason(parsed.error.issues, TASK_BADGE_FIELDS));
+    return null;
+  }
+  return parsed.data;
 }
 
 /** One result per provider; completion order cannot displace an earlier badge. */
@@ -335,12 +411,11 @@ export async function evaluateTaskBadges(
 ): Promise<CockpitTaskBadge[]> {
   if (!cockpitTaskBadgesRegistry.isSealed()) return [];
   const entries = cockpitTaskBadgesRegistry.values().sort(byOrderAndId);
-  const rows = await Promise.all(entries.map(({ id, order, enabled, describe }) => runPluginSeamAsync(TASK_BADGES_SEAM, id, async () => {
-    if (!isPlaceEnabled(TASK_BADGES_SEAM, id, enabled, env)) return null;
-    const value = await withPluginTimeout(Promise.resolve(describe(project, summary, env)), timeoutMs);
-    if (!value || 'id' in value || 'order' in value) return null;
-    return cockpitTaskBadgeSchema.safeParse({ ...value, id, order }).data ?? null;
-  }, null)));
+  const rows = await Promise.all(entries.map(entry => runPluginSeamAsync(TASK_BADGES_SEAM, entry.id, async () => {
+    if (!isPlaceEnabled(TASK_BADGES_SEAM, entry.id, entry.enabled, env, entry.pluginName)) return null;
+    const value = await withPluginTimeout(Promise.resolve(entry.describe(project, summary, env)), timeoutMs);
+    return parseTaskBadgeOutput(entry, value);
+  }, null, entry.pluginName ?? entry.id)));
   return rows.filter(row => row !== null).slice(0, MAX_COCKPIT_TASK_BADGES);
 }
 
@@ -354,25 +429,25 @@ export function startTaskTabWatches(
   env: NodeJS.ProcessEnv,
 ): () => void {
   if (!cockpitTaskTabsRegistry.isSealed()) return () => undefined;
-  const disposers: Array<{ id: string; stop: () => void }> = [];
+  const disposers: Array<{ id: string; pluginName?: string | undefined; stop: () => void }> = [];
   for (const entry of sortedTabEntries()) {
     const { id, watch } = entry.definition;
     if (!watch || checkTabEnabled(entry, env) !== 'enabled') continue;
     runPluginSeam('Cockpit task tab watch', id, () => {
       const stop = watch(project, context);
       if (isAsyncResult(stop)) {
-        console.warn(`Cockpit task tab watch '${id}' returned a Promise`);
+        warnPluginOnce('Cockpit task tab watch', id, entry.pluginName, 'watch returned a Promise');
         return;
       }
-      if (typeof stop === 'function') disposers.push({ id, stop });
-    }, undefined);
+      if (typeof stop === 'function') disposers.push({ id, pluginName: entry.pluginName, stop });
+    }, undefined, entry.pluginName ?? id);
   }
   let stopped = false;
   return () => {
     if (stopped) return;
     stopped = true;
-    for (const { id, stop } of disposers) {
-      void runPluginSeamAsync('Cockpit task tab watch', id, () => Promise.resolve(stop()), undefined);
+    for (const { id, pluginName, stop } of disposers) {
+      void runPluginSeamAsync('Cockpit task tab watch', id, () => Promise.resolve(stop()), undefined, pluginName ?? id);
     }
   };
 }

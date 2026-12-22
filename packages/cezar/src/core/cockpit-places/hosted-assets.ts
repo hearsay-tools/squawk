@@ -8,7 +8,7 @@ import {
   type CockpitScreen,
   type CockpitScreenSubRoute,
 } from '@open-mercato/cezar-contract/cockpit-items';
-import { createKeyedRegistry, runPluginSeamAsync, withPluginTimeout } from '../registry.ts';
+import { createKeyedRegistry, runPluginSeamAsync, warnPluginOnce, withPluginTimeout } from '../registry.ts';
 import type { ServerProjectHandle } from '../server-hook-registry.ts';
 import { COCKPIT_PLACES_BOOT_HINT, DEFAULT_COCKPIT_TIMEOUT_MS } from './primitives.ts';
 
@@ -69,6 +69,7 @@ export type CockpitComponentDefinition = z.input<typeof componentDefinitionSchem
 export type RegisteredScreen = Readonly<Omit<z.output<typeof screenDefinitionSchema>, 'subRoutes' | 'workspaceEvents'> & {
   subRoutes?: readonly Readonly<CockpitScreenSubRoute>[] | undefined;
   workspaceEvents?: readonly string[] | undefined;
+  pluginName?: string | undefined;
 }>;
 type RegisteredComponent = Readonly<z.output<typeof componentDefinitionSchema>>;
 
@@ -95,11 +96,12 @@ function assertEntryExtension(seam: string, id: string, entryPath: string, bundl
   }
 }
 
-function freezeScreen(parsed: z.output<typeof screenDefinitionSchema>): RegisteredScreen {
+function freezeScreen(parsed: z.output<typeof screenDefinitionSchema>, pluginName?: string): RegisteredScreen {
   return Object.freeze({
     ...parsed,
     ...(parsed.subRoutes ? { subRoutes: Object.freeze(parsed.subRoutes.map(sub => Object.freeze({ ...sub }))) } : {}),
     ...(parsed.workspaceEvents ? { workspaceEvents: Object.freeze([...parsed.workspaceEvents]) } : {}),
+    ...(pluginName !== undefined ? { pluginName } : {}),
   });
 }
 
@@ -108,11 +110,12 @@ export function prepareHostedAssets(
   componentDefs: readonly CockpitComponentDefinition[],
   bundledFeature?: string,
   sourceCheckout = import.meta.url.endsWith('.ts'),
+  pluginName?: string,
 ) {
   const pendingScreens = new Map<string, RegisteredScreen>();
   const pendingRoutes = new Set(claimedScreenRoutes);
   for (const raw of screenDefs) {
-    const screen = freezeScreen(screenDefinitionSchema.parse(raw));
+    const screen = freezeScreen(screenDefinitionSchema.parse(raw), pluginName);
     const { id, scope, route, entryPath } = screen;
     cockpitScreensRegistry.check(id, screen);
     if (pendingScreens.has(id)) throw new Error(`Cockpit screens: duplicate id '${id}'.`);
@@ -223,9 +226,10 @@ export async function checkScreenEntity(
         timeoutMs,
       );
       if (typeof result === 'boolean' || result === null) return result;
-      console.warn(`Cockpit screen entity '${screen.id}' returned a non-boolean result`);
+      warnPluginOnce('Cockpit screen entity', screen.id, screen.pluginName, 'must return a boolean or null');
       return null;
     },
     null,
+    screen.pluginName ?? screen.id,
   );
 }

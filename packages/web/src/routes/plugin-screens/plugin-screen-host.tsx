@@ -113,7 +113,11 @@ export function PluginScreenHost(props: Props) {
   const fallback = (
     <ScreenErrorFallback
       title={targetScreen.title}
-      onRetry={() => setRetry(`?retry=${crypto.randomUUID()}`)}
+      onRetry={() => {
+        // randomUUID is unavailable on an insecure HTTP origin. This is only a cache key.
+        const token = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`
+        setRetry(`?retry=${token}`)
+      }}
     />
   )
   return (

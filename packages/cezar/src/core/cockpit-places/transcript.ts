@@ -9,9 +9,9 @@ import {
   type CockpitNotePayload,
   type RunEvent,
 } from '@open-mercato/cezar-contract/events';
-import { createKeyedRegistry, runPluginSeam, runPluginSeamAsync } from '../registry.ts';
+import { createKeyedRegistry, runPluginSeam, runPluginSeamAsync, warnPluginOnce } from '../registry.ts';
 import { isLegacyWebhookEventType, replayLegacyHandoffNote } from './legacy-webhooks-compat.ts';
-import { COCKPIT_PLACES_BOOT_HINT, isAsyncResult, isSyncFunction } from './primitives.ts';
+import { COCKPIT_PLACES_BOOT_HINT, isAsyncResult, isSyncFunction, safeSchemaFailureReason } from './primitives.ts';
 
 export type TranscriptEventTranslator = (event: RunEvent) => CockpitNotePayload | null;
 
@@ -19,9 +19,11 @@ export interface RegisteredTranscriptEventEntry {
   readonly id: string;
   readonly eventTypes: readonly string[];
   readonly createTranslator: () => TranscriptEventTranslator;
+  readonly pluginName?: string | undefined;
 }
 
 export const TRANSCRIPT_EVENTS_SEAM = 'Cockpit transcript events';
+const NOTE_PAYLOAD_FIELDS = new Set(Object.keys(cockpitNotePayloadSchema.shape));
 
 const registryOptions = { name: TRANSCRIPT_EVENTS_SEAM, bootHint: COCKPIT_PLACES_BOOT_HINT };
 export const transcriptEventsById = createKeyedRegistry<string, RegisteredTranscriptEventEntry>(registryOptions);
@@ -85,8 +87,17 @@ export class TranscriptProjection {
     const cursor = previous && follows(previous, event, observed) ? previous : await this.seed(id, entry, event.seq);
     const raw = advance(cursor, entry, event);
     states.set(entry, cursor);
+    if (raw === null) return null;
+    if (typeof raw !== 'object' || Array.isArray(raw)) {
+      warnPluginOnce(TRANSCRIPT_EVENTS_SEAM, entry.id, entry.pluginName, 'must return an object or null');
+      return null;
+    }
     const parsed = cockpitNotePayloadSchema.safeParse(raw);
-    return parsed.success ? { type: 'cockpit.note', seq: event.seq, ts: event.ts, ...parsed.data } : null;
+    if (!parsed.success) {
+      warnPluginOnce(TRANSCRIPT_EVENTS_SEAM, entry.id, entry.pluginName, safeSchemaFailureReason(parsed.error.issues, NOTE_PAYLOAD_FIELDS));
+      return null;
+    }
+    return { type: 'cockpit.note', seq: event.seq, ts: event.ts, ...parsed.data };
   }
 
   /**
@@ -125,12 +136,12 @@ export class TranscriptProjection {
     const owner = this.owners.get(event.type);
     for (const [entry, cursor] of this.runs.get(id) ?? []) {
       if (entry === owner || !follows(cursor, event, active?.has(entry) ? previous : undefined)) continue;
-      runPluginSeam(TRANSCRIPT_EVENTS_SEAM, entry.id, () => advance(cursor, entry, event), null);
+      runPluginSeam(TRANSCRIPT_EVENTS_SEAM, entry.id, () => advance(cursor, entry, event), null, entry.pluginName ?? entry.id);
     }
     if (event.type === 'cockpit.note') return cockpitNoteEventSchema.safeParse(event).data ?? null;
     if (!owner) return isLegacyWebhookEventType(event.type) ? null : event;
     if (!Number.isSafeInteger(event.seq) || event.seq <= 0 || typeof event.ts !== 'string') return null;
     const observed = active?.has(owner) ? previous : undefined;
-    return runPluginSeamAsync(TRANSCRIPT_EVENTS_SEAM, owner.id, () => this.translate(id, event, owner, observed), null);
+    return runPluginSeamAsync(TRANSCRIPT_EVENTS_SEAM, owner.id, () => this.translate(id, event, owner, observed), null, owner.pluginName ?? owner.id);
   }
 }

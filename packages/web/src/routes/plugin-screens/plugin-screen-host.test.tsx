@@ -189,3 +189,17 @@ it('mounts after three seconds when the stylesheet never answers', async () => {
   await act(() => vi.advanceTimersByTimeAsync(1))
   expect(screen.getByText('Ready')).toBeTruthy()
 })
+
+it('retries a failed screen on a plain HTTP origin where crypto.randomUUID is unavailable', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.stubGlobal('crypto', {})
+  const load = vi.fn(async (_url: string) => ({ default: Ready }))
+    .mockRejectedValueOnce(new Error('offline'))
+  const { styleUrl: _style, ...plain } = notes
+  renderHost(<PluginScreenHost screen={plain} load={load} />)
+  await screen.findByRole('alert')
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  await screen.findByText('Ready')
+  expect(load).toHaveBeenCalledTimes(2)
+  expect(load.mock.calls[1]?.[0]).toMatch(/\/entry\.mjs\?retry=.+$/)
+})

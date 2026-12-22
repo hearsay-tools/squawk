@@ -2,14 +2,10 @@
  * Narrow leaf subpath for `runs/store.ts`. Imports only shared primitives, legacy compat,
  * and `core/registry.ts` so UI-place changes never widen `runs/store.ts`'s test blast radius.
  */
-import { createKeyedRegistry, runPluginSeam } from '../registry.ts';
+import { createKeyedRegistry } from '../registry.ts';
 import type { ServerProjectHandle } from '../server-hook-registry.ts';
-import {
-  legacyInitialRunFieldsSchema,
-  ownsLegacyNotifyOption,
-  type LegacyInitialRunFields,
-} from './legacy-webhooks-compat.ts';
-import { COCKPIT_PLACES_BOOT_HINT, isAsyncResult } from './primitives.ts';
+import { ownsLegacyNotifyOption } from './legacy-webhooks-compat.ts';
+import { COCKPIT_PLACES_BOOT_HINT } from './primitives.ts';
 
 export type NewTaskOptionProject = Pick<ServerProjectHandle, 'id' | 'root' | 'home'>;
 
@@ -20,11 +16,17 @@ export interface RegisteredNewTaskOptionEntry {
   readonly enabled?: ((env: NodeJS.ProcessEnv) => boolean) | undefined;
   readonly describe: (project: NewTaskOptionProject, env: NodeJS.ProcessEnv) => unknown;
   readonly validate?: ((project: NewTaskOptionProject, value: boolean, env: NodeJS.ProcessEnv) => unknown) | undefined;
-  readonly onRunStart?: ((value: boolean) => LegacyInitialRunFields) | undefined;
   readonly bundledFeature: string | undefined;
+  readonly pluginName?: string | undefined;
+}
+
+export interface InitialRunOptions {
+  readonly pluginOptions?: Record<string, boolean> | undefined;
+  readonly notify?: true | undefined;
 }
 
 export const NEW_TASK_OPTIONS_SEAM = 'Cockpit new-task options';
+const MAX_PLUGIN_OPTIONS = 16;
 
 export const newTaskOptionProviders = createKeyedRegistry<string, RegisteredNewTaskOptionEntry>({
   name: NEW_TASK_OPTIONS_SEAM,
@@ -34,20 +36,24 @@ export const newTaskOptionProviders = createKeyedRegistry<string, RegisteredNewT
 export class TaskOptionError extends Error {}
 
 /** Called only for a fresh row. Never expose the row or merge arbitrary plugin data into it. */
-export function initialRunOptions(options: Record<string, boolean> | undefined): LegacyInitialRunFields {
-  const fields: LegacyInitialRunFields = {};
-  for (const [id, value] of Object.entries(options ?? {})) {
+export function initialRunOptions(options: Record<string, boolean> | undefined): InitialRunOptions {
+  if (!options) return {};
+  const validated: Record<string, boolean> = {};
+  let notify: true | undefined;
+  let count = 0;
+  for (const [id, value] of Object.entries(options)) {
     const entry = newTaskOptionProviders.isSealed() && newTaskOptionProviders.get(id);
-    const failed = new TaskOptionError(`Invalid task option: ${id}`);
-    if (!entry) throw failed;
-    const initialize = entry.onRunStart;
-    if (!initialize) continue;
-    const patch = runPluginSeam(NEW_TASK_OPTIONS_SEAM, id, () => {
-      const result = initialize(value);
-      return isAsyncResult(result) ? null : legacyInitialRunFieldsSchema.parse(result);
-    }, null);
-    if (!patch || ('notify' in patch && !ownsLegacyNotifyOption(entry.id, entry.bundledFeature))) throw failed;
-    if (patch.notify === true) fields.notify = true;
+    if (!entry || typeof value !== 'boolean' || count >= MAX_PLUGIN_OPTIONS) {
+      throw new TaskOptionError(`Invalid task option: ${id}`);
+    }
+    validated[id] = value;
+    count += 1;
+    if (value === true && ownsLegacyNotifyOption(entry.id, entry.bundledFeature)) {
+      notify = true;
+    }
   }
-  return fields;
+  return {
+    ...(count > 0 ? { pluginOptions: validated } : {}),
+    ...(notify ? { notify } : {}),
+  };
 }

@@ -32,8 +32,10 @@ export type RunEvent = z.infer<typeof runEventSchema>;
 
 const noteText = (limit: number) => z.string().regex(/^[^\p{Cc}\p{Zl}\p{Zp}]+$/u)
   .refine(value => value.trim() === value && [...value].length <= limit);
+const noteDetail = (limit: number) => z.string().regex(/^(?:[^\p{Cc}\p{Zl}\p{Zp}]|\n)+$/u)
+  .refine(value => value.trim() === value && [...value].length <= limit);
 export const cockpitNotePayloadSchema = z.strictObject({
-  text: noteText(2000), detail: noteText(2000).optional(), tone: z.enum(['dim', 'danger']),
+  text: noteText(2000), detail: noteDetail(2000).optional(), tone: z.enum(['dim', 'danger']),
   icon: noteText(80).optional(), iconSlot: cockpitItemIdSchema.optional(), showClock: z.boolean().optional(),
 });
 export type CockpitNotePayload = z.infer<typeof cockpitNotePayloadSchema>;

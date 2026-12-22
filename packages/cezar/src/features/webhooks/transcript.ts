@@ -1,12 +1,26 @@
 import type { CockpitTranscriptEventDefinition, ServerProjectHandle } from '@hearsay-tools/squawk/plugin';
 import { cockpitNoteEventSchema, type CockpitNotePayload, type RunEvent } from '@hearsay-tools/squawk/plugin/contract/events';
+import { singleLine } from './new-task-option.ts';
 
 type Evidence = { type: string; [key: string]: unknown };
+const NOTE_LIMIT = 2000;
+const SHORTENED_MARK = '… (shortened)';
+const SHORTENED_MARK_LEN = [...SHORTENED_MARK].length;
 const send = { icon: 'send', iconSlot: 'handoff' };
 const str = (value: unknown) => typeof value === 'string' ? value : '';
-const clean = (text: string) => [...text.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, ' ')].slice(0, 2000).join('').trim();
-function timed(text: string, value?: unknown, sent = true): CockpitNotePayload {
-  const detail = clean(str(value));
+const clean = (text: string) => singleLine(text, NOTE_LIMIT);
+function cleanDetail(text: string): string {
+  const normalized = text
+    .replace(/\r\n?|[\p{Zl}\p{Zp}]/gu, '\n')
+    .replace(/(?!\n)\p{Cc}/gu, ' ')
+    .trim();
+  const chars = [...normalized];
+  if (chars.length <= NOTE_LIMIT) return normalized;
+  return `${chars.slice(0, NOTE_LIMIT - SHORTENED_MARK_LEN).join('').trimEnd()}${SHORTENED_MARK}`;
+}
+function timed(text: string, value?: unknown, sent = true, multiline = false): CockpitNotePayload {
+  const raw = str(value);
+  const detail = multiline ? cleanDetail(raw) : clean(raw);
   return { text: clean(text), tone: 'dim', showClock: true, ...(sent ? send : {}), ...(detail ? { detail } : {}) };
 }
 
@@ -37,7 +51,7 @@ function delivery(event: Evidence): CockpitNotePayload | null {
 
 function handoff(notify: boolean, previous: boolean, message: unknown) {
   if (!notify) return timed('Stopped notifying the webhook');
-  return timed(previous ? 'Note sent to webhook' : 'Handed off to webhook', message);
+  return timed(previous ? 'Note sent to webhook' : 'Handed off to webhook', message, true, true);
 }
 
 export const webhookTranscript: CockpitTranscriptEventDefinition = {

@@ -68,7 +68,8 @@ describe('webhooks server hook lifecycle', () => {
   });
 
   it('attaches in onProjectStoreOpened before recovery and sends with the bound origin once startServer listens', async () => {
-    const run = store.createRun({ title: 'recover', task: 'recover', workflow: 'quick-task', notify: true, steps: [] });
+    const run = store.createRun({ title: 'recover', task: 'recover', workflow: 'quick-task', steps: [] });
+    store.updateRun(run.id, { notify: true });
     // Simulate boot: onProjectStoreOpened runs before recovery and before startServer exists.
     notifyProjectStoreOpened({
       home: testHome(),
@@ -110,7 +111,8 @@ describe('webhooks server hook lifecycle', () => {
   });
 
   it('sends no webhook for a headless store when onProjectStoreOpened was never called', async () => {
-    const run = store.createRun({ title: 'headless', task: 'headless', workflow: 'quick-task', notify: true, steps: [] });
+    const run = store.createRun({ title: 'headless', task: 'headless', workflow: 'quick-task', steps: [] });
+    store.updateRun(run.id, { notify: true });
     setRunStatus(store, run.id, RUN_STATUS.done);
     await waitForWebhookIdle(store);
     expect(posted).toEqual([]);
@@ -222,7 +224,8 @@ describe('bundled webhooks feature present vs absent', () => {
         expect(startRes.status).toBe(400);
         expect(await startRes.json()).toEqual({ error: 'Unknown task option: notify' });
 
-        const run = s.createRun({ title: 'existing', task: 'existing', workflow: 'quick-task', notify: true, steps: [] });
+        const run = s.createRun({ title: 'existing', task: 'existing', workflow: 'quick-task', steps: [] });
+        s.updateRun(run.id, { notify: true });
         const notifyOn = await apiRequest(app, `/api/v1/runs/${run.id}/notify`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },

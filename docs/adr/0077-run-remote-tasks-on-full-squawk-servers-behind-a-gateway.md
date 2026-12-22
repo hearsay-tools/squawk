@@ -69,8 +69,9 @@ not change. Paths below are under `packages/cezar/` unless noted.
   inline images, and the HTML report reader (which fetches JSON and renders inside its
   [ADR 0057](0057-run-report-scripts-in-a-nested-opaque-frame.md) frame) work unchanged. The
   gateway also refuses 3xx redirects other than `304 Not Modified` (`502 host-unexpected-redirect`),
-  nested gateway paths (`404 host-nested-gateway-unsupported`), cockpit screen asset paths
-  (`/api/v1/cockpit/screens/`, `404`, `hearsay-tools/squawk#5446`), and protocol upgrades (raw
+  nested gateway paths (`404 host-nested-gateway-unsupported`), cockpit screen and component asset paths
+  (`/api/v1/cockpit/screens/` and `/api/v1/cockpit/components/`, `404`, `hearsay-tools/squawk#5446`,
+  `hearsay-tools/squawk#5499`), and protocol upgrades (raw
   WebSocket upgrades are closed by `src/server/upgrade-router.ts`; HTTP requests carrying `Upgrade`
   or `Connection: upgrade` answer `400 host-upgrade-unsupported`).
 - **Deadlines:** `10 s` for on-demand connect (`GATEWAY_CONNECT_TIMEOUT_MS`), `60 s` for upload

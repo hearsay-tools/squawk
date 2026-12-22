@@ -235,9 +235,9 @@ describe('boot, HTTP, WebSocket, CLI and task execution with bundled reports and
         title: 'already subscribed',
         workflow: 'quick-task',
         task: 'already subscribed',
-        notify: true,
         steps: [],
       });
+      store.updateRun(existing.id, { notify: true });
       const enableNotifyRes = await apiRequest(app, `/api/v1/runs/${existing.id}/notify`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },

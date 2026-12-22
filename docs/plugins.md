@@ -397,7 +397,10 @@ its own browser state, for example a list of draft destinations with a test butt
   hide it. The cockpit reads `/api/v1/p/:projectId/cockpit/new-task-options` and
   sends boolean choices in `pluginOptions` on `POST /runs`. Unknown or disabled
   keys fail with HTTP 400. Return `{ error }` from `validate(project, value, env)`
-  to refuse a choice. Only bundled Webhooks owns `notify`.
+  to refuse a choice. Accepted `pluginOptions` persist on `run.pluginOptions`,
+  arrive at task start in `onRunLifecycle({ 'run.created': ({ run }) => ... })`,
+  and are exposed on frozen task summaries for other cockpit places. Only bundled
+  Webhooks owns `notify`.
 - `registerCockpitTaskBadge({ id, order, describe })` supplies a header badge
   through `cockpit-items`. Return `{ icon, label, title?, tone? }` or `null`.
   For a sidebar mark without a table pill or search term, return `sidebarMark: true`

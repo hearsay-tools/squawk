@@ -568,9 +568,12 @@ it('limits ordered options after isolating disabled, malformed, throwing and slo
     api.registerCockpitNewTaskOption({ ...option, id: 'zz', order: 1, validate: () => ({ error: 'refused' }) });
     api.registerCockpitNewTaskOption({ ...option, id: 'disabled', enabled: () => false });
     api.registerCockpitNewTaskOption({ ...option, id: 'bad', describe: () => ({ ...option.describe(), label: '' }) });
-    api.registerCockpitNewTaskOption({ ...option, id: 'fail', describe: () => { throw Error('failed'); }, onRunStart: () => ({ notify: true }) });
+    api.registerCockpitNewTaskOption({ ...option, id: 'fail', describe: () => { throw Error('failed'); } });
     api.registerCockpitNewTaskOption({ ...option, id: 'slow', describe: () => new Promise<never>(() => {}), validate: () => new Promise<never>(() => {}) });
   });
+  await runPluginSetup(api => {
+    api.registerCockpitNewTaskOption({ ...option, id: 'notify' });
+  }, { bundledFeature: 'webhooks' });
   sealCockpitPlaces();
   const cockpit = createCockpitPlaces({ env: {} });
   vi.useFakeTimers();
@@ -578,11 +581,17 @@ it('limits ordered options after isolating disabled, malformed, throwing and slo
     const options = cockpit.listNewTaskOptions(project);
     const refusal = cockpit.validateNewTaskOptions(project, { slow: false });
     await vi.advanceTimersByTimeAsync(5001);
-    expect((await options).map(o => o.id)).toEqual(['zz','r','s','t','u','v','w','x']);
+    expect((await options).map(o => o.id)).toEqual(['zz','notify','r','s','t','u','v','w']);
     expect(await refusal).toMatchObject({ status: 400 });
     expect(await cockpit.validateNewTaskOptions(project, { disabled: false })).toMatchObject({ status: 400 });
     expect(await cockpit.validateNewTaskOptions(project, { zz: true })).toEqual({ status: 400, error: 'refused' });
-    expect(() => initialRunOptions({ fail: true })).toThrow();
+    expect(initialRunOptions(undefined)).toEqual({});
+    expect(initialRunOptions({})).toEqual({});
+    expect(initialRunOptions({ zz: true, r: false })).toEqual({ pluginOptions: { zz: true, r: false } });
+    expect(initialRunOptions({ notify: true })).toEqual({ pluginOptions: { notify: true }, notify: true });
+    expect(initialRunOptions({ notify: false })).toEqual({ pluginOptions: { notify: false } });
+    expect(() => initialRunOptions({ ghost: true })).toThrow(/Invalid task option: ghost/);
+    expect(() => initialRunOptions({ zz: 'yes' as unknown as boolean })).toThrow(/Invalid task option: zz/);
   } finally { vi.useRealTimers(); }
 });
 
@@ -610,4 +619,96 @@ it('seals atomic badge providers, isolates slow and invalid badges and caps in o
     await vi.advanceTimersByTimeAsync(5001);
     expect((await result).badges.map(row => row.id)).toEqual(['e', 'a', 'b', 'c']);
   } finally { vi.useRealTimers(); }
+});
+
+it('warns once per invalid output naming plugin and place across task lines, actions, badges, tabs, filters, options and screen entity', async () => {
+  const { runPluginSetup, sealCockpitPlaces, createCockpitPlaces } = await fresh();
+  const { Home } = await import('../home/home.ts');
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const screenEntry = new URL('../../scripts/check-pack.mjs', import.meta.url).pathname;
+  const secret = 'SECRET_VALUE_MUST_NOT_LEAK';
+
+  await runPluginSetup(api => {
+    api.registerCockpitTaskLine({ id: 'line-bad-schema', render: () => ({ text: `${secret}${'x'.repeat(241)}` }) });
+    api.registerCockpitTaskLine({ id: 'line-bad-route', render: () => ({ text: 'Link', link: { label: 'Go', target: { kind: 'route', path: '/api/v1/other' } } }) });
+    api.registerCockpitTaskLine({ id: 'line-null', render: () => null });
+    api.registerCockpitTaskAction({ id: 'act-bad-array', order: 1, actions: () => 'not-array' as unknown as [] });
+    api.registerCockpitTaskAction({
+      id: 'act-unowned', order: 2,
+      // oxlint-disable-next-line cez/test-enum-literal -- cockpit task action kind, not a wait kind
+      actions: () => [{ id: 'a1', order: 1, label: secret.slice(0, 20), icon: 'send', action: { kind: 'request', actionId: 'missing' } }],
+    });
+    api.registerCockpitTaskBadge({ id: 'badge-bad', order: 1, describe: () => ({ icon: 'zap', label: '' }) });
+    api.registerCockpitTaskBadge({ id: 'badge-spoof', order: 2, describe: () => ({ id: 'other', icon: 'zap', label: 'Ok' } as unknown as { icon: string; label: string }) });
+    api.registerCockpitTaskBadge({ id: 'badge-null', order: 3, describe: () => null });
+    api.registerCockpitTaskTab({ id: 'tab-bad', order: 1, tabs: () => 'bad' as unknown as [] });
+    api.registerCockpitTaskFilter({ id: 'filter-bad', label: 'Bad', order: 1, matches: () => 'yes' as unknown as boolean });
+    api.registerCockpitNewTaskOption({ id: 'opt-bad', group: 'run', order: 1, describe: () => ({ kind: 'toggle', label: '', defaultValue: false }) });
+    api.registerCockpitScreen({
+      id: 'screen-bad', scope: 'project', route: '/screen-bad', title: 'Bad', entryPath: screenEntry,
+      subRoutes: [{ path: ':itemId', checkEntity: true }],
+      entityExists: () => 'nope' as unknown as boolean,
+    });
+  }, { pluginName: 'noisy-plugin' });
+  sealCockpitPlaces();
+
+  const cockpit = createCockpitPlaces({ env: {} });
+  const optProject = { id: 'p1', root: '/repo', home: Home.sandbox('/tmp/home') };
+  for (let i = 0; i < 4; i++) {
+    await cockpit.taskView(fakeProject, run);
+    cockpit.taskList({ id: 'p1', root: '/repo', dataDir: '/repo/.ai/squawk' }).projectRun(run);
+    await cockpit.listNewTaskOptions(optProject);
+    await cockpit.screenEntityExists(fakeProject, { screenId: 'screen-bad', path: ':itemId', itemId: '1' });
+  }
+
+  const messages = warn.mock.calls.map(([msg]) => String(msg));
+  expect(messages).toHaveLength(10);
+  for (const pattern of [
+    /^Cockpit task line 'line-bad-schema' from plugin 'noisy-plugin'/,
+    /^Cockpit task line 'line-bad-route' from plugin 'noisy-plugin'/,
+    /^Cockpit task actions 'act-bad-array' from plugin 'noisy-plugin'/,
+    /^Cockpit task actions 'act-unowned' from plugin 'noisy-plugin'/,
+    /^Cockpit task badges 'badge-bad' from plugin 'noisy-plugin'/,
+    /^Cockpit task badges 'badge-spoof' from plugin 'noisy-plugin'/,
+    /^Cockpit task tab 'tab-bad' from plugin 'noisy-plugin'/,
+    /^Cockpit task filter 'filter-bad' from plugin 'noisy-plugin'/,
+    /^Cockpit new-task options 'opt-bad' from plugin 'noisy-plugin'/,
+    /^Cockpit screen entity 'screen-bad' from plugin 'noisy-plugin'/,
+  ]) {
+    expect(messages.filter(m => pattern.test(m))).toHaveLength(1);
+  }
+  expect(messages.some(m => m.includes('line-null') || m.includes('badge-null') || m.includes(secret))).toBe(false);
+});
+
+it('deduplicates warnings from providers that throw on every call even when the error message varies', async () => {
+  const { runPluginSetup, sealCockpitPlaces, createCockpitPlaces } = await fresh();
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  let rowCalls = 0;
+  let lineCalls = 0;
+
+  await runPluginSetup(api => {
+    api.registerCockpitTaskRowLabel({
+      id: 'row-boom', order: 1,
+      prepare: () => (task) => { rowCalls++; throw new Error(`boom on ${task.id}`); },
+    });
+    api.registerCockpitTaskLine({
+      id: 'line-boom',
+      render: (task) => { lineCalls++; throw new Error(`line boom on ${task.id}`); },
+    });
+  }, { pluginName: 'boom-plugin' });
+  sealCockpitPlaces();
+
+  const cockpit = createCockpitPlaces({ env: {} });
+  const batch = cockpit.taskList({ id: 'p1', root: '/repo', dataDir: '/repo/.ai/squawk' });
+  for (let i = 0; i < 20; i++) {
+    batch.projectRowLabels({ id: `r-${i}`, status: RUN_STATUS.done, archived: false });
+    await cockpit.taskView(fakeProject, { id: `r-${i}`, status: RUN_STATUS.done, archived: false });
+  }
+
+  expect(rowCalls).toBe(20);
+  expect(lineCalls).toBe(20);
+  const messages = warn.mock.calls.map(([msg]) => String(msg));
+  expect(messages).toHaveLength(2);
+  expect(messages[0]).toMatch(/^Cockpit task row label 'row-boom' failed: boom on r-0 \(plugin 'boom-plugin'\)$/);
+  expect(messages[1]).toMatch(/^Cockpit task line 'line-boom' failed: line boom on r-0 \(plugin 'boom-plugin'\)$/);
 });
