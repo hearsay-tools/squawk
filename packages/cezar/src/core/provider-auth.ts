@@ -238,6 +238,7 @@ export class ProviderAuthService {
   private nextProbeGeneration = 0;
   /** Order completed probes independently of evictable answers. Discarding an account fences old probes too. */
   private readonly probeFence = new Map<string, number>();
+  private readonly discardedAt = new Map<string, number>();
   private completed?: {
     response: ProviderStatusResponse;
     timestamp: number;
@@ -519,8 +520,9 @@ export class ProviderAuthService {
     const probe = this.probe(provider, profile.configDir)
       .then((status) => {
         const row = profile.id === 'default' ? status : { ...status, profileId: profile.id };
-        const current = this.rememberAccount(row, generation);
-        return { ...this.effectiveStatus(current), profileId: profile.id };
+        if ((this.discardedAt.get(key) ?? 0) > generation) return { provider, status: 'unknown' as const, profileId: profile.id };
+        this.rememberAccount(row, generation);
+        return { ...this.effectiveStatus(row), profileId: profile.id };
       })
       .finally(() => {
         if (this.inFlightProfiles.get(key) === probe) this.inFlightProfiles.delete(key);
@@ -533,6 +535,7 @@ export class ProviderAuthService {
   discardAccount(provider: ProviderId, profileId: string): void {
     const key = profileCacheKey(provider, profileId);
     this.probeFence.set(key, ++this.nextProbeGeneration);
+    this.discardedAt.set(key, this.nextProbeGeneration);
     this.deferredRuntimeVerifications.get(key)?.();
     this.deferredRuntimeVerifications.delete(key);
     this.lastRuntimeVerification.delete(key);
