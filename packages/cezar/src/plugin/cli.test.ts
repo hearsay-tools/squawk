@@ -298,4 +298,42 @@ describe('hsq plugins install, update and remove on the command line', () => {
       vi.restoreAllMocks();
     }
   });
+
+  it('refuses install, update and remove inside a Squawk task while keeping listing and help working', async () => {
+    const home = Home.sandbox(storeRoot());
+    const folder = pluginFolder();
+    try {
+      const { runPluginsCommand } = await import('./cli.ts');
+      const taskEnv = { HSQ_TASK_ID: 'task-123' };
+      const homeFactory = vi.fn(() => home);
+      for (const argv of [
+        ['install', folder, '--yes'],
+        ['install', folder, '--yes', '--json'],
+        ['update', '--yes'],
+        ['update', 'greeter', '--yes'],
+        ['remove', 'greeter'],
+      ]) {
+        const { lines, io } = terminal();
+        const console = out();
+        const exit = await runPluginsCommand(argv, taskEnv, console, { home: homeFactory, context: { io, squawkVersion: '0.19.0', bundledIds: () => [] } });
+        expect(exit, argv.join(' ')).toBe(1);
+        expect(console.error.mock.calls.flat().join('\n'), argv.join(' ')).toMatch(/HSQ_TASK_ID/);
+        expect(lines.out, argv.join(' ')).toEqual([]);
+      }
+      expect(homeFactory).not.toHaveBeenCalled();
+      expect(existsSync(home.pluginsManifest)).toBe(false);
+
+      // Listing and help remain available inside a task.
+      const listConsole = out();
+      expect(await runPluginsCommand(['--json'], taskEnv, listConsole, { home: () => home })).toBe(0);
+      const helpConsole = out();
+      expect(await runPluginsCommand(['install', '--help'], taskEnv, helpConsole, { home: homeFactory })).toBe(0);
+
+      // Whitespace-only HSQ_TASK_ID is not a task context.
+      const { io } = terminal();
+      expect(await runPluginsCommand(['install', folder, '--yes'], { HSQ_TASK_ID: '   ' }, out(), { home: () => home, context: { io, squawkVersion: '0.19.0', bundledIds: () => [] } })).toBe(0);
+    } finally {
+      rmSync(join(folder, '..'), { recursive: true, force: true });
+    }
+  });
 });
