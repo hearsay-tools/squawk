@@ -1,6 +1,5 @@
 /**
  * The public plugin entry, `@hearsay-tools/squawk/plugin` (spec 2026-11-24-plugin-loader-and-runner-kit).
- * Unstable: it may change in any release until Squawk installs plugins from npm or git.
  */
 export type { SquawkPlugin, SquawkPluginApi } from './api.ts';
 export type { RunnerDefinition } from '../core/runner-definition.ts';

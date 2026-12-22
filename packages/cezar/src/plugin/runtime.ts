@@ -3,7 +3,6 @@
  * (`@hearsay-tools/squawk/plugin/runtime`). Kept separate from `@hearsay-tools/squawk/plugin` so
  * `bootRuntime()` and runner `definition.ts` modules do not eagerly load `node:child_process` or
  * adapter runtime modules before an adapter is requested.
- * Unstable: it may change in any release until Squawk installs plugins from npm or git.
  */
 
 export {
