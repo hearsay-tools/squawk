@@ -102,6 +102,20 @@ it('waits for health and declines absent capabilities before requesting data or 
   expect(live.topic).not.toHaveBeenCalled()
 })
 
+it('shows a recoverable error without requesting data when the first health request fails', async () => {
+  const answer = { version: '0.0.0', repoRoot: '/repo', repo: null, checks: [], defaultRunner: 'claude', forge: null, projects: [], bootProject: 'shop', capabilities: { demo: true } }
+  const health = vi.fn().mockRejectedValueOnce(new Error('Server unreachable')).mockResolvedValue(Response.json(answer))
+  setApiTransport(health)
+  const fetchPage = vi.fn().mockResolvedValue({ items: [] })
+  renderWithCockpitKit(<ListDetailScreen {...props} capability="demo" fetchPage={fetchPage} emptyState={{ title: 'No notes yet' }} />)
+  expect((await screen.findByRole('alert')).textContent).toMatch(/cannot reach/i)
+  expect(fetchPage).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  await screen.findByText('No notes yet')
+  expect(health).toHaveBeenCalledTimes(2)
+  expect(fetchPage).toHaveBeenCalled()
+})
+
 it('keeps the overlay behind the separate coarse-pointer sublink and outlines its row', () => {
   const rules = cssRules(css)
   expect(rules.find(rule => rule.selector === '.list-detail-open::after')?.declarations).toMatchObject({ position: 'absolute', inset: '0' })

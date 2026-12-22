@@ -2,9 +2,10 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import { Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { productCommand } from '@hearsay-tools/squawk/cockpit-kit'
-import { renderWithCockpitKit } from '@hearsay-tools/squawk/cockpit-kit/test'
-import { REPORTS_QUERY_MAX } from '@hearsay-tools/squawk/plugin/contract/reports-constants'
-import ReportsScreen from '../src/screen/reports-screen'
+import { cssRules, renderWithCockpitKit } from '@hearsay-tools/squawk/cockpit-kit/test'
+import ReportsScreen from '@hearsay-tools/squawk-plugin-reports/screen'
+import { REPORTS_QUERY_MAX } from '../src/constants.ts'
+import style from '../src/screen/style.css?raw'
 
 const SAMPLE_CREATED_AT = '2026-11-01T12:00:00Z'
 const audit = { id: 'r1', runId: 'source', title: 'Audit', name: 'audit.html', taskTitle: 'Audit task', createdAt: SAMPLE_CREATED_AT }
@@ -32,10 +33,20 @@ function mount(path = '/p/shop/reports', health: 'available' | 'absent' | 'unkno
 }
 beforeEach(() => {
   vi.useFakeTimers({ now: Date.parse('2026-11-01T12:05:00Z'), toFake: ['Date'] })
-  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
   fetchPage.mockReset().mockReturnValue(page())
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers() })
+
+it('styles only its own command chip, with cockpit tokens, inside the screen host', () => {
+  expect(cssRules(style)).toEqual([{
+    selector: '.reports-command',
+    at: [`@scope ([data-slot='plugin-screen-host'])`, '@layer components'],
+    declarations: {
+      padding: '0.125rem 0.375rem', 'border-radius': 'var(--radius)', 'background-color': 'var(--muted)', color: 'var(--foreground)',
+      'font-family': 'var(--mono)', 'font-size': '0.75rem', 'line-height': 'calc(1 / 0.75)',
+    },
+  }])
+})
 
 describe('Reports shelf', () => {
   it('explains loading, empty publication, and errors with Retry', async () => {
@@ -47,9 +58,7 @@ describe('Reports shelf', () => {
     await screen.findByText('No published reports yet')
     const chip = screen.getByText(`${productCommand()} artifact publish`)
     expect(chip.tagName).toBe('CODE')
-    for (const token of ['rounded', 'bg-muted', 'px-1.5', 'py-0.5', 'font-mono', 'text-xs', 'text-foreground']) {
-      expect(chip.classList).toContain(token)
-    }
+    expect(chip.className).toBe('reports-command')
     const startTask = screen.getByRole('link', { name: 'Start a task' })
     expect(startTask.getAttribute('href')).toBe('/p/shop/new')
     expect(startTask.getAttribute('data-variant')).toBe('outline')
@@ -209,29 +218,6 @@ describe('Reports shelf', () => {
     expect(screen.getByText('Page not found')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Back to tasks' })).toBeTruthy()
     expect(fetchPage).not.toHaveBeenCalled()
-  })
-
-  it('shows a recoverable error without requesting reports when the initial health request fails', async () => {
-    let attempts = 0
-    vi.stubGlobal('fetch', vi.fn(() => {
-      attempts += 1
-      if (attempts === 1) return Promise.reject(new Error('Server unreachable'))
-      return Promise.resolve(new Response(JSON.stringify({
-        version: '0.0.0', repoRoot: '/repo', repo: null, checks: [], defaultRunner: 'claude', forge: null, projects: [], bootProject: 'shop', capabilities: { reports: true },
-      }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      }))
-    }))
-    mount('/p/shop/reports', 'unknown')
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/cannot reach/i))
-    expect(fetchPage).not.toHaveBeenCalled()
-
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
-    await waitFor(() => expect(screen.getByText('No published reports yet')).toBeTruthy())
-    expect(attempts).toBe(2)
-    expect(fetchPage).toHaveBeenCalled()
   })
 
   it('keeps preview selection on a group across republishes and new rows', async () => {
