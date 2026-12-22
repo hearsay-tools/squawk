@@ -49,7 +49,7 @@ import {
  * live process lease names them. Boot never removes anything.
  *
  * Lock order: `.lock` -> the HomeStore `<config>` write lock (plugins.json commit) ->
- * `withHomeLock(home.data)` (lease-checked pruning). Never the reverse.
+ * `withHomeLock(home.data)` (lease-checked pruning and repair replacement). Never the reverse.
  */
 
 /** A refusal or failure with the exit status the CLI returns (2: trust needs a terminal or --yes). */
@@ -494,30 +494,30 @@ function inspectInstalledRelease(home: Home, entry: InstalledPluginEntry): Insta
   return existingDigest(path) === entry.digest ? 'intact' : 'changed';
 }
 
-function assertReleaseNotLeased(home: Home, id: string, releaseDir: string, path: string): void {
-  withHomeLock(home.data, () => {
-    pruneStalePluginLeases(home);
-    const leases = livePluginReleases(home);
-    if (leases.unreadable) {
-      throw new PluginCommandError(`A plugin lease under ${join(home.installedPlugins, '.leases')} is unreadable, so ${path} cannot be replaced safely. Remove the unreadable lease file once no Squawk process runs, then try again.`);
-    }
-    if (leases.releases.has(`${id}/${releaseDir}`)) {
-      throw new PluginCommandError(`${path} is still used by a running Squawk process. Stop that process before repairing plugin "${id}".`);
-    }
-  });
+function assertReleaseNotLeasedLocked(home: Home, id: string, releaseDir: string, path: string): void {
+  pruneStalePluginLeases(home);
+  const leases = livePluginReleases(home);
+  if (leases.unreadable) {
+    throw new PluginCommandError(`A plugin lease under ${join(home.installedPlugins, '.leases')} is unreadable, so ${path} cannot be replaced safely. Remove the unreadable lease file once no Squawk process runs, then try again.`);
+  }
+  if (leases.releases.has(`${id}/${releaseDir}`)) {
+    throw new PluginCommandError(`${path} is still used by a running Squawk process. Stop that process before repairing plugin "${id}".`);
+  }
 }
 
-/** Rename the stage to `<id>/releases/<digest16>`, reuse an intact copy, or replace a damaged copy when repairing. */
-function activateRelease(context: PluginCommandContext, id: string, candidate: Candidate, replaceReleaseDir?: string): Activated {
-  const releaseDir = releaseDirForDigest(candidate.digest);
-  const path = assertHomePath(context.home.data, installedReleasePath(context.home, { id, releaseDir }));
-  if (pathExists(path)) {
-    if (existingDigest(path) === candidate.digest) return { releaseDir, path, created: false };
-    if (replaceReleaseDir !== releaseDir) {
-      throw new PluginCommandError(`${path} already exists with other files. Run \`hsq plugins\` once no Squawk process uses it, or remove that folder, then try again.`);
+/**
+ * Restore a missing release or replace a damaged release under one `withHomeLock(home.data)`
+ * section so a concurrent boot cannot lease the directory between the lease check and the swap.
+ */
+function replaceDamagedRelease(home: Home, id: string, releaseDir: string, path: string, candidate: Candidate): Activated {
+  return withHomeLock(home.data, () => {
+    if (!pathExists(path)) {
+      privateDirectory(dirname(path));
+      renameSync(candidate.root, path);
+      return { releaseDir, path, created: true };
     }
-    assertReleaseNotLeased(context.home, id, releaseDir, path);
-    const replacedBackup = assertHomePath(context.home.data, join(candidate.stage, 'replaced-release'));
+    assertReleaseNotLeasedLocked(home, id, releaseDir, path);
+    const replacedBackup = assertHomePath(home.data, join(candidate.stage, 'replaced-release'));
     renameSync(path, replacedBackup);
     try {
       renameSync(candidate.root, path);
@@ -526,18 +526,40 @@ function activateRelease(context: PluginCommandContext, id: string, candidate: C
       throw error;
     }
     return { releaseDir, path, created: true, replacedBackup };
+  });
+}
+
+/** Rename the stage to `<id>/releases/<digest16>`, reuse an intact copy, or replace a damaged copy when repairing. */
+function activateRelease(context: PluginCommandContext, id: string, candidate: Candidate, replaceReleaseDir?: string): Activated {
+  const releaseDir = releaseDirForDigest(candidate.digest);
+  const path = assertHomePath(context.home.data, installedReleasePath(context.home, { id, releaseDir }));
+  if (pathExists(path) && existingDigest(path) === candidate.digest) return { releaseDir, path, created: false };
+  if (replaceReleaseDir === releaseDir) return replaceDamagedRelease(context.home, id, releaseDir, path, candidate);
+  if (pathExists(path)) {
+    throw new PluginCommandError(`${path} already exists with other files. Run \`hsq plugins\` once no Squawk process uses it, or remove that folder, then try again.`);
   }
   privateDirectory(dirname(path));
   renameSync(candidate.root, path);
   return { releaseDir, path, created: true };
 }
 
-/** After a failed commit: remove a release this command created, or restore one it replaced. */
+/** After a failed commit: remove a release this command created, or restore one it replaced under the data lock if unleased. */
 function rollBackRelease(context: PluginCommandContext, id: string, activated: Activated): void {
   if (!activated.created) return;
   if (activated.replacedBackup !== undefined) {
-    removeTree(context.home, activated.path);
-    renameSync(activated.replacedBackup, activated.path);
+    withHomeLock(context.home.data, () => {
+      pruneStalePluginLeases(context.home);
+      const leases = livePluginReleases(context.home);
+      if (leases.unreadable || leases.releases.has(`${id}/${activated.releaseDir}`)) return;
+      const discard = assertHomePath(context.home.data, `${activated.replacedBackup}-discard`);
+      renameSync(activated.path, discard);
+      try {
+        renameSync(activated.replacedBackup!, activated.path);
+      } catch (error) {
+        try { renameSync(discard, activated.path); } catch { /* best-effort restore */ }
+        throw error;
+      }
+    });
     return;
   }
   const read = readPluginsManifest(context.home);

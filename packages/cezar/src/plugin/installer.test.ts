@@ -959,3 +959,78 @@ describe('task-context refusal', () => {
     expect(existsSync(pluginsLockPath(home))).toBe(false);
   });
 });
+
+// ---- Repair locking and interleaved boot -------------------------------------------------
+
+describe('repair locking and interleaved boot', () => {
+  afterEach(() => {
+    vi.doUnmock('../home/write-lock.ts');
+    vi.resetModules();
+  });
+
+  function observeDataLockTransitions(home: Home, file: string): Array<{ before: string | undefined; after: string | undefined }> {
+    const transitions: Array<{ before: string | undefined; after: string | undefined }> = [];
+    const readIfPresent = () => (existsSync(file) ? readFileSync(file, 'utf8') : undefined);
+    vi.resetModules();
+    vi.doMock('../home/write-lock.ts', async original => {
+      const real = await original<typeof import('../home/write-lock.ts')>();
+      let depth = 0;
+      return {
+        ...real,
+        withHomeLock: <T>(root: string, operation: () => T): T => {
+          if (root !== home.data) return real.withHomeLock(root, operation);
+          const outer = depth === 0;
+          const before = outer ? readIfPresent() : undefined;
+          depth += 1;
+          try {
+            return real.withHomeLock(root, operation);
+          } finally {
+            depth -= 1;
+            if (outer) transitions.push({ before, after: readIfPresent() });
+          }
+        },
+      };
+    });
+    return transitions;
+  }
+
+  it('holds the data lock across lease check, replacement swap, and unleased rollback', async () => {
+    const home = Home.sandbox(storeRoot());
+    const entry = await installPlugin(writePlugin(join(work, 'greeter')), { yes: true }, context(home));
+    const target = releasePath(home, entry);
+    const entryFile = join(target, 'index.mjs');
+    writeFileSync(entryFile, 'export default () => "tampered";\n');
+
+    const transitions = observeDataLockTransitions(home, entryFile);
+    const { updatePlugins: lockedUpdate } = await import('./installer.ts');
+    const failed = await lockedUpdate('greeter', { yes: true }, context(home, {
+      onStep: step => { if (step === 'renamed') throw new Error('stop before commit'); },
+    }));
+    expect(failed).toMatchObject([{ id: 'greeter', outcome: 'failed', error: /stop before commit/ }]);
+    expect(transitions.some(({ before, after }) => before?.includes('tampered') && after !== undefined && !after.includes('tampered'))).toBe(true);
+    expect(transitions.some(({ before, after }) => before !== undefined && !before.includes('tampered') && after?.includes('tampered'))).toBe(true);
+    expect(readFileSync(entryFile, 'utf8')).toContain('tampered');
+    expect(stages(home)).toEqual([]);
+  });
+
+  it('keeps the repaired release if a concurrent boot leases it before a failed commit rolls back', async () => {
+    const home = Home.sandbox(storeRoot());
+    const entry = await installPlugin(writePlugin(join(work, 'greeter')), { yes: true }, context(home));
+    const target = releasePath(home, entry);
+    writeFileSync(join(target, 'index.mjs'), 'export default () => "tampered";\n');
+
+    let bootedNames: string[] = [];
+    const failed = await updatePlugins('greeter', { yes: true }, context(home, {
+      onStep: async step => {
+        if (step !== 'renamed') return;
+        const { report } = await bootInstalled(home);
+        bootedNames = report.loaded.map(plugin => plugin.name);
+        throw new Error('commit failed after concurrent boot');
+      },
+    }));
+    expect(failed).toMatchObject([{ id: 'greeter', outcome: 'failed', error: /commit failed after concurrent boot/ }]);
+    expect(bootedNames).toEqual(['greeter']);
+    expect(pluginTreeDigest(target)).toBe(entry.digest);
+    expect(stages(home)).toEqual([]);
+  });
+});
