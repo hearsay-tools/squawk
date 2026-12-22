@@ -8,7 +8,7 @@ import {
   type CockpitScreen,
   type CockpitScreenSubRoute,
 } from '@open-mercato/cezar-contract/cockpit-items';
-import { createKeyedRegistry, runPluginSeamAsync, warnPluginOnce, withPluginTimeout } from '../registry.ts';
+import { createKeyedRegistry, detachedChecksActive, runPluginSeamAsync, warnPluginOnce, withPluginTimeout } from '../registry.ts';
 import type { ServerProjectHandle } from '../server-hook-registry.ts';
 import { COCKPIT_PLACES_BOOT_HINT, DEFAULT_COCKPIT_TIMEOUT_MS } from './primitives.ts';
 
@@ -113,7 +113,7 @@ export function prepareHostedAssets(
   pluginName?: string,
 ) {
   const pendingScreens = new Map<string, RegisteredScreen>();
-  const pendingRoutes = new Set(claimedScreenRoutes);
+  const pendingRoutes = new Set(detachedChecksActive() ? [] : claimedScreenRoutes);
   for (const raw of screenDefs) {
     const screen = freezeScreen(screenDefinitionSchema.parse(raw), pluginName);
     const { id, scope, route, entryPath } = screen;

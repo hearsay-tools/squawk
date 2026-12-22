@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createKeyedRegistry, createListRegistry, createSingleRegistry } from './registry.ts';
+import { createKeyedRegistry, createListRegistry, createSingleRegistry, detachedChecksActive, withDetachedChecks } from './registry.ts';
 
 const options = { name: 'test registry', bootHint: 'call bootTestRegistry()' };
 const unreadable = /test registry.*bootTestRegistry\(\)/;
@@ -101,5 +101,76 @@ describe('single registry lifecycle', () => {
     registry.seal();
     expect(registry.has()).toBe(true);
     expect(registry.get()).toBe(factory);
+  });
+});
+
+describe('detached registry checks', () => {
+  it('skip live entries and the sealed state, and keep reserved keys', () => {
+    const keyed = createKeyedRegistry<string, object>({ ...options, reservedKeys: ['legacy'] });
+    const list = createListRegistry<object>(options);
+    keyed.register('a', {});
+    keyed.seal();
+    list.seal();
+    const refused = () => {
+      expect(() => keyed.check('a', {})).toThrow(/conflicting.*a/);
+      expect(() => keyed.check('new', {})).toThrow(/sealed/);
+      expect(() => list.check({})).toThrow(/sealed/);
+    };
+    refused();
+    withDetachedChecks(() => {
+      keyed.check('a', {});
+      keyed.check('new', {});
+      list.check({});
+      expect(() => keyed.check('legacy', {})).toThrow(/reserved legacy key 'legacy'/);
+    });
+    refused();
+    expect(keyed.keys()).toEqual(['a']);
+    expect(list.values()).toEqual([]);
+  });
+
+  it('refuse every registration, also of an entry that is already live', () => {
+    const value = {};
+    const keyed = createKeyedRegistry<string, object>(options);
+    const list = createListRegistry<object>(options);
+    const single = createSingleRegistry<object>(options);
+    const registrations = [() => keyed.register('a', value), () => list.register(value), () => single.register(value)];
+    const refuseAll = () => withDetachedChecks(() => {
+      for (const register of registrations) expect(register).toThrow(/nothing may register while detached registry checks run/);
+    });
+    refuseAll();
+    expect(keyed.peekKeys()).toEqual([]);
+    for (const register of registrations) register();
+    refuseAll();
+  });
+
+  it('are off after a normal exit and after a throw inside the scope', () => {
+    expect(detachedChecksActive()).toBe(false);
+    expect(withDetachedChecks(() => detachedChecksActive())).toBe(true);
+    expect(detachedChecksActive()).toBe(false);
+    expect(() => withDetachedChecks(() => { throw new Error('check failed'); })).toThrow('check failed');
+    expect(detachedChecksActive()).toBe(false);
+  });
+
+  it('refuse an async callback and are off before it resumes', async () => {
+    let resumed: boolean | undefined;
+    let settled: Promise<void> | undefined;
+    expect(() => withDetachedChecks(() => {
+      settled = (async () => { await Promise.resolve(); resumed = detachedChecksActive(); })();
+      return settled;
+    })).toThrow(/must be synchronous/);
+    expect(detachedChecksActive()).toBe(false);
+    await settled;
+    expect(resumed).toBe(false);
+    // The rejection of a refused promise is consumed: an unhandled one fails this test file.
+    expect(() => withDetachedChecks(() => Promise.reject(new Error('late')))).toThrow(/must be synchronous/);
+    await new Promise(resolve => setImmediate(resolve));
+  });
+
+  it('do not nest: the inner call throws and the outer scope stays active', () => {
+    withDetachedChecks(() => {
+      expect(() => withDetachedChecks(() => undefined)).toThrow(/do not nest/);
+      expect(detachedChecksActive()).toBe(true);
+    });
+    expect(detachedChecksActive()).toBe(false);
   });
 });
