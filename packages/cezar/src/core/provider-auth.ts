@@ -388,7 +388,8 @@ export class ProviderAuthService {
     const current = this.completedProfiles.get(key);
     if (this.runtimeFailures.get(key) !== incident || (current && current.generation > generation)) {
       // A stale probe cannot authorize sign-in, even if the incident kept its public id.
-      return { ...identity, status: 'unknown', authFailureId: this.runtimeFailureId(provider, profileId) };
+      const authFailureId = this.runtimeFailureId(provider, profileId);
+      return { ...identity, status: 'unknown', ...(authFailureId ? { authFailureId } : {}) };
     }
     this.rememberAccount(row, generation);
     if (incident && row.status === 'connected') this.runtimeFailures.delete(key);
