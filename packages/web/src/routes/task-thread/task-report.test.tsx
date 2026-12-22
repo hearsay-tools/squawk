@@ -51,7 +51,7 @@ const changesRead = () => api.requests.filter(({ url }) => url.endsWith('/report
 describe('TaskReport', () => {
   it('draws nothing when there is no report, and asks for no changes', () => {
     const { container } = render(tree(run()))
-    expect(container.childElementCount).toBe(0)
+    expect(container.childNodes).toHaveLength(0)
     expect(changesRead()).toEqual([])
   })
 
