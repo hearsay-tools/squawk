@@ -167,6 +167,8 @@ const doneAccepted = {
   ok: z.literal(true),
   finishes: z.literal('at_turn_end'),
   open_waits: z.array(openWaitSchema).max(WAIT_LIMIT),
+  /** Work the finish does not wait for, such as a root task's missing report. */
+  reminder: message.optional(),
 };
 
 /** An accepted done finishes the task, completes a non-final workflow step and starts `next_step`
@@ -185,6 +187,7 @@ export const squawkDoneAnswerSchema = z.discriminatedUnion('ok', [
       watch_id: z.uuid(),
       pr_key: z.string().min(1).max(512),
       open_waits: z.array(openWaitSchema).max(WAIT_LIMIT),
+      reminder: message.optional(),
     }).strict(),
   ]),
   z.object({
