@@ -621,7 +621,7 @@ it.each([
 ])('emits a single created range qualifier for $event searches', async ({ event, kind }) => {
   const since = '2026-07-26T00:00:00.000Z';
   const until = '2026-07-26T06:00:00.000Z';
-  const run = vi.fn(async () => JSON.stringify({ items: [] }));
+  const run = vi.fn(async (_executable: string, _args: readonly string[]) => JSON.stringify({ items: [] }));
   await new GithubPoller({ run }).poll('acme', 'demo', {
     ...definition,
     events: [event],
