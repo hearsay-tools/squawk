@@ -1,5 +1,6 @@
 import { classifyProviderError } from '../../core/provider-error.ts';
-import { readHistoryTextAsync } from '../../runs/history-file.ts';
+import { linesFromEnd } from '../../runs/event-history.ts';
+import { openHistorySource } from '../../runs/history-file.ts';
 import type { RunEvent } from '../../runs/store.ts';
 import { topLevelAssistantText } from '../../runs/task-result-builder.ts';
 
@@ -12,19 +13,12 @@ export interface BriefConversation {
   assistant: Said[];
 }
 
+interface ReadLimits { operatorBytes: number; assistant: number }
+
 /** The lines this reader parses: the rest of a transcript, tool output above all, stays unparsed. */
 const RELEVANT = /"type":"(?:user-message|text|tool-call|error)"|"kind":"message"/;
 /** Both streams hold a message, so more entries are read than are returned. */
 const ASSISTANT_READ = 40;
-
-/** The lines of `text` from the last to the first. */
-function* linesFromEnd(text: string): Generator<string> {
-  for (let end = text.length; end > 0;) {
-    const start = text.lastIndexOf('\n', end - 1) + 1;
-    if (end > start) yield text.slice(start, end);
-    end = start - 1;
-  }
-}
 
 function parsed(line: string): RunEvent | undefined {
   try { return JSON.parse(line) as RunEvent; } catch { return undefined; }
@@ -50,10 +44,14 @@ function withoutRepeats(entries: ReadonlyArray<Said & { v1: boolean }>, max: num
  *  `sent` is the message that the launch itself sends: a launch that starts again records it again, so each
  *  newest message with its text is left out. */
 export async function readBriefConversation(
-  dataDir: string, runId: string, limits: { operatorBytes: number; assistant: number }, sent?: RunEvent,
+  dataDir: string, runId: string, limits: ReadLimits, sent?: RunEvent,
 ): Promise<BriefConversation | undefined> {
-  const transcript = await readHistoryTextAsync(dataDir, runId);
-  if (transcript === undefined) return undefined;
+  const source = await openHistorySource(dataDir, runId);
+  if (!source) return undefined;
+  try { return await conversationIn(linesFromEnd(source), limits, sent); } finally { await source.close(); }
+}
+
+async function conversationIn(lines: AsyncIterable<string>, limits: ReadLimits, sent?: RunEvent): Promise<BriefConversation> {
   const operator: Said[] = [];
   const assistant: Array<Said & { v1: boolean }> = [];
   const errors: string[] = [];
@@ -61,7 +59,7 @@ export async function readBriefConversation(
   const isSent = (said: string) => operator.length === 0 && said === sentText;
   let worked = false;
   let operatorBytes = 0;
-  for (const line of linesFromEnd(transcript)) {
+  for await (const line of lines) {
     if (worked && operatorBytes >= limits.operatorBytes && assistant.length >= ASSISTANT_READ) break;
     if (!RELEVANT.test(line)) continue;
     const event = parsed(line);

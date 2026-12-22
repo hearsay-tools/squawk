@@ -1,6 +1,7 @@
 import { TranscriptProjection } from '../core/cockpit-places/transcript.ts';
 import { createInterface } from 'node:readline';
 import { Readable } from 'node:stream';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { z } from 'zod';
 
 import {
@@ -393,6 +394,18 @@ async function* reverseLineChunks(source: HistorySource, startPosition = source.
     suffix = split.prefix;
     yield { lines: split.lines, position, suffix, totalBytesRead };
   }
+}
+
+/** The lines of a transcript from the last to the first, read in chunks as the caller asks for more.
+ *  Other work runs between chunks, also when a decoded archive gives each one without a wait. */
+export async function* linesFromEnd(source: HistorySource): AsyncGenerator<string> {
+  let first: Buffer<ArrayBufferLike> = Buffer.alloc(0);
+  for await (const { lines, suffix } of reverseLineChunks(source)) {
+    first = suffix;
+    for (const line of lines.reverse()) yield line.text;
+    await nextTurn();
+  }
+  if (first.length > 0) yield first.toString('utf8');
 }
 
 function recordLineOffset(offsets: Map<number, number>, seq: number, offset: number): void {
