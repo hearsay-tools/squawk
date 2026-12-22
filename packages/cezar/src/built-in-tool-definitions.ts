@@ -1,5 +1,5 @@
 import { prLifecycle } from './workflows/run/wait-kind-registry.ts';
-import { askErrorMessage, askInvalidInput, ciErrorMessage, doneErrorMessage, doneInvalidInput, reportInvalidInput, reportOversized, waitInvalidInput } from './ci-wait/errors.ts';
+import { actionInvalidInput, askErrorMessage, askInvalidInput, ciErrorMessage, doneErrorMessage, doneInvalidInput, reportInvalidInput, reportOversized, waitInvalidInput } from './ci-wait/errors.ts';
 
 import { squawkActionAnswerSchema, squawkActionRequestSchema } from '@open-mercato/cezar-contract/cards';
 import { squawkReportAnswerSchema, taskReportSchema } from '@open-mercato/cezar-contract/task-report';
@@ -40,7 +40,7 @@ export const coreAgentTools: AgentToolDefinition[] = [
       h.action ? await h.action(input, signal) : unavailable('Action tool unavailable in this session.'),
     )),
     maxBodyBytes: 262_144,
-    invalid: error => invalid(error.issues[0]?.message ?? 'Invalid squawk_action arguments.'),
+    invalid: error => invalid(actionInvalidInput(error)),
     oversized: () => invalid('The arguments exceed 256 KiB.'),
     unavailable: () => unavailable('Action tool unavailable in this session.') },
   { ...metadata(REPORT_TOOL, squawkReportAnswerSchema, formatReportTool),

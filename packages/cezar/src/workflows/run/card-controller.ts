@@ -49,6 +49,7 @@ import type { RunModuleContext } from './types.ts';
 import type { WaitEngine } from './wait-engine.ts';
 import { isQuestionPending } from './human-waits.ts';
 import { reconcileSubmittingAskQuestionCard } from './question-card-bridge.ts';
+import { cardAttachmentRefusal } from './card-attachments.ts';
 import {
   attachBlockingCardToBarrier,
   barrierReferencedCardIds,
@@ -245,11 +246,12 @@ export class CardController {
   ): SupervisorCard {
     const { matched, kindDef, payload, blocking, notify, pr } = validated;
     if (matched) {
-      const { context: _prevContext, pr: _prevPr, ...base } = matched;
+      const { context: _prevContext, attachments: _prevAttachments, pr: _prevPr, ...base } = matched;
       return {
         ...base,
         title: request.title,
         ...(request.context !== undefined ? { context: request.context } : {}),
+        ...(request.attachments?.length ? { attachments: request.attachments } : {}),
         payload,
         blocking,
         notify,
@@ -267,6 +269,7 @@ export class CardController {
       phase: 'open',
       title: request.title,
       ...(request.context !== undefined ? { context: request.context } : {}),
+      ...(request.attachments?.length ? { attachments: request.attachments } : {}),
       payload,
       ...(pr ? { pr } : {}),
       createdAt: now,
@@ -285,6 +288,10 @@ export class CardController {
     const initial = this.validateSetRequest(initialRun, request);
     if (!initial.ok) return initial;
 
+    if (request.attachments?.length) {
+      const refused = await cardAttachmentRefusal(this.context.store, initialRun.id, request.attachments);
+      if (refused) return { ok: false, answer: { ok: false, ...refused, open_cards: openCardsOf(initialRun) } };
+    }
     const createCtx = this.createContext(initialRun);
     if (initial.kindDef.checkCreate) {
       const check = await initial.kindDef.checkCreate(initial.payload, createCtx);

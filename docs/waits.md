@@ -290,6 +290,12 @@ Squawk returns `squawk_ask` answers together once all blocking cards have been
 answered or cleared. An answer to a live native question goes straight to the
 runner, even when other cards are still open.
 
+An agent can attach evidence to a question or another card: a picture, a table,
+a checklist, a short Markdown note or a link to a published file. It publishes a
+picture or file first with `hsq artifact publish`. A card takes at most six
+attachments and 16 KiB in total. If the file is deleted later, the card shows
+"Attachment no longer available" and you can still answer it.
+
 An agent can withdraw its own question with `squawk_action` (clear) or by
 passing the card ID to `squawk_cancel_wait`. It can use the shared wait ID only
 if that question is the only open blocking card. A native runner question that

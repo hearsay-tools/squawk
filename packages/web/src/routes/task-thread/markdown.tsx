@@ -102,6 +102,10 @@ const SHIKI_THEME: [typeof SYN_THEME, typeof SYN_THEME] = [SYN_THEME, SYN_THEME]
 const STREAMDOWN_CONTROLS = { code: { copy: true, download: false }, table: false, mermaid: false } as const
 const TASK_REHYPE_PLUGINS = [...Object.values(defaultRehypePlugins), markTaskLinks]
 
+/** Without `raw`, Streamdown shows an HTML tag as the text it is. */
+const { raw: _raw, ...literalHtmlPlugins } = defaultRehypePlugins
+const LITERAL_HTML_REHYPE_PLUGINS = [...Object.values(literalHtmlPlugins), markTaskLinks]
+
 const MESSAGE_REHYPE_PLUGINS = [...TASK_REHYPE_PLUGINS, markTaskMentions]
 
 interface MdastNode {
@@ -251,6 +255,8 @@ let markdownInstances = 0
  * image (a published snapshot has no live directory to resolve against). The diff's Markdown
  * preview (hearsay-tools/cezarion#1012) passes one that resolves repository paths only. Pass a
  * stable function: the memo compares it by identity.
+ *
+ * `literalHtml` shows HTML tags as typed instead of parsing the allowed ones.
  */
 export const Markdown = memo(function Markdown({
   children,
@@ -259,6 +265,7 @@ export const Markdown = memo(function Markdown({
   inline = false,
   document = false,
   imageSrc,
+  literalHtml = false,
 }: {
   children: string
   sentAt?: string | undefined
@@ -266,6 +273,7 @@ export const Markdown = memo(function Markdown({
   inline?: boolean
   document?: boolean
   imageSrc?: ((src: string) => string | null) | undefined
+  literalHtml?: boolean
 }) {
   const fileContext = useContext(TaskFileContext)
   const contextual = useMemo(() => {
@@ -316,7 +324,7 @@ export const Markdown = memo(function Markdown({
       plugins={STREAMDOWN_PLUGINS}
       shikiTheme={SHIKI_THEME}
       {...defined({
-        rehypePlugins: sentAt ? MESSAGE_REHYPE_PLUGINS : fileContext ? TASK_REHYPE_PLUGINS : undefined,
+        rehypePlugins: literalHtml ? LITERAL_HTML_REHYPE_PLUGINS : sentAt ? MESSAGE_REHYPE_PLUGINS : fileContext ? TASK_REHYPE_PLUGINS : undefined,
         remarkPlugins: fileContext || (document && imageSrc) ? contextual.remark : breaks ? HARD_BREAKS : undefined,
         allowedElements: inline ? INLINE_ELEMENTS : undefined,
         unwrapDisallowed: inline || undefined,

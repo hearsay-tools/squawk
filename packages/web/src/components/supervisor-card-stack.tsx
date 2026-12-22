@@ -4,6 +4,7 @@ import type { ApiRun, CardField, CardUiDescriptor, SupervisorCard } from '@open-
 import { toSupervisorCardSummary } from '@open-mercato/cezar-api-client/contract/cards'
 import { useDismissRunCard, useSubmitRunCard } from '@/api/queries'
 import {
+  CardAttachments,
   CardDockReadyContext,
   CardViewErrorBoundary,
   StandaloneAskView,
@@ -572,6 +573,11 @@ function cardArticleAttrs(card: SupervisorCard, viewId: string, busy: boolean) {
   } as const
 }
 
+/** Fields and attachments stand below the title line, and the card's buttons follow them. */
+function hasContentBelowTitle({ card, fields }: Pick<CardViewProps<unknown>, 'card' | 'fields'>): boolean {
+  return fields.length > 0 || Boolean(card.attachments?.length)
+}
+
 function DockCardShell({
   view,
   viewProps,
@@ -603,6 +609,7 @@ function DockCardShell({
   const dismissLabel = ui?.dismissLabel?.trim() || 'Dismiss'
   const allowDismiss = !card.blocking
   const ViewOpen = view.Open
+  const actionsBelow = actionView || hasContentBelowTitle(cardViewProps)
   const actions = (
     <CardActionButtons
       cardTitle={card.title}
@@ -646,13 +653,14 @@ function DockCardShell({
                 {card.context ? <CardContext context={card.context} sentAt={contextSentAt} /> : null}
               </div>
             </div>
-            {fields.length === 0 ? actions : null}
+            {actionsBelow ? null : actions}
           </div>
         )}
 
+        <CardAttachments attachments={card.attachments} runId={run.id} projectId={cardViewProps.projectId} />
         <ViewOpen {...cardViewProps} viewProps={viewProps} />
 
-        {actionView || fields.length > 0 ? (
+        {actionsBelow ? (
           <div
             data-slot="card-actions"
             className={cn(

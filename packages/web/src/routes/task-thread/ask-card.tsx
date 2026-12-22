@@ -187,7 +187,7 @@ export function AskCard({
     return (
       <div className="flex flex-col gap-3">
         {inlineContext}
-        <ReadOnlyAsk ask={ask} runId={run.id} supervisorNotified={supervisorNotified} />
+        <ReadOnlyAsk ask={ask} runId={run.id} attachmentCount={askAttachmentCount(run, ask)} supervisorNotified={supervisorNotified} />
       </div>
     )
   }
@@ -523,6 +523,13 @@ function revealStep(card: HTMLElement | null) {
   card?.querySelector('[data-slot="ask-step-start"]')?.scrollIntoView({ block: 'nearest' })
 }
 
+/** The number of attachments on the question card that records this ask. */
+function askAttachmentCount(run: ApiRun, ask: ThreadAsk): number {
+  const card = run.cards?.find(({ id, payload }) =>
+    id === ask.id || payload.askRequestId === ask.id || (ask.askSeq !== undefined && payload.askSeq === ask.askSeq))
+  return card?.attachments?.length ?? 0
+}
+
 /** A card-backed draft uses the card id, even when the question does not block the task.
  *  Standalone asks have no card to select; link only if the wait shows a question. */
 function askContextHref(run: ApiRun, draftKey: string): string | undefined {
@@ -581,7 +588,8 @@ function PendingAskContent({
   useOnHostRecover(() => {
     setActionErrorState((current) => (current?.clearOnHostRecovery ? undefined : current))
   })
-  const contextHref = surface === 'decision-zone' && ask.context ? askContextHref(run, draftKey) : undefined
+  const attachmentCount = askAttachmentCount(run, ask)
+  const contextHref = surface === 'decision-zone' && (ask.context || attachmentCount > 0) ? askContextHref(run, draftKey) : undefined
   const stepLabel = state.onCommentStep ? 'Comment (optional)' : `${state.stepIndex + 1} of ${state.questions.length}`
   const folded = fold?.folded === true
   const stopControl = (
@@ -616,6 +624,7 @@ function PendingAskContent({
           stepLabel={stepLabel}
           showModeSwitch={showModeSwitch}
           contextHref={contextHref}
+          attachmentCount={attachmentCount}
           onShowOrigin={onShowOrigin}
           compact={compact}
           supervisorNotified={supervisorNotified}
@@ -637,6 +646,7 @@ function OpenPendingAsk({
   stepLabel,
   showModeSwitch,
   contextHref,
+  attachmentCount,
   onShowOrigin,
   compact,
   supervisorNotified,
@@ -651,6 +661,7 @@ function OpenPendingAsk({
   stepLabel: string
   showModeSwitch: boolean
   contextHref: string | undefined
+  attachmentCount: number
   onShowOrigin: (() => void) | undefined
   compact: boolean
   supervisorNotified: boolean
@@ -671,6 +682,7 @@ function OpenPendingAsk({
         showModeSwitch={showModeSwitch}
         stepLabel={stepLabel}
         contextHref={contextHref}
+        attachmentCount={attachmentCount}
         onShowOrigin={contextHref === undefined ? onShowOrigin : undefined}
         compact={compact}
         onFold={onFold}

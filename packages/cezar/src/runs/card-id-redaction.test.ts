@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SupervisorCard } from '@open-mercato/cezar-contract';
+import type { CardAttachment, SupervisorCard } from '@open-mercato/cezar-contract';
 import { REDACTED } from '../core/secret-redaction.ts';
 import { RunStore } from './store.ts';
 
@@ -38,6 +38,22 @@ describe('RunStore question card ids', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('redacts the text of every attachment and keeps its artifact ids', () => {
+    const store = RunStore.open(dir, { keepLive: true });
+    const run = store.createRun({ title: 'card', workflow: 'quick-task', task: 't', steps: [] });
+    const artifact = { runId: run.id, artifactId: UUID(9) };
+    const attachments = (text: string): CardAttachment[] => [
+      { type: 'image', artifact, alt: text },
+      { type: 'table', columns: [text], rows: [[text]] },
+      { type: 'checklist', items: [{ text, checked: true }] },
+      { type: 'markdown', text },
+      { type: 'artifact', artifact, label: text },
+    ];
+    store.updateRun(run.id, { cards: [{ ...questionCard(1, ASK_ID), attachments: attachments(`see ${KEY}`) }] });
+    expect(store.getRun(run.id)?.cards?.[0]?.attachments).toEqual(attachments(`see ${REDACTED}`));
+    store.close();
   });
 
   it('keeps askRequestId intact through write and reopen while a key in the same card is redacted', () => {

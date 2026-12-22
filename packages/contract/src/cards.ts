@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ASK_LIMITS } from './ask-schema.ts';
+import { cardAttachmentsInputSchema, cardAttachmentsSchema } from './card-attachments.ts';
 import { DEFAULT_PULL_REQUEST_HOST, pullRequestUrlParts } from './pull-request-urls.ts';
 
 /**
@@ -155,6 +156,7 @@ export const supervisorCardSchema = z.object({
   phase: cardPhaseSchema,
   title: z.string().min(1).max(CARD_TITLE_MAX),
   context: z.string().max(CARD_CONTEXT_MAX).optional(),
+  attachments: cardAttachmentsSchema.optional(),
   payload: z.record(z.string(), z.unknown()),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -225,6 +227,7 @@ export const squawkActionSetSchema = z.object({
   title: z.string().trim().min(1).max(CARD_TITLE_MAX),
   key: z.string().trim().min(1).max(CARD_KEY_MAX).optional(),
   context: z.string().max(CARD_CONTEXT_MAX).optional(),
+  attachments: cardAttachmentsInputSchema.optional(),
   payload: z.record(z.string(), z.unknown()).optional(),
   blocking: z.boolean().optional(),
   notify: cardNotifySchema.optional(),
@@ -257,6 +260,7 @@ export const squawkActionErrorCodeSchema = z.enum([
   'blocking_unsupported',
   'unsupported_forge',
   'pr_not_mergeable',
+  'attachment_not_found',
   'unavailable',
 ]);
 export type SquawkActionErrorCode = z.infer<typeof squawkActionErrorCodeSchema>;

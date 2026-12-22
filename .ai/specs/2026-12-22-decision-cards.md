@@ -1,5 +1,5 @@
 # Decision cards
-Status: draft
+Status: active
 
 ## Goal
 
@@ -111,7 +111,7 @@ max 16 KiB per card in total (UTF-8, JSON-encoded), inside the existing 256 KiB 
 | `image` | `artifact`, `alt` | PNG, JPEG, WebP, GIF |
 | `table` | `columns`, `rows` | 6 columns, 20 rows, 200 characters a cell |
 | `checklist` | `items: { text, checked }` | 12 items, 200 characters |
-| `markdown` | `text` | 4 KB, inline Markdown, no HTML |
+| `markdown` | `text` | 4 KB, block Markdown such as lists, no HTML, no images |
 | `artifact` | `artifact`, `label` | Link to a published artifact |
 
 - An artifact ref is `{ runId, artifactId }` (`contract/src/artifacts.ts:12–20`): one published
@@ -119,8 +119,9 @@ max 16 KiB per card in total (UTF-8, JSON-encoded), inside the existing 256 KiB 
   Squawk checks ownership and existence; else `attachment_not_found`.
 - An artifact deleted later (retention, worker history deletion) draws as "Attachment no longer
   available".
-- One shared cockpit component draws attachments under every view, including the generic grid and the
-  question card. No raw HTML, no external image URLs ([VISION](../../VISION.md)).
+- One shared cockpit component draws attachments for every view, including the generic grid and the
+  question card, between the context and the answer controls; the Session dock links to them for a
+  question. No raw HTML, no external image URLs ([VISION](../../VISION.md)).
 - Native questions (a runner's own ask tool) take no attachments.
 
 ## 3. The `review_threads` card
