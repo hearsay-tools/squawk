@@ -120,7 +120,7 @@ function detailsFor(entry: InstalledPluginEntry, failure?: FailedPlugin): Instal
 export function listPlugins(report: PluginLoadReport, home: Pick<Home, 'pluginsManifest'> | undefined): PluginListReport {
   const read = home === undefined ? undefined : readPluginsManifest(home);
   const entries = read?.kind === 'ok' ? read.manifest.plugins : {};
-  const entryOf = (plugin: LoadedPlugin | FailedPlugin) => plugin.source === 'installed' ? entries[plugin.name] : undefined;
+  const entryOf = (plugin: LoadedPlugin | FailedPlugin) => plugin.source === 'installed' && Object.hasOwn(entries, plugin.name) ? entries[plugin.name] : undefined;
   return {
     ...report,
     loaded: report.loaded.map(plugin => { const entry = entryOf(plugin); return entry ? { ...plugin, installed: detailsFor(entry) } : plugin; }),

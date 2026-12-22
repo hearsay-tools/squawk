@@ -234,23 +234,56 @@ async function stageNpm(spec: string, stage: string, root: string, { run, env }:
   return { kind: 'npm', spec, resolvedName: packed.name, integrity };
 }
 
+/** The declared runtime dependencies that `<root>/node_modules/` does not ship. */
+function missingDependencies(root: string, dependencies: Record<string, unknown>): string[] {
+  return Object.keys(dependencies).filter(name => !existsSync(join(root, 'node_modules', ...name.split('/'), 'package.json')));
+}
+
 /**
- * Install the runtime `dependencies` of a staged package with scripts off. A package without
- * dependencies, or one that ships its own `node_modules/`, runs no npm. npm runs in a sibling
- * folder that holds only the package name, version and dependencies, so no file of the plugin
- * (its scripts or its `.npmrc`) reaches npm; the result moves into `<root>/node_modules/`.
- * Returns whether npm ran.
+ * A dependency spec for the sibling npm folder: a relative `file:` path is made absolute against
+ * the package root, where the file ships. Every other spec is passed as written.
+ */
+function rootedSpec(root: string, spec: unknown): unknown {
+  if (typeof spec !== 'string' || !spec.startsWith('file:')) return spec;
+  const path = spec.slice('file:'.length);
+  return isAbsolute(path) ? spec : `file:${resolve(root, path)}`;
+}
+
+/**
+ * Move each top-level package of `from` (a `node_modules/` folder) into `to`, one scope level
+ * deep. A package that `to` already ships stays as shipped.
+ */
+function mergeModules(from: string, to: string): void {
+  mkdirSync(to, { recursive: true });
+  for (const name of readdirSync(from)) {
+    const source = join(from, name);
+    const target = join(to, name);
+    if (name.startsWith('@') && lstatSync(source).isDirectory() && existsSync(target)) mergeModules(source, target);
+    else if (!existsSync(target)) renameSync(source, target);
+  }
+}
+
+/**
+ * Install the runtime `dependencies` of a staged package that `<root>/node_modules/` does not
+ * already ship, with scripts off. A package without dependencies, or one that ships all of them,
+ * runs no npm. npm runs in a sibling folder that holds only the package name, version and the
+ * missing dependencies (relative `file:` specs made absolute against the package root), so no
+ * file of the plugin (its scripts or its `.npmrc`) reaches npm. The installed packages move into
+ * `<root>/node_modules/`; a package the plugin ships keeps its shipped copy. Returns whether npm ran.
  */
 export async function installRuntimeDependencies(root: string, packageJson: Record<string, unknown>, { run, env }: StageOptions): Promise<boolean> {
-  const dependencies = packageJson.dependencies;
-  if (typeof dependencies !== 'object' || dependencies === null || Object.keys(dependencies).length === 0) return false;
-  if (existsSync(join(root, 'node_modules'))) return false;
+  const declared = packageJson.dependencies;
+  if (typeof declared !== 'object' || declared === null) return false;
+  const dependencies = declared as Record<string, unknown>;
+  const missing = missingDependencies(root, dependencies);
+  if (missing.length === 0) return false;
   const work = join(dirname(root), 'deps');
   mkdirSync(work, { recursive: true });
-  writeFileSync(join(work, 'package.json'), JSON.stringify({ name: packageJson.name, version: packageJson.version, private: true, dependencies }));
+  const install = Object.fromEntries(missing.map(name => [name, rootedSpec(root, dependencies[name])]));
+  writeFileSync(join(work, 'package.json'), JSON.stringify({ name: packageJson.name, version: packageJson.version, private: true, dependencies: install }));
   await run('npm', ['install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', '--no-bin-links', '--workspaces=false'],
     { cwd: work, env: npmEnv(env) });
-  if (existsSync(join(work, 'node_modules'))) renameSync(join(work, 'node_modules'), join(root, 'node_modules'));
+  if (existsSync(join(work, 'node_modules'))) mergeModules(join(work, 'node_modules'), join(root, 'node_modules'));
   rmSync(work, { recursive: true, force: true });
   return true;
 }

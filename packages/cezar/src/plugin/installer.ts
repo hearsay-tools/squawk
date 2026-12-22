@@ -198,6 +198,11 @@ function commitManifest(home: Home, change: (current: PluginsManifest) => Plugin
   new HomeStore(home).writeJson(home.pluginsManifest, next);
 }
 
+/** The entry of `id`. Reads own keys only, so an id such as `constructor` never names an inherited property. */
+export function installedEntry(manifest: PluginsManifest, id: string): InstalledPluginEntry | undefined {
+  return Object.hasOwn(manifest.plugins, id) ? manifest.plugins[id] : undefined;
+}
+
 function withEntry(manifest: PluginsManifest, entry: InstalledPluginEntry): PluginsManifest {
   return { schemaVersion: 1, plugins: { ...manifest.plugins, [entry.id]: entry } };
 }
@@ -391,7 +396,7 @@ function notInstalled(context: PluginCommandContext, id: string, verb: 'update' 
 
 function assertInstallableId(context: PluginCommandContext, manifest: PluginsManifest, id: string): void {
   if (bundledIds(context).includes(id)) throw new PluginCommandError(`"${id}" is the id of a bundled plugin. Choose another id with --name <id>.`);
-  if (manifest.plugins[id]) throw new PluginCommandError(`Plugin "${id}" is already installed. Run \`hsq plugins update ${id}\` to update it.`);
+  if (installedEntry(manifest, id)) throw new PluginCommandError(`Plugin "${id}" is already installed. Run \`hsq plugins update ${id}\` to update it.`);
   const manual = join(context.home.plugins, id);
   if (existsSync(manual)) throw new PluginCommandError(`"${id}" is a manual plugin folder at ${manual}. Choose another id with --name <id>.`);
 }
@@ -465,7 +470,7 @@ function activateRelease(context: PluginCommandContext, id: string, candidate: C
 function rollBackRelease(context: PluginCommandContext, id: string, activated: Activated): void {
   if (!activated.created) return;
   const read = readPluginsManifest(context.home);
-  if (read.kind === 'ok' && read.manifest.plugins[id]?.releaseDir === activated.releaseDir) return;
+  if (read.kind === 'ok' && installedEntry(read.manifest, id)?.releaseDir === activated.releaseDir) return;
   removeTree(context.home, activated.path);
   removeIfEmpty(dirname(activated.path));
   removeIfEmpty(dirname(dirname(activated.path)));
@@ -536,7 +541,7 @@ async function installCandidate(context: PluginCommandContext, candidate: Candid
   assertInstallableId(context, readManifestForMutation(context.home), id);
   await decideTrust(context, options.yes === true, id, candidate);
   const entry = await activateAndCommit(context, id, candidate, (current, next) => {
-    if (current.plugins[id]) throw new PluginCommandError(`Plugin "${id}" was installed while this command ran; nothing changed.`);
+    if (installedEntry(current, id)) throw new PluginCommandError(`Plugin "${id}" was installed while this command ran; nothing changed.`);
     return withEntry(current, next);
   });
   return resultFor(entry);
@@ -586,7 +591,7 @@ async function updateCandidate(context: PluginCommandContext, previous: Installe
   if (candidate.digest === previous.digest) return { id, outcome: 'unchanged', version: previous.version, digest: previous.digest };
   await decideTrust(context, yes, id, candidate, previous);
   const entry = await activateAndCommit(context, id, candidate, (current, next) => {
-    const now = current.plugins[id];
+    const now = installedEntry(current, id);
     if (!now || now.releaseDir !== previous.releaseDir || now.digest !== previous.digest) {
       throw new PluginCommandError(`Plugin "${id}" changed while this command ran; nothing changed.`);
     }
@@ -619,10 +624,10 @@ export async function updatePlugins(id: string | undefined, options: { readonly 
   assertSplitHome(context.home);
   return withPluginsLock(context, async () => {
     const manifest = readManifestForMutation(context.home);
-    if (id !== undefined && !manifest.plugins[id]) throw notInstalled(context, id, 'update');
+    if (id !== undefined && !installedEntry(manifest, id)) throw notInstalled(context, id, 'update');
     const warn = warnOnce(context);
     cleanBeforeCommand(context, warn);
-    const entries = id !== undefined ? [manifest.plugins[id]!] : Object.values(manifest.plugins).sort((a, b) => (a.id < b.id ? -1 : 1));
+    const entries = id !== undefined ? [installedEntry(manifest, id)!] : Object.values(manifest.plugins).sort((a, b) => (a.id < b.id ? -1 : 1));
     const results: UpdateResult[] = [];
     for (const entry of entries) results.push(await updateOne(context, entry, options.yes === true));
     if (results.some(result => result.outcome === 'updated')) prunePluginReleases(context.home, warn);
@@ -647,7 +652,7 @@ export async function removePlugin(id: string, context: PluginCommandContext): P
   assertSplitHome(context.home);
   return withPluginsLock(context, async () => {
     const manifest = readManifestForMutation(context.home);
-    if (!manifest.plugins[id]) throw notInstalled(context, id, 'remove');
+    if (!installedEntry(manifest, id)) throw notInstalled(context, id, 'remove');
     cleanOrphanStages(context.home);
     commitManifest(context.home, current => withoutEntry(current, id));
     const pruned = prunePluginReleases(context.home, line => context.io.err(line));

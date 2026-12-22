@@ -216,6 +216,31 @@ describe('hsq plugins install: every source form', () => {
     expect(Object.keys(manifestOf(home))).toEqual(['hello']);
   });
 
+  it('an id that names an Object property, such as `constructor`, is a plain id: not installed until installed', async () => {
+    const home = Home.sandbox(storeRoot());
+    await expect(updatePlugins('constructor', {}, context(home))).rejects.toThrow(/No installed plugin is named "constructor"/);
+    await expect(removePlugin('constructor', context(home))).rejects.toThrow(/No installed plugin is named "constructor"/);
+    expect((await installPlugin(writePlugin(join(work, 'greeter')), { yes: true, name: 'constructor' }, context(home))).id).toBe('constructor');
+    expect(await updatePlugins('constructor', {}, context(home))).toMatchObject([{ id: 'constructor', outcome: 'unchanged' }]);
+    expect(await removePlugin('constructor', context(home))).toEqual({ id: 'constructor', kept: [], pruneSkipped: false });
+  });
+
+  it('a .tgz that ships some dependencies gets the missing ones from npm, including a relative file: dependency in the package', async () => {
+    const home = Home.sandbox(storeRoot());
+    const dependency = writePlugin(join(work, 'vendored'), { name: 'vendored', packageJson: { type: 'commonjs', main: 'index.js' }, files: { 'index.js': 'module.exports = 1;' } });
+    const folder = writePlugin(join(work, 'greeter'), {
+      packageJson: { dependencies: { shipped: '^1.0.0', vendored: 'file:./vendor/vendored-1.0.0.tgz' } },
+      files: { 'node_modules/shipped/package.json': JSON.stringify({ name: 'shipped', version: '1.0.0' }) },
+    });
+    mkdirSync(join(folder, 'vendor'));
+    packFolder(dependency, join(folder, 'vendor', 'vendored-1.0.0.tgz'));
+    const result = await installPlugin(packFolder(folder, join(work, 'greeter-1.0.0.tgz')), { yes: true }, context(home));
+    const release = releasePath(home, result);
+    expect(JSON.parse(readFileSync(join(release, 'node_modules', 'shipped', 'package.json'), 'utf8'))).toEqual({ name: 'shipped', version: '1.0.0' });
+    expect(readFileSync(join(release, 'node_modules', 'vendored', 'index.js'), 'utf8')).toBe('module.exports = 1;');
+    expect(pluginTreeDigest(release)).toBe(result.digest);
+  }, 60_000);
+
   it('refuses a legacy home, where installed and manual plugins would share one folder', async () => {
     const home = Home.sandbox(storeRoot(), { layout: 'legacy' });
     await expect(installPlugin(writePlugin(join(work, 'greeter')), { yes: true }, context(home))).rejects.toThrow(/legacy layout/);
