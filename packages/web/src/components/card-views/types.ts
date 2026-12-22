@@ -56,6 +56,9 @@ export interface CardViewDefinition<P = unknown> {
   /** `dock`: the dock draws the card's context and attachments above the view. `own`: the view draws
    *  its attachments, or links to them. Every view shows them before its controls. */
   frame: 'dock' | 'own'
+  /** True for a `dock` view that draws the context and the attachments itself, so it can put its own
+   *  content before them. The dock then draws only the title and the buttons. */
+  drawsContent?: boolean | undefined
   /** Return false when required host data is missing so `cardViewFor` falls back to `fields`. */
   canRender?: ((card: SupervisorCard, host: CardViewHost | undefined) => boolean) | undefined
   /** True when `card` already represents the surface's pending `host.ask`. */

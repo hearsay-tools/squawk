@@ -1,4 +1,5 @@
 import { CodedTitle } from '@/components/squawk-code'
+import { useRef } from 'react'
 import { Link } from 'react-router'
 import { DEFAULT_PULL_REQUEST_HOST } from '@open-mercato/cezar-api-client/contract/pull-request-urls'
 import { Count, RelativeTime } from '@/components/data-primitives'
@@ -55,9 +56,10 @@ function TaskHeading({ item, count }: { item: Decision; count: number }) {
   )
 }
 
-function RowActions({ item, active, cardProps }: {
+function RowActions({ item, active, onReview, cardProps }: {
   item: Decision
   active: boolean
+  onReview: () => void
   cardProps: { projectId: string; runId: string; onResolved: () => void; onStale: () => void }
 }) {
   if (active) return null
@@ -78,7 +80,7 @@ function RowActions({ item, active, cardProps }: {
           }}
         />
       ) : null}
-      {quickCard ? <CardQuickAction {...cardProps} cardId={quickCard.id} /> : null}
+      {quickCard ? <CardQuickAction {...cardProps} cardId={quickCard.id} onReview={onReview} /> : null}
     </div>
   )
 }
@@ -148,7 +150,13 @@ function DecisionRow({ item, selection, refresh }: Controls & { item: Decision }
   const headline = isQuestionPreview ? row.card!.preview! : row.title
   const subPreview = !isQuestionPreview && !active ? row.card?.preview : undefined
   const timestamp = row.card?.createdAt ?? group.since
+  const toggleRef = useRef<HTMLButtonElement>(null)
   const toggle = () => selection.select(active ? '' : item.key)
+  // The button that opened the card leaves with the closed row, so focus moves to the row's own toggle.
+  const review = () => {
+    toggleRef.current?.focus()
+    selection.select(item.key)
+  }
   return (
     <div
       data-slot="needs-you-row"
@@ -164,6 +172,7 @@ function DecisionRow({ item, selection, refresh }: Controls & { item: Decision }
         )}
       >
         <button
+          ref={toggleRef}
           type="button"
           aria-expanded={active}
           onClick={toggle}
@@ -190,7 +199,7 @@ function DecisionRow({ item, selection, refresh }: Controls & { item: Decision }
           ) : null}
           <RowMeta row={row} active={active} isQuestionPreview={isQuestionPreview} timestamp={timestamp} />
         </button>
-        <RowActions item={item} active={active} cardProps={cardProps} />
+        <RowActions item={item} active={active} onReview={review} cardProps={cardProps} />
       </div>
       {active ? <ExpandedBody item={item} cardProps={cardProps} /> : null}
     </div>

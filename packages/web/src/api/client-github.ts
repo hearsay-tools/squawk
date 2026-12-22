@@ -7,6 +7,7 @@ import type {
   GithubMergeMethod,
   GithubMergeResponse,
   GithubPrChangesData,
+  GithubPrFactsResponse,
   GithubPrMergeStateResponse,
   GithubRefStatusData,
   GithubSearchData,
@@ -205,6 +206,24 @@ export async function getGithubPrMergeState(
       init(opts),
     ),
     `/github/prs/${number}/merge-state`,
+  ).catch(denied)
+}
+
+/** What Squawk reads about a PR for its merge card. `projectId` is the card's, when it is not the active one. */
+export async function getGithubPrFacts(
+  number: number,
+  params: { refresh?: boolean; projectId?: string | undefined } = {},
+  opts?: ReadOptions,
+): Promise<GithubPrFactsResponse> {
+  return unwrap(
+    await cez.api.v1.p[':projectId'].github.prs[':number'].facts.$get(
+      {
+        param: { projectId: params.projectId ?? queryScope(), number: String(number) },
+        query: { refresh: params.refresh ? '1' : undefined },
+      },
+      init(opts),
+    ),
+    `/github/prs/${number}/facts`,
   ).catch(denied)
 }
 

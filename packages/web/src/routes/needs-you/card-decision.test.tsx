@@ -22,7 +22,11 @@ const checklist: CardUiDescriptor = { view: { id: 'checklist' }, fields: [], sub
 const questions = [{ header: 'Target', question: 'Deploy where?', options: [{ label: 'East' }, { label: 'West' }] }]
 const base = '/api/v1/p/acme/runs/r'
 
+/** A brief with nothing for the operator to judge: the merge is one click. */
+const settled = { summary: 'Fixes the export.', verified: [{ how: 'Unit tests' }] }
+
 function mount(card: SupervisorCard, ui: CardUiDescriptor, mode: 'quick' | 'open' | 'standalone', refusal?: Response) {
+  const onReview = vi.fn()
   const props = {
     projectId: 'acme', runId: 'r', cardId: mode === 'standalone' ? undefined : id,
     onStale: vi.fn(), onResolved: vi.fn(),
@@ -52,14 +56,14 @@ function mount(card: SupervisorCard, ui: CardUiDescriptor, mode: 'quick' | 'open
   })
   const client = createQueryClient()
   render(<MemoryRouter><QueryClientProvider client={client}>
-    {mode === 'quick' ? <CardQuickAction {...props} /> : <CardDecision {...props} />}
+    {mode === 'quick' ? <CardQuickAction {...props} onReview={onReview} /> : <CardDecision {...props} />}
   </QueryClientProvider></MemoryRouter>)
   const refresh = (next: SupervisorCard, descriptor: CardUiDescriptor) => act(async () => {
     run.cards = [next]
     run.cardUis = { [next.id]: descriptor }
     await client.invalidateQueries({ queryKey: ['acme', 'runs', 'detail', 'r'] })
   })
-  return { ...props, writes, refresh, client, reads: () => reads }
+  return { ...props, onReview, writes, refresh, client, reads: () => reads }
 }
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -78,7 +82,7 @@ it('opens one checklist item without a strip, sibling or blocking dismissal', as
 
 it.each(['manual', 'merge_pr'])('submits a closed %s through its project card endpoint', async kind => {
   const label = kind === 'manual' ? 'Done' : 'Merge'
-  const row = mount({ ...manual, kind, authority: kind === 'manual' ? 'supervisor' : 'operator' }, { fields: [], submitLabel: label }, 'quick')
+  const row = mount({ ...manual, kind, payload: kind === 'manual' ? {} : { brief: settled }, authority: kind === 'manual' ? 'supervisor' : 'operator' }, { fields: [], submitLabel: label }, 'quick')
   fireEvent.click(await screen.findByRole('button', { name: new RegExp(label) }))
   await waitFor(() => expect(row.onResolved).toHaveBeenCalledOnce())
   expect(row.writes).toHaveBeenCalledWith(`${base}/cards/${id}/submit`, {})
@@ -117,7 +121,7 @@ it('never treats a card-backed ask as a standalone answer', async () => {
   expect(screen.queryByRole('button', { name: 'Write a reply' })).toBeNull()
 })
 
-const merge = { ...manual, kind: 'merge_pr', authority: 'operator', pr: { owner: 'acme', repo: 'app', number: 12 } } satisfies SupervisorCard
+const merge = { ...manual, kind: 'merge_pr', authority: 'operator', payload: { brief: settled }, pr: { owner: 'acme', repo: 'app', number: 12 } } satisfies SupervisorCard
 const mergeUi = (target: string): CardUiDescriptor => ({
   fields: [{ type: 'text', id: 'prUrl', label: 'PR URL', required: true, defaultValue: target }],
   submitLabel: 'Merge',
@@ -157,14 +161,34 @@ it('removes controls when another operator has already submitted the item', asyn
 })
 
 it('hides the quick action if the merge defaults change while the row is mounted', async () => {
-  const target = { ...merge, pr: undefined, payload: { prNumber: 12 } }
+  const target = { ...merge, pr: undefined, payload: { prNumber: 12, brief: settled } }
   const descriptor = (number: number): CardUiDescriptor => ({
     fields: [{ type: 'text', id: 'prNumber', label: 'PR number', required: true, defaultValue: String(number) }],
   })
   const row = mount(target, descriptor(12), 'quick')
   expect(await screen.findByRole('button', { name: /Merge/ })).toBeTruthy()
-  await row.refresh({ ...target, payload: { prNumber: 13 } }, descriptor(13))
+  await row.refresh({ ...target, payload: { prNumber: 13, brief: settled } }, descriptor(13))
   await waitFor(() => expect(screen.queryByRole('button', { name: /Merge/ })).toBeNull())
   expect(screen.queryByRole('button', { name: /Open/ })).toBeNull()
   expect(row.writes).not.toHaveBeenCalled()
+})
+
+it.each([
+  ['a decision for the operator', { brief: { ...settled, decide: ['The filter is on by default. Keep it on?'] } }],
+  ['no brief', {}],
+  ['a brief that cannot be read', { brief: { summary: '' } }],
+])('offers Review, not a one-click merge, for %s', async (_name, payload) => {
+  const row = mount({ ...merge, payload }, mergeUi('https://github.com/acme/app/pull/12'), 'quick')
+  fireEvent.click(await screen.findByRole('button', { name: 'Review: Verify rollout' }))
+  expect(row.onReview).toHaveBeenCalledOnce()
+  expect(screen.queryByRole('button', { name: /Merge/ })).toBeNull()
+  expect(row.writes).not.toHaveBeenCalled()
+})
+
+it('merges in one click when the brief leaves nothing to decide', async () => {
+  const row = mount({ ...merge, payload: { brief: { ...settled, decide: [] } } }, mergeUi('https://github.com/acme/app/pull/12'), 'quick')
+  fireEvent.click(await screen.findByRole('button', { name: 'Merge: Verify rollout' }))
+  await waitFor(() => expect(row.onResolved).toHaveBeenCalledOnce())
+  expect(row.onReview).not.toHaveBeenCalled()
+  expect(screen.queryByRole('button', { name: /Review/ })).toBeNull()
 })

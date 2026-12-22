@@ -129,6 +129,8 @@ export const queryKeys = {
   githubRefStatusOf: (projectId: string) => [projectId, 'github', 'ref-status'] as const,
   /** A PR's changed files. Scoped, so the same number in two projects is two entries. */
   githubPrChanges: (number: number) => [queryScope(), 'github', 'pr-changes', number] as const,
+  /** Led by the card's own project: the workspace page shows cards of several projects. */
+  githubPrFacts: (number: number, projectId?: string | undefined) => [projectId ?? queryScope(), 'github', 'pr-facts', number] as const,
   githubMergeState: (number: number) => [queryScope(), 'github', 'merge-state', number] as const,
   get openTargets() {
     return [queryScope(), 'open-targets'] as const
