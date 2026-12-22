@@ -7,21 +7,24 @@ import { literal, propertyName, unwrap } from './ast-syntax.ts';
  *
  * Static scope: production files under `features/github/`. The rule reads argument lists written as
  * an array: `[…, '<verb>', …]` after `pr`, `issue`, `repo` or a computed command word, and
- * `['search', …]`. Each must hold `--repo` or `-R`. After `pr` or `issue`, a verb that acts on one
- * item also takes, as its first argument, a URL or a value whose name ends in `url`. `repo` takes the
- * repository itself there. The rule reports the `{owner}` and `{repo}` placeholders of `gh api` too.
+ * `['search', …]`. Each must hold `--repo` or `-R`; the rule does not check that this word is an option
+ * and not the value of another one. After `pr` or `issue`, a verb that acts on one item also takes, as
+ * its first argument, a URL or a value whose name ends in `url`. `repo` takes the repository itself
+ * there. The rule reports the `{owner}` and `{repo}` placeholders of `gh api` too.
  * It does not check the variables of a GraphQL query, or a list built in steps.
  */
 
 const SCOPE = 'packages/cezar/src/features/github/';
 const TEST_FILE = /\.(?:test|testkit)\.ts$/;
 const COMMANDS = new Set(['pr', 'issue', 'repo', 'run', 'workflow', 'release', 'label']);
-const VERBS = new Set(['view', 'list', 'create', 'ready', 'merge', 'checks', 'edit', 'close', 'reopen', 'comment', 'review', 'diff', 'status', 'update-branch', 'rerun', 'cancel', 'watch', 'run', 'delete']);
-/** Commands whose items a URL can name, with the repository. A computed word is one of them. */
-const ITEM_COMMANDS = new Set(['pr', 'issue', undefined]);
+const VERBS = new Set(['view', 'list', 'create', 'ready', 'merge', 'checks', 'edit', 'close', 'reopen', 'comment', 'review', 'diff', 'status', 'update-branch', 'rerun', 'cancel', 'watch', 'run', 'delete', 'lock', 'unlock', 'pin', 'unpin', 'transfer', 'develop', 'revert', 'sync', 'set-default']);
+/** Commands whose items a URL can name, with the repository. */
+const ITEM_COMMANDS = new Set(['pr', 'issue']);
 /** Verbs whose first argument is no pull request or issue. */
 const VERBS_WITHOUT_ITEM = new Set(['create', 'list', 'status']);
-const PLACEHOLDER = /\{(?:owner|repo)\}/;
+/** One argument without a space: an endpoint or a field, not the text of a comment. */
+const PLACEHOLDER = /^\S*\{(?:owner|repo)\}\S*$/;
+const REPOSITORY_OPTION = /^(?:--repo(?:=|$)|-R)/;
 
 export const GH_COMMAND_REPOSITORY_MESSAGE =
   'Name the repository: --repo ghRepository(ref), or repos/${owner}/${repo} for gh api. Without it, gh reads the upstream of a fork (hearsay-tools/squawk#5728).';
@@ -38,6 +41,12 @@ function argumentStart(items: readonly EsNode[]): number {
   return verb < 0 ? -1 : verb + 1;
 }
 
+/** The text of a string or template, with each computed part as `*`. */
+function textOf(node: EsNode): string {
+  if (node.type !== 'TemplateLiteral') return literal(node) ?? '';
+  return children(node, 'quasis').map((part) => (part.value as { cooked?: string }).cooked ?? '').join('*');
+}
+
 function namesUrl(node: EsNode): boolean {
   if (literal(node)?.startsWith('https://')) return true;
   const value = unwrap(node);
@@ -47,13 +56,13 @@ function namesUrl(node: EsNode): boolean {
 
 function namesRepository(items: readonly EsNode[], start: number): boolean {
   const rest = items.slice(start);
-  if (rest.some((item) => ['--repo', '-R'].includes(literal(item) ?? ''))) return true;
+  if (rest.some((item) => REPOSITORY_OPTION.test(textOf(item)))) return true;
   const target = rest[0];
   if (target === undefined || target.type === 'SpreadElement') return false;
   const command = literal(items[start - 2]);
   if (command === 'repo') return !literal(target)?.startsWith('-');
   const verb = literal(items[start - 1]) ?? '';
-  return verb !== 'search' && ITEM_COMMANDS.has(command) && !VERBS_WITHOUT_ITEM.has(verb) && namesUrl(target);
+  return verb !== 'search' && ITEM_COMMANDS.has(command ?? '') && !VERBS_WITHOUT_ITEM.has(verb) && namesUrl(target);
 }
 
 export const ghCommandRepository: AstRule = {
@@ -71,8 +80,7 @@ export const ghCommandRepository: AstRule = {
         if (typeof node.value === 'string' && PLACEHOLDER.test(node.value)) report(node, GH_COMMAND_REPOSITORY_MESSAGE);
       },
       TemplateLiteral(node) {
-        const text = children(node, 'quasis').map((part) => (part.value as { cooked?: string }).cooked ?? '');
-        if (text.some((part) => PLACEHOLDER.test(part))) report(node, GH_COMMAND_REPOSITORY_MESSAGE);
+        if (PLACEHOLDER.test(textOf(node))) report(node, GH_COMMAND_REPOSITORY_MESSAGE);
       },
     };
   },

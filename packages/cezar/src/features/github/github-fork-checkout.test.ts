@@ -9,6 +9,8 @@ vi.mock('node:child_process', async original => ({
   execFile: (...args: unknown[]) => execFileMock(...args),
 }));
 import { __clearRepoHandleCacheForTests, createGithubProjectClient, githubCacheContext, type GithubProjectClient } from './github.ts';
+import { gitRemoteUrl } from './github-create-pr.ts';
+import { parseRemote } from '../../core/forge-registry.ts';
 
 /**
  * A fork checkout: `origin` is `me/app`, `upstream` is `them/app`, and both have an issue and a pull
@@ -82,6 +84,7 @@ function gh(args: string[]): string {
 function checkout(config: string): GithubProjectClient {
   mkdirSync(join(root, '.git'));
   writeFileSync(join(root, '.git', 'config'), config);
+  writeFileSync(join(root, '.git', 'shared.inc'), ORIGIN);
   return createGithubProjectClient({ repoRoot: root, remote });
 }
 
@@ -143,6 +146,7 @@ describe.each([
     expect(await client.prMergeState(7)).toMatchObject({ available: true, mergeState: { headSha: HEAD } });
     expect(await client.readyPR(7, { expectedHeadSha: HEAD, expectedHeadRef: 'fix/x' })).toMatchObject({ available: true });
     expect(await client.mergePR(7, { method: 'squash', expectedHeadSha: HEAD })).toMatchObject({ merged: true });
+    expect(calls.find(args => args[1] === 'ready')).toContain('github.com/me/app');
     expect(calls.find(args => args.includes('PUT'))).toContain('repos/me/app/pulls/7/merge');
   });
 
@@ -168,6 +172,18 @@ it('follows a changed origin with a client that is already open, also when git r
   writeFileSync(join(root, '.git', 'config'), ORIGIN.replace('me/app', 'new/app'));
   expect(client.cacheContextKey().key).not.toBe(before);
   expect(await client.list()).toMatchObject({ repo: 'new/app' });
+});
+
+it.each([
+  ['a rewrite rule', '[url "https://github.com/me/"]\n\tinsteadOf = https://github.com/them/\n[remote "origin"]\n\turl = https://github.com/them/app.git\n'],
+  ['an included file', '[include]\n\tpath = shared.inc\n'],
+])('reads origin as the real git resolves it through %s', async (_name, config) => {
+  execFileSync('git', ['init', '-q', root]);
+  writeFileSync(join(root, '.git', 'shared.inc'), ORIGIN);
+  writeFileSync(join(root, '.git', 'config'), `[core]\n\trepositoryformatversion = 0\n${config}`);
+  const resolved = parseRemote(gitRemoteUrl(root) ?? '');
+  expect(resolved).toEqual(remote);
+  expect(await createGithubProjectClient({ repoRoot: root, remote: resolved }).list()).toMatchObject({ repo: 'me/app' });
 });
 
 it.each([
