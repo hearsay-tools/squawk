@@ -162,6 +162,68 @@ describe('createPluginTestHost with the bundled Reports plugin', () => {
   });
 });
 
+describe('plugin test host server parity', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('gives route handlers and the kit one capability value, read from process.env', async () => {
+    const kit = await host(api => {
+      api.registerCapability({ name: 'gated', evaluate: ({ env }) => env.KIT_GATED_CAPABILITY === '1' });
+      api.registerCapability({ name: 'faulty', evaluate: () => { throw new Error('faulty capability'); } });
+      api.registerHttpRoute({ id: 'gated', method: 'GET', path: '/api/v1/gated', handle: (_request, context) => Response.json(context.server!.capabilities()) });
+    });
+    await kit.createProject();
+    const served = async () => (await kit.request('/api/v1/gated')).json() as Promise<Record<string, unknown>>;
+    vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    expect(await served()).toMatchObject({ gated: false });
+    expect(await served()).not.toHaveProperty('faulty');
+    expect(() => kit.capabilities()).toThrow("Capability 'faulty' failed in the cockpit server");
+
+    vi.stubEnv('KIT_GATED_CAPABILITY', '1');
+    expect(await served()).toMatchObject({ gated: true });
+  });
+
+  it('shares one publisher between subscriptions to one topic and stops it after the last close', async () => {
+    let starts = 0;
+    let stops = 0;
+    let publish: ((data: unknown) => void) | undefined;
+    const kit = await host(api => api.registerLiveTopic({
+      id: 'counter',
+      scope: 'workspace',
+      publisher: () => ({
+        snapshot: async () => ({ starts }),
+        start(send) { starts += 1; publish = send; return () => { stops += 1; }; },
+      }),
+    }));
+    const first = await kit.subscribeLiveTopic('counter:workspace');
+    const second = await kit.subscribeLiveTopic('counter:workspace');
+    expect([await first.next(), await second.next()]).toEqual([{ starts: 1 }, { starts: 1 }]);
+    publish!({ n: 1 });
+    expect([await first.next(), await second.next()]).toEqual([{ n: 1 }, { n: 1 }]);
+
+    first.close();
+    expect(stops).toBe(0);
+    second.close();
+    expect([starts, stops]).toEqual([1, 1]);
+    const third = await kit.subscribeLiveTopic('counter:workspace');
+    expect(await third.next()).toEqual({ starts: 2 });
+  });
+
+  it('finishes close() when a topic stop throws, then rejects with that error', async () => {
+    const calls: string[] = [];
+    const kit = await createPluginTestHost(api => {
+      api.registerLiveTopic({ id: 'faulty', scope: 'workspace', publisher: () => ({ snapshot: async () => 'snapshot', start: () => () => { throw new Error('stop failed'); } }) });
+      api.registerServerHook({ id: 'faulty-stop', onServerStop() { calls.push('stop'); } });
+    });
+    const project = await kit.createProject();
+    expect(await (await kit.subscribeLiveTopic('faulty:workspace')).next()).toBe('snapshot');
+
+    await expect(kit.close()).rejects.toThrow('stop failed');
+    expect(calls).toEqual(['stop']);
+    expect(existsSync(project.root)).toBe(false);
+    await expect(kit.close()).resolves.toBeUndefined();
+  });
+});
+
 describe('plugin test host isolation', () => {
   it('keeps two hosts in one test file apart', async () => {
     const first = await host();

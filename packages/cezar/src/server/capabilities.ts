@@ -1,4 +1,4 @@
-import { capabilitiesSealed, isBundledCapability, registeredCapabilities, type CapabilityContext } from '../core/capability-registry.ts';
+import { capabilitiesSealed, isBundledCapability, registeredCapabilities, type CapabilityContext, type CapabilityDefinition } from '../core/capability-registry.ts';
 import { productEnv, remoteEnvEnabled } from '../core/product-env.ts';
 /**
  * Server capabilities reported by `/api/health` — the UI hides what the server
@@ -142,10 +142,10 @@ function errorText(error: unknown): string {
   try { return String(error); } catch { return 'a thrown value with no string form'; }
 }
 
-function evaluatePluginCapabilities(ctx: CapabilityContext): Record<string, boolean> {
-  if (!capabilitiesSealed()) return {};
+function evaluatePluginCapabilities(ctx: CapabilityContext, definitions: readonly CapabilityDefinition[] | undefined): Record<string, boolean> {
+  if (!definitions && !capabilitiesSealed()) return {};
   const extra: Record<string, boolean> = {};
-  for (const capability of registeredCapabilities()) {
+  for (const capability of definitions ?? registeredCapabilities()) {
     try {
       const value: unknown = capability.evaluate(ctx);
       if ((typeof value === 'object' || typeof value === 'function') && value !== null && typeof (value as PromiseLike<unknown>).then === 'function') {
@@ -168,8 +168,9 @@ function evaluatePluginCapabilities(ctx: CapabilityContext): Record<string, bool
 }
 
 export function resolveCapabilities(env?: NodeJS.ProcessEnv, bindHost?: string): Capabilities;
-export function resolveCapabilities(env: NodeJS.ProcessEnv | undefined, bindHost: string | undefined, port: number | undefined, home: Home): Capabilities;
-export function resolveCapabilities(env: NodeJS.ProcessEnv = process.env, bindHost?: string, port?: number, home?: Home): Capabilities {
+/** `definitions` replaces the sealed capability registry for isolated tests. */
+export function resolveCapabilities(env: NodeJS.ProcessEnv | undefined, bindHost: string | undefined, port: number | undefined, home: Home, definitions?: readonly CapabilityDefinition[]): Capabilities;
+export function resolveCapabilities(env: NodeJS.ProcessEnv = process.env, bindHost?: string, port?: number, home?: Home, definitions?: readonly CapabilityDefinition[]): Capabilities {
   const loopbackBind = isLoopbackHost(bindHost);
   const localHandoff = !remoteEnvEnabled(env) && loopbackBind;
   // The host file is read only where it can matter: a remote cockpit bound to loopback.
@@ -177,7 +178,7 @@ export function resolveCapabilities(env: NodeJS.ProcessEnv = process.env, bindHo
   const hideAllUsage = productEnv('HIDE_TOKEN_METRICS', env) === '1';
   const tokenUsageMetrics = !hideAllUsage && productEnv('HIDE_TOKEN_USAGE', env) !== '1';
   const costMetrics = !hideAllUsage && productEnv('HIDE_COST', env) !== '1';
-  const { automations, preview, ...otherPluginCapabilities } = evaluatePluginCapabilities({ env, bindHost, port, home });
+  const { automations, preview, ...otherPluginCapabilities } = evaluatePluginCapabilities({ env, bindHost, port, home }, definitions);
   return {
     ...otherPluginCapabilities,
     localHandoff,

@@ -2,14 +2,14 @@
  * The server test kit for plugins, `@hearsay-tools/squawk/plugin/test` (spec
  * 2026-12-21-installable-plugins § 6.1, ADR 0087). `createPluginTestHost` runs one plugin's setup
  * against a private staging api and serves what it registered from an isolated cockpit app: a
- * sandbox Home and project in a new temp directory, its own run store, and route and server-hook
- * lists passed to `createApp`. It never registers into, checks or seals the process-wide
+ * sandbox Home and project in a new temp directory, its own run store, and route, live topic,
+ * server-hook and capability lists passed to `createApp`. It never registers into, checks or seals the process-wide
  * registries, and never reads or writes the real Squawk home.
  *
  * The host has no HTTP listener: `cockpitOrigin` resolves to `''` and `onServerStart` does not run.
- * Server hooks, route bundles and topic publishers run as they run for an installed plugin; the
- * kit itself evaluates capabilities, navigation, task tabs, screens and components from the
- * staged definitions. A host serves one project.
+ * Server hooks, route bundles, topic publishers and capabilities run as they run for an installed
+ * plugin; the kit itself evaluates navigation, task tabs, screens and components from the staged
+ * definitions. Everything reads `process.env`, as the product does. A host serves one project.
  *
  * The kit does not yet run the product's registration validation, so a definition the product
  * rejects can pass in the kit (hearsay-tools/squawk#5673).
@@ -45,8 +45,6 @@ export type { CockpitTaskTabGroup };
 
 /** Options of `createPluginTestHost`. */
 export interface PluginTestHostOptions {
-  /** The environment capabilities, navigation and task tabs read. Defaults to an empty environment. */
-  readonly env?: NodeJS.ProcessEnv | undefined;
   /** The Squawk version route bundles see. Defaults to `'0.0.0-test'`. */
   readonly version?: string | undefined;
 }
@@ -88,7 +86,7 @@ export interface PluginTestLiveTopic {
   readonly frames: readonly unknown[];
   /** The next frame this subscription has not returned yet; waits for it when none is held. */
   next(): Promise<unknown>;
-  /** Stops the publisher. Further frames are dropped. */
+  /** Detaches this subscription; the last one to close stops the topic's shared publisher. Further frames are dropped. */
   close(): void;
 }
 
@@ -101,14 +99,19 @@ export interface PluginTestHost {
   updateRunTitle(runId: string, title: string): Promise<PluginTestRun>;
   /** Calls the cockpit app as a loopback client, for example `/api/v1/p/<project id>/reports`. */
   request(path: string, init?: RequestInit): Promise<Response>;
-  /** Subscribes to `<id>:project:<project id or default>` or `<id>:workspace`. */
+  /** Subscribes to `<id>:project:<project id or default>` or `<id>:workspace`. Subscriptions to one name share one publisher. */
   subscribeLiveTopic(topic: string): Promise<PluginTestLiveTopic>;
   taskTabs(runId: string): Promise<CockpitTaskTabGroup[]>;
   navigation(): CockpitNavigationItem[];
+  /** The plugin's capabilities as the cockpit server evaluates them from `process.env`. */
   capabilities(): Record<string, boolean>;
   screens(): readonly CockpitScreenDefinition[];
   components(): readonly CockpitComponentDefinition[];
-  /** Stops the server hooks, closes the run store and removes every temp folder. Safe to call twice. */
+  /**
+   * Closes every subscription, stops the server hooks, closes the run store and removes every
+   * temp folder. Each step runs even when an earlier one throws; the errors reject the call after
+   * cleanup. Safe to call twice.
+   */
   close(): Promise<void>;
 }
 
@@ -159,30 +162,50 @@ function wireFrame(data: unknown): unknown {
   return encoded === undefined ? undefined : JSON.parse(encoded);
 }
 
-/** Snapshot first, then each publish held while it resolved, then live publishes: the socket hub's order. */
-function subscribe(publisher: LiveTopicPublisher): PluginTestLiveTopic {
+/** One subscriber of a shared topic: its publishes wait in `held` until its snapshot arrives. */
+interface TopicSubscriber {
+  held: unknown[] | undefined;
+  deliver(data: unknown): void;
+}
+
+/** One running publisher per topic name, shared by its subscribers, as in the socket hub. */
+interface SharedTopic {
+  readonly publisher: LiveTopicPublisher;
+  readonly subscribers: Set<TopicSubscriber>;
+  stop: (() => void) | undefined;
+}
+
+/**
+ * Attaches one subscriber in the socket hub's order: the first subscriber starts the publisher,
+ * each subscriber reads its own snapshot first, then the publishes held while it resolved, then
+ * live publishes. The last close stops the publisher and calls `onEmpty`.
+ */
+function attach(shared: SharedTopic, onEmpty: () => void): PluginTestLiveTopic {
   const frames: unknown[] = [];
-  const held: unknown[] = [];
   const waiters: Array<() => void> = [];
   let cursor = 0;
-  let snapshotDone = false;
   let closed = false;
-  const deliver = (frame: unknown) => {
-    frames.push(frame);
-    for (const wake of waiters.splice(0)) wake();
+  const subscriber: TopicSubscriber = {
+    held: [],
+    deliver(data) {
+      frames.push(wireFrame(data));
+      for (const wake of waiters.splice(0)) wake();
+    },
   };
-  const stop = publisher.start(data => {
-    if (closed) return;
-    const frame = wireFrame(data);
-    if (snapshotDone) deliver(frame);
-    else held.push(frame);
+  shared.subscribers.add(subscriber);
+  shared.stop ??= shared.publisher.start(data => {
+    for (const each of shared.subscribers) {
+      if (each.held) each.held.push(data);
+      else each.deliver(data);
+    }
   });
   const release = (snapshot: unknown[]) => {
-    snapshotDone = true;
+    const held = subscriber.held ?? [];
+    subscriber.held = undefined;
     if (closed) return;
-    for (const frame of [...snapshot, ...held.splice(0)]) deliver(frame);
+    for (const data of [...snapshot, ...held]) subscriber.deliver(data);
   };
-  void publisher.snapshot().then(data => release([wireFrame(data)]), () => release([]));
+  void shared.publisher.snapshot().then(data => release([data]), () => release([]));
   return {
     frames,
     async next() {
@@ -192,7 +215,12 @@ function subscribe(publisher: LiveTopicPublisher): PluginTestLiveTopic {
     close() {
       if (closed) return;
       closed = true;
-      stop();
+      shared.subscribers.delete(subscriber);
+      if (shared.subscribers.size > 0) return;
+      const stop = shared.stop;
+      shared.stop = undefined;
+      onEmpty();
+      stop?.();
     },
   };
 }
@@ -203,12 +231,6 @@ function parseTopic(topic: string): { id: string; scope: 'workspace' } | { id: s
   const project = /^([^:]+):project:(.+)$/.exec(topic);
   if (project) return { id: project[1]!, scope: 'project', projectId: project[2]! };
   throw new Error(`Live topic '${topic}' is not '<id>:project:<project id>' or '<id>:workspace'.`);
-}
-
-function evaluateCapability(capability: CapabilityDefinition, home: Home, env: NodeJS.ProcessEnv): boolean {
-  const value: unknown = capability.evaluate({ env, bindHost: '127.0.0.1', home });
-  if (typeof value !== 'boolean') throw new Error(`Capability '${capability.name}' evaluate must return a boolean.`);
-  return value;
 }
 
 interface Served {
@@ -224,9 +246,9 @@ class TestHost implements PluginTestHost {
   readonly #staged: Staged;
   readonly #root: string;
   readonly #home: Home;
-  readonly #env: NodeJS.ProcessEnv;
   readonly #version: string;
   readonly #topics = new Set<PluginTestLiveTopic>();
+  readonly #shared = new Map<string, Promise<SharedTopic>>();
   #project: OpenProject | undefined;
   #served: Served | undefined;
   #closed = false;
@@ -235,7 +257,6 @@ class TestHost implements PluginTestHost {
     this.#staged = staged;
     this.#root = realpathSync(mkdtempSync(join(tmpdir(), 'hsq-plugin-test-')));
     this.#home = Home.sandbox(join(this.#root, 'home'));
-    this.#env = options.env ?? {};
     this.#version = options.version ?? '0.0.0-test';
   }
 
@@ -291,11 +312,15 @@ class TestHost implements PluginTestHost {
     const definition = this.#staged.registerLiveTopic.find(item => item.id === name.id && item.scope === name.scope);
     if (!definition) throw new Error(`The plugin registers no live topic for '${topic}'.`);
     const { context } = this.#serve();
-    const publisher = definition.scope === 'workspace'
-      ? definition.publisher(context)
-      : await definition.publisher(this.#topicProject(topic, name.scope === 'project' ? name.projectId : ''), context);
-    if (!publisher) throw new Error(`Live topic '${topic}' has no publisher for this project.`);
-    const subscription = subscribe(publisher);
+    let pending = this.#shared.get(topic);
+    if (!pending) {
+      pending = this.#sharedTopic(topic, definition, name.scope === 'project' ? name.projectId : '', context);
+      this.#shared.set(topic, pending);
+      pending.catch(() => { if (this.#shared.get(topic) === pending) this.#shared.delete(topic); });
+    }
+    const shared = await pending;
+    this.#assertOpen();
+    const subscription = attach(shared, () => { if (this.#shared.get(topic) === pending) this.#shared.delete(topic); });
     this.#topics.add(subscription);
     return subscription;
   }
@@ -307,18 +332,23 @@ class TestHost implements PluginTestHost {
     const pages = this.#staged.registerCockpitScreen.flatMap(screen => screen.scope === 'project' ? [screen.route] : []);
     const paths = new Set(this.#staged.registerHttpRoute.flatMap(route => route.kind !== 'bundle' && route.method === 'GET' ? [route.path] : []));
     const entries = this.#staged.registerCockpitTaskTab.map(definition => taskTabEntry(definition, paths, pages));
-    return evaluateTaskTabEntries(entries, this.#bootHandle(), freezeTaskSummary(run), this.#env, undefined, COCKPIT_TASK_TAB_TIMEOUT_MS);
+    return evaluateTaskTabEntries(entries, this.#bootHandle(), freezeTaskSummary(run), process.env, undefined, COCKPIT_TASK_TAB_TIMEOUT_MS);
   }
 
   navigation(): CockpitNavigationItem[] {
     return this.#staged.registerCockpitNavigation
-      .filter((item: CockpitNavigationDefinition) => isPlaceEnabled('Cockpit navigation', item.id, item.enabled, this.#env))
+      .filter((item: CockpitNavigationDefinition) => isPlaceEnabled('Cockpit navigation', item.id, item.enabled, process.env))
       .map(({ enabled: _enabled, ...item }) => structuredClone(item))
       .sort(byOrderAndId);
   }
 
   capabilities(): Record<string, boolean> {
-    return Object.fromEntries(this.#staged.registerCapability.map(item => [item.name, evaluateCapability(item, this.#home, this.#env)]));
+    const served = this.#serve().context.capabilities();
+    return Object.fromEntries(this.#staged.registerCapability.map(({ name }) => {
+      const value = served[name];
+      if (value === undefined) throw new Error(`Capability '${name}' failed in the cockpit server; it has no value.`);
+      return [name, value];
+    }));
   }
 
   screens(): readonly CockpitScreenDefinition[] {
@@ -332,13 +362,21 @@ class TestHost implements PluginTestHost {
   async close(): Promise<void> {
     if (this.#closed) return;
     this.#closed = true;
+    const errors: unknown[] = [];
+    const attempt = (step: () => void) => {
+      try { step(); } catch (error) { errors.push(error); }
+    };
     try {
-      for (const topic of this.#topics) topic.close();
-      if (this.#served) serverAppLifecycle(this.#served.app)?.onServerStop();
-      this.#project?.store.close();
+      for (const topic of this.#topics) attempt(() => topic.close());
+      const served = this.#served;
+      if (served) attempt(() => serverAppLifecycle(served.app)?.onServerStop());
+      const project = this.#project;
+      if (project) attempt(() => project.store.close());
     } finally {
       rmSync(this.#root, { recursive: true, force: true });
     }
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1) throw new AggregateError(errors, 'The plugin test host closed with errors.');
   }
 
   #assertOpen(): void {
@@ -355,6 +393,14 @@ class TestHost implements PluginTestHost {
     const boot = this.#serve().context.projects.boot;
     if (!boot) throw new Error('Call createProject() first.');
     return boot;
+  }
+
+  async #sharedTopic(topic: string, definition: LiveTopicDefinition, projectId: string, context: ServerPluginContext): Promise<SharedTopic> {
+    const publisher = definition.scope === 'workspace'
+      ? definition.publisher(context)
+      : await definition.publisher(this.#topicProject(topic, projectId), context);
+    if (!publisher) throw new Error(`Live topic '${topic}' has no publisher for this project.`);
+    return { publisher, subscribers: new Set(), stop: undefined };
   }
 
   #topicProject(topic: string, projectId: string): ServerProjectHandle {
@@ -375,6 +421,7 @@ class TestHost implements PluginTestHost {
       httpRoutes: this.#staged.registerHttpRoute as readonly HttpRouteDefinition[],
       liveTopics: this.#staged.registerLiveTopic as readonly LiveTopicDefinition[],
       serverHooks: [capture, ...this.#staged.registerServerHook],
+      capabilities: this.#staged.registerCapability as readonly CapabilityDefinition[],
     });
     if (!context) throw new Error('The cockpit app ran no server hooks.');
     this.#served = { app, context };
