@@ -9,7 +9,6 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { setTimeout as realDelay } from 'node:timers/promises';
 import { expect, vi } from 'vitest';
 import type { CellBody } from './parity-partition.testkit.ts';
 import { HARNESS_ADAPTERS, driveSeam, promptFor } from './harness-parity-core.testkit.ts';
@@ -18,10 +17,11 @@ import { withOwnedInputRun } from './worker-parity-core.testkit.ts';
 import { NO_WAIT_NO_REPLY_NOTE, NO_WAIT_NUDGE_NOTE } from '../workflows/run.ts';
 import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 import { waitForProduct } from '../workflows/fixture-manager.testkit.ts';
+import { capturedTimers, waitForCell } from './workflow-cell-waits.testkit.ts';
 
 function replyObservationClock() {
-  return observationClock(delay => delay === 300 &&
-    /\bat (?:[^ (\n]+\.)?armNoWaitNudgeReplyTimer \(/.test(new Error().stack ?? ''));
+  const reply = capturedTimers((delay, stack) => delay === 300 && /\bat (?:[^ (\n]+\.)?armNoWaitNudgeReplyTimer \(/.test(stack));
+  return { clock: observationClock(reply.capture), armed: reply.on };
 }
 
 // A plain park must stay outside the pool even when its default exemption would hide it.
@@ -29,16 +29,6 @@ function expectParkedOutsidePool(semaphore: WorkspaceSemaphore): void {
   const limit = vi.spyOn(semaphore, 'maxMonitoringSessions').mockReturnValue(0);
   try { expect(semaphore.busy()).toBe(0); }
   finally { limit.mockRestore(); }
-}
-
-// Poll native process/store signals while the product's reply clock is frozen.
-async function waitForNativeContent(ready: () => boolean): Promise<void> {
-  const deadline = Date.now() + 10_000;
-  while (!ready()) {
-    if (Date.now() > deadline) throw new Error(`Native reply signal missing: ${ready.toString()}`);
-    // bound: real I/O poll; fake time must not advance until native content arrives.
-    await realDelay(10);
-  }
 }
 
 // The no-wait nudge absorbed the final-message nudge (hearsay-tools/cezarion#1234): these rows pin
@@ -111,10 +101,11 @@ const ROW_CELLS: Record<string, (backend: string) => CellBody> = {
     const semaphore = new WorkspaceSemaphore({ home: testHome() });
     await withOwnedInputRun(backend, 'silent-tail-no-reply', async ({ store, manager, runId }) => {
       const startSeq = store.eventLog.readEvents(runId).length;
-      const clock = replyObservationClock();
+      const { clock, armed } = replyObservationClock();
       try {
         manager.enqueueOwnedRun(runId);
-        await waitForNativeContent(() => clock.captured === 1 && clock.pending === 1);
+        // The product arms its frozen reply timer once the native turn ends; no fake time passes here.
+        await waitForCell(manager, store, () => clock.captured === 1 && clock.pending === 1, { on: [armed] }, 10_000);
         expect(nudgeNotes(store.eventLog.readEvents(runId).slice(startSeq))).toHaveLength(1);
         expect(store.getRun(runId)?.status).toBe('running');
         expect(semaphore.busy()).toBe(1);

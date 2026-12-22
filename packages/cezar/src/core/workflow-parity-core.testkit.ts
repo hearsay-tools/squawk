@@ -21,6 +21,8 @@ import { RunManager } from '../workflows/run.ts';
 import { type WorkflowDef } from '../workflows/types.ts';
 import type { WorkspaceSemaphore } from '../workspace/semaphore.ts';
 import { HARNESS_ADAPTERS, promptFor, type ScenarioName } from './harness-parity-core.testkit.ts';
+import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
+import { cellSignal, waitForCell } from './workflow-cell-waits.testkit.ts';
 import { observationClock } from './observation-clock.testkit.ts';
 
 const execFileAsync = promisify(execFile);
@@ -34,7 +36,7 @@ const SINGLE_STEP: WorkflowDef = {
 };
 
 export interface RunObservation {
-  /** Every status the run passed through, in order. A row can then assert a
+  /** Every status a store write gave the run until it settled, in order. A row can then assert a
    *  state was never ENTERED, not merely that it is not the final one — which
    *  is what #53/#54 need, since the bug was a transient park. */
   readonly statuses: readonly string[];
@@ -83,7 +85,7 @@ export async function driveRun(
     /** Run in an isolated task worktree instead of in place (#917: worktree setup only runs
      *  there). Default false, which every earlier row relies on. */
     worktree?: boolean;
-    /** Runs after startRun, in parallel with the settle loop — inject a mid-turn follow-up (#486). */
+    /** Runs after startRun, in parallel with the settle wait — inject a mid-turn follow-up (#486). */
     during?: (context: { store: RunStore; manager: RunManager; runId: string }) => Promise<void>;
     /** Environment overrides restored after the run settles. */
     env?: Record<string, string>;
@@ -134,26 +136,25 @@ export async function driveRun(
       runner: backend,
       worktree: worktree === true,
     });
-    let duringError: unknown;
-    const duringWork = during
-      ? during({ store, manager, runId: started.id }).catch((err: unknown) => { duringError = err; })
-      : undefined;
-    const statuses: string[] = [];
     const record = () => store!.getRun(started.id);
-    const deadline = Date.now() + timeoutMs;
-    for (;;) {
-      if (duringError) break;
-      const current = record();
-      const status = current?.status;
+    const statuses: string[] = [];
+    const observe = (status: string | undefined) => {
       if (status !== undefined && statuses.at(-1) !== status) statuses.push(status);
-      if (settled(current)) break;
-      if (Date.now() > deadline) {
-        throw new Error(
-          `driveRun(${backend}, ${scenario}) never settled; statuses seen: ${statuses.join(' -> ')}`,
-        );
-      }
-      await new Promise((r) => setTimeout(r, 50));
-    }
+    };
+    observe(record()?.status);
+    const stopWrites = onRunWrite(store.lifecycle, run => { if (run.id === started.id) observe(run.status); });
+    let duringError: unknown;
+    // `settled` may read what `during` sets, which no store write reports.
+    const duringEnded = cellSignal();
+    const duringWork = during
+      ? during({ store, manager, runId: started.id }).catch((err: unknown) => { duringError = err; }).finally(duringEnded.fire)
+      : undefined;
+    try {
+      await waitForCell(manager, store, () => !!duringError || settled(record()), {
+        on: [duringEnded.on],
+        what: () => `driveRun(${backend}, ${typeof scenario === 'string' ? scenario : scenario.prompt}) never settled; statuses seen: ${statuses.join(' -> ')}; waited for ${settled}`,
+      }, timeoutMs);
+    } finally { stopWrites(); }
     if (duringWork) await duringWork;
     if (duringError) throw duringError;
     if (afterSettled) await afterSettled({ store, manager, runId: started.id });
