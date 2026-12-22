@@ -2,13 +2,14 @@
 import { randomUUID } from 'node:crypto'
 import type { PullRequestBrief, SupervisorCard } from '@open-mercato/cezar-api-client/contract/cards'
 import type { GithubPrFacts } from '@open-mercato/cezar-api-client/contract/github'
+import { reviewThreadFieldId, type CardThreadsResponse, type ReviewThreadsCardInput } from '@open-mercato/cezar-api-client/contract/review-threads'
 import { toRunSummary, type ApiRun } from '@open-mercato/cezar-api-client/contract/runs'
 import { makeRunRecord, RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { makeCardWait, makeHumanWait, makeSubagentWait, makeWorkerWait, WAIT_PHASE } from '@open-mercato/cezar-api-client/contract/wait-factories.testkit'
 
 export const ids = {
   permission: randomUUID(), question: randomUUID(), reply: randomUUID(), review: randomUUID(), release: randomUUID(),
-  target: randomUUID(), merge: randomUUID(), manual: randomUUID(),
+  target: randomUUID(), merge: randomUUID(), manual: randomUUID(), threads: randomUUID(),
 }
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
 const questions = [{ header: 'Region', question: 'Where should the rollout start?', options: [{ label: 'Dublin' }, { label: 'Sydney' }] }]
@@ -106,6 +107,40 @@ function tasks(decide?: string[]) {
   ]
 }
 
+const reviewThreads: ReviewThreadsCardInput = {
+  pr, expectedHeadSha: head, threads: [
+    { threadId: 'PRRT_totals', recommendation: 'resolve', fixCommit: head, proposedReply: 'Fixed. The totals row now has one line for each currency.' },
+    { threadId: 'PRRT_rounding', recommendation: 'return' },
+  ],
+}
+const discussion = `https://github.com/${pr.owner}/${pr.repo}/pull/${pr.number}#discussion_r`
+const threadsRead: CardThreadsResponse = {
+  available: true, url: `https://github.com/${pr.owner}/${pr.repo}/pull/${pr.number}`, state: 'open', headSha: head,
+  sync: { status: 'fresh', syncedAt: ago(1) },
+  threads: [
+    { state: 'read', threadId: 'PRRT_totals', isResolved: false, isOutdated: true, path: 'packages/export/csv-totals.ts', line: 48, commentCount: 2, comments: [
+      { id: 'C1', url: `${discussion}1`, author: 'reviewer-one', createdAt: ago(40), cut: false, text: '**The totals row adds two currencies.**\n\nA list with EUR and USD gets one sum. Give each currency its own line.' },
+      { id: 'C2', url: `${discussion}2`, author: 'reviewer-two', createdAt: ago(30), cut: false, text: 'I see the same in `monthlyTotals()`.' },
+    ] },
+    { state: 'read', threadId: 'PRRT_rounding', isResolved: false, isOutdated: false, path: 'packages/export/round.ts', line: 12, commentCount: 1, comments: [
+      { id: 'C3', url: `${discussion}3`, author: 'reviewer-one', createdAt: ago(35), cut: false, text: 'JPY has no decimals. This prints `1200.00`.' },
+    ] },
+  ],
+}
+
+function threadsTask(): ApiRun {
+  const threads = card(ids.threads, 'review_threads', 'Two findings on the billing export', { authority: 'operator', notify: 'always', pr, payload: reviewThreads })
+  return task(ids.release, 'Release billing exports', 35, { cards: [threads], cardUis: { [threads.id]: {
+    view: { id: 'review-threads', props: reviewThreads }, submitLabel: 'Send 2 choices', tabLabel: 'Review threads',
+    fields: reviewThreads.threads.flatMap(({ threadId, recommendation }) => [
+      { id: reviewThreadFieldId('choice', threadId), type: 'single_select' as const, label: threadId, required: true, defaultValue: recommendation,
+        options: ['resolve', 'return', 'leave'].map((value) => ({ value, label: value })) },
+      { id: reviewThreadFieldId('note', threadId), type: 'text' as const, label: 'Note', multiline: true },
+      { id: reviewThreadFieldId('seen', threadId), type: 'text' as const, label: 'Seen', required: true, advanced: true },
+    ]),
+  } } })
+}
+
 function history(run: ApiRun) {
   const lines = [
     { type: 'step-start', name: 'Do the task', kind: STEP_KIND.agent, iteration: 1 },
@@ -134,9 +169,9 @@ function bootProjectPath(bootProject: string) {
 }
 
 /** Each navigation gets a fresh copy. Only the boot project can read or settle a fixture task. */
-export function needsYouApi(bootProject: string, mode: 'settle' | 'capture' | 'partial' | 'decide') {
+export function needsYouApi(bootProject: string, mode: 'settle' | 'capture' | 'partial' | 'decide' | 'threads') {
   const decide = mode === 'decide' ? ['Old exports stay as they are. Is that acceptable?'] : undefined
-  const records = tasks(decide).slice(0, { capture: 3, partial: 0, settle: 5, decide: 3 }[mode])
+  const records = mode === 'threads' ? [threadsTask()] : tasks(decide).slice(0, { capture: 3, partial: 0, settle: 5, decide: 3 }[mode])
   const rows = records.map(run => ({ run, summary: toRunSummary(run), events: history(run) }))
   return `(() => {
     const rows = ${JSON.stringify(rows)};
@@ -161,6 +196,7 @@ export function needsYouApi(bootProject: string, mode: 'settle' | 'capture' | 'p
       const action = parts.join('/');
       if (init.method !== 'POST') {
         if (!action) return Response.json(run);
+        if (action === 'cards/${ids.threads}/threads') return Response.json(${JSON.stringify(threadsRead)});
         if (action === 'history-context') return Response.json({ contextEvents: events, asOfSeq: events.length });
         if (action === 'history') return Response.json({ events, asOfSeq: events.length, itemCount: events.length, liveCursor: 'latest', hasOlder: false });
         if (action === 'diff') return new Response('diff --git a/retry.ts b/retry.ts\\n--- a/retry.ts\\n+++ b/retry.ts\\n@@ -1 +1 @@\\n-const retries = 1\\n+const retries = 3\\n');

@@ -253,7 +253,8 @@ type SelectCardField = Extract<CardField, { type: 'single_select' | 'multi_selec
  * that takes no free text is the shared select (`OptionSelect`), with its label above and its value
  * the option's `value`. Every other choice (options with a `description`, `allowFreeText`, every
  * `multi_select`) is a row of option buttons, so a descriptor picks the form by its data and no view
- * draws a choice of its own.
+ * draws a choice of its own, except `review-threads`: its one fixed question for each thread is the
+ * shared `SegmentedControl`.
  */
 function CardSelectField({
   field,

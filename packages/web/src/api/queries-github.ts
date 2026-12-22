@@ -31,6 +31,7 @@ import {
   getGithubComments,
   getGithubItem,
   getGithubPrChanges,
+  getCardThreads,
   getGithubPrFacts,
   getGithubRefStatus,
   getGithubSearch,
@@ -348,6 +349,20 @@ export function useGithubPrFacts(number: number | undefined, projectId?: string 
     queryKey: queryKeys.githubPrFacts(number ?? 0, projectId),
     queryFn: ({ signal, client, queryKey }) => getGithubPrFacts(number!, { projectId, refresh: client.getQueryState(queryKey)?.isInvalidated === true }, { signal }),
     enabled: number !== undefined,
+    staleTime: 20_000,
+    refetchInterval: githubPoll,
+    retry: false,
+  })
+}
+
+/** The live threads of a `review_threads` card. A read after an invalidation bypasses the server's cache. */
+export function useCardThreads(
+  address: { projectId?: string | undefined; runId: string; hostId?: string | undefined },
+  { id, updatedAt }: { id: string; updatedAt: string },
+) {
+  return useQuery({
+    queryKey: queryKeys.cardThreads(address, id, updatedAt),
+    queryFn: ({ signal, client, queryKey }) => getCardThreads(address, id, { refresh: client.getQueryState(queryKey)?.isInvalidated === true }, { signal }),
     staleTime: 20_000,
     refetchInterval: githubPoll,
     retry: false,

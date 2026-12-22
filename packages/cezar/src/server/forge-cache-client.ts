@@ -47,6 +47,7 @@ import {
   readRefStatusThroughCache,
   type RefStatusReaderEnv,
 } from './forge-cache-ref-status.ts';
+import { isUnreadThread, readCardThreads, type CardThreadsRead } from './card-threads.ts';
 import { readForgePrFacts, type ForgePrFactsRead } from './forge-pr-facts.ts';
 import { ForgeCacheStore, type ForgeCacheEntry, type ForgeCacheKey } from './forge-cache-store.ts';
 import { resolveLiveProjectForge, type ProjectForge, type ProjectForgeResolver } from './project-forge.ts';
@@ -133,6 +134,7 @@ export class CachedForgeClient implements ForgeProjectClient {
   readonly prDiff?: NonNullable<ForgeProjectClient['prDiff']>;
   readonly prMergeState?: NonNullable<ForgeProjectClient['prMergeState']>;
   readonly prOverview?: NonNullable<ForgeProjectClient['prOverview']>;
+  readonly prReviewThreads?: NonNullable<ForgeProjectClient['prReviewThreads']>;
   readonly readyPR?: NonNullable<ForgeProjectClient['readyPR']>;
   readonly mergePR?: NonNullable<ForgeProjectClient['mergePR']>;
   readonly enqueuePR?: NonNullable<ForgeProjectClient['enqueuePR']>;
@@ -192,6 +194,7 @@ export class CachedForgeClient implements ForgeProjectClient {
       commitPullRequests?: ForgeProjectClient['commitPullRequests'];
       openPullRequests?: ForgeProjectClient['openPullRequests'];
       prOverview?: ForgeProjectClient['prOverview'];
+      prReviewThreads?: ForgeProjectClient['prReviewThreads'];
     };
     if (mutations.branchPushed) target.branchPushed = mutations.branchPushed;
     if (mutations.readyPR) target.readyPR = mutations.readyPR;
@@ -209,6 +212,7 @@ export class CachedForgeClient implements ForgeProjectClient {
     if (raw.commitPullRequests) target.commitPullRequests = (commits) => raw.commitPullRequests!(commits);
     if (raw.openPullRequests) target.openPullRequests = () => raw.openPullRequests!();
     if (raw.prOverview) target.prOverview = (number) => raw.prOverview!(number);
+    if (raw.prReviewThreads) target.prReviewThreads = (number, threadIds) => raw.prReviewThreads!(number, threadIds);
   }
 
   private cachedThread(raw: ForgeProjectClient, method: 'pullRequestComments' | 'issueComments'): ForgeProjectClient['pullRequestComments'] {
@@ -237,6 +241,21 @@ export class CachedForgeClient implements ForgeProjectClient {
       fetchLive: async () => ({ available: true, facts: await readForgePrFacts(this.projectForge, number) }),
       isPersistable: (value) => value.available && value.facts.head.available,
       unavailableReason: (value) => (value.available ? (value.facts.head.available ? undefined : value.facts.head.reason) : value.reason),
+    });
+  }
+
+  /** The threads of a review-threads card, for the cockpit. Kept only when each one could be read. */
+  cardThreads(number: number, threadIds: readonly string[], options?: { refresh?: boolean }): Promise<CardThreadsRead> {
+    return this.readCached<CardThreadsRead>({
+      method: 'cardThreads',
+      argsKey: JSON.stringify([number, ...threadIds]),
+      scope: 'item',
+      forceRefresh: options?.refresh === true,
+      freshTtlMs: DEFAULT_FRESH_TTL_MS,
+      unavailable: (reason) => ({ available: false, reason }),
+      fetchLive: () => readCardThreads(this.projectForge, number, threadIds),
+      isPersistable: (value) => value.available && !value.threads.some(isUnreadThread),
+      unavailableReason: (value) => (value.available ? value.threads.find(isUnreadThread)?.reason : value.reason),
     });
   }
 
@@ -736,6 +755,7 @@ function forwardPullRequestReads(raw: ForgeProjectClient, client: ForgeProjectCl
   if (raw.openPullRequests) client.openPullRequests = () => raw.openPullRequests!();
   if (raw.prDiff) client.prDiff = (number, opts) => raw.prDiff!(number, opts);
   if (raw.prOverview) client.prOverview = (number) => raw.prOverview!(number);
+  if (raw.prReviewThreads) client.prReviewThreads = (number, threadIds) => raw.prReviewThreads!(number, threadIds);
 }
 
 function forwardLiveReads(raw: ForgeProjectClient): ForgeProjectClient {

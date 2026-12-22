@@ -110,7 +110,7 @@ function ActionIntro({ tab, ask, hideHeader }: {
   )
 }
 
-/** Scope focus to the form, not a control of the context, an attachment, the live facts or the jump row. */
+/** Scope focus to the form, not a control of the context, an attachment, the live facts, a review comment or the jump row. */
 export function firstActionControl(root: Element): HTMLElement | null {
   const container = root.querySelector<HTMLElement>('[data-slot="action-view-card"]') ?? root
   const panel = linkedItem(container) ?? container
@@ -123,7 +123,7 @@ export function firstActionControl(root: Element): HTMLElement | null {
   }
   const controls = panel.querySelectorAll<HTMLElement>('button, input:not([type="hidden"]), textarea, select, summary, [contenteditable="true"]')
   for (const control of controls) {
-    if (!control.matches(':disabled') && !control.closest('[hidden], [inert], [data-slot="card-context"], [data-slot="card-attachments"], [data-slot="pr-brief"], [data-slot="pr-facts"], [data-slot="action-header"]')) {
+    if (!control.matches(':disabled') && !control.closest('[hidden], [inert], [data-slot="card-context"], [data-slot="card-attachments"], [data-slot="pr-brief"], [data-slot="pr-facts"], [data-slot="review-threads-now"], [data-slot="review-thread-text"], [data-slot="action-header"]')) {
       return control
     }
   }

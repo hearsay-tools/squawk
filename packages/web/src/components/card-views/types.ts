@@ -20,16 +20,21 @@ export interface CardViewHost {
   onAnswered?: (() => void) | undefined
 }
 
+export type CardValueAuthor = 'person' | 'view'
+
 /** Props passed by the dock to every registered card view's `Open` component. */
 export interface CardViewProps<P = unknown> {
   run: ApiRun
   projectId: string | undefined
+  /** The remote host that runs the task; absent for the active one. */
+  hostId?: string | undefined
   card: SupervisorCard
   fields: readonly CardField[]
   /** The label of the disclosure that holds the fields marked `advanced`; the `fields` view says "More options" without it. */
   advancedLabel?: string | undefined
   values: Record<string, unknown>
-  setValue(fieldId: string, next: unknown): void
+  /** A value that the view sets itself says `view`: the notice that the card changed then stays. */
+  setValue(fieldId: string, next: unknown, by?: CardValueAuthor): void
   submit(values?: Record<string, unknown>): Promise<string | undefined> | void
   submitLabel: string
   dismiss(): void
@@ -67,5 +72,7 @@ export interface CardViewDefinition<P = unknown> {
   fallbackFields?: ((card: SupervisorCard) => CardField[] | undefined) | undefined
   /** The name the dock tab and the card heading show, from the card and its live form values. */
   cardName?: ((card: SupervisorCard, values: Record<string, unknown>) => string) | undefined
+  /** What to tell the person about an accepted submit that did not take every answer. */
+  submittedNotice?: ((card: SupervisorCard) => string | undefined) | undefined
   Open: ComponentType<CardViewProps<P>>
 }

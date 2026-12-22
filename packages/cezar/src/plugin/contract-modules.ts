@@ -12,7 +12,7 @@ const modules = [
   'live-coordination', 'live-limits', 'model-choices', 'own-lookup', 'pending-ask', 'permissions', 'preview',
   'project-signal', 'projects', 'provider-requests', 'pull-request-urls', 'query-requests',
   'queued-messages', 'reference-status', 'repo', 'repo-info', 'repo-requests', 'report-title', 'reports',
-  'run-git', 'run-labels', 'run-limits', 'run-predicates', 'run-requests', 'run-search', 'run-status', 'runner',
+  'review-threads', 'run-git', 'run-labels', 'run-limits', 'run-predicates', 'run-requests', 'run-search', 'run-status', 'runner',
   'runner-install', 'runner-skills', 'runners', 'runs', 'scheduled-tasks', 'session-context', 'skills', 'spawn-grant',
   'task-options', 'task-report', 'task-result', 'task-wait', 'task-workspace', 'tool-display', 'ui-state-requests',
   'usage-limit-hold', 'version', 'wait-limits', 'wait-tools', 'waiting-on', 'waits', 'worker-outcome',

@@ -131,6 +131,11 @@ export const queryKeys = {
   githubPrChanges: (number: number) => [queryScope(), 'github', 'pr-changes', number] as const,
   /** Led by the card's own project: the workspace page shows cards of several projects. */
   githubPrFacts: (number: number, projectId?: string | undefined) => [projectId ?? queryScope(), 'github', 'pr-facts', number] as const,
+  /** The live threads of one version of a `review_threads` card. */
+  cardThreads: ({ projectId, runId, hostId }: { projectId?: string | undefined; runId: string; hostId?: string | undefined }, cardId: string, updatedAt: string) => {
+    const tail = [projectId ?? queryScope(), 'github', 'card-threads', runId, cardId, updatedAt] as const
+    return hostId === undefined ? tail : (['host', hostId, ...tail] as const)
+  },
   githubMergeState: (number: number) => [queryScope(), 'github', 'merge-state', number] as const,
   get openTargets() {
     return [queryScope(), 'open-targets'] as const

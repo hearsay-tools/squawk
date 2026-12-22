@@ -228,7 +228,7 @@ it('installs the resolve hook, loads the bundled runners, then host plugins, the
     expect(report.loaded.find(plugin => plugin.name === 'github')?.contributions.forges).toEqual(['github']);
     expect(report.loaded.find(plugin => plugin.name === 'github')?.contributions).toMatchObject({ waitKinds: ['workflow_run'], cardKinds: [] });
     expect(report.loaded.find(plugin => plugin.name === 'pull-requests')?.contributions).toMatchObject({
-      waitKinds: ['pr'], cardKinds: ['merge_pr'], completionObligations: ['core:pr-watch-active'], forges: [],
+      waitKinds: ['pr'], cardKinds: ['merge_pr', 'review_threads'], completionObligations: ['core:pr-watch-active'], forges: [],
     });
     expect((await import('./plugin/cli.ts')).formatPluginReport(report)).toMatch(/^ {2}github {2}bundled {2}.*\n {4}forges: github$/m);
   } finally {

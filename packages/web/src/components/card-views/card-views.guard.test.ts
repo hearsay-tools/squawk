@@ -8,6 +8,7 @@ import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factori
 import { manualCardKind } from '../../../../cezar/src/core/manual-card.ts'
 import { questionCardKind } from '../../../../cezar/src/core/question-card.ts'
 import { mergePrCardKind } from '../../../../cezar/src/features/pull-requests/merge-pr-card.ts'
+import { reviewThreadsCardKind } from '../../../../cezar/src/features/pull-requests/review-threads-card.ts'
 import { startTaskCardKind } from '../../../../cezar/src/server/start-task-card.ts'
 import { registeredCardViewIds } from './registry'
 
@@ -83,6 +84,10 @@ describe('card-views structural guards (hearsay-tools/squawk#5207)', () => {
         { pr: { owner: 'hearsay-tools', repo: 'squawk', number: 5207 } },
         { run, card: makeCard('merge_pr') },
       ),
+      reviewThreadsCardKind.describeUi(
+        { pr: { owner: 'hearsay-tools', repo: 'squawk', number: 5207 }, expectedHeadSha: 'a'.repeat(40), threads: [{ threadId: 'T1', recommendation: 'resolve' }] },
+        { run, card: makeCard('review_threads') },
+      ),
     ]
 
     const returnedViewIds = descriptors
@@ -93,6 +98,7 @@ describe('card-views structural guards (hearsay-tools/squawk#5207)', () => {
     expect(returnedViewIds).toContain('checklist')
     expect(returnedViewIds).toContain('task-launch')
     expect(returnedViewIds).toContain('pull-request')
+    expect(returnedViewIds).toContain('review-threads')
     for (const id of returnedViewIds) {
       expect(registered.has(id)).toBe(true)
     }

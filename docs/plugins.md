@@ -385,7 +385,8 @@ object for every project on that forge; the types are `ForgeDefinition` and its 
   `until: "merge"`.
 - **Optional members.** Every other member adds one ability, such as `readChecks` for
   `until: "checks"`, `readLifecycle` / `readFeedback` for Standing PR Watch (`watch`), `prOverview` for the size,
-  reviews and threads on a merge card, or `mergePR` / `enqueuePR` / `enableAutoMerge` for merge actions.
+  reviews and threads on a merge card, `prReviewThreads` for the `review_threads` card, or `mergePR` /
+  `enqueuePR` / `enableAutoMerge` for merge actions.
   Without it, a read route answers `{ available: false, reason }`, the merge route answers
   HTTP 409 with `{ error }`, auto-merge blocks with "forge `<id>` cannot merge pull
   requests", and the wait is refused with `unsupported_host`.

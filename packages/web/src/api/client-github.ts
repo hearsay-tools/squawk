@@ -13,7 +13,8 @@ import type {
   GithubSearchData,
 } from '@open-mercato/cezar-api-client'
 import { queryScope } from '@open-mercato/cezar-api-client/utils/project-scope'
-import { ApiError, cez, clientForHost, init, unwrap, type ReadOptions } from './client-core'
+import { cardThreadsResponseSchema, type CardThreadsResponse } from '@open-mercato/cezar-api-client/contract/review-threads'
+import { ApiError, cez, clientForHost, init, unwrap, unwrapValidated, type ReadOptions } from './client-core'
 
 // A rejected refetch leaves TanStack's old data intact. Replace it for access loss and
 // missing resources just as we do for the forge's normal HTTP 200 unavailable replies.
@@ -225,6 +226,26 @@ export async function getGithubPrFacts(
     ),
     `/github/prs/${number}/facts`,
   ).catch(denied)
+}
+
+/** The review threads that a `review_threads` card names, as the forge has them now. */
+export async function getCardThreads(
+  { projectId, runId, hostId }: { projectId?: string | undefined; runId: string; hostId?: string | undefined },
+  cardId: string,
+  params: { refresh?: boolean } = {},
+  opts?: ReadOptions,
+): Promise<CardThreadsResponse> {
+  return unwrapValidated(
+    await clientForHost(hostId).api.v1.p[':projectId'].runs[':id'].cards[':cardId'].threads.$get(
+      {
+        param: { projectId: projectId ?? queryScope(), id: encodeURIComponent(runId), cardId: encodeURIComponent(cardId) },
+        query: { refresh: params.refresh ? '1' : undefined },
+      },
+      init(opts),
+    ),
+    `/runs/${runId}/cards/${cardId}/threads`,
+    cardThreadsResponseSchema,
+  )
 }
 
 export async function mergeGithubPr(

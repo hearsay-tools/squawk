@@ -957,6 +957,21 @@ test kits are stable. Reports is the first feature in a package of its own, `plu
 builds and passes its tests outside this repository against the published package, and Squawk still
 bundles it.
 
+A review at `46e38c065` found four of the epic's seven acceptance criteria hold fully and three
+with a limit. Two follow-ups record the gaps. hearsay-tools/squawk#5735: `--yes` accepts a plugin
+inside a task, and ADR 0087 does not say what the trust step protects. hearsay-tools/squawk#5736:
+a nightly or pull-request build has a prerelease version, so an installed plugin with a normal
+`engines.squawk` range does not load there; `update` cannot repair lost files; the cockpit does
+not show a skipped plugin; and only the folder source is proven end to end, on a copy of
+`plugins/reports/` that one CI test makes.
+
+The next epic takes Webhooks out of the Squawk package (owner, 2026-12-22): epic
+hearsay-tools/squawk#5737, spec issue hearsay-tools/squawk#5738. Webhooks is the first feature
+that Squawk does not bundle and the first plugin in a repository of its own. It needs a URL and
+an external service, so `VISION.md` principle 1 puts it outside the package. The epic amends
+section 5 of ADR 0087, tells a user with saved webhooks to install the plugin, and adds a check
+that catches a Squawk change which breaks the released plugin.
+
 When the GitHub views move, the forge routes in `server/forge-routes.ts` stay in core and get
 forge-neutral names: the `/api/v1/github/*` URLs, the cockpit client calls and the contract's
 `github*` schema names. The routes serve every forge, so no forge plugin may need the GitHub

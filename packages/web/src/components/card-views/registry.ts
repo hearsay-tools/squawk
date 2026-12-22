@@ -5,6 +5,7 @@ import { checklistView } from './checklist-view'
 import { fieldsView } from './fields-view'
 import { pullRequestView } from './pull-request-view'
 import { questionView } from './question-view'
+import { reviewThreadsView } from './review-threads-view'
 import { taskLaunchView } from './task-launch-view'
 import type { CardViewDefinition, CardViewHost } from './types'
 
@@ -15,6 +16,7 @@ export const CARD_VIEWS: Readonly<Record<string, CardViewDefinition<unknown>>> =
   'task-launch': taskLaunchView as CardViewDefinition<unknown>,
   checklist: checklistView as CardViewDefinition<unknown>,
   'pull-request': pullRequestView as CardViewDefinition<unknown>,
+  'review-threads': reviewThreadsView as CardViewDefinition<unknown>,
 }
 
 export interface ResolvedCardView {
