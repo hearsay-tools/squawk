@@ -58,11 +58,14 @@ function draw(subject: SupervisorCard, ui: CardUiDescriptor, place: 'session' | 
     id: RUN, title: 'Task', task: 'Task', workflow: 'quick-task', runner: 'claude', status: RUN_STATUS.waiting,
     createdAt: '2026-12-22T10:00:00.000Z', tokensUsed: 0, archived: false, steps: [], cards: [subject], cardUis: { [subject.id]: ui },
   }
-  return render(
-    <QueryClientProvider client={seedRunners(createQueryClient())}>
-      <MemoryRouter><SupervisorCardStack run={run} projectId="acme" surface={place === 'drawer' ? 'drawer' : 'thread'} host={host} /></MemoryRouter>
-    </QueryClientProvider>,
+  const client = seedRunners(createQueryClient())
+  const tree = (cards: SupervisorCard[]) => (
+    <QueryClientProvider client={client}>
+      <MemoryRouter><SupervisorCardStack run={{ ...run, cards }} projectId="acme" surface={place === 'drawer' ? 'drawer' : 'thread'} host={host} /></MemoryRouter>
+    </QueryClientProvider>
   )
+  const view = render(tree([subject]))
+  return { ...view, update: (next: SupervisorCard) => view.rerender(tree([next])) }
 }
 const items = (container: HTMLElement) => [...container.querySelectorAll('[data-slot="card-attachment"]')].map((node) => node.getAttribute('data-type'))
 const submits = () => api.requests.filter((request) => request.url.includes('/submit'))
@@ -205,6 +208,14 @@ describe('card attachments', () => {
     artifactStatus = 404
     fireEvent.error(shot)
     expect(await screen.findByText('Attachment no longer available')).toBeTruthy()
+  })
+
+  it('draws the replacement of an image that failed to load', async () => {
+    const { update } = draw(card({ attachments: [image] }), manualUi)
+    fireEvent.error(await screen.findByRole('img', { name: 'Before the change' }))
+    await screen.findByRole('button', { name: 'Retry: Before the change' })
+    update(card({ attachments: [{ type: 'image', artifact: { runId: RUN, artifactId: REPORT }, alt: 'After the change' }] }))
+    expect((await screen.findByRole('img', { name: 'After the change' })).getAttribute('src')).toBe(`/api/v1/p/acme/runs/${RUN}/artifacts/${REPORT}/image`)
   })
 
   it('shows HTML in Markdown as text and loads no image from it', () => {

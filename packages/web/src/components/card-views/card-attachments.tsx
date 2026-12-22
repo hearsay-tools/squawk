@@ -39,7 +39,7 @@ export function CardAttachments({ attachments, runId, projectId, className }: {
           className,
         )}>
           {attachments.map((attachment, index) => (
-            <div key={index} data-slot="card-attachment" data-type={attachment.type} className="min-w-0">
+            <div key={attachmentKey(attachment, index)} data-slot="card-attachment" data-type={attachment.type} className="min-w-0">
               <AttachmentBody attachment={attachment} projectId={projectId} />
             </div>
           ))}
@@ -47,6 +47,11 @@ export function CardAttachments({ attachments, runId, projectId, className }: {
       </TaskFileScope>
     </CardViewErrorBoundary>
   )
+}
+
+/** Names the file, so a card that replaces one starts without the old file's failed or zoomed state. */
+function attachmentKey(attachment: CardAttachment, index: number): string {
+  return 'artifact' in attachment ? `${index}:${attachment.artifact.runId}:${attachment.artifact.artifactId}` : String(index)
 }
 
 function AttachmentBody({ attachment, projectId }: { attachment: CardAttachment; projectId: string | undefined }) {
