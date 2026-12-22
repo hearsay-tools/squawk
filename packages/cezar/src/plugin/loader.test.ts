@@ -3,10 +3,13 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Home } from '../home/home.ts';
-import { cleanStoreRoots, storeRoot } from '../home/store.testkit.ts';
+import { childEnv, cleanStoreRoots, storeRoot } from '../home/store.testkit.ts';
 import { pluginTreeDigest, releaseDirForDigest } from './trust-store.ts';
+
+const PACKAGE_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 let dir: string;
 
@@ -666,6 +669,200 @@ describe('loadManagedPlugins', () => {
       loaded: [],
       failed: [{ name: 'plugins.json', source: 'installed', error: 'plugins.json is unreadable or invalid; run `hsq plugins` on the host for details' }],
     });
+  });
+});
+
+// ---- Leases of every selected release ----------------------------------------------------
+
+const moduleUrl = (path: string) => JSON.stringify(new URL(path, import.meta.url).href);
+/** Module code that opens `home` in another process as `home`. */
+const openHome = (home: Home) => `const { kindHomePaths } = await import(${moduleUrl('../home/home.ts')});
+const home = kindHomePaths(${JSON.stringify({ config: home.config, state: home.state, data: home.data, runtime: home.runtime, cache: home.cache })}, 'split', process.platform);
+`;
+const nodeArgs = (code: string) => ['--import', 'tsx', '--input-type=module', '-e', code];
+
+/** Run module code in a separate process to its end and return the JSON it prints. */
+function runProcess(code: string): unknown {
+  const child = spawnSync(process.execPath, nodeArgs(code), { cwd: PACKAGE_ROOT, env: childEnv(), encoding: 'utf8' });
+  if (child.status !== 0) throw new Error(child.stderr || String(child.error));
+  return JSON.parse(child.stdout);
+}
+
+/** Code of the real installer command `call`, run with --yes as its own `hsq plugins` process would. */
+const commandCode = (home: Home, call: string) => `${openHome(home)}const { installPlugin, updatePlugins, removePlugin } = await import(${moduleUrl('./installer.ts')});
+const context = { home, io: { out() {}, err() {}, isTTY: false, confirm: async () => false }, cwd: ${JSON.stringify(dir)}, env: process.env, squawkVersion: '0.19.0', bundledIds: () => [] };
+console.log(JSON.stringify(await ${call}));`;
+const command = (home: Home, call: string) => runProcess(commandCode(home, call));
+
+/** Write the source folder of a plugin package; `top` runs when its entry is imported. */
+function packageFolder(id: string, version: string, top = ''): string {
+  const folder = plugin(id, `${top}\nexport default function setup() {}\n`);
+  writeFileSync(join(folder, 'package.json'), JSON.stringify({ name: `@fixture/${id}`, version, type: 'module', main: './index.mjs', engines: { squawk: '^0.19.0' } }));
+  return folder;
+}
+
+const install = (home: Home, folder: string) => command(home, `installPlugin(${JSON.stringify(folder)}, { yes: true }, context)`) as { id: string; releaseDir: string };
+
+describe('loadManagedPlugins leases every selected release before the first import', () => {
+  beforeEach(() => { (globalThis as { managedPluginRuns?: Runs }).managedPluginRuns = []; });
+  afterEach(() => {
+    vi.doUnmock('../home/write-lock.ts');
+    vi.doUnmock('./trust-store.ts');
+    vi.resetModules();
+    delete (globalThis as { managedPluginRuns?: Runs }).managedPluginRuns;
+    cleanStoreRoots();
+  });
+
+  /** Run `before` when boot first asks for the data lock: after its first plugins.json read, before any lease. */
+  function beforeFirstDataLock(home: Home, before: () => void): { calls: number } {
+    const lock = { calls: 0 };
+    vi.doMock('../home/write-lock.ts', async original => {
+      const real = await original<typeof import('../home/write-lock.ts')>();
+      let depth = 0;
+      return {
+        ...real,
+        withHomeLock: <T>(root: string, operation: () => T): T => {
+          if (root === home.data && depth === 0 && ++lock.calls === 1) before();
+          depth += 1;
+          try { return real.withHomeLock(root, operation); } finally { depth -= 1; }
+        },
+      };
+    });
+    return lock;
+  }
+
+  /** The plugin ids this process holds a live lease for. */
+  async function leasedIds(home: Home): Promise<string[]> {
+    const { readPluginLeases } = await import('./trust-store.ts');
+    return readPluginLeases(home).flatMap(lease => lease.state === 'live' ? [lease.lease.pluginId] : []).sort();
+  }
+
+  it.each([
+    ['update', "updatePlugins('beta', { yes: true }, context)", (_old: string) => [{ id: 'beta', outcome: 'updated' }]],
+    ['remove', "removePlugin('beta', context)", (old: string) => ({ id: 'beta', kept: [`beta/${old}`], pruneSkipped: false })],
+  ])('a plugin that waits for its turn loads from the release boot selected when a real %s of it runs to its end first', async (_verb, call, outcome) => {
+    const home = Home.sandbox(storeRoot());
+    // alpha loads first; its import does not end before the hook that boot sets has returned.
+    install(home, packageFolder('alpha', '1.0.0', 'await globalThis.duringFirstImport();'));
+    const old = install(home, packageFolder('beta', '1.0.0')).releaseDir;
+    const oldRelease = join(home.installedPlugins, 'beta', ...old.split('/'));
+    packageFolder('beta', '2.0.0');
+
+    const boot = runProcess(`import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+${openHome(home)}const { loadManagedPlugins } = await import(${moduleUrl('./loader.ts')});
+let command;
+globalThis.duringFirstImport = async () => { command = spawnSync(process.execPath, ${JSON.stringify(nodeArgs(commandCode(home, call)))}, { encoding: 'utf8' }); };
+const warnings = [];
+const report = await loadManagedPlugins({ home, squawkVersion: '0.19.0', warn: line => warnings.push(line) });
+console.log(JSON.stringify({ command: { status: command.status, stdout: command.stdout, stderr: command.stderr }, warnings, loaded: report.loaded.map(({ name, version, path }) => ({ name, version, path })), onDisk: existsSync(${JSON.stringify(oldRelease)}) }));`) as {
+      command: { status: number; stdout: string; stderr: string }; warnings: string[]; loaded: unknown[]; onDisk: boolean;
+    };
+
+    expect(boot.command.status, boot.command.stderr).toBe(0);
+    expect(JSON.parse(boot.command.stdout)).toMatchObject(outcome(old));
+    expect(boot.warnings).toEqual([]);
+    expect(boot.loaded).toMatchObject([{ name: 'alpha' }, { name: 'beta', version: '1.0.0', path: oldRelease }]);
+    expect(boot.onDisk).toBe(true);
+    // The boot process exited, so its leases are gone; it removed no release itself.
+    expect(existsSync(oldRelease)).toBe(true);
+    command(home, "updatePlugins('alpha', { yes: true }, context)");
+    expect(existsSync(oldRelease)).toBe(false);
+  }, 60_000);
+
+  it('acts on the plugins.json a real update committed and pruned for while boot waited for the data lock', async () => {
+    const home = Home.sandbox(storeRoot());
+    const old = install(home, packageFolder('beta', '1.0.0')).releaseDir;
+    packageFolder('beta', '2.0.0');
+    beforeFirstDataLock(home, () => {
+      expect(command(home, "updatePlugins('beta', { yes: true }, context)")).toMatchObject([{ outcome: 'updated' }]);
+      expect(existsSync(join(home.installedPlugins, 'beta', ...old.split('/')))).toBe(false);
+    });
+    const { report, warnings } = await loadManaged(home);
+    expect(warnings).toEqual([]);
+    expect(report.loaded).toMatchObject([{ name: 'beta', version: '2.0.0' }]);
+  }, 60_000);
+
+  it.each([
+    ['absent', (home: Home) => rmSync(home.pluginsManifest), []],
+    ['empty', (home: Home) => writeFileSync(home.pluginsManifest, JSON.stringify({ schemaVersion: 1, plugins: {} })), []],
+    ['corrupt', (home: Home) => writeFileSync(home.pluginsManifest, 'nope'), ['trust-corrupt']],
+  ])('treats a plugins.json that turned %s before the data lock like the first read, with no lease', async (_state, change, reasons) => {
+    const home = Home.sandbox(storeRoot());
+    trustPlugins(home, [installed(home, 'p')]);
+    beforeFirstDataLock(home, () => change(home));
+    const { report, warnings } = await loadManaged(home);
+    expect(runs()).toEqual([]);
+    expect(report.loaded).toEqual([]);
+    expect(report.failed.map(failure => failure.reason)).toEqual(reasons);
+    expect(warnings).toHaveLength(reasons.length);
+    expect(existsSync(join(home.installedPlugins, '.leases'))).toBe(false);
+  });
+
+  it('releases the lease of every entry it skips before import(), and keeps one whose import() started, also when import or setup fails', async () => {
+    const home = Home.sandbox(storeRoot());
+    commandPlugin('bundled');
+    const gone = installed(home, 'gone');
+    const noEntry = installed(home, 'no-entry');
+    trustPlugins(home, [
+      installed(home, 'bad-import', { setup: "}\nthrow new Error('import broke');\nfunction rest() {" }),
+      installed(home, 'bad-setup', { setup: "  throw new Error('setup broke');" }),
+      installed(home, 'bundled'), gone, installed(home, 'good'),
+      { entry: { ...noEntry.entry, entry: 'absent.mjs' } },
+      installed(home, 'old', { squawkEngine: '^0.18.0' }),
+    ]);
+    rmSync(gone.release, { recursive: true });
+    const loader = await import('./loader.ts');
+    await loader.loadBundledFeatures(dir);
+    const { report, warnings } = await loadManaged(home);
+    expect(report.failed.map(({ name, reason }) => [name, reason])).toEqual([
+      ['bad-import', 'import'], ['bad-setup', 'setup'], ['bundled', 'setup'], ['gone', 'trust-mismatch'], ['no-entry', 'missing-entry'], ['old', 'version-mismatch'],
+    ]);
+    expect(warnings[3]).toMatch(/^\[hsq\] plugin "gone" skipped: its installed files cannot be verified: ENOENT/);
+    expect(await leasedIds(home)).toEqual(['bad-import', 'bad-setup', 'good']);
+  });
+
+  it('skips only the entry whose lease write fails, as import, and loads the others', async () => {
+    const home = Home.sandbox(storeRoot());
+    trustPlugins(home, ['a', 'b', 'c'].map(id => installed(home, id)));
+    vi.doMock('./trust-store.ts', async original => {
+      const real = await original<typeof import('./trust-store.ts')>();
+      const acquirePluginLease: typeof real.acquirePluginLease = (target, release) => {
+        if (release.pluginId === 'b') throw new Error('disk full');
+        return real.acquirePluginLease(target, release);
+      };
+      return { ...real, acquirePluginLease };
+    });
+    const { report, warnings } = await loadManaged(home);
+    expect(runs().map(run => run.id)).toEqual(['a', 'c']);
+    expect(report.failed).toMatchObject([{ name: 'b', reason: 'import' }]);
+    expect(warnings).toEqual(['[hsq] plugin "b" skipped: cannot record its process lease: disk full']);
+  });
+
+  it('skips every entry as import after one wait when the data lock cannot be taken, without throwing', async () => {
+    const home = Home.sandbox(storeRoot());
+    trustPlugins(home, [installed(home, 'a'), installed(home, 'b')]);
+    mkdirSync(join(home.installedPlugins, '.leases'));
+    const lock = beforeFirstDataLock(home, () => { throw new Error('lock timed out'); });
+    const { report, warnings } = await loadManaged(home);
+    expect(lock.calls).toBe(1);
+    expect(runs()).toEqual([]);
+    expect(report.failed.map(({ name, reason }) => [name, reason])).toEqual([['a', 'import'], ['b', 'import']]);
+    expect(warnings).toEqual([
+      '[hsq] stale plugin leases were not pruned: lock timed out',
+      '[hsq] plugin "a" skipped: cannot record its process lease: lock timed out',
+      '[hsq] plugin "b" skipped: cannot record its process lease: lock timed out',
+    ]);
+  });
+
+  it('leaves no lease for an entry whose import never started when it ends early on a throw', async () => {
+    const home = Home.sandbox(storeRoot());
+    trustPlugins(home, [installed(home, 'a'), installed(home, 'b', { untrusted: true }), installed(home, 'c')]);
+    const loader = await import('./loader.ts');
+    const warn = () => { throw new Error('stderr closed'); };
+    await expect(loader.loadManagedPlugins({ home, squawkVersion: '0.19.0', warn })).rejects.toThrow('stderr closed');
+    expect(runs()).toMatchObject([{ id: 'a', leases: { length: 3 } }]);
+    expect(await leasedIds(home)).toEqual(['a']);
   });
 });
 
