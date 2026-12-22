@@ -122,6 +122,13 @@ describe('cez discover', () => {
     expect(await runDiscoverCommand(['runners'], { HSQ_TASK_ID: 'task' }, { stdout: line => output.push(line), discover })).toBe(0);
     expect(discover).toHaveBeenCalledOnce();
   });
+  it('passes trimmed HSQ_URL and --url with their override source to operator discovery', async () => {
+    const discover = vi.fn(async () => ({ origin, projectId: 'default', api: `${origin}/api/v1/p/default` }));
+    expect(await runDiscoverCommand(['runners'], { HSQ_URL: `  ${origin}  ` }, { stdout: line => output.push(line), discover })).toBe(0);
+    expect(discover).toHaveBeenLastCalledWith({ repoDir: process.cwd(), url: origin, urlSource: 'HSQ_URL' });
+    expect(await runDiscoverCommand(['runners', '--url', origin], { HSQ_URL: 'http://127.0.0.1:1' }, { stdout: line => output.push(line), discover })).toBe(0);
+    expect(discover).toHaveBeenLastCalledWith({ repoDir: process.cwd(), url: origin, urlSource: '--url' });
+  });
   it('prints help without a controller or catalog', async () => {
     expect(await run(['--help'], { HSQ_DELEGATION_TOKEN: 'bad' })).toBe(0);
     expect(output.join('\n')).toContain('models --runner');

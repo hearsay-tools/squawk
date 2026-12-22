@@ -19,7 +19,7 @@ import {
 import { openUrl } from '../open-url.ts';
 import { knownRunnerIds } from '../core/runner-registry.ts';
 import { runnerFlag, skillFlagIssue } from '../workflows/types.ts';
-import { discoverCockpit, type DiscoverOptions } from './discovery.ts';
+import { discoverCockpit, resolveUrlOverride, type DiscoverOptions } from './discovery.ts';
 import { resolveSessionCockpit, TaskCliError, threadUrl, type Cockpit, type FetchFn } from './http.ts';
 import {
   archiveFinishedTasks,
@@ -62,7 +62,7 @@ export interface TaskIo {
 type FlagSpec = { type: 'string' | 'boolean'; multiple?: boolean; help: string };
 
 const COMMON: Record<string, FlagSpec> = {
-  url: { type: 'string', help: '<origin>          Cockpit to use instead of discovery (also HSQ_URL).' },
+  url: { type: 'string', help: '<origin>          Cockpit to use instead of discovery (also HSQ_URL; HSQ_COCKPIT_URL is session-only).' },
   repo: { type: 'string', help: '<dir>            Checkout whose cockpit to find (default: cwd).' },
   help: { type: 'boolean', help: '                 Show help; needs no cockpit.' },
 };
@@ -835,12 +835,27 @@ function readOperationText(name: string, io: TaskIo, values: Values, positionals
   return Promise.resolve(undefined);
 }
 
+const IGNORED_COCKPIT_URL_HINT = 'HSQ_COCKPIT_URL is ignored outside a task session; pass --url or set HSQ_URL to target a specific cockpit';
+
+function withIgnoredCockpitUrlHint(error: unknown, env: NodeJS.ProcessEnv, hasExplicitUrl: boolean): unknown {
+  if (hasExplicitUrl || !hasNonEmptyProductEnv('COCKPIT_URL', env)) return error;
+  if (!(error instanceof TaskCliError) || error.body.code !== 'no-cockpit') return error;
+  const existing = typeof error.body.hint === 'string' && error.body.hint ? `${error.body.hint}; ` : '';
+  return new TaskCliError(error.exitCode, { ...error.body, hint: `${existing}${IGNORED_COCKPIT_URL_HINT}` }, error.retryable);
+}
+
 async function resolveCommandCockpit(inSession: boolean, env: NodeJS.ProcessEnv, values: Values, io: TaskIo): Promise<Cockpit> {
   if (inSession) return resolveSessionCockpit(env, io.fetch);
-  return (io.discover ?? discoverCockpit)({
-    url: (values.url as string | undefined) ?? (productEnv('URL', env)?.trim() || undefined),
-    repoDir: resolve((values.repo as string | undefined) ?? process.cwd()),
-  });
+  const override = resolveUrlOverride(values.url as string | undefined, env);
+  try {
+    return await (io.discover ?? discoverCockpit)({
+      url: override.url,
+      ...(override.urlSource ? { urlSource: override.urlSource } : {}),
+      repoDir: resolve((values.repo as string | undefined) ?? process.cwd()),
+    });
+  } catch (error) {
+    throw withIgnoredCockpitUrlHint(error, env, override.url !== undefined);
+  }
 }
 
 export async function runTaskCommand(argv: string[], env: NodeJS.ProcessEnv, io: TaskIo = { stdout: (line) => console.log(line) }): Promise<number> {

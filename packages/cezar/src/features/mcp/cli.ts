@@ -2,9 +2,9 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { inTaskContext, productEnv } from '../../core/product-env.ts';
+import { inTaskContext } from '../../core/product-env.ts';
 import type { Home } from '../../home/home.ts';
-import { discoverCockpitOrigin, type DiscoverOriginOptions } from '../../task-cli/discovery.ts';
+import { discoverCockpitOrigin, resolveUrlOverride, type DiscoverOriginOptions } from '../../task-cli/discovery.ts';
 import { TaskCliError } from '../../task-cli/http.ts';
 import { serveMcpStdio, type ServeMcpStdioOptions } from './stdio.ts';
 import { runMcpTokenCommand, type McpTokenCliIo } from './token-cli.ts';
@@ -106,10 +106,15 @@ export async function runMcpCommand(argv: string[], env: NodeJS.ProcessEnv, deps
       writeErr('hsq mcp is for outside orchestrators and refuses to start inside a Squawk task (HSQ_TASK_ID is set).');
       return 1;
     }
-    const url = parsed.values.url ?? (productEnv('URL', env)?.trim() || undefined);
+    const override = resolveUrlOverride(parsed.values.url, env);
     const explicitRepo = parsed.values.repo !== undefined;
     const repoDir = resolve(parsed.values.repo ?? (deps.cwd ? deps.cwd() : process.cwd()));
-    const { origin } = await (deps.discover ?? discoverCockpitOrigin)({ url, repoDir, explicitRepo });
+    const { origin } = await (deps.discover ?? discoverCockpitOrigin)({
+      url: override.url,
+      ...(override.urlSource ? { urlSource: override.urlSource } : {}),
+      repoDir,
+      explicitRepo,
+    });
     await (deps.serve ?? serveMcpStdio)({ origin, version: deps.version ?? readPackageVersion() });
     return 0;
   } catch (error) {

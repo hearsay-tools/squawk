@@ -140,6 +140,18 @@ describe('hsq mcp CLI and cockpit origin discovery (hearsay-tools/squawk#4401)',
     expect((error as TaskCliError).body).toMatchObject({ code: 'no-cockpit' });
   });
 
+  it('names --url vs HSQ_URL on stderr when the explicit origin does not answer', async () => {
+    const errFlag: string[] = [];
+    expect(await runMcpCommand(['--url', 'http://127.0.0.1:1'], {}, { stdout: () => {}, stderr: (l) => errFlag.push(l) })).toBe(2);
+    expect(errFlag.join('\n')).toContain('no Squawk cockpit answered at http://127.0.0.1:1 (from --url)');
+    expect(errFlag.join('\n')).toContain('check --url or omit it');
+
+    const errEnv: string[] = [];
+    expect(await runMcpCommand([], { HSQ_URL: 'http://127.0.0.1:1' }, { stdout: () => {}, stderr: (l) => errEnv.push(l) })).toBe(2);
+    expect(errEnv.join('\n')).toContain('no Squawk cockpit answered at http://127.0.0.1:1 (from HSQ_URL)');
+    expect(errEnv.join('\n')).toContain('unset HSQ_URL');
+  });
+
   it('matches the cockpit serving repoDir even when multiple cockpits run locally', async () => {
     const repo = gitRepo();
     const portOther = await startFakeCockpit([fakeProject('other', '/srv/other')]);
