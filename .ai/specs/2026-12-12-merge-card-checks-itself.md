@@ -23,8 +23,8 @@ new one).
 
 ## Done when
 
-- Outcome: `squawk_action set kind: merge_pr` refuses a pull request that is a
-  draft, has a pending or failing check, has a conflict or is otherwise blocked,
+- Outcome: `squawk_action set kind: merge_pr` refuses a pull request that has
+  a pending or failing check, has a conflict or is otherwise blocked,
   with code `pr_not_mergeable` and the blocker text. An open merge card whose pull
   request stops being mergeable is cleared within two sweep rounds, and the task
   gets one notice with the reason.
@@ -44,12 +44,15 @@ new one).
 | Result | When |
 | --- | --- |
 | `ready` | Every check below passes. |
-| `blocked` + reason | Foreign repository; the PR's branch or head differs from the payload's `branch`/`expectedHeadRef`/`expectedHeadSha`; closed; already in the merge queue or auto-merge armed; `selectMergeStrategy` fails; `mergeBlocker` returns a blocker (draft, missing/pending/failing checks under `requirePassingChecks`, conflict, review or rule blocker, no permitted method). |
+| `blocked` + reason | Foreign repository; the PR's branch or head differs from the payload's `branch`/`expectedHeadRef`/`expectedHeadSha`; closed; already in the merge queue or auto-merge armed; `selectMergeStrategy` fails; `mergeBlocker` returns a blocker (a draft with `markReady: false`, missing/pending/failing checks under `requirePassingChecks`, conflict, review or rule blocker, no permitted method). |
 | `merged` | The PR is merged. |
 | `unknown` + reason | The read threw or returned `available: false`, or GitHub has not confirmed the state: `mergeable: 'unknown'` (still computing after a push) or a `rules-unknown` blocker (branch rules unreadable). GitHub's own `BLOCKED` status with no modeled blocker stays `blocked`. |
 
-Draft is a blocker at create even when `markReady` is true: the owner cannot
-merge it now.
+A draft is no blocker while the payload's `markReady` is not `false`: Merge marks
+it ready first. The read then judges the PR as if it were ready
+(`mergeState.whenReady`), so a draft's failing check, conflict or missing review
+still blocks and is the named reason. A forge that reports no `whenReady` keeps
+the draft blocker.
 
 A cancelled check run that a later run replaced does not count. GitHub keeps
 both runs on the head, for example when `cancel-in-progress` cancels an older
@@ -133,7 +136,9 @@ A delayed redelivery reads the reason from `outcomeSummary`.
 | Create on a PR whose only non-passing run is a cancelled run replaced by a later passing run of the same check | Card opens. |
 | Create on a PR with a cancelled run and no later run of that check | `pr_not_mergeable`; no card. |
 | Create on a conflicting PR | `pr_not_mergeable` with the forge's blocker text; no card. |
-| Create on a draft | `pr_not_mergeable`, names draft; no card. |
+| Create on a draft, nothing else blocks | Card opens; the sweep keeps it. |
+| Create on a draft with another blocker | `pr_not_mergeable`, names that blocker; no card. |
+| Create on a draft with `markReady: false` | `pr_not_mergeable`, names draft; no card. |
 | Create on a merged PR | `pr_not_mergeable`, already merged; no card. |
 | Create, GitHub read fails | `unavailable`; no card. |
 | Create without `branch` on another branch's PR | Card opens; Merge expects the PR's branch. |
