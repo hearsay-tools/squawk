@@ -37,6 +37,7 @@ describe('cez task', () => {
           discover: async (options) => {
             expect(options).toEqual({
               url: flag === 'url' ? ctx.cockpit.origin : undefined,
+              ...(flag === 'url' ? { urlSource: '--url' } : {}),
               repoDir: flag === 'repo' ? ctx.harness.repoRoot : resolve(process.cwd()),
             });
             const found = await discoverCockpit({ ...options, ports: [Number(new URL(ctx.cockpit.origin).port)] });

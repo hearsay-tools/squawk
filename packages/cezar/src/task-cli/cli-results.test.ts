@@ -244,8 +244,49 @@ describe('cez task', () => {
 
     it.each(['  http://127.0.0.1:1234  ', '   '])('trims the environment URL: %j', async (url) => {
       const discover = vi.fn(async () => ctx.cockpit);
+      const trimmed = url.trim() || undefined;
       expect(await runTaskCommand(['list'], { HSQ_URL: url }, { ...io(), discover })).toBe(0);
-      expect(discover.mock.calls).toEqual([[{ url: url.trim() || undefined, repoDir: resolve(process.cwd()) }]]);
+      expect(discover.mock.calls).toEqual([[{
+        url: trimmed,
+        ...(trimmed ? { urlSource: 'HSQ_URL' } : {}),
+        repoDir: resolve(process.cwd()),
+      }]]);
+    });
+
+    it('names --url vs HSQ_URL when an explicit override is unreachable outside a task session', async () => {
+      const unreachable = (options: Parameters<typeof import('./discovery.ts').discoverCockpit>[0]) =>
+        import('./discovery.ts').then(({ discoverCockpit }) => discoverCockpit({ ...options, timeoutMs: 200 }));
+
+      expect(await runTaskCommand(['list', '--url', 'http://127.0.0.1:1'], {}, { ...io(), discover: unreachable })).toBe(2);
+      expect(last()).toMatchObject({
+        code: 'no-cockpit',
+        error: 'no Squawk cockpit answered at http://127.0.0.1:1 (from --url)',
+        hint: expect.stringContaining('check --url or omit it'),
+      });
+
+      expect(await runTaskCommand(['list'], { HSQ_URL: 'http://127.0.0.1:1' }, { ...io(), discover: unreachable })).toBe(2);
+      expect(last()).toMatchObject({
+        code: 'no-cockpit',
+        error: 'no Squawk cockpit answered at http://127.0.0.1:1 (from HSQ_URL)',
+        hint: expect.stringContaining('unset HSQ_URL'),
+      });
+    });
+
+    it('ignores HSQ_COCKPIT_URL outside a task session and explains that in the no-cockpit hint when discovery fails', async () => {
+      const discover = vi.fn(async () => ctx.cockpit);
+      expect(await runTaskCommand(['list'], { HSQ_COCKPIT_URL: 'http://127.0.0.1:1', HSQ_PROJECT_ID: 'proj' }, { ...io(), discover })).toBe(0);
+      expect(discover).toHaveBeenCalledWith({ url: undefined, repoDir: resolve(process.cwd()) });
+
+      const failingDiscover = async () => {
+        const { TaskCliError } = await import('./http.ts');
+        throw new TaskCliError(2, { code: 'no-cockpit', error: 'no running cockpit serves /repo', hint: 'start the cockpit in /repo with: hsq' });
+      };
+      expect(await runTaskCommand(['list'], { HSQ_COCKPIT_URL: 'http://127.0.0.1:1' }, { ...io(), discover: failingDiscover })).toBe(2);
+      expect(last()).toMatchObject({
+        code: 'no-cockpit',
+        error: 'no running cockpit serves /repo',
+        hint: 'start the cockpit in /repo with: hsq; HSQ_COCKPIT_URL is ignored outside a task session; pass --url or set HSQ_URL to target a specific cockpit',
+      });
     });
 
     // E6 S2 (hearsay-tools/squawk#4806): inside a task, status also binds strictly to the session

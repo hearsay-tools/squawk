@@ -14,7 +14,7 @@ import {
   runnerModelCatalogResponseSchema,
 } from '@open-mercato/cezar-contract/workspace';
 import { boundedJson, sessionBearerToken, sessionEndpoint } from '../core/session-http.ts';
-import { discoverCockpit, type DiscoverOptions } from '../task-cli/discovery.ts';
+import { discoverCockpit, resolveUrlOverride, type DiscoverOptions } from '../task-cli/discovery.ts';
 import { fetchJson, invalidResponse, refuse, TaskCliError, type Cockpit } from '../task-cli/http.ts';
 import { discoveredRunners } from './catalog.ts';
 
@@ -60,7 +60,12 @@ async function sessionDiscovery(env: NodeJS.ProcessEnv, request: z.infer<typeof 
 
 /** Discover through an existing cockpit; never starts one. Fetches and decodes the catalog for one request kind. */
 async function cockpitDiscovery(io: DiscoveryIo, env: NodeJS.ProcessEnv, values: { url?: string; repo?: string }, request: z.infer<typeof discoveryRequestSchema>, print: (value: unknown) => void): Promise<number> {
-  const cockpit = await (io.discover ?? discoverCockpit)({ repoDir: values.repo ?? process.cwd(), ...(values.url ?? productEnv('URL', env) ? { url: values.url ?? productEnv('URL', env) } : {}) });
+  const override = resolveUrlOverride(values.url, env);
+  const cockpit = await (io.discover ?? discoverCockpit)({
+    repoDir: values.repo ?? process.cwd(),
+    ...(override.url !== undefined ? { url: override.url } : {}),
+    ...(override.urlSource ? { urlSource: override.urlSource } : {}),
+  });
   const response = await fetchJson(`${cockpit.origin}/api/v1/${request.kind === 'runners' ? 'providers/status' : `models?runner=${encodeURIComponent(request.runner)}&projectId=${encodeURIComponent(cockpit.projectId)}`}`);
   if (response.status !== 200) refuse(response);
   if (request.kind === 'runners') {
