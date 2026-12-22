@@ -112,7 +112,8 @@ Before the PR, in this order:
    unknown, absent and terminal) and one class fix, and send both to the
    coordinator. A finding that the last class fix covers but an input missed
    is widening, not a new case; after a single-case patch, there is no
-   widening. Record each round's mechanism and case in your handoff.
+   widening. Record each round's mechanism and case in the `decisions` of
+   your task report (`squawk_report`).
    campaign/references/feature-delivery.md § Class-fix escalation has the
    detail.
    When the spawn is refused (workers off for the task, the limit, a runner
@@ -166,7 +167,8 @@ The coordinator owns landing, board and label changes, issue comments and
 friction posts. Do not change the PR's draft state. Put each friction
 finding in your final message as one line. Print config keys and paths only,
 never their values.
-Keep your branch: stay on cez/<your 8-char id>, and keep your handoff current.
+Keep your branch: stay on cez/<your 8-char id>, and send a task report with
+squawk_report at each milestone.
 At the end: git checkout cez/<your 8-char id>; squeal stop in this worktree;
 .ai/scripts/test-env-down.sh when .ai/qa/test-env.json exists.
 ```

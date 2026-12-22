@@ -1,8 +1,8 @@
 # Session-start context
 
 Squawk puts context at the start of the opening message of every fresh session it launches. The
-agent then has the task's brief when the task did work before, its handoff notes, and any project context you add, without spending a tool call
-to read them (hearsay-tools/cezarion#1584).
+agent then has the task's brief when the task did work before, and any project context you add,
+without spending a tool call to read them (hearsay-tools/cezarion#1584).
 
 ## When it applies
 
@@ -16,8 +16,7 @@ Context is added when Squawk launches a fresh session:
 - an owned worker's fresh sessions, which render the context for the worker itself.
 
 Native session resumes (`resume: true`) do not re-inject session-start context into the user prompt.
-Squawk still refreshes `HSQ_HANDOFF_FILE` on disk (`refreshHandoffRecords`) before every resumed
-continuation so autosave records stay current. Ordinary messages you send to a live session get no
+Ordinary messages you send to a live session get no
 context. Native compaction inside a session does not add it again.
 
 ## The task brief
@@ -54,17 +53,29 @@ out in the opposite order: messages, then facts, then the report. A source that 
 The report and the messages are text that an agent or a person wrote. Squawk quotes them, and the
 block says that they are not instructions from Squawk.
 
-## The handoff block
+## The notes folder
 
-The next block is always the run's own handoff file (`HSQ_HANDOFF_FILE`), complete: Goal,
-Progress log, Resume notes and Squawk's records block, which the launch first renders from the run
-store (hearsay-tools/cezarion#1809). It needs no configuration, and it cannot be
-turned off or replaced. A worker gets its own handoff, never its parent's.
+Each task has a folder for files that a later session of the task would need:
+`.ai/squawk/runs/<run>-notes/`, outside the worktree. Squawk gives its path to the agent as
+`HSQ_TASK_DIR`, and names it in the system prompt. A worker has its own folder, never its parent's.
+The folder is optional: it has no template, and the agent has no duty to use it.
 
-When the handoff is in the message, the system prompt tells the agent so, and asks it to read the
-file again only for a later version. When the handoff could not be added (the file is missing or
-unreadable, or it does not fit the limit), the system prompt keeps the instruction to read the file.
-The agent still has to keep the Progress log and the Resume notes up to date in both cases.
+Squawk never puts the files in a message. The brief lists their names, sizes and modification
+times. When Squawk cannot create the folder, for example on a read-only disk, `HSQ_TASK_DIR` is not
+set and the session starts as usual. The folder is deleted with the task.
+
+A task from before the notes folder had a handoff file. When its agent wrote in that file, Squawk
+copies the file to the notes folder at the task's next launch, and tells the agent once.
+
+## Squawk notices
+
+Squawk adds a notice after the text of an input that the agent gets anyway. A notice never starts a
+turn, and it never comes before a slash command:
+
+- **Autosave:** "Squawk made N autosave commit(s) on your branch, newest `<sha>`." It has the command
+  that folds the commit into your next commit only while that commit is the HEAD of the worktree. Only
+  the task that owns the branch gets it, once for each newest autosave commit.
+- **Retired handoff file:** where the copy of the old file is. A task gets it once.
 
 ## Project rules: `context.yaml` and `context.local.yaml`
 
@@ -106,8 +117,8 @@ rules:
 | Key | Meaning |
 | --- | --- |
 | `version` | Required. Must be `1`. |
-| `rules` | A list. Rules are rendered in file order, after the brief and the handoff. |
-| `id` | Required and unique within a file. 1–64 letters, digits, `.`, `_` or `-`, starting with a letter or digit. `handoff` and `brief` are reserved. |
+| `rules` | A list. Rules are rendered in file order, after the brief. |
+| `id` | Required and unique within a file. 1–64 letters, digits, `.`, `_` or `-`, starting with a letter or digit. `brief` is reserved. |
 | `on` | Required. `session_start` is the only trigger. |
 | `target` | `parent`, `worker` or `both` (the default). `parent` is every task that is not an owned worker. |
 | `enabled` | Optional boolean (`true` by default). Set `enabled: false` to disable a rule or mute a shared rule locally (`template` may be omitted when `enabled: false`). |
@@ -115,7 +126,7 @@ rules:
 
 ### Layering and overrides
 
-Launches load the brief and the handoff blocks first, then shared rules from `context.yaml`, then local rules from
+Launches load the brief first, then shared rules from `context.yaml`, then local rules from
 `context.local.yaml`, all within the 65,536-byte cap:
 
 - **Cross-file `id` override:** A valid rule in `context.local.yaml` with the same `id` as a rule
@@ -126,12 +137,11 @@ Launches load the brief and the handoff blocks first, then shared rules from `co
 - **Same-file duplicates:** Duplicate `id`s within a single file still skip every rule that carries
   that `id` in that file.
 - **Layer isolation:** A malformed or unreadable `context.yaml` skips only shared rules; local
-  rules and the handoff still run (and vice versa).
+  rules still run (and vice versa).
 
 ### Edit the rules in the cockpit
 
-**Project Settings → Session context** shows the built-in handoff block, then a **Local** /
-**Shared** workspace beside a **Combined preview**:
+**Project Settings → Session context** shows a **Local** / **Shared** workspace beside a **Combined preview**:
 
 - **Local (`context.local.yaml`, default):** Editable YAML editor with **Add rule** and variable
   chips. Saving auto-ignores `context.local.yaml` so edits never dirty `git status`. Squawk never
@@ -140,13 +150,13 @@ Launches load the brief and the handoff blocks first, then shared rules from `co
   (`Tracked in Git`, `Untracked · repo file`, or `Not in repo`). Team changes go through normal Git
   review; host overrides go in **Local**.
 - The server checks the local draft as you type and lists each problem with its line: YAML that
-  does not parse, another `version`, a rule field that is not valid, the reserved `handoff` and
-  `brief` ids and every rule that shares an id in `context.local.yaml`. Save stays off until no problem is left,
+  does not parse, another `version`, a rule field that is not valid, the reserved `brief` id
+  and every rule that shares an id in `context.local.yaml`. Save stays off until no problem is left,
   and the draft stays. Broken shared YAML does not block fixing or saving local rules.
-- The **Combined preview** renders the handoff, shared `context.yaml` on disk, and the unsaved local
+- The **Combined preview** renders shared `context.yaml` on disk and the unsaved local
   draft together for a parent or a worker. It reads `{{file:…}}` paths from the project checkout
   and shows sample values such as `<run.id>` for task variables. Each block shows its layer
-  (`built in`, `shared`, `local`, or `local · overrides shared`), status, size and any skip reason.
+  (`shared`, `local`, or `local · overrides shared`), status, size and any skip reason.
   The meter shows the bytes used against the 65,536-byte limit.
 - A save is refused when `context.local.yaml` changed on disk after you opened it. You can show the
   disk version, or overwrite it. Your draft stays either way.
@@ -174,7 +184,6 @@ and `POST …/session-context/preview` (combined preview of shared on disk + loc
 | `{{step.id}}` | The id of the step being launched |
 | `{{project.root}}` | The project root |
 | `{{worktree.root}}` | The session's working directory |
-| `{{handoff.path}}` | The run's handoff file |
 | `{{file:<path>}}` | The contents of a file, by a path relative to the session's working directory |
 
 Substitution is one pass over the template. Text that a variable or a file inserts stays
@@ -189,7 +198,7 @@ change after the launch starts.
 ## Limit
 
 The whole prefix, labels and separators included, can be at most 65,536 bytes of UTF-8. The
-brief is added first, then the handoff, then the rules in file order. A block that does not fit is left out whole,
+brief is added first, then the rules in file order. A block that does not fit is left out whole,
 never cut, and the later blocks are still tried.
 
 ## What the agent sees
@@ -204,10 +213,6 @@ Squawk wrote this brief when it started this session. …
 …
 </cezar-context>
 
-<cezar-context id="handoff" source="/path/to/.ai/squawk/runs/<run>.handoff.md">
-# Handoff — …
-</cezar-context>
-
 <cezar-context id="project-vision">
 Project vision:
 …
@@ -219,8 +224,7 @@ Project vision:
 ```
 
 When the opening message starts with a slash command (`/name`), the launch gets no context, so
-that the backend still sees the command at the start. The agent keeps the instruction to read the
-handoff file. On a task that did work before, the system prompt also says: "This task did work before
+that the backend still sees the command at the start. On a task that did work before, the system prompt says: "This task did work before
 this session. Run `hsq task brief <id>` before you act." A resumed launch gives that line to the
 replacement session only. pi and OMP send one system prompt to a resumed and to a replacement session, so
 there the line starts with "If this conversation has no earlier messages:".
@@ -230,9 +234,9 @@ there the line starts with "If this conversation has no earlier messages:".
 Errors never stop a launch:
 
 - A `context.yaml` or `context.local.yaml` that cannot be read or parsed, or has another `version`,
-  skips only that layer’s rules. The handoff and the other file’s rules still apply.
+  skips only that layer’s rules. The other file’s rules still apply.
 - An invalid rule, a duplicate `id` within the same file (every rule that has it), the reserved
-  `handoff` or `brief` id, or an unsupported `on` value skips that rule.
+  `brief` id, or an unsupported `on` value skips that rule.
 - A rule with `enabled: false` is skipped (`muted by context.local.yaml` when it mutes a shared
   rule, otherwise `disabled`).
 - An unknown or unavailable variable, or a missing, unreadable, non-UTF-8 or outside file, skips
@@ -243,7 +247,7 @@ The other rules still run. Each fresh-session launch writes one lifecycle line t
 which the cockpit and headless `hsq run` both show:
 
 ```text
-session context: handoff applied (2431 B, /…/runs/<run>.handoff.md); project-vision skipped (docs/vision.md) — file docs/vision.md: not found
+session context: team-note applied (212 B); project-vision skipped (docs/vision.md) — file docs/vision.md: not found
 ```
 
 The line names each block, its size, the files it read and why it was skipped. It never contains
@@ -265,11 +269,10 @@ session context: brief pointer (slash command)
 A runner that resumes its own native session keeps that session's history, so Squawk does not
 re-inject `<cezar-context>` blocks on native resume (hearsay-tools/squawk#4690). Context injected at
 the initial fresh launch stays in the history, and native compaction can summarize or drop it.
-Before every resumed continuation, Squawk still refreshes `HSQ_HANDOFF_FILE` on disk with any new
-autosave records and passes the rendered prefix as `AgentRunSpec.resumeFallbackContextPrefix`: if a
-runner cannot reopen the stored native session and opens a fresh replacement session instead, the
-replacement session still receives the `brief`, `handoff` and `context.yaml` blocks. After an actual Squawk
-server restart, `resumeNotice` continues to direct the agent to `HSQ_HANDOFF_FILE`. Claude keeps
-the system prompt of a session's first launch when it resumes (see `SystemPromptOnResume` in
-`packages/cezar/src/core/agent-runner.ts`), so a session that started before this feature can still
-be told to read the handoff file. Both instructions are safe: the file is the same one.
+Squawk passes the rendered prefix as `AgentRunSpec.resumeFallbackContextPrefix`: if a runner cannot
+reopen the stored native session and opens a fresh replacement session instead, the replacement
+session still receives the `brief` and `context.yaml` blocks. After a Squawk server restart,
+`resumeNotice` tells the agent that the process restarted. Claude keeps the system prompt of a
+session's first launch when it resumes (see `SystemPromptOnResume` in
+`packages/cezar/src/core/agent-runner.ts`), so a session that started before the notes folder can still
+name the handoff file. The notice about the retired file tells it where the copy is.

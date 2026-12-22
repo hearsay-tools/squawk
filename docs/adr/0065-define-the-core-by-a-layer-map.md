@@ -10,7 +10,7 @@ core is. It puts every non-test source file under `packages/cezar/src` in one la
 
 | Layer | What it holds |
 | --- | --- |
-| `core` | The run engine and what every task needs: runs, workflows, the wait engine, the agent tools `squawk_ask`, `squawk_done` and `squawk_wait`, home and workspace state, git, worktrees and autosave, paths, launch config and the handoff journal |
+| `core` | The run engine and what every task needs: runs, workflows, the wait engine, the agent tools `squawk_ask`, `squawk_done` and `squawk_wait`, home and workspace state, git, worktrees and autosave, paths, launch config and the notes folder of each task |
 | `runner` | Each runner's folder `runners/<id>/`: its definition, adapter and data ([ADR 0067](0067-register-each-runner-as-one-definition.md)) |
 | `feature:<name>` | One feature that the core could run without: workers, GitHub, Preview, Activity, automations, skills and the others the map names |
 | `shell` | The process and transport around the core: the HTTP server, CLI entry and dispatch, and `serve` |
