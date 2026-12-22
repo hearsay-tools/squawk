@@ -431,7 +431,9 @@ export function ProviderAuthRequiredCard({
         This run needed {label} authorization
       </p>
       <p className="mt-1 text-xs text-muted-foreground">
-        Review {label} settings before retrying.
+        {incident.profileId
+          ? `Recheck the ${label} account “${incident.profileId}” in agent settings.`
+          : `Review ${label} settings before retrying.`}
       </p>
       <Link
         to="/settings/agent-defaults#providers"

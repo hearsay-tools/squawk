@@ -1,3 +1,4 @@
+import { agentAccountRouteId, DEFAULT_AGENT_ACCOUNT_ID } from '@open-mercato/cezar-api-client/contract/agent-profiles'
 import { bootProjectOf, projectCacheScopes } from './project-cache'
 import { LiveWorkspaceSource } from './live-workspace-source'
 import { onLiveReconcile, onLiveResync } from './live-coordinator'
@@ -9,7 +10,7 @@ import { isHostPrefixed } from '@/lib/host-context'
 import { applyProviderStatusRow, parseProviderStatusEventRow } from '@/lib/provider-status'
 import { mainQueryKeys } from './hosts'
 import { attachHostWorkspaceListeners, reconcileMainHosts } from './global-host-events'
-import { applyWorkspaceStreamEvent, refreshNewTaskOptions, screenWorkspaceEventNames, WORKSPACE_EVENT_NAMES, type WorkspaceEventName } from './global-workspace-events'
+import { applyWorkspaceStreamEvent, refreshAccountStatus, refreshAllAccounts, refreshNewTaskOptions, screenWorkspaceEventNames, WORKSPACE_EVENT_NAMES, type WorkspaceEventName } from './global-workspace-events'
 import {
   applyRunDeleted,
   applyRunSummary,
@@ -152,6 +153,7 @@ function reconcile(queryClient: QueryClient, signal?: AbortSignal, periodic = fa
     queryKeys.runs.all, workspaceQueryKeys.runsIndex, workspaceQueryKeys.projects,
     queryKeys.health, queryKeys.worktrees, queryKeys.repoBranches,
     workspaceQueryKeys.providerStatus,
+    ...(!periodic ? [workspaceQueryKeys.agentProfiles] : []),
   ]
   const exactMainKeys = isHostPrefixed() || periodic
     ? []
@@ -191,6 +193,7 @@ function reconcile(queryClient: QueryClient, signal?: AbortSignal, periodic = fa
       // Branch classes follow run state (issue 08): a finish, a delete or a reclaim moves them.
       queryClient.invalidateQueries({ queryKey: queryKeys.repoBranches }),
       queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.providerStatus }),
+      !periodic ? refreshAllAccounts(queryClient) : undefined,
       // GitHub edits never enter this stream. Reconnect (including server restart) must
       // invalidate every project's list, leaving inactive caches stale until revisited.
       // Restrict this to list keys: comments/checks/search have separate cache policies.
@@ -809,6 +812,10 @@ export function useGlobalEvents(usage: UsageStore, url: string = apiPath(WORKSPA
         }
         const row = parseProviderStatusEventRow(payload)
         if (!row) return
+        // Both settings pages also read the accounts listing, even for the discovered login.
+        const routeId = row.profileId ?? agentAccountRouteId({ provider: row.provider, id: DEFAULT_AGENT_ACCOUNT_ID, isDefault: true })
+        void refreshAccountStatus(queryClient, routeId)
+        if (row.profileId !== undefined) return
         const key = workspaceQueryKeys.providerStatus
         const response = queryClient.getQueryData<ProviderStatusResponse>(key)
         const updated = applyProviderStatusRow(response, row)

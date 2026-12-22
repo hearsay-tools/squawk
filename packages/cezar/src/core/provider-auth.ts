@@ -83,7 +83,7 @@ const CONNECTED_TTL_MS = 10 * 60_000;
 const UNSETTLED_TTL_MS = 60_000;
 
 /**
- * How long before the same provider may be self-checked again after a runtime rejection
+ * How long before the same account may be self-checked again after a runtime rejection
  * (`verifyRuntimeAuthFailure`).
  *
  * A latch is raised from a PATTERN MATCH on a runner's error text, and a single failing run can emit
@@ -108,7 +108,7 @@ function cacheTtlFor(rows: readonly ProviderStatus[]): number {
 const UNKNOWN_HINT = 'Authentication could not be verified. Try again.';
 const TIMEOUT_HINT = 'Authentication check timed out. Try again.';
 const RUNTIME_AUTH_HINT =
-  'Authentication was rejected during a run. Reconnect, then try again.';
+  'Authentication failed during a task. Recheck this account.';
 const RUNTIME_AUTH_FAILURE_PATTERNS = [
   /\b(?:failed to authenticate|authentication failed|unauthenticated|unauthorized)\b/i,
   /\bproviderautherror\b/i,
@@ -181,7 +181,7 @@ function quoteExecutable(executable: string, platform: NodeJS.Platform): string 
 
 /** The per-account cache key. ONE definition: a probe that wrote under a different spelling than
  *  a peek reads would silently make every peek a miss, and every page load pay for a CLI spawn. */
-function profileCacheKey(provider: ProviderId, profileId: string): string {
+function profileCacheKey(provider: ProviderId, profileId = 'default'): string {
   return `${provider}\u0000${profileId}`;
 }
 
@@ -206,7 +206,7 @@ export interface RuntimeAuthFailureReport {
    *  runtime watcher resolves the failing account first) carries it through so the check can
    *  stand down when a newer failure replaced the incident it was triggered by. */
   generation: number;
-  /** True only for the global latch edge, so callers can fan out one coarse
+  /** True only for the account latch edge, so callers can fan out one coarse
    * status update while every affected task still records its own callout. */
   transitioned: boolean;
 }
@@ -225,33 +225,30 @@ export class ProviderAuthService {
   private readonly platform: NodeJS.Platform;
   private readonly createAuthFailureId: () => string;
   private readonly scheduleRuntimeRetry: (fn: () => void, delayMs: number) => () => void;
-  private readonly runtimeFailures = new Map<ProviderId, RuntimeAuthFailure>();
-  /** One self-check at a time per provider, and not more often than the cooldown. Both guard the
+  private readonly runtimeFailures = new Map<string, RuntimeAuthFailure>();
+  /** One self-check at a time per account, and not more often than the cooldown. Both guard the
    *  same thing — a CLI spawn per auth-shaped error line — from the two directions it can arrive
    *  from: concurrently, and in quick succession. */
-  private readonly verifyingRuntimeFailures = new Set<ProviderId>();
-  private readonly lastRuntimeVerification = new Map<ProviderId, number>();
-  /** One pending cooldown-expiry re-check per provider, cancellable. See
+  private readonly verifyingRuntimeFailures = new Set<string>();
+  private readonly lastRuntimeVerification = new Map<string, number>();
+  /** One pending cooldown-expiry re-check per account, cancellable. See
    *  {@link ProviderAuthService.scheduleRuntimeVerification}. */
-  private readonly deferredRuntimeVerifications = new Map<ProviderId, () => void>();
+  private readonly deferredRuntimeVerifications = new Map<string, () => void>();
   private nextRuntimeFailureGeneration = 0;
   private nextProbeGeneration = 0;
+  /** Order completed probes independently of evictable answers. Discarding an account fences old probes too. */
+  private readonly probeFence = new Map<string, number>();
+  private readonly discardedAt = new Map<string, number>();
   private completed?: {
     response: ProviderStatusResponse;
     timestamp: number;
-    generation: number;
   };
   private inFlight?: {
     raw: Promise<ProviderStatusResponse>;
     visible: Promise<ProviderStatusResponse>;
   } | undefined;
-  /** Per-account probe results, keyed by `profileCacheKey` (spec 2026-07-29-agent-profiles).
-   *  Separate from `completed` because a second Claude login is a different answer to the same
-   *  question, and sharing one slot would let whichever probe ran last speak for both. Each
-   *  entry carries the generation of the probe that wrote it, so an older probe landing after a
-   *  newer verification cannot overwrite the correction — the fence `completed` gets from
-   *  `startFreshProbe`/`rememberProbedRow`, on this cache's own key. */
-  private readonly completedProfiles = new Map<string, { status: ProviderStatus; timestamp: number; generation: number }>();
+  /** Raw status by account. Probe start order fences late writes, including full refreshes. */
+  private readonly completedProfiles = new Map<string, { status: ProviderStatus; timestamp: number }>();
   private readonly inFlightProfiles = new Map<string, Promise<ProviderStatus>>();
 
   constructor(options?: {
@@ -296,32 +293,42 @@ export class ProviderAuthService {
     return this.startFreshProbe().visible;
   }
 
-  reportRuntimeAuthFailure(provider: ProviderId): RuntimeAuthFailureReport | null {
+  runtimeFailureId(provider: ProviderId, profileId?: string): string | undefined {
+    return this.runtimeFailures.get(profileCacheKey(provider, profileId))?.authFailureId;
+  }
+
+  runtimeFailureGeneration(provider: ProviderId, profileId?: string): number | undefined {
+    return this.runtimeFailures.get(profileCacheKey(provider, profileId))?.generation;
+  }
+
+  reportRuntimeAuthFailure(provider: ProviderId, profileId?: string): RuntimeAuthFailureReport | null {
     if (productEnv('DRY_RUN') === '1' || providerAuthChecksDisabled()) return null;
-    const current = this.runtimeFailures.get(provider);
+    const key = profileCacheKey(provider, profileId);
+    const current = this.runtimeFailures.get(key);
     const failure: RuntimeAuthFailure = {
       generation: ++this.nextRuntimeFailureGeneration,
       authFailureId: current?.authFailureId ?? this.createAuthFailureId(),
     };
-    this.runtimeFailures.set(provider, failure);
+    this.runtimeFailures.set(key, failure);
     return {
       status: {
         provider,
         status: 'disconnected',
         hint: RUNTIME_AUTH_HINT,
         authFailureId: failure.authFailureId,
+        ...(profileId && profileId !== 'default' ? { profileId } : {}),
       },
       generation: failure.generation,
       transitioned: current === undefined,
     };
   }
 
-  /** Clear only the incident the caller actually observed. A stale retry must
-   * never erase a rejection that arrived after the user began recovery. */
-  clearRuntimeAuthFailure(provider: ProviderId, authFailureId: string): boolean {
-    const current = this.runtimeFailures.get(provider);
+  /** Test seam for acknowledging an incident. Recovery must also check its generation. */
+  clearRuntimeAuthFailure(provider: ProviderId, authFailureId: string, profileId?: string): boolean {
+    const key = profileCacheKey(provider, profileId);
+    const current = this.runtimeFailures.get(key);
     if (!current || current.authFailureId !== authFailureId) return false;
-    this.runtimeFailures.delete(provider);
+    this.runtimeFailures.delete(key);
     return true;
   }
 
@@ -336,12 +343,13 @@ export class ProviderAuthService {
     observed?: { generation: number },
   ): Promise<ProviderStatus | null> {
     if (productEnv('DRY_RUN') === '1' || providerAuthChecksDisabled()) return null;
-    const failure = this.runtimeFailures.get(provider);
+    const key = profileCacheKey(provider, profile?.id);
+    const failure = this.runtimeFailures.get(key);
     if (!failure) return null;
     const expectedGeneration = observed?.generation ?? failure.generation;
     if (failure.generation !== expectedGeneration) return null;
-    if (this.verifyingRuntimeFailures.has(provider)) return null;
-    const lastVerifiedAt = this.lastRuntimeVerification.get(provider);
+    if (this.verifyingRuntimeFailures.has(key)) return null;
+    const lastVerifiedAt = this.lastRuntimeVerification.get(key);
     if (lastVerifiedAt !== undefined && this.now() - lastVerifiedAt < RUNTIME_AUTH_VERIFY_COOLDOWN_MS) {
       this.scheduleRuntimeVerification(
         provider,
@@ -352,51 +360,41 @@ export class ProviderAuthService {
       return null;
     }
 
-    this.verifyingRuntimeFailures.add(provider);
-    let probed: ProviderStatus;
+    this.verifyingRuntimeFailures.add(key);
     try {
-      this.lastRuntimeVerification.set(provider, this.now());
-      probed = await this.probe(provider, profile?.configDir);
+      this.lastRuntimeVerification.set(key, this.now());
+      const result = await this.recheckAccount(provider, profile);
+      return result.status === 'connected' ? result : null;
     } finally {
-      this.verifyingRuntimeFailures.delete(provider);
+      this.verifyingRuntimeFailures.delete(key);
     }
+  }
 
-    if (probed.status !== 'connected') {
-      // A named account the check found signed out must not keep serving an older connected answer:
-      // the start gate reads this cache, and the rejected account would start again
-      // (hearsay-tools/squawk#4116).
-      if (profile) {
-        this.completedProfiles.set(profileCacheKey(provider, profile.id), {
-          status: { ...probed, profileId: profile.id },
-          timestamp: this.now(),
-          generation: ++this.nextProbeGeneration,
-        });
-      }
-      return null;
+  /** Explicit recovery always probes. Only the incident seen at probe start may be cleared. */
+  async recheckAccount(
+    provider: ProviderId,
+    profile?: { id: string; configDir: string | null },
+  ): Promise<ProviderStatus> {
+    const profileId = profile?.id === 'default' ? undefined : profile?.id;
+    const identity = profileId ? { provider, profileId } : { provider };
+    if (productEnv('DRY_RUN') === '1' || providerAuthChecksDisabled()) {
+      return { ...identity, status: 'connected' };
     }
-    // Fence the clear against the captured GENERATION, not just the id: while the latch stands a
-    // new failure report keeps the same `authFailureId`, so an id comparison alone would let this
-    // answer — gathered for the incident as it was — clear a newer failure reported mid-probe,
-    // one the latch-edge watcher will never re-check. Generations are unique per report.
-    const current = this.runtimeFailures.get(provider);
-    if (!current || current.generation !== expectedGeneration) return null;
-    if (!this.clearRuntimeAuthFailure(provider, failure.authFailureId)) return null;
-    if (profile) {
-      // Per-account knowledge goes to the per-account cache. Folding it into the whole-response
-      // cache would let a named account's answer speak for the default row for the TTL that
-      // follows — the same sharing bug the `(provider, profileId)` key was introduced to prevent.
-      // The FRESH generation fences the write against an older per-account probe that is still in
-      // flight and lands afterwards.
-      const stamped: ProviderStatus = { ...probed, profileId: profile.id };
-      this.completedProfiles.set(profileCacheKey(provider, profile.id), {
-        status: stamped,
-        timestamp: this.now(),
-        generation: ++this.nextProbeGeneration,
-      });
-      return stamped;
+    const key = profileCacheKey(provider, profileId);
+    const incident = this.runtimeFailures.get(key);
+    const generation = ++this.nextProbeGeneration;
+    const probed = await this.probe(provider, profile?.configDir)
+      .catch((): ProviderStatus => ({ provider, status: 'unknown', hint: UNKNOWN_HINT }));
+    const row = { ...probed, ...identity };
+    if (this.runtimeFailures.get(key) !== incident || (this.probeFence.get(key) ?? 0) > generation) {
+      // A stale probe cannot authorize sign-in, even if the incident kept its public id.
+      const authFailureId = this.runtimeFailureId(provider, profileId);
+      return { ...identity, status: 'unknown', ...(authFailureId ? { authFailureId } : {}) };
     }
-    this.rememberProbedRow(probed);
-    return probed;
+    this.rememberAccount(row, generation);
+    if (incident && row.status === 'connected') this.runtimeFailures.delete(key);
+    if (incident && row.status === 'unknown') return { ...row, authFailureId: incident.authFailureId };
+    return this.effectiveStatus(row);
   }
 
   /**
@@ -409,45 +407,29 @@ export class ProviderAuthService {
     delayMs: number,
     generation: number,
   ): void {
-    this.deferredRuntimeVerifications.get(provider)?.();
+    const key = profileCacheKey(provider, profile?.id);
+    this.deferredRuntimeVerifications.get(key)?.();
     const cancel = this.scheduleRuntimeRetry(() => {
-      this.deferredRuntimeVerifications.delete(provider);
+      this.deferredRuntimeVerifications.delete(key);
       void this.verifyRuntimeAuthFailure(provider, profile, { generation }).catch(() => {});
     }, Math.max(delayMs, 0));
-    this.deferredRuntimeVerifications.set(provider, cancel);
+    this.deferredRuntimeVerifications.set(key, cancel);
   }
 
-  /**
-   * Merge one probed row without extending the full-response TTL. Fence against newer probes; on a
-   * cold cache merge after the in-flight full probe.
-   */
-  private rememberProbedRow(status: ProviderStatus): void {
-    const generation = ++this.nextProbeGeneration;
-    if (this.completed) {
-      this.mergeProbedRow(status, generation);
-      return;
+  /** Keep raw rows by account so a late full probe can preserve newer individual corrections. */
+  private rememberAccount(row: ProviderStatus, generation: number, fullRefresh = false): ProviderStatus {
+    const key = profileCacheKey(row.provider, row.profileId);
+    if ((this.probeFence.get(key) ?? 0) > generation) {
+      return this.completedProfiles.get(key)?.status ?? { ...row, status: 'unknown' };
     }
-    const inFlight = this.inFlight;
-    if (!inFlight) return;
-    void inFlight.raw.catch(() => {}).then(() => {
-      // A newer full probe landing first (its generation outranks ours) makes this a no-op: its
-      // rows are the fresher answer and must not be patched by an older correction.
-      if (!this.completed || this.completed.generation >= generation) return;
-      this.mergeProbedRow(status, generation);
-    });
-  }
-
-  private mergeProbedRow(status: ProviderStatus, generation: number): void {
-    if (!this.completed) return;
-    this.completed = {
-      ...this.completed,
-      generation,
-      response: {
-        providers: this.completed.response.providers.map((row) => (
-          row.provider === status.provider ? status : row
-        )),
-      },
-    };
+    this.probeFence.set(key, generation);
+    this.completedProfiles.set(key, { status: row, timestamp: this.now() });
+    if (!fullRefresh && !row.profileId && this.completed) {
+      this.completed.response = {
+        providers: this.completed.response.providers.map(old => old.provider === row.provider ? row : old),
+      };
+    }
+    return row;
   }
 
   /**
@@ -477,21 +459,16 @@ export class ProviderAuthService {
       : `This account's folder cannot be used in a terminal command: ${configDir}`;
   }
 
+  private effectiveStatus(row: ProviderStatus): ProviderStatus {
+    const authFailureId = this.runtimeFailureId(row.provider, row.profileId);
+    if (authFailureId === undefined) return row;
+    if (row.status === 'not-installed') return { ...row, authFailureId };
+    return { ...row, status: 'disconnected', hint: RUNTIME_AUTH_HINT, authFailureId };
+  }
+
   private withRuntimeFailures(response: ProviderStatusResponse): ProviderStatusResponse {
     if (this.runtimeFailures.size === 0) return response;
-    return {
-      providers: response.providers.map((row) => {
-        const failure = this.runtimeFailures.get(row.provider);
-        return failure
-          ? {
-            provider: row.provider,
-            status: 'disconnected',
-            hint: RUNTIME_AUTH_HINT,
-            authFailureId: failure.authFailureId,
-          }
-          : row;
-      }),
-    };
+    return { providers: response.providers.map(row => this.effectiveStatus(row)) };
   }
 
   private startFreshProbe(): {
@@ -501,10 +478,8 @@ export class ProviderAuthService {
     const generation = ++this.nextProbeGeneration;
     const raw = Promise.all(registeredRunners().map(({ id }) => this.probe(id)))
       .then((providers) => {
-        const response = { providers };
-        if (!this.completed || generation >= this.completed.generation) {
-          this.completed = { response, timestamp: this.now(), generation };
-        }
+        const response = { providers: providers.map(row => this.rememberAccount(row, generation, true)) };
+        this.completed = { response, timestamp: this.now() };
         return response;
       });
     // One derived visible promise per raw probe preserves the historical
@@ -522,8 +497,8 @@ export class ProviderAuthService {
   }
 
   /**
-   * Probe one named account, cached by provider and profile id. Keep default status unchanged. Do
-   * not apply the coarse provider runtime latch to every named account. With auth checks off
+   * Probe one named account, cached by provider and profile id. Keep default status unchanged. Apply
+   * only this account’s runtime incident. With auth checks off
    * (`AGENT_MODELS_LOCKED`) every account reads connected, as `status()` does, so the cockpit and the
    * start gate never drop a named account the native agent authenticates (hearsay-tools/squawk#4116).
    */
@@ -536,27 +511,37 @@ export class ProviderAuthService {
     }
     const key = profileCacheKey(provider, profile.id);
     const cached = this.completedProfiles.get(key);
-    if (cached && this.now() - cached.timestamp < cacheTtlFor([cached.status])) return cached.status;
+    if (this.runtimeFailures.has(key) || (cached && this.now() - cached.timestamp < cacheTtlFor([cached.status]))) {
+      return this.peekProfileStatus(provider, profile.id)!;
+    }
     const pending = this.inFlightProfiles.get(key);
     if (pending) return pending;
     const generation = ++this.nextProbeGeneration;
     const probe = this.probe(provider, profile.configDir)
       .then((status) => {
-        const stamped: ProviderStatus = { ...status, profileId: profile.id };
-        const current = this.completedProfiles.get(key);
-        // A verification (or newer probe) that wrote while this probe was in flight keeps its
-        // place: an older answer must not overwrite a fresher row, the same fence the default
-        // cache's generation guard provides. The caller still gets this probe's own answer.
-        if (current === undefined || generation >= current.generation) {
-          this.completedProfiles.set(key, { status: stamped, timestamp: this.now(), generation });
-        }
-        return stamped;
+        const row = profile.id === 'default' ? status : { ...status, profileId: profile.id };
+        if ((this.discardedAt.get(key) ?? 0) > generation) return { provider, status: 'unknown' as const, profileId: profile.id };
+        this.rememberAccount(row, generation);
+        return { ...this.effectiveStatus(row), profileId: profile.id };
       })
       .finally(() => {
         if (this.inFlightProfiles.get(key) === probe) this.inFlightProfiles.delete(key);
       });
     this.inFlightProfiles.set(key, probe);
     return probe;
+  }
+
+  /** A removed or repointed account must not pass its incident or pending probe to its replacement. */
+  discardAccount(provider: ProviderId, profileId: string): void {
+    const key = profileCacheKey(provider, profileId);
+    this.probeFence.set(key, ++this.nextProbeGeneration);
+    this.discardedAt.set(key, this.nextProbeGeneration);
+    this.deferredRuntimeVerifications.get(key)?.();
+    this.deferredRuntimeVerifications.delete(key);
+    this.lastRuntimeVerification.delete(key);
+    this.runtimeFailures.delete(key);
+    this.completedProfiles.delete(key);
+    this.inFlightProfiles.delete(key);
   }
 
   /**
@@ -583,7 +568,11 @@ export class ProviderAuthService {
     if (productEnv('DRY_RUN') === '1' || providerAuthChecksDisabled()) {
       return { provider, status: 'connected', profileId };
     }
-    return this.completedProfiles.get(profileCacheKey(provider, profileId))?.status;
+    const key = profileCacheKey(provider, profileId);
+    const cached = this.completedProfiles.get(key)?.status;
+    if (!cached && !this.runtimeFailures.has(key)) return undefined;
+    const row: ProviderStatus = cached ?? { provider, profileId, status: 'unknown' };
+    return { ...this.effectiveStatus(row), profileId };
   }
 
   /** The cached default-profile rows, or `undefined` when the probe has never completed. Same

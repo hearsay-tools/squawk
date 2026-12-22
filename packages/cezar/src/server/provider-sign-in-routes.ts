@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { providerConnectSchema, providerSignInParamsSchema, providerSignInRedirectSchema } from '@open-mercato/cezar-contract/provider-requests';
-import { DEFAULT_AGENT_ACCOUNT_ID } from '@open-mercato/cezar-contract/agent-profiles';
+import { recheckProfile } from './providers-routes.ts';
+import type { WorkspaceEventBus } from './server-types.ts';
 import { productIdentity } from '../home/identity.ts';
 import { registeredRunnerId, runnerDefinition } from '../core/runner-registry.ts';
 import type { ResolvedAgentProfile } from '../workspace/agent-profiles.ts';
@@ -15,6 +16,7 @@ export function createProviderSignInRoutes(options: {
   auth: ProviderAuthService;
   invalidateModels(provider: string): void;
   signIns?: ProviderSignIns;
+  workspaceEvents?: WorkspaceEventBus;
 }) {
   const signIns = options.signIns ?? new ProviderSignIns();
   return new Hono()
@@ -31,14 +33,20 @@ export function createProviderSignInRoutes(options: {
       const resolved = await options.resolve(provider, body.profileId);
       if ('error' in resolved) return c.json({ error: resolved.error }, 400);
       const profile = resolved.profile;
+      const observed = options.auth.runtimeFailureGeneration(provider, profile.id);
       try {
         const result = await signIns.start(JSON.stringify([provider, profile.id, profile.path]),
           async () => (await loader())(profile.isDefault ? undefined : profile.path),
           async () => {
-            options.auth.forgetProfileStatus(provider, profile.id);
+            const current = await options.resolve(provider, profile.id);
+            const active = options.auth.runtimeFailureGeneration(provider, profile.id);
+            if ('error' in current || current.profile.path !== profile.path
+              || (active !== undefined && active !== observed)) {
+              throw new Error('The sign-in target changed.');
+            }
             options.invalidateModels(provider);
-            if (profile.id === DEFAULT_AGENT_ACCOUNT_ID) await options.auth.status({ refresh: true });
-            else await options.auth.profileStatus(provider, { id: profile.id, configDir: profile.path });
+            const status = await recheckProfile(options.auth, profile, options.workspaceEvents);
+            if (status.status !== 'connected') throw new Error('Could not verify sign-in.');
           });
         return c.json(result);
       } catch (error) {

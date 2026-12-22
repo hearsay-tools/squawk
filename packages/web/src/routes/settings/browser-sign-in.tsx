@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
 /** Consent and pasted callbacks stay in component memory; neither enters persisted UI state. */
-function useBrowserSignIn(provider: string, profileId?: string) {
+function useBrowserSignIn(provider: string, profileId?: string, onConnected?: () => void) {
   const client = useQueryClient()
   const [open, setOpen] = useState(false)
   const [flow, setFlow] = useState<ProviderSignIn | null>(null)
@@ -22,6 +22,7 @@ function useBrowserSignIn(provider: string, profileId?: string) {
     const current = active.current
     active.current = null
     if (current?.state === 'waiting') void cancelProviderSignIn(current.id).catch(() => {})
+    if (current?.state === 'connected') onConnected?.()
     setFlow(null); setRedirect(''); setOpen(false)
   }
   useEffect(() => {
@@ -76,12 +77,22 @@ function SignInInstructions() {
   return 'Open the sign-in link in your browser. After Google consent, the page shows a code. Copy that code, or the full address of that page, and paste it below.'
 }
 
-export function BrowserSignInButton({ provider, profileId, label }: { provider: string; profileId?: string; label: string }) {
-  const { open, result, redirect, setRedirect, start, replay, status, error, close, connect } = useBrowserSignIn(provider, profileId)
-  const capabilities = useHealth().data?.capabilities
-  if (capabilities?.settingsAdmin !== true) return null
+interface BrowserSignInProps {
+  provider: string
+  profileId?: string
+  label: string
+  onConnected?: (() => void) | undefined
+}
+
+export function BrowserSignInButton(props: BrowserSignInProps) {
+  const admin = useHealth().data?.capabilities?.settingsAdmin
+  return admin === true ? <BrowserSignIn {...props} /> : null
+}
+
+function BrowserSignIn({ provider, profileId, label, onConnected }: BrowserSignInProps) {
+  const { open, result, redirect, setRedirect, start, replay, status, error, close, connect } = useBrowserSignIn(provider, profileId, onConnected)
   return <>
-    <Button type="button" variant="outline" size="sm" data-action="account-connect" disabled={start.isPending} onClick={connect}>Connect</Button>
+    <Button type="button" variant="outline" size="sm" data-action="account-connect" disabled={start.isPending} onClick={connect}>{onConnected ? 'Sign in' : 'Connect'}</Button>
     <Dialog open={open} onOpenChange={value => { if (!value) close() }}>
       <DialogContent>
         <DialogHeader>

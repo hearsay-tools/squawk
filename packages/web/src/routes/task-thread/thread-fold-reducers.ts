@@ -437,7 +437,11 @@ function reduceProviderAuthRequired(fold: FoldState, event: RunEvent): void {
   const provider = providerId(event.provider)
   const authFailureId = str(event.authFailureId) ?? ''
   if (provider === undefined || authFailureId.length < 1 || authFailureId.length > 128) return
-  pushMeta(fold, { kind: 'provider-auth-required', id: `v1:${event.seq}`, provider, authFailureId })
+  const profileId = str(event.profileId)
+  pushMeta(fold, {
+    kind: 'provider-auth-required', id: `v1:${event.seq}`, provider, authFailureId,
+    ...(profileId && /^[a-z0-9][a-z0-9-]{0,63}$/.test(profileId) ? { profileId } : {}),
+  })
 }
 
 function reduceImage(fold: FoldState, event: RunEvent): void {

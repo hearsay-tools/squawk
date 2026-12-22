@@ -1470,6 +1470,34 @@ describe('useGlobalEvents — provider status', () => {
     expect(result.current.data?.capabilities.preview).toBeUndefined()
   })
 
+  it.each(['connected', 'disconnected'])('refreshes only the list and named login on %s', (status) => {
+    const work = workspaceQueryKeys.agentAccountStatus('work')
+    const other = workspaceQueryKeys.agentAccountStatus('other')
+    for (const key of [work, other, workspaceQueryKeys.agentProfiles]) client.setQueryData(key, {})
+    client.setQueryData(workspaceQueryKeys.providerStatus, CONNECTED_PROVIDERS)
+    const { source } = mount()
+    source.emit('provider-status', JSON.stringify({ provider: 'claude', profileId: 'work', status }))
+    expect(client.getQueryData(workspaceQueryKeys.providerStatus)).toBe(CONNECTED_PROVIDERS)
+    expect(client.getQueryState(workspaceQueryKeys.agentProfiles)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(work)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(other)?.isInvalidated).toBe(false)
+  })
+
+  it('refreshes a stale default incident in the accounts listing on live recovery', () => {
+    const login = workspaceQueryKeys.agentAccountStatus('default:claude')
+    const work = workspaceQueryKeys.agentAccountStatus('work')
+    const status = { provider: 'claude', status: 'disconnected', authFailureId: 'old', enabled: true }
+    client.setQueryData(workspaceQueryKeys.agentProfiles, { profiles: [{ provider: 'claude', isDefault: true, id: 'default', status }] })
+    client.setQueryData(login, { status })
+    client.setQueryData(work, {})
+    client.setQueryData(workspaceQueryKeys.providerStatus, { providers: [status] })
+    const { source } = mount()
+    source.emit('provider-status', JSON.stringify({ provider: 'claude', status: 'connected' }))
+    expect(client.getQueryState(workspaceQueryKeys.agentProfiles)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(login)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(work)?.isInvalidated).toBe(false)
+  })
+
   it('patches the provider cache immediately from a workspace provider-status event', () => {
     client.setQueryData(workspaceQueryKeys.providerStatus, CONNECTED_PROVIDERS)
     const { source } = mount()
@@ -2072,6 +2100,16 @@ describe('useGlobalEvents — reconcile doctrine', () => {
       workspaceQueryKeys.providerStatus,
       queryKeys.health,
     ]))
+  })
+
+  it('refreshes missed account changes when the stream reconnects', () => {
+    const { source } = mount()
+    source.open()
+    const keys = [workspaceQueryKeys.agentProfiles, workspaceQueryKeys.agentAccountStatus('work')]
+    for (const key of keys) client.setQueryData(key, {})
+    source.drop()
+    source.open()
+    for (const key of keys) expect(client.getQueryState(key)?.isInvalidated).toBe(true)
   })
 
   it('invalidates cached GitHub lists across projects on reconnect without invalidating threads', () => {

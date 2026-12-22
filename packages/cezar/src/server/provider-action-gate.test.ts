@@ -62,6 +62,13 @@ describe('provider action gate', () => {
     },
   );
 
+  it('cannot use a cached named login to bypass installation', () => {
+    const accounts = new Map([['claude', { label: 'Work', status: 'connected' as const }]]);
+    expect(unavailableProviderMessage(['claude'], {
+      providers: [{ provider: 'claude', status: 'not-installed', enabled: true }],
+    }, accounts)).not.toBeNull();
+  });
+
   it('names OMP the way every other surface does', () => {
     expect(unavailableProviderMessage(['omp'], {
       providers: [{ provider: 'omp', status: 'connected', enabled: false }],

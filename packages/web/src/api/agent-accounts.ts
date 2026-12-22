@@ -106,7 +106,8 @@ export function hasAccountChoice(
   accounts: readonly RunnerAccountChoice[],
   runner: Runner,
 ): boolean {
-  return accounts.filter((choice) => choice.provider === runner).length > 1
+  const own = accounts.filter((choice) => choice.provider === runner)
+  return own.length > 1 || own[0]?.hasAlternatives === true
 }
 
 /**
@@ -142,7 +143,8 @@ export function useRunnerAvailability(projectId?: string): RunnerAvailability {
     runners: usableRunners(providers.data, registered.data, accounts),
     uninstalled: uninstalledRunners(providers.data, registered.data),
     signedOut: signedOutRunners(providers.data, registered.data, accounts),
-    accounts: runnableAccounts(providers.data, accounts),
+    accounts: runnableAccounts(providers.data, accounts).map(account =>
+      hasAccountChoice(accounts, account.provider) ? { ...account, hasAlternatives: true } : account),
     repoAccount,
     accountFor: (runner, picked) => runnableAccount(providers.data, accounts, runner, picked, repoAccount),
     runnersOn: (accountOf) => runnersOnAccount(providers.data, registered.data, accounts, accountOf),

@@ -172,7 +172,7 @@ describe('ProviderBannerContainer', () => {
     })
     const secondAlert = await screen.findByRole('alert')
     expect(secondAlert.textContent).toContain(
-      'Provider authentication failed during a task: OpenCode.',
+      'Default account authentication failed during a task: OpenCode.',
     )
     fireEvent.click(screen.getByRole('button', {
       name: 'Dismiss provider authentication alert',
@@ -186,7 +186,7 @@ describe('ProviderBannerContainer', () => {
     const restoredAlert = await screen.findByRole('alert')
     await waitFor(() =>
       expect(restoredAlert.textContent).toContain(
-        'Provider authentication failed during a task: Claude Code, OpenCode.',
+        'Default account authentication failed during a task: Claude Code, OpenCode.',
       ),
     )
     expect(client.getQueryData<WorkspaceUiState>(workspaceQueryKeys.uiState)).toEqual(confirmed)

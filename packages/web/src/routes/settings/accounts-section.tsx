@@ -5,13 +5,12 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 
 import { useQueries } from '@tanstack/react-query'
-import { ApiError, getAgentAccountStatus } from '@/api/client'
+import { getAgentAccountStatus } from '@/api/client'
 
 import {
   useAgentProfiles,
   useHealth,
   useAgentAccountStatus,
-  useConnectAgentAccount,
   useRecheckAgentAccount,
   useProviderStatus,
   useRemoveAgentProfile,
@@ -26,7 +25,7 @@ import {
   type AgentProfilesResponse,
 } from '@open-mercato/cezar-api-client/contract/agent-profiles'
 import type { RunnerEntry, RunnersResponse } from '@open-mercato/cezar-api-client/contract/runners'
-import { planRunner, runnerDisplayName, runnerEntry, runnerIds, useRunners } from '@/api/runners'
+import { planRunner, runnerDisplayName, runnerIds, useRunners } from '@/api/runners'
 import { agentCardId } from '@/lib/agents-settings-path'
 import { DRY_RUN_MODE, isDryRunVersion, providerStatusPresentation } from '@/lib/status-semantics'
 import type {
@@ -53,6 +52,8 @@ import { toast } from '@/components/ui/toaster'
 import { agentPickerRows } from '@/components/default-agent-picker'
 import { CATALOG_STATUS_VALUE, catalogQueryStatus, modelsForRunner } from '@/routes/new-task-form'
 import { AddAccountDialog } from './add-account-dialog'
+import { AccountRecovery, AccountSignIn } from './account-recovery'
+import { providerStatusFor } from '@/lib/provider-status'
 import { BrowserSignInButton } from './browser-sign-in'
 import { ManagedCli } from './managed-cli'
 import { REMOTE_SETTINGS_ENABLE_COMMAND, RemoteSettingsNotice, useSettingsAdminRefresh } from './remote-settings-notice'
@@ -152,6 +153,11 @@ function useScrollToCard() {
 
 function AgentsPane({ data, runners }: { data: AgentProfilesResponse; runners: RunnersResponse }) {
   const health = useHealth()
+  const providers = useProviderStatus()
+  const accounts = data.profiles.map(account => {
+    const current = account.isDefault ? providerStatusFor(providers.data, account.provider) : undefined
+    return current?.authFailureId ? { ...account, status: current } : account
+  })
   const [adding, setAdding] = useState<ProviderId | null>(null)
   const [confirming, setConfirming] = useState<AgentProfile | null>(null)
   const remove = useRemoveAgentProfile()
@@ -163,7 +169,7 @@ function AgentsPane({ data, runners }: { data: AgentProfilesResponse; runners: R
       data-slot="accounts-section"
       className="mx-auto flex w-full max-w-2xl flex-col gap-5 p-4 pb-[calc(90px+env(safe-area-inset-bottom))] md:p-6 md:pb-6"
     >
-      <AgentsReadiness runners={runners} accounts={data.profiles} />
+      <AgentsReadiness runners={runners} accounts={accounts} />
       <RemoteSettingsNotice risk="Agent accounts run each CLI with the configured host folder" />
       {data.editable ? null : (
         <p data-slot="accounts-hosted" className="text-[13px] text-muted-foreground">
@@ -187,7 +193,7 @@ function AgentsPane({ data, runners }: { data: AgentProfilesResponse; runners: R
             settingsAdmin={health.data?.capabilities?.settingsAdmin === true}
             runners={runners}
             editable={data.editable}
-            accounts={data.profiles.filter((p) => p.provider === entry.id)}
+            accounts={accounts.filter((p) => p.provider === entry.id)}
             canCarryAccounts={data.profileCapableProviders.includes(entry.id)}
             onAdd={() => setAdding(entry.id)}
             onRemove={setConfirming}
@@ -443,6 +449,7 @@ function AgentCard({
             <AccountRow
               key={account.id}
               account={account}
+              entry={entry}
               runners={runners}
               editable={editable}
               onRemove={() => onRemove(account)}
@@ -570,46 +577,6 @@ function catalogStatusOptions(
   return status ? [{ value: CATALOG_STATUS_VALUE, label: status, disabled: true }] : []
 }
 
-function AccountSignIn({ account, runners, status, editable }: {
-  account: AgentProfile; runners: RunnersResponse; status: AgentProfile['status']; editable: boolean
-}) {
-  const connect = useConnectAgentAccount()
-  return <>
-          {status && status.status !== 'connected' && runnerEntry(runners, account.provider)?.browserLogin ? (
-            <BrowserSignInButton provider={account.provider} {...(account.isDefault ? {} : { profileId: account.id })} label={account.label} />
-          ) : null}
-          {editable && status && status.status !== 'connected' && runnerEntry(runners, account.provider)?.terminalLogin !== false ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-action="account-connect"
-              disabled={connect.isPending}
-              onClick={() =>
-                connect.mutate(
-                  { provider: account.provider, ...(account.isDefault ? {} : { profileId: account.id }) },
-                  {
-                    onSuccess: (result) =>
-                      toast(result.opened
-                        ? 'Finish signing in in the terminal, then Recheck.'
-                        : 'This account is already connected.'),
-                    // The server answers a copyable command when it cannot open a terminal (hosted
-                    // mode, no emulator, a folder it refuses to embed). Showing it is the whole
-                    // point of failing closed rather than running the bare login.
-                    onError: (error: Error) =>
-                      toast(error instanceof ApiError && error.command
-                        ? `${error.message} — run: ${error.command}`
-                        : error.message, { tone: 'danger' }),
-                  },
-                )
-              }
-            >
-              Connect
-            </Button>
-          ) : null}
-  </>
-}
-
 /** The account folder's readiness: when the folder is missing or unrecognised, its label replaces
  *  the login state on the status line, and one line of guidance sits under the path. `null` when
  *  the folder is ready or not needed. */
@@ -637,22 +604,11 @@ function folderAdvisory(account: AgentProfile, runners: RunnersResponse, status:
   return null
 }
 
-/** One account line. Its actions sit at the line's right edge, Recheck always last, so the
- *  discovered account and added accounts put the same button in the same place. */
-function AccountRow({ account, runners, editable, onRemove }: {
-  account: AgentProfile; runners: RunnersResponse; editable: boolean; onRemove: () => void
+function AccountStatus({ status, advisory }: {
+  status: AgentProfile['status']
+  advisory: ReturnType<typeof folderAdvisory>
 }) {
-  const routeId = agentAccountRouteId(account)
-  const recheck = useRecheckAgentAccount()
-  const bases = usePathBases()
-  // The listing carries a status whenever the server has one cached — which, after its boot warm,
-  // is the normal case. Only ask for a probe when it does not: an account added mid-session, or a
-  // cache that has aged out. Either way the row renders immediately.
-  const probed = useAgentAccountStatus(routeId, account.status === undefined)
-  const status = account.status ?? probed.data?.status
   const presentation = status ? STATUS_PRESENTATION[status.status] : undefined
-  const advisory = folderAdvisory(account, runners, status, editable)
-
   // ONE readiness state per account. A folder that is missing or unrecognised is the state that
   // matters: a green "Connected" beside "Not initialized" contradicted itself, so the folder's label
   // takes the line, and the sign-in state moves to the tooltip. The dot is amber only for a connected
@@ -660,7 +616,7 @@ function AccountRow({ account, runners, editable, onRemove }: {
   // the next setup step and stays neutral.
   // "Checking…" is a real, distinct state from any probe RESULT: the answer is not in yet.
   // Showing `unknown` here would claim a verification that never ran.
-  const statusReadout = advisory ? (
+  return advisory ? (
     <span className="inline-flex items-center gap-1.5" title={presentation ? `Sign-in: ${presentation.label}` : undefined}>
       <StatusDot tone={status?.status === 'connected' ? 'pending' : 'neutral'} />
       <span data-slot={advisory.slot} className="text-foreground">{advisory.label}</span>
@@ -671,6 +627,25 @@ function AccountRow({ account, runners, editable, onRemove }: {
       <span data-slot="account-status" className="text-foreground">{presentation?.label ?? 'Checking…'}</span>
     </span>
   )
+}
+
+/** One account line. Its actions sit at the line's right edge, Recheck always last, so the
+ *  discovered account and added accounts put the same button in the same place. */
+function AccountRow({ account, entry, runners, editable, onRemove }: {
+  entry: RunnerEntry
+  account: AgentProfile; runners: RunnersResponse; editable: boolean; onRemove: () => void
+}) {
+  const routeId = agentAccountRouteId(account)
+  const recheck = useRecheckAgentAccount()
+  const bases = usePathBases()
+  // The listing carries a status whenever the server has one cached — which, after its boot warm,
+  // is the normal case. Only ask for a probe when it does not: an account added mid-session, or a
+  // cache that has aged out. Either way the row renders immediately.
+  const probed = useAgentAccountStatus(routeId, account.status === undefined)
+  const status = account.status ?? probed.data?.status
+  const incident = status?.authFailureId
+  const advisory = folderAdvisory(account, runners, status, editable)
+
   const recheckButton = (
     <Button
       type="button"
@@ -685,7 +660,7 @@ function AccountRow({ account, runners, editable, onRemove }: {
         })
       }
     >
-      Recheck
+      {recheck.isPending ? 'Checking…' : 'Recheck'}
     </Button>
   )
   const name = (
@@ -716,11 +691,10 @@ function AccountRow({ account, runners, editable, onRemove }: {
     <div className="settings-account-readout">
       <div className="settings-account-meta-line">
         {name}
-        {statusReadout}
+        {!incident && <AccountStatus status={status} advisory={advisory} />}
       </div>
       {path}
-      {guidance}
-      {hint}
+      {!incident && <>{guidance}{hint}</>}
     </div>
   )
 
@@ -728,9 +702,13 @@ function AccountRow({ account, runners, editable, onRemove }: {
     <li data-slot="account-row" data-account={account.id} className="settings-account-line">
       {readout}
       <div data-slot="account-actions" className="settings-account-actions settings-account-row-actions">
-        <AccountSignIn account={account} runners={runners} status={status} editable={editable} />
+        {incident ? (
+          <AccountRecovery key={incident} account={account} entry={entry} editable={editable} incidentId={incident} />
+        ) : status && status.status !== 'connected' ? (
+          <AccountSignIn account={account} entry={entry} editable={editable} />
+        ) : null}
         {manage}
-        {recheckButton}
+        {!incident && recheckButton}
       </div>
     </li>
   )

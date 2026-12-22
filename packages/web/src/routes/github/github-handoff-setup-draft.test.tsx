@@ -260,6 +260,22 @@ describe('the hand-to-agent agent account', () => {
     login('claude', 'klaudiusz', 'Klaudiusz'),
   ]
 
+  it('leaves both pickers open for switching away from a disconnected project account', async () => {
+    stubFetch({
+      'GET /api/v1/health': SINGLE_BACKEND,
+      'GET /api/v1/repo': () => jsonResponse({ info: { root: '/repo' } }),
+      'GET /api/v1/workspace/agent-profiles': agentProfiles([
+        login('claude', 'default', 'Default'),
+        { ...login('claude', 'work', 'Work'), status: { provider: 'claude', status: 'disconnected', profileId: 'work' } },
+      ], { '/repo': { claude: 'work' } }),
+    })
+    await openDetail()
+    await waitFor(() => expect(document.querySelector('[data-slot="account-pill"]')?.textContent).toContain('Not connected'))
+    expect(document.querySelector('[data-slot="runner-pill"]:enabled')).not.toBeNull()
+    await pickPill('account-pill', 'Default')
+    await waitForAgentRunEnabled()
+  })
+
   it('lists a runner’s logins as rows once there is more than one', async () => {
     stubFetch({
       'GET /api/v1/health': SINGLE_BACKEND,

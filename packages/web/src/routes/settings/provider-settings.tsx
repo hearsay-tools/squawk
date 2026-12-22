@@ -2,12 +2,14 @@ import { useMutation, useQueryClient, type UseMutationResult } from '@tanstack/r
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 
 import { ApiError, connectProvider, setProviderEnabled } from '@/api/client'
+import { DEFAULT_AGENT_ACCOUNT_ID, type AgentProfile } from '@open-mercato/cezar-api-client/contract/agent-profiles'
+import { AccountRecovery } from './account-recovery'
 import { BrowserSignInButton } from './browser-sign-in'
 import {
   invalidateRunnerModels,
   useProviderStatus,
   useRefreshProviderStatus,
-  useRetryProviderAuth,
+  useAgentProfiles,
   workspaceQueryKeys,
 } from '@/api/queries'
 import { type ProviderId, type ProviderStatus, type ProviderStatusResponse } from '@open-mercato/cezar-api-client/contract/workspace'
@@ -98,29 +100,27 @@ function ProviderHint({
 }
 
 /** The card's action column: the enable switch (hidden until the provider is installed), the
- *  explicit re-check, Connect, and the post-failure "Try again". */
+ *  and ordinary setup actions. Account recovery replaces setup during an incident. */
 function ProviderActions({
   provider,
   state,
   current,
   isConnecting,
-  incidentId,
+  recovering,
   refresh,
   connect,
-  retry,
   queueToggle,
 }: {
   provider: RunnerEntry
   state: ProviderState | undefined
   current: ProviderStatus | undefined
   isConnecting: boolean
-  incidentId: string | undefined
+  recovering: boolean
   refresh: ReturnType<typeof useRefreshProviderStatus>
   connect: UseMutationResult<Awaited<ReturnType<typeof connectProvider>>, Error, ProviderId>
-  retry: ReturnType<typeof useRetryProviderAuth>
   queueToggle: (provider: ProviderId, enabled: boolean, onSaved: () => void) => void
 }) {
-  const canRefresh = state === 'disconnected' || state === 'unknown'
+  const canRefresh = !recovering && (state === 'disconnected' || state === 'unknown')
   const cue = useSavedCue()
   return (
     <div className="flex items-center gap-2">
@@ -144,11 +144,11 @@ function ProviderActions({
             onError: (error) => toast(error.message, { tone: 'danger' }),
           })}
         >
-          Recheck
+          {refresh.isPending ? 'Checking…' : 'Recheck'}
         </Button>
       ) : null}
-      {state === 'disconnected' && provider.browserLogin ? <BrowserSignInButton provider={provider.id} label={provider.displayName} /> : null}
-      {state === 'disconnected' && provider.terminalLogin !== false ? (
+      {!recovering && state === 'disconnected' && provider.browserLogin ? <BrowserSignInButton provider={provider.id} label={provider.displayName} /> : null}
+      {!recovering && state === 'disconnected' && provider.terminalLogin !== false ? (
         <Button
           type="button"
           variant="outline"
@@ -157,25 +157,6 @@ function ProviderActions({
           onClick={() => connect.mutate(provider.id)}
         >
           {isConnecting ? 'Opening…' : 'Connect'}
-        </Button>
-      ) : null}
-      {incidentId !== undefined ? (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={retry.isPending}
-          onClick={() =>
-            retry.mutate(
-              { provider: provider.id, authFailureId: incidentId },
-              {
-                onSuccess: () => toast(`${provider.displayName} can be tried again.`),
-                onError: (error) => toast(error.message, { tone: 'danger' }),
-              },
-            )
-          }
-        >
-          Try again
         </Button>
       ) : null}
     </div>
@@ -220,11 +201,25 @@ function ManualSignIn({
   )
 }
 
+/** The provider row describes the discovered login only. Never aim its incident at a project selection. */
+function affectedAccounts(provider: RunnerEntry, current: ProviderStatus | undefined, profiles: AgentProfile[]) {
+  const accounts = profiles.filter(account => account.provider === provider.id)
+  const discovered = accounts.find(account => account.isDefault)
+  const named = accounts.filter(account => !account.isDefault)
+  const incidents = named.flatMap(account => account.status?.authFailureId
+    ? [{ account, incidentId: account.status.authFailureId }]
+    : [])
+  const incidentId = current?.authFailureId ?? discovered?.status?.authFailureId
+  if (!incidentId) return incidents
+  const account = discovered ?? { id: DEFAULT_AGENT_ACCOUNT_ID, provider: provider.id, isDefault: true, label: 'Default' }
+  return [{ account, incidentId }, ...incidents]
+}
+
 export function ProviderSettings() {
   const runners = useRunners()
   const status = useProviderStatus()
   const refresh = useRefreshProviderStatus()
-  const retry = useRetryProviderAuth()
+  const profiles = useAgentProfiles()
   const queryClient = useQueryClient()
   const [manual, setManual] = useState<ManualCommand | null>(null)
   const writeChain = useRef<Promise<unknown>>(Promise.resolve())
@@ -379,7 +374,8 @@ export function ProviderSettings() {
           const state = current?.status
           const presentation = presentationFor(state, status.isPending)
           const isConnecting = connect.isPending && connect.variables === provider.id
-          const incidentId = current?.authFailureId
+          const incidents = affectedAccounts(provider, current, profiles.data?.profiles ?? [])
+          const recovering = incidents.some(({ account }) => account.isDefault)
 
           return (
             <Fragment key={provider.id}>
@@ -393,15 +389,16 @@ export function ProviderSettings() {
                     <h3 className="text-[13px] font-semibold text-foreground">{provider.displayName}</h3>
                     <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
                       <StatusDot tone={presentation.tone} pulse={status.isPending} />
+                      {incidents.length > 0 && !recovering ? <span>Default:</span> : null}
                       <span>{presentation.label}</span>
                       {current?.enabled === false ? <span>Disabled</span> : null}
                     </div>
-                    <ProviderHint
+                    {!recovering && <ProviderHint
                       provider={provider}
                       state={state}
                       current={current}
                       statusIsError={status.isError}
-                    />
+                    />}
                   </div>
 
                   <ProviderActions
@@ -409,23 +406,28 @@ export function ProviderSettings() {
                     state={state}
                     current={current}
                     isConnecting={isConnecting}
-                    incidentId={incidentId}
+                    recovering={recovering}
                     refresh={refresh}
                     connect={connect}
-                    retry={retry}
                     queueToggle={queueToggle}
                   />
                 </div>
-                {incidentId !== undefined ? (
-                  <p className="mt-2 text-xs text-soft-foreground">
-                    Use this after completing the provider sign-in flow. Squawk cannot validate the
-                    credential without a task/model request; it will verify it on the next task.
-                  </p>
-                ) : null}
+                {incidents.map(({ account, incidentId }) => (
+                  <div key={account.id} className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[13px]">
+                    <span className="break-all font-medium">{account.label}</span>
+                    <AccountRecovery
+                      key={incidentId}
+                      account={account}
+                      entry={provider}
+                      editable={profiles.data?.editable === true}
+                      incidentId={incidentId}
+                    />
+                  </div>
+                ))}
               </div>
 
               <ManualSignIn
-                manual={manual}
+                manual={recovering ? null : manual}
                 provider={provider.id}
                 connected={state === 'connected'}
                 onCopy={copyCommand}

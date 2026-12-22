@@ -417,6 +417,29 @@ describe('a runner whose default account is signed out (hearsay-tools/squawk#411
     ],
   }
 
+  it('keeps a failed named login on its original runner even when only another runner is usable', async () => {
+    stubResolverFetch({
+      providers: DEFAULT_SIGNED_OUT,
+      profiles: [profile('claude', 'default', 'Default'), profile('claude', 'work', 'Work', 'disconnected')],
+    })
+    const { result } = renderResolved({ runner: 'claude', model: null, effort: null, account: 'work' })
+    await waitFor(() => expect(result.current.account).toBe('work'))
+    expect(result.current.runners).toEqual(['codex'])
+    expect(result.current.runner).toBe('claude')
+    expect(result.current.canRun).toBe(false)
+  })
+
+  it('blocks an explicit failed login instead of starting on a healthy sibling or another runner', async () => {
+    stubResolverFetch({
+      providers: DEFAULT_SIGNED_OUT,
+      profiles: [profile('claude', 'default', 'Default'), profile('claude', 'work', 'Work', 'connected')],
+    })
+    const { result } = renderResolved({ runner: 'claude', model: null, effort: null, account: 'default' })
+    await waitFor(() => expect(result.current.runners).toContain('claude'))
+    expect(result.current.account).toBe('default')
+    expect(result.current.canRun).toBe(false)
+  })
+
   it('stays usable through another connected account, and the start names that account', async () => {
     stubResolverFetch({
       providers: DEFAULT_SIGNED_OUT,

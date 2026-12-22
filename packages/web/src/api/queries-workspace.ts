@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { agentAccountRouteId, DEFAULT_AGENT_ACCOUNT_ID } from '@open-mercato/cezar-api-client/contract/agent-profiles'
 import { getApiBaseUrl } from '@open-mercato/cezar-api-client/utils/project-scope'
 import type {
   CheckoutProjectInput,
@@ -19,7 +20,7 @@ import { liveRefetchInterval } from '@/lib/live-refetch'
 import { githubRepoBase } from '@/lib/github-repo-base'
 import { projectForgeInfo } from '@/lib/git-actions'
 import { normalizeTagsForDisplay } from '@/lib/project-tags'
-import { mergeProviderStatusResponse } from '@/lib/provider-status'
+import { applyProviderStatusRow, mergeProviderStatusResponse, providerStatusFor } from '@/lib/provider-status'
 import { invalidateRunnerModels } from './model-catalog'
 import { configureLiveSession, resetLiveSession } from './live-coordinator'
 import { useProjectScope } from './project-scope-context'
@@ -383,9 +384,19 @@ export function useRecheckAgentAccount() {
   return useMutation({
     mutationFn: (routeId: string) => getAgentAccountStatus(routeId, { refresh: true }),
     retry: false,
-    onSuccess: (answer, routeId) => {
+    onMutate: () => queryClient.getQueryData<ProviderStatusResponse>(workspaceQueryKeys.providerStatus),
+    onSuccess: (answer, routeId, before) => {
+      const { provider, status, authFailureId } = answer.status
+      const defaultRoute = agentAccountRouteId({ provider, id: DEFAULT_AGENT_ACCOUNT_ID, isDefault: true })
+      // Only a verified default can clear the provider incident. Keep newer events and pending toggles.
+      if (routeId === defaultRoute && status === 'connected' && !authFailureId) {
+        queryClient.setQueryData<ProviderStatusResponse>(workspaceQueryKeys.providerStatus, cached => {
+          if (providerStatusFor(cached, provider)?.authFailureId !== providerStatusFor(before, provider)?.authFailureId) return cached
+          return applyProviderStatusRow(cached, { provider, status })
+        })
+      }
       queryClient.setQueryData(workspaceQueryKeys.agentAccountStatus(routeId), answer)
-      void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.agentProfiles })
+      void queryClient.invalidateQueries({ queryKey: workspaceQueryKeys.agentProfiles, exact: true })
       void invalidateRunnerModels(queryClient, answer.status.provider)
     },
   })

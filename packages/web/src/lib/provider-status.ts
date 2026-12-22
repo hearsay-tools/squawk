@@ -16,14 +16,14 @@ function enabledAcceptable(enabled: unknown, requireEnabled: boolean): boolean {
   return !requireEnabled && enabled === undefined
 }
 
-/** An incident id may appear only on a `disconnected` row and must be a short string. */
+/** A disconnected account can retain its incident if the CLI is later removed. */
 function authFailureIdAcceptable(authFailureId: unknown, status: string): boolean {
   if (authFailureId === undefined) return true
   return (
     typeof authFailureId === 'string'
     && authFailureId.length >= 1
     && authFailureId.length <= 128
-    && status === 'disconnected'
+    && (status === 'disconnected' || status === 'not-installed')
   )
 }
 
@@ -65,7 +65,11 @@ function parseProviderStatusRow(
 }
 
 export function parseProviderStatusEventRow(value: unknown): ProviderStatusEventRow | null {
-  return parseProviderStatusRow(value, false)
+  const row = parseProviderStatusRow(value, false)
+  if (!row || !isRecord(value) || value.profileId === undefined) return row
+  const { profileId } = value
+  if (typeof profileId !== 'string' || !profileId.trim()) return null
+  return { ...row, profileId }
 }
 
 function safeProviderRows(value: unknown, requireEnabled: boolean): ProviderStatusEventRow[] | null {
@@ -99,6 +103,7 @@ export function applyProviderStatusRow(
   response: ProviderStatusResponse | undefined,
   row: ProviderStatusEventRow,
 ): ProviderStatusResponse | undefined {
+  if (row.profileId !== undefined) return response
   const providers = completeProviderRows(response)
   if (providers === null) return undefined
   return {
@@ -187,8 +192,7 @@ function namedAccountConnected(accounts: readonly AccountSignIn[], provider: Run
 /** Installed, and at least one account (the default or a named one) is connected. */
 export function runnerSignedIn(row: ProviderStatus, accounts: readonly AccountSignIn[]): boolean {
   if (row.status === 'not-installed') return false
-  // A standing runtime incident is authoritative for every account of the provider, as on the server.
-  return row.status === 'connected' || (row.authFailureId === undefined && namedAccountConnected(accounts, row.provider))
+  return row.status === 'connected' || namedAccountConnected(accounts, row.provider)
 }
 
 /** Enabled, installed, and at least one account is connected. */
@@ -244,13 +248,6 @@ function accountSignedOut(status: ProviderStatusResponse | undefined, account: A
   return account.status !== undefined && account.status !== 'connected'
 }
 
-function accountConnected(status: ProviderStatusResponse | undefined, account: AccountSignIn): boolean {
-  if (account.isDefault || account.id === DEFAULT_AGENT_ACCOUNT_ID) {
-    return providerStatusFor(status, account.provider)?.status === 'connected'
-  }
-  return account.status === 'connected'
-}
-
 /** True when `runner` can run on the account `accountId` names (absent, `default` or an id that no
  *  longer exists = the default account): the default reads the provider row; a named account is
  *  ready unless it is known to be signed out (the server's gate probes one not probed yet). */
@@ -263,7 +260,7 @@ function accountReady(
   const account = accounts.find((candidate) => candidate.provider === runner && candidate.id === accountId)
   const row = providerStatusFor(status, runner)
   if (account === undefined || account.isDefault) return row?.status === 'connected'
-  return row?.authFailureId === undefined && !accountSignedOut(status, account)
+  return !accountSignedOut(status, account)
 }
 
 /**
@@ -307,11 +304,8 @@ export function runnableAccounts<T extends AccountSignIn>(
 /**
  * The account a start on `runner` sends as `agentProfile`.
  *
- * - The user's pick, when it belongs to `runner` and is not signed out.
- * - `null` (follow the project's selection) when the account the selection resolves to is not
- *   signed out. An untouched picker keeps sending no key, as before.
- * - Otherwise the first connected account of `runner`, named explicitly, so the task never starts
- *   on a signed-out account the server would pick by default.
+ * Keep explicit picks and project selections even when disconnected. Start surfaces gate on
+ * readiness separately. Only an untouched default may fall back to a connected named account.
  */
 export function runnableAccount(
   status: ProviderStatusResponse | undefined,
@@ -321,15 +315,11 @@ export function runnableAccount(
   repoAccount: Partial<Record<Runner, string>> | undefined,
 ): string | null {
   const own = accounts.filter((account) => account.provider === runner)
-  const pickedAccount = own.find((account) => account.id === picked)
-  if (pickedAccount && !accountSignedOut(status, pickedAccount)) return pickedAccount.id
-  const selected = repoAccount?.[runner]
-  const followed = own.find((account) => account.id === selected)
-    ?? { provider: runner, id: DEFAULT_AGENT_ACCOUNT_ID, isDefault: true }
-  if (!accountSignedOut(status, followed)) return null
-  // Listing order: the default account first, then the named ones.
-  const connected = own.find((account) => accountConnected(status, account))
-  return connected?.id ?? null
+  if (picked === DEFAULT_AGENT_ACCOUNT_ID || own.some(account => account.id === picked)) return picked ?? null
+  if (repoAccount?.[runner] !== undefined) return null
+  const row = providerStatusFor(status, runner)
+  if (!row || row.status === 'connected') return null
+  return own.find(account => !account.isDefault && account.status === 'connected')?.id ?? null
 }
 
 export function providerStatusFor(

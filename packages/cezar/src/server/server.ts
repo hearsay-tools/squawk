@@ -691,6 +691,7 @@ export function createApp(deps: ServerDeps): AppType {
   });
 
   const agentProfilesRoutes = createAgentProfilesRoutes({
+    workspaceEvents,
     bootRoot,
     home: deps.home,
     capabilities,
@@ -904,7 +905,7 @@ export function createApp(deps: ServerDeps): AppType {
     .route('/', healthRoutes).route('/', createRunnersRoutes({ home: deps.home, settingsAdmin: () => capabilities().settingsAdmin }))
     .route('/', createModelsRoutes({ resolveWorkspaceProfile, projectRootFor: workspaceProjects.projectRoot, modelCatalog }))
     .route('/', providersRoutes)
-    .route('/', createProviderSignInRoutes({ settingsAdmin: () => capabilities().settingsAdmin, resolve: resolveWorkspaceProfile, auth: providerAuth, invalidateModels: invalidateHostModels }))
+    .route('/', createProviderSignInRoutes({ settingsAdmin: () => capabilities().settingsAdmin, resolve: resolveWorkspaceProfile, auth: providerAuth, workspaceEvents, invalidateModels: invalidateHostModels }))
     .route('/', projectsRoutes)
     .route('/', agentProfilesRoutes)
     .route('/', workspaceConfigRoutes)

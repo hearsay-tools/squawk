@@ -120,7 +120,13 @@ describe('the account a run continues on (hearsay-tools/squawk#4116)', () => {
 
   it('lets a run on a connected named account continue while the default account is signed out', () => {
     const work = { provider: 'claude', id: 'work', label: 'Work', configDir: '~/.claude-work', isDefault: false, status: 'connected' } as const
-    const status = providers({ providers: [{ provider: 'claude', status: 'disconnected', enabled: true }] })
+    const status = providers({ providers: [{ provider: 'claude', status: 'disconnected', enabled: true, authFailureId: 'incident' }] })
+    const live = run({ runner: 'claude', agentProfile: 'work' })
+    expect(activeProviderAvailability(live, status, RUNNERS_RESPONSE, work).usable).toBe(true)
+    for (const row of [{ status: 'not-installed', enabled: true }, { status: 'connected', enabled: false }] as const) {
+      const unavailable = providers({ providers: [{ provider: 'claude', ...row }] })
+      expect(activeProviderAvailability(live, unavailable, RUNNERS_RESPONSE, work).usable).toBe(false)
+    }
     const account = runAccountChoice(run({ runner: 'claude', agentProfile: 'work' }), 'claude', [work], undefined)
     expect(existingProviderAvailability(run({ runner: 'claude', agentProfile: 'work' }), status, RUNNERS_RESPONSE, account))
       .toEqual({ provider: 'claude', usable: true })

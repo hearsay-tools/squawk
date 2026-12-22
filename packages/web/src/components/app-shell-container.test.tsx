@@ -599,7 +599,7 @@ describe('sidebar wiring', () => {
 
     const alert = await screen.findByRole('alert')
     expect(alert.textContent).toContain(
-      'Provider authentication failed during a task: OpenCode.',
+      'Default account authentication failed during a task: OpenCode.',
     )
     expect(document.querySelector('[data-slot="banner-slot"]')?.contains(alert)).toBe(true)
   })

@@ -117,7 +117,7 @@ export async function probeNamedAccounts(
   const rows = await Promise.all([...accounts].map(async ([provider, account]) => {
     if (refresh) providerAuth.forgetProfileStatus(provider, account.id);
     const probed = await providerAuth.profileStatus(provider, { id: account.id, configDir: account.path });
-    return [provider, { label: account.label, status: probed.status }] as const;
+    return [provider, { label: account.label, status: probed.status, authFailureId: probed.authFailureId }] as const;
   }));
   return new Map(rows);
 }

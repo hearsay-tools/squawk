@@ -10,6 +10,7 @@ import type {
   UiState,
   WorkflowDef,
 } from '@open-mercato/cezar-api-client'
+import type { RunnerAvailability } from '@/api/agent-accounts'
 import { runnerIds, runnerModelListName } from '@/api/runners'
 import { modelsForRunner } from '@/lib/runner-models'
 export { modelsForRunner, modelConflictsWithRunner, type ModelPreset } from '@/lib/runner-models'
@@ -144,6 +145,18 @@ export function resolveRunner(
   if (picked !== null && available.includes(picked)) return picked
   if (available.includes(preferred)) return preferred
   return available[0] ?? 'claude'
+}
+
+/** Keep a failed login on its runner so a start cannot silently switch to another provider. */
+export function resolveStartRunner(
+  picked: Runner | null,
+  account: string | null,
+  preferred: Runner,
+  availability: Pick<RunnerAvailability, 'runners' | 'signedOut' | 'repoAccount'>,
+): Runner {
+  const intended = picked ?? preferred
+  if ((account || availability.repoAccount?.[intended]) && availability.signedOut.includes(intended)) return intended
+  return resolveRunner(picked, availability.runners, preferred)
 }
 
 /** The runner field shared by every NEW-run surface. Explicit/sticky intent always rides the

@@ -1266,6 +1266,27 @@ describe('prompt templates on the new-task composer', () => {
 })
 
 describe('the composer runner pill carries the account', () => {
+  it('requires an explicit switch from a failed project login to the only remaining account', async () => {
+    serve({
+      providerStatus: PROVIDERS_NONE_MISSING,
+      agentProfiles: {
+        ...ACCOUNTS,
+        selections: { '/repo': { claude: 'klaudiusz' } },
+        profiles: [ACCOUNTS.profiles[0]!, { ...ACCOUNTS.profiles[1]!, status: {
+          provider: 'claude', profileId: 'klaudiusz', status: 'disconnected', authFailureId: 'incident',
+        } }],
+      },
+    })
+    renderNewTask()
+    await waitFor(() => expect(runnerPill()?.textContent).toContain('Not connected'))
+    expect(textarea().disabled).toBe(true)
+    await pickFrom(runnerPill()!, 'Default')
+    await waitFor(() => expect(textarea().disabled).toBe(false))
+    fireEvent.change(textarea(), { target: { value: 'use default' } })
+    await startTask()
+    expect(postedBody()).toMatchObject({ agentProfile: 'default' })
+  })
+
   it('adds nothing when no second login exists — the zero-config composer is unchanged', async () => {
     serve({
       providerStatus: PROVIDERS_NONE_MISSING,

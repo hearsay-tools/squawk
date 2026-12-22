@@ -327,6 +327,16 @@ describe('the agent defaults form', () => {
     expect(providers.closest('details')).not.toBeNull()
   })
 
+  it('opens Provider connections for a named incident even when the default is connected', async () => {
+    const agentProfiles = structuredClone(WITH_WORK_ACCOUNT)
+    agentProfiles.profiles[1]!.status = { provider: 'claude', status: 'disconnected', authFailureId: 'incident' }
+    serve({ agentProfiles })
+    renderAt('/p/boot/settings/agent-defaults')
+    const account = await screen.findByText('Authentication failed.')
+    expect(account.closest('details')?.open).toBe(true)
+    expect(account.closest('[data-slot="provider-card"]')?.textContent).toContain('Klaudiusz')
+  })
+
   it('draws Default runner as a dropdown: caret at the right edge, no fold chevron (hearsay-tools/squawk#5109)', async () => {
     serve({ config: { defaultRunner: 'codex' } })
     renderAt('/p/boot/settings/agent-defaults')

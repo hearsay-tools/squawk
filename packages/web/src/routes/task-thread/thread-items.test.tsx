@@ -103,7 +103,7 @@ describe('ProviderAuthRequiredCard', () => {
             kind: 'provider-auth-required',
             id: 'v1:2',
             provider,
-            authFailureId: 'incident-1',
+            authFailureId: 'incident-1', profileId: 'work',
           }} />
         </MemoryRouter>
       </QueryClientProvider>,
@@ -111,7 +111,7 @@ describe('ProviderAuthRequiredCard', () => {
 
     expect(screen.getByRole('alert').textContent).toContain(`This run needed ${label} authorization`)
     expect(screen.getByRole('alert').textContent).toContain(
-      `Review ${label} settings before retrying.`,
+      `Recheck the ${label} account “work” in agent settings.`,
     )
     expect(screen.getByRole('alert').textContent).not.toContain(`${label} needs authorization`)
     const link = screen.getByRole('link', { name: 'Open provider settings' })

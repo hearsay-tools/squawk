@@ -344,6 +344,14 @@ describe('workspace provider API', () => {
     expect(raw).not.toContain('secret error');
   });
 
+  it('does not clear a rejected login when retry cannot confirm recovery', async () => {
+    const providerAuth = service({ claude: 'disconnected' });
+    const authFailureId = providerAuth.reportRuntimeAuthFailure('claude')!.status.authFailureId;
+    const response = await retry(app({ providerAuth }), 'claude', { authFailureId });
+    expect(response.status).toBe(409);
+    expect((await providerAuth.status()).providers).toContainEqual(expect.objectContaining({ provider: 'claude', authFailureId }));
+  });
+
   it('POST /api/v1/providers/:provider/retry rejects a stale incident and retains the latch', async () => {
     const providerAuth = service({}, undefined, () => 'auth-incident-1');
     providerAuth.reportRuntimeAuthFailure('claude');
@@ -408,7 +416,7 @@ describe('workspace provider API', () => {
     expect(seen).toEqual([{
       provider: 'claude',
       status: 'disconnected',
-      hint: 'Authentication was rejected during a run. Reconnect, then try again.',
+      hint: 'Authentication failed during a task. Recheck this account.',
       authFailureId: 'auth-incident-1',
     }]);
     await expect((await apiRequest(server, '/api/v1/providers/status')).json()).resolves
@@ -469,7 +477,7 @@ describe('workspace provider API', () => {
     }
   });
 
-  it('POST still opens Claude login when a runtime latch overlays a connected probe', async () => {
+  it('POST verifies a recovered Claude account without launching login', async () => {
     const providerAuth = service();
     providerAuth.reportRuntimeAuthFailure('claude');
     const openTerminal = vi.fn(async () => true);
@@ -477,11 +485,11 @@ describe('workspace provider API', () => {
     const response = await connect(app({ providerAuth, openTerminal }), 'claude');
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ opened: true, command: "'claude' auth login" });
-    expect(openTerminal).toHaveBeenCalledWith(root, "'claude' auth login");
+    expect(await response.json()).toEqual({ opened: false, connected: true, command: "'claude' auth login" });
+    expect(openTerminal).not.toHaveBeenCalled();
   });
 
-  it('POST opens login when a runtime rejection arrives during its status probe', async () => {
+  it('POST refuses stale login when a runtime rejection arrives during its status probe', async () => {
     let release!: () => void;
     const waiting = new Promise<void>((resolve) => { release = resolve; });
     const runCommand = vi.fn<RunProviderCommand>(async (executable) => {
@@ -496,14 +504,13 @@ describe('workspace provider API', () => {
     const openTerminal = vi.fn(async () => true);
     const pending = connect(app({ providerAuth, openTerminal }), 'claude');
 
-    await vi.waitFor(() => expect(runCommand).toHaveBeenCalledTimes(PROVIDER_IDS.length), { timeout: HANG_GUARD_MS });
+    await vi.waitFor(() => expect(runCommand).toHaveBeenCalledTimes(1), { timeout: HANG_GUARD_MS });
     providerAuth.reportRuntimeAuthFailure('claude');
     release();
 
     const response = await pending;
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ opened: true, command: "'claude' auth login" });
-    expect(openTerminal).toHaveBeenCalledWith(root, "'claude' auth login");
+    expect(response.status).toBe(409);
+    expect(openTerminal).not.toHaveBeenCalled();
   });
 
   it('GET ?refresh=1 retains a runtime latch after a fresh connected probe', async () => {
@@ -520,7 +527,7 @@ describe('workspace provider API', () => {
           provider: 'claude',
           status: 'disconnected',
           enabled: true,
-          hint: 'Authentication was rejected during a run. Reconnect, then try again.',
+          hint: 'Authentication failed during a task. Recheck this account.',
           authFailureId: failure?.status.authFailureId,
         },
       ]),
@@ -621,12 +628,8 @@ describe('workspace provider API', () => {
 
   it('POST returns a sanitized JSON error when provider status omits the requested row', async () => {
     const providerAuth = service();
-    vi.spyOn(providerAuth, 'status').mockResolvedValue({
-      providers: [{
-        provider: 'claude',
-        status: 'unknown',
-        hint: 'private provider probe output',
-      }],
+    vi.spyOn(providerAuth, 'recheckAccount').mockResolvedValue({
+      provider: 'claude', status: 'unknown', hint: 'private provider probe output',
     });
     const openTerminal = vi.fn(async () => true);
 

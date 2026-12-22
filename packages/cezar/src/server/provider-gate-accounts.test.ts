@@ -68,13 +68,13 @@ describe('the start gate checks the account the task runs on', () => {
   /** Claude's default account is signed out; the `work` account's state is the test's to set. */
   const state = { workSignedIn: false };
   let providerAuth: ProviderAuthService;
-  const setup = (workSignedIn: boolean) => {
+  const setup = (workSignedIn: boolean, defaultSignedIn = false) => {
     state.workSignedIn = workSignedIn;
     providerAuth = new ProviderAuthService({
       platform: 'linux',
       runCommand: async (executable, _args, _timeout, env) => {
         if (executable === 'claude') {
-          const loggedIn = env?.CLAUDE_CONFIG_DIR === workDir && state.workSignedIn;
+          const loggedIn = env?.CLAUDE_CONFIG_DIR === workDir ? state.workSignedIn : defaultSignedIn;
           return loggedIn
             ? { stdout: '{"loggedIn":true}', stderr: '', exitCode: 0 }
             : { stdout: '{"loggedIn":false}', stderr: '', exitCode: 1 };
@@ -147,16 +147,34 @@ describe('the start gate checks the account the task runs on', () => {
     expect(startRun).not.toHaveBeenCalled();
   });
 
-  it('keeps a runtime incident authoritative for a named account that still probes connected', async () => {
-    const app = setup(true);
-    expect((await start(app, 'work')).status).toBe(201);
-    providerAuth.reportRuntimeAuthFailure('claude');
+  it('isolates default and named rejections, even when both logins still probe connected', async () => {
+    const app = setup(true, true);
+    providerAuth.reportRuntimeAuthFailure('claude', 'work');
+    expect((await start(app)).status).toBe(201);
+    const denied = await start(app, 'work');
+    expect(denied.status).toBe(409);
+    expect(await denied.json()).toMatchObject({ error: expect.stringContaining('"Work"') });
 
-    const response = await start(app, 'work');
-    expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({
-      error: 'Claude Code credentials are unavailable. Authorize it in Settings → Agent defaults → Providers.',
-    });
+    providerAuth.reportRuntimeAuthFailure('claude');
+    const check = (id: string) => apiRequest(app, `/api/v1/workspace/agent-profiles/${id}/status?refresh=1`);
+    expect(await (await check('work')).json()).toMatchObject({ status: { status: 'connected', profileId: 'work' } });
+    expect((await start(app, 'work')).status).toBe(201);
+    const blocked = await start(app);
+    expect(blocked.status).toBe(409);
+    expect(await blocked.json()).toMatchObject({ error: expect.stringContaining('default') });
+    expect(await (await check('default:claude')).json()).toMatchObject({ status: { status: 'connected' } });
+    expect((await start(app)).status).toBe(201);
+  });
+
+  it('preserves a named incident on failed recheck and clears it only after recovery', async () => {
+    const app = setup(false, true);
+    const incident = providerAuth.reportRuntimeAuthFailure('claude', 'work')!.status.authFailureId;
+    const check = async () => (await apiRequest(app, '/api/v1/workspace/agent-profiles/work/status?refresh=1')).json();
+    expect(await check()).toMatchObject({ status: { status: 'disconnected', authFailureId: incident } });
+    state.workSignedIn = true;
+    expect((await start(app, 'work')).status).toBe(409);
+    expect(await check()).toMatchObject({ status: { status: 'connected' } });
+    expect((await start(app, 'work')).status).toBe(201);
   });
 
   const plan = (app: Hono, agentProfile?: string) => apiRequest(app, '/api/v1/plan', {
