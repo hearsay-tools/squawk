@@ -55,6 +55,7 @@ import {
   runHistoryContextSchema,
   runHistoryPageSchema,
 } from '@open-mercato/cezar-api-client/contract/events'
+import { reportChangesSchema, type ReportChanges } from '@open-mercato/cezar-api-client/contract/task-report'
 import { cockpitTaskItemsSchema, type CockpitTaskItems } from '@open-mercato/cezar-api-client/contract/cockpit-items'
 import { runRelationshipsSchema } from '@open-mercato/cezar-api-client/contract/delegation'
 import {
@@ -141,6 +142,15 @@ export async function getRunRelationships(id: string, opts?: ReadOptions): Promi
       { param: { projectId: opts?.projectId ?? queryScope(), id: encodeURIComponent(id) }, query: {} }, init(opts),
     ),
     `${runPath(id)}/relationships`, runRelationshipsSchema,
+  )
+}
+
+export async function getReportChanges(id: string, opts?: ReadOptions): Promise<ReportChanges> {
+  return unwrapValidated(
+    await cez.api.v1.p[':projectId'].runs[':id']['report-changes'].$get(
+      { param: { projectId: queryScope(), id: encodeURIComponent(id) } }, init(opts),
+    ),
+    `${runPath(id)}/report-changes`, reportChangesSchema,
   )
 }
 

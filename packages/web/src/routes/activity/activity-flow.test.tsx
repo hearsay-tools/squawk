@@ -98,6 +98,17 @@ describe('Activity sections', () => {
     expect(document.querySelector('[data-chip="Agents working"] strong')?.classList.contains('text-muted-foreground')).toBe(true)
   })
 
+  it('puts the report headline on every row of a root task, and no line on a task without a report', () => {
+    renderView()
+    expect(slot('task-report-headline')).toBeNull()
+    cleanup()
+    // A task that asks sits on Needs you, and a line of work names its roots, so each root here shows once.
+    renderView(TASKS.map((task) => ({ ...task, reportHeadline: `Report of ${task.runId}` })))
+    const shown = Array.from(document.querySelectorAll('[data-slot="task-report-headline"]')).map((line) => line.textContent)
+    expect([...shown].sort()).toEqual(TASKS.filter((task) => task.runId !== 'ask').map((task) => `Report of ${task.runId}`).sort())
+    expect(document.querySelector('[data-flow-worker] [data-slot="task-report-headline"]')).toBeNull()
+  })
+
   it('lists the tasks that wait behind a question and behind an outside wait, each with what it waits for', () => {
     renderView()
     expect(document.querySelector('[data-activity-card="ask"]')).toBeNull()

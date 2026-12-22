@@ -1,13 +1,11 @@
 import * as React from 'react'
 import type { CockpitTaskFilterItem, RunSummary } from '@open-mercato/cezar-api-client'
 
-import { useTaskPreviewHandoff } from '@/api/queries'
 import { Count } from '@/components/data-primitives'
 import { TaskSectionCard, TaskSectionHeading, TaskSectionStrip } from '@/components/task-section-card'
 import { Button } from '@/components/ui/button'
 import type { BucketLabel } from '@/lib/task-groups'
 import { groupTone, taskOrigins, type TaskOrigin } from '@/lib/task-origin'
-import { progressPreview } from '@/lib/task-preview'
 import { cn } from '@/lib/utils'
 
 /**
@@ -152,67 +150,18 @@ export function StatusGroupSection({
   )
 }
 
-/**
- * A row's inline preview, read only once the row is open: the latest progress from the task's
- * handoff journal, the error a failed run recorded, and Open task. Loading and an unreadable
- * journal say so rather than leaving a gap.
- */
-export function TaskPreview({
-  projectId,
-  hostId,
-  runId,
-  status,
-  error,
-  open,
-  compact = false,
-}: {
-  /** Another project's run (All tasks); absent reads the active project. */
-  projectId?: string | undefined
-  /** Remote host owner when opened from a remote row on root All tasks. */
-  hostId?: string | undefined
-  runId: string
-  /** The status label the row's pill shows, repeated as the preview's first fact. */
-  status: string
+/** A row's inline preview: the error a failed run recorded, the headline of the task's last report,
+ *  and Open task. */
+export function TaskPreview({ headline, error, open }: {
+  headline?: string | undefined
   error?: string | undefined
   /** The Open task link, built by the caller's router. */
   open: React.ReactNode
-  /** Inline compact layout for `<TaskTelemetryPopover />`: omits nested card chrome and empty filler. */
-  compact?: boolean
 }) {
-  const handoff = useTaskPreviewHandoff(projectId, runId, true, hostId)
-  const lines = handoff.data === undefined ? [] : progressPreview(handoff.data)
-  if (compact) {
-    return (
-      <div data-slot="task-preview" className="flex flex-col gap-2 text-xs">
-        {error ? <p data-slot="task-preview-error" className="break-words text-semantic-red">{error}</p> : null}
-        {handoff.isPending ? (
-          <p role="status" className="text-muted-foreground">Loading latest progress…</p>
-        ) : handoff.isError ? (
-          <p data-slot="task-preview-unavailable" className="text-muted-foreground">Latest progress is unavailable.</p>
-        ) : lines.length > 0 ? (
-          <ul aria-label="Latest progress" className="flex flex-col gap-1 text-muted-foreground">
-            {lines.map((line, index) => <li key={index} className="break-words">{line}</li>)}
-          </ul>
-        ) : null}
-        <div>{open}</div>
-      </div>
-    )
-  }
   return (
-    <div data-slot="task-preview" className="flex flex-col gap-3 rounded-md bg-muted/50 p-4 text-xs">
-      <p className="font-medium text-foreground">{status}</p>
+    <div data-slot="task-preview" className="flex flex-col gap-2 text-xs">
       {error ? <p data-slot="task-preview-error" className="break-words text-semantic-red">{error}</p> : null}
-      {handoff.isPending ? (
-        <p role="status" className="text-muted-foreground">Loading latest progress…</p>
-      ) : handoff.isError ? (
-        <p data-slot="task-preview-unavailable" className="text-muted-foreground">Latest progress is unavailable.</p>
-      ) : lines.length === 0 ? (
-        <p className="text-muted-foreground">No progress recorded yet.</p>
-      ) : (
-        <ul aria-label="Latest progress" className="flex flex-col gap-1 text-muted-foreground">
-          {lines.map((line, index) => <li key={index} className="break-words">{line}</li>)}
-        </ul>
-      )}
+      {headline ? <p data-slot="task-preview-headline" className="break-words text-foreground">{headline}</p> : null}
       <div>{open}</div>
     </div>
   )

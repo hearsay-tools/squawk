@@ -21,6 +21,7 @@ import { ArchiveTaskButton, guardSwipeStart, RunRowSwipeFrame } from '@/componen
 import { TaskListItems } from '@/components/task-list-items'
 import { TaskCardBadge } from '@/components/task-card-badge'
 import { TaskListFrame } from '@/components/task-section-card'
+import { RunReportHeadline } from '@/components/task-report-headline'
 import { taskTitleInk, UNREAD_ROW_CLASS, UnreadMark } from '@/components/unread-mark'
 import { TaskTelemetryPopover, TelemetryOpenButton } from '@/components/task-telemetry-popover'
 import { Button } from '@/components/ui/button'
@@ -560,6 +561,7 @@ function TableCell({
           ) : (
             <StaticTaskTitle model={model} scoped={scoped} onQuickArchive={ctx.onQuickArchive} onTogglePin={onTogglePin} clamp={false} />
           )}
+          <RunReportHeadline run={model.run} className="mt-0.5" />
           <RowMetaLine
             model={model}
             showProject={showProject}
@@ -800,6 +802,7 @@ export const TaskTableCard = React.memo(function TaskTableCard({
       <div data-slot="mobile-task-title-row">
         <StaticTaskTitle model={model} scoped={scoped} onQuickArchive={onQuickArchive} onTogglePin={onTogglePin} clamp />
       </div>
+      <RunReportHeadline run={model.run} />
       <RowMetaLine
         model={model}
         showProject={showProject}

@@ -2,6 +2,7 @@ import * as React from 'react'
 import { Link2Icon } from 'lucide-react'
 import type { ActivityRequest, ActivityRun, ActivityWorker } from '@open-mercato/cezar-api-client/contract/activity'
 
+import { TaskReportHeadline } from '@/components/task-report-headline'
 import { CodedTitle } from '@/components/squawk-code'
 import { Button } from '@/components/ui/button'
 import { watchingPrLabel } from '@/lib/pr-watch-display'
@@ -107,12 +108,14 @@ interface TileProps {
   attrs: Record<string, string | undefined>
   className?: string | undefined
   flash?: React.ReactNode
-  /** A row under the tile's two lines: a root's peer request links. */
+  /** A root's report headline, under its title. */
+  headline?: string | undefined
+  /** A row under the tile's lines: a root's peer request links. */
   footer?: React.ReactNode
 }
 
 /** One agent: its status shape, its name, its heartbeat, what it does now and for how long. */
-function AgentTile({ run, role, line, since, texts, flow, extra, as: Tag, attrs, className, flash, footer }: TileProps) {
+function AgentTile({ run, role, line, since, texts, flow, extra, as: Tag, attrs, className, flash, headline, footer }: TileProps) {
   const slideKey = flow.motion.slides[run.runId]?.key
   // A root's title is a heading, as on its stop row; a worker's is not.
   const Title = role === 'root' ? 'h3' : 'span'
@@ -135,6 +138,7 @@ function AgentTile({ run, role, line, since, texts, flow, extra, as: Tag, attrs,
         {extra}
         <Heartbeat rate={run.rate} className="h-3.5 w-[52px] max-md:hidden" />
       </span>
+      <TaskReportHeadline headline={headline} className="col-span-2 col-start-2" />
       <span data-slot={role === 'worker' ? 'activity-worker-line' : 'activity-now-line'} className="col-start-2 flex min-w-0 items-baseline gap-1.5 text-[12px]">
         <ToneWord tone={line.tone} data-slot="activity-verb" className="shrink-0 font-semibold">{line.verb}</ToneWord>
         <span
@@ -291,6 +295,8 @@ function StopRow({ task, flow }: { task: ActivityRun; flow: FlowContext }) {
       data-flow-home={task.runId}
       className={cn(
         'grid min-h-[30px] min-w-0 grid-cols-[14px_minmax(0,1fr)] items-center gap-x-2.5 rounded-md md:grid-cols-[14px_minmax(0,auto)_minmax(0,1fr)_auto]',
+        // The first line keeps its height, so the connectors still meet the status shape.
+        task.reportHeadline && 'md:grid-rows-[30px_auto]',
         flow.highlighted === task.runId && MARKED,
       )}
     >
@@ -303,6 +309,7 @@ function StopRow({ task, flow }: { task: ActivityRun; flow: FlowContext }) {
         {badge ? <ProjectBadge name={badge} /> : null}
         {watchingPr !== undefined ? <WatchingPrActivityPill prNumber={watchingPr} /> : null}
       </span>
+      <TaskReportHeadline headline={task.reportHeadline} className="col-start-2 md:col-span-3 md:row-start-2" />
       <span data-slot="activity-now-line" className="col-start-2 flex min-w-0 items-baseline gap-1.5 text-[12.5px] text-muted-foreground md:col-start-3">
         <b data-slot="activity-verb" className={cn('shrink-0 font-semibold', TONE_INK[box.tone])}>{box.verb}</b>
         <span
@@ -350,6 +357,7 @@ function Branch({ branch, flow }: { branch: FlowBranch; flow: FlowContext }) {
         role="root"
         line={{ verb: box.verb, tone: box.tone, main: box.main, mono: box.mono }}
         since={box.since}
+        headline={task.reportHeadline}
         texts={texts}
         flow={flow}
         extra={

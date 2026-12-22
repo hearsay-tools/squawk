@@ -331,21 +331,23 @@ describe('TasksOverview — status groups and origin (hearsay-tools/cezarion#161
     expect(rowIds()).toEqual(['/tasks/auto'])
   })
 
-  it('previews the latest progress in the Usage popover with Open task, and says when it cannot', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('# Handoff\n\n## Progress log\n\n- 10:02 — tests pass\n', { status: 200 })))
-    renderOverview({ runs: [run({ id: 'p', title: 'Preview me', status: RUN_STATUS.failed, error: 'exit 1' })] }, false)
+  it('previews the report headline in the Usage popover with Open task, from the row alone', () => {
+    const fetchSpy = vi.fn<typeof fetch>(async () => new Response('gone', { status: 404 }))
+    vi.stubGlobal('fetch', fetchSpy)
+    renderOverview({ runs: [{ ...run({ id: 'p', title: 'Preview me', status: RUN_STATUS.failed, error: 'exit 1' }), reportHeadline: 'The migration runs twice' }] }, false)
     fireEvent.click(screen.getByRole('button', { name: 'Usage and telemetry for Preview me' }))
     const preview = document.querySelector('[data-slot="task-preview"]') as HTMLElement
-    expect(within(preview).getByRole('status').textContent).toBe('Loading latest progress…')
-    expect(await within(preview).findByText('10:02 — tests pass')).toBeTruthy()
+    expect(within(preview).getByText('The migration runs twice')).toBeTruthy()
     expect(within(preview).getByText('exit 1')).toBeTruthy()
     expect(within(preview).getByRole('link', { name: 'Open task: Preview me' }).getAttribute('href')).toBe('/tasks/p')
+    expect(fetchSpy.mock.calls.filter(([url]) => /\/runs\/p\//.test(String(url)))).toEqual([])
 
     cleanup()
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('gone', { status: 404 })))
-    renderOverview({ runs: [run({ id: 'q', title: 'No journal' })] }, false)
-    fireEvent.click(screen.getByRole('button', { name: 'Usage and telemetry for No journal' }))
-    expect(await screen.findByText('Latest progress is unavailable.')).toBeTruthy()
+    renderOverview({ runs: [run({ id: 'q', title: 'No report' })] }, false)
+    fireEvent.click(screen.getByRole('button', { name: 'Usage and telemetry for No report' }))
+    const bare = document.querySelector('[data-slot="task-preview"]') as HTMLElement
+    expect(bare.querySelector('[data-slot="task-preview-headline"]')).toBeNull()
+    expect(within(bare).getByRole('link', { name: 'Open task: No report' })).toBeTruthy()
   })
 
   it('offers a way back when an origin leaves nothing to show', () => {

@@ -11,6 +11,7 @@ import {
 import { ActivityRow } from './run-activity-row'
 import { listsWorkers, workerIdsOf } from './run-relationships'
 import { useResumeInTerminal } from './run-workspace'
+import { TaskReport } from './task-report'
 import type { ThreadState } from './thread-state'
 import { WorkerRoster } from './worker-roster'
 
@@ -27,8 +28,8 @@ interface ActivityBoardProps {
 }
 
 /**
- * The Activity tab's content, on the whole page and in the side pane: the status card
- * (`ActivityHero`) over the run's work (workers, subagents, plan) and the session's facts (agent,
+ * The Activity tab's content, on the whole page and in the side pane: the task's report, then the
+ * status card (`ActivityHero`) over the run's work (workers, subagents, plan) and the session's facts (agent,
  * workspace). The layout follows the board's own width, not the window's: two columns from
  * `56rem`, one column below, so the side pane and a phone get the same sections in one column.
  *
@@ -51,6 +52,7 @@ function Board({ run, thread, currentThread, currentComplete, prNumbers, hasRefe
   return (
     <section data-slot="run-activity-dock" data-presentation="board" data-state="open" aria-label="Task overview" className="@container min-w-0">
       <div className={cn('grid min-w-0 gap-3.5', hasWork && '@4xl:grid-cols-[minmax(0,1fr)_21.25rem] @4xl:items-start')}>
+        <TaskReport run={run} className="@4xl:col-span-full" />
         <ActivityHero run={run} activity={activity} className="@4xl:col-span-full" />
         {hasWork ? (
           <div data-slot="activity-work" className="grid min-w-0 gap-3.5">

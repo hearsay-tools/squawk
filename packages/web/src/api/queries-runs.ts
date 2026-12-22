@@ -47,6 +47,7 @@ import {
   getRunCommits,
   getRunDiff,
   getRunFile,
+  getReportChanges,
   getRunHandoff,
   getRunRelationships,
   getRunResult,
@@ -155,6 +156,17 @@ export function useRunRelationships(runId: string, options: { enabled?: boolean;
     queryKey: queryKeys.runs.relationships(runId, options.projectId),
     queryFn: ({ signal }) => getRunRelationships(runId, { signal, projectId: options.projectId }),
     enabled: options.enabled ?? true,
+  })
+}
+
+/** What changed since the task's report of `updatedAt`. The branch, the pull requests and the workers
+ *  move without an event of this run, so an open Overview asks again every 30 s. */
+export function useReportChanges(id: string, updatedAt: string) {
+  return useQuery({
+    queryKey: queryKeys.runs.reportChanges(id, updatedAt),
+    queryFn: ({ signal }) => getReportChanges(id, { signal }),
+    refetchInterval: 30_000,
+    retry: false,
   })
 }
 
@@ -323,28 +335,6 @@ export function useRunHandoff(id: string | undefined, enabled = true) {
     queryKey: queryKeys.runs.handoff(id ?? ''),
     queryFn: ({ signal }) => getRunHandoff(runAddress(id as string), { signal }),
     enabled: Boolean(id) && enabled,
-  })
-}
-
-/** A Tasks row's inline preview (hearsay-tools/cezarion#1616): the same journal, read when the row
- *  opens. `projectId` names another project's run (All tasks); `hostId` routes through a remote
- *  host's gateway; absent reads the active scope, under the Notes panel's own key so the two share one fetch. */
-export function useTaskPreviewHandoff(
-  projectId: string | undefined,
-  id: string,
-  enabled: boolean,
-  hostId?: string | undefined,
-) {
-  return useQuery({
-    queryKey:
-      hostId !== undefined
-        ? (['host', hostId, projectId ?? 'default', 'runs', 'handoff', id] as const)
-        : projectId === undefined
-          ? queryKeys.runs.handoff(id)
-          : ([projectId, 'runs', 'handoff', id] as const),
-    queryFn: ({ signal }) => getRunHandoff(runAddress(id, { projectId, hostId }), { signal }),
-    enabled,
-    staleTime: 15_000,
   })
 }
 
