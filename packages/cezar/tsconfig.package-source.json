@@ -16,8 +16,10 @@
       "@hearsay-tools/squawk/plugin/pi-rpc": ["./src/plugin/pi-rpc.ts"],
       "@hearsay-tools/squawk/plugin/feature": ["./src/plugin/feature.ts"],
       "@hearsay-tools/squawk/plugin/acp": ["./src/plugin/acp.ts"],
+      "@hearsay-tools/squawk/plugin/test": ["./src/plugin/test-kit.ts"],
       // The source that scripts/build-cockpit-kit-types.mjs copies to dist/cockpit-kit.d.ts.
       "@hearsay-tools/squawk/cockpit-kit": ["../web/src/plugin-kit/public.d.ts"],
+      "@hearsay-tools/squawk/cockpit-kit/test": ["../web/src/plugin-kit/test-public.d.ts"],
       "react": ["../web/node_modules/@types/react/index.d.ts"],
       "react/jsx-runtime": ["../web/node_modules/@types/react/jsx-runtime.d.ts"],
       "react-router": ["../web/node_modules/react-router/dist/development/index.d.ts"]
