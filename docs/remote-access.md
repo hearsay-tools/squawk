@@ -17,8 +17,9 @@ Squawk runs on `localhost` by default. Choose what you need to reach:
 A remote cockpit keeps Agent config and
 worktree setup read-only; to edit them from the browser, see
 **[Remote settings administration](server-install/remote-settings.md)**.
-A remote cockpit loads [plugins](plugins.md) from the server's `<config>/plugins/`
-only: the browser cannot add or remove one, and health sends no plugin paths.
+A remote cockpit loads the [plugins](plugins.md) of its own server: the installed ones and
+the ones in the server's `<config>/plugins/`. The browser cannot add or remove one, and
+health sends no plugin paths.
 
 ## Streamable HTTP MCP endpoint (`/api/v1/mcp`)
 

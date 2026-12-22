@@ -81,7 +81,7 @@ Options:
 Zero config: uses your logged-in \`claude\` CLI (and \`gh\` for GitHub bits).
 Skills live in .ai/skills/, .ai/squawk/skills/ and your team skills repos
 workflows in .ai/squawk/workflows/.
-Bundled features and plugins in <config>/plugins/ can add commands: run \`hsq plugins\` to list them.`;
+Bundled features and plugins can add commands: run \`hsq plugins\` to list them.`;
 }
 
 const ROOT_OPTIONS = {
