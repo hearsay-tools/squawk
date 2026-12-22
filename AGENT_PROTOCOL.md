@@ -89,7 +89,9 @@ are stable.
 1. **Runner** — `<id>-runner.ts` implements `AgentRunner` / `AgentSession`. Declare its spec
    support (`spec-support.ts`) and its facts (`facts.ts`) from what the wire does, not from a
    similar runner. Probe mid-turn input live for `inputDelivery`. Probe a resumed session for
-   `systemPromptOnResume`; when you cannot, declare `resent`. A wire that can raise a
+   `systemPromptOnResume`; when you cannot, declare `resent`. Probe a resume of a session that
+   does not exist for `missingSessionOnResume`: `replaced` when the adapter opens a fresh session
+   in its place, `fails` when the launch fails. A wire that can raise a
    permission request after its turn ended declares `nativePermission: 'after-turn'` and
    implements `AgentSession.endWhenQuiet`; the late-permission parity cells check both. Use
    `prependSystemPrompt` when the backend has no system-prompt channel. For a fork of an
@@ -135,7 +137,7 @@ are stable.
    configuration snapshot is not transport proof. Record the installed interface and version
    that you checked in the runner's fixture `README.md`.
    Shared parity cells select a runner from its declared facts, mock metadata and wire reader rather than its id (`hearsay-tools/squawk#3998`):
-   - `facts.ts`: `transport` (`http` selects S25, F7, R44/R45, server-fatal diagnostics, durable-input owned cells, restricted-session checks and HTTP delivery-control cells), `turnStart` (`on-wire` selects F11; `on-write` vs later drives S37), `inputDelivery` (S12, S36, S40/S41, H2, I1/I2), `systemPromptOnResume` (S42, R53–R56, `freshSession`), `nativeAsk` (S11, R4, A9, U7h), `nativePermission` (P1–P8), `nativeSubagents` (`waits-subagents`), `childWork` (S9, R12, R15), `hookEvents` (R77, UI2), `humanPromptHold` (`humanPromptReadReleases`), `shutdownDescendants` (S27–S31), `nativeTimerTool` (U7).
+   - `facts.ts`: `transport` (`http` selects S25, F7, R44/R45, server-fatal diagnostics, durable-input owned cells, restricted-session checks and HTTP delivery-control cells), `turnStart` (`on-wire` selects F11; `on-write` vs later drives S37), `inputDelivery` (S12, S36, S40/S41, H2, I1/I2), `systemPromptOnResume` (S42, R53–R56, `freshSession`), `missingSessionOnResume` (the missing-session and slash-command cells of `session-brief-<id>-*`), `nativeAsk` (S11, R4, A9, U7h), `nativePermission` (P1–P8), `nativeSubagents` (`waits-subagents`), `childWork` (S9, R12, R15), `hookEvents` (R77, UI2), `humanPromptHold` (`humanPromptReadReleases`), `shutdownDescendants` (S27–S31), `nativeTimerTool` (U7).
    - `mock.ts`: `sessionStore` (seeds known sessions on resume, drives `lostSession` and HTTP restricted-session cells), `resumeSessionId` (pins the mock's resumed session id in S14/S42/S44), `defaultToolsBypassAllowlist` (adds the `step-default`/`empty` tool-admission cells in R35 and U0), `implicitAutoResume` (runs S21 live), `promptResponseEndsTurn` (ACP turn-completion ACK behavior), `toolGrantObservation` (`permission-policy` probe mode), `nativeAskScenario` (scenario for S11).
    - `session-wire.testkit.ts`: `resumed`, `freshSessions`, `started`, `prompts`, `systemPrompts`, `skillTriggers`, `expectSkillTrigger`, `expectCiWire`, `expectSquawkToolAdmission`, and `expectGovernedWire` (required when not exempt from D1).
 9. **Plumbing** — the `configFiles` part (`config-files.ts`) holds the native files that
