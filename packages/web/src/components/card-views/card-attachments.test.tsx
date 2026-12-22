@@ -148,6 +148,28 @@ describe('card attachments', () => {
     expect(drawn[0]!.compareDocumentPosition(controls) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
+  it.each(['session', 'drawer', 'needs-you'] as const)('puts both buttons of a card without fields after its attachments in %s', (place) => {
+    const { container } = draw(card({ attachments: every }), manualUi, place)
+    const drawn = container.querySelector('[data-slot="card-attachments"]')!
+    for (const name of [/^Dismiss/, /^Done/]) {
+      const button = screen.getByRole('button', { name })
+      expect(button.closest('[data-slot="card-actions"]')).toBeTruthy()
+      expect(drawn.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+  })
+
+  it.each(['session', 'drawer'] as const)('keeps the buttons of a card without fields and attachments in its title line in %s', (place) => {
+    for (const attachments of [undefined, []]) {
+      const { container, unmount } = draw(card(attachments ? { attachments } : {}), manualUi, place)
+      expect(container.querySelector('[data-slot="card-actions"]')).toBeNull()
+      const title = screen.getByRole('heading', { name: 'Check the page' })
+      for (const name of [/^Dismiss/, /^Done/]) {
+        expect(screen.getByRole('button', { name }).closest('.justify-between')?.contains(title)).toBe(true)
+      }
+      unmount()
+    }
+  })
+
   it('shows a deleted artifact as no longer available, and the card still submits', async () => {
     artifactStatus = 404
     const { container } = draw(card({ attachments: every }), manualUi)

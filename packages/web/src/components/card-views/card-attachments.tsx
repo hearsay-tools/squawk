@@ -33,7 +33,11 @@ export function CardAttachments({ attachments, runId, projectId, className }: {
       fallback={<p data-slot="card-attachments" className="text-xs text-muted-foreground">The attachments could not be shown.</p>}
     >
       <TaskFileScope runId={runId} projectId={projectId}>
-        <section data-slot="card-attachments" aria-label="Attachments" className={cn('flex min-w-0 flex-col gap-3', className)}>
+        <section data-slot="card-attachments" aria-label="Attachments" className={cn(
+          // A focused link scrolls clear of the sticky row that follows: the card's buttons or "Go to the answer".
+          'flex min-w-0 flex-col gap-3 [&_:is(a,button,[tabindex])]:scroll-mb-16',
+          className,
+        )}>
           {attachments.map((attachment, index) => (
             <div key={index} data-slot="card-attachment" data-type={attachment.type} className="min-w-0">
               <AttachmentBody attachment={attachment} projectId={projectId} />

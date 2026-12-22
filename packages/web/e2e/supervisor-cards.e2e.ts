@@ -986,6 +986,25 @@ describe('Supervisor Cards S1b', () => {
       expect(drawn).toMatchObject({ types: ['image', 'table', 'checklist', 'markdown', 'artifact'], overflow: false, tableInside: true, external: 0 })
       expect(drawn.note).toContain('<b>HTML</b> stays text')
       expect(drawn.report).toMatch(new RegExp(`/tasks/${attached.run}/report\\?artifact=`))
+      if (name === 'manual') {
+        // The row with "Dismiss" and "Done" follows the attachments and stays in view at each end of them.
+        for (const [type, block] of [['image', 'start'], ['artifact', 'end']] as const) {
+          browser.evaluate(`document.querySelector('${card} [data-type="${type}"]').scrollIntoView({ block: '${block}' })`)
+          expect(waitForSettledSample(browser, `['card-dismiss', 'card-submit'].map(action => {
+            const button = document.querySelector('${card} [data-action="' + action + '"]');
+            const box = button.getBoundingClientRect();
+            const after = document.querySelector('${card} [data-slot="card-attachments"]').compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING;
+            return after !== 0 && [box.top + 2, box.bottom - 2].every(y => button.contains(document.elementFromPoint(box.left + box.width / 2, y)));
+          })`)).toEqual([true, true])
+        }
+        // The last link now lies behind that row; focus brings it clear.
+        browser.evaluate(`document.querySelector('${card} [data-type="artifact"] a').focus()`)
+        expect(waitForSettledSample(browser, `(() => {
+          const link = document.activeElement;
+          const box = link.getBoundingClientRect();
+          return [box.top + 2, box.bottom - 2].every(y => link.contains(document.elementFromPoint(box.left + box.width / 2, y)));
+        })()`)).toBe(true)
+      }
       for (const theme of ['dark', 'light'] as const) {
         browser.evaluate(`document.querySelector('${card} [data-type="image"]').scrollIntoView({ block: 'start' })`)
         snap(`attachments-${name}-${size}-${theme}`, card, theme)
