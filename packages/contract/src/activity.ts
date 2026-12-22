@@ -8,6 +8,7 @@ import { runnerSchema } from './runner.ts';
 import { PROJECT_ID_PATTERN } from './project-limits.ts';
 import { SQUAWK_CODE_PATTERN } from './run-limits.ts';
 import { runStatusSchema } from './run-status.ts';
+import { storedTaskReportSchema } from './task-report.ts';
 import type { ToolKind } from './tool-display.ts';
 
 /**
@@ -186,7 +187,12 @@ export const activityWorkerSchema = z.object({
 export type ActivityWorker = z.infer<typeof activityWorkerSchema>;
 
 /** One card: an active root task (D8) with its workers. */
-export const activityRunSchema = z.object({ ...activityRunShape, workers: z.array(activityWorkerSchema) }).strict();
+export const activityRunSchema = z.object({
+  ...activityRunShape,
+  /** The headline of the task's last report (`RunRecord.report`). */
+  reportHeadline: storedTaskReportSchema.shape.headline.optional(),
+  workers: z.array(activityWorkerSchema),
+}).strict();
 export type ActivityRun = z.infer<typeof activityRunSchema>;
 
 /** An open request: no outcome in its ledger (D2). A title is absent when its record cannot be read. */

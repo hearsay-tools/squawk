@@ -13,6 +13,7 @@ import {
   taskSummaryPageSchema,
   type TaskResultQuery,
 } from '@open-mercato/cezar-contract/task-result';
+import type { ReportChanges } from '@open-mercato/cezar-contract/task-report';
 import type { CoreSessionController, SessionProject, SessionRunManager } from '../core/session-controller.ts';
 import type { TaskActor } from '../core/task-actor-policy.ts';
 import { deriveRunContextEvents, readRunHistoryPage } from '../runs/event-history.ts';
@@ -22,7 +23,8 @@ import { finalTaskMessage, readPublicTaskResult, taskExecutionRevision } from '.
 import { summaryPage } from '../runs/task-summary.ts';
 import { createCoreCardForgeServices } from '../workflows/run/card-forge.ts';
 import { renderTaskBrief } from '../workflows/run/task-brief-text.ts';
-import { readTaskBrief } from '../workflows/run/task-brief.ts';
+import { readTaskBrief, type TaskBrief } from '../workflows/run/task-brief.ts';
+import { UNAVAILABLE } from '../workflows/run/task-facts.ts';
 import type { TaskCleanupFactory, TaskCleanupPort, TaskCleanupProject } from '../workspaces/task-cleanup.ts';
 import type { ProjectForgeResolver } from './project-forge.ts';
 import type { ProviderStatusBundle } from './server-types.ts';
@@ -69,22 +71,34 @@ export async function readTaskResultForRun(
 
 export const MARKDOWN = { 'content-type': 'text/markdown; charset=utf-8' };
 
-export type TaskBriefAnswer =
-  | { status: 200; markdown: string }
+type BriefRefusal =
   | { status: 404; body: { error: string } }
   | { status: 409; body: { code: 'unavailable'; error: string } };
-export const UNREADABLE_BRIEF: TaskBriefAnswer = { status: 409, body: { code: 'unavailable', error: UNREADABLE_RUN_ERROR } };
+export type TaskBriefAnswer = { status: 200; markdown: string } | BriefRefusal;
+export const UNREADABLE_BRIEF: BriefRefusal = { status: 409, body: { code: 'unavailable', error: UNREADABLE_RUN_ERROR } };
 
-/** The brief as Markdown. `projectForge` should answer from the forge cache. */
-export async function readTaskBriefById(
-  { id: projectId, root, store }: Pick<SessionProject, 'id' | 'root' | 'store'>,
-  id: string,
-  projectForge: ProjectForgeResolver,
-): Promise<TaskBriefAnswer> {
+type BriefProject = Pick<SessionProject, 'id' | 'root' | 'store'>;
+
+async function readBrief({ id: projectId, root, store }: BriefProject, id: string, projectForge: ProjectForgeResolver): Promise<{ status: 200; brief: TaskBrief } | BriefRefusal> {
   const run = store.getRun(id);
   if (!run && store.isUnreadable(id)) return UNREADABLE_BRIEF;
   if (!run || historyDeletionPending(run, runId => store.getRun(runId))) return { status: 404, body: { error: 'not found' } };
-  return { status: 200, markdown: renderTaskBrief(await readTaskBrief({ store, projectId, repoRoot: root, resolveForge: () => projectForge(root) }, run)) };
+  return { status: 200, brief: await readTaskBrief({ store, projectId, repoRoot: root, resolveForge: () => projectForge(root) }, run) };
+}
+
+/** The brief as Markdown. `projectForge` should answer from the forge cache. */
+export async function readTaskBriefById(project: BriefProject, id: string, projectForge: ProjectForgeResolver): Promise<TaskBriefAnswer> {
+  const read = await readBrief(project, id, projectForge);
+  return read.status === 200 ? { status: 200, markdown: renderTaskBrief(read.brief) } : read;
+}
+
+/** What changed since the task's report, as its brief names it. `projectForge` should answer from the forge cache. */
+export async function readReportChangesById(project: BriefProject, id: string, projectForge: ProjectForgeResolver): Promise<{ status: 200; body: ReportChanges } | BriefRefusal> {
+  const read = await readBrief(project, id, projectForge);
+  if (read.status !== 200) return read;
+  const { changes, branch, pullRequests, workers } = read.brief;
+  const partial = [branch.kind, pullRequests, workers].includes(UNAVAILABLE);
+  return { status: 200, body: { changes, ...(partial ? { partial } : {}) } };
 }
 
 export function readTaskHistoryForRun(

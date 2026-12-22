@@ -81,6 +81,22 @@ describe('the activity publisher', () => {
     stop();
   });
 
+  it('sends the headline of a new report', async () => {
+    const root = makeRoot();
+    const { store, changed } = liveStore([root]);
+    const { publisher } = publisherFor(store);
+    const { frames, first, stop } = await subscribe(publisher);
+    expect(first.projects[0]?.tasks[0]).not.toHaveProperty('reportHeadline');
+
+    for (const headline of ['Half done', 'All done']) {
+      root.report = { headline, updatedAt: new Date(NOW).toISOString(), fingerprint: { pullRequests: [], workers: [] } };
+      changed(root);
+      await vi.advanceTimersByTimeAsync(2 * ACTIVITY_COALESCE_MS);
+    }
+    expect(frames.map((frame) => frame.projects[0]?.tasks[0]?.reportHeadline)).toEqual(['Half done', 'All done']);
+    stop();
+  });
+
   it('coalesces changes to at most one snapshot every 500 ms', async () => {
     const root = makeRoot({ title: 'one' });
     const { store, changed } = liveStore([root]);

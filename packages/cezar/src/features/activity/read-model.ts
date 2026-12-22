@@ -161,7 +161,11 @@ function activityRoot(store: ActivityStore, root: RunRecord, context: RunContext
         legacyResults.some((result) => result.workerId === worker.id && result.revision === revision);
       return { ...activityRunBase(worker, ledger, context), revision, collected };
     });
-  return { ...activityRunBase(root, ledger, context), workers };
+  return {
+    ...activityRunBase(root, ledger, context),
+    ...(root.report ? { reportHeadline: root.report.headline } : {}),
+    workers,
+  };
 }
 
 const validSquawkCode = (code: string | undefined): string | undefined =>

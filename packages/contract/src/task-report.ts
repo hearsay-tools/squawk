@@ -83,6 +83,14 @@ export const storedTaskReportSchema = z.object({
 });
 export type StoredTaskReport = z.infer<typeof storedTaskReportSchema>;
 
+/** `GET /runs/:id/report-changes`: what Squawk saw change since the task's report. */
+export const reportChangesSchema = z.object({
+  changes: z.array(z.string()),
+  /** A source could not be read, so `changes` may miss some. */
+  partial: z.literal(true).optional(),
+}).strict();
+export type ReportChanges = z.infer<typeof reportChangesSchema>;
+
 export const REPORT_ISSUES_MAX = 32;
 export const squawkReportAnswerSchema = z.union([
   z.object({ ok: z.literal(true), updatedAt: z.iso.datetime() }).strict(),

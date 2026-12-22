@@ -107,7 +107,7 @@
     "packages/web/src/routes/task-thread/worker-peek-sheet.test.tsx": 2,
     "packages/web/src/routes/task-thread/worker-roster.test.tsx": 2,
     "packages/web/src/routes/tasks-overview-archive-memo.test.tsx": 1,
-    "packages/web/src/routes/tasks-overview-archive-origin.test.tsx": 2,
+    "packages/web/src/routes/tasks-overview-archive-origin.test.tsx": 1,
     "packages/web/src/routes/tasks-overview-route.test.tsx": 1,
     "packages/web/src/routes/tasks-overview-table-layout.test.tsx": 1,
     "packages/web/src/routes/workflows/workflows.test.tsx": 1,

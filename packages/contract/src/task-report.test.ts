@@ -1,7 +1,7 @@
 // real-clock: fixed ISO fixture timestamps only; no clock-dependent assertions.
 import { describe, expect, it } from 'vitest';
 import { RUN_STATUS } from './test-factories.testkit.ts';
-import { isReportHref, squawkReportAnswerSchema, storedTaskReportSchema, TASK_REPORT_LIMITS, taskReportSchema } from './task-report.ts';
+import { isReportHref, reportChangesSchema, squawkReportAnswerSchema, storedTaskReportSchema, TASK_REPORT_LIMITS, taskReportSchema } from './task-report.ts';
 import { utf8Bytes } from './utf8.ts';
 
 const L = TASK_REPORT_LIMITS;
@@ -114,5 +114,12 @@ describe('squawkReportAnswerSchema', () => {
 
   it('refuses an invalid report that names no issue', () => {
     expect(squawkReportAnswerSchema.safeParse({ ok: false, code: 'invalid_report', issues: [] }).success).toBe(false);
+  });
+});
+
+describe('reportChangesSchema', () => {
+  it('names the changes, and says partial only when a source could not be read', () => {
+    for (const answer of [{ changes: [] }, { changes: ['#42 merged'], partial: true }]) expect(reportChangesSchema.parse(answer)).toEqual(answer);
+    expect(reportChangesSchema.safeParse({ changes: [], partial: false }).success).toBe(false);
   });
 });
