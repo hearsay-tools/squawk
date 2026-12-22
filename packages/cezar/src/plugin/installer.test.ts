@@ -826,7 +826,8 @@ describe('crash consistency', () => {
 const { kindHomePaths } = await import(${JSON.stringify(homeModule)});
 const home = kindHomePaths(${JSON.stringify(roots)}, 'split', process.platform);
 const io = { out() {}, err() {}, isTTY: false, confirm: async () => false };
-await installPlugin(${JSON.stringify(source)}, { yes: true }, { home, io, cwd: process.cwd(), env: process.env, squawkVersion: '0.19.0', bundledIds: () => [],
+const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'HSQ_TASK_ID'));
+await installPlugin(${JSON.stringify(source)}, { yes: true }, { home, io, cwd: process.cwd(), env, squawkVersion: '0.19.0', bundledIds: () => [],
   onStep: step => { if (step === ${JSON.stringify(step)}) process.kill(process.pid, 'SIGKILL'); } });
 console.log('not killed');`;
     const child = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', code], { cwd: PACKAGE_ROOT, env: childEnv(), encoding: 'utf8' });
@@ -873,5 +874,31 @@ console.log('not killed');`;
     await updatePlugins(undefined, {}, context(home));
     expect(existsSync(orphan)).toBe(false);
     expect(existsSync(releasePath(home, manifestOf(home).greeter!))).toBe(true);
+  });
+});
+
+// ---- Task-context refusal ----------------------------------------------------------------
+
+describe('task-context refusal', () => {
+  it('refuses installPlugin, updatePlugins and removePlugin when HSQ_TASK_ID is set, before touching home or lock', async () => {
+    const home = Home.sandbox(storeRoot());
+    const source = writePlugin(join(work, 'greeter'));
+    await installPlugin(source, { yes: true }, context(home));
+    const manifestBefore = readFileSync(home.pluginsManifest, 'utf8');
+    const taskCtx = context(home, { env: gitEnv({ HSQ_TASK_ID: 'task-42' }) });
+
+    for (const run of [
+      () => installPlugin(writePlugin(join(work, 'other'), { name: 'other' }), { yes: true }, taskCtx),
+      () => updatePlugins(undefined, { yes: true }, taskCtx),
+      () => updatePlugins('greeter', { yes: true }, taskCtx),
+      () => removePlugin('greeter', taskCtx),
+    ]) {
+      const error = await run().catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(PluginCommandError);
+      expect((error as PluginCommandError).exitCode).toBe(1);
+      expect((error as Error).message).toMatch(/HSQ_TASK_ID/);
+    }
+    expect(readFileSync(home.pluginsManifest, 'utf8')).toBe(manifestBefore);
+    expect(existsSync(pluginsLockPath(home))).toBe(false);
   });
 });

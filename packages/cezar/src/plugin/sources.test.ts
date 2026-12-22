@@ -118,6 +118,41 @@ describe('parsePluginSource', () => {
     expect(() => parsePluginSource(text, '/work')).toThrow(new PluginSourceError(`"${text}" ${reason}`));
   });
 
+  it.each([
+    ['https user and password', 'https://alice:s3cr3t-pass@example.invalid/org/repo.git#v1', ['alice', 's3cr3t-pass']],
+    ['git+https user and password', 'git+https://alice:s3cr3t-pass@example.invalid/org/repo.git#v1', ['alice', 's3cr3t-pass']],
+    ['https token as username', 'https://tok_987654@example.invalid/org/repo.git', ['tok_987654']],
+    ['https password only', 'https://:s3cr3t-pass@example.invalid/org/repo.git', ['s3cr3t-pass']],
+    ['https empty userinfo', 'https://@example.invalid/org/repo.git', ['@example.invalid']],
+    ['https empty user and password', 'https://:@example.invalid/org/repo.git', [':@example.invalid']],
+    ['http user and password', 'http://alice:s3cr3t-pass@example.invalid/org/repo.git', ['alice', 's3cr3t-pass']],
+    ['git:// user and password', 'git://alice:s3cr3t-pass@example.invalid/org/repo.git', ['alice', 's3cr3t-pass']],
+    ['git:// username', 'git://alice@example.invalid/org/repo.git', ['alice']],
+    ['ssh:// user and password', 'ssh://alice:s3cr3t-pass@example.invalid/org/repo.git', ['alice', 's3cr3t-pass']],
+    ['ssh:// git with password', 'ssh://git:s3cr3t-pass@example.invalid/org/repo.git', ['s3cr3t-pass']],
+    ['ssh:// git with empty password colon', 'ssh://git:@example.invalid/org/repo.git', ['git:@']],
+    ['ssh:// non-git username', 'ssh://tok_987654@example.invalid/org/repo.git', ['tok_987654']],
+    ['ssh:// empty userinfo', 'ssh://@example.invalid/org/repo.git', ['@example.invalid']],
+    ['scp-style extra userinfo', 'git@tok_987654@example.invalid:org/repo.git', ['tok_987654']],
+    ['scp-style git with password', 'git:s3cr3t-pass@example.invalid:org/repo.git', ['s3cr3t-pass']],
+    ['scp-style user and password', 'alice:s3cr3t-pass@example.invalid:org/repo.git', ['alice', 's3cr3t-pass']],
+    ['credentials with malformed ref', 'https://alice:s3cr3t-pass@example.invalid/org/repo.git#../bad', ['alice', 's3cr3t-pass']],
+    ['credentials with whitespace', 'https://alice:s3cr3t-pass@example.invalid/org/my repo.git', ['alice', 's3cr3t-pass']],
+    ['git+file with credentials', 'git+file://alice:s3cr3t-pass@example.invalid/srv/repo', ['alice', 's3cr3t-pass']],
+  ])('refuses a git URL with %s without printing the URL or credentials', (_label, url, forbidden) => {
+    let caught: unknown;
+    try {
+      parsePluginSource(url, '/work');
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(PluginSourceError);
+    const message = (caught as Error).message;
+    expect(message).toMatch(/user name or password/i);
+    expect(message).not.toContain(url);
+    for (const secret of forbidden) expect(message).not.toContain(secret);
+  });
+
   it('turns a recorded source back into the request update fetches', () => {
     expect(requestForSource({ kind: 'git', url: 'https://h/r', ref: 'v1', commit: 'a'.repeat(40) })).toEqual({ kind: 'git', url: 'https://h/r', ref: 'v1' });
     expect(requestForSource({ kind: 'git', url: 'https://h/r', commit: 'a'.repeat(40) })).toEqual({ kind: 'git', url: 'https://h/r' });
@@ -337,6 +372,17 @@ describe('stagePluginSource: prebuilt git', () => {
   const gitEnv = (extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({
     PATH: process.env.PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: join(dir, 'no-gitconfig'),
     GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid', ...extra,
+  });
+
+  it('refuses a recorded git URL with credentials before running git and without printing them', async () => {
+    const secret = 's3cr3t-update-pass';
+    const url = `https://alice:${secret}@example.invalid/org/repo.git`;
+    const error = await stagePluginSource({ kind: 'git', url }, newStage(), { run: noCommand, env: {} }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(PluginSourceError);
+    expect((error as Error).message).toMatch(/user name or password/i);
+    expect((error as Error).message).not.toContain(secret);
+    expect((error as Error).message).not.toContain('alice');
+    expect((error as Error).message).not.toContain(url);
   });
   const git = (cwd: string, ...args: string[]) => {
     const result = spawnSync('git', args, { cwd, env: gitEnv(), encoding: 'utf8' });

@@ -63,10 +63,10 @@ it('rejects path input before the service and surfaces recovery failures as conf
   }
 });
 
-const actionCases = ['config.json', 'config.json.bak', 'agent-accounts.json', 'ui-state.json', 'server.json',
-  'server.install.lock', 'remote-settings/4321.json', 'server-instances/other.json',
+const actionCases = ['config.json', 'config.json.bak', 'agent-accounts.json', 'plugins.json', 'ui-state.json', 'server.json',
+  'server.install.lock', 'remote-settings/4321.json', 'mcp-tokens/4321.json', 'server-instances/other.json',
   'server-instances/other.install.lock'].flatMap(file => [false, true].map(local => ({
-    file, local, status: local && !file.startsWith('remote-settings/') ? 200 : 403,
+    file, local, status: local && !file.startsWith('remote-settings/') && !file.startsWith('mcp-tokens/') && file !== 'plugins.json' ? 200 : 403,
   })));
 
 it.each(actionCases)('protects both recovery actions for $file when local=$local', async ({ file, local, status }) => {
@@ -79,6 +79,19 @@ it.each(actionCases)('protects both recovery actions for $file when local=$local
   expect(restoreHomeRecovery).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
   expect(acceptHomeRecovery).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
   expect(importHomeRecovery).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
+});
+
+it('refuses HTTP home-recovery mutations on plugins.json even in a local cockpit', async () => {
+  const app = createHomeRecoveryRoutes({ home: Home.sandbox(storeRoot()), localHandoff: () => true });
+  for (const action of ['restore', 'import', 'accept']) {
+    const response = await app.request(`/home/recovery/${action}`, { method: 'POST',
+      headers: { 'content-type': 'application/json' }, body: JSON.stringify({ file: 'plugins.json', detectedAt: flagged.files[0]!.detectedAt }) });
+    expect(response.status, action).toBe(403);
+    expect(await response.json()).toEqual({ error: 'Installed plugins require the host CLI.' });
+  }
+  expect(restoreHomeRecovery).not.toHaveBeenCalled();
+  expect(acceptHomeRecovery).not.toHaveBeenCalled();
+  expect(importHomeRecovery).not.toHaveBeenCalled();
 });
 
 it('registers a trusted-only topic and holds watch demand only while it has a subscriber', async () => {

@@ -181,6 +181,8 @@ export async function loadPluginFolder({ dir, source, warn = writeStderr }: Load
       // A bundled or installed plugin loaded first keeps its id; the folder is skipped unread.
       const holder = report.loaded.find(plugin => plugin.name === name);
       if (holder) throw new PluginLoadFailure('setup', `the ${holder.source} plugin "${name}" is already loaded with this name`);
+      const failedInstalled = report.failed.find(plugin => plugin.source === 'installed' && plugin.reason !== 'trust-corrupt' && plugin.name === name);
+      if (failedInstalled) throw new PluginLoadFailure('setup', `the installed plugin "${name}" already reserves this name (${failedInstalled.reason})`);
       loaded.push(Object.freeze({ name, source, path, contributions: await loadOne(path, name) }));
     } catch (error) {
       const reason = error instanceof PluginLoadFailure ? error.reason : 'setup';

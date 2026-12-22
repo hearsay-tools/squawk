@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
+import { inTaskContext } from '../core/product-env.ts';
 import type { Home } from '../home/home.ts';
 import { recordedProcessLive } from '../core/process-stat.ts';
 import { assertHomePath } from '../home/boundary.ts';
@@ -507,6 +508,12 @@ function assertSplitHome(home: Home): void {
   }
 }
 
+function assertNotInTaskContext(env: NodeJS.ProcessEnv, verb: 'install' | 'update' | 'remove'): void {
+  if (inTaskContext(env)) {
+    throw new PluginCommandError(`hsq plugins ${verb} is host-only and refuses to run inside a Squawk task (HSQ_TASK_ID is set).`);
+  }
+}
+
 // ---- Transactions ------------------------------------------------------------------------
 
 export interface InstallOptions {
@@ -553,6 +560,7 @@ async function installCandidate(context: PluginCommandContext, candidate: Candid
  * plugins.json and every release as they were.
  */
 export async function installPlugin(sourceText: string, options: InstallOptions, context: PluginCommandContext): Promise<InstalledResult> {
+  assertNotInTaskContext(context.env, 'install');
   assertSplitHome(context.home);
   if (options.name !== undefined && !PLUGIN_ID_PATTERN.test(options.name)) {
     throw new PluginCommandError(`--name ${JSON.stringify(options.name)} is not a plugin id: use a lowercase letter, then up to 79 of a-z, 0-9, ".", "_" and "-".`);
@@ -621,6 +629,7 @@ async function updateOne(context: PluginCommandContext, previous: InstalledPlugi
  * a live lease holds them.
  */
 export async function updatePlugins(id: string | undefined, options: { readonly yes?: boolean }, context: PluginCommandContext): Promise<UpdateResult[]> {
+  assertNotInTaskContext(context.env, 'update');
   assertSplitHome(context.home);
   return withPluginsLock(context, async () => {
     const manifest = readManifestForMutation(context.home);
@@ -649,6 +658,7 @@ export interface RemoveResult {
  * never touches project data, runs.db or saved artifacts.
  */
 export async function removePlugin(id: string, context: PluginCommandContext): Promise<RemoveResult> {
+  assertNotInTaskContext(context.env, 'remove');
   assertSplitHome(context.home);
   return withPluginsLock(context, async () => {
     const manifest = readManifestForMutation(context.home);

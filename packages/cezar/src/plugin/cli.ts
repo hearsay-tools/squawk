@@ -1,5 +1,6 @@
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
+import { inTaskContext } from '../core/product-env.ts';
 import type { Home } from '../home/home.ts';
 import type { PluginContributions } from './api.ts';
 import { pluginLoadReport, type FailedPlugin, type LoadedPlugin, type PluginLoadReport } from './loader.ts';
@@ -23,7 +24,9 @@ install  fetches a plugin from a remote git URL (git+https://host/org/repo.git#r
          plugin code runs before you trust it. Restart \`hsq serve\` to load it.
 update   fetches one installed plugin, or all, again from its recorded source and asks again
          when its files changed.
-remove   removes an installed plugin. A running Squawk keeps its files until it exits.`;
+remove   removes an installed plugin. A running Squawk keeps its files until it exits.
+
+install, update and remove are host-only and refuse to run inside a Squawk task (when HSQ_TASK_ID is set).`;
 
 /** The management verbs. They run cold: no plugin loads before them. */
 export const PLUGIN_MANAGEMENT_COMMANDS = ['install', 'update', 'remove'] as const;
@@ -219,6 +222,10 @@ export async function runPluginsCommand(argv: string[], env: NodeJS.ProcessEnv, 
     return 0;
   }
   if (!isPluginManagementCommand(argv)) return listCommand(argv, out, options);
+  if (inTaskContext(env)) {
+    out.error(`hsq plugins ${argv[0]} is host-only and refuses to run inside a Squawk task (HSQ_TASK_ID is set).`);
+    return 1;
+  }
   if (!options.home) {
     out.error('hsq plugins: no Squawk home is available for this command');
     return 1;

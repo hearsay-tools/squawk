@@ -59,11 +59,33 @@ function isLocalPath(text: string): boolean {
   return text === '.' || text === '..' || /^\.{1,2}[\\/]/.test(text) || isAbsolute(text) || /^[a-zA-Z]:[\\/]/.test(text) || (TARBALL.test(text) && !text.includes(':'));
 }
 
+const GIT_CREDENTIALS_ERROR = 'git plugin source URLs cannot contain a user name or password; configure credentials in git or SSH instead';
+
+/**
+ * Refuse credentials in a git URL without echoing the URL or secret. Only the standard SSH login
+ * user `git@` (with no password) is accepted on `ssh://` and SCP-style URLs.
+ */
+function assertSafeGitUrl(url: string): void {
+  const schemeMatch = /^([a-z][a-z0-9+.-]*):\/\//i.exec(url);
+  if (schemeMatch) {
+    const scheme = schemeMatch[1]!.toLowerCase();
+    const afterScheme = url.slice(schemeMatch[0].length);
+    const authorityEnd = afterScheme.search(/[/?#\\]/);
+    const authority = authorityEnd === -1 ? afterScheme : afterScheme.slice(0, authorityEnd);
+    const at = authority.lastIndexOf('@');
+    if (at !== -1 && (scheme !== 'ssh' || authority.slice(0, at) !== 'git')) throw new PluginSourceError(GIT_CREDENTIALS_ERROR);
+    return;
+  }
+  const scp = /^git@([^\s:/]+):/i.exec(url);
+  if (scp && scp[1]!.includes('@')) throw new PluginSourceError(GIT_CREDENTIALS_ERROR);
+}
+
 function parseGit(text: string): PluginSourceRequest {
   const hash = text.lastIndexOf('#');
   const locator = hash === -1 ? text : text.slice(0, hash);
   const ref = hash === -1 ? undefined : text.slice(hash + 1);
-  const url = locator.startsWith('git+') ? locator.slice('git+'.length) : locator;
+  const url = locator.replace(/^git\+/i, '');
+  assertSafeGitUrl(url);
   if (/\s/.test(url) || url.startsWith('-')) throw new PluginSourceError(`"${text}" is not a git URL`);
   if (!REMOTE_GIT_URL.test(url)) {
     throw new PluginSourceError(`"${text}" is not a remote git URL: git sources use https, ssh or git://; install a local repository as a folder (hsq plugins install <path>)`);
@@ -81,6 +103,7 @@ function parseGit(text: string): PluginSourceRequest {
 export function parsePluginSource(text: string, cwd: string): PluginSourceRequest {
   if (text === '' || text.startsWith('-') || text.includes('\0')) throw new PluginSourceError(`"${text}" is not a plugin source`);
   if (GIT_URL.test(text)) return parseGit(text);
+  if (/^[^\s/@]*:[^\s/@]*@[^\s/:]+:(?!\/\/)/.test(text)) throw new PluginSourceError(GIT_CREDENTIALS_ERROR);
   if (/^file:\/\//i.test(text)) {
     throw new PluginSourceError(`"${text}" is a file URL: install a local folder or .tgz by its path (hsq plugins install <path>)`);
   }
@@ -171,6 +194,7 @@ function isolatedGitEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
  * local file transport; the steps that write the tree read none.
  */
 async function stageGit(url: string, ref: string | undefined, root: string, { run, env }: StageOptions): Promise<InstalledPluginSource> {
+  assertSafeGitUrl(url);
   const cwd = dirname(root);
   const local = (...args: string[]) => run('git', [...safeGitConfig(), ...args], { cwd, env: isolatedGitEnv(env) });
   await local('init', '-q', '--template=', root);

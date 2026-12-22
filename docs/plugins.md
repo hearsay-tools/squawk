@@ -41,15 +41,31 @@ the trust step and the stable package entries.
 > `<config>/plugins/`, as you would when you install Squawk itself.
 
 - Squawk loads plugins that you installed with `hsq plugins install` and plugins in the host folder.
-  It loads no plugin from a project or a repository.
-- `install` and `update` run no plugin code and ask you before they trust a package. Your answer
-  covers the exact files: Squawk records their SHA-256 digest.
-- At each start, Squawk checks the trust record, the Squawk version and the digest of an installed
-  plugin before it runs any of its code. It skips a plugin that fails a check.
-- A host-folder plugin has no trust record and no check. Squawk runs the code that is in the folder.
-- The cockpit has no page and the API has no route to install, remove, enable or disable a
-  plugin. This holds on a local cockpit and on a hosted one (`HSQ_REMOTE=1`). To add or remove
-  a plugin, use `hsq plugins` or change the folder on the host, then restart `hsq serve`.
+  It loads no plugin from a project or a repository. Installed and host plugins load on every
+  runtime `hsq` command, not only `hsq serve`.
+- **What the trust step protects against:**
+  - Running plugin code, lifecycle scripts, or git hooks before you review the package metadata and
+    digest.
+  - Installing or updating without an explicit host-CLI answer (`--yes` is required without a
+    terminal), or from inside a Squawk task (`hsq plugins install`, `update`, and `remove` refuse
+    when `HSQ_TASK_ID` is set).
+  - Storing or printing credentials in a git source URL (Squawk refuses them without printing the
+    URL).
+  - Changing plugin state from the cockpit or HTTP API: no route installs, updates, or removes
+    plugins, and `/api/v1/home/recovery/*` refuses `plugins.json` on both local and hosted
+    cockpits (`HSQ_REMOTE=1`).
+  - Booting an untrusted, tampered, corrupt, or version-mismatched installed package: Squawk checks
+    the trust record, `engines.squawk`, and the SHA-256 tree digest before `import()`, skips any
+    plugin that fails a check, and keeps its ID reserved so a folder in `<config>/plugins/` cannot
+    load under that ID.
+- **What the trust step does not protect against:**
+  - Another process running as the same OS user (including an unsandboxed task agent) that writes
+    Squawk's home files directly. A folder placed in `<config>/plugins/` loads with no trust record
+    and no check, and `<config>/plugins.json` is an unsigned file using a public digest algorithm.
+  - Sandboxing plugin code once it loads. Every loaded plugin runs with Squawk's permissions and
+    logins, and its cockpit screens run in the cockpit browser origin.
+- To add, update, remove, or restore plugins, run `hsq plugins` or `hsq backup restore plugins.json`
+  on the host outside a task, or change `<config>/plugins/` on the host, then restart `hsq serve`.
 
 ## Install, update and remove a plugin
 
@@ -77,7 +93,11 @@ Restart `hsq serve` after each change. Every command also takes `--json`.
   `node_modules/`, delete the links in `node_modules/.bin/`.
 - **Trust.** `install` shows the package, its source and its digest, then asks. Without a terminal it
   needs `--yes`; without `--yes` it exits with code 2 and installs nothing. `update` asks again when
-  the files changed.
+  the files changed. `install`, `update` and `remove` refuse to run inside a Squawk task
+  (`HSQ_TASK_ID` is set).
+- **Git credentials.** Do not put a user name or password in a git source URL. Squawk refuses
+  credentials in git URLs without printing them (configure git or SSH credentials outside the URL;
+  `git@host:org/repo.git` and `ssh://git@host/org/repo` remain supported for SSH keys).
 - **Name.** The plugin ID is the package name without its scope. `--name <id>` sets another ID.
   Squawk refuses an ID that a bundled or host-folder plugin already uses.
 - **Remove.** `remove` deletes the installed files, not the data that the plugin saved. A running
@@ -617,8 +637,9 @@ for the index boundary and downgrade procedure.
 - For each skipped plugin, `hsq` writes one line to stderr:
   `[hsq] plugin "<name>" skipped: <error>`.
 - Squawk also skips an installed plugin that you did not trust, whose files changed after you
-  trusted it, or whose `engines.squawk` does not include the running version. Install or update it
-  again.
+  trusted it, or whose `engines.squawk` does not include the running version. Its ID stays reserved,
+  so a folder in `<config>/plugins/` with the same name does not load in its place. Install or
+  update it again.
 - A runner's stored settings (default runner, models, accounts, disabled providers) stay on disk
   while its plugin does not load, and act again once it loads.
 

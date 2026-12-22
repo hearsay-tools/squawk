@@ -638,6 +638,35 @@ describe('loadManagedPlugins', () => {
     expect(warnings).toEqual(['[hsq] plugin "shared" skipped: the installed plugin "shared" is already loaded with this name']);
   });
 
+  it.each([
+    ['not-trusted', (home: Home) => installed(home, 'reserved', { untrusted: true }), 'not-trusted'],
+    ['trust-mismatch', (home: Home) => {
+      const record = installed(home, 'reserved');
+      writeFileSync(join(record.release, 'lib.mjs'), 'tampered');
+      return record;
+    }, 'trust-mismatch'],
+    ['version-mismatch', (home: Home) => installed(home, 'reserved', { squawkEngine: '^0.18.0' }), 'version-mismatch'],
+    ['missing-entry', (home: Home) => {
+      const record = installed(home, 'reserved');
+      return { entry: { ...record.entry, entry: 'absent.mjs' } };
+    }, 'missing-entry'],
+    ['import', (home: Home) => installed(home, 'reserved', { setup: "}\nthrow new Error('import broke');\nfunction rest() {" }), 'import'],
+    ['setup', (home: Home) => installed(home, 'reserved', { setup: "  throw new Error('setup broke');" }), 'setup'],
+  ])('skips a manual <config>/plugins/ folder whose id an installed plugin reserved despite failing (%s)', async (_label, makeRecord, expectedReason) => {
+    const home = Home.sandbox(storeRoot());
+    trustPlugins(home, [makeRecord(home)]);
+    plugin('reserved', "globalThis.pluginLoadOrder.push('manual-reserved-imported');\nexport default () => { globalThis.pluginLoadOrder.push('manual-reserved'); };\n");
+    plugin('other', "export default () => { globalThis.pluginLoadOrder.push('manual-other'); };\n");
+    const { loader } = await loadManaged(home);
+    const warnings: string[] = [];
+    const report = await loader.loadPluginFolder({ dir, source: 'host', warn: line => warnings.push(line) });
+    expect(order()).toEqual(['manual-other']);
+    expect(report.loaded.map(entry => [entry.name, entry.source])).toEqual([['other', 'host']]);
+    expect(report.failed).toContainEqual(expect.objectContaining({ name: 'reserved', source: 'installed', reason: expectedReason }));
+    expect(report.failed).toContainEqual(expect.objectContaining({ name: 'reserved', source: 'host', reason: 'setup' }));
+    expect(warnings).toEqual([`[hsq] plugin "reserved" skipped: the installed plugin "reserved" already reserves this name (${expectedReason})`]);
+  });
+
   it('hosted health omits path and local source paths and sends only fixed failure texts; local health sends the release path', async () => {
     const home = Home.sandbox(storeRoot());
     const good = installed(home, 'good');
@@ -690,7 +719,8 @@ function runProcess(code: string): unknown {
 
 /** Code of the real installer command `call`, run with --yes as its own `hsq plugins` process would. */
 const commandCode = (home: Home, call: string) => `${openHome(home)}const { installPlugin, updatePlugins, removePlugin } = await import(${moduleUrl('./installer.ts')});
-const context = { home, io: { out() {}, err() {}, isTTY: false, confirm: async () => false }, cwd: ${JSON.stringify(dir)}, env: process.env, squawkVersion: '0.19.0', bundledIds: () => [] };
+const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'HSQ_TASK_ID'));
+const context = { home, io: { out() {}, err() {}, isTTY: false, confirm: async () => false }, cwd: ${JSON.stringify(dir)}, env, squawkVersion: '0.19.0', bundledIds: () => [] };
 console.log(JSON.stringify(await ${call}));`;
 const command = (home: Home, call: string) => runProcess(commandCode(home, call));
 
@@ -867,12 +897,37 @@ console.log(JSON.stringify({ command: { status: command.status, stdout: command.
 });
 
 describe('zero-config boot', () => {
-  afterEach(() => { vi.restoreAllMocks(); cleanStoreRoots(); });
+  afterEach(() => {
+    vi.doUnmock('node:child_process');
+    vi.resetModules();
+    vi.restoreAllMocks();
+    cleanStoreRoots();
+  });
 
-  it('zero-config boot: no plugins.json and no manual plugin folder makes no prompt, creates no file or directory and makes no network call', async () => {
+  it('zero-config boot: no plugins.json and no manual plugin folder makes no prompt, creates no file or directory, starts no child process and makes no network call', async () => {
     const home = Home.sandbox(storeRoot());
     const empty = storeRoot();
     const before = listing(home.root);
+    const childProcessCalls: string[] = [];
+    vi.doMock('node:child_process', async original => {
+      const real = await original<typeof import('node:child_process')>();
+      const wrap = <K extends 'spawn' | 'spawnSync' | 'exec' | 'execSync' | 'execFile' | 'execFileSync' | 'fork'>(name: K) =>
+        vi.fn((...args: Parameters<typeof real[K]>) => {
+          childProcessCalls.push(`${name}(${String(args[0])})`);
+          return (real[name] as (...a: unknown[]) => unknown)(...args);
+        });
+      const wrapped = {
+        spawn: wrap('spawn'),
+        spawnSync: wrap('spawnSync'),
+        exec: wrap('exec'),
+        execSync: wrap('execSync'),
+        execFile: wrap('execFile'),
+        execFileSync: wrap('execFileSync'),
+        fork: wrap('fork'),
+      };
+      return { ...real, ...wrapped, default: { ...real, ...wrapped } };
+    });
+    vi.resetModules();
     const net = await import('node:net');
     const dns = await import('node:dns');
     const readline = await import('node:readline');
@@ -889,6 +944,7 @@ describe('zero-config boot', () => {
     expect(listing(home.root)).toEqual(before);
     expect(existsSync(home.pluginsManifest)).toBe(false);
     expect(existsSync(home.installedPlugins)).toBe(false);
+    expect(childProcessCalls).toEqual([]);
     expect(connect).not.toHaveBeenCalled();
     expect(lookup).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
