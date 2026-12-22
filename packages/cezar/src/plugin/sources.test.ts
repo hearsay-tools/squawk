@@ -304,7 +304,9 @@ describe('stagePluginSource: prebuilt git', () => {
     const hooks = join(dir, 'hooks');
     const marker = join(dir, 'hook-ran');
     mkdirSync(hooks);
-    writeFileSync(join(hooks, 'post-checkout'), `#!/bin/sh\necho ran > "${marker}"\n`, { mode: 0o755 });
+    for (const hook of ['post-checkout', 'reference-transaction']) {
+      writeFileSync(join(hooks, hook), `#!/bin/sh\necho ${hook} >> "${marker}"\n`, { mode: 0o755 });
+    }
     writeFileSync(join(dir, 'hooked-gitconfig'), `[core]\n\thooksPath = ${hooks}\n[init]\n\ttemplateDir = ${dir}/template\n`);
     const env = gitEnv({ GIT_CONFIG_GLOBAL: join(dir, 'hooked-gitconfig') });
     await stagePluginSource({ kind: 'git', url: fixture.url, ref: 'main' }, newStage(), { run: runCommand, env });
@@ -312,6 +314,24 @@ describe('stagePluginSource: prebuilt git', () => {
     spawnSync('git', ['clone', '-q', fixture.url, join(dir, 'control')], { env, encoding: 'utf8' });
     expect(existsSync(marker)).toBe(true);
   });
+
+  it.skipIf(process.platform === 'win32')('runs no git hook the user config names while npm fetches a git dependency', async () => {
+    const fixture = repository();
+    const hooks = join(dir, 'hooks');
+    const marker = join(dir, 'hook-ran');
+    mkdirSync(hooks);
+    for (const hook of ['post-checkout', 'reference-transaction']) {
+      writeFileSync(join(hooks, hook), `#!/bin/sh\necho ${hook} >> "${marker}"\n`, { mode: 0o755 });
+    }
+    writeFileSync(join(dir, 'hooked-gitconfig'), `[core]\n\thooksPath = ${hooks}\n`);
+    const root = join(dir, 'stage', 'package');
+    mkdirSync(root, { recursive: true });
+    const env = gitEnv({ GIT_CONFIG_GLOBAL: join(dir, 'hooked-gitconfig'), npm_config_cache: join(dir, 'npm-cache') });
+    const dependencies = { demo: `git+${fixture.url}#main` };
+    expect(await installRuntimeDependencies(root, { name: 'host', version: '1.0.0', dependencies }, { run: runCommand, env })).toBe(true);
+    expect(readFileSync(join(root, 'node_modules', 'demo', 'index.mjs'), 'utf8')).toBe('export default () => 3;');
+    expect(existsSync(marker)).toBe(false);
+  }, 120_000);
 
   it('passes GIT_TERMINAL_PROMPT=0 and no-hook, no-submodule config to every git call', async () => {
     const calls: Array<{ args: readonly string[]; prompt: unknown }> = [];
@@ -322,8 +342,8 @@ describe('stagePluginSource: prebuilt git', () => {
     const stage = newStage();
     await stagePluginSource({ kind: 'git', url: 'https://example.invalid/r', ref: 'v1' }, stage, { run, env: {} });
     expect(calls.every(call => call.prompt === '0')).toBe(true);
-    expect(calls[0]!.args).toEqual(['init', '-q', '--template=', join(stage, 'package')]);
-    for (const call of calls.slice(1)) {
+    expect(calls[0]!.args.slice(-4)).toEqual(['init', '-q', '--template=', join(stage, 'package')]);
+    for (const call of calls) {
       expect(call.args).toEqual(expect.arrayContaining(['-c', 'submodule.recurse=false', '-c', 'core.fsmonitor=false']));
       expect(call.args.some(arg => arg.startsWith('core.hooksPath='))).toBe(true);
     }

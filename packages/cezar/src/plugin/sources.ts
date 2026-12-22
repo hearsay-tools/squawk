@@ -120,11 +120,27 @@ export async function stagePluginSource(request: PluginSourceRequest, stage: str
   }
 }
 
-/** `-c` flags on every git call: no hook, no submodule, no fsmonitor program, no ext transport. */
+/** Git settings on every git call, ours and npm's: no hook, no submodule, no fsmonitor program, no ext transport. */
+function safeGitSettings(): Array<readonly [string, string]> {
+  return [['core.hooksPath', process.platform === 'win32' ? 'NUL' : '/dev/null'], ['submodule.recurse', 'false'],
+    ['core.fsmonitor', 'false'], ['protocol.ext.allow', 'never'], ['advice.detachedHead', 'false']];
+}
+
 function safeGitConfig(): string[] {
-  const noHooks = process.platform === 'win32' ? 'NUL' : '/dev/null';
-  return ['-c', `core.hooksPath=${noHooks}`, '-c', 'submodule.recurse=false', '-c', 'core.fsmonitor=false',
-    '-c', 'protocol.ext.allow=never', '-c', 'advice.detachedHead=false'];
+  return safeGitSettings().flatMap(([key, value]) => ['-c', `${key}=${value}`]);
+}
+
+/** The same settings as `GIT_CONFIG_*` variables, after any the caller already set, for git that npm runs. */
+function safeGitConfigEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const given = Number(env.GIT_CONFIG_COUNT);
+  const offset = Number.isSafeInteger(given) && given > 0 ? given : 0;
+  const settings = safeGitSettings();
+  const vars: NodeJS.ProcessEnv = { GIT_CONFIG_COUNT: String(offset + settings.length) };
+  settings.forEach(([key, value], index) => {
+    vars[`GIT_CONFIG_KEY_${offset + index}`] = key;
+    vars[`GIT_CONFIG_VALUE_${offset + index}`] = value;
+  });
+  return vars;
 }
 
 function gitEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -137,11 +153,11 @@ function gitEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
  */
 async function stageGit(url: string, ref: string | undefined, root: string, { run, env }: StageOptions): Promise<InstalledPluginSource> {
   const options = { cwd: dirname(root), env: gitEnv(env) };
-  await run('git', ['init', '-q', '--template=', root], options);
-  const git = (...args: string[]) => run('git', ['-C', root, ...safeGitConfig(), ...args], options);
-  await git('fetch', '-q', '--depth', '1', '--no-tags', '--no-recurse-submodules', '--', url, ref ?? 'HEAD');
-  await git('checkout', '-q', '--detach', 'FETCH_HEAD');
-  const commit = (await git('rev-parse', 'HEAD')).stdout.trim();
+  const git = (...args: string[]) => run('git', [...safeGitConfig(), ...args], options);
+  await git('init', '-q', '--template=', root);
+  await git('-C', root, 'fetch', '-q', '--depth', '1', '--no-tags', '--no-recurse-submodules', '--', url, ref ?? 'HEAD');
+  await git('-C', root, 'checkout', '-q', '--detach', 'FETCH_HEAD');
+  const commit = (await git('-C', root, 'rev-parse', 'HEAD')).stdout.trim();
   if (!/^[a-f0-9]{40}$/.test(commit)) throw new PluginSourceError(`git resolved ${url} to "${commit}", which is not a commit`);
   rmSync(join(root, '.git'), { recursive: true, force: true });
   return ref === undefined ? { kind: 'git', url, commit } : { kind: 'git', url, ref, commit };
@@ -218,7 +234,7 @@ function parsePackOutput(stdout: string, spec: string): NpmPackResult {
 }
 
 function npmEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return { ...env, npm_config_ignore_scripts: 'true', npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false' };
+  return { ...env, ...safeGitConfigEnv(env), GIT_TERMINAL_PROMPT: '0', npm_config_ignore_scripts: 'true', npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false' };
 }
 
 /** `npm pack --ignore-scripts` into `<stage>/pack`, then the safe extractor. Never `npm install <spec>`. */
