@@ -13,6 +13,7 @@ import type {
   archiveFinishedResponseSchema,
   archivedRunsResponseSchema,
   cancelResponseSchema,
+  cardThreadsResponseSchema,
   continueResponseSchema,
   createPrResponseSchema,
   createRunResponseSchema,
@@ -98,6 +99,7 @@ describe('src/contract/runs.ts matches the runs routes exactly', () => {
   type RunSummary200 = InferResponseType<Run['summary']['$get'], 200>;
   type RunsWait200 = InferResponseType<Runs['wait']['$post'], 200>;
   type CardSubmit200 = InferResponseType<Run['cards'][':cardId']['submit']['$post'], 200>;
+  type CardThreads200 = InferResponseType<Run['cards'][':cardId']['threads']['$get'], 200>;
   type CardDismiss200 = InferResponseType<Run['cards'][':cardId']['dismiss']['$post'], 200>;
   type DeleteRun200 = InferResponseType<Run['$delete'], 200>;
 
@@ -160,6 +162,7 @@ describe('src/contract/runs.ts matches the runs routes exactly', () => {
     Assert<Exact<z.infer<typeof taskWaitHttpResponseSchema>, RunsWait200>>,
     Assert<ExactWire<z.infer<typeof submitCardResponseSchema>, CardSubmit200>>,
     Assert<ExactWire<z.infer<typeof dismissCardResponseSchema>, CardDismiss200>>,
+    Assert<ExactWire<z.infer<typeof cardThreadsResponseSchema>, CardThreads200>>,
   ];
 
   it('is enforced by tsc, not at runtime', () => {

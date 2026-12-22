@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SquawkActionSetRequest, SupervisorCard } from '@open-mercato/cezar-contract/cards';
+import { reviewThreadSeen, type ReviewThreadRead } from '@open-mercato/cezar-contract/review-threads';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { bootRuntime } from '../boot.ts';
 import { registeredCardKinds, type CardForgeServices } from '../core/card-kind-registry.ts';
@@ -36,12 +37,21 @@ const merge = (summary: string) => ({
   prUrl: PR_URL(42), expectedHeadSha: SHA, brief: { summary, verified: [{ how: 'Unit tests' }] },
 });
 
+const THREAD: ReviewThreadRead = {
+  state: 'read', threadId: 'T1', isResolved: false, isOutdated: false, path: 'src/a.ts', line: 1, commentCount: 1,
+  comments: [{ id: 'C1', url: `${PR_URL(42)}#discussion_r1`, author: 'ada', createdAt: '2026-12-22T10:00:00.000Z', text: 'x', cut: false }],
+};
+const threads = (proposedReply: string) => ({
+  pr: { owner: 'hearsay-tools', repo: 'squawk', number: 42 }, expectedHeadSha: SHA, threads: [{ threadId: 'T1', recommendation: 'resolve', proposedReply }],
+});
+
 /** One row for each registered card kind: a new kind fails the first test until it has one. */
 const KINDS: Record<string, KindRow> = {
   manual: { read: { url: 'https://example.com/a' }, changed: { url: 'https://example.com/b' }, values: {} },
   question: { read: question(['East', 'West']), changed: question(['East', 'North']), values: { q_0: 'East' } },
   start_task: { read: { task: 'Fix the export' }, changed: { task: 'Fix the import' }, values: {} },
   merge_pr: { read: merge('Fixes the export.'), changed: merge('Fixes the import.'), values: {} },
+  review_threads: { read: threads('Fixed.'), changed: threads('Not a bug.'), values: { 'choice:T1': 'resolve', 'seen:T1': reviewThreadSeen(THREAD) } },
 };
 const ROWS = Object.entries(KINDS);
 
@@ -67,7 +77,7 @@ describe('a submit names the card that was read', () => {
       resolveProjectForge: async () => ({
         forge: { id: 'github', label: 'GitHub' },
         remote: { host: 'github.com', owner: 'hearsay-tools', repo: 'squawk' },
-        client: { detect: async () => ({ available: true }), webUrl: () => null, prMergeState: async () => ({ available: true, mergeState }), mergePR },
+        client: { detect: async () => ({ available: true }), webUrl: () => null, prMergeState: async () => ({ available: true, mergeState }), mergePR, prReviewThreads: async () => ({ url: PR_URL(42), state: 'open', headSha: SHA, threads: [THREAD] }) },
       }),
       getBranchHead: async () => SHA,
       lookupMergedPullRequests: async () => [],
@@ -99,7 +109,7 @@ describe('a submit names the card that was read', () => {
     if (!answer.ok) throw new Error(answer.message);
     return saved();
   }
-  const saved = () => store.getRun(run.id)!.cards!.find((card) => card.key === 'card')!;
+  const saved = () => store.getRun(run.id)!.cards![0]!;
   const submit = (updatedAt: string, values: Record<string, unknown> = {}) =>
     controller.submitCard(run.id, saved().id, { updatedAt, values }, OPERATOR_ACTOR);
 

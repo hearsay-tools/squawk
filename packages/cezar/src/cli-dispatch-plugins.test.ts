@@ -145,7 +145,7 @@ describe('plugin commands at dispatch', () => {
         source: 'bundled',
         contributions: expect.objectContaining({
           waitKinds: ['pr'],
-          cardKinds: ['merge_pr'],
+          cardKinds: ['merge_pr', 'review_threads'],
           completionObligations: ['core:pr-watch-active'],
         }),
       }),

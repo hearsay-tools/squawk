@@ -71,6 +71,8 @@ import {
   cardOutcomeNoticeId,
   deliveryIntentFor,
   firstIssueText,
+  keyNotice,
+  followUpCard,
   isPlainRecord,
   laterTimestamp,
   reopenedCard,
@@ -210,7 +212,7 @@ export class CardController {
     run: RunRecord,
     request: SquawkActionSetRequest,
   ):
-    | { ok: true; kindDef: AnyCardKindDefinition; payload: Record<string, unknown>; blocking: boolean; notify: SupervisorCard['notify']; matched: SupervisorCard | undefined }
+    | { ok: true; kindDef: AnyCardKindDefinition; payload: Record<string, unknown>; key: string | undefined; blocking: boolean; notify: SupervisorCard['notify']; matched: SupervisorCard | undefined }
     | { ok: false; answer: SquawkActionAnswer } {
     const openCards = openCardsOf(run);
     const fail = (code: Extract<SquawkActionAnswer, { ok: false }>['code'], message: string) =>
@@ -229,13 +231,14 @@ export class CardController {
     const policyCheck = validateCardPolicy({ blocking, notify }, kindDef);
     if (!policyCheck.ok) return fail(policyCheck.code, policyCheck.message);
 
-    const matched = request.key !== undefined
-      ? (run.cards ?? []).find((card) => isOpenCardPhase(card.phase) && card.key === request.key)
+    const key = kindDef.cardKey?.(parsedPayload.data) ?? request.key;
+    const matched = key !== undefined
+      ? (run.cards ?? []).find((card) => isOpenCardPhase(card.phase) && card.key === key)
       : undefined;
     if (matched?.phase === 'submitting') return fail('card_submitting', `Card "${matched.key}" is currently submitting and cannot be updated.`);
-    if (matched && matched.kind !== kindDef.kind) return fail('invalid_request', `Key "${request.key}" belongs to kind "${matched.kind}", not "${kindDef.kind}".`);
+    if (matched && matched.kind !== kindDef.kind) return fail('invalid_request', `Key "${key}" belongs to kind "${matched.kind}", not "${kindDef.kind}".`);
     if (!matched && openCardCountOf(run) >= CARD_OPEN_LIMIT) return fail('cards_full', `At most ${CARD_OPEN_LIMIT} open supervisor cards are allowed per task.`);
-    return { ok: true, kindDef, payload: parsedPayload.data as Record<string, unknown>, blocking, notify, matched };
+    return { ok: true, kindDef, payload: parsedPayload.data as Record<string, unknown>, key, blocking, notify, matched };
   }
 
   private buildNextCard(
@@ -244,13 +247,14 @@ export class CardController {
     validated: {
       kindDef: AnyCardKindDefinition;
       payload: Record<string, unknown>;
+      key: string | undefined;
       blocking: boolean;
       notify: SupervisorCard['notify'];
       matched: SupervisorCard | undefined;
       pr?: CardPullRequestIdentity | undefined;
     },
   ): SupervisorCard {
-    const { matched, kindDef, payload, blocking, notify, pr } = validated;
+    const { matched, kindDef, payload, key, blocking, notify, pr } = validated;
     if (matched) {
       const { context: _prevContext, attachments: _prevAttachments, pr: _prevPr, ...base } = matched;
       const next: SupervisorCard = {
@@ -272,7 +276,7 @@ export class CardController {
     const now = new Date().toISOString();
     return {
       id: randomUUID(),
-      ...(request.key !== undefined ? { key: request.key } : {}),
+      ...(key !== undefined ? { key } : {}),
       kind: kindDef.kind,
       authority: kindDef.authority,
       blocking,
@@ -386,21 +390,25 @@ export class CardController {
       detachBlockingCardFromBarrier(this.context.store, this.host.waitEngine, run.id, downgradedBlockingId);
     }
     const saved = committed?.cards?.find((card) => card.id === nextCard.id) ?? nextCard;
-    this.context.store.eventLog.appendEvent(run.id, {
-      type: matched ? 'card.updated' : 'card.created',
-      cardId: saved.id,
-      kind: saved.kind,
-      title: saved.title,
-      ...(saved.key ? { key: saved.key } : {}),
-    });
-    if (!matched) this.notifySupervisorOfWorkerCard(run, saved);
+    if (matched) this.appendCardEvent(run.id, 'card.updated', saved);
+    else this.announceNewCard(run, saved);
     return {
       ok: true,
       action: 'set',
       card: saved,
       updated: Boolean(matched),
+      ...keyNotice(request, saved),
       open_cards: openCardsOf(committed ?? { cards: updatedList }),
     };
+  }
+
+  private appendCardEvent(runId: string, type: 'card.created' | 'card.updated', { id, kind, title, key }: SupervisorCard): void {
+    this.context.store.eventLog.appendEvent(runId, { type, cardId: id, kind, title, ...(key ? { key } : {}) });
+  }
+
+  private announceNewCard(run: RunRecord, card: SupervisorCard): void {
+    this.appendCardEvent(run.id, 'card.created', card);
+    this.notifySupervisorOfWorkerCard(run, card);
   }
 
   private handleClear(run: RunRecord, request: SquawkActionClearRequest): SquawkActionAnswer {
@@ -950,8 +958,9 @@ export class CardController {
       ...(deliveryPending !== undefined ? { deliveryPending } : {}),
       updatedAt: now,
     };
+    const followUp = followUpCard(submitted, result);
     const nextCards = pruneClosedCards(
-      (run.cards ?? []).map((entry) => (entry.id === cardId ? submitted : entry)),
+      (run.cards ?? []).flatMap((entry) => (entry.id === cardId ? [submitted, ...(followUp ? [followUp] : [])] : [entry])),
       barrierReferencedCardIds(run),
     );
     const committed = this.persistCards(runId, nextCards);
@@ -963,6 +972,7 @@ export class CardController {
       resolvedBy,
       outcomeSummary: saved.outcomeSummary,
     });
+    if (followUp) this.announceNewCard(run, followUp);
     return { card: saved, runStatus: (committed ?? run).status };
   }
 

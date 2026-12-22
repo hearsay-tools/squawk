@@ -94,15 +94,17 @@ export interface CardOpenCheckContext {
 
 /** Typed refusal thrown by a card kind handler; `mutated: false` skips crash reconciliation and reverts cleanly to `open`. */
 export class CardSubmitRefusalError extends Error {
+  readonly code: string;
   readonly mutated: boolean;
   readonly status: 400 | 409;
   constructor(
-    readonly code: string,
+    code: string,
     message: string,
     options?: { readonly mutated?: boolean | undefined; readonly status?: 400 | 409 | undefined },
   ) {
     super(message);
     this.name = 'CardSubmitRefusalError';
+    this.code = code;
     this.mutated = options?.mutated ?? false;
     this.status = options?.status ?? 409;
   }
@@ -140,6 +142,9 @@ export interface CardExecutionResult {
   readonly outcomeData?: Record<string, unknown> | undefined;
   /** Handler delivered the answer directly to a live runner tool call (spec R5): detach from barrier instead of bundling. */
   readonly immediateDelivery?: true | undefined;
+  /** A second card of the same kind, for what this submit could not decide. It opens in the write that
+   *  closes this card, and takes its key, context, attachments and pull request. */
+  readonly followUp?: { readonly id: string; readonly title: string; readonly payload: Record<string, unknown> } | undefined;
 }
 
 export type CardReconcileOutcome =
@@ -173,6 +178,8 @@ export interface CardKindDefinition<
   readonly closeOnFinish?: boolean | undefined;
   readonly inputSchema: z.ZodType<TInput>;
   readonly submitSchema: z.ZodType<TSubmit>;
+  /** The only key a card with this input can have; without it the agent chooses the key. */
+  cardKey?(input: TInput): string;
   describeUi(input: TInput, ctx: CardUiContext): CardUiDescriptor;
   execute(ctx: CardExecuteContext<TInput, TSubmit>): Promise<CardExecutionResult>;
   checkCreate?(input: TInput, ctx: CardCreateContext): Promise<CardCreateCheck> | CardCreateCheck;

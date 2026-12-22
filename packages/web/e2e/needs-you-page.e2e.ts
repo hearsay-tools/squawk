@@ -107,6 +107,33 @@ it.each([[1440, 1000], [360, 640]])('opens the merge card from Review when its b
   if (width === 360) expect(Math.min(...links.map((link) => link.height))).toBeGreaterThanOrEqual(44)
 })
 
+it.each([[1440, 1000], [360, 640]])('decides on review threads, each with its own link to GitHub (%i × %i)', async (width, height) => {
+  await open('threads', width, height)
+  const card = kind('review_threads')
+  browser.waitForFunction(`document.querySelector('${card}')?.innerText.includes('2 threads to decide')`)
+  if (browser.count(`${card} ${expanded}`) === 0) browser.click(`${card} button[aria-expanded]`)
+  browser.waitForFunction(`document.querySelectorAll('${card} [data-slot="review-thread-comment"]').length === 3`)
+  const links = browser.evaluate(`[...document.querySelectorAll('${card} [data-slot="review-thread"] a')].map(el => ({ text: el.textContent, href: el.href, height: el.getBoundingClientRect().height }))`) as { text: string; href: string; height: number }[]
+  const pull = 'https://github.com/example/billing/pull/87'
+  expect(links.map(({ text, href }) => [text.split(':')[0], href])).toEqual([
+    ['Open thread on GitHub', `${pull}#discussion_r1`], ['Open comment on GitHub', `${pull}#discussion_r1`], ['Open comment on GitHub', `${pull}#discussion_r2`],
+    [expect.stringMatching(/^[0-9a-f]{8}$/), expect.stringContaining('/example/billing/commit/')],
+    ['Open thread on GitHub', `${pull}#discussion_r3`], ['Open comment on GitHub', `${pull}#discussion_r3`],
+  ])
+  if (width === 360) {
+    const targets = browser.evaluate(`[...document.querySelectorAll('${card} [data-slot="review-threads-view"] :is(a, button)')].map(el => el.getBoundingClientRect().height)`) as number[]
+    expect(Math.min(...targets)).toBeGreaterThanOrEqual(44)
+    expect(browser.evaluate('document.documentElement.scrollWidth')).toBe(width)
+  }
+  clickAction('review_threads', 'Leave open')
+  clickAction('review_threads', 'Send 2 choices')
+  browser.waitForFunction(`document.querySelector('${card}') === null`)
+  expect(browser.evaluate('window.writes')).toEqual([{ path: `/api/v1/p/${project}/runs/${ids.release}/cards/${ids.threads}/submit`, body: { updatedAt: expect.any(String), values: {
+    'choice:PRRT_totals': 'leave', 'note:PRRT_totals': '', 'seen:PRRT_totals': 'open C2 unedited 2',
+    'choice:PRRT_rounding': 'return', 'note:PRRT_rounding': '', 'seen:PRRT_rounding': 'open C3 unedited 1',
+  } } }])
+})
+
 it('merges from the closed row in one click when the brief leaves nothing to decide', async () => {
   await open('capture')
   browser.waitForFunction(`document.querySelector('${kind('merge_pr')} [data-action="card-submit"]') !== null`)

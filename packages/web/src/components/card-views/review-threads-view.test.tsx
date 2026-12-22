@@ -1,0 +1,269 @@
+// real-clock: fixed ISO fixture timestamps only; no clock-dependent assertions.
+import { QueryClientProvider } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ApiRun, SupervisorCard } from '@open-mercato/cezar-api-client'
+import {
+  DELETED_THREAD_SEEN,
+  reviewThreadSeen,
+  type CardThreadsResponse,
+  type ReviewThreadOutcome,
+  type ReviewThreadRead,
+  type ReviewThreadsCardInput,
+} from '@open-mercato/cezar-api-client/contract/review-threads'
+import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
+import { createQueryClient } from '@/api/query-client'
+import { SupervisorCardStack } from '@/components/supervisor-card-stack'
+import { Toaster } from '@/components/ui/toaster'
+import { resetCardDockMemoryForTests } from '@/lib/card-dock-state'
+import { firstActionControl } from '@/routes/task-thread/action-view'
+import { installApiRoutes, jsonResponse, type InstalledApiRoutes } from '@/test/fetch-routes'
+import { seedRunners } from '@/test/runners.testkit'
+import { reviewThreadsCardKind } from '../../../../cezar/src/features/pull-requests/review-threads-card.ts'
+import type { CardViewHost } from './types'
+
+/** The review threads card (spec 2026-12-22-decision-cards §3). */
+
+const RUN = '00000000-0000-4000-8000-0000000000a1'
+const CARD = '00000000-0000-4000-8000-0000000000c1'
+const PHASE = { open: 'open', submitted: 'submitted' } as const satisfies Record<string, SupervisorCard['phase']>
+const HEAD = 'a'.repeat(40)
+const FIX = 'c'.repeat(40)
+const PR_URL = 'https://github.com/acme/app/pull/12'
+const TS = '2026-12-22T10:00:00.000Z'
+type ReadThread = Extract<ReviewThreadRead, { state: 'read' }>
+type Pull = Extract<CardThreadsResponse, { available: true }>
+
+const comment = (id: string, text = `Text of ${id}.`) => ({ id, url: `${PR_URL}#discussion_${id}`, author: 'ada', createdAt: TS, text, cut: false })
+const thread = (threadId: string, patch: Partial<ReadThread> = {}): ReadThread => ({
+  state: 'read', threadId, isResolved: false, isOutdated: false, path: 'src/a.ts', line: 3, commentCount: 1, comments: [comment(`${threadId}1`)], ...patch,
+})
+const replied = (threadId: string) => thread(threadId, { commentCount: 2, comments: [comment(`${threadId}1`), comment(`${threadId}2`)] })
+const input: ReviewThreadsCardInput = {
+  pr: { owner: 'acme', repo: 'app', number: 12 }, expectedHeadSha: HEAD,
+  threads: [
+    { threadId: 'A', recommendation: 'resolve', proposedReply: 'Fixed, thanks.', fixCommit: FIX },
+    { threadId: 'B', recommendation: 'return' },
+  ],
+}
+
+let api: InstalledApiRoutes
+let pull: Partial<Pull>
+let answer: () => Response
+let outcome: { threads: ReviewThreadOutcome[]; followUpCardId?: string }
+let client: ReturnType<typeof createQueryClient>
+
+const makeCard = (payload: ReviewThreadsCardInput): SupervisorCard => ({
+  id: CARD, kind: 'review_threads', authority: 'operator', blocking: false, notify: 'always', phase: PHASE.open, title: 'Two findings',
+  payload, pr: input.pr, createdAt: TS, updatedAt: TS, createdByRunId: RUN,
+})
+
+function draw(over: { input?: Partial<ReviewThreadsCardInput>; place?: 'session' | 'page'; hostId?: string } = {}) {
+  const payload = { ...input, ...over.input }
+  const card = makeCard(payload)
+  const base = { id: RUN, status: RUN_STATUS.waiting, archived: false }
+  const run: ApiRun = {
+    ...base, title: 'Task', task: 'Task', workflow: 'quick-task', runner: 'claude', createdAt: TS, tokensUsed: 0, steps: [], cards: [card],
+    cardUis: { [CARD]: reviewThreadsCardKind.describeUi(payload, { run: base, card }) },
+  }
+  const host: CardViewHost = over.place === 'page' ? { needsYou: { key: 'k', cardId: CARD, clear: () => {} } } : {}
+  client = seedRunners(createQueryClient())
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter><SupervisorCardStack run={run} projectId="acme" hostId={over.hostId} surface="thread" host={host} /><Toaster /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+const slot = (name: string) => document.querySelector<HTMLElement>(`[data-slot="${name}"]`)
+const box = (number: number) => within(document.querySelector<HTMLElement>(`[data-thread="${number}"]`)!)
+const send = () => screen.getByRole<HTMLButtonElement>('button', { name: /^Send 2 choices/ })
+const choice = (number: number, name: string) => box(number).getByRole<HTMLButtonElement>('button', { name })
+const chosen = (number: number) => box(number).queryAllByRole('button', { pressed: true }).map((button) => button.textContent)
+const ready = () => waitFor(() => expect(send().disabled).toBe(false))
+const again = () => client.invalidateQueries()
+async function submitted() {
+  await ready()
+  fireEvent.click(send())
+  await waitFor(() => expect(api.requests.some(({ url }) => url.endsWith('/submit'))).toBe(true))
+  return (api.requests.find(({ url }) => url.endsWith('/submit'))!.body as { values: Record<string, string> }).values
+}
+
+beforeEach(() => {
+  pull = { threads: [thread('A'), thread('B')] }
+  outcome = { threads: [] }
+  answer = () => jsonResponse({ available: true, url: PR_URL, state: 'open', headSha: HEAD, threads: [], ...pull })
+  api = installApiRoutes([
+    { method: 'POST', path: /\/submit$/, respond: () => jsonResponse({ submitted: true, card: { ...makeCard(input), phase: PHASE.submitted, outcomeData: outcome }, resumed: true }) },
+    { path: /\/p\/acme\/runs\/[^/]+\/cards\/[^/]+\/threads/, respond: () => answer() },
+  ])
+})
+afterEach(() => { cleanup(); resetCardDockMemoryForTests(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+describe('review threads card view', () => {
+  it('shows the place, the state, every comment and the agent\'s part of a thread', async () => {
+    pull.threads = [thread('A', { isOutdated: true, commentCount: 9, comments: [comment('A1'), { ...comment('A9', 'Last **word**.'), author: 'bo', editedAt: TS }] }), thread('B', { line: undefined })]
+    draw()
+    await ready()
+    const text = document.querySelector('[data-thread="1"]')!.textContent
+    for (const part of ['Thread 1', 'src/a.ts:3', 'Outdated', 'ada', 'Text of A1.', '7 comments between these are not shown.', 'bo', 'edited', 'Last word.']) expect(text).toContain(part)
+    expect(box(1).getByText('word').tagName).not.toBe('P')
+    expect(box(2).getByText('src/a.ts')).toBeTruthy()
+    const agent = document.querySelector('[data-thread="1"] [data-slot="review-thread-agent"]')!
+    expect(agent.textContent).toContain('The agent recommends Resolve.')
+    expect(agent.textContent).toContain('The agent posts this reply if you choose Resolve:Fixed, thanks.')
+    expect(slot('review-threads-older')).toBeNull()
+  })
+
+  it('links the pull request, each thread, each comment and the fix to their own address', async () => {
+    pull.threads = [thread('A', { commentCount: 2, comments: [comment('A1'), { ...comment('A2'), cut: true }] }), thread('B')]
+    draw()
+    await ready()
+    const links = box(1).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])
+    expect(links).toEqual([
+      ['Open thread on GitHub: Thread 1', `${PR_URL}#discussion_A1`],
+      ['Open comment on GitHub: Thread 1, ada', `${PR_URL}#discussion_A1`],
+      ['Open comment on GitHub: Thread 1, ada', `${PR_URL}#discussion_A2`],
+      ['Read all of it on GitHub: Thread 1', `${PR_URL}#discussion_A2`],
+      ['cccccccc: Thread 1', `https://github.com/acme/app/commit/${FIX}`],
+    ])
+    for (const link of box(1).getAllByRole('link')) {
+      expect(link.getAttribute('target')).toBe('_blank')
+      expect(link.className).toContain('max-md:min-h-tap')
+    }
+    expect(within(slot('review-threads-now')!).getByRole('link', { name: 'acme/app#12' }).getAttribute('href')).toBe(PR_URL)
+  })
+
+  it('shows a comment as untrusted text, and says when there is nothing to show', async () => {
+    pull.threads = [thread('A', { comments: [comment('A1', '<img src=x onerror=go()> ![shot](https://img.example.com/a.png) [go](https://evil.example.com) [file](src/a.ts)')] }), thread('B', { comments: [comment('B1', '')] })]
+    draw()
+    await ready()
+    const text = document.querySelector<HTMLElement>('[data-thread="1"] [data-slot="review-thread-text"]')!
+    expect(text.querySelector('img')).toBeNull()
+    expect(text.textContent).toContain('<img src=x onerror=go()>')
+    expect(within(text).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['https://evil.example.com/'])
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    fireEvent.click(within(text).getByRole('link'))
+    expect(open).not.toHaveBeenCalled()
+    expect(slot('link-safety-url')!.textContent).toBe('https://evil.example.com/')
+    expect(box(2).getByText('This comment has no text to show here.')).toBeTruthy()
+  })
+
+  it('sends the recommendation, the choices, the notes and what the person saw', async () => {
+    draw()
+    await ready()
+    expect([chosen(1), chosen(2)]).toEqual([['Resolve'], ['Return to agent']])
+    fireEvent.click(choice(1, 'Leave open'))
+    fireEvent.change(box(2).getByLabelText('Your note for thread 2'), { target: { value: 'Use a map.' } })
+    expect(await submitted()).toEqual({
+      'choice:A': 'leave', 'note:A': '', 'seen:A': reviewThreadSeen(thread('A')),
+      'choice:B': 'return', 'note:B': 'Use a map.', 'seen:B': reviewThreadSeen(thread('B')),
+    })
+  })
+
+  it('needs no click for a thread that is resolved or gone', async () => {
+    pull.threads = [thread('A', { isResolved: true }), { state: 'deleted', threadId: 'B' }]
+    draw()
+    await ready()
+    expect(chosen(1)).toEqual(['Leave as it is'])
+    expect(choice(1, 'Resolve').disabled).toBe(true)
+    expect(box(2).queryAllByRole('button')).toEqual([])
+    expect(box(2).getByText(/not on the pull request any more/)).toBeTruthy()
+    expect(await submitted()).toMatchObject({ 'choice:A': 'leave', 'seen:A': expect.stringMatching(/^resolved /), 'choice:B': 'leave', 'seen:B': DELETED_THREAD_SEEN })
+  })
+
+  it('takes a choice back when its thread changes on the screen, and keeps the note and the other choices', async () => {
+    draw()
+    await ready()
+    fireEvent.change(box(1).getByLabelText('Your note for thread 1'), { target: { value: 'Good.' } })
+    pull.threads = [replied('A'), thread('B')]
+    fireEvent.click(screen.getByRole('button', { name: 'Read again' }))
+    await waitFor(() => expect(slot('review-thread-changed')?.textContent).toBe('This thread got a new comment after you read it. Choose again.'))
+    expect([chosen(1), chosen(2)]).toEqual([[], ['Return to agent']])
+    expect(slot('review-threads-open')!.textContent).toBe('Choose for thread 1 before you send.')
+    expect(send().disabled).toBe(true)
+    fireEvent.click(choice(1, 'Resolve'))
+    expect(slot('review-thread-changed')).toBeNull()
+    expect(await submitted()).toMatchObject({ 'choice:A': 'resolve', 'note:A': 'Good.', 'seen:A': reviewThreadSeen(replied('A')) })
+  })
+
+  it('a thread that is resolved while it is on the screen needs no click, and still counts as changed', async () => {
+    draw()
+    await ready()
+    pull.threads = [thread('A'), thread('B', { isResolved: true })]
+    await again()
+    await waitFor(() => expect(slot('review-thread-changed')?.textContent).toBe('This thread was resolved after you read it.'))
+    expect(chosen(2)).toEqual(['Leave as it is'])
+    expect(await submitted()).toMatchObject({ 'choice:B': 'leave', 'seen:B': reviewThreadSeen(thread('B')) })
+  })
+
+  it('waits for a read that is not old before it says what the person saw', async () => {
+    pull.sync = { status: 'refreshing', pollAfterMs: 10 }
+    draw()
+    await waitFor(() => expect(box(1).getByText('Text of A1.')).toBeTruthy())
+    expect(send().disabled).toBe(true)
+    pull = { threads: [replied('A'), thread('B')] }
+    await ready()
+    expect(slot('review-thread-changed')).toBeNull()
+    expect(await submitted()).toMatchObject({ 'seen:A': reviewThreadSeen(replied('A')) })
+  })
+
+  it('preselects nothing on a card that asks again', async () => {
+    draw({ input: { follows: CARD } })
+    await waitFor(() => expect(box(1).getByText('Text of A1.')).toBeTruthy())
+    expect(slot('review-threads-follows')!.textContent).toContain('These threads changed before you sent your choices')
+    expect(slot('review-threads-open')!.textContent).toBe('Choose for threads 1, 2 before you send.')
+    expect(send().disabled).toBe(true)
+  })
+
+  it.each([
+    ['a merged pull request', () => { pull.state = 'merged' }, 'review-threads-closed', 'This pull request is merged.'],
+    ['another head', () => { pull.headSha = 'b'.repeat(40) }, 'review-threads-older', 'The agent wrote this for an older head, aaaaaaaa. The pull request is now at bbbbbbbb.'],
+  ])('says so for %s', async (_name, arrange, name, text) => {
+    arrange()
+    draw()
+    await waitFor(() => expect(slot(name)?.textContent).toBe(text))
+  })
+
+  it.each([
+    ['one thread', () => { pull.threads = [thread('A'), { state: 'unread', threadId: 'B', reason: 'HTTP 502' }] }, 'review-thread-unread', 'HTTP 502'],
+    ['all of it', () => { answer = () => jsonResponse({ available: false, reason: 'GitHub rate limit' }) }, 'review-threads-unavailable', 'GitHub rate limit'],
+    ['the cockpit', () => { answer = () => new Response('{}', { status: 500 }) }, 'review-threads-unavailable', 'did not answer'],
+  ])('cannot send while %s is unread, and reads again on request', async (_name, arrange, name, reason) => {
+    const working = answer
+    arrange()
+    draw()
+    await waitFor(() => expect(slot(name)?.textContent).toContain(reason))
+    expect(send().disabled).toBe(true)
+    expect(box(1).getByText('Fixed, thanks.')).toBeTruthy()
+    pull = { threads: [thread('A'), thread('B')] }
+    answer = working
+    fireEvent.click(screen.getByRole('button', { name: 'Read again' }))
+    await ready()
+    expect(api.requests.at(-1)!.url).toContain('refresh=1')
+  })
+
+  it.each<[string, typeof outcome, string]>([
+    ['one thread', { threads: [{ threadId: 'A', outcome: 'changed', reason: 'new_comment' }], followUpCardId: CARD }, 'One thread got a new comment before you sent your choices, so your choice for it does not count. A new card asks you again.'],
+    ['two threads', { threads: [{ threadId: 'A', outcome: 'changed', reason: 'resolved' }, { threadId: 'B', outcome: 'changed', reason: 'deleted' }] }, '2 threads changed before you sent your choices, so your choices for them do not count.'],
+  ])('says after the submit that %s changed', async (_name, data, text) => {
+    outcome = data
+    draw()
+    await submitted()
+    expect(await screen.findByText(text)).toBeTruthy()
+  })
+
+  it('reads and sends through the host of a task on another host', async () => {
+    draw({ hostId: 'lab' })
+    await submitted()
+    const paths = api.requests.filter(({ url }) => url.includes('/cards/')).map(({ url }) => new URL(url, 'http://localhost').pathname)
+    expect(paths).toEqual([`/api/v1/hosts/lab/api/v1/p/acme/runs/${RUN}/cards/${CARD}/threads`, `/api/v1/hosts/lab/api/v1/p/acme/runs/${RUN}/cards/${CARD}/submit`])
+  })
+
+  it('takes "Go to the answer" to the first choice', async () => {
+    const { container } = draw({ place: 'page' })
+    await ready()
+    expect(firstActionControl(container)).toBe(choice(1, 'Resolve'))
+  })
+})

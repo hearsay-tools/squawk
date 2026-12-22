@@ -329,6 +329,8 @@ export const squawkActionAnswerSchema = z.union([
     action: z.enum(['set', 'clear']),
     card: supervisorCardSchema,
     updated: z.boolean().optional(),
+    /** What Squawk set differently from the request. */
+    notice: z.string().optional(),
     open_cards: z.array(supervisorCardSummarySchema),
   }),
   z.object({
@@ -479,6 +481,10 @@ function cardPreview(card: SupervisorCard): string | undefined {
   if (card.kind === 'merge_pr') {
     const decisions = cardBriefDecisionCount(card);
     if (decisions !== undefined) preview = decisions === 0 ? 'Nothing to decide' : `${decisions} ${decisions === 1 ? 'decision' : 'decisions'} for you`;
+  }
+  if (card.kind === 'review_threads' && Array.isArray(card.payload.threads)) {
+    const { length } = card.payload.threads;
+    preview = `${length} ${length === 1 ? 'thread' : 'threads'} to decide`;
   }
   if (!preview && typeof card.context === 'string') {
     const snippet = plainTextSnippet(card.context);

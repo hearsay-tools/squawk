@@ -14,6 +14,7 @@ import {
   githubRefStatusDataSchema,
   githubSearchDataSchema,
 } from './contract/github.ts'
+import { cardThreadsResponseSchema } from './contract/review-threads.ts'
 import { referenceStatusesByProjectSchema } from './contract/runs.ts'
 
 const syncedAt = '2026-12-19T10:00:00.000Z'
@@ -44,6 +45,7 @@ describe('forge read contracts', () => {
     ['preview', githubPrMergeStateResponseSchema, unavailable],
     ['changes', githubPrChangesDataSchema, unavailable],
     ['facts', githubPrFactsResponseSchema, unavailable],
+    ['card threads', cardThreadsResponseSchema, unavailable],
   ] as const)('%s accepts legacy payloads and keeps sync fields', (_, schema, data) => {
     expect(schema.parse(data)).toEqual(data)
     for (const sync of [

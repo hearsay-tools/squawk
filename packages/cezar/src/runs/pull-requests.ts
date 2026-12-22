@@ -1,6 +1,8 @@
 import { runPullRequestSchema, type ArchivePullRequestIdentity } from '@open-mercato/cezar-contract/runs';
-import { DEFAULT_PULL_REQUEST_HOST, pullRequestUrlParts } from '@open-mercato/cezar-contract/pull-request-urls';
+import { DEFAULT_PULL_REQUEST_HOST, pullRequestHost, pullRequestKey, pullRequestUrlParts } from '@open-mercato/cezar-contract/pull-request-urls';
 import type { RunPullRequest, RunSummary } from '@open-mercato/cezar-contract';
+
+export { pullRequestHost, pullRequestKey };
 
 /** Compare repository identities rather than URL formatting or reference numbers alone. */
 function repository(url: string): string {
@@ -85,18 +87,6 @@ export function archivePullRequests(
     }
   }
   return result.size ? [...result].sort(([a], [b]) => a.localeCompare(b)).map(([, identity]) => identity) : undefined;
-}
-
-/** `owner/repo#n` on `github.com`, as keys saved before other hosts read; `host/owner/repo#n` elsewhere. */
-export function pullRequestKey(identity: ArchivePullRequestIdentity): string {
-  const host = pullRequestHost(identity);
-  const repository = `${identity.owner.toLowerCase()}/${identity.repo.toLowerCase()}#${identity.number}`;
-  return host === DEFAULT_PULL_REQUEST_HOST ? repository : `${host}/${repository}`;
-}
-
-/** The identity's host; an identity without one names `github.com`. */
-export function pullRequestHost(identity: Pick<ArchivePullRequestIdentity, 'host'>): string {
-  return identity.host?.toLowerCase() ?? DEFAULT_PULL_REQUEST_HOST;
 }
 
 export function sameRepository(a: ArchivePullRequestIdentity, b: ArchivePullRequestIdentity): boolean {

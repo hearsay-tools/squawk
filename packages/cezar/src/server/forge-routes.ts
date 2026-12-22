@@ -18,7 +18,10 @@ import {
   prChangesQuery,
 } from '@open-mercato/cezar-contract/github-requests';
 import { refreshQuery } from '@open-mercato/cezar-contract/query-requests';
+import type { ReviewThreadsCardInput } from '@open-mercato/cezar-contract/review-threads';
 import { ForgePrNotFoundError, ForgeRateLimitedError } from '../core/forge-registry.ts';
+import { pullRequestHost } from '../runs/pull-requests.ts';
+import { cardThreadsInput, isForgeOfPullRequest, readCardThreads, type CardThreadsRead } from './card-threads.ts';
 import { CachedForgeClient, observeForgeSync } from './forge-cache-client.ts';
 import { readForgePrFacts, type ForgePrFactsRead } from './forge-pr-facts.ts';
 import { pullRequestRefStatuses } from './forge-pr-states.ts';
@@ -58,6 +61,13 @@ async function readWithSync<T extends object>(run: () => Promise<T>): Promise<T 
 async function pullRequestFacts(forge: ProjectForge, number: number, refresh: boolean): Promise<ForgePrFactsRead> {
   if (forge.client instanceof CachedForgeClient) return forge.client.prFacts(number, { refresh });
   return { available: true, facts: await readForgePrFacts(forge, number) };
+}
+
+async function cardThreads(forge: ProjectForge, { pr, threads }: ReviewThreadsCardInput, refresh: boolean): Promise<CardThreadsRead> {
+  if (!isForgeOfPullRequest(forge, pr)) return { available: false, reason: `This project is not ${pr.owner}/${pr.repo} on ${pullRequestHost(pr)}.` };
+  const ids = threads.map(({ threadId }) => threadId);
+  if (forge.client instanceof CachedForgeClient) return forge.client.cardThreads(pr.number, ids, { refresh });
+  return readCardThreads(forge, pr.number, ids);
 }
 
 function refStatusRetryMs(err: ForgeRateLimitedError): number {
@@ -212,6 +222,15 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
       const forge = await projectForge(c.get('project').root);
       if (!forge) return c.json({ available: false as const, reason: NO_FORGE_REASON });
       return c.json(await readOrUnavailable(() => pullRequestFacts(forge, number, c.req.valid('query').refresh === '1')));
+    })
+    /** The threads of one review-threads card. The card names them, so a caller reads no others. */
+    .get('/runs/:id/cards/:cardId/threads', queryZodValidator(refreshQuery), async (c) => {
+      const project = c.get('project');
+      const input = cardThreadsInput(project.store.getRun(c.req.param('id'))?.cards?.find(({ id }) => id === c.req.param('cardId')));
+      if (!input) return c.json({ error: 'not found' }, 404);
+      const forge = await projectForge(project.root);
+      if (!forge) return c.json({ available: false as const, reason: NO_FORGE_REASON });
+      return c.json(await readOrUnavailable(() => cardThreads(forge, input, c.req.valid('query').refresh === '1')), 200);
     })
     .post(
       '/github/prs/:number/merge',

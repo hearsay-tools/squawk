@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { CheckIcon, CircleIcon, ExternalLinkIcon, Loader2Icon, SparklesIcon, XIcon } from 'lucide-react'
 import type { ApiRun, CardField, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { toSupervisorCardSummary } from '@open-mercato/cezar-api-client/contract/cards'
@@ -14,6 +14,7 @@ import {
   type CardViewDefinition,
   type CardViewHost,
   type CardViewProps,
+  type CardValueAuthor,
 } from '@/components/card-views'
 import { CardChangedNotice, useCardContentChange } from '@/components/card-views/card-changed-notice'
 import type { EnginePick } from '@/components/engine-pills'
@@ -43,6 +44,7 @@ import {
   type CardFieldEdit,
 } from '@/lib/supervisor-cards'
 import { useIsDesktop } from '@/lib/use-desktop'
+import { useOverflowing } from '@/lib/use-overflowing'
 import { cn } from '@/lib/utils'
 import { useAnswerDraft } from '@/routes/task-thread/answer-draft'
 import { ActionHeader, ActionView, CardPullRequestChip } from '@/routes/task-thread/action-view'
@@ -226,6 +228,11 @@ function inActionView(host: CardViewHost | undefined) {
   return Boolean(host?.needsYou || host?.inlineDecision)
 }
 
+function toastAnswer(view: CardViewDefinition<unknown>, answered: SupervisorCard) {
+  const notice = view.submittedNotice?.(answered)
+  if (notice) toast(notice)
+}
+
 /** Shared card forms and mutation policy. The caller owns selection and what follows a settle. */
 export function useCardControls({
   run, projectId, hostId, surface = 'thread', compact, host, settleCard, onAllResolved, onActionError,
@@ -267,9 +274,9 @@ export function useCardControls({
   )
 
   const getValues = (card: SupervisorCard, fields: readonly CardField[]) => cardFormValues(fields, edits[card.id])
-  const setFieldValue = (card: SupervisorCard, field: CardField, value: unknown) => {
+  const setFieldValue = (card: SupervisorCard, field: CardField, value: unknown, by: CardValueAuthor = 'person') => {
     // An engine field also reports what its pills resolved to; the person's own pick is `setEnginePick`.
-    if (field.type !== 'engine') clearChanged(card.id)
+    if (by === 'person' && field.type !== 'engine') clearChanged(card.id)
     setEdits((prev) => ({
       ...prev,
       [card.id]: { ...prev[card.id], [field.id]: { field, value } },
@@ -303,6 +310,7 @@ export function useCardControls({
       const response = await submitMutation.mutateAsync({ cardId: card.id, updatedAt: readUpdatedAt, ...(values !== undefined ? { values } : {}) })
       if (activeRunIdRef.current !== originRunId) return undefined
       settleCard(card.id)
+      toastAnswer(cardViewFor(card, run.cardUis?.[card.id], host).view, response.card)
       if (!response.resumed && response.resumeRefusal) {
         const message = describeResumeRefusal(response.resumeRefusal, card.title)
         if (!inActionView(host)) setNotices((prev) => [...prev.filter((item) => item.id !== card.id), { id: card.id, message }])
@@ -353,6 +361,7 @@ export function useCardControls({
         ui={ui}
         fields={fields}
         projectId={projectId}
+        hostId={hostId}
         surface={surface}
         compact={compact}
         host={host}
@@ -363,9 +372,9 @@ export function useCardControls({
         onChanged={() => noteChanged(card.id)}
         onChangeSeen={() => clearChanged(card.id)}
         values={getValues(card, fields)}
-        onFieldChange={(fieldId, value) => {
+        onFieldChange={(fieldId, value, by) => {
           const field = fields.find((entry) => entry.id === fieldId)
-          if (field) setFieldValue(card, field, value)
+          if (field) setFieldValue(card, field, value, by)
         }}
         onSubmit={(nextFields, explicitValues) => handleSubmit(card, nextFields, explicitValues)}
         onDismiss={() => void handleDismiss(card)}
@@ -524,6 +533,7 @@ interface SupervisorCardItemProps {
   ui?: CardUiDescriptor | undefined
   fields: readonly CardField[]
   projectId: string | undefined
+  hostId: string | undefined
   surface: 'thread' | 'drawer'
   compact: boolean
   host: CardViewHost | undefined
@@ -536,7 +546,7 @@ interface SupervisorCardItemProps {
   /** The person edited an answer or left the card, so the notice goes. */
   onChangeSeen: () => void
   values: Record<string, unknown>
-  onFieldChange: (fieldId: string, value: unknown) => void
+  onFieldChange: CardViewProps['setValue']
   onSubmit: (fields: readonly CardField[], explicitValues?: Record<string, unknown>) => Promise<string | undefined>
   onDismiss: () => void
   onSettled: () => void
@@ -739,6 +749,7 @@ function SupervisorCardItem({
   ui,
   fields: rawFields,
   projectId,
+  hostId,
   surface,
   compact,
   host,
@@ -767,6 +778,7 @@ function SupervisorCardItem({
   const baseViewProps: Omit<CardViewProps<unknown>, 'viewProps'> = {
     run,
     projectId,
+    hostId,
     card,
     fields,
     advancedLabel: ui?.advancedLabel,
@@ -838,18 +850,8 @@ function CardContext({ context, sentAt }: { context: string; sentAt?: string | u
   const desktop = useIsDesktop()
   const clamp = !desktop
   const [expanded, setExpanded] = useState(false)
-  const [overflowing, setOverflowing] = useState(false)
   const clampedRef = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const node = clampedRef.current
-    if (!clamp || !node) return
-    const measure = () => setOverflowing(node.scrollHeight > node.clientHeight + 1)
-    measure()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(measure)
-    observer.observe(node)
-    return () => observer.disconnect()
-  }, [clamp, context, expanded])
+  const overflowing = useOverflowing(clampedRef, clamp && !expanded, context)
 
   const textClass = 'min-w-0 text-xs leading-relaxed break-words text-muted-foreground'
   if (!clamp) {
