@@ -108,7 +108,8 @@ const noWaitNudges = (events: readonly { type: string; message?: unknown }[]) =>
  * Call at a run's first park: the follow-up's turn started before the park, and none starts after it.
  * Every turn so far is the opening one, the follow-up's unless the opening turn echoed it, or a
  * nudge's. Then one more message is the ordered end of the wait: the wire and the runner handle it
- * after anything the park left behind, so its own turn and nudge are the only turns after the park.
+ * after anything the park left behind, so its own turn and nudge are the only turns after the park,
+ * and the wire carries the follow-up no more often than at the park.
  */
 async function expectNoTurnLeftAtPark(
   { store, manager, runId }: { store: RunStore; manager: RunManager; runId: string },
@@ -118,11 +119,14 @@ async function expectNoTurnLeftAtPark(
   const openingEnd = parked.findIndex(e => e.type === 'turn.completed');
   const readInTurn = parked.slice(0, openingEnd).some(e => e.type === 'text' && String(e.text).includes(KEEP));
   expect(turnsStarted(parked), 'turns started before the park').toBe((readInTurn ? 1 : 2) + noWaitNudges(parked));
+  const deliveries = () => mockLog(files).split(KEEP).length - 1;
+  const deliveredAtPark = deliveries();
   const sinceFence = () => store.eventLog.readEvents(runId).slice(startSeq + parked.length);
   expect(manager.sendMessage(runId, [{ type: 'text', text: FENCE }])).toBe(true);
   await waitForCell(manager, store, () => store.getRun(runId)?.status === 'waiting'
     && mockLog(files).includes(FENCE) && sinceFence().some(e => e.type === 'turn.completed'), { dirs: [dir] });
   expect(turnsStarted(sinceFence()), 'turns started after the park').toBe(1 + noWaitNudges(sinceFence()));
+  expect(deliveries(), 'follow-up deliveries after the park').toBe(deliveredAtPark);
 }
 
 /** The native mock's logs, in a directory of their own: each write there is a signal to watch. */
