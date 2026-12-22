@@ -276,7 +276,7 @@ async function recordRecipe(runner: string, scenario: string) {
       env: { HSQ_MOCK_WIRE_FILE: file, HSQ_MOCK_NOTES: '0', HSQ_MOCK_RELEASE_FILE: join(cwd, 'release'),
         HSQ_MOCK_STEER_MS: '2000',
         HSQ_MOCK_STEER_LINES: scenario === 'steer-tool' ? '1' : '0',
-        HSQ_HANDOFF_FILE: '', HSQ_TODOS_FILE: '', HSQ_TOOL_SOCKET: '', HSQ_TOOL_TOKEN: '',
+        HSQ_TODOS_FILE: '', HSQ_TOOL_SOCKET: '', HSQ_TOOL_TOKEN: '',
         NODE_V8_COVERAGE: process.env.NODE_V8_COVERAGE ?? '' },
     }, log.push, log.options({ onActivity: () => { activity += 1; }, onUiEvent: event => { if (event.type === 'ask.requested') asked = true; } }));
     const settled = session.result.catch(() => undefined);

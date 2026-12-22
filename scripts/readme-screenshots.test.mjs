@@ -133,7 +133,7 @@ test('applyChange appends to a test file that exists rather than replacing it', 
 });
 
 test('parseLine reads user turns without their session context, and control requests', () => {
-  const context = '<cezar-context id="handoff">\nGoal: x\n</cezar-context>\n\n---\n\nShow peak memory';
+  const context = '<cezar-context id="team">\nGoal: x\n</cezar-context>\n\n---\n\nShow peak memory';
   assert.deepEqual(parseLine(JSON.stringify({ type: 'user', uuid: 'u1', message: { content: [{ type: 'text', text: context }, { type: 'image' }] } })), { kind: 'user', text: 'Show peak memory', raw: context, uuid: 'u1' });
   assert.deepEqual(parseLine(JSON.stringify({ type: 'control_request', request_id: 'r1', request: { subtype: 'list_models' } })), { kind: 'control', requestId: 'r1', subtype: 'list_models' });
   assert.equal(parseLine('not json'), null);
