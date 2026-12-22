@@ -42,6 +42,8 @@ export interface TaskBrief {
   report?: StoredTaskReport;
   /** What Squawk saw change since the report. */
   changes: string[];
+  /** Squawk could not learn now whether something else changed since the report. */
+  changesPartial?: true;
   finalNote?: string;
   goal: { text: string; cut: boolean; step?: string };
   pullRequests: Fact<Listed<BriefPullRequest>>;
@@ -135,11 +137,16 @@ function readLastActivity(dataDir: string, run: RunRecord): string {
   return historyWrittenAt(dataDir, run.id)?.toISOString() ?? run.finishedAt ?? run.startedAt ?? run.createdAt;
 }
 
-function branchChanges(before: string | undefined, branch: BriefBranch): string[] {
-  if (before === UNKNOWN) return [];
-  if (branch.kind === 'deleted') return before === undefined ? [] : ['The branch was deleted'];
-  if (branch.kind !== 'present' || branch.head === before) return [];
-  return [before === undefined ? `The task got the branch ${branch.name}` : `The branch head moved from ${before.slice(0, 9)} to ${branch.head.slice(0, 9)}`];
+/** What one fact of the report shows. `partial`: the report knew the fact, and it could not be read now. */
+interface Comparison { changes: string[]; partial: boolean }
+const compared = (changes: string[], partial = false): Comparison => ({ changes, partial });
+
+function branchChanges(before: string | undefined, branch: BriefBranch): Comparison {
+  if (before === UNKNOWN) return compared([]);
+  if (branch.kind === UNAVAILABLE) return compared([], true);
+  if (branch.kind === 'deleted') return compared(before === undefined ? [] : ['The branch was deleted']);
+  if (branch.kind !== 'present' || branch.head === before) return compared([]);
+  return compared([before === undefined ? `The task got the branch ${branch.name}` : `The branch head moved from ${before.slice(0, 9)} to ${branch.head.slice(0, 9)}`]);
 }
 
 /** The report's fact of the same pull request; `ambiguous` when the number is there but its repository is not known. */
@@ -153,30 +160,36 @@ function reportedPullRequest(report: StoredTaskReport, entry: RunPullRequest, re
 }
 
 /** Only what was observed after the report can show a change; a merge is final whenever it was seen. */
-function pullRequestChanges(report: StoredTaskReport, { seen: entries, repository }: BriefPullRequests): string[] {
+function pullRequestChanges(report: StoredTaskReport, pullRequests: Fact<BriefPullRequests>): Comparison[] {
+  if (pullRequests === UNAVAILABLE) return [compared([], true)];
   const reportedAt = Date.parse(report.updatedAt);
-  return entries.flatMap(({ entry, seen }) => {
-    const before = reportedPullRequest(report, entry, repository);
-    if (before === 'ambiguous') return [];
-    if (!before) return [`Pull request #${entry.number} was added`];
+  return pullRequests.seen.map(({ entry, seen, answered }) => {
+    const before = reportedPullRequest(report, entry, pullRequests.repository);
+    if (before === 'ambiguous') return compared([], true);
+    if (!before) return compared([`Pull request #${entry.number} was added`]);
     const later = seen.flatMap(one => one.at !== undefined && one.at > reportedAt ? [one] : one.state === 'merged' ? [{ state: one.state }] : []);
     const now = pullRequestFact(entry, later);
     const known = (a: string, b: string) => a !== UNKNOWN && b !== UNKNOWN && a !== b;
-    return [
+    const comparable = before.state !== 'merged' && (before.state !== UNKNOWN || before.headSha !== UNKNOWN);
+    const nothingSeen = now.state === UNKNOWN && now.headSha === UNKNOWN;
+    return compared([
       ...(known(before.state, now.state) ? [`Pull request #${entry.number} went from ${before.state} to ${now.state}`] : []),
       ...(known(before.headSha, now.headSha) ? [`Pull request #${entry.number} has a new head, ${now.headSha.slice(0, 9)}`] : []),
-    ];
+    ], comparable && !answered && nothingSeen);
   });
 }
 
-function workerChanges(report: StoredTaskReport, { seen }: ReadWorkers): string[] {
+/** A deleted worker has no status either, and that is no failed read: only a record that does not decode is one. */
+function workerChanges(report: StoredTaskReport, workers: Fact<ReadWorkers>, store: RunStore): Comparison[] {
   const before = report.fingerprint.workers;
   if (before === UNKNOWN) return [];
+  if (workers === UNAVAILABLE) return [compared([], true)];
   const statuses = new Map(before.map(one => [one.id, one.status]));
-  return seen.flatMap(({ id, label, status }) => {
+  return workers.seen.map(({ id, label, status }) => {
     const was = statuses.get(id);
-    if (was === undefined) return [`Worker ${label} was started`];
-    return was === UNKNOWN || status === UNKNOWN || was === status ? [] : [`Worker ${label} went from ${was} to ${status}`];
+    if (was === undefined) return compared([`Worker ${label} was started`]);
+    if (was === UNKNOWN) return compared([]);
+    return status === UNKNOWN ? compared([], store.isUnreadable(id)) : compared(was === status ? [] : [`Worker ${label} went from ${was} to ${status}`]);
   });
 }
 
@@ -208,13 +221,12 @@ export async function readTaskBrief(sources: TaskBriefSources, run: RunRecord): 
     fact(() => readNotes(dataDir, run.id)),
     fact(() => readLastActivity(dataDir, run)),
   ]);
+  const comparisons = report
+    ? [branchChanges(report.fingerprint.branchHead, branch), ...pullRequestChanges(report, pullRequests), ...workerChanges(report, workers, store)] : [];
   return {
     ...own,
-    changes: report ? [
-      ...branchChanges(report.fingerprint.branchHead, branch),
-      ...(pullRequests === UNAVAILABLE ? [] : pullRequestChanges(report, pullRequests)),
-      ...(workers === UNAVAILABLE ? [] : workerChanges(report, workers)),
-    ] : [],
+    changes: comparisons.flatMap(one => one.changes),
+    ...(comparisons.some(one => one.partial) ? { changesPartial: true as const } : {}),
     pullRequests: pullRequests === UNAVAILABLE ? UNAVAILABLE : { shown: pullRequests.shown, more: pullRequests.more },
     workers: workers === UNAVAILABLE ? UNAVAILABLE : { shown: workers.shown, more: workers.more },
     cards, waits, branch, artifacts, notes,

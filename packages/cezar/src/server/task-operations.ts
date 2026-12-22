@@ -24,7 +24,6 @@ import { summaryPage } from '../runs/task-summary.ts';
 import { createCoreCardForgeServices } from '../workflows/run/card-forge.ts';
 import { renderTaskBrief } from '../workflows/run/task-brief-text.ts';
 import { readTaskBrief, type TaskBrief } from '../workflows/run/task-brief.ts';
-import { UNAVAILABLE } from '../workflows/run/task-facts.ts';
 import type { TaskCleanupFactory, TaskCleanupPort, TaskCleanupProject } from '../workspaces/task-cleanup.ts';
 import type { ProjectForgeResolver } from './project-forge.ts';
 import type { ProviderStatusBundle } from './server-types.ts';
@@ -96,9 +95,8 @@ export async function readTaskBriefById(project: BriefProject, id: string, proje
 export async function readReportChangesById(project: BriefProject, id: string, projectForge: ProjectForgeResolver): Promise<{ status: 200; body: ReportChanges } | BriefRefusal> {
   const read = await readBrief(project, id, projectForge);
   if (read.status !== 200) return read;
-  const { changes, branch, pullRequests, workers } = read.brief;
-  const partial = [branch.kind, pullRequests, workers].includes(UNAVAILABLE);
-  return { status: 200, body: { changes, ...(partial ? { partial } : {}) } };
+  const { changes, changesPartial } = read.brief;
+  return { status: 200, body: { changes, ...(changesPartial ? { partial: changesPartial } : {}) } };
 }
 
 export function readTaskHistoryForRun(
