@@ -7,16 +7,35 @@ import type { ForgeRemote } from '@hearsay-tools/squawk/plugin';
  * counts from the next client. Every cache key and every `gh` command of a project read the remote
  * here, so they see the same one.
  */
-const remotes = new Map<string, { resolved: ForgeRemote | null; config: string; askGit: () => ForgeRemote | null }>();
+interface ProjectRemote {
+  resolved: ForgeRemote | null;
+  /** The remote that the config files name without `git`. */
+  configured: ForgeRemote | null;
+  config: string;
+}
+/** What `git` answers now; undefined when it fails. */
+type AskGit = () => ForgeRemote | null | undefined;
 
-export function setProjectRemote(repoRoot: string, resolved: ForgeRemote | null, config: string, askGit: () => ForgeRemote | null): void {
-  if (resolved) remotes.set(repoRoot, { resolved, config, askGit });
+const remotes = new Map<string, ProjectRemote & { askGit: AskGit }>();
+
+const nameOf = (remote: ForgeRemote | null): string => remote ? `${remote.host}/${remote.owner}/${remote.repo}`.toLowerCase() : '';
+
+export function setProjectRemote(repoRoot: string, match: ProjectRemote, askGit: AskGit): void {
+  if (match.resolved) remotes.set(repoRoot, { ...match, askGit });
   else remotes.delete(repoRoot);
 }
 
-/** The remote `git` resolves while the project's config files hold `config`; null when git names none. */
-export function projectRemote(repoRoot: string, config: string): ForgeRemote | null {
+/**
+ * The remote of an open project; `configured` without a client. A failed `git` is not kept, so the next
+ * read asks again. Until then the last answer counts, if the config files still name the same remote.
+ */
+export function projectRemote(repoRoot: string, config: string, configured: ForgeRemote | null): ForgeRemote | null {
   const match = remotes.get(repoRoot);
-  if (match && match.config !== config) Object.assign(match, { resolved: match.askGit(), config });
-  return match?.resolved ?? null;
+  if (!match) return configured;
+  if (match.config !== config) {
+    const resolved = match.askGit();
+    if (resolved === undefined) return nameOf(match.configured) === nameOf(configured) ? match.resolved : configured;
+    Object.assign(match, { resolved, configured, config });
+  }
+  return match.resolved;
 }

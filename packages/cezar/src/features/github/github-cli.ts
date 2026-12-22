@@ -207,8 +207,12 @@ export function readLocalGitRemote(repoRoot: string): ForgeRemote | null {
 }
 
 /** Record the remote `git` resolved for a project whose client opens now; `readUrl` asks git again after a change. */
-export function openProjectRemote(repoRoot: string, resolved: ForgeRemote | null, readUrl: (repoRoot: string) => string | null): void {
-  setProjectRemote(repoRoot, resolved, readLocalGitConfigs(repoRoot).join('\0'), () => parseRemote(readUrl(repoRoot) ?? ''));
+export function openProjectRemote(repoRoot: string, resolved: ForgeRemote | null, readUrl: (repoRoot: string) => string | null | undefined): void {
+  const configs = readLocalGitConfigs(repoRoot);
+  setProjectRemote(repoRoot, { resolved, configured: remoteOfConfigs(configs), config: configs.join('\0') }, () => {
+    const url = readUrl(repoRoot);
+    return url === undefined ? undefined : parseRemote(url ?? '');
+  });
 }
 
 /**
@@ -221,7 +225,7 @@ export function githubContext(
 ): GithubContext {
   const sourceEnv = options?.env ?? process.env;
   const configs = readLocalGitConfigs(repoRoot);
-  const remote = projectRemote(repoRoot, configs.join('\0')) ?? remoteOfConfigs(configs) ?? options?.remote ?? null;
+  const remote = projectRemote(repoRoot, configs.join('\0'), remoteOfConfigs(configs)) ?? options?.remote ?? null;
   const effectiveHost = (remote?.host || sourceEnv.GH_HOST?.trim() || DEFAULT_GITHUB_HOST).toLowerCase();
   const env = { GH_HOST: effectiveHost, GH_CONFIG_DIR: sourceEnv.GH_CONFIG_DIR };
   const auth = resolveGithubAuthFingerprint(sourceEnv, effectiveHost);

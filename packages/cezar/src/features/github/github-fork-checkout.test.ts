@@ -204,6 +204,25 @@ it.each([
   expect(client.cacheContextKey().key).toBe(key);
 });
 
+it('keeps the remote git resolved when git fails after an unrelated config edit, and asks again when git works', async () => {
+  const path = join(root, '.git', 'config');
+  const config = '[core]\n\trepositoryformatversion = 0\n[url "https://github.com/me/"]\n\tinsteadOf = https://github.com/old/\n[remote "origin"]\n\turl = https://github.com/old/app.git\n';
+  execFileSync('git', ['init', '-q', root]);
+  writeFileSync(path, config);
+  const client = createGithubProjectClient({ repoRoot: root, remote });
+  const { key } = client.cacheContextKey();
+  vi.stubEnv('PATH', '');
+  writeFileSync(path, `${config}# note\n`);
+  expect(client.cacheContextKey().key).toBe(key);
+  expect(await client.list()).toMatchObject({ repo: 'me/app' });
+  writeFileSync(path, config.replace('old/app', 'old/two'));
+  expect(await client.list()).toMatchObject({ repo: 'old/two' });
+  vi.unstubAllEnvs();
+  vi.stubEnv('HSQ_DRY_RUN', '');
+  vi.stubEnv('GH_TOKEN', 'test-token');
+  expect(await client.list()).toMatchObject({ repo: 'me/two' });
+});
+
 it('keeps the merge states of two repositories apart when origin changes during a read', async () => {
   const before = checkout(ORIGIN);
   writeFileSync(join(root, '.git', 'config'), ORIGIN.replace('me/app', 'them/app'));
