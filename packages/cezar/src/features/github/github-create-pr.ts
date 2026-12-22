@@ -12,7 +12,8 @@ const PR_URL_RE = /https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+/;
 const CREATE_TIMEOUT_MS = 60_000;
 
 /**
- * `gh pr create` in `repository` for a branch Squawk already pushed there, run in `cwd`. Every failure maps to a one-line human error. Never throws.
+ * `gh pr create` in `repository` for a branch Squawk already pushed there, run in `cwd`. Every
+ * failure maps to a one-line human error. Never throws.
  */
 export async function createGithubPullRequest(cwd: string, repository: GithubRepoRef | null, input: ForgeCreatePullRequestInput): Promise<ForgeCreatePullRequestOutcome> {
   if (!repository) return { ok: false, error: 'This project has no GitHub remote.' };

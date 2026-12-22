@@ -7,7 +7,7 @@ vi.mock('node:child_process', async original => ({
   ...await original<typeof import('node:child_process')>(),
   execFile: (...args: unknown[]) => execFileMock(...args),
 }));
-import { __clearRepoHandleCacheForTests, createGithubProjectClient, type GithubProjectClient } from './github.ts';
+import { __clearRepoHandleCacheForTests, createGithubProjectClient, githubCacheContext, type GithubProjectClient } from './github.ts';
 
 /**
  * A fork checkout: `origin` is `me/app`, `upstream` is `them/app`, and both have an issue and a pull
@@ -155,4 +155,10 @@ it('starts no gh command that would select a repository when the project has no 
   expect(await client.list()).toMatchObject({ available: false, reason: 'no git remotes found' });
   expect(await client.createPullRequest({ branch: 'fix/x', title: 'T', body: 'B', draft: true })).toMatchObject({ ok: false });
   expect(calls).toEqual([]);
+});
+
+it('reads no disk cache entry saved under the key from before reads named the repository', () => {
+  const { key } = checkout(ORIGIN + UPSTREAM).cacheContextKey();
+  expect(key).not.toBe(githubCacheContext(root, { remote }).key);
+  expect(key).toContain('own-remote');
 });
