@@ -92,14 +92,11 @@ async function sealRuntime({ pluginsDir, managedHome, bundledRunnersDir, bundled
   // A test may seal a custom command table before dispatch asks for a full boot.
   if (!cliCommandsSealed()) registerBuiltInCliCommands();
   const { registerBuiltInRunSlots, sealBuiltInRunSlots } = await import('./built-in-run-slots.ts');
-  const { registerBuiltInLaunchParts, sealBuiltInLaunchParts } = await import('./built-in-launch-parts.ts');
-  const { registerBuiltInStepKinds, sealBuiltInStepKinds } = await import('./workflows/step-kind-registry.ts');
-  const { registerBuiltInTools, sealBuiltInTools } = await import('./built-in-tools.ts');
-  const { registerBuiltInWaitKinds, sealBuiltInWaitKinds } = await import('./built-in-wait-kinds.ts');
-  const { registerBuiltInCardKinds } = await import('./core/manual-card.ts');
-  const { registerQuestionCardKind } = await import('./core/question-card.ts');
-  const { registerStartTaskCardKind } = await import('./server/start-task-card.ts');
-  const { registerCoreCompletionObligations } = await import('./workflows/run/card-barrier.ts');
+  const { registerCoreEntries } = await import('./built-in-registrations.ts');
+  const { sealBuiltInLaunchParts } = await import('./built-in-launch-parts.ts');
+  const { sealBuiltInStepKinds } = await import('./workflows/step-kind-registry.ts');
+  const { sealBuiltInTools } = await import('./built-in-tools.ts');
+  const { sealBuiltInWaitKinds } = await import('./built-in-wait-kinds.ts');
   const { sealCardKinds } = await import('./core/card-kind-registry.ts');
   const { sealRunLifecycleListeners } = await import('./runs/lifecycle-registry.ts');
   const { sealRunners } = await import('./core/runner-registry.ts');
@@ -116,14 +113,7 @@ async function sealRuntime({ pluginsDir, managedHome, bundledRunnersDir, bundled
   const { sealFamilyReconcileParticipants } = await import('./core/family-reconcile-registry.ts');
   const loader = await import('./plugin/loader.ts');
   registerBuiltInRunSlots();
-  registerBuiltInLaunchParts();
-  registerBuiltInStepKinds();
-  registerBuiltInTools();
-  registerBuiltInWaitKinds();
-  registerBuiltInCardKinds();
-  registerQuestionCardKind();
-  registerStartTaskCardKind();
-  registerCoreCompletionObligations();
+  registerCoreEntries();
   await (bundledRunnersLoad ??= bundledRunnersDir === undefined
     ? loader.loadBundledRunners()
     : loader.loadBundledRunners(bundledRunnersDir, { allowEmpty: true }));
