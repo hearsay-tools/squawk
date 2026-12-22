@@ -129,13 +129,13 @@ const installedReport = (home: Home): PluginLoadReport => ({
   folders: [...report.folders, home.installedPlugins],
   loaded: [
     report.loaded[0]!, report.loaded[4]!,
-    { name: 'gitty', source: 'installed', path: `${home.installedPlugins}/gitty/releases/abababababababab`, version: '1.2.3', contributions: none },
-    { name: 'npmmy', source: 'installed', path: `${home.installedPlugins}/npmmy/releases/abababababababab`, version: '1.2.3', contributions: { ...none, cockpitScreens: ['notes'] } },
+    { name: 'gitty', source: 'installed', path: join(home.installedPlugins, 'gitty', 'releases', 'abababababababab'), version: '1.2.3', contributions: none },
+    { name: 'npmmy', source: 'installed', path: join(home.installedPlugins, 'npmmy', 'releases', 'abababababababab'), version: '1.2.3', contributions: { ...none, cockpitScreens: ['notes'] } },
   ],
   failed: [
     report.failed[0]!,
-    { name: 'tampered', source: 'installed', path: `${home.installedPlugins}/tampered/releases/abababababababab`, version: '1.2.3', reason: 'trust-mismatch', error: 'its installed files changed after trust' },
-    { name: 'untrusted', source: 'installed', path: `${home.installedPlugins}/untrusted/releases/abababababababab`, version: '1.2.3', reason: 'not-trusted', error: 'plugins.json holds no trust record for it' },
+    { name: 'tampered', source: 'installed', path: join(home.installedPlugins, 'tampered', 'releases', 'abababababababab'), version: '1.2.3', reason: 'trust-mismatch', error: 'its installed files changed after trust' },
+    { name: 'untrusted', source: 'installed', path: join(home.installedPlugins, 'untrusted', 'releases', 'abababababababab'), version: '1.2.3', reason: 'not-trusted', error: 'plugins.json holds no trust record for it' },
   ],
 });
 
@@ -144,7 +144,7 @@ describe('hsq plugins: installed plugins', () => {
     const home = installedHome();
     const { listPlugins } = await import('./cli.ts');
     const base = installedReport(home);
-    const older = { ...base.loaded[2]!, path: `${home.installedPlugins}/gitty/releases/0101010101010101`, version: '1.0.0' };
+    const older = { ...base.loaded[2]!, path: join(home.installedPlugins, 'gitty', 'releases', '0101010101010101'), version: '1.0.0' };
     const listed = listPlugins({ ...base, loaded: [older, base.loaded[3]!], failed: [] }, home);
     expect(listed.loaded[0]).toEqual(older);
     expect(listed.loaded[1]!.installed?.packageName).toBe('@fixture/npmmy');
@@ -154,7 +154,7 @@ describe('hsq plugins: installed plugins', () => {
     const home = installedHome();
     const { formatPluginReport, listPlugins } = await import('./cli.ts');
     const text = formatPluginReport(listPlugins(installedReport(home), home));
-    const release = (id: string) => `${home.installedPlugins}/${id}/releases/abababababababab`;
+    const release = (id: string) => join(home.installedPlugins, id, 'releases', 'abababababababab');
     expect(text).toContain([
       `  gitty  installed  ${release('gitty')}`,
       `    installed: git https://example.invalid/org/gitty ref v1.2.3 commit ${COMMIT}`,

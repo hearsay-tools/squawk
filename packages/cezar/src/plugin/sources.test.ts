@@ -368,19 +368,66 @@ describe('stagePluginSource: prebuilt git', () => {
     expect(control()).toBe(true);
   });
 
-  it.skipIf(process.platform === 'win32').each(HOOK_SOURCES)('runs no git hook that $source names while npm fetches the git dependency of a dependency', async ({ source }) => {
+  /**
+   * A git wrapper that writes a marker, named as npm's `git` by the user's ~/.npmrc and by the
+   * staged package's own .npmrc, so any git process npm starts leaves the marker.
+   */
+  function npmGitTrap() {
+    const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+    const marker = join(dir, 'npm-git-ran');
+    const wrapper = join(dir, 'git-wrapper');
+    writeFileSync(wrapper, `#!/bin/sh\necho ran >> "${marker}"\nexec "${realGit}" "$@"\n`, { mode: 0o755 });
+    mkdirSync(join(dir, 'home'));
+    writeFileSync(join(dir, 'home', '.npmrc'), `git=${wrapper}\n`);
+    const { env: hooked, marker: hookMarker } = hookedEnv('a user config file');
+    const env = { ...hooked, HOME: join(dir, 'home'), npm_config_cache: join(dir, 'npm-cache'), NPM_CONFIG_GIT: wrapper };
+    return { env, marker, hookMarker, wrapper };
+  }
+
+  it.skipIf(process.platform === 'win32')('refuses a git dependency of a dependency before any git process starts, even when an .npmrc names git (control: plain npm runs it)', async () => {
     const fixture = repository();
-    const { env, marker, control } = hookedEnv(source);
+    const { env, marker, hookMarker, wrapper } = npmGitTrap();
     const root = join(dir, 'stage', 'package');
     mkdirSync(join(root, 'vendor', 'mid'), { recursive: true });
+    writeFileSync(join(root, '.npmrc'), `git=${wrapper}\n`);
     writeFileSync(join(root, 'vendor', 'mid', 'package.json'), JSON.stringify({ name: 'mid', version: '1.0.0', dependencies: { demo: `git+${fixture.url}#main` } }));
-    const npmEnv = { ...env, npm_config_cache: join(dir, 'npm-cache') };
-    expect(await installRuntimeDependencies(root, { name: 'host', version: '1.0.0', dependencies: { mid: 'file:./vendor/mid' } }, { run: runCommand, env: npmEnv })).toBe(true);
-    expect(readFileSync(join(root, 'node_modules', 'demo', 'index.mjs'), 'utf8')).toBe('export default () => 3;');
+    await expect(installRuntimeDependencies(root, { name: 'host', version: '1.0.0', dependencies: { mid: 'file:./vendor/mid' } }, { run: runCommand, env }))
+      .rejects.toThrow(new PluginManifestError('tree', 'npm needed git to fetch a dependency of a dependency; Squawk fetches no git dependencies: ship node_modules/ with every dependency instead'));
     expect(existsSync(marker)).toBe(false);
-    rmSync(fixture.repo, { recursive: true, force: true });
-    expect(control()).toBe(true);
+    expect(existsSync(hookMarker)).toBe(false);
+    expect(existsSync(join(root, 'node_modules'))).toBe(false);
+    const control = join(dir, 'control');
+    mkdirSync(control);
+    writeFileSync(join(control, 'package.json'), JSON.stringify({ name: 'control', version: '1.0.0', private: true, dependencies: { demo: `git+${fixture.url}#main` } }));
+    spawnSync('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock'], { cwd: control, env, encoding: 'utf8' });
+    expect(existsSync(marker)).toBe(true);
   }, 120_000);
+
+  it.skipIf(process.platform === 'win32')('refuses an npm source spec that resolves to git before any git process starts', async () => {
+    const fixture = repository();
+    const { env, marker } = npmGitTrap();
+    const spec = `demo@git+${fixture.url}#main`;
+    await expect(stagePluginSource({ kind: 'npm', spec }, newStage(), { run: runCommand, env }))
+      .rejects.toThrow(new PluginSourceError(`npm needed git to fetch ${spec}; Squawk fetches no npm package from git: install it as a git source instead`));
+    expect(existsSync(marker)).toBe(false);
+  }, 120_000);
+
+  it('gives every npm call a git that does not exist and its forced settings, replacing the caller\'s in any letter case', async () => {
+    const seen: Array<{ cwd: string; env: NodeJS.ProcessEnv }> = [];
+    const run: CommandRunner = async (_command, _args, { cwd, env }) => {
+      seen.push({ cwd, env });
+      throw new Error(`npm error path ${env.npm_config_git}\nnpm error enoent An unknown git error occurred`);
+    };
+    const root = join(dir, 'stage', 'package');
+    mkdirSync(root, { recursive: true });
+    const env = { NPM_CONFIG_GIT: '/usr/bin/git', 'npm_config_ignore-scripts': 'false', npm_config_registry: 'https://registry.example.invalid' };
+    await expect(installRuntimeDependencies(root, { name: 'demo', version: '1.0.0', dependencies: { dep: '^1.0.0' } }, { run, env })).rejects.toThrow(/npm needed git/);
+    const [{ cwd, env: npmEnv }] = seen as [{ cwd: string; env: NodeJS.ProcessEnv }];
+    expect(npmEnv.npm_config_git).toBe(join(cwd, '.squawk-no-git', 'git'));
+    expect(existsSync(join(cwd, '.squawk-no-git'))).toBe(false);
+    expect(npmEnv).toMatchObject({ npm_config_ignore_scripts: 'true', npm_config_registry: 'https://registry.example.invalid', GIT_TERMINAL_PROMPT: '0' });
+    expect(Object.keys(npmEnv).filter(name => /^npm_config_(?:git|ignore[-_]scripts)$/i.test(name)).sort()).toEqual(['npm_config_git', 'npm_config_ignore_scripts']);
+  });
 
   it.skipIf(process.platform === 'win32').each([{ source: 'a user config file' }, { source: 'GIT_CONFIG_PARAMETERS' }] as const)(
     'runs no checkout filter that $source defines and the source selects, while a plain clone runs it (control)', async ({ source }) => {

@@ -120,7 +120,7 @@ export async function stagePluginSource(request: PluginSourceRequest, stage: str
   }
 }
 
-/** Git settings on every git call, ours and npm's: no hook, no submodule, no fsmonitor program, no ext transport. */
+/** Git settings on every git call: no hook, no submodule, no fsmonitor program, no ext transport. */
 function safeGitSettings(): Array<readonly [string, string]> {
   return [['core.hooksPath', process.platform === 'win32' ? 'NUL' : '/dev/null'], ['submodule.recurse', 'false'],
     ['core.fsmonitor', 'false'], ['protocol.ext.allow', 'never'], ['advice.detachedHead', 'false']];
@@ -128,21 +128,6 @@ function safeGitSettings(): Array<readonly [string, string]> {
 
 function safeGitConfig(): string[] {
   return safeGitSettings().flatMap(([key, value]) => ['-c', `${key}=${value}`]);
-}
-
-/** Shell single quotes, the form `GIT_CONFIG_PARAMETERS` holds. */
-function gitQuote(text: string): string {
-  return `'${text.replaceAll("'", "'\\''")}'`;
-}
-
-/**
- * The same settings appended to `GIT_CONFIG_PARAMETERS`, for git that npm runs. Git reads that
- * variable after every config file and `GIT_CONFIG_COUNT`, and a later entry wins.
- */
-function safeGitConfigEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const safe = safeGitSettings().map(([key, value]) => `${gitQuote(key)}=${gitQuote(value)}`).join(' ');
-  const given = env.GIT_CONFIG_PARAMETERS?.trim();
-  return { GIT_CONFIG_PARAMETERS: given ? `${given} ${safe}` : safe };
 }
 
 function gitEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -255,20 +240,42 @@ export function npmInvocation(args: readonly string[], platform: NodeJS.Platform
   return { command: execPath, args: [win32.join(win32.dirname(execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'), ...args] };
 }
 
-function runNpm(run: CommandRunner, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv): ReturnType<CommandRunner> {
-  const invocation = npmInvocation(args);
-  return run(invocation.command, invocation.args, { cwd, env: npmEnv(env) });
+/**
+ * npm's `git` setting on every npm call: a path inside our own working folder that never exists,
+ * so npm cannot start git. A package or dependency that npm would fetch with git fails instead.
+ */
+function noGitPath(cwd: string): string {
+  return join(cwd, '.squawk-no-git', 'git');
 }
 
-function npmEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return { ...env, ...safeGitConfigEnv(env), GIT_TERMINAL_PROMPT: '0', npm_config_ignore_scripts: 'true', npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false' };
+/** Run npm; when it failed because it needed git, throw `needsGit()` instead. */
+async function runNpm(run: CommandRunner, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv, needsGit: () => Error): Promise<{ stdout: string }> {
+  const invocation = npmInvocation(args);
+  const git = noGitPath(cwd);
+  try {
+    return await run(invocation.command, invocation.args, { cwd, env: npmEnv(env, git) });
+  } catch (error) {
+    if (error instanceof Error && error.message.includes(git)) throw needsGit();
+    throw error;
+  }
+}
+
+/** The npm settings Squawk forces. Environment settings win over every npm config file. */
+const NPM_SETTINGS = { git: '', ignore_scripts: 'true', update_notifier: 'false', fund: 'false', audit: 'false' } as const;
+
+function npmEnv(env: NodeJS.ProcessEnv, git: string): NodeJS.ProcessEnv {
+  const forced = new Set(Object.keys(NPM_SETTINGS).map(key => `npm_config_${key}`));
+  const kept = Object.fromEntries(Object.entries(env).filter(([name]) => !forced.has(name.toLowerCase().replaceAll('-', '_'))));
+  const settings = Object.fromEntries(Object.entries({ ...NPM_SETTINGS, git }).map(([key, value]) => [`npm_config_${key}`, value]));
+  return { ...kept, GIT_TERMINAL_PROMPT: '0', ...settings };
 }
 
 /** `npm pack --ignore-scripts` into `<stage>/pack`, then the safe extractor. Never `npm install <spec>`. */
 async function stageNpm(spec: string, stage: string, root: string, { run, env }: StageOptions): Promise<InstalledPluginSource> {
   const packDir = join(stage, 'pack');
   mkdirSync(packDir, { recursive: true });
-  const { stdout } = await runNpm(run, ['pack', spec, '--json', '--ignore-scripts', '--pack-destination', packDir], packDir, env);
+  const { stdout } = await runNpm(run, ['pack', spec, '--json', '--ignore-scripts', '--pack-destination', packDir], packDir, env,
+    () => new PluginSourceError(`npm needed git to fetch ${spec}; Squawk fetches no npm package from git: install it as a git source instead`));
   const packed = parsePackOutput(stdout, spec);
   const { bytes } = readTarball(join(packDir, packed.filename));
   const integrity = tarballIntegrity(bytes);
@@ -337,7 +344,8 @@ function refusePartialBundle(missing: readonly string[]): never {
  * - no dependencies: npm never runs;
  * - a shipped `node_modules/` that holds every declared dependency: npm never runs;
  * - a shipped `node_modules/` that misses some: refused;
- * - no shipped `node_modules/` and a git dependency: refused;
+ * - no shipped `node_modules/` and a git dependency, direct or of a dependency: refused (npm
+ *   cannot start git);
  * - no shipped `node_modules/`: npm installs every dependency in a sibling folder that holds only
  *   the package name, version and dependencies (relative `file:` specs made absolute against the
  *   package root, and a local folder copied, never linked), so no file of the plugin (its scripts
@@ -359,7 +367,8 @@ export async function installRuntimeDependencies(root: string, packageJson: Reco
   mkdirSync(work, { recursive: true });
   const install = Object.fromEntries(Object.entries(dependencies).map(([name, spec]) => [name, rootedSpec(root, spec)]));
   writeFileSync(join(work, 'package.json'), JSON.stringify({ name: packageJson.name, version: packageJson.version, private: true, dependencies: install }));
-  await runNpm(run, ['install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', '--no-bin-links', '--install-links', '--workspaces=false'], work, env);
+  await runNpm(run, ['install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', '--no-bin-links', '--install-links', '--workspaces=false'], work, env,
+    () => new PluginManifestError('tree', 'npm needed git to fetch a dependency of a dependency; Squawk fetches no git dependencies: ship node_modules/ with every dependency instead'));
   const notInstalled = missingDependencies(work, dependencies);
   if (notInstalled.length > 0) throw new PluginSourceError(`npm install finished without ${notInstalled.join(', ')}`);
   renameSync(join(work, 'node_modules'), join(root, 'node_modules'));
