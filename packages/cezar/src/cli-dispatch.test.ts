@@ -295,6 +295,6 @@ describe('boot choice', () => {
     const f = fixture(['--help']);
     f.processStub.argv[1] = '/bin/hsq';
     await f.run();
-    expect(f.deps.console.log.mock.calls[0]![0]).toContain('Bundled features and plugins in <config>/plugins/ can add commands: run `hsq plugins` to list them.');
+    expect(f.deps.console.log.mock.calls[0]![0]).toContain('Bundled features and plugins can add commands: run `hsq plugins` to list them.');
   });
 });
