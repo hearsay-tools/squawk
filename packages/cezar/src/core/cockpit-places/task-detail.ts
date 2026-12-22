@@ -272,25 +272,24 @@ function checkTabEnabled(entry: TaskTabEntry, env: NodeJS.ProcessEnv): 'enabled'
 
 const TABS_FAILED = Symbol('tabs-failed');
 
-export async function evaluateTaskTabs(
+/** What one task tab evaluation reads besides the entries. */
+type TaskTabEvaluation = [
   project: ServerProjectHandle,
   summary: Readonly<CockpitTaskSummary>,
   env: NodeJS.ProcessEnv,
   servesCockpitLink: ((path: string, method?: string) => boolean) | undefined,
   timeoutMs: number,
-): Promise<CockpitTaskTabGroup[]> {
+];
+
+export async function evaluateTaskTabs(...evaluation: TaskTabEvaluation): Promise<CockpitTaskTabGroup[]> {
   if (!cockpitTaskTabsRegistry.isSealed()) return [];
-  return evaluateTaskTabEntries(cockpitTaskTabsRegistry.values(), project, summary, env, servesCockpitLink, timeoutMs);
+  return evaluateTaskTabEntries(cockpitTaskTabsRegistry.values(), ...evaluation);
 }
 
 /** The tab groups of `entries` for one task, in provider order. The plugin test kit passes one plugin's entries. */
 export async function evaluateTaskTabEntries(
   entries: readonly TaskTabEntry[],
-  project: ServerProjectHandle,
-  summary: Readonly<CockpitTaskSummary>,
-  env: NodeJS.ProcessEnv,
-  servesCockpitLink: ((path: string, method?: string) => boolean) | undefined,
-  timeoutMs: number,
+  ...[project, summary, env, servesCockpitLink, timeoutMs]: TaskTabEvaluation
 ): Promise<CockpitTaskTabGroup[]> {
   if (entries.length === 0) return [];
   const outcomes = await Promise.allSettled(sortedTabEntries(entries).map(async (entry) => {
