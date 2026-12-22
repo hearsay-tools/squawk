@@ -66,9 +66,24 @@ async function probe(origin: string, timeoutMs: number, signal?: AbortSignal, fe
   }
 }
 
+export type UrlOverrideSource = '--url' | 'HSQ_URL';
+
+/** Resolve an explicit cockpit URL override from CLI `--url` or `HSQ_URL`, naming its source. */
+export function resolveUrlOverride(
+  cliUrl: string | undefined,
+  env: NodeJS.ProcessEnv,
+): { url?: string; urlSource?: UrlOverrideSource } {
+  if (cliUrl !== undefined) return { url: cliUrl.trim(), urlSource: '--url' };
+  const fromEnv = productEnv('URL', env)?.trim() || undefined;
+  if (fromEnv) return { url: fromEnv, urlSource: 'HSQ_URL' };
+  return {};
+}
+
 export interface DiscoverOptions {
   /** `--url` / `HSQ_URL`: skip the probe. */
   url?: string | undefined;
+  /** Where `url` came from, for failure diagnostics and recovery hints. */
+  urlSource?: UrlOverrideSource | undefined;
   repoDir: string;
   ports?: readonly number[];
   timeoutMs?: number;
@@ -77,11 +92,26 @@ export interface DiscoverOptions {
   fetch?: FetchFn | undefined;
 }
 
-function parseCockpitOrigin(url: string): string {
+function sourceSuffix(urlSource?: UrlOverrideSource): string {
+  return urlSource ? ` (from ${urlSource})` : '';
+}
+
+function explicitUrlHint(urlSource: UrlOverrideSource | undefined, origin: string, fallbackHint: string, root?: string): string {
+  const target = root ? `the local cockpit for ${root}` : 'a local cockpit';
+  if (urlSource === 'HSQ_URL') {
+    return `unset HSQ_URL to discover ${target}, or start the cockpit at ${origin}`;
+  }
+  if (urlSource === '--url') {
+    return `check --url or omit it to discover ${target}, or ${fallbackHint}`;
+  }
+  return fallbackHint;
+}
+
+function parseCockpitOrigin(url: string, urlSource?: UrlOverrideSource): string {
   try {
     return new URL(url).origin;
   } catch {
-    throw new TaskCliError(64, { code: 'invalid_input', error: `invalid cockpit url: ${url}` });
+    throw new TaskCliError(64, { code: 'invalid_input', error: `invalid cockpit url${sourceSuffix(urlSource)}: ${url}` });
   }
 }
 
@@ -89,18 +119,25 @@ export async function discoverCockpit(options: DiscoverOptions): Promise<Cockpit
   const root = await checkoutRoot(options.repoDir, options.signal);
   const timeoutMs = options.timeoutMs ?? PROBE_TIMEOUT_MS;
   const hint = `start the cockpit in ${root} with: ${productIdentity().command}`;
-  if (options.url) {
-    const origin = parseCockpitOrigin(options.url);
+  if (options.url !== undefined) {
+    const origin = parseCockpitOrigin(options.url, options.urlSource);
     const found = await probe(origin, Math.max(timeoutMs, 5_000), options.signal, options.fetch);
-    if (!found) throw new TaskCliError(2, { code: 'no-cockpit', error: `no Squawk cockpit answered at ${origin}`, hint });
+    const urlHint = explicitUrlHint(options.urlSource, origin, hint, root);
+    if (!found) {
+      throw new TaskCliError(2, {
+        code: 'no-cockpit',
+        error: `no Squawk cockpit answered at ${origin}${sourceSuffix(options.urlSource)}`,
+        hint: urlHint,
+      });
+    }
     // A remote cockpit's roots are its own paths, so no match is the ordinary case there.
     const match = found.projects.find((entry) => entry.root === root);
     const id = match?.id ?? found.bootProject;
     if (id === null) {
       throw new TaskCliError(2, {
         code: 'no-cockpit',
-        error: `cockpit at ${origin} has no boot project and does not serve ${root}`,
-        hint,
+        error: `cockpit at ${origin}${sourceSuffix(options.urlSource)} has no boot project and does not serve ${root}`,
+        hint: urlHint,
       });
     }
     return cockpitForProject(origin, id, options.fetch);
@@ -118,6 +155,8 @@ export async function discoverCockpit(options: DiscoverOptions): Promise<Cockpit
 export interface DiscoverOriginOptions {
   /** Explicit `--url` or `HSQ_URL`. */
   url?: string | undefined;
+  /** Where `url` came from, for failure diagnostics and recovery hints. */
+  urlSource?: UrlOverrideSource | undefined;
   /** Checkout directory to match first (defaults to cwd when omitted). */
   repoDir?: string | undefined;
   /** True when the caller explicitly passed `--repo`: do not fall back to another cockpit. */
@@ -136,14 +175,14 @@ export interface DiscoverOriginOptions {
 export async function discoverCockpitOrigin(options: DiscoverOriginOptions): Promise<{ origin: string }> {
   const timeoutMs = options.timeoutMs ?? PROBE_TIMEOUT_MS;
   const cmd = productIdentity().command;
-  if (options.url) {
-    const origin = parseCockpitOrigin(options.url);
+  if (options.url !== undefined) {
+    const origin = parseCockpitOrigin(options.url, options.urlSource);
     const found = await probe(origin, Math.max(timeoutMs, 5_000), options.signal, options.fetch);
     if (!found) {
       throw new TaskCliError(2, {
         code: 'no-cockpit',
-        error: `no Squawk cockpit answered at ${origin}`,
-        hint: `start the cockpit with: ${cmd}`,
+        error: `no Squawk cockpit answered at ${origin}${sourceSuffix(options.urlSource)}`,
+        hint: explicitUrlHint(options.urlSource, origin, `start the cockpit with: ${cmd}`),
       });
     }
     return { origin };
@@ -197,10 +236,14 @@ export async function resolveCockpit(
     }
     return { origin, projectId, api: `${origin}/api/v1/p/${encodeURIComponent(projectId)}` };
   }
-  const url = values.url ?? (productEnv('URL', env)?.trim() || undefined);
-  if (url === undefined && values.repo === undefined) throw new TaskCliError(2, { code: 'no-cockpit', error: noCockpit });
+  const override = resolveUrlOverride(values.url, env);
+  if (override.url === undefined && values.repo === undefined) throw new TaskCliError(2, { code: 'no-cockpit', error: noCockpit });
   try {
-    return await (discover ?? discoverCockpit)({ url, repoDir: resolve(values.repo ?? process.cwd()) });
+    return await (discover ?? discoverCockpit)({
+      url: override.url,
+      ...(override.urlSource ? { urlSource: override.urlSource } : {}),
+      repoDir: resolve(values.repo ?? process.cwd()),
+    });
   } catch (error) {
     // Discovery's hint says to start a cockpit; this command never suggests that.
     if (options.removeDiscoveryHint && error instanceof TaskCliError) {
