@@ -63,4 +63,37 @@ describe('delegation execution settings boundary', () => {
     expect(result.model).toBe('gpt-5.1-codex');
     expect(result.modelIdentity).toBe('openai/gpt-5.1-codex');
   });
+
+  it('strips parent runner extraTools on cross-runner delegation while preserving them on same-runner delegation', async () => {
+    vi.stubEnv('CODEX_HOME', f.root);
+    const readModelSettings = vi.fn(async (runner: string) => (
+      runner === 'codex'
+        ? { model: 'gpt-5.1-codex', provider: 'openai' }
+        : { model: 'sonnet', provider: 'anthropic' }
+    ));
+    const parent = {
+      ...f.manager.delegationExecutionSettings(f.parent.id),
+      allowedTools: ['Read', 'Edit', 'Write', 'Grep', 'Glob', 'Bash', 'Artifact', 'ArtifactData'],
+    };
+
+    const sameRunner = await selectDelegationExecutionSettings(
+      f.root,
+      parent,
+      { backend: 'claude' },
+      undefined,
+      testHome(),
+      readModelSettings,
+    );
+    expect(sameRunner.allowedTools).toEqual(['Read', 'Edit', 'Write', 'Grep', 'Glob', 'Bash', 'Artifact', 'ArtifactData']);
+
+    const crossRunner = await selectDelegationExecutionSettings(
+      f.root,
+      parent,
+      { backend: 'codex' },
+      undefined,
+      testHome(),
+      readModelSettings,
+    );
+    expect(crossRunner.allowedTools).toEqual(['Read', 'Edit', 'Write', 'Grep', 'Glob', 'Bash']);
+  });
 });

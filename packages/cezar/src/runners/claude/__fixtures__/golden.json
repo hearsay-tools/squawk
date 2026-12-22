@@ -85,23 +85,23 @@
       "unset": [],
       "step-default": [
         "--allowedTools",
-        "Read,Edit,Write,Grep,Glob,Bash,{squawk-mcp}"
+        "Read,Edit,Write,Grep,Glob,Bash,Artifact,ArtifactData,mcp__claude-artifacts,{squawk-mcp}"
       ],
       "inherited": [
         "--allowedTools",
-        "Read,Edit,Write,Grep,Glob,Bash,Subagent,SubagentSupervisor,SubagentWait,{squawk-mcp}"
+        "Read,Edit,Write,Grep,Glob,Bash,{squawk-mcp}"
       ],
       "explicit-copy": [
         "--allowedTools",
-        "Read,Edit,Write,Grep,Glob,Bash,{squawk-mcp}"
+        "Read,Edit,Write,Grep,Glob,Bash,Artifact,ArtifactData,mcp__claude-artifacts,{squawk-mcp}"
       ],
       "extra-built-in": [
         "--allowedTools",
-        "Read,Edit,Write,Grep,Glob,Bash,WebFetch,{squawk-mcp}"
+        "Read,Edit,Write,Grep,Glob,Bash,Artifact,ArtifactData,WebFetch,mcp__claude-artifacts,{squawk-mcp}"
       ],
       "extra-mcp": [
         "--allowedTools",
-        "Read,Edit,Write,Grep,Glob,Bash,mcp__docs__search,{squawk-mcp}"
+        "Read,Edit,Write,Grep,Glob,Bash,Artifact,ArtifactData,mcp__docs__search,mcp__claude-artifacts,{squawk-mcp}"
       ],
       "narrowed": [
         "--allowedTools",
@@ -115,7 +115,7 @@
       ],
       "bash-allowlist": [
         "--allowedTools",
-        "Read,Edit,Write,Grep,Glob,Bash(git status:*),{squawk-mcp}"
+        "Read,Edit,Write,Grep,Glob,Bash(git status:*),Artifact,ArtifactData,mcp__claude-artifacts,{squawk-mcp}"
       ],
       "unset-bash-allowlist": []
     },

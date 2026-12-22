@@ -214,7 +214,7 @@ describe('a resumed session keeps its workflow step tools', () => {
 
     expect(manager!.continueRun(id, { text: 'keep going' })).toEqual({ ok: true });
     const spec = await specAt(0);
-    expect(spec.toolGrant).toEqual({ kind: 'step-default', tools: DEFAULT_ALLOWED_TOOLS });
+    expect(spec.toolGrant).toEqual({ kind: 'step-default', tools: [...DEFAULT_ALLOWED_TOOLS, 'Artifact', 'ArtifactData'] });
     await settled(id);
   });
 

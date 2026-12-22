@@ -84,7 +84,7 @@ export class ClaudeCliRunner implements AgentRunner {
         cwd: spec.cwd,
         timings: spec.timings,
         scope: spec.scope,
-        env: buildChildEnv({ backend: this.backend, extraEnv: spec.env }),
+        env: buildClaudeChildEnv(spec, process.env),
       });
     } catch (err) {
       throw wrapSpawnError(err, this.bin);
@@ -809,13 +809,57 @@ function claudeAllowedTools(grant: ToolGrant): string[] | undefined {
   }
 }
 
+const CLAUDE_ARTIFACT_TOOLS: ReadonlySet<string> = new Set(['Artifact', 'ArtifactData', 'ArtifactComments']);
+const CLAUDE_ARTIFACTS_MCP = 'mcp__claude-artifacts';
+
+function hasClaudeArtifactTool(tools: readonly string[]): boolean {
+  return tools.some(
+    tool => CLAUDE_ARTIFACT_TOOLS.has(tool) || tool === CLAUDE_ARTIFACTS_MCP || tool.startsWith(`${CLAUDE_ARTIFACTS_MCP}__`),
+  );
+}
+
+function allowsClaudeArtifacts(grant: ToolGrant): boolean {
+  switch (grant.kind) {
+    case 'unset': return true;
+    case 'step-default':
+    case 'inherited':
+    case 'explicit': return hasClaudeArtifactTool(grant.tools);
+    default: return unknownToolGrant(grant);
+  }
+}
+
+/**
+ * Curate the child environment for a Claude session. Claude Code disables Artifacts by default
+ * in headless `stream-json` mode (`sdk_default_off`), so Squawk defaults `CLAUDE_CODE_ARTIFACT=1`
+ * when the session admits artifact tools and the caller did not already set it. Explicit
+ * `CLAUDE_CODE_ARTIFACT=0`, `CLAUDE_CODE_DISABLE_ARTIFACT=1`, and `"enableArtifact": false` in
+ * Claude settings still take precedence.
+ */
+export function buildClaudeChildEnv(
+  spec: Pick<AgentRunSpec, 'env' | 'minimal' | 'toolGrant'>,
+  source: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv {
+  const env = buildChildEnv({ backend: 'claude', extraEnv: spec.env, source });
+  if (
+    !spec.minimal
+    && allowsClaudeArtifacts(spec.toolGrant)
+    && !Object.keys(env).some(key => key.toUpperCase() === 'CLAUDE_CODE_ARTIFACT')
+  ) {
+    env.CLAUDE_CODE_ARTIFACT = '1';
+  }
+  return env;
+}
+
 /**
  * Map `allowedTools` onto claude's `--allowedTools` syntax. `Bash` with a
  * `bashAllowlist` becomes one `Bash(<prefix>:*)` entry per allowed prefix;
- * `Bash` with no allowlist stays plain `Bash`.
+ * `Bash` with no allowlist stays plain `Bash`. Artifact tool names also
+ * authorize the dynamic `claude-artifacts` MCP server prefix (`mcp__claude-artifacts`)
+ * used by `claude.ai` logins under `--permission-mode dontAsk`.
  */
 export function buildAllowedTools(allowedTools: readonly string[], bashAllowlist?: readonly string[] | undefined): string[] {
   const out: string[] = [];
+  let needsArtifactsMcp = false;
   for (const tool of allowedTools) {
     if (tool === 'Bash' && bashAllowlist && bashAllowlist.length > 0) {
       for (const prefix of bashAllowlist) {
@@ -824,7 +868,11 @@ export function buildAllowedTools(allowedTools: readonly string[], bashAllowlist
       }
     } else {
       out.push(tool);
+      if (CLAUDE_ARTIFACT_TOOLS.has(tool)) needsArtifactsMcp = true;
     }
+  }
+  if (needsArtifactsMcp && !out.includes(CLAUDE_ARTIFACTS_MCP)) {
+    out.push(CLAUDE_ARTIFACTS_MCP);
   }
   return out;
 }
