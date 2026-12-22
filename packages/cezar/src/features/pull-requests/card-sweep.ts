@@ -1,13 +1,15 @@
 import type { ArchivePullRequestIdentity } from '@hearsay-tools/squawk/plugin/contract';
 import { cardPullRequestFromRecord, type SupervisorCard } from '@hearsay-tools/squawk/plugin/contract/cards';
+import { REVIEW_THREADS_KIND } from '@hearsay-tools/squawk/plugin/contract/review-threads';
 import type { CardSweep } from '../../core/card-kind-registry.ts';
 import { mergedPullRequestsByHost } from '../../core/merged-pull-requests.ts';
 import { pullRequestKey } from '../../runs/pull-requests.ts';
 
 const MAX_PRS_PER_PROJECT_TICK = 64;
+const LINKED_KINDS: ReadonlySet<string> = new Set(['merge_pr', REVIEW_THREADS_KIND, 'manual']);
 
 function linkedPr(card: SupervisorCard): ArchivePullRequestIdentity | undefined {
-  if (card.kind !== 'merge_pr' && card.kind !== 'manual') return undefined;
+  if (!LINKED_KINDS.has(card.kind)) return undefined;
   return card.pr ?? cardPullRequestFromRecord(card.effectiveTarget) ?? cardPullRequestFromRecord(card.payload);
 }
 

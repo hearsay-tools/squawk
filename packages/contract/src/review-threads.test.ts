@@ -8,15 +8,17 @@ import {
   reviewThreadsCardInputSchema,
   reviewThreadSeen,
   reviewThreadsSubmitSchema,
+  type ReviewThreadChange,
   type ReviewThreadRead,
 } from './review-threads.ts';
 
 // real-clock: fixed ISO fixture timestamps only.
 const THREAD = 'PRRT_kwDOUKFzJM7HhHfW';
-const comment = (id: string) => ({ id, url: `https://github.com/o/r/pull/7#discussion_${id}`, author: 'ada', createdAt: '2026-12-22T10:00:00.000Z', text: 'x', cut: false });
+const comment = (id: string, editedAt?: string) => ({ ...(editedAt ? { editedAt } : {}), id, url: `https://github.com/o/r/pull/7#discussion_${id}`, author: 'ada', createdAt: '2026-12-22T10:00:00.000Z', text: 'x', cut: false });
 const read = (last = 'c1', isResolved = false): Extract<ReviewThreadRead, { state: 'read' }> => ({
   state: 'read', threadId: THREAD, isResolved, isOutdated: false, path: 'src/a.ts', line: 1, commentCount: 2, comments: [comment('c0'), comment(last)],
 });
+type KnownThread = Exclude<ReviewThreadRead, { state: 'unread' }>;
 const input = (patch: object = {}) => ({
   pr: { owner: 'o', repo: 'r', number: 7 }, expectedHeadSha: 'A'.repeat(40), threads: [{ threadId: THREAD, recommendation: 'resolve' }], ...patch,
 });
@@ -47,7 +49,7 @@ describe('the review_threads card contract', () => {
     expect(reviewThreadsSubmitSchema.safeParse({ followUp: 'x' }).success).toBe(false);
   });
 
-  it.each([
+  it.each<[string, KnownThread, KnownThread, ReviewThreadChange | undefined]>([
     ['the same thread', read(), read(), undefined],
     ['a new comment', read(), read('c2'), 'new_comment'],
     ['a thread resolved since', read(), read('c1', true), 'resolved'],
@@ -56,7 +58,10 @@ describe('the review_threads card contract', () => {
     ['a resolved thread that stays resolved', read('c1', true), read('c1', true), undefined],
     ['a new comment in a resolved thread', read('c1', true), read('c2', true), 'new_comment'],
     ['a deleted thread', read(), { state: 'deleted', threadId: THREAD }, 'deleted'],
-  ] as const)('compares what was seen with %s', (_, seen, now, change) => {
+    ['a deleted thread that was seen as deleted', { state: 'deleted', threadId: THREAD }, { state: 'deleted', threadId: THREAD }, undefined],
+    ['an edit of the latest comment', read(), { ...read(), comments: [comment('c0'), comment('c1', '2026-12-22T11:00:00Z')] }, 'edited'],
+    ['an edit of the first comment', read(), { ...read(), comments: [comment('c0', '2026-12-22T11:00:00Z'), comment('c1')] }, 'edited'],
+  ])('compares what was seen with %s', (_, seen, now, change) => {
     expect(reviewThreadChange(reviewThreadSeen(seen)!, now)).toBe(change);
   });
 

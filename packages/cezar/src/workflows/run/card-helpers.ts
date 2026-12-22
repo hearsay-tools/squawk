@@ -6,8 +6,10 @@ import {
   pruneClosedCards,
   supervisorCardSchema,
   type CardDeliveryPending,
+  type SquawkActionSetRequest,
   type SupervisorCard,
 } from '@open-mercato/cezar-contract/cards';
+import type { CardExecutionResult } from '../../core/card-kind-registry.ts';
 import { isTaskActor, type TaskActor } from '../../core/task-actor-policy.ts';
 import { uuidFrom } from '../../core/uuid-from.ts';
 import type { RunWrites } from '../../runs/ports.ts';
@@ -59,6 +61,28 @@ export function laterTimestamp(previous: string | undefined): string {
 /** A card whose submit ended without a result: open again, with the same content version. */
 export function reopenedCard(card: SupervisorCard): SupervisorCard {
   return { ...stripSubmitScratch(card), phase: 'open', touchedAt: laterTimestamp(card.touchedAt) };
+}
+
+/** Tells the agent which key its card has when the kind chose another one. */
+export function keyNotice(request: Pick<SquawkActionSetRequest, 'key'>, { key }: SupervisorCard): { notice?: string } {
+  return request.key === undefined || request.key === key ? {} : { notice: `Squawk uses the key "${key}" for this card, not "${request.key}".` };
+}
+
+/** The open card that a submitted card leaves behind (`CardExecutionResult.followUp`). */
+export function followUpCard(
+  submitted: SupervisorCard,
+  { followUp }: CardExecutionResult,
+): SupervisorCard | undefined {
+  if (!followUp) return undefined;
+  const { id, title, payload } = followUp;
+  const { key, kind, authority, notify, context, attachments, pr, createdByRunId, updatedAt } = submitted;
+  return {
+    id, kind, authority, blocking: false, notify, phase: 'open', title, payload, createdAt: updatedAt, updatedAt, createdByRunId,
+    ...(key !== undefined ? { key } : {}),
+    ...(context !== undefined ? { context } : {}),
+    ...(attachments ? { attachments } : {}),
+    ...(pr ? { pr } : {}),
+  };
 }
 
 /** What a person reads and decides on, as it is saved. */

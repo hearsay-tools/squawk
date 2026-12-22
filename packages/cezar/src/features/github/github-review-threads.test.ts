@@ -79,6 +79,13 @@ describe('the GitHub review threads of one card', () => {
     }
   });
 
+  it('gives the time of an edit', async () => {
+    const { answer } = read({ t0: thread('A', {}, [comment('A1', { lastEditedAt: '2026-12-22T11:00:00Z' })]), t1: thread('B', {}, [comment('B1', { lastEditedAt: null })]) });
+    const { threads } = await answer;
+    expect(threads[0]).toMatchObject({ comments: [{ editedAt: '2026-12-22T11:00:00Z' }] });
+    expect(threads[1]).not.toHaveProperty('comments.0.editedAt');
+  });
+
   it('names a deleted account ghost', async () => {
     expect((await read({ t0: thread('A', {}, [comment('A1', { author: null })]) }).answer).threads[0]).toMatchObject({ comments: [{ author: 'ghost' }] });
   });

@@ -170,12 +170,18 @@ export type {
 } from '../core/family-reconcile-registry.ts';
 export type {
   AnyCardKindDefinition,
+  CardCreateCheck,
+  CardCreateContext,
   CardExecuteContext,
   CardExecutionResult,
+  CardForgeServices,
   CardKindDefinition,
+  CardOpenCheck,
   CardReconcileOutcome,
   CardUiContext,
 } from '../core/card-kind-registry.ts';
+/** Throw it from a card kind's `execute` to refuse a submit: the card stays open. */
+export { CardSubmitRefusalError } from '../core/card-kind-registry.ts';
 export type { FamilyReconcileContext, FamilyReconcileParticipant } from '../workflows/run/family-reconciler.ts';
 export type { RunLifecycleHandlers, RunLifecycleHandler, RunLifecycleEvents, RunLifecycleEventType } from '../runs/lifecycle.ts';
 export * from './runner-kit.ts';

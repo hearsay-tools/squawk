@@ -6,6 +6,18 @@
 /** The host a PR URL or identity names when it names none. */
 export const DEFAULT_PULL_REQUEST_HOST = 'github.com';
 
+/** The identity's host; an identity without one names `github.com`. */
+export function pullRequestHost(identity: { host?: string | undefined }): string {
+  return identity.host?.toLowerCase() ?? DEFAULT_PULL_REQUEST_HOST;
+}
+
+/** `owner/repo#n` on `github.com`, as keys saved before other hosts read; `host/owner/repo#n` elsewhere. */
+export function pullRequestKey(identity: { host?: string | undefined; owner: string; repo: string; number: number }): string {
+  const host = pullRequestHost(identity);
+  const repository = `${identity.owner.toLowerCase()}/${identity.repo.toLowerCase()}#${identity.number}`;
+  return host === DEFAULT_PULL_REQUEST_HOST ? repository : `${host}/${repository}`;
+}
+
 /** The parts of a PR web URL (decision 7 of `.ai/specs/2026-11-28-forge-plugin-seam.md`). */
 export interface PullRequestUrlParts { host: string; owner: string; repo: string; number: number }
 

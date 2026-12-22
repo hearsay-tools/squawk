@@ -16,6 +16,7 @@ const commentSchema = z.object({
   id: z.string().min(1),
   url: z.url({ protocol: /^https$/ }),
   createdAt: z.string(),
+  lastEditedAt: z.string().nullish(),
   body: z.string(),
   author: reviewAuthorSchema,
 });
@@ -39,7 +40,7 @@ const answerSchema = z.object({
 });
 type Answer = z.infer<typeof answerSchema>;
 
-const COMMENT = 'id url createdAt body author{login}';
+const COMMENT = 'id url createdAt lastEditedAt body author{login}';
 
 /** One request for every listed thread, by id: the number of threads in the pull request does not
  *  matter. Each thread is its own field, so an error of one leaves the others. */
@@ -52,8 +53,8 @@ fragment Thread on Node{__typename ...on PullRequestReviewThread{id isResolved i
 opening:comments(first:1){nodes{${COMMENT}}} comments(last:${REVIEW_THREAD_LIMITS.lastComments}){totalCount nodes{${COMMENT}}}}}`;
 }
 
-function toComment({ id, url, createdAt, body, author }: z.infer<typeof commentSchema>): ReviewThreadComment {
-  return { id, url, createdAt, author: author?.login || 'ghost', ...readableCommentText(body) };
+function toComment({ id, url, createdAt, lastEditedAt, body, author }: z.infer<typeof commentSchema>): ReviewThreadComment {
+  return { id, url, createdAt, ...(lastEditedAt ? { editedAt: lastEditedAt } : {}), author: author?.login || 'ghost', ...readableCommentText(body) };
 }
 
 const typeSchema = z.object({ __typename: z.string() });

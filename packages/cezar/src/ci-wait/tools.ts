@@ -73,7 +73,7 @@ export function formatDoneTool(answer: Awaited<ReturnType<typeof callSquawkDone>
 export function actionAnswerHint(answer: SquawkActionAnswer): string {
   if (!answer.ok) return 'Card action refused. Fix the arguments from the message or continue without this card.';
   if (answer.action === 'clear') return 'Card cleared.';
-  return answer.updated ? 'Card updated.' : 'Card attached to this task.';
+  return `${answer.updated ? 'Card updated.' : 'Card attached to this task.'}${answer.notice ? ` ${answer.notice}` : ''}`;
 }
 export async function invokeActionTool(input: unknown) {
   return formatActionTool(await callSquawkAction(input));

@@ -1,11 +1,12 @@
 // real-clock: fixed ISO fixture timestamps only.
+import '../features/pull-requests/review-threads-card.testkit.ts';
 import '../core-registries.testkit.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SupervisorCard } from '@open-mercato/cezar-contract/cards';
-import { cardThreadsResponseSchema, type PullRequestReviewThreads, type ReviewThreadRead } from '@open-mercato/cezar-contract/review-threads';
+import { cardThreadsResponseSchema, reviewThreadFieldId, reviewThreadSeen, type PullRequestReviewThreads, type ReviewThreadRead } from '@open-mercato/cezar-contract/review-threads';
 import { acquireInertCiResources } from '../ci-wait/inert-ci-resources.testkit.ts';
 import { ForgeRateLimitedError, type ForgeProjectClient } from '../core/forge-registry.ts';
 import { isTaskActorRouteAllowed } from '../core/task-actor-policy.ts';
@@ -99,7 +100,7 @@ describe('GET /runs/:id/cards/:cardId/threads', () => {
   });
   afterEach(() => { manager.dispose(); store.close(); useTestHome(undefined); });
 
-  async function get(prReviewThreads: ReadThreads, card: Partial<SupervisorCard> = {}, cardId = CARD, query = '') {
+  function open(prReviewThreads: ReadThreads, card: Partial<SupervisorCard> = {}) {
     const app = createApp({
       home: testHome(), repoRoot: dir, store, manager, version: 'test', bootProjectId: 'p1',
       projectForge: projectForgeOf(fakeForge({ client: { prReviewThreads } }), FAKE_FORGE_REMOTE),
@@ -110,7 +111,12 @@ describe('GET /runs/:id/cards/:cardId/threads', () => {
       payload: { pr: { ...FAKE_FORGE_REMOTE, number: 7 }, expectedHeadSha: 'a'.repeat(40), threads: [{ threadId: 'A', recommendation: 'resolve' }, { threadId: 'B', recommendation: 'return' }] },
       createdAt: '2026-12-22T10:00:00.000Z', updatedAt: '2026-12-22T10:00:00.000Z', createdByRunId: run.id, ...card,
     }] });
-    const response = await apiRequest(app, `/api/v1/p/p1/runs/${run.id}/cards/${cardId}/threads${query}`);
+    return { app, runId: run.id };
+  }
+
+  async function get(prReviewThreads: ReadThreads, card?: Partial<SupervisorCard>, cardId = CARD) {
+    const { app, runId } = open(prReviewThreads, card);
+    const response = await apiRequest(app, `/api/v1/p/p1/runs/${runId}/cards/${cardId}/threads`);
     return { status: response.status, body: await response.json() as unknown };
   }
 
@@ -142,6 +148,31 @@ describe('GET /runs/:id/cards/:cardId/threads', () => {
     const { status, body } = await get(async () => { throw new ForgeRateLimitedError('GitHub rate limit'); });
     expect(status).toBe(200);
     expect(body).toMatchObject({ available: false, reason: 'GitHub rate limit' });
+  });
+
+  it('a submit reads the forge again: a warm cache decides nothing', async () => {
+    let reply = false;
+    const read = vi.fn<ReadThreads>(async (_number, ids) => answer(ids.map((id) => {
+      const now = thread(id);
+      return reply && now.state === 'read' ? { ...now, comments: [...now.comments, { ...now.comments[0]!, id: `${id}-reply` }] } : now;
+    })));
+    const { app, runId } = open(read);
+    const path = `/api/v1/p/p1/runs/${runId}/cards/${CARD}`;
+    await apiRequest(app, `${path}/threads`);
+    reply = true;
+    // The cache still answers with the threads before the reply.
+    const shown = cardThreadsResponseSchema.parse(await (await apiRequest(app, `${path}/threads`)).json());
+    if (!shown.available) throw new Error(shown.reason);
+    expect(read).toHaveBeenCalledTimes(1);
+    const values = Object.fromEntries(shown.threads.flatMap((entry) => [
+      [reviewThreadFieldId('seen', entry.threadId), reviewThreadSeen(entry)], [reviewThreadFieldId('choice', entry.threadId), 'resolve'],
+    ]));
+    const response = await apiRequest(app, `${path}/submit`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ updatedAt: '2026-12-22T10:00:00.000Z', values }),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ card: { outcomeData: { threads: [{ outcome: 'changed', reason: 'new_comment' }, { outcome: 'changed' }] } } });
+    expect(read).toHaveBeenCalledTimes(2);
   });
 
   it('is not open to a task', () => {
