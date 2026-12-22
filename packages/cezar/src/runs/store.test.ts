@@ -3293,6 +3293,79 @@ describe('RunRecord.handoffRecords (hearsay-tools/cezarion#1809)', () => {
 
 });
 
+describe('RunRecord.report (hearsay-tools/squawk#5690)', () => {
+  let dataDir: string;
+  beforeEach(() => { dataDir = mkdtempSync(join(tmpdir(), 'cez-store-report-')); });
+  afterEach(() => { rmSync(dataDir, { recursive: true, force: true }); });
+
+  const report = {
+    headline: 'The parser is done', decisions: [{ what: 'Stream the file', why: 'It does not fit in memory' }],
+    updatedAt: new Date(0).toISOString(),
+    fingerprint: { branchHead: 'a'.repeat(40), pullRequests: [{ number: 12, headSha: 'unknown', state: 'open' as const }], workers: [] },
+  };
+  const open = (row: object) => {
+    seedRuns(dataDir, [row]);
+    return RunStore.open(dataDir, { keepLive: true });
+  };
+
+  it('commits in the call, without a flush, and round-trips through a reopen', () => {
+    const store = open(LEGACY_RUN);
+    expect(store.updateRun('legacy-1', { report })?.report).toEqual(report);
+    expect(readPersistedRuns(dataDir).find((run) => run.id === 'legacy-1').report).toEqual(report);
+    store.close();
+    const reopened = RunStore.open(dataDir, { keepLive: true });
+    expect(reopened.getRun('legacy-1')?.report).toEqual(report);
+    reopened.close();
+  });
+
+  it('throws when the database refuses the commit, and keeps the report it had', () => {
+    const store = open({ ...LEGACY_RUN, report });
+    const release = blockRunWrites(dataDir);
+    try {
+      expect(() => store.updateRun('legacy-1', { report: { ...report, headline: 'Later' } })).toThrow();
+    } finally { release(); }
+    expect(store.getRun('legacy-1')?.report).toEqual(report);
+    expect(readPersistedRuns(dataDir).find((run) => run.id === 'legacy-1').report).toEqual(report);
+    store.close();
+  });
+
+  it('opens a run saved before reports, with no report', () => {
+    const store = open(LEGACY_RUN);
+    expect(store.getRun('legacy-1')).toBeDefined();
+    expect(store.getRun('legacy-1')?.report).toBeUndefined();
+    store.close();
+  });
+
+  it.each<[string, unknown]>([
+    ['a headline over its limit', { ...report, headline: 'x'.repeat(121) }],
+    ['no fingerprint', { headline: 'h', updatedAt: report.updatedAt }],
+    ['a value that is no object', 'text'],
+  ])('opens a run whose report has %s, without the report', (_name, invalid) => {
+    const store = open({ ...LEGACY_RUN, report: invalid });
+    expect(store.getRun('legacy-1')?.title).toBe(LEGACY_RUN.title);
+    expect(store.getRun('legacy-1')?.report).toBeUndefined();
+    store.close();
+  });
+
+  it('reads a report that carries a field this version does not know', () => {
+    const store = open({ ...LEGACY_RUN, report: { ...report, mood: 'calm' } });
+    expect(store.getRun('legacy-1')?.report).toEqual(report);
+    store.close();
+  });
+
+  it('cuts a redacted field to its limit, so the report still opens', () => {
+    const store = open(LEGACY_RUN);
+    const secret = `ghp_${'a1B2'.repeat(9)}`;
+    store.updateRun('legacy-1', { report: { ...report, state: `${secret} `.repeat(19).trim(), done: [`${'x'.repeat(150)} ${secret}`] } });
+    store.close();
+    const reopened = RunStore.open(dataDir, { keepLive: true });
+    const read = reopened.getRun('legacy-1')?.report;
+    expect(read?.headline).toBe(report.headline);
+    expect(JSON.stringify(read)).not.toContain(secret);
+    reopened.close();
+  });
+});
+
 describe('RunStore — a row whose stored summary is not JSON (hearsay-tools/squawk#3530)', () => {
   let dataDir: string;
   beforeEach(() => {

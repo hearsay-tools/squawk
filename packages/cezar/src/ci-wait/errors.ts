@@ -2,6 +2,7 @@ import type { AskErrorCode, DoneDeliveredInput, DoneErrorCode, DoneOwedInput, Wa
 import { TIMER_MAX_SECONDS, TIMER_MIN_SECONDS } from '@open-mercato/cezar-contract/wait-limits';
 import { MESSAGING_OFF } from '../core/delegation-error.ts';
 import { ASK_LIMITS } from '@open-mercato/cezar-contract/ask-schema';
+import { REPORT_ISSUES_MAX, TASK_REPORT_LIMITS, type SquawkReportAnswer } from '@open-mercato/cezar-contract/task-report';
 import { CARD_OPEN_LIMIT } from '@open-mercato/cezar-contract/cards';
 import type { CiWaitErrorCode } from '@open-mercato/cezar-contract';
 import { advertisedWaitInputs, hasRegisteredWaitKind } from '../workflows/run/wait-kind-registry.ts';
@@ -211,6 +212,18 @@ export function doneInvalidInput(error?: z.ZodError): string {
   if (error?.issues.some(entry => entry.path[0] === 'summary')) return '`summary` must be a string of at most 2000 characters.';
   return `The arguments must be a JSON object: ${DONE_FIELDS}.`;
 }
+
+/** The answer to an accepted `squawk_done` of a root task that sent no report. */
+export const REPORT_REMINDER = 'This task has no report. Call squawk_report before you end the turn, so a person who returns later sees where it stands.';
+
+type InvalidReport = Extract<SquawkReportAnswer, { code: 'invalid_report' }>;
+/** Every failing field with its rule, never the value the agent sent. */
+export function reportInvalidInput(error: z.ZodError): InvalidReport {
+  return { ok: false, code: 'invalid_report', issues: error.issues.slice(0, REPORT_ISSUES_MAX)
+    .map(issue => ({ path: issue.path.join('.'), message: issue.message.slice(0, 300) })) };
+}
+export const reportOversized = (): InvalidReport =>
+  ({ ok: false, code: 'invalid_report', issues: [{ path: '', message: `The whole report must be at most ${TASK_REPORT_LIMITS.bytes} bytes of JSON` }] });
 
 // #781: `squawk_preview_serve` results. Every one carries the agent's next step; none quotes a
 // secret, an environment value or another task's path.

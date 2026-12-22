@@ -4,22 +4,31 @@ import { join, relative } from 'node:path';
 import { parse } from '@babel/parser';
 import { build } from 'esbuild';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { sealCapabilities, registeredCapabilities } from '../core/capability-registry.ts';
+import { registerCapability, registeredCapabilities, sealCapabilities, type CapabilityContext } from '../core/capability-registry.ts';
 import { sealCockpitPlaces, createCockpitPlaces } from '../core/cockpit-places/index.ts';
 import { registeredHttpRoutes, sealHttpRoutes } from '../core/http-route-registry.ts';
 import { registeredLiveTopics, sealLiveTopics } from '../core/live-topic-registry.ts';
 import { registeredServerHooks, sealServerHooks } from '../core/server-hook-registry.ts';
+import { testHome } from '../home/test-home.testkit.ts';
 import { repoRoot } from '../lint/source-rule.ts';
+import type { RunLifecycleHandlers } from '../runs/lifecycle.ts';
+import { registerRunLifecycleListener, sealRunLifecycleListeners } from '../runs/lifecycle-registry.ts';
 import reports from '../features/reports/index.ts';
-import type { SquawkPluginApi } from './api.ts';
+import { createApp } from '../server/server.ts';
+import type { SquawkPlugin, SquawkPluginApi } from './api.ts';
 import { createPluginTestHost, type PluginTestHost, type PluginTestLiveTopic } from './test-kit.ts';
 
 // The real server seals every process-wide registry at boot. The kit must work beside it and add nothing to it.
 sealHttpRoutes();
 sealServerHooks();
 sealLiveTopics();
+const processWideContexts: CapabilityContext[] = [];
+registerCapability({ name: 'process-wide', evaluate: context => { processWideContexts.push(context); return true; } });
 sealCapabilities();
 sealCockpitPlaces();
+const processWideRuns: string[] = [];
+registerRunLifecycleListener({ 'run.created': ({ run }) => { processWideRuns.push(run.id); } });
+sealRunLifecycleListeners();
 
 const hosts: PluginTestHost[] = [];
 async function host(plugin = reports): Promise<PluginTestHost> {
@@ -182,6 +191,23 @@ describe('plugin test host server parity', () => {
     expect(await served()).toMatchObject({ gated: true });
   });
 
+  it("checks the host with the kit's capabilities, and with the process-wide ones when createApp gets no list", async () => {
+    let own = 0;
+    const kit = await host(api => api.registerCapability({ name: 'own', evaluate: () => { own += 1; return true; } }));
+    await kit.createProject();
+    own = 0;
+    processWideContexts.length = 0;
+    // No route answers this path, so only the host check evaluates capabilities.
+    expect((await kit.request('/api/v1/no-such-route')).status).toBe(404);
+    expect(own).toBe(1);
+    expect(processWideContexts).toEqual([]);
+
+    const app = createApp({ home: testHome(), version: '0.0.0-test' });
+    expect((await app.request('/api/v1/no-such-route', { headers: { host: '127.0.0.1' } })).status).toBe(404);
+    expect(processWideContexts).toEqual([{ env: process.env, bindHost: undefined, port: undefined, home: undefined }]);
+    expect((await app.request('/api/v1/no-such-route', { headers: { host: 'example.com' } })).status).toBe(403);
+  });
+
   it('shares one publisher between subscriptions to one topic and stops it after the last close', async () => {
     let builds = 0;
     let starts = 0;
@@ -268,6 +294,45 @@ describe('plugin test host server parity', () => {
     expect(stops).toBe(1);
   });
 
+  const cycle: Record<string, unknown> = {};
+  cycle.self = cycle;
+  it.each([{ name: 'cycle', data: cycle }, { name: 'BigInt', data: { n: 1n } }])('treats a snapshot with a $name as a failed snapshot and still delivers later publishes', async ({ data }) => {
+    let publish: ((data: unknown) => void) | undefined;
+    const kit = await host(api => api.registerLiveTopic({
+      id: 'unencodable',
+      scope: 'workspace',
+      publisher: () => ({ snapshot: async () => data, start(send) { publish = send; return () => undefined; } }),
+    }));
+    const topic = await kit.subscribeLiveTopic('unencodable:workspace');
+    publish!({ n: 1 });
+    // The snapshot settles in microtasks, which all run before the next event-loop turn.
+    await new Promise(resolve => setImmediate(resolve));
+    publish!({ n: 2 });
+    expect(topic.frames).toEqual([{ n: 1 }, { n: 2 }]);
+  });
+
+  it('detaches a subscriber whose start() throws, so the next one stops the publisher on close()', async () => {
+    let starts = 0;
+    let stops = 0;
+    const kit = await host(api => api.registerLiveTopic({
+      id: 'start-throw',
+      scope: 'workspace',
+      publisher: () => ({
+        snapshot: async () => 'snapshot',
+        start() {
+          starts += 1;
+          if (starts === 1) throw new Error('start failed');
+          return () => { stops += 1; };
+        },
+      }),
+    }));
+    await expect(kit.subscribeLiveTopic('start-throw:workspace')).rejects.toThrow('start failed');
+    const topic = await kit.subscribeLiveTopic('start-throw:workspace');
+    expect(await topic.next()).toBe('snapshot');
+    topic.close();
+    expect([starts, stops]).toEqual([2, 1]);
+  });
+
   it('finishes close() when a topic stop throws, then rejects with that error', async () => {
     const calls: string[] = [];
     const kit = await createPluginTestHost(api => {
@@ -281,6 +346,95 @@ describe('plugin test host server parity', () => {
     expect(calls).toEqual(['stop']);
     expect(existsSync(project.root)).toBe(false);
     await expect(kit.close()).resolves.toBeUndefined();
+  });
+});
+
+describe('plugin test host cockpit parity', () => {
+  /** The same links the product omits in server/cockpit-items.test.ts and server/cockpit-task-tabs.test.ts. */
+  const linked = (created: string[] = []): SquawkPlugin => api => {
+    const paths = { own: '/api/v1/kit-notes', health: '/api/v1/health', run: '/api/v1/runs/notes' };
+    api.registerServerHook({ id: 'linked', onAppCreated() { created.push('app'); }, onProjectContextBuilt() { created.push('project'); } });
+    for (const [id, path] of Object.entries(paths)) {
+      api.registerHttpRoute({ id, method: 'GET', path, handle: () => new Response(id) });
+      api.registerCockpitNavigation({ id, scope: 'workspace', label: id, icon: 'Bell', order: 1, target: { kind: 'route', path } });
+    }
+    api.registerCockpitTaskTab({
+      id: 'linked', order: 1,
+      tabs: () => Object.entries(paths).map(([id, path]) => ({ id, title: id, target: { kind: 'route', path } })),
+    });
+  };
+
+  it('hides a task tab and a navigation link to a GET path core serves', async () => {
+    const kit = await host(linked());
+    await kit.createProject();
+    const run = await kit.seedRun();
+    expect((await kit.taskTabs(run.id)).map(group => group.tabs.map(tab => tab.id))).toEqual([['own']]);
+    expect(kit.navigation().map(item => item.id)).toEqual(['own']);
+    expect(await (await kit.request('/api/v1/kit-notes')).text()).toBe('own');
+    expect(await (await kit.request('/api/v1/health')).text()).not.toBe('health');
+  });
+
+  it('hides the link before createProject() too, runs no server hook for it and leaves createProject() available', async () => {
+    const created: string[] = [];
+    const kit = await host(linked(created));
+    expect(kit.navigation().map(item => item.id)).toEqual(['own']);
+    expect(created).toEqual([]);
+    await kit.createProject();
+    expect(created).toEqual(['app', 'project']);
+    expect(kit.navigation().map(item => item.id)).toEqual(['own']);
+    await kit.close();
+    expect(() => kit.navigation()).toThrow('closed');
+  });
+});
+
+describe('plugin test host screen scope', () => {
+  it('lets a task tab target a screen that leaves out its scope, and shows the default scope in screens()', async () => {
+    const entryPath = join(repoRoot, 'packages/cezar/src/features/reports/screen-src/index.tsx');
+    const kit = await host(api => {
+      api.registerCockpitScreen({ id: 'scopeless', title: 'Scopeless', route: '/scopeless', entryPath });
+      api.registerCockpitScreen({ id: 'wide', scope: 'workspace', title: 'Wide', route: '/wide', entryPath });
+      api.registerCockpitTaskTab({
+        id: 'pages', order: 1,
+        tabs: () => [{ id: 'open', title: 'Open', target: { kind: 'page', path: '/scopeless/one' } }],
+      });
+    });
+    await kit.createProject();
+    const run = await kit.seedRun();
+    expect(await kit.taskTabs(run.id)).toEqual([{ id: 'pages', tabs: [{ id: 'open', title: 'Open', target: { kind: 'page', path: '/scopeless/one' } }] }]);
+    expect(kit.screens().map(({ id, scope }) => ({ id, scope }))).toEqual([{ id: 'scopeless', scope: 'project' }, { id: 'wide', scope: 'workspace' }]);
+  });
+});
+
+describe('plugin test host components', () => {
+  it('shows the default export name of a component that leaves it out', async () => {
+    const entryPath = join(repoRoot, 'packages/cezar/src/features/reports/screen-src/index.tsx');
+    const kit = await host(api => {
+      api.registerCockpitComponent({ id: 'plain', place: 'settings-section', title: 'Plain', entryPath });
+      api.registerCockpitComponent({ id: 'named', place: 'settings-section', title: 'Named', entryPath, exportName: 'Named' });
+    });
+    expect(kit.components().map(({ id, exportName }) => ({ id, exportName }))).toEqual([{ id: 'plain', exportName: 'default' }, { id: 'named', exportName: 'Named' }]);
+  });
+});
+
+describe('plugin test host run lifecycle', () => {
+  it("delivers the fixture runs to the plugin's own handlers and to no sealed process-wide listener", async () => {
+    processWideRuns.length = 0;
+    const seen: string[] = [];
+    const handlers: RunLifecycleHandlers = {
+      'run.created': ({ run }) => { seen.push(`created:${run.title}`); },
+      'run.status-changed': ({ from, to }) => { seen.push(`${from}->${to}`); },
+      'run.updated': ({ run, before }) => { if (run.title !== before.title) seen.push(`renamed:${run.title}`); },
+      'store.closed': () => { seen.push('closed'); },
+    };
+    // As in the product, registering one handlers object twice subscribes it once.
+    const kit = await host(api => { api.onRunLifecycle(handlers); api.onRunLifecycle(handlers); });
+    await kit.createProject();
+    const run = await kit.seedRun({ title: 'Seeded' });
+    await kit.setRunStatus(run.id, 'done');
+    await kit.updateRunTitle(run.id, 'Renamed');
+    await kit.close();
+    expect(seen).toEqual(['created:Seeded', 'queued->done', 'renamed:Renamed', 'closed']);
+    expect(processWideRuns).toEqual([]);
   });
 });
 
@@ -318,7 +472,7 @@ describe('plugin test host isolation', () => {
     expect(registeredHttpRoutes()).toEqual([]);
     expect(registeredServerHooks()).toEqual([]);
     expect(registeredLiveTopics()).toEqual([]);
-    expect(registeredCapabilities()).toEqual([]);
+    expect(registeredCapabilities().map(({ name }) => name)).toEqual(['process-wide']);
     expect(createCockpitPlaces().health().navigation).toBeUndefined();
   });
 

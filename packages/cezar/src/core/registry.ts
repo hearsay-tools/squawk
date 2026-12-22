@@ -6,30 +6,55 @@ interface RegistryOptions {
   bootHint: string;
 }
 
-let detachedChecks = false;
+/** One `withDetachedChecks` call: its own copy of each live table, holding only what the baseline registered. */
+interface DetachedScope {
+  readonly tables: Map<object, Map<unknown, unknown>>;
+  baselineRuns: boolean;
+}
+
+let detached: DetachedScope | undefined;
 
 /** Whether `withDetachedChecks` is running. A registry's side table then skips its comparison with live owners. */
-export function detachedChecksActive(): boolean { return detachedChecks; }
+export function detachedChecksActive(): boolean { return detached !== undefined; }
+
+/**
+ * The table a registry compares with and writes to: `live`, or the detached scope's own copy of
+ * it while `withDetachedChecks` runs. A registry with a side table reads and writes it through here.
+ */
+export function registryTable<K, V>(live: Map<K, V>): Map<K, V> {
+  if (!detached) return live;
+  let table = detached.tables.get(live);
+  if (!table) detached.tables.set(live, table = new Map());
+  return table as Map<K, V>;
+}
+
+function runSynchronously<T>(fn: () => T): T {
+  const result = fn();
+  if (typeof (result as { then?: unknown } | null | undefined)?.then === 'function') {
+    // Consume a rejection so the refused promise cannot end the process.
+    void Promise.resolve(result).catch(() => undefined);
+    throw new Error('Detached registry checks must be synchronous: the callback returned a promise.');
+  }
+  return result;
+}
 
 /**
  * Run `fn` with every registry check detached from this process's registrations: a check keeps its
  * shape and reserved-key rules, and skips the comparison with live entries and the sealed state.
- * Registering inside `fn` throws. `fn` must be synchronous (a returned promise throws), and a
- * nested call throws and leaves the outer scope active.
+ * `baseline` runs first; what it registers in keyed registries reaches no live table, and the
+ * checks in `fn` compare with it. Any other registration in the scope throws. Both callbacks must be
+ * synchronous (a returned promise throws), and a nested call throws and leaves the outer scope active.
  */
-export function withDetachedChecks<T>(fn: () => T): T {
-  if (detachedChecks) throw new Error('Detached registry checks do not nest.');
-  detachedChecks = true;
+export function withDetachedChecks<T>(fn: () => T, { baseline }: { baseline?: (() => void) | undefined } = {}): T {
+  if (detached) throw new Error('Detached registry checks do not nest.');
+  const scope: DetachedScope = { tables: new Map(), baselineRuns: true };
+  detached = scope;
   try {
-    const result = fn();
-    if (typeof (result as { then?: unknown } | null | undefined)?.then === 'function') {
-      // Consume a rejection so the refused promise cannot end the process.
-      void Promise.resolve(result).catch(() => undefined);
-      throw new Error('Detached registry checks must be synchronous: the callback returned a promise.');
-    }
-    return result;
+    if (baseline) runSynchronously(baseline);
+    scope.baselineRuns = false;
+    return runSynchronously(fn);
   } finally {
-    detachedChecks = false;
+    detached = undefined;
   }
 }
 
@@ -41,8 +66,9 @@ function lifecycle({ name, bootHint }: RegistryOptions) {
     assertReadable() {
       if (!sealed) throw new Error(`${name} is unsealed: ${bootHint}`);
     },
-    assertAttached() {
-      if (detachedChecks) throw new Error(`${name}: nothing may register while detached registry checks run.`);
+    /** A detached scope takes registrations from its baseline only, and only in a keyed registry. */
+    assertAttached(keyed = false) {
+      if (detached && !(keyed && detached.baselineRuns)) throw new Error(`${name}: nothing may register while detached registry checks run.`);
     },
     assertWritable() {
       if (sealed) throw new Error(`${name} is sealed: register every entry before sealing. ${bootHint}`);
@@ -58,12 +84,12 @@ export function createKeyedRegistry<K extends string, V>(options: RegistryOption
   /** Throws what `register` would throw, without writing. True when the entry is new. */
   function check(key: K, value: V): boolean {
     if (reserved.has(key)) throw new Error(`${options.name}: reserved legacy key '${key}'.`);
-    if (detachedChecks) return true;
-    if (entries.has(key)) {
-      if (entries.get(key) === value) return false;
+    const table = registryTable(entries);
+    if (table.has(key)) {
+      if (table.get(key) === value) return false;
       throw new Error(`${options.name}: conflicting registration for '${key}'.`);
     }
-    state.assertWritable();
+    if (!detached) state.assertWritable();
     return true;
   }
   return {
@@ -71,8 +97,8 @@ export function createKeyedRegistry<K extends string, V>(options: RegistryOption
     isSealed: state.isSealed,
     check(key: K, value: V): void { check(key, value); },
     register(key: K, value: V) {
-      state.assertAttached();
-      if (check(key, value)) entries.set(key, value);
+      state.assertAttached(true);
+      if (check(key, value)) registryTable(entries).set(key, value);
     },
     get(key: K) { state.assertReadable(); return entries.get(key); },
     has(key: K) { state.assertReadable(); return entries.has(key); },
@@ -93,7 +119,7 @@ export function createListRegistry<V>(options: RegistryOptions) {
     isSealed: state.isSealed,
     /** Throws what `register` would throw, without writing. */
     check(item: V): void {
-      if (detachedChecks) return;
+      if (detached) return;
       if (!items.some(value => value === item)) state.assertWritable();
     },
     register(item: V) {

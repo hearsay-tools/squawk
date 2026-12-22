@@ -88,14 +88,14 @@ describe('CI tool injection', () => {
   it('Claude admits only the generated tool and preserves user settings', () => {
     const args = buildClaudeArgs({ ...spec, toolGrant: { kind: 'explicit', tools: ['Read'] } });
     expect(JSON.parse(args[args.indexOf('--mcp-config') + 1]!)).toEqual({ mcpServers: { [descriptor.name]: { command: descriptor.command, args: descriptor.args, env: { HSQ_TOOL_TOKEN: '${HSQ_TOOL_TOKEN}', HSQ_TOOL_SOCKET: '${HSQ_TOOL_SOCKET}', HSQ_AUTOMATIONS: '${HSQ_AUTOMATIONS}' } } } });
-    expect(args[args.indexOf('--allowedTools') + 1]).toBe('Read,mcp__squawk_test__squawk_wait,mcp__squawk_test__squawk_ask,mcp__squawk_test__squawk_cancel_wait,mcp__squawk_test__squawk_done,mcp__squawk_test__squawk_action,mcp__squawk_test__squawk_schedule_task,mcp__squawk_test__squawk_automation,mcp__squawk_test__squawk_scheduled_tasks');
+    expect(args[args.indexOf('--allowedTools') + 1]).toBe('Read,mcp__squawk_test__squawk_wait,mcp__squawk_test__squawk_ask,mcp__squawk_test__squawk_cancel_wait,mcp__squawk_test__squawk_done,mcp__squawk_test__squawk_action,mcp__squawk_test__squawk_report,mcp__squawk_test__squawk_schedule_task,mcp__squawk_test__squawk_automation,mcp__squawk_test__squawk_scheduled_tasks');
     expect(args).not.toContain('--strict-mcp-config');
   });
   it('Pi preserves discovered extensions, retry, runaway-reply and project-skills extensions and selected tools', () => {
     const args = buildPiArgs({ ...spec, toolGrant: { kind: 'explicit', tools: ['Read'] } });
     expect(args.filter(value => value === '--extension')).toHaveLength(4);
     expect(args).not.toContain('--no-extensions');
-    expect(args[args.indexOf('--tools') + 1]).toBe('read,squawk_wait,squawk_ask,squawk_cancel_wait,squawk_done,squawk_action,squawk_schedule_task,squawk_automation,squawk_scheduled_tasks');
+    expect(args[args.indexOf('--tools') + 1]).toBe('read,squawk_wait,squawk_ask,squawk_cancel_wait,squawk_done,squawk_action,squawk_report,squawk_schedule_task,squawk_automation,squawk_scheduled_tasks');
   });
   it('Pi keeps the CI extension tools active on the default list by sending no allowlist (hearsay-tools/cezarion#1305)', () => {
     const args = buildPiArgs({ ...spec, toolGrant: { kind: 'step-default', tools: allowedToolsForStep(undefined, 'pi') } });
@@ -109,7 +109,7 @@ describe('CI tool injection', () => {
   it('Pi admits only the Squawk tools when an empty list carries them (hearsay-tools/cezarion#1305)', () => {
     const args = buildPiArgs({ ...spec, toolGrant: { kind: 'explicit', tools: [] } });
     expect(args).not.toContain('--no-tools');
-    expect(args[args.indexOf('--tools') + 1]).toBe('squawk_wait,squawk_ask,squawk_cancel_wait,squawk_done,squawk_action,squawk_schedule_task,squawk_automation,squawk_scheduled_tasks');
+    expect(args[args.indexOf('--tools') + 1]).toBe('squawk_wait,squawk_ask,squawk_cancel_wait,squawk_done,squawk_action,squawk_report,squawk_schedule_task,squawk_automation,squawk_scheduled_tasks');
   });
   it('OpenCode merges runtime config without overwriting servers or permissions', () => {
     const supplied = { mcp: { existing: { type: 'remote', url: 'https://example.org/mcp' } }, permission: { '*': 'deny' } };
@@ -173,7 +173,7 @@ describe('CI H1 executable harness parity', () => {
         expect(obs.v1.filter(event => event.type === 'error')).toEqual([]);
         expect(registrations).toBe(valid ? 1 : 0);
         const result = JSON.parse(readFileSync(resultFile, 'utf8'));
-        expect(result.names).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
+        expect(result.names).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
         if (valid) {
           expect(result.response.isError).not.toBe(true);
           expect(JSON.stringify(result.response)).toContain(wait.id);
@@ -194,6 +194,7 @@ describe('CI H1 executable harness parity', () => {
 export const CI_NATIVE_GROUPS = {
   waitCancel: ['squawk_wait', 'squawk_cancel_wait'],
   askDone: ['squawk_ask', 'squawk_done'],
+  report: ['squawk_report'],
 } as const;
 
 /** Built-in runners whose default tool list bypasses the CLI allowlist (hearsay-tools/cezarion#1305). */
@@ -225,6 +226,9 @@ describe('U0 wait tools on every native wire', () => {
     // hearsay-tools/cezarion#1234: squawk_done reaches the session's finishTurn.
     { tool: 'squawk_done', args: {}, resume: false },
     { tool: 'squawk_done', args: {}, resume: true },
+    // hearsay-tools/squawk#5690: squawk_report reaches the session's report handler.
+    { tool: 'squawk_report', args: { headline: 'The plan is settled' }, resume: false },
+    { tool: 'squawk_report', args: { headline: 'The plan is settled' }, resume: true },
   ];
   // hearsay-tools/cezarion#1305: runners whose step-default bypasses the CLI allowlist admit
   // Squawk tools by name on a narrowed list, through no allowlist on the default list, and as the
@@ -252,6 +256,7 @@ describe('U0 wait tools on every native wire', () => {
         ask: async request => { calls.push(['ask', request]); return { ok: true, wait_id: humanId, card_id: cardId, open_waits: humanOpen }; },
         cancelWait: async request => { calls.push(['cancel', request]); return { cancelled: true, wait_id: wait.id, open_waits: [] }; },
         finishTurn: async request => { calls.push(['done', request]); return { ok: true, finishes: 'at_turn_end', completes: 'task', open_waits: openWaits }; },
+        report: async request => { calls.push(['report', request]); return { ok: true, unchanged: true }; },
       });
       try {
         const resultFile = join(dir, 'result');
@@ -260,7 +265,7 @@ describe('U0 wait tools on every native wire', () => {
         const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: session.descriptor, resume, toolGrant, restrictCrossSessionMessaging: true, userPrompt: call(tool, args), env: { ...session.env, HSQ_MOCK_ARGS_FILE: file, HSQ_MOCK_CI_RESULT: resultFile, HSQ_HANDOFF_FILE: '', } } });
         expect(obs.v1.filter(event => event.type === 'error')).toEqual([]);
         const result = JSON.parse(readFileSync(resultFile, 'utf8'));
-        expect(result.names).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
+        expect(result.names).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);
         expect(result.response.isError).not.toBe(true);
         const [json, hint] = result.response.content[0].text.split('\n');
         if (tool === 'squawk_ask') {
@@ -275,6 +280,10 @@ describe('U0 wait tools on every native wire', () => {
           expect(calls).toEqual([['done', {}]]);
           expect(JSON.parse(json)).toEqual({ ok: true, finishes: 'at_turn_end', completes: 'task', open_waits: openWaits });
           expect(hint).toBe(`Accepted. End your turn; Squawk finishes the task at its end.`);
+        } else if (tool === 'squawk_report') {
+          expect(calls).toEqual([['report', args]]);
+          expect(JSON.parse(json)).toEqual({ ok: true, unchanged: true });
+          expect(hint).toBe('The stored report already says this. Continue your work.');
         } else {
           expect(calls).toEqual([['cancel', args]]);
           expect(JSON.parse(json)).toEqual({ cancelled: true, wait_id: wait.id, open_waits: [] });
@@ -283,7 +292,7 @@ describe('U0 wait tools on every native wire', () => {
         const rows = readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line) as WireRow);
         sessionWire(backend).expectSquawkToolAdmission(rows, {
           serverName: session.descriptor.name,
-          expectedTools: ['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action'],
+          expectedTools: ['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report'],
         });
         expect(readFileSync(file, 'utf8')).not.toContain(session.env.HSQ_TOOL_TOKEN);
       } finally { await controller.close(); rmSync(dir, { recursive: true, force: true }); }

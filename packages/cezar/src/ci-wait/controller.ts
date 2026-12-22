@@ -19,6 +19,7 @@ export { ToolsUnavailableError } from './errors.ts';
 import { type ScheduleTaskAnswer, type ScheduleTaskRequest, type ScheduledTasksAnswer, type ScheduledTasksRequest } from '@open-mercato/cezar-contract/scheduled-tasks';
 import { type Wait, type WaitVia } from '@open-mercato/cezar-contract/waits';
 import { type SquawkActionAnswer, type SquawkActionRequest } from '@open-mercato/cezar-contract/cards';
+import { type SquawkReportAnswer, type TaskReport } from '@open-mercato/cezar-contract/task-report';
 import { type SquawkAskAnswer, type SquawkAskRequest, type SquawkCancelWaitAnswer, type SquawkCancelWaitRequest, type SquawkDoneAnswer, type SquawkDoneRequest, type SquawkWaitAnswer, type SquawkWaitRequestInput } from '@open-mercato/cezar-contract/wait-tools';
 
 import { type PreviewStopRequest, type PreviewStopResult, type PreviewServeRequest, type PreviewServeResult } from '@open-mercato/cezar-contract/preview';
@@ -49,6 +50,8 @@ export type SquawkToolHandlers = {
   finishTurn: (request: SquawkDoneRequest, signal: AbortSignal) => Promise<SquawkDoneAnswer>;
   /** `squawk_action`: attaches or clears a Supervisor Card on this run. */
   action?: (request: SquawkActionRequest, signal: AbortSignal) => Promise<SquawkActionAnswer>;
+  /** `squawk_report`: stores the task report on this run. */
+  report?: (request: TaskReport, signal: AbortSignal) => Promise<SquawkReportAnswer>;
   /** #781: absent where no cockpit owns the run, which the route answers as `headless`. */
   registerPreview?: PreviewRegistration | undefined;
   stopPreview?: PreviewStop | undefined;

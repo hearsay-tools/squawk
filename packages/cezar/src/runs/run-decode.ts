@@ -87,6 +87,7 @@ export const runRecordSchema = contractRunRecordSchema.extend({
   }).optional(),
   /** The handoff file's autosave records (hearsay-tools/cezarion#1809); unreadable drops the field. */
   handoffRecords: contractRunRecordSchema.shape.handoffRecords.catch(undefined),
+  report: contractRunRecordSchema.shape.report.catch(undefined),
   cards: z.preprocess((value) => {
     if (!Array.isArray(value)) return undefined;
     const valid = value.flatMap((entry) => {

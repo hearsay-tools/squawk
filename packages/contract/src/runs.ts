@@ -25,6 +25,7 @@ import { isUsageLimitHold } from './usage-limit-hold.ts';
 import { taskWaitExtraSchema, waitDisplaySchema, waitingOnSchema, waitSchema, waitRegistrationReceiptSchema, type WaitingOn } from './waits.ts';
 import { computeWaitingOn, hasResolvedWait, questionWaits, runningStandingPrWatchNumber, withRootLedger } from './waiting-on.ts';
 import { handoffRecordsSchema } from './handoff.ts';
+import { storedTaskReportSchema } from './task-report.ts';
 import {
   cardPullRequestIdentitySchema,
   cardUiDescriptorSchema,
@@ -484,6 +485,8 @@ export const runRecordSchema = z.object({
   workflowDef: workflowDefSchema.optional(),
   /** Squawk's autosave records for the handoff file (hearsay-tools/cezarion#1809). */
   handoffRecords: handoffRecordsSchema.optional(),
+  /** The agent's last accepted `squawk_report`; absent until the task sends one. */
+  report: storedTaskReportSchema.optional(),
   /** Supervisor Cards attached to this run (optional; omitted when empty to avoid write amplification). */
   cards: z.array(supervisorCardSchema).optional(),
 });

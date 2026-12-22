@@ -79,7 +79,7 @@ const DESCRIPTOR = { name: 'squawk_probe', command: 'node', args: ['/installed/c
  * runner's test file injects a bundled feature's tool names (Preview), listed after the core tools.
  */
 function squawkNames(featureTools: readonly string[]): Readonly<Record<'{squawk-mcp}' | '{squawk}', string>> {
-  const tools = ['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', ...featureTools, 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks'];
+  const tools = ['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report', ...featureTools, 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks'];
   return { '{squawk-mcp}': tools.map(tool => `mcp__${DESCRIPTOR.name}__${tool}`).join(','), '{squawk}': tools.join(',') };
 }
 

@@ -17,10 +17,10 @@ async function fresh() {
   vi.resetModules();
   const registry = await import('./lifecycle-registry.ts');
   const { RunStore } = await import('./store.ts');
-  const open = () => {
+  const open = (opts?: { listeners: readonly RunLifecycleHandlers[] }) => {
     const dir = mkdtempSync(join(tmpdir(), 'cez-lifecycle-registry-'));
     dirs.push(dir);
-    const store = RunStore.open(dir, { keepLive: true });
+    const store = RunStore.open(dir, { keepLive: true, ...opts });
     closers.push(() => store.close());
     return store;
   };
@@ -81,5 +81,24 @@ describe('run lifecycle listener registry', () => {
     store.createRun({ title: 'one', workflow: 'w', task: 't', steps: [] });
     store.close();
     expect(seen).toEqual([]);
+  });
+
+  it('attaches an explicit list instead of the sealed listeners, once per object, and nothing for an empty list', async () => {
+    const registry = await fresh();
+    const processWide = recorder();
+    const own = recorder();
+    registry.registerRunLifecycleListener(processWide.handlers);
+    registry.sealRunLifecycleListeners();
+    const store = registry.open({ listeners: [own.handlers, own.handlers] });
+    const silent = registry.open({ listeners: [] });
+    store.createRun({ title: 'one', workflow: 'w', task: 't', steps: [] });
+    silent.createRun({ title: 'two', workflow: 'w', task: 't', steps: [] });
+    store.close();
+    silent.close();
+    expect(own.seen).toEqual(['created:one', 'closed']);
+    expect(processWide.seen).toEqual([]);
+
+    registry.open().createRun({ title: 'three', workflow: 'w', task: 't', steps: [] });
+    expect(processWide.seen).toEqual(['created:three']);
   });
 });

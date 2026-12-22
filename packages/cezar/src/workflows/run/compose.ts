@@ -34,6 +34,7 @@ import { InboxClaims } from './inbox-claims.ts';
 import { TaskExecutions } from './task-executions.ts';
 import { TurnBookkeeper } from './turn-bookkeeping.ts';
 import { PluginToolServicesSlot, type ToolHost } from './squawk-tools.ts';
+import { TaskReporter } from './task-report.ts';
 import { AttachmentWriter } from './attachment-writer.ts';
 import { CardController } from './card-controller.ts';
 import { QuestionCards } from './question-card-actions.ts';
@@ -530,6 +531,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     repoRootLease,
   });
 
+  const taskReporter = new TaskReporter(context, host);
   const squawkToolsHost: ToolHost = {
     store: context.store,
     dataDir: context.dataDir,
@@ -539,6 +541,7 @@ export function composeRunModules(context: RunModuleContext, host: FacadeHost, m
     cancelWait: (...args) => waitRegistry.cancelWait(...args),
     acceptDone: (...args) => host.acceptDone(...args),
     handleCardAction: (...args) => cardController.handleAction(...args),
+    acceptReport: (...args) => taskReporter.accept(...args),
     awaitToolService: (key, signal) => toolServicesSlot.awaitToolService(key, signal),
   };
 

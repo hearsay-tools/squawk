@@ -8,6 +8,7 @@ import { seedWaits } from '../../runs/run-store.testkit.ts';
 import { unused } from '../unused.testkit.ts';
 import { boundaryInputFixture } from './boundary-input-order.testkit.ts';
 import { InputFlight } from './input-delivery.ts';
+import { transitionTurnBoundary } from './turn-boundary.ts';
 import { RunFinish, type RunFinishFacade, type RunFinishPeers } from './run-finish.ts';
 
 const AGENT_SOURCE = agentInputSchema.shape.source.enum.agent;
@@ -51,6 +52,37 @@ function createFinishFixture(opts: { automaticWakes?: number; maxAutoContinues?:
 }
 
 afterEach(() => vi.restoreAllMocks());
+
+describe('RunFinish.acceptDone report reminder (hearsay-tools/squawk#5690)', () => {
+  const reminder = expect.stringContaining('squawk_report');
+  const report = { headline: 'Shipped', updatedAt: new Date(0).toISOString(), fingerprint: { pullRequests: [], workers: [] } };
+
+  it('reminds a root task with no report, on a task and on a step, and accepts the done', () => {
+    const f = createFinishFixture();
+    expect(f.finish.acceptDone(f.run.id, 'generation', {})).toEqual({ ok: true, finishes: 'at_turn_end', completes: 'task', open_waits: [], reminder });
+    const session = f.state.liveSession.session!;
+    transitionTurnBoundary(f.state, { kind: 'session-open', phase: 'scope-step', session, next: { session, label: 'Review' } });
+    expect(f.finish.acceptDone(f.run.id, 'generation', {})).toEqual({ ok: true, finishes: 'at_turn_end', completes: 'step', next_step: 'Review', open_waits: [], reminder });
+  });
+
+  it('sends no reminder to a task that reported', () => {
+    const f = createFinishFixture();
+    f.store.updateRun(f.run.id, { report });
+    expect(f.finish.acceptDone(f.run.id, 'generation', {})).toEqual({ ok: true, finishes: 'at_turn_end', completes: 'task', open_waits: [] });
+  });
+
+  it('sends no reminder to a worker', () => {
+    const f = createFinishFixture();
+    const run = f.store.getRun(f.run.id)!;
+    const getRun = f.store.getRun.bind(f.store);
+    const workspace = { ownerRunId: run.id, resourceId: randomUUID(), kind: 'shared' as const, path: '/tmp', hostRunId: randomUUID(), baselineSha: 'a'.repeat(40) };
+    vi.spyOn(f.store, 'getRun').mockImplementation(id => {
+      const found = getRun(id);
+      return found && id === run.id ? { ...found, delegation: { role: 'worker', permissions: [], parentRunId: workspace.hostRunId, workspace } } : found;
+    });
+    expect(f.finish.acceptDone(f.run.id, 'generation', {})).toEqual({ ok: true, finishes: 'at_turn_end', completes: 'task', open_waits: [] });
+  });
+});
 
 describe('RunFinish.acceptDone input_pending direct delivery (hearsay-tools/squawk#4697)', () => {
   it('delivers resolved wait results and queued messages directly, commits receipts, and accepts the next same-turn squawk_done', () => {

@@ -6,7 +6,7 @@ import { squawkDoneRequestSchema, type SquawkDoneRequest, type SquawkDoneAnswer 
 import type { RunRecord } from '../../runs/store.ts';
 import type { RunLookup, RunWrites, TranscriptFactsPort } from '../../runs/ports.ts';
 import type { UiEventSink } from '../../runs/ui-event-sink.ts';
-import { doneErrorMessage, doneInputPendingMessage } from '../../ci-wait/errors.ts';
+import { doneErrorMessage, doneInputPendingMessage, REPORT_REMINDER } from '../../ci-wait/errors.ts';
 import {
   evaluateCompletionObligations,
   hasFinishablePendingObligations,
@@ -323,22 +323,7 @@ export class RunFinish {
     }
     try { recordDoneAccepted(this.context.store, this.context.store.transcriptFacts, runId, { session: generation, at: new Date().toISOString(), summary: parsed.summary }); }
     catch { return this.refuseDone(runId, 'unavailable', doneErrorMessage('unavailable')); }
-    const nextStep = state!.boundary.nextStep;
-    const next = nextStep && nextStep.session === state!.liveSession.session ? nextStep.label : undefined;
-    const currentRun = this.context.store.getRun(runId) ?? liveRun;
-    const open_waits = openWaitList(currentRun.waits ?? []);
-    const mergeWatch = next === undefined ? findMergeInFlightStandingWatch(currentRun) : undefined;
-    if (mergeWatch?.watchId) {
-      return {
-        ok: true,
-        finishes: 'on_merge',
-        completes: 'task',
-        watch_id: mergeWatch.watchId,
-        pr_key: prKeyOfWait(mergeWatch),
-        open_waits,
-      };
-    }
-    return { ok: true, finishes: 'at_turn_end', ...(next === undefined ? { completes: 'task' as const } : { completes: 'step' as const, next_step: next }), open_waits };
+    return doneAnswer(this.context.store.getRun(runId) ?? liveRun, state!);
   }
 
   private refuseDone(runId: string, code: DoneErrorCode, message: string, workers: { worker_id: string; reason: 'outstanding' | 'uncollected' | 'question' }[] = [], owed: DoneOwedInput[] = []): SquawkDoneAnswer {
@@ -1057,6 +1042,21 @@ function recordDoneAccepted(store: RunWrites & RunLookup, facts: TranscriptFacts
   if (!run) return;
   store.commitOutcome(runId, { kind: 'done-accepted', done: { session: done.session, at: done.at, seq: facts.transcriptFacts(runId).lastSeq, ...factsAtDone(run),
     ...(done.summary === undefined ? {} : { summary: done.summary }), ...(run.doneAccepted?.freeTurn ? { freeTurn: true as const } : {}) } });
+}
+
+/** What an accepted `squawk_done` finishes, and the report a root task still owes its reader. */
+function doneAnswer(run: RunRecord, state: ActiveRun): Extract<SquawkDoneAnswer, { ok: true }> {
+  const { nextStep } = state.boundary;
+  const rest = {
+    open_waits: openWaitList(run.waits ?? []),
+    ...(isRootTask(run) && !run.report ? { reminder: REPORT_REMINDER } : {}),
+  };
+  if (nextStep && nextStep.session === state.liveSession.session) {
+    return { ok: true, finishes: 'at_turn_end', completes: 'step', next_step: nextStep.label, ...rest };
+  }
+  const mergeWatch = findMergeInFlightStandingWatch(run);
+  if (!mergeWatch?.watchId) return { ok: true, finishes: 'at_turn_end', completes: 'task', ...rest };
+  return { ok: true, finishes: 'on_merge', completes: 'task', watch_id: mergeWatch.watchId, pr_key: prKeyOfWait(mergeWatch), ...rest };
 }
 
 /** An agent question registered in this turn: open, and not yet shown (no `askSeq`). */

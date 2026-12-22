@@ -62,6 +62,7 @@
       "plugin/acp.ts",
       "task-files/artifact-cli.ts",
       "built-in-launch-parts.ts",
+      "built-in-registrations.ts",
       "built-in-run-slots.ts",
       "boot.ts",
       "built-in-cli-commands.ts",
