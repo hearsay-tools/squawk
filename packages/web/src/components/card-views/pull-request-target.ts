@@ -6,7 +6,10 @@ import { DEFAULT_PULL_REQUEST_HOST } from '@open-mercato/cezar-api-client/contra
 export interface PullRequestTarget {
   /** Undefined when the edited field names no pull request. */
   pr: CardPullRequestIdentity | undefined
-  /** The head the merge will require; undefined when the card names none. */
+  /**
+   * The head the merge will require, by the server's rule (`resolveExpectedHeadSha` in `merge-pr-card.ts`): the
+   * submitted SHA, else the card's own while the pull request is the same. Undefined when the card names none.
+   */
   expectedHeadSha: string | undefined
   /** The operator changed the pull request, the branch or the head: the brief is about something else. */
   changed: boolean
@@ -17,14 +20,19 @@ const keyOf = (pr: CardPullRequestIdentity) =>
 
 export const sameRepository = (a: CardPullRequestIdentity, b: CardPullRequestIdentity) => keyOf(a) === keyOf(b)
 
+/** The text that the form submits for a field; undefined when it is empty. */
+function textOf(values: Record<string, unknown>, id: string): string | undefined {
+  const value = values[id]
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
+}
+
 /** The operator's edit of a field; undefined when it is untouched or empty, which keeps the card's own value. */
 function editOf(fields: readonly CardField[], values: Record<string, unknown>, id: string): string | undefined {
   const field = fields.find((item) => item.id === id)
-  const value = values[id]
-  if (!field || typeof value !== 'string') return undefined
-  const text = value.trim()
+  if (!field) return undefined
+  const text = textOf(values, id)
   const initial = 'defaultValue' in field && typeof field.defaultValue === 'string' ? field.defaultValue.trim() : ''
-  return text === '' || text === initial ? undefined : text
+  return text === initial ? undefined : text
 }
 
 function editedPullRequest(pr: CardPullRequestIdentity, url: string | undefined, number: string | undefined) {
@@ -45,7 +53,7 @@ export function pullRequestTarget(
   const own = same ? expectedHeadSha?.toLowerCase() : undefined
   return {
     pr: edited,
-    expectedHeadSha: sha ?? own,
+    expectedHeadSha: textOf(values, 'expectedHeadSha')?.toLowerCase() ?? own,
     changed: !same || branch !== undefined || (sha !== undefined && sha !== expectedHeadSha?.toLowerCase()),
   }
 }

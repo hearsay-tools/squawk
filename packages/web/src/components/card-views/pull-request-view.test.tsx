@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApiRun, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
-import type { PullRequestBrief } from '@open-mercato/cezar-api-client/contract/cards'
+import type { PullRequestBrief, PullRequestCardViewProps } from '@open-mercato/cezar-api-client/contract/cards'
 import type { GithubPrFacts, GithubPrFactsResponse } from '@open-mercato/cezar-api-client/contract/github'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { createQueryClient } from '@/api/query-client'
@@ -48,18 +48,18 @@ const facts: GithubPrFacts = {
   reviews: { available: true, approvedBy: ['ada'], changesRequestedBy: ['bo'] },
   threads: { available: true, total: 4, read: 4, unresolved: 1 },
 }
-const fields: CardUiDescriptor['fields'] = [
+const fieldsFor = (head: string): CardUiDescriptor['fields'] => [
   { id: 'requirePassingChecks', type: 'toggle', label: 'Require passing checks', defaultValue: true },
   { id: 'prUrl', type: 'text', label: 'PR URL', defaultValue: PR_URL, required: true, advanced: true },
   { id: 'expectedHeadRef', type: 'text', label: 'Expected branch', defaultValue: '', advanced: true },
-  { id: 'expectedHeadSha', type: 'text', label: 'Expected head SHA', defaultValue: HEAD, advanced: true },
+  { id: 'expectedHeadSha', type: 'text', label: 'Expected head SHA', defaultValue: head, advanced: true },
 ]
 
 let api: InstalledApiRoutes
 let answer: GithubPrFactsResponse | Response
 
 function draw(over: { brief?: PullRequestBrief | undefined; card?: Partial<SupervisorCard>; place?: 'session' | 'page' } = {}) {
-  const props = { pr: PR, ...('brief' in over && !over.brief ? {} : { expectedHeadSha: HEAD, brief: over.brief ?? brief }) }
+  const props: PullRequestCardViewProps = { pr: PR, ...('brief' in over && !over.brief ? {} : { expectedHeadSha: HEAD, brief: over.brief ?? brief }) }
   const card: SupervisorCard = {
     id: CARD, kind: 'merge_pr', authority: 'operator', blocking: false, notify: 'while-open', phase: CARD_OPEN, title: 'Merge the filter',
     payload: { prUrl: PR_URL }, pr: PR, context: CONTEXT, attachments: [{ type: 'markdown', text: 'An attached note' }],
@@ -68,7 +68,7 @@ function draw(over: { brief?: PullRequestBrief | undefined; card?: Partial<Super
   const run: ApiRun = {
     id: RUN, title: 'Task', task: 'Task', workflow: 'quick-task', runner: 'claude', status: RUN_STATUS.waiting,
     createdAt: '2026-12-22T10:00:00.000Z', tokensUsed: 0, archived: false, steps: [], cards: [card],
-    cardUis: { [CARD]: { view: { id: 'pull-request', props }, submitLabel: 'Merge', advancedLabel: 'Merge target', fields } },
+    cardUis: { [CARD]: { view: { id: 'pull-request', props }, submitLabel: 'Merge', advancedLabel: 'Merge target', fields: fieldsFor(props.expectedHeadSha ?? '') } },
   }
   const host: CardViewHost = over.place === 'page' ? { needsYou: { key: 'k', cardId: CARD, clear: () => {} } } : {}
   return render(
@@ -83,6 +83,8 @@ const textOf = async (name: string) => {
   await waitFor(() => expect(slot(name)).not.toBeNull())
   return slot(name)!.textContent
 }
+
+const submitted = () => api.requests.find((request) => request.url.endsWith('/submit'))?.body
 
 beforeEach(() => {
   answer = { available: true, facts }
@@ -237,12 +239,35 @@ describe('pull request card view', () => {
     const input = screen.getByLabelText<HTMLInputElement>(/PR URL/)
     fireEvent.change(input, { target: { value: 'https://github.com/acme/app/pull/13' } })
     await waitFor(() => expect(api.requests.some((request) => request.url.includes('/p/acme/github/prs/13/facts'))).toBe(true))
-    // The card's own head says nothing about another pull request.
-    expect(await textOf('pr-head')).toBe('aaaaaaaa')
     fireEvent.change(input, { target: { value: 'https://github.com/acme/other/pull/12' } })
     expect(slot('pr-facts-unavailable')!.textContent).toContain('another repository')
     fireEvent.change(input, { target: { value: 'nonsense' } })
     expect(slot('pr-facts-unavailable')!.textContent).toContain('names no pull request')
+  })
+
+  // The server's rule (`resolveExpectedHeadSha`): the submitted SHA, else the card's own while the pull request is the same.
+  const OTHER_PR = 'https://github.com/acme/app/pull/13'
+  const EXPECTED = 'the head this card expects'
+  const NOT_EXPECTED = 'not the head this card expects'
+  it.each<{ name: string; saved?: true; edits: Record<string, string>; live: string; says: string; submits: string; brief?: 'shown' | 'hidden' }>([
+    { name: 'the untouched card', edits: {}, live: HEAD, says: EXPECTED, submits: HEAD, brief: 'shown' },
+    { name: 'another PR, SHA untouched', edits: { 'PR URL': OTHER_PR }, live: NEWER, says: NOT_EXPECTED, submits: HEAD, brief: 'hidden' },
+    { name: 'another PR and its SHA', edits: { 'PR URL': OTHER_PR, 'Expected head SHA': NEWER }, live: NEWER, says: EXPECTED, submits: NEWER, brief: 'hidden' },
+    { name: 'the same PR, another SHA', edits: { 'Expected head SHA': NEWER }, live: HEAD, says: NOT_EXPECTED, submits: NEWER, brief: 'hidden' },
+    { name: 'the same PR, SHA cleared', edits: { 'Expected head SHA': '' }, live: NEWER, says: NOT_EXPECTED, submits: '', brief: 'shown' },
+    { name: 'another branch, SHA cleared', edits: { 'Expected branch': 'feature/other', 'Expected head SHA': '' }, live: HEAD, says: EXPECTED, submits: '', brief: 'hidden' },
+    { name: 'another PR, SHA cleared', edits: { 'PR URL': OTHER_PR, 'Expected head SHA': '' }, live: NEWER, says: '', submits: '', brief: 'hidden' },
+    { name: 'a saved card without a head', saved: true, edits: {}, live: NEWER, says: '', submits: '' },
+    { name: 'a saved card without a head, another PR', saved: true, edits: { 'PR URL': OTHER_PR }, live: NEWER, says: '', submits: '' },
+  ])('says about the head what the merge will require: $name', async ({ saved, edits, live, says, submits, brief: shown }) => {
+    answer = { available: true, facts: { ...facts, head: { available: true, sha: live } } }
+    draw(saved ? { brief: undefined } : {})
+    for (const [label, value] of Object.entries(edits)) fireEvent.change(screen.getByLabelText(new RegExp(label)), { target: { value } })
+    expect(await textOf('pr-head')).toBe(`${live.slice(0, 8)}${says}`)
+    expect(slot('pr-brief') !== null).toBe(shown === 'shown')
+    expect(slot('pr-brief-hidden') !== null).toBe(shown === 'hidden')
+    fireEvent.click(screen.getByRole('button', { name: /Merge: / }))
+    await waitFor(() => expect(submitted()).toMatchObject({ values: { expectedHeadSha: submits, prUrl: edits['PR URL'] ?? PR_URL } }))
   })
 
   it('opens and merges a saved card without a brief', async () => {
