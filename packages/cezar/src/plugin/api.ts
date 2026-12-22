@@ -573,15 +573,16 @@ type SlotEntries<S extends { readonly [K in keyof S]: { readonly entries: readon
 /**
  * Run one plugin's setup and every check `runPluginSetup` applies, and commit nothing. The checks
  * run detached from this process's registrations: they skip the comparison with live entries and
- * the sealed state. Throws the error `runPluginSetup` throws when nothing else is registered.
- * Returns the staged definitions per slot, in call order.
+ * the sealed state. Throws the error `runPluginSetup` throws when nothing else is registered, or
+ * when only what `baseline` registers is; that reaches no live registry either. Returns the staged definitions per slot, in call order.
  */
 export async function validatePluginSetup(
   plugin: SquawkPlugin,
   owner: PluginSetupOwner = {},
+  baseline?: () => void,
 ): Promise<SlotEntries<CoreSlots> & SlotEntries<CockpitSlots>> {
   const staged = await stageSetup(plugin);
-  withDetachedChecks(() => { checkSetup(staged, owner); });
+  withDetachedChecks(() => { checkSetup(staged, owner); }, { baseline });
   const entries = Object.entries({ ...staged.core, ...staged.cockpit }).map(([name, slot]) => [name, slot.entries]);
   return Object.fromEntries(entries) as SlotEntries<CoreSlots> & SlotEntries<CockpitSlots>;
 }

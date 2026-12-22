@@ -12,12 +12,14 @@
  * plugin; the kit itself evaluates navigation, task tabs, screens and components from the staged
  * definitions. Everything reads `process.env`, as the product does. A host serves one project.
  *
- * A plugin that takes a name core registers (an agent tool, step kind, CLI command or wait kind)
- * passes in the kit, and the product refuses it (hearsay-tools/squawk#5681).
+ * The kit refuses a plugin that takes a name core registers, as the product does. It does not
+ * compare the plugin with other plugins, bundled ones included.
  */
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { registerBuiltInCliCommands } from '../built-in-cli-commands.ts';
+import { registerCoreEntries } from '../built-in-registrations.ts';
 import { prepareHostedAssets } from '../core/cockpit-places/hosted-assets.ts';
 import { byOrderAndId, freezeTaskSummary, isPlaceEnabled } from '../core/cockpit-places/primitives.ts';
 import type {
@@ -129,6 +131,12 @@ type StagedPlugin = Awaited<ReturnType<typeof validatePluginSetup>>;
  * treats a bundled owner differently: it accepts the TypeScript screen entries of its own features.
  */
 const KIT_OWNER = { bundledFeature: 'plugin-test-host' } as const;
+
+/** What boot registers before the first plugin loads. */
+function registerCore(): void {
+  registerBuiltInCliCommands();
+  registerCoreEntries();
+}
 
 /** The run engine is out of scope: a hook or route that starts a run gets a clear error. */
 function noRunEngine(): ProjectRunManager {
@@ -457,6 +465,6 @@ class TestHost implements PluginTestHost {
  * the product refuses, rejects with that error and leaves no temp folder behind. Call `close()` when the test ends.
  */
 export async function createPluginTestHost(plugin: SquawkPlugin, options: PluginTestHostOptions = {}): Promise<PluginTestHost> {
-  const staged = await validatePluginSetup(plugin, KIT_OWNER);
+  const staged = await validatePluginSetup(plugin, KIT_OWNER, registerCore);
   return new TestHost(staged, options);
 }

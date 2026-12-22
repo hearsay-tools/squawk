@@ -1,5 +1,5 @@
 import type { CiWatchPort, PrLifecycle } from '../../ci-wait/watch-port.ts';
-import { createKeyedRegistry, detachedChecksActive } from '../../core/registry.ts';
+import { createKeyedRegistry, registryTable } from '../../core/registry.ts';
 import type { Wait, PluginWaitEntry, RequestWaitEntry, TaskWaitEntry, WaitDisplayRow } from '@open-mercato/cezar-contract/waits';
 import type { z } from 'zod';
 import type { BuiltInWaitKindRow } from './wait-kinds.ts';
@@ -179,7 +179,7 @@ export function checkWaitKindRegistration(row: WaitKindRegistration): void {
     throw new Error(`wait-kind registry: reserved or invalid kind '${row.kind}'.`);
   }
   for (const kind of row.requestKinds) {
-    const owner = detachedChecksActive() ? undefined : requestOwners.get(kind);
+    const owner = registryTable(requestOwners).get(kind);
     if (owner && owner !== row) throw new Error(`wait-kind registry: conflicting request kind '${kind}'.`);
   }
   registry.check(row.kind, row);
@@ -187,7 +187,7 @@ export function checkWaitKindRegistration(row: WaitKindRegistration): void {
 export function registerWaitKind(row: WaitKindRegistration): void {
   checkWaitKindRegistration(row);
   registry.register(row.kind, row);
-  for (const kind of row.requestKinds) requestOwners.set(kind, row);
+  for (const kind of row.requestKinds) registryTable(requestOwners).set(kind, row);
 }
 export const sealWaitKinds = registry.seal;
 export const waitKindsSealed = registry.isSealed;

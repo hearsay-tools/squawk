@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createKeyedRegistry, createListRegistry, createSingleRegistry, detachedChecksActive, withDetachedChecks } from './registry.ts';
+import { createKeyedRegistry, createListRegistry, createSingleRegistry, detachedChecksActive, registryTable, withDetachedChecks } from './registry.ts';
 
 const options = { name: 'test registry', bootHint: 'call bootTestRegistry()' };
 const unreadable = /test registry.*bootTestRegistry\(\)/;
@@ -172,5 +172,56 @@ describe('detached registry checks', () => {
       expect(detachedChecksActive()).toBe(true);
     });
     expect(detachedChecksActive()).toBe(false);
+  });
+
+  it('compare with what the baseline registered, and leave the live tables alone', () => {
+    const keyed = createKeyedRegistry<string, object>(options);
+    const live = {}, core = {};
+    const owners = new Map([['live', 'plugin']]);
+    keyed.register('live', live);
+    keyed.seal();
+    withDetachedChecks(() => {
+      expect(() => keyed.check('core', {})).toThrow("test registry: conflicting registration for 'core'.");
+      keyed.check('core', core);
+      keyed.check('live', {});
+      expect(() => keyed.register('late', {})).toThrow(/nothing may register/);
+      expect([...registryTable(owners)]).toEqual([['core', 'core']]);
+    }, { baseline: () => { keyed.register('core', core); keyed.register('core', core); registryTable(owners).set('core', 'core'); } });
+    expect(keyed.keys()).toEqual(['live']);
+    expect([...registryTable(owners)]).toEqual([['live', 'plugin']]);
+    // The next scope starts empty.
+    withDetachedChecks(() => { keyed.check('core', {}); });
+  });
+
+  it('refuse a baseline that writes a list or a single registry', () => {
+    const list = createListRegistry<object>(options);
+    const single = createSingleRegistry<object>(options);
+    for (const baseline of [() => list.register({}), () => single.register({})]) {
+      let ran = false;
+      expect(() => withDetachedChecks(() => { ran = true; }, { baseline })).toThrow(/nothing may register/);
+      expect(ran).toBe(false);
+      expect(detachedChecksActive()).toBe(false);
+    }
+    list.seal();
+    single.seal();
+    expect(list.values()).toEqual([]);
+    expect(single.has()).toBe(false);
+  });
+
+  it('are off, with the table gone, after a baseline that throws, returns a promise or conflicts', () => {
+    const keyed = createKeyedRegistry<string, object>(options);
+    const baselines: Array<[() => void, RegExp]> = [
+      [() => { keyed.register('core', {}); throw new Error('baseline failed'); }, /baseline failed/],
+      [() => { keyed.register('core', {}); return Promise.reject(new Error('late')); }, /must be synchronous/],
+      [() => { keyed.register('core', {}); keyed.register('core', {}); }, /conflicting registration for 'core'/],
+    ];
+    for (const [baseline, expected] of baselines) {
+      let ran = false;
+      expect(() => withDetachedChecks(() => { ran = true; }, { baseline })).toThrow(expected);
+      expect(ran).toBe(false);
+      expect(detachedChecksActive()).toBe(false);
+      withDetachedChecks(() => { keyed.check('core', {}); });
+      expect(keyed.peekKeys()).toEqual([]);
+    }
   });
 });
