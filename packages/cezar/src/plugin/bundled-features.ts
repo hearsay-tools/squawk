@@ -25,8 +25,24 @@ function isFile(path: string): boolean {
   }
 }
 
-/** Discover directory entries in locale-independent folder-name order. Missing bundles are valid. */
-export function bundledFeatureFolders(dir: string = bundledFeaturesDir()): BundledFeatureFolder[] {
+/** Source checkouts keep a bundled feature's own package in `<repo>/plugins/<id>`; its build ships as `dist/features/<id>`. */
+function standaloneFeatureFolders(): BundledFeatureFolder[] {
+  if (!import.meta.url.endsWith('.ts')) return [];
+  return featureFolders(fileURLToPath(new URL('../../../../plugins/', import.meta.url)), 'src');
+}
+
+function byId(a: BundledFeatureFolder, b: BundledFeatureFolder): number {
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/** Discover features in locale-independent folder-name order. An explicit folder is the only one scanned. */
+export function bundledFeatureFolders(dir?: string): BundledFeatureFolder[] {
+  if (dir !== undefined) return featureFolders(dir);
+  return [...featureFolders(bundledFeaturesDir()), ...standaloneFeatureFolders()].sort(byId);
+}
+
+/** Missing bundles are valid. */
+function featureFolders(dir: string, inner = ''): BundledFeatureFolder[] {
   let entries: Dirent[];
   try {
     entries = readdirSync(dir, { withFileTypes: true });
@@ -35,8 +51,8 @@ export function bundledFeatureFolders(dir: string = bundledFeaturesDir()): Bundl
     throw error;
   }
   return entries.filter(folder => folder.isDirectory()).flatMap(folder => {
-    const path = join(dir, folder.name);
+    const path = join(dir, folder.name, inner);
     const entry = BUNDLED_FEATURE_ENTRY_FILES.map(file => join(path, file)).find(isFile);
     return entry ? [{ id: folder.name, path, entry }] : [];
-  }).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  }).sort(byId);
 }
