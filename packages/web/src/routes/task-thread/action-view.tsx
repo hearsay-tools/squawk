@@ -101,7 +101,7 @@ function ActionIntro({ tab, ask, hideHeader }: {
   if (tab.kind === 'todo') return null
   if (tab.kind === 'standalone-ask') return <StandaloneIntro tab={tab} ask={ask} hideHeader={hideHeader} />
   const live = ask && matchesQuestionCardAsk(tab.card, ask) ? ask : undefined
-  const context = tab.view.drawsContent ? undefined : live?.context ?? tab.card.context
+  const context = tab.view.drawsContent ? undefined : tab.card.context
   return (
     <>
       {hideHeader ? <ActionLinksOnly card={tab.card} /> : <ActionHeader card={tab.card} />}

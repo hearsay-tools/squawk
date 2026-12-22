@@ -139,6 +139,7 @@ describe('cardViewFor registry and fallbacks', () => {
   const qCard = makeCard('00000000-0000-4000-8000-000000000101', {
     kind: 'question',
     blocking: true,
+    context: singleAsk.context,
     payload: { askRequestId: singleAsk.id, askSeq: singleAsk.askSeq, questions: singleAsk.questions },
   })
 
@@ -232,6 +233,7 @@ describe('SupervisorCardStack card views and question view', () => {
       kind: 'question',
       blocking: true,
       title: 'Target',
+      context: singleAsk.context,
       payload: { askRequestId: singleAsk.id, askSeq: singleAsk.askSeq, questions: singleAsk.questions },
     })
     const replyDelivery = makeDelivery()
@@ -267,6 +269,7 @@ describe('SupervisorCardStack card views and question view', () => {
       kind: 'question',
       blocking: true,
       title: 'Target · Suites',
+      context: steppedAsk.context,
       payload: { askRequestId: steppedAsk.id, askSeq: steppedAsk.askSeq, questions: steppedAsk.questions },
     })
     const mCard = makeCard(mId, { blocking: true, title: 'Confirm rollback window' })
@@ -323,6 +326,7 @@ describe('SupervisorCardStack card views and question view', () => {
       blocking: false,
       notify: 'always',
       title: 'Target · Suites',
+      context: steppedAsk.context,
       payload: { askRequestId: steppedAsk.id, askSeq: steppedAsk.askSeq, questions: steppedAsk.questions },
     })
     fetchMock.mockResolvedValue(jsonResponse({
@@ -425,6 +429,7 @@ describe('SupervisorCardStack card views and question view', () => {
       kind: 'question',
       blocking: true,
       title: 'Broken view card',
+      context: singleAsk.context,
       payload: { askRequestId: singleAsk.id, askSeq: singleAsk.askSeq, questions: singleAsk.questions },
     })
     const throwingOpen = () => {

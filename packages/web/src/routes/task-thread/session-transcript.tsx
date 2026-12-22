@@ -8,7 +8,7 @@ import { AskAnswers } from './ask-answers'
 
 import type { AgentInput, ApiRun } from '@open-mercato/cezar-api-client'
 import { isOpenCardPhase } from '@open-mercato/cezar-api-client/contract/cards'
-import { matchesQuestionCardAsk, threadAskFromQuestionCard } from '@/components/card-views'
+import { matchesQuestionCardAsk, questionCardAsk, threadAskFromQuestionCard } from '@/components/card-views'
 
 import { groupThreadItems, type ThreadBlock } from './thread-groups'
 import {
@@ -152,7 +152,7 @@ function placeAsk(
 
 /** Collect every open `ThreadAsk` to pin in a read-only transcript: all open `question` cards in
  *  `run.cards` (skipping any whose matching ask in `currentThread` is already resolved, and
- *  preferring the live transcript entry when loaded) plus any uncovered standalone ask. */
+ *  in the place of the live transcript entry when loaded) plus any uncovered standalone ask. */
 function openAsksForPinning(
   run: Pick<ApiRun, 'cards' | 'delegation'>,
   currentThread: ThreadState,
@@ -164,11 +164,10 @@ function openAsksForPinning(
   const pinned: ThreadAsk[] = []
   for (const card of run.cards ?? []) {
     if (!isOpenCardPhase(card.phase)) continue
-    const fromCard = threadAskFromQuestionCard(card, run)
-    if (!fromCard) continue
     const live = transcriptAsks.find((entry) => matchesQuestionCardAsk(card, entry))
     if (live?.resolved) continue
-    pinned.push(live ?? fromCard)
+    const ask = questionCardAsk(card, run, live)
+    if (ask) pinned.push(ask)
   }
   if (pinnedAsk && !pinned.some((entry) => entry.id === pinnedAsk.id || (entry.askSeq !== undefined && entry.askSeq === pinnedAsk.askSeq))) {
     pinned.push(pinnedAsk)

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import type { ApiRun, CardField, CardUiDescriptor, SupervisorCard } from '@open-mercato/cezar-api-client'
 import { RUN_STATUS, makeRunRecord } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { createQueryClient } from '@/api/query-client'
+import { threadAskFromQuestionCard, type CardViewHost } from '@/components/card-views'
 import { resetCardDockMemoryForTests } from '@/lib/card-dock-state'
 import { installApiRoutes, jsonResponse, type InstalledApiRoutes } from '@/test/fetch-routes'
 import { SupervisorCardStack } from './supervisor-card-stack'
@@ -39,13 +40,13 @@ const questionUi: CardUiDescriptor = { view: { id: 'question' }, fields: [], sub
 
 let api: InstalledApiRoutes
 
-function mount(card: SupervisorCard, ui: CardUiDescriptor) {
+function mount(card: SupervisorCard, ui: CardUiDescriptor, host?: CardViewHost) {
   const client = createQueryClient()
   const draw = (next: SupervisorCard, nextUi: CardUiDescriptor) => {
     const run: ApiRun = { ...makeRunRecord({ id: 'run-1', status: RUN_STATUS.waiting, cards: [next] }), cardUis: { [ID]: nextUi } }
     return (
       <MemoryRouter>
-        <QueryClientProvider client={client}><SupervisorCardStack run={run} projectId="acme" /></QueryClientProvider>
+        <QueryClientProvider client={client}><SupervisorCardStack run={run} projectId="acme" host={host} /></QueryClientProvider>
       </MemoryRouter>
     )
   }
@@ -143,6 +144,27 @@ it('drops a chosen option that the question does not offer any more and keeps ty
   expect(screen.queryByText(NOTICE)).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: /Next/ }))
   expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe('After lunch')
+})
+
+it.each<[string, Partial<CardViewHost>]>([
+  ['Session', {}],
+  ['the Needs you tab', { needsYou: { key: 'link', cardId: null, clear: () => {} } }],
+])('draws the changed question and context in %s, not the ones in the transcript', async (_place, host) => {
+  const linked = (labels: string[], context: string, over: Partial<SupervisorCard> = {}) => {
+    const card = question(labels, { context, ...over })
+    return { ...card, payload: { ...card.payload, askSeq: 7, askRequestId: 'ask-1' } }
+  }
+  const card = linked(['East', 'West'], 'Staging is green.')
+  const ask = threadAskFromQuestionCard(card)!
+  const redraw = mount(card, questionUi, { ...host, ask })
+  fireEvent.click(screen.getByRole('button', { name: /East/ }))
+
+  redraw(linked(['North', 'South'], 'Production is green.', { updatedAt: V2 }), questionUi)
+  expect(screen.getByText(NOTICE)).toBeTruthy()
+  expect(screen.getByRole('button', { name: /North/ }).getAttribute('aria-pressed')).toBe('false')
+  expect(screen.queryByRole('button', { name: /East/ })).toBeNull()
+  expect(screen.queryByText('Staging is green.')).toBeNull()
+  if (host.needsYou) expect(screen.getByText('Production is green.')).toBeTruthy()
 })
 
 const toggleField = (label: string): CardField => ({ type: 'toggle', id: 'worktree', label, defaultValue: false })

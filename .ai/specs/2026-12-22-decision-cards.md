@@ -209,6 +209,8 @@ generic grid, the question card and the new views all send it.
   also when the content of a card on the screen changes. It does not show on the first draw or for a
   state change, it does not block the submit, and it does not move the focus. A screen reader hears
   it once. It goes away when the person edits an answer, submits or leaves the card.
+- **One source.** A question card draws the question and the context that the card holds. The
+  transcript keeps the text that was asked first, and gives only the place and the time.
 - **What the person entered.** Typed text stays while a text field with the same id exists. A choice,
   a toggle or an engine pick stays only while its label, description and options are the same; else the field
   takes the new default. A field that the person did not edit always takes the new default, such as
