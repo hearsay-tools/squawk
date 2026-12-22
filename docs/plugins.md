@@ -318,6 +318,23 @@ npm install --save-dev react react-dom react-router @tanstack/react-query @testi
 Use the versions that the cockpit uses. They are in `packages/web/package.json` at the release tag of
 your Squawk version: `https://github.com/hearsay-tools/squawk/blob/v<squawk-version>/packages/web/package.json`.
 
+With Vitest, let it handle the kit in the project that tests the screen:
+
+```ts
+// vitest.config.ts
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  test: {
+    environment: 'jsdom',
+    server: { deps: { inline: [/\/node_modules\/@hearsay-tools\/squawk\//] } },
+  },
+});
+```
+
+Without this setting, Node and Vitest can load two different copies of `react-router`, and then the screen
+under test finds no router.
+
 Use only the names that the entry's declarations contain. At run time,
 `@hearsay-tools/squawk/cockpit-kit/test` also exports `createCockpitTestClient`, `hasUnsentInput` and
 `trackTyping`. They have no declaration and are not part of the stable entry.
