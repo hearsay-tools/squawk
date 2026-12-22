@@ -261,7 +261,7 @@ export async function runMonitoringRow(
   await spec.setup?.(ctx);
   if (!monitoringWebhookFactory) throw new Error('monitoring-turn tests must register a webhook factory via setMonitoringWebhookFactory');
   const hook = monitoringWebhookFactory(store, root);
-  store.updateRun(p.id, { notify: true });
+  store.updateRun(p.id, { pluginOptions: { webhooks: true } });
   try {
     await spec.body(ctx);
     await hook.idle();

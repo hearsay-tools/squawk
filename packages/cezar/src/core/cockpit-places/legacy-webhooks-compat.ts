@@ -5,22 +5,6 @@
  */
 import { cockpitNoteEventSchema, type CockpitNotePayload, type RunEvent } from '@open-mercato/cezar-contract/events';
 
-export const LEGACY_NOTIFY_OPTION_ID = 'notify';
-
-export function ownsLegacyNotifyOption(id: string, bundledFeature: string | undefined): boolean {
-  return id === LEGACY_NOTIFY_OPTION_ID && bundledFeature === 'webhooks';
-}
-
-export function assertLegacyNotifyOptionOwnership(
-  seam: string,
-  id: string,
-  bundledFeature: string | undefined,
-): void {
-  if (id === LEGACY_NOTIFY_OPTION_ID && !ownsLegacyNotifyOption(id, bundledFeature)) {
-    throw new Error(`${seam}: reserved id '${LEGACY_NOTIFY_OPTION_ID}'.`);
-  }
-}
-
 export function isLegacyWebhookEventType(type: string): boolean {
   return type === 'handoff' || type.startsWith('webhook.');
 }

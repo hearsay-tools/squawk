@@ -482,7 +482,7 @@ it('searches archived tasks beyond the recent window by projected custom row-lab
     globalThis.__archivedLabelTargets = {};
     export default function setup(api) {
       api.registerCockpitTaskRowLabel({ id: 'hidden', order: 6, prepare: () => task =>
-        task.notify ? { text: 'Hidden', searchText: 'Invisible', sidebarOnly: true, sidebarMark: true } : null });
+        task.pluginOptions?.webhooks ? { text: 'Hidden', searchText: 'Invisible', sidebarOnly: true, sidebarMark: true } : null });
       api.registerCockpitTaskRowLabel({
         id: 'tier',
         order: 5,
@@ -532,7 +532,7 @@ it('searches archived tasks beyond the recent window by projected custom row-lab
     expect(bySearchText.runs.map(r => r.id)).toEqual([targetB.id]);
     expect(bySearchText.runs[0]?.cockpitRowLabels).toEqual([{ id: 'tier', text: 'VIP', searchText: 'Platinum' }]);
     expect(g.__archivedLabelPrepares).toBe(1);
-    store.updateRun(targetB.id, { notify: true });
+    store.updateRun(targetB.id, { pluginOptions: { webhooks: true } });
     const search = async (q: string) => (await apiRequest(app, `/api/v1/run-summaries/archived?q=${q}`)).json();
     expect(await search('Platinum')).toMatchObject({ runs: [{ cockpitRowLabels: [{ id: 'tier' }, { id: 'hidden', sidebarOnly: true }] }] });
     expect(await search('Invisible')).toMatchObject({ total: 0 });
@@ -858,9 +858,9 @@ it('offers only reachable task destinations, but keeps Stop when a destination d
       entry.webhook = { url: 'https://bot.example/hook?secret=hidden' };
     }, home);
     expect((await items()).badges).toEqual([]);
-    store.updateRun(run.id, { notify: true });
+    store.updateRun(run.id, { pluginOptions: { webhooks: true } });
     expect((await items()).badges).toEqual([{ id: 'notifying-status', order: 10, icon: 'send', tone: 'success', label: 'Notifying Task webhook', title: 'Task webhook: bot.example/hook' }]);
-    store.updateRun(run.id, { notify: undefined });
+    store.updateRun(run.id, { pluginOptions: { webhooks: false } });
     const available = await actions();
     expect(available).toMatchObject([{ id: 'handoff', action: { kind: 'dialog', payload: { mode: 'handoff' } } }]);
     expect(JSON.stringify(available)).not.toContain('secret');
@@ -884,7 +884,7 @@ it('offers only reachable task destinations, but keeps Stop when a destination d
       action: { payload: { multiple: true, destinations: 'Team bot: bot.example/hooks/cez\nOps pager: ops.example/page' } },
     }]);
     expect(JSON.stringify(multiple)).not.toContain('Private');
-    store.updateRun(run.id, { notify: true });
+    store.updateRun(run.id, { pluginOptions: { webhooks: true } });
     expect((await items()).badges).toMatchObject([{ label: 'Notifying Team bot and Ops pager', title: 'Team bot: bot.example/hooks/cez; Ops pager: ops.example/page' }]);
     expect((await actions())?.map(a => a.id)).toEqual(['handoff-note', 'handoff-stop']);
     await mergeWriteWorkspaceConfig(config => {
@@ -898,7 +898,7 @@ it('offers only reachable task destinations, but keeps Stop when a destination d
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ providerId: 'webhooks' }),
     });
     expect(res.status).toBe(200);
-    expect(store.getRun(run.id)?.notify).toBeUndefined();
+    expect(store.getRun(run.id)?.pluginOptions).toEqual({ webhooks: false });
     expect(store.eventLog.readEvents(run.id)).toContainEqual(expect.objectContaining({ type: 'cockpit.note', text: 'Stopped notifying the webhook', evidence: { type: 'handoff', notify: false } }));
   } finally { store.close(); }
 });
@@ -930,7 +930,7 @@ it('delivers non-webhooks new-task option values to the plugin at task start, pe
       });
       api.onRunLifecycle({
         'run.created': ({ run }) => {
-          received.push({ id: run.id, pluginOptions: run.pluginOptions ?? null, notify: run.notify ?? null });
+          received.push({ id: run.id, pluginOptions: run.pluginOptions ?? null });
         },
       });
       api.registerCockpitTaskBadge({
@@ -950,10 +950,9 @@ it('delivers non-webhooks new-task option values to the plugin at task start, pe
       pluginOptions: { 'notes-auto': true, 'notes-strict': false },
     });
     expect(created.pluginOptions).toEqual({ 'notes-auto': true, 'notes-strict': false });
-    expect(created.notify).toBeUndefined();
 
-    const received = await (await apiRequest(app, '/api/v1/notes/received')).json() as Array<{ id: string; pluginOptions: Record<string, boolean> | null; notify: boolean | null }>;
-    expect(received).toContainEqual({ id: created.id, pluginOptions: { 'notes-auto': true, 'notes-strict': false }, notify: null });
+    const received = await (await apiRequest(app, '/api/v1/notes/received')).json() as Array<{ id: string; pluginOptions: Record<string, boolean> | null }>;
+    expect(received).toContainEqual({ id: created.id, pluginOptions: { 'notes-auto': true, 'notes-strict': false } });
 
     const items = await (await apiRequest(app, `/api/v1/runs/${created.id}/cockpit-items`)).json() as { badges: Array<{ label: string }> };
     expect(items.badges).toMatchObject([{ label: 'Auto notes on' }]);

@@ -10,7 +10,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RunStore, type RunRecord } from '../runs/store.ts';
+import { RunStore } from '../runs/store.ts';
 import type { RunManager, StartRunInput } from '../workflows/run.ts';
 import { clearProjectProbeCache, registerProject } from '../workspace/projects.ts';
 import { loadWorkspaceConfig, mergeWriteWorkspaceConfig } from '../workspace/config.ts';
@@ -189,8 +189,8 @@ describe('task webhook API', () => {
     const start = (body: Record<string, unknown>) =>
       send('/api/v1/runs', 'POST', { task: 'do it', workflow: 'quick-task', ...body });
 
-    it('answers 400 with a hint for an explicit notify:true on a project without a webhook', async () => {
-      const res = await start({ pluginOptions: { notify: true } });
+    it('answers 400 with a hint for an explicit webhooks option on a project without a webhook', async () => {
+      const res = await start({ pluginOptions: { webhooks: true } });
       expect(res.status).toBe(400);
       expect(String(res.body.error)).toContain('no task webhook');
       expect(String(res.body.error)).toContain('Settings → General → Webhooks');
@@ -204,25 +204,25 @@ describe('task webhook API', () => {
       const options = await response.text();
       expect(options).toContain('bot.example/hook');
       expect(options).not.toMatch(/private|secret-token/);
-      const result = await send('/api/v1/runs', 'POST', { task: 'do it', workflow: 'quick-task', pluginOptions: { notify: true } }, { providerAuth: connectedProviderAuth() });
+      const result = await send('/api/v1/runs', 'POST', { task: 'do it', workflow: 'quick-task', pluginOptions: { webhooks: true } }, { providerAuth: connectedProviderAuth() });
       expect(result.status, String(result.body.error)).toBe(201);
       await waitForWebhookIdle(store);
       expect(posted).toHaveLength(1);
       expect(posted[0]!.body.event).toBe('task.subscribed');
     });
 
-    it('persists notify on the record when the project has a webhook', async () => {
+    it('persists the webhooks option on the record when the project has a webhook', async () => {
       await setWebhook({ url: 'https://bot.example/hook', token: 't' });
-      const res = await start({ pluginOptions: { notify: true } });
+      const res = await start({ pluginOptions: { webhooks: true } });
       expect(res.status).toBe(201);
-      expect(started[0]!.pluginOptions?.notify).toBe(true);
-      expect((res.body as unknown as RunRecord).notify).toBe(true);
+      expect(started[0]!.pluginOptions).toEqual({ webhooks: true });
+      expect(res.body.pluginOptions).toEqual({ webhooks: true });
     });
 
-    it('leaves notify off when the body says nothing', async () => {
+    it('leaves the webhooks option absent when the body says nothing', async () => {
       const res = await start({});
       expect(res.status).toBe(201);
-      expect((res.body as unknown as RunRecord).notify).toBeUndefined();
+      expect(res.body.pluginOptions).toBeUndefined();
     });
   });
 
@@ -234,7 +234,7 @@ describe('task webhook API', () => {
       const { id } = run();
       const res = await send(`/api/v1/runs/${id}/notify`, 'POST', { notify: true, message: 'take over from here' });
       expect(res.status).toBe(200);
-      expect(res.body.notify).toBe(true);
+      expect(res.body.pluginOptions).toEqual({ webhooks: true });
       // The webhook log row is written after the response, so wait for it.
       await vi.waitFor(() => expect(store.eventLog.readEvents(id).flatMap(localEvidence).some((event) => event.type === 'webhook.dry-run')).toBe(true), { timeout: HANG_GUARD_MS });
       const events = store.eventLog.readEvents(id);
@@ -310,11 +310,22 @@ describe('task webhook API', () => {
     it('turns notify off in any state and records it', async () => {
       await setWebhook({ url: 'https://bot.example/hook', token: 't' });
       const { id } = run();
-      setRunStatus(store, id, RUN_STATUS.done, { notify: true });
+      setRunStatus(store, id, RUN_STATUS.done, { pluginOptions: { webhooks: true } });
       const res = await send(`/api/v1/runs/${id}/notify`, 'POST', { notify: false });
       expect(res.status).toBe(200);
-      expect(store.getRun(id)?.notify).toBeUndefined();
+      expect(store.getRun(id)?.pluginOptions).toEqual({ webhooks: false });
       expect(store.eventLog.readEvents(id).flatMap(localEvidence).find((event) => event.type === 'handoff')).toMatchObject({ notify: false });
+    });
+
+    it('refuses to subscribe a task that has no room for one more option, and changes nothing', async () => {
+      await setWebhook({ url: 'https://bot.example/hook', token: 't' });
+      const { id } = run();
+      const full = Object.fromEntries(Array.from({ length: 32 }, (_, i) => [`option-${i}`, true]));
+      store.updateRun(id, { pluginOptions: full });
+      const res = await send(`/api/v1/runs/${id}/notify`, 'POST', { notify: true });
+      expect(res).toMatchObject({ status: 400, body: { error: expect.stringContaining('32 options') } });
+      expect(store.getRun(id)?.pluginOptions).toEqual(full);
+      expect(store.eventLog.readEvents(id)).toEqual([]);
     });
 
     it('answers 400 without a webhook, 404 for an unknown run, 400 for a bad body', async () => {
@@ -338,7 +349,7 @@ describe('task webhook API', () => {
       try {
         if (!server.listening) await once(server, 'listening');
         const port = (server.address() as AddressInfo).port;
-        const run = store.createRun({ title: 't', workflow: 'quick-task', task: 't', pluginOptions: { notify: true }, steps: [] });
+        const run = store.createRun({ title: 't', workflow: 'quick-task', task: 't', pluginOptions: { webhooks: true }, steps: [] });
         await waitForWebhookIdle(store);
         expect(posted[0]!.body.url).toBe(`http://127.0.0.1:${port}/p/${projectId}/tasks/${run.id}`);
       } finally {

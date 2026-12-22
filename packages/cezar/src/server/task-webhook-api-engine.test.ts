@@ -81,7 +81,7 @@ describe('task webhook API (run engine)', () => {
         // is exactly what an opted-in bot is waiting for.
         mkdirSync(join(other, '.ai/squawk'), { recursive: true });
         seedRuns(join(other, '.ai/squawk'), [{
-          id: 'live', title: 'live', task: 'live', workflow: 'quick-task', status: RUN_STATUS.running, notify: true,
+          id: 'live', title: 'live', task: 'live', workflow: 'quick-task', status: RUN_STATUS.running, pluginOptions: { webhooks: true },
           createdAt: '2026-09-25T10:00:00.000Z', tokensUsed: 0, archived: false, steps: [],
         }]);
         const entry = await registerProject(other, undefined, testHome());

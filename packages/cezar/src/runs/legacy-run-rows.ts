@@ -11,6 +11,21 @@ export function upgradeLegacyRunRow(row: Record<string, unknown>): void {
   upgradeLegacyWorkflowCursor(row);
   upgradeLegacyDoneAccepted(row);
   upgradeRemovedRunner(row);
+  upgradeLegacyNotify(row);
+}
+
+/**
+ * A row or stored summary that an older Squawk saved with `notify: true` reads as the task option
+ * `webhooks`. An option that the row has already wins, so a stop after the upgrade stays a stop. The
+ * old field is left in place: no schema reads it, and the row keeps it (raw-record.ts), so an older
+ * Squawk still finds it. `pluginOptions.notify` of a preview build is not read: that build did not
+ * change it when the user stopped the deliveries.
+ */
+export function upgradeLegacyNotify(row: Record<string, unknown>): void {
+  if (row.notify !== true) return;
+  const options = row.pluginOptions ?? {};
+  if (typeof options !== 'object' || Array.isArray(options) || Object.hasOwn(options, 'webhooks')) return;
+  row.pluginOptions = { ...options, webhooks: true };
 }
 
 /** Runners Squawk no longer ships (hearsay-tools/squawk#3715). A run saved on one still opens,

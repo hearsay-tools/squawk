@@ -17,8 +17,15 @@ export function summaryOf(names: string[]) {
     : `${names[0]}, ${names[1]} and ${names.length === 3 ? names[2] : `${names.length - 2} more`}`;
 }
 
+/** The task option that turns deliveries on for a task. A saved task keeps it in `pluginOptions`. */
+export const WEBHOOKS_OPTION = 'webhooks';
+
+export function notifies(run: { readonly pluginOptions?: Readonly<Record<string, boolean>> | undefined }): boolean {
+  return run.pluginOptions?.[WEBHOOKS_OPTION] === true;
+}
+
 export const notifyOption: CockpitNewTaskOptionDefinition = {
-  id: 'notify', group: 'run', order: 10,
+  id: WEBHOOKS_OPTION, group: 'run', order: 10,
   async describe(project) {
     const targets = await destinations(project);
     if (!targets.length) return null;

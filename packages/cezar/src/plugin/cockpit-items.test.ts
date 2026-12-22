@@ -543,14 +543,14 @@ it('isolates failed actions and times out reads and dispatch after five seconds'
   } finally { vi.useRealTimers(); }
 });
 
-it('stages new-task options atomically, reserves notify and seals the registry', async () => {
+it('stages new-task options atomically, reserves no id and seals the registry', async () => {
   const { runPluginSetup, sealCockpitPlaces } = await fresh();
   const option = { id: 'notes', order: 1, group: 'run', describe: () => null } as const;
   await expect(runPluginSetup(api => {
     api.registerCockpitNewTaskOption(option);
     api.registerCockpitNewTaskOption(option);
   })).rejects.toThrow(/duplicate/);
-  await expect(runPluginSetup(api => api.registerCockpitNewTaskOption({ ...option, id: 'notify' }), { pluginName: 'webhooks' })).rejects.toThrow(/reserved/);
+  await runPluginSetup(api => api.registerCockpitNewTaskOption({ ...option, id: 'notify' }));
   await expect(runPluginSetup(api => api.registerCockpitNewTaskOption({ ...option, order: 1.1 }))).rejects.toThrow();
   await runPluginSetup(api => api.registerCockpitNewTaskOption(option));
   await expect(runPluginSetup(api => api.registerCockpitNewTaskOption(option))).rejects.toThrow();
@@ -573,7 +573,7 @@ it('limits ordered options after isolating disabled, malformed, throwing and slo
   });
   await runPluginSetup(api => {
     api.registerCockpitNewTaskOption({ ...option, id: 'notify' });
-  }, { bundledFeature: 'webhooks' });
+  });
   sealCockpitPlaces();
   const cockpit = createCockpitPlaces({ env: {} });
   vi.useFakeTimers();
@@ -585,11 +585,10 @@ it('limits ordered options after isolating disabled, malformed, throwing and slo
     expect(await refusal).toMatchObject({ status: 400 });
     expect(await cockpit.validateNewTaskOptions(project, { disabled: false })).toMatchObject({ status: 400 });
     expect(await cockpit.validateNewTaskOptions(project, { zz: true })).toEqual({ status: 400, error: 'refused' });
-    expect(initialRunOptions(undefined)).toEqual({});
-    expect(initialRunOptions({})).toEqual({});
-    expect(initialRunOptions({ zz: true, r: false })).toEqual({ pluginOptions: { zz: true, r: false } });
-    expect(initialRunOptions({ notify: true })).toEqual({ pluginOptions: { notify: true }, notify: true });
-    expect(initialRunOptions({ notify: false })).toEqual({ pluginOptions: { notify: false } });
+    expect(initialRunOptions(undefined)).toBeUndefined();
+    expect(initialRunOptions({})).toBeUndefined();
+    expect(initialRunOptions({ zz: true, r: false })).toEqual({ zz: true, r: false });
+    expect(initialRunOptions({ notify: true })).toEqual({ notify: true });
     expect(() => initialRunOptions({ ghost: true })).toThrow(/Invalid task option: ghost/);
     expect(() => initialRunOptions({ zz: 'yes' as unknown as boolean })).toThrow(/Invalid task option: zz/);
   } finally { vi.useRealTimers(); }

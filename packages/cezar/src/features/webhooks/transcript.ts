@@ -1,6 +1,6 @@
 import type { CockpitTranscriptEventDefinition, ServerProjectHandle } from '@hearsay-tools/squawk/plugin';
 import { cockpitNoteEventSchema, type CockpitNotePayload, type RunEvent } from '@hearsay-tools/squawk/plugin/contract/events';
-import { singleLine } from './new-task-option.ts';
+import { singleLine, WEBHOOKS_OPTION } from './new-task-option.ts';
 
 type Evidence = { type: string; [key: string]: unknown };
 const NOTE_LIMIT = 2000;
@@ -147,7 +147,11 @@ export async function appendHandoff(store: Store, id: string, notify: boolean, m
 }
 
 function writeHandoff(store: Store, id: string, notify: boolean, previous: boolean, message?: string) {
-  const run = store.updateRun(id, { notify: notify ? true : undefined });
+  const options = store.getRun(id)?.pluginOptions;
+  // A task without the option has nothing to turn off, so its record stays as it is.
+  const run = notify || options?.[WEBHOOKS_OPTION] !== undefined
+    ? store.updateRun(id, { pluginOptions: { ...options, [WEBHOOKS_OPTION]: notify } })
+    : store.getRun(id);
   if (!run) return undefined;
   const evidence = { type: 'handoff', notify, ...(message === undefined ? {} : { message }) };
   store.eventLog.appendEvent(id, { type: 'cockpit.note', ...handoff(notify, previous, message), evidence });

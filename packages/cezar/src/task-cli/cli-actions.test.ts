@@ -119,9 +119,9 @@ describe('cez task', () => {
       expect(await run(['notify', child])).toBe(64);
       expect(last()).toMatchObject({ code: 'invalid_input', parentId: parent });
       expect(last().error).toContain(`${productIdentity().command} task notify ${parent}`);
-      expect(ctx.store.getRun(child)?.notify).not.toBe(true);
+      expect(ctx.store.getRun(child)?.pluginOptions?.webhooks).not.toBe(true);
       // --off still undoes a subscription made before this guard existed.
-      ctx.store.updateRun(child, { notify: true });
+      ctx.store.updateRun(child, { pluginOptions: { webhooks: true } });
       expect(await run(['notify', child, '--off'])).toBe(0);
       expect(last()).toEqual({ id: child, notify: false });
     });
@@ -132,7 +132,7 @@ describe('cez task', () => {
       const child = worker(parent);
       expect(await run(['send', child, 'more', '--notify'])).toBe(64);
       expect(last()).toMatchObject({ code: 'invalid_input', parentId: parent });
-      expect(ctx.store.getRun(child)?.notify).not.toBe(true);
+      expect(ctx.store.getRun(child)?.pluginOptions?.webhooks).not.toBe(true);
       expect(ctx.store.getRun(child)?.queuedMessages ?? []).toEqual([]);
     });
 
@@ -141,7 +141,7 @@ describe('cez task', () => {
       const id = await start();
       expect(await run(['send', id, 'more', '--notify'])).toBe(0);
       expect(last()).toMatchObject({ id, notify: true });
-      expect(ctx.store.getRun(id)?.notify).toBe(true);
+      expect(ctx.store.getRun(id)?.pluginOptions?.webhooks).toBe(true);
     });
 
     it('stops a run', async () => {

@@ -8,7 +8,6 @@ export interface CockpitTaskSummary {
   readonly id: string;
   readonly status: string;
   readonly archived: boolean;
-  readonly notify?: boolean | undefined;
   readonly pluginOptions?: Readonly<Record<string, boolean>> | undefined;
   readonly automationId?: string | undefined;
 }
@@ -44,7 +43,6 @@ export function freezeTaskSummary(run: CockpitTaskInput): Readonly<CockpitTaskSu
     status: run.status,
     archived: run.archived,
     automationId,
-    ...(run.notify !== undefined ? { notify: run.notify } : {}),
     ...(pluginOptions ? { pluginOptions } : {}),
   });
 }

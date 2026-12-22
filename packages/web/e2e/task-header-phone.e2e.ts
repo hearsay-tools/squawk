@@ -74,10 +74,10 @@ beforeAll(async () => {
     run('plain'),
     run('idle', { worktreePath: root }),
     run('served', { worktreePath: root, ...served }),
-    run('notifying', { worktreePath: root, ...served, notify: true }),
-    run('facts', { worktreePath: root, ...served, notify: true, ...facts() }),
+    run('notifying', { worktreePath: root, ...served, pluginOptions: { webhooks: true } }),
+    run('facts', { worktreePath: root, ...served, pluginOptions: { webhooks: true }, ...facts() }),
     // A long waiting status beside Preview and the notifying mark: the pill truncates.
-    run('waiting', { worktreePath: root, ...served, notify: true, ...waiting() }),
+    run('waiting', { worktreePath: root, ...served, pluginOptions: { webhooks: true }, ...waiting() }),
     run('handoff', { worktreePath: root }),
     run('rename', { worktreePath: root }),
   ])
@@ -429,7 +429,7 @@ describe('the phone run actions menu (hearsay-tools/squawk#4581)', () => {
     settledDialog('Hand off to webhook')
     browser.click('[data-action="handoff-submit"]')
     browser.waitForFunction(`document.querySelector('${NOTIFYING}')?.getAttribute('aria-label') === 'Notifying Ops bot' && document.querySelector('[data-slot="handoff-dialog"]') === null`)
-    expect((await getJson<RunRecord>(`${baseUrl}/api/v1/p/${project}/runs/handoff`)).notify).toBe(true)
+    expect((await getJson<RunRecord>(`${baseUrl}/api/v1/p/${project}/runs/handoff`)).pluginOptions?.webhooks).toBe(true)
     expect(measure().notifying).toBe('Notifying Ops bot')
 
     expect(openMenu().map(i => i.text)).toEqual(expect.arrayContaining(['Send a note…', 'Stop notifying']))
@@ -442,8 +442,8 @@ describe('the phone run actions menu (hearsay-tools/squawk#4581)', () => {
     openMenu()
     browser.click(item('handoff-stop'))
     browser.waitForFunction(`document.querySelector('${NOTIFYING}') === null`)
-    // The store leaves `notify` out once it is off.
-    expect((await getJson<RunRecord>(`${baseUrl}/api/v1/p/${project}/runs/handoff`)).notify ?? false).toBe(false)
+    // The store keeps the option, set to off.
+    expect((await getJson<RunRecord>(`${baseUrl}/api/v1/p/${project}/runs/handoff`)).pluginOptions?.webhooks).toBe(false)
   })
 
   it('renames the task from the menu', async () => {

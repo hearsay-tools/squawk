@@ -23,3 +23,13 @@ it('persists bounded pluginOptions on RunRecord and projects them onto RunSummar
   expect(runRecordSchema.safeParse({ ...base, pluginOptions: { 'bad key': true } }).success).toBe(false);
   expect(runRecordSchema.safeParse({ ...base, pluginOptions: { custom: 'yes' } }).success).toBe(false);
 });
+
+it('saves up to 32 options on a task and its summary, twice what a start may send', () => {
+  const base = makeRunRecord();
+  const options = Object.fromEntries(Array.from({ length: 32 }, (_, i) => [`test-${i}`, true]));
+  expect(runRecordSchema.parse({ ...base, pluginOptions: options }).pluginOptions).toEqual(options);
+  expect(runSummarySchema.parse(toRunSummary({ ...base, pluginOptions: options })).pluginOptions).toEqual(options);
+  for (const schema of [runRecordSchema, runSummarySchema]) {
+    expect(schema.safeParse({ ...toRunSummary(base), pluginOptions: { ...options, extra: true } }).success).toBe(false);
+  }
+});

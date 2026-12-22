@@ -15,7 +15,7 @@ import { applyContrastQaVariant, contrastSampleExpression, restoreContrastQaDefa
 // "Hand off" (#589) against the real server: the project webhook is created through the same
 // POST the settings page sends (hearsay-tools/cezarion#1576), the run actions menu opens the dialog at every width (a bottom
 // sheet at 360px; hearsay-tools/squawk#4694), and
-// the hand-off lands as `notify: true` plus a thread line. HSQ_DRY_RUN=1 (fixtureServeEnv) means
+// the hand-off lands as `pluginOptions.webhooks: true` plus a thread line. HSQ_DRY_RUN=1 (fixtureServeEnv) means
 // the delivery is logged as a run event and nothing leaves the machine.
 let browser: AgentBrowser
 let server: ChildProcess
@@ -146,7 +146,7 @@ describe('Hand off to webhook', () => {
     browser.waitForFunction(`document.querySelector('[data-slot="run-actions-menu"]') === null`)
 
     const run = await getJson<RunRecord>(`${baseUrl}/api/v1/p/${project}/runs/desktop`)
-    expect(run.notify).toBe(true)
+    expect(run.pluginOptions?.webhooks).toBe(true)
   })
 
   it('adds and removes the sidebar glyph live, through the run SSE, with no reload (#729)', async () => {
@@ -203,7 +203,7 @@ describe('Hand off to webhook', () => {
         // The list asks for its window (\`?archived=recent\`, #864): match the path, not the URL.
         if (!window.__offListHeld && new URL(url, location.href).pathname.endsWith('/run-summaries')) {
           const rows = await response.clone().json();
-          if (!window.__offListHeld && rows.some(row => row.id === 'desktop' && row.notify !== true)) {
+          if (!window.__offListHeld && rows.some(row => row.id === 'desktop' && row.pluginOptions?.webhooks !== true)) {
             window.__offListHeld = true;
             await new Promise(resolve => { window.__releaseOffList = resolve; });
             window.__offListReleased = true;
@@ -222,7 +222,7 @@ describe('Hand off to webhook', () => {
       browser.waitForFunction(`window.__offListReleased === true && window.__cezIdle === true`)
       expect(waitForSettledSample(browser, `${glyph} !== null`)).toBe(true)
       const stored = await getJson<RunRecord>(`${baseUrl}/api/v1/p/${project}/runs/desktop`)
-      expect(stored.notify).toBe(true)
+      expect(stored.pluginOptions?.webhooks).toBe(true)
     } finally {
       browser.evaluate(`(() => { window.__releaseOffList?.(); window.fetch = window.__handoffFetch; })()`)
     }

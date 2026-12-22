@@ -26,16 +26,14 @@ describe('clientRequestHash', () => {
 
   it.each([
     ['generateFollowups', false], ['todoId', 't1'], ['variants', 1], ['clientRequestId', '0b0f9a4e-8c1e-4b8a-9a52-4b3f1d0c9e11'],
-    // Mutable after start through POST /runs/:id/notify (#589), so a retry must not conflict on it.
-    ['notify', true],
   ])('ignores %s', (key, value) => {
     expect(clientRequestHash({ ...base, [key]: value } as Parameters<typeof clientRequestHash>[0])).toBe(clientRequestHash(base));
   });
 
   it('hashes supplied plugin choices independently of key order and mutable run state', () => {
-    const request = { ...base, pluginOptions: { notify: true, extra: false } };
-    expect(clientRequestHash(request)).toBe(clientRequestHash({ ...base, notify: false, pluginOptions: { extra: false, notify: true } }));
-    expect(clientRequestHash(request)).not.toBe(clientRequestHash({ ...base, pluginOptions: { notify: false, extra: false } }));
+    const request = { ...base, pluginOptions: { webhooks: true, extra: false } };
+    expect(clientRequestHash(request)).toBe(clientRequestHash({ ...base, pluginOptions: { extra: false, webhooks: true } }));
+    expect(clientRequestHash(request)).not.toBe(clientRequestHash({ ...base, pluginOptions: { webhooks: false, extra: false } }));
     expect(clientRequestHash(request)).not.toBe(clientRequestHash(base));
   });
 

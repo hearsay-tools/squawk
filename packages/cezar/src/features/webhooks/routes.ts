@@ -1,6 +1,8 @@
+import { WEBHOOKS_OPTION } from './new-task-option.ts';
 import { appendHandoff } from './transcript.ts';
 import { runIdParamSchema } from '@hearsay-tools/squawk/plugin/contract/events';
 import { notifyRunInputSchema } from '@hearsay-tools/squawk/plugin/contract/run-requests';
+import { pluginOptionsSchema } from '@hearsay-tools/squawk/plugin/contract/runs';
 import type { ServerProjectHandle } from '@hearsay-tools/squawk/plugin';
 import { randomUUID } from 'node:crypto';
 import { createProjectRoutes, createWorkspaceRoutes, jsonZodValidator, paramZodValidator } from '@hearsay-tools/squawk/plugin/feature';
@@ -57,6 +59,9 @@ export const WEBHOOKS_LOCATION = 'Settings → General → Webhooks';
 export const NO_WEBHOOK_ERROR =
   `this project has no task webhook — add a webhook with Task notifications on in ${WEBHOOKS_LOCATION}, or start without notify`;
 
+/** One option more would make the saved task unreadable. */
+const TOO_MANY_OPTIONS_ERROR = 'this task already has 32 options, the most a task can have, so it cannot notify a webhook';
+
 export async function destinations(project: Pick<ServerProjectHandle, 'id' | 'root' | 'home'>) {
   return taskWebhookList(await registryEntry(project.id, project.root, project.home).catch(() => undefined));
 }
@@ -74,8 +79,10 @@ export function createAgentWebhooksRoutes(deps: AgentWebhooksRouteDeps) {
       const project = c.get('project');
       const { id } = c.req.valid('param');
       const { notify, message } = c.req.valid('json');
-      if (!project.store.getRun(id)) return c.json({ error: 'not found' }, 404);
+      const saved = project.store.getRun(id);
+      if (!saved) return c.json({ error: 'not found' }, 404);
       if (notify && !(await destinations(project)).length) return c.json({ error: NO_WEBHOOK_ERROR }, 400);
+      if (notify && !pluginOptionsSchema.safeParse({ ...saved.pluginOptions, [WEBHOOKS_OPTION]: true }).success) return c.json({ error: TOO_MANY_OPTIONS_ERROR }, 400);
       const run = await setNotification(project, id, notify, message);
       return run ? c.json(run) : c.json({ error: 'not found' }, 404);
     })

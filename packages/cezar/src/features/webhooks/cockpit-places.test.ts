@@ -22,7 +22,7 @@ const run = (notify?: boolean) => ({
   id: 'r1',
   status: RUN_STATUS.running,
   archived: false,
-  ...(notify === undefined ? {} : { notify }),
+  ...(notify === undefined ? {} : { pluginOptions: { webhooks: notify } }),
 });
 
 function registeredPlaces() {

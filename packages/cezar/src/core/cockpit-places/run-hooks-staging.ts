@@ -7,7 +7,6 @@ import {
 } from '@open-mercato/cezar-contract/cockpit-items';
 import { runPluginSeamAsync, warnPluginOnce, withPluginTimeout } from '../registry.ts';
 import {
-  assertLegacyNotifyOptionOwnership,
   isAllowedLegacyWebhookEventType,
   isLegacyWebhookEventType,
 } from './legacy-webhooks-compat.ts';
@@ -61,8 +60,7 @@ export function prepareRunHookPlaces(
 ): () => void {
   const pendingOptions = new Map<string, RegisteredNewTaskOptionEntry>();
   for (const raw of optionDefs) {
-    const entry: RegisteredNewTaskOptionEntry = { ...newTaskOptionDefinitionSchema.parse(raw), bundledFeature, pluginName };
-    assertLegacyNotifyOptionOwnership(NEW_TASK_OPTIONS_SEAM, entry.id, bundledFeature);
+    const entry: RegisteredNewTaskOptionEntry = { ...newTaskOptionDefinitionSchema.parse(raw), pluginName };
     newTaskOptionProviders.check(entry.id, entry);
     if (pendingOptions.has(entry.id)) throw new Error(`${NEW_TASK_OPTIONS_SEAM}: duplicate option '${entry.id}'.`);
     pendingOptions.set(entry.id, entry);

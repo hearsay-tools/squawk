@@ -55,7 +55,7 @@ beforeAll(async () => {
       task: 'Seeded notify task',
       status: RUN_STATUS.running,
       pinned: true,
-      notify: true,
+      pluginOptions: { webhooks: true },
     }),
   ])
 

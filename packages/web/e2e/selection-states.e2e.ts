@@ -43,7 +43,7 @@ beforeAll(async () => {
     // One reference, on the row this spec hovers: the pointer path keeps it a real link (#617 01b).
     ...(id === 'two' ? ({ referencedPullRequestUrl: 'https://github.com/o/r/pull/594' } satisfies Partial<RunRecord>) : {}),
     // #729: both rows are handed off, so the glyph is sampled on the selected and the hover fill.
-    notify: true,
+    pluginOptions: { webhooks: true },
   } satisfies Partial<RunRecord>)),
     fin,
     // The same run, read and pinned: the open task outside Needs you, which takes the neutral selected fill.

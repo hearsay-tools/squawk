@@ -5,7 +5,7 @@ import { annotation, functionTypes, keyOf, parameterOwner, unwrap, walk } from '
 const rawFields = new Set('workflow workflowDef input runner defaultRunner systemPrompt model effort agentProfile profileId account grants prompt task images taskImages stackedImages queuedMessages continuationMessage sessionTransport skill catalog worktreeSetup'.split(' '));
 const fieldGroups: [Family, Set<string>][] = [
   ['source', rawFields],
-  ['input', new Set('worktree autonomous archiveWhenDone autoMergePr notify automation automationTrigger persistedImages persistedAttachments'.split(' '))],
+  ['input', new Set('worktree autonomous archiveWhenDone autoMergePr automation automationTrigger persistedImages persistedAttachments'.split(' '))],
   ['workflow', new Set(['steps', 'name'])],
   ['step', new Set(['allowedTools', 'bashAllowlist'])],
   ['config', new Set(['baseBranch', 'worktreeSetup', 'defaultRunner', 'systemPrompt'])],

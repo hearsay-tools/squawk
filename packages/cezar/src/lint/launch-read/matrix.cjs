@@ -39,7 +39,7 @@ const functions = {
   class_setter: (type, body) => `function outer(source: ${type}) { class Holder { set selected(value: unknown) { ${body} } } }`,
 };
 const fields = {
-  StartRunInput: 'task model effort runner agentProfile images systemPrompt worktree autonomous archiveWhenDone autoMergePr notify stackedImages persistedImages persistedAttachments automation automationTrigger',
+  StartRunInput: 'task model effort runner agentProfile images systemPrompt worktree autonomous archiveWhenDone autoMergePr stackedImages persistedImages persistedAttachments automation automationTrigger',
   WorkflowDef: 'steps name',
   WorkflowStepDef: 'model effort runner agentProfile prompt skill allowedTools bashAllowlist',
   WorkerStepIdentity: 'grants account model effort',

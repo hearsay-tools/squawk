@@ -23,7 +23,7 @@ beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'task-actions-'))
   const env = fixtureServeEnv(root)
   installTaskActions(Home.sandbox(env.HSQ_HOME!).plugins)
-  seedRuns(root, [{ id: 'notes', status: RUN_STATUS.done, title: 'Draft task' }, { id: 'updates', status: RUN_STATUS.done, notify: true }])
+  seedRuns(root, [{ id: 'notes', status: RUN_STATUS.done, title: 'Draft task' }, { id: 'updates', status: RUN_STATUS.done, pluginOptions: { webhooks: true } }])
   server = spawnFixtureServer([squawkCli, 'serve', '--repo', root, '--port', '0', '--no-open'], { env, stdio: 'ignore' })
   const origin = await waitForFixtureServer(server)
   const project = await bootProjectId(origin)

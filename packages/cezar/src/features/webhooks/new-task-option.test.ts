@@ -72,6 +72,6 @@ it('describes the Notify option for task webhooks, strips credentials and query 
   expect(legacy?.titleOn).toBe('Status changes go to Task webhook (bot.example/legacy)');
   expect(JSON.stringify(legacy)).not.toContain('secret');
 
-  expect(notifyOption.id).toBe('notify');
+  expect(notifyOption.id).toBe('webhooks');
   expect(notifyOption).not.toHaveProperty('onRunStart');
 });

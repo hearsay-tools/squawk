@@ -251,7 +251,7 @@ describe('cez task', () => {
     it('does not opt in on a project without a webhook, and prints notify:false (#589)', async () => {
       const id = await start();
       expect(last().notify).toBe(false);
-      expect(ctx.store.getRun(id)?.notify).toBeUndefined();
+      expect(ctx.store.getRun(id)?.pluginOptions?.webhooks).toBeUndefined();
     });
 
     it('refuses an explicit --notify on a project without a webhook with the hint, exit 2', async () => {
@@ -264,7 +264,7 @@ describe('cez task', () => {
       const args = ['start', 'do it', '--request-id', '2b7e1c9a-5d4f-4a3b-8c2d-1e0f9a8b7c6d'];
       expect(await run([...args, '--notify'])).toBe(0);
       const id = last().id as string;
-      ctx.store.updateRun(id, { notify: undefined });
+      ctx.store.updateRun(id, { pluginOptions: { webhooks: false } });
       expect(await run([...args, '--notify'])).toBe(0);
       expect(last()).toMatchObject({ id, created: false, notify: false });
       expect(await run([...args, '--no-notify'])).toBe(2);
@@ -279,13 +279,13 @@ describe('cez task', () => {
       const startWith = (flags: string[]) => runTaskCommand(['start', 'do it', ...flags], {}, discovered);
       expect(await startWith([])).toBe(0);
       expect(last().notify).toBe(false);
-      expect(ctx.store.getRun(last().id as string)?.notify).toBeUndefined();
+      expect(ctx.store.getRun(last().id as string)?.pluginOptions?.webhooks).toBeUndefined();
       expect(await startWith(['--notify'])).toBe(0);
       expect(last().notify).toBe(true);
-      expect(ctx.store.getRun(last().id as string)?.notify).toBe(true);
+      expect(ctx.store.getRun(last().id as string)?.pluginOptions?.webhooks).toBe(true);
       expect(await startWith(['--no-notify'])).toBe(0);
       expect(last().notify).toBe(false);
-      expect(ctx.store.getRun(last().id as string)?.notify).toBeUndefined();
+      expect(ctx.store.getRun(last().id as string)?.pluginOptions?.webhooks).toBeUndefined();
     });
 
 

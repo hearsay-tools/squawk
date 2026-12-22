@@ -1,3 +1,4 @@
+import { notifies } from './new-task-option.ts';
 import { deliveryNote, handoffEvidence } from './transcript.ts';
 import { projectPaths } from '../../project-paths.ts';
 import { productEnv } from '../../core/product-env.ts';
@@ -205,7 +206,7 @@ export class TaskWebhook {
   }
 
   /** The hand-off delivery (`POST /runs/:id/notify` turning notify on). A run created with
-   *  `notify: true` gets the same delivery from `created`. */
+   *  the option on gets the same delivery from `created`. */
   subscribed(runId: string, message?: string): void {
     const run = this.store.getRun(runId);
     if (!run) return;
@@ -222,12 +223,12 @@ export class TaskWebhook {
   /** A run created opted in (the New task toggle, `cez task start`) announces itself once, as
    *  `POST /runs/:id/notify` does, so the bot learns the id and link while the run is queued. */
   private created(run: RunRecord): void {
-    if (!run.notify || this.disposed) return;
+    if (!notifies(run) || this.disposed) return;
     this.enqueue({ event: 'task.subscribed', run, previousStatus: null, occurredAt: new Date().toISOString() });
   }
 
   private attentionChanged({ run, before, previous, current }: RunLifecycleEvents['run.attention-changed']): void {
-    if (!run.notify || this.disposed) return;
+    if (!notifies(run) || this.disposed) return;
     const state = current.taskState;
     if (state !== undefined && previous.taskState !== state) {
       // One delivery per entry: a question that parks the run is one `task.question`, not a
@@ -318,7 +319,7 @@ export class TaskWebhook {
       ...(pending.message === undefined ? {} : { message: pending.message }),
       webhook: { id: target.id, name: target.name },
       // The same slim projection `cez task status` prints, so a bot parses one shape.
-      task: { ...projectStatus(run as unknown as ApiRun, url, question), notify: run.notify === true },
+      task: { ...projectStatus(run as unknown as ApiRun, url, question), notify: notifies(run) },
     };
   }
 

@@ -263,9 +263,14 @@ function buildStartRunBody(input: StartTaskInput, requestId: string): Record<str
     ...(input.allowMessaging !== undefined ? { allowMessaging: input.allowMessaging } : {}),
     ...(input.archiveWhenDone !== undefined ? { archiveWhenDone: input.archiveWhenDone } : {}),
     ...(input.autoMergePr !== undefined ? { autoMergePr: input.autoMergePr } : {}),
-    ...(input.notify ? { pluginOptions: { notify: true } } : {}),
+    ...(input.notify ? { pluginOptions: { webhooks: true } } : {}),
     clientRequestId: requestId,
   };
+}
+
+/** Whether the task webhook receives this task's status changes. */
+export function webhooksOn(run: Pick<RunRecord, 'pluginOptions'>): boolean {
+  return run.pluginOptions?.webhooks === true;
 }
 
 export async function startTask(cockpit: Cockpit, input: StartTaskInput): Promise<StartTaskResult> {
@@ -289,7 +294,7 @@ export async function startTask(cockpit: Cockpit, input: StartTaskInput): Promis
     status: run.data.status,
     created: result.status === 201,
     requestId,
-    notify: run.data.notify === true,
+    notify: webhooksOn(run.data),
     warning,
     branch: run.data.branch,
   };
