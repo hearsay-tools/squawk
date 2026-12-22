@@ -73,6 +73,13 @@ async function degradeRateLimit<T>(read: () => Promise<T>, onRateLimit: (err: Fo
   }
 }
 
+const prNumberParam = paramZodValidator(mergeNumberParams, { message: 'invalid pull request number' });
+
+/** A read whose answer needs no more than a reason when a rate limit stops it. */
+const readOrUnavailable = <T extends object>(read: () => Promise<T>) => readWithSync<T | { available: false; reason: string }>(
+  () => degradeRateLimit<T | { available: false; reason: string }>(read, (err) => ({ available: false, reason: err.message })),
+);
+
 /**
  * The forge routes behind the cockpit's PR views, dispatched through the project's matched forge
  * (spec 2026-11-28-forge-plugin-seam, decision 6). They stay in core so that no forge plugin needs
@@ -134,10 +141,7 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
         const { kind, number } = c.req.valid('param');
         const forge = await projectForge(c.get('project').root);
         if (!forge?.client.item) return c.json({ available: false as const, reason: missingForgeAbility(forge, 'read issues and pull requests') });
-        return c.json(await readWithSync(() => degradeRateLimit(
-          () => forge.client.item!(kind, number, { refresh: c.req.valid('query').refresh === '1' }),
-          (err) => ({ available: false as const, reason: err.message }),
-        )));
+        return c.json(await readOrUnavailable(() => forge.client.item!(kind, number, { refresh: c.req.valid('query').refresh === '1' })));
       },
     )
     .get('/github/checks', queryZodValidator(githubChecksQuerySchema, { message: 'missing prs query' }), async (c) => {
@@ -152,19 +156,13 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
       }
       const forge = await projectForge(c.get('project').root);
       if (!forge?.client.checks) return c.json({ available: false as const, reason: missingForgeAbility(forge, 'read checks') });
-      return c.json(await readWithSync(() => degradeRateLimit(
-        () => forge.client.checks!(numbers, { refresh: c.req.valid('query').refresh === '1' }),
-        (err) => ({ available: false as const, reason: err.message }),
-      )));
+      return c.json(await readOrUnavailable(() => forge.client.checks!(numbers, { refresh: c.req.valid('query').refresh === '1' })));
     })
     .get('/github/comment-counts', queryZodValidator(githubCommentCountsQuerySchema, { message: 'invalid comment-counts query' }), async (c) => {
       const { kind, numbers, refresh } = c.req.valid('query');
       const forge = await projectForge(c.get('project').root);
       if (!forge?.client.commentCounts) return c.json({ available: false as const, reason: missingForgeAbility(forge, 'count comments') });
-      return c.json(await readWithSync(() => degradeRateLimit(
-        () => forge.client.commentCounts!(kind, numbers.split(',').map(Number), { refresh: refresh === '1' }),
-        (err) => ({ available: false as const, reason: err.message }),
-      )));
+      return c.json(await readOrUnavailable(() => forge.client.commentCounts!(kind, numbers.split(',').map(Number), { refresh: refresh === '1' })));
     })
     .get(
       '/github/search',
@@ -203,37 +201,21 @@ export function createForgeRoutes(deps: ForgeRouteDeps) {
         )));
       },
     )
-    .get(
-      '/github/prs/:number/merge-state',
-      paramZodValidator(mergeNumberParams, { message: 'invalid pull request number' }),
-      queryZodValidator(refreshQuery),
-      async (c) => {
-        const { number } = c.req.valid('param');
-        const forge = await projectForge(c.get('project').root);
-        if (!forge?.client.prMergeState) return c.json({ available: false as const, reason: missingForgeAbility(forge, 'read merge state') });
-        return c.json(await readWithSync(() => degradeRateLimit(
-          () => forge.client.prMergeState!(number, { refresh: c.req.valid('query').refresh === '1' }),
-          (err) => ({ available: false as const, reason: err.message }),
-        )));
-      },
-    )
-    .get(
-      '/github/prs/:number/facts',
-      paramZodValidator(mergeNumberParams, { message: 'invalid pull request number' }),
-      queryZodValidator(refreshQuery),
-      async (c) => {
-        const { number } = c.req.valid('param');
-        const forge = await projectForge(c.get('project').root);
-        if (!forge) return c.json({ available: false as const, reason: NO_FORGE_REASON });
-        return c.json(await readWithSync(() => degradeRateLimit(
-          () => pullRequestFacts(forge, number, c.req.valid('query').refresh === '1'),
-          (err): ForgePrFactsRead => ({ available: false, reason: err.message }),
-        )));
-      },
-    )
+    .get('/github/prs/:number/merge-state', prNumberParam, queryZodValidator(refreshQuery), async (c) => {
+      const { number } = c.req.valid('param');
+      const forge = await projectForge(c.get('project').root);
+      if (!forge?.client.prMergeState) return c.json({ available: false as const, reason: missingForgeAbility(forge, 'read merge state') });
+      return c.json(await readOrUnavailable(() => forge.client.prMergeState!(number, { refresh: c.req.valid('query').refresh === '1' })));
+    })
+    .get('/github/prs/:number/facts', prNumberParam, queryZodValidator(refreshQuery), async (c) => {
+      const { number } = c.req.valid('param');
+      const forge = await projectForge(c.get('project').root);
+      if (!forge) return c.json({ available: false as const, reason: NO_FORGE_REASON });
+      return c.json(await readOrUnavailable(() => pullRequestFacts(forge, number, c.req.valid('query').refresh === '1')));
+    })
     .post(
       '/github/prs/:number/merge',
-      paramZodValidator(mergeNumberParams, { message: 'invalid pull request number' }),
+      prNumberParam,
       jsonZodValidator(() => mergeBodySchema, { message: 'invalid merge request' }),
       async (c) => {
         const { number } = c.req.valid('param');
