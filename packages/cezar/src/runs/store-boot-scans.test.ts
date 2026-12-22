@@ -1,3 +1,4 @@
+// real-clock: fixed ISO fixture timestamps only; no clock-dependent assertions.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +10,7 @@ import { seedRuns, overwriteRunColumns } from './run-store.testkit.ts';
 import { readRunIndexFromDisk } from './run-index.ts';
 import { decodeRunRecord, RunStore, type RunRecord } from './store.ts';
 import * as ownership from '../server/cockpit-ownership.ts';
-import { AUTOMATION_ORIGIN_HEAL_COMPLETE_KEY, AUTOMATION_ORIGIN_HEAL_SQL, LEGACY_REFERENCE_HEAL_SQL } from './store-open.ts';
+import { AUTOMATION_ORIGIN_HEAL_COMPLETE_KEY, AUTOMATION_ORIGIN_HEAL_SQL, LEGACY_REFERENCE_HEAL_SQL, REPORT_HEADLINE_HEAL_COMPLETE_KEY, REPORT_HEADLINE_HEAL_SQL } from './store-open.ts';
 
 const fence = vi.hoisted(() => ({ refused: false }));
 vi.mock('../server/cockpit-ownership.ts', async (importOriginal) => {
@@ -49,6 +50,26 @@ it('heals automation summaries before recording completion, then skips the data 
   scan.mockClear();
   openClose();
   expect(scan.mock.calls.some(([sql]) => sql === AUTOMATION_ORIGIN_HEAL_SQL)).toBe(false);
+});
+
+it('heals a finished summary saved before it carried the report headline, once (hearsay-tools/squawk#5702)', () => {
+  const reported = record('reported', { report: { headline: 'Half done', updatedAt: '2026-12-22T10:00:00.000Z', fingerprint: { pullRequests: [], workers: [] } } });
+  const plain = record('plain');
+  seedRuns(dir, [reported, plain]);
+  const { reportHeadline, ...older } = JSON.parse(encodeRunRow(reported).summary);
+  expect(reportHeadline).toBe('Half done');
+  overwriteRunColumns(dir, reported.id, { summary: JSON.stringify(older) });
+  const revision = database(db => db.get(plain.id)!.revision);
+  const store = RunStore.open(dir);
+  expect(store.queries.listRunSummaries().runs.map(run => [run.id, run.reportHeadline]).sort()).toEqual([['plain', undefined], ['reported', 'Half done']]);
+  store.close();
+  expect(readRunIndexFromDisk(dir).runs.find(run => run.id === reported.id)?.reportHeadline).toBe('Half done');
+  expect(database(db => db.get(plain.id)!.revision)).toBe(revision);
+  openClose();
+  expect(meta(REPORT_HEADLINE_HEAL_COMPLETE_KEY)).toBe('1');
+  const scan = vi.spyOn(RunDatabase.prototype, 'listWhere');
+  openClose();
+  expect(scan.mock.calls.some(([sql]) => sql === REPORT_HEADLINE_HEAL_SQL)).toBe(false);
 });
 
 it('stamps unchanged PR checks by revision, retries after writes, and still restores lost references', () => {

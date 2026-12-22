@@ -23,6 +23,7 @@ export const queryKeys = {
     },
     cockpitItems: (id: string, scope = queryScope()) => [scope, 'runs', 'cockpit-items', id, getActiveHostId()] as const,
     relationships: (id: string, scope = queryScope()) => [scope, 'runs', 'relationships', id] as const,
+    reportChanges: (id: string, updatedAt: string) => [queryScope(), 'runs', 'report-changes', id, updatedAt] as const,
     list: (scope = queryScope()) => [scope, 'runs', 'list'] as const,
     /** Under `all`, so every run mutation's invalidation refreshes the archived pages too. */
     archived: (q: string) => [queryScope(), 'runs', 'archived', q] as const,

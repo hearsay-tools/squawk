@@ -134,7 +134,6 @@ function stubFetch({
   refStatus,
   indexStatuses,
   automations,
-  handoff = '',
 }: {
   runs?: RunIndexEntry[]
   projects?: ProjectListEntry[]
@@ -152,8 +151,6 @@ function stubFetch({
   indexStatuses?: Record<string, { prs: Record<number, string>; issues: Record<number, string>; conflicts?: number[] }>
   /** Per-project automation definitions; set, the host also reports automations on (#1616). */
   automations?: Record<string, { id: string; name: string }[]>
-  /** Every run's handoff journal, for the inline preview. */
-  handoff?: string
 } = {}) {
   sent = []
   seenAt = undefined
@@ -190,13 +187,8 @@ function stubFetch({
     // The FULL record, which this page's index row deliberately is not: the conflict panel's
     // action fetches it (per project, on open) to learn whether the task can be spoken to.
     { method: 'GET', path: /^\/api\/v1\/p\/([^/]+)\/runs\/([^/]+)$/, respond: (_request, match) => runDetail(index, match!) },
-    // The two reads the origin line and the preview add (#1616): the handoff journal and the
-    // automation definitions per project (409 while a project has none, as with automations off).
-    {
-      method: 'GET',
-      path: /^\/api\/v1\/p\/[^/]+\/runs\/[^/]+\/handoff$/,
-      respond: () => new Response(handoff, { status: 200, headers: { 'content-type': 'text/plain' } }),
-    },
+    // The automation definitions per project the origin line reads (#1616): 409 while a project
+    // has none, as with automations off.
     {
       method: 'GET',
       path: /^\/api\/v1\/p\/([^/]+)\/automations(?:\?|$)/,
@@ -1515,12 +1507,13 @@ describe('global tasks — status groups and origin (hearsay-tools/cezarion#1616
   })
 
   it('previews a row in the Usage popover with Open task in its own project', async () => {
-    stubFetch({ runs: [RUNS[2]!], handoff: '# Handoff\n\n## Progress log\n\n- 10:00 — runner bumped\n' })
+    stubFetch({ runs: [{ ...RUNS[2]!, reportHeadline: 'The runner is on the new image' }] })
     renderPage()
     fireEvent.click(await screen.findByRole('button', { name: 'Usage and telemetry for Bump the runner' }))
-    expect(await screen.findByText('10:00 — runner bumped')).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Open task: Bump the runner' }).getAttribute('href')).toBe('/p/infra/tasks/i1')
-    expect(sent.some((request) => request.path === '/api/v1/p/infra/runs/i1/handoff')).toBe(true)
+    const preview = document.querySelector('[data-slot="task-preview"]') as HTMLElement
+    expect(within(preview).getByText('The runner is on the new image')).toBeTruthy()
+    expect(within(preview).getByRole('link', { name: 'Open task: Bump the runner' }).getAttribute('href')).toBe('/p/infra/tasks/i1')
+    expect(sent.filter((request) => request.path.startsWith('/api/v1/p/infra/runs/i1/'))).toEqual([])
   })
 
   it('folds a group per view and reveals matches during a search', async () => {

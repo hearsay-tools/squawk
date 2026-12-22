@@ -24,8 +24,8 @@ export interface BriefPullRequests {
   /** Newest first. */
   shown: BriefPullRequest[];
   more: number;
-  /** Everything seen of each of the run's `pullRequests`, for the comparison with the report. */
-  seen: Array<{ entry: RunPullRequest; seen: PullRequestObservation[] }>;
+  /** Everything seen of each of the run's `pullRequests`, for the comparison with the report. `answered`: the forge answered this read. */
+  seen: Array<{ entry: RunPullRequest; seen: PullRequestObservation[]; answered: boolean }>;
   /** The project's repository, when it is known: an entry without a URL names a pull request there. */
   repository?: ForgeRemote;
 }
@@ -125,13 +125,13 @@ export async function readBriefPullRequests(
     const brief: BriefPullRequest = {
       number: entry.number, ...(entry.url === undefined ? {} : { url: entry.url }), state: fact.state, ...mergeDetails(sources, fact.headSha),
     };
-    return { entry, seen, brief };
+    return { entry, seen, answered: live !== undefined, brief };
   };
   const firstShown = Math.max(0, entries.length - limits.shown);
   const all = await Promise.all(entries.map((entry, index) => read(entry, index >= firstShown)));
   return {
     shown: all.slice(firstShown).reverse().map(one => one.brief), more: firstShown,
-    seen: run.pullRequests ? all.map(({ entry, seen }) => ({ entry, seen })) : [],
+    seen: run.pullRequests ? all.map(({ entry, seen, answered }) => ({ entry, seen, answered })) : [],
     ...(project ? { repository: project.remote } : {}),
   };
 }

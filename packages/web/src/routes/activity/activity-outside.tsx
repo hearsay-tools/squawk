@@ -1,5 +1,6 @@
 import type { ActivityRequest } from '@open-mercato/cezar-api-client/contract/activity'
 
+import { TaskReportHeadline } from '@/components/task-report-headline'
 import { PENDING_FINISH_LABEL } from '@/lib/pr-watch-display'
 import { cn } from '@/lib/utils'
 
@@ -65,6 +66,7 @@ function OutsideRow({ record, behind, requests, waits, index, ctx, global, motio
           <ActionBadge task={task} />
           {global ? <ProjectBadge name={record.projectName} /> : null}
         </span>
+        <TaskReportHeadline headline={task.reportHeadline} className="col-span-2 col-start-2 md:col-span-4 md:row-start-2" />
         <div data-slot="activity-now-line" className="col-span-2 col-start-2 flex min-w-0 items-center gap-2 text-[12.5px] text-muted-foreground md:col-span-1 md:col-start-3">
           <Icon aria-hidden="true" className="size-3.5 shrink-0" />
           <b data-slot="activity-verb" className={cn('shrink-0 font-semibold', TONE_INK[box.tone])}>{box.verb}</b>

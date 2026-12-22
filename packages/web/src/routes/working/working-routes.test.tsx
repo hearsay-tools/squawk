@@ -266,6 +266,29 @@ describe('ProjectWorkingRoute', () => {
     expect(document.querySelector('[data-activity-card="d"]')).not.toBeNull()
   })
 
+  it('shows the headline of a new report on its live row without a reload or a request per row', async () => {
+    const at = (offset: number, reportHeadline?: string) => ({
+      ...snapshot(project({ projectId: 'alpha', tasks: [run({ runId: 'a', title: 'Porting upstream SSE', ...(reportHeadline ? { reportHeadline } : {}) }), run({ runId: 'b', title: 'Silent task' })] })),
+      generatedAt: iso(offset),
+    })
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(String(input), 'http://cockpit.test')
+      if (url.pathname === '/api/v1/workspace/activity') return jsonResponse(at(0))
+      if (url.pathname.endsWith('/run-summaries')) return jsonResponse([])
+      return jsonResponse({ ...makeHealthResponse('alpha'), capabilities: BUNDLED_FEATURE_CAPABILITIES })
+    })
+    const { client } = renderWorking('/p/alpha/working')
+    expect(await screen.findByRole('heading', { level: 3, name: 'Porting upstream SSE' })).toBeTruthy()
+    const headlines = () => Array.from(document.querySelectorAll('[data-slot="task-report-headline"]')).map((line) => [line.closest('[data-activity-card]')?.getAttribute('data-activity-card'), line.textContent])
+    expect(headlines()).toEqual([])
+
+    for (const [index, headline] of ['Half done', 'All done'].entries()) {
+      act(() => { client.setQueryData(activityQueryKey({ kind: 'project', projectId: 'alpha' }), at(1_000 * (index + 1), headline)) })
+      await waitFor(() => expect(headlines()).toEqual([['a', headline]]))
+    }
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/runs/'))).toEqual([])
+  })
+
   it('recovers when a removed project snapshot is later replaced', async () => {
     const CLOCK = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
     const clockText = () => /\d{2}:\d{2}:\d{2}/.exec(document.querySelector('[data-slot="activity-clock"]')?.getAttribute('title') ?? '')?.[0]

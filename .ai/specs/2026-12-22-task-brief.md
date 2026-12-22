@@ -11,9 +11,9 @@ fresh agent session after a runner switch, and a parent checking its workers. It
 - **Facts** that Squawk reads itself when someone asks: pull requests and their checks, workers,
   open cards and waits, branch and commits, artifacts, `HSQ_TASK_DIR` files, time and tokens.
 
-Squawk shows it as a **Brief** tab in the task thread, as the headline on task rows, as headline and
-state in `hsq message tasks`, as text from `hsq task brief <id>`, and in the opening message of a
-fresh session.
+Squawk shows the report on top of the task's **Overview** tab, its headline on the rows of the
+Working and Finished pages, headline and state in `hsq message tasks`, the brief as text from
+`hsq task brief <id>`, and the brief in the opening message of a fresh session.
 
 Why: the operator returns to a task and must either ask for a progress update or read the
 transcript. The handoff journal was meant to carry this and did not
@@ -39,15 +39,16 @@ by reading a 3.8 MB NDJSON file.
 
 ## Done when
 
-- **Outcome:** After an agent calls `squawk_report`, the task's **Brief** tab shows its sections, the
-  live facts and "updated N ago"; its task row shows the headline; a peer root task running
+- **Outcome:** After an agent calls `squawk_report`, the task's **Overview** tab shows its sections
+  first, "Reported N ago" and what changed since; its row on Working or Finished shows the headline;
+  both without a page reload; a peer root task running
   `hsq message tasks` sees the headline, state and update time; `hsq task brief <id>` prints the
   brief as text. A fresh session on a run that had an earlier session opens with the brief, and the
   transcript has `session context: brief applied (<bytes> B)`.
 - **Proof:** contract tests for the report schema and limits; unit tests for `squawk_report`
   (accept, refuse, repeat), the text renderer and its budget, discovery fields, the route's
-  authority, and the fresh-session opening for each trigger in §5; browser E2E screenshots of the
-  Brief tab and a task row at desktop size and 360 × 640, light and dark.
+  authority, and the fresh-session opening for each trigger in §5; browser screenshots of Overview
+  and a task row at desktop size and 360 × 640, light and dark.
 - **Failure:** A report over a limit is refused by `squawk_report` with `invalid_report` and the
   issues; the earlier report stays. A peer task asking for another root's full brief gets
   `403 denied_scope`. A native resume gets no brief.
@@ -62,6 +63,9 @@ by reading a 3.8 MB NDJSON file.
 - Operator decisions, 2026-12-22: agent-written structured fields; one spec for the brief and the
   fresh-session opening; a separate `squawk_report` tool; peers see headline, state and update time;
   the full brief goes to the operator, the task itself and a parent for its workers.
+- Operator decision on the cockpit, 2026-12-22 (hearsay-tools/squawk#5702): the report goes on top of
+  Overview, above the status card. There is no Brief tab and no Publish button. The headline shows on
+  the rows of the Working and Finished pages, not in the sidebar.
 
 ## 1. The report
 
@@ -88,8 +92,8 @@ taskReportSchema = z.object({
 - Inline Markdown (code, links, emphasis) in `state` and lines; no headings, images or HTML. `href`
   takes `http(s)` URLs, cockpit artifact links and project-relative paths; anything else is refused.
 - Every task has one, workers included. A parent sees its workers' headlines in its own brief.
-- `squawk_done.summary` stays the one-line close note. The Brief tab shows it as **Final note**
-  when the task is done.
+- `squawk_done.summary` stays the one-line close note. Overview and the brief show it as
+  **Final note** when the task is done.
 
 ## 2. `squawk_report`
 
@@ -131,13 +135,12 @@ Computed when read, never stored. Each source fails alone and shows "unavailable
 
 | Surface | Content | Who |
 | --- | --- | --- |
-| Task thread **Brief** tab, `/tasks/:id/brief` | Report sections, then facts. "Updated N ago", a "changed since" note when stale, **Final note** when done. Light by default. **Publish** saves an HTML snapshot as a task artifact, which opens as the existing artifact tab (`/tasks/:id/report/:artifactId`). | Operator |
-| Task rows (Tasks, sidebar) | The headline, in place of the removed Progress log preview line | Operator |
+| Task thread **Overview** tab, whole page and side pane | The report above the status card: headline, "Reported N ago", state, what changed since, next, done, decisions, risks, evidence, and **Final note** when done. Overview already shows the live facts below it. A task without a report shows the line "No report yet". The report is on the run, so it shows when the changes cannot be read; Overview then says so. | Operator |
+| `GET /runs/:id/report-changes` | `{ changes, partial? }`: the changes the brief names (§3, Staleness), from the same reader. `partial` says that a fact the report knew could not be read now: the branch, the workers, one worker's record, or a pull request that is not merged, whose read failed or was not made, and of which nothing newer than the report was seen. A deleted worker and a fact the report stored as `unknown` do not count. A missing or deleted task answers `404`, a record that does not decode `409 unavailable`. Overview asks when it opens, after a new report and every 30 s. | Operator. Not in `TASK_ACTOR_ALLOWED_ROUTES`. |
+| Rows of the Working and Finished pages, root tasks | The headline under the title. It comes with the row's own data (`reportHeadline` in the run summary and in the activity snapshot), so no row sends a request. A task without a report gets no line. The row's Usage popover shows it in place of the Progress log preview. Not in the sidebar. | Operator |
 | `hsq message tasks` | Each entry adds `headline`, `state` and `reportUpdatedAt` when that task has messaging on (`messagingAllowed`, `task-discovery.ts:21`), whatever its status; an entry for a task with messaging off adds nothing. `accepts` is not the gate: it is also false for settled, stopping and finishing tasks (`task-discovery.ts:22`). Changes `toRunSummary` (`contract/src/runs.ts:736`), the discovery schema and its projection (`contract/src/discovery.ts:25–35`, `task-discovery.ts:20–26`). | Unchanged gate: a root caller with messaging on, same project (`task-discovery.ts:13–15`) |
 | `GET /runs/:id/brief`, `hsq task brief <id>`, `task_status { includeBrief: true }` | The brief as Markdown | Operator. A task actor (active, `task-actor-policy.ts:192–195`) when the target is itself (a new rule: `mayOperate` refuses self, `runs/task-rights.ts:129–133`) or when `mayOperate` allows it: its direct supervisor or a family-record holder (`task-rights.ts:154–158`). Added to `TASK_ACTOR_ALLOWED_ROUTES`. A worker does not read its parent's. |
 | Fresh-session opening | `<cezar-context id="brief">` (§5) | The session's own task |
-
-The cockpit restores no client state for the tab beyond its URL.
 
 ## 5. Fresh-session opening
 
@@ -276,7 +279,8 @@ Target T's state:
 3. Facts reader and text renderer; `GET /runs/:id/brief`, `hsq task brief`, `task_status includeBrief`,
    discovery fields, the route allowlist.
 4. Fresh-session opening, the reserved id, budget, and the lifecycle event.
-5. Cockpit: Brief tab, row headline, Publish.
+5. Cockpit: the report on Overview, `GET /runs/:id/report-changes`, the headline on Working and
+   Finished rows.
 
 Slices 1–3 and 5 can run beside the decision cards work. Slice 4 shares `session-events.ts`,
 `launch-context.ts` and `session-context.ts` with the journal removal, which starts after it.

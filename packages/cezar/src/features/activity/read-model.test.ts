@@ -56,6 +56,18 @@ describe('the activity snapshot', () => {
     expect(snapshot.projects.map((project) => [project.projectId, project.loaded, project.tasks.length])).toEqual([['shop', true, 1], ['docs', false, 0]]);
   });
 
+  it('gives a root the headline of its report, and no field to a root without one or to a worker', () => {
+    const report = { headline: 'Half done', updatedAt: iso(-1_000), fingerprint: { pullRequests: [], workers: [] } };
+    const [reported, silent] = [makeRoot({ report }), makeRoot()];
+    const worker = makeWorker(reported, { report });
+    const snapshot = buildActivitySnapshot([{ projectId: 'shop', name: 'Shop', loaded: { store: fakeStore([reported, silent, worker]), isActive: () => false } }], { now: () => NOW });
+    expect(activitySnapshotSchema.parse(snapshot)).toEqual(snapshot);
+    const cards = new Map(snapshot.projects[0]!.tasks.map((task) => [task.runId, task]));
+    expect(cards.get(reported.id)?.reportHeadline).toBe('Half done');
+    expect(cards.get(reported.id)?.workers.map((entry) => 'reportHeadline' in entry)).toEqual([false]);
+    expect(cards.get(silent.id)).not.toHaveProperty('reportHeadline');
+  });
+
   it('answers a project this process has not loaded with empty lists', () => {
     const { project } = buildActivityProject({ projectId: 'docs', name: 'Docs' }, {}, { now: NOW });
     expect(project).toEqual({ projectId: 'docs', name: 'Docs', loaded: false, inReview: 0, tasks: [], requests: [], closed: [] });

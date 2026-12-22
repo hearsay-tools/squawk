@@ -254,6 +254,15 @@ describe('toRunSummary', () => {
     expect('waitingOn' in summary).toBe(false);
   });
 
+  it('carries the headline of the last report, and no key without one', () => {
+    const report = { headline: 'Half done', state: 'Long text', updatedAt: '2026-10-04T10:05:00.000Z', fingerprint: { pullRequests: [], workers: [] } };
+    const summary = toRunSummary(record({ report }));
+    expect(summary.reportHeadline).toBe('Half done');
+    expect(summary).not.toHaveProperty('report');
+    expect(runSummarySchema.parse(summary)).toEqual(summary);
+    expect(toRunSummary(record())).not.toHaveProperty('reportHeadline');
+  });
+
   it('never writes an undefined-valued key', () => {
     const summary = toRunSummary(record());
     expect(Object.values(summary).every((value) => value !== undefined)).toBe(true);

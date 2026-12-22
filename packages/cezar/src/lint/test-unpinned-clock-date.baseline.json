@@ -94,7 +94,6 @@
     "packages/cezar/src/runs/run-redaction.test.ts": 1,
     "packages/cezar/src/runs/run-row.test.ts": 7,
     "packages/cezar/src/runs/run-search-prefilter.test.ts": 2,
-    "packages/cezar/src/runs/store-boot-scans.test.ts": 2,
     "packages/cezar/src/runs/store-claims.test.ts": 3,
     "packages/cezar/src/runs/store-database.test.ts": 15,
     "packages/cezar/src/runs/store-exit-writers.test.ts": 6,

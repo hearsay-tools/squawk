@@ -1,12 +1,15 @@
 // real-clock: fixed timestamps, no assertions about wall-clock age.
 import { QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { RunSummary } from '@open-mercato/cezar-api-client'
 import { RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 
 import { ProjectScopeProvider } from '@/api/project-scope-context'
+import { applyRunSummary } from '@/api/events'
 import { createQueryClient } from '@/api/query-client'
+import { queryKeys } from '@/api/query-keys'
 import { SidebarOriginProvider } from '@/components/sidebar-origin-filter'
 import { ReferenceStatusRegistry } from '@/components/reference-status'
 import { jsonResponse } from '@/test/fetch-routes'
@@ -94,6 +97,46 @@ describe('ProjectFinishedRoute (/p/:projectId/finished)', () => {
     expect(await screen.findByText('Older archived release')).toBeTruthy()
     expect(await screen.findByText('Shipped checkout fix')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Archive Shipped checkout fix' })).toBeNull()
+  })
+})
+
+describe('the report headline on Finished rows', () => {
+  it('follows the run summary without a reload or a request per row', async () => {
+    let done = DONE
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(String(input), 'http://cockpit.test')
+      if (url.pathname === '/api/v1/p/acme/run-summaries') return jsonResponse([done, FAILED])
+      if (url.pathname === '/api/v1/health') return jsonResponse({ ...makeHealthResponse('acme'), capabilities: {} })
+      if (url.pathname === '/api/v1/projects') return jsonResponse({ projects: [], bootProject: 'acme', projectsDir: '/work' })
+      if (url.pathname === '/api/v1/runners') return jsonResponse({ runners: [] })
+      if (url.pathname === '/api/v1/workspace/ui-state') return jsonResponse({})
+      return jsonResponse({ runs: [], nextCursor: null })
+    })
+    const client = createQueryClient()
+    render(
+      <QueryClientProvider client={client}>
+        <ReferenceStatusRegistry>
+          <MemoryRouter initialEntries={['/p/acme/finished']}>
+            <SidebarOriginProvider>
+              <ProjectScopeProvider projectId="acme"><ProjectFinishedRoute /></ProjectScopeProvider>
+            </SidebarOriginProvider>
+          </MemoryRouter>
+        </ReferenceStatusRegistry>
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByText('Shipped checkout fix')).toBeTruthy()
+    const headlines = () => [...document.querySelectorAll('[data-slot="task-report-headline"]')].map((line) => line.textContent)
+    expect(headlines()).toEqual([])
+
+    // The summary frame of the workspace stream lands in this cache entry.
+    for (const headline of ['Checkout works again', 'Checkout works; the release is out']) {
+      done = { ...DONE, reportHeadline: headline }
+      act(() => { client.setQueryData<RunSummary[]>(queryKeys.runs.list('acme'), (rows) => applyRunSummary(rows, done)) })
+      await waitFor(() => expect(headlines()).toEqual([headline]))
+    }
+    const row = document.querySelector('[data-slot="task-report-headline"]')!.closest('[data-run-id]')
+    expect(row?.getAttribute('data-run-id')).toBe('r-done')
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/runs/r-'))).toEqual([])
   })
 })
 

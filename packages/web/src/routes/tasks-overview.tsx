@@ -52,6 +52,7 @@ import { TaskReferenceChip } from '@/components/reference-conflict-action'
 import { ReferenceStatusProvider } from '@/components/reference-status'
 import { TaskListFrame } from '@/components/task-section-card'
 import { StatusGroupSection } from '@/components/task-status-groups'
+import { RunReportHeadline } from '@/components/task-report-headline'
 import { EditableRunTitle, TaskRowLabelPill, TaskTable } from '@/components/task-table'
 import { UNREAD_ROW_CLASS } from '@/components/unread-mark'
 import { toast } from '@/components/ui/toaster'
@@ -653,6 +654,7 @@ function DetailedTaskCell({
   return (
     <div role="cell" data-column-id="task" className={cn(TD_BASE, 'min-w-0 whitespace-normal')}>
       <TitleCell lines={2} run={run} to={to} onQuickArchive={onQuickArchive} onTogglePin={onTogglePin} />
+      <RunReportHeadline run={run} className="mt-0.5" />
       {rowLabels.length > 0 ? (
         <div className="mt-1 flex flex-wrap items-center gap-1">
           {rowLabels.map((label) => (

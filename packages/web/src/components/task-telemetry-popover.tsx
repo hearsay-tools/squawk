@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils'
 /**
  * Explicit per-row telemetry trigger and popover (hearsay-tools/squawk#4377).
  * Replaces the hidden click-on-status-pill telemetry disclosure with a labelled `Usage` control
- * that displays live/peak CPU, memory, tokens IN/OUT, cost, branch, and latest progress.
+ * that displays live/peak CPU, memory, tokens IN/OUT, cost, branch, and the report headline.
  */
 export function TaskTelemetryPopover({
   model,
@@ -172,11 +172,7 @@ function TelemetryPopoverBody({ model, showTokens, showCost, liveUsageSource, op
       )}
       <div className="border-t border-border pt-2.5">
         <TaskPreview
-          compact
-          projectId={model.projectId}
-          hostId={model.hostId}
-          runId={model.runId}
-          status={model.status.label}
+          headline={model.run.reportHeadline}
           error={model.run.error}
           open={
             <div className="flex flex-wrap items-center gap-2">

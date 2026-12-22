@@ -57,6 +57,23 @@ function renderWithRouter(ui: React.ReactElement) {
 describe('TaskTable', () => {
   const now = Date.parse('2026-11-27T10:15:00.000Z')
 
+  it.each(['table', 'card'] as const)('puts the report headline under the title at %s density, and no line without one', (density) => {
+    const rows = [makeRun({ id: 'told', reportHeadline: 'The table is one component now' }), makeRun({ id: 'silent' })]
+    renderWithRouter(<TaskTable density={density} items={rows.map((item) => projectRunToTaskModel({ run: item, runners: RUNNERS_RESPONSE, now }))} now={now} liveUsageSource="snapshot" showReferences={false} />)
+    const line = document.querySelector('[data-slot="task-report-headline"]')!
+    expect(line.closest('[data-run-id]')?.getAttribute('data-run-id')).toBe('told')
+    expect(line.textContent).toBe('The table is one component now')
+    expect(document.querySelectorAll('[data-slot="task-report-headline"]')).toHaveLength(1)
+  })
+
+  it('mutes the headline with the title of a read, finished row', () => {
+    const finished = { status: RUN_STATUS.done, statePreview: undefined, waitingOn: undefined, finishedAt: '2026-11-27T10:10:00.000Z', reportHeadline: 'All done' }
+    const rows = [makeRun({ ...finished, id: 'read', seenAt: '2026-11-27T10:12:00.000Z' }), makeRun({ ...finished, id: 'unread' })]
+    renderWithRouter(<TaskTable density="table" items={rows.map((item) => projectRunToTaskModel({ run: item, runners: RUNNERS_RESPONSE, now }))} now={now} liveUsageSource="snapshot" showReferences={false} />)
+    const muted = (id: string) => document.querySelector(`[data-run-id="${id}"] [data-slot="task-report-headline"]`)!.classList.contains('text-muted-foreground')
+    expect([muted('read'), muted('unread')]).toEqual([true, false])
+  })
+
   it('renders table density with urgent 1-line preview, runner/model, no Direct task, and explicit Usage popover', () => {
     const direct = projectRunToTaskModel({ run: makeRun(), runners: RUNNERS_RESPONSE, now })
     const auto = projectRunToTaskModel({

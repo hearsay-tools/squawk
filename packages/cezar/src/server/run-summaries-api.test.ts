@@ -86,6 +86,18 @@ describe('run summaries API', () => {
     }
   });
 
+  it('carries the headline of the last report, live and after a restart, and no key without one', async () => {
+    const [reported, silent] = [1, 2].map(n => store.createRun({ title: `Task ${n}`, workflow: 'quick-task', task: 't', steps: [] }));
+    const headlines = async () => Object.fromEntries(runSummarySchema.array().parse(await getJson('/api/v1/run-summaries')).map(row => [row.id, row.reportHeadline]));
+    for (const headline of ['Half done', 'All done']) {
+      store.updateRun(reported!.id, { report: { headline, updatedAt: reported!.createdAt, fingerprint: { pullRequests: [], workers: [] } } });
+      expect(await headlines()).toEqual({ [reported!.id]: headline, [silent!.id]: undefined });
+    }
+    store.close();
+    store = RunStore.open(join(repoRoot, '.ai/squawk'));
+    expect(await headlines()).toEqual({ [reported!.id]: 'All done', [silent!.id]: undefined });
+  });
+
   it('answers byte-identically under the project-scoped default alias', async () => {
     store.createRun({ title: 'One', workflow: 'quick-task', task: 't', steps: [] });
     expect(await getJson('/api/v1/p/default/run-summaries')).toEqual(await getJson('/api/v1/run-summaries'));

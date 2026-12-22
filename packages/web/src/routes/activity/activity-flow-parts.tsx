@@ -2,6 +2,7 @@ import * as React from 'react'
 import { Link as RouterLink } from 'react-router'
 import type { ActivityRun } from '@open-mercato/cezar-api-client/contract/activity'
 
+import { TaskReportHeadline } from '@/components/task-report-headline'
 import { CodedTitle } from '@/components/squawk-code'
 import type { StatusDotTone } from '@/components/status-dot'
 import { Button } from '@/components/ui/button'
@@ -149,22 +150,25 @@ export function BehindRows({ holderId, projectId, behind, requests, waits, index
               key={task.runId}
               {...(placed ? { 'data-behind-placed': task.runId } : { 'data-activity-card': task.runId, 'data-activity-row': task.runId })}
               data-rung={task.rung}
-              className="flex min-w-0 flex-wrap items-center gap-x-2 text-[12px] text-muted-foreground md:flex-nowrap"
+              className="min-w-0 text-[12px] text-muted-foreground"
             >
-              <RunShape run={task} role="root" />
-              <TaskTitleLink projectId={projectId} runId={task.runId} title={task.title} code={task.squawkCode} tone={shapeOf(task, 'root').tone} global={global} className="min-w-0 font-medium text-foreground md:truncate" />
-              {!placed ? <ActionBadge task={task} /> : null}
-              {placed ? (
-                <span className="shrink-0">· {placed === 'work' ? 'shown under Agents at work' : 'shown elsewhere on this page'}</span>
-              ) : (
-                <>
-                  <span className="min-w-0 md:truncate">
-                    <b data-slot="activity-verb" className={cn('font-semibold', TONE_INK[box.tone])}>{box.verb}</b> · {box.main}
-                  </span>
-                  <StateAge at={box.since} now={ctx.now} className="md:ml-auto" />
-                  <LineText texts={lineTexts(task.runId, requests, index, waits)} />
-                </>
-              )}
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 md:flex-nowrap">
+                <RunShape run={task} role="root" />
+                <TaskTitleLink projectId={projectId} runId={task.runId} title={task.title} code={task.squawkCode} tone={shapeOf(task, 'root').tone} global={global} className="min-w-0 font-medium text-foreground md:truncate" />
+                {!placed ? <ActionBadge task={task} /> : null}
+                {placed ? (
+                  <span className="shrink-0">· {placed === 'work' ? 'shown under Agents at work' : 'shown elsewhere on this page'}</span>
+                ) : (
+                  <>
+                    <span className="min-w-0 md:truncate">
+                      <b data-slot="activity-verb" className={cn('font-semibold', TONE_INK[box.tone])}>{box.verb}</b> · {box.main}
+                    </span>
+                    <StateAge at={box.since} now={ctx.now} className="md:ml-auto" />
+                    <LineText texts={lineTexts(task.runId, requests, index, waits)} />
+                  </>
+                )}
+              </div>
+              {placed ? null : <TaskReportHeadline headline={task.reportHeadline} className="ms-[22px]" />}
             </li>
           )
         })}

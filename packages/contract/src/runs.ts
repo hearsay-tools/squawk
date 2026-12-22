@@ -655,6 +655,8 @@ export const runSummarySchema = z.object({
   error: z.string().optional(),
   /** Concise 1-line ask, permission, review, or error preview for urgent/failed task rows. */
   statePreview: runStatePreviewSchema.optional(),
+  /** The headline of the task's last report (`RunRecord.report`). */
+  reportHeadline: storedTaskReportSchema.shape.headline.optional(),
   /** Present while the run's isolated worktree exists — the breadcrumb says "Isolated worktree". */
   worktreePath: z.string().optional(),
   /** Open or submitting Supervisor Cards projected from `RunRecord.cards`. */
@@ -771,6 +773,7 @@ export function toRunSummary(run: RunRecord & { usage?: ProcessUsage | undefined
   const waitingOn = computeWaitingOn({ ...run, delegation: withRootLedger(summary.delegation as RunSummary['delegation'], run.delegation) });
   addDecisionPreview(summary, run, waitingOn);
   if (hasResolvedWait(run)) summary.waitWakePending = true;
+  if (run.report) summary.reportHeadline = run.report.headline;
   if (run.pendingFinish) summary.pendingFinish = true;
   const watchingPrNumber = runningStandingPrWatchNumber(run);
   if (watchingPrNumber !== undefined) summary.watchingPrNumber = watchingPrNumber;

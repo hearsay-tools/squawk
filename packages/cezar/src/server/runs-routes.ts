@@ -84,6 +84,7 @@ import { addressedRunId, addressedWait, createSquawkCodeRoutes } from './squawk-
 import {
   createCleanupResolver,
   MARKDOWN,
+  readReportChangesById,
   readTaskBriefById,
   readTaskHistoryContextForRun,
   readTaskHistoryForRun,
@@ -522,6 +523,12 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       const project = c.get('project');
       const brief = await readTaskBriefById(project, addressedRunId(project, c.req.param('id')), cachedProjectForge);
       return brief.status === 200 ? c.text(brief.markdown, 200, MARKDOWN) : c.json(brief.body, brief.status);
+    })
+
+    .get('/runs/:id/report-changes', paramZodValidator(runIdParamSchema), async (c) => {
+      const project = c.get('project');
+      const answer = await readReportChangesById(project, c.req.valid('param').id, cachedProjectForge);
+      return answer.status === 200 ? c.json(answer.body, 200) : c.json(answer.body, answer.status);
     })
 
     .get('/runs/:id/images/:file', paramZodValidator(attachmentFileParamSchema), async (c) => {
