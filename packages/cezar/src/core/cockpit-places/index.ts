@@ -300,7 +300,6 @@ export function prepareCockpitPlaces(
   const commitRunHooks = prepareRunHookPlaces(
     staged.cockpitNewTaskOptions ?? [],
     staged.cockpitTranscriptEvents ?? [],
-    owner.bundledFeature,
     pluginName,
   );
   const commitSettings = prepareSettings(

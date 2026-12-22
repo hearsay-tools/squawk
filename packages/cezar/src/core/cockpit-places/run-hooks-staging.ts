@@ -6,10 +6,6 @@ import {
   type CockpitNewTaskOption,
 } from '@open-mercato/cezar-contract/cockpit-items';
 import { runPluginSeamAsync, warnPluginOnce, withPluginTimeout } from '../registry.ts';
-import {
-  isAllowedLegacyWebhookEventType,
-  isLegacyWebhookEventType,
-} from './legacy-webhooks-compat.ts';
 import { byOrderAndId, isPlaceEnabled, safeSchemaFailureReason, syncFunction } from './primitives.ts';
 import {
   NEW_TASK_OPTIONS_SEAM,
@@ -55,7 +51,6 @@ const OPTION_DESCRIPTION_FIELDS = new Set(Object.keys(optionDescription.shape));
 export function prepareRunHookPlaces(
   optionDefs: readonly CockpitNewTaskOptionDefinition[],
   transcriptDefs: readonly CockpitTranscriptEventDefinition[],
-  bundledFeature?: string,
   pluginName?: string,
 ): () => void {
   const pendingOptions = new Map<string, RegisteredNewTaskOptionEntry>();
@@ -77,9 +72,8 @@ export function prepareRunHookPlaces(
     if (seenIds.has(entry.id)) throw Error(`${TRANSCRIPT_EVENTS_SEAM}: duplicate '${entry.id}'`);
     seenIds.add(entry.id);
     for (const type of entry.eventTypes) {
-      const invalid = isLegacyWebhookEventType(type)
-        ? !isAllowedLegacyWebhookEventType(type, bundledFeature)
-        : CORE_EVENT_PREFIXES.test(type) || !PLUGIN_EVENT_PATTERN.test(type);
+      // Saved transcripts hold `handoff`, the one plugin type without a namespace.
+      const invalid = type !== 'handoff' && (CORE_EVENT_PREFIXES.test(type) || !PLUGIN_EVENT_PATTERN.test(type));
       if (invalid) throw Error(`${TRANSCRIPT_EVENTS_SEAM}: reserved or invalid event '${type}'`);
       transcriptEventsByType.check(type, entry);
       if (seenTypes.has(type)) throw Error(`${TRANSCRIPT_EVENTS_SEAM}: duplicate event '${type}'`);

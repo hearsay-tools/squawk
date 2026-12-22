@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -971,5 +971,37 @@ it('delivers non-webhooks new-task option values to the plugin at task start, pe
   } finally {
     reopened?.close();
     store.close();
+  }
+});
+
+it('draws old Webhooks lines with an installed plugin, hides them without one, and never rewrites the file', async () => {
+  const claim = (body: string) => `export default api => api.registerCockpitTranscriptEvent({
+    id: 'pager', eventTypes: ['handoff', 'webhook.failed'], createTranslator: () => { ${body} },
+  })`;
+  const installed = claim(`
+    let on = false;
+    return event => {
+      if (event.type !== 'handoff') return { text: 'Failed: ' + event.error, tone: 'danger' };
+      const text = !event.notify ? 'Stopped' : on ? 'Note sent' : 'Handed off';
+      on = event.notify;
+      return { text, tone: 'dim' };
+    };`);
+  for (const [plugin, drawn] of [[installed, ['Handed off', 'Saved', 'Note sent', 'Failed: HTTP 503']], [undefined, ['Saved']]] as const) {
+    const { app, store, run, repoRoot } = await fixture(true, plugin);
+    try {
+      store.eventLog.appendEvent(run.id, { type: 'handoff', notify: true, message: 'PRIVATE' });
+      store.eventLog.appendEvent(run.id, { type: 'cockpit.note', text: 'Saved', tone: 'dim', evidence: { type: 'handoff', notify: true } });
+      store.eventLog.appendEvent(run.id, { type: 'handoff', notify: true });
+      store.eventLog.appendEvent(run.id, { type: 'webhook.failed', error: 'HTTP 503' });
+      store.eventLog.appendEvent(run.id, { type: 'webhook.report', title: 'PRIVATE' });
+      store.persistence.flush();
+      const file = join(repoRoot, '.ai/squawk/runs', `${run.id}.ndjson`);
+      const saved = readFileSync(file, 'utf8');
+      const response = await (await apiRequest(app, `/api/v1/runs/${run.id}/history`)).json() as { events: Array<{ type: string; text?: string }> };
+      expect(response.events.map(line => line.text)).toEqual(drawn);
+      expect(new Set(response.events.map(line => line.type))).toEqual(new Set(['cockpit.note']));
+      expect(JSON.stringify(response)).not.toMatch(/PRIVATE|evidence/);
+      expect(readFileSync(file, 'utf8')).toBe(saved);
+    } finally { store.close(); }
   }
 });

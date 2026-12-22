@@ -76,7 +76,7 @@ const families: Record<string, Refused[]> = {
     ['a capability of a bundled feature', api => api.registerCapability({ name: 'preview', evaluate: () => true }), /reserved for the bundled preview feature/],
     ['a core live topic', api => api.registerLiveTopic({ id: 'health', scope: 'workspace', publisher: () => ({ snapshot: async () => 1, start: () => () => undefined }) }), /reserved for core/],
     ['a core session prefix', api => api.registerSessionRoute(sessionRoute('bad', '/api/v1/runs/x')), /invalid prefix/],
-    ['a webhook transcript event', api => api.registerCockpitTranscriptEvent({ id: 'bad', eventTypes: ['webhook.sent'], createTranslator: () => () => null }), /reserved or invalid event 'webhook.sent'/],
+    ['a core transcript event', api => api.registerCockpitTranscriptEvent({ id: 'bad', eventTypes: ['card.sent'], createTranslator: () => () => null }), /reserved or invalid event 'card.sent'/],
   ],
   'duplicates within the plugin': [
     ['a tool name', api => { api.registerAgentTool(tool('same')); api.registerAgentTool(tool('same')); }, /registers 'same' twice/],
