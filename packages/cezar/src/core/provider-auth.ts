@@ -236,7 +236,8 @@ export class ProviderAuthService {
   private readonly deferredRuntimeVerifications = new Map<string, () => void>();
   private nextRuntimeFailureGeneration = 0;
   private nextProbeGeneration = 0;
-  private readonly discardedAt = new Map<string, number>();
+  /** Order completed probes independently of evictable answers. Discarding an account fences old probes too. */
+  private readonly probeFence = new Map<string, number>();
   private completed?: {
     response: ProviderStatusResponse;
     timestamp: number;
@@ -246,7 +247,7 @@ export class ProviderAuthService {
     visible: Promise<ProviderStatusResponse>;
   } | undefined;
   /** Raw status by account. Probe start order fences late writes, including full refreshes. */
-  private readonly completedProfiles = new Map<string, { status: ProviderStatus; timestamp: number; generation: number }>();
+  private readonly completedProfiles = new Map<string, { status: ProviderStatus; timestamp: number }>();
   private readonly inFlightProfiles = new Map<string, Promise<ProviderStatus>>();
 
   constructor(options?: {
@@ -384,9 +385,7 @@ export class ProviderAuthService {
     const probed = await this.probe(provider, profile?.configDir)
       .catch((): ProviderStatus => ({ provider, status: 'unknown', hint: UNKNOWN_HINT }));
     const row = { ...probed, ...identity };
-    if ((this.discardedAt.get(key) ?? 0) > generation) return { ...identity, status: 'unknown' };
-    const current = this.completedProfiles.get(key);
-    if (this.runtimeFailures.get(key) !== incident || (current && current.generation > generation)) {
+    if (this.runtimeFailures.get(key) !== incident || (this.probeFence.get(key) ?? 0) > generation) {
       // A stale probe cannot authorize sign-in, even if the incident kept its public id.
       const authFailureId = this.runtimeFailureId(provider, profileId);
       return { ...identity, status: 'unknown', ...(authFailureId ? { authFailureId } : {}) };
@@ -419,9 +418,11 @@ export class ProviderAuthService {
   /** Keep raw rows by account so a late full probe can preserve newer individual corrections. */
   private rememberAccount(row: ProviderStatus, generation: number, fullRefresh = false): ProviderStatus {
     const key = profileCacheKey(row.provider, row.profileId);
-    const current = this.completedProfiles.get(key);
-    if (current && current.generation > generation) return current.status;
-    this.completedProfiles.set(key, { status: row, timestamp: this.now(), generation });
+    if ((this.probeFence.get(key) ?? 0) > generation) {
+      return this.completedProfiles.get(key)?.status ?? { ...row, status: 'unknown' };
+    }
+    this.probeFence.set(key, generation);
+    this.completedProfiles.set(key, { status: row, timestamp: this.now() });
     if (!fullRefresh && !row.profileId && this.completed) {
       this.completed.response = {
         providers: this.completed.response.providers.map(old => old.provider === row.provider ? row : old),
@@ -518,9 +519,8 @@ export class ProviderAuthService {
     const probe = this.probe(provider, profile.configDir)
       .then((status) => {
         const row = profile.id === 'default' ? status : { ...status, profileId: profile.id };
-        if ((this.discardedAt.get(key) ?? 0) > generation) return { provider, status: 'unknown' as const, profileId: profile.id };
-        this.rememberAccount(row, generation);
-        return { ...this.effectiveStatus(row), profileId: profile.id };
+        const current = this.rememberAccount(row, generation);
+        return { ...this.effectiveStatus(current), profileId: profile.id };
       })
       .finally(() => {
         if (this.inFlightProfiles.get(key) === probe) this.inFlightProfiles.delete(key);
@@ -532,7 +532,7 @@ export class ProviderAuthService {
   /** A removed or repointed account must not pass its incident or pending probe to its replacement. */
   discardAccount(provider: ProviderId, profileId: string): void {
     const key = profileCacheKey(provider, profileId);
-    this.discardedAt.set(key, ++this.nextProbeGeneration);
+    this.probeFence.set(key, ++this.nextProbeGeneration);
     this.deferredRuntimeVerifications.get(key)?.();
     this.deferredRuntimeVerifications.delete(key);
     this.lastRuntimeVerification.delete(key);

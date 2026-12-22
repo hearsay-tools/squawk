@@ -1032,7 +1032,7 @@ describe('ProviderAuthService', () => {
       await expect(checking).resolves.toMatchObject({ status: 'unknown', authFailureId: first.status.authFailureId });
     });
 
-    it('does not cache or clear from a stale successful recheck', async () => {
+    it.each(['none', 'targeted', 'all'])('does not cache or clear from a stale successful recheck (eviction: %s)', async eviction => {
       const profile = { id: 'work', configDir: '/work' };
       let release!: (result: ProviderCommandResult) => void;
       const older = new Promise<ProviderCommandResult>((resolve) => { release = resolve; });
@@ -1041,10 +1041,12 @@ describe('ProviderAuthService', () => {
       const report = service.reportRuntimeAuthFailure('claude', 'work')!;
       const checking = service.recheckAccount('claude', profile);
       await expect(service.recheckAccount('claude', profile)).resolves.toEqual(report.status);
+      if (eviction === 'targeted') service.forgetProfileStatus('claude', profile.id);
+      if (eviction === 'all') service.forgetProfileStatus();
       release(connectedResults.claude!);
       await expect(checking).resolves.toMatchObject({ status: 'unknown', authFailureId: report.status.authFailureId });
-      service.clearRuntimeAuthFailure('claude', report.status.authFailureId, 'work');
-      expect(service.peekProfileStatus('claude', 'work')?.status).toBe('disconnected');
+      expect(service.clearRuntimeAuthFailure('claude', report.status.authFailureId, 'work')).toBe(true);
+      expect(service.peekProfileStatus('claude', 'work')?.status).toBe(eviction === 'none' ? 'disconnected' : undefined);
     });
 
     it('answers only the generation a check was asked about', async () => {
