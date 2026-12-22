@@ -35,10 +35,19 @@ function byId(a: BundledFeatureFolder, b: BundledFeatureFolder): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
-/** Discover features in locale-independent folder-name order. An explicit folder is the only one scanned. */
+/**
+ * Discover features in locale-independent folder-name order. An explicit folder is the only one
+ * scanned. A feature in both default folders throws: neither copy may win unnoticed.
+ */
 export function bundledFeatureFolders(dir?: string): BundledFeatureFolder[] {
   if (dir !== undefined) return featureFolders(dir);
-  return [...featureFolders(bundledFeaturesDir()), ...standaloneFeatureFolders()].sort(byId);
+  const own = featureFolders(bundledFeaturesDir());
+  const standalone = standaloneFeatureFolders();
+  for (const { id, path } of standalone) {
+    const other = own.find(folder => folder.id === id);
+    if (other) throw new Error(`Two bundled features have the id "${id}": ${other.path} and ${path}. Remove one.`);
+  }
+  return [...own, ...standalone].sort(byId);
 }
 
 /** Missing bundles are valid. */

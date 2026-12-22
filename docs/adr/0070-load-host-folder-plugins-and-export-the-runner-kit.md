@@ -21,7 +21,8 @@ plugin API types and the runner kit. Paths are under `packages/cezar/src/` unles
   file Squawk reads, start any process, and use every agent account and token Squawk holds.
   Installing a plugin is the same trust decision as installing Squawk.
 - Squawk loads plugins from no other place. It loads no project-scoped plugin and has no trust
-  gate for one.
+  gate for one. (Amended 2026-12-22 by [ADR 0087](0087-installable-plugins.md): Squawk also loads the
+  packages that the host owner installs and trusts with `hsq plugins install`.)
 - No cockpit UI and no HTTP route installs, removes, enables or disables a plugin, on a local
   cockpit and on a hosted one (`HSQ_REMOTE=1`). Only a person with write access to the host's
   config folder adds or removes a plugin.
@@ -114,7 +115,9 @@ plugin API types and the runner kit. Paths are under `packages/cezar/src/` unles
 
 The plugin API and the runner kit can change in any release while plugins load only from the host
 folder. The stability promise of ADR 0065 rule 3 starts when Squawk installs plugin packages from
-npm or git (owner decision 1); ADR 0065 records the amendment.
+npm or git (owner decision 1); ADR 0065 records the amendment. (Amended 2026-12-22 by
+[ADR 0087](0087-installable-plugins.md): the promise has started for the entries that ADR 0087 names as
+stable. The runner kit's subpaths stay unstable.)
 
 ## Consequences
 
@@ -131,7 +134,9 @@ npm or git (owner decision 1); ADR 0065 records the amendment.
   complete and recorded in [ADR 0071](0071-keep-runner-folders-self-contained.md).
 - **Deferred work.** Project-scoped plugins and a trust gate, installing from npm or git,
   install and remove commands, cockpit plugin management and workflows inside a plugin wait for a
-  later epic. New extension slots are roadmap step 5; cockpit UI slots are step 6.
+  later epic. New extension slots are roadmap step 5; cockpit UI slots are step 6. (Amended
+  2026-12-22 by [ADR 0087](0087-installable-plugins.md): installing from npm or git, the install and
+  remove commands and the trust step for a package are delivered. The rest still waits.)
 
 ## Considered Options
 
