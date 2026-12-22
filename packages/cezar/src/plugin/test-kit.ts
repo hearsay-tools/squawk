@@ -207,7 +207,8 @@ function attach(shared: SharedTopic, onEmpty: () => void): PluginTestLiveTopic {
     if (closed) return;
     for (const text of [...snapshot, ...held]) subscriber.deliver(text);
   };
-  void shared.publisher.snapshot().then(data => release([wireText(data)]), () => release([]));
+  // A snapshot that throws synchronously fails like a rejected one, as the product's publisher guard makes it.
+  void new Promise<unknown>(resolve => resolve(shared.publisher.snapshot())).then(data => release([wireText(data)]), () => release([]));
   return {
     frames,
     async next() {

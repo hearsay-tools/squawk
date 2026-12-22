@@ -250,6 +250,24 @@ describe('plugin test host server parity', () => {
     expect([await topic.next(), await topic.next()]).toEqual(['snapshot', { n: 1 }]);
   });
 
+  it('treats a snapshot that throws synchronously as a failed snapshot and still stops the publisher on close()', async () => {
+    let stops = 0;
+    let publish: ((data: unknown) => void) | undefined;
+    const kit = await createPluginTestHost(api => api.registerLiveTopic({
+      id: 'sync-throw',
+      scope: 'workspace',
+      publisher: () => ({
+        snapshot: () => { throw new Error('snapshot failed'); },
+        start(send) { publish = send; return () => { stops += 1; }; },
+      }),
+    }));
+    const topic = await kit.subscribeLiveTopic('sync-throw:workspace');
+    publish!({ n: 1 });
+    expect(await topic.next()).toEqual({ n: 1 });
+    await kit.close();
+    expect(stops).toBe(1);
+  });
+
   it('finishes close() when a topic stop throws, then rejects with that error', async () => {
     const calls: string[] = [];
     const kit = await createPluginTestHost(api => {
