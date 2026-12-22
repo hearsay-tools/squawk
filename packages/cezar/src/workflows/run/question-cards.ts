@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { AskQuestion } from '@open-mercato/cezar-contract/ask-schema';
+import type { CardAttachment } from '@open-mercato/cezar-contract/card-attachments';
 import type { HumanAskClosedEvent } from '@open-mercato/cezar-contract/events';
 import {
   CARD_OUTCOME_SUMMARY_MAX,
@@ -30,10 +31,12 @@ import type { WaitEngine } from './wait-engine.ts';
 
 export { isNativeQuestionCard, questionCardAskSeq };
 
-/** The dedup key of a `squawk_ask` card: an exact repeat (same context and questions) returns the
- *  open card instead of opening a second one. */
-export function askCardKey(ask: { context?: string | undefined; questions: readonly AskQuestion[] }): string {
-  const digest = createHash('sha256').update(JSON.stringify([ask.context ?? null, ask.questions])).digest('hex');
+/** The dedup key of a `squawk_ask` card: an exact repeat (same context, questions and attachments)
+ *  returns the open card instead of opening a second one. An ask without attachments keeps the key
+ *  that saved cards hold. */
+export function askCardKey(ask: { context?: string | undefined; questions: readonly AskQuestion[]; attachments?: readonly CardAttachment[] | undefined }): string {
+  const content = [ask.context ?? null, ask.questions, ...(ask.attachments?.length ? [ask.attachments] : [])];
+  const digest = createHash('sha256').update(JSON.stringify(content)).digest('hex');
   return `ask:${digest.slice(0, 32)}`;
 }
 
@@ -90,6 +93,7 @@ export interface QuestionCardDraft {
   readonly runId: string;
   readonly questions: readonly AskQuestion[];
   readonly context?: string | undefined;
+  readonly attachments?: readonly CardAttachment[] | undefined;
   readonly askSeq: number;
   readonly askRequestId?: string | undefined;
   readonly native?: boolean | undefined;
@@ -108,6 +112,7 @@ export function buildQuestionCard(draft: QuestionCardDraft): SupervisorCard {
     phase: 'open',
     title: questionCardTitle(draft.questions),
     ...(draft.context !== undefined ? { context: draft.context } : {}),
+    ...(draft.attachments?.length ? { attachments: draft.attachments } : {}),
     payload: {
       questions: draft.questions,
       askSeq: draft.askSeq,

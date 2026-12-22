@@ -1,11 +1,12 @@
 // real-clock: fixed ISO fixture timestamps only; no clock-dependent assertions.
 import '../../core-registries.testkit.ts';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { CARD_OPEN_LIMIT, type SupervisorCard } from '@open-mercato/cezar-contract/cards';
+import type { CardAttachment } from '@open-mercato/cezar-contract/card-attachments';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
 import { WAIT_KIND, WAIT_PHASE } from '@open-mercato/cezar-contract/wait-factories.testkit';
 import { cardKind, cardKindsSealed, registerCardKind, type CardKindDefinition, type CardStartTaskInput, type CardStartTaskResult } from '../../core/card-kind-registry.ts';
@@ -17,6 +18,7 @@ import { isLiveRecord } from '../../runs/run-row.ts';
 import { RUN_DATABASE_SCHEMA_VERSION } from '../../runs/run-database-version.ts';
 import { setRunStatus } from '../../runs/run-store.testkit.ts';
 import { RunStore, type RunRecord } from '../../runs/store.ts';
+import { artifactDirectory, publishArtifact } from '../../task-files/artifact-kind.ts';
 import { createActiveRun, type ActiveRun } from '../active-run.ts';
 import {
   CardActionError,
@@ -191,6 +193,52 @@ describe('CardController, registry, and durability', () => {
     const cleared = await controller.handleAction(run.id, { action: 'clear', key: 'k1' }, gen);
     expect(cleared).toMatchObject({ ok: true, action: 'clear' });
     expect(store.getRun(run.id)?.cards?.find((c) => c.key === 'k1')).toMatchObject({ phase: 'cleared', resolvedBy: 'agent' });
+  });
+
+  async function publish(run: RunRecord, name: string) {
+    const source = join(dir, name);
+    writeFileSync(source, 'content');
+    const { id } = await publishArtifact(artifactDirectory(store.claims.sourceDataDir(run.id), run.id), run.id, source);
+    return { runId: run.id, artifactId: id };
+  }
+
+  it('attaches an artifact of the task or of its worker, and refuses any other one with attachment_not_found', async () => {
+    const run = store.createRun({ title: 'root', workflow: 'quick-task', task: 't', steps: [] });
+    const worker = store.createRun({ title: 'worker', workflow: 'quick-task', task: 't', steps: [] });
+    store.updateRun(worker.id, { supervisorRunId: run.id, delegation: { role: 'worker', parentRunId: run.id, permissions: [], workspace: { ownerRunId: worker.id, resourceId: UUID(7), kind: 'owned-isolated', path: dir, branch: 'b', baselineSha: 'a'.repeat(40) } } });
+    const other = store.createRun({ title: 'other', workflow: 'quick-task', task: 't', steps: [] });
+    const gen = activateRun(run);
+    const set = (attachments: CardAttachment[]) => controller.handleAction(run.id, { action: 'set', kind: 'manual', key: 'k', title: 'Check', attachments }, gen);
+
+    const report = await publish(worker, 'report.html');
+    const attachments: CardAttachment[] = [
+      { type: 'image', artifact: await publish(run, 'own.png'), alt: 'Before' },
+      { type: 'artifact', artifact: report, label: 'Worker report' },
+    ];
+    expect(await set(attachments)).toMatchObject({ ok: true });
+    expect(store.getRun(run.id)?.cards?.[0]?.attachments).toEqual(attachments);
+
+    const note: CardAttachment = { type: 'markdown', text: 'Note' };
+    for (const artifact of [await publish(other, 'other.png'), { runId: run.id, artifactId: UUID(99) }]) {
+      const refused = await set([note, { type: 'artifact', artifact, label: 'Missing' }]);
+      expect(refused).toMatchObject({ ok: false, code: 'attachment_not_found', message: expect.stringContaining('`attachments.1.artifact`') });
+    }
+    expect(await set([{ type: 'image', artifact: report, alt: 'Page' }]))
+      .toMatchObject({ ok: false, code: 'invalid_request', message: expect.stringContaining('`attachments.0.artifact`') });
+    // A refused update leaves the open card as it was.
+    expect(store.getRun(run.id)?.cards).toHaveLength(1);
+    expect(store.getRun(run.id)?.cards?.[0]?.attachments).toEqual(attachments);
+  });
+
+  it('replaces the attachments of a keyed card on each set, and clears them when a set has none', async () => {
+    const run = store.createRun({ title: 'root', workflow: 'quick-task', task: 't', steps: [] });
+    const gen = activateRun(run);
+    const set = (attachments?: CardAttachment[]) => controller.handleAction(run.id, { action: 'set', kind: 'manual', key: 'k', title: 'Check', ...(attachments ? { attachments } : {}) }, gen);
+    await set([{ type: 'markdown', text: 'First' }]);
+    await set([{ type: 'markdown', text: 'Second' }]);
+    expect(store.getRun(run.id)?.cards?.[0]?.attachments).toEqual([{ type: 'markdown', text: 'Second' }]);
+    expect(await set()).toMatchObject({ ok: true, updated: true });
+    expect(store.getRun(run.id)?.cards?.[0]).not.toHaveProperty('attachments');
   });
 
   it('routes deterministic worker-to-parent lifecycle notice, replays on recovery, and retries worker continuation when parent resumes', async () => {

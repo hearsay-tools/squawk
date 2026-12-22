@@ -5,6 +5,7 @@ import type { AskAnswerDelivery } from '@/routes/task-thread/ask-answer'
 import { AskCard, type AskOptionsAnswers, type AskOptionsDelivery } from '@/routes/task-thread/ask-card'
 import { QuestionViewLayout } from '@/routes/task-thread/question-view'
 import type { ThreadAsk } from '@/routes/task-thread/thread-state'
+import { CardAttachments } from './card-attachments'
 import type { CardViewDefinition, CardViewHost, CardViewProps } from './types'
 
 /**
@@ -180,6 +181,11 @@ function renderAskDismissRow(card: SupervisorCard | undefined, dismiss: (() => v
   )
 }
 
+/** The card's attachments, or null, so a card without them keeps its layout. */
+function renderAttachments(card: SupervisorCard | undefined, runId: string, projectId: string | undefined) {
+  return card?.attachments?.length ? <CardAttachments attachments={card.attachments} runId={runId} projectId={projectId} /> : null
+}
+
 function renderAskSurface({
   run,
   projectId,
@@ -213,6 +219,7 @@ function renderAskSurface({
 }) {
   const dismissRow = renderAskDismissRow(card, dismiss, busy)
   const draftKey = card?.id ?? ask.id
+  const attachments = renderAttachments(card, run.id, projectId)
 
   if (surface === 'drawer') {
     // The drawer shows the Question view (spec 2026-12-09-supervisor-card-views §2): the context
@@ -223,6 +230,7 @@ function renderAskSurface({
           runId={run.id}
           context={ask.context}
           contextTs={ask.ts}
+          attachments={attachments}
           card={
             <>
               <AskCard
@@ -269,7 +277,9 @@ function renderAskSurface({
     />
   )
 
-  if (actionView) return <>{askCard}{dismissRow}</>
+  if (actionView) return <>{attachments ? <div className="mb-4">{attachments}</div> : null}{askCard}{dismissRow}</>
+
+  // Session's dock is short, so its card names the attachments in the `Show context` link.
 
   return (
     <div

@@ -1,5 +1,6 @@
 import { askCardIdOf, askOf, askRequestOf } from '@open-mercato/cezar-contract/pending-ask';
 import type { RunEvent } from '@open-mercato/cezar-contract/events';
+import { cardAttachmentsSchema } from '@open-mercato/cezar-contract/card-attachments';
 import { pruneClosedCards, supervisorCardSchema, type SupervisorCard } from '@open-mercato/cezar-contract/cards';
 import type { RunStore } from '../../runs/store.ts';
 import { barrierReferencedCardIds, openCardBarrierWait } from './card-barrier.ts';
@@ -46,8 +47,9 @@ function unsavedAskCard(runId: string, cardId: string, event: RunEvent, waitId: 
   const ask = askOf(event);
   const request = ask && askRequestOf(ask);
   if (!ask || !request) return undefined;
+  const attachments = cardAttachmentsSchema.optional().safeParse(ask.attachments).data;
   return buildQuestionCard({
-    id: cardId, key: askCardKey(request), runId, questions: request.questions, context: request.context,
+    id: cardId, key: askCardKey({ ...request, attachments }), runId, questions: request.questions, context: request.context, attachments,
     askSeq: ask.seq, askRequestId: ask.requestId, waitId, now: event.ts,
   });
 }

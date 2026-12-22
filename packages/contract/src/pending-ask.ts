@@ -19,9 +19,12 @@ export interface AskContent {
   context?: unknown;
 }
 
-/** The payload of one `ask.requested` event. */
+/** The payload of one `ask.requested` event. `attachments` are the card's own
+ *  (`card-attachments.ts`): the cockpit reads them from the card, and recovery recreates an unsaved
+ *  card with them. A native ask has none. */
 export interface AskPayload extends AskContent {
   requestId: string;
+  attachments?: unknown;
 }
 
 /** An ask and the `seq` of the event that holds it, which every receipt for it names as `askSeq`. */
@@ -34,9 +37,13 @@ export interface PendingAsk extends AskPayload {
  * `requestId`. The questions are not validated: the card renders an ask the questions schema
  * rejects, and the live runner event has no `seq`.
  */
-export function askPayloadOf(event: { type: string; requestId?: unknown; questions?: unknown; context?: unknown }): AskPayload | undefined {
+export function askPayloadOf(event: { type: string; requestId?: unknown; questions?: unknown; context?: unknown; attachments?: unknown }): AskPayload | undefined {
   if (event.type !== 'ask.requested' || typeof event.requestId !== 'string') return undefined;
-  return { requestId: event.requestId, questions: event.questions, ...(event.context !== undefined ? { context: event.context } : {}) };
+  return {
+    requestId: event.requestId, questions: event.questions,
+    ...(event.context !== undefined ? { context: event.context } : {}),
+    ...(event.attachments !== undefined ? { attachments: event.attachments } : {}),
+  };
 }
 
 /** The ask a stored `ask.requested` event holds. Not necessarily pending: see `pendingAskOf`. */

@@ -1,7 +1,7 @@
 import type { UiAskQuestion } from '@open-mercato/cezar-api-client'
 import { Link } from '@/lib/project-router'
 
-import { SupervisorNotifiedPill } from './ask-card-parts'
+import { attachmentsText, SupervisorNotifiedPill } from './ask-card-parts'
 import type { ThreadAsk } from './thread-state'
 
 /** A pending ask of another task, read only (hearsay-tools/squawk#4713, hearsay-tools/squawk#4779):
@@ -9,10 +9,12 @@ import type { ThreadAsk } from './thread-state'
 export function ReadOnlyAsk({
   ask,
   runId,
+  attachmentCount = 0,
   supervisorNotified = false,
 }: {
   ask: ThreadAsk
   runId: string
+  attachmentCount?: number | undefined
   supervisorNotified?: boolean | undefined
 }) {
   return (
@@ -29,7 +31,7 @@ export function ReadOnlyAsk({
       </div>
       <AskQuestionsText questions={ask.questions} />
       <p data-slot="ask-read-only-hint" className="mt-2.5 text-xs text-muted-foreground">
-        Answer it on the{' '}
+        {attachmentCount > 0 ? `See its ${attachmentsText(attachmentCount)} and answer it on the` : 'Answer it on the'}{' '}
         <Link to={`/tasks/${runId}`} className="font-medium text-foreground underline underline-offset-4">
           task&apos;s own page
         </Link>

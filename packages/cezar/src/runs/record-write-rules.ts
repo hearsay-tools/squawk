@@ -24,6 +24,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { delegationStateSchema } from '@open-mercato/cezar-contract/delegation';
 import { agentInputSchema } from '@open-mercato/cezar-contract/agent-input';
+import { CARD_ATTACHMENT_LIMITS, type CardAttachment } from '@open-mercato/cezar-contract/card-attachments';
 import { CARD_CONTEXT_MAX, CARD_OUTCOME_SUMMARY_MAX, CARD_TITLE_MAX, isOpenCardPhase, pruneClosedCards } from '@open-mercato/cezar-contract/cards';
 import { TASK_REPORT_LIMITS, type TaskReport } from '@open-mercato/cezar-contract/task-report';
 import { runPullRequestSchema } from '@open-mercato/cezar-contract/runs';
@@ -359,6 +360,24 @@ function redactCardValue(value: unknown, redact: (text: string) => string): unkn
   return value;
 }
 
+/** An attachment's text without its secrets, each value cut to its limit: a mask can be longer than
+ *  the secret it replaces. An artifact ref holds only validated ids, so it stays as it is. */
+export function redactCardAttachment(attachment: CardAttachment, redact: (text: string) => string): CardAttachment {
+  const L = CARD_ATTACHMENT_LIMITS;
+  const cut = (text: string, max: number) => redact(text).slice(0, max);
+  switch (attachment.type) {
+    case 'image': return { ...attachment, alt: cut(attachment.alt, L.label) };
+    case 'artifact': return { ...attachment, label: cut(attachment.label, L.label) };
+    case 'markdown': return { ...attachment, text: cut(attachment.text, L.markdownBytes) };
+    case 'checklist': return { ...attachment, items: attachment.items.map(item => ({ ...item, text: cut(item.text, L.checklistText) })) };
+    case 'table': return {
+      ...attachment,
+      columns: attachment.columns.map(cell => cut(cell, L.cell)),
+      rows: attachment.rows.map(row => row.map(cell => cut(cell, L.cell))),
+    };
+  }
+}
+
 /** The report's text without its secrets, each field cut to its limit: a mask can be longer than
  *  the secret it replaces. Trimmed as the schema trims, so a stored report reads back unchanged. */
 export function redactTaskReport<T extends TaskReport>(report: T, redact: (text: string) => string): T {
@@ -403,6 +422,7 @@ export function redactPatch(
       ...card,
       title: redact(card.title).slice(0, CARD_TITLE_MAX),
       ...(card.context !== undefined ? { context: redact(card.context).slice(0, CARD_CONTEXT_MAX) } : {}),
+      ...(card.attachments !== undefined ? { attachments: card.attachments.map(attachment => redactCardAttachment(attachment, redact)) } : {}),
       ...(card.outcomeSummary !== undefined ? { outcomeSummary: redact(card.outcomeSummary).slice(0, CARD_OUTCOME_SUMMARY_MAX) } : {}),
       ...(card.effectiveTarget !== undefined ? { effectiveTarget: redactCardValue(card.effectiveTarget, redact) as Record<string, unknown> } : {}),
       payload: redactCardValue(card.payload, redact) as Record<string, unknown>,

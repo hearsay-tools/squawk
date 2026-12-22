@@ -103,6 +103,18 @@ describe('private CI controller', () => {
     expect(await callSquawkReport('text', session.env)).toMatchObject({ ok: false, code: 'invalid_report' });
     expect(report).toHaveBeenCalledOnce();
   });
+  it('names every field of a refused attachment on squawk_action and squawk_ask, and never echoes a value', async () => {
+    const session = (await controller()).provision(handlers());
+    const attachments = [{ type: 'image', artifact: { runId: 'secret-value', artifactId: 'secret-value' }, alt: 'Before' }];
+    const refused = async (tool: string, body: Record<string, unknown>) => {
+      const response = await raw(session.env, JSON.stringify({ ...body, attachments }), undefined, tool);
+      expect(response.body).not.toContain('secret-value');
+      return JSON.parse(response.body) as unknown;
+    };
+    const named = { ok: false, code: 'invalid_request', message: expect.stringMatching(/`attachments\.0\.artifact\.runId`.*`attachments\.0\.artifact\.artifactId`/) };
+    expect(await refused('squawk_action', { action: 'set', kind: 'manual', title: 'Check' })).toMatchObject(named);
+    expect(await refused('squawk_ask', { context: 'c', questions: [{ header: 'Env', question: 'Ship?' }] })).toMatchObject(named);
+  });
   it('bounds the issues of an invalid report and never echoes a value', async () => {
     const session = (await controller()).provision(handlers({ report: async () => ({ ok: true, unchanged: true }) }));
     const broken = Array(20).fill('secret-value\nsecond line');

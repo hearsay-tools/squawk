@@ -55,6 +55,7 @@ export function QuestionViewLayout({
   runId,
   context,
   contextTs,
+  attachments = null,
   card,
   cardRef,
 }: {
@@ -62,32 +63,36 @@ export function QuestionViewLayout({
   context: string | undefined
   /** When the question, and so its context, was sent. */
   contextTs?: string | undefined
+  /** Drawn under the context, in the same scroll region. */
+  attachments?: ReactNode
   card: ReactNode
   cardRef?: RefObject<HTMLDivElement | null> | undefined
 }) {
   const viewRef = useRef<HTMLDivElement>(null)
   useFooterBlockSize(viewRef)
+  const above = Boolean(context) || attachments !== null
   return (
     <div ref={viewRef} data-slot="question-view" className="flex h-full min-h-0 flex-col">
-      {context ? (
+      {above ? (
         <div
           data-slot="question-view-context"
           className={cn('min-h-0 flex-1 overflow-y-auto overscroll-contain pt-3 md:pt-4', CONTEXT_EDGE)}
         >
           <div className={MEASURE}>
             <TaskFileScope runId={runId}>
-              <AskContext text={context} ts={contextTs} />
+              {context ? <AskContext text={context} ts={contextTs} /> : null}
             </TaskFileScope>
+            {attachments ? <div className="mt-4 first:mt-0">{attachments}</div> : null}
           </div>
         </div>
       ) : null}
       <div
         ref={cardRef}
         data-slot="question-view-card"
-        data-has-context={context ? 'true' : undefined}
+        data-has-context={above ? 'true' : undefined}
         className={cn(
           'max-h-full shrink-0 overflow-y-auto',
-          context ? 'border-t border-border bg-background py-1.5 md:pt-2.5 md:pb-4' : 'py-2.5 md:pb-4',
+          above ? 'border-t border-border bg-background py-1.5 md:pt-2.5 md:pb-4' : 'py-2.5 md:pb-4',
         )}
       >
         <div className={MEASURE}>{card}</div>

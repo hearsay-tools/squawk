@@ -6,7 +6,7 @@ const modules = [
   ...PURE_CONTRACT_MODULES,
   'active-provider', 'activity', 'agent-config', 'agent-input', 'agent-profiles', 'agent-tools', 'artifacts',
   'ask', 'attachments', 'attention', 'automation-requests', 'automation-schedule',
-  'automation-storage', 'automation-tool', 'automations', 'cards', 'ci-wait', 'cockpit-items', 'config-requests',
+  'automation-storage', 'automation-tool', 'automations', 'card-attachments', 'cards', 'ci-wait', 'cockpit-items', 'config-requests',
   'control-locations', 'conversations', 'create-run-input', 'defined', 'delegation', 'discovery', 'effort',
   'events', 'github', 'github-requests', 'handoff', 'health', 'home-recovery', 'hosts', 'image-path', 'live',
   'live-coordination', 'live-limits', 'model-choices', 'own-lookup', 'pending-ask', 'permissions', 'preview',

@@ -183,10 +183,12 @@ const OUTPUTS: Record<keyof PendingAsk, { card?: keyof AskCardFields; status?: s
   requestId: { card: 'id' },
   questions: { card: 'questions', status: 'question' },
   context: { card: 'context', status: 'questionContext' },
+  // The Supervisor Card draws them; the ask card and the status print the question only.
+  attachments: {},
 };
 
 describe('a field of the ask', () => {
-  const full: Required<PendingAsk> = { seq: 9, requestId: 'r-9', questions: choice, context: '## Draft' };
+  const full: Required<PendingAsk> = { seq: 9, requestId: 'r-9', questions: choice, context: '## Draft', attachments: [{ type: 'markdown', text: 'Note' }] };
 
   it.each(Object.entries(OUTPUTS) as Array<[keyof PendingAsk, { card?: keyof AskCardFields; status?: string }]>)('%s reaches the outputs it is placed on', (key, placed) => {
     const card = askCardOf(full)!;
