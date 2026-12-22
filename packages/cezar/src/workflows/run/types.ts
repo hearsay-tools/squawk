@@ -137,11 +137,10 @@ export type SessionTurn = {
 /** The CI tools one launch provisioned. */
 export type LaunchCiTools = CiToolSession | undefined;
 
-/** A launch's opening message, whether its session-start context carries the handoff, and any
+/** A launch's opening message and any
  *  deferred session-start context prefix held for a missing-session fallback on native resume. */
 export type LaunchOpening = {
   userPrompt: string;
-  handoffInjected: boolean;
   resumeFallbackContextPrefix?: string;
   /** The brief of a fresh session, or of the one that replaces a session the runner cannot resume. */
   brief?: BriefDelivery | undefined;

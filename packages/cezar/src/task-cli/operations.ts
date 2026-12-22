@@ -42,7 +42,6 @@ import { skillFlagIssue, skillTaskSteps } from '../workflows/types.ts';
 import {
   cockpitForProject,
   fetchJson,
-  handoffUrl,
   invalidResponse,
   refuse,
   request,
@@ -67,7 +66,6 @@ import {
  * `TaskCliError` on refusals or invalid responses; none writes stdout or exits the process.
  */
 
-export const DEFAULT_HANDOFF_MAX_CHARS = 16_000;
 export const DEFAULT_DIFF_MAX_CHARS = 32_000;
 
 export interface ProjectSummary {
@@ -403,25 +401,8 @@ export async function sendTaskMessage(
 export interface GetTaskStatusInput {
   id: string;
   full?: boolean | undefined;
-  includeHandoff?: boolean | undefined;
   includeBrief?: boolean | undefined;
-  maxChars?: number | undefined;
   signal?: AbortSignal | undefined;
-}
-
-async function readBoundedHandoff(
-  cockpit: Cockpit,
-  id: string,
-  maxChars: number,
-  signal?: AbortSignal,
-): Promise<{ handoff: string; handoffTruncated?: true }> {
-  const result = await request(cockpit, `/runs/${encodeURIComponent(id)}/handoff`, { signal });
-  if (result.status !== 200) refuse(result);
-  if (typeof result.data !== 'string') invalidResponse('handoff');
-  if (result.data.length > maxChars) {
-    return { handoff: result.data.slice(0, maxChars), handoffTruncated: true };
-  }
-  return { handoff: result.data };
 }
 
 /** The task's brief as Markdown. The route resolves a code itself: a task may read its own brief, but not resolve its own code. */
@@ -445,18 +426,9 @@ export async function getTaskStatus(cockpit: Cockpit, input: GetTaskStatusInput)
 
 async function readTaskStatus(cockpit: Cockpit, input: GetTaskStatusInput): Promise<Record<string, unknown>> {
   const run = await getRun(cockpit, input.id, input.signal);
-  const handoffFields = input.includeHandoff
-    ? await readBoundedHandoff(cockpit, run.id, input.maxChars ?? DEFAULT_HANDOFF_MAX_CHARS, input.signal)
-    : undefined;
-  if (input.full) {
-    return handoffFields ? { ...run, ...handoffFields } : { ...run };
-  }
+  if (input.full) return { ...run };
   const question = openQuestionCardAsk(run) ?? (asksQuestion(run) ? await pendingQuestion(cockpit, run.id, input.signal) : undefined);
-  return {
-    ...projectStatus(run, threadUrl(cockpit, run.id), question),
-    handoffUrl: handoffUrl(cockpit, run.id),
-    ...handoffFields,
-  };
+  return { ...projectStatus(run, threadUrl(cockpit, run.id), question) };
 }
 
 export interface GetTaskLogInput {

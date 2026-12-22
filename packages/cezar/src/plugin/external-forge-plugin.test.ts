@@ -100,7 +100,7 @@ function git(cwd: string, ...args: string[]): string {
 async function hsq(...args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
   const env: NodeJS.ProcessEnv = { ...process.env, HSQ_HOME: homeDir };
   for (const key of Object.keys(env)) {
-    if (/^(?:CEZ|HSQ)_(?:TOOL_|TASK_|DELEGATION|HANDOFF_|ARTIFACTS_|PROJECT_|COCKPIT_|DRY_RUN|AGENT_MODELS_LOCKED|REVIEW_GATE|REMOTE)/.test(key)) delete env[key];
+    if (/^(?:CEZ|HSQ)_(?:TOOL_|TASK_|DELEGATION|ARTIFACTS_|PROJECT_|COCKPIT_|DRY_RUN|AGENT_MODELS_LOCKED|REVIEW_GATE|REMOTE)/.test(key)) delete env[key];
   }
   return new Promise(resolve => {
     execFile(process.execPath, ['--import', 'tsx', cli, ...args], { cwd: pkg, env, timeout: CLI_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => {

@@ -152,7 +152,7 @@ export class RunManager {
   /** This manager's lifecycle subscriptions; dispose removes them. */
   readonly #unsubscribeLifecycle: Array<() => void> = [];
 
-  /** `.ai/cezar` — where the per-task handoff files live. */
+  /** The project's data folder, which holds each task's own files. */
   readonly #dataDir: string;
 
   /** Unsubscribe handle for the constructor's `onUsage` subscription — released
@@ -426,7 +426,7 @@ export class RunManager {
    *  - `waiting` → preserve the durable attention state, while reaping the
    *    dead session's temporary resources (Continue or Finish still works);
    *  - `running` → mark interrupted, then immediately resume the last agent
-   *    session via the Continue path, pointing the agent at its handoff file.
+   *    session via the Continue path.
    * Call once, before the server starts taking requests.
    *
    * With `familyRootId`, the same recovery for the one delegation family a dead process left

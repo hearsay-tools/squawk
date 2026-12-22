@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RUN_STATUS } from '@open-mercato/cezar-contract/test-factories.testkit';
-import { readHandoff } from '../handoff.ts';
 import { projectPaths } from '../project-paths.ts';
 import { RUNS_IMPORT_COMPLETE_KEY, RunDatabase } from './run-database.ts';
 import { encodeRunRow } from './run-row.ts';
@@ -48,12 +47,10 @@ describe('project run sources', () => {
     const run = record('current');
     const source = seed('squawk', [run], json);
     writeFileSync(join(source, 'runs', `${run.id}.ndjson`), '{"seq":1,"ts":"2026-11-01T00:00:00Z","type":"text","text":"source history"}\n');
-    writeFileSync(join(source, 'runs', `${run.id}.handoff.md`), '# handoff');
     const store = open();
     expect(store.getRun(run.id)?.title).toBe('current');
     expect(store.queries.listRunIds()).toEqual([run.id]);
     expect((await store.eventLog.readEventsAsync(run.id))[0]?.text).toBe('source history');
-    expect(readHandoff(store.claims.sourceDataDir(run.id), run.id)).toBe('# handoff');
     expect(existsSync(root('cezar'))).toBe(false);
   });
 
@@ -64,11 +61,9 @@ describe('project run sources', () => {
     seed('squawk', [run]);
     const old = seed('cezar', [record('old')]);
     const bytes = readFileSync(join(old, 'runs.db'));
-    writeFileSync(join(old, 'runs', `${run.id}.handoff.md`), 'old handoff');
     const store = open();
     expect(store.queries.listRunIds()).toEqual([run.id]);
     expect(readRunIndexFromDisk(root('squawk')).runs.map(row => row.id)).toEqual([run.id]);
-    expect(readHandoff(store.claims.sourceDataDir(run.id), run.id)).not.toBe('old handoff');
     expect(readFileSync(join(old, 'runs.db'))).toEqual(bytes);
   });
 });

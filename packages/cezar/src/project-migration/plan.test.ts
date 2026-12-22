@@ -9,7 +9,7 @@ import { RUNS_DB_FILE, RunDatabase } from '../runs/run-database.ts';
 import { overwriteRunColumns, seedRuns } from '../runs/run-store.testkit.ts';
 import { openClaimSession, closeClaimSession } from '../runs/run-claims.ts';
 import { projectForeignTasksOffline, projectKeptRunIds } from './live.ts';
-import { gitMvCommands, gitReportedPath, handoffWorktreeLine, pathMapper, planProjectMigration, redirectedComponent, rewriteHandoffWorktreeLine } from './plan.ts';
+import { gitMvCommands, gitReportedPath, pathMapper, planProjectMigration, redirectedComponent, rewriteHandoffWorktreeLine } from './plan.ts';
 
 /** The read-only planner and its path rules (hearsay-tools/cezarion#3088). */
 
@@ -71,16 +71,13 @@ describe('the path mapping', () => {
 
   it('edits only the seeded worktree line of a handoff, with LF or CRLF, and never prose', () => {
     const seeded = '# Handoff — has **Worktree:** /old in its title\n\n**Task id:** x\n**Workflow:** w\n**Branch:** b\n**Worktree:** /old\n\n## Goal\n\n**Worktree:** /old\n';
-    expect(handoffWorktreeLine(seeded)).toBe('/old');
     expect(rewriteHandoffWorktreeLine(seeded, '/old', '/new')).toBe(seeded.replace('**Branch:** b\n**Worktree:** /old', '**Branch:** b\n**Worktree:** /new'));
     expect(rewriteHandoffWorktreeLine(seeded, '/elsewhere', '/new')).toBe(seeded);
     const crlf = seeded.replace('**Branch:** b\n', '').replaceAll('\n', '\r\n');
-    expect(handoffWorktreeLine(crlf)).toBe('/old');
     expect(rewriteHandoffWorktreeLine(crlf, '/old', '/new')).toBe(crlf.replace('**Workflow:** w\r\n**Worktree:** /old\r\n', '**Workflow:** w\r\n**Worktree:** /new\r\n'));
     // No seeded worktree line (a task without a worktree): the same text in prose, before or after Goal, stays.
     for (const prose of ['# Handoff — t\r\n\r\n**Task id:** x\r\n**Workflow:** w\r\n\r\n## Goal\r\n\r\n**Worktree:** /old\r\n',
       '# Handoff — t\n\n**Task id:** x\n**Workflow:** w\n\n**Worktree:** /old\n## Goal\n', '# Notes\n**Worktree:** /old\n']) {
-      expect(handoffWorktreeLine(prose)).toBeUndefined();
       expect(rewriteHandoffWorktreeLine(prose, '/old', '/new')).toBe(prose);
     }
   });

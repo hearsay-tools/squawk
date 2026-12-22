@@ -164,7 +164,7 @@ describe('native delivery control module', () => {
 // never sees a provider refusal or a held acknowledgement; its runners/<id>/mock.ts declares those
 // kinds as the named exemptions U13 and U12.
 const KIND_CRITERION: Partial<Record<DeliveryKind, string>> = { reject: 'U13', 'hold-ack': 'U12' };
-const ENV_BASE = { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '' };
+const ENV_BASE = { HSQ_MOCK_ARGS_FILE: '' };
 type Wire = { v1: readonly AgentEvent[]; v2: readonly UiEvent[] };
 /** A native delivery control whose `held.when()` resolves on the mock's held-marker write. */
 function deliveryControl(options: DeliveryControlOptions) {

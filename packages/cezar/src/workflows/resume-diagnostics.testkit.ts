@@ -8,6 +8,7 @@ import { setRunStatus, readPersistedRuns } from '../runs/run-store.testkit.ts';
 import { ciNativeMessages } from './waits-parity.testkit.ts';
 import { nativeRecording, sessionWire } from './runner-session-wires.testkit.ts';
 import { manager, restart, root, semaphore, store, until, useWorkerWaitFixture } from './worker-wait-core.testkit.ts';
+import { RESTART_CONTINUATION_PROMPT, SAVED_RESTART_CONTINUATION_PROMPT } from './run/constants.ts';
 import { QUICK_TASK_WORKFLOW } from './types.ts';
 import {
   RESUME_DIAGNOSTICS_GROUPS, registerResumeDiagnosticsFamily,
@@ -105,11 +106,15 @@ const RESUME_DIAGNOSTICS_CELLS: ResumeDiagnosticsCells = {
   R91: (runner) => async () => {
       const messages = native(runner);
       const id = await start(runner, 'cezar-done');
-      const text = `The Squawk process restarted while you were working on this task. Read the handoff file to recover context, then continue the task from where you left off.`;
-      const before = messages().length;
-      expect(manager.continueRun(id, { text })).toEqual({ ok: true });
-      await until(() => messages().length > before);
-      expect(messages()[before]).toBe(text);
+      // The restart text of this build, and the one that a build with the handoff file saved.
+      for (const text of [RESTART_CONTINUATION_PROMPT, SAVED_RESTART_CONTINUATION_PROMPT]) {
+        const before = messages().length;
+        expect(manager.continueRun(id, { text })).toEqual({ ok: true });
+        await until(() => messages().length > before);
+        expect(messages()[before]).toBe(text);
+        await until(() => manager.finish(id));
+        await until(() => !manager.isActive(id));
+      }
   },
   R88: (runner) => async () => {
       const messages = native(runner);

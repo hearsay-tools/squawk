@@ -2,7 +2,6 @@ import { vi } from 'vitest';
 import { testHome } from '../home/test-home.testkit.ts';
 import type { RunStore } from '../runs/store.ts';
 import type { ContinuationResult, ContinueRunOptions } from './continuation-admission.ts';
-import { RESTART_CONTINUATION_PROMPT } from './run/constants.ts';
 import { ContinuationAcceptance } from './run/continuation-acceptance.ts';
 import * as launchContext from './run/launch-context.ts';
 import { QueuedInput } from './run/queued-input.ts';
@@ -46,7 +45,7 @@ export function acceptanceOver(store: RunStore, repoRoot: string): {
     pendingWorkerFallback: () => false, supersedeWorkerFallback: () => false, retireQuestionNotice: () => {},
   });
   const acceptance = new ContinuationAcceptance(context, host, claims, line, workerExecutions, queuedInput, autoResume,
-    unused('WorktreeAutosave'), workerQuestions, RESTART_CONTINUATION_PROMPT);
+    unused('WorktreeAutosave'), workerQuestions);
   /** `RunManager.continueRun` past its ownership hold, which these tests never contend. */
   const continueRun = (runId: string, opts: ContinueRunOptions = {}, defer = false) =>
     acceptance.admitContinuation(runId, opts, defer, undefined);

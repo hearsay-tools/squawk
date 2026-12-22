@@ -50,8 +50,6 @@
     "cez/detached-spawn-outside-helper": "error",
     "cez/e2e-raw-run-seed": "error",
     "cez/git-spawn-outside-helper": "error",
-    "cez/handoff-write-outside-writers": "error",
-    "cez/handoff-written-outside-handoff-module": "error",
     "cez/json-valid-outside-guard": "error",
     "cez/liveness-timer-outside-owner": "error",
     "cez/nudge-fact-write-outside-owner": "error",

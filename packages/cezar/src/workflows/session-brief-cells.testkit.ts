@@ -122,8 +122,7 @@ export function describeSessionBrief(runner: string, refuseResume?: (root: strin
         'Open cards', 'Open waits', 'Branch', 'Artifacts', 'Notes', 'Time and cost', 'Earlier messages, newest first']);
       // The message of this launch follows the context, so the block does not repeat it.
       expect(count(opening!, done(runner, 'go on'))).toBe(1);
-      expect(count(opening!, '<cezar-context id="')).toBe(2);
-      expect(opening!.slice(opening!.indexOf(block) + block.length).startsWith('\n\n<cezar-context id="handoff"')).toBe(true);
+      expect(count(opening!, '<cezar-context id="')).toBe(1);
       expect(messageOf(opening!)).toBe(done(runner, 'go on'));
       expect(briefLines(id)).toEqual([`session context: brief applied (${Buffer.byteLength(block)} B)`]);
 
@@ -170,8 +169,7 @@ export function describeSessionBrief(runner: string, refuseResume?: (root: strin
       expect(wire.prompts().length).toBeGreaterThan(0);
       forgetSessions(run.id);
       const opening = (await continued(runner, run.id, 'again', { text: done(runner, 'try again'), freshSession: true })).prompts()[0]!;
-      expect(opening).toContain('<cezar-context id="handoff"');
-      expect(opening).not.toContain('id="brief"');
+      expect(opening).not.toContain('<cezar-context');
       expect(briefLines(run.id)).toEqual([]);
     }, 60_000);
 

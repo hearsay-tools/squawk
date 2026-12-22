@@ -118,40 +118,6 @@ ruleCases(AST_RULES.find(rule => rule.name === "git-spawn-outside-helper")!, {
   ]
 });
 
-ruleCases(AST_RULES.find(rule => rule.name === "handoff-write-outside-writers")!, {
-  "file": "packages/cezar/src/handoff.ts",
-  "valid": [
-    "export function seedHandoffFile(dataDir: string, run: HandoffSeed) { writeFileSync(file, header, 'utf8') }",
-    "function writeHandoffRecords(dataDir: string, runId: string) { const write = () => writeFileSync(file, next, 'utf8'); write() }",
-    "export function deleteHandoff(dataDir: string, runId: string) { rmSync(handoffPath(dataDir, runId), { force: true }) }",
-    "function readHandoff(dataDir: string, runId: string) { return readFileSync(handoffPath(dataDir, runId), 'utf8') }",
-    "mkdirSync(dirname(file), { recursive: true })"
-  ],
-  "invalid": [
-    "export function appendHandoffHeartbeat(dataDir: string, runId: string, line: string) { appendFileSync(handoffPath(dataDir, runId), line) }",
-    "function writeAutosaveSection(file: string, text: string) { writeFileSync(file, text, 'utf8') }",
-    "const later = async () => fs.promises.writeFile(file, text)",
-    "function rotate(file: string) { renameSync(file, `${file}.old`) }",
-    "function drop(file: string) { unlinkSync(file) }"
-  ]
-});
-
-ruleCases(AST_RULES.find(rule => rule.name === "handoff-written-outside-handoff-module")!, {
-  "file": "packages/cezar/src/fixture.ts",
-  "valid": [
-    "recordHandoffAutosave(this.store, this.dataDir, runId, message)",
-    "const text = readFileSync(handoffPath(dataDir, run.id), \"utf8\")",
-    "rmSync(this.handoffPath(id), { force: true })",
-    "writeFileSync(join(dataDir, \"runs\", `${id}.ndjson`), lines)"
-  ],
-  "invalid": [
-    "appendFileSync(handoffPath(this.dataDir, runId), `- ${at} — turn complete\\n`)",
-    "writeFileSync(handoffFile, text)",
-    "await fs.promises.writeFile(process.env.HSQ_HANDOFF_FILE!, text)",
-    "renameSync(tmp, this.handoffPath(id))"
-  ]
-});
-
 ruleCases(AST_RULES.find(rule => rule.name === "json-valid-outside-guard")!, {
   "file": "packages/cezar/src/fixture.ts",
   "valid": [

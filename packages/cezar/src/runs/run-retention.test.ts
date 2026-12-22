@@ -284,6 +284,22 @@ describe('RunRetentionTopic non-worker sidecar rules (E4 Decision 4)', () => {
     expect(existsSync(sidecarPath(run.id, 'scope'))).toBe(false);
   });
 
+  it('deletes the notes folder and the retired handoff file of a run, and no other run\'s (hearsay-tools/squawk#5693)', () => {
+    const create = () => store.createRun({ title: 'plain', workflow: 'quick-task', task: 'work', steps: [] }).id;
+    const [gone, kept] = [create(), create()];
+    const filesOf = (id: string) => [join(dataDir, 'runs', `${id}-notes`), join(dataDir, 'runs', `${id}.handoff.md`)];
+    for (const id of [gone, kept]) {
+      const [folder, file] = filesOf(id) as [string, string];
+      mkdirSync(join(folder, 'nested'), { recursive: true });
+      writeFileSync(join(folder, 'nested', 'plan.md'), 'plan');
+      writeFileSync(file, 'notes');
+    }
+    expect(store.retention.deleteRun(gone)).toBe(true);
+    store.persistence.flush();
+    expect(filesOf(gone).map(path => existsSync(path))).toEqual([false, false]);
+    expect(filesOf(kept).map(path => existsSync(path))).toEqual([true, true]);
+  });
+
   it('refuses deletion when .execution.json is absent and .processes.json exists or is unreadable, but allows clean legacy runs', () => {
     const run = store.createRun({ title: 'plain', workflow: 'quick-task', task: 'work', steps: [] });
     const token = processStartToken(process.pid);

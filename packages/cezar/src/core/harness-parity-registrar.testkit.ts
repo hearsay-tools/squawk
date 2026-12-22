@@ -242,5 +242,4 @@ export function readRecording(dir: string, name: string): string[] {
 export const probeEnv = (name: string) => ({
   HSQ_MOCK_ARGS_FILE: `${name}.args.ndjson`,
   HSQ_MOCK_STDIN_FILE: `${name}.stdin.ndjson`,
-  HSQ_HANDOFF_FILE: '',
 });

@@ -33,7 +33,7 @@ function run(runner: string, path: string, prompt: string) {
   // driveSeam supplies a fresh cwd and native subprocess on every call. The
   // absolute control path must retain state independently of either lifetime.
   return driveSeam(runner, 'baseline', { spec: { userPrompt: prompt,
-    env: { HSQ_MOCK_FAILURE_CONTROL: path, HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '' } } });
+    env: { HSQ_MOCK_FAILURE_CONTROL: path, HSQ_MOCK_ARGS_FILE: '' } } });
 }
 function expectFailure(observation: Awaited<ReturnType<typeof run>>) {
   expect(observation.v1.filter(event => event.type === 'error')).not.toHaveLength(0);
@@ -56,7 +56,7 @@ describe.each(runnersWhere(facts => facts.inputDelivery.acknowledgement === 'res
     const observation = await driveSeam(runner, 'baseline', {
       spec: { userPrompt: opening, env: { HSQ_MOCK_FAILURE_CONTROL: control.path,
         HSQ_MOCK_DELIVERY_CONTROL: delivery.path, HSQ_MOCK_WIRE_FILE: wire,
-        HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '' } },
+        HSQ_MOCK_ARGS_FILE: '' } },
       sessionOptions: log.options({ onAgentInputConsumed: ids => consumed.push(...ids) }),
       onEvent: entry => { if ('v1' in entry) log.push(entry.v1); },
       whileOpen: async (session, { v1 }) => {
@@ -114,7 +114,7 @@ describe.each(BUILT_IN_RUNNER_IDS)('%s native failure control', runner => {
     expect(control.held()).toBe(false);
     const log = agentEventLog();
     const observation = await driveSeam(runner, 'provider-error-controlled', {
-      spec: { env: { HSQ_MOCK_FAILURE_CONTROL: control.path, HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '' } },
+      spec: { env: { HSQ_MOCK_FAILURE_CONTROL: control.path, HSQ_MOCK_ARGS_FILE: '' } },
       sessionOptions: log.options(),
       onEvent: entry => { if ('v1' in entry) log.push(entry.v1); },
       whileOpen: async (session, { v1 }) => {
@@ -163,7 +163,7 @@ it('keeps a Pi echo scenario from holding or consuming a later provider failure'
   const echoLog = agentEventLog();
   const echo = await driveSeam('pi', 'baseline', {
     spec: { userPrompt: 'mock:agent-echo mock:provider-error',
-      env: { HSQ_MOCK_FAILURE_CONTROL: control.path, HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '' } },
+      env: { HSQ_MOCK_FAILURE_CONTROL: control.path, HSQ_MOCK_ARGS_FILE: '' } },
     sessionOptions: echoLog.options(),
     onEvent: entry => { if ('v1' in entry) echoLog.push(entry.v1); },
     whileOpen: async (session, { v1 }) => {
@@ -183,7 +183,7 @@ it('keeps a Pi echo scenario from holding or consuming a later provider failure'
   expectSuccess(echo);
   const failureLog = agentEventLog();
   const failure = await driveSeam('pi', 'provider-error', {
-    spec: { env: { HSQ_MOCK_FAILURE_CONTROL: control.path, HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '' } },
+    spec: { env: { HSQ_MOCK_FAILURE_CONTROL: control.path, HSQ_MOCK_ARGS_FILE: '' } },
     sessionOptions: failureLog.options(),
     onEvent: entry => { if ('v1' in entry) failureLog.push(entry.v1); },
     whileOpen: async (session, { v1 }) => {

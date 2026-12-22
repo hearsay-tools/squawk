@@ -122,7 +122,7 @@ export class RunStore {
   private readonly exitEvents = new ExitEvents((id, event) => this.eventLog.appendEvent(id, event));
   /** Runs gone from memory whose rows the next save or commit deletes. */
   private readonly deleted = new Set<string>();
-  /** Deleted runs whose history files (events, handoff, images, artifacts) go once the delete of
+  /** Deleted runs whose history files (events, notes, images, artifacts) go once the delete of
    *  their row commits: until then a conflict can undo the delete and bring the row back. */
   private readonly historyOwed = new Set<string>();
   /** `open()`'s `keepLive`, which a run read later from `runs.db` is reconciled with too. */
@@ -852,13 +852,13 @@ export class RunStore {
     return moved;
   }
 
-  /** A write that is not a run exit. It commits at once when it changes handoff records, the report, a
+  /** A write that is not a run exit. It commits at once when it changes the report, a
    *  completion option or task access, else the next save writes it. A status in the patch, which only test
    *  fixtures still write, takes the exit's record rule (`doneCommits`). */
   updateRun(id: string, patch: RunPatch): RunRecord | undefined {
     const run = this.rows.record(id);
     if (!run) return undefined;
-    const committed = (patch.status === 'done' && doneCommits(run)) || patch.handoffRecords !== undefined ||
+    const committed = (patch.status === 'done' && doneCommits(run)) ||
       patch.executionEnded !== undefined ||
       'workspace' in patch ||
       'workspaceRemoval' in patch ||

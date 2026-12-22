@@ -8,8 +8,7 @@ import type { OwnedWorkerWorkspace } from '@open-mercato/cezar-contract';
 import { parentFileSnapshotPath, verifyWorkerContext } from '../features/workers/context.ts';
 import { ownedWorkflow, workerContextHash, workerWorkflowHash, readWorkerIdentity } from '../core/execution-identity.ts';
 import { removeOwnedWorkspace } from '../workspaces/workspace-removal.ts';
-import { handoffPath } from '../handoff.ts';
-import { LEGACY_RUNS_FILE } from '../legacy-runs.ts';
+import { LEGACY_RUNS_FILE, runDataDir } from '../legacy-runs.ts';
 import { isFallbackProjectPath } from '../project-paths.ts';
 import { RUNS_DB_FILE } from '../runs/run-database.ts';
 import { setRunStatus } from '../runs/run-store.testkit.ts';
@@ -85,8 +84,8 @@ describe('a project move with tasks that can still resume', { timeout: TIMEOUT }
     expect(after.get(CHECKPOINTED)?.worktreePath).toBe(project.checkpointed.path);
     expect(after.get(WORKER)?.worktreePath).toBe(moved(project, project.worker.path));
     expect(git(project.root, 'worktree', 'list', '--porcelain')).toContain(`worktree ${project.checkpointed.path}\n`);
-    expect(handoffPath(project.newDir, PARENT)).toBe(join(project.dataDir, 'runs', `${PARENT}.handoff.md`));
-    expect(handoffPath(project.newDir, TASK)).toBe(join(project.newDir, 'runs', `${TASK}.handoff.md`));
+    expect(runDataDir(project.newDir, PARENT)).toBe(project.dataDir);
+    expect(runDataDir(project.newDir, TASK)).toBe(project.newDir);
 
     // A destroy retry of the live worker still works with the stored path.
     expect(isFallbackProjectPath(project.root, project.checkpointed.path)).toBe(false);

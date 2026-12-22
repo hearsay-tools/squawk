@@ -113,7 +113,7 @@ async function observeFollowOn(backend: string): Promise<FollowOnObservation> {
   const log = seamEventLog();
   const obs = await driveSeam(backend, 'steer-tool', log.drive({
     // The OpenCode mock answers steers in a follow-on run 300 ms after the idle; other mocks ignore it.
-    spec: { env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '', HSQ_MOCK_OPENCODE_FOLLOW_ON_MS: '300' } },
+    spec: { env: { HSQ_MOCK_ARGS_FILE: '', HSQ_MOCK_OPENCODE_FOLLOW_ON_MS: '300' } },
     sessionOptions: { onAgentInputConsumed: ids => { consumed.push(...ids); } },
     whileOpen: async (session, { v1 }) => {
       const turnEnded = () => v1.some(e => e.type === 'turn-end');
@@ -184,7 +184,7 @@ export const SPEC_FIELD_PROBES: Readonly<Record<AgentRunSpecField, SpecFieldProb
   // Markerless on purpose, so every mock still answers with its default turn.
   skill: { kind: 'boundary', without: {}, with: { skill: { id: 'probe-project', path: '/tmp/probe-project/SKILL.md', args: 'native skill probe' } } },
   resumeFallbackSkill: { kind: 'boundary', without: {}, with: { resumeFallbackSkill: { id: 'probe-project', path: '/tmp/probe-project/SKILL.md', args: 'fallback skill probe' } } },
-  resumeFallbackContextPrefix: { kind: 'boundary', without: {}, with: { resumeFallbackContextPrefix: '<cezar-context id="handoff">\nparity probe fallback context\n</cezar-context>\n\n---\n\n' } },
+  resumeFallbackContextPrefix: { kind: 'boundary', without: {}, with: { resumeFallbackContextPrefix: '<cezar-context id="team">\nparity probe fallback context\n</cezar-context>\n\n---\n\n' } },
   userPrompt: { kind: 'boundary', without: {}, with: { userPrompt: 'inspect the working tree, then report' } },
   images: { kind: 'boundary', without: {}, with: { images: [PROBE_IMAGE] } },
   cwd: { kind: SPEC_FIELD_PROBE_KINDS[1] },
@@ -262,7 +262,7 @@ export const SESSION_GROUPS = {
             const resumeSessionId = resumeSessionIdFor(backend);
             const log = seamEventLog();
             const obs = await driveSeam(backend, 'baseline', log.drive({
-              spec: { resume, ...(resumeSessionId ? { sessionId: resumeSessionId } : {}), env: { MOCK_CODEX_REQUIREMENTS: JSON.stringify({ allowedSandboxModes: ['read-only', 'workspace-write'] }), HSQ_HANDOFF_FILE: '', } },
+              spec: { resume, ...(resumeSessionId ? { sessionId: resumeSessionId } : {}), env: { MOCK_CODEX_REQUIREMENTS: JSON.stringify({ allowedSandboxModes: ['read-only', 'workspace-write'] }) } },
               whileOpen: async (session, { v1 }) => {
                 for (let count = 1; count <= 3; count++) {
                   await log.until(() => v1.filter(e => e.type === 'turn-end').length >= count);
@@ -427,7 +427,7 @@ export const SESSION_GROUPS = {
                   cwd: dir, resume, toolGrant: explicitToolGrant(['Read', 'Bash'], ['git status']),
                   systemPrompt: 'Use native subagents for research; use Squawk workers for work that needs a worktree.',
                   ...(governed ? { restrictCrossSessionMessaging: true } : {}),
-                  env: { HSQ_MOCK_ARGS_FILE: path, HSQ_HANDOFF_FILE: '', },
+                  env: { HSQ_MOCK_ARGS_FILE: path },
                 } });
                 expect(obs.v1.filter(event => event.type === 'error')).toEqual([]);
                 expect(obs.v1.at(-1)?.type).toBe('done');
@@ -459,7 +459,7 @@ export const SESSION_GROUPS = {
               });
               const obs = await driveSeam(backend, 'baseline', { spec: {
                 cwd: dir, resume: true, restrictCrossSessionMessaging: true,
-                env: { HSQ_MOCK_ARGS_FILE: path, HSQ_HANDOFF_FILE: '', },
+                env: { HSQ_MOCK_ARGS_FILE: path },
               } });
               expect(obs.v1.filter(event => event.type === 'error')).toEqual([]);
               const rows = readMockRecords<HttpRequestRow>(path);
@@ -475,7 +475,7 @@ export const SESSION_GROUPS = {
             try {
               const obs = await driveSeam(backend, 'baseline', { spec: {
                 cwd: dir, resume: true, restrictCrossSessionMessaging: true,
-                env: { HSQ_MOCK_ARGS_FILE: path, HSQ_HANDOFF_FILE: '', },
+                env: { HSQ_MOCK_ARGS_FILE: path },
               } });
               expect(obs.v1.filter(event => event.type === 'error')).toEqual([]);
               const rows = readMockRecords<HttpRequestRow>(path);
@@ -509,7 +509,7 @@ export const SESSION_GROUPS = {
               if (resume) seedMockSession(backend, path);
               const obs = await driveSeam(backend, 'baseline', { spec: {
                 cwd: dir, resume,
-                env: { HSQ_MOCK_ARGS_FILE: path, HSQ_HANDOFF_FILE: '', },
+                env: { HSQ_MOCK_ARGS_FILE: path },
               } });
               expect(obs.v1.filter(event => event.type === 'error')).toEqual([]);
               expect(obs.v1.at(-1)?.type).toBe('done');
@@ -666,7 +666,7 @@ export const SESSION_GROUPS = {
           const dir = mkdtempSync(join(tmpdir(), 'cez-tools-list-'));
           try {
             const session = controller.provision({ registerWait: async () => ({ answer: { ok: true, wait_id: wait.id, kind: WAIT_KIND.pr, deadline: wait.deadline, open_waits: [] }, wait: { ...wait, kind: WAIT_KIND.pr, source: WAIT_SOURCE.agent, via: WAIT_VIA.squawk_wait, phase: WAIT_PHASE.open } }), ask: async () => ({ ok: false, code: 'unavailable', message: 'none' }), cancelWait: async () => ({ cancelled: false, code: 'not_found', message: 'none' }), finishTurn: async () => ({ ok: true, finishes: 'at_turn_end', completes: 'task', open_waits: [] }) });
-            const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: session.descriptor, toolGrant, env: { ...session.env, HSQ_MOCK_ARGS_FILE: join(dir, 'wire'), HSQ_MOCK_CI_PR: wait.prUrl, HSQ_MOCK_CI_RESULT: join(dir, 'result'), HSQ_HANDOFF_FILE: '', } } });
+            const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: session.descriptor, toolGrant, env: { ...session.env, HSQ_MOCK_ARGS_FILE: join(dir, 'wire'), HSQ_MOCK_CI_PR: wait.prUrl, HSQ_MOCK_CI_RESULT: join(dir, 'result'), } } });
             expect(obs.v1.filter((event) => event.type === 'error')).toEqual([]);
             const waits = ['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report'];
             const preview = scope !== 'once' && scope.preview ? scope.preview.toolNames : [];
@@ -714,7 +714,7 @@ export const SESSION_GROUPS = {
             const cdp = await preview.cdpSession(provisioned, { runId: 'run-r125', cockpitOrigin: 'http://127.0.0.1:4321' });
             session = cdp;
             const recording = mockEnvRecording(dir, ['HSQ_PREVIEW_CDP_URL']);
-            const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: provisioned.descriptor, env: { ...cdp.env, ...recording.env, HSQ_HANDOFF_FILE: '', } } });
+            const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: provisioned.descriptor, env: { ...cdp.env, ...recording.env } } });
             expect(obs.v1.filter((event) => event.type === 'error')).toEqual([]);
             const seen = recording.seenByMock(backend);
             if (!enabled) {

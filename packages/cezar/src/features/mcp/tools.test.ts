@@ -1,10 +1,10 @@
 // real-clock: exercises real loopback HTTP cockpit waits, heartbeats, and static fixture timestamps
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { serve, type ServerType } from '@hono/node-server';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -18,7 +18,6 @@ import { createRunner } from '../../core/runner-registry.ts';
 import { sealTestRunners } from '../../core/runner-registry.testkit.ts';
 import { spawnCapacityRefusal } from '../../runs/task-capacity.ts';
 import { createWorktree } from '../../git-worktree.ts';
-import { handoffPath } from '../../handoff.ts';
 import { testHome } from '../../home/test-home.testkit.ts';
 import { claudeRunner } from '../../runners/claude/definition.ts';
 import { RunStore } from '../../runs/store.ts';
@@ -195,7 +194,7 @@ describe('orchestrator MCP tools (hearsay-tools/squawk#4401)', () => {
     expect(String(unknown.data.error)).toContain('nonexistent-project-id');
   });
 
-  it('starts a task idempotently, inspects status with bounded handoff, sends/resumes, stops, finishes, and archives', async () => {
+  it('starts a task idempotently, inspects status, sends/resumes, stops, finishes, and archives', async () => {
     const project = harness.projectId;
     const requestId = '11111111-1111-4111-8111-111111111111';
     const started = await call('task_start', { project, task: 'Implement feature', requestId, autonomous: true });
@@ -207,13 +206,10 @@ describe('orchestrator MCP tools (hearsay-tools/squawk#4401)', () => {
     expect(retry.isError).toBe(false);
     expect(retry.data).toMatchObject({ id, project, created: false, requestId });
 
-    const hPath = handoffPath(join(harness.repoRoot, '.ai/squawk'), id);
-    mkdirSync(dirname(hPath), { recursive: true });
-    writeFileSync(hPath, `# Handoff\n${'A'.repeat(200)}`);
-    const statusRes = await call('task_status', { project, id, includeHandoff: true, maxChars: 50 });
+    const statusRes = await call('task_status', { project, id });
     expect(statusRes.isError).toBe(false);
-    expect(statusRes.data).toMatchObject({ id, project, status: RUN_STATUS.queued, handoffTruncated: true });
-    expect((statusRes.data.handoff as string).length).toBe(50);
+    expect(statusRes.data).toMatchObject({ id, project, status: RUN_STATUS.queued });
+    expect(Object.keys(statusRes.data).filter(key => /handoff/i.test(key))).toEqual([]);
 
     const queuedSend = await call('task_send', { project, id, text: 'Extra context' });
     expect(queuedSend.isError).toBe(false);

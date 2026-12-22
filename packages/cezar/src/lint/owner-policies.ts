@@ -62,26 +62,6 @@ export const OWNER_POLICIES: Record<string, OwnerPolicy> = {
       "packages/cezar/src/**/*.testkit.ts"
     ]
   },
-  "handoff-write-outside-writers": {
-    "name": "handoff-write-outside-writers",
-    "message": "The handoff file is the agent's (hearsay-tools/cezarion#1809). In handoff.ts only seedHandoffFile writes it (the skeleton, once), writeHandoffRecords rewrites Squawk's records block whole from RunRecord.handoffRecords, and deleteHandoff removes it. Record an autosave through recordHandoffAutosave or recordHandoffPeriodicAutosave; write no other line into the file.",
-    "files": [
-      "packages/cezar/src/handoff.ts"
-    ],
-    "ignores": []
-  },
-  "handoff-written-outside-handoff-module": {
-    "name": "handoff-written-outside-handoff-module",
-    "message": "Write the handoff file only through packages/cezar/src/handoff.ts (hearsay-tools/cezarion#1809): the file is the agent's, and Squawk's own records live in RunRecord.handoffRecords. Record an autosave through recordHandoffAutosave or recordHandoffPeriodicAutosave, render the block for a reader through renderHandoffRecords, and write no line into the file from here.",
-    "files": [
-      "packages/cezar/src/**/*.ts"
-    ],
-    "ignores": [
-      "packages/cezar/src/handoff.ts",
-      "packages/cezar/src/**/*.test.ts",
-      "packages/cezar/src/**/*.testkit.ts"
-    ]
-  },
   "json-valid-outside-guard": {
     "name": "json-valid-outside-guard",
     "message": "Guard SQL that reads stored JSON through `guardedJsonSql(sql, onBad, columns)`, packages/cezar/src/runs/guarded-json-sql.ts (hearsay-tools/squawk#3530). It writes the `json_valid` check once, so a row whose summary or data is not JSON answers `onBad` instead of failing the whole query.",

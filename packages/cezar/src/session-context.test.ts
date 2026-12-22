@@ -22,7 +22,6 @@ const REPORT_STATUS = z.enum(SESSION_CONTEXT_REPORT_STATUSES).enum;
 let root: string;
 let project: string;
 let worktree: string;
-let handoff: string;
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'cez-session-context-'));
@@ -30,8 +29,6 @@ beforeEach(() => {
   worktree = join(root, 'worktree');
   mkdirSync(join(project, '.ai/squawk/runs'), { recursive: true });
   mkdirSync(worktree, { recursive: true });
-  handoff = join(project, '.ai/squawk/runs/run-1.handoff.md');
-  writeFileSync(handoff, '# Handoff\n\n## Progress log\n\n## Resume notes\nNext: tests.\n');
 });
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
@@ -49,10 +46,9 @@ function input(overrides: Partial<SessionContextInput> = {}): SessionContextInpu
     projectRoot: project,
     cwd: worktree,
     role: 'parent',
-    handoffPath: handoff,
     variables: {
       task: 'Fix the bug', 'run.id': 'run-1', role: 'parent', 'workflow.name': 'quick-task', 'step.id': 'task',
-      'project.root': project, 'worktree.root': worktree, 'handoff.path': handoff,
+      'project.root': project, 'worktree.root': worktree,
     },
     ...overrides,
   };
@@ -64,40 +60,14 @@ function rule(id: string, template: string, target = 'both'): string {
 
 const byId = (context: ReturnType<typeof buildSessionContext>, id: string) => context.reports.find((report) => report.id === id);
 
-describe('session context: handoff', () => {
-  it('injects the whole handoff with no configuration and reports it', () => {
-    const context = buildSessionContext(input());
-    expect(context.handoffInjected).toBe(true);
-    expect(context.prefix).toBe(
-      `<cezar-context id="handoff" source="${handoff}">\n# Handoff\n\n## Progress log\n\n## Resume notes\nNext: tests.\n</cezar-context>${SESSION_CONTEXT_SEPARATOR}`,
-    );
-    expect(context.reports).toEqual([{ id: 'handoff', status: 'applied', sources: [handoff], bytes: expect.any(Number) }]);
-  });
-
-  it('keeps the read fallback when the handoff is missing', () => {
-    rmSync(handoff);
-    const context = buildSessionContext(input());
-    expect(context).toMatchObject({ prefix: '', handoffInjected: false });
-    expect(byId(context, 'handoff')).toMatchObject({ status: REPORT_STATUS.skipped, reason: 'not found' });
-  });
-
-  it('skips an oversized handoff whole and still applies later rules', () => {
-    writeFileSync(handoff, 'h'.repeat(SESSION_CONTEXT_LIMIT_BYTES));
-    rules(`version: 1\nrules:\n${rule('vision', 'Vision text')}`);
-    const context = buildSessionContext(input());
-    expect(context.handoffInjected).toBe(false);
-    expect(byId(context, 'handoff')).toMatchObject({ status: REPORT_STATUS.skipped });
-    expect(context.prefix).toBe(`<cezar-context id="vision">\nVision text\n</cezar-context>${SESSION_CONTEXT_SEPARATOR}`);
-  });
-
-  it('skips a handoff that is not valid UTF-8', () => {
-    writeFileSync(handoff, Buffer.from([0xff, 0xfe, 0x00]));
-    expect(byId(buildSessionContext(input()), 'handoff')).toMatchObject({ status: REPORT_STATUS.skipped, reason: 'not valid UTF-8' });
-  });
+it('injects nothing without rules and without a brief', () => {
+  // The journal of a task from before the notes folder.
+  writeFileSync(join(project, '.ai/squawk/runs/run-1.handoff.md'), '# Handoff\n\n## Resume notes\nNext: tests.\n');
+  expect(buildSessionContext(input())).toEqual({ prefix: '', reports: [] });
 });
 
 describe('session context: the task brief (hearsay-tools/squawk#5701)', () => {
-  it('comes before the handoff and the rules, which keep their order', () => {
+  it('comes before the rules, which keep their order', () => {
     rules(`version: 1\nrules:\n${rule('one', 'One')}${rule('two', 'Two')}`);
     const without = buildSessionContext(input());
     const block = '<cezar-context id="brief">\nWhere it stands\n</cezar-context>';
@@ -124,8 +94,7 @@ describe('session context: the task brief (hearsay-tools/squawk#5701)', () => {
 describe('session context: budget', () => {
   // The whole prefix, labels and separators included, against the cap.
   function fill(bytes: number, char = 'x'): string {
-    const handoffBlock = buildSessionContext(input()).prefix.length - SESSION_CONTEXT_SEPARATOR.length;
-    const overhead = handoffBlock + '\n\n<cezar-context id="fill">\n\n</cezar-context>'.length + SESSION_CONTEXT_SEPARATOR.length;
+    const overhead = '<cezar-context id="fill">\n\n</cezar-context>'.length + SESSION_CONTEXT_SEPARATOR.length;
     return char.repeat((bytes - overhead) / Buffer.byteLength(char));
   }
 
@@ -173,8 +142,7 @@ describe('session context: budget', () => {
   it('counts UTF-8 bytes, not characters', () => {
     // 4-byte characters: the prefix is within the limit in characters but over it in bytes.
     const fourByte = '😀';
-    const handoffBlock = buildSessionContext(input()).prefix.length - SESSION_CONTEXT_SEPARATOR.length;
-    const overhead = handoffBlock + '\n\n<cezar-context id="fill">\n\n</cezar-context>'.length + SESSION_CONTEXT_SEPARATOR.length;
+    const overhead = '<cezar-context id="fill">\n\n</cezar-context>'.length + SESSION_CONTEXT_SEPARATOR.length;
     writeFileSync(join(worktree, 'fill.txt'), fourByte.repeat(Math.floor((SESSION_CONTEXT_LIMIT_BYTES - overhead) / 4) + 1));
     rules(`version: 1\nrules:\n${rule('fill', '{{file:fill.txt}}')}`);
     expect(byId(buildSessionContext(input()), 'fill')?.status).toBe('skipped');
@@ -182,10 +150,10 @@ describe('session context: budget', () => {
     expect(byId(buildSessionContext(input()), 'fill')?.status).toBe('applied');
   });
 
-  it('puts the handoff first, then rules in file order', () => {
+  it('keeps the rules in file order', () => {
     rules(`version: 1\nrules:\n${rule('second', 'B')}${rule('first', 'A')}`);
     const prefix = buildSessionContext(input()).prefix;
-    expect(prefix.indexOf('id="handoff"')).toBeLessThan(prefix.indexOf('id="second"'));
+    expect(prefix.indexOf('id="second"')).toBe('<cezar-context '.length);
     expect(prefix.indexOf('id="second"')).toBeLessThan(prefix.indexOf('id="first"'));
   });
 });
@@ -201,10 +169,10 @@ describe('session context: configuration', () => {
     ['a missing version', 'rules: []\n', /unsupported version null/],
     ['a non-list rules key', 'version: 1\nrules: nope\n', /rules must be a list/],
     ['a scalar document', 'just text\n', /expected a mapping/],
-  ])('skips every custom rule on %s and keeps the handoff', (_name, yaml, reason) => {
+  ])('skips every custom rule on %s', (_name, yaml, reason) => {
     rules(yaml);
     const context = buildSessionContext(input());
-    expect(context.handoffInjected).toBe(true);
+    expect(context.prefix).toBe('');
     expect(byId(context, 'context.yaml')).toMatchObject({ status: REPORT_STATUS.skipped, reason: expect.stringMatching(reason) });
   });
 
@@ -224,7 +192,7 @@ describe('session context: configuration', () => {
       '  - id: first-edit',
       '    on: first_edit',
       '    template: x',
-      rule('handoff', 'mine'),
+      rule('handoff', 'A rule of my own'),
       rule('twice', 'one'),
       rule('twice', 'two'),
       '  - id: bad target',
@@ -237,7 +205,7 @@ describe('session context: configuration', () => {
     const context = buildSessionContext(input());
     expect(byId(context, 'no-template')).toMatchObject({ status: REPORT_STATUS.skipped, reason: expect.stringContaining('template') });
     expect(byId(context, 'first-edit')).toMatchObject({ status: REPORT_STATUS.skipped, reason: expect.stringContaining('on must be session_start') });
-    expect(context.reports.filter((report) => report.id === 'handoff').map((report) => report.status)).toEqual(['applied', 'skipped']);
+    expect(byId(context, 'handoff')?.status).toBe('applied');
     expect(byId(context, 'brief')).toMatchObject({ status: REPORT_STATUS.skipped, reason: 'id "brief" is reserved for the built-in task brief' });
     expect(context.prefix).not.toContain('my own brief');
     expect(context.reports.filter((report) => report.id === 'twice')).toHaveLength(2);
@@ -245,7 +213,7 @@ describe('session context: configuration', () => {
     expect(byId(context, 'rules[5]')).toMatchObject({ status: REPORT_STATUS.skipped });
     expect(byId(context, 'kept')?.status).toBe('applied');
     expect(context.prefix).toContain('Kept rule');
-    expect(context.prefix).not.toContain('mine');
+    expect(context.prefix).toContain('A rule of my own');
   });
 
   it('renders only rules targeted at the recipient; target defaults to both', () => {
@@ -260,23 +228,24 @@ describe('session context: configuration', () => {
     ].join('\n'));
     const parent = buildSessionContext(input());
     const worker = buildSessionContext(input({ role: 'worker' }));
-    expect(parent.reports.map((report) => report.id)).toEqual(['handoff', 'for-parent', 'for-all']);
-    expect(worker.reports.map((report) => report.id)).toEqual(['handoff', 'for-worker', 'for-all']);
+    expect(parent.reports.map((report) => report.id)).toEqual(['for-parent', 'for-all']);
+    expect(worker.reports.map((report) => report.id)).toEqual(['for-worker', 'for-all']);
   });
 });
 
 describe('session context: templates', () => {
   it('expands every documented variable', () => {
-    const names = ['task', 'run.id', 'role', 'workflow.name', 'step.id', 'project.root', 'worktree.root', 'handoff.path'];
+    const names = ['task', 'run.id', 'role', 'workflow.name', 'step.id', 'project.root', 'worktree.root'];
     rules(`version: 1\nrules:\n${rule('vars', names.map((name) => `${name}={{ ${name} }}`).join('\n'))}`);
     const prefix = buildSessionContext(input()).prefix;
-    expect(prefix).toContain(`task=Fix the bug\nrun.id=run-1\nrole=parent\nworkflow.name=quick-task\nstep.id=task\nproject.root=${project}\nworktree.root=${worktree}\nhandoff.path=${handoff}`);
+    expect(prefix).toContain(`task=Fix the bug\nrun.id=run-1\nrole=parent\nworkflow.name=quick-task\nstep.id=task\nproject.root=${project}\nworktree.root=${worktree}`);
   });
 
   it('skips a rule with an unknown or unavailable variable, without guessing', () => {
-    rules(`version: 1\nrules:\n${rule('unknown', '{{branch}}')}${rule('absent', '{{step.id}}')}`);
+    rules(`version: 1\nrules:\n${rule('unknown', '{{branch}}')}${rule('retired', 'Read {{handoff.path}}')}${rule('absent', '{{step.id}}')}`);
     const context = buildSessionContext(input({ variables: { task: 't' } }));
     expect(byId(context, 'unknown')).toMatchObject({ status: REPORT_STATUS.skipped, reason: 'unknown variable {{branch}}' });
+    expect(byId(context, 'retired')).toMatchObject({ status: REPORT_STATUS.skipped, reason: 'unknown variable {{handoff.path}}' });
     expect(byId(context, 'absent')).toMatchObject({ status: REPORT_STATUS.skipped, reason: 'variable {{step.id}} is not available for this launch' });
   });
 
@@ -334,7 +303,7 @@ describe('session context: templates', () => {
 // A FIFO would block a synchronous open until a writer appears, stalling the launch path; a
 // stalled read would freeze this worker too, so the case runs only where `mkfifo` exists.
 describe.skipIf(process.platform === 'win32')('session context: special files', () => {
-  it('refuses a FIFO as context.yaml, as an included file and as the handoff, without blocking', () => {
+  it('refuses a FIFO as context.yaml, and as an included file, without blocking', () => {
     execFileSync('mkfifo', [join(project, '.ai/squawk/context.yaml')]);
     expect(loadSessionContextRules(project).reports).toEqual([
       expect.objectContaining({ id: 'context.yaml', status: REPORT_STATUS.skipped, reason: 'not a regular file; custom rules skipped' }),
@@ -342,12 +311,9 @@ describe.skipIf(process.platform === 'win32')('session context: special files', 
     rmSync(join(project, '.ai/squawk/context.yaml'));
     execFileSync('mkfifo', [join(worktree, 'pipe')]);
     rules(`version: 1\nrules:\n${rule('pipe', '{{file:pipe}}')}`);
-    rmSync(handoff);
-    execFileSync('mkfifo', [handoff]);
     const context = buildSessionContext(input());
     expect(byId(context, 'pipe')).toMatchObject({ status: REPORT_STATUS.skipped, reason: 'file pipe: not a regular file' });
-    expect(context).toMatchObject({ prefix: '', handoffInjected: false });
-    expect(byId(context, 'handoff')).toMatchObject({ status: REPORT_STATUS.skipped, reason: 'not a regular file' });
+    expect(context.prefix).toBe('');
   });
 });
 
@@ -356,19 +322,18 @@ describe('session context: report line', () => {
     writeFileSync(join(worktree, 'vision.md'), 'TOP-SECRET-VISION');
     rules(`version: 1\nrules:\n${rule('vision', '{{file:vision.md}}')}${rule('gone', '{{file:gone.md}}')}`);
     const line = formatSessionContextReport(buildSessionContext(input()).reports);
-    expect(line).toMatch(new RegExp(`^session context: handoff applied \\(\\d+ B, ${handoff.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\); vision applied \\(\\d+ B, vision\\.md\\); gone skipped \\(gone\\.md\\) — file gone\\.md: not found$`));
+    expect(line).toMatch(/^session context: vision applied \(\d+ B, vision\.md\); gone skipped \(gone\.md\) — file gone\.md: not found$/);
     expect(line).not.toContain('TOP-SECRET-VISION');
   });
 });
 
 describe('session context: shared and local layering', () => {
-  it('injects handoff, then shared context.yaml rules, then context.local.yaml rules within the 65,536-byte cap', () => {
+  it('injects shared context.yaml rules, then context.local.yaml rules within the 65,536-byte cap', () => {
     writeFileSync(join(worktree, 'team.md'), 'TEAM-DOC');
     writeFileSync(join(worktree, 'local.md'), 'LOCAL-DOC');
     rules(`version: 1\nrules:\n${rule('team', '{{file:team.md}}')}`);
     localRules(`version: 1\nrules:\n${rule('host', '{{file:local.md}}')}`);
     const context = buildSessionContext(input());
-    expect(context.prefix.indexOf('id="handoff"')).toBeLessThan(context.prefix.indexOf('id="team"'));
     expect(context.prefix.indexOf('id="team"')).toBeLessThan(context.prefix.indexOf('id="host"'));
     expect(context.prefix).toContain('TEAM-DOC');
     expect(context.prefix).toContain('LOCAL-DOC');

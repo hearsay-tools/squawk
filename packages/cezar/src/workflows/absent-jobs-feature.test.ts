@@ -111,7 +111,7 @@ describe('boot and task execution with bundled jobs feature absent (hearsay-tool
         expect(current?.status).toBe('done');
       }, { timeout: 15_000 });
       const prompt = specs[0]?.systemPrompt ?? '';
-      expect(prompt).toContain('## Handoff (Squawk)');
+      expect(prompt).toContain('Lifecycle tools (Squawk): ');
       expect(prompt).toContain('## Task artifacts');
       expect(prompt).not.toContain('## Long commands');
       expect(prompt).not.toMatch(/\bhsq job\b|job start/i);

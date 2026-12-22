@@ -47,7 +47,6 @@ import { resolveRunnerId, runnerDefinition } from '../core/runner-registry.ts';
 import type { CoreSessionController } from '../core/session-controller.ts';
 import type { TaskCleanupFactory } from '../workspaces/task-cleanup.ts';
 import { worktreeDiff } from '../git-worktree.ts';
-import { readHandoff, renderHandoffRecords } from '../handoff.ts';
 import type { Home } from '../home/home.ts';
 import { fallbackProjectWriteError } from '../project-paths.ts';
 import { HistoryCursorError } from '../runs/event-history.ts';
@@ -512,13 +511,6 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
       return openRunApp(c, target, dir, openApp);
     })
 
-    .get('/runs/:id/handoff', (c) => {
-      const { store } = c.get('project');
-      const run = store.getRun(c.req.param('id'));
-      if (!run) return c.json({ error: 'not found' }, 404);
-      return c.text(renderHandoffRecords(readHandoff(store.claims.sourceDataDir(run.id), run.id), run.handoffRecords), 200, MARKDOWN);
-    })
-
     .get('/runs/:id/brief', async (c) => {
       const project = c.get('project');
       const brief = await readTaskBriefById(project, addressedRunId(project, c.req.param('id')), cachedProjectForge);
@@ -791,7 +783,7 @@ export function createRunsRoutes(deps: RunsRouteDeps) {
         if ('status' in prepared) return c.json(prepared.body, prepared.status);
         const { run } = prepared;
         const forge = await projectForge(repoRoot);
-        const outcome = await createDraftPr({ run, handoffText: readHandoff(store.claims.sourceDataDir(id), id), projectForge: forge });
+        const outcome = await createDraftPr({ run, projectForge: forge });
         if (!outcome.ok) {
           return c.json({ error: outcome.error, manual: `git merge ${run.branch}` }, 409);
         }

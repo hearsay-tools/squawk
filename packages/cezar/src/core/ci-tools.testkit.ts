@@ -137,7 +137,7 @@ describe('CI tool injection', () => {
       try {
         const file = join(dir, 'wire');
         if (resume) seedMockSession(backend, file);
-        const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: descriptor, resume, restrictCrossSessionMessaging: true, env: { HSQ_MOCK_ARGS_FILE: file, HSQ_HANDOFF_FILE: '', } } });
+        const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: descriptor, resume, restrictCrossSessionMessaging: true, env: { HSQ_MOCK_ARGS_FILE: file } } });
         expect(obs.v1.filter(event => event.type === 'error')).toEqual([]);
         const rows = readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line) as WireRow);
         sessionWire(backend).expectCiWire(rows, { descriptor, resume, governed: true, backend });
@@ -169,7 +169,7 @@ describe('CI H1 executable harness parity', () => {
         const resultFile = join(dir, 'result');
         const file = join(dir, 'wire');
         if (resume) seedMockSession(backend, file);
-        const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: session.descriptor, resume, userPrompt: `mock:ci-wait ${valid ? wait.prUrl : 'https://github.com/owner/repo/issues/1'}`, env: { ...session.env, HSQ_MOCK_ARGS_FILE: file, HSQ_MOCK_CI_RESULT: resultFile, HSQ_HANDOFF_FILE: '', } } });
+        const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: session.descriptor, resume, userPrompt: `mock:ci-wait ${valid ? wait.prUrl : 'https://github.com/owner/repo/issues/1'}`, env: { ...session.env, HSQ_MOCK_ARGS_FILE: file, HSQ_MOCK_CI_RESULT: resultFile } } });
         expect(obs.v1.filter(event => event.type === 'error')).toEqual([]);
         expect(registrations).toBe(valid ? 1 : 0);
         const result = JSON.parse(readFileSync(resultFile, 'utf8'));
@@ -262,7 +262,7 @@ describe('U0 wait tools on every native wire', () => {
         const resultFile = join(dir, 'result');
         const file = join(dir, 'wire');
         if (resume) seedMockSession(backend, file);
-        const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: session.descriptor, resume, toolGrant, restrictCrossSessionMessaging: true, userPrompt: call(tool, args), env: { ...session.env, HSQ_MOCK_ARGS_FILE: file, HSQ_MOCK_CI_RESULT: resultFile, HSQ_HANDOFF_FILE: '', } } });
+        const obs = await driveSeam(backend, 'baseline', { spec: { squawkTools: session.descriptor, resume, toolGrant, restrictCrossSessionMessaging: true, userPrompt: call(tool, args), env: { ...session.env, HSQ_MOCK_ARGS_FILE: file, HSQ_MOCK_CI_RESULT: resultFile } } });
         expect(obs.v1.filter(event => event.type === 'error')).toEqual([]);
         const result = JSON.parse(readFileSync(resultFile, 'utf8'));
         expect(result.names).toEqual(['squawk_wait', 'squawk_ask', 'squawk_cancel_wait', 'squawk_done', 'squawk_action', 'squawk_report', 'squawk_schedule_task', 'squawk_automation', 'squawk_scheduled_tasks']);

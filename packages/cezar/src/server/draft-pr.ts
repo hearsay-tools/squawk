@@ -2,10 +2,11 @@ import { fallbackProjectWriteError } from '../project-paths.ts';
 import { productEnv } from '../core/product-env.ts';
 import { withoutHomeEnv } from '../core/agent-env.ts';
 import { runGit, type RunGitError } from '../git-command.ts';
-import { exactLineIndex, nextLineIndex } from '@open-mercato/cezar-contract/handoff';
-import { autosaveCommit } from '../autosave-commit.ts';
+import { isSafeGitRef } from '../git-refs.ts';
+import { AUTOSAVE_SUBJECT_PREFIX, autosaveCommit } from '../autosave-commit.ts';
 import { headLeftTaskBranch } from '../task-branch-head.ts';
 import type { RunRecord } from '../runs/store.ts';
+import { taskWorkspaceOf } from '../runs/task-workspace.ts';
 import { NO_FORGE_REASON, type ProjectForge } from './project-forge.ts';
 
 // ---- draft-PR creation (review gate, spec 009) ------------------------------
@@ -15,7 +16,8 @@ import { NO_FORGE_REASON, type ProjectForge } from './project-forge.ts';
 // plus the manual `git merge <branch>` fallback. Never throws.
 
 const PUSH_TIMEOUT_MS = 60_000;
-const PROGRESS_LINES_MAX = 10;
+/** The newest commits that the PR body names. */
+const COMMIT_SUBJECTS_MAX = 20;
 /** The number of the fake PR a dry run reports. */
 const DRY_RUN_PR_NUMBER = 777;
 
@@ -25,8 +27,6 @@ export type DraftPrOutcome =
 
 export interface DraftPrInput {
   run: RunRecord;
-  /** The task's handoff.md — becomes the PR body (goal + progress skim). */
-  handoffText: string;
   /** The project's forge; null when no forge serves the project's remote. */
   projectForge: ProjectForge | null;
 }
@@ -62,7 +62,7 @@ export async function createDraftPr(input: DraftPrInput): Promise<DraftPrOutcome
     return { ok: false, error: `git push failed — ${tail(push.stderr) || 'unknown error'}` };
   }
 
-  const body = buildPrBody(input.handoffText, run.task);
+  const body = buildPrBody(run.task, await commitSubjects(run, worktree, branch));
   // Target the branch the worktree forked from (config `baseBranch`) — without
   // --base, gh aims at the repo default (main) even when work started on
   // develop. `origin/x` normalizes to `x`; a raw sha (detached-HEAD fork
@@ -113,28 +113,22 @@ async function saveFinalWork(worktree: string, branch: string): Promise<string |
   return 'worktree HEAD moved during the final autosave — publish again';
 }
 
-/**
- * PR body from the handoff journal: the "## Goal" section (task text as
- * fallback) + the first ~10 lines of "## Progress log" (newest first) +
- * the Squawk footer.
- */
-export function buildPrBody(handoffText: string, task: string): string {
-  const goal = section(handoffText, '## Goal') || task.trim();
-  const progress = section(handoffText, '## Progress log').split('\n').filter((l) => l.trim()).slice(0, PROGRESS_LINES_MAX).join('\n');
-  const parts = ['## Goal', '', goal];
-  if (progress) parts.push('', '## Progress log', '', progress);
-  parts.push('', '---', '', `🤖 made with Squawk`);
-  return parts.join('\n');
+/** The subjects of the task's own commits on the branch, oldest first, without Squawk's autosaves. */
+async function commitSubjects(run: RunRecord, worktree: string, branch: string): Promise<string[]> {
+  const workspace = taskWorkspaceOf(run);
+  const base = workspace.baselineSha ?? run.baseBranch;
+  if (base === undefined || !isSafeGitRef(base)) return [];
+  const log = await execGit(['log', '--format=%s', '--no-merges', `${base}..refs/heads/${branch}`, '--'], worktree);
+  if (!log.ok) return [];
+  return log.stdout.split('\n').filter(subject => subject && !subject.startsWith(AUTOSAVE_SUBJECT_PREFIX)).slice(0, COMMIT_SUBJECTS_MAX).reverse();
 }
 
-/** Text of one `## Header` section, up to the next `## ` header, with LF line endings. The header
- *  is a whole line (hearsay-tools/cezarion#1147), so a Goal that quotes one is never taken for it. */
-function section(text: string, header: string): string {
-  const start = exactLineIndex(text, header);
-  if (start < 0) return '';
-  const rest = text.slice(nextLineIndex(text, start)).replaceAll('\r\n', '\n');
-  const next = rest.indexOf('\n## ');
-  return (next >= 0 ? rest.slice(0, next) : rest).trim();
+/** PR body: the task's text, the branch's commit subjects, the Squawk footer. */
+export function buildPrBody(task: string, commits: readonly string[]): string {
+  const parts = ['## Goal', '', task.trim()];
+  if (commits.length) parts.push('', '## Commits', '', ...commits.map(subject => `- ${subject}`));
+  parts.push('', '---', '', `🤖 made with Squawk`);
+  return parts.join('\n');
 }
 
 /** Last 3 stderr lines, pipe-joined — enough context, toast-sized. */

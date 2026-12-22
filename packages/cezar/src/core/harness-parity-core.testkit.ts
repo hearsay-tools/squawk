@@ -739,9 +739,9 @@ export async function driveSeam(
         // resumes off exactly this value, so a row that omitted it would test
         // a shape no real run ever uses.
         sessionId: PINNED_SESSION_ID,
-        // The claude mock writes to these when set; empty keeps a row from
-        // touching a handoff file it does not own.
-        env: { HSQ_HANDOFF_FILE: '', HSQ_MOCK_ARGS_FILE: '',
+        // The claude mock writes to this when set; empty keeps a row from
+        // touching a file it does not own.
+        env: { HSQ_MOCK_ARGS_FILE: '',
           // The variables the mock reads for a scenario no prompt can drive (`mock.scenarioEnv`).
           ...Object.fromEntries(Object.entries(adapter.scenarioEnv?.[scenario] ?? {}).map(([name, value]) => [name, value.replaceAll('{cwd}', cwd)])),
         },

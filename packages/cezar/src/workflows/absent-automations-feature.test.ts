@@ -135,7 +135,7 @@ describe('boot, HTTP, CLI and task execution with bundled automations feature ab
         expect(current?.status).toBe('done');
       }, { timeout: 15_000 });
       const prompt = specs[0]?.systemPrompt ?? '';
-      expect(prompt).toContain('## Handoff (Squawk)');
+      expect(prompt).toContain('Lifecycle tools (Squawk): ');
       expect(prompt).toContain('## Task artifacts');
       expect(prompt).not.toContain('## Automations');
       expect(prompt).not.toContain('squawk_automation');

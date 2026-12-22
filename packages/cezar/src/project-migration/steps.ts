@@ -266,6 +266,8 @@ function runFilesStep(journal: ProjectMigrationJournal, fault: MigrationFault): 
     // A kept task's own file stays in the old directory and is rewritten there.
     const kept = file.startsWith(join(journal.source, 'runs') + sep);
     contained('run-files', join(kept ? journal.source : journal.destination, 'runs'), file);
+    // Only a journal of an older build names a retired handoff file. Nothing reads it, so it can be gone.
+    if (fields.every(rewrite => rewrite.kind === 'handoff') && !pathPresent(file)) continue;
     regularFile('run-files', file);
     const text = readFileSync(file, 'utf8');
     let next = text;

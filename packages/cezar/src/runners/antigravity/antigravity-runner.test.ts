@@ -47,7 +47,7 @@ it('saves system instructions on session/new, prepends them to a resumed opening
 
 it('continues a session the CLI cannot resume in a fresh session with the full system prompt, fallback context prefix, and skill', async () => {
   const cwd = await workspace(); const wire = join(cwd, 'wire'); const events: AgentEvent[] = [];
-  const contextPrefix = '<cezar-context id="handoff">\n# Handoff\n</cezar-context>\n\n<cezar-context id="vision">\nVISION-FALLBACK\n</cezar-context>\n\n---\n\n';
+  const contextPrefix = '<cezar-context id="team">\nTeam rule\n</cezar-context>\n\n<cezar-context id="vision">\nVISION-FALLBACK\n</cezar-context>\n\n---\n\n';
   const result = await new AntigravityRunner({ bin }).run({ cwd, toolGrant: { kind: 'unset' }, userPrompt: 'continue the work',
     resume: true, sessionId: 'registry-session', systemPrompt: 'Shared tail', resumeFallbackSystemPrompt: 'Skill text\n\nShared tail',
     resumeFallbackContextPrefix: contextPrefix,
@@ -61,7 +61,7 @@ it('continues a session the CLI cannot resume in a fresh session with the full s
 
 it('omits resumeFallbackContextPrefix on a successful session/resume and injects it on a plain lost-session fallback', async () => {
   const cwd = await workspace();
-  const contextPrefix = '<cezar-context id="handoff">\n# Handoff\n</cezar-context>\n\n<cezar-context id="vision">\nVISION-FALLBACK\n</cezar-context>\n\n---\n\n';
+  const contextPrefix = '<cezar-context id="team">\nTeam rule\n</cezar-context>\n\n<cezar-context id="vision">\nVISION-FALLBACK\n</cezar-context>\n\n---\n\n';
   const resumedWire = join(cwd, 'resumed-wire');
   await new AntigravityRunner({ bin }).run({
     cwd, toolGrant: { kind: 'unset' }, userPrompt: 'keep going',

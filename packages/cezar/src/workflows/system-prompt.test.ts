@@ -9,12 +9,12 @@ import { fixedSkillCatalog } from '../core/runner-skill-fixture.testkit.ts';
 import '../core/created-runners.testkit.ts';
 import { createFixtureManager, drainFixtureManagers, fixtureWorkSettled, removeFixtureRepo } from './fixture-manager.testkit.ts';
 import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { handoffInstructions } from '../handoff.ts';
+import { sessionInstructions } from '../session-instructions.ts';
 import { artifactInstructions } from '../task-files/lifecycle.ts';
 import { jobInstructions } from '../features/jobs/command.ts';
 import { RunStore, type RunRecord } from '../runs/store.ts';
@@ -34,11 +34,10 @@ import { onRunWrite } from '../runs/lifecycle-listeners.testkit.ts';
 sealTestRunners(claudeRunner);
 
 // Publication guidance is additive for both fresh sessions and Continue; the
-// full prompt assertions below must still pin the unchanged handoff contract.
+// full prompt assertions below must still pin the session instructions.
 // hearsay-tools/cezarion#1234: the sessions below have Squawk's tools, so they are taught the tools.
-// hearsay-tools/cezarion#1584: their opening message carries the handoff, so step 1 points there.
 // The dry run's Claude reports its native subagents (hearsay-tools/cezarion#2431).
-const SESSION_HANDOFF = composeSystemPrompt(artifactInstructions('available'), jobInstructions(), handoffInstructions({ handoffInjected: true, nativeSubagents: true }));
+const SESSION_CONTRACT = composeSystemPrompt(artifactInstructions('available'), jobInstructions(), sessionInstructions({ taskDir: true, nativeSubagents: true }));
 const run = promisify(execFile);
 const GIT_ID = ['-c', 'user.name=test', '-c', 'user.email=test@local'];
 const TERMINAL = new Set(['done', 'review', 'failed', 'cancelled']);
@@ -84,9 +83,9 @@ describe('resolveExtraSystemPrompt', () => {
   });
 });
 
-/** Fixed part order: skill body → extra prompt → handoff contract. */
+/** Fixed part order: skill body → extra prompt → session instructions. */
 describe('composeSystemPrompt', () => {
-  const H = 'HANDOFF CONTRACT';
+  const H = 'SESSION CONTRACT';
   it.each([
     ['contract only', [undefined, undefined, H], H],
     ['skill + contract (the pre-2.3 composition, unchanged)', ['SKILL BODY', undefined, H], `SKILL BODY\n\n---\n\n${H}`],
@@ -259,7 +258,7 @@ describe('systemPrompt end-to-end (dry run)', () => {
     expect(record?.systemPrompt).toBe(CONFIG_PROMPT);
     const prompt = capturedSystemPrompt();
     // Composition: extra prompt first (no skill on this step), contract last.
-    expect(prompt).toBe(composeSystemPrompt(CONFIG_PROMPT, SESSION_HANDOFF));
+    expect(prompt).toBe(composeSystemPrompt(CONFIG_PROMPT, SESSION_CONTRACT));
   }, 30_000);
 
   /**
@@ -431,7 +430,7 @@ describe('systemPrompt end-to-end (dry run)', () => {
     const record = store.getRun(id);
     expect(record?.systemPrompt).toBe(OVERRIDE_PROMPT);
     const prompt = capturedSystemPrompt();
-    expect(prompt).toBe(composeSystemPrompt(OVERRIDE_PROMPT, SESSION_HANDOFF));
+    expect(prompt).toBe(composeSystemPrompt(OVERRIDE_PROMPT, SESSION_CONTRACT));
     expect(prompt).not.toContain(CONFIG_PROMPT);
   }, 30_000);
 
@@ -448,7 +447,7 @@ describe('systemPrompt end-to-end (dry run)', () => {
     expect(named?.titleSummary).toBe('432: implementing cr fixes');
     expect(named?.titleOrigin).toBe('auto');
 
-    expect(capturedSystemPrompt()).toBe(composeSystemPrompt(CONFIG_PROMPT, SESSION_HANDOFF));
+    expect(capturedSystemPrompt()).toBe(composeSystemPrompt(CONFIG_PROMPT, SESSION_CONTRACT));
     expect(capturedSystemPrompt()).not.toContain(SKILL_BODY);
 
     // The mock writes the actual first user message it received into the run
@@ -462,8 +461,8 @@ describe('systemPrompt end-to-end (dry run)', () => {
 
 });
 
-/** The handoff journal and lifecycle tools ride in every session's system prompt. */
-describe('handoff journal system prompt (dry run)', () => {
+/** The notes folder and the lifecycle tools ride in every session's system prompt. */
+describe('session instructions (dry run)', () => {
   const CONFIG_PROMPT = 'CONFIG-DEFAULT: always write tests first.';
   let repoRoot: string;
   let argsFile: string;
@@ -532,9 +531,10 @@ describe('handoff journal system prompt (dry run)', () => {
     return argv[argv.indexOf('--append-system-prompt') + 1] as string;
   };
 
-  it('keeps the per-task handoff journal and lifecycle tools', async () => {
+  it('names the notes folder and the lifecycle tools, and no handoff file', async () => {
     const id = await runToEnd({ task: 'do the thing mock:cezar-done' });
-    expect(capturedSystemPrompt()).toContain('HSQ_HANDOFF_FILE');
+    expect(capturedSystemPrompt()).toContain('`HSQ_TASK_DIR` is a folder that outlives this session and its worktree.');
+    expect(capturedSystemPrompt()).not.toMatch(/HANDOFF_FILE|handoff file|Resume notes|Progress log/);
     // hearsay-tools/cezarion#1234: the lifecycle rides in the same contract, as Squawk tool calls.
     expect(capturedSystemPrompt()).toContain('call squawk_done');
     expect(capturedSystemPrompt()).toContain('kind "timer" to re-check later');
@@ -544,9 +544,8 @@ describe('handoff journal system prompt (dry run)', () => {
     expect(capturedSystemPrompt()).toContain('Earlier declarations remain associated with the task; the last declaration selects the current subject.');
     expect(capturedSystemPrompt()).toContain('HSQ:ISSUE=<number>');
     expect(capturedSystemPrompt()).toContain('HSQ:TITLE=');
-    expect(readFileSync(join(repoRoot, '.ai/squawk/runs', `${id}.handoff.md`), 'utf8')).toContain(
-      'mock: implemented the change',
-    );
+    expect(statSync(join(repoRoot, '.ai/squawk/runs', `${id}-notes`)).isDirectory()).toBe(true);
+    expect(existsSync(join(repoRoot, '.ai/squawk/runs', `${id}.handoff.md`))).toBe(false);
   }, 30_000);
 
 });

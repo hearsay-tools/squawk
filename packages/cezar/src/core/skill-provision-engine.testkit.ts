@@ -43,6 +43,8 @@ export function installSkillProvisionEngine(): void {
   setSkillProvisionEngineCells(ENGINE_CELLS);
 }
 
+const TEAM_RULE = 'version: 1\nrules:\n  - id: team\n    on: session_start\n    template: TEAM-RULE-SENTINEL\n';
+
 const ENGINE_CELLS: SkillProvisionEngineCells = {
   openingCommand: async () => {
     const dir = mkdtempSync(join(tmpdir(), 'native-opening-command-'));
@@ -50,7 +52,10 @@ const ENGINE_CELLS: SkillProvisionEngineCells = {
     try {
       const result = await driveRun('claude', { prompt: '/compact' }, run => run?.status === 'waiting', 30_000, undefined, {
         env: { HSQ_MOCK_STDIN_FILE: wireFile },
-        beforeStart: ({ manager }) => manager.setSkillCatalog(fixedSkillCatalog()),
+        beforeStart: ({ manager, repoRoot }) => {
+          writeFileSync(join(repoRoot, '.ai/squawk/context.yaml'), TEAM_RULE);
+          manager.setSkillCatalog(fixedSkillCatalog());
+        },
       });
       const first = JSON.parse(read(wireFile).trim().split('\n')[0]!);
       expect(first.userText).toBe('/compact');
@@ -63,11 +68,14 @@ const ENGINE_CELLS: SkillProvisionEngineCells = {
     try {
       const result = await driveRun('claude', { prompt: '/probe-project typed arguments' }, run => run?.status === 'waiting', 30_000, undefined, {
         env: { HSQ_MOCK_STDIN_FILE: wireFile },
-        beforeStart: ({ manager }) => manager.setSkillCatalog(fixedSkillCatalog([{ id: 'probe-project', name: 'Probe', scope: 'repo' }])),
+        beforeStart: ({ manager, repoRoot }) => {
+          writeFileSync(join(repoRoot, '.ai/squawk/context.yaml'), TEAM_RULE);
+          manager.setSkillCatalog(fixedSkillCatalog([{ id: 'probe-project', name: 'Probe', scope: 'repo' }]));
+        },
       });
       const first = JSON.parse(read(wireFile).trim().split('\n')[0]!);
       expect(first.blocks.at(-1)).toEqual({ type: 'text', text: '/probe-project typed arguments' });
-      expect(first.blocks.slice(0, -1).map((part: { text: string }) => part.text).join('\n')).toContain('<cezar-context id="handoff"');
+      expect(first.blocks.slice(0, -1).map((part: { text: string }) => part.text).join('\n')).toContain('<cezar-context id="team">\nTEAM-RULE-SENTINEL');
       expect(result.events.some(event => event.type === 'text' && String(event.text).includes('TRIGGER-FIXTURE'))).toBe(true);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   },
@@ -90,7 +98,6 @@ const ENGINE_CELLS: SkillProvisionEngineCells = {
       expect(wire).toContain('probe-project');
       expect(wire).toContain('native step arguments');
       expect(wire).toContain('cezar-context');
-      expect(wire).toContain('handoff');
       expect(wire).toContain('CONTEXT-RULE-NATIVE-SENTINEL');
       expect(wire).not.toContain('Selected skill:');
     } finally { rmSync(dir, { recursive: true, force: true }); }

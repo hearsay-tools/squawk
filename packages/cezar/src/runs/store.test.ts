@@ -2035,7 +2035,7 @@ describe("RunStore — a task never adopts another repository's ref (#945)", () 
     ] as const;
     const writePaths: Array<{ path: string; extra: RunPatchInput }> = [
       { path: 'debounced', extra: {} },
-      { path: 'durable', extra: { handoffRecords: { autosave: [] } } },
+      { path: 'durable', extra: { report: { headline: 'Durable', updatedAt: new Date(0).toISOString(), fingerprint: { pullRequests: [], workers: [] } } } },
     ];
     it.each(editCases.flatMap(edit => writePaths.map(write => ({ ...edit, ...write }))))(
       'resolves $name on the $path path', ({ task, evidence, edit, extra, expected }) => {
@@ -3255,28 +3255,17 @@ describe('RunRecord.handoffRecords (hearsay-tools/cezarion#1809)', () => {
     { at: '2026-10-25T10:00:00.000Z', note: 'turn end: cezar autosave committed 0ld0000 on cez/x' },
   ] };
 
-  // The handoff file shows a record only after this commit, so a crash never shows one it lost.
-  it('commits in the call, without a flush, and round-trips through a reopen', () => {
-    seedRuns(dataDir, [LEGACY_RUN]);
-    const store = RunStore.open(dataDir, { keepLive: true });
-    expect(store.updateRun('legacy-1', { handoffRecords: records })?.handoffRecords).toEqual(records);
-    expect(readPersistedRuns(dataDir).find((run) => run.id === 'legacy-1').handoffRecords).toEqual(records);
-    store.close();
-    const reopened = RunStore.open(dataDir, { keepLive: true });
-    expect(reopened.getRun('legacy-1')?.handoffRecords).toEqual(records);
-    reopened.close();
-  });
-
-  it('throws when the database refuses the commit, and keeps the records it had', () => {
+  // A run saved by a release that had the handoff file.
+  it('opens a saved run and keeps what it had, through a write and a reopen', () => {
     seedRuns(dataDir, [{ ...LEGACY_RUN, handoffRecords: records }]);
     const store = RunStore.open(dataDir, { keepLive: true });
-    const release = blockRunWrites(dataDir);
-    try {
-      expect(() => store.updateRun('legacy-1', { handoffRecords: { autosave: [] } })).toThrow();
-    } finally { release(); }
     expect(store.getRun('legacy-1')?.handoffRecords).toEqual(records);
-    expect(readPersistedRuns(dataDir).find((run) => run.id === 'legacy-1').handoffRecords).toEqual(records);
+    store.updateRun('legacy-1', { title: 'Renamed' });
+    store.persistence.flush();
     store.close();
+    const reopened = RunStore.open(dataDir, { keepLive: true });
+    expect(reopened.getRun('legacy-1')).toMatchObject({ title: 'Renamed', handoffRecords: records });
+    reopened.close();
   });
 
   it('loads a record with unreadable records, without the field', () => {
@@ -3291,6 +3280,34 @@ describe('RunRecord.handoffRecords (hearsay-tools/cezarion#1809)', () => {
     expect(runRecordSchema.parse(LEGACY_RUN).handoffRecords).toBeUndefined();
   });
 
+});
+
+describe('the notices a run was told of (hearsay-tools/squawk#5693)', () => {
+  let dataDir: string;
+  beforeEach(() => { dataDir = mkdtempSync(join(tmpdir(), 'cez-store-notices-')); });
+  afterEach(() => { rmSync(dataDir, { recursive: true, force: true }); });
+
+  it('round-trips the autosave commit and the retired-handoff time', () => {
+    seedRuns(dataDir, [LEGACY_RUN]);
+    const store = RunStore.open(dataDir, { keepLive: true });
+    const told = { autosaveNoticeSha: 'a'.repeat(40), handoffRetiredNoticeAt: new Date(0).toISOString() };
+    store.updateRun('legacy-1', told);
+    store.persistence.flush();
+    store.close();
+    const reopened = RunStore.open(dataDir, { keepLive: true });
+    expect(reopened.getRun('legacy-1')).toMatchObject(told);
+    reopened.close();
+  });
+
+  it('opens a run with unreadable values, without the fields', () => {
+    seedRuns(dataDir, [{ ...LEGACY_RUN, autosaveNoticeSha: 'not a commit', handoffRetiredNoticeAt: 7 }]);
+    const store = RunStore.open(dataDir, { keepLive: true });
+    const run = store.getRun('legacy-1');
+    expect(run).toBeDefined();
+    expect(run?.autosaveNoticeSha).toBeUndefined();
+    expect(run?.handoffRetiredNoticeAt).toBeUndefined();
+    store.close();
+  });
 });
 
 describe('RunRecord.report (hearsay-tools/squawk#5690)', () => {

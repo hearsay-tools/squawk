@@ -3,10 +3,11 @@ import { nudgeAwaitsAcknowledgement, retireNudge, type TurnNudges } from './turn
 import { randomUUID } from 'node:crypto';
 import { askPayloadOf, askRequestOf } from '@open-mercato/cezar-contract/pending-ask';
 import type { RunEvent, RunRecord } from '../../runs/store.ts';
+import { hasNonEmptyProductEnv } from '../../core/product-env.ts';
 import { AgentTempDirError } from '../../runs/agent-tmpdir.ts';
 import { ToolsUnavailableError } from '../../ci-wait/errors.ts';
 import { createLaunchCleanup, type ResolvedLaunchParts } from '../../core/launch-registry.ts';
-import { handoffInstructions } from '../../handoff.ts';
+import { sessionInstructions } from '../../session-instructions.ts';
 import type { UiEvent } from '../../core/ui-events.ts';
 import { runOpenWaitsFooter } from '../waits.ts';
 import { agentDirectories, composeSystemPrompt, withResumeContext } from './prompts.ts';
@@ -265,7 +266,7 @@ export function launchStale(
 
 /** A launch's opening message (hearsay-tools/cezarion#1632): the body, the open-waits footer, the
  *  resume context of a Continue's checkpoint, then the session-start context in front. Native
- *  resumes (`resume: true`) refresh the handoff file on disk and hold the context prefix only as a
+ *  resumes (`resume: true`) hold the context prefix only as a
  *  missing-session fallback instead of re-injecting it into the resumed session
  *  (hearsay-tools/squawk#4690). */
 export function launchOpening(
@@ -281,13 +282,12 @@ export function launchOpening(
     const fallback = launchContext.sessionContextFor(context, runId, state, stepId, launch.fallbackForSkill ? '' : prompt, { recordEvent: false, brief: launch.brief });
     return {
       userPrompt: prompt,
-      handoffInjected: false,
       ...(fallback.prefix ? { resumeFallbackContextPrefix: fallback.prefix } : {}),
       brief: briefDelivery(launch.brief, fallback),
     };
   }
   const sessionContext = launchContext.sessionContextFor(context, runId, state, stepId, prompt, { brief: launch.brief });
-  return { userPrompt: sessionContext.prefix + prompt, handoffInjected: sessionContext.handoffInjected, brief: briefDelivery(launch.brief, sessionContext) };
+  return { userPrompt: sessionContext.prefix + prompt, brief: briefDelivery(launch.brief, sessionContext) };
 }
 
 /** The context has no block only when a slash command keeps the start of the message. */
@@ -330,20 +330,21 @@ export function reportBriefDelivery(
 
 /**
  * The system prompt after the skill playbook (hearsay-tools/cezarion#1632): the run's extra
- * prompt, the launch parts in their order, then the handoff contract.
+ * prompt, the launch parts in their order, then Squawk's session instructions.
  */
 export function launchSystemTail(launch: {
   extraSystemPrompt: string | undefined;
   launchParts: ResolvedLaunchParts;
   ciTools: LaunchCiTools;
-  handoffInjected: boolean;
+  /** The session's profile env: `HSQ_TASK_DIR` in it adds the notes folder. */
+  profileEnv: StepProfile['env'];
   /** The session's runner: one that reports its native subagents is taught to end its turn while they run. */
   runner?: string | undefined;
 }): string {
   return composeSystemPrompt(
     launch.extraSystemPrompt,
     ...launch.launchParts.prompts,
-    handoffInstructions({ handoffInjected: launch.handoffInjected, nativeSubagents: reportsNativeSubagents(launch.runner) }),
+    sessionInstructions({ taskDir: hasNonEmptyProductEnv('TASK_DIR', launch.profileEnv), nativeSubagents: reportsNativeSubagents(launch.runner) }),
   );
 }
 
