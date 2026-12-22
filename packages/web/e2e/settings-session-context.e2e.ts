@@ -28,7 +28,7 @@ const sessionId = `e2e-settings-session-context-${process.pid}`
 // address, `/p/<id>/settings/session-context`, and serve this JSON as the HTML document.
 const FILE_ROUTES = ['**/api/v1/session-context', '**/api/v1/p/*/session-context']
 const AA_NORMAL_TEXT = 4.5
-const DRAFT = 'version: 1\nrules:\n  - id: handoff\n    on: session_start\n    template: Mine\n  - id: worker-note\n    on: session_start\n    target: worker\n    template: You are {{run.id}}.\n'
+const DRAFT = 'version: 1\nrules:\n  - id: brief\n    on: session_start\n    template: Mine\n  - id: worker-note\n    on: session_start\n    target: worker\n    template: You are {{run.id}}.\n'
 const SHARED_DRAFT = 'version: 1\nrules:\n  - id: team-vision\n    on: session_start\n    template: Shared team vision.\n'
 
 let browser: AgentBrowser
@@ -71,7 +71,7 @@ describe('settings → session context', () => {
       applyContrastQaVariant(browser, variant)
       try {
         expect(browser.waitForValue<string>(`document.querySelector('[data-slot="session-context-problem"]')?.textContent || null`))
-          .toBe('id "handoff" is reserved for the built-in handoff block')
+          .toBe('id "brief" is reserved for the built-in task brief block')
         const phone = variant.viewport.width === 360
         const [scrollWidth, innerWidth] = waitForSettledSample<[number, number]>(
           browser, `[document.documentElement.scrollWidth, window.innerWidth]`,

@@ -52,10 +52,10 @@ const stateOf = (over: { local?: Partial<SessionContextFile>; shared?: Partial<S
   shared: sharedOf(over.shared),
 })
 
-/** The fake parser: a `handoff` id is the one problem it knows, on the line that names it. */
+/** The fake parser: a `brief` id is the one problem it knows, on the line that names it. */
 function problemsOf(content: string): SessionContextProblem[] {
-  const line = content.split('\n').findIndex((l) => /id: handoff\b/.test(l))
-  return line === -1 ? [] : [{ line: line + 1, rule: 1, message: 'id "handoff" is reserved for the built-in handoff block' }]
+  const line = content.split('\n').findIndex((l) => /id: brief\b/.test(l))
+  return line === -1 ? [] : [{ line: line + 1, rule: 1, message: 'id "brief" is reserved for the built-in task brief block' }]
 }
 
 function serve(server: FakeServer) {
@@ -72,9 +72,7 @@ function serve(server: FakeServer) {
         if (server.previewStatus) return json({ error: 'context.local.yaml must be at most 262144 bytes' }, server.previewStatus)
         const problems = problemsOf(body.content as string)
         const overridesVision = /id: vision\b/.test(body.content as string)
-        const blocks: SessionContextPreview['blocks'] = [
-          { id: 'handoff', source: 'built-in', target: 'built-in', status: 'applied', overridesShared: false, bytes: 120, reason: null, sources: ['<handoff.path>'], text: '# Handoff', truncated: false },
-        ]
+        const blocks: SessionContextPreview['blocks'] = []
         if (server.state.shared.exists) {
           const sharedText = server.state.shared.content.includes('Updated shared') ? 'Updated shared vision' : 'Shared vision'
           blocks.push(
@@ -134,7 +132,6 @@ describe('SessionContextSection', () => {
     let release!: () => void
     serve({ state: stateOf(), hold: new Promise<void>((resolve) => { release = resolve }), puts: [], previews: [] })
     renderSection()
-    expect(screen.getByText('Handoff block')).toBeTruthy()
     expect(document.querySelector('[data-slot="session-context-loading"]')).toBeTruthy()
     expect(screen.queryByText('No project rules yet')).toBeNull()
     // Reduced motion: the skeleton stops pulsing (Tailwind compiles the class into the media query).
@@ -247,15 +244,15 @@ describe('SessionContextSection', () => {
     serve({ state: stateOf(), puts: [], previews: [] })
     renderSection()
     await screen.findByLabelText('context.local.yaml rules')
-    const bad = VALID.replace('worker-note', 'handoff')
+    const bad = VALID.replace('worker-note', 'brief')
     type(bad)
     expect(await screen.findByText('1 problem: fix it to save')).toBeTruthy()
-    expect(screen.getByText('id "handoff" is reserved for the built-in handoff block')).toBeTruthy()
+    expect(screen.getByText('id "brief" is reserved for the built-in task brief block')).toBeTruthy()
     expect(saveButton().disabled).toBe(true)
     expect(screen.getByText('Save is off while the file has problems.')).toBeTruthy()
-    expect(document.querySelector('[data-slot="code-editor"] [data-marked]')?.textContent).toContain('id: handoff')
+    expect(document.querySelector('[data-slot="code-editor"] [data-marked]')?.textContent).toContain('id: brief')
     fireEvent.click(screen.getByRole('button', { name: 'Line 3' }))
-    expect(editor().value.slice(editor().selectionStart, editor().selectionEnd)).toBe('  - id: handoff')
+    expect(editor().value.slice(editor().selectionStart, editor().selectionEnd)).toBe('  - id: brief')
     expect(editor().value).toBe(bad)
     expect(hasUnsentInput()).toBe(true)
   })
@@ -466,7 +463,7 @@ describe('SessionContextSection', () => {
     serve({ state: stateOf(), puts: [], previews: [] })
     renderSection()
     await screen.findByLabelText('context.local.yaml rules')
-    const text = await screen.findByLabelText('handoff text')
+    const text = await screen.findByLabelText('vision text')
     expect(text.tabIndex).toBe(0)
   })
 

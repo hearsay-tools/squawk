@@ -161,7 +161,7 @@ describe('pushed task screen top bar', () => {
     renderScreen('/p/demo/tasks/r1', { ...record, proposedByRunId: 'p1' })
     expect(document.querySelector('[data-slot="run-header"] [data-slot="proposed-by-link"]')?.getAttribute('href')).toBe('/p/demo/tasks/p1')
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Run actions' }))
-    expect(await screen.findByRole('menuitem', { name: 'Notes / handoff' })).toBeTruthy()
+    expect(await screen.findByRole('menuitem', { name: 'Pin task' })).toBeTruthy()
     expect(screen.queryByRole('menuitem', { name: /^Proposed by/ })).toBeNull()
   })
 
@@ -219,11 +219,11 @@ describe('pushed task screen top bar', () => {
     expect(sheet.querySelector('[data-slot="task-menu-task"]')?.textContent).toBe('Reviewer agent presets')
     const menu = sheet.querySelector('[data-slot="run-actions-menu"]') as HTMLElement
     expect(menu.getAttribute('role')).toBe('menu')
-    expect(within(menu).getByRole('menuitem', { name: 'Notes / handoff' })).toBeTruthy()
+    expect(within(menu).getByRole('menuitem', { name: 'Pin task' })).toBeTruthy()
     // The same actions as the desktop menu, in the same groups; Rename is a phone row. A running
     // task offers nothing that removes it, so that group leaves no divider.
     expect([...menu.querySelectorAll('[role="group"]')].map((group) => [...group.querySelectorAll('[role="menuitem"]')].map((row) => row.getAttribute('data-action')))).toEqual([
-      ['rename-task', 'notes', 'pin-run'],
+      ['rename-task', 'pin-run'],
       ['task-settings'],
     ])
     expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(1)

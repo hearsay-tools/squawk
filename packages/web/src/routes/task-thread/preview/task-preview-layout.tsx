@@ -34,7 +34,6 @@ export { needsYouCapability } from './needs-you'
 /** Session, lazy like the thread chunk it is. The layout renders it itself, at one place in the
  *  tree, so it never remounts when the side tab changes or the side pane turns on from Session. */
 const TaskThreadRoute = lazy(() => import('../task-thread').then(module => ({ default: module.TaskThreadRoute })))
-/** The header renders Markdown (its notes panel), so it rides the thread chunk, not the main bundle. */
 /** The header's component once its chunk has loaded, which the first task page starts. The header
  *  reads it as an external store, so React re-renders the header when the chunk loads. A plain
  *  variable read could leave the header empty for good: in a transition React can render the

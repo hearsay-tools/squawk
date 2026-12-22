@@ -5,14 +5,12 @@ import { cn } from '@/lib/utils'
 import { valueForKey } from './session-context-keys'
 
 const TARGET_LABEL: Record<NonNullable<SessionContextPreviewBlock['target']>, string> = {
-  'built-in': 'built in',
   parent: 'parent',
   worker: 'worker',
   both: 'both',
 }
 
 const SOURCE_LABEL: Record<SessionContextPreviewBlock['source'], string> = {
-  'built-in': 'built in',
   shared: 'shared',
   local: 'local',
 }
@@ -26,7 +24,7 @@ const STATUS_CLASS: Record<SessionContextPreviewBlock['status'], string> = {
 const bytes = (n: number) => `${n.toLocaleString('en-US')} B`
 
 /**
- * The right half of Settings → Session context: the combined launch output (handoff, shared
+ * The right half of Settings → Session context: the combined launch output (shared
  * `context.yaml`, then local `context.local.yaml` draft), block by block, against the 64 KiB cap.
  */
 export function SessionContextPreviewPanel({
@@ -52,7 +50,7 @@ export function SessionContextPreviewPanel({
       aria-busy={pending}
       className={cn('flex flex-col overflow-hidden rounded-lg border border-border bg-card', className)}
     >
-      <div className="flex flex-col gap-3 border-b border-border p-3">
+      <div className="flex flex-col gap-3 p-3">
         <div className="flex items-center gap-2">
           <h3 id="session-context-preview-title" className="text-sm font-semibold">Combined preview</h3>
           <span className="ml-auto text-[12px] text-soft-foreground">Updates as you type</span>
@@ -60,11 +58,11 @@ export function SessionContextPreviewPanel({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <span id="session-context-role" className="text-[12px] text-soft-foreground">Preview as</span>
           <RoleRadios role={role} onRole={onRole} />
-          <span className="text-[12px] text-soft-foreground">Handoff, shared, then local. Files come from the project checkout.</span>
+          <span className="text-[12px] text-soft-foreground">Shared, then local. Files come from the project checkout.</span>
         </div>
         {preview ? <ByteMeter used={preview.usedBytes} limit={preview.limitBytes} blocks={preview.blocks} /> : <div className="h-[38px]" />}
       </div>
-      <ul data-slot="session-context-blocks" className="divide-y divide-border">
+      <ul data-slot="session-context-blocks" className="divide-y divide-border border-t border-border empty:hidden">
         {preview?.blocks.map((block, index) => <PreviewBlock key={`${block.source}-${block.id}-${index}`} block={block} role={role} />)}
       </ul>
     </section>
@@ -140,7 +138,7 @@ function ByteMeter({ used, limit, blocks }: { used: number; limit: number; block
 function PreviewBlock({ block, role }: { block: SessionContextPreviewBlock; role: SessionContextRole }) {
   const status = block.status === 'not-for-role' ? `not for ${role}` : block.status
   const sourceLabel = block.overridesShared ? 'local · overrides shared' : SOURCE_LABEL[block.source]
-  const accentSource = block.source === 'built-in' || block.overridesShared
+  const accentSource = block.overridesShared
   const showReason = block.reason !== null && !(block.status === 'applied' && block.overridesShared)
   return (
     <li data-slot="session-context-block" data-status={block.status} data-source={block.source} className="flex flex-col gap-1.5 p-3">
@@ -153,7 +151,7 @@ function PreviewBlock({ block, role }: { block: SessionContextPreviewBlock; role
         >
           {sourceLabel}
         </Badge>
-        {block.target && block.target !== 'built-in' && <Badge variant="outline" className="text-xs">{TARGET_LABEL[block.target]}</Badge>}
+        {block.target && <Badge variant="outline" className="text-xs">{TARGET_LABEL[block.target]}</Badge>}
         <span className="ml-auto font-mono text-[12px] text-soft-foreground">{block.bytes === null ? '—' : bytes(block.bytes)}</span>
         <Badge variant="outline" className={cn('text-xs', STATUS_CLASS[block.status])}>{status}</Badge>
       </div>
