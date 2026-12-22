@@ -226,6 +226,7 @@ function ReadState({ query, name, retry }: { query: ReturnType<typeof useCardThr
   const { data } = query
   const pull: PullRequestReviewThreads | undefined = data?.available === true ? data : undefined
   const reason = data && !data.available ? data.reason : query.isError ? 'The cockpit did not answer.' : undefined
+  const syncOffersRetry = data?.sync?.status === 'stale' || data?.sync?.status === 'rate-limited'
   return (
     // "Go to the answer" skips this section by its slot.
     <section data-slot="review-threads-now" aria-label="Pull request" className="flex min-w-0 flex-col gap-1.5">
@@ -233,12 +234,10 @@ function ReadState({ query, name, retry }: { query: ReturnType<typeof useCardThr
         {name}
         {pull ? <span>head <Sha sha={pull.headSha} variant="inline" /></span> : null}
         <GithubSync sync={data?.sync} pending={query.isFetching} retry={retry} />
+        {(data || reason) && !syncOffersRetry ? <Button type="button" size="sm" variant="outline" disabled={query.isFetching} onClick={retry}>Read again</Button> : null}
       </div>
       {!data && !reason ? <p role="status" className="text-[13px] text-muted-foreground">Reading the review threads…</p> : null}
       {reason ? <CardNotice slot="review-threads-unavailable">Review threads unavailable: {reason}</CardNotice> : null}
-      {data || reason ? (
-        <Button type="button" size="sm" variant="outline" className="self-start" disabled={query.isFetching} onClick={retry}>Read again</Button>
-      ) : null}
     </section>
   )
 }
