@@ -216,6 +216,9 @@ describe('an answer follows its question when the agent replaces the card', () =
     ['they change places', both, [note, region], { 1: ['East'] }, { 0: 'After lunch', 1: 'Near the users' }],
     ['one is added before them', both, [extra, region, note], { 1: ['East'] }, { 1: 'Near the users', 2: 'After lunch' }],
     ['one gets other words in its place', both, [region, { ...note, question: 'What else?' }], { 0: ['East'] }, { 0: 'Near the users', 1: 'After lunch' }],
+    ['one with the same id is added', [{ ...region, id: 'q' }], [{ ...region, id: 'q' }, { ...note, id: 'q' }], { 0: ['East'] }, { 0: 'Near the users' }],
+    ['two with the same id change places', [{ ...region, id: 'q' }, { ...note, id: 'q' }], [{ ...note, id: 'q' }, { ...region, id: 'q' }], { 1: ['East'] }, { 0: 'After lunch', 1: 'Near the users' }],
+    ['one with another id takes the place of one', [region, named], [region, { ...extra, id: 'when' }], { 0: ['East'] }, { 0: 'Near the users' }],
     ['one with an id gets other words in another place', [region, named], [{ ...named, question: 'What else?' }], {}, { 0: 'After lunch' }],
   ])('when %s', (_name, questions, next, selections, otherAnswers) => {
     const draft = { ...EMPTY_ANSWER_DRAFT, questions, selections: { 0: ['East'] }, otherAnswers: { 0: 'Near the users', 1: 'After lunch' } }

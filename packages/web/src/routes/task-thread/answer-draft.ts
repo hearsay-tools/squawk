@@ -43,16 +43,22 @@ export const EMPTY_ANSWER_DRAFT: AnswerDraft = {
   stepIndex: 0,
 }
 
-const questionKey = (question: UiAskQuestion) => question.id ?? question.question
-
-/** Where `now[index]` was in `drawn`. A question with other words in the same place counts only when none was added or removed. */
-function drawnIndex(drawn: readonly UiAskQuestion[], now: readonly UiAskQuestion[], index: number): number {
-  const before = drawn.map(questionKey)
-  const after = now.map(questionKey)
-  if (before[index] === after[index]) return index
-  const moved = before.indexOf(after[index]!)
-  if (moved !== -1) return moved
-  return before.length === after.length && !after.includes(before[index]!) ? index : -1
+/**
+ * Where each question of `now` was in `drawn`, or -1. Each old question counts once, so one answer
+ * never lands under two questions: first by an id that is unique in both lists, then by the
+ * question's text, then by its place when only its words changed.
+ */
+function drawnIndexes(drawn: readonly UiAskQuestion[], now: readonly UiAskQuestion[]): number[] {
+  const from = now.map(() => -1)
+  const match = (same: (was: UiAskQuestion, question: UiAskQuestion, at: number, index: number) => boolean) =>
+    now.forEach((question, index) => {
+      if (from[index] === -1) from[index] = drawn.findIndex((was, at) => !from.includes(at) && same(was, question, at, index))
+    })
+  const uniqueId = (questions: readonly UiAskQuestion[], id: string) => questions.filter((question) => question.id === id).length === 1
+  match((was, question) => was.id !== undefined && was.id === question.id && uniqueId(drawn, was.id) && uniqueId(now, was.id))
+  match((was, question) => was.question === question.question)
+  if (drawn.length === now.length) match((was, question, at, index) => at === index && was.id === question.id)
+  return from
 }
 
 /**
@@ -63,12 +69,13 @@ function drawnIndex(drawn: readonly UiAskQuestion[], now: readonly UiAskQuestion
 export function draftForQuestions(draft: AnswerDraft, questions: readonly UiAskQuestion[]): AnswerDraft {
   const drawn = draft.questions
   if (!drawn || JSON.stringify(drawn) === JSON.stringify(questions)) return draft
+  const from = drawnIndexes(drawn, questions)
   const keep = <T>(answers: Readonly<Record<number, T>>, kept: (now: UiAskQuestion, was: UiAskQuestion) => boolean) => {
     const next: Record<number, T> = {}
     questions.forEach((question, index) => {
-      const from = drawnIndex(drawn, questions, index)
-      const was = drawn[from]
-      const answer = answers[from]
+      const at = from[index]!
+      const was = drawn[at]
+      const answer = answers[at]
       if (was && answer !== undefined && kept(question, was)) next[index] = answer
     })
     return next
