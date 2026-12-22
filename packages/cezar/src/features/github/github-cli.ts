@@ -8,6 +8,7 @@ import type { ForgeRemote } from '@hearsay-tools/squawk/plugin';
 import { ghHostsFile } from '../../core/backend-detect.ts';
 import { parseRemote } from '../../core/forge-registry.ts';
 import { GithubRateLimitedError, githubRequestGate } from '../../core/github-request-gate.ts';
+import { projectRemote } from './project-remote.ts';
 
 const exec = promisify(execFile);
 
@@ -205,7 +206,7 @@ export function githubContext(
   options?: { remote?: ForgeRemote | null | undefined; env?: NodeJS.ProcessEnv | undefined },
 ): GithubContext {
   const sourceEnv = options?.env ?? process.env;
-  const remote = readLocalGitRemote(repoRoot) ?? options?.remote ?? null;
+  const remote = readLocalGitRemote(repoRoot) ?? options?.remote ?? projectRemote(repoRoot);
   const effectiveHost = (remote?.host || sourceEnv.GH_HOST?.trim() || DEFAULT_GITHUB_HOST).toLowerCase();
   const env = { GH_HOST: effectiveHost, GH_CONFIG_DIR: sourceEnv.GH_CONFIG_DIR };
   const auth = resolveGithubAuthFingerprint(sourceEnv, effectiveHost);
@@ -266,6 +267,20 @@ export function ghInteractive(
   onSpawn?: () => void,
 ): Promise<string> {
   return runInteractiveGate(() => gh(repoRoot, args, timeout, signal, context), onSpawn, signal);
+}
+
+/** A repository as `gh` takes it by name. Without a name `gh` selects one itself, and in a fork with
+ *  an `upstream` remote it selects the upstream (hearsay-tools/squawk#5728). */
+export function ghRepository({ owner, repo }: { owner: string; repo: string }): string {
+  return `${DEFAULT_GITHUB_HOST}/${owner}/${repo}`;
+}
+
+/** The project's repository as its remote names it. GitHub follows a rename for a read by number; a
+ *  read that compares or searches names needs `sharedRepoHandle`. Throws without a remote, so that
+ *  `gh` never selects one. */
+export function projectRepository(context: GithubContext): { owner: string; repo: string } {
+  if (!context.remote) throw new Error('no git remotes found');
+  return { owner: context.remote.owner, repo: context.remote.repo };
 }
 
 /** `owner/name` → `{ owner, name }`, or null when the handle isn't a clean two-part slug. */

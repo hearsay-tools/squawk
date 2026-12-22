@@ -5,6 +5,11 @@ vi.mock('node:child_process', async (original) => ({
   ...await original<typeof import('node:child_process')>(),
   execFile: (...args: unknown[]) => run(...args),
 }));
+/** These roots are not checkouts, so the project remote names their repository. */
+vi.mock('./project-remote.ts', async (original) => ({
+  ...await original<typeof import('./project-remote.ts')>(),
+  projectRemote: () => ({ host: 'github.com', owner: 'o', repo: 'r' }),
+}));
 import { evictGithubProjectCaches, fetchGithub } from './github.ts';
 import { githubDataSchema } from '@open-mercato/cezar-contract/github';
 const pageInfo = { hasNextPage: false, endCursor: null };

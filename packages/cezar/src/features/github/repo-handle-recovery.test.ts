@@ -10,6 +10,11 @@ vi.mock('node:child_process', async (importOriginal) => ({
   execFile: (...args: unknown[]) => execFileMock(...args),
 }));
 
+/** These roots are not checkouts, so the project remote names their repository. */
+vi.mock('./project-remote.ts', async (original) => ({
+  ...await original<typeof import('./project-remote.ts')>(),
+  projectRemote: () => ({ host: 'github.com', owner: 'acme', repo: 'service' }),
+}));
 import { armRepoHandle } from '../../runs/arm-repo-handle.ts';
 import { RunStore } from '../../runs/store.ts';
 

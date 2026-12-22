@@ -6,6 +6,11 @@ vi.mock('node:child_process', async (original) => ({
   execFile: (...args: unknown[]) => execFileMock(...args),
 }));
 
+/** These roots are not checkouts, so the project remote names their repository. */
+vi.mock('./project-remote.ts', async (original) => ({
+  ...await original<typeof import('./project-remote.ts')>(),
+  projectRemote: () => ({ host: 'github.com', owner: 'acme', repo: 'demo' }),
+}));
 import { ForgeRateLimitedError } from '../../core/forge-registry.ts';
 import { GITHUB_REQUEST_LIMIT, GithubRateLimitedError, githubRequestGate } from '../../core/github-request-gate.ts';
 import {

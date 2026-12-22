@@ -1,6 +1,6 @@
 import { productEnv } from '../../core/product-env.ts';
 import { ForgePrNotFoundError, ForgeRateLimitedError, z, type ForgePrDiffResult } from '@hearsay-tools/squawk/plugin';
-import { githubContext } from './github-cli.ts';
+import { ghRepository, githubContext, projectRepository } from './github-cli.ts';
 import { assertInteractiveGithubGateReady, ghUnavailableReason, runInteractiveGh } from './github-shared.ts';
 import { SingleflightGroup } from './singleflight.ts';
 
@@ -53,12 +53,13 @@ export async function fetchGithubPrDiff(
   return prDiffFlights.run(key, refresh, async () => {
     try {
       assertInteractiveGithubGateReady();
+      const ref = projectRepository(context);
       const head = ghPrHeadSchema.parse(
-        JSON.parse(await runInteractiveGh('prDiff', repoRoot, ['pr', 'view', String(number), '--json', 'headRefOid'], 15_000, undefined, context)),
+        JSON.parse(await runInteractiveGh('prDiff', repoRoot, ['pr', 'view', String(number), '--repo', ghRepository(ref), '--json', 'headRefOid'], 15_000, undefined, context)),
       ).headRefOid;
       const rows = z.array(ghPrFileSchema).parse(
         await fetchPrFilePages((page) =>
-          runInteractiveGh('prDiff', repoRoot, ['api', `repos/{owner}/{repo}/pulls/${number}/files?per_page=100&page=${page}`], 30_000, undefined, context),
+          runInteractiveGh('prDiff', repoRoot, ['api', `repos/${ref.owner}/${ref.repo}/pulls/${number}/files?per_page=100&page=${page}`], 30_000, undefined, context),
         ),
       );
       const limited = rows.slice(0, GH_PR_DIFF_FILE_CAP);

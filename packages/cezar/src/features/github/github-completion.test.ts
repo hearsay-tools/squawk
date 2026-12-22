@@ -147,7 +147,7 @@ describe('ready-for-review through gh', () => {
     pr.isDraft = true;
     expect(await driver.readyPR!(42, readyInput)).toMatchObject({ available: true, mergeState: { isDraft: false, headSha: sha } });
     expect(mutations()).toEqual([['pr', 'ready', '42', '--repo', 'github.com/org/repo']]);
-    expect(calls.find(args => args[0] === 'pr')).toEqual(['pr', 'view', '42', '--json', 'number,url,state,isDraft,headRefName,headRefOid']);
+    expect(calls.find(args => args[0] === 'pr')).toEqual(['pr', 'view', '42', '--repo', 'github.com/org/repo', '--json', 'number,url,state,isDraft,headRefName,headRefOid']);
     expect(calls.filter(args => args[0] === 'pr' && args[1] === 'view')).toHaveLength(2);
   });
 

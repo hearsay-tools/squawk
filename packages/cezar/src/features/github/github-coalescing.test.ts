@@ -6,6 +6,11 @@ vi.mock('node:child_process', async (original) => ({
   ...await original<typeof import('node:child_process')>(),
   execFile: (...args: unknown[]) => execFileMock(...args),
 }));
+/** These roots are not checkouts, so the project remote names their repository, on the host of `GH_HOST`. */
+vi.mock('./project-remote.ts', async (original) => ({
+  ...await original<typeof import('./project-remote.ts')>(),
+  projectRemote: () => ({ host: process.env.GH_HOST ?? 'github.com', owner: 'owner', repo: 'repo' }),
+}));
 import { __clearRepoHandleCacheForTests, __clearRefStatusCacheForTests, createGithubProjectClient, discoverRepoHandle,
   resolveRepoHandle, fetchGithub, fetchGithubRefStatus, forgetRefStatus } from './github.ts';
 

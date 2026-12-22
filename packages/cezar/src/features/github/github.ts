@@ -34,6 +34,7 @@ import {
   type GithubRepoRef,
 } from './github-shared.ts';
 import { recordGithubSpawn } from './github-telemetry.ts';
+import { setProjectRemote } from './project-remote.ts';
 
 export type { RepoHandleDiscovery } from '@hearsay-tools/squawk/plugin';
 export { parseOwnerName } from './github-cli.ts';
@@ -188,6 +189,7 @@ export type GithubProjectClient = ForgeProjectClient &
  * ref-status, branch-lookup, and mutation modules directly behind `ForgeProjectClient`.
  */
 export function createGithubProjectClient({ repoRoot, remote = null }: GithubProjectClientInput): GithubProjectClient {
+  setProjectRemote(repoRoot, remote);
   const repoRef: GithubRepoRef | null = remote ? { owner: remote.owner, repo: remote.repo } : null;
   return {
     cacheContextKey: () => githubCacheContextKey(repoRoot, remote),
@@ -210,7 +212,7 @@ export function createGithubProjectClient({ repoRoot, remote = null }: GithubPro
           return `${base}/commit/${path}`;
       }
     },
-    createPullRequest: (input) => createGithubPullRequest(repoRoot, input),
+    createPullRequest: (input) => createGithubPullRequest(repoRoot, repoRef, input),
     pullRequestComments: (number, opts) => fetchGithubComments(repoRoot, 'pr', number, opts?.refresh),
     issueComments: (number, opts) => fetchGithubComments(repoRoot, 'issue', number, opts?.refresh),
 

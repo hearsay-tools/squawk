@@ -338,11 +338,11 @@ export class GithubCiClient implements PrWaitPort {
   protected runCommand(args: string[], signal: AbortSignal): Promise<CiCommandResult> {
     return runCiCommand({ file: this.command.file, args: [...this.command.args, ...args] }, signal, false, this.env, this.cwd);
   }
-  private async readMetadata(pr: string, signal: AbortSignal, merge = false): Promise<CiPrIdentity & GithubPrMetadata & { raw: unknown }> {
-    if (!ciWaitRequestSchema.safeParse({pr}).success) throw new CiGithubError('invalid_request', 'Provide an HTTPS GitHub pull request URL.');
-    const supplied = new URL(pr);
+  private async readMetadata(prUrl: string, signal: AbortSignal, merge = false): Promise<CiPrIdentity & GithubPrMetadata & { raw: unknown }> {
+    if (!ciWaitRequestSchema.safeParse({pr: prUrl}).success) throw new CiGithubError('invalid_request', 'Provide an HTTPS GitHub pull request URL.');
+    const supplied = new URL(prUrl);
     if (supplied.hostname !== 'github.com') throw new CiGithubError('unsupported_host', 'This GitHub Enterprise host is not recognized by the forge configuration; use github.com or configure supported forge authentication.');
-    const response = await this.query(['pr', 'view', pr, '--json', merge ? `${METADATA_FIELDS},state,mergedAt,mergeCommit` : METADATA_FIELDS], signal);
+    const response = await this.query(['pr', 'view', prUrl, '--json', merge ? `${METADATA_FIELDS},state,mergedAt,mergeCommit` : METADATA_FIELDS], signal);
     if (response.code !== 0) throw commandError(response);
     const metadata = parseJson(response.stdout, metadataSchema);
     const raw: unknown = merge ? JSON.parse(response.stdout) : undefined;

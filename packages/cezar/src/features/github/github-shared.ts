@@ -5,7 +5,9 @@ import type { GithubData, GithubItem } from '@hearsay-tools/squawk/plugin/contra
 import {
   assertInteractiveGithubGateReady,
   ghInteractive,
+  ghRepository,
   githubContext,
+  projectRepository,
   readLocalGitRemote,
   resolveGithubAuthFingerprint,
   runInteractiveGate,
@@ -237,7 +239,7 @@ async function probeGithub(repoRoot: string, context: GithubContext): Promise<Fo
   try {
     const auth = await probeGh();
     if (!auth.available) throw new Error('GitHub CLI is not signed in');
-    await runInteractiveGh('detect', repoRoot, ['repo', 'view', '--json', 'nameWithOwner'], 5_000, undefined, context);
+    await runInteractiveGh('detect', repoRoot, ['repo', 'view', ghRepository(projectRepository(context)), '--json', 'nameWithOwner'], 5_000, undefined, context);
     result = { available: true };
   } catch (err) {
     if (err instanceof ForgeRateLimitedError) {
