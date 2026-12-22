@@ -206,9 +206,8 @@ export function githubContext(
   options?: { remote?: ForgeRemote | null | undefined; env?: NodeJS.ProcessEnv | undefined },
 ): GithubContext {
   const sourceEnv = options?.env ?? process.env;
-  // `git` resolved the project's remote with every config file and `insteadOf` rule, which the reader
-  // of `.git/config` does not know. That reader serves a checkout that no project client was made for.
-  const remote = options?.remote ?? projectRemote(repoRoot) ?? readLocalGitRemote(repoRoot);
+  const configured = readLocalGitRemote(repoRoot);
+  const remote = projectRemote(repoRoot, configured) ?? configured ?? options?.remote ?? null;
   const effectiveHost = (remote?.host || sourceEnv.GH_HOST?.trim() || DEFAULT_GITHUB_HOST).toLowerCase();
   const env = { GH_HOST: effectiveHost, GH_CONFIG_DIR: sourceEnv.GH_CONFIG_DIR };
   const auth = resolveGithubAuthFingerprint(sourceEnv, effectiveHost);

@@ -5,7 +5,7 @@ import type {
   ForgeWebRefKind,
 } from '@hearsay-tools/squawk/plugin';
 import { githubBranchForge } from './github-branch-forge.ts';
-import { githubCacheContextKey } from './github-cache-context.ts';
+import { githubCacheContextKey, readLocalGitRemote } from './github-cache-context.ts';
 import { fetchGithubChecks } from './github-checks.ts';
 import { fetchGithubCommentCounts, fetchGithubComments, fetchGithubItem, forgetGithubItem } from './github-comments.ts';
 import { createGithubPullRequest } from './github-create-pr.ts';
@@ -191,7 +191,7 @@ export type GithubProjectClient = ForgeProjectClient &
  * ref-status, branch-lookup, and mutation modules directly behind `ForgeProjectClient`.
  */
 export function createGithubProjectClient({ repoRoot, remote = null }: GithubProjectClientInput): GithubProjectClient {
-  setProjectRemote(repoRoot, remote);
+  setProjectRemote(repoRoot, remote, readLocalGitRemote(repoRoot));
   const repoRef: GithubRepoRef | null = remote ? { owner: remote.owner, repo: remote.repo } : null;
   return {
     cacheContextKey: () => githubCacheContextKey(repoRoot, remote),
