@@ -31,6 +31,7 @@ describe('scanGitPseudorefUpdate', () => {
       ['packages/cezar/src/sample.test.ts', `runGit(['update-ref', '-z', '--stdin'], { cwd: dir, input: 'delete FETCH_HEAD\\0' });`],
       ['packages/cezar/src/sample.test.ts', 'git(dir, ["update-ref", "--stdin"], undefined, `update MERGE_HEAD ${sha}\\n`);'],
       ['scripts/cleanup.mjs', `execSync('git update-ref -d FETCH_HEAD');`],
+      ['scripts/cleanup.mjs', `execSync("printf 'delete FETCH_HEAD\\\\n' | git update-ref --stdin");`],
       ['scripts/cleanup.mjs', `spawnSync('sh', ['-c', 'git update-ref -d MERGE_HEAD']);`],
     ];
     for (const [file, source] of cases) {
@@ -60,11 +61,13 @@ describe('scanGitPseudorefUpdate', () => {
     const sh = [
       '# git update-ref -d FETCH_HEAD',
       'git update-ref refs/heads/main "$SHA"',
+      'printf "delete refs/heads/topic\\n" | git update-ref --stdin',
       'git update-ref -d FETCH_HEAD',
       'git update-ref \\',
       '  MERGE_HEAD "$SHA"',
+      'printf \'delete FETCH_HEAD\\n\' | git update-ref --stdin',
     ].join('\n');
-    expect(scanGitPseudorefUpdate('.ai/scripts/check.sh', sh).map((f) => f.line)).toEqual([3, 4]);
+    expect(scanGitPseudorefUpdate('.ai/scripts/check.sh', sh).map((f) => f.line)).toEqual([4, 5, 7]);
   });
 });
 

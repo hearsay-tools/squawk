@@ -16,7 +16,8 @@ const SKIPPED_FILE = /(?:^packages\/cezar\/src\/lint\/git-pseudoref-update(?:\.t
 
 const PSEUDOREFS = new Set(['FETCH_HEAD', 'MERGE_HEAD']);
 const STDIN_PSEUDOREF_RE = /(?:^|[\r\n\0])\s*(?:update|create|delete|verify|symref-update|symref-create|symref-delete|symref-verify)\s+(?:FETCH_HEAD|MERGE_HEAD)(?=\s|\0|$)/;
-const SHELL_SEGMENT_RE = /&&|\|\||[;|\n`]|(?:\$\()/;
+const SHELL_STDIN_PSEUDOREF_RE = /\b(?:update|create|delete|verify|symref-update|symref-create|symref-delete|symref-verify)\s+['"]?(?:FETCH_HEAD|MERGE_HEAD)['"]?(?=\s|\\[rn0]|['"]|$)/;
+const SHELL_PIPELINE_RE = /&&|\|\||[;\n`]|(?:\$\()/;
 const SHELL_EXEC_RE = /^(?:exec|execSync)$/;
 const CHILD_PROCESS_RE = /^(?:child_process|childProcess|cp)$/;
 const ARG_EXEC_RE = /^(?:execFile|execFileSync|spawn|spawnSync)$/;
@@ -134,12 +135,23 @@ function unquoteToken(token: string): string {
   return token.replace(/^['"]+|['"]+$/g, '');
 }
 
+function segmentHasUpdateRef(words: readonly string[]): { idx: number; stdin: boolean } {
+  const idx = words.indexOf('update-ref');
+  if (idx < 0) return { idx: -1, stdin: false };
+  return { idx, stdin: words.slice(idx + 1).includes('--stdin') };
+}
+
 function shellHasPseudorefUpdate(text: string): boolean {
-  for (const segment of text.split(SHELL_SEGMENT_RE)) {
-    const words = segment.trim().split(/\s+/).filter(Boolean).map(unquoteToken);
-    const idx = words.indexOf('update-ref');
-    if (idx < 0) continue;
-    if (words.slice(idx + 1).some((word) => PSEUDOREFS.has(word))) return true;
+  for (const pipeline of text.split(SHELL_PIPELINE_RE)) {
+    let pipelineUsesStdin = false;
+    for (const segment of pipeline.split('|')) {
+      const words = segment.trim().split(/\s+/).filter(Boolean).map(unquoteToken);
+      const { idx, stdin } = segmentHasUpdateRef(words);
+      if (idx < 0) continue;
+      if (words.slice(idx + 1).some((word) => PSEUDOREFS.has(word))) return true;
+      if (stdin) pipelineUsesStdin = true;
+    }
+    if (pipelineUsesStdin && SHELL_STDIN_PSEUDOREF_RE.test(pipeline)) return true;
   }
   return false;
 }
