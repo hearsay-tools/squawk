@@ -24,7 +24,7 @@ import { SettingsDraftScope } from './settings-save-bar'
  * 409 conflict recovery, and read-only local/shared states.
  */
 
-const VALID = 'version: 1\nrules:\n  - id: brief\n    on: session_start\n    template: Hello\n'
+const VALID = 'version: 1\nrules:\n  - id: worker-note\n    on: session_start\n    template: Hello\n'
 const SHARED_VALID = 'version: 1\nrules:\n  - id: vision\n    on: session_start\n    template: Shared vision\n'
 
 interface FakeServer {
@@ -83,8 +83,8 @@ function serve(server: FakeServer) {
               : { id: 'vision', source: 'shared', target: 'both', status: 'applied', overridesShared: false, bytes: 80, reason: null, sources: [], text: sharedText, truncated: false },
           )
         }
-        if ((body.content as string).includes('id: brief')) {
-          blocks.push({ id: 'brief', source: 'local', target: 'both', status: 'applied', overridesShared: false, bytes: 64, reason: null, sources: [], text: 'Hello', truncated: false })
+        if ((body.content as string).includes('id: worker-note')) {
+          blocks.push({ id: 'worker-note', source: 'local', target: 'both', status: 'applied', overridesShared: false, bytes: 64, reason: null, sources: [], text: 'Hello', truncated: false })
         }
         const preview: SessionContextPreview = { problems, blocks, usedBytes: 264, limitBytes: 65_536 }
         return json(preview)
@@ -247,7 +247,7 @@ describe('SessionContextSection', () => {
     serve({ state: stateOf(), puts: [], previews: [] })
     renderSection()
     await screen.findByLabelText('context.local.yaml rules')
-    const bad = VALID.replace('brief', 'handoff')
+    const bad = VALID.replace('worker-note', 'handoff')
     type(bad)
     expect(await screen.findByText('1 problem: fix it to save')).toBeTruthy()
     expect(screen.getByText('id "handoff" is reserved for the built-in handoff block')).toBeTruthy()

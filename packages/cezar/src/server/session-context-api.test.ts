@@ -13,7 +13,7 @@ import type { RunManager } from '../workflows/run.ts';
 import { apiRequest } from './loopback-request.testkit.ts';
 import { createApp } from './server.ts';
 
-const VALID = 'version: 1\nrules:\n  - id: brief\n    on: session_start\n    template: Read docs/vision.md.\n';
+const VALID = 'version: 1\nrules:\n  - id: vision\n    on: session_start\n    template: Read docs/vision.md.\n';
 const SHARED = 'version: 1\nrules:\n  - id: team\n    on: session_start\n    template: Team rules.\n';
 const sha = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 
@@ -102,13 +102,13 @@ describe('the session-context API', () => {
     expect((await put({ content: VALID, version: sha('version: 1\n# edited elsewhere\n') })).status).toBe(200);
   });
 
-  it('refuses text with problems and names the first one', async () => {
+  it.each([['handoff', 'handoff'], ['brief', 'task brief']])('refuses the reserved id %s and names the problem', async (id, block) => {
     boot();
     writeFileSync(join(repoRoot, '.ai/squawk/context.local.yaml'), VALID);
-    const res = await put({ content: VALID.replace('brief', 'handoff'), version: sha(VALID) });
+    const res = await put({ content: VALID.replace('id: vision', `id: ${id}`), version: sha(VALID) });
     expect(res.status).toBe(400);
     expect(((await res.json()) as { error: string }).error).toBe(
-      'context.local.yaml has problems; fix them to save (line 3: id "handoff" is reserved for the built-in handoff block)',
+      `context.local.yaml has problems; fix them to save (line 3: id "${id}" is reserved for the built-in ${block} block)`,
     );
     expect(readFileSync(join(repoRoot, '.ai/squawk/context.local.yaml'), 'utf8')).toBe(VALID);
   });
@@ -149,7 +149,7 @@ describe('the session-context API', () => {
     writeFileSync(join(repoRoot, '.ai/squawk/context.local.yaml'), 'version: 1\n');
     const [a, b] = await Promise.all([
       put({ content: VALID, version: sha('version: 1\n') }),
-      put({ content: VALID.replace('brief', 'other'), version: sha('version: 1\n') }),
+      put({ content: VALID.replace('id: vision', 'id: other'), version: sha('version: 1\n') }),
     ]);
     expect([a.status, b.status].sort()).toEqual([200, 409]);
   });
@@ -164,7 +164,7 @@ describe('the session-context API', () => {
     expect(body.blocks.map((b) => [b.id, b.source, b.status])).toEqual([
       ['handoff', 'built-in', 'applied'],
       ['team', 'shared', 'applied'],
-      ['brief', 'local', 'applied'],
+      ['vision', 'local', 'applied'],
     ]);
     expect(body.limitBytes).toBe(65_536);
     expect(existsSync(join(repoRoot, '.ai/squawk/context.local.yaml'))).toBe(false);
