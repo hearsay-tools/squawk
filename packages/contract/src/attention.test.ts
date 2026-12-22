@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { PrWaitEntry, RequestWaitEntry, TaskWaitEntry } from './waits.ts';
 import type { PrWatchSummary } from './ci-wait.ts';
 import { computeWaitingOn, type WaitingOnInput } from './waiting-on.ts';
-import { ATTENTION_RANK, ATTENTION_RUNGS, attentionOfRung, deriveAttention, deriveTaskState, needsYou, rungNeedsYou, TASK_STATE_OF_RUNG, TASK_STATES, workerWaitLabel, workersWaitingLabel, type Attention, type AttentionInput, type AttentionRung } from './attention.ts';
+import { ATTENTION_RANK, ATTENTION_RUNGS, attentionOfRung, deriveAttention, deriveTaskState, needsYou, RUNG_OF_STATUS, rungNeedsYou, TASK_STATE_OF_RUNG, TASK_STATES, workerWaitLabel, workersWaitingLabel, type Attention, type AttentionInput, type AttentionRung } from './attention.ts';
 import { runStatusSchema } from './run-status.ts';
 import type { RunStatus } from './runs.ts';
 import {
@@ -594,6 +594,21 @@ describe('deriveTaskState', () => {
       const state = deriveTaskState(run({ status }));
       if (state !== undefined) expect(TASK_STATES).toContain(state);
     }
+  });
+
+  it('refuses a status with no rung, and so with no task state, at compile time', () => {
+    type RungOfStatus = typeof RUNG_OF_STATUS;
+    // A new status needs a rung here, and that rung needs a task state in the map below.
+    const { cancelled: _cancelled, ...missing } = RUNG_OF_STATUS;
+    // @ts-expect-error the `cancelled` status says nothing
+    const incomplete: RungOfStatus = missing;
+    expect(incomplete).not.toHaveProperty('cancelled');
+    expect(Object.keys(RUNG_OF_STATUS).sort()).toEqual([...ALL_STATUSES].sort());
+    for (const status of ALL_STATUSES) expect(deriveAttention({ status }).rung).toBe(RUNG_OF_STATUS[status]);
+  });
+
+  it('reads a status that only a newer host knows as cancelled', () => {
+    expect(deriveAttention({ status: 'future' } as unknown as AttentionInput).rung).toBe('cancelled');
   });
 
   it('refuses a rung with no task state, at compile time', () => {

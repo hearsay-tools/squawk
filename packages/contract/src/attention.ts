@@ -13,6 +13,7 @@ import {
 import { hasBlockingOpenCard, hasOpenCard, type CardPresenceInput } from './cards.ts';
 import { listsWorkers, type WorkerWait } from './delegation.ts';
 import type { RunIndexEntry, RunRecord, RunSummary } from './runs.ts';
+import type { RunStatus } from './run-status.ts';
 import type { WaitingOn } from './waits.ts';
 import { hasOpenCardWait, hasResolvedWait, resolveWaitingOn } from './waiting-on.ts';
 
@@ -211,8 +212,20 @@ function parkedRung(run: AttentionInput, waitingOn: WaitingOn | undefined): Atte
 
 type RungDecision = (run: AttentionInput, waitingOn: WaitingOn | undefined) => AttentionRung | undefined;
 
+/** The rung of a status when nothing above it on the ladder applies. Exhaustive: a new status fails
+ * to compile until it says, and `TASK_STATE_OF_RUNG` gives that rung its task state. */
+export const RUNG_OF_STATUS: Readonly<Record<RunStatus, AttentionRung>> = {
+  queued: 'queued',
+  running: 'running',
+  waiting: 'needs-you',
+  review: 'needs-review',
+  done: 'done',
+  failed: 'failed',
+  cancelled: 'cancelled',
+};
+
 /** Permission and failure short-circuit before reading waits. The remaining decisions stay
- * in ladder order, with cancelled as the final fallback. */
+ * in ladder order, with the rung of the status as the final fallback. */
 const ATTENTION_LADDER: readonly RungDecision[] = [
   // A shown question or open blocking card barrier wins at any live status; an unshown question wins only after the turn parks.
   (run, waitingOn) => (waitingOn?.kind === 'human' && (waitingOn.shown || run.status === 'waiting'))
@@ -224,8 +237,6 @@ const ATTENTION_LADDER: readonly RungDecision[] = [
   (run) => run.status === 'running' ? 'running' : undefined,
   parkedRung,
   (run) => isUnseen(run) ? 'unseen' : undefined,
-  (run) => run.status === 'queued' ? 'queued' : undefined,
-  (run) => run.status === 'done' ? 'done' : undefined,
 ];
 
 function attentionRung(run: AttentionInput, waitingOn: WaitingOn | undefined): AttentionRung {
@@ -233,7 +244,8 @@ function attentionRung(run: AttentionInput, waitingOn: WaitingOn | undefined): A
     const rung = decide(run, waitingOn);
     if (rung !== undefined) return rung;
   }
-  return 'cancelled';
+  // A newer host can send a status that this build does not know.
+  return RUNG_OF_STATUS[run.status] ?? 'cancelled';
 }
 
 /**
