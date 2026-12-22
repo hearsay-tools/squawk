@@ -960,9 +960,14 @@ describe('Supervisor Cards S1b', () => {
         settleVisual(browser, `[data-route="task-needs-you"] ${card} [data-slot="card-attachments"]`, { idle: true })
         for (const theme of ['dark', 'light'] as const) snap(`attachments-question-${size}-top-${theme}`, card, theme)
         // The attachments push the answer down; the bar brings it back and focuses it.
-        browser.click('[data-slot="action-view-jump"]')
-        browser.waitForFunction(`document.activeElement?.closest('${card} [data-slot="ask-question"]') !== null && document.querySelector('[data-slot="action-view-jump"]').inert`)
-        expect(browser.evaluate(`document.activeElement.textContent`)).toContain('Split it')
+        const jump = '[data-slot="action-view-jump"]'
+        settleVisual(browser, jump, { idle: true })
+        browser.click(jump)
+        browser.waitForFunction(`document.querySelector('${jump}').inert`)
+        expect(waitForSettledSample(browser, `(() => {
+          const focused = document.activeElement;
+          return focused?.closest('${card} [data-slot="ask-question"]') ? focused.textContent : null;
+        })()`)).toContain('Split it')
       }
       browser.evaluate(`document.querySelector('${card} [data-type="image"]').scrollIntoView({ block: 'start' })`)
       browser.waitForFunction(`document.querySelector('${card} [data-type="image"] img')?.naturalWidth === 640`)
