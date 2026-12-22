@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { parse } from '@babel/parser';
 import { build } from 'esbuild';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sealCapabilities, registeredCapabilities } from '../core/capability-registry.ts';
 import { sealCockpitPlaces, createCockpitPlaces } from '../core/cockpit-places/index.ts';
 import { registeredHttpRoutes, sealHttpRoutes } from '../core/http-route-registry.ts';
@@ -27,7 +27,7 @@ async function host(plugin = reports): Promise<PluginTestHost> {
   hosts.push(created);
   return created;
 }
-afterEach(async () => { for (const item of hosts.splice(0)) await item.close(); });
+afterEach(async () => { vi.restoreAllMocks(); for (const item of hosts.splice(0)) await item.close(); });
 
 const report = (title: string) => `<!doctype html><title>${title}</title><p>report</p>`;
 
@@ -122,6 +122,18 @@ describe('createPluginTestHost with the bundled Reports plugin', () => {
     expect(existsSync(kit.screens()[0]!.entryPath)).toBe(true);
     expect(kit.components()).toEqual([]);
     expect(kit.capabilities()).toEqual({ reports: true });
+  });
+
+  it('evaluates task tabs with the product rules: an invalid tab marks its group incomplete', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const kit = await host(api => {
+      api.registerCockpitTaskTab({ id: 'broken', order: 1, groupLabel: 'Broken', targetKind: 'artifact', tabs: () => [{ id: 'no-target' } as never] });
+      api.registerCockpitTaskTab({ id: 'hidden', order: 2, enabled: () => false, tabs: () => [] });
+    });
+    await kit.createProject();
+    const run = await kit.seedRun();
+    expect(await kit.taskTabs(run.id)).toEqual([{ id: 'broken', label: 'Broken', targetKind: 'artifact', incomplete: true, tabs: [] }]);
+    expect(warn).toHaveBeenCalled();
   });
 
   it('runs server-hook shutdown on close() and removes its temp folders', async () => {

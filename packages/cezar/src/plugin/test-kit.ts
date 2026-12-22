@@ -10,6 +10,9 @@
  * Server hooks, route bundles and topic publishers run as they run for an installed plugin; the
  * kit itself evaluates capabilities, navigation, task tabs, screens and components from the
  * staged definitions. A host serves one project.
+ *
+ * The kit does not yet run the product's registration validation, so a definition the product
+ * rejects can pass in the kit (hearsay-tools/squawk#5673).
  */
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,8 +23,8 @@ import type {
   CockpitComponentDefinition,
   CockpitNavigationDefinition,
   CockpitScreenDefinition,
-  CockpitTaskTabDefinition,
 } from '../core/cockpit-places/index.ts';
+import { COCKPIT_TASK_TAB_TIMEOUT_MS, evaluateTaskTabEntries, taskTabEntry } from '../core/cockpit-places/task-detail.ts';
 import type { HttpRouteDefinition } from '../core/http-route-registry.ts';
 import type { LiveTopicDefinition, LiveTopicPublisher } from '../core/live-topic-registry.ts';
 import type { ServerHookDefinition, ServerPluginContext, ServerProjectHandle } from '../core/server-hook-registry.ts';
@@ -202,33 +205,6 @@ function parseTopic(topic: string): { id: string; scope: 'workspace' } | { id: s
   throw new Error(`Live topic '${topic}' is not '<id>:project:<project id>' or '<id>:workspace'.`);
 }
 
-/**
- * The task tab groups the cockpit would show: enabled providers in order, each group with its
- * provider's tabs. Temporary stand-in for the core evaluation (hearsay-tools/squawk#5670).
- */
-async function evaluateStagedTaskTabs(
-  definitions: readonly CockpitTaskTabDefinition[],
-  project: ServerProjectHandle,
-  run: RunRecord,
-  env: NodeJS.ProcessEnv,
-): Promise<CockpitTaskTabGroup[]> {
-  const summary = freezeTaskSummary(run);
-  const groups: CockpitTaskTabGroup[] = [];
-  for (const definition of [...definitions].sort(byOrderAndId)) {
-    if (!isPlaceEnabled('Cockpit task tab', definition.id, definition.enabled, env)) continue;
-    const tabs = [...await definition.tabs(project, summary, env)];
-    if (tabs.length === 0 && definition.targetKind !== 'artifact') continue;
-    groups.push({
-      id: definition.id,
-      ...(definition.groupLabel !== undefined ? { label: definition.groupLabel } : {}),
-      ...(definition.icon !== undefined ? { icon: definition.icon } : {}),
-      ...(definition.targetKind !== undefined ? { targetKind: definition.targetKind } : {}),
-      tabs,
-    });
-  }
-  return groups;
-}
-
 function evaluateCapability(capability: CapabilityDefinition, home: Home, env: NodeJS.ProcessEnv): boolean {
   const value: unknown = capability.evaluate({ env, bindHost: '127.0.0.1', home });
   if (typeof value !== 'boolean') throw new Error(`Capability '${capability.name}' evaluate must return a boolean.`);
@@ -328,7 +304,10 @@ class TestHost implements PluginTestHost {
     const { store } = this.#openProject();
     const run = store.getRun(runId);
     if (!run) throw new Error(`Unknown task ${runId}.`);
-    return evaluateStagedTaskTabs(this.#staged.registerCockpitTaskTab, this.#bootHandle(), run, this.#env);
+    const pages = this.#staged.registerCockpitScreen.flatMap(screen => screen.scope === 'project' ? [screen.route] : []);
+    const paths = new Set(this.#staged.registerHttpRoute.flatMap(route => route.kind !== 'bundle' && route.method === 'GET' ? [route.path] : []));
+    const entries = this.#staged.registerCockpitTaskTab.map(definition => taskTabEntry(definition, paths, pages));
+    return evaluateTaskTabEntries(entries, this.#bootHandle(), freezeTaskSummary(run), this.#env, undefined, COCKPIT_TASK_TAB_TIMEOUT_MS);
   }
 
   navigation(): CockpitNavigationItem[] {
