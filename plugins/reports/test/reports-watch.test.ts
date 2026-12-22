@@ -1,5 +1,3 @@
-import { mkdirSync, renameSync, rmSync, symlinkSync } from 'node:fs';
-import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReportsWatch, reportMetadataKey } from '@hearsay-tools/squawk-plugin-reports';
 import type { RunSummary } from '@hearsay-tools/squawk/plugin/feature';
@@ -172,25 +170,24 @@ describe('the live topic', () => {
   });
 
   it('keeps an unreadable task\'s reports and scans it again on the watched tick after repair', async () => {
-    const { host, project, run, artifact, live, generation, settle, page } = await shelf();
+    const { host, run, artifact, live, generation, settle, page } = await shelf();
     await host.setRunStatus(run.id, RUN_STATUS.done);
     await settle();
-    const folder = join(project.dataDir, 'runs', `${run.id}-artifacts`), empty = join(project.root, 'empty');
-    mkdirSync(empty); renameSync(folder, `${folder}-saved`); symlinkSync(empty, folder, 'dir');
+    const redirect = host.redirectArtifactsDir(run.id);
     await host.taskTabs(run.id);
     await settle(5_000);
     expect((await page()).reports).toMatchObject([{ id: artifact.id }]);
     expect(live.frames.at(-1)).toMatchObject({ generation });
-    rmSync(folder);
+    redirect.removeLink();
     await settle(5_000);
     expect(live.frames.at(-1)).toMatchObject({ type: 'content', generation: generation + 1 });
   });
 
   it('sends content when a list drops a settled report whose content is missing', async () => {
-    const { host, run, artifact: { id }, live, generation, settle, page, project } = await shelf();
+    const { host, run, artifact: { id }, live, generation, settle, page } = await shelf();
     await host.setRunStatus(run.id, RUN_STATUS.done);
     await settle();
-    rmSync(join(project.dataDir, 'runs', `${run.id}-artifacts`, id, 'content'));
+    host.removeArtifactContent(run.id, id);
     expect((await page()).reports).toEqual([]);
     await vi.advanceTimersByTimeAsync(500);
     expect(live.frames.at(-1)).toMatchObject({ type: 'content', generation: generation + 1 });

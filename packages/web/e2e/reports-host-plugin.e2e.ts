@@ -1,8 +1,9 @@
 import { execFileSync, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { makeRunRecord, RUN_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest'
@@ -14,13 +15,15 @@ import { seedRuns } from './seed-runs'
 import { settleVisual } from './visual-ready'
 // fixture-server starts: 1
 
-const builtReports = join(dirname(squawkCli), 'features/reports')
+const repoRoot = resolve(import.meta.dirname, '../../..')
+const reportsSource = join(repoRoot, 'plugins/reports')
 const navigationItem = '[data-slot="view-tabs"] a[href="/p/shop/reports"]'
 let root: string
 let repo: string
 let env: NodeJS.ProcessEnv
 let home: Home
 let wrapper: string
+let builtOutsidePackage: string
 let report: { runId: string; id: string }
 let server: ChildProcess | undefined
 let browser: AgentBrowser
@@ -65,6 +68,37 @@ function writeWrapper() {
   return wrapper
 }
 
+/** Copy `plugins/reports/` outside the source tree and run its own `build.mjs` there. */
+function buildReportsOutsideSourceTree(): string {
+  const standalone = join(root, 'standalone-reports')
+  cpSync(reportsSource, standalone, {
+    recursive: true,
+    filter: path => ![join(reportsSource, 'dist'), join(reportsSource, 'node_modules')].includes(path),
+  })
+  const rel = relative(repoRoot, standalone)
+  expect(rel.startsWith('..'), 'standalone build must sit outside the repository source tree').toBe(true)
+  expect(existsSync(join(standalone, 'dist'))).toBe(false)
+
+  const esbuildUrl = pathToFileURL(createRequire(join(repoRoot, 'packages/cezar/package.json')).resolve('esbuild')).href
+  const buildScriptUrl = pathToFileURL(join(standalone, 'build.mjs')).href
+  execFileSync(process.execPath, [
+    '--input-type=module',
+    '-e',
+    `import { registerHooks } from 'node:module';
+registerHooks({ resolve(specifier, context, next) {
+  if (specifier === 'esbuild') return { url: ${JSON.stringify(esbuildUrl)}, shortCircuit: true };
+  return next(specifier, context);
+} });
+const { buildReports } = await import(${JSON.stringify(buildScriptUrl)});
+await buildReports();`,
+  ], { cwd: standalone, env, encoding: 'utf8', stdio: 'pipe' })
+
+  for (const file of ['dist/index.js', 'dist/screen.mjs', 'dist/style.css']) {
+    expect(existsSync(join(standalone, file)), file).toBe(true)
+  }
+  return standalone
+}
+
 beforeAll(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'hsq-host-reports-')))
   repo = join(root, 'repo')
@@ -75,6 +109,7 @@ beforeAll(() => {
   Home.seedBytes(home, home.workspaceConfig, Buffer.from(JSON.stringify({ projects: [{ id: 'shop', root: repo }] })))
   report = publish(repo, env)
   wrapper = writeWrapper()
+  builtOutsidePackage = buildReportsOutsideSourceTree()
   browser = AgentBrowser.open(`host-reports-${process.pid}`)
   browser.setViewport(1440, 900)
 })
@@ -117,7 +152,7 @@ function expectReports(base: string) {
 
 it('shows Reports from a host plugin folder', async () => {
   const folder = join(home.plugins, 'reports')
-  cpSync(builtReports, folder, { recursive: true })
+  cpSync(join(builtOutsidePackage, 'dist'), folder, { recursive: true })
   for (let dir = realpathSync(folder); ; dir = dirname(dir)) {
     expect(existsSync(join(dir, 'node_modules')), dir).toBe(false)
     if (dirname(dir) === dir) break
@@ -128,10 +163,10 @@ it('shows Reports from a host plugin folder', async () => {
   rmSync(folder, { recursive: true })
 }, 60_000)
 
-it('shows Reports from the installed package, and nothing of it after the remove', async () => {
+it('shows Reports from the installed package built outside the source tree, and nothing of it after the remove', async () => {
   const source = join(root, 'package')
-  cpSync(builtReports, join(source, 'dist'), { recursive: true })
-  cpSync(join(import.meta.dirname, '../../../plugins/reports/package.json'), join(source, 'package.json'))
+  cpSync(join(builtOutsidePackage, 'dist'), join(source, 'dist'), { recursive: true })
+  cpSync(join(builtOutsidePackage, 'package.json'), join(source, 'package.json'))
   plugins('install', source, '--name', 'reports', '--yes')
   const installed = await serve()
   expect(installed.reports).toMatchObject([{ source: 'installed' }])

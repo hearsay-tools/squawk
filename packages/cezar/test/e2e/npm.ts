@@ -1,5 +1,6 @@
 import { execFile, execFileSync } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { npmCli } from '../../../../scripts/release-smoke.mjs';
@@ -41,6 +42,44 @@ export function npmPack(cwd: string, destination: string): PackRecord {
 /** Install the dependencies of `cwd`'s package.json and `specs`, with no lifecycle script. */
 export async function npmInstall(cwd: string, specs: readonly string[] = [], env?: NodeJS.ProcessEnv): Promise<void> {
   await runNpm(['install', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', ...specs], cwd, env);
+}
+
+/** Install pinned dependencies from `cwd`'s `package-lock.json`, with no lifecycle script. */
+export async function npmCi(cwd: string, env?: NodeJS.ProcessEnv): Promise<void> {
+  await runNpm(['ci', '--ignore-scripts', '--no-audit', '--no-fund'], cwd, env);
+}
+
+/**
+ * Rewrite only `packageName` in `cwd`'s copied `package.json` and `package-lock.json` to install
+ * from the locally packed `tarball`, keeping every other dependency pinned to the lockfile.
+ */
+export async function pinLockfileTarball(cwd: string, packageName: string, tarball: string, version: string): Promise<void> {
+  const bytes = await readFile(tarball);
+  const integrity = `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
+  const spec = `file:${tarball}`;
+
+  const pkgPath = join(cwd, 'package.json');
+  const pkg = JSON.parse(await readFile(pkgPath, 'utf8')) as { devDependencies?: Record<string, string> };
+  if (!pkg.devDependencies || !(packageName in pkg.devDependencies)) {
+    throw new Error(`${pkgPath} has no devDependency on ${packageName}`);
+  }
+  pkg.devDependencies[packageName] = spec;
+  await writeFile(pkgPath, JSON.stringify(pkg, null, 2));
+
+  const lockPath = join(cwd, 'package-lock.json');
+  const lock = JSON.parse(await readFile(lockPath, 'utf8')) as {
+    packages?: Record<string, { devDependencies?: Record<string, string>; resolved?: string; integrity?: string; version?: string }>;
+  };
+  const rootEntry = lock.packages?.[''];
+  const pkgEntry = lock.packages?.[`node_modules/${packageName}`];
+  if (!rootEntry?.devDependencies || !pkgEntry) {
+    throw new Error(`${lockPath} has no pinned entry for ${packageName}`);
+  }
+  rootEntry.devDependencies[packageName] = spec;
+  pkgEntry.resolved = spec;
+  pkgEntry.integrity = integrity;
+  pkgEntry.version = version;
+  await writeFile(lockPath, JSON.stringify(lock, null, 2));
 }
 
 export const readManifest = async (dir: string) => JSON.parse(await readFile(join(dir, 'package.json'), 'utf8')) as ManifestLike;

@@ -14,7 +14,7 @@ async function unindexed() {
   });
   const run = await reports.task('Settled', { status: RUN_STATUS.done });
   const { id } = await reports.publish(run.id);
-  const indexed = () => reports.sql(db => db.prepare('SELECT id FROM artifacts').all().map(row => row.id));
+  const indexed = () => reports.host.indexedArtifactIds();
   /** Waits for the index's queue without a backfill of its own: a task tab read scans only its task. */
   const idle = await reports.task('Idle', { status: RUN_STATUS.done });
   const settled = async () => { await reports.host.taskTabs(idle.id); return indexed(); };

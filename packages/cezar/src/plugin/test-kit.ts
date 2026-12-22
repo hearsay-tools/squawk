@@ -21,9 +21,10 @@
  * rejects `subscribeLiveTopic()`, and a publish that cannot be encoded throws to the publisher.
  * The product logs a warning for each and keeps the subscription.
  */
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { registerBuiltInCliCommands } from '../built-in-cli-commands.ts';
 import { registerCoreEntries } from '../built-in-registrations.ts';
 import { prepareHostedAssets } from '../core/cockpit-places/hosted-assets.ts';
@@ -87,6 +88,8 @@ export interface PublishArtifactInput {
   readonly content: string | Uint8Array;
   /** Groups versions under this key instead of the source file. */
   readonly key?: string | undefined;
+  /** Optional ISO timestamp to record as `createdAt` on the published artifact snapshot. */
+  readonly createdAt?: string | undefined;
 }
 
 export type PluginTestArtifact = Awaited<ReturnType<typeof publishTaskArtifact>>;
@@ -105,6 +108,16 @@ export interface PluginTestHost {
   createProject(): Promise<PluginTestProject>;
   seedRun(input?: SeedRunInput): Promise<PluginTestRun>;
   publishArtifact(runId: string, input: PublishArtifactInput): Promise<PluginTestArtifact>;
+  /** Deletes the `content` file of a published artifact to test missing-content handling. */
+  removeArtifactContent(runId: string, artifactId: string): void;
+  /** Replaces a published artifact's `content` file with a symlink; call the returned function to restore it. */
+  redirectArtifactContent(runId: string, artifactId: string): () => void;
+  /** Replaces a task's artifacts folder with a symlink to an empty folder; returns handles to remove the link or restore it. */
+  redirectArtifactsDir(runId: string): { removeLink(): void; restore(): void };
+  /** Corrupts the stored summary JSON of a run so index readers treat it as unreadable; call the returned function to restore it. */
+  corruptRunSummary(runId: string): () => void;
+  /** The artifact IDs currently cached in the project's artifact index without running a backfill. */
+  indexedArtifactIds(): string[];
   setRunStatus(runId: string, status: PluginTestRunStatus): Promise<PluginTestRun>;
   updateRunTitle(runId: string, title: string): Promise<PluginTestRun>;
   /** Calls the cockpit app as a loopback client, for example `/api/v1/p/<project id>/reports`. */
@@ -298,11 +311,107 @@ class TestHost implements PluginTestHost {
 
   async publishArtifact(runId: string, input: PublishArtifactInput): Promise<PluginTestArtifact> {
     const { dataDir } = this.#openProject();
+    if (input.createdAt !== undefined && Number.isNaN(Date.parse(input.createdAt))) {
+      throw new Error(`Invalid createdAt timestamp: ${input.createdAt}`);
+    }
     const sources = join(this.#root, 'sources', runId);
     mkdirSync(sources, { recursive: true });
     const source = join(sources, input.name);
     writeFileSync(source, input.content);
-    return publishTaskArtifact(artifactDirectory(dataDir, runId), runId, source, input.key === undefined ? undefined : { key: input.key });
+    const published = await publishTaskArtifact(
+      artifactDirectory(dataDir, runId),
+      runId,
+      source,
+      input.key === undefined ? undefined : { key: input.key },
+    );
+    if (input.createdAt === undefined) return published;
+    const metadataPath = join(artifactDirectory(dataDir, runId), published.id, 'metadata.json');
+    const metadata = JSON.parse(readFileSync(metadataPath, 'utf8')) as Record<string, unknown>;
+    writeFileSync(metadataPath, JSON.stringify({ ...metadata, createdAt: input.createdAt }));
+    return { ...published, createdAt: input.createdAt };
+  }
+
+  removeArtifactContent(runId: string, artifactId: string): void {
+    const { dataDir } = this.#openProject();
+    const contentPath = join(artifactDirectory(dataDir, runId), artifactId, 'content');
+    if (!existsSync(contentPath)) throw new Error(`Unknown artifact content ${runId}/${artifactId}.`);
+    rmSync(contentPath);
+  }
+
+  redirectArtifactContent(runId: string, artifactId: string): () => void {
+    const { dataDir } = this.#openProject();
+    const contentPath = join(artifactDirectory(dataDir, runId), artifactId, 'content');
+    if (!existsSync(contentPath)) throw new Error(`Unknown artifact content ${runId}/${artifactId}.`);
+    const saved = `${contentPath}-saved`;
+    renameSync(contentPath, saved);
+    symlinkSync(saved, contentPath);
+    let restored = false;
+    return () => {
+      if (restored || this.#closed) return;
+      restored = true;
+      rmSync(contentPath, { force: true });
+      if (existsSync(saved)) renameSync(saved, contentPath);
+    };
+  }
+
+  redirectArtifactsDir(runId: string): { removeLink(): void; restore(): void } {
+    const { dataDir } = this.#openProject();
+    const folder = artifactDirectory(dataDir, runId);
+    if (!existsSync(folder)) throw new Error(`Unknown artifacts directory for task ${runId}.`);
+    const saved = `${folder}-saved`;
+    const empty = join(this.#root, 'empty-artifacts', runId);
+    mkdirSync(empty, { recursive: true });
+    renameSync(folder, saved);
+    symlinkSync(empty, folder, 'dir');
+    let linkRemoved = false;
+    let restored = false;
+    return {
+      removeLink: () => {
+        if (linkRemoved || restored || this.#closed) return;
+        linkRemoved = true;
+        rmSync(folder, { force: true });
+      },
+      restore: () => {
+        if (restored || this.#closed) return;
+        restored = true;
+        if (!linkRemoved) rmSync(folder, { force: true });
+        if (existsSync(saved)) renameSync(saved, folder);
+      },
+    };
+  }
+
+  corruptRunSummary(runId: string): () => void {
+    const { dataDir, store } = this.#openProject();
+    store.persistence.flush();
+    const dbPath = join(dataDir, 'runs.db');
+    const runQuery = (value?: string): string => {
+      const db = new DatabaseSync(dbPath);
+      try {
+        if (value === undefined) {
+          const row = db.prepare('SELECT summary FROM runs WHERE id = ?').get(runId) as { summary?: string } | undefined;
+          if (!row || typeof row.summary !== 'string') throw new Error(`Unknown task ${runId}.`);
+          db.prepare('UPDATE runs SET summary = ? WHERE id = ?').run('{broken', runId);
+          return row.summary;
+        }
+        db.prepare('UPDATE runs SET summary = ? WHERE id = ?').run(value, runId);
+        return value;
+      } finally {
+        db.close();
+      }
+    };
+    const original = runQuery();
+    let restored = false;
+    return () => {
+      if (restored || this.#closed) return;
+      restored = true;
+      runQuery(original);
+    };
+  }
+
+  indexedArtifactIds(): string[] {
+    const { store } = this.#openProject();
+    const { db } = store.persistence.artifactSource();
+    return db ? db.artifacts.list().map(row => row.id) : [];
   }
 
   async setRunStatus(runId: string, status: PluginTestRunStatus): Promise<PluginTestRun> {
