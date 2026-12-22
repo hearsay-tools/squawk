@@ -1,0 +1,366 @@
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PluginManifestError } from './manifest.ts';
+import {
+  extractPackageTarball,
+  installRuntimeDependencies,
+  parsePluginSource,
+  PluginSourceError,
+  requestForSource,
+  runCommand,
+  stagePluginSource,
+  tarballIntegrity,
+  type CommandRunner,
+} from './sources.ts';
+
+let dir: string;
+beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'hsq-plugin-sources-')); });
+afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+
+/** Every path under `root`, sorted, as POSIX relative paths. */
+const listing = (root: string) => (readdirSync(root, { recursive: true }) as string[]).map(path => path.split('\\').join('/')).sort();
+
+// ---- A tar writer for fixtures, including entries a real packer would never write ----------
+
+interface FixtureEntry { name: string; type?: string; data?: string; mode?: number; linkname?: string; pax?: string }
+
+function header(name: string, size: number, type: string, mode: number, linkname = ''): Buffer {
+  const block = Buffer.alloc(512);
+  block.write(name, 0, 100, 'utf8');
+  block.write(`${mode.toString(8).padStart(7, '0')}\0`, 100, 8, 'ascii');
+  block.write('0000000\0', 108, 8, 'ascii');
+  block.write('0000000\0', 116, 8, 'ascii');
+  block.write(`${size.toString(8).padStart(11, '0')}\0`, 124, 12, 'ascii');
+  block.write('00000000000\0', 136, 12, 'ascii');
+  block.write(type, 156, 1, 'ascii');
+  block.write(linkname, 157, 100, 'utf8');
+  block.write('ustar\0', 257, 6, 'ascii');
+  block.write('00', 263, 2, 'ascii');
+  block.fill(32, 148, 156);
+  let sum = 0;
+  for (const byte of block) sum += byte;
+  block.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 8, 'ascii');
+  return block;
+}
+
+function record(name: string, data: Buffer, type: string, mode: number, linkname?: string): Buffer[] {
+  return [header(name, data.length, type, mode, linkname), data, Buffer.alloc((512 - (data.length % 512)) % 512)];
+}
+
+function tarball(entries: FixtureEntry[], gzip = true): Buffer {
+  const parts: Buffer[] = [];
+  for (const entry of entries) {
+    if (entry.pax !== undefined) {
+      const body = ` path=${entry.pax}\n`;
+      let length = body.length + 2;
+      while (`${length}${body}`.length !== length) length = `${length}${body}`.length;
+      parts.push(...record('PaxHeader', Buffer.from(`${length}${body}`), 'x', 0o644));
+    }
+    parts.push(...record(entry.name, Buffer.from(entry.data ?? ''), entry.type ?? '0', entry.mode ?? 0o644, entry.linkname));
+  }
+  parts.push(Buffer.alloc(1024));
+  const tar = Buffer.concat(parts);
+  return gzip ? gzipSync(tar) : tar;
+}
+
+const PACKAGE = JSON.stringify({ name: 'demo', version: '1.0.0', engines: { squawk: '*' } });
+
+// ---- Parsing ------------------------------------------------------------------------------
+
+describe('parsePluginSource', () => {
+  it.each([
+    ['git+https://example.invalid/org/repo.git#v1.0.0', { kind: 'git', url: 'https://example.invalid/org/repo.git', ref: 'v1.0.0' }],
+    ['https://example.invalid/org/repo#dist', { kind: 'git', url: 'https://example.invalid/org/repo', ref: 'dist' }],
+    ['git@example.invalid:org/repo.git#main', { kind: 'git', url: 'git@example.invalid:org/repo.git', ref: 'main' }],
+    ['ssh://git@example.invalid/org/repo#feature/x', { kind: 'git', url: 'ssh://git@example.invalid/org/repo', ref: 'feature/x' }],
+    ['git+file:///srv/repo', { kind: 'git', url: 'file:///srv/repo' }],
+    ['./my-plugin', { kind: 'folder', path: '/work/my-plugin' }],
+    ['../plugin', { kind: 'folder', path: '/plugin' }],
+    ['/path/to/plugin', { kind: 'folder', path: '/path/to/plugin' }],
+    ['file:./my-plugin', { kind: 'folder', path: '/work/my-plugin' }],
+    ['./plugin-1.0.0.tgz', { kind: 'tarball', path: '/work/plugin-1.0.0.tgz' }],
+    ['/path/to/plugin.tar.gz', { kind: 'tarball', path: '/path/to/plugin.tar.gz' }],
+    ['plugin-1.0.0.tgz', { kind: 'tarball', path: '/work/plugin-1.0.0.tgz' }],
+    ['my-squawk-plugin', { kind: 'npm', spec: 'my-squawk-plugin' }],
+    ['@scope/plugin', { kind: 'npm', spec: '@scope/plugin' }],
+    ['@scope/plugin@1.2.3', { kind: 'npm', spec: '@scope/plugin@1.2.3' }],
+    ['@scope/plugin@^1.0.0', { kind: 'npm', spec: '@scope/plugin@^1.0.0' }],
+  ])('reads %s as its source form', (text, expected) => {
+    expect(parsePluginSource(text, '/work')).toEqual(expected);
+  });
+
+  it.each(['', '--upload-pack=x', 'Not A Package', 'https://example.invalid/repo#../x', 'https://example.invalid/repo#-x', 'https://example.invalid/repo#'])(
+    'refuses %j', text => {
+      expect(() => parsePluginSource(text, '/work')).toThrow(PluginSourceError);
+    });
+
+  it('turns a recorded source back into the request update fetches', () => {
+    expect(requestForSource({ kind: 'git', url: 'https://h/r', ref: 'v1', commit: 'a'.repeat(40) })).toEqual({ kind: 'git', url: 'https://h/r', ref: 'v1' });
+    expect(requestForSource({ kind: 'git', url: 'https://h/r', commit: 'a'.repeat(40) })).toEqual({ kind: 'git', url: 'https://h/r' });
+    expect(requestForSource({ kind: 'folder', spec: '/p' })).toEqual({ kind: 'folder', path: '/p' });
+    expect(requestForSource({ kind: 'tarball', spec: '/p.tgz', integrity: 'sha512-x' })).toEqual({ kind: 'tarball', path: '/p.tgz' });
+    expect(requestForSource({ kind: 'npm', spec: '@s/p@^1', resolvedName: '@s/p', integrity: 'sha512-x' })).toEqual({ kind: 'npm', spec: '@s/p@^1' });
+  });
+});
+
+// ---- Tarball extraction ------------------------------------------------------------------
+
+describe('extractPackageTarball', () => {
+  it('strips the shared package/ folder, writes regular files and directories, and keeps the executable bit', () => {
+    const root = join(dir, 'out');
+    extractPackageTarball(tarball([
+      { name: 'package/', type: '5', mode: 0o755 },
+      { name: 'package/package.json', data: PACKAGE },
+      { name: 'package/bin/run.js', data: 'x', mode: 0o755 },
+      { name: 'x', type: '0', pax: 'package/dist/a-very-long-name'.padEnd(150, 'n') + '.js', data: 'long' },
+    ]), root);
+    expect(listing(root)).toEqual(['bin', 'bin/run.js', 'dist', `dist/${'a-very-long-name'.padEnd(150 - 'package/dist/'.length, 'n')}.js`, 'package.json']);
+    expect(readFileSync(join(root, 'package.json'), 'utf8')).toBe(PACKAGE);
+    if (process.platform !== 'win32') expect(statSync(join(root, 'bin', 'run.js')).mode & 0o111).not.toBe(0);
+  });
+
+  it('accepts a plain tar and a tarball without a shared top folder', () => {
+    const root = join(dir, 'out');
+    extractPackageTarball(tarball([{ name: 'package.json', data: PACKAGE }, { name: 'index.mjs', data: '' }], false), root);
+    expect(listing(root)).toEqual(['index.mjs', 'package.json']);
+  });
+
+  it.each([
+    ['a parent-directory path', [{ name: 'package/../../escape.js', data: 'x' }]],
+    ['an absolute path', [{ name: '/tmp/escape.js', data: 'x' }]],
+    ['a PAX path that leaves the root', [{ name: 'package/ok.js', pax: 'package/../../escape.js', data: 'x' }]],
+    ['a symlink', [{ name: 'package/package.json', data: PACKAGE }, { name: 'package/link', type: '2', linkname: '/etc/passwd' }]],
+    ['a symlink inside the package', [{ name: 'package/package.json', data: PACKAGE }, { name: 'package/link', type: '2', linkname: 'package.json' }]],
+    ['a hard link', [{ name: 'package/package.json', data: PACKAGE }, { name: 'package/hard', type: '1', linkname: 'package/package.json' }]],
+    ['a FIFO', [{ name: 'package/fifo', type: '6' }]],
+    ['a character device', [{ name: 'package/null', type: '3' }]],
+    ['a block device', [{ name: 'package/disk', type: '4' }]],
+    ['a path twice', [{ name: 'package/a.js', data: '1' }, { name: 'package/a.js', data: '2' }]],
+  ])('refuses %s and writes nothing outside the root', (_label, entries) => {
+    mkdirSync(join(dir, 'pkg'));
+    const root = join(dir, 'pkg', 'out');
+    expect(() => extractPackageTarball(tarball(entries as FixtureEntry[]), root)).toThrow(PluginManifestError);
+    expect(existsSync(join(dir, 'escape.js'))).toBe(false);
+    expect(existsSync(join(dir, 'pkg', 'escape.js'))).toBe(false);
+  });
+
+  it('refuses a header with a bad checksum, and a truncated or non-gzip-decodable archive', () => {
+    const corrupt = tarball([{ name: 'package/a.js', data: 'x' }], false);
+    corrupt[0] = 'q'.charCodeAt(0);
+    expect(() => extractPackageTarball(corrupt, join(dir, 'a'))).toThrow(/bad checksum/);
+    const whole = tarball([{ name: 'package/a.js', data: 'x'.repeat(600) }], false);
+    expect(() => extractPackageTarball(whole.subarray(0, 700), join(dir, 'b'))).toThrow(/truncated/);
+    expect(() => extractPackageTarball(Buffer.from([0x1f, 0x8b, 1, 2, 3]), join(dir, 'c'))).toThrow(/does not decompress/);
+  });
+
+  it('computes npm-style sha512 integrity', () => {
+    const bytes = Buffer.from('tarball');
+    expect(tarballIntegrity(bytes)).toBe(`sha512-${createHash('sha512').update(bytes).digest('base64')}`);
+  });
+});
+
+// ---- Staging -----------------------------------------------------------------------------
+
+/** A runner that fails the test when called: git, folder and tarball sources without dependencies never run npm. */
+const noCommand: CommandRunner = async command => { throw new Error(`unexpected ${command}`); };
+const stageOptions = { run: noCommand, env: {} };
+
+function newStage(): string {
+  const stage = join(dir, `.stage-${Math.random().toString(16).slice(2)}`);
+  mkdirSync(stage);
+  return stage;
+}
+
+describe('stagePluginSource: local folder', () => {
+  function folder(): string {
+    const source = join(dir, 'src');
+    mkdirSync(join(source, 'dist'), { recursive: true });
+    writeFileSync(join(source, 'package.json'), PACKAGE);
+    writeFileSync(join(source, 'dist', 'index.js'), 'export default () => {};');
+    mkdirSync(join(source, '.git'));
+    writeFileSync(join(source, '.git', 'HEAD'), 'ref');
+    mkdirSync(join(source, 'node_modules', '@hearsay-tools', 'squawk'), { recursive: true });
+    writeFileSync(join(source, 'node_modules', '@hearsay-tools', 'squawk', 'package.json'), '{}');
+    return source;
+  }
+
+  it('copies regular files, leaves out .git/ and the dev node_modules/, and records the canonical path', async () => {
+    const source = folder();
+    const stage = newStage();
+    const staged = await stagePluginSource({ kind: 'folder', path: source }, stage, stageOptions);
+    expect(staged).toEqual({ root: join(stage, 'package'), source: { kind: 'folder', spec: realpathSync(source) } });
+    expect(listing(staged.root)).toEqual(['dist', 'dist/index.js', 'package.json']);
+  });
+
+  it.each([
+    ['an escaping symlink', (source: string) => symlinkSync('/etc/hostname', join(source, 'dist', 'leak'))],
+    ['an inner symlink', (source: string) => symlinkSync('index.js', join(source, 'dist', 'alias.js'))],
+    ['a FIFO', (source: string) => { expect(spawnSync('mkfifo', [join(source, 'dist', 'pipe')]).status).toBe(0); }],
+  ])('refuses a folder that holds %s', async (_label, add) => {
+    if (process.platform === 'win32') return;
+    const source = folder();
+    add(source);
+    await expect(stagePluginSource({ kind: 'folder', path: source }, newStage(), stageOptions)).rejects.toThrow(PluginManifestError);
+  });
+
+  it('refuses a missing folder, a file, and a folder that contains the stage', async () => {
+    await expect(stagePluginSource({ kind: 'folder', path: join(dir, 'missing') }, newStage(), stageOptions)).rejects.toThrow(/does not exist/);
+    writeFileSync(join(dir, 'file'), '');
+    await expect(stagePluginSource({ kind: 'folder', path: join(dir, 'file') }, newStage(), stageOptions)).rejects.toThrow(/not a folder/);
+    await expect(stagePluginSource({ kind: 'folder', path: dir }, newStage(), stageOptions)).rejects.toThrow(/contains the Squawk plugin store/);
+  });
+});
+
+describe('stagePluginSource: local tarball', () => {
+  it('extracts in process and records the canonical path and sha512 integrity', async () => {
+    const bytes = tarball([{ name: 'package/package.json', data: PACKAGE }, { name: 'package/index.mjs', data: '' }]);
+    writeFileSync(join(dir, 'demo-1.0.0.tgz'), bytes);
+    const stage = newStage();
+    const staged = await stagePluginSource({ kind: 'tarball', path: join(dir, 'demo-1.0.0.tgz') }, stage, stageOptions);
+    expect(staged.source).toEqual({ kind: 'tarball', spec: realpathSync(join(dir, 'demo-1.0.0.tgz')), integrity: tarballIntegrity(bytes) });
+    expect(listing(staged.root)).toEqual(['index.mjs', 'package.json']);
+  });
+});
+
+describe('stagePluginSource: npm spec', () => {
+  it('runs npm pack --ignore-scripts into <stage>/pack, extracts the tarball and records name and integrity', async () => {
+    const bytes = tarball([{ name: 'package/package.json', data: PACKAGE }, { name: 'package/index.mjs', data: '' }]);
+    const calls: Array<{ command: string; args: readonly string[]; cwd: string; ignore: unknown }> = [];
+    const run: CommandRunner = async (command, args, { cwd, env }) => {
+      calls.push({ command, args, cwd, ignore: env.npm_config_ignore_scripts });
+      writeFileSync(join(args[args.indexOf('--pack-destination') + 1]!, 'scope-demo-1.0.0.tgz'), bytes);
+      return { stdout: JSON.stringify([{ filename: 'scope-demo-1.0.0.tgz', name: '@scope/demo', integrity: tarballIntegrity(bytes) }]) };
+    };
+    const stage = newStage();
+    const staged = await stagePluginSource({ kind: 'npm', spec: '@scope/demo@^1' }, stage, { run, env: {} });
+    expect(calls).toEqual([{ command: 'npm', args: ['pack', '@scope/demo@^1', '--json', '--ignore-scripts', '--pack-destination', join(stage, 'pack')], cwd: join(stage, 'pack'), ignore: 'true' }]);
+    expect(staged.source).toEqual({ kind: 'npm', spec: '@scope/demo@^1', resolvedName: '@scope/demo', integrity: tarballIntegrity(bytes) });
+    expect(listing(staged.root)).toEqual(['index.mjs', 'package.json']);
+  });
+
+  it('refuses a tarball whose bytes do not match the integrity npm reported, and output that names no tarball', async () => {
+    const bytes = tarball([{ name: 'package/package.json', data: PACKAGE }]);
+    const run = (output: unknown): CommandRunner => async (_command, args) => {
+      writeFileSync(join(args[args.indexOf('--pack-destination') + 1]!, 'demo-1.0.0.tgz'), bytes);
+      return { stdout: JSON.stringify(output) };
+    };
+    await expect(stagePluginSource({ kind: 'npm', spec: 'demo' }, newStage(), { run: run([{ filename: 'demo-1.0.0.tgz', name: 'demo', integrity: 'sha512-other' }]), env: {} }))
+      .rejects.toThrow(/integrity/);
+    await expect(stagePluginSource({ kind: 'npm', spec: 'demo' }, newStage(), { run: run([{ filename: '../demo-1.0.0.tgz', name: 'demo' }]), env: {} }))
+      .rejects.toThrow(/did not name one tarball/);
+  });
+});
+
+describe('stagePluginSource: prebuilt git', () => {
+  const gitEnv = (extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({
+    PATH: process.env.PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: join(dir, 'no-gitconfig'),
+    GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid', ...extra,
+  });
+  const git = (cwd: string, ...args: string[]) => {
+    const result = spawnSync('git', args, { cwd, env: gitEnv(), encoding: 'utf8' });
+    if (result.status !== 0) throw new Error(result.stderr);
+    return result.stdout.trim();
+  };
+
+  function repository() {
+    const repo = join(dir, 'repo');
+    mkdirSync(repo);
+    git(repo, 'init', '-q', '-b', 'main');
+    writeFileSync(join(repo, 'package.json'), PACKAGE);
+    writeFileSync(join(repo, 'index.mjs'), 'export default () => 1;');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-qm', 'one');
+    const first = git(repo, 'rev-parse', 'HEAD');
+    git(repo, 'tag', 'v1.0.0');
+    writeFileSync(join(repo, 'index.mjs'), 'export default () => 2;');
+    git(repo, 'commit', '-qam', 'two');
+    const second = git(repo, 'rev-parse', 'HEAD');
+    git(repo, 'branch', 'dist');
+    writeFileSync(join(repo, 'index.mjs'), 'export default () => 3;');
+    git(repo, 'commit', '-qam', 'three');
+    return { repo, url: `file://${repo}`, first, second, head: git(repo, 'rev-parse', 'HEAD') };
+  }
+
+  it.each([
+    ['a tag', 'v1.0.0', 'first', '1'], ['a branch', 'dist', 'second', '2'], ['a commit', 'first', 'first', '1'], ['no ref (HEAD)', undefined, 'head', '3'],
+  ] as const)('fetches %s shallowly, records the resolved commit and removes .git/', async (_label, ref, commitKey, body) => {
+    const fixture = repository();
+    const resolvedRef = ref === 'first' ? fixture.first : ref;
+    const stage = newStage();
+    const request = resolvedRef === undefined ? { kind: 'git' as const, url: fixture.url } : { kind: 'git' as const, url: fixture.url, ref: resolvedRef };
+    const staged = await stagePluginSource(request, stage, { run: runCommand, env: gitEnv() });
+    expect(staged.source).toEqual({ ...request, commit: fixture[commitKey] });
+    expect(listing(staged.root)).toEqual(['index.mjs', 'package.json']);
+    expect(readFileSync(join(staged.root, 'index.mjs'), 'utf8')).toBe(`export default () => ${body};`);
+  });
+
+  it.skipIf(process.platform === 'win32')('runs no git hook, even one the user config names, while the same config makes a plain clone run it (control)', async () => {
+    const fixture = repository();
+    const hooks = join(dir, 'hooks');
+    const marker = join(dir, 'hook-ran');
+    mkdirSync(hooks);
+    writeFileSync(join(hooks, 'post-checkout'), `#!/bin/sh\necho ran > "${marker}"\n`, { mode: 0o755 });
+    writeFileSync(join(dir, 'hooked-gitconfig'), `[core]\n\thooksPath = ${hooks}\n[init]\n\ttemplateDir = ${dir}/template\n`);
+    const env = gitEnv({ GIT_CONFIG_GLOBAL: join(dir, 'hooked-gitconfig') });
+    await stagePluginSource({ kind: 'git', url: fixture.url, ref: 'main' }, newStage(), { run: runCommand, env });
+    expect(existsSync(marker)).toBe(false);
+    spawnSync('git', ['clone', '-q', fixture.url, join(dir, 'control')], { env, encoding: 'utf8' });
+    expect(existsSync(marker)).toBe(true);
+  });
+
+  it('passes GIT_TERMINAL_PROMPT=0 and no-hook, no-submodule config to every git call', async () => {
+    const calls: Array<{ args: readonly string[]; prompt: unknown }> = [];
+    const run: CommandRunner = async (command, args, options) => {
+      calls.push({ args, prompt: options.env.GIT_TERMINAL_PROMPT });
+      return { stdout: args.includes('rev-parse') ? `${'c'.repeat(40)}\n` : '' };
+    };
+    const stage = newStage();
+    await stagePluginSource({ kind: 'git', url: 'https://example.invalid/r', ref: 'v1' }, stage, { run, env: {} });
+    expect(calls.every(call => call.prompt === '0')).toBe(true);
+    expect(calls[0]!.args).toEqual(['init', '-q', '--template=', join(stage, 'package')]);
+    for (const call of calls.slice(1)) {
+      expect(call.args).toEqual(expect.arrayContaining(['-c', 'submodule.recurse=false', '-c', 'core.fsmonitor=false']));
+      expect(call.args.some(arg => arg.startsWith('core.hooksPath='))).toBe(true);
+    }
+    expect(calls[1]!.args.slice(-9)).toEqual(['fetch', '-q', '--depth', '1', '--no-tags', '--no-recurse-submodules', '--', 'https://example.invalid/r', 'v1']);
+  });
+});
+
+describe('installRuntimeDependencies', () => {
+  it('runs no npm for a package without dependencies or with its own node_modules/', async () => {
+    const run = vi.fn<CommandRunner>();
+    const root = join(dir, 'package');
+    mkdirSync(join(root, 'node_modules'), { recursive: true });
+    expect(await installRuntimeDependencies(root, { name: 'demo', version: '1.0.0' }, { run, env: {} })).toBe(false);
+    expect(await installRuntimeDependencies(root, { name: 'demo', version: '1.0.0', dependencies: {} }, { run, env: {} })).toBe(false);
+    expect(await installRuntimeDependencies(root, { name: 'demo', version: '1.0.0', dependencies: { dep: '1' } }, { run, env: {} })).toBe(false);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('installs dependencies with scripts off in a sibling folder that holds only name, version and dependencies', async () => {
+    const root = join(dir, 'stage', 'package');
+    mkdirSync(root, { recursive: true });
+    writeFileSync(join(root, '.npmrc'), 'git=./evil\n');
+    const seen: Array<{ args: readonly string[]; cwd: string; files: string[]; packageJson: unknown }> = [];
+    const run: CommandRunner = async (_command, args, { cwd }) => {
+      seen.push({ args, cwd, files: readdirSync(cwd), packageJson: JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8')) });
+      mkdirSync(join(cwd, 'node_modules', 'dep'), { recursive: true });
+      writeFileSync(join(cwd, 'node_modules', 'dep', 'index.js'), '');
+      return { stdout: '' };
+    };
+    const packageJson = { name: 'demo', version: '1.0.0', scripts: { postinstall: 'x' }, dependencies: { dep: '^1.0.0' } };
+    expect(await installRuntimeDependencies(root, packageJson, { run, env: {} })).toBe(true);
+    expect(seen).toEqual([{
+      args: ['install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', '--no-bin-links', '--workspaces=false'],
+      cwd: join(dir, 'stage', 'deps'), files: ['package.json'],
+      packageJson: { name: 'demo', version: '1.0.0', private: true, dependencies: { dep: '^1.0.0' } },
+    }]);
+    expect(listing(root)).toEqual(['.npmrc', 'node_modules', 'node_modules/dep', 'node_modules/dep/index.js']);
+    expect(existsSync(join(dir, 'stage', 'deps'))).toBe(false);
+  });
+});

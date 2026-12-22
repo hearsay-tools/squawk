@@ -1,11 +1,41 @@
+import { createInterface } from 'node:readline/promises';
+import { parseArgs } from 'node:util';
+import type { Home } from '../home/home.ts';
 import type { PluginContributions } from './api.ts';
-import { pluginLoadReport, type PluginLoadReport } from './loader.ts';
+import { pluginLoadReport, type FailedPlugin, type LoadedPlugin, type PluginLoadReport } from './loader.ts';
+import { hasTrustRecord, readPluginsManifest, type InstalledPluginEntry, type InstalledPluginSource } from './trust-store.ts';
+import type { PluginCommandContext, PluginCommandIo, UpdateResult } from './installer.ts';
 
 const USAGE = `usage: hsq plugins [--json]
+       hsq plugins install <source> [--yes] [--name <id>] [--json]
+       hsq plugins update [<id>] [--yes] [--json]
+       hsq plugins remove <id> [--json]
 
 Lists the plugins this process loaded, what each one registered, and the plugins it skipped with
-the reason: first the runners and features bundled with Squawk (source "bundled"), then the plugins in
-<config>/plugins/ (source "host"). --json prints the same report as JSON.`;
+the reason: first the runners and features bundled with Squawk (source "bundled"), then the
+installed plugins (source "installed", with their source, version and trust state), then the
+plugins in <config>/plugins/ (source "host"). --json prints the same report as JSON.
+
+install  fetches a plugin from a git URL (git+https://host/org/repo.git#ref), a local folder
+         (./dir), a local .tgz file or an npm package (@scope/name@range), checks it, shows its
+         digest and asks you to trust it (--yes trusts it without a question; without a terminal
+         --yes is required). No plugin code runs before you trust it. Restart \`hsq serve\` to load it.
+update   fetches one installed plugin, or all, again from its recorded source and asks again
+         when its files changed.
+remove   removes an installed plugin. A running Squawk keeps its files until it exits.`;
+
+/** The management verbs. They run cold: no plugin loads before them. */
+export const PLUGIN_MANAGEMENT_COMMANDS = ['install', 'update', 'remove'] as const;
+
+/** Whether `hsq plugins <argv>` is a management command (cold, writes the home). */
+export function isPluginManagementCommand(argv: readonly string[]): boolean {
+  return (PLUGIN_MANAGEMENT_COMMANDS as readonly string[]).includes(argv[0] ?? '');
+}
+
+/** Whether `hsq plugins <argv>` asks for help only. */
+export function isPluginsHelp(argv: readonly string[]): boolean {
+  return argv.some(arg => arg === '--help' || arg === '-h') || argv[0] === 'help';
+}
 
 const CONTRIBUTION_LABELS = {
   cliCommands: 'commands',
@@ -54,34 +84,200 @@ function contributionLines(contributions: PluginContributions): string[] {
   });
 }
 
+/**
+ * What `hsq plugins` shows for an installed plugin: its source kind, version, the ref and commit
+ * or package name, and its trust state.
+ */
+export interface InstalledPluginDetails {
+  readonly packageName: string;
+  readonly version: string;
+  readonly source: InstalledPluginSource;
+  readonly digest?: string;
+  readonly releaseDir: string;
+  /** `trusted`: a trust record that boot verified or can verify; `changed`: the files differ from it. */
+  readonly trust: 'trusted' | 'not-trusted' | 'changed';
+}
+
+type ListedPlugin<T> = T & { readonly installed?: InstalledPluginDetails };
+export type PluginListReport = Omit<PluginLoadReport, 'loaded' | 'failed'> & {
+  readonly loaded: ReadonlyArray<ListedPlugin<LoadedPlugin>>;
+  readonly failed: ReadonlyArray<ListedPlugin<FailedPlugin>>;
+};
+
+function trustState(entry: InstalledPluginEntry, failure: FailedPlugin | undefined): InstalledPluginDetails['trust'] {
+  if (failure?.reason === 'trust-mismatch') return 'changed';
+  return hasTrustRecord(entry) ? 'trusted' : 'not-trusted';
+}
+
+function detailsFor(entry: InstalledPluginEntry, failure?: FailedPlugin): InstalledPluginDetails {
+  return {
+    packageName: entry.packageName, version: entry.version, source: entry.source,
+    ...(entry.digest === undefined ? {} : { digest: entry.digest }), releaseDir: entry.releaseDir, trust: trustState(entry, failure),
+  };
+}
+
+/** Add each installed plugin's plugins.json details. Reads plugins.json only: no lock, no write. */
+export function listPlugins(report: PluginLoadReport, home: Pick<Home, 'pluginsManifest'> | undefined): PluginListReport {
+  const read = home === undefined ? undefined : readPluginsManifest(home);
+  const entries = read?.kind === 'ok' ? read.manifest.plugins : {};
+  const entryOf = (plugin: LoadedPlugin | FailedPlugin) => plugin.source === 'installed' ? entries[plugin.name] : undefined;
+  return {
+    ...report,
+    loaded: report.loaded.map(plugin => { const entry = entryOf(plugin); return entry ? { ...plugin, installed: detailsFor(entry) } : plugin; }),
+    failed: report.failed.map(plugin => { const entry = entryOf(plugin); return entry ? { ...plugin, installed: detailsFor(entry, plugin) } : plugin; }),
+  };
+}
+
+function sourceLine(source: InstalledPluginSource): string {
+  switch (source.kind) {
+    case 'git': return `git ${source.url}${source.ref === undefined ? '' : ` ref ${source.ref}`} commit ${source.commit}`;
+    case 'folder': return `folder ${source.spec}`;
+    case 'tarball': return `tarball ${source.spec}`;
+    case 'npm': return `npm ${source.resolvedName} (${source.spec})`;
+  }
+}
+
+function installedLines(plugin: { readonly installed?: InstalledPluginDetails }): string[] {
+  const details = plugin.installed;
+  if (!details) return [];
+  return [`    installed: ${sourceLine(details.source)}`, `    version: ${details.version}  trust: ${details.trust}`];
+}
+
 /** The human-readable report. */
-export function formatPluginReport(report: PluginLoadReport): string {
+export function formatPluginReport(report: PluginLoadReport | PluginListReport): string {
   const lines = report.folders.length > 0
     ? report.folders.map(folder => `Plugin folder: ${folder}`)
     : ['No plugin folder was read.'];
   lines.push('', `Loaded (${report.loaded.length}):`);
   if (report.loaded.length === 0) lines.push('  none');
-  for (const plugin of report.loaded) {
-    lines.push(`  ${plugin.name}  ${plugin.source}  ${plugin.path}`, ...contributionLines(plugin.contributions));
+  for (const plugin of report.loaded as PluginListReport['loaded']) {
+    lines.push(`  ${plugin.name}  ${plugin.source}  ${plugin.path}`, ...installedLines(plugin), ...contributionLines(plugin.contributions));
   }
   lines.push('', `Skipped (${report.failed.length}):`);
   if (report.failed.length === 0) lines.push('  none');
-  for (const plugin of report.failed) lines.push(`  ${plugin.name}  ${plugin.source}  ${plugin.path}`, `    error: ${plugin.error}`);
+  for (const plugin of report.failed as PluginListReport['failed']) {
+    lines.push(`  ${plugin.name}  ${plugin.source}  ${plugin.path}`, ...installedLines(plugin), `    error: ${plugin.error}`);
+  }
   return lines.join('\n');
 }
 
-/** `hsq plugins`: full boot has run, so the report holds this process's plugins. */
-export async function runPluginsCommand(argv: string[], _env: NodeJS.ProcessEnv, out = console): Promise<number> {
-  if (argv.some(arg => arg === '--help' || arg === '-h' || arg === 'help')) {
-    out.log(USAGE);
-    return 0;
+/** Test and embedding hooks for `runPluginsCommand`. */
+export interface PluginsCommandOptions {
+  /** The home of this command. The listing reads its plugins.json; management commands change it. */
+  readonly home?: () => Home;
+  /** Overrides for management commands (tests): the terminal, versions, runners, lock timeout. */
+  readonly context?: Partial<Omit<PluginCommandContext, 'home'>>;
+}
+
+async function askOnTerminal(question: string): Promise<boolean> {
+  const terminal = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    const answer = await new Promise<string>(resolveAnswer => {
+      terminal.on('SIGINT', () => resolveAnswer(''));
+      terminal.on('close', () => resolveAnswer(''));
+      void terminal.question(question).then(resolveAnswer, () => resolveAnswer(''));
+    });
+    return /^y(?:es)?$/i.test(answer.trim());
+  } finally {
+    terminal.close();
   }
+}
+
+function terminalIo(out: Console): PluginCommandIo {
+  return { out: line => out.log(line), err: line => out.error(line), isTTY: process.stdin.isTTY === true, confirm: askOnTerminal };
+}
+
+function listCommand(argv: string[], out: Console, options: PluginsCommandOptions): number {
   const unknown = argv.filter(arg => arg !== '--json');
   if (unknown.length > 0) {
     out.error(`unknown argument: ${unknown[0]}\n\n${USAGE}`);
     return 1;
   }
-  const report = pluginLoadReport();
+  let home: Home | undefined;
+  try {
+    home = options.home?.();
+  } catch {
+    home = undefined;
+  }
+  const report = listPlugins(pluginLoadReport(), home);
   out.log(argv.includes('--json') ? JSON.stringify(report, null, 2) : formatPluginReport(report));
   return 0;
+}
+
+/** `hsq plugins`: full boot has run, so the report holds this process's plugins. Management verbs run cold. */
+export async function runPluginsCommand(argv: string[], env: NodeJS.ProcessEnv, out: Console = console, options: PluginsCommandOptions = {}): Promise<number> {
+  if (isPluginsHelp(argv)) {
+    out.log(USAGE);
+    return 0;
+  }
+  if (!isPluginManagementCommand(argv)) return listCommand(argv, out, options);
+  if (!options.home) {
+    out.error('hsq plugins: no Squawk home is available for this command');
+    return 1;
+  }
+  const context: PluginCommandContext = { io: terminalIo(out), cwd: process.cwd(), env, ...options.context, home: options.home() };
+  return runManagement(argv, context, out);
+}
+
+type ManagementArgs = { verb: string; target: string | undefined; yes: boolean; json: boolean; name: string | undefined };
+
+function parseManagement(argv: string[]): ManagementArgs {
+  const { values, positionals } = parseArgs({
+    args: argv, allowPositionals: true, strict: true,
+    options: { yes: { type: 'boolean', short: 'y' }, name: { type: 'string' }, json: { type: 'boolean' } },
+  });
+  const [verb = '', target, extra] = positionals;
+  if (extra !== undefined) throw new Error(`unexpected argument: ${extra}`);
+  if (values.name !== undefined && verb !== 'install') throw new Error('--name is an install option');
+  if (values.yes && verb === 'remove') throw new Error('--yes is an install and update option');
+  if (target === undefined && verb !== 'update') throw new Error(`hsq plugins ${verb} needs ${verb === 'install' ? 'a <source>' : 'an <id>'}`);
+  return { verb, target, yes: values.yes === true, json: values.json === true, name: values.name };
+}
+
+function printUpdate(io: PluginCommandIo, result: UpdateResult): void {
+  if (result.outcome === 'unchanged') io.out(`Plugin "${result.id}" is up to date (${result.version}).`);
+  else if (result.outcome === 'updated') io.out(`Updated plugin "${result.id}" from ${result.from.version} to ${result.to.version} (${result.to.digest}). Restart \`hsq serve\` to load it.`);
+  else io.err(`Plugin "${result.id}" was not updated: ${result.error}`);
+}
+
+async function manage(args: ManagementArgs, context: PluginCommandContext): Promise<{ value: unknown; exitCode: number; print: () => void }> {
+  const installer = await import('./installer.ts');
+  const { io } = context;
+  if (args.verb === 'install') {
+    const value = await installer.installPlugin(args.target!, { yes: args.yes, ...(args.name === undefined ? {} : { name: args.name }) }, context);
+    return { value, exitCode: 0, print: () => io.out(`Installed plugin "${value.id}" (${value.packageName}@${value.version}, ${value.digest}). Restart \`hsq serve\` to load it.`) };
+  }
+  if (args.verb === 'update') {
+    const value = await installer.updatePlugins(args.target, { yes: args.yes }, context);
+    const failed = value.find(result => result.outcome === 'failed');
+    return { value, exitCode: failed?.outcome === 'failed' ? failed.exitCode : 0, print: () => {
+      if (value.length === 0) io.out('No installed plugin to update.');
+      for (const result of value) printUpdate(io, result);
+    } };
+  }
+  const value = await installer.removePlugin(args.target!, context);
+  return { value, exitCode: 0, print: () => {
+    io.out(`Removed plugin "${value.id}". Restart \`hsq serve\` to unload it.`);
+    for (const key of value.kept) io.out(`Kept ${key}: a running Squawk process uses it. The next \`hsq plugins\` install, update or remove after it exits removes it.`);
+  } };
+}
+
+async function runManagement(argv: string[], context: PluginCommandContext, out: Console): Promise<number> {
+  let args: ManagementArgs;
+  try {
+    args = parseManagement(argv);
+  } catch (error) {
+    out.error(`${error instanceof Error ? error.message : String(error)}\n\n${USAGE}`);
+    return 1;
+  }
+  try {
+    const result = await manage(args, context);
+    if (args.json) context.io.out(JSON.stringify(result.value, null, 2));
+    else result.print();
+    return result.exitCode;
+  } catch (error) {
+    context.io.err(error instanceof Error ? error.message : String(error));
+    const exitCode = (error as { exitCode?: unknown }).exitCode;
+    return exitCode === 2 ? 2 : 1;
+  }
 }

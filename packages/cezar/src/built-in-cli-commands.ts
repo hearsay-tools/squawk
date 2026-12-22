@@ -7,6 +7,12 @@ function operatorHelp(command: string, argv: readonly string[]): boolean {
   return ['--help', '-h', ...(command === 'remote-settings' ? ['help'] : [])].includes(argv[0] ?? '');
 }
 
+/** `hsq plugins` verbs that write the home. Kept here so dispatch reads them without loading the plugin CLI. */
+const PLUGIN_WRITE_VERBS: readonly string[] = ['install', 'update', 'remove'];
+const pluginsHelp = (argv: readonly string[]) => argv.some(arg => arg === '--help' || arg === '-h') || argv[0] === 'help';
+/** Help and the management verbs load no plugin, so a broken plugin never blocks them. */
+const pluginsColdCommand = (argv: readonly string[]) => pluginsHelp(argv) || PLUGIN_WRITE_VERBS.includes(argv[0] ?? '');
+
 const builtIns: readonly CliCommandDefinition[] = [
   { name: 'serve', usage: ["  hsq                       start the cockpit (server + GUI) for the current repo"],
     parseMode: 'root', homeMode: 'unconditional', runtimeMode: 'always',
@@ -61,9 +67,15 @@ const builtIns: readonly CliCommandDefinition[] = [
     parseMode: 'subcommand', homeMode: 'none', runtimeMode: 'none',
     load: async () => (await import('./task-files/artifact-cli.ts')).runArtifactCommand,
   },
-  { name: 'plugins', usage: ["  hsq plugins               list loaded and skipped plugins and what each adds"],
-    parseMode: 'subcommand', homeMode: 'none', runtimeMode: 'always',
-    load: async () => (await import('./plugin/cli.ts')).runPluginsCommand,
+  { name: 'plugins', usage: ["  hsq plugins               list loaded and skipped plugins and what each adds",
+    "  hsq plugins install <source> | update [<id>] | remove <id>",
+    "                            install, update or remove a plugin package (see: plugins --help)"],
+    // The listing boots plugins and reads the home only. Management verbs and help run cold;
+    // only the management verbs prepare the home for writing.
+    parseMode: 'subcommand', homeMode: 'unconditional', runtimeMode: argv => !pluginsColdCommand(argv),
+    homeEntry: argv => PLUGIN_WRITE_VERBS.includes(argv[1] ?? '') && !pluginsHelp(argv.slice(1)) ? 'plugins' : 'plugins-read',
+    load: async (home) => async (argv, env) =>
+      (await import('./plugin/cli.ts')).runPluginsCommand(argv, env, console, { home: () => home(env) }),
   },
   { name: 'server-install', usage: ["  hsq server-install        interactive wizard to host Squawk on a server"],
     parseMode: 'root', homeMode: 'conditional', runtimeMode: 'always',
