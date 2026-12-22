@@ -9,9 +9,9 @@ function inline(text: string): string {
   return text.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').trim();
 }
 
-/** The agent's own paragraphs, which cannot open a section beside Squawk's. */
+/** The agent's own paragraphs, which cannot open a section beside Squawk's, nor a code fence or an HTML block over them. */
 function paragraph(text: string): string {
-  return text.replace(/^(\s*)#/gm, '$1\\#').replace(/^(\s*)([=-]+\s*)$/gm, '$1\\$2');
+  return text.replace(/^(\s*)([#<]|`{3}|~{3})/gm, '$1\\$2').replace(/^(\s*)([=-]+\s*)$/gm, '$1\\$2');
 }
 
 function minute(iso: string): string {

@@ -135,6 +135,12 @@ describe('task brief text (hearsay-tools/squawk#5700)', () => {
     expect(sectionOf(markdown, 'Open cards')).toContain('- Do it ## Branch (manual, for the operator)');
   });
 
+  it.each(['```ts', '~~~', '  ```', '<!-- open', '<pre>'])('lets an unclosed %s hide no later section', async (opener) => {
+    const id = task({ status: RUN_STATUS.done, report: report({ state: `It works.\n\n${opener}\nmore` }), doneAccepted: { summary: `${opener}\nmore`, session: 's', at: LATER, seq: 1, openWaits: [], settledWaits: [] } });
+    const lines = (await text(id)).split('\n');
+    expect(lines.filter(line => line.includes(opener.trim()))).toEqual([expect.stringMatching(/^ *\\/), expect.stringMatching(/^ *\\/)]);
+  });
+
   it.each([[RUN_STATUS.done, true], [RUN_STATUS.running, false], [RUN_STATUS.failed, false], [RUN_STATUS.review, false]])('shows the final note of a %s task: %s', async (status, shown) => {
     const id = task({ doneAccepted: { summary: 'All merged.', session: 's', at: LATER, seq: 1, openWaits: [], settledWaits: [] } });
     setRunStatus(store, id, status);
