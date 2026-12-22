@@ -16,6 +16,10 @@
  * compare the plugin with other plugins, bundled ones included. It does not apply the
  * `settingsAdmin` gate to a settings write route, so a write that passes in `request()` does not
  * show that the product allows it.
+ *
+ * The kit is stricter than the product with a faulty topic publisher. A `start()` that throws
+ * rejects `subscribeLiveTopic()`, and a publish that cannot be encoded throws to the publisher.
+ * The product logs a warning for each and keeps the subscription.
  */
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -186,21 +190,30 @@ function attach(shared: SharedTopic, onEmpty: () => void): PluginTestLiveTopic {
     },
   };
   shared.subscribers.add(subscriber);
-  shared.stop ??= shared.publisher.start(data => {
-    const text = wireText(data);
-    for (const each of shared.subscribers) {
-      if (each.held) each.held.push(text);
-      else each.deliver(text);
-    }
-  });
+  const detach = () => {
+    shared.subscribers.delete(subscriber);
+    return shared.subscribers.size === 0;
+  };
+  try {
+    shared.stop ??= shared.publisher.start(data => {
+      const text = wireText(data);
+      for (const each of shared.subscribers) {
+        if (each.held) each.held.push(text);
+        else each.deliver(text);
+      }
+    });
+  } catch (error) {
+    if (detach()) onEmpty();
+    throw error;
+  }
   const release = (snapshot: Array<string | undefined>) => {
     const held = subscriber.held ?? [];
     subscriber.held = undefined;
     if (closed) return;
     for (const text of [...snapshot, ...held]) subscriber.deliver(text);
   };
-  // A snapshot that throws synchronously fails like a rejected one, as the product's publisher guard makes it.
-  void new Promise<unknown>(resolve => resolve(shared.publisher.snapshot())).then(data => release([wireText(data)]), () => release([]));
+  // A snapshot that throws synchronously or cannot be encoded fails like a rejected one, as in the product.
+  void new Promise<unknown>(resolve => resolve(shared.publisher.snapshot())).then(wireText).then(text => release([text]), () => release([]));
   return {
     frames,
     async next() {
@@ -210,8 +223,7 @@ function attach(shared: SharedTopic, onEmpty: () => void): PluginTestLiveTopic {
     close() {
       if (closed) return;
       closed = true;
-      shared.subscribers.delete(subscriber);
-      if (shared.subscribers.size > 0) return;
+      if (!detach()) return;
       const stop = shared.stop;
       shared.stop = undefined;
       onEmpty();

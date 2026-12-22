@@ -294,6 +294,45 @@ describe('plugin test host server parity', () => {
     expect(stops).toBe(1);
   });
 
+  const cycle: Record<string, unknown> = {};
+  cycle.self = cycle;
+  it.each([{ name: 'cycle', data: cycle }, { name: 'BigInt', data: { n: 1n } }])('treats a snapshot with a $name as a failed snapshot and still delivers later publishes', async ({ data }) => {
+    let publish: ((data: unknown) => void) | undefined;
+    const kit = await host(api => api.registerLiveTopic({
+      id: 'unencodable',
+      scope: 'workspace',
+      publisher: () => ({ snapshot: async () => data, start(send) { publish = send; return () => undefined; } }),
+    }));
+    const topic = await kit.subscribeLiveTopic('unencodable:workspace');
+    publish!({ n: 1 });
+    // The snapshot settles in microtasks, which all run before the next event-loop turn.
+    await new Promise(resolve => setImmediate(resolve));
+    publish!({ n: 2 });
+    expect(topic.frames).toEqual([{ n: 1 }, { n: 2 }]);
+  });
+
+  it('detaches a subscriber whose start() throws, so the next one stops the publisher on close()', async () => {
+    let starts = 0;
+    let stops = 0;
+    const kit = await host(api => api.registerLiveTopic({
+      id: 'start-throw',
+      scope: 'workspace',
+      publisher: () => ({
+        snapshot: async () => 'snapshot',
+        start() {
+          starts += 1;
+          if (starts === 1) throw new Error('start failed');
+          return () => { stops += 1; };
+        },
+      }),
+    }));
+    await expect(kit.subscribeLiveTopic('start-throw:workspace')).rejects.toThrow('start failed');
+    const topic = await kit.subscribeLiveTopic('start-throw:workspace');
+    expect(await topic.next()).toBe('snapshot');
+    topic.close();
+    expect([starts, stops]).toEqual([2, 1]);
+  });
+
   it('finishes close() when a topic stop throws, then rejects with that error', async () => {
     const calls: string[] = [];
     const kit = await createPluginTestHost(api => {
