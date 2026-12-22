@@ -49,9 +49,9 @@ const items = (name: string) => within(screen.getByRole('list', { name })).getAl
 const changesRead = () => api.requests.filter(({ url }) => url.endsWith('/report-changes'))
 
 describe('TaskReport', () => {
-  it('says so in one line when there is no report, and asks for no changes', () => {
+  it('draws nothing when there is no report, and asks for no changes', () => {
     const { container } = render(tree(run()))
-    expect(container.textContent).toBe('No report yet')
+    expect(container.childNodes).toHaveLength(0)
     expect(changesRead()).toEqual([])
   })
 
@@ -94,9 +94,9 @@ describe('TaskReport', () => {
   it('shows a new report without a reload, and asks what changed since that one', async () => {
     const client = createQueryClient()
     const view = render(tree(run(), client))
-    expect(slot('task-report-empty')).not.toBeNull()
+    expect(slot('task-report')).toBeNull()
     view.rerender(tree(run({}), client))
-    expect(slot('task-report-empty')).toBeNull()
+    expect(slot('task-report')).not.toBeNull()
     await waitFor(() => expect(changesRead()).toHaveLength(1))
     view.rerender(tree(run({ headline: 'All done', updatedAt: '2026-12-22T11:00:00.000Z' }), client))
     expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('All done')

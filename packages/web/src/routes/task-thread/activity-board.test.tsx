@@ -110,16 +110,15 @@ describe('ActivityBoard — layout', () => {
 
   it('puts the report first and changes nothing below it', () => {
     const cards = () => [...slot('run-activity-dock')!.firstElementChild!.children] as HTMLElement[]
-    const below = () => cards().slice(1).map(card => card.dataset.slot)
+    const slots = () => cards().map(card => card.dataset.slot)
     const bare = renderBoard(root({ branch: 'cez/parent' }))
-    expect(cards()[0]!.textContent).toBe('No report yet')
-    const present = below()
-    expect(present.slice(1)).toEqual(['activity-work', 'activity-facts'])
+    const present = slots()
+    expect(present).toEqual(['run-activity-status-row', 'activity-work', 'activity-facts'])
     bare.unmount()
     renderBoard(root({ branch: 'cez/parent', report: { headline: 'Half done', updatedAt: at, fingerprint: { pullRequests: [], workers: [] } } }))
     expect(cards()[0]!.dataset.slot).toBe('task-report')
     expect(within(cards()[0]!).getByRole('heading', { name: 'Half done' })).toBeTruthy()
-    expect(below()).toEqual(present)
+    expect(slots().slice(1)).toEqual(present)
   })
 
   it('folds a section from its head and remembers the choice for the task', () => {

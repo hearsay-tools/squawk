@@ -135,7 +135,7 @@ Computed when read, never stored. Each source fails alone and shows "unavailable
 
 | Surface | Content | Who |
 | --- | --- | --- |
-| Task thread **Overview** tab, whole page and side pane | The report above the status card: headline, "Reported N ago", state, what changed since, next, done, decisions, risks, evidence, and **Final note** when done. Overview already shows the live facts below it. A task without a report shows the line "No report yet". The report is on the run, so it shows when the changes cannot be read; Overview then says so. | Operator |
+| Task thread **Overview** tab, whole page and side pane | The report above the status card: headline, "Reported N ago", state, what changed since, next, done, decisions, risks, evidence, and **Final note** when done. Overview already shows the live facts below it. A task without a report shows nothing in its place, so the status card comes first. The report is on the run, so it shows when the changes cannot be read; Overview then says so. | Operator |
 | `GET /runs/:id/report-changes` | `{ changes, partial? }`: the changes the brief names (§3, Staleness), from the same reader. `partial` says that a fact the report knew could not be read now: the branch, the workers, one worker's record, or a pull request that is not merged, whose read failed or was not made, and of which nothing newer than the report was seen. A deleted worker and a fact the report stored as `unknown` do not count. A missing or deleted task answers `404`, a record that does not decode `409 unavailable`. Overview asks when it opens, after a new report and every 30 s. | Operator. Not in `TASK_ACTOR_ALLOWED_ROUTES`. |
 | Rows of the Working and Finished pages, root tasks | The headline under the title. It comes with the row's own data (`reportHeadline` in the run summary and in the activity snapshot), so no row sends a request. A task without a report gets no line. The row's Usage popover shows it in place of the Progress log preview. Not in the sidebar. | Operator |
 | `hsq message tasks` | Each entry adds `headline`, `state` and `reportUpdatedAt` when that task has messaging on (`messagingAllowed`, `task-discovery.ts:21`), whatever its status; an entry for a task with messaging off adds nothing. `accepts` is not the gate: it is also false for settled, stopping and finishing tasks (`task-discovery.ts:22`). Changes `toRunSummary` (`contract/src/runs.ts:736`), the discovery schema and its projection (`contract/src/discovery.ts:25–35`, `task-discovery.ts:20–26`). | Unchanged gate: a root caller with messaging on, same project (`task-discovery.ts:13–15`) |
@@ -205,7 +205,7 @@ runner gets a new flag. The golden cells pin each case on each runner; a session
 | Saved data | After the change |
 | --- | --- |
 | User `context.yaml` rules with `id: brief` | Skipped with the reserved-id error, as `id: handoff` is today. Breaking (`!`); the docs say so. |
-| Runs without `report` | "No report yet". |
+| Runs without `report` | "No report yet" in the brief; nothing on Overview. |
 
 ## Crash consistency
 
