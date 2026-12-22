@@ -18,6 +18,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { prepareHostedAssets } from '../core/cockpit-places/hosted-assets.ts';
 import { byOrderAndId, freezeTaskSummary, isPlaceEnabled } from '../core/cockpit-places/primitives.ts';
 import type {
   CockpitComponentDefinition,
@@ -26,6 +27,7 @@ import type {
 } from '../core/cockpit-places/index.ts';
 import { COCKPIT_TASK_TAB_TIMEOUT_MS, evaluateTaskTabEntries, taskTabEntry } from '../core/cockpit-places/task-detail.ts';
 import type { LiveTopicDefinition, LiveTopicPublisher } from '../core/live-topic-registry.ts';
+import { withDetachedChecks } from '../core/registry.ts';
 import type { ServerHookDefinition, ServerPluginContext, ServerProjectHandle } from '../core/server-hook-registry.ts';
 import { Home } from '../home/home.ts';
 import { projectPaths } from '../project-paths.ts';
@@ -109,6 +111,7 @@ export interface PluginTestHost {
   navigation(): CockpitNavigationItem[];
   /** The plugin's capabilities as the cockpit server evaluates them from `process.env`. */
   capabilities(): Record<string, boolean>;
+  /** The plugin's screens, each with the scope the cockpit registers it with. */
   screens(): readonly CockpitScreenDefinition[];
   components(): readonly CockpitComponentDefinition[];
   /**
@@ -225,6 +228,7 @@ interface OpenProject extends PluginTestProject {
 
 class TestHost implements PluginTestHost {
   readonly #staged: StagedPlugin;
+  readonly #screens: readonly CockpitScreenDefinition[];
   readonly #root: string;
   readonly #home: Home;
   readonly #version: string;
@@ -238,6 +242,8 @@ class TestHost implements PluginTestHost {
 
   constructor(staged: StagedPlugin, options: PluginTestHostOptions) {
     this.#staged = staged;
+    const registered = withDetachedChecks(() => prepareHostedAssets(staged.cockpitScreens, [], KIT_OWNER.bundledFeature).screens);
+    this.#screens = staged.cockpitScreens.map((screen, index) => ({ ...screen, scope: registered[index]!.scope }));
     this.#root = realpathSync(mkdtempSync(join(tmpdir(), 'hsq-plugin-test-')));
     this.#home = Home.sandbox(join(this.#root, 'home'));
     this.#version = options.version ?? '0.0.0-test';
@@ -313,7 +319,7 @@ class TestHost implements PluginTestHost {
     const { store } = this.#openProject();
     const run = store.getRun(runId);
     if (!run) throw new Error(`Unknown task ${runId}.`);
-    const pages = this.#staged.cockpitScreens.flatMap(screen => screen.scope === 'project' ? [screen.route] : []);
+    const pages = this.#screens.flatMap(screen => screen.scope === 'project' ? [screen.route] : []);
     const paths = new Set(this.#staged.httpRoutes.flatMap(route => route.kind !== 'bundle' && route.method === 'GET' ? [route.path] : []));
     const entries = this.#staged.cockpitTaskTabs.map(definition => taskTabEntry(definition, paths, pages));
     return evaluateTaskTabEntries(entries, this.#bootHandle(), freezeTaskSummary(run), process.env, path => this.#servesCockpitLink(path), COCKPIT_TASK_TAB_TIMEOUT_MS);
@@ -340,7 +346,7 @@ class TestHost implements PluginTestHost {
   }
 
   screens(): readonly CockpitScreenDefinition[] {
-    return [...this.#staged.cockpitScreens];
+    return [...this.#screens];
   }
 
   components(): readonly CockpitComponentDefinition[] {

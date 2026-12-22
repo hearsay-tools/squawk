@@ -327,6 +327,24 @@ describe('plugin test host cockpit parity', () => {
   });
 });
 
+describe('plugin test host screen scope', () => {
+  it('lets a task tab target a screen that leaves out its scope, and shows the default scope in screens()', async () => {
+    const entryPath = join(repoRoot, 'packages/cezar/src/features/reports/screen-src/index.tsx');
+    const kit = await host(api => {
+      api.registerCockpitScreen({ id: 'scopeless', title: 'Scopeless', route: '/scopeless', entryPath });
+      api.registerCockpitScreen({ id: 'wide', scope: 'workspace', title: 'Wide', route: '/wide', entryPath });
+      api.registerCockpitTaskTab({
+        id: 'pages', order: 1,
+        tabs: () => [{ id: 'open', title: 'Open', target: { kind: 'page', path: '/scopeless/one' } }],
+      });
+    });
+    await kit.createProject();
+    const run = await kit.seedRun();
+    expect(await kit.taskTabs(run.id)).toEqual([{ id: 'pages', tabs: [{ id: 'open', title: 'Open', target: { kind: 'page', path: '/scopeless/one' } }] }]);
+    expect(kit.screens().map(({ id, scope }) => ({ id, scope }))).toEqual([{ id: 'scopeless', scope: 'project' }, { id: 'wide', scope: 'workspace' }]);
+  });
+});
+
 describe('plugin test host run lifecycle', () => {
   it("delivers the fixture runs to the plugin's own handlers and to no sealed process-wide listener", async () => {
     processWideRuns.length = 0;
