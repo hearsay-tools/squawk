@@ -97,8 +97,21 @@ export const LOAD_REPAIR_SQL = `live = 1 OR ${LEGACY_REFERENCE_HEAL_SQL}`;
 export const AUTOMATION_ORIGIN_HEAL_SQL = `instr(data, '"automation') > 0 AND ${guardedJsonSql("json_extract(summary, '$.automationId') IS NULL" +
   " AND (json_extract(data, '$.automation.automationId') IS NOT NULL OR json_extract(data, '$.automationTrigger.automationId') IS NOT NULL)", 0, ['summary', 'data'])}`;
 
+/** The same for `RunSummary.reportHeadline` (hearsay-tools/squawk#5702): a finished task's row shows
+ *  the headline of a report saved before summaries carried it. The cold reader leaves this out too,
+ *  since asking it scans `data`; the background warm-up opens every project. */
+export const REPORT_HEADLINE_HEAL_SQL = `instr(data, '"report"') > 0 AND ${guardedJsonSql("json_extract(summary, '$.reportHeadline') IS NULL" +
+  " AND json_extract(data, '$.report.headline') IS NOT NULL", 0, ['summary', 'data'])}`;
+
 /** Completion is recorded only after an empty scan, never ahead of a pending repair. */
 export const AUTOMATION_ORIGIN_HEAL_COMPLETE_KEY = 'automation-origin-heal-v1';
+export const REPORT_HEADLINE_HEAL_COMPLETE_KEY = 'report-headline-heal-v1';
+
+/** Each repair of summaries written before a field existed, with the key that records its end. */
+export const SUMMARY_FIELD_HEALS = [
+  { sql: AUTOMATION_ORIGIN_HEAL_SQL, completeKey: AUTOMATION_ORIGIN_HEAL_COMPLETE_KEY },
+  { sql: REPORT_HEADLINE_HEAL_SQL, completeKey: REPORT_HEADLINE_HEAL_COMPLETE_KEY },
+] as const;
 
 /** Optional verification cache: a busy or read-only database must not fail boot. */
 export function saveHealMeta(db: RunDatabase, meta: Record<string, string>): void {

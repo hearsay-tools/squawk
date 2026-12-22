@@ -15,7 +15,7 @@ import { copyFallbackFamily, fallbackRunDeleteError } from './project-run-source
 import { claimOwnerLive, familyKey, foreignClaimedRunIds, liveForeignClaimedRunIds, rowFamily, type ClaimOwner } from './run-claims.ts';
 import { RUNS_DB_FILE, type RunDatabase, type RunRow } from './run-database.ts';
 import { parseStoredSummary } from './run-summary-page.ts';
-import { AUTOMATION_ORIGIN_HEAL_COMPLETE_KEY, AUTOMATION_ORIGIN_HEAL_SQL, LEGACY_REFERENCE_HEAL_SQL, saveHealMeta } from './store-open.ts';
+import { LEGACY_REFERENCE_HEAL_SQL, saveHealMeta, SUMMARY_FIELD_HEALS } from './store-open.ts';
 import type { DecodedRun, RunRecord } from './store.ts';
 
 /**
@@ -131,7 +131,7 @@ export class RunClaimsTopic implements RunAccess, RunClaims {
         }
       }
     }
-    const stale = this.automationHealRows(verified);
+    const stale = this.summaryHealRows(verified);
     if (!projectWriteRefused(this.dataDir)) this.pendingHealMeta = verified;
     const restamp = this.claimFamilies(stale.map(rowFamily));
     for (const row of stale) {
@@ -158,13 +158,13 @@ export class RunClaimsTopic implements RunAccess, RunClaims {
   }
 
   /** Complete only after a scan finds no stale row, including rows already held for saving. */
-  private automationHealRows(meta: Record<string, string>): RunRow[] {
-    if (this.db!.getMeta(AUTOMATION_ORIGIN_HEAL_COMPLETE_KEY) === '1') return [];
-    const stale = this.db!.listWhere(AUTOMATION_ORIGIN_HEAL_SQL);
-    if (stale.length === 0 && !this.db!.listKeysWhere('1').some(({ id }) => this.db!.hasFallback(id))) {
-      meta[AUTOMATION_ORIGIN_HEAL_COMPLETE_KEY] = '1';
-    }
-    return stale;
+  private summaryHealRows(meta: Record<string, string>): RunRow[] {
+    return SUMMARY_FIELD_HEALS.flatMap(({ sql, completeKey }) => {
+      if (this.db!.getMeta(completeKey) === '1') return [];
+      const stale = this.db!.listWhere(sql);
+      if (stale.length === 0 && !this.db!.listKeysWhere('1').some(({ id }) => this.db!.hasFallback(id))) meta[completeKey] = '1';
+      return stale;
+    });
   }
 
   /** Normalize a record just read from `row` (see `reconcileLoadedRun`) and hold it. Marks the row

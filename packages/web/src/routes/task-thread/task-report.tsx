@@ -92,7 +92,7 @@ function ChangesSince({ runId, updatedAt }: { runId: string; updatedAt: string }
           </div>
         </div>
       ) : null}
-      {partial ? <ChangesUnread>Some changes since the report could not be read.</ChangesUnread> : null}
+      {partial || isError ? <ChangesUnread>Some changes since the report could not be read.</ChangesUnread> : null}
     </>
   )
 }

@@ -134,6 +134,18 @@ describe('TaskReport — what changed since', () => {
     expect(slot('task-report-changes')!.textContent).toContain('The branch was deleted')
   })
 
+  it('reads again when Overview reopens, and keeps the known changes with a note when that read fails', async () => {
+    const client = createQueryClient()
+    answerChanges({ changes: ['The branch was deleted'] })
+    const view = render(tree(run({}), client))
+    await screen.findByText('Changed since: The branch was deleted')
+    view.unmount()
+    answerChanges(500)
+    render(tree(run({}), client))
+    expect(await screen.findByText('Some changes since the report could not be read.')).toBeTruthy()
+    expect(slot('task-report-changes')!.textContent).toContain('The branch was deleted')
+  })
+
   it.each([404, 409, 500])('keeps the report when the read answers %s', async (status) => {
     answerChanges(status)
     render(tree(run({ state: 'All formats parse.' })))

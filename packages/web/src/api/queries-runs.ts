@@ -166,6 +166,7 @@ export function useReportChanges(id: string, updatedAt: string) {
     queryKey: queryKeys.runs.reportChanges(id, updatedAt),
     queryFn: ({ signal }) => getReportChanges(id, { signal }),
     refetchInterval: 30_000,
+    staleTime: 0,
     retry: false,
   })
 }
