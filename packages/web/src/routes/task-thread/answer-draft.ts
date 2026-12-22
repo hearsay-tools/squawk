@@ -43,22 +43,40 @@ export const EMPTY_ANSWER_DRAFT: AnswerDraft = {
   stepIndex: 0,
 }
 
+const questionKey = (question: UiAskQuestion) => question.id ?? question.question
+
+/** Where `now[index]` was in `drawn`. A question with other words in the same place counts only when none was added or removed. */
+function drawnIndex(drawn: readonly UiAskQuestion[], now: readonly UiAskQuestion[], index: number): number {
+  const before = drawn.map(questionKey)
+  const after = now.map(questionKey)
+  if (before[index] === after[index]) return index
+  const moved = before.indexOf(after[index]!)
+  if (moved !== -1) return moved
+  return before.length === after.length && !after.includes(before[index]!) ? index : -1
+}
+
 /**
- * The draft as it still answers `questions`: an agent can replace an open question card. A chosen
- * option stays only for a question that is the same; typed text stays while its question takes text.
+ * The draft as it still answers `questions`: an agent can replace an open question card. An answer
+ * follows its question. A chosen option stays only for a question that is the same; typed text
+ * stays while its question takes text.
  */
 export function draftForQuestions(draft: AnswerDraft, questions: readonly UiAskQuestion[]): AnswerDraft {
   const drawn = draft.questions
   if (!drawn || JSON.stringify(drawn) === JSON.stringify(questions)) return draft
-  const keep = <T>(answers: Readonly<Record<number, T>>, kept: (index: number) => boolean) =>
-    Object.fromEntries(Object.entries(answers).filter(([index]) => kept(Number(index)))) as Record<number, T>
+  const keep = <T>(answers: Readonly<Record<number, T>>, kept: (now: UiAskQuestion, was: UiAskQuestion) => boolean) => {
+    const next: Record<number, T> = {}
+    questions.forEach((question, index) => {
+      const from = drawnIndex(drawn, questions, index)
+      const was = drawn[from]
+      const answer = answers[from]
+      if (was && answer !== undefined && kept(question, was)) next[index] = answer
+    })
+    return next
+  }
   return {
     ...draft,
-    selections: keep(draft.selections, (index) => questions[index] !== undefined && JSON.stringify(drawn[index]) === JSON.stringify(questions[index])),
-    otherAnswers: keep(draft.otherAnswers, (index) => {
-      const question = questions[index]
-      return question !== undefined && (!question.options || question.allowFreeText !== false)
-    }),
+    selections: keep(draft.selections, (now, was) => JSON.stringify(was) === JSON.stringify(now)),
+    otherAnswers: keep(draft.otherAnswers, (now) => !now.options || now.allowFreeText !== false),
     stepIndex: 0,
   }
 }

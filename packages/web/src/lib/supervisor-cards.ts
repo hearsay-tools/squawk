@@ -243,9 +243,9 @@ type ChoiceCardField = Extract<CardField, { type: 'single_select' | 'multi_selec
 
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
-function isUntouched({ field, value }: CardFieldEdit): boolean {
-  const start = initialCardValues([field])[field.id]
-  return field.type === 'engine' ? sameEngineValue(value, start) : sameJson(value, start)
+/** An engine field also reports the default that its pills resolved to, which is no edit. */
+function isEngineDefault({ field, value }: CardFieldEdit): boolean {
+  return field.type === 'engine' && sameEngineValue(value, engineFieldDefaults(field))
 }
 
 /** True when a toggle or an engine field still asks the same. */
@@ -275,7 +275,7 @@ function keptChoice(was: ChoiceCardField, now: ChoiceCardField, value: unknown):
  */
 function keptEdit(edit: CardFieldEdit, now: CardField): unknown {
   const { field: was, value } = edit
-  if (isUntouched(edit)) return undefined
+  if (isEngineDefault(edit)) return undefined
   if (was.type === 'single_select' || was.type === 'multi_select') {
     return now.type === 'single_select' || now.type === 'multi_select' ? keptChoice(was, now, value) : undefined
   }

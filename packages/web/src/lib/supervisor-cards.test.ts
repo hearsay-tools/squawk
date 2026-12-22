@@ -48,6 +48,7 @@ describe('cardFormValues', () => {
 
   const rows: Array<[string, CardField, unknown, CardField, unknown]> = [
     ['typed text, when the label and default change', text, 'typed', { ...text, label: 'Task name', defaultValue: 'new' }, 'typed'],
+    ['text typed back to the old default', text, 'old', { ...text, defaultValue: 'new' }, 'old'],
     ['cleared text', text, '', { ...text, defaultValue: 'new' }, ''],
     ['a choice, when only the default changes', single, 'b', { ...single, defaultValue: 'b' }, 'b'],
     ['typed text in a choice whose options change', { ...single, allowFreeText: true }, 'mine', { ...single, options: newOptions, allowFreeText: true }, 'mine'],
@@ -61,7 +62,7 @@ describe('cardFormValues', () => {
   })
 
   const replaced: Array<[string, CardField, unknown, CardField, unknown]> = [
-    ['text the person left at the old default', text, 'old', { ...text, defaultValue: 'new' }, 'new'],
+    ['an engine that only reports its old default', engine, { runner: 'claude' }, { ...engine, runner: 'pi' }, { runner: 'pi' }],
     ['a choice with other options', single, 'b', { ...single, options: newOptions, defaultValue: 'c' }, 'c'],
     ['a choice with another label', single, 'b', { ...single, label: 'Source' }, 'a'],
     ['typed text in a choice that takes no text now', { ...single, allowFreeText: true }, 'mine', { ...single, options: newOptions, defaultValue: 'c' }, 'c'],

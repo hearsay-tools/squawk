@@ -266,8 +266,11 @@ function usePendingAskState(
   const commentStepIndex = questions.length
   const { draft: saved, update: write, clear } = useAnswerDraft(runId, draftKey)
   const draft = draftForQuestions(saved, questions)
+  // A paste writes after its files are read; the agent can have replaced the questions by then.
+  const drawn = useRef(questions)
+  drawn.current = questions
   const update = (next: (previous: AnswerDraft) => AnswerDraft) =>
-    write((previous) => ({ ...next(draftForQuestions(previous, questions)), questions }))
+    write((previous) => ({ ...next(draftForQuestions(previous, drawn.current)), questions: drawn.current }))
   // Invalidate in-flight paste encodings whenever the draft is cleared, the card target changes, or the card unmounts.
   const pasteEpochRef = useRef(0)
   useEffect(() => {

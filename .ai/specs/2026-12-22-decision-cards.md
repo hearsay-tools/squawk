@@ -203,8 +203,8 @@ generic grid, the question card and the new views all send it.
   restarts.
 - **Lists.** A card summary carries `updatedAt`; a summary saved before it has none. The one-click
   button in a list names the older of the row's version and the full card's version. After a change
-  or a refusal, a merge button becomes **Review**, which opens the card. **Done** on a `manual` card
-  stays.
+  or a refusal, and when the two versions differ, the row shows the notice and a merge button becomes
+  **Review**, which opens the card. **Done** on a `manual` card stays.
 - **Notice.** The cockpit says "This card changed. Check it before you submit." after a refusal, and
   also when the content of a card on the screen changes. It does not show on the first draw or for a
   state change, it does not block the submit, and it does not move the focus. A screen reader hears
@@ -214,7 +214,8 @@ generic grid, the question card and the new views all send it.
 - **What the person entered.** Typed text stays while a text field with the same id exists. A choice,
   a toggle or an engine pick stays only while its label, description and options are the same; else the field
   takes the new default. A field that the person did not edit always takes the new default, such as
-  **Expected head SHA** on a merge card.
+  **Expected head SHA** on a merge card. An answer to a question follows that question when the
+  agent adds, removes or moves questions.
 
 ### Clear
 

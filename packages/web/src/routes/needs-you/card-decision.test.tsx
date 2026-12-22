@@ -182,11 +182,21 @@ it.each([
   ['manual', 'the row is older', { ...manual, updatedAt: later }, ts, 'Done'],
   ['manual', 'the full card is older', { ...manual }, later, 'Done'],
   ['manual', 'the saved row has no version', { ...manual }, undefined, 'Done'],
-  ['merge_pr', 'the row is older', { ...merge, updatedAt: later }, ts, 'Merge'],
 ])('a closed %s names the version the person read: %s', async (_kind, _name, card, row, label) => {
   const { writes } = mount(card, { fields: [], submitLabel: label }, 'quick', undefined, row)
   fireEvent.click(await screen.findByRole('button', { name: new RegExp(label) }))
   await waitFor(() => expect(writes).toHaveBeenCalledWith(`${base}/cards/${id}/submit`, { updatedAt: ts }))
+})
+
+it.each([
+  ['the row is older', { ...merge, updatedAt: later }, ts],
+  ['the full card is older', { ...merge }, later],
+])('a closed merge offers Review, not a merge that would be refused, when %s', async (_name, card, readUpdatedAt) => {
+  const { writes, onReview } = mount(card, { fields: [], submitLabel: 'Merge' }, 'quick', undefined, readUpdatedAt)
+  fireEvent.click(await screen.findByRole('button', { name: /Review/ }))
+  expect(onReview).toHaveBeenCalledOnce()
+  expect(writes).not.toHaveBeenCalled()
+  expect(screen.getByRole('status').textContent).toBe('This card changed. Check it before you submit.')
 })
 
 it.each([

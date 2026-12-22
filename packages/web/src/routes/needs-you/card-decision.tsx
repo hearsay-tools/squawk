@@ -122,27 +122,38 @@ function canQuickSubmit(card: SupervisorCard, fields: CardField[]) {
 }
 
 /**
+ * The person read the row and the button. When one of them is older, a submit names the older one,
+ * which the server refuses, so the row says so first. The mark stays after they agree again.
+ */
+function useReadVersion(card: SupervisorCard, row = card.updatedAt, { changed, noteChanged }: Pick<ReturnType<typeof useCardControls>, 'changed' | 'noteChanged'>) {
+  const differs = row !== card.updatedAt
+  useCardContentChange(card.updatedAt, () => noteChanged(card.id))
+  useEffect(() => {
+    if (differs) noteChanged(card.id)
+  }, [differs, noteChanged, card.id])
+  return { read: row < card.updatedAt ? row : card.updatedAt, isChanged: differs || changed[card.id] === true }
+}
+
+/**
  * The button of a closed row. A merge is one click only when the agent's brief says that nothing
  * needs the operator's judgement and the card is still the one first shown here; else the button is
  * Review. It stays one element, so a change of the card does not take the focus away.
  */
 function QuickAction({ onReview, readUpdatedAt, ...props }: CardProps & QuickProps) {
   const { card, run } = props
-  const { errors, inFlight, changed, noteChanged, handleSubmit } = useRowControls(props)
-  useCardContentChange(card.updatedAt, () => noteChanged(card.id))
+  const controls = useRowControls(props)
+  const { errors, inFlight, handleSubmit } = controls
+  const { read, isChanged } = useReadVersion(card, readUpdatedAt, controls)
   const ui = run.cardUis?.[card.id]
   const fields = resolveCardFields(card, ui)
   const target = JSON.stringify([toSupervisorCardSummary(card).pr, card.payload, initialCardValues(fields)])
   const [firstTarget] = useState(target)
-  const isChanged = changed[card.id] === true
   const review = card.kind === 'merge_pr' && (isChanged || firstTarget !== target || cardBriefDecisionCount(card) !== 0)
   const offered = review || canQuickSubmit(card, fields)
   if (!offered && !isChanged) return null
   const busy = card.phase === 'submitting' || !!inFlight[card.id]
   const submitLabel = busy ? submittingButtonLabel(card, run.status) : submitButtonLabel(card, run.status, ui)
   const label = review ? 'Review' : submitLabel
-  // The person read the row and the button. When one of them is older, the submit names the older one.
-  const read = readUpdatedAt !== undefined && readUpdatedAt < card.updatedAt ? readUpdatedAt : card.updatedAt
   return (
     <div className="flex min-w-0 flex-col items-end gap-1">
       {offered ? (

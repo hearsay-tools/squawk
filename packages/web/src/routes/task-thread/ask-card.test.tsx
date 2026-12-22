@@ -1,6 +1,6 @@
 import { RUN_STATUS, STEP_KIND, STEP_STATUS } from '@open-mercato/cezar-api-client/contract/test-factories.testkit'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState, type ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -1220,5 +1220,30 @@ describe('AskCard optionsDelivery and sendLabel (hearsay-tools/squawk#5207)', ()
       </MemoryRouter>,
     ))
     expect(screen.queryByRole('button', { name: 'Remove after-unmount.png' })).toBeNull()
+  })
+
+  it('keeps an answer to a changed question when a paste from before the change ends', async () => {
+    const paste = { ...singleAsk, id: 'ask-paste-changed', askSeq: 14 }
+    const changed = { ...paste, questions: paste.questions.map((question) => ({ ...question, options: [{ label: 'Temporal' }, { label: 'Day.js' }] })) }
+    const page = (ask: ThreadAsk) => <MemoryRouter><AskCard ask={ask} run={activeRun} replyMode /></MemoryRouter>
+    const client = seedRunners(createQueryClient())
+    const view = render(<QueryClientProvider client={client}>{page(paste)}</QueryClientProvider>)
+    fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
+    let endPaste!: (buffer: ArrayBuffer) => void
+    const file = new File(['slow'], 'slow.png', { type: 'image/png' })
+    Object.defineProperty(file, 'arrayBuffer', { value: () => new Promise<ArrayBuffer>((resolve) => { endPaste = resolve }) })
+    fireEvent.paste(screen.getByRole('textbox', { name: 'Reply to this question' }), {
+      clipboardData: { items: [{ kind: 'file', getAsFile: () => file }], files: [file] },
+    })
+
+    view.rerender(<QueryClientProvider client={client}>{page(changed)}</QueryClientProvider>)
+    fireEvent.click(screen.getByRole('button', { name: 'Options' }))
+    fireEvent.click(screen.getByRole('button', { name: '+ Add comment' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Temporal' }))
+    await act(async () => endPaste(new TextEncoder().encode('slow').buffer))
+
+    expect(screen.getByRole('button', { name: 'Temporal' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Write a reply' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove slow.png' })).toBeTruthy())
   })
 })
