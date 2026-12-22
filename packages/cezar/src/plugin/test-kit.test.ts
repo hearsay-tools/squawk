@@ -4,15 +4,17 @@ import { join, relative } from 'node:path';
 import { parse } from '@babel/parser';
 import { build } from 'esbuild';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { sealCapabilities, registeredCapabilities } from '../core/capability-registry.ts';
+import { registerCapability, registeredCapabilities, sealCapabilities, type CapabilityContext } from '../core/capability-registry.ts';
 import { sealCockpitPlaces, createCockpitPlaces } from '../core/cockpit-places/index.ts';
 import { registeredHttpRoutes, sealHttpRoutes } from '../core/http-route-registry.ts';
 import { registeredLiveTopics, sealLiveTopics } from '../core/live-topic-registry.ts';
 import { registeredServerHooks, sealServerHooks } from '../core/server-hook-registry.ts';
+import { testHome } from '../home/test-home.testkit.ts';
 import { repoRoot } from '../lint/source-rule.ts';
 import type { RunLifecycleHandlers } from '../runs/lifecycle.ts';
 import { registerRunLifecycleListener, sealRunLifecycleListeners } from '../runs/lifecycle-registry.ts';
 import reports from '../features/reports/index.ts';
+import { createApp } from '../server/server.ts';
 import type { SquawkPlugin, SquawkPluginApi } from './api.ts';
 import { createPluginTestHost, type PluginTestHost, type PluginTestLiveTopic } from './test-kit.ts';
 
@@ -20,6 +22,8 @@ import { createPluginTestHost, type PluginTestHost, type PluginTestLiveTopic } f
 sealHttpRoutes();
 sealServerHooks();
 sealLiveTopics();
+const processWideContexts: CapabilityContext[] = [];
+registerCapability({ name: 'process-wide', evaluate: context => { processWideContexts.push(context); return true; } });
 sealCapabilities();
 sealCockpitPlaces();
 const processWideRuns: string[] = [];
@@ -185,6 +189,23 @@ describe('plugin test host server parity', () => {
 
     vi.stubEnv('KIT_GATED_CAPABILITY', '1');
     expect(await served()).toMatchObject({ gated: true });
+  });
+
+  it("checks the host with the kit's capabilities, and with the process-wide ones when createApp gets no list", async () => {
+    let own = 0;
+    const kit = await host(api => api.registerCapability({ name: 'own', evaluate: () => { own += 1; return true; } }));
+    await kit.createProject();
+    own = 0;
+    processWideContexts.length = 0;
+    // No route answers this path, so only the host check evaluates capabilities.
+    expect((await kit.request('/api/v1/no-such-route')).status).toBe(404);
+    expect(own).toBe(1);
+    expect(processWideContexts).toEqual([]);
+
+    const app = createApp({ home: testHome(), version: '0.0.0-test' });
+    expect((await app.request('/api/v1/no-such-route', { headers: { host: '127.0.0.1' } })).status).toBe(404);
+    expect(processWideContexts).toEqual([{ env: process.env, bindHost: undefined, port: undefined, home: undefined }]);
+    expect((await app.request('/api/v1/no-such-route', { headers: { host: 'example.com' } })).status).toBe(403);
   });
 
   it('shares one publisher between subscriptions to one topic and stops it after the last close', async () => {
@@ -412,7 +433,7 @@ describe('plugin test host isolation', () => {
     expect(registeredHttpRoutes()).toEqual([]);
     expect(registeredServerHooks()).toEqual([]);
     expect(registeredLiveTopics()).toEqual([]);
-    expect(registeredCapabilities()).toEqual([]);
+    expect(registeredCapabilities().map(({ name }) => name)).toEqual(['process-wide']);
     expect(createCockpitPlaces().health().navigation).toBeUndefined();
   });
 

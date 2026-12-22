@@ -351,7 +351,9 @@ export function createApp(deps: ServerDeps): AppType {
   // CORS-readable. Hosted mode delegates Host/auth policy to the deployment;
   // absent Origin remains valid for native clients. Keep WS trust checks separate.
   const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-  const isHostedMode = () => !resolveCapabilities(process.env, bindHost).localHandoff;
+  const isHostedMode = () => !(deps.capabilities
+    ? resolveCapabilities(process.env, bindHost, undefined, deps.home, deps.capabilities)
+    : resolveCapabilities(process.env, bindHost)).localHandoff;
   app.use('/api/*', async (c, next) => {
     const hostName = hostnameOfHost(c.req.header('host'));
     // Strict twin of `isLoopbackHost`: a *missing* Host is untrusted here (an
