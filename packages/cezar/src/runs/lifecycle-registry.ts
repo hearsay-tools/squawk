@@ -29,8 +29,9 @@ export function registeredRunLifecycleListeners(): RunLifecycleHandlers[] { retu
 /**
  * Subscribe every registered listener to one store's lifecycle and return their unsubscribe
  * handles. An unsealed registry (a test that never boots the runtime) attaches nothing.
+ * `listeners` replaces the registered ones; like the registry, it counts a repeated object once.
  */
-export function attachRunLifecycleListeners(lifecycle: RunLifecycleSource): Array<() => void> {
-  if (!runLifecycleListenersSealed()) return [];
-  return registeredRunLifecycleListeners().map(handlers => lifecycle.subscribe(handlers));
+export function attachRunLifecycleListeners(lifecycle: RunLifecycleSource, listeners?: readonly RunLifecycleHandlers[]): Array<() => void> {
+  const attached = listeners ? [...new Set(listeners)] : runLifecycleListenersSealed() ? registeredRunLifecycleListeners() : [];
+  return attached.map(handlers => lifecycle.subscribe(handlers));
 }

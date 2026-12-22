@@ -2,21 +2,31 @@
  * The server test kit for plugins, `@hearsay-tools/squawk/plugin/test` (spec
  * 2026-12-21-installable-plugins § 6.1, ADR 0087). `createPluginTestHost` runs one plugin's setup
  * against a private staging api and serves what it registered from an isolated cockpit app: a
- * sandbox Home and project in a new temp directory, its own run store, and route, live topic,
- * server-hook and capability lists passed to `createApp`. It never registers into, compares
- * with or seals the process-wide registries, and never reads or writes the real Squawk home.
+ * sandbox Home and project in a new temp directory, its own run store with the plugin's run
+ * lifecycle handlers, and route, live topic, server-hook and capability lists passed to
+ * `createApp`. It never registers into, compares with or seals the process-wide registries, and
+ * never reads or writes the real Squawk home.
  *
  * The host has no HTTP listener: `cockpitOrigin` resolves to `''` and `onServerStart` does not run.
  * Server hooks, route bundles, topic publishers and capabilities run as they run for an installed
  * plugin; the kit itself evaluates navigation, task tabs, screens and components from the staged
  * definitions. Everything reads `process.env`, as the product does. A host serves one project.
  *
- * A plugin that takes a name core registers (an agent tool, step kind, CLI command or wait kind)
- * passes in the kit, and the product refuses it (hearsay-tools/squawk#5681).
+ * The kit refuses a plugin that takes a name core registers, as the product does. It does not
+ * compare the plugin with other plugins, bundled ones included. It does not apply the
+ * `settingsAdmin` gate to a settings write route, so a write that passes in `request()` does not
+ * show that the product allows it.
+ *
+ * The kit is stricter than the product with a faulty topic publisher. A `start()` that throws
+ * rejects `subscribeLiveTopic()`, and a publish that cannot be encoded throws to the publisher.
+ * The product logs a warning for each and keeps the subscription.
  */
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { registerBuiltInCliCommands } from '../built-in-cli-commands.ts';
+import { registerCoreEntries } from '../built-in-registrations.ts';
+import { prepareHostedAssets } from '../core/cockpit-places/hosted-assets.ts';
 import { byOrderAndId, freezeTaskSummary, isPlaceEnabled } from '../core/cockpit-places/primitives.ts';
 import type {
   CockpitComponentDefinition,
@@ -25,6 +35,7 @@ import type {
 } from '../core/cockpit-places/index.ts';
 import { COCKPIT_TASK_TAB_TIMEOUT_MS, evaluateTaskTabEntries, taskTabEntry } from '../core/cockpit-places/task-detail.ts';
 import type { LiveTopicDefinition, LiveTopicPublisher } from '../core/live-topic-registry.ts';
+import { withDetachedChecks } from '../core/registry.ts';
 import type { ServerHookDefinition, ServerPluginContext, ServerProjectHandle } from '../core/server-hook-registry.ts';
 import { Home } from '../home/home.ts';
 import { projectPaths } from '../project-paths.ts';
@@ -32,7 +43,7 @@ import { RunStore, type RunRecord } from '../runs/store.ts';
 import { resolveCapabilities } from '../server/capabilities.ts';
 import { serverAppLifecycle } from '../server/plugin-server-hooks.ts';
 import type { ProjectRunManager } from '../server/project-context.ts';
-import { createApp } from '../server/server.ts';
+import { appServesCockpitLink, createApp } from '../server/server.ts';
 import { artifactDirectory, publishArtifact as publishTaskArtifact } from '../task-files/artifact-kind.ts';
 import { registerProject } from '../workspace/projects.ts';
 import { validatePluginSetup, type SquawkPlugin } from './api.ts';
@@ -101,10 +112,16 @@ export interface PluginTestHost {
   /** Subscribes to `<id>:project:<project id or default>` or `<id>:workspace`. Subscriptions to one name share one publisher. */
   subscribeLiveTopic(topic: string): Promise<PluginTestLiveTopic>;
   taskTabs(runId: string): Promise<CockpitTaskTabGroup[]>;
+  /**
+   * The plugin's visible navigation. Before `createProject()`, a link to a route is checked against
+   * an app of its own, which builds the plugin's route bundles and runs no server hook.
+   */
   navigation(): CockpitNavigationItem[];
   /** The plugin's capabilities as the cockpit server evaluates them from `process.env`. */
   capabilities(): Record<string, boolean>;
+  /** The plugin's screens, each with the scope the cockpit registers it with. */
   screens(): readonly CockpitScreenDefinition[];
+  /** The plugin's components, each with the `exportName` the cockpit registers it with. */
   components(): readonly CockpitComponentDefinition[];
   /**
    * Closes every subscription, stops the server hooks, closes the run store and removes every
@@ -121,6 +138,12 @@ type StagedPlugin = Awaited<ReturnType<typeof validatePluginSetup>>;
  * treats a bundled owner differently: it accepts the TypeScript screen entries of its own features.
  */
 const KIT_OWNER = { bundledFeature: 'plugin-test-host' } as const;
+
+/** What boot registers before the first plugin loads. */
+function registerCore(): void {
+  registerBuiltInCliCommands();
+  registerCoreEntries();
+}
 
 /** The run engine is out of scope: a hook or route that starts a run gets a clear error. */
 function noRunEngine(): ProjectRunManager {
@@ -167,21 +190,30 @@ function attach(shared: SharedTopic, onEmpty: () => void): PluginTestLiveTopic {
     },
   };
   shared.subscribers.add(subscriber);
-  shared.stop ??= shared.publisher.start(data => {
-    const text = wireText(data);
-    for (const each of shared.subscribers) {
-      if (each.held) each.held.push(text);
-      else each.deliver(text);
-    }
-  });
+  const detach = () => {
+    shared.subscribers.delete(subscriber);
+    return shared.subscribers.size === 0;
+  };
+  try {
+    shared.stop ??= shared.publisher.start(data => {
+      const text = wireText(data);
+      for (const each of shared.subscribers) {
+        if (each.held) each.held.push(text);
+        else each.deliver(text);
+      }
+    });
+  } catch (error) {
+    if (detach()) onEmpty();
+    throw error;
+  }
   const release = (snapshot: Array<string | undefined>) => {
     const held = subscriber.held ?? [];
     subscriber.held = undefined;
     if (closed) return;
     for (const text of [...snapshot, ...held]) subscriber.deliver(text);
   };
-  // A snapshot that throws synchronously fails like a rejected one, as the product's publisher guard makes it.
-  void new Promise<unknown>(resolve => resolve(shared.publisher.snapshot())).then(data => release([wireText(data)]), () => release([]));
+  // A snapshot that throws synchronously or cannot be encoded fails like a rejected one, as in the product.
+  void new Promise<unknown>(resolve => resolve(shared.publisher.snapshot())).then(wireText).then(text => release([text]), () => release([]));
   return {
     frames,
     async next() {
@@ -191,8 +223,7 @@ function attach(shared: SharedTopic, onEmpty: () => void): PluginTestLiveTopic {
     close() {
       if (closed) return;
       closed = true;
-      shared.subscribers.delete(subscriber);
-      if (shared.subscribers.size > 0) return;
+      if (!detach()) return;
       const stop = shared.stop;
       shared.stop = undefined;
       onEmpty();
@@ -220,6 +251,8 @@ interface OpenProject extends PluginTestProject {
 
 class TestHost implements PluginTestHost {
   readonly #staged: StagedPlugin;
+  readonly #screens: readonly CockpitScreenDefinition[];
+  readonly #components: readonly CockpitComponentDefinition[];
   readonly #root: string;
   readonly #home: Home;
   readonly #version: string;
@@ -227,10 +260,15 @@ class TestHost implements PluginTestHost {
   readonly #shared = new Map<string, Promise<SharedTopic>>();
   #project: OpenProject | undefined;
   #served: Served | undefined;
+  /** Answers `navigation()` before the project exists. Never served, so `createProject()` stays available. */
+  #linkApp: Served['app'] | undefined;
   #closed = false;
 
   constructor(staged: StagedPlugin, options: PluginTestHostOptions) {
     this.#staged = staged;
+    const registered = withDetachedChecks(() => prepareHostedAssets(staged.cockpitScreens, staged.cockpitComponents, KIT_OWNER.bundledFeature));
+    this.#screens = staged.cockpitScreens.map((screen, index) => ({ ...screen, scope: registered.screens[index]!.scope }));
+    this.#components = registered.components;
     this.#root = realpathSync(mkdtempSync(join(tmpdir(), 'hsq-plugin-test-')));
     this.#home = Home.sandbox(join(this.#root, 'home'));
     this.#version = options.version ?? '0.0.0-test';
@@ -244,7 +282,7 @@ class TestHost implements PluginTestHost {
     const dataDir = projectPaths(root).write;
     mkdirSync(dataDir, { recursive: true });
     const { id } = await registerProject(root, 'local', this.#home);
-    const store = RunStore.open(dataDir);
+    const store = RunStore.open(dataDir, { listeners: this.#staged.lifecycle });
     this.#project = { id, root, dataDir, store };
     this.#serve();
     return { id, root, dataDir };
@@ -306,14 +344,16 @@ class TestHost implements PluginTestHost {
     const { store } = this.#openProject();
     const run = store.getRun(runId);
     if (!run) throw new Error(`Unknown task ${runId}.`);
-    const pages = this.#staged.cockpitScreens.flatMap(screen => screen.scope === 'project' ? [screen.route] : []);
+    const pages = this.#screens.flatMap(screen => screen.scope === 'project' ? [screen.route] : []);
     const paths = new Set(this.#staged.httpRoutes.flatMap(route => route.kind !== 'bundle' && route.method === 'GET' ? [route.path] : []));
     const entries = this.#staged.cockpitTaskTabs.map(definition => taskTabEntry(definition, paths, pages));
-    return evaluateTaskTabEntries(entries, this.#bootHandle(), freezeTaskSummary(run), process.env, undefined, COCKPIT_TASK_TAB_TIMEOUT_MS);
+    return evaluateTaskTabEntries(entries, this.#bootHandle(), freezeTaskSummary(run), process.env, path => this.#servesCockpitLink(path), COCKPIT_TASK_TAB_TIMEOUT_MS);
   }
 
   navigation(): CockpitNavigationItem[] {
+    this.#assertOpen();
     return this.#staged.cockpitNavigation
+      .filter(item => item.target.kind !== 'route' || this.#servesCockpitLink(item.target.path))
       .filter(item => isPlaceEnabled('Cockpit navigation', item.id, item.enabled, process.env))
       .map(({ enabled: _enabled, ...item }) => structuredClone(item))
       .sort(byOrderAndId);
@@ -331,11 +371,11 @@ class TestHost implements PluginTestHost {
   }
 
   screens(): readonly CockpitScreenDefinition[] {
-    return [...this.#staged.cockpitScreens];
+    return [...this.#screens];
   }
 
   components(): readonly CockpitComponentDefinition[] {
-    return [...this.#staged.cockpitComponents];
+    return [...this.#components];
   }
 
   async close(): Promise<void> {
@@ -347,8 +387,9 @@ class TestHost implements PluginTestHost {
     };
     try {
       for (const topic of this.#topics) attempt(() => topic.close());
-      const served = this.#served;
-      if (served) attempt(() => serverAppLifecycle(served.app)?.onServerStop());
+      for (const app of [this.#served?.app, this.#linkApp]) {
+        if (app) attempt(() => serverAppLifecycle(app)?.onServerStop());
+      }
       const project = this.#project;
       if (project) attempt(() => project.store.close());
     } finally {
@@ -386,6 +427,20 @@ class TestHost implements PluginTestHost {
     const boot = this.#bootHandle();
     if (projectId !== 'default' && projectId !== boot.id) throw new Error(`Live topic '${topic}' names a project this host does not serve.`);
     return boot;
+  }
+
+  #servesCockpitLink(path: string): boolean {
+    const app = this.#served?.app ?? (this.#linkApp ??= createApp({
+      home: this.#home,
+      version: this.#version,
+      httpRoutes: this.#staged.httpRoutes,
+      liveTopics: [],
+      serverHooks: [],
+      capabilities: this.#staged.capabilities,
+    }));
+    const servesCockpitLink = appServesCockpitLink(app);
+    if (!servesCockpitLink) throw new Error('The cockpit app has no link checker.');
+    return servesCockpitLink(path);
   }
 
   #serve(): Served {
@@ -427,6 +482,6 @@ class TestHost implements PluginTestHost {
  * the product refuses, rejects with that error and leaves no temp folder behind. Call `close()` when the test ends.
  */
 export async function createPluginTestHost(plugin: SquawkPlugin, options: PluginTestHostOptions = {}): Promise<PluginTestHost> {
-  const staged = await validatePluginSetup(plugin, KIT_OWNER);
+  const staged = await validatePluginSetup(plugin, KIT_OWNER, registerCore);
   return new TestHost(staged, options);
 }

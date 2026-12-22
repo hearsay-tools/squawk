@@ -543,3 +543,37 @@ it('retains a bundled feature failure on retry and never loads host plugins or s
   expect((await import('./core/cli-registry.ts')).cliCommandsSealed()).toBe(false);
   expect((await import('./core/runner-registry.ts')).runnersSealed()).toBe(false);
 });
+
+it('registers core entries in one fixed order, after the CLI commands and before the first plugin', async () => {
+  vi.resetModules();
+  const order: string[] = [];
+  const calls = {
+    './built-in-cli-commands.ts': ['registerBuiltInCliCommands'],
+    './built-in-run-slots.ts': ['registerBuiltInRunSlots'],
+    './built-in-launch-parts.ts': ['registerBuiltInLaunchParts'],
+    './workflows/step-kind-registry.ts': ['registerBuiltInStepKinds'],
+    './built-in-tools.ts': ['registerBuiltInTools'],
+    './built-in-wait-kinds.ts': ['registerBuiltInWaitKinds'],
+    './core/manual-card.ts': ['registerBuiltInCardKinds'],
+    './core/question-card.ts': ['registerQuestionCardKind'],
+    './server/start-task-card.ts': ['registerStartTaskCardKind'],
+    './workflows/run/card-barrier.ts': ['registerCoreCompletionObligations'],
+    './plugin/loader.ts': ['loadBundledRunners', 'loadBundledFeatures'],
+  };
+  for (const [path, names] of Object.entries(calls)) {
+    vi.doMock(path, async original => {
+      const actual = await original<Record<string, (...args: unknown[]) => unknown>>();
+      const wrapped = names.map(name => [name, (...args: unknown[]) => { order.push(name); return actual[name]!(...args); }]);
+      return { ...actual, ...Object.fromEntries(wrapped) };
+    });
+  }
+  const empty = mkdtempSync(join(tmpdir(), 'cez-boot-order-'));
+  try {
+    const boot = await import('./boot.ts');
+    await boot.bootRuntime({ bundledRunnersDir: empty, bundledFeaturesDir: empty });
+    expect(order).toEqual(Object.values(calls).flat());
+  } finally {
+    for (const path of Object.keys(calls)) vi.doUnmock(path);
+    rmSync(empty, { recursive: true, force: true });
+  }
+});
