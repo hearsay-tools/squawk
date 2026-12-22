@@ -9,7 +9,7 @@ const { parse } = require('@babel/parser');
 const { rangeNotes } = require('./range-notes.cjs');
 
 const git = (cwd, args, options = {}) => execFileSync('git', args, { cwd, encoding: 'utf8', ...options });
-const eligible = (name) => /^packages\/[^/]+\/src\//.test(name) || name.startsWith('packages/cezar/scripts/');
+const eligible = (name) => /^(?:packages|plugins)\/[^/]+\/src\//.test(name) || name.startsWith('packages/cezar/scripts/');
 /** An eligible file jscpd scans: a script in a format it reads, outside the ignored tests and fixtures. */
 const scanned = (name) => eligible(name) && /\.[cm]?[jt]sx?$/.test(name)
   && !/\.(?:test|testkit|e2e)\.|(?:^|\/)(?:__fixtures__|fixtures)\//.test(name);
@@ -23,13 +23,15 @@ const crossPackageExceptions = [{
 /** All scan inputs are trusted paths materialized under packages/<workspace>/. */
 function packageOf(root, name) {
   const relative = path.relative(root, name).split(path.sep);
-  if (relative[0] !== 'packages' || !relative[1]) throw new Error('Clone report contains a path outside the scanned packages');
+  if (!['packages', 'plugins'].includes(relative[0]) || !relative[1]) throw new Error('Clone report contains a path outside the scanned packages');
   return relative[1];
 }
 
 function materialize(repo, ref, scratch) {
-  fs.rmSync(path.join(scratch, 'packages'), { recursive: true, force: true });
-  fs.mkdirSync(path.join(scratch, 'packages'));
+  for (const folder of ['packages', 'plugins']) {
+    fs.rmSync(path.join(scratch, folder), { recursive: true, force: true });
+    fs.mkdirSync(path.join(scratch, folder));
+  }
   const entries = git(repo, ['ls-tree', '-r', '-z', ref]).split('\0').filter(Boolean)
     .map((row) => { const tab = row.indexOf('\t'); const meta = row.slice(0, tab).split(' '); return { mode: meta[0], oid: meta[2], name: row.slice(tab + 1) }; })
     .filter(({ mode, name }) => mode.startsWith('100') && eligible(name));
@@ -53,7 +55,7 @@ function scan(scratch, updateBaseline) {
   const baseline = path.join(scratch, 'baseline.json');
   fs.rmSync(path.join(scratch, 'report'), { recursive: true, force: true });
   const result = spawnSync(path.resolve(__dirname, '../../node_modules/.bin/jscpd'), [
-    'packages', '--config', path.join(scratch, 'trusted-config.json'), '--no-gitignore', '--absolute', '--no-colors', '--no-tips',
+    'packages', 'plugins', '--config', path.join(scratch, 'trusted-config.json'), '--no-gitignore', '--absolute', '--no-colors', '--no-tips',
     '--min-tokens', '50', '--min-lines', '5', '--format', 'typescript,tsx,javascript,jsx',
     '--ignore', '**/*.test.*,**/*.testkit.*,**/*.e2e.*,**/__fixtures__/**,**/fixtures/**',
     '--baseline', baseline, ...(updateBaseline ? ['--update-baseline'] : []),
