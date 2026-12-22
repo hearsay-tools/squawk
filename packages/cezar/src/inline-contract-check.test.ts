@@ -177,6 +177,22 @@ describe('inline-contract fails the build on a contract import the bundle lacks 
     expect(readFileSync(join(dist, 'runners/demo/config.js'), 'utf8')).toContain("from '@hearsay-tools/squawk/plugin'");
   });
 
+  it('marks the declarations of each plugin entry with its stability, and no other declarations', () => {
+    const { dist, status, stderr } = inline({
+      'app.js': "import '@hearsay-tools/squawk/plugin/contract/activity';",
+      'cockpit-kit.d.ts': 'export {};\n',
+      'index.d.ts': '#!/usr/bin/env node\nexport {};\n',
+      'plugin/test-kit.d.ts': 'export {};\n',
+      'plugin/acp.d.ts': "/** @stability stable */\nexport type { RunnerFacts } from '@hearsay-tools/squawk/plugin/test';\n",
+    });
+    expect(status, stderr).toBe(0);
+    const text = (file: string) => readFileSync(join(dist, file), 'utf8');
+    for (const file of ['cockpit-kit.d.ts', 'plugin/test-kit.d.ts', 'contract/pure/zoned-time.d.ts']) expect(text(file), file).toMatch(/^\/\*\* @stability stable \*\/\n/);
+    for (const file of ['contract/index.d.ts', 'contract/runs.d.ts', 'contract/pure/reports-constants.d.ts']) expect(text(file), file).toMatch(/^\/\*\* @stability unstable \*\/\n/);
+    expect(text('plugin/acp.d.ts')).toBe("/** @stability unstable */\nexport type { RunnerFacts } from './test-kit.js';\n");
+    expect(text('index.d.ts')).toBe('#!/usr/bin/env node\nexport {};\n');
+  });
+
   it('still repoints plugin declarations when dist has no contract referrers and preserves string-literal types', () => {
     const { dist, status, stderr } = inline({
       'plugin/index.d.ts': 'export type RunnerFacts = {};\n',

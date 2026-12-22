@@ -35,6 +35,19 @@ it.each(['ts', 'js'])('resolves only public contract modules before load in a .%
   }
 });
 
+it('resolves both public test kits to the running build, and refuses the browser kit in a source checkout', async () => {
+  const { resolvePluginEntry } = await import('./resolve-hook.ts');
+  const built = new URL('./resolve-hook.js', import.meta.url).href;
+  const source = new URL('./resolve-hook.ts', import.meta.url).href;
+  expect(resolvePluginEntry('@hearsay-tools/squawk/plugin/test', built)).toBe(new URL('./test-kit.js', built).href);
+  expect(resolvePluginEntry('@hearsay-tools/squawk/plugin/test', source)).toBe(new URL('./test-kit.ts', source).href);
+  expect(resolvePluginEntry('@hearsay-tools/squawk/cockpit-kit/test', built)).toBe(new URL('../cockpit-kit-test.js', built).href);
+  expect(() => resolvePluginEntry('@hearsay-tools/squawk/cockpit-kit/test', source)).toThrow('only a built Squawk has it');
+  for (const other of ['cockpit-kit', 'cockpit-kit/test/', 'cockpit-kit/shared', 'plugin/test-kit', 'plugin/test/x']) {
+    expect(() => resolvePluginEntry(`@hearsay-tools/squawk/${other}`, built), other).toThrow('a plugin imports Squawk only from');
+  }
+});
+
 it('registers the hook once per process and maps only the allowlisted plugin entries', async () => {
   vi.resetModules();
   const registerHooks = vi.fn();

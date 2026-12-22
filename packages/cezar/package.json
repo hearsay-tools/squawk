@@ -9,7 +9,8 @@
   },
   "exports": {
     ".": "./dist/index.js",
-    "./cockpit-kit": { "types": "./dist/cockpit-kit.d.ts" },
+    "./cockpit-kit": { "types": "./dist/cockpit-kit.d.ts", "default": "./dist/cockpit-kit.js" },
+    "./cockpit-kit/test": { "types": "./dist/cockpit-kit-test.d.ts", "default": "./dist/cockpit-kit-test.js" },
     "./app-type": "./dist/server/app-type.js",
     "./plugin": "./dist/plugin/index.js",
     "./plugin/runtime": "./dist/plugin/runtime.js",
@@ -18,6 +19,7 @@
     "./plugin/pi-rpc": "./dist/plugin/pi-rpc.js",
     "./plugin/feature": "./dist/plugin/feature.js",
     "./plugin/acp": "./dist/plugin/acp.js",
+    "./plugin/test": "./dist/plugin/test-kit.js",
     "./plugin/contract": { "types": "./dist/contract/index.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/active-provider": { "types": "./dist/contract/active-provider.d.ts", "default": "./dist/contract/index.js" },
     "./plugin/contract/activity": { "types": "./dist/contract/activity.d.ts", "default": "./dist/contract/index.js" },
@@ -150,7 +152,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json && tsc --noEmit -p tsconfig.scripts.json && tsc --noEmit -p tsconfig.screens.json",
     "typecheck:package": "tsc --noEmit -p tsconfig.package.json",
     "typecheck:package:source": "tsc --noEmit -p tsconfig.package-source.json",
-    "postbuild": "node scripts/inline-contract.mjs && node scripts/copy-runner-assets.mjs && node scripts/build-plugin-screens.mjs && node scripts/build-cockpit-kit-types.mjs",
+    "postbuild": "node scripts/build-cockpit-kit-types.mjs && node scripts/inline-contract.mjs && node scripts/copy-runner-assets.mjs && node scripts/build-plugin-screens.mjs && node scripts/build-cockpit-kit-runtime.mjs",
     "bench:project-probes": "node --import tsx scripts/benchmark-project-probes.mjs"
   },
   "dependencies": {

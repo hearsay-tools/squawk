@@ -19,7 +19,11 @@ export const PLUGIN_ENTRY_SUBPATHS: Readonly<Record<string, string>> = {
   '@hearsay-tools/squawk/plugin/pi-rpc': 'pi-rpc',
   '@hearsay-tools/squawk/plugin/feature': 'feature',
   '@hearsay-tools/squawk/plugin/acp': 'acp',
+  '@hearsay-tools/squawk/plugin/test': 'test-kit',
 };
+
+/** The browser test kit. Only a build bundles it, so a source checkout has no module to resolve it to. */
+const COCKPIT_TEST_KIT = '@hearsay-tools/squawk/cockpit-kit/test';
 
 /**
  * The running copy's plugin entry: `<stem>.ts` next to this file under source (tsx, Node type
@@ -38,6 +42,10 @@ const PACKAGE_NAME = '@hearsay-tools/squawk';
 export function resolvePluginEntry(specifier: string, moduleUrl = import.meta.url): string | undefined {
   if (specifier !== PACKAGE_NAME && !specifier.startsWith(`${PACKAGE_NAME}/`)) return undefined;
   if (Object.hasOwn(PLUGIN_ENTRY_SUBPATHS, specifier)) return runningPluginEntryUrl(moduleUrl, PLUGIN_ENTRY_SUBPATHS[specifier]);
+  if (specifier === COCKPIT_TEST_KIT) {
+    if (extname(fileURLToPath(moduleUrl)) === '.ts') throw new Error(`Cannot import ${specifier} from a source checkout: only a built Squawk has it (run \`npm run build\`).`);
+    return new URL('../cockpit-kit-test.js', moduleUrl).href;
+  }
   const contract = CONTRACT_ENTRIES.get(specifier);
   if (contract) {
     const ext = extname(fileURLToPath(moduleUrl));

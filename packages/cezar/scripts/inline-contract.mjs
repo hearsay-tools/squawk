@@ -7,6 +7,9 @@
  * the names that index re-exports. A module the index reaches through a named re-export (`ask.ts`
  * names a few of `ask-schema.ts`'s) keeps only those names in the bundle. The build fails when an
  * emitted import names a contract value the bundle lacks (hearsay-tools/cezarion#1431).
+ *
+ * The last step marks the declarations of each plugin entry stable or unstable (ADR 0087 § 3), so
+ * every script that writes such declarations runs before this one.
  */
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -17,6 +20,8 @@ import { parse } from '@babel/parser';
 import { traverse } from '@babel/types';
 import { build } from 'esbuild';
 import { CONTRACT_ENTRIES, PLUGIN_CONTRACT, PURE_CONTRACT_MODULES } from '../src/plugin/contract-modules.ts';
+import { declarationFile, ENTRY_STABILITY, markStability } from '../src/plugin/public-entries.ts';
+import { PLUGIN_ENTRY_SUBPATHS } from '../src/plugin/resolve-hook.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dist = process.argv[2] ? resolve(process.argv[2]) : join(here, '..', 'dist');
@@ -48,7 +53,6 @@ scan(dist);
 // declaration without touching string-literal type constants; `.js` runtime imports stay on the
 // package specifier and resolve through `installPluginResolveHook()`.
 const PLUGIN_PACKAGE = '@hearsay-tools/squawk/plugin';
-const PLUGIN_SPEC = /^@hearsay-tools\/squawk\/plugin(?:\/(runtime|model-settings|managed-cli|pi-rpc|acp|feature))?$/;
 /** The module specifier literals of a declaration file: `from`, side-effect `import` and `import(...)` types. */
 function declarationSpecifiers(text, dts = true) {
   const found = [];
@@ -72,8 +76,8 @@ function repointPluginDecls() {
         const targets = declarationSpecifiers(text).flatMap((literal) => {
           const contract = CONTRACT_ENTRIES.get(literal.value);
           if (contract) return [{ literal, path: join(outdir, `${contract}.js`) }];
-          const match = PLUGIN_SPEC.exec(literal.value);
-          return match ? [{ literal, path: join(pluginDir, `${match[1] ?? 'index'}.js`) }] : [];
+          return Object.hasOwn(PLUGIN_ENTRY_SUBPATHS, literal.value)
+            ? [{ literal, path: join(pluginDir, `${PLUGIN_ENTRY_SUBPATHS[literal.value]}.js`) }] : [];
         });
         if (targets.length === 0) continue;
         let next = text;
@@ -92,10 +96,25 @@ function repointPluginDecls() {
   return count;
 }
 
+/** State each plugin entry's stability in its declarations. `check:pack` reports a declaration file that is missing. */
+function markEntries() {
+  const { exports } = JSON.parse(readFileSync(join(here, '..', 'package.json'), 'utf8'));
+  let count = 0;
+  for (const [key, target] of Object.entries(exports)) {
+    const stability = ENTRY_STABILITY.get(key);
+    if (stability !== 'stable' && stability !== 'unstable') continue;
+    const file = join(dist, relative('dist', declarationFile(target)));
+    if (!existsSync(file)) continue;
+    writeFileSync(file, markStability(readFileSync(file, 'utf8'), stability), 'utf8');
+    count++;
+  }
+  return count;
+}
+
 rmSync(outdir, { recursive: true, force: true });
 if (referrers.length === 0) {
   const pluginDeclCount = repointPluginDecls();
-  console.log(`inline-contract ok — nothing in dist references the contract, nothing bundled, ${pluginDeclCount} plugin declaration(s) repointed`);
+  console.log(`inline-contract ok — nothing in dist references the contract, nothing bundled, ${pluginDeclCount} plugin declaration(s) repointed, ${markEntries()} marked`);
   process.exit(0);
 }
 
@@ -267,4 +286,4 @@ for (const p of referrers) {
   writeFileSync(p, readFileSync(p, 'utf8').replace(PRIVATE_SPEC, `'${rel}'`), 'utf8');
 }
 const pluginDeclCount = repointPluginDecls();
-console.log(`inline-contract ok — contract bundled with declarations, ${referrers.length} file(s) repointed, ${pluginDeclCount} plugin declaration(s) repointed`);
+console.log(`inline-contract ok — contract bundled with declarations, ${referrers.length} file(s) repointed, ${pluginDeclCount} plugin declaration(s) repointed, ${markEntries()} marked`);
