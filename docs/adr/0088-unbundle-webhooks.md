@@ -34,7 +34,7 @@ The webhook constants leave `/plugin/contract/attention-constants` and `/plugin/
 
 - The run lifecycle reports `taskState`. It has the values that `webhookState` had.
 - A task option of any plugin starts with `hsq task start --option <id>` and changes later with `setTaskOption`. Deliveries for a task are the option `webhooks`. The field `run.notify` goes.
-- The notify commands are `hsq webhook on` and `hsq webhook off`. The old flags and `hsq task notify` go, with no alias. A task cannot use the new commands, as it cannot use the old one.
+- The plugin's `webhook` command gets the verbs `on` and `off`. The notify flags of `hsq task` and `hsq task notify` go, with no alias. A task cannot use the new commands, as it cannot use the old one.
 - A saved project entry can hold keys that a plugin owns. Core keeps them, does not read them, and never sends them to a browser: the project list sends named fields only.
 - Any plugin can claim an old event type. Core hides a known old type that no plugin claims.
 

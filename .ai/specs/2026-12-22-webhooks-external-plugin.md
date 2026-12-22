@@ -283,6 +283,8 @@ Between W5 and W6, a published nightly still has the bundled copy. The CI of the
 | W7 | `.github/workflows/release-candidate-tests.yml`; new `scripts/plugin-compat.mjs` and its test; `docs/publishing.md` |
 | W8 | This spec; the roadmap |
 
+`packages/cezar/src/cli-references.test.ts` refuses a verb in `docs/` that no command has. W4 therefore adds the verbs `on` and `off` before `docs/` names them, and W6 removes the `webhook` list from that test.
+
 W1 documents its additions in the declarations of the entries. `docs/plugins.md` belongs to W2 while the first three slices run. W4 adds the kit sections to it.
 
 Each code slice proves its cases with tests. W2 and W4 change saved data or a public command, so their pull requests name the break in the title.
