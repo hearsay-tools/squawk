@@ -196,9 +196,23 @@ function copyRegularTree(from: string, to: string, relativePath: string): void {
   }
 }
 
+/**
+ * How to fix a refused link under a `node_modules/.bin/` folder, or '' for any other path. npm
+ * writes those links on Linux and macOS, and keeps old ones unless `node_modules/` is deleted first.
+ */
+function binLinkHint(path: string): string {
+  return /(?:^|\/)node_modules\/\.bin(?:\/|$)/.test(path)
+    ? '; delete node_modules/, reinstall the plugin\'s dependencies with "npm install --omit=dev --no-bin-links", then try again'
+    : '';
+}
+
+const refuseSymlink = (path: string): never => {
+  throw new PluginManifestError('tree', `${path} is a symlink; plugin packages hold regular files only${binLinkHint(path)}`);
+};
+
 function copyRegularEntry(from: string, to: string, name: string, child: string): void {
   const stat = lstatSync(join(from, name));
-  if (stat.isSymbolicLink()) throw new PluginManifestError('tree', `${child} is a symlink; plugin packages hold regular files only`);
+  if (stat.isSymbolicLink()) refuseSymlink(child);
   if (stat.isDirectory()) copyRegularTree(join(from, name), join(to, name), child);
   else if (stat.isFile()) copyFileSync(join(from, name), join(to, name), constants.COPYFILE_EXCL);
   else throw new PluginManifestError('tree', `${child} is not a regular file or directory`);
@@ -348,8 +362,12 @@ export function assertBundledDependencies(root: string, packageJson: Record<stri
   }
 }
 
-/** Tree hygiene of a staged package before any npm run: regular files only, no Squawk copy. */
+/** Tree hygiene of a staged package: regular files only, no Squawk copy. */
 export function assertStagedTree(root: string): void {
+  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
+    if (!entry.isSymbolicLink()) continue;
+    refuseSymlink(relative(root, join(entry.parentPath, entry.name)).split('\\').join('/'));
+  }
   packageTreeFiles(root);
 }
 
@@ -424,7 +442,7 @@ function readHeader(block: Buffer): TarHeader {
 
 function entryFor(header: TarHeader, path: string, data: Buffer): TarEntry {
   const kind = TAR_KIND[header.type];
-  if (kind === 'link') refuseTar(`holds the link ${JSON.stringify(path)}; plugin packages hold regular files only`);
+  if (kind === 'link') refuseTar(`holds the link ${JSON.stringify(path)}; plugin packages hold regular files only${binLinkHint(path)}`);
   if (kind !== 'file' && kind !== 'dir') refuseTar(`holds ${JSON.stringify(path)}, which is not a regular file or directory`);
   return { path: safeArchivePath(path), kind: kind as 'file' | 'dir', data, executable: (header.mode & 0o111) !== 0 };
 }

@@ -402,6 +402,33 @@ describe('hsq plugins install: refusals', () => {
     expect(listing(home.installedPlugins)).toEqual([]);
   });
 
+  it.skipIf(process.platform === 'win32').each([
+    ['folder', (folder: string) => folder, 'node_modules/.bin/tool is a symlink'],
+    ['.tgz', (folder: string) => packFolder(folder, join(work, 'greeter-1.0.0.tgz')), 'the tarball holds the link "package/node_modules/.bin/tool"'],
+    ['git source', (folder: string) => gitRepository(folder), 'node_modules/.bin/tool is a symlink'],
+  ] as const)('refuses a %s with an npm link in node_modules/.bin/, before the trust prompt, with exit 1 and the fix; without .bin/ it installs', async (_label, source, refused) => {
+    const home = Home.sandbox(storeRoot());
+    const folder = writePlugin(join(work, 'greeter'), {
+      packageJson: { dependencies: { tool: '^1.0.0' } },
+      files: { 'node_modules/tool/package.json': JSON.stringify({ name: 'tool', version: '1.0.0', bin: 'cli.js' }), 'node_modules/tool/cli.js': '' },
+    });
+    mkdirSync(join(folder, 'node_modules', '.bin'));
+    symlinkSync('../tool/cli.js', join(folder, 'node_modules', '.bin', 'tool'));
+    const ctx = context(home, { io: terminal({ isTTY: true, answer: async () => true }) });
+    const error = await installPlugin(source(folder), {}, ctx).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(PluginCommandError);
+    expect(error).toMatchObject({
+      exitCode: 1,
+      message: `The plugin package was refused: ${refused}; plugin packages hold regular files only; delete node_modules/, reinstall the plugin's dependencies with "npm install --omit=dev --no-bin-links", then try again.`,
+    });
+    expect(ctx.io.asked).toEqual([]);
+    expect(existsSync(home.pluginsManifest)).toBe(false);
+    expect(listing(home.installedPlugins)).toEqual([]);
+    rmSync(join(folder, 'node_modules', '.bin'), { recursive: true });
+    await installPlugin(source(folder), {}, ctx);
+    expect(Object.keys(manifestOf(home))).toEqual(['greeter']);
+  });
+
   it.each([
     ['an npm alias', 'greeter@npm:other@1.0.0', '"greeter@npm:other@1.0.0" is not a registry npm spec: npm sources name a package and, optionally, a version, range or tag'],
     ['an npm git spec', 'greeter@github:org/greeter', '"greeter@github:org/greeter" is not a registry npm spec: npm sources name a package and, optionally, a version, range or tag'],
