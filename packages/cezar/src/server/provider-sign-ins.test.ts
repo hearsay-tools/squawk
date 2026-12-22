@@ -81,14 +81,15 @@ it('refuses every browser endpoint without settings administration before resolv
   expect(resolve).not.toHaveBeenCalled();
 });
 
-it('starts, replays and observes the selected native account through the typed API', async () => {
+it.each([false, true])('only completes sign-in for the observed account generation (superseded=%s)', async superseded => {
   let finish!: () => void;
   const native = { url: 'https://accounts.google.com/o/oauth2/auth?state=fixture', completion: new Promise<void>(resolve => { finish = resolve; }),
     redirect: vi.fn(async (_url: string) => { finish(); }), close: vi.fn(async () => {}) };
   const create = vi.fn(async (_home?: string) => native);
   const loader = vi.spyOn(antigravityRunner, 'loadBrowserSignIn').mockResolvedValue(create);
   const auth = new ProviderAuthService();
-  vi.spyOn(auth, 'profileStatus').mockResolvedValue({ provider: 'antigravity', status: 'connected', profileId: 'work' });
+  const generation = vi.spyOn(auth, 'runtimeFailureGeneration').mockReturnValue(1);
+  const recheck = vi.spyOn(auth, 'recheckAccount').mockResolvedValue({ provider: 'antigravity', status: 'connected', profileId: 'work' });
   const invalidate = vi.fn();
   const app = createProviderSignInRoutes({ ...permissions(), auth, invalidateModels: invalidate,
     resolve: async () => ({ profile: { id: 'work', provider: 'antigravity', label: 'Work', configDir: '/private/work', path: '/private/work', isDefault: false } }) });
@@ -96,13 +97,20 @@ it('starts, replays and observes the selected native account through the typed A
     const started = await app.request('/providers/sign-in/start', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ provider: 'antigravity', profileId: 'work' }) });
     const flow = providerSignInSchema.parse(await started.json());
     expect(started.headers.get('cache-control')).toBe('no-store'); expect(create).toHaveBeenCalledWith('/private/work');
+    if (superseded) generation.mockReturnValue(2);
     const redirected = await app.request(`/providers/sign-in/${flow.id}/redirect`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ redirectUrl: ' 4/fixture-code ' }) });
     expect(redirected.status).toBe(200);
     expect(native.redirect).toHaveBeenCalledWith('4/fixture-code');
+    if (superseded) {
+      // bound: only the mocked native completion and its promise handlers remain.
+      await vi.waitFor(async () => expect(await (await app.request(`/providers/sign-in/${flow.id}`)).json()).toMatchObject({ state: 'failed' }));
+      expect(recheck).not.toHaveBeenCalled();
+      return;
+    }
     // bound: native completion awaits only the injected account cache refresh before publishing.
     await vi.waitFor(async () => expect(await (await app.request(`/providers/sign-in/${flow.id}`)).json()).toEqual({ id: flow.id, state: 'connected' }));
     expect(invalidate).toHaveBeenCalledWith('antigravity');
-    expect(auth.profileStatus).toHaveBeenCalledWith('antigravity', { id: 'work', configDir: '/private/work' });
+    expect(recheck).toHaveBeenCalledWith('antigravity', { id: 'work', configDir: '/private/work' });
   } finally { loader.mockRestore(); }
 });
 

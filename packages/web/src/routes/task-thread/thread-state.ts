@@ -152,6 +152,7 @@ export interface ThreadProviderAuthRequired {
   id: string
   provider: Runner
   authFailureId: string
+  profileId?: string
 }
 
 /**

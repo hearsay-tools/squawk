@@ -315,13 +315,13 @@ describe('GET /api/v1/workspace/events', () => {
       expect(body).toContain(
         'event: provider-status\n'
         + 'data: {"provider":"opencode","status":"disconnected",'
-        + '"hint":"Authentication was rejected during a run. Reconnect, then try again.",'
+        + '"hint":"Authentication failed during a task. Recheck this account.",'
         + '"authFailureId":"auth-incident-1"}\n',
       );
       expect(payloadsOf<Record<string, unknown>>(body, 'provider-status')).toEqual([{
         provider: 'opencode',
         status: 'disconnected',
-        hint: 'Authentication was rejected during a run. Reconnect, then try again.',
+        hint: 'Authentication failed during a task. Recheck this account.',
         authFailureId: 'auth-incident-1',
       }]);
     } finally {

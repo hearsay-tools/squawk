@@ -131,11 +131,15 @@ export function createProvidersRoutes(deps: ProvidersRouteDeps) {
       async (c) => {
         const provider = { data: registeredRunnerId(c.req.valid('param').provider) };
         const body = { data: c.req.valid('json') };
-        if (!providerAuth.clearRuntimeAuthFailure(provider.data, body.data.authFailureId)) {
+        if (providerAuth.runtimeFailureId(provider.data) !== body.data.authFailureId) {
           return c.json({ error: 'Authentication incident changed. Refresh and try again.' }, 409);
         }
+        const checked = await providerAuth.recheckAccount(provider.data);
+        if (checked.status !== 'connected') {
+          return c.json({ error: 'Could not verify the default account. Recheck it in agent settings.' }, 409);
+        }
         invalidateHostModels(provider.data);
-        const result = await providerStatus({ refresh: true });
+        const result = await providerStatus();
         emitProviderRow(workspaceEvents, result.providers, provider.data);
         return c.json(result);
       },
@@ -157,14 +161,12 @@ export function createProvidersRoutes(deps: ProvidersRouteDeps) {
       if (command === null) {
         return c.json({ error: providerAuth.loginRefusalHint(provider, profile.configDir) }, 409);
       }
-      if (!profile.isDefault) providerAuth.forgetProfileStatus(provider, profile.id);
-      const row = profile.isDefault
-        ? (await providerAuth.status({ refresh: true })).providers.find(
-          (candidate) => candidate.provider === provider,
-        )
-        : await providerAuth.profileStatus(provider, { id: profile.id, configDir: profile.path });
-      if (!row) {
-        return c.json({ error: 'Authentication could not be verified. Try again.' }, 500);
+      const observed = providerAuth.runtimeFailureGeneration(provider, profile.id);
+      const row = await recheckProfile(providerAuth, profile, workspaceEvents).catch(() => null);
+      if (!row) return c.json({ error: 'Authentication could not be verified. Try again.' }, 500);
+      const current = providerAuth.runtimeFailureGeneration(provider, profile.id);
+      if (current !== undefined && current !== observed) {
+        return c.json({ error: 'Authentication changed. Recheck the account.' }, 409);
       }
 
       if (row.status === 'connected') {
@@ -194,7 +196,16 @@ export function createProvidersRoutes(deps: ProvidersRouteDeps) {
     });
 }
 
+export async function recheckProfile(auth: ProviderAuthService, profile: ResolvedAgentProfile, events?: WorkspaceEventBus) {
+  const target = profile.isDefault ? undefined : { id: profile.id, configDir: profile.path };
+  const status = await auth.recheckAccount(profile.provider, target);
+  if (status.provider !== profile.provider || status.profileId !== target?.id) throw new Error('Authentication target mismatch.');
+  if (status.status === 'connected') events?.emit('provider-status', status);
+  return status;
+}
+
 export interface AgentProfilesRouteDeps {
+  workspaceEvents: WorkspaceEventBus;
   bootRoot: string | undefined;
   home: Home;
   capabilities: ServerCapabilitiesFn;
@@ -402,7 +413,8 @@ export function createAgentProfilesRoutes(deps: AgentProfilesRouteDeps) {
         }
         if (!updated) return c.json({ error: `unknown account: ${id}` }, 404);
         const repointed = resolveStoredProfile(updated);
-        providerAuth.forgetProfileStatus(repointed.provider, repointed.id);
+        if (repointed.path !== resolveStoredProfile(current).path) providerAuth.discardAccount(repointed.provider, repointed.id);
+        else providerAuth.forgetProfileStatus(repointed.provider, repointed.id);
         const body = await agentProfileBody(repointed, true);
         void providerAuth
           .profileStatus(repointed.provider, { id: repointed.id, configDir: repointed.path })
@@ -420,13 +432,15 @@ export function createAgentProfilesRoutes(deps: AgentProfilesRouteDeps) {
         const account = await accountById(id);
         if (!account) return c.json({ error: `unknown account: ${id}` }, 404);
         const refresh = c.req.valid('query').refresh === '1';
-        if (refresh) invalidateHostModels(account.provider);
+        if (refresh) {
+          invalidateHostModels(account.provider);
+          return c.json({ status: await recheckProfile(providerAuth, account, deps.workspaceEvents) });
+        }
         if (account.isDefault) {
-          const all = await providerStatus(refresh ? { refresh: true } : undefined);
+          const all = await providerStatus();
           const row = all.providers.find((candidate) => candidate.provider === account.provider);
           return c.json({ status: row ?? { provider: account.provider, status: 'unknown' as const } });
         }
-        if (refresh) providerAuth.forgetProfileStatus(account.provider, account.id);
         return c.json({
           status: await providerAuth.profileStatus(account.provider, {
             id: account.id,
@@ -475,18 +489,16 @@ export function createAgentProfilesRoutes(deps: AgentProfilesRouteDeps) {
       async (c) => {
         if (!capabilities().settingsAdmin) return c.json(remoteAccountAdminRefusal(), 409);
         const id = c.req.param('id');
-        let removed = false;
         let removedProvider: ProviderId | undefined;
         try {
           await mergeWriteAgentAccounts((store) => {
             removedProvider = removeAgentAccount(store, id);
-            removed = removedProvider !== undefined;
           }, home);
         } catch (err) {
           return c.json({ error: writeErrorMessage(err) }, 500);
         }
-        if (!removed) return c.json({ error: `unknown account: ${id}` }, 404);
-        providerAuth.forgetProfileStatus(removedProvider, id);
+        if (removedProvider === undefined) return c.json({ error: `unknown account: ${id}` }, 404);
+        providerAuth.discardAccount(removedProvider, id);
         return c.json({ removed: true as const, id });
       },
     );

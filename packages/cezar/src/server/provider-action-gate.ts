@@ -51,6 +51,7 @@ export async function continueRunProviders(
  * A provider absent here runs on its DEFAULT account, whose state is the provider-status row.
  */
 export interface GateAccount {
+  authFailureId?: string | undefined;
   label: string;
   status: ProviderStatusResponse['providers'][number]['status'];
 }
@@ -66,13 +67,17 @@ export function unavailableProviderMessage(
     if (row?.enabled === false) {
       return `${name()} is disabled. Enable it in ${controlLocation('providers')}.`;
     }
-    // A named account answers for itself: the provider row speaks for the default account only, so
-    // a signed-out default must not refuse a start on another, connected account
-    // (hearsay-tools/squawk#4116).
-    // A standing runtime incident is authoritative for the whole provider, as before named accounts
-    // were checked: it ends only through a retry or a matching native verification.
-    const account = row?.authFailureId === undefined ? accounts.get(provider) : undefined;
-    const status = account?.status ?? row?.status;
+    const account = accounts.get(provider);
+    // Installation is shared, but the provider status only describes the default login.
+    if (!row || row.status === 'not-installed') {
+      return `${name()} credentials are unavailable. Authorize it in ${controlLocation('providers')}.`;
+    }
+    const login = account ?? row;
+    if (login.authFailureId) {
+      const target = account ? `account "${account.label}"` : 'default account';
+      return `${name()} rejected the ${target}. Recheck it in ${controlLocation('providers')}.`;
+    }
+    const status = login.status;
     if (status === 'connected') continue;
     if (account && status === 'disconnected') {
       return `${name()} account "${account.label}" is not signed in. Sign in in ${controlLocation('providers')}.`;

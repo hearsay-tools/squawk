@@ -61,7 +61,7 @@ describe('ProviderBanner', () => {
     })
 
     expect(screen.getByRole('alert').textContent).toContain(
-      'Provider authentication failed during a task: Claude Code.',
+      'Default account authentication failed during a task: Claude Code.',
     )
   })
 
@@ -118,7 +118,7 @@ describe('ProviderBanner', () => {
 
     const alert = screen.getByRole('alert')
     expect(alert.textContent).toContain(
-      'Provider authentication failed during a task: Claude Code, OpenCode.',
+      'Default account authentication failed during a task: Claude Code, OpenCode.',
     )
     fireEvent.click(screen.getByRole('button', {
       name: 'Dismiss provider authentication alert',

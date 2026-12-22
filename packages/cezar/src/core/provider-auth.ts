@@ -108,7 +108,7 @@ function cacheTtlFor(rows: readonly ProviderStatus[]): number {
 const UNKNOWN_HINT = 'Authentication could not be verified. Try again.';
 const TIMEOUT_HINT = 'Authentication check timed out. Try again.';
 const RUNTIME_AUTH_HINT =
-  'Authentication was rejected during a run. Reconnect, then try again.';
+  'Authentication failed during a task. Recheck this account.';
 const RUNTIME_AUTH_FAILURE_PATTERNS = [
   /\b(?:failed to authenticate|authentication failed|unauthenticated|unauthorized)\b/i,
   /\bproviderautherror\b/i,
@@ -236,6 +236,7 @@ export class ProviderAuthService {
   private readonly deferredRuntimeVerifications = new Map<string, () => void>();
   private nextRuntimeFailureGeneration = 0;
   private nextProbeGeneration = 0;
+  private readonly discardedAt = new Map<string, number>();
   private completed?: {
     response: ProviderStatusResponse;
     timestamp: number;
@@ -373,15 +374,17 @@ export class ProviderAuthService {
     profile?: { id: string; configDir: string | null },
   ): Promise<ProviderStatus> {
     const profileId = profile?.id === 'default' ? undefined : profile?.id;
+    const identity = profileId ? { provider, profileId } : { provider };
     if (productEnv('DRY_RUN') === '1' || providerAuthChecksDisabled()) {
-      return { provider, status: 'connected', ...(profileId ? { profileId } : {}) };
+      return { ...identity, status: 'connected' };
     }
     const key = profileCacheKey(provider, profileId);
     const incident = this.runtimeFailures.get(key);
     const generation = ++this.nextProbeGeneration;
     const probed = await this.probe(provider, profile?.configDir)
       .catch((): ProviderStatus => ({ provider, status: 'unknown', hint: UNKNOWN_HINT }));
-    const row = profileId ? { ...probed, profileId } : probed;
+    const row = { ...probed, ...identity };
+    if ((this.discardedAt.get(key) ?? 0) > generation) return { ...identity, status: 'unknown' };
     const current = this.completedProfiles.get(key);
     if (this.runtimeFailures.get(key) !== incident || (current && current.generation > generation)) {
       return this.effectiveStatus(current?.status ?? row);
@@ -513,6 +516,7 @@ export class ProviderAuthService {
     const probe = this.probe(provider, profile.configDir)
       .then((status) => {
         const row = profile.id === 'default' ? status : { ...status, profileId: profile.id };
+        if ((this.discardedAt.get(key) ?? 0) > generation) return { provider, status: 'unknown' as const, profileId: profile.id };
         this.rememberAccount(row, generation);
         return { ...this.effectiveStatus(row), profileId: profile.id };
       })
@@ -521,6 +525,18 @@ export class ProviderAuthService {
       });
     this.inFlightProfiles.set(key, probe);
     return probe;
+  }
+
+  /** A removed or repointed account must not pass its incident or pending probe to its replacement. */
+  discardAccount(provider: ProviderId, profileId: string): void {
+    const key = profileCacheKey(provider, profileId);
+    this.discardedAt.set(key, ++this.nextProbeGeneration);
+    this.deferredRuntimeVerifications.get(key)?.();
+    this.deferredRuntimeVerifications.delete(key);
+    this.lastRuntimeVerification.delete(key);
+    this.runtimeFailures.delete(key);
+    this.completedProfiles.delete(key);
+    this.inFlightProfiles.delete(key);
   }
 
   /**

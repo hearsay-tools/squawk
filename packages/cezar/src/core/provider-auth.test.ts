@@ -739,7 +739,7 @@ describe('ProviderAuthService', () => {
       status: {
         provider: 'claude',
         status: 'disconnected',
-        hint: 'Authentication was rejected during a run. Reconnect, then try again.',
+        hint: 'Authentication failed during a task. Recheck this account.',
         authFailureId: 'incident-1',
       },
     });
@@ -954,6 +954,16 @@ describe('ProviderAuthService', () => {
       await vi.waitFor(() => expect(service.peekProfileStatus('claude', 'b')?.status).toBe('connected'));
       expect(runCommand).toHaveBeenCalledTimes(3);
       expect(service.peekProfileStatus('claude', 'a')).toEqual(newer?.status);
+    });
+
+    it('does not apply an old account check after the same id is reused', async () => {
+      const service = new ProviderAuthService({ runCommand: runner() });
+      service.reportRuntimeAuthFailure('claude', 'work');
+      const pending = service.recheckAccount('claude', { id: 'work', configDir: '/old' });
+      service.discardAccount('claude', 'work');
+      expect(service.runtimeFailureId('claude', 'work')).toBeUndefined();
+      await expect(pending).resolves.toMatchObject({ status: 'unknown' });
+      expect(service.peekProfileStatus('claude', 'work')).toBeUndefined();
     });
 
     it('shows a cold named failure only on the rejected account', async () => {

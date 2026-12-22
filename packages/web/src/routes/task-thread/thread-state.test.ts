@@ -654,14 +654,14 @@ describe('reduceThread — provider authorization recovery', () => {
     expect(reduceThread([
       line(1, 'provider-auth-required', {
         provider: 'claude',
-        authFailureId: 'incident-1',
+        authFailureId: 'incident-1', profileId: 'work',
         stepId: 'work',
       }),
     ]).turns[0]?.items).toEqual([{
       kind: 'provider-auth-required',
       id: 'v1:1',
       provider: 'claude',
-      authFailureId: 'incident-1',
+      authFailureId: 'incident-1', profileId: 'work',
     }])
   })
 

@@ -51,7 +51,7 @@ export function ProviderBanner({
       >
         <StatusDot tone="danger" />
         <span>
-          Provider authentication failed during a task:{' '}
+          Default account authentication failed during a task:{' '}
           {incidents.map(({ label }) => label).join(', ')}.
         </span>
         <Link
