@@ -3,8 +3,8 @@
  * 2026-12-21-installable-plugins § 6.1, ADR 0087). `createPluginTestHost` runs one plugin's setup
  * against a private staging api and serves what it registered from an isolated cockpit app: a
  * sandbox Home and project in a new temp directory, its own run store, and route, live topic,
- * server-hook and capability lists passed to `createApp`. It never registers into, checks or seals the process-wide
- * registries, and never reads or writes the real Squawk home.
+ * server-hook and capability lists passed to `createApp`. It never registers into, checks or
+ * seals the process-wide registries, and never reads or writes the real Squawk home.
  *
  * The host has no HTTP listener: `cockpitOrigin` resolves to `''` and `onServerStart` does not run.
  * Server hooks, route bundles, topic publishers and capabilities run as they run for an installed
@@ -31,6 +31,7 @@ import type { ServerHookDefinition, ServerPluginContext, ServerProjectHandle } f
 import { Home } from '../home/home.ts';
 import { projectPaths } from '../project-paths.ts';
 import { RunStore, type RunRecord } from '../runs/store.ts';
+import { resolveCapabilities } from '../server/capabilities.ts';
 import { serverAppLifecycle } from '../server/plugin-server-hooks.ts';
 import type { ProjectRunManager } from '../server/project-context.ts';
 import { createApp } from '../server/server.ts';
@@ -156,16 +157,15 @@ function noRunEngine(): ProjectRunManager {
   return { startRun: refuse('startRun'), cockpitAddress: refuse('cockpitAddress') } as unknown as ProjectRunManager;
 }
 
-/** A frame as a WebSocket client would read it. */
-function wireFrame(data: unknown): unknown {
-  const encoded = JSON.stringify(data);
-  return encoded === undefined ? undefined : JSON.parse(encoded);
+/** A payload's wire text, taken when it arrives, as the product's publisher guard copies it. */
+function wireText(data: unknown): string | undefined {
+  return JSON.stringify(data);
 }
 
 /** One subscriber of a shared topic: its publishes wait in `held` until its snapshot arrives. */
 interface TopicSubscriber {
-  held: unknown[] | undefined;
-  deliver(data: unknown): void;
+  held: Array<string | undefined> | undefined;
+  deliver(text: string | undefined): void;
 }
 
 /** One running publisher per topic name, shared by its subscribers, as in the socket hub. */
@@ -178,7 +178,8 @@ interface SharedTopic {
 /**
  * Attaches one subscriber in the socket hub's order: the first subscriber starts the publisher,
  * each subscriber reads its own snapshot first, then the publishes held while it resolved, then
- * live publishes. The last close stops the publisher and calls `onEmpty`.
+ * live publishes. The last close stops the publisher and calls `onEmpty`; the publisher itself
+ * stays built, so a later subscriber can start it again.
  */
 function attach(shared: SharedTopic, onEmpty: () => void): PluginTestLiveTopic {
   const frames: unknown[] = [];
@@ -187,25 +188,26 @@ function attach(shared: SharedTopic, onEmpty: () => void): PluginTestLiveTopic {
   let closed = false;
   const subscriber: TopicSubscriber = {
     held: [],
-    deliver(data) {
-      frames.push(wireFrame(data));
+    deliver(text) {
+      frames.push(text === undefined ? undefined : JSON.parse(text));
       for (const wake of waiters.splice(0)) wake();
     },
   };
   shared.subscribers.add(subscriber);
   shared.stop ??= shared.publisher.start(data => {
+    const text = wireText(data);
     for (const each of shared.subscribers) {
-      if (each.held) each.held.push(data);
-      else each.deliver(data);
+      if (each.held) each.held.push(text);
+      else each.deliver(text);
     }
   });
-  const release = (snapshot: unknown[]) => {
+  const release = (snapshot: Array<string | undefined>) => {
     const held = subscriber.held ?? [];
     subscriber.held = undefined;
     if (closed) return;
-    for (const data of [...snapshot, ...held]) subscriber.deliver(data);
+    for (const text of [...snapshot, ...held]) subscriber.deliver(text);
   };
-  void shared.publisher.snapshot().then(data => release([data]), () => release([]));
+  void shared.publisher.snapshot().then(data => release([wireText(data)]), () => release([]));
   return {
     frames,
     async next() {
@@ -320,7 +322,8 @@ class TestHost implements PluginTestHost {
     }
     const shared = await pending;
     this.#assertOpen();
-    const subscription = attach(shared, () => { if (this.#shared.get(topic) === pending) this.#shared.delete(topic); });
+    // As in the socket hub: a workspace publisher is built once per app; an idle project topic is resolved again.
+    const subscription = attach(shared, () => { if (name.scope === 'project' && this.#shared.get(topic) === pending) this.#shared.delete(topic); });
     this.#topics.add(subscription);
     return subscription;
   }
@@ -343,7 +346,9 @@ class TestHost implements PluginTestHost {
   }
 
   capabilities(): Record<string, boolean> {
-    const served = this.#serve().context.capabilities();
+    this.#assertOpen();
+    // createApp's own call for this host, so building no app leaves createProject() available.
+    const served = resolveCapabilities(process.env, undefined, undefined, this.#home, this.#stagedCapabilities());
     return Object.fromEntries(this.#staged.registerCapability.map(({ name }) => {
       const value = served[name];
       if (value === undefined) throw new Error(`Capability '${name}' failed in the cockpit server; it has no value.`);
@@ -403,6 +408,10 @@ class TestHost implements PluginTestHost {
     return { publisher, subscribers: new Set(), stop: undefined };
   }
 
+  #stagedCapabilities(): readonly CapabilityDefinition[] {
+    return this.#staged.registerCapability as readonly CapabilityDefinition[];
+  }
+
   #topicProject(topic: string, projectId: string): ServerProjectHandle {
     const boot = this.#bootHandle();
     if (projectId !== 'default' && projectId !== boot.id) throw new Error(`Live topic '${topic}' names a project this host does not serve.`);
@@ -421,7 +430,7 @@ class TestHost implements PluginTestHost {
       httpRoutes: this.#staged.registerHttpRoute as readonly HttpRouteDefinition[],
       liveTopics: this.#staged.registerLiveTopic as readonly LiveTopicDefinition[],
       serverHooks: [capture, ...this.#staged.registerServerHook],
-      capabilities: this.#staged.registerCapability as readonly CapabilityDefinition[],
+      capabilities: this.#stagedCapabilities(),
     });
     if (!context) throw new Error('The cockpit app ran no server hooks.');
     this.#served = { app, context };

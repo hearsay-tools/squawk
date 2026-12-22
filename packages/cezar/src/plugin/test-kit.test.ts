@@ -171,28 +171,32 @@ describe('plugin test host server parity', () => {
       api.registerCapability({ name: 'faulty', evaluate: () => { throw new Error('faulty capability'); } });
       api.registerHttpRoute({ id: 'gated', method: 'GET', path: '/api/v1/gated', handle: (_request, context) => Response.json(context.server!.capabilities()) });
     });
+    vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    expect(() => kit.capabilities()).toThrow("Capability 'faulty' failed in the cockpit server");
     await kit.createProject();
     const served = async () => (await kit.request('/api/v1/gated')).json() as Promise<Record<string, unknown>>;
-    vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     expect(await served()).toMatchObject({ gated: false });
     expect(await served()).not.toHaveProperty('faulty');
-    expect(() => kit.capabilities()).toThrow("Capability 'faulty' failed in the cockpit server");
 
     vi.stubEnv('KIT_GATED_CAPABILITY', '1');
     expect(await served()).toMatchObject({ gated: true });
   });
 
   it('shares one publisher between subscriptions to one topic and stops it after the last close', async () => {
+    let builds = 0;
     let starts = 0;
     let stops = 0;
     let publish: ((data: unknown) => void) | undefined;
     const kit = await host(api => api.registerLiveTopic({
       id: 'counter',
       scope: 'workspace',
-      publisher: () => ({
-        snapshot: async () => ({ starts }),
-        start(send) { starts += 1; publish = send; return () => { stops += 1; }; },
-      }),
+      publisher: () => {
+        builds += 1;
+        return {
+          snapshot: async () => ({ starts }),
+          start(send) { starts += 1; publish = send; return () => { stops += 1; }; },
+        };
+      },
     }));
     const first = await kit.subscribeLiveTopic('counter:workspace');
     const second = await kit.subscribeLiveTopic('counter:workspace');
@@ -206,6 +210,44 @@ describe('plugin test host server parity', () => {
     expect([starts, stops]).toEqual([1, 1]);
     const third = await kit.subscribeLiveTopic('counter:workspace');
     expect(await third.next()).toEqual({ starts: 2 });
+    expect(builds).toBe(1);
+  });
+
+  it('resolves an idle project topic again, as the socket hub does for a topic family', async () => {
+    let builds = 0;
+    const kit = await host(api => api.registerLiveTopic({
+      id: 'per-project',
+      scope: 'project',
+      publisher: () => {
+        builds += 1;
+        return { snapshot: async () => ({ builds }), start: () => () => undefined };
+      },
+    }));
+    await kit.createProject();
+    const first = await kit.subscribeLiveTopic('per-project:project:default');
+    expect(await first.next()).toEqual({ builds: 1 });
+    first.close();
+    const second = await kit.subscribeLiveTopic('per-project:project:default');
+    expect(await second.next()).toEqual({ builds: 2 });
+  });
+
+  it('copies a publish when it arrives, so a later mutation does not reach a subscriber still waiting for its snapshot', async () => {
+    let publish: ((data: unknown) => void) | undefined;
+    let resolveSnapshot: ((data: unknown) => void) | undefined;
+    const kit = await host(api => api.registerLiveTopic({
+      id: 'mutable',
+      scope: 'workspace',
+      publisher: () => ({
+        snapshot: () => new Promise(resolve => { resolveSnapshot = resolve; }),
+        start(send) { publish = send; return () => undefined; },
+      }),
+    }));
+    const topic = await kit.subscribeLiveTopic('mutable:workspace');
+    const state = { n: 1 };
+    publish!(state);
+    state.n = 2;
+    resolveSnapshot!('snapshot');
+    expect([await topic.next(), await topic.next()]).toEqual(['snapshot', { n: 1 }]);
   });
 
   it('finishes close() when a topic stop throws, then rejects with that error', async () => {
